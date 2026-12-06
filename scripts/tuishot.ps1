@@ -368,23 +368,24 @@ function Test-CaptureSteps {
 }
 
 function Assert-CaptureRunning {
-    if ($CaptureHwnd -eq [IntPtr]::Zero -or -not [CrudeShot.Native]::IsWindow($CaptureHwnd)) {
+    param([IntPtr]$WindowHandle, [string]$LogPath)
+    if ($WindowHandle -eq [IntPtr]::Zero -or -not [CrudeShot.Native]::IsWindow($WindowHandle)) {
         throw "the dedicated CrudeShot window no longer exists"
     }
-    if (Select-String -LiteralPath $Log -Pattern '^CRUDE-EXITED ' -Quiet) {
+    if (Select-String -LiteralPath $LogPath -Pattern '^CRUDE-EXITED ' -Quiet) {
         throw "the captured product exited before the next step"
     }
 }
 
 function Wait-CaptureBoundary {
-    param([string]$Marker, [switch]$Exit, [int]$TimeoutMilliseconds = 30000)
+    param([IntPtr]$WindowHandle, [string]$LogPath, [string]$Marker, [switch]$Exit, [int]$TimeoutMilliseconds = 30000)
     if (-not $Exit -and (-not $env:CRUDE_CAPTURE_EVIDENCE -or [string]::IsNullOrEmpty($Marker))) {
         throw "await requires CRUDE_CAPTURE_EVIDENCE and a marker"
     }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
         if ($Exit) {
-            $lines = @(Get-Content -LiteralPath $Log)
+            $lines = @(Get-Content -LiteralPath $LogPath)
             if ($lines -cmatch '^CRUDE-EXITED ') {
                 if ($lines -cnotcontains 'CRUDE-EXITED rc=0') {
                     throw "the captured product did not exit cleanly"
@@ -393,7 +394,7 @@ function Wait-CaptureBoundary {
                 return
             }
         } else {
-            Assert-CaptureRunning
+            Assert-CaptureRunning -WindowHandle $WindowHandle -LogPath $LogPath
             if ((Test-Path -LiteralPath $env:CRUDE_CAPTURE_EVIDENCE) -and
                 @(Get-Content -LiteralPath $env:CRUDE_CAPTURE_EVIDENCE) -ccontains $Marker) {
                 Write-Host "verified evidence: $Marker"
@@ -407,7 +408,7 @@ function Wait-CaptureBoundary {
     throw "capture did not publish: $Marker"
 }
 
-function Focus-CaptureWindow {
+function Switch-CaptureWindow {
     if ($CaptureHwnd -eq [IntPtr]::Zero -or -not [CrudeShot.Native]::IsWindow($CaptureHwnd)) {
         throw "the dedicated CrudeShot window no longer exists"
     }
@@ -436,7 +437,7 @@ function Convert-ToSlug {
 $ShotNumber = 0
 function Save-Shot {
     param([string]$Label = "shot")
-    Focus-CaptureWindow
+    Switch-CaptureWindow
     $script:ShotNumber++
     $fileName = "{0:D2}-{1}.png" -f $script:ShotNumber, (Convert-ToSlug $Label)
     $path = Join-Path $OutDir $fileName
@@ -467,7 +468,7 @@ function Save-Shot {
 function Get-CaptureGrid {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
-    Assert-CaptureRunning
+    Assert-CaptureRunning -WindowHandle $CaptureHwnd -LogPath $Log
     $window = [Windows.Automation.AutomationElement]::FromHandle($CaptureHwnd)
     $condition = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ClassNameProperty, "TermControl")
@@ -493,7 +494,7 @@ function Get-CaptureGrid {
 }
 
 function Get-CellPoint {
-    param([int]$Column, [int]$Row)
+    param([int]$Column, [int]$Row, [int]$Cols, [int]$Rows)
     if ($Column -lt 0 -or $Column -ge $Cols -or $Row -lt 0 -or $Row -ge $Rows) {
         throw "cell ($Column,$Row) is outside the ${Cols}x${Rows} grid"
     }
@@ -506,13 +507,13 @@ function Get-CellPoint {
 
 function Set-CursorToCell {
     param([int]$Column, [int]$Row)
-    $point = Get-CellPoint $Column $Row
+    $point = Get-CellPoint $Column $Row -Cols $Cols -Rows $Rows
     [CrudeShot.Native]::MovePointer($point.X, $point.Y)
 }
 
 function Move-ToCell {
     param([int]$Column, [int]$Row)
-    Focus-CaptureWindow
+    Switch-CaptureWindow
     Set-CursorToCell $Column $Row
 }
 
@@ -622,7 +623,7 @@ function Resolve-InjectedKey {
 
 function Send-KeySpec {
     param([string]$Spec)
-    Focus-CaptureWindow
+    Switch-CaptureWindow
     $parts = $Spec.Split("+", [StringSplitOptions]::RemoveEmptyEntries)
     if ($parts.Count -eq 0) {
         throw "empty key specification"
@@ -772,7 +773,7 @@ ping -n 900 127.0.0.1 >nul
         throw "Windows Terminal did not create a dedicated window"
     }
 
-    Focus-CaptureWindow
+    Switch-CaptureWindow
     $client = [CrudeShot.Native]::ClientScreenRect($CaptureHwnd)
     $clientWidth = $client.Right - $client.Left
     $clientHeight = $client.Bottom - $client.Top
@@ -784,22 +785,22 @@ ping -n 900 127.0.0.1 >nul
     Save-Shot "boot"
 
     foreach ($step in $Steps) {
-        Assert-CaptureRunning
+        Assert-CaptureRunning -WindowHandle $CaptureHwnd -LogPath $Log
         if ($step -match "^await:(.*)$") {
             $marker = $Matches[1]
-            Wait-CaptureBoundary -Marker $marker
+            Wait-CaptureBoundary -WindowHandle $CaptureHwnd -LogPath $Log -Marker $marker
             Wait-Seconds $StepWait
             Save-Shot "await-$marker"
         } elseif ($step -match "^quit:(.*)$") {
             Send-KeySpec $Matches[1]
-            Wait-CaptureBoundary -Exit
+            Wait-CaptureBoundary -WindowHandle $CaptureHwnd -LogPath $Log -Exit
         } elseif ($step -match "^key:(.*)$") {
             $spec = $Matches[1]
             Send-KeySpec $spec
             Wait-Seconds $StepWait
             Save-Shot "key-$spec"
         } elseif ($step -match "^type:(.*)$") {
-            Focus-CaptureWindow
+            Switch-CaptureWindow
             [CrudeShot.Native]::SendUnicode($Matches[1])
             Wait-Seconds $StepWait
             Save-Shot "type-$($Matches[1])"
@@ -821,7 +822,7 @@ ping -n 900 127.0.0.1 >nul
             Save-Shot "move-$($Matches[1])"
         } elseif ($step -match "^drag:(.*)$") {
             $values = Split-Numbers $Matches[1] 4
-            Focus-CaptureWindow
+            Switch-CaptureWindow
             Set-CursorToCell $values[0] $values[1]
             Send-MouseButton 1 $true
             Wait-Seconds 0.25
@@ -834,7 +835,7 @@ ping -n 900 127.0.0.1 >nul
         } elseif ($step -match "^dragburst:(.*)$") {
             $values = Split-Numbers $Matches[1] 5
             $count = [Math]::Max(1, $values[4])
-            Focus-CaptureWindow
+            Switch-CaptureWindow
             Set-CursorToCell $values[0] $values[1]
             Send-MouseButton 1 $true
             for ($index = 1; $index -le $count; $index++) {

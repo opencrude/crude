@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,8 +194,14 @@ func TestApplyAgentStatusEventRecoveryAcknowledgementAndError(t *testing.T) {
 	}
 	applyRecovery()
 	requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentNeedsAttention, "Check account", true)
-	if issues := w.Status.Issues(); len(issues) != 1 || issues[0].Detail != "Exact diagnostic" {
+	if issues := w.Status.Issues(); len(issues) != 1 || issues[0].Detail != "Repair account" ||
+		!strings.HasSuffix(issues[0].Summary, ": Check account") {
 		t.Fatalf("missing actionable issue: %+v", issues)
+	}
+	if notices := w.Status.Notifications(false); len(notices) != 1 ||
+		notices[0].Detail != "Repair account" || !strings.HasSuffix(notices[0].Summary, ": Check account") ||
+		len(notices[0].Actions) != 1 || notices[0].Actions[0].ID != "status.switch" {
+		t.Fatalf("recovery notice did not match the issue: %+v", notices)
 	}
 	status.State, status.Summary, status.RetryAt = recovery.Recovering, "Recovering", time.Now().Add(time.Minute)
 	applyRecovery()

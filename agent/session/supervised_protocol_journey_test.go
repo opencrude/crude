@@ -395,6 +395,24 @@ func checkSessionSupervisedProtocolJourney(t *testing.T, protocol, owner, outcom
 		len(cp.OwnerData) == 0) {
 		t.Fatalf("parent mirror does not preserve the exact child checkpoint: %+v", first.mirror)
 	}
+	if !partial {
+		wantSummary, wantRepair := "Provider rejected the request", ""
+		switch outcome {
+		case "auth":
+			wantSummary, wantRepair = "Provider authentication failed", "Settings → Accounts"
+			if protocol == "gemini" {
+				// This fixture sends PERMISSION_DENIED (403), not 401.
+				wantSummary, wantRepair = "Provider access denied", "Check access with your provider"
+			}
+		case "quota":
+			wantSummary, wantRepair = "Provider quota or billing limit reached", "Add credit"
+		}
+		if cp.Status.Summary != wantSummary ||
+			(wantRepair == "" && cp.Status.Action != "") ||
+			(wantRepair != "" && !strings.Contains(cp.Status.Action, wantRepair)) {
+			t.Fatalf("provider rejection lost its plain reason or offered the wrong repair: %+v", cp.Status)
+		}
+	}
 	if partial {
 		if cp.Status.State != recoverytypes.Recovering || cp.Status.RetryAt.IsZero() ||
 			!cp.Status.RetryAt.After(cp.Status.UpdatedAt) || cp.Status.RetryAt.Sub(cp.Status.UpdatedAt) > 5*time.Minute {
@@ -403,13 +421,14 @@ func checkSessionSupervisedProtocolJourney(t *testing.T, protocol, owner, outcom
 		assertSessionSupervisedJourneyMessages(t, cp.ActiveContext, original, accepted, partialID, 1)
 		assertSessionSupervisedJourneyMessages(t, cp.Archive, original, accepted, partialID, 1)
 	} else if endsTurn {
-		if cp.Status.State != recoverytypes.Failed || !cp.Status.RetryAt.IsZero() || cp.Status.CanRetry() || cp.Status.Action != "" ||
-			!strings.Contains(cp.Status.Detail, "Provider") || !strings.Contains(cp.Status.Detail, "API ") {
+		if cp.Status.State != recoverytypes.Failed || !cp.Status.RetryAt.IsZero() || cp.Status.CanRetry() ||
+			!strings.Contains(cp.Status.Detail, "API ") {
 			t.Fatalf("permanent %s root failure did not end its turn with the exact reason: %+v", outcome, cp.Status)
 		}
 		assertSessionSupervisedJourneyMessages(t, cp.ActiveContext, original, accepted, partialID, 0)
 	} else {
-		if cp.Status.State != recoverytypes.NeedsAttention || !cp.Status.RetryAt.IsZero() || cp.Status.Detail == "" || cp.Status.Action == "" {
+		if cp.Status.State != recoverytypes.NeedsAttention || !cp.Status.RetryAt.IsZero() || !cp.Status.CanRetry() ||
+			!strings.Contains(cp.Status.Detail, "API ") {
 			t.Fatalf("permanent %s failure was not actionable/nonautomatic: %+v", outcome, cp.Status)
 		}
 		assertSessionSupervisedJourneyMessages(t, cp.ActiveContext, original, accepted, partialID, 0)

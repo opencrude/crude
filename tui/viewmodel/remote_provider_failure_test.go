@@ -17,6 +17,7 @@ import (
 func TestRemoteQuotaFailureIsVisibleAfterRecoveryAndOnFirstRequest(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	const reason = "Provider quota or billing limit reached"
+	const repair = "Add credit or change the account."
 	const nextPrompt = "Try the next request."
 	var requests atomic.Int32
 	providerServer := providersim.New(t)
@@ -61,7 +62,8 @@ func TestRemoteQuotaFailureIsVisibleAfterRecoveryAndOnFirstRequest(t *testing.T)
 				if lastFault < 0 {
 					lastFault = i
 				}
-				if !strings.Contains(row.Recovery.Detail, reason) || !strings.Contains(row.Recovery.Detail, "API 429") || row.Recovery.CanRetry() {
+				if row.Recovery.Summary != reason || row.Recovery.Action != repair ||
+					!strings.Contains(row.Recovery.Detail, "API 429") || row.Recovery.CanRetry() {
 					t.Fatalf("wrong quota evidence: %+v", row.Recovery)
 				}
 				ids = append(ids, row.InternalID)
@@ -95,7 +97,7 @@ func TestRemoteQuotaFailureIsVisibleAfterRecoveryAndOnFirstRequest(t *testing.T)
 		})
 		app.forceFrame()
 		app.View()
-		if paint := chatAreaText(app); !strings.Contains(paint, reason) || strings.Contains(paint, "Retry now") {
+		if paint := chatAreaText(app); !strings.Contains(paint, reason) || strings.Contains(paint, "API 429") || strings.Contains(paint, "Retry now") {
 			t.Fatalf("failure was not visible at the live chat tail: %s", paint)
 		}
 		failures(app, id, count)

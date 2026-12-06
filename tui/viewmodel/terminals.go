@@ -97,14 +97,14 @@ func (m *App) openTerminalAsTab(id string) {
 	key := "terminal/" + id
 	screen := m.ensureTermScreen(id, info.DisplayName())
 	if m.overlayHost != nil {
-		m.suppressTermClose = id
+		m.terminals.suppressCloseID = id
 		m.overlayHost.Close(ui.TerminalOverlayID(id))
-		m.suppressTermClose = ""
+		m.terminals.suppressCloseID = ""
 	}
 	m.terminals.dock.Unmount(id)
 	screen.SetFloating(false)
 	m.terminals.dock.SetPanel(key, screen)
-	m.setTerminalPlacement(id, terminalruntime.Tab)
+	m.terminals.setPlacement(id, terminalruntime.Tab)
 	m.openPanelAsTab(key)
 	m.runDetachedAsyncCmd(m.claimTerminalInput(id, claimMount))
 }
@@ -196,6 +196,12 @@ func (m *App) reportTerminalIOError(operation, id string, err error) {
 		what = "Could not take control of the terminal"
 	case "input":
 		what = "Could not send input to the terminal"
+	case "resize":
+		what = "Could not resize the terminal"
+	case "rename":
+		what = "Could not rename the terminal"
+	case "clear":
+		what = "Could not clear the terminal"
 	case "stream":
 		what = "Could not read the terminal output"
 	default:
@@ -205,19 +211,6 @@ func (m *App) reportTerminalIOError(operation, id string, err error) {
 		m.ws.Logger().Error("TERMINAL", "operation_failed", "operation", operation, "id", id, "error", err.Error())
 	}
 	m.Feedback.NotifyFailure(what, err)
-}
-
-func (m *App) dropTermScreen(id string) {
-	if m.terminals.dock != nil {
-		m.terminals.dock.Unmount(id)
-	}
-	if s := m.terminals.screens[id]; s != nil {
-		s.Close()
-		delete(m.terminals.screens, id)
-	}
-	if m.terminals.dock != nil && m.terminals.dock.Empty() {
-		m.terminals.dockFocused = false
-	}
 }
 
 func (m *App) openNewTerminal() tea.Cmd {
@@ -235,7 +228,7 @@ func (m *App) openTerminalAt(root, title string, validate func(context.Context) 
 		}
 		return nil
 	}
-	generation, controller := m.workspaces.switchGen.Load(), m.terminalController()
+	generation, controller := m.workspaces.switchGen.Load(), m.terminals.controller()
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		if validate != nil {
 			if err := validate(ctx); err != nil {
@@ -282,16 +275,16 @@ func (m *App) placeTerminalInDock(info terminalruntime.Info, activate bool) {
 	screen.SetFloating(false)
 	screen.SetAttention(false)
 	if m.overlayHost != nil {
-		m.suppressTermClose = id
+		m.terminals.suppressCloseID = id
 		m.overlayHost.Close(ui.TerminalOverlayID(id))
-		m.suppressTermClose = ""
+		m.terminals.suppressCloseID = ""
 	}
-	m.setTerminalPlacement(id, terminalruntime.Docked)
+	m.terminals.setPlacement(id, terminalruntime.Docked)
 	if !activate {
 		m.terminals.dock.MountInactive(id, screen)
 		return
 	}
-	m.lastTerminalID = id
+	m.terminals.lastUsedID = id
 	m.terminals.dock.Mount(id, screen)
 	m.setSessionDeckFocused(false)
 	m.setTermDockFocused(true)
@@ -311,7 +304,7 @@ func (m *App) promoteTerminal(id string) {
 func (m *App) floatTerminalInfo(info terminalruntime.Info) {
 	id := info.ID
 	m.releasePlacement("terminal/" + id)
-	m.lastTerminalID = id
+	m.terminals.lastUsedID = id
 	screen := m.ensureTermScreen(id, info.DisplayName())
 	screen.SetNumber(info.Number)
 	if m.terminals.dock != nil {
@@ -319,7 +312,7 @@ func (m *App) floatTerminalInfo(info terminalruntime.Info) {
 	}
 	screen.SetFloating(true)
 	screen.SetAttention(false)
-	m.setTerminalPlacement(id, terminalruntime.Floating)
+	m.terminals.setPlacement(id, terminalruntime.Floating)
 	m.setTermDockFocused(false)
 	m.openTerminalWindow(id, screen)
 	m.runDetachedAsyncCmd(m.claimTerminalInput(id, claimMount))
@@ -391,7 +384,7 @@ func (m *App) openTerminalWindow(id string, screen *shellterm.Screen) {
 	wm.CenterOnScreen(fw, m.width, m.height)
 	closedID := id
 	m.overlayHost.Open(oid, fw, ui.DefaultOverlayPolicy(), func() {
-		if m.suppressTermClose == closedID {
+		if m.terminals.suppressCloseID == closedID {
 			return
 		}
 		m.closeTerminal(closedID)
@@ -406,10 +399,10 @@ func (m *App) focusTerminal(id string) {
 	if !ok {
 		return
 	}
-	if m.terminalPlacement(id) == terminalruntime.Tab && m.revealPlacedPanel("terminal/"+id) {
+	if m.terminals.placement(id) == terminalruntime.Tab && m.revealPlacedPanel("terminal/"+id) {
 		return
 	}
-	if m.terminalPlacement(info.ID) == terminalruntime.Floating {
+	if m.terminals.placement(info.ID) == terminalruntime.Floating {
 		oid := ui.TerminalOverlayID(id)
 		if !m.overlayHost.IsOpen(oid) {
 			m.promoteTerminal(id)
@@ -429,8 +422,8 @@ func (m *App) closeTerminal(id string) {
 	if id == "" {
 		return
 	}
-	if m.lastTerminalID == id {
-		m.lastTerminalID = ""
+	if m.terminals.lastUsedID == id {
+		m.terminals.lastUsedID = ""
 	}
 	if m.terminals.closed == nil {
 		m.terminals.closed = make(map[string]bool)
@@ -441,11 +434,11 @@ func (m *App) closeTerminal(id string) {
 		m.terminals.dock.RemovePanel("terminal/" + id)
 	}
 	if m.overlayHost != nil {
-		m.suppressTermClose = id
+		m.terminals.suppressCloseID = id
 		m.overlayHost.Close(ui.TerminalOverlayID(id))
-		m.suppressTermClose = ""
+		m.terminals.suppressCloseID = ""
 	}
-	m.dropTermScreen(id)
+	m.terminals.dropScreen(id)
 	delete(m.terminals.leases, id)
 	delete(m.terminals.placements, id)
 	delete(m.terminals.claims, id)
@@ -577,8 +570,8 @@ func (m *App) handleTerminalAction(action ui.Action) bool {
 // returns the terminal to focus: the last one used here, else the newest.
 func (m *App) adoptRetainedTerminals(list []terminalruntime.Info) string {
 	target := list[len(list)-1].ID
-	if _, ok := m.terminalInfo(m.lastTerminalID); ok {
-		target = m.lastTerminalID
+	if _, ok := m.terminalInfo(m.terminals.lastUsedID); ok {
+		target = m.terminals.lastUsedID
 	}
 	if len(m.terminals.placements) > 0 || m.terminals.dock == nil {
 		return target
@@ -654,7 +647,7 @@ func (m *App) discardTerminalUI() {
 	m.git.testRun = nil
 	m.cancelCommandOutputOpens()
 	if m.ws.Terminals() != nil && m.terminals.clientID != "" {
-		m.ws.Terminals().Detach(m.terminalController())
+		m.ws.Terminals().Detach(m.terminals.controller())
 	}
 	if m.overlayHost != nil {
 		for _, e := range m.overlayHost.All() {
@@ -662,37 +655,12 @@ func (m *App) discardTerminalUI() {
 				continue
 			}
 			id, _ := ui.TerminalIDFromOverlay(e.ID)
-			m.suppressTermClose = id
+			m.terminals.suppressCloseID = id
 			m.overlayHost.Close(e.ID)
-			m.suppressTermClose = ""
+			m.terminals.suppressCloseID = ""
 		}
 	}
-	if m.terminals.dock != nil {
-		for _, id := range m.terminals.dock.IDs() {
-			m.terminals.dock.Unmount(id)
-		}
-	}
-	for id, s := range m.terminals.screens {
-		if m.terminals.dock != nil {
-			m.terminals.dock.RemovePanel("terminal/" + id)
-		}
-		if s != nil {
-			s.Close()
-		}
-		delete(m.terminals.screens, id)
-	}
-	m.terminals.screens = make(map[string]*shellterm.Screen)
-	m.terminals.leases = nil
-	m.terminals.reads = nil
-	m.terminals.dirty = nil
-	m.terminals.placements = nil
-	m.lastTerminalID = ""
-	m.terminals.queue = nil
-	m.terminals.busy = false
-	m.terminals.clipboard = nil
-	m.terminals.closed = nil
-	m.terminals.claims = nil
-	m.terminals.dockFocused = false
+	m.terminals.discardViews()
 }
 
 func (m *App) dispatchTermDockKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {

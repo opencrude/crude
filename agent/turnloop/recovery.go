@@ -18,6 +18,7 @@ import (
 	"crude/internal/retry"
 	"crude/types/conversation"
 	recoverytypes "crude/types/recovery"
+	"crude/types/usertext"
 )
 
 type RecoveryFailureKind string
@@ -25,6 +26,7 @@ type RecoveryFailureKind string
 const (
 	RecoveryFailureTransport     RecoveryFailureKind = "transport"
 	RecoveryFailureConfiguration RecoveryFailureKind = "configuration"
+	RecoveryFailurePrepareInput  RecoveryFailureKind = "prepare_input"
 	RecoveryFailureStorage       RecoveryFailureKind = "storage"
 	RecoveryFailureGuidance      RecoveryFailureKind = "guidance"
 	RecoveryFailureCompaction    RecoveryFailureKind = "compaction"
@@ -83,8 +85,7 @@ type RecoveryFailure struct {
 func TransientRecovery(err error) RecoveryFailure {
 	return RecoveryFailure{
 		Kind: RecoveryFailureTransport, Cause: err,
-		Summary:      "Provider connection is recovering",
-		Action:       "Stop to cancel; recovery continues automatically",
+		Summary:      provider.ErrorSummary(err),
 		Continuation: rootprompt.RecoveryTransport, AutomaticLimit: -1,
 	}
 }
@@ -96,8 +97,7 @@ func TransientRecovery(err error) RecoveryFailure {
 func VerdictRecovery(err error) RecoveryFailure {
 	return RecoveryFailure{
 		Kind: RecoveryFailureTransport, Cause: err,
-		Summary:      "Provider returned an unrecognized error",
-		Action:       "Retrying automatically; Stop to cancel",
+		Summary:      "Provider returned an error Crude did not recognize",
 		Continuation: rootprompt.RecoveryTransport, AutomaticLimit: verdictRecoveryAttempts,
 	}
 }
@@ -107,42 +107,49 @@ const verdictRecoveryAttempts = 5
 func AttentionRecovery(kind RecoveryFailureKind, err error) RecoveryFailure {
 	failure := RecoveryFailure{
 		Kind: kind, Cause: err, AutomaticLimit: 0,
-		Summary:      "Run needs attention",
-		Action:       "Resolve the issue, then Continue",
+		Summary:      "The run stopped",
 		Continuation: rootprompt.RecoveryInterrupted,
 	}
 	switch kind {
 	case RecoveryFailureConfiguration:
+		if !providerRequestFailure(err) {
+			failure.Summary = "Crude could not prepare the run"
+			failure.Action = usertext.Reason(err)
+			break
+		}
 		failure.Summary = provider.ErrorSummary(err)
-		failure.Action = "Update the provider or agent settings, then Continue"
 		if rejection := provider.RejectedAccount(err); rejection != nil {
 			failure.Action = rejection.Action()
 			break
 		}
 		if status, ok := errors.AsType[*provider.StatusError](err); ok {
 			switch status.StatusCode {
-			case 401, 403:
-				failure.Action = "Reconnect or update the account in Settings → Accounts, then Continue"
+			case 401:
+				failure.Action = "Check your sign-in or API key in Settings → Accounts."
+			case 403:
+				failure.Action = "Check access with your provider."
 			case 404:
-				failure.Action = "Update the account endpoint or model, then Continue"
+				failure.Action = "Check the endpoint in Settings → Accounts or select a different model."
+			case 413:
+				failure.Action = "Send a shorter message or remove large attachments."
 			}
 		}
+	case RecoveryFailurePrepareInput:
+		failure.Summary = "Crude could not prepare the message"
+		failure.Action = usertext.Reason(err)
 	case RecoveryFailureStorage:
-		failure.Summary = "Recovery state could not be saved"
-		failure.Action = "Restore writable storage, then Continue"
+		failure.Summary = "Crude could not save the unfinished run"
+		failure.Action = usertext.Reason(err)
 	case RecoveryFailureGuidance:
 		failure.Summary = "Project guidance needs attention"
-		failure.Action = "Fix the guidance source or connection, then Continue"
 	case RecoveryFailureCompaction:
 		failure.Summary = "Context compaction needs attention"
-		failure.Action = "Check the compaction model or context settings, then Continue"
 	case RecoveryFailureMissingReport:
 		failure.Summary = "Final report is still required"
-		failure.Action = "Continue to publish the required final report"
 		failure.Continuation = rootprompt.RecoveryMissingReport
 	case RecoveryFailurePanic:
 		failure.Summary = "Run paused after an internal failure"
-		failure.Action = "Inspect current state, then Continue"
+		failure.Action = "Check for changes from the last tool call before you continue."
 		failure.Continuation = rootprompt.RecoveryUncertain
 	case RecoveryFailureUnknown:
 		failure.Summary = "Run paused before a safe finish"
@@ -154,7 +161,6 @@ func CorrectiveRecovery(kind RecoveryFailureKind, err error) RecoveryFailure {
 	failure := RecoveryFailure{
 		Kind: kind, Cause: err, AutomaticLimit: 2,
 		Summary:      "Correcting an unfinished run",
-		Action:       "Recovery will retry with a different continuation",
 		Continuation: rootprompt.RecoveryInterrupted,
 	}
 	switch kind {
@@ -300,7 +306,7 @@ func (s *Supervisor) Await(ctx context.Context, failure RecoveryFailure) bool {
 	if failure.AutomaticLimit > 0 {
 		// Bounded automatic recovery ran out; say so instead of repeating the
 		// in-progress wording of the retry phase.
-		status.Action = fmt.Sprintf("Automatic recovery stopped after %d attempts; inspect the detail, then Continue", failure.AutomaticLimit)
+		status.Action = fmt.Sprintf("Crude stopped retrying after %d attempts.", failure.AutomaticLimit)
 	}
 	status.State = recoverytypes.NeedsAttention
 	return s.awaitAttention(ctx, status, true)
@@ -317,7 +323,7 @@ func (s *Supervisor) BeginRetry() error {
 	status.State = recoverytypes.Recovering
 	status.RetryAt = time.Time{}
 	status.Summary = "Retrying unfinished run"
-	status.Action = "Stop to cancel"
+	status.Action = ""
 	if !s.transition(status) {
 		return errors.New("recovery state could not be saved")
 	}
@@ -381,9 +387,9 @@ func (s *Supervisor) Fail(failure RecoveryFailure) error {
 	status := *s.status
 	status.State = recoverytypes.Failed
 	status.RetryAt = time.Time{}
-	status.Summary = "Turn failed"
-	status.Detail = failure.Summary + ": " + recoveryDiagnostic(failure.Cause)
-	status.Action = ""
+	status.Summary = failure.Summary
+	status.Detail = recoveryDiagnostic(failure.Cause)
+	status.Action = failure.Action
 	now := s.now()
 	if status.StartedAt.IsZero() {
 		status.StartedAt = now
@@ -450,9 +456,10 @@ func (s *Supervisor) transition(status recoverytypes.Status) bool {
 			}
 			status.State = recoverytypes.NeedsAttention
 			status.RetryAt = time.Time{}
-			status.Summary = "Recovery state could not be saved"
+			failure := AttentionRecovery(RecoveryFailureStorage, err)
+			status.Summary = failure.Summary
 			status.Detail = recoveryDiagnostic(err)
-			status.Action = "Restore writable storage, then Continue"
+			status.Action = failure.Action
 			s.status = &status
 			s.emit(status)
 			return false
@@ -622,9 +629,7 @@ func classifyRecordedRecovery(kind RecoveryFailureKind, err error) RecoveryFailu
 			return classifyRecoveryError(err)
 		}
 		return AttentionRecovery(kind, err)
-	case RecoveryFailureStorage:
-		return AttentionRecovery(kind, err)
-	case RecoveryFailureConfiguration:
+	case RecoveryFailureStorage, RecoveryFailureConfiguration, RecoveryFailurePrepareInput:
 		return AttentionRecovery(kind, err)
 	case RecoveryFailureTruncated:
 		return CorrectiveRecovery(kind, err)

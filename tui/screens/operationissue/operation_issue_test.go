@@ -41,7 +41,9 @@ func TestRecoveryScreenPaintInteractionAndCompleteEvidence(t *testing.T) {
 			buf := surface.NewCellBuffer(width, 10)
 			host.Paint(buf)
 			text := issueBufferText(buf)
-			if !strings.Contains(text, "Crude remains") || !strings.Contains(text, "Close") || !strings.Contains(text, "Choose a valid") {
+			if !strings.Contains(text, "Crude remains") || !strings.Contains(text, "Close") ||
+				!strings.Contains(text, "Choose a valid") || !strings.Contains(text, "Details") ||
+				strings.Contains(text, "Exact diagnostic") {
 				t.Fatal(text)
 			}
 			result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -53,6 +55,9 @@ func TestRecoveryScreenPaintInteractionAndCompleteEvidence(t *testing.T) {
 			if result.Cmd == nil || result.Cmd().(ActionMsg).Action != "repair" {
 				t.Fatal("keyboard repair is not actionable")
 			}
+			host.Handle(tea.KeyPressMsg{Code: tea.KeyLeft})
+			host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+			host.Layout()
 			host.Focus(DetailID)
 			host.Handle(tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})
 			buf.Clear()

@@ -69,8 +69,8 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	comparisonReflow := m.comparison.reflow || m.comparison.reflowCancel != nil
 	m.cancelLocalDiffs()
 	m.cancelGitPreparation()
-	m.cancelExplorerGitReview()
-	m.cancelGitLineHistory()
+	m.git.cancelExplorerReview()
+	m.git.lineHistory.cancelRead()
 	m.resetGitRepositoryCatalog()
 	m.cancelGitLog()
 	m.cancelComparisonGeometry()
@@ -229,7 +229,7 @@ func (m *App) finishWorkspaceSwitch() {
 	}
 	m.git.prepareInFlight, m.git.prepareDirty = false, false
 	m.git.prepareGen++
-	m.stopCommitMessageWriter()
+	m.git.stopCommitMessageWriter()
 	m.git.commitWriteSequence++
 	m.git.evidenceSequence++
 	m.git.reviews = nil

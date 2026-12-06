@@ -138,8 +138,11 @@ func frame() tea.Cmd {
 
 func (m *Model) apply(s Status) {
 	if s.Err != nil {
-		m.feedErr = s.Err
+		if !m.status.Final {
+			m.feedErr = s.Err
+		}
 	} else {
+		m.feedErr = nil
 		if s.Update.Phase == coreprotocol.DataUpdateUpdating && m.status.Phase != coreprotocol.DataUpdateUpdating {
 			m.rate = rateMeter{}
 		}
@@ -324,6 +327,10 @@ func newPage(tokens *ui.TokenSet) *page {
 
 func (p *page) set(status coreprotocol.DataUpdate, feedErr error, left time.Duration) {
 	p.status, p.feedErr, p.left = status, feedErr, left
+	if feedErr != nil {
+		p.bar.SetMeasurement(status.Done, max(status.Total, 1))
+		return
+	}
 	switch status.Phase {
 	case coreprotocol.DataUpdateChecking:
 		p.bar.SetMeasurement(0, 0)
@@ -375,22 +382,41 @@ func (p *page) cycle(host *ui.Host, back bool) {
 }
 
 func (p *page) Children() []ui.Component {
-	children := []ui.Component{p.bar}
+	var children []ui.Component
+	if p.showProgress() {
+		children = append(children, p.bar)
+	}
 	for _, b := range p.buttons() {
 		children = append(children, b)
 	}
 	return children
 }
 
+func (p *page) showProgress() bool {
+	if p.feedErr != nil {
+		return false
+	}
+	switch p.status.Phase {
+	case coreprotocol.DataUpdateChecking, coreprotocol.DataUpdateUpdating, coreprotocol.DataUpdateFinished:
+		return true
+	default:
+		return false
+	}
+}
+
 // geometry reserves footer actions first. Drop the wordmark before clipping a recovery path.
-func (p *page) rows() (top, bar, stores int) {
+func (p *page) rows() (top, bar, detail, stores int) {
 	c := p.content
 	if c.H >= 23 {
 		top = ui.BannerHeight + 1
 	}
 	title, subtitle := p.title()
 	bar = top + len(rendering.WordWrap(title, c.W)) + len(rendering.WordWrap(subtitle, c.W)) + 1
-	stores = bar + 1 + len(rendering.WordWrap(p.detail(), c.W)) + 1
+	detail = bar
+	if p.showProgress() {
+		detail++
+	}
+	stores = detail + len(rendering.WordWrap(p.detail(), c.W)) + 1
 	return
 }
 
@@ -400,7 +426,7 @@ func (p *page) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	h := min(30, max(1, r.H-2))
 	p.content = ui.Rect{X: max(0, (r.W-w)/2), Y: max(0, (r.H-h)/2), W: w, H: h}
 	c := p.content
-	_, barRow, _ := p.rows()
+	_, barRow, _, _ := p.rows()
 	p.bar.Layout(ctx, ui.Rect{X: c.X, Y: c.Y + barRow, W: max(0, c.W-6), H: 1})
 	x := c.X
 	for _, b := range []*ui.Button{p.continueButton, p.retry, p.quit} {
@@ -415,23 +441,17 @@ func (p *page) Layout(ctx ui.LayoutContext, r ui.Rect) {
 
 func (p *page) title() (string, string) {
 	s := p.status
-	version := s.Version
-	if version == "" || version == "dev" {
-		version = "This version"
-	} else {
-		version = "Crude " + version
-	}
 	switch {
 	case p.feedErr != nil:
-		return "The update stopped before it finished", "Crude keeps every file it did not update as it was. Continue to try again."
+		return "Could not read the update status", "Select Continue to connect again."
 	case s.Phase == coreprotocol.DataUpdateChecking:
-		return "Checking your saved data", version + " checks which saved data it must update."
+		return "Checking saved data", ""
 	case s.Phase == coreprotocol.DataUpdateUpdating:
-		return "Updating your saved data", version + " makes a backup before it updates each file. You can close this window safely."
+		return "Updating saved data", ""
 	case s.Phase == coreprotocol.DataUpdateNoSpace:
-		return "Not enough disk space for the update", "The update copies each file before it changes it."
+		return "Not enough disk space for the update", ""
 	case s.Phase == coreprotocol.DataUpdateNewer:
-		return "This data is from a newer Crude", version + " cannot open data that a newer Crude saved. Nothing changed."
+		return "This data needs a newer Crude", "Crude did not change your files."
 	case s.Phase == coreprotocol.DataUpdateBlocked:
 		return "Crude could not update your saved data", "The file below was not changed. See core.log for details before restarting."
 	}
@@ -440,6 +460,12 @@ func (p *page) title() (string, string) {
 
 func (p *page) detail() string {
 	s := p.status
+	if p.feedErr != nil {
+		if s.FilesDone > 0 && s.Phase == coreprotocol.DataUpdateUpdating {
+			return fmt.Sprintf("Last report: %d of %d files updated.", s.FilesDone, s.Files)
+		}
+		return ""
+	}
 	switch s.Phase {
 	case coreprotocol.DataUpdateUpdating:
 		parts := []string{}
@@ -452,7 +478,7 @@ func (p *page) detail() string {
 		}
 		return strings.Join(parts, " · ")
 	case coreprotocol.DataUpdateNoSpace:
-		return fmt.Sprintf("The backups need %s. The disk has %s free.", rendering.FormatBytes(s.Needed), rendering.FormatBytes(s.Free))
+		return fmt.Sprintf("The update needs %s. The disk has %s free.", rendering.FormatBytes(s.Needed), rendering.FormatBytes(s.Free))
 	case coreprotocol.DataUpdateFinished:
 		if s.Files == 0 {
 			return "Nothing needed an update."
@@ -478,7 +504,7 @@ func (p *page) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		}
 		buf.WriteString(x+column, y+row, rendering.TruncateVisual(text, c.W-column, "…"), p.tokens.Color(role), bg, attr)
 	}
-	titleRow, barRow, storesRow := p.rows()
+	titleRow, barRow, detailRow, storesRow := p.rows()
 	if titleRow > 0 {
 		ui.PaintBanner(buf, x, y, c.W, p.tokens, bg)
 	}
@@ -496,14 +522,14 @@ func (p *page) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	}
 	subtitleRow := wrapped(titleRow, 0, title, titleRole, true)
 	wrapped(subtitleRow, 0, subtitle, ui.ColorMuted, false)
-	if p.status.Phase != coreprotocol.DataUpdateNewer {
+	if p.showProgress() {
 		percent := fmt.Sprintf("%3d%%", int(p.bar.Fraction()*100))
 		if p.bar.NeedsFrame() {
 			percent = ""
 		}
 		write(barRow, max(0, c.W-5), percent, ui.ColorFg, true)
-		wrapped(barRow+1, 0, p.detail(), ui.ColorMuted, false)
 	}
+	wrapped(detailRow, 0, p.detail(), ui.ColorMuted, false)
 	row := storesRow
 	glyphs := p.tokens.Glyphs()
 	for _, store := range p.status.Stores {
@@ -542,6 +568,7 @@ func (p *page) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	}
 	hint := ""
 	switch {
+	case p.feedErr != nil:
 	case p.status.Phase == coreprotocol.DataUpdateNewer:
 		hint = "Install the newer Crude to open this data."
 	case p.status.Phase == coreprotocol.DataUpdateNoSpace:

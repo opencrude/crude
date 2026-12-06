@@ -46,8 +46,8 @@ type Category struct {
 	ModelTemperature *float64
 	ModelTopP        *float64
 	// ContextCompactionPercent starts an automatic context compaction when the
-	// agent reaches this percentage of its effective model window. nil lets
-	// Crude decide from cost and capacity; 0 disables automatic compaction.
+	// agent reaches this percentage of its effective model window. nil inherits;
+	// AutomaticCompaction selects Auto explicitly. Zero turns it off.
 	ContextCompactionPercent *int `json:"context_compaction_percent,omitempty"`
 	// ContextRetentionTokens bounds older verbatim input retained across
 	// compaction. nil sizes it adaptively.

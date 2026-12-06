@@ -15,6 +15,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/usertext"
 )
 
 // Component IDs used to route input to the mounted Git controls.
@@ -539,11 +540,17 @@ func (panel *Panel) SetBusy(label string) {
 }
 
 func (panel *Panel) SetError(err error) {
-	panel.loading, panel.busy = false, ""
-	panel.errText = ""
+	var message string
 	if err != nil {
-		panel.errText = err.Error()
+		message = err.Error()
 	}
+	panel.SetErrorText(message)
+}
+
+// SetErrorText shows the operation owner's error message. Empty clears it.
+func (panel *Panel) SetErrorText(message string) {
+	panel.loading, panel.busy = false, ""
+	panel.errText = message
 	panel.syncCommit()
 }
 
@@ -583,7 +590,7 @@ func (panel *Panel) BeginPreparation() {
 func (panel *Panel) SetPreparationError(err error) {
 	panel.preparedOnce, panel.preparing, panel.prepareError = true, false, ""
 	if err != nil {
-		panel.prepareError = "Diff unavailable: " + err.Error() + " · Ctrl+R to retry"
+		panel.prepareError = usertext.Join("Could not read the file changes", usertext.Reason(err), "Press Ctrl+R to refresh")
 	}
 	panel.syncPreview()
 }
@@ -959,7 +966,7 @@ func (panel *Panel) syncPreview() {
 	}
 	file, ok := panel.files[gitdiff.ChangeKey(change)]
 	if !ok {
-		empty := "Diff unavailable · refresh with Ctrl+R"
+		empty := "Press Ctrl+R to load the file changes."
 		if panel.preparing || !panel.preparedOnce {
 			empty = "Preparing diff…"
 		}

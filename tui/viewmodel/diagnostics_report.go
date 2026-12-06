@@ -58,6 +58,6 @@ func (m *App) applyDiagnosticsReportSaved(msg diagnosticsReportSavedMsg) tea.Cmd
 		return nil
 	}
 	m.shellLog("INFO", "DIAGNOSTICS", "report_saved", "path", msg.path)
-	m.Feedback.NotifyInfo("Diagnostics report saved and its path copied: " + msg.path + ". Read it before you share it.")
+	m.Feedback.NotifyInfo("Diagnostics report saved: " + msg.path + ". Read it before you share it.")
 	return m.clipboardCopyCommand(msg.path)
 }

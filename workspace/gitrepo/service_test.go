@@ -107,6 +107,32 @@ func TestGitServiceSnapshotAndIndexOperations(t *testing.T) {
 	}
 }
 
+func TestGitSnapshotIgnoresUncommittedBranchRefs(t *testing.T) {
+	root, service := nativeGitFixture(t)
+	wantHead := gitLogRun(t, root, "rev-parse", "HEAD")
+	// Git writes the next ref to a lockfile before publishing the branch.
+	// Exercise both a complete lockfile and one the writer has not filled yet.
+	refs := filepath.Join(root, ".git", "refs", "heads")
+	complete := filepath.Join(refs, "new-branch.lock")
+	testgit.Write(t, complete, wantHead+"\n")
+	testgit.Write(t, filepath.Join(refs, "empty-branch.lock"), "")
+
+	snapshot, err := service.Snapshot(t.Context())
+	if err != nil || len(snapshot.Branches) != 1 || snapshot.Branches[0].Name != "main" ||
+		snapshot.Branches[0].Tip != wantHead {
+		t.Fatalf("snapshot published an uncommitted ref or lost the current branch: %+v, %v", snapshot.Branches, err)
+	}
+	testgit.AssertFile(t, complete, wantHead+"\n")
+	if err := os.Rename(complete, filepath.Join(refs, "new-branch")); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err = service.Snapshot(t.Context())
+	if err != nil || len(snapshot.Branches) != 2 || snapshot.Branches[1].Name != "new-branch" ||
+		snapshot.Branches[1].Tip != wantHead {
+		t.Fatalf("published branch did not reach the next snapshot: %+v, %v", snapshot.Branches, err)
+	}
+}
+
 func TestGitServiceListsRemoteBranchesAndChecksThemOut(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git executable is required for mutation coverage")

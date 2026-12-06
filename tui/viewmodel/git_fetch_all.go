@@ -41,8 +41,7 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 		if update && m.EditorState != nil {
 			for _, tab := range m.EditorState.Tabs {
 				if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
-					//nolint:staticcheck // The panel shows this sentence to the user.
-					m.git.panel.SetError(errors.New("Save open files before updating repositories"))
+					m.git.panel.SetErrorText("Save open files before updating repositories")
 					return nil
 				}
 			}

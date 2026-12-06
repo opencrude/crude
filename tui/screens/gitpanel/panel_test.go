@@ -390,7 +390,8 @@ func TestPreparationAndHistoryFailureNeverLeaveLoadingText(t *testing.T) {
 	panel.BeginPreparation()
 	panel.SetPreparationError(context.DeadlineExceeded)
 	h, text := mount(t, panel, 140, 20)
-	if strings.Contains(text, "Preparing diff") || !strings.Contains(text, "deadline exceeded") {
+	if strings.Contains(text, "Preparing diff") || strings.Contains(text, "deadline exceeded") ||
+		!strings.Contains(text, "Could not read the file changes") || !strings.Contains(text, "timed out") {
 		t.Fatalf("failed diff:\n%s", text)
 	}
 	panel.SetSnapshot(snapshot())

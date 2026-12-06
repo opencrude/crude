@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -221,6 +222,20 @@ func assertPersistedAssistantModels(t *testing.T, messages []sessiondb.MessageWi
 // Save through the session Settings owner while the first request is still in
 // flight. Inspect the next real wire request, not only the saved form.
 func TestRunningTurnReadsSessionCompactionWithoutRewritingPrefix(t *testing.T) {
+	for _, tt := range []struct {
+		name                string
+		saved, effectiveRun int
+	}{
+		{"explicit percent", 90, 90},
+		{"explicit Auto over an inherited percentage", setting.AutomaticCompaction, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testRunningTurnReadsCompaction(t, tt.saved, tt.effectiveRun)
+		})
+	}
+}
+
+func testRunningTurnReadsCompaction(t *testing.T, saved, effectiveRun int) {
 	type payload struct {
 		Messages []json.RawMessage `json:"messages"`
 		Tools    json.RawMessage   `json:"tools"`
@@ -235,7 +250,13 @@ func TestRunningTurnReadsSessionCompactionWithoutRewritingPrefix(t *testing.T) {
 		}
 		return providersim.Text("done").WithoutUsage()
 	})
-	sess, err := NewWithSessionDir("live-percent", modelAttributionConfig(server.BaseURL(providersim.Chat), "live-percent-model"), t.TempDir(), filepath.Join(t.TempDir(), "sessions"))
+	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "live-percent-model")
+	main := cfg.ActiveDefaultCategory()
+	threshold := 80
+	main.ContextCompactionPercent = &threshold
+	cfg.Agents.Profiles["default"].Categories[CategoryDefault] = main
+	home, dir := t.TempDir(), filepath.Join(t.TempDir(), "sessions")
+	sess, err := NewWithSessionDir("live-percent", cfg, home, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,16 +282,10 @@ func TestRunningTurnReadsSessionCompactionWithoutRewritingPrefix(t *testing.T) {
 		}
 	}
 	first := next()
-	settings := sess.SettingsSnapshot()
-	if settings.SessionOverrides == nil {
-		settings.SessionOverrides = map[string]setting.Category{}
-	}
-	c := settings.SessionOverrides[CategoryDefault]
-	v := 90
-	c.Inherit = InheritWorkspace
-	c.ContextCompactionPercent = &v
-	settings.SessionOverrides[CategoryDefault] = c
-	if err := sess.HandleSettingsSave(settings); err != nil {
+	if _, err := sess.SaveSettingsSnapshot(setting.Settings{SessionEdits: []setting.Edit{
+		{Path: []string{"overrides", CategoryDefault, "context_compaction_percent"}, After: fmt.Append(nil, saved)},
+		{Path: []string{"overrides", CategoryDefault, "context_retention_tokens"}, After: []byte("4096")},
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	gate.Release()
@@ -281,14 +296,31 @@ func TestRunningTurnReadsSessionCompactionWithoutRewritingPrefix(t *testing.T) {
 	}
 	// The session logger batches writes. Join the completed session before
 	// reading its file instead of assuming a turn event flushed the buffer.
+	path := sess.dbPath
 	logPath := filepath.Join(sess.logger.SessionDir(), "session.log")
 	sess.Close()
 	data, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(data, []byte("live_settings_changed step=1 compaction_percent=90")) {
-		t.Fatal("the running turn did not apply the 90% choice on its next step")
+	if !bytes.Contains(data, fmt.Appendf(nil, "live_settings_changed step=1 compaction_percent=%d retention_tokens=4096", effectiveRun)) {
+		t.Fatalf("the running turn did not apply compaction=%d and retention=4096 together on its next step", effectiveRun)
+	}
+	reopened, err := ResumeSessionWithDir(path, cfg, home, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	category := reopened.SettingsSnapshot().Agents.Categories[CategoryDefault]
+	if category.ContextCompactionPercent == nil || *category.ContextCompactionPercent != saved ||
+		category.ContextRetentionTokens == nil || *category.ContextRetentionTokens != 4096 {
+		t.Fatal("the runtime adopted a choice that did not survive reopening the session")
+	}
+	if _, err := reopened.ResetSettingsSnapshot(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.SettingsSnapshot().Agents.Categories[CategoryDefault].ContextCompactionPercent; got == nil || *got != threshold {
+		t.Fatal("reset did not return to the inherited compaction policy")
 	}
 }
 

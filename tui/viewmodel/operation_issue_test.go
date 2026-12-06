@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
+	"crude/workspace"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -76,22 +78,67 @@ func TestOperationFailurePromptExplainsReasonWithoutLauncherAnnotation(t *testin
 	}
 }
 
-func TestWorkspaceSwitchErrorExplainsDraftConflict(t *testing.T) {
+func TestWorkspaceSwitchOffersToCopyTheDraftThatDidNotSave(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	wsOf(app).Status = workstatus.New(nil, &testLogger{})
 	t.Cleanup(wsOf(app).Status.Close)
+	configureComposerDraftTest(t, app)
+	var copied string
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{writeText: func(text string) error {
+		copied = text
+		return nil
+	}}))
+	dir := t.TempDir()
+	app.ActiveSession = workspace.NewSession("visible", dir, nil, nil)
+	app.Input.SetInput("visible draft")
+	other := workspace.NewSession("other", dir, nil, nil)
+	owner := app.draftOwner(other)
+	draft := app.Input.NewDraft()
+	draft.SetInput("unsent text from the other session")
+	owner.input = &draft
+	c := app.composer.draftClient
+	r := owner.record
+	if _, err := r.load(c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.store.Save(t.Context(), clientstate.Put{ClientID: c.attachment.ClientID, Epoch: c.attachment.Epoch, RequestID: "other-save", Key: r.key,
+		Draft: clientstate.Draft{Text: "the saved text"}}); err != nil {
+		t.Fatal(err)
+	}
+	flush, err := app.prepareRemoteDraftFlush()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = flush()
+	if !errors.Is(err, clientstate.ErrConflict) {
+		t.Fatalf("want save conflict, got %v", err)
+	}
 	app.workspaces.attachPending = true
-	app.applyRemoteWorkspace(remoteWorkspaceReadyMsg{owner: app.ws, err: clientstate.ErrConflict})
+	app.applyRemoteWorkspace(remoteWorkspaceReadyMsg{owner: app.ws, err: err})
 	painted := paintedOperationIssue(t, app)
-	if !strings.Contains(painted, "The saved draft changed.") ||
-		!strings.Contains(painted, "Your text stays") ||
-		!strings.Contains(painted, "Copy the text") ||
-		strings.Contains(painted, "Open Settings") || strings.Contains(painted, "clientstate:") {
+	if !strings.Contains(painted, "Crude could not save a draft.") ||
+		!strings.Contains(painted, "Copy the draft before you close this Crude window.") ||
+		!strings.Contains(painted, "Copy draft text") ||
+		strings.Contains(painted, "Your text stays") || strings.Contains(painted, "clientstate:") {
 		t.Fatal(painted)
 	}
 	notices := app.ws.Status().Notifications(false)
 	if len(notices) != 1 || !strings.Contains(notices[0].Detail, clientstate.ErrConflict.Error()) {
 		t.Fatal("the technical error was not saved in Notices")
+	}
+	if strings.Contains(notices[0].Detail, draft.Value()) || copied != "" {
+		t.Fatal("the draft text left the editor without a copy request")
+	}
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if copied != draft.Value() || app.Input.Value() != "visible draft" || app.workspaces.attachPending {
+		t.Fatalf("copy recovered the wrong text or changed the workspace: %q", copied)
+	}
+	saved, err := c.store.Load(c.attachment.ClientID, c.attachment.Epoch, r.key)
+	if err != nil || saved.Draft.Text != "the saved text" {
+		t.Fatalf("copy overwrote the saved version: %q, %v", saved.Draft.Text, err)
 	}
 }
 
@@ -101,7 +148,7 @@ func TestStartupIssuesWaitForSizeAndRemainActionable(t *testing.T) {
 	wsOf(app).QueueStartupIssue(statuscenter.OperationIssue{Title: "Account setup required", Summary: "Selected connection unavailable", Detail: `account "5c7eb662d2f8abcca6eeeb1cf1acbc50" not found`, Guidance: "Add an account and review Main Agent.", Target: statuscenter.RepairAccounts})
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	text := paintedOperationIssue(t, app)
-	if !strings.Contains(text, "5c7eb662d2f8abcca6eeeb1cf1acbc50") || !strings.Contains(text, "Add account") {
+	if strings.Contains(text, "5c7eb662d2f8abcca6eeeb1cf1acbc50") || !strings.Contains(text, "Add account") || !strings.Contains(text, "Details") {
 		t.Fatal(text)
 	}
 	app.Update(operationissue.ActionMsg{Screen: app.operationIssue.screen, Action: "repair"})
@@ -123,7 +170,8 @@ func TestStartupResumeMissingSessionShowsPromptWithoutLeavingShell(t *testing.T)
 	app.ws.SetEventSender(noopEventSender{})
 	app.Update(statuscenter.ResumeStartupMsg{SessionID: "missing-session"})
 	text := paintedOperationIssue(t, app)
-	if !strings.Contains(text, "Session could not be resumed") || !strings.Contains(text, "session database unavailable") || !strings.Contains(app.operationIssue.screen.Issue().Detail, "missing-session") {
+	if !strings.Contains(text, "Session could not be resumed") || strings.Contains(text, "session database unavailable") ||
+		!strings.Contains(text, "Details") || !strings.Contains(app.operationIssue.screen.Issue().Detail, "missing-session") {
 		t.Fatal(text)
 	}
 	if app.launcher.screen == nil || app.ws.AgentMgr().Count() != 0 {

@@ -232,13 +232,14 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 	if prompt, ok := w.agentPrompts[node.ID]; ok && prompt.BlockID != state.PendingBlockID {
 		delete(w.agentPrompts, node.ID)
 	}
-	if evt.Type == "usage" {
+	switch evt.Type {
+	case "usage":
 		if usage, ok := w.RecordAgentUsage(node.ID, evt.Data); ok {
 			if pane := w.agentPane(node.ID); pane != nil {
 				pane.TokenCount = int(usage.InputTotal.Value + usage.Output.Value)
 			}
 		}
-	} else if evt.Type == "context_compacted" {
+	case "context_compacted":
 		w.recordContextCheckpoint(node.ID, evt.Data)
 	}
 	if result.Effects.Done != nil || result.Effects.Error != nil {

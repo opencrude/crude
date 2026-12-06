@@ -181,7 +181,7 @@ func TestDockAndPromoteTerminalUsesWorkspaceDockAndOverlay(t *testing.T) {
 	if app.terminals.dock.Contains(info.ID) {
 		t.Fatal("promoted terminal must leave the dock")
 	}
-	if got := app.terminalPlacement(info.ID); got != terminalruntime.Floating {
+	if got := app.terminals.placement(info.ID); got != terminalruntime.Floating {
 		t.Fatalf("placement=%v want floating", got)
 	}
 
@@ -472,7 +472,7 @@ func TestTermDockHeaderIconsFloatAndCloseViaMouse(t *testing.T) {
 	}
 	model, _ := app.dispatchMouseClick(tea.MouseClickMsg{X: floatX, Y: iconRow, Button: tea.MouseLeft})
 	app = model.(*App)
-	if got := app.terminalPlacement(info.ID); got != terminalruntime.Floating {
+	if got := app.terminals.placement(info.ID); got != terminalruntime.Floating {
 		t.Fatalf("placement=%v want floating after clicking the ⇱ header icon", got)
 	}
 	if app.terminals.dock.Contains(info.ID) {

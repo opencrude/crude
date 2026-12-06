@@ -79,11 +79,11 @@ func resolveExplorerGit(ctx context.Context, repos shellport.GitFileRepository, 
 	return root, scope, nil
 }
 
-func (m *App) cancelExplorerGitReview() {
-	m.git.explorerReviewGen++
-	if m.git.explorerReviewCancel != nil {
-		m.git.explorerReviewCancel()
-		m.git.explorerReviewCancel = nil
+func (g *gitFeature) cancelExplorerReview() {
+	g.explorerReviewGen++
+	if g.explorerReviewCancel != nil {
+		g.explorerReviewCancel()
+		g.explorerReviewCancel = nil
 	}
 }
 
@@ -100,7 +100,7 @@ func (m *App) explorerGitAction(path string, isDir bool, expectedRoot string, ch
 		return nil
 	}
 	m.ws.EnsureGit()
-	m.cancelExplorerGitReview()
+	m.git.cancelExplorerReview()
 	owner, sequence := m.workspaces.switchGen.Load(), m.git.explorerReviewGen
 	ctx, cancel := m.sourceControlContext()
 	m.git.explorerReviewCancel = cancel

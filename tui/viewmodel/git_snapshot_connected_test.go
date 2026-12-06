@@ -191,8 +191,8 @@ func TestGitCompletedCommitAndPushSurviveStatusReadFailure(t *testing.T) {
 	}
 	issues := app.ws.Status().Issues()
 	if len(issues) != 1 || issues[0].Severity != statuscenter.SeverityWarning ||
-		strings.Contains(issues[0].Summary, "Source control failed") ||
-		!strings.Contains(issues[0].Detail, "Committed 1 file") {
+		!strings.Contains(issues[0].Summary, "Committed 1 file") ||
+		!strings.Contains(issues[0].Summary, "Ctrl+R") || issues[0].Detail != "status read unavailable" {
 		t.Fatalf("post-commit read failure has no truthful next step: %+v", issues)
 	}
 
@@ -220,7 +220,8 @@ func TestGitCompletedCommitAndPushSurviveStatusReadFailure(t *testing.T) {
 		t.Fatal("the post-push read failure stranded the action or consumed the next draft")
 	}
 	if issues := app.ws.Status().Issues(); len(issues) != 1 || issues[0].Severity != statuscenter.SeverityWarning ||
-		!strings.Contains(issues[0].Detail, "Pushed") {
+		!strings.Contains(issues[0].Summary, "Pushed") || !strings.Contains(issues[0].Summary, "Ctrl+R") ||
+		issues[0].Detail != "status read unavailable" {
 		t.Fatalf("post-push evidence failure was not distinguished from a failed push: %+v", issues)
 	}
 }

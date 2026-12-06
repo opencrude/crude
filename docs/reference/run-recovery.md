@@ -56,6 +56,14 @@ does not settle the unfinished coding task. Valid permission denials are never
 retried as technical errors, and recovery never expands tool/file/network grants.
 Children have no arbitrary task deadline; parents and users retain lifecycle control.
 
+The transcript shows the reason for a stopped turn without the provider's raw
+response. Open the error row to see the repair, if Crude knows one, and the
+diagnostic. A rejected turn does not offer **Retry now**. For an unfinished run,
+its issue and notice use the same reason and repair as the transcript.
+If Crude cannot prepare the message, it does not send a provider request. The
+message and its attachment selections stay with the stopped run. The repair names
+whether to change the model, account or Memory, or to send a new message.
+
 `provider.Classify` is the single failure-classification authority and requires
 positive evidence of **permanence**: an explicit retry veto, a permanent HTTP
 status or provider code (authentication, permission, quota/billing, validation,

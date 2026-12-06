@@ -139,7 +139,7 @@ func TestOnboardingReminderDefersAndRejectsStaleReads(t *testing.T) {
 		t.Fatal("reminder opened before shell geometry")
 	}
 	m.width = 100
-	m.pendingOperationIssues = []statuscenter.OperationIssue{{Title: "Startup repair"}}
+	m.pendingOperationIssues = []operationIssuePrompt{{OperationIssue: statuscenter.OperationIssue{Title: "Startup repair"}}}
 	m.maybeShowAISetupReminder()
 	if m.onboarding.shown {
 		t.Fatal("reminder displaced startup repair")
@@ -459,7 +459,9 @@ func TestOnboardingAccountCommitSurvivesFailedFollowUpRead(t *testing.T) {
 	}
 	found := false
 	for _, notice := range m.ws.Status().Notifications(true) {
-		found = found || strings.Contains(notice.Summary, "Account saved. The configuration could not be refreshed")
+		found = found || (strings.Contains(notice.Summary, "Account saved. Crude could not reload Settings.") &&
+			strings.Contains(notice.Detail, "connection lost after account commit") &&
+			!strings.Contains(notice.Summary, "connection lost after account commit"))
 	}
 	if !found {
 		t.Fatal("follow-up read failure was silent")

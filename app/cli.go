@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"crude/internal/buildinfo"
 	"crude/internal/crashlog"
 	"crude/tui/perf"
+	"crude/types/usertext"
 )
 
 // CLIFlags holds parsed command-line flags.
@@ -245,25 +247,39 @@ func resolveConfigFrom(fc FileConfig, flags CLIFlags) (FileConfig, error) {
 	return fc, nil
 }
 
-// HandleCLICommands runs workspace-scoped CLI-only operations (list/delete
+// handleSessionCommands runs workspace-scoped CLI-only operations (list/delete
 // sessions). It returns the exit code and whether the invocation was handled.
-func HandleCLICommands(flags CLIFlags, home, projectDir string) (int, bool) {
+func handleSessionCommands(stderr io.Writer, flags CLIFlags, home, projectDir string) (int, bool) {
 	if flags.ListSessions {
 		if err := ListSessions(home, projectDir, flags.Limit, flags.Offset); err != nil {
-			fmt.Fprintf(os.Stderr, "Error listing sessions: %v\n", err)
+			reportCLIFailure(stderr, "Could not list sessions", err)
 			return 1, true
 		}
 		return 0, true
 	}
 	if flags.DeleteSession != "" {
 		if err := DeleteSession(home, projectDir, flags.DeleteSession); err != nil {
-			fmt.Fprintf(os.Stderr, "Error deleting session: %v\n", err)
+			title := "Could not delete the session"
+			if errors.Is(err, errCoreOwned) {
+				title += ". Finish any running work, then run crude --core-stop before you delete the session."
+			}
+			reportCLIFailure(stderr, title, err)
 			return 1, true
 		}
 		fmt.Printf("Session %s deleted.\n", flags.DeleteSession)
 		return 0, true
 	}
 	return 0, false
+}
+
+// reportCLIFailure keeps the action and its reason on the first line. Stderr
+// keeps the original evidence separately when it has more to say.
+func reportCLIFailure(stderr io.Writer, action string, err error) {
+	reason := usertext.Reason(err)
+	fmt.Fprintln(stderr, usertext.Join(action, reason))
+	if detail := usertext.Detail(err); detail != "" && detail != reason {
+		fmt.Fprintf(stderr, "Details: %s\n", detail)
+	}
 }
 
 // ResolveResume resolves the --resume flag. Empty means launcher picker.
@@ -295,7 +311,7 @@ func Main() int {
 	if home, err := buildinfo.SelectHome(); err == nil && buildinfo.UsesDevelopmentProfile() {
 		if release, err := os.UserHomeDir(); err == nil {
 			if err := seedDevelopmentProfile(home, release); err != nil {
-				fmt.Fprintf(os.Stderr, "crude: could not copy settings into the development profile %s: %v\n", home, err)
+				reportCLIFailure(os.Stderr, "Could not copy settings to the development profile at "+home, err)
 			}
 		}
 	}
@@ -309,7 +325,7 @@ func Main() int {
 			}
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Could not enable crash reports. Check the Crude data folder: %v\n", err)
+			reportCLIFailure(os.Stderr, "Could not enable crash reports", err)
 		}
 	}
 	// Every Crude process (core and shells) reads the same catalog: the
@@ -327,7 +343,7 @@ func Main() int {
 			cancel()
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "crude: could not save the performance report: %v\n", err)
+			reportCLIFailure(os.Stderr, "Could not save the performance report", err)
 			return 1
 		}
 		fmt.Println(path)
@@ -342,7 +358,7 @@ func Main() int {
 			cancel()
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "crude: could not save the diagnostics report: %v\n", err)
+			reportCLIFailure(os.Stderr, "Could not save the diagnostics report", err)
 			return 1
 		}
 		fmt.Println(path)
@@ -385,13 +401,13 @@ func Main() int {
 		fmt.Fprintf(os.Stderr, "crude-perf: %v\n", err)
 	}
 
-	if code, handled := handleCoreCommands(flags); handled {
+	if code, handled := handleCoreCommands(os.Stderr, flags); handled {
 		return code
 	}
 
 	home, homeErr := buildinfo.Home()
 	if homeErr != nil {
-		fmt.Fprintf(os.Stderr, "crude: %v\n", homeErr)
+		reportCLIFailure(os.Stderr, "Could not find the Crude data folder", homeErr)
 		return 1
 	}
 	if flags.CoreHandover != "" {
@@ -405,10 +421,10 @@ func Main() int {
 	}
 	projectDir, err := invocationRoot(flags)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
+		reportCLIFailure(os.Stderr, "Could not open the project folder", err)
 		return 1
 	}
-	if code, handled := HandleCLICommands(flags, home, projectDir); handled {
+	if code, handled := handleSessionCommands(os.Stderr, flags, home, projectDir); handled {
 		return code
 	}
 	resumeID := flags.Resume
@@ -440,22 +456,22 @@ func crashReportRole(flags CLIFlags) string {
 
 // handleCoreCommands runs the core process routes. It reports whether the
 // invocation was one of them and the process exit code.
-func handleCoreCommands(flags CLIFlags) (int, bool) {
+func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 	home, _ := buildinfo.Home()
 	switch {
 	case flags.Core:
 		if err := RunCore(CoreOptions{Home: home, Server: flags.Server, Grace: flags.CoreGrace}); err != nil {
 			if err == errCoreOwned {
-				fmt.Fprintln(os.Stderr, "crude: a core is already running for this user")
+				fmt.Fprintln(stderr, "Crude is already running.")
 				return 0, true
 			}
-			fmt.Fprintf(os.Stderr, "crude core: %v\n", err)
+			reportCLIFailure(stderr, "Could not start Crude", err)
 			return 1, true
 		}
 		return 0, true
 	case flags.CoreStdio:
 		if err := RunCoreStdio(home); err != nil {
-			fmt.Fprintf(os.Stderr, "crude core-stdio: %v\n", err)
+			reportCLIFailure(stderr, "Could not open the Crude connection", err)
 			return 1, true
 		}
 		return 0, true
@@ -464,7 +480,7 @@ func handleCoreCommands(flags CLIFlags) (int, bool) {
 		defer cancel()
 		status, err := CoreStatus(ctx, home)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "crude: %v\n", err)
+			reportCLIFailure(stderr, "Could not read the Crude status", err)
 			return 1, true
 		}
 		mode := "default (exits when idle)"
@@ -491,13 +507,17 @@ func handleCoreCommands(flags CLIFlags) (int, bool) {
 		defer cancel()
 		result, err := StopCore(ctx, home, flags.Force)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "crude: %v\n", err)
+			if _, uncertain := errors.AsType[*coreStopOutcomeError](err); uncertain {
+				reportCLIFailure(stderr, "", err)
+			} else {
+				reportCLIFailure(stderr, "Could not stop Crude", err)
+			}
 			return 1, true
 		}
 		if !result.Accepted {
-			fmt.Fprintf(os.Stderr, "crude: %s\n", result.Reason)
+			fmt.Fprintln(stderr, usertext.Sentence(result.Reason))
 			for _, w := range result.Busy {
-				fmt.Fprintf(os.Stderr, "  %s  turns=%d children=%d commands=%d compaction=%d memory=%d goals=%d loops=%d operations=%d\n",
+				fmt.Fprintf(stderr, "  %s  turns=%d children=%d commands=%d compaction=%d memory=%d goals=%d loops=%d operations=%d\n",
 					w.Root, w.Active.Turns, w.Active.Children, w.Active.AsyncCommands, w.Active.Compaction, w.Active.MemoryJobs, w.Active.Goals, w.Active.Loops, w.Operations)
 			}
 			if os.Getenv(expectedCoreOwnerEnv) != "" {

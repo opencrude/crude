@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/agent/session"
 	"crude/workspace/agentstate"
 	"crude/workspace/gitrepo"
 
@@ -17,6 +18,13 @@ import (
 	"crude/workspace"
 	"crude/workspace/document"
 )
+
+func planReviewFault(request coreprotocol.Request, err error) coreprotocol.Response {
+	if refusal, ok := errors.AsType[session.PlanReviewError](err); ok {
+		return rpccall.Fault(request, coreprotocol.FaultPlanReviewRefused, refusal.UserText())
+	}
+	return rpccall.Fault(request, "plan_review_failed", err.Error())
+}
 
 // prepareOwner serves owner operations whose exact target is resolved on the
 // actor (where the local shell resolved it) but whose I/O runs on a worker.
@@ -88,7 +96,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		run, err := ws.PrepareReadPlanEvidence(in.AgentID, in.Revision, in.Digest)
 		if err != nil {
-			return done(wire(coreprotocol.AgentPlanEvidenceResult{Error: err.Error()}))
+			return func(context.Context) coreprotocol.Response { return planReviewFault(request, err) }, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			if err := ctx.Err(); err != nil {
@@ -96,7 +104,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			}
 			text, err := run()
 			if err != nil {
-				return rpccall.Respond(request, coreprotocol.AgentPlanEvidenceResult{Error: err.Error()})
+				return planReviewFault(request, err)
 			}
 			return rpccall.Respond(request, coreprotocol.AgentPlanEvidenceResult{Text: text})
 		}, true
@@ -107,12 +115,12 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		run, err := ws.PrepareOpenPlanRevision(in.AgentID, in.Revision)
 		if err != nil {
-			return done(wire(coreprotocol.AgentPlanReviewOpenResult{Error: err.Error()}))
+			return func(context.Context) coreprotocol.Response { return planReviewFault(request, err) }, true
 		}
 		return func(context.Context) coreprotocol.Response {
 			path, err := run()
 			if err != nil {
-				return rpccall.Respond(request, coreprotocol.AgentPlanReviewOpenResult{Error: err.Error()})
+				return planReviewFault(request, err)
 			}
 			return rpccall.Respond(request, coreprotocol.AgentPlanReviewOpenResult{Path: path})
 		}, true
@@ -123,13 +131,13 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		run, err := ws.PrepareEditPlanComment(in.AgentID, in.Edit)
 		if err != nil {
-			return done(coreprotocol.BoolResult{Error: err.Error()})
+			return func(context.Context) coreprotocol.Response { return planReviewFault(request, err) }, true
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := run(); err != nil {
-				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
+				return planReviewFault(request, err)
 			}
-			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
+			return rpccall.Respond(request, coreprotocol.Empty{})
 		}, true
 	case coreprotocol.AgentPlanSettle:
 		var in coreprotocol.AgentPlanSettleRequest
@@ -140,12 +148,12 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		a.bindInputExecution(&input, in.AgentID)
 		run, err := ws.PrepareSettlePlanReview(in.AgentID, in.Settle, input)
 		if err != nil {
-			return done(wire(coreprotocol.AgentPlanSettleResult{Error: err.Error()}))
+			return func(context.Context) coreprotocol.Response { return planReviewFault(request, err) }, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			settlement, err := run(ctx)
 			if err != nil {
-				return rpccall.Respond(request, coreprotocol.AgentPlanSettleResult{Error: err.Error()})
+				return planReviewFault(request, err)
 			}
 			return rpccall.Respond(request, coreprotocol.AgentPlanSettleResult{Settlement: settlement})
 		}, true

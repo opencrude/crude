@@ -333,7 +333,9 @@ func TestConnectedTreeDeleteSafetyFailureKeepsFolder(t *testing.T) {
 	assertTreeContainsPath(t, app.Tree.Model, path, true)
 	found := false
 	for _, notice := range app.ws.Status().Notifications(true) {
-		found = found || strings.Contains(notice.Summary, "delete .cache:")
+		found = found || strings.Contains(notice.Summary, "Could not delete .cache.") &&
+			strings.Contains(notice.Summary, "Local History could not save a backup.") &&
+			notice.Detail != ""
 	}
 	if !found {
 		t.Fatal("failed safety copy did not explain why the folder was kept")

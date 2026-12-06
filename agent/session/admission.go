@@ -11,7 +11,11 @@ import (
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	recoverytypes "crude/types/recovery"
+	"crude/types/usertext"
 )
+
+// ErrInputSessionUnavailable means there is no open session to receive the message.
+const ErrInputSessionUnavailable = usertext.InputError("Open the session before you send a message.")
 
 type InputAdmissionStatus string
 

@@ -119,7 +119,12 @@ type AccountRejection struct {
 	RecheckAt time.Time
 }
 
-func (e *AccountRejection) Error() string { return e.Reason() + " " + e.Action() }
+func (e *AccountRejection) Error() string {
+	if action := e.Action(); action != "" {
+		return e.Reason() + " " + action
+	}
+	return e.Reason()
+}
 func (e *AccountRejection) Unwrap() error { return e.cause }
 
 // Reason states why the provider rejected the request.
@@ -137,15 +142,15 @@ func (e *AccountRejection) Reason() string {
 	return "The provider asked Crude not to retry this request."
 }
 
-// Action gives the user a next step when no other writer can finish.
+// Action names the repair. The caller says how to resume its operation.
 func (e *AccountRejection) Action() string {
 	switch {
 	case e.planLimit:
-		return "Wait for the reset, use a usage reset in Settings → Accounts, or change the account, then continue."
+		return "Wait for the limit to reset or change the account. If available, select Use usage reset in Settings → Accounts."
 	case e.quota:
-		return "Add credit or change the account, then continue."
+		return "Add credit or change the account."
 	}
-	return "Check the request or change the account, then continue."
+	return ""
 }
 
 // RejectedAccount returns only positive quota or retry-veto evidence. It

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 
 	"crude/workspace/terminalruntime"
 
@@ -131,21 +130,23 @@ func (m *App) terminalService() shellport.TerminalService {
 	return service
 }
 
-func (m *App) terminalController() terminalruntime.Controller {
-	if m.terminals.clientID == "" {
-		m.terminals.clientID = fmt.Sprintf("shell-%016x", rand.Uint64())
+func terminalCommandOperation(kind shellterm.CommandKind) string {
+	switch kind {
+	case shellterm.CommandKey, shellterm.CommandMouse, shellterm.CommandPaste:
+		return "input"
+	case shellterm.CommandResize:
+		return "resize"
+	case shellterm.CommandRename:
+		return "rename"
+	case shellterm.CommandClear:
+		return "clear"
+	case shellterm.CommandReadRows:
+		return "stream"
+	case shellterm.CommandClaimInput, shellterm.CommandTakeControl, shellterm.CommandTakeOver:
+		return "control"
+	default:
+		return "command"
 	}
-	return terminalruntime.Controller{ClientID: m.terminals.clientID, Epoch: 1}
-}
-
-func (m *App) terminalPlacement(id string) terminalruntime.Placement {
-	return m.terminals.placements[id]
-}
-func (m *App) setTerminalPlacement(id string, value terminalruntime.Placement) {
-	if m.terminals.placements == nil {
-		m.terminals.placements = make(map[string]terminalruntime.Placement)
-	}
-	m.terminals.placements[id] = value
 }
 
 func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
@@ -153,7 +154,7 @@ func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
 	if service == nil {
 		return nil
 	}
-	generation, owner := m.workspaces.switchGen.Load(), m.terminalController()
+	generation, owner := m.workspaces.switchGen.Load(), m.terminals.controller()
 	lease := m.terminals.leases[command.ID]
 	command.Paste = append([]byte(nil), command.Paste...)
 	viewport := shellterm.Command{Start: -1}
@@ -188,7 +189,7 @@ func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
 					if screen := m.terminals.screens[command.ID]; screen != nil && command.Kind == shellterm.CommandResize {
 						screen.ResizeFailed()
 					}
-					m.reportTerminalIOError("input", command.ID, err)
+					m.reportTerminalIOError(terminalCommandOperation(command.Kind), command.ID, err)
 					break
 				}
 				if command.Kind == shellterm.CommandKey {
@@ -240,28 +241,15 @@ func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
 	if command.Kind == shellterm.CommandReadRows {
 		return run
 	}
-	// Admission happens on Update, not when Bubble Tea happens to execute a
-	// command goroutine. One bounded FIFO preserves keystroke/paste/resize order.
-	if len(m.terminals.queue) >= 256 {
+	next, accepted := m.terminals.enqueueCommand(run)
+	if !accepted {
 		if screen := m.terminals.screens[command.ID]; screen != nil && command.Kind == shellterm.CommandResize {
 			screen.ResizeFailed()
 		}
 		m.reportTerminalIOError("input", command.ID, terminalruntime.ErrBackpressure)
 		return nil
 	}
-	m.terminals.queue = append(m.terminals.queue, run)
-	return m.nextTerminalCommand()
-}
-
-func (m *App) nextTerminalCommand() tea.Cmd {
-	if m.terminals.busy || len(m.terminals.queue) == 0 {
-		return nil
-	}
-	run := m.terminals.queue[0]
-	m.terminals.queue[0] = nil
-	m.terminals.queue = m.terminals.queue[1:]
-	m.terminals.busy = true
-	return run
+	return next
 }
 
 func (m *App) terminalRefresh(id string) tea.Cmd {
@@ -316,13 +304,9 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 	if msg.service != m.ws.Terminals() || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
-	mutating := msg.command.Kind != shellterm.CommandReadRows
-	if mutating {
-		m.terminals.busy = false
-	}
 	var nextInput tea.Cmd
-	if mutating {
-		nextInput = m.nextTerminalCommand()
+	if msg.command.Kind != shellterm.CommandReadRows {
+		nextInput = m.terminals.completeCommand()
 	}
 	id := msg.command.ID
 	claim := claimCommand(msg.command.Kind)
@@ -365,7 +349,7 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 				return nextInput
 			}
 		}
-		m.reportTerminalIOError("command", id, msg.err)
+		m.reportTerminalIOError(terminalCommandOperation(msg.command.Kind), id, msg.err)
 		return nextInput
 	}
 	if m.ws.TermMgr() == nil {
@@ -518,8 +502,8 @@ func (m *App) currentTerminalID() string {
 	if screen := m.mainTerminalOwnsKeys(); screen != nil {
 		return screen.TermID()
 	}
-	if m.terminals.screens[m.lastTerminalID] != nil {
-		return m.lastTerminalID
+	if m.terminals.screens[m.terminals.lastUsedID] != nil {
+		return m.terminals.lastUsedID
 	}
 	return ""
 }

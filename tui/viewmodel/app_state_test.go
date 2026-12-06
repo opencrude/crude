@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"crude/workspace/agentstate"
@@ -11,6 +13,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/core/coreclient"
 	"crude/tui/chatprojection"
 	"crude/tui/input"
 	"crude/tui/screens/confirmation"
@@ -674,6 +677,31 @@ func TestPreparedInputStopReceiptCannotClearRestoredDraftWithSameRevision(t *tes
 	}
 	if rows := app.ws.AgentMgr().Node(agentID).State.Messages.Messages(); len(rows) != 1 || rows[0].Content != "submitted draft" {
 		t.Fatalf("receipt lost its accepted input: %+v", rows)
+	}
+}
+
+func TestPreparedInputLostReplyDoesNotClaimMessageWasNotSent(t *testing.T) {
+	app := newFullTestApp(t)
+	agentID := addBackendTestOrchestrator(t, app)
+	app.ActiveSession = app.ws.SessionsByAgent()[agentID]
+	const draft = "submitted draft"
+	app.Input.SetInput(draft)
+	command := app.submitPreparedInput(agentID, provider.PlainInput(draft), app.Input.DraftRevision())
+	if command == nil {
+		t.Fatal("send did not schedule an operation")
+	}
+	app.ws.CancelAgent(agentID) // Stop execution without preventing durable admission.
+	message := command().(inputAdmissionMsg)
+	if message.result.Receipt.InputID == "" {
+		t.Fatal("fixture did not reach admission")
+	}
+	// Deliver a transport error in place of the accepted operation's reply.
+	message.result.Status = workspace.InputAdmissionRejected
+	message.result.Err = &coreclient.UncertainError{RequestID: "original-send", Cause: errors.New("transport fixture")}
+	_, _ = app.Update(message)
+	if got := notices(app); !strings.Contains(got, "Check the conversation before you send it again") ||
+		strings.Contains(got, "Could not send") || strings.Contains(got, "transport fixture") || app.Input.Value() != draft {
+		t.Fatalf("uncertain send was shown as a refusal or consumed the draft: %q, draft=%q", got, app.Input.Value())
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"crude/tui/screens/textoverlay"
 	"crude/tui/ui"
 	"crude/types/conversation"
+	"crude/types/usertext"
 )
 
 // The palette includes replaced revisions. The review bar always reads its own
@@ -85,7 +86,8 @@ func (m *App) applyPlanEvidenceRead(msg planEvidenceReadMsg) {
 		return
 	}
 	if msg.err != nil {
-		msg.text = "Could not read the evidence. " + sentence(msg.err.Error())
+		msg.text = usertext.ReasonOr(msg.err, "Could not read the evidence.")
+		m.Feedback.NotifyErrorDetail(msg.text, usertext.Detail(msg.err))
 	}
 	msg.screen.OpenReadOnly(msg.screen.RefID(), msg.screen.Title(), msg.text)
 	m.markReferenceOverlay()

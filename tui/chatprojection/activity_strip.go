@@ -130,10 +130,10 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		return
 	}
 	if status.Phase == statuscenter.AgentNeedsAttention {
-		label, role = "Needs attention · work kept · /retry to continue", ui.ColorWarning
+		label, role = "Needs attention · /retry to continue", ui.ColorWarning
 	}
 	if status.Phase == statuscenter.AgentInterrupted {
-		label, role = "Interrupted · work kept · /retry to continue", ui.ColorWarning
+		label, role = "Interrupted · /retry to continue", ui.ColorWarning
 	}
 	if status.NeedsAction || status.Phase == statuscenter.AgentNeedsAttention || status.Phase == statuscenter.AgentInterrupted || status.Phase == statuscenter.AgentFailed || status.Phase == statuscenter.AgentRetrying || status.Phase == statuscenter.AgentRecovering || status.Phase == statuscenter.AgentCancelling {
 		// Something went wrong: the strip leads with the same sign the
@@ -217,14 +217,14 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		}
 		s.add(line)
 	} else if source.Active && livePlan(source.Plan) {
-		s.add(compactPlanLine(source.Plan))
+		s.add(compactPlanLine(source.Plan, width))
 		s.addPendingModel(source.PendingModel)
 		return
 	} else {
 		s.add(PaintLine{Spans: []RowSpan{{Text: label, Role: role}}})
 	}
 	if source.Active && livePlan(source.Plan) {
-		s.add(compactPlanLine(source.Plan))
+		s.add(compactPlanLine(source.Plan, width))
 	}
 	s.addPendingModel(source.PendingModel)
 }
@@ -275,27 +275,78 @@ func fitStripLine(line PaintLine, width int) PaintLine {
 // livePlan reports whether the plan describes the work of the running agent.
 // A paused plan waits for the user; a later run that works on something else
 // must not show it as its activity. The plan popover still shows it.
-func livePlan(p *activity.Plan) bool { return p != nil && p.Status != "paused" }
+func livePlan(p *activity.Plan) bool {
+	return p != nil && (p.Status == "active" || p.Status == "")
+}
 
 // compactPlanLine keeps full plan detail out of the fixed status band.
-func compactPlanLine(p *activity.Plan) PaintLine {
-	var numbers []string
-	var task string
-	for _, step := range p.Current {
-		if step.Status == "in_progress" || step.Status == "" {
-			if len(numbers) == 0 {
-				task = step.Text
-			}
-			numbers = append(numbers, strconv.Itoa(step.Number))
+func compactPlanLine(p *activity.Plan, width int) PaintLine {
+	var running, blocked, failed []string
+	steps := p.Steps
+	if len(steps) == 0 {
+		steps = p.Current
+	}
+	for _, step := range steps {
+		if step.Number <= 0 {
+			continue
+		}
+		switch step.Status {
+		case "in_progress", "":
+			running = append(running, strconv.Itoa(step.Number))
+		case "blocked":
+			blocked = append(blocked, strconv.Itoa(step.Number))
+		case "failed":
+			failed = append(failed, strconv.Itoa(step.Number))
 		}
 	}
-	if len(numbers) == 0 && p.Next != nil {
-		numbers = append(numbers, strconv.Itoa(p.Next.Number))
-		task = p.Next.Text
+	var facts []string
+	if p.Completed > 0 && p.Total > 0 {
+		facts = append(facts, fmt.Sprintf("%d/%d done", p.Completed, p.Total))
 	}
-	label := "Plan ready"
-	if len(numbers) != 0 {
-		label = fmt.Sprintf("%s/%d %s", strings.Join(numbers, ","), p.Total, stripText(task))
+	if len(running) != 0 {
+		work := "Working on " + strings.Join(running, ", ")
+		if p.Completed == 0 && p.Total > 0 {
+			work += fmt.Sprintf(" of %d", p.Total)
+		}
+		facts = append(facts, work)
+	}
+	if len(blocked) != 0 {
+		facts = append(facts, "Blocked: "+strings.Join(blocked, ", "))
+	}
+	if len(failed) != 0 {
+		facts = append(facts, "Failed: "+strings.Join(failed, ", "))
+	}
+	if len(running)+len(blocked)+len(failed) == 0 && p.Next != nil && p.Next.Number > 0 {
+		facts = append(facts, fmt.Sprintf("Next: step %d", p.Next.Number))
+	}
+	if p.Skipped > 0 {
+		facts = append(facts, fmt.Sprintf("%d skipped", p.Skipped))
+	}
+	if p.Cancelled > 0 {
+		facts = append(facts, fmt.Sprintf("%d cancelled", p.Cancelled))
+	}
+	if len(facts) == 0 {
+		facts = append(facts, "Plan ready")
+	}
+	// Keep complete facts on a narrow strip. The hover reader always has the
+	// whole plan, including steps that do not fit here.
+	if len(running) != 0 && p.Completed > 0 && p.Total > 0 &&
+		rendering.VisibleWidth(facts[0]+" · "+facts[1]) > width {
+		// If we cannot show both, a list of working steps is more useful
+		// than a completion count that could make the plan look idle.
+		facts[0], facts[1] = facts[1], facts[0]
+	}
+	label := facts[0]
+	for _, fact := range facts[1:] {
+		if next := label + " · " + fact; rendering.VisibleWidth(next) <= width {
+			label = next
+		}
+	}
+	if len(running) != 0 && rendering.VisibleWidth(label) > width {
+		label = "Working: " + strings.Join(running, ", ")
+		if rendering.VisibleWidth(label) > width {
+			label = fmt.Sprintf("%d underway", len(running))
+		}
 	}
 	return PaintLine{Spans: []RowSpan{{Text: label, Role: ui.ColorActivityText}}}
 }

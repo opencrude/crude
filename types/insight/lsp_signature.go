@@ -1,5 +1,10 @@
 package insight
 
+import "crude/types/usertext"
+
+// ErrSignatureHelpUnsupported means the selected server does not offer signatures.
+const ErrSignatureHelpUnsupported = usertext.InputError("This language server does not show parameter information.")
+
 // LSPSignatureHelp is detached parameter information for an exact synchronized
 // source. It is provider evidence, not proof of complete project context.
 type LSPSignatureHelp struct {

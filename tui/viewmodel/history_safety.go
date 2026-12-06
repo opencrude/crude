@@ -56,7 +56,6 @@ type historySafetyOperation struct {
 	request    livedoc.HistorySafetyChangeRequest
 	busy       bool
 	requestID  string
-	detail     string
 	cancel     context.CancelFunc
 	run        tea.Cmd
 }
@@ -124,8 +123,7 @@ func (m *App) openHistorySafety() tea.Cmd {
 	m.history.safety = v
 	m.mountHistoryBody(v.screen)
 	if op := m.history.safetyOperation; op != nil && op.owner == m.ws && op.generation == v.generation {
-		v.screen.SetPending(op.requestID, op.detail)
-		v.screen.SetBusy(op.busy)
+		v.screen.SetPending(op.requestID, op.busy)
 		m.markHistorySafetyDirty()
 		return nil
 	}
@@ -205,8 +203,8 @@ func (m *App) applyHistorySafetyRead(msg historySafetyReadMsg) tea.Cmd {
 			m.mountHistoryBody(m.history.screen)
 			m.deliverRestoreState(historyscreen.PlanMsg{Plan: msg.plan, Generation: m.history.screen.Request().Generation}, false)
 		}
-		if knownCleanup {
-			m.Feedback.NotifyError("Review safety evidence was returned, but its exchange cleanup is unconfirmed.")
+		if knownCleanup && m.ws.Logger() != nil {
+			m.ws.Logger().Warn("HISTORY", "safety_read_cleanup", "error", msg.err)
 		}
 	}
 	m.markHistorySafetyDirty()
@@ -268,10 +266,10 @@ func (m *App) confirmHistorySafety(release bool) {
 		return
 	}
 	action, title, label, severity := "reprotect", "Keep safety protected", "Keep protected again", ui.ConfirmPromptQuestion
-	explanation := "Protect this original snapshot again. This does not restore or change project files."
+	explanation := "Keep this snapshot when Crude removes older copies. This does not restore any files."
 	if release {
 		action, title, label, severity = "release", "Release safety protection", "Release protection", ui.ConfirmPromptDanger
-		explanation = "This does not change files or delete the snapshot now. Ordinary retention may collect it later. Other protections still apply. Re-protection is possible only while the original snapshot remains."
+		explanation = "Crude can remove this snapshot when it clears older copies. You can protect it again only while it exists."
 	}
 	consent := &historySafetyConsent{view: v, detail: detail, request: livedoc.HistorySafetyChangeRequest{
 		Reference: detail.Reference, SnapshotID: detail.SnapshotID, OperationID: detail.Preview.ID,
@@ -331,10 +329,9 @@ func (m *App) resolveHistorySafetyConsent(approve bool) tea.Cmd {
 		return nil
 	}
 	op := &historySafetyOperation{owner: v.owner, port: v.port, generation: v.generation,
-		request: consent.request, busy: true, detail: "Changing this exact safety protection. Do not repeat."}
+		request: consent.request, busy: true}
 	m.history.safetyOperation = op
-	v.screen.SetPending("", op.detail)
-	v.screen.SetBusy(true)
+	v.screen.SetPending("", true)
 	m.markHistorySafetyDirty()
 	return m.historySafetyCommand(op, func(ctx context.Context) historySafetyResultMsg {
 		result, err := op.port.ChangeHistorySafetyProtection(ctx, op.request)
@@ -396,7 +393,7 @@ func (m *App) historySafetyCheck(id string) tea.Cmd {
 	}
 	op.busy = true
 	if m.historySafetyVisible(m.history.safety) {
-		m.history.safety.screen.SetBusy(true)
+		m.history.safety.screen.SetPending(op.requestID, true)
 		m.markHistorySafetyDirty()
 	}
 	return m.historySafetyCommand(op, func(ctx context.Context) historySafetyResultMsg {
@@ -441,48 +438,55 @@ func (m *App) applyHistorySafetyResult(msg historySafetyResultMsg) tea.Cmd {
 	var uncertain *coreclient.UncertainError
 	if committed || exact && result.State == "refused" {
 		m.history.safetyOperation = nil
-		if result.State == "refused" {
-			m.Feedback.NotifyError(result.Error)
-		} else {
-			m.Feedback.NotifyInfo("Safety protection updated. No project files or snapshots were deleted.")
+		visible := m.historySafetyVisible(m.history.safety)
+		if !committed {
+			m.Feedback.NotifyErrorDetail("Crude did not change protection. Review the current protection before you confirm again.", result.Error)
+		} else if !visible {
+			if op.request.Action == "release" {
+				m.Feedback.NotifyInfo("Snapshot protection released.")
+			} else {
+				m.Feedback.NotifyInfo("Snapshot protection restored.")
+			}
 		}
-		if msg.err != nil {
-			m.Feedback.NotifyErrorDetail("Crude could not clean up after the protection change. Check the result in Local History.", msg.err.Error())
+		if msg.err != nil && m.ws.Logger() != nil {
+			m.ws.Logger().Warn("HISTORY", "safety_change_cleanup", "request", result.RequestID, "error", msg.err)
 		}
-		if m.historySafetyVisible(m.history.safety) {
+		if visible {
 			return m.historySafetyRead(m.history.safety, "inspect", op.request.Reference)
 		}
 		return nil
 	}
+	unknownOutcome := errors.As(msg.err, &uncertain)
 	switch {
-	case errors.As(msg.err, &uncertain):
+	case unknownOutcome:
 		if op.requestID == "" {
 			op.requestID = uncertain.RequestID
 		}
-		op.detail = "Check the original protection request; do not repeat: " + msg.err.Error()
 	case exact && result.State == "unconfirmed":
-		op.requestID, op.detail = result.RequestID, result.Error
-	case op.requestID != "":
-		op.detail = "Original protection outcome is still unresolved. Do not repeat."
-		if msg.err != nil {
-			op.detail += " " + msg.err.Error()
+		op.requestID = result.RequestID
+	}
+	diagnostic := result.Error
+	if msg.err != nil {
+		diagnostic = msg.err.Error()
+	}
+	visible := m.historySafetyVisible(m.history.safety)
+	if unknownOutcome || op.requestID != "" {
+		// Notices retain the failure as history. Only the live reader can
+		// offer a check, so a resolved notice never advertises a stale action.
+		m.Feedback.NotifyErrorDetail("Crude could not confirm a snapshot protection change.", diagnostic)
+		if visible {
+			m.history.safety.screen.SetPending(op.requestID, false)
 		}
-	default:
+	} else {
 		m.history.safetyOperation = nil
-		op.detail = "Protection was not confirmed. Inspect the reference again before a new decision."
-		if msg.err != nil {
-			op.detail += " " + msg.err.Error()
+		const review = "Crude could not confirm the change. Review the current protection before you confirm again."
+		m.Feedback.NotifyErrorDetail(review, diagnostic)
+		if visible {
+			m.history.safety.screen.SetError(review)
 		}
 	}
-	if m.historySafetyVisible(m.history.safety) {
-		if op.requestID != "" {
-			m.history.safety.screen.SetPending(op.requestID, op.detail)
-		} else {
-			m.history.safety.screen.SetError(op.detail)
-		}
+	if visible {
 		m.markHistorySafetyDirty()
-	} else {
-		m.Feedback.NotifyError(op.detail)
 	}
 	return nil
 }

@@ -117,9 +117,8 @@ func (l *recordedLog) log(level, msg string, pairs ...any) {
 	l.lines = append(l.lines, fmt.Sprint(level, " ", msg, pairs))
 }
 
-// A shell that connects while the core updates sees every phase over the real
-// endpoint, can ask for a retry after it freed space, and the core then has
-// current data only. A second start has nothing to do and shows nothing.
+// The shell sees the check and the space warning over the real endpoint. It
+// can ask for a retry after it frees space. A second start shows no update.
 func TestDataUpdateUpdatesAnOldHomeAndShowsItsProgress(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -138,8 +137,21 @@ func TestDataUpdateUpdatesAnOldHomeAndShowsItsProgress(t *testing.T) {
 	var free sync.Mutex
 	freeBytes := int64(0)
 	logs := &recordedLog{}
+	sawChecking := make(chan struct{})
+	var checkingOnce sync.Once
 	runner := &dataupdate.Runner{DataDir: dataDir, Stores: dataStores(), Progress: server, Log: logs.log, Grace: time.Second,
-		FreeSpace: func(context.Context, string) (int64, error) { free.Lock(); defer free.Unlock(); return freeBytes, nil }}
+		FreeSpace: func(ctx context.Context, _ string) (int64, error) {
+			// Give the shell a chance to observe checking before the disk
+			// reports no space. A late watcher receives only current state.
+			select {
+			case <-sawChecking:
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+			free.Lock()
+			defer free.Unlock()
+			return freeBytes, nil
+		}}
 	result := make(chan error, 1)
 	var final coreprotocol.DataUpdate
 	go func() {
@@ -157,6 +169,9 @@ func TestDataUpdateUpdatesAnOldHomeAndShowsItsProgress(t *testing.T) {
 			phases = append(phases, u.Phase)
 		}
 		last = u
+		if u.Phase == coreprotocol.DataUpdateChecking {
+			checkingOnce.Do(func() { close(sawChecking) })
+		}
 		if u.Phase == coreprotocol.DataUpdateNoSpace && !retried {
 			retried = true
 			if u.Needed <= 0 || u.Free != 0 {

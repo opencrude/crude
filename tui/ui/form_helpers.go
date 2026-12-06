@@ -23,6 +23,19 @@ func TextFieldState(id, label, value, description string) *FieldState {
 	return &FieldState{ID: id, Label: label, Description: description, Type: FieldText, Value: v, Initial: v}
 }
 
+// CompactionFieldState distinguishes an explicit Auto choice from inheritance.
+func CompactionFieldState(id string, value *int, description string) *FieldState {
+	field := TextFieldState(id, "Compact context at", setting.FormatCompactionChoice(value), description)
+	field.Placeholder = "Inherit"
+	field.Validator = func(value FieldValue) []string {
+		if _, err := setting.ParseCompactionChoice(value.String()); err != nil {
+			return []string{err.Error()}
+		}
+		return nil
+	}
+	return field
+}
+
 // PasswordFieldState builds a masked single-line text field.
 func PasswordFieldState(id, label, value, description string) *FieldState {
 	f := TextFieldState(id, label, value, description)

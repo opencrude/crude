@@ -101,7 +101,7 @@ func TestRunRuntimePreparationFailureBlocksWeakenedRequests(t *testing.T) {
 			if len(server.Requests()) != wantRequests || toolEvents.Load() != 0 || admissions.Load() != 1 || releases.Load() != 1 {
 				t.Fatalf("unsafe runtime lifecycle: requests=%d tools=%d admissions=%d releases=%d", len(server.Requests()), toolEvents.Load(), admissions.Load(), releases.Load())
 			}
-			if boundary != "already-cancelled" && (a.RunFailureKind() != RecoveryFailureConfiguration || !errors.Is(a.RunFailure(), failure)) {
+			if boundary != "already-cancelled" && (a.RunFailureKind() != RecoveryFailurePrepareInput || !errors.Is(a.RunFailure(), failure)) {
 				t.Fatalf("preparation error was swallowed/reclassified: kind=%s err=%v", a.RunFailureKind(), a.RunFailure())
 			}
 		})

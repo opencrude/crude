@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 // QueueStartupIssue retains recovery context until the frontend has a usable
@@ -19,15 +20,33 @@ func (w *Workspace) TakeStartupIssues() []statuscenter.OperationIssue {
 
 func (w *Workspace) queuePersistenceStartupIssues() {
 	if w.workspaceDBErr != nil {
-		w.QueueStartupIssue(statuscenter.OperationIssue{Title: "Workspace storage needs attention", Summary: "Crude opened, but session and workspace persistence are unavailable.", Detail: w.workspaceDBErr.Error(), Guidance: "Check storage permissions and free disk space, then try creating or resuming the session again. Existing saved data has not been reset.", Target: statuscenter.RepairSettings, Path: w.WorkspaceDir})
+		w.QueueStartupIssue(statuscenter.OperationIssue{
+			Title:    "Could not open the saved workspace data",
+			Summary:  "Saved sessions and settings are unavailable in this workspace.",
+			Guidance: usertext.Reason(w.workspaceDBErr),
+			Detail:   w.workspaceDBErr.Error(),
+			Path:     w.WorkspaceDir,
+		})
 	}
 	if w.collaborationErr != nil {
-		w.QueueStartupIssue(statuscenter.OperationIssue{Title: "Workspace runtime needs attention", Summary: "Crude opened, but agent registration is unavailable.", Detail: w.collaborationErr.Error(), Guidance: "Check access to the workspace data folder. Fix the problem before you start an agent.", Target: statuscenter.RepairSettings, Path: w.WorkspaceDir})
+		w.QueueStartupIssue(statuscenter.OperationIssue{
+			Title:    "Could not start the agent service",
+			Summary:  "You cannot start agents in this workspace.",
+			Guidance: usertext.Reason(w.collaborationErr),
+			Detail:   w.collaborationErr.Error(),
+			Path:     w.WorkspaceDir,
+		})
 	}
 	if w.localHistoryErr != nil {
 		if w.Logger != nil {
 			w.Logger.Warn("WORKSPACE", "local_history_open_failed", "error", w.localHistoryErr.Error())
 		}
-		w.QueueStartupIssue(statuscenter.OperationIssue{Title: "Local History needs attention", Summary: "Crude opened, but workspace history could not initialize.", Detail: w.localHistoryErr.Error(), Guidance: "Check that Crude can write to the path shown below.", Target: statuscenter.RepairSettings, Path: w.WorkspaceDir})
+		w.QueueStartupIssue(statuscenter.OperationIssue{
+			Title:    "Local History could not start",
+			Summary:  "Crude cannot record file changes in this workspace.",
+			Guidance: usertext.Reason(w.localHistoryErr),
+			Detail:   w.localHistoryErr.Error(),
+			Path:     w.WorkspaceDir,
+		})
 	}
 }

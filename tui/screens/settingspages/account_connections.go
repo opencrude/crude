@@ -9,6 +9,7 @@ import (
 	"crude/agent/provider"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/usertext"
 )
 
 const (
@@ -51,10 +52,8 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	}
 	endpoint := ui.TextFieldState(accountFieldEndpoint, "Endpoint", connection.ProviderURL, "HTTP(S) endpoint for model and chat requests.")
 	endpoint.Validator = func(value ui.FieldValue) []string {
-		trial := provider.CloneTemplate(connection)
-		trial.ProviderURL = strings.TrimSpace(value.String())
-		if err := trial.Validate(); err != nil && strings.Contains(err.Error(), "endpoint") {
-			return []string{err.Error()}
+		if err := provider.ValidateProviderURL(strings.TrimSpace(value.String())); err != nil {
+			return []string{usertext.Reason(err)}
 		}
 		return nil
 	}
@@ -325,7 +324,7 @@ func (m *Model) syncCompactionHint(category int) {
 // for one hint line in a desktop-size Settings window.
 func compactAtDescription(hint string) string {
 	if hint == "" {
-		return "Blank is Auto (cost and capacity aware). A percent compacts there; 0 is off."
+		return "Clear to inherit. Enter Auto or a percent. 0 is off."
 	}
-	return hint + " Blank is Auto; a percent compacts there; 0 is off."
+	return hint + " Enter Auto or a percent. 0 is off."
 }

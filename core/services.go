@@ -330,6 +330,17 @@ func (a *actor) applyService(request coreprotocol.Request, result coreprotocol.R
 			a.queueState(coreprotocol.TopicGit)
 		}
 	}
+	if request.Method == coreprotocol.AgentPlanSettle {
+		var in coreprotocol.AgentPlanSettleRequest
+		if rpccall.DecodeRequest(request, &in) == nil {
+			// A refused handoff can still leave a recorded check for the original destination.
+			a.changed([]string{in.AgentID})
+			if in.Settle.Action != conversation.PlanReviewFeedback && result.Error == nil {
+				a.enqueuePlanInvestigationCleanup(in.AgentID)
+			}
+		}
+		return
+	}
 	// Session controls are state every shell paints.
 	if result.Error == nil {
 		switch request.Method {
@@ -346,15 +357,6 @@ func (a *actor) applyService(request coreprotocol.Request, result coreprotocol.R
 			var in coreprotocol.AgentPlanCommentRequest
 			if rpccall.DecodeRequest(request, &in) == nil {
 				a.changed([]string{in.AgentID})
-			}
-		case coreprotocol.AgentPlanSettle:
-			var in coreprotocol.AgentPlanSettleRequest
-			if rpccall.DecodeRequest(request, &in) == nil {
-				a.changed([]string{in.AgentID})
-				var settled coreprotocol.AgentPlanSettleResult
-				if in.Settle.Action != conversation.PlanReviewFeedback && decode(result.Payload, &settled) == nil && settled.Error == "" {
-					a.enqueuePlanInvestigationCleanup(in.AgentID)
-				}
 			}
 		case coreprotocol.AgentGoal:
 			var in coreprotocol.AgentGoalRequest

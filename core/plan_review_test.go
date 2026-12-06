@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"html"
 	"net"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"crude/agent/session"
 	"crude/agent/sessiondb"
 	"crude/core/coreclient"
+	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/core/shellport/remote"
 	"crude/internal/providersim"
@@ -205,8 +207,9 @@ func TestCorePlanReviewMirrorsCompletionAndCanonicalEditorFeedback(t *testing.T)
 	if local, _ := localRead().Latest(); local.PendingComments() != 1 {
 		t.Fatalf("local port lost the remote comment: %+v", local)
 	}
-	if _, err := port.SettlePlanReview(agentID, conversation.PlanReviewSettle{Revision: 1, Action: conversation.PlanReviewImplement}); err == nil ||
-		err.Error() != "Send or delete the comments first." {
+	_, err = port.SettlePlanReview(agentID, conversation.PlanReviewSettle{Revision: 1, Action: conversation.PlanReviewImplement})
+	refusal, typed := errors.AsType[*coreprotocol.Fault](err)
+	if !typed || refusal.Code != coreprotocol.FaultPlanReviewRefused || refusal.UserText() != "Send or delete the comments first." {
 		t.Fatalf("implementation did not refuse a pending comment: %v", err)
 	}
 

@@ -127,8 +127,12 @@ func TestDeleteSessionFailsClosed(t *testing.T) {
 	project := t.TempDir()
 	dbPath := createCLISessionFixture(t, project, "active", 1, false)
 
-	if err := DeleteSession(home, project, "active"); err == nil {
-		t.Fatal("active session deletion unexpectedly succeeded")
+	var stderr bytes.Buffer
+	if code, handled := handleSessionCommands(&stderr, CLIFlags{DeleteSession: "active"}, home, project); code != 1 || !handled {
+		t.Fatal("active session deletion did not fail")
+	}
+	if got := stderr.String(); got != "Could not delete the session. Close the session in Crude before you delete it.\n" {
+		t.Fatalf("the refusal did not give the safe next step: %q", got)
 	}
 	if _, err := os.Stat(dbPath); err != nil {
 		t.Fatalf("active session storage changed: %v", err)

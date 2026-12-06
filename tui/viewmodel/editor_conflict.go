@@ -15,6 +15,8 @@ import (
 	"crude/tui/screens/diffview"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace/document"
 )
 
@@ -52,8 +54,12 @@ type liveConflictMsg struct {
 // frame shows the current state in the shared confirm frame. Discard and
 // Compare wait for the exact shared text.
 func (p *liveConflictPrompt) frame(th *theme.Theme, focused int) *ui.ComponentWidget {
+	title, question := "Changes not applied", "Crude could not apply some edits to "+p.ed.BaseTitle()+"."
+	if p.state.uncertain != nil {
+		title, question = "Could not confirm changes", "Crude could not check which edits reached "+p.ed.BaseTitle()+"."
+	}
 	frame := ui.BuildConfirmFrame(th, ui.ConfirmFrameSpec{
-		Title: "Changes not applied", Question: "Some of your changes did not reach " + p.ed.BaseTitle() + ".",
+		Title: title, Question: question,
 		Detail: p.detail, Severity: ui.ConfirmPromptWarning, Width: 66, FocusedIndex: focused,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Discard", ActionID: ui.ConfirmActionDiscard}, {Label: "Compare", ActionID: ui.ConfirmActionCompare}, {Label: "Keep", ActionID: ui.ConfirmActionCancel}},
 	})
@@ -153,29 +159,37 @@ func (m *App) applyLiveConflict(msg liveConflictMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		p.busy = false
-		refresh("Your changes stay in the editor. " + msg.err.Error())
+		what := "Could not discard the changes"
+		if msg.action == "loaded" {
+			what = "Could not read the current file"
+		}
+		m.notifyStatus(statuscenter.SeverityWarning, "editor", what, msg.err.Error(), statuscenter.ResourceRef{
+			Kind: statuscenter.ResourceEditor,
+			ID:   p.ed.FilePath(),
+		})
+		refresh(usertext.Join(usertext.Failure(what, msg.err), "Choose Keep to go back"))
 		return nil
 	}
 	switch msg.action {
 	case "loaded":
 		p.busy = false
 		p.shared = msg.snapshot
-		refresh("Discard removes them and keeps a backup copy. Compare shows both versions. Keep leaves them in the editor.")
+		refresh("Choose Compare to see both versions. Crude makes a backup before it discards your changes.")
 	case "compare":
 		m.overlayHost.Close(liveConflictOverlay)
 		return m.compareLiveEditorSnapshot(p.ed, p.shared, p.draft.OptimisticText, p.revision)
 	case "use":
 		if p.state.busy || p.state.uncertain != nil || p.ed.DocumentState().InFlight || p.ed.DocumentState().UndoPending {
-			refresh("Wait. The last change is not finished yet.")
+			refresh("Crude has not confirmed the last edit. Choose Keep to go back.")
 			return nil
 		}
 		if p.ed.Revision() != p.revision {
-			refresh("Your text changed. Choose Keep, then try again.")
+			refresh("The text changed while this dialog was open. Choose Keep and review the changes again.")
 			return nil
 		}
 		c := m.composer.draftClient
 		if c == nil {
-			refresh("Crude cannot keep a backup copy here, so it does not discard. Your changes stay in the editor.")
+			refresh("Crude cannot make a backup here, so it did not discard your changes. Choose Keep to go back.")
 			return nil
 		}
 		p.busy = true
@@ -192,7 +206,7 @@ func (m *App) applyLiveConflict(msg liveConflictMsg) tea.Cmd {
 			result := liveConflictMsg{p: p, action: "resolved"}
 			current, err := live.SyncDocument(ctx, p.shared.ID, 0)
 			if err == nil && !sameLiveSnapshot(current.Snapshot, p.shared) {
-				err = errors.New("the file text changed. Choose Keep, then try again")
+				err = usertext.InputError("The file changed after the review opened.")
 			}
 			if err == nil {
 				err = p.draft.Validate()
@@ -228,11 +242,15 @@ func (m *App) applyLiveConflict(msg liveConflictMsg) tea.Cmd {
 	case "resolved":
 		p.busy = false
 		if p.state.busy || p.state.uncertain != nil || p.ed.Revision() != p.revision {
-			refresh("Your text changed, so Crude did not discard. A backup copy is kept.")
+			refresh("Crude did not discard your changes. The text changed again.")
 			return nil
 		}
 		if err := p.ed.UseSharedDocument(msg.snapshot, p.revision); err != nil {
-			refresh("Your changes stay in the editor. " + err.Error())
+			m.notifyStatus(statuscenter.SeverityWarning, "editor", "Could not discard the changes", err.Error(), statuscenter.ResourceRef{
+				Kind: statuscenter.ResourceEditor,
+				ID:   p.ed.FilePath(),
+			})
+			refresh("Crude did not discard your changes. Choose Keep to go back.")
 			return nil
 		}
 		p.state.err = nil

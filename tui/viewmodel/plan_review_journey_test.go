@@ -1,12 +1,14 @@
 package viewmodel
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreclient"
 	"crude/internal/providersim"
 	"crude/tui/screens/decision"
 	"crude/tui/ui"
@@ -67,6 +69,11 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 		t.Fatal("Review closed the plan decision")
 	}
 	ed := app.EditorState.Editor
+	runAppCommand(t, app, app.openPlanRevision(id, 999))
+	if got := notices(app); !strings.Contains(got, "This plan revision is not available. Open the latest plan.") ||
+		strings.Contains(got, "plan_review_refused") || app.EditorState.Editor != ed {
+		t.Fatalf("the missing revision lost its recovery advice or changed the editor: %q", got)
+	}
 	app.setFocusEditor()
 	app.paintShellFrame()
 	if frame := frameText(app); !strings.Contains(frame, "✎ Revision 1  [ Implement ]") || !strings.Contains(frame, "Implement and test addition") {
@@ -169,6 +176,34 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 		latest, _ := app.latestPlanRevision(id)
 		return latest.Outcome == conversation.PlanOutcomeImplemented
 	})
+}
+
+func TestPlanCommentLostReplyOffersCopyInsteadOfAnotherEdit(t *testing.T) {
+	app := newFullTestApp(t)
+	var copied string
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{writeText: func(text string) error {
+		copied = text
+		return nil
+	}}))
+	const body = "Remember to check the fixture's export."
+	_, _ = app.Update(planCommentEditedMsg{owner: app.ws, generation: app.workspaces.switchGen.Load(),
+		edit: conversation.PlanCommentEdit{Op: conversation.PlanCommentAdd, Comment: conversation.PlanComment{Body: body}},
+		err:  &coreclient.UncertainError{RequestID: "original-comment", Cause: errors.New("comment transport fixture")},
+	})
+	if painted := paintedOperationIssue(t, app); !strings.Contains(painted, "Copy comment text") ||
+		!strings.Contains(painted, "Check the comments in the plan.") ||
+		strings.Contains(painted, "original-comment") || strings.Contains(painted, body) || app.TextPrompt != nil {
+		t.Fatalf("the warning exposed a diagnostic or offered another write: %q", painted)
+	}
+	for _, notice := range app.ws.Status().Notifications(false) {
+		if strings.Contains(notice.Summary+notice.Detail, body) {
+			t.Fatal("the unconfirmed comment went to Notices")
+		}
+	}
+	pressKeys(t, app, tea.KeyPressMsg{Code: tea.KeyLeft}, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if copied != body || app.TextPrompt != nil {
+		t.Fatal("the copy action did not preserve the comment text")
+	}
 }
 
 func TestPlanFilePathAcceptsOnlySessionPlanFiles(t *testing.T) {

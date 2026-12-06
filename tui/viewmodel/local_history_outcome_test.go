@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"crude/core/coreclient"
@@ -29,6 +30,9 @@ func TestUncertainRestoreBlocksFreshApplyUntilObserved(t *testing.T) {
 	state, ok := cmd().(historyscreen.AppliedMsg)
 	if !ok || state.RequestID != "original" || state.Error == "" {
 		t.Fatalf("uncertain outcome lost its request identity: %+v", state)
+	}
+	if !strings.Contains(state.Error, "Select Check the result") || strings.Contains(state.Error, "carrier lost") {
+		t.Fatalf("restore notice did not match the live button: %q", state.Error)
 	}
 	if app.history.operation != operation || operation.requestID != "original" {
 		t.Fatal("uncertain restore released its operation before observation")

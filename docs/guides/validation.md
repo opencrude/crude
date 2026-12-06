@@ -67,6 +67,9 @@ Windows, including the native file, process-tree, and PTY cases. The Windows
 job also tests the shared pseudo-console adapter. Workspace integration tests
 verify that opening a file after a worktree review blocks the move and that
 patch and shelf operations preserve accepted unsaved text.
+The Windows regression preflight checks that a watch error cannot consume the
+file watcher's close request. The [fsnotify patch](../../third_party/fsnotify/CRUDE.md)
+records the upstream fix and the condition for removing the local replacement.
 `make test-request-prefix` checks every registered wire and wire transition,
 including complete offered tool declarations, stored and stateless requests,
 tool-free turns, settings and guidance, blocked children of every role, and

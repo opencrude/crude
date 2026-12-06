@@ -204,7 +204,7 @@ func createAppTerminal(t *testing.T, app *App, opts terminalruntime.CreateOption
 		return info, err
 	}
 	t.Cleanup(func() { service.Close(info.ID) })
-	lease, err := service.Acquire(info.ID, app.terminalController())
+	lease, err := service.Acquire(info.ID, app.terminals.controller())
 	if err != nil {
 		return info, err
 	}

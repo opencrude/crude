@@ -27,7 +27,7 @@ func TestNewTerminalOpensWhereSettingsPlaceIt(t *testing.T) {
 	if app.terminals.dock.ActiveID() == created.info.ID {
 		t.Fatal("a floating terminal was also mounted in the dock")
 	}
-	if app.terminalPlacement(created.info.ID) != terminalruntime.Floating {
-		t.Fatalf("placement = %v; want floating", app.terminalPlacement(created.info.ID))
+	if app.terminals.placement(created.info.ID) != terminalruntime.Floating {
+		t.Fatalf("placement = %v; want floating", app.terminals.placement(created.info.ID))
 	}
 }

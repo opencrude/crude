@@ -17,7 +17,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/setting"
-	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -148,7 +147,8 @@ func TestResumeUnpinnedSessionKeepsHistoryAndOpensConnectionPicker(t *testing.T)
 	if app.ActiveSession == nil || !errors.Is(app.ActiveSessionConnectionIssue(), session.ErrAccountRequired) {
 		t.Fatal("old transcript silently adopted today's account or failed to open")
 	}
-	if !app.overlayHost.IsOpen(ui.OverlayOperationIssue) || app.operationIssue.screen.Issue().Target != statuscenter.RepairSessionAccount {
+	if !app.overlayHost.IsOpen(ui.OverlayOperationIssue) ||
+		!strings.Contains(paintedOperationIssue(t, app), "Choose account") {
 		t.Fatal("resumed history did not show connection recovery")
 	}
 	if _, err := os.Stat(filepath.Join(sessionDir, id+".db")); err != nil {
@@ -168,6 +168,13 @@ func TestResumeUnpinnedSessionKeepsHistoryAndOpensConnectionPicker(t *testing.T)
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	if !app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		t.Fatal("startup resume did not present connection recovery")
+	}
+	stale := app.operationIssue.screen
+	app.closeSessionPanel(sessionSettingsPanelID)
+	app.ActiveSession = workspace.NewSession("other-session", root, nil, nil)
+	if cmd := app.handleOperationIssueAction(operationissue.ActionMsg{Screen: stale, Action: "repair"}); cmd != nil ||
+		app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || app.sessionDeckFocused() {
+		t.Fatal("an old account prompt targeted a different session")
 	}
 	wsOf(app).CloseAllSessions()
 }

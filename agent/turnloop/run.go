@@ -300,7 +300,7 @@ func (a *Agent) Run(
 			if runtime.Release != nil {
 				runtime.Release("human steering preparation failed")
 			}
-			a.setRunFailure(prepareErr, rootprompt.RecoveryInterrupted, RecoveryFailureConfiguration)
+			a.setRunFailure(prepareErr, rootprompt.RecoveryInterrupted, RecoveryFailurePrepareInput)
 			return prepareErr
 		}
 		return nil

@@ -780,7 +780,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	})
 	if !prepared {
 		var input preparedInput
-		if !recoverStep(turnloop.RecoveryFailureConfiguration, func() error {
+		if !recoverStep(turnloop.RecoveryFailurePrepareInput, func() error {
 			var err error
 			input, err = s.prepareInput(ctx, userInput, effectiveCfg, o, archiveCopy...)
 			return err
@@ -1990,6 +1990,17 @@ type preparedInput struct {
 	AttachmentIssues []string
 }
 
+// inputPreparationError keeps the technical cause separate from the repair
+// that is available while an unsent message is waiting.
+type inputPreparationError struct {
+	cause  error
+	repair string
+}
+
+func (e inputPreparationError) Error() string    { return e.cause.Error() }
+func (e inputPreparationError) Unwrap() error    { return e.cause }
+func (e inputPreparationError) UserText() string { return e.repair }
+
 // prepareInput never changes the submitted row. Its suffix is published with
 // that row at admission, or appended once when an already-admitted turn starts.
 func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cfg *Config, o *Orchestrator, retained ...provider.ChatMessage) (preparedInput, error) {
@@ -2062,7 +2073,10 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 			selection.Text = ""
 			message, result.ReferenceLabels, result.AttachmentIssues, err = s.buildUserMessageWithDisplay(selection, category.Model)
 			if err != nil {
-				return result, err
+				if _, known := errors.AsType[inputPreparationError](err); known {
+					return result, err
+				}
+				return result, inputPreparationError{err, "Stop the run. Send a new message with the attachments."}
 			}
 			message.InternalID = input.InternalID + "-references"
 			message.Origin, message.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
@@ -2082,7 +2096,10 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 				supported, known = slices.Contains(category.ModelModalities, modality), true
 			}
 			if known && !supported {
-				return result, fmt.Errorf("selected %s attachment is unsupported by model %q; enable its modality or select a supported model before Continue", modality, category.Model)
+				return result, inputPreparationError{
+					fmt.Errorf("selected %s attachment is unsupported by model %q", modality, category.Model),
+					"Choose a model that supports this attachment in Session Settings.",
+				}
 			}
 			if connection == nil {
 				connection, err = cfg.providerForCategory(category)
@@ -2091,7 +2108,10 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 				}
 			}
 			if !provider.ProtocolSupportsMedia(connection.ProtocolID(), modality, part.MimeType) {
-				return result, fmt.Errorf("selected %s attachment (%s) is unsupported by protocol %q; select a compatible connection or convert the attachment before Continue", modality, part.MimeType, connection.ProtocolID())
+				return result, inputPreparationError{
+					fmt.Errorf("selected %s attachment (%s) is unsupported by protocol %q", modality, part.MimeType, connection.ProtocolID()),
+					"Choose an account that supports this attachment in Session Settings.",
+				}
 			}
 		}
 	} else if references != nil {
@@ -2116,7 +2136,7 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		// recalls what the workspace already knows about it.
 		recalled, err := s.recallMemoryContext(ctx, input.Text, input.ActivePaths, shownMemories(retained))
 		if err != nil {
-			return result, err
+			return result, inputPreparationError{err, "Crude could not read memory. Turn off Memory in Session Settings to continue without it."}
 		}
 		if recalled != "" {
 			parts = append(parts, recalled)
@@ -2124,7 +2144,7 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		if origin == provider.OriginHuman && !s.prevContextInjected.Load() {
 			previous, err := s.previousSessionContext(ctx)
 			if err != nil {
-				return result, err
+				return result, inputPreparationError{err, "Crude could not read earlier sessions. Turn off Memory in Session Settings to continue without them."}
 			}
 			if previous != "" {
 				parts = append(parts, previous)
@@ -2168,7 +2188,10 @@ func (s *Session) buildUserMessageWithDisplay(input provider.UserInput, model st
 	}
 	refs, err := sessiondb.LoadPromptReferencesByIDs(s.db, input.ReferenceIDs)
 	if err != nil {
-		return provider.ChatMessage{}, nil, nil, fmt.Errorf("load selected references before Continue: %w", err)
+		return provider.ChatMessage{}, nil, nil, inputPreparationError{
+			fmt.Errorf("load selected references: %w", err),
+			"Crude could not read the saved attachments. Check workspace storage before you continue.",
+		}
 	}
 	byID := make(map[string]sessiondb.Reference, len(refs))
 	for _, ref := range refs {
@@ -2222,7 +2245,13 @@ referencesLoop:
 						omit(ref, "The captured image file is missing")
 						continue referencesLoop
 					}
-					return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected reference %q is unreadable; restore %q before Continue: %w", id, ref.FilePath, err)
+					repair := "Check access to " + filepath.Base(ref.FilePath) + ", then select Continue run."
+					if os.IsNotExist(err) {
+						repair = "Restore " + filepath.Base(ref.FilePath) + ", then select Continue run."
+					}
+					return provider.ChatMessage{}, nil, nil, inputPreparationError{
+						fmt.Errorf("selected reference %q at %q is unreadable: %w", id, ref.FilePath, err), repair,
+					}
 				}
 				if !info.Mode().IsRegular() {
 					return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected reference %q must be a regular file; repair %q before Continue", id, ref.FilePath)

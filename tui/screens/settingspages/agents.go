@@ -11,6 +11,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/usertext"
 )
 
 const agentCatalogID ui.ComponentID = "settings/agents"
@@ -538,7 +539,7 @@ func (c *agentCatalog) apply() bool {
 		policyForm.OnChanged(func(id string) { c.model.handleFieldChanged(catAutoReviewPolicy, id) })
 		c.model.categories[catAutoReviewPolicy].Form = policyForm
 		c.closeDraft()
-		c.notice = "Auto Review Agent updated. Save settings to persist these changes."
+		c.notice = "Select Save to apply the changes to Auto Review."
 		return true
 	}
 	if c.roleIndex == catErrand {
@@ -556,12 +557,12 @@ func (c *agentCatalog) apply() bool {
 		if c.roleIndex == catMemory {
 			ranker := c.rankerSettings()
 			if err := ranker.Validate(); err != nil {
-				c.notice = err.Error()
+				c.notice = ""
 				id := fieldRankerAccount
 				if ranker.AccountID != "" {
 					id = fieldRankerModel
 				}
-				c.draft.Field(id).Errors = []string{err.Error()}
+				c.draft.Field(id).Errors = []string{usertext.Reason(err)}
 				c.setPage("model")
 				c.form.FocusField(id)
 				c.owner.focusID(c.form.ID())
@@ -570,7 +571,7 @@ func (c *agentCatalog) apply() bool {
 			c.model.memoryRanker = ranker
 			c.model.memoryAgent = cfg
 			c.closeDraft()
-			c.notice = "Memory agent updated. Save settings to persist these changes."
+			c.notice = "Select Save to apply the changes to Memory Agent."
 			return true
 		}
 		if c.roleIndex == catMain {
@@ -600,7 +601,7 @@ func (c *agentCatalog) apply() bool {
 		c.model.agents.AgentProfiles[strings.TrimSpace(c.draft.Field("agent-name").Value.String())] = p
 	}
 	c.closeDraft()
-	c.notice = "Agent updated. Save settings to persist these changes."
+	c.notice = "Select Save to apply the agent changes."
 	return true
 }
 

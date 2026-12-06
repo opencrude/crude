@@ -244,9 +244,9 @@ func TestCommitMessageWriterIgnoresStaleRuns(t *testing.T) {
 	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 	app.git.commitWriteSequence = 2
 	app.git.panel.BeginWriting()
-	app.applyCommitMessageDelta(gitCommitDeltaMsg{sequence: 1, text: "stale"})
-	app.applyCommitMessageDelta(gitCommitDeltaMsg{sequence: 2, text: "Fix "})
-	app.applyCommitMessageWritten(gitCommitWrittenMsg{sequence: 1, message: "stale"})
+	_, _ = app.Update(gitCommitDeltaMsg{sequence: 1, text: "stale"})
+	_, _ = app.Update(gitCommitDeltaMsg{sequence: 2, text: "Fix "})
+	_, _ = app.Update(gitCommitWrittenMsg{sequence: 1, message: "stale"})
 	if !app.git.panel.Writing() || app.git.panel.Message() != "Fix " {
 		t.Fatalf("stale run touched the draft: %q", app.git.panel.Message())
 	}

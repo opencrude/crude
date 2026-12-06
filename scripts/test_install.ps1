@@ -157,7 +157,7 @@ function Save-FixtureMetadata($Fixture) {
 
 # Each fixture gets a new scope so production functions are restored between
 # cases. All mocked storage lives under $root or in this process's variables.
-function With-Fixture($Fixture, [scriptblock] $Action) {
+function Invoke-InstallFixture($Fixture, [scriptblock] $Action) {
     . $installer
     $fixtureState = [pscustomobject] @{
         Fixture = $Fixture; Calls = New-Object 'System.Collections.Generic.List[string]'
@@ -431,7 +431,7 @@ Invoke-Expression ([IO.File]::ReadAllText('$siteCommand'))
 'window still open'
 "@
         $output = Invoke-TestChild $shell $probe
-        Assert-True ($output -match ('cannot download ' + [Regex]::Escape($latestInstaller) + '\. Check your network connection, then try again\. Nothing was changed\.')) "A failed download must state the next step: $output"
+        Assert-True ($output -match 'Could not download the Crude installer\. Check your connection to GitHub, then run the install command again\.') "A failed download must state the next step: $output"
         Assert-True ($output -match 'attempts=3 exit=1') "A failed download must be tried three times and set the exit code: $output"
         Assert-True ($output -match 'window still open') "A failed download must not close the PowerShell window: $output"
         Assert-PlainFailure $output
@@ -463,7 +463,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'a caller in strict mode installs like any other caller' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             # Profiles and modules can turn strict mode on for the whole
             # session, and a piped run inherits it.
             Set-StrictMode -Version Latest
@@ -474,7 +474,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'release files from a folder need no download and keep the checksum' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $fixture = $fixtureState.Fixture
             $fixtureState.DownloadsFail = $true
             Install-Crude -Yes -NoGui -InstallDir $install -NoPath -Version $fixture.Tag -From $fixture.Directory
@@ -489,7 +489,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'release lookup failure names the version and tells the user where to check' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             function Get-CrudeDownload { throw 'fixture connection closed' }
             Assert-Fails {
                 Install-Crude -Yes -NoGui -InstallDir $install -NoPath -Version $fixture.Tag
@@ -499,7 +499,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'noninteractive installation and update never require -Yes' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             function Test-CrudeInteractive { return $false }
             function Read-Host { throw 'Noninteractive installation must never prompt' }
             $output = ((Install-Crude -NoGui -InstallDir $install -NoPath *>&1 | ForEach-Object { $_.ToString() }) -join "`n")
@@ -512,7 +512,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'interactive consent asks once and accepts y or yes in any letter case' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             function Test-CrudeInteractive { return $true }
             $answer = 'no'
             function Read-Host { return $answer }
@@ -531,7 +531,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'reporting is short, states each step and the next command, and changes no setting' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $output = ((Install-Crude -Yes -NoGui -InstallDir $install -NoPath *>&1 | ForEach-Object { $_.ToString() }) -join "`n")
             $next = 'Next: run: ' + [Regex]::Escape((Join-Path $install 'crude.exe'))
             foreach ($required in @('Version v1\.2\.3', 'Program', 'Window', 'Crude v1\.2\.3 is ready', $next, 'Run this installer again to update')) {
@@ -545,7 +545,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'a present Git Bash is used without a download or a word' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $output = ((Install-Crude -Yes -NoGui -InstallDir $install -NoPath *>&1 | ForEach-Object { $_.ToString() }) -join "`n")
             Assert-Equal @($fixtureState.Calls | Where-Object { $_ -like '*git-for-windows*' }).Count 0 'A present Git Shell must not be downloaded'
             Assert-Equal $fixtureState.GitUnpackCalls 0 'A present Git Shell must not be unpacked'
@@ -554,7 +554,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'a missing Git Bash is installed for this user, quietly, and reused' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $package = Join-Path $fixtureState.Fixture.Directory 'PortableGit-fixture.7z.exe'
             [IO.File]::WriteAllText($package, 'fixture git shell package')
             $fixtureState.GitPackage = $package
@@ -574,7 +574,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'a failed Git Bash download keeps the program and states the next step once' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $package = Join-Path $fixtureState.Fixture.Directory 'PortableGit-fixture.7z.exe'
             [IO.File]::WriteAllText($package, 'fixture git shell package')
             $fixtureState.GitPackage = $package
@@ -593,7 +593,7 @@ Set-StrictMode -Version Latest
     }
 
     Test-Case 'release files use the API asset path before the published download path' {
-    With-Fixture (New-Fixture) {
+    Invoke-InstallFixture (New-Fixture) {
         # The published path is unavailable, yet the install must still finish:
         # resolving the release already proved the API host answers.
         $fixtureState.PrimaryDownloadsFail = $true
@@ -611,7 +611,7 @@ Test-Case 'an API asset URL asks for bytes, never for JSON' {
 }
 
 Test-Case 'an unavailable API asset path falls back to the published download path' {
-    With-Fixture (New-Fixture) {
+    Invoke-InstallFixture (New-Fixture) {
         $fixtureState.ApiDownloadsFail = $true
         Install-Crude -Yes -NoGui -InstallDir $install -NoPath
         Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v1.2.3' 'The published download path must still install the verified release'
@@ -620,7 +620,7 @@ Test-Case 'an unavailable API asset path falls back to the published download pa
 }
 
 Test-Case 'a flaky Git Bash download retries quietly and a bad package is refused' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $package = Join-Path $fixtureState.Fixture.Directory 'PortableGit-fixture.7z.exe'
             [IO.File]::WriteAllText($package, 'fixture git shell package')
             $fixtureState.GitPackage = $package
@@ -630,7 +630,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
             Assert-True ([IO.File]::Exists((Get-CrudeGitPaths).Bash)) 'A transient Git Shell failure must retry and finish'
             Assert-True ($output -notmatch 'Git Shell') 'A Git Shell that recovers must print nothing'
         }
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $package = Join-Path $fixtureState.Fixture.Directory 'PortableGit-fixture.7z.exe'
             [IO.File]::WriteAllText($package, 'fixture git shell package')
             $fixtureState.GitPackage = $package
@@ -645,7 +645,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'the window question is one short line and an installed window stays current' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             Assert-Equal (Confirm-CrudeWindow -NoGui) 'skip' '-NoGui must not add the window'
             Assert-Equal (Confirm-CrudeWindow -Gui) 'install' '-Gui must add the window'
             $asked = $null
@@ -670,7 +670,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'the window adds one Windows Terminal profile and one menu entry' {
-        With-Fixture (New-Fixture -ExtraEntries @(@{ Name = 'crude-icon.ico'; Value = 'icon' })) {
+        Invoke-InstallFixture (New-Fixture -ExtraEntries @(@{ Name = 'crude-icon.ico'; Value = 'icon' })) {
             $savedLocalAppData = $env:LOCALAPPDATA
             $savedAppData = $env:APPDATA
             $env:LOCALAPPDATA = Join-Path $fixtureState.Fixture.Directory 'window profile'
@@ -711,7 +711,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'Crude RTL updates without overwriting a face held open by the terminal' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $paths = Get-CrudeWindowPaths
             $payload = Join-Path $fixtureState.Fixture.Directory 'payload'
             [void] [IO.Directory]::CreateDirectory((Join-Path $payload 'fonts'))
@@ -753,7 +753,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'a release without Crude RTL keeps the single window font' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $savedLocalAppData = $env:LOCALAPPDATA
             $savedAppData = $env:APPDATA
             $env:LOCALAPPDATA = Join-Path $fixtureState.Fixture.Directory 'window profile'
@@ -779,7 +779,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'the window installs verified Nerd Font faces without tar or changes to existing fonts' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $fixtureState.FontPresent = $false
             $paths = Get-CrudeWindowPaths
             $faces = @('JetBrainsMonoNerdFont-Regular.ttf', 'JetBrainsMonoNerdFont-Bold.ttf', 'JetBrainsMonoNerdFont-Italic.ttf', 'JetBrainsMonoNerdFont-BoldItalic.ttf')
@@ -823,7 +823,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'a missing Windows Terminal states the next step and adds nothing' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $savedLocalAppData = $env:LOCALAPPDATA
             $savedAppData = $env:APPDATA
             $env:LOCALAPPDATA = Join-Path $fixtureState.Fixture.Directory 'no terminal'
@@ -847,7 +847,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'an update removes a window terminal this folder no longer uses' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $savedLocalAppData = $env:LOCALAPPDATA
             $savedAppData = $env:APPDATA
             $env:LOCALAPPDATA = Join-Path $fixtureState.Fixture.Directory 'legacy profile'
@@ -913,7 +913,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'stable latest install, licenses, user/process PATH, and same-version idempotence' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $oldUser = $fixtureState.UserPath
             $oldProcess = $env:Path
             Install-Crude -Yes -NoGui -InstallDir $install
@@ -936,7 +936,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'default per-user install directory and NoPath' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $oldUser = $fixtureState.UserPath
             $oldProcess = $env:Path
             Install-Crude -Yes -NoGui -NoPath
@@ -949,7 +949,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'repeat script updates to a newly published stable version' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             Install-Crude -Yes -NoGui -InstallDir $install
             $fixtureState.Fixture = New-Fixture -Tag v2.3.4
             Install-Crude -Yes -NoGui -InstallDir $install
@@ -961,7 +961,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'explicit prerelease version and repository override' {
-        With-Fixture (New-Fixture -Tag v1.2.3-rc.1 -Repository 'example/fork') {
+        Invoke-InstallFixture (New-Fixture -Tag v1.2.3-rc.1 -Repository 'example/fork') {
             Install-Crude -Yes -NoGui -Version v1.2.3-rc.1 -Repository example/fork -InstallDir $install -NoPath
             Assert-Equal $fixtureState.Calls[0] 'https://api.github.com/repos/example/fork/releases/tags/v1.2.3-rc.1' 'Pinned release must resolve its exact tag'
             Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v1.2.3-rc.1' 'Explicit prerelease must install'
@@ -969,7 +969,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'strict SemVer and repository validation happens before downloads' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             foreach ($bad in @('1.2.3', 'v01.2.3', 'v1.2', 'v1.2.3+build', 'v1.2.3-01', 'v1.2.3-rc..1', '../tag')) {
                 Assert-Fails { Install-Crude -Yes -NoGui -Version $bad -InstallDir $install -NoPath } 'Invalid version'
             }
@@ -982,7 +982,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'latest prerelease, draft, and tag mismatches fail closed' {
-        With-Fixture (New-Fixture -Tag v1.2.3-rc.1) {
+        Invoke-InstallFixture (New-Fixture -Tag v1.2.3-rc.1) {
             Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } 'must be stable'
             $fixtureState.Fixture.Metadata.draft = $true
             Save-FixtureMetadata $fixtureState.Fixture
@@ -997,7 +997,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
 
     Test-Case 'missing, duplicated, and redirected release assets fail before candidate execution' {
         foreach ($mutation in @('missing-binary', 'missing-checksum', 'duplicate', 'wrong-url')) {
-            With-Fixture (New-Fixture) {
+            Invoke-InstallFixture (New-Fixture) {
                 $fixture = $fixtureState.Fixture
                 switch ($mutation) {
                     'missing-binary' { $fixture.Metadata.assets = @($fixture.Metadata.assets[1]) }
@@ -1015,7 +1015,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
 
     Test-Case 'checksum mismatch, duplicate record, and missing record preserve old installation' {
         foreach ($mutation in @('mismatch', 'duplicate', 'missing', 'malformed')) {
-            With-Fixture (New-Fixture) {
+            Invoke-InstallFixture (New-Fixture) {
                 Install-Crude -Yes -NoGui -InstallDir $install -NoPath
                 $fixtureState.Fixture = New-Fixture -Tag v2.3.4
                 $fixture = $fixtureState.Fixture
@@ -1048,7 +1048,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
             @{ Name = 'licenses/link'; Value = '../crude.exe'; Mode = -1577123840 }
         )
         foreach ($entry in $entries) {
-            With-Fixture (New-Fixture -ExtraEntries @($entry)) {
+            Invoke-InstallFixture (New-Fixture -ExtraEntries @($entry)) {
                 Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } 'Unsafe archive path|Duplicate archive path|links or special files'
                 Assert-Equal $fixtureState.ProbeCalls 0 'Unsafe archive must not execute'
                 Assert-True (-not [IO.File]::Exists((Join-Path $install 'crude.exe'))) 'Unsafe archive must not install'
@@ -1060,7 +1060,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
 
     Test-Case 'missing root executable and third-party notices are rejected' {
         foreach ($missing in @('crude.exe', 'licenses/third-party/NOTICE.txt')) {
-            With-Fixture (New-Fixture) {
+            Invoke-InstallFixture (New-Fixture) {
                 $fixture = $fixtureState.Fixture
                 $zip = [IO.Compression.ZipFile]::Open($fixture.Archive, [IO.Compression.ZipArchiveMode]::Update)
                 try { $zip.GetEntry($missing).Delete() } finally { $zip.Dispose() }
@@ -1081,7 +1081,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
             "crude v1.2.3 (0123456789abcdef0123456789abcdef01234567; 2026-10-18T12:00:00Z; windows/amd64)`nextra"
         )
         foreach ($output in $outputs) {
-            With-Fixture (New-Fixture) {
+            Invoke-InstallFixture (New-Fixture) {
                 [void] [IO.Directory]::CreateDirectory($install)
                 [IO.File]::WriteAllText((Join-Path $install 'crude.exe'), 'original executable')
                 $fixtureState.Fixture.VersionOutput = $output
@@ -1094,7 +1094,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'bounded retries clean partial responses and tell the user where to check' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $fixtureState.DownloadsFail = $true
             Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } '(?s)Could not read the latest release.+Check its Releases page on GitHub\..+Details:.+3 attempts'
             Assert-Equal $fixtureState.Attempts 3 'Network failures must stop after three attempts'
@@ -1108,7 +1108,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'HTTP and credential-bearing URLs are rejected without attempting download' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             foreach ($uri in @('http://github.com/example/archive.zip', 'https://user:password@github.com/example/archive.zip')) {
                 Assert-Fails { Get-CrudeDownload $uri (Join-Path $root 'never-written') } 'absolute HTTPS URLs without embedded credentials'
             }
@@ -1117,7 +1117,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'held installation lock rejects concurrent installer and releases for retry' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             [void] [IO.Directory]::CreateDirectory($install)
             $held = [IO.File]::Open((Join-Path $install '.crude-install.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
             try { Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } 'installation lock.+Another installer' } finally { $held.Dispose() }
@@ -1128,7 +1128,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'interrupted staging is preserved and requires inspection' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             $unfinished = Join-Path $install '.crude-install-interrupted'
             [void] [IO.Directory]::CreateDirectory($unfinished)
             [IO.File]::WriteAllText((Join-Path $unfinished 'old.backup'), 'original work')
@@ -1140,7 +1140,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
 
     Test-Case 'PATH failure rolls back replaced executable, notices, and partial PATH writes' {
         foreach ($afterWrite in @($false, $true)) {
-            With-Fixture (New-Fixture) {
+            Invoke-InstallFixture (New-Fixture) {
                 Install-Crude -Yes -NoGui -InstallDir $install -NoPath
                 $oldUser = $fixtureState.UserPath
                 $oldProcess = $env:Path
@@ -1158,7 +1158,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'PATH failure removes first-install files but preserves unrelated work' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             [void] [IO.Directory]::CreateDirectory($install)
             [IO.File]::WriteAllText((Join-Path $install 'keep.txt'), 'unrelated')
             $fixtureState.PathWriteFailure = $true
@@ -1171,7 +1171,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'file replacement failure rolls back earlier notices and keeps binary' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             Install-Crude -Yes -NoGui -InstallDir $install -NoPath
             $fixtureState.Fixture = New-Fixture -Tag v2.3.4
             $realSetFiles = ${function:Set-CrudeFiles}
@@ -1188,7 +1188,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'rollback refuses later work and retains backups for manual recovery' {
-        With-Fixture (New-Fixture) {
+        Invoke-InstallFixture (New-Fixture) {
             Install-Crude -Yes -NoGui -InstallDir $install -NoPath
             $fixtureState.Fixture = New-Fixture -Tag v2.3.4
             function Set-CrudeUserPath([string] $Value) {
@@ -1232,7 +1232,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
         }
 
         Test-Case 'native executable version probe and verified installation' {
-            With-Fixture (New-Fixture) {
+            Invoke-InstallFixture (New-Fixture) {
                 # The built-in .NET Framework compiler emits a runnable EXE for
                 # both Windows PowerShell and PowerShell 7 fixture execution.
                 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -1271,7 +1271,7 @@ class VersionFixture {
         }
 
         Test-Case 'native update beside a running Crude leaves no folder that blocks the next update' {
-            With-Fixture (New-Fixture) {
+            Invoke-InstallFixture (New-Fixture) {
                 # Windows lets an update rename a running program but not delete
                 # it. The old program stays in the finished update's folder until
                 # that Crude closes; the next update must not call it unfinished.
@@ -1306,7 +1306,7 @@ class VersionFixture {
         }
 
         Test-Case 'native locked binary failure is actionable and rolls back notices' {
-            With-Fixture (New-Fixture) {
+            Invoke-InstallFixture (New-Fixture) {
                 Install-Crude -Yes -NoGui -InstallDir $install -NoPath
                 $fixtureState.Fixture = New-Fixture -Tag v2.3.4
                 $held = [IO.File]::Open((Join-Path $install 'crude.exe'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)

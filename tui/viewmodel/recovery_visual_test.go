@@ -67,7 +67,11 @@ func TestRunRecoveryVisualAcceptance(t *testing.T) {
 		ID: "visual-incident", AgentID: state.ID, Generation: 1,
 		StartedAt: time.Now(), UpdatedAt: time.Now(), Attempt: 7,
 	}}
-	model.setRecovery(recovery.Recovering)
+	if os.Getenv("CRUDE_VISUAL_RECOVERY_FAILED") == "1" {
+		model.setRecovery(recovery.Failed)
+	} else {
+		model.setRecovery(recovery.Recovering)
+	}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -96,6 +100,10 @@ func (model *runRecoveryVisualModel) setRecovery(state recovery.State) {
 		model.status.Summary = "The selected account needs attention"
 		model.status.Detail = "HTTP 401: Authentication was rejected for the configured endpoint. Your unfinished run and accepted results are kept; Crude will not switch accounts or repeatedly send invalid requests."
 		model.status.Action = "Update Accounts, then Continue run from the menu or use /retry."
+	case recovery.Failed:
+		model.status.Summary = "Provider authentication failed"
+		model.status.Action = "Check your sign-in or API key in Settings → Accounts."
+		model.status.Detail = "API 401: The provider rejected the sign-in for the configured connection."
 	case recovery.Recovered:
 		model.status.Summary = "The run recovered"
 		model.status.Detail = "The connection is healthy and the completed verification was saved."

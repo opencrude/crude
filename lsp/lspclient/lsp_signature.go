@@ -57,6 +57,9 @@ func (l *LSPIntegration) RequestSignatureHelp(ctx context.Context, filePath stri
 		return insight.LSPSignatureHelp{}, context.Canceled
 	}
 	if err != nil {
+		if errors.Is(err, lsp.ErrSignatureHelpUnsupported) {
+			return insight.LSPSignatureHelp{}, insight.ErrSignatureHelpUnsupported
+		}
 		return insight.LSPSignatureHelp{}, err
 	}
 	return parseSignatureHelp(raw)

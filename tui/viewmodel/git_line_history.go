@@ -37,11 +37,11 @@ type gitLineHistoryLoadedMsg struct {
 	err      error
 }
 
-func (m *App) cancelGitLineHistory() {
-	m.git.lineHistory.sequence++
-	if m.git.lineHistory.cancel != nil {
-		m.git.lineHistory.cancel()
-		m.git.lineHistory.cancel = nil
+func (s *gitLineHistoryState) cancelRead() {
+	s.sequence++
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
 	}
 }
 
@@ -96,7 +96,7 @@ func (m *App) readGitLineHistory(target gitLineHistoryTarget, expectedRoot strin
 		return nil
 	}
 	m.ws.EnsureGit()
-	m.cancelGitLineHistory()
+	m.git.lineHistory.cancelRead()
 	sequence := m.git.lineHistory.sequence
 	ctx, cancel := m.sourceControlContext()
 	m.git.lineHistory.cancel = cancel

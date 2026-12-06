@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 
+	"crude/types/usertext"
+
 	"golang.org/x/net/http/httpguts"
 )
 
@@ -138,9 +140,8 @@ func (template Template) Validate() error {
 	if strings.TrimSpace(template.Name) == "" || strings.ContainsAny(template.Name, "\r\n") {
 		return fmt.Errorf("template name is required")
 	}
-	parsed, err := url.Parse(template.ProviderURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
-		return fmt.Errorf("endpoint must be an HTTP(S) URL without embedded credentials or fragment")
+	if err := ValidateProviderURL(template.ProviderURL); err != nil {
+		return err
 	}
 	if _, ok := canonicalProtocolID(template.APIStandard); !ok {
 		return fmt.Errorf("select a supported wire protocol")
@@ -175,6 +176,21 @@ func (template Template) Validate() error {
 		if err := template.Dialer.Validate(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ValidateProviderURL is the endpoint rule for both the form and the connection.
+// Its messages never echo a URL that might contain credentials.
+func ValidateProviderURL(value string) error {
+	parsed, err := url.Parse(value)
+	switch {
+	case err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "":
+		return usertext.InputError("Enter a full URL that starts with https:// or http://.")
+	case parsed.User != nil:
+		return usertext.InputError("Remove the user name and password from the URL.")
+	case parsed.Fragment != "":
+		return usertext.InputError("Remove the part of the URL that starts with #.")
 	}
 	return nil
 }

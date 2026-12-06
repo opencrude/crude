@@ -478,9 +478,9 @@ func (m *App) syncTerminalFocusReports() {
 		}
 	}
 	if focusedFloating != "" {
-		m.lastTerminalID = focusedFloating
+		m.terminals.lastUsedID = focusedFloating
 	} else if dockActive != "" {
-		m.lastTerminalID = dockActive
+		m.terminals.lastUsedID = dockActive
 	}
 	for id, s := range m.terminals.screens {
 		if s == nil {

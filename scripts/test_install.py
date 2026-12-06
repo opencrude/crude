@@ -726,8 +726,8 @@ else: sys.stdout.buffer.write(source.read_bytes())
         result = self.run_site_command()
         stderr = result.stderr.decode()
         self.assertNotEqual(result.returncode, 0, stderr)
-        self.assertIn(f"cannot download {self.LATEST_INSTALLER}. Check your network connection, then try again.", stderr)
-        self.assertIn("Nothing was changed.", stderr)
+        self.assertIn("Could not download the Crude installer.", stderr)
+        self.assertIn("Check your connection to GitHub, then run the install command again.", stderr)
         self.assertFalse(self.dest.exists())
 
     def test_actual_release_binary_install_and_repeat(self):

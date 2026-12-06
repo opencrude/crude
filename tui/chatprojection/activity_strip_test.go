@@ -70,7 +70,7 @@ func TestActivityStripPacksThenRotatesPlanFactsInOrder(t *testing.T) {
 	if !strings.Contains(first, "Inspecting the renderer") || strings.HasPrefix(first, "8") {
 		t.Fatalf("wrong priority: %s", first)
 	}
-	if next := strip.Line(7000).PlainText(); next != "2,4/4 Implement the projector" {
+	if next := strip.Line(7000).PlainText(); next != "1/4 done · Working on 2, 4" {
 		t.Fatalf("active step lost: %s", next)
 	}
 	if next := strip.Line(13000).PlainText(); next != first {
@@ -79,7 +79,7 @@ func TestActivityStripPacksThenRotatesPlanFactsInOrder(t *testing.T) {
 	// Transport deltas must not continually restart rotation and starve plans.
 	view.Thinking += "."
 	strip.Update(view, 48, th, tokens)
-	if line := strip.Line(19000).PlainText(); !strings.Contains(line, "2,4/4 Implement the projector") {
+	if line := strip.Line(19000).PlainText(); !strings.Contains(line, "1/4 done · Working on 2, 4") {
 		t.Fatalf("token update starved plan: %s", line)
 	}
 	// New semantic blocks preempt secondary information immediately.
@@ -92,12 +92,12 @@ func TestActivityStripPacksThenRotatesPlanFactsInOrder(t *testing.T) {
 	if len(strip.pages) != 1 {
 		t.Fatalf("wide line wasted space on %d pages", len(strip.pages))
 	}
-	if text := strip.Line(32000).PlainText(); !strings.Contains(text, "2,4/4 Implement the projector") || strings.Contains(text, "turns") {
+	if text := strip.Line(32000).PlainText(); !strings.Contains(text, "1/4 done · Working on 2, 4") || strings.Contains(text, "turns") {
 		t.Fatalf("wide packing=%s", text)
 	}
 	view.Thinking = ""
 	strip.Update(view, 11, th, tokens)
-	if text := strip.Line(32000).PlainText(); text != "2,4/4 Impl…" {
+	if text := strip.Line(32000).PlainText(); text != "2 underway" {
 		t.Fatalf("narrow task = %q", text)
 	}
 }
@@ -244,7 +244,7 @@ func TestCompactionActivityOwnsStripUntilNextTurn(t *testing.T) {
 	view.Active = true
 	view.Status.Phase, view.Status.Detail = statuscenter.AgentTool, "Working"
 	strip.Update(view, 100, th, tokens)
-	if got := strip.Line(15000).PlainText(); got != "4/4 Run build, tests, and whole-repo lint" {
+	if got := strip.Line(15000).PlainText(); got != "3/4 done · Working on 4" {
 		t.Fatalf("next turn did not restore the plan: %q", got)
 	}
 }
@@ -284,7 +284,7 @@ func BenchmarkActivityStripRetainedFrame(b *testing.B) {
 	}
 }
 
-func TestCompactPlanStatusIsOnlyCurrentOrdinalAndTask(t *testing.T) {
+func TestCompactPlanStatusShowsProgressWithoutCopyingPlanText(t *testing.T) {
 	th := theme.DefaultDark()
 	p := &activity.Plan{ID: "p", Total: 5, Completed: 2, Skipped: 1, Objective: "Must not appear",
 		Current: []activity.Step{{Number: 3, Status: "in_progress", Text: "Task name", Reason: "Must not appear"}},
@@ -293,7 +293,7 @@ func TestCompactPlanStatusIsOnlyCurrentOrdinalAndTask(t *testing.T) {
 	strip.Update(statuscenter.AgentActivityView{Active: true, Plan: p, SuccessfulCalls: 99, CallsKnown: true,
 		Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentTool, Detail: "Running tools"}}, 200, th, ui.NewTokenSet(th))
 	for _, frame := range []int{0, 6100, 18000} {
-		if got := strip.Line(frame).PlainText(); got != "3/5 Task name" {
+		if got := strip.Line(frame).PlainText(); got != "2/5 done · Working on 3 · 1 skipped" {
 			t.Fatalf("compact task = %q", got)
 		}
 	}
@@ -315,17 +315,39 @@ func TestCompactPlanStatusTracksRunningStepsAcrossRevisions(t *testing.T) {
 		next    *activity.Step
 		want    string
 	}{
-		{running, next, "1,2,3/6 Verify the parser"},
-		{[]activity.Step{running[0], running[2]}, next, "1,3/6 Verify the parser"},
-		{running[2:], next, "3/6 Test the writer"},
-		{[]activity.Step{{Number: 2, Status: "blocked"}, {Number: 3, Status: "failed"}}, next, "4/6 Review the results"},
-		{[]activity.Step{{Number: 2, Status: "blocked"}}, nil, "Plan ready"},
+		{running, next, "Working on 1, 2, 3 of 6"},
+		{[]activity.Step{running[0], running[2]}, next, "Working on 1, 3 of 6"},
+		{running[2:], next, "Working on 3 of 6"},
+		{[]activity.Step{{Number: 2, Status: "blocked"}, {Number: 3, Status: "failed"}}, next, "Blocked: 2 · Failed: 3"},
+		{[]activity.Step{{Number: 2, Status: "blocked"}}, nil, "Blocked: 2"},
+		{nil, next, "Next: step 4"},
 	} {
 		revision := uint64(i + 1)
 		view.Plan = &activity.Plan{ID: "p", Revision: revision, Status: "active", Total: 6, Current: tc.current, Next: tc.next}
 		strip.Update(view, 80, th, tokens)
 		if got := strip.Line(0).PlainText(); got != tc.want {
 			t.Errorf("revision %d: got %q, want %q", revision, got, tc.want)
+		}
+	}
+}
+
+func TestNarrowPlanStripKeepsWorkingStepNumbersBeforeDoneCount(t *testing.T) {
+	th := theme.DefaultDark()
+	p := &activity.Plan{Total: 7, Completed: 1, Steps: []activity.Step{
+		{Number: 1, Status: "completed"},
+		{Number: 2, Status: "in_progress", Text: "First task name"},
+		{Number: 4, Status: "in_progress", Text: "Second task name"},
+	}}
+	for _, tt := range []struct {
+		width int
+		want  string
+	}{{42, "1/7 done · Working on 2, 4"}, {16, "Working on 2, 4"}, {13, "Working: 2, 4"}, {11, "2 underway"}} {
+		var strip ActivityStrip
+		strip.Update(statuscenter.AgentActivityView{Active: true, Plan: p,
+			Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentTool}},
+			tt.width, th, ui.NewTokenSet(th))
+		if got := strip.Line(0).PlainText(); got != tt.want {
+			t.Errorf("%d columns: got %q, want %q", tt.width, got, tt.want)
 		}
 	}
 }
@@ -348,10 +370,11 @@ func TestPausedPlanDoesNotOwnLaterRunStatus(t *testing.T) {
 	}
 	resumed := *paused
 	resumed.Status, resumed.Revision = "active", 5
-	resumed.Current = []activity.Step{{Number: 2, Status: "in_progress", Text: "Wait for the user"}}
+	resumed.Steps = []activity.Step{paused.Steps[0], {Number: 2, Status: "in_progress", Text: "Wait for the user"}}
+	resumed.Current = resumed.Steps[1:]
 	strip.Update(statuscenter.AgentActivityView{Active: true, Plan: &resumed,
 		Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentTool, Detail: "Running tools"}}, 200, th, ui.NewTokenSet(th))
-	if got := strip.Line(0).PlainText(); !strings.Contains(got, "2/2 Wait for the user") {
+	if got := strip.Line(0).PlainText(); !strings.Contains(got, "1/2 done · Working on 2") {
 		t.Fatalf("resumed plan is not shown: %q", got)
 	}
 }
@@ -363,8 +386,8 @@ func TestAttentionAndInterruptionOutrankPlanEvenWithStaleActiveFlag(t *testing.T
 			phase statuscenter.AgentPhase
 			label string
 		}{
-			{statuscenter.AgentNeedsAttention, "⚠ Needs attention · work kept · /retry to continue"},
-			{statuscenter.AgentInterrupted, "⚠ Interrupted · work kept · /retry to continue"},
+			{statuscenter.AgentNeedsAttention, "⚠ Needs attention · /retry to continue"},
+			{statuscenter.AgentInterrupted, "⚠ Interrupted · /retry to continue"},
 			{statuscenter.AgentCancelled, "Stopped"},
 		} {
 			var strip ActivityStrip
@@ -401,7 +424,7 @@ func TestActivityStripMarksProblemStates(t *testing.T) {
 		{"recovering", statuscenter.AgentActivityView{Active: true, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentRecovering}},
 			"⚠ ", ui.ColorWarning, "⚠ Recovering", 0},
 		{"needs attention", statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentNeedsAttention}},
-			"⚠ ", ui.ColorWarning, "⚠ Needs attention · work kept · /retry to continue", 0},
+			"⚠ ", ui.ColorWarning, "⚠ Needs attention · /retry to continue", 0},
 		{"failed", statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentFailed}},
 			"✕ ", ui.ColorError, "✕ Turn failed · details in transcript", 0},
 	} {

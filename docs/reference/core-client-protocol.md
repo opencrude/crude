@@ -1005,7 +1005,8 @@ session and carries no application objects. Authenticated network and SSH carrie
 cannot use this same-user local-host channel. Ordinary Hello/schema/cohort checks
 remain strict; pre-contract cores require their retained original helper, not a
 compatibility decoder. A lost response is an unknown outcome, never permission to
-kill or replay against a replacement owner.
+kill or replay against a replacement owner. The CLI asks the user to run
+`crude --core-status` before they try the stop again.
 
 The receiving core owns the busy decision. Building or running a newer CLI does
 not replace that core before it processes the stop. An older core can therefore

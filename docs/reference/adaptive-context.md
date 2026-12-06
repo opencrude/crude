@@ -207,8 +207,10 @@ without provider, tool or child replay.
    the full source if extraction or validation fails.
 4. Prefer one request for the four sections (intent, work, state and
    continuation). When separate requests are needed, the first request over
-   the common prefix supplies usage and limit evidence for the others. This
-   permits reuse of a provider cache; it does not guarantee a cache hit. The selected model's configured
+   the common prefix starts before the others. When it yields output or
+   finishes, the others can run in parallel. This can let the provider reuse
+   the prefix; it does not guarantee a cache hit. Final usage and limit evidence
+   guide new plans and retries, not requests already in flight. The model's configured
    reasoning remains active on every extraction request. The response
    allowance follows its model output capability and each request's available
    context, including hidden reasoning; it is independent of checkpoint text
@@ -452,6 +454,8 @@ Responses delta uploads and inline-image replay recovery are specified in
 - **Explicit.** A user percentage is a boundary: past it the next request
   waits for a checkpoint, unless a checkpoint that could not get below it
   deferred the next attempt (see below). `0` disables automatic compaction.
+  Entering **Auto** chooses the adaptive policy even if a parent sets a
+  percentage. Clearing the field instead inherits the parent choice.
 - **Live choice.** Before every step the root run reads the session's current
   passive settings (`agent.LiveSettings`): compaction percentage, retention,
   maximum output and the Errand compaction connection. They change no system

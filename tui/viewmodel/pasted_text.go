@@ -108,7 +108,7 @@ func (m *App) attachPastedText(msg pastedTextStoredMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyErrorDetail(usertext.Join("Could not attach the pasted text", usertext.Reason(msg.err), "Your draft is kept. Paste again"), usertext.Detail(msg.err))
+		m.Feedback.NotifyErrorDetail(usertext.Join("Could not attach the pasted text", usertext.Reason(msg.err), "Paste the text again"), usertext.Detail(msg.err))
 		return
 	}
 	msg.target.model.InsertReference(msg.ref)

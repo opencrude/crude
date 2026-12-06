@@ -120,7 +120,7 @@ func (m *App) openWorkspaceConfirmed(projectDir, resumeID string) tea.Cmd {
 		m.ws.Logger().Info("WORKSPACE", "open_from_launcher", "path", projectDir)
 	}
 	if err := m.SwitchProject(projectDir); err != nil {
-		m.showOperationError("Workspace could not be opened", err)
+		m.showWorkspaceSwitchError(err)
 		return nil
 	}
 	// SwitchProject already starts the generation-owned async listing. Never
@@ -151,7 +151,7 @@ func (m *App) launcherResumeSession(sessionID string, sessionMeta *sessiondb.Ses
 	result := m.ws.OpenAgentSession(sessionID)
 	if result == nil || result.Error != "" {
 		if result != nil && result.NeedsAccount {
-			m.showAccountRecovery(true, result.Error)
+			m.showAccountRecovery(sessionID, result.Error)
 			return nil
 		}
 		issue := statuscenter.OperationIssue{Title: "Session could not be resumed"}
@@ -166,7 +166,7 @@ func (m *App) launcherResumeSession(sessionID string, sessionMeta *sessiondb.Ses
 		m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not update the session list", usertext.Reason(err)), usertext.Detail(err))
 	}
 	if err := m.ActiveSessionConnectionIssue(); err != nil {
-		m.showAccountRecovery(true, err.Error())
+		m.showAccountRecovery(sessionID, err.Error())
 	}
 	return nil
 }

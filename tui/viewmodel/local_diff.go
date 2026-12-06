@@ -34,6 +34,8 @@ const (
 	localDiffLimit                         = 64 << 20
 )
 
+const localDiffEditorClosed = "The editor is closed. Open the file to refresh the comparison."
+
 // localDiffTitles names what a comparison tab compares the text with, in the
 // user's words; the tooltip gives both versions in full.
 var localDiffTitles = map[localDiffBaseline]string{
@@ -163,7 +165,7 @@ func (m *App) prepareLocalDiff(view *localDiffView) tea.Cmd {
 		return nil
 	}
 	if !m.localDiffSourceLive(view) {
-		view.screen.SetError(errors.New("The editor is closed. Open the file to refresh the comparison."))
+		view.screen.SetErrorText(localDiffEditorClosed)
 		return nil
 	}
 	if view.cancel != nil {
@@ -181,7 +183,7 @@ func (m *App) prepareLocalDiff(view *localDiffView) tea.Cmd {
 		if buffer == nil || buffer.ID != snapshot.ID {
 			cancel()
 			view.cancel = nil
-			view.screen.SetError(errors.New("The file changed. Open the comparison again."))
+			view.screen.SetErrorText("The file changed. Open the comparison again.")
 			return nil
 		}
 		saved = buffer.SavedBytes()
@@ -499,7 +501,7 @@ func (m *App) handleLocalDiffAction(action ui.Action) (tea.Cmd, bool) {
 				return nil, true
 			}
 			if !m.localDiffSourceLive(view) {
-				view.screen.SetError(errors.New("The editor is closed. Open the file to refresh the comparison."))
+				view.screen.SetErrorText(localDiffEditorClosed)
 				return nil, true
 			}
 			if index := m.Win.IndexOf(view.returnTab); index >= 0 {

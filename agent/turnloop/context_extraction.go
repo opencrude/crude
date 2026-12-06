@@ -396,8 +396,8 @@ func (s *extractionShared) resetTurns() {
 	s.mu.Unlock()
 }
 
-// The first stage over a shared prefix establishes its measured input and
-// any route limits. The others can then use those measurements concurrently.
+// prefixTurn lets the first stage start the common prefix before siblings
+// run concurrently. All stages share limit evidence as it arrives.
 type prefixTurn struct {
 	open chan struct{}
 	// err is a failure of the connection itself in the first request; the
@@ -539,8 +539,8 @@ func sourceKeyOf(source []provider.ChatMessage, notes bool) sourceKey {
 	return sourceKey{first: &source[0], count: len(source), notes: notes}
 }
 
-// inTurn runs work after the first request over the same prefix began its
-// answer; the first runs at once.
+// inTurn starts one request first. Siblings wait for its first model
+// output or completion, not for final usage and limit evidence.
 func (x *compactionExtractor) inTurn(key sourceKey, work func(w *compactionExtractor) (string, error)) (string, error) {
 	s := x.state()
 	s.mu.Lock()

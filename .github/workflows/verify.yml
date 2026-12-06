@@ -96,6 +96,8 @@ jobs:
         shell: pwsh
         run: |
           . ./scripts/libghostty_env.ps1
+          go test github.com/fsnotify/fsnotify -count=1 -timeout=30s -run '^TestSendErrorRetainsCloseRequest$'
+          if ($LASTEXITCODE -ne 0) { throw 'Windows watcher shutdown regression failed' }
           go test ./workspace/fileio ./agent/skills ./workspace ./core ./app ./agent/sessiondb -count=1 -timeout=90s -run 'Test(CheckDirectoryNoSymlinks|WindowsShortDirectory|WindowsShortPath|DocumentServiceWindowsShortPath|CanonicalConversationSnapshotRoundTripsEveryField|CreateDoesNotOverwriteAuthoredWork|ControlExecutionSelectionExactSessionAndRevision|TerminalOperationsDoNotWaitBehindDocumentLane|DetachedCorePTYInterruptsNativeForegroundCommand|ConPTYStandardConsoleHandles|ConPTYNaturalExitDrainsFinalOutputBeforePublishingExit|ConPTYCloseDrainsWithoutAParser|WindowsInteractiveConsoleStreamsAreCaptured|SettingsMixedScopesExplicitChoicesRestartAndRepair)$'
           if ($LASTEXITCODE -ne 0) { throw 'Windows regression preflight failed' }
           go test ./app -count=1 -timeout=90s -run '^Test(ConnectCore|CoreLifetimeLock)'

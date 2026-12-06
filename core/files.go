@@ -129,6 +129,9 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			}
 			value, err := fn(ctx)
 			if err != nil {
+				if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
+					return rpccall.Fault(request, fault.Code, fault.Message)
+				}
 				return rpccall.Fault(request, "files_failed", err.Error())
 			}
 			return rpccall.RespondValue(request, value)
@@ -189,7 +192,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			case !a.ws.EffectiveAppSettings().LocalHistory.EnabledValue():
 				// History is off. Do not open a checkout store.
 			case root == a.ws.RootPath:
-				return bad("history_unavailable", "Local History could not keep a safety copy. Check Workspace Settings and storage permissions. The file was not deleted.")
+				return bad(coreprotocol.FaultBackupUnavailable, "workspace Local History store is unavailable")
 			default:
 				executionHistory := a.ws.ExecutionHistory
 				keepBeforeDelete = func(ctx context.Context, path string) error {
@@ -250,7 +253,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 					if keepBeforeDelete != nil {
 						progress("Keeping safety copy of")
 						if err := keepBeforeDelete(ctx, path); err != nil {
-							return nil, err
+							return nil, &coreprotocol.Fault{Code: coreprotocol.FaultBackupUnavailable, Message: err.Error()}
 						}
 					}
 					progress("Checking saved files in")

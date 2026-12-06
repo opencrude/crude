@@ -313,17 +313,17 @@ func (m *App) showPreparedGitChanges(files []gitdiff.File, branch string) {
 		if !m.gitReviewFollowsPanel(view) {
 			continue
 		}
-		m.cancelGitWorkingReviewRead(view)
+		m.git.cancelWorkingReviewRead(view)
 		m.showGitReviewChanges(view, files, branch)
 	}
 }
 
-// cancelGitWorkingReviewRead prevents a pending exact read from replacing a
+// cancelWorkingReviewRead prevents a pending exact read from replacing a
 // newly prepared panel comparison of the same repository.
-func (m *App) cancelGitWorkingReviewRead(view *gitReviewView) {
-	if cancel := m.git.evidenceCancel[view.tab]; cancel != nil {
+func (g *gitFeature) cancelWorkingReviewRead(view *gitReviewView) {
+	if cancel := g.evidenceCancel[view.tab]; cancel != nil {
 		cancel()
-		delete(m.git.evidenceCancel, view.tab)
+		delete(g.evidenceCancel, view.tab)
 		view.evidenceSequence = 0
 	}
 }

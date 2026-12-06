@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,7 +13,6 @@ import (
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/statuscenter"
-	"crude/types/usertext"
 )
 
 const signatureHelpID = ui.OverlaySignatureHelp
@@ -142,7 +142,11 @@ func (m *App) handleSignatureHelpResult(msg signatureHelpResultMsg) {
 	if msg.err != nil {
 		m.closeSignatureHelp()
 		if !msg.owner.automatic {
-			m.Feedback.NotifyInfo(usertext.Failure("Could not get parameter information", msg.err))
+			if errors.Is(msg.err, insight.ErrSignatureHelpUnsupported) {
+				m.Feedback.NotifyInfo(insight.ErrSignatureHelpUnsupported.UserText())
+			} else {
+				m.Feedback.NotifyFailure("Could not get parameter information", msg.err)
+			}
 		}
 		return
 	}

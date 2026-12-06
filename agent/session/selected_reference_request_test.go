@@ -389,7 +389,19 @@ func TestSelectedReferencePreparationFailurePreservesInputWithoutEffects(t *test
 					t.Fatal("preparation failure did not surface NeedsAttention")
 				}
 			}
-			if status.Detail == "" || status.Action == "" || len(server.Requests()) != 0 {
+			action := "Stop the run."
+			switch failure {
+			case "unsupported-model", "explicit-empty-model":
+				action = "Choose a model"
+			case "unsupported-protocol":
+				action = "Choose an account"
+			case "reference-load":
+				action = "Check workspace storage"
+			case "closed-memory", "unreadable-summaries":
+				action = "Turn off Memory in Session Settings"
+			}
+			if status.Summary != "Crude could not prepare the message" || status.Detail == "" ||
+				!strings.Contains(status.Action, action) || len(server.Requests()) != 0 {
 				t.Fatalf("preparation was not actionable/fail-closed: %+v requests=%d", status, len(server.Requests()))
 			}
 			if failure == "closed-memory" && !strings.Contains(status.Detail, "recall workspace memory") {

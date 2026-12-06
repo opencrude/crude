@@ -863,7 +863,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 				state = fmt.Sprintf("Exited %d", terminal.ExitCode)
 			}
 			placement := "Docked"
-			if m.terminalPlacement(terminal.ID) == terminalruntime.Floating {
+			if m.terminals.placement(terminal.ID) == terminalruntime.Floating {
 				placement = "Floating"
 			}
 			items = append(items, statusoverview.Item{

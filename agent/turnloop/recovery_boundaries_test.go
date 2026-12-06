@@ -112,7 +112,7 @@ func TestBoundedRecoveryExhaustionSaysAutomaticRecoveryStopped(t *testing.T) {
 	status := <-attention
 	cancel()
 	<-done
-	if status.State != recoverytypes.NeedsAttention || !strings.Contains(status.Action, "Automatic recovery stopped after 5 attempts") {
+	if status.State != recoverytypes.NeedsAttention || status.Action != "Crude stopped retrying after 5 attempts." {
 		t.Fatalf("exhausted bounded recovery = %+v", status)
 	}
 }

@@ -163,9 +163,9 @@ func (m *App) openTerminalPicker() {
 	for _, terminal := range m.terminalInfos() {
 		id := terminal.ID
 		placement := "Docked"
-		if m.terminalPlacement(terminal.ID) == terminalruntime.Floating {
+		if m.terminals.placement(terminal.ID) == terminalruntime.Floating {
 			placement = "Floating"
-		} else if m.terminalPlacement(terminal.ID) == terminalruntime.Tab {
+		} else if m.terminals.placement(terminal.ID) == terminalruntime.Tab {
 			placement = "Tab"
 		}
 		items = append(items, ui.ContextMenuItem{Label: terminal.DisplayName(), Detail: placement, Action: func() { m.focusTerminal(id) }})

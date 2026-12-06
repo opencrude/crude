@@ -281,24 +281,7 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme
 		if commandResult.Error != "" {
 			out.appendPlainToolBody(msg.ToolName, commandResult.Error, innerW, height, false, true)
 		}
-		output := tools.CommandOutput(commandResult)
-		output = rendering.CommandOutputText(output)
-		if output == "" {
-			output = "(no output captured)"
-			switch {
-			case msg.ToolName == "check_async_command":
-				output = "(status only; output is not included in this result)"
-			case commandResult.Page != nil:
-				output = "(no bytes in this output range)"
-			case commandResult.Output != "":
-				output = "(no printable output; control sequences only)"
-			case commandResult.OutputDescriptor.TotalBytes > 0:
-				output = "(output retained under this handle; not included in this result)"
-			case commandResult.OutputDescriptor.Status == "running":
-				output = "(no output captured yet; command is running)"
-			}
-		}
-		out.appendPlainToolBody(msg.ToolName, output, innerW, height, false, expanded)
+		out.appendPlainToolBody(msg.ToolName, commandOutputText(msg.ToolName, commandResult), innerW, height, false, expanded)
 		return out
 	}
 	if isCommandEvidenceTool(msg.ToolName) && (msg.ToolStatus == conversation.ToolStatusSuccess || msg.ToolStatus == conversation.ToolStatusError || expanded && msg.ToolStatus == conversation.ToolStatusCancelled) {

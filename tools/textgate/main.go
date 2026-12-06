@@ -14,13 +14,14 @@
 // another path is not checked; add that sink here when you find one.
 //
 //	go run ./tools/textgate          # check
-//	go run ./tools/textgate -list    # print every checked text
+//	go run ./tools/textgate -list    # inventory known sinks, including computed text
 package main
 
 import (
 	"flag"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -44,15 +45,35 @@ var sinks = map[string][]int{
 	"showOperationFailure": {0, 1},
 	"showOperationError":   {0},
 	"notifyStatus":         {2},
+	"reportCLIFailure":     {1},
 }
 
 var panelSinks = map[string][]int{
 	"SetError":       {0},
+	"SetErrorText":   {0},
 	"SetNotice":      {0},
 	"SetEmptyText":   {0},
 	"SetStatus":      {0},
 	"SetRemoteError": {0},
 	"SetHint":        {0},
+}
+
+// Other display paths can carry user files, diagnostic text, or structured
+// output. List them for manual review instead of treating them as headlines.
+var displaySinks = map[string]int{
+	"NewLabel":       1,
+	"SetMessage":     0,
+	"SetPlaceholder": 0,
+	"SetText":        0,
+	"SetTitle":       0,
+	"SetValue":       0,
+	"WriteString":    2, // cell buffer text; strings.Builder has only one argument
+}
+
+var displayFields = map[string]map[string]bool{
+	"ActionBarButton": {"Label": true},
+	"FormOption":      {"Label": true, "Detail": true},
+	"FieldState":      {"Label": true, "Description": true, "Placeholder": true},
 }
 
 // fields names composite literal types whose fields are user text. Detail
@@ -76,6 +97,7 @@ var fillers = []string{
 	"review the error above", "try the operation again", "no retry runs automatically",
 	"is still available", "successfully", "please ", "an error occurred", "something went wrong",
 	"unexpected error", "the operation could not finish",
+	"your text stays in the composer.", "your changes stay in the editor.",
 }
 
 var (
@@ -90,7 +112,7 @@ type finding struct {
 }
 
 func main() {
-	list := flag.Bool("list", false, "print every checked text instead of checking it")
+	list := flag.Bool("list", false, "inventory known message sinks instead of checking their text")
 	flag.Parse()
 	var texts []finding
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
@@ -125,13 +147,13 @@ func main() {
 	})
 	if *list {
 		for _, t := range texts {
-			fmt.Printf("%s:%d\t%s\t%s\n", t.path, t.line, t.rule, t.text)
+			fmt.Printf("%s:%d\t%s\t%q\n", t.path, t.line, t.rule, t.text)
 		}
 		return
 	}
 	failed := 0
 	for _, t := range texts {
-		if t.rule == "text" {
+		if t.rule == "text" || t.rule == "computed" || t.rule == "display" {
 			continue
 		}
 		failed++
@@ -151,12 +173,24 @@ func checkSource(path string, source any) ([]finding, error) {
 		return nil, err
 	}
 	var out []finding
-	add := func(expr ast.Expr) {
+	add := func(expr ast.Expr, displayOnly bool) {
 		text, raw := render(expr)
-		if strings.TrimSpace(strings.ReplaceAll(text, "{}", "")) == "" && !raw {
+		line := fset.Position(expr.Pos()).Line
+		if displayOnly {
+			if strings.TrimSpace(text) != "" {
+				if text == "{}" {
+					text = expressionSource(fset, expr)
+				}
+				out = append(out, finding{path: path, line: line, rule: "display", text: text})
+			}
 			return
 		}
-		line := fset.Position(expr.Pos()).Line
+		if strings.TrimSpace(strings.ReplaceAll(text, "{}", "")) == "" && !raw {
+			if strings.Contains(text, "{}") {
+				out = append(out, finding{path: path, line: line, rule: "computed", text: expressionSource(fset, expr)})
+			}
+			return
+		}
 		out = append(out, finding{path: path, line: line, rule: "text", text: text})
 		for _, rule := range check(text, raw) {
 			out = append(out, finding{path: path, line: line, rule: rule, text: text})
@@ -167,16 +201,47 @@ func checkSource(path string, source any) ([]finding, error) {
 		case *ast.CallExpr:
 			name := calleeName(n.Fun)
 			indexes := sinks[name]
-			if indexes == nil && strings.HasPrefix(path, "tui/") {
+			inTUI := strings.HasPrefix(path, "tui/")
+			if indexes == nil && inTUI {
 				indexes = panelSinks[name]
 			}
 			for _, i := range indexes {
 				if i < len(n.Args) {
-					add(n.Args[i])
+					add(n.Args[i], false)
+				}
+			}
+			if inTUI {
+				if i, ok := displaySinks[name]; ok && i < len(n.Args) {
+					add(n.Args[i], true)
+				}
+			}
+			if strings.HasPrefix(path, "core/") && name == "Fault" && isPackageCall(n.Fun, "rpccall") && len(n.Args) == 3 {
+				add(n.Args[2], true)
+			}
+			if strings.HasPrefix(path, "app/") && isPackageCall(n.Fun, "fmt") {
+				switch name {
+				case "Print", "Println", "Printf":
+					for _, arg := range n.Args {
+						add(arg, true)
+					}
+				case "Fprint", "Fprintln", "Fprintf":
+					if len(n.Args) > 1 {
+						if dest, ok := n.Args[0].(*ast.SelectorExpr); ok &&
+							(dest.Sel.Name == "Stdout" || dest.Sel.Name == "Stderr") {
+							for _, arg := range n.Args[1:] {
+								add(arg, true)
+							}
+						}
+					}
 				}
 			}
 		case *ast.CompositeLit:
-			names := fields[typeName(n.Type)]
+			kind := typeName(n.Type)
+			names := fields[kind]
+			displayOnly := false
+			if names == nil && strings.HasPrefix(path, "tui/") {
+				names, displayOnly = displayFields[kind], true
+			}
 			if names == nil {
 				return true
 			}
@@ -186,13 +251,21 @@ func checkSource(path string, source any) ([]finding, error) {
 					continue
 				}
 				if key, ok := kv.Key.(*ast.Ident); ok && names[key.Name] {
-					add(kv.Value)
+					add(kv.Value, displayOnly)
 				}
 			}
 		}
 		return true
 	})
 	return out, nil
+}
+
+func expressionSource(fset *token.FileSet, expr ast.Expr) string {
+	var out strings.Builder
+	if err := format.Node(&out, fset, expr); err != nil {
+		return "Trace to its producer"
+	}
+	return out.String()
 }
 
 func check(text string, raw bool) []string {

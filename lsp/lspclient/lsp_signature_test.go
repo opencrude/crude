@@ -2,7 +2,6 @@ package lspclient
 
 import (
 	"context"
-	"crude/types/insight"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/powernap/pkg/lsp"
+	"crude/types/insight"
 )
 
 func TestSignatureProtocolNegotiationAndExactParameters(t *testing.T) {
@@ -77,7 +76,7 @@ func TestSignatureUnsupportedIsNotEmptyAndDoesNotProbe(t *testing.T) {
 	}
 	path := filepath.Join(root, "main.go")
 	openTestFile(t, integration, ctx, path, "go", "call()")
-	if _, err := integration.RequestSignatureHelp(ctx, path, 0, 5, insight.LSPSignatureContext{}); !errors.Is(err, lsp.ErrSignatureHelpUnsupported) {
+	if _, err := integration.RequestSignatureHelp(ctx, path, 0, 5, insight.LSPSignatureContext{}); !errors.Is(err, insight.ErrSignatureHelpUnsupported) {
 		t.Fatal("unsupported provider became an empty successful answer", err)
 	}
 	trace, err := integration.RequestHover(ctx, path, 0, 0)

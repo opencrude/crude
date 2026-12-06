@@ -641,7 +641,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if initialSize && m.ActiveSession != nil {
 			if err := m.ActiveSessionConnectionIssue(); err != nil {
-				m.showAccountRecovery(true, err.Error())
+				m.showAccountRecovery(m.ActiveSession.SessionID, err.Error())
 			}
 		}
 		if initialSize {
@@ -1560,7 +1560,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case gitEvidenceMsg:
 		m.applyGitEvidence(msg)
 	case gitCommitDeltaMsg:
-		m.applyCommitMessageDelta(msg)
+		m.git.applyCommitMessageDelta(msg)
 	case gitCommitWrittenMsg:
 		cmds = append(cmds, m.applyCommitMessageWritten(msg))
 	case gitDiscardPreviewMsg:
@@ -1595,15 +1595,22 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			break
 		}
 		if msg.Err != nil {
-			m.Feedback.NotifyFailure("Could not save the account", msg.Err)
+			what := "Could not save the account"
+			if msg.Change.After == nil {
+				what = "Could not remove the account"
+			}
+			m.Feedback.NotifyFailure(what, msg.Err)
 		} else {
 			if installer, ok := m.ws.(interface{ ApplyOnboarding(setting.App) }); ok {
 				installer.ApplyOnboarding(msg.Settings)
 			}
 			m.refreshAllSessionSettingsProjections()
-			m.Feedback.NotifyInfo("Account change saved")
 			if msg.RefreshError != nil {
-				m.Feedback.NotifyErrorDetail(usertext.Join("Account saved. Crude could not reload the settings", usertext.Reason(msg.RefreshError)), usertext.Detail(msg.RefreshError))
+				saved := "Account saved."
+				if msg.Change.After == nil {
+					saved = "Account removed."
+				}
+				m.Feedback.NotifyErrorDetail(usertext.Join(saved, "Crude could not reload Settings", usertext.Reason(msg.RefreshError)), usertext.Detail(msg.RefreshError))
 			}
 		}
 		if fw := m.windowManager.Window(string(ui.OverlayWorkspaceSettings)); fw != nil {

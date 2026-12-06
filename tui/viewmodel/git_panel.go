@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -203,11 +204,10 @@ func (m *App) finishGitWithStatusError(msg sourceControlResultMsg) {
 	if msg.commit != nil {
 		m.git.panel.CompleteCommit(*msg.commit)
 	}
-	detail := fmt.Sprintf("%s. Git status could not be refreshed. Refresh Git. %s", msg.notice, msg.err)
-	err := fmt.Errorf("%s", detail)
-	m.git.panel.SetError(err)
-	m.setGitChangesError(err)
-	m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityWarning, Summary: "Git status could not be refreshed", Detail: detail})
+	summary := usertext.Join(msg.notice, "Crude could not reload the Git status", "Press Ctrl+R to refresh")
+	m.git.panel.SetErrorText(summary)
+	m.setGitChangesError(msg.err)
+	m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityWarning, Summary: summary, Detail: usertext.Detail(msg.err)})
 }
 
 // presentGitSnapshot publishes one repository projection to every surface that
@@ -512,7 +512,7 @@ func (m *App) setGitChangesError(err error) {
 	m.git.panel.SetPreparationError(err)
 	for _, view := range m.git.reviews {
 		if m.gitReviewFollowsPanel(view) {
-			view.screen.SetError(err)
+			view.screen.SetError(errors.New(m.git.panel.PreparationError()))
 		}
 	}
 }
@@ -609,7 +609,7 @@ func (m *App) unstageGitChanges(changes []gitrepo.Change) tea.Cmd {
 func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
 	if request.StageAll {
 		if path := m.gitDirtyEditor(request.Changes); path != "" {
-			m.git.panel.SetError(fmt.Errorf("%s has unsaved edits · save it before committing everything", path))
+			m.git.panel.SetErrorText(fmt.Sprintf("%s has unsaved edits · save it before committing everything", path))
 			return nil
 		}
 	}
@@ -906,7 +906,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		request, _ := action.Payload.(gitpanel.GenerateRequest)
 		return m.startCommitMessageWriter(request), true
 	case gitpanel.ActionStopGenerate:
-		m.stopCommitMessageWriter()
+		m.git.stopCommitMessageWriter()
 		return nil, true
 	case gitpanel.ActionInspect:
 		if commit, ok := action.Payload.(gitrepo.CommitSummary); ok {

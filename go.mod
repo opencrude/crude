@@ -187,3 +187,6 @@ replace charm.land/lipgloss/v2 => ./third_party/lipgloss
 replace github.com/go-text/typesetting => ./third_party/typesetting
 
 replace github.com/modelcontextprotocol/go-sdk => ./third_party/go-sdk
+
+// Keep the Windows close request when reporting a watch error. See third_party/fsnotify/CRUDE.md.
+replace github.com/fsnotify/fsnotify => ./third_party/fsnotify
