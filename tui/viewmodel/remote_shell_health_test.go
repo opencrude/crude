@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,10 +17,13 @@ import (
 	"crude/core/shellport"
 	"crude/lsp/lspclient/lspclienttest"
 	"crude/tui/filetree"
+	"crude/tui/screens/problems"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/termdock"
 	captypes "crude/types/capability"
+	"crude/types/control"
 	"crude/types/insight"
+	"crude/types/inspect"
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
@@ -281,6 +285,58 @@ func TestRemoteShellShowsWarningsAndHintsForAnUnopenedFile(t *testing.T) {
 	}
 	if calls := client.Snapshot(); len(calls) != 0 {
 		t.Fatalf("a native project report opened a document: %v", calls)
+	}
+	if result := requestShellForTest(t, runtime, shells, one, "panel.show", map[string]string{"id": termdock.PanelProblems}, nil); result.State != control.Applied {
+		t.Fatalf("could not open Problems in the first shell: %+v", result)
+	}
+	remoteJourneyUntil(t, shells, func() bool {
+		one.app.View()
+		return len(one.app.problemsScreen.Model().Problems) == 2
+	})
+	read := func(shell remoteJourneyShell, req inspect.Request) inspect.Page {
+		t.Helper()
+		result := requestShellForTest(t, runtime, shells, shell, "diagnostics.problems", map[string]any{"page": req}, nil)
+		var page inspect.Page
+		if result.State != control.Applied {
+			t.Fatalf("Problems read failed: %+v", result)
+		}
+		if err := json.Unmarshal(result.Output, &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	first := read(one, inspect.Request{Limit: 1})
+	if first.Total != 2 || len(first.Records) != 1 || first.Next == nil ||
+		!strings.Contains(string(first.Records[0].Value), "Closed file warning") ||
+		!strings.Contains(string(first.Source), `"visible":true`) {
+		t.Fatalf("Problems read did not match the shown panel: %+v", first)
+	}
+	hidden := read(two, inspect.Request{})
+	if !strings.Contains(string(hidden.Source), `"visible":false`) || two.app.panelShown(termdock.PanelProblems) {
+		t.Fatalf("the read opened Problems in the second shell: %s", hidden.Source)
+	}
+	if !one.app.rootHost.Focus(problems.FilterID) {
+		t.Fatal("could not focus the mounted Problems filter")
+	}
+	for _, key := range "hint" {
+		_, cmd := one.app.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
+		runAppCommand(t, one.app, cmd)
+	}
+	narrow := read(one, inspect.Request{})
+	if narrow.Total != 1 || len(narrow.Records) != 1 || !strings.Contains(string(narrow.Source), `"panel_filter":"hint"`) ||
+		!strings.Contains(string(narrow.Records[0].Value), "Closed file hint") {
+		t.Fatalf("Problems inspection ignored the panel filter: %+v", narrow)
+	}
+	second := read(one, *first.Next)
+	if second.SnapshotID != first.SnapshotID || len(second.Records) != 1 ||
+		!strings.Contains(string(second.Records[0].Value), "Closed file hint") || strings.Contains(string(second.Source), `"panel_filter":"hint"`) {
+		t.Fatalf("the continuation did not preserve the original panel state: %+v", second)
+	}
+	if result := requestShellForTest(t, runtime, shells, two, "diagnostics.problems", map[string]any{"page": first.Next}, nil); result.State != control.Failed {
+		t.Fatalf("the second shell could read the first shell's page: %+v", result)
+	}
+	if calls := client.Snapshot(); len(calls) != 0 {
+		t.Fatalf("inspecting Problems sent a new language-server request: %v", calls)
 	}
 	client.EmitUnopened(path)
 	remoteJourneyUntil(t, shells, func() bool {

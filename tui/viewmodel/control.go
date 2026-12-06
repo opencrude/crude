@@ -35,7 +35,7 @@ import (
 // discovery. Registration does not authorize any of these operations.
 func ShellCommandDescriptor(id string) (control.Descriptor, bool) {
 	switch id {
-	case "core.restart", "core.restart.inspect", "core.restart.cancel", "shell.inspect", "shell.controls", "shell.describe_control", "performance.shell", "performance.archive.shell", "connection.inspect", "tree.set_visible", "tree.set_width", "tree.reveal", "tree.filter", "pane.split", "pane.merge", "pane.focus", "pane.resize", "tab.select", "tab.close", "file.open", "editor.navigate", "editor.select", "terminal.open", "terminal.show", "terminal.hide", "terminal.resize_dock", "panel.show", "panel.hide", "settings.open":
+	case "core.restart", "core.restart.inspect", "core.restart.cancel", "shell.inspect", "shell.controls", "shell.describe_control", "performance.shell", "performance.archive.shell", "connection.inspect", "diagnostics.problems", "tree.set_visible", "tree.set_width", "tree.reveal", "tree.filter", "pane.split", "pane.merge", "pane.focus", "pane.resize", "tab.select", "tab.close", "file.open", "editor.navigate", "editor.select", "terminal.open", "terminal.show", "terminal.hide", "terminal.resize_dock", "panel.show", "panel.hide", "settings.open":
 		return control.Lookup(id)
 	default:
 		return productDescriptor(id)

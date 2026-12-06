@@ -16,20 +16,32 @@ import (
 	"crude/tui/ui"
 	"crude/types/control"
 	"crude/types/insight"
+	"crude/types/inspect"
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/langserver"
 )
 
 func TestConnectedAnalysisStaticOnlyKeepsEditingAndRejectsSessionProbe(t *testing.T) {
-	probeResult := make(chan string, 1)
+	type diagnosticResults struct{ probe, panel string }
+	results := make(chan diagnosticResults, 1)
 	endpoint := providersim.New(t)
 	endpoint.Respond(func(request providersim.Request) providersim.Turn {
+		var observed diagnosticResults
 		for _, message := range request.Messages {
-			if message.Role == "tool" && simulatedToolResult(message).CallID == "static-only-probe" {
-				probeResult <- simulatedText(message.Parts)
-				return simulatedAnswer("Static only probe refused.")
+			if message.Role != "tool" {
+				continue
 			}
+			switch simulatedToolResult(message).CallID {
+			case "static-only-probe":
+				observed.probe = simulatedText(message.Parts)
+			case "static-only-problems":
+				observed.panel = simulatedText(message.Parts)
+			}
+		}
+		if observed.probe != "" || observed.panel != "" {
+			results <- observed
+			return simulatedAnswer("Static only probe refused.")
 		}
 		advertised := false
 		for _, definition := range request.Tools {
@@ -38,7 +50,10 @@ func TestConnectedAnalysisStaticOnlyKeepsEditingAndRejectsSessionProbe(t *testin
 		if !advertised {
 			t.Error("explicit session probe mode did not offer the lsp tool")
 		}
-		return simulatedCalls(providersim.ToolCall{ID: "static-only-probe", Name: "lsp", Arguments: `{"operation":"diagnostics","path":"main.go"}`})
+		return simulatedCalls(
+			providersim.ToolCall{ID: "static-only-problems", Name: "crude_control", Arguments: `{"command":"diagnostics.problems","arguments":{}}`},
+			providersim.ToolCall{ID: "static-only-probe", Name: "lsp", Arguments: `{"operation":"diagnostics","path":"main.go"}`},
+		)
 	})
 	root := t.TempDir()
 	path := filepath.Join(root, "main.go")
@@ -126,16 +141,24 @@ func TestConnectedAnalysisStaticOnlyKeepsEditingAndRejectsSessionProbe(t *testin
 	}
 	one.app.Input.SetInput("ask for source diagnostics")
 	runAppCommand(t, one.app, one.app.submitInput(id, one.app.Input.Value(), nil))
-	var refusal string
+	var observed diagnosticResults
 	remoteJourneyUntil(t, shells, func() bool {
 		select {
-		case refusal = <-probeResult:
+		case observed = <-results:
 		default:
 		}
-		return refusal != "" && strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Static only probe refused.")
+		return (observed.probe != "" || observed.panel != "") && strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Static only probe refused.")
 	})
-	if !strings.Contains(refusal, "restricted mode") || !strings.Contains(refusal, "trust this folder") {
-		t.Fatalf("session probe did not report the current Trust reason: %s", refusal)
+	if !strings.Contains(observed.probe, "restricted mode") || !strings.Contains(observed.probe, "trust this folder") {
+		t.Fatalf("direct session probe did not report the current Trust reason: %s", observed.probe)
+	}
+	var result control.Result
+	if err := json.Unmarshal([]byte(observed.panel), &result); err != nil {
+		t.Fatalf("agent did not receive Problems evidence beside the probe: %s (%v)", observed.panel, err)
+	}
+	panel := diagnosticPage(t, result, inspect.DefaultBytes)
+	if !strings.Contains(string(panel.Source), "Language servers do not run") || panel.Total != 0 {
+		t.Fatalf("Problems read did not preserve the retained restricted state: %s", panel.Source)
 	}
 	// Join the exact owner; no sleeps or empty-row proxy stand in for checking
 	// provider construction after open, manual Start and a real session lsp call.

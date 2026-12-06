@@ -22,6 +22,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/insight"
 )
 
 // Component IDs used by the Problems screen.
@@ -61,6 +62,10 @@ type Problem struct {
 	Severity Severity
 	Message  string
 	Source   string // the producer, for example "compiler"
+	Code     string
+	Evidence insight.State
+	Binding  string
+	Limited  bool
 	// Note is a short reason the problem cannot be opened now. Empty when
 	// Go to problem works.
 	Note string
@@ -128,6 +133,7 @@ type Screen struct {
 	list                         *list
 	scrollbar                    *ui.ScrollbarControl
 	model                        Model
+	modelAt                      time.Time
 	fullProgress                 string
 	progressWidth                int
 	groups                       []group
@@ -219,6 +225,7 @@ func (s *Screen) SetModel(model Model) {
 	key, ok := s.list.cursorKey()
 	s.rows = s.rows[:0]
 	s.model = model
+	s.modelAt = time.Now()
 	s.fullProgress = ""
 	s.progressWidth = 0
 	if len(model.Status.Progress) > 0 {
@@ -281,11 +288,15 @@ func buildGroups(problems []Problem) []group {
 }
 
 func (s *Screen) matches(g group, p Problem) bool {
-	if s.query == "" {
+	return matchesQuery(s.query, g, p)
+}
+
+func matchesQuery(query string, g group, p Problem) bool {
+	if query == "" {
 		return true
 	}
 	text := strings.ToLower(g.name + " " + g.folder + " " + p.Message + " " + p.Source)
-	return strings.Contains(text, s.query)
+	return strings.Contains(text, query)
 }
 
 func (s *Screen) rebuild() {

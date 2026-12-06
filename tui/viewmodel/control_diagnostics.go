@@ -27,7 +27,7 @@ type diagnosticControlDoneMsg struct {
 // client-I/O lifecycle. No chart visibility, focus or dashboard state is changed.
 func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd, bool) {
 	r := msg.Envelope.Request
-	if r.CommandID != "performance.shell" && r.CommandID != "performance.archive.shell" && r.CommandID != "connection.inspect" {
+	if r.CommandID != "performance.shell" && r.CommandID != "performance.archive.shell" && r.CommandID != "connection.inspect" && r.CommandID != "diagnostics.problems" {
 		return nil, false
 	}
 	fail := func(code control.FaultCode, text string) (tea.Cmd, bool) {
@@ -76,14 +76,32 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 	}
 	var in coreprotocol.PerformanceInspectRequest
 	var archive perfdata.ArchiveQuery
+	var problemsView problemsPanelInspection
 	pageRequest := &in.Page
-	if r.CommandID == "performance.archive.shell" {
+	switch r.CommandID {
+	case "performance.archive.shell":
 		if err := decodeShellInput(r.Input, &archive); err != nil {
 			return fail(control.Invalid, err.Error())
 		}
 		pageRequest = &archive.Page
-	} else if err := decodeShellInput(r.Input, &in); err != nil {
-		return fail(control.Invalid, err.Error())
+	case "diagnostics.problems":
+		var query struct {
+			Page inspect.Request `json:"page"`
+		}
+		if err := decodeShellInput(r.Input, &query); err != nil {
+			return fail(control.Invalid, err.Error())
+		}
+		if query.Page.View == "" && query.Page.SnapshotID == "" {
+			query.Page.View = "problems"
+		}
+		if query.Page.View != "" && query.Page.View != "problems" && query.Page.View != "analysis" {
+			return fail(control.Invalid, "select the problems or analysis view")
+		}
+		pageRequest = &query.Page
+	default:
+		if err := decodeShellInput(r.Input, &in); err != nil {
+			return fail(control.Invalid, err.Error())
+		}
 	}
 	if _, err := pageRequest.Normalize(); err != nil {
 		return fail(control.Invalid, err.Error())
@@ -91,9 +109,15 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 	if m.shellControlPending >= 16 {
 		return fail(control.Unavailable, "shell diagnostic capacity occupied")
 	}
+	if r.CommandID == "diagnostics.problems" && pageRequest.SnapshotID == "" {
+		if m.problemsScreen == nil || m.workspaces.attachPending {
+			return fail(control.Unavailable, "Problems panel is not available in this shell")
+		}
+		problemsView = m.captureProblemsPanel(current)
+	}
 	m.shellControlPending++
 	generation := m.workspaces.switchGen.Load()
-	key := fmt.Sprintf("%s/%d/%s/%s/%s", current.Shell.ClientID, current.Shell.Epoch, current.WorkspaceID, r.Caller.AgentID, r.Caller.RunID) + "/" + r.CommandID
+	key := fmt.Sprintf("%s/%d/%s/%d/%s/%s/%s", current.Shell.ClientID, current.Shell.Epoch, current.WorkspaceID, generation, r.Caller.AgentID, r.Caller.RunID, r.CommandID)
 	if r.Caller.Kind == control.ExternalCaller {
 		key += "/" + r.Caller.ClientID
 	}
@@ -104,13 +128,18 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 		defer cancel()
 		var page inspect.Page
 		var err error
-		if r.CommandID == "performance.archive.shell" {
+		switch r.CommandID {
+		case "performance.archive.shell":
 			var home string
 			home, err = buildinfo.Home()
 			if err == nil {
 				page, err = perfdata.InspectArchive(ctx, &m.diagnosticReads, key, perfdata.ArchivePath(home), "shell", archive)
 			}
-		} else {
+		case "diagnostics.problems":
+			page, err = m.diagnosticReads.Read(ctx, key, *pageRequest, func(ctx context.Context) (inspect.Observation, error) {
+				return problemsView.collect(ctx, *pageRequest)
+			})
+		default:
 			page, err = metrics.InspectWith(ctx, &m.diagnosticReads, key, metrics.InspectQuery{Page: in.Page, Seconds: in.Seconds, Points: in.Points}, func(s metrics.Snapshot) []inspect.Record { return perfdata.InspectionRecords(s, "shell") })
 		}
 		result := control.Result{State: control.Applied}

@@ -17,6 +17,7 @@ import (
 	"crude/internal/metrics"
 	"crude/internal/providersim"
 	"crude/tui/screens/perfdash"
+	"crude/tui/screens/termdock"
 	"crude/types/control"
 	"crude/types/inspect"
 )
@@ -174,6 +175,10 @@ func TestDiagnosticNativeRootDiscoveryPagingRunFenceAndExternalReadScope(t *test
 			params = map[string]any{"command": "performance.shell", "arguments": map[string]any{"page": oldShell}}
 		case 12:
 			params = map[string]any{"command": "performance.core", "arguments": series}
+		case 14:
+			name, params = "crude_commands", map[string]any{"query": "diagnostics.problems"}
+		case 15:
+			params = map[string]any{"command": "diagnostics.problems", "arguments": map[string]any{}}
 		default:
 			return simulatedAnswer("Diagnostic observations complete.")
 		}
@@ -295,6 +300,28 @@ func TestDiagnosticNativeRootDiscoveryPagingRunFenceAndExternalReadScope(t *test
 	fresh := diagnosticPage(t, diagnosticModelResult(t, secondTurn[3], "diagnostic-12"), 4096)
 	if fresh.SnapshotID == oldCore.SnapshotID {
 		t.Fatal("fresh run reused prior observation")
+	}
+	submit("Read the Problems panel without opening it.", 16)
+	<-requests // input and discovery request
+	discovered := <-requests
+	readBack := <-requests
+	commandFound := false
+	for _, message := range discovered.Messages {
+		if message.Role == "tool" && simulatedToolResult(message).CallID == "diagnostic-14" {
+			var descriptors []control.Descriptor
+			if err := json.Unmarshal([]byte(simulatedText(message.Parts)), &descriptors); err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range descriptors {
+				commandFound = commandFound || d.ID == "diagnostics.problems" && d.Availability.Available && d.Scope == control.Shell && d.Effect == control.Read
+			}
+		}
+	}
+	page := diagnosticPage(t, diagnosticModelResult(t, readBack, "diagnostic-15"), inspect.DefaultBytes)
+	var panel problemsPanelSource
+	if !commandFound || json.Unmarshal(page.Source, &panel) != nil || panel.Shell == nil ||
+		*panel.Shell != *bound.Shell || panel.Visible || one.app.panelShown(termdock.PanelProblems) {
+		t.Fatalf("the agent could not read Problems from its original shell without opening it: %s", page.Source)
 	}
 
 	// External admission uses the same gateway but cannot widen its launch shell.

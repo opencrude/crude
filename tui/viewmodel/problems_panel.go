@@ -43,7 +43,8 @@ func (m *App) problemsModel() problems.Model {
 			list = append(list, problems.Problem{
 				Path: path, Folder: folder, Line: diagnostic.Line + 1, Col: diagnostic.Col + 1,
 				Severity: problemSeverity(diagnostic.Severity), Message: diagnostic.Message,
-				Source: diagnostic.Source, Note: note, Ref: problemRef{factsID: facts.ID, index: index},
+				Source: diagnostic.Source, Code: diagnostic.Code, Evidence: facts.State, Binding: facts.Binding,
+				Limited: facts.Limited, Note: note, Ref: problemRef{factsID: facts.ID, index: index},
 			})
 		}
 	}
