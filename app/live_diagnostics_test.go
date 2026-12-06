@@ -217,7 +217,7 @@ func liveDiagnosticHome(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Cleanup(func() { removeCoreHome(t, home) })
 	t.Setenv("CRUDE_HOME", home)
 	return home
 }
