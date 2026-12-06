@@ -436,7 +436,7 @@ offers SQL through drivers that Crude ships. Decide this with the runtime.
   mind map shown as a tree.
 - It uses the person's model accounts and shows the cost, like any agent run.
   Sources are indexed on the core.
-- Arabic, Persian and Hebrew sources work in every view, under Gate 5.
+- Sources in right-to-left languages work in every view, under Gate 5.
 - Not in v1: audio and video overviews.
 
 ### Acceptance

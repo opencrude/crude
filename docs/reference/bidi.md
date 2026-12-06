@@ -1,6 +1,6 @@
 # Right-to-Left and Bidirectional Text
 
-> Status: Current reference — how Crude lays out Arabic, Persian, Hebrew and
+> Status: Current reference — how Crude lays out right-to-left and
 > mixed-direction text on a character grid, and who owns each decision.
 
 Crude arranges right-to-left text itself. A terminal draws cells left to
