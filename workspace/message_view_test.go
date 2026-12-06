@@ -78,16 +78,14 @@ func TestRestoredTranscriptKeepsAddressedDeliveryOrder(t *testing.T) {
 				return admitted
 			}
 			note := publish("Arrives after the progress reply.", relation.from, relation.to)
-			replyAt := note.CreatedAt.Add(time.Nanosecond)
-			// The reply happens between publication and admission. The Windows
-			// wall clock can advance in steps of up to 16 ms, so wait until it
-			// has passed the reply before the recipient admits the note.
-			for !time.Now().After(replyAt) {
-				time.Sleep(time.Millisecond)
-			}
+			replyAt := note.CreatedAt.Add(time.Second)
 			admitted := admit(relation.to)
-			if !admitted.AdmittedAt.After(replyAt) {
-				t.Fatal("fixture did not separate publication from admission")
+			// Use durable fixture times for the ordering test. Two real clock
+			// reads may have the same timestamp, or the clock may step back.
+			admitted.AdmittedAt = replyAt.Add(time.Second)
+			if _, err := db.ExecContext(ctx, `UPDATE collaboration_deliveries SET admitted_at=?,updated_at=? WHERE id=?`,
+				admitted.AdmittedAt.UnixNano(), admitted.AdmittedAt.UnixNano(), admitted.ID); err != nil {
+				t.Fatal(err)
 			}
 			publish("Never admitted.", relation.from, relation.to)
 			publish("Different recipient.", "root", "other")
