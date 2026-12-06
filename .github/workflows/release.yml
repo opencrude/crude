@@ -159,12 +159,15 @@ jobs:
             "dist/crude_${RELEASE_TAG}_windows_amd64.zip" dist/SHA256SUMS \
             install.sh install.ps1 \
             --verify-tag --draft --title "$title" --generate-notes "${flags[@]}"
-          if [[ "$RELEASE_MODE" == "instant" ]]; then
-            notes="$RUNNER_TEMP/instant-notes.md"
-            gh release view "$RELEASE_TAG" --json body --jq .body > "$notes"
-            {
+          notes="$RUNNER_TEMP/release-notes.md"
+          gh release view "$RELEASE_TAG" --json body --jq .body > "$notes"
+          {
+            if [[ "$RELEASE_MODE" == "instant" ]]; then
               printf '\n\n---\n'
               printf '%s\n' '**Instant release.** This build deliberately skipped the full verification chain: full-repository lint, design/documentation/performance gates, the full test and race suites, bounded protocol fuzz campaigns, and the Windows test suite and installer fixtures. Source identity, native packaging, installer checks and the release inventory were still verified. Treat this draft as an unreviewed build until you inspect it and publish deliberately.'
-            } >> "$notes"
-            gh release edit "$RELEASE_TAG" --notes-file "$notes"
-          fi
+            fi
+            # SignPath Foundation requires the policy on every release page.
+            printf '\n\n---\n'
+            printf '%s\n' '[Code signing policy](https://github.com/opencrude/crude#code-signing-policy) · [Privacy](https://github.com/opencrude/crude#privacy) · [Uninstall](https://github.com/opencrude/crude#uninstall)'
+          } >> "$notes"
+          gh release edit "$RELEASE_TAG" --notes-file "$notes"

@@ -44,7 +44,7 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 			{ID: setting.RightToLeftArrange, Label: "Join letters"},
 			{ID: setting.RightToLeftUnjoined, Label: "Separate letters"},
 			{ID: setting.RightToLeftTerminal, Label: "Terminal"},
-		}, uiSettings.RightToLeftOrDefault(), "Crude puts Arabic, Persian and Hebrew text in reading order. Automatic lets Konsole do this itself. Use Separate letters if your font shows boxes. Use Terminal only if your terminal puts this text in order itself."),
+		}, uiSettings.RightToLeftOrDefault(), "Crude puts right-to-left text in reading order. Automatic lets Konsole do this itself. Use Separate letters if your font shows boxes. Use Terminal only if your terminal puts this text in order itself."),
 		ui.SegmentedFieldState("caret-movement", "Arrow keys", []ui.FormOption{
 			{ID: setting.CaretMovementVisual, Label: "Move on screen"},
 			{ID: setting.CaretMovementLogical, Label: "Follow text order"},
