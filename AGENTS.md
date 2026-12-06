@@ -18,10 +18,11 @@ change plus a map to the detailed contracts. Area-specific contracts live in
 
 Remove this section when the plan below is no longer active.
 
-**Blocking — do this first.** The owner decided on 2026-12-05 that
-[shell feature ownership](docs/plans/shell-feature-ownership.md) is immediate
-action. No other development starts until that plan is complete. Read it
-before any work and continue its current stage before any other task.
+**Next: phone-size presentation.** The shell feature refactor is finished:
+each feature owns its state in a `<feature>_feature.go` struct (see the
+[code map](docs/architecture/code-map.md)). Do not add a field to `App` that
+belongs to one feature. The next work is tracked in
+[phone-size presentation](docs/plans/phone-presentation.md).
 
 The path to a stable v1 is tracked in [stable v1](docs/plans/stable-v1.md).
 Its six gates are release requirements: weak-machine smoothness, the trampoline
