@@ -150,6 +150,7 @@ func (s *Service) InspectLSPCompletion(ctx context.Context, owner document.Owner
 	return out, nil
 }
 
+// ReleaseLSPCompletions retires a completion view through the supplied sequence without replacing a newer view.
 func (s *Service) ReleaseLSPCompletions(owner document.Owner, viewID string, sequence uint64) error {
 	if !ValidView(viewID, sequence) {
 		return errors.New("invalid completion view or sequence")

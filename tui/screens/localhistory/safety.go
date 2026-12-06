@@ -113,6 +113,7 @@ func (s *SafetyScreen) SetPage(page livedoc.HistorySafetyPage) {
 	s.rebuildPage()
 }
 
+// SetDetail shows the selected safety reference and gives Back the initial focus.
 func (s *SafetyScreen) SetDetail(detail livedoc.HistorySafetyDetail) {
 	s.view, s.busy, s.requestID = safetyDetail, false, ""
 	s.detail = detachSafetyDetail(detail)

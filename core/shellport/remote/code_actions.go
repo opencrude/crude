@@ -20,6 +20,7 @@ func (w *Workspace) RequestLSPCodeActions(ctx context.Context, source insight.So
 	return out.Set, err
 }
 
+// PrepareLSPCodeAction requests a preview for the exact retained code action without applying it.
 func (w *Workspace) PrepareLSPCodeAction(ctx context.Context, id, digest string, index int) (livedoc.ReviewedEditPreview, error) {
 	var out coreprotocol.CodeActionsReply
 	err := w.callCancellable(ctx, coreprotocol.LSPPrepareCodeAction, &coreprotocol.CodeActionRequest{

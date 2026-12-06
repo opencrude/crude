@@ -7,6 +7,7 @@ import (
 	"crude/workspace/document"
 )
 
+// EditorConfig reads indentation settings for the path of a document owned by the caller.
 func (s *Service) EditorConfig(ctx context.Context, owner document.Owner, id string) (string, indentation.Choices, error) {
 	s.mu.Lock()
 	d, err := s.owned(owner, id)

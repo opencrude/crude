@@ -183,6 +183,7 @@ type UntitledOverwriteComparison struct {
 	Before, After []byte
 }
 
+// ReadUntitledOverwrite reads a validated overwrite comparison without saving the draft.
 func (s *Service) ReadUntitledOverwrite(ctx context.Context, owner document.Owner, id, digest string) (UntitledOverwriteComparison, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

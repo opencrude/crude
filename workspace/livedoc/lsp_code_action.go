@@ -43,6 +43,7 @@ type CodeActionSummary struct {
 	DisabledReason, UnsupportedReason string
 }
 
+// RetainedCodeActions keeps original provider actions and their source fence for one owner.
 type RetainedCodeActions struct {
 	view    CodeActionSet
 	owner   document.Owner
@@ -419,6 +420,7 @@ func (s *Service) PrepareLSPCodeAction(ctx context.Context, owner document.Owner
 	return s.prepareReviewedEdit(ctx, owner, "LSP code action", summary, set.view.Boundary, targets, set.check)
 }
 
+// ReleaseLSPCodeActions retires the code-action set for the exact owner, ID, and digest.
 func (s *Service) ReleaseLSPCodeActions(owner document.Owner, id, digest string) error {
 	if id == "" || len(id) > 128 || len(digest) != 64 {
 		return errors.New("invalid code-action set identity")

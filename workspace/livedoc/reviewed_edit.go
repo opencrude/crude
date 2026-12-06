@@ -30,8 +30,9 @@ import (
 )
 
 const (
-	reviewedEditMaxFiles   = 200
-	reviewedEditMaxBytes   = 16 << 20
+	reviewedEditMaxFiles = 200
+	reviewedEditMaxBytes = 16 << 20
+	// ReviewedEditFileBytes bounds the size of one file before and after a reviewed edit.
 	ReviewedEditFileBytes  = 2 << 20
 	reviewedEditTextBytes  = 64 << 10
 	reviewedEditMaxPending = 4

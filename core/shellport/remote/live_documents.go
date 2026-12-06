@@ -66,6 +66,7 @@ func (w *Workspace) SaveUntitledDocument(ctx context.Context, id string, revisio
 	return out, err
 }
 
+// PrepareUntitledOverwrite requests a review of saving an exact untitled revision over an existing file.
 func (w *Workspace) PrepareUntitledOverwrite(ctx context.Context, id string, revision uint64, directory, name string, encoding textencoding.Encoding) (livedoc.ReviewedEditPreview, error) {
 	var out coreprotocol.ReviewedEditReply
 	err := w.callCancellable(ctx, coreprotocol.DocumentReviewUntitled,
@@ -73,6 +74,7 @@ func (w *Workspace) PrepareUntitledOverwrite(ctx context.Context, id string, rev
 	return out.Preview, err
 }
 
+// ReadUntitledOverwrite reads both sides of the retained overwrite comparison.
 func (w *Workspace) ReadUntitledOverwrite(ctx context.Context, id, digest string) (livedoc.UntitledOverwriteComparison, error) {
 	var out coreprotocol.UntitledComparisonReply
 	err := w.callCancellable(ctx, coreprotocol.DocumentCompareUntitled,

@@ -126,6 +126,8 @@ func (s *Service) documentAtPath(path string) *liveDocument {
 	}
 	return nil
 }
+
+// PathUnder reports whether path is equal to or lexically inside root. It does not resolve symlinks.
 func PathUnder(root, path string) bool {
 	rel, err := filepath.Rel(filepath.Clean(root), path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))

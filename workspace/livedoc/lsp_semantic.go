@@ -47,6 +47,8 @@ func (s *Service) pruneSemanticViewsLocked() {
 		}
 	}
 }
+
+// ReleaseLSPSemantic retires a semantic view through the supplied sequence, including requests that arrive late.
 func (s *Service) ReleaseLSPSemantic(owner document.Owner, view string, sequence uint64) error {
 	if !ValidView(view, sequence) {
 		return errors.New("invalid semantic view or sequence")

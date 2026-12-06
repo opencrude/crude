@@ -28,6 +28,7 @@ func NewExecutionService(service *worktree.Service, documents *Service, history 
 	return &ExecutionService{Service: service, documents: documents, history: history}
 }
 
+// Create creates an execution against a baseline that includes the accepted document snapshots.
 func (s *ExecutionService) Create(ctx context.Context, request worktree.Request) (worktree.Context, error) {
 	if s.documents == nil {
 		return worktree.Context{}, errors.New("accepted document authority unavailable")
@@ -61,6 +62,7 @@ func (s *ExecutionService) Create(ctx context.Context, request worktree.Request)
 	return s.Service.Create(ctx, request)
 }
 
+// Apply integrates a reviewed execution delta through the document and Local History owners.
 func (s *ExecutionService) Apply(ctx context.Context, plan worktree.PlanDelta) (worktree.Receipt, error) {
 	c, err := s.InspectSummary(plan.ContextID)
 	if err != nil {
@@ -107,6 +109,7 @@ func (s *ExecutionService) Review(ctx context.Context, id string) (worktree.Plan
 	return s.Resolve(ctx, id, documents)
 }
 
+// ReviewDiscard reviews a discard only if the checkout has no unsaved or unresolved document work.
 func (s *ExecutionService) ReviewDiscard(ctx context.Context, id string) (worktree.PlanDelta, error) {
 	if s.documents == nil {
 		return worktree.PlanDelta{}, errors.New("document authority unavailable")
@@ -123,6 +126,7 @@ func (s *ExecutionService) ReviewDiscard(ctx context.Context, id string) (worktr
 	return s.Service.ReviewDiscard(ctx, id)
 }
 
+// PrepareInvestigationDiscard prepares a discard digest for an investigation after checking its open documents.
 func (s *ExecutionService) PrepareInvestigationDiscard(ctx context.Context, id string) (string, error) {
 	if s.documents == nil {
 		return "", errors.New("document authority unavailable")
@@ -153,18 +157,24 @@ func (s *ExecutionService) checkoutDocumentsLocked(c worktree.Context) error {
 	}
 	return nil
 }
+
+// RecoverIntegration returns the recorded outcome or rolls back an unfinished integration.
 func (s *ExecutionService) RecoverIntegration(ctx context.Context, operationID string) (worktree.Receipt, error) {
 	if s.documents == nil {
 		return worktree.Receipt{}, errors.New("document authority unavailable")
 	}
 	return s.documents.recoverExecution(ctx, s.Service, operationID)
 }
+
+// Undo reverses a committed integration while preserving compatible later edits.
 func (s *ExecutionService) Undo(ctx context.Context, operationID string) (worktree.Receipt, error) {
 	if s.documents == nil || s.history == nil {
 		return worktree.Receipt{}, errors.New("integration authority unavailable")
 	}
 	return s.documents.undoExecution(ctx, s.Service, s.history, operationID)
 }
+
+// Integration reads the durable integration record for one operation.
 func (s *ExecutionService) Integration(operationID string) (IntegrationStatus, error) {
 	if s.documents == nil {
 		return IntegrationStatus{}, errors.New("document authority unavailable")

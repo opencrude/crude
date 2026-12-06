@@ -5,6 +5,7 @@ package statuscenter
 type RepairTarget string
 
 const (
+	// RepairSettings selects Settings as the repair target for an operation issue.
 	RepairSettings   RepairTarget = "settings"
 	RepairAccounts   RepairTarget = "accounts"
 	RepairMainAgent  RepairTarget = "main_agent"
