@@ -339,7 +339,20 @@ same native/MCP gateway and immutable external launch grants.
 | `performance.shell` | Exact originating shell registry/resources; never substitutes a focused peer or the core. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |
 | `diagnostics.workspace` | Status Center issues/operations/notices/agents, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
+| `diagnostics.problems` | The originating shell's retained Problems rows, filter, visibility, and check status. No panel opening, typing, file read, or request to a language server. |
 | `connection.inspect` | Small exact-shell identity/time, current carrier/RTT/state and safe notice. Not replica freshness or provider health. |
+
+`diagnostics.problems` uses `page.view=problems` by default. Rows follow the
+panel's filter and display order. Each problem appears once, including diagnostics
+under collapsed file groups, with 1-based positions, severity, code, source, and
+evidence state. `group_collapsed` marks rows not expanded on screen.
+`page.view=analysis` pages the panel's project check status. `page.filter`
+narrows a read without changing the user filter. Continue with the exact `next`
+page from the same observation. `model_at` is when the shell installed its model,
+not when a server checked the file. Hidden panels can retain older results. Use
+`diagnostics.workspace` with its `problems` view for unfiltered coverage and
+unchecked files, including without a shell. This read does not replace the
+agent's direct `lsp` diagnostics call for specific files.
 
 Performance arguments default to `{}`: a compact summary, 120-second window and
 no history points. `seconds` is 1–300; `points` is 0–60 (history requires 1–60).

@@ -77,8 +77,9 @@ without criticism.
 ## User-reported shell corrections
 
 The owner asked to fix workspace switching, simplify job output, review
-Crude's messages, simplify the plan strip and fix live session settings
-while this refactor is open. Leave other development blocked.
+Crude's messages, simplify the plan strip, fix live session settings, and
+give agents read-only access to the Problems panel while this refactor is
+open. Leave other development blocked.
 Workspace switching after restart passed the owner's check. The job output
 reader uses one terminal stream for the command and its output.
 
