@@ -462,6 +462,72 @@ Set-StrictMode -Version Latest
         Assert-True (-not [IO.Directory]::Exists($destination)) 'A rejected version must not create state'
     }
 
+    Test-Case 'a Constrained Language window states what blocks the install and changes nothing' {
+        # Smart App Control and App Control policies run an interactive
+        # PowerShell window in Constrained Language mode. The child switches
+        # itself into that mode, then runs the site command as typed text,
+        # like irm ... | iex, and the installer as a downloaded script file.
+        # The mode blocks [scriptblock]::Create, so the file is run directly.
+        $shell = (Get-Process -Id $PID).Path
+        $destination = Join-Path $root 'constrained-language'
+        $probe = @"
+`$site = [IO.File]::ReadAllText('$siteCommand')
+function Invoke-WebRequest { throw 'The constrained window must not download anything.' }
+`$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'
+Invoke-Expression `$site
+"site exit=`$LASTEXITCODE"
+& '$installer' -InstallDir '$destination' -Yes
+"installer exit=`$LASTEXITCODE"
+'window still open'
+"@
+        $output = Invoke-TestChild $shell $probe
+        $stated = [regex]::Matches($output, 'Crude cannot be installed from this PowerShell window\. (Smart App Control is on|An App Control policy limits programs)').Count
+        Assert-Equal -Actual $stated -Expected 2 -Message "Both the site command and the installer must state the blocker: $output"
+        Assert-True ($output -match 'site exit=1') "The site command must set the exit code: $output"
+        Assert-True ($output -match 'installer exit=1') "The installer must set the exit code: $output"
+        Assert-True ($output -match 'window still open') "The window must stay open: $output"
+        Assert-True ($output -notmatch 'connection|network') "A policy block must not be reported as a network problem: $output"
+        Assert-PlainFailure $output
+        Assert-True (-not [IO.Directory]::Exists($destination)) 'A blocked window must not create state'
+    }
+
+    Test-Case 'a crude.exe that Windows does not start is reported plainly with its cause' {
+        # The real probe starts the downloaded file. Text is not a program, so
+        # Windows refuses to start it, as a blocking policy does.
+        $probeDir = Join-Path $root 'blocked-candidate'
+        [void] [IO.Directory]::CreateDirectory($probeDir)
+        $probeFile = Join-Path $probeDir 'crude.exe'
+        [IO.File]::WriteAllText($probeFile, 'not a program')
+        $reason = & {
+            . $installer
+            try { [void] (Get-CrudeCandidateVersion $probeFile); return '' } catch { return $_.Exception.Message }
+        }
+        Assert-True ($reason -match '^Windows did not let the new crude\.exe start \(') "The refusal must name the program and the cause: $reason"
+        # Not a program is not a policy block: the next step is a new download.
+        Assert-True ($reason -match 'The download may be damaged\. Run the install command again\.') "The refusal must give the next step for its cause: $reason"
+        Assert-True ($reason -notmatch 'Smart App Control|App Control policy') "A damaged file must not be blamed on a policy: $reason"
+        Assert-True ($reason -notmatch 'Exception calling') "The refusal must not show the .NET call: $reason"
+    }
+
+    Test-Case 'an unexpected installer error keeps its details in a log for a bug report' {
+        Invoke-InstallFixture (New-Fixture) {
+            $log = Join-Path ([IO.Path]::GetTempPath()) 'crude-install-error.log'
+            if ([IO.File]::Exists($log)) { [IO.File]::Delete($log) }
+            # A missing value, called like an object: the defect class behind
+            # "You cannot call a method on a null-valued expression".
+            function Confirm-CrudeWindow { $missing = $null; return $missing.Trim() }
+            $reason = $null
+            try { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } catch { $reason = $_.Exception.Message }
+            Assert-True ($reason -match 'unexpected error') "An unexpected error must be named as one: $reason"
+            Assert-True ($reason -match [regex]::Escape($log)) "The message must name the log: $reason"
+            Assert-True ([IO.File]::Exists($log)) 'The log must exist'
+            $text = [IO.File]::ReadAllText($log)
+            Assert-True ($text -match 'Stack:' -and $text -match 'Confirm-CrudeWindow') "The log must hold the failing position: $text"
+            Assert-True ($reason -match 'Nothing was changed') "An early failure must say that nothing changed: $reason"
+            [IO.File]::Delete($log)
+        }
+    }
+
     Test-Case 'a caller in strict mode installs like any other caller' {
         Invoke-InstallFixture (New-Fixture) {
             # Profiles and modules can turn strict mode on for the whole
@@ -1229,6 +1295,30 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
             Assert-Fails { Assert-CrudePlatform } 'Unsupported Windows architecture.+only'
             function Get-CrudeArchitecture { return 'X86' }
             Assert-Fails { Assert-CrudePlatform } 'Unsupported Windows architecture.+only'
+        }
+
+        Test-Case 'architecture detection without a runtime answer uses the environment' {
+            # A user saw "You cannot call a method on a null-valued expression"
+            # before the first line of output, where only this check runs. The
+            # child maps the runtime type name to a type without OSArchitecture,
+            # so the runtime gives no answer; strict mode matches Install-Crude.
+            $shell = (Get-Process -Id $PID).Path
+            $probe = @"
+Add-Type -TypeDefinition 'public static class CrudeNoArchitecture { public static int Other { get { return 0; } } }'
+[psobject].Assembly.GetType('System.Management.Automation.TypeAccelerators')::Add('System.Runtime.InteropServices.RuntimeInformation', [CrudeNoArchitecture])
+. '$installer'
+Set-StrictMode -Version Latest
+`$ErrorActionPreference = 'Stop'
+"resolved=`$('System.Runtime.InteropServices.RuntimeInformation' -as [type])"
+"architecture=`$(Get-CrudeArchitecture)"
+Assert-CrudePlatform
+'platform accepted'
+"@
+            $output = Invoke-TestChild $shell $probe
+            Assert-True ($output -match 'resolved=CrudeNoArchitecture') "The child must resolve the stand-in type: $output"
+            Assert-True ($output -match 'architecture=AMD64') "The environment must answer: $output"
+            Assert-True ($output -match 'platform accepted') "An x64 machine must be accepted: $output"
+            Assert-True ($output -notmatch 'null-valued') "No null error may reach the user: $output"
         }
 
         Test-Case 'native executable version probe and verified installation' {
