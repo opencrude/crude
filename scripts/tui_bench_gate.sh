@@ -125,7 +125,8 @@ run_bench '^BenchmarkBuffer(DirtyCheckLargeFile|SavepointManualRoundTripLargeFil
 run_bench '^BenchmarkSyntax(LongPythonViewport|DocumentPreparation|MapInlineDecorations)$' ./tui/editor
 run_bench '^BenchmarkSnippetTypingDense$/^lines20000$/^mirrors(8|64)$/^paint(false|true)$' ./tui/editor
 run_bench '^Benchmark(CompletionLeadingStopsDense|OccurrenceProjectionLongLine)$' ./tui/editor
-run_bench '^Benchmark(CompletionNormalization|HighlightNormalizationLongLine)$' ./workspace
+run_bench '^BenchmarkCompletionNormalization$' ./workspace/livedoc
+run_bench '^BenchmarkHighlightNormalizationLongLine$' ./workspace/langserver
 run_bench '^BenchmarkInlayReaderStableLayout$' ./tui/screens/inlay
 run_bench '^BenchmarkSemantic(DecodeDense|ParseDense)$' ./lsp/lspsemantic
 # These restore a dense source outside each measured stage. Duration calibration
