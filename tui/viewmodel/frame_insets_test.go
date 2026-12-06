@@ -156,7 +156,7 @@ func TestApplyFramePreviewBlankFieldMeansZero(t *testing.T) {
 // visible glyphs, not background cells.
 func TestHeaderRightRunStaysInsidePaddedSlot(t *testing.T) {
 	app := newFullTestApp(t)
-	app.ModelName = "some-model"
+	app.sessions.modelName = "some-model"
 	wsOf(app).StartTime = time.Now().Add(-time.Minute)
 	app.width, app.height = 100, 30
 	setTestFrame(app, 0, 6, 0, 0)

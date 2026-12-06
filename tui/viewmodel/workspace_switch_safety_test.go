@@ -47,7 +47,7 @@ func confirmWorkspaceSwitchTest(t *testing.T, app *App, root string) tea.Cmd {
 	if cmd := app.launcherOpenFolder(root); cmd != nil {
 		t.Fatal("navigation started work before consent")
 	}
-	if app.preferencePrompt == nil {
+	if app.settings.preferencePrompt == nil {
 		t.Fatal("missing switch confirmation")
 	}
 	app.handlePreferencePromptInput(tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -84,9 +84,9 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	t.Cleanup(func() { app.StopAsyncIO(); app.composer.draftClient = nil; _ = store.Close() })
 	app.composer.hydratedFor = nil
 	runAppCommand(t, app, app.hydrateComposerDraftCmd())
-	app.Input.SetInput("private composer survives switch and return")
-	app.Input.SetCursorFlat(7)
-	app.Input.SetSelection(1, 5)
+	app.composer.input.SetInput("private composer survives switch and return")
+	app.composer.input.SetCursorFlat(7)
+	app.composer.input.SetSelection(1, 5)
 
 	service, err := app.ws.EnsureTerminals()
 	if err != nil {
@@ -109,15 +109,15 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	}
 	cmd := app.handleSidebarActivate(ui.ListItem{ID: sidebarItemWorkspacePrefix + target})
 	runAppCommand(t, app, cmd)
-	if app.preferencePrompt == nil || app.workspaces.switchIntent != nil {
+	if app.settings.preferencePrompt == nil || app.workspaces.switchIntent != nil {
 		t.Fatal("rail skipped initial consent")
 	}
 	switchTestKey(t, app, tea.KeyLeft)
 	switchTestKey(t, app, tea.KeyEnter)
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	liveTestSync(t, app)
-	if app.DirtyPromptPath != first || app.DirtyPromptChoice != 2 {
-		t.Fatalf("first dirty decision/default lost: %q/%d", app.DirtyPromptPath, app.DirtyPromptChoice)
+	if app.editor.dirtyPromptPath != first || app.editor.dirtyPromptChoice != 2 {
+		t.Fatalf("first dirty decision/default lost: %q/%d", app.editor.dirtyPromptPath, app.editor.dirtyPromptChoice)
 	}
 	paint := ansi.Strip(app.View().RenderContent())
 	if !strings.Contains(paint, "Switch workspace") || !strings.Contains(paint, "Keep unsaved") {
@@ -125,7 +125,7 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	}
 	old := app.ws
 	switchTestKey(t, app, 's')
-	if app.ws != old || !a.IsOpen() || app.DirtyPromptPath != second {
+	if app.ws != old || !a.IsOpen() || app.editor.dirtyPromptPath != second {
 		t.Fatal("Save lost switch intent, closed current view, or skipped second dirty buffer")
 	}
 	data, err := os.ReadFile(first)
@@ -151,7 +151,7 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	runAppCommand(t, app, confirmWorkspaceSwitchTest(t, app, root))
 	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool {
 		return app.EditorState.Tabs[first] != nil && app.EditorState.Tabs[second] != nil &&
-			app.Input.Value() == "private composer survives switch and return"
+			app.composer.input.Value() == "private composer survives switch and return"
 	})
 	if info, exists := app.ws.TermMgr().Get(terminal.ID); !exists || !info.Alive || info.PID != terminal.PID {
 		t.Fatal("return did not retain the original core PTY")
@@ -160,8 +160,8 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	if reopened.Value() != "Bsecond" || !reopened.Modified() {
 		t.Fatal("return lost accepted unsaved text")
 	}
-	if from, to := app.Input.InputSelectionRange(); from != 1 || to != 5 || app.Input.CursorFlat() != 7 {
-		t.Fatalf("composer private view state lost: cursor=%d selection=%d:%d", app.Input.CursorFlat(), from, to)
+	if from, to := app.composer.input.InputSelectionRange(); from != 1 || to != 5 || app.composer.input.CursorFlat() != 7 {
+		t.Fatalf("composer private view state lost: cursor=%d selection=%d:%d", app.composer.input.CursorFlat(), from, to)
 	}
 }
 
@@ -181,29 +181,29 @@ func TestConnectedWorkspaceSwitchCancelAndSaveFailureKeepEveryView(t *testing.T)
 			a, b := liveTestOpen(t, app, p), liveTestOpen(t, app, q)
 			a.InsertRune('X')
 			b.InsertRune('Y')
-			app.Input.SetInput("safe composer")
+			app.composer.input.SetInput("safe composer")
 			runAppCommand(t, app, confirmWorkspaceSwitchTest(t, app, t.TempDir()))
 			runAppCommand(t, app, app.drainLiveEditorCommands())
 			liveTestSync(t, app)
-			if app.DirtyPromptPath != p {
-				t.Fatalf("missing first prompt: %q", app.DirtyPromptPath)
+			if app.editor.dirtyPromptPath != p {
+				t.Fatalf("missing first prompt: %q", app.editor.dirtyPromptPath)
 			}
 			if failure {
 				if err := os.WriteFile(p, []byte("external disk change"), 0600); err != nil {
 					t.Fatal(err)
 				}
 				switchTestKey(t, app, 's')
-				if app.diskConflict == nil || app.overlayHost.Window(diskConflictOverlay) == nil {
+				if app.editor.diskConflict == nil || app.overlayHost.Window(diskConflictOverlay) == nil {
 					t.Fatal("conflicting Save did not ask which version to keep")
 				}
-				if state := app.liveEditors[a]; state.err != nil {
+				if state := app.editor.live[a]; state.err != nil {
 					t.Fatal("a disk conflict must not block the editor")
 				}
 				switchTestKey(t, app, tea.KeyEsc)
 			} else {
 				switchTestKey(t, app, tea.KeyEsc)
 			}
-			if app.ws != old || !a.IsOpen() || !b.IsOpen() || a.Value() != "Xbase" || b.Value() != "Yother" || app.Input.Value() != "safe composer" || app.workspaces.switchIntent != nil || app.workspaces.attachPending {
+			if app.ws != old || !a.IsOpen() || !b.IsOpen() || a.Value() != "Xbase" || b.Value() != "Yother" || app.composer.input.Value() != "safe composer" || app.workspaces.switchIntent != nil || app.workspaces.attachPending {
 				t.Fatal("cancel/save failure lost current workspace, views, draft, or left switching frozen")
 			}
 			// Explicitly resolving the ordinary dirty-close prompt cannot resurrect
@@ -271,7 +271,7 @@ func TestConnectedWorkspaceSwitchEscRejectsLateSuccessAndStaleSequence(t *testin
 	old := app.ws
 	port := &switchDelayedPort{Workspace: old, Connection: old.(shellport.Connection), started: make(chan struct{}), release: make(chan struct{})}
 	app.ws = port
-	app.Input.SetInput("do not consume")
+	app.composer.input.SetInput("do not consume")
 	cmd := confirmWorkspaceSwitchTest(t, app, t.TempDir())
 	if cmd == nil || !app.workspaces.attachPending {
 		t.Fatal("switch did not schedule preparation")
@@ -297,7 +297,7 @@ func TestConnectedWorkspaceSwitchEscRejectsLateSuccessAndStaleSequence(t *testin
 		t.Fatal("late attach did not finish")
 	}
 	runAppCommand(t, app, func() tea.Msg { return late })
-	if app.ws != port || app.Input.Value() != "do not consume" || port.closes.Load() != 0 || port.prepared.closes.Load() != 1 {
+	if app.ws != port || app.composer.input.Value() != "do not consume" || port.closes.Load() != 0 || port.prepared.closes.Load() != 1 {
 		t.Fatal("late success replaced/closed current attachment or leaked prepared destination")
 	}
 	// Replaying a stale completion cannot cancel a newer exact intent.
@@ -386,7 +386,7 @@ func TestConnectedWorkspaceSwitchPendingSaveWaitsForAcknowledgement(t *testing.T
 	if cmd := confirmWorkspaceSwitchTest(t, shell.app, target); cmd != nil || shell.app.workspaces.switchIntent == nil || shell.app.workspaces.switchIntent.attaching {
 		t.Fatal("pending Save allowed premature detach")
 	}
-	if !strings.Contains(shell.app.remoteWorkspaceSwitchStatus(), "Preparing") {
+	if !strings.Contains(shell.app.workspaces.remoteSwitchStatus(), "Preparing") {
 		t.Fatal("pending Save freezes input without visible preparation status")
 	}
 	runAppCommand(t, shell.app, held)
@@ -409,7 +409,7 @@ func TestConnectedWorkspaceSwitchSaveReceiptBeforePublication(t *testing.T) {
 	liveTestSync(t, app)
 	app.requestEditorSaveWithFormat(ed, docsave.Manual, false, false)
 	_ = app.drainLiveEditorCommands()
-	save := app.liveEditors[ed].start
+	save := app.editor.live[ed].start
 	if save == nil {
 		t.Fatal("save command was not admitted")
 	}
@@ -536,11 +536,11 @@ func TestConnectedWorkspaceSwitchUnsupportedComposerFailsClosed(t *testing.T) {
 				remoteJourneyCreate(t, shell)
 			}
 			app, old := shell.app, shell.app.ws
-			app.Input.SetInput("exact unsupported private draft")
+			app.composer.input.SetInput("exact unsupported private draft")
 			if cmd := confirmWorkspaceSwitchTest(t, app, t.TempDir()); cmd != nil {
 				t.Fatal("unsupported draft allowed destination preparation")
 			}
-			if app.ws != old || app.workspaces.switchIntent != nil || app.workspaces.attachPending || app.Input.Value() != "exact unsupported private draft" {
+			if app.ws != old || app.workspaces.switchIntent != nil || app.workspaces.attachPending || app.composer.input.Value() != "exact unsupported private draft" {
 				t.Fatal("unsupported draft was consumed or hidden behind pending switch")
 			}
 		})
@@ -603,11 +603,11 @@ func TestConnectedWorkspaceSwitchFirstTopicAndSwitchBackFence(t *testing.T) {
 		t.Fatal("fixture did not exercise same generation return")
 	}
 	shell.app.applyDocumentTopic(held)
-	if shell.app.liveEditors[ed].topicReady || len(shell.app.pendingDocumentTopics) != 0 {
+	if shell.app.editor.live[ed].topicReady || len(shell.app.editor.pendingTopics) != 0 {
 		t.Fatal("old queued publication survived switch-back")
 	}
 	liveTestSync(t, shell.app)
-	if !shell.app.liveEditors[ed].topicReady || ed.Value() != "base" {
+	if !shell.app.editor.live[ed].topicReady || ed.Value() != "base" {
 		t.Fatal("replacement topic did not restore live editor")
 	}
 	ed.InsertRune('X')

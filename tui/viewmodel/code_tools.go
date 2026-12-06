@@ -11,7 +11,7 @@ import (
 func (m *App) bindCodeToolsSettings(body *settingsui.WorkspaceSettingsSurface) {
 	service, _ := m.ws.(shellport.CodeTools)
 	if cmd := body.SetCodeTools(service); cmd != nil {
-		m.remoteUICommands = append(m.remoteUICommands, cmd)
+		m.settings.surfaceCommands = append(m.settings.surfaceCommands, cmd)
 	}
 }
 

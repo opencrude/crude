@@ -47,7 +47,7 @@ func TestConnectedWorkspaceTrustStartsServerAndClosesPeerPrompt(t *testing.T) {
 		t.Fatal("both undecided shells should ask")
 	}
 	ed := liveTestOpen(t, one.app, path)
-	remoteJourneyUntil(t, shells, func() bool { return one.app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, shells, func() bool { return one.app.editor.live[ed].topicReady })
 	_, _ = one.app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)

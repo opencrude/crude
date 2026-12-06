@@ -19,9 +19,9 @@ func TestMaybeHydrateComposerDraftClearsOnSwitch(t *testing.T) {
 	sessB := workspace.NewSession("b", t.TempDir(), nil, nil)
 
 	app.ActiveSession = sessA
-	app.Input.SetInput("session A draft")
+	app.composer.input.SetInput("session A draft")
 	app.maybeHydrateComposerDraft()
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("hydration must clear the composer on switch, got %q", got)
 	}
 	if app.composer.hydratedFor != sessA {
@@ -29,14 +29,14 @@ func TestMaybeHydrateComposerDraftClearsOnSwitch(t *testing.T) {
 	}
 
 	app.maybeHydrateComposerDraft() // same pointer → no-op
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("repeated hydration must stay inert, got %q", got)
 	}
 
 	app.ActiveSession = sessB
-	app.Input.SetInput("stale")
+	app.composer.input.SetInput("stale")
 	app.maybeHydrateComposerDraft()
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("draft leaked across sessions: %q", got)
 	}
 }
@@ -58,7 +58,7 @@ func TestComposerDraftRoundTripWithDB(t *testing.T) {
 	configureComposerDraftTest(t, app)
 	sess := workspace.NewSession("roundtrip", t.TempDir(), db, nil)
 	app.ActiveSession = sess
-	app.Input.SetReferenceStore(sess.RefStore)
+	app.composer.input.SetReferenceStore(sess.RefStore)
 
 	refKeep, err := sess.RefStore.CreateReference(sessiondb.CreateRequest{
 		Kind:  sessiondb.KindSelectedFile,
@@ -76,21 +76,21 @@ func TestComposerDraftRoundTripWithDB(t *testing.T) {
 	}
 
 	draft := refKeep.DisplayName() + " mid " + refGhost.DisplayName() + " tail"
-	app.Input.SetInput(draft)
+	app.composer.input.SetInput(draft)
 	snap, err := json.Marshal(composerDraftSnapshot{
-		Text:   app.Input.Value(),
-		RefIDs: app.Input.ReferencedIDs(),
+		Text:   app.composer.input.Value(),
+		RefIDs: app.composer.input.ReferencedIDs(),
 		Cursor: 4,
-		Spans:  composerDraftRefSpans(app.Input.RefRanges()),
+		Spans:  composerDraftRefSpans(app.composer.input.RefRanges()),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	app.composer.draftEpoch = 1
 	app.composer.hydratedFor = sess
-	app.draftOwner(sess).epoch = 1
-	app.draftOwner(sess).loadRevision = app.Input.DraftRevision()
-	if _, ok := app.saveComposerDraftMsg(sess, 1, snap).(composerDraftSavedMsg); !ok {
+	app.composer.draftOwner(sess).epoch = 1
+	app.composer.draftOwner(sess).loadRevision = app.composer.input.DraftRevision()
+	if _, ok := app.composer.saveDraftMsg(sess, 1, snap).(composerDraftSavedMsg); !ok {
 		t.Fatal("save must acknowledge with composerDraftSavedMsg")
 	}
 
@@ -99,7 +99,7 @@ func TestComposerDraftRoundTripWithDB(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	loaded := app.loadComposerDraftMsg(sess, 1, app.Input.DraftRevision())
+	loaded := app.composer.loadDraftMsg(sess, 1, app.composer.input.DraftRevision())
 	lm, ok := loaded.(composerDraftLoadedMsg)
 	if !ok {
 		t.Fatalf("load returned %T, want composerDraftLoadedMsg", loaded)
@@ -107,17 +107,17 @@ func TestComposerDraftRoundTripWithDB(t *testing.T) {
 	app.applyComposerDraft(lm)
 
 	want := draft
-	if got := app.Input.Value(); got != want {
+	if got := app.composer.input.Value(); got != want {
 		t.Fatalf("hydrated draft = %q, want exact unresolved text %q", got, want)
 	}
 	// Snapshot IDs are a sorted set; random reference IDs carry no creation order.
-	ids := app.Input.SnapshotReferenceIDs()
+	ids := app.composer.input.SnapshotReferenceIDs()
 	wantIDs := []string{refKeep.ID, refGhost.ID}
 	slices.Sort(wantIDs)
 	if !slices.Equal(ids, wantIDs) {
 		t.Fatalf("hydrated references = %v, want exact original IDs", ids)
 	}
-	if cursor := app.Input.CursorFlat(); cursor < 0 || cursor > len([]rune(want)) {
+	if cursor := app.composer.input.CursorFlat(); cursor < 0 || cursor > len([]rune(want)) {
 		t.Fatalf("hydrated caret %d out of bounds for %d runes", cursor, len([]rune(want)))
 	}
 }
@@ -129,16 +129,16 @@ func TestComposerDraftLateSaveAndLoadCannotCrossOwnerEpoch(t *testing.T) {
 	app.ActiveSession = second
 	app.composer.hydratedFor = second
 	app.composer.draftEpoch = 2
-	app.draftOwner(first).epoch = 1
-	app.draftOwner(first).inFlight = []byte("old")
-	app.Input.SetInput("new owner draft")
+	app.composer.draftOwner(first).epoch = 1
+	app.composer.draftOwner(first).inFlight = []byte("old")
+	app.composer.input.SetInput("new owner draft")
 
 	app.onComposerDraftSaved(composerDraftSavedMsg{session: first, epoch: 1, raw: []byte("other")})
-	if len(app.draftOwner(first).inFlight) == 0 || app.Input.Value() != "new owner draft" {
+	if len(app.composer.draftOwner(first).inFlight) == 0 || app.composer.input.Value() != "new owner draft" {
 		t.Fatal("stale save result mutated replacement owner state")
 	}
 	app.applyComposerDraft(composerDraftLoadedMsg{session: first, epoch: 1, text: "old owner draft", revision: 1})
-	if app.Input.Value() != "new owner draft" {
+	if app.composer.input.Value() != "new owner draft" {
 		t.Fatal("stale load result overwrote replacement owner draft")
 	}
 }
@@ -149,14 +149,14 @@ func TestComposerDraftHydrationRejectsEditClearABA(t *testing.T) {
 	app.ActiveSession = sess
 	app.composer.hydratedFor = sess
 	app.composer.draftEpoch = 4
-	owner := app.draftOwner(sess)
+	owner := app.composer.draftOwner(sess)
 	owner.epoch = 4
-	owner.loadRevision = app.Input.DraftRevision()
+	owner.loadRevision = app.composer.input.DraftRevision()
 	requestRevision := owner.loadRevision
-	app.Input.SetInput("typed then cleared")
-	app.Input.ClearInput()
+	app.composer.input.SetInput("typed then cleared")
+	app.composer.input.ClearInput()
 	app.applyComposerDraft(composerDraftLoadedMsg{session: sess, epoch: 4, requestRevision: requestRevision, text: "stale"})
-	if app.Input.Value() != "" {
+	if app.composer.input.Value() != "" {
 		t.Fatal("late hydration overwrote an explicit edit/clear ABA")
 	}
 }
@@ -174,13 +174,13 @@ func TestComposerDraftCursorSelectionScrollOnlyChangesPersistAndFlush(t *testing
 	configureComposerDraftTest(t, app)
 	sess := workspace.NewSession("owner", t.TempDir(), db, nil)
 	app.ActiveSession, app.composer.hydratedFor, app.composer.draftEpoch = sess, sess, 1
-	app.draftOwner(sess).epoch = 1
-	app.Input.SetInput("one two three four five")
-	app.Input.SetCursorFlat(7)
-	app.Input.SetSelection(4, 7)
-	app.Input.SetScrollOffset(1)
+	app.composer.draftOwner(sess).epoch = 1
+	app.composer.input.SetInput("one two three four five")
+	app.composer.input.SetCursorFlat(7)
+	app.composer.input.SetSelection(4, 7)
+	app.composer.input.SetScrollOffset(1)
 	app.flushComposerDraft()
-	raw, err := app.draftOwner(sess).record.load(app.composer.draftClient)
+	raw, err := app.composer.draftOwner(sess).record.load(app.composer.draftClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestComposerDraftCursorSelectionScrollOnlyChangesPersistAndFlush(t *testing
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Text != app.Input.Value() || got.Cursor != 7 || got.SelectionFrom != 4 || got.SelectionTo != 7 {
+	if got.Text != app.composer.input.Value() || got.Cursor != 7 || got.SelectionFrom != 4 || got.SelectionTo != 7 {
 		t.Fatalf("incomplete full-editor snapshot: %+v", got)
 	}
 }

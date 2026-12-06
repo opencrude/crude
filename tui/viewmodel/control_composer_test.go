@@ -27,21 +27,21 @@ func TestProductComposerExactOwnDraftStaging(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	m := one.app
 	remoteJourneyUntil(t, shells, func() bool {
-		return m.composer.hydratedFor == m.ActiveSession && !m.draftOwner(m.ActiveSession).loading
+		return m.composer.hydratedFor == m.ActiveSession && !m.composer.draftOwner(m.ActiveSession).loading
 	})
 	session := m.ActiveSession.SessionID
-	two.app.Input.SetInput("neighbor's draft")
+	two.app.composer.input.SetInput("neighbor's draft")
 	result := productRequest(t, m, "composer.set", id, session, map[string]any{"text": "staged own draft"}, nil)
-	if result.State != control.Applied || m.Input.Value() != "staged own draft" || two.app.Input.Value() != "neighbor's draft" {
+	if result.State != control.Applied || m.composer.input.Value() != "staged own draft" || two.app.composer.input.Value() != "neighbor's draft" {
 		t.Fatal("wrong draft owner", result)
 	}
 	if !strings.Contains(ansi.Strip(m.View().RenderContent()), "staged own draft") {
 		t.Fatal("draft not painted")
 	}
-	revision := m.Input.DraftRevision()
-	m.Input.SetCursorFlat(1)
+	revision := m.composer.input.DraftRevision()
+	m.composer.input.SetCursorFlat(1)
 	result = productRequest(t, m, "composer.set", id, session, map[string]any{"text": "overwrite"}, func(r *control.Request) { r.Preconditions.Revision = &revision })
-	if result.State != control.Failed || result.Fault.Code != control.Stale || m.Input.Value() != "staged own draft" {
+	if result.State != control.Failed || result.Fault.Code != control.Stale || m.composer.input.Value() != "staged own draft" {
 		t.Fatal("new cursor state overwritten", result)
 	}
 	result = productRequest(t, m, "composer.inspect", id, session, struct{}{}, func(r *control.Request) {
@@ -55,14 +55,14 @@ func TestProductComposerExactOwnDraftStaging(t *testing.T) {
 		t.Fatal("explicit own inspection unavailable", result)
 	}
 	result = productRequest(t, m, "composer.reference", id, session, map[string]any{"id": "foreign-reference"}, nil)
-	if result.State != control.Failed || m.Input.Value() != "staged own draft" {
+	if result.State != control.Failed || m.composer.input.Value() != "staged own draft" {
 		t.Fatal("foreign reference inserted", result)
 	}
 	result = productRequest(t, m, "composer.send", id, session, struct{}{}, nil)
-	if result.State != control.Failed || result.Fault.Code != control.OperationFailed || m.Input.Value() != "staged own draft" {
+	if result.State != control.Failed || result.Fault.Code != control.OperationFailed || m.composer.input.Value() != "staged own draft" {
 		t.Fatal("unadmitted send bypassed core admission", result)
 	}
-	m.Input, _, _ = m.Input.Update(tea.PasteMsg{Content: strings.Repeat("x", 4096)}, false, false)
+	m.composer.input, _, _ = m.composer.input.Update(tea.PasteMsg{Content: strings.Repeat("x", 4096)}, false, false)
 	result = productRequest(t, m, "composer.inspect", id, session, struct{}{}, nil)
 	var pending struct {
 		PendingPastes bool `json:"pending_pastes"`
@@ -71,7 +71,7 @@ func TestProductComposerExactOwnDraftStaging(t *testing.T) {
 		t.Fatal("send barrier unavailable to semantic observers", result)
 	}
 	result = productRequest(t, m, "composer.send", id, session, struct{}{}, nil)
-	if result.State != control.Failed || result.Fault.Code != control.Unavailable || m.Input.Value() != "staged own draft" || !m.Input.HasPendingPastes() {
+	if result.State != control.Failed || result.Fault.Code != control.Unavailable || m.composer.input.Value() != "staged own draft" || !m.composer.input.HasPendingPastes() {
 		t.Fatal("pending attachment barrier bypassed", result)
 	}
 }
@@ -96,12 +96,12 @@ func TestConnectedExternalComposerSendReachesProviderWithOriginalProvenance(t *t
 		// A draft typed into its launcher is not a draft for this session.
 		return two.app.ws.AgentMgr().Node(id) != nil &&
 			two.app.ActiveSession != nil && two.app.ActiveSession.SessionID == one.app.ActiveSession.SessionID &&
-			two.app.composer.hydratedFor == two.app.ActiveSession && !two.app.draftOwner(two.app.ActiveSession).loading &&
-			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
+			two.app.composer.hydratedFor == two.app.ActiveSession && !two.app.composer.draftOwner(two.app.ActiveSession).loading &&
+			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.composer.draftOwner(one.app.ActiveSession).loading
 	})
-	one.app.Input.SetInput("externally submitted captured draft")
-	two.app.Input.SetInput("peer private draft")
-	peerSession, peerEpoch := two.app.ActiveSession, two.app.Input.DraftEpoch()
+	one.app.composer.input.SetInput("externally submitted captured draft")
+	two.app.composer.input.SetInput("peer private draft")
+	peerSession, peerEpoch := two.app.ActiveSession, two.app.composer.input.DraftEpoch()
 	target := one.app.ws.(shellport.ShellControl).ControlIdentity()
 	target.SessionID, target.ResourceID = one.app.ActiveSession.SessionID, id
 	external, err := runtime.Connect("composer-external")
@@ -123,7 +123,7 @@ func TestConnectedExternalComposerSendReachesProviderWithOriginalProvenance(t *t
 	if out := call("grant", coreprotocol.ControlClientRegister, coreprotocol.ControlClientGrant{Effects: []control.Effect{control.Communication}, Shell: target.Shell}); out.Error != nil {
 		t.Fatal(out.Error)
 	}
-	revision, epoch := one.app.Input.DraftRevision(), one.app.Input.DraftEpoch()
+	revision, epoch := one.app.composer.input.DraftRevision(), one.app.composer.input.DraftEpoch()
 	r := control.Request{ID: "original-composer-send", CommandID: "composer.send", Target: target, Caller: control.Caller{Kind: control.ExternalCaller, ClientID: external.Owner.ClientID}, Input: json.RawMessage(`{}`), Preconditions: control.Preconditions{Revision: &revision, OpenEpoch: &epoch}}
 	done := make(chan coreprotocol.Response, 1)
 	go func() { done <- call(r.ID, coreprotocol.ControlExecute, r) }()
@@ -144,9 +144,9 @@ func TestConnectedExternalComposerSendReachesProviderWithOriginalProvenance(t *t
 	if err := coreprotocol.Decode(response.Payload, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.State != control.Committed || one.app.Input.Value() != "" || two.app.Input.Value() != "peer private draft" {
+	if result.State != control.Committed || one.app.composer.input.Value() != "" || two.app.composer.input.Value() != "peer private draft" {
 		t.Fatalf("receipt or draft owner incorrect: state=%s own=%q peer=%q peer_session=%p->%p peer_epoch=%d->%d",
-			result.State, one.app.Input.Value(), two.app.Input.Value(), peerSession, two.app.ActiveSession, peerEpoch, two.app.Input.DraftEpoch())
+			result.State, one.app.composer.input.Value(), two.app.composer.input.Value(), peerSession, two.app.ActiveSession, peerEpoch, two.app.composer.input.DraftEpoch())
 	}
 	remoteJourneyUntil(t, shells, func() bool { return calls.Load() == 1 })
 	request := <-requests

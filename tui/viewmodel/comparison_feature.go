@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"crude/tui/window"
 )
 
 // comparisonFeature is the shell state of side-by-side comparisons: running
@@ -13,4 +14,5 @@ type comparisonFeature struct {
 	geometryGen  uint64
 	reflow       bool
 	reflowCancel context.CancelFunc
+	localDiffs   map[window.TabID]*localDiffView
 }

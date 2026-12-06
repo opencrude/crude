@@ -32,11 +32,11 @@ func frameRow(app *App, y int) string {
 func TestTreeFileDragShowsGhostAndOpensInPreviewedSplit(t *testing.T) {
 	app, root := treeActionsApp(t)
 	group := app.Win.ActiveGroup()
-	body := app.mainPanes.groups[group].body
+	body := app.panes.layout.groups[group].body
 	x, y := body.X+body.W-3, body.Y+body.H/2
 	treeDrag(t, app, "notes.txt", x, y)
 
-	drop := app.mainPanes.drop
+	drop := app.panes.layout.drop
 	if drop == nil || drop.edge != "right" || drop.path != filepath.Join(root, "notes.txt") {
 		t.Fatalf("right edge did not propose a split for the file: %+v", drop)
 	}
@@ -62,7 +62,7 @@ func TestTreeFileDragShowsGhostAndOpensInPreviewedSplit(t *testing.T) {
 	if tab := app.Win.GroupActiveTab(app.Win.ActiveGroup()); tab == nil || tab.Title != app.editorTabTitle(filepath.Join(root, "notes.txt")) {
 		t.Fatalf("new split does not show the file: %+v", tab)
 	}
-	if text := frameText(app); strings.Contains(text, "Open to the right") || app.mainPanes.drop != nil {
+	if text := frameText(app); strings.Contains(text, "Open to the right") || app.panes.layout.drop != nil {
 		t.Fatal("ghost or preview stayed after the drop")
 	}
 }
@@ -72,7 +72,7 @@ func TestTreeFileDragShowsGhostAndOpensInPreviewedSplit(t *testing.T) {
 func TestTreeFileDragEscapeLeavesNothing(t *testing.T) {
 	app, _ := treeActionsApp(t)
 	group := app.Win.ActiveGroup()
-	body := app.mainPanes.groups[group].body
+	body := app.panes.layout.groups[group].body
 	x, y := body.X+body.W/2, body.Y+body.H/2
 	treeDrag(t, app, "notes.txt", x, y)
 	if !strings.Contains(frameText(app), "Open here") {
@@ -80,7 +80,7 @@ func TestTreeFileDragEscapeLeavesNothing(t *testing.T) {
 	}
 	tabs := app.Win.Tabs()
 	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if text := frameText(app); strings.Contains(text, "Open here") || app.mainPanes.drop != nil {
+	if text := frameText(app); strings.Contains(text, "Open here") || app.panes.layout.drop != nil {
 		t.Fatal("Esc left the ghost or the preview")
 	}
 	treeRelease(t, app, x, y)
@@ -99,11 +99,11 @@ func TestTreeDragGhostStatesMoveAndBlockedDrops(t *testing.T) {
 	if ghost.Label != "src" || ghost.Intent != "Move to target" || ghost.Blocked || ghost.Icon == "" {
 		t.Fatalf("in-tree ghost: %+v", ghost)
 	}
-	body := app.mainPanes.groups[app.Win.ActiveGroup()].body
+	body := app.panes.layout.groups[app.Win.ActiveGroup()].body
 	_, _ = app.Update(tea.MouseMotionMsg{X: body.X + body.W/2, Y: body.Y + body.H/2, Button: tea.MouseLeft})
 	ghost = app.dragGhost()
-	if !ghost.Blocked || ghost.Intent != "Drop on a folder to move" || app.mainPanes.drop != nil {
-		t.Fatalf("folder over a pane: %+v drop=%+v", ghost, app.mainPanes.drop)
+	if !ghost.Blocked || ghost.Intent != "Drop on a folder to move" || app.panes.layout.drop != nil {
+		t.Fatalf("folder over a pane: %+v drop=%+v", ghost, app.panes.layout.drop)
 	}
 	if !strings.Contains(frameText(app), "Drop on a folder to move") {
 		t.Fatal("blocked guidance is not painted")
@@ -128,7 +128,7 @@ func TestTreeFileDropOnNarrowPaneOpensThere(t *testing.T) {
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	_ = app.View()
 	group := app.Win.ActiveGroup()
-	body := app.mainPanes.groups[group].body
+	body := app.panes.layout.groups[group].body
 	x, y := body.X+body.W-2, body.Y+body.H/2
 	treeDrag(t, app, "notes.txt", x, y)
 	if ghost := app.dragGhost(); ghost.Blocked || ghost.Intent != "Open here" {

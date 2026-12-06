@@ -107,16 +107,16 @@ func (m *App) applyEditorConfiguration(msg editorConfigResult) {
 	}
 	m.invalidatePreparedEditor(ed)
 }
-func (m *App) invalidateEditorConfiguration() {
-	m.editor.configGeneration++
-	for _, r := range m.editor.configRequests {
+func (e *editorFeature) invalidateConfiguration() {
+	e.configGeneration++
+	for _, r := range e.configRequests {
 		r.invalid = true
 		r.cancel()
 	}
 }
-func (m *App) cancelEditorConfiguration() {
-	m.invalidateEditorConfiguration()
-	clear(m.editor.configRequests)
+func (e *editorFeature) cancelConfiguration() {
+	e.invalidateConfiguration()
+	clear(e.configRequests)
 }
 
 // A newly mounted document already has its project policy before its first key.

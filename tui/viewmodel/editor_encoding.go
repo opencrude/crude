@@ -22,7 +22,7 @@ func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
 		m.openUntitledSave(ed, false)
 		return nil
 	}
-	state := m.liveEditors[ed.Primary()]
+	state := m.editor.live[ed.Primary()]
 	if state == nil {
 		return nil
 	}
@@ -33,7 +33,7 @@ func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
 		section.Items = append(section.Items, ui.ContextMenuItem{
 			Label: "Save as " + encoding.Label(),
 			Action: func() {
-				if generation != m.workspaces.switchGen.Load() || !ed.IsOpen() || editorDocumentKey(ed) != key || m.liveEditors[ed.Primary()] != state {
+				if generation != m.workspaces.switchGen.Load() || !ed.IsOpen() || editorDocumentKey(ed) != key || m.editor.live[ed.Primary()] != state {
 					return
 				}
 				if state.busy || state.save || state.reload || state.uncertain != nil || state.err != nil {
@@ -48,7 +48,7 @@ func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
 	menu.Sections = []ui.ContextMenuSection{section}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Read saved bytes", Items: []ui.ContextMenuItem{{
 		Label: "Reload from disk", Action: func() {
-			if generation == m.workspaces.switchGen.Load() && ed.IsOpen() && editorDocumentKey(ed) == key && m.liveEditors[ed.Primary()] == state {
+			if generation == m.workspaces.switchGen.Load() && ed.IsOpen() && editorDocumentKey(ed) == key && m.editor.live[ed.Primary()] == state {
 				m.confirmEditorReload(ed)
 			}
 		},
@@ -64,7 +64,7 @@ type editorReloadPrompt struct {
 }
 
 func (m *App) confirmEditorReload(ed *editor.Editor) {
-	state := m.liveEditors[ed.Primary()]
+	state := m.editor.live[ed.Primary()]
 	ds := ed.DocumentState()
 	if state == nil || state.busy || state.save || state.reload || state.uncertain != nil || ds.Conflict != nil {
 		m.Feedback.NotifyInfo("Resolve the current file operation before reloading.")
@@ -80,7 +80,7 @@ func (m *App) confirmEditorReload(ed *editor.Editor) {
 			return nil
 		}
 		m.overlayHost.Close(editorReloadOverlay)
-		if index == 0 && ed.IsOpen() && ed.Revision() == revision && generation == m.workspaces.switchGen.Load() && m.liveEditors[ed.Primary()] == state {
+		if index == 0 && ed.IsOpen() && ed.Revision() == revision && generation == m.workspaces.switchGen.Load() && m.editor.live[ed.Primary()] == state {
 			state.reload, state.err, state.due = true, nil, time.Time{}
 			state.closeAfter = false
 		}

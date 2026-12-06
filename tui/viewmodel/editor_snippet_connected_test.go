@@ -37,8 +37,8 @@ func TestConnectedSnippetSparseMirrorsPrivateNavigationAuthorUndoAndResume(t *te
 	a, b := liveTestOpen(t, one.app, path), liveTestOpen(t, two.app, path)
 	one.app.setFocusEditor()
 	two.app.setFocusEditor()
-	one.app.Input.SetInput("private one")
-	two.app.Input.SetInput("private two")
+	one.app.composer.input.SetInput("private one")
+	two.app.composer.input.SetInput("private two")
 	sync := func(want string) {
 		t.Helper()
 		for _, app := range apps {
@@ -117,7 +117,7 @@ func TestConnectedSnippetSparseMirrorsPrivateNavigationAuthorUndoAndResume(t *te
 			t.Fatal("Redo revived a stale interaction instead of only text")
 		}
 	}
-	if one.app.Input.Value() != "private one" || two.app.Input.Value() != "private two" {
+	if one.app.composer.input.Value() != "private one" || two.app.composer.input.Value() != "private two" {
 		t.Fatal("editor interactions consumed a private composer draft")
 	}
 	disk, err := os.ReadFile(path)

@@ -23,14 +23,14 @@ func TestComputeContentLayout_AgentChatReservesPlaceholders(t *testing.T) {
 	})
 
 	_ = app.computeContentLayout()
-	if app.chatRect.Empty() {
+	if app.chat.rect.Empty() {
 		t.Fatal("expected chatRect to be set for agent chat")
 	}
-	if app.ChatAreaHeight < 1 {
+	if app.chat.areaHeight < 1 {
 		t.Fatal("expected ChatAreaHeight > 0")
 	}
-	if app.chatRect.H != app.ChatAreaHeight {
-		t.Fatalf("chatRect.H=%d ChatAreaHeight=%d", app.chatRect.H, app.ChatAreaHeight)
+	if app.chat.rect.H != app.chat.areaHeight {
+		t.Fatalf("chatRect.H=%d ChatAreaHeight=%d", app.chat.rect.H, app.chat.areaHeight)
 	}
 }
 
@@ -58,7 +58,7 @@ func TestRenderShell_PaintsNonEmptyMessages(t *testing.T) {
 		t.Fatal("expected non-empty message content on the shell surface")
 	}
 	found := false
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H && y < buf.Height(); y++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H && y < buf.Height(); y++ {
 		row := shellchat.PlainRow(buf, y, buf.Width())
 		if strings.Contains(row, "surface paint hello") || strings.Contains(row, "hello") {
 			found = true

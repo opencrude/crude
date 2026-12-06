@@ -223,29 +223,41 @@ func newTestApp(t testing.TB) *App {
 		FocusStack:         NewFocusStack(),
 		ActiveSession:      &workspace.Session{},
 		Theme:              th,
-		Input:              im,
 		Tree:               NewTreeState(nil, 30),
 		SpinFrame:          0,
 		OverlayState:       NewOverlayState(),
 		EditorState:        NewEditorState(),
-		BufferMgr:          editor.NewBufferManager(),
 		actionRegistry:     ui.DefaultRegistry(),
 		windowManager:      wmgr,
 		overlayHost:        ui.NewOverlayHost(wmgr),
 		subPaneProjections: newSubPaneProjectionRegistry(th),
 		headerScreen:       headerScreen,
 		footerScreen:       footerScreen,
-		tabScreen:          tabScreen,
-		sidebarScreen:      sidebarScreen,
-		activityBar:        activityBar,
-		activityList:       activityList,
-		inputScreen:        inputScreen,
-		chatScreen:         chatScreen,
 		shell:              shell,
 		rootHost:           rootHost,
 		mainSurf:           surface.NewSurface("main-shell", 80, 24, cell.TransparentBlank()),
 		width:              80,
 		height:             24,
+		chat: chatFeature{
+			screen: chatScreen,
+		},
+		activity: activityFeature{
+			bar:  activityBar,
+			list: activityList,
+		},
+		tree: treeFeature{
+			screen: sidebarScreen,
+		},
+		panes: panesFeature{
+			tabs: tabScreen,
+		},
+		editor: editorFeature{
+			buffers: editor.NewBufferManager(),
+		},
+		composer: composerFeature{
+			input:  im,
+			screen: inputScreen,
+		},
 	}
 	app.launcher.screen = launcherScreen
 	app.lsp.popup = NewLSPPopupState()
@@ -345,14 +357,14 @@ func newEditorPaintApp(t *testing.T, root string) *App {
 	app.width = w
 	app.height = h
 	app.Theme = th
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 
 	treeModel := filetree.NewFileTreeModel(root)
 	app.Tree = NewTreeState(treeModel, 24)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(treeModel)
+	app.tree.screen.SetModel(treeModel)
 
-	app.ChatAreaHeight = h - 6
+	app.chat.areaHeight = h - 6
 	app.EditorState = NewEditorState()
 	app.EditorState.Editor = editor.New(th)
 	return app
@@ -387,20 +399,20 @@ func (m *App) shellSlotActive(id shellSlotID) bool {
 	var control ui.Component
 	switch id {
 	case shellChatSlot:
-		control = m.chatScreen
+		control = m.chat.screen
 	case shellInputSlot:
-		control = m.inputScreen
+		control = m.composer.screen
 	case shellEditorSlot:
 		control = m.editor.screen
 	case shellTabsSlot:
-		control = m.tabScreen
+		control = m.panes.tabs
 	case shellLauncherSlot:
 		if m.launcher.screen != nil {
 			control = m.launcher.screen
 		}
 	case shellDeckSlot:
-		if m.mainPanes != nil && m.Win != nil {
-			if g := m.mainPanes.groups[m.Win.ActiveGroup()]; g != nil && g.view != nil && g.view.deck != nil {
+		if m.panes.layout != nil && m.Win != nil {
+			if g := m.panes.layout.groups[m.Win.ActiveGroup()]; g != nil && g.view != nil && g.view.deck != nil {
 				control = g.view.deck
 			}
 		}

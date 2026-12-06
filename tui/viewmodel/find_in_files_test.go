@@ -23,7 +23,7 @@ import (
 
 func TestFindInFilesResultLandingBeforeFirstPaint(t *testing.T) {
 	app := newFullTestApp(t)
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	app.width, app.height = 120, 36
 	path := filepath.Join(t.TempDir(), "small.txt")
 	if err := os.WriteFile(path, []byte("first\n\t界 target\nlast"), 0o600); err != nil {
@@ -142,10 +142,10 @@ func TestReplaceInFilesAppliesToDiskAndRefreshes(t *testing.T) {
 		t.Fatal("replacement mutated during intent")
 	}
 	runAppCommand(t, app, cmd)
-	if app.projectReplace == nil {
+	if app.find.replaceReview == nil {
 		t.Fatal("replacement review missing")
 	}
-	p := app.projectReplace
+	p := app.find.replaceReview
 	runAppCommand(t, app, app.handleProjectReplaceAction(projectReplaceActionMsg{p, "apply"}))
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -281,7 +281,7 @@ func TestFindInFilesActivationOpensAndPositionsEditor(t *testing.T) {
 	}
 	app := newFullTestApp(t)
 	wsOf(app).RootPath = root
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	wsOf(app).LSPMgr = langserver.New(nil)
 	app.windowManager = wm.NewWindowManager()
 	app.overlayHost = ui.NewOverlayHost(app.windowManager)
@@ -356,7 +356,7 @@ func TestSearchViewsOpenWholeFileAtRequestedLocation(t *testing.T) {
 			app := newFullTestApp(t)
 			root := t.TempDir()
 			wsOf(app).RootPath = root
-			app.BufferMgr = editor.NewBufferManager()
+			app.editor.buffers = editor.NewBufferManager()
 			app.width, app.height = 120, 36
 			path := filepath.Join(root, "example.txt")
 			text := "FIRST\n" + strings.Repeat("one full source line\n", 80) + "\t界 needle\n" + strings.Repeat("another line\n", 80) + strings.Repeat("x", 5000) + "LAST"
@@ -368,7 +368,7 @@ func TestSearchViewsOpenWholeFileAtRequestedLocation(t *testing.T) {
 			query := "needle"
 			if mode == findinfiles.ModeFiles {
 				query = "example.txt"
-				app.goToFileLanding.line, app.goToFileLanding.column = 82, 4
+				app.find.fileLanding.line, app.find.fileLanding.column = 82, 4
 			}
 			screen.SetQuery(query)
 			screen.ScheduleSearch()

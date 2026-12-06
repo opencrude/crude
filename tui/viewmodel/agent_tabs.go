@@ -19,10 +19,10 @@ import (
 
 func (m *App) AddOrchestrator(orchID string) {
 	if _, remote := m.ws.(shellport.Replica); remote && m.ws.AgentMgr().Node(orchID) == nil {
-		if m.pendingOrchestrators == nil {
-			m.pendingOrchestrators = make(map[string]bool)
+		if m.agents.pendingOrchestrators == nil {
+			m.agents.pendingOrchestrators = make(map[string]bool)
 		}
-		m.pendingOrchestrators[orchID] = true
+		m.agents.pendingOrchestrators[orchID] = true
 		return
 	}
 	m.addOrchestrator(orchID, true)
@@ -166,9 +166,9 @@ func (m *App) cleanupAgent(agentID string) {
 			ids = agentnav.SubtreeIDs(node)
 		}
 	}
-	for intent := range m.pendingInputAdmissions {
+	for intent := range m.composer.admissions {
 		if slices.Contains(ids, intent.AgentID) {
-			delete(m.pendingInputAdmissions, intent)
+			delete(m.composer.admissions, intent)
 		}
 	}
 
@@ -191,14 +191,14 @@ func (m *App) cleanupAgent(agentID string) {
 	}
 
 	for _, id := range ids {
-		if m.mainPanes != nil {
-			if view := m.mainPanes.agentViews[id]; view != nil {
-				for tabID, candidate := range m.mainPanes.views {
+		if m.panes.layout != nil {
+			if view := m.panes.layout.agentViews[id]; view != nil {
+				for tabID, candidate := range m.panes.layout.views {
 					if candidate == view {
-						delete(m.mainPanes.views, tabID)
+						delete(m.panes.layout.views, tabID)
 					}
 				}
-				delete(m.mainPanes.agentViews, id)
+				delete(m.panes.layout.agentViews, id)
 			}
 		}
 		if m.subPaneProjections != nil {

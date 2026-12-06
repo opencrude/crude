@@ -42,14 +42,14 @@ func TestAcceptedSuggestionNeverCommitsOverAnUnseenPeerChange(t *testing.T) {
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'i', Text: "i"})
 	remoteJourneyUntil(t, shells, func() bool {
 		runAppCommand(t, app, app.autoCompletionCmd(time.Now()))
-		return app.completion != nil && app.completion.screen != nil
+		return app.lsp.completion != nil && app.lsp.completion.screen != nil
 	})
 	source := eds[0].DocumentState()
 	peer, ok := shells[1].app.ws.(shellport.LiveDocuments)
 	if !ok {
 		t.Fatal("the second shell has no shared document port")
 	}
-	hook := &peerFirstCompletions{Completions: app.completion.port, err: make(chan error, 1), peer: func() error {
+	hook := &peerFirstCompletions{Completions: app.lsp.completion.port, err: make(chan error, 1), peer: func() error {
 		// A disjoint edit: an optimistic rebase would still apply the old
 		// suggestion and its import to text the provider never saw.
 		r, err := peer.EditDocument(context.Background(), document.Change{DocumentID: source.DocumentID, RequestID: "peer-first",
@@ -60,7 +60,7 @@ func TestAcceptedSuggestionNeverCommitsOverAnUnseenPeerChange(t *testing.T) {
 		}
 		return err
 	}}
-	app.completion.port = hook
+	app.lsp.completion.port = hook
 	_, read := app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	if eds[0].Value() != initial+"i" || !eds[0].HoldsDocumentInput() {
@@ -75,11 +75,11 @@ func TestAcceptedSuggestionNeverCommitsOverAnUnseenPeerChange(t *testing.T) {
 		return eds[0].Value() == want && eds[1].Value() == want && !eds[0].HoldsDocumentInput() &&
 			eds[0].DocumentState().PendingEdits == 0 && !eds[0].DocumentState().InFlight
 	})
-	state := app.liveEditors[eds[0].Primary()]
+	state := app.editor.live[eds[0].Primary()]
 	if state == nil || state.err != nil || eds[0].DocumentState().Conflict != nil || eds[0].SnippetActive() {
 		t.Fatal("a refused suggestion left a conflict or its snippet behind", fmt.Sprint(state))
 	}
-	if app.Input.Value() != "private draft" {
+	if app.composer.input.Value() != "private draft" {
 		t.Fatal("the private draft changed")
 	}
 }

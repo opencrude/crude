@@ -45,7 +45,7 @@ func holdingInlayInspection(t *testing.T) (*App, *editor.Editor, *inlayInspector
 	app.ws = port
 	runAppCommand(t, app, app.syncInlayHints())
 	app.openInlayInspectorCmd()
-	reader := app.inlayInspector
+	reader := app.lsp.inlayInspector
 	if reader == nil || !reader.screen.InList() {
 		t.Fatal("reader list unavailable")
 	}
@@ -172,7 +172,7 @@ func TestInlayInspectionTimeoutKeepsErrorAgainstLateSuccess(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed-out inspection did not return")
 	}
-	if app.inlayInspector != reader || reader.screen.InDetail() || !strings.Contains(inlayVisualReader(reader), "Refresh Inlay Hints") || ed.Value() != "abc\n" || ed.Modified() {
+	if app.lsp.inlayInspector != reader || reader.screen.InDetail() || !strings.Contains(inlayVisualReader(reader), "Refresh Inlay Hints") || ed.Value() != "abc\n" || ed.Modified() {
 		t.Fatal("late answer changed the error or source")
 	}
 }

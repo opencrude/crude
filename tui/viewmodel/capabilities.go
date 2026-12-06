@@ -107,7 +107,7 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 		m.invalidateCapabilityPicker()
 	}
 	m.refreshActivityList()
-	if m.activityBar != nil {
+	if m.activity.bar != nil {
 		for _, kind := range []captypes.Kind{captypes.KindSkill, captypes.KindMCP} {
 			count := 0
 			for _, entry := range m.capabilities.snapshot.Entries {
@@ -119,7 +119,7 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 			if kind == captypes.KindMCP {
 				view = activityMCP
 			}
-			m.activityBar.SetBadge(view, count)
+			m.activity.bar.SetBadge(view, count)
 		}
 	}
 	if projectLauncher && m.launcher.screen != nil {
@@ -181,7 +181,7 @@ func (m *App) capabilityObservationVisible() bool {
 	if m.launcherHostVisible() || m.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil || m.capabilities.picker != nil {
 		return true
 	}
-	return m.Tree != nil && m.Tree.Visible && (m.activityView == activitySkills || m.activityView == activityMCP)
+	return m.Tree != nil && m.Tree.Visible && (m.activity.view == activitySkills || m.activity.view == activityMCP)
 }
 
 func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {
@@ -195,13 +195,13 @@ func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {
 	m.applyObservedCapabilitySnapshot(msg.snapshot, msg.err, msg.screen == m.launcher.screen)
 }
 
-func (m *App) capabilitySidebarItems(view activitybar.View) []ui.ListItem {
+func (c *capabilitiesFeature) sidebarItems(view activitybar.View) []ui.ListItem {
 	kind := captypes.KindSkill
 	if view == activityMCP {
 		kind = captypes.KindMCP
 	}
 	items := []ui.ListItem{{ID: "capability.manage", Label: "Manage " + view.Label(), Command: true}}
-	for _, entry := range m.capabilities.snapshot.Entries {
+	for _, entry := range c.snapshot.Entries {
 		if entry.Kind != kind {
 			continue
 		}
@@ -264,7 +264,7 @@ func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.
 		return func() tea.Msg { return result }
 	}
 	if message.Action.Operation == "stage-context" {
-		owner, draft := m.ActiveSession, m.Input.Value()
+		owner, draft := m.ActiveSession, m.composer.input.Value()
 		agentID := m.activeAgentTabID()
 		var response captypes.Result
 		if owner == nil || owner.RefStore == nil || agentID == "" || json.Unmarshal([]byte(message.Action.Content), &response) != nil || response.IsError || response.Unknown || len(message.Action.Content) > 1<<20 {

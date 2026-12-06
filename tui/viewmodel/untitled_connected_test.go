@@ -30,13 +30,13 @@ func TestConnectedDoubleClickCreatesIndependentEditableUntitledBuffers(t *testin
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), root)
 	app := shell.app
 	original := liveTestOpen(t, app, existing)
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[original].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[original].topicReady })
 	app.applyEditorSettings(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, AutoSaveDelay: 1})
 
 	doubleClick := func() {
 		t.Helper()
 		_ = app.View()
-		rect, ok := app.rootHost.ScreenRect(app.tabScreen.ID())
+		rect, ok := app.rootHost.ScreenRect(app.panes.tabs.ID())
 		if !ok || rect.W < 10 {
 			t.Fatal("main tab rail is not mounted")
 		}
@@ -53,13 +53,13 @@ func TestConnectedDoubleClickCreatesIndependentEditableUntitledBuffers(t *testin
 		ed.BaseTitle() != "Untitled-1" || app.EditorState.ActiveView != ed.DocumentState().DocumentID {
 		t.Fatalf("double click did not open an unnamed editor: %+v", ed)
 	}
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	_, cmd := app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	runAppCommand(t, app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return ed.Value() == "x" && ed.DocumentState().PendingEdits == 0 && !app.liveEditors[ed].sync
+		return ed.Value() == "x" && ed.DocumentState().PendingEdits == 0 && !app.editor.live[ed].sync
 	})
-	if !ed.Modified() || app.liveEditors[ed].save || !app.liveEditors[ed].due.IsZero() {
+	if !ed.Modified() || app.editor.live[ed].save || !app.editor.live[ed].due.IsZero() {
 		t.Fatal("autosave changed or scheduled an unnamed buffer")
 	}
 	id := ed.DocumentState().DocumentID
@@ -92,7 +92,7 @@ func TestConnectedEmptyRailDoubleClickCreatesInReceivingPane(t *testing.T) {
 	app.splitEditor(ui.Horizontal, false)
 	right := app.Win.ActiveGroup()
 	_ = app.View()
-	group := app.mainPanes.groups[left]
+	group := app.panes.layout.groups[left]
 	rect, ok := app.rootHost.ScreenRect(group.tabs.ID())
 	if !ok || rect.W < 10 || left == right {
 		t.Fatal("split tab rail is not mounted")
@@ -131,12 +131,12 @@ func TestConnectedUntitledSaveUsesFileWindowAndPreservesText(t *testing.T) {
 	runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 	ed := app.EditorState.Editor
 	app.applyEditorSettings(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, AutoSaveDelay: 250})
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	_, cmd := app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	runAppCommand(t, app, cmd)
-	if !app.overlayHost.IsOpen(ui.OverlayFilePicker) || app.untitledSave == nil {
+	if !app.overlayHost.IsOpen(ui.OverlayFilePicker) || app.editor.untitledSave == nil {
 		t.Fatal("Save did not open the file window")
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return !app.FilePicker.AsyncDirectoryLoading() })
@@ -184,7 +184,7 @@ func TestConnectedUntitledOverwriteReviewCancelAndReplace(t *testing.T) {
 	runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 	ed := app.EditorState.Editor
 	id := ed.DocumentState().DocumentID
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	_, cmd := app.Update(tea.PasteMsg{Content: "new text\n"})
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
@@ -199,7 +199,7 @@ func TestConnectedUntitledOverwriteReviewCancelAndReplace(t *testing.T) {
 		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.overlayHost.IsOpen(untitledOverwriteOverlay) })
 	}
 	submit()
-	first := app.untitledSave.review.preview
+	first := app.editor.untitledSave.review.preview
 	paint := ansi.Strip(app.View().RenderContent())
 	for _, want := range []string{"Replace File", "Local History", "existing.txt", "Compare", "Cancel"} {
 		if !strings.Contains(paint, want) {
@@ -240,13 +240,13 @@ func TestConnectedUntitledOverwriteReviewCancelAndReplace(t *testing.T) {
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
 	runAppCommand(t, app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.untitledSave != nil && !app.FilePicker.AsyncDirectoryLoading()
+		return app.editor.untitledSave != nil && !app.FilePicker.AsyncDirectoryLoading()
 	})
 	if app.FilePicker.SaveName() != "existing.txt" || app.EditorState.Editor != ed {
 		t.Fatal("closing comparison lost the filename or source editor")
 	}
 	submit()
-	second := app.untitledSave.review.preview
+	second := app.editor.untitledSave.review.preview
 	if second.ID == first.ID {
 		t.Fatal("a cancelled review was reused")
 	}
@@ -293,7 +293,7 @@ func TestConnectedUntitledEncodingChoiceReachesDiskAndAutosave(t *testing.T) {
 	app := shell.app
 	runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 	ed := app.EditorState.Editor
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	_, cmd := app.Update(tea.PasteMsg{Content: "café 😀\n"})
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
@@ -335,7 +335,7 @@ func TestConnectedUntitledOverwriteRefusesLaterDiskChange(t *testing.T) {
 	app := shell.app
 	runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 	ed := app.EditorState.Editor
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	_, cmd := app.Update(tea.PasteMsg{Content: "draft"})
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
@@ -354,7 +354,7 @@ func TestConnectedUntitledOverwriteRefusesLaterDiskChange(t *testing.T) {
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.untitledSave != nil && app.untitledSave.review == nil
+		return app.editor.untitledSave != nil && app.editor.untitledSave.review == nil
 	})
 	if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "File was not replaced") {
 		t.Fatalf("refusal was not visible:\n%s", paint)
@@ -378,7 +378,7 @@ func TestConnectedUntitledLinkedViewsAndCloseCancel(t *testing.T) {
 	liveTestOpen(t, app, path)
 	runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 	ed := app.EditorState.Editor
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	id, left := ed.DocumentState().DocumentID, app.Win.ActiveGroup()
 	app.splitEditor(ui.Horizontal, false)
 	right := app.Win.ActiveGroup()
@@ -434,13 +434,13 @@ func TestConnectedUntitledIgnoresAllAutosaveModesAndReopens(t *testing.T) {
 			liveTestOpen(t, app, path)
 			runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 			ed := app.EditorState.Editor
-			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 			id := ed.DocumentState().DocumentID
 			app.applyEditorSettings(setting.Editor{AutoSave: mode, AutoSaveDelay: 1})
 			_, cmd := app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 			runAppCommand(t, app, cmd)
 			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-				return ed.DocumentState().PendingEdits == 0 && !app.liveEditors[ed].sync
+				return ed.DocumentState().PendingEdits == 0 && !app.editor.live[ed].sync
 			})
 			switch mode {
 			case setting.AutoSaveAfterDelay:
@@ -456,7 +456,7 @@ func TestConnectedUntitledIgnoresAllAutosaveModesAndReopens(t *testing.T) {
 				_, cmd = app.Update(tea.BlurMsg{})
 				runAppCommand(t, app, cmd)
 			}
-			state := app.liveEditors[ed]
+			state := app.editor.live[ed]
 			if ed.FilePath() != "" || ed.Value() != "x" || !ed.Modified() || state.save || !state.due.IsZero() ||
 				app.overlayHost.IsOpen(ui.OverlayFilePicker) {
 				t.Fatal("automatic saving changed, scheduled or prompted for the unnamed draft")
@@ -486,12 +486,12 @@ func TestConnectedUntitledPaneMemoryRestoresDraftAndSelection(t *testing.T) {
 	liveTestOpen(t, first.app, path)
 	runAppCommand(t, first.app, first.app.createPaneUntitled(first.app.Win.ActiveGroup()))
 	ed := first.app.EditorState.Editor
-	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool { return first.app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool { return first.app.editor.live[ed].topicReady })
 	id := ed.DocumentState().DocumentID
 	_, cmd := first.app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	runAppCommand(t, first.app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool {
-		return ed.Value() == "x" && ed.DocumentState().PendingEdits == 0 && !first.app.liveEditors[ed].sync
+		return ed.Value() == "x" && ed.DocumentState().PendingEdits == 0 && !first.app.editor.live[ed].sync
 	})
 	raw, err := json.Marshal(first.app.captureViewMemory())
 	if err != nil {
@@ -533,14 +533,14 @@ func TestConnectedFirstSaveEnablesFocusAutosave(t *testing.T) {
 			liveTestOpen(t, app, existing)
 			runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 			ed := app.EditorState.Editor
-			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 			app.applyEditorSettings(setting.Editor{AutoSave: mode})
 			_, cmd := app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 			runAppCommand(t, app, cmd)
 			_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 			runAppCommand(t, app, cmd)
 			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-				return app.untitledSave != nil && !app.FilePicker.AsyncDirectoryLoading()
+				return app.editor.untitledSave != nil && !app.FilePicker.AsyncDirectoryLoading()
 			})
 			_, cmd = app.Update(tea.PasteMsg{Content: "saved.txt"})
 			runAppCommand(t, app, cmd)
@@ -584,10 +584,10 @@ func TestConnectedUntitledReturnsAfterProfileRelease(t *testing.T) {
 	attachment := attachViewMemoryProfile(t, store, first, "editor-terminal")
 	runAppCommand(t, first.app, first.app.executePaletteCommand("file.newBuffer"))
 	ed := first.app.EditorState.Editor
-	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool { return first.app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool { return first.app.editor.live[ed].topicReady })
 	_, cmd := first.app.Update(tea.PasteMsg{Content: "retained café 😀"})
 	runAppCommand(t, first.app, cmd)
-	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool { return ed.DocumentState().PendingEdits == 0 && !first.app.liveEditors[ed].sync })
+	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool { return ed.DocumentState().PendingEdits == 0 && !first.app.editor.live[ed].sync })
 	id := ed.DocumentState().DocumentID
 	// The real teardown flush writes the profile. No fixture copies view memory.
 	first.app.StopAsyncIO()
@@ -618,20 +618,20 @@ func TestConnectedWorkspaceSwitchWaitsForUntitledSaveWindow(t *testing.T) {
 	app := shell.app
 	runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 	ed := app.EditorState.Editor
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	_, cmd := app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	runAppCommand(t, app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return ed.Value() == "x" && ed.DocumentState().PendingEdits == 0 && !app.liveEditors[ed].sync
+		return ed.Value() == "x" && ed.DocumentState().PendingEdits == 0 && !app.editor.live[ed].sync
 	})
 	old := app.ws
 	runAppCommand(t, app, confirmWorkspaceSwitchTest(t, app, target))
-	if app.DirtyPromptPath != ed.DocumentState().DocumentID {
+	if app.editor.dirtyPromptPath != ed.DocumentState().DocumentID {
 		t.Fatal("switch did not ask about the unnamed draft")
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	runAppCommand(t, app, cmd)
-	if app.untitledSave == nil || !app.overlayHost.IsOpen(ui.OverlayFilePicker) {
+	if app.editor.untitledSave == nil || !app.overlayHost.IsOpen(ui.OverlayFilePicker) {
 		t.Fatal("switch Save did not open the file window")
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return !app.FilePicker.AsyncDirectoryLoading() })

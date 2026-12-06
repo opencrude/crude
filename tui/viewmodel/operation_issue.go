@@ -76,17 +76,17 @@ func (m *App) presentOperationIssuePrompt(prompt operationIssuePrompt, evidence 
 		}
 	}
 	m.notifyStatus(statuscenter.SeverityError, "operation", issue.Title, strings.Join(parts, "\n\n"), statuscenter.ResourceRef{Kind: statuscenter.ResourceWorkspace, ID: m.ws.RootPath()})
-	m.pendingOperationIssues = append(m.pendingOperationIssues, prompt)
+	m.issues.pending = append(m.issues.pending, prompt)
 	m.showNextOperationIssue()
 }
 
 func (m *App) showNextOperationIssue() {
-	if m.width <= 0 || m.height <= 0 || m.overlayHost == nil || len(m.pendingOperationIssues) == 0 || len(m.overlayHost.All()) != 0 {
+	if m.width <= 0 || m.height <= 0 || m.overlayHost == nil || len(m.issues.pending) == 0 || len(m.overlayHost.All()) != 0 {
 		return
 	}
-	prompt := m.pendingOperationIssues[0]
-	m.pendingOperationIssues[0] = operationIssuePrompt{}
-	m.pendingOperationIssues = m.pendingOperationIssues[1:]
+	prompt := m.issues.pending[0]
+	m.issues.pending[0] = operationIssuePrompt{}
+	m.issues.pending = m.issues.pending[1:]
 	issue := prompt.OperationIssue
 	label := prompt.action.label
 	switch issue.Target {
@@ -106,7 +106,7 @@ func (m *App) showNextOperationIssue() {
 	}
 	screen := operationissue.New(m.Theme, issue, label)
 	owner := &operationIssueOwner{screen: screen, generation: m.workspaces.switchGen.Load(), action: prompt.action}
-	m.operationIssue = owner
+	m.issues.owner = owner
 	w := min(78, max(1, m.width-4))
 	h := min(max(1, m.height-4), min(18, max(8, screen.PreferredHeight(max(1, w-6)))))
 	frame := ui.NewWindowFrameWidget(m.Theme, "operation-issue/frame", ui.FrameDialog, issue.Title, screen, nil, false, w, h)
@@ -119,15 +119,15 @@ func (m *App) showNextOperationIssue() {
 	policy := ui.ModalDialogPolicy()
 	policy.Decorated, policy.Movable, policy.Resizable = true, true, true
 	m.overlayHost.Open(ui.OverlayOperationIssue, window, policy, func() {
-		if m.operationIssue == owner {
-			m.operationIssue = nil
+		if m.issues.owner == owner {
+			m.issues.owner = nil
 		}
 	})
 	m.forceFrame()
 }
 
 func (m *App) handleOperationIssueAction(msg operationissue.ActionMsg) tea.Cmd {
-	owner := m.operationIssue
+	owner := m.issues.owner
 	if owner == nil || owner.screen != msg.Screen || owner.generation != m.workspaces.switchGen.Load() || !m.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		return nil
 	}
@@ -163,11 +163,11 @@ func (m *App) handleOperationIssueAction(msg operationissue.ActionMsg) tea.Cmd {
 			}
 			return cmd
 		}
-		if m.BufferMgr == nil {
+		if m.editor.buffers == nil {
 			m.showOperationFailure("Could not open the config file", "The editor is not ready. Your config file did not change.")
 			return nil
 		}
-		manager, generation, path := m.BufferMgr, m.workspaces.switchGen.Load(), issue.Path
+		manager, generation, path := m.editor.buffers, m.workspaces.switchGen.Load(), issue.Path
 		return func() tea.Msg {
 			_, err := manager.OpenFile(path)
 			return repairConfigLoadedMsg{manager: manager, generation: generation, path: path, err: err}
@@ -179,7 +179,7 @@ func (m *App) handleOperationIssueAction(msg operationissue.ActionMsg) tea.Cmd {
 }
 
 func (m *App) applyRepairConfigLoaded(msg repairConfigLoadedMsg) tea.Cmd {
-	if msg.manager != m.BufferMgr || msg.generation != m.workspaces.switchGen.Load() {
+	if msg.manager != m.editor.buffers || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.err != nil {

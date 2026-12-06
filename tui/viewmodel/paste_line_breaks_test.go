@@ -18,7 +18,7 @@ func TestTerminalPasteKeepsItsLinesInComposerAndEditor(t *testing.T) {
 		app.maybeHydrateComposerDraft()
 		_, cmd := app.Update(tea.PasteMsg{Content: "first line\rsecond line\r\nthird line"})
 		runAppCommand(t, app, cmd)
-		if got := app.Input.Value(); got != "first line\nsecond line\nthird line" {
+		if got := app.composer.input.Value(); got != "first line\nsecond line\nthird line" {
 			t.Fatalf("pasted lines were joined or changed: %q", got)
 		}
 	})

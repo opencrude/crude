@@ -254,7 +254,7 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 		if ed.Value() != want || state.InFlight || state.PendingEdits != 0 || state.UndoPending || state.HistoryQueued {
 			return fmt.Errorf("source/history not settled after %s", m.lastInput)
 		}
-		if v.Input.Value() != "Private orientation draft." {
+		if v.composer.input.Value() != "Private orientation draft." {
 			return fmt.Errorf("private draft changed")
 		}
 		if phase == 0 {

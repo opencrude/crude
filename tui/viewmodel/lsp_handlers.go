@@ -53,8 +53,8 @@ func (m *App) applyLSPDiagnostics(path string, facts insight.Diagnostics) {
 		m.lsp.facts = make(map[string]insight.Diagnostics)
 	}
 	old, next := listedDiagnostics(m.lsp.facts[path]), listedDiagnostics(facts)
-	m.listedErrors += next.Errors - old.Errors
-	m.listedWarnings += next.Warnings - old.Warnings
+	m.problems.errors += next.Errors - old.Errors
+	m.problems.warnings += next.Warnings - old.Warnings
 	if facts.ID == "" {
 		delete(m.lsp.facts, path)
 	} else {
@@ -80,7 +80,7 @@ func (m *App) applyLSPDiagnostics(path string, facts insight.Diagnostics) {
 func (m *App) wireLSPDiagnostics() {
 	m.lsp.diagnostics = shellport.LSPDiagnosticConsumer{}
 	m.lsp.facts = nil
-	m.listedErrors, m.listedWarnings = 0, 0
+	m.problems.errors, m.problems.warnings = 0, 0
 	m.lsp.treeProjection = nil
 }
 

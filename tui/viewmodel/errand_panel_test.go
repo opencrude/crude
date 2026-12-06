@@ -40,7 +40,7 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 				wsOf(app).SessionsByAgent = map[string]*workspace.Session{"main": app.ActiveSession}
 				app.maybeHydrateComposerDraft()
 				seedNamedErrandPanel(t, app)
-				app.Input.SetInput("private draft")
+				app.composer.input.SetInput("private draft")
 				app.setActivity(activityAgents, true)
 				app.toggleWorkspacePanel(termdock.PanelWorkspace)
 				if placement != "dock" {
@@ -73,8 +73,8 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 					t.Fatal("panel link did not open the existing named Errand")
 				}
 				app.restoreAgent("main")
-				if app.Input.Value() != "private draft" {
-					t.Fatal("opening Errand lost the original session draft", app.Input.Value())
+				if app.composer.input.Value() != "private draft" {
+					t.Fatal("opening Errand lost the original session draft", app.composer.input.Value())
 				}
 			})
 		}

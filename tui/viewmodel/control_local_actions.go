@@ -17,7 +17,7 @@ import (
 // label or an action prefix alone. Async reads/mutations still need the shell's
 // final receipt bridge; Write describes local navigation, not completion.
 func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentID, action string, op ui.ControlOperation) (control.Effect, bool, error) {
-	if state := m.settingsPrompt; state != nil && state.request.Kind == settingsui.PromptRemoveCodeTools &&
+	if state := m.settings.prompt; state != nil && state.request.Kind == settingsui.PromptRemoveCodeTools &&
 		owner.window != nil && owner.window == m.overlayHost.Window(ui.OverlaySettingsPrompt) {
 		return control.Delete, true, nil
 	}
@@ -27,7 +27,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 		// project preview. Generic control or key injection cannot grant consent.
 		return control.Write, true, nil
 	}
-	if s := m.completion; m.completionCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayCompletion) {
+	if s := m.lsp.completion; m.completionCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayCompletion) {
 		if localID == completion.ListID {
 			switch action {
 			case "select":
@@ -43,7 +43,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			}
 		}
 	}
-	if s := m.inlayInspector; m.inlayInspectorCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayInlayHints) &&
+	if s := m.lsp.inlayInspector; m.inlayInspectorCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayInlayHints) &&
 		strings.HasPrefix(string(localID), string(inlay.ScreenID)+"/") {
 		switch action {
 		case inlay.ActionInspect, inlay.ActionResolve:
@@ -52,7 +52,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			return control.Write, false, nil
 		}
 	}
-	if s := m.navigation; m.navigationCurrent(s) && owner.window == m.overlayHost.Window(navigationOverlay) &&
+	if s := m.lsp.navigation; m.navigationCurrent(s) && owner.window == m.overlayHost.Window(navigationOverlay) &&
 		strings.HasPrefix(string(localID), string(navigation.ScreenID)+"/") {
 		switch action {
 		case navigation.ActionOpen, navigation.ActionClose:
@@ -60,7 +60,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			return control.Write, false, nil
 		}
 	}
-	if s := m.codeActions; m.codeActionsVisible(s) && owner.window == m.overlayHost.Window(codeActionsOverlay) &&
+	if s := m.lsp.codeActions; m.codeActionsVisible(s) && owner.window == m.overlayHost.Window(codeActionsOverlay) &&
 		strings.HasPrefix(string(localID), string(codeactions.ScreenID)+"/") {
 		switch action {
 		case codeactions.ActionPrepare:

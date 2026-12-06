@@ -25,7 +25,7 @@ func TestConnectedSessionMemorySettingsJourney(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool {
 		return two.app.ws.SessionForAgent(id) != nil
 	})
-	one.app.Input.SetInput("/settings")
+	one.app.composer.input.SetInput("/settings")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)

@@ -68,7 +68,7 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 			return false
 		}
 		defer release()
-		if o.RuntimeEpoch == 0 || o.TurnActive() || o.closing.Load() || atomic.LoadInt32(&s.closing) != 0 {
+		if o.RuntimeEpoch == 0 || o.TurnActive() || o.closing.Load() || s.closing.Load() != 0 {
 			return false
 		}
 		if !passiveReady {
@@ -108,7 +108,7 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 			return false
 		}
 		defer release()
-		if o.RuntimeEpoch == 0 || o.TurnActive() || o.closing.Load() || atomic.LoadInt32(&s.closing) != 0 {
+		if o.RuntimeEpoch == 0 || o.TurnActive() || o.closing.Load() || s.closing.Load() != 0 {
 			return false
 		}
 		// Serialize the one-use successor target against human reservations.
@@ -1176,11 +1176,6 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	steeringCtx, stopSteering := context.WithCancel(historyCtx)
 	runtimeMessages, runtimeMessagesDone, flushRuntime := s.humanSteeringMessages(
 		steeringCtx, s.db, s.sessionID, o.ID, collaborationRun.ID, o.RuntimeEpoch,
-		func() uint64 {
-			s.msgsMu.Lock()
-			defer s.msgsMu.Unlock()
-			return max(1, s.contextGeneration)
-		},
 		activeCfg.Model, sender,
 	)
 	ag.FlushRuntimeMessages = flushRuntime

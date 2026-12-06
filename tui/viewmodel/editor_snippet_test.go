@@ -19,7 +19,7 @@ func snippetJourney(t *testing.T, width int) (*App, *editor.Editor) {
 	app, _, ed := lspJourneyEditor(t, "pr")
 	app.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 	app.setFocusEditor()
-	app.Input.SetInput("keep the private composer draft")
+	app.composer.input.SetInput("keep the private composer draft")
 	ed.SetCursorPosition(0, 2)
 	text, plan, err := snippet.Parse("print(${1:value}, ${2|red,blue,green|}, $1)$0")
 	if err != nil {
@@ -68,7 +68,7 @@ func TestEditorSnippetRenderedKeysChoicesAndFinalLanding(t *testing.T) {
 			if ed.SnippetActive() || ed.HasSelection() || ed.CursorCol() != 17 {
 				t.Fatalf("final landing differs: active=%t col=%d", ed.SnippetActive(), ed.CursorCol())
 			}
-			if app.Input.Value() != "keep the private composer draft" {
+			if app.composer.input.Value() != "keep the private composer draft" {
 				t.Fatal("snippet keys consumed composer input")
 			}
 		})
@@ -174,10 +174,10 @@ func TestEditorSnippetLateAutomaticResultCannotStealIdenticalSourceInteraction(t
 	ed := app.EditorState.Editor
 	ed.SetCursorPosition(0, 4)
 	automatic := app.requestCompletion(true, insight.LSPCompletionContext{})
-	if automatic == nil || app.completion == nil || !app.completion.automatic {
+	if automatic == nil || app.lsp.completion == nil || !app.lsp.completion.automatic {
 		t.Fatal("old automatic invocation was not really admitted")
 	}
-	old := app.completion
+	old := app.lsp.completion
 	late := automatic()
 	text, plan, err := snippet.Parse("${1:word}$0")
 	if err != nil {
@@ -190,13 +190,13 @@ func TestEditorSnippetLateAutomaticResultCannotStealIdenticalSourceInteraction(t
 		t.Fatal("fixture did not retain identical source with a new private interaction")
 	}
 	app.Update(late)
-	if app.completion != nil || !ed.SnippetActive() || ed.SelectedText() != "word" || ed.Value() != "word" {
+	if app.lsp.completion != nil || !ed.SnippetActive() || ed.SelectedText() != "word" || ed.Value() != "word" {
 		t.Fatal("late automatic result stole the identical-source snippet's Tab")
 	}
 	// A fresh explicit invocation remains permitted at the same source. An active
 	// field with choices has its own Ctrl+Space priority in the preceding tests.
 	completionTestKey(t, app, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
-	if app.completion == nil || app.completion.screen == nil || app.completion.automatic {
+	if app.lsp.completion == nil || app.lsp.completion.screen == nil || app.lsp.completion.automatic {
 		t.Fatal("manual request was suppressed by a snippet without choices")
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})

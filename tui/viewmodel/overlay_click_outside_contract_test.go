@@ -305,7 +305,7 @@ func setupOverlayDispatchApp(t *testing.T) (*App, int, int) {
 		t.Fatal("file tab did not open")
 	}
 	layout := app.computeLayout()
-	app.ChatAreaHeight = max(app.height-layout.ChatAreaTop-2, 10)
+	app.chat.areaHeight = max(app.height-layout.ChatAreaTop-2, 10)
 	layout = layoutEditorForMouse(app)
 	clickX := layout.SidebarW + layout.PadLR + 10
 	clickY := layout.ChatAreaTop + 2
@@ -440,7 +440,7 @@ func TestDispatchMouseClickOutsidePolicyGroups(t *testing.T) {
 		if app.focusTarget() != beforeFocus {
 			t.Fatal("suppressed click must not change focus target")
 		}
-		if app.DirtyPromptPath != path {
+		if app.editor.dirtyPromptPath != path {
 			t.Fatal("dirty prompt state must be unchanged")
 		}
 	})

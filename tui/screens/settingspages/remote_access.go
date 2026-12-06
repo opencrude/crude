@@ -114,7 +114,7 @@ func (m *Model) remoteAccessForm(fields []*ui.FieldState) *ui.FormModel {
 		fields = append(fields, remoteInfo("remote-fingerprint", "Host fingerprint", r.view.Fingerprint, "Verify this fingerprint on the device before pairing."))
 	}
 	fields = append(fields,
-		remoteOperation("settings.remote.refresh", "Refresh devices", "Refresh", "Read current host admission and paired devices.", unavailable),
+		remoteOperation("settings.remote.refresh", "Refresh devices", "Refresh", "Show paired devices and who can connect.", unavailable),
 		remoteOperation("settings.remote.pair", "Generate pairing code", "Generate code", "Create a short-lived single-use secret; share it only with the device you intend to pair.", unavailable || !r.loaded || !r.view.Config.Enabled),
 	)
 	if r.pairing.Code != "" && time.Now().Before(r.pairing.ExpiresAt) {

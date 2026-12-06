@@ -89,7 +89,7 @@ func (o *Orchestrator) reserveTurn(input provider.UserInput, deliveries []collab
 func (o *Orchestrator) enqueueReserved(request turnRequest) bool {
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
-	if o.closing.Load() || o.session != nil && atomic.LoadInt32(&o.session.closing) != 0 || o.turnGeneration != request.generation || o.turnCancel == nil || o.turnCancelling || request.ctx.Err() != nil {
+	if o.closing.Load() || o.session != nil && o.session.closing.Load() != 0 || o.turnGeneration != request.generation || o.turnCancel == nil || o.turnCancelling || request.ctx.Err() != nil {
 		return false
 	}
 	select {

@@ -42,11 +42,11 @@ func TestLatestDenseHydratedWidthReflowPaintsTailAndPreservesOtherPaneAndDraft(t
 	otherTab := app.Win.TabByTitle(app.agentTabTitle("other"))
 	app.Win.MoveTabToGroup(otherTab.ID, otherGroup, 0)
 	app.focusMainGroup(ownerGroup)
-	app.Input.SetInput("draft must survive Latest")
+	app.composer.input.SetInput("draft must survive Latest")
 	app.paintShellFrame()
-	screen := app.chatScreen
+	screen := app.chat.screen
 	beforeHeight := screen.ScrollModel().Content()
-	otherScreen := app.mainPanes.groups[otherGroup].view.chat
+	otherScreen := app.panes.layout.groups[otherGroup].view.chat
 	otherOffset := otherScreen.ScrollModel().Offset()
 	otherSelected := app.Win.GroupActiveTab(otherGroup).ID
 	// Narrow only geometry: source messages stay unchanged, old offscreen row
@@ -89,7 +89,7 @@ func TestLatestDenseHydratedWidthReflowPaintsTailAndPreservesOtherPaneAndDraft(t
 	if !strings.Contains(chatAreaText(app), "SUBSEQUENT STREAM TAIL") || !screen.ScrollModel().AutoScroll() {
 		t.Fatal("append lost following")
 	}
-	if app.Input.Value() != "draft must survive Latest" {
+	if app.composer.input.Value() != "draft must survive Latest" {
 		t.Fatal("Latest consumed composer draft")
 	}
 	if otherScreen.ScrollModel().Offset() != otherOffset || app.Win.GroupActiveTab(otherGroup).ID != otherSelected {
@@ -108,7 +108,7 @@ func TestLatestRemainsPaintedAcrossLiveTicks(t *testing.T) {
 	}
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	app.paintShellFrame()
-	r, _ := app.rootHost.ScreenRect(app.chatScreen.ID())
+	r, _ := app.rootHost.ScreenRect(app.chat.screen.ID())
 	for range 7 {
 		_, _ = app.Update(tea.MouseWheelMsg{X: r.X + 20, Y: r.Y + 8, Button: tea.MouseWheelUp})
 		app.paintShellFrame()
@@ -117,7 +117,7 @@ func TestLatestRemainsPaintedAcrossLiveTicks(t *testing.T) {
 		_, _ = app.Update(TickMsg(time.Now().Add(time.Duration(tick) * time.Second)))
 		app.paintShellFrame()
 		if !bufferContainsPlain(app.mainSurf.Buffer(), "Latest") {
-			s := app.chatScreen.ScrollModel()
+			s := app.chat.screen.ScrollModel()
 			t.Fatalf("Latest lost on tick %d: offset=%d max=%d content=%d viewport=%d auto=%v", tick, s.Offset(), s.MaxOffset(), s.Content(), s.Viewport(), s.AutoScroll())
 		}
 	}

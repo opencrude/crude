@@ -66,7 +66,7 @@ func (m *App) resetLSPRequestContext() {
 	m.closeNavigation()
 	m.resetInlayHints()
 	m.resetSemanticTokens()
-	m.resetOccurrences()
+	m.lsp.resetOccurrences()
 	if m.lsp.requestCancel != nil {
 		m.lsp.requestCancel()
 	}

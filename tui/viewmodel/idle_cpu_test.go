@@ -24,7 +24,7 @@ func TestConnectedCompletedTurnIdleKeepsTranscriptPaintRetained(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, shell)
 	app := shell.app
-	app.Input.SetInput("A completed reply")
+	app.composer.input.SetInput("A completed reply")
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
@@ -32,7 +32,7 @@ func TestConnectedCompletedTurnIdleKeepsTranscriptPaintRetained(t *testing.T) {
 		return !app.ws.AgentTurnActive(id) && strings.Contains(app.View().RenderContent(), "SETTLED VISIBLE ANSWER")
 	})
 	app.View()
-	group := app.mainPanes.groups[app.Win.ActiveGroup()]
+	group := app.panes.layout.groups[app.Win.ActiveGroup()]
 	for range 4 {
 		_, _ = app.Update(TickMsg(time.Now()))
 		view := app.View()
@@ -57,7 +57,7 @@ func TestIdleClockRetainsStaticTranscriptAndPresentsCaret(t *testing.T) {
 			clearTurnTail(t, app)
 			settleHistory(t, app)
 			app.View()
-			group := app.mainPanes.groups[app.Win.ActiveGroup()]
+			group := app.panes.layout.groups[app.Win.ActiveGroup()]
 			app.rootHost.Focus(group.view.input.ID())
 			app.SpinFrame = 0
 			app.forceFrame()
@@ -68,7 +68,7 @@ func TestIdleClockRetainsStaticTranscriptAndPresentsCaret(t *testing.T) {
 			// Set the deterministic opposite caret phase without depending on
 			// sleep/scheduler timing. Invalidate through the actual tick boundary.
 			app.SpinFrame = ui.CursorActivityHoldMS + ui.CursorBlinkHalfPeriodMS
-			app.Input.SetSpinFrame(app.SpinFrame)
+			app.composer.input.SetSpinFrame(app.SpinFrame)
 			app.subPaneProjections.TickAll(app.SpinFrame)
 			app.invalidateMessageRegions(TickMsg(time.Now()))
 			view := app.View()
@@ -94,8 +94,8 @@ func TestIdleClockRetainsStaticTranscriptAndPresentsCaret(t *testing.T) {
 			// Input is an immediate mutation/presentation, not buffered until
 			// the next 400 ms heartbeat after leaving idle.
 			app.Update(tea.KeyPressMsg{Code: 'z', Text: "z"})
-			if app.Input.Value() != "z" {
-				t.Fatalf("input mutation delayed: %q", app.Input.Value())
+			if app.composer.input.Value() != "z" {
+				t.Fatalf("input mutation delayed: %q", app.composer.input.Value())
 			}
 			inputView := app.View()
 			if !strings.Contains(inputView.RenderContent(), "z") {
@@ -118,7 +118,7 @@ func TestIdleFrameSensitiveRowStillPresents(t *testing.T) {
 	app.SpinFrame = 0
 	app.forceFrame()
 	app.View()
-	group := app.mainPanes.groups[app.Win.ActiveGroup()]
+	group := app.panes.layout.groups[app.Win.ActiveGroup()]
 	// A status/recovery row is likewise frame-sensitive while the agent is idle.
 	app.appendActiveMessage(conversation.ChatMessage{InternalID: "status", Role: conversation.RoleStatus, Recovery: &recovery.Status{ID: "status", State: recovery.Recovering, RetryAt: time.UnixMilli(30000), Summary: "Retrying provider"}})
 	app.forceFrame()

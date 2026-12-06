@@ -232,7 +232,7 @@ func TestBackgroundContextSummaryIsExplainedInDetailsNotHeader(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(detail, "background") || !strings.Contains(detail, "not blocked") {
+	if !strings.Contains(detail, "Preparing a context summary") || !strings.Contains(detail, "keep working") {
 		t.Fatalf("details do not explain the operation: %q", detail)
 	}
 	// Check the ordinary Workspace disclosure, not only its projection data.
@@ -253,7 +253,7 @@ func TestBackgroundContextSummaryIsExplainedInDetailsNotHeader(t *testing.T) {
 		rendered.WriteString(rowText(app, y))
 		rendered.WriteByte('\n')
 	}
-	if !screen.IsExpanded("agent:root") || !strings.Contains(rendered.String(), "Context summary") || !strings.Contains(rendered.String(), "not blocked") {
+	if !screen.IsExpanded("agent:root") || !strings.Contains(rendered.String(), "Context summary") || !strings.Contains(rendered.String(), "keep working") {
 		t.Fatalf("ordinary agent disclosure did not render the explanation:\n%s", rendered.String())
 	}
 }

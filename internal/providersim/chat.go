@@ -9,7 +9,6 @@ import (
 
 const (
 	chatRequestSchema    = "CreateChatCompletionRequest"
-	chatResponseSchema   = "CreateChatCompletionResponse"
 	chatSyntheticCreated = 1735689600
 )
 

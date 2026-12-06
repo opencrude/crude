@@ -60,8 +60,8 @@ type sourceControlResultMsg struct {
 	conflicts    []string
 }
 
-func (m *App) sourceControlContext() (context.Context, context.CancelFunc) {
-	timeout := m.sourceControlTimeout
+func (g *gitFeature) sourceControlContext() (context.Context, context.CancelFunc) {
+	timeout := g.timeout
 	if timeout <= 0 {
 		timeout = defaultSourceControlTimeout
 	}
@@ -73,7 +73,7 @@ func (m *App) refreshSourceControl() tea.Cmd {
 		return nil
 	}
 	m.runDetachedAsyncCmd(m.tickGitRepositoryCatalog(time.Now()))
-	m.cancelGitChangesPreparation()
+	m.git.cancelChangesPreparation()
 	m.ws.EnsureGit()
 	m.git.panel.SetLoading(true)
 	gen := m.git.refreshGen.Add(1)
@@ -81,7 +81,7 @@ func (m *App) refreshSourceControl() tea.Cmd {
 	service := m.gitPanelService()
 	m.git.readsInFlight++
 	return func() tea.Msg {
-		ctx, cancel := m.sourceControlContext()
+		ctx, cancel := m.git.sourceControlContext()
 		defer cancel()
 		snapshot, err := service.Snapshot(ctx)
 		return sourceControlResultMsg{gen: gen, snapshot: snapshot, err: err}
@@ -93,7 +93,7 @@ func (m *App) sourceControlMutation(
 	commit *gitpanel.CommitRequest,
 	mutate func(context.Context, shellport.GitService) error,
 ) tea.Cmd {
-	m.cancelGitChangesPreparation()
+	m.git.cancelChangesPreparation()
 	m.ws.EnsureGit()
 	if m.git.panel != nil {
 		m.git.panel.SetLoading(true)
@@ -103,7 +103,7 @@ func (m *App) sourceControlMutation(
 	service := m.gitPanelService()
 	m.git.readsInFlight++
 	return func() tea.Msg {
-		ctx, cancel := m.sourceControlContext()
+		ctx, cancel := m.git.sourceControlContext()
 		defer cancel()
 		result := sourceControlResultMsg{gen: gen, mutation: true}
 		if err := mutate(ctx, service); err != nil {
@@ -162,9 +162,9 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 			m.git.panel.SetBusy("")
 		}
 		m.finishGitOperation(msg.gen, statuscenter.OperationFailed, msg.err.Error())
-		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: "Source control failed", Detail: msg.err.Error()})
+		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: "Git could not finish the operation", Detail: msg.err.Error()})
 		m.git.panel.SetError(msg.err)
-		m.setGitChangesError(msg.err)
+		m.git.setChangesError(msg.err)
 		if m.Feedback != nil {
 			m.Feedback.NotifyErrorDetail(usertext.ReasonOr(msg.err, "Git could not finish the operation"), usertext.Detail(msg.err))
 		}
@@ -206,7 +206,7 @@ func (m *App) finishGitWithStatusError(msg sourceControlResultMsg) {
 	}
 	summary := usertext.Join(msg.notice, "Crude could not reload the Git status", "Press Ctrl+R to refresh")
 	m.git.panel.SetErrorText(summary)
-	m.setGitChangesError(msg.err)
+	m.git.setChangesError(msg.err)
 	m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityWarning, Summary: summary, Detail: usertext.Detail(msg.err)})
 }
 
@@ -234,7 +234,7 @@ func (m *App) presentGitSnapshot(snapshot gitrepo.Snapshot) bool {
 		m.startSourceControlMutation(cmd)
 	}
 	if m.EditorState != nil && m.EditorState.Editor != nil && m.EditorState.Editor.IsOpen() {
-		m.markEditorGitStaleNow()
+		m.editor.markGitStaleNow()
 	}
 	return true
 }
@@ -284,7 +284,7 @@ func (m *App) startDiscardGitChange(change gitrepo.Change) {
 	sequence, generation, owner := m.git.discardSequence, m.workspaces.switchGen.Load(), m.ws
 	root := m.git.repository
 	m.startSourceControlMutation(func() tea.Msg {
-		ctx, cancel := m.sourceControlContext()
+		ctx, cancel := m.git.sourceControlContext()
 		defer cancel()
 		var preview gitrepo.DiscardPreview
 		var err error
@@ -378,8 +378,8 @@ func (m *App) toggleGitPanel() tea.Cmd {
 	}
 	m.toggleWorkspacePanel(termdock.PanelGit)
 	if !m.gitPanelOpen() {
-		m.cancelGitLog()
-		m.hideGitRepositoryCatalog()
+		m.git.cancelLog()
+		m.git.hideRepositoryCatalog()
 		return nil
 	}
 	return m.refreshSourceControl()
@@ -393,7 +393,7 @@ func (m *App) openGitChangesWindow() tea.Cmd {
 		return nil
 	}
 	m.git.panel.SetMode(gitpanel.ModeChanges)
-	if m.placementOf(termdock.PanelGit) == placeTab && m.revealPlacedPanel(termdock.PanelGit) {
+	if m.panes.placementOf(termdock.PanelGit) == placeTab && m.revealPlacedPanel(termdock.PanelGit) {
 		return m.refreshSourceControl()
 	}
 	m.openPanelAsWindow(termdock.PanelGit)
@@ -463,16 +463,16 @@ func (m *App) prepareGitChanges() tea.Cmd {
 	m.git.prepareInFlight = true
 	m.git.panel.BeginPreparation()
 	for _, view := range m.git.reviews {
-		if m.gitReviewFollowsPanel(view) {
+		if m.git.reviewFollowsPanel(view) {
 			view.screen.SetLoading(true)
 		}
 	}
 	m.git.prepareGen++
 	generation, owner, service := m.git.prepareGen, m.workspaces.switchGen.Load(), m.gitPanelService()
 	widthGen := m.comparison.widthGen
-	ctx, cancel := m.sourceControlContext()
+	ctx, cancel := m.git.sourceControlContext()
 	m.git.prepareCancel = cancel
-	return m.comparisonCommand(cancel, func() tea.Msg {
+	return m.comparison.command(cancel, func() tea.Msg {
 		defer cancel()
 		items, err := service.CompareChanges(ctx, changes)
 		if err != nil {
@@ -494,7 +494,7 @@ func (m *App) applyGitChangesPrepared(msg gitChangesPreparedMsg) tea.Cmd {
 		return m.prepareGitChangesIfVisible()
 	}
 	if msg.err != nil {
-		m.setGitChangesError(msg.err)
+		m.git.setChangesError(msg.err)
 		if m.ws.Logger() != nil {
 			m.ws.Logger().Debug("GIT", "prepare_changes_failed", "error", msg.err.Error())
 		}
@@ -508,32 +508,32 @@ func (m *App) applyGitChangesPrepared(msg gitChangesPreparedMsg) tea.Cmd {
 	return nil
 }
 
-func (m *App) setGitChangesError(err error) {
-	m.git.panel.SetPreparationError(err)
-	for _, view := range m.git.reviews {
-		if m.gitReviewFollowsPanel(view) {
-			view.screen.SetError(errors.New(m.git.panel.PreparationError()))
+func (g *gitFeature) setChangesError(err error) {
+	g.panel.SetPreparationError(err)
+	for _, view := range g.reviews {
+		if g.reviewFollowsPanel(view) {
+			view.screen.SetError(errors.New(g.panel.PreparationError()))
 		}
 	}
 }
 
 // An explicit action cannot queue behind a derived diff of the state it is
 // replacing. Cancel and fence only working comparisons, not immutable history.
-func (m *App) cancelGitChangesPreparation() {
-	if m.git.prepareCancel != nil {
-		m.git.prepareCancel()
-		m.git.prepareCancel = nil
+func (g *gitFeature) cancelChangesPreparation() {
+	if g.prepareCancel != nil {
+		g.prepareCancel()
+		g.prepareCancel = nil
 	}
-	m.git.prepareGen++
-	m.git.prepareInFlight, m.git.prepareDirty = false, false
+	g.prepareGen++
+	g.prepareInFlight, g.prepareDirty = false, false
 }
 
-func (m *App) cancelGitPreparation() {
-	m.cancelGitChangesPreparation()
-	for _, cancel := range m.git.evidenceCancel {
+func (g *gitFeature) cancelPreparation() {
+	g.cancelChangesPreparation()
+	for _, cancel := range g.evidenceCancel {
 		cancel()
 	}
-	clear(m.git.evidenceCancel)
+	clear(g.evidenceCancel)
 }
 
 // gitDirtyEditor names the first change whose open editor holds unsaved bytes.
@@ -766,9 +766,9 @@ func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) te
 	if cancel := m.git.evidenceCancel[tab]; cancel != nil {
 		cancel()
 	}
-	ctx, cancel := m.sourceControlContext()
+	ctx, cancel := m.git.sourceControlContext()
 	m.git.evidenceCancel[tab] = cancel
-	return m.comparisonCommand(cancel, func() tea.Msg {
+	return m.comparison.command(cancel, func() tea.Msg {
 		defer cancel()
 		var evidence gitrepo.CommitEvidence
 		var err error
@@ -863,7 +863,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 	case gitpanel.ActionRefresh:
 		m.git.repositoryCatalog.next = time.Time{}
 		if m.showingGitAllChanges() {
-			m.queueGitAllChanges(true)
+			m.git.queueAllChanges(true)
 			m.projectGitAllChanges(false)
 			return tea.Batch(m.refreshSourceControl(), m.tickGitRepositoryCatalog(time.Now()), m.tickGitRepositoryStates(time.Now())), true
 		}

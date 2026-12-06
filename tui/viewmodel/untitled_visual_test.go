@@ -97,7 +97,7 @@ func (m *untitledVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.sawComparison = m.sawComparison || m.activeLocalDiff() != nil
 	if m.overlayHost.IsOpen(untitledOverwriteOverlay) {
 		m.sawReview = true
-	} else if m.sawReview && m.untitledSave != nil && m.untitledSave.editor.FilePath() == "" {
+	} else if m.sawReview && m.editor.untitledSave != nil && m.editor.untitledSave.editor.FilePath() == "" {
 		m.sawCancel = true
 	}
 	return m, cmd

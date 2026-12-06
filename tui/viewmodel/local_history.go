@@ -109,18 +109,18 @@ func (m *App) openAgentReceipts(session, agent string) tea.Cmd {
 // sessionID.
 func (m *App) openLatestHistoryCmd(sessionID, agentID string) tea.Cmd {
 	if sessionID == "" || m.ws.HistoryService() == nil {
-		return func() tea.Msg { return historyLatestMsg{Error: "No active session history"} }
+		return func() tea.Msg { return historyLatestMsg{Error: "Open a session to undo its changes."} }
 	}
 	if agentID == "" {
-		return func() tea.Msg { return historyLatestMsg{Error: "No active agent history"} }
+		return func() tea.Msg { return historyLatestMsg{Error: "Select an agent to undo its changes."} }
 	}
 	return func() tea.Msg {
 		scopes, err := m.ws.HistoryService().AgentUndoableScopes(sessionID, agentID)
 		if err != nil {
-			return historyLatestMsg{Error: err.Error()}
+			return historyLatestMsg{Error: usertext.Failure("Could not read Local History", err)}
 		}
 		if len(scopes) == 0 {
-			return historyLatestMsg{Error: "No snapshot-verified file changes from the active agent to undo"}
+			return historyLatestMsg{Error: "This agent has no file changes to undo."}
 		}
 		latest := scopes[0]
 		overlapping := overlappingLatestScopes(scopes)
@@ -294,16 +294,16 @@ func (m *App) captureHistoryCmd() tea.Cmd {
 	settings := m.ws.LoadAppSettings().LocalHistory
 	return func() tea.Msg {
 		if m.ws.LocalHistory() == nil {
-			return historyOperationMsg{Error: "Local history unavailable"}
+			return historyOperationMsg{Error: "Local History is not available in this window."}
 		}
 		_, changed, err := m.ws.LocalHistory().SnapshotIfChanged(context.Background(), localhistory.SnapshotOptions{Kind: "manual", Label: "Manual snapshot", DisableGitIgnore: !settings.UseGitIgnoreValue(), ExtraIgnorePatterns: append([]string(nil), settings.ExtraIgnorePatterns...), MaxFileSize: int64(settings.MaxFileSizeMB) * 1024 * 1024})
 		if err != nil {
-			return historyOperationMsg{Error: err.Error()}
+			return historyOperationMsg{Error: usertext.Failure("Could not save a Local History snapshot", err)}
 		}
 		if !changed {
 			return historyOperationMsg{Label: "Workspace already matches the latest snapshot"}
 		}
-		return historyOperationMsg{Label: "Local history snapshot created"}
+		return historyOperationMsg{Label: "Local History snapshot saved"}
 	}
 }
 func historySnapshotOptions(settings setting.LocalHistory) localhistory.SnapshotOptions {

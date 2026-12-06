@@ -68,7 +68,7 @@ func installedRangeFixture(t *testing.T) (remoteJourneyShell, *editor.Editor, *c
 		return ready && shell.app.ws.LSPMgr().ServerReady()
 	})
 	shell.app.setFocusEditor()
-	shell.app.Input.SetInput("private format draft")
+	shell.app.composer.input.SetInput("private format draft")
 	return shell, ed, runtime, source, executable
 }
 func TestInstalledSelectionFormatting(t *testing.T) {
@@ -277,7 +277,7 @@ func (m *rangeVisualModel) observeRange(phase int) error {
 		if phase == 2 || phase == 4 {
 			want = rangeVisualFormatted
 		}
-		if ed.Value() != want || state.PendingEdits != 0 || state.InFlight || state.UndoPending || state.HistoryQueued || v.selectionFormatting != nil {
+		if ed.Value() != want || state.PendingEdits != 0 || state.InFlight || state.UndoPending || state.HistoryQueued || v.editor.selectionFormat != nil {
 			return fmt.Errorf("format/history not settled: %q %+v", ed.Value(), state)
 		}
 		if phase > 0 {
@@ -289,7 +289,7 @@ func (m *rangeVisualModel) observeRange(phase int) error {
 				return fmt.Errorf("selection %q, want %q; inputs=%v", ed.SelectedText(), selection, m.inputs)
 			}
 		}
-		if v.Input.Value() != "private format draft" || v.focusTarget() != FocusEditor || v.commandPaletteModel != nil {
+		if v.composer.input.Value() != "private format draft" || v.focusTarget() != FocusEditor || v.commandPaletteModel != nil {
 			return fmt.Errorf("formatting lost focus or draft")
 		}
 		frame = ansi.Strip(v.View().RenderContent())

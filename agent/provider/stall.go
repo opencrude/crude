@@ -207,10 +207,6 @@ func (w *progressWatch) setPhase(phase string) {
 	w.signal()
 }
 
-func (w *progressWatch) progress(bytes int64) {
-	w.progressInPhase("", bytes)
-}
-
 func (w *progressWatch) progressInPhase(phase string, bytes int64) {
 	w.mu.Lock()
 	if phase != "" && phase != w.phase || bytes <= w.bytes {

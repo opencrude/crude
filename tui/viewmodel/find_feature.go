@@ -19,4 +19,8 @@ type findFeature struct {
 	inFiles        *findinfiles.Screen
 	inFilesRequest uint64
 	inFilesGen     int
+	searchDraft    projectSearchDraft
+	preview        *fileSearchPreview
+	fileLanding    goToFileLanding // cited position of a chat reference
+	replaceReview  *projectReplaceReview
 }

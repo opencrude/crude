@@ -177,9 +177,9 @@ func (m *App) closeLinkedView(v *EditorView) {
 	if m.EditorState.Editor == closing || m.EditorState.ActiveTab == v.Tab {
 		m.closeEditorViewPopups()
 	}
-	delete(m.inlayViews, closing)
+	delete(m.lsp.inlays, closing)
 	delete(m.EditorState.Views, v.Tab)
-	m.forgetPlanEditor(v.Editor)
+	m.plans.forgetEditor(v.Editor)
 	if m.Win.IndexOf(v.Tab) >= 0 {
 		m.Win.CloseTabByID(v.Tab)
 	}

@@ -26,7 +26,7 @@ func TestEditorMultipleNativeJourneyPeerUndoEscapeAndControl(t *testing.T) {
 			ed, peer := liveTestOpen(t, app, path), liveTestOpen(t, two.app, path)
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			app.setFocusEditor()
-			app.Input.SetInput("Private draft.")
+			app.composer.input.SetInput("Private draft.")
 			key := func(k tea.KeyPressMsg) { renameConnectedKey(t, one, k) }
 			// Search and select the native action through the actual picker.
 			key(tea.KeyPressMsg{Code: '/', Mod: tea.ModAlt})
@@ -67,7 +67,7 @@ func TestEditorMultipleNativeJourneyPeerUndoEscapeAndControl(t *testing.T) {
 			}
 			key(tea.KeyPressMsg{Code: 'Y', Text: "Y"})
 			remoteJourneyUntil(t, shells, func() bool { return ed.Value() == "name\r\nname\r\nnameY" && peer.Value() == ed.Value() })
-			if !strings.Contains(frameText(app), "nameY") || app.Input.Value() != "Private draft." {
+			if !strings.Contains(frameText(app), "nameY") || app.composer.input.Value() != "Private draft." {
 				t.Fatal("native multiple editing changed draft or failed paint")
 			}
 		})

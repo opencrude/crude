@@ -122,7 +122,7 @@ func (m *updateVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := m.App.Update(msg)
 	if _, ok := msg.(settingsui.SaveMsg); ok {
-		progress := shellport.PreferencesSaveProgressMsg{Owner: m.ws, SaveID: m.preferencesSaveGeneration, Text: "Waiting for an account change to finish"}
+		progress := shellport.PreferencesSaveProgressMsg{Owner: m.ws, SaveID: m.settings.saveGeneration, Text: "Waiting for an account change to finish"}
 		return m, tea.Batch(cmd, func() tea.Msg { return progress })
 	}
 	return m, cmd

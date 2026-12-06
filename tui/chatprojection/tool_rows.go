@@ -561,7 +561,7 @@ func (ml *messageLines) appendRichToolBody(msg conversation.ChatMessage, resultC
 			planRows = BuildPlanViewRowsCollapsed(resultContent, contentWidth)
 		}
 		if len(planRows) == 0 {
-			invalid := buildToolPlainResultLine("│   ", "Invalid canonical plan payload", true)
+			invalid := buildToolPlainResultLine("│   ", "This plan cannot be shown.", true)
 			ml.lines = append(ml.lines, invalid.PlainText())
 			ml.native = append(ml.native, invalid)
 			return

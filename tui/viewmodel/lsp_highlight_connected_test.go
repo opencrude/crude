@@ -104,7 +104,7 @@ func TestConnectedOccurrencesFollowTheRestingCaretOnly(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.LSPMgr().ServerReady() && two.app.ws.LSPMgr().ServerReady() })
 	one.app.setFocusEditor()
 	two.app.setFocusEditor()
-	one.app.Input.SetInput("private occurrence draft")
+	one.app.composer.input.SetInput("private occurrence draft")
 
 	a.SetCursorPosition(4, 37) // inside "return value"
 	b.SetCursorPosition(0, 3)  // "package": nothing to mark
@@ -152,7 +152,7 @@ func TestConnectedOccurrencesFollowTheRestingCaretOnly(t *testing.T) {
 	if a.OccurrencesCoverCaret() {
 		t.Fatal("occurrences stayed on text that changed")
 	}
-	if one.app.Input.Value() != "private occurrence draft" {
+	if one.app.composer.input.Value() != "private occurrence draft" {
 		t.Fatal("occurrences consumed the composer draft")
 	}
 }

@@ -140,7 +140,7 @@ slot is now the single geometry source.
 
 ### O6. Session-settings / composer hint rows assume legacy offsets (unverified)
 
-`classifyShellRegion`'s `inputStartLine = ChatAreaHeight + chromeTopRow() +
+`classifyShellRegion`'s `inputStartLine = chat.areaHeight + chromeTopRow() +
 sessionDeckRect.H` and the input `textAreaY()` mapping were updated, but the
 composer hint / attachment chips row math (`input.Model.ShellHeight`,
 `LayoutShell`) is slot-local and was only spot-checked. If any user report

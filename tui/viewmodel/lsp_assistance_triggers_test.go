@@ -19,7 +19,7 @@ func TestLSPAdvertisedCompletionCharacters(t *testing.T) {
 			port.service.assistance = &insight.LSPAssistanceCapabilities{Completion: true, CompletionTriggers: []string{":", "@"}}
 			ed := app.EditorState.Editor
 			completionTestKey(t, app, tea.KeyPressMsg{Code: []rune(test.key)[0], Text: test.key})
-			if got := app.completionIntent != nil; got != test.want {
+			if got := app.lsp.completionIntent != nil; got != test.want {
 				t.Fatalf("advertised trigger %q: intent=%t want %t", test.key, got, test.want)
 			}
 			if !test.want {
@@ -49,7 +49,7 @@ func TestLSPAdvertisedSignatureCharacters(t *testing.T) {
 			ed := app.EditorState.Editor
 			ed.SetCursorPosition(0, len(ed.Value()))
 			completionTestKey(t, app, tea.KeyPressMsg{Code: []rune(test.key)[0], Text: test.key})
-			if got := app.signatureHelpIntent != nil; got != test.want {
+			if got := app.lsp.signatureIntent != nil; got != test.want {
 				t.Fatalf("advertised signature trigger %q: intent=%t want %t", test.key, got, test.want)
 			}
 			if !test.want {
@@ -87,7 +87,7 @@ func TestSignatureRetriggerKeepsOriginalAnswerAndUsesAdvertisedCharacter(t *test
 	}
 	for i, key := range []string{"x", ";"} {
 		completionTestKey(t, app, tea.KeyPressMsg{Code: []rune(key)[0], Text: key})
-		intent := app.signatureHelpIntent
+		intent := app.lsp.signatureIntent
 		want := insight.LSPSignatureContentChange
 		if key == ";" {
 			want = insight.LSPSignatureTriggerCharacter
@@ -116,13 +116,13 @@ func TestPendingCompletionDoesNotInheritReplacementServer(t *testing.T) {
 	app, port := completionTestApp(t, 100, 32, "unit")
 	port.service.assistance = &insight.LSPAssistanceCapabilities{Completion: true, CompletionTriggers: []string{":"}, Producer: insight.Producer{InstanceID: "old"}}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: ':', Text: ":"})
-	if app.completionIntent == nil {
+	if app.lsp.completionIntent == nil {
 		t.Fatal("no pending intent")
 	}
 	port.service.assistance.Producer.InstanceID = "new"
 	_, cmd := app.Update(struct{}{})
 	runAppCommand(t, app, cmd)
-	if app.completionIntent != nil || len(port.requests) != 0 {
+	if app.lsp.completionIntent != nil || len(port.requests) != 0 {
 		t.Fatal("old trigger reached the replacement server")
 	}
 }
@@ -146,11 +146,11 @@ func TestSignaturePendingRetriggerPreservesOriginalContext(t *testing.T) {
 	}
 	service.answer.Boundary.Source, _ = ed.CurrentInsightSource()
 	_, pending := app.Update(struct{}{}) // keep the new request unanswered while typing continues
-	if app.signatureHelp == nil || app.signatureHelp.result != nil {
+	if app.lsp.signature == nil || app.lsp.signature.result != nil {
 		t.Fatal("no unanswered retrigger")
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: 'y', Text: "y"})
-	intent := app.signatureHelpIntent
+	intent := app.lsp.signatureIntent
 	if intent == nil || !intent.trigger.IsRetrigger || string(intent.trigger.ActiveSignatureHelp) != string(original) {
 		t.Fatal("typing during the pending request forgot the original active signature", intent)
 	}
@@ -189,7 +189,7 @@ func TestAutomaticCompletionWaitsForInitializingFileCapabilities(t *testing.T) {
 			ed := app.EditorState.Editor
 			port.service.assistance = &insight.LSPAssistanceCapabilities{}
 			completionTestKey(t, app, tea.KeyPressMsg{Code: []rune(test.key)[0], Text: test.key})
-			if app.completionIntent == nil || len(port.requests) != 0 {
+			if app.lsp.completionIntent == nil || len(port.requests) != 0 {
 				t.Fatal("typing while the file server initializes lost its one pending intent")
 			}
 			source := acknowledgeCompletionEdit(t, ed, 41)
@@ -200,7 +200,7 @@ func TestAutomaticCompletionWaitsForInitializingFileCapabilities(t *testing.T) {
 			}
 			_, cmd := app.Update(struct{}{})
 			runAppCommand(t, app, cmd)
-			if app.completionIntent == nil || len(port.requests) != 0 {
+			if app.lsp.completionIntent == nil || len(port.requests) != 0 {
 				t.Fatal("source acknowledgement consumed intent before server capabilities arrived")
 			}
 			port.service.assistance = &insight.LSPAssistanceCapabilities{Completion: true, CompletionTriggers: []string{":"}, Producer: insight.Producer{InstanceID: "initialized"}}
@@ -208,7 +208,7 @@ func TestAutomaticCompletionWaitsForInitializingFileCapabilities(t *testing.T) {
 			_, cmd = app.Update(struct{}{})
 			runAppCommand(t, app, cmd)
 			if test.kind == 0 {
-				if len(port.requests) != 0 || app.completionIntent != nil || app.completion != nil {
+				if len(port.requests) != 0 || app.lsp.completionIntent != nil || app.lsp.completion != nil {
 					t.Fatal("unsupported startup punctuation was guessed into a request")
 				}
 				return

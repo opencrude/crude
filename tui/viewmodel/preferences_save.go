@@ -43,8 +43,8 @@ func (m *App) savePreferences(request settingsui.SaveMsg) tea.Cmd {
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	m.shellLog("INFO", "CONFIG", "settings_save", "scope", string(request.Scope), "fields", editPaths(request.Edits))
 	started := time.Now()
-	m.preferencesSaveGeneration++
-	run := owner.PreparePreferencesSave(request.Scope, request.Edits, m.preferencesSaveGeneration)
+	m.settings.saveGeneration++
+	run := owner.PreparePreferencesSave(request.Scope, request.Edits, m.settings.saveGeneration)
 	return func() tea.Msg {
 		return preferencesSavedMsg{target: request.Target, generation: generation, owner: owner, result: run(), started: started}
 	}
@@ -52,7 +52,7 @@ func (m *App) savePreferences(request settingsui.SaveMsg) tea.Cmd {
 
 // applyPreferencesSaveProgress shows what a running save waits for.
 func (m *App) applyPreferencesSaveProgress(message shellport.PreferencesSaveProgressMsg) {
-	if message.Owner != m.ws || message.SaveID != m.preferencesSaveGeneration || m.overlayHost == nil {
+	if message.Owner != m.ws || message.SaveID != m.settings.saveGeneration || m.overlayHost == nil {
 		return
 	}
 	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)

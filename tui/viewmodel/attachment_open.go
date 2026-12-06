@@ -55,24 +55,24 @@ func (m *App) attachmentDestination() string {
 	return m.ws.LoadAppSettings().UI.AttachmentOpenOrDefault()
 }
 
-func (m *App) cancelAttachmentOpen() {
-	if m.attachmentOpen != nil {
-		m.attachmentOpen.cancel()
-		m.attachmentOpen = nil
+func (c *composerFeature) cancelAttachmentOpen() {
+	if c.attachmentOpen != nil {
+		c.attachmentOpen.cancel()
+		c.attachmentOpen = nil
 	}
 }
 
 func (m *App) newAttachmentOpen(ref sessiondb.Reference, destination string) *attachmentOpenState {
-	m.cancelAttachmentOpen()
+	m.composer.cancelAttachmentOpen()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	state := &attachmentOpenState{session: m.ActiveSession, store: m.RefStore(), ref: ref,
 		generation: m.workspaces.switchGen.Load(), agentID: m.activeAgentTabID(), destination: destination, group: m.Win.ActiveGroup(), ctx: ctx, cancel: cancel}
-	m.attachmentOpen = state
+	m.composer.attachmentOpen = state
 	return state
 }
 
 func (m *App) ownsAttachmentOpen(state *attachmentOpenState) bool {
-	return state != nil && m.attachmentOpen == state &&
+	return state != nil && m.composer.attachmentOpen == state &&
 		state.session == m.ActiveSession && state.store == m.RefStore() &&
 		state.generation == m.workspaces.switchGen.Load() && state.agentID == m.activeAgentTabID() && !m.asyncIOStopped.Load()
 }
@@ -80,10 +80,10 @@ func (m *App) ownsAttachmentOpen(state *attachmentOpenState) bool {
 func (m *App) openHistoricalAttachment(key string) tea.Cmd {
 	id, rawIndex, ok := strings.Cut(key, ":")
 	index, err := strconv.Atoi(rawIndex)
-	if !ok || err != nil || index < 0 || m.Prompts == nil {
+	if !ok || err != nil || index < 0 || m.composer.history == nil {
 		return nil
 	}
-	for _, entry := range m.Prompts.Entries() {
+	for _, entry := range m.composer.history.Entries() {
 		if entry.ID != id || index >= len(entry.Attachments) {
 			continue
 		}
@@ -153,7 +153,7 @@ func (m *App) openReferenceIn(ref sessiondb.Reference, readOnly bool, destinatio
 				return attachmentPreparedMsg{owner: state, ref: file, err: err}
 			})
 		}
-		m.cancelAttachmentOpen()
+		m.composer.cancelAttachmentOpen()
 		return m.beginReferencePreview(ref)
 	}
 	state := m.newAttachmentOpen(ref, destination)
@@ -275,7 +275,7 @@ func (m *App) applyAttachmentOpened(msg attachmentOpenedMsg) {
 	if !m.ownsAttachmentOpen(msg.owner) {
 		return
 	}
-	m.cancelAttachmentOpen()
+	m.composer.cancelAttachmentOpen()
 	if m.Feedback == nil {
 		return
 	}

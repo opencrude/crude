@@ -351,7 +351,7 @@ func TestGitUserPushHasNoDeadlineAndStopCancelsIt(t *testing.T) {
 	app := gitSyncApp(t, newGitRepoFixture(t))
 	service := &heldGitPush{GitService: app.ws.Git(), entered: make(chan context.Context, 1)}
 	app.ws = &preparationPort{Workspace: app.ws, service: service}
-	t.Cleanup(app.cancelGitRemote)
+	t.Cleanup(app.git.cancelRemote)
 	pumpGit(t, app, app.openGitPanel(gitpanel.ModeChanges))
 	cmd, handled := app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionPush})
 	if !handled || cmd == nil {
@@ -386,7 +386,7 @@ func TestGitUserPushHasNoDeadlineAndStopCancelsIt(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the Push command did not stop")
 	}
-	if app.git.panel.RemoteBusy() != "" || app.git.panel.RemoteError() != "" || app.operationIssue != nil {
+	if app.git.panel.RemoteBusy() != "" || app.git.panel.RemoteError() != "" || app.issues.owner != nil {
 		t.Fatal("a stopped push left the panel busy or was reported as a failure")
 	}
 }

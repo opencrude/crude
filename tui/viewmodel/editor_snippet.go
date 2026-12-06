@@ -99,7 +99,7 @@ func (m *App) syncEditorSnippet() {
 	if s.choice != nil && popup == s.choice.window {
 		owns = true
 	}
-	if popup != nil && m.completion != nil && m.completion.editor == s.editor && m.overlayHost != nil &&
+	if popup != nil && m.lsp.completion != nil && m.lsp.completion.editor == s.editor && m.overlayHost != nil &&
 		popup == m.overlayHost.Window(ui.OverlayCompletion) {
 		owns = true // the suggestion list of this field
 	}

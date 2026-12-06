@@ -34,8 +34,8 @@ func TestStartupFocus_LauncherOwnsEnterAndHints(t *testing.T) {
 
 	app := newFullTestApp(t)
 	app.width, app.height = 100, 30
-	app.ChatAreaHeight = 20
-	app.BufferMgr = editor.NewBufferManager()
+	app.chat.areaHeight = 20
+	app.editor.buffers = editor.NewBufferManager()
 	app.EditorState = NewEditorState()
 	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
@@ -51,7 +51,7 @@ func TestStartupFocus_LauncherOwnsEnterAndHints(t *testing.T) {
 	model := filetree.NewFileTreeModel(dir)
 	app.Tree = NewTreeState(model, 28)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.paintShellFrame()
 
 	if !app.launcherHostVisible() {

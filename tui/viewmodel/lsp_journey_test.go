@@ -53,17 +53,17 @@ func TestLSPCompletionReplacesPrefixAndRejectsLateOwners(t *testing.T) {
 	ed.SetCursorPosition(0, 6)
 	port.set.Entries = []insight.LSPCompletionEntry{{ID: "original-println", Insertion: insight.CompletionItem{Label: "Println", InsertText: "Println"}}}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
-	if app.completion == nil || app.completion.screen == nil {
+	if app.lsp.completion == nil || app.lsp.completion.screen == nil {
 		t.Fatal("completion did not render")
 	}
-	old := app.completion
+	old := app.lsp.completion
 	response := completionResultMsg{owner: old, set: *old.set}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if ed.Value() != "fmt.Println" {
 		t.Fatalf("completion duplicated typed prefix: %q", ed.Value())
 	}
 	app.Update(response)
-	if app.completion != nil {
+	if app.lsp.completion != nil {
 		t.Fatal("retired result reopened completion after acceptance")
 	}
 	foreign := *old
@@ -71,7 +71,7 @@ func TestLSPCompletionReplacesPrefixAndRejectsLateOwners(t *testing.T) {
 	t.Cleanup(foreign.editor.Close)
 	response.owner = &foreign
 	app.Update(response)
-	if app.completion != nil {
+	if app.lsp.completion != nil {
 		t.Fatal("foreign editor accepted result")
 	}
 }
@@ -80,7 +80,7 @@ func TestLSPDefinitionNavigatesUTF16AfterTabAndEmoji(t *testing.T) {
 	one := f.shells[0]
 	f.key(t, tea.KeyPressMsg{Code: '.', Mod: tea.ModAlt})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.EditorState.Editor.FilePath() == f.engine.target && one.app.navigation == nil
+		return one.app.EditorState.Editor.FilePath() == f.engine.target && one.app.lsp.navigation == nil
 	})
 	ed := one.app.EditorState.Editor
 	if ed.CursorCol() != 6 || ed.CursorLine() != 0 || ed.HasSelection() || ed.Value() != "\t😀name\n" {

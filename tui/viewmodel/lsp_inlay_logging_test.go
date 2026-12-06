@@ -41,7 +41,7 @@ func TestInlayFailureDoesNotBlockUpdateOnLogger(t *testing.T) {
 	defer unblock()
 	app.ws = &inlayLoggingPort{retryInlayPort: port, logger: logger}
 	app.openInlayInspectorCmd()
-	reader := app.inlayInspector
+	reader := app.lsp.inlayInspector
 	if reader == nil || reader.request == nil {
 		t.Fatal("reader not opened")
 	}

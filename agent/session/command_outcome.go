@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync/atomic"
 
 	"crude/agent/collaboration"
 	"crude/agent/tools"
@@ -31,7 +30,7 @@ func (s *Session) publishCommandOutcome(manager *commandrun.Manager, agentID str
 	if info.Status == commandrun.AsyncRunning || info.Status == commandrun.AsyncKilled && !info.TimedOut && !info.Uncertain {
 		return
 	}
-	if atomic.LoadInt32(&s.closing) != 0 {
+	if s.closing.Load() != 0 {
 		return
 	}
 	store := s.CollaborationStore()

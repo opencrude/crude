@@ -22,7 +22,7 @@ func TestActivityStripShowsUploadThenOwningThinkingInsteadOfPrompt(t *testing.T)
 		app.AddOrchestrator("first")
 		app.ws.AgentMgr().Node("first").State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "check grep without echoing my prompt"})
 		app.paintShellFrame()
-		activityY := app.chatRect.Y + app.chatRect.H - 1
+		activityY := app.chat.rect.Y + app.chat.rect.H - 1
 
 		app.handleAgentEvent(AgentEventMsg{AgentID: "first", Type: "phase", Data: map[string]any{
 			"name": "preparing", "request_id": "request-1", "progress": 42,
@@ -72,14 +72,14 @@ func TestStoppedAgentPlanStripPaintRemainsStatic(t *testing.T) {
 			p := &activity.Plan{ID: "plan", Status: "active", Total: 3, Objective: "Refine the activity strip without losing the retained plan",
 				Current: []activity.Step{{Number: 1, Status: "in_progress", Text: "Smooth the light sweep"}},
 				Next:    &activity.Step{Number: 2, Text: "Check the stopped plan and goal presentation"}}
-			host := ui.NewHost(app.Theme, app.chatScreen)
+			host := ui.NewHost(app.Theme, app.chat.screen)
 			host.Resize(width, 3)
 			paint := func(frame int) []cell.Cell {
 				// Plan is the immutable backend projection; lifecycle comes from the
 				// real cancellation path and is independent of the plan's status.
 				view := app.ws.AgentActivity("agent")
 				view.Plan = p
-				app.chatScreen.SetActivity(view, frame)
+				app.chat.screen.SetActivity(view, frame)
 				host.RefreshLayout()
 				buf := surface.NewCellBuffer(width, 3)
 				host.Paint(buf)
@@ -135,7 +135,7 @@ func TestActivityStripDoesNotCompactRawOrUnclassifiedThinking(t *testing.T) {
 		Text: "**Clarifying hidden file behavior**", Kind: reasoning.Raw,
 	}})
 	app.paintShellFrame()
-	y := app.chatRect.Y + app.chatRect.H - 1
+	y := app.chat.rect.Y + app.chat.rect.H - 1
 	if line := shellBufferRow(app, y); strings.Contains(line, "Clarifying hidden file behavior") {
 		t.Fatalf("background agent leaked into selected strip: %q", line)
 	}
@@ -169,36 +169,36 @@ func TestAgentActivityStripHasStableGeometryAndPaintOnlyTide(t *testing.T) {
 	app.SpinFrame = 0
 	app.paintShellFrame()
 	renderer := app.activeMessageList()
-	before := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW)
-	y := app.chatRect.Y + app.chatRect.H - 1
+	before := renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW)
+	y := app.chat.rect.Y + app.chat.rect.H - 1
 	line := shellBufferRow(app, y)
 	if !strings.Contains(line, "Inspecting the actual state") || strings.Contains(line, "Turn 3") {
 		t.Fatalf("strip=%q", line)
 	}
 	var colors []cell.Color
-	for x := app.chatRect.X; x < app.width; x++ {
+	for x := app.chat.rect.X; x < app.width; x++ {
 		colors = append(colors, app.mainSurf.Buffer().Get(x, y).FG)
 	}
 	app.SpinFrame = 700
 	app.paintShellFrame()
-	after := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW)
+	after := renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW)
 	if after.Generation != before.Generation || shellBufferRow(app, y) != line {
 		t.Fatal("paint-only animation changed transcript or text geometry")
 	}
 	changed := false
-	for x := app.chatRect.X; x < app.width; x++ {
-		changed = changed || colors[x-app.chatRect.X] != app.mainSurf.Buffer().Get(x, y).FG
+	for x := app.chat.rect.X; x < app.width; x++ {
+		changed = changed || colors[x-app.chat.rect.X] != app.mainSurf.Buffer().Get(x, y).FG
 	}
 	if !changed {
 		t.Fatal("light tide did not change painted ink")
 	}
-	viewport := app.chatScreen.ScrollModel().Viewport()
+	viewport := app.chat.screen.ScrollModel().Viewport()
 	for _, phase := range []statuscenter.AgentPhase{statuscenter.AgentTool, statuscenter.AgentWaiting, statuscenter.AgentCancelled, statuscenter.AgentIdle} {
 		status.Phase, status.Detail = phase, string(phase)
 		wsOf(app).Status.SetAgent(status)
 		state.Running = phase != statuscenter.AgentCancelled && phase != statuscenter.AgentIdle
 		app.paintShellFrame()
-		if app.chatScreen.ScrollModel().Viewport() != viewport || renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).ContentHeight != before.ContentHeight {
+		if app.chat.screen.ScrollModel().Viewport() != viewport || renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW).ContentHeight != before.ContentHeight {
 			t.Fatalf("phase %s moved the page", phase)
 		}
 		label := string(phase)

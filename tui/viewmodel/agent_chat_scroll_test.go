@@ -53,10 +53,10 @@ func switchToAgentTab(app *App, agentID string) {
 }
 
 func renderAgentChat(app *App) {
-	if app.ChatAreaHeight == 0 {
-		app.ChatAreaHeight = app.height - 8
+	if app.chat.areaHeight == 0 {
+		app.chat.areaHeight = app.height - 8
 	}
-	app.chatRect = ui.Rect{X: 0, Y: 2, W: app.width, H: app.ChatAreaHeight}
+	app.chat.rect = ui.Rect{X: 0, Y: 2, W: app.width, H: app.chat.areaHeight}
 	app.configureChatScreen()
 }
 
@@ -69,7 +69,7 @@ func TestAgentChatScrollSwitchSaveRestore(t *testing.T) {
 
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	scroll := app.chatScreen.ScrollModel()
+	scroll := app.chat.screen.ScrollModel()
 	scroll.SetAutoScroll(false)
 	scroll.ScrollTo(4)
 	wantAOff := scroll.Offset()
@@ -77,7 +77,7 @@ func TestAgentChatScrollSwitchSaveRestore(t *testing.T) {
 
 	switchToAgentTab(app, "agent-b")
 	renderAgentChat(app)
-	scroll = app.chatScreen.ScrollModel()
+	scroll = app.chat.screen.ScrollModel()
 	if !scroll.AutoScroll() {
 		t.Fatal("new agent B should default to armed auto-scroll")
 	}
@@ -91,7 +91,7 @@ func TestAgentChatScrollSwitchSaveRestore(t *testing.T) {
 
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	scroll = app.chatScreen.ScrollModel()
+	scroll = app.chat.screen.ScrollModel()
 	if scroll.AutoScroll() != wantAAuto {
 		t.Fatalf("restored A auto=%v want %v", scroll.AutoScroll(), wantAAuto)
 	}
@@ -101,7 +101,7 @@ func TestAgentChatScrollSwitchSaveRestore(t *testing.T) {
 
 	switchToAgentTab(app, "agent-b")
 	renderAgentChat(app)
-	scroll = app.chatScreen.ScrollModel()
+	scroll = app.chat.screen.ScrollModel()
 	if scroll.Offset() != wantBOff {
 		t.Fatalf("restored B offset=%d want %d", scroll.Offset(), wantBOff)
 	}
@@ -116,7 +116,7 @@ func TestAgentChatScrollStreamingDoesNotAlterSavedSnapshot(t *testing.T) {
 
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	scroll := app.chatScreen.ScrollModel()
+	scroll := app.chat.screen.ScrollModel()
 	scroll.SetAutoScroll(false)
 	scroll.ScrollTo(3)
 
@@ -139,7 +139,7 @@ func TestAgentChatScrollStreamingDoesNotAlterSavedSnapshot(t *testing.T) {
 
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	scroll = app.chatScreen.ScrollModel()
+	scroll = app.chat.screen.ScrollModel()
 	if scroll.AutoScroll() || scroll.Offset() != 3 {
 		t.Fatalf("streaming B changed A scroll: auto=%v offset=%d", scroll.AutoScroll(), scroll.Offset())
 	}
@@ -152,8 +152,8 @@ func TestAgentChatScrollCloseClearsSnapshot(t *testing.T) {
 	fillAgentChat(app, "agent-a", 8, "A")
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	app.chatScreen.ScrollModel().SetAutoScroll(false)
-	app.chatScreen.ScrollModel().ScrollTo(2)
+	app.chat.screen.ScrollModel().SetAutoScroll(false)
+	app.chat.screen.ScrollModel().ScrollTo(2)
 
 	addOrchestrator(app, "agent-b")
 	switchToAgentTab(app, "agent-b")
@@ -161,13 +161,13 @@ func TestAgentChatScrollCloseClearsSnapshot(t *testing.T) {
 
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	if scroll := app.chatScreen.ScrollModel(); scroll.AutoScroll() || scroll.Offset() != 2 {
+	if scroll := app.chat.screen.ScrollModel(); scroll.AutoScroll() || scroll.Offset() != 2 {
 		t.Fatal("agent A lost retained scroll before close")
 	}
 	app.cleanupAgent("agent-a")
 	app.AddOrchestrator("agent-a")
 	renderAgentChat(app)
-	if scroll := app.chatScreen.ScrollModel(); !scroll.AutoScroll() || scroll.Offset() != 0 {
+	if scroll := app.chat.screen.ScrollModel(); !scroll.AutoScroll() || scroll.Offset() != 0 {
 		t.Fatal("replacement agent inherited closed agent's scroll")
 	}
 	app.cleanupAgent("agent-a")
@@ -182,14 +182,14 @@ func TestAgentChatScrollZeroMessageNewAgentDefaults(t *testing.T) {
 	fillAgentChat(app, "agent-a", 8, "A")
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	app.chatScreen.ScrollModel().SetAutoScroll(false)
-	app.chatScreen.ScrollModel().ScrollTo(2)
+	app.chat.screen.ScrollModel().SetAutoScroll(false)
+	app.chat.screen.ScrollModel().ScrollTo(2)
 
 	addOrchestrator(app, "agent-empty")
 	switchToAgentTab(app, "agent-empty")
 	renderAgentChat(app)
 
-	scroll := app.chatScreen.ScrollModel()
+	scroll := app.chat.screen.ScrollModel()
 	if !scroll.AutoScroll() {
 		t.Fatal("zero-message new agent should default to armed auto-scroll")
 	}
@@ -205,7 +205,7 @@ func TestAgentChatScrollContentShrinkClampsRestore(t *testing.T) {
 
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	scroll := app.chatScreen.ScrollModel()
+	scroll := app.chat.screen.ScrollModel()
 	scroll.SetAutoScroll(false)
 	scroll.ScrollTo(50)
 	addOrchestrator(app, "agent-b")
@@ -223,7 +223,7 @@ func TestAgentChatScrollContentShrinkClampsRestore(t *testing.T) {
 
 	switchToAgentTab(app, "agent-a")
 	renderAgentChat(app)
-	scroll = app.chatScreen.ScrollModel()
+	scroll = app.chat.screen.ScrollModel()
 
 	if scroll.Offset() > scroll.MaxOffset() {
 		t.Fatalf("restored offset %d exceeds max %d after shrink", scroll.Offset(), scroll.MaxOffset())

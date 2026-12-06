@@ -46,7 +46,7 @@ func argumentFieldJourney(t *testing.T, entries ...insight.LSPCompletionEntry) (
 	if ed.Value() != "print(value)" || !ed.SnippetActive() || ed.SelectedText() != "value" {
 		t.Fatalf("fixture did not accept the function suggestion: %q selected=%q", ed.Value(), ed.SelectedText())
 	}
-	if app.signatureHelpIntent == nil {
+	if app.lsp.signatureIntent == nil {
 		t.Fatal("accepting a suggestion that opens an argument list did not ask for parameter information")
 	}
 	acknowledgeCompletionEdit(t, ed, 42)
@@ -54,7 +54,7 @@ func argumentFieldJourney(t *testing.T, entries ...insight.LSPCompletionEntry) (
 	if ed.Value() != "print(n)" || !ed.SnippetActive() {
 		t.Fatalf("typing did not replace the argument default: %q", ed.Value())
 	}
-	if app.completionIntent == nil {
+	if app.lsp.completionIntent == nil {
 		t.Fatal("typing inside the argument list asked for no suggestions")
 	}
 	source := acknowledgeCompletionEdit(t, ed, 43)
@@ -62,7 +62,7 @@ func argumentFieldJourney(t *testing.T, entries ...insight.LSPCompletionEntry) (
 	_, cmd := app.Update(struct{}{})
 	runAppCommand(t, app, cmd)
 	app.View()
-	if app.completion == nil || !app.completion.shown {
+	if app.lsp.completion == nil || !app.lsp.completion.shown {
 		t.Fatal("no suggestions were shown inside the argument list")
 	}
 	if !ed.SnippetActive() {
@@ -85,7 +85,7 @@ func TestSuggestionsWorkInsideAnAcceptedArgumentList(t *testing.T) {
 		t.Fatalf("the obvious suggestion is not shown inline in the field: %q %v", ghost, ok)
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyTab})
-	if ed.Value() != "print(name)" || app.completion != nil {
+	if ed.Value() != "print(name)" || app.lsp.completion != nil {
 		t.Fatalf("Tab did not accept the inline suggestion: %q", ed.Value())
 	}
 	if !ed.SnippetActive() {
@@ -103,14 +103,14 @@ func TestTabPrefersAChosenRowThenTheNextField(t *testing.T) {
 	entries := []insight.LSPCompletionEntry{argumentEntry("name", "name", "a"), argumentEntry("number", "number", "b")}
 	t.Run("no choice", func(t *testing.T) {
 		app, ed := argumentFieldJourney(t, entries...)
-		if app.completion.screen == nil || !app.overlayHost.IsOpen(ui.OverlayCompletion) {
+		if app.lsp.completion.screen == nil || !app.overlayHost.IsOpen(ui.OverlayCompletion) {
 			t.Fatal("two choices need the list")
 		}
-		if _, _, inline := ed.GhostText(); inline || app.completion.screen.SelectedID() != "" {
+		if _, _, inline := ed.GhostText(); inline || app.lsp.completion.screen.SelectedID() != "" {
 			t.Fatal("a suggestion was chosen for the user")
 		}
 		completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyTab})
-		if ed.Value() != "print(n)" || ed.SnippetActive() || ed.CursorCol() != len("print(n)") || app.completion != nil {
+		if ed.Value() != "print(n)" || ed.SnippetActive() || ed.CursorCol() != len("print(n)") || app.lsp.completion != nil {
 			t.Fatalf("Tab without a choice did not move to the next field: %q active=%t col=%d", ed.Value(), ed.SnippetActive(), ed.CursorCol())
 		}
 	})
@@ -119,7 +119,7 @@ func TestTabPrefersAChosenRowThenTheNextField(t *testing.T) {
 		completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyDown})
 		completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyDown})
 		completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
-		if ed.Value() != "print(number)" || app.completion != nil {
+		if ed.Value() != "print(number)" || app.lsp.completion != nil {
 			t.Fatalf("Enter did not accept the chosen row: %q", ed.Value())
 		}
 		if !ed.SnippetActive() {

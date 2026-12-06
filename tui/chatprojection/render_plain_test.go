@@ -1,6 +1,7 @@
 package chatprojection
 
 import (
+	"strings"
 	"testing"
 
 	"crude/tui/rendering"
@@ -19,4 +20,20 @@ func TestPlainAlphabeticBodyAvoidsMarkdownWithoutChangingRichMarkup(test *testin
 			test.Fatalf("rich semantics skipped for %q", text)
 		}
 	}
+}
+
+func renderMarkdown(content string, mdRenderer *rendering.MarkdownRenderer) (string, bool) {
+	if mdRenderer == nil {
+		return "", false
+	}
+	content = presentPlan(content, true)
+	if plainMarkdown(content) {
+		return "", false
+	}
+	r, err := mdRenderer.Render(content)
+	if err != nil {
+		return "", false
+	}
+	r = strings.TrimPrefix(r, "\n")
+	return strings.TrimRight(r, "\n"), true
 }

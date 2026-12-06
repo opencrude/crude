@@ -46,9 +46,9 @@ func TestConnectedGitTopicFaultStaysInlineAndClears(t *testing.T) {
 		return bufferPlain(app.mainSurf.Buffer())
 	}
 	remoteJourneyUntil(t, shells, func() bool {
-		return app.operationIssue != nil || strings.Contains(paint(), warning)
+		return app.issues.owner != nil || strings.Contains(paint(), warning)
 	})
-	if app.operationIssue != nil || len(app.pendingOperationIssues) != 0 {
+	if app.issues.owner != nil || len(app.issues.pending) != 0 {
 		t.Fatal("a background Git topic failure opened an operation dialog")
 	}
 	_, after, _ := strings.Cut(paint(), warning)
@@ -65,7 +65,7 @@ func TestConnectedGitTopicFaultStaysInlineAndClears(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool {
 		return len(app.git.panel.Snapshot().Changes) == 0 && !strings.Contains(paint(), warning)
 	})
-	if app.operationIssue != nil || app.git.panel.Message() != "Keep my draft" {
+	if app.issues.owner != nil || app.git.panel.Message() != "Keep my draft" {
 		t.Fatal("a successful Git topic refresh changed the dialog or draft")
 	}
 }

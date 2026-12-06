@@ -192,8 +192,8 @@ func newNavigationConnectedFixtureTarget(t *testing.T, answer, targetText, targe
 	})
 	a.SetCursorPosition(2, 4)
 	b.SetCursorPosition(0, 7)
-	one.app.Input.SetInput("private navigation first draft")
-	two.app.Input.SetInput("private navigation second draft")
+	one.app.composer.input.SetInput("private navigation first draft")
+	two.app.composer.input.SetInput("private navigation second draft")
 	one.app.setFocusEditor()
 	two.app.setFocusEditor()
 	return f
@@ -223,16 +223,16 @@ func (f navigationConnectedFixture) open(t *testing.T, key tea.KeyPressMsg) *nav
 	f.key(t, key)
 	one := f.shells[0]
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.navigation != nil && one.app.navigation.shown
+		return one.app.lsp.navigation != nil && one.app.lsp.navigation.shown
 	})
-	return one.app.navigation
+	return one.app.lsp.navigation
 }
 
 // listed checks that the places are listed in plain words, with no debug text.
 func (f navigationConnectedFixture) listed(t *testing.T) {
 	t.Helper()
 	paint := navigationConnectedPaint(f.shells[0].app)
-	if !f.shells[0].app.navigation.screen.InList() ||
+	if !f.shells[0].app.lsp.navigation.screen.InList() ||
 		!strings.Contains(paint, ".go:") && !strings.Contains(paint, ".rs:") {
 		t.Fatalf("the places are not listed:\n%s", paint)
 	}
@@ -247,7 +247,7 @@ func (f navigationConnectedFixture) listed(t *testing.T) {
 func (f navigationConnectedFixture) choose(t *testing.T) {
 	t.Helper()
 	f.key(t, tea.KeyPressMsg{Code: tea.KeyEnter})
-	remoteJourneyUntil(t, f.shells, func() bool { return f.shells[0].app.navigation == nil })
+	remoteJourneyUntil(t, f.shells, func() bool { return f.shells[0].app.lsp.navigation == nil })
 }
 
 func TestConnectedNavigationFourKeysAndCodeContextActions(t *testing.T) {
@@ -281,7 +281,7 @@ func TestConnectedNavigationFourKeysAndCodeContextActions(t *testing.T) {
 					if !found {
 						t.Fatalf("Code context menu omitted %q", entry.label)
 					}
-					remoteJourneyUntil(t, f.shells, func() bool { return one.app.navigation != nil && one.app.navigation.shown })
+					remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.navigation != nil && one.app.lsp.navigation.shown })
 				} else {
 					f.open(t, tea.KeyPressMsg{Code: entry.code, Mod: tea.ModAlt})
 				}
@@ -315,7 +315,7 @@ func TestConnectedReferencesEscClosesAndEnterOnSecondRowGoesToCode(t *testing.T)
 		f.key(t, tea.KeyPressMsg{Code: tea.KeyDown})
 		f.listed(t)
 		f.key(t, tea.KeyPressMsg{Code: tea.KeyEsc}) // Esc closes and opens nothing.
-		if one.app.navigation != nil || one.app.EditorState.Tabs[f.engine.target] != nil || f.main.CursorCol() != 4 {
+		if one.app.lsp.navigation != nil || one.app.EditorState.Tabs[f.engine.target] != nil || f.main.CursorCol() != 4 {
 			t.Fatal("Esc opened a target or left the list open")
 		}
 	}
@@ -329,10 +329,10 @@ func TestConnectedReferencesEscClosesAndEnterOnSecondRowGoesToCode(t *testing.T)
 		t.Fatalf("explicit second row did not land once in UTF16 source: %s %d:%d %q", dest.FilePath(), dest.CursorLine(), dest.CursorCol(), dest.Value())
 	}
 	if two.app.EditorState.Editor != f.peer || f.peer.CursorLine() != 0 || f.peer.CursorCol() != 7 ||
-		two.app.focusTarget() != FocusEditor || two.app.navigation != nil || f.main.CursorLine() != 2 || f.main.CursorCol() != 4 {
+		two.app.focusTarget() != FocusEditor || two.app.lsp.navigation != nil || f.main.CursorLine() != 2 || f.main.CursorCol() != 4 {
 		t.Fatal("navigation changed the other shell's private focus/cursor or the original source caret")
 	}
-	if one.app.Input.Value() != "private navigation first draft" || two.app.Input.Value() != "private navigation second draft" {
+	if one.app.composer.input.Value() != "private navigation first draft" || two.app.composer.input.Value() != "private navigation second draft" {
 		t.Fatal("navigation consumed a private composer draft")
 	}
 	if paint := navigationConnectedPaint(one.app); !strings.Contains(paint, "name") {
@@ -412,7 +412,7 @@ func TestConnectedNavigationDuringRestartLanguageServers(t *testing.T) {
 		t.Fatal("Restart Language Servers removed Find references from the Code menu")
 	}
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: ';', Mod: tea.ModAlt})
-	if cmd == nil || one.app.navigation == nil {
+	if cmd == nil || one.app.lsp.navigation == nil {
 		t.Fatal("Find references during restart was refused instead of waiting")
 	}
 	close(start)
@@ -428,7 +428,7 @@ func TestConnectedNavigationDuringRestartLanguageServers(t *testing.T) {
 	_, delivered := one.app.Update(answer)
 	runAppCommand(t, one.app, delivered)
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.navigation != nil && one.app.navigation.shown
+		return one.app.lsp.navigation != nil && one.app.lsp.navigation.shown
 	})
 	f.key(t, tea.KeyPressMsg{Code: tea.KeyDown})
 	f.choose(t)
@@ -451,7 +451,7 @@ func TestConnectedNavigationExternalListDoesNotReadUntilChosen(t *testing.T) {
 		t.Fatalf("the list did not say the file is outside the project:\n%s", paint)
 	}
 	f.key(t, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if one.app.navigation != nil || one.app.EditorState.Tabs[f.engine.external] != nil {
+	if one.app.lsp.navigation != nil || one.app.EditorState.Tabs[f.engine.external] != nil {
 		t.Fatal("Esc opened the external file or left the list open")
 	}
 	// No source existed when listed. Choosing the row must observe the
@@ -531,7 +531,7 @@ func TestConnectedNavigationControlOpenAwaitsActualLanding(t *testing.T) {
 	f.key(t, tea.KeyPressMsg{Code: tea.KeyDown})
 	opened := journeySettingsControl(t, f.runtime, f.shells, one, "navigation/list", ui.ControlOperation{Verb: "activate", ItemID: "1"})
 	ed := one.app.EditorState.Editor
-	if opened.State != control.Applied || len(opened.ResourceIDs) != 2 || one.app.navigation != nil ||
+	if opened.State != control.Applied || len(opened.ResourceIDs) != 2 || one.app.lsp.navigation != nil ||
 		ed.FilePath() != f.engine.target || ed.CursorCol() != 6 || ed.HasSelection() {
 		t.Fatalf("Open acknowledged an action message rather than the actual selected document landing: %+v, %s %d", opened, ed.FilePath(), ed.CursorCol())
 	}
@@ -758,7 +758,7 @@ func TestConnectedNavigationLandingTracksSourceProducerNotDestinationReadiness(t
 			paint := navigationConnectedPaint(one.app)
 			if stopSource {
 				if result.result.State != control.Failed || result.result.Fault == nil || result.result.Fault.Code != control.Stale ||
-					one.app.navigation != nil || one.app.EditorState.Tabs[f.engine.target] != nil ||
+					one.app.lsp.navigation != nil || one.app.EditorState.Tabs[f.engine.target] != nil ||
 					one.app.EditorState.Editor != f.main || f.main.CursorLine() != 2 || f.main.CursorCol() != 4 ||
 					!strings.Contains(paint, "var old = 1") {
 					t.Fatalf("stopped source producer installed a destination or disturbed the original view: %+v", result.result)
@@ -766,13 +766,13 @@ func TestConnectedNavigationLandingTracksSourceProducerNotDestinationReadiness(t
 			} else {
 				ed := one.app.EditorState.Editor
 				if result.result.State != control.Applied || len(result.result.ResourceIDs) != 2 ||
-					one.app.navigation != nil || ed == f.main || ed.FilePath() != f.engine.target ||
+					one.app.lsp.navigation != nil || ed == f.main || ed.FilePath() != f.engine.target ||
 					ed.Value() != "\t😀name\r\n" || ed.CursorCol() != 6 || ed.HasSelection() ||
 					!strings.Contains(paint, "name") {
 					t.Fatalf("starting destination server prevented the verified target from landing: %+v", result.result)
 				}
 			}
-			if one.app.Input.Value() != "private navigation first draft" {
+			if one.app.composer.input.Value() != "private navigation first draft" {
 				t.Fatal("navigation consumed the private composer draft")
 			}
 		})
@@ -809,7 +809,7 @@ func TestConnectedNavigationNullEmptyUnsupportedAndErrorRemainDistinct(t *testin
 				t.Fatalf("negative provider result shows debug text:\n%s", paint)
 			}
 			f.key(t, tea.KeyPressMsg{Code: tea.KeyEsc})
-			if one.app.navigation != nil {
+			if one.app.lsp.navigation != nil {
 				t.Fatal("negative-result Close did not retire its exact invocation")
 			}
 		})
@@ -821,7 +821,7 @@ func TestConnectedNavigationNullEmptyUnsupportedAndErrorRemainDistinct(t *testin
 func (f navigationConnectedFixture) captureResult(t *testing.T, holdReplica ...*[]tea.Msg) navigationResultMsg {
 	t.Helper()
 	_, cmd := f.shells[0].app.Update(tea.KeyPressMsg{Code: ';', Mod: tea.ModAlt})
-	if cmd == nil || f.shells[0].app.navigation == nil {
+	if cmd == nil || f.shells[0].app.lsp.navigation == nil {
 		t.Fatal("actual reference key did not launch a qualified command")
 	}
 	msg := captureNavigationCommand[navigationResultMsg](t, f.shells[0], cmd, holdReplica...)
@@ -952,7 +952,7 @@ func TestConnectedNavigationLateResultAndPaneOpenCannotStealRetiredSource(t *tes
 					runAppCommand(t, one.app, cmd)
 				}
 				if one.app.EditorState.Editor != current || current.CursorLine() != beforeLine || current.CursorCol() != beforeCol ||
-					current.Value() != beforeText || one.app.EditorState.Tabs[f.engine.target] != nil || one.app.navigation != nil {
+					current.Value() != beforeText || one.app.EditorState.Tabs[f.engine.target] != nil || one.app.lsp.navigation != nil {
 					t.Fatal("late carrier opened a tab, moved source, or revived retired navigation")
 				}
 				if reason == "focus" && one.app.focusTarget() == FocusEditor || reason == "dock" && !one.app.termDockOwnsKeys() {
@@ -971,7 +971,7 @@ func TestConnectedNavigationFreshInvocationRejectsOldIdenticalSourceReply(t *tes
 	one := f.shells[0]
 	_, cmd := one.app.Update(old)
 	runAppCommand(t, one.app, cmd)
-	if one.app.navigation != current || current == old.owner || !current.screen.InList() ||
+	if one.app.lsp.navigation != current || current == old.owner || !current.screen.InList() ||
 		one.app.EditorState.Editor != f.main || one.app.EditorState.Tabs[f.engine.target] != nil {
 		t.Fatal("a late identical-source result acquired a fresh private invocation")
 	}
@@ -985,7 +985,7 @@ func TestConnectedNavigationWaitsForPendingSourceButPermitsAcknowledgedDirtySour
 	f.engine.mu.Lock()
 	calls := len(f.engine.navigationCalls)
 	f.engine.mu.Unlock()
-	if calls != 0 || one.app.navigation != nil {
+	if calls != 0 || one.app.lsp.navigation != nil {
 		t.Fatal("pending optimistic text reached the provider")
 	}
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
@@ -1112,7 +1112,7 @@ func TestConnectedNavigationOriginalContextPublicationBarrierIncludesNull(t *tes
 	_, deferredCmd := one.app.Update(result)
 	// Do not pump queued publications until after asserting the rendered result.
 	paint := navigationConnectedPaint(one.app)
-	if one.app.navigation == nil || one.app.navigation.shown || strings.Contains(paint, "No references found.") ||
+	if one.app.lsp.navigation == nil || one.app.lsp.navigation.shown || strings.Contains(paint, "No references found.") ||
 		!strings.Contains(paint, "Searching") {
 		t.Fatalf("null evidence became visible before its original context publication:\n%s", paint)
 	}
@@ -1122,11 +1122,11 @@ func TestConnectedNavigationOriginalContextPublicationBarrierIncludesNull(t *tes
 	}
 	runAppCommand(t, one.app, deferredCmd)
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.navigation != nil && one.app.navigation.shown &&
+		return one.app.lsp.navigation != nil && one.app.lsp.navigation.shown &&
 			strings.Contains(navigationConnectedPaint(one.app), "No references found.")
 	})
 	one.app.ws.LSPMgr().NotifyWatchedFilesChanged(t.Context(), filepath.Join(one.app.ws.RootPath(), "go.mod"), 2)
-	remoteJourneyUntil(t, f.shells, func() bool { return one.app.navigation == nil })
+	remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.navigation == nil })
 	if strings.Contains(navigationConnectedPaint(one.app), "No references found.") {
 		t.Fatal("negative evidence outlived the exact context in which it was observed")
 	}

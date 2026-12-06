@@ -27,27 +27,27 @@ func reversedCells(app *App, r ui.Rect) int {
 
 func TestComposerAndQuestionCaretFollowInputOwnerAndTerminalFocus(t *testing.T) {
 	app, prompt := questionDockJourneyApp(t)
-	draft := app.Input.Value()
+	draft := app.composer.input.Value()
 	questionDockClickInput(t, app, prompt)
 	app.SpinFrame = 0
-	app.Input.SetSpinFrame(0)
+	app.composer.input.SetSpinFrame(0)
 	questionDockPaint(app)
-	if reversedCells(app, app.inputRect) != 0 || reversedCells(app, app.sessions.deckRect) == 0 {
+	if reversedCells(app, app.composer.rect) != 0 || reversedCells(app, app.sessions.deckRect) == 0 {
 		t.Fatal("question owns input but composer also paints a caret, or question has none")
 	}
-	questionDockClickText(t, app, app.inputRect, "private composer draft")
+	questionDockClickText(t, app, app.composer.rect, "private composer draft")
 	questionDockPaint(app)
-	if reversedCells(app, app.inputRect) == 0 || reversedCells(app, app.sessions.deckRect) != 0 {
+	if reversedCells(app, app.composer.rect) == 0 || reversedCells(app, app.sessions.deckRect) != 0 {
 		t.Fatal("composer focus did not remove the retained question caret")
 	}
 	_, _ = app.Update(tea.BlurMsg{})
 	questionDockPaint(app)
-	if reversedCells(app, app.inputRect) != 0 || reversedCells(app, app.sessions.deckRect) != 0 {
+	if reversedCells(app, app.composer.rect) != 0 || reversedCells(app, app.sessions.deckRect) != 0 {
 		t.Fatal("terminal blur left a caret visible")
 	}
 	_, _ = app.Update(tea.FocusMsg{})
 	questionDockPaint(app)
-	if reversedCells(app, app.inputRect) == 0 || reversedCells(app, app.sessions.deckRect) != 0 || app.Input.Value() != draft {
+	if reversedCells(app, app.composer.rect) == 0 || reversedCells(app, app.sessions.deckRect) != 0 || app.composer.input.Value() != draft {
 		t.Fatal("terminal focus did not restore the composer and its unchanged draft")
 	}
 }
@@ -58,7 +58,7 @@ func TestEditorCaretFollowsPopupAndTerminalFocus(t *testing.T) {
 	app.SpinFrame = 0
 	app.forceFrame()
 	app.View()
-	r := app.mainPanes.groups[app.Win.ActiveGroup()].editor
+	r := app.panes.layout.groups[app.Win.ActiveGroup()].editor
 	if reversedCells(app, r) == 0 {
 		t.Fatal("focused editor has no caret")
 	}

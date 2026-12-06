@@ -25,21 +25,21 @@ func TestRecordPromptPersistsGlobalHistory(t *testing.T) {
 	store := prompthistory.New()
 	app.SetPromptHistory(store)
 	path := filepath.Join(t.TempDir(), "history.json")
-	app.promptHistoryPath = path
+	app.composer.historyPath = path
 	agentID := addBackendTestOrchestrator(t, app)
 	app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-	app.Input.SetInput("check the async deck now")
+	app.composer.input.SetInput("check the async deck now")
 
 	_, command := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if command == nil {
 		t.Fatal("expected a persistence cmd from submit")
 	}
 	runAppCommand(t, app, command)
-	if got := app.Prompts.Recall(); len(got) != 1 || got[0] != "check the async deck now" {
+	if got := app.composer.history.Recall(); len(got) != 1 || got[0] != "check the async deck now" {
 		t.Fatalf("recall after submit = %v", got)
 	}
-	if app.Input.History()[0].Text != "check the async deck now" {
-		t.Fatalf("input recall = %v", app.Input.History())
+	if app.composer.input.History()[0].Text != "check the async deck now" {
+		t.Fatalf("input recall = %v", app.composer.input.History())
 	}
 
 	data, err := os.ReadFile(path)
@@ -56,18 +56,18 @@ func TestRecordPromptPersistsGlobalHistory(t *testing.T) {
 func TestRecordPromptFoldsRepeats(t *testing.T) {
 	app := newTestApp(t)
 	app.SetPromptHistory(prompthistory.New())
-	app.promptHistoryPath = filepath.Join(t.TempDir(), "history.json")
+	app.composer.historyPath = filepath.Join(t.TempDir(), "history.json")
 
 	for range 3 {
 		if cmd := app.recordPrompt("hello"); cmd != nil {
 			cmd()
 		}
 	}
-	if app.Prompts.Len() != 1 {
-		t.Fatalf("repeats should fold to 1 entry, got %d", app.Prompts.Len())
+	if app.composer.history.Len() != 1 {
+		t.Fatalf("repeats should fold to 1 entry, got %d", app.composer.history.Len())
 	}
-	if app.Prompts.Entries()[0].Count != 3 {
-		t.Fatalf("count = %d, want 3", app.Prompts.Entries()[0].Count)
+	if app.composer.history.Entries()[0].Count != 3 {
+		t.Fatalf("count = %d, want 3", app.composer.history.Entries()[0].Count)
 	}
 }
 
@@ -75,23 +75,23 @@ func TestRecordPromptFoldsRepeats(t *testing.T) {
 func TestRecordPromptSkipsBlank(t *testing.T) {
 	app := newTestApp(t)
 	app.SetPromptHistory(prompthistory.New())
-	app.promptHistoryPath = filepath.Join(t.TempDir(), "history.json")
+	app.composer.historyPath = filepath.Join(t.TempDir(), "history.json")
 
 	if cmd := app.recordPrompt("   \n\t "); cmd != nil {
 		t.Fatal("blank prompt must not schedule persistence")
 	}
-	if app.Prompts.Len() != 0 {
-		t.Fatalf("blank prompt recorded: %v", app.Prompts.Recall())
+	if app.composer.history.Len() != 0 {
+		t.Fatalf("blank prompt recorded: %v", app.composer.history.Recall())
 	}
 }
 
 func TestPromptHistoryRecallsAttachmentsAcrossSessionsAndRestoresDraft(t *testing.T) {
 	app := newFullTestApp(t)
 	app.SetPromptHistory(prompthistory.New())
-	app.promptHistoryPath = filepath.Join(t.TempDir(), "history.json")
+	app.composer.historyPath = filepath.Join(t.TempDir(), "history.json")
 	agentID := addBackendTestOrchestrator(t, app)
 	app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-	app.Input.SetReferenceStore(app.RefStore())
+	app.composer.input.SetReferenceStore(app.RefStore())
 	path := filepath.Join(t.TempDir(), "image.png")
 	if err := os.WriteFile(path, []byte("retained image"), 0600); err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestPromptHistoryRecallsAttachmentsAcrossSessionsAndRestoresDraft(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.Input.SetInput("inspect " + ref.DisplayName())
+	app.composer.input.SetInput("inspect " + ref.DisplayName())
 	_, command := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if command == nil {
 		t.Fatal("attachment submit did not schedule admission")
@@ -110,17 +110,17 @@ func TestPromptHistoryRecallsAttachmentsAcrossSessionsAndRestoresDraft(t *testin
 		t.Fatal(err)
 	}
 	app.ActiveSession = workspace.NewSession("second", t.TempDir(), nil, stubLogger{})
-	app.Input.SetReferenceStore(app.RefStore())
-	app.Input.SetInput("inspect")
-	updated, _, event := app.Input.Update(tea.KeyPressMsg{Code: tea.KeyUp}, false, false)
-	app.Input = updated
+	app.composer.input.SetReferenceStore(app.RefStore())
+	app.composer.input.SetInput("inspect")
+	updated, _, event := app.composer.input.Update(tea.KeyPressMsg{Code: tea.KeyUp}, false, false)
+	app.composer.input = updated
 	commands := app.handleInputEvent(event)
 	if len(commands) != 1 || commands[0] == nil {
 		t.Fatal("multimodal recall must run outside Update")
 	}
 	result := commands[0]()
 	_, _ = app.Update(result)
-	refs := app.Input.PromptReferences()
+	refs := app.composer.input.PromptReferences()
 	if len(refs) != 1 || refs[0].ID == ref.ID || refs[0].SessionID != "second" {
 		t.Fatalf("recall did not restore a destination-owned attachment: %+v", refs)
 	}
@@ -128,16 +128,16 @@ func TestPromptHistoryRecallsAttachmentsAcrossSessionsAndRestoresDraft(t *testin
 	if err != nil || string(data) != "retained image" {
 		t.Fatalf("recall lost image bytes: %q %v", data, err)
 	}
-	app.Input, _, _ = app.Input.Update(tea.KeyPressMsg{Code: tea.KeyDown}, false, false)
-	if app.Input.Value() != "inspect" || len(app.Input.PromptReferences()) != 0 {
-		t.Fatalf("Down did not restore the draft: %q", app.Input.Value())
+	app.composer.input, _, _ = app.composer.input.Update(tea.KeyPressMsg{Code: tea.KeyDown}, false, false)
+	if app.composer.input.Value() != "inspect" || len(app.composer.input.PromptReferences()) != 0 {
+		t.Fatalf("Down did not restore the draft: %q", app.composer.input.Value())
 	}
 	// A late result must not replace a newer edit, even in the same session.
-	cmd := app.recallPrompt(app.Input.RecallPrompt(app.Prompts.Entries()[0]))
+	cmd := app.recallPrompt(app.composer.input.RecallPrompt(app.composer.history.Entries()[0]))
 	result = cmd()
-	app.Input.SetInput("newer draft")
+	app.composer.input.SetInput("newer draft")
 	_, _ = app.Update(result)
-	if app.Input.Value() != "newer draft" {
+	if app.composer.input.Value() != "newer draft" {
 		t.Fatal("stale history result overwrote an edit")
 	}
 }
@@ -145,18 +145,18 @@ func TestPromptHistoryRecallsAttachmentsAcrossSessionsAndRestoresDraft(t *testin
 func TestTextOnlyHistoryCannotCaptureAnotherSessionsAttachment(t *testing.T) {
 	app, ref := newAttachmentTestApp(t)
 	text := "Discuss the literal label " + ref.DisplayName()
-	app.recallPrompt(app.Input.RecallPrompt(prompthistory.Entry{Text: text}))
-	if len(app.Input.PromptReferences()) != 0 {
+	app.recallPrompt(app.composer.input.RecallPrompt(prompthistory.Entry{Text: text}))
+	if len(app.composer.input.PromptReferences()) != 0 {
 		t.Fatal("text-only recall captured a same-named attachment")
 	}
-	app.Input.SetReferenceStore(app.RefStore())
-	app.Input, _, _ = app.Input.Update(tea.KeyPressMsg{Code: 'x', Text: "x"}, false, false)
-	if len(app.Input.RefRanges()) != 0 {
+	app.composer.input.SetReferenceStore(app.RefStore())
+	app.composer.input, _, _ = app.composer.input.Update(tea.KeyPressMsg{Code: 'x', Text: "x"}, false, false)
+	if len(app.composer.input.RefRanges()) != 0 {
 		t.Fatal("editing or reconfiguring a recalled draft rebound a literal label")
 	}
 	// Explicitly attaching a reference still works in a pinned draft.
-	app.Input.InsertReference(ref)
-	if len(app.Input.PromptReferences()) != 1 {
+	app.composer.input.InsertReference(ref)
+	if len(app.composer.input.PromptReferences()) != 1 {
 		t.Fatal("pinned history draft rejected an explicit attachment")
 	}
 }
@@ -166,7 +166,7 @@ func TestPromptHistoryRecallBindsDestinationStoreBeforeSubmitting(t *testing.T) 
 	app.ActiveSession = workspace.NewSession("destination", t.TempDir(), nil, stubLogger{})
 	// A fresh session or launcher-to-session transition can still have the
 	// shell input bound to the previous projection when recall begins.
-	app.Input.SetReferenceStore(promptrefs.New("previous", t.TempDir(), nil))
+	app.composer.input.SetReferenceStore(promptrefs.New("previous", t.TempDir(), nil))
 	path := filepath.Join(t.TempDir(), "image.png")
 	if err := os.WriteFile(path, []byte("image bytes"), 0600); err != nil {
 		t.Fatal(err)
@@ -175,17 +175,17 @@ func TestPromptHistoryRecallBindsDestinationStoreBeforeSubmitting(t *testing.T) 
 		Start: 8, End: 21, Reference: sessiondb.Reference{ID: "source-image", Kind: sessiondb.KindPastedImage,
 			Label: "[Pasted IMG2]", FilePath: path, Mime: "image/png"},
 	}}}
-	cmd := app.recallPrompt(app.Input.RecallPrompt(entry))
+	cmd := app.recallPrompt(app.composer.input.RecallPrompt(entry))
 	if cmd == nil {
 		t.Fatal("missing import command")
 	}
 	app.applyPromptHistory(cmd().(promptHistoryRestoredMsg))
-	refs := app.Input.PromptReferences()
+	refs := app.composer.input.PromptReferences()
 	if len(refs) != 1 || refs[0].SessionID != "destination" {
 		t.Fatalf("imported image was not bound to composer: %+v", refs)
 	}
-	updated, _, event := app.Input.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, false, false)
-	app.Input = updated
+	updated, _, event := app.composer.input.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, false, false)
+	app.composer.input = updated
 	submitted, ok := event.(input.SubmitEvent)
 	if !ok || len(submitted.ReferenceIDs) != 1 || submitted.ReferenceIDs[0] != refs[0].ID {
 		t.Fatalf("recall submitted literal text instead of selected image: %+v", event)
@@ -197,7 +197,7 @@ func TestPromptHistoryRecallMixedReferencesThroughEditAndResubmit(t *testing.T) 
 		t.Run(map[bool]string{false: "send", true: "steer"}[steering], func(t *testing.T) {
 			app := newFullTestApp(t)
 			app.ActiveSession = workspace.NewSession("destination", t.TempDir(), nil, stubLogger{})
-			app.Input.SetReferenceStore(nil)
+			app.composer.input.SetReferenceStore(nil)
 			kinds := []sessiondb.Kind{sessiondb.KindPastedImage, sessiondb.KindPastedText,
 				sessiondb.KindPastedTextFile, sessiondb.KindSelectedFile, sessiondb.KindMCPTool, sessiondb.KindMCPContext}
 			entry := prompthistory.Entry{Text: "inspect "}
@@ -232,19 +232,19 @@ func TestPromptHistoryRecallMixedReferencesThroughEditAndResubmit(t *testing.T) 
 				t.Fatal(err)
 			}
 			app.SetPromptHistory(loaded)
-			app.promptHistoryPath = path
-			cmd := app.recallPrompt(app.Input.RecallPrompt(loaded.Entries()[0]))
+			app.composer.historyPath = path
+			cmd := app.recallPrompt(app.composer.input.RecallPrompt(loaded.Entries()[0]))
 			app.applyPromptHistory(cmd().(promptHistoryRestoredMsg))
-			if len(app.Input.ReferenceChips(160)) == 0 || len(app.Input.PromptReferences()) != len(kinds) {
-				t.Fatalf("recalled mixed attachments did not render as chips: %+v", app.Input.PromptReferences())
+			if len(app.composer.input.ReferenceChips(160)) == 0 || len(app.composer.input.PromptReferences()) != len(kinds) {
+				t.Fatalf("recalled mixed attachments did not render as chips: %+v", app.composer.input.PromptReferences())
 			}
-			if !strings.Contains(app.Input.Value(), "literal [Pasted IMG1] and array[0]") {
-				t.Fatalf("literal prose changed: %q", app.Input.Value())
+			if !strings.Contains(app.composer.input.Value(), "literal [Pasted IMG1] and array[0]") {
+				t.Fatalf("literal prose changed: %q", app.composer.input.Value())
 			}
-			app.Input.SetCursorFlat(len([]rune(app.Input.Value())))
-			app.Input, _, _ = app.Input.Update(tea.PasteMsg{Content: " edited"}, false, false)
-			updated, _, event := app.Input.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, steering, false)
-			app.Input = updated
+			app.composer.input.SetCursorFlat(len([]rune(app.composer.input.Value())))
+			app.composer.input, _, _ = app.composer.input.Update(tea.PasteMsg{Content: " edited"}, false, false)
+			updated, _, event := app.composer.input.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, steering, false)
+			app.composer.input = updated
 			var text string
 			var ids []string
 			switch submitted := event.(type) {
@@ -291,8 +291,8 @@ func TestPromptHistoryRecallDoesNotRebindStaleOrFailedOwner(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			app.Input.SetReferenceStore(previous)
-			app.Input.SetInput("keep " + ref.Label)
+			app.composer.input.SetReferenceStore(previous)
+			app.composer.input.SetInput("keep " + ref.Label)
 			path := filepath.Join(t.TempDir(), "image.png")
 			if reason != "missing media" {
 				if err := os.WriteFile(path, []byte("media"), 0600); err != nil {
@@ -301,19 +301,19 @@ func TestPromptHistoryRecallDoesNotRebindStaleOrFailedOwner(t *testing.T) {
 			}
 			entry := prompthistory.Entry{Text: "[old]", Attachments: []prompthistory.Attachment{{Start: 0, End: 5,
 				Reference: sessiondb.Reference{ID: "old", Label: "[old]", Kind: sessiondb.KindPastedImage, FilePath: path}}}}
-			cmd := app.recallPrompt(app.Input.RecallPrompt(entry))
+			cmd := app.recallPrompt(app.composer.input.RecallPrompt(entry))
 			result := cmd().(promptHistoryRestoredMsg)
 			switch reason {
 			case "session switch":
 				app.ActiveSession = workspace.NewSession("other", t.TempDir(), nil, stubLogger{})
 			case "edited draft":
-				app.Input.SetValuePreserveReferences("newer " + ref.Label)
+				app.composer.input.SetValuePreserveReferences("newer " + ref.Label)
 			}
-			before := app.Input.Value()
+			before := app.composer.input.Value()
 			app.applyPromptHistory(result)
-			refs := app.Input.PromptReferences()
-			if app.Input.Value() != before || len(refs) != 1 || refs[0].ID != ref.ID {
-				t.Fatalf("stale/failed import changed the existing draft or reference owner: %q %+v", app.Input.Value(), refs)
+			refs := app.composer.input.PromptReferences()
+			if app.composer.input.Value() != before || len(refs) != 1 || refs[0].ID != ref.ID {
+				t.Fatalf("stale/failed import changed the existing draft or reference owner: %q %+v", app.composer.input.Value(), refs)
 			}
 		})
 	}

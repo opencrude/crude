@@ -40,7 +40,7 @@ func TestParameterHelpFollowsArgumentTypingAndDeletion(t *testing.T) {
 		if ed.Value() != step.text {
 			t.Fatalf("argument input changed the wrong source: %q, want %q", ed.Value(), step.text)
 		}
-		if app.signatureHelpIntent == nil {
+		if app.lsp.signatureIntent == nil {
 			t.Fatalf("parameter help stopped following argument input %q", step.key.String())
 		}
 		if app.overlayHost.IsOpen(signatureHelpID) {
@@ -80,7 +80,7 @@ func TestParameterHelpCoalescesArgumentsBeforeAcknowledgement(t *testing.T) {
 		_, cmd := app.Update(automaticSignatureRune(r))
 		runAppCommand(t, app, cmd)
 	}
-	if ed.Value() != "join(xy)" || service.calls.Load() != 0 || app.signatureHelpIntent == nil {
+	if ed.Value() != "join(xy)" || service.calls.Load() != 0 || app.lsp.signatureIntent == nil {
 		t.Fatal("rapid argument typing lost its latest intent or queried speculative text")
 	}
 	automaticSignatureAcknowledge(t, app, opening)
@@ -99,7 +99,7 @@ func TestParameterHelpCoalescesArgumentsBeforeAcknowledgement(t *testing.T) {
 	service.answer.Boundary.Source = source
 	_, cmd := app.Update(struct{}{})
 	runAppCommand(t, app, cmd)
-	if service.calls.Load() != 1 || app.signatureHelp == nil || app.signatureHelp.source != source ||
+	if service.calls.Load() != 1 || app.lsp.signature == nil || app.lsp.signature.source != source ||
 		!strings.Contains(signaturePaintedText(app), "join(first string,") {
 		t.Fatal("acknowledgement did not produce exactly one answer for the latest argument")
 	}
@@ -143,7 +143,7 @@ func TestParameterHelpFollowsMultilineAndIndentedArguments(t *testing.T) {
 			runAppCommand(t, app, cmd)
 			_, cmd = app.Update(step.key)
 			runAppCommand(t, app, cmd)
-			if ed.Value() != step.want || app.signatureHelpIntent == nil {
+			if ed.Value() != step.want || app.lsp.signatureIntent == nil {
 				t.Fatalf("native %s lost argument help or changed source: %q", step.name, ed.Value())
 			}
 			change, err := ed.CaptureDocumentEdits(document.Owner{ClientID: "automatic-signature-fixture", Epoch: 1}, "layout-arguments", "")
@@ -177,8 +177,8 @@ func TestParameterHelpRefreshesAtNativeArgumentPositions(t *testing.T) {
 		_, cmd = app.Update(tea.KeyPressMsg{Code: key})
 		runAppCommand(t, app, cmd)
 		line, col := ed.LSPCursorPosition()
-		if app.signatureHelp == nil || app.signatureHelp.line != line || app.signatureHelp.col != col ||
-			app.signatureHelp.source != source || !strings.Contains(signaturePaintedText(app), "join(first string,") {
+		if app.lsp.signature == nil || app.lsp.signature.line != line || app.lsp.signature.col != col ||
+			app.lsp.signature.source != source || !strings.Contains(signaturePaintedText(app), "join(first string,") {
 			t.Fatal("native caret navigation lost current-position parameter information")
 		}
 		if ed.Value() != before || app.focusTarget() != FocusEditor || app.focusedPopup() != nil {
@@ -191,7 +191,7 @@ func TestParameterHelpRefreshesAtNativeArgumentPositions(t *testing.T) {
 	ed.SetCursorPosition(0, 0)
 	_, cmd = app.Update(struct{}{})
 	runAppCommand(t, app, cmd)
-	if app.signatureHelp != nil || app.signatureHelpIntent != nil || service.calls.Load() != 3 {
+	if app.lsp.signature != nil || app.lsp.signatureIntent != nil || service.calls.Load() != 3 {
 		t.Fatal("an API caret change manufactured fresh interactive help")
 	}
 }
@@ -230,7 +230,7 @@ func TestParameterHelpFollowsSnippetFieldsAndFinalLanding(t *testing.T) {
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	runAppCommand(t, app, cmd)
 	if ed.SnippetActive() || ed.HasSelection() || ed.CursorCol() != len("join(first, count)") ||
-		app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) {
+		app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) {
 		t.Fatal("the final field landing retained an old argument signature")
 	}
 	if ed.Value() != "join(first, count)" || service.calls.Load() != 3 {

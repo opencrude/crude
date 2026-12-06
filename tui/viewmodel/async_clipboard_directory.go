@@ -868,8 +868,8 @@ func (m *App) StopAsyncIO() {
 }
 
 func (m *App) stopAsyncIO() {
-	m.cancelEditorConfiguration()
-	m.cancelSelectionFormatting()
+	m.editor.cancelConfiguration()
+	m.editor.cancelSelectionFormatting()
 	m.closeProjectTools()
 	m.closeEditorGhost()
 	m.closeSignatureHelp()
@@ -878,18 +878,18 @@ func (m *App) stopAsyncIO() {
 	m.closeCodeActions()
 	m.resetInlayHints()
 	m.resetSemanticTokens()
-	m.resetOccurrences()
+	m.lsp.resetOccurrences()
 	m.StopRemotes()
 	m.fenceLiveDocumentTopics()
 	m.stopEditorSyntax()
 	m.stopRemoteWorkspaceSwitch()
-	if m.projectReplace != nil && m.projectReplace.cancel != nil {
-		m.projectReplace.cancel()
-		if m.projectReplace.start != nil {
-			m.projectReplace.start()
+	if m.find.replaceReview != nil && m.find.replaceReview.cancel != nil {
+		m.find.replaceReview.cancel()
+		if m.find.replaceReview.start != nil {
+			m.find.replaceReview.start()
 		}
-		if m.projectReplace.done != nil {
-			<-m.projectReplace.done
+		if m.find.replaceReview.done != nil {
+			<-m.find.replaceReview.done
 		}
 	}
 	if m.workspaces.listCancel != nil {
@@ -914,15 +914,15 @@ func (m *App) stopAsyncIO() {
 	}
 	m.cancelCapabilityOperations()
 	m.stopHistoryOperation()
-	m.cancelLocalDiffs()
-	m.cancelGitRemote()
-	m.cancelGitPreparation()
+	m.comparison.cancelLocalDiffs()
+	m.git.cancelRemote()
+	m.git.cancelPreparation()
 	m.git.cancelExplorerReview()
 	m.git.lineHistory.cancelRead()
-	m.hideGitRepositoryCatalog()
-	m.cancelGitLog()
-	m.cancelComparisonGeometry()
-	m.stopComparisonWork()
+	m.git.hideRepositoryCatalog()
+	m.git.cancelLog()
+	m.comparison.cancelGeometry()
+	m.comparison.stopWork()
 	m.stopComparisonSearch()
 	m.cancelTreeReveal()
 	// The UI, not Workspace, owns editor and tree watcher lifetimes. Closing
@@ -932,7 +932,7 @@ func (m *App) stopAsyncIO() {
 	m.asyncIOStopped.Store(true)
 	m.workspaces.switchGen.Add(1)
 	m.tree.watcherLifeMu.Unlock()
-	m.cancelAttachmentOpen()
+	m.composer.cancelAttachmentOpen()
 	m.tree.watcherStarts.Wait()
 	if m.Tree != nil && m.Tree.Model != nil {
 		m.Tree.Model.SetOnFileChanged(nil)
@@ -1008,8 +1008,8 @@ func (m *App) stopAsyncIO() {
 	state.mu.Unlock()
 	state.detachedCommands.Wait()
 	state.clientIOWG.Wait()
-	m.stopImageResidency()
-	m.closeMarkdownViews()
+	m.images.stopResidency()
+	m.panes.closeMarkdownViews()
 	for _, cache := range caches {
 		_ = os.RemoveAll(cache)
 	}

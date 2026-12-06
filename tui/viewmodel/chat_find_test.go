@@ -24,7 +24,7 @@ func findChatApp(t *testing.T) (*App, *shellchat.Screen) {
 		rows[i] = chatprojection.MessageRow{ID: fmt.Sprint("seed", i), Lines: []string{fmt.Sprintf("message number %02d with nothing special", i)}}
 	}
 	app, screen := setupChatRoutingApp(t, 10, rows)
-	app.Input.ClearInput()
+	app.composer.input.ClearInput()
 	app.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: "the Needle is in the haystack", Time: time.Unix(2, 0)})
 	for i := range 30 {
 		app.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: fmt.Sprintf("filler reply %d", i), Time: time.Unix(3+int64(i), 0)})
@@ -135,11 +135,11 @@ func TestChatFindUsesTheEditorFindWindow(t *testing.T) {
 	// Top-right of the transcript, the editor window's own anchor.
 	w, _ := fw.Size()
 	x, y := fw.Position()
-	if got := app.chatRect.X + app.chatRect.W - w - 2; x != got {
+	if got := app.chat.rect.X + app.chat.rect.W - w - 2; x != got {
 		t.Fatalf("window x=%d, want %d (top-right of the chat)", x, got)
 	}
-	if y != app.chatRect.Y+1 {
-		t.Fatalf("window y=%d, want %d", y, app.chatRect.Y+1)
+	if y != app.chat.rect.Y+1 {
+		t.Fatalf("window y=%d, want %d", y, app.chat.rect.Y+1)
 	}
 	if title := ui.FindReplaceFrameTitle(cw); title != "Main Agent" {
 		t.Fatalf("title %q must name the searched surface, as a buffer name does", title)
@@ -151,7 +151,7 @@ func TestChatFindCountsAndStepsThroughMatches(t *testing.T) {
 	pressKey(app, 'f', "", tea.ModCtrl)
 	typeText(app, "needle")
 	settleChatFind(t, app)
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("typing in find leaked into the composer: %q", got)
 	}
 	_, cw := chatFindFrame(t, app)
@@ -216,11 +216,11 @@ func TestChatFindEscClosesAndKeepsTheDraft(t *testing.T) {
 	if count, _ := screen.FindCounts(); count != 0 {
 		t.Fatal("closing find must drop its counts")
 	}
-	if got := app.Input.Value(); got != "half-written note" {
+	if got := app.composer.input.Value(); got != "half-written note" {
 		t.Fatalf("Esc in find must not reach the draft, got %q", got)
 	}
 	typeText(app, "ok")
-	if got := app.Input.Value(); got != "half-written noteok" {
+	if got := app.composer.input.Value(); got != "half-written noteok" {
 		t.Fatalf("the composer must get the keys again, got %q", got)
 	}
 }
@@ -230,8 +230,8 @@ func TestChatFindPasteGoesToTheFindField(t *testing.T) {
 	pressKey(app, 'f', "", tea.ModCtrl)
 	app.dispatchPasteMsg(tea.PasteMsg{Content: "haystack"})
 	settleChatFind(t, app)
-	if app.Input.Value() != "" {
-		t.Fatalf("paste leaked into the composer: %q", app.Input.Value())
+	if app.composer.input.Value() != "" {
+		t.Fatalf("paste leaked into the composer: %q", app.composer.input.Value())
 	}
 	if got := ui.FindReplaceFrameStatus(chatFindFrameOrFail(t, app)); got != "1 of 1" {
 		t.Fatalf("pasted query counter %q", got)
@@ -269,7 +269,7 @@ func TestChatFindKeepsTheShellAwakeOnlyWhileCounting(t *testing.T) {
 		t.Fatal("the shell stopped presenting while search was incomplete")
 	}
 	settleChatFind(t, app)
-	if app.chatFindPending() || screen.FindPending() || screen.FindWaiting() {
+	if app.find.chatFindPending() || screen.FindPending() || screen.FindWaiting() {
 		t.Fatal("completed search kept pending frame work")
 	}
 	if count, _ := screen.FindCounts(); count != 2 || app.wantsFastTick() {
@@ -283,7 +283,7 @@ func TestChatFindKeepsTheShellAwakeOnlyWhileCounting(t *testing.T) {
 func TestChatFindFinishesHistoryThatAResizeLeftUndrawn(t *testing.T) {
 	rows := []chatprojection.MessageRow{{ID: "seed", Lines: []string{"seed"}}}
 	app, _ := setupChatRoutingApp(t, 10, rows)
-	app.Input.ClearInput()
+	app.composer.input.ClearInput()
 	app.windowManager = wm.NewWindowManager()
 	app.overlayHost = ui.NewOverlayHost(app.windowManager)
 	renderer := app.activeMessageList()
@@ -300,7 +300,7 @@ func TestChatFindFinishesHistoryThatAResizeLeftUndrawn(t *testing.T) {
 	// Prove the undrawn-history workload before opening Find. Counting may
 	// legitimately finish during the frames produced by typing the query.
 	undrawn := 0
-	for _, row := range renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows {
+	for _, row := range renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW).Rows {
 		if row.Version == 0 {
 			undrawn++
 		}

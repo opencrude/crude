@@ -35,7 +35,7 @@ func TestControlAndClaimsRenderedParity(t *testing.T) {
 			var baseline []string
 			for _, candidate := range []conversation.ChatMessage{msg, hydrated, *children[0]} {
 				for _, disclosure := range []DisclosureState{DisclosureCollapsed, DisclosureExpanded} {
-					rows := renderToolMessageLines(candidate, theme.DefaultDark(), 100, 100, 100, 0, 24, "done", disclosure)
+					rows := renderToolMessageLines(candidate, theme.DefaultDark(), 100, 100, 0, 24, "done", disclosure)
 					text := strings.Join(rows.lines, "\n")
 					want := tc.want
 					if disclosure == DisclosureCollapsed {

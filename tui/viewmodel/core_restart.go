@@ -104,10 +104,10 @@ func (m *App) coreRestartBlocked() string {
 		(m.windowManager != nil && m.windowManager.Focused() != nil) {
 		return "a dialog or a workspace change is open in this window"
 	}
-	if m.Input.HasPendingPastes() {
+	if m.composer.input.HasPendingPastes() {
 		return "a paste is still loading"
 	}
-	if m.sessions.lifecyclePending || len(m.pendingInputAdmissions) > 0 || len(m.pendingFirstInputs) > 0 || len(m.pastedTextRequests) > 0 {
+	if m.sessions.lifecyclePending || len(m.composer.admissions) > 0 || len(m.composer.firstInputs) > 0 || len(m.composer.pastedText) > 0 {
 		return "a message or an attachment is still being sent"
 	}
 	for _, draft := range m.composer.draftOwners {
@@ -126,11 +126,11 @@ func (m *App) coreRestartBlocked() string {
 		if pending, err := m.workspaceSwitchEditorPending(ed); pending || err != nil {
 			return "a file is still being saved or changed"
 		}
-		if live := m.liveEditors[ed.Primary()]; live != nil && live.format {
+		if live := m.editor.live[ed.Primary()]; live != nil && live.format {
 			return "a file is still being formatted"
 		}
 	}
-	if m.shellControlPending > 0 || m.terminals.busy || m.projectReplace != nil ||
+	if m.control.pending > 0 || m.terminals.busy || m.find.replaceReview != nil ||
 		m.git.remoteCancel != nil || m.git.commitWriteCancel != nil || m.savedViews.saving {
 		return "a terminal, Git or search operation in this window is still running"
 	}
@@ -249,7 +249,7 @@ func (m *App) pollCoreRestart(msg coreRestartPollMsg) tea.Cmd {
 	allowReady := true
 	if reason := m.coreRestartBlocked(); reason != "" {
 		if !op.blocked {
-			m.Feedback.NotifyInfo("Core restart scheduled, waiting: " + reason)
+			m.Feedback.NotifyInfo("The restart waits because " + reason + ".")
 			op.blocked = true
 		}
 		allowReady = false
@@ -336,7 +336,7 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 			m.offerGoalResume(c.startupAgent)
 			return nil
 		}
-		m.Feedback.NotifyInfo("Core restart continuation accepted")
+		m.Feedback.NotifyInfo("Crude restarted and resumed the goal.")
 		return nil
 	}
 	op.state = msg.state

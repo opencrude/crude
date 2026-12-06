@@ -272,7 +272,7 @@ func (m *multipleVisualModel) observeMultiple(phase int) error {
 				want = strings.Replace(want, "word "+letter, "word Z", 1)
 			}
 		}
-		if ed.Value() != want || v.Input.Value() != "Private multiple draft." || v.focusTarget() != FocusEditor {
+		if ed.Value() != want || v.composer.input.Value() != "Private multiple draft." || v.focusTarget() != FocusEditor {
 			return fmt.Errorf("native input changed wrong source/focus: %s %q", m.lastInput, ed.Value())
 		}
 		count := 3

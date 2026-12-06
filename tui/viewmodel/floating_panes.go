@@ -116,7 +116,7 @@ func (m *App) openTabInWindow(id window.TabID) {
 	if m.windowManager != nil {
 		m.windowManager.FocusWindow(string(paneWindowID(group)))
 	}
-	m.paneFocusSeen = group
+	m.panes.focusSeen = group
 	m.forceFrame()
 }
 
@@ -173,7 +173,7 @@ func (m *App) openFileInWindow(path string) tea.Cmd {
 // windowSurface is the workspace surface a window holds alone, if any.
 func (m *App) windowSurface(group window.GroupID) (string, bool) {
 	tabs := m.Win.GroupTabs(group)
-	if len(tabs) == 1 && tabs[0].Resource.Kind == window.ResourcePanel && m.placementOf(tabs[0].Resource.ID) == placeTab {
+	if len(tabs) == 1 && tabs[0].Resource.Kind == window.ResourcePanel && m.panes.placementOf(tabs[0].Resource.ID) == placeTab {
 		return tabs[0].Resource.ID, true
 	}
 	return "", false
@@ -379,10 +379,10 @@ func windowScreenAction(fw *wm.FloatingWindow, a *ui.Action) *ui.Action {
 
 // paneWindowHost is the frame host mounting a floating group, if any.
 func (m *App) paneWindowHost(group window.GroupID) *ui.Host {
-	if m.mainPanes == nil || m.Win == nil || !m.Win.IsFloating(group) {
+	if m.panes.layout == nil || m.Win == nil || !m.Win.IsFloating(group) {
 		return nil
 	}
-	if pw := m.mainPanes.windows[group]; pw != nil {
+	if pw := m.panes.layout.windows[group]; pw != nil {
 		return pw.frame.Host()
 	}
 	return nil
@@ -416,10 +416,10 @@ func (m *App) screenRectOf(id ui.ComponentID) (ui.Rect, bool) {
 	if m.rootHost != nil && m.rootHost.Component(id) != nil {
 		return m.rootHost.ScreenRect(id)
 	}
-	if m.mainPanes == nil {
+	if m.panes.layout == nil {
 		return ui.Rect{}, false
 	}
-	for _, pw := range m.mainPanes.windows {
+	for _, pw := range m.panes.layout.windows {
 		host := pw.frame.Host()
 		if host.Component(id) == nil {
 			continue
@@ -435,7 +435,7 @@ func (m *App) screenRectOf(id ui.ComponentID) (ui.Rect, bool) {
 
 // paneWindowGroupAt is the floating group whose window content is at (x, y).
 func (m *App) paneWindowGroupAt(x, y int) *mainPaneGroup {
-	if m.mainPanes == nil || m.windowManager == nil {
+	if m.panes.layout == nil || m.windowManager == nil {
 		return nil
 	}
 	fw := m.windowManager.WindowAt(x, y)
@@ -446,7 +446,7 @@ func (m *App) paneWindowGroupAt(x, y int) *mainPaneGroup {
 	if !ok {
 		return nil
 	}
-	if g := m.mainPanes.groups[group]; g != nil && g.screen(ui.Rect{W: g.Bounds().W, H: g.Bounds().H}).Contains(x, y) {
+	if g := m.panes.layout.groups[group]; g != nil && g.screen(ui.Rect{W: g.Bounds().W, H: g.Bounds().H}).Contains(x, y) {
 		return g
 	}
 	return nil
@@ -521,7 +521,7 @@ func (m *App) syncPaneWindowFocus() {
 	active := m.Win.ActiveGroup()
 	raised := m.focusedPaneWindow()
 	switch {
-	case active != m.paneFocusSeen && m.Win.IsFloating(active):
+	case active != m.panes.focusSeen && m.Win.IsFloating(active):
 		if raised != active && m.windowManager != nil {
 			m.windowManager.FocusWindow(string(paneWindowID(active)))
 		}
@@ -532,7 +532,7 @@ func (m *App) syncPaneWindowFocus() {
 		// opened from the window's editor (find, completion) keeps its group.
 		m.retargetMainGroup(m.Win.DockedGroup())
 	}
-	m.paneFocusSeen = m.Win.ActiveGroup()
+	m.panes.focusSeen = m.Win.ActiveGroup()
 }
 
 // retargetMainGroup moves the focused group without touching the focus
@@ -553,6 +553,6 @@ func (m *App) activatePaneWindow(group window.GroupID) {
 	} else {
 		m.unfocus()
 	}
-	m.paneFocusSeen = group
+	m.panes.focusSeen = group
 	m.syncPaneWindows()
 }

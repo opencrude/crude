@@ -11,21 +11,21 @@ import (
 func TestMountedComposerBackwardAndKeyboardSelectionPaint(t *testing.T) {
 	app := setupChatInputApp(t, 100, 30, false)
 	wsOf(app).Logger = stubLogger{}
-	app.Input.SetInput("abcdef")
+	app.composer.input.SetInput("abcdef")
 	app.paintShellFrame()
-	r, _ := app.rootHost.ScreenRect(app.inputScreen.ID())
+	r, _ := app.rootHost.ScreenRect(app.composer.screen.ID())
 	x, y := r.X+app.Theme.Spacing.PadLR, r.Y+1
 	run := func(msg tea.Msg) { _, cmd := app.Update(msg); runAppCommand(t, app, cmd); app.paintShellFrame() }
 	run(tea.MouseClickMsg{X: x + 3, Y: y, Button: tea.MouseLeft})
 	run(tea.MouseMotionMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
 	run(tea.MouseReleaseMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
-	if app.Input.SelectedText() != "bcd" || app.Input.InputDragging() || app.rootHost.HasPointerCapture() {
+	if app.composer.input.SelectedText() != "bcd" || app.composer.input.InputDragging() || app.rootHost.HasPointerCapture() {
 		t.Fatal("mounted composer drag/capture inconsistent")
 	}
-	app.Input.SetInput("abcdef")
-	app.Input.SetCursorFlat(3)
+	app.composer.input.SetInput("abcdef")
+	app.composer.input.SetCursorFlat(3)
 	run(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
-	if app.Input.SelectedText() != "c" || app.Input.InputDragging() {
+	if app.composer.input.SelectedText() != "c" || app.composer.input.InputDragging() {
 		t.Fatal("keyboard did not use insertion boundary")
 	}
 	selection := ui.NewTokenSet(app.Theme).Color(ui.ColorTextSelection)
@@ -33,12 +33,12 @@ func TestMountedComposerBackwardAndKeyboardSelectionPaint(t *testing.T) {
 		t.Fatal("paint selected covered d instead of crossed c")
 	}
 	run(tea.MouseMotionMsg{X: x + 5, Y: y})
-	if app.Input.SelectedText() != "c" {
+	if app.composer.input.SelectedText() != "c" {
 		t.Fatal("hover mutated keyboard range")
 	}
 	run(tea.KeyPressMsg{Code: 'X', Text: "X"})
-	if app.Input.Value() != "abXdef" {
-		t.Fatalf("keyboard replacement=%q", app.Input.Value())
+	if app.composer.input.Value() != "abXdef" {
+		t.Fatalf("keyboard replacement=%q", app.composer.input.Value())
 	}
 }
 

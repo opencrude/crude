@@ -16,7 +16,7 @@ func TestSidebarSplitDividerDragResizesTree(t *testing.T) {
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.paintShellFrame()
 
 	start := app.Tree.Width
@@ -50,7 +50,7 @@ func TestSidebarSplitDividerDragClampsToHalfWidth(t *testing.T) {
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.paintShellFrame()
 
 	divX := app.activityChromeWidth() + app.Tree.Width
@@ -75,7 +75,7 @@ func TestSidebarSplitDividerKeepsUnpresentedDragGeometry(t *testing.T) {
 			model := filetree.NewFileTreeModel(t.TempDir())
 			app.Tree = NewTreeState(model, 30)
 			app.Tree.Visible = true
-			app.sidebarScreen.SetModel(model)
+			app.tree.screen.SetModel(model)
 			if tt.id == activitylist.DividerID {
 				app.setActivity(activityAgents, true)
 			}

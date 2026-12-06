@@ -188,11 +188,11 @@ func (m *inlayReaderLongModel) observeReader(phase int) error {
 	var frame, hit string
 	err := m.await(func(v *controlVisualModel) error {
 		ed := v.EditorState.Editor
-		if ed == nil || ed.Value() != inlayConnectedSource || ed.Modified() || v.Input.Value() != "private first inlay draft" {
+		if ed == nil || ed.Value() != inlayConnectedSource || ed.Modified() || v.composer.input.Value() != "private first inlay draft" {
 			return fmt.Errorf("reader changed source or draft")
 		}
 		frame = ansi.Strip(v.View().RenderContent())
-		s := v.inlayInspector
+		s := v.lsp.inlayInspector
 		switch phase {
 		case 0, 6:
 			if s != nil || v.focusTarget() != FocusEditor || !ed.HasInlayProjection() {

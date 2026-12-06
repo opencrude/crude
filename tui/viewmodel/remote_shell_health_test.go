@@ -291,7 +291,7 @@ func TestRemoteShellShowsWarningsAndHintsForAnUnopenedFile(t *testing.T) {
 	}
 	remoteJourneyUntil(t, shells, func() bool {
 		one.app.View()
-		return len(one.app.problemsScreen.Model().Problems) == 2
+		return len(one.app.problems.screen.Model().Problems) == 2
 	})
 	read := func(shell remoteJourneyShell, req inspect.Request) inspect.Page {
 		t.Helper()

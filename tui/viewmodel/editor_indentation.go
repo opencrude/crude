@@ -53,7 +53,7 @@ func (m *App) openIndentationMenu(ed *editor.Editor) tea.Cmd {
 			{Label: "Use project settings", Action: action("view.indentationInherit")},
 			{Label: "Reload EditorConfig", Action: func() {
 				if valid() {
-					m.invalidateEditorConfiguration()
+					m.editor.invalidateConfiguration()
 					m.runDetachedAsyncCmd(m.editorConfigurationCommand(ed))
 				}
 			}},

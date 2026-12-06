@@ -162,24 +162,24 @@ func (m *App) installLiveEditor(s document.Snapshot) error {
 		ed.Close()
 		return err
 	}
-	if m.liveEditors == nil {
-		m.liveEditors = make(map[*editor.Editor]*liveEditorState)
+	if m.editor.live == nil {
+		m.editor.live = make(map[*editor.Editor]*liveEditorState)
 	}
 	state := &liveEditorState{owner: live.DocumentOwner()}
-	m.liveEditors[ed] = state
+	m.editor.live[ed] = state
 	ed.SetOnDocumentUndo(func(intent editor.DocumentUndoIntent) { state.undo = &intent })
 	ed.SetOnDocumentEdited(func() { m.onEditorContentChanged(ed, ed.FilePath()) })
 	ed.SetOnContentChanged(func(path, text string) { m.onEditorContentChanged(ed, path) })
 	ed.SetOnTyping(func(key tea.KeyPressMsg) { m.onEditorTyping(ed, key) })
 	ed.SetOnGhostOutcome(func(owner string, outcome editor.GhostOutcome) { m.onSuggestionOutcome(ed, owner, outcome) })
-	m.BufferMgr.InstallPrepared(ed.DocumentBuffer())
+	m.editor.buffers.InstallPrepared(ed.DocumentBuffer())
 	m.EditorState.Tabs[key] = NewEditorTab(key, ed)
-	if msg, ok := m.pendingInsights[s.ID]; ok {
-		delete(m.pendingInsights, s.ID)
+	if msg, ok := m.lsp.pendingInsights[s.ID]; ok {
+		delete(m.lsp.pendingInsights, s.ID)
 		m.applyDocumentInsight(msg)
 	}
-	if msg, ok := m.pendingDocumentTopics[s.ID]; ok {
-		delete(m.pendingDocumentTopics, s.ID)
+	if msg, ok := m.editor.pendingTopics[s.ID]; ok {
+		delete(m.editor.pendingTopics, s.ID)
 		m.applyDocumentTopic(msg)
 	}
 	if lsp := m.ws.LSPMgr(); lsp != nil {
@@ -198,17 +198,17 @@ func (m *App) drainLiveEditorCommands() tea.Cmd {
 func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorObservedSource) tea.Cmd {
 	// A stale asynchronous open can close its registration before mounting.
 	// Release retained initial publications when that exact token expires.
-	for id, msg := range m.pendingDocumentTopics {
+	for id, msg := range m.editor.pendingTopics {
 		if msg.Owner != m.ws || msg.Valid != nil && !msg.Valid() {
 			if msg.Done != nil {
 				msg.Done(document.ErrOwner)
 			}
-			delete(m.pendingDocumentTopics, id)
+			delete(m.editor.pendingTopics, id)
 		}
 	}
-	for id, msg := range m.pendingInsights {
+	for id, msg := range m.lsp.pendingInsights {
 		if msg.Owner != m.ws || msg.Valid != nil && !msg.Valid() {
-			delete(m.pendingInsights, id)
+			delete(m.lsp.pendingInsights, id)
 		}
 	}
 	commands := m.editor.commands
@@ -217,7 +217,7 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 	if !connected {
 		return tea.Batch(commands...)
 	}
-	for ed, state := range m.liveEditors {
+	for ed, state := range m.editor.live {
 		if ed.ConsumeRefusedHeldEdit() && m.Feedback != nil {
 			m.Feedback.NotifyInfo("The file changed before the suggestion was inserted. Request suggestions again.")
 		}
@@ -292,7 +292,7 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 		reloadPrompt := m.editor.reload != nil && m.editor.reload.editor.Primary() == ed.Primary()
 		// A file that changed on disk waits for the user's choice: autosave
 		// would only fail again.
-		if !reloadPrompt && !state.reload && !ed.DiskConflict() && ed.FilePath() != "" && m.editor.settings.AutoSave == setting.AutoSaveAfterDelay && !state.due.IsZero() && !time.Now().Before(state.due) && m.DirtyPromptPath != ed.FilePath() {
+		if !reloadPrompt && !state.reload && !ed.DiskConflict() && ed.FilePath() != "" && m.editor.settings.AutoSave == setting.AutoSaveAfterDelay && !state.due.IsZero() && !time.Now().Before(state.due) && m.editor.dirtyPromptPath != ed.FilePath() {
 			state.save, state.reason = true, docsave.AfterDelay
 			state.due = time.Time{}
 		}
@@ -460,7 +460,7 @@ func (m *App) applyDocumentTopic(msg shellport.LiveDocumentsChangedMsg) tea.Cmd 
 		return nil
 	}
 	var targets []*editor.Editor
-	for ed, state := range m.liveEditors {
+	for ed, state := range m.editor.live {
 		if !ed.IsOpen() || ed.DocumentState().DocumentID != msg.DocumentID {
 			continue
 		}
@@ -472,10 +472,10 @@ func (m *App) applyDocumentTopic(msg shellport.LiveDocumentsChangedMsg) tea.Cmd 
 		}
 	}
 	if len(targets) == 0 {
-		if m.pendingDocumentTopics == nil {
-			m.pendingDocumentTopics = make(map[string]shellport.LiveDocumentsChangedMsg)
+		if m.editor.pendingTopics == nil {
+			m.editor.pendingTopics = make(map[string]shellport.LiveDocumentsChangedMsg)
 		}
-		m.pendingDocumentTopics[msg.DocumentID] = msg
+		m.editor.pendingTopics[msg.DocumentID] = msg
 		return nil
 	}
 	u := msg.Update
@@ -500,14 +500,14 @@ func (m *App) applyDocumentTopic(msg shellport.LiveDocumentsChangedMsg) tea.Cmd 
 	}
 	if failure != nil {
 		for _, ed := range targets {
-			m.liveEditorFailure(m.liveEditors[ed.Primary()], failure)
+			m.liveEditorFailure(m.editor.live[ed.Primary()], failure)
 		}
 		finish(failure)
 		return nil
 	}
 	diskChange := slices.ContainsFunc(u.Changes, func(c document.Change) bool { return c.RequestID == document.DiskRequestID })
 	for i, ed := range targets {
-		state := m.liveEditors[ed.Primary()]
+		state := m.editor.live[ed.Primary()]
 		wasConflict := ed.DiskConflict()
 		if failure = ed.CommitDocumentUpdate(plans[i]); failure != nil {
 			m.liveEditorFailure(state, failure)
@@ -564,7 +564,7 @@ func (m *App) keepUncertain(state *liveEditorState, msg liveEditorResult) {
 
 func (m *App) liveEditorFailure(state *liveEditorState, err error) {
 	state.err = err
-	for ed, candidate := range m.liveEditors {
+	for ed, candidate := range m.editor.live {
 		if candidate == state {
 			if cmd := m.OpenLiveEditorConflict(ed); cmd != nil {
 				m.editor.commands = append(m.editor.commands, cmd)
@@ -581,7 +581,7 @@ func (m *App) liveEditorFailure(state *liveEditorState, err error) {
 }
 
 func (m *App) applyLiveEditorResult(msg liveEditorResult) {
-	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || m.liveEditors[msg.ed.Primary()] != msg.state || !msg.ed.IsOpen() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || m.editor.live[msg.ed.Primary()] != msg.state || !msg.ed.IsOpen() {
 		return
 	}
 	ed, state := msg.ed, msg.state
@@ -621,7 +621,7 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			// was: tell the user and keep editing, never block the view.
 			closeAfter := state.closeAfter
 			state.save, state.closeAfter, state.closeView = false, false, false
-			m.abortPendingTabClose()
+			m.panes.abortTabClose()
 			if fault != nil && fault.Code == coreprotocol.FaultDocumentConflict {
 				if msg.kind == "save" && msg.reason != docsave.Manual {
 					// An autosave met an outside edit: the document update
@@ -636,14 +636,15 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			if fault != nil {
 				reason = fault.Message
 			}
-			if strings.Contains(reason, document.ErrRevision.Error()) {
-				reason = "The text changed at the same time. Try again."
-			}
-			action := "save"
+			summary := "Could not save the file"
 			if msg.kind == "reload" {
-				action = "load the file"
+				summary = "Could not load the file"
 			}
-			m.Feedback.NotifyError("Could not " + action + ". " + reason)
+			if strings.Contains(reason, document.ErrRevision.Error()) {
+				m.Feedback.NotifyError(summary + ". The text changed at the same time. Try again.")
+				return
+			}
+			m.Feedback.NotifyErrorDetail(summary, reason)
 			return
 		case "save-untitled":
 			message := "Could not save. Check the folder and file name."
@@ -817,7 +818,7 @@ func (m *App) FlushLiveEditors() error {
 	}
 	for time.Now().Before(deadline) {
 		pending := false
-		for ed, state := range m.liveEditors {
+		for ed, state := range m.editor.live {
 			if !ed.IsOpen() {
 				continue
 			}
@@ -869,7 +870,7 @@ func (m *App) FlushLiveEditors() error {
 			return nil
 		}
 		execute(m.captureLiveEditorCommands(observed))
-		for _, state := range m.liveEditors {
+		for _, state := range m.editor.live {
 			if state.uncertain != nil {
 				return errors.New("shared document outcome remains uncertain; draft retained")
 			}

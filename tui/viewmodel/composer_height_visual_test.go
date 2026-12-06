@@ -52,18 +52,18 @@ func (m *composerSizingVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.Input.ClearInput()
+			m.composer.input.ClearInput()
 			_, command := m.App.Update(tea.PasteMsg{Content: "A short note stays here.\nPlease check the context.\nThanks."})
 			return m, command
 		case tea.KeyF3:
-			m.Input.ClearInput()
+			m.composer.input.ClearInput()
 			_, command := m.App.Update(tea.PasteMsg{Content: strings.Repeat("- small item\n", 24)})
 			return m, command
 		case tea.KeyF4:
-			m.Input.SetInput(strings.Repeat("This is a complete draft line, kept editable inside a compact viewport.\n", 59) + "FINAL DRAFT LINE")
+			m.composer.input.SetInput(strings.Repeat("This is a complete draft line, kept editable inside a compact viewport.\n", 59) + "FINAL DRAFT LINE")
 			return m, nil
 		case tea.KeyF5:
-			m.Input.ClearInput()
+			m.composer.input.ClearInput()
 			_, command := m.App.Update(tea.PasteMsg{Content: strings.Repeat("A substantial diagnostic line with complete context for inspection.\n", 8)})
 			return m, command
 		case tea.KeyF6:

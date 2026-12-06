@@ -120,7 +120,7 @@ func TestStreamingAssistantRetainedPaintMatchesSource(t *testing.T) {
 					if messages[len(messages)-1].Role != conversation.RoleAssistant || messages[len(messages)-1].Content != accepted {
 						t.Fatalf("stream source differs at byte %d: %+v", at, messages)
 					}
-					assertStreamParityRows(t, app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW), accepted)
+					assertStreamParityRows(t, app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW), accepted)
 				}
 				switch settlement {
 				case "late-upload":
@@ -140,7 +140,7 @@ func TestStreamingAssistantRetainedPaintMatchesSource(t *testing.T) {
 				if len(answers) != 1 || answers[0] != streamParityAnswer {
 					t.Fatalf("completion duplicated accepted response: %q", answers)
 				}
-				assertStreamParityRows(t, app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW), streamParityAnswer)
+				assertStreamParityRows(t, app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW), streamParityAnswer)
 				if got := strings.Count(chatAreaText(app), "What changed"); got != 1 {
 					t.Fatalf("painted heading count = %d, want one; chat=%q", got, chatAreaText(app))
 				}

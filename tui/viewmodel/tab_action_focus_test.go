@@ -105,7 +105,7 @@ func TestTabHoverDoesNotMoveKeyboardFocus(t *testing.T) {
 	openEditorTabs(t, app, "main.go", "notes.txt")
 	_ = app.View()
 	before := app.rootHost.Focused()
-	rect, ok := app.rootHost.ScreenRect(app.tabScreen.TabsControl().ID())
+	rect, ok := app.rootHost.ScreenRect(app.panes.tabs.TabsControl().ID())
 	if !ok {
 		t.Fatal("tab strip is not mounted")
 	}
@@ -126,7 +126,7 @@ func TestKeyboardTabNavigationRetainsFocusUntilCommitted(t *testing.T) {
 	for _, key := range []rune{tea.KeyLeft, tea.KeyRight, tea.KeyHome, tea.KeyEnd} {
 		_, _ = app.Update(tea.KeyPressMsg{Code: key})
 		_ = app.View()
-		if app.focusTarget() != FocusTabBar || app.rootHost.Focused() != app.tabScreen.TabsControl().ID() {
+		if app.focusTarget() != FocusTabBar || app.rootHost.Focused() != app.panes.tabs.TabsControl().ID() {
 			t.Fatal("keyboard browsing lost deliberate tab-strip focus")
 		}
 		assertMainTabBaseline(t, app, true)
@@ -163,11 +163,11 @@ func TestTabContextCloseReleasesStripFocus(t *testing.T) {
 			}
 			app.setFocusTabBar()
 			_ = app.View()
-			rect, _ := app.rootHost.ScreenRect(app.tabScreen.TabsControl().ID())
+			rect, _ := app.rootHost.ScreenRect(app.panes.tabs.TabsControl().ID())
 			index := app.Win.IndexOf(app.Win.TabByTitle(target).ID)
 			x := -1
 			for local := 0; local < rect.W; local++ {
-				if hit, closeHit := app.tabScreen.TabsControl().HitTest(local); hit == index && !closeHit {
+				if hit, closeHit := app.panes.tabs.TabsControl().HitTest(local); hit == index && !closeHit {
 					x = rect.X + local
 					break
 				}
@@ -228,7 +228,7 @@ func TestTabOverflowBrowsingDoesNotRetainStripFocus(t *testing.T) {
 	}
 	_ = app.View()
 	selected := app.Win.ActiveTab().ID
-	rect, _ := app.rootHost.ScreenRect(app.tabScreen.TabsControl().ID())
+	rect, _ := app.rootHost.ScreenRect(app.panes.tabs.TabsControl().ID())
 	left := -1
 	for column := rect.X; column < rect.X+rect.W; column++ {
 		if app.mainSurf.Buffer().Get(column, rect.Y).Char == '‹' {
@@ -239,19 +239,19 @@ func TestTabOverflowBrowsingDoesNotRetainStripFocus(t *testing.T) {
 	if left < 0 {
 		t.Fatal("overflow browsing control is not visible")
 	}
-	before := app.tabScreen.TabsControl().ScrollOffset()
+	before := app.panes.tabs.TabsControl().ScrollOffset()
 	_, _ = app.Update(tea.MouseClickMsg{X: left, Y: rect.Y, Button: tea.MouseLeft})
 	_, _ = app.Update(tea.MouseReleaseMsg{X: left, Y: rect.Y, Button: tea.MouseLeft})
 	_ = app.View()
-	if app.tabScreen.TabsControl().ScrollOffset() >= before || app.Win.ActiveTab().ID != selected {
+	if app.panes.tabs.TabsControl().ScrollOffset() >= before || app.Win.ActiveTab().ID != selected {
 		t.Fatal("overflow browsing failed to scroll or changed the selected content")
 	}
-	if app.focusTarget() != FocusInput || app.rootHost.Focused() != app.inputScreen.ID() {
+	if app.focusTarget() != FocusInput || app.rootHost.Focused() != app.composer.screen.ID() {
 		t.Fatal("overflow arrow retained keyboard strip focus")
 	}
 	_, _ = app.Update(tea.MouseWheelMsg{X: rect.X + 2, Y: rect.Y, Button: tea.MouseWheelLeft})
 	_ = app.View()
-	if app.focusTarget() != FocusInput || app.rootHost.Focused() != app.inputScreen.ID() || app.Win.ActiveTab().ID != selected {
+	if app.focusTarget() != FocusInput || app.rootHost.Focused() != app.composer.screen.ID() || app.Win.ActiveTab().ID != selected {
 		t.Fatal("overflow wheel changed keyboard focus or selection")
 	}
 }
@@ -279,7 +279,7 @@ func TestBackgroundTabChangesPreserveExplicitFocus(t *testing.T) {
 			if app.focusTarget() != focus {
 				t.Fatal("background tab lifecycle stole explicitly chosen focus")
 			}
-			want := app.tabScreen.TabsControl().ID()
+			want := app.panes.tabs.TabsControl().ID()
 			if focus == FocusTree {
 				want = shelltree.TreeID
 			}
@@ -304,7 +304,7 @@ func TestDirtyTabCloseDoesNotRestoreStaleStripFocus(t *testing.T) {
 			ed.InsertRune('z')
 			draft := ed.Value()
 			clickMainTab(t, app, app.editorTabTitle(paths[1]), true)
-			if app.DirtyPromptPath != paths[1] || app.focusTarget() != FocusFloatingWindow {
+			if app.editor.dirtyPromptPath != paths[1] || app.focusTarget() != FocusFloatingWindow {
 				t.Fatal("dirty close must keep the document and focus its decision modal")
 			}
 			_ = app.View()
@@ -312,7 +312,7 @@ func TestDirtyTabCloseDoesNotRestoreStaleStripFocus(t *testing.T) {
 			key := map[string]rune{"cancel": 'c', "discard": 'd', "save": 's'}[decision]
 			_, command := app.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
 			runAppCommand(t, app, command)
-			if app.DirtyPromptPath != "" {
+			if app.editor.dirtyPromptPath != "" {
 				t.Fatal("dirty-close decision did not settle")
 			}
 			if decision == "cancel" {
@@ -346,7 +346,7 @@ func clickMainTab(t *testing.T, app *App, title string, closeTab bool) {
 	t.Helper()
 	app.forceFrame()
 	_ = app.View()
-	rect, ok := app.rootHost.ScreenRect(app.tabScreen.TabsControl().ID())
+	rect, ok := app.rootHost.ScreenRect(app.panes.tabs.TabsControl().ID())
 	if !ok {
 		t.Fatal("tab strip is not mounted")
 	}
@@ -357,7 +357,7 @@ func clickMainTab(t *testing.T, app *App, title string, closeTab bool) {
 	index := app.Win.IndexOf(tab.ID)
 	x := -1
 	for local := 0; local < rect.W; local++ {
-		if hit, closeHit := app.tabScreen.TabsControl().HitTest(local); hit == index && closeHit == closeTab {
+		if hit, closeHit := app.panes.tabs.TabsControl().HitTest(local); hit == index && closeHit == closeTab {
 			x = rect.X + local
 			break
 		}
@@ -368,7 +368,7 @@ func clickMainTab(t *testing.T, app *App, title string, closeTab bool) {
 	_, _ = app.Update(tea.MouseClickMsg{X: x, Y: rect.Y, Button: tea.MouseLeft})
 	// The immediate frame and pointer release must not revive strip focus.
 	_ = app.View()
-	if app.FocusStack.Top() == FocusTabBar || app.rootHost.Focused() == app.tabScreen.TabsControl().ID() {
+	if app.FocusStack.Top() == FocusTabBar || app.rootHost.Focused() == app.panes.tabs.TabsControl().ID() {
 		t.Fatal("the immediate tab-action frame retained strip focus")
 	}
 	if app.tabBarVisible() {
@@ -388,12 +388,12 @@ func assertMainTabContentFocus(t *testing.T, app *App, want FocusTarget) {
 	for frame := range 2 {
 		app.forceFrame()
 		_ = app.View()
-		if app.rootHost.Focused() == app.tabScreen.TabsControl().ID() {
+		if app.rootHost.Focused() == app.panes.tabs.TabsControl().ID() {
 			t.Fatal("tab operation retained Host strip focus")
 		}
 		got := app.rootHost.Focused()
 		correct := want == FocusEditor && got == app.editor.screen.ID() ||
-			want == FocusInput && got == app.inputScreen.ID() ||
+			want == FocusInput && got == app.composer.screen.ID() ||
 			want == FocusLauncher && app.launcher.screen != nil && app.launcher.screen.OwnsFocus(got)
 		if !correct {
 			t.Fatalf("content is not focused in frame %d: %q", frame, app.rootHost.Focused())
@@ -406,7 +406,7 @@ func assertMainTabContentFocus(t *testing.T, app *App, want FocusTarget) {
 
 func assertMainTabBaseline(t *testing.T, app *App, focused bool) {
 	t.Helper()
-	rect, ok := app.rootHost.ScreenRect(app.tabScreen.ID())
+	rect, ok := app.rootHost.ScreenRect(app.panes.tabs.ID())
 	if !ok || rect.H < ui.StripHeight {
 		t.Fatal("tab baseline is not mounted")
 	}
@@ -430,12 +430,12 @@ func assertNextTabContentKey(t *testing.T, app *App, focus FocusTarget) {
 		}
 		return
 	}
-	before := app.Input.Value()
+	before := app.composer.input.Value()
 	if focus == FocusEditor {
 		before = app.EditorState.Editor.Value()
 	}
 	_, _ = app.Update(tea.KeyPressMsg{Code: 'z', Text: "z"})
-	after := app.Input.Value()
+	after := app.composer.input.Value()
 	if focus == FocusEditor {
 		after = app.EditorState.Editor.Value()
 	}

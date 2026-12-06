@@ -1,0 +1,30 @@
+package viewmodel
+
+import (
+	"crude/tui/screens/shelltabs"
+	"crude/tui/window"
+)
+
+// panesFeature holds the main pane layout, tab closes and pane placements.
+type panesFeature struct {
+	// tabClose owns the remaining closes while a file awaits a
+	// Save/Discard/Cancel decision or its writer.
+	tabClose *paneTabClose
+	// lastAgent and lastEditorPath remember the agent and the
+	// file the user focused most recently, for Split with Agent / with File.
+	lastAgent      string
+	lastEditorPath string
+	layout         *mainPaneLayout
+	filePicker     *paneFilePickerOwner
+	fileOpenSeq    uint64
+	// restoreCeiling accepts the pane opens queued by one layout
+	// restoration. A later deliberate open raises fileOpenSeq above it
+	// and cancels the rest.
+	restoreCeiling uint64
+	tabs           *shelltabs.Screen
+	// placements records surfaces shown as a tab or window instead of
+	// in the dock (panel_placement.go).
+	placements map[string]panelPlacement
+	// focusSeen is Window's focused group at the last window-focus sync.
+	focusSeen window.GroupID
+}

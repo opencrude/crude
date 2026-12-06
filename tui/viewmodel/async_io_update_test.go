@@ -287,7 +287,7 @@ func TestAsyncClipboardImageResultDoesNotCrossSessions(t *testing.T) {
 
 	request := app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{
 		operation: clipboardAsyncPasteInputImageFirst,
-		composer:  composerTarget{model: &app.Input, session: first},
+		composer:  composerTarget{model: &app.composer.input, session: first},
 	})
 	_, cmd := app.Update(request)
 	if cmd == nil {
@@ -300,7 +300,7 @@ func TestAsyncClipboardImageResultDoesNotCrossSessions(t *testing.T) {
 	if refs := first.RefStore.ListReferences(); len(refs) != 0 {
 		t.Fatalf("stale image result created %d references", len(refs))
 	}
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("stale image result changed new session input: %q", got)
 	}
 }
@@ -327,7 +327,7 @@ func TestClipboardImagePersistenceRunsOutsideUpdate(t *testing.T) {
 
 	request := app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{
 		operation: clipboardAsyncPasteInputImageFirst,
-		composer:  composerTarget{model: &app.Input, session: active},
+		composer:  composerTarget{model: &app.composer.input, session: active},
 	})
 	_, readCmd := app.Update(request)
 	readResult := readCmd()
@@ -349,7 +349,7 @@ func TestClipboardImagePersistenceRunsOutsideUpdate(t *testing.T) {
 	if refs := active.RefStore.ListReferences(); len(refs) != 1 {
 		t.Fatalf("persisted image references=%d, want 1", len(refs))
 	}
-	if got := app.Input.Value(); got == "" {
+	if got := app.composer.input.Value(); got == "" {
 		t.Fatal("completed image persistence did not insert its reference")
 	}
 }

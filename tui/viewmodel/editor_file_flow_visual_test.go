@@ -288,11 +288,11 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 			case 0:
 				return require("Unsaved changes", "Save", "Discard", "Cancel")
 			case 1:
-				if v.DirtyPromptPath != "" || !m.ed.Modified() || m.ed.Value() != "one!\n"+strings.TrimPrefix(fileFlowSource, "one\n") {
+				if v.editor.dirtyPromptPath != "" || !m.ed.Modified() || m.ed.Value() != "one!\n"+strings.TrimPrefix(fileFlowSource, "one\n") {
 					return fmt.Errorf("Cancel did not preserve the changed editor")
 				}
 			case 2:
-				if v.EditorState.Tabs[m.path] != nil || v.DirtyPromptPath != "" {
+				if v.EditorState.Tabs[m.path] != nil || v.editor.dirtyPromptPath != "" {
 					return fmt.Errorf("Discard did not close the editor")
 				}
 			}
@@ -301,7 +301,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 			case 0:
 				return require("Changed on disk. Conflicts", "File changed on disk", "Overwrite", "Discard", "Compare", "Cancel")
 			case 1:
-				if v.diskConflict != nil || !m.ed.Modified() {
+				if v.editor.diskConflict != nil || !m.ed.Modified() {
 					return fmt.Errorf("Cancel did not keep unsaved work")
 				}
 			case 2, 3:
@@ -478,7 +478,7 @@ func (m *fileFlowVisualModel) driveFileFlow(ctx context.Context) {
 		var fromX, fromY, toX, toY int
 		if err := m.check(func(v *controlVisualModel) error {
 			v.View()
-			group := v.mainPanes.groups[m.left]
+			group := v.panes.layout.groups[m.left]
 			r, _ := v.screenRectOf(group.tabs.TabsControl().ID())
 			index := -1
 			for i, tab := range v.Win.GroupTabs(m.left) {
@@ -489,7 +489,7 @@ func (m *fileFlowVisualModel) driveFileFlow(ctx context.Context) {
 			for x := 0; x < r.W; x++ {
 				if hit, closeHit := group.tabs.TabsControl().HitTest(x); hit == index && !closeHit {
 					fromX, fromY = r.X+x, r.Y
-					body := v.mainPanes.groups[m.right].body
+					body := v.panes.layout.groups[m.right].body
 					toX, toY = body.X+body.W/2, body.Y+body.H/2
 					return nil
 				}

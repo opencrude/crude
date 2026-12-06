@@ -43,35 +43,35 @@ func (m *App) requestSelectionFormat(ed *editor.Editor) tea.Cmd {
 		m.Feedback.NotifyInfo("Selection formatting needs a connected language server.")
 		return nil
 	}
-	if m.selectionFormatting != nil {
+	if m.editor.selectionFormat != nil {
 		m.Feedback.NotifyInfo("Selection formatting is already running.")
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	m.selectionFormatting = &selectionFormatState{ed: ed, workspace: m.ws, generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), path: ed.FilePath(), selections: ed.SourceSelections(), policy: ed.Indentation(), ctx: ctx, cancel: cancel}
+	m.editor.selectionFormat = &selectionFormatState{ed: ed, workspace: m.ws, generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), path: ed.FilePath(), selections: ed.SourceSelections(), policy: ed.Indentation(), ctx: ctx, cancel: cancel}
 	m.Feedback.NotifyInfo("Formatting selection…")
 	return m.syncSelectionFormatting()
 }
 func (m *App) selectionFormatCurrent(s *selectionFormatState) bool {
-	return s != nil && m.selectionFormatting == s && s.workspace == m.ws && s.generation == m.workspaces.switchGen.Load() && m.EditorState != nil && m.EditorState.Editor == s.ed && s.ed.IsOpen() && !s.ed.ReadOnly() && s.ed.FilePath() == s.path && s.ed.Revision() == s.revision && s.ed.Indentation() == s.policy && slices.Equal(s.ed.SourceSelections(), s.selections)
+	return s != nil && m.editor.selectionFormat == s && s.workspace == m.ws && s.generation == m.workspaces.switchGen.Load() && m.EditorState != nil && m.EditorState.Editor == s.ed && s.ed.IsOpen() && !s.ed.ReadOnly() && s.ed.FilePath() == s.path && s.ed.Revision() == s.revision && s.ed.Indentation() == s.policy && slices.Equal(s.ed.SourceSelections(), s.selections)
 }
-func (m *App) cancelSelectionFormatting() {
-	if s := m.selectionFormatting; s != nil {
+func (e *editorFeature) cancelSelectionFormatting() {
+	if s := e.selectionFormat; s != nil {
 		s.cancel()
-		m.selectionFormatting = nil
+		e.selectionFormat = nil
 	}
 }
 func (m *App) syncSelectionFormatting() tea.Cmd {
-	s := m.selectionFormatting
+	s := m.editor.selectionFormat
 	if s == nil {
 		return nil
 	}
 	if !m.selectionFormatCurrent(s) {
-		m.cancelSelectionFormatting()
+		m.editor.cancelSelectionFormatting()
 		return nil
 	}
 	if s.ctx.Err() != nil {
-		m.cancelSelectionFormatting()
+		m.editor.cancelSelectionFormatting()
 		m.Feedback.NotifyInfo("Selection formatting timed out. Try again.")
 		return nil
 	}
@@ -122,12 +122,12 @@ func (m *App) finishSelectionFormatting(msg selectionFormatResult) {
 			return
 		}
 		if generation != msg.result.Boundary.Source.WorkspaceGeneration || version > msg.result.Boundary.Context.Generation {
-			m.cancelSelectionFormatting()
+			m.editor.cancelSelectionFormatting()
 			m.Feedback.NotifyInfo("The language server changed. Format the selection again.")
 			return
 		}
 	}
-	defer m.cancelSelectionFormatting()
+	defer m.editor.cancelSelectionFormatting()
 	if msg.err != nil {
 		m.Feedback.NotifyErrorDetail("Could not format the selection. Check the language server and try again.", msg.err.Error())
 		return

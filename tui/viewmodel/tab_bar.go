@@ -32,8 +32,8 @@ func (m *App) mainAreaEmpty() bool {
 // left of it, on the rail itself. Hit testing and tests share this one owner
 // instead of re-deriving the arithmetic.
 func (m *App) tabBarRailCol() int {
-	if m.mainPanes != nil {
-		if r, ok := m.screenRectOf(m.tabScreen.ID()); ok {
+	if m.panes.layout != nil {
+		if r, ok := m.screenRectOf(m.panes.tabs.ID()); ok {
 			return r.X + shelltabs.RailInset
 		}
 	}
@@ -44,8 +44,8 @@ func (m *App) tabBarRailCol() int {
 // slot-local X. The slot spans the whole content column; the shelltabs
 // screen translates through its tabs bounds internally.
 func (m *App) tabBarLocalX(screenX int) int {
-	if m.mainPanes != nil {
-		if r, ok := m.screenRectOf(m.tabScreen.ID()); ok {
+	if m.panes.layout != nil {
+		if r, ok := m.screenRectOf(m.panes.tabs.ID()); ok {
 			return screenX - r.X
 		}
 	}
@@ -57,11 +57,11 @@ func (m *App) tabBarLocalX(screenX int) int {
 }
 
 func (m *App) tabBarHitTest(screenX int) (tabIndex int, closeHit bool) {
-	if !m.tabBarVisible() || m.tabScreen == nil {
+	if !m.tabBarVisible() || m.panes.tabs == nil {
 		return -1, false
 	}
 	m.syncTabBarHost()
-	i, closeHit := m.tabScreen.HitTest(m.tabBarLocalX(screenX))
+	i, closeHit := m.panes.tabs.HitTest(m.tabBarLocalX(screenX))
 	tabs := m.Win.GroupTabs(m.Win.ActiveGroup())
 	if i < 0 || i >= len(tabs) {
 		return -1, false
@@ -83,7 +83,7 @@ func uiTabID(id window.TabID) string {
 }
 
 func (m *App) syncTabBarHost() {
-	if m.tabScreen == nil {
+	if m.panes.tabs == nil {
 		return
 	}
 	m.syncEditorTabPresentation()
@@ -92,7 +92,7 @@ func (m *App) syncTabBarHost() {
 	if tab := m.Win.ActiveTab(); tab != nil {
 		active = tab.ID
 	}
-	m.tabScreen.SetProjectionFromTabs(m.Win.GroupTabs(m.Win.ActiveGroup()), active, barFocused)
+	m.panes.tabs.SetProjectionFromTabs(m.Win.GroupTabs(m.Win.ActiveGroup()), active, barFocused)
 }
 
 // releaseTabBarFocus ends a tab operation without disturbing focus owned by a

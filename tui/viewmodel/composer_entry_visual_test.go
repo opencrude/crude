@@ -52,7 +52,7 @@ func (*composerChipVisualModel) Init() tea.Cmd { return tickCmd() }
 
 func (m *composerChipVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyF9 {
-		if ids := m.Input.ReferencedIDs(); len(ids) != 1 || ids[0] != m.ref.ID {
+		if ids := m.composer.input.ReferencedIDs(); len(ids) != 1 || ids[0] != m.ref.ID {
 			m.t.Errorf("chip binding after edits: %v", ids)
 		}
 		return m, tea.Quit
@@ -63,14 +63,14 @@ func (m *composerChipVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the chip must move to the next row whole, not split.
 		m.seeded = true
 		label := m.ref.DisplayName()
-		width := max(20, m.inputRect.W-4)
+		width := max(20, m.composer.rect.W-4)
 		prose := strings.Repeat("word ", width/5)
 		prose = prose[:max(0, width-len(label)/2)]
-		m.Input.SetInput(prose)
-		m.Input.AttachReference(m.ref)
+		m.composer.input.SetInput(prose)
+		m.composer.input.AttachReference(m.ref)
 		// The caret waits before the chip, where Space pushes it forward.
-		if ranges := m.Input.RefRanges(); len(ranges) == 1 {
-			m.Input.SetCursorFlat(ranges[0].Start)
+		if ranges := m.composer.input.RefRanges(); len(ranges) == 1 {
+			m.composer.input.SetCursorFlat(ranges[0].Start)
 		}
 	}
 	return m, cmd

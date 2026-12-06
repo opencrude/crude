@@ -70,8 +70,8 @@ func TestGitLFSTrackConfirmationAndEffectiveAttributes(t *testing.T) {
 		t.Fatal("no Track action for an eligible file")
 	}
 	offer()
-	if app.preferencePrompt == nil || !strings.Contains(app.View().RenderContent(), "Do not ask again") {
-		t.Fatalf("no warning before tracking: prompt=%v open=%v frame=%s", app.preferencePrompt != nil, app.overlayHost.All(), app.View().RenderContent())
+	if app.settings.preferencePrompt == nil || !strings.Contains(app.View().RenderContent(), "Do not ask again") {
+		t.Fatalf("no warning before tracking: prompt=%v open=%v frame=%s", app.settings.preferencePrompt != nil, app.overlayHost.All(), app.View().RenderContent())
 	}
 	press := func(code rune) tea.Cmd { _, cmd := app.Update(tea.KeyPressMsg{Code: code}); return cmd }
 	press(tea.KeyTab)
@@ -97,7 +97,7 @@ func TestGitLFSTrackConfirmationAndEffectiveAttributes(t *testing.T) {
 	if track("notes.txt") != nil {
 		t.Fatal("offered tracking after successful approval")
 	}
-	if app.requestLFSTrack(app.workspaces.switchGen.Load(), root, "other.txt") == nil || app.preferencePrompt != nil {
+	if app.requestLFSTrack(app.workspaces.switchGen.Load(), root, "other.txt") == nil || app.settings.preferencePrompt != nil {
 		t.Fatal("saved preference did not skip the next warning")
 	}
 }

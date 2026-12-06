@@ -15,10 +15,10 @@ import (
 // strip) and the proposed pane drop, so a finished or cancelled drag never
 // leaves a ghost behind.
 func (m *App) dragGhost() ui.DragGhost {
-	if state, ok := m.sidebarScreen.DragState(); ok {
+	if state, ok := m.tree.screen.DragState(); ok {
 		return m.treeDragGhost(state)
 	}
-	p := m.mainPanes
+	p := m.panes.layout
 	if p == nil {
 		return ui.DragGhost{}
 	}
@@ -55,7 +55,7 @@ func (m *App) tabIcon(tab window.Tab) (string, cell.Color) {
 }
 
 func (m *App) treeDragGhost(state shelltree.TreeDrop) ui.DragGhost {
-	icon := m.sidebarScreen.DragIcon()
+	icon := m.tree.screen.DragIcon()
 	ghost := ui.DragGhost{
 		Icon: icon.Icon, IconColor: rendering.ThemeColorToCell(icon.Color),
 		Label: filepath.Base(state.Source), X: state.X, Y: state.Y,
@@ -72,7 +72,7 @@ func (m *App) treeDragGhost(state shelltree.TreeDrop) ui.DragGhost {
 	case state.IsDir:
 		ghost.Intent, ghost.Blocked = "Drop on a folder to move", true
 	default:
-		d := m.treeFileDrop(state.Source)
+		d := m.panes.treeFileDrop(state.Source)
 		if d == nil {
 			ghost.Intent, ghost.Blocked = "Drop on a pane to open", true
 			break
@@ -89,9 +89,9 @@ var fileDropIntents = map[string]string{
 }
 
 // treeFileDrop is the pane drop proposed for a file dragged from the tree.
-func (m *App) treeFileDrop(path string) *paneDrop {
-	if p := m.mainPanes; p != nil && p.drop != nil && p.drop.path == path {
-		return p.drop
+func (p *panesFeature) treeFileDrop(path string) *paneDrop {
+	if layout := p.layout; layout != nil && layout.drop != nil && layout.drop.path == path {
+		return layout.drop
 	}
 	return nil
 }

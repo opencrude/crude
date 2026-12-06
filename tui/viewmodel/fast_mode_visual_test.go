@@ -35,7 +35,7 @@ func TestFastModeVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, shell)
 	shell.app.Tree.Visible = false
-	runAppCommand(t, shell.app, shell.app.submitPreparedInput(id, provider.PlainInput("Please review the current implementation."), shell.app.Input.DraftRevision()))
+	runAppCommand(t, shell.app, shell.app.submitPreparedInput(id, provider.PlainInput("Please review the current implementation."), shell.app.composer.input.DraftRevision()))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})

@@ -25,14 +25,14 @@ func TestAgentView_LongInputDoesNotOverlapStatus(t *testing.T) {
 		wsOf(app).Close()
 	})
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	app.Input.SetInput(strings.Repeat("this is a very long line of text that keeps going and going and wrapping ", 12))
+	app.composer.input.SetInput(strings.Repeat("this is a very long line of text that keeps going and going and wrapping ", 12))
 	app.paintShellFrame()
 
-	if app.inputRect.Empty() {
+	if app.composer.rect.Empty() {
 		t.Fatal("precondition: input visible")
 	}
-	if app.inputRect.Y+app.inputRect.H > app.height-app.chromeBottomRows() {
-		t.Fatalf("input shell overlaps footer: rect=%+v height=%d", app.inputRect, app.height)
+	if app.composer.rect.Y+app.composer.rect.H > app.height-app.chromeBottomRows() {
+		t.Fatalf("input shell overlaps footer: rect=%+v height=%d", app.composer.rect, app.height)
 	}
 }
 
@@ -60,7 +60,7 @@ func TestAgentView_TextAreaBgDoesNotOverwriteStatus(t *testing.T) {
 	whiteLeaked := 0
 	for y := 0; y < buf.Height(); y++ {
 		for x := 0; x < buf.Width(); x++ {
-			if app.inputRect.Contains(x, y) {
+			if app.composer.rect.Contains(x, y) {
 				continue
 			}
 			c := buf.Get(x, y)
@@ -116,11 +116,11 @@ func TestAgentView_ChatPaintsInsideSlot(t *testing.T) {
 
 	// Short chat anchors at the slot bottom. Its leading inter-object spacer
 	// remains inside that bottom-anchored block, never at a double origin.
-	contentH := app.chatScreen.ScrollModel().Content()
+	contentH := app.chat.screen.ScrollModel().Content()
 	if contentH < 1 {
 		t.Fatal("precondition: message content exists")
 	}
-	headerY := app.chatRect.Y + app.chatScreen.ScrollModel().Viewport() - contentH + 1
+	headerY := app.chat.rect.Y + app.chat.screen.ScrollModel().Viewport() - contentH + 1
 	headerRow := rowText(app, headerY)
 	headerCol := lay.SidebarW + lay.PadLR
 	got := strings.TrimSpace(rowTextFrom(app, headerY, headerCol))
@@ -129,9 +129,9 @@ func TestAgentView_ChatPaintsInsideSlot(t *testing.T) {
 	}
 
 	// Rows above the bottom-anchored content must repaint cleanly.
-	emptyY := app.chatRect.Y + 3
+	emptyY := app.chat.rect.Y + 3
 	emptyRow := rowText(app, emptyY)
-	if strings.TrimSpace(rowTextFrom(app, emptyY, app.chatRect.X+lay.PadLR)) != "" {
+	if strings.TrimSpace(rowTextFrom(app, emptyY, app.chat.rect.X+lay.PadLR)) != "" {
 		t.Fatalf("chat area rows above short content not clean: %q", emptyRow)
 	}
 }
@@ -150,17 +150,17 @@ func TestAgentView_ShortChatAnchorsToBottom(t *testing.T) {
 	if !app.shellSlotActive(shellChatSlot) {
 		t.Fatal("precondition: chat slot active")
 	}
-	if app.ChatAreaHeight < 5 {
-		t.Skipf("viewport too small for the gravity assertion (chatH=%d)", app.ChatAreaHeight)
+	if app.chat.areaHeight < 5 {
+		t.Skipf("viewport too small for the gravity assertion (chatH=%d)", app.chat.areaHeight)
 	}
 
-	lastRow := app.chatRect.Y + app.chatScreen.ScrollModel().Viewport() - 1
+	lastRow := app.chat.rect.Y + app.chat.screen.ScrollModel().Viewport() - 1
 	last := rowText(app, lastRow)
 	if !strings.Contains(last, "hello from the agent view") {
 		t.Fatalf("last message not anchored to the slot bottom row; row=%q", last)
 	}
-	if strings.TrimSpace(rowTextFrom(app, app.chatRect.Y+2, app.chatRect.X+lay.PadLR)) != "" {
-		t.Fatalf("gravity pad rows above the message not blank: %q", rowText(app, app.chatRect.Y+2))
+	if strings.TrimSpace(rowTextFrom(app, app.chat.rect.Y+2, app.chat.rect.X+lay.PadLR)) != "" {
+		t.Fatalf("gravity pad rows above the message not blank: %q", rowText(app, app.chat.rect.Y+2))
 	}
 }
 
@@ -191,16 +191,16 @@ func TestAgentView_LongChatDoesNotOverflowInputOrStatus(t *testing.T) {
 	app.paintShellFrame()
 
 	lay := app.computeLayout()
-	if app.ChatAreaHeight < 5 {
-		t.Skipf("viewport too small for the overflow assertion (chatH=%d)", app.ChatAreaHeight)
+	if app.chat.areaHeight < 5 {
+		t.Skipf("viewport too small for the overflow assertion (chatH=%d)", app.chat.areaHeight)
 	}
 
-	inputY := app.inputRect.Y
+	inputY := app.composer.rect.Y
 
 	// The chat slot's bottom row must be painted (list reaches the bottom),
 	// while the input separator row shows only separator glyphs, the prompt
 	// row only the prompt, and the status rows only border+hint.
-	bottom := rowText(app, app.chatRect.Y+app.chatRect.H-1)
+	bottom := rowText(app, app.chat.rect.Y+app.chat.rect.H-1)
 	if strings.TrimSpace(bottom[lay.SidebarW+lay.PadLR:]) == "" {
 		t.Fatalf("chat content does not fill the slot bottom row: %q", bottom)
 	}
@@ -278,7 +278,7 @@ func TestAgentView_ResumeContextOnlyMessagesDoNotCreateBlankTail(t *testing.T) {
 				_, _ = app.Update(tea.WindowSizeMsg{Width: width, Height: 40})
 				for frame := range 2 {
 					app.paintShellFrame()
-					bottom := rowText(app, app.chatRect.Y+app.chatScreen.ScrollModel().Viewport()-1)
+					bottom := rowText(app, app.chat.rect.Y+app.chat.screen.ScrollModel().Viewport()-1)
 					if !strings.Contains(bottom, "END-OF-CHAT") {
 						t.Fatalf("width=%d frame=%d: resumed chat left a blank tail; bottom=%q", width, frame, bottom)
 					}

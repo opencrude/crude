@@ -115,14 +115,14 @@ func TestConnectedCompletionSemanticReadAndAcceptanceRetainOriginalOwners(t *tes
 	a.SetCursorPosition(0, 2)
 	b.SetCursorPosition(0, 0)
 	one.app.setFocusEditor()
-	one.app.Input.SetInput("private completion one")
-	two.app.Input.SetInput("private completion two")
+	one.app.composer.input.SetInput("private completion one")
+	two.app.composer.input.SetInput("private completion two")
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, shells, func() bool {
-		s := one.app.completion
+		s := one.app.lsp.completion
 		return s != nil && s.screen != nil && s.pending == nil && s.observed["item-0"]
 	})
-	s := one.app.completion
+	s := one.app.lsp.completion
 	completionRequireText(t, one.app, []string{"FIRST_RESOLVED"}, []string{"SECOND_RESOLVED"})
 	target := one.app.ws.(interface{ ControlIdentity() control.Target }).ControlIdentity()
 	page, err := one.app.inspectShellControls(target, control.PageRequest{Limit: 128})
@@ -147,7 +147,7 @@ func TestConnectedCompletionSemanticReadAndAcceptanceRetainOriginalOwners(t *tes
 		t.Fatal("selected documentation did not await its exact mounted observation", result)
 	}
 	completionRequireText(t, one.app, []string{"SECOND_RESOLVED"}, []string{"FIRST_RESOLVED"})
-	if a.Value() != "pr" || b.Value() != "pr" || a.Modified() || two.app.completion != nil {
+	if a.Value() != "pr" || b.Value() != "pr" || a.Modified() || two.app.lsp.completion != nil {
 		t.Fatal("documentation changed shared text or another shell's popup")
 	}
 	engine.base.mu.Lock()
@@ -163,8 +163,8 @@ func TestConnectedCompletionSemanticReadAndAcceptanceRetainOriginalOwners(t *tes
 	remoteJourneyUntil(t, shells, func() bool {
 		return a.Value() == "second" && b.Value() == "second" && a.DocumentState().PendingEdits == 0 && !a.DocumentState().InFlight
 	})
-	if one.app.completion != nil || b.CursorLine() != 0 || b.CursorCol() != 0 ||
-		one.app.Input.Value() != "private completion one" || two.app.Input.Value() != "private completion two" {
+	if one.app.lsp.completion != nil || b.CursorLine() != 0 || b.CursorCol() != 0 ||
+		one.app.composer.input.Value() != "private completion one" || two.app.composer.input.Value() != "private completion two" {
 		t.Fatal("original insertion altered a private peer cursor/draft/chooser")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "pr" {
@@ -174,12 +174,12 @@ func TestConnectedCompletionSemanticReadAndAcceptanceRetainOriginalOwners(t *tes
 	remoteJourneyUntil(t, shells, func() bool { return a.Value() == "pr" && b.Value() == "pr" && !a.DocumentState().UndoPending })
 	a.SetCursorPosition(0, 2)
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
-	remoteJourneyUntil(t, shells, func() bool { return one.app.completion != nil && one.app.completion.screen != nil })
-	current := one.app.completion
+	remoteJourneyUntil(t, shells, func() bool { return one.app.lsp.completion != nil && one.app.lsp.completion.screen != nil })
+	current := one.app.lsp.completion
 	for _, shell := range shells {
 		result := requestShellForTest(t, runtime, shells, shell, "shell.describe_control",
 			shellControlIntent{ComponentID: component, Operation: ui.ControlOperation{Verb: "activate", ItemID: "item-1"}}, nil)
-		if result.State == control.Applied || one.app.completion != current || a.Value() != "pr" {
+		if result.State == control.Applied || one.app.lsp.completion != current || a.Value() != "pr" {
 			t.Fatal("retired or foreign shell control acquired a newer private invocation", result)
 		}
 	}

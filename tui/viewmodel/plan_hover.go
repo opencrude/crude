@@ -80,10 +80,10 @@ func (m *App) routePlanHoverMotion(msg tea.MouseMotionMsg) bool {
 		}
 		m.clearPlanHover()
 	}
-	if m.mainPanes == nil {
+	if m.panes.layout == nil {
 		return false
 	}
-	for _, group := range m.mainPanes.groups {
+	for _, group := range m.panes.layout.groups {
 		if group.view == nil || group.chat.Empty() {
 			continue
 		}

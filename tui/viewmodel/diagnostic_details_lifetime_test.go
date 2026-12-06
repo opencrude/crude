@@ -78,13 +78,13 @@ func TestDiagnosticDetailReadOnlySelectionAndFirstResize(t *testing.T) {
 		t.Fatal("diagnostic details are not selectable native text")
 	}
 	area := reader.TextArea()
-	source, draft, text := app.EditorState.Editor.Value(), app.Input.Value(), area.Value()
+	source, draft, text := app.EditorState.Editor.Value(), app.composer.input.Value(), area.Value()
 	app.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift})
 	if !area.HasActiveSelection() {
 		t.Fatal("diagnostic text did not support ordinary selection")
 	}
 	app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if area.Value() != text || app.EditorState.Editor.Value() != source || app.Input.Value() != draft {
+	if area.Value() != text || app.EditorState.Editor.Value() != source || app.composer.input.Value() != draft {
 		t.Fatal("typing into diagnostic reader changed original evidence or source")
 	}
 	for _, grid := range [][2]int{{80, 24}, {40, 20}, {160, 40}} {
@@ -118,7 +118,7 @@ func TestDiagnosticHoverIsPassiveLiteralAndReusesTheSamePublication(t *testing.T
 	app.paintShellFrame()
 	r, _ := app.screenRectOf(app.editor.screen.ID())
 	cx, cy := ed.CursorScreenPosition(r.X, r.Y)
-	before, draft := ed.Value(), app.Input.Value()
+	before, draft := ed.Value(), app.composer.input.Value()
 	_, cmd := app.Update(tea.MouseMotionMsg{X: cx, Y: cy})
 	runAppCommand(t, app, cmd)
 	fw := app.overlayHost.Window(ui.OverlayDiagHover)
@@ -145,7 +145,7 @@ func TestDiagnosticHoverIsPassiveLiteralAndReusesTheSamePublication(t *testing.T
 	if app.overlayHost.Window(ui.OverlayDiagHover) != fw || frame.Body() != reader || area.Value() != text {
 		t.Fatal("same-publication hover rebuilt its retained text")
 	}
-	if ed.Value() != before || app.Input.Value() != draft {
+	if ed.Value() != before || app.composer.input.Value() != draft {
 		t.Fatal("diagnostic hover changed editor/private draft")
 	}
 	facts := ed.DiagnosticFacts()
@@ -176,7 +176,7 @@ func TestDiagnosticHoverNativeWheelAndExplicitReadingDoNotFallThrough(t *testing
 	frame := fw.Content.(*ui.WindowFrameWidget)
 	area := frame.Body().(*ui.TextReader).TextArea()
 	x, y := fw.Position()
-	source, draft := ed.Value(), app.Input.Value()
+	source, draft := ed.Value(), app.composer.input.Value()
 	// A real wheel gesture first transfers the pointer from the source into
 	// the passive reader. Repeated motion must retain that exact publication.
 	for range 2 {
@@ -208,7 +208,7 @@ func TestDiagnosticHoverNativeWheelAndExplicitReadingDoNotFallThrough(t *testing
 			area.ScrollOffset(), frame.Host().Focused(), area.Bounds(), frame.Frame().Reveal())
 	}
 	app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if ed.Value() != source || app.Input.Value() != draft || !strings.Contains(area.Value(), "HOVER_ORIGINAL_TAIL") {
+	if ed.Value() != source || app.composer.input.Value() != draft || !strings.Contains(area.Value(), "HOVER_ORIGINAL_TAIL") {
 		t.Fatal("hover reading leaked edits or lost original evidence")
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -268,7 +268,7 @@ func TestDiagnosticDetailNativeMenuUsesClickedSourceWithoutConsumingSelection(t 
 	if text != "✕ CLICKED_SOURCE_DIAGNOSTIC  independent-source (independent-code)" {
 		t.Fatalf("reader did not show the clicked problem: %q", text)
 	}
-	if !ed.HasSelection() || ed.SelectedText() != before || app.Input.Value() != "keep the private draft" {
+	if !ed.HasSelection() || ed.SelectedText() != before || app.composer.input.Value() != "keep the private draft" {
 		t.Fatal("diagnostic right click consumed retained selection/draft")
 	}
 }

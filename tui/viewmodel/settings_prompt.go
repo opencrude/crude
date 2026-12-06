@@ -19,7 +19,7 @@ type settingsPromptState struct {
 }
 
 func (m *App) settingsPromptOnTop() bool {
-	if m.settingsPrompt == nil || m.overlayHost == nil {
+	if m.settings.prompt == nil || m.overlayHost == nil {
 		return false
 	}
 	top := m.overlayHost.Top()
@@ -130,16 +130,16 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}
-	m.settingsPrompt = state
+	m.settings.prompt = state
 	m.overlayHost.Open(ui.OverlaySettingsPrompt, fw, ui.ModalDialogPolicy(), func() {
-		if m.settingsPrompt == state {
-			m.settingsPrompt = nil
+		if m.settings.prompt == state {
+			m.settings.prompt = nil
 		}
 	})
 }
 
 func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
-	state := m.settingsPrompt
+	state := m.settings.prompt
 	if state == nil || m.overlayHost == nil || !m.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
 		return nil
 	}
@@ -189,7 +189,7 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 }
 
 func (m *App) handleSettingsPromptKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.settingsPrompt == nil || m.windowManager == nil {
+	if m.settings.prompt == nil || m.windowManager == nil {
 		return nil
 	}
 	fw := m.windowManager.Window(string(ui.OverlaySettingsPrompt))

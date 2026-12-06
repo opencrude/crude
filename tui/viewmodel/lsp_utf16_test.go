@@ -91,7 +91,7 @@ func TestConnectedDefinitionAndReferencesUTF16PointPreservePrivateSource(t *test
 			} else {
 				f.key(t, tea.KeyPressMsg{Code: '.', Mod: tea.ModAlt})
 				remoteJourneyUntil(t, f.shells, func() bool {
-					return one.app.EditorState.Editor.FilePath() == f.engine.target && one.app.navigation == nil
+					return one.app.EditorState.Editor.FilePath() == f.engine.target && one.app.lsp.navigation == nil
 				})
 			}
 			b := one.app.EditorState.Editor

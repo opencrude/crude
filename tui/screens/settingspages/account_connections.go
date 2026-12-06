@@ -132,10 +132,10 @@ func (m *Model) protocolFieldsFor(providerID string, cfg provider.Template, pref
 		if options.StoreDefault {
 			label = "On (default)"
 		}
-		add(ui.TriStateFieldState(fieldProtocolStore, "Server storage", label, protocolStoreValue(settings), "Request retained context and delta uploads."))
+		add(ui.TriStateFieldState(fieldProtocolStore, "Server storage", label, protocolStoreValue(settings), "Let the provider keep earlier requests, so Crude sends only new context."))
 	}
 	if options.MediaReplayRecovery {
-		add(ui.TriStateFieldState(fieldProtocolMediaReplay, "Inline image replay recovery", "On (default)", protocolMediaReplayValue(settings), "Retry once with full local context after exact stored-image replay rejection."))
+		add(ui.TriStateFieldState(fieldProtocolMediaReplay, "Retry rejected images", "On (default)", protocolMediaReplayValue(settings), "If the provider rejects saved images, retry once with the full local context."))
 	}
 	if options.ZeroDataRetention {
 		add(ui.ToggleFieldState(fieldProtocolZDR, "Zero data retention", settings != nil && settings.ZeroDataRetention, "Do not retain conversation data after a response."))

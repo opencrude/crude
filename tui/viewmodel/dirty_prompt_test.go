@@ -73,8 +73,8 @@ func TestCloseOthersPromptsInsteadOfDiscardingDirtyBuffer(t *testing.T) {
 	if !first.IsOpen() {
 		t.Fatal("Close others destroyed a dirty buffer")
 	}
-	if app.DirtyPromptPath != first.FilePath() {
-		t.Fatalf("prompt path=%q want %q", app.DirtyPromptPath, first.FilePath())
+	if app.editor.dirtyPromptPath != first.FilePath() {
+		t.Fatalf("prompt path=%q want %q", app.editor.dirtyPromptPath, first.FilePath())
 	}
 	if !second.IsOpen() {
 		t.Fatal("Close others closed a tab before the prompt was resolved")
@@ -105,15 +105,15 @@ func TestCancelClosePromptAbortsBulkClose(t *testing.T) {
 	second.InsertRune('y')
 
 	closeOtherTabsInPane(app, keep)
-	if app.DirtyPromptPath != first.FilePath() {
-		t.Fatalf("prompt path=%q want %q", app.DirtyPromptPath, first.FilePath())
+	if app.editor.dirtyPromptPath != first.FilePath() {
+		t.Fatalf("prompt path=%q want %q", app.editor.dirtyPromptPath, first.FilePath())
 	}
 	app.dirtyPromptCancel()
 
 	if !first.IsOpen() || !second.IsOpen() || !keep.IsOpen() {
 		t.Fatal("cancel close closed a tab")
 	}
-	if app.pendingTabClose != nil {
+	if app.panes.tabClose != nil {
 		t.Fatal("cancel left a queued close")
 	}
 }
@@ -134,8 +134,8 @@ func TestCloseTabsToTheRightPromptsForDirtyBuffer(t *testing.T) {
 	if !dirty.IsOpen() {
 		t.Fatal("Close to the right destroyed a dirty buffer")
 	}
-	if app.DirtyPromptPath != dirty.FilePath() {
-		t.Fatalf("prompt path=%q want %q", app.DirtyPromptPath, dirty.FilePath())
+	if app.editor.dirtyPromptPath != dirty.FilePath() {
+		t.Fatalf("prompt path=%q want %q", app.editor.dirtyPromptPath, dirty.FilePath())
 	}
 
 	app.dirtyPromptDiscard()
@@ -181,15 +181,15 @@ func TestBulkClosePromptsEachDirtyBufferInTurn(t *testing.T) {
 	second.InsertRune('y')
 
 	closeOtherTabsInPane(app, keep)
-	if app.DirtyPromptPath != first.FilePath() {
-		t.Fatalf("prompt path=%q want %q", app.DirtyPromptPath, first.FilePath())
+	if app.editor.dirtyPromptPath != first.FilePath() {
+		t.Fatalf("prompt path=%q want %q", app.editor.dirtyPromptPath, first.FilePath())
 	}
 	app.dirtyPromptDiscard()
 	if !second.IsOpen() {
 		t.Fatal("first decision silently discarded the second dirty buffer")
 	}
-	if app.DirtyPromptPath != second.FilePath() {
-		t.Fatalf("second prompt path=%q want %q", app.DirtyPromptPath, second.FilePath())
+	if app.editor.dirtyPromptPath != second.FilePath() {
+		t.Fatalf("second prompt path=%q want %q", app.editor.dirtyPromptPath, second.FilePath())
 	}
 
 	app.dirtyPromptDiscard()
@@ -255,7 +255,7 @@ func TestBulkCloseDeferredDiscardKeepsNewLinkedPane(t *testing.T) {
 	paneOpenTabMenu(t, app, anchor)
 	paneChooseMenu(t, app, "Close tabs to the right", false)
 	paneJourneyKey(app, 'd', 0)
-	if app.DirtyPromptPath != "" || !dirty.IsOpen() || !later.IsOpen() {
+	if app.editor.dirtyPromptPath != "" || !dirty.IsOpen() || !later.IsOpen() {
 		t.Fatal("Discard did not wait for the in-flight writer")
 	}
 	paneJourneyKey(app, 'l', tea.ModCtrl|tea.ModAlt)
@@ -297,8 +297,8 @@ func TestDirtyTabClosePromptsOutsideChatMode(t *testing.T) {
 	if !ed.IsOpen() {
 		t.Fatal("dirty tab was closed without a prompt outside chat mode")
 	}
-	if app.DirtyPromptPath != ed.FilePath() {
-		t.Fatalf("prompt path=%q want %q", app.DirtyPromptPath, ed.FilePath())
+	if app.editor.dirtyPromptPath != ed.FilePath() {
+		t.Fatalf("prompt path=%q want %q", app.editor.dirtyPromptPath, ed.FilePath())
 	}
 }
 
@@ -311,7 +311,7 @@ func TestWorkspaceTeardownDropsPendingBulkClose(t *testing.T) {
 	later := newSaveTestEditorAt(t, app, filepath.Join(root, "later.go"), "later")
 	dirty.InsertRune('x')
 	closeOtherTabsInPane(app, keep)
-	if app.pendingTabClose == nil {
+	if app.panes.tabClose == nil {
 		t.Fatal("bulk close did not queue the remainder")
 	}
 	if !later.IsOpen() {
@@ -319,7 +319,7 @@ func TestWorkspaceTeardownDropsPendingBulkClose(t *testing.T) {
 	}
 
 	app.closeWorkspaceBoundOverlays()
-	if app.pendingTabClose != nil || app.DirtyPromptPath != "" {
-		t.Fatalf("teardown kept pending close state: %v %q", app.pendingTabClose, app.DirtyPromptPath)
+	if app.panes.tabClose != nil || app.editor.dirtyPromptPath != "" {
+		t.Fatalf("teardown kept pending close state: %v %q", app.panes.tabClose, app.editor.dirtyPromptPath)
 	}
 }

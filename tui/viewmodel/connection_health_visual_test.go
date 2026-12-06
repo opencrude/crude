@@ -24,7 +24,7 @@ func TestConnectionHealthVisualAcceptance(t *testing.T) {
 	}
 	app, _ := newRealShellApp(t)
 	app.AddOrchestrator("connection-preview")
-	app.Input.SetInput("This draft stays yours")
+	app.composer.input.SetInput("This draft stays yours")
 	w := &connectionHealthWorkspace{Workspace: app.ws, status: shellport.RemoteStatus{
 		State: "connected", Carrier: "quic", RTT: 38 * time.Millisecond,
 		CoreVersion: "v0.8.0-rc.1", CoreBuildID: "c0dec0dec0dec0de",
@@ -73,7 +73,7 @@ func (m *connectionHealthVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.ApplyThemePreset(preset)
 		case tea.KeyF9:
-			if m.Input.Value() != "This draft stays yours" || m.rootHost.HasPointerCapture() {
+			if m.composer.input.Value() != "This draft stays yours" || m.rootHost.HasPointerCapture() {
 				m.t.Error("capture lost the draft or left a gesture captured")
 			}
 			if !m.sawWordmark || !m.sawSignal {

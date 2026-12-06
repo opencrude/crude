@@ -109,7 +109,7 @@ func newSelectionFormattingFixture(t *testing.T, text string) ([]remoteJourneySh
 		t.Cleanup(installDetachedMessageSinkForTest(shell.app, func(msg tea.Msg) { shell.fifo <- msg }))
 	}
 	shells[0].app.setFocusEditor()
-	shells[0].app.Input.SetInput("private format draft")
+	shells[0].app.composer.input.SetInput("private format draft")
 	return shells, eds, engine, path
 }
 func TestSelectionFormattingConnectedKeyMenuControlAndUndo(t *testing.T) {
@@ -122,7 +122,7 @@ func TestSelectionFormattingConnectedKeyMenuControlAndUndo(t *testing.T) {
 				if t.Failed() {
 					engine.base.mu.Lock()
 					defer engine.base.mu.Unlock()
-					t.Logf("request=%+v calls=%+v source=%+v notice=%+v", app.selectionFormatting, engine.calls, ed.DocumentState(), app.ws.Status().Notifications(true))
+					t.Logf("request=%+v calls=%+v source=%+v notice=%+v", app.editor.selectionFormat, engine.calls, ed.DocumentState(), app.ws.Status().Notifications(true))
 				}
 			})
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
@@ -160,7 +160,7 @@ func TestSelectionFormattingConnectedKeyMenuControlAndUndo(t *testing.T) {
 				t.Fatal(result)
 			}
 			remoteJourneyUntil(t, shells, func() bool { return ed.Value() == want && eds[1].Value() == want })
-			if disk, err := os.ReadFile(path); err != nil || string(disk) != source || app.Input.Value() != "private format draft" {
+			if disk, err := os.ReadFile(path); err != nil || string(disk) != source || app.composer.input.Value() != "private format draft" {
 				t.Fatal("selection formatting saved source or consumed draft", err)
 			}
 		})
@@ -201,7 +201,7 @@ func TestSelectionFormattingStaleSelectionAndCancellationNeverApply(t *testing.T
 				renameConnectedKey(t, shells[1], tea.KeyPressMsg{Code: 'X', Text: "X"})
 				remoteJourneyUntil(t, shells, func() bool { return ed.Value() != source })
 			case "cancel":
-				app.cancelSelectionFormatting()
+				app.editor.cancelSelectionFormatting()
 			}
 			app.syncSelectionFormatting()
 			close(release)
@@ -212,7 +212,7 @@ func TestSelectionFormattingStaleSelectionAndCancellationNeverApply(t *testing.T
 			if strings.Contains(ed.Value(), " = ") {
 				t.Fatal("stale formatter changed source", ed.Value())
 			}
-			if app.selectionFormatting != nil {
+			if app.editor.selectionFormat != nil {
 				t.Fatal("cancelled request retained its slot")
 			}
 		})
@@ -230,7 +230,7 @@ func TestSelectionFormattingMalformedUnsupportedAndEmpty(t *testing.T) {
 			engine.unsupported = raw == "unsupported"
 			engine.base.mu.Unlock()
 			runAppCommand(t, app, app.requestSelectionFormat(ed))
-			if ed.Value() != source || app.selectionFormatting != nil {
+			if ed.Value() != source || app.editor.selectionFormat != nil {
 				t.Fatal("invalid/empty result mutated or stuck", ed.Value())
 			}
 			if raw == "[]" || raw == "null" {
@@ -283,7 +283,7 @@ func TestSelectionFormattingStaleMenuDoesNotRetarget(t *testing.T) {
 	}
 	ed.SetSelection(1, 0, 1, 4)
 	item.Action()
-	if app.selectionFormatting != nil {
+	if app.editor.selectionFormat != nil {
 		t.Fatal("stale menu changed target selection")
 	}
 	engine.base.mu.Lock()

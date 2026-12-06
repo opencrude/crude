@@ -40,11 +40,11 @@ func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) 
 				}
 			}
 			renderer := app.activeMessageList()
-			rows := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows
+			rows := renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW).Rows
 			if len(rows) != 0 {
 				t.Fatalf("orphan active thinking header=%+v", rows)
 			}
-			compact := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
+			compact := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1)
 			if !strings.Contains(compact, "Revised approach") || strings.Contains(compact, "First approach") || strings.Contains(compact, "**") || strings.Contains(compact, "`") {
 				t.Fatalf("compact markdown=%q", compact)
 			}
@@ -52,10 +52,10 @@ func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) 
 				t.Fatal("first request was falsely labelled a confirmed summary")
 			}
 			id := state.Messages.Messages()[0].InternalID
-			generation := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Generation
+			generation := renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW).Generation
 			for frame := 0; frame < 1000; frame += 100 {
 				renderer.SetSpinFrame(frame)
-				if next := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW); next.Generation != generation {
+				if next := renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW); next.Generation != generation {
 					t.Fatal("summary animation re-rendered Markdown")
 				}
 			}
@@ -71,7 +71,7 @@ func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) 
 				t.Fatal("expansion lost earlier reasoning or did not scroll")
 			}
 			app.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl | tea.ModAlt})
-			if collapsed := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows; len(collapsed) != 0 {
+			if collapsed := renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW).Rows; len(collapsed) != 0 {
 				t.Fatalf("keyboard collapse left an orphan header: %+v", collapsed)
 			}
 			renderer.ToggleDisclosure(id)
@@ -126,16 +126,16 @@ func TestThinkingStripClickOpensAndClosesHiddenLiveTrace(t *testing.T) {
 	app.paintShellFrame()
 	renderer := app.activeMessageList()
 	id := app.ws.AgentMgr().Node("thinking").State.Messages.Messages()[0].InternalID
-	if rows := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows; len(rows) != 0 {
+	if rows := renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW).Rows; len(rows) != 0 {
 		t.Fatalf("collapsed live thought left a stray node: %+v", rows)
 	}
-	x, y := app.chatRect.X+app.Theme.Spacing.PadLR+5, app.chatRect.Y+app.chatRect.H-1
+	x, y := app.chat.rect.X+app.Theme.Spacing.PadLR+5, app.chat.rect.Y+app.chat.rect.H-1
 	if line := shellBufferRow(app, y); !strings.Contains(line, "Thinking ▸ · Checking second") {
 		t.Fatalf("strip did not own the compact thought: %q", line)
 	}
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	app.paintShellFrame()
-	rows := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows
+	rows := renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW).Rows
 	if !renderer.DisclosureExpanded(id) || len(rows) != 1 || !strings.Contains(strings.Join(rows[0].Lines, "\n"), "Inspecting first") {
 		t.Fatalf("strip click did not expose full train: %+v", rows)
 	}
@@ -144,7 +144,7 @@ func TestThinkingStripClickOpensAndClosesHiddenLiveTrace(t *testing.T) {
 	}
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	app.paintShellFrame()
-	if renderer.DisclosureExpanded(id) || len(renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows) != 0 {
+	if renderer.DisclosureExpanded(id) || len(renderer.ExportMessageRowsSnapshot(app.chat.reflowInnerW).Rows) != 0 {
 		t.Fatal("closing via strip left a standalone thinking header")
 	}
 }

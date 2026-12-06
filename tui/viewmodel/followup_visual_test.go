@@ -63,7 +63,7 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 			fmt.Fprintf(&trace, "Paragraph %02d holds evidence.\n\n", i)
 		}
 		model.stream(trace.String() + "selectable tokens stay here")
-		app.chatScreen.SetClipboardCopy(func(text string) tea.Cmd { model.copied = text; return nil })
+		app.chat.screen.SetClipboardCopy(func(text string) tea.Cmd { model.copied = text; return nil })
 	case "tabs", "sessions":
 		for index := range 30 {
 			app.AddOrchestrator(fmt.Sprintf("agent-%02d", index))
@@ -153,7 +153,7 @@ func (m *followupVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	_, cmd := m.App.Update(msg)
-	if _, ok := msg.(tea.MouseMotionMsg); ok && strings.HasPrefix(m.mode, "thinking") && m.chatScreen.IsSelecting() && !m.streamed {
+	if _, ok := msg.(tea.MouseMotionMsg); ok && strings.HasPrefix(m.mode, "thinking") && m.chat.screen.IsSelecting() && !m.streamed {
 		m.stream(" and new evidence.\n\n" + strings.Repeat("More evidence arrives.\n\n", 12))
 		m.streamed = true
 	}

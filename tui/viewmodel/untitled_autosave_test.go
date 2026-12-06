@@ -22,7 +22,7 @@ func TestPathlessEditorNeverSchedulesOrRequestsAutomaticSave(t *testing.T) {
 				var state *liveEditorState
 				if connected {
 					state = &liveEditorState{}
-					app.liveEditors = map[*editor.Editor]*liveEditorState{ed: state}
+					app.editor.live = map[*editor.Editor]*liveEditorState{ed: state}
 				}
 				app.applyEditorSettings(setting.Editor{AutoSave: mode, AutoSaveDelay: 1})
 				app.onEditorContentChanged(ed, "")

@@ -31,10 +31,10 @@ type completionIntent struct {
 
 type completionWakeMsg struct{}
 
-func (m *App) cancelCompletionIntent() {
-	if intent := m.completionIntent; intent != nil {
+func (l *lspFeature) cancelCompletionIntent() {
+	if intent := l.completionIntent; intent != nil {
 		intent.cancel()
-		m.completionIntent = nil
+		l.completionIntent = nil
 	}
 }
 
@@ -74,7 +74,7 @@ func (m *App) onEditorTyping(ed *editor.Editor, key tea.KeyPressMsg) {
 	}
 	if character {
 		trigger.TriggerKind, trigger.TriggerCharacter = insight.LSPCompletionTriggerCharacter, key.Text
-	} else if keep && m.completion != nil && (m.completion.set != nil && m.completion.set.Incomplete || m.completion.set == nil && m.completion.trigger.TriggerKind == insight.LSPCompletionTriggerIncomplete) {
+	} else if keep && m.lsp.completion != nil && (m.lsp.completion.set != nil && m.lsp.completion.set.Incomplete || m.lsp.completion.set == nil && m.lsp.completion.trigger.TriggerKind == insight.LSPCompletionTriggerIncomplete) {
 		trigger.TriggerKind = insight.LSPCompletionTriggerIncomplete
 	}
 	source, _ := ed.CurrentInsightSource()
@@ -96,18 +96,18 @@ func (m *App) onEditorTyping(ed *editor.Editor, key tea.KeyPressMsg) {
 }
 
 func (m *App) retainCompletionIntent(ed *editor.Editor, source insight.Source, feature uint64, trigger insight.LSPCompletionContext, character string, requiresTrigger, manual bool, due time.Time) context.Context {
-	m.cancelCompletionIntent()
+	m.lsp.cancelCompletionIntent()
 	base, generation := m.lspRequestContext()
 	ctx, cancel := context.WithCancel(base)
 	line, col := ed.LSPCursorPosition()
-	m.completionIntent = &completionIntent{editor: ed, source: source, revision: ed.Revision(), generation: generation, feature: feature, trigger: trigger, character: character, requiresTrigger: requiresTrigger, manual: manual, selection: currentCodeActionSelection(ed), line: line, col: col, due: due, deadline: due.Add(10 * time.Second), cancel: cancel}
+	m.lsp.completionIntent = &completionIntent{editor: ed, source: source, revision: ed.Revision(), generation: generation, feature: feature, trigger: trigger, character: character, requiresTrigger: requiresTrigger, manual: manual, selection: currentCodeActionSelection(ed), line: line, col: col, due: due, deadline: due.Add(10 * time.Second), cancel: cancel}
 	return ctx
 }
 
 // Drain on ordinary Update messages, including the debounce wake and canonical
 // publication. Reaching the timer before the edit receipt must not lose intent.
 func (m *App) autoCompletionCmd(now time.Time) tea.Cmd {
-	intent := m.completionIntent
+	intent := m.lsp.completionIntent
 	if intent == nil {
 		return nil
 	}
@@ -120,7 +120,7 @@ func (m *App) autoCompletionCmd(now time.Time) tea.Cmd {
 		source.WorkspaceGeneration != intent.source.WorkspaceGeneration ||
 		source.DocumentID != intent.source.DocumentID || source.Lifetime != intent.source.Lifetime ||
 		m.ws.LSPMgr() == nil {
-		m.cancelCompletionIntent()
+		m.lsp.cancelCompletionIntent()
 		return nil
 	}
 	service := m.ws.LSPMgr()
@@ -129,7 +129,7 @@ func (m *App) autoCompletionCmd(now time.Time) tea.Cmd {
 	if !enabled || feature != intent.feature || !intent.manual && !service.Settings().AutoComplete ||
 		!intent.manual && !caps.Completion && caps.Producer.InstanceID != "" ||
 		intent.trigger.Producer.InstanceID != "" && caps.Producer != intent.trigger.Producer {
-		m.cancelCompletionIntent()
+		m.lsp.cancelCompletionIntent()
 		return nil
 	}
 	if !intent.manual && !caps.Completion || now.Before(intent.due) || !current {
@@ -146,9 +146,9 @@ func (m *App) autoCompletionCmd(now time.Time) tea.Cmd {
 	if intent.character != "" && slices.Contains(caps.CompletionTriggers, intent.character) {
 		trigger.TriggerKind, trigger.TriggerCharacter = insight.LSPCompletionTriggerCharacter, intent.character
 	} else if intent.requiresTrigger {
-		m.cancelCompletionIntent()
+		m.lsp.cancelCompletionIntent()
 		return nil
 	}
-	m.cancelCompletionIntent()
+	m.lsp.cancelCompletionIntent()
 	return m.requestCompletion(!intent.manual, trigger)
 }

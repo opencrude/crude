@@ -77,8 +77,8 @@ func TestRemoteWorkspaceSwitchWaitsForAutomaticErrandOpen(t *testing.T) {
 		t.Fatal("the automatic Errand open did not start")
 	}
 	runAppCommand(t, app, confirmWorkspaceSwitchTest(t, app, target))
-	if len(app.pendingOperationIssues) != 0 || app.workspaces.switchIntent == nil {
-		t.Fatalf("the switch was refused while Errand opened: issues=%+v", app.pendingOperationIssues)
+	if len(app.issues.pending) != 0 || app.workspaces.switchIntent == nil {
+		t.Fatalf("the switch was refused while Errand opened: issues=%+v", app.issues.pending)
 	}
 	if !sameWorkspaceRoot(app.ws.RootPath(), root) {
 		t.Fatal("the switch did not wait for the Errand reply")
@@ -86,7 +86,7 @@ func TestRemoteWorkspaceSwitchWaitsForAutomaticErrandOpen(t *testing.T) {
 
 	runAppCommand(t, app, errandOpen)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return sameWorkspaceRoot(app.ws.RootPath(), target) })
-	if len(app.pendingOperationIssues) != 0 || app.sessions.lifecyclePending {
-		t.Fatalf("the switch did not settle cleanly: issues=%+v", app.pendingOperationIssues)
+	if len(app.issues.pending) != 0 || app.sessions.lifecyclePending {
+		t.Fatalf("the switch did not settle cleanly: issues=%+v", app.issues.pending)
 	}
 }

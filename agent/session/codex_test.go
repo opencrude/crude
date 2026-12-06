@@ -45,7 +45,7 @@ func TestNativePatchSessionHistoryAndChildOwnership(t *testing.T) {
 		return nil
 	})
 	r := NewSubAgentRunner(s, 2)
-	r.SetParentToolFn(s.newToolFn(true))
+	r.SetParentToolFn(s.newToolFn())
 	spec := turnloop.SubAgentSpec{ID: "codex-child", Name: "child", Policy: safety.DefaultPolicy()}
 	tool := r.buildProxiedToolFn(spec, nil)
 	input := "*** Begin Patch\n*** Add File: original\n+old\n*** Update File: original\n*** Move to: nested/renamed\n-old\n+new\n*** End Patch"

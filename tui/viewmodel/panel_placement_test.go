@@ -53,7 +53,7 @@ func TestDockSurfaceOpensAsMainTab(t *testing.T) {
 		t.Fatal("the footer toggle opened the dock instead of revealing the tab")
 	}
 	_ = app.handleAgentTabClose(app.Win.IndexOf(app.Win.ActiveTab().ID))
-	if app.panelTab(termdock.PanelGit) != nil || app.placementOf(termdock.PanelGit) != placeDock {
+	if app.panelTab(termdock.PanelGit) != nil || app.panes.placementOf(termdock.PanelGit) != placeDock {
 		t.Fatal("closing the tab did not return the surface to the dock")
 	}
 }
@@ -113,7 +113,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	}
 	group := tab.Group
 	app.paintShellFrame()
-	pw := app.mainPanes.windows[group]
+	pw := app.panes.layout.windows[group]
 	if first, _, _ := strings.Cut(paneWindowText(t, app, group), "\n"); !strings.Contains(first, "⧉") || !strings.Contains(first, "⇲") {
 		t.Fatalf("a surface window offers no move to the main tabs: %q", first)
 	}
@@ -129,7 +129,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	if tab == nil || app.Win.IsFloating(tab.Group) || app.overlayHost.IsOpen(paneWindowID(group)) {
 		t.Fatalf("⧉ did not move the surface into the main tabs: %+v", tab)
 	}
-	if app.placementOf(termdock.PanelGit) != placeTab || app.terminals.dock.IsOpen() && app.terminals.dock.ActivePanel() == termdock.PanelGit {
+	if app.panes.placementOf(termdock.PanelGit) != placeTab || app.terminals.dock.IsOpen() && app.terminals.dock.ActivePanel() == termdock.PanelGit {
 		t.Fatal("the surface left its tab placement or is also docked")
 	}
 	if active := app.Win.ActiveTab(); active == nil || active.ID != tab.ID {
@@ -143,7 +143,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 		t.Fatalf("keys did not reach the moved git tab: mode=%s", app.git.panel.Mode())
 	}
 	_ = app.handleAgentTabClose(app.Win.IndexOf(tab.ID))
-	if app.panelTab(termdock.PanelGit) != nil || app.placementOf(termdock.PanelGit) != placeDock {
+	if app.panelTab(termdock.PanelGit) != nil || app.panes.placementOf(termdock.PanelGit) != placeDock {
 		t.Fatal("closing the moved tab did not return the surface to the dock")
 	}
 }

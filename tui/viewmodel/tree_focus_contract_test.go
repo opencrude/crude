@@ -36,12 +36,12 @@ func setupTreeRoutingApp(t *testing.T) (*App, *filetree.Model, string) {
 	app.width = 100
 	app.height = 30
 	app.launcher.screen = nil
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 
 	model := filetree.NewFileTreeModel(dir)
 	app.Tree = NewTreeState(model, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.paintShellFrame()
 
 	app.AddOrchestrator(
@@ -150,7 +150,7 @@ func TestTreeFocusRoutingContractTable(t *testing.T) {
 		app.FocusStack.Clear()
 		app.FocusStack.Push(FocusTree)
 		app.EditorState = NewEditorState()
-		app.BufferMgr = editor.NewBufferManager()
+		app.editor.buffers = editor.NewBufferManager()
 		app.Win = window.New(app.Theme)
 
 		model.Select(mainPath)

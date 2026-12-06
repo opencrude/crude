@@ -54,7 +54,7 @@ func semanticBusyFixture(t *testing.T) (*App, *editor.Editor, *semanticBusyWorks
 func TestSemanticBusyAdmissionRecoversWithoutAnotherEdit(t *testing.T) {
 	app, ed, port := semanticBusyFixture(t)
 	runAppCommand(t, app, app.syncSemanticTokens())
-	v := app.semanticViews[ed]
+	v := app.lsp.semantics[ed]
 	if port.calls.Load() != 2 || v == nil || v.request == nil || !v.request.installed {
 		t.Fatalf("a transient busy response left this unchanged editor without semantic colors: calls=%d view=%+v", port.calls.Load(), v)
 	}
@@ -81,7 +81,7 @@ func TestSemanticRetryDoesNotReplayUncertainOrFailedCalls(t *testing.T) {
 		t.Run(failure.Error(), func(t *testing.T) {
 			app, ed, port := semanticBusyFixture(t)
 			app.syncSemanticTokens()
-			view := app.semanticViews[ed]
+			view := app.lsp.semantics[ed]
 			if view == nil || view.request == nil {
 				t.Fatal("request was not prepared")
 			}
@@ -104,7 +104,7 @@ func TestSemanticBusyRetryRetiresWithItsOwner(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			app, ed, port := semanticBusyFixture(t)
 			app.syncSemanticTokens()
-			r := app.semanticViews[ed].request
+			r := app.lsp.semantics[ed].request
 			r.started = true
 			cmd := app.handleSemanticResult(semanticResultMsg{owner: r, err: &coreprotocol.Fault{Code: "busy", Message: "refused"}})
 			if cmd == nil {

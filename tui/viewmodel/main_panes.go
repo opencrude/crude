@@ -77,8 +77,8 @@ type mainPaneView struct {
 }
 
 func (m *App) ensureMainPanes() *mainPaneLayout {
-	if m.mainPanes == nil {
-		m.mainPanes = &mainPaneLayout{
+	if m.panes.layout == nil {
+		m.panes.layout = &mainPaneLayout{
 			Base: ui.NewBase(mainPaneID), app: m,
 			groups:     make(map[window.GroupID]*mainPaneGroup),
 			views:      make(map[window.TabID]*mainPaneView),
@@ -87,7 +87,7 @@ func (m *App) ensureMainPanes() *mainPaneLayout {
 			placements: make(map[window.GroupID]ui.Rect),
 		}
 	}
-	return m.mainPanes
+	return m.panes.layout
 }
 
 func (p *mainPaneLayout) group(id window.GroupID) *mainPaneGroup {
@@ -97,7 +97,7 @@ func (p *mainPaneLayout) group(id window.GroupID) *mainPaneGroup {
 	base := ui.ComponentID(fmt.Sprintf("main-panes/group-%d", id))
 	tabs := shelltabs.NewWithID(p.app.Theme, ui.NewID(base, "tabs"))
 	if len(p.groups) == 0 {
-		tabs = p.app.tabScreen
+		tabs = p.app.panes.tabs
 	}
 	tabs.SetNewButton(true)
 	tabs.SetDraggable(true)
@@ -151,7 +151,7 @@ func (p *mainPaneLayout) agentView(agentID string) *mainPaneView {
 	first := !p.initialChatUsed
 	if first {
 		p.initialChatUsed = true
-		v.chat, v.input = p.app.chatScreen, p.app.inputScreen
+		v.chat, v.input = p.app.chat.screen, p.app.composer.screen
 	} else {
 		v.chat = shellchat.NewWithID(p.app.Theme, ui.NewID(base, "chat"))
 		v.input = shellinput.NewWithID(p.app.Theme, ui.NewID(base, "input"))
@@ -176,10 +176,10 @@ func (m *App) bindMainPaneFocus() {
 	}
 	p := m.ensureMainPanes()
 	g := p.group(m.Win.ActiveGroup())
-	m.tabScreen = g.tabs
+	m.panes.tabs = g.tabs
 	if v := p.view(m.Win.ActiveTab()); v != nil {
 		if v.chat != nil {
-			m.chatScreen, m.inputScreen = v.chat, v.input
+			m.chat.screen, m.composer.screen = v.chat, v.input
 		}
 		if v.editor != nil {
 			m.editor.screen = v.editor
@@ -385,7 +385,7 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		g.empty.compact = p.compact
 		g.add(g.empty, body)
 	case tab.Resource.Kind == window.ResourcePanel:
-		if content := m.terminals.dock.Panel(tab.Resource.ID); content != nil && m.placementOf(tab.Resource.ID) == placeTab {
+		if content := m.terminals.dock.Panel(tab.Resource.ID); content != nil && m.panes.placementOf(tab.Resource.ID) == placeTab {
 			g.add(content, body)
 		}
 	case isImageTab(tab):
@@ -420,7 +420,7 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 			g.add(view.screen, body)
 		}
 	case tab.Resource.Kind == window.ResourceLocalDiff:
-		if view := m.localDiffs[tab.ID]; view != nil {
+		if view := m.comparison.localDiffs[tab.ID]; view != nil {
 			g.add(view.screen, body)
 		}
 	}
@@ -575,7 +575,7 @@ func (p *mainPaneLayout) SetTokens(t *ui.TokenSet) {
 
 func (m *App) paneComposer(sess *workspace.Session) *input.Model {
 	if sess == nil {
-		return &m.Input
+		return &m.composer.input
 	}
 	return m.draftModel(sess.SessionID)
 }

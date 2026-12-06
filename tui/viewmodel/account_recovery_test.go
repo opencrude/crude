@@ -154,7 +154,7 @@ func TestResumeUnpinnedSessionKeepsHistoryAndOpensConnectionPicker(t *testing.T)
 	if _, err := os.Stat(filepath.Join(sessionDir, id+".db")); err != nil {
 		t.Fatal("recovery discarded existing transcript", err)
 	}
-	app.handleOperationIssueAction(operationissue.ActionMsg{Screen: app.operationIssue.screen, Action: "repair"})
+	app.handleOperationIssueAction(operationissue.ActionMsg{Screen: app.issues.owner.screen, Action: "repair"})
 	projection := app.activeSessionDeck()
 	if projection == nil || projection.deck.Active() == nil || projection.deck.Active().ID != sessionSettingsPanelID {
 		t.Fatal("choose connection did not open the session settings panel")
@@ -169,7 +169,7 @@ func TestResumeUnpinnedSessionKeepsHistoryAndOpensConnectionPicker(t *testing.T)
 	if !app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		t.Fatal("startup resume did not present connection recovery")
 	}
-	stale := app.operationIssue.screen
+	stale := app.issues.owner.screen
 	app.closeSessionPanel(sessionSettingsPanelID)
 	app.ActiveSession = workspace.NewSession("other-session", root, nil, nil)
 	if cmd := app.handleOperationIssueAction(operationissue.ActionMsg{Screen: stale, Action: "repair"}); cmd != nil ||

@@ -219,14 +219,14 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerSidebarScreen,
 			apply: func(th *theme.Theme) {
-				if m.sidebarScreen != nil {
-					m.sidebarScreen.SetTheme(th)
+				if m.tree.screen != nil {
+					m.tree.screen.SetTheme(th)
 				}
-				if m.activityBar != nil {
-					m.activityBar.SetTheme(th)
+				if m.activity.bar != nil {
+					m.activity.bar.SetTheme(th)
 				}
-				if m.activityList != nil {
-					m.activityList.SetTheme(th)
+				if m.activity.list != nil {
+					m.activity.list.SetTheme(th)
 				}
 				if m.git.panel != nil {
 					m.git.panel.SetTheme(th)
@@ -281,8 +281,8 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerTabScreen,
 			apply: func(th *theme.Theme) {
-				if m.tabScreen != nil {
-					m.tabScreen.SetTheme(th)
+				if m.panes.tabs != nil {
+					m.panes.tabs.SetTheme(th)
 				}
 			},
 			read: func() *theme.Theme {
@@ -295,8 +295,8 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerInputScreen,
 			apply: func(th *theme.Theme) {
-				if m.inputScreen != nil {
-					m.inputScreen.SetTheme(th)
+				if m.composer.screen != nil {
+					m.composer.screen.SetTheme(th)
 				}
 			},
 			read: func() *theme.Theme {
@@ -309,15 +309,15 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerInputModel,
 			apply: func(th *theme.Theme) {
-				m.Input.SetTheme(th)
+				m.composer.input.SetTheme(th)
 			},
 			read: func() *theme.Theme { return m.Theme },
 		},
 		{
 			id: themeConsumerChatScreen,
 			apply: func(th *theme.Theme) {
-				if m.chatScreen != nil {
-					m.chatScreen.SetTheme(th)
+				if m.chat.screen != nil {
+					m.chat.screen.SetTheme(th)
 				}
 			},
 			read: func() *theme.Theme {
@@ -368,7 +368,7 @@ func (m *App) themeConsumers() []themeConsumer {
 				for _, view := range m.git.reviews {
 					view.screen.SetTheme(th)
 				}
-				for _, view := range m.localDiffs {
+				for _, view := range m.comparison.localDiffs {
 					view.screen.SetTheme(th)
 				}
 			},

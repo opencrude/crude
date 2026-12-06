@@ -354,8 +354,8 @@ func (m *automaticSignatureVisualModel) setupAutomaticSignature() error {
 	}
 	m.program.Send(tea.KeyPressMsg{Code: 'P', Text: automaticSignatureVisualDraft})
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.Input.Value() != automaticSignatureVisualDraft {
-			return fmt.Errorf("ordinary fixture draft input not retained: %q", v.Input.Value())
+		if v.composer.input.Value() != automaticSignatureVisualDraft {
+			return fmt.Errorf("ordinary fixture draft input not retained: %q", v.composer.input.Value())
 		}
 		return nil
 	}); err != nil {
@@ -381,7 +381,7 @@ func (m *automaticSignatureVisualModel) setupAutomaticSignature() error {
 			source.DocumentID == "" || source.Lifetime == "" || source.WorkspaceGeneration == "" {
 			return fmt.Errorf("fixture lacks focused, acknowledged literal source and ready installed provider")
 		}
-		if v.signatureHelp != nil || v.overlayHost.IsOpen(signatureHelpID) {
+		if v.lsp.signature != nil || v.overlayHost.IsOpen(signatureHelpID) {
 			return fmt.Errorf("opening a source file fabricated parameter help")
 		}
 		m.initial, m.last = source, source
@@ -433,10 +433,10 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 			source.WorkspaceGeneration != m.initial.WorkspaceGeneration ||
 			ed.Value() != wantText || ed.Modified() != (phase >= 2) ||
 			ed.DocumentState().PendingEdits != 0 || ed.HasSelection() || line != 2 || col != wantCol ||
-			v.Input.Value() != automaticSignatureVisualDraft || len(v.EditorState.Tabs) != 1 || !ed.IsOpen() {
+			v.composer.input.Value() != automaticSignatureVisualDraft || len(v.EditorState.Tabs) != 1 || !ed.IsOpen() {
 			return fmt.Errorf("native source/caret/draft/tab mismatch: ready=%t source=%+v revision=%d text=%q modified=%t pending=%d caret=%d:%d draft=%q tabs=%d",
 				ready, source, ed.Revision(), ed.Value(), ed.Modified(), ed.DocumentState().PendingEdits,
-				line, col, v.Input.Value(), len(v.EditorState.Tabs))
+				line, col, v.composer.input.Value(), len(v.EditorState.Tabs))
 		}
 		mutated := phase == 2 || phase == 3 || phase == 6
 		if mutated && source.Revision <= m.last.Revision || !mutated && source != m.last {
@@ -449,9 +449,9 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 		paint = ansi.Strip(v.View().RenderContent())
 		automatic := phase >= 2 && phase <= 6
 		shown := automatic || phase == 8 || phase == 9
-		state := v.signatureHelp
+		state := v.lsp.signature
 		if !shown {
-			if state != nil || v.signatureHelpIntent != nil || v.overlayHost.IsOpen(signatureHelpID) ||
+			if state != nil || v.lsp.signatureIntent != nil || v.overlayHost.IsOpen(signatureHelpID) ||
 				v.focusedPopup() != nil || v.focusTarget() != FocusEditor ||
 				strings.Contains(paint, "Parameter information") || strings.Contains(paint, "Alt+I details") {
 				return fmt.Errorf("ordinary input/Escape retained help or stole editor focus:\n%s", paint)
@@ -537,7 +537,7 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 		}
 		if phase == 4 {
 			suggestions := v.overlayHost.Window(ui.OverlayCompletion)
-			if v.completion == nil || !v.completion.shown || suggestions == nil || !strings.Contains(paint, "xray") {
+			if v.lsp.completion == nil || !v.lsp.completion.shown || suggestions == nil || !strings.Contains(paint, "xray") {
 				return fmt.Errorf("native Ctrl+Space did not show real argument suggestions beside parameter help:\n%s", paint)
 			}
 			x, y := suggestions.Position()
@@ -546,7 +546,7 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 				return fmt.Errorf("native suggestions cover parameter information: completion=%d,%d %dx%d signature=%d,%d %dx%d",
 					x, y, w, h, cardX, cardY, cardW, cardH)
 			}
-		} else if v.completion != nil || v.overlayHost.IsOpen(ui.OverlayCompletion) {
+		} else if v.lsp.completion != nil || v.overlayHost.IsOpen(ui.OverlayCompletion) {
 			return fmt.Errorf("completion survived its own native Escape")
 		}
 		observed, editorRevision = source, ed.Revision()

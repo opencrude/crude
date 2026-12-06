@@ -75,12 +75,12 @@ func TestRemoteQuotaFailureIsVisibleAfterRecoveryAndOnFirstRequest(t *testing.T)
 		return ids
 	}
 	submitAndCheck := func(text string, count int, attempts int32) {
-		app.Input.SetInput(text)
+		app.composer.input.SetInput(text)
 		app.setFocusInput()
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, app, cmd)
 		const unsent = "Keep this unsent draft."
-		app.Input.SetInput(unsent)
+		app.composer.input.SetInput(unsent)
 		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 			status := app.ws.AgentActivity(id).Status
 			if requests.Load() < attempts || status.TurnGeneration != uint64(count) || status.Phase != statuscenter.AgentFailed {
@@ -101,7 +101,7 @@ func TestRemoteQuotaFailureIsVisibleAfterRecoveryAndOnFirstRequest(t *testing.T)
 			t.Fatalf("failure was not visible at the live chat tail: %s", paint)
 		}
 		failures(app, id, count)
-		if requests.Load() != attempts || app.Input.Value() != unsent || app.canRetryAgentRecovery(id) {
+		if requests.Load() != attempts || app.composer.input.Value() != unsent || app.canRetryAgentRecovery(id) {
 			t.Fatal("terminal failure retried or consumed the draft")
 		}
 	}

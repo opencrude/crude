@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,7 +26,7 @@ func TestKillAsyncCommandLeavesSessionUsable(t *testing.T) {
 	if err := session.KillAsyncCommand(started.Ref()); err != nil {
 		t.Fatal(err)
 	}
-	if session.activeTurns.Load() != 0 || session.isHardCancelled() || atomic.LoadInt32(&session.closing) != 0 {
+	if session.activeTurns.Load() != 0 || session.isHardCancelled() || session.closing.Load() != 0 {
 		t.Fatal("command termination changed the session lifecycle")
 	}
 	if _, err := manager.Start("follow-up", "exit 0", t.TempDir(), 0); err != nil {

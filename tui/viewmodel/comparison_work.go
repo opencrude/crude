@@ -22,28 +22,28 @@ func (w *comparisonWork) command() tea.Msg {
 
 // A command may still be queued when its view closes or the program stops.
 // Keep its cancellation and join ownership independent of message delivery.
-func (m *App) comparisonCommand(cancel context.CancelFunc, run tea.Cmd) tea.Cmd {
-	for work := range m.comparison.work {
+func (c *comparisonFeature) command(cancel context.CancelFunc, run tea.Cmd) tea.Cmd {
+	for work := range c.work {
 		select {
 		case <-work.done:
-			delete(m.comparison.work, work)
+			delete(c.work, work)
 		default:
 		}
 	}
-	if m.comparison.work == nil {
-		m.comparison.work = make(map[*comparisonWork]struct{})
+	if c.work == nil {
+		c.work = make(map[*comparisonWork]struct{})
 	}
 	work := &comparisonWork{done: make(chan struct{}), cancel: cancel, run: run}
-	m.comparison.work[work] = struct{}{}
+	c.work[work] = struct{}{}
 	return work.command
 }
 
-func (m *App) stopComparisonWork() {
-	for work := range m.comparison.work {
+func (c *comparisonFeature) stopWork() {
+	for work := range c.work {
 		work.cancel()
 	}
-	for work := range m.comparison.work {
+	for work := range c.work {
 		work.command()
-		delete(m.comparison.work, work)
+		delete(c.work, work)
 	}
 }

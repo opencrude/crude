@@ -90,7 +90,7 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.terminals.dock != nil && m.terminals.dock.IsOpen() {
 				m.toggleWorkspacePanel(termdock.PanelProblems)
 			}
-			m.Input.SetInput(regressionRepairDraft)
+			m.composer.input.SetInput(regressionRepairDraft)
 			m.setFocusInput()
 			return m, nil
 		case tea.KeyF4:
@@ -133,10 +133,10 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := m.App.Update(msg)
 	if key, ok := msg.(tea.KeyPressMsg); ok {
-		if key.Code == tea.KeyEsc && m.Input.Value() == "" {
+		if key.Code == tea.KeyEsc && m.composer.input.Value() == "" {
 			m.cleared = true
 		}
-		if key.Code == 'z' && key.Mod.Contains(tea.ModCtrl) && m.cleared && m.Input.Value() == regressionRepairDraft {
+		if key.Code == 'z' && key.Mod.Contains(tea.ModCtrl) && m.cleared && m.composer.input.Value() == regressionRepairDraft {
 			m.undone = true
 		}
 	}

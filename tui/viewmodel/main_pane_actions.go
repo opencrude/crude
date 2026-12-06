@@ -55,11 +55,11 @@ func paneTopology(n *window.PaneNode) []uint64 {
 
 func (d *paneDrag) valid(m *App, tab window.TabID) bool {
 	return d != nil && d.owner.tab == tab && d.owner.valid(m) &&
-		d.bounds == m.mainPanes.Bounds() && slices.Equal(d.topology, paneTopology(m.Win.PaneRoot()))
+		d.bounds == m.panes.layout.Bounds() && slices.Equal(d.topology, paneTopology(m.Win.PaneRoot()))
 }
 
 func (m *App) cancelMainPaneDrag() {
-	if p := m.mainPanes; p != nil {
+	if p := m.panes.layout; p != nil {
 		p.drop, p.drag = nil, nil
 		for _, g := range p.groups {
 			g.tabs.TabsControl().CancelPointerCapture()
@@ -108,11 +108,11 @@ func (m *App) emptyPaneActive() bool {
 	return m.Win != nil && m.Win.ActiveTab() == nil && !m.mainAreaEmpty()
 }
 
-func (m *App) mainPaneDragActive() bool {
-	if m.mainPanes == nil {
+func (p *panesFeature) dragActive() bool {
+	if p.layout == nil {
 		return false
 	}
-	for _, g := range m.mainPanes.groups {
+	for _, g := range p.layout.groups {
 		if g.tabs.TabsControl().Dragging() {
 			return true
 		}
@@ -178,16 +178,16 @@ func (m *App) openMainPaneMenu() tea.Cmd {
 	return m.openContextMenuState(tea.Mouse{X: m.frameLeftCol() + 8, Y: m.shellTopRow()}, menu)
 }
 
-func (m *App) paneAt(x, y int) *mainPaneGroup {
-	if m.mainPanes == nil {
+func (p *panesFeature) paneAt(x, y int) *mainPaneGroup {
+	layout := p.layout
+	if layout == nil {
 		return nil
 	}
-	p := m.mainPanes
-	for id, r := range p.placements {
-		r.X += p.Bounds().X
-		r.Y += p.Bounds().Y
+	for id, r := range layout.placements {
+		r.X += layout.Bounds().X
+		r.Y += layout.Bounds().Y
 		if r.Contains(x, y) {
-			return p.groups[id]
+			return layout.groups[id]
 		}
 	}
 	return nil
@@ -196,7 +196,7 @@ func (m *App) paneAt(x, y int) *mainPaneGroup {
 // Context targeting comes from the mounted strip under both coordinates, never
 // the active strip alias (which may belong to another docked or floating pane).
 func (m *App) paneTabAt(x, y int) int {
-	if m.mainPanes == nil {
+	if m.panes.layout == nil {
 		return -1
 	}
 	ids := m.Win.GroupIDs()
@@ -210,7 +210,7 @@ func (m *App) paneTabAt(x, y int) int {
 		}
 	}
 	for _, id := range ids {
-		g := m.mainPanes.groups[id]
+		g := m.panes.layout.groups[id]
 		if g == nil {
 			continue
 		}
@@ -246,7 +246,7 @@ type paneTabClose struct {
 }
 
 func (m *App) closePaneTabs(owner paneMenuOwner, scope paneCloseScope) {
-	if !owner.valid(m) || m.pendingTabClose != nil || m.DirtyPromptPath != "" {
+	if !owner.valid(m) || m.panes.tabClose != nil || m.editor.dirtyPromptPath != "" {
 		return
 	}
 	var ids []window.TabID
@@ -281,14 +281,14 @@ func (m *App) closePaneTabs(owner paneMenuOwner, scope paneCloseScope) {
 		return
 	}
 	owner.tab = 0
-	m.pendingTabClose = &paneTabClose{owner: owner, next: ids}
+	m.panes.tabClose = &paneTabClose{owner: owner, next: ids}
 	m.continuePendingTabClose()
 }
 
 // Continue only after the owned view has closed. A save/discard can defer the
 // close, and an unrelated editor receipt must not run the rest of the batch.
 func (m *App) continuePendingTabClose() {
-	batch := m.pendingTabClose
+	batch := m.panes.tabClose
 	if batch == nil {
 		return
 	}
@@ -297,7 +297,7 @@ func (m *App) continuePendingTabClose() {
 	}
 	batch.waiting = nil
 	if !batch.owner.valid(m) {
-		m.abortPendingTabClose()
+		m.panes.abortTabClose()
 		return
 	}
 	for len(batch.next) != 0 {
@@ -315,17 +315,17 @@ func (m *App) continuePendingTabClose() {
 			return
 		}
 	}
-	m.abortPendingTabClose()
+	m.panes.abortTabClose()
 }
 
-func (m *App) abortPendingTabClose() {
-	m.pendingTabClose = nil
+func (p *panesFeature) abortTabClose() {
+	p.tabClose = nil
 }
 
 // activatePaneAt is input policy, called after floating/modal ownership checks.
 // Rebind before hit dispatch so a click never edits another pane's composer.
 func (m *App) activatePaneAt(x, y int) {
-	g := m.paneAt(x, y)
+	g := m.panes.paneAt(x, y)
 	if g == nil || g.id == m.Win.ActiveGroup() {
 		return
 	}
@@ -463,7 +463,7 @@ func (m *App) splitWithFile(dir ui.Direction, before bool) {
 // lastAgentID is the visible or minimized agent the user focused most
 // recently, or the first agent tab.
 func (m *App) lastAgentID() string {
-	if id := m.lastFocusedAgent; id != "" && m.ws.AgentMgr().Node(id) != nil {
+	if id := m.panes.lastAgent; id != "" && m.ws.AgentMgr().Node(id) != nil {
 		return id
 	}
 	for _, tab := range m.Win.Tabs() {
@@ -476,7 +476,7 @@ func (m *App) lastAgentID() string {
 
 // lastEditorPath is the open file the user focused most recently.
 func (m *App) lastEditorPath() string {
-	if path := m.lastFocusedEditorPath; path != "" && m.EditorState.Tabs[path] != nil {
+	if path := m.panes.lastEditorPath; path != "" && m.EditorState.Tabs[path] != nil {
 		return path
 	}
 	for _, tab := range m.Win.Tabs() {
@@ -686,7 +686,7 @@ func (m *App) resizeMainGroup(delta int) {
 func (m *App) openPaneFilePicker(group window.GroupID) {
 	m.focusMainGroup(group)
 	m.openPicker(m.ws.RootPath(), filepickerscreen.ModeOpenFile)
-	m.paneFilePicker = &paneFilePickerOwner{group: group, generation: m.workspaces.switchGen.Load()}
+	m.panes.filePicker = &paneFilePickerOwner{group: group, generation: m.workspaces.switchGen.Load()}
 	if win := m.overlayHost.Window(ui.OverlayFilePicker); win != nil {
 		win.Title = "Open File in Pane"
 		if frame, ok := win.Content.(*ui.WindowFrameWidget); ok {
@@ -818,7 +818,7 @@ func (p *mainPaneLayout) tabsAnimating() bool {
 
 // repaintAnimatingTabs damages only the strips whose tabs are in motion.
 func (m *App) repaintAnimatingTabs() {
-	p := m.mainPanes
+	p := m.panes.layout
 	if p == nil {
 		return
 	}
@@ -845,7 +845,7 @@ func (m *App) dockedPaneAt(x, y int) *mainPaneGroup {
 			}
 		}
 	}
-	return m.paneAt(x, y)
+	return m.panes.paneAt(x, y)
 }
 
 // paneEdgeZone is the split side for a drop at a pane-local point: the outer
@@ -886,11 +886,11 @@ func (m *App) mainPaneDrop(tab window.TabID, x, y int) *paneDrop {
 	// A one-cell rim selects a containing layout; the broader interior edge
 	// zones retain ordinary leaf splits. Outermost first makes the complete
 	// layout reachable even where several ancestor edges coincide.
-	if !m.mainPanes.compact {
+	if !m.panes.layout.compact {
 		scopes := m.Win.PaneScopes(g.id)
 		for i := len(scopes) - 1; i > 0; i-- {
 			n := scopes[i]
-			scopeRect := paneNodeRect(m.Win.PaneRoot(), n.ID, m.mainPanes.Bounds())
+			scopeRect := paneNodeRect(m.Win.PaneRoot(), n.ID, m.panes.layout.Bounds())
 			edge := ""
 			switch {
 			case x == scopeRect.X:
@@ -935,7 +935,7 @@ func (m *App) fileDropAt(path string, x, y int) *paneDrop {
 	}
 	dir, before := paneEdge(edge)
 	root, target := m.Win.PreviewSplitPane(scopes[0].ID, dir, before)
-	bounds := m.mainPanes.Bounds()
+	bounds := m.panes.layout.Bounds()
 	if w, h := paneMinimum(root); target == 0 || w > bounds.W || h > bounds.H {
 		return here
 	}
@@ -981,7 +981,7 @@ func (m *App) resolvePaneDrop(d *paneDrop) *paneDrop {
 	if target == 0 {
 		return nil
 	}
-	bounds := m.mainPanes.Bounds()
+	bounds := m.panes.layout.Bounds()
 	w, h := paneMinimum(root)
 	if w > bounds.W || h > bounds.H {
 		return nil
@@ -996,9 +996,9 @@ func (m *App) resolvePaneDrop(d *paneDrop) *paneDrop {
 // paneDropLive reports whether the gesture that proposed the drop is still
 // in progress, so a cancelled or finished drag never leaves a preview behind.
 func (m *App) paneDropLive(d *paneDrop) bool {
-	p := m.mainPanes
+	p := m.panes.layout
 	if d.path != "" {
-		state, ok := m.sidebarScreen.DragState()
+		state, ok := m.tree.screen.DragState()
 		return ok && state.Source == d.path && !state.InTree
 	}
 	for _, g := range p.groups {
@@ -1012,7 +1012,7 @@ func (m *App) paneDropLive(d *paneDrop) bool {
 // paintPaneDropPreview tints the area a drop would fill and outlines it. The
 // drag ghost at the pointer states what the drop does.
 func (m *App) paintPaneDropPreview() {
-	p := m.mainPanes
+	p := m.panes.layout
 	if p == nil || p.drop == nil || m.mainSurf == nil {
 		return
 	}
@@ -1198,7 +1198,7 @@ func (m *App) openPaneScopeMenu(owner paneMenuOwner, move bool) {
 			}
 		})})
 	}
-	m.openContextMenuState(tea.Mouse{X: m.mainPanes.Bounds().X + 3, Y: m.mainPanes.Bounds().Y + 2}, menu)
+	m.openContextMenuState(tea.Mouse{X: m.panes.layout.Bounds().X + 3, Y: m.panes.layout.Bounds().Y + 2}, menu)
 }
 
 func (m *App) openPaneEdgeMenu(owner paneMenuOwner, node uint64, label string, move bool) {
@@ -1223,7 +1223,7 @@ func (m *App) openPaneEdgeMenu(owner paneMenuOwner, node uint64, label string, m
 			m.splitMainPane(node, dir, before, tab)
 		})})
 	}
-	m.openContextMenuState(tea.Mouse{X: m.mainPanes.Bounds().X + 3, Y: m.mainPanes.Bounds().Y + 2}, menu)
+	m.openContextMenuState(tea.Mouse{X: m.panes.layout.Bounds().X + 3, Y: m.panes.layout.Bounds().Y + 2}, menu)
 }
 
 func (m *App) mainPaneSummary() string {
@@ -1234,7 +1234,7 @@ func (m *App) mainPaneSummary() string {
 	for i, id := range ids {
 		if id == m.Win.ActiveGroup() {
 			label := fmt.Sprintf("Pane %d/%d", i+1, len(ids))
-			if m.mainPanes != nil && m.mainPanes.compact {
+			if m.panes.layout != nil && m.panes.layout.compact {
 				label += " · compact"
 			}
 			return label

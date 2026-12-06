@@ -174,8 +174,8 @@ func newRenameConnectedFixture(t *testing.T, raw string, missingHistory bool) re
 	})
 	a.SetCursorPosition(2, 4)
 	b.SetCursorPosition(0, 7)
-	one.app.Input.SetInput("private first shell draft")
-	two.app.Input.SetInput("private second shell draft")
+	one.app.composer.input.SetInput("private first shell draft")
+	two.app.composer.input.SetInput("private second shell draft")
 	one.app.setFocusEditor()
 	two.app.setFocusEditor()
 	f.assertBytes(t, renameConnectedMain, renameConnectedPeer)
@@ -375,9 +375,9 @@ func TestConnectedRenameKeysCancelApplySafetyAndInspect(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("Cancel/Apply/Inspect replayed provider requests: %d", calls)
 	}
-	if one.app.Input.Value() != "private first shell draft" || two.app.Input.Value() != "private second shell draft" ||
+	if one.app.composer.input.Value() != "private first shell draft" || two.app.composer.input.Value() != "private second shell draft" ||
 		f.main.CursorLine() != 2 || f.main.CursorCol() != 4 || f.peer.CursorLine() != 0 || f.peer.CursorCol() != 7 {
-		t.Fatalf("rename changed private state: drafts=%q/%q cursors=%d:%d/%d:%d", one.app.Input.Value(), two.app.Input.Value(),
+		t.Fatalf("rename changed private state: drafts=%q/%q cursors=%d:%d/%d:%d", one.app.composer.input.Value(), two.app.composer.input.Value(),
 			f.main.CursorLine(), f.main.CursorCol(), f.peer.CursorLine(), f.peer.CursorCol())
 	}
 }
@@ -391,7 +391,7 @@ func TestConnectedRenamePeerChangesInvalidateImmutableReview(t *testing.T) {
 			// A different target changes, so the invoking editor itself stays
 			// current. The real core, not a shell-local stale check, must refuse.
 			renameConnectedKey(t, two, tea.KeyPressMsg{Code: 'X', Text: "X"})
-			remoteJourneyUntil(t, f.shells, func() bool { return !two.app.liveEditors[f.peer].sync && f.peer.DocumentState().PendingEdits == 0 })
+			remoteJourneyUntil(t, f.shells, func() bool { return !two.app.editor.live[f.peer].sync && f.peer.DocumentState().PendingEdits == 0 })
 			if undo {
 				renameConnectedKey(t, two, tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 				remoteJourneyUntil(t, f.shells, func() bool {

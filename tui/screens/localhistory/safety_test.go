@@ -270,7 +270,7 @@ func TestSafetyBlockedEvidenceAndPendingNeverOfferNewEffect(t *testing.T) {
 				if strings.Contains(painted, "Release protection") || strings.Contains(painted, "Keep protected again") {
 					t.Fatalf("blocked effect visible:\n%s", painted)
 				}
-				if !strings.Contains(s.text.Value(), "blocker:") {
+				if !strings.Contains(s.text.Value(), "You cannot release this review:") {
 					t.Fatal("blocked detail lacks explanation")
 				}
 			})
@@ -317,7 +317,7 @@ func TestSafetyPagedListNativeActionsAndStates(t *testing.T) {
 		s.SetPage(page)
 		host := safetyHost(s, 80, 24)
 		_, painted := safetyPaint(host, 80, 24)
-		for _, label := range []string{"1007 active retained references", "2 rows in this page", "More references", "retained", "released"} {
+		for _, label := range []string{"1007 protected", "2 on this page", "More reviews", "Protected", "Released"} {
 			if !strings.Contains(painted, label) {
 				t.Fatalf("paged rendering missing %q:\n%s", label, painted)
 			}
@@ -348,7 +348,7 @@ func TestSafetyPagedListNativeActionsAndStates(t *testing.T) {
 		s.SetPage(livedoc.HistorySafetyPage{})
 		host.MarkLayout()
 		_, painted = safetyPaint(host, 80, 24)
-		if !strings.Contains(painted, "No review safety references in this page") || strings.Contains(painted, "Next page") {
+		if !strings.Contains(painted, "No protected reviews on this page") || strings.Contains(painted, "Next page") {
 			t.Fatalf("empty successful page wrong:\n%s", painted)
 		}
 		safetyWantAction(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}), ActionSafetyRefresh, nil)
@@ -359,7 +359,7 @@ func TestSafetyPagedListNativeActionsAndStates(t *testing.T) {
 		transition()
 		host.MarkLayout()
 		_, painted := safetyPaint(host, 80, 24)
-		if strings.Contains(painted, "No review safety references") {
+		if strings.Contains(painted, "No protected reviews") {
 			t.Fatalf("unsuccessful state became empty success:\n%s", painted)
 		}
 		safetyWantAction(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc}), ActionSafetyBack, nil)
@@ -438,7 +438,7 @@ func TestSafetyNativePointerCaptureAndScrollbar(t *testing.T) {
 		t.Fatal("read-only drag did not defer its native copy")
 	}
 	_ = res.Cmd()
-	if copied != "Review safety reference" || s.text.IsSelecting() || s.text.HasActiveSelection() {
+	if copied != "Protected review" || s.text.IsSelecting() || s.text.HasActiveSelection() {
 		t.Fatalf("native captured reading selection copy=%q selecting=%t", copied, s.text.IsSelecting())
 	}
 

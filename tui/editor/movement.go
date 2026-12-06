@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"crude/tui/rendering"
 	"unicode"
 )
 
@@ -174,19 +173,6 @@ func isWordChar(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
 }
 
-func runeVisualWidth(tabW int, r rune) int {
-	if r == '\t' {
-		// Lone-tab width at column 0; mid-line tabs go through ExpandTabs /
-		// TabStopAdvance in the coords module.
-		return TabStopAdvance(0, tabW)
-	}
-	return rendering.VisibleWidth(string(r))
-}
-
-func lineVisualWidthFromRunes(tabW int, runes []rune) int {
-	return LineVisualWidth(string(runes), tabW)
-}
-
 func runesToVisualCol(tabW int, runes []rune, ri int) int {
 	ri = min(len(runes), max(0, ri))
 	return ByteOffsetToVisualCol(string(runes), len(string(runes[:ri])), tabW)
@@ -196,11 +182,6 @@ func runesToVisualCol(tabW int, runes []rune, ri int) int {
 // tab stops and complete graphemes. Search/LSP adapters must use source geometry.
 func RuneIndexToVisualColumn(tabW int, text string, index int) int {
 	return runesToVisualCol(tabW, []rune(text), index)
-}
-
-func colToRuneIdx(tabW int, runes []rune, col int) int {
-	text := string(runes)
-	return len([]rune(text[:VisualColToByteOffset(text, col, tabW)]))
 }
 
 // moveToLineStart implements Smart Home: the cursor toggles between the

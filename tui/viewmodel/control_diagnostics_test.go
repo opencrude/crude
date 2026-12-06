@@ -44,8 +44,8 @@ func TestDiagnosticShellLateCompletionRejectsSwitchAndShutdown(t *testing.T) {
 			shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(shell.fifo) == 0 })
 			app := shell.app
-			app.Input.SetInput("preserve diagnostic lifecycle draft")
-			revision := app.Input.DraftRevision()
+			app.composer.input.SetInput("preserve diagnostic lifecycle draft")
+			revision := app.composer.input.DraftRevision()
 			descriptor, ok := control.Lookup("performance.shell")
 			if !ok {
 				t.Fatal("diagnostic command not discoverable")
@@ -58,7 +58,7 @@ func TestDiagnosticShellLateCompletionRejectsSwitchAndShutdown(t *testing.T) {
 					Target: app.ws.(shellport.ShellControl).ControlIdentity(), Input: json.RawMessage(`{}`)},
 			}, Reply: func(_ context.Context, result control.Result) error { replies <- result; return nil }}
 			command, handled := app.handleDiagnosticControl(request)
-			if !handled || command == nil || app.shellControlPending != 1 {
+			if !handled || command == nil || app.control.pending != 1 {
 				t.Fatal("shell diagnostic did not acquire owned work")
 			}
 			// Collect via the real process owner and withhold only Update delivery.
@@ -82,7 +82,7 @@ func TestDiagnosticShellLateCompletionRejectsSwitchAndShutdown(t *testing.T) {
 			default:
 				t.Fatal("late diagnostic did not settle original request")
 			}
-			if app.shellControlPending != 0 || app.perf.screen != nil || app.perf.inFlight || app.Input.Value() != "preserve diagnostic lifecycle draft" || app.Input.DraftRevision() != revision {
+			if app.control.pending != 0 || app.perf.screen != nil || app.perf.inFlight || app.composer.input.Value() != "preserve diagnostic lifecycle draft" || app.composer.input.DraftRevision() != revision {
 				t.Fatal("late result leaked pending accounting, dashboard or draft mutation")
 			}
 		})
@@ -192,22 +192,22 @@ func TestDiagnosticNativeRootDiscoveryPagingRunFenceAndExternalReadScope(t *test
 	shells := []remoteJourneyShell{one, peer}
 	remoteJourneyUntil(t, shells, func() bool {
 		return peer.app.AgentView.ActiveID() == id && peer.app.ActiveSession != nil &&
-			peer.app.composer.hydratedFor == peer.app.ActiveSession && !peer.app.draftOwner(peer.app.ActiveSession).loading &&
-			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
+			peer.app.composer.hydratedFor == peer.app.ActiveSession && !peer.app.composer.draftOwner(peer.app.ActiveSession).loading &&
+			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.composer.draftOwner(one.app.ActiveSession).loading
 	})
 	for _, shell := range shells {
 		shell.app.ws.(shellport.ShellControl).StartShellControl()
 		shell.app.View()
 	}
-	peer.app.Input.SetInput("peer private diagnostic draft")
-	peerRevision, peerCursor := peer.app.Input.DraftRevision(), peer.app.Input.CursorFlat()
+	peer.app.composer.input.SetInput("peer private diagnostic draft")
+	peerRevision, peerCursor := peer.app.composer.input.DraftRevision(), peer.app.composer.input.CursorFlat()
 	peerFocus, peerGroup, peerAgent := peer.app.rootHost.Focused(), peer.app.Win.ActiveGroup(), peer.app.AgentView.ActiveID()
 	if one.app.ws.YoloForAgent(id) || one.app.ActiveSession.SessionID == "" {
 		t.Fatal("journey requires a real session root and ordinary Read admission, not YOLO")
 	}
 	submit := func(text string, want int32) {
 		t.Helper()
-		one.app.Input.SetInput(text)
+		one.app.composer.input.SetInput(text)
 		cmd := one.app.submitInput(id, text, nil)
 		if cmd == nil {
 			t.Fatal("real native root composer did not admit diagnostic request")
@@ -392,7 +392,7 @@ func TestDiagnosticNativeRootDiscoveryPagingRunFenceAndExternalReadScope(t *test
 			t.Fatal("diagnostic observer mounted dashboard")
 		}
 	}
-	if peer.app.Input.Value() != "peer private diagnostic draft" || peer.app.Input.DraftRevision() != peerRevision || peer.app.Input.CursorFlat() != peerCursor || peer.app.rootHost.Focused() != peerFocus || peer.app.Win.ActiveGroup() != peerGroup || peer.app.AgentView.ActiveID() != peerAgent {
+	if peer.app.composer.input.Value() != "peer private diagnostic draft" || peer.app.composer.input.DraftRevision() != peerRevision || peer.app.composer.input.CursorFlat() != peerCursor || peer.app.rootHost.Focused() != peerFocus || peer.app.Win.ActiveGroup() != peerGroup || peer.app.AgentView.ActiveID() != peerAgent {
 		t.Fatal("native/external diagnostics changed peer focus, selection or private draft")
 	}
 }

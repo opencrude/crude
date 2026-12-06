@@ -77,7 +77,7 @@ func NewSafety(th *theme.Theme) *SafetyScreen {
 	s.actions.SetSurfaceBackground(ui.ColorPopupBg)
 	s.actions.SetCancelAction(ActionSafetyBack)
 	s.SetTokens(ts)
-	s.SetLoading("Loading review safety references…")
+	s.SetLoading("Loading protected reviews…")
 	return s
 }
 
@@ -124,7 +124,7 @@ func (s *SafetyScreen) SetDetail(detail livedoc.HistorySafetyDetail) {
 
 func (s *SafetyScreen) SetLoading(label string) {
 	if label == "" {
-		label = "Loading review safety references…"
+		label = "Loading protected reviews…"
 	}
 	s.view, s.busy, s.requestID = safetyLoading, true, ""
 	s.detail = livedoc.HistorySafetyDetail{}
@@ -201,9 +201,9 @@ func detachSafetyDetail(d livedoc.HistorySafetyDetail) livedoc.HistorySafetyDeta
 func (s *SafetyScreen) rebuildPage() {
 	items := make([]ui.ListItem, 0, len(s.page.Records)+4)
 	for _, row := range s.page.Records {
-		state := "released"
+		state := "Released"
 		if row.Retained {
-			state = "retained"
+			state = "Protected"
 		}
 		label := row.Label
 		if label == "" {
@@ -216,7 +216,7 @@ func (s *SafetyScreen) rebuildPage() {
 		})
 	}
 	if len(s.page.Records) == 0 {
-		items = append(items, ui.ListItem{ID: "empty", Label: "No review safety references in this page", Disabled: true})
+		items = append(items, ui.ListItem{ID: "empty", Label: "No protected reviews on this page", Disabled: true})
 	}
 	if s.page.NextCursor != "" {
 		items = append(items, ui.ListItem{ID: "next", Label: "Next page", Command: true, Disabled: s.busy,
@@ -312,14 +312,14 @@ func (s *SafetyScreen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCo
 	bg := s.tokens.Color(ui.ColorPopupBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	if s.view == safetyPage {
-		coverage := "End of this traversal (not an atomic cross-page view)"
+		coverage := "This is the last page."
 		if s.page.NextCursor != "" {
-			coverage = "More references available · Next page continues this traversal"
+			coverage = "More reviews are on the next page."
 		}
 		lines := []string{
-			fmt.Sprintf("Review safety · %d active retained references · %d rows in this page", s.page.RetainedCount, len(s.page.Records)),
+			fmt.Sprintf("Protected reviews · %d protected · %d on this page", s.page.RetainedCount, len(s.page.Records)),
 			coverage,
-			"Summaries do not establish original outcomes or authorize release.",
+			"Open a review to check its result before you release it.",
 		}
 		for y := 0; y < min(3, r.H); y++ {
 			buf.WriteString(ox+r.X, oy+r.Y+y, rendering.TruncateVisual(lines[y], r.W, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
@@ -403,7 +403,7 @@ func (s *SafetyScreen) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResu
 }
 
 func (s *SafetyScreen) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Review safety references"}
+	return ui.Semantics{Role: ui.RoleGroup, Label: "Protected reviews"}
 }
 
 // These focused adapters leave scrolling, selection, clipboard and pointer
@@ -434,15 +434,15 @@ func (l *safetyList) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 
 func safetyDetailText(d livedoc.HistorySafetyDetail) string {
 	var out strings.Builder
-	state := "released (subject to ordinary retention and other protections)"
+	state := "Released. Normal Local History cleanup applies."
 	if d.Retained {
-		state = "retained"
+		state = "Protected"
 	}
 	original := d.OriginalState
 	if original == "" {
-		original = "unknown; no settled original outcome evidence"
+		original = "not known"
 	}
-	fmt.Fprintf(&out, "Review safety reference\nReference: %s\nSnapshot ID: %s\nSnapshot label: %s\nSnapshot available: %t\n\n"+
+	fmt.Fprintf(&out, "Protected review\nReference: %s\nSnapshot ID: %s\nSnapshot label: %s\nSnapshot available: %t\n\n"+
 		"Original operation outcome (persisted): %s\nOriginal owner ClientID: %s\nOriginal owner Epoch: %d\n\n"+
 		"Current protection: %s\nProtection revision: %d\nInspection digest: %s\nOriginal journal SHA-256: %s\n",
 		d.Reference, d.SnapshotID, d.Snapshot.Label, d.Available, original, d.OriginalOwner.ClientID, d.OriginalOwner.Epoch,
@@ -451,10 +451,10 @@ func safetyDetailText(d livedoc.HistorySafetyDetail) string {
 	if blocker == "" && (!d.CanRelease && !d.CanReprotect || !d.Available || d.Reference == "" || d.SnapshotID == "" ||
 		d.InspectionDigest == "" || d.JournalSHA256 == "" ||
 		(original != "committed" && original != "refused")) {
-		blocker = "No exact verified protection transition is available. Unknown, prepared and unconfirmed outcomes remain protected."
+		blocker = "Crude cannot verify the result of this review, so it stays protected."
 	}
 	if blocker != "" {
-		fmt.Fprintf(&out, "\nIntegrity / eligibility blocker: %s\n", blocker)
+		fmt.Fprintf(&out, "\nYou cannot release this review: %s\n", blocker)
 	}
 	fmt.Fprintf(&out, "\nOriginal operation ID: %s\nOriginal operation digest: %s\nOriginal operation label: %s\n"+
 		"Original result ID: %s\nOriginal result digest: %s\nOriginal observed result state: %s\n"+

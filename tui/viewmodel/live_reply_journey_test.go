@@ -49,7 +49,7 @@ func testConnectedReplyBeforeWait(t *testing.T, standard string, wire providersi
 			shell, id := liveReplyShell(t, standard, wire, tt.progress, &calls)
 			_, sizeCmd := shell.app.Update(tt.size)
 			runAppCommand(t, shell.app, sizeCmd)
-			shell.app.Input.SetInput("Please reply, then wait.")
+			shell.app.composer.input.SetInput("Please reply, then wait.")
 			shell.app.setFocusInput()
 			_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			runAppCommand(t, shell.app, cmd)

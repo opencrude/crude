@@ -55,7 +55,7 @@ func (m *sidebarControlsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Theme = theme.DefaultLight()
 			m.rootHost.SetTheme(m.Theme)
 			m.renderCtx.Theme = m.Theme
-			m.activityList.SetTheme(m.Theme)
+			m.activity.list.SetTheme(m.Theme)
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Tick(time.Second, func(time.Time) tea.Msg { return tea.QuitMsg{} })

@@ -27,12 +27,12 @@ const (
 	gitMergeOverlay         ui.OverlayID = "git-merge"
 )
 
-// cancelGitRemote asks the owned command to stop. Its completion still owns
+// cancelRemote asks the owned command to stop. Its completion still owns
 // the busy state unless the workspace or sequence has changed.
-func (m *App) cancelGitRemote() {
-	if m.git.remoteCancel != nil {
-		m.git.remoteCancel()
-		m.git.remoteCancel = nil
+func (g *gitFeature) cancelRemote() {
+	if g.remoteCancel != nil {
+		g.remoteCancel()
+		g.remoteCancel = nil
 	}
 }
 
@@ -43,13 +43,13 @@ func (m *App) runGitRemote(label, done string, op func(context.Context, shellpor
 	if m.git.panel == nil || m.git.panel.RemoteBusy() != "" {
 		return nil
 	}
-	m.cancelGitChangesPreparation()
+	m.git.cancelChangesPreparation()
 	m.ws.EnsureGit()
 	service, logger := m.gitPanelService(), m.ws.Logger()
 	if service == nil {
 		return nil
 	}
-	m.cancelGitRemote()
+	m.git.cancelRemote()
 	ctx, cancel := context.WithCancel(context.Background())
 	m.git.remoteCancel = cancel
 	m.git.remoteSeq++
@@ -94,7 +94,7 @@ func (m *App) runGitRemote(label, done string, op func(context.Context, shellpor
 		if len(result.Conflicts) > 0 {
 			msg.notice = fmt.Sprintf("%s stopped: %s", label, gitCountNoun(len(result.Conflicts), "conflicted file"))
 		}
-		readCtx, readCancel := m.sourceControlContext()
+		readCtx, readCancel := m.git.sourceControlContext()
 		defer readCancel()
 		stopRead := context.AfterFunc(ioCtx, readCancel)
 		defer stopRead()
@@ -221,7 +221,7 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 			return gitrepo.SyncResult{}, service.Push(ctx)
 		}), true
 	case gitpanel.ActionStopRemote:
-		m.cancelGitRemote()
+		m.git.cancelRemote()
 		return nil, true
 	case gitpanel.ActionResolve:
 		return m.openGitMergeDialog(), true
@@ -448,15 +448,15 @@ func (m *App) syncGitMergeDialog(snapshot gitrepo.Snapshot) tea.Cmd {
 	}
 	conflicts := snapshot.ConflictedPaths()
 	dialog.resolver.SetConflicts(snapshot.Operation, conflicts)
-	m.markGitMergeDirty()
+	m.git.markMergeDirty()
 	if _, loaded := dialog.resolver.File(); loaded || dialog.resolver.Loading() != "" || len(conflicts) == 0 {
 		return nil
 	}
 	return m.loadGitConflict(dialog, conflicts[0])
 }
 
-func (m *App) markGitMergeDirty() {
-	if dialog := m.git.merge; dialog != nil && dialog.frame != nil {
+func (g *gitFeature) markMergeDirty() {
+	if dialog := g.merge; dialog != nil && dialog.frame != nil {
 		dialog.frame.Host().MarkLayout()
 		dialog.frame.MarkContentDirty()
 	}
@@ -471,9 +471,9 @@ func (m *App) loadGitConflict(dialog *gitMergeDialog, path string) tea.Cmd {
 	dialog.sequence++
 	sequence := dialog.sequence
 	dialog.resolver.SetLoading(path)
-	m.markGitMergeDirty()
+	m.git.markMergeDirty()
 	return func() tea.Msg {
-		ctx, cancel := m.sourceControlContext()
+		ctx, cancel := m.git.sourceControlContext()
 		defer cancel()
 		file, err := service.ConflictFile(ctx, path)
 		var prepared diffview.Prepared
@@ -494,7 +494,7 @@ func (m *App) applyGitConflictLoaded(msg gitConflictLoadedMsg) tea.Cmd {
 		msg.dialog.resolver.SetFile(msg.file, msg.prepared)
 		msg.dialog.frame.Host().Focus(msg.dialog.resolver.DocumentID())
 	}
-	m.markGitMergeDirty()
+	m.git.markMergeDirty()
 	return nil
 }
 
@@ -520,15 +520,15 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 	case gitmerge.DecideSave:
 		if path := m.gitDirtyEditor([]gitrepo.Change{{Path: decision.Path, AbsolutePath: filepath.Join(m.git.panel.Snapshot().RepositoryRoot, filepath.FromSlash(decision.Path))}}); path != "" {
 			dialog.resolver.SetError(fmt.Errorf("%s has unsaved changes. Save the file or close it first", path))
-			m.markGitMergeDirty()
+			m.git.markMergeDirty()
 			return nil
 		}
 		dialog.resolver.SetBusy("Saving " + decision.Path)
-		m.markGitMergeDirty()
+		m.git.markMergeDirty()
 		owner, service := m.ws, m.gitPanelService()
 		root := m.git.repository
 		return func() tea.Msg {
-			ctx, cancel := m.sourceControlContext()
+			ctx, cancel := m.git.sourceControlContext()
 			defer cancel()
 			var err error
 			if root != "" {
@@ -543,7 +543,7 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 			return gitConflictSavedMsg{dialog: dialog, path: decision.Path, snapshot: snapshot, err: err}
 		}
 	}
-	m.markGitMergeDirty()
+	m.git.markMergeDirty()
 	return nil
 }
 
@@ -555,11 +555,11 @@ func (m *App) applyGitConflictSaved(msg gitConflictSavedMsg) tea.Cmd {
 	if msg.err != nil {
 		if errors.Is(msg.err, gitrepo.ErrReviewStale) {
 			resolver.SetError(fmt.Errorf("%s changed. Review the file and choose the changes again", msg.path))
-			m.markGitMergeDirty()
+			m.git.markMergeDirty()
 			return m.loadGitConflict(msg.dialog, msg.path)
 		}
 		resolver.SetError(msg.err)
-		m.markGitMergeDirty()
+		m.git.markMergeDirty()
 		return nil
 	}
 	resolver.SetBusy("")

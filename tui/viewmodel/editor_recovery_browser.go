@@ -110,13 +110,13 @@ func (m *App) OpenEditorRecoveryBrowser() tea.Cmd {
 	p.list = ui.NewList("editor-recovery/list", ts)
 	p.detail = ui.NewTextArea("editor-recovery/detail", ts, true)
 	p.detail.SetReadOnly(true)
-	p.detail.SetValue("Loading private recovery records. Select a row and Preview. Close changes nothing.")
+	p.detail.SetValue("Loading saved drafts…")
 	p.actions = ui.NewActionBar("editor-recovery/actions", ts)
 	p.actions.SetCancelAction("close")
 	p.buttons()
 	p.actions.FocusFirst()
 	w, h := min(96, max(1, m.width-4)), min(24, max(1, m.height-4))
-	frame := ui.NewWindowFrameWidget(m.Theme, "editor-recovery/frame", ui.FrameDialog, "Private editor recovery", p, nil, false, w, h)
+	frame := ui.NewWindowFrameWidget(m.Theme, "editor-recovery/frame", ui.FrameDialog, "Recover Editor Drafts", p, nil, false, w, h)
 	frame.Host().Focus(p.actions.ID())
 	fw := wm.NewFloatingWindow(string(editorRecoveryBrowserOverlay), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	wm.CenterOnScreen(fw, m.width, m.height)
@@ -124,7 +124,7 @@ func (m *App) OpenEditorRecoveryBrowser() tea.Cmd {
 	return func() tea.Msg {
 		msg := editorRecoveryBrowserMsg{p: p, sequence: 1, action: "listed"}
 		if p.client == nil {
-			msg.err = errors.New("private client profile is unavailable")
+			msg.err = errors.New("this window has no saved drafts")
 			return msg
 		}
 		ctx, cancel := context.WithTimeout(p.ctx, composerDraftIOTimeout)
@@ -161,7 +161,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 	}
 	if msg.err != nil {
 		p.busy = false
-		p.detail.SetValue("Recovery retained. " + msg.err.Error())
+		p.detail.SetValue("Crude could not finish this step. The saved drafts did not change.\n\nDetails: " + msg.err.Error())
 		refresh()
 		return true, nil
 	}
@@ -170,9 +170,9 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 		p.busy = false
 		items := make([]ui.ListItem, 0, len(msg.items))
 		for _, r := range msg.items {
-			kind := "Unresolved draft"
+			kind := "Unsaved changes"
 			if strings.Contains(r.Key.Path, "#discard-backup-") {
-				kind = "Discard backup"
+				kind = "Discarded changes"
 			}
 			label := path.Base(strings.ReplaceAll(r.Key.Path, "\\", "/"))
 			detail := r.Key.Path
@@ -183,12 +183,12 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 				label, detail = "Editor draft", "Preview to see its location"
 				source = ""
 			}
-			items = append(items, ui.ListItem{ID: r.Key.Path, Label: label, FilePath: source, Detail: fmt.Sprintf("%s · r%d · %d bytes · %s", kind, r.Revision, r.Bytes, detail), Payload: r})
+			items = append(items, ui.ListItem{ID: r.Key.Path, Label: label, FilePath: source, Detail: fmt.Sprintf("%s · %d bytes · %s", kind, r.Bytes, detail), Payload: r})
 		}
 		p.list.SetItems(items)
-		p.detail.SetValue("Showing up to 128 private records. Select a row and Preview to load its original path and retained text. Open draft never publishes edits; an already-open editor is compared, never replaced. Close changes nothing.")
+		p.detail.SetValue("Select a draft, then choose Preview to read it. Open draft opens it in the editor without saving it.")
 		if len(items) == 0 {
-			p.detail.SetValue("No retained editor drafts in this private profile and workspace.")
+			p.detail.SetValue("No unsaved changes to recover in this workspace.")
 		}
 		refresh()
 	case "preview":
@@ -245,13 +245,17 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 			for !utf8.RuneStart(text[end]) {
 				end--
 			}
-			text = text[:end] + "\n[Preview clipped; Copy retains complete draft]"
+			text = text[:end] + "\n[Preview shortened. Copy keeps the whole text.]"
 		}
 		location := p.draft.Path
 		if location == "" {
 			location = p.draft.Canonical.Name + " (not saved to a file)"
 		}
-		p.detail.SetValue(fmt.Sprintf("Original path: %s\nPrivate record revision: %d\nConflict: %s\nNo edits, saves, or old commands are sent automatically.\n\n%s", location, p.record.Revision, p.draft.Conflict, text))
+		header := "File: " + location
+		if p.draft.Conflict != "" {
+			header += "\nThese edits conflict with a newer version of the file. Use Compare to choose what to keep."
+		}
+		p.detail.SetValue(header + "\n\n" + text)
 		refresh()
 	case "copy":
 		if !p.busy && len(p.record.Payload) > 0 {
@@ -263,7 +267,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 		}
 		live, ok := m.ws.(shellport.LiveDocuments)
 		if !ok {
-			p.detail.SetValue("Recovery requires a connected shared editor; use Copy to preserve this draft.")
+			p.detail.SetValue("This window cannot open the draft. Use Copy to keep the text.")
 			refresh()
 			return true, nil
 		}
@@ -281,7 +285,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 			}
 		}
 		if msg.action == "compare" {
-			p.detail.SetValue("Open the original editor first, then Compare. Its current draft will not be replaced.")
+			p.detail.SetValue("Open the file first, then choose Compare.")
 			refresh()
 			return true, nil
 		}
@@ -302,7 +306,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 	case "staged":
 		p.busy = false
 		if tab := m.recoveryEditorTab(p.draft.Canonical); tab != nil && tab.Editor.IsOpen() {
-			p.detail.SetValue("Editor opened while staging. Its draft is unchanged; choose Compare. The staged private recovery is retained.")
+			p.detail.SetValue("The file is now open in the editor. Choose Compare to review the draft.")
 			refresh()
 			return true, nil
 		}

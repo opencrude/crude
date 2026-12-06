@@ -43,7 +43,7 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 		})
 	}
 	send := func(text string) {
-		one.app.Input.SetInput(text)
+		one.app.composer.input.SetInput(text)
 		one.app.setFocusInput()
 		_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, one.app, cmd)
@@ -96,8 +96,8 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 	}
 	_, cmd := two.app.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
 	runAppCommand(t, two.app, cmd)
-	if two.app.operationIssue != nil {
-		t.Fatalf("model switch decision failed: %+v", two.app.operationIssue.screen.Issue())
+	if two.app.issues.owner != nil {
+		t.Fatalf("model switch decision failed: %+v", two.app.issues.owner.screen.Issue())
 	}
 	await("test-model-b")
 	saved, _ := owner.ReadStartupSettings(t.Context())
@@ -134,7 +134,7 @@ func TestBackgroundModelSwitchMovesTheSameChoiceIntoAgentDeck(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	questionDockSend(t, app, tea.WindowSizeMsg{Width: 120, Height: 40})
 	app.switchToAgentView("beta")
-	app.Input.SetInput("Draft in another agent")
+	app.composer.input.SetInput("Draft in another agent")
 	req := agentPromptRequest{kind: agentPromptConfirmation, agentID: "child-a", blockID: "model-switch", operation: conversation.ModelSwitchOperation, target: "another model"}
 	app.enqueueAgentConfirmation(req)
 	state := app.agents.prompt

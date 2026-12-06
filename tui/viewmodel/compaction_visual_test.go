@@ -49,13 +49,13 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 	runAppCommand(t, shell.app, shell.app.submitPreparedInput(id, provider.UserInput{
 		Text:        "Retain the complete source. " + strings.Repeat("accepted source evidence ", 3_000),
 		DisplayText: "Review the saved source evidence without deleting prior work.",
-	}, shell.app.Input.DraftRevision()))
+	}, shell.app.composer.input.DraftRevision()))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
 	evidence := os.Getenv("CRUDE_CAPTURE_EVIDENCE")
 	live := &compactionVisualModel{App: shell.app, id: id, release: gate.Release, evidence: evidence}
 	runCompactionVisualProgram(t, live)
-	if live.phase != "settled" || normal.Load() != 2 || extraction.Load() != 1 || live.Input.Value() != "Private draft remains" || live.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != "" {
-		t.Fatalf("live journey not settled: phase=%q normal=%d extraction=%d draft=%q", live.phase, normal.Load(), extraction.Load(), live.Input.Value())
+	if live.phase != "settled" || normal.Load() != 2 || extraction.Load() != 1 || live.composer.input.Value() != "Private draft remains" || live.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != "" {
+		t.Fatalf("live journey not settled: phase=%q normal=%d extraction=%d draft=%q", live.phase, normal.Load(), extraction.Load(), live.composer.input.Value())
 	}
 
 	resumed := coldResumeCompactionJourney(t, runtime, []remoteJourneyShell{shell}, root, endpoint)
@@ -165,7 +165,7 @@ func (m *compactionVisualModel) observePaint() tea.Cmd {
 }
 
 func paintedCompactionChatContains(app *App, text string) bool {
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H-1; y++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H-1; y++ {
 		if strings.Contains(shellBufferRow(app, y), text) {
 			return true
 		}

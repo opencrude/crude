@@ -104,13 +104,13 @@ func TestThinkingPanePaintsOwnGutterBeforeAndAfterOverflow(t *testing.T) {
 			if !gutter.Visible || gutter.Scroll == nil || (gutter.Scroll.MaxOffset() > 0) != tc.overflow {
 				t.Fatalf("expected a visible pane gutter (overflow=%v): %+v", tc.overflow, gutter)
 			}
-			mainX := app.chatRect.X + app.chatRect.W - app.computeContentLayout().PadLR - 1
-			for y, row := range app.chatScreen.ViewportPaneLineMap() {
+			mainX := app.chat.rect.X + app.chat.rect.W - app.computeContentLayout().PadLR - 1
+			for y, row := range app.chat.screen.ViewportPaneLineMap() {
 				if row.PaneID != paneID || row.LineIdx < 0 {
 					continue
 				}
 				buf := app.mainSurf.Buffer()
-				if scrollbarRune(buf.Get(mainX-2, app.chatRect.Y+y).Char) && scrollbarRune(buf.Get(mainX, app.chatRect.Y+y).Char) {
+				if scrollbarRune(buf.Get(mainX-2, app.chat.rect.Y+y).Char) && scrollbarRune(buf.Get(mainX, app.chat.rect.Y+y).Char) {
 					return
 				}
 			}
@@ -154,16 +154,16 @@ func TestRepeatedThinkingBlocksEachKeepTheirScrollbar(t *testing.T) {
 			t.Fatalf("cycle %d pane %q lacks an overflowing scrollbar: %+v", cycle, paneID, gutter)
 		}
 		layout := app.computeContentLayout()
-		mainScrollbarX := app.chatRect.X + app.chatRect.W - layout.PadLR - 1
+		mainScrollbarX := app.chat.rect.X + app.chat.rect.W - layout.PadLR - 1
 		paneScrollbarX := mainScrollbarX - 2
 		painted := false
 		paneRows := 0
-		for y, info := range app.chatScreen.ViewportPaneLineMap() {
+		for y, info := range app.chat.screen.ViewportPaneLineMap() {
 			if info.PaneID != paneID {
 				continue
 			}
 			paneRows++
-			ch := app.mainSurf.Buffer().Get(paneScrollbarX, app.chatRect.Y+y).Char
+			ch := app.mainSurf.Buffer().Get(paneScrollbarX, app.chat.rect.Y+y).Char
 			if ch == '│' || ch == '┃' {
 				painted = true
 			}
@@ -192,7 +192,7 @@ func TestThinkingScrollbarPaintsOnFirstFrameAfterReturningToActivePane(t *testin
 
 	fillAgentChat(app, "scrolled-agent", 12, "history")
 	app.paintShellFrame()
-	mainScroll := app.chatScreen.ScrollModel()
+	mainScroll := app.chat.screen.ScrollModel()
 	mainScroll.SetAutoScroll(false)
 	mainScroll.ScrollTo(0)
 
@@ -207,16 +207,16 @@ func TestThinkingScrollbarPaintsOnFirstFrameAfterReturningToActivePane(t *testin
 	app.paintShellFrame()
 
 	layout := app.computeContentLayout()
-	mainScrollbarX := app.chatRect.X + app.chatRect.W - layout.PadLR - 1
+	mainScrollbarX := app.chat.rect.X + app.chat.rect.W - layout.PadLR - 1
 	paneScrollbarX := mainScrollbarX - 2
 	paneRows := 0
 	painted := false
-	for y, info := range app.chatScreen.ViewportPaneLineMap() {
+	for y, info := range app.chat.screen.ViewportPaneLineMap() {
 		if info.PaneID != paneID {
 			continue
 		}
 		paneRows++
-		ch := app.mainSurf.Buffer().Get(paneScrollbarX, app.chatRect.Y+y).Char
+		ch := app.mainSurf.Buffer().Get(paneScrollbarX, app.chat.rect.Y+y).Char
 		if ch == '│' || ch == '┃' {
 			painted = true
 		}
@@ -235,7 +235,7 @@ func TestThinkingPromotionContinuesIntoPane(t *testing.T) {
 	app.AddOrchestrator(
 		"promote-agent")
 
-	app.ChatAreaHeight = 6 // threshold = max(6/3, 5) = 5 wrapped lines
+	app.chat.areaHeight = 6 // threshold = max(6/3, 5) = 5 wrapped lines
 
 	node := app.ws.AgentMgr().Node("promote-agent")
 	if node == nil || node.State == nil {
@@ -283,7 +283,7 @@ func TestThinkingPromotionStartTimeCoversWholeBlock(t *testing.T) {
 	app.AddOrchestrator(
 		"promote-time")
 
-	app.ChatAreaHeight = 6
+	app.chat.areaHeight = 6
 
 	node := app.ws.AgentMgr().Node("promote-time")
 	if node == nil || node.State == nil {
@@ -333,7 +333,7 @@ func TestThinkingPaneIDsAreUniquePerAgent(t *testing.T) {
 	app.AddOrchestrator(
 		"promote-b")
 
-	app.ChatAreaHeight = 6
+	app.chat.areaHeight = 6
 
 	for _, id := range []string{"promote-a", "promote-b"} {
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: id, Data: reasoning.Delta{Text: thinkingLines(8)}})
@@ -357,7 +357,7 @@ func TestThinkingPaneDemotesToSummary(t *testing.T) {
 	app.AddOrchestrator(
 		"promote-done")
 
-	app.ChatAreaHeight = 6
+	app.chat.areaHeight = 6
 
 	node := app.ws.AgentMgr().Node("promote-done")
 	agent := node.State
@@ -385,7 +385,7 @@ func TestThinkingPaneDemotesWhenTurnEndsDirectly(t *testing.T) {
 	app.AddOrchestrator(
 		"direct-done")
 
-	app.ChatAreaHeight = 6
+	app.chat.areaHeight = 6
 
 	agent := app.ws.AgentMgr().Node("direct-done").State
 	app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "direct-done", Data: reasoning.Delta{Text: thinkingLines(8)}})
@@ -428,7 +428,7 @@ func TestThinkingScrollbarSurvivesInventoryBeforeProjection(t *testing.T) {
 			if early {
 				app.ws.RegisterAgentRoot(id) // inventory from the attachment snapshot
 				app.restoreAgent(id)         // open the existing agent from the sidebar
-				if app.mainPanes.agentViews[id] == nil || app.subPaneProjections.Existing(id) != nil {
+				if app.panes.layout.agentViews[id] == nil || app.subPaneProjections.Existing(id) != nil {
 					t.Fatal("expected a retained chat tab before the first conversation publication")
 				}
 			}
@@ -444,18 +444,18 @@ func TestThinkingScrollbarSurvivesInventoryBeforeProjection(t *testing.T) {
 				t.Fatal("the streamed Markdown pane body is not painted")
 			}
 			paneID := app.thinkingPaneID(app.ws.AgentMgr().Node(id).State)
-			main := app.chatScreen.ScrollModel()
+			main := app.chat.screen.ScrollModel()
 			if main.MaxOffset() <= 0 {
 				t.Fatal("expected scrolling history as well as a scrolling thought")
 			}
-			mainX := app.chatRect.X + app.chatRect.W - app.computeContentLayout().PadLR - 1
+			mainX := app.chat.rect.X + app.chat.rect.W - app.computeContentLayout().PadLR - 1
 			paneX, body := mainX-2, -1
 			thumb := false
-			for y, row := range app.chatScreen.ViewportPaneLineMap() {
+			for y, row := range app.chat.screen.ViewportPaneLineMap() {
 				if row.PaneID != paneID || row.LineIdx < 0 {
 					continue
 				}
-				body = app.chatRect.Y + y
+				body = app.chat.rect.Y + y
 				buf := app.mainSurf.Buffer()
 				c := buf.Get(paneX, body).Char
 				if !scrollbarRune(c) || !scrollbarRune(buf.Get(mainX, body).Char) {

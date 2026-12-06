@@ -19,7 +19,7 @@ func TestErrandHeaderChangesMenuWithVisibleSource(t *testing.T) {
 	app.AddOrchestrator("active-agent")
 	chat := app.Win.ActiveTab().ID
 	seedNamedErrandPanel(t, app)
-	app.suggest.mode = setting.PredictionAsk
+	app.errand.suggest.mode = setting.PredictionAsk
 	app.width, app.height = 132, 40
 	app.paintShellFrame()
 	if _, present := app.footerSegmentRect(errandHeaderAction); present {
@@ -122,7 +122,7 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 	source := app.Win.ActiveTab().ID
 	app.Win.SwitchTo(app.Win.IndexOf(chat))
 	app.handleTabSwitch()
-	app.suggest.mode = setting.PredictionAsk
+	app.errand.suggest.mode = setting.PredictionAsk
 	fixture := &errandHeaderVisual{App: app, chat: chat, source: source}
 	program := tea.NewProgram(fixture)
 	app.SetProgram(program)

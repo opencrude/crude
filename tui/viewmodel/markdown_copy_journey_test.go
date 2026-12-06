@@ -45,7 +45,7 @@ func seedMarkdownCopy(app *App) {
 	state := app.ws.AgentMgr().Node(app.AgentView.ActiveID()).State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: markdownCopyFixture})
 	app.syncAgentMessages(state.ID, false)
-	app.Input.SetInput("Keep this draft.")
+	app.composer.input.SetInput("Keep this draft.")
 }
 
 func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
@@ -63,8 +63,8 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 			run := func(msg tea.Msg) { _, cmd := app.Update(msg); runAppCommand(t, app, cmd); app.paintShellFrame() }
 			run(tea.MouseClickMsg{X: target.startX, Y: target.inlineY, Button: tea.MouseLeft})
 			run(tea.MouseMotionMsg{X: target.endX, Y: target.inlineY, Button: tea.MouseLeft})
-			if app.chatScreen.SelectedText() != "alpha beta" {
-				t.Fatalf("native selection=%q", app.chatScreen.SelectedText())
+			if app.chat.screen.SelectedText() != "alpha beta" {
+				t.Fatalf("native selection=%q", app.chat.screen.SelectedText())
 			}
 			// The shell copy command uses the same source selection as release-copy;
 			// cancel the test drag without touching the user's actual clipboard.
@@ -73,7 +73,7 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 				t.Fatalf("clipboard selection=%q", got)
 			}
 			app.rootHost.CancelPointerCapture()
-			app.chatScreen.ClearSelection()
+			app.chat.screen.ClearSelection()
 			run(tea.MouseClickMsg{X: target.startX, Y: target.inlineY, Button: tea.MouseLeft})
 			run(tea.MouseMotionMsg{X: target.endX, Y: target.inlineY, Button: tea.MouseLeft})
 			run(tea.MouseReleaseMsg{X: target.endX, Y: target.inlineY, Button: tea.MouseLeft})
@@ -89,7 +89,7 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 			if got := next(); got != markdownCopyCode {
 				t.Fatalf("last-block clipboard=%q", got)
 			}
-			if app.Input.Value() != "Keep this draft." {
+			if app.composer.input.Value() != "Keep this draft." {
 				t.Fatal("copy consumed the composer draft")
 			}
 		})
@@ -181,18 +181,18 @@ func (m *markdownCopyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.block = true
 			return m, nil
 		case tea.KeyF9:
-			if m.Input.Value() != "Keep this draft." {
-				m.err = fmt.Errorf("native copy changed draft %q", m.Input.Value())
+			if m.composer.input.Value() != "Keep this draft." {
+				m.err = fmt.Errorf("native copy changed draft %q", m.composer.input.Value())
 			}
 			return m, tea.Quit
 		}
 	}
-	before := m.chatScreen.SelectedText()
+	before := m.chat.screen.SelectedText()
 	_, cmd := m.App.Update(msg)
 	switch msg.(type) {
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.KeyPressMsg:
-		a, b, c, d := m.chatScreen.SelectionRange()
-		m.evidence = append(m.evidence, fmt.Sprintf("input=%#v before=%q after=%q range=%d:%d-%d:%d selecting=%t", msg, before, m.chatScreen.SelectedText(), a, b, c, d, m.chatScreen.IsSelecting()))
+		a, b, c, d := m.chat.screen.SelectionRange()
+		m.evidence = append(m.evidence, fmt.Sprintf("input=%#v before=%q after=%q range=%d:%d-%d:%d selecting=%t", msg, before, m.chat.screen.SelectedText(), a, b, c, d, m.chat.screen.IsSelecting()))
 	}
 	return m, cmd
 }

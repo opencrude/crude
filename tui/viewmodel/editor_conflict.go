@@ -86,19 +86,19 @@ func (p *liveConflictPrompt) action(index int) string {
 // Entry points may invoke it for recovered or parked drafts as well as overlaps.
 func (m *App) OpenLiveEditorConflict(ed *editor.Editor) tea.Cmd {
 	live, ok := m.ws.(shellport.LiveDocuments)
-	state := m.liveEditors[ed.Primary()]
+	state := m.editor.live[ed.Primary()]
 	if !ok || ed == nil || state == nil || !ed.IsOpen() || m.overlayHost == nil {
 		return nil
 	}
 	p := &liveConflictPrompt{ed: ed, state: state, owner: m.ws, generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), busy: true, detail: "Reading the current text…"}
 	p.draft, _ = ed.ExportDocumentRecovery()
 	m.overlayHost.Close(liveConflictOverlay)
-	m.liveConflict = p
+	m.editor.liveConflict = p
 	m.openConfirmModal(liveConflictOverlay, p.frame(m.Theme, liveConflictKeep), func(index int) tea.Cmd {
 		return m.activateLiveConflict(p, index)
 	}, func() {
-		if m.liveConflict == p {
-			m.liveConflict = nil
+		if m.editor.liveConflict == p {
+			m.editor.liveConflict = nil
 		}
 	})
 	id, path := ed.DocumentState().DocumentID, ed.FilePath()
@@ -127,15 +127,15 @@ func (m *App) OpenLiveEditorConflict(ed *editor.Editor) tea.Cmd {
 // activateLiveConflict maps a pressed button to its decision.
 func (m *App) activateLiveConflict(p *liveConflictPrompt, index int) tea.Cmd {
 	action := p.action(index)
-	if action == "" || m.liveConflict != p || p.busy && action != "keep" || action != "keep" && p.shared.ID == "" {
+	if action == "" || m.editor.liveConflict != p || p.busy && action != "keep" || action != "keep" && p.shared.ID == "" {
 		return nil
 	}
 	return m.applyLiveConflict(liveConflictMsg{p: p, action: action})
 }
 
 func (m *App) liveConflictCurrent(p *liveConflictPrompt) bool {
-	return p != nil && m.liveConflict == p && p.owner == m.ws && p.generation == m.workspaces.switchGen.Load() &&
-		m.liveEditors[p.ed.Primary()] == p.state && p.ed.IsOpen() && m.overlayHost.Window(liveConflictOverlay) != nil
+	return p != nil && m.editor.liveConflict == p && p.owner == m.ws && p.generation == m.workspaces.switchGen.Load() &&
+		m.editor.live[p.ed.Primary()] == p.state && p.ed.IsOpen() && m.overlayHost.Window(liveConflictOverlay) != nil
 }
 
 func (m *App) applyLiveConflict(msg liveConflictMsg) tea.Cmd {

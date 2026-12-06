@@ -97,7 +97,7 @@ func TestRemoteUIWordmarkDetailsAndPaletteUseRetainedRemotes(t *testing.T) {
 			x, y := fw.Position()
 			_, cmd := app.Update(tea.MouseClickMsg{X: x + bar.X + action.X + 1, Y: y + bar.Y + action.Y, Button: tea.MouseLeft})
 			runAppCommand(t, app, cmd)
-			if app.activityView != activityRemotes {
+			if app.activity.view != activityRemotes {
 				t.Fatal("wordmark's Connections action did not open retained Remotes")
 			}
 			for _, id := range []string{"remote.connect", "remote.switch"} {
@@ -111,7 +111,7 @@ func TestRemoteUIWordmarkDetailsAndPaletteUseRetainedRemotes(t *testing.T) {
 					t.Fatalf("palette missing %s", id)
 				}
 				runAppCommand(t, app, app.executePaletteCommand(id))
-				if app.activityView != activityRemotes {
+				if app.activity.view != activityRemotes {
 					t.Fatal("palette used another navigation path")
 				}
 			}
@@ -149,7 +149,7 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 	}
 	result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.revoke/device-1"})
 	runAppCommand(t, app, result.Cmd)
-	if app.settingsPrompt == nil || host.revokes != 0 {
+	if app.settings.prompt == nil || host.revokes != 0 {
 		t.Fatal("revoke bypassed confirmation")
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -191,7 +191,7 @@ func TestRemoteUISettingsSaveAndResetRebindExactReplacement(t *testing.T) {
 			app.ws = host
 			app.openApplicationSettings()
 			body, index := integrationRemoteSettings(t, app)
-			runAppCommand(t, app, app.drainRemoteUICommands())
+			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			old := body.Model()
 			if !old.BeginSave() {
 				t.Fatal("save did not begin")
@@ -204,7 +204,7 @@ func TestRemoteUISettingsSaveAndResetRebindExactReplacement(t *testing.T) {
 			if body.Model() == old {
 				t.Fatal("save/reset did not replace model")
 			}
-			runAppCommand(t, app, app.drainRemoteUICommands())
+			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			if host.reads != 2 {
 				t.Fatalf("replacement admin was not rebound: reads=%d", host.reads)
 			}
@@ -226,7 +226,7 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			app.openApplicationSettings()
 			body, index := integrationRemoteSettings(t, app)
-			runAppCommand(t, app, app.drainRemoteUICommands())
+			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			paint := ansi.Strip(app.View().RenderContent())
 			if !strings.Contains(paint, "Remote access") || !strings.Contains(paint, "Allow remot") || !strings.Contains(paint, "Save") {
 				t.Fatalf("mounted remote Settings page is not usable: %s", paint)
@@ -240,7 +240,7 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 			}
 			app.openApplicationSettings()
 			replacement, replacementIndex := integrationRemoteSettings(t, app)
-			runAppCommand(t, app, app.drainRemoteUICommands())
+			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			result = replacement.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"})
 			fresh := result.Cmd().(settingsui.RemoteAccessResultMsg)
 			_, expiry := app.Update(fresh)

@@ -88,11 +88,11 @@ func (m *App) openPaneFilesChecked(ctx context.Context, paths []string, group wi
 }
 
 func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window.GroupID, existing bool, newFile string) tea.Cmd {
-	m.paneFileOpenSeq++ // An empty request also cancels an earlier pending open.
-	if len(paths) == 0 || m.Win == nil || m.BufferMgr == nil || !m.Win.HasGroup(group) {
+	m.panes.fileOpenSeq++ // An empty request also cancels an earlier pending open.
+	if len(paths) == 0 || m.Win == nil || m.editor.buffers == nil || !m.Win.HasGroup(group) {
 		return nil
 	}
-	msg := paneFilesOpenedMsg{seq: m.paneFileOpenSeq, generation: m.workspaces.switchGen.Load(), configGeneration: m.editor.configGeneration, manager: m.BufferMgr,
+	msg := paneFilesOpenedMsg{seq: m.panes.fileOpenSeq, generation: m.workspaces.switchGen.Load(), configGeneration: m.editor.configGeneration, manager: m.editor.buffers,
 		win: m.Win, group: group, initiated: m.Win.ActiveGroup()}
 	if tab := m.Win.ActiveTab(); tab != nil {
 		msg.selected = tab.ID
@@ -110,7 +110,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	var imageStore *paneImageStore
 	var imageLane chan struct{}
 	if slices.ContainsFunc(paths, isImage) {
-		imageStore, imageLane = m.imageResidency.snapshotOwner()
+		imageStore, imageLane = m.images.residency.snapshotOwner()
 		for _, tab := range m.Win.GroupTabs(group) {
 			if isImageTab(&tab) {
 				existingImages[tab.Resource.ID] = tab.ID
@@ -118,10 +118,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 		}
 	}
 	if connected {
-		if m.liveOpenRefs == nil || m.liveOpenRefs.owner != m.ws {
-			m.liveOpenRefs = &liveDocumentRefs{owner: m.ws, live: live, counts: make(map[string]int)}
+		if m.editor.openRefs == nil || m.editor.openRefs.owner != m.ws {
+			m.editor.openRefs = &liveDocumentRefs{owner: m.ws, live: live, counts: make(map[string]int)}
 		}
-		msg.refs = m.liveOpenRefs
+		msg.refs = m.editor.openRefs
 	}
 	loadRecovery := m.prepareEditorRecovery()
 	command := m.clientIOCommand(ctx, func(owner context.Context) tea.Msg {
@@ -197,24 +197,24 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 // createPaneUntitled captures the target pane and attachment before asking the
 // core to create a document. A late result cannot retarget a replacement pane.
 func (m *App) createPaneUntitled(group window.GroupID) tea.Cmd {
-	m.paneFileOpenSeq++
+	m.panes.fileOpenSeq++
 	live, ok := m.ws.(shellport.LiveDocuments)
-	if !ok || m.Win == nil || m.BufferMgr == nil || !m.Win.HasGroup(group) {
+	if !ok || m.Win == nil || m.editor.buffers == nil || !m.Win.HasGroup(group) {
 		return nil
 	}
 	if _, ok := m.ws.(shellport.UntitledDocuments); !ok {
 		m.Feedback.NotifyError("Cannot create a new buffer in this workspace.")
 		return nil
 	}
-	msg := paneFilesOpenedMsg{seq: m.paneFileOpenSeq, generation: m.workspaces.switchGen.Load(), configGeneration: m.editor.configGeneration,
-		manager: m.BufferMgr, win: m.Win, group: group, initiated: m.Win.ActiveGroup()}
+	msg := paneFilesOpenedMsg{seq: m.panes.fileOpenSeq, generation: m.workspaces.switchGen.Load(), configGeneration: m.editor.configGeneration,
+		manager: m.editor.buffers, win: m.Win, group: group, initiated: m.Win.ActiveGroup()}
 	if tab := m.Win.ActiveTab(); tab != nil {
 		msg.selected = tab.ID
 	}
-	if m.liveOpenRefs == nil || m.liveOpenRefs.owner != m.ws {
-		m.liveOpenRefs = &liveDocumentRefs{owner: m.ws, live: live, counts: make(map[string]int)}
+	if m.editor.openRefs == nil || m.editor.openRefs.owner != m.ws {
+		m.editor.openRefs = &liveDocumentRefs{owner: m.ws, live: live, counts: make(map[string]int)}
 	}
-	msg.refs = m.liveOpenRefs
+	msg.refs = m.editor.openRefs
 	return m.clientIOCommand(context.Background(), func(owner context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(owner, 30*time.Second)
 		defer cancel()
@@ -229,7 +229,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if !m.ownsAttachmentOpen(a) {
 			return releasePaneDocuments(msg)
 		}
-		defer m.cancelAttachmentOpen()
+		defer m.composer.cancelAttachmentOpen()
 		current, ok := a.store.Reference(a.ref.ID)
 		if !ok || current != a.ref {
 			return releasePaneDocuments(msg)
@@ -239,13 +239,13 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		return releasePaneDocuments(msg)
 	}
 	if msg.restoring {
-		if m.paneFileOpenSeq > m.paneRestoreCeiling {
+		if m.panes.fileOpenSeq > m.panes.restoreCeiling {
 			return releasePaneDocuments(msg)
 		}
-	} else if msg.seq != m.paneFileOpenSeq {
+	} else if msg.seq != m.panes.fileOpenSeq {
 		return releasePaneDocuments(msg)
 	}
-	if msg.generation != m.workspaces.switchGen.Load() || msg.manager != m.BufferMgr ||
+	if msg.generation != m.workspaces.switchGen.Load() || msg.manager != m.editor.buffers ||
 		msg.win != m.Win || m.Win == nil || !m.Win.HasGroup(msg.group) {
 		return releasePaneDocuments(msg)
 	}
@@ -304,7 +304,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 				continue
 			}
 			m.installPreparedEditorConfiguration(m.EditorState.Tabs[file.path].Editor, file, msg.configGeneration)
-			state := m.liveEditors[m.EditorState.Tabs[file.path].Editor.Primary()]
+			state := m.editor.live[m.EditorState.Tabs[file.path].Editor.Primary()]
 			if state.refs != nil {
 				// Reopening an already live view must not reinstall an older private
 				// recovery over edits made since that view was first opened.
@@ -332,7 +332,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		}
 		// A file opened/edited during preparation is authoritative, including
 		// when the delayed disk read failed after the file was removed.
-		buf := m.BufferMgr.Get(file.path)
+		buf := m.editor.buffers.Get(file.path)
 		if buf == nil && file.existing {
 			// Explicit close/retarget while the command ran wins.
 			continue
@@ -344,7 +344,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			continue
 		}
 		if buf == nil {
-			buf = m.BufferMgr.InstallPrepared(file.buffer)
+			buf = m.editor.buffers.InstallPrepared(file.buffer)
 		}
 		if buf == nil {
 			continue

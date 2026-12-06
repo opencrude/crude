@@ -40,37 +40,37 @@ func TestComposerSessionSwitchOwnsDraftAndReferenceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.Input.InsertReference(ref)
-	app.Input, _, _ = app.Input.Update(tea.PasteMsg{Content: " first draft"}, false, false)
-	text := app.Input.Value()
+	app.composer.input.InsertReference(ref)
+	app.composer.input, _, _ = app.composer.input.Update(tea.PasteMsg{Content: " first draft"}, false, false)
+	text := app.composer.input.Value()
 	// Caret and selection sit in the prose after the chip; the chip itself
 	// is one unit that a caret or selection edge cannot enter.
 	chipEnd := len([]rune(ref.DisplayName()))
-	app.Input.SetCursorFlat(chipEnd + 3)
-	app.Input.SetSelection(chipEnd+1, chipEnd+3)
+	app.composer.input.SetCursorFlat(chipEnd + 3)
+	app.composer.input.SetSelection(chipEnd+1, chipEnd+3)
 	app.AddOrchestrator("second")
-	if app.Input.Value() != "" || len(app.Input.PromptReferences()) != 0 {
+	if app.composer.input.Value() != "" || len(app.composer.input.PromptReferences()) != 0 {
 		t.Fatal("new session inherited another session's draft or attachments")
 	}
-	app.Input.SetInput("second draft")
+	app.composer.input.SetInput("second draft")
 	app.switchToAgentView("first")
-	start, end := app.Input.InputSelectionRange()
-	if app.Input.Value() != text || app.Input.CursorFlat() != chipEnd+3 || start != chipEnd+1 || end != chipEnd+3 || !slices.Equal(app.Input.ReferencedIDs(), []string{ref.ID}) {
-		t.Fatalf("switch lost first draft state: text=%q cursor=%d selection=%d:%d refs=%v", app.Input.Value(), app.Input.CursorFlat(), start, end, app.Input.ReferencedIDs())
+	start, end := app.composer.input.InputSelectionRange()
+	if app.composer.input.Value() != text || app.composer.input.CursorFlat() != chipEnd+3 || start != chipEnd+1 || end != chipEnd+3 || !slices.Equal(app.composer.input.ReferencedIDs(), []string{ref.ID}) {
+		t.Fatalf("switch lost first draft state: text=%q cursor=%d selection=%d:%d refs=%v", app.composer.input.Value(), app.composer.input.CursorFlat(), start, end, app.composer.input.ReferencedIDs())
 	}
 	// Repaint and background tab synchronization must not load an older draft.
 	app.syncAgentWindowTabs()
 	app.paintShellFrame()
-	if app.Input.Value() != text {
+	if app.composer.input.Value() != text {
 		t.Fatal("background sync replaced retained draft")
 	}
-	app.Input.ClearInputSelection()
-	app.Input, _, _ = app.Input.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}, false, false)
-	if app.Input.Value() != ref.DisplayName() {
-		t.Fatalf("session activation destroyed undo history: %q", app.Input.Value())
+	app.composer.input.ClearInputSelection()
+	app.composer.input, _, _ = app.composer.input.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}, false, false)
+	if app.composer.input.Value() != ref.DisplayName() {
+		t.Fatalf("session activation destroyed undo history: %q", app.composer.input.Value())
 	}
 	app.switchToAgentView("second")
-	if app.Input.Value() != "second draft" {
+	if app.composer.input.Value() != "second draft" {
 		t.Fatal("returning lost the second draft")
 	}
 }
@@ -92,7 +92,7 @@ func TestComposerColdLoadAndInactiveFlushRespectLatestDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.draftOwner(first).record.save(app.composer.draftClient, saved); err != nil {
+	if err := app.composer.draftOwner(first).record.save(app.composer.draftClient, saved); err != nil {
 		t.Fatal(err)
 	}
 	app.ActiveSession = first
@@ -101,33 +101,33 @@ func TestComposerColdLoadAndInactiveFlushRespectLatestDraft(t *testing.T) {
 	app.ActiveSession = second
 	app.hydrateComposerDraftCmd()
 	app.flushComposerDraft()
-	raw, err := app.draftOwner(first).record.load(app.composer.draftClient)
+	raw, err := app.composer.draftOwner(first).record.load(app.composer.draftClient)
 	if err != nil || !bytes.Equal(raw, saved) {
 		t.Fatal("unresolved cold load overwrote the saved draft with an empty projection")
 	}
 	app.ActiveSession = first
 	load = app.hydrateComposerDraftCmd()
 	app.applyComposerDraft(old)
-	if app.Input.Value() != "" {
+	if app.composer.input.Value() != "" {
 		t.Fatal("previous activation's load overwrote replacement owner")
 	}
 	app.applyComposerDraft(load().(composerDraftLoadedMsg))
-	if app.Input.Value() != "saved draft" {
+	if app.composer.input.Value() != "saved draft" {
 		t.Fatal("cold load was not retried after returning to the session")
 	}
 	// Leave a newer save queued behind a completed but not UI-acknowledged write.
 	acknowledgements := make(chan tea.Msg, 8)
 	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { acknowledgements <- msg })
 	defer restore()
-	app.Input.SetInput("first edit")
+	app.composer.input.SetInput("first edit")
 	app.persistComposerDraftIfChanged()
 	app.composer.draftWrites.Wait()
-	app.Input.SetInput("latest exact edit")
+	app.composer.input.SetInput("latest exact edit")
 	app.persistComposerDraftIfChanged()
 	app.ActiveSession = second
 	app.hydrateComposerDraftCmd()
 	app.flushComposerDraft()
-	raw, err = app.draftOwner(first).record.load(app.composer.draftClient)
+	raw, err = app.composer.draftOwner(first).record.load(app.composer.draftClient)
 	var snapshot composerDraftSnapshot
 	if err != nil || json.Unmarshal(raw, &snapshot) != nil || snapshot.Text != "latest exact edit" {
 		t.Fatalf("teardown lost inactive queued edit: %s err=%v", raw, err)
@@ -137,7 +137,7 @@ func TestComposerColdLoadAndInactiveFlushRespectLatestDraft(t *testing.T) {
 		app.onComposerDraftSaved(msg.(composerDraftSavedMsg))
 	default:
 	}
-	if len(app.draftOwner(first).inFlight) != 0 || len(app.draftOwner(first).queued) != 0 {
+	if len(app.composer.draftOwner(first).inFlight) != 0 || len(app.composer.draftOwner(first).queued) != 0 {
 		t.Fatal("late acknowledgement restarted a flushed save")
 	}
 }
@@ -145,7 +145,7 @@ func TestComposerColdLoadAndInactiveFlushRespectLatestDraft(t *testing.T) {
 func TestComposerFailedSaveKeepsNewerQueuedSnapshot(t *testing.T) {
 	app := newFullTestApp(t)
 	sess := workspace.NewSession("owner", t.TempDir(), nil, nil)
-	owner := app.draftOwner(sess)
+	owner := app.composer.draftOwner(sess)
 	owner.epoch, owner.inFlight, owner.queued = 1, []byte("old"), []byte("new")
 	app.onComposerDraftSaved(composerDraftSavedMsg{session: sess, epoch: 1, raw: []byte("old"), err: errors.New("disk full")})
 	if string(owner.queued) != "new" {
@@ -161,17 +161,17 @@ func TestComposerSessionSwitchDoesNotConsumeAnotherPendingPaste(t *testing.T) {
 			second := workspace.NewSession("second", t.TempDir(), nil, nil)
 			wsOf(app).SessionsByAgent = map[string]*workspace.Session{"first": first, "second": second}
 			app.AddOrchestrator("first")
-			app.Input.SetInput("old draft ")
+			app.composer.input.SetInput("old draft ")
 			_, old := app.Update(tea.PasteMsg{Content: strings.Repeat("old paste\n", 600)})
 			app.AddOrchestrator("second")
-			app.Input.SetInput("keep this ")
+			app.composer.input.SetInput("keep this ")
 			_, next := app.Update(tea.PasteMsg{Content: strings.Repeat("new paste\n", 600)})
 			if old == nil || next == nil {
 				t.Fatal("fixture did not produce independent pending pastes")
 			}
 			if oldFirst {
 				_, _ = app.Update(old())
-				_, _, event := app.Input.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, false, false)
+				_, _, event := app.composer.input.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, false, false)
 				if _, ok := event.(input.PastePendingEvent); !ok {
 					t.Fatal("stale result consumed the new session's pending paste/send barrier")
 				}
@@ -180,9 +180,9 @@ func TestComposerSessionSwitchDoesNotConsumeAnotherPendingPaste(t *testing.T) {
 				_, _ = app.Update(next())
 				_, _ = app.Update(old())
 			}
-			refs := app.Input.PromptReferences()
-			if len(refs) != 1 || refs[0].SessionID != "second" || !strings.HasPrefix(app.Input.Value(), "keep this ") {
-				t.Fatalf("replacement paste lost its owner: text=%q refs=%+v", app.Input.Value(), refs)
+			refs := app.composer.input.PromptReferences()
+			if len(refs) != 1 || refs[0].SessionID != "second" || !strings.HasPrefix(app.composer.input.Value(), "keep this ") {
+				t.Fatalf("replacement paste lost its owner: text=%q refs=%+v", app.composer.input.Value(), refs)
 			}
 		})
 	}
@@ -194,26 +194,26 @@ func TestPromptHistoryRecallFencesPointerEditsAndColdHydration(t *testing.T) {
 			app := newFullTestApp(t)
 			app.ActiveSession = workspace.NewSession("owner", t.TempDir(), nil, nil)
 			app.hydrateComposerDraftCmd()
-			app.Input.SetInput("original draft")
-			prior := composerDraftLoadedMsg{session: app.ActiveSession, epoch: app.composer.draftEpoch, requestRevision: app.Input.DraftRevision(), text: "old saved draft"}
-			app.draftOwner(app.ActiveSession).loadRevision = prior.requestRevision
+			app.composer.input.SetInput("original draft")
+			prior := composerDraftLoadedMsg{session: app.ActiveSession, epoch: app.composer.draftEpoch, requestRevision: app.composer.input.DraftRevision(), text: "old saved draft"}
+			app.composer.draftOwner(app.ActiveSession).loadRevision = prior.requestRevision
 			entry := prompthistory.Entry{Text: "[notes]", Attachments: []prompthistory.Attachment{{Start: 0, End: 7, Reference: sessiondb.Reference{ID: "notes", Kind: sessiondb.KindPastedText, Label: "[notes]", Content: "exact notes"}}}}
-			cmd := app.recallPrompt(app.Input.RecallPrompt(entry))
+			cmd := app.recallPrompt(app.composer.input.RecallPrompt(entry))
 			result := cmd().(promptHistoryRestoredMsg)
 			switch kind {
 			case "cursor":
-				app.Input.SetCursorFlat(2)
+				app.composer.input.SetCursorFlat(2)
 			case "selection":
-				app.Input.SetSelection(1, 4)
+				app.composer.input.SetSelection(1, 4)
 			case "cold load":
 				app.applyComposerDraft(prior)
 			}
 			app.applyPromptHistory(result)
 			if kind == "cold load" {
-				if len(app.Input.PromptReferences()) != 1 {
+				if len(app.composer.input.PromptReferences()) != 1 {
 					t.Fatal("old disk hydration cancelled the explicit history recall")
 				}
-			} else if app.Input.Value() != "original draft" {
+			} else if app.composer.input.Value() != "original draft" {
 				t.Fatal("late recall overwrote pointer-modified draft")
 			}
 		})
@@ -287,7 +287,7 @@ func TestHistoryRecallToActualProviderRetainsMixedContent(t *testing.T) {
 	_, recall := app.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	runAppCommand(t, app, recall)
 	app.paintShellFrame()
-	if len(app.Input.PromptReferences()) != 2 {
+	if len(app.composer.input.PromptReferences()) != 2 {
 		t.Fatal("history was not recalled through actual Up entry point")
 	}
 	_, edit := app.Update(tea.PasteMsg{Content: " edited"})
@@ -326,7 +326,7 @@ func TestHistoryRecallToActualProviderRetainsMixedContent(t *testing.T) {
 		case event := <-sender.events:
 			_, _ = app.Update(event)
 			if event.Type == "done" {
-				entries := app.Prompts.Entries()
+				entries := app.composer.history.Entries()
 				if len(entries[len(entries)-1].Attachments) != 2 {
 					t.Fatal("accepted resubmission lost attachment history")
 				}

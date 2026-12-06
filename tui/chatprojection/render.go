@@ -9,22 +9,6 @@ import (
 	"crude/tui/ui"
 )
 
-func renderMarkdown(content string, mdRenderer *rendering.MarkdownRenderer) (string, bool) {
-	if mdRenderer == nil {
-		return "", false
-	}
-	content = presentPlan(content, true)
-	if plainMarkdown(content) {
-		return "", false
-	}
-	r, err := mdRenderer.Render(content)
-	if err != nil {
-		return "", false
-	}
-	r = strings.TrimPrefix(r, "\n")
-	return strings.TrimRight(r, "\n"), true
-}
-
 // The completed prefix and unfinished paragraph have different invalidation
 // boundaries. In particular, a cursor blink changes neither. Keep their
 // plain-text mirrors as well as their native rows; keep no history of tails.

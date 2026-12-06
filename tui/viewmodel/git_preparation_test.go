@@ -83,7 +83,7 @@ func (s *heldGitComparison) Stage(ctx context.Context, paths ...string) error {
 func TestGitStageActionDoesNotWaitBehindObsoleteComparison(t *testing.T) {
 	root := newGitRepoFixture(t)
 	app := gitSyncApp(t, root)
-	app.sourceControlTimeout = time.Second
+	app.git.timeout = time.Second
 	service := &heldGitComparison{GitService: app.ws.Git(), started: make(chan struct{}), joined: make(chan struct{})}
 	app.ws = &preparationPort{Workspace: app.ws, service: service}
 	snapshot, err := service.Snapshot(t.Context())
@@ -136,7 +136,7 @@ func TestGitPreparationTimeoutRetryAndCleanTransition(t *testing.T) {
 		}
 		return []gitrepo.ChangeComparison{{Change: changes[0], Comparison: gitrepo.Comparison{Path: change.Path, Before: []byte("old\n"), After: []byte("fresh marker\n"), BeforePresent: true, AfterPresent: true, Fingerprint: "fresh"}}}, nil
 	}}}
-	app.sourceControlTimeout = 20 * time.Millisecond
+	app.git.timeout = 20 * time.Millisecond
 	msg := app.prepareGitChanges()()
 	app.applyGitChangesPrepared(msg.(gitChangesPreparedMsg))
 	app.paintShellFrame()
@@ -178,7 +178,7 @@ func TestComparisonShutdownJoinsQueuedAndRunningWork(t *testing.T) {
 	app := newFullTestApp(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	var runs atomic.Int32
-	command := app.comparisonCommand(cancel, func() tea.Msg { runs.Add(1); <-ctx.Done(); return nil })
+	command := app.comparison.command(cancel, func() tea.Msg { runs.Add(1); <-ctx.Done(); return nil })
 	app.StopAsyncIO()
 	command()
 	if runs.Load() != 1 || len(app.comparison.work) != 0 {

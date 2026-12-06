@@ -35,10 +35,10 @@ type remotePromptHistoryMsg struct {
 // loadRemotePromptHistory is scheduled by Init, never executed in Update.
 func (m *App) loadRemotePromptHistory() tea.Cmd {
 	service, ok := m.ws.(shellport.PromptHistory)
-	if !ok || m.Prompts == nil {
+	if !ok || m.composer.history == nil {
 		return nil
 	}
-	owner, store, generation, historyGeneration := m.ws, m.Prompts, m.workspaces.switchGen.Load(), m.promptHistoryGeneration
+	owner, store, generation, historyGeneration := m.ws, m.composer.history, m.workspaces.switchGen.Load(), m.composer.historyGeneration
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
@@ -63,10 +63,10 @@ func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb
 		return nil, false
 	}
 	text = strings.TrimSpace(text)
-	if text == "" || m.Prompts == nil {
+	if text == "" || m.composer.history == nil {
 		return nil, true
 	}
-	owner, store, generation, historyGeneration := m.ws, m.Prompts, m.workspaces.switchGen.Load(), m.promptHistoryGeneration
+	owner, store, generation, historyGeneration := m.ws, m.composer.history, m.workspaces.switchGen.Load(), m.composer.historyGeneration
 	var attachments []prompthistory.Attachment
 	for _, span := range input.FindRefRanges(text, refs) {
 		for _, ref := range refs {
@@ -90,15 +90,15 @@ func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb
 }
 
 func (m *App) applyRemotePromptHistory(msg remotePromptHistoryMsg) {
-	if msg.owner != m.ws || msg.store != m.Prompts || msg.generation != m.workspaces.switchGen.Load() || msg.historyGeneration != m.promptHistoryGeneration {
+	if msg.owner != m.ws || msg.store != m.composer.history || msg.generation != m.workspaces.switchGen.Load() || msg.historyGeneration != m.composer.historyGeneration {
 		return
 	}
 	if msg.err != nil {
 		m.Feedback.NotifyFailure("Could not update the prompt history", msg.err)
 		return
 	}
-	m.Prompts.InstallReplica(msg.entries)
-	m.syncPromptRecall()
+	m.composer.history.InstallReplica(msg.entries)
+	m.composer.syncPromptRecall()
 	if m.overlayHost != nil && m.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 		m.renderPromptHistory()
 	}
@@ -107,14 +107,14 @@ func (m *App) applyRemotePromptHistory(msg remotePromptHistoryMsg) {
 // forgetPromptReplica removes an acknowledged deletion locally. A response
 // from before the deletion cannot reinstall that prompt in composer recall.
 func (m *App) forgetPromptReplica(match func(prompthistory.Entry) bool) {
-	m.promptHistoryGeneration++
-	if m.Prompts == nil {
+	m.composer.historyGeneration++
+	if m.composer.history == nil {
 		return
 	}
-	entries := m.Prompts.Entries()
+	entries := m.composer.history.Entries()
 	entries = slices.DeleteFunc(entries, match)
-	m.Prompts.InstallReplica(entries)
-	m.syncPromptRecall()
+	m.composer.history.InstallReplica(entries)
+	m.composer.syncPromptRecall()
 	if m.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 		m.renderPromptHistory()
 	}
@@ -137,23 +137,23 @@ type promptHistoryRestoredMsg struct {
 }
 
 func (m *App) recallPrompt(event input.HistoryRecallEvent) tea.Cmd {
-	if !m.Input.HistoryRecallCurrent(event.Generation) {
+	if !m.composer.input.HistoryRecallCurrent(event.Generation) {
 		return nil
 	}
 	if len(event.Entry.Attachments) == 0 {
 		if store := m.RefStore(); store != nil {
-			m.Input.SetReferenceStore(store)
+			m.composer.input.SetReferenceStore(store)
 		} else {
-			m.Input.SetReferenceStore(nil)
+			m.composer.input.SetReferenceStore(nil)
 		}
-		m.Input.FinishHistoryRecall(event.Generation, event.Entry.Text, nil, true)
+		m.composer.input.FinishHistoryRecall(event.Generation, event.Entry.Text, nil, true)
 		m.persistComposerDraftIfChanged()
 		return nil
 	}
-	owner, store, draft := m.ActiveSession, m.RefStore(), m.Input.Value()
-	revision := m.Input.DraftRevision()
+	owner, store, draft := m.ActiveSession, m.RefStore(), m.composer.input.Value()
+	revision := m.composer.input.DraftRevision()
 	if store == nil {
-		m.Input.FinishHistoryRecall(event.Generation, "", nil, false)
+		m.composer.input.FinishHistoryRecall(event.Generation, "", nil, false)
 		m.Feedback.NotifyError("Open an agent session to restore attachments")
 		return nil
 	}
@@ -164,11 +164,11 @@ func (m *App) recallPrompt(event input.HistoryRecallEvent) tea.Cmd {
 }
 
 func (m *App) applyPromptHistory(msg promptHistoryRestoredMsg) {
-	if msg.session != m.ActiveSession || msg.store != m.RefStore() || !m.Input.HistoryRecallCurrent(msg.generation) {
+	if msg.session != m.ActiveSession || msg.store != m.RefStore() || !m.composer.input.HistoryRecallCurrent(msg.generation) {
 		return
 	}
-	if msg.revision != m.Input.DraftRevision() || msg.draft != m.Input.Value() {
-		m.Input.FinishHistoryRecall(msg.generation, "", nil, false)
+	if msg.revision != m.composer.input.DraftRevision() || msg.draft != m.composer.input.Value() {
+		m.composer.input.FinishHistoryRecall(msg.generation, "", nil, false)
 		return
 	}
 	// Recall imports into the session store, which need not yet be the
@@ -176,9 +176,9 @@ func (m *App) applyPromptHistory(msg promptHistoryRestoredMsg) {
 	// the launcher). Bind that same owner before installing its exact IDs.
 	// Otherwise the labels paint as prose and Send drops every attachment.
 	if msg.err == nil {
-		m.Input.SetReferenceStore(msg.store)
+		m.composer.input.SetReferenceStore(msg.store)
 	}
-	if !m.Input.FinishHistoryRecall(msg.generation, msg.text, msg.refIDs, msg.err == nil) {
+	if !m.composer.input.FinishHistoryRecall(msg.generation, msg.text, msg.refIDs, msg.err == nil) {
 		return
 	}
 	if msg.err != nil {
@@ -194,10 +194,10 @@ func (m *App) openPromptHistory() tea.Cmd {
 }
 
 func (m *App) renderPromptHistory() {
-	if m.overlayHost == nil || m.Prompts == nil {
+	if m.overlayHost == nil || m.composer.history == nil {
 		return
 	}
-	entries := m.Prompts.Entries()
+	entries := m.composer.history.Entries()
 	items := make([]statusoverview.Item, 0, len(entries))
 	for _, entry := range slices.Backward(entries) {
 
