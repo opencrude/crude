@@ -232,6 +232,7 @@ type Agent struct {
 	contextBaseline      contextMeter
 
 	fileMu              sync.Map
+	reviewBlocks        reviewBlocks
 	reportPublished     bool
 	preserveReportState bool
 	guidance            *projectGuidance

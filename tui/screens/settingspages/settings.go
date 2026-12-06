@@ -1620,7 +1620,7 @@ func (m *Model) buildAutoReviewerForm() *ui.FormModel {
 
 func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.FieldState {
 	auto := settings.Normalized()
-	askDeny := []ui.FormOption{{ID: "ask", Label: "Ask me"}, {ID: "deny", Label: "Deny"}}
+	agentOrAsk := []ui.FormOption{{ID: "deny", Label: "Tell the agent"}, {ID: "ask", Label: "Ask me"}}
 	thinking := ui.SegmentedFieldState(fieldAutoPermThinking, "Thinking effort", []ui.FormOption{
 		{ID: "low", Label: "Low"}, {ID: "medium", Label: "Medium"}, {ID: "high", Label: "High"}, {ID: "max", Label: "Maximum"},
 	}, auto.ThinkingEffort, "Low uses fewer tokens. Unsupported thinking levels fail.")
@@ -1631,7 +1631,7 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 		{ID: setting.AutoPermissionFormatPrompt, Label: "Prompt only"},
 	}, auto.ResponseFormat, "Auto may retry with prompt-only output; explicit formats must be supported.")
 	retries := autoPermissionIntField(fieldAutoPermRetries, "Retries", auto.MaxAttempts-1, 0, 5,
-		"Retry technical failures, not valid allow, deny or ask decisions.")
+		"Retry technical failures, not valid decisions.")
 	retries.Unit = "max"
 	growth := ui.SegmentedFieldState(fieldAutoPermGrowth, "Grow budget on retry", []ui.FormOption{
 		{ID: setting.AutoPermissionGrowthFixed, Label: "Fixed"},
@@ -1644,8 +1644,8 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 	confidence := autoPermissionIntField(fieldAutoPermConfidence, "Min. confidence", auto.MinAllowConfidence, 1, 100,
 		"Below this confidence, Crude uses the When unsure setting.")
 	confidence.Unit, confidence.Numeric = "%", true
-	unresolved := ui.SegmentedFieldState(fieldAutoPermUnresolved, "When unsure", askDeny, auto.UnresolvedMode,
-		"Ask me pauses. Deny rejects uncertainty or exhausted review without approving.")
+	unresolved := ui.SegmentedFieldState(fieldAutoPermUnresolved, "When unsure", agentOrAsk, auto.UnresolvedMode,
+		"Also used when a review fails. Neither choice runs the action.")
 	timeout := autoPermissionIntField(fieldAutoPermTimeout, "Timeout per attempt", auto.TimeoutSeconds, 1, 120,
 		"Each attempt has this deadline. A fully exhausted review never approves.")
 	timeout.Unit = "seconds"
@@ -1658,8 +1658,8 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 	return []*ui.FieldState{
 		ui.SeparatorFieldState("auto-permission-section-outcomes", "Review outcomes"),
 		confidence,
-		ui.SegmentedFieldState(fieldAutoPermDenyMode, "When it denies", askDeny, auto.DenyMode,
-			"Ask you, or deny the call. It never makes a permanent grant."),
+		ui.SegmentedFieldState(fieldAutoPermDenyMode, "When it blocks", agentOrAsk, auto.DenyMode,
+			"After 3 blocks in a row, you decide. Never a permanent grant."),
 		unresolved,
 		thinking,
 		format,

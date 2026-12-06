@@ -343,6 +343,8 @@ func (c *agentCatalog) parentKind() string {
 		return parentErrandSaved
 	case c.roleIndex == catMain:
 		return parentNone
+	case c.roleIndex == catErrand:
+		return parentMainErrand
 	}
 	return parentMain
 }
