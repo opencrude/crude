@@ -227,7 +227,7 @@ func TestCommandAdmissionCallbackWaitsForOriginalEnqueue(t *testing.T) {
 	defer c.Close()
 	request := coreprotocol.Request{ID: "held", Owner: c.Owner, Method: coreprotocol.CoreStatusMethod, Payload: emptyPayload}
 	held := &command{request: request, enqueued: make(chan struct{}), done: make(chan struct{})}
-	c.commands = map[string]*command{commandKey(request): held}
+	c.retainLocked(held)
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	var callbacks atomic.Int32

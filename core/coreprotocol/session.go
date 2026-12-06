@@ -102,12 +102,13 @@ func CommandRetainsResult(method string) bool {
 // ReleaseCommandsMax bounds one release request.
 const ReleaseCommandsMax = 256
 
-// SessionRetainedCommands and SessionRetainedCommandBytes are the core's
+// The retained-command limits are the core's
 // per-session capacity for commands whose results it retains. A client keeps
 // its own unreleased commands within this window, so a burst over a slow link
 // waits for a slot instead of being refused as busy.
 const (
 	SessionRetainedCommands     = 16
+	SessionRetainedPrompts      = 128
 	SessionRetainedCommandBytes = 128 << 20
 )
 

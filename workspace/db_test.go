@@ -1,11 +1,13 @@
 package workspace
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/types/statuscenter"
@@ -24,6 +26,35 @@ func openTestWorkspaceDB(t *testing.T) *DB {
 	}
 	t.Cleanup(func() { _ = wdb.Close() })
 	return wdb
+}
+
+func TestCollaborationReadDoesNotWaitForWorkspaceWriter(t *testing.T) {
+	db := openTestWorkspaceDB(t)
+	store, err := db.AttachCollaboration("workspace", filepath.Join(db.Dir, "locks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	agent, err := store.RegisterAgent(t.Context(), collaboration.AgentRegistration{
+		ID: "agent", Name: "Agent", SessionID: "session", Category: "crafter", OwnerInstance: "instance",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.DB.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`UPDATE collaboration_state SET last_sequence=last_sequence WHERE singleton=1`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	got, err := store.Agent(ctx, agent.ID)
+	if err != nil || got.RuntimeEpoch != agent.RuntimeEpoch {
+		t.Fatalf("read waited for the writer or lost the committed owner: epoch=%d err=%v", got.RuntimeEpoch, err)
+	}
 }
 
 // openTestSessionDB creates a session DB in a temp dir, seeds a single

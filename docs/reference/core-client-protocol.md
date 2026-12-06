@@ -412,7 +412,7 @@ IPC is uncompressed. There is no timer-delayed compression batch.
 | Byte-stream mux data frame | 16 KiB maximum |
 | Mux stream receive credit | 256 KiB per stream; 256 admission slots per direction |
 | Actor mailbox | 128 commands, 1024 agent events, 256 service events |
-| Retained command results | 16 awaited commands; 128 MiB aggregate request preimages; the SDK keeps its unreleased commands within this window, so a burst waits instead of failing as busy; capacity never evicts an awaited result |
+| Retained command results | 16 general commands and 128 prompts awaiting results; 128 MiB aggregate request preimages; the SDK keeps its unreleased commands within this window, so a burst waits instead of failing as busy; capacity never evicts an awaited result |
 | Ordered topic journal | 256 entries / 8 MiB, with explicit snapshot reset on an evicted gap |
 | Bulk chunk | 256 KiB, ordered offsets and whole-transfer digest verification; two-minute transfer lifetime |
 | Private clipboard inbox | 16 outstanding offers / 1 MiB accounted bytes; explicit local refusal on overflow |
@@ -745,6 +745,13 @@ epoch; queued input has no context revision until dequeued; a fresh turn has its
 exact generation/context receipt. All consume only the submitting shell's
 unchanged draft. Unknown storage/transport results never fall through to another
 send, and explicitly stopped/unfinished work is never silently resumed.
+
+The wire retains up to 128 awaited prompts separately from its 16 general
+commands. Both share the request byte limit and the same cancellation, result
+acknowledgment and receipt rules. A workspace actor admits up to 128 prompt
+jobs separately from its 16 general jobs. This lets prompts to different
+sessions start even while the general lane is full. Session lifecycle work
+remains serialized.
 
 Manual compaction has an operation identity independent of the last model-turn
 generation. `agent.cancel` carries that exact operation ID when present, rejecting

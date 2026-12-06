@@ -1,7 +1,6 @@
 package session
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -55,7 +54,10 @@ func reconcileInterruptedTools(messages []provider.ChatMessage, evidence ...prov
 // Restore the durable accepted tail to the ordinary transcript before exposing
 // a resumed session. Existing snapshots retain their identity and timestamps.
 // The recovery envelope is current-format state, not a legacy fallback reader.
-func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckpoint) error {
+//
+// transcript holds the stored rows read with sessiondb.TranscriptColumns.
+// Resume passes the rows it already read; without them they are read here.
+func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckpoint, transcript []sessiondb.TranscriptRow) error {
 	s.msgsMu.Lock()
 	defer s.msgsMu.Unlock()
 	current, found, err := sessiondb.LoadContextState(s.db, s.sessionID, s.sessionID)
@@ -70,41 +72,28 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 	}
 	// Reuse exact stored row metadata. Verify both the immutable identity
 	// and the messages table's projection before publishing.
-	rows, err := s.db.Query(`SELECT internal_id,turn_number,created_at,COALESCE(agent_id,''),display_meta FROM messages ORDER BY sequence_num`)
+	if transcript == nil {
+		if transcript, err = sessiondb.LoadTranscript(s.db, s.sessionID, sessiondb.TranscriptColumns); err != nil {
+			return err
+		}
+	}
+	ids, entries, err := sessiondb.TranscriptEntries(transcript)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	stored := make(map[string]sessiondb.ContextMessageDelta)
-	positions := make(map[string]int)
-	var transcriptIDs []string
-	for rows.Next() {
-		var id string
-		var delta sessiondb.ContextMessageDelta
-		var meta sql.NullString
-		if err := rows.Scan(&id, &delta.Turn, &delta.CreatedAt, &delta.AgentID, &meta); err != nil {
-			return err
-		}
+	stored := make(map[string]sessiondb.ContextMessageDelta, len(ids))
+	positions := make(map[string]int, len(ids))
+	transcriptIDs := make([]string, 0, len(ids))
+	for i, id := range ids {
 		if id == "" {
 			return fmt.Errorf("recovery transcript has no immutable message identity")
 		}
 		if _, duplicate := stored[id]; duplicate {
 			return &sessiondb.ContextMessageConflictError{InternalID: id, Location: "duplicate recovery transcript"}
 		}
-		if meta.Valid && meta.String != "" {
-			if err := json.Unmarshal([]byte(meta.String), &delta.Meta); err != nil {
-				return err
-			}
-		}
-		stored[id] = delta
+		stored[id] = entries[i]
 		positions[id] = len(transcriptIDs)
 		transcriptIDs = append(transcriptIDs, id)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
 	}
 	identities, err := sessiondb.LoadMessageIdentities(s.db, s.sessionID, s.sessionID)
 	if err != nil {
@@ -274,7 +263,7 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 			anonymousIDs[string(encoded)] = ids[1:]
 		}
 	}
-	if err := sessiondb.VerifyTranscriptMessages(s.db, verified); err != nil {
+	if err := sessiondb.VerifyTranscriptRows(transcript, verified); err != nil {
 		return err
 	}
 	// The transcript in memory has the form a reload gives it: the immutable

@@ -37,10 +37,10 @@ type sessionState struct {
 	commandMu    sync.Mutex
 	commands     map[string]*command
 	commandBytes int
-	// abandonedCommands counts retained in-flight commands that no caller
-	// awaits. They hold no result and are dropped on completion, so they do not
-	// occupy result capacity; their request preimages still count in bytes.
-	abandonedCommands int
+	// Only awaited results hold a slot. Abandoned operations retain their
+	// request preimages until completion and still count toward commandBytes.
+	awaitedCommands int
+	awaitedPrompts  int
 
 	topicMu                 sync.Mutex
 	topicCancel             map[string]context.CancelFunc
@@ -201,9 +201,8 @@ type command struct {
 	abandoned bool
 }
 
-// Unacknowledged results are never evicted to admit another command. At most
-// sixteen results (each bounded by MaxMessage) and 128 MiB of request preimages
-// survive a carrier. Retention exists only so a client can re-attach a call it
+// Unacknowledged results are never evicted to admit another command. Bounded
+// result lanes and 128 MiB of request preimages survive a carrier. Retention exists only so a client can re-attach a call it
 // still awaits: the final ACK, the client's explicit release request, or
 // session expiry releases it. A stream failure alone never proves abandonment. Durable
 // receipts separately protect journaled mutations across process crashes and
@@ -217,6 +216,14 @@ var errCommandCapacity = errors.New("unacknowledged command capacity exceeded")
 // request identity (resolving a control, then executing it).
 func commandKey(request coreprotocol.Request) string { return request.Method + "\x00" + request.ID }
 
+// commandSlots returns the count and limit for the method. Callers hold commandMu.
+func (c *Connection) commandSlots(method string) (*int, int) {
+	if method == coreprotocol.SubmitInput {
+		return &c.awaitedPrompts, coreprotocol.SessionRetainedPrompts
+	}
+	return &c.awaitedCommands, sessionCommandLimit
+}
+
 // admit returns the in-flight command for request, starting it if new.
 func (c *Connection) admit(ctx context.Context, request coreprotocol.Request, onAdmitted ...func()) (*command, error) {
 	notify := func() {
@@ -225,14 +232,19 @@ func (c *Connection) admit(ctx context.Context, request coreprotocol.Request, on
 		}
 	}
 	c.commandMu.Lock()
+	slots, limit := c.commandSlots(request.Method)
 	if existing := c.commands[commandKey(request)]; existing != nil {
 		if existing.request.Method != request.Method || existing.request.WorkspaceID != request.WorkspaceID || !bytes.Equal(existing.request.Payload, request.Payload) {
 			c.commandMu.Unlock()
 			return nil, errors.New("request identity reused with different content")
 		}
 		if existing.abandoned { // a caller awaits this result again
+			if *slots >= limit {
+				c.commandMu.Unlock()
+				return nil, errCommandCapacity
+			}
 			existing.abandoned = false
-			c.abandonedCommands--
+			(*slots)++
 		}
 		c.commandMu.Unlock()
 		// An exact reattachment can find the retained entry before its initial
@@ -245,16 +257,12 @@ func (c *Connection) admit(ctx context.Context, request coreprotocol.Request, on
 		notify()
 		return existing, nil
 	}
-	if len(c.commands)-c.abandonedCommands >= sessionCommandLimit || c.commandBytes+len(request.Payload) > sessionCommandBytes {
+	if *slots >= limit || c.commandBytes+len(request.Payload) > sessionCommandBytes {
 		c.commandMu.Unlock()
 		return nil, errCommandCapacity
 	}
 	cmd := &command{request: request, admitted: time.Now(), enqueued: make(chan struct{}), done: make(chan struct{}), progress: make(chan string, 1)}
-	if c.commands == nil {
-		c.commands = make(map[string]*command)
-	}
-	c.commands[commandKey(request)] = cmd
-	c.commandBytes += len(request.Payload)
+	c.retainLocked(cmd)
 	c.commandMu.Unlock()
 	// Carrier replacement abandons only the waiter, not the admitted operation.
 	finished := c.runtime.watchCommand(request, cmd.admitted)
@@ -279,6 +287,17 @@ func (c *Connection) admit(ctx context.Context, request coreprotocol.Request, on
 	return cmd, nil
 }
 
+// retainLocked installs a newly admitted command and charges its capacity.
+func (c *Connection) retainLocked(cmd *command) {
+	if c.commands == nil {
+		c.commands = make(map[string]*command)
+	}
+	c.commands[commandKey(cmd.request)] = cmd
+	c.commandBytes += len(cmd.request.Payload)
+	slots, _ := c.commandSlots(cmd.request.Method)
+	(*slots)++
+}
+
 // release forgets a command whose result the client no longer awaits: at once
 // when it completed, otherwise when it completes. It never cancels the work.
 func (c *Connection) release(cmd *command) {
@@ -289,7 +308,8 @@ func (c *Connection) release(cmd *command) {
 	}
 	if !cmd.abandoned {
 		cmd.abandoned = true
-		c.abandonedCommands++
+		slots, _ := c.commandSlots(cmd.request.Method)
+		(*slots)--
 	}
 	select {
 	case <-cmd.done:
@@ -323,8 +343,9 @@ func (c *Connection) forgetLocked(cmd *command) {
 	if key := commandKey(cmd.request); c.commands[key] == cmd {
 		delete(c.commands, key)
 		c.commandBytes -= len(cmd.request.Payload)
-		if cmd.abandoned {
-			c.abandonedCommands--
+		if !cmd.abandoned {
+			slots, _ := c.commandSlots(cmd.request.Method)
+			(*slots)--
 		}
 	}
 }

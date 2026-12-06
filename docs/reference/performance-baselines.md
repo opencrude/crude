@@ -157,6 +157,50 @@ benchmarks do not establish that incident's cause. Native Git status on the
 10,330-file checkout measured 49–61 ms and warm snapshots 52–53 ms with the
 installed Git settings; the historical 4.2 s outlier remains unattributed.
 
+## Opening a long session and sending at once (2026-12-06)
+
+Measured on Windows with copies of one real session: 855 MB, about 14,500
+transcript messages. The Windows capture script drives the installed shell
+and records Enter. A loopback OpenAI-compatible provider records the first
+arrival of each request's headers, before reading its body.
+
+| Stage | Before | After |
+|---|---:|---:|
+| Open, settled (session RPC) | 1,396 ms | below the 1 s stall mark |
+| Open, unfinished (session RPC) | 4,386 ms | 2,335–2,562 ms |
+| First prompt after settled open, Enter to upload | 544 ms | 149–150 ms |
+| First prompt after unfinished open, Enter to upload | 264 ms | 234–263 ms |
+| Later prompts, Enter to upload | 71–89 ms | 65–89 ms |
+
+Across three prompts on each copy, the retained wire prefix was byte-for-byte
+identical. The full request bodies matched after masking only the new turns'
+run IDs and timestamps. This checks the OpenAI-compatible chat wire, not a
+hosted provider's cache counters.
+
+`TestManyAgentsAcceptEveryPromptAtOnce` submits to 100 sessions in one
+workspace over a single live core connection. A local provider holds every
+response until all requests arrive. No submit was refused; p50 was 384 ms,
+p95 was 580 ms and the last request arrived at 602 ms. These are command
+burst to provider receipt timings, not key-to-paint or provider response time.
+
+Resume reads transcript rows once per open in sequence order. For settled
+sessions, the same read supplies the immutable provider identity in place
+of the columns it replaces. Unfinished runs still verify the archive against
+both stored transcript rows and immutable identities. Memory-mapped reads
+reduce Windows SQLite page-read overhead without changing durability.
+A settled root warms its own recovery-archive list on a read-only connection
+in bounded chunks. Close cancels and joins that work before discarding cached
+lists. The actor and wire now bound prompt admission independently of other
+jobs. Collaboration reads share a read-only pool; writes remain isolated.
+
+Three native Windows samples of `BenchmarkResumeWithUnfinishedRun` allocated
+69.3 MB and about 166,000 objects per reopen. No allocation ceiling changed.
+
+Opening the large transcript still performs work proportional to its size.
+The shell's initial projection took 110–119 ms in these captures and still
+raised an Update stall. An unfinished run still decodes and verifies the
+archive on the open path. No thresholds changed.
+
 ## Reviving an interrupted run (2026-12-06)
 
 On Windows, a copy of a 645 MB session with 13,215 transcript messages and

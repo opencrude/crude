@@ -56,24 +56,48 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		return nil, fmt.Errorf("resume: interrupt running compactions: %w", err)
 	}
 
-	// One ordered read supplies messages, turns and display metadata. Dense
-	// sessions previously paid a second complete decode of every row here.
-	msgsWithMeta, err := sessiondb.LoadMessagesWithMeta(db)
+	// One ordered read of the transcript supplies messages, turns and
+	// display metadata. An unfinished incident that holds the root context
+	// rebuilds the transcript from its archive, which is checked against the
+	// stored rows: then the rows are read for that check and not decoded as
+	// messages first.
+	openRecoveries, err := sessiondb.LoadOpenRecoveryCheckpoints(db, meta.ID)
 	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("resume: load messages with meta: %w", err)
+		return nil, fmt.Errorf("restore recoveries: %w", err)
 	}
-	if err := sessiondb.HydrateMessageIdentities(db, meta.ID, msgsWithMeta); err != nil {
+	read := sessiondb.TranscriptMessages
+	if slices.ContainsFunc(openRecoveries, func(checkpoint sessiondb.RecoveryCheckpoint) bool { return checkpoint.ContextOwnerID == meta.ID }) {
+		read = sessiondb.TranscriptColumns
+	}
+	transcript, err := sessiondb.LoadTranscript(db, meta.ID, read)
+	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("resume: load message identities: %w", err)
+		return nil, fmt.Errorf("resume: %w", err)
+	}
+	maxTurn := 0
+	var firstAcceptedAt map[string]int64
+	for i := range transcript {
+		row := &transcript[i]
+		maxTurn = max(maxTurn, row.TurnNumber)
+		if row.FirstAcceptedAt != 0 && row.FirstAcceptedAt < row.CreatedAt && (row.Role == "assistant" || row.Role == "tool") {
+			if firstAcceptedAt == nil {
+				firstAcceptedAt = make(map[string]int64)
+			}
+			firstAcceptedAt[row.InternalID.String] = row.FirstAcceptedAt
+		}
+	}
+	var msgsWithMeta []sessiondb.MessageWithMeta
+	if read == sessiondb.TranscriptMessages {
+		if msgsWithMeta, err = sessiondb.HydrateTranscript(transcript); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("resume: %w", err)
+		}
+		transcript = nil
 	}
 
 	var msgs []provider.ChatMessage
 	var msgTurns []int
-	maxTurn := 0
-	for _, mm := range msgsWithMeta {
-		maxTurn = max(maxTurn, mm.Turn)
-	}
 
 	lg, err := logger.New(logger.Options{
 		HomeDir:        homeDir,
@@ -171,7 +195,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 
 	var displayMetas []sessiondb.DisplayMeta
 	var createdAts []int64
-	var firstAcceptedAt map[string]int64
 	if len(msgsWithMeta) > 0 {
 		cleanMsgs := make([]provider.ChatMessage, 0, len(msgsWithMeta))
 		cleanTurns := make([]int, 0, len(msgsWithMeta))
@@ -180,12 +203,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 			cleanTurns = append(cleanTurns, mm.Turn)
 			displayMetas = append(displayMetas, mm.Meta)
 			createdAts = append(createdAts, mm.CreatedAt)
-			if mm.FirstAcceptedAt != 0 && mm.FirstAcceptedAt < mm.CreatedAt && (mm.Msg.Role == "assistant" || mm.Msg.Role == "tool") {
-				if firstAcceptedAt == nil {
-					firstAcceptedAt = make(map[string]int64)
-				}
-				firstAcceptedAt[mm.Msg.InternalID] = mm.FirstAcceptedAt
-			}
 		}
 		msgs, msgTurns = cleanMsgs, cleanTurns
 	}
@@ -267,17 +284,13 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		contextReason:        contextReason,
 	}
 	asyncMgr.SetShell(sess.agentShell)
-	openRecoveries, err := sessiondb.LoadOpenRecoveryCheckpoints(db, meta.ID)
-	if err != nil {
-		_ = lg.Close()
-		_ = db.Close()
-		return nil, fmt.Errorf("restore recoveries: %w", err)
-	}
 	for _, checkpoint := range openRecoveries {
 		if checkpoint.ContextOwnerID == meta.ID {
 			checkpoint.Archive = reconcileInterruptedTools(checkpoint.Archive, checkpoint.InFlightTools...)
 			checkpoint.ActiveContext = reconcileInterruptedTools(checkpoint.ActiveContext, checkpoint.InFlightTools...)
-			if err := sess.restoreRecoveryTranscript(&checkpoint); err != nil {
+			err := sess.restoreRecoveryTranscript(&checkpoint, transcript)
+			transcript = nil // a later restore reads the rows this one changed
+			if err != nil {
 				_ = lg.Close()
 				_ = db.Close()
 				return nil, fmt.Errorf("restore accepted recovery transcript: %w", err)

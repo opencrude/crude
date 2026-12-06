@@ -3,6 +3,7 @@ package sessiondb
 import (
 	"bytes"
 	"container/list"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -561,8 +562,16 @@ func (c *byteLRU[K, V]) get(key K) (V, bool) {
 }
 
 func (c *byteLRU[K, V]) put(key K, value V, size int) {
+	c.putIf(key, value, size, nil)
+}
+
+// putIf stores value unless keep reports that the present value must stay.
+func (c *byteLRU[K, V]) putIf(key K, value V, size int, keep func(present V) bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if element, ok := c.items[key]; ok && keep != nil && keep(element.Value.(*byteLRUItem[K, V]).value) {
+		return
+	}
 	if element, ok := c.items[key]; ok {
 		c.size -= element.Value.(*byteLRUItem[K, V]).size
 		c.order.Remove(element)
@@ -579,5 +588,125 @@ func (c *byteLRU[K, V]) put(key K, value V, size int) {
 		c.order.Remove(oldest)
 		delete(c.items, item.key)
 		c.size -= item.size
+	}
+}
+
+// drop removes every value whose key matches.
+func (c *byteLRU[K, V]) drop(match func(K) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, element := range c.items {
+		if match(key) {
+			c.size -= element.Value.(*byteLRUItem[K, V]).size
+			c.order.Remove(element)
+			delete(c.items, key)
+		}
+	}
+}
+
+// ForgetDatabase drops what the caches remember about db. Call it when db
+// closes: remembered lists share their messages with the session that wrote
+// them, and would keep a closed session's history in memory.
+func ForgetDatabase(db *sql.DB) {
+	contextCache.drop(func(key contextCacheKey) bool { return key.db == db })
+	recoveryLists.drop(func(key recoveryListKey) bool { return key.db == db })
+}
+
+// PrimeRecoveryArchive learns what the newest recovery archive list of db
+// stores, so the first checkpoint after a resume extends it. Without it, that
+// checkpoint encoded the whole history and compared it with every stored row
+// while the user's first prompt waited: about 400 ms on a session of 14,000
+// messages. messages are the messages the next archive starts from. Stored
+// rows that encode the same share their values; rows after the first
+// difference are decoded. path is db's file: the rows are read over a
+// read-only connection, so the session's own writes never wait for this.
+// Run it only while the agent has no unfinished incident, whose own list
+// resume has already read. A list a checkpoint changed meanwhile is never
+// replaced by this older knowledge.
+func PrimeRecoveryArchive(ctx context.Context, db *sql.DB, path, agentID string, messages []provider.ChatMessage) error {
+	reader, err := OpenReader(path, 1)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	tx, err := reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var target recoveryListTarget
+	err = tx.QueryRowContext(ctx, `SELECT list_id,version FROM agent_message_lists WHERE agent_id=? AND field=? ORDER BY list_id DESC LIMIT 1`, agentID, recoveryArchiveField).Scan(&target.listID, &target.version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	key := recoveryListKey{db, target.listID}
+	if present, ok := recoveryLists.get(key); ok && present.version >= target.version {
+		return nil
+	}
+	list, err := readPrimedArchive(ctx, tx, target.listID, messages)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err // the session is closing; its caches are being forgotten
+	}
+	entry := recoveryListEntry{version: target.version, list: storedList{messages: list}}
+	recoveryLists.putIf(key, entry, approxMessagesBytes(list), func(present recoveryListEntry) bool {
+		return present.version >= target.version
+	})
+	return nil
+}
+
+// readPrimedArchive verifies shared prefix bytes in bounded chunks. It avoids
+// holding two encodings of the entire archive while the user starts a turn.
+func readPrimedArchive(ctx context.Context, tx *sql.Tx, listID int64, messages []provider.ChatMessage) ([]provider.ChatMessage, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT message_json FROM agent_message_list_rows WHERE list_id=? ORDER BY position`, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	const chunkSize = decodeParallelMinRows * 2
+	chunk := make([][]byte, 0, chunkSize)
+	list := make([]provider.ChatMessage, 0, len(messages))
+	matching := true
+	for {
+		for len(chunk) < chunkSize && rows.Next() {
+			var raw []byte
+			if err := rows.Scan(&raw); err != nil {
+				return nil, err
+			}
+			chunk = append(chunk, raw)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(chunk) == 0 {
+			return list, rows.Err()
+		}
+		keep := 0
+		if matching {
+			start := len(list)
+			encoded, err := encodeMessages(messages[start:min(start+len(chunk), len(messages))])
+			if err != nil {
+				return nil, err
+			}
+			for keep < len(encoded) && bytes.Equal(encoded[keep], chunk[keep]) {
+				keep++
+			}
+			list = append(list, messages[start:start+keep]...)
+			matching = keep == len(chunk)
+		}
+		if keep != len(chunk) {
+			rest, err := decodeMessageList(emptyListBase, chunk[keep:])
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, rest.messages...)
+		}
+		clear(chunk)
+		chunk = chunk[:0]
 	}
 }

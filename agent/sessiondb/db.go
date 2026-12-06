@@ -463,12 +463,39 @@ func Open(dbPath string) (*sql.DB, error) {
 	// Waiting must be enabled before WAL takes its initial schema lock.
 	// The argument is a filesystem path, never an unescaped SQLite URI. Literal
 	// delimiters in a profile/session name cannot become connection options.
-	dsn := fileuri.SQLiteDSN(abs, "_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=journal_mode(WAL)")
+	dsn := fileuri.SQLiteDSN(abs, "_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=journal_mode(WAL)&"+mmapPragma)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: open: %w", err)
 	}
 	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+// mmapPragma lets SQLite read the database file through a memory map. A long
+// session's transcript is hundreds of megabytes in overflow page chains; read
+// one 4 KiB page per system call, opening it spent more time in the kernel
+// than in decoding. Writes still go through the file and the WAL. SQLite
+// limits the map to its own maximum (2 GiB in this build).
+const mmapPragma = "_pragma=mmap_size(2147483648)"
+
+// OpenReader opens a pool of read-only connections to a database that Open
+// already created in WAL mode. Open allows one connection, so every read
+// waited behind every write and every other read. In WAL mode readers never
+// block the writer or each other: a read sees the last commit before it began.
+// The pool never writes; query_only refuses a write if one reaches it.
+func OpenReader(dbPath string, connections int) (*sql.DB, error) {
+	abs, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("sessiondb: resolve path: %w", err)
+	}
+	dsn := fileuri.SQLiteDSN(abs, "mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)&"+mmapPragma)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("sessiondb: open reader: %w", err)
+	}
+	db.SetMaxOpenConns(max(1, connections))
+	db.SetMaxIdleConns(max(1, connections))
 	return db, nil
 }
 

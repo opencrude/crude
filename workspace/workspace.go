@@ -333,8 +333,8 @@ func NewWorkspace(
 	var collaborationStore *collaboration.Store
 	var collaborationErr error
 	if wsDB != nil {
-		collaborationStore, collaborationErr = collaboration.Attach(
-			wsDB.DB, projectstore.CanonicalPath(rootPath), filepath.Join(wsDir, "collaboration-locks"),
+		collaborationStore, collaborationErr = wsDB.AttachCollaboration(
+			projectstore.CanonicalPath(rootPath), filepath.Join(wsDir, "collaboration-locks"),
 		)
 		if collaborationErr != nil {
 			lg.Warn("WORKSPACE", "collaboration_open_failed", "error", collaborationErr.Error())
@@ -409,8 +409,8 @@ func (w *Workspace) ensureWorkspacePersistence() error {
 		if w.Collaboration != nil {
 			return nil
 		}
-		store, err := collaboration.Attach(
-			w.WorkspaceDB.DB, projectstore.CanonicalPath(w.RootPath), filepath.Join(w.WorkspaceDir, "collaboration-locks"),
+		store, err := w.WorkspaceDB.AttachCollaboration(
+			projectstore.CanonicalPath(w.RootPath), filepath.Join(w.WorkspaceDir, "collaboration-locks"),
 		)
 		if err != nil {
 			w.collaborationErr = err
@@ -434,8 +434,8 @@ func (w *Workspace) ensureWorkspacePersistence() error {
 	w.WorkspaceDB = db
 	w.workspaceDBErr = nil
 	w.errandSessionID = db.Setting(workspaceErrandSessionKey)
-	collaborationStore, collaborationErr := collaboration.Attach(
-		db.DB, projectstore.CanonicalPath(w.RootPath), filepath.Join(w.WorkspaceDir, "collaboration-locks"),
+	collaborationStore, collaborationErr := db.AttachCollaboration(
+		projectstore.CanonicalPath(w.RootPath), filepath.Join(w.WorkspaceDir, "collaboration-locks"),
 	)
 	if collaborationErr != nil {
 		_ = db.Close()
@@ -733,8 +733,8 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 		}
 		return fmt.Errorf("switch project: prepare workspace database for %q: %w", abs, err)
 	}
-	collaborationStore, err := collaboration.Attach(
-		wsDB.DB, projectstore.CanonicalPath(abs), filepath.Join(wsDir, "collaboration-locks"),
+	collaborationStore, err := wsDB.AttachCollaboration(
+		projectstore.CanonicalPath(abs), filepath.Join(wsDir, "collaboration-locks"),
 	)
 	if err != nil {
 		_ = wsDB.Close()

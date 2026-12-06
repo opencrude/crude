@@ -97,6 +97,7 @@ type runtimeDiagnosticSummary struct {
 	Workspaces            int       `json:"retained_workspaces"`
 	Opening               int       `json:"opening_workspaces"`
 	CommandLimit          int       `json:"commands_per_client"`
+	PromptLimit           int       `json:"prompts_per_client"`
 	CommandBytes          int       `json:"command_preimage_bytes_per_client"`
 	TopicLimit            int       `json:"observed_topics_per_client"`
 }
@@ -115,6 +116,8 @@ type clientDiagnostic struct {
 	AwaitingFinalACK         int                `json:"awaiting_final_ack"`
 	CommandBytes             int                `json:"command_preimage_bytes"`
 	CommandCapacity          int                `json:"command_capacity"`
+	PromptCapacity           int                `json:"prompt_capacity"`
+	AwaitedPrompts           int                `json:"prompts_awaited"`
 	CommandByteCapacity      int                `json:"command_byte_capacity"`
 	OldestCommandAgeMS       int64              `json:"oldest_command_age_ms"`
 	ControlOutstanding       int                `json:"control_outstanding"`
@@ -132,7 +135,7 @@ type clientDiagnostic struct {
 }
 
 func (c *Connection) diagnosticClient(workspaceID string) clientDiagnostic {
-	v := clientDiagnostic{Owner: c.Owner, CommandCapacity: sessionCommandLimit, CommandByteCapacity: sessionCommandBytes, ControlCapacity: coreprotocol.ControlMaxOutstanding, ControlByteCapacity: coreprotocol.ControlMaxQueuedBytes, MutationReceiptCapacity: controlReceiptLimit, PrivateCapacity: coreprotocol.SessionPrivateMaxOutstanding, PrivateByteCapacity: coreprotocol.SessionPrivateMaxBytes}
+	v := clientDiagnostic{Owner: c.Owner, CommandCapacity: sessionCommandLimit, PromptCapacity: coreprotocol.SessionRetainedPrompts, CommandByteCapacity: sessionCommandBytes, ControlCapacity: coreprotocol.ControlMaxOutstanding, ControlByteCapacity: coreprotocol.ControlMaxQueuedBytes, MutationReceiptCapacity: controlReceiptLimit, PrivateCapacity: coreprotocol.SessionPrivateMaxOutstanding, PrivateByteCapacity: coreprotocol.SessionPrivateMaxBytes}
 	c.carrierMu.Lock()
 	v.CarrierPresent, v.GraceDeadline, v.Closing = c.carrier != nil, c.graceDeadline, c.closing
 	if c.carrier != nil {
@@ -150,7 +153,7 @@ func (c *Connection) diagnosticClient(workspaceID string) clientDiagnostic {
 	}
 	c.mu.Unlock()
 	c.commandMu.Lock()
-	v.Commands, v.CommandBytes = len(c.commands), c.commandBytes
+	v.Commands, v.CommandBytes, v.AwaitedPrompts = len(c.commands), c.commandBytes, c.awaitedPrompts
 	for _, cmd := range c.commands {
 		select {
 		case <-cmd.done:
@@ -240,7 +243,7 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 		raw, _ := json.Marshal(value)
 		result.Records = append(result.Records, inspect.Record{Kind: kind, ID: id, Value: raw})
 	}
-	summary := runtimeDiagnosticSummary{PID: os.Getpid(), ProtocolBuild: buildinfo.ProtocolBuild, CommandLimit: sessionCommandLimit, CommandBytes: sessionCommandBytes, TopicLimit: diagnosticTopicLimit}
+	summary := runtimeDiagnosticSummary{PID: os.Getpid(), ProtocolBuild: buildinfo.ProtocolBuild, CommandLimit: sessionCommandLimit, PromptLimit: coreprotocol.SessionRetainedPrompts, CommandBytes: sessionCommandBytes, TopicLimit: diagnosticTopicLimit}
 	r.mu.Lock()
 	summary.RetainedClients, summary.Workspaces, summary.Opening = len(r.clients), len(r.workspaces), len(r.creating)
 	summary.Closed, summary.Draining, summary.Stopping = r.closed, r.draining, r.stopping

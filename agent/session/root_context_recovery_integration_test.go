@@ -628,7 +628,7 @@ func TestPassiveRootResumeKeepsRepeatedAnonymousOutputDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Session{db: db, sessionID: "session", contextRevision: current.Revision, activeContext: current.Messages, turnNumber: 2}
-	if err := s.restoreRecoveryTranscript(&checkpoint); err != nil {
+	if err := s.restoreRecoveryTranscript(&checkpoint, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(checkpoint.ActiveContext) != 2 || checkpoint.ActiveContext[0].InternalID != answer.InternalID || checkpoint.ActiveContext[1].InternalID == "" || checkpoint.ActiveContext[1].InternalID == answer.InternalID || checkpoint.ActiveContext[1].InternalID != checkpoint.Archive[2].InternalID {

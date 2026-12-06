@@ -16,6 +16,7 @@
 #   wheel:<col>,<row>,<n>      positive=down, negative=up
 #   hwheel:<col>,<row>,<n>     positive=right, negative=left
 #   sleep:<seconds>
+#   mark:<label>               append "<label><TAB><unix ms>" to <outdir>/marks.tsv
 #   shot[:label]
 #
 # Environment:
@@ -860,6 +861,11 @@ ping -n 900 127.0.0.1 >nul
             Save-Shot "hwheel-$($Matches[1])"
         } elseif ($step -match "^sleep:(.*)$") {
             Wait-Seconds ([double]$Matches[1])
+        } elseif ($step -match "^mark:(.*)$") {
+            # Latency evidence: the next step's input follows this wall-clock
+            # time, so an external observer (a provider fixture) can subtract.
+            $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+            [IO.File]::AppendAllText((Join-Path $OutDir "marks.tsv"), "$($Matches[1])`t$stamp`n")
         } elseif ($step -eq "shot") {
             Save-Shot "extra"
         } elseif ($step -match "^shot:(.*)$") {

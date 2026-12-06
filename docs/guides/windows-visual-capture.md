@@ -141,6 +141,7 @@ Available steps:
 | `wheel:<col>,<row>,<n>` | Vertical wheel; negative values move up. |
 | `hwheel:<col>,<row>,<n>` | Horizontal wheel; negative values move left. |
 | `sleep:<seconds>` | Wait without capturing. |
+| `mark:<label>` | Append the label and the Unix time in milliseconds to `marks.tsv` in the output folder. Put it right before an input step to time that input against an external observer. |
 | `shot[:label]` | Save an additional screenshot. |
 
 Ready waits fail if the product exits or the window closes. A previous run's
