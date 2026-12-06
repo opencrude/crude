@@ -1,7 +1,6 @@
 package langserver
 
 import (
-	"encoding/json"
 	"testing"
 
 	"crude/insight/governor"
@@ -32,13 +31,4 @@ func bindAnalysisRoot(t *testing.T, manager *Manager, root string) string {
 	manager.SetWorkspaceRoot(root)
 	manager.SetAnalysisPolicy(setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}, identity)
 	return identity
-}
-
-func testJSON(t *testing.T, value any) []byte {
-	t.Helper()
-	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
 }

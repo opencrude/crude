@@ -41,7 +41,11 @@ func TestWindowsAssemblyResolvesUnknownPackageFromMetadata(t *testing.T) {
 		Bin: map[string]string{"fixture-ls": "npm:fixture-ls"},
 	}}
 	pack, prefix, root := t.TempDir(), t.TempDir(), t.TempDir()
-	createFile(t, filepath.Join(pack, "fixture.json"), string(testJSON(t, doc)))
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createFile(t, filepath.Join(pack, "fixture.json"), string(data))
 	if problems := catalog.UsePacks(pack); len(problems) != 0 {
 		t.Fatal(problems)
 	}

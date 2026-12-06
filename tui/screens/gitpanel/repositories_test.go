@@ -10,7 +10,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/rendering"
 	"crude/tui/surface"
+	"crude/tui/theme"
 	"crude/tui/ui"
 )
 
@@ -226,40 +228,48 @@ func TestRepositoriesTabNarrowDockKeepsFilterAndNames(t *testing.T) {
 	}
 }
 
-// Section headers and their rows share two columns: the status code sits
-// under the chevron and the file name under the section label, in every
-// focus state.
+// The section label and file label share a leading column. The optional
+// file icon is part of the label, not a change to the checkbox or code column.
 func TestChangeRowsAlignWithSectionHeaders(t *testing.T) {
-	panel := New(nil)
-	panel.SetSnapshot(snapshot(working("src/main.go")))
-	host, text := mount(t, panel, 120, 14)
-	lines := strings.Split(text, "\n")
-	header, row := -1, -1
-	for i, line := range lines {
-		if strings.Contains(line, "Changes  1") && header < 0 && i > 1 {
-			header = i
-		}
-		if strings.Contains(line, "main.go") {
-			row = i
-		}
-	}
-	if header < 0 || row < 0 {
-		t.Fatalf("missing section header or row:\n%s", text)
-	}
-	runes := func(s string) []rune { return []rune(s) }
-	chevron := strings.Index(lines[header], panel.tokens.Glyphs().TreeExpanded)
-	if chevron < 0 || strings.Index(lines[header], "[ ]") != strings.Index(lines[row], "[ ]") {
-		t.Fatalf("checkboxes did not share a leading column:\n%s\n%s", lines[header], lines[row])
-	}
-	label := len(runes(lines[header][:strings.Index(lines[header], "Changes")]))
-	code := len(runes(lines[row][:strings.Index(lines[row], "M")]))
-	name := len(runes(lines[row][:strings.Index(lines[row], "main.go")]))
-	if code != len(runes(lines[header][:chevron])) || name != label {
-		t.Fatalf("row columns code=%d name=%d, header columns chevron=%d label=%d:\n%s\n%s", code, name, chevron, label, lines[header], lines[row])
-	}
-	host.Focus(ListID)
-	if again := repaint(host, 120, 14); strings.Split(again, "\n")[row] != lines[row] {
-		t.Fatalf("focusing the list moved the row text:\n%q\n%q", lines[row], strings.Split(again, "\n")[row])
+	for _, icons := range []bool{false, true} {
+		t.Run(fmt.Sprintf("icons=%t", icons), func(t *testing.T) {
+			th := theme.DefaultDark()
+			th.Tree.Config.ShowIcons = true
+			th.Tree.Config.UseNerdFont = &icons
+			panel := New(th)
+			panel.SetSnapshot(snapshot(working("src/main.go")))
+			host, text := mount(t, panel, 120, 14)
+			lines := strings.Split(text, "\n")
+			header, row := -1, -1
+			for i, line := range lines {
+				if strings.Contains(line, "Changes  1") && header < 0 && i > 1 {
+					header = i
+				}
+				if strings.Contains(line, "main.go") {
+					row = i
+				}
+			}
+			if header < 0 || row < 0 {
+				t.Fatalf("missing section header or row:\n%s", text)
+			}
+			line := lines[row]
+			fileLabel := "main.go"
+			if icons {
+				fileLabel = "\ue627 main.go"
+			}
+			chevron := strings.Index(lines[header], panel.tokens.Glyphs().TreeExpanded)
+			label := strings.Index(lines[header], "Changes")
+			code, file := strings.Index(line, "M"), strings.Index(line, fileLabel)
+			if chevron < 0 || code < 0 || file < 0 || strings.Index(lines[header], "[ ]") != strings.Index(line, "[ ]") ||
+				rendering.VisibleWidth(line[:code]) != rendering.VisibleWidth(lines[header][:chevron]) ||
+				rendering.VisibleWidth(line[:file]) != rendering.VisibleWidth(lines[header][:label]) {
+				t.Fatalf("header and row no longer share columns:\n%s\n%s", lines[header], line)
+			}
+			host.Focus(ListID)
+			if again := repaint(host, 120, 14); strings.Split(again, "\n")[row] != line {
+				t.Fatalf("focusing the list moved the row text:\n%q\n%q", line, strings.Split(again, "\n")[row])
+			}
+		})
 	}
 }
 
