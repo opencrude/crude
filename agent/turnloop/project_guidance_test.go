@@ -112,7 +112,11 @@ func TestOversizedGuidanceIsFullyCompiledBeforeBoundedNormalRequest(t *testing.T
 	})
 	p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
 	p.Model = "bounded-guidance-model"
-	p.SetContextWindow(16_000)
+	// The root prompt and the tool catalog take about 13,000 tokens before
+	// any guidance. The window leaves room for a working step above that, so
+	// this test measures guidance compilation, not the fixed prompt size. The
+	// verbatim guidance (about 50,000 tokens) still cannot fit.
+	p.SetContextWindow(24_000)
 	cache := make(map[string]string)
 	run := func(model string) {
 		p.Model = model
