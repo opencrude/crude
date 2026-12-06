@@ -429,6 +429,11 @@ func (c *Config) CategoryConfig(category string) CategoryConfig {
 		}
 		inheritsAccount := cat.AccountID == ""
 		c.resolveCategoryDefaults(&cat)
+		if cat.Model == "" {
+			if account, model := c.codexRoleModel(category, cat.AccountID); model != "" {
+				cat.AccountID, cat.Model = account, model
+			}
+		}
 		// Models and thinking remain role-owned; only absent values inherit.
 		if cat.Model == "" || inheritsAccount || cat.ThinkingEffort == "" {
 			main := c.ActiveDefaultCategory()
@@ -440,7 +445,30 @@ func (c *Config) CategoryConfig(category string) CategoryConfig {
 		}
 		return cat
 	}
-	return c.ActiveDefaultCategory()
+	main := c.ActiveDefaultCategory()
+	if account, model := c.codexRoleModel(category, ""); model != "" {
+		main.AccountID, main.Model = account, model
+	}
+	return main
+}
+
+// codexRoleModel is the ChatGPT account default of a background role
+// (setting.CodexRoleModel) on accountID, or on the main agent's account when
+// the role has no account of its own. The model is empty otherwise.
+func (c *Config) codexRoleModel(role, accountID string) (string, string) {
+	switch role {
+	case CategoryErrand, CategoryMemory, setting.AutoReviewRoleID:
+	default:
+		return "", ""
+	}
+	if accountID == "" {
+		accountID = c.ActiveDefaultCategory().AccountID
+	}
+	account, ok := c.account(accountID)
+	if !ok {
+		return "", ""
+	}
+	return accountID, setting.CodexRoleModel(role, account)
 }
 
 // MemoryCategory resolves the no-tools memory job. Its own settings and
@@ -460,6 +488,9 @@ func (c *Config) MemoryCategory() CategoryConfig {
 		}
 	}
 	memory.AccountID, memory.Model = setting.InheritAgentModel(memory.AccountID, memory.Model, defaults.AccountID, defaults.Model)
+	if memory.Model == "" {
+		_, memory.Model = c.codexRoleModel(CategoryMemory, memory.AccountID)
+	}
 	c.resolveCategoryDefaults(&memory)
 	return memory
 }
@@ -477,6 +508,16 @@ func (s *Session) permissionReviewSettingsLocked() setting.AutoPermission {
 		// or the Main Agent that Errand itself might use for ordinary work.
 		profile, _ := activeProfileCfg(s.workspaceCfg)
 		errand := profile.Categories[CategoryErrand]
+		if settings.Model == "" {
+			// A ChatGPT account has a model made for approval review.
+			account := settings.AccountID
+			if account == "" {
+				account = errand.AccountID
+			}
+			if account, model := s.workspaceCfg.codexRoleModel(setting.AutoReviewRoleID, account); model != "" {
+				settings.AccountID, settings.Model = account, model
+			}
+		}
 		settings.AccountID, settings.Model = setting.InheritAgentModel(settings.AccountID, settings.Model, errand.AccountID, errand.Model)
 	}
 	return settings

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"crude/agent/provider"
 	"crude/tui/ui"
 	"crude/types/setting"
 )
@@ -13,7 +14,8 @@ import (
 // The kind is fixed by the editor, never guessed from its fields.
 const (
 	parentNone        = ""             // Main Agent; Memory ranking has its own account
-	parentMain        = "main"         // Researcher, Crafter and Errand follow Main Agent
+	parentMain        = "main"         // Researcher and Crafter follow Main Agent
+	parentMainErrand  = "main-errand"  // Errand follows Main Agent, with the ChatGPT default
 	parentRole        = "role"         // a named agent follows its role
 	parentErrand      = "errand"       // Memory Agent follows Errand as Errand runs
 	parentErrandSaved = "errand-saved" // Auto Review uses only Errand's own saved choice
@@ -26,14 +28,47 @@ type agentParent struct {
 	// sameAccount is true for background jobs: the parent's model follows
 	// only while the job uses the parent's account (types.InheritAgentModel).
 	sameAccount bool
+	// codexRole is the background role of the edited agent. While it has no
+	// model, it uses its ChatGPT default (setting.CodexRoleModel) on a
+	// ChatGPT account: its own, else the parent's, else mainAccount. With
+	// codexFirst the default comes before the parent's model (Errand, Auto
+	// Review); otherwise only when the parent supplies no model (Memory Agent
+	// follows Errand, which already has its default).
+	codexRole   string
+	codexFirst  bool
+	mainAccount string
+	accounts    map[string]provider.Account
 }
 
-// modelFor is the model the parent supplies when the editor uses account.
-func (p *agentParent) modelFor(account string) string {
-	if p == nil || p.sameAccount && account != p.account {
+// modelFor is the model the edited agent uses on account while it has no
+// model of its own, and the source that the editor names for it.
+func (p *agentParent) modelFor(account string) (string, string) {
+	if p == nil {
+		return "", ""
+	}
+	if p.codexFirst {
+		if model := p.codexModel(account); model != "" {
+			return model, setting.CodexRoleDefaultName
+		}
+	}
+	if p.model != "" && (!p.sameAccount || account == p.account) {
+		return p.model, p.name
+	}
+	if model := p.codexModel(account); model != "" {
+		return model, setting.CodexRoleDefaultName
+	}
+	return "", ""
+}
+
+// codexModel is the ChatGPT default of the edited agent on account.
+func (p *agentParent) codexModel(account string) string {
+	if p == nil || p.codexRole == "" {
 		return ""
 	}
-	return p.model
+	if account == "" {
+		account = p.mainAccount
+	}
+	return setting.CodexRoleModel(p.codexRole, p.accounts[account])
 }
 
 func (m *Model) agentParent(kind string, form *ui.FormModel) *agentParent {
@@ -56,18 +91,31 @@ func (m *Model) parentFor(kind, role string) *agentParent {
 	switch kind {
 	case parentMain:
 		return &agentParent{name: setting.AgentRoleName("default"), account: main.AccountID, model: main.Model}
+	case parentMainErrand:
+		return &agentParent{name: setting.AgentRoleName("default"), account: main.AccountID, model: main.Model,
+			codexRole: setting.ErrandRoleID, codexFirst: true, mainAccount: main.AccountID, accounts: m.accounts}
 	case parentRole:
 		category := m.agents.Categories[role]
 		account, model := setting.InheritRoleModel(category.AccountID, category.Model, main.AccountID, main.Model)
 		return &agentParent{name: setting.AgentRoleName(role), account: account, model: model}
 	case parentErrand:
+		model := errand.Model
 		if errand.Inherit == setting.AgentInheritMain {
-			errand.Model = ""
+			model = ""
+		} else if model == "" {
+			// Errand runs its ChatGPT default, and the Memory Agent follows it.
+			model = (&agentParent{codexRole: setting.ErrandRoleID, mainAccount: main.AccountID, accounts: m.accounts}).codexModel(errand.AccountID)
 		}
-		account, model := setting.InheritRoleModel(errand.AccountID, errand.Model, main.AccountID, main.Model)
-		return &agentParent{name: setting.ErrandName, account: account, model: model, sameAccount: true}
+		account, model := setting.InheritRoleModel(errand.AccountID, model, main.AccountID, main.Model)
+		return &agentParent{name: setting.ErrandName, account: account, model: model, sameAccount: true,
+			codexRole: setting.MemoryRoleID, mainAccount: account, accounts: m.accounts}
 	case parentErrandSaved:
-		return &agentParent{name: setting.ErrandName, account: errand.AccountID, model: errand.Model, sameAccount: true}
+		mainAccount := errand.AccountID
+		if mainAccount == "" {
+			mainAccount = main.AccountID
+		}
+		return &agentParent{name: setting.ErrandName, account: errand.AccountID, model: errand.Model, sameAccount: true,
+			codexRole: setting.AutoReviewRoleID, codexFirst: true, mainAccount: mainAccount, accounts: m.accounts}
 	}
 	return nil
 }
@@ -76,8 +124,10 @@ func (m *Model) parentFor(kind, role string) *agentParent {
 // Agents page records its open editor's kind in draftParent.
 func (m *Model) parentOf(category int) *agentParent {
 	switch category {
-	case catResearcher, catCrafter, catErrand:
+	case catResearcher, catCrafter:
 		return m.agentParent(parentMain, nil)
+	case catErrand:
+		return m.agentParent(parentMainErrand, nil)
 	case catAgents:
 		return m.agentParent(m.draftParent, m.categories[catAgents].Form)
 	}
@@ -116,6 +166,14 @@ func resolveAgentConnection(account, model string, parent *agentParent) agentCon
 	if model == "" && c.model != "" {
 		c.modelFrom = parent.name
 	}
+	if model == "" && (parent.codexFirst || c.model == "") {
+		if codex := parent.codexModel(c.account); codex != "" {
+			if c.account == "" {
+				c.account, c.accountFrom = parent.mainAccount, setting.AgentRoleName("default")
+			}
+			c.model, c.modelFrom = codex, setting.CodexRoleDefaultName
+		}
+	}
 	return c
 }
 
@@ -152,11 +210,14 @@ func (m *Model) agentEntries() []agentEntry {
 			auto := m.autoReviewer
 			add("role/auto-review", role.label, "", "Reviews eligible root and child permission requests", auto.Enabled == "on", auto.AccountID, auto.Model, parentErrandSaved, "")
 		default:
-			model := cfg.Model
-			if role.key == setting.ErrandRoleID && cfg.Inherit == setting.AgentInheritMain {
-				model = "" // Errand follows Main Agent's model
+			model, kind := cfg.Model, parentMain
+			if role.key == setting.ErrandRoleID {
+				kind = parentMainErrand
+				if cfg.Inherit == setting.AgentInheritMain {
+					model, kind = "", parentMain // Errand follows Main Agent's model
+				}
 			}
-			add("role/"+role.key, role.label, "", cfg.Description, cfg.Enabled == nil || *cfg.Enabled, cfg.AccountID, model, parentMain, "")
+			add("role/"+role.key, role.label, "", cfg.Description, cfg.Enabled == nil || *cfg.Enabled, cfg.AccountID, model, kind, "")
 		}
 	}
 	keys := make([]string, 0, len(agents.AgentProfiles))
@@ -258,8 +319,8 @@ func (m *Model) syncConnection(form *ui.FormModel, accountField, modelField stri
 		}
 	}
 	model.Placeholder = "Choose or enter a model ID"
-	if inherited := parent.modelFor(effective); inherited != "" {
-		model.Placeholder = inherited + " · " + parent.name
+	if inherited, from := parent.modelFor(effective); inherited != "" {
+		model.Placeholder = inherited + " · " + from
 	}
 	model.Options = m.parentModelOptions(effective, parent)
 	// Speed follows the same effective account: offer only what it can send.
@@ -272,8 +333,8 @@ func (m *Model) syncConnection(form *ui.FormModel, accountField, modelField stri
 // when the editor can use it. An empty list means the models are not loaded.
 func (m *Model) parentModelOptions(accountID string, parent *agentParent) []ui.FormOption {
 	options := ui.ModelOptions(m.models[accountModelKey(m.accounts[accountID].ProviderID, accountID)])
-	if inherited := parent.modelFor(accountID); inherited != "" && len(options) != 0 {
-		options = append([]ui.FormOption{{ID: "", Label: parent.name + "'s model", Detail: inherited}}, options...)
+	if inherited, from := parent.modelFor(accountID); inherited != "" && len(options) != 0 {
+		options = append([]ui.FormOption{{ID: "", Label: inheritedModelLabel(from), Detail: inherited}}, options...)
 	}
 	return options
 }
@@ -292,4 +353,13 @@ func (m *Model) syncAgentConnection(category int) {
 func (m *Model) suggestionParent() *agentParent {
 	account, model := m.effectiveConnection(catAgents)
 	return &agentParent{name: setting.ErrandName, account: account, model: model, sameAccount: true}
+}
+
+// inheritedModelLabel names the empty model option: the agent the model
+// comes from, or the ChatGPT default.
+func inheritedModelLabel(from string) string {
+	if from == setting.CodexRoleDefaultName {
+		return from
+	}
+	return from + "'s model"
 }

@@ -10,6 +10,7 @@ func ToolHint(hint string) string { return "Hint: " + hint }
 
 const (
 	HintDenied            = "Do not retry variants to bypass this decision. Use an allowed approach."
+	HintReviewBlocked     = "Do not retry variants to get around this block. Use a safer approach. If this exact action is necessary, ask the user for it and say why."
 	HintUncertain         = "Inspect authoritative state before another effect. Do not replay an operation that may have committed."
 	HintQuestionRequired  = "A missing answer is not approval. Continue only if it is not required; otherwise explain what information is still needed."
 	HintPlanMode          = "Explore read-only and put the proposed action in the plan. Only the user can end Plan mode."

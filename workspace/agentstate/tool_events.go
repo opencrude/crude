@@ -341,9 +341,9 @@ func (a *State) handlePermissionResolved(evt Event, target *transcript.Conversat
 	case "denied":
 		effects.setStatus("Permission denied for " + PascalCaseTool(tool))
 	case "reviewer-denied":
-		effects.setStatus("Automatic reviewer denied " + PascalCaseTool(tool))
+		effects.setStatus("Auto Review blocked " + PascalCaseTool(tool) + ". The agent takes another step.")
 	case "reviewer-allowed":
-		effects.setStatus("Automatic reviewer allowed " + PascalCaseTool(tool))
+		effects.setStatus("Auto Review allowed " + PascalCaseTool(tool))
 	case "always":
 		effects.setStatus("Permission always allowed for " + PascalCaseTool(tool))
 	default:
