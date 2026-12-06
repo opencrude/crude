@@ -11,6 +11,7 @@ import (
 
 var _ shellport.HistorySafety = (*Workspace)(nil)
 
+// ListHistorySafety reads one cursor page of review safety references.
 func (w *Workspace) ListHistorySafety(ctx context.Context, in livedoc.HistorySafetyListRequest) (livedoc.HistorySafetyPage, error) {
 	var out coreprotocol.HistorySafetyReply
 	err := w.callCancellable(ctx, coreprotocol.HistorySafetyList, &coreprotocol.HistorySafetyListRequest{
@@ -19,12 +20,14 @@ func (w *Workspace) ListHistorySafety(ctx context.Context, in livedoc.HistorySaf
 	return out.Page, err
 }
 
+// InspectHistorySafety reads the evidence and protection for one review safety reference.
 func (w *Workspace) InspectHistorySafety(ctx context.Context, reference string) (livedoc.HistorySafetyDetail, error) {
 	var out coreprotocol.HistorySafetyReply
 	err := w.callCancellable(ctx, coreprotocol.HistorySafetyInspect, &coreprotocol.HistorySafetyInspectRequest{Reference: reference}, &out)
 	return out.Detail, err
 }
 
+// ChangeHistorySafetyProtection submits the reviewed protection change to the core.
 func (w *Workspace) ChangeHistorySafetyProtection(ctx context.Context, in livedoc.HistorySafetyChangeRequest) (livedoc.HistorySafetyChangeResult, error) {
 	var out coreprotocol.HistorySafetyReply
 	err := w.callCancellable(ctx, coreprotocol.HistorySafetyChange, &coreprotocol.HistorySafetyChangeRequest{Consent: in}, &out)

@@ -20,6 +20,7 @@ func (w *Workspace) PrepareLSPRename(ctx context.Context, source insight.Source,
 	return out.Preview, err
 }
 
+// ApplyReviewedEdit submits the edit identified by its immutable review ID and digest.
 func (w *Workspace) ApplyReviewedEdit(ctx context.Context, id, digest string) (livedoc.ReviewedEditResult, error) {
 	var out coreprotocol.ReviewedEditReply
 	err := w.callCancellable(ctx, coreprotocol.ReviewedEditApply, &coreprotocol.ReviewedEditRequest{ID: id, Digest: digest}, &out)
@@ -30,6 +31,7 @@ func (w *Workspace) ReleaseReviewedEdit(ctx context.Context, id, digest string) 
 	return w.callCancellable(ctx, coreprotocol.ReviewedEditRelease, &coreprotocol.ReviewedEditRequest{ID: id, Digest: digest}, &coreprotocol.ReviewedEditReply{})
 }
 
+// InspectReviewedEdit reads the result of an exact reviewed edit without applying it again.
 func (w *Workspace) InspectReviewedEdit(ctx context.Context, id, digest string) (livedoc.ReviewedEditResult, error) {
 	var out coreprotocol.ReviewedEditReply
 	err := w.callCancellable(ctx, coreprotocol.ReviewedEditInspect, &coreprotocol.ReviewedEditRequest{ID: id, Digest: digest}, &out)

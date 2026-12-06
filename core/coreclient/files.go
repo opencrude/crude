@@ -12,11 +12,14 @@ import (
 	"crude/workspace/projectstore"
 )
 
+// BrowseDirectory lists the directory on the core host for this workspace.
 func (v *WorkspaceView) BrowseDirectory(ctx context.Context, path string) (pathbrowse.DirectoryListing, error) {
 	var out pathbrowse.DirectoryListing
 	err := v.Client.Call(ctx, v.ID, coreprotocol.FilesBrowse, coreprotocol.FilePathRequest{Path: path}, &out)
 	return out, err
 }
+
+// ScanBrowserPaths requests the workspace path catalog with the selected directory and hidden-file filters.
 func (v *WorkspaceView) ScanBrowserPaths(ctx context.Context, directoriesOnly, includeHidden bool) (pathbrowse.Catalog, error) {
 	var out pathbrowse.Catalog
 	err := v.Client.Call(ctx, v.ID, coreprotocol.FilesCatalog, coreprotocol.FileCatalogRequest{DirectoriesOnly: directoriesOnly, IncludeHidden: includeHidden}, &out)

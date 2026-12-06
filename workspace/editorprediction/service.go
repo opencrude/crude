@@ -104,6 +104,7 @@ type Service struct {
 	jobs       sync.WaitGroup
 }
 
+// New creates an editor prediction service backed by the workspace documents and database.
 func New(root string, docs *livedoc.Service, index *textindex.Index, db *sql.DB) (*Service, error) {
 	if docs == nil || db == nil {
 		return nil, errors.New("suggestions need the workspace database")
@@ -162,6 +163,8 @@ func (p *Service) Configure(next Policy) {
 	p.status.Generation++
 }
 
+// Sentence capitalizes the start of nonempty ASCII status text and adds a
+// period if needed.
 func Sentence(text string) string {
 	if text == "" {
 		return ""
@@ -582,6 +585,7 @@ func contextSources(c predictioncontext.Context, chat bool) []string {
 	return out
 }
 
+// AllowedEdits keeps recent edits whose paths are allowed for prediction, reusing the input slice.
 func AllowedEdits(root string, edits []insight.RecentEdit) []insight.RecentEdit {
 	out := edits[:0]
 	for _, e := range edits {

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 )
 
+// WithClosedFolders runs a folder operation while holding the document lock.
+// The supplied check rejects open or unresolved documents in the given folders.
 func (s *Service) WithClosedFolders(ctx context.Context, run func(check func(...string) error) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

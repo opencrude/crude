@@ -85,9 +85,13 @@ func (w *Workspace) BrowseDirectory(ctx context.Context, value string) ([]corepr
 func (w *Workspace) BrowseExternalDirectory(ctx context.Context, value string) ([]coreprotocol.ClientDirectoryEntry, error) {
 	return w.browseClientDirectory(ctx, value, true)
 }
+
+// CatalogFiles lists paths in the logical workspace checkout.
 func (w *Workspace) CatalogFiles(ctx context.Context, includeHidden bool) (pathbrowse.Catalog, error) {
 	return w.CatalogExecutionFiles(ctx, "", includeHidden)
 }
+
+// CatalogExecutionFiles lists paths in the selected execution checkout. An empty ID selects the logical workspace.
 func (w *Workspace) CatalogExecutionFiles(ctx context.Context, id string, includeHidden bool) (pathbrowse.Catalog, error) {
 	var out pathbrowse.Catalog
 	err := w.call(ctx, coreprotocol.FilesCatalog, coreprotocol.FileCatalogRequest{ExecutionID: id, IncludeHidden: includeHidden}, &out)

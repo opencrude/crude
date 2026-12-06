@@ -131,6 +131,7 @@ func (s *StartupClient) Browse(ctx context.Context, in coreprotocol.StartupBrows
 	return out, err
 }
 
+// Catalog lists folders for the startup picker on the core host.
 func (s *StartupClient) Catalog(ctx context.Context, root string, hidden bool) (pathbrowse.Catalog, error) {
 	var out pathbrowse.Catalog
 	err := s.call(ctx, coreprotocol.StartupCatalog, coreprotocol.StartupCatalogRequest{Root: root, IncludeHidden: hidden}, &out)
