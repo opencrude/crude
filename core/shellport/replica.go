@@ -3,9 +3,9 @@ package shellport
 import (
 	"context"
 
-	"crude/workspace/gitrepo"
-
+	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/gitrepo"
 )
 
 // SettingsChangedMsg asks the shell to refresh presentation from installed
@@ -74,6 +74,10 @@ type ReplicaApplied struct {
 	// Attached lists root agents to surface as tabs after an attach or resync,
 	// in creation order.
 	Attached []string
+	// Conversations carries immutable payloads of installed full snapshots.
+	// A shell can prepare a new projection from these without re-exporting
+	// and cloning every message on its Update goroutine.
+	Conversations map[string]ConversationSeed
 	// Initial permits the first attachment to select a root; subsequent roots
 	// must not steal an independently selected editor or agent.
 	Initial         bool
@@ -86,6 +90,13 @@ type ReplicaApplied struct {
 	// Follow are existing shell messages (terminal, status, history events)
 	// to dispatch after the replica reflects the batch.
 	Follow []any
+}
+
+// ConversationSeed is a detached, immutable full conversation publication.
+// Order is nil when Messages already follow transcript order.
+type ConversationSeed struct {
+	Messages []conversation.Message
+	Order    []string
 }
 
 // Replica is implemented by connected workspaces whose state is a replica of

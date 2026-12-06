@@ -76,7 +76,8 @@ func testInterruptedTurnReopen(t *testing.T, standard string) {
 	t.Cleanup(resumed.Close)
 	resumed.SetWorkDir(project)
 	var answer provider.ChatMessage
-	for _, message := range resumed.msgs {
+	for _, entry := range resumed.MessagesWithMeta() {
+		message := entry.Msg
 		if message.Role == "assistant" {
 			answer = message
 		}

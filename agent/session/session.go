@@ -106,6 +106,7 @@ type Session struct {
 	createdAts                []int64
 	firstAcceptedAt           map[string]int64 // Loaded evidence only; never written back to transcript.
 	msgsMu                    sync.Mutex
+	archive                   acceptedArchive
 	promptEpoch               rootPromptEpoch // guarded by msgsMu
 	activeContext             []provider.ChatMessage
 	contextRevision           uint64
@@ -1131,7 +1132,15 @@ func (s *Session) NewOrchestrator(sender EventSender) (*Orchestrator, error) {
 		s.runtimeProfile.RemoveOverride(o.ID)
 		return nil, fmt.Errorf("session is closing")
 	}
-	registered, err := s.registerCollaborator(context.Background(), o.ID, s.AgentName(), s.sessionID, "", rootCategory, s.db)
+	var validated *sessiondb.RecoveryCheckpoint
+	if s.resumed && nextID == 1 {
+		s.recoveryMu.Lock()
+		if checkpoint, found := s.pendingRecoveries[o.ID]; found && checkpoint.ContextOwnerID == s.sessionID {
+			validated = &checkpoint
+		}
+		s.recoveryMu.Unlock()
+	}
+	registered, err := s.registerCollaboratorWithCheckpoint(context.Background(), o.ID, s.AgentName(), s.sessionID, "", rootCategory, s.db, validated)
 	if err != nil {
 		s.orchMu.Unlock()
 		s.runtimeProfile.RemoveOverride(o.ID)

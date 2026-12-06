@@ -21,6 +21,19 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		return nil
 	}
 	applied := replica.ApplyReplicaChanges(msg)
+	for id, seed := range applied.Conversations {
+		if len(seed.Messages) < initialChatProjectionThreshold {
+			continue
+		}
+		node := m.ws.AgentMgr().Node(id)
+		if node == nil || node.State == nil || node.State.Messages == nil {
+			continue
+		}
+		m.ensureAgentProjection(id)
+		if p := m.subPaneProjections.Existing(id); p != nil {
+			m.queueInitialChatProjection(id, p, node.State.Messages, false, seed)
+		}
+	}
 	m.plans.reviewChanged()
 	var commands []tea.Cmd
 	focus := ""

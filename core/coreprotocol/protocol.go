@@ -209,6 +209,8 @@ type SessionSnapshot struct {
 	// ConnectionIssue explains a missing or removed connection; the transcript
 	// stays readable while a shell offers explicit repair.
 	ConnectionIssue string `json:"connection_issue,omitempty"`
+	// HistoryBefore is the boundary of the initial archived chat page.
+	HistoryBefore *sessiondb.TranscriptCursor `json:"history_before,omitempty"`
 }
 
 // WorkspaceSnapshot intentionally excludes services and credentials. It is a

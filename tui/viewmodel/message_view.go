@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"crude/agent/provider"
+	"crude/core/shellport"
 	"crude/tui/chatprojection"
 	"crude/types/command"
 	"crude/types/conversation"
@@ -105,6 +106,10 @@ func chatMessagesFromConversation(transcript *transcript.Conversation) ([]conver
 // when only a complete export can be exact (a new source, a generation change
 // or a journal gap); the caller then performs SyncMessages.
 func syncConversationChanges(renderer *chatprojection.Renderer, transcript *transcript.Conversation) bool {
+	return syncConversationChangesWithHistory(renderer, transcript, nil)
+}
+
+func syncConversationChangesWithHistory(renderer *chatprojection.Renderer, transcript *transcript.Conversation, earlier []conversation.ChatMessage) bool {
 	base := renderer.SourceVersion()
 	if base == 0 || renderer.SourceGeneration() != transcript.SourceGeneration() {
 		return false
@@ -124,7 +129,15 @@ func syncConversationChanges(renderer *chatprojection.Renderer, transcript *tran
 		}
 		changed = append(changed, chatMessageFromCanonical(message))
 	}
-	return renderer.SyncChanges(changed, delta.Removed, delta.Order, delta.Revision, transcript.SourceGeneration())
+	order := delta.Order
+	if order != nil && len(earlier) != 0 {
+		prefix := make([]string, 0, len(earlier)+len(order))
+		for _, message := range earlier {
+			prefix = append(prefix, message.InternalID)
+		}
+		order = append(prefix, order...)
+	}
+	return renderer.SyncChanges(changed, delta.Removed, order, delta.Revision, transcript.SourceGeneration())
 }
 
 func workspaceMessageFromChat(message conversation.ChatMessage) conversation.Message {
@@ -226,6 +239,9 @@ func (m *App) syncAgentMessages(agentID string, scroll bool) {
 		return
 	}
 	if node.State.Messages == nil {
+		return
+	}
+	if m.queueInitialChatProjection(agentID, proj, node.State.Messages, scroll, shellport.ConversationSeed{}) {
 		return
 	}
 	m.subPaneProjections.SyncFromWorkspace(agentID, node.State.Messages, scroll)

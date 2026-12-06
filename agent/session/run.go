@@ -239,6 +239,10 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		recoveryState.contextGeneration = max(1, s.contextGeneration)
 		recoveryState.contextReason = "run_recovery"
 		recoveryState.archive = append([]provider.ChatMessage(nil), s.msgs...)
+		if s.archive.tailOnly {
+			prefix := s.archive.head
+			recoveryState.archivePrefix = &prefix
+		}
 		recoveryState.active = append([]provider.ChatMessage(nil), s.activeContext...)
 		s.msgsMu.Unlock()
 	}
@@ -1030,6 +1034,11 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		}
 	}
 	ag.ContextArchive = archiveCopy
+	if s.archive.tailOnly {
+		ag.ReviewArchive = func(requests, callRows int) ([]provider.ChatMessage, error) {
+			return sessiondb.ArchiveReviewMessages(s.db, s.sessionID, requests, callRows)
+		}
+	}
 	ag.FrozenPrefix = frozenPrefix
 	if runner := o.subAgentRunner(); runner != nil {
 		runner.SetParentTurnGeneration(turnGeneration)
@@ -1344,7 +1353,13 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			return err
 		}
 		agentMsgs, activeContext = recoveryState.contexts()
-		return s.finalizeTurnLocked(agentMsgs, persistedPrefixLen, displayTracker, finalContent, currentMsgID, collaborationRun.ID, turnIdentity, activeContext)
+		var seal *sessiondb.RecoveryCheckpoint
+		if s.archive.tailOnly {
+			checkpoint := recoveryState.checkpoint(supervisor.CheckpointStatus())
+			checkpoint.Archive = nil
+			seal = &checkpoint
+		}
+		return s.finalizeTurnLocked(agentMsgs, persistedPrefixLen, displayTracker, finalContent, currentMsgID, collaborationRun.ID, turnIdentity, seal, activeContext)
 	}
 	finalizeErr := finalize()
 	for finalizeErr != nil {
@@ -1364,7 +1379,15 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		finalizeErr = finalize()
 	}
 	s.msgsMu.Lock()
-	recoveryState.snapshot(agentMsgs, s.activeContext)
+	if s.archive.tailOnly && s.archive.local == 0 && len(s.msgs) == 0 {
+		prefix := s.archive.head
+		recoveryState.mu.Lock()
+		recoveryState.archivePrefix = &prefix
+		recoveryState.mu.Unlock()
+		recoveryState.snapshot(nil, s.activeContext)
+	} else {
+		recoveryState.snapshot(agentMsgs, s.activeContext)
+	}
 	recoveryState.setContext(s.sessionID, s.contextRevision, s.contextGeneration, s.contextReason)
 	s.msgsMu.Unlock()
 	cancelled := false
@@ -1687,7 +1710,7 @@ func (s *Session) finalizeTurn(
 	activeContext ...[]provider.ChatMessage,
 ) (resultErr error) {
 	s.msgsMu.Lock()
-	return s.finalizeTurnLocked(agentMsgs, contextPrefixLen, tracker, finalContent, msgID, "", turnIdentity, activeContext...)
+	return s.finalizeTurnLocked(agentMsgs, contextPrefixLen, tracker, finalContent, msgID, "", turnIdentity, nil, activeContext...)
 }
 
 // finalizeTurnLocked owns release of msgsMu, including before the off-UI memory
@@ -1701,6 +1724,7 @@ func (s *Session) finalizeTurnLocked(
 	msgID string,
 	runID string,
 	turnIdentity conversation.TurnIdentity,
+	seal *sessiondb.RecoveryCheckpoint,
 	activeContext ...[]provider.ChatMessage,
 ) (resultErr error) {
 	previousMessages := append([]provider.ChatMessage(nil), s.msgs...)
@@ -1744,7 +1768,17 @@ func (s *Session) finalizeTurnLocked(
 	additions := make([]provider.ChatMessage, 0, len(returned)-contextPrefixLen)
 	for i := contextPrefixLen; i < len(returned); i++ {
 		message := returned[i]
-		if earlier, found := existing[message.InternalID]; found {
+		earlier, found := existing[message.InternalID]
+		if !found && s.archive.tailOnly && message.InternalID != "" {
+			// A later turn can carry a control outcome from the accepted
+			// archive. Check its exact identity as we do for the live tail.
+			var err error
+			earlier, found, err = sessiondb.LoadAcceptedArchiveMessage(s.db, s.sessionID, message.InternalID)
+			if err != nil {
+				return err
+			}
+		}
+		if found {
 			if !reflect.DeepEqual(canonicalContextMessage(message), canonicalContextMessage(earlier)) {
 				return &sessiondb.ContextMessageConflictError{InternalID: message.InternalID, Location: "live transcript"}
 			}
@@ -1880,7 +1914,13 @@ func (s *Session) finalizeTurnLocked(
 	turnNumber := s.turnNumber
 
 	if s.db != nil {
-		publication := sessiondb.ContextPublication{SessionID: s.sessionID, AgentID: s.sessionID, ExpectedRevision: contextRevision}
+		publication := sessiondb.ContextPublication{SessionID: s.sessionID, AgentID: s.sessionID,
+			ExpectedRevision: contextRevision, ArchiveAdvance: s.archiveAdvanceLocked()}
+		if seal != nil && publication.ArchiveAdvance != nil {
+			publication.Recovery = seal
+			publication.SealRecovery = true
+			publication.RuntimeAgentID = seal.Status.AgentID
+		}
 		if contextChanged {
 			for i, delta := range deltas {
 				if !additionMetas[i].ContextOnly {
@@ -1898,6 +1938,13 @@ func (s *Session) finalizeTurnLocked(
 			return err
 		}
 		s.contextRevision, s.contextGeneration, s.contextReason = state.Revision, state.Generation, state.Reason
+		if state.ArchiveHead != nil {
+			s.archive.head, s.archive.local = *state.ArchiveHead, len(s.msgs)
+			if s.archive.tailOnly {
+				s.msgs, s.msgTurns, s.displayMetas, s.createdAts = nil, nil, nil, nil
+				s.archive.local = 0
+			}
+		}
 		s.activeContext = append([]provider.ChatMessage(nil), state.Messages...)
 	} else if len(s.msgs) > 0 {
 		return errors.New("session database is unavailable")
@@ -2055,6 +2102,27 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		}
 		*target = message
 	}
+	if s.archive.tailOnly && len(retained) != 0 {
+		for _, replacement := range []struct {
+			suffix string
+			target **provider.ChatMessage
+		}{{"-references", &references}, {"-context", &turnContext}} {
+			suffix, target := replacement.suffix, replacement.target
+			if *target != nil {
+				continue
+			}
+			message, found, err := sessiondb.LoadAcceptedArchiveMessage(s.db, s.sessionID, input.InternalID+suffix)
+			if err != nil {
+				return result, err
+			}
+			if found {
+				if message.Role != "user" || message.EffectiveOrigin() != provider.OriginRuntimeContext || message.EffectiveVisibility() != provider.VisibilityContextOnly {
+					return result, fmt.Errorf("input %q has invalid archived preparation ownership", input.InternalID)
+				}
+				*target = &message
+			}
+		}
+	}
 	var message provider.ChatMessage
 	var err error
 	if len(input.ReferenceIDs) > 0 {
@@ -2129,7 +2197,11 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		}
 		// Steering is new human input too: a correction or a stated fact
 		// recalls what the workspace already knows about it.
-		recalled, err := s.recallMemoryContext(ctx, input.Text, input.ActivePaths, shownMemories(retained))
+		shown := shownMemories(retained)
+		if len(retained) == 0 {
+			shown = nil
+		}
+		recalled, err := s.recallMemoryContext(ctx, input.Text, input.ActivePaths, shown)
 		if err != nil {
 			return result, inputPreparationError{err, "Crude could not read memory. Turn off Memory in Session Settings to continue without it."}
 		}

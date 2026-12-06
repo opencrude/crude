@@ -3,6 +3,7 @@ package session
 import (
 	"unicode/utf8"
 
+	"crude/agent/sessiondb"
 	"crude/types/reasoning"
 )
 
@@ -16,6 +17,14 @@ func (s *Session) inferredReasoningKind(agentID, providerID, accountID, modelID 
 	}
 	visible := make(map[uint64]int)
 	s.msgsMu.Lock()
+	if s.archive.tailOnly {
+		prior, raw, err := sessiondb.ArchivedReasoning(s.db, s.sessionID, providerID, accountID, modelID)
+		if err != nil || raw {
+			s.msgsMu.Unlock()
+			return reasoning.Unknown
+		}
+		visible = prior
+	}
 	for i, msg := range s.msgs {
 		if i >= len(s.displayMetas) {
 			break

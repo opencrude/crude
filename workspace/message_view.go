@@ -13,6 +13,10 @@ import (
 // Board deliveries. Use when the recipient admitted a delivery, not when the
 // sender posted it. The original timestamp and attribution remain visible.
 func orderRestoredTranscript(ctx context.Context, board *collaboration.Store, agentID string, rows []conversation.Message, log Logger) []conversation.Message {
+	return orderRestoredTranscriptWithArchive(ctx, board, agentID, rows, log, nil)
+}
+
+func orderRestoredTranscriptWithArchive(ctx context.Context, board *collaboration.Store, agentID string, rows []conversation.Message, log Logger, archived func(string) (bool, error)) []conversation.Message {
 	var deliveredAt map[string]time.Time
 	if board != nil && agentID != "" {
 		deliveries, err := board.AdmittedEvents(ctx, agentID)
@@ -30,6 +34,16 @@ func orderRestoredTranscript(ctx context.Context, board *collaboration.Store, ag
 				id := entry.Event.ID
 				deliveredAt[id] = entry.At
 				if !present[id] {
+					if archived != nil {
+						retained, err := archived(id)
+						if err != nil {
+							if log != nil {
+								log.Warn("COLLAB", "transcript_membership_read_failed", "agent_id", agentID, "error", err.Error())
+							}
+						} else if retained {
+							continue
+						}
+					}
 					rows = append(rows, collaboration.TranscriptMessage(entry.Event))
 					present[id] = true
 				}

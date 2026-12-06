@@ -156,6 +156,7 @@ run_bench '^BenchmarkOpenIndexedHistory$' ./workspace/localhistory
 run_bench '^BenchmarkPublishContext(ReplaceUnrelatedArchiveHistory|RecoveryImage)$' ./agent/sessiondb
 run_bench '^BenchmarkDenseRecoverySnapshot$' ./agent/session
 BENCHTIME=5x run_bench '^BenchmarkResumeWithUnfinishedRun$' ./agent/session
+BENCHTIME=5x run_bench '^BenchmarkColdResumeArchivedHistory$' ./agent/session
 run_bench '^Benchmark(DenseNoticeFooterReads|TickPreferenceReads)$' ./core/shellport/remote
 run_bench '^Benchmark(CheckpointAppend_560Msgs|RecoveryCheckpoint_(560|2000)Msgs|NewTurnCheckpoint_2000Msgs)$' ./agent/sessiondb
 run_bench '^BenchmarkSessionDatabaseStartup$' ./agent/sessiondb

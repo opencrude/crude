@@ -281,6 +281,9 @@ func testRequestPrefixReopen(t *testing.T, standard, mode string) {
 	if count := len(sim.Requests()); count != len(before) {
 		t.Fatalf("passive reopen made an extra provider request: %d → %d", len(before), count)
 	}
+	if !reopened.UsesIndexedArchive() {
+		t.Fatal("the wire-prefix test did not exercise the indexed root reopen")
+	}
 	if mode == "settings-and-guidance" {
 		write(guidance, "nested guidance changed while the core was down")
 	}

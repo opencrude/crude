@@ -92,6 +92,9 @@ type RecallQuery struct {
 	IncludeArchived bool
 	// Exclude holds revisions the agent already has in its context.
 	Exclude map[RevisionRef]bool
+	// WasShown checks an archived candidate by exact revision, before budget
+	// packing. It does not enumerate the session's older exposures.
+	WasShown func(RevisionRef) (bool, error)
 }
 
 // ListQuery describes a browse/list request (memory browser UI).

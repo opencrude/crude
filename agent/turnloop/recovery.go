@@ -690,7 +690,7 @@ func (a *Agent) RunSupervised(
 
 	active := append([]provider.ChatMessage(nil), sessionMessages...)
 	archive := append([]provider.ChatMessage(nil), a.ContextArchive...)
-	if len(archive) == 0 {
+	if len(archive) == 0 && a.ReviewArchive == nil {
 		archive = append([]provider.ChatMessage(nil), sessionMessages...)
 	}
 	a.lastActiveContext = append([]provider.ChatMessage(nil), active...)

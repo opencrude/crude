@@ -59,6 +59,9 @@ type Session struct {
 	// CreatedAt is when this session was created (for display).
 	CreatedAt time.Time
 
+	// HistoryBefore is the exclusive boundary of the initial chat window.
+	HistoryBefore *sessiondb.TranscriptCursor
+
 	// usageRecords is the frontend's request-keyed immutable projection. The
 	// backend session owns durable writes to the same ledger.
 	usageRecords map[string]sessiondb.UsageRecord

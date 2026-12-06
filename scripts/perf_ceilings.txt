@@ -109,6 +109,10 @@ BenchmarkDenseNoticeFooterReads 0 0
 BenchmarkTickPreferenceReads 0 0
 BenchmarkDenseRecoverySnapshot 2120000 36
 BenchmarkResumeWithUnfinishedRun 102000000 350000
+BenchmarkColdResumeArchivedHistory/rows=32/interrupted=false 125000 1200
+BenchmarkColdResumeArchivedHistory/rows=2000/interrupted=false 125000 1200
+BenchmarkColdResumeArchivedHistory/rows=32/interrupted=true 170000 1800
+BenchmarkColdResumeArchivedHistory/rows=2000/interrupted=true 170000 1800
 BenchmarkTabRederive_80Msgs 14000 300
 BenchmarkPointerMotionCoalesced 12000 52
 BenchmarkAgentSwitchWarm_80Msgs 15000 315

@@ -246,10 +246,9 @@ must not append the final response or its continuation suffix a second time. See
   carry the revision and recovery status that change every round, and SQLite
   rewrites a whole row on any update, so no list may live inline there.
 - A recovery list belongs to the runtime agent (`agent_message_lists`), not to
-  one incident. Each human message starts a new incident whose archive is the
-  whole history; when lists belonged to incidents, every send wrote that history
-  again (1.1–2 s of `agent.submit` in a 4,800-message session) and the clean
-  end of the turn deleted it. An agent has one unfinished run at a time: a new
+  one incident. Indexed roots store an accepted archive cut in the checkpoint
+  and only the unsealed suffix in its list. Older unindexed roots and children
+  can have a complete archive list. An agent has one unfinished run at a time: a new
   incident takes over the newest list of its agent that no other unfinished
   incident holds, and writes only what it adds
   (`TestNewTurnsWriteOnlyTheirOwnMessagesToRecoveryLists`). A list an unfinished
@@ -265,10 +264,8 @@ must not append the final response or its continuation suffix a second time. See
   both caches record only committed writes. A list the process does not
   remember (the first turn after a restart) is compared with its rows byte for
   byte up to the first difference: matching rows stay, and when fewer rows
-  match than would be deleted, a new list is written instead. A resumed archive
-  is the transcript, without the hidden context messages the live archive held,
-  so the first turn after a restart usually stores the archive once more. A
-  committed prefix was validated when it was committed, so a replacement
+  match than would be deleted, a new list is written instead. A committed
+  prefix was validated when it was committed, so a replacement
   validates only its new messages. Loaders read a base and its rows in one
   transaction. Deleting an incident removes its references; its agent's newest
   list stays for the next run, while a child mirror's lists (no context owner)
@@ -285,6 +282,16 @@ must not append the final response or its continuation suffix a second time. See
   per-wait maximum**, including Retry-After and millisecond/date hints. A server's
   24-hour hint must never cause an hours-long local retry sleep. Request/job
   attempt budgets and successful maintenance cadence remain separate.
+
+For an indexed root (`root_archive_heads`, `root_archive_entries`,
+`root_archive_cuts`), a context publication advances the accepted archive cut
+and visible transcript cut in the same transaction. An unresolved incident
+pins an exact cut; if finalization got ahead of settlement, recovery checks
+that older cut and reads only the suffix since it. Model history and display
+order remain separate. The v5 data updater backs up the old database and
+indexes only a prefix it can prove, including prior immutable message bytes
+for interrupted work. If the old format cannot prove a cut, recovery validates
+the original checkpoint rather than guessing.
 
 ## Shared cooldown contract
 

@@ -60,6 +60,19 @@ func (st *Store) Recall(ctx context.Context, q RecallQuery) ([]ScoredRecord, err
 	candidates = slices.DeleteFunc(candidates, func(c ScoredRecord) bool {
 		return q.Exclude[RevisionRef{ID: c.ID, Revision: c.Revision}]
 	})
+	if q.WasShown != nil {
+		absent := candidates[:0]
+		for _, candidate := range candidates {
+			shown, err := q.WasShown(RevisionRef{ID: candidate.ID, Revision: candidate.Revision})
+			if err != nil {
+				return nil, err
+			}
+			if !shown {
+				absent = append(absent, candidate)
+			}
+		}
+		candidates = absent
+	}
 	return packBudget(candidates, q.Limit, q.BudgetTokens), nil
 }
 
