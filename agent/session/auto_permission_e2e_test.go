@@ -19,7 +19,7 @@ func TestAutoPermissionRealTurnWritesAndPersistsReviewProvenance(t *testing.T) {
 	server.Respond(func(request providersim.Request) providersim.Turn {
 		if request.Model == "review-model" {
 			reviewCalls.Add(1)
-			return providersim.Text(`{"decision":"allow","reason":"routine file creation"}`).WithUsage(providersim.Usage{Input: 80, Output: 12})
+			return providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"routine file creation"}`).WithUsage(providersim.Usage{Input: 80, Output: 12})
 		}
 		if rootCalls.Add(1) == 1 {
 			return providersim.CallTools(providersim.ToolCall{ID: "create-1", Name: "write_file", Arguments: `{"path":"hello.txt","content":"hello from reviewed tool"}`}).WithUsage(providersim.Usage{Input: 100, Output: 20})

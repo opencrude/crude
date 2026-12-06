@@ -195,7 +195,7 @@ func TestWorkspaceCanOverrideBoolToFalse(t *testing.T) {
 
 func TestAutoPermissionSettingsNormalizedDefaultsAndBounds(t *testing.T) {
 	got := (AutoPermission{}).Normalized()
-	if got.Enabled != "off" || got.DenyMode != "ask" || got.UnresolvedMode != "ask" || got.ThinkingEffort != "low" ||
+	if got.Enabled != "off" || got.DenyMode != "deny" || got.UnresolvedMode != "deny" || got.ThinkingEffort != "low" ||
 		got.ResponseFormat != AutoPermissionFormatAuto || got.TimeoutSeconds != 15 ||
 		got.MaxOutputTokens != 256 || got.MaxAttempts != 3 || got.RetryTokenGrowth != AutoPermissionGrowth4x ||
 		got.MaxRetryOutputTokens != 1024 || got.MaxInputBytes != 64<<10 {
@@ -207,7 +207,7 @@ func TestAutoPermissionSettingsNormalizedDefaultsAndBounds(t *testing.T) {
 		MaxOutputTokens: 99999, MaxAttempts: 99, RetryTokenGrowth: "random", MaxRetryOutputTokens: 10,
 		MaxInputBytes: 10,
 	}).Normalized()
-	if got.Enabled != "off" || got.DenyMode != "ask" || got.UnresolvedMode != "ask" || got.TimeoutSeconds != 1 ||
+	if got.Enabled != "off" || got.DenyMode != "deny" || got.UnresolvedMode != "deny" || got.TimeoutSeconds != 1 ||
 		got.ThinkingEffort != "low" || got.ResponseFormat != AutoPermissionFormatAuto ||
 		got.MaxOutputTokens != 4096 || got.MaxAttempts != 6 || got.RetryTokenGrowth != AutoPermissionGrowth4x ||
 		got.MaxRetryOutputTokens != 4096 || got.MaxInputBytes != 64<<10 {

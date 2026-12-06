@@ -18,8 +18,8 @@ func (m *Model) secondaryModelPicker() (*ui.FieldState, string, func([]setting.M
 			accountID, parent := m.suggestionAccountID(), m.suggestionParent()
 			return field, accountID, func(models []setting.ModelEntry) []ui.FormOption {
 				options := ui.ModelOptions(models)
-				if inherited := parent.modelFor(accountID); inherited != "" {
-					options = append([]ui.FormOption{{ID: "", Label: parent.name + "'s model", Detail: inherited}}, options...)
+				if inherited, from := parent.modelFor(accountID); inherited != "" {
+					options = append([]ui.FormOption{{ID: "", Label: inheritedModelLabel(from), Detail: inherited}}, options...)
 				}
 				return options
 			}

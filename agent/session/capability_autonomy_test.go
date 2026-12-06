@@ -73,7 +73,7 @@ func TestAutoReviewAcquiresLaunchesAndUsesMCPWithoutHumanResponse(test *testing.
 			if body["tools"] != nil {
 				test.Error("reviewer was given tools")
 			}
-			return providersim.Text(`{"decision":"allow","reason":"exact task fixture operation"}`)
+			return providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"exact task fixture operation"}`)
 		}
 		requests <- body
 		var name string

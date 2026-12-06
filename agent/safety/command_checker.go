@@ -284,7 +284,10 @@ var configFilePatterns = []string{
 	".bash_logout", ".zshenv", ".zlogin",
 }
 
-var credPattern = regexp.MustCompile(`(?i)(~\/\.ssh|~\/\.aws|~\/\.gcp|~\/\.azure|~\/\.config/gcloud|~\/\.docker|/etc/shadow|/etc/passwd|\$[A-Z_]+(KEY|SECRET|TOKEN|PASS|CREDENTIAL|API))`)
+// credPattern finds well-known credential stores: the user's SSH keys, cloud,
+// registry and Git credentials, Crude's and Codex's own account files, private
+// key files, and secret environment variables.
+var credPattern = regexp.MustCompile(`(?i)((~|\$home|\$\{home\}|\$env:userprofile|%userprofile%)[\\/]+\.(ssh|aws|gcp|azure|config[\\/]+gcloud|docker[\\/]+config\.json|kube|gnupg|git-credentials|netrc|npmrc|pypirc|crude[\\/]+config\.json|codex[\\/]+auth\.json)|\bid_(rsa|ecdsa|ed25519|dsa)\b|\.(pem|p12|pfx|keystore)\b|/etc/shadow|/etc/passwd|\$[A-Z_]+(KEY|SECRET|TOKEN|PASS|CREDENTIAL|API))`)
 
 // shellInterpreters can execute piped or scripted input as code.
 var shellInterpreters = []string{"sh", "bash", "zsh", "dash", "fish", "ksh", "ash"}
@@ -318,15 +321,19 @@ func symbolicGetenv(name string) string {
 
 var errProcSubstUnresolved = errors.New("process substitution is not resolved")
 
-// expandCfg resolves words without running anything. The expander calls
-// ProcSubst unconditionally, so it must be set: `<(cmd)` stays unresolved and
-// the word falls back to its printed form, while the walker still classifies
-// the commands inside it.
-var expandCfg = &expand.Config{
-	Env: expand.FuncEnviron(symbolicGetenv),
-	ProcSubst: func(ps *syntax.ProcSubst) (string, error) {
-		return "", errProcSubstUnresolved
-	},
+// newExpandConfig returns a configuration that resolves words without
+// running anything. The expander calls ProcSubst unconditionally, so it must
+// be set: `<(cmd)` stays unresolved and the word falls back to its printed
+// form, while the walker still classifies the commands inside it. An
+// expand.Config keeps working state while it expands, so each word gets its
+// own: agents check commands at the same time.
+func newExpandConfig() *expand.Config {
+	return &expand.Config{
+		Env: expand.FuncEnviron(symbolicGetenv),
+		ProcSubst: func(ps *syntax.ProcSubst) (string, error) {
+			return "", errProcSubstUnresolved
+		},
+	}
 }
 
 // preprocessCommand prepares a command for the bash parser. The syntax is
@@ -431,7 +438,7 @@ func resolveWord(w *syntax.Word) string {
 	if lit := w.Lit(); lit != "" {
 		return lit
 	}
-	expanded, err := expand.Literal(expandCfg, w)
+	expanded, err := expand.Literal(newExpandConfig(), w)
 	if err != nil {
 		return wordString(w)
 	}
@@ -1438,136 +1445,6 @@ func classifyFind(args []string, res *CommandSafetyResult, scope callScope) *Com
 	if worst.BaseCommand != args[0] {
 		res.BaseCommand = worst.BaseCommand
 	}
-	return res
-}
-
-func classifyGit(args []string, res *CommandSafetyResult) *CommandSafetyResult {
-	subCmd := ""
-	for _, a := range args {
-		switch a {
-		case "push", "fetch", "pull", "clone":
-			if subCmd != "" {
-				break
-			}
-			subCmd = a
-		case "add", "rm", "mv", "commit", "rebase",
-			"reset", "cherry-pick", "merge", "clean",
-			"checkout", "switch", "stash", "bisect":
-			if subCmd == "" {
-				subCmd = a
-			}
-		}
-	}
-
-	switch subCmd {
-	case "push", "fetch", "pull", "clone":
-		for _, a := range args {
-			if a == "--force" || a == "--force-with-lease" || a == "-f" {
-				res.Risk = RiskDestructive
-				res.Reason = "Force push can overwrite remote history"
-				return res
-			}
-		}
-		res.Risk = RiskNetwork
-		res.Reason = "Remote git operation"
-		return res
-
-	case "reset":
-		for _, a := range args {
-			if a == "--hard" || a == "--merge" || a == "--keep" {
-				res.Risk = RiskDestructive
-				res.Reason = fmt.Sprintf("Git reset %s discards uncommitted changes irreversibly", a)
-				return res
-			}
-		}
-		res.Risk = RiskProjectWrite
-		res.Reason = "Git write operation"
-		return res
-
-	case "clean":
-		for _, a := range args {
-			if a == "-n" || a == "--dry-run" {
-				res.Risk = RiskSafe
-				res.Reason = "Git clean dry run"
-				return res
-			}
-		}
-		res.Risk = RiskDestructive
-		res.Reason = "Git clean removes untracked files — changes cannot be recovered"
-		return res
-
-	case "checkout":
-		for _, a := range args {
-			if strings.HasPrefix(a, "-") && strings.ContainsAny(a, "f") {
-				res.Risk = RiskDestructive
-				res.Reason = "Force checkout discards local changes"
-				return res
-			}
-		}
-		res.Risk = RiskProjectWrite
-		res.Reason = "Git write operation"
-		return res
-
-	case "add", "rm", "mv", "commit", "rebase", "cherry-pick", "merge",
-		"switch", "stash", "bisect":
-		res.Risk = RiskProjectWrite
-		res.Reason = "Git write operation"
-		return res
-	}
-
-	res.Risk = RiskSafe
-	return res
-}
-
-func classifyNpm(args []string, res *CommandSafetyResult) *CommandSafetyResult {
-	for _, a := range args {
-		switch a {
-		case "install", "i", "add", "uninstall", "remove", "update", "upgrade":
-			res.Risk = RiskNetwork
-			res.Reason = "Installing/updating npm packages"
-			return res
-		}
-	}
-	res.Risk = RiskSafe
-	return res
-}
-
-func classifyPip(args []string, res *CommandSafetyResult) *CommandSafetyResult {
-	for _, a := range args {
-		switch a {
-		case "install", "uninstall", "download", "wheel":
-			res.Risk = RiskNetwork
-			res.Reason = "Python package operation"
-			return res
-		}
-	}
-	res.Risk = RiskSafe
-	return res
-}
-
-func classifyGo(args []string, res *CommandSafetyResult) *CommandSafetyResult {
-	for _, a := range args {
-		switch a {
-		case "install", "get", "mod":
-			res.Risk = RiskNetwork
-			res.Reason = "Go package/module operation"
-			return res
-		}
-	}
-	res.Risk = RiskSafe
-	return res
-}
-
-func classifyCargo(args []string, res *CommandSafetyResult) *CommandSafetyResult {
-	for _, a := range args {
-		switch a {
-		case "install", "uninstall", "publish":
-			res.Risk = RiskNetwork
-			res.Reason = "Cargo package operation"
-			return res
-		}
-	}
-	res.Risk = RiskSafe
 	return res
 }
 

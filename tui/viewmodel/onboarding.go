@@ -312,21 +312,22 @@ func (m *App) continueOnboardingAccount(result settingsui.AccountChangeResultMsg
 
 // continueOnboardingErrand runs after a setup route's Settings save has
 // installed the saved model in body. Once Main Agent has a saved model, the
-// route opens Errand's model, unless the user already chose one. Opening the
-// editor neither applies nor saves a role.
+// route opens Errand's model, unless the user already chose one or Errand
+// uses the ChatGPT account's background model. Opening the editor neither
+// applies nor saves a role.
 func (m *App) continueOnboardingErrand(saved *settingsui.Model, body *settingsui.WorkspaceSettingsSurface) {
 	state := &m.onboarding
 	if saved == nil || saved != state.errandModel || state.errandGen != m.workspaces.switchGen.Load() || body == nil {
 		return
 	}
-	agents := m.ws.LoadAppSettings().Agents
-	if agents.Categories["default"].Model == "" {
+	app := m.ws.LoadAppSettings()
+	if app.Agents.Categories["default"].Model == "" {
 		// Another page was saved first; keep waiting for the Main Agent model.
 		state.errandModel = body.Model()
 		return
 	}
 	state.errandModel = nil
-	if agents.Categories[setting.ErrandRoleID].Model != "" {
+	if !errandNeedsModel(app) {
 		return
 	}
 	m.runDetachedAsyncCmd(body.ShowErrandSetup())
@@ -337,4 +338,19 @@ func (m *App) continueOnboardingErrand(saved *settingsui.Model, body *settingsui
 		}
 		window.MarkContentDirty()
 	}
+}
+
+// errandNeedsModel reports whether first setup asks for Errand's model:
+// Errand has no model of its own, and its account is not a ChatGPT account,
+// which already has a background model for it.
+func errandNeedsModel(app setting.App) bool {
+	errand := app.Agents.Categories[setting.ErrandRoleID]
+	if errand.Model != "" {
+		return false
+	}
+	account := errand.AccountID
+	if account == "" {
+		account = app.Agents.Categories["default"].AccountID
+	}
+	return setting.CodexRoleModel(setting.ErrandRoleID, app.Accounts[account]) == ""
 }

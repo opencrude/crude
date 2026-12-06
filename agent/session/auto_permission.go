@@ -132,12 +132,12 @@ func (s *Session) permissionReviewer(a *turnloop.Agent) turnloop.PermissionRevie
 			return unresolved("The request changed while Auto Review checked it.")
 		}
 		reason := strings.TrimSpace(review.Reason)
-		if review.Decision == "deny" && settings.DenyMode != "deny" {
+		if review.Decision == "deny" && settings.DenyMode == "ask" {
 			return turnloop.PermissionReview{Decision: "ask", Reason: "Auto Review recommends not running this. " + reason}
 		}
 		if review.Decision == "ask" && settings.UnresolvedMode == "deny" {
 			if reason == "" {
-				reason = "Automatic reviewer was uncertain; the operation was not executed."
+				reason = "Auto Review was not sure that this is safe."
 			}
 			return turnloop.PermissionReview{Decision: "deny", Reason: reason}
 		}
@@ -260,7 +260,7 @@ func permissionDecisionReview(answer provider.DecisionAnswer, minConfidence int)
 	case answer.Choice == rootprompt.PermissionDecisionBlock && answer.Probabilities[rootprompt.PermissionDecisionBlock] >= floor:
 		return turnloop.PermissionReview{Decision: "deny", Reason: fmt.Sprintf("The decision model is %d%% sure that this can cause harm that you did not ask for.", percent(rootprompt.PermissionDecisionBlock))}
 	default:
-		return turnloop.PermissionReview{Decision: "ask", Reason: fmt.Sprintf("The model did not reach %d%% confidence for a decision.", minConfidence)}
+		return turnloop.PermissionReview{Decision: "ask", Reason: fmt.Sprintf("The decision model was less than %d%% sure that this is safe.", minConfidence)}
 	}
 }
 
@@ -284,10 +284,12 @@ func permissionReviewExtraBody(p *provider.Provider, format string) (map[string]
 			"schema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"decision": map[string]any{"type": "string", "enum": []string{"allow", "deny", "ask"}},
-					"reason":   map[string]any{"type": "string"},
+					"risk_level":         map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "critical"}},
+					"user_authorization": map[string]any{"type": "string", "enum": []string{"high", "medium", "low", "unknown"}},
+					"outcome":            map[string]any{"type": "string", "enum": []string{"allow", "deny"}},
+					"rationale":          map[string]any{"type": "string"},
 				},
-				"required":             []string{"decision", "reason"},
+				"required":             []string{"risk_level", "user_authorization", "outcome", "rationale"},
 				"additionalProperties": false,
 			},
 		},
@@ -434,35 +436,37 @@ func (c *Config) credentialValues() []string {
 }
 
 func parsePermissionReview(text string) (turnloop.PermissionReview, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		lineEnd := strings.IndexByte(text, '\n')
-		closeAt := strings.LastIndex(text, "```")
-		if lineEnd < 0 || closeAt <= lineEnd || strings.TrimSpace(text[closeAt+3:]) != "" {
-			return turnloop.PermissionReview{}, false
-		}
-		label := strings.TrimSpace(text[3:lineEnd])
-		if label != "" && !strings.EqualFold(label, "json") {
-			return turnloop.PermissionReview{}, false
-		}
-		text = strings.TrimSpace(text[lineEnd+1 : closeAt])
+	// Some models write a sentence or a Markdown fence around the object.
+	// The answer is the one JSON object in the text.
+	start, end := strings.IndexByte(text, '{'), strings.LastIndexByte(text, '}')
+	if start < 0 || end < start {
+		return turnloop.PermissionReview{}, false
 	}
+	text = text[start : end+1]
 	var wire struct {
-		Decision string `json:"decision"`
-		Reason   string `json:"reason"`
+		RiskLevel         string `json:"risk_level"`
+		UserAuthorization string `json:"user_authorization"`
+		Outcome           string `json:"outcome"`
+		Rationale         string `json:"rationale"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
 	if decoder.Decode(&wire) != nil || decoder.Decode(new(any)) != io.EOF {
 		return turnloop.PermissionReview{}, false
 	}
-	if wire.Decision != "allow" && wire.Decision != "deny" && wire.Decision != "ask" {
+	if wire.Outcome != "allow" && wire.Outcome != "deny" {
 		return turnloop.PermissionReview{}, false
 	}
-	if strings.TrimSpace(wire.Reason) == "" || len(wire.Reason) > 512 {
+	reason := strings.TrimSpace(wire.Rationale)
+	if len(reason) > 512 {
 		return turnloop.PermissionReview{}, false
 	}
-	return turnloop.PermissionReview{Decision: wire.Decision, Reason: wire.Reason}, true
+	if reason == "" {
+		if wire.Outcome == "deny" {
+			return turnloop.PermissionReview{}, false
+		}
+		reason = "The action is routine."
+	}
+	return turnloop.PermissionReview{Decision: wire.Outcome, Reason: reason}, true
 }
 
 func emitPermissionReviewUsage(a *turnloop.Agent, p *provider.Provider, usage *provider.ChatUsage, succeeded bool, emit func(turnloop.AgentEvent)) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"crude/agent/prompt"
@@ -57,10 +58,14 @@ type permissionAction struct {
 	id, summary string
 }
 
+// Auto Review sees enough of the conversation to judge the big picture: an
+// explicit order or a standing permission the user gave earlier, and the
+// path of the agent's recent work. The payload limit drops the oldest
+// entries first.
 const (
-	reviewRequestCount = 3
+	reviewRequestCount = 12
 	reviewRequestBytes = 2000
-	reviewActionCount  = 8
+	reviewActionCount  = 12
 	reviewActionBytes  = 400
 )
 
@@ -150,8 +155,47 @@ type CommandApprovals interface {
 	ApproveCommand(keys []string)
 }
 
+// An Auto Review block goes back to the agent as the tool result, so the
+// agent chooses a safer step and the user is not interrupted. Repeated blocks
+// show that the agent keeps pushing at a limit; then the user decides. Claude
+// Code and Codex use the same kind of limit for their reviewers.
+const (
+	reviewBlockStreak = 3
+	reviewBlockTotal  = 20
+)
+
+// reviewBlocks counts the Auto Review blocks of one agent since the user
+// last answered one of its permission prompts.
+type reviewBlocks struct {
+	mu            sync.Mutex
+	streak, total int
+}
+
+// blocked records one block and reports whether the user must now decide.
+func (b *reviewBlocks) blocked() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.streak++
+	b.total++
+	return b.streak >= reviewBlockStreak || b.total >= reviewBlockTotal
+}
+
+// allowed ends a streak of blocks.
+func (b *reviewBlocks) allowed() {
+	b.mu.Lock()
+	b.streak = 0
+	b.mu.Unlock()
+}
+
+// answered starts a new count after the user decided a permission prompt.
+func (b *reviewBlocks) answered() {
+	b.mu.Lock()
+	b.streak, b.total = 0, 0
+	b.mu.Unlock()
+}
+
 // reviewPermission asks Auto Review about one request. allowed reports that
-// it may run; denied is the tool result of a reviewer denial; note explains
+// it may run; denied is the tool result of a reviewer block; note explains
 // to the user why Auto Review left the decision to them.
 func (a *Agent) reviewPermission(ctx context.Context, tc provider.ToolCall, params map[string]any, risk safety.CommandRisk, reason string, emit func(AgentEvent)) (allowed bool, note string, denied *execResult) {
 	if a.PermissionReviewer == nil || a.yoloEnabled() {
@@ -161,19 +205,21 @@ func (a *Agent) reviewPermission(ctx context.Context, tc provider.ToolCall, para
 	if ctx.Err() != nil {
 		return false, "", &execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: "Permission review interrupted because the active turn was cancelled.", Outcome: toolresult.Outcome{State: toolresult.Cancelled}}, toolError: true}
 	}
-	if review.Decision != "allow" && review.Decision != "deny" {
+	switch review.Decision {
+	case "allow":
+		a.reviewBlocks.allowed()
+		emit(AgentEvent{Type: "permission_resolved", Data: map[string]any{"internal_id": tc.InternalID, "tool_id": tc.ID, "tool": tc.Function.Name, "decision": "reviewer-allowed", "reason": review.Reason}})
+		return true, "", nil
+	case "deny":
+		if a.reviewBlocks.blocked() {
+			return false, "Auto Review blocked this and other recent actions of this agent, so you decide. It says: " + review.Reason, nil
+		}
+		emit(AgentEvent{Type: "permission_resolved", Data: map[string]any{"internal_id": tc.InternalID, "tool_id": tc.ID, "tool": tc.Function.Name, "decision": "reviewer-denied", "reason": review.Reason}})
+		message := fmt.Sprintf("Auto Review blocked this action. Reason: %s", review.Reason)
+		return false, "", &execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: message, AgentHint: prompt.HintReviewBlocked, Outcome: toolresult.Outcome{State: toolresult.Denied}}, toolError: true}
+	default:
 		return false, review.Reason, nil
 	}
-	tag := "reviewer-allowed"
-	if review.Decision == "deny" {
-		tag = "reviewer-denied"
-	}
-	emit(AgentEvent{Type: "permission_resolved", Data: map[string]any{"internal_id": tc.InternalID, "tool_id": tc.ID, "tool": tc.Function.Name, "decision": tag, "reason": review.Reason}})
-	if review.Decision == "allow" {
-		return true, "", nil
-	}
-	message := fmt.Sprintf("Automatic reviewer denied this operation. Reason: %s", review.Reason)
-	return false, "", &execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: message, AgentHint: prompt.HintDenied, Outcome: toolresult.Outcome{State: toolresult.Denied}}, toolError: true}
 }
 
 // permissionWait is the outcome of a permission prompt.

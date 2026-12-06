@@ -376,11 +376,11 @@ func (s AutoPermission) Normalized() AutoPermission {
 	if s.MinAllowConfidence < 1 || s.MinAllowConfidence > 100 {
 		s.MinAllowConfidence = DefaultAutoReviewConfidence
 	}
-	if s.DenyMode != "deny" {
-		s.DenyMode = "ask"
+	if s.DenyMode != "ask" {
+		s.DenyMode = "deny"
 	}
-	if s.UnresolvedMode != "deny" {
-		s.UnresolvedMode = "ask"
+	if s.UnresolvedMode != "ask" {
+		s.UnresolvedMode = "deny"
 	}
 	switch s.ThinkingEffort {
 	case "low", "medium", "high", "max":

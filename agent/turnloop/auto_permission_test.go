@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/safety"
 	"crude/agent/tools"
@@ -253,5 +254,57 @@ func TestReviewChecksExplicitShellAndExtraAccess(t *testing.T) {
 	result := a.executeOneToolCall(t.Context(), call, func(AgentEvent) {}, nil, new(string))
 	if !reviewed || ran || result.result.Outcome.State != toolresult.Denied {
 		t.Fatalf("reviewed=%v ran=%v result=%+v", reviewed, ran, result)
+	}
+}
+
+// An Auto Review block goes back to the agent without a prompt, so the
+// agent can choose a safer step. After three blocks in a row the user
+// decides, and the user's answer starts a new count.
+func TestReviewBlocksGoToTheAgentUntilTheyRepeat(t *testing.T) {
+	a := newPermissionLifecycleAgent(t)
+	decision := "deny"
+	a.PermissionReviewer = func(context.Context, PermissionRequest, func(AgentEvent)) PermissionReview {
+		return PermissionReview{Decision: decision, Reason: "The user did not ask to publish."}
+	}
+	ran := 0
+	a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+		ran++
+		return tools.ToolResult{Content: "done"}, nil
+	}
+	responses := make(chan conversation.BlockResponse, 1)
+	run := func() (execResult, string) {
+		note := ""
+		result := a.executeOneToolCall(t.Context(), commandPermissionCall("npm publish"), func(evt AgentEvent) {
+			if evt.Type == "blocking" {
+				note = evt.Data.(map[string]string)["auto_review"]
+				responses <- conversation.BlockResponse{RequestID: "internal-command", Outcome: conversation.BlockAnswered, Value: "allow"}
+			}
+		}, responses, new(string))
+		return result, note
+	}
+	for i := range 2 {
+		result, note := run()
+		if note != "" || ran != 0 || result.result.Outcome.State != toolresult.Denied ||
+			!strings.Contains(result.result.Content, "The user did not ask to publish.") || result.result.AgentHint != prompt.HintReviewBlocked {
+			t.Fatalf("block %d did not go to the agent: note=%q ran=%d result=%+v", i+1, note, ran, result)
+		}
+	}
+	result, note := run()
+	if !strings.Contains(note, "The user did not ask to publish.") || ran != 1 || result.toolError {
+		t.Fatalf("the third block in a row did not ask the user: note=%q ran=%d result=%+v", note, ran, result)
+	}
+	result, note = run()
+	if note != "" || ran != 1 || result.result.Outcome.State != toolresult.Denied {
+		t.Fatalf("the user's answer did not start a new count: note=%q ran=%d", note, ran)
+	}
+	decision = "allow"
+	if result, note = run(); note != "" || ran != 2 {
+		t.Fatalf("an allowed action did not run: note=%q ran=%d", note, ran)
+	}
+	decision = "deny"
+	for i := range 2 {
+		if result, note = run(); note != "" || result.result.Outcome.State != toolresult.Denied {
+			t.Fatalf("an allowed action did not end the streak: block %d note=%q", i+1, note)
+		}
 	}
 }

@@ -17,6 +17,34 @@ import (
 // compares it with the npm registry. A var so tests can pin a value.
 var codexClientVersion = "0.174.0"
 
+// The Codex client uses these models for its own background work on a
+// ChatGPT account: CodexAutoReviewModel reviews actions before they run, and
+// the Terra-class CodexBackgroundModel does memory work. Crude uses the same
+// models for Auto Review, Errand and the Memory Agent on a ChatGPT account
+// when the user has not chosen a model for them. TestCodexRoleModelsAreCurrent
+// compares them with the Codex sources.
+const (
+	CodexAutoReviewModel  = "codex-auto-review"
+	CodexBackgroundModel  = "gpt-6.1-terra"
+	codexBackgroundFamily = "-terra"
+)
+
+// IsCodexAccount reports an account that uses the ChatGPT (Codex) backend.
+func IsCodexAccount(account Account) bool {
+	return account.ProviderID != "" && account.Connection.StandardForModel("", account.ProviderID) == "codex"
+}
+
+// CodexModelOffered reports whether the account offers model. An account
+// whose model list is not loaded yet is assumed to offer it.
+func CodexModelOffered(account Account, model string) bool {
+	roster := CachedTierRoster(account)
+	if roster == nil {
+		return true
+	}
+	_, ok := roster[model]
+	return ok
+}
+
 // CodexStandard is the OpenAI Responses wire protocol spoken by the ChatGPT
 // subscription backend at https://chatgpt.com/backend-api/codex. Chat, request
 // encoding, streaming, and auth are identical to the Responses API; only the

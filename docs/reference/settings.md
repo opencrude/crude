@@ -297,7 +297,9 @@ It asks for an account and for two models: one for Main Agent and one for Errand
 It says why: Errand does the background work of every session (checkpoints,
 code suggestions, memory and language-server checks), so a fast, low-cost model
 keeps that work quick and cheap. Until the user selects one, Errand uses the
-Main Agent model. The text always shows in full; the frame grows instead.
+Main Agent model. A ChatGPT account needs no second choice: Errand uses its
+background model (see [ChatGPT accounts](#chatgpt-accounts-set-up-the-background-agents)).
+The text always shows in full; the frame grows instead.
 The reminder reads committed state and appears at most once per shell launch.
 It has exactly two buttons: **Do not show this again** and **OK**.
 OK has initial focus and opens the native Add Account form directly.
@@ -316,7 +318,8 @@ The draft offers the new account without saving a role choice.
 **Apply agent** stages the explicit model choice, and ordinary Settings **Save** persists it.
 Account or model errors retain the correct draft, and cancellation leaves project files available.
 When a setup route's Settings Save first commits a Main Agent model, setup opens
-Errand's **Model** tab, unless Errand already has its own model. The field says
+Errand's **Model** tab, unless Errand already has its own model or uses a
+ChatGPT account's background model. The field says
 why a fast, low-cost model is a good choice. Opening the tab saves nothing; Errand
 keeps using the Main Agent model until its own choice is applied and saved.
 Setup neither creates a session nor starts inference or retries a failed action automatically.
@@ -777,6 +780,30 @@ prompt. Memory and permission jobs keep their own no-tools contracts rather
 than inheriting the coding-agent prompt. See
 [model prompts and project guidance](prompt-architecture.md).
 
+#### ChatGPT accounts set up the background agents
+
+A ChatGPT (Codex) account brings the models that the Codex client uses for its
+own background work. While Errand, Memory Agent or Auto Review Agent has no
+model of its own and runs on a ChatGPT account (its own, else Errand's or Main
+Agent's), it uses that model:
+
+| Agent | Model | Codex uses it for |
+|---|---|---|
+| Errand | `gpt-6.1-terra` (Terra class) | memory consolidation |
+| Memory Agent | follows Errand | memory consolidation |
+| Auto Review Agent | `codex-auto-review` | reviewing actions before they run |
+
+The Agents list and the editors name it **ChatGPT default**. A model the user
+chooses always wins, and agents that do their own coding (Main Agent,
+Researcher, Crafter) keep their models. When the account's model list is loaded
+and does not offer the model (some plans do not), the ordinary inheritance
+applies. Nothing is saved: the choice follows the account live, and first
+setup stops after the Main Agent model. Turning Auto Review on stays the
+user's choice. `provider.CodexAutoReviewModel` and
+`provider.CodexBackgroundModel` hold the IDs; `TestCodexRoleModelsAreCurrent`
+reads the current Codex sources (the approval review model and the newest
+listed Terra model) and fails when OpenAI changes them.
+
 Memory Agent uses no tools. Its account and model follow Errand unless the
 user chooses an override. Instructions and availability remain independent in
 Agents, and recall and extraction cadence remain on the Memory page. Disabling Memory Agent
@@ -833,12 +860,13 @@ Auto Review Agent is a separate no-tools built-in. Its model options, enable
 switch, restrictions, and policy live on its Model / Instructions / Review tabs
 in Agents. Its account and model follow
 Errand's configured workspace connection unless the user chooses an override.
-It does not use session overrides or the Main Agent as a reviewer. Restrictions
+On a ChatGPT account it uses Codex's review model. It never uses session
+overrides or the Main Agent's model as a reviewer. Restrictions
 can only narrow approvals and are limited to 1,024 bytes. Turning Auto Review on
 is a separate choice. A tool confirmation offers an `Auto Review…` choice while the
 agent is off; it opens this same Agents page instead of answering the request,
 so the user turns on automatic review without hunting through Settings. It is
-not YOLO: the reviewer still asks or denies when unsure. Security → Auto Review
+not YOLO: a block or an unsure answer never runs the action. Security → Auto Review
 Policy is a synchronized projection of the same persisted policy, not a second
 runtime authority. Resetting the
 agent identity does not reset that policy. Hard constraints are stated beside
@@ -992,36 +1020,58 @@ a permission prompt would otherwise be required and YOLO is off. Children keep
 their existing capability policies; this setting does not loosen those policies.
 
 The reviewer sees the exact action and arguments, the command checker's
-finding, the OS, shell and workspace path, and short excerpts from recent
-user requests and earlier tool calls. This helps it tell routine work from
-an action the user did not ask for. It does not get the full conversation,
-tool results, or a fresh read of files or environment variables. The chosen
+finding, the OS, shell and workspace path, the user's latest 12 requests and
+the agent's latest 12 tool calls (each clipped at both ends). The requests
+show explicit orders and standing permissions; the tool calls show where the
+agent's work is going, so the reviewer can catch an action that drifted from
+the task deep in a long run. It does not get assistant text, tool results, or
+a fresh read of files or environment variables, so neither the agent nor a
+file it read can argue for an action. The chosen
 provider receives this input. Crude replaces saved account credentials in
 context excerpts and skips remote review if the action contains a saved
 credential. The exact action is never cut to fit the input limit.
 
+**The policy rates risk and authorization.** Crude's reviewer prompt uses the
+method of the Codex approval reviewer: rate the risk of the exact action (low,
+medium, high, critical), rate how far the user's requests authorize it (high,
+medium, low, unknown), then derive the outcome. Low and medium risk run unless
+they break a limit the user stated. High risk runs when the user authorized it
+and it is narrowly scoped. Critical risk runs only on the user's explicit
+order. An explicit order or standing permission is never blocked only because
+it is risky.
+
+**A block goes back to the agent.** With **When it blocks: Tell the agent**
+(the default) the agent gets the reason as the tool result and chooses a
+safer step, or asks the user for the action. The user is not interrupted. After
+3 blocks in a row, or 20 since the user last answered a prompt of that agent,
+the next block asks the user; an answer starts a new count. Claude Code and
+Codex use the same kind of limit for their reviewers. **Ask me** asks the user
+about every block. **When unsure** works the same way for an unsure decision
+model and for a review that failed.
+
 When Auto Review leaves a request to the user, the prompt says why in its
-**Auto Review** line: it was not sure (with its reason), it recommends not running the action,
-it did not give a valid answer, it has no model, or the request was outside the
-limits above. When the Auto Review settings change while requests wait—for
+**Auto Review** line: the agent kept running into blocks (with the last reason),
+it recommends not running the action, it was not sure, it did not give a valid
+answer, it has no model, or the request was outside the limits above. When the Auto Review settings change while requests wait—for
 example the user turns it on from the `Auto Review…` choice—each waiting
 request is reviewed again; a request it decides closes without an answer from
 the user, and an answer the user gives first always wins. Other settings
 changes do not trigger a review.
 
-A decision model chooses whether to allow or block the action. Either choice
-needs the configured **Min. confidence** (80% by default in its Review tab).
-A less certain result follows the unresolved-review setting. Confident block
-recommendations follow the denial setting.
+A decision model chooses whether to allow or block the action. Allow needs the
+configured **Min. confidence** (80% by default in its Review tab); a less
+certain result follows **When unsure**, and a confident block follows **When it
+blocks**.
 Thinking effort, response format and token budgets apply only
 to chat models; timeout and retries apply to both.
 
-A strict `allow` response grants only this call. A model `deny` asks the human by
-default; users may choose automatic denial instead. **Unresolved review**
-independently controls structural ineligibility, a model `ask`, and exhausted
-technical recovery: `ask` pauses for a person, while `deny` rejects the exact
-operation so an unattended agent can continue without widening authority. Valid
-`allow`, `deny`, and `ask` decisions are never retried. Timeout, truncation,
+A chat reviewer answers `{"risk_level", "user_authorization", "outcome",
+"rationale"}`; `outcome` is `allow` or `deny`, and the parser takes the one JSON
+object even inside a sentence or fence. An `allow` grants only this call. **When
+unsure** also controls structural ineligibility and exhausted technical
+recovery: Tell the agent rejects the exact operation so the agent continues
+without widening authority, Ask me pauses for a person. Valid `allow` and
+`deny` decisions are never retried. Timeout, truncation,
 transport failure, unsupported
 automatic structured output, and malformed output consume only the configured
 technical retries. Each retry gets a fresh configured timeout and its output
@@ -1056,7 +1106,14 @@ Unknown-command, local-script and configured rules rate each command of a line;
 a rule may also name the whole line. The checker reads the inner command in
 supported launcher forms, such as `bash -c` and `wsl --`. It distinguishes
 routine reads from known side effects and names the script or program when it
-cannot check what the code does. This check is not a sandbox.
+cannot check what the code does. Tools with many subcommands (Git, npm, pip,
+Go, Cargo) list the subcommands they know; an unknown subcommand, alias or
+plugin needs review, and publishing, history rewrites and settings outside the
+project are never read-only. Reading a known credential store (SSH keys, Git,
+cloud and registry credentials, private key files, Crude's and Codex's account
+files) needs review even when the program only reads. Every check uses its
+own working state, so agents can check commands at the same time. This check
+is not a sandbox.
 
 System-path classification protects the filesystem root itself and descendants
 of named system directories such as `/etc` and `/usr`. An absolute path under
@@ -1868,9 +1925,9 @@ UI remains a limitation, not a promised automatic host selection.
   There is no lifetime or per-turn review-count cap: every exact non-hard-blocked
   operation remains eligible throughout a multi-day turn. Technical retries
   alone consume the configured attempt/token budget; valid
-  allow/deny/ask decisions are never retried. An unresolved-mode choice may ask
-  a human or deny the exact call so unattended work continues, but can never
-  approve uncertainty, secret/oversized input or exhausted recovery. Unknown,
+  allow/deny decisions are never retried. A block or an unresolved review goes
+  to the agent by default and to the user after 3 blocks in a row; neither
+  choice can approve uncertainty, secret/oversized input or exhausted recovery. Unknown,
   network, destructive and shell-composed operations are reviewer evidence, not
   structural exclusions; immutable hard blocks still run before review. Security
   keeps Command Safety separate. Never add toggles for hard blocks, human-owned

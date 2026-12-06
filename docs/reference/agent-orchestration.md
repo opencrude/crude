@@ -101,6 +101,9 @@ alerts remain globally visible without navigating away from the user's work.
 
 Each root and child has an independent Auto Review request lifecycle and
 per-turn budget. They share only the persisted reviewer policy and connection.
+Each agent also counts its own reviewer blocks: they go back to that agent,
+and its third block in a row asks the user (see
+[settings](settings.md#agents-catalog)).
 The owning session's live YOLO state bypasses reviewer and confirmation for the
 root plus its complete descendant tree; another root/session remains isolated.
 When confirmation is still required, the currently painted agent chat uses its

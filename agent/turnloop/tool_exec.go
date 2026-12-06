@@ -448,6 +448,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 				return execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: "Permission request interrupted because the active turn was cancelled.", Outcome: toolresult.Outcome{State: toolresult.Cancelled}}, toolError: true}
 			default:
 				resp := wait.response.Value
+				a.reviewBlocks.answered()
 				emitPermissionDecision(emit, tc, resp)
 				if resp == "deny" {
 					errMsg := fmt.Sprintf("Command denied by the user.\nReason: %s", sr.Reason)
@@ -572,6 +573,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		if wait.reviewed {
 			resp = "reviewed"
 		} else {
+			a.reviewBlocks.answered()
 			emitPermissionDecision(emit, tc, resp)
 		}
 		if resp != "allow" && resp != "always" && resp != "reviewed" {
@@ -748,6 +750,9 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			emit(AgentEvent{Type: "blocking", Data: approvalBlockingData(blockID, tc.Function.Name, id, reason, toolErr)})
 			response, answered := waitForBlockResponse(ctx, blockResolveCh, blockID)
 			emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
+			if answered {
+				a.reviewBlocks.answered()
+			}
 			authorized = answered && (response.Value == "allow" || response.Value == "always")
 		}
 		if authorized {

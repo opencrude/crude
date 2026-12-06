@@ -43,22 +43,15 @@ func TestReviewerOptInScopeAndExistingGrantSpendNothing(t *testing.T) {
 	}
 }
 
+// The default unresolved mode tells the agent; it never asks a human and
+// never approves.
 func TestReviewerUnresolvedDenyModeNeverRequiresHumanInput(t *testing.T) {
 	var calls atomic.Int32
 	server := providersim.New(t)
-	server.Respond(func(providersim.Request) providersim.Turn {
-		calls.Add(1)
-		return providersim.Text(`{"decision":"ask","reason":"intent is unclear"}`).WithoutUsage()
-	})
-
 	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
-	s.cfg.Safety.AutoPermission.UnresolvedMode = "deny"
+	s.cfg.Safety.AutoPermission.UnresolvedMode = ""
 	call := provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}
 	params := map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}
-	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "deny" || !strings.Contains(got.Reason, "unclear") {
-		t.Fatalf("model ask did not fail closed without a human: %+v", got)
-	}
-
 	server.Respond(func(providersim.Request) providersim.Turn {
 		calls.Add(1)
 		return providersim.Text("not json").WithoutUsage()
@@ -82,14 +75,18 @@ func TestReviewerDenialModeHasNoConcurrentLifetimeCap(t *testing.T) {
 	server := providersim.New(t)
 	server.Respond(func(providersim.Request) providersim.Turn {
 		calls.Add(1)
-		return providersim.Text(`{"decision":"deny","reason":"suspicious edit"}`).WithoutUsage()
+		return providersim.Text(`{"risk_level":"high","user_authorization":"unknown","outcome":"deny","rationale":"suspicious edit"}`).WithoutUsage()
 	})
 	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
 	call := provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}
 	params := map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}
 	s.cfg.Safety.AutoPermission.DenyMode = "ask"
 	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "ask" {
-		t.Fatal("default denied review did not ask human")
+		t.Fatal("Ask me did not ask the human about a block")
+	}
+	s.cfg.Safety.AutoPermission.DenyMode = ""
+	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "deny" || got.Reason != "suspicious edit" {
+		t.Fatalf("a block does not go to the agent by default: %+v", got)
 	}
 	s.cfg.Safety.AutoPermission.DenyMode = "deny"
 	calls.Store(0)
@@ -114,7 +111,7 @@ func TestRootAndChildReviewersRemainIndependentWithoutLifetimeCaps(t *testing.T)
 	server := providersim.New(t)
 	server.Respond(func(providersim.Request) providersim.Turn {
 		calls.Add(1)
-		return providersim.Text(`{"decision":"allow","reason":"routine edit"}`).WithoutUsage()
+		return providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"routine edit"}`).WithoutUsage()
 	})
 
 	s, root := newReviewerTestSession(t, server.BaseURL(providersim.Chat))

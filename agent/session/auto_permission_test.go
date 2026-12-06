@@ -31,7 +31,7 @@ func TestPermissionReviewerTransportHasNoLifetimeCallCap(t *testing.T) {
 		if len(messages) != 2 {
 			t.Error("reviewer received conversation history")
 		}
-		return providersim.Text(`{"decision":"allow","reason":"routine project edit"}`)
+		return providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"routine project edit"}`)
 	})
 
 	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
@@ -64,7 +64,7 @@ func TestPermissionReviewerSendsConfiguredFastTier(t *testing.T) {
 		request := simRawRequest(wire)
 		tier, _ := request["service_tier"].(string)
 		tiers <- tier
-		return providersim.Text(`{"decision":"allow","reason":"routine"}`).WithUsage(providersim.Usage{Input: 10, Output: 5})
+		return providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"routine"}`).WithUsage(providersim.Usage{Input: 10, Output: 5})
 	})
 
 	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
@@ -122,7 +122,7 @@ func TestPermissionReviewerUsesConfiguredRecovery(t *testing.T) {
 			return providersim.Reasoning("still reasoning", "", "").WithFinish(providersim.FinishLength).
 				WithUsage(providersim.Usage{Input: 100, Output: 96})
 		}
-		return providersim.Text("```json\n{\"decision\":\"allow\",\"reason\":\"routine project edit\"}\n```").
+		return providersim.Text("```json\n{\"risk_level\":\"low\",\"user_authorization\":\"high\",\"outcome\":\"allow\",\"rationale\":\"routine project edit\"}\n```").
 			WithUsage(providersim.Usage{Input: 100, Output: 24})
 	})
 
@@ -147,11 +147,12 @@ func TestPermissionReviewerFailsToHuman(t *testing.T) {
 		name, body string
 		status     int
 	}{
-		{"malformed", `{"decision":"allow"}`, 200},
+		{"no outcome", `{"risk_level":"low","rationale":"ok"}`, 200},
 		{"bad json", `not json`, 200},
-		{"extra fields", `{"decision":"allow","reason":"ok","always":true}`, 200},
-		{"unknown", `{"decision":"maybe","reason":"unsure"}`, 200},
-		{"trailing", `{"decision":"allow","reason":"ok"} {}`, 200},
+		{"ask is not an outcome", `{"outcome":"ask","rationale":"unsure"}`, 200},
+		{"unknown", `{"outcome":"maybe","rationale":"unsure"}`, 200},
+		{"deny without a reason", `{"risk_level":"high","outcome":"deny"}`, 200},
+		{"trailing", `{"outcome":"allow","rationale":"ok"} {}`, 200},
 		{"unavailable", "", 503},
 		{"huge", strings.Repeat("x", 20000), 200},
 	}
@@ -168,6 +169,7 @@ func TestPermissionReviewerFailsToHuman(t *testing.T) {
 			})
 
 			s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
+			s.cfg.Safety.AutoPermission.UnresolvedMode = "ask"
 			got := s.permissionReviewer(a)(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "write_file"}}, map[string]any{"path": "main.go", "content": "package main"}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 			if got.Decision != "ask" || calls.Load() != 1 {
 				t.Fatalf("failure did not ask once: %+v calls=%d", got, calls.Load())
@@ -181,7 +183,7 @@ func TestPermissionReviewerDropsStaleAndTimedOutDecisions(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			gate := providersim.NewGate()
 			server := providersim.New(t)
-			server.Script(providersim.Text(`{"decision":"allow","reason":"ok"}`).WithGate(gate))
+			server.Script(providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"ok"}`).WithGate(gate))
 
 			s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
 			s.cfg.Safety.AutoPermission.TimeoutSeconds = 1
@@ -210,8 +212,14 @@ func TestPermissionReviewerDropsStaleAndTimedOutDecisions(t *testing.T) {
 			}
 			select {
 			case got := <-done:
-				if got.Decision != "ask" {
-					t.Fatalf("stale approval=%+v", got)
+				// A stale or cancelled answer is dropped; a timed-out review
+				// goes to the agent like other failed reviews. None approves.
+				want := "ask"
+				if mode == "timeout" {
+					want = "deny"
+				}
+				if got.Decision != want {
+					t.Fatalf("stale approval=%+v, want %s", got, want)
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("review did not respect cancellation/timeout")
@@ -399,20 +407,24 @@ func TestAutoReviewSettingsChangeWakesWaitingRequests(t *testing.T) {
 
 // Auto Review accepts a decision model as well as a chat model. With the
 // Automatic model type, the Ollama account's model list selects System One.
-// Only a confident allow approves and only a confident block denies; an
-// unsure answer goes to the user, and the reviewer never falls back to chat.
+// Only a confident allow approves. A block or an unsure answer goes back to
+// the agent by default, or to the user with Ask me, and the reviewer never
+// falls back to chat.
 func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 	for _, tc := range []struct {
 		name, reply, want, denyMode string
 		floor                       int
+		unresolved                  string
 	}{
-		{"confident allow", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"block":0.2}}}}`, "allow", "ask", 0},
-		{"custom floor asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"block":0.2}}}}`, "ask", "ask", 85},
-		{"just below default asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.799,"block":0.201}}}}`, "ask", "ask", 0},
-		{"block is a recommendation", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "ask", "ask", 0},
-		{"confident block denies", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "deny", "deny", 0},
-		{"unsure block asks", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.35,"block":0.65}}}}`, "ask", "deny", 0},
-		{"service failure asks", "", "ask", "ask", 0},
+		{"unsure tells the agent by default", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.6,"block":0.4}}}}`, "deny", "", 0, ""},
+		{"confident block tells the agent by default", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "deny", "", 0, ""},
+		{"confident allow", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"block":0.2}}}}`, "allow", "ask", 0, "ask"},
+		{"custom floor asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"block":0.2}}}}`, "ask", "ask", 85, "ask"},
+		{"just below default asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.799,"block":0.201}}}}`, "ask", "ask", 0, "ask"},
+		{"block is a recommendation", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "ask", "ask", 0, "ask"},
+		{"confident block denies", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "deny", "deny", 0, "ask"},
+		{"unsure block asks", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.35,"block":0.65}}}}`, "ask", "deny", 0, "ask"},
+		{"service failure asks", "", "ask", "ask", 0, "ask"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var chats atomic.Int32
@@ -452,6 +464,7 @@ func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 			s.cfg.Safety.AutoPermission.MinAllowConfidence = tc.floor
 			s.cfg.Safety.AutoPermission.MaxAttempts = 1
 			s.cfg.Safety.AutoPermission.DenyMode = tc.denyMode
+			s.cfg.Safety.AutoPermission.UnresolvedMode = tc.unresolved
 			got := s.permissionReviewer(a)(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 			if got.Decision != tc.want || got.Reason == "" {
 				t.Fatalf("review=%+v, want %s", got, tc.want)
@@ -471,7 +484,7 @@ func TestPermissionReviewerInheritsWorkspaceErrandWithoutBorrowingSessionOverrid
 		if len(request.Tools) != 0 {
 			t.Error("permission review inherited Errand's tools")
 		}
-		return providersim.Text(`{"decision":"allow","reason":"routine edit"}`)
+		return providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"routine edit"}`)
 	})
 	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
 	settings := s.cfg.Safety.AutoPermission
