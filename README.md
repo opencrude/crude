@@ -51,13 +51,6 @@ Crude puts the whole development loop in one terminal window. You and the AI age
 
 Crude updates itself. To update by hand, run the same command again. The [installation guide](https://opencrude.github.io/#install) covers the optional GUI window and manual installation.
 
-### Uninstall
-
-Close Crude first. Delete `~/.crude` only if you also want to remove your sessions and settings.
-
-- **Windows:** delete `%LOCALAPPDATA%\Crude`, `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Crude.lnk` and `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\Crude`. Remove `%LOCALAPPDATA%\Crude\bin` from your user `Path` in Settings > System > About > Advanced system settings > Environment Variables. If no other program uses the JetBrainsMono Nerd Font and Crude RTL fonts, remove them in Settings > Personalization > Fonts.
-- **Linux:** delete `~/.local/bin/crude`, `~/.local/bin/crude-window`, `~/.local/bin/.crude-licenses`, `~/.local/share/crude`, `~/.local/share/applications/io.github.opencrude.Crude.desktop`, `~/.local/share/fonts/CrudeRTL` and `~/.local/share/fonts/JetBrainsMonoNerdFont`. Remove the `export PATH=` line for `~/.local/bin` from `~/.profile` and your shell rc file.
-
 ## Get started
 
 Run `crude` in your project folder. Crude guides you from there:

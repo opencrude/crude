@@ -327,9 +327,10 @@ that apply to Crude:
 - A "Code signing policy" on the home page and every release page, with
   "Free code signing provided by SignPath.io, certificate by SignPath
   Foundation", the team roles and a privacy statement. The README holds the
-  Privacy and Uninstall sections; the website footer and the release notes
-  that `release.yml` writes link to them. The Code signing policy section and
-  its links are added only after SignPath Foundation approves Crude.
+  Privacy section; the website footer and the release notes that
+  `release.yml` writes link to it. The Code signing policy and Uninstall
+  sections and their links are added only after SignPath Foundation approves
+  Crude.
 - Product name and version metadata are set on every signed file.
 - Uninstall instructions exist for everything the installers add.
 
