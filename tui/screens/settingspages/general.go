@@ -3,6 +3,7 @@ package settingspages
 import (
 	"encoding/json"
 
+	"crude/tui/fileicons"
 	"crude/tui/ui"
 	"crude/types/setting"
 )
@@ -51,11 +52,26 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		}, uiSettings.CaretMovementOrDefault(), "In right-to-left text, Left and Right move the caret to the next cell on that side, or to the next character in the text."),
 		ui.SeparatorFieldState("workspace-tree", "File tree"),
 		ui.BoolFieldState("show-hidden", "Hidden files", uiSettings.ShowHiddenFilesOrDefault(), "Include dotfiles in the workspace tree."),
-		ui.BoolFieldState("show-icons", "File icons", uiSettings.ShowIcons, "Show file-type icons beside names."),
-		ui.BoolFieldState("nerd-font", "Nerd Font icons", uiSettings.UseNerdFont, "Use extended icon glyphs. Turn on only if your terminal font is a Nerd Font."),
-		ui.BoolFieldState("git-status", "Git status", uiSettings.ShowGitStatus, "Mark changed files in the tree."),
-		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnostics, "Mark files that have language diagnostics."),
+		ui.BoolFieldState("show-icons", "File icons", uiSettings.ShowIconsOrDefault(), "Show file-type icons beside names."),
+		ui.BoolFieldState("nerd-font", "Nerd Font icons", fileicons.NerdFont(uiSettings.UseNerdFont), "Use extended icon glyphs. Turn on only if your terminal font is a Nerd Font."),
+		ui.BoolFieldState("git-status", "Git status", uiSettings.ShowGitStatusOrDefault(), "Mark changed files in the tree."),
+		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnosticsOrDefault(), "Mark files that have language diagnostics."),
 	)
+}
+
+func (m *Model) collectFileTree(cfg *setting.UI) {
+	cfg.ShowHiddenFiles = m.fileTreeChoice("show-hidden", cfg.ShowHiddenFiles, cfg.ShowHiddenFilesOrDefault())
+	cfg.ShowIcons = m.fileTreeChoice("show-icons", cfg.ShowIcons, cfg.ShowIconsOrDefault())
+	cfg.UseNerdFont = m.fileTreeChoice("nerd-font", cfg.UseNerdFont, fileicons.NerdFont(cfg.UseNerdFont))
+	cfg.ShowGitStatus = m.fileTreeChoice("git-status", cfg.ShowGitStatus, cfg.ShowGitStatusOrDefault())
+	cfg.ShowDiagnostics = m.fileTreeChoice("diagnostics", cfg.ShowDiagnostics, cfg.ShowDiagnosticsOrDefault())
+}
+
+func (m *Model) fileTreeChoice(field string, stored *bool, initial bool) *bool {
+	if value := m.value(catUI, field) == "on"; value != initial {
+		return &value
+	}
+	return stored
 }
 
 func (m *Model) sessionClearField(id, label string, value bool, description string) *ui.FieldState {

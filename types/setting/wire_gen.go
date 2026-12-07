@@ -4432,10 +4432,26 @@ func (z *UI) MarshalMsg(b []byte) (o []byte, err error) {
 	} else {
 		o = msgp.AppendBool(o, *z.ShowHiddenFiles)
 	}
-	o = msgp.AppendBool(o, z.ShowIcons)
-	o = msgp.AppendBool(o, z.UseNerdFont)
-	o = msgp.AppendBool(o, z.ShowGitStatus)
-	o = msgp.AppendBool(o, z.ShowDiagnostics)
+	if z.ShowIcons == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBool(o, *z.ShowIcons)
+	}
+	if z.UseNerdFont == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBool(o, *z.UseNerdFont)
+	}
+	if z.ShowGitStatus == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBool(o, *z.ShowGitStatus)
+	}
+	if z.ShowDiagnostics == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBool(o, *z.ShowDiagnostics)
+	}
 	o = msgp.AppendBool(o, z.CompactMode)
 	o = msgp.AppendInt(o, z.MessageDelay)
 	o = msgp.AppendBool(o, z.AnimationsEnabled)
@@ -4536,25 +4552,69 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
-	z.ShowIcons, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "ShowIcons")
-		return
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.ShowIcons = nil
+	} else {
+		if z.ShowIcons == nil {
+			z.ShowIcons = new(bool)
+		}
+		*z.ShowIcons, bts, err = msgp.ReadBoolBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "ShowIcons")
+			return
+		}
 	}
-	z.UseNerdFont, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "UseNerdFont")
-		return
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.UseNerdFont = nil
+	} else {
+		if z.UseNerdFont == nil {
+			z.UseNerdFont = new(bool)
+		}
+		*z.UseNerdFont, bts, err = msgp.ReadBoolBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "UseNerdFont")
+			return
+		}
 	}
-	z.ShowGitStatus, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "ShowGitStatus")
-		return
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.ShowGitStatus = nil
+	} else {
+		if z.ShowGitStatus == nil {
+			z.ShowGitStatus = new(bool)
+		}
+		*z.ShowGitStatus, bts, err = msgp.ReadBoolBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "ShowGitStatus")
+			return
+		}
 	}
-	z.ShowDiagnostics, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "ShowDiagnostics")
-		return
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.ShowDiagnostics = nil
+	} else {
+		if z.ShowDiagnostics == nil {
+			z.ShowDiagnostics = new(bool)
+		}
+		*z.ShowDiagnostics, bts, err = msgp.ReadBoolBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "ShowDiagnostics")
+			return
+		}
 	}
 	z.CompactMode, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
@@ -4608,7 +4668,27 @@ func (z *UI) Msgsize() (s int) {
 	} else {
 		s += msgp.BoolSize
 	}
-	s += msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.IntSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ContextHelp) + msgp.StringPrefixSize + len(z.AttachmentOpen) + z.DesktopNotifications.Msgsize() + msgp.StringPrefixSize + len(z.RightToLeft) + msgp.StringPrefixSize + len(z.CaretMovement)
+	if z.ShowIcons == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.BoolSize
+	}
+	if z.UseNerdFont == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.BoolSize
+	}
+	if z.ShowGitStatus == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.BoolSize
+	}
+	if z.ShowDiagnostics == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.BoolSize
+	}
+	s += msgp.BoolSize + msgp.IntSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ContextHelp) + msgp.StringPrefixSize + len(z.AttachmentOpen) + z.DesktopNotifications.Msgsize() + msgp.StringPrefixSize + len(z.RightToLeft) + msgp.StringPrefixSize + len(z.CaretMovement)
 	return
 }
 

@@ -13,6 +13,7 @@ import (
 	_ "embed"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -92,6 +93,7 @@ type Server struct {
 	DiagnosticDiskPull    []string
 	Note                  string
 	Provenance            []Provenance
+	diskPullPlatform      *diskPullPlatform
 }
 
 // Asset is one downloadable file of a package for a set of targets.
@@ -121,11 +123,12 @@ type Package struct {
 
 // Catalog is an immutable, validated set of entries.
 type Catalog struct {
-	sources   map[string]SourceRecord
-	languages map[string]LanguageRecord
-	servers   map[string]ServerRecord
-	packages  map[string]PackageRecord
-	order     []string // language IDs, sorted
+	sources           map[string]SourceRecord
+	languages         map[string]LanguageRecord
+	servers           map[string]ServerRecord
+	diskPullPlatforms map[string]*diskPullPlatform
+	packages          map[string]PackageRecord
+	order             []string // language IDs, sorted
 
 	byExtension   map[string][]string // extension -> language IDs, sorted
 	byInterpreter map[string][]string // shebang interpreter -> language IDs, sorted
@@ -263,6 +266,12 @@ func (c *Catalog) index() {
 	c.byExtension = map[string][]string{}
 	c.byInterpreter = map[string][]string{}
 	c.exactNames = map[string][]string{}
+	c.diskPullPlatforms = make(map[string]*diskPullPlatform)
+	for id, server := range c.servers {
+		if rule := server.DiskPullPlatform; rule != nil {
+			c.diskPullPlatforms[id] = &diskPullPlatform{record: *rule, filename: regexp.MustCompile(rule.Filename)}
+		}
+	}
 	c.order = make([]string, 0, len(c.languages))
 	for id, language := range c.languages {
 		c.order = append(c.order, id)
@@ -331,6 +340,7 @@ func (c *Catalog) Server(id string) (Server, bool) {
 		InitializationOptions: cloneObject(record.InitializationOptions), Package: record.Package,
 		DiagnosticScope: record.DiagnosticScope, DiagnosticRootMarkers: slices.Clone(record.DiagnosticRootMarkers), Note: record.Note, Provenance: c.provenance(record.Sources),
 		DiagnosticDiskPull: slices.Clone(record.DiagnosticDiskPull),
+		diskPullPlatform:   c.diskPullPlatforms[id],
 	}
 	if h := record.Hints; h != nil {
 		server.Hints = Hints{
@@ -464,6 +474,12 @@ func cloneLanguageRecord(v LanguageRecord) LanguageRecord {
 func cloneServerRecord(v ServerRecord) ServerRecord {
 	v.Args, v.Environment, v.Sources = slices.Clone(v.Args), cloneStrings(v.Environment), slices.Clone(v.Sources)
 	v.Settings, v.InitializationOptions = cloneObject(v.Settings), cloneObject(v.InitializationOptions)
+	if p := v.DiskPullPlatform; p != nil {
+		platform := *p
+		platform.SettingsEnvironment = slices.Clone(p.SettingsEnvironment)
+		platform.Aliases = cloneStrings(p.Aliases)
+		v.DiskPullPlatform = &platform
+	}
 	if v.Hints != nil {
 		h := *v.Hints
 		h.Environment, h.Args, h.ArgPrefixes = cloneStrings(h.Environment), slices.Clone(h.Args), slices.Clone(h.ArgPrefixes)
