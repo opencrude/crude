@@ -545,13 +545,9 @@ func (t *TextField) Handle(ctx EventContext, evt Event) EventResult {
 		}
 		if t.pointer.moved || ctx.LocalX != t.pressX {
 			t.projectPointer(t.indexAtContentX(max(0, ctx.LocalX-t.contentX())))
-			t.pointer.moved = true
 		}
-		return EventResult{
-			Handled:    true,
-			Cmd:        t.endMouseSelection(ctx),
-			Invalidate: InvalidatePaint,
-		}
+		t.CancelPointerCapture()
+		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}
 	return EventResult{}
 }
@@ -609,35 +605,6 @@ func (t *TextField) DeleteTextSelection() bool {
 	}
 	t.ensureCursorVisible()
 	return true
-}
-
-// EndMouseSelection finishes a pointer drag. An editable field keeps the
-// dragged selection so it can be typed over, cut, deleted or copied with
-// Ctrl+C. A read-only field is a reading surface like the chat transcript: a
-// real drag copies the selection to the clipboard and drops it
-// (copy-on-release). A press that never moved only stops the drag.
-func (t *TextField) EndMouseSelection() tea.Cmd {
-	return t.endMouseSelection(EventContext{})
-}
-
-func (t *TextField) endMouseSelection(ctx EventContext) tea.Cmd {
-	if !t.IsSelecting() {
-		return nil
-	}
-	wasDrag := t.pointer.moved
-	t.CancelPointerCapture()
-	if !wasDrag || t.TextEditable() {
-		return nil
-	}
-	selected, ok := t.TextSelection()
-	if !ok {
-		return nil
-	}
-	t.edit.ClearSelection()
-	if t.TextSecret() {
-		return nil
-	}
-	return t.clipboardCopyFn(ctx)(selected)
 }
 
 // SetClipboardCopy overrides how copy commands are built (tests inject a

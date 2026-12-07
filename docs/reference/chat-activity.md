@@ -59,7 +59,7 @@ pane selects that pane's own rows (`PaintParams.PaneRows`), not the window the
 chat shows: the wheel scrolls the pane under the drag, a pointer above or below
 the pane scrolls it one row per tick, the pressed text stays selected when it
 leaves the window, the drag ends at the text under the pointer, and copy reads
-the pane's rows, also those outside the window. Selection endpoints survive an
+the pane's rows, also those outside the window. Markdown selections wait for an explicit Copy. Selection endpoints survive an
 append to their unchanged source prefix, but not a rewrite or source
 replacement. Independently rendered thought blocks retain their
 source-fragment identity, so identical paragraphs cannot steal each other's
@@ -278,9 +278,9 @@ reply the same way as an empty envelope: no row and no group boundary.
 
 The live typing caret follows the last streamed character. It takes the first
 padding cell after the last source span of the last row that shows source text,
-so a completed paragraph padded to the block width, an open code fence's Copy
-row or a blank spacer never moves it to the far edge or to an empty row. Live
-reasoning drops trailing line breaks for the same reason. A right-to-left row
+so a completed paragraph padded to the block width or a blank spacer never
+moves it to the far edge or to an empty row. Live reasoning drops trailing
+line breaks for the same reason. A right-to-left row
 keeps the caret at its logical end, beside the content.
 
 A nested pane scrollbar belongs to the pane rows. When a thinking pane starts
@@ -823,25 +823,28 @@ repeating those hints on every frame.
   the same pass. Native `RowSpan.Copy` ranges survive wrapping, clipping, search
   styles and nested-pane decoration. The chat selection owner reads those ranges;
   it never strips guessed indentation from painted rows. Inline-code no-break
-  padding, margins, code-chip labels and soft-wrap newlines are not source.
+  padding, margins and soft-wrap newlines are not source. Literal code wraps
+  at grapheme boundaries, without dropping spaces or rewrapping inside a list or quote.
   Actual tabs, repeated/trailing spaces, blank code lines and CRLF remain source.
   Paragraph/list/table-cell boundaries come from parsed nodes (tables copy as
   tab-separated cells), not the terminal's box characters. Selecting rendered
   Markdown copies semantic content, not Markdown delimiters; use the existing
   whole-message copy command when the original Markdown is needed.
-- **Code actions use those same parsed nodes.** Fenced and indented code blocks,
-  including blocks in lists/quotes, get one `Copy code` chip under the block. The
-  payload is Goldmark's container-adjusted code content, including its final
-  newline, never painted text. `ExtractLastCodeBlock` uses the identical parser
-  configuration and code-node extractor for **Copy last code block**. CommonMark's
-  open-at-EOF code block is also copyable; there is no second fence scanner.
+- **Drag selects; Copy writes.** Release keeps the selection in plain and
+  rendered chat without touching the clipboard. Press Ctrl+C (or Ctrl+Shift+C
+  if the terminal passes it through), or use **Copy selection**. Esc clears
+  the selection. Markdown Preview and Side by side use the same controls.
+  There is no per-block copy chip. **Copy last code block** still reads
+  Goldmark's container-adjusted code, including its final newline and
+  open-at-EOF fences.
 - **Copy ranges belong to the row projection.** No source metadata is persisted
   in canonical messages, stored in screen cells, or retained in a global lookup.
   Streaming retains the completed prefix and the unfinished paragraph separately,
   keyed by exact source bytes, message, content width and renderer. A cursor
   blink does not rewrap or resolve either. Text changes, width/theme changes and
   conversation switches cannot reuse a stale source map. The chat's one selection
-  owner retains source endpoints across reflow; it clears selection if that source
+  owner maps pointer rows through the list's paint geometry and retains source
+  endpoints across reflow; it clears selection if that source
   changes or disappears. When both endpoints belong to one semantic text, copy
   and highlight use that source range. Selecting a wrapped table cell therefore
   does not include neighboring cells. Mixed-source selections collect the mapped
@@ -850,12 +853,12 @@ repeating those hints on every frame.
 - **Private trace annotations never reach the terminal.** The narrow vendored
   Glamour hook marks semantic runs and suspends them around generated margins.
   The shared ANSI decoder consumes these private APC records against the current
-  projection, before painting. Source controls cannot create code actions or
-  source references. Goldmark still owns Markdown, Glamour/Lip Gloss own layout,
+  projection, before painting. Source controls cannot create source references.
+  Goldmark still owns Markdown, and Glamour/Lip Gloss own prose layout.
   Chroma owns highlighting, and the existing grapheme-width profile owns width.
   See `third_party/glamour/CRUDE.md` for the pinned upstream and local changes.
   OSC 8 remains for links, and the existing clipboard transport remains responsible
-  for OSC 52. Mouse release, keyboard copy and the block button use the shell's
+  for OSC 52. Explicit copy uses the shell's
   existing ordered clipboard worker; `Screen.SetClipboardCopy` connects it in the
   same way as shared text controls. This improves Crude-handled selection over
   SSH/tmux; external terminal-native selection can only copy the visible grid.

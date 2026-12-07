@@ -44,11 +44,13 @@ func (e *BlockElement) Finish(w io.Writer, ctx RenderContext) error {
 			// actual box, not the separator before a quote or a code block.
 			value = strings.Trim(value, "\n")
 		}
-		s := lipgloss.Wrap(
-			value,
-			int(bs.Width(ctx)), //nolint: gosec
-			" ,.;-+|",
-		)
+		width := int(bs.Width(ctx)) //nolint:gosec
+		var s string
+		if ctx.options.Source != nil {
+			s = ctx.options.Source.Wrap(value, width)
+		} else {
+			s = lipgloss.Wrap(value, width, " ,.;-+|")
+		}
 
 		mw := NewMarginWriter(ctx, w, current.Style)
 		mw.iw.direction = current.direction

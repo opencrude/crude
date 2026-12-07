@@ -1,6 +1,7 @@
 package settingspages
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -32,7 +33,7 @@ var autoReviewIdentity = [][]string{
 func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 	switch category {
 	case catAppearance:
-		return pageOwnership{include: [][]string{{"theme"}}}, true
+		return pageOwnership{include: append([][]string{{"theme"}}, appearanceUIPaths...)}, true
 	case catEditor:
 		return pageOwnership{include: [][]string{{"editor"}}}, true
 	case catLSP:
@@ -46,7 +47,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		if scope == setting.ScopeApplication {
 			include = append(include, []string{"updates"})
 		}
-		return pageOwnership{include: include, exclude: [][]string{{"ui", "desktop_notifications"}}}, true
+		return pageOwnership{include: include, exclude: append([][]string{{"ui", "desktop_notifications"}}, appearanceUIPaths...)}, true
 	case catNotifications:
 		return pageOwnership{include: [][]string{{"ui", "desktop_notifications"}}}, true
 	case catMemory:
@@ -72,6 +73,34 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		return pageOwnership{include: include}, true
 	}
 	return pageOwnership{}, false
+}
+
+// Appearance and General share the stored UI section. Use Appearance's field
+// bindings to divide that section, rather than a second list of leaf names.
+var appearanceUIPaths = func() [][]string {
+	var paths [][]string
+	for _, path := range controlFieldPaths[catAppearance] {
+		if strings.HasPrefix(path, "ui.") {
+			paths = append(paths, strings.Split(path, "."))
+		}
+	}
+	slices.SortFunc(paths, slices.Compare[[]string])
+	return paths
+}()
+
+func (m *Model) workspaceOverridesUIPage(category int) bool {
+	if len(m.storedOverrides.UI) == 0 {
+		return false
+	}
+	owner, _ := pageOwnershipFor(category, setting.ScopeWorkspace)
+	var keys map[string]json.RawMessage
+	_ = json.Unmarshal(m.storedOverrides.UI, &keys)
+	for key, value := range keys {
+		if string(value) != "{}" && string(value) != "null" && owner.owns([]string{"ui", key}) {
+			return true
+		}
+	}
+	return false
 }
 
 // owns reports whether path is one of the page's settings.

@@ -86,13 +86,13 @@ func TestAttachmentOpenSparseFormEditsPreserveSiblings(t *testing.T) {
 func TestHiddenFilePreferenceDefaultsAndExplicitOff(t *testing.T) {
 	app := setting.App{}
 	m := New(theme.DefaultDark(), app, nil)
-	if field := m.categories[catUI].Form.Field("show-hidden"); field == nil || field.Value.String() != "on" {
+	if field := m.categories[catAppearance].Form.Field("show-hidden"); field == nil || field.Value.String() != "on" {
 		t.Fatal("the General page did not show the default On value")
 	}
 	if edits := m.Edits(); len(edits) != 0 {
 		t.Fatalf("opening Settings made a default explicit: %+v", edits)
 	}
-	m.SetValueForTest(catUI, "show-hidden", "off")
+	m.SetValueForTest(catAppearance, "show-hidden", "off")
 	edits := m.Edits()
 	if len(edits) != 1 || strings.Join(edits[0].Path, ".") != "ui.show_hidden_files" || string(edits[0].After) != "false" {
 		t.Fatalf("hiding files did not create the exact preference: %+v", edits)
@@ -124,15 +124,15 @@ func TestFileTreePreferencesDefaultOnAndSaveOnlyChangedFields(t *testing.T) {
 		"diagnostics": "show_diagnostics",
 	}
 	for field, path := range fields {
-		if got := m.value(catUI, field); got != "on" {
+		if got := m.value(catAppearance, field); got != "on" {
 			t.Fatalf("%s is %q with no preference; want On", field, got)
 		}
-		m.SetValueForTest(catUI, field, "off")
+		m.SetValueForTest(catAppearance, field, "off")
 		edits := m.Edits()
 		if len(edits) != 1 || strings.Join(edits[0].Path, ".") != "ui."+path || string(edits[0].After) != "false" {
 			t.Errorf("turning off %s produced edits %+v; want one explicit Off", field, edits)
 		}
-		m.SetValueForTest(catUI, field, "on")
+		m.SetValueForTest(catAppearance, field, "on")
 	}
 	if edits := m.Edits(); len(edits) != 0 {
 		t.Fatalf("putting the controls back produced edits: %+v", edits)
@@ -202,7 +202,7 @@ func TestAttachmentOpenGeneralResetPreservesOtherDrafts(t *testing.T) {
 	if next.AppSettings().UI.AttachmentOpen != "file-manager" || next.AppSettings().Editor.TabSize != 2 {
 		t.Fatal("reset did not restore application choice and preserve unrelated draft")
 	}
-	if got := next.Overrides(); len(got.UI) != 0 || string(got.Editor) != `{"tab_size":2}` {
+	if got := next.Overrides(); string(got.UI) != `{"sidebar_width":45}` || string(got.Editor) != `{"tab_size":2}` {
 		t.Fatalf("reset saved stale General draft or lost Editor: %+v", got)
 	}
 }

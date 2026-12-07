@@ -253,8 +253,14 @@ func TestStructuredFamilyPaintClickAndCopyJourney(t *testing.T) {
 				t.Fatalf("selection lost readable evidence: %q", selected)
 			}
 			released := screen.Handle(ctx, ui.MouseReleaseEvent(tea.MouseReleaseMsg{X: ctx.LocalX, Y: ctx.LocalY, Button: tea.MouseLeft}))
-			if released.Cmd == nil || released.Action != nil {
-				t.Fatal("drag must copy selected text, not toggle disclosure")
+			if released.Cmd != nil || released.Action != nil || screen.SelectedText() != selected {
+				t.Fatal("release must keep the selection without copying or toggling disclosure")
+			}
+			var copied string
+			screen.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+			screen.Handle(ctx, ui.KeyEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}))
+			if copied != selected {
+				t.Fatalf("explicit copy = %q, want %q", copied, selected)
 			}
 		})
 	}

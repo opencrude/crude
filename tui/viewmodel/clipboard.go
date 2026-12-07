@@ -61,6 +61,9 @@ func (m *App) bindClipboardOwners() {
 	if m.EditorState.Editor != nil {
 		m.bindEditorClipboard(m.EditorState.Editor)
 	}
+	if m.chat.screen != nil {
+		m.chat.screen.SetClipboardCopy(m.clipboardCopyCommand)
+	}
 	m.rootHost.SetClipboardCopy(m.clipboardCopyCommand)
 }
 
@@ -108,8 +111,7 @@ func (m *App) copyToClipboard(s string) {
 	})
 }
 
-// clipboardCopyCommand keeps release-copy in the same ordered worker as other
-// shell copies. Admission records owner/generation before any async work starts.
+// clipboardCopyCommand routes reader copies through the shell’s ordered worker. Admission records owner/generation before any async work starts.
 func (m *App) clipboardCopyCommand(text string) tea.Cmd {
 	if text == "" {
 		return nil

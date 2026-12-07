@@ -111,13 +111,20 @@ func TestNotificationsAndGeneralShareUIWithoutOverlap(t *testing.T) {
 	if !iface.owns([]string{"ui", "attachment_open"}) || notifications.owns([]string{"ui", "attachment_open"}) {
 		t.Fatal("General choices belong to General only")
 	}
-	notified, other := uiOverrideKeys(json.RawMessage(`{"desktop_notifications":{"sound":false}}`))
-	if !notified || other {
-		t.Fatalf("workspace marker: notifications=%v other=%v", notified, other)
-	}
-	notified, other = uiOverrideKeys(json.RawMessage(`{"attachment_open":"crude","desktop_notifications":{}}`))
-	if notified || !other {
-		t.Fatalf("workspace marker: notifications=%v other=%v", notified, other)
+	for _, c := range []struct {
+		raw   string
+		owner int
+	}{
+		{`{"desktop_notifications":{"sound":false}}`, catNotifications},
+		{`{"attachment_open":"crude","desktop_notifications":{}}`, catUI},
+		{`{"show_icons":false}`, catAppearance},
+	} {
+		m := NewScoped(theme.DefaultDark(), setting.App{}, nil, setting.ScopeApplication, setting.App{}, setting.WorkspaceOverrides{UI: json.RawMessage(c.raw)})
+		for _, page := range []int{catAppearance, catUI, catNotifications} {
+			if m.workspaceOverridesPage(page) != (page == c.owner) {
+				t.Fatalf("%s: wrong workspace marker on %s", c.raw, m.categories[page].Name)
+			}
+		}
 	}
 	for id, path := range controlFieldPaths[catNotifications] {
 		if len(path) < len("ui.desktop_notifications.") || path[:len("ui.desktop_notifications.")] != "ui.desktop_notifications." {

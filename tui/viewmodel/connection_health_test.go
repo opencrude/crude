@@ -326,12 +326,24 @@ func TestConnectionHealthSelectionKeepsOwnershipAndCopies(t *testing.T) {
 	if app.connectionHover != h || !h.widget.Host().HasPointerCapture() {
 		t.Fatal("metric refresh interrupted the selection")
 	}
-	// The exact window Host keeps the selection until matching release, even
-	// outside the popover; it must not become a composer or chat gesture.
+	// Release outside the popover keeps the original range and does not
+	// become a composer or chat gesture.
 	_, cmd := app.dispatchMouseRelease(tea.MouseReleaseMsg{X: app.width - 2, Y: app.height - 2, Button: tea.MouseLeft})
+	if cmd != nil || copied != "" || h.widget.Host().HasPointerCapture() || !h.body.HasActiveSelection() {
+		t.Fatal("release copied, lost the range or kept capture")
+	}
+	app.syncConnectionHover()
+	if !h.body.HasActiveSelection() {
+		t.Fatal("a metric refresh after release lost the selection")
+	}
+	_, cmd = app.dispatchKeyPress(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	runAppCommand(t, app, cmd)
-	if !strings.Contains(copied, "Connection") || app.composer.input.Value() != "retained draft" || h.widget.Host().HasPointerCapture() {
-		t.Fatalf("selection did not copy/settle: %q", copied)
+	if !strings.Contains(copied, "Connection") || app.composer.input.Value() != "retained draft" {
+		t.Fatalf("explicit copy = %q", copied)
+	}
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if app.connectionHover != h || h.body.HasActiveSelection() {
+		t.Fatal("Esc must clear the range before closing the connection reader")
 	}
 	app.syncConnectionHover()
 	if text := connectionPopoverText(app); !strings.Contains(text, "520 ms") {

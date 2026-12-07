@@ -57,8 +57,8 @@ func TestRecoveryRetryClickDisclosureAndDragUseSharedHost(t *testing.T) {
 	host.Handle(tea.MouseClickMsg{X: actionColumn, Y: 1, Button: tea.MouseLeft})
 	host.Handle(tea.MouseMotionMsg{X: actionColumn + 5, Y: 1, Button: tea.MouseLeft})
 	drag := host.Handle(tea.MouseReleaseMsg{X: actionColumn + 5, Y: 1, Button: tea.MouseLeft})
-	if drag.Action != nil || drag.Cmd == nil || screen.IsSelecting() {
-		t.Fatal("dragging Retry now activated it or failed shared copy-on-release")
+	if drag.Action != nil || drag.Cmd != nil || screen.IsSelecting() || !screen.HasActiveSelection() {
+		t.Fatal("dragging Retry now must only select its text")
 	}
 	if !strings.Contains(rows[0].Lines[1], "retry in 29s") {
 		t.Fatal("painted recovery lacks real countdown")

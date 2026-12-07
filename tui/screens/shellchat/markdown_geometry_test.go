@@ -164,11 +164,15 @@ func TestChatMarkdownBidiGeometry(t *testing.T) {
 						}
 					}
 					if result := host.Handle(tea.MouseReleaseMsg{X: codeCol - 1, Y: codeRow, Button: tea.MouseLeft}); result.Cmd != nil {
+						t.Fatal("mouse release copied Markdown")
+					}
+					if result := host.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); result.Cmd != nil {
 						result.Cmd()
 					}
 					if copied != "שלום" {
 						t.Errorf("clipboard source = %q, want שלום", copied)
 					}
+					s.ClearSelection()
 					s.OpenFind()
 					s.SetFindQuery("שלום", FindOptions{})
 					s.observeFind(0, false)

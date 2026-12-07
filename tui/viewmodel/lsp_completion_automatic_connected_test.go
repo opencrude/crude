@@ -236,7 +236,7 @@ func TestConnectedSuggestionSettingsSaveByPointer(t *testing.T) {
 	}
 	app.paintShellFrame()
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: ' ', Text: " "})
-	col, row := settingsTextCell(t, parent, "[ Save ]")
+	col, row := windowTextCell(t, parent, "[ Save ]")
 	x, y := parent.Position()
 	for _, msg := range []tea.Msg{
 		tea.MouseMotionMsg{X: x + col + 3, Y: y + row},

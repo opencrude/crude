@@ -339,7 +339,6 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 	categories := make(map[string]setting.Category, len(current.Agents.Categories))
 	maps.Copy(categories, current.Agents.Categories)
 	current.Agents.Categories = categories
-	appearance := current.Theme
 	editor := current.Editor
 	lsp := current.LSP
 	if len(presets) == 0 {
@@ -351,7 +350,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		}
 	}
 	m := &Model{
-		th: th, presets: presets,
+		th: th, presets: presets, selected: catUI,
 		accounts: cloneAccounts(current.Accounts), authGeneration: map[string]uint64{}, authErrors: map[string]string{}, fetchGeneration: map[string]uint64{},
 		models: make(map[string][]setting.ModelEntry), scope: scope, appDefaults: appDefaults,
 		storedOverrides:     overrides,
@@ -373,22 +372,6 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 	if len(accountIDs) > 0 {
 		m.accountID = accountIDs[0]
 	}
-	appearanceFields := append([]*ui.FieldState{
-		ui.SeparatorFieldState("theme", "Theme"),
-		ui.CycleFieldState("preset", "Theme", append([]string(nil), theme.AllPresetNames...), appearance.Preset, "A complete palette for the whole window. ‹ and › preview themes live; Close without saving to go back."),
-		ui.SeparatorFieldState("palette", "Palette"),
-	}, appearanceColorFields(appearance.Preset, appearance)...)
-	appearanceFields = append(appearanceFields,
-		// The form shows the effective value on each row; when the stored
-		// value is unset (nil) the accessor resolves to the default. Blank
-		// input means "inherit the default". Fields are Live so the frame
-		// previews around the live shell while Settings stays open.
-		ui.SeparatorFieldState("frame", "Window margins"),
-		liveFramePadField("frame-top", "Top", "rows", appearance.PadTopOrDefault(), "Blank rows above the header. Changes preview immediately."),
-		liveFramePadField("frame-bottom", "Bottom", "rows", appearance.PadBottomOrDefault(), "Blank rows below the status bar. Changes preview immediately."),
-		liveFramePadField("frame-left", "Left", "columns", appearance.PadLeftOrDefault(), "Blank columns left of the activity rail. Changes preview immediately."),
-		liveFramePadField("frame-right", "Right", "columns", appearance.PadRightOrDefault(), "Blank columns right of the content. Changes preview immediately."),
-	)
 	m.categories = []Category{
 		{Name: "Accounts", Group: "AI", Description: "Named account credentials and complete connection settings.", Form: m.buildAccountsForm()},
 		{Name: "Main Agent", Group: "AI", Description: "Workspace defaults for planning and delegation.", Form: m.buildAgentForm(current.Agents.Categories["default"], true)},
@@ -402,7 +385,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "Remote access", Group: "Network", Description: "Opt in to direct QUIC/UDP and TLS connections, pair devices, and retain disconnected sessions.", Form: m.buildRemoteAccessForm(current.Network)},
 		{Name: "Command Safety", Group: "Security", Description: "Command severity, confirmation, and dangerous-action attention.", Form: m.buildSafetyForm(current.Safety)},
 		{Name: "Auto Review Policy", Group: "Security", Description: "The current limits of the Auto Review Agent.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
-		{Name: "Appearance", Group: "IDE", Description: "Theme palette and surface colors.", Form: formModel(appearanceFields...)},
+		{Name: "Appearance", Group: "IDE", Description: "Theme, file tree, layout, and text.", Form: appearanceForm(current.Theme, current.UI)},
 		{Name: "Editor", Group: "IDE", Description: "Editing, wrapping, syntax, and save behavior.", Form: formModel(
 			ui.SeparatorFieldState("editing", "Editing"),
 			ui.NumberFieldState("tab-size", "Tab size", editor.TabSize, "columns", "Tab width and default indentation. Use 1 to 32 columns."),
@@ -424,7 +407,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			ui.BoolFieldState("format-on-save", "Format on manual save", editor.FormatOnSave, "Format explicit saves only. Automatic saves always preserve the exact text you typed."),
 		)},
 		{Name: "Code Intelligence", Group: "IDE", Description: "Completions, navigation and diagnostics from language servers, and how much they may use.", Form: m.buildLSPForm(lsp)},
-		{Name: "General", Group: "IDE", Description: "Updates, layout, file opening, and text direction.", Form: m.buildGeneralForm(current.UI, current.Updates)},
+		{Name: "General", Group: "IDE", Description: "Updates, confirmations, and attachments.", Form: m.buildGeneralForm(current.UI, current.Updates)},
 		{Name: "Local History", Group: "IDE", Description: "Automatic project snapshots, retention, and safe restore policy.", Form: m.buildHistoryForm(current.LocalHistory)},
 	}
 	m.categories = append(m.categories, Category{Name: "Agents", Group: "AI", Description: "Built-in roles and reusable named agents.", Form: formModel()})
@@ -2303,7 +2286,7 @@ func (m *Model) SetScope(scope setting.Scope) {
 	m.cancelCodeTools()
 	m.scope = scope
 	if scope == setting.ScopeWorkspace && m.selected == catAccounts {
-		m.SelectCategory(catMain)
+		m.SelectCategory(catUI)
 	}
 	if len(m.categories) > catAccounts {
 		m.rebuildAccountsForm()
@@ -2517,15 +2500,11 @@ func (m *Model) workspaceOverridesPage(index int) bool {
 	case catLanguageServers:
 		return m.storedOverrides.CategoryOverridden("lsp")
 	case catAppearance:
-		return m.storedOverrides.CategoryOverridden("appearance")
+		return m.storedOverrides.CategoryOverridden("appearance") || m.workspaceOverridesUIPage(index)
 	case catEditor:
 		return m.storedOverrides.CategoryOverridden("editor")
-	case catUI:
-		_, other := uiOverrideKeys(m.storedOverrides.UI)
-		return other
-	case catNotifications:
-		notifications, _ := uiOverrideKeys(m.storedOverrides.UI)
-		return notifications
+	case catUI, catNotifications:
+		return m.workspaceOverridesUIPage(index)
 	case catMemory:
 		return m.storedOverrides.CategoryOverridden("memory")
 	case catSafety, catAutoReviewPolicy:
@@ -2597,28 +2576,12 @@ func (m *Model) visibleCategoryIndices() []int {
 			indices = append(indices, index)
 		}
 	}
-	groupOrder := make(map[string]int)
-	for _, index := range indices {
-		group := m.categories[index].Group
-		if _, exists := groupOrder[group]; !exists {
-			groupOrder[group] = len(groupOrder)
-		}
-	}
-	// Network is application-owned transport policy: it stays last in the
-	// rail, after the everyday IDE/Security/AI sections, instead of being
-	// interleaved between AI and Security.
 	slices.SortStableFunc(indices, func(left, right int) int {
 		leftGroup, rightGroup := m.categories[left].Group, m.categories[right].Group
 		if leftGroup == rightGroup {
 			return railPosition(left) - railPosition(right)
 		}
-		if leftGroup == networkGroupName {
-			return 1
-		}
-		if rightGroup == networkGroupName {
-			return -1
-		}
-		return groupOrder[leftGroup] - groupOrder[rightGroup]
+		return slices.Index(railGroups, leftGroup) - slices.Index(railGroups, rightGroup)
 	})
 	return indices
 }
@@ -2649,28 +2612,21 @@ func (m *Model) ensureVisibleSelection() {
 	m.selected = visible[0]
 }
 
-// railPosition orders pages inside a rail group. Pages appear in definition
-// order, except that Language Tools sits directly after Code Intelligence,
-// the page whose behavior it configures, and Agents stands where the Main
-// Agent role is defined.
+// IDE settings are first. Within IDE, start with everyday preferences and
+// keep the two language pages next to each other.
+var railGroups = []string{"IDE", "AI", "Security", networkGroupName}
+var idePages = []int{catUI, catAppearance, catEditor, catTerminal, catNotifications, catLSP, catLanguageServers, catHistory}
+
 func railPosition(index int) int {
-	switch index {
-	case catLanguageServers:
-		return catLSP*4 + 1
-	case catTerminal:
-		// Terminal follows General, the other window-behavior page.
-		return catUI*4 + 1
-	case catNotifications:
-		return catUI*4 + 2
-	case catAgents:
-		// The Agents catalog takes the Main Agent role's place.
-		return catMain * 4
+	if position := slices.Index(idePages, index); position >= 0 {
+		return position
 	}
-	return index * 4
+	if index == catAgents {
+		return catMain
+	}
+	return index
 }
 
-// networkGroupName is the rail group for application-owned transport policy.
-// It is always ordered last; see visibleCategoryIndices.
 const networkGroupName = "Network"
 
 const (
@@ -3040,12 +2996,12 @@ func (m *Model) collectEditor(cfg *setting.Editor) {
 
 func (m *Model) collectUI(cfg *setting.UI) {
 	*cfg = m.layerBase.UI
-	cfg.SidebarWidth = parseOpt(m.value(catUI, "sidebar-width"), 30)
+	cfg.SidebarWidth = parseOpt(m.value(catAppearance, "sidebar-width"), 30)
 	m.collectFileTree(cfg)
-	cfg.ContextHelp = defaultString(m.value(catUI, "context-help"), "compact")
+	cfg.ContextHelp = defaultString(m.value(catAppearance, "context-help"), "compact")
 	cfg.AttachmentOpen = m.value(catUI, "attachment-open")
-	cfg.RightToLeft = explicitChoice(m.value(catUI, "right-to-left"), setting.RightToLeftAuto)
-	cfg.CaretMovement = explicitChoice(m.value(catUI, "caret-movement"), setting.CaretMovementVisual)
+	cfg.RightToLeft = explicitChoice(m.value(catAppearance, "right-to-left"), setting.RightToLeftAuto)
+	cfg.CaretMovement = explicitChoice(m.value(catAppearance, "caret-movement"), setting.CaretMovementVisual)
 	if m.Scope() == setting.ScopeApplication {
 		cfg.SessionClear = setting.SessionClear{KeepPrompts: m.value(catUI, "clear-keep-prompts") == "on", KeepMemory: m.value(catUI, "clear-keep-memory") == "on", KeepBoard: m.value(catUI, "clear-keep-board") == "on"}
 		cfg.ModelSwitchContext = setting.ModelSwitchMode(explicitChoice(m.value(catUI, fieldModelSwitchContext), string(setting.ModelSwitchAsk)))

@@ -251,8 +251,16 @@ func (s *Screen) SelectionRange() (startLine, startCol, endLine, endCol int) {
 	return s.selection.Range()
 }
 
-// SelectedText returns text inside the current selection while dragging.
+// SelectedText returns text inside the current selection.
 func (s *Screen) SelectedText() string { return s.selectedText() }
+
+// CopySelection writes selected source text through the reader's clipboard owner.
+func (s *Screen) CopySelection() tea.Cmd {
+	if text := s.selectedText(); text != "" {
+		return s.copyText(text)
+	}
+	return nil
+}
 
 // ViewportPaneLineMap maps viewport row → subpane line for inline-pane wheel routing.
 func (s *Screen) ViewportPaneLineMap() []chatprojection.PaneLineInfo {
@@ -413,6 +421,15 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	if evt.IsKey() || evt.Kind == ui.EventMouseClick {
 		s.ResetWheelGesture()
+	}
+	if evt.IsKey() && s.HasActiveSelection() {
+		if ui.IsCopyChord(evt.Key) {
+			return ui.EventResult{Handled: true, Cmd: s.CopySelection()}
+		}
+		if evt.Key.Code == tea.KeyEsc {
+			s.ClearSelection()
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+		}
 	}
 	if s.activitySet && ctx.LocalY >= s.height-ActivityRows(s.height) && (evt.Kind == ui.EventMouseClick || evt.Kind == ui.EventMouseMotion) && !s.selection.selecting && s.paneDrag == nil {
 		return ui.EventResult{Handled: true, Invalidate: s.setTranscriptHover(transcriptTarget{})}

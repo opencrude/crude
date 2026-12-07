@@ -77,7 +77,7 @@ func TestLeftToRightRowsAreUntouched(t *testing.T) {
 
 func TestLtrTableKeepsDividersOutsideBidi(t *testing.T) {
 	th := theme.DefaultDark()
-	rows, _ := renderMarkdownRows("| First | Second |\n|---|---|\n| שם│בית | قيمة |", rendering.MakeMdRenderer(50, th), ui.NewTokenSet(th), "m", false)
+	rows, _ := renderMarkdownRows("| First | Second |\n|---|---|\n| שם│בית | قيمة |", rendering.MakeMdRenderer(50, th), ui.NewTokenSet(th))
 	if len(rows) < 3 {
 		t.Fatal("table did not render")
 	}

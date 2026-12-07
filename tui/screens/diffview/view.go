@@ -861,16 +861,12 @@ func (p *pane) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 			s.scroll.ScrollBy(1)
 		}
 	case ui.EventMouseRelease:
-		if !p.dragging {
+		if !p.dragging || e.MouseRelease.Button != tea.MouseLeft {
 			return ui.EventResult{}
 		}
 		p.end = p.pointer(ctx)
 		p.dragging = false
-		text := p.SelectedText()
-		p.selected = false
-		if text != "" {
-			result.Cmd = ctx.CopyText(text)
-		}
+		p.selected = p.start != p.end
 	default:
 		return ui.EventResult{}
 	}

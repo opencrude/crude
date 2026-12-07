@@ -63,11 +63,14 @@ func TestShellChatHostTextSelectionCopy(t *testing.T) {
 	if !res.Handled {
 		t.Fatal("host release should be handled")
 	}
-	if res.Cmd == nil {
-		t.Fatal("expected clipboard copy cmd on non-empty selection")
+	if res.Cmd != nil || !s.HasActiveSelection() || host.HasPointerCapture() {
+		t.Fatal("release must keep the selection without copying or keeping capture")
 	}
 	if s.IsSelecting() {
 		t.Fatal("selection should end after release")
+	}
+	if copy := host.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); copy.Cmd == nil {
+		t.Fatal("Ctrl+C did not copy the retained selection")
 	}
 }
 

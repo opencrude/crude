@@ -243,7 +243,7 @@ func (blk *thoughtBlock) render(source string, md *rendering.MarkdownRenderer, t
 			rows.native = append(rows.native, separator)
 			rows.lines = append(rows.lines, separator.PlainText())
 		}
-		for _, row := range MarkdownBlockRows(md, tokens, doc, "", false) {
+		for _, row := range MarkdownBlockRows(md, tokens, doc) {
 			// Every independently parsed block starts its local copy numbering
 			// at zero. Keep repeated paragraphs distinct through stream/reflow.
 			for _, span := range row.Spans {

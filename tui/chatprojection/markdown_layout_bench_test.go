@@ -21,14 +21,14 @@ func BenchmarkMixedMarkdownLayout(b *testing.B) {
 	b.Run("Reflow", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			rows, _ := renderMarkdownRows(source, md, tokens, "m", false)
+			rows, _ := renderMarkdownRows(source, md, tokens)
 			for _, row := range rows {
 				ArrangedLine(row, 96)
 			}
 		}
 	})
 	b.Run("Retained", func(b *testing.B) {
-		rows, _ := renderMarkdownRows(source, md, tokens, "m", false)
+		rows, _ := renderMarkdownRows(source, md, tokens)
 		for _, row := range rows {
 			ArrangedLine(row, 96)
 		}

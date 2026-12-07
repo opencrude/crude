@@ -462,8 +462,8 @@ than one object per displayed row.
   and stay on source boundaries even while crossing gutters or scrollbar chrome.
   Document bounds stop the repeat; returning inside stops it immediately.
 - Motion, wheel, repeat, and final release project through the same selection
-  logic. Editable release keeps the range without copying; read-only release
-  copies it and drops the highlight. Shared scrollbar thumbs also apply their
+  logic. Release keeps the range without copying in editable and read-only
+  documents, including Find in Files previews. Shared scrollbar thumbs apply their
   final release coordinate, only for the button that began the gesture.
 - Repeat delivery goes through the mounted capture owner, including floating
   editors and Find in Files previews, never keyboard focus. Exact editor and

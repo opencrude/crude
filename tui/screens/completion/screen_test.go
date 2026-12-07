@@ -268,13 +268,17 @@ func TestDocumentationNativeScrollingSelectionCopyAndTyping(t *testing.T) {
 	}
 	expectNoIntent(t, host.Handle(tea.MouseMotionMsg{X: b.X + 3, Y: b.Y, Button: tea.MouseLeft}))
 	release := host.Handle(tea.MouseReleaseMsg{X: b.X + 3, Y: b.Y, Button: tea.MouseLeft})
-	if release.Action != nil || release.Cmd == nil || host.HasPointerCapture() {
-		t.Fatal("docs selection release activated a row, lost copy or retained capture")
+	if release.Action != nil || release.Cmd != nil || host.HasPointerCapture() || !s.text.HasActiveSelection() {
+		t.Fatal("docs release activated a row, copied, kept capture or lost the range")
 	}
 	if copied != "" {
 		t.Fatal("copy ran synchronously")
 	}
-	release.Cmd()
+	copy := host.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if copy.Cmd == nil {
+		t.Fatal("Ctrl+C did not copy")
+	}
+	copy.Cmd()
 	if copied == "" {
 		t.Fatal("native read-only drag did not copy")
 	}

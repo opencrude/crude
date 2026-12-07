@@ -344,9 +344,12 @@ func TestDragSelectsAndCopiesSourceTextOnly(t *testing.T) {
 	if got := document.SelectedText(); got != "8\nline 9\nline 10\nten" {
 		t.Fatalf("selection=%q", got)
 	}
-	result := document.Handle(ui.EventContext{LocalX: gutter + 3, LocalY: end}, ui.Event{Kind: ui.EventMouseRelease})
-	if result.Cmd == nil || document.selection.active {
-		t.Fatal("release must copy and drop the highlight")
+	result := document.Handle(ui.EventContext{LocalX: gutter + 3, LocalY: end}, ui.MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft}))
+	if result.Cmd != nil || document.selection.dragging || document.SelectedText() != "8\nline 9\nline 10\nten" {
+		t.Fatal("release must keep the source range without copying")
+	}
+	if copy := document.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})); copy.Cmd == nil {
+		t.Fatal("Ctrl+C did not copy the retained source text")
 	}
 }
 

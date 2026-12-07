@@ -399,7 +399,7 @@ one scrolling document of its files with sticky file headers, hunks
 with three context lines, folded unchanged runs (click to expand), per-file
 `+N −M`, Stage/Unstage/Discard/Open header actions, Stage hunk / Unstage hunk /
 Discard hunk on every hunk header (`+`, `-`, `x`), and a file navigator that
-follows the reading position. Drag to select and copy (copies on release),
+follows the reading position. Drag to select and press Ctrl+C to copy.
 Shift+arrows extend whole lines, Ctrl+A selects the current file, Ctrl+F finds
 across all shown lines. Unified or Split (two aligned columns from 100
 columns up) toggle with `v` or the header link; `]`/`[` move by file, `n`/`p` by

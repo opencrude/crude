@@ -49,6 +49,9 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 		if g.editor.Contains(x, y) {
 			return regionEditor
 		}
+		if g.view != nil && g.view.markdown != nil && g.screen(g.view.markdown.PreviewRect()).Contains(x, y) {
+			return regionEditor
+		}
 		if g.input.Contains(x, y) {
 			return regionInput
 		}
@@ -631,6 +634,12 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 				m.openTerminalContextMenu(id, mouse)
 				return m, nil
 			}
+			if widget, ok := hitWin.Content.(*ui.WindowFrameWidget); ok {
+				local := m.translateToLocalMouse(msg, hitWin).(tea.MouseClickMsg)
+				if st := m.paintedSelectionMenu(widget.Host(), local.X, local.Y); st != nil {
+					return m, m.openContextMenuState(mouse, st)
+				}
+			}
 			if group, ok := paneGroupFromOverlay(ui.OverlayID(hitWin.ID)); ok && m.Win.IsFloating(group) {
 				if st := m.paneWindowContextMenu(group, mouse); st != nil {
 					return m, m.openContextMenuState(mouse, st)
@@ -654,6 +663,15 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	// A session deck panel covers the chat: a right-click inside it belongs to
 	// the panel's own controls (question write-ins), never to the message rows
 	// painted behind it.
+	if m.sessions.deckRect.Contains(mouse.X, mouse.Y) {
+		if deck := m.activeSessionDeck(); deck != nil {
+			if st := m.paintedSelectionMenu(deck.deckHost, mouse.X-m.sessions.deckRect.X, mouse.Y-m.sessions.deckRect.Y); st != nil {
+				return m, m.openContextMenuState(mouse, st)
+			}
+		}
+	} else if st := m.paintedSelectionMenu(m.rootHost, mouse.X, mouse.Y); st != nil {
+		return m, m.openContextMenuState(mouse, st)
+	}
 	if hit, ok := m.deckTextClipboardHit(mouse); ok {
 		return m, m.openContextMenuState(mouse, m.textClipboardMenu("", hit))
 	}

@@ -50,6 +50,21 @@ type heldView struct {
 }
 
 func (ts *textSelection) Clear() {
+	ts.endDrag()
+	ts.pane = ""
+	ts.selAnchorLine = 0
+	ts.selAnchorCol = 0
+	ts.pressedWidth = 0
+	ts.pressedEndSource = chatprojection.CopyAnchor{}
+	ts.selEndLine = 0
+	ts.selEndCol = 0
+	ts.dragged = false
+	ts.sourceAnchored = false
+	ts.anchorSource = chatprojection.CopyAnchor{}
+	ts.endSource = chatprojection.CopyAnchor{}
+}
+
+func (ts *textSelection) endDrag() {
 	for _, held := range ts.follow {
 		if held.scroll.Offset() == held.offset {
 			held.scroll.SetAutoScroll(true)
@@ -58,21 +73,10 @@ func (ts *textSelection) Clear() {
 	// Keep the capacity: a press must not allocate (BenchmarkDenseFileLinkHit).
 	clear(ts.follow)
 	ts.follow = ts.follow[:0]
-	ts.pane, ts.selMouseX, ts.paneEdge = "", 0, 0
 	ts.selecting = false
 	ts.selAutoScroll = false
-	ts.selAnchorLine = 0
-	ts.selAnchorCol = 0
-	ts.pressedWidth = 0
-	ts.pressedEndSource = chatprojection.CopyAnchor{}
-	ts.selEndLine = 0
-	ts.selEndCol = 0
-	ts.selMouseY = 0
-	ts.dragged = false
+	ts.selMouseX, ts.selMouseY, ts.paneEdge = 0, 0, 0
 	ts.pressAction = nil
-	ts.sourceAnchored = false
-	ts.anchorSource = chatprojection.CopyAnchor{}
-	ts.endSource = chatprojection.CopyAnchor{}
 }
 
 func (ts *textSelection) HasActive() bool {
@@ -119,14 +123,15 @@ func (ts *textSelection) projectedAnchor() int {
 	return rendering.CharacterDragAnchor(ts.selAnchorCol, ts.selAnchorCol+ts.pressedWidth, ts.backward())
 }
 
-func (ts *textSelection) SelectedText(rows []chatprojection.MessageRow) string {
-	if !ts.selecting || !ts.HasActive() {
+func (ts *textSelection) selectedText(rows []chatprojection.MessageRow, starts []int) string {
+	if !ts.HasActive() {
 		return ""
 	}
-	if source, ok := ts.sourceRange(); ok {
-		return source.String()
-	}
 	sLine, sCol, eLine, eCol := ts.Range()
+	index := sort.Search(len(starts), func(i int) bool { return starts[i] > sLine }) - 1
+	if index >= 0 && index < len(rows) {
+		return extractSelectedText(rows[index:], sLine-starts[index], sCol, eLine-starts[index], eCol)
+	}
 	return extractSelectedText(rows, sLine, sCol, eLine, eCol)
 }
 
@@ -161,32 +166,7 @@ func flattenMessageLines(rows []chatprojection.MessageRow) []string {
 }
 
 func (s *Screen) mouseToGlobalLine(localY int) (globalLine int, ok bool) {
-	scroll := s.list.Scroll()
-	contentH := scroll.Content()
-	viewportH := scroll.Viewport()
-	if contentH <= 0 || viewportH <= 0 {
-		return -1, false
-	}
-	if localY < 0 || localY >= viewportH {
-		return -1, false
-	}
-	scrollY := scroll.Offset()
-	if contentH <= viewportH {
-		emptyTop := viewportH - contentH
-		if localY < emptyTop {
-			return -1, false
-		}
-		globalLine = localY - emptyTop
-	} else {
-		globalLine = scrollY + localY
-		if globalLine >= contentH {
-			return -1, false
-		}
-	}
-	if globalLine < 0 || globalLine >= contentH {
-		return -1, false
-	}
-	return globalLine, true
+	return s.list.ContentRowAt(localY)
 }
 
 func (s *Screen) chatAreaContentBounds() (firstLine, lastLine int) {
@@ -305,11 +285,14 @@ func (s *Screen) selectionRows() ([]chatprojection.MessageRow, []int, bool) {
 }
 
 func (s *Screen) selectedText() string {
-	rows, _, ok := s.selectionRows()
+	if source, ok := s.selection.sourceRange(); ok {
+		return source.String()
+	}
+	rows, starts, ok := s.selectionRows()
 	if !ok {
 		return ""
 	}
-	return s.selection.SelectedText(rows)
+	return s.selection.selectedText(rows, starts)
 }
 
 // showsPane reports whether a row of this chat embeds the pane.
@@ -482,8 +465,10 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 			toggleMsgID = s.disclosureRowAt(lineIdx)
 		}
 	}
-	text := s.selectedText()
-
+	if inlineAction == nil && toggleMsgID == "" && s.selection.HasActive() {
+		s.selection.endDrag()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	}
 	s.selection.Clear()
 	if inlineAction != nil {
 		if inlineAction.ID == chatprojection.ChatFileOpenActionID {
@@ -506,11 +491,7 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 			},
 		}
 	}
-	var cmd tea.Cmd
-	if text != "" {
-		cmd = s.copyText(text)
-	}
-	return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidatePaint}
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 }
 
 func (s *Screen) inlineActionAt(globalLine, col int) *ui.Action {
@@ -679,26 +660,32 @@ func selectionTickCmd() tea.Cmd {
 // retained row starts are also used by painting and bidi hit testing.
 func (s *Screen) captureSelectionSource() {
 	rows, starts, _ := s.selectionRows()
-	anchor := func(line, col int) (chatprojection.CopyAnchor, bool) {
+	anchor := func(line, col int, trailing bool) (chatprojection.CopyAnchor, bool) {
 		index := sort.Search(len(starts), func(i int) bool { return starts[i] > line }) - 1
 		if index < 0 || index >= len(rows) {
 			return chatprojection.CopyAnchor{}, false
 		}
-		return chatprojection.AnchorAt(rows[index:index+1], line-starts[index], col)
+		return chatprojection.AnchorAt(rows[index:index+1], line-starts[index], col, trailing)
 	}
 	ts := &s.selection
-	a, aok := anchor(ts.selAnchorLine, ts.selAnchorCol)
-	b, bok := anchor(ts.selEndLine, ts.selEndCol)
+	a, aok := anchor(ts.selAnchorLine, ts.selAnchorCol, false)
+	b, bok := anchor(ts.selEndLine, ts.selEndCol, false)
 	trailing := a
 	if ts.pressedWidth > 0 {
-		if e, ok := anchor(ts.selAnchorLine, ts.selAnchorCol+ts.pressedWidth); ok && e.Source == a.Source {
+		if e, ok := anchor(ts.selAnchorLine, ts.selAnchorCol+ts.pressedWidth, true); ok && e.Source == a.Source {
 			trailing = e
 		}
 	}
 	ts.anchorSource, ts.pressedEndSource, ts.endSource, ts.sourceAnchored = a, trailing, b, aok && bok
 }
 func (ts *textSelection) reflow(rows []chatprojection.MessageRow) {
-	if !ts.selecting || !ts.sourceAnchored {
+	if !ts.HasActive() && !ts.selecting {
+		return
+	}
+	if !ts.sourceAnchored {
+		if !ts.selecting {
+			ts.Clear()
+		}
 		return
 	}
 	a, ac, aok := chatprojection.LocateAnchor(rows, ts.anchorSource)
@@ -709,12 +696,14 @@ func (ts *textSelection) reflow(rows []chatprojection.MessageRow) {
 	}
 	ts.selAnchorLine, ts.selAnchorCol, ts.selEndLine, ts.selEndCol = a, ac, b, bc
 	// The new layout can use a different CopyText instance for the same source.
-	ts.anchorSource, _ = chatprojection.AnchorAt(rows, a, ac)
-	ts.endSource, _ = chatprojection.AnchorAt(rows, b, bc)
+	ts.anchorSource, _ = chatprojection.AnchorAt(rows, a, ac, ts.anchorSource.Trailing)
+	ts.endSource, _ = chatprojection.AnchorAt(rows, b, bc, ts.endSource.Trailing)
 	ts.pressedWidth = 0
 	if y, x, ok := chatprojection.LocateAnchor(rows, ts.pressedEndSource); ok && y == a {
 		ts.pressedWidth = max(0, x-ac)
-		ts.pressedEndSource, _ = chatprojection.AnchorAt(rows, y, x)
+		ts.pressedEndSource, _ = chatprojection.AnchorAt(rows, y, x, true)
+	} else {
+		ts.pressedEndSource = ts.anchorSource
 	}
 }
 
@@ -723,7 +712,7 @@ func (ts *textSelection) reflow(rows []chatprojection.MessageRow) {
 // range; mixed-source selections still collect the selected mapped runs.
 func (ts *textSelection) sourceRange() (rendering.CopyRange, bool) {
 	a, b := ts.anchorSource, ts.endSource
-	if !ts.selecting || !ts.sourceAnchored || a.Source != b.Source || a.Offset == b.Offset {
+	if !ts.HasActive() || !ts.sourceAnchored || a.Source != b.Source || a.Offset == b.Offset {
 		return rendering.CopyRange{}, false
 	}
 	// Table cells and bidi runs need not appear in source order. Choose the

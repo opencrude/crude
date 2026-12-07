@@ -356,7 +356,7 @@ func TestThoughtCopyAnchorsKeepTheirFragmentAcrossReflowAndAppend(t *testing.T) 
 			line = i // select the second occurrence
 		}
 	}
-	anchor, ok := AnchorAt(rows, line, len("Repeated evidence with "))
+	anchor, ok := AnchorAt(rows, line, len("Repeated evidence with "), false)
 	if !ok || anchor.Source.Fragment == 0 {
 		t.Fatal("second paragraph has no distinct copy identity")
 	}
@@ -366,7 +366,7 @@ func TestThoughtCopyAnchorsKeepTheirFragmentAcrossReflowAndAppend(t *testing.T) 
 		if !ok {
 			t.Fatal("append or reflow lost an unchanged selected prefix")
 		}
-		got, ok := AnchorAt(next, y, x)
+		got, ok := AnchorAt(next, y, x, false)
 		if !ok || got.Source.Fragment != anchor.Source.Fragment || got.Offset != anchor.Offset {
 			t.Fatalf("anchor moved to another paragraph: %+v", got)
 		}

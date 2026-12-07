@@ -17,6 +17,7 @@ import (
 func TestSettingsScrollbarReachesBottomAcrossResize(t *testing.T) {
 	th := theme.DefaultDark()
 	model := New(th, setting.App{}, nil)
+	model.SelectAccounts()
 	if err := model.beginAccountEdit(true, "openai"); err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +259,7 @@ func TestSettingsCategories_SearchCategoryNameKeepsFields(t *testing.T) {
 	buf := newTestBuffer(90, 24)
 	host.Paint(buf)
 	painted := bufferPlain(buf)
-	if !strings.Contains(painted, "preset") {
+	if !strings.Contains(painted, "Theme") {
 		t.Fatalf("search 'appear' left Appearance form without preset label; plain=%q", painted)
 	}
 }
