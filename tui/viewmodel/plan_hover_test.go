@@ -337,12 +337,9 @@ func TestPlanHoverTextIsSelectableAndCopiable(t *testing.T) {
 	if got := next(); got != want {
 		t.Fatalf("menu copied %q, want %q", got, want)
 	}
-	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.plans.hover == nil || app.hasCopySelection() {
-		t.Fatal("Esc closed the plan before clearing the selection")
-	}
-	if app.plans.hover == nil || app.composer.input.Value() != "retained draft" {
-		t.Fatalf("selection closed the popover or changed the draft: %q", app.composer.input.Value())
+	if app.overlayHost.Window(ui.OverlayPlanHover) != fw || app.windowManager.Focused() != fw || app.LastContextMenu != nil ||
+		app.hasCopySelection() || app.composer.input.Value() != "retained draft" {
+		t.Fatal("menu copy must clear only the plan selection and menu")
 	}
 }
 

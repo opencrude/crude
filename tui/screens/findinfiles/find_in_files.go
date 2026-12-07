@@ -1263,6 +1263,13 @@ func (p *previewPane) HasActiveSelection() bool {
 	return p.owner.previewSrc != nil && p.owner.previewSrc.HasSelection()
 }
 
+// ClearCopySelection dismisses the source range without closing the preview.
+func (p *previewPane) ClearCopySelection() {
+	if ed := p.owner.previewSrc; ed != nil {
+		ed.ClearSelection()
+	}
+}
+
 // SelectionForCopy returns the exact source range from the preview editor.
 func (p *previewPane) SelectionForCopy(_, _ int) string {
 	if !p.HasActiveSelection() {

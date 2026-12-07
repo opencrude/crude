@@ -8,6 +8,20 @@ func (e *Editor) ClearSelection() {
 	e.selEnd = Position{Line: 0, Col: 0}
 }
 
+// CollapseSelection removes the highlight while keeping the insertion carets.
+func (e *Editor) CollapseSelection() {
+	if !e.HasMultipleCarets() {
+		e.ClearSelection()
+		return
+	}
+	e.stopPointerSelection()
+	spans := e.selectionSpans()
+	for i := range spans {
+		spans[i].Anchor = spans[i].Cursor
+	}
+	_ = e.setSelections(spans)
+}
+
 func (e *Editor) HasSelection() bool {
 	if e.HasMultipleCarets() {
 		for _, s := range e.secondary.ranges {

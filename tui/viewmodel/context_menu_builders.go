@@ -29,9 +29,9 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if md := m.activeMarkdown(); md != nil {
 		preview := md.Preview()
 		if rect, ok := m.screenRectOf(preview.ID()); ok && rect.Contains(mouse.X, mouse.Y) {
-			if text := preview.SelectedText(); text != "" {
+			if item := m.transcriptSelectionItem(preview); !item.Disabled {
 				return &ui.ContextMenuState{Title: "Preview", Sections: []ui.ContextMenuSection{
-					{Items: []ui.ContextMenuItem{m.copySelectionItem(text)}},
+					{Items: []ui.ContextMenuItem{item}},
 				}}
 			}
 			return nil
@@ -79,11 +79,16 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			{Label: "File encoding", Disabled: ed.ReadOnly(), Action: func() {
 				m.runDetachedAsyncCmd(m.openEncodingMenu(ed))
 			}},
-			{Label: "Copy selection", Detail: "Ctrl+C", Disabled: !ed.HasSelection(), Action: func() {
-				if m.ownsClipboardTargetEditor(ed) && ed.IsOpen() {
-					m.runDetachedAsyncCmd(ed.CopyCommand())
+			copySelectionItem(ed.HasSelection(), func() {
+				if m.ownsClipboardTargetEditor(ed) && ed.IsOpen() && ed.ActionToken() == token {
+					cmd := ed.CopyCommand()
+					ed.CollapseSelection()
+					if host := m.hostFor(m.editor.screen.ID()); host != nil {
+						host.MarkComponentPaint(m.editor.screen.ID())
+					}
+					m.runDetachedAsyncCmd(cmd)
 				}
-			}},
+			}),
 			{Label: "Cut", Detail: "Ctrl+X", Disabled: !ed.HasSelection() || ed.ReadOnly(), Action: func() {
 				if m.ownsClipboardTargetEditor(ed) && ed.IsOpen() {
 					m.runDetachedAsyncCmd(ed.HandleEvent(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl}))
@@ -800,13 +805,16 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	var selection *ui.ContextMenuItem
 	if start, end := draft.model.InputSelectionRange(); start != end {
 		text := draft.model.SelectedText()
-		item := m.copySelectionItem(text)
-		item.Action = func() {
+		item := copySelectionItem(text != "", func() {
 			if a, b := draft.model.InputSelectionRange(); m.composerCurrent(draft) && a == start && b == end && draft.model.SelectedText() == text {
 				draft.model.RememberFragment(start, end)
 				m.runDetachedAsyncCmd(m.composerCopyCommand(text))
+				draft.model.ClearInputSelection()
+				if host := m.hostFor(m.composer.screen.ID()); host != nil {
+					host.MarkComponentPaint(m.composer.screen.ID())
+				}
 			}
-		}
+		})
 		selection = &item
 	}
 	// Right-click on an attached reference chip gets attachment management
@@ -984,13 +992,9 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			},
 		})
 	}
-	selected := ""
-	if m.chat.screen != nil {
-		selected = m.chat.screen.SelectedText()
-	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		Items: []ui.ContextMenuItem{
-			m.copySelectionItem(selected),
+			m.transcriptSelectionItem(m.chat.screen),
 			{Label: "Copy last response", Action: func() {
 				m.runDetachedAsyncCmd(m.copyLastChatText(false))
 			}},

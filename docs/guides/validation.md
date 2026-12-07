@@ -515,8 +515,10 @@ checks that mouse release leaves the real clipboard alone. Ctrl+C copies an
 overflowing Bash command. The right-click **Copy selection** item copies a
 backward-selected Python block with literal tabs, trailing spaces and Unicode.
 The test runs both copies only after byte equality and compares their output.
-Inspect the bottom-left help and menu in the retained captures as well as
-`PASS`. The live clipboard and profile are not used.
+Inspect the retained captures as well as `PASS`. The bottom-left footer shows
+the help while selecting and **Copied to clipboard** after each copy. Ctrl+C
+keeps the highlight; choosing **Copy selection** removes it. The live clipboard
+and profile are not used.
 
 ### Editor discard, disk conflicts and comparison choices
 
