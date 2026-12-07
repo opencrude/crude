@@ -3,6 +3,7 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/shellchat"
 	"crude/tui/ui"
 	"crude/tui/wm"
 )
@@ -13,6 +14,8 @@ import (
 // through their Handle, so Cut dispatches a synthetic Ctrl+X to the owner
 // instead of mutating the inner editor behind its back.
 type textClipboardHit struct {
+	host   *ui.Host
+	id     ui.ComponentID
 	owner  ui.Component
 	target ui.TextClipboardTarget
 }
@@ -39,13 +42,13 @@ func textClipboardHitIn(host *ui.Host, id ui.ComponentID, x, y int) (textClipboa
 		if target == nil {
 			return textClipboardHit{}, false
 		}
-		return textClipboardHit{owner: owner, target: target}, true
+		return textClipboardHit{host: host, id: id, owner: owner, target: target}, true
 	}
 	target := ui.TextClipboardTargetIn(c)
 	if target == nil {
 		return textClipboardHit{}, false
 	}
-	return textClipboardHit{owner: c, target: target}, true
+	return textClipboardHit{host: host, id: id, owner: c, target: target}, true
 }
 
 // shellTextClipboardHit resolves a text control in the root host. The deck
@@ -112,24 +115,62 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 	}
 	if selected != "" {
 		section.Items[0].Label = "Copy all"
-		section.Items = append([]ui.ContextMenuItem{m.copySelectionItem(selected)}, section.Items...)
+		copy := copySelectionItem(true, func() {
+			current, _ := hit.target.TextSelection()
+			if current != selected || hit.target.TextValue() != value || hit.target.TextSecret() {
+				return
+			}
+			m.copyToClipboard(selected)
+			hit.target.ClearTextSelection()
+			if hit.host != nil {
+				hit.host.MarkComponentPaint(hit.id)
+			}
+		})
+		section.Items = append([]ui.ContextMenuItem{copy}, section.Items...)
 	}
 	return section
 }
 
-func (m *App) copySelectionItem(text string) ui.ContextMenuItem {
-	return ui.ContextMenuItem{Label: "Copy selection", Detail: "Ctrl+C", Disabled: text == "", Action: func() { m.copyToClipboard(text) }}
+func copySelectionItem(available bool, action func()) ui.ContextMenuItem {
+	return ui.ContextMenuItem{Label: "Copy selection", Detail: "Ctrl+C", Disabled: !available, Action: action}
+}
+
+func (m *App) transcriptSelectionItem(reader *shellchat.Screen) ui.ContextMenuItem {
+	if reader == nil || !reader.HasActiveSelection() {
+		return copySelectionItem(false, nil)
+	}
+	host := m.hostFor(reader.ID())
+	sl, sc, el, ec := reader.SelectionRange()
+	return copySelectionItem(true, func() {
+		a, b, c, d := reader.SelectionRange()
+		if host == nil || host.Component(reader.ID()) != reader || !reader.HasActiveSelection() ||
+			a != sl || b != sc || c != el || d != ec {
+			return
+		}
+		cmd := reader.CopySelection()
+		if cmd == nil {
+			return
+		}
+		reader.ClearSelection()
+		host.MarkComponentPaint(reader.ID())
+		m.runDetachedAsyncCmd(cmd)
+	})
 }
 
 func (m *App) withReaderSelection(st *ui.ContextMenuState, host *ui.Host, x, y int) *ui.ContextMenuState {
-	text := host.SelectionForCopyAt(x, y)
+	text, clear := host.SelectionForCopyAt(x, y)
 	if text == "" {
 		return st
 	}
 	if st == nil {
 		st = &ui.ContextMenuState{Title: "Text"}
 	}
-	st.Sections = append([]ui.ContextMenuSection{{Items: []ui.ContextMenuItem{m.copySelectionItem(text)}}}, st.Sections...)
+	copy := copySelectionItem(true, func() {
+		if clear() {
+			m.copyToClipboard(text)
+		}
+	})
+	st.Sections = append([]ui.ContextMenuSection{{Items: []ui.ContextMenuItem{copy}}}, st.Sections...)
 	return st
 }
 

@@ -28,6 +28,22 @@ func clipboardText(t *testing.T, cmd tea.Cmd) string {
 	return string(text)
 }
 
+func TestClipboardSelectionCollapsePreservesEveryCaret(t *testing.T) {
+	const source = "alpha\nbravo"
+	e := undoStopEditor(t, source)
+	vsSetSelections(t, e, vsSelection{1, 4, 1, 1}, vsSelection{2, 1, 2, 6})
+	if got := clipboardText(t, e.HandleEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})); got != "alp\nbravo" || !e.HasSelection() {
+		t.Fatalf("keyboard copy changed the selection or copied the wrong text: %q", got)
+	}
+	e.CollapseSelection()
+	ranges := e.SourceSelections()
+	if e.Value() != source || e.HasSelection() || len(ranges) != 2 ||
+		ranges[0] != (SourceSelection{Anchor: 0, Cursor: 0}) ||
+		ranges[1] != (SourceSelection{Anchor: len(source), Cursor: len(source)}) {
+		t.Fatalf("collapse changed source or insertion carets: %q %+v", e.Value(), ranges)
+	}
+}
+
 // vsPaste is VS Code's viewModel.paste(text, pasteOnNewLine): the in-memory
 // metadata says whether the text came from an empty-selection copy.
 func vsPaste(e *Editor, text string, pasteOnNewLine bool) {

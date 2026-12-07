@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -171,6 +173,48 @@ func TestRightClickOnInputOpensWholeDraftMenu(t *testing.T) {
 	}
 	if item := menuItem(t, st, "Cut"); item.Disabled {
 		t.Fatal("Cut should be enabled for a non-empty draft")
+	}
+}
+
+func TestRightClickCopySelectionKeepsComposerDraft(t *testing.T) {
+	app := setupChatInputApp(t, 80, 24, false)
+	next := recordingClipboard(t, app)
+	app.composer.input.SetInput("keep this draft")
+	app.composer.input.SetSelection(5, 9)
+	app.paintShellFrame()
+	_, _ = app.Update(tea.MouseClickMsg{X: app.composer.rect.X + 8, Y: app.composer.rect.Y + 1, Button: tea.MouseRight})
+	if app.LastContextMenu == nil || app.composer.input.SelectedText() != "this" {
+		t.Fatal("opening the composer menu changed the selection")
+	}
+	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := next(); got != "this" {
+		t.Fatalf("menu copied %q, want just the selection", got)
+	}
+	if app.LastContextMenu != nil || app.composer.input.HasInputSelection() || app.composer.input.Value() != "keep this draft" {
+		t.Fatal("menu copy should dismiss only the menu and the highlight")
+	}
+}
+
+func TestClipboardWriteFailureDoesNotConfirmCopy(t *testing.T) {
+	app := setupChatInputApp(t, 80, 24, false)
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+		writeText: func(text string) error {
+			if text == "first write" {
+				return nil
+			}
+			return errors.New("desktop clipboard unavailable")
+		},
+	}))
+	runAppCommand(t, app, app.clipboardCopyCommand("first write"))
+	expectCopyConfirmation(t, app)
+	runAppCommand(t, app, app.clipboardCopyCommand("no false confirmation"))
+	app.paintShellFrame()
+	if footer := rowText(app, app.height-1); strings.Contains(footer, "Copied to clipboard") ||
+		!strings.Contains(footer, "Copy not confirmed. Paste to check.") {
+		t.Fatalf("the footer did not replace the prior success with the failed result: %q", footer)
+	}
+	if !strings.Contains(notices(app), "Crude could not confirm the clipboard copy.") {
+		t.Fatal("clipboard failure was silent")
 	}
 }
 

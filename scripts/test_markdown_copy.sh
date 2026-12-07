@@ -60,7 +60,7 @@ capture_copy() {
   export CRUDE_CAPTURE_EVIDENCE="$dest/ready"
   printf sentinel | xclip -selection clipboard -i >/dev/null 2>&1
   (
-    for phase in release command code; do
+    for phase in release command copy_menu code; do
       # Read from X11 while the writer is alive, after the corresponding
       # screenshot. Signal the driver so it doesn't close the clipboard owner.
       for _ in {1..240}; do compgen -G "$dest/*-$phase.png" >/dev/null && break; sleep .05; done
@@ -73,17 +73,18 @@ capture_copy() {
   COLS="$cols" ROWS="$rows" FONT_SIZE="$font" "$repo/scripts/tuishot.sh" "$dest" \
     key:Return "drag:9,9,19,$shell_last" shot:release await:release \
     key:ctrl+c shot:command await:command "drag:28,$code_last,9,$code_first" \
-    "click:11,$code_first,3" shot:copy_menu key:Return shot:code await:code \
+    "click:11,$code_first,3" shot:copy_menu await:copy_menu key:Return shot:code await:code \
     key:ctrl+q quit:ctrl+q
   wait "$watcher"
   watcher=
   printf sentinel | cmp - "$dest/release.bytes"
   cmp "$work/command.want" "$dest/command.bytes"
+  cmp "$dest/command.bytes" "$dest/copy_menu.bytes"
   cmp "$work/code.want" "$dest/code.bytes"
   # Only execute after proving these are the exact known fixture bytes.
   bash "$dest/command.bytes" | cmp "$work/command.out" -
   python3 "$dest/code.bytes" | cmp "$work/code.out" -
-  echo "PASS ${cols}x$rows: release left the clipboard alone; Ctrl+C and Copy selection produced runnable source."
+  echo "PASS ${cols}x$rows: release and menu opening left the clipboard alone; both copy actions produced runnable source."
 }
 
 capture_copy 160 40 10 12 14 17

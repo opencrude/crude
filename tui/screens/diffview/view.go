@@ -687,6 +687,9 @@ func (p *pane) SelectedText() string {
 // HasActiveSelection reports a source selection on this comparison side.
 func (p *pane) HasActiveSelection() bool { return p.selected && (p.all || p.start != p.end) }
 
+// ClearCopySelection dismisses the highlight without scrolling the comparison.
+func (p *pane) ClearCopySelection() { p.selected, p.all, p.dragging = false, false, false }
+
 // SelectionForCopy returns the native source range for the side under the pointer.
 func (p *pane) SelectionForCopy(x, y int) string {
 	if x < p.gutter() || x >= p.gutter()+p.textWidth() || y < 1 || y >= p.Bounds().H-1 {
@@ -789,9 +792,7 @@ func (p *pane) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 			if !p.selected {
 				return ui.EventResult{}
 			}
-			p.CancelPointerCapture()
-			p.selected = false
-			p.all = false
+			p.ClearCopySelection()
 			return result
 		case "up":
 			s.scroll.ScrollBy(-1)

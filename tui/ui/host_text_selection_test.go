@@ -35,6 +35,24 @@ func newTextSelectionFixture(t *testing.T, enabled bool) *textSelectionFixture {
 	return f
 }
 
+func TestHostCopyMenuCanClearSelectionWhileHoldingFocus(t *testing.T) {
+	f := newTextSelectionFixture(t, true)
+	f.host.Handle(tea.MouseClickMsg{X: 2, Y: 0, Button: tea.MouseLeft})
+	f.host.Handle(tea.MouseMotionMsg{X: 5, Y: 0, Button: tea.MouseLeft})
+	f.host.Handle(tea.MouseReleaseMsg{X: 5, Y: 0, Button: tea.MouseLeft})
+	text, clear := f.host.SelectionForCopyAt(3, 0)
+	if text != "lpha" || clear == nil || len(f.copied) != 0 {
+		t.Fatalf("opening the menu should only read the source: %q, writes %q", text, f.copied)
+	}
+	f.host.SetFocusActive(false) // the menu owns input, not the range
+	if !clear() {
+		t.Fatal("menu focus must not invalidate the mounted range")
+	}
+	if _, selected := f.host.PointerTextSelection(); selected {
+		t.Fatal("executing the menu action must clear the highlight")
+	}
+}
+
 func TestHostDragSelectsPaintedListTextWithoutChoosing(t *testing.T) {
 	f := newTextSelectionFixture(t, true)
 	press := f.host.Handle(tea.MouseClickMsg{X: 2, Y: 0, Button: tea.MouseLeft})
