@@ -79,7 +79,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			{Label: "File encoding", Disabled: ed.ReadOnly(), Action: func() {
 				m.runDetachedAsyncCmd(m.openEncodingMenu(ed))
 			}},
-			{Label: "Copy", Detail: "Ctrl+C", Disabled: !ed.HasSelection(), Action: func() {
+			{Label: "Copy selection", Detail: "Ctrl+C", Disabled: !ed.HasSelection(), Action: func() {
 				if m.ownsClipboardTargetEditor(ed) && ed.IsOpen() {
 					m.runDetachedAsyncCmd(ed.CopyCommand())
 				}
@@ -796,11 +796,26 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 
 // buildInputContextMenu creates the menu for the chat input.
 func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
+	draft := m.sessionDraft()
+	var selection *ui.ContextMenuItem
+	if start, end := draft.model.InputSelectionRange(); start != end {
+		text := draft.model.SelectedText()
+		item := m.copySelectionItem(text)
+		item.Action = func() {
+			if a, b := draft.model.InputSelectionRange(); m.composerCurrent(draft) && a == start && b == end && draft.model.SelectedText() == text {
+				draft.model.RememberFragment(start, end)
+				m.runDetachedAsyncCmd(m.composerCopyCommand(text))
+			}
+		}
+		selection = &item
+	}
 	// Right-click on an attached reference chip gets attachment management
-	// instead of the clipboard menu, because the block under the pointer is the
-	// object of interest.
+	// plus Copy selection when the draft has a selected range.
 	if rr, ok := m.refRangeAtMouse(mouse); ok {
 		if st := m.buildAttachmentContextMenu(rr); st != nil {
+			if selection != nil {
+				st.Sections = append([]ui.ContextMenuSection{{Items: []ui.ContextMenuItem{*selection}}}, st.Sections...)
+			}
 			return st
 		}
 	}
@@ -815,11 +830,11 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			// control's menu. The Ctrl+C/Ctrl+X chords keep their selection
 			// semantics (copy a selection, or clear the draft).
 			// Both keep the draft's attachments for a later paste.
-			{Label: "Copy", Detail: "Ctrl+C", Disabled: m.composer.input.Value() == "", Action: func() {
+			{Label: "Copy", Disabled: m.composer.input.Value() == "", Action: func() {
 				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
 				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 			}},
-			{Label: "Cut", Detail: "Ctrl+X", Disabled: m.composer.input.Value() == "", Action: func() {
+			{Label: "Cut", Disabled: m.composer.input.Value() == "", Action: func() {
 				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
 				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 				m.composer.input.ClearDraft()
@@ -829,6 +844,9 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			}},
 		},
 	})
+	if selection != nil {
+		st.Sections[0].Items = append([]ui.ContextMenuItem{*selection}, st.Sections[0].Items...)
+	}
 	return st
 }
 

@@ -177,7 +177,13 @@ func (t *TextField) SyncEditFrom(ed *TextEdit) {
 func (t *TextField) Edit() *TextEdit      { return t.edit }
 func (t *TextField) HasSelection() bool   { return t.edit.HasSelection() }
 func (t *TextField) SelectedText() string { return t.edit.SelectedText() }
-func (t *TextField) IsSelecting() bool    { return t.pointer.active }
+
+// HasActiveSelection reports whether the field has a nonempty selected range.
+func (t *TextField) HasActiveSelection() bool { return t.HasSelection() }
+
+// IsSelecting reports whether the pointer is dragging a text range.
+func (t *TextField) IsSelecting() bool { return t.pointer.active }
+
 func (t *TextField) CancelPointerCapture() {
 	t.pointer = textSelectionGesture{}
 }

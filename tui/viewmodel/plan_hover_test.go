@@ -318,8 +318,27 @@ func TestPlanHoverTextIsSelectableAndCopiable(t *testing.T) {
 	if copied != want {
 		t.Fatalf("explicit copy = %q, want %q", copied, want)
 	}
+	if !app.hasCopySelection() {
+		t.Fatal("focused plan reader did not expose its selection to the footer")
+	}
+	next := recordingClipboard(t, app)
+	clickMenu := tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseRight}
+	app.dispatchMouseClick(clickMenu)
+	app.syncPlanHover()
+	if app.overlayHost.Window(ui.OverlayPlanHover) != fw || app.LastContextMenu == nil {
+		t.Fatal("right-click did not leave the reader open behind its menu")
+	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.plans.hover == nil {
+	if app.LastContextMenu != nil || app.overlayHost.Window(ui.OverlayPlanHover) != fw || !app.hasCopySelection() {
+		t.Fatal("Esc should dismiss only the menu and restore the selected reader")
+	}
+	app.dispatchMouseClick(clickMenu)
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := next(); got != want {
+		t.Fatalf("menu copied %q, want %q", got, want)
+	}
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if app.plans.hover == nil || app.hasCopySelection() {
 		t.Fatal("Esc closed the plan before clearing the selection")
 	}
 	if app.plans.hover == nil || app.composer.input.Value() != "retained draft" {

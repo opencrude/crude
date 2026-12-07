@@ -430,7 +430,9 @@ label, a list row painter, a question reader) implements
 `ui.PointerTextSource`; the Host selects its painted cells by drag, waits for
 explicit Copy, and replays a plain click unchanged. Never hand-roll a
 second painted-text selection, and do not implement it on controls that own
-pointer drags (scrollbars, dividers, tabs, trees, drag-to-choose menus).
+pointer drags (scrollbars, dividers, tabs, trees, drag-to-choose menus). A
+reader that owns a source range uses `ui.SelectionCopySource` for the shared
+context menu and the bottom-left help strip.
 Shortcut captions for modified Enter come from the chord tokens in
 `tui/ui/chords.go` (`ActionBarButton.Shortcut: ui.CommitChord`,
 `ui.FormatShortcut(ui.NewlineChord)`), never a hard-coded "Ctrl+Enter".
@@ -442,8 +444,8 @@ Shortcut captions for modified Enter come from the chord tokens in
 - Hosts add policy on top instead of re-implementing copy: the chat composer
   clears its draft on an unhandled Ctrl+C, and its Esc ladder is selection →
   draft → cancel the turn. `App.textClipboardMenuSection` builds the
-  whole-text Copy/Cut items and Copy selection when a range is selected; Cut is dispatched through the owning component so models stay in
-  sync.
+  whole-value Copy and Copy selection when a range is selected. Cut is
+  dispatched through the owning component so the copied and removed text match.
 - Masked controls report `TextSecret()` and refuse every clipboard command.
 - Large composer pastes emit a `PasteAttachmentEvent`; the viewmodel captures
   its session/agent/draft and stores it in a command. Do not call reference

@@ -511,11 +511,12 @@ change.
 Build the real binary and run `scripts/test_markdown_copy.sh /path/to/crude
 /path/to/new-evidence-directory`. It uses Xvfb, Openbox, Alacritty, xclip and
 `tuishot.sh` to open a disposable Markdown file at 160×40 and 80×24. Each run
-checks that mouse release leaves the real clipboard alone, then reads Ctrl+C's
-exact bytes for an overflowing Bash command and a backward-selected Python
-block with literal tabs, trailing spaces and Unicode. It runs both copies only
-after byte equality and compares their output. Inspect the retained release and
-copy captures as well as `PASS`. The live clipboard and profile are not used.
+checks that mouse release leaves the real clipboard alone. Ctrl+C copies an
+overflowing Bash command. The right-click **Copy selection** item copies a
+backward-selected Python block with literal tabs, trailing spaces and Unicode.
+The test runs both copies only after byte equality and compares their output.
+Inspect the bottom-left help and menu in the retained captures as well as
+`PASS`. The live clipboard and profile are not used.
 
 ### Editor discard, disk conflicts and comparison choices
 

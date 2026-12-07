@@ -201,12 +201,13 @@ selectors. See the [Windows emoji regression](../issues/2026-11-25-windows-emoji
   commit chord (Ctrl+Enter, Alt+Enter) submits. Captions come only from
   `ui.FormatShortcut(token)`, resolved from the terminal keyboard profile, so a
   hint never names a key the terminal swallows.
-- **Whole-text Copy/Cut in context menus** comes from
-  `App.textClipboardMenuSection` (`tui/viewmodel/text_clipboard_menu.go`): the
-  composer menu acts on the draft, and any text control under a right-click
-  (popup forms, filters, search fields, question-deck write-ins) gets the same
-  section. Cut must flow through the owning component's `Handle`, never by
-  mutating the inner editor directly, so composite models stay in sync.
+- **Text clipboard menus** use `App.textClipboardMenuSection`
+  (`tui/viewmodel/text_clipboard_menu.go`) for popup forms, filters, search
+  fields and question-deck write-ins. **Copy selection** copies the range;
+  **Copy** (or **Copy all** when a range is selected) copies the value.
+  **Cut** follows Ctrl+X and uses the owning component's `Handle` so composite
+  models stay in sync. The composer keeps separate actions for copying a
+  selection and copying or cutting the whole draft, including attachments.
 - **Masked controls (`TextSecret`) refuse every clipboard command**, so a
   password/API-key field can never be exfiltrated through the clipboard.
 

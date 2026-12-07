@@ -48,15 +48,9 @@ func textClipboardHitIn(host *ui.Host, id ui.ComponentID, x, y int) (textClipboa
 	return textClipboardHit{owner: c, target: target}, true
 }
 
-// textClipboardHitAt resolves the text control under a screen point for the
-// surfaces other than the chat composer: the session deck panel (question deck
-// write-ins) and the root shell host (tree filter, launcher search, activity
-// filters). The composer builds its own menu because its draft carries
-// attachment chips and its own paste semantics.
-func (m *App) textClipboardHitAt(mouse tea.Mouse) (textClipboardHit, bool) {
-	if hit, ok := m.deckTextClipboardHit(mouse); ok {
-		return hit, true
-	}
+// shellTextClipboardHit resolves a text control in the root host. The deck
+// and floating windows are resolved in their own coordinate space.
+func (m *App) shellTextClipboardHit(mouse tea.Mouse) (textClipboardHit, bool) {
 	if m.rootHost == nil {
 		return textClipboardHit{}, false
 	}
@@ -77,44 +71,38 @@ func (m *App) deckTextClipboardHit(mouse tea.Mouse) (textClipboardHit, bool) {
 	return textClipboardHitIn(proj.deckHost, proj.deckHost.HitTest(x, y), x, y)
 }
 
-// windowTextClipboardHit hit-tests a floating window's content host, whose
-// coordinates are the window body's local space.
-func windowTextClipboardHit(fw *wm.FloatingWindow, mouse tea.Mouse) (textClipboardHit, bool) {
-	if fw == nil {
-		return textClipboardHit{}, false
-	}
-	w, ok := fw.Content.(*ui.WindowFrameWidget)
-	if !ok || w.Host() == nil {
-		return textClipboardHit{}, false
-	}
-	winX, winY := fw.Position()
-	bounds := fw.ContentBounds()
-	x, y := mouse.X-(winX+bounds.X), mouse.Y-(winY+bounds.Y)
-	return textClipboardHitIn(w.Host(), w.Host().HitTest(x, y), x, y)
-}
-
-// textClipboardMenuSection builds the whole-text Copy/Cut items every text
-// control offers from its context menu. Copy takes the entire value (the
-// menu's subject is the control, not a selection), while the Ctrl+C / Ctrl+X
-// chords keep their selection semantics.
+// textClipboardMenuSection offers the selection explicitly and keeps the
+// separate whole-value Copy action.
 func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSection {
 	value := hit.target.TextValue()
 	secret := hit.target.TextSecret()
 	editable := hit.target.TextEditable() && !secret
+	var selected string
+	if !secret {
+		selected, _ = hit.target.TextSelection()
+	}
+	cut := value
+	if selected != "" {
+		cut = selected
+	}
 	section := ui.ContextMenuSection{
 		SectionLabel: "Clipboard",
 		Items: []ui.ContextMenuItem{
-			{Label: "Copy", Detail: "Ctrl+C", Disabled: value == "" || secret, Action: func() {
+			{Label: "Copy", Disabled: value == "" || secret, Action: func() {
 				m.copyToClipboard(value)
 			}},
-			{Label: "Cut", Detail: "Ctrl+X", Disabled: value == "" || !editable, Action: func() {
+			{Label: "Cut", Detail: "Ctrl+X", Disabled: cut == "" || !editable, Action: func() {
+				current, _ := hit.target.TextSelection()
+				if current != selected || hit.target.TextValue() != value || hit.target.TextSecret() || !hit.target.TextEditable() {
+					return
+				}
 				// The async request owns the clipboard write; the Ctrl+X
 				// dispatch owns the edit, so the owning component updates its
 				// model exactly as a key press would. Its copy command is
 				// deliberately dropped so the clipboard is written once, and
 				// an action it returns (form.changed) reaches the viewmodel;
 				// popup-local action handlers are not re-entered from here.
-				m.copyToClipboard(value)
+				m.copyToClipboard(cut)
 				res := hit.owner.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl}))
 				if res.Action != nil {
 					m.handleHostAction(res.Action)
@@ -122,8 +110,9 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 			}},
 		},
 	}
-	if text, ok := hit.target.TextSelection(); ok && !secret {
-		section.Items = append([]ui.ContextMenuItem{m.copySelectionItem(text)}, section.Items...)
+	if selected != "" {
+		section.Items[0].Label = "Copy all"
+		section.Items = append([]ui.ContextMenuItem{m.copySelectionItem(selected)}, section.Items...)
 	}
 	return section
 }
@@ -132,12 +121,56 @@ func (m *App) copySelectionItem(text string) ui.ContextMenuItem {
 	return ui.ContextMenuItem{Label: "Copy selection", Detail: "Ctrl+C", Disabled: text == "", Action: func() { m.copyToClipboard(text) }}
 }
 
-func (m *App) paintedSelectionMenu(host *ui.Host, x, y int) *ui.ContextMenuState {
-	text, ok := host.PointerTextSelectionAt(x, y)
-	if !ok {
-		return nil
+func (m *App) withReaderSelection(st *ui.ContextMenuState, host *ui.Host, x, y int) *ui.ContextMenuState {
+	text := host.SelectionForCopyAt(x, y)
+	if text == "" {
+		return st
 	}
-	return &ui.ContextMenuState{Title: "Text", Sections: []ui.ContextMenuSection{
-		{Items: []ui.ContextMenuItem{m.copySelectionItem(text)}},
-	}}
+	if st == nil {
+		st = &ui.ContextMenuState{Title: "Text"}
+	}
+	st.Sections = append([]ui.ContextMenuSection{{Items: []ui.ContextMenuItem{m.copySelectionItem(text)}}}, st.Sections...)
+	return st
+}
+
+func (m *App) windowPointerMenu(fw *wm.FloatingWindow, msg tea.MouseClickMsg) *ui.ContextMenuState {
+	mouse := msg.Mouse()
+	host := windowContentHost(fw)
+	local := m.translateToLocalMouse(msg, fw).(tea.MouseClickMsg)
+	var st *ui.ContextMenuState
+	if group, ok := paneGroupFromOverlay(ui.OverlayID(fw.ID)); ok && m.Win.IsFloating(group) {
+		st = m.paneWindowContextMenu(group, mouse)
+	} else if st = m.searchRowMenuAt(fw, mouse); st == nil {
+		st = m.languageToolMenuAt(fw, mouse)
+	}
+	if host != nil {
+		if hit, ok := textClipboardHitIn(host, host.HitTest(local.X, local.Y), local.X, local.Y); ok {
+			if st == nil {
+				st = m.textClipboardMenu(fw.Title, hit)
+			} else {
+				st.Sections = append(st.Sections, m.textClipboardMenuSection(hit))
+			}
+		}
+	}
+	return m.withReaderSelection(st, host, local.X, local.Y)
+}
+
+func (m *App) readerCoveredByMenu(id ui.OverlayID) bool {
+	return m.overlayHost != nil && m.overlayHost.ReturnsFocusTo(ui.OverlayContextMenu, m.overlayHost.Window(id))
+}
+
+func (m *App) hasCopySelection() bool {
+	if m.terminals.blurred || m.terminalOwnsKeys() {
+		return false
+	}
+	if m.windowManager != nil {
+		if fw := m.windowManager.Focused(); fw != nil {
+			return windowContentHost(fw).HasCopySelection()
+		}
+	}
+	if m.sessionDeckCapturesInput() {
+		deck := m.activeSessionDeck()
+		return deck != nil && deck.deckHost.HasCopySelection()
+	}
+	return m.activeTranscriptSelection() != nil || m.rootHost.HasCopySelection()
 }

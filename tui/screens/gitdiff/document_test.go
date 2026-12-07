@@ -348,6 +348,12 @@ func TestDragSelectsAndCopiesSourceTextOnly(t *testing.T) {
 	if result.Cmd != nil || document.selection.dragging || document.SelectedText() != "8\nline 9\nline 10\nten" {
 		t.Fatal("release must keep the source range without copying")
 	}
+	if got := document.SelectionForCopy(gutter+5, start); got != "8\nline 9\nline 10\nten" {
+		t.Fatalf("context copy=%q", got)
+	}
+	if got := document.SelectionForCopy(gutter-1, start); got != "" {
+		t.Fatalf("gutter exposed the text selection: %q", got)
+	}
 	if copy := document.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})); copy.Cmd == nil {
 		t.Fatal("Ctrl+C did not copy the retained source text")
 	}

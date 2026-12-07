@@ -520,6 +520,17 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 	if update, ok := m.updateFooterSegment(); ok {
 		segments = append(segments, update)
 	}
+	if m.sessions.settings.UI.ContextHelp != "off" && m.hasCopySelection() {
+		const full = "Ctrl+C copy · Right-click menu"
+		insets := m.frameInsets()
+		copyHint := full
+		if (m.width-insets.Left-insets.Right)/2 < rendering.VisibleWidth(full) {
+			copyHint = "Ctrl+C copy"
+		}
+		return append(segments,
+			shellfooter.Segment{Text: copyHint, Role: ui.ColorMuted, Priority: 0},
+			shellfooter.Segment{Text: "Esc clear selection", Role: ui.ColorMuted, Priority: 1})
+	}
 	if center := m.ws.Status(); center != nil {
 		if notice, ok := center.LatestTransient(time.Now(), 5*time.Second); ok {
 			segments = append(segments, shellfooter.Segment{Text: notice.Summary, Role: ui.ColorMuted, Priority: 0})

@@ -73,7 +73,8 @@ capture_copy() {
   COLS="$cols" ROWS="$rows" FONT_SIZE="$font" "$repo/scripts/tuishot.sh" "$dest" \
     key:Return "drag:9,9,19,$shell_last" shot:release await:release \
     key:ctrl+c shot:command await:command "drag:28,$code_last,9,$code_first" \
-    key:ctrl+c shot:code await:code key:ctrl+q quit:ctrl+q
+    "click:11,$code_first,3" shot:copy_menu key:Return shot:code await:code \
+    key:ctrl+q quit:ctrl+q
   wait "$watcher"
   watcher=
   printf sentinel | cmp - "$dest/release.bytes"
@@ -82,7 +83,7 @@ capture_copy() {
   # Only execute after proving these are the exact known fixture bytes.
   bash "$dest/command.bytes" | cmp "$work/command.out" -
   python3 "$dest/code.bytes" | cmp "$work/code.out" -
-  echo "PASS ${cols}x$rows: release left clipboard alone; exact Bash and Python copies ran."
+  echo "PASS ${cols}x$rows: release left the clipboard alone; Ctrl+C and Copy selection produced runnable source."
 }
 
 capture_copy 160 40 10 12 14 17

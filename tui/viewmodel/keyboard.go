@@ -29,7 +29,7 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	// Passive link details do not take typing focus. Once focused, the
 	// reader clears a selection before Escape dismisses the window.
-	if m.connectionHover != nil {
+	if m.connectionHover != nil && !m.readerCoveredByMenu(ui.OverlayConnectionHealth) {
 		focused := m.windowManager.Focused()
 		if focused == nil || focused.ID != string(ui.OverlayConnectionHealth) ||
 			msg.Code == tea.KeyEsc && !m.connectionHover.body.HasActiveSelection() {
@@ -51,7 +51,8 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	// Hover is passive: typing still belongs to the composer. Explicit click
 	// focuses the reading surface, while Esc dismisses it without stopping work.
-	if m.plans.hover != nil && (m.windowManager.Focused() == nil || m.windowManager.Focused().ID != string(ui.OverlayPlanHover)) {
+	if m.plans.hover != nil && !m.readerCoveredByMenu(ui.OverlayPlanHover) &&
+		(m.windowManager.Focused() == nil || m.windowManager.Focused().ID != string(ui.OverlayPlanHover)) {
 		m.clearPlanHover()
 		if msg.Code == tea.KeyEsc {
 			return m, nil
