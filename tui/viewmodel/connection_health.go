@@ -285,8 +285,8 @@ func (m *App) syncConnectionHover() {
 		m.clearConnectionHover()
 		return
 	}
-	// A metric sample must not interrupt a read-only selection drag.
-	if h.widget.Host().HasPointerCapture() {
+	// A metric sample must not replace the text the user selected to copy.
+	if h.widget.Host().HasPointerCapture() || h.body.HasActiveSelection() {
 		return
 	}
 	changed := h.body.SetProjection(m.connectionProjection())

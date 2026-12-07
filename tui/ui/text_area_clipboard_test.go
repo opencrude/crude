@@ -204,9 +204,7 @@ func TestTextAreaDragKeepsEditableSelection(t *testing.T) {
 	}
 }
 
-// A read-only area is a reading surface: a drag copies on release and drops
-// the selection, like the chat transcript.
-func TestTextAreaReadOnlyDragCopiesOnRelease(t *testing.T) {
+func TestTextAreaReadOnlyDragKeepsSelectionUntilExplicitCopy(t *testing.T) {
 	area, copied := newClipboardTextArea(t, "hello world")
 	area.SetReadOnly(true)
 	area.Layout(LayoutContext{}, Rect{W: 40, H: 4})
@@ -214,10 +212,10 @@ func TestTextAreaReadOnlyDragCopiesOnRelease(t *testing.T) {
 	area.Handle(EventContext{LocalX: 0, LocalY: 0}, MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
 	area.Handle(EventContext{LocalX: 5, LocalY: 0}, MouseMotionEvent(tea.MouseMotionMsg{Button: tea.MouseLeft}))
 	res := area.Handle(EventContext{LocalX: 5, LocalY: 0}, MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft}))
-	if area.HasActiveSelection() || area.IsSelecting() {
-		t.Fatalf("release kept selection=%q selecting=%v", area.SelectedText(), area.IsSelecting())
+	if res.Cmd != nil || area.SelectedText() != "hello" || area.IsSelecting() || len(*copied) != 0 {
+		t.Fatalf("release command=%t selection=%q dragging=%v clipboard=%q", res.Cmd != nil, area.SelectedText(), area.IsSelecting(), *copied)
 	}
-	runClipboardCmd(t, res)
+	runClipboardCmd(t, area.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})))
 	if len(*copied) != 1 || (*copied)[0] != "hello" {
 		t.Fatalf("copied=%q want ['hello']", *copied)
 	}

@@ -89,8 +89,16 @@ func (p *AnsiRunParser) ParseLine(line string) []AnsiRun {
 		if p.copy != nil {
 			source := p.copy.active
 			if !p.copy.atomic && source.Text != nil {
-				source.End = min(source.End, source.Start+len(sequence))
-				p.copy.active.Start = source.End
+				source.End = source.Start + len(sequence)
+				if source.End > p.copy.active.End || source.String() != sequence {
+					// Never attribute a glyph to a different source unit if
+					// layout dropped or rewrote part of an annotated run.
+					flush()
+					source = CopyRange{}
+					p.copy.active = CopyRange{}
+				} else {
+					p.copy.active.Start = source.End
+				}
 			}
 			if b.Len() == 0 {
 				sourceRun = source

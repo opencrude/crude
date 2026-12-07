@@ -117,7 +117,7 @@ func TestBlockRenderingEqualsWholeDocument(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := spans(chatprojection.BridgeSourceRows(whole, tokens, "", true))
+			want := spans(chatprojection.BridgeSourceRows(whole, tokens))
 			doc := NewProjector(nil).render(Request{Text: source, Width: width, Theme: th})
 			if got := spans(documentRows(doc)); got != want {
 				gotLines, wantLines := strings.Split(got, "\n"), strings.Split(want, "\n")

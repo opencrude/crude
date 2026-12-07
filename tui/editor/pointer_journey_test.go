@@ -36,11 +36,8 @@ func TestPointerDragReleaseUsesFinalEndpoint(t *testing.T) {
 			if ed.cursor != (Position{Line: 0, Col: 10}) {
 				t.Fatalf("release caret=%v, want final endpoint (0,10)", ed.cursor)
 			}
-			if !readOnly && (cmd != nil || ed.SelectedText() != "alpha beta") {
-				t.Fatalf("editable release selection=%q, copy command=%v", ed.SelectedText(), cmd != nil)
-			}
-			if readOnly && (cmd == nil || ed.HasSelection()) {
-				t.Fatal("reader release must copy the final range and drop its highlight")
+			if cmd != nil || ed.SelectedText() != "alpha beta" {
+				t.Fatalf("release selection=%q, copy command=%v", ed.SelectedText(), cmd != nil)
 			}
 		})
 	}

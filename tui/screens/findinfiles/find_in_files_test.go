@@ -119,8 +119,16 @@ func TestPreviewScrollSelectionAndResizeAreInteractive(t *testing.T) {
 		t.Fatal("preview drag did not select text")
 	}
 	res = s.preview.Handle(ui.EventContext{LocalX: 16, LocalY: 1}, ui.Event{Kind: ui.EventMouseRelease, MouseRelease: tea.MouseReleaseMsg{Button: tea.MouseLeft}})
-	if res.Cmd == nil || s.previewSrc.HasSelection() {
-		t.Fatal("preview release did not copy and clear")
+	if res.Cmd != nil || !s.previewSrc.HasSelection() {
+		t.Fatal("preview release must keep the selection without copying")
+	}
+	copy := s.preview.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}))
+	if copy.Cmd == nil {
+		t.Fatal("Ctrl+C did not copy the selected source")
+	}
+	esc := s.preview.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: tea.KeyEsc}))
+	if !esc.Handled || esc.Cmd != nil || esc.Action != nil || s.previewSrc.HasSelection() {
+		t.Fatal("Esc must clear the range before closing the search")
 	}
 	host.Resize(60, 16)
 	host.Layout()

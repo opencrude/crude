@@ -26,7 +26,7 @@ func (c *streamBodyCache) project(source, id string, md *rendering.MarkdownRende
 	end := strings.LastIndexByte(source, '\n') + 1
 	prefix, pending := source[:end], source[end:]
 	if prefix != c.prefix {
-		rows, ok := renderMarkdownRows(prefix, md, tokens, id, true)
+		rows, ok := renderMarkdownRows(prefix, md, tokens)
 		if !ok && prefix != "" {
 			rows = plainSourceLines(presentPlan(rendering.SanitizeForTerminal(prefix), false), width)
 		}
@@ -75,7 +75,7 @@ func presentPlan(content string, markdown bool) string {
 	return strings.Join(lines, "\n")
 }
 
-func renderMarkdownRows(content string, md *rendering.MarkdownRenderer, tokens *ui.TokenSet, messageID string, codeActions bool) ([]PaintLine, bool) {
+func renderMarkdownRows(content string, md *rendering.MarkdownRenderer, tokens *ui.TokenSet) ([]PaintLine, bool) {
 	if md == nil || plainMarkdown(content) {
 		return nil, false
 	}
@@ -83,7 +83,7 @@ func renderMarkdownRows(content string, md *rendering.MarkdownRenderer, tokens *
 	if err != nil {
 		return nil, false
 	}
-	return BridgeSourceRows(p, tokens, messageID, codeActions), true
+	return BridgeSourceRows(p, tokens), true
 }
 
 func plainMarkdown(content string) bool {
@@ -97,7 +97,7 @@ func plainSourceLines(content string, width int) []PaintLine {
 	}
 	if strings.ContainsAny(content, "\t\r\x1b") {
 		var rows []PaintLine
-		for _, line := range BridgeSourceRows(rendering.PlainProjection(content), nil, "", false) {
+		for _, line := range BridgeSourceRows(rendering.PlainProjection(content), nil) {
 			rows = append(rows, wrapPaintLine(line, width)...)
 		}
 		return rows
@@ -133,7 +133,7 @@ func plainParagraphRows(content string, width int) []PaintLine {
 	for hard := range strings.SplitSeq(content, "\n") {
 		projection := rendering.PlainProjection(hard)
 		projection.ANSI = lipgloss.Wrap(projection.ANSI, max(1, width), "")
-		part := BridgeSourceRows(projection, nil, "", false)
+		part := BridgeSourceRows(projection, nil)
 		paragraph := proseBuilder{literal: true}
 		for i := range part {
 			row := &part[i]

@@ -10,73 +10,14 @@ import (
 	"crude/types/conversation"
 )
 
-func TestAssistantCodeBlockPaintsCopyChipWithRawCode(t *testing.T) {
+func TestCodeBlockSelectionKeepsFollowingProse(t *testing.T) {
 	th := theme.DefaultDark()
-	md := rendering.MakeMdRenderer(80, th)
-	ctx := renderContext{th: th, tokens: ui.NewTokenSet(th), contentWidth: 76, innerW: 80, width: 80, mdRenderer: md}
-	raw := "func main() {\n\tfmt.Println(\"hi\")\n}"
-	msg := conversation.ChatMessage{InternalID: "a1", Role: conversation.RoleAssistant, Content: "Here is the code:\n\n```go\n" + raw + "\n```\n\nDone."}
-	ml := renderAssistantMessage(msg, ctx, true)
-	var payload ChatCopyCodePayload
-	found := false
-	for _, row := range ml.native {
-		for _, span := range row.Spans {
-			if span.Action != nil && span.Action.ID == ChatCopyCodeActionID {
-				payload, found = span.Action.Payload.(ChatCopyCodePayload), true
-			}
-		}
-	}
-	if !found {
-		t.Fatal("assistant code block has no Copy code chip")
-	}
-	if payload.Code != raw+"\n" {
-		t.Fatalf("chip code = %q, want exact source %q", payload.Code, raw)
-	}
-	if payload.MessageID != "a1" || payload.Language != "go" {
-		t.Fatalf("chip identity = %+v", payload)
-	}
-}
-
-func TestCodeChipKeepsFollowingProse(t *testing.T) {
-	th := theme.DefaultDark()
-	md := rendering.MakeMdRenderer(80, th)
-	ctx := renderContext{th: th, tokens: ui.NewTokenSet(th), contentWidth: 76, innerW: 80, width: 80, mdRenderer: md}
+	ctx := renderContext{th: th, tokens: ui.NewTokenSet(th), contentWidth: 76, innerW: 80, width: 80, mdRenderer: rendering.MakeMdRenderer(80, th)}
 	msg := conversation.ChatMessage{InternalID: "a1", Role: conversation.RoleAssistant, Content: "```go\nx := 1\n```\nAfter the block."}
 	ml := renderAssistantMessage(msg, ctx, true)
 	paint := strings.Join(ml.lines, "\n")
-	if !strings.Contains(paint, "After the block.") {
-		t.Fatalf("prose after a fence was lost:\n%s", paint)
-	}
-	if !strings.Contains(paint, "Copy code") {
-		t.Fatalf("code chip was lost:\n%s", paint)
-	}
-}
-
-func TestNestedCodeCopyUsesMarkdownCodeNotContainerIndent(t *testing.T) {
-	for _, input := range []string{
-		"  ```python\n  if ready:\n      run()\n  ```",
-		"- Example:\n\n  ```python\n  if ready:\n      run()\n  ```",
-		"> ```python\n> if ready:\n>     run()\n> ```",
-		"    if ready:\n        run()\n",
-	} {
-		th := theme.DefaultDark()
-		ctx := renderContext{th: th, tokens: ui.NewTokenSet(th), contentWidth: 76, innerW: 80, width: 80, mdRenderer: rendering.MakeMdRenderer(80, th)}
-		ml := renderAssistantMessage(conversation.ChatMessage{InternalID: "nested", Role: conversation.RoleAssistant, Content: input}, ctx, true)
-		found := 0
-		for _, row := range ml.native {
-			for _, span := range row.Spans {
-				if span.Action != nil && span.Action.ID == ChatCopyCodeActionID {
-					got := span.Action.Payload.(ChatCopyCodePayload).Code
-					if got != "if ready:\n    run()\n" {
-						t.Errorf("copy from %q = %q", input, got)
-					}
-					found++
-				}
-			}
-		}
-		if found != 1 {
-			t.Errorf("copy chips from %q = %d", input, found)
-		}
+	if !strings.Contains(paint, "After the block.") || strings.Contains(paint, "Copy code") {
+		t.Fatalf("unexpected rendered block:\n%s", paint)
 	}
 }
 
@@ -92,22 +33,19 @@ func TestStreamingCopySourceSurvivesRewriteCompletionAndReflow(t *testing.T) {
 	check := func(want string) {
 		t.Helper()
 		rows, _, _ := r.ExportMessageRows(r.width)
-		copies := 0
+		global := 0
 		for _, row := range rows {
 			for _, line := range row.Native {
-				for _, span := range line.Spans {
-					if span.Action != nil && span.Action.ID == ChatCopyCodeActionID {
-						copies++
-						if got := span.Action.Payload.(ChatCopyCodePayload).Code; got != want {
-							t.Fatalf("stream copy=%q want=%q", got, want)
-						}
+				if strings.Contains(line.PlainText(), strings.TrimSpace(want)) {
+					if got := CopySelection(rows, global, 0, global, 1<<20); got != strings.TrimSuffix(want, "\n") {
+						t.Fatalf("stream copy=%q want=%q", got, want)
 					}
+					return
 				}
+				global++
 			}
 		}
-		if copies != 1 {
-			t.Fatalf("stream copy count=%d", copies)
-		}
+		t.Fatal("code row not painted")
 	}
 	check("first\n")
 	// Same-length replacement must not qualify a completed-prefix cache.
@@ -140,28 +78,4 @@ func TestStreamingTailSelectionKeepsSourceTab(t *testing.T) {
 		}
 	}
 	t.Fatal("streaming tail not painted")
-}
-
-func TestCodeInfoCannotPutSourceControlsInTheCopyChip(t *testing.T) {
-	th := theme.DefaultDark()
-	ctx := renderContext{th: th, tokens: ui.NewTokenSet(th), contentWidth: 76, innerW: 80, width: 80, mdRenderer: rendering.MakeMdRenderer(80, th)}
-	message := conversation.ChatMessage{InternalID: "control-info", Role: conversation.RoleAssistant, Content: "```text\x1b_fake\x1b\\\nx\n```"}
-	rendered := renderAssistantMessage(message, ctx, true)
-	found := false
-	for _, line := range rendered.native {
-		for _, span := range line.Spans {
-			if strings.ContainsRune(span.Text, '\x1b') {
-				t.Fatalf("source control in chip text %q", span.Text)
-			}
-			if span.Action != nil && span.Action.ID == ChatCopyCodeActionID {
-				found = true
-				if payload := span.Action.Payload.(ChatCopyCodePayload); payload.Code != "x\n" || strings.ContainsRune(payload.Language, '\x1b') {
-					t.Fatalf("copy action=%+v", payload)
-				}
-			}
-		}
-	}
-	if !found {
-		t.Fatal("real parsed block lost its copy chip")
-	}
 }

@@ -16,8 +16,10 @@ shared with the chat-wide copy command. Literal code no longer passes through
 Markdown escape/entity rewriting. Inline code uses Goldmark's CommonMark text
 normalization. Already-rendered link/table children keep their original ranges
 instead of being interpreted a second time. Parsed block/cell boundaries retain
-semantic separators. No parser, highlighter, table engine or wrap algorithm is
-reimplemented here.
+semantic separators. The source hook also lays out literal code before the enclosing boxes add
+indentation. Those boxes wrap only prose; they never drop blanks from a
+code line or rewrap a literal continuation. Unmapped upstream output does
+not use this hook.
 
 `Options.BalanceTableColumns` selects Lip Gloss's balanced wrapping for both
 mapped and unmapped Markdown. The default upstream sizing stays unchanged.

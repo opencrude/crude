@@ -31,19 +31,23 @@ func TestMouseDragReleaseKeepsEditableSelection(t *testing.T) {
 	}
 }
 
-// A read-only document is a reading surface: a drag copies on release and
-// drops the selection, like the chat transcript.
-func TestMouseDragReleaseCopiesReadOnlySelection(t *testing.T) {
+func TestMouseDragReleaseKeepsReadOnlySelectionForCopy(t *testing.T) {
 	ed := newMotionTestEditor(t)
 	ed.readOnly = true
+	var copied string
+	ed.SetClipboard(nil, func(text string) tea.Cmd { copied = text; return nil })
 	textX := ed.gutterWidth()
 	_ = ed.HandleEvent(tea.MouseClickMsg{X: textX, Y: 0, Button: tea.MouseLeft})
 	_ = ed.HandleEvent(tea.MouseMotionMsg{X: textX + 4, Y: 0, Button: tea.MouseLeft})
-	if cmd := ed.HandleEvent(tea.MouseReleaseMsg{X: textX + 4, Y: 0, Button: tea.MouseLeft}); cmd == nil {
-		t.Fatal("read-only drag release returned no copy command")
+	if cmd := ed.HandleEvent(tea.MouseReleaseMsg{X: textX + 4, Y: 0, Button: tea.MouseLeft}); cmd != nil || copied != "" {
+		t.Fatal("read-only release copied text")
 	}
-	if ed.HasSelection() {
-		t.Fatal("read-only drag release kept the selection")
+	if ed.SelectedText() != "line" || ed.IsMouseDragging() {
+		t.Fatal("read-only release lost selection or kept capture")
+	}
+	ed.HandleEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if copied != "line" {
+		t.Fatalf("explicit copy = %q", copied)
 	}
 }
 

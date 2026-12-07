@@ -194,9 +194,10 @@ checks the painted table, selection, copy and local file link at two sizes.
 `TestMixedTableNativeCapture` runs the same fixture in a dedicated window:
 compile `./tui/viewmodel` with `go test -c` and pass that binary to the
 visual capture workflow below with `CRUDE_VISUAL_MIXED_TABLE=1` and
-`-test.run ^TestMixedTableNativeCapture$`. F8 records the physical grid and
+`-test.run ^TestMixedTableNativeCapture$`. If the trust prompt opens, choose
+**Open in restricted mode**. F8 records the physical grid and
 click/drag targets in `$CRUDE_VISUAL_PROOF.positions`; drag the English phrase,
-click the table's file link, and use F9 to check the copied text and open file.
+press Ctrl+C, click the table's file link, and use F9 to check the copied text and open file.
 Use the measured grid, not the terminal's requested size. The Linux driver
 sends pointer coordinates relative to the captured client window, not the
 window manager's outer decoration.
@@ -505,6 +506,17 @@ change.
 
 ## Visual capture
 
+### Copy wrapped Markdown in the native shell (Linux)
+
+Build the real binary and run `scripts/test_markdown_copy.sh /path/to/crude
+/path/to/new-evidence-directory`. It uses Xvfb, Openbox, Alacritty, xclip and
+`tuishot.sh` to open a disposable Markdown file at 160×40 and 80×24. Each run
+checks that mouse release leaves the real clipboard alone, then reads Ctrl+C's
+exact bytes for an overflowing Bash command and a backward-selected Python
+block with literal tabs, trailing spaces and Unicode. It runs both copies only
+after byte equality and compares their output. Inspect the retained release and
+copy captures as well as `PASS`. The live clipboard and profile are not used.
+
 ### Editor discard, disk conflicts and comparison choices
 
 `TestEditorFileFlowVisualAcceptance` runs a disposable connected shell with
@@ -700,9 +712,9 @@ F2 simulates an outside question-answer update. The answers mode includes a
 long question and answer, shown bounded until opened. In both thinking modes,
 first observe the grid, then capture again with `drag:` from the reported
 `from` cell (**Paragraph 39**) to the `to` cell (the end of **selectable
-tokens**): the fixture appends text during the native held motion and checks
-that the copy is the thought text between them, with its blank line and no
-rail. In sessions mode, click the footer Workspace pill. F9 exits; require
+tokens**): the fixture appends text during the native held motion. In `thinking` press
+Ctrl+C after release (`thinking-raw` still copies on release). The fixture
+checks the thought text between the endpoints, with its blank line and no rail. In sessions mode, click the footer Workspace pill. F9 exits; require
 `failures=[]` and clean exit independently of the screenshots. These local
 fixtures use no hosted model and do not open synthetic attachments.
 

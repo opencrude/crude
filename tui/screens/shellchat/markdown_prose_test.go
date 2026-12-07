@@ -168,6 +168,7 @@ func TestMarkdownListsKeepMarkerSideAndHangingIndentAfterResize(t *testing.T) {
 				if got := s.SelectedText(); got != "English (item)!" {
 					t.Errorf("width %d: dragging the item text copied %q", width, got)
 				}
+				buffer = surface.NewCellBuffer(buffer.Width(), buffer.Height())
 				host.Paint(buffer)
 				_, selection := ui.NewTokenSet(th).TextSelectionColors(cell.NoColor)
 				if !buffer.Get(x+1, y).BG.Equal(selection) || buffer.Get(xMarker, y).BG.Equal(selection) {
@@ -315,7 +316,7 @@ func BenchmarkMarkdownContainerArrangement(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			return chatprojection.BridgeSourceRows(p, tokens, "bench", false)
+			return chatprojection.BridgeSourceRows(p, tokens)
 		}
 		arrange := func(rows []chatprojection.PaintLine) {
 			for _, row := range rows {

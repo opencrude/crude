@@ -327,10 +327,7 @@ func (t *TextArea) ClearSelection() { t.StopSelecting(); t.edit.ClearSelection()
 // SelectedText returns the selected substring.
 func (t *TextArea) SelectedText() string { return t.edit.SelectedText() }
 
-// StopSelecting clears the drag flag but keeps the selection range, so a
-// cancelled capture (another window claimed the pointer) leaves the text
-// selected for Ctrl+C. A completed drag goes through EndMouseSelection, which
-// copies and drops the selection.
+// StopSelecting ends the pointer gesture and keeps the selected range.
 func (t *TextArea) StopSelecting() { t.pointer = textSelectionGesture{} }
 
 // TextValue returns the entire value (TextClipboardTarget).
@@ -389,36 +386,6 @@ func (t *TextArea) HandleClipboardKey(m tea.KeyPressMsg) (EventResult, bool) {
 		t.EnsureCursorVisible()
 	}
 	return res, handled
-}
-
-// EndMouseSelection finishes a pointer drag. An editable area keeps the
-// dragged selection so it can be typed over, cut, deleted or copied with
-// Ctrl+C. A read-only area is a reading surface like the chat transcript: a
-// real drag copies the selection to the clipboard and drops it
-// (copy-on-release). A press that never moved only stops the drag. Both the
-// component tree and the composer pointer path share this implementation.
-func (t *TextArea) EndMouseSelection() tea.Cmd {
-	return t.endMouseSelection(EventContext{})
-}
-
-func (t *TextArea) endMouseSelection(ctx EventContext) tea.Cmd {
-	if !t.IsSelecting() {
-		return nil
-	}
-	wasDrag := t.pointer.moved
-	t.StopSelecting()
-	if !wasDrag || t.TextEditable() {
-		return nil
-	}
-	selected, ok := t.TextSelection()
-	if !ok {
-		return nil
-	}
-	t.ClearTextSelection()
-	if t.TextSecret() {
-		return nil
-	}
-	return t.clipboardCopyFn(ctx)(selected)
 }
 
 // SetClipboardCopy overrides how copy commands are built (tests inject a
@@ -755,7 +722,7 @@ func (t *TextArea) paintAtomicChip(buf *surface.CellBuffer, x, y int, label stri
 }
 
 // Handle processes keyboard, paste, and mouse events. Read-only areas still
-// accept every reading interaction (pointer selection with copy-on-release,
+// accept every reading interaction (pointer selection,
 // Ctrl+C, scrolling, cursor movement) and refuse only what would mutate the
 // text (typing, paste, delete, undo, cut).
 func (t *TextArea) Handle(ctx EventContext, evt Event) EventResult {
@@ -850,11 +817,8 @@ func (t *TextArea) Handle(ctx EventContext, evt Event) EventResult {
 		if pos >= 0 && (t.pointer.moved || ctx.LocalX != t.pressX || ctx.LocalY != t.pressY) {
 			t.projectPointer(pos)
 		}
-		return EventResult{
-			Handled:    true,
-			Cmd:        t.endMouseSelection(ctx),
-			Invalidate: InvalidatePaint,
-		}
+		t.StopSelecting()
+		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	case EventMouseWheel:
 		before := t.ScrollOffset()
 		switch evt.MouseWheel.Button {

@@ -91,6 +91,11 @@ func TestMixedTableLinkAndSelectionAfterResize(t *testing.T) {
 			_, cmd := app.Update(msg)
 			runAppCommand(t, app, cmd)
 		}
+		if got := app.chat.screen.SelectedText(); got != "active loop closure" {
+			t.Fatalf("release at %v selected %q", sz, got)
+		}
+		_, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		runAppCommand(t, app, cmd)
 		if got := next(); got != "active loop closure" {
 			t.Fatalf("copy at %v = %q", sz, got)
 		}
@@ -105,7 +110,7 @@ func TestMixedTableLinkAndSelectionAfterResize(t *testing.T) {
 }
 
 // Use scripts/tuishot on a dedicated terminal. F8 observes pointer targets;
-// F9 verifies real drag-release clipboard bytes and the file that opened.
+// F9 verifies the explicit copy’s clipboard bytes and the file that opened.
 func TestMixedTableNativeCapture(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_MIXED_TABLE") != "1" {
 		t.Skip("native terminal capture")
@@ -132,6 +137,8 @@ func TestMixedTableNativeCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type markdownVisualCopied string
 
 type tableCapture struct {
 	*App

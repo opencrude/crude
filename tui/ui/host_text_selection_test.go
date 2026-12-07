@@ -50,19 +50,54 @@ func TestHostDragSelectsPaintedListTextWithoutChoosing(t *testing.T) {
 		t.Fatalf("selected cell is not marked: %+v", got)
 	}
 	release := f.host.Handle(tea.MouseReleaseMsg{X: 5, Y: 1, Button: tea.MouseLeft})
-	if release.Action != nil {
-		t.Fatalf("selecting row text chose %q", release.Action.ID)
-	}
-	want := "lpha choice\n beta" // rows paint after a one-cell inset
-	if len(f.copied) != 1 || f.copied[0] != want {
-		t.Fatalf("copied %q, want %q", f.copied, want)
+	if release.Action != nil || release.Cmd != nil || len(f.copied) != 0 {
+		t.Fatal("selecting row text activated the row or copied on release")
 	}
 	if f.host.HasPointerCapture() {
 		t.Fatal("release kept pointer capture")
 	}
 	f.host.Paint(f.buf)
-	if got := f.buf.Get(3, 0); got.BG == f.host.Tokens().Color(ColorTextSelection) {
-		t.Fatal("selection mark stayed after release")
+	if got := f.buf.Get(3, 0); got.BG != f.host.Tokens().Color(ColorTextSelection) {
+		t.Fatal("release lost the selection mark")
+	}
+	want := "lpha choice\n beta" // rows paint after a one-cell inset
+	f.host.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if len(f.copied) != 1 || f.copied[0] != want {
+		t.Fatalf("copied %q, want %q", f.copied, want)
+	}
+	if text, ok := f.host.PointerTextSelectionAt(4, 0); !ok || text != want {
+		t.Fatalf("right-click over the selected text: %q, %t", text, ok)
+	}
+	if _, ok := f.host.PointerTextSelectionAt(1, 0); ok {
+		t.Fatal("right-click outside offered to copy")
+	}
+	if res := f.host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc}); !res.Handled {
+		t.Fatal("Esc should clear the range before closing the reader")
+	}
+	f.host.Paint(f.buf)
+	if f.buf.Get(3, 0).BG == f.host.Tokens().Color(ColorTextSelection) {
+		t.Fatal("Esc kept the selection mark")
+	}
+}
+
+func TestHostPaintedCopyUsesFinalEndpointAndDoesNotFollowReplacedText(t *testing.T) {
+	f := newTextSelectionFixture(t, true)
+	f.host.Handle(tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+	f.host.Handle(tea.MouseMotionMsg{X: 2, Y: 0, Button: tea.MouseLeft})
+	release := f.host.Handle(tea.MouseReleaseMsg{X: 5, Y: 0, Button: tea.MouseLeft})
+	if release.Action != nil || release.Cmd != nil || len(f.copied) != 0 {
+		t.Fatal("release activated or copied")
+	}
+	key := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+	f.host.Handle(key) // No frame between motion, release and Copy.
+	if len(f.copied) != 1 || f.copied[0] != "alpha" {
+		t.Fatalf("copy before repaint = %q", f.copied)
+	}
+	f.list.SetItems([]ListItem{{ID: "different", Label: "other choice"}})
+	f.host.Paint(f.buf)
+	f.host.Handle(key)
+	if len(f.copied) != 1 || f.buf.Get(3, 0).BG == f.host.Tokens().Color(ColorTextSelection) {
+		t.Fatal("the range followed new text into the same cells")
 	}
 }
 

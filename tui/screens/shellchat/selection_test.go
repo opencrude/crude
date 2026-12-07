@@ -46,8 +46,8 @@ func TestShellChatTextSelectionCopy(t *testing.T) {
 	if !res.Handled {
 		t.Fatal("release should be handled")
 	}
-	if res.Cmd == nil {
-		t.Fatal("expected clipboard copy cmd on non-empty selection")
+	if res.Cmd != nil || s.SelectedText() != "ello" {
+		t.Fatalf("release copied or lost the final endpoint: %q", s.SelectedText())
 	}
 	if s.IsSelecting() {
 		t.Fatal("selection should end after release")
@@ -86,8 +86,11 @@ func TestCheckpointAndRestoreUseSharedDragSelectionAndCopy(t *testing.T) {
 				t.Fatalf("selected text=%q want %q", selected, test.want)
 			}
 			res := s.Handle(ctx, ui.MouseReleaseEvent(tea.MouseReleaseMsg{X: ctx.LocalX, Y: ctx.LocalY, Button: tea.MouseLeft}))
-			if res.Cmd == nil {
-				t.Fatal("boundary selection did not produce copy command")
+			if res.Cmd != nil || !s.HasActiveSelection() {
+				t.Fatal("boundary release copied or lost the selection")
+			}
+			if copy := s.Handle(ctx, ui.KeyEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})); copy.Cmd == nil {
+				t.Fatal("Ctrl+C did not copy the boundary selection")
 			}
 		})
 	}
@@ -203,8 +206,8 @@ func TestCollapsedMultilineDisclosureClickAndDrag(t *testing.T) {
 	ctx.LocalX += 6
 	s.Handle(ctx, ui.MouseMotionEvent(tea.MouseMotionMsg{X: ctx.LocalX, Y: 2, Button: tea.MouseLeft}))
 	got := s.Handle(ctx, ui.MouseReleaseEvent(tea.MouseReleaseMsg{X: ctx.LocalX, Y: 2, Button: tea.MouseLeft}))
-	if got.Action != nil || got.Cmd == nil {
-		t.Fatal("drag must copy rather than expand")
+	if got.Action != nil || got.Cmd != nil || !s.HasActiveSelection() {
+		t.Fatal("drag must select rather than expand or copy")
 	}
 }
 

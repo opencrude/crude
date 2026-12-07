@@ -365,10 +365,13 @@ func (m *App) syncRootFocus() {
 			id = m.panes.tabs.TabsControl().ID()
 		case FocusEditor:
 			id = m.editor.screen.ID()
-			if md := m.activeMarkdown(); md != nil && md.PreviewOwnsKeys() {
-				id = md.Preview().ID()
+			if md := m.activeMarkdown(); md != nil && !md.PreviewRect().Empty() {
 				if current := m.mainHost().Focused(); md.ToolbarOwnsFocus(current) {
-					id = current
+					if md.PreviewOwnsKeys() {
+						id = current
+					}
+				} else if md.PreviewOwnsKeys() || m.transcriptFocus(md.Preview()) && md.Preview().HasActiveSelection() {
+					id = md.Preview().ID()
 				}
 			}
 		case FocusLauncher:
@@ -406,6 +409,9 @@ func (m *App) syncRootFocus() {
 				}
 			} else {
 				id = m.composer.screen.ID()
+				if m.chat.screen != nil && m.chat.screen.HasActiveSelection() && m.transcriptFocus(m.chat.screen) {
+					id = m.chat.screen.ID()
+				}
 			}
 		default:
 			id = m.chat.screen.ID()

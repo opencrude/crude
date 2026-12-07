@@ -104,15 +104,9 @@ func TestSettingsFooterHasNoBlankRowBetweenScopeAndActions(t *testing.T) {
 		if strip.H != 1 || strip.Y != surfaceRoot.actions.Bounds().Y {
 			t.Fatalf("scope=%s toggle=%+v actions=%+v not on same footer row", scope, strip, surfaceRoot.actions.Bounds())
 		}
-		labelsRow := -1
-		for y := range 28 {
-			if strings.Contains(settingsRow(buf, y, 104), "Application") {
-				labelsRow = y
-				break
-			}
-		}
-		if labelsRow < 0 {
-			t.Fatalf("scope=%s footer labels missing", scope)
+		labelsRow := bufferRow(buf, "[ Close ]")
+		if labelsRow < 1 {
+			t.Fatal("no Settings footer")
 		}
 		labels := settingsRow(buf, labelsRow, 104)
 		if !strings.Contains(labels, "Workspace") {

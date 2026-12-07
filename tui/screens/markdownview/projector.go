@@ -177,7 +177,7 @@ func (p *Projector) render(r Request) *Document {
 }
 
 func renderBlock(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc rendering.MarkdownDocument) renderedBlock {
-	lines := chatprojection.MarkdownBlockRows(md, tokens, doc, "", true)
+	lines := chatprojection.MarkdownBlockRows(md, tokens, doc)
 	plain := make([]string, len(lines))
 	for i, line := range lines {
 		plain[i] = line.PlainText()

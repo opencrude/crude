@@ -434,11 +434,15 @@ func TestSafetyNativePointerCaptureAndScrollbar(t *testing.T) {
 	// owner clamps selection, not a second screen-owned pointer path.
 	host.Handle(tea.MouseMotionMsg{X: x + s.Bounds().W + 2, Y: y, Button: tea.MouseLeft})
 	res := host.Handle(tea.MouseReleaseMsg{X: x + s.Bounds().W + 2, Y: y, Button: tea.MouseLeft})
-	if res.Cmd == nil || copied != "" {
-		t.Fatal("read-only drag did not defer its native copy")
+	if res.Cmd != nil || copied != "" || !s.text.HasActiveSelection() || s.text.IsSelecting() {
+		t.Fatal("release must keep the selection without copying or keeping capture")
 	}
-	_ = res.Cmd()
-	if copied != "Protected review" || s.text.IsSelecting() || s.text.HasActiveSelection() {
+	copy := host.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if copy.Cmd == nil {
+		t.Fatal("Ctrl+C did not copy")
+	}
+	_ = copy.Cmd()
+	if copied != "Protected review" || !s.text.HasActiveSelection() {
 		t.Fatalf("native captured reading selection copy=%q selecting=%t", copied, s.text.IsSelecting())
 	}
 
