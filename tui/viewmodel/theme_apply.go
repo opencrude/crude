@@ -82,9 +82,10 @@ func applyThemePreferences(th *theme.Theme, settings setting.App) {
 		Bottom: clampFramePad(cfg.PadBottomOrDefault()),
 		Left:   clampFramePad(cfg.PadLeftOrDefault()),
 	}
-	th.Tree.Config.ShowIcons = settings.UI.ShowIcons
-	nerdFont := settings.UI.UseNerdFont
-	th.Tree.Config.UseNerdFont = &nerdFont
+	th.Tree.Config.ShowIcons = settings.UI.ShowIconsOrDefault()
+	th.Tree.Config.ShowGitStatus = settings.UI.ShowGitStatusOrDefault()
+	th.Tree.Config.ShowDiagnostics = settings.UI.ShowDiagnosticsOrDefault()
+	th.Tree.Config.UseNerdFont = settings.UI.UseNerdFont
 	th.Glyphs = theme.WithFontGlyphs(th.Glyphs, panelchrome.NerdFont(th))
 }
 

@@ -49,7 +49,7 @@ func TestAttachmentOpenApplicationSparseRoundTripAndReset(t *testing.T) {
 				t.Fatal(err)
 			}
 			ApplyAppDefaults(&app)
-			if app.UI.AttachmentOpen != destination || app.UI.SidebarWidth != 41 || !app.UI.ShowIcons || app.Editor.TabSize != 8 {
+			if app.UI.AttachmentOpen != destination || app.UI.SidebarWidth != 41 || app.UI.ShowIcons == nil || !*app.UI.ShowIcons || app.Editor.TabSize != 8 {
 				t.Fatalf("sparse application save changed neighbors: %+v", app)
 			}
 			reset, err := PatchStored(patched, []Edit{{Path: []string{"ui", "attachment_open"}}})
@@ -81,7 +81,7 @@ func TestAttachmentOpenApplicationSparseRoundTripAndReset(t *testing.T) {
 func TestAttachmentOpenWorkspaceInheritanceExplicitDefaultAndReset(t *testing.T) {
 	app := App{UI: UI{AttachmentOpen: "system", SidebarWidth: 30}}
 	stored := WorkspaceOverrides{UI: json.RawMessage(`{"show_icons":true}`), Editor: json.RawMessage(`{"tab_size":8}`)}
-	if got := MergeAppWorkspace(app, stored).UI; got.AttachmentOpen != "system" || !got.ShowIcons {
+	if got := MergeAppWorkspace(app, stored).UI; got.AttachmentOpen != "system" || got.ShowIcons == nil || !*got.ShowIcons {
 		t.Fatalf("untouched field did not inherit: %+v", got)
 	}
 	// An explicit parent-equal System app choice must remain a choice, not a diff.
@@ -97,13 +97,13 @@ func TestAttachmentOpenWorkspaceInheritanceExplicitDefaultAndReset(t *testing.T)
 		t.Fatal(err)
 	}
 	app.UI.AttachmentOpen, app.UI.SidebarWidth = "file-manager", 45
-	if got := MergeAppWorkspace(app, reloaded).UI; got.AttachmentOpen != "system" || got.SidebarWidth != 45 || !got.ShowIcons {
+	if got := MergeAppWorkspace(app, reloaded).UI; got.AttachmentOpen != "system" || got.SidebarWidth != 45 || got.ShowIcons == nil || !*got.ShowIcons {
 		t.Fatalf("explicit default or live sibling inheritance lost: %+v", got)
 	}
 	if err := ApplyEdits(&reloaded, []Edit{{Path: []string{"ui", "attachment_open"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := MergeAppWorkspace(app, reloaded).UI; got.AttachmentOpen != "file-manager" || !got.ShowIcons {
+	if got := MergeAppWorkspace(app, reloaded).UI; got.AttachmentOpen != "file-manager" || got.ShowIcons == nil || !*got.ShowIcons {
 		t.Fatalf("reset did not resume live inheritance: %+v", got)
 	}
 	if string(reloaded.UI) != `{"show_icons":true}` || string(reloaded.Editor) != `{"tab_size":8}` {

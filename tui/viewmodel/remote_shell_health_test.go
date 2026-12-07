@@ -84,6 +84,29 @@ func TestRemoteShellTreeProjectsGitBeforeAndAfterDirectoryLoad(t *testing.T) {
 			t.Fatalf("clean Git topic retained header change count: %s", header)
 		}
 	}
+
+	// Removing a tracked file on disk does not touch the index. Both shells
+	// must still remove its Files row and keep the deletion in Git Changes.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool {
+		for _, shell := range []remoteJourneyShell{one, two} {
+			changes := shell.app.git.panel.Snapshot().Changes
+			if len(changes) != 1 || changes[0].Path != "tracked.txt" || changes[0].Code != "D" || changes[0].Area != gitrepo.AreaWorking {
+				return false
+			}
+			if shell.app.Tree.Model.NodeByPath(path) != nil || shell.app.Tree.Model.Root.AggregateStatus != filetree.GitDeleted {
+				return false
+			}
+		}
+		return true
+	})
+	for _, shell := range []remoteJourneyShell{one, two} {
+		if paint := ansi.Strip(shell.app.View().RenderContent()); !strings.Contains(paint, "Changes 1") || !strings.Contains(paint, "tracked.txt") {
+			t.Fatalf("Git Changes no longer shows the deleted tracked file:\n%s", paint)
+		}
+	}
 }
 
 // Delay only actual directory results; replica batches and all other command

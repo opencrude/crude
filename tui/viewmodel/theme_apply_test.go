@@ -1,15 +1,19 @@
 package viewmodel
 
 import (
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"crude/tui/filetree"
 	"crude/tui/screens/activitybar"
+	"crude/tui/screens/shelltree"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/setting"
 	"crude/workspace/subpane"
 )
 
@@ -113,10 +117,66 @@ func TestApplyThemePreset_ConfigHotReloadPath(t *testing.T) {
 	}
 }
 
+func TestTreeSettingsReachMountedRenderer(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 160, 40)
+	app.Tree.Visible = true
+	root := app.Tree.Model.Root
+	root.GitStatus = filetree.GitModified
+	app.Tree.Model.SetDiagnostics(filepath.Join(root.Path, "main.go"), 9, 0, 0)
+	assertTree := func(icons, git, problems, hidden bool) {
+		t.Helper()
+		_ = app.View()
+		tree := app.rootHost.Theme().Tree.Config
+		if tree.ShowIcons != icons || app.Tree.Model.ShowHidden() != hidden {
+			t.Fatalf("file icons=%t and hidden files=%t; want %t and %t", tree.ShowIcons, app.Tree.Model.ShowHidden(), icons, hidden)
+		}
+		bounds, ok := app.rootHost.ScreenRect(shelltree.ScreenID)
+		if !ok {
+			t.Fatal("file tree search row is not mounted")
+		}
+		bounds.H = 1
+		text := paneJourneyText(app, bounds)
+		if strings.Contains(text, " M") != git || strings.Contains(text, "✕9") != problems {
+			t.Fatalf("file-tree search row %q does not match Git status=%t and Problems=%t", text, git, problems)
+		}
+	}
+	assertTree(true, true, true, true)
+
+	defaults := ws.AppDefaults()
+	if err := ws.SaveWorkspaceSettings(setting.WorkspaceOverrides{UI: []byte(`{
+		"show_icons": false, "show_git_status": false, "show_diagnostics": false,
+		"show_hidden_files": false, "use_nerd_font": false
+	}`)}); err != nil {
+		t.Fatal(err)
+	}
+	app.ApplyThemePreset("midnight")
+	_ = app.applyTreeHiddenSetting()
+	assertTree(false, false, false, false)
+	if font := app.Theme.Tree.Config.UseNerdFont; font == nil || *font {
+		t.Fatal("explicit Nerd Font Off did not reach the shell")
+	}
+
+	defaults.UI.SidebarWidth++
+	ws.SetAppDefaults(defaults)
+	app.ApplyThemePreset("warm")
+	assertTree(false, false, false, false)
+
+	if err := ws.SaveWorkspaceSettings(setting.WorkspaceOverrides{}); err != nil {
+		t.Fatal(err)
+	}
+	app.ApplyThemePreset("dark")
+	_ = app.applyTreeHiddenSetting()
+	assertTree(true, true, true, true)
+	if app.Theme.Tree.Config.UseNerdFont != nil {
+		t.Fatal("reset stored a font choice instead of using terminal detection")
+	}
+}
+
 func TestApplyThemePreset_PreservesExplicitNerdFontPreference(t *testing.T) {
 	app := newFullTestApp(t)
 	settings := app.ws.AppDefaults()
-	settings.UI.UseNerdFont = true
+	settings.UI.UseNerdFont = new(true)
 	wsOf(app).SetAppDefaults(settings)
 
 	app.ApplyThemePreset("midnight")

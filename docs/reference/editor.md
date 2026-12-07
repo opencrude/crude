@@ -2077,7 +2077,9 @@ before accepting the result. A later partial push cannot erase a fuller disk
 report. A watched source or same-directory change invalidates that check. A
 changed project manifest assigned to that launch invalidates checks in its root.
 The result describes the provider's active build context, not every target or
-set of build flags.
+set of build flags. A catalog platform restriction can leave a closed file to
+native push or to the server's normal check when the file opens, instead of
+asking for a report in a known incompatible target.
 
 The scheduler (`workspace/langserver/project_check.go`) covers the eligible group, not
 just files that happen to be closed when the pass starts:

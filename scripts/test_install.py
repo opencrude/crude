@@ -250,7 +250,8 @@ else: sys.stdout.buffer.write(source.read_bytes())
 
         self.env["NETWORK_FAIL"] = "1"
         result = self.run_installer("--no-gui", success=False)
-        self.assertIn("cannot", result.stderr)
+        self.assertIn("Could not read the latest release for 'opencrude/crude'.", result.stderr)
+        self.assertIn("Check its Releases page on GitHub.", result.stderr)
         self.assertFalse(self.dest.exists())
 
     # ---- A running Crude --------------------------------------------------

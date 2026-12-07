@@ -152,7 +152,7 @@ func TestWorkspaceHubVisualAcceptance(t *testing.T) {
 	ws := wsOf(app)
 	ws.Logger = stubLogger{}
 	settings := ws.AppDefaults()
-	settings.UI.ShowIcons, settings.UI.UseNerdFont = true, true
+	settings.UI.ShowIcons, settings.UI.UseNerdFont = new(true), new(true)
 	ws.SetAppDefaults(settings)
 	app.ApplyThemePreset("dark")
 	// A decided folder: the captures show the panel, not the trust question.

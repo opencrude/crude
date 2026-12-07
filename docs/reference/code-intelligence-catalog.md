@@ -43,6 +43,13 @@ manifests keep native push coverage; the server does not support document
 diagnostic pulls for them. Do not opt another server in without verifying
 both nonempty and empty answers from disk.
 
+An optional `disk_pull_platform` rule limits these background requests to
+file names that match the launch target. Its regular expression captures the
+target OS from the base name. A configured server setting, then the effective
+process environment, can override the host OS. A rule can declare compatible
+OS aliases. Files for another OS keep native push coverage and are not counted
+as completed disk pulls. Opening a file still lets the server select its context.
+
 ## Sources
 
 `tools/catalogimport` generates `insight/catalog/catalog.json`. It is a

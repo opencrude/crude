@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -54,6 +55,12 @@ func planAnalysis(ctx context.Context, discovery *assemblyDiscovery, settings se
 		}
 		server, _ := servers.Server(spec.ServerID)
 		pullFromDisk := slices.Contains(server.DiagnosticDiskPull, l.ID)
+		diskEligible := server.DiskPullFiles(runtime.GOOS, func(name string) string {
+			if value, ok := spec.Environment[name]; ok {
+				return value
+			}
+			return os.Getenv(name)
+		}, spec.Settings)
 		dirs := map[string]*analysisGroup{}
 		roots := map[string]*analysisGroup{}
 		for _, path := range lang.paths {
@@ -83,7 +90,7 @@ func planAnalysis(ctx context.Context, discovery *assemblyDiscovery, settings se
 			}
 			group.paths = append(group.paths, path)
 			inventory.owners[path] = group.key
-			if group.project && pullFromDisk {
+			if group.project && pullFromDisk && diskEligible(path) {
 				if inventory.diskPull == nil {
 					inventory.diskPull = make(map[string]string)
 				}

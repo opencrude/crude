@@ -711,9 +711,10 @@ func (o *WorkspaceOverrides) ClearCategory(name string) {
 func cloneAppSettings(s App) App {
 	out := s
 	out.Git.Excluded = maps.Clone(s.Git.Excluded)
-	if s.UI.ShowHiddenFiles != nil {
-		value := *s.UI.ShowHiddenFiles
-		out.UI.ShowHiddenFiles = &value
+	for _, field := range []**bool{&out.UI.ShowHiddenFiles, &out.UI.ShowIcons, &out.UI.UseNerdFont, &out.UI.ShowGitStatus, &out.UI.ShowDiagnostics} {
+		if *field != nil {
+			*field = new(**field)
+		}
 	}
 	out.Capabilities = captypes.Clone(s.Capabilities)
 	out.Accounts = provider.CloneAccounts(s.Accounts)

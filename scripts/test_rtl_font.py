@@ -43,6 +43,8 @@ class RTLFontTests(unittest.TestCase):
         for style, weight in (("Regular", 400), ("Bold", 700)):
             with self.subTest(style=style), TTFont(FONTS / f"CrudeRTL-{style}.ttf") as font:
                 cmap = font.getBestCmap()
+                if cmap is None:
+                    self.fail("Font has no Unicode character map.")
                 glyphs = font.getGlyphSet()
                 self.assertEqual(font["name"].getDebugName(1), "Crude RTL")
                 self.assertEqual(getattr(font["OS/2"], "usWeightClass"), weight)
@@ -65,6 +67,8 @@ class RTLFontTests(unittest.TestCase):
         for style, stroke in (("Regular", 184), ("Bold", 225)):
             with TTFont(FONTS / f"CrudeRTL-{style}.ttf") as font:
                 cmap = font.getBestCmap()
+                if cmap is None:
+                    self.fail("Font has no Unicode character map.")
                 glyphs = font.getGlyphSet()
                 for code, joins_left, joins_right in letter_cells():
                     with self.subTest(style=style, code=f"U+{code:04X}"):

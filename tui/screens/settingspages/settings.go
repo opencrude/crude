@@ -3041,14 +3041,7 @@ func (m *Model) collectEditor(cfg *setting.Editor) {
 func (m *Model) collectUI(cfg *setting.UI) {
 	*cfg = m.layerBase.UI
 	cfg.SidebarWidth = parseOpt(m.value(catUI, "sidebar-width"), 30)
-	showHidden := m.value(catUI, "show-hidden") == "on"
-	if showHidden != cfg.ShowHiddenFilesOrDefault() {
-		cfg.ShowHiddenFiles = &showHidden
-	}
-	cfg.ShowIcons = m.value(catUI, "show-icons") == "on"
-	cfg.UseNerdFont = m.value(catUI, "nerd-font") == "on"
-	cfg.ShowGitStatus = m.value(catUI, "git-status") == "on"
-	cfg.ShowDiagnostics = m.value(catUI, "diagnostics") == "on"
+	m.collectFileTree(cfg)
 	cfg.ContextHelp = defaultString(m.value(catUI, "context-help"), "compact")
 	cfg.AttachmentOpen = m.value(catUI, "attachment-open")
 	cfg.RightToLeft = explicitChoice(m.value(catUI, "right-to-left"), setting.RightToLeftAuto)

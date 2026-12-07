@@ -5,11 +5,62 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"crude/types/setting"
 )
+
+// Exercise the installed provider through the real closed-file scheduler.
+func TestClosedWindowsFilesWithRealGoplsOnLinux(t *testing.T) {
+	if runtime.GOOS != "linux" || os.Getenv("CRUDE_TEST_GOPLS_TARGET") != "1" {
+		t.Skip("requires opt-in installed gopls on Linux")
+	}
+	gopls, err := exec.LookPath("gopls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	native := filepath.Join(root, "active_linux.go")
+	foreign := filepath.Join(root, "windows", "native_windows.go")
+	writeTree(t, filepath.Join(root, "go.mod"), "module example.org/fixture\n\ngo 1.22\n")
+	writeTree(t, native, "package fixture\nimport \"fmt\"\nfunc Report() { fmt.Printf(\"%d\", \"not an int\") }\n")
+	writeTree(t, foreign, "package platform\nimport \"syscall\"\nvar _ = syscall.NewLazyDLL\n")
+	m := New(nil)
+	t.Cleanup(m.Close)
+	probeSources(t, m, root)
+	m.SetWorkspaceRoot(root)
+	trustAnalysis(t, m, root)
+	cfg := setting.DefaultLSP()
+	cfg.ProjectCheck = setting.ProjectCheckAlways
+	goServer := cfg.Languages["go"]
+	goServer.Command = gopls
+	goServer.Environment = map[string]string{"GOOS": "linux"}
+	cfg.Languages["go"] = goServer
+	m.SetSettings(cfg)
+
+	startProjectCheck(t, m, root, map[string][]string{"go": {foreign, native}})
+	awaitProjectFact(t, m, native)
+	awaitProjectCheckEnd(t, m)
+	if report, ok := m.FileDiagnostics(native); !ok || len(report.Diagnostics) == 0 ||
+		!strings.Contains(report.Diagnostics[0].Message, "wrong type") {
+		t.Fatalf("the active closed-file analyzer did not report the real warning: %+v", report)
+	}
+	if report, ok := m.FileDiagnostics(foreign); ok {
+		t.Fatalf("a Windows-only file got a closed-file report in a Linux build view: %+v", report)
+	}
+
+	// A user-requested check still opens the file with gopls's normal
+	// cross-target behavior. The result is not guessed from its name.
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	report := m.ProbeDiagnosticsBatch(ctx, []string{foreign})[0]
+	if report.Error != "" || !report.Settled || len(report.Diagnostics.Diagnostics) != 0 {
+		t.Fatalf("the explicit Windows-file check did not use the correct build view: %+v", report)
+	}
+}
 
 // The VS Code JSON server stops pushing once a client announces pull
 // diagnostics, so every answer here comes through textDocument/diagnostic.

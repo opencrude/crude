@@ -55,7 +55,7 @@ func TestAttachmentOpenGeneralFieldChoicesAndSearch(t *testing.T) {
 func TestAttachmentOpenSparseFormEditsPreserveSiblings(t *testing.T) {
 	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
 		t.Run(string(scope), func(t *testing.T) {
-			app := setting.App{UI: setting.UI{AttachmentOpen: "file-manager", SidebarWidth: 42, ShowIcons: true, CompactMode: true, MessageDelay: 15, AnimationsEnabled: true}}
+			app := setting.App{UI: setting.UI{AttachmentOpen: "file-manager", SidebarWidth: 42, ShowIcons: new(true), CompactMode: true, MessageDelay: 15, AnimationsEnabled: true}}
 			setting.ApplyAppDefaults(&app)
 			stored := setting.WorkspaceOverrides{UI: json.RawMessage(`{"show_hidden_files":true}`), Editor: json.RawMessage(`{"tab_size":8}`)}
 			current := app
@@ -111,6 +111,31 @@ func TestHiddenFilePreferenceDefaultsAndExplicitOff(t *testing.T) {
 	workspace := setting.WorkspaceOverrides{UI: json.RawMessage(`{"show_hidden_files":true}`)}
 	if !setting.MergeAppWorkspace(reloaded, workspace).UI.ShowHiddenFilesOrDefault() {
 		t.Fatal("the workspace could not override the application choice")
+	}
+}
+
+func TestFileTreePreferencesDefaultOnAndSaveOnlyChangedFields(t *testing.T) {
+	app := setting.App{}
+	m := New(theme.DefaultDark(), app, nil)
+	fields := map[string]string{
+		"show-hidden": "show_hidden_files",
+		"show-icons":  "show_icons",
+		"git-status":  "show_git_status",
+		"diagnostics": "show_diagnostics",
+	}
+	for field, path := range fields {
+		if got := m.value(catUI, field); got != "on" {
+			t.Fatalf("%s is %q with no preference; want On", field, got)
+		}
+		m.SetValueForTest(catUI, field, "off")
+		edits := m.Edits()
+		if len(edits) != 1 || strings.Join(edits[0].Path, ".") != "ui."+path || string(edits[0].After) != "false" {
+			t.Errorf("turning off %s produced edits %+v; want one explicit Off", field, edits)
+		}
+		m.SetValueForTest(catUI, field, "on")
+	}
+	if edits := m.Edits(); len(edits) != 0 {
+		t.Fatalf("putting the controls back produced edits: %+v", edits)
 	}
 }
 

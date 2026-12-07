@@ -83,10 +83,10 @@ func TestFileConfigRoundTrip(t *testing.T) {
 		UI: &setting.UI{
 			SidebarWidth:    30,
 			ShowHiddenFiles: new(false),
-			ShowIcons:       true,
-			UseNerdFont:     true,
-			ShowGitStatus:   true,
-			ShowDiagnostics: true,
+			ShowIcons:       new(true),
+			UseNerdFont:     new(true),
+			ShowGitStatus:   new(true),
+			ShowDiagnostics: new(true),
 		},
 	}
 
