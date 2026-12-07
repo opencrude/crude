@@ -53,6 +53,9 @@ func (m *App) routePlanHoverMotion(msg tea.MouseMotionMsg) bool {
 	if m.windowManager == nil || m.overlayHost == nil || m.rootHost == nil {
 		return false
 	}
+	if m.readerCoveredByMenu(ui.OverlayPlanHover) {
+		return false
+	}
 	if h := m.plans.hover; h != nil && h.widget.Host().HasPointerCapture() {
 		if fw := m.overlayHost.Window(ui.OverlayPlanHover); fw != nil && m.windowManager.TopWindow() == fw {
 			m.forwardEventToWindowContent(fw, msg)
@@ -132,7 +135,7 @@ func (m *App) syncPlanHover() {
 	p := h.owner.ActivityPlan()
 	fw := m.overlayHost.Window(ui.OverlayPlanHover)
 	if fw == nil || anchor.Empty() || p == nil || len(p.Steps) == 0 ||
-		m.windowManager.TopWindow() != fw || m.width < 12 || anchor.Y < 4 {
+		(m.windowManager.TopWindow() != fw && !m.readerCoveredByMenu(ui.OverlayPlanHover)) || m.width < 12 || anchor.Y < 4 {
 		m.clearPlanHover()
 		return
 	}

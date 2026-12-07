@@ -216,6 +216,9 @@ func (m *App) routeConnectionHoverMotion(msg tea.MouseMotionMsg) bool {
 	if m.windowManager == nil || m.overlayHost == nil || m.rootHost == nil {
 		return false
 	}
+	if m.readerCoveredByMenu(ui.OverlayConnectionHealth) {
+		return false
+	}
 	if h := m.connectionHover; h != nil && h.widget.Host().HasPointerCapture() {
 		if fw := m.overlayHost.Window(ui.OverlayConnectionHealth); fw != nil && m.windowManager.TopWindow() == fw {
 			m.forwardEventToWindowContent(fw, msg)
@@ -281,7 +284,7 @@ func (m *App) syncConnectionHover() {
 	anchor := m.headerActionRect(h.action)
 	fw := m.overlayHost.Window(ui.OverlayConnectionHealth)
 	if fw == nil || h.owner != m.ws || h.generation != m.workspaces.switchGen.Load() || anchor.Empty() ||
-		m.windowManager.TopWindow() != fw || m.width < 24 || m.height-anchor.Y < 9 {
+		(m.windowManager.TopWindow() != fw && !m.readerCoveredByMenu(ui.OverlayConnectionHealth)) || m.width < 24 || m.height-anchor.Y < 9 {
 		m.clearConnectionHover()
 		return
 	}

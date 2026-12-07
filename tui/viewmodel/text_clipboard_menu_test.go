@@ -376,15 +376,10 @@ func TestPopupFormFieldMenuCutsThroughOwningField(t *testing.T) {
 		X: winX + bodyRect.X + field.Bounds().X + 1,
 		Y: winY + bodyRect.Y + field.Bounds().Y + 1,
 	}
-	hit, ok := windowTextClipboardHit(fw, mouse)
-	if !ok {
-		t.Fatalf("no text control resolved inside the popup at %+v (field bounds=%+v)", mouse, field.Bounds())
+	st := app.windowPointerMenu(fw, tea.MouseClickMsg{X: mouse.X, Y: mouse.Y, Button: tea.MouseRight})
+	if st == nil {
+		t.Fatalf("no text menu inside the popup at %+v (field bounds=%+v)", mouse, field.Bounds())
 	}
-	if got := hit.target.TextValue(); got != "hello" {
-		t.Fatalf("resolved control value=%q want 'hello'", got)
-	}
-
-	st := app.textClipboardMenu("Probe", hit)
 	activateMenuItem(t, st, "Copy")
 	if got := nextWrite(); got != "hello" {
 		t.Fatalf("Copy wrote %q want 'hello'", got)

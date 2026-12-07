@@ -342,6 +342,13 @@ func (h *OverlayHost) IsOpen(id OverlayID) bool {
 	return h.Get(id) != nil
 }
 
+// ReturnsFocusTo reports whether closing this overlay restores focus to the
+// given mounted window.
+func (h *OverlayHost) ReturnsFocusTo(id OverlayID, window *wm.FloatingWindow) bool {
+	entry := h.Get(id)
+	return entry != nil && window != nil && entry.priorFocus == window.ID && h.wm.Window(window.ID) == window
+}
+
 // Top returns the topmost managed overlay, or nil.
 func (h *OverlayHost) Top() *OverlayEntry {
 	if h == nil || len(h.stack) == 0 {
