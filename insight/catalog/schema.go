@@ -97,20 +97,30 @@ type HintsRecord struct {
 	InitializationFromSection string            `json:"initialization_from_section,omitempty"`
 }
 
+// DiskPullPlatformRecord describes when a closed-file request needs a
+// particular target operating system. Filename captures that system once.
+type DiskPullPlatformRecord struct {
+	Filename            string            `json:"filename"`
+	Environment         string            `json:"environment"`
+	SettingsEnvironment []string          `json:"settings_environment,omitempty"`
+	Aliases             map[string]string `json:"aliases,omitempty"`
+}
+
 type ServerRecord struct {
-	ID                    string            `json:"id"`
-	Command               string            `json:"command"`
-	Args                  []string          `json:"args,omitempty"`
-	Environment           map[string]string `json:"environment,omitempty"`
-	Settings              map[string]any    `json:"settings,omitempty"`
-	InitializationOptions map[string]any    `json:"initialization_options,omitempty"`
-	Package               string            `json:"package,omitempty"`
-	Hints                 *HintsRecord      `json:"hints,omitempty"`
-	DiagnosticScope       string            `json:"diagnostic_scope,omitempty"`
-	DiagnosticRootMarkers []string          `json:"diagnostic_root_markers,omitempty"`
-	DiagnosticDiskPull    []string          `json:"diagnostic_disk_pull,omitempty"`
-	Note                  string            `json:"note,omitempty"`
-	Sources               []string          `json:"sources,omitempty"`
+	ID                    string                  `json:"id"`
+	Command               string                  `json:"command"`
+	Args                  []string                `json:"args,omitempty"`
+	Environment           map[string]string       `json:"environment,omitempty"`
+	Settings              map[string]any          `json:"settings,omitempty"`
+	InitializationOptions map[string]any          `json:"initialization_options,omitempty"`
+	Package               string                  `json:"package,omitempty"`
+	Hints                 *HintsRecord            `json:"hints,omitempty"`
+	DiagnosticScope       string                  `json:"diagnostic_scope,omitempty"`
+	DiagnosticRootMarkers []string                `json:"diagnostic_root_markers,omitempty"`
+	DiagnosticDiskPull    []string                `json:"diagnostic_disk_pull,omitempty"`
+	DiskPullPlatform      *DiskPullPlatformRecord `json:"disk_pull_platform,omitempty"`
+	Note                  string                  `json:"note,omitempty"`
+	Sources               []string                `json:"sources,omitempty"`
 }
 
 type AssetRecord struct {
@@ -340,6 +350,23 @@ func validateServer(server ServerRecord) error {
 	for _, language := range server.DiagnosticDiskPull {
 		if server.DiagnosticScope != ScopeProject || !idPattern.MatchString(language) {
 			return fmt.Errorf("%w: server %s invalid disk diagnostic language %q", errInvalidInput, server.ID, language)
+		}
+	}
+	if p := server.DiskPullPlatform; p != nil {
+		pattern, err := regexp.Compile(p.Filename)
+		if len(server.DiagnosticDiskPull) == 0 || !envNamePattern.MatchString(p.Environment) ||
+			len(p.Filename) > 1024 || err != nil || pattern.NumSubexp() != 1 || len(p.SettingsEnvironment) > 8 {
+			return fmt.Errorf("%w: server %s invalid disk pull platform", errInvalidInput, server.ID)
+		}
+		for _, path := range p.SettingsEnvironment {
+			if !idPattern.MatchString(path) {
+				return fmt.Errorf("%w: server %s invalid disk pull settings path", errInvalidInput, server.ID)
+			}
+		}
+		for from, to := range p.Aliases {
+			if !idPattern.MatchString(from) || !idPattern.MatchString(to) {
+				return fmt.Errorf("%w: server %s invalid disk pull platform alias", errInvalidInput, server.ID)
+			}
 		}
 	}
 	if server.Package != "" && strings.TrimSpace(server.Package) == "" {

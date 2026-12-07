@@ -103,8 +103,8 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1", func(w *workspace.Workspace) {
 		settings := w.AppDefaults()
 		settings.LSP.Enabled = false
-		settings.UI.ShowIcons = true
-		settings.UI.UseNerdFont = true
+		settings.UI.ShowIcons = new(true)
+		settings.UI.UseNerdFont = new(true)
 		w.SetAppDefaults(settings)
 		restrictFixture(t, w)
 	})

@@ -879,10 +879,10 @@ type UI struct {
 	SkipLFSTrackConfirmation        bool  `json:"skip_lfs_track_confirmation,omitempty"`
 	SidebarWidth                    int   `json:"sidebar_width,omitempty"`
 	ShowHiddenFiles                 *bool `json:"show_hidden_files,omitempty"`
-	ShowIcons                       bool  `json:"show_icons,omitempty"`
-	UseNerdFont                     bool  `json:"use_nerd_font,omitempty"`
-	ShowGitStatus                   bool  `json:"show_git_status,omitempty"`
-	ShowDiagnostics                 bool  `json:"show_diagnostics,omitempty"`
+	ShowIcons                       *bool `json:"show_icons,omitempty"`
+	UseNerdFont                     *bool `json:"use_nerd_font,omitempty"`
+	ShowGitStatus                   *bool `json:"show_git_status,omitempty"`
+	ShowDiagnostics                 *bool `json:"show_diagnostics,omitempty"`
 	CompactMode                     bool  `json:"compact_mode,omitempty"`
 	MessageDelay                    int   `json:"message_delay,omitempty"`
 	AnimationsEnabled               bool  `json:"animations_enabled,omitempty"`
@@ -936,6 +936,15 @@ func (s UI) CaretMovementOrDefault() string {
 func (s UI) ShowHiddenFilesOrDefault() bool {
 	return s.ShowHiddenFiles == nil || *s.ShowHiddenFiles
 }
+
+// ShowIconsOrDefault shows file icons unless explicitly turned off.
+func (s UI) ShowIconsOrDefault() bool { return s.ShowIcons == nil || *s.ShowIcons }
+
+// ShowGitStatusOrDefault shows file-tree Git markers unless explicitly turned off.
+func (s UI) ShowGitStatusOrDefault() bool { return s.ShowGitStatus == nil || *s.ShowGitStatus }
+
+// ShowDiagnosticsOrDefault shows file-tree problem markers unless explicitly turned off.
+func (s UI) ShowDiagnosticsOrDefault() bool { return s.ShowDiagnostics == nil || *s.ShowDiagnostics }
 
 // AttachmentOpenOrDefault returns a supported attachment destination.
 func (s UI) AttachmentOpenOrDefault() string {
