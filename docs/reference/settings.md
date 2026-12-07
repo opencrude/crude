@@ -42,7 +42,7 @@ on by default. Check **Do not ask again** in the switch dialog, then select
 **Open workspace** to turn it off. Cancel does not change it. Unsaved-work,
 draft and trust checks still apply.
 
-**General → Workspace → Confirm Git LFS tracking** works independently. It is on
+**General → Git → Confirm Git LFS tracking** works independently. It is on
 by default. **Do not ask again** takes effect only after **Track file**. Turn the
 confirmation back on here at any time.
 
@@ -72,8 +72,8 @@ owner applies those entries to its latest file/row. Untouched siblings are not
 replayed. An explicit `false`, zero, empty collection or parent-equal value stays
 stored according to the field's declared semantics; it is not re-diffed away
 against the parent. Arrays are one field, not separately merged items.
-**Hidden files**, **File icons**, **Git status**, and **Problems** are on by
-default. An explicit Off stays distinct from the default and from workspace
+In **Appearance → File tree**, **Hidden files**, **File icons**, **Git status**,
+and **Problems** are on by default. An explicit Off stays distinct from the default and from workspace
 inheritance. The Git status and Problems switches hide marks in the file tree
 without changing the Git or Problems panels.
 **File icons** controls the file glyphs in the tree and file lists. If

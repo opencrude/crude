@@ -101,7 +101,7 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 func TestSettingsCloseFooterFromCapabilityDetail(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	body.OpenCapabilities(captypes.KindMCP, "", "docs")
-	col, row := settingsTextCell(t, parent, "[ Close ]")
+	col, row := windowTextCell(t, parent, "[ Close ]")
 	x, y := parent.Position()
 	_, cmd := app.Update(tea.MouseClickMsg{X: x + col + 3, Y: y + row, Button: tea.MouseLeft})
 	if cmd == nil {
@@ -118,7 +118,7 @@ func TestSettingsCloseFooterFromCapabilityDetail(t *testing.T) {
 }
 
 // Locate ASCII labels in the actual painted frame, not guessed hit geometry.
-func settingsTextCell(t *testing.T, parent *wm.FloatingWindow, label string) (int, int) {
+func windowTextCell(t *testing.T, parent *wm.FloatingWindow, label string) (int, int) {
 	t.Helper()
 	frame := parent.Content.(*ui.WindowFrameWidget)
 	frame.Host().MarkLayout()
@@ -140,7 +140,7 @@ func settingsTextCell(t *testing.T, parent *wm.FloatingWindow, label string) (in
 			}
 		}
 	}
-	t.Fatalf("Settings frame did not paint %q:\n%s", label, bufferPlain(buf))
+	t.Fatalf("Window did not paint %q:\n%s", label, bufferPlain(buf))
 	return 0, 0
 }
 
@@ -189,13 +189,13 @@ func TestSettingsBreadcrumbStillReturnsToParent(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	body.ShowAccounts()
 	body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
-	col, row := settingsTextCell(t, parent, "Accounts")
+	col, row := windowTextCell(t, parent, "Accounts")
 	x, y := parent.Position()
 	_, cmd := app.Update(tea.MouseClickMsg{X: x + col, Y: y + row, Button: tea.MouseLeft})
 	if cmd != nil || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || strings.Contains(body.PaneTitle(), "Edit account") {
 		t.Fatal("breadcrumb closed Settings or failed to return to the Accounts catalog")
 	}
-	settingsTextCell(t, parent, "Search accounts")
+	windowTextCell(t, parent, "Search accounts")
 }
 
 func TestSettingsCloseXDiscardsAllDraftsAndCloses(t *testing.T) {

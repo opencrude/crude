@@ -12,8 +12,8 @@ import (
 // chat composer, form fields, filters, and overlay editors expose the same
 // capabilities from one implementation instead of per-host copies.
 //
-// Selection state itself (copy-on-release, chord handling, Esc) is owned by
-// each control through textClipboardChord below.
+// Each control owns its selection and uses textClipboardChord for explicit
+// copy, cut, and Esc.
 type TextClipboardTarget interface {
 	Component
 	// TextValue returns the entire control value.

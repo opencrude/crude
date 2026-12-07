@@ -67,6 +67,10 @@ func (e *Editor) HandleEvent(msg tea.Msg) tea.Cmd {
 				e.clearSecondary()
 				return nil
 			}
+			if msg.Code == tea.KeyEsc && e.HasSelection() {
+				e.ClearSelection()
+				return nil
+			}
 			if ui.IsCopyChord(msg) {
 				return e.CopyCommand()
 			}
@@ -228,15 +232,8 @@ func (e *Editor) HandleEvent(msg tea.Msg) tea.Cmd {
 			e.drag.x, e.drag.y = msg.X, msg.Y
 			e.projectPointerSelection()
 			e.stopPointerSelection()
-			// An editable document keeps the dragged selection for typing,
-			// indenting, cutting or Ctrl+C. Only a read-only document is a
-			// reading surface that copies on release like the chat transcript.
 			if !e.HasSelection() && !e.HasMultipleCarets() {
 				e.ClearSelection()
-			} else if e.readOnly {
-				text := e.SelectedText()
-				e.ClearSelection()
-				return e.writeClipboard(text, false)
 			}
 		}
 	}

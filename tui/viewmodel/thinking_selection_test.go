@@ -15,7 +15,7 @@ import (
 )
 
 // thinkingSelectionApp streams a long thought of numbered paragraphs that
-// opens a thinking pane, and records what a released drag copies.
+// opens a thinking pane, and records what explicit Copy writes.
 type thinkingSelectionApp struct {
 	app        *App
 	projection *subPaneProjection
@@ -46,6 +46,15 @@ func newThinkingSelectionApp(t *testing.T, kind reasoning.Kind) *thinkingSelecti
 	fixture.projection.renderer.MaterializeClock = func() time.Time { return time.Unix(0, 0) }
 	app.chat.screen.SetClipboardCopy(func(text string) tea.Cmd { fixture.copied = text; return nil })
 	return fixture
+}
+
+func (f *thinkingSelectionApp) copySelection(t *testing.T) {
+	t.Helper()
+	if f.copied != "" {
+		t.Fatalf("Release copied %q before Ctrl+C", f.copied)
+	}
+	_, cmd := f.app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	runAppCommand(t, f.app, cmd)
 }
 
 func (f *thinkingSelectionApp) stream(text string) {
@@ -100,6 +109,7 @@ func TestThinkingPaneSelectionSurvivesStreaming(t *testing.T) {
 				t.Fatalf("pressed text moved from %d,%d to %d,%d (visible=%t)", x, y, nx, ny, found)
 			}
 			app.rootHost.Handle(tea.MouseReleaseMsg{X: x + len("selectable tokens"), Y: y, Button: tea.MouseLeft})
+			f.copySelection(t)
 			if f.copied != "selectable tokens" || app.rootHost.HasPointerCapture() || app.chat.screen.IsSelecting() {
 				t.Fatalf("release copied %q or retained the drag", f.copied)
 			}
@@ -127,6 +137,7 @@ func TestThinkingPaneCopyIsTheThoughtText(t *testing.T) {
 			f.stream(" more\n\n" + strings.Repeat("New evidence.\n\n", 5))
 			app.paintShellFrame()
 			app.rootHost.Handle(tea.MouseReleaseMsg{X: x2 + len("selectable tokens"), Y: y2, Button: tea.MouseLeft})
+			f.copySelection(t)
 			want := "Paragraph 38 holds evidence.\n\nParagraph 39 holds evidence.\n\nselectable tokens"
 			if f.copied != want {
 				t.Fatalf("copied %q, want %q", f.copied, want)
@@ -182,6 +193,7 @@ func TestThinkingPaneScrollsUnderAHeldDrag(t *testing.T) {
 				t.Fatalf("selection after the wheel = %q, want %q", got, want)
 			}
 			app.rootHost.Handle(tea.MouseReleaseMsg{X: ux + 5, Y: uy, Button: tea.MouseLeft})
+			f.copySelection(t)
 			app.paintShellFrame()
 			if f.copied != want {
 				t.Fatalf("release copied %q, want %q", f.copied, want)
@@ -211,6 +223,7 @@ func TestThinkingPaneScrollsUnderAHeldDrag(t *testing.T) {
 				t.Fatalf("dragging below the pane did not scroll it: %d -> %d", before, scroll.Offset())
 			}
 			app.rootHost.Handle(tea.MouseReleaseMsg{X: x + 5, Y: y + 3, Button: tea.MouseLeft})
+			f.copySelection(t)
 			app.paintShellFrame()
 			rest := f.trace[f.at(pressed):]
 			hidden := fmt.Sprintf("Paragraph %02d holds evidence.", pressed+1)

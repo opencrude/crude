@@ -498,6 +498,10 @@ func dragQuestionText(t *testing.T, host *ui.Host, width, height int, text strin
 	host.Handle(tea.MouseMotionMsg{X: end, Y: y, Button: tea.MouseLeft})
 	paintQuestion(host, width, height)
 	host.Handle(tea.MouseReleaseMsg{X: end, Y: y, Button: tea.MouseLeft})
+	if len(copied) != 0 {
+		t.Fatal("release copied question text")
+	}
+	host.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	return copied
 }
 

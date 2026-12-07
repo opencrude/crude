@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 
+	"charm.land/lipgloss/v2"
+
 	"crude/tui/bidi"
 )
 
@@ -19,7 +21,6 @@ type CopyText struct {
 	Block     int
 	Separator string
 	Value     string
-	Language  string
 	Code      bool
 	Table     bool
 
@@ -90,7 +91,6 @@ func (r CopyRange) Valid() bool {
 
 type copyAtom struct {
 	CopyRange
-	action bool
 	atomic bool
 }
 type copyBuild struct {
@@ -198,10 +198,16 @@ func (t *markdownTrace) MarkCode(styled, text string) string {
 }
 
 func (t *markdownTrace) Mark(styled, text string) string {
+	out, ok := t.mark(styled, text, false)
+	if !ok {
+		return SanitizeForTerminal(styled)
+	}
+	return out
+}
+
+func (t *markdownTrace) mark(styled, plain string, literal bool) (string, bool) {
 	block := t.block()
-	plain := text
 	start := block.value.Len()
-	block.value.WriteString(plain)
 	type part struct {
 		style, text string
 		start, end  int
@@ -246,7 +252,7 @@ func (t *markdownTrace) Mark(styled, text string) string {
 		if plain[from:to] != sequence && (sequence != "\n" || plain[from:to] != "\r\n") {
 			// Refuse a source correspondence if a formatter rewrites text.
 			// Never let source controls impersonate private annotations.
-			return SanitizeForTerminal(styled)
+			return "", false
 		}
 		output := sequence
 		atomic := false
@@ -263,6 +269,7 @@ func (t *markdownTrace) Mark(styled, text string) string {
 		parts = append(parts, part{text: output, start: start + from, end: start + to, atomic: atomic})
 		offset = to
 	}
+	block.value.WriteString(plain)
 	var out strings.Builder
 	// Attribute runs, not individual graphemes. Word/space boundaries retain
 	// offsets when established wrapping drops a boundary space. SGR changes
@@ -287,7 +294,8 @@ func (t *markdownTrace) Mark(styled, text string) string {
 				j++
 				continue
 			}
-			if p.atomic || p.start != end || (strings.TrimSpace(p.text) == "") != space || strings.ContainsAny(parts[j-1].text, "\r\n") {
+			if p.atomic || p.start != end || (!literal && (strings.TrimSpace(p.text) == "") != space) ||
+				strings.ContainsAny(parts[j-1].text, "\r\n") || strings.ContainsAny(p.text, "\r\n") {
 				break
 			}
 			end = p.end
@@ -301,18 +309,77 @@ func (t *markdownTrace) Mark(styled, text string) string {
 		}
 		out.WriteString(copyMarker(0))
 	}
-	return out.String()
+	return out.String(), true
 }
-func (t *markdownTrace) Code(styled, text, language string) string {
+
+var literalStart, literalEnd = geometryMarker("l"), geometryMarker("m")
+
+func (t *markdownTrace) Code(styled, text string, width int) string {
 	block := t.block()
 	block.text.Code = true
-	block.text.Language = language
-	marked := t.Mark(styled, text)
-	action := t.atom(copyAtom{Text: block.text, action: true})
+	marked, ok := t.mark(styled, text, true)
+	if !ok {
+		// A lexer may normalize input (for example bare CR). Only use its
+		// styles when the output still addresses the actual source bytes.
+		marked, _ = t.mark(text, text, true)
+	}
 	t.Begin("\n\n")
-	// This is a source-qualified action from the actual parsed code node, not
-	// a text marker found by a second fence scanner.
-	return marked + "\n" + action + "\n"
+	// Break by grapheme, not words: blanks and indentation are literal.
+	// Mark the box so its enclosing Markdown containers do not rewrap it.
+	value := hardWrapLiteral(marked, width)
+	if before, ok := strings.CutSuffix(value, "\n"); ok {
+		return literalStart + before + literalEnd + "\n"
+	}
+	return literalStart + value + literalEnd
+}
+
+func (t *markdownTrace) Wrap(styled string, width int) string {
+	before, tail, found := strings.Cut(styled, literalStart)
+	if !found {
+		return lipgloss.Wrap(styled, width, " ,.;-+|")
+	}
+	var out strings.Builder
+	out.Grow(len(styled))
+	for found {
+		out.WriteString(lipgloss.Wrap(before, width, " ,.;-+|"))
+		literal, rest, ok := strings.Cut(tail, literalEnd)
+		if !ok {
+			return lipgloss.Wrap(styled, width, " ,.;-+|")
+		}
+		out.WriteString(literalStart)
+		out.WriteString(literal)
+		out.WriteString(literalEnd)
+		before, tail, found = strings.Cut(rest, literalStart)
+	}
+	out.WriteString(lipgloss.Wrap(before, width, " ,.;-+|"))
+	return out.String()
+}
+
+// hardWrapLiteral inserts only visual breaks and leaves ANSI records, whole
+// graphemes and every space in order. The source cursor does not advance over
+// an inserted break. Use the same calibrated decoder as the row bridge.
+func hardWrapLiteral(styled string, limit int) string {
+	var out strings.Builder
+	out.Grow(len(styled))
+	var state byte
+	col := 0
+	for len(styled) > 0 {
+		token, width, n, next := WidthMethod.DecodeSequenceInString(styled, state, nil)
+		if n == 0 {
+			break
+		}
+		styled, state = styled[n:], next
+		if width > 0 && col > 0 && col+width > limit {
+			out.WriteByte('\n')
+			col = 0
+		}
+		out.WriteString(token)
+		col += width
+		if token == "\n" || token == "\r" {
+			col = 0
+		}
+	}
+	return out.String()
 }
 
 // TextProjection is a private annotated layout plus its immutable sources.
@@ -353,7 +420,6 @@ type copyParser struct {
 	active CopyRange
 	atomic bool
 	stack  []copyCursor
-	action *CopyText
 }
 
 func (p *copyParser) control(sequence string) bool {
@@ -382,23 +448,10 @@ func (p *copyParser) control(sequence string) bool {
 			return true
 		}
 		atom := p.trace.atoms[int(value)-1]
-		if atom.action {
-			p.action = atom.Text
-			p.active = CopyRange{}
-		} else {
-			p.active = atom.CopyRange
-			p.atomic = atom.atomic
-		}
+		p.active = atom.CopyRange
+		p.atomic = atom.atomic
 	}
 	return true
-}
-func (p *AnsiRunParser) CopyAction() *CopyText {
-	if p.copy == nil {
-		return nil
-	}
-	v := p.copy.action
-	p.copy.action = nil
-	return v
 }
 func (r CopyRange) String() string {
 	if !r.Valid() {

@@ -83,8 +83,9 @@ func TestChatDragOverPersianSelectsTheCharactersShown(t *testing.T) {
 		if got := screen.SelectedText(); got != tc.want {
 			t.Fatalf("%q: selected %q, want %q (row %q)", tc.text, got, tc.want, surface.ReadLogical(buf.Row(y)))
 		}
-		if result := screen.Handle(ctx, ui.MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft})); result.Cmd == nil {
-			t.Fatalf("%q: selection has no copy command", tc.text)
+		release := screen.Handle(ctx, ui.MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft}))
+		if release.Cmd != nil || screen.SelectedText() != tc.want {
+			t.Fatalf("%q: release copied or lost the selection", tc.text)
 		}
 	}
 }

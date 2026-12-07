@@ -184,7 +184,7 @@ func TestAnalysisResetAndRebaseOwnership(t *testing.T) {
 	}
 	m := analysisModel(app, stored)
 	m.SelectCategory(catLSP)
-	m.SetValueForTest(catUI, "sidebar-width", "45")
+	m.SetValueForTest(catAppearance, "sidebar-width", "45")
 	reset, ok := m.PageResetEdits()
 	if !ok {
 		t.Fatal("Code Intelligence reset unavailable")

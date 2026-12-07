@@ -12,13 +12,13 @@ import (
 	"crude/types/setting"
 )
 
-func TestWorkspaceSettingsPaintMainAgentOnFirstFrame(t *testing.T) {
+func TestWorkspaceSettingsPaintGeneralOnFirstFrame(t *testing.T) {
 	th := theme.DefaultDark()
 	app := setting.App{
 		Agents: setting.Agents{Categories: map[string]setting.Category{"default": {AccountID: "work", Model: "selected-model"}}}}
 	model := NewScoped(th, app, nil, setting.ScopeWorkspace, app, setting.WorkspaceOverrides{})
-	if model.SelectedCategory() != catAgents {
-		t.Fatalf("workspace initially selected hidden application-only category %d", model.SelectedCategory())
+	if model.SelectedCategory() != catUI {
+		t.Fatalf("workspace did not initially select General %d", model.SelectedCategory())
 	}
 	s := NewSurface(th, model)
 	host := ui.NewHost(th, s)
@@ -27,8 +27,8 @@ func TestWorkspaceSettingsPaintMainAgentOnFirstFrame(t *testing.T) {
 	buf := surface.NewCellBuffer(104, 28)
 	host.Paint(buf)
 	painted := bufferPlain(buf)
-	if !strings.Contains(painted, "Main Agent") || !strings.Contains(painted, "selected-model") {
-		t.Fatalf("first workspace settings frame omitted Main Agent fields:\n%s", painted)
+	if !strings.Contains(painted, "General") || !strings.Contains(painted, "Application only") {
+		t.Fatalf("first workspace settings frame omitted General fields:\n%s", painted)
 	}
 }
 
@@ -84,7 +84,7 @@ func TestWorkspaceScopeShowsResetSection(t *testing.T) {
 			}
 			request, ok := result.Cmd().(ResetSectionMsg)
 			if !ok || request.Target != model || request.Scope != setting.ScopeWorkspace ||
-				request.Category != catAgents || len(request.Edits) == 0 || model.hasUnsavedPreferences() {
+				request.Category != catUI || len(request.Edits) == 0 || model.hasUnsavedPreferences() {
 				t.Fatal("responsive reset changed its exact page/scope or mutated before confirmation")
 			}
 		})
@@ -115,7 +115,7 @@ func TestSettingsFramedWindowKeepsFooterActions(t *testing.T) {
 		t.Fatalf("SetModel without relayout dropped Save/Cancel:\n%s", bufferPlain(buf))
 	}
 
-	scopeY := bufferRow(buf, "Workspace")
+	scopeY := surfaceRoot.scope.Bounds().Y + 1
 	appX := -1
 	if scopeY >= 0 {
 		appX = bufferIndexOnRow(buf, scopeY, "Application")
@@ -137,7 +137,7 @@ func TestSettingsFormAlignsWithSearch(t *testing.T) {
 	host.Layout()
 	buf := surface.NewCellBuffer(90, 24)
 	host.Paint(buf)
-	searchY, sectionY := bufferRow(buf, "Search settings"), bufferRow(buf, "Accounts")
+	searchY, sectionY := bufferRow(buf, "Search settings"), bufferRow(buf, "General")
 	if searchY < 0 || sectionY < 0 {
 		t.Fatalf("searchY=%d sectionY=%d", searchY, sectionY)
 	}

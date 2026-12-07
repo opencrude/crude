@@ -66,6 +66,9 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.actions.SetTokens(tokens)
 }
 
+// HasActiveSelection reports whether the reader still owns a selected range.
+func (s *Screen) HasActiveSelection() bool { return s.detail.HasActiveSelection() }
+
 func (s *Screen) SetProjection(p Projection) bool {
 	if s.projection == p {
 		return false

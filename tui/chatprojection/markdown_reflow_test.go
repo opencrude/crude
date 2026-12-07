@@ -28,7 +28,7 @@ func TestMarkdownParagraphReflowKeepsPaintAndSource(t *testing.T) {
 			r.SetSize(width+2*th.Spacing.PadLR+ui.ScrollbarFootprint(r.ScrollbarWidth()), 40)
 			plain, native := r.renderSingleMessage(msg)
 			got := native[2:] // transcript spacer and assistant header
-			want, ok := renderMarkdownRows(body, rendering.MakeMdRenderer(width, th), r.Tokens(), msg.InternalID, true)
+			want, ok := renderMarkdownRows(body, rendering.MakeMdRenderer(width, th), r.Tokens())
 			if !ok || len(got) != len(want) {
 				t.Fatalf("first visit to width %d: got %d rows, want %d", width, len(got), len(want))
 			}

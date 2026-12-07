@@ -227,10 +227,7 @@ func (m *App) handleMarkdownCommand(id string) bool {
 func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	preview := md.Preview()
 	if ui.IsCopyChord(ui.EditorClipboardKey(msg)) {
-		// A finished drag already copied its text, as in the chat.
-		if preview.IsSelecting() {
-			return m, m.clipboardCopyCommand(preview.SelectedText())
-		}
+		// The focused Preview selection is handled before editor dispatch.
 		return m, nil
 	}
 	if m.actionRegistry != nil {

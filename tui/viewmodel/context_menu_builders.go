@@ -26,6 +26,17 @@ import (
 )
 
 func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
+	if md := m.activeMarkdown(); md != nil {
+		preview := md.Preview()
+		if rect, ok := m.screenRectOf(preview.ID()); ok && rect.Contains(mouse.X, mouse.Y) {
+			if text := preview.SelectedText(); text != "" {
+				return &ui.ContextMenuState{Title: "Preview", Sections: []ui.ContextMenuSection{
+					{Items: []ui.ContextMenuItem{m.copySelectionItem(text)}},
+				}}
+			}
+			return nil
+		}
+	}
 	if m.EditorState.Editor == nil || !m.EditorState.Editor.IsOpen() {
 		return nil
 	}
@@ -955,16 +966,13 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			},
 		})
 	}
+	selected := ""
+	if m.chat.screen != nil {
+		selected = m.chat.screen.SelectedText()
+	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		Items: []ui.ContextMenuItem{
-			{Label: "Copy selection", Action: func() {
-				if m.chat.screen != nil {
-					text := m.chat.screen.SelectedText()
-					if text != "" {
-						m.copyToClipboard(text)
-					}
-				}
-			}},
+			m.copySelectionItem(selected),
 			{Label: "Copy last response", Action: func() {
 				m.runDetachedAsyncCmd(m.copyLastChatText(false))
 			}},

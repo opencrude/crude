@@ -33,9 +33,9 @@ type preparedParagraph struct {
 	spans     []RowSpan
 }
 
-func (c *markdownReflowCache) render(source, id string, md *rendering.MarkdownRenderer, width int, tokens *ui.TokenSet, codeActions bool) ([]PaintLine, bool) {
+func (c *markdownReflowCache) render(source, id string, md *rendering.MarkdownRenderer, width int, tokens *ui.TokenSet) ([]PaintLine, bool) {
 	if c == nil || id == "" || len(source) > markdownReflowMaxText {
-		return renderMarkdownRows(source, md, tokens, id, codeActions)
+		return renderMarkdownRows(source, md, tokens)
 	}
 	if md == nil || plainMarkdown(source) {
 		return nil, false
@@ -66,7 +66,7 @@ func (c *markdownReflowCache) render(source, id string, md *rendering.MarkdownRe
 	if err != nil {
 		return nil, false
 	}
-	return BridgeSourceRows(projection, tokens, id, codeActions), true
+	return BridgeSourceRows(projection, tokens), true
 }
 
 func (c *markdownReflowCache) retain(id string, entry preparedMarkdown) {

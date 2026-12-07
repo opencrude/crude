@@ -190,10 +190,9 @@ selectors. See the [Windows emoji regression](../issues/2026-11-25-windows-emoji
   (TextArea, TextField, and the composites that wrap them) accepts Ctrl+C and
   Ctrl+Shift+C (copy the selection), Ctrl+X (cut the selection, or the whole
   value when nothing is selected) and Esc (drop the selection, then fall
-  through). A mouse drag ends pointer capture on release; an editable control
-  keeps the selection for editing and never writes the clipboard, while a
-  read-only control is a reading surface that copies on release and drops the
-  highlight (like the chat transcript and terminals). Hosts add policy on top:
+  through when there is no selection). Mouse release ends pointer capture
+  and keeps the selected range in both editable and read-only controls. Only
+  explicit Copy writes the clipboard. Hosts add policy on top:
   the chat composer clears its draft on an unhandled Ctrl+C. Its Esc ladder is selection,
   visible slash list, draft, then cancel the turn.
 - **Line breaks and commits use the semantic chords** in `tui/ui/chords.go`:

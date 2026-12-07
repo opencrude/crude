@@ -1075,16 +1075,11 @@ func (document *Document) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 		}
 		return paint
 	case ui.EventMouseRelease:
-		if !document.selection.dragging {
+		if !document.selection.dragging || evt.MouseRelease.Button != tea.MouseLeft {
 			return ui.EventResult{}
 		}
 		document.dragTo(ctx)
 		document.selection.dragging = false
-		text := document.SelectedText()
-		document.clearSelection()
-		if text != "" {
-			paint.Cmd = ctx.CopyText(text)
-		}
 		return paint
 	}
 	return ui.EventResult{}

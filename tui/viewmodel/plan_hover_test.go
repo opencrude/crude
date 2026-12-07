@@ -277,7 +277,7 @@ func TestPlanHoverReadableWhileQuestionWaitsButNotUnderModalWindow(t *testing.T)
 }
 
 // The passive plan popover is a reading surface: dragging over its text in the
-// real shell selects it and release copies it, without dismissing the popover
+// real shell selects it and Ctrl+C copies it, without dismissing the popover
 // mid-drag or touching the composer draft.
 func TestPlanHoverTextIsSelectableAndCopiable(t *testing.T) {
 	app := newFullTestApp(t)
@@ -293,20 +293,34 @@ func TestPlanHoverTextIsSelectableAndCopiable(t *testing.T) {
 	if app.plans.hover == nil || fw == nil {
 		t.Fatal("plan popover did not open")
 	}
+	const want = "Verify outcome 02"
+	col, row := windowTextCell(t, fw, want)
 	x, y := fw.Position()
-	w, h := fw.Size()
-	app.dispatchMouseMotion(tea.MouseMotionMsg{X: x + 3, Y: y + 1})
-	app.dispatchMouseClick(tea.MouseClickMsg{X: x + 2, Y: y + 2, Button: tea.MouseLeft})
-	app.dispatchMouseMotion(tea.MouseMotionMsg{X: x + w - 2, Y: y + h - 2, Button: tea.MouseLeft})
+	body := fw.ContentBounds()
+	x, y = x+body.X+col, y+body.Y+row
+	app.dispatchMouseMotion(tea.MouseMotionMsg{X: x, Y: y})
+	app.dispatchMouseClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	endX := x + len(want)
+	app.dispatchMouseMotion(tea.MouseMotionMsg{X: endX, Y: y, Button: tea.MouseLeft})
 	if app.plans.hover == nil {
 		t.Fatal("dragging over the popover dismissed it")
 	}
 	if !app.plans.hover.widget.Host().HasPointerCapture() {
 		t.Fatal("drag is not captured by the popover")
 	}
-	_, cmd := app.dispatchMouseRelease(tea.MouseReleaseMsg{X: x + w - 2, Y: y + h - 2, Button: tea.MouseLeft})
-	if cmd == nil {
-		t.Fatal("releasing a drag over the plan did not copy it")
+	_, cmd := app.dispatchMouseRelease(tea.MouseReleaseMsg{X: endX, Y: y, Button: tea.MouseLeft})
+	if cmd != nil {
+		t.Fatal("releasing a drag over the plan copied it")
+	}
+	var copied string
+	app.plans.hover.widget.Host().SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if copied != want {
+		t.Fatalf("explicit copy = %q, want %q", copied, want)
+	}
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if app.plans.hover == nil {
+		t.Fatal("Esc closed the plan before clearing the selection")
 	}
 	if app.plans.hover == nil || app.composer.input.Value() != "retained draft" {
 		t.Fatalf("selection closed the popover or changed the draft: %q", app.composer.input.Value())
@@ -345,8 +359,12 @@ func TestPlanHoverSelectionSurvivesFreshPlanCopiesEachFrame(t *testing.T) {
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: x + w - 2, Y: y + h - 2, Button: tea.MouseLeft})
 	frame()
 	_, cmd := app.dispatchMouseRelease(tea.MouseReleaseMsg{X: x + w - 2, Y: y + h - 2, Button: tea.MouseLeft})
-	if cmd == nil {
-		t.Fatal("a drag across per-frame plan copies copied nothing")
+	if cmd != nil {
+		t.Fatal("release copied the drag across plan frames")
+	}
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if app.plans.hover == nil {
+		t.Fatal("the plan range was lost while the frame repainted")
 	}
 	// A genuinely newer revision still replaces the projection.
 	newer := hoverPlanFixture("Replacement goal", 4)

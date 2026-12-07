@@ -13,12 +13,12 @@ import (
 // MarkdownBlockSeparator between two blocks, as a whole rendering does. The
 // Markdown file preview and the thinking body share this rule, so a block
 // paints the same text, styles, links and copy sources in both.
-func MarkdownBlockRows(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc rendering.MarkdownDocument, messageID string, codeActions bool) []PaintLine {
+func MarkdownBlockRows(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc rendering.MarkdownDocument) []PaintLine {
 	projection, err := md.RenderParsedMapped(doc)
 	if err != nil {
 		return nil
 	}
-	rows := BridgeSourceRows(projection, tokens, messageID, codeActions)
+	rows := BridgeSourceRows(projection, tokens)
 	for len(rows) > 0 && LayoutOnlyRow(rows[0]) {
 		rows = rows[1:]
 	}
@@ -28,10 +28,10 @@ func MarkdownBlockRows(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc 
 	return rows
 }
 
-// LayoutOnlyRow reports a row with no text, link, action or background.
+// LayoutOnlyRow reports a row with no source text, link, action or background.
 func LayoutOnlyRow(line PaintLine) bool {
 	for _, span := range line.Spans {
-		if strings.TrimSpace(span.Text) != "" || span.Link != nil || span.Action != nil || span.BgSet || span.BGSet {
+		if span.Copy.Valid() && span.Copy.Text.Code || strings.TrimSpace(span.Text) != "" || span.Link != nil || span.Action != nil || span.BgSet || span.BGSet {
 			return false
 		}
 	}

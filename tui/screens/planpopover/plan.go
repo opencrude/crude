@@ -27,11 +27,14 @@ type Screen struct {
 	selection textSelection
 }
 
-// textSelection is a pointer drag over painted plan rows. Like chat, the text
-// is copied on release and the highlight never outlives the gesture.
+// textSelection keeps a plan range after its pointer gesture ends.
 type textSelection struct {
-	active                                 bool
+	dragging                               bool
 	anchorLine, anchorCol, endLine, endCol int
+}
+
+func (t textSelection) hasRange() bool {
+	return t.anchorLine != t.endLine || t.anchorCol != t.endCol
 }
 
 func (t textSelection) ordered() (startLine, startCol, endLine, endCol int) {
@@ -43,7 +46,7 @@ func (t textSelection) ordered() (startLine, startCol, endLine, endCol int) {
 
 // columns returns the highlighted column span of one row, or 0,0.
 func (t textSelection) columns(line int) (start, end int) {
-	if !t.active {
+	if !t.hasRange() {
 		return 0, 0
 	}
 	startLine, startCol, endLine, endCol := t.ordered()
@@ -173,7 +176,11 @@ func (s *Screen) selectedText() string {
 }
 
 // CancelPointerCapture drops a drag that lost the pointer without a release.
-func (s *Screen) CancelPointerCapture() { s.selection = textSelection{} }
+func (s *Screen) CancelPointerCapture() {
+	if s.selection.dragging {
+		s.selection = textSelection{}
+	}
+}
 
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	scroll := s.list.Scroll()
@@ -186,11 +193,11 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		if !ok {
 			return ui.EventResult{Handled: true}
 		}
-		s.selection = textSelection{active: true, anchorLine: line, anchorCol: col, endLine: line, endCol: col}
+		s.selection = textSelection{dragging: true, anchorLine: line, anchorCol: col, endLine: line, endCol: col}
 		// Capture keeps the drag alive when it crosses the popover edge.
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}, Invalidate: ui.InvalidatePaint}
 	case ui.EventMouseMotion:
-		if !s.selection.active {
+		if !s.selection.dragging {
 			return ui.EventResult{}
 		}
 		if line, col, ok := s.lineAt(ctx.LocalX, ctx.LocalY); ok {
@@ -198,22 +205,14 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	case ui.EventMouseRelease:
-		if !s.selection.active {
+		if !s.selection.dragging || evt.MouseRelease.Button != tea.MouseLeft {
 			return ui.EventResult{}
 		}
 		if line, col, ok := s.lineAt(ctx.LocalX, ctx.LocalY); ok && ctx.LocalY >= 0 && ctx.LocalY < scroll.Viewport() {
 			s.selection.endLine, s.selection.endCol = line, col
 		}
-		text := ""
-		if s.selection.anchorLine != s.selection.endLine || s.selection.anchorCol != s.selection.endCol {
-			text = s.selectedText()
-		}
-		s.selection = textSelection{}
-		result := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-		if text != "" {
-			result.Cmd = ctx.CopyText(text)
-		}
-		return result
+		s.selection.dragging = false
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	case ui.EventMouseWheel:
 		switch evt.MouseWheel.Button {
 		case tea.MouseWheelUp:
@@ -223,6 +222,9 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 	case ui.EventKey:
 		if ui.IsCopyChord(evt.Key) {
+			if s.selection.hasRange() {
+				return ui.EventResult{Handled: true, Cmd: ctx.CopyText(s.selectedText())}
+			}
 			var lines []string
 			for _, line := range chatprojection.PlanActivityRows(s.plan, 10000) {
 				lines = append(lines, line.PlainText())
@@ -230,6 +232,12 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return ui.EventResult{Handled: true, Cmd: ctx.CopyText(strings.Join(lines, "\n"))}
 		}
 		switch evt.Key.Code {
+		case tea.KeyEsc:
+			if !s.selection.hasRange() {
+				return ui.EventResult{}
+			}
+			s.selection = textSelection{}
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		case tea.KeyUp:
 			scroll.ScrollBy(-1)
 		case tea.KeyDown:

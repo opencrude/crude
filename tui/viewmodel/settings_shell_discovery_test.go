@@ -84,7 +84,7 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			}
 			focus("terminal-shell")
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
-			settingsTextCell(t, win, paintedAuto(oldLabel))
+			windowTextCell(t, win, paintedAuto(oldLabel))
 			for _, r := range newID {
 				renameConnectedKey(t, one, tea.KeyPressMsg{Code: r, Text: string(r)})
 			}
@@ -101,8 +101,8 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			if body.Model() != draft || !findForm().Field("terminal-shell").SelectOpen() || field("terminal-args").Value.String() != "saved-argument" {
 				t.Fatal("a shell observation replaced the mounted draft, open list or unrelated field")
 			}
-			settingsTextCell(t, win, newID)
-			settingsTextCell(t, win, newLabel)
+			windowTextCell(t, win, newID)
+			windowTextCell(t, win, newLabel)
 			// The filter is still active as its first match arrives.
 			// For Unix, filtering "Bash" matches Auto and Bash; choose Bash.
 			if runtime.GOOS != "windows" {
@@ -116,8 +116,8 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			if command := field("terminal-command"); command.Placeholder != updatedPath || command.Required {
 				t.Fatalf("the explicit shell's executable preview disappeared: %+v", command)
 			}
-			settingsTextCell(t, win, "New terminals start ")
-			sx, sy := settingsTextCell(t, win, "[ Save ]")
+			windowTextCell(t, win, "New terminals start ")
+			sx, sy := windowTextCell(t, win, "[ Save ]")
 			x, y := win.Position()
 			for _, msg := range []tea.Msg{
 				tea.MouseMotionMsg{X: x + sx + 3, Y: y + sy},
@@ -137,11 +137,11 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			if field("terminal-command").Placeholder != updatedPath {
 				t.Fatal("Save erased the selected executable preview from the retained form")
 			}
-			settingsTextCell(t, win, "New terminals start ")
+			windowTextCell(t, win, "New terminals start ")
 			focus("terminal-shell")
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
-			settingsTextCell(t, win, paintedAuto(newLabel))
-			settingsTextCell(t, win, oldLabel)
+			windowTextCell(t, win, paintedAuto(newLabel))
+			windowTextCell(t, win, oldLabel)
 		})
 	}
 }

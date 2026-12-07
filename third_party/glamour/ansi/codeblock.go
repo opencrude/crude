@@ -185,7 +185,8 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	iw := NewIndentWriter(w, int(indentation+margin), func(_ io.Writer) { //nolint:gosec
 		_, _ = renderText(w, bs.Current().Style.StylePrimitive, " ")
 	}, ctx.options.Source)
-	defer iw.Close() //nolint:errcheck
+	defer iw.Close()                                            //nolint:errcheck
+	width := max(1, int(bs.Width(ctx))-int(indentation+margin)) //nolint:gosec
 
 	if len(theme) > 0 {
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockPrefix)
@@ -200,7 +201,7 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 			return fmt.Errorf("glamour: error highlighting code: %w", err)
 		}
 		if ctx.options.Source != nil {
-			_, _ = io.WriteString(iw, ctx.options.Source.Code(highlighted.String(), e.Code, e.Language))
+			_, _ = io.WriteString(iw, ctx.options.Source.Code(highlighted.String(), e.Code, width))
 		}
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockSuffix)
 		return nil
@@ -222,6 +223,6 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	if err := el.Render(&plain, untraced); err != nil {
 		return err
 	}
-	_, err := io.WriteString(iw, ctx.options.Source.Code(plain.String(), e.Code, e.Language))
+	_, err := io.WriteString(iw, ctx.options.Source.Code(plain.String(), e.Code, width))
 	return err
 }

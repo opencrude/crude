@@ -258,25 +258,34 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 	})
 }
 
-// TestChatSelectionCopyContract verifies full dispatch produces exactly one copy
-// command and clears selection without duplicate region routing.
+// TestChatSelectionCopyContract verifies only explicit Copy writes the selected
+// text and never falls through to the composer.
 func TestChatSelectionCopyContract(t *testing.T) {
-	app := newFullTestApp(t)
-	screen, host, localX := setupCapturedChatSelection(t, app, 2, []chatprojection.MessageRow{
-		{ID: "m1", Lines: []string{"hello world"}},
-	})
-	motionX := app.chat.rect.X + localX + 5
-	motionY := app.chat.rect.Y
+	app := setupChatInputApp(t, 80, 24, false)
+	state := app.ws.AgentMgr().Node(app.AgentView.ActiveID()).State
+	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: "hello world"})
+	app.syncAgentMessages(state.ID, false)
+	app.composer.input.SetInput("untouched draft")
+	screen, host := app.chat.screen, app.rootHost
+	x, motionY, ok := presentedTextAt(app, "hello world")
+	if !ok {
+		t.Fatal("test response not on screen")
+	}
+	app.dispatchMouseClick(tea.MouseClickMsg{X: x, Y: motionY, Button: tea.MouseLeft})
+	motionX := x + len("hello")
 	host.Handle(tea.MouseMotionMsg{X: motionX, Y: motionY, Button: tea.MouseLeft})
 	res := host.Handle(tea.MouseReleaseMsg{X: motionX, Y: motionY, Button: tea.MouseLeft})
-	if res.Cmd == nil {
-		t.Fatal("release should produce copy cmd on non-empty selection")
-	}
-	if screen.IsSelecting() || host.HasPointerCapture() {
-		t.Fatal("selection and capture must clear after release")
+	if res.Cmd != nil || !screen.HasActiveSelection() || screen.IsSelecting() || host.HasPointerCapture() {
+		t.Fatal("release must only end the drag and keep the range")
 	}
 	res2 := host.Handle(tea.MouseReleaseMsg{X: motionX, Y: motionY, Button: tea.MouseLeft})
 	if res2.Cmd != nil {
-		t.Fatal("second release must not emit another copy cmd")
+		t.Fatal("second release must not copy")
+	}
+	var copies []string
+	screen.SetClipboardCopy(func(text string) tea.Cmd { copies = append(copies, text); return nil })
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if len(copies) != 1 || copies[0] != "hello" || app.composer.input.Value() != "untouched draft" {
+		t.Fatalf("copy=%q draft=%q", copies, app.composer.input.Value())
 	}
 }

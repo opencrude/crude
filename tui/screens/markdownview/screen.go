@@ -415,6 +415,9 @@ func (s *Screen) Apply(msg RenderedMsg) bool {
 	if s.doc != nil && s.mode != Split {
 		s.anchor = s.doc.LineForRow(float64(s.preview.ScrollModel().Offset()))
 	}
+	if s.doc != nil && s.doc.Revision != msg.doc.Revision {
+		s.preview.ClearSelection()
+	}
 	s.doc = msg.doc
 	s.generation++
 	s.follow = true

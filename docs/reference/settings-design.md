@@ -80,11 +80,15 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
   It keeps the current page and scroll where available, and asks before it
   discards unsaved work.
 
-General groups update policy with layout, attachment opening and text direction;
-Appearance remains the theme and palette page. Updates is a section, not another
-one-field rail page. Workspace scope shows the update row as read-only
-Application only. The native form owns its focus, scrolling and dirty marker;
-there is no parallel update form or save path.
+The rail starts with IDE, then AI, Security and Network. Settings opens on
+**General** unless a command asks for a specific page. General holds updates,
+workspace and Git confirmations, conversation behavior and attachment opening.
+**Appearance** holds the theme, file tree (including Nerd Font icons), window
+layout and text display. Editor and Terminal follow, then Notifications, Code
+Intelligence, Language Tools and Local History. Moving a field between pages
+does not change its setting path: search, workspace markers and page reset all
+follow the page that owns it. Updates is a General section, not another rail
+page. In Workspace scope, the update control shows **Application only**.
 
 ## Controls
 

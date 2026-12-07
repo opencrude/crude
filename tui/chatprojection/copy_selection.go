@@ -103,14 +103,12 @@ func CopySelection(rows []MessageRow, startLine, startCol, endLine, endCol int) 
 				width := rendering.VisibleWidth(span.Text)
 				from, to := max(start-col, 0), min(end-col, width)
 				if to > from && span.Copy.Valid() {
-					// ExtractVisibleRange uses the shared grapheme profile and
-					// never selects half of a wide or combining source unit.
-					prefix := rendering.ExtractVisibleRange(span.Text, 0, from)
-					selected := rendering.ExtractVisibleRange(span.Text, from, to)
-					if selected != "" {
-						part := span.Slice(len(prefix), len(prefix)+len(selected))
-						collect("", part.Copy, line)
+					source := span.Copy
+					if source.End-source.Start == len(span.Text) {
+						source.Start += cellBoundary(span.Text, from, false)
+						source.End = span.Copy.Start + cellBoundary(span.Text, to, true)
 					}
+					collect("", source, line)
 				}
 				if to > from && !span.Copy.Valid() && !native.SourceAware {
 					collect(rendering.ExtractVisibleRange(span.Text, from, to), rendering.CopyRange{}, line)
@@ -129,6 +127,22 @@ type CopyAnchor struct {
 	MessageID string
 	Source    *rendering.CopyText
 	Offset    int
+	Trailing  bool
+}
+
+// cellBoundary converts a column to a byte boundary without ever counting a
+// wide grapheme twice. The trailing edge includes a partially hit grapheme.
+func cellBoundary(text string, col int, trailing bool) int {
+	offset := 0
+	for col > 0 && offset < len(text) {
+		g, width := rendering.FirstGrapheme(text[offset:])
+		if g == "" || (col < width && !trailing) {
+			break
+		}
+		offset += len(g)
+		col -= width
+	}
+	return offset
 }
 
 // DragBoundary resolves the ambiguous caret at the far edge of a bidi run.
@@ -170,7 +184,9 @@ func (pl PaintLine) DragBoundary(line *bidi.Line, anchor, visual int) (int, bool
 	return end, b.Unit >= 0 && forward && end-anchor == (visual-from)*step
 }
 
-func AnchorAt(rows []MessageRow, line, col int) (CopyAnchor, bool) {
+// AnchorAt maps a projected row and logical column to a source anchor.
+// The trailing edge includes a grapheme that the selection partly covers.
+func AnchorAt(rows []MessageRow, line, col int, trailing bool) (CopyAnchor, bool) {
 	global := 0
 	for _, row := range rows {
 		if line >= global+len(row.Lines) {
@@ -205,16 +221,19 @@ func AnchorAt(rows []MessageRow, line, col int) (CopyAnchor, bool) {
 		for _, span := range native.Spans {
 			width := rendering.VisibleWidth(span.Text)
 			if span.Copy.Valid() && (!domain.Valid() || span.Copy.Text == domain.Text && span.Copy.Start >= domain.Start && span.Copy.End <= domain.End) {
-				last = CopyAnchor{MessageID: row.ID, Source: span.Copy.Text, Offset: span.Copy.End}
-				if col <= x+width {
-					n := len(rendering.ExtractVisibleRange(span.Text, 0, max(0, col-x)))
+				if col < x && last.Source != nil {
+					return last, true
+				}
+				last = CopyAnchor{MessageID: row.ID, Source: span.Copy.Text, Offset: span.Copy.End, Trailing: true}
+				if col < x+width || (trailing && col == x+width) {
 					offset := span.Copy.Start
 					if span.Copy.End-span.Copy.Start == len(span.Text) {
-						offset += n
-					} else if col >= x+width {
+						offset += cellBoundary(span.Text, max(0, col-x), trailing)
+					} else if trailing && col > x {
 						offset = span.Copy.End
 					}
 					last.Offset = offset
+					last.Trailing = trailing
 					return last, true
 				}
 			}
@@ -227,6 +246,9 @@ func AnchorAt(rows []MessageRow, line, col int) (CopyAnchor, bool) {
 	}
 	return CopyAnchor{}, false
 }
+
+// LocateAnchor finds the projected row and logical column for a retained
+// source anchor after reflow.
 func LocateAnchor(rows []MessageRow, anchor CopyAnchor) (line, col int, ok bool) {
 	if anchor.Source == nil {
 		return 0, 0, false
@@ -241,8 +263,14 @@ func LocateAnchor(rows []MessageRow, anchor CopyAnchor) (line, col int, ok bool)
 			x := 0
 			for _, span := range native.Spans {
 				r := span.Copy
-				if r.Valid() && r.Text.Fragment == anchor.Source.Fragment && r.Text.Block == anchor.Source.Block &&
-					strings.HasPrefix(r.Text.Value, anchor.Source.Value) && anchor.Offset >= r.Start && anchor.Offset <= r.End {
+				at := anchor.Offset
+				inRange := r.Start <= at && at < r.End
+				if anchor.Trailing {
+					inRange = r.Start < at && at <= r.End
+				}
+				if inRange && r.Valid() && (r.Text == anchor.Source ||
+					(r.Text.Fragment == anchor.Source.Fragment && r.Text.Block == anchor.Source.Block &&
+						strings.HasPrefix(r.Text.Value, anchor.Source.Value))) {
 					col := 0
 					if r.End-r.Start == len(span.Text) {
 						col = rendering.VisibleWidth(span.Text[:anchor.Offset-r.Start])

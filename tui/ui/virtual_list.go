@@ -250,26 +250,34 @@ func (v *VirtualList) ItemStartRow(index int) int {
 }
 
 func (v *VirtualList) ItemAtViewportRow(row int) (VirtItem, bool) {
-	if row < 0 || row >= v.scroll.Viewport() {
+	absRow, ok := v.ContentRowAt(row)
+	if !ok {
 		return VirtItem{}, false
-	}
-	off := v.scroll.Offset()
-	gravityTop := 0
-	if v.bottomGravity && off == 0 && v.scroll.Content() < v.scroll.Viewport() {
-		gravityTop = v.scroll.Viewport() - v.scroll.Content()
-	}
-	if row < gravityTop {
-		return VirtItem{}, false
-	}
-	absRow := off + row
-	if gravityTop > 0 {
-		absRow = row - gravityTop
 	}
 	idx := v.itemAtRow(absRow)
 	if idx < 0 || idx >= len(v.items) {
 		return VirtItem{}, false
 	}
 	return v.items[idx], true
+}
+
+// ContentRowAt maps a viewport row to the same content row used by Paint.
+// Blank rows outside the list's items are not content.
+func (v *VirtualList) ContentRowAt(row int) (int, bool) {
+	abs := v.firstViewportRow() + row
+	if row < 0 || row >= v.scroll.Viewport() || abs < 0 || abs >= v.scroll.Content()-v.bottomPadding {
+		return -1, false
+	}
+	return abs, true
+}
+
+func (v *VirtualList) firstViewportRow() int {
+	offset := v.scroll.Offset()
+	if v.bottomGravity && offset == 0 {
+		// Chat anchors short content above the composer. Documents do not.
+		return min(0, v.scroll.Content()-v.scroll.Viewport())
+	}
+	return offset
 }
 
 func (v *VirtualList) itemAtRow(row int) int {
@@ -344,25 +352,10 @@ func (v *VirtualList) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 	if r.Empty() || len(v.items) == 0 {
 		return
 	}
-	off := v.scroll.Offset()
 	vh := v.scroll.Viewport()
-	// Chat gravity: when the content fits the viewport, anchor the items to
-	// the bottom and leave the top rows blank (short chats sit above the
-	// input, never at the top of an empty chat area).
-	gravityTop := 0
-	if v.bottomGravity && off == 0 {
-		if content := v.scroll.Content(); content < vh {
-			gravityTop = vh - content
-		}
-	}
+	first := v.firstViewportRow()
 	for row := range vh {
-		absRow := off + row
-		if gravityTop > 0 {
-			if row < gravityTop {
-				continue
-			}
-			absRow = row - gravityTop
-		}
+		absRow := first + row
 		idx := v.itemAtRow(absRow)
 		y := originY + r.Y + row
 		x := originX + r.X

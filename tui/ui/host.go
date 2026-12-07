@@ -63,6 +63,7 @@ type Host struct {
 	pointerText bool
 	replaying   bool
 	textDrag    hostTextDrag
+	textBuffer  *surface.CellBuffer
 	copyText    func(string) tea.Cmd
 }
 
@@ -119,6 +120,8 @@ func (h *Host) SetTheme(th *theme.Theme) {
 func (h *Host) SetRoot(root Component) {
 	h.ResetWheelGesture()
 	h.CancelPointerCapture()
+	h.endTextDrag()
+	h.textBuffer = nil
 	h.controls = nil
 	h.controlScratch = nil
 	h.root = root
@@ -179,6 +182,11 @@ func (h *Host) Focus(id ComponentID) bool {
 	}
 	if h.focused == id {
 		return true
+	}
+	if h.textDrag.active {
+		h.CancelPointerCapture()
+	} else {
+		h.endTextDrag()
 	}
 	h.MarkComponentPaint(h.focused)
 	h.focused = id
@@ -339,6 +347,13 @@ func (h *Host) Layout() {
 		}
 	}
 	h.validatePointerCapture(capturedComp)
+	if d := &h.textDrag; d.owner != nil && (h.registry[d.target] != d.owner || h.screen[d.target] != d.clip) {
+		if d.active {
+			h.clearPointerCapture()
+		} else {
+			h.endTextDrag()
+		}
+	}
 	if h.wheelTarget != nil {
 		id := h.wheelTarget.ID()
 		if h.registry[id] != h.wheelTarget || h.screen[id] != h.wheelBounds {
@@ -354,7 +369,9 @@ func (h *Host) Layout() {
 }
 
 func (h *Host) clearPointerCapture() {
-	h.endTextDrag()
+	if h.textDrag.active {
+		h.endTextDrag()
+	}
 	h.MarkComponentPaint(h.captured)
 	h.captured = RootID
 	h.captureBtn = 0
@@ -411,6 +428,9 @@ func (h *Host) Paint(buf *surface.CellBuffer) {
 	}
 	h.paintNode(h.root, buf, 0, 0, pctx)
 	h.paintTextSelection(buf)
+	if h.pointerText {
+		h.textBuffer = buf
+	}
 	h.paintBuffer = nil // full Paint may target a diagnostic buffer, not the retained surface
 	h.paintedGeneration = h.paintGeneration
 }
@@ -564,11 +584,20 @@ func (h *Host) PaintRegions(buf *surface.CellBuffer, background cell.Cell) {
 		}
 	}
 	for id, generation := range h.componentPaint {
-		if generation > h.paintedGeneration && !h.isolatedPaintSubtree(id) {
+		if generation <= h.paintedGeneration {
+			continue
+		}
+		if !h.isolatedPaintSubtree(id) {
 			full = true
+		}
+		if d := &h.textDrag; d.selecting {
+			if overlap := intersectRect(h.screen[id], d.clip); !overlap.Empty() && overlap != d.clip {
+				full = true // clear all previous selection marks together
+			}
 		}
 	}
 	ctx := PaintContext{Theme: h.theme, Frame: h.frame}
+	textRepainted := full
 	if full {
 		buf.Fill(background)
 		h.lastPaint.Full = true
@@ -580,6 +609,7 @@ func (h *Host) PaintRegions(buf *surface.CellBuffer, background cell.Cell) {
 			if h.componentPaint[c.ID()] > h.paintedGeneration {
 				r := h.screen[c.ID()]
 				if !r.Empty() {
+					textRepainted = textRepainted || h.textDrag.selecting && !intersectRect(r, h.textDrag.clip).Empty()
 					buf.FillRect(r.ToSurfaceRect(), background)
 					h.lastPaint.Cells += r.W * r.H
 					bounds := c.Bounds()
@@ -595,7 +625,12 @@ func (h *Host) PaintRegions(buf *surface.CellBuffer, background cell.Cell) {
 		}
 		paintDamage(h.root)
 	}
-	h.paintTextSelection(buf)
+	if textRepainted {
+		h.paintTextSelection(buf)
+	}
+	if h.pointerText {
+		h.textBuffer = buf
+	}
 	h.paintBuffer, h.paintBackground = buf, background
 	h.paintWidth, h.paintHeight = buf.Width(), buf.Height()
 	h.paintedGeneration = h.paintGeneration
@@ -689,6 +724,9 @@ func (h *Host) Handle(msg tea.Msg) EventResult {
 		id := h.pointerDispatchTarget(hit, m.Button, false)
 		return h.dispatchTo(id, m.X, m.Y, msg)
 	case tea.MouseClickMsg:
+		if m.Button == tea.MouseLeft && !h.textDrag.active {
+			h.endTextDrag()
+		}
 		if h.beginTextDrag(m) {
 			return EventResult{Handled: true, Invalidate: InvalidateFocus}
 		}
@@ -747,8 +785,13 @@ func (h *Host) Handle(msg tea.Msg) EventResult {
 		}
 		return h.dispatchTo(id, m.X, m.Y, msg)
 	default:
-		switch msg.(type) {
-		case tea.KeyPressMsg, tea.BlurMsg:
+		switch m := msg.(type) {
+		case tea.KeyPressMsg:
+			h.ResetWheelGesture()
+			if result := h.HandlePointerTextSelectionKey(m); result.Handled {
+				return result
+			}
+		case tea.BlurMsg:
 			h.ResetWheelGesture()
 		}
 		id := h.focused

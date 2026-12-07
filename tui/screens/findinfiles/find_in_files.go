@@ -1211,7 +1211,13 @@ func (p *previewPane) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		}
 		if evt.Key.Code == tea.KeyEsc {
+			if ed.HasSelection() {
+				return ui.EventResult{Handled: true, Cmd: ed.HandleEvent(evt.Key), Invalidate: ui.InvalidatePaint}
+			}
 			return p.owner.HandleAction(ctx, ui.Action{ID: "find.close"})
+		}
+		if ui.IsCopyChord(evt.Key) && ed.HasSelection() {
+			return ui.EventResult{Handled: true, Cmd: ctx.CopyText(ed.SelectedText())}
 		}
 		msg = evt.Key
 	case ui.EventMouseClick:

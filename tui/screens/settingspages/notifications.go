@@ -1,7 +1,6 @@
 package settingspages
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -79,21 +78,4 @@ func (m *Model) collectDesktopNotifications(cfg *setting.DesktopNotifications) {
 	choose(&cfg.Finished, fieldNotifyFinished, cfg.FinishedOrDefault())
 	choose(&cfg.Sound, fieldNotifySound, cfg.SoundOrDefault())
 	cfg.AwayMinutes = parseOpt(m.value(catNotifications, fieldNotifyAway), setting.DesktopNotificationAwayDefault)
-}
-
-// uiOverrideKeys reports which ui keys a workspace stores; General and
-// Notifications share the stored ui section.
-func uiOverrideKeys(raw json.RawMessage) (notifications, other bool) {
-	var keys map[string]json.RawMessage
-	if json.Unmarshal(raw, &keys) != nil {
-		return false, len(raw) > 0
-	}
-	for key, value := range keys {
-		if key == "desktop_notifications" {
-			notifications = notifications || (len(value) > 0 && string(value) != "{}" && string(value) != "null")
-		} else {
-			other = true
-		}
-	}
-	return notifications, other
 }

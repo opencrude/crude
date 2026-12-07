@@ -211,8 +211,14 @@ func TestNestedNonzeroOriginPointerAndPaint(t *testing.T) {
 	h.Handle(tea.MouseClickMsg{X: pane.X + s.after.gutter(), Y: pane.Y + 1, Button: tea.MouseLeft})
 	h.Handle(tea.MouseMotionMsg{X: pane.X + s.after.gutter() + 3, Y: pane.Y + 1, Button: tea.MouseLeft})
 	r := h.Handle(tea.MouseReleaseMsg{X: pane.X + s.after.gutter() + 3, Y: pane.Y + 1, Button: tea.MouseLeft})
-	if r.Cmd == nil || h.HasPointerCapture() || s.after.selected {
-		t.Fatal("nested selection did not copy and clear")
+	if r.Cmd != nil || h.HasPointerCapture() || s.after.SelectedText() != "new" {
+		t.Fatal("nested selection did not keep its exact source range")
+	}
+	var copied string
+	h.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	h.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if copied != "new" {
+		t.Fatalf("explicit copy = %q", copied)
 	}
 }
 func TestAddedDeletedAndMissingNewlineMapping(t *testing.T) {

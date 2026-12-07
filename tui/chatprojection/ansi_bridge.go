@@ -175,8 +175,8 @@ func coalesceInto(dst *RowSpan, span RowSpan) bool {
 }
 
 // BridgeSourceRows consumes only this projection's private source annotations.
-// Default ANSI decoding cannot manufacture a source reference or code action.
-func BridgeSourceRows(p rendering.TextProjection, tokens *ui.TokenSet, messageID string, codeActions bool) []PaintLine {
+// Default ANSI decoding cannot manufacture a source reference.
+func BridgeSourceRows(p rendering.TextProjection, tokens *ui.TokenSet) []PaintLine {
 	parser := p.Parser()
 	state := newAnsiBridgeState(tokens)
 	var rows []PaintLine
@@ -186,6 +186,7 @@ func BridgeSourceRows(p rendering.TextProjection, tokens *ui.TokenSet, messageID
 	for line := range strings.SplitSeq(value, "\n") {
 		row := bridgeAnsiRuns(parser.ParseLine(line), state)
 		row.SourceAware = true
+		row.mappedMarkdown = p.IsMarkdown()
 		geometry := parser.MarkdownGeometry()
 		if geometry != nil && len(geometry.Cells) != 0 {
 			prose.paragraph(nil, bidi.Auto)
@@ -195,16 +196,8 @@ func BridgeSourceRows(p rendering.TextProjection, tokens *ui.TokenSet, messageID
 			row.prose = buildTableLine(geometry, row.Spans, paragraphs)
 		} else if p.IsMarkdown() {
 			row.prose, row.code = prose.build(row.Spans, geometry)
-			row.mappedMarkdown = true
 		}
 		row.setBlockWidth(p.BlockWidth)
-		if code := parser.CopyAction(); code != nil {
-			if codeActions {
-				row = codeCopyLine(code, messageID)
-			} else {
-				continue
-			}
-		}
 		rows = append(rows, row)
 	}
 	prose.finish()

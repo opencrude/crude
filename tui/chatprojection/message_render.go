@@ -137,7 +137,7 @@ func renderUserMessage(msg conversation.ChatMessage, ctx renderContext, suppress
 	rawMessage.Content = ctx.markdownContent(msg)
 	source, markers := attachmentSource(rawMessage)
 	offsets := make(map[rune]attachmentCopyOffset)
-	mapped, isMarkdown := ctx.markdownReflow.render(source, msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens, false)
+	mapped, isMarkdown := ctx.markdownReflow.render(source, msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
 	if isMarkdown {
 		for _, pl := range mapped {
 			if len(markers) == 0 {
@@ -219,7 +219,7 @@ func renderCollaborationMessage(msg conversation.ChatMessage, ctx renderContext)
 // appendCollaborationBody paints a message between agents: Markdown under the
 // collaboration rail. Received and sent messages share it.
 func (ml *messageLines) appendCollaborationBody(source, id string, ctx renderContext) {
-	mapped, isMarkdown := ctx.markdownReflow.render(source, id, ctx.mdRenderer, ctx.contentWidth, ctx.tokens, false)
+	mapped, isMarkdown := ctx.markdownReflow.render(source, id, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
 	var body []PaintLine
 	if isMarkdown {
 		body = mapped
@@ -288,7 +288,7 @@ func renderAssignmentMessage(msg conversation.ChatMessage, ctx renderContext, su
 		ml.lines = append(ml.lines, header.PlainText())
 		ml.native = append(ml.native, header)
 	}
-	mapped, isMarkdown := ctx.markdownReflow.render(ctx.markdownContent(msg), msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens, false)
+	mapped, isMarkdown := ctx.markdownReflow.render(ctx.markdownContent(msg), msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
 	if isMarkdown {
 		for _, pl := range mapped {
 			ml.lines = append(ml.lines, pl.PlainText())
@@ -326,7 +326,7 @@ func renderAssistantMessage(msg conversation.ChatMessage, ctx renderContext, sup
 		bodyNative = append(bodyNative, head.native...)
 		bodyNative = append(bodyNative, tail.native...)
 	} else {
-		bodyNative, isMarkdown = ctx.markdownReflow.render(ctx.markdownContent(msg), msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens, true)
+		bodyNative, isMarkdown = ctx.markdownReflow.render(ctx.markdownContent(msg), msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
 		if !isMarkdown {
 			bodyNative = plainSourceLines(presentPlan(msg.Content, false), ctx.contentWidth)
 		}
@@ -403,7 +403,7 @@ func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext) mess
 // the complete canonical body is never truncated by this presentation.
 func ThinkingPreviewLine(content string, display reasoning.Display, md *rendering.MarkdownRenderer, tokens *ui.TokenSet) PaintLine {
 	body := thinkingPreviewBody(content, display)
-	mapped, ok := renderMarkdownRows(body, md, tokens, "", false)
+	mapped, ok := renderMarkdownRows(body, md, tokens)
 	if !ok {
 		mapped = buildPlainBodyLines(strings.Split(body, "\n"))
 	}

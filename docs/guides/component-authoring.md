@@ -423,12 +423,12 @@ never hand-roll key handling or a selection model for a new screen. Both own one
 shared capability contract (`ui.TextClipboardTarget`, `textClipboardChord` in
 `tui/ui/text_clipboard.go`): Ctrl+C / Ctrl+Shift+C copy the selection, Ctrl+X
 cuts the selection or the whole value, Esc drops the selection and stays
-unhandled when there is none, and a mouse drag keeps its selection in an
-editable control (copy-on-release is only for read-only reading surfaces).
+unhandled when there is none. A mouse drag keeps its selection without
+copying in editable and read-only controls.
 A component that paints readable text but has no text model of its own (a
 label, a list row painter, a question reader) implements
-`ui.PointerTextSource`; the Host then selects its painted cells by drag and
-copies them on release, and replays a plain click unchanged. Never hand-roll a
+`ui.PointerTextSource`; the Host selects its painted cells by drag, waits for
+explicit Copy, and replays a plain click unchanged. Never hand-roll a
 second painted-text selection, and do not implement it on controls that own
 pointer drags (scrollbars, dividers, tabs, trees, drag-to-choose menus).
 Shortcut captions for modified Enter come from the chord tokens in
@@ -442,8 +442,7 @@ Shortcut captions for modified Enter come from the chord tokens in
 - Hosts add policy on top instead of re-implementing copy: the chat composer
   clears its draft on an unhandled Ctrl+C, and its Esc ladder is selection →
   draft → cancel the turn. `App.textClipboardMenuSection` builds the
-  whole-text Copy/Cut context-menu items for any text control under a
-  right-click; Cut is dispatched through the owning component so models stay in
+  whole-text Copy/Cut items and Copy selection when a range is selected; Cut is dispatched through the owning component so models stay in
   sync.
 - Masked controls report `TextSecret()` and refuse every clipboard command.
 - Large composer pastes emit a `PasteAttachmentEvent`; the viewmodel captures

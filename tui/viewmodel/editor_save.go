@@ -498,7 +498,7 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if state != nil && state.closeAfter && !tab.Editor.Modified() {
+	if state.closeAfter && !tab.Editor.Modified() {
 		m.overlayHost.Close(ui.OverlayDirtyClose)
 		m.closeEditorTabForce(tabPath)
 		delete(m.editor.saves, id)

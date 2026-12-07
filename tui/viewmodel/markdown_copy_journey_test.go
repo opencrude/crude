@@ -2,50 +2,21 @@ package viewmodel
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownview"
+	"crude/tui/ui"
 	"crude/types/conversation"
 )
 
-const markdownCopyFixture = "Run `alpha beta` next.\n\n- Example:\n\n  ```python\n  if ready:\n      print(\"hi\")\n  ```"
-const markdownCopyCode = "if ready:\n    print(\"hi\")\n"
+const copyCode = "if True:\n\tvalue = '界é👩‍💻'\n\tassert value.endswith('👩‍💻')  \n\tprint(value)"
 
-type markdownCopyTargets struct{ startX, endX, inlineY, codeX, codeY int }
-
-func markdownCopyCoordinates(app *App) (markdownCopyTargets, error) {
-	var target markdownCopyTargets
-	foundText, foundCode := false, false
-	app.paintShellFrame()
-	for y := 0; y < app.height; y++ {
-		text := rowText(app, y)
-		if before, _, ok := strings.Cut(text, "alpha beta"); ok {
-			target.startX = rendering.VisibleWidth(before) - 1
-			target.endX = target.startX + 12
-			target.inlineY = y
-			foundText = true
-		}
-		if before, _, ok := strings.Cut(text, "Copy code"); ok {
-			target.codeX = rendering.VisibleWidth(before) + 2
-			target.codeY = y
-			foundCode = true
-		}
-	}
-	if !foundText || !foundCode {
-		return target, fmt.Errorf("copy controls not painted:\n%s", shellText(app))
-	}
-	return target, nil
-}
-func seedMarkdownCopy(app *App) {
-	state := app.ws.AgentMgr().Node(app.AgentView.ActiveID()).State
-	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: markdownCopyFixture})
-	app.syncAgentMessages(state.ID, false)
-	app.composer.input.SetInput("Keep this draft.")
+func markdownCopyText() string {
+	return "```bash\nprintf '%s\\n' \\\n    '" + strings.Repeat("same-0123456789", 18) + "' \\\n    'DONE'\n```\n\n```python\n" + copyCode + "\n```"
 }
 
 func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
@@ -53,146 +24,93 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			app := setupChatInputApp(t, size[0], size[1], false)
 			wsOf(app).Logger = stubLogger{}
-			seedMarkdownCopy(app)
+			state := app.ws.AgentMgr().Node(app.AgentView.ActiveID()).State
+			state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: markdownCopyText()})
+			app.syncAgentMessages(state.ID, false)
+			app.composer.input.SetInput("Keep this draft.")
 			next := recordingClipboard(t, app)
-			target, err := markdownCopyCoordinates(app)
-			if err != nil {
-				t.Fatal(err)
+			app.paintShellFrame()
+			if strings.Contains(shellText(app), "Copy code") {
+				t.Fatal("the renderer still paints an automatic code action")
 			}
-			t.Logf("COPY_TARGET %dx%d drag:%d,%d,%d,%d click:%d,%d", size[0], size[1], target.startX, target.inlineY, target.endX, target.inlineY, target.codeX, target.codeY)
-			run := func(msg tea.Msg) { _, cmd := app.Update(msg); runAppCommand(t, app, cmd); app.paintShellFrame() }
-			run(tea.MouseClickMsg{X: target.startX, Y: target.inlineY, Button: tea.MouseLeft})
-			run(tea.MouseMotionMsg{X: target.endX, Y: target.inlineY, Button: tea.MouseLeft})
-			if app.chat.screen.SelectedText() != "alpha beta" {
-				t.Fatalf("native selection=%q", app.chat.screen.SelectedText())
+			dragRenderedCode(t, app)
+			if got := app.chat.screen.SelectedText(); got != copyCode || app.rootHost.HasPointerCapture() {
+				t.Fatalf("selection after release=%q", got)
 			}
-			// The shell copy command uses the same source selection as release-copy;
-			// cancel the test drag without touching the user's actual clipboard.
-			run(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
-			if got := next(); got != "alpha beta" {
-				t.Fatalf("clipboard selection=%q", got)
+			_, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl | tea.ModShift})
+			runAppCommand(t, app, cmd)
+			if got := next(); got != copyCode {
+				t.Fatalf("clipboard=%q want %q", got, copyCode)
 			}
-			app.rootHost.CancelPointerCapture()
-			app.chat.screen.ClearSelection()
-			run(tea.MouseClickMsg{X: target.startX, Y: target.inlineY, Button: tea.MouseLeft})
-			run(tea.MouseMotionMsg{X: target.endX, Y: target.inlineY, Button: tea.MouseLeft})
-			run(tea.MouseReleaseMsg{X: target.endX, Y: target.inlineY, Button: tea.MouseLeft})
-			if got := next(); got != "alpha beta" {
-				t.Fatalf("release clipboard=%q", got)
-			}
-			run(tea.MouseClickMsg{X: target.codeX, Y: target.codeY, Button: tea.MouseLeft})
-			run(tea.MouseReleaseMsg{X: target.codeX, Y: target.codeY, Button: tea.MouseLeft})
-			if got := next(); got != markdownCopyCode {
-				t.Fatalf("button clipboard=%q", got)
+			app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+			if app.chat.screen.HasActiveSelection() || app.composer.input.Value() != "Keep this draft." {
+				t.Fatal("Escape failed to clear just the transcript selection")
 			}
 			activateMenuItem(t, app.buildChatContextMenu(tea.Mouse{}), "Copy last code block")
-			if got := next(); got != markdownCopyCode {
-				t.Fatalf("last-block clipboard=%q", got)
-			}
-			if app.composer.input.Value() != "Keep this draft." {
-				t.Fatal("copy consumed the composer draft")
+			if got := next(); got != copyCode+"\n" {
+				t.Fatalf("explicit whole-block copy=%q", got)
 			}
 		})
 	}
 }
 
-// This fixture is driven by scripts/tuishot.sh. Clipboard output is observed at
-// the existing I/O worker boundary so native acceptance does not replace the
-// user's clipboard. The script drags and releases a selection, then clicks the
-// parsed block's actual chip. No test-only action substitutes for those inputs.
-func TestMarkdownCopyVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_MD_COPY") != "1" {
-		t.Skip("dedicated native Markdown copy journey")
-	}
-	app := setupChatInputApp(t, 160, 40, false)
-	wsOf(app).Logger = stubLogger{}
-	seedMarkdownCopy(app)
-	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
-	model := &markdownCopyVisualModel{App: app}
-	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	app.SetProgram(program)
-	restore := installDetachedMessageSinkForTest(app, program.Send)
-	defer restore()
-	restoreClipboard := installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
-		writeText: func(text string) error { program.Send(markdownVisualCopied(text)); return nil },
-	})
-	defer restoreClipboard()
-
-	if _, err := program.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if path := os.Getenv("CRUDE_COPY_RESULT"); path != "" {
-		data := strings.Join(model.evidence, "\n") + fmt.Sprintf("\ninline=%t block=%t error=%v\n", model.inline, model.block, model.err)
-		if model.err == nil && model.inline && model.block {
-			data += "COPY_NATIVE_SUCCESS\n"
+func TestMarkdownFileSelectionCopiesFromPreviewAndSplit(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 160, 40)
+	md, sink := openMarkdownFile(t, app, ws.RootPath, "copy.md", markdownCopyText())
+	next := recordingClipboard(t, app)
+	for _, mode := range []markdownview.Mode{markdownview.Preview, markdownview.Split} {
+		if md.Mode() != mode {
+			modesWidth := md.Document().Width
+			app.setMarkdownMode(mode)
+			app.paintShellFrame()
+			pumpMarkdown(t, app, sink, func() bool { return md.Document().Width != modesWidth })
 		}
-		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-			t.Fatal(err)
+		dragRenderedCode(t, app)
+		if got := md.Preview().SelectedText(); got != copyCode {
+			t.Fatalf("%s selection=%q want %q", mode, got, copyCode)
 		}
+		_, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		runAppCommand(t, app, cmd)
+		if got := next(); got != copyCode || app.EditorState.Editor.Modified() {
+			t.Fatalf("%s copied %q or edited the source", mode, got)
+		}
+		app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	}
-	if model.err != nil {
-		t.Fatal(model.err)
-	}
-	if !model.inline || !model.block {
-		t.Fatal("native copy journey did not finish")
-	}
-
 }
 
-type markdownVisualCopied string
-type markdownCopyVisualModel struct {
-	*App
-	last          string
-	inline, block bool
-	evidence      []string
-	err           error
-}
-
-func (m *markdownCopyVisualModel) Init() tea.Cmd { return tickCmd() }
-func (m *markdownCopyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if copied, ok := msg.(markdownVisualCopied); ok {
-		m.last = string(copied)
-		m.evidence = append(m.evidence, fmt.Sprintf("copied=%q", copied))
-		return m, nil
+// A real press on the last character and reverse drag to the first must keep
+// the pressed grapheme, not the character to its left or right.
+func dragRenderedCode(t *testing.T, app *App) {
+	t.Helper()
+	app.paintShellFrame()
+	area := ui.Rect{W: app.width, H: app.height}
+	if md := app.activeMarkdown(); md != nil {
+		// In Split the source pane has the same words. Use the actual Preview.
+		area = app.mainScreenRect(md.PreviewRect())
 	}
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.Code {
-		case tea.KeyF2:
-			target, err := markdownCopyCoordinates(m.App)
-			m.err = err
-			m.evidence = append(m.evidence, fmt.Sprintf("size=%dx%d targets=%+v", m.width, m.height, target))
-			if err != nil {
-				return m, tea.Quit
-			}
-			return m, nil
-		case tea.KeyF3:
-			if m.last != "alpha beta" {
-				m.err = fmt.Errorf("native inline clipboard=%q", m.last)
-				return m, tea.Quit
-			}
-			m.inline = true
-			return m, nil
-		case tea.KeyF4:
-			if m.last != markdownCopyCode {
-				m.err = fmt.Errorf("native block clipboard=%q", m.last)
-				return m, tea.Quit
-			}
-			m.block = true
-			return m, nil
-		case tea.KeyF9:
-			if m.composer.input.Value() != "Keep this draft." {
-				m.err = fmt.Errorf("native copy changed draft %q", m.composer.input.Value())
-			}
-			return m, tea.Quit
+	var x1, y1, x2, y2 int
+	var first, last bool
+	for y := area.Y; y < area.Y+area.H; y++ {
+		line := paneJourneyText(app, ui.Rect{X: area.X, Y: y, W: area.W, H: 1})
+		if before, _, ok := strings.Cut(line, "if True:"); ok {
+			x1, y1, first = area.X+rendering.VisibleWidth(before), y, true
+		}
+		if before, _, ok := strings.Cut(line, "print(value)"); ok {
+			x2, y2, last = area.X+rendering.VisibleWidth(before), y, true
 		}
 	}
-	before := m.chat.screen.SelectedText()
-	_, cmd := m.App.Update(msg)
-	switch msg.(type) {
-	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.KeyPressMsg:
-		a, b, c, d := m.chat.screen.SelectionRange()
-		m.evidence = append(m.evidence, fmt.Sprintf("input=%#v before=%q after=%q range=%d:%d-%d:%d selecting=%t", msg, before, m.chat.screen.SelectedText(), a, b, c, d, m.chat.screen.IsSelecting()))
+	if !first || !last || y2 <= y1 {
+		t.Fatalf("fixture code is not visible:\n%s", shellText(app))
 	}
-	return m, cmd
+	x2 += len("print(value)") - 1
+	_, cmd := app.Update(tea.MouseClickMsg{X: x2, Y: y2, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	app.paintShellFrame()
+	_, cmd = app.Update(tea.MouseMotionMsg{X: x1, Y: y1, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	app.paintShellFrame()
+	_, cmd = app.Update(tea.MouseReleaseMsg{X: x1, Y: y1, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	app.paintShellFrame()
 }

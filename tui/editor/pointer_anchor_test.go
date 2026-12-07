@@ -231,7 +231,7 @@ func TestPointerWholeUnitAnchorsKeepReversing(t *testing.T) {
 	}
 }
 
-func TestPointerBackwardReaderClearsOnReleaseAndIgnoresOtherButton(t *testing.T) {
+func TestPointerBackwardReaderKeepsRangeOnReleaseAndIgnoresOtherButton(t *testing.T) {
 	ed := newPointerTestEditor(t, "abcdef", 40, 8)
 	ed.readOnly = true
 	x := ed.gutterWidth()
@@ -242,9 +242,10 @@ func TestPointerBackwardReaderClearsOnReleaseAndIgnoresOtherButton(t *testing.T)
 		t.Fatal("unrelated button release must not end/copy the left-button gesture")
 	}
 	requirePointerSelectionPaint(t, ed, "bcd", pointerPaintSpan{0, 1, 4})
-	// Do not execute the OS clipboard command in a unit test.
-	if cmd := ed.HandleEvent(tea.MouseReleaseMsg{X: x + 1, Y: 0, Button: tea.MouseLeft}); cmd == nil || ed.IsMouseDragging() {
-		t.Fatal("reader release must issue copy and stop the gesture")
+	if cmd := ed.HandleEvent(tea.MouseReleaseMsg{X: x + 1, Y: 0, Button: tea.MouseLeft}); cmd != nil || ed.IsMouseDragging() {
+		t.Fatal("reader release must only stop the gesture")
 	}
+	requirePointerSelectionPaint(t, ed, "bcd", pointerPaintSpan{0, 1, 4})
+	ed.HandleEvent(tea.KeyPressMsg{Code: tea.KeyEsc})
 	requirePointerSelectionPaint(t, ed, "")
 }

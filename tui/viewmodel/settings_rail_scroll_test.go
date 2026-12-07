@@ -79,7 +79,7 @@ func TestSettingsRailScrollSurvivesPointerEvents(t *testing.T) {
 	host.Layout()
 	parent.Render(&wm.RenderContext{Theme: app.Theme})
 	plain := bufferPlain(parent.Surface().Children()[0].Buffer())
-	if !strings.Contains(plain, "Certificates") && !strings.Contains(plain, "Connection") {
+	if !strings.Contains(plain, "Local History") {
 		t.Fatalf("scrolled rail did not paint its lower rows:\n%s", plain)
 	}
 }

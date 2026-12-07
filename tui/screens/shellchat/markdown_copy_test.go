@@ -50,8 +50,8 @@ func TestMarkdownDragCopiesSourceWithoutLayoutSpacing(t *testing.T) {
 			if got := s.SelectedText(); got != "alpha beta" {
 				t.Fatalf("inline source copy=%q", got)
 			}
-			if result := s.Handle(ctx, ui.MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft})); result.Cmd == nil {
-				t.Fatal("source selection has no copy command")
+			if result := s.Handle(ctx, ui.MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft})); result.Cmd != nil || s.SelectedText() != "alpha beta" {
+				t.Fatal("mouse release wrote the clipboard or lost the selection")
 			}
 		})
 	}
@@ -275,8 +275,12 @@ func TestMarkdownDragWithinWrappedTableCellCopiesItsSourceNotNeighbors(t *testin
 	copied := ""
 	s.SetClipboardCopy(func(text string) tea.Cmd { return func() tea.Msg { copied = text; return nil } })
 	result := host.Handle(tea.MouseReleaseMsg{X: end + th.Spacing.PadLR, Y: last, Button: tea.MouseLeft})
+	if result.Cmd != nil || s.SelectedText() != code {
+		t.Fatal("mouse release wrote the clipboard or lost the selection")
+	}
+	result = host.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	if result.Cmd == nil {
-		t.Fatal("source selection did not issue a copy command")
+		t.Fatal("Copy did not reach the selection")
 	}
 	result.Cmd()
 	if copied != code {
@@ -314,6 +318,9 @@ func TestReverseDragIncludesPressedGraphemeInPaintAndClipboard(t *testing.T) {
 			var copied string
 			s.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
 			h.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+			if s.HasActiveSelection() {
+				h.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+			}
 			if copied != want {
 				t.Fatalf("clipboard got %q", copied)
 			}

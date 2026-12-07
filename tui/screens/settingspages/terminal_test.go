@@ -67,11 +67,25 @@ func TestTerminalShellChoicesNameAutoAndKeepUnknownSelection(t *testing.T) {
 	}
 }
 
-func TestTerminalPageFollowsGeneralInIDEGroup(t *testing.T) {
-	model := New(theme.DefaultDark(), setting.App{}, nil)
-	visible := model.visibleCategoryIndices()
-	ui, terminal := slices.Index(visible, catUI), slices.Index(visible, catTerminal)
-	if ui < 0 || terminal != ui+1 || model.categories[catTerminal].Group != "IDE" {
-		t.Fatalf("Terminal page position %d after General %d in %v", terminal, ui, visible)
+func TestIDEPageOrderAndAppearanceSearch(t *testing.T) {
+	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
+		model := NewScoped(theme.DefaultDark(), setting.App{}, nil, scope, setting.App{}, setting.WorkspaceOverrides{})
+		want := []string{"General", "Appearance", "Editor", "Terminal", "Notifications", "Code Intelligence", "Language Tools", "Local History"}
+		items := model.CategoryItems()
+		if len(items) <= len(want) || !items[0].Header || items[0].Label != "IDE" || model.SelectedCategory() != catUI {
+			t.Fatal("Settings did not open on General at the top of the rail")
+		}
+		for i, label := range want {
+			if items[i+1].Label != label {
+				t.Fatalf("page %d = %s, want %s", i, items[i+1].Label, label)
+			}
+		}
+		for _, query := range []string{"Nerd Font icons", "Sidebar width", "Shortcut hints", "Hidden files"} {
+			model.SetSearchQuery(query)
+			items := model.CategoryItems()
+			if len(items) != 2 || items[1].Label != "Appearance" {
+				t.Fatalf("search %q = %+v", query, items)
+			}
+		}
 	}
 }

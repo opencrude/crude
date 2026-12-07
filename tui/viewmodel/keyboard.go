@@ -16,6 +16,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/launcher"
+	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shellterm"
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
@@ -26,11 +27,12 @@ import (
 
 func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
-	// Link details are a passive hover until explicitly clicked. Escape always
-	// dismisses them; ordinary typing keeps its original shell owner.
+	// Passive link details do not take typing focus. Once focused, the
+	// reader clears a selection before Escape dismisses the window.
 	if m.connectionHover != nil {
 		focused := m.windowManager.Focused()
-		if msg.Code == tea.KeyEsc || focused == nil || focused.ID != string(ui.OverlayConnectionHealth) {
+		if focused == nil || focused.ID != string(ui.OverlayConnectionHealth) ||
+			msg.Code == tea.KeyEsc && !m.connectionHover.body.HasActiveSelection() {
 			m.clearConnectionHover()
 			if msg.Code == tea.KeyEsc {
 				return m, nil
@@ -184,23 +186,28 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.terminalOwnsKeys() {
 		return m.dispatchTerminalKey(msg)
 	}
+	if result := m.handlePaintedSelectionKey(msg); result.Handled {
+		return m, result.Cmd
+	}
 
-	// Read an active chat drag before revoking its capture. A retained or
-	// hidden chat selection cannot consume a key meant for another pane.
-	if m.chat.screen != nil && m.chat.screen.HasActiveSelection() && m.chatOwnsPointerSelection() &&
-		(ui.IsCopyChord(msg) || msg.Code == tea.KeyEsc) {
-		var selected string
-		if ui.IsCopyChord(msg) {
-			selected = m.chat.screen.SelectedText()
+	// Copy only from the focused reader or the one holding the pointer.
+	// Selection elsewhere must not replace the editor or composer command.
+	if selection := m.activeTranscriptSelection(); selection != nil {
+		copyKey := msg
+		if m.focusTarget() == FocusEditor {
+			copyKey = ui.EditorClipboardKey(msg)
 		}
-		m.hostFor(m.chat.screen.ID()).CancelPointerCapture()
-		return m, m.clipboardCopyCommand(selected)
+		if ui.IsCopyChord(copyKey) || msg.Code == tea.KeyEsc {
+			host := m.hostFor(selection.ID())
+			result := host.Deliver(selection.ID(), copyKey)
+			if owner, _, ok := host.CapturedPointer(); ok && owner == selection.ID() {
+				host.CancelPointerCapture()
+			}
+			return m, result.Cmd
+		}
 	}
 	if m.rootHost != nil && m.rootHost.HasPointerCapture() {
 		m.rootHost.CancelPointerCapture()
-	}
-	if m.chat.screen != nil && m.chat.screen.HasActiveSelection() {
-		m.chat.screen.ClearSelection()
 	}
 	if m.sessionDeckCapturesInput() && m.focusedPopup() == nil {
 		return m, m.handleSessionDeckEvent(msg)
@@ -326,16 +333,54 @@ func (m *App) dispatchTerminalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m.dispatchFloatingWindowKey(msg)
 }
 
-func (m *App) chatOwnsPointerSelection() bool {
-	if m.focusedPopup() != nil || m.sessionDeckCapturesInput() || m.termDockOwnsKeys() || m.focusTarget() != FocusInput {
-		return false
+func (m *App) activeTranscriptSelection() *shellchat.Screen {
+	if m.focusedPopup() != nil || m.sessionDeckCapturesInput() || m.termDockOwnsKeys() {
+		return nil
 	}
-	host := m.hostFor(m.chat.screen.ID())
+	var reader *shellchat.Screen
+	switch m.focusTarget() {
+	case FocusInput:
+		if !m.hostTabActive() && !m.emptyPaneActive() {
+			reader = m.chat.screen
+		}
+	case FocusEditor:
+		if md := m.activeMarkdown(); md != nil && !md.PreviewRect().Empty() {
+			reader = md.Preview()
+		}
+	}
+	if reader != nil && reader.HasActiveSelection() && m.transcriptFocus(reader) {
+		return reader
+	}
+	return nil
+}
+
+func (m *App) handlePaintedSelectionKey(msg tea.KeyPressMsg) ui.EventResult {
+	if m.windowManager != nil {
+		if fw := m.windowManager.Focused(); fw != nil {
+			if widget, ok := fw.Content.(*ui.WindowFrameWidget); ok {
+				result := widget.Host().HandlePointerTextSelectionKey(msg)
+				if result.Handled {
+					fw.MarkContentDirty()
+				}
+				return result
+			}
+			return ui.EventResult{}
+		}
+	}
+	if !m.sessionDeckCapturesInput() {
+		return m.rootHost.HandlePointerTextSelectionKey(msg)
+	}
+	return ui.EventResult{} // the deck's native dispatch owns the key
+}
+
+func (m *App) transcriptFocus(reader *shellchat.Screen) bool {
+	host := m.hostFor(reader.ID())
 	if host == nil {
 		return false
 	}
 	owner, _, captured := host.CapturedPointer()
-	return captured && owner == m.chat.screen.ID()
+	focus := host.Focused()
+	return captured && owner == reader.ID() || focus == reader.ID() || focus == reader.VirtualList().ID()
 }
 
 func (m *App) dispatchLauncherKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {

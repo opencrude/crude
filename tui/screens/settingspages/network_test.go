@@ -29,7 +29,7 @@ func TestSettingsNetworkGroupOrderAndSearch(t *testing.T) {
 				networkPages = append(networkPages, item.Label)
 			}
 		}
-		if want := []string{"AI", "Security", "IDE", "Network"}; !reflect.DeepEqual(headers, want) {
+		if want := []string{"IDE", "AI", "Security", "Network"}; !reflect.DeepEqual(headers, want) {
 			t.Fatalf("scope %s group order = %v, want %v", scope, headers, want)
 		}
 		if want := []string{"Connection", "Proxy", "Certificates", "Remote access"}; !reflect.DeepEqual(networkPages, want) {

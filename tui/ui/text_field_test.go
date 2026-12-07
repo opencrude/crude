@@ -65,15 +65,15 @@ func TestTextFieldMouseDragSelectionUsesPointerCapture(t *testing.T) {
 		t.Fatalf("editable drag touched the clipboard: %q", copied)
 	}
 
-	// Read-only fields are reading surfaces and keep copy-on-release.
+	// Read-only fields also require explicit Copy.
 	f.SetReadOnly(true)
 	f.Handle(EventContext{LocalX: 0}, MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
 	f.Handle(EventContext{LocalX: 2}, MouseMotionEvent(tea.MouseMotionMsg{}))
 	res = f.Handle(EventContext{LocalX: 2}, MouseReleaseEvent(tea.MouseReleaseMsg{X: 2, Button: tea.MouseLeft}))
-	if f.HasSelection() || res.Cmd == nil {
+	if f.SelectedText() != "aX" || res.Cmd != nil || len(copied) != 0 {
 		t.Fatalf("read-only release selection=%v cmd=%v", f.HasSelection(), res.Cmd != nil)
 	}
-	_ = res.Cmd()
+	runClipboardCmd(t, f.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})))
 	if len(copied) != 1 || copied[0] != "aX" {
 		t.Fatalf("copied=%q want [aX]", copied)
 	}

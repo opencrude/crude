@@ -16,8 +16,8 @@ import (
 // SourceTrace observes semantic text before layout adds margins or wraps it.
 // Mark returns an annotated styled string; MarkCode does the same for the
 // text of an inline code span (Crude). Begin separates logical blocks.
-// Pause and Resume bracket generated padding. Code traces a code block and
-// its optional trailing action. Decoration marks fixed runs outside prose.
+// Pause and Resume bracket generated padding. Code lays out traced literal
+// text; Wrap wraps the remaining prose. Decoration marks fixed runs outside prose.
 // BoxPrefix marks the inline-start gutter of a semantic container.
 // Table hooks retain source order, report direction, and mark existing
 // layout boundaries without parsing the result.
@@ -25,7 +25,8 @@ type SourceTrace interface {
 	Begin(separator string)
 	Mark(styled, text string) string
 	MarkCode(styled, text string) string
-	Code(styled, text, language string) string
+	Code(styled, text string, width int) string
+	Wrap(styled string, width int) string
 	Pause() string
 	Resume() string
 	Decoration(start bool) string

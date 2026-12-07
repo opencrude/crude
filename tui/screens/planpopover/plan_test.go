@@ -137,11 +137,20 @@ func TestPlanPopoverDragSelectsAndCopiesText(t *testing.T) {
 		t.Fatalf("selected text = %q", selected)
 	}
 	release := host.Handle(tea.MouseReleaseMsg{X: 59, Y: row, Button: tea.MouseLeft})
-	if release.Cmd == nil {
-		t.Fatal("release did not copy the selection")
+	if release.Cmd != nil {
+		t.Fatal("release copied the selection")
 	}
-	if buf := paint(); buf.Get(2, 0).BG == selectionBG || host.HasPointerCapture() {
-		t.Fatal("selection or capture outlived the gesture")
+	if buf := paint(); buf.Get(2, 0).BG != selectionBG || host.HasPointerCapture() {
+		t.Fatal("release lost selection or kept capture")
+	}
+	var copied string
+	host.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	host.Handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if copied != selected {
+		t.Fatalf("copied %q, want the selected plan text %q", copied, selected)
+	}
+	if res := host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc}); !res.Handled || paint().Get(2, 0).BG == selectionBG {
+		t.Fatal("Esc must drop the highlight before closing the reader")
 	}
 	// A plain click without a drag copies nothing.
 	host.Handle(tea.MouseClickMsg{X: 3, Y: 1, Button: tea.MouseLeft})

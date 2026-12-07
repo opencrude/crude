@@ -101,7 +101,7 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 	value := hit.target.TextValue()
 	secret := hit.target.TextSecret()
 	editable := hit.target.TextEditable() && !secret
-	return ui.ContextMenuSection{
+	section := ui.ContextMenuSection{
 		SectionLabel: "Clipboard",
 		Items: []ui.ContextMenuItem{
 			{Label: "Copy", Detail: "Ctrl+C", Disabled: value == "" || secret, Action: func() {
@@ -122,4 +122,22 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 			}},
 		},
 	}
+	if text, ok := hit.target.TextSelection(); ok && !secret {
+		section.Items = append([]ui.ContextMenuItem{m.copySelectionItem(text)}, section.Items...)
+	}
+	return section
+}
+
+func (m *App) copySelectionItem(text string) ui.ContextMenuItem {
+	return ui.ContextMenuItem{Label: "Copy selection", Detail: "Ctrl+C", Disabled: text == "", Action: func() { m.copyToClipboard(text) }}
+}
+
+func (m *App) paintedSelectionMenu(host *ui.Host, x, y int) *ui.ContextMenuState {
+	text, ok := host.PointerTextSelectionAt(x, y)
+	if !ok {
+		return nil
+	}
+	return &ui.ContextMenuState{Title: "Text", Sections: []ui.ContextMenuSection{
+		{Items: []ui.ContextMenuItem{m.copySelectionItem(text)}},
+	}}
 }

@@ -302,6 +302,8 @@ func TestSettingsAppearance_ColorFieldsShowResolvedHex(t *testing.T) {
 	host.MarkLayout()
 	host.Layout()
 
+	surfaceRoot.form.FocusField("accent")
+	host.MarkLayout()
 	buf := surface.NewCellBuffer(80, 24)
 	host.Paint(buf)
 	plain := settingsBufferPlain(buf)
@@ -359,7 +361,7 @@ func TestSettingsSave_PersistsPresetThroughHost(t *testing.T) {
 	}
 
 	// Tab through fields to action bar.
-	for i := 0; i < 16 && host.Focused() != WorkspaceSettingsActionID; i++ {
+	for i := 0; i <= len(model.categories[catAppearance].Form.Fields()) && host.Focused() != WorkspaceSettingsActionID; i++ {
 		res := host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
 		if res.Action != nil {
 			_ = surfaceRoot.HandleAction(ui.EventContext{Theme: th}, *res.Action)

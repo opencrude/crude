@@ -38,7 +38,7 @@ func TestUpdatesAreOneSparseApplicationChoice(t *testing.T) {
 		t.Fatal("the workspace must point to application policy, not offer another update picker")
 	}
 	workspace.SetValueForTest(catUI, fieldUpdatesMode, setting.UpdatesOff)
-	workspace.SetValueForTest(catUI, "sidebar-width", "45")
+	workspace.SetValueForTest(catAppearance, "sidebar-width", "45")
 	if workspace.AppSettings().Updates.Mode != setting.UpdatesNotify {
 		t.Fatal("a workspace draft changed application update policy")
 	}
@@ -93,12 +93,12 @@ func TestUpdatesShareGeneralWithExistingPreferences(t *testing.T) {
 			t.Fatalf("the replaced %s page is still present", category.Name)
 		}
 	}
-	for _, id := range []string{fieldUpdatesMode, "context-help", "sidebar-width", "attachment-open", "right-to-left", "caret-movement", "show-hidden", "show-icons", "nerd-font", "git-status", "diagnostics"} {
+	for _, id := range []string{fieldUpdatesMode, "attachment-open", fieldWorkspaceSwitchConfirm, fieldModelSwitchContext} {
 		if m.categories[catUI].Form.Field(id) == nil {
 			t.Fatalf("General lost %s", id)
 		}
 	}
-	for _, query := range []string{"general", "updates", "install updates", "attachments", "right-to-left"} {
+	for _, query := range []string{"general", "updates", "install updates", "attachments", "conversations"} {
 		m.SetSearchQuery(query)
 		if !slices.Contains(m.visibleCategoryIndices(), catUI) || m.SelectedCategory() != catUI {
 			t.Fatalf("search %q did not find General", query)
@@ -106,7 +106,7 @@ func TestUpdatesShareGeneralWithExistingPreferences(t *testing.T) {
 	}
 	m.SetSearchQuery("")
 	m.SetValueForTest(catUI, fieldUpdatesMode, setting.UpdatesOff)
-	m.SetValueForTest(catUI, "sidebar-width", "45")
+	m.SetValueForTest(catAppearance, "sidebar-width", "45")
 	edits := m.Edits()
 	paths := make([]string, 0, len(edits))
 	for _, edit := range edits {
@@ -120,7 +120,7 @@ func TestUpdatesShareGeneralWithExistingPreferences(t *testing.T) {
 
 func TestGeneralResetRespectsApplicationAndWorkspaceOwnership(t *testing.T) {
 	off := false
-	app := setting.App{Updates: setting.Updates{Mode: setting.UpdatesOff}, UI: setting.UI{SidebarWidth: 45, DesktopNotifications: setting.DesktopNotifications{Sound: &off}}}
+	app := setting.App{Updates: setting.Updates{Mode: setting.UpdatesOff}, UI: setting.UI{SidebarWidth: 45, AttachmentOpen: "crude", DesktopNotifications: setting.DesktopNotifications{Sound: &off}}}
 	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
 		t.Run(string(scope), func(t *testing.T) {
 			m := NewScoped(theme.DefaultDark(), app, nil, scope, app, setting.WorkspaceOverrides{})
@@ -133,7 +133,7 @@ func TestGeneralResetRespectsApplicationAndWorkspaceOwnership(t *testing.T) {
 			if err := setting.ApplyEdits(&after, edits); err != nil {
 				t.Fatal(err)
 			}
-			if after.UI.SidebarWidth != 0 || after.UI.DesktopNotifications.SoundOrDefault() {
+			if after.UI.SidebarWidth != 45 || after.UI.AttachmentOpen == "crude" || after.UI.DesktopNotifications.SoundOrDefault() {
 				t.Fatal("General Reset missed its interface choice or reset Notifications")
 			}
 			want := setting.UpdatesAutomatic
@@ -155,7 +155,7 @@ func TestGeneralResetRespectsApplicationAndWorkspaceOwnership(t *testing.T) {
 func TestGeneralScopeChangeKeepsUnrelatedDraftWithoutAnUpdateEdit(t *testing.T) {
 	app := setting.App{Updates: setting.Updates{Mode: setting.UpdatesNotify}}
 	m := New(theme.DefaultDark(), app, nil)
-	m.SetValueForTest(catUI, "sidebar-width", "45")
+	m.SetValueForTest(catAppearance, "sidebar-width", "45")
 	for _, scope := range []setting.Scope{setting.ScopeWorkspace, setting.ScopeApplication} {
 		m.SetScope(scope)
 		field := m.categories[catUI].Form.Field(fieldUpdatesMode)
@@ -203,7 +203,7 @@ func TestGeneralUpdateNativeInputPaintAndDirtyState(t *testing.T) {
 					}
 					return bufferPlain(buf)
 				}
-				if text := paint(); !strings.Contains(text, "Install updates") || !strings.Contains(text, "Shortcut hints") {
+				if text := paint(); !strings.Contains(text, "Install updates") || !strings.Contains(text, "Workspace") {
 					t.Fatalf("the merged form was not painted:\n%s", text)
 				}
 				if res := host.Handle(tea.KeyPressMsg{Code: tea.KeyRight}); !res.Handled {
