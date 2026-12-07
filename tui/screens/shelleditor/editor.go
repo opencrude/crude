@@ -65,6 +65,9 @@ func (s *Screen) Bind(ed *editor.Editor) {
 
 func (s *Screen) SyntaxEditor() *editor.Editor { return s.ed }
 
+// HasActiveSelection reports whether the mounted editor has selected text.
+func (s *Screen) HasActiveSelection() bool { return s.ed != nil && s.ed.HasSelection() }
+
 // SetTokens updates runtime theme tokens.
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens

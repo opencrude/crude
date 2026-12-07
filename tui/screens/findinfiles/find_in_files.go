@@ -1257,6 +1257,20 @@ func (p *previewPane) CancelPointerCapture() {
 		p.owner.previewSrc.CancelPointerCapture()
 	}
 }
+
+// HasActiveSelection reports whether the mounted source preview has a range.
+func (p *previewPane) HasActiveSelection() bool {
+	return p.owner.previewSrc != nil && p.owner.previewSrc.HasSelection()
+}
+
+// SelectionForCopy returns the exact source range from the preview editor.
+func (p *previewPane) SelectionForCopy(_, _ int) string {
+	if !p.HasActiveSelection() {
+		return ""
+	}
+	return p.owner.previewSrc.SelectedText()
+}
+
 func (p *previewPane) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Preview"}
 }

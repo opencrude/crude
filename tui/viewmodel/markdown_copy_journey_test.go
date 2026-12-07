@@ -37,6 +37,10 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 			if got := app.chat.screen.SelectedText(); got != copyCode || app.rootHost.HasPointerCapture() {
 				t.Fatalf("selection after release=%q", got)
 			}
+			help := app.footerHelpSegments()
+			if len(help) == 0 || !strings.Contains(help[0].Text, "Ctrl+C copy") || !strings.Contains(help[0].Text, "Right-click menu") {
+				t.Fatalf("bottom-left help did not show how to copy: %+v", help)
+			}
 			_, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl | tea.ModShift})
 			runAppCommand(t, app, cmd)
 			if got := next(); got != copyCode {
@@ -45,6 +49,9 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 			app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 			if app.chat.screen.HasActiveSelection() || app.composer.input.Value() != "Keep this draft." {
 				t.Fatal("Escape failed to clear just the transcript selection")
+			}
+			if app.hasCopySelection() {
+				t.Fatal("the copy hint remained active after clearing the selection")
 			}
 			activateMenuItem(t, app.buildChatContextMenu(tea.Mouse{}), "Copy last code block")
 			if got := next(); got != copyCode+"\n" {

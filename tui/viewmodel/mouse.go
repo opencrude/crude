@@ -611,6 +611,9 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 			return m, nil
 		}
 	}
+	if (m.rootHost != nil && m.rootHost.HasPointerCapture()) || m.capturingWindow() != nil {
+		return m, nil
+	}
 
 	// Tab commands are anchored to the strip under the pointer. Opening
 	// their menu does not activate the tab or raise its pane window.
@@ -625,38 +628,23 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		return m, m.openContextMenuState(mouse, st)
 	}
 
-	// If a different floating window was hit (composer, command
-	// palette, find/replace, etc.), its text controls offer whole-text
-	// Copy/Cut; anything else keeps its own right-click behavior.
+	// A menu is a read of the pointer target. Do not start a window drag,
+	// move the caret or raise a different reader just to read the selection.
 	if m.windowManager != nil {
-		if hitWin := m.windowManager.HandleMouse(msg); hitWin != nil {
+		if m.windowManager.IsDragging() {
+			return m, nil
+		}
+		if hitWin := m.windowManager.WindowAt(mouse.X, mouse.Y); hitWin != nil {
 			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(hitWin.ID)); ok {
 				m.openTerminalContextMenu(id, mouse)
 				return m, nil
 			}
-			if widget, ok := hitWin.Content.(*ui.WindowFrameWidget); ok {
-				local := m.translateToLocalMouse(msg, hitWin).(tea.MouseClickMsg)
-				if st := m.paintedSelectionMenu(widget.Host(), local.X, local.Y); st != nil {
-					return m, m.openContextMenuState(mouse, st)
-				}
-			}
-			if group, ok := paneGroupFromOverlay(ui.OverlayID(hitWin.ID)); ok && m.Win.IsFloating(group) {
-				if st := m.paneWindowContextMenu(group, mouse); st != nil {
-					return m, m.openContextMenuState(mouse, st)
-				}
+			return m, m.openContextMenuState(mouse, m.windowPointerMenu(hitWin, msg))
+		}
+		for _, fw := range m.windowManager.Windows() {
+			if fw.Visible() && fw.Modal() {
 				return m, nil
 			}
-			if state := m.searchRowMenuAt(hitWin, mouse); state != nil {
-				return m, m.openContextMenuState(mouse, state)
-			}
-			if state := m.languageToolMenuAt(hitWin, mouse); state != nil {
-				return m, m.openContextMenuState(mouse, state)
-			}
-			if hit, ok := windowTextClipboardHit(hitWin, mouse); ok {
-				return m, m.openContextMenuState(mouse, m.textClipboardMenu(hitWin.Title, hit))
-			}
-			// Right-click on a floating window: do nothing for now.
-			return m, nil
 		}
 	}
 	m.activatePaneAt(mouse.X, mouse.Y)
@@ -664,16 +652,14 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	// the panel's own controls (question write-ins), never to the message rows
 	// painted behind it.
 	if m.sessions.deckRect.Contains(mouse.X, mouse.Y) {
-		if deck := m.activeSessionDeck(); deck != nil {
-			if st := m.paintedSelectionMenu(deck.deckHost, mouse.X-m.sessions.deckRect.X, mouse.Y-m.sessions.deckRect.Y); st != nil {
-				return m, m.openContextMenuState(mouse, st)
-			}
+		var st *ui.ContextMenuState
+		if hit, ok := m.deckTextClipboardHit(mouse); ok {
+			st = m.textClipboardMenu("", hit)
 		}
-	} else if st := m.paintedSelectionMenu(m.rootHost, mouse.X, mouse.Y); st != nil {
+		if deck := m.activeSessionDeck(); deck != nil {
+			st = m.withReaderSelection(st, deck.deckHost, mouse.X-m.sessions.deckRect.X, mouse.Y-m.sessions.deckRect.Y)
+		}
 		return m, m.openContextMenuState(mouse, st)
-	}
-	if hit, ok := m.deckTextClipboardHit(mouse); ok {
-		return m, m.openContextMenuState(mouse, m.textClipboardMenu("", hit))
 	}
 	if screen, ok := m.activePanelTabContent().(*shellterm.Screen); ok {
 		if r, mounted := m.hostFor(screen.ID()).ScreenRect(screen.ID()); mounted && r.Contains(mouse.X, mouse.Y) {
@@ -683,7 +669,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	}
 
 	if st := m.panelRowMenuAt(mouse); st != nil {
-		return m, m.openContextMenuState(mouse, st)
+		return m, m.openContextMenuState(mouse, m.withReaderSelection(st, m.rootHost, mouse.X, mouse.Y))
 	}
 	region := m.classifyShellRegion(mouse.X, mouse.Y, false)
 	var st *ui.ContextMenuState
@@ -712,12 +698,13 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	// Any text control under the pointer (tree filter, launcher search,
 	// activity filter, question-deck write-in) offers the same whole-text
 	// Copy/Cut, so inline inputs never need a bespoke menu builder.
-	if hit, ok := m.textClipboardHitAt(mouse); ok {
+	if hit, ok := m.shellTextClipboardHit(mouse); ok {
 		if st == nil {
 			st = &ui.ContextMenuState{Title: "Text"}
 		}
 		st.Sections = append(st.Sections, m.textClipboardMenuSection(hit))
 	}
+	st = m.withReaderSelection(st, m.rootHost, mouse.X, mouse.Y)
 	open := m.openContextMenuState(mouse, st)
 	if region == regionSidebar && m.activity.view == activityFiles && st != nil && st == m.LastContextMenu {
 		path := m.pathUnderMouse(mouse)

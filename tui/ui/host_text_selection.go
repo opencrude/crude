@@ -17,6 +17,13 @@ type PointerTextSource interface {
 	PointerTextSelectable(localX, localY int) bool
 }
 
+// SelectionCopySource exposes a reader's own selection to shared menus and
+// help. Text controls already expose their selection via TextClipboardTarget.
+type SelectionCopySource interface {
+	HasActiveSelection() bool
+	SelectionForCopy(localX, localY int) string
+}
+
 // hostTextDrag is the Host's one painted-text selection gesture. A plain left
 // press on a PointerTextSource is held back: a release on the same cell replays
 // it as an ordinary click. Moving instead selects painted cells for explicit
@@ -80,6 +87,55 @@ func (h *Host) PointerTextSelectionAt(x, y int) (string, bool) {
 		return "", false
 	}
 	return h.PointerTextSelection()
+}
+
+// SelectionForCopyAt reads the exact pointer owner's selection without
+// focusing the control, moving the caret, or copying to the clipboard.
+func (h *Host) SelectionForCopyAt(x, y int) string {
+	if text, ok := h.PointerTextSelectionAt(x, y); ok {
+		return text
+	}
+	if h == nil {
+		return ""
+	}
+	id := h.resolvePointerTarget(h.HitTest(x, y))
+	if h.FocusScopeModal() && !h.FocusWithinScope(id) {
+		return ""
+	}
+	if source, ok := h.registry[id].(SelectionCopySource); ok && source.HasActiveSelection() {
+		r := h.screen[id]
+		if r.Contains(x, y) {
+			return source.SelectionForCopy(x-r.X, y-r.Y)
+		}
+	}
+	return ""
+}
+
+// HasCopySelection reports whether the focused or captured control has an
+// eligible selection. It does not read or allocate the selected text.
+func (h *Host) HasCopySelection() bool {
+	if h == nil || h.inactive {
+		return false
+	}
+	id := h.focused
+	if h.captured != RootID {
+		id = h.captured
+	}
+	if h.FocusScopeModal() && !h.FocusWithinScope(id) {
+		return false
+	}
+	if d := &h.textDrag; d.target == id && d.selecting {
+		return d.active || d.text != ""
+	}
+	c := h.registry[id]
+	if target := TextClipboardTargetIn(c); target != nil {
+		if target.TextSecret() {
+			return false
+		}
+		c = target
+	}
+	s, ok := c.(interface{ HasActiveSelection() bool })
+	return ok && s.HasActiveSelection()
 }
 
 // HandlePointerTextSelectionKey handles Copy or Esc before a host owner

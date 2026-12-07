@@ -262,6 +262,23 @@ func (document *Document) selected(rowIndex, side, start, end int) bool {
 	return rowIndex >= a.row && rowIndex <= b.row && (rowIndex > a.row || end > a.column) && (rowIndex < b.row || start < b.column)
 }
 
+// HasActiveSelection reports a nonempty range in the review document.
+func (document *Document) HasActiveSelection() bool {
+	return document.selection.active && document.selection.anchor != document.selection.end
+}
+
+// SelectionForCopy uses the review's source range, not its gutters or headers.
+func (document *Document) SelectionForCopy(x, y int) string {
+	if !document.sourceRect(document.selection.side).Contains(x, y) {
+		return ""
+	}
+	row, sticky := document.rowAt(y)
+	if row < 0 || sticky || row >= document.rows.Len() || document.rows.At(row).kind != rowLine {
+		return ""
+	}
+	return document.SelectedText()
+}
+
 // SelectedText is the selected source text, one line per selected row, with
 // gutters, markers and absent alignment rows excluded.
 func (document *Document) SelectedText() string {

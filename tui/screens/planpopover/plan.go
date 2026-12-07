@@ -175,6 +175,17 @@ func (s *Screen) selectedText() string {
 	return strings.TrimRight(rendering.ExtractSelectedText(lines, startLine, startCol, endLine, endCol), " \t\r\n")
 }
 
+// HasActiveSelection reports whether the reader has a selected range.
+func (s *Screen) HasActiveSelection() bool { return s.selection.hasRange() }
+
+// SelectionForCopy returns the selected plan text, never an entire plan.
+func (s *Screen) SelectionForCopy(x, _ int) string {
+	if x >= s.width || !s.HasActiveSelection() {
+		return ""
+	}
+	return s.selectedText()
+}
+
 // CancelPointerCapture drops a drag that lost the pointer without a release.
 func (s *Screen) CancelPointerCapture() {
 	if s.selection.dragging {

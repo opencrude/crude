@@ -683,6 +683,18 @@ func (p *pane) SelectedText() string {
 	}
 	return out.String()
 }
+
+// HasActiveSelection reports a source selection on this comparison side.
+func (p *pane) HasActiveSelection() bool { return p.selected && (p.all || p.start != p.end) }
+
+// SelectionForCopy returns the native source range for the side under the pointer.
+func (p *pane) SelectionForCopy(x, y int) string {
+	if x < p.gutter() || x >= p.gutter()+p.textWidth() || y < 1 || y >= p.Bounds().H-1 {
+		return ""
+	}
+	return p.SelectedText()
+}
+
 func (p *pane) pointer(ctx ui.EventContext) point {
 	row := max(0, min(len(p.owner.rows())-1, p.owner.scroll.Offset()+max(0, ctx.LocalY-1)))
 	x := ctx.LocalX - p.gutter()
