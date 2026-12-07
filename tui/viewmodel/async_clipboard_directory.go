@@ -405,6 +405,10 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 		if result.operationErr != nil {
 			if m.Feedback != nil {
 				m.Feedback.NotifyErrorDetail("Crude could not confirm the clipboard copy. Paste to check it.", result.operationErr.Error())
+				// Replace any previous success in the footer. OSC 52 has no
+				// acknowledgement, so an attempted fallback is not a success.
+				m.Feedback.NotifyInfo("Copy not confirmed. Paste to check.")
+				m.presentImmediateFrame()
 			}
 			return func() tea.Msg {
 				return clipboardTerminalWrite{generation: request.generation, text: request.text}
@@ -412,6 +416,7 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 		}
 		if m.Feedback != nil {
 			m.Feedback.NotifyInfo("Copied to clipboard")
+			m.presentImmediateFrame()
 		}
 	case clipboardAsyncPasteEditor:
 		if !m.ownsClipboardTargetEditor(request.editor) {

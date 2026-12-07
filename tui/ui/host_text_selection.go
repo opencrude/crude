@@ -22,6 +22,7 @@ type PointerTextSource interface {
 type SelectionCopySource interface {
 	HasActiveSelection() bool
 	SelectionForCopy(localX, localY int) string
+	ClearCopySelection()
 }
 
 // hostTextDrag is the Host's one painted-text selection gesture. A plain left
@@ -89,26 +90,45 @@ func (h *Host) PointerTextSelectionAt(x, y int) (string, bool) {
 	return h.PointerTextSelection()
 }
 
-// SelectionForCopyAt reads the exact pointer owner's selection without
-// focusing the control, moving the caret, or copying to the clipboard.
-func (h *Host) SelectionForCopyAt(x, y int) string {
+// SelectionForCopyAt returns the exact pointer owner's text and an action
+// that clears that selection if it still belongs to the same owner. The
+// menu can temporarily take input focus without unmounting the reader.
+func (h *Host) SelectionForCopyAt(x, y int) (string, func() bool) {
 	if text, ok := h.PointerTextSelectionAt(x, y); ok {
-		return text
+		d := h.textDrag
+		return text, func() bool {
+			if h.textDrag != d || h.registry[d.target] != d.owner {
+				return false
+			}
+			h.endTextDrag()
+			return true
+		}
 	}
 	if h == nil {
-		return ""
+		return "", nil
 	}
 	id := h.resolvePointerTarget(h.HitTest(x, y))
 	if h.FocusScopeModal() && !h.FocusWithinScope(id) {
-		return ""
+		return "", nil
 	}
-	if source, ok := h.registry[id].(SelectionCopySource); ok && source.HasActiveSelection() {
+	component := h.registry[id]
+	if source, ok := component.(SelectionCopySource); ok && source.HasActiveSelection() {
 		r := h.screen[id]
 		if r.Contains(x, y) {
-			return source.SelectionForCopy(x-r.X, y-r.Y)
+			if text := source.SelectionForCopy(x-r.X, y-r.Y); text != "" {
+				return text, func() bool {
+					if h.registry[id] != component || !source.HasActiveSelection() ||
+						source.SelectionForCopy(x-r.X, y-r.Y) != text {
+						return false
+					}
+					source.ClearCopySelection()
+					h.MarkComponentPaint(id)
+					return true
+				}
+			}
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // HasCopySelection reports whether the focused or captured control has an

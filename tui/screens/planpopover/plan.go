@@ -178,6 +178,9 @@ func (s *Screen) selectedText() string {
 // HasActiveSelection reports whether the reader has a selected range.
 func (s *Screen) HasActiveSelection() bool { return s.selection.hasRange() }
 
+// ClearCopySelection dismisses the highlight without closing the reader.
+func (s *Screen) ClearCopySelection() { s.selection = textSelection{} }
+
 // SelectionForCopy returns the selected plan text, never an entire plan.
 func (s *Screen) SelectionForCopy(x, _ int) string {
 	if x >= s.width || !s.HasActiveSelection() {
@@ -247,7 +250,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			if !s.selection.hasRange() {
 				return ui.EventResult{}
 			}
-			s.selection = textSelection{}
+			s.ClearCopySelection()
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		case tea.KeyUp:
 			scroll.ScrollBy(-1)

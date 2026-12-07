@@ -267,6 +267,9 @@ func (document *Document) HasActiveSelection() bool {
 	return document.selection.active && document.selection.anchor != document.selection.end
 }
 
+// ClearCopySelection dismisses the highlight without moving the review position.
+func (document *Document) ClearCopySelection() { document.clearSelection() }
+
 // SelectionForCopy uses the review's source range, not its gutters or headers.
 func (document *Document) SelectionForCopy(x, y int) string {
 	if !document.sourceRect(document.selection.side).Contains(x, y) {

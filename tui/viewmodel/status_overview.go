@@ -520,7 +520,17 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 	if update, ok := m.updateFooterSegment(); ok {
 		segments = append(segments, update)
 	}
-	if m.sessions.settings.UI.ContextHelp != "off" && m.hasCopySelection() {
+	// A completed action takes precedence over instructions for doing it.
+	// This also gives a notice first claim on the narrow left rail.
+	selectionHelp := m.sessions.settings.UI.ContextHelp != "off" && m.hasCopySelection()
+	if center := m.ws.Status(); center != nil {
+		if notice, ok := center.LatestTransient(time.Now(), 5*time.Second); ok &&
+			(!selectionHelp || !notice.UpdatedAt.Before(m.LastInteractionTime)) {
+			segments = append(segments, shellfooter.Segment{Text: notice.Summary, Role: ui.ColorMuted, Priority: 0})
+			return segments
+		}
+	}
+	if selectionHelp {
 		const full = "Ctrl+C copy · Right-click menu"
 		insets := m.frameInsets()
 		copyHint := full
@@ -530,11 +540,6 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 		return append(segments,
 			shellfooter.Segment{Text: copyHint, Role: ui.ColorMuted, Priority: 0},
 			shellfooter.Segment{Text: "Esc clear selection", Role: ui.ColorMuted, Priority: 1})
-	}
-	if center := m.ws.Status(); center != nil {
-		if notice, ok := center.LatestTransient(time.Now(), 5*time.Second); ok {
-			segments = append(segments, shellfooter.Segment{Text: notice.Summary, Role: ui.ColorMuted, Priority: 0})
-		}
 	}
 	if len(segments) == 0 {
 		_, _, target := m.activeHeaderContext()

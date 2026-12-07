@@ -205,6 +205,9 @@ selectors. See the [Windows emoji regression](../issues/2026-11-25-windows-emoji
   (`tui/viewmodel/text_clipboard_menu.go`) for popup forms, filters, search
   fields and question-deck write-ins. **Copy selection** copies the range;
   **Copy** (or **Copy all** when a range is selected) copies the value.
+  Opening the menu keeps the selection. Choosing **Copy selection** dismisses
+  the highlight; Ctrl+C keeps it. The bottom-left footer confirms a successful
+  write for both paths. Starting a new selection restores its copy hint.
   **Cut** follows Ctrl+X and uses the owning component's `Handle` so composite
   models stay in sync. The composer keeps separate actions for copying a
   selection and copying or cutting the whole draft, including attachments.

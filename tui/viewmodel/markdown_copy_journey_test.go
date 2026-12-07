@@ -46,6 +46,10 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 			if got := next(); got != copyCode {
 				t.Fatalf("clipboard=%q want %q", got, copyCode)
 			}
+			if app.chat.screen.SelectedText() != copyCode {
+				t.Fatal("keyboard copy changed the selected range")
+			}
+			expectCopyConfirmation(t, app)
 			app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 			if app.chat.screen.HasActiveSelection() || app.composer.input.Value() != "Keep this draft." {
 				t.Fatal("Escape failed to clear just the transcript selection")
@@ -73,22 +77,45 @@ func TestMarkdownFileSelectionCopiesFromPreviewAndSplit(t *testing.T) {
 			app.paintShellFrame()
 			pumpMarkdown(t, app, sink, func() bool { return md.Document().Width != modesWidth })
 		}
-		dragRenderedCode(t, app)
+		point := dragRenderedCode(t, app)
 		if got := md.Preview().SelectedText(); got != copyCode {
 			t.Fatalf("%s selection=%q want %q", mode, got, copyCode)
 		}
-		_, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		if footer := rowText(app, app.height-1); !strings.Contains(footer, "Ctrl+C copy") {
+			t.Fatalf("%s fresh selection did not restore the copy hint: %q", mode, footer)
+		}
+		_, cmd := app.Update(point)
+		runAppCommand(t, app, cmd)
+		if app.LastContextMenu == nil || !md.Preview().HasActiveSelection() {
+			t.Fatalf("%s right-click consumed the range or failed to open the menu", mode)
+		}
+		_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, app, cmd)
 		if got := next(); got != copyCode || app.EditorState.Editor.Modified() {
 			t.Fatalf("%s copied %q or edited the source", mode, got)
 		}
-		app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+		if md.Preview().HasActiveSelection() || app.LastContextMenu != nil || app.activeMarkdown() != md {
+			t.Fatalf("%s menu copy did not clear just the selection and menu", mode)
+		}
+		pumpMarkdown(t, app, sink, func() bool {
+			return strings.Contains(rowText(app, app.height-1), "Copied to clipboard")
+		})
+		expectCopyConfirmation(t, app)
+	}
+}
+
+func expectCopyConfirmation(t *testing.T, app *App) {
+	t.Helper()
+	app.paintShellFrame()
+	footer := strings.TrimLeft(rowText(app, app.height-1), " ")
+	if !strings.HasPrefix(footer, "Copied to clipboard") {
+		t.Fatalf("no copy confirmation at the lower left: %q", footer)
 	}
 }
 
 // A real press on the last character and reverse drag to the first must keep
 // the pressed grapheme, not the character to its left or right.
-func dragRenderedCode(t *testing.T, app *App) {
+func dragRenderedCode(t *testing.T, app *App) tea.MouseClickMsg {
 	t.Helper()
 	app.paintShellFrame()
 	area := ui.Rect{W: app.width, H: app.height}
@@ -120,4 +147,5 @@ func dragRenderedCode(t *testing.T, app *App) {
 	_, cmd = app.Update(tea.MouseReleaseMsg{X: x1, Y: y1, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
 	app.paintShellFrame()
+	return tea.MouseClickMsg{X: x1 + 1, Y: y1, Button: tea.MouseRight}
 }
