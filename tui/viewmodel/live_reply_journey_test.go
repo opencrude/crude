@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -35,18 +34,15 @@ func TestConnectedReplyIsVisibleBeforeWaitFinishes(t *testing.T) {
 func testConnectedReplyBeforeWait(t *testing.T, standard string, wire providersim.Wire) {
 	t.Helper()
 	for _, tt := range []struct {
-		name     string
-		progress bool
-		size     tea.WindowSizeMsg
+		name string
+		size tea.WindowSizeMsg
 	}{
-		{"assistant text, wide", false, tea.WindowSizeMsg{Width: 132, Height: 34}},
-		{"assistant text, narrow", false, tea.WindowSizeMsg{Width: 76, Height: 24}},
-		{"progress reply, wide", true, tea.WindowSizeMsg{Width: 132, Height: 34}},
-		{"progress reply, narrow", true, tea.WindowSizeMsg{Width: 76, Height: 24}},
+		{"wide", tea.WindowSizeMsg{Width: 132, Height: 34}},
+		{"narrow", tea.WindowSizeMsg{Width: 76, Height: 24}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var calls atomic.Int32
-			shell, id := liveReplyShell(t, standard, wire, tt.progress, &calls)
+			shell, id := liveReplyShell(t, standard, wire, &calls)
 			_, sizeCmd := shell.app.Update(tt.size)
 			runAppCommand(t, shell.app, sizeCmd)
 			shell.app.composer.input.SetInput("Please reply, then wait.")
@@ -63,18 +59,11 @@ func testConnectedReplyBeforeWait(t *testing.T, standard string, wire providersi
 	}
 }
 
-func liveReplyShell(t *testing.T, standard string, wire providersim.Wire, progress bool, calls *atomic.Int32) (remoteJourneyShell, string) {
+func liveReplyShell(t *testing.T, standard string, wire providersim.Wire, calls *atomic.Int32) (remoteJourneyShell, string) {
 	t.Helper()
 	server := providersim.New(t)
 	wait := providersim.ToolCall{ID: "wait", Name: "agent_wait", Arguments: `{"timeout_seconds":60}`}
 	reply := providersim.Text(liveReplyText).WithTools(wait)
-	if progress {
-		args, err := json.Marshal(map[string]string{"content": liveReplyText})
-		if err != nil {
-			t.Fatal(err)
-		}
-		reply = providersim.CallTools(providersim.ToolCall{ID: "progress", Name: "reply", Arguments: string(args)}, wait)
-	}
 	server.Respond(func(providersim.Request) providersim.Turn {
 		if calls.Add(1) == 1 {
 			return reply
@@ -103,24 +92,22 @@ func liveReplyWaiting(app *App, id string) bool {
 func liveReplyShown(frame tea.View) bool {
 	// A narrow pane wraps the same reply over several terminal rows.
 	text := strings.Join(strings.Fields(ansi.Strip(frame.RenderContent())), " ")
-	return strings.Count(text, liveReplyText) == 1 && strings.Contains(text, "Waiting for an update") &&
-		!strings.Contains(text, "Running reply")
+	return strings.Count(text, liveReplyText) == 1 && strings.Contains(text, "Waiting for an update")
 }
 
 // TestLiveReplyNativeVisualAcceptance drives the real Bubble Tea program over
 // the connected core. The assertion observes the frame being returned to the
 // program; it does not call View again or enqueue a redraw to make it appear.
 func TestLiveReplyNativeVisualAcceptance(t *testing.T) {
-	scenario := os.Getenv("CRUDE_LIVE_REPLY_VISUAL")
-	if scenario == "" {
+	if os.Getenv("CRUDE_LIVE_REPLY_VISUAL") == "" {
 		t.Skip("drive with the dedicated tuishot terminal")
 	}
 	evidence := os.Getenv("CRUDE_CAPTURE_EVIDENCE")
-	if evidence == "" || scenario != "text" && scenario != "progress" {
-		t.Fatal("set CRUDE_CAPTURE_EVIDENCE and a text or progress scenario")
+	if evidence == "" {
+		t.Fatal("set CRUDE_CAPTURE_EVIDENCE")
 	}
 	var calls atomic.Int32
-	shell, id := liveReplyShell(t, "anthropic", providersim.Messages, scenario == "progress", &calls)
+	shell, id := liveReplyShell(t, "anthropic", providersim.Messages, &calls)
 	app := shell.app
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()

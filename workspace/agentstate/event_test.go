@@ -148,25 +148,6 @@ func TestThinkingBlockFinalizesWhenToolActionStarts(t *testing.T) {
 	}
 }
 
-func TestReplyResultCreatesOneAttributedProgressMessageNotAToolRow(t *testing.T) {
-	state := New("root", nil, nil)
-	identity := conversation.TurnIdentity{Generation: 1, ProviderID: "openai", ModelID: "model"}
-	handle := func(evt Event) {
-		state.ApplyEvent(evt)
-	}
-	handle(Event{Type: "turn_started", Data: identity})
-	handle(Event{Type: "tool_call", Data: map[string]any{"tool_id": "progress-1", "name": "reply"}})
-	handle(Event{Type: "tool_result", Data: map[string]any{
-		"tool_id": "progress-1", "name": "reply", "result": "Checking tests.",
-	}})
-	handle(Event{Type: "done", Data: map[string]any{"content": "", "reason": "completed"}})
-	messages := state.Messages.Messages()
-	if len(messages) != 1 || messages[0].InternalID != "reply:progress-1" || messages[0].Role != conversation.RoleAssistant ||
-		messages[0].Content != "Checking tests." || messages[0].ProviderID != "openai" || messages[0].ModelID != "model" {
-		t.Fatalf("reply communication should be unique and attributed: %+v", messages)
-	}
-}
-
 func TestCancellingAgentIgnoresQueuedNonTerminalEvents(t *testing.T) {
 	state := New("agent", nil, nil)
 	state.SubmitInput("start")

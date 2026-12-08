@@ -14,22 +14,19 @@ func TestDisplayTimingRetainsFirstAppearanceAcrossRecovery(t *testing.T) {
 	run := newRecoveryRunState(provider.PlainInput("Restore the conversation."), nil)
 	run.observeDisplay(turnloop.AgentEvent{Type: "thinking", ResponseMessageID: "response"})
 	run.observeDisplay(turnloop.AgentEvent{Type: "stream_token", ResponseMessageID: "response"})
-	reply := map[string]any{"tool_id": "reused-id", "internal_id": "reply-call", "name": "reply"}
-	run.observeDisplay(turnloop.AgentEvent{Type: "tool_call", Data: reply})
-	if run.displayTimes["reply-call"].Tool != 0 {
-		t.Fatal("the hidden start of a reply was recorded as visible")
-	}
-	run.observeDisplay(turnloop.AgentEvent{Type: "tool_result", Data: reply})
+	search := map[string]any{"tool_id": "reused-id", "internal_id": "search-call", "name": "grep_files"}
+	run.observeDisplay(turnloop.AgentEvent{Type: "tool_call", Data: search})
+	run.observeDisplay(turnloop.AgentEvent{Type: "tool_result", Data: search})
 	run.observeDisplay(turnloop.AgentEvent{Type: "tool_call", Data: map[string]any{
 		"tool_id": "reused-id", "internal_id": "different-call", "name": "read_file",
 	}})
 	first := run.copyDisplayTimes()
 	if first["response"].Text == 0 || first["response"].Thinking == 0 ||
-		first["reply-call"].Tool == 0 || first["different-call"].Tool == 0 {
+		first["search-call"].Tool == 0 || first["different-call"].Tool == 0 {
 		t.Fatalf("missing first appearances: %+v", first)
 	}
 	run.observeDisplay(turnloop.AgentEvent{Type: "stream_token", ResponseMessageID: "response"})
-	run.observeDisplay(turnloop.AgentEvent{Type: "tool_result", Data: reply})
+	run.observeDisplay(turnloop.AgentEvent{Type: "tool_result", Data: search})
 	if !reflect.DeepEqual(first, run.copyDisplayTimes()) {
 		t.Fatal("another token or tool completion moved a visible row")
 	}

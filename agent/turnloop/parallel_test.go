@@ -31,7 +31,7 @@ func TestNativeParallelUsesRealToolChecksAndOrderedResults(t *testing.T) {
 	defer cancel()
 	done := make(chan execResult, 1)
 	go func() {
-		done <- a.executeOneToolCall(ctx, provider.ToolCall{ID: "batch", InternalID: "batch", Type: "function", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: `{"tool_uses":[{"recipient_name":"functions.read_file","parameters":{"path":"a"}},{"recipient_name":"functions.read_file","parameters":{"path":"b"}}]}`}}, func(AgentEvent) {}, nil, new(string))
+		done <- a.executeOneToolCall(ctx, provider.ToolCall{ID: "batch", InternalID: "batch", Type: "function", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: `{"tool_uses":[{"recipient_name":"functions.read_file","parameters":{"path":"a"}},{"recipient_name":"functions.read_file","parameters":{"path":"b"}}]}`}}, func(AgentEvent) {}, nil)
 	}()
 	for range 2 {
 		select {
@@ -58,7 +58,7 @@ func TestNativeParallelUsesRealToolChecksAndOrderedResults(t *testing.T) {
 	}
 	a.FilteredTools = FilterToolsForModel(tools.AgentTools, []string{"read_file"}, nil, "", false, a.Model)
 	a.configureModelTools()
-	r = a.executeOneToolCall(ctx, provider.ToolCall{Type: "function", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: `{"tool_uses":[{"recipient_name":"apply_patch","parameters":{"input":"ignored"}}]}`}}, func(AgentEvent) {}, nil, new(string))
+	r = a.executeOneToolCall(ctx, provider.ToolCall{Type: "function", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: `{"tool_uses":[{"recipient_name":"apply_patch","parameters":{"input":"ignored"}}]}`}}, func(AgentEvent) {}, nil)
 	if !r.toolError || !strings.Contains(r.result.Content, "not available") {
 		t.Fatalf("permission bypass: %s", r.result.Content)
 	}
@@ -70,7 +70,7 @@ func TestNativeParallelReportsChildFailure(t *testing.T) {
 	a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
 		return tools.ToolResult{Content: "Error: missing"}, fmt.Errorf("missing")
 	}
-	r := a.executeOneToolCall(t.Context(), provider.ToolCall{Type: "function", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: `{"tool_uses":[{"recipient_name":"read_file","parameters":{"path":"missing"}}]}`}}, func(AgentEvent) {}, nil, new(string))
+	r := a.executeOneToolCall(t.Context(), provider.ToolCall{Type: "function", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: `{"tool_uses":[{"recipient_name":"read_file","parameters":{"path":"missing"}}]}`}}, func(AgentEvent) {}, nil)
 	if !r.toolError || !strings.Contains(r.result.Content, `"error":true`) {
 		t.Fatal(r)
 	}
@@ -110,7 +110,7 @@ func TestParallelProgressPublishesOrderedPartialResults(t *testing.T) {
 				content, _ := data["content"].(string)
 				updates <- content
 			}
-		}, nil, new(string))
+		}, nil)
 	}()
 	found := false
 	for !found {
@@ -225,7 +225,7 @@ func TestToolCallEventCarriesExactArguments(t *testing.T) {
 				seen, _ = data["args"].(string)
 			}
 		}
-	}, nil, new(string))
+	}, nil)
 	if result.toolError || seen != string(args) {
 		t.Fatalf("execution event shortened the original arguments: %q; result %s", seen, result.result.Content)
 	}

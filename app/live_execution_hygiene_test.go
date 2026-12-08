@@ -83,7 +83,7 @@ func TestLiveExecutionHygieneAutonomy(t *testing.T) {
 	main.Model, main.Policy, main.ThinkingEffort = model, "default", "low"
 	// No manual shell/Git escape: the model must use the harness execution
 	// commands for all janitorial effects and native files for its actual task.
-	main.AllowedTools = []string{"crude_commands", "crude_control", "agent_list", "agent_inspect", "agent_send", "agent_start", "agent_wait", "agent_control", "artifact_read", "read_file", "write_file", "reply", "update_plan", "get_plan"}
+	main.AllowedTools = []string{"crude_commands", "crude_control", "agent_list", "agent_inspect", "agent_send", "agent_start", "agent_wait", "agent_control", "artifact_read", "read_file", "write_file", "update_plan", "get_plan"}
 	main.DeniedTools = nil
 	profile.Categories[session.CategoryDefault] = main
 	reader := main

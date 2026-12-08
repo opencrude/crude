@@ -163,7 +163,7 @@ func SummarizeArgs(tool, argsStr string) string {
 		return ""
 	}
 	switch tool {
-	case "question", "reply":
+	case "question":
 		return "" // these calls have no useful operand in their argument envelope
 	case "remember":
 		return ExtractArg(argsStr, "title")

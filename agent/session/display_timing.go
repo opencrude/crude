@@ -21,7 +21,7 @@ func (s *recoveryRunState) observeDisplay(event turnloop.AgentEvent) {
 	case "tool_call_streaming", "tool_call", "tool_progress", "tool_result":
 		data, _ := event.Data.(map[string]any)
 		name, _ := data["name"].(string)
-		if name == "" || name == "reply" && event.Type != "tool_result" {
+		if name == "" {
 			return
 		}
 		wireID, _ := data["tool_id"].(string)

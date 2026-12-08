@@ -37,7 +37,7 @@ func TestActivityReadStormSurvivesDBRecoveryAndDisclosure(t *testing.T) {
 			break
 		}
 	}
-	event("tool_result", map[string]any{"tool_id": "progress", "name": "reply", "result": "Inspecting the result."})
+	event("stream_token", "Inspecting the result.")
 	live, _ := chatMessagesFromConversation(state.Messages)
 	if len(live) != 3 {
 		t.Fatalf("live message count = %d, want 3", len(live))
@@ -51,12 +51,12 @@ func TestActivityReadStormSurvivesDBRecoveryAndDisclosure(t *testing.T) {
 	wire := []provider.ChatMessage{
 		{Role: "tool", ToolCallID: "read-one", Content: provider.TextContent("package fixture")},
 		{Role: "tool", ToolCallID: "read-two", Content: provider.TextContent("package fixture")},
-		{Role: "tool", ToolCallID: "progress", Content: provider.TextContent("Inspecting the result.")},
+		{Role: "assistant", Content: provider.TextContent("Inspecting the result.")},
 	}
 	metas := []sessiondb.DisplayMeta{
 		{SnapshotVersion: sessiondb.ConversationSnapshotVersion, Snapshots: []conversation.Message{{InternalID: "persisted-read-one", Role: "tool", ToolID: "read-one", ToolName: "read_file", ToolArgs: `path: first.go`, ToolStatus: "success", ToolPreviewPhase: "done", Content: "package fixture", ToolDuration: live[0].ToolDuration}}},
 		{SnapshotVersion: sessiondb.ConversationSnapshotVersion, Snapshots: []conversation.Message{{InternalID: "persisted-read-two", Role: "tool", ToolID: "read-two", ToolName: "read_file", ToolArgs: `path: second.go`, ToolStatus: "success", ToolPreviewPhase: "done", Content: "package fixture", ToolDuration: live[1].ToolDuration}}},
-		{SnapshotVersion: sessiondb.ConversationSnapshotVersion, Snapshots: []conversation.Message{{InternalID: "reply:progress", Role: "assistant", Content: "Inspecting the result."}}},
+		{SnapshotVersion: sessiondb.ConversationSnapshotVersion, Snapshots: []conversation.Message{{InternalID: live[2].InternalID, Role: "assistant", Content: "Inspecting the result."}}},
 	}
 	if _, err := sessiondb.ReplaceMessagesWithMeta(db, "root", wire, []int{1, 1, 1}, metas); err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestActivityReadStormSurvivesDBRecoveryAndDisclosure(t *testing.T) {
 	if click.Action == nil || click.Action.ID != chatprojection.ChatToggleActionID || click.Action.Payload.(chatprojection.ChatTogglePayload).MessageID != rows[0].ID {
 		t.Fatalf("group disclosure click did not target its audit trail: %+v", click.Action)
 	}
-	if rows[0].ID != "activity:persisted-read-one" || !strings.Contains(strings.Join(rows[0].Lines, "\n"), "Read 2 files") || rows[1].ID != "reply:progress" {
+	if rows[0].ID != "activity:persisted-read-one" || !strings.Contains(strings.Join(rows[0].Lines, "\n"), "Read 2 files") || rows[1].ID != live[2].InternalID {
 		t.Fatalf("recovered activity contract: %+v", rows)
 	}
 	liveRenderer.ToggleDisclosure(rows[0].ID)

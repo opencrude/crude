@@ -34,7 +34,7 @@ func NativeMetadata(name string) (ToolMetadata, bool) {
 		metadata.Effect = captypes.EffectRead
 	case "crude_control":
 		metadata.ContextResolved = true
-	case "reply", "question", "update_plan", "remember", "update_memory", "forget_memory", "memory_feedback", "agent_send", "agent_respond", "publish_report", "create_goal", "update_goal":
+	case "question", "update_plan", "remember", "update_memory", "forget_memory", "memory_feedback", "agent_send", "agent_respond", "publish_report", "create_goal", "update_goal":
 		metadata.Effect = captypes.EffectCommunication
 	case "apply_patch", "write_file", "edit_file", "move_file", "copy_file":
 		metadata.Effect = captypes.EffectWrite

@@ -58,7 +58,7 @@ func TestPlanInvestigationHostPermissionNeedsExactHumanAnswer(t *testing.T) {
 							t.Errorf("not an exact investigation request: %+v", data)
 						}
 						responses <- conversation.BlockResponse{RequestID: data["block_id"], Outcome: tc.outcome, Value: tc.value, AttributionKind: tc.actor}
-					}, responses, new(string))
+					}, responses)
 					if asks != 1 || saved != tc.saved || ran != (tc.saved == "allow") {
 						t.Fatalf("asked=%d decision=%q ran=%t, want 1/%q/%t", asks, saved, ran, tc.saved, tc.saved == "allow")
 					}
@@ -92,7 +92,7 @@ func TestPlanInvestigationHostAndCommandSafetyUseSeparateRequests(t *testing.T) 
 		}
 		responses <- conversation.BlockResponse{RequestID: call.InternalID + ":plan-host", Outcome: conversation.BlockAnswered, Value: "allow"}
 		responses <- conversation.BlockResponse{RequestID: call.InternalID, Outcome: conversation.BlockAnswered, Value: "deny"}
-	}, responses, new(string))
+	}, responses)
 	if !slices.Equal(requestIDs, []string{call.InternalID + ":plan-host", call.InternalID}) {
 		t.Fatalf("requests = %v", requestIDs)
 	}

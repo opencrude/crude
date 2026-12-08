@@ -240,20 +240,6 @@ var AgentTools = []ToolDef{
 	{
 		Type: "function",
 		Function: ToolFuncDef{
-			Name:        "reply",
-			Description: "Send a brief, truthful one-line progress update to the user WITHOUT ending the loop. Use at a meaningful phase change, milestone, or blocker, not after every tool call: routine tool calls are already grouped into an expandable activity trail. Explain what the work is for, not just the next tool's name. Do NOT use for full reports or final answers; end with a normal response (no tool calls).",
-			Parameters: json.RawMessage(`{
-				"type":"object",
-				"properties":{
-					"content":{"type":"string","description":"A short one-line status update. NOT for full reports or long text."}
-				},
-				"required":["content"]
-			}`),
-		},
-	},
-	{
-		Type: "function",
-		Function: ToolFuncDef{
 			Name: "question",
 			Description: "Ask the user 1-4 focused questions only when an answer is genuinely required to continue. " +
 				"Supply questions as a real JSON array, not a JSON-encoded string. Each item needs a short header and a clear question. " +

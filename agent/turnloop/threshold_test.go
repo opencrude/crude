@@ -2,6 +2,7 @@ package turnloop
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,7 +40,7 @@ func thresholdMessages(t *testing.T, mutate ...func(*http.Response) error) (*pro
 	}
 	a.ContextCompactionPercent = 3
 	a.MaxOutputTokens = 4096
-	a.FilteredTools = FilterTools(tools.AgentTools, []string{"reply"}, nil, "", false)
+	a.FilteredTools = FilterTools(tools.AgentTools, []string{"read_file"}, nil, "", false)
 	return s, a
 }
 
@@ -121,7 +122,7 @@ func TestThresholdResponsesSettlesMixedRound(t *testing.T) {
 			return providersim.HTTPError(providersim.InvalidRequest).WithFaultMessage("unsupported compaction trigger")
 		case bytes.Contains(r.Raw, []byte("compact_threshold")):
 			n++
-			return providersim.Text("Checking once").WithTools(providersim.ToolCall{ID: "call-one", Name: "reply", Arguments: `{"content":"work in progress"}`}).WithUsage(providersim.Usage{Input: 18123, Output: 34})
+			return providersim.Text("Checking once").WithTools(providersim.ToolCall{ID: "call-one", Name: "read_file", Arguments: `{"path":"notes.md"}`}).WithUsage(providersim.Usage{Input: 18123, Output: 34})
 		case isReadBack(conversationText(r.Conversation)):
 			return providersim.Text(thresholdHandoff)
 		default:
@@ -132,7 +133,10 @@ func TestThresholdResponsesSettlesMixedRound(t *testing.T) {
 	p.SetContextWindow(100000)
 	p.SetExtraBody(map[string]any{"context_management": []any{map[string]any{"type": "compaction", "compact_threshold": 1000}}})
 	a := newTestAgent(t, p, p.Model)
-	a.FilteredTools = FilterTools(tools.AgentTools, []string{"reply"}, nil, "", false)
+	a.FilteredTools = FilterTools(tools.AgentTools, []string{"read_file"}, nil, "", false)
+	a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+		return tools.ToolResult{Content: "work in progress"}, nil
+	}
 	a.ContextCompactionPercent = 5
 	a.MaxOutputTokens = 4096
 	var events []AgentEvent

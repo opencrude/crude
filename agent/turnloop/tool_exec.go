@@ -127,7 +127,7 @@ func validateRequiredParams(toolName string, params map[string]any, defs []tools
 	return ""
 }
 
-func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolCall, emit func(AgentEvent), blockResolveCh <-chan conversation.BlockResponse, lastReply *string, step int) <-chan execResult {
+func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolCall, emit func(AgentEvent), blockResolveCh <-chan conversation.BlockResponse, step int) <-chan execResult {
 	ch := make(chan execResult, len(toolCalls))
 
 	type indexedToolCall struct {
@@ -151,7 +151,7 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 	for _, indexed := range nonBlocking {
 		a.logger.Debug("AGENT", "goroutine_start", "tool", indexed.call.Function.Name, "step", step)
 		go func(indexed indexedToolCall) {
-			result := a.executeOneToolCall(ctx, indexed.call, emit, nil, lastReply)
+			result := a.executeOneToolCall(ctx, indexed.call, emit, nil)
 			result.index = indexed.index
 			send(result)
 		}(indexed)
@@ -169,7 +169,7 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 					continue
 				}
 				a.logger.Debug("AGENT", "blocking_start", "tool", indexed.call.Function.Name, "step", step)
-				result := a.executeOneToolCall(ctx, indexed.call, emit, blockResolveCh, lastReply)
+				result := a.executeOneToolCall(ctx, indexed.call, emit, blockResolveCh)
 				result.index = indexed.index
 				uncertain = result.failure
 				send(result)
@@ -185,7 +185,6 @@ func (a *Agent) executeOneToolCall(
 	tc provider.ToolCall,
 	emit func(AgentEvent),
 	blockResolveCh <-chan conversation.BlockResponse,
-	lastReply *string,
 ) (result execResult) {
 	started := time.Now()
 	defer func() {
@@ -208,7 +207,7 @@ func (a *Agent) executeOneToolCall(
 		return execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: "Turn cancelled before tool execution.", Outcome: toolresult.Outcome{State: toolresult.Cancelled}}, toolError: true}
 	}
 	defer toolRuns.Since(tc.Function.Name, time.Now())
-	return a.executeToolCall(ctx, tc, emit, blockResolveCh, lastReply)
+	return a.executeToolCall(ctx, tc, emit, blockResolveCh)
 }
 
 // publishToolResult is the only completion projection for executed calls.
@@ -217,10 +216,6 @@ func (a *Agent) publishToolResult(tc provider.ToolCall, result execResult, emit 
 	result.id, result.name = tc.ID, tc.Function.Name
 	result.result = tools.SettleResult(tc.Function.Name, result.result, result.toolError)
 	result.result.Outcome.CallID = tc.InternalID
-	if tc.Function.Name == "reply" {
-		// The collector publishes replies from the completed result prefix.
-		return result
-	}
 	data := map[string]any{
 		"internal_id": tc.InternalID, "tool_id": tc.ID, "name": tc.Function.Name,
 		"result": result.result.Content, "outcome": result.result.Outcome,
@@ -246,7 +241,7 @@ func isPotentiallyBlocking(name string) bool {
 		return true
 	case "apply_patch", "write_file", "edit_file", "delete_file", "move_file", "copy_file", "open_plan_investigation":
 		return true
-	case "reply", "publish_report":
+	case "publish_report":
 		return true
 	case "update_plan", "get_plan":
 		return true
@@ -259,7 +254,7 @@ func isPotentiallyBlocking(name string) bool {
 	}
 }
 
-func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit func(AgentEvent), blockResolveCh <-chan conversation.BlockResponse, lastReply *string) execResult {
+func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit func(AgentEvent), blockResolveCh <-chan conversation.BlockResponse) execResult {
 	internalID := tc.InternalID
 	blockID := internalID
 	if blockID == "" {
@@ -325,13 +320,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			"args":        tc.Function.Arguments,
 		}})
 		return execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: errMsg, AgentHint: errHint, Outcome: errOutcome}, toolError: true}
-	}
-
-	if tc.Function.Name == "reply" {
-		content := getStr(params, "content")
-		*lastReply = content
-		a.logger.Debug("AGENT", "goroutine_reply", "content_len", len(content), "tool_id", tc.ID)
-		return execResult{id: tc.ID, params: params, name: tc.Function.Name, result: tools.ToolResult{Content: content}}
 	}
 
 	if tc.Function.Name == "question" && blockResolveCh != nil {
@@ -691,7 +679,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 	var result tools.ToolResult
 	var toolErr error
 	if tc.Function.Name == "multi_tool_use.parallel" {
-		result, toolErr = a.executeParallel(ctx, tc, params, emit, blockResolveCh, lastReply)
+		result, toolErr = a.executeParallel(ctx, tc, params, emit, blockResolveCh)
 	} else if fileCheck && filePath != "" {
 		mu := a.fileMutex(filePath)
 		func() {

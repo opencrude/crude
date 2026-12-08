@@ -255,7 +255,6 @@ var toolPreviewKeys = map[string][]string{
 	"web_search":            {"query"},
 	"web_fetch":             {"url", "offset", "limit"},
 	"arxiv_search":          {"query", "max_results"},
-	"reply":                 {"content"},
 	"update_plan":           {"plan_id", "revision", "objective", "status", "steps"},
 	"get_plan":              {"plan_id"},
 	"async_execute_command": {"command", "handle", "cwd", "timeout_seconds"},

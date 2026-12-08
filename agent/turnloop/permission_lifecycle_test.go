@@ -61,7 +61,7 @@ func TestPermissionEscapeCancellationIsNotDenial(t *testing.T) {
 		if evt.Type == "permission_resolved" {
 			deniedEvent = true
 		}
-	}, blockResponses, new(string))
+	}, blockResponses)
 
 	if toolCalled {
 		t.Fatal("cancelled permission executed the tool")
@@ -96,7 +96,7 @@ func TestExplicitPermissionDenialHasDistinctLifecycleEvent(t *testing.T) {
 			data, _ := evt.Data.(map[string]any)
 			decision, _ = data["decision"].(string)
 		}
-	}, blockResponses, new(string))
+	}, blockResponses)
 
 	if decision != "denied" {
 		t.Fatalf("permission decision = %q, want denied", decision)
@@ -156,7 +156,7 @@ func TestHumanPermissionResponsesAlwaysReleaseExactBlock(t *testing.T) {
 							t.Error("tool settled while approval remained pending")
 						}
 					}
-				}, responses, new(string))
+				}, responses)
 				if completed != 1 {
 					t.Errorf("%s left %d completion events, want exactly one", choice, completed)
 				}
@@ -191,7 +191,7 @@ func TestLiveYoloPolicyAppliesToAlreadyConstructedAgent(t *testing.T) {
 	yolo.Store(true)
 	result := agent.executeOneToolCall(context.Background(), editPermissionCall(), func(evt AgentEvent) {
 		blocking = blocking || evt.Type == "blocking"
-	}, make(chan conversation.BlockResponse, 1), new(string))
+	}, make(chan conversation.BlockResponse, 1))
 
 	if !toolCalled || result.toolError {
 		t.Fatalf("live YOLO did not execute tool: called=%v result=%+v", toolCalled, result)
@@ -268,7 +268,7 @@ func TestLocalScriptUsesConfigurableConfirmationInsteadOfBlindBlock(t *testing.T
 			t.Fatalf("script risk=%q", data["risk"])
 		}
 		responses <- conversation.BlockResponse{RequestID: "internal-command", Outcome: conversation.BlockAnswered, Value: "deny"}
-	}, responses, new(string))
+	}, responses)
 	if !blocked || result.result.Outcome.State != toolresult.Denied || !strings.Contains(result.result.Content, "denied by the user") {
 		t.Fatalf("script confirmation blocked=%v result=%q", blocked, result.result.Content)
 	}
@@ -282,7 +282,7 @@ func TestHardBlockedCommandEmitsPersistentSafetyAlert(t *testing.T) {
 		if event.Type == "safety_alert" {
 			alerted = true
 		}
-	}, nil, new(string))
+	}, nil)
 	if !alerted || !result.toolError || result.result.Outcome.State != toolresult.Denied || !strings.Contains(result.result.Content, "Command blocked") {
 		t.Fatalf("blocked alert=%v result=%#v", alerted, result)
 	}

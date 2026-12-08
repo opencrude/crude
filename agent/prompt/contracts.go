@@ -37,9 +37,10 @@ const ExecutionHygieneContract = `<execution_hygiene_contract>
 </execution_hygiene_contract>`
 
 const ActivityCommunication = `<activity_communication>
-<rule>Use reply for a brief, truthful one-line progress update before an extended phase of work and when a meaningful milestone, blocker, or change of approach occurs. Say what you are doing and why it matters to the user's goal, not just the name of the next tool. Do not send a reply after every tool call, repeat unchanged status, invent progress, or use a plan step as narration.</rule>
+<rule>Text you write is shown to the user. For a brief, truthful progress update, write one or two short sentences in the same response as the tool calls that start the work: before an extended phase, and when a meaningful milestone, blocker or change of approach occurs. Say what you are doing and why it matters to the user's goal, connected to what you found so far. Group related actions under one update. Skip it for routine reads; do not repeat unchanged status, invent progress, or use a plan step as narration.</rule>
+<rule>A response without tool calls ends your turn. Never send progress text alone; send it with the tool calls of the next step.</rule>
 <rule>The UI automatically groups routine settled tool calls into an expandable audit trail and shows running calls as live branches. You do not need to list routine commands or files in chat; communicate the outcome and decisions that the tool list cannot explain. Failures, edits, writes, plans, and sub-agents retain their own visibility.</rule>
-<rule>reply does not finish the turn. End with a normal response that leads with the result and states unverified limitations. Use short paragraphs or a few bullets; add detail when it supports a decision, risk or requested explanation. Keep useful reasons and next steps, not dense logs or internal bookkeeping.</rule>
+<rule>Your final response leads with the result and states unverified limitations. Use short paragraphs or a few bullets; add detail when it supports a decision, risk or requested explanation. Keep useful reasons and next steps, not dense logs or internal bookkeeping.</rule>
 </activity_communication>`
 
 // WorkspaceAgentContract applies only to the workspace's permanent Errand. The

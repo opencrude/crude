@@ -174,7 +174,9 @@ func (a *Agent) Run(
 
 	l.Debug("AGENT", "run_enter", "msgs", len(sessionMessages), "tools", len(allTools), "session_id", sessionID)
 
-	lastReply := ""
+	// shownText records assistant text the user already saw in this run, so
+	// an empty final response does not add a placeholder answer.
+	shownText := false
 	msgs := []provider.ChatMessage{
 		{Role: "system", Content: provider.TextContent(systemPrompt), CacheControl: &provider.CacheControl{Type: "ephemeral"}},
 	}
@@ -264,7 +266,6 @@ func (a *Agent) Run(
 	runtimeInput := runtimeCh
 	continuations := 0
 	finalReportReminders := 0
-	finishChecked := false
 	interruptionRecoveries := 0
 	overflowRecoveries := 0
 	continuationWarningSent := false
@@ -1327,6 +1328,7 @@ steps:
 		}})
 
 		accumulatedText := completion.Content
+		shownText = shownText || strings.TrimSpace(accumulatedText) != ""
 		toolCalls := completion.ToolCalls
 		finishReason := completion.FinishReason
 
@@ -1416,15 +1418,6 @@ steps:
 				continuations = 0
 				continue
 			}
-			if a.BeforeFinish != nil && !finishChecked {
-				finishChecked = true
-				if notices := a.BeforeFinish(); len(notices) > 0 {
-					for _, notice := range notices {
-						appendWire(notice)
-					}
-					continue
-				}
-			}
 			if a.Depth > 0 && !a.reportPublished {
 				if finalReportReminders < maxFinalReportReminders {
 					finalReportReminders++
@@ -1466,7 +1459,7 @@ steps:
 			}
 			if accumulatedText != "" {
 				emit(AgentEvent{Type: "done", Data: map[string]any{"content": accumulatedText, "reason": doneReason}})
-			} else if lastReply != "" {
+			} else if shownText {
 				emit(AgentEvent{Type: "done", Data: map[string]any{"content": "", "reason": doneReason}})
 			} else {
 				emit(AgentEvent{Type: "done", Data: map[string]any{"content": "Done.", "reason": doneReason}})
@@ -1520,24 +1513,6 @@ steps:
 				}
 			}
 		}
-		// Replies follow the provider's result order, but a completed
-		// prefix must be visible even when a later tool is waiting for input.
-		nextVisibleResult := 0
-		publishReadyReplies := func() {
-			for nextVisibleResult < len(results) && receivedResults[nextVisibleResult] {
-				r := results[nextVisibleResult]
-				nextVisibleResult++
-				if r.name != "reply" || r.result.Content == "" {
-					continue
-				}
-				data := map[string]any{"tool_id": r.id, "internal_id": r.result.Outcome.CallID,
-					"name": r.name, "result": r.result.Content, "outcome": r.result.Outcome}
-				if r.toolError {
-					data["error"] = "true"
-				}
-				requestEmit(AgentEvent{Type: "tool_result", Data: data})
-			}
-		}
 		guidanceChanged := false
 		if a.guidance != nil {
 			guidanceChanged, guidanceErr = a.guidance.loadPaths(ctx, guidanceCallPaths(toolCalls))
@@ -1568,7 +1543,6 @@ steps:
 				acceptResult(a.publishToolResult(call, deferred, requestEmit))
 			}
 			checkpointResults()
-			publishReadyReplies()
 		} else {
 			for i := range toolCalls {
 				runIndex = append(runIndex, i)
@@ -1622,7 +1596,7 @@ steps:
 				evidence = append(history, archiveMsgs...)
 			}
 			a.permissionEvidence = newPermissionEvidence(evidence)
-			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh, &lastReply, step)
+			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh, step)
 			for received := 0; received < len(runCalls); {
 				var r execResult
 				select {
@@ -1646,7 +1620,6 @@ steps:
 					// Partial snapshots stay call-ordered and never invent outcomes
 					// for tools that are still running.
 					checkpointResults()
-					publishReadyReplies()
 				}
 			}
 			if a.guidance != nil && ctx.Err() == nil {
@@ -1679,7 +1652,6 @@ steps:
 		// Collection already checkpointed finished siblings. Publish the complete
 		// round together instead of temporarily regressing to its first result.
 		appendWire(resultMessages...)
-		publishReadyReplies()
 		if a.RankActionMemories != nil {
 			completedRounds++
 			lastRound = append([]provider.ChatMessage{assistantMsg}, resultMessages...)

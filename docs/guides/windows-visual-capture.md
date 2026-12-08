@@ -211,9 +211,9 @@ Crude stderr is retained at `%TEMP%\crude-tuishot\crude.log`.
 
 Build `go test -c ./tui/viewmodel` into a temporary executable and select it
 with `-CrudeBin`. Pass `-CrudeArgs '-test.run=^TestLiveReplyNativeVisualAcceptance$ -test.v'`.
-Run once with `CRUDE_LIVE_REPLY_VISUAL=progress` at 132×34 and once with
-`CRUDE_LIVE_REPLY_VISUAL=text` at 76×24. Set a new `CRUDE_CAPTURE_EVIDENCE`
-file for each run. Type `Please reply, then wait.`, press Return, and wait
+Set `CRUDE_LIVE_REPLY_VISUAL=1` and run once at 132×34 and once at 76×24.
+Set a new `CRUDE_CAPTURE_EVIDENCE` file for each run. Type
+`Please reply, then wait.`, press Return, and wait
 for `await:reply-visible-before-wait-end` before sending any further input.
 Check that the reply is visible once and the transcript shows the active
 wait; at the narrow size the reply can wrap. Use `quit:F12` to verify that

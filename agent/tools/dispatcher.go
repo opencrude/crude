@@ -508,12 +508,6 @@ func ExecuteWithJSONOptions(tool string, params map[string]any, exec fileio.Exec
 		}
 		lg.Info("TOOL", "result", "tool", tool, "matches", len(matches), "latency_ms", time.Since(start).Milliseconds())
 
-	case "reply":
-		content := StrArg(params, "content", "")
-		lg.Info("TOOL", "call", "tool", tool, "content_len", len(content))
-		result = ToolResult{Content: content}
-		lg.Info("TOOL", "result", "tool", tool, "content_len", len(content), "latency_ms", time.Since(start).Milliseconds())
-
 	default:
 		lg.Error("TOOL", "unknown_tool", "tool", tool)
 		result = ToolResult{Content: "Error: unknown tool: " + tool}

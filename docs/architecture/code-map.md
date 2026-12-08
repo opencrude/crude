@@ -289,7 +289,7 @@ Do not drop a `go.mod` replace without reading the owning reference.
 | `guidance_compile.go` | Oversized-guidance compiler/verifier requests and compiled projection |
 | `memory.go` | Memory extraction/consolidation instructions and prompt data envelopes |
 | `permission.go` | No-tools permission-review policy and narrowing overlay |
-| `runtime.go` | Turn context, continuity, plan (including drift/reconcile notices), memory recall, diagnostics, delegation, and wake projections |
+| `runtime.go` | Turn context, continuity, plan (including drift notices), memory recall, diagnostics, delegation, and wake projections |
 
 ## Data locations
 

@@ -93,7 +93,7 @@ func TestMCPFormThroughToolQuestionLane(t *testing.T) {
 					resp.AttributionKind = mode
 				}
 				ch <- resp
-			}, ch, new(string))
+			}, ch)
 			if mode == "excluded" || mode == "no-lane" {
 				if asked != 0 || !result.toolError {
 					t.Fatalf("noninteractive call: prompts=%d result=%+v", asked, result)

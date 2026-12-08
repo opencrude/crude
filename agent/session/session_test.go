@@ -118,7 +118,10 @@ func TestCanonicalToolSnapshotCarriesLiveLifecycleAndSubPaneLink(t *testing.T) {
 	}
 }
 
-func TestReplyToolResultBecomesDurableProgressBoundary(t *testing.T) {
+// Sessions recorded before the reply tool was retired reopen its progress as
+// assistant text. A failed call, such as a model calling the retired tool
+// now, stays an ordinary failed tool row in live and reopened views alike.
+func TestRecordedReplyResultReopensAsAssistantText(t *testing.T) {
 	call := provider.ToolCall{ID: "progress-1", Type: "function", Function: provider.FunctionCall{Name: "reply", Arguments: `{"content":"Checking tests."}`}}
 	wire := []provider.ChatMessage{
 		provider.NewTextMessage("user", "fix the issue"),
@@ -137,11 +140,12 @@ func TestReplyToolResultBecomesDurableProgressBoundary(t *testing.T) {
 	}
 	failed := clean[2]
 	failed.ToolError = true
+	failed.Content = provider.TextContent("Error: unknown tool: reply")
 	meta = tracker.get(call.ID)
 	meta.ToolStatus = "error"
 	meta = canonicalizeDisplayMeta(failed, meta, call.Function.Arguments, 2, time.Unix(10, 0))
-	if len(meta.Snapshots) != 1 || meta.Snapshots[0].Role != "error" || meta.Snapshots[0].InternalID != "reply:progress-1" {
-		t.Fatalf("failed reply incorrectly shown as progress: %+v", meta.Snapshots)
+	if len(meta.Snapshots) != 1 || meta.Snapshots[0].Role != "tool" || meta.Snapshots[0].ToolStatus != "error" {
+		t.Fatalf("a failed reply call is not an ordinary failed tool row: %+v", meta.Snapshots)
 	}
 }
 
