@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/insight"
+	"crude/types/setting"
 	"crude/workspace/fileio"
 )
 
@@ -192,10 +192,21 @@ func TestLostFileEventsAreReconciledFromTheFiles(t *testing.T) {
 // Metadata comparison of a prior inventory cannot discover a new path.
 // Recovery must list the folder even if there is no later create event.
 func TestWatchRecoveryDiscoversFilesCreatedDuringGap(t *testing.T) {
-	lspclienttest.UseFixturePack(t)
 	m, _, root := probeManager(t)
-	first, added := filepath.Join(root, "first.py"), filepath.Join(root, "added.py")
-	createFile(t, first, "x = 1\n")
+	// Assembly requires a resolvable executable. The fixture runtime supplies
+	// the client, so the test binary is enough; no installed server is needed.
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := m.Settings()
+	settings.Languages["watch-fixture"] = setting.LSPLanguage{
+		Enabled: true, LanguageID: "watch-fixture", Extensions: []string{".watchfixture"}, Command: executable,
+	}
+	m.SetSettings(settings)
+
+	first, added := filepath.Join(root, "first.watchfixture"), filepath.Join(root, "added.watchfixture")
+	createFile(t, first, "first\n")
 	m.SetProjectWatchReliable(true)
 	m.RefreshAssembly()
 	listed := func(path string) bool {
@@ -203,9 +214,21 @@ func TestWatchRecoveryDiscoversFilesCreatedDuringGap(t *testing.T) {
 		defer m.mu.Unlock()
 		return m.inventory != nil && m.inventory.owners[path] != ""
 	}
-	awaitLSP(t, func() bool { return listed(first) })
+	awaitLSP(t, func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		_, stamped := m.stamps[first]
+		return stamped && m.inventory != nil && m.inventory.owners[first] != ""
+	})
+	// The watcher missed a deletion before it reported the gap. A stamp
+	// comparison finds it, and the listing must refresh after that worker exits.
+	if err := os.Remove(first); err != nil {
+		t.Fatal(err)
+	}
 	m.ProjectWatchGap()
-	createFile(t, added, "y = 2\n")
+	awaitLSP(t, func() bool { return !listed(first) })
+
+	createFile(t, added, "added\n")
 	m.SetProjectWatchReliable(true)
 	awaitLSP(t, func() bool { return listed(added) })
 }
