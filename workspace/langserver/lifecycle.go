@@ -394,7 +394,7 @@ func (m *Manager) reconcile() bool {
 			case <-event.ready:
 			}
 		}
-		m.notifyWatchedFiles(event.ctx, []lspclient.WatchedFile{{Path: event.path, Type: event.kind}}, false, event.invalidated)
+		m.notifyWatchedFiles(event.ctx, []lspclient.WatchedFile{{Path: event.path, Type: event.kind}}, watchDelivery{invalidated: event.invalidated})
 		return true
 	}
 	m.mu.Lock()
@@ -1522,17 +1522,23 @@ func (m *Manager) clientForFile(path string) lspclient.Client {
 // Watchers report disk events, never read contents or take ownership of editor
 // overlays. Include manifests/configuration, not just known source extensions.
 func (m *Manager) NotifyWatchedFilesChanged(ctx context.Context, path string, changeType int) {
-	m.notifyWatchedFiles(ctx, []lspclient.WatchedFile{{Path: path, Type: changeType}}, true, false)
+	m.notifyWatchedFiles(ctx, []lspclient.WatchedFile{{Path: path, Type: changeType}}, watchDelivery{deferReview: true})
 }
 
 // NotifyWatchedFiles notifies servers of disk events in their order. Each
 // server receives one notification for the whole batch, so a branch switch or
 // an agent's edit of thousands of files makes it rebuild its view once.
 func (m *Manager) NotifyWatchedFiles(ctx context.Context, files []lspclient.WatchedFile) {
-	m.notifyWatchedFiles(ctx, files, true, false)
+	m.notifyWatchedFiles(ctx, files, watchDelivery{deferReview: true})
 }
 
-func (m *Manager) notifyWatchedFiles(ctx context.Context, files []lspclient.WatchedFile, deferReview, invalidated bool) {
+type watchDelivery struct {
+	deferReview bool
+	invalidated bool
+	reconciled  bool
+}
+
+func (m *Manager) notifyWatchedFiles(ctx context.Context, files []lspclient.WatchedFile, delivery watchDelivery) {
 	type batch struct {
 		client         lspclient.Client
 		files          []lspclient.WatchedFile
@@ -1542,7 +1548,7 @@ func (m *Manager) notifyWatchedFiles(ctx context.Context, files []lspclient.Watc
 	var batches []*batch
 	byClient := make(map[lspclient.Client]*batch)
 	var pulls []*workspacePullState
-	if !invalidated {
+	if !delivery.invalidated {
 		m.retireShownUsers(files)
 	}
 	for _, file := range files {
@@ -1556,7 +1562,7 @@ func (m *Manager) notifyWatchedFiles(ctx context.Context, files []lspclient.Watc
 		if m.editStages.ownsEvent(ctx, path, changeType) {
 			continue
 		}
-		if deferReview && m.reviewWatch.deferEvent(ctx, path, changeType, func() {
+		if delivery.deferReview && m.reviewWatch.deferEvent(ctx, path, changeType, func() {
 			m.invalidateAssemblyForWatch(ctx, path, changeType)
 			m.invalidateWatchedContext(ctx, path)
 		}) {
@@ -1564,7 +1570,7 @@ func (m *Manager) notifyWatchedFiles(ctx context.Context, files []lspclient.Watc
 		}
 		// Exact reviewed atomic replacements defer their events until the owned
 		// transaction settles. Do not scan its transient remove/create topology.
-		m.invalidateAssemblyForWatch(ctx, path, changeType)
+		m.invalidateAssemblyForObservation(ctx, path, changeType, delivery.reconciled)
 		stamp, observed := m.observeWatchedStamp(path, changeType)
 		m.mu.Lock()
 		// A watch generation can be cancelled while this callback waits for the
@@ -1584,7 +1590,7 @@ func (m *Manager) notifyWatchedFiles(ctx context.Context, files []lspclient.Watc
 			}
 			m.stamps[path] = stamp
 		}
-		clients := m.watchedClientsLocked(path, !invalidated, true)
+		clients := m.watchedClientsLocked(path, !delivery.invalidated, true)
 		var writer lspclient.Client
 		if doc := m.documents[path]; doc != nil && doc.editor && changeType == lspFileChanged {
 			if state := m.states[doc.key]; state != nil {

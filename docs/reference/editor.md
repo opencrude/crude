@@ -2379,6 +2379,11 @@ coverage and replaces project producers. A directory that disappears during
 admission cannot permanently silence diagnostics. Shutdown cancels retries and
 joins the observer. Lost or replaced roots remain fenced.
 
+After a gap on a still-observed root, Crude compares tracked files with their
+last known stamps and lists the project again when the watcher recovers.
+Topology changes found by the comparison queue a discovery refresh for the
+current root and settings. The refresh survives the comparison worker's exit.
+
 Coverage is shown where the user looks for problems. Server rows show their
 current state and declared scope as a capability, not proof of a complete
 project check. **Project Languages** lists every language found, with the

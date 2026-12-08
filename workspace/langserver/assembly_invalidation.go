@@ -22,6 +22,10 @@ const (
 // contents do not change name-based detection, but topology and ignore rules do.
 // No filesystem operations run on the caller or under the manager lock.
 func (m *Manager) invalidateAssemblyForWatch(ctx context.Context, path string, changeType int) {
+	m.invalidateAssemblyForObservation(ctx, path, changeType, false)
+}
+
+func (m *Manager) invalidateAssemblyForObservation(ctx context.Context, path string, changeType int, reconciled bool) {
 	name := filepath.Base(path)
 	if runtime.GOOS == "windows" {
 		name = strings.ToLower(name)
@@ -42,6 +46,12 @@ func (m *Manager) invalidateAssemblyForWatch(ctx context.Context, path string, c
 	}
 	m.invalidateAssemblyDiscoveryLocked()
 	if !m.projectWatchUnreliable {
+		if reconciled {
+			// The observation was accepted under the lock. The comparison worker
+			// exits before the debounce fires. The manager now owns this refresh
+			// and fences it by root, settings, and invalidation generation.
+			ctx = context.Background()
+		}
 		m.scheduleAssemblyInvalidationLocked(ctx)
 	}
 }
