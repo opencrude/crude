@@ -507,6 +507,23 @@ func diagnosticVisualReader(v *controlVisualModel, id ui.OverlayID, frame tea.Vi
 	return area, rect, pixels.String(), nil
 }
 
+// diagnosticFactsChange names the batch that replaced the observed one, so a
+// failure shows which publication changed the facts.
+func diagnosticFactsChange(got, want insight.Diagnostics) string {
+	if reflect.DeepEqual(got, want) {
+		return "facts unchanged"
+	}
+	describe := func(f insight.Diagnostics) string {
+		version := "none"
+		if f.ReportedVersion != nil {
+			version = fmt.Sprint(*f.ReportedVersion)
+		}
+		return fmt.Sprintf("{batch=%s version=%s wire=%d count=%d context=%s/%d producer=%s}", f.ID, version, f.WireVersion,
+			len(f.Diagnostics), f.Boundary.Context.ID, f.Boundary.Context.Generation, f.Boundary.Producer.InstanceID)
+	}
+	return "facts=" + describe(got) + " want=" + describe(want)
+}
+
 func diagnosticVisualLetters(text string) string {
 	return strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
@@ -536,8 +553,9 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 			v.composer.input.Value() != diagnosticVisualDraft || len(v.EditorState.Tabs) != 1 ||
 			!reflect.DeepEqual(ed.DiagnosticFacts(), m.facts) ||
 			!reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings) {
-			return fmt.Errorf("read-only source/caret/draft/fact/settings changed: source=%+v caret=%d:%d state=%+v text=%q draft=%q",
-				current, line, col, ds, ed.Value(), v.composer.input.Value())
+			return fmt.Errorf("read-only source/caret/draft/fact/settings changed: source=%+v caret=%d:%d state=%+v text=%q draft=%q %s settingsChanged=%t",
+				current, line, col, ds, ed.Value(), v.composer.input.Value(), diagnosticFactsChange(ed.DiagnosticFacts(), m.facts),
+				!reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings))
 		}
 		frame := v.View()
 		paint = ansi.Strip(frame.RenderContent())
