@@ -302,8 +302,13 @@ func TestCompactionUsesFullRemainingGenerationCapacityWithReasoning(t *testing.T
 	}
 }
 
+// The stages of one compaction start together once the first request shows
+// output, before its usage arrives, so which request comes after the
+// provider's count depends on scheduling (the race build showed two before
+// it). A request planned after the count is the contract: two requests of one
+// extraction, one after the other.
 func TestCompactionUsesReportedInputToLeaveRoomForReasoning(t *testing.T) {
-	var measuredInputs []int
+	var estimates []int
 	var outputs []int
 	server := providersim.New(t)
 	var observations sync.Mutex
@@ -312,23 +317,31 @@ func TestCompactionUsesReportedInputToLeaveRoomForReasoning(t *testing.T) {
 		defer observations.Unlock()
 		body := canonicalChatRequest(t, r)
 		estimated := estimateCanonicalRequest(body.Messages, allToolDefs(), body.Model)
-		measured := estimated * 2
-		measuredInputs = append(measuredInputs, estimated)
+		estimates = append(estimates, estimated)
 		outputs = append(outputs, max(body.MaxTokens, body.MaxCompletionTokens))
-		return providersim.Text("- evidence preserved").WithUsage(providersim.Usage{Input: measured, Output: 5})
+		return providersim.Text("- evidence preserved").WithUsage(providersim.Usage{Input: estimated * 2, Output: 5})
 	})
 	connection := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
 	connection.Model = "measured-extraction-capacity"
 	connection.SetContextWindow(128_000)
 	agent := newTestAgent(t, connection, connection.Model)
 	agent.MaxOutputTokens = 128_000
-	if _, err := agent.Compact(context.Background(), compactionTestHistory(provider.NewTextMessage("user", "preserve request")), "system", nil); err != nil {
-		t.Fatal(err)
+	extractor := compactionExtractor{
+		agent: agent, ctx: context.Background(), emit: func(AgentEvent) {},
+		stage: compactionStagesForTest[0], role: "root", system: provider.NewTextMessage("system", "system"),
+		common: provider.NewTextMessage("user", "preserve request"),
+		limits: agent.extractionLimits(), outputBudget: 2_000,
 	}
-	if len(outputs) != len(compactionStagesForTest) || outputs[1] >= outputs[0] {
-		t.Fatalf("provider-measured input did not reduce next response allowance: estimates=%v allowances=%v", measuredInputs, outputs)
+	source := []provider.ChatMessage{provider.NewTextMessage("user", strings.Repeat("measured evidence ", 2_000))}
+	for range 2 {
+		if _, err := extractor.request(source, "extract"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	want := 128_000 - 2*measuredInputs[1] - contextSafetyReserve(128_000)
+	if len(outputs) != 2 || outputs[1] >= outputs[0] {
+		t.Fatalf("provider-measured input did not reduce next response allowance: estimates=%v allowances=%v", estimates, outputs)
+	}
+	want := 128_000 - 2*estimates[1] - contextSafetyReserve(128_000)
 	if outputs[1] != want {
 		t.Fatalf("calibrated response allowance=%d want=%d", outputs[1], want)
 	}
