@@ -1361,6 +1361,9 @@ indentation replace it with one request for the newest source and caret. Arrow
 keys and snippet-field Tab refresh the argument position without changing source.
 One shell-local intent waits for the exact typed source and caret to be acknowledged,
 then uses the same server/request/context boundary as explicit inspection.
+A character typed before the file's server publishes its capabilities waits in
+that same intent. When they arrive, it requests parameter information only if
+that server advertises the character; otherwise it is discarded without a query.
 The request carries the standard trigger kind, actual trigger character and
 retrigger flag. An active retrigger preserves the exact bounded server result,
 including original parameter offsets and markup, instead of reconstructing it
