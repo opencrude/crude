@@ -60,7 +60,7 @@ func bundled(id syntaxdata.LanguageID) (grammar, error) {
 		queryNames = []string{"python"}
 	case JavaScript:
 		g.language = ts.NewLanguage(tsjs.Language())
-		g.identity.Grammar = "tree-sitter-javascript@v0.23.1"
+		g.identity.Grammar = "tree-sitter-javascript@v0.25.0"
 		queryNames = []string{"javascript"}
 	case TypeScript, TSX:
 		if id == TSX {

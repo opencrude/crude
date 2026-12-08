@@ -320,9 +320,9 @@ func (c *semanticLSPClient) OpenFile(_ context.Context, _, _, _ string, boundary
 func (c *semanticLSPClient) UpdateFile(ctx context.Context, path, text string, boundary insight.Boundary) (int, error) {
 	return c.OpenFile(ctx, path, "", text, boundary)
 }
-func (*semanticLSPClient) CloseFile(context.Context, string)                      {}
-func (*semanticLSPClient) NotifySave(context.Context, string, string, int, bool)  {}
-func (*semanticLSPClient) NotifyWatchedFilesChanged(context.Context, string, int) {}
+func (*semanticLSPClient) CloseFile(context.Context, string)                                  {}
+func (*semanticLSPClient) NotifySave(context.Context, string, string, int, bool) error        { return nil }
+func (*semanticLSPClient) NotifyWatchedFilesChanged(context.Context, []lspclient.WatchedFile) {}
 func (c *semanticLSPClient) AwaitDiagnostics(context.Context, string) (insight.DiagnosticPublication, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

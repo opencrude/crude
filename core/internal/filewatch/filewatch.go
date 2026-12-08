@@ -41,11 +41,25 @@ type Watch struct {
 	once                    sync.Once
 }
 
+// Change is one ordered project file event. Kind is the LSP change type:
+// 1 created, 2 changed, 3 deleted.
+type Change struct {
+	Path string
+	Kind int
+}
+
 // Feed separates shell publication from ordered project notifications.
 // Coverage is required. Scoped observation also requires Publish.
 type Feed struct {
-	Publish  func(coreprotocol.FileChange)
-	Notify   func(context.Context, string, int)
+	Publish func(coreprotocol.FileChange)
+	// Notify receives every event already queued for one watch generation
+	// at once, in order. Nothing waits for more events: a burst arrives in
+	// a few large batches because the queue fills while Notify works. Notify
+	// stops at the first event after its context ends.
+	Notify func(context.Context, []Change)
+	// Observe records the source-version change before ordered delivery.
+	// It must only invalidate retained evidence; it does not read or send files.
+	Observe  func(context.Context, string) [2]string
 	Coverage func(Coverage)
 }
 
@@ -98,17 +112,37 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 	queue := make(chan queuedNotification, queueSize)
 	go func() {
 		defer close(w.notifyDone)
+		var held *queuedNotification
 		for {
-			select {
-			case <-ctx.Done():
-				return
-			case item := <-queue:
-				if ctx.Err() != nil {
+			var first queuedNotification
+			if held != nil {
+				first, held = *held, nil
+			} else {
+				select {
+				case <-ctx.Done():
 					return
+				case first = <-queue:
 				}
-				if notify != nil {
-					notify(item.ctx, item.path, item.kind)
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			batch := []Change{{first.path, first.kind}}
+		drain:
+			for len(batch) < queueSize {
+				select {
+				case item := <-queue:
+					if item.ctx != first.ctx {
+						held = &item
+						break drain
+					}
+					batch = append(batch, Change{item.path, item.kind})
+				default:
+					break drain
 				}
+			}
+			if notify != nil {
+				notify(first.ctx, batch)
 			}
 		}
 	}()
@@ -399,6 +433,7 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 					}
 				}
 				// Directory metadata changes do not modify every source below it.
+				var retired [2]string
 				if admittedOnce && !rootLost && !git && notify != nil && (!dirs[key] || event.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename) != 0) {
 					kind := 2
 					if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
@@ -407,6 +442,12 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 						kind = 1
 					}
 					for _, item := range append([]watchNotification{{path, kind}}, existing...) {
+						if f.Observe != nil {
+							ids := f.Observe(generation, item.path)
+							if item.path == path {
+								retired = ids
+							}
+						}
 						select {
 						case queue <- queuedNotification{item, generation}:
 							continue
@@ -418,7 +459,8 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 					}
 				}
 				if admittedOnce && ctx.Err() == nil && publish != nil {
-					publish(coreprotocol.FileChange{Path: path, Removed: event.Op&(fsnotify.Remove|fsnotify.Rename) != 0, Git: git})
+					publish(coreprotocol.FileChange{Path: path, Removed: event.Op&(fsnotify.Remove|fsnotify.Rename) != 0, Git: git,
+						RetiredDiagnosticIDs: retired})
 				}
 			case watchErr, ok := <-watchErrors:
 				if ctx.Err() == nil {

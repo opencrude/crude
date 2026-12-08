@@ -105,10 +105,16 @@ Only explicit grammar/scanner modules are linked:
 |---|---|
 | Go | tree-sitter-go v0.25.0 |
 | Python | tree-sitter-python v0.25.0 |
-| JavaScript/JSX | tree-sitter-javascript v0.23.1 |
+| JavaScript/JSX | tree-sitter-javascript v0.25.0 |
 | TypeScript/TSX | tree-sitter-typescript commit 75b3874edb2dc714fb1fd77a32013d0f8699989f |
 
 Highlight query data in `insight/syntax/queries/` derives from those MIT sources.
+The grammars follow upstream like the other pins (see [keep the pins
+current](code-intelligence-catalog.md#keep-the-pins-current)):
+`TestGrammarsAreCurrent` fails when a grammar module has a release more than
+14 days newer than the one in `go.mod`. Then update the module, compare the
+upstream `queries/highlights.scm` with the query here and the grammar identity
+in `registry.go`.
 TypeScript/TSX compose the JavaScript and TypeScript queries. The Go generic
 identifier pattern precedes specific function patterns so later-pattern
 precedence does not erase function roles. Nested captures override enclosing

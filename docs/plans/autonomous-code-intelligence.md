@@ -23,6 +23,16 @@ completed plan item.
   Problems, agents and controls consume the same source-qualified results.
 - Let servers analyze their own projects. Crude's responsive closed-file check is
   the fallback, not a second competing project index or a server restart cycle.
+- Every retained result carries one freshness (current, unverified, rechecking,
+  out of date) decided by the language-server manager. Counts, issues and agents
+  never treat an out-of-date result as a current problem; Refresh rechecks
+  without restarting working servers. See [editor](../reference/editor.md#freshness-pacing-and-delivery).
+- A lurking error must show whether or not anyone opens its file. The
+  closed-file check takes changed files first, then the closed files that use
+  them; a disk change is a save for servers that check on save. A result whose
+  only errors are the server's catalog `setup_codes` in a file never seen clean
+  or changed is **setup**, listed but not counted, and agents fix its
+  configuration, not the code.
 - Rank optional setup and background starts from bounded evidence about the
   attached workspace and each resolved project root. Open files and explicit
   actions keep foreground priority. Neither repository size nor a guessed

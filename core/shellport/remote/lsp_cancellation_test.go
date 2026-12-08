@@ -66,7 +66,7 @@ func (p *cancelledPortProvider) UpdateFile(_ context.Context, _, _ string, bound
 	return p.sync(boundary)
 }
 func (p *cancelledPortProvider) CloseFile(context.Context, string) {}
-func (p *cancelledPortProvider) NotifyWatchedFilesChanged(context.Context, string, int) {
+func (p *cancelledPortProvider) NotifyWatchedFilesChanged(context.Context, []lspclient.WatchedFile) {
 }
 func (p *cancelledPortProvider) RequestDocumentSymbols(context.Context, string) []insight.LSPSymbol {
 	return nil

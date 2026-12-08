@@ -95,7 +95,7 @@ func TestFallbackCrudeCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !vendoredPath.MatchString(filepath.ToSlash(rel)) {
+			if !vendoredPath(filepath.ToSlash(rel)) {
 				want++
 			}
 		}

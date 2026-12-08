@@ -7,7 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/types/insight"
 	"crude/workspace"
@@ -52,14 +51,15 @@ func (m *App) applyLSPDiagnostics(path string, facts insight.Diagnostics) {
 	if m.lsp.facts == nil {
 		m.lsp.facts = make(map[string]insight.Diagnostics)
 	}
-	old, next := listedDiagnostics(m.lsp.facts[path]), listedDiagnostics(facts)
-	m.problems.errors += next.Errors - old.Errors
-	m.problems.warnings += next.Warnings - old.Warnings
 	if facts.ID == "" {
 		delete(m.lsp.facts, path)
 	} else {
 		m.lsp.facts[path] = insight.CloneDiagnostics(facts)
 	}
+	if !m.lsp.retiredBatch(path, facts.ID) {
+		delete(m.lsp.retired, path)
+	}
+	m.problems.changed(path)
 	m.projectTreeDiagnostic(path, facts)
 	install := func(ed *editor.Editor) {
 		ed.SetDiagnosticsVisible(m.ws.LSPMgr() == nil || m.ws.LSPMgr().ShowDiagnosticsInEditor())
@@ -76,26 +76,39 @@ func (m *App) applyLSPDiagnostics(path string, facts insight.Diagnostics) {
 	}
 }
 
-// Each shell consumes its own versioned replica; no callback or shared drain.
+// Each shell reads its own cursor of the workspace's diagnostic log; reading
+// never drains it for another shell.
 func (m *App) wireLSPDiagnostics() {
-	m.lsp.diagnostics = shellport.LSPDiagnosticConsumer{}
+	m.lsp.cursor = insight.DiagnosticCursor{}
 	m.lsp.facts = nil
+	m.lsp.retired = nil
 	m.problems.errors, m.problems.warnings = 0, 0
+	m.problems.reset()
 	m.lsp.treeProjection = nil
 }
 
+// drainLSPDiagnostics applies the files whose results changed after this
+// shell's cursor. An unchanged log costs one cursor comparison; a change
+// costs only the changed files, and Problems updates them on this frame.
 func (m *App) drainLSPDiagnostics() {
 	if m.ws.LSPMgr() == nil {
 		return
 	}
-	// The cheap clock is checked before asking for a detached complete snapshot.
-	generation, version := m.ws.LSPMgr().DiagnosticCursor()
-	if m.lsp.diagnostics.NeedsSnapshot(generation, version) {
-		snapshot := m.ws.LSPMgr().DiagnosticSnapshot()
-		for path, facts := range m.lsp.diagnostics.Consume(snapshot) {
-			m.applyLSPDiagnostics(path, facts)
+	changes := m.ws.LSPMgr().DiagnosticChanges(m.lsp.cursor)
+	if changes.Reset {
+		for path := range m.lsp.facts {
+			if _, kept := changes.Changed[path]; !kept {
+				m.applyLSPDiagnostics(path, insight.Diagnostics{})
+			}
 		}
 	}
+	for path, facts := range changes.Changed {
+		m.applyLSPDiagnostics(path, facts)
+	}
+	for _, path := range changes.Removed {
+		m.applyLSPDiagnostics(path, insight.Diagnostics{})
+	}
+	m.lsp.cursor = changes.Cursor
 	showTree := m.ws.LSPMgr().ShowDiagnosticsInTree()
 	if showTree != m.lsp.treeVisible {
 		m.lsp.treeVisible = showTree
@@ -113,6 +126,7 @@ func (m *App) drainLSPDiagnostics() {
 			m.projectTreeDiagnostic(tab.Editor.FilePath(), m.lsp.facts[tab.Editor.FilePath()])
 		}
 	}
+	m.syncProblemsPanel()
 }
 
 func (m *App) syncFileTreeDiagnosticsFromLSP() {
@@ -163,8 +177,8 @@ func (m *App) startLSPForWorkspace() {
 	}
 }
 
-// refreshLSP restarts every language server as the user's explicit re-check.
-// It is the one owner of "Restart language servers" and Problems Refresh.
+// refreshLSP restarts every language server. It is the one owner of
+// "Restart language servers"; Problems Refresh rechecks without a restart.
 func (m *App) refreshLSP() {
 	m.closeSignatureHelp()
 	if m.lsp.requestCancel != nil {
@@ -179,7 +193,7 @@ func (m *App) refreshLSP() {
 	if m.ws.RootPath() != "" {
 		wsDir = m.ws.RootPath()
 	}
-	m.ws.LSPMgr().Refresh(wsDir)
+	m.ws.LSPMgr().RestartAll(wsDir)
 	m.drainLSPDiagnostics()
 	m.syncFileTreeDiagnosticsFromLSP()
 }

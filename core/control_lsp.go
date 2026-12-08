@@ -10,8 +10,9 @@ import (
 )
 
 type controlLSPRestartResult struct {
-	Server           string `json:"server"`
-	RestartRequested bool   `json:"restart_requested"`
+	Server           string `json:"server,omitempty"`
+	RestartRequested bool   `json:"restart_requested,omitempty"`
+	RecheckRequested bool   `json:"recheck_requested,omitempty"`
 	Next             string `json:"next"`
 }
 
@@ -25,7 +26,8 @@ func (a *actor) prepareControlLSP(in control.Request, owner coreprotocol.Owner) 
 	if err := controlDecode(in.Input, &input); err != nil {
 		return controlFailure(in, control.Invalid, err.Error())
 	}
-	if strings.TrimSpace(input.Server) == "" {
+	recheck := in.CommandID == "lsp.recheck"
+	if !recheck && strings.TrimSpace(input.Server) == "" {
 		return controlFailure(in, control.Invalid, "Use an exact server ID from diagnostics.workspace, or all.")
 	}
 	if owner.ClientID == "" || owner.Epoch == 0 {
@@ -47,8 +49,13 @@ func (a *actor) prepareControlLSP(in control.Request, owner coreprotocol.Owner) 
 		if err != nil || actual != root {
 			return rpccall.Fault(request, "ownership_blocked", "The language service belongs to the attached workspace, not a different execution.")
 		}
+		if recheck {
+			manager.Recheck()
+			return coreprotocol.Response{ID: in.ID, Value: controlLSPRestartResult{RecheckRequested: true,
+				Next: "Read diagnostics.workspace page.view=problems. Rows with freshness rechecking are replaced as each server answers."}}
+		}
 		if input.Server == "all" {
-			manager.Refresh(root)
+			manager.RestartAll(root)
 		} else if !manager.RestartServer(input.Server) {
 			return rpccall.Fault(request, "unavailable", "The server cannot restart. Read diagnostics.workspace for its current ID and state.")
 		}

@@ -178,7 +178,7 @@ func testNativeFile(t *testing.T, server, file, broken, fixed string, markers ma
 		t.Fatal(err)
 	}
 	if server == "marksman" { // This release does not implement didChangeWatchedFiles. Refresh rereads the folder.
-		m.Refresh(root)
+		m.RestartAll(root)
 		awaitLSP(t, func() bool { return m.ProjectInsights().Errors == 0 })
 		return
 	}

@@ -29,8 +29,8 @@ func (m *App) initWorkspacePanels() {
 	m.hub.screen = m.newWorkspaceHub()
 	m.terminals.dock.SetPanel(termdock.PanelWorkspace, m.hub.screen)
 	m.problems.screen = problems.New(m.Theme)
+	m.problems.presented = false
 	m.problems.screen.SetFocusHandler(focus)
-	m.problems.screen.SetModel(m.problemsModel())
 	m.terminals.dock.SetPanel(termdock.PanelProblems, m.problems.screen)
 }
 
@@ -64,6 +64,9 @@ func (m *App) syncWorkspacePanels() {
 	if version == m.hub.lastVersion && second == m.hub.lastSecond && visible == m.hub.visible {
 		return
 	}
+	if !visible.problems && m.hub.visible.problems {
+		m.problems.reset() // only the list projection, never the counts
+	}
 	m.hub.lastVersion, m.hub.lastSecond, m.hub.visible = version, second, visible
 	if visible.workspace {
 		m.refreshWorkspaceSessions(false)
@@ -73,8 +76,8 @@ func (m *App) syncWorkspacePanels() {
 		m.refreshWorkspaceSessions(false)
 		m.syncStatusPanel(termdock.PanelNotices, statusoverview.ViewNotifications)
 	}
-	if visible.problems && m.problems.screen != nil {
-		m.problems.screen.SetModel(m.problemsModel())
+	if visible.problems {
+		m.syncProblemsPanel()
 	}
 }
 

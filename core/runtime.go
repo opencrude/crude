@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"crude/lsp/lspclient"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -756,12 +757,24 @@ type actorCommand struct {
 	retire func() bool
 }
 
-func (a *actor) notifyProjectFile(ctx context.Context, path string, kind int) {
-	a.ws.LSPMgr.NotifyWatchedFilesChanged(ctx, path, kind)
-	if kind == 1 {
-		a.firstSaves.Created(ctx, path)
+// notifyProjectFiles hands one ordered batch of disk events to the language
+// servers (one notification each), then to first-save ordering and the text
+// index.
+func (a *actor) notifyProjectFiles(ctx context.Context, changes []filewatch.Change) {
+	files := make([]lspclient.WatchedFile, len(changes))
+	for i, change := range changes {
+		files[i] = lspclient.WatchedFile{Path: change.Path, Type: change.Kind}
 	}
-	a.ws.TextIndex.Changed(path)
+	a.ws.LSPMgr.NotifyWatchedFiles(ctx, files)
+	for _, change := range changes {
+		if ctx.Err() != nil {
+			return // the watch generation ended; its events are void
+		}
+		if change.Kind == 1 {
+			a.firstSaves.Created(ctx, change.Path)
+		}
+		a.ws.TextIndex.Changed(change.Path)
+	}
 }
 
 func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *actor {
@@ -788,7 +801,14 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 	const watchIssue = "project-file-observation"
 	var watched bool // Coverage callbacks run in observation order.
 	coverage := func(c filewatch.Coverage) {
-		ws.LSPMgr.SetProjectWatchReliable(c.Complete())
+		if c == (filewatch.Coverage{}) {
+			// Lost events, not a lost root or an excluded folder: the
+			// language servers recover from the files when observation
+			// resumes.
+			ws.LSPMgr.ProjectWatchGap()
+		} else {
+			ws.LSPMgr.SetProjectWatchReliable(c.Complete())
+		}
 		a.firstSaves.SetCoverage(c.Complete())
 		switch {
 		case c.RootLost:
@@ -810,7 +830,8 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 			watched = true
 		}
 	}
-	feed := filewatch.Feed{Publish: func(change coreprotocol.FileChange) { a.Send(change) }, Notify: a.notifyProjectFile, Coverage: coverage}
+	feed := filewatch.Feed{Publish: func(change coreprotocol.FileChange) { a.Send(change) }, Notify: a.notifyProjectFiles,
+		Observe: ws.LSPMgr.ObserveProjectFileChange, Coverage: coverage}
 	var promotion *filewatch.Promotion
 	if onDemand {
 		promotion = &filewatch.Promotion{Analysis: ws.AnalysisDemand(), Demand: index.Demand()}

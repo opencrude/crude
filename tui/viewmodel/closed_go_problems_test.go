@@ -17,20 +17,27 @@ import (
 	"crude/lsp/lspclient/lspclienttest"
 	"crude/tui/screens/problems"
 	"crude/tui/screens/termdock"
+	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/langserver"
 )
 
 func TestClosedGoProblemsConnected(t *testing.T) {
 	shell, path := closedGoProblems(t)
+	shell.app.hideWorkspacePanel()
 	fixed := "package fixture\nimport \"fmt\"\nfunc Report() { fmt.Printf(\"%s\", \"text\") }\n"
 	if err := os.WriteFile(path, []byte(fixed), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	remoteJourneyUntilWithin(t, []remoteJourneyShell{shell}, 25*time.Second, func() bool {
 		node := shell.app.Tree.Model.NodeByPath(path)
-		return node != nil && node.DiagWarnings == 0 && len(shell.app.problemsModel().Problems) == 0
+		return !shell.app.panelShown(termdock.PanelProblems) && node != nil && node.DiagWarnings == 0 && !goWarningOnProblemsButton(shell.app)
 	})
+	shell.app.toggleWorkspacePanel(termdock.PanelProblems)
+	if hasClosedGoWarning(shell.app.problems.screen.Model()) {
+		t.Fatal("opening Problems revived the warning that cleared while it was closed")
+	}
 	if len(shell.app.EditorState.Tabs) != 0 {
 		t.Fatal("workspace analysis opened an editor")
 	}
@@ -98,7 +105,14 @@ func TestClosedGoProblemsNativeCapture(t *testing.T) {
 	if os.Getenv("CRUDE_CAPTURE_CLOSED_GO") != "1" {
 		t.Skip("requires tuishot")
 	}
-	shell, _ := closedGoProblems(t)
+	shell, source := closedGoProblems(t)
+	// The external capture driver edits this synthetic workspace after video
+	// starts. The shell still sees the normal filesystem and LSP events.
+	if path := os.Getenv("CRUDE_CAPTURE_GO_SOURCE"); path != "" {
+		if err := os.WriteFile(path, []byte(source+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	program := tea.NewProgram(&nativeLSPCapture{App: shell.app})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -162,7 +176,9 @@ func closedGoProblems(t *testing.T) (remoteJourneyShell, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var manager *langserver.Manager
 	runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
+		manager = w.LSPMgr
 		settings := w.AppDefaults()
 		settings.LSP = setting.DefaultLSP()
 		settings.LSP.ProjectCheck = setting.ProjectCheckAlways
@@ -175,18 +191,46 @@ func closedGoProblems(t *testing.T) (remoteJourneyShell, string) {
 	})
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
-	shell.app.toggleWorkspacePanel(termdock.PanelProblems)
 	runAppCommand(t, shell.app, shell.app.beginClientFileTreeLoad())
+	defer func() {
+		if t.Failed() {
+			batch, found := manager.FileDiagnostics(path)
+			t.Logf("Go fixture: core report=%v state=%s freshness=%s diagnostics=%v", found, batch.State, batch.Freshness, batch.Diagnostics)
+			t.Logf("Check: %+v; unchecked: %+v", manager.ProjectInsights().Analysis, manager.UncheckedFiles())
+			for _, server := range manager.ServerHealthSnapshots() {
+				t.Logf("Server %s: %s (%s) %v", server.Name, server.Status, server.Error, server.Evidence)
+			}
+		}
+	}()
 	remoteJourneyUntilWithin(t, []remoteJourneyShell{shell}, 35*time.Second, func() bool {
-		model := shell.app.problemsModel()
 		node := shell.app.Tree.Model.NodeByPath(path)
-		failed := slices.Contains(model.Status.Progress, filepath.Base(executable)+": Could not start")
-		return failed && node != nil && node.DiagWarnings > 0 && hasClosedGoWarning(model)
+		return !shell.app.panelShown(termdock.PanelProblems) && node != nil && node.DiagWarnings == 1 && goWarningOnProblemsButton(shell.app)
+	})
+	shell.app.toggleWorkspacePanel(termdock.PanelProblems)
+	if !hasClosedGoWarning(shell.app.problems.screen.Model()) || !goWarningOnProblemsButton(shell.app) {
+		t.Fatal("the first open frame did not show the warning already counted by the tree and button")
+	}
+	remoteJourneyUntilWithin(t, []remoteJourneyShell{shell}, 10*time.Second, func() bool {
+		for _, server := range shell.app.ws.LSPMgr().ServerHealthSnapshots() {
+			if strings.Contains(server.Error, "the secondary project's required runtime is missing") {
+				return true
+			}
+		}
+		return false
 	})
 	if len(shell.app.EditorState.Tabs) != 0 {
 		t.Fatal("warning appeared only after a file opened")
 	}
 	return shell, path
+}
+
+func goWarningOnProblemsButton(app *App) bool {
+	for _, part := range app.footerStatusSegments() {
+		if part.Action == "problems" {
+			return strings.HasPrefix(part.Text, "1⚠ ") && part.FillRole == ui.ColorWarning
+		}
+	}
+	return false
 }
 
 func hasClosedGoWarning(model problems.Model) bool {

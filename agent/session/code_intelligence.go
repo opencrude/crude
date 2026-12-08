@@ -438,12 +438,16 @@ func formatFileDiagnostics(root, path string, batch insight.Diagnostics, floor i
 	// of unknown inputs stay in the structured facts: they cost every
 	// agent tokens and change nothing it does. Only qualifications that change
 	// how to read the result are written.
-	var notes []string
-	if batch.State == insight.Stale {
-		notes = append(notes, "out of date")
+	if batch.State == insight.Stale || batch.Freshness.Superseded() {
+		fmt.Fprintf(&b, "%s: awaiting a new diagnostic report%s. Do not edit based on the previous report.\n", display, server)
+		return b.String()
 	}
-	if batch.Binding != "exact-version" {
-		notes = append(notes, "the server did not confirm which file version it checked")
+	var notes []string
+	if batch.Setup {
+		notes = append(notes, "the server cannot find a header or module this file uses, most likely because of its project setup, not the code; do not change the code for it")
+	}
+	if batch.Freshness == insight.FreshUnverified || !batch.VersionBound() || batch.Binding == "arrival" {
+		notes = append(notes, "the server did not confirm which file version it checked; verify before editing")
 	}
 	if batch.Detail != "" {
 		notes = append(notes, strings.TrimSuffix(strings.TrimSpace(batch.Detail), "."))

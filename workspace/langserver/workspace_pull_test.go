@@ -22,11 +22,12 @@ import (
 // request reports the closed files it was told about.
 type workspacePullRuntime struct {
 	*lspclienttest.Runtime
-	mu       sync.Mutex
-	reports  map[string]string // path -> message
-	failure  error
-	requests int
-	active   int
+	mu           sync.Mutex
+	reports      map[string]string // path -> message
+	failure      error
+	requests     int
+	active       int
+	beforeReport func(context.Context, int)
 }
 
 type workspacePullClient struct {
@@ -43,6 +44,7 @@ func (c *workspacePullClient) WorkspaceDiagnostics() bool { return true }
 func (c *workspacePullClient) PullWorkspaceDiagnostics(ctx context.Context) error {
 	c.runtime.mu.Lock()
 	c.runtime.requests++
+	attempt := c.runtime.requests
 	c.runtime.active++
 	failure := c.runtime.failure
 	reports := make(map[string]string, len(c.runtime.reports))
@@ -56,6 +58,9 @@ func (c *workspacePullClient) PullWorkspaceDiagnostics(ctx context.Context) erro
 	if failure != nil {
 		return failure
 	}
+	if before := c.runtime.beforeReport; before != nil {
+		before(ctx, attempt)
+	}
 	c.Mu.Lock()
 	unopened := c.Unopened
 	c.Mu.Unlock()
@@ -64,7 +69,7 @@ func (c *workspacePullClient) PullWorkspaceDiagnostics(ctx context.Context) erro
 		if message != "" {
 			diagnostics = []insight.LSPDiagnostic{{Message: message, Severity: 1}}
 		}
-		unopened(path, insight.DiagnosticPublication{Sequence: uint64(time.Now().UnixNano()), WireVersion: 1, Diagnostics: diagnostics})
+		unopened(path, insight.DiagnosticPublication{Sequence: uint64(time.Now().UnixNano()), WireVersion: 1, Diagnostics: diagnostics, WorkspacePull: true})
 	}
 	// A server may keep the request open; this one does until cancelled or
 	// a moment passes.
@@ -75,10 +80,78 @@ func (c *workspacePullClient) PullWorkspaceDiagnostics(ctx context.Context) erro
 	return nil
 }
 
+// An older compilation can finish after a branch change. The old callback
+// must not resurrect its error, even if a transport delivers it on cancel.
+func TestWorkspaceDiagnosticsCannotReturnAnErrorAfterItsInputChanges(t *testing.T) {
+	m, base, root := probeManager(t)
+	path := filepath.Join(root, "affected.py")
+	createFile(t, path, "broken\n")
+	started, obsolete, clean := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	r := &workspacePullRuntime{Runtime: base, reports: map[string]string{path: "old error"}}
+	r.beforeReport = func(ctx context.Context, attempt int) {
+		switch attempt {
+		case 1:
+			close(started)
+			<-ctx.Done()
+		case 2:
+			close(obsolete)
+			select {
+			case <-clean:
+			case <-ctx.Done():
+			}
+		}
+	}
+	m.SetRuntime(r)
+	startProjectCheck(t, m, root, map[string][]string{"python": {path}})
+	wait := func(ch <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(4 * time.Second):
+			t.Fatal("workspace request did not advance")
+		}
+	}
+	wait(started)
+	r.mu.Lock()
+	r.reports[path] = ""
+	r.mu.Unlock()
+	createFile(t, path, "repaired\n")
+	m.NotifyWatchedFilesChanged(t.Context(), path, lspFileChanged)
+	wait(obsolete)
+	if batch, ok := m.FileDiagnostics(path); ok && len(batch.Diagnostics) != 0 {
+		t.Fatalf("the cancelled request published a problem for the repaired file: %+v", batch)
+	}
+	close(clean)
+	awaitLSP(t, func() bool {
+		batch, ok := m.FileDiagnostics(path)
+		return ok && batch.Counted() && len(batch.Diagnostics) == 0
+	})
+}
+
 func (r *workspacePullRuntime) counts() (requests, active int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.requests, r.active
+}
+
+func TestWorkspacePullKeepsItsSlotUntilTheFirstRequestEnds(t *testing.T) {
+	m, _, _ := probeManager(t)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := &lspClientState{client: &workspacePullClient{}}
+	// A dynamically registered server sometimes has no reported progress and
+	// no open view yet. Another background check must not evict it here.
+	if !m.workspacePullPinnedLocked(s) {
+		t.Fatal("the registered server could lose its slot before the first workspace request")
+	}
+	s.workspacePull.attempted = true
+	if m.workspacePullPinnedLocked(s) {
+		t.Fatal("an idle server kept its slot after its first request")
+	}
+	s.workspacePull.observed++
+	if !m.workspacePullPinnedLocked(s) {
+		t.Fatal("the server could lose its slot before it checks the changed input")
+	}
 }
 
 // A server that offers workspace diagnostics covers the project: Crude keeps

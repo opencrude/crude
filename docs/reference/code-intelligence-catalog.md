@@ -50,6 +50,34 @@ process environment, can override the host OS. A rule can declare compatible
 OS aliases. Files for another OS keep native push coverage and are not counted
 as completed disk pulls. Opening a file still lets the server select its context.
 
+Some servers cannot confirm a document with ordinary push notifications. The
+built-in `diagnostic_command` recipe can request one report through an advertised,
+read-only command. Every part must succeed and match the open source and analysis
+context. Versions returned late, incomplete responses and unversioned pushes do
+not replace that report. A launch runs one group of requests at a time.
+
+`reopen_after_observed_save` opts versioned push servers into reopening a related
+server view on an observed disk save. The editor stays open. Refresh can request
+the first versioned report from these servers. An unversioned close cannot
+answer the new view. `save_readiness` describes an opt-in provider
+notification and project scan that permit a saved-source request. Readiness is
+not evidence of a finished build or a clean project.
+
+`watch_output_dirs` names output directories directly under this launch's
+root. Crude does not feed those writes back to that producer as changed
+inputs. Other producers keep their own watch scope. `joined_diagnostic_sources`
+combines repeated reports of the same rule, severity and source range at one
+site. The row keeps each distinct message.
+
+`diagnostic_cascade` combines a known build prerequisite failure and matching
+follow-on reports from the same file. It keeps the compiler output as an
+information row. An unrelated error still counts as an error.
+
+`diagnostic_view_on_write` is for project push servers that do not handle
+outside writes. Crude briefly opens only the written file in that server, not
+in the editor. The server still owns the project sweep. A negotiated workspace
+diagnostic request takes precedence.
+
 ## Sources
 
 `tools/catalogimport` generates `insight/catalog/catalog.json`. It is a
@@ -85,12 +113,45 @@ extensions or Marketplace packages. Folding keeps its separate RE2 marker contra
 The importer keeps only declarative fields. It never runs code from a source.
 It skips what Crude cannot use and lists each skip with `-v`.
 
+`pins.json` also names the upstream files that a person read and copied rules
+from into `authored.json`. The import does not read them:
+
+- `linguist`: Linguist's `vendor.yml` and `generated.rb`, the source of
+  `vendored_paths` and `generated_markers`.
+- `vscode`: the VS Code language configurations whose brackets, Enter,
+  indentation and folding rules a language copies. Every authored note that
+  cites one names the pinned commit, and `TestVSCodePinsMatchAuthoredNotes`
+  keeps the notes and the pins one list.
+
 To update the catalog, change the pins or `authored.json`, then run:
 
 ```bash
-go run ./tools/catalogimport            # download, verify, write
+go generate ./tools/catalogimport       # download, verify, write
 go run ./tools/catalogimport -check     # fail when catalog.json is stale
 ```
+
+### Keep the pins current
+
+Pins must follow upstream, as `codexClientVersion` follows the Codex release
+(`TestCodexClientReleaseIsCurrent`). A stale pin makes Crude miss new servers
+and file types, show the problems of a new generator's output as the
+project's, or keep an editing pattern that upstream fixed. The tests in
+`tools/catalogimport/pins_current_test.go` compare every pin with upstream and
+fail with the exact update to make:
+
+| Pin | Test | Fails when |
+|---|---|---|
+| `mason` | `TestMasonPinIsCurrent` | the newest registry release is more than 14 days newer than the pin |
+| `helix` | `TestHelixPinIsCurrent` | `languages.toml` changed upstream more than 14 days ago |
+| `linguist` | `TestLinguistRulesAreCurrent` | a reviewed Linguist file changed |
+| `vscode` | `TestVSCodeLanguageConfigurationsAreCurrent` | a copied VS Code configuration changed |
+| go-enry in `go.mod` | `TestGoEnryIsCurrent` | the newest go-enry release is more than 14 days newer |
+
+The 14 days keep a daily feed from rewriting `catalog.json` every day; a
+reviewed file has no grace, because its rules were copied by hand. The tests
+skip with `-short` or when upstream cannot be reached. Run them before a
+release (`go test ./tools/catalogimport`) and add a test of the same kind for
+every new pinned upstream source.
 
 ## Behavior
 

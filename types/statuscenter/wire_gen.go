@@ -669,8 +669,8 @@ func (z *IssueSnapshot) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *LSPServerHealth) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 24
-	o = append(o, 0xdc, 0x0, 0x18)
+	// array header, size 25
+	o = append(o, 0xdc, 0x0, 0x19)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.InstanceID)
 	o = msgp.AppendString(o, z.Name)
@@ -684,6 +684,7 @@ func (z *LSPServerHealth) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendBool(o, z.Busy)
 	o = msgp.AppendInt(o, z.FilesTracked)
 	o = msgp.AppendInt(o, z.FilesAffected)
+	o = msgp.AppendInt(o, z.SetupSuspects)
 	o = msgp.AppendInt(o, z.Errors)
 	o = msgp.AppendInt(o, z.Warnings)
 	o = msgp.AppendInt(o, z.Information)
@@ -717,8 +718,8 @@ func (z *LSPServerHealth) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 24 {
-		err = msgp.ArrayError{Wanted: 24, Got: zb0001}
+	if zb0001 != 25 {
+		err = msgp.ArrayError{Wanted: 25, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -784,6 +785,11 @@ func (z *LSPServerHealth) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.FilesAffected, bts, err = msgp.ReadIntBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "FilesAffected")
+		return
+	}
+	z.SetupSuspects, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SetupSuspects")
 		return
 	}
 	z.Errors, bts, err = msgp.ReadIntBytes(bts)
@@ -869,7 +875,7 @@ func (z *LSPServerHealth) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *LSPServerHealth) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.InstanceID) + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Command) + msgp.StringPrefixSize + len(z.RootURI) + msgp.StringPrefixSize + len(z.Status) + msgp.StringPrefixSize + len(z.Error) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.TimeSize + msgp.StringPrefixSize + len(z.Scope) + msgp.StringPrefixSize + len(z.Coverage) + msgp.IntSize + msgp.BoolSize + msgp.ArrayHeaderSize
+	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.InstanceID) + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Command) + msgp.StringPrefixSize + len(z.RootURI) + msgp.StringPrefixSize + len(z.Status) + msgp.StringPrefixSize + len(z.Error) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.TimeSize + msgp.StringPrefixSize + len(z.Scope) + msgp.StringPrefixSize + len(z.Coverage) + msgp.IntSize + msgp.BoolSize + msgp.ArrayHeaderSize
 	for za0001 := range z.Evidence {
 		s += msgp.StringPrefixSize + len(z.Evidence[za0001])
 	}

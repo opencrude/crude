@@ -2,28 +2,44 @@ package remote
 
 import (
 	"context"
-	"crude/core/coreclient"
-	"crude/core/coreprotocol"
-	"crude/core/shellport"
-	"crude/types/insight"
-	"crude/types/setting"
-	"crude/types/statuscenter"
 	"errors"
 	"path/filepath"
 	"slices"
+
+	"crude/core/coreclient"
+	"crude/core/coreprotocol"
+	"crude/core/shellport"
+	"crude/insight/facts"
+	"crude/types/insight"
+	"crude/types/setting"
+	"crude/types/statuscenter"
 )
 
 // lspReplica owns only detached observations. Core alone owns server lifetime;
 // attaching, installing and detaching this replica never starts or stops LSP.
+// Diagnostics mirror the core's path log: the state topic carries only its
+// cursor, and the replica reads the files that changed since its own cursor.
 type lspReplica struct {
-	w         *Workspace
-	snapshot  coreprotocol.LSPSnapshot
-	installed bool
+	w           *Workspace
+	snapshot    coreprotocol.LSPSnapshot
+	installed   bool
+	diagnostics *facts.PathLog
+	// fetching is the connection of the one diagnostic read in flight.
+	fetching *coreclient.Client
+}
+
+// lspDiagnosticsBatch is one read of changed diagnostics, applied on Update.
+type lspDiagnosticsBatch struct {
+	client  *coreclient.Client
+	changes insight.DiagnosticChanges
+	err     error
 }
 
 var _ shellport.LSPService = (*lspReplica)(nil)
 
-func newLSPReplica(w *Workspace) *lspReplica      { return &lspReplica{w: w} }
+func newLSPReplica(w *Workspace) *lspReplica {
+	return &lspReplica{w: w, diagnostics: facts.NewPathLog()}
+}
 func (w *Workspace) LSPMgr() shellport.LSPService { return w.lsp }
 
 func (l *lspReplica) fetch(ctx context.Context) (coreprotocol.LSPSnapshot, error) {
@@ -32,11 +48,56 @@ func (l *lspReplica) fetch(ctx context.Context) (coreprotocol.LSPSnapshot, error
 	return out, err
 }
 
-// install runs only on Update. The shell's diagnostic cursor reads this version
-// on its next tick, including removed paths. Reconnect resync may reset versions.
+// install runs only on Update. The caller then starts the read of changed
+// diagnostics with its connection, because it may already hold connMu.
 func (l *lspReplica) install(snapshot coreprotocol.LSPSnapshot) []any {
 	l.snapshot, l.installed = cloneLSPSnapshot(snapshot), true
 	return nil
+}
+
+// behind reports a core cursor that the mirror has not reached.
+func (l *lspReplica) behind() bool {
+	want, have := l.snapshot.Diagnostics, l.diagnostics.Cursor()
+	return want.Log != "" && (want.Log != have.Log || want.Revision > have.Revision)
+}
+
+// fetchDiagnostics starts one read of the files that changed after the
+// mirror's cursor, on the services queue. client is the connection the caller
+// observed; a read for a replaced connection is dropped when it arrives.
+func (l *lspReplica) fetchDiagnostics(client *coreclient.Client) {
+	if l.w == nil || client == nil || l.fetching != nil || !l.behind() {
+		return
+	}
+	l.fetching = client
+	since := l.diagnostics.Cursor()
+	l.w.services.push(func(ctx context.Context) {
+		var out coreprotocol.LSPResult
+		err := l.w.call(ctx, coreprotocol.LSPDiagnosticChangesMethod, &coreprotocol.LSPRequest{Since: since}, &out)
+		l.w.post(lspDiagnosticsBatch{client: client, changes: out.Diagnostics, err: err})
+	})
+}
+
+// applyDiagnostics runs on Update. It mirrors the read and reports the
+// changed paths; a read for a replaced connection is dropped.
+func (l *lspReplica) applyDiagnostics(batch lspDiagnosticsBatch, current *coreclient.Client) []any {
+	if l.fetching != batch.client {
+		return nil
+	}
+	l.fetching = nil
+	if batch.client != current {
+		l.fetchDiagnostics(current)
+		return nil
+	}
+	if batch.err != nil {
+		l.w.logger.Warn("REMOTE", "lsp_diagnostics_failed", "error", batch.err.Error())
+		return nil
+	}
+	paths := l.diagnostics.Apply(batch.changes)
+	l.fetchDiagnostics(current)
+	if len(paths) == 0 {
+		return nil
+	}
+	return []any{shellport.LSPDiagnosticsChangedMsg{Owner: l.w, Paths: paths}}
 }
 
 func cloneLSPSymbols(in []insight.LSPSymbol) []insight.LSPSymbol {
@@ -46,20 +107,12 @@ func cloneLSPSymbols(in []insight.LSPSymbol) []insight.LSPSymbol {
 	}
 	return out
 }
-func cloneLSPDiagnostics(in map[string]insight.Diagnostics) map[string]insight.Diagnostics {
-	out := make(map[string]insight.Diagnostics, len(in))
-	for path, ds := range in {
-		out[path] = insight.CloneDiagnostics(ds)
-	}
-	return out
-}
 func cloneLSPSnapshot(in coreprotocol.LSPSnapshot) coreprotocol.LSPSnapshot {
 	assistance := make(map[string]insight.LSPAssistanceCapabilities, len(in.Assistance))
 	for path, caps := range in.Assistance {
 		assistance[path] = insight.CloneLSPAssistance(caps)
 	}
 	in.Assistance = assistance
-	in.Diagnostics = cloneLSPDiagnostics(in.Diagnostics)
 	syms := make(map[string][]insight.LSPSymbol, len(in.Symbols))
 	for path, ss := range in.Symbols {
 		syms[path] = cloneLSPSymbols(ss)
@@ -128,13 +181,10 @@ func (w *Workspace) callCancellableWithProgress(ctx context.Context, method stri
 }
 
 func (l *lspReplica) AllDiagnostics() map[string]insight.Diagnostics {
-	return cloneLSPDiagnostics(l.snapshot.Diagnostics)
+	return l.diagnostics.All()
 }
-func (l *lspReplica) DiagnosticSnapshot() shellport.LSPDiagnosticSnapshot {
-	return shellport.LSPDiagnosticSnapshot{Generation: l.snapshot.Generation, Version: l.snapshot.DiagnosticVersion, Diagnostics: l.AllDiagnostics()}
-}
-func (l *lspReplica) DiagnosticCursor() (string, uint64) {
-	return l.snapshot.Generation, l.snapshot.DiagnosticVersion
+func (l *lspReplica) DiagnosticChanges(cursor insight.DiagnosticCursor) insight.DiagnosticChanges {
+	return l.diagnostics.Since(cursor)
 }
 func (l *lspReplica) ContextCursor(path string) (string, uint64) {
 	if caps, ok := l.snapshot.Assistance[filepath.Clean(path)]; ok && caps.ContextGeneration != 0 {
@@ -152,8 +202,7 @@ func (l *lspReplica) ReferencesEnabled() bool {
 	return l.snapshot.Settings.Enabled && l.snapshot.Settings.References
 }
 func (l *lspReplica) FileDiagnostics(path string) (insight.Diagnostics, bool) {
-	batch, ok := l.snapshot.Diagnostics[filepath.Clean(path)]
-	return insight.CloneDiagnostics(batch), ok
+	return l.diagnostics.Get(filepath.Clean(path))
 }
 func (l *lspReplica) DocumentSymbols(path string) []insight.LSPSymbol {
 	return cloneLSPSymbols(l.snapshot.Symbols[filepath.Clean(path)])
@@ -186,9 +235,10 @@ func (l *lspReplica) SetActiveFile(path string) {
 func (l *lspReplica) StartForWorkspace(root string) {
 	l.send(coreprotocol.LSPStartForWorkspace, coreprotocol.LSPRequest{Path: root})
 }
-func (l *lspReplica) Stop() { l.send(coreprotocol.LSPStop, coreprotocol.LSPRequest{}) }
-func (l *lspReplica) Refresh(root string) {
-	l.send(coreprotocol.LSPRefresh, coreprotocol.LSPRequest{Path: root})
+func (l *lspReplica) Stop()    { l.send(coreprotocol.LSPStop, coreprotocol.LSPRequest{}) }
+func (l *lspReplica) Recheck() { l.send(coreprotocol.LSPRecheck, coreprotocol.LSPRequest{}) }
+func (l *lspReplica) RestartAll(root string) {
+	l.send(coreprotocol.LSPRestartAll, coreprotocol.LSPRequest{Path: root})
 }
 
 // Return indicates local admission for a known server, not a synchronous RPC

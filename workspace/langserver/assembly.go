@@ -47,12 +47,15 @@ type discoveredLanguage struct {
 }
 
 type assemblyDiscovery struct {
-	root      string
-	languages map[string]*discoveredLanguage
-	seen      int
-	limited   bool
-	err       error
+	root        string
+	languages   map[string]*discoveredLanguage
+	seen        int
+	limited     bool
+	err         error
+	ignoreRules assemblyIgnoreRules
 }
+
+type assemblyIgnoreRules map[string][]gitignore.Pattern
 
 type assemblyToolKey struct {
 	serverID, command string
@@ -135,14 +138,25 @@ func (m *Manager) publishAssembly(ctx context.Context, discovery *assemblyDiscov
 	if m.closed || plan.Generation != m.assemblyRequested || discovery.root != m.workspaceRoot {
 		return
 	}
-	m.cancelProjectCheckLocked()
-	for path, r := range m.checkResults {
-		if inventory.owners[path] != r.key {
-			m.dropCheckResultLocked(path)
+	if m.inventory.sameOwnership(inventory) {
+		inventory = m.inventory
+	} else {
+		m.cancelProjectCheckLocked()
+		for path, r := range m.checkResults {
+			if inventory.owners[path] != r.key {
+				m.dropCheckResultLocked(path)
+			}
 		}
+		m.inventory = inventory
+		m.stampInventoryLocked(inventory)
 	}
-	m.inventory = inventory
+	m.assemblyIgnoreRules = discovery.ignoreRules
 	if store := m.facts(); store != nil {
+		if !discovery.limited && discovery.err == nil {
+			store.RemoveMatching(func(b insight.Boundary) bool {
+				return isProjectFact(b) && inventory.byKey[b.Context.ID] != nil && inventory.owners[b.Source.Path] == ""
+			})
+		}
 		store.InvalidateMatching(func(b insight.Boundary) bool {
 			owner := inventory.owners[b.Source.Path]
 			return isProjectFact(b) && owner != "" && owner != b.Context.ID
@@ -227,6 +241,8 @@ func discoverProjectLanguagesBounded(ctx context.Context, root string, settings 
 	}
 	if ignores.err != nil {
 		out.err = errors.Join(out.err, ignores.err)
+	} else if out.err == nil && !out.limited {
+		out.ignoreRules = ignores.patterns
 	}
 	return out
 }

@@ -7,12 +7,6 @@ import (
 	"crude/tui/ui"
 )
 
-type statusInk struct {
-	x, row int
-	text   string
-	role   ui.SemanticColor
-}
-
 // statusLinkControl adds panel-specific traversal, not another activation,
 // hit-test, or paint path.
 type statusLinkControl struct {
@@ -34,12 +28,12 @@ func (l *statusLinkControl) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRe
 	return l.ActionLink.Handle(ctx, evt)
 }
 
-func (s *Screen) statusControls() [3]*statusLinkControl {
-	return [3]*statusLinkControl{s.more, s.refresh, s.link}
+func (s *Screen) statusControls() [2]*statusLinkControl {
+	return [2]*statusLinkControl{s.refresh, s.link}
 }
 
 func (s *Screen) stepFocus(from ui.ComponentID, backward bool) ui.EventResult {
-	ids := [5]ui.ComponentID{ListID, FilterID}
+	ids := [4]ui.ComponentID{ListID, FilterID}
 	n := 2
 	for _, link := range s.statusControls() {
 		if !link.Bounds().Empty() {
@@ -62,9 +56,6 @@ func (s *Screen) stepFocus(from ui.ComponentID, backward bool) ui.EventResult {
 // HandleAction consumes the exact action emitted by a mounted status link.
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
-	case moreAction:
-		s.progressOffset = s.progressNext
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case statusAction:
 		next := s.model.Status.Action
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Action: next} }}
@@ -74,87 +65,36 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	return ui.EventResult{}
 }
 
-// layoutStatus reserves space for status actions before fitting the text.
-// The parent paints prose and separators; the Host owns the mounted links.
-func (s *Screen) layoutStatus(ctx ui.LayoutContext) {
-	s.statusText = s.statusText[:0]
+// layoutActions keeps controls on the header. On narrow panels, Refresh or
+// the repair action takes priority; the context menu has every action.
+func (s *Screen) layoutActions(ctx ui.LayoutContext) {
 	for _, link := range s.statusControls() {
 		link.Layout(ctx, ui.Rect{})
 	}
 	r := s.Bounds()
-	left, right := s.headerSpan(r.W)
-	row := 0
-	if s.band {
-		list := s.list.Bounds()
-		left, right, row = list.X, list.X+list.W, list.Y
-	}
-	if right <= left || row >= r.H {
+	if r.H < 1 {
 		return
 	}
-	x := max(left, right-s.statusWidth())
-	if s.band {
-		x = left
+	left, right := s.headerSpan(r.W)
+	minLeft := left + 6 // keep room for a severity count and a gap
+	refreshWidth := 0
+	if s.model.Refresh {
+		refreshWidth = rendering.VisibleWidth(refreshLabel) + 2
 	}
-	putText := func(text string, role ui.SemanticColor) {
-		if row < r.H && x < right && text != "" {
-			text = rendering.TruncateVisual(text, right-x, "…")
-			s.statusText = append(s.statusText, statusInk{x, row, text, role})
-			x += rendering.VisibleWidth(text)
+	put := func(label string, link *statusLinkControl, reserve int) {
+		width := rendering.VisibleWidth(label)
+		if width == 0 || right-width-reserve < minLeft {
+			return
 		}
+		right -= width
+		link.SetLabel(label)
+		link.Layout(ctx, ui.Rect{X: right, W: width, H: 1})
+		right -= 2
 	}
-	putLink := func(label string, link *statusLinkControl, reserve int) {
-		width := min(rendering.VisibleWidth(label), right-x-reserve)
-		if width > 0 && row < r.H {
-			link.SetLabel(label)
-			link.Layout(ctx, ui.Rect{X: x, Y: row, W: width, H: 1})
-			x += width
-		}
+	if status := s.model.Status; status.Action != "" {
+		put(status.ActionLabel, s.link, refreshWidth)
 	}
-	links := s.statusLinks()
-	role := ui.ColorMuted
-	if s.model.Status.Attention {
-		role = ui.ColorWarning
-	}
-	if text := s.model.Status.Text; text != "" {
-		budget := max(0, right-x-linksWidth(links))
-		if len(links) != 0 {
-			budget = max(0, budget-3)
-		}
-		more := ""
-		if len(s.model.Status.Progress) > 0 {
-			if s.list.top == 2 {
-				budget = right - left
-			}
-			text, more, s.progressNext = s.progressPage(budget)
-		} else {
-			text = rendering.TruncateVisual(text, budget, "…")
-		}
-		start := x
-		putText(text, role)
-		if more != "" {
-			if x > start {
-				x++
-			}
-			putLink(more, s.more, 0)
-		}
-		if s.list.top == 2 {
-			x = left
-			row++
-		} else if x > start && len(links) != 0 {
-			putText(" · ", ui.ColorMuted)
-		}
-	}
-	for i, link := range links {
-		if i > 0 {
-			putText(" · ", ui.ColorMuted)
-		}
-		// If there is not room for both full labels, share the space instead
-		// of making the second command unreachable.
-		reserve := 0
-		if i+1 < len(links) {
-			remaining := right - x
-			reserve = min(linksWidth(links[i+1:])+3, max(0, (remaining+3)/2))
-		}
-		putLink(link.label, link.control, reserve)
+	if s.model.Refresh {
+		put(refreshLabel, s.refresh, 0)
 	}
 }

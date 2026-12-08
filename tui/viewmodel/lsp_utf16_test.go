@@ -51,7 +51,7 @@ func TestLiveUTF16NavigationAndPrivateFocus(t *testing.T) {
 	// policy. Before the first LSP replica publication, the editor's default
 	// visibility is not evidence that Static-only mode permits these facts.
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		generation, _ := shell.app.ws.LSPMgr().DiagnosticCursor()
+		generation, _ := shell.app.ws.LSPMgr().ContextCursor("")
 		return generation == b.DocumentSnapshot().AnalysisGeneration && shell.app.ws.LSPMgr().ShowDiagnosticsInEditor()
 	})
 	b.SetDiagnostics(editorDiagnosticFacts(b, []insight.LSPDiagnostic{wire}))

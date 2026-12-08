@@ -14,8 +14,7 @@ import (
 func (e *Editor) retainMappedDiagnosticPaint(previous, next insight.Diagnostics) bool {
 	if e.diagnosticProjectedID == "" || next.ID == "" || e.MatchesDiagnosticSource(next) ||
 		!slices.Equal(previous.Diagnostics, next.Diagnostics) ||
-		next.Binding != "exact-version" || next.ReportedVersion == nil ||
-		*next.ReportedVersion != next.WireVersion || next.WireVersion <= 0 || next.Limited ||
+		!next.VersionBound() || next.Limited ||
 		(next.State != insight.Stale && !next.HasExactSource()) ||
 		previous.Boundary.Producer.InstanceID == "" || previous.Boundary.Producer != next.Boundary.Producer {
 		return false

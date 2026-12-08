@@ -1346,6 +1346,27 @@ CRLF and atomic-refusal checks plus instrumented byte-vector and mirror fuzzers
 guard the new mutation/observation ordering; repository, native and complete-plan
 acceptance remain separately recorded gates.
 
+## Changed-file diagnostic delivery (2026-12-07)
+
+Linux amd64, i7-10750H. Before, every language-server change published a
+complete diagnostic snapshot on the LSP state topic; the shell decoded it,
+cloned it and compared every file. One file's new result in a dense workspace
+cost, per publication:
+
+| Files × problems | Before: encode, decode, replica, consumer | After: `BenchmarkDiagnosticChangeOneFile` |
+|---|---|---|
+| 100 × 2 | 0.95 ms, 0.51 MB, 4,123 allocations, 88 KB wire | 11 µs, 6.4 KB, 59 allocations, 0.9 KB wire |
+| 1,000 × 4 | 8.8 ms, 6.4 MB, 47,031 allocations, 1.1 MB wire | 63 µs, 8.4 KB, 66 allocations, 1.2 KB wire |
+| 4,096 × 8 | 53.5 ms, 37 MB, 241,743 allocations, 6.2 MB wire | 0.25 ms, 12 KB, 79 allocations, 1.6 KB wire |
+
+The state topic now carries only the path-log cursor; the replica reads the
+changed files (`lsp.diagnostic_changes`) and the shell reads its mirror with
+its own cursor. The gate holds the allocation ceilings in
+`scripts/perf_ceilings.txt`. The remaining per-read cost is one pass over the
+retained file headers, not a copy of their results. Problems rebuilds only the
+changed files' rows; the measured edit-to-result times per server are in
+[freshness](editor.md#freshness-pacing-and-delivery).
+
 ## Qualified diagnostic summaries (2026-10-30)
 
 Linux amd64, i7-10750H, Go 1.25.9, GOMAXPROCS=2, three 200 ms runs:

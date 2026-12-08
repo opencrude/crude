@@ -58,10 +58,10 @@ func stateFenceValue(topic, value int, version uint64) coreprotocol.WorkspaceSta
 		}, AgentDefaults: &setting.Agents{ActiveProfile: label, MaxConcurrent: value}}
 	case 2:
 		return coreprotocol.WorkspaceState{LSP: &coreprotocol.LSPSnapshot{
-			Version: uint64(value), DiagnosticVersion: uint64(value + 1000), Available: true, Connected: true, Ready: true,
+			Version: uint64(value), Available: true, Connected: true, Ready: true,
 			Status: insight.LSPConnected, ShowInEditor: true,
 			Generation:  "fuzz-owner",
-			Diagnostics: map[string]insight.Diagnostics{"/fuzz.go": {ID: label, Diagnostics: []insight.LSPDiagnostic{{Message: label, Line: value, Severity: insight.DiagWarning}}}},
+			Diagnostics: insight.DiagnosticCursor{Log: label, Revision: uint64(value + 1000)},
 		}}
 	case 3:
 		infos := coreprotocol.TerminalInfos{{ID: "terminal", Title: label, Cols: 80, Rows: 24, Alive: value%2 == 0}}
@@ -124,11 +124,10 @@ func (a *stateFenceOracle) check(t *testing.T, w *Workspace) {
 	if !keep.APIKey.Keep || keep.APIKey.Value != nil || !keep.OAuth.Keep || keep.OAuth.Value != nil || !reflect.DeepEqual(keep.Headers.KeepKeys, []string{"X-Tenant"}) || len(keep.Headers.Value) != 0 || !keep.ExtraBody.Keep || keep.ExtraBody.Value != nil {
 		t.Fatal("unchanged write-only markers became secret writes")
 	}
-	diagnostics := w.LSPMgr().DiagnosticSnapshot()
-	batch := diagnostics.Diagnostics["/fuzz.go"]
-	ds := batch.Diagnostics
+	cursor := w.lsp.snapshot.Diagnostics
+	generation, _ := w.LSPMgr().ContextCursor("")
 	connected, status, problem := w.LSPMgr().Status()
-	if diagnostics.Generation != "fuzz-owner" || batch.ID != stateFenceLabel(a.values[2]) || w.LSPMgr().Version() != uint64(a.values[2]) || diagnostics.Version != uint64(a.values[2]+1000) || len(diagnostics.Diagnostics) != 1 || len(ds) != 1 || ds[0].Message != stateFenceLabel(a.values[2]) || ds[0].Line != a.values[2] || ds[0].Severity != insight.DiagWarning || !connected || status != insight.LSPConnected || problem != "" || !w.LSPMgr().ServerReady() || !w.LSPMgr().ShowDiagnosticsInEditor() || w.LSPMgr().ShowDiagnosticsInTree() {
+	if generation != "fuzz-owner" || cursor.Log != stateFenceLabel(a.values[2]) || w.LSPMgr().Version() != uint64(a.values[2]) || cursor.Revision != uint64(a.values[2]+1000) || !connected || status != insight.LSPConnected || problem != "" || !w.LSPMgr().ServerReady() || !w.LSPMgr().ShowDiagnosticsInEditor() || w.LSPMgr().ShowDiagnosticsInTree() {
 		t.Fatal("LSP projection diverged")
 	}
 	infos := w.TermMgr().List()

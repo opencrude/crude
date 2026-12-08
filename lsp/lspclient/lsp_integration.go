@@ -28,19 +28,22 @@ import (
 // LSPIntegration manages a single LSP server connection for one project root.
 // Multiple files within the same root can be opened simultaneously.
 type LSPIntegration struct {
-	mu          sync.Mutex
-	client      *lsp.Client
-	serverCmd   string
-	serverArgs  []string
-	serverEnv   map[string]string
-	settings    map[string]any
-	initOptions map[string]any
-	scopes      []setting.LSPConfigurationScope
-	config      lsp.Configuration
-	configErr   error
-	environment lsp.ProcessEnvironment
-	envErr      error
-	program     catalog.PackageManagerRecipe
+	mu                 sync.Mutex
+	client             *lsp.Client
+	serverCmd          string
+	serverArgs         []string
+	serverEnv          map[string]string
+	settings           map[string]any
+	initOptions        map[string]any
+	scopes             []setting.LSPConfigurationScope
+	config             lsp.Configuration
+	configErr          error
+	environment        lsp.ProcessEnvironment
+	envErr             error
+	program            catalog.PackageManagerRecipe
+	commandDiagnostics *catalog.DiagnosticCommand
+	saveReadiness      *catalog.SaveReadiness
+	reopenAfterSave    bool
 	// startAdmission is the runtime owner's launch-epoch check. It must be
 	// memory-only; construction and joined cancellation still belong here.
 	startAdmission func() error
@@ -65,6 +68,7 @@ type LSPIntegration struct {
 	changed  chan struct{}
 
 	onDiagnostics       func(insight.DiagnosticPublication)
+	onReadinessChanged  func()
 	onAssistanceChanged func()
 	// onUnopened receives unversioned publications for files this client has
 	// not opened, for example from a server that checks a whole project.
@@ -94,8 +98,10 @@ func WithServerEnv(env map[string]string) LSPIntegrationOption {
 }
 
 type lspLaunch struct {
-	completions map[string]registeredCompletion
-	evidence    *serverEvidence
+	statusReady         bool
+	projectScanObserved bool
+	completions         map[string]registeredCompletion
+	evidence            *serverEvidence
 	// pull is this launch's pull diagnostic state; its work ends with Stop.
 	pull       *pullState
 	cancel     context.CancelFunc
@@ -135,11 +141,13 @@ func WithStartAdmission(admit func() error) LSPIntegrationOption {
 }
 
 type openFileState struct {
-	version    int
-	uri        string
-	languageID string
-	text       string
-	boundary   insight.Boundary
+	observedVersionedPush bool
+	requireVersionedPush  bool
+	version               int
+	uri                   string
+	languageID            string
+	text                  string
+	boundary              insight.Boundary
 	// syncedAt is when this version was admitted; publishedAt and publication
 	// record the latest publication for exactly this version.
 	syncedAt    time.Time
@@ -281,8 +289,13 @@ func (l *LSPIntegration) Start(ctx context.Context) error {
 		var args []string
 		command, args, err = resolveServerProgram(initCtx, l.serverCmd, l.serverArgs, l.environment, l.program)
 		if err == nil {
+			var experimental string
+			if l.saveReadiness != nil {
+				experimental = l.saveReadiness.Capability
+			}
 			client, err = lsp.NewClient(lsp.ClientConfig{
-				Command: command, Args: args, RootURI: l.rootURI,
+				ExperimentalBoolean: experimental,
+				Command:             command, Args: args, RootURI: l.rootURI,
 				Environment: l.environment, Configuration: l.config, InitOptions: l.initOptions,
 				StderrSink: launch.evidence.stderr,
 				TransportWrap: func(reader io.Reader, writer io.Writer) (io.Reader, io.Writer) {
@@ -342,6 +355,11 @@ func (l *LSPIntegration) Start(ctx context.Context) error {
 					l.updateProgress(launch, token, value.Kind)
 				}
 			})
+			if recipe := l.saveReadiness; recipe != nil {
+				client.RegisterNotificationHandler(recipe.Method, func(_ context.Context, _ string, raw json.RawMessage) {
+					l.updateReadiness(launch, raw)
+				})
+			}
 			err = client.Initialize(initCtx, true)
 		}
 	}
@@ -355,6 +373,10 @@ func (l *LSPIntegration) Start(ctx context.Context) error {
 		l.pipe = pipe
 		if launch.pull != nil {
 			installStaticProviderLocked(launch, client)
+			if recipe := l.commandDiagnostics; recipe != nil && client.CommandSupported(recipe.Command) {
+				launch.pull.command = recipe
+				launch.pull.commandSlot = make(chan struct{}, 1)
+			}
 		}
 	}
 	l.mu.Unlock()
@@ -416,6 +438,32 @@ func (l *LSPIntegration) OpenFile(ctx context.Context, filePath, languageID, tex
 	if state := l.openFiles[fp]; state != nil {
 		return l.updateFileLocked(ctx, fp, state, text, boundary)
 	}
+	return l.openFileLocked(ctx, fp, languageID, text, boundary, false)
+}
+
+// ReopenDiagnosticView replaces one server view, not the editor document or
+// server process. A prior unversioned close clear cannot answer the new open.
+func (l *LSPIntegration) ReopenDiagnosticView(ctx context.Context, filePath, languageID, text string, boundary insight.Boundary) (int, error) {
+	fp, err := diagnosticPath(filePath, boundary)
+	if err != nil {
+		return 0, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.availableLocked(ctx); err != nil {
+		return 0, err
+	}
+	state := l.openFiles[fp]
+	if state == nil || !state.observedVersionedPush && !l.reopenAfterSave {
+		return 0, errors.New("versioned diagnostic view is unavailable")
+	}
+	if err := l.closeFileLocked(ctx, fp); err != nil {
+		return 0, err
+	}
+	return l.openFileLocked(ctx, fp, languageID, text, boundary, true)
+}
+
+func (l *LSPIntegration) openFileLocked(ctx context.Context, fp, languageID, text string, boundary insight.Boundary, requireVersion bool) (int, error) {
 	if l.versionCounter == math.MaxInt32 {
 		return 0, errors.New("LSP wire version exhausted")
 	}
@@ -426,7 +474,8 @@ func (l *LSPIntegration) OpenFile(ctx context.Context, filePath, languageID, tex
 	}
 	// The notification reader uses mu too: it cannot observe this admission
 	// until the immutable input and version have been installed together.
-	state := &openFileState{uri: uri, languageID: languageID, text: text, boundary: cloneBoundary(boundary)}
+	state := &openFileState{uri: uri, languageID: languageID, text: text, boundary: cloneBoundary(boundary),
+		observedVersionedPush: requireVersion, requireVersionedPush: requireVersion}
 	state.resetVersion(version)
 	l.openFiles[fp] = state
 	l.versionCounter = version
@@ -475,6 +524,39 @@ func (l *LSPIntegration) updateFileLocked(ctx context.Context, path string, stat
 	l.signalLocked()
 	l.pullDocumentLocked(l.launch, path, state)
 	return version, nil
+}
+
+// RelabelFile gives the open document a new source identity when the
+// server already has exactly this text in the same context: nothing goes to
+// the server, the version stays, and the answer for it, now or later, is
+// published under the new boundary. It reports false when the server needs
+// the text sent (UpdateFile). The closed-file check had just sent a C file
+// when the editor opened it; a resend of the same text made clangd's answer
+// name an old version, and clangd stays quiet for unchanged text.
+func (l *LSPIntegration) RelabelFile(filePath, text string, boundary insight.Boundary) (int, bool) {
+	fp := filepath.Clean(filePath)
+	l.mu.Lock()
+	state := l.openFiles[fp]
+	same := boundary
+	if state != nil {
+		same.Source = state.boundary.Source
+	}
+	if state == nil || state.text != text || !equalBoundary(state.boundary, same) {
+		l.mu.Unlock()
+		return 0, false
+	}
+	state.boundary = cloneBoundary(boundary)
+	var deliver func()
+	if len(state.parts) > 0 {
+		deliver = l.publishPartsLocked(l.launch, fp, state)
+	}
+	version := state.version
+	l.signalLocked()
+	l.mu.Unlock()
+	if deliver != nil {
+		deliver()
+	}
+	return version, true
 }
 
 // ErrNoDocumentChanges means this producer does not synchronize edited text.
@@ -550,10 +632,13 @@ func (l *LSPIntegration) availableLocked(ctx context.Context) error {
 func (l *LSPIntegration) CloseFile(ctx context.Context, filePath string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	fp := filepath.Clean(filePath)
+	_ = l.closeFileLocked(ctx, filepath.Clean(filePath))
+}
+
+func (l *LSPIntegration) closeFileLocked(ctx context.Context, fp string) error {
 	state, ok := l.openFiles[fp]
 	if !ok {
-		return
+		return nil
 	}
 	delete(l.openFiles, fp)
 	for _, pull := range state.pulls {
@@ -566,22 +651,35 @@ func (l *LSPIntegration) CloseFile(ctx context.Context, filePath string) {
 	client := l.client
 
 	if client == nil {
-		return
+		return nil
 	}
-	_ = client.NotifyDidCloseTextDocument(ctx, uri)
+	return client.NotifyDidCloseTextDocument(ctx, uri)
 }
 
-func (l *LSPIntegration) NotifySave(ctx context.Context, path, text string, reason int, before bool) {
+// ErrSaveNotReady means the server has not reached its save admission edge.
+var ErrSaveNotReady = errors.New("the language server is not ready to check saved files")
+
+// NotifySave sends the save notice for path when text is still the
+// synchronized document: before the write with before set, then after it,
+// when it also asks a pull server for the saved file's diagnostics. It
+// returns ErrSaveNotReady while the server cannot check saved files yet.
+func (l *LSPIntegration) NotifySave(ctx context.Context, path, text string, reason int, before bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	state := l.openFiles[filepath.Clean(path)]
-	if l.client == nil || state == nil {
-		return
+	if l.client == nil || state == nil || state.text != text {
+		return errors.New("the saved text is no longer the synchronized document")
 	}
-	_ = l.client.NotifyDocumentSave(ctx, state.uri, text, reason, before)
+	if !before && !l.readyForSaveLocked() {
+		return ErrSaveNotReady
+	}
+	if err := l.client.NotifyDocumentSave(ctx, state.uri, text, reason, before); err != nil {
+		return err
+	}
 	if !before {
 		l.pullDocumentLocked(l.launch, filepath.Clean(path), state)
 	}
+	return nil
 }
 
 // RequestDocumentSymbols returns a hierarchical outline (functions, types,
@@ -835,26 +933,36 @@ func reapedProcessExitOnly(err error) bool {
 	}
 }
 
-// NotifyWatchedFilesChanged sends workspace/didChangeWatchedFiles to the LSP
-// server for files that changed on disk (outside the editor).
-func (l *LSPIntegration) NotifyWatchedFilesChanged(ctx context.Context, filePath string, changeType int) {
+// WatchedFile is one disk event for workspace/didChangeWatchedFiles. Type is
+// the protocol's change type: 1 created, 2 changed, 3 deleted.
+type WatchedFile struct {
+	Path string
+	Type int
+}
+
+// NotifyWatchedFilesChanged sends one workspace/didChangeWatchedFiles
+// notification for files that changed on disk (outside the editor). One
+// notification for a whole batch lets a server rebuild its view once: gopls
+// took 19 seconds to report a 1,001-file agent edit sent as 873 separate
+// notifications.
+func (l *LSPIntegration) NotifyWatchedFilesChanged(ctx context.Context, files []WatchedFile) {
+	events := make([]protocol.FileEvent, 0, len(files))
 	l.mu.Lock()
 	client := l.client
+	for _, file := range files {
+		fp := filepath.Clean(file.Path)
+		// The editor owns the text of an open document. A disk event for that
+		// document could cause the server to apply its edit to a fresh disk read.
+		if _, open := l.openFiles[fp]; open && file.Type == int(protocol.Changed) {
+			continue
+		}
+		events = append(events, protocol.FileEvent{URI: protocol.URIFromPath(fp), Type: protocol.FileChangeType(file.Type)})
+	}
 	l.mu.Unlock()
-
-	if client == nil {
+	if client == nil || len(events) == 0 {
 		return
 	}
-
-	fp := filepath.Clean(filePath)
-	uri := string(protocol.URIFromPath(fp))
-
-	_ = client.NotifyDidChangeWatchedFiles(ctx, []protocol.FileEvent{
-		{
-			URI:  protocol.DocumentURI(uri),
-			Type: protocol.FileChangeType(changeType),
-		},
-	})
+	_ = client.NotifyDidChangeWatchedFiles(ctx, events)
 }
 
 // Diagnostics returns nil because per-file diagnostics arrive through a callback.
@@ -894,8 +1002,19 @@ func (l *LSPIntegration) updateDiagnostics(launch *lspLaunch, uri protocol.Docum
 		l.mu.Unlock()
 		return
 	}
+	if version == nil && state.requireVersionedPush {
+		l.mu.Unlock()
+		return
+	}
+	state.observedVersionedPush = version != nil
 	if state.parts == nil {
 		state.parts = map[string]diagnosticPart{}
+	}
+	if _, confirmed := state.parts[pullPart+commandDiagnosticID]; confirmed && version == nil {
+		// An uncorrelated push cannot replace a complete report for this
+		// version. A real content or context update clears these parts.
+		l.mu.Unlock()
+		return
 	}
 	state.parts[pushPart] = pushDiagnosticPart(diags, version, originals)
 	deliver := l.publishPartsLocked(launch, filePath, state)
@@ -951,19 +1070,38 @@ func (l *LSPIntegration) signalLocked() {
 
 func (l *LSPIntegration) updateProgress(launch *lspLaunch, token, kind string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.launch != launch {
+		l.mu.Unlock()
 		return
 	}
+	wasReady, wasBusy := l.readyForSaveLocked(), len(l.progress) > 0
 	switch kind {
 	case "begin":
 		l.progress[token] = true
 	case "end":
 		delete(l.progress, token)
+		if l.saveReadiness != nil && token == l.saveReadiness.ProjectScanToken {
+			launch.projectScanObserved = true
+		}
 	default:
+		l.mu.Unlock()
 		return
 	}
 	l.signalLocked()
+	changed := wasReady != l.readyForSaveLocked() || wasBusy != (len(l.progress) > 0)
+	notify := l.onReadinessChanged
+	l.mu.Unlock()
+	if changed && notify != nil {
+		notify()
+	}
+}
+
+// OnReadinessChanged installs a wake for the owner of pending save intents
+// and of checks that wait for the server's own work to end (Busy).
+func (l *LSPIntegration) OnReadinessChanged(fn func()) {
+	l.mu.Lock()
+	l.onReadinessChanged = fn
+	l.mu.Unlock()
 }
 
 // Busy reports active work-done progress, such as an initial project load.
@@ -971,7 +1109,40 @@ func (l *LSPIntegration) updateProgress(launch *lspLaunch, token, kind string) {
 func (l *LSPIntegration) Busy() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.progress) > 0
+	return len(l.progress) > 0 || !l.readyForSaveLocked()
+}
+
+// ReadyForSave describes save admission, not analysis or build completion.
+func (l *LSPIntegration) ReadyForSave() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.readyForSaveLocked()
+}
+
+func (l *LSPIntegration) readyForSaveLocked() bool {
+	return l.saveReadiness == nil || l.launch != nil && l.launch.statusReady && l.launch.projectScanObserved
+}
+
+func (l *LSPIntegration) updateReadiness(launch *lspLaunch, raw json.RawMessage) {
+	var fields map[string]json.RawMessage
+	var ready *bool
+	if len(raw) > 65536 || json.Unmarshal(raw, &fields) != nil || json.Unmarshal(fields[l.saveReadiness.ReadyField], &ready) != nil || ready == nil {
+		return
+	}
+	l.mu.Lock()
+	if l.launch != launch || launch.statusReady == *ready {
+		l.mu.Unlock()
+		return
+	}
+	wasReady := l.readyForSaveLocked()
+	launch.statusReady = *ready
+	l.signalLocked()
+	changed := wasReady != l.readyForSaveLocked()
+	notify := l.onReadinessChanged
+	l.mu.Unlock()
+	if changed && notify != nil {
+		notify()
+	}
 }
 
 // Settled diagnostics bound how long a quiet server is trusted: the wait after
@@ -998,15 +1169,22 @@ func (l *LSPIntegration) AwaitDiagnostics(ctx context.Context, filePath string) 
 			l.mu.Unlock()
 			return insight.DiagnosticPublication{}, false
 		}
-		published, synced, busy, changed := state.publishedAt, state.syncedAt, len(l.progress) > 0, l.changed
+		published, synced, busy, changed := state.publishedAt, state.syncedAt, len(l.progress) > 0 || !l.readyForSaveLocked() || state.pullInFlight(), l.changed
 		publication := clonePublication(state.publication)
 		if ctx.Err() != nil {
 			l.mu.Unlock()
 			return publication, false
 		}
+		if _, confirmed := state.parts[pullPart+commandDiagnosticID]; confirmed && !busy {
+			// A completed request group, not a quiet push, establishes this
+			// result. It needs no additional observation interval.
+			l.mu.Unlock()
+			return publication, true
+		}
 		var timer *time.Timer
 		var fired <-chan time.Time
-		if !published.IsZero() && !busy {
+		needsConfirmation := launch.pull != nil && launch.pull.command != nil && publication.ReportedVersion == nil
+		if !published.IsZero() && !busy && !needsConfirmation {
 			quiet := min(max(published.Sub(synced), minDiagnosticsQuiet), maxDiagnosticsQuiet)
 			remaining := quiet - time.Since(published)
 			if remaining <= 0 {
@@ -1026,6 +1204,15 @@ func (l *LSPIntegration) AwaitDiagnostics(ctx context.Context, filePath string) 
 			timer.Stop()
 		}
 	}
+}
+
+func (s *openFileState) pullInFlight() bool {
+	for _, pull := range s.pulls {
+		if pull.inFlight {
+			return true
+		}
+	}
+	return false
 }
 
 func stateVersion(state *openFileState) int {

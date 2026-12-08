@@ -170,7 +170,7 @@ func TestRefreshReplacesTheStoppedServersProjectResults(t *testing.T) {
 	m.StartForWorkspace(root)
 	awaitLSP(t, func() bool { return len(r.Snapshot()) == 2 })
 
-	m.Refresh(root)
+	m.RestartAll(root)
 	if _, ok := m.FileDiagnostics(util); ok {
 		t.Fatal("Refresh kept a result of the stopped server; the new server does not report clean files")
 	}
@@ -219,7 +219,7 @@ func TestRefreshReplacesClosedDocumentAndReleasedProbeResults(t *testing.T) {
 			if batch, ok := m.FileDiagnostics(path); !ok || batch.State != insight.Stale {
 				t.Fatalf("Stop lost out-of-date evidence: %+v, present=%v", batch, ok)
 			}
-			m.Refresh(root)
+			m.RestartAll(root)
 			if batch, ok := m.FileDiagnostics(path); ok {
 				t.Fatalf("Refresh kept a %s result: %+v", origin, batch)
 			}
@@ -248,7 +248,7 @@ func TestRefreshKeepsLiveUnsavedDocumentUntilReplacementDiagnostics(t *testing.T
 	}
 	first := runtime.Snapshot()[0]
 	late := first.Publication(path, []insight.LSPDiagnostic{{Message: "retired error", Severity: insight.DiagError}})
-	m.Refresh(root)
+	m.RestartAll(root)
 	if retained, ok := m.FileDiagnostics(path); !ok || retained.ID != before.ID || retained.State != insight.Stale {
 		t.Fatalf("Refresh discarded the live document's evidence: %+v, present=%v", retained, ok)
 	}

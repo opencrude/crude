@@ -143,8 +143,10 @@ func TestLiveLSPDiagnosticsRecoverAfterWatchGap(t *testing.T) {
 		t.Fatalf("typed invalid declaration did not reach diagnostics: %+v settled=%v err=%v", answer, settled, err)
 	}
 	var snapshot coreprotocol.LSPSnapshot
+	var changes coreprotocol.LSPResult
 	wire.call(t, attached.WorkspaceID, coreprotocol.LSPSnapshotMethod, coreprotocol.LSPRequest{}, &snapshot)
-	if snapshot.Diagnostics[path].ID != answer.ID || snapshot.Insights.Errors == 0 {
+	wire.call(t, attached.WorkspaceID, coreprotocol.LSPDiagnosticChangesMethod, coreprotocol.LSPRequest{}, &changes)
+	if changes.Diagnostics.Changed[path].ID != answer.ID || snapshot.Insights.Errors == 0 {
 		t.Fatal("the connected shell did not receive the agent's diagnostic result")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != good {

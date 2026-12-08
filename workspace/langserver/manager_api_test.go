@@ -41,7 +41,7 @@ func TestLSPManager_InvalidateDiagnosticsRetainsEvidence(t *testing.T) {
 	m, client, snapshot := diagnosticFixture(t)
 	client.Emit(client.Publication(snapshot.Path, []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "x"}}))
 	before := requireDiagnostic(t, m, snapshot.Path, "x")
-	m.InvalidateFile(snapshot.Path)
+	m.StopServer(m.ServerHealthSnapshots()[0].ID)
 	after, ok := m.FileDiagnostics(snapshot.Path)
 	assert.True(t, ok)
 	assert.Equal(t, before.ID, after.ID)

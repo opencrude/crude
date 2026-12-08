@@ -69,9 +69,17 @@ workspace's Errand (a session rooted in the `errand` role): it installs and
 configures language servers for the user and may write the `lsp.*` paths and
 `terminal.environment` at workspace scope only. Application scope and
 `lsp.ask_errand` (whether Crude wakes Errand) stay human-only for Errand too.
-`lsp.restart` (domain, execute) restarts one exact server from the
-`diagnostics.workspace` lsp view, or `all`; its receipt says the restart was
-requested, not that the server connected. `diagnostics.workspace` view
+`lsp.recheck` (domain, execute) is Problems Refresh: the running servers are
+asked for fresh results and only failed servers restart. `lsp.restart` (domain,
+execute) restarts one exact server from the `diagnostics.workspace` lsp view, or
+`all`; agents use it for a failed server or one that keeps a fixed problem
+after a recheck. Receipts say the request was accepted, not that a server
+answered. Problem rows and records carry `freshness`: `current`, `unverified`,
+`rechecking` or `out_of_date`; current results are listed first, and agents act
+only on current or unverified ones. A `setup: true` record (Problems evidence
+`setup`) is a header or module the server cannot find in a file Crude never saw
+clean or changed: agents fix the server's configuration with the user's
+approval, never the code. `diagnostics.workspace` view
 `problems` lists project problems per server and file with counts and the top
 messages, and each closed file that Crude could not check with the reason; the lsp view adds recent unexpected exits, whether Crude is
 restarting the server, the server's own bounded evidence (labelled as server
@@ -345,7 +353,9 @@ same native/MCP gateway and immutable external launch grants.
 `diagnostics.problems` uses `page.view=problems` by default. Rows follow the
 panel's filter and display order. Each problem appears once, including diagnostics
 under collapsed file groups, with 1-based positions, severity, code, source, and
-evidence state. `group_collapsed` marks rows not expanded on screen.
+evidence state. `group_collapsed` marks rows not expanded on screen. A file
+with a superseded report is a `file_status` record, without old messages or
+positions. Workspace problem inspection also omits those details.
 `page.view=analysis` pages the panel's project check status. `page.filter`
 narrows a read without changing the user filter. Continue with the exact `next`
 page from the same observation. `model_at` is when the shell installed its model,

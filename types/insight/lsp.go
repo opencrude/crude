@@ -127,6 +127,8 @@ const (
 	LanguageIdle LanguageServiceState = "idle"
 	// LanguageStarting: a server is starting or catching up with edits.
 	LanguageStarting LanguageServiceState = "starting"
+	// LanguageWaiting means a server cannot start until a process slot is free.
+	LanguageWaiting LanguageServiceState = "waiting"
 	// LanguageReady: a server runs for the active file. A quiet state.
 	LanguageReady LanguageServiceState = "ready"
 	// LanguageFailed: a server could not start or stopped with an error.
@@ -163,6 +165,10 @@ type LanguageServiceStatus struct {
 // ServerAnalysis is scheduled diagnostic coverage for one launch and project root.
 // Checked counts current answers, including empty reports. Unchecked counts
 // files that could not be checked, never successful answers.
+// AnalysisWaiting is the status of a server whose files the project check has
+// not started yet.
+const AnalysisWaiting = "Waiting to check files"
+
 type ServerAnalysis struct {
 	ID, Server, Root          string
 	Checked, Total, Unchecked int
@@ -195,10 +201,22 @@ type ProjectInsights struct {
 	DiagnosticsObserved   int
 	DiagnosticsStale      int
 	DiagnosticsUnverified int
+	// DiagnosticsRechecking counts older results that a server will replace
+	// without user action: work Crude knows is still to come.
+	DiagnosticsRechecking int
 	DiagnosticsLimited    int
 	CoverageDetail        string
 	// Analysis contains scheduled checks, not inferred native project coverage.
-	Analysis         []ServerAnalysis
+	Analysis []ServerAnalysis
+	// ProjectCheckActive is true while the project check runs or has work
+	// queued: results of closed files may still change.
+	ProjectCheckActive bool
+	// ServersWorking is true while a running server reports work in
+	// progress, for example loading its workspace or running cargo check.
+	ServersWorking bool
+	// ProjectCheckWait says why the check pauses for the computer, for
+	// example on battery power. Waits that are part of checking (typing, an
+	// agent's check, a server that prepares its project) are not pauses.
 	ProjectCheckWait string
 	// ProjectCheckUnchecked counts closed files whose server gave no usable
 	// result; the check does not try them again until they or the

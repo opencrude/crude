@@ -10,6 +10,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"crude/agent/worktree"
+	"crude/workspace/docsave"
 	"crude/workspace/document"
 )
 
@@ -273,12 +274,20 @@ func (s *Service) reconcileLocked(id string) error {
 		return errors.Join(err, persistErr)
 	} else {
 		previousRevision := original.snapshot.Revision
+		diskChanged := original.snapshot.DiskHash != d.snapshot.DiskHash || original.snapshot.DiskExists != d.snapshot.DiskExists
 		*original = *d
 		if d.snapshot.Revision != previousRevision {
 			// The staged merge was refused by noteRecentEditsLocked; record
 			// its persisted operations now, as accepted commands do.
 			s.noteAcceptedCommandLocked(original, previousRevision)
 			s.observeAnalysisLocked(original)
+		}
+		if diskChanged && original.lspOpen && s.lsp != nil && original.snapshot.DiskExists &&
+			!original.snapshot.Dirty && !original.snapshot.Conflict {
+			// The canonical text now matches the committed disk change.
+			// Send save after syncing this exact revision, not from an
+			// earlier watcher callback with the old overlay.
+			s.lsp.NotifyFileSave(context.Background(), original.snapshot.Path, string(original.snapshot.Text), docsave.Manual, false)
 		}
 	}
 	return err

@@ -1,10 +1,10 @@
 package filetree
 
 import (
+	"maps"
 	"path/filepath"
 	"testing"
 
-	"crude/core/shellport"
 	"crude/types/insight"
 )
 
@@ -29,12 +29,25 @@ func TestSharedDiagnosticProjectionRetainsTreePathsAndExpansion(t *testing.T) {
 		return insight.Diagnostics{ID: id, Binding: "exact-version", WireVersion: 7, ReportedVersion: &v, State: insight.Provisional,
 			Boundary: insight.Boundary{Source: insight.Source{Path: path}, Context: insight.Context{UnknownInputs: []string{"Build graph unknown"}}}, Diagnostics: ds}
 	}
-	snapshot := shellport.LSPDiagnosticSnapshot{Generation: "canonical-workspace", Version: 1, Diagnostics: map[string]insight.Diagnostics{
+	snapshot := map[string]insight.Diagnostics{
 		a: makeFact("fact-a", a, insight.DiagError), b: makeFact("fact-b", b, insight.DiagWarning, insight.DiagHint), deep: makeFact("fact-deep", deep, insight.DiagError),
-	}}
-	var consumer shellport.LSPDiagnosticConsumer
-	project := func(snapshot shellport.LSPDiagnosticSnapshot) {
-		for path, fact := range consumer.Consume(snapshot) {
+	}
+	// The shell receives only the files whose results changed.
+	previous := map[string]insight.Diagnostics{}
+	project := func(snapshot map[string]insight.Diagnostics) {
+		changed := map[string]insight.Diagnostics{}
+		for path, fact := range snapshot {
+			if old, ok := previous[path]; !ok || old.ID != fact.ID || old.State != fact.State {
+				changed[path] = fact
+			}
+		}
+		for path := range previous {
+			if _, ok := snapshot[path]; !ok {
+				changed[path] = insight.Diagnostics{}
+			}
+		}
+		previous = maps.Clone(snapshot)
+		for path, fact := range changed {
 			errs, warns, hints := 0, 0, 0
 			if fact.HasExactSource() {
 				for _, d := range fact.Diagnostics {
@@ -72,12 +85,11 @@ func TestSharedDiagnosticProjectionRetainsTreePathsAndExpansion(t *testing.T) {
 	}
 	// Stop keeps stale evidence in Problems, but a stale source is not a current
 	// file-tree badge. The fact itself is never cleared or rewritten by the tree.
-	stale := snapshot.Diagnostics[a]
+	stale := snapshot[a]
 	stale.State = insight.Stale
-	snapshot.Diagnostics[a] = stale
-	snapshot.Version++
+	snapshot[a] = stale
 	project(snapshot)
-	if tree.NodeByPath(a).DiagnosticCount != 0 || snapshot.Diagnostics[a].ID != "fact-a" || len(snapshot.Diagnostics[a].Diagnostics) != 1 {
+	if tree.NodeByPath(a).DiagnosticCount != 0 || snapshot[a].ID != "fact-a" || len(snapshot[a].Diagnostics) != 1 {
 		t.Fatal("stale projection lost provenance or painted current")
 	}
 }

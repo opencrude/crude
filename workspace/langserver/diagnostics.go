@@ -6,45 +6,212 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 
+	"crude/insight/catalog"
 	"crude/insight/facts"
 	"crude/internal/fileuri"
 	"crude/types/insight"
+	"crude/types/setting"
 	"crude/workspace/document"
 )
 
-// DiagnosticCursor returns the store identity and version for the diagnostic projection.
-func (m *Manager) DiagnosticCursor() (string, uint64) {
+// diagnosticExport is the manager's path-keyed view of the fact store, with
+// the freshness of each result. Readers copy only the files that changed after
+// their cursor; nothing is exported when neither the store nor the manager
+// changed.
+type diagnosticExport struct {
+	log          *facts.PathLog
+	store        *facts.Store
+	storeVersion uint64
+	version      uint64
+	headers      []facts.Header
+	best         map[string]facts.Header
+}
+
+// syncExportLocked brings the export up to the fact store and to the
+// manager's knowledge of which results its servers will check again.
+func (m *Manager) syncExportLocked() {
+	x := &m.export
+	store := m.facts()
+	if x.log == nil || x.store != store {
+		x.log, x.store, x.storeVersion, x.version = facts.NewPathLog(), store, 0, 0
+		x.best = make(map[string]facts.Header)
+	}
+	if store == nil {
+		return
+	}
+	if version := store.Version(); x.storeVersion == version && x.version == m.version && x.version != 0 {
+		return
+	}
+	x.storeVersion, x.version = store.Version(), m.version
+	x.headers = store.Headers(x.headers[:0])
+	clear(x.best)
+	for _, h := range x.headers {
+		if !h.Answered || h.Path == "" {
+			continue
+		}
+		if doc := m.documents[h.Path]; doc != nil && doc.diskView && !doc.editor && doc.source.DocumentID == h.DocumentID {
+			// A borrowed view's answer is not yet a project result. Keep
+			// the existing file projection until the disk lease validates
+			// and the check commits or rejects the answer on release.
+			continue
+		}
+		if current, ok := x.best[h.Path]; !ok || facts.Prefer(h, current) {
+			x.best[h.Path] = h
+		}
+	}
+	for path, h := range x.best {
+		freshness := m.freshnessLocked(path, h)
+		key := h.DocumentID + "\x00" + strconv.FormatUint(h.Changed, 10) + "\x00" + string(freshness)
+		if old, ok := x.log.Key(path); ok && old == key {
+			continue
+		}
+		batch, ok := store.Snapshot(h.DocumentID)
+		if !ok {
+			continue
+		}
+		batch.Freshness = freshness
+		batch.Setup = m.setupResultLocked(store, path, batch)
+		x.log.Put(path, key, batch)
+	}
+	for _, path := range x.log.Paths() {
+		if _, ok := x.best[path]; !ok {
+			x.log.Remove(path)
+		}
+	}
+}
+
+// setupResultLocked reports whether every error in batch is one that its
+// server's catalog entry marks as a header or module it cannot find, in a
+// file that Crude never saw clean or changed. The audit's clean Quarry
+// project listed a cgo C file with "quarry_codec.h file not found": the Go
+// build passes the include path, clangd has no flags for the file. Its own
+// edit, or a change in a file it uses, makes such an error the code's again.
+func (m *Manager) setupResultLocked(store *facts.Store, path string, batch insight.Diagnostics) bool {
+	errors := 0
+	for _, d := range batch.Diagnostics {
+		if d.Severity == insight.DiagError {
+			errors++
+		}
+	}
+	if errors == 0 || store.Unblamed(path) {
+		return false
+	}
+	var spec setting.LSPServerSpec
+	if state := m.states[batch.Boundary.Context.ID]; state != nil {
+		spec = state.spec
+	} else if m.inventory != nil && m.inventory.byKey[batch.Boundary.Context.ID] != nil {
+		spec = m.inventory.byKey[batch.Boundary.Context.ID].spec
+	}
+	if spec.ServerID == "" {
+		return false
+	}
+	server, ok := catalog.Current().Server(spec.ServerID)
+	if !ok || len(server.SetupCodes) == 0 {
+		return false
+	}
+	for _, d := range batch.Diagnostics {
+		if d.Severity == insight.DiagError && !slices.Contains(server.SetupCodes, d.Code) {
+			return false
+		}
+	}
+	return true
+}
+
+// freshnessLocked says whether a retained result describes the file as it
+// is now, and if not, whether a server will answer for it again by itself.
+func (m *Manager) freshnessLocked(path string, h facts.Header) insight.Freshness {
+	switch {
+	case h.State != insight.Stale && h.Bound && !h.Limited:
+		return insight.FreshCurrent
+	case h.State != insight.Stale:
+		return insight.FreshUnverified
+	case m.willRecheckLocked(path, h):
+		return insight.FreshRechecking
+	}
+	return insight.FreshOutOfDate
+}
+
+// willRecheckLocked reports whether a server will replace this stale result
+// without user action: the document is open with a server that runs or
+// starts, or the closed-file check will look at the file again.
+func (m *Manager) willRecheckLocked(path string, h facts.Header) bool {
+	if m.closed || m.paused || m.analysisErrorLocked() != nil || !m.settings.Diagnostics {
+		return false
+	}
+	live := func(key string) bool {
+		state := m.states[key]
+		return state != nil && !state.stopped && state.teardownErr == nil && (state.status != insight.LSPFailed || state.restarting)
+	}
+	if doc := m.documents[path]; doc != nil && m.wantedLocked(doc) && len(doc.text) <= m.settings.MaxDocumentBytes {
+		if doc.key == "" {
+			return h.ContextID != "" && live(h.ContextID)
+		}
+		return live(doc.key)
+	}
+	key := m.projectOwnerLocked(path)
+	if key == "" {
+		key = h.ContextID
+	}
+	if result, ok := m.checkResults[path]; ok && result.outcome != "" {
+		return false
+	}
+	if state := m.states[key]; state != nil && state.stopped {
+		return false
+	}
+	if result, finished := m.checkResults[path]; finished && result.key == key && result.outcome != "" {
+		return false // this check ended without a usable result
+	}
+	if m.projectCheckAllowedLocked() && m.projectOwnerLocked(path) != "" {
+		return true
+	}
+	// A server that reports its own project replaces or settles the
+	// results of files that no editor holds.
+	state := m.states[key]
+	return live(key) && m.reportsProjectLocked(key, state)
+}
+
+// DiagnosticCursor is the export position after the latest change.
+func (m *Manager) DiagnosticCursor() insight.DiagnosticCursor {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.facts() == nil {
-		return "", m.version
-	}
-	return m.sources.Generation(), m.facts().Version()
+	m.syncExportLocked()
+	return m.export.log.Cursor()
 }
 
-// AllDiagnostics returns every document diagnostic, or nil without an insight source.
+// DiagnosticChanges returns the files whose results changed after cursor.
+func (m *Manager) DiagnosticChanges(cursor insight.DiagnosticCursor) insight.DiagnosticChanges {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.syncExportLocked()
+	return m.export.log.Since(cursor)
+}
+
+// AllDiagnostics returns every file's result with its freshness.
 func (m *Manager) AllDiagnostics() map[string]insight.Diagnostics {
 	m.mu.Lock()
-	sources := m.sources
-	m.mu.Unlock()
-	if sources == nil || sources.Facts() == nil {
+	defer m.mu.Unlock()
+	m.syncExportLocked()
+	if m.export.store == nil {
 		return nil
 	}
-	return diagnosticsByPath(sources.Facts())
+	return m.export.log.All()
 }
 
-// FileDiagnostics returns the diagnostics of one file.
+// FileDiagnostics returns the result of one file with its freshness. A file
+// that waits for its first answer reports that pending state with no result.
 func (m *Manager) FileDiagnostics(path string) (insight.Diagnostics, bool) {
+	path = filepath.Clean(path)
 	m.mu.Lock()
-	sources := m.sources
-	m.mu.Unlock()
-	if sources == nil || sources.Facts() == nil {
-		return insight.Diagnostics{}, false
+	defer m.mu.Unlock()
+	m.syncExportLocked()
+	if batch, ok := m.export.log.Get(path); ok || m.export.store == nil {
+		return batch, ok
 	}
-	return sources.Facts().SnapshotPath(filepath.Clean(path))
+	return m.export.store.SnapshotPath(path)
 }
 
 // The caller holds only the producer lock. This path never acquires document
@@ -135,13 +302,26 @@ func (m *Manager) receiveDiagnostics(key string, owner *lspClientState, p insigh
 	if sources == nil {
 		return
 	}
-	validSource := p.ReportedVersion == nil || *p.ReportedVersion != p.WireVersion ||
-		validDiagnosticSource(text, p.Diagnostics)
+	// A report bound to the sent text, by version or by arrival, must fit it.
+	bound := p.Arrival && p.ReportedVersion == nil || p.ReportedVersion != nil && *p.ReportedVersion == p.WireVersion
+	validSource := !bound || validDiagnosticSource(text, p.Diagnostics)
 	sources.Hold(func(identity DocumentIdentity) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.adjudicateDiagnosticsLocked(sources, identity, key, owner, p, validSource)
 	})
+}
+
+// clonePublication returns a copy that shares no slices or pointers with p.
+func clonePublication(p insight.DiagnosticPublication) *insight.DiagnosticPublication {
+	copy := p
+	copy.Diagnostics = slices.Clone(p.Diagnostics)
+	copy.Boundary.Context.UnknownInputs = slices.Clone(p.Boundary.Context.UnknownInputs)
+	if p.ReportedVersion != nil {
+		v := *p.ReportedVersion
+		copy.ReportedVersion = &v
+	}
+	return &copy
 }
 
 // adjudicateDiagnosticsLocked runs under the document authority and then the
@@ -165,14 +345,7 @@ func (m *Manager) adjudicateDiagnosticsLocked(sources Sources, identity Document
 	}
 	if doc.syncPending {
 		if doc.pendingPublication == nil || p.Sequence > doc.pendingPublication.Sequence {
-			copy := p
-			copy.Diagnostics = slices.Clone(p.Diagnostics)
-			copy.Boundary.Context.UnknownInputs = slices.Clone(p.Boundary.Context.UnknownInputs)
-			if p.ReportedVersion != nil {
-				v := *p.ReportedVersion
-				copy.ReportedVersion = &v
-			}
-			doc.pendingPublication = &copy
+			doc.pendingPublication = clonePublication(p)
 		}
 		return
 	}
@@ -181,9 +354,14 @@ func (m *Manager) adjudicateDiagnosticsLocked(sources Sources, identity Document
 	}
 	if !validSource {
 		_ = store.Invalidate(doc.source.DocumentID, "Diagnostic source range is outside the synchronized source or splits a UTF-16 surrogate.")
+		// The server's copy of the text no longer matches the editor's; send
+		// it whole again. csharp-ls once merged a disk read with an edit and
+		// reported a name that is not in the file.
+		m.askAgainLocked(path, doc)
 		m.bumpVersionLocked()
 		return
 	}
+	p.Diagnostics = owner.normalizeDiagnosticSites(p.Diagnostics)
 	if doc.diskView && m.checkPaths[path] && !m.projectPublicationFitsLocked(p) {
 		p.Diagnostics, p.Limited, p.Detail = nil, true, "The diagnostic store is full. Closed-file coverage is limited."
 	}
@@ -197,6 +375,9 @@ func (m *Manager) adjudicateDiagnosticsLocked(sources Sources, identity Document
 			m.bumpVersionLocked()
 		}
 		return
+	}
+	if err == nil {
+		doc.askedAgain = false
 	}
 	if err == nil && !p.Limited {
 		m.dropCheckResultLocked(path)

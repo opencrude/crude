@@ -11,7 +11,7 @@
 #                            fixture test binary binds its own chord, often F9.
 #   await-exit              wait for an autonomous journey's clean exit (last step)
 #   await:<literal line>    wait for this exact line in CRUDE_CAPTURE_EVIDENCE
-#   record:<seconds>        lossless native video of this exact window (FFMPEG_BIN)
+#   record:<seconds>        lossless native video of this exact window, 1–120 s (FFMPEG_BIN)
 #   type:<literal text>       type:main.go
 #   click:<col>,<row>[,<btn>] cell coords, btn 1=left 2=mid 3=right 4=whlup 5=whldn
 #   doubleclick:<col>,<row>   two left clicks 120 ms apart at one cell
@@ -401,8 +401,11 @@ for step in "$@"; do
       ;;
     record:*)
       duration="${step#record:}"
-      if [[ ! "$duration" =~ ^[0-9]+$ ]] || [ "$duration" -lt 1 ] || [ "$duration" -gt 30 ]; then
-        echo 'ERROR: record duration must be 1–30 seconds' >&2
+      # A movie must last until the language servers have recovered from a
+      # mass change, which can take a minute; lossless video is about 10 MB
+      # per second.
+      if [[ ! "$duration" =~ ^[0-9]+$ ]] || [ "$duration" -lt 1 ] || [ "$duration" -gt 120 ]; then
+        echo 'ERROR: record duration must be 1–120 seconds' >&2
         exit 1
       fi
       ffmpeg="${FFMPEG_BIN:-ffmpeg}"

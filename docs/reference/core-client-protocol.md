@@ -338,7 +338,10 @@ mutable Workspace.
   shell PieceTables are optimistic projections with private cursors and no source
   watcher. SQLite current-format checkpoints plus revision-fenced operation deltas
   and exact receipts commit before accepted edits; cold recovery is passive.
-  Stable document IDs survive durable file/directory relocation. Core file watchers publish ordered file facts; per-open document topics push
+  Stable document IDs survive durable file/directory relocation. Core file
+  watchers publish ordered file facts and the exact diagnostic IDs they revoke.
+  The shell retires those IDs without waiting for a later diagnostic read.
+  Per-open document topics push
   canonical revision operations/savepoints. Explicit shell reads/transfers use
   typed commands or bulk streams.
   Lost edit/save/format outcomes are recovered by sending the same request

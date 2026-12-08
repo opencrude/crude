@@ -29,7 +29,7 @@ func TestGitCommitTestArgs(t *testing.T) {
 
 func TestGitCommitDiagnosticsRequireCurrentSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "file")
-	facts := insight.Diagnostics{ID: "provider batch", State: insight.Current, Boundary: insight.Boundary{
+	facts := insight.Diagnostics{ID: "provider batch", State: insight.Current, Freshness: insight.FreshCurrent, Boundary: insight.Boundary{
 		Source: insight.Source{Kind: insight.SourceDisk, Path: path},
 	}}
 	if got := gitCommitDiagnosticDetail(path, facts, true); got != "No errors or warnings reported" {
@@ -45,6 +45,24 @@ func TestGitCommitDiagnosticsRequireCurrentSource(t *testing.T) {
 		if got := gitCommitDiagnosticDetail(path, stale, true); got != "No current result" {
 			t.Errorf("state %s showed %q", state, got)
 		}
+	}
+	// An old, unverified or setup result never reads as a clean file.
+	for _, freshness := range []insight.Freshness{insight.FreshOutOfDate, insight.FreshRechecking, insight.FreshUnverified, ""} {
+		old := facts
+		old.Diagnostics, old.Freshness = nil, freshness
+		if got := gitCommitDiagnosticDetail(path, old, true); got != "No current result" {
+			t.Errorf("freshness %q showed %q", freshness, got)
+		}
+	}
+	setup := facts
+	setup.Setup = true
+	if got := gitCommitDiagnosticDetail(path, setup, true); got != "No current result" {
+		t.Errorf("a setup result showed %q", got)
+	}
+	arrival := facts
+	arrival.Diagnostics, arrival.Binding = nil, "arrival"
+	if got := gitCommitDiagnosticDetail(path, arrival, true); got != "No current result" {
+		t.Errorf("an unconfirmed arrival showed %q", got)
 	}
 	for _, got := range []string{
 		gitCommitDiagnosticDetail(path, facts, false),

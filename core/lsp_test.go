@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"crude/core/coreprotocol"
-	"crude/core/shellport"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
@@ -15,26 +14,6 @@ import (
 	"crude/workspace/livedoc"
 	"crude/workspace/localhistory"
 )
-
-func TestLSPDiagnosticConsumersIndependentAndClears(t *testing.T) {
-	var one, two shellport.LSPDiagnosticConsumer
-	s := shellport.LSPDiagnosticSnapshot{Generation: "workspace-1", Version: 1, Diagnostics: map[string]insight.Diagnostics{"a.go": {ID: "fact-1", Diagnostics: []insight.LSPDiagnostic{{Message: "bad", Severity: 1}}}}}
-	for _, c := range []*shellport.LSPDiagnosticConsumer{&one, &two} {
-		if got := c.Consume(s); got["a.go"].Diagnostics[0].Message != "bad" || got["a.go"].ID != "fact-1" {
-			t.Fatal(got)
-		}
-	}
-	s.Diagnostics["a.go"].Diagnostics[0].Message = "caller changed"
-	if got := one.Consume(shellport.LSPDiagnosticSnapshot{Version: 2}); len(got) != 1 || got["a.go"].ID != "" {
-		t.Fatal("clear missing", got)
-	}
-	if got := two.Consume(shellport.LSPDiagnosticSnapshot{Version: 2}); len(got) != 1 {
-		t.Fatal("another consumer drained update", got)
-	}
-	if got := two.Consume(shellport.LSPDiagnosticSnapshot{Version: 2}); got != nil {
-		t.Fatal("unchanged version replayed")
-	}
-}
 
 func TestLSPTypedRenameRequiresCoreReviewInsteadOfRawShellEdits(t *testing.T) {
 	a := &actor{ws: &workspace.Workspace{}}
@@ -114,7 +93,7 @@ func TestPassiveLSPReadsDoNotUseFileEffectLane(t *testing.T) {
 			t.Fatal("read blocks file effects", method)
 		}
 	}
-	for _, method := range []string{coreprotocol.DocumentEdit, coreprotocol.LSPStop, coreprotocol.LSPRefresh, coreprotocol.LSPNotifyWatchedFilesChanged, coreprotocol.ReviewedEditApply, coreprotocol.LSPPrepareCodeAction, coreprotocol.LSPPrepareRename, "lsp.unknown"} {
+	for _, method := range []string{coreprotocol.DocumentEdit, coreprotocol.LSPStop, coreprotocol.LSPRecheck, coreprotocol.LSPRestartAll, coreprotocol.LSPNotifyWatchedFilesChanged, coreprotocol.ReviewedEditApply, coreprotocol.LSPPrepareCodeAction, coreprotocol.LSPPrepareRename, "lsp.unknown"} {
 		if independentLSPRead(method) {
 			t.Fatal("effect escaped ordered owner", method)
 		}

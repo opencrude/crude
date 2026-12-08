@@ -34,7 +34,7 @@ var legacy = []struct {
 	{"html", "vscode-html-language-server", []string{"--stdio"}, map[string]string{".html": "html", ".htm": "html"}, nil, nil},
 	{"css", "vscode-css-language-server", []string{"--stdio"}, map[string]string{".css": "css", ".scss": "scss", ".less": "less"}, nil, nil},
 	{"json", "vscode-json-language-server", []string{"--stdio"}, map[string]string{".json": "json"}, nil, nil},
-	{"cpp", "clangd", nil, map[string]string{".c": "c", ".h": "c", ".cpp": "cpp", ".hpp": "cpp", ".cc": "cpp", ".hh": "cpp", ".cxx": "cpp", ".hxx": "cpp", ".c++": "cpp", ".h++": "cpp"}, []string{"compile_commands.json", ".clangd", "CMakeLists.txt"}, nil},
+	{"cpp", "clangd", nil, map[string]string{".c": "c", ".h": "c", ".cpp": "cpp", ".hpp": "cpp", ".cc": "cpp", ".hh": "cpp", ".cxx": "cpp", ".hxx": "cpp", ".c++": "cpp", ".h++": "cpp"}, []string{"compile_commands.json", "compile_flags.txt", ".clangd", "CMakeLists.txt"}, nil},
 	{"csharp", "csharp-ls", nil, map[string]string{".cs": "csharp"}, []string{"*.sln", "*.slnx", "*.csproj"}, []string{"*.sln", "*.slnx"}},
 	{"zig", "zls", nil, map[string]string{".zig": "zig"}, []string{"build.zig", "zls.json"}, nil},
 	{"odin", "ols", nil, map[string]string{".odin": "odin"}, nil, nil},
@@ -136,7 +136,7 @@ func TestWithHintsMatchesLegacyResourceHints(t *testing.T) {
 	jsonEqual(t, "rust-analyzer explicit settings", got.Settings, map[string]any{"rust-analyzer": want})
 
 	jsonEqual(t, "pyright settings", server("pyright").WithHints(0, 0).Settings,
-		map[string]any{"python": map[string]any{"analysis": map[string]any{"diagnosticMode": "workspace"}}})
+		map[string]any{"python": map[string]any{"analysis": map[string]any{"autoSearchPaths": true, "diagnosticMode": "workspace"}}})
 	jsonEqual(t, "typescript init", server("typescript-language-server").WithHints(0, 2048).InitializationOptions,
 		map[string]any{"maxTsServerMemory": 2048, "tsserver": map[string]any{"useSyntaxServer": "never"}})
 

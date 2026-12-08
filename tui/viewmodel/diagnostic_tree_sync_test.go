@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/core/coreprotocol"
 	"crude/tui/filetree"
 	"crude/tui/screens/problems"
 	"crude/types/insight"
@@ -13,6 +14,9 @@ import (
 
 func problemRowCounts(model problems.Model) (errors, warnings int) {
 	for _, problem := range model.Problems {
+		if problem.Freshness != insight.FreshCurrent || problem.Setup {
+			continue
+		}
 		switch problem.Severity {
 		case problems.Error:
 			errors++
@@ -23,9 +27,36 @@ func problemRowCounts(model problems.Model) (errors, warnings int) {
 	return errors, warnings
 }
 
+func TestCoreFileRevocationClearsCountsBeforeTheDiagnosticReply(t *testing.T) {
+	app, _, _, _ := qualifiedDiagnosticApp(t)
+	root := app.ws.RootPath()
+	path := filepath.Join(root, "unopened.go")
+	app.Tree = NewTreeState(filetree.NewFileTreeModel(root), 30)
+	fact := insight.Diagnostics{ID: "old", State: insight.Provisional, Freshness: insight.FreshCurrent,
+		Boundary:    insight.Boundary{Source: insight.Source{Path: path, Kind: insight.SourceDisk}},
+		Diagnostics: []insight.LSPDiagnostic{{Message: "old error", Severity: insight.DiagError}}}
+	app.applyLSPDiagnostics(path, fact)
+	if app.problems.errors != 1 || app.Tree.Model.Root.DiagErrors != 1 {
+		t.Fatal("the initial error did not reach both counts")
+	}
+	change := coreprotocol.FileChange{Path: path, RetiredDiagnosticIDs: [2]string{fact.ID}}
+	app.applyCoreFileChanges([]coreprotocol.FileChange{change})
+	app.applyLSPDiagnostics(path, fact) // a reply that was already in flight
+	model := app.problemsModel()
+	if app.problems.errors != 0 || app.Tree.Model.Root.DiagErrors != 0 || len(model.Problems) != 1 ||
+		model.Problems[0].Message != "" || !model.Problems[0].Freshness.Superseded() {
+		t.Fatalf("the revoked report survived on one surface: %+v", model.Problems)
+	}
+	fact.ID = "fresh"
+	app.applyLSPDiagnostics(path, fact)
+	app.applyCoreFileChanges([]coreprotocol.FileChange{change})
+	if app.problems.errors != 1 || app.Tree.Model.Root.DiagErrors != 1 {
+		t.Fatal("a late revocation of the old result hid the new one")
+	}
+}
+
 // The file tree shows the same problems that the Problems panel lists, in
-// every freshness the panel lists them: found by a project check in a file that
-// is not open, and kept from an older version of the file.
+// their confirmed totals. An older version stays as file status only.
 func TestFileTreeMarkersMatchProblemsPanel(t *testing.T) {
 	app, _, service, _ := qualifiedDiagnosticApp(t)
 	root := app.ws.RootPath()
@@ -53,8 +84,8 @@ func TestFileTreeMarkersMatchProblemsPanel(t *testing.T) {
 	app.drainLSPDiagnostics()
 
 	wantErrors, wantWarnings := problemRowCounts(app.problemsModel())
-	if wantErrors != 2 || wantWarnings != 1 {
-		t.Fatalf("Problems lists %d errors and %d warnings, want 2 and 1", wantErrors, wantWarnings)
+	if wantErrors != 1 || wantWarnings != 1 {
+		t.Fatalf("Problems lists %d errors and %d warnings, want 1 and 1", wantErrors, wantWarnings)
 	}
 	rootNode := app.Tree.Model.Root
 	if rootNode.DiagErrors != wantErrors || rootNode.DiagWarnings != wantWarnings {
@@ -65,7 +96,7 @@ func TestFileTreeMarkersMatchProblemsPanel(t *testing.T) {
 	found := false
 	for _, seg := range app.footerStatusSegments() {
 		if seg.Action == "problems" {
-			found = strings.Contains(seg.Text, "2✕") && strings.Contains(seg.Text, "1⚠")
+			found = strings.Contains(seg.Text, "1✕") && strings.Contains(seg.Text, "1⚠")
 		}
 	}
 	if !found {
@@ -77,7 +108,7 @@ func TestFileTreeMarkersMatchProblemsPanel(t *testing.T) {
 	if app.Tree.Model.Root.DiagErrors != 0 {
 		t.Fatal("tree kept its markers after they were switched off")
 	}
-	if errors, _ := problemRowCounts(app.problemsModel()); errors != 2 {
+	if errors, _ := problemRowCounts(app.problemsModel()); errors != 1 {
 		t.Fatal("switching the tree markers off removed problems from the panel")
 	}
 	// Simulate a pushed clear while the tree is hidden; no manual refresh.
