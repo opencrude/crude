@@ -242,6 +242,40 @@ func TestNarrowFooterKeepsTheOpenPanelAndAttentionPills(t *testing.T) {
 	}
 }
 
+func TestReservedGuidanceDoesNotMoveTheProblemsButton(t *testing.T) {
+	p := Projection{ReserveGuidance: true,
+		Left: []Segment{{Text: "Checking"}},
+		Right: []Segment{
+			{Text: "6✕ Problems", Pill: true, Action: "problems", Active: true, Attention: true},
+			{Text: "Notices", Pill: true, Action: "notices"},
+			{Text: "Terminals", Pill: true, Action: "terminals"},
+			{Text: "Git", Pill: true, Action: "git"},
+			{Text: "Board", Pill: true, Action: "board"},
+			{Text: "Memory", Pill: true, Action: "memory"},
+			{Text: "Performance", Pill: true, Action: "performance"},
+			{Text: "Workspace", Pill: true, Action: "workspace"},
+		},
+	}
+	screen, host, buf := paintFooterBuffer(theme.DefaultDark(), p, 80)
+	first, ok := screen.SegmentBounds("problems")
+	if !ok {
+		t.Fatal("the Problems button is not visible")
+	}
+	for _, status := range [][]Segment{
+		{{Text: "Checking"}, {Text: "rust-analyzer 2/3"}},
+		{{Text: "Enter go to problem"}, {Text: "Ctrl+C copy"}},
+		nil,
+	} {
+		p.Left = status
+		screen.SetProjection(p)
+		host.MarkLayout()
+		host.Paint(buf)
+		if got, ok := screen.SegmentBounds("problems"); !ok || got != first {
+			t.Fatalf("status moved the Problems button: %v → %v", first, got)
+		}
+	}
+}
+
 func TestNarrowFooterKeepsTheStartOfLongFeedback(t *testing.T) {
 	right := []Segment{
 		{Text: "Notices", Pill: true, Action: "notices"},

@@ -42,6 +42,8 @@ BenchmarkEditorScrollRepaint_120x40 9600 1380
 # 64 KiB line, 128 highlight ranges: repeated UTF-16 projection and normalization.
 BenchmarkOccurrenceProjectionLongLine 380000 34
 BenchmarkHighlightNormalizationLongLine 420000 8220
+# Dependent scan: a file open and one head read per candidate, no per-name matcher.
+BenchmarkDependentScan 262000 4925
 BenchmarkBufferDirtyCheckLargeFile 0 0
 BenchmarkBufferSavepointManualRoundTripLargeFile 0 0
 BenchmarkSyntaxLongPythonViewport 0 0
@@ -140,6 +142,17 @@ BenchmarkGitLogSparseSearch 8500000 100100
 BenchmarkOpenIndexedHistory 460000 11000
 BenchmarkOpenIndexedHistory windows 600000 14000
 BenchmarkProjectInsightsCached10kDiagnostics 0 0
+# One file's new result through core log, wire, shell mirror and reader. The
+# full snapshot it replaced cost 37 MB and 241,743 allocations at 4,096 files.
+BenchmarkDiagnosticChangeOneFile/files=100/per=2 8000 71
+BenchmarkDiagnosticChangeOneFile/files=1000/per=4 10500 80
+BenchmarkDiagnosticChangeOneFile/files=4096/per=8 15000 95
+# Problems model replacement with 8 problems per file at 160 columns.
+BenchmarkProblemsSetModel/files=100 520000 900
+BenchmarkProblemsSetModel/files=1000 5300000 8500
+BenchmarkProblemsSetModel/files=4096 22000000 34500
+# Progress is metadata; it never rebuilds the dense finding projection.
+BenchmarkProblemsCheckStatus 0 0
 BenchmarkUsageSummaryCached1000Requests 0 0
 # Assembly of 2,048 custom languages (Windows: 2.58 MB and 4,164 allocations).
 BenchmarkResolveAssemblyManyCustomLanguages 3200000 5200

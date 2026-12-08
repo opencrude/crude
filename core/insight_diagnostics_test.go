@@ -76,11 +76,22 @@ func TestInsightDiagnosticsTwoWireShellsAndProbeShareExactFact(t *testing.T) {
 		answer.Diagnostics[0].Message != "undefined: missing" || answer.Diagnostics[0].Col != 15 {
 		t.Fatalf("probe bound wrong source/version/context: %+v %+v", answer, view)
 	}
-	var one, two coreprotocol.LSPSnapshot
+	var one coreprotocol.LSPSnapshot
+	var oneChanges, twoChanges coreprotocol.LSPResult
 	a.call(t, ws, coreprotocol.LSPSnapshotMethod, coreprotocol.LSPRequest{}, &one)
-	b.call(t, ws, coreprotocol.LSPSnapshotMethod, coreprotocol.LSPRequest{}, &two)
-	if one.Generation != initial.AnalysisGeneration || !reflect.DeepEqual(one.Diagnostics[path], answer) ||
-		!reflect.DeepEqual(two.Diagnostics[path], answer) {
+	a.call(t, ws, coreprotocol.LSPDiagnosticChangesMethod, coreprotocol.LSPRequest{}, &oneChanges)
+	b.call(t, ws, coreprotocol.LSPDiagnosticChangesMethod, coreprotocol.LSPRequest{}, &twoChanges)
+	shared := func(changes coreprotocol.LSPResult, freshness insight.Freshness) insight.Diagnostics {
+		t.Helper()
+		got := changes.Diagnostics.Changed[path]
+		if !changes.Diagnostics.Reset || got.Freshness != freshness {
+			t.Fatalf("a new reader must receive every file with its freshness %q: %+v", freshness, changes.Diagnostics)
+		}
+		got.Freshness = ""
+		return got
+	}
+	if one.Generation != initial.AnalysisGeneration || one.Diagnostics != oneChanges.Diagnostics.Cursor ||
+		!reflect.DeepEqual(shared(oneChanges, insight.FreshCurrent), answer) || !reflect.DeepEqual(shared(twoChanges, insight.FreshCurrent), answer) {
 		t.Fatal("wire shells and probe received different fact identity/provenance")
 	}
 	again, _, _, err := service.ProbeDiagnostics(ctx, path)
@@ -89,11 +100,12 @@ func TestInsightDiagnosticsTwoWireShellsAndProbeShareExactFact(t *testing.T) {
 	}
 	service.Stop()
 	a.call(t, ws, coreprotocol.LSPSnapshotMethod, coreprotocol.LSPRequest{}, &one)
-	b.call(t, ws, coreprotocol.LSPSnapshotMethod, coreprotocol.LSPRequest{}, &two)
-	stale := one.Diagnostics[path]
+	a.call(t, ws, coreprotocol.LSPDiagnosticChangesMethod, coreprotocol.LSPRequest{}, &oneChanges)
+	b.call(t, ws, coreprotocol.LSPDiagnosticChangesMethod, coreprotocol.LSPRequest{}, &twoChanges)
+	stale := shared(oneChanges, insight.FreshOutOfDate)
 	if stale.ID != answer.ID || stale.State != insight.Stale || stale.HasExactSource() ||
-		len(stale.Diagnostics) != 1 || !reflect.DeepEqual(stale, two.Diagnostics[path]) || one.Insights.DiagnosticsStale != 1 {
-		t.Fatalf("Stop hid or restamped warning evidence: %+v", one)
+		len(stale.Diagnostics) != 1 || !reflect.DeepEqual(stale, shared(twoChanges, insight.FreshOutOfDate)) || one.Insights.DiagnosticsStale != 1 {
+		t.Fatalf("Stop hid or restamped warning evidence: %+v", oneChanges)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != disk {
 		t.Fatal("analysis changed disk source", err)

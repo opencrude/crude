@@ -1,11 +1,13 @@
 package viewmodel
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"crude/core/shellport"
+	"crude/insight/facts"
 	"crude/tui/editor"
 	"crude/tui/screens/problems"
 	"crude/types/insight"
@@ -19,28 +21,60 @@ type diagnosticFixtureService struct {
 	facts                map[string]insight.Diagnostics
 	generation           string
 	version              uint64
-	snapshots            int
+	delivered            int
 	hideEditor, hideTree bool
 	insights             insight.ProjectInsights
+	log                  *facts.PathLog
+	logGeneration        string
+	logged               uint64
 }
 
-func (s *diagnosticFixtureService) DiagnosticCursor() (string, uint64) {
-	return s.generation, s.version
+// fixtureFreshness states what the manager decides for a fixture result.
+func fixtureFreshness(f insight.Diagnostics) insight.Diagnostics {
+	switch {
+	case f.State == insight.Stale && f.Freshness != insight.FreshRechecking:
+		f.Freshness = insight.FreshOutOfDate
+	case f.Freshness != "":
+	case f.HasExactSource() || f.FromProjectCheck():
+		f.Freshness = insight.FreshCurrent
+	default:
+		f.Freshness = insight.FreshUnverified
+	}
+	return f
 }
-func (s *diagnosticFixtureService) DiagnosticSnapshot() shellport.LSPDiagnosticSnapshot {
-	s.snapshots++
-	return shellport.LSPDiagnosticSnapshot{Generation: s.generation, Version: s.version, Diagnostics: s.AllDiagnostics()}
+
+// DiagnosticChanges publishes the fixture's results through the same path
+// log the core uses, so a reader copies only changed files.
+func (s *diagnosticFixtureService) DiagnosticChanges(cursor insight.DiagnosticCursor) insight.DiagnosticChanges {
+	if s.log == nil || s.logGeneration != s.generation {
+		s.log, s.logGeneration, s.logged = facts.NewPathLog(), s.generation, 0
+	}
+	if s.logged != s.version {
+		s.logged = s.version
+		for path, f := range s.facts {
+			f = fixtureFreshness(f)
+			s.log.Put(path, fmt.Sprintf("%s/%s/%s/%d", f.ID, f.State, f.Freshness, len(f.Diagnostics)), f)
+		}
+		for _, path := range s.log.Paths() {
+			if _, ok := s.facts[path]; !ok {
+				s.log.Remove(path)
+			}
+		}
+	}
+	changes := s.log.Since(cursor)
+	s.delivered += len(changes.Changed)
+	return changes
 }
 func (s *diagnosticFixtureService) AllDiagnostics() map[string]insight.Diagnostics {
 	out := make(map[string]insight.Diagnostics, len(s.facts))
 	for path, f := range s.facts {
-		out[path] = insight.CloneDiagnostics(f)
+		out[path] = fixtureFreshness(insight.CloneDiagnostics(f))
 	}
 	return out
 }
 func (s *diagnosticFixtureService) FileDiagnostics(path string) (insight.Diagnostics, bool) {
 	f, ok := s.facts[path]
-	return insight.CloneDiagnostics(f), ok
+	return fixtureFreshness(insight.CloneDiagnostics(f)), ok
 }
 func (s *diagnosticFixtureService) ShowDiagnosticsInEditor() bool                         { return !s.hideEditor }
 func (s *diagnosticFixtureService) ShowDiagnosticsInTree() bool                           { return !s.hideTree }
@@ -117,9 +151,10 @@ func TestOldPublicationAfterLocalEditStaysStaleInProblems(t *testing.T) {
 	if len(ed.DiagnosticsAt(0, 6)) != 0 || ed.FirstError() != nil {
 		t.Fatal("late old publication authorized draft diagnostic interaction")
 	}
-	problem, found := problemByRef(app.problemsModel(), facts.ID, 0)
-	if !found || problem.Note != "Out of date" || app.lsp.facts[ed.FilePath()].Boundary.Source.Revision != 41 {
-		t.Fatal("stale provenance was dropped or restamped")
+	rows := app.problemsModel().Problems
+	if len(rows) != 1 || rows[0].Freshness != insight.FreshRechecking || rows[0].Ref != nil || rows[0].Message != "" ||
+		app.lsp.facts[ed.FilePath()].Boundary.Source.Revision != 41 {
+		t.Fatal("a superseded result was restamped, exposed, or lost its file status")
 	}
 }
 
@@ -129,12 +164,12 @@ func TestDiagnosticDrainChecksGenerationAndVersionBeforeCopy(t *testing.T) {
 	for range 20 {
 		app.drainLSPDiagnostics()
 	}
-	if service.snapshots != 1 {
-		t.Fatalf("unchanged frames copied full diagnostics %d times", service.snapshots)
+	if service.delivered != 1 {
+		t.Fatalf("unchanged frames copied diagnostics %d times", service.delivered)
 	}
 	service.generation = "replacement-core-same-version"
 	app.drainLSPDiagnostics()
-	if service.snapshots != 2 {
+	if service.delivered != 2 {
 		t.Fatal("same-version replacement generation was ignored")
 	}
 }
@@ -182,12 +217,8 @@ func TestStopRestartRetainsStaleDiagnosticEvidence(t *testing.T) {
 	if ed.DiagnosticFacts().ID != facts.ID || app.lsp.facts[ed.FilePath()].ID != facts.ID || ed.FirstError() != nil {
 		t.Fatal("restart cleared evidence or certified stale source")
 	}
-	problem, found := problemByRef(app.problemsModel(), facts.ID, 0)
-	if !found {
-		t.Fatal("restart made stale problems undiscoverable")
-	}
-	if problem.Note == "" {
-		t.Fatal("restart stale row incorrectly navigable")
+	if rows := app.problemsModel().Problems; len(rows) != 1 || rows[0].Note == "" || rows[0].Ref != nil || rows[0].Message != "" {
+		t.Fatalf("expected a file status without older findings after restart: %+v", rows)
 	}
 }
 
@@ -278,5 +309,84 @@ func TestOpenFileInspectionQualifiesAnEmptyDiagnosticBatch(t *testing.T) {
 	older := inspectOpenFile(1, ed, facts)
 	if older.SourceMatchesView || older.DiagnosticEvidence != "out_of_date" {
 		t.Fatalf("old empty result certified later text: %+v", older)
+	}
+}
+
+type recheckCountingService struct {
+	*diagnosticFixtureService
+	rechecks, restarts int
+}
+
+func (s *recheckCountingService) Recheck()          { s.rechecks++ }
+func (s *recheckCountingService) RestartAll(string) { s.restarts++ }
+
+// Typing in a file marks its listed problems as being rechecked on the same
+// frame, before the core reports anything.
+func TestEditedFileProblemsReadRecheckingOnTheEditFrame(t *testing.T) {
+	app, ed, _, facts := qualifiedDiagnosticApp(t)
+	app.drainLSPDiagnostics()
+	app.syncProblemsEdit()
+	if problem, found := problemByRef(app.problemsModel(), facts.ID, 0); !found || problem.Note != "" || problem.Freshness != insight.FreshCurrent {
+		t.Fatalf("a current result was not shown as current: %+v", problem)
+	}
+	ed.InsertRune('x')
+	app.syncProblemsEdit()
+	rows := app.problemsModel().Problems
+	if len(rows) != 1 || rows[0].Path != ed.FilePath() || rows[0].Freshness != insight.FreshRechecking || rows[0].Message != "" || rows[0].Ref != nil {
+		t.Fatalf("the edit did not replace obsolete details with a file status: %+v", rows)
+	}
+	if app.problems.errors != 0 {
+		t.Fatalf("the footer counted a superseded result on the edit frame: %d", app.problems.errors)
+	}
+}
+
+// Refresh asks for fresh results; only the explicit command restarts servers.
+func TestProblemsRefreshChecksAgainWithoutRestarting(t *testing.T) {
+	app, _, fixture, _ := qualifiedDiagnosticApp(t)
+	service := &recheckCountingService{diagnosticFixtureService: fixture}
+	app.ws.(*diagnosticFixtureWorkspace).service = service
+	app.refreshProblems()
+	if service.rechecks != 1 || service.restarts != 0 {
+		t.Fatalf("Refresh rechecks=%d restarts=%d, want one recheck and no restart", service.rechecks, service.restarts)
+	}
+	section := app.problemsStatusMenu(problems.Model{Refresh: true})
+	var labels []string
+	for _, item := range section.Items {
+		labels = append(labels, item.Label+"|"+item.Detail)
+	}
+	if len(labels) < 2 || labels[0] != "Refresh|Check again" || labels[1] != "Restart language servers|" {
+		t.Fatalf("Problems menu = %v", labels)
+	}
+}
+
+// An out-of-date result stays listed but is not counted by the footer and tree.
+func TestOutOfDateResultsAreNotCounted(t *testing.T) {
+	app, ed, service, facts := qualifiedDiagnosticApp(t)
+	app.drainLSPDiagnostics()
+	if app.problems.errors != 1 {
+		t.Fatalf("errors = %d", app.problems.errors)
+	}
+	stale := facts
+	stale.State, stale.Freshness = insight.Stale, insight.FreshOutOfDate
+	service.facts[ed.FilePath()] = stale
+	service.version++
+	app.drainLSPDiagnostics()
+	if app.problems.errors != 0 {
+		t.Fatalf("an out-of-date error was still counted: %d", app.problems.errors)
+	}
+	if rows := app.problemsModel().Problems; len(rows) != 1 || rows[0].Note != "Out of date" || rows[0].Message != "" || rows[0].Line != 0 {
+		t.Fatalf("expected the file's status without its old details: %+v", rows)
+	}
+}
+
+// Agents read the checks Crude ran, not servers that have not started.
+func TestProjectCheckCountsListOnlyActualChecks(t *testing.T) {
+	ins := insight.ProjectInsights{ProjectCheckWait: "while the computer is busy", Analysis: []insight.ServerAnalysis{
+		{Server: "gopls", Root: "/p", Status: insight.AnalysisWaiting, Total: 6},
+		{Server: "pyright-langserver", Root: "/p/ml", Status: insight.AnalysisWaiting, Total: 11},
+		{Server: "taplo", Root: "/p", Checked: 1, Total: 3},
+	}}
+	if parts := projectCheckCounts(ins, "/p"); len(parts) != 1 || parts[0] != "taplo 1/3" {
+		t.Fatalf("parts=%q", parts)
 	}
 }

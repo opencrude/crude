@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -16,27 +17,27 @@ func TestPackageManagerRecipesPreserveCatalogIdentities(t *testing.T) {
 	}{
 		{"ansible-language-server", "ansible-language-server", PackageManagerRecipe{
 			Kind: "npm", Manager: "npm", Registry: "npm registry", Runtime: "Node.js", Manifest: "package.json",
-			Name: "@ansible/ansible-language-server", Version: "26.6.0",
+			Name:        "@ansible/ansible-language-server",
 			ProgramKind: "npm", Program: "ansible-language-server", Qualifiers: map[string]string{},
 		}},
 		{"perlnavigator", "perlnavigator", PackageManagerRecipe{
 			Kind: "npm", Manager: "npm", Registry: "npm registry", Runtime: "Node.js", Manifest: "package.json",
-			Name: "perlnavigator-server", Version: "0.8.20",
+			Name:        "perlnavigator-server",
 			ProgramKind: "node", Program: "node_modules/perlnavigator-server/out/server.js", Qualifiers: map[string]string{},
 		}},
 		{"python-lsp-server", "pylsp", PackageManagerRecipe{
 			Kind: "pypi", Manager: "pip", Registry: "PyPI", Runtime: "Python 3",
-			Name: "python-lsp-server", Version: "1.15.0",
+			Name:        "python-lsp-server",
 			ProgramKind: "pypi", Program: "pylsp", Qualifiers: map[string]string{"extra": "all"},
 		}},
 		{"cue", "cue", PackageManagerRecipe{
 			Kind: "golang", Manager: "go", Registry: "Go module proxy", Runtime: "Go",
-			Name: "cuelang.org/go", Version: "v0.17.1", Subpath: "cmd/cue",
+			Name: "cuelang.org/go", Subpath: "cmd/cue",
 			ProgramKind: "golang", Program: "cue", Qualifiers: map[string]string{},
 		}},
 		{"beancount-language-server", "beancount-language-server", PackageManagerRecipe{
 			Kind: "cargo", Manager: "cargo", Registry: "Cargo registry", Runtime: "Rust",
-			Name: "beancount-language-server", Version: "1.9.2",
+			Name:        "beancount-language-server",
 			ProgramKind: "cargo", Program: "beancount-language-server",
 			Qualifiers: map[string]string{"repository_url": "https://github.com/polarmutex/beancount-language-server"},
 		}},
@@ -47,8 +48,15 @@ func TestPackageManagerRecipesPreserveCatalogIdentities(t *testing.T) {
 				t.Fatal("catalog package is missing")
 			}
 			got, ok := p.PackageManagerFor(tc.command)
-			if !ok || !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("recipe = %+v, %v; want %+v", got, ok, tc.want)
+			// The version follows the pinned mason registry, which must stay
+			// current (tools/catalogimport TestMasonPinIsCurrent); it must
+			// be the one the package names.
+			if !ok || got.Version == "" || !strings.Contains(p.Source.ID, "@"+got.Version) {
+				t.Fatalf("recipe = %+v, %v; want the version of %s", got, ok, p.Source.ID)
+			}
+			tc.want.Version = got.Version
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("recipe = %+v; want %+v", got, tc.want)
 			}
 			got.Qualifiers["mutated"] = "value"
 			again, ok := p.PackageManagerFor(tc.command)

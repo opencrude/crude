@@ -1,14 +1,52 @@
 {
   "mason": {
-    "release": "2026-11-02-drunk-goat",
-    "url": "https://github.com/mason-org/mason-registry/releases/download/2026-11-02-drunk-goat/registry.json.zip",
-    "sha256": "05635ef1aeca6fe9c25f14dc1c6f93bad3199e5474dada1f8679b182fa81fab7",
+    "release": "2026-12-07-real-elbow",
+    "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-07-real-elbow/registry.json.zip",
+    "sha256": "a23e828a64fdffc75f16afe5d11e5a967377f2748875179599fd8be2cd31b132",
     "license": "Apache-2.0"
   },
   "helix": {
-    "commit": "ba40e547426b0f9896c8bdc699a4ab11f2b37dbc",
-    "url": "https://raw.githubusercontent.com/helix-editor/helix/ba40e547426b0f9896c8bdc699a4ab11f2b37dbc/languages.toml",
-    "sha256": "365d39f08c94e792d685cb9f12020340daefeb7999ab4bb8202d4fe04b9fc273",
+    "commit": "49986e6674e5658164a88f599ec8c822e62ad0db",
+    "url": "https://raw.githubusercontent.com/helix-editor/helix/49986e6674e5658164a88f599ec8c822e62ad0db/languages.toml",
+    "sha256": "aec3d4bbf7f9ea2e2088b708f915a0cc12c78539c6773c49c5cf720e74bd89b5",
     "license": "MPL-2.0"
+  },
+  "linguist": {
+    "commit": "2e60ba5ad63bc8f22154ad5d514d24cc149484da",
+    "files": {
+      "lib/linguist/vendor.yml": "4d59676f307e8541c1925315b8b51ee79e00393a1c67f726206c68e8bf4d802b",
+      "lib/linguist/generated.rb": "40a9f91efa7a95dbf5c4c95f023c92f59862f709e887be04d965cc91eda580f2"
+    },
+    "reviewed_into": "insight/catalog/authored.json vendored_paths and generated_markers"
+  },
+  "vscode": {
+    "commit": "0b25cc730fb3ae93e9a3d113634217fe28e4bafd",
+    "files": {
+      "extensions/clojure/language-configuration.json": "431f0f2c638b7c81e151900873b2714618172cfcb804d87049452e2e69f0f16b",
+      "extensions/cpp/language-configuration.json": "932f33e3f6cd95f28bc4d8ecf633977529a1b19060e11763caf51eec40fe82ae",
+      "extensions/csharp/language-configuration.json": "ee6c48fcecc08c89189bde625039aeb75fb7f9d3f03ecfd4af89309c15ba1124",
+      "extensions/css/language-configuration.json": "686f45db5da8135ebf5872d3f1f2ef6112693f4cbc123fa94a0d8cf3ad5f0d20",
+      "extensions/docker/language-configuration.json": "46d552df9fd0b3114510a5c1b6f1797eb1bdc80ef5697be96944bc0d97444157",
+      "extensions/fsharp/language-configuration.json": "44c78e042f5fe9190c79124b577b733957f48809133899d38b7edc1173712570",
+      "extensions/go/language-configuration.json": "ca804e575bd47ec0981e7e30c0d027d3ecfa3e1a4b3cad567d21768cd0aed5a7",
+      "extensions/html/language-configuration.json": "336c958578a278677275e86b453e57a65af20b384ffe4fbd05509cf4f49af9b5",
+      "extensions/java/language-configuration.json": "36e8cad32d299787f0d4cd28d902fc0e7496c835c31f3141e6d143029d618892",
+      "extensions/javascript/javascript-language-configuration.json": "5d64c3902b9bdb6c88ea19d538192e9a6bbbcec2358e0c652774c9ffbb123c23",
+      "extensions/json/language-configuration.json": "0963af900927e3398cc4e40a853b4091d23361ef2d3f89f8f663c8219a2fc8ca",
+      "extensions/less/language-configuration.json": "16155c43d25fdd0adc795a9acf2d8dd0f1614fa47324e3c7c76bfd96a7077308",
+      "extensions/lua/language-configuration.json": "886fa100d936863c9efbfa1f04385346e0ac07fe0a3b4c80e0e21a262211f014",
+      "extensions/markdown-basics/language-configuration.json": "e67e6b6f5820466a647f33c41467b4c472707feb74009be96d19cb198360f3c8",
+      "extensions/php/language-configuration.json": "1af320109beafeb17278cc833f607c6972227262686e54ae3f17b1d07660b837",
+      "extensions/pug/language-configuration.json": "e20fa1d8b42599add05f16f96c61244dcd1c855105121aea6b1be43b818c9765",
+      "extensions/python/language-configuration.json": "141f93a99e92b9d399cbe4e18f36757fc6bcb94df765607b57b149c1749fda28",
+      "extensions/ruby/language-configuration.json": "30f3c8dc44a933af7c1d196b31e802a09d99f5e9a066686a3d37abaf8f42294d",
+      "extensions/rust/language-configuration.json": "543f4d958163e2ec7ca52a1d201bbad3e92fcf35d605505f17905436664a011e",
+      "extensions/scss/language-configuration.json": "331e9831399a151d4b56a742da77f883d61c0cbf1c9a9a6dc4d670346f294feb",
+      "extensions/sql/language-configuration.json": "00caec01e03983601349a3675172a52762a15d67d859a6c93cf4621023a97126",
+      "extensions/swift/language-configuration.json": "9bda4ba38c9d4b0ee3ef0acbc8f9fa85639d37a3b9bd1226868dfa5558146594",
+      "extensions/typescript-basics/language-configuration.json": "6ef03aca8ca0e3173482eefeea958b88cbd7df09077fb5c8ec0689d1c6970794",
+      "extensions/yaml/language-configuration.json": "306c8f6951dddc6214ff80766123a0315fc63773a0bd2909423968fa712b4a26"
+    },
+    "reviewed_into": "insight/catalog/authored.json brackets, on_enter_rules, indentation_rules and folding of each language that cites the file"
   }
 }

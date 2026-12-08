@@ -70,6 +70,13 @@ type ReplicaChangesMsg struct {
 
 // ReplicaApplied is what a shell presents after a batch was installed. The
 // reductions were decided once by the core; the shell never re-runs them.
+// LSPDiagnosticsChangedMsg reports that a connected workspace mirrored newer
+// diagnostics for Paths. The shell reads them with DiagnosticChanges.
+type LSPDiagnosticsChangedMsg struct {
+	Owner any
+	Paths []string
+}
+
 type ReplicaApplied struct {
 	// Attached lists root agents to surface as tabs after an attach or resync,
 	// in creation order.

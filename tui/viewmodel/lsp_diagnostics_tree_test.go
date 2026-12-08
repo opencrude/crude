@@ -85,9 +85,11 @@ func (c *immediateTreeDiagClient) OpenFile(_ context.Context, _, _, _ string, bo
 func (c *immediateTreeDiagClient) UpdateFile(_ context.Context, _, _ string, boundary insight.Boundary) (int, error) {
 	return c.syncBoundary(boundary)
 }
-func (c *immediateTreeDiagClient) CloseFile(context.Context, string)                     {}
-func (c *immediateTreeDiagClient) NotifySave(context.Context, string, string, int, bool) {}
-func (c *immediateTreeDiagClient) NotifyWatchedFilesChanged(context.Context, string, int) {
+func (c *immediateTreeDiagClient) CloseFile(context.Context, string) {}
+func (c *immediateTreeDiagClient) NotifySave(context.Context, string, string, int, bool) error {
+	return nil
+}
+func (c *immediateTreeDiagClient) NotifyWatchedFilesChanged(context.Context, []lspclient.WatchedFile) {
 }
 func (c *immediateTreeDiagClient) SyncFileFromDisk(context.Context, string, int) {}
 func (c *immediateTreeDiagClient) RequestNavigation(context.Context, string, string, int, int, bool) (insight.LSPNavigationResponse, error) {

@@ -43,14 +43,14 @@ func TestLSPIssuesFollowTheRestartBudget(t *testing.T) {
 // problems, so the ratio says nothing about it.
 func TestLSPIssueForAServerThatCannotSeeTheProject(t *testing.T) {
 	clangd := statuscenter.LSPServerHealth{ID: "c", Name: "clangd", Status: "Connected", Scope: insight.CoverageOpenFiles,
-		FilesTracked: 1, FilesAffected: 1, Errors: 21}
+		FilesTracked: 1, FilesAffected: 1, SetupSuspects: 1, Errors: 21}
 	issues := lspIssues([]statuscenter.LSPServerHealth{clangd})
 	if len(issues) != 1 || issues[0].ID != "lsp-results:c" || !issues[0].Investigate ||
 		issues[0].Summary != "clangd reports errors in many of the files it checked" {
 		t.Fatalf("issues = %+v", issues)
 	}
 	healthy := clangd
-	healthy.FilesTracked, healthy.FilesAffected = 40, 3
+	healthy.FilesTracked, healthy.FilesAffected, healthy.SetupSuspects = 40, 3, 3
 	project := clangd
 	project.Scope = insight.CoverageProject
 	if issues := lspIssues([]statuscenter.LSPServerHealth{healthy, project}); len(issues) != 0 {
@@ -66,18 +66,31 @@ func TestLSPIssueForAServerThatCannotSeeTheProject(t *testing.T) {
 func TestLSPIssueStaysTheSameReportWhileCountsChange(t *testing.T) {
 	center := workstatus.New(nil, nil)
 	pyright := statuscenter.LSPServerHealth{ID: "py", Name: "pyright-langserver", Status: "Connected", Scope: insight.CoverageOpenFiles,
-		FilesTracked: 3, FilesAffected: 2, Errors: 5}
+		FilesTracked: 3, FilesAffected: 2, SetupSuspects: 2, Errors: 5}
 	syncLSPIssuesFrom(center, []statuscenter.LSPServerHealth{pyright}, insight.AssemblyPlan{})
 	first := center.Issues()
 	if len(first) != 1 {
 		t.Fatalf("issues = %+v", first)
 	}
 	for tracked := 4; tracked <= 13; tracked++ {
-		pyright.FilesTracked, pyright.FilesAffected = tracked, tracked/2
+		pyright.FilesTracked, pyright.FilesAffected, pyright.SetupSuspects = tracked, tracked/2, tracked/2
 		syncLSPIssuesFrom(center, []statuscenter.LSPServerHealth{pyright}, insight.AssemblyPlan{})
 	}
 	if again := center.Issues(); len(again) != 1 || !again[0].UpdatedAt.Equal(first[0].UpdatedAt) || !again[0].ResolvedAt.IsZero() {
 		t.Fatalf("new counts made a new report: before %+v after %+v", first, again)
+	}
+}
+
+// Found in a polyglot lab project: one typo in each of four small modules
+// (three Zig files, three TypeScript files) made four "reports errors in many
+// of the files" notices, and the workspace Errand was woken four times to
+// read the user's own typos. An error in a file that changed, or in a file
+// that was clean earlier, is code, not setup.
+func TestLSPIssueIgnoresErrorsThatEditsCaused(t *testing.T) {
+	zls := statuscenter.LSPServerHealth{ID: "z", Name: "zls", Status: "Connected", Scope: insight.CoverageOpenFiles,
+		FilesTracked: 3, FilesAffected: 1, SetupSuspects: 0, Errors: 1}
+	if issues := lspIssues([]statuscenter.LSPServerHealth{zls}); len(issues) != 0 {
+		t.Fatalf("a typo raised a setup notice: %+v", issues)
 	}
 }
 

@@ -33,7 +33,7 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	if in.CommandID == "history.transcript" {
 		return a.prepareTranscriptHistory(in, owner)
 	}
-	if in.CommandID == "lsp.restart" {
+	if in.CommandID == "lsp.restart" || in.CommandID == "lsp.recheck" {
 		return a.prepareControlLSP(in, owner)
 	}
 	if strings.HasPrefix(in.CommandID, "execution.") {

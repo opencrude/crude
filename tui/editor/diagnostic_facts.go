@@ -39,7 +39,7 @@ func (e *Editor) DiagnosticStatus() string {
 	case f.ID == "":
 	case f.Limited || f.State == insight.Limited:
 		status = "Results are not available for this file. Check the language server."
-	case f.Binding != "exact-version" || f.ReportedVersion == nil:
+	case !f.VersionBound():
 		status = "Results cannot be matched to this version of the file."
 	case e.documentProjection != nil && f.HasExactSource() &&
 		f.Boundary.Source.DocumentID == e.documentProjection.snapshot.ID &&

@@ -495,3 +495,67 @@ func TestContextSummaryAndCapacityReserve(t *testing.T) {
 		t.Fatalf("invalidation released capacity: %+v", got)
 	}
 }
+
+// Only files that were never clean and did not change suggest that a server
+// cannot see the project; see workspace/lsp_issues.go.
+func TestContextSummariesCountOnlySetupSuspects(t *testing.T) {
+	s, err := facts.New(16, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publish := func(path string, sequence uint64, severity int) {
+		t.Helper()
+		b := boundary()
+		b.Source.DocumentID, b.Source.Path, b.Context.ID = "doc:"+path, path, "ctx"
+		if sequence == 1 {
+			if err := s.Observe(b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var diagnostics []insight.LSPDiagnostic
+		if severity != 0 {
+			diagnostics = []insight.LSPDiagnostic{{Severity: severity, Message: "x"}}
+		}
+		v := int(sequence)
+		if _, err := s.Publish(insight.DiagnosticPublication{Boundary: b, Sequence: sequence, WireVersion: v, ReportedVersion: &v, Diagnostics: diagnostics}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish("/p/born-broken.c", 1, insight.DiagError)
+	publish("/p/was-clean.c", 1, 0)
+	publish("/p/was-clean.c", 2, insight.DiagError)
+	publish("/p/edited.c", 1, insight.DiagError)
+	s.NoteChanged("/p/edited.c")
+	got := s.ContextSummaries()["ctx"]
+	if got.FilesAffected != 3 || got.SetupSuspects != 1 {
+		t.Fatalf("summary = %+v, want 3 affected and 1 setup suspect", got)
+	}
+}
+
+// A report that only arrived after a send is not confirmation. It must not
+// stop a confirmed check of the file or count the file as checked.
+func TestArrivalAnswerDoesNotSettleItsFile(t *testing.T) {
+	s := store(t, 4, 16)
+	b := boundary()
+	b.Source.Kind, b.Source.DocumentID = insight.SourceDisk, "checked:/project/main.go"
+	observe(t, s, b)
+	p := publication(b, 1)
+	p.ReportedVersion, p.Arrival = nil, true
+	publish(t, s, p)
+	owners := map[string]string{b.Source.Path: b.Context.ID}
+	all := func(insight.Boundary) bool { return true }
+	if s.CurrentDocument(b.Source.DocumentID, b.Context.ID) {
+		t.Fatal("an arrival answer settled its file")
+	}
+	if _, counts := s.CountCurrent(owners, all); counts[b.Context.ID] != 0 {
+		t.Fatalf("an arrival answer counted its file as checked: %v", counts)
+	}
+	p.Sequence, p.Arrival = 2, false
+	publish(t, s, p)
+	if !s.CurrentDocument(b.Source.DocumentID, b.Context.ID) {
+		t.Fatal("a confirmed project answer did not settle its file")
+	}
+	if _, counts := s.CountCurrent(owners, all); counts[b.Context.ID] != 1 {
+		t.Fatalf("a confirmed project answer was not counted: %v", counts)
+	}
+}

@@ -8,9 +8,9 @@
     },
     {
       "id": "helix",
-      "url": "https://raw.githubusercontent.com/helix-editor/helix/ba40e547426b0f9896c8bdc699a4ab11f2b37dbc/languages.toml",
-      "revision": "ba40e547426b0f9896c8bdc699a4ab11f2b37dbc",
-      "digest": "sha256:365d39f08c94e792d685cb9f12020340daefeb7999ab4bb8202d4fe04b9fc273",
+      "url": "https://raw.githubusercontent.com/helix-editor/helix/49986e6674e5658164a88f599ec8c822e62ad0db/languages.toml",
+      "revision": "49986e6674e5658164a88f599ec8c822e62ad0db",
+      "digest": "sha256:aec3d4bbf7f9ea2e2088b708f915a0cc12c78539c6773c49c5cf720e74bd89b5",
       "license": "MPL-2.0"
     },
     {
@@ -21,9 +21,9 @@
     },
     {
       "id": "mason-registry",
-      "url": "https://github.com/mason-org/mason-registry/releases/download/2026-11-02-drunk-goat/registry.json.zip",
-      "revision": "2026-11-02-drunk-goat",
-      "digest": "sha256:05635ef1aeca6fe9c25f14dc1c6f93bad3199e5474dada1f8679b182fa81fab7",
+      "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-07-real-elbow/registry.json.zip",
+      "revision": "2026-12-07-real-elbow",
+      "digest": "sha256:a23e828a64fdffc75f16afe5d11e5a967377f2748875179599fd8be2cd31b132",
       "license": "Apache-2.0"
     }
   ],
@@ -517,6 +517,7 @@
       "lsp_language_id": "c",
       "roots": [
         "compile_commands.json",
+        "compile_flags.txt",
         ".clangd",
         "CMakeLists.txt"
       ],
@@ -1065,6 +1066,7 @@
       "lsp_language_id": "cpp",
       "roots": [
         "compile_commands.json",
+        "compile_flags.txt",
         ".clangd",
         "CMakeLists.txt"
       ],
@@ -2363,7 +2365,7 @@
       "grammar": "fsharp",
       "off_side": true,
       "folding_markers": {
-        "start": "^\\s*//\\s*#region\\b|^\\s*\\(\\*\\s*#region(.*)\\*\\)",
+        "start": "^\\s*//\\s*#region\\b|^\\s*\\(\\*\\s*#region\\s*(?<label>.*?)\\s*\\*\\)",
         "end": "^\\s*//\\s*#endregion\\b|^\\s*\\(\\*\\s*#endregion\\s*\\*\\)"
       },
       "sources": [
@@ -3384,7 +3386,7 @@
       },
       "grammar": "html",
       "folding_markers": {
-        "start": "^\\s*<!--\\s*#region\\b.*-->",
+        "start": "^\\s*<!--\\s*#region\\b\\s*(?<label>.*?)\\s*-->",
         "end": "^\\s*<!--\\s*#endregion\\b.*-->"
       },
       "editing": {
@@ -5037,7 +5039,7 @@
         ],
         "indentation_rules": {
           "increase_indent_pattern": {
-            "pattern": "^((?!(\\-\\-)).)*((\\b(else|function|then|do|repeat)\\b((?!\\b(end|until)\\b).)*)|(\\{\\s*))$"
+            "pattern": "^(?:(?!--)[^\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*(?:\\b(?:else|function|then|do|repeat)\\b(?:(?!--|\\b(?:end|until)\\b)[^\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*(?:--.*)?|\\{\\s*(?:--.*)?)$"
           },
           "decrease_indent_pattern": {
             "pattern": "^\\s*((\\b(elseif|else|end|until)\\b)|(\\})|(\\)))"
@@ -5196,7 +5198,7 @@
       "off_side": true,
       "markdown_preview": true,
       "folding_markers": {
-        "start": "^\\s*<!--\\s*#?region\\b.*-->",
+        "start": "^\\s*<!--\\s*#?region\\b\\s*(?<label>.*?)\\s*-->",
         "end": "^\\s*<!--\\s*#?endregion\\b.*-->"
       },
       "sources": [
@@ -7161,7 +7163,7 @@
         ],
         "indentation_rules": {
           "increase_indent_pattern": {
-            "pattern": "^\\s*((begin|class|(private|protected)\\s+def|def|else|elsif|ensure|for|if|module|rescue|unless|until|when|in|while|case)|([^#]*\\sdo\\b)|([^#]*=\\s*(case|if|unless)))\\b([^#\\{;]|(\"|'|/).*\\4)*(#.*)?$"
+            "pattern": "^\\s*((begin|class|(private|protected)\\s+def|def|else|elsif|ensure|for|if|module|rescue|unless|until|when|in|while|case)|((?:[^#]*|(?:[^#\"'`]|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`(?:\\\\.|[^`\\\\])*`)*)\\sdo\\b)|([^#]*=\\s*(case|if|unless)))\\b([^#\\{;]|(\"|'|/).*\\4)*(#.*)?$"
           },
           "decrease_indent_pattern": {
             "pattern": "^\\s*([}\\]]([,)]?\\s*(#|$)|\\.[a-zA-Z_]\\w*\\b)|(end|rescue|ensure|else|elsif)\\b|(in|when)\\s)"
@@ -9772,7 +9774,11 @@
         }
       },
       "diagnostic_scope": "open-files",
-      "note": "Let the server analyze the workspace; negotiate coverage from its runtime capability.",
+      "setup_codes": [
+        "reportMissingImports",
+        "reportMissingModuleSource"
+      ],
+      "note": "Let the server analyze the workspace; negotiate coverage from its runtime capability. Setup codes: As pyright.",
       "sources": [
         "crude-authored",
         "helix"
@@ -9898,7 +9904,11 @@
         ]
       },
       "diagnostic_scope": "open-files",
-      "note": "Earlier Crude launch and thread hint. clangd reports diagnostics for files that the editor opens.",
+      "setup_codes": [
+        "pp_file_not_found"
+      ],
+      "reopen_after_observed_save": true,
+      "note": "Earlier Crude launch and thread hint. clangd reports diagnostics for files that the editor opens. On dependency saves it can send an answer on the old dependent wire version, then omit the report for the unchanged resend (clangd issue 2484). Reopening just the dependent view produces a versioned report. Setup codes: clangd reports pp_file_not_found for an include it cannot find; without the build's compile flags this is setup, not code.",
       "sources": [
         "crude-authored",
         "helix"
@@ -9983,7 +9993,15 @@
       "id": "csharp-ls",
       "command": "csharp-ls",
       "package": "csharp-language-server",
-      "note": "Earlier Crude launch.",
+      "diagnostic_scope": "workspace-pull",
+      "setup_codes": [
+        "CS0246"
+      ],
+      "watch_output_dirs": [
+        "bin",
+        "obj"
+      ],
+      "note": "Earlier Crude launch. Starts the rooted candidate to negotiate workspace/diagnostic; scope depends on the initialized server capability (0.22.0 Handlers/Diagnostic.fs). Setup codes: CS0246: a type or namespace it cannot find, for example before the project is restored.",
       "sources": [
         "crude-authored",
         "helix"
@@ -10315,6 +10333,23 @@
       "diagnostic_disk_pull": [
         "go"
       ],
+      "diagnostic_cascade": {
+        "anchor": {
+          "source": "go list",
+          "prefix": "go list failed to return CompiledGoFiles"
+        },
+        "follow_ons": [
+          {
+            "source": "go list",
+            "prefix": "# "
+          },
+          {
+            "source": "compiler",
+            "code": "UndeclaredImportedName",
+            "prefix": "undefined: C."
+          }
+        ]
+      },
       "disk_pull_platform": {
         "filename": "_(aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows|zos)(?:_(?:386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|wasm))?(?:_test)?\\.go$",
         "environment": "GOOS",
@@ -10560,7 +10595,8 @@
         ".svn/",
         ".jj/"
       ],
-      "note": "Marksman 2026-02-08 publishes diagnostics for the folder on initialization only when Folder.isRealWorkspaceFolder accepts the root. A Git worktree's .git file does not qualify. See https://github.com/artempyanykh/marksman/blob/2026-02-08/Marksman/Folder.fs and Server.fs.",
+      "diagnostic_view_on_write": true,
+      "note": "Marksman 2026-02-08 publishes diagnostics for the folder on initialization only when Folder.isRealWorkspaceFolder accepts the root. A Git worktree's .git file does not qualify. Server.fs handles opens and changes to open documents, but does not handle workspace/didChangeWatchedFiles. Use temporary views for written files; leave the project sweep to Marksman. See https://github.com/artempyanykh/marksman/blob/2026-02-08/Marksman/Folder.fs and Server.fs.",
       "sources": [
         "crude-authored",
         "helix"
@@ -10873,13 +10909,18 @@
         "settings": {
           "python": {
             "analysis": {
+              "autoSearchPaths": true,
               "diagnosticMode": "workspace"
             }
           }
         }
       },
       "diagnostic_scope": "open-files",
-      "note": "Request workspace analysis. Pyright dynamically offers workspace diagnostics in this mode; an explicit user setting wins.",
+      "setup_codes": [
+        "reportMissingImports",
+        "reportMissingModuleSource"
+      ],
+      "note": "Request workspace analysis. Pyright dynamically offers workspace diagnostics in this mode; an explicit user setting wins. Pyright reads autoSearchPaths as false when the python.analysis section exists without it, so imports from a src layout failed in tests (measured with pyright 1.1.414); VS Code sends its default, true. Setup codes: Pyright reports a module it cannot resolve, for example without the project's environment.",
       "sources": [
         "crude-authored",
         "helix"
@@ -11054,7 +11095,23 @@
         },
         "initialization_from_section": "rust-analyzer"
       },
-      "note": "Earlier Crude launch and thread hints. The settings section is also sent as initialization options, as rust-analyzer documents. Cargo's job limit covers build scripts and checks.",
+      "setup_codes": [
+        "E0463",
+        "unresolved-extern-crate"
+      ],
+      "joined_diagnostic_sources": [
+        "rustc"
+      ],
+      "watch_output_dirs": [
+        "target"
+      ],
+      "save_readiness": {
+        "capability": "serverStatusNotification",
+        "method": "experimental/serverStatus",
+        "ready_field": "quiescent",
+        "project_scan_token": "rustAnalyzer/Roots Scanned"
+      },
+      "note": "Earlier Crude launch and thread hints. The settings section is also sent as initialization options, as rust-analyzer documents. Cargo's job limit covers build scripts and checks. Save requires the VFS source-root map: observe the root scan and server status before sending save, without treating quiescence as a Cargo result. Setup codes: A crate it cannot find, for example before Cargo fetched dependencies.",
       "sources": [
         "crude-authored",
         "helix"
@@ -11390,7 +11447,63 @@
         }
       },
       "diagnostic_scope": "open-files",
-      "note": "Earlier Crude launch and memory hint. The TypeScript server reports diagnostics for open files.",
+      "setup_codes": [
+        "2307",
+        "2792"
+      ],
+      "diagnostic_command": {
+        "command": "typescript.tsserverRequest",
+        "requests": [
+          [
+            "syntacticDiagnosticsSync",
+            {
+              "file": "${document_uri}"
+            },
+            {
+              "executionTarget": 0,
+              "lowPriority": true
+            }
+          ],
+          [
+            "semanticDiagnosticsSync",
+            {
+              "file": "${document_uri}"
+            },
+            {
+              "executionTarget": 0,
+              "lowPriority": true
+            }
+          ],
+          [
+            "suggestionDiagnosticsSync",
+            {
+              "file": "${document_uri}"
+            },
+            {
+              "executionTarget": 0,
+              "lowPriority": true
+            }
+          ]
+        ],
+        "success": "success",
+        "items": "body",
+        "start": "start",
+        "end": "end",
+        "line": "line",
+        "character": "offset",
+        "position_base": 1,
+        "message": "text",
+        "code": "code",
+        "category": "category",
+        "severity": {
+          "error": 1,
+          "message": 3,
+          "suggestion": 4,
+          "warning": 2
+        },
+        "source": "ts"
+      },
+      "note": "Earlier Crude launch and memory hint. The TypeScript server reports diagnostics for open files. The advertised typescript.tsserverRequest command forwards the read-only per-file diagnosticsSync queries to the semantic server; their request responses preserve order, unlike versionless publishDiagnostics. See https://github.com/microsoft/TypeScript/blob/v6.0.3/src/server/protocol.ts. Setup codes: TypeScript 2307 and 2792: a module it cannot find, for example before npm install.",
       "sources": [
         "crude-authored",
         "helix"
@@ -11453,7 +11566,14 @@
         "--stdio"
       ],
       "package": "css-lsp",
-      "note": "Earlier Crude launch.",
+      "hints": {
+        "settings": {
+          "css": {},
+          "less": {},
+          "scss": {}
+        }
+      },
+      "note": "Earlier Crude launch. Settings: the server reads its css, less, scss sections through workspace/configuration and stops validating when a section is null (\"Cannot read properties of null (reading 'validProperties')\", measured with vscode-langservers-extracted 4.10.0). VS Code always answers with the extension's defaults; empty sections select the same defaults.",
       "sources": [
         "crude-authored",
         "helix"
@@ -11501,7 +11621,14 @@
         "--stdio"
       ],
       "package": "html-lsp",
-      "note": "Earlier Crude launch.",
+      "hints": {
+        "settings": {
+          "css": {},
+          "html": {},
+          "javascript": {}
+        }
+      },
+      "note": "Earlier Crude launch. Settings: the server reads its css, html, javascript sections through workspace/configuration and stops validating when a section is null (\"Cannot read properties of null (reading 'validProperties')\", measured with vscode-langservers-extracted 4.10.0). VS Code always answers with the extension's defaults; empty sections select the same defaults.",
       "sources": [
         "crude-authored",
         "helix"
@@ -11877,7 +12004,7 @@
         "Protobuf"
       ],
       "source": {
-        "id": "pkg:github/bufbuild/buf@v1.75.0",
+        "id": "pkg:github/bufbuild/buf@v1.76.0",
         "assets": [
           {
             "targets": [
@@ -11935,7 +12062,7 @@
         "Cairo"
       ],
       "source": {
-        "id": "pkg:cargo/cairo-language-server@2.15.0"
+        "id": "pkg:cargo/cairo-language-server@2.22.0"
       },
       "bin": {
         "cairo-language-server": "cargo:cairo-language-server"
@@ -12148,7 +12275,7 @@
         "CodeQL"
       ],
       "source": {
-        "id": "pkg:github/github/codeql-cli-binaries@v2.27.3",
+        "id": "pkg:github/github/codeql-cli-binaries@v2.27.6",
         "assets": [
           {
             "targets": [
@@ -12192,7 +12319,7 @@
         "Crystal"
       ],
       "source": {
-        "id": "pkg:github/elbywan/crystalline@v0.19.0",
+        "id": "pkg:github/elbywan/crystalline@v0.20.0",
         "assets": [
           {
             "targets": [
@@ -12277,7 +12404,7 @@
         "Cue"
       ],
       "source": {
-        "id": "pkg:golang/cuelang.org/go@v0.17.1#cmd/cue"
+        "id": "pkg:golang/cuelang.org/go@v0.18.0#cmd/cue"
       },
       "bin": {
         "cue": "golang:cue"
@@ -12361,7 +12488,7 @@
         "Docker"
       ],
       "source": {
-        "id": "pkg:github/docker/docker-language-server@v0.20.1",
+        "id": "pkg:github/docker/docker-language-server@v0.20.2",
         "assets": [
           {
             "targets": [
@@ -12451,7 +12578,7 @@
         "DOT"
       ],
       "source": {
-        "id": "pkg:npm/dot-language-server@3.2.1"
+        "id": "pkg:npm/dot-language-server@3.2.2"
       },
       "bin": {
         "dot-language-server": "npm:dot-language-server"
@@ -12570,7 +12697,7 @@
         "Erlang"
       ],
       "source": {
-        "id": "pkg:github/WhatsApp/erlang-language-platform@2026-10-14",
+        "id": "pkg:github/WhatsApp/erlang-language-platform@2026-11-30",
         "assets": [
           {
             "targets": [
@@ -12681,7 +12808,7 @@
         "Elixir"
       ],
       "source": {
-        "id": "pkg:github/elixir-lang/expert@v0.2.2",
+        "id": "pkg:github/elixir-lang/expert@v0.2.4",
         "assets": [
           {
             "targets": [
@@ -12902,7 +13029,7 @@
         "Go"
       ],
       "source": {
-        "id": "pkg:golang/golang.org/x/tools/gopls@v0.23.0"
+        "id": "pkg:golang/golang.org/x/tools/gopls@v0.24.0"
       },
       "bin": {
         "gopls": "golang:gopls"
@@ -12922,7 +13049,7 @@
         "GraphQL"
       ],
       "source": {
-        "id": "pkg:npm/graphql-language-service-cli@3.5.0"
+        "id": "pkg:npm/graphql-language-service-cli@4.0.1"
       },
       "bin": {
         "graphql-lsp": "npm:graphql-lsp"
@@ -13107,7 +13234,7 @@
         "Just"
       ],
       "source": {
-        "id": "pkg:github/terror/just-lsp@0.10.0",
+        "id": "pkg:github/terror/just-lsp@0.13.0",
         "assets": [
           {
             "targets": [
@@ -13206,7 +13333,7 @@
         "KCL"
       ],
       "source": {
-        "id": "pkg:github/kcl-lang/kcl@v0.11.2"
+        "id": "pkg:github/kcl-lang/kcl@v0.13.3"
       },
       "bin": {
         "kcl": "{{source.asset.bin.kcl}}",
@@ -13532,7 +13659,7 @@
         "CMake"
       ],
       "source": {
-        "id": "pkg:github/neocmakelsp/neocmakelsp@v0.11.2",
+        "id": "pkg:github/neocmakelsp/neocmakelsp@v0.12.0",
         "assets": [
           {
             "targets": [
@@ -13664,7 +13791,7 @@
         "Nim"
       ],
       "source": {
-        "id": "pkg:github/nim-lang/langserver@v1.16.0",
+        "id": "pkg:github/nim-lang/langserver@v1.18.0",
         "assets": [
           {
             "targets": [
@@ -13813,7 +13940,7 @@
         "C#"
       ],
       "source": {
-        "id": "pkg:github/OmniSharp/omnisharp-roslyn@v1.39.15",
+        "id": "pkg:github/OmniSharp/omnisharp-roslyn@v2.0.0",
         "assets": [
           {
             "targets": [
@@ -13931,7 +14058,7 @@
         "Pkl"
       ],
       "source": {
-        "id": "pkg:github/apple/pkl-lsp@0.8.0"
+        "id": "pkg:github/apple/pkl-lsp@0.9.0"
       },
       "bin": {
         "pkl-lsp": "java-jar:{{source.asset.file}}"
@@ -14256,7 +14383,7 @@
         "RsHtml"
       ],
       "source": {
-        "id": "pkg:github/rshtml/rshtml-analyzer@v0.1.8",
+        "id": "pkg:github/rshtml/rshtml-analyzer@v0.1.9",
         "assets": [
           {
             "targets": [
@@ -14347,7 +14474,7 @@
         "Python"
       ],
       "source": {
-        "id": "pkg:github/astral-sh/ruff@0.17.3",
+        "id": "pkg:github/astral-sh/ruff@0.17.6",
         "assets": [
           {
             "targets": [
@@ -14446,7 +14573,7 @@
         "Markdown"
       ],
       "source": {
-        "id": "pkg:github/rvben/rumdl@v0.3.2",
+        "id": "pkg:github/rvben/rumdl@v0.3.11",
         "assets": [
           {
             "targets": [
@@ -14518,7 +14645,7 @@
         "Rust"
       ],
       "source": {
-        "id": "pkg:github/rust-lang/rust-analyzer@2026-10-26",
+        "id": "pkg:github/rust-lang/rust-analyzer@2026-11-30",
         "assets": [
           {
             "targets": [
@@ -14632,7 +14759,7 @@
         "D"
       ],
       "source": {
-        "id": "pkg:github/Pure-D/serve-d@v0.7.6",
+        "id": "pkg:github/Pure-D/serve-d@v0.9.1",
         "assets": [
           {
             "targets": [
@@ -14683,7 +14810,7 @@
         "Slang"
       ],
       "source": {
-        "id": "pkg:github/shader-slang/slang@v2026.20"
+        "id": "pkg:github/shader-slang/slang@v2026.23.1"
       },
       "bin": {
         "slangc": "{{source.asset.bin.slangc}}",
@@ -14705,7 +14832,7 @@
         "Slint"
       ],
       "source": {
-        "id": "pkg:github/slint-ui/slint@v1.18.1",
+        "id": "pkg:github/slint-ui/slint@v1.19.1",
         "assets": [
           {
             "targets": [
@@ -14749,7 +14876,7 @@
         "Ruby"
       ],
       "source": {
-        "id": "pkg:gem/solargraph@0.62.0"
+        "id": "pkg:gem/solargraph@0.62.2"
       },
       "bin": {
         "solargraph": "gem:solargraph"
@@ -14769,7 +14896,7 @@
         "Solidity"
       ],
       "source": {
-        "id": "pkg:github/ethereum/solidity@v0.8.38",
+        "id": "pkg:github/ethereum/solidity@v0.8.39",
         "assets": [
           {
             "targets": [
@@ -14916,7 +15043,7 @@
         "Svelte"
       ],
       "source": {
-        "id": "pkg:npm/svelte-language-server@0.18.5"
+        "id": "pkg:npm/svelte-language-server@0.18.8"
       },
       "bin": {
         "svelteserver": "npm:svelteserver"
@@ -14956,7 +15083,7 @@
         "systemd"
       ],
       "source": {
-        "id": "pkg:github/JFryy/systemd-lsp@v2026.09.28",
+        "id": "pkg:github/JFryy/systemd-lsp@v2026.12.03",
         "assets": [
           {
             "targets": [
@@ -15101,7 +15228,7 @@
         "HTML"
       ],
       "source": {
-        "id": "pkg:github/a-h/templ@v0.3.1100",
+        "id": "pkg:github/a-h/templ@v0.3.1118",
         "assets": [
           {
             "targets": [
@@ -15179,7 +15306,7 @@
         "Bash"
       ],
       "source": {
-        "id": "pkg:pypi/termux-language-server@0.1.13"
+        "id": "pkg:pypi/termux-language-server@0.1.18"
       },
       "bin": {
         "termux-language-server": "pypi:termux-language-server"
@@ -15304,7 +15431,7 @@
         "Starlark"
       ],
       "source": {
-        "id": "pkg:github/tilt-dev/tilt@v0.37.8",
+        "id": "pkg:github/tilt-dev/tilt@v0.38.0",
         "assets": [
           {
             "targets": [
@@ -15382,7 +15509,7 @@
         "Typst"
       ],
       "source": {
-        "id": "pkg:github/Myriad-Dreamin/tinymist@v0.15.10",
+        "id": "pkg:github/Myriad-Dreamin/tinymist@v0.15.14",
         "assets": [
           {
             "targets": [
@@ -15452,7 +15579,7 @@
         "TOML"
       ],
       "source": {
-        "id": "pkg:github/tombi-toml/tombi@v1.9.8",
+        "id": "pkg:github/tombi-toml/tombi@v1.11.4",
         "assets": [
           {
             "targets": [
@@ -15580,7 +15707,7 @@
         "Typespec"
       ],
       "source": {
-        "id": "pkg:npm/%40typespec/compiler@1.17.0"
+        "id": "pkg:npm/%40typespec/compiler@1.18.0"
       },
       "bin": {
         "tsp-server": "npm:tsp-server"
@@ -15600,7 +15727,7 @@
         "Python"
       ],
       "source": {
-        "id": "pkg:pypi/ty@0.0.95"
+        "id": "pkg:pypi/ty@1.2.0"
       },
       "bin": {
         "ty": "pypi:ty"
@@ -15621,7 +15748,7 @@
         "JavaScript"
       ],
       "source": {
-        "id": "pkg:npm/typescript-language-server@6.0.2"
+        "id": "pkg:npm/typescript-language-server@6.1.0"
       },
       "bin": {
         "typescript-language-server": "npm:typescript-language-server"
@@ -15711,7 +15838,7 @@
         "SystemVerilog"
       ],
       "source": {
-        "id": "pkg:github/chipsalliance/verible@v0.0-4298-g085eef05"
+        "id": "pkg:github/chipsalliance/verible@v0.0-4306-g230db676"
       },
       "bin": {
         "verible-verilog-diff": "{{source.asset.bin.diff}}",
@@ -15831,7 +15958,7 @@
         "WGSL"
       ],
       "source": {
-        "id": "pkg:github/wgsl-analyzer/wgsl-analyzer@2026-09-30",
+        "id": "pkg:github/wgsl-analyzer/wgsl-analyzer@2026-11-02",
         "assets": [
           {
             "targets": [
@@ -16006,7 +16133,7 @@
         "Python"
       ],
       "source": {
-        "id": "pkg:pypi/zuban@0.10.2"
+        "id": "pkg:pypi/zuban@0.11.1"
       },
       "bin": {
         "zuban": "pypi:zuban"
@@ -16015,5 +16142,177 @@
         "mason-registry"
       ]
     }
+  ],
+  "generated_markers": [
+    "Generated by Cython",
+    "result of a failed Cython compilation",
+    "<auto-generated",
+    "<autogenerated",
+    "DO NOT EDIT",
+    "DO NOT MODIFY",
+    "@generated",
+    "// Code generated ",
+    "# Code generated ",
+    "Generated by the protocol buffer compiler",
+    "generated by the protocol buffer compiler",
+    "Generated by the gRPC",
+    "Autogenerated by Thrift Compiler",
+    "This file was autogenerated by go-to-protobuf",
+    "GENERATED CODE - DO NOT MODIFY",
+    "Generated code. Do not modify",
+    "The following code was generated by JFlex",
+    "This is a generated file. Not intended for manual editing.",
+    "Generated by roxygen2: do not edit by hand",
+    "Generated by pkgdown: do not edit by hand",
+    "parser generated by jison",
+    "generated by jison-lex",
+    "Generated by PEG.js",
+    "Generated by CoffeeScript",
+    "Generated by Haxe",
+    "This file is generated by jOOQ.",
+    "Automatically created by Devel::PPPort",
+    "Microsoft Developer Studio Generated Build File",
+    "C-Source image dump",
+    "GIMP header image file format",
+    "Generated by Doxygen",
+    "This is an automatically generated file",
+    "PCBNEW-LibModule-V",
+    "GFORTRAN module version '",
+    "generated by Xtest",
+    "Auto-generated file",
+    "Auto-generated code",
+    "Autogenerated file",
+    "Autogenerated code",
+    "auto-generated file",
+    "auto-generated code",
+    "autogenerated file",
+    "autogenerated code",
+    "This file is generated",
+    "This file is automatically generated",
+    "This file is auto-generated",
+    "This file is autogenerated",
+    "This file was generated",
+    "This file was automatically generated",
+    "This file was auto-generated",
+    "This file was autogenerated"
+  ],
+  "vendored_paths": [
+    "node_modules/",
+    "bower_components/",
+    "vendor/",
+    "vendors/",
+    "Vendor/",
+    "[Dd]ependencies/",
+    "deps/",
+    "[Ee]xtern/",
+    "[Ee]xternal/",
+    "[Ee]xternals/",
+    "3rd*[Pp]arty/",
+    "[Tt]hird*[Pp]arty/",
+    "Godeps/",
+    "Carthage/",
+    "Pods/",
+    "Sparkle/",
+    "*.framework/",
+    "*.xctemplate/",
+    "*.imageset/",
+    ".yarn/",
+    "_esy/",
+    "flow-typed/",
+    "ace-builds/",
+    "MathJax/",
+    "bootstrap-datepicker/",
+    "xvba_modules/",
+    "inst/extdata/",
+    "dist/",
+    "docs/_build/",
+    "doc/_build/",
+    "docs/_static/",
+    "doc/_static/",
+    "htmlcov/",
+    "testdata/",
+    "[Tt]est/fixtures/",
+    "[Tt]ests/fixtures/",
+    "[Ss]pec/fixtures/",
+    "[Ss]pecs/fixtures/",
+    ".idea/",
+    "__generated__/",
+    "gradle/wrapper/",
+    ".mvn/wrapper/",
+    ".sqlx/",
+    "*.min.js",
+    "*.min.css",
+    "*-min.js",
+    "*-min.css",
+    "*.js.map",
+    "*.css.map",
+    "*-vsdoc.js",
+    "*.intellisense.js",
+    "composer.lock",
+    "Cargo.lock",
+    "Cargo.toml.orig",
+    "deno.lock",
+    "flake.lock",
+    "MODULE.bazel.lock",
+    "Gopkg.lock",
+    "glide.lock",
+    "poetry.lock",
+    "pdm.lock",
+    "uv.lock",
+    "pixi.lock",
+    "esy.lock",
+    "*.esy.lock",
+    "npm-shrinkwrap.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "bun.lockb",
+    "apm.lock.yaml",
+    ".terraform.lock.hcl",
+    "Pipfile.lock",
+    "mise.lock",
+    "mise.*.lock",
+    "Package.resolved",
+    "Manifest.toml",
+    "JuliaManifest.toml",
+    "Manifest-v*.toml",
+    "JuliaManifest-v*.toml",
+    "gradlew",
+    "gradlew.bat",
+    "mvnw",
+    "mvnw.cmd",
+    ".secrets.baseline",
+    ".pnp.*",
+    "pkg.generated.mbti",
+    "configure",
+    "config.guess",
+    "config.sub",
+    "aclocal.m4",
+    "libtool.m4",
+    "ltoptions.m4",
+    "ltsugar.m4",
+    "ltversion.m4",
+    "lt~obsolete.m4",
+    "dotnet-install.ps1",
+    "dotnet-install.sh",
+    "cpplint.py",
+    "erlang.mk",
+    "*.zep.c",
+    "*.zep.h",
+    "*.zep.php",
+    "*.nib",
+    "*.xcworkspacedata",
+    "*.xcuserstate",
+    "*_[Tt][Ll][Bb].pas",
+    "TemporaryGeneratedFile_*",
+    "*.[Dd]esigner.cs",
+    "*.[Dd]esigner.vb",
+    "*.[Gg]enerated.cs",
+    "*.[Gg]enerated.vb",
+    "*.g.cs",
+    "*.g.vb",
+    "*.g.i.cs",
+    "*.g.i.vb",
+    "*.feature.cs"
   ]
 }

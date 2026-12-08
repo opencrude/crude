@@ -25,8 +25,8 @@ type Client interface {
 	OpenFile(context.Context, string, string, string, insight.Boundary) (int, error)
 	UpdateFile(context.Context, string, string, insight.Boundary) (int, error)
 	CloseFile(context.Context, string)
-	NotifySave(context.Context, string, string, int, bool)
-	NotifyWatchedFilesChanged(context.Context, string, int)
+	NotifySave(context.Context, string, string, int, bool) error
+	NotifyWatchedFilesChanged(context.Context, []WatchedFile)
 	RequestNavigation(context.Context, string, string, int, int, bool) (insight.LSPNavigationResponse, error)
 	RequestDocumentSymbols(context.Context, string) []insight.LSPSymbol
 	RequestHover(context.Context, string, int, int) (string, error)
@@ -90,6 +90,12 @@ func (subprocessRuntime) NewClient(spec setting.LSPServerSpec, rootURI string, s
 		WithServerConfiguration(spec.Environment, spec.Settings, spec.InitializationOptions),
 		WithConfigurationScopes(spec.ConfigurationScopes),
 		WithStartAdmission(startAdmission),
+		func(l *LSPIntegration) {
+			l.commandDiagnostics = diagnosticCommand(spec)
+			server, _ := catalog.Current().Server(spec.ServerID)
+			l.reopenAfterSave = server.ReopenAfterObservedSave
+			l.saveReadiness = server.SaveReadiness
+		},
 	)}
 }
 

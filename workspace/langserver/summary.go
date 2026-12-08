@@ -8,14 +8,13 @@ import (
 	"crude/types/setting"
 )
 
-// diagnosticSummary derives one project summary per fact generation and
-// display policy. Status reads and paint never re-export the entire store
-// while nothing has changed. Its lock is a leaf: nothing is called under it
-// except the store.
+// diagnosticSummary derives one project summary per export revision and
+// display policy. Status reads and paint never walk every result while
+// nothing has changed. Its lock is a leaf: nothing is called under it.
 type diagnosticSummary struct {
 	mu      sync.Mutex
 	detail  string
-	version uint64
+	cursor  insight.DiagnosticCursor
 	enabled bool
 	floor   string
 	cached  bool
@@ -29,15 +28,17 @@ func (d *diagnosticSummary) note(detail string) {
 	d.mu.Unlock()
 }
 
-// summarize returns the summary of every batch in store under settings.
-func (d *diagnosticSummary) summarize(store *facts.Store, settings setting.LSP) insight.ProjectInsights {
+// summarize returns the summary of the exported results under settings. It
+// reads the export of the manager, so it counts what the Problems panel
+// counts: an old result is not a finding.
+func (d *diagnosticSummary) summarize(log *facts.PathLog, settings setting.LSP) insight.ProjectInsights {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	version := store.Version()
-	if !d.cached || d.version != version || d.enabled != settings.Diagnostics || d.floor != settings.MinSeverity {
+	cursor := log.Cursor()
+	if !d.cached || d.cursor != cursor || d.enabled != settings.Diagnostics || d.floor != settings.MinSeverity {
 		d.value = insight.ProjectInsights{}
-		summarizeDiagnosticFacts(&d.value, diagnosticsByPath(store), settings)
-		d.version, d.enabled = version, settings.Diagnostics
+		summarizeDiagnosticFacts(&d.value, log, settings)
+		d.cursor, d.enabled = cursor, settings.Diagnostics
 		d.floor, d.cached = settings.MinSeverity, true
 	}
 	out := d.value
@@ -48,19 +49,10 @@ func (d *diagnosticSummary) summarize(store *facts.Store, settings setting.LSP) 
 	return out
 }
 
-// diagnosticsByPath returns the diagnostics of every document, keyed by path.
-func diagnosticsByPath(store *facts.Store) map[string]insight.Diagnostics {
-	out := make(map[string]insight.Diagnostics)
-	for _, batch := range store.All() {
-		out[batch.Boundary.Source.Path] = batch
-	}
-	return out
-}
-
-func summarizeDiagnosticFacts(ins *insight.ProjectInsights, batches map[string]insight.Diagnostics, settings setting.LSP) {
+func summarizeDiagnosticFacts(ins *insight.ProjectInsights, log *facts.PathLog, settings setting.LSP) {
 	ins.CoverageDetail = "Observed units only; project coverage and complete build context are unknown."
 	counts := make(map[string]int)
-	for _, batch := range batches {
+	log.Range(func(_ string, batch *insight.Diagnostics) {
 		if batch.ID != "" {
 			ins.DiagnosticsObserved++
 		}
@@ -72,11 +64,13 @@ func summarizeDiagnosticFacts(ins *insight.ProjectInsights, batches map[string]i
 		case insight.Provisional:
 			ins.DiagnosticsUnverified++
 		}
-		// A project check reports files that are not open. Its batch is bound
-		// to the producer's view of the project, not to an exact text, and it
-		// still counts: that is the point of checking the project.
-		if !batch.HasExactSource() && !batch.FromProjectCheck() {
-			continue
+		if batch.Freshness == insight.FreshRechecking {
+			ins.DiagnosticsRechecking++
+		}
+		// Do not count unverified results, earlier inputs or the server's
+		// setup among confirmed findings.
+		if !batch.Counted() {
+			return
 		}
 		affected := false
 		for _, d := range batch.Diagnostics {
@@ -99,8 +93,8 @@ func summarizeDiagnosticFacts(ins *insight.ProjectInsights, batches map[string]i
 		if affected {
 			ins.FilesAffected++
 		}
-	}
-	ins.FilesTracked = len(batches)
+	})
+	ins.FilesTracked = log.Len()
 	top := 0
 	for message, count := range counts {
 		if count > top || count == top && message < ins.TopIssue {

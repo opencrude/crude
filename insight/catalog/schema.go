@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -23,6 +24,20 @@ type Document struct {
 	Languages []LanguageRecord `json:"languages,omitempty"`
 	Servers   []ServerRecord   `json:"servers,omitempty"`
 	Packages  []PackageRecord  `json:"packages,omitempty"`
+	// GeneratedMarkers are exact, case-sensitive phrases that mark a file a
+	// tool wrote, in its first 1 KiB (from GitHub Linguist's generated.rb).
+	// The project check leaves such files alone: their problems belong to
+	// the tool's input or setup.
+	GeneratedMarkers []string `json:"generated_markers,omitempty"`
+	// VendoredPaths mark files that a project copies from elsewhere or a
+	// tool writes, by their path alone (from GitHub Linguist's vendor.yml
+	// and generated.rb). Each entry is slash-separated name patterns, where
+	// "*", "?" and "[...]" match within one name (path.Match). An entry that
+	// ends in "/" names consecutive directories anywhere in the path
+	// ("node_modules/", "Godeps/_workspace/"); any other entry names the end
+	// of the path ("Cargo.lock", "*.min.js", ".sqlx/query-*.json"). The
+	// project check leaves such files alone.
+	VendoredPaths []string `json:"vendored_paths,omitempty"`
 }
 
 // SourceRecord identifies one upstream input and its exact revision.
@@ -107,20 +122,28 @@ type DiskPullPlatformRecord struct {
 }
 
 type ServerRecord struct {
-	ID                    string                  `json:"id"`
-	Command               string                  `json:"command"`
-	Args                  []string                `json:"args,omitempty"`
-	Environment           map[string]string       `json:"environment,omitempty"`
-	Settings              map[string]any          `json:"settings,omitempty"`
-	InitializationOptions map[string]any          `json:"initialization_options,omitempty"`
-	Package               string                  `json:"package,omitempty"`
-	Hints                 *HintsRecord            `json:"hints,omitempty"`
-	DiagnosticScope       string                  `json:"diagnostic_scope,omitempty"`
-	DiagnosticRootMarkers []string                `json:"diagnostic_root_markers,omitempty"`
-	DiagnosticDiskPull    []string                `json:"diagnostic_disk_pull,omitempty"`
-	DiskPullPlatform      *DiskPullPlatformRecord `json:"disk_pull_platform,omitempty"`
-	Note                  string                  `json:"note,omitempty"`
-	Sources               []string                `json:"sources,omitempty"`
+	ID                      string                  `json:"id"`
+	Command                 string                  `json:"command"`
+	Args                    []string                `json:"args,omitempty"`
+	Environment             map[string]string       `json:"environment,omitempty"`
+	Settings                map[string]any          `json:"settings,omitempty"`
+	InitializationOptions   map[string]any          `json:"initialization_options,omitempty"`
+	Package                 string                  `json:"package,omitempty"`
+	Hints                   *HintsRecord            `json:"hints,omitempty"`
+	DiagnosticScope         string                  `json:"diagnostic_scope,omitempty"`
+	DiagnosticRootMarkers   []string                `json:"diagnostic_root_markers,omitempty"`
+	DiagnosticDiskPull      []string                `json:"diagnostic_disk_pull,omitempty"`
+	SetupCodes              []string                `json:"setup_codes,omitempty"`
+	DiagnosticCommand       *DiagnosticCommand      `json:"diagnostic_command,omitempty"`
+	ReopenAfterObservedSave bool                    `json:"reopen_after_observed_save,omitempty"`
+	DiagnosticViewOnWrite   bool                    `json:"diagnostic_view_on_write,omitempty"`
+	DiagnosticCascade       *DiagnosticCascade      `json:"diagnostic_cascade,omitempty"`
+	JoinedDiagnosticSources []string                `json:"joined_diagnostic_sources,omitempty"`
+	WatchOutputDirs         []string                `json:"watch_output_dirs,omitempty"`
+	SaveReadiness           *SaveReadiness          `json:"save_readiness,omitempty"`
+	DiskPullPlatform        *DiskPullPlatformRecord `json:"disk_pull_platform,omitempty"`
+	Note                    string                  `json:"note,omitempty"`
+	Sources                 []string                `json:"sources,omitempty"`
 }
 
 type AssetRecord struct {
@@ -150,6 +173,8 @@ type PackageRecord struct {
 const (
 	ScopeProject   = "project"
 	ScopeOpenFiles = "open-files"
+	// ScopeWorkspacePull starts a candidate, but only negotiation proves scope.
+	ScopeWorkspacePull = "workspace-pull"
 )
 
 // MaxDocumentBytes bounds one catalog or pack document.
@@ -201,6 +226,19 @@ func Encode(doc Document) ([]byte, error) {
 }
 
 func validateDocument(doc Document) error {
+	for _, rule := range doc.VendoredPaths {
+		names := strings.Split(strings.TrimSuffix(rule, "/"), "/")
+		for _, name := range names {
+			if _, err := path.Match(name, ""); err != nil || name == "" || strings.ContainsAny(name, "\\\r\n") {
+				return fmt.Errorf("%w: vendored path %q", errInvalidInput, rule)
+			}
+		}
+	}
+	for _, marker := range doc.GeneratedMarkers {
+		if strings.TrimSpace(marker) == "" || strings.ContainsAny(marker, "\r\n") {
+			return fmt.Errorf("%w: generated marker %q", errInvalidInput, marker)
+		}
+	}
 	sources := map[string]bool{}
 	for _, source := range doc.Sources {
 		if !idPattern.MatchString(source.ID) {
@@ -322,6 +360,38 @@ func validateLanguage(language LanguageRecord) error {
 }
 
 func validateServer(server ServerRecord) error {
+	if cascade := server.DiagnosticCascade; cascade != nil {
+		if !cascade.Anchor.valid() || len(cascade.FollowOns) == 0 || len(cascade.FollowOns) > 8 {
+			return fmt.Errorf("%w: server %s diagnostic cascade", errInvalidInput, server.ID)
+		}
+		for _, matcher := range cascade.FollowOns {
+			if !matcher.valid() {
+				return fmt.Errorf("%w: server %s diagnostic cascade matcher", errInvalidInput, server.ID)
+			}
+		}
+	}
+	for _, source := range server.JoinedDiagnosticSources {
+		if !diagnosticField.MatchString(source) {
+			return fmt.Errorf("%w: server %s diagnostic source %q", errInvalidInput, server.ID, source)
+		}
+	}
+	for _, dir := range server.WatchOutputDirs {
+		if !validPattern(dir) || dir == "." || strings.ContainsAny(dir, "*?[]:") {
+			return fmt.Errorf("%w: server %s output directory %q", errInvalidInput, server.ID, dir)
+		}
+	}
+	if r := server.SaveReadiness; r != nil {
+		if !diagnosticField.MatchString(r.Capability) || !diagnosticField.MatchString(r.ReadyField) ||
+			r.Method == "" || len(r.Method) > 128 || strings.ContainsAny(r.Method, " \t\n\r\x00") ||
+			r.ProjectScanToken == "" || len(r.ProjectScanToken) > 128 || strings.ContainsAny(r.ProjectScanToken, "\t\n\r\x00") {
+			return fmt.Errorf("%w: invalid server readiness declaration", errInvalidInput)
+		}
+	}
+	if server.DiagnosticCommand != nil {
+		if err := validateDiagnosticCommand(server.DiagnosticCommand); err != nil {
+			return err
+		}
+	}
 	if !idPattern.MatchString(server.ID) {
 		return fmt.Errorf("%w: server id %q", errInvalidInput, server.ID)
 	}
@@ -343,9 +413,12 @@ func validateServer(server ServerRecord) error {
 		}
 	}
 	switch server.DiagnosticScope {
-	case "", ScopeProject, ScopeOpenFiles:
+	case "", ScopeProject, ScopeOpenFiles, ScopeWorkspacePull:
 	default:
-		return fmt.Errorf("%w: server %s diagnostic_scope %q must be project, open-files or empty", errInvalidInput, server.ID, server.DiagnosticScope)
+		return fmt.Errorf("%w: server %s diagnostic_scope %q must be project, workspace-pull, open-files or empty", errInvalidInput, server.ID, server.DiagnosticScope)
+	}
+	if server.DiagnosticViewOnWrite && server.DiagnosticScope != ScopeProject {
+		return fmt.Errorf("%w: server %s diagnostic_view_on_write requires project push", errInvalidInput, server.ID)
 	}
 	for _, language := range server.DiagnosticDiskPull {
 		if server.DiagnosticScope != ScopeProject || !idPattern.MatchString(language) {

@@ -164,6 +164,23 @@ a real server from indexing internally. Use the push-only corpus test to
 measure the legacy path without that extra work. Never set this on a shared
 core. Unset it for a normal launch.
 
+### Diagnostic freshness across installed servers
+
+Run `CRUDE_TEST_LSP_FRESHNESS=1 go test ./workspace/langserver -run '^TestFreshnessAcrossInstalledServers$' -count=1 -v -timeout=25m`
+after changing diagnostic pacing, binding, freshness, closed-file results or
+Refresh. Add `CRUDE_TEST_LSP_FRESHNESS_ONLY=go,typescript` to run a subset.
+Each installed server (gopls, pyright, typescript-language-server for TS, Bun
+and Node projects, rust-analyzer, clangd, csharp-ls, zls, JSON, YAML, Bash,
+HTML, CSS and Marksman) runs one journey through `langserver.Manager`:
+introduce and fix an error in the edited file, change a file it depends on
+(saving it when the server reads dependencies from disk), save an error, close
+its editor and fix the file on disk, then Refresh. The log prints each
+measured time. The test fails when a fixed error comes back, when a dependent
+file keeps an error after its dependency is fixed, when Refresh restarts a
+working server, or when a file does not end with a current result. Missing
+servers are skipped and named. Compare the printed times with the table in
+[freshness](../reference/editor.md#freshness-pacing-and-delivery).
+
 ### Agents view: current and previous agents
 
 `tui/viewmodel/agent_sections_test.go` drives the Agents accordion through the
@@ -868,6 +885,19 @@ coverage contract with a catalog pack unrelated to Go. For Windows capture,
 set `CRUDE_CAPTURE_CLOSED_GO=1`, select `TestClosedGoProblemsNativeCapture` and
 use `tuishot.ps1` sequentially at desktop and constrained sizes. Finish with
 `quit:F9`; a missing provider is not a successful capture.
+On Linux the same test runs under `scripts/tuishot.sh`. Set
+`CRUDE_CAPTURE_GO_SOURCE` to a new scratch path to receive the fixture's source
+file name once the warning is present. During `record:16`, change and restore
+that file from a separate process. Analyze the actual frame timestamps and the
+Problems, Files tree and footer regions; a successful test exit alone does not
+establish frame stability.
+
+On a mixed project, start the recording with Problems closed and Files visible.
+Change source on disk. Check that the Problems button count and color change on
+the same frames as Files. Open Problems and compare its first frame with those
+counts. Close Problems, repair the source, and check the same two surfaces
+before reopening. At both desktop and constrained sizes, check that progress
+appears in the bottom-left footer and does not move the list or its controls.
 
 For native Linux acceptance, compile the viewmodel test binary and select it
 with `CRUDE_BIN`, `CRUDE_VISUAL_LSP=1` and
@@ -1155,6 +1185,9 @@ remain running and therefore deliberately rejects an unexpected exit.
 Autonomous terminal journeys may finish with `await-exit` instead of an exit
 chord. `record:8` records eight seconds of this exact dedicated window at a 60 Hz
 sampling rate into lossless `native-window.mkv` (`FFMPEG_BIN` selects ffmpeg).
+On Linux, use up to 120 seconds per recording. For a diagnostics recovery
+check, capture through the final server results. Compare the recorded changes
+with server reports and independent compiler output, not just the error peak.
 This is pixel evidence, not automatically a presented-FPS pass: inspect the
 actual timestamps and distinct terminal-content frames, excluding chrome/blink
 and idle output. Recording and cleanup own only that exact capture process.

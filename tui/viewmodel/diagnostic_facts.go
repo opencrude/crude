@@ -11,30 +11,45 @@ import (
 )
 
 type diagnosticTreeProjection struct {
-	id      string
-	state   insight.State
-	visible bool
+	id        string
+	state     insight.State
+	freshness insight.Freshness
+	visible   bool
+	counts    filetree.DiagCounts
 }
 
-// projectTreeDiagnostic counts exactly what the Problems panel lists: every
-// problem in the file's retained facts, whatever their freshness. Freshness is
-// told in the panel and the editor, not by hiding the marker. Hiding it for
-// project-check and older facts made the tree disagree with Problems.
+// projectTreeDiagnostic publishes one count projection to the footer and tree.
+// A local edit invalidates it on the edit frame, before the core replies.
 func (m *App) projectTreeDiagnostic(path string, facts insight.Diagnostics) {
-	if m.Tree == nil || m.Tree.Model == nil {
-		return
-	}
-	projection := diagnosticTreeProjection{id: facts.ID, state: facts.State, visible: m.ws.LSPMgr() == nil || m.ws.LSPMgr().ShowDiagnosticsInTree()}
+	facts.Freshness = m.problemFreshness(path, facts)
+	projection := diagnosticTreeProjection{id: facts.ID, state: facts.State, freshness: facts.Freshness, counts: countedDiagnostics(facts),
+		visible: m.ws.LSPMgr() == nil || m.ws.LSPMgr().ShowDiagnosticsInTree()}
 	if m.lsp.treeProjection == nil {
 		m.lsp.treeProjection = make(map[string]diagnosticTreeProjection)
 	}
-	if previous, ok := m.lsp.treeProjection[path]; ok && previous == projection {
+	previous, exists := m.lsp.treeProjection[path]
+	if exists && previous == projection || !exists && facts.ID == "" {
 		return
 	}
-	m.lsp.treeProjection[path] = projection
+	if facts.ID == "" {
+		delete(m.lsp.treeProjection, path)
+	} else {
+		m.lsp.treeProjection[path] = projection
+	}
+	if !exists || previous.freshness != projection.freshness || previous.counts != projection.counts {
+		// A document acknowledgement can make an already received batch
+		// current, without another diagnostics message. All three views
+		// must change together on that frame.
+		m.problems.changed(path)
+	}
+	m.problems.errors += projection.counts.Errors - previous.counts.Errors
+	m.problems.warnings += projection.counts.Warnings - previous.counts.Warnings
+	if m.Tree == nil || m.Tree.Model == nil {
+		return
+	}
 	var counts filetree.DiagCounts
 	if projection.visible {
-		counts = listedDiagnostics(facts)
+		counts = projection.counts
 	}
 	m.Tree.Model.SetDiagnostics(path, counts.Errors, counts.Warnings, counts.Hints)
 	if m.tree.screen != nil {
@@ -42,9 +57,13 @@ func (m *App) projectTreeDiagnostic(path string, facts insight.Diagnostics) {
 	}
 }
 
-// listedDiagnostics counts the retained rows, including ones marked out of date.
-// Navigation and current producer coverage have stricter source requirements.
-func listedDiagnostics(facts insight.Diagnostics) (c filetree.DiagCounts) {
+// countedDiagnostics counts the problems a result still claims: none for an
+// out-of-date or setup result. Problems lists those rows apart, the tree and
+// footer leave them out. Navigation has stricter source requirements.
+func countedDiagnostics(facts insight.Diagnostics) (c filetree.DiagCounts) {
+	if !facts.Counted() {
+		return
+	}
 	for _, d := range facts.Diagnostics {
 		switch d.Severity {
 		case insight.DiagError:
@@ -59,6 +78,9 @@ func listedDiagnostics(facts insight.Diagnostics) (c filetree.DiagCounts) {
 }
 
 func (m *App) canNavigateDiagnostic(path string, facts insight.Diagnostics) bool {
+	if facts.Freshness.Superseded() || facts.Freshness == insight.FreshUnverified {
+		return false
+	}
 	// A project check reports a file from disk. Opening the file reads the
 	// same disk text, so the location applies unless an editor holds unsaved
 	// changes for it.

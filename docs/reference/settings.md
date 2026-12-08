@@ -1553,7 +1553,10 @@ restart language servers. See
 **Do nothing**. With Ask Errand, a language-server problem that Crude finds (a
 server that used up its restart budget or failed to start, an error message
 from a server, a server whose checked files have errors in at least one in
-five) wakes the workspace Errand once per cause. Errand investigates and asks the
+five) wakes the workspace Errand once per cause. For that last cause only files
+that were never clean and did not change count: an error that the user or an
+agent typed, or that an edit caused in a dependent file, is code and never
+wakes Errand. Errand investigates and asks the
 user before it changes anything. Only the user changes this field; no agent,
 Errand included, may write it. See
 [Crude asks Errand](main-view-panes.md#crude-asks-errand-for-help).

@@ -38,6 +38,9 @@ type Segment struct {
 type Projection struct {
 	Left  []Segment
 	Right []Segment
+	// ReserveGuidance keeps the right strip from moving when a view's
+	// live status changes length.
+	ReserveGuidance bool
 	// Progress animates the existing separator without inventing a percentage.
 	Progress bool
 }
@@ -80,7 +83,8 @@ func New(th *theme.Theme, _ *ui.ActionRegistry) *Screen {
 func (s *Screen) Children() []ui.Component { return s.actions.Children() }
 
 func (s *Screen) SetProjection(projection Projection) bool {
-	changed := !slices.Equal(s.projection.Left, projection.Left) || !slices.Equal(s.projection.Right, projection.Right) || s.projection.Progress != projection.Progress
+	changed := !slices.Equal(s.projection.Left, projection.Left) || !slices.Equal(s.projection.Right, projection.Right) ||
+		s.projection.ReserveGuidance != projection.ReserveGuidance || s.projection.Progress != projection.Progress
 	s.layoutDirty = s.layoutDirty || changed
 	s.projection = projection
 	s.progress.SetActive(projection.Progress)
@@ -138,8 +142,12 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 	rightSeparator := groupSeparator(s.projection.Right)
 	rightBudget := innerW
 	if hasPills(s.projection.Right) {
-		guidance := s.leftFit.fit(s.projection.Left, innerW/2, " · ")
-		if width := segmentsWidth(guidance, " · "); width > 0 {
+		width := innerW / 2
+		if !s.projection.ReserveGuidance {
+			guidance := s.leftFit.fit(s.projection.Left, width, " · ")
+			width = segmentsWidth(guidance, " · ")
+		}
+		if width > 0 {
 			rightBudget = max(0, innerW-width-2)
 		}
 		// The open panel and pills that need attention outrank hints: keep

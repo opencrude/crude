@@ -1,6 +1,7 @@
 package langserver
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -396,4 +397,17 @@ func TestLSPServerEvidenceSurvivesCrashBudgetAndResetsLiveError(t *testing.T) {
 	if health.Restarting || health.Restarts != 5 || health.ErrorMessage != "" || len(health.Evidence) != 1 || health.Evidence[0] != "stderr: final failure" {
 		t.Fatalf("failed launch lost evidence or promised another restart: %+v", health)
 	}
+}
+
+// Found in a lab project: taplo did not answer initialize within its time on
+// a busy computer and stayed "Could not start" until the user restarted it.
+// A start that timed out tries again within the restart budget.
+func TestLSPStartTimeoutStartsAgain(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	r.StartErrs = []error{fmt.Errorf("initialize request failed: %w", context.DeadlineExceeded)}
+	editorSource(t, m, filepath.Join(root, "main.go"), "package main\n")
+	awaitLSP(t, func() bool {
+		h := m.ServerHealthSnapshots()
+		return len(r.Snapshot()) == 2 && len(h) == 1 && h[0].Connected
+	})
 }

@@ -40,6 +40,9 @@ type entry struct {
 	answer      insight.Diagnostics
 	weight      int
 	publishedAt time.Time
+	// changed is the store version of this entry's last observable change.
+	// Readers compare it instead of copying unchanged payloads.
+	changed uint64
 }
 
 // Store retains one batch per document, including stale batches. There is no
@@ -54,7 +57,15 @@ type Store struct {
 	diagnosticCount int
 	version         uint64
 	retainedBytes   int
+	// unblamed holds the paths that this store saw clean or saw change. Their
+	// errors come from code, not from a server that cannot see the project
+	// (see ContextSummary.SetupSuspects). Bounded by maxUnblamed.
+	unblamed map[string]struct{}
 }
+
+// maxUnblamed bounds the paths a store remembers as clean or changed. Past it,
+// every file with errors counts as a setup suspect again, as before.
+const maxUnblamed = 1 << 16
 
 // Version changes only with retained observations, never with reads or focus.
 func (s *Store) Version() uint64 {
@@ -98,8 +109,13 @@ func (s *Store) CanPublishWithReserve(p insight.DiagnosticPublication, documents
 // warnings only. Observation timestamps are store-owned and never provider data.
 // Provider is the producer that published the results.
 type ContextSummary struct {
-	Provider                             string
-	FilesTracked, FilesAffected          int
+	Provider                    string
+	FilesTracked, FilesAffected int
+	// SetupSuspects counts files with errors that were never clean and did
+	// not change while Crude watched them. Only these suggest a server that
+	// cannot find the project's headers, modules or settings; an error that
+	// an edit causes, in the file or in a file it depends on, is code.
+	SetupSuspects                        int
 	Errors, Warnings, Information, Hints int
 	LastDiagnostics                      time.Time
 }
@@ -141,6 +157,9 @@ func (s *Store) ContextSummaries() map[string]ContextSummary {
 		}
 		if affected && !files[id][path] {
 			summary.FilesAffected++
+			if _, ok := s.unblamed[path]; !ok {
+				summary.SetupSuspects++
+			}
 		}
 		files[id][path] = affected
 		if e.publishedAt.After(summary.LastDiagnostics) {
@@ -158,7 +177,29 @@ func New(maxDocuments, maxDiagnostics int) (*Store, error) {
 		return nil, fmt.Errorf("%w: invalid capacities", ErrInvalid)
 	}
 	return &Store{documents: make(map[string]*entry), maxDocuments: maxDocuments,
-		maxDiagnostics: maxDiagnostics}, nil
+		maxDiagnostics: maxDiagnostics, unblamed: make(map[string]struct{})}, nil
+}
+
+// NoteChanged records that a file changed while Crude watched it: its later
+// errors come from the change, not from the project's setup.
+func (s *Store) NoteChanged(path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unblameLocked(path)
+}
+
+// Unblamed reports whether the store saw the file clean or saw it change.
+func (s *Store) Unblamed(path string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, ok := s.unblamed[path]
+	return ok
+}
+
+func (s *Store) unblameLocked(path string) {
+	if len(s.unblamed) < maxUnblamed {
+		s.unblamed[path] = struct{}{}
+	}
 }
 
 // Observe installs the coordinator's current boundary. A changed boundary keeps
@@ -185,13 +226,13 @@ func (s *Store) Observe(b insight.Boundary) error {
 		if s.retainedBytes+weight > MaxRetainedBytes {
 			return ErrLimit
 		}
+		s.version++
 		s.documents[b.Source.DocumentID] = &entry{
 			boundary: cloneBoundary(b), active: true,
 			answer: insight.Diagnostics{Boundary: cloneBoundary(b), State: insight.Pending},
-			weight: weight,
+			weight: weight, changed: s.version,
 		}
 		s.retainedBytes += weight
-		s.version++
 		return nil
 	}
 	if !equalBoundary(e.boundary, b) {
@@ -206,6 +247,7 @@ func (s *Store) Observe(b insight.Boundary) error {
 		s.retainedBytes += weight - e.weight
 		e.weight = weight
 		s.version++
+		e.changed = s.version
 		e.boundary = cloneBoundary(b)
 		e.sequence = 0
 		if e.answer.ID == "" {
@@ -247,6 +289,7 @@ func (s *Store) Publish(p insight.DiagnosticPublication) (insight.Diagnostics, e
 			e.answer.Limited = true
 			e.answer.Detail = err.Error()
 			s.version++
+			e.changed = s.version
 		}
 		return cloneAnswer(e.answer), err
 	}
@@ -262,6 +305,11 @@ func (s *Store) Publish(p insight.DiagnosticPublication) (insight.Diagnostics, e
 		if len(p.Boundary.Context.UnknownInputs) == 0 {
 			answer.State = insight.Current
 		}
+	} else if p.Arrival {
+		answer.Binding = "arrival"
+	}
+	if !hasError(p.Diagnostics) && !p.Limited {
+		s.unblameLocked(p.Boundary.Source.Path)
 	}
 	if p.Limited {
 		answer.State = insight.Limited
@@ -277,6 +325,7 @@ func (s *Store) Publish(p insight.DiagnosticPublication) (insight.Diagnostics, e
 	s.retainedBytes += weight - e.weight
 	e.weight = weight
 	s.version++
+	e.changed = s.version
 	return cloneAnswer(answer), nil
 }
 
@@ -284,19 +333,28 @@ func (s *Store) Publish(p insight.DiagnosticPublication) (insight.Diagnostics, e
 // Failure/blocked reasons retain all old facts as stale, not as a clean result.
 // Repeated retirement of an inactive boundary preserves its first stale reason.
 func (s *Store) Invalidate(documentID, reason string) error {
+	_, err := s.Retire(documentID, reason)
+	return err
+}
+
+// Retire invalidates one entry and returns the exact answer it revoked.
+// The ID can travel with the source change without copying the report.
+func (s *Store) Retire(documentID, reason string) (string, error) {
 	if err := boundedString(reason, MaxReasonBytes); err != nil {
-		return err
+		return "", err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.documents[documentID]
 	if !ok {
-		return ErrBoundary
+		return "", ErrBoundary
 	}
 	if invalidateEntry(e, reason) {
 		s.version++
+		e.changed = s.version
+		return e.answer.ID, nil
 	}
-	return nil
+	return "", nil
 }
 
 func invalidateEntry(e *entry, reason string) bool {
@@ -320,6 +378,7 @@ func (s *Store) InvalidateSource(source insight.Source) bool {
 	changed := invalidateEntry(e, "Canonical source changed.")
 	if changed {
 		s.version++
+		e.changed = s.version
 	}
 	return changed
 }
@@ -332,14 +391,24 @@ func (s *Store) InvalidateAll(reason string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.invalidateLocked(func(insight.Boundary) bool { return true }, reason, nil)
+}
+
+// invalidateLocked stamps every retired entry with one new store version.
+func (s *Store) invalidateLocked(match func(insight.Boundary) bool, reason string, problem func(string)) bool {
+	next := s.version + 1
 	changed := false
 	for _, e := range s.documents {
-		if invalidateEntry(e, reason) {
+		if match(e.boundary) && invalidateEntry(e, reason) {
+			e.changed = next
 			changed = true
+			if problem != nil && len(e.answer.Diagnostics) != 0 {
+				problem(e.boundary.Source.Path)
+			}
 		}
 	}
 	if changed {
-		s.version++
+		s.version = next
 	}
 	return changed
 }
@@ -348,21 +417,18 @@ func (s *Store) InvalidateAll(reason string) bool {
 // coordinator invalidate one producer's facts without touching facts that a
 // different authority owns.
 func (s *Store) InvalidateMatching(match func(insight.Boundary) bool, reason string) bool {
+	return s.RetireMatching(match, reason, nil)
+}
+
+// RetireMatching invalidates the matching entries and calls problem for every
+// newly retired answer with findings. The callbacks must not call the store.
+func (s *Store) RetireMatching(match func(insight.Boundary) bool, reason string, problem func(string)) bool {
 	if len(reason) > MaxReasonBytes || !utf8.ValidString(reason) {
 		reason = "Diagnostic context invalidated; the producer reason exceeded its bounded status field."
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := false
-	for _, e := range s.documents {
-		if match(e.boundary) && invalidateEntry(e, reason) {
-			changed = true
-		}
-	}
-	if changed {
-		s.version++
-	}
-	return changed
+	return s.invalidateLocked(match, reason, problem)
 }
 
 // RemoveMatching deletes entries whose boundary matches and releases their
@@ -409,6 +475,32 @@ func answerWeight(a insight.Diagnostics) int {
 	return publicationWeight(insight.DiagnosticPublication{Boundary: a.Boundary, Detail: a.Detail, Diagnostics: a.Diagnostics})
 }
 
+// Header is the identity and change stamp of one retained entry. It carries
+// no diagnostic payload, so a reader can find changed entries cheaply.
+type Header struct {
+	DocumentID, Path, ContextID string
+	State                       insight.State
+	// Answered is false while the entry waits for its first answer.
+	Answered bool
+	// Bound is an answer tied to an exact document version or to the
+	// producer's report of a file that no editor holds.
+	Bound   bool
+	Limited bool
+	// Problems is the number of diagnostics in the answer.
+	Problems int
+	Changed  uint64
+}
+
+// Headers appends one header per retained entry to buf, in no fixed order.
+func (s *Store) Headers(buf []Header) []Header {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for id, e := range s.documents {
+		buf = append(buf, e.header(id))
+	}
+	return buf
+}
+
 // CurrentDocument reports whether a usable answer exists for this document and launch.
 func (s *Store) CurrentDocument(id, key string) bool {
 	s.mu.RLock()
@@ -417,8 +509,12 @@ func (s *Store) CurrentDocument(id, key string) bool {
 	return e != nil && usableAnswer(e) && e.answer.Boundary.Context.ID == key
 }
 
+// usableAnswer is an answer that settles its file: a report that only arrived
+// after a send, without a version, is not confirmation and leaves the file
+// to be checked (and counted as checked) by a confirmed report.
 func usableAnswer(e *entry) bool {
-	return e.answer.ID != "" && !e.answer.Limited && e.answer.State != insight.Stale && e.answer.State != insight.Limited
+	return e.answer.ID != "" && !e.answer.Limited && e.answer.State != insight.Stale && e.answer.State != insight.Limited &&
+		e.answer.Binding != "arrival"
 }
 
 // CountCurrent returns current file counts for the supplied path-to-launch inventory
@@ -455,17 +551,46 @@ func (s *Store) StaleProblemPaths(key string) []string {
 	return slices.Compact(paths)
 }
 
-// SnapshotPath reads one retained answer without exporting every document.
-// Paths are presentation keys; document identity remains the primary key.
+// SnapshotPath reads the preferred retained answer for path without exporting
+// every document. Paths are presentation keys; document identity remains the
+// primary key. When several entries name one path, Prefer chooses.
 func (s *Store) SnapshotPath(path string) (insight.Diagnostics, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, e := range s.documents {
-		if e.answer.Boundary.Source.Path == path {
-			return cloneAnswer(e.answer), true
+	var best *entry
+	for id, e := range s.documents {
+		if e.answer.Boundary.Source.Path == path && (best == nil || Prefer(e.header(id), best.header(best.answer.Boundary.Source.DocumentID))) {
+			best = e
 		}
 	}
-	return insight.Diagnostics{}, false
+	if best == nil {
+		return insight.Diagnostics{}, false
+	}
+	return cloneAnswer(best.answer), true
+}
+
+func (e *entry) header(id string) Header {
+	return Header{DocumentID: id, Path: e.answer.Boundary.Source.Path, ContextID: e.answer.Boundary.Context.ID,
+		State: e.answer.State, Answered: e.answer.ID != "",
+		Bound:   (e.answer.Binding == "exact-version" && e.answer.HasExactSource()) || e.answer.FromProjectCheck(),
+		Limited: e.answer.Limited || e.answer.State == insight.Limited, Problems: len(e.answer.Diagnostics), Changed: e.changed}
+}
+
+// Prefer reports whether a should represent its path instead of b: an
+// answer before none, a result that is not stale before a stale one, then
+// the most recent change. Every reader uses this one rule, so the Problems
+// panel, agents and the editor see the same result for a file.
+func Prefer(a, b Header) bool {
+	if a.Answered != b.Answered {
+		return a.Answered
+	}
+	if aStale, bStale := a.State == insight.Stale, b.State == insight.Stale; aStale != bStale {
+		return !aStale
+	}
+	if a.Changed != b.Changed {
+		return a.Changed > b.Changed
+	}
+	return a.DocumentID < b.DocumentID
 }
 
 // Snapshot returns the diagnostics stored for one document.
@@ -575,4 +700,13 @@ func validatePublication(p insight.DiagnosticPublication, available int) error {
 		}
 	}
 	return nil
+}
+
+func hasError(diagnostics []insight.LSPDiagnostic) bool {
+	for _, d := range diagnostics {
+		if d.Severity == insight.DiagError {
+			return true
+		}
+	}
+	return false
 }

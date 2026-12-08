@@ -67,8 +67,22 @@ func (m *Manager) checkDiskDiagnostics(ctx context.Context, g *analysisGroup, pa
 		if len(p.Diagnostics) == 0 {
 			m.removeProjectFactsLocked(func(b insight.Boundary) bool { return b.Source.Path == path && b.Context.ID == g.key })
 			m.rememberProjectCheckLocked(path, state.cmd, g.key, "")
+			m.notePullContextLocked(path, contextGeneration)
 			return nil
 		}
-		return m.publishProjectFactLocked(g.key, state, root, path, checkedFactPrefix, p)
+		if err := m.publishProjectFactLocked(g.key, state, root, path, checkedFactPrefix, p); err != nil {
+			return err
+		}
+		m.notePullContextLocked(path, contextGeneration)
+		return nil
 	})
+}
+
+// notePullContextLocked records the server context of a file's accepted disk
+// result (see receiveUnopenedDiagnostics).
+func (m *Manager) notePullContextLocked(path string, context uint64) {
+	if m.pullContext == nil {
+		m.pullContext = make(map[string]uint64)
+	}
+	m.pullContext[path] = context
 }

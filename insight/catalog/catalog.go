@@ -91,9 +91,26 @@ type Server struct {
 	DiagnosticScope       string
 	DiagnosticRootMarkers []string
 	DiagnosticDiskPull    []string
-	Note                  string
-	Provenance            []Provenance
-	diskPullPlatform      *diskPullPlatform
+	// DiagnosticViewOnWrite asks the project reporter to check a changed file
+	// through a temporary disk view when it does not handle watched changes.
+	DiagnosticViewOnWrite bool
+	// SetupCodes are the server's diagnostic codes for a header or module
+	// that it cannot find. In a file that was never clean, they point to
+	// the server's project setup rather than the code.
+	SetupCodes        []string
+	DiagnosticCommand *DiagnosticCommand
+	// ReopenAfterObservedSave asks for a real versioned report after a related file is saved.
+	ReopenAfterObservedSave bool
+	// DiagnosticCascade describes follow-on errors from one blocked analysis.
+	DiagnosticCascade *DiagnosticCascade
+	// JoinedDiagnosticSources combine target variants of the same code at the same range.
+	JoinedDiagnosticSources []string
+	// WatchOutputDirs name generated output directories directly under the launch root.
+	WatchOutputDirs  []string
+	SaveReadiness    *SaveReadiness
+	Note             string
+	Provenance       []Provenance
+	diskPullPlatform *diskPullPlatform
 }
 
 // Asset is one downloadable file of a package for a set of targets.
@@ -128,6 +145,8 @@ type Catalog struct {
 	servers           map[string]ServerRecord
 	diskPullPlatforms map[string]*diskPullPlatform
 	packages          map[string]PackageRecord
+	generated         []string
+	vendored          []string
 	order             []string // language IDs, sorted
 
 	byExtension   map[string][]string // extension -> language IDs, sorted
@@ -205,7 +224,11 @@ func build(base *Catalog, doc Document) (*Catalog, error) {
 		maps.Copy(c.languages, base.languages)
 		maps.Copy(c.servers, base.servers)
 		maps.Copy(c.packages, base.packages)
+		c.generated = slices.Clone(base.generated)
+		c.vendored = slices.Clone(base.vendored)
 	}
+	c.generated = append(c.generated, doc.GeneratedMarkers...)
+	c.vendored = append(c.vendored, doc.VendoredPaths...)
 	for _, v := range doc.Sources {
 		c.sources[v.ID] = v
 	}
@@ -224,6 +247,13 @@ func build(base *Catalog, doc Document) (*Catalog, error) {
 	c.index()
 	return c, nil
 }
+
+// GeneratedMarkers returns the generated-file markers (Document.GeneratedMarkers).
+func (c *Catalog) GeneratedMarkers() []string { return slices.Clone(c.generated) }
+
+// VendoredPaths returns the vendored and generated path rules
+// (Document.VendoredPaths).
+func (c *Catalog) VendoredPaths() []string { return slices.Clone(c.vendored) }
 
 func (c *Catalog) checkReferences() error {
 	known := func(ids []string) error {
@@ -339,8 +369,22 @@ func (c *Catalog) Server(id string) (Server, bool) {
 		Environment: cloneStrings(record.Environment), Settings: cloneObject(record.Settings),
 		InitializationOptions: cloneObject(record.InitializationOptions), Package: record.Package,
 		DiagnosticScope: record.DiagnosticScope, DiagnosticRootMarkers: slices.Clone(record.DiagnosticRootMarkers), Note: record.Note, Provenance: c.provenance(record.Sources),
-		DiagnosticDiskPull: slices.Clone(record.DiagnosticDiskPull),
-		diskPullPlatform:   c.diskPullPlatforms[id],
+		DiagnosticDiskPull: slices.Clone(record.DiagnosticDiskPull), SetupCodes: slices.Clone(record.SetupCodes),
+		diskPullPlatform:        c.diskPullPlatforms[id],
+		DiagnosticCommand:       cloneDiagnosticCommand(record.DiagnosticCommand),
+		ReopenAfterObservedSave: record.ReopenAfterObservedSave,
+		DiagnosticViewOnWrite:   record.DiagnosticViewOnWrite,
+		WatchOutputDirs:         slices.Clone(record.WatchOutputDirs),
+		JoinedDiagnosticSources: slices.Clone(record.JoinedDiagnosticSources),
+	}
+	if record.DiagnosticCascade != nil {
+		value := *record.DiagnosticCascade
+		value.FollowOns = slices.Clone(value.FollowOns)
+		server.DiagnosticCascade = &value
+	}
+	if record.SaveReadiness != nil {
+		value := *record.SaveReadiness
+		server.SaveReadiness = &value
 	}
 	if h := record.Hints; h != nil {
 		server.Hints = Hints{

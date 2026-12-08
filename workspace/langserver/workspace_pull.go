@@ -32,12 +32,30 @@ type lspWorkspaceDiagnosticsClient interface {
 type workspacePullState struct {
 	ctx    context.Context
 	cancel context.CancelFunc
+	// Keep the launch through its first request, including the handoff from
+	// capability registration. Later requests pin only active or changed work.
+	active, attempted bool
+	// An observation is pending before delivery, and runnable only afterwards.
+	observed, delivered, requested, completed uint64
+	delivery                                  int
+	wake                                      chan struct{}
+	cancelRequest                             context.CancelCauseFunc
 	// failed ends the loop for this instance after repeated errors.
 	failed bool
 }
 
+func (pull *workspacePullState) signal() {
+	select {
+	case pull.wake <- struct{}{}:
+	default:
+	}
+}
+
 // VS Code stops after its sixth error in a row.
 const workspacePullErrorLimit = 6
+
+// A provider that hangs without answering must release its background slot.
+const workspacePullDeadline = 30 * time.Second
 
 // VS Code requests again two seconds after a workspace request ends.
 var workspacePullRest = 2 * time.Second
@@ -52,6 +70,11 @@ func (m *Manager) workspacePullLocked(state *lspClientState) bool {
 	}
 	client, ok := state.client.(lspWorkspaceDiagnosticsClient)
 	return ok && client.WorkspaceDiagnostics()
+}
+
+func (m *Manager) workspacePullPinnedLocked(state *lspClientState) bool {
+	return m.workspacePullLocked(state) && (!state.workspacePull.attempted || state.workspacePull.active ||
+		state.workspacePull.observed != state.workspacePull.completed)
 }
 
 // tickWorkspacePullLocked starts the loop for each server that covers the
@@ -70,7 +93,7 @@ func (m *Manager) tickWorkspacePullLocked() {
 			// Late registration can arrive during fallback for this root. End
 			// that pass without turning borrowed views into failed checks. Its
 			// retained answers still count when the other roots resume.
-			if m.checkRunning && m.checkTarget == key {
+			if m.checkRunning && m.checkTargets[key] > 0 {
 				m.cancelProjectCheckLocked()
 				continue
 			}
@@ -82,13 +105,14 @@ func (m *Manager) tickWorkspacePullLocked() {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			state.workspacePull.ctx, state.workspacePull.cancel = ctx, cancel
+			state.workspacePull.wake = make(chan struct{}, 1)
 			m.workspacePulls.Add(1)
-			go m.runWorkspacePull(ctx, key, state, state.client.(lspWorkspaceDiagnosticsClient), m.settingsGeneration)
+			go m.runWorkspacePull(ctx, key, state, state.client.(lspWorkspaceDiagnosticsClient), m.settingsGeneration, state.workspacePull.wake)
 		}
 	}
 }
 
-func (m *Manager) runWorkspacePull(ctx context.Context, key string, state *lspClientState, client lspWorkspaceDiagnosticsClient, generation uint64) {
+func (m *Manager) runWorkspacePull(ctx context.Context, key string, state *lspClientState, client lspWorkspaceDiagnosticsClient, generation uint64, wake <-chan struct{}) {
 	defer m.workspacePulls.Done()
 	defer func() {
 		m.mu.Lock()
@@ -110,7 +134,38 @@ func (m *Manager) runWorkspacePull(ctx context.Context, key string, state *lspCl
 		if !m.awaitWorkspacePullTurn(ctx, key, state, generation) {
 			return
 		}
-		err := client.PullWorkspaceDiagnostics(ctx)
+		m.mu.Lock()
+		if ctx.Err() != nil || m.states[key] != state || state.workspacePull.ctx != ctx || state.closing {
+			m.mu.Unlock()
+			return
+		}
+		if state.workspacePull.delivery != 0 {
+			m.mu.Unlock()
+			continue
+		}
+		delivered := state.workspacePull.delivered
+		deadline, stop := context.WithTimeout(ctx, workspacePullDeadline)
+		request, cancel := context.WithCancelCause(deadline)
+		state.workspacePull.active, state.workspacePull.requested, state.workspacePull.cancelRequest = true, delivered, cancel
+		m.mu.Unlock()
+		err := client.PullWorkspaceDiagnostics(request)
+		if cause := context.Cause(request); cause != nil {
+			err = cause
+		}
+		cancel(nil)
+		stop()
+		m.mu.Lock()
+		state.workspacePull.active, state.workspacePull.cancelRequest = false, nil
+		if ctx.Err() == nil && state.workspacePull.ctx == ctx && !errors.Is(err, lspclient.ErrWorkspacePullRefresh) {
+			state.workspacePull.attempted = true
+		}
+		if err == nil && ctx.Err() == nil && state.workspacePull.ctx == ctx {
+			state.workspacePull.completed = delivered
+		}
+		if !m.closed {
+			m.signalLocked()
+		}
+		m.mu.Unlock()
 		if ctx.Err() != nil {
 			return
 		}
@@ -142,6 +197,8 @@ func (m *Manager) runWorkspacePull(ctx context.Context, key string, state *lspCl
 		case <-ctx.Done():
 			timer.Stop()
 			return
+		case <-wake:
+			timer.Stop()
 		case <-timer.C:
 		}
 	}
@@ -159,10 +216,14 @@ func (m *Manager) awaitWorkspacePullTurn(ctx context.Context, key string, state 
 			m.mu.Unlock()
 			return false
 		}
-		wait := m.projectCheckWaitLocked(key, load)
-		measuring := load.Warming && wait == "" && m.settings.ProjectCheckMode() != setting.ProjectCheckAlways
+		pull := &state.workspacePull
+		urgent := pull.delivered != pull.completed
+		wait := m.projectCheckWaitLocked(key, load, urgent)
+		measuring := load.Warming && wait == "" && !m.checkAlwaysLocked() && !urgent
+		delivering := pull.delivery != 0
+		wake := pull.wake
 		m.mu.Unlock()
-		if wait == "" && !measuring {
+		if !delivering && wait == "" && !measuring {
 			return true
 		}
 		timer := time.NewTimer(projectCheckPoll)
@@ -170,6 +231,8 @@ func (m *Manager) awaitWorkspacePullTurn(ctx context.Context, key string, state 
 		case <-ctx.Done():
 			timer.Stop()
 			return false
+		case <-wake:
+			timer.Stop()
 		case <-timer.C:
 		}
 	}

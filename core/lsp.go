@@ -16,7 +16,7 @@ import (
 func lspMethod(method string) bool {
 	switch method {
 	case coreprotocol.LSPSnapshotMethod, coreprotocol.LSPNotifyWatchedFilesChanged,
-		coreprotocol.LSPSetActiveFile, coreprotocol.LSPStartForWorkspace, coreprotocol.LSPStop, coreprotocol.LSPRefresh,
+		coreprotocol.LSPSetActiveFile, coreprotocol.LSPStartForWorkspace, coreprotocol.LSPStop, coreprotocol.LSPRecheck, coreprotocol.LSPRestartAll, coreprotocol.LSPDiagnosticChangesMethod,
 		coreprotocol.LSPRestartServer, coreprotocol.LSPStopServer,
 		coreprotocol.LSPRequestDocumentSymbols, coreprotocol.LSPRequestHover,
 		coreprotocol.LSPRequestSignatureHelp:
@@ -81,7 +81,7 @@ func (a *actor) prepareLSP(request coreprotocol.Request) (func(context.Context) 
 		if service == nil {
 			return rpccall.Fault(request, "lsp_unavailable", "workspace language service is unavailable")
 		}
-		if (request.Method == coreprotocol.LSPStartForWorkspace || request.Method == coreprotocol.LSPRefresh) && in.Path != "" && in.Path != root {
+		if (request.Method == coreprotocol.LSPStartForWorkspace || request.Method == coreprotocol.LSPRestartAll) && in.Path != "" && in.Path != root {
 			return rpccall.Fault(request, "invalid_request", "LSP root must match attached workspace")
 		}
 		if request.Method == coreprotocol.LSPNotifyWatchedFilesChanged && documents != nil {
@@ -112,8 +112,12 @@ func runLSP(ctx context.Context, service shellport.LSPService, method string, in
 		service.StartForWorkspace(root)
 	case coreprotocol.LSPStop:
 		service.Stop()
-	case coreprotocol.LSPRefresh:
-		service.Refresh(root)
+	case coreprotocol.LSPRecheck:
+		service.Recheck()
+	case coreprotocol.LSPRestartAll:
+		service.RestartAll(root)
+	case coreprotocol.LSPDiagnosticChangesMethod:
+		out.Diagnostics = service.DiagnosticChanges(in.Since)
 	case coreprotocol.LSPRestartServer:
 		out.Applied = service.RestartServer(in.ServerID)
 	case coreprotocol.LSPStopServer:
@@ -134,10 +138,8 @@ func lspSnapshot(manager *langserver.Manager) coreprotocol.LSPSnapshot {
 	}
 	// Version precedes contents so a concurrent publication cannot be hidden:
 	// the owner broadcast announces it and the client reads a newer complete snapshot.
-	generation, version := manager.DiagnosticCursor()
-	out := coreprotocol.LSPSnapshot{Available: true, Generation: generation, Version: manager.Version(), DiagnosticVersion: version}
-	_, out.ContextGeneration = manager.ContextCursor("")
-	out.Diagnostics = manager.AllDiagnostics()
+	out := coreprotocol.LSPSnapshot{Available: true, Version: manager.Version(), Diagnostics: manager.DiagnosticCursor()}
+	out.Generation, out.ContextGeneration = manager.ContextCursor("")
 	out.Symbols = make(map[string][]insight.LSPSymbol)
 	for path, symbols := range manager.AllDocumentSymbols() {
 		out.Symbols[path] = cloneLSPSymbols(symbols)
@@ -184,7 +186,7 @@ func (a *actor) publishLSPIfChanged() {
 // Preview/apply commands, setup and server lifecycle changes stay ordered there.
 func independentLSPRead(method string) bool {
 	switch method {
-	case coreprotocol.LSPSnapshotMethod, coreprotocol.LSPRequestDocumentSymbols, coreprotocol.LSPRequestHover, coreprotocol.LSPRequestSignatureHelp,
+	case coreprotocol.LSPSnapshotMethod, coreprotocol.LSPDiagnosticChangesMethod, coreprotocol.LSPRequestDocumentSymbols, coreprotocol.LSPRequestHover, coreprotocol.LSPRequestSignatureHelp,
 		coreprotocol.LSPNavigationMethod, coreprotocol.LSPNavigationTargetMethod, coreprotocol.LSPHighlightsMethod,
 		coreprotocol.LSPCompletionsMethod, coreprotocol.LSPCompletionInspectMethod, coreprotocol.LSPCompletionReleaseMethod,
 		coreprotocol.EditorSuggestMethod, coreprotocol.EditorSuggestReleaseMethod, coreprotocol.EditorSuggestStatusMethod, coreprotocol.EditorRecentEditsMethod,

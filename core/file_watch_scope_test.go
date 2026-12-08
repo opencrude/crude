@@ -140,6 +140,16 @@ func TestTopLevelWatchReportsAndResolvesDeniedCoverage(t *testing.T) {
 const oversizedWatchFixture = 1024
 
 func startCoreFileWatch(root string, publish func(coreprotocol.FileChange), notify func(context.Context, string, int), reliable func(bool)) (*filewatch.Watch, error) {
-	feed := filewatch.Feed{Publish: publish, Notify: notify, Coverage: func(c filewatch.Coverage) { reliable(c.Complete()) }}
+	feed := filewatch.Feed{Publish: publish, Coverage: func(c filewatch.Coverage) { reliable(c.Complete()) }}
+	if notify != nil {
+		feed.Notify = func(ctx context.Context, changes []filewatch.Change) {
+			for _, change := range changes {
+				if ctx.Err() != nil {
+					return
+				}
+				notify(ctx, change.Path, change.Kind)
+			}
+		}
+	}
 	return feed.Start(root, nil)
 }

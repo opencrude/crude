@@ -144,7 +144,7 @@ func TestLSPManager_CloseFile_NoClient(t *testing.T) {
 	defer cancel()
 
 	// CloseFile with no client must not panic.
-	m.CloseFile(ctx, "/tmp/test.go")
+	m.CloseFile(ctx, "/tmp/test.go", false)
 }
 
 func TestLSPManager_Stop_Idempotent(t *testing.T) {
@@ -254,7 +254,7 @@ func TestCloseFile_WrongClient(t *testing.T) {
 	defer cancel()
 
 	// CloseFile for a file whose root has no client must not panic.
-	m.CloseFile(ctx, "/tmp/test.go")
+	m.CloseFile(ctx, "/tmp/test.go", false)
 }
 
 func TestLSPServerHealthCountsCurrentFactsIncludingCleanFiles(t *testing.T) {

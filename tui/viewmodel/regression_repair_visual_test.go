@@ -44,13 +44,13 @@ func TestRegressionRepairVisualAcceptance(t *testing.T) {
 	app.setActivity(activityAgents, true)
 	requireErrandAbsentFromAgentList(t, app)
 	path := filepath.Join(app.ws.RootPath(), "example.go")
-	app.lsp.facts = map[string]insight.Diagnostics{path: {
-		ID: "visual-problem",
+	app.applyLSPDiagnostics(path, insight.Diagnostics{
+		ID: "visual-problem", State: insight.Current, Freshness: insight.FreshCurrent,
 		Diagnostics: []insight.LSPDiagnostic{{
 			Line: 14, Col: 0, Severity: insight.DiagError, Source: "compiler",
 			Message: strings.Repeat("The declaration is not valid. Remove this text or replace it with a declaration. ", 32) + "FINAL_SENTENCE.",
 		}},
-	}}
+	})
 	model := &regressionRepairVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

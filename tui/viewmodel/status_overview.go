@@ -155,7 +155,8 @@ func (m *App) configureFooterScreen() {
 		// footer on inactive dock controls while hiding its cancel instruction.
 		right = nil
 	}
-	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Progress: progress}) || progress {
+	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Progress: progress,
+		ReserveGuidance: m.panelShown(termdock.PanelProblems)}) || progress {
 		m.rootHost.MarkComponentPaint(m.footerScreen.ID())
 	}
 }
@@ -540,6 +541,14 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 		return append(segments,
 			shellfooter.Segment{Text: copyHint, Role: ui.ColorMuted, Priority: 0},
 			shellfooter.Segment{Text: "Esc clear selection", Role: ui.ColorMuted, Priority: 1})
+	}
+	if status := m.steadyProblemFooterStatus(time.Now()); status.Text != "" {
+		role := ui.ColorMuted
+		if status.Attention {
+			role = ui.ColorWarning
+		}
+		segments = append(segments, shellfooter.Segment{Text: strings.TrimSuffix(status.Text, ":"), Role: role, Action: problemsChecksAction, Priority: 0})
+		return segments
 	}
 	if len(segments) == 0 {
 		_, _, target := m.activeHeaderContext()

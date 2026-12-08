@@ -65,13 +65,21 @@ type DiagnosticPublication struct {
 	Diagnostics     []LSPDiagnostic
 	Limited         bool
 	Detail          string
+	// Arrival records the version the client had sent when an unversioned
+	// report arrived. The ranges must fit that text, but arrival is not
+	// confirmation that the server checked it.
+	Arrival bool
+	// WorkspacePull marks reports delivered by the active workspace request,
+	// not by an unsolicited notification.
+	WorkspacePull bool
 }
 
 // InsightDiagnostics is a detached retained batch. ID is an opaque publication
 // identity shared by consumers, never a permission token. Empty ID means no
 // batch was observed; only a nonempty ID can represent an observed empty batch.
-// Binding is exact-version or unversioned. Even current, exact-version empty
-// results do not establish project cleanliness or complete context.
+// Binding is exact-version, arrival (see DiagnosticPublication.Arrival) or
+// unversioned. Even current, exact-version empty results do not establish
+// project cleanliness or complete context.
 type Diagnostics struct {
 	ID              string
 	Boundary        Boundary
@@ -83,6 +91,63 @@ type Diagnostics struct {
 	Detail          string
 	Diagnostics     []LSPDiagnostic
 	Limited         bool
+	// Freshness is set by the manager when it hands the result to a
+	// reader. The fact store does not retain it.
+	Freshness Freshness
+	// Setup is set by the manager like Freshness: every error says that the
+	// server cannot find a header or module, in a file that Crude never saw
+	// clean or changed. The likely cause is the server's project setup, for
+	// example missing build flags, not the code. Such a result is listed but
+	// not counted.
+	Setup bool
+}
+
+// Counted reports whether a result contributes to severity totals. A
+// superseded or unverified report is not a confirmed finding.
+func (d Diagnostics) Counted() bool {
+	return d.State != Stale && !d.Freshness.Superseded() && d.Freshness != FreshUnverified && !d.Setup
+}
+
+// Freshness tells a reader whether a retained result describes the file as it
+// is now. The language-server manager decides it; readers do not guess it from
+// the state, binding or age of a batch.
+type Freshness string
+
+const (
+	// FreshCurrent describes the current text, or the file on disk for a
+	// file that no editor holds.
+	FreshCurrent Freshness = "current"
+	// FreshRechecking is an older result while its server checks the file
+	// again. A newer result replaces it without user action.
+	FreshRechecking Freshness = "rechecking"
+	// FreshUnverified cannot be tied to the current text, for example a
+	// report without a document version. It is not known to be old.
+	FreshUnverified Freshness = "unverified"
+	// FreshOutOfDate is an older result that nothing will check again
+	// until the user refreshes or restarts the server.
+	FreshOutOfDate Freshness = "out_of_date"
+)
+
+// Superseded reports that a result is known to describe an older input.
+func (f Freshness) Superseded() bool { return f == FreshRechecking || f == FreshOutOfDate }
+
+// Settled reports a result that is not known to be superseded. Unverified
+// results still need independent confirmation before they justify edits.
+func (f Freshness) Settled() bool { return f == FreshCurrent || f == FreshUnverified }
+
+// DiagnosticCursor names a position in a path-keyed diagnostic log.
+type DiagnosticCursor struct {
+	Log      string
+	Revision uint64
+}
+
+// DiagnosticChanges lists the files whose results changed after a cursor.
+// Reset means the reader replaces every retained result with Changed.
+type DiagnosticChanges struct {
+	Cursor  DiagnosticCursor
+	Reset   bool
+	Changed map[string]Diagnostics
+	Removed []string
 }
 
 // Insight source kinds. A canonical source is an editor document at an exact
@@ -98,15 +163,25 @@ const (
 // it is bound to the producer's view of the project, not to an exact text.
 func (d Diagnostics) FromProjectCheck() bool {
 	return d.ID != "" && d.Boundary.Source.Kind == SourceDisk && d.ReportedVersion == nil &&
-		(d.State == Current || d.State == Provisional) && !d.Limited
+		d.Binding != "arrival" && (d.State == Current || d.State == Provisional) && !d.Limited
 }
 
 // HasExactSource describes source association, not semantic correctness or
 // complete build context. Consumers must still match their actual source owner.
 func (d Diagnostics) HasExactSource() bool {
-	return d.ID != "" && d.Binding == "exact-version" && d.WireVersion > 0 &&
-		d.ReportedVersion != nil && *d.ReportedVersion == d.WireVersion &&
-		(d.State == Current || d.State == Provisional) && !d.Limited
+	return d.ID != "" && d.VersionBound() && (d.State == Current || d.State == Provisional) && !d.Limited
+}
+
+// VersionBound reports a result tied to one sent document version: the
+// server named it, or the report arrived after it was sent (Arrival).
+func (d Diagnostics) VersionBound() bool {
+	switch d.Binding {
+	case "exact-version":
+		return d.WireVersion > 0 && d.ReportedVersion != nil && *d.ReportedVersion == d.WireVersion
+	case "arrival":
+		return d.WireVersion > 0 && d.ReportedVersion == nil
+	}
+	return false
 }
 
 // CloneDiagnostics returns a copy with detached slices and version pointer.

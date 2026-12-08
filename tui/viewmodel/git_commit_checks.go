@@ -53,11 +53,13 @@ func (m *App) openGitCommitDiagnostics(target gitRefTarget) {
 }
 
 func gitCommitDiagnosticDetail(path string, facts insight.Diagnostics, matches bool) string {
-	if !matches || facts.State != insight.Current || facts.Boundary.Source.Path != path ||
-		(!facts.HasExactSource() && !facts.FromProjectCheck()) {
+	// Only a counted result for the current text of this file may say that it
+	// has no errors. Old, unverified or setup results are not that evidence.
+	if !matches || facts.ID == "" || facts.State != insight.Current || facts.Freshness != insight.FreshCurrent ||
+		!facts.Counted() || facts.Boundary.Source.Path != path || !facts.HasExactSource() && !facts.FromProjectCheck() {
 		return "No current result"
 	}
-	counts := listedDiagnostics(facts)
+	counts := countedDiagnostics(facts)
 	switch {
 	case counts.Errors != 0:
 		return gitCountNoun(counts.Errors, "reported error")

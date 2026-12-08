@@ -153,7 +153,7 @@ func TestEncodingConversionWaitsForDeliveredFirstSave(t *testing.T) {
 				return
 			}
 		}
-		a.notifyProjectFile(ctx, name, kind)
+		a.notifyProjectFiles(ctx, []filewatch.Change{{Path: name, Kind: kind}})
 	}, func(reliable bool) {
 		a.ws.LSPMgr.SetProjectWatchReliable(reliable)
 		a.firstSaves.SetCoverage(reliable)

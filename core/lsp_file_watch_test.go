@@ -44,12 +44,14 @@ func (c *watchFixtureClient) OpenFile(ctx context.Context, path, language, text 
 	return c.semanticLSPClient.OpenFile(ctx, path, language, text, boundary)
 }
 
-func (c *watchFixtureClient) NotifyWatchedFilesChanged(ctx context.Context, path string, _ int) {
-	if c.events != nil {
-		c.events <- path
-	}
-	if ctx.Err() == nil && path == c.path {
-		c.check()
+func (c *watchFixtureClient) NotifyWatchedFilesChanged(ctx context.Context, files []lspclient.WatchedFile) {
+	for _, file := range files {
+		if c.events != nil {
+			c.events <- file.Path
+		}
+		if ctx.Err() == nil && file.Path == c.path {
+			c.check()
+		}
 	}
 }
 

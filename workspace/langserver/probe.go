@@ -123,7 +123,11 @@ func (m *Manager) prepareProbeLocked(path string, spec setting.LSPServerSpec, sn
 		doc = &lspDocument{text: string(snapshot.Text), source: ref, revision: 1, diskView: onDisk}
 		m.dropCheckResultLocked(path)
 		m.documents[path] = doc
-		m.removeProjectFactsLocked(func(b insight.Boundary) bool { return b.Source.Path == path })
+		// Keep the previous path status until the borrowed view has an
+		// answer. An unanswered view must not make a problem look fixed.
+		if !onDisk {
+			m.removeProjectFactsLocked(func(b insight.Boundary) bool { return b.Source.Path == path })
+		}
 		// A view of the file as it is on disk shows the server nothing new, so
 		// the other views keep their results and need not be sent again.
 		if !onDisk {
@@ -254,19 +258,22 @@ func (m *Manager) awaitProbeClient(ctx context.Context, path string, doc *lspDoc
 func (m *Manager) releaseProbe(path string, doc *lspDocument) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.releaseProbeLocked(path, doc)
+	m.releaseProbeLocked(path, doc, false)
 }
 
-func (m *Manager) releaseProbeLocked(path string, doc *lspDocument) {
+func (m *Manager) releaseProbeLocked(path string, doc *lspDocument, verifiedDiskCheck bool) {
 	doc.probes--
 	if m.documents[path] != doc || doc.probes > 0 {
 		return
 	}
 	if !doc.editor {
-		m.dropDocumentLocked(path, doc)
+		m.dropDocumentLocked(path, doc, verifiedDiskCheck)
 		return
 	}
 	if m.wantedLocked(doc) {
+		if doc.diagnosticReopenReady() {
+			m.signalLocked()
+		}
 		return
 	}
 	// The editor holds the file but its own language features are off: close

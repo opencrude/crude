@@ -49,6 +49,23 @@ authentication, release signing or native-platform acceptance. Local `BuildID` /
 `ExecutableID` identify staging/status images, not protocol cohorts. See the
 [protocol reference](../reference/core-client-protocol.md#wire-format-and-bounded-delivery).
 
+### Pinned upstream sources
+
+Crude pins upstream data that changes without a Crude release: the Codex
+client release and role models (`agent/provider`), and the catalog sources
+(mason, Helix, Linguist rules, VS Code language configurations and go-enry;
+see [keep the pins current](../reference/code-intelligence-catalog.md#keep-the-pins-current)).
+Each pin has a test that compares it with upstream and fails with the update
+to make. Before a release, run them without `-short`:
+
+```bash
+go test ./agent/provider -run 'Current' -count=1
+go test ./tools/catalogimport -count=1
+go test ./insight/syntax -run '^TestGrammarsAreCurrent$' -count=1
+```
+
+A new pinned source needs a test of the same kind in the same change.
+
 ## Install and update
 
 Installer-managed releases also update themselves quietly. Application Settings →

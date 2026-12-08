@@ -1,13 +1,14 @@
 package langserver
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
+	"crude/insight/catalog"
 	"crude/insight/facts"
 	"crude/internal/fileuri"
 	"crude/types/insight"
@@ -28,10 +29,6 @@ const (
 // lspBusyClient is implemented by transports that report the server's own
 // work-done progress.
 type lspBusyClient interface{ Busy() bool }
-
-// A server's project report is settled after it has been idle and quiet this
-// long. Older results for files that no view holds then give way to it.
-const lspProjectSettleQuiet = 3 * time.Second
 
 // lspUnopenedDiagnostics is implemented by transports that report
 // diagnostics for files the client has not opened.
@@ -129,7 +126,7 @@ func (m *Manager) projectFilesLocked(key string) int {
 // start or an explicit start, and pause.
 func (m *Manager) projectWantedLocked(key string) bool {
 	_, ok := m.projects[key]
-	return (ok || key == m.checkTarget && m.checkLaunch && m.projectCheckAllowedLocked() || m.workspacePullLocked(m.states[key])) && !m.projectWatchUnreliable && !m.paused && m.editorActiveLocked()
+	return (ok || m.checkLaunches[key] && m.projectCheckAllowedLocked() || m.workspacePullLocked(m.states[key])) && !m.projectWatchUnreliable && !m.paused && m.editorActiveLocked()
 }
 
 func (m *Manager) removeProjectFactsLocked(match func(insight.Boundary) bool) {
@@ -139,6 +136,43 @@ func (m *Manager) removeProjectFactsLocked(match func(insight.Boundary) bool) {
 	if m.facts().RemoveMatching(func(b insight.Boundary) bool { return isProjectFact(b) && match(b) }) > 0 {
 		m.bumpVersionLocked()
 	}
+}
+
+type watchedObservation struct {
+	ctx   context.Context
+	count int
+}
+
+// ObserveProjectFileChange retires a changed file's old project answer at
+// observation time. Server delivery remains ordered and may have to write to
+// a busy process; it cannot keep the old answer current in the meantime.
+func (m *Manager) ObserveProjectFileChange(ctx context.Context, path string) [2]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	store := m.facts()
+	if ctx.Err() != nil || m.closed || store == nil {
+		return [2]string{}
+	}
+	path = filepath.Clean(path)
+	reason := "The file changed after it was checked."
+	native, nativeErr := store.Retire(projectFactPrefix+path, reason)
+	checked, checkedErr := store.Retire(checkedFactPrefix+path, reason)
+	if nativeErr != nil && checkedErr != nil {
+		return [2]string{}
+	}
+	if m.watchedObservations == nil {
+		m.watchedObservations = make(map[string]watchedObservation)
+	}
+	seen := m.watchedObservations[path]
+	if seen.ctx != ctx {
+		seen = watchedObservation{ctx: ctx}
+	}
+	seen.count++
+	m.watchedObservations[path] = seen
+	if native != "" || checked != "" {
+		m.bumpVersionLocked()
+	}
+	return [2]string{native, checked}
 }
 
 // receiveUnopenedDiagnostics publishes a server's report about a file that no
@@ -152,8 +186,21 @@ func (m *Manager) receiveUnopenedDiagnostics(key string, owner *lspClientState, 
 		m.states[key] != owner || owner.closing || owner.stopped || owner.teardownErr != nil || owner.instance == "" {
 		return
 	}
+	if pull := &owner.workspacePull; p.WorkspacePull && (!pull.active || pull.requested != pull.observed) {
+		return // a watched input superseded the outstanding request
+	}
+	if seen := m.watchedObservations[path]; seen.ctx != nil && seen.ctx.Err() == nil {
+		return // the server has not yet been told about this observed change
+	}
 	root, err := fileuri.ToPath(owner.rootURI)
 	if err != nil || !filepath.IsAbs(path) || m.workspaceRoot == "" || !pathWithin(m.workspaceRoot, path) || !pathWithin(root, path) {
+		return
+	}
+	// A complete listing for this producer leaves out ignored files
+	// (build output, vendored code). An explicitly registered producer
+	// without an inventory group still owns its reports within its root.
+	if m.inventory != nil && m.inventory.byKey[key] != nil && m.discovery != nil &&
+		!m.discovery.limited && m.discovery.err == nil && m.inventory.owners[path] == "" {
 		return
 	}
 	// Servers that check only open files clear a file's results when it
@@ -171,14 +218,24 @@ func (m *Manager) receiveUnopenedDiagnostics(key string, owner *lspClientState, 
 		return
 	}
 	if m.diskPullLanguageLocked(path, key) != "" {
-		// A complete disk pull includes the native push's type errors as well
-		// as analyzer findings. Do not let a later sparse push erase it.
 		result, attempted := m.checkResults[path]
-		if attempted && result.key == key && result.outcome == "" || m.facts().CurrentDocument(checkedFactPrefix+path, key) {
+		pulled := attempted && result.key == key && result.outcome == "" || m.facts().CurrentDocument(checkedFactPrefix+path, key)
+		if pulled && m.pullContext[path] == m.producerContextLocked(key) {
+			// A complete disk pull includes the native push's type errors as
+			// well as analyzer findings, for this same project. Do not let a
+			// sparse push erase it.
 			return
 		}
+		if pulled {
+			// A project input changed after the pull: the push describes the
+			// newer project. An agent renamed a function that 165 closed
+			// files call; gopls reported every caller, and the clean pulls
+			// from before the rename hid all of them. Show the push and pull
+			// the file again for the analyzer findings.
+			m.dropCheckResultLocked(path)
+			m.requestProjectCheckLocked()
+		}
 	}
-	owner.reportedAt = time.Now()
 	if m.documents[path] != nil {
 		return
 	}
@@ -236,7 +293,7 @@ func (m *Manager) publishProjectFactLocked(key string, owner *lspClientState, ro
 	m.factSequence++
 	p.Boundary, p.Sequence, p.WireVersion = boundary, m.factSequence, 1
 	p.ReportedVersion = nil
-	p.Diagnostics = slices.Clone(p.Diagnostics)
+	p.Diagnostics = slices.Clone(owner.normalizeDiagnosticSites(p.Diagnostics))
 	_, err := store.Publish(p)
 	if err != nil && !errors.Is(err, facts.ErrSequence) {
 		m.noteDiagnosticLimitLocked(err)
@@ -250,7 +307,7 @@ func (m *Manager) publishProjectFactLocked(key string, owner *lspClientState, ro
 // retainDiskViewLocked keeps the result of a closed view of the file on disk
 // as the file's project result, bound to the same server instance. A result
 // that is out of date or from another instance is marked out of date instead.
-func (m *Manager) retainDiskViewLocked(path string, doc *lspDocument) {
+func (m *Manager) retainDiskViewLocked(path string, doc *lspDocument, verifiedDiskCheck bool) {
 	if m.facts() == nil {
 		return
 	}
@@ -274,15 +331,25 @@ func (m *Manager) retainDiskViewLocked(path string, doc *lspDocument) {
 		prefix = projectFactPrefix
 	}
 	store.RemoveMatching(func(b insight.Boundary) bool { return b.Source == doc.source })
+	// A successful disk check can borrow a clean canonical document.
+	// Unlike closing the editor, that check requests an answer for this
+	// disk view and verifies the lease before it releases the view.
+	unconfirmed := !verifiedDiskCheck && answer.Boundary.Source.Kind == insight.SourceCanonical && answer.Binding != "exact-version"
+	if unconfirmed && len(answer.Diagnostics) == 0 {
+		// Closing an editor is not confirmation from its server, and an
+		// unconfirmed empty answer cannot clear an earlier disk finding.
+		return
+	}
 	// A clean background answer needs only a receipt. Do not fill the
 	// editor store or every shell snapshot with thousands of empty reports.
-	if prefix == checkedFactPrefix && m.checkPaths[path] && len(answer.Diagnostics) == 0 && m.inventory != nil && m.inventory.owners[path] == doc.key {
+	if prefix == checkedFactPrefix && verifiedDiskCheck && len(answer.Diagnostics) == 0 && m.projectOwnerLocked(path) == doc.key {
+		m.removeProjectFactsLocked(func(b insight.Boundary) bool { return b.Source.Path == path && b.Context.ID == doc.key })
 		m.rememberProjectCheckLocked(path, state.cmd, doc.key, "")
 		return
 	}
 	// Closing the view cannot fail if its diagnostic result is not retained.
 	_ = m.publishProjectFactLocked(doc.key, state, root, path, prefix, insight.DiagnosticPublication{
-		Diagnostics: answer.Diagnostics, Detail: answer.Detail})
+		Diagnostics: answer.Diagnostics, Detail: answer.Detail, Arrival: unconfirmed})
 }
 
 // reportsProjectLocked reports whether the server reports files that are not
@@ -295,60 +362,8 @@ func (m *Manager) reportsProjectLocked(key string, state *lspClientState) bool {
 	if m.forceFallback || state != nil && state.workspacePull.failed {
 		return false
 	}
-	_, declared := m.projects[key]
-	return declared || m.workspacePullLocked(state)
-}
-
-// settleProjectReportLocked runs once per server instance, when it is idle
-// and has reported nothing for lspProjectSettleQuiet. A new instance reports
-// only files that still have problems, so results that earlier, stopped
-// instances of this server gave for files no view holds would otherwise stay
-// as out-of-date rows forever.
-func (m *Manager) settleProjectReportLocked(key string, state *lspClientState, now time.Time) {
-	if state.settled || state.status != insight.LSPConnected || state.client == nil || state.closing || state.stopped || state.instance == "" {
-		return
-	}
-	last := state.connectedAt
-	if state.reportedAt.After(last) {
-		last = state.reportedAt
-	}
-	if now.Sub(last) < lspProjectSettleQuiet {
-		return
-	}
-	if busy, ok := state.client.(lspBusyClient); ok && busy.Busy() {
-		return
-	}
-	state.settled = true
-	if m.facts() == nil {
-		return
-	}
-	root, err := fileuri.ToPath(state.rootURI)
-	if err != nil {
-		return
-	}
-	live := make(map[string]bool, len(m.states))
-	for _, other := range m.states {
-		if other.instance != "" && other.client != nil && !other.closing && !other.stopped {
-			live[other.instance] = true
-		}
-	}
-	// Crude's current results for closed files are not the old server's
-	// report: they stay until the file or the configuration changes.
-	store := m.facts()
-	checked := make(map[string]bool)
-	for _, fact := range store.All() {
-		if isCheckedFact(fact.Boundary) && fact.State != insight.Stale {
-			checked[fact.Boundary.Source.DocumentID] = true
-		}
-	}
-	if store.RemoveMatching(func(b insight.Boundary) bool {
-		path := b.Source.Path
-		return b.Context.ID == key && m.documents[path] == nil && !live[b.Producer.InstanceID] &&
-			!checked[b.Source.DocumentID] && pathWithin(root, path)
-	}) > 0 {
-		m.bumpVersionLocked()
-		m.requestProjectCheckLocked()
-	}
+	producer, declared := m.projects[key]
+	return declared && producer.Spec.DiagnosticScope != catalog.ScopeWorkspacePull || m.workspacePullLocked(state)
 }
 
 func (m *Manager) noteDiagnosticLimitLocked(err error) {

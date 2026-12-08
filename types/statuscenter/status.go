@@ -312,16 +312,20 @@ type LSPServerHealth struct {
 	InstanceID string
 	Name       string
 	// Command is the exact launch command of this producer.
-	Command         string
-	RootURI         string
-	Status          string
-	Error           string
-	Connected       bool
-	Starting        bool
-	Syncing         bool
-	Busy            bool
-	FilesTracked    int
-	FilesAffected   int
+	Command       string
+	RootURI       string
+	Status        string
+	Error         string
+	Connected     bool
+	Starting      bool
+	Syncing       bool
+	Busy          bool
+	FilesTracked  int
+	FilesAffected int
+	// SetupSuspects counts the files with errors that were never clean and
+	// did not change: only these suggest that the server cannot see the
+	// project. Errors that edits caused are the user's code.
+	SetupSuspects   int
 	Errors          int
 	Warnings        int
 	Information     int

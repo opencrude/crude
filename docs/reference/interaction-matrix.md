@@ -387,16 +387,18 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 
 | Action | Binding / control | Notes |
 |--------|-------------------|-------|
-| Go to a problem | Double-click a problem row; Enter | Opens the file at the problem, including from a continuation line. A row marked **Out of date** does not open: its file changed after the check |
+| Go to a problem | Double-click a problem row; Enter | Opens the file at the problem, including from a continuation line. A **Not confirmed** problem does not open. A superseded report leaves a file status with no problem locations |
+| Read a setup problem | A row tagged **Setup** | The server cannot find a header or module the file uses, most likely because of its project setup (for example a cgo file whose include path only the Go build passes). Listed after the code's problems, summarized as "N setup", not counted; it opens normally |
 | Read a long problem | Three wrapped lines initially; click its chevron or press Space / Right to expand | Expands the complete message in place. Left collapses it. The shared pane scrollbar reads overflow; Copy retains the complete original message. |
 | Fold a file | Click a file row; Left / Right; Enter | Left on a collapsed problem moves to its file row first |
 | Select rows | Drag; Shift+click; Shift+Up/Down/PgUp/PgDn/Home/End; Ctrl+A | A file row stands for all of its problems |
 | Copy | Ctrl+C; right-click **Copy** / **Copy all** | One plain line per problem: `path:line:col  severity  message  (source)` |
 | Filter | Tab moves between list and filter; Down from the filter returns to the list | Matches file, folder, message and source |
-| Language status | Header link at the right edge | Shows how many language servers run, start or stopped with an error, or the state that needs the user and its next step (**Trust folder**, **Start language servers**, **Language settings**) |
+| Language status | Bottom-left shell footer while Problems is open | Shows the short check status and available progress. Select the status for the full reason and check details. Repair actions remain in the Problems header or context menu. |
 | Restart a failed server | Header status action **Restart *server*** (or **Restart failed servers** when several failed) | Restarts only the servers that stopped with an error (`lsp:restart-failed`), through `LSPService.RestartServer`; running servers keep their work and Settings does not open. |
 | Control one language tool | Settings → Language Tools: **This project** shows Running, Starting, Failed or Stopped while a server exists; open the tool for **Restart** / **Stop** (running or failed) or **Start** (stopped); **Restart all** in the collection's secondary actions | Settings only projects the shell's `LSPServerHealth` snapshot (`LanguageServerHealthMsg`) and requests exact instances (`LanguageServerControlMsg`); the workspace LSP manager owns the lifecycle. There is no Pause: for a language server it is the same as Stop. |
-| Refresh problems | **Refresh** link before the status action, or the Problems context menu | Restarts the workspace's language servers through the one restart owner (`lsp:restart-all`). Shown only while servers can run. A new server process drops results that an old one kept after the files changed (for example `missing metadata` after an import cycle was fixed on disk). This explicit re-check also removes the stopped servers' results for unopened files; automatic restarts keep the servers' own results as out of date and keep Crude's checked results current. |
+| Refresh problems | **Refresh** link before the status action, or the Problems context menu | Checks again without restarting working servers (`LSPService.Recheck`): requests a new report, reopening only the server view when an open file uses versioned push diagnostics, closed files with problems are named to their server, and Crude's closed-file results are checked again. Only failed servers restart. Files with superseded reports show a status instead of old messages and counts. Shown only while servers can run. |
+| Restart language servers | Problems context menu; palette | Restarts every server (`lsp:restart-all`) and removes the stopped servers' results for files that no editor holds. Use it when a server keeps a fixed problem after Refresh; the restart discards its index. |
 
 ## Pane windows
 
@@ -434,8 +436,8 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Input control | Type, paste, or menu Take input control | One window at a time sends input. Showing a terminal takes control when no window has it. Keys and pastes typed into a terminal that another window controls wait, and are sent once this window gets control; they are dropped with an explanation if the other window keeps it. Typing also takes control from a window that lost its connection. Take input control takes it from any window. |
 
 Workspace and Notices put search and More/Maximize/Hide on the same header
-row. Problems puts its filter, counts and language status on that row (see
-below). Memory and Board put their tabs or detail title beside those host
+row. Problems puts its filter, counts and actions on that row. Check status and
+keyboard hints use the bottom-left footer. Memory and Board put their tabs or detail title beside those host
 controls; browse search and local actions share a row. Narrow panels replace the
 local buttons with a same-row More button; its action list preserves all commands
 and restores the retained search/query on Back or Esc. Extremely constrained

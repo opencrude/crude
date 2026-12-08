@@ -355,14 +355,20 @@ func workspaceInspection(ctx context.Context, id string, status *workstatus.Cent
 			paths = append(paths, path)
 		}
 		sort.Strings(paths)
+		// Results that describe the files now come first; older ones follow
+		// with their freshness, so an agent does not act on them by mistake.
+		sort.SliceStable(paths, func(i, j int) bool {
+			return batches[paths[i]].Freshness.Settled() && !batches[paths[j]].Freshness.Settled()
+		})
 		for _, path := range paths {
 			batch := batches[path]
 			if batch.ID == "" || len(batch.Diagnostics) == 0 {
 				continue
 			}
 			value := problemInspection(path, batch)
-			add("problem_file", path, value, value.ServerID, value.Provider, value.Path)
+			add("problem_file", path, value, value.ServerID, value.Provider, value.Path, string(value.Freshness))
 		}
+		out.Notes = append(out.Notes, "Act on current findings only. Confirm unverified findings independently before editing. Files awaiting a new report do not include older messages or positions. Use lsp.recheck to request new results.")
 		for _, file := range lsp.UncheckedFiles() {
 			add("unchecked_file", file.Path, map[string]any{"path": diagnosticText(file.Path), "provider": diagnosticLabel(filepath.Base(file.Command)),
 				"outcome": diagnosticText(file.Outcome)}, file.Path, file.Command, file.Outcome)
@@ -416,6 +422,8 @@ type problemFileInspection struct {
 	ServerID         string                     `json:"server_id"`
 	Provider         string                     `json:"provider"`
 	State            insight.State              `json:"state"`
+	Freshness        insight.Freshness          `json:"freshness"`
+	Setup            bool                       `json:"setup,omitempty"`
 	Limited          bool                       `json:"limited"`
 	Errors           int                        `json:"errors"`
 	Warnings         int                        `json:"warnings"`
@@ -437,7 +445,11 @@ type problemMessageInspection struct {
 
 func problemInspection(path string, batch insight.Diagnostics) problemFileInspection {
 	out := problemFileInspection{Path: path, ServerID: batch.Boundary.Context.ID, Provider: diagnosticLabel(batch.Boundary.Producer.Provider),
-		State: batch.State, Detail: diagnosticText(batch.Detail), ProducerInstance: batch.Boundary.Producer.InstanceID, Limited: batch.Limited, Total: len(batch.Diagnostics)}
+		State: batch.State, Freshness: batch.Freshness, Setup: batch.Setup, Detail: diagnosticText(batch.Detail), ProducerInstance: batch.Boundary.Producer.InstanceID, Limited: batch.Limited, Total: len(batch.Diagnostics)}
+	if batch.State == insight.Stale || batch.Freshness.Superseded() {
+		out.Total = 0
+		return out
+	}
 	diagnostics := slices.Clone(batch.Diagnostics)
 	sort.SliceStable(diagnostics, func(i, j int) bool {
 		a, b := diagnostics[i], diagnostics[j]
@@ -529,10 +541,13 @@ func workspaceDocumentInspection(ctx context.Context, workspaceID string, docume
 				coverage := "out_of_date"
 				if batch.Limited {
 					coverage = "limited"
-				} else if batch.HasExactSource() && batch.Boundary.Source == source && !doc.Conflict {
+				} else if batch.HasExactSource() && batch.Boundary.Source == source && !doc.Conflict && !batch.Freshness.Superseded() {
 					coverage = string(batch.State)
 				}
 				value["diagnostic_evidence"] = coverage
+				if coverage == "out_of_date" {
+					batch.Freshness = insight.FreshOutOfDate
+				}
 				value["batch"] = problemInspection(source.Path, batch)
 			}
 		}

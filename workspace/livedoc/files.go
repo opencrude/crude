@@ -301,7 +301,7 @@ func (s *Service) recoverRelocationsLocked() error {
 					}
 				}
 				if s.lsp != nil && d.lspOpen {
-					s.lsp.CloseFile(context.Background(), old)
+					s.lsp.CloseFile(context.Background(), old, false)
 					s.lsp.OpenFile(context.Background(), s.analysisIdentityLocked(d), string(d.snapshot.Text))
 				}
 				s.observeAnalysisLocked(d)

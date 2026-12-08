@@ -66,22 +66,23 @@ func PositionToByteOffset(lineText string, utf16Char uint32) int {
 
 // Client represents an LSP client connection to a language server.
 type Client struct {
-	ID               string
-	Name             string
-	conn             *transport.Connection
-	ctx              context.Context
-	cancel           context.CancelFunc
-	initialized      atomic.Bool
-	shutdown         atomic.Bool
-	capabilities     protocol.ServerCapabilities
-	willSave         bool
-	didSave          bool
-	didSaveText      bool
-	offsetEncoding   OffsetEncoding
-	rootURI          string
-	workspaceFolders []protocol.WorkspaceFolder
-	config           Configuration
-	initOptions      map[string]any
+	ID                  string
+	Name                string
+	conn                *transport.Connection
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	initialized         atomic.Bool
+	shutdown            atomic.Bool
+	capabilities        protocol.ServerCapabilities
+	willSave            bool
+	didSave             bool
+	didSaveText         bool
+	offsetEncoding      OffsetEncoding
+	rootURI             string
+	workspaceFolders    []protocol.WorkspaceFolder
+	config              Configuration
+	initOptions         map[string]any
+	experimentalBoolean string
 }
 
 // ClientConfig represents the configuration for creating a new LSP client.
@@ -100,7 +101,9 @@ type ClientConfig struct {
 	RootURI          string
 	WorkspaceFolders []protocol.WorkspaceFolder
 	InitOptions      map[string]any
-	Configuration    Configuration
+	// ExperimentalBoolean optionally advertises one reviewed capability as true.
+	ExperimentalBoolean string
+	Configuration       Configuration
 	// Environment is the complete prepared launch environment, never an overlay
 	// on the host's environment. Its zero value is refused before construction.
 	Environment ProcessEnvironment

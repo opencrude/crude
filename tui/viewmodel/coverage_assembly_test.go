@@ -6,6 +6,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/screens/problems"
+	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/statuscenter"
@@ -32,10 +33,8 @@ func problemByRef(model problems.Model, factsID string, index int) (problems.Pro
 	return problems.Problem{}, false
 }
 
-// The Problems status says how many language servers work, or, when the user
-// must act, the state and the control that fixes it. It never lists
-// installation detail.
-func TestProblemsStatusCountsServersOrNamesNextStep(t *testing.T) {
+// The Problems status names the next action without narrating healthy servers.
+func TestProblemsStatusShowsOnlyWorkOrAction(t *testing.T) {
 	app, ed, _, facts := qualifiedDiagnosticApp(t)
 	f := &coverageFixture{LSPService: app.ws.LSPMgr()}
 	app.ws = &diagnosticFixtureWorkspace{Workspace: app.ws, service: f, root: app.ws.RootPath()}
@@ -48,20 +47,23 @@ func TestProblemsStatusCountsServersOrNamesNextStep(t *testing.T) {
 		wantLabel  string
 		wantText   string
 		attention  bool
+		wantDetail string
 	}{
-		{"restricted", insight.LanguageServiceStatus{State: insight.LanguageRestricted, Message: "Language servers do not run in restricted mode.", Action: insight.LanguageActionTrustFolder, ActionLabel: "Trust folder"}, nil, "language:trust", "Trust folder", "Language servers do not run in restricted mode.", true},
-		{"off", insight.LanguageServiceStatus{State: insight.LanguageOff, Message: "Language servers are off.", Action: insight.LanguageActionOpenSettings, ActionLabel: "Open settings"}, nil, "language:settings", "Open settings", "Language servers are off.", true},
-		{"paused", insight.LanguageServiceStatus{State: insight.LanguageOff, Message: "Language servers are stopped.", Action: insight.LanguageActionStartServers, ActionLabel: "Start language servers"}, nil, "lsp:start-all", "Start language servers", "Language servers are stopped.", true},
-		{"two running", insight.LanguageServiceStatus{State: insight.LanguageReady}, []statuscenter.LSPServerHealth{{Name: "gopls", Connected: true}, {Name: "pyright", Connected: true}, {Name: "rust", Starting: true}}, "language:settings", "Language settings", "2 language servers running, 1 starting", false},
-		{"one failed", insight.LanguageServiceStatus{State: insight.LanguageReady}, []statuscenter.LSPServerHealth{{Name: "gopls", Connected: true}, {Name: "rust", Error: "exit 1"}}, "language:settings", "Language settings", "1 language server running, 1 stopped with an error", true},
-		{"none", insight.LanguageServiceStatus{State: insight.LanguageReady}, nil, "language:settings", "Language settings", "No language server is running.", false},
+		// A short label leads the footer; the sentence waits in its menu.
+		{"restricted", insight.LanguageServiceStatus{State: insight.LanguageRestricted, Label: "Restricted mode", Message: "Language servers do not run in restricted mode.", Action: insight.LanguageActionTrustFolder, ActionLabel: "Trust folder"}, nil, "language:trust", "Trust folder", "Restricted mode", true, "Language servers do not run in restricted mode."},
+		{"off", insight.LanguageServiceStatus{State: insight.LanguageOff, Message: "Language servers are off.", Action: insight.LanguageActionOpenSettings, ActionLabel: "Open settings"}, nil, "language:settings", "Open settings", "Language servers are off.", true, ""},
+		{"paused", insight.LanguageServiceStatus{State: insight.LanguageOff, Message: "Language servers are stopped.", Action: insight.LanguageActionStartServers, ActionLabel: "Start language servers"}, nil, "lsp:start-all", "Start language servers", "Language servers are stopped.", true, ""},
+		// Otherwise the footer says how many servers run, not what each does.
+		{"two running", insight.LanguageServiceStatus{State: insight.LanguageReady}, []statuscenter.LSPServerHealth{{Name: "gopls", Connected: true}, {Name: "pyright", Connected: true}, {Name: "rust", Starting: true}}, "language:settings", "Language settings", "3 language servers running", false, ""},
+		{"one failed", insight.LanguageServiceStatus{State: insight.LanguageReady}, []statuscenter.LSPServerHealth{{Name: "gopls", Connected: true}, {Name: "rust", Error: "exit 1"}}, "language:settings", "Language settings", "1 language server running", false, ""},
+		{"none", insight.LanguageServiceStatus{State: insight.LanguageReady}, nil, "language:settings", "Language settings", "No language servers running", false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f.insights = insight.ProjectInsights{Language: tc.status, DiagnosticsObserved: 1}
 			f.servers = tc.servers
 			model := app.problemsModel()
 			status := model.Status
-			if status.Action != tc.wantAction || status.ActionLabel != tc.wantLabel || status.Text != tc.wantText || status.Attention != tc.attention {
+			if status.Action != tc.wantAction || status.ActionLabel != tc.wantLabel || status.Text != tc.wantText || status.Attention != tc.attention || status.Detail != tc.wantDetail {
 				t.Fatalf("status = %+v, want %q %q %q attention=%v", status, tc.wantAction, tc.wantLabel, tc.wantText, tc.attention)
 			}
 			if len(model.Problems) != 1 || model.Problems[0].Severity != problems.Error || model.Problems[0].Note != "" {
@@ -71,6 +73,60 @@ func TestProblemsStatusCountsServersOrNamesNextStep(t *testing.T) {
 				t.Fatalf("status lists installation detail: %q", status.Text)
 			}
 		})
+	}
+}
+
+// Work in progress has no footer label of its own. "Checking" came and went
+// with every server request and every file of a pass, and told the user
+// nothing (Ivy, Atlas v14 to v19). Problems, the Files badges and the
+// Problems button change when a result changes; a result that a server will
+// replace does not count. The footer keeps saying how many servers run.
+func TestProblemsWorkInProgressKeepsTheServerCount(t *testing.T) {
+	app, ed, _, facts := qualifiedDiagnosticApp(t)
+	f := &coverageFixture{LSPService: app.ws.LSPMgr()}
+	app.ws = &diagnosticFixtureWorkspace{Workspace: app.ws, service: f, root: app.ws.RootPath()}
+	app.lsp.facts = map[string]insight.Diagnostics{ed.FilePath(): facts}
+	f.servers = []statuscenter.LSPServerHealth{{Name: "gopls", Connected: true, Busy: true}, {Name: "rust-analyzer", Connected: true}}
+	ready := insight.LanguageServiceStatus{State: insight.LanguageReady}
+	for name, insights := range map[string]insight.ProjectInsights{
+		"request in flight":  {Language: ready, DiagnosticsObserved: 1, ServerBusy: true, ServerSyncing: true},
+		"result rechecking":  {Language: ready, DiagnosticsObserved: 1, DiagnosticsRechecking: 1},
+		"project check runs": {Language: ready, DiagnosticsObserved: 1, ProjectCheckActive: true},
+		"server reports work": {Language: ready, DiagnosticsObserved: 1, ServersWorking: true,
+			Analysis: []insight.ServerAnalysis{{Server: "gopls", Checked: 2, Total: 8, Active: true}}},
+		"server starts": {Language: insight.LanguageServiceStatus{State: insight.LanguageStarting, Label: "Starting", Message: "Starting gopls."}},
+	} {
+		f.insights = insights
+		if got := app.problemsModel().Status.Text; got != "2 language servers running" {
+			t.Fatalf("%s shows %q in the footer", name, got)
+		}
+	}
+}
+
+// A state that needs the user shows in the bottom-left footer, never in the
+// first row of the Problems pane.
+func TestProblemsActionStatusAppearsInTheLeftFooter(t *testing.T) {
+	app := newFullTestApp(t)
+	app.width, app.height = 120, 32
+	f := &coverageFixture{LSPService: app.ws.LSPMgr(), insights: insight.ProjectInsights{
+		Language: insight.LanguageServiceStatus{State: insight.LanguageRestricted, Label: "Restricted mode",
+			Message: "Language servers do not run in restricted mode.", Action: insight.LanguageActionTrustFolder, ActionLabel: "Trust folder"},
+	}}
+	app.ws = &diagnosticFixtureWorkspace{Workspace: app.ws, service: f, root: app.ws.RootPath()}
+	app.toggleWorkspacePanel(termdock.PanelProblems)
+	app.paintShellFrame()
+	anchor, ok := app.footerSegmentRect(problemsChecksAction)
+	if !ok || anchor.X >= app.width/2 || !strings.Contains(rowText(app, app.height-1), "Restricted mode") {
+		t.Fatalf("the status did not appear in the bottom-left footer: %q", rowText(app, app.height-1))
+	}
+	rect, shown := app.mountedRowRect(app.problems.screen)
+	if !shown {
+		t.Fatal("Problems is not mounted")
+	}
+	for y := rect.Y; y < rect.Y+rect.H; y++ {
+		if strings.Contains(rowText(app, y), "Restricted mode") {
+			t.Fatalf("the status was repeated in the pane: %q", rowText(app, y))
+		}
 	}
 }
 

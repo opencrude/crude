@@ -82,13 +82,17 @@ func lspIssues(servers []statuscenter.LSPServerHealth) []statuscenter.IssueSnaps
 // lspResultsSuspect is the one structural rule for a server that cannot see
 // the project: errors in at least one in five of the files it checked. The
 // project's only C header with a missing include is one file of one, so one
-// file counts. The workspace Errand tells a misconfiguration from errors in
-// the user's code and asks only about the first. The rule applies only to
-// servers whose closed files Crude checks, because a server that reports the
-// project itself sends results only for files with problems.
+// file counts. Only files that were never clean and did not change count: an
+// error that the user or an agent typed, or that an edit caused in a file
+// that depends on it, is code. Counting those woke the workspace Errand for
+// every typo in a small module while the user or an agent was still at work.
+// The workspace Errand tells a misconfiguration from errors in the user's
+// code and asks only about the first. The rule applies only to servers whose
+// closed files Crude checks, because a server that reports the project itself
+// sends results only for files with problems.
 func lspResultsSuspect(server statuscenter.LSPServerHealth) bool {
 	return server.Error == "" && server.Scope == insight.CoverageOpenFiles &&
-		server.FilesAffected > 0 && server.FilesAffected*5 >= server.FilesTracked
+		server.SetupSuspects > 0 && server.SetupSuspects*5 >= server.FilesTracked
 }
 
 // lspCommandIssues reports language servers that the user's settings name but

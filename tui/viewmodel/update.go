@@ -137,6 +137,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.refreshAutomaticSignaturePosition(msg)
 	m.syncSignatureHelp()
 	m.syncDiagnosticPopups()
+	m.syncProblemsEdit()
 	m.syncSourcePopovers()
 	command = tea.Batch(command, m.syncPointerTooltip(msg))
 	command = tea.Batch(command, m.drainAutomaticSignatureHelp())
@@ -613,6 +614,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggleWorkspacePanel(termdock.PanelWorkspace)
 		case "problems":
 			m.toggleWorkspacePanel(termdock.PanelProblems)
+		case problemsChecksAction:
+			m.openProblemChecks()
 		case "notices", "notifications":
 			m.toggleWorkspacePanel(termdock.PanelNotices)
 		case "terminals":
@@ -1170,6 +1173,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyWorkspaceTreeReady(msg)
 	case workspace.LSPDiagnosticsMsg:
 		m.handleLSPDiagnosticsUpdate(msg)
+	case shellport.LSPDiagnosticsChangedMsg:
+		if msg.Owner == m.ws {
+			m.drainLSPDiagnostics()
+		}
 	case workspace.FileWatcherMsg:
 		if msg.ChangeType == 1 || msg.ChangeType == 3 { // LSP Created or Deleted
 			m.requestGitRepositoryRefresh(time.Now())

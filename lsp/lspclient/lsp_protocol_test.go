@@ -127,7 +127,9 @@ func TestProtocolServerHelper(t *testing.T) {
 				capabilities["diagnosticProvider"] = map[string]any{"identifier": "fixture", "interFileDependencies": true, "workspaceDiagnostics": false}
 			case "pull-silent":
 				capabilities["diagnosticProvider"] = map[string]any{"interFileDependencies": false, "workspaceDiagnostics": false}
-			case "pull-workspace":
+			case "pull-command-report":
+				capabilities["executeCommandProvider"] = map[string]any{"commands": []string{"fixture.readDiagnostic"}}
+			case "pull-workspace", "pull-workspace-malformed":
 				capabilities["diagnosticProvider"] = map[string]any{"identifier": "ws", "interFileDependencies": false, "workspaceDiagnostics": true}
 			}
 			write(map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"capabilities": capabilities}})
@@ -288,6 +290,18 @@ func TestProtocolServerHelper(t *testing.T) {
 				pulled["refreshed"] = true
 				write(map[string]any{"jsonrpc": "2.0", "id": "refresh-1", "method": "workspace/diagnostic/refresh"})
 			}
+		case "workspace/executeCommand":
+			params := msg["params"].(map[string]any)
+			if mode != "pull-command-report" || params["command"] != "fixture.readDiagnostic" {
+				write(map[string]any{"jsonrpc": "2.0", "id": msg["id"], "error": map[string]any{"code": -32601, "message": "unexpected command"}})
+				continue
+			}
+			uri := params["arguments"].([]any)[0].(string)
+			items := []any{}
+			if versions[uri] == 1 {
+				items = append(items, json.RawMessage(`{"start":{"line":1,"offset":2},"end":{"line":1,"offset":4},"category":"error","text":"correlated finding","code":19}`))
+			}
+			write(map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"success": true, "body": items}})
 		case "workspace/diagnostic":
 			params := msg["params"].(map[string]any)
 			root, _ := os.Getwd()
@@ -310,6 +324,11 @@ func TestProtocolServerHelper(t *testing.T) {
 				write(map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"items": items}})
 				continue
 			}
+			if mode == "pull-workspace-malformed" && !pulled["sent malformed workspace"] {
+				pulled["sent malformed workspace"] = true
+				write(map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{}})
+				continue
+			}
 			write(map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"items": []any{item(closed("closed-a.go"), "unchanged", "a1", "")}}})
 		case "textDocument/didOpen":
 			if doc := msg["params"].(map[string]any)["textDocument"].(map[string]any); strings.HasPrefix(mode, "pull-") {
@@ -322,6 +341,13 @@ func TestProtocolServerHelper(t *testing.T) {
 			}
 			if strings.HasPrefix(mode, "publication-") {
 				doc := msg["params"].(map[string]any)["textDocument"].(map[string]any)
+				if mode == "publication-on-reopen" {
+					if doc["version"].(float64) > 1 {
+						writeProtocolPublications(write, "publication-unversioned", doc)
+						writeProtocolPublications(write, "publication-versioned", doc)
+					}
+					continue
+				}
 				writeProtocolPublications(write, mode, doc)
 				continue
 			}
@@ -648,6 +674,41 @@ func TestLSPVersionsAdvanceOnlyOnAdmittedWrites(t *testing.T) {
 	}
 	if l.openFiles[other] != nil {
 		t.Fatal("failed open installed document")
+	}
+}
+
+func TestDeclaredReopenGetsFirstVersionedReport(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "header.h")
+	l := protocolIntegration(t, "publication-on-reopen", root)
+	l.reopenAfterSave = true
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := l.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reports := make(chan insight.DiagnosticPublication, 4)
+	l.OnDiagnostics(func(p insight.DiagnosticPublication) { reports <- p })
+	boundary := testBoundary(path)
+	first, err := l.OpenFile(ctx, path, "c", "char c;", boundary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !l.RecheckByReopening(path, false) {
+		t.Fatal("Refresh cannot request the first versioned report")
+	}
+	boundary.Context.Generation++
+	now, err := l.ReopenDiagnosticView(ctx, path, "c", "char c;", boundary)
+	if err != nil || now <= first {
+		t.Fatalf("reopen = %d, %v; first version = %d", now, err, first)
+	}
+	select {
+	case p := <-reports:
+		if !p.Boundary.Equal(boundary) || p.ReportedVersion == nil || *p.ReportedVersion != now {
+			t.Fatalf("the reopened view accepted an old or versionless reply: %+v", p)
+		}
+	case <-ctx.Done():
+		t.Fatal("the reopened view did not receive a report")
 	}
 }
 

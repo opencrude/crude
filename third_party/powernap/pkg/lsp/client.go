@@ -78,15 +78,16 @@ func NewClient(config ClientConfig) (*Client, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	client := &Client{
-		ID:               config.Command, // Will be updated after initialization
-		Name:             config.Command,
-		ctx:              ctx,
-		cancel:           cancel,
-		rootURI:          config.RootURI,
-		workspaceFolders: config.WorkspaceFolders,
-		config:           config.Configuration,
-		initOptions:      config.InitOptions,
-		offsetEncoding:   UTF16, // Default to UTF16
+		ID:                  config.Command, // Will be updated after initialization
+		Name:                config.Command,
+		ctx:                 ctx,
+		cancel:              cancel,
+		rootURI:             config.RootURI,
+		workspaceFolders:    config.WorkspaceFolders,
+		config:              config.Configuration,
+		initOptions:         config.InitOptions,
+		experimentalBoolean: config.ExperimentalBoolean,
+		offsetEncoding:      UTF16, // Default to UTF16
 	}
 
 	// Start the language server process
@@ -562,7 +563,7 @@ func (c *Client) setupHandlers() {
 
 // makeClientCapabilities creates the client capabilities for initialization.
 func (c *Client) makeClientCapabilities(enableSnippets bool) map[string]any {
-	return map[string]any{
+	capabilities := map[string]any{
 		fieldTextDocument: map[string]any{
 			"synchronization": map[string]any{"willSave": true, "didSave": true},
 			"completion":      CompletionClientCapabilities(enableSnippets),
@@ -592,6 +593,10 @@ func (c *Client) makeClientCapabilities(enableSnippets bool) map[string]any {
 		"window":  map[string]any{"workDoneProgress": true, "showDocument": map[string]any{"support": true}},
 		"general": map[string]any{"positionEncodings": []string{"utf-16"}},
 	}
+	if c.experimentalBoolean != "" {
+		capabilities["experimental"] = map[string]bool{c.experimentalBoolean: true}
+	}
+	return capabilities
 }
 
 // startServerProcess starts the language server process.

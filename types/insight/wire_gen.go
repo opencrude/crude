@@ -1590,10 +1590,220 @@ func (z *Context) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z *DiagnosticChanges) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 4
+	o = append(o, 0x94)
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.Cursor.Log)
+	o = msgp.AppendUint64(o, z.Cursor.Revision)
+	o = msgp.AppendBool(o, z.Reset)
+	if z.Changed == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendMapHeader(o, uint32(len(z.Changed)))
+		for za0001, za0002 := range z.Changed {
+			o = msgp.AppendString(o, za0001)
+			o, err = za0002.MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "Changed", za0001)
+				return
+			}
+		}
+	}
+	if z.Removed == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Removed)))
+		for za0003 := range z.Removed {
+			o = msgp.AppendString(o, z.Removed[za0003])
+		}
+	}
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *DiagnosticChanges) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+		return
+	}
+	var zb0002 uint32
+	zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Cursor")
+		return
+	}
+	if uint64(zb0002)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0002 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0002}
+		return
+	}
+	z.Cursor.Log, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Cursor", "Log")
+		return
+	}
+	z.Cursor.Revision, bts, err = msgp.ReadUint64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Cursor", "Revision")
+		return
+	}
+	z.Reset, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Reset")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Changed = nil
+	} else {
+		var zb0003 uint32
+		zb0003, bts, err = msgp.ReadMapHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Changed")
+			return
+		}
+		if uint64(zb0003)*2 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Changed == nil {
+			z.Changed = make(map[string]Diagnostics, zb0003)
+		} else if len(z.Changed) > 0 {
+			clear(z.Changed)
+		}
+		var field []byte
+		_ = field
+		for zb0003 > 0 {
+			var za0002 Diagnostics
+			zb0003--
+			var za0001 string
+			za0001, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Changed")
+				return
+			}
+			bts, err = za0002.UnmarshalMsg(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Changed", za0001)
+				return
+			}
+			z.Changed[za0001] = za0002
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Removed = nil
+	} else {
+		var zb0004 uint32
+		zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Removed")
+			return
+		}
+		if uint64(zb0004)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Removed != nil && cap(z.Removed) >= int(zb0004) {
+			z.Removed = (z.Removed)[:zb0004]
+		} else {
+			z.Removed = make([]string, zb0004)
+		}
+		for za0003 := range z.Removed {
+			z.Removed[za0003], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Removed", za0003)
+				return
+			}
+		}
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *DiagnosticChanges) Msgsize() (s int) {
+	s = 1 + 1 + msgp.StringPrefixSize + len(z.Cursor.Log) + msgp.Uint64Size + msgp.BoolSize + msgp.MapHeaderSize
+	if z.Changed != nil {
+		for za0001, za0002 := range z.Changed {
+			_ = za0002
+			s += msgp.StringPrefixSize + len(za0001) + za0002.Msgsize()
+		}
+	}
+	s += msgp.ArrayHeaderSize
+	for za0003 := range z.Removed {
+		s += msgp.StringPrefixSize + len(z.Removed[za0003])
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z DiagnosticCursor) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.Log)
+	o = msgp.AppendUint64(o, z.Revision)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *DiagnosticCursor) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.Log, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Log")
+		return
+	}
+	z.Revision, bts, err = msgp.ReadUint64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Revision")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z DiagnosticCursor) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Log) + msgp.Uint64Size
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z *Diagnostics) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 10
-	o = append(o, 0x9a)
+	// array header, size 12
+	o = append(o, 0x9c)
 	o = msgp.AppendString(o, z.ID)
 	o, err = z.Boundary.MarshalMsg(o)
 	if err != nil {
@@ -1623,6 +1833,8 @@ func (z *Diagnostics) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.Limited)
+	o = msgp.AppendString(o, string(z.Freshness))
+	o = msgp.AppendBool(o, z.Setup)
 	return
 }
 
@@ -1638,8 +1850,8 @@ func (z *Diagnostics) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 10 {
-		err = msgp.ArrayError{Wanted: 10, Got: zb0001}
+	if zb0001 != 12 {
+		err = msgp.ArrayError{Wanted: 12, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -1729,6 +1941,20 @@ func (z *Diagnostics) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Limited")
 		return
 	}
+	{
+		var zb0004 string
+		zb0004, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Freshness")
+			return
+		}
+		z.Freshness = Freshness(zb0004)
+	}
+	z.Setup, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Setup")
+		return
+	}
 	o = bts
 	return
 }
@@ -1745,7 +1971,7 @@ func (z *Diagnostics) Msgsize() (s int) {
 	for za0001 := range z.Diagnostics {
 		s += z.Diagnostics[za0001].Msgsize()
 	}
-	s += msgp.BoolSize
+	s += msgp.BoolSize + msgp.StringPrefixSize + len(string(z.Freshness)) + msgp.BoolSize
 	return
 }
 
@@ -2367,6 +2593,34 @@ func (z *EditorPredictionStatus) UnmarshalMsg(bts []byte) (o []byte, err error) 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *EditorPredictionStatus) Msgsize() (s int) {
 	s = 3 + msgp.Uint64Size + msgp.Uint64Size + z.Mode.Msgsize() + msgp.BoolSize + msgp.StringPrefixSize + len(z.Reason) + msgp.StringPrefixSize + len(z.Model) + msgp.Int64Size + msgp.Int64Size + msgp.Int64Size + msgp.Int64Size + msgp.Int64Size + msgp.Int64Size + msgp.IntSize + msgp.Int64Size + msgp.Int64Size + msgp.Int64Size
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z Freshness) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	o = msgp.AppendString(o, string(z))
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *Freshness) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	{
+		var zb0001 string
+		zb0001, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err)
+			return
+		}
+		(*z) = Freshness(zb0001)
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z Freshness) Msgsize() (s int) {
+	s = msgp.StringPrefixSize + len(string(z))
 	return
 }
 
@@ -6275,8 +6529,8 @@ func (z Producer) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ProjectInsights) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 25
-	o = append(o, 0xdc, 0x0, 0x19)
+	// array header, size 28
+	o = append(o, 0xdc, 0x0, 0x1c)
 	o, err = z.Language.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Language")
@@ -6301,6 +6555,7 @@ func (z *ProjectInsights) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendInt(o, z.DiagnosticsObserved)
 	o = msgp.AppendInt(o, z.DiagnosticsStale)
 	o = msgp.AppendInt(o, z.DiagnosticsUnverified)
+	o = msgp.AppendInt(o, z.DiagnosticsRechecking)
 	o = msgp.AppendInt(o, z.DiagnosticsLimited)
 	o = msgp.AppendString(o, z.CoverageDetail)
 	if z.Analysis == nil { // allownil: if nil
@@ -6315,6 +6570,8 @@ func (z *ProjectInsights) MarshalMsg(b []byte) (o []byte, err error) {
 			}
 		}
 	}
+	o = msgp.AppendBool(o, z.ProjectCheckActive)
+	o = msgp.AppendBool(o, z.ServersWorking)
 	o = msgp.AppendString(o, z.ProjectCheckWait)
 	o = msgp.AppendInt(o, z.ProjectCheckUnchecked)
 	return
@@ -6332,8 +6589,8 @@ func (z *ProjectInsights) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 25 {
-		err = msgp.ArrayError{Wanted: 25, Got: zb0001}
+	if zb0001 != 28 {
+		err = msgp.ArrayError{Wanted: 28, Got: zb0001}
 		return
 	}
 	bts, err = z.Language.UnmarshalMsg(bts)
@@ -6436,6 +6693,11 @@ func (z *ProjectInsights) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "DiagnosticsUnverified")
 		return
 	}
+	z.DiagnosticsRechecking, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "DiagnosticsRechecking")
+		return
+	}
 	z.DiagnosticsLimited, bts, err = msgp.ReadIntBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "DiagnosticsLimited")
@@ -6473,6 +6735,16 @@ func (z *ProjectInsights) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			}
 		}
 	}
+	z.ProjectCheckActive, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ProjectCheckActive")
+		return
+	}
+	z.ServersWorking, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ServersWorking")
+		return
+	}
 	z.ProjectCheckWait, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "ProjectCheckWait")
@@ -6489,11 +6761,11 @@ func (z *ProjectInsights) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *ProjectInsights) Msgsize() (s int) {
-	s = 3 + z.Language.Msgsize() + msgp.StringPrefixSize + len(z.ServerName) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ServerError) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.TopIssue) + msgp.Int64Size + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.CoverageDetail) + msgp.ArrayHeaderSize
+	s = 3 + z.Language.Msgsize() + msgp.StringPrefixSize + len(z.ServerName) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ServerError) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.TopIssue) + msgp.Int64Size + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.CoverageDetail) + msgp.ArrayHeaderSize
 	for za0001 := range z.Analysis {
 		s += z.Analysis[za0001].Msgsize()
 	}
-	s += msgp.StringPrefixSize + len(z.ProjectCheckWait) + msgp.IntSize
+	s += msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ProjectCheckWait) + msgp.IntSize
 	return
 }
 

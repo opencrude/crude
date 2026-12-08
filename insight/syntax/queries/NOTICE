@@ -2,7 +2,7 @@ Highlight queries derived from these MIT-licensed upstream projects:
 
 tree-sitter-go v0.25.0, Copyright (c) 2014 Max Brunsfeld
 tree-sitter-python v0.25.0, Copyright (c) 2016 Max Brunsfeld
-tree-sitter-javascript v0.23.1, Copyright (c) 2014 Max Brunsfeld
+tree-sitter-javascript v0.25.0, Copyright (c) 2014 Max Brunsfeld
 tree-sitter-typescript commit 75b3874edb2dc714fb1fd77a32013d0f8699989f,
 Copyright (c) 2017 Max Brunsfeld
 

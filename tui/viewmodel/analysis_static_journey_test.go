@@ -131,8 +131,17 @@ func TestConnectedAnalysisStaticOnlyKeepsEditingAndRejectsSessionProbe(t *testin
 	// Open Problems through the footer control, as the user does.
 	_, cmd = one.app.Update(shellfooter.ActionMsg{Action: "problems"})
 	runAppCommand(t, one.app, cmd)
-	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Language servers do not run") || !strings.Contains(paint, "Trust folder") {
-		t.Fatalf("rendered static state hides current reason or human repair:\n%s", paint)
+	// The pane offers the repair; the bottom-left footer names the state in
+	// two words, and its menu keeps the full reason.
+	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Trust folder") || strings.Contains(paint, "Language servers do not run") {
+		t.Fatalf("rendered static state hides the repair or writes the reason into the pane:\n%s", paint)
+	}
+	if status := one.app.problemFooterStatus(); status.Text != "Restricted mode" || !status.Attention || status.Action != "language:trust" {
+		t.Fatalf("footer status = %+v", status)
+	}
+	menu := one.app.problemChecksMenu()
+	if menu == nil || len(menu.Sections) == 0 || len(menu.Sections[0].Items) == 0 || menu.Sections[0].Items[0].Label != "Language servers do not run in restricted mode." {
+		t.Fatalf("footer menu lost the reason: %+v", menu)
 	}
 	one.app.hideWorkspacePanel()
 	one.app.switchToAgentView(id)

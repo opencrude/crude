@@ -112,7 +112,7 @@ func TestLSPChangedDiagnosticsClearAndStop(t *testing.T) {
 	if m.ProjectInsights().Errors != 1 {
 		t.Fatal("diagnostic absent from projection")
 	}
-	assertLSPBroadcast(t, m, func() { m.InvalidateFile(snapshot.Path) })
+	assertLSPBroadcast(t, m, func() { m.StopServer(m.ServerHealthSnapshots()[0].ID) })
 	if batch, ok := m.FileDiagnostics(snapshot.Path); !ok || batch.State != insight.Stale || m.ProjectInsights().Errors != 0 {
 		t.Fatal("diagnostic retirement lost provenance or retained current counts")
 	}
@@ -183,7 +183,7 @@ func (idleSymbolsClient) RequestDocumentSymbols(context.Context, string) []insig
 	return []insight.LSPSymbol{{Name: "visibleSymbol"}}
 }
 
-func TestLSPChangedSymbolsAndInvalidation(t *testing.T) {
+func TestLSPChangedSymbols(t *testing.T) {
 	m := New(nil)
 	defer m.Close()
 	trustAnalysis(t, m, t.TempDir())
@@ -197,9 +197,5 @@ func TestLSPChangedSymbolsAndInvalidation(t *testing.T) {
 	assertLSPBroadcast(t, m, func() { m.RequestDocumentSymbols(t.Context(), path) })
 	if m.ProjectInsights().SymbolsCount != 1 || m.DocumentSymbols(path)[0].Name != "visibleSymbol" {
 		t.Fatal("symbol result not retained")
-	}
-	assertLSPBroadcast(t, m, func() { m.InvalidateFile(path) })
-	if m.ProjectInsights().SymbolsCount != 0 {
-		t.Fatal("invalidated symbols remained visible")
 	}
 }

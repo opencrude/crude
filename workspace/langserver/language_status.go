@@ -21,7 +21,7 @@ func (m *Manager) recomputeLanguageStatusLocked() {
 		if m.settings.MaxServers == 1 {
 			servers = "language server"
 		}
-		s = insight.LanguageServiceStatus{State: insight.LanguageStarting, Label: "Waiting to start", Message: fmt.Sprintf("The language server is waiting to start. This workspace reached its limit of %d %s. Stop an unused server or raise Server limit in Code Intelligence settings.", m.settings.MaxServers, servers), Action: insight.LanguageActionOpenSettings, ActionLabel: "Open settings"}
+		s = insight.LanguageServiceStatus{State: insight.LanguageWaiting, Label: "Waiting to start", Message: fmt.Sprintf("The language server is waiting to start. This workspace reached its limit of %d %s. Stop an unused server or raise Server limit in Code Intelligence settings.", m.settings.MaxServers, servers), Action: insight.LanguageActionOpenSettings, ActionLabel: "Open settings"}
 		if !m.workspaceAtServerLimitLocked() || m.settings.MaxServers >= setting.MaxLanguageServers {
 			s.Message = "The language server is waiting to start. Crude reached its language-server limit across workspaces. Stop unused language servers in a workspace to free capacity."
 			s.Action, s.ActionLabel = "", ""

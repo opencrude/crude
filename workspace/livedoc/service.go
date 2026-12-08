@@ -809,7 +809,7 @@ func (s *Service) Close() {
 			s.saves.Cancel(id)
 		}
 		if s.lsp != nil && d.lspOpen {
-			s.lsp.CloseFile(context.Background(), d.snapshot.Path)
+			s.lsp.CloseFile(context.Background(), d.snapshot.Path, false)
 		}
 	}
 	s.mu.Unlock()
@@ -919,7 +919,7 @@ func (s *Service) closeLanguageView(d *liveDocument) {
 	}
 	s.ownerMu.Unlock()
 	if d.lspOpen && s.lsp != nil && !s.languageViewNeeded(d) {
-		s.lsp.CloseFile(context.Background(), d.snapshot.Path)
+		s.lsp.CloseFile(context.Background(), d.snapshot.Path, d.snapshot.DiskExists && !d.snapshot.Dirty)
 		d.lspOpen = false
 	}
 	s.Insight.observeLocked(d)

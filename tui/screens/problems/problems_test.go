@@ -11,6 +11,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/insight"
 )
 
 func TestProblemPreviewExpandsInPlaceAndKeepsFullCopy(t *testing.T) {
@@ -143,20 +144,19 @@ func TestProblemsAreGroupedAndOrdered(t *testing.T) {
 	}
 }
 
-// The header shows counts and the language status with its next step, and no
-// zero counters.
-func TestHeaderShowsCountsAndLanguageStatus(t *testing.T) {
+// Only findings and controls belong in the header.
+func TestHeaderShowsCountsAndControlsWithoutStatus(t *testing.T) {
 	screen, host := mount(t, 140, 8, fixture())
 	screen.SetDockHeaderInset(10)
 	host.MarkLayout()
 	header := paint(host, 140, 8)[0]
-	for _, text := range []string{"✕ 3 errors", "⚠ 2 warnings", "2 language servers running", "Language settings"} {
+	for _, text := range []string{"✕ 3 errors", "⚠ 2 warnings", "Language settings"} {
 		if !strings.Contains(header, text) {
 			t.Fatalf("header %q lacks %q", header, text)
 		}
 	}
-	if strings.Contains(header, "information") || strings.Contains(header, "0 ") {
-		t.Fatalf("header shows a zero counter: %q", header)
+	if strings.Contains(header, "information") || strings.Contains(header, "0 ") || strings.Contains(header, "language servers running") {
+		t.Fatalf("header shows status or zero counters: %q", header)
 	}
 	if len([]rune(header)) > 140-10 {
 		t.Fatalf("header runs under the dock buttons: %q", header)
@@ -210,16 +210,15 @@ func TestProblemsStatusActionsShareHoverAndKeyboard(t *testing.T) {
 	}
 }
 
-// Refresh sits before the status action in the header and on the narrow
-// status row, and each link sends its own action.
-func TestRefreshLinkRestartsLanguageServers(t *testing.T) {
+// Refresh stays in the header at both sizes and sends its own action.
+func TestRefreshLinkAsksForFreshResults(t *testing.T) {
 	model := fixture()
 	model.Refresh = true
 	screen, host := mount(t, 160, 8, model)
 	screen.SetDockHeaderInset(10)
 	host.MarkLayout()
 	header := paint(host, 160, 8)[0]
-	if !strings.Contains(header, "2 language servers running · Refresh · Language settings") {
+	if !strings.Contains(header, "Refresh") || !strings.Contains(header, "Language settings") || strings.Contains(header, "servers running") {
 		t.Fatalf("header = %q", header)
 	}
 	for _, tc := range []struct {
@@ -239,8 +238,8 @@ func TestRefreshLinkRestartsLanguageServers(t *testing.T) {
 	narrow.SetDockHeaderInset(10)
 	narrowHost.MarkLayout()
 	lines := paint(narrowHost, 81, 12)
-	if !strings.Contains(lines[listTop], "· Refresh · Language settings") || strings.Contains(lines[0], "Refresh") {
-		t.Fatalf("narrow status row = %q, header = %q", lines[listTop], lines[0])
+	if !strings.Contains(lines[0], "Refresh") || !strings.Contains(lines[listTop], "main.go") {
+		t.Fatalf("first list row = %q, header = %q", lines[listTop], lines[0])
 	}
 	result := narrowHost.Handle(tea.MouseClickMsg{X: narrow.refresh.Bounds().X + 1, Y: narrow.refresh.Bounds().Y, Button: tea.MouseLeft})
 	if result.Cmd == nil {
@@ -369,37 +368,21 @@ func TestRefreshKeepsSelection(t *testing.T) {
 	}
 }
 
-// When the status does not fit beside the filter and counts, it takes its own
-// row above the problems in full and is never cut short.
-func TestNarrowStatusTakesItsOwnRow(t *testing.T) {
+func TestNarrowProblemsKeepsFirstFileAndTrustAction(t *testing.T) {
 	model := fixture()
 	model.Status = Status{Text: "Language servers do not run in restricted mode.", Attention: true, Action: "language:trust", ActionLabel: "Trust folder"}
 	screen, host := mount(t, 81, 12, model)
 	screen.SetDockHeaderInset(10)
 	host.MarkLayout()
 	lines := paint(host, 81, 12)
-	if strings.Contains(lines[0], "Language servers") {
-		t.Fatalf("a status that does not fit stayed in the header: %q", lines[0])
-	}
-	if !strings.Contains(lines[listTop], "Language servers do not run in restricted mode. · Trust folder") {
-		t.Fatalf("status row = %q", lines[listTop])
-	}
-	if !strings.Contains(lines[listTop+1], "main.go") {
-		t.Fatalf("problems do not start below the status row:\n%s", strings.Join(lines, "\n"))
+	if strings.Contains(strings.Join(lines, "\n"), "Language servers do not run") ||
+		!strings.Contains(lines[0], "Trust folder") || !strings.Contains(lines[listTop], "main.go") {
+		t.Fatal(strings.Join(lines, "\n"))
 	}
 	link := screen.link.Bounds()
 	result := host.Handle(tea.MouseClickMsg{X: link.X + 1, Y: link.Y, Button: tea.MouseLeft})
-	if result.Cmd == nil {
-		t.Fatal("the status action on its own row is not clickable")
-	}
-	if msg, ok := result.Cmd().(ActionMsg); !ok || msg.Action != "language:trust" {
-		t.Fatalf("status action sent %#v", msg)
-	}
-	// A click on the first problem row still selects that problem.
-	host.Handle(tea.MouseClickMsg{X: 10, Y: listTop + 2, Button: tea.MouseLeft})
-	host.Handle(tea.MouseReleaseMsg{X: 10, Y: listTop + 2, Button: tea.MouseLeft})
-	if p, ok := screen.Selected(); !ok || p.Message != "expected declaration" {
-		t.Fatalf("click under the status row selected %+v", p)
+	if result.Cmd == nil || result.Cmd().(ActionMsg).Action != "language:trust" {
+		t.Fatal("Trust folder does not work in the header")
 	}
 }
 
@@ -428,26 +411,174 @@ func TestProblemDoubleClickRequiresSameCurrentRow(t *testing.T) {
 	}
 }
 
-func TestAnalysisCountersPageWithoutDisplacingActions(t *testing.T) {
+// A clean replacement can arrive between real pointer events. Do not
+// activate a row that was removed, or index an empty result list.
+func TestProblemReleaseAfterCleanReportDoesNotActivate(t *testing.T) {
+	model := Model{Checked: true, Problems: []Problem{{Path: "/w/file.go", Line: 1, Col: 1, Message: "first"}}}
+	screen, host := mount(t, 120, 14, model)
+	host.Handle(tea.MouseClickMsg{X: 10, Y: listTop + 1, Button: tea.MouseLeft})
+	if !screen.list.pressing {
+		t.Fatal("fixture did not press a problem")
+	}
+	model.Problems = nil
+	screen.SetModel(model)
+	if result := host.Handle(tea.MouseReleaseMsg{X: 10, Y: listTop + 1, Button: tea.MouseLeft}); result.Cmd != nil {
+		t.Fatal("release on a removed row dispatched an action")
+	}
+	if screen.list.pressing || len(screen.rows) != 0 {
+		t.Fatal("the cleared report left a live gesture or row")
+	}
+}
+
+func TestProblemRowsDoNotMoveWhenCheckStatusChanges(t *testing.T) {
 	model := fixture()
 	model.Refresh = true
-	model.Status = Status{Text: "Analyzing project:", Action: "language:settings", ActionLabel: "Language settings", Progress: []string{"marksman 5/15", "another 1/20", "checker 0/9"}}
-	s, h := mount(t, 160, 18, model)
-	wide := strings.Join(paint(h, 160, 18), "\n")
-	if !strings.Contains(wide, "Analyzing project: marksman 5/15 · another 1/20 · checker 0/9") {
-		t.Fatal(wide)
+	screen, host := mount(t, 40, 12, model)
+	before := strings.Join(paint(host, 40, 12), "\n")
+	model.Status.Text = "Restricted mode"
+	model.Status.Progress = []string{"typescript-language-server 7/24", "gopls 2/8"}
+	firstGroup := &screen.groups[0]
+	screen.SetCheckStatus(model.Status, model.Checked, model.Incomplete, model.Refresh)
+	if &screen.groups[0] != firstGroup {
+		t.Fatal("a status update rebuilt the finding rows")
 	}
-	h.Resize(64, 14)
-	narrow := strings.Join(paint(h, 64, 14), "\n")
-	if !strings.Contains(narrow, "marksman 5/15") || !strings.Contains(narrow, "more · Refresh · Language settings") {
-		t.Fatal(narrow)
+	host.MarkLayout()
+	if after := strings.Join(paint(host, 40, 12), "\n"); after != before {
+		t.Fatalf("check status changed the Problems body:\nbefore: %s\nafter: %s", before, after)
 	}
-	h.Handle(tea.MouseClickMsg{X: s.more.Bounds().X + 1, Y: s.more.Bounds().Y, Button: tea.MouseLeft})
-	next := strings.Join(paint(h, 64, 14), "\n")
-	if next == narrow || !strings.Contains(next, "another 1/20") {
-		t.Fatal(next)
+}
+
+// An out-of-date result is listed, but it does not count as an error: the
+// header names it apart. Freshness does not move a file in the list: it
+// changes while servers work, and a file that jumped to the end and back
+// made the list twitch (audit, 70-file branch switch).
+func TestOutOfDateProblemsAreListedApartAndNotCounted(t *testing.T) {
+	model := Model{Checked: true, Problems: []Problem{
+		{Path: "/w/old.go", Line: 1, Col: 1, Severity: Error, Message: "fixed long ago", Freshness: insight.FreshOutOfDate, Note: "Out of date"},
+		{Path: "/w/old.go", Line: 2, Col: 1, Severity: Error, Message: "also fixed", Freshness: insight.FreshOutOfDate, Note: "Out of date"},
+		{Path: "/w/new.go", Line: 3, Col: 1, Severity: Warning, Message: "current warning", Freshness: insight.FreshCurrent},
+		{Path: "/w/edit.go", Line: 4, Col: 1, Severity: Error, Message: "being checked", Freshness: insight.FreshRechecking, Note: "Rechecking"},
+	}}
+	screen, host := mount(t, 140, 12, model)
+	lines := paint(host, 140, 12)
+	header := lines[0]
+	for _, text := range []string{"⚠ 1 warning", "2 files awaiting reports"} {
+		if !strings.Contains(header, text) {
+			t.Fatalf("header %q lacks %q", header, text)
+		}
 	}
-	if r := h.Handle(tea.MouseClickMsg{X: s.refresh.Bounds().X + 1, Y: s.refresh.Bounds().Y, Button: tea.MouseLeft}); r.Cmd == nil || r.Cmd().(ActionMsg).Action != RefreshAction {
-		t.Fatal("paging stole the refresh action")
+	if strings.Contains(header, "✕") {
+		t.Fatalf("out-of-date problems were counted as errors: %q", header)
+	}
+	order := []string{"edit.go", "old.go", "new.go", "current warning"}
+	for i, text := range order {
+		if !strings.Contains(lines[listTop+i], text) {
+			t.Fatalf("row %d = %q, want %q\n%s", i, lines[listTop+i], text, strings.Join(lines, "\n"))
+		}
+	}
+	if !strings.Contains(lines[listTop], "Rechecking") {
+		t.Fatalf("a rechecking problem does not say so: %q", lines[listTop])
+	}
+	if strings.Contains(strings.Join(lines, "\n"), "fixed long ago") || strings.Contains(screen.AllText(), "fixed long ago") {
+		t.Fatal("an obsolete message was painted or copied")
+	}
+}
+
+// Only out-of-date problems left: the header still says what they are.
+func TestOnlyOutOfDateProblemsDoNotReadAsClean(t *testing.T) {
+	_, host := mount(t, 120, 8, Model{Checked: true, Problems: []Problem{
+		{Path: "/w/old.go", Line: 1, Col: 1, Severity: Error, Message: "fixed long ago", Freshness: insight.FreshOutOfDate, Note: "Out of date"},
+	}})
+	header := paint(host, 120, 8)[0]
+	if !strings.Contains(header, "1 file awaiting reports") || strings.Contains(header, "No problems") || strings.Contains(header, "error") {
+		t.Fatalf("header = %q", header)
+	}
+}
+
+// A header the server cannot find in an untouched file is setup: listed
+// after the code's problems with a Setup tag, not counted as an error, and
+// still openable.
+func TestSetupProblemsAreListedApartAndNotCounted(t *testing.T) {
+	model := Model{Checked: true, Problems: []Problem{
+		{Path: "/w/codec_impl.c", Line: 1, Col: 10, Severity: Error, Message: "'codec.h' file not found", Source: "clang", Freshness: insight.FreshCurrent, Setup: true},
+		{Path: "/w/main.go", Line: 3, Col: 1, Severity: Error, Message: "undefined: x", Source: "compiler", Freshness: insight.FreshCurrent},
+	}}
+	screen, host := mount(t, 140, 12, model)
+	lines := paint(host, 140, 12)
+	header := lines[0]
+	if !strings.Contains(header, "✕ 1 error") || !strings.Contains(header, "1 setup") || strings.Contains(header, "2 errors") {
+		t.Fatalf("header = %q", header)
+	}
+	if !strings.Contains(lines[listTop], "main.go") || !strings.Contains(lines[listTop+2], "codec_impl.c") {
+		t.Fatalf("setup problems are not listed after the code's:\n%s", strings.Join(lines, "\n"))
+	}
+	if !strings.Contains(lines[listTop+3], "Setup") {
+		t.Fatalf("a setup problem does not say so: %q", lines[listTop+3])
+	}
+	screen.list.cursor, screen.list.anchor = 3, 3
+	if screen.OpenSelected() == nil {
+		t.Fatal("a setup problem cannot be opened")
+	}
+}
+
+// At an 80-column shell the dock can be 40 columns wide beside the tree.
+// A long server status must not crowd the warning count out of the header.
+func TestNarrowProblemHeaderKeepsWarningCount(t *testing.T) {
+	model := Model{Checked: true, Refresh: true, Problems: []Problem{{Path: "/w/main.go", Severity: Warning, Message: "printf warning"}},
+		Status: Status{Text: "Project checks:", Servers: "1 server running, 1 stopped with an error", Progress: []string{"another server: Could not start"}}}
+	_, host := mount(t, 40, 12, model)
+	if got := paint(host, 40, 12)[0]; !strings.Contains(got, "⚠ 1") {
+		t.Fatalf("warning count disappeared: %q", got)
+	}
+}
+
+func TestUnverifiedProblemsStayVisibleWithoutConfirmedCount(t *testing.T) {
+	screen, host := mount(t, 40, 12, Model{Checked: true, Problems: []Problem{{Path: "/w/main.ts", Severity: Error,
+		Message: "possibly an error", Freshness: insight.FreshUnverified, Note: "Not confirmed"}}})
+	lines := paint(host, 40, 12)
+	if !strings.Contains(lines[0], "1 not confirmed") || strings.Contains(lines[0], "✕") ||
+		!strings.Contains(strings.Join(lines, "\n"), "possibly an error") || screen.OpenSelected() != nil {
+		t.Fatalf("unverified finding was hidden or treated as confirmed:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// A file whose problems wait for a new answer is grey: its name, its icon
+// and its severity glyph. Old errors must not look like current ones while
+// a server checks them again.
+func TestWaitingFileRowIsGrey(t *testing.T) {
+	model := Model{Checked: true, Problems: []Problem{
+		{Path: "/w/stale.go", Line: 1, Col: 1, Severity: Error, Message: "old", Freshness: insight.FreshRechecking, Note: "Rechecking"},
+		{Path: "/w/live.go", Line: 2, Col: 1, Severity: Error, Message: "current", Freshness: insight.FreshCurrent},
+	}}
+	screen, host := mount(t, 100, 10, model)
+	buf := surface.NewCellBuffer(100, 10)
+	host.Layout()
+	host.Paint(buf)
+	muted, fg := screen.tokens.Color(ui.ColorMuted), screen.tokens.Color(ui.ColorFg)
+	found := map[string]bool{}
+	for y := range 10 {
+		var line strings.Builder
+		for x := range 100 {
+			line.WriteRune(buf.Get(x, y).Char)
+		}
+		text := line.String()
+		for _, name := range []string{"stale.go", "live.go"} {
+			x := strings.Index(text, name)
+			if x < 0 || strings.Contains(text, "stale.go") && name == "live.go" {
+				continue
+			}
+			x = len([]rune(text[:x]))
+			found[name] = true
+			ink := buf.Get(x, y).FG
+			if name == "stale.go" && ink != muted {
+				t.Fatalf("a rechecking file name is not grey: %q", text)
+			}
+			if name == "live.go" && ink != fg {
+				t.Fatalf("a current file name lost its color: %q", text)
+			}
+		}
+	}
+	if !found["stale.go"] || !found["live.go"] {
+		t.Fatalf("rows missing: %v", found)
 	}
 }
