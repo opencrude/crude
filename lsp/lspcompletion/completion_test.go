@@ -3,6 +3,7 @@ package lspcompletion
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -123,12 +124,43 @@ func TestCompletionOriginalJSONRefusesLossAndUnsupportedListDefaults(t *testing.
 			t.Fatalf("malformed or unsupported evidence admitted: %.100q %v", raw, err)
 		}
 	}
-	array := "[" + strings.Repeat(`{"label":"safe"},`, MaxItems) + `{"label":"excess"}]`
-	if _, err := Parse([]byte(array)); !errors.Is(err, ErrInvalid) {
-		t.Fatal("accepted overbound completion list", err)
-	}
 	if _, err := Parse(bytes.Repeat([]byte(" "), MaxRawBytes+1)); !errors.Is(err, ErrInvalid) {
 		t.Fatal("accepted overbound original response", err)
+	}
+}
+
+// gopls answers an empty prefix in a large package with about 300 rows. The
+// whole list used to be refused, so the user saw "Could not get completions."
+func TestOverboundCompletionListKeepsTheBestRowsAndAsksAgain(t *testing.T) {
+	var rows []string
+	total := MaxItems + 46
+	for i := range total {
+		// Server order is not rank order: the best rows sit at the end.
+		rank := total - 1 - i
+		rows = append(rows, fmt.Sprintf(`{"label":"row%d","sortText":"%05d"}`, i, rank))
+	}
+	rows = append(rows, `{"label":"labelOnly"}`)
+	for _, raw := range []string{
+		"[" + strings.Join(rows, ",") + "]",
+		`{"isIncomplete":false,"items":[` + strings.Join(rows, ",") + "]}",
+	} {
+		got, err := Parse([]byte(raw))
+		if err != nil {
+			t.Fatal("overbound completion list was refused:", err)
+		}
+		if len(got.Items) != MaxItems || !got.Incomplete {
+			t.Fatalf("got %d rows, incomplete=%v; want the %d best rows and an incomplete list", len(got.Items), got.Incomplete, MaxItems)
+		}
+		for i, item := range got.Items {
+			// Rows keep server order; only the worst-ranked rows are dropped.
+			if want := fmt.Sprintf("row%d", total-MaxItems+i); item.Label != want {
+				t.Fatalf("row %d = %q, want %q", i, item.Label, want)
+			}
+		}
+	}
+	bad := "[" + strings.Repeat(`{"label":"safe"},`, MaxItems) + `{"label":"x","sortText":1}]`
+	if _, err := Parse([]byte(bad)); !errors.Is(err, ErrInvalid) {
+		t.Fatal("overbound list with a malformed sortText was accepted", err)
 	}
 }
 
