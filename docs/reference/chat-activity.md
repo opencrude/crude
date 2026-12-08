@@ -957,15 +957,17 @@ existing aggregate totals.
   runs on (`setting.AccountName`, read without copying credentials, so a
   removed account says so), model, `↑` latest reported input tokens
   over that request's runtime context capacity/occupancy, `↓` cumulative agent
-  output, and cost. The header shows short figures only, never word labels:
+  output, cost, and `Cache` hit rate for the latest normal request. The header
+  shows short figures:
   when some requests have no price it shows the subtotal as `≥$12.34`, and
   when no amount is available it shows `$?`, not zero. Collapsed Workspace
   Tabs rows and the Overview tile use the same marks; agent details and the
-  Overview tile say in words what they mean. The latest normal request's
-  cache-hit rate is the **Last request cache** agent detail in Workspace Tabs,
-  not a header figure. Switching models does not hide amounts already
-  recorded. The header keeps cost ahead of output when space is short. It never
-  changes `↑` into upload bytes or adds lifecycle/status text. Session uptime
+  Overview tile say in words what they mean. `Cache 0.0%` is a reported miss;
+  `Cache ?` means no rate was reported. Select the cache figure to open the
+  agent's **Last request cache** detail in Workspace Tabs. Switching models
+  does not hide amounts already recorded. The header keeps cost and cache
+  ahead of output when space is short. It never changes `↑` into upload bytes
+  or adds lifecycle/status text. Session uptime
   is not a header fact: it belongs to the Workspace panel, because it is rarely
   read and costs room that navigation and identity need. Request age,
   serialized payload and lifecycle belong in agent/tab details and Activity;

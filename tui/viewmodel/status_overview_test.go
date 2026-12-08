@@ -13,9 +13,7 @@ import (
 	"crude/types/statuscenter"
 )
 
-// The header has no cache label. The latest request's cache result is an
-// agent detail, and a miss stays different from a missing report.
-func TestConnectedCacheUsageDistinguishesMissFromNoReport(t *testing.T) {
+func TestConnectedCacheHeaderAndUsageDistinguishMissFromNoReport(t *testing.T) {
 	server := simulatedChat(t,
 		providersim.Text("Cache check 1").WithUsage(providersim.Usage{Input: 4096, Output: 1, Cached: 4000, CacheWrite: 50}),
 		providersim.Text("Cache check 2").WithUsage(providersim.Usage{Input: 1024, Output: 1}),
@@ -41,7 +39,7 @@ func TestConnectedCacheUsageDistinguishesMissFromNoReport(t *testing.T) {
 	assertHeader := func(app *App, want string, absent ...string) {
 		t.Helper()
 		app.paintShellFrame()
-		header := rowText(app, 0)
+		header := rowText(app, app.frameTopRow())
 		if !strings.Contains(header, want) {
 			t.Fatalf("header = %q; want %q", header, want)
 		}
@@ -67,42 +65,55 @@ func TestConnectedCacheUsageDistinguishesMissFromNoReport(t *testing.T) {
 		t.Fatal("agent usage is absent")
 	}
 
+	assertHeader(app, "Crude", "Cache ")
 	submit(1)
-	assertHeader(app, "↑", "cache")
+	for _, width := range []int{160, 80} {
+		app.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		assertHeader(app, "Cache 97.7%")
+	}
 	assertDetail(app, "Last request cache", "97.7%")
 	submit(2)
-	assertHeader(app, "↑", "cache", "78.1%")
+	assertHeader(app, "Cache 0.0%", "97.7%", "78.1%")
 	assertDetail(app, "Last request cache", "0.0%")
 	assertDetail(app, "Not from cache", "1.1k")
 	assertDetail(app, "Cache read", "4.0k")
 	assertDetail(app, "Cache write", "Not reported")
 	submit(3)
-	assertHeader(app, "↑", "cache", "not available", "65.1%")
+	assertHeader(app, "Cache ?", "0.0%", "65.1%")
 	assertDetail(app, "Last request cache", "Not reported")
 	assertDetail(app, "Cache read", "Not reported")
 	assertDetail(app, "Not from cache", "Not reported")
 
 	// A second shell receives the retained usage from the core, not the first
-	// shell's stopped stream or private UI state. Open the actual disclosure.
+	// shell's stopped stream or private UI state. Open details from the header.
 	viewer := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell, viewer}, func() bool {
 		return viewer.app.AgentView.ActiveID() == id
 	})
-	assertHeader(viewer.app, "↑", "cache", "not available")
+	assertHeader(viewer.app, "Cache ?", "0.0%")
 	assertDetail(viewer.app, "Last request cache", "Not reported")
+	viewer.app.Update(tea.WindowSizeMsg{Width: 120, Height: 60})
 	viewer.app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	viewer.app.hub.screen.SetActive(workspacehub.TabTabs)
-	viewer.app.setTermDockHeight(29)
-	viewer.app.paintShellFrame()
-	if !expandHubTabsRow(viewer.app, "agent:"+id) {
-		t.Fatal("the agent usage disclosure did not open")
+	viewer.app.hub.screen.SetActive(workspacehub.TabOverview)
+	viewer.app.setTermDockHeight(43)
+	x, y, ok := findOnScreen(t, viewer.app, "Cache ?")
+	if !ok || y != viewer.app.frameTopRow() {
+		t.Fatal("the cache figure is not on the header")
+	}
+	_, cmd := viewer.app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	runAppCommand(t, viewer.app, cmd)
+	_, cmd = viewer.app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	runAppCommand(t, viewer.app, cmd)
+	if viewer.app.hub.screen.Active() != workspacehub.TabTabs || !viewer.app.hub.tabs.IsExpanded("agent:"+id) {
+		t.Fatal("the cache figure did not open the agent's details in Workspace Tabs")
 	}
 	viewer.app.paintShellFrame()
 	for y := viewer.app.terminals.dockRect.Y; y < viewer.app.height; y++ {
 		row := rowText(viewer.app, y)
-		if strings.Contains(row, "Not from cache") && strings.Contains(row, "Not reported") {
+		// Detail labels are clipped to fit the shared label column.
+		if strings.Contains(row, "Last request") && strings.Contains(row, "Not reported") {
 			return
 		}
 	}
-	t.Fatal("the expanded panel did not paint the unavailable cache count")
+	t.Fatal("the expanded agent details did not paint the unavailable cache rate")
 }
