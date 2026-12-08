@@ -147,7 +147,7 @@ func (m *Manager) reconcileFiles(ctx context.Context) {
 		for _, c := range changes {
 			files = append(files, lspclient.WatchedFile{Path: c.path, Type: c.kind})
 		}
-		m.notifyWatchedFiles(ctx, files, false, false)
+		m.notifyWatchedFiles(ctx, files, watchDelivery{reconciled: true})
 		m.mu.Lock()
 		if !m.reconcileAgain || m.closed || ctx.Err() != nil {
 			m.mu.Unlock()
