@@ -12,11 +12,13 @@ passing.
 Command-only CI (`.github/workflows/tui.yml`, reusable
 `.github/workflows/verify.yml`) runs
 Linux workflow/installer checks, full-repo lint, design/docs/performance gates,
-build, full tests and full race tests. A native Windows job builds/tests with
-cgo and exercises both PowerShell 5.1 and 7 installers. Release jobs reuse these
-checks; see [releases](releases.md). Native CI configuration is not proof that the
-corresponding run has passed. These verification and release workflows require
-explicit dispatch. The local pre-push hook runs `make workflow-check` to reject
+build and full tests. A separate Linux job runs the full race suite at the same
+time, and another runs the bounded native fuzz campaigns. A native Windows job
+builds/tests with cgo and exercises both PowerShell 5.1 and 7 installers.
+Release jobs reuse these checks; see [releases](releases.md). Native CI
+configuration is not proof that the corresponding run has passed. These
+verification and release workflows require explicit dispatch. The local
+pre-push hook runs `make workflow-check` to reject
 invalid Actions YAML and schema before a push. Conventions runs the same pinned
 checker on pushes and pull requests. It also runs
 `make test-ui-state` in the same job as the design audit, layout and

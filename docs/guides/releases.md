@@ -422,8 +422,9 @@ gh workflow run pages.yml -R opencrude/opencrude.github.io
 
 When deliberately dispatched, `.github/workflows/tui.yml` calls
 `.github/workflows/verify.yml`.
-Linux runs full-repo lint, design/docs/performance gates, build, full tests and
-full race tests. Windows builds/tests with native cgo and runs installer
+Linux runs full-repo lint, design/docs/performance gates, build and full tests.
+Separate Linux jobs run the full race suite and the native fuzz campaigns at the
+same time. Windows builds/tests with native cgo and runs installer
 fixtures on both Windows PowerShell 5.1 and PowerShell 7.
 Actions are pinned by SHA; Zig downloads have pinned SHA-256 checksums. No
 pull_request_target or inherited secrets.
