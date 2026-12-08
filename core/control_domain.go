@@ -9,9 +9,11 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
+	"crude/internal/terminalvt"
 	"crude/types/control"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/terminalruntime"
 )
 
 // prepareControlDomain is called on the actor AFTER the gateway has resolved
@@ -178,9 +180,13 @@ func wrapControlOperation(in control.Request, run func(context.Context) coreprot
 			}
 		})
 		// The semantic control output is the typed result as a JSON document.
+		value := receipt.Value
+		if rows, ok := resultValue[terminalruntime.Projection](receipt); ok && in.CommandID == "terminal.rows" {
+			value = controlTerminalText(rows)
+		}
 		var output json.RawMessage
-		if receipt.Value != nil {
-			output, _ = json.Marshal(receipt.Value)
+		if value != nil {
+			output, _ = json.Marshal(value)
 		}
 		out := control.Result{RequestID: in.ID, OperationID: in.ID, State: control.Committed, Output: output}
 		if in.Target.ResourceID != "" {
@@ -229,4 +235,32 @@ func wrapControlOperation(in control.Request, run func(context.Context) coreprot
 		}
 	}
 	return work, publish, true
+}
+
+// terminalText is the terminal.rows control result: plain text lines instead
+// of styled cells, so one bounded call reads a whole screen. Shells keep the
+// cell projection through the terminal RPC.
+type terminalText struct {
+	Info                                 terminalruntime.Info
+	Start, Total, Cols, Rows             int
+	Lines                                []string
+	WrappedLines                         []int `json:",omitempty"`
+	Cursor                               terminalvt.Cursor
+	AltScreen, BracketedPaste            bool
+	HistoryEpoch, HistoryBase, ReadOrder uint64
+	Generation                           uint64
+	Error                                string `json:",omitempty"`
+}
+
+func controlTerminalText(p terminalruntime.Projection) terminalText {
+	g := p.Grid
+	out := terminalText{Info: p.Info, Start: g.Start, Total: g.Total, Cols: g.Cols, Rows: g.GridRows, Lines: g.Lines(),
+		Cursor: g.Cursor, AltScreen: g.Modes.AltScreen, BracketedPaste: g.Modes.BracketedPaste,
+		HistoryEpoch: g.HistoryEpoch, HistoryBase: g.HistoryBase, ReadOrder: g.ReadSequence, Generation: p.Generation, Error: p.Error}
+	for i, wrapped := range g.Wrapped {
+		if wrapped {
+			out.WrappedLines = append(out.WrappedLines, i)
+		}
+	}
+	return out
 }

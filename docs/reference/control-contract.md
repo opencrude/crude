@@ -240,6 +240,16 @@ its exact originating shell detaches. Such partial/uncertain evidence is not a
 successful visible mount. `applied` acknowledges the shell owner, not proof that
 physical terminal pixels were displayed.
 
+Agents read and type through the same terminal owner that windows use.
+`terminal.rows` returns plain text lines with the cursor, screen mode and history
+position, not styled cells; start -1 reads the live screen. `terminal.control`
+returns the input lease and fails while a window or agent holds it unless
+`take_over` is set; the previous holder's next input then fails.
+`terminal.input` kind `text` types bytes as keystrokes (`\r` presses Enter),
+`paste` uses the terminal's paste mode, and an unknown kind names the valid ones.
+Waiting for output and reading output by sequence or time are open work in the
+[terminal control issue](../issues/2026-12-08-agent-terminal-control.md).
+
 `terminal.open` additionally waits off Update for the created resource's
 post-request inventory publication before acquiring control and mounting it.
 Immediate `terminal.show`, picker and placement reads cannot outrun that
