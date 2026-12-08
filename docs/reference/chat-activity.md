@@ -74,12 +74,13 @@ never takes the thinking rail and keeps the blank lines between paragraphs.
 | Separate rows (expanded by default) | `apply_patch`, `edit_file`, `write_file`, `update_plan`, `get_plan` |
 | Separate rows (answers always shown; long text bounded until expanded) | answered `question` |
 | Separate rows (message open, details closed) | `agent_send`, `agent_respond`, `publish_report` |
-| Separate rows (settled results closed) | `delete_file`, `move_file`, `copy_file`, `agent_start`, `agent_control`, `kill_async_command`, `remember`, `update_memory`, `forget_memory`, cancelled or failed `question`, `reply` |
+| Separate rows (settled results closed) | `delete_file`, `move_file`, `copy_file`, `agent_start`, `agent_control`, `kill_async_command`, `remember`, `update_memory`, `forget_memory`, cancelled or failed `question` |
 
-A progress `reply` appears in the transcript as soon as its result and the
-results before it in the provider batch are accepted. A later tool can keep
-running or wait for input without hiding that reply. The joined result batch
-still reaches the next provider request in its original order.
+Progress is assistant text streamed in the same response as the tool calls it
+introduces. It appears before those calls start, so a later tool can keep
+running or wait for input without hiding it. Sessions recorded with the retired
+`reply` tool reopen each successful reply result as assistant text with the
+identity `reply:<internal-call-id>`; a failed call stays a failed tool row.
 
 A `question` is never an activity-tree leaf, live or hydrated, in the main
 transcript and in compact agent panes alike. Its answered row always shows the
@@ -1287,10 +1288,7 @@ Live correlation and checkpoint metadata use that same internal call identity,
 not the provider's call ID. A provider can reuse its ID on a retry: both rows,
 their original operands, durations and permission decisions must remain intact.
 The projector does not infer completion from spinner frames or wall-clock order.
-A `reply` becomes an assistant progress message, not a second tool row, when its
-result is delivered. Recovery projects that same result with the same
-`reply:<internal-call-id>` identity. Parallel results keep provider call order on
-both paths. Persist the child agent ID and result identity, including synchronous
+Parallel results keep provider call order on live and recovered paths. Persist the child agent ID and result identity, including synchronous
 waits, so recovered parent rows link to the same child review pane as live ones.
 The child pane owns its display name and outcome. Missing facts produce an honest
 standalone row, never guessed identity or success.

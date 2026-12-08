@@ -81,22 +81,6 @@ func TestApplyAgentStatusEventLifecycleAndRequestDetails(t *testing.T) {
 	}
 }
 
-func TestProgressReplyKeepsTheRunningSiblingStatus(t *testing.T) {
-	w, node := newAgentStatusEventWorkspace(t)
-	node.State.Running = true
-	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "tool_call", Data: map[string]any{"name": "agent_wait"}})
-	before := requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentTool, "Running agent_wait", false)
-	for _, kind := range []string{"tool_call_streaming", "tool_call", "tool_update", "tool_result"} {
-		w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: kind, Data: map[string]any{
-			"name": "reply", "result": "I will stay here until you need me.",
-		}})
-		got := requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentTool, "Running agent_wait", false)
-		if !reflect.DeepEqual(got, before) {
-			t.Fatalf("%s changed the running sibling's status: %+v", kind, got)
-		}
-	}
-}
-
 func TestBackgroundSummaryStatusSettlesAndRejectsStaleProgress(t *testing.T) {
 	w, node := newAgentStatusEventWorkspace(t)
 	node.State.Running = true

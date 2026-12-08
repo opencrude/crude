@@ -13,7 +13,7 @@ import (
 	"crude/types/conversation"
 )
 
-func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, params map[string]any, emit func(AgentEvent), responses <-chan conversation.BlockResponse, lastReply *string) (tools.ToolResult, error) {
+func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, params map[string]any, emit func(AgentEvent), responses <-chan conversation.BlockResponse) (tools.ToolResult, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -105,7 +105,7 @@ func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, param
 			emit(event)
 		}
 	}
-	results := a.executeToolCalls(ctx, calls, childEmit, responses, lastReply, 0)
+	results := a.executeToolCalls(ctx, calls, childEmit, responses, 0)
 	result := tools.ToolResult{}
 	var uncertain error
 	for range calls {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -34,13 +35,16 @@ import (
 	"crude/workspace"
 )
 
-const liveWaitModel = "deepseek/deepseek-v4.1-flash"
+// liveWaitModel is the model both agents use. CRUDE_WAIT_MODEL selects another
+// model the configured account serves.
+var liveWaitModel = cmp.Or(os.Getenv("CRUDE_WAIT_MODEL"), "deepseek/deepseek-v4.1-flash")
+
 const liveWaitBlocker = "WAIT_BLOCKER_7Q"
 const liveWaitRelease = "WAIT_RELEASE_9R"
 
 // Run explicitly with CRUDE_LIVE_AGENT_WAIT=1 and CRUDE_WAIT_CONFIG=/absolute/path.
 // CRUDE_WAIT_ACCOUNT optionally selects an account, otherwise the configured main
-// account is used. Both agents use liveWaitModel, never a mock provider. This
+// account is used. CRUDE_WAIT_MODEL optionally selects the model. Both agents use liveWaitModel, never a mock provider. This
 // creates its own App/core from the current checkout: it cannot dial a user core.
 //
 // Optional CRUDE_VISUAL_WAIT=1 connects a real tui.Start to that same private
@@ -134,7 +138,7 @@ func TestLiveAgentWaitDirectedEventJourney(t *testing.T) {
 %s
 After agent_start returns, immediately call agent_wait for its exact agent_id AND run_id, timeout_seconds 120, in a separate tool call. Do not send anything to the child beforehand. Its first gate is released only by your wait actually executing.
 When the child's blocker note %s arrives, react promptly with exactly one agent_send kind note to that exact child whose body is "%s: proceed to final report." Do not wait for terminal completion before replying: the child cannot finish until this reply. Other runtime notices may end a wait; do not confuse them with the blocker.
-Then use agent_wait for the exact child/run as needed, without polling. Read the exact published final artifact with artifact_read using the delivered artifact_id and positive exact revision. Report publication is NOT terminal success: separately observe that exact run's succeeded terminal outcome via agent_wait. Finish with WAIT_JOURNEY_OK, the proof token read from the artifact, and explain that the blocker arrived while the child run was nonterminal. Do not start another child or use tools other than agent_start, agent_wait, agent_send, artifact_read, reply.`, liveWaitModel, childInstruction, liveWaitBlocker, liveWaitRelease)
+Then use agent_wait for the exact child/run as needed, without polling. Read the exact published final artifact with artifact_read using the delivered artifact_id and positive exact revision. Report publication is NOT terminal success: separately observe that exact run's succeeded terminal outcome via agent_wait. Finish with WAIT_JOURNEY_OK, the proof token read from the artifact, and explain that the blocker arrived while the child run was nonterminal. Do not start another child or use tools other than agent_start, agent_wait, agent_send, artifact_read.`, liveWaitModel, childInstruction, liveWaitBlocker, liveWaitRelease)
 	submit := func(text string, revision uint64) {
 		t.Helper()
 		var admission coreprotocol.InputResult
@@ -312,7 +316,7 @@ func liveWaitConfig(t *testing.T) FileConfig {
 	main := session.CategoryConfig{
 		Enabled: &on, AccountID: selected, Model: liveWaitModel,
 		ThinkingEffort: "low", Policy: "default", ModelSupportsTools: true,
-		AllowedTools: []string{"agent_start", "agent_wait", "agent_send", "artifact_read", "reply"},
+		AllowedTools: []string{"agent_start", "agent_wait", "agent_send", "artifact_read"},
 	}
 	child := main
 	child.AllowedTools = []string{"execute_command", "read_async_output", "check_async_command", "agent_send", "publish_report", "artifact_read"}

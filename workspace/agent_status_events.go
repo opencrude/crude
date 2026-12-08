@@ -168,11 +168,6 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 	case "stream_token":
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentResponding, "Receiving response"
 	case "tool_call_streaming", "tool_call", "tool_update", "tool_result":
-		// A reply is transcript content, not a tool activity. In a parallel
-		// batch the running sibling still owns the status strip.
-		if agentstate.EventString(evt.Data, "name") == "reply" {
-			return
-		}
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentTool, AgentToolDetail(evt.Data)
 	case "blocking", "confirmation":
 		operation := ""

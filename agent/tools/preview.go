@@ -230,12 +230,6 @@ var previewRegistry = map[string]PreviewSpec{
 			return name
 		},
 	},
-	"reply": {
-		Keys: []string{"content"},
-		Format: func(name string, p map[string]string) string {
-			return name
-		},
-	},
 }
 
 func FormatPreview(toolName string, params map[string]any) string {

@@ -192,18 +192,16 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 	}
 	switch message.Role {
 	case "tool":
-		// A reply is delivered as assistant progress when its tool result
-		// arrives live. Its provider envelope projects to that same message on
-		// recovery, never a second tool row.
-		if meta.ToolName == "reply" {
+		// Sessions recorded before the reply tool was retired hold its calls.
+		// Their results were progress text the user read, so they reopen as
+		// assistant text, never a tool row. Progress is now ordinary text
+		// beside the tool calls; a failed call (such as an unknown tool)
+		// stays an ordinary failed tool row.
+		if meta.ToolName == "reply" && !message.ToolError {
 			meta.Snapshots = nil
 			if message.Content.String() != "" {
-				role := "assistant"
-				if message.ToolError {
-					role = "error"
-				}
 				meta.Snapshots = []conversation.Message{{
-					InternalID: "reply:" + toolResultKey(message), Role: role, Content: message.Content.String(), Time: atAppearance(observed.Tool, now),
+					InternalID: "reply:" + toolResultKey(message), Role: "assistant", Content: message.Content.String(), Time: atAppearance(observed.Tool, now),
 					ExecutionID: meta.ExecutionID, TurnGeneration: meta.TurnGeneration, ProviderID: meta.ProviderID, AccountID: meta.AccountID, ModelID: meta.ModelID,
 				}}
 			}

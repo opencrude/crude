@@ -38,7 +38,7 @@ func TestSettledToolPublishesOneFactualResultAndKeepsModelGuidance(t *testing.T)
 						t.Fatal("duplicate error progress projection")
 					}
 				}
-			}, nil, new(string))
+			}, nil)
 			if len(settled) != 1 || settled[0]["result"] != "Retained operation evidence" ||
 				!reflect.DeepEqual(settled[0]["outcome"], result.result.Outcome) || result.result.Outcome.State != state || result.result.Outcome.CallID != "stable-call" {
 				t.Fatalf("result boundary lost or duplicated facts: %+v %+v", settled, result)
@@ -65,7 +65,7 @@ func TestTypedSuccessCannotBecomeToolFailureFromLiteralEvidence(t *testing.T) {
 				t.Fatal("the live event contradicted the producer's success")
 			}
 		}
-	}, nil, new(string))
+	}, nil)
 	message := toolResultMessage(result, 1)
 	if result.toolError || message.ToolError || message.ToolOutcome == nil || message.ToolOutcome.State != toolresult.Succeeded {
 		t.Fatalf("literal output changed the typed result: %+v", message)
@@ -94,7 +94,7 @@ func TestPatchAndDynamicPolicyRefusalsPublishDeniedWithoutRunning(t *testing.T) 
 				if event.Type == "tool_result" {
 					settled++
 				}
-			}, nil, new(string))
+			}, nil)
 			message := toolResultMessage(result, 1)
 			if settled != 1 || result.result.Outcome.State != toolresult.Denied ||
 				result.result.AgentHint != prompt.HintDenied || !message.ToolError ||

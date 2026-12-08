@@ -63,8 +63,7 @@ func TestPatchMovesNotRestrictedByPrimitiveTools(t *testing.T) {
 		"*** Begin Patch\n*** Delete File: old\n*** End Patch",
 	} {
 		called = false
-		last := ""
-		r := a.executeOneToolCall(t.Context(), provider.ToolCall{Type: "custom", Function: provider.FunctionCall{Name: "apply_patch", Arguments: input}}, func(AgentEvent) {}, nil, &last)
+		r := a.executeOneToolCall(t.Context(), provider.ToolCall{Type: "custom", Function: provider.FunctionCall{Name: "apply_patch", Arguments: input}}, func(AgentEvent) {}, nil)
 		if r.toolError || !called {
 			t.Fatalf("restricted native patch: %s", r.result.Content)
 		}

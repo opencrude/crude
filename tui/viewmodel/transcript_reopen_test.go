@@ -36,18 +36,16 @@ func TestConnectedTranscriptKeepsLiveOrderAfterColdReopen(t *testing.T) {
 		if !ok {
 			t.Fatalf("wire %q has no transcript fixture", id)
 		}
-		for _, mode := range []string{"progress reply", "assistant text"} {
-			t.Run(id+"/"+mode, func(t *testing.T) {
-				runColdTranscriptOrder(t, id, wire, mode == "progress reply")
-			})
-		}
+		t.Run(id, func(t *testing.T) {
+			runColdTranscriptOrder(t, id, wire)
+		})
 	}
 }
 
-func runColdTranscriptOrder(t *testing.T, standard string, wire providersim.Wire, progress bool) {
+func runColdTranscriptOrder(t *testing.T, standard string, wire providersim.Wire) {
 	t.Helper()
 	var calls atomic.Int32
-	server := transcriptProvider(t, progress, &calls)
+	server := transcriptProvider(t, &calls)
 	root := t.TempDir()
 	newRuntime := func() *core.Runtime {
 		return remoteJourneyRuntimeConfig(t, server.BaseURL(wire), func(cfg *session.Config) {
@@ -125,17 +123,13 @@ func transcriptKinds(app *App, id string) []string {
 	return out
 }
 
-func transcriptProvider(t testing.TB, progress bool, calls *atomic.Int32) *providersim.Server {
+func transcriptProvider(t testing.TB, calls *atomic.Int32) *providersim.Server {
 	t.Helper()
 	server := providersim.New(t)
 	wait := providersim.ToolCall{ID: "ordering-wait", Name: "agent_wait", Arguments: `{"timeout_seconds":60}`}
 	server.Respond(func(providersim.Request) providersim.Turn {
 		if calls.Add(1) != 1 {
 			return providersim.Text(orderingAnswer)
-		}
-		if progress {
-			return providersim.CallTools(providersim.ToolCall{ID: "ordering-reply", Name: "reply",
-				Arguments: `{"content":"` + orderingReply + `"}`}, wait)
 		}
 		return providersim.Text(orderingReply).WithTools(wait)
 	})

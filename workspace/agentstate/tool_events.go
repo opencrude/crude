@@ -22,7 +22,7 @@ func (a *State) handleToolCallStreaming(evt Event, target *transcript.Conversati
 	toolID, _ := origData["tool_id"].(string)
 	internalID, _ := origData["internal_id"].(string)
 	name, _ := origData["name"].(string)
-	if name == "" || name == "reply" {
+	if name == "" {
 		return
 	}
 	path, _ := origData["path"].(string)
@@ -175,9 +175,7 @@ func (a *State) handleToolCall(evt Event, target *transcript.Conversation, effec
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
 		name, _ := data["name"].(string)
-		if name == "" || name == "reply" {
-			// Reply tool calls only contribute a user-facing message when their
-			// result arrives; they never allocate a tool row.
+		if name == "" {
 			return
 		}
 		args, _ := data["args"].(string)
@@ -220,7 +218,7 @@ func (a *State) handleToolProgress(evt Event, target *transcript.Conversation, e
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
 		name, _ := data["name"].(string)
-		if name == "" || name == "reply" {
+		if name == "" {
 			return
 		}
 		phase, _ := data["phase"].(string)
@@ -254,23 +252,6 @@ func (a *State) handleToolResult(evt Event, target *transcript.Conversation, eff
 		isError := errFlag == "true"
 		outcome, _ := data["outcome"].(toolresult.Outcome)
 		identity := target.TurnIdentity()
-		if name == "reply" {
-			if result != "" {
-				role := conversation.RoleAssistant
-				if isError {
-					role = conversation.RoleError
-				}
-				replyID := internalID
-				if replyID == "" {
-					replyID = toolID
-				}
-				target.AppendMessage(conversation.Message{InternalID: "reply:" + replyID, Role: role,
-					Content: SanitizeForTerminal(result), Time: time.Now(),
-					TurnGeneration: identity.Generation, AccountID: identity.AccountID,
-					ProviderID: identity.ProviderID, ModelID: identity.ModelID})
-			}
-			return
-		}
 		if !target.HasToolMessage(toolID, internalID) && result != "" {
 			target.AppendMessage(conversation.Message{InternalID: internalID, Role: conversation.RoleTool,
 				ToolID: toolID, ToolName: name, Content: SanitizeForTerminal(result), Time: time.Now(),

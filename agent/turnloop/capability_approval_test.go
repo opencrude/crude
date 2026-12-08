@@ -56,7 +56,7 @@ func TestTypedApprovalUsesLiveAutonomyAndExactEvidence(t *testing.T) {
 					blocks++
 					responses <- conversation.BlockResponse{RequestID: "internal", Value: "allow", Outcome: conversation.BlockAnswered}
 				}
-			}, responses, new(string))
+			}, responses)
 			if result.toolError || calls != 2 || (mode == "manual" && blocks != 1) || (mode != "manual" && blocks != 0) || (mode == "reviewer" && reviews != 1) {
 				t.Fatalf("mode %s calls=%d blocks=%d reviews=%d result=%+v", mode, calls, blocks, reviews, result)
 			}
@@ -74,7 +74,7 @@ func TestIdenticalTypedApprovalCannotPromptRepeatedly(t *testing.T) {
 		return tools.ToolResult{}, request
 	}
 	call := provider.ToolCall{ID: "call", Function: provider.FunctionCall{Name: "capability_activate", Arguments: `{"id":"exact"}`}}
-	result := a.executeOneToolCall(t.Context(), call, func(AgentEvent) {}, nil, new(string))
+	result := a.executeOneToolCall(t.Context(), call, func(AgentEvent) {}, nil)
 	if !result.toolError || calls != 2 {
 		t.Fatalf("repeated intent calls=%d result=%+v", calls, result)
 	}

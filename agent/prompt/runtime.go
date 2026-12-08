@@ -318,12 +318,6 @@ func RuntimePlanDrift(plan string) string {
 	return "<runtime_plan_reminder>Your saved plan has not changed while you kept working, and the user reads it as a live progress banner. If a step finished, started, or became obsolete, call update_plan now; if it is still accurate, continue without mentioning this reminder.\n" + XMLText(plan) + "</runtime_plan_reminder>"
 }
 
-// RuntimePlanReconcile asks for one plan update before a final answer that
-// would otherwise leave the banner describing unfinished work.
-func RuntimePlanReconcile(plan string) string {
-	return "<runtime_plan_reminder>Before your final answer, make the saved plan true: complete finished steps, cancel abandoned ones, or keep it open only for work that genuinely remains (for example while waiting for the user). Then give your final answer.\n" + XMLText(plan) + "</runtime_plan_reminder>"
-}
-
 // RuntimeCapabilityShared tells an agent that another agent of its session
 // (its parent or one of its children) just made a capability usable, so it
 // reuses that exact capability instead of searching for or installing an
