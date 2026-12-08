@@ -390,15 +390,23 @@ func TestLSPCompletionFramedConsumerOwnsSchemaAndCount(t *testing.T) {
 			if err != nil || response.Unsupported || response.JSON == nil {
 				t.Fatalf("adapter normalized consumer-owned evidence: %+v, %v", response, err)
 			}
-			if _, err := lspcompletion.Parse(response.JSON); !errors.Is(err, lspcompletion.ErrInvalid) {
-				t.Fatalf("invalid consumer evidence admitted: %v", err)
-			}
+			parsed, err := lspcompletion.Parse(response.JSON)
 			if mode == "completion-many" {
+				// The adapter passes every original row on; the consumer keeps
+				// its bound and asks again as the user types.
 				var originals []json.RawMessage
 				if err := json.Unmarshal(response.JSON, &originals); err != nil || len(originals) != 257 {
 					t.Fatalf("adapter truncated originals: %d, %v", len(originals), err)
 				}
-			} else if string(response.JSON) != `{"items":null,"future":9007199254740993}` {
+				if err != nil || len(parsed.Items) != lspcompletion.MaxItems || !parsed.Incomplete {
+					t.Fatalf("consumer did not keep its bounded rows: %d rows, incomplete=%v, %v", len(parsed.Items), parsed.Incomplete, err)
+				}
+				return
+			}
+			if !errors.Is(err, lspcompletion.ErrInvalid) {
+				t.Fatalf("invalid consumer evidence admitted: %v", err)
+			}
+			if string(response.JSON) != `{"items":null,"future":9007199254740993}` {
 				t.Fatalf("adapter rewrote unknown evidence: %s", response.JSON)
 			}
 		})
