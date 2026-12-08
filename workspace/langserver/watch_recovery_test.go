@@ -200,6 +200,9 @@ func TestWatchRecoveryDiscoversFilesCreatedDuringGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := m.Settings()
+	// This test needs discovery, not a closed-file check that can hold
+	// the fixture open while Windows tries to remove it.
+	settings.ProjectCheck = setting.ProjectCheckOff
 	settings.Languages["watch-fixture"] = setting.LSPLanguage{
 		Enabled: true, LanguageID: "watch-fixture", Extensions: []string{".watchfixture"}, Command: executable,
 	}
