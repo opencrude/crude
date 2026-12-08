@@ -10,7 +10,7 @@ jobs:
   linux:
     name: Linux quality and tests
     runs-on: ubuntu-22.04
-    # The full race suite follows the normal suite on this runner. Keep the
+    # The full race suite runs in its own job beside this one. Keep the
     # per-test and per-group limits in test_go.py.
     timeout-minutes: 90
     steps:
@@ -56,6 +56,19 @@ jobs:
         run: make test-syntax
       - name: Neutral contracts and LSP process ownership
         run: make test-lsp
+  linux-race:
+    name: Linux race suite
+    runs-on: ubuntu-22.04
+    # The whole suite under the race detector takes about an hour. On the same
+    # runner as the normal suite it exceeded that job's limit.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-native
+      - name: Install the pinned language server for LSP fixtures
+        run: go install golang.org/x/tools/gopls@v0.22.0
       - name: Full race suite
         run: . scripts/libghostty_env.sh && python scripts/test_go.py --race
   linux-fuzz:
