@@ -16,9 +16,9 @@ The root `go.mod` replaces the module with this folder.
   interrupt a pending pair. `terminal_reader_windows_test.go` exercises
   both Alt-release shapes, ordinary key events and bracketed paste.
 - `terminal_renderer.go` can shift a row suffix only when it matches on
-  whole-cell boundaries. Otherwise it overwrites the changed span. The
-  [Windows emoji regression](../../docs/issues/2026-11-25-windows-emoji-input.md)
-  checks the displayed terminal cells, not just the renderer's cache.
+  whole-cell boundaries. Otherwise it overwrites the changed span. Its
+  regression checks the displayed terminal cells, not just the renderer's
+  cache.
 
 ## Update
 

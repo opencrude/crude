@@ -9,7 +9,7 @@ The first-use introduction, detached project selection, and native AI setup are 
 folder keeps the welcome page. **New workspace** opens the picker. An explicit
 choice opens the top-level folder with Local History and language servers off
 by default. `crude PATH` can also open one file in its parent workspace with the
-file tree closed. See [workspace entry](../issues/2026-11-25-composer-entry-and-errand-setup.md).
+file tree closed.
 
 Established project launches keep the current project experience.
 The Crude repository, empty folders, and non-Git projects remain valid projects.
