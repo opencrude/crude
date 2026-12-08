@@ -141,6 +141,25 @@ func TestLateVersionAndSequenceNeverOverwrite(t *testing.T) {
 	}
 }
 
+func TestRepublishedSameFactsKeepBatchIdentity(t *testing.T) {
+	s, b := store(t, 1, 4), boundary()
+	observe(t, s, b)
+	first := publish(t, s, publication(b, 1))
+	version := s.Version()
+	again := publish(t, s, publication(b, 2))
+	if again.ID != first.ID || !reflect.DeepEqual(snapshot(t, s, "doc-1"), first) || s.Version() != version {
+		t.Fatalf("an identical republication replaced the batch: first=%#v again=%#v", first, again)
+	}
+	if _, err := s.Publish(publication(b, 2)); !errors.Is(err, facts.ErrSequence) {
+		t.Fatalf("the identical republication did not consume its sequence: %v", err)
+	}
+	changed := publication(b, 3)
+	changed.Diagnostics[0].Message = "undefined: other"
+	if fresh := publish(t, s, changed); fresh.ID == first.ID || s.Version() == version || fresh.Diagnostics[0].Message != "undefined: other" {
+		t.Fatalf("changed diagnostics kept the old batch: %#v", fresh)
+	}
+}
+
 func TestPendingProvisionalEmptyAndInvalidatedAreDistinct(t *testing.T) {
 	s, b := store(t, 1, 4), boundary()
 	if _, ok := s.Snapshot("doc-1"); ok {
