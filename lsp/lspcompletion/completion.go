@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -116,8 +117,19 @@ func Parse(raw []byte) (Result, error) {
 		return Result{}, invalid("completion result requires an item array")
 	}
 	var originals []json.RawMessage
-	if err := json.Unmarshal(itemsJSON, &originals); err != nil || len(originals) > MaxItems {
-		return Result{}, invalid("completion item count or container")
+	if err := json.Unmarshal(itemsJSON, &originals); err != nil {
+		return Result{}, invalid("completion item container")
+	}
+	if len(originals) > MaxItems {
+		// Servers answer with more rows than the consumer bound, for example
+		// gopls at an empty prefix. Keep the server's best rows, as
+		// rust-analyzer's completion.limit does, and mark the list incomplete
+		// so that further typing asks the server again.
+		kept, err := bestRanked(originals)
+		if err != nil {
+			return Result{}, err
+		}
+		originals, out.Incomplete = kept, true
 	}
 	out.Items = make([]Item, 0, len(originals))
 	expandedBytes := 0
@@ -163,6 +175,39 @@ func Parse(raw []byte) (Result, error) {
 		out.Items = append(out.Items, item)
 	}
 	return out, nil
+}
+
+// bestRanked keeps the MaxItems rows that rank first by sortText (the label
+// when absent), in their original server order. validate has already bounded
+// the whole response, so reading every row's rank stays bounded too.
+func bestRanked(originals []json.RawMessage) ([]json.RawMessage, error) {
+	type rank struct {
+		key   string
+		index int
+	}
+	ranks := make([]rank, len(originals))
+	for index, raw := range originals {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+			return nil, invalid("completion item object")
+		}
+		key := ""
+		if !readString(fields["label"], &key) || key == "" {
+			return nil, invalid("completion item requires a nonempty string label")
+		}
+		if raw, supplied := fields["sortText"]; supplied && !readString(raw, &key) {
+			return nil, invalid("sortText requires a string")
+		}
+		ranks[index] = rank{key, index}
+	}
+	slices.SortStableFunc(ranks, func(a, b rank) int { return strings.Compare(a.key, b.key) })
+	ranks = ranks[:MaxItems]
+	slices.SortFunc(ranks, func(a, b rank) int { return a.index - b.index })
+	kept := make([]json.RawMessage, len(ranks))
+	for i, r := range ranks {
+		kept[i] = originals[r.index]
+	}
+	return kept, nil
 }
 
 func isBool(raw []byte) bool {

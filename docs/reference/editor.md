@@ -1795,10 +1795,14 @@ authority. Validation rejects invalid UTF-8, crossed/overlapping siblings, cycle
 inconsistent mirror values/subtrees and children inside literal choices. Parser
 bounds are 64 KiB source and expanded text, 256 occurrences, 64 alternatives per
 choice, 64 KiB aggregate copied choice bytes, 16 containment edges, 2,048 parsed
-nodes and stop IDs through 1,000,000. The canonical completion consumer admits at most 256
+nodes and stop IDs through 1,000,000. The canonical completion consumer keeps at most 256
 items, 64 additional edits per item, 64 KiB per consumed string and 1 MiB aggregate
-input/accounted output. An oversized result is refused atomically, not silently
-truncated or advertised complete. These limits bound consumer work after native
+input/accounted output. A list with more items keeps the 256 that rank first by the
+server's sort text, in server order, and is marked incomplete so that the next typed
+character asks the server again, as rust-analyzer's `completion.limit` does. gopls
+sends about 300 items at an empty prefix in a large package. Any other oversized or
+malformed result is refused atomically, never silently truncated or advertised
+complete. These limits bound consumer work after native
 protocol decoding, not transport allocations or native RSS.
 
 Accepting a completion by Tab/Enter or pointer commits the primary and additional

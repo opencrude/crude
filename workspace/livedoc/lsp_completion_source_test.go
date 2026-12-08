@@ -43,6 +43,28 @@ func TestCompletionNormalizationKeepsSourceRangesInLargeUnicodeDocument(t *testi
 	}
 }
 
+// gopls answers Ctrl+Space at the start of a statement in a large package with
+// about 300 rows. The editor shows the server's best rows and asks again as the
+// user types, instead of reporting "Could not get completions."
+func TestCompletionWithMoreRowsThanTheBoundShowsTheBestRows(t *testing.T) {
+	source := "package p\n\nfunc f() {\n\t\n}\n"
+	rows := make([]string, 302)
+	for i := range rows {
+		rows[i] = fmt.Sprintf(`{"label":"name%d","sortText":"%05d","textEdit":{"range":{"start":{"line":3,"character":1},"end":{"line":3,"character":1}},"newText":"name%d"}}`, i, i, i)
+	}
+	response := insight.LSPCompletionResponse{JSON: []byte(`{"isIncomplete":false,"items":[` + strings.Join(rows, ",") + "]}")}
+	_, set, _, err := normalizeCompletionSet(source, 3, 1, response)
+	if err != nil {
+		t.Fatal("a long completion list was refused:", err)
+	}
+	if set.Answer != insight.LSPCompletionItems || !set.Incomplete || len(set.Entries) != 256 {
+		t.Fatalf("answer=%v incomplete=%v rows=%d; want the 256 best rows and a new request on typing", set.Answer, set.Incomplete, len(set.Entries))
+	}
+	if first, last := set.Entries[0].Insertion.TextEdit.NewText, set.Entries[255].Insertion.TextEdit.NewText; first != "name0" || last != "name255" {
+		t.Fatalf("kept rows %q..%q, want the server's best rows name0..name255", first, last)
+	}
+}
+
 // An empty answer still checks the exact source cursor; it is not permission
 // to accept an invalid position or an unsupported response with invented data.
 func TestCompletionEmptyAnswerStillValidatesOriginalCursor(t *testing.T) {
