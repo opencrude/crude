@@ -260,3 +260,21 @@ func TestSetMode_ClearsCapturedScrollbarDrag(t *testing.T) {
 		t.Fatal("setMode should end scrollbar drag")
 	}
 }
+
+// chatHostVisible matches the shellChatSlot condition: mounted chat rect,
+// no editor/launcher takeover, and an active message list.
+func (m *App) chatHostVisible() bool {
+	if m.chat.rect.Empty() || m.chat.screen == nil {
+		return false
+	}
+	if m.isEditorActive() {
+		return false
+	}
+	if m.hostTabActive() {
+		return false
+	}
+	if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" {
+		return false
+	}
+	return m.activeMessageList() != nil
+}

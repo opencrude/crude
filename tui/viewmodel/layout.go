@@ -101,10 +101,6 @@ func (m *App) frameBottomRow() int { return m.frameInsets().Bottom }
 // Legacy value: 0. The viewmodel folds it into the sidebar/content origin.
 func (m *App) frameLeftCol() int { return m.frameInsets().Left }
 
-// frameRightCol is the number of reserved blank columns at the right edge.
-// Legacy value: 0. The viewmodel subtracts it from the content width.
-func (m *App) frameRightCol() int { return m.frameInsets().Right }
-
 // shellTopRow is the first row of the sidebar chrome (activity rail and
 // content tree): the global header (content + separator rows) ends just
 // above it. Legacy constant: 3.

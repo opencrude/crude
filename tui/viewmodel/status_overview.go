@@ -1396,23 +1396,6 @@ func usageScopeLabel(scope statuscenter.UsageScope) string {
 	}
 }
 
-func workspaceHealthSummary(insights insight.ProjectInsights) string {
-	if insights.Errors > 0 || insights.Warnings > 0 {
-		parts := make([]string, 0, 2)
-		if insights.Errors > 0 {
-			parts = append(parts, diagnosticCount(insights.Errors, "error"))
-		}
-		if insights.Warnings > 0 {
-			parts = append(parts, diagnosticCount(insights.Warnings, "warning"))
-		}
-		return strings.Join(parts, ", ") + "."
-	}
-	if insights.Language.Message != "" {
-		return insights.Language.Message
-	}
-	return "No results yet."
-}
-
 func diagnosticCount(count int, noun string) string {
 	if count != 1 {
 		noun += "s"

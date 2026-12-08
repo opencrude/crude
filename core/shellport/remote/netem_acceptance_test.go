@@ -321,9 +321,7 @@ func TestNetemClientRole(t *testing.T) {
 		var bulkBytes, bulkReads int
 		var bulkErr error
 		if ph.bulk {
-			loadWG.Add(1)
-			go func() {
-				defer loadWG.Done()
+			loadWG.Go(func() {
 				for loadCtx.Err() == nil {
 					data, err := client.ReadClientFile(loadCtx, wsID, rv.Bulk, false)
 					if err != nil {
@@ -335,7 +333,7 @@ func TestNetemClientRole(t *testing.T) {
 					bulkBytes += len(data)
 					bulkReads++
 				}
-			}()
+			})
 		}
 		started := time.Now()
 		var misses int

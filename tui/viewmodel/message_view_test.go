@@ -100,3 +100,18 @@ func TestAccountAttributionSurvivesFrontendRoundTrip(t *testing.T) {
 		t.Fatalf("account lost in canonical conversion: %+v", back)
 	}
 }
+
+func (m *App) syncPaneMessages(paneID string, scroll bool) {
+	sp := m.ws.PaneMgr().Get(paneID)
+	if sp == nil {
+		return
+	}
+	proj := m.subPaneProjections.Existing(paneID)
+	if proj == nil {
+		return
+	}
+	if sp.Messages == nil {
+		return
+	}
+	m.subPaneProjections.SyncFromWorkspace(paneID, sp.Messages, scroll)
+}

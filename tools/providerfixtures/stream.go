@@ -17,7 +17,7 @@ type frame struct {
 
 func set(list string) map[string]bool {
 	m := map[string]bool{}
-	for _, x := range strings.Fields(list) {
+	for x := range strings.FieldsSeq(list) {
 		m[x] = true
 	}
 	return m
@@ -189,7 +189,7 @@ func parse(s scenario, body string) ([]frame, error) {
 		return nil
 	}
 	if s.media == ndjson {
-		for _, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(body, "\n"), "\n") {
 			lines = []string{line}
 			if err := emit(); err != nil {
 				return nil, err
@@ -197,7 +197,7 @@ func parse(s scenario, body string) ([]frame, error) {
 		}
 	} else {
 		// Only complete SSE events; do not convert a truncated capture into success.
-		for _, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(body, "\n"), "\n") {
 			switch {
 			case line == "":
 				if len(lines) > 0 {

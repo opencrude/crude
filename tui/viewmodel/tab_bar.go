@@ -5,7 +5,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/screens/shelltabs"
 	"crude/tui/ui"
 	"crude/tui/window"
 )
@@ -24,49 +23,6 @@ func (m *App) mainAreaEmpty() bool {
 	}
 	root := m.Win.PaneRoot()
 	return root.Split == nil && m.Win.GroupTabCount(root.Group) == 0
-}
-
-// tabBarRailCol is the screen column where the strip's first label (and so its
-// underline and hit area) begins: the content column plus the separator column
-// the main bar leaves beside the navigation rail. The baseline sits one column
-// left of it, on the rail itself. Hit testing and tests share this one owner
-// instead of re-deriving the arithmetic.
-func (m *App) tabBarRailCol() int {
-	if m.panes.layout != nil {
-		if r, ok := m.screenRectOf(m.panes.tabs.ID()); ok {
-			return r.X + shelltabs.RailInset
-		}
-	}
-	return m.computeLayout().SidebarW + shelltabs.RailInset
-}
-
-// tabBarLocalX converts a raw screen X into the tab bar screen's
-// slot-local X. The slot spans the whole content column; the shelltabs
-// screen translates through its tabs bounds internally.
-func (m *App) tabBarLocalX(screenX int) int {
-	if m.panes.layout != nil {
-		if r, ok := m.screenRectOf(m.panes.tabs.ID()); ok {
-			return screenX - r.X
-		}
-	}
-	x := screenX - m.computeLayout().SidebarW
-	if x < 0 {
-		return 0
-	}
-	return x
-}
-
-func (m *App) tabBarHitTest(screenX int) (tabIndex int, closeHit bool) {
-	if !m.tabBarVisible() || m.panes.tabs == nil {
-		return -1, false
-	}
-	m.syncTabBarHost()
-	i, closeHit := m.panes.tabs.HitTest(m.tabBarLocalX(screenX))
-	tabs := m.Win.GroupTabs(m.Win.ActiveGroup())
-	if i < 0 || i >= len(tabs) {
-		return -1, false
-	}
-	return m.Win.IndexOf(tabs[i].ID), closeHit
 }
 
 func (m *App) winTabIndexByID(id string) int {

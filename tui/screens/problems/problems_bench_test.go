@@ -36,8 +36,7 @@ func BenchmarkProblemsCheckStatus(b *testing.B) {
 	}
 	screen := New(nil)
 	screen.SetModel(Model{Problems: list, Checked: true})
-	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		screen.SetCheckStatus(Status{Text: "Restricted mode"}, true, true, true)
 	}
 }

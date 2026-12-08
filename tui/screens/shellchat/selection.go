@@ -139,32 +139,6 @@ func extractSelectedText(rows []chatprojection.MessageRow, startLine, startCol, 
 	return chatprojection.CopySelection(rows, startLine, startCol, endLine, endCol)
 }
 
-func flattenMessageLines(rows []chatprojection.MessageRow) []string {
-	total := 0
-	for _, row := range rows {
-		h := max(len(row.Lines), 1)
-		total += h
-	}
-	all := make([]string, 0, total)
-	for _, row := range rows {
-		if len(row.Lines) == 0 {
-			all = append(all, "")
-			continue
-		}
-		for i, line := range row.Lines {
-			// After the ANSI-fallback deletion, native rows are always real
-			// and parallel to Lines. Prefer the native plain text (grapheme
-			// space) so selection column coordinates match painted cells.
-			if i < len(row.Native) {
-				all = append(all, row.Native[i].PlainText())
-				continue
-			}
-			all = append(all, rendering.StripAnsi(line))
-		}
-	}
-	return all
-}
-
 func (s *Screen) mouseToGlobalLine(localY int) (globalLine int, ok bool) {
 	return s.list.ContentRowAt(localY)
 }

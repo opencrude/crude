@@ -486,3 +486,119 @@ func termSvc(app *App) *terminalruntime.Service {
 	app.terminalService()
 	return wsOf(app).Terminals
 }
+
+// setFocusEditor moves keyboard focus to the open editor pane. It clears the
+// focus stack so focusTarget() falls through to FocusEditor and no stale
+// FocusInput shadows the editor. Only meaningful when an editor tab is open.
+func (m *App) setFocusEditor() {
+	if m.Win != nil && !m.isEditorActive() && len(m.Win.AllGroupIDs()) > 1 {
+		for _, id := range m.Win.AllGroupIDs() {
+			if tab := m.Win.GroupActiveTab(id); tab != nil && m.isEditorTabTitle(tab.Title) {
+				m.focusMainGroup(id)
+				break
+			}
+		}
+	}
+	m.setSessionDeckFocused(false)
+	m.setTermDockFocused(false)
+	m.FocusStack.Clear()
+}
+
+func (m *App) openGitRepositories() tea.Cmd {
+	return m.openGitRepositoryActions(m.git.panel.Snapshot().RepositoryRoot)
+}
+
+func (m *App) selectGitRepository(root string) tea.Cmd {
+	return m.selectGitWorktree(root, false)
+}
+
+// closeGitReview closes one review tab and returns to the tab it came from.
+func (m *App) closeGitReview(id window.TabID) {
+	m.removeGitReview(id, true)
+}
+
+// frameRightCol is the number of reserved blank columns at the right edge.
+// Legacy value: 0. The viewmodel subtracts it from the content width.
+func (m *App) frameRightCol() int { return m.frameInsets().Right }
+
+func (m *App) executeSlashCommand(cmd string) tea.Cmd {
+	return m.executeSlashCommandWithRefs(cmd, nil)
+}
+
+func (m *App) syncAgentStatusEvent(evt AgentEventMsg) {
+	if m.ws == nil {
+		return
+	}
+	m.ws.ApplyAgentStatusEvent(agentstate.Event{
+		Type: evt.Type, Data: evt.Data, AgentID: evt.AgentID,
+	})
+}
+
+// tabBarRailCol is the screen column where the strip's first label (and so its
+// underline and hit area) begins: the content column plus the separator column
+// the main bar leaves beside the navigation rail. The baseline sits one column
+// left of it, on the rail itself. Hit testing and tests share this one owner
+// instead of re-deriving the arithmetic.
+func (m *App) tabBarRailCol() int {
+	if m.panes.layout != nil {
+		if r, ok := m.screenRectOf(m.panes.tabs.ID()); ok {
+			return r.X + shelltabs.RailInset
+		}
+	}
+	return m.computeLayout().SidebarW + shelltabs.RailInset
+}
+
+func (m *App) tabBarHitTest(screenX int) (tabIndex int, closeHit bool) {
+	if !m.tabBarVisible() || m.panes.tabs == nil {
+		return -1, false
+	}
+	m.syncTabBarHost()
+	i, closeHit := m.panes.tabs.HitTest(m.tabBarLocalX(screenX))
+	tabs := m.Win.GroupTabs(m.Win.ActiveGroup())
+	if i < 0 || i >= len(tabs) {
+		return -1, false
+	}
+	return m.Win.IndexOf(tabs[i].ID), closeHit
+}
+
+// renderShellToSurface re-derives the single hit/focus/paint geometry, then
+// paints only Host-owned source damage into the retained shell grid. Changed
+// geometry or mounted identity clears the full grid, including vacated cells.
+func (m *App) renderShellToSurface() {
+	m.prepareShellSurface()
+	m.paintShellSurface()
+}
+
+// configureChatScreen binds the active tab's chat pane to the already-final
+// chat rect outside a frame, the same way a frame configures it.
+func (m *App) configureChatScreen() {
+	m.bindMainPaneFocus()
+	if tab := m.Win.ActiveTab(); tab != nil {
+		m.configurePaneChat(m.AgentView.ActiveID(), m.panes.layout.view(tab), m.chat.rect)
+	}
+}
+
+// contextualHelpView returns flattened status help for tests.
+func (m *App) contextualHelpView() string {
+	prefix, segs := m.contextualHelpSegments()
+	h := ui.NewHint("test-hint", m.actionRegistry, nil)
+	h.SetPrefix(prefix)
+	h.SetSegments(segs)
+	return h.PlainText()
+}
+
+// tabBarLocalX converts a raw screen X into the tab bar screen's
+// slot-local X. The slot spans the whole content column; the shelltabs
+// screen translates through its tabs bounds internally.
+func (m *App) tabBarLocalX(screenX int) int {
+	if m.panes.layout != nil {
+		if r, ok := m.screenRectOf(m.panes.tabs.ID()); ok {
+			return screenX - r.X
+		}
+	}
+	x := screenX - m.computeLayout().SidebarW
+	if x < 0 {
+		return 0
+	}
+	return x
+}

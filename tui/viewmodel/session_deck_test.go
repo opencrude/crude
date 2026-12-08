@@ -198,3 +198,8 @@ func TestBackgroundJobsDoesNotRetainFocusAfterBlockingPanelCloses(t *testing.T) 
 		t.Fatal("passive panel retained focus after the blocker closed")
 	}
 }
+
+func (m *App) closeSessionPanel(id string) {
+	projection := m.activeSessionDeck()
+	m.closeProjectionPanel(projection, id)
+}
