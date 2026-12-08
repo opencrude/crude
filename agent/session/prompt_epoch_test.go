@@ -164,6 +164,14 @@ func (j *epochJourney) finish(t *testing.T, c epochCall, text string) {
 	t.Helper()
 	c.answer(text)
 	waitTransitionTurn(t, j.sender, j.owner)
+	// The done event precedes the turn's deferred release of the context
+	// gate. Wait for that release before tests write a restore or checkpoint.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := j.turnGate.LockContext(ctx); err != nil {
+		t.Fatalf("finished turn did not release context ownership: %v", err)
+	}
+	j.turnGate.Unlock()
 }
 
 func setEpochDelegation(t *testing.T, s *Session, enabled bool) {
