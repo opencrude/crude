@@ -1597,6 +1597,9 @@ for the current project, not a complete scan of the computer. The **This
 project**, **Installed** and **All** filters select the project snapshot,
 observed installations or the full catalog. A project tool marked **Ready**
 has a resolved executable; this is not a claim that its server is running.
+If a tool has several connected servers, its row shows how many are running.
+Overview lists each instance and its root. The Problems footer counts those
+same connected instances across the workspace, not tools or pending starts.
 On narrow screens the languages column is omitted, but the tool's Launch tab
 still lists its language configurations. The collection shows total managed
 content size, installed versions and paged history. Each managed tool opens

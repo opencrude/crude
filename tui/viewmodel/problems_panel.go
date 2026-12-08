@@ -66,8 +66,12 @@ func (m *App) problemsPresentation(list []problems.Problem) problems.Model {
 		Refresh: insights.Language.Action == insight.LanguageActionNone}
 }
 
-// problemRows lists one file's problems with their freshness.
+// problemRows lists one file's problems with their freshness. A file outside
+// the workspace has none here; its own editor shows them.
 func (m *App) problemRows(path string, facts insight.Diagnostics) []problems.Problem {
+	if facts.Outside {
+		return nil
+	}
 	freshness := m.problemFreshness(path, facts)
 	note := problemNote(freshness)
 	if note == "" && !m.canNavigateDiagnostic(path, facts) {
@@ -245,15 +249,9 @@ func (m *App) problemsStatus(insights insight.ProjectInsights) problems.Status {
 	return status
 }
 
-// runningServersText says how many language server processes run: started
-// or starting, not stopped or failed.
+// runningServersText reports the same ready instances as Language Tools.
 func runningServersText(servers []statuscenter.LSPServerHealth) string {
-	running := 0
-	for _, server := range servers {
-		if (server.Connected || server.Starting) && server.Error == "" {
-			running++
-		}
-	}
+	running := statuscenter.RunningLSPCount(servers)
 	switch running {
 	case 0:
 		return "No language servers running"

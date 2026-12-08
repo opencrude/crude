@@ -54,7 +54,7 @@ func TestProblemsStatusShowsOnlyWorkOrAction(t *testing.T) {
 		{"off", insight.LanguageServiceStatus{State: insight.LanguageOff, Message: "Language servers are off.", Action: insight.LanguageActionOpenSettings, ActionLabel: "Open settings"}, nil, "language:settings", "Open settings", "Language servers are off.", true, ""},
 		{"paused", insight.LanguageServiceStatus{State: insight.LanguageOff, Message: "Language servers are stopped.", Action: insight.LanguageActionStartServers, ActionLabel: "Start language servers"}, nil, "lsp:start-all", "Start language servers", "Language servers are stopped.", true, ""},
 		// Otherwise the footer says how many servers run, not what each does.
-		{"two running", insight.LanguageServiceStatus{State: insight.LanguageReady}, []statuscenter.LSPServerHealth{{Name: "gopls", Connected: true}, {Name: "pyright", Connected: true}, {Name: "rust", Starting: true}}, "language:settings", "Language settings", "3 language servers running", false, ""},
+		{"two ready, one starting", insight.LanguageServiceStatus{State: insight.LanguageReady}, []statuscenter.LSPServerHealth{{Name: "gopls", Connected: true}, {Name: "pyright", Connected: true}, {Name: "rust", Starting: true}}, "language:settings", "Language settings", "2 language servers running", false, ""},
 		{"one failed", insight.LanguageServiceStatus{State: insight.LanguageReady}, []statuscenter.LSPServerHealth{{Name: "gopls", Connected: true}, {Name: "rust", Error: "exit 1"}}, "language:settings", "Language settings", "1 language server running", false, ""},
 		{"none", insight.LanguageServiceStatus{State: insight.LanguageReady}, nil, "language:settings", "Language settings", "No language servers running", false, ""},
 	} {

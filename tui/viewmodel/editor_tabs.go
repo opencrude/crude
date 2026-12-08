@@ -176,8 +176,9 @@ func (m *App) gotoFirstDiagnostic() {
 	}
 	// Collect remaining paths in sorted order so the navigation is
 	// deterministic across runs.
-	for p := range all {
-		if p == m.activeEditorPath() {
+	for p, facts := range all {
+		// Files outside the workspace are not project errors to visit.
+		if p == m.activeEditorPath() || facts.Outside {
 			continue
 		}
 		paths = append(paths, p)

@@ -1802,8 +1802,8 @@ func (z DiagnosticCursor) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Diagnostics) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 12
-	o = append(o, 0x9c)
+	// array header, size 13
+	o = append(o, 0x9d)
 	o = msgp.AppendString(o, z.ID)
 	o, err = z.Boundary.MarshalMsg(o)
 	if err != nil {
@@ -1835,6 +1835,7 @@ func (z *Diagnostics) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendBool(o, z.Limited)
 	o = msgp.AppendString(o, string(z.Freshness))
 	o = msgp.AppendBool(o, z.Setup)
+	o = msgp.AppendBool(o, z.Outside)
 	return
 }
 
@@ -1850,8 +1851,8 @@ func (z *Diagnostics) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 12 {
-		err = msgp.ArrayError{Wanted: 12, Got: zb0001}
+	if zb0001 != 13 {
+		err = msgp.ArrayError{Wanted: 13, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -1955,6 +1956,11 @@ func (z *Diagnostics) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Setup")
 		return
 	}
+	z.Outside, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Outside")
+		return
+	}
 	o = bts
 	return
 }
@@ -1971,7 +1977,7 @@ func (z *Diagnostics) Msgsize() (s int) {
 	for za0001 := range z.Diagnostics {
 		s += z.Diagnostics[za0001].Msgsize()
 	}
-	s += msgp.BoolSize + msgp.StringPrefixSize + len(string(z.Freshness)) + msgp.BoolSize
+	s += msgp.BoolSize + msgp.StringPrefixSize + len(string(z.Freshness)) + msgp.BoolSize + msgp.BoolSize
 	return
 }
 

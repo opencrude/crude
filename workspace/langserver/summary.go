@@ -53,6 +53,10 @@ func summarizeDiagnosticFacts(ins *insight.ProjectInsights, log *facts.PathLog, 
 	ins.CoverageDetail = "Observed units only; project coverage and complete build context are unknown."
 	counts := make(map[string]int)
 	log.Range(func(_ string, batch *insight.Diagnostics) {
+		if batch.Outside {
+			return // not a file of this project
+		}
+		ins.FilesTracked++
 		if batch.ID != "" {
 			ins.DiagnosticsObserved++
 		}
@@ -94,7 +98,6 @@ func summarizeDiagnosticFacts(ins *insight.ProjectInsights, log *facts.PathLog, 
 			ins.FilesAffected++
 		}
 	})
-	ins.FilesTracked = log.Len()
 	top := 0
 	for message, count := range counts {
 		if count > top || count == top && message < ins.TopIssue {

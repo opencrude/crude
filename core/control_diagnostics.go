@@ -362,7 +362,7 @@ func workspaceInspection(ctx context.Context, id string, status *workstatus.Cent
 		})
 		for _, path := range paths {
 			batch := batches[path]
-			if batch.ID == "" || len(batch.Diagnostics) == 0 {
+			if batch.ID == "" || len(batch.Diagnostics) == 0 || batch.Outside {
 				continue
 			}
 			value := problemInspection(path, batch)

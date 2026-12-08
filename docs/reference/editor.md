@@ -1029,6 +1029,12 @@ definition-family operations; References remains separate. Agent `lsp` probes
 use the same raw-response normalization and provenance, including while editor
 LSP is disabled under the existing session and workspace Trust policy.
 
+Opening a file outside the workspace through navigation does not register its
+folder as a project. Crude reuses a workspace server with the same launch
+configuration, including one rooted in a nested project. If there is none,
+Crude starts it at the workspace root. In-workspace files still use their
+resolved project roots.
+
 One invocation binds acknowledged canonical text, private caret/selection, the
 actual synchronized provider and the original semantic context. Unsaved
 acknowledged text is valid; pending edits, shared conflicts and stale lifetimes
@@ -1901,9 +1907,10 @@ The store retains one batch per observed document, including original stale
 warnings and observed empty batches. Its initial bounds are 4,096 documents,
 32,768 diagnostics and 16 MiB of accounted retained payload/metadata with bounded
 status reasons. Capacity refusal is visible, never eviction or a truncated
-clean answer. There is no per-document reclamation or persisted semantic cache
-yet. Read snapshots detach nested slices/pointers. Status summaries are derived
-once per fact generation and display policy; unchanged reads do not export all
+clean answer. Closing a file outside the workspace releases its retained
+result. There is no persisted semantic cache. Read snapshots detach nested
+slices/pointers. Status summaries are derived once per fact generation and
+display policy; unchanged reads do not export all
 diagnostics. Shells inspect generation/version cursors before copying changes.
 
 Source edits, observed project inputs, settings/runtime replacement, producer
@@ -1919,8 +1926,16 @@ observing a new active boundary admits another invalidation or publication.
 Severity and editor/tree visibility filters are view policy, not mutations of
 the published batch.
 
-The Problems footer counts the same retained rows as the list and the tree;
-current server coverage remains a separate measure. Diagnostic publications
+Diagnostics for files outside the workspace are local to the open file.
+If the server reports them, the editor can show them until the file closes.
+They do not appear in Problems, project counts, or automatic setup reports.
+This keeps browsing a dependency separate from checking the project. Errors
+in workspace files still count, including errors about how they use a dependency.
+An explicit agent request for a file's diagnostics can still inspect that file.
+
+The Problems button counts the same project findings as the list and the tree.
+The Problems footer and Language Tools count the same connected server
+instances; a pending start is not yet a running server. Diagnostic publications
 update only loaded ancestors. They never load a directory to display a badge.
 A progress notification alone does not advance the diagnostic fact cursor
 or rebuild the Problems rows. A native file observation retires the old

@@ -471,7 +471,7 @@ func TestContextSummaryAndCapacityReserve(t *testing.T) {
 	p = publication(b, 1)
 	p.Diagnostics = nil
 	publish(t, s, p)
-	summary := s.ContextSummaries()[b.Context.ID]
+	summary := s.ContextSummaries(nil)[b.Context.ID]
 	if summary.FilesTracked != 2 || summary.FilesAffected != 1 || summary.Errors != 1 || summary.Warnings != 1 || summary.LastDiagnostics.IsZero() {
 		t.Fatalf("summary: %+v", summary)
 	}
@@ -487,7 +487,7 @@ func TestContextSummaryAndCapacityReserve(t *testing.T) {
 	if err := s.Invalidate("doc-1", "changed"); err != nil {
 		t.Fatal(err)
 	}
-	summary = s.ContextSummaries()[b.Context.ID]
+	summary = s.ContextSummaries(nil)[b.Context.ID]
 	if summary.FilesTracked != 1 || summary.Errors != 0 || summary.FilesAffected != 0 {
 		t.Fatalf("stale counted: %+v", summary)
 	}
@@ -526,7 +526,7 @@ func TestContextSummariesCountOnlySetupSuspects(t *testing.T) {
 	publish("/p/was-clean.c", 2, insight.DiagError)
 	publish("/p/edited.c", 1, insight.DiagError)
 	s.NoteChanged("/p/edited.c")
-	got := s.ContextSummaries()["ctx"]
+	got := s.ContextSummaries(nil)["ctx"]
 	if got.FilesAffected != 3 || got.SetupSuspects != 1 {
 		t.Fatalf("summary = %+v, want 3 affected and 1 setup suspect", got)
 	}

@@ -533,12 +533,22 @@ func (m *Manager) reconcile() bool {
 			return true
 		}
 		m.mu.Unlock()
-		rootURI := resolveLSPRoot(path, root, spec.RootMarkers, spec.WorkspaceRootMarkers)
+		// A file outside the workspace, for example a library file that Go to
+		// Definition opened, uses the workspace's analysis context. Do not
+		// start a server at the library's folder and treat it as a project.
+		outside := outsideWorkspace(root, path)
+		rootURI := fileuri.FromPath(root)
+		if !outside {
+			rootURI = resolveLSPRoot(path, root, spec.RootMarkers, spec.WorkspaceRootMarkers)
+		}
 		key := lspServerKey(rootURI, spec)
 		m.mu.Lock()
 		if m.documents[path] != doc || generation != m.settingsGeneration || m.paused || m.closed || !m.wantedLocked(doc) {
 			m.mu.Unlock()
 			return true
+		}
+		if outside {
+			key = m.workspaceServerKeyLocked(spec, key)
 		}
 		doc.key, doc.language = key, spec.LanguageID
 		if m.states[key] == nil {
@@ -1340,11 +1350,17 @@ func (m *Manager) dropDocumentLocked(path string, doc *lspDocument, verifiedDisk
 	if client != nil {
 		m.closedDocuments = append(m.closedDocuments, lspClosedDocument{path, client})
 	}
-	if doc != nil && doc.diskView && !doc.editor {
+	switch {
+	case outsideWorkspace(m.workspaceRoot, path):
+		// A file outside the workspace has no retained project result.
+		if store := m.facts(); store != nil && store.RemoveMatching(func(b insight.Boundary) bool { return b.Source.Path == path }) > 0 {
+			m.bumpVersionLocked()
+		}
+	case doc != nil && doc.diskView && !doc.editor:
 		// The server saw the file as it is on disk; closing that view changes
 		// nothing else. Its result stays as the file's project result.
 		m.retainDiskViewLocked(path, doc, verifiedDiskCheck)
-	} else {
+	default:
 		m.advancePathContextLocked(path, "Producer document view closed or exceeded its limit.")
 	}
 	if m.inventory != nil && m.inventory.diskPull[path] != "" && m.projectCheckAllowedLocked() {
@@ -2030,6 +2046,36 @@ func lspServerKey(root string, spec setting.LSPServerSpec) string {
 	spec.RootMarkers, spec.WorkspaceRootMarkers = nil, nil
 	b, _ := json.Marshal(spec)
 	return fmt.Sprintf("%s|%x", root, sha256.Sum256(b))
+}
+
+// workspaceServerKeyLocked chooses the server of this launch configuration
+// for a file outside the workspace. Prefer a connected server, then the
+// workspace root, then a stable order among nested roots.
+func (m *Manager) workspaceServerKeyLocked(spec setting.LSPServerSpec, workspaceKey string) string {
+	suffix, best := lspServerKey("", spec), ""
+	for key, state := range m.states {
+		if !strings.HasSuffix(key, suffix) || state.stopped || state.closing || state.status == insight.LSPFailed {
+			continue
+		}
+		if best == "" {
+			best = key
+			continue
+		}
+		connected, bestConnected := state.status == insight.LSPConnected, m.states[best].status == insight.LSPConnected
+		if connected != bestConnected {
+			if connected {
+				best = key
+			}
+			continue
+		}
+		if key == workspaceKey || best != workspaceKey && key < best {
+			best = key
+		}
+	}
+	if best == "" {
+		return workspaceKey
+	}
+	return best
 }
 
 // editorActiveLocked reports whether the editor's own documents may use

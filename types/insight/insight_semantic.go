@@ -100,12 +100,18 @@ type Diagnostics struct {
 	// example missing build flags, not the code. Such a result is listed but
 	// not counted.
 	Setup bool
+	// Outside is set by the manager like Freshness: the file is outside the
+	// workspace, for example a library file that Go to Definition opened.
+	// Its editor shows the result while the file is open. Problems, counts
+	// and agents leave it out: it is not a problem of this project.
+	Outside bool
 }
 
 // Counted reports whether a result contributes to severity totals. A
-// superseded or unverified report is not a confirmed finding.
+// superseded or unverified report is not a confirmed finding, and a file
+// outside the workspace is not part of the project.
 func (d Diagnostics) Counted() bool {
-	return d.State != Stale && !d.Freshness.Superseded() && d.Freshness != FreshUnverified && !d.Setup
+	return d.State != Stale && !d.Freshness.Superseded() && d.Freshness != FreshUnverified && !d.Setup && !d.Outside
 }
 
 // Freshness tells a reader whether a retained result describes the file as it

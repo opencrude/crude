@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -1002,6 +1003,24 @@ func TestLanguageToolsShowServerStateAndControlExactInstances(t *testing.T) {
 	overview := s.lsp.form.Field("tool-overview").FieldState().Value.String()
 	if !strings.Contains(overview, "Server: Running · "+root) || strings.Contains(overview, "file:") {
 		t.Fatalf("server folder is not a native path %q:\n%s", root, overview)
+	}
+	// One server for each project root: the row says how many run, as the
+	// Problems footer counts them, instead of hiding the second process.
+	nested := filepath.Join(root, "nested")
+	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "fixture-server", Connected: true, RootURI: fileuri.FromPath(root)},
+		statuscenter.LSPServerHealth{ID: "fx-2", Name: "fixture-server", Command: "fixture-server", Connected: true, RootURI: fileuri.FromPath(nested)})
+	if got := cell(); got != "2 running" {
+		t.Fatalf("two running servers read %q, want \"2 running\"", got)
+	}
+	s.lsp.showDetail()
+	overview = s.lsp.form.Field("tool-overview").FieldState().Value.String()
+	if !strings.Contains(overview, "Server: Running · "+root) || !strings.Contains(overview, "Server: Running · "+nested) {
+		t.Fatalf("tool page does not list both servers:\n%s", overview)
+	}
+	push(statuscenter.LSPServerHealth{ID: "fx-1", Command: "fixture-server", Connected: true},
+		statuscenter.LSPServerHealth{ID: "fx-2", Command: "fixture-server", Starting: true})
+	if got := cell(); got != "1 running · Starting" {
+		t.Fatalf("pending start hides or inflates the running count: %q", got)
 	}
 }
 

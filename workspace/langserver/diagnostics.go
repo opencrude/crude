@@ -53,7 +53,13 @@ func (m *Manager) syncExportLocked() {
 		if !h.Answered || h.Path == "" {
 			continue
 		}
-		if doc := m.documents[h.Path]; doc != nil && doc.diskView && !doc.editor && doc.source.DocumentID == h.DocumentID {
+		doc := m.documents[h.Path]
+		if doc == nil && outsideWorkspace(m.workspaceRoot, h.Path) {
+			// A file outside the workspace has a result only while a holder
+			// has it open; a server's report for it alone is not kept.
+			continue
+		}
+		if doc != nil && doc.diskView && !doc.editor && doc.source.DocumentID == h.DocumentID {
 			// A borrowed view's answer is not yet a project result. Keep
 			// the existing file projection until the disk lease validates
 			// and the check commits or rejects the answer on release.
@@ -66,6 +72,10 @@ func (m *Manager) syncExportLocked() {
 	for path, h := range x.best {
 		freshness := m.freshnessLocked(path, h)
 		key := h.DocumentID + "\x00" + strconv.FormatUint(h.Changed, 10) + "\x00" + string(freshness)
+		outside := outsideWorkspace(m.workspaceRoot, path)
+		if outside {
+			key += "\x00outside"
+		}
 		if old, ok := x.log.Key(path); ok && old == key {
 			continue
 		}
@@ -75,6 +85,7 @@ func (m *Manager) syncExportLocked() {
 		}
 		batch.Freshness = freshness
 		batch.Setup = m.setupResultLocked(store, path, batch)
+		batch.Outside = outside
 		x.log.Put(path, key, batch)
 	}
 	for _, path := range x.log.Paths() {
@@ -211,7 +222,15 @@ func (m *Manager) FileDiagnostics(path string) (insight.Diagnostics, bool) {
 	if batch, ok := m.export.log.Get(path); ok || m.export.store == nil {
 		return batch, ok
 	}
-	return m.export.store.SnapshotPath(path)
+	batch, ok := m.export.store.SnapshotPath(path)
+	if ok && outsideWorkspace(m.workspaceRoot, path) {
+		if m.documents[path] == nil {
+			// Like the export, leave out a closed file outside the workspace.
+			return insight.Diagnostics{}, false
+		}
+		batch.Outside = true
+	}
+	return batch, ok
 }
 
 // The caller holds only the producer lock. This path never acquires document
