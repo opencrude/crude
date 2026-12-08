@@ -2,6 +2,7 @@ package terminalvt
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -100,6 +101,28 @@ type Projection struct {
 	// visual state without any additional PTY ingress generation.
 	ReadSequence uint64
 }
+
+// Lines returns each row as plain text: cell text in column order, wide-glyph
+// continuations skipped and trailing blanks trimmed.
+func (p Projection) Lines() []string {
+	lines := make([]string, len(p.Cells))
+	var b strings.Builder
+	for i, row := range p.Cells {
+		b.Reset()
+		for _, c := range row {
+			switch {
+			case c.Width == 0 && c.Text == "":
+			case c.Text == "":
+				b.WriteByte(' ')
+			default:
+				b.WriteString(c.Text)
+			}
+		}
+		lines[i] = strings.TrimRight(b.String(), " ")
+	}
+	return lines
+}
+
 type Modifiers uint8
 
 const (

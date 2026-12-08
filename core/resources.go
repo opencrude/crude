@@ -310,6 +310,8 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 		return func(context.Context) coreprotocol.Response {
 			var err error
 			switch input.Kind {
+			case "text":
+				err = terminals.Input(input.Lease, input.Data)
 			case "key":
 				err = terminals.Key(input.Lease, input.Key)
 			case "mouse":
@@ -323,7 +325,7 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			case "focus":
 				err = terminals.Focus(input.Lease, input.Focused)
 			default:
-				err = fmt.Errorf("invalid terminal input kind")
+				err = fmt.Errorf("invalid terminal input kind %q: use text, key, paste, mouse, focus, rename or clear", input.Kind)
 			}
 			return ok(wire(coreprotocol.Empty{}), err)
 		}, true
