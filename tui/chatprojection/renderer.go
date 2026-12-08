@@ -1759,9 +1759,15 @@ func (r *Renderer) derivePlanSupersession() {
 func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string, []PaintLine) {
 	defer observeRender(msg, time.Now())
 	origMsg := msg
-	asyncThought := r.thinkingBodyOnly && r.thoughtWork != nil && msg.Role == conversation.RoleThinking && msg.ThinkingDisplay.Kind.HasCompactPreview()
+	// Only a raw reasoning trace renders this sanitized text. A transcript
+	// thought row shows no text, and a Markdown thought body renders from its
+	// source block by block (plain thought text holds only letters and
+	// spaces). Sanitizing a whole thought for them would scan its full length
+	// on every frame while it streams.
+	bodyThought := r.thinkingBodyOnly && msg.Role == conversation.RoleThinking && msg.ThinkingDisplay.Kind.HasCompactPreview()
+	asyncThought := bodyThought && r.thoughtWork != nil
 	sanitized := *msg
-	if !asyncThought {
+	if msg.Role != conversation.RoleThinking || r.thinkingBodyOnly && !bodyThought {
 		sanitized.Content = rendering.SanitizeForTerminal(msg.Content)
 	}
 	sanitized.ProviderID = rendering.SanitizeForTerminal(msg.ProviderID)

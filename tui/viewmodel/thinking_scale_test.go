@@ -87,7 +87,9 @@ func TestLongMarkdownThinkingFramesStayBounded(t *testing.T) {
 			frames = frames[100:]
 			p95, worst := percentile(frames, 0.95), percentile(frames, 1)
 			t.Logf("%d frames: p50 %v, p95 %v, max %v", len(frames), percentile(frames, 0.5), p95, worst)
-			if p95 > 16*time.Millisecond || worst > 80*time.Millisecond {
+			// The normal suite enforces the frame budget; a race build only
+			// checks the rows, since its frame times are not the user's.
+			if !raceDetector && (p95 > 16*time.Millisecond || worst > 80*time.Millisecond) {
 				t.Fatalf("streaming a long thought froze the shell: p95 %v, max %v", p95, worst)
 			}
 			paneID := app.thinkingPaneID(agent)
@@ -335,7 +337,7 @@ func TestBurstMarkdownThinkingRendersOnTheShellWorkLane(t *testing.T) {
 			}
 			p95, worst := percentile(frameTimes, .95), percentile(frameTimes, 1)
 			t.Logf("%d burst frames: p95 %v, max %v", len(frameTimes), p95, worst)
-			if p95 > 16*time.Millisecond || worst > 80*time.Millisecond {
+			if !raceDetector && (p95 > 16*time.Millisecond || worst > 80*time.Millisecond) {
 				t.Fatal("burst blocked shell frames")
 			}
 			return
