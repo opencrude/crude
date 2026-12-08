@@ -213,6 +213,10 @@ func (m *App) dispatchMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m.dispatchMouseRightClick(msg)
 	}
 
+	// A press ends a resting pointer's documentation question. Clicking the
+	// card itself focuses it; a click elsewhere closes it as an outside click.
+	m.lsp.retirePointerHover()
+
 	// Click-outside handling for all popups. Check every open popup:
 	// if the click missed it, act based on its click-outside behavior.
 	if m.handlePopupClickOutside(msg) {
@@ -330,6 +334,11 @@ func (m *App) dispatchMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 func (m *App) dispatchMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
+	// The card scrolls without taking focus; any other scroll moves the
+	// source under it, so a passive card and a resting question end.
+	if m.windowManager == nil || !m.isSymbolHoverWindow(m.windowManager.WindowAt(msg.X, msg.Y)) {
+		m.dismissPointerHover()
+	}
 
 	if m.windowManager != nil {
 		if hitWin := m.windowManager.HandleMouseWheel(msg); hitWin != nil {
@@ -445,6 +454,12 @@ func (m *App) dispatchMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 			if m.chat.screen != nil {
 				m.chat.screen.ClearPaneGutterHover()
 			}
+			m.clearEditorPointer()
+			if m.isSymbolHoverWindow(fw) {
+				m.symbolHoverPointerOnCard()
+			} else {
+				cmds = append(cmds, m.symbolHoverPointerLeft())
+			}
 			m.handlePopupContentHover(fw, mouse.X, mouse.Y, mouse.Button)
 			return m, tea.Batch(cmds...)
 		}
@@ -452,6 +467,10 @@ func (m *App) dispatchMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	region := m.classifyShellRegion(mouse.X, mouse.Y, true)
 	if region != regionChat && m.chat.screen != nil {
 		m.chat.screen.ClearPaneGutterHover()
+	}
+	if region != regionEditor || !m.isEditorActive() {
+		m.clearEditorPointer()
+		cmds = append(cmds, m.symbolHoverPointerLeft())
 	}
 
 	// The root Host is the one hover authority for every shell region (dock,
@@ -461,8 +480,9 @@ func (m *App) dispatchMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	case regionEditor:
 		if m.isEditorActive() {
 			cmd := m.handleShellPointer(msg)
+			hover := m.symbolHoverPointerMoved()
 			m.updateDiagHoverPopup()
-			return m, cmd
+			return m, tea.Batch(cmd, hover)
 		}
 	case regionInput, regionChat:
 		if m.composer.input.InputDragging() {
@@ -480,7 +500,7 @@ func (m *App) dispatchMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	if region != regionEditor {
 		m.clearDiagHoverPopup()
 	}
-	return m, m.handleShellPointer(msg)
+	return m, tea.Batch(append(cmds, m.handleShellPointer(msg))...)
 }
 
 // capturingWindow is the window whose content host holds pointer capture.

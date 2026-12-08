@@ -660,13 +660,15 @@ func (m *Manager) AllDocumentSymbols() map[string][]insight.LSPSymbol {
 	return out
 }
 
-// RequestHover routes a hover request to the right client.
-func (m *Manager) RequestHover(ctx context.Context, filePath string, line, col int) (string, error) {
-	if !m.featureOn(func(s setting.LSP) bool { return s.Hover }) {
-		return "", nil
+// RequestHover routes a hover request to the right client. It is an explicit
+// question: the hover setting only stops the editor from asking when the
+// pointer rests, as VS Code's editor.hover.enabled does.
+func (m *Manager) RequestHover(ctx context.Context, filePath string, line, col int) (insight.LSPHover, error) {
+	if !m.featureOn(func(setting.LSP) bool { return true }) {
+		return insight.LSPHover{}, nil
 	}
 	var (
-		out string
+		out insight.LSPHover
 		err error
 	)
 	err = m.trackInflight(func() error {
@@ -678,7 +680,7 @@ func (m *Manager) RequestHover(ctx context.Context, filePath string, line, col i
 		var requestErr error
 		out, requestErr = client.RequestHover(requestCtx, filePath, line, col)
 		if !valid() {
-			out = ""
+			out = insight.LSPHover{}
 			return fmt.Errorf("LSP document changed during hover")
 		}
 		return requestErr

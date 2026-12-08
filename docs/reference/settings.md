@@ -1579,6 +1579,10 @@ These are ordinary application/workspace preferences. Saves patch only edited
 leaves; Reset inherits the current parent. Changing completion behavior does not
 restart language servers or grant analysis trust.
 
+**Documentation on hover** (`lsp.hover`, default on) shows a symbol's
+documentation when the pointer rests on it. Off stops only the pointer path;
+Alt+K at the caret still asks the server.
+
 **Inlay hints** is the ordinary Boolean leaf `lsp.inlay_hints` and defaults
 **Off**. Explicit false overrides remain distinct from an absent inherited value;
 Reset inherits the latest parent value. This is a read-only inline-label display

@@ -27,6 +27,11 @@ import (
 
 func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
+	// Symbol documentation under the pointer is passive: a key retires it,
+	// and Escape that closes it does nothing else.
+	if m.symbolHoverKey(msg) {
+		return m, nil
+	}
 	// Passive link details do not take typing focus. Once focused, the
 	// reader clears a selection before Escape dismisses the window.
 	if m.connectionHover != nil && !m.readerCoveredByMenu(ui.OverlayConnectionHealth) {

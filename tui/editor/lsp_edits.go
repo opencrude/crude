@@ -16,13 +16,33 @@ import (
 
 // LSPCursorPosition returns the visual editor cursor as a UTF-16 wire position.
 func (e *Editor) LSPCursorPosition() (line, col int) {
-	line = e.cursor.Line
+	return e.LSPPosition(e.cursor)
+}
+
+// LSPPosition returns a visual source position as a UTF-16 wire position.
+func (e *Editor) LSPPosition(pos Position) (line, col int) {
+	line = pos.Line
 	raw := e.LineText(line)
-	off := VisualColToByteOffset(raw, e.cursor.Col, e.TabWidth())
+	off := VisualColToByteOffset(raw, pos.Col, e.TabWidth())
 	for _, r := range raw[:off] {
 		col += utf16.RuneLen(r)
 	}
 	return line, col
+}
+
+// LSPVisualRange converts a UTF-16 wire range to visual positions. It rejects
+// a reversed range or an endpoint outside the document.
+func (e *Editor) LSPVisualRange(r insight.LSPNavigationRange) (start, end Position, err error) {
+	if r.End.Line < r.Start.Line || r.End.Line == r.Start.Line && r.End.Character < r.Start.Character {
+		return Position{}, Position{}, fmt.Errorf("LSP range: reversed")
+	}
+	if start, err = e.lspVisualPosition(r.Start.Line, r.Start.Character); err != nil {
+		return Position{}, Position{}, err
+	}
+	if end, err = e.lspVisualPosition(r.End.Line, r.End.Character); err != nil {
+		return Position{}, Position{}, err
+	}
+	return start, end, nil
 }
 
 // SetLSPCursorPosition rejects invalid wire positions without moving the cursor.

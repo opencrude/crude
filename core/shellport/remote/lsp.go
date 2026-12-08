@@ -269,7 +269,7 @@ func (l *lspReplica) RequestDocumentSymbols(ctx context.Context, path string) []
 	out, _ := l.query(ctx, coreprotocol.LSPRequestDocumentSymbols, coreprotocol.LSPRequest{Path: path})
 	return out.Symbols
 }
-func (l *lspReplica) RequestHover(ctx context.Context, path string, line, col int) (string, error) {
+func (l *lspReplica) RequestHover(ctx context.Context, path string, line, col int) (insight.LSPHover, error) {
 	out, err := l.query(ctx, coreprotocol.LSPRequestHover, coreprotocol.LSPRequest{Path: path, Line: line, Col: col})
 	return out.Hover, err
 }

@@ -385,8 +385,8 @@ func (m *Manager) ProbeHover(ctx context.Context, path string, position insight.
 		if err != nil {
 			return err
 		}
-		var hoverErr error
-		text, hoverErr = client.RequestHover(ctx, path, line, col)
+		hover, hoverErr := client.RequestHover(ctx, path, line, col)
+		text = hover.Text
 		return hoverErr
 	})
 	if err != nil {

@@ -710,41 +710,6 @@ func (l *LSPIntegration) RequestDocumentSymbols(ctx context.Context, filePath st
 	return out
 }
 
-// RequestHover returns the hover information (markup content + range) for the
-// symbol at (line, col). Returns nil if no hover info is available.
-func (l *LSPIntegration) RequestHover(ctx context.Context, filePath string, line, col int) (string, error) {
-	defer l.observeRequest("hover", time.Now())
-	l.mu.Lock()
-	fp := filepath.Clean(filePath)
-	state, ok := l.openFiles[fp]
-	if l.client == nil || !ok {
-		l.mu.Unlock()
-		return "", fmt.Errorf("file not open in LSP")
-	}
-	uri := state.uri
-	client := l.client
-	version := stateVersion(state)
-	l.mu.Unlock()
-
-	hover, err := client.RequestHover(ctx, uri, protocol.Position{
-		Line:      uint32(line),
-		Character: uint32(col),
-	})
-	if !l.currentDocument(fp, client, state, version) {
-		return "", context.Canceled
-	}
-	if err != nil {
-		return "", err
-	}
-	if hover == nil || hover.Contents.Value == "" {
-		return "", nil
-	}
-	// Hover.Contents can be a string, MarkupContent, or MarkedString.
-	// protocol normalizes it to a single string in our usage; strip basic
-	// markdown noise for terminal display.
-	return stripMarkdown(hover.Contents.Value), nil
-}
-
 // RequestRename returns the workspace edit that would rename the symbol at
 // (line, col) to newName. The caller is responsible for applying the edit.
 func (l *LSPIntegration) RequestRename(ctx context.Context, filePath string, line, col int, newName string) (insight.LSPRenameEdit, error) {

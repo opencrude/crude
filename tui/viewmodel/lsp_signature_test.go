@@ -32,6 +32,12 @@ type signatureTestService struct {
 	notReady          bool
 	aggregateNotReady bool
 	assistance        *insight.LSPAssistanceCapabilities
+	// Symbol documentation answers. hoverOff turns the hover setting off.
+	hover      insight.LSPHover
+	hoverErr   error
+	hoverOff   bool
+	hoverCalls atomic.Int64
+	hoverAt    atomic.Pointer[[2]int]
 }
 
 func (s *signatureTestService) ServerReady() bool { return !s.notReady && !s.aggregateNotReady }

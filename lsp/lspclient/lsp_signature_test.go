@@ -34,7 +34,8 @@ func TestSignatureProtocolNegotiationAndExactParameters(t *testing.T) {
 		help.Signatures[0].Parameters[1].Documentation != "Remaining text" {
 		t.Fatalf("wrong parameter information from framed provider: %#v", help)
 	}
-	trace, err := integration.RequestHover(ctx, path, 0, 0)
+	traceHover, err := integration.RequestHover(ctx, path, 0, 0)
+	trace := traceHover.Text
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,8 @@ func TestSignatureUnsupportedIsNotEmptyAndDoesNotProbe(t *testing.T) {
 	if _, err := integration.RequestSignatureHelp(ctx, path, 0, 5, insight.LSPSignatureContext{}); !errors.Is(err, insight.ErrSignatureHelpUnsupported) {
 		t.Fatal("unsupported provider became an empty successful answer", err)
 	}
-	trace, err := integration.RequestHover(ctx, path, 0, 0)
+	traceHover, err := integration.RequestHover(ctx, path, 0, 0)
+	trace := traceHover.Text
 	if err != nil || strings.Contains(trace, "textDocument/signatureHelp") {
 		t.Fatal("unsupported provider was probed", trace, err)
 	}

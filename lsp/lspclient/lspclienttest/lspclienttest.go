@@ -63,8 +63,8 @@ func (c *Stub) RequestDocumentSymbols(context.Context, string) []insight.LSPSymb
 }
 
 // RequestHover returns an empty hover.
-func (c *Stub) RequestHover(context.Context, string, int, int) (string, error) {
-	return "", nil
+func (c *Stub) RequestHover(context.Context, string, int, int) (insight.LSPHover, error) {
+	return insight.LSPHover{}, nil
 }
 
 // RequestSignatureHelp returns no active signature.

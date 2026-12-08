@@ -215,6 +215,7 @@ func (e *Editor) HandleEvent(msg tea.Msg) tea.Cmd {
 		}
 		if e.IsMouseDragging() {
 			e.ClearHover()
+			e.pointerOK = false
 			return e.movePointerSelection(msg.X, msg.Y)
 		}
 		e.refreshMouseHover(msg.Mouse().X, msg.Mouse().Y)

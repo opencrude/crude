@@ -34,6 +34,9 @@ type lspFeature struct {
 	semanticSequence   uint64
 	occurrence         *occurrenceRequest
 	inlayInspector     *inlayInspectorState
+	hover              *symbolHoverRequest
+	hoverCard          *symbolHoverCard
+	hoverHideSequence  uint64
 }
 
 func (l *lspFeature) retiredBatch(path, id string) bool {

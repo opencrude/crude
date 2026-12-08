@@ -46,7 +46,7 @@ type LSPService interface {
 	// client and caches the result for the document outline panel.
 	RequestDocumentSymbols(ctx context.Context, filePath string) []insight.LSPSymbol
 	// RequestHover routes a hover request to the right client.
-	RequestHover(ctx context.Context, filePath string, line, col int) (string, error)
+	RequestHover(ctx context.Context, filePath string, line, col int) (insight.LSPHover, error)
 	RequestSignatureHelp(ctx context.Context, filePath string, line, col int, trigger insight.LSPSignatureContext) (insight.LSPSignatureHelp, error)
 	RestartServer(id string) bool
 	// ServerHealthSnapshots exposes every configured/attempted server separately.

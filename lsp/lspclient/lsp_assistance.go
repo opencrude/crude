@@ -28,7 +28,18 @@ func (l *LSPIntegration) AssistanceCapabilities(path string) insight.LSPAssistan
 		out.SignatureTriggers = assistanceCharacters(s.TriggerCharacters)
 		out.SignatureRetriggers = assistanceCharacters(s.RetriggerCharacters)
 	}
+	out.Hover = hoverSupported(server.HoverProvider)
 	return out
+}
+
+// hoverSupported reads hoverProvider: true or HoverOptions advertise hover;
+// an absent provider or false does not.
+func hoverSupported(provider *protocol.Or_ServerCapabilities_hoverProvider) bool {
+	if provider == nil || provider.Value == nil {
+		return false
+	}
+	enabled, isBool := provider.Value.(bool)
+	return !isBool || enabled
 }
 
 func assistanceCharacters(in []string) []string {

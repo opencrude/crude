@@ -55,7 +55,7 @@ func (m *App) updateDiagHoverPopup() {
 	ed := m.EditorState.Editor
 	state := ed.HoverState()
 	id, current := ed.DiagnosticCursor()
-	if !current || len(state.Messages) == 0 || m.overlayHost.IsOpen(ui.OverlayDiagContext) {
+	if !current || len(state.Messages) == 0 || m.overlayHost.IsOpen(ui.OverlayDiagContext) || m.symbolHoverCoversPointer(ed) {
 		m.clearDiagHoverPopup()
 		return
 	}
