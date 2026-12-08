@@ -120,14 +120,16 @@ type ContextSummary struct {
 	LastDiagnostics                      time.Time
 }
 
-func (s *Store) ContextSummaries() map[string]ContextSummary {
+// ContextSummaries groups current results for paths accepted by include.
+// A nil filter includes every path.
+func (s *Store) ContextSummaries(include func(string) bool) map[string]ContextSummary {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make(map[string]ContextSummary)
 	files := make(map[string]map[string]bool)
 	for _, e := range s.documents {
 		a := e.answer
-		if a.ID == "" || a.State == insight.Stale {
+		if a.ID == "" || a.State == insight.Stale || include != nil && !include(a.Boundary.Source.Path) {
 			continue
 		}
 		id, path := a.Boundary.Context.ID, a.Boundary.Source.Path

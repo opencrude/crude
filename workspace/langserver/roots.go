@@ -13,6 +13,12 @@ func pathWithin(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// outsideWorkspace reports whether path lies outside a known workspace root,
+// for example a library file that Go to Definition opened.
+func outsideWorkspace(root, path string) bool {
+	return root != "" && root != "." && !pathWithin(root, path)
+}
+
 // resolveLSPRoot honors language-specific markers, including wildcard project
 // files, without descending into source trees. Workspace markers (from the
 // catalog) win over nearer markers. Workspace folders are a boundary, not

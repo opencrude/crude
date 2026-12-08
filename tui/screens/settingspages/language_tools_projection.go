@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"crude/insight/catalog"
@@ -288,6 +289,21 @@ func (r languageToolRow) instances(health []statuscenter.LSPServerHealth) []stat
 		out = append(out, server)
 	}
 	return out
+}
+
+// runtimeLabel counts the same ready instances as the Problems footer and
+// keeps a pending start or failure visible alongside them.
+func runtimeLabel(instances []statuscenter.LSPServerHealth) string {
+	state := runtimeState(instances)
+	running := statuscenter.RunningLSPCount(instances)
+	if running == 0 || running == 1 && state == "Running" {
+		return state
+	}
+	label := strconv.Itoa(running) + " running"
+	if state != "Running" {
+		label += " · " + state
+	}
+	return label
 }
 
 // runtimeState is the row's live state, or "" when no instance exists. A

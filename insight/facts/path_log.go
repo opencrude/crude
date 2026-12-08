@@ -43,9 +43,6 @@ func (l *PathLog) Cursor() insight.DiagnosticCursor {
 	return insight.DiagnosticCursor{Log: l.id, Revision: l.revision}
 }
 
-// Len is the number of files with a retained result.
-func (l *PathLog) Len() int { return len(l.entries) }
-
 // Key returns the owner's change key for path.
 func (l *PathLog) Key(path string) (string, bool) {
 	e, ok := l.entries[path]
