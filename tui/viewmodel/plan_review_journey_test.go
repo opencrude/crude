@@ -46,6 +46,7 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	until(func() bool {
+		letPromptAppear(app)
 		projection := app.activeSessionProjection()
 		return projection != nil && projection.decision != nil && projection.decision.Purpose() == "implement_plan"
 	})
@@ -163,6 +164,7 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 
 	// Implement revision 2 from the decision in the chat.
 	until(func() bool {
+		letPromptAppear(app)
 		projection := app.activeSessionProjection()
 		return projection != nil && projection.decision != nil && strings.HasPrefix(projection.decisionData, "2:implement")
 	})
@@ -258,6 +260,7 @@ func TestPlanNewSessionConnectedJourney(t *testing.T) {
 	runAppCommand(t, app, cmd)
 	until(func() bool {
 		projection := app.activeSessionProjection()
+		letPromptAppear(app)
 		return projection != nil && projection.decision != nil && projection.decision.Purpose() == "implement_plan"
 	})
 	app.paintShellFrame()

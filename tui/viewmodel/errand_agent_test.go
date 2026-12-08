@@ -184,8 +184,8 @@ func TestErrandQuestionWaitsWhileTheUserTypes(t *testing.T) {
 	if app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("Errand's question opened while the user was typing")
 	}
-	app.LastInteractionTime = time.Now().Add(-errandEnsureQuietPeriod)
-	app.workspaceErrandTick(time.Now())
+	app.LastInteractionTime = time.Now().Add(-shellQuietPeriod)
+	app.tickAgentPrompts(time.Now())
 	if !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.agents.prompts[0].inline {
 		t.Fatal("Errand's question did not open after the user paused")
 	}

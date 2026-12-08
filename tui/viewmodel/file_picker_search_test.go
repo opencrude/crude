@@ -54,6 +54,116 @@ func TestFilePickerSearchFindsUnloadedDescendant(t *testing.T) {
 	}
 }
 
+func TestOpenFileSearchNavigatesMatchesFromNearestToDeepest(t *testing.T) {
+	app := newTestApp(t)
+	root := t.TempDir()
+	shallow := filepath.Join(root, "down.md")
+	middle := filepath.Join(root, "z", "Down.md")
+	deepDir := root
+	for range 100 {
+		deepDir = filepath.Join(deepDir, "a")
+	}
+	deep := filepath.Join(deepDir, "Down.md")
+	for _, path := range []string{deep, middle, shallow} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.FilePicker = filepickerscreen.New(app.Theme)
+	app.FilePicker.Open(root, filepickerscreen.ModeOpenFile, nil)
+	component := ui.NewComponentWidget(app.Theme, app.FilePicker, 80, 24)
+	app.FilePicker.SetFocusHandler(component.Focus)
+	host := component.Host()
+	host.Layout()
+	app.FilePicker.FocusFilter()
+
+	query := host.Handle(tea.KeyPressMsg{Code: 'D', Text: "Down"}).Cmd().(filepickerscreen.SearchMsg)
+	app.applyPickerPathSearchResult(app.beginPickerPathSearch(query)().(pickerPathSearchResultMsg))
+	if got, want := app.FilePicker.VisiblePaths(), []string{shallow, middle, deep}; !slices.Equal(got, want) {
+		t.Fatalf("Open File result order: got %d rows, starts with %q; want %v", len(got), got[:min(3, len(got))], want[:2])
+	}
+	open := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if open.Cmd == nil {
+		t.Fatal("Enter in the search field did not open the first result")
+	}
+	if msg, ok := open.Cmd().(filepickerscreen.SelectMsg); !ok || msg.Path != shallow || msg.Folder {
+		t.Fatalf("Enter opened %#v, want the root-level file", msg)
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	if entry, ok := app.FilePicker.Selected(); !ok || entry.Path != middle {
+		t.Fatalf("Down moved to %+v, want the next shallowest file", entry)
+	}
+	app.FilePicker.FocusFilter()
+	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	edit := host.Handle(tea.KeyPressMsg{Code: 'm', Text: "missing"})
+	if edit.Cmd == nil {
+		t.Fatal("changing the query did not start a search")
+	}
+	if got := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); got.Cmd != nil {
+		t.Fatal("Enter could still activate the old query before the new request reached Update")
+	}
+	next := app.beginPickerPathSearch(edit.Cmd().(filepickerscreen.SearchMsg))
+	if next == nil {
+		t.Fatal("the stale activation invalidated the new search")
+	}
+	app.applyPickerPathSearchResult(next().(pickerPathSearchResultMsg))
+	if got := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); got.Cmd != nil {
+		t.Fatal("Enter activated a browse path when the search had no results")
+	}
+	app.FilePicker.FocusTree()
+	for _, key := range []rune{tea.KeyEnter, tea.KeyRight} {
+		if got := host.Handle(tea.KeyPressMsg{Code: key}); got.Cmd != nil {
+			t.Fatal("an empty results list must not navigate to the hidden root")
+		}
+	}
+}
+
+func TestOpenFileSearchConnectedUsesTheBrowsedFolder(t *testing.T) {
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	project := t.TempDir()
+	shell := newRemoteJourneyShell(t, runtime, project)
+	app := shell.app
+	inside := filepath.Join(project, "down-folder")
+	if err := os.MkdirAll(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ root, catalogRoot string }{{t.TempDir(), ""}, {inside, project}} {
+		target := filepath.Join(tt.root, "down.txt")
+		if err := os.WriteFile(target, []byte("file in the browsed folder"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tt.root, "unrelated.txt"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		app.FilePicker = filepickerscreen.New(app.Theme)
+		app.FilePicker.Open(tt.root, filepickerscreen.ModeOpenFile, nil)
+		component := ui.NewComponentWidget(app.Theme, app.FilePicker, 80, 24)
+		app.FilePicker.SetFocusHandler(component.Focus)
+		host := component.Host()
+		host.Layout()
+		app.FilePicker.FocusFilter()
+		query := host.Handle(tea.KeyPressMsg{Code: 'd', Text: "down"}).Cmd().(filepickerscreen.SearchMsg)
+		result := app.beginPickerPathSearch(query)().(pickerPathSearchResultMsg)
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		wantRoot := tt.catalogRoot
+		if wantRoot == "" {
+			wantRoot = tt.root
+		}
+		if result.catalog.Root != wantRoot {
+			t.Fatalf("browsing %s used catalog %s, want %s", tt.root, result.catalog.Root, wantRoot)
+		}
+		app.applyPickerPathSearchResult(result)
+		if paths := app.FilePicker.VisiblePaths(); !slices.Equal(paths, []string{target}) {
+			t.Fatalf("connected picker returned %v, want only %s", paths, target)
+		}
+	}
+}
+
 func TestFilePickerToggleMessageKeepsPickerOpen(t *testing.T) {
 	app := newTestApp(t)
 	root := t.TempDir()

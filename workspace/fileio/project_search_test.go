@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -170,6 +171,27 @@ func TestSearchProjectNamesOnlyMatchesPathsOnly(t *testing.T) {
 	}
 	if len(paths) != 2 || !slices.Contains(paths, "core/client/files.go") || !slices.Contains(paths, "core/port/remote/files.go") {
 		t.Fatalf("names-only search = %v", paths)
+	}
+}
+
+func TestGoToFileRanksNearbyMatchesBeforeDeeperPaths(t *testing.T) {
+	files := []ProjectFile{
+		{Rel: strings.Repeat("a/", 100) + "Down.md"},
+		{Rel: "z/Down.md"},
+		{Rel: "down.md"},
+	}
+	for _, query := range []string{"Down", "Down.md"} {
+		matches, err := SearchProjectFiles(t.Context(), files, query, ProjectSearchOptions{NamesOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var paths []string
+		for _, match := range matches {
+			paths = append(paths, match.RelativePath)
+		}
+		if !slices.Equal(paths, []string{files[2].Rel, files[1].Rel, files[0].Rel}) {
+			t.Fatalf("Go to File query %q returned %v, want the nearest matches first", query, paths)
+		}
 	}
 }
 

@@ -227,8 +227,7 @@ func Encode(doc Document) ([]byte, error) {
 
 func validateDocument(doc Document) error {
 	for _, rule := range doc.VendoredPaths {
-		names := strings.Split(strings.TrimSuffix(rule, "/"), "/")
-		for _, name := range names {
+		for name := range strings.SplitSeq(strings.TrimSuffix(rule, "/"), "/") {
 			if _, err := path.Match(name, ""); err != nil || name == "" || strings.ContainsAny(name, "\\\r\n") {
 				return fmt.Errorf("%w: vendored path %q", errInvalidInput, rule)
 			}

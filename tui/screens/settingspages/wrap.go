@@ -1,0 +1,43 @@
+package settingspages
+
+import (
+	"strconv"
+
+	"crude/tui/ui"
+	"crude/types/setting"
+)
+
+const fieldWordWrapColumn = "word-wrap-column"
+
+func wrapColumnField(column int) *ui.FieldState {
+	field := ui.NumberFieldState(fieldWordWrapColumn, "Word wrap column", column, "columns", "Limit line width when Word wrap is on. Use 0 to fit the pane.")
+	field.Validator = func(value ui.FieldValue) []string {
+		if _, err := parseWrapColumn(value.String()); err != nil {
+			return []string{"Enter a whole number from 0 to 2147483647."}
+		}
+		return nil
+	}
+	return field
+}
+
+func parseWrapColumn(value string) (int, error) {
+	n, err := strconv.ParseUint(value, 10, 31)
+	return int(n), err
+}
+
+func (m *Model) invalidWrapColumn() bool {
+	field := m.categories[catEditor].Form.Field(fieldWordWrapColumn)
+	return field.Dirty && field.HasErrors()
+}
+
+// Invalid input is not a typed edit. Preserve it when an unrelated page is
+// reset, but discard it when the Editor page itself is reset.
+func (m *Model) retainInvalidWrapColumn(next *Model, keep func(setting.Edit) bool) {
+	if !m.invalidWrapColumn() || !keep(setting.Edit{Path: []string{"editor", "word_wrap_column"}}) {
+		return
+	}
+	field := next.categories[catEditor].Form.Field(fieldWordWrapColumn)
+	field.Value = m.categories[catEditor].Form.Field(fieldWordWrapColumn).Value
+	field.Dirty = true
+	field.Validate()
+}

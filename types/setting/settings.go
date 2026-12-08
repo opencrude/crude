@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -261,6 +262,9 @@ func NormalizeEditor(s Editor) Editor {
 		s.TabSize = 4
 	}
 	s.TabSize = min(s.TabSize, 32)
+	if s.WordWrapColumn < 0 || s.WordWrapColumn > math.MaxInt32 {
+		s.WordWrapColumn = 0
+	}
 	if !s.NewFileEncoding.Valid() {
 		s.NewFileEncoding = ""
 	}

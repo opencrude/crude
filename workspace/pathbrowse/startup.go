@@ -16,9 +16,19 @@ import (
 // The ordinary picker walker sorts complete directories before its callback;
 // that is not suitable for a giant home/Downloads directory before attachment.
 func ScanStartupFolders(ctx context.Context, root string, hidden bool) (Catalog, error) {
+	return scanPickerPaths(ctx, root, hidden, true)
+}
+
+// ScanPickerPaths discovers files and folders under the browsed root with
+// the same visited-entry and path-byte bounds as the startup picker.
+func ScanPickerPaths(ctx context.Context, root string, hidden bool) (Catalog, error) {
+	return scanPickerPaths(ctx, root, hidden, false)
+}
+
+func scanPickerPaths(ctx context.Context, root string, hidden, directoriesOnly bool) (Catalog, error) {
 	const maxEntries = 10_000
 	const maxPathBytes = 2 << 20
-	var out Catalog
+	out := Catalog{Root: root}
 	queue := []string{root}
 	pathBytes := len(root)
 	for len(queue) > 0 {
@@ -49,11 +59,12 @@ func ScanStartupFolders(ctx context.Context, root string, hidden bool) (Catalog,
 						return nil
 					}
 					out.Visited++
-					if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+					isDir := entry.IsDir()
+					if directoriesOnly && !isDir || entry.Type()&os.ModeSymlink != 0 {
 						continue
 					}
 					name := entry.Name()
-					if !hidden && strings.HasPrefix(name, ".") || skipStartupDirectory(name) {
+					if !hidden && strings.HasPrefix(name, ".") || isDir && skipStartupDirectory(name) {
 						out.Skipped++
 						continue
 					}
@@ -67,8 +78,10 @@ func ScanStartupFolders(ctx context.Context, root string, hidden bool) (Catalog,
 						out.Truncated = true
 						return nil
 					}
-					out.Entries = append(out.Entries, fastwalk.Entry{Path: path, Relative: rel, Name: name, IsDir: true, Depth: strings.Count(rel, string(filepath.Separator)) + 1})
-					queue = append(queue, path)
+					out.Entries = append(out.Entries, fastwalk.Entry{Path: path, Relative: rel, Name: name, IsDir: isDir, Depth: strings.Count(rel, string(filepath.Separator)) + 1})
+					if isDir {
+						queue = append(queue, path)
+					}
 				}
 				if errors.Is(readErr, io.EOF) {
 					return nil

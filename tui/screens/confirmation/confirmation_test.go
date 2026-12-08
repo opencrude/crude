@@ -9,7 +9,38 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/conversation"
 )
+
+func TestGuardedModelSwitchTabsThroughRememberBeforeChoices(t *testing.T) {
+	screen, host := testHost(t, Details{Operation: conversation.ModelSwitchOperation, ReviewFirst: true})
+	if !host.Focus(screen.InitialFocus()) {
+		t.Fatal("could not focus the model switch reader")
+	}
+	keep := tea.KeyPressMsg{Code: 'k', Text: "k"}
+	if result := host.Handle(keep); result.Cmd != nil {
+		t.Fatal("the model switch reader accepted a choice")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	if host.Focused() != RememberID {
+		t.Fatal("Tab did not reach Do not ask again")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeySpace})
+	if result := host.Handle(keep); result.Cmd != nil {
+		t.Fatal("the checkbox accepted a choice")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	if host.Focused() != ActionsID {
+		t.Fatal("Tab did not reach the choice buttons")
+	}
+	result := host.Handle(keep)
+	if result.Cmd == nil {
+		t.Fatal("the focused choices did not accept Keep context")
+	}
+	if msg := result.Cmd().(ResultMsg); msg.Choice != conversation.ModelSwitchKeep || !msg.Remember {
+		t.Fatalf("the choice did not keep and remember context: %+v", msg)
+	}
+}
 
 func TestConfirmationQuickKeysUseTypedActions(t *testing.T) {
 	for _, test := range []struct {

@@ -108,6 +108,7 @@ func (m *App) openSessionDecision(agentID, title string, spec decision.Spec) {
 	if projection == nil || projection.decision == nil {
 		return
 	}
+	projection.decisionOffer = nil
 	projection.decision.Show(spec)
 	projection.decisionAgentID, projection.decisionData = agentID, ""
 	projection.deck.Close(sessionDecisionPanelID)
@@ -116,9 +117,34 @@ func (m *App) openSessionDecision(agentID, title string, spec decision.Spec) {
 		projection.deckHost.MarkLayout()
 		return
 	}
-	projection.deckFocused = true
-	projection.deckFocus = decision.ActionsID
+	if m.activeSessionDeck() == projection {
+		projection.deckFocused = true
+		projection.deckFocus = projection.decision.InitialFocus()
+	}
 	projection.deckHost.MarkLayout()
+}
+
+// Automatic offers wait like agent prompts; an explicit user command still
+// opens its own decision immediately. The offer rechecks its source at display.
+func (m *App) offerSessionDecision(present func()) {
+	if projection := m.activeSessionProjection(); projection != nil {
+		projection.decisionOffer = present
+		m.tickSessionDecision(time.Now())
+	}
+}
+
+func (m *App) tickSessionDecision(now time.Time) {
+	if m.sessions.projections == nil {
+		return
+	}
+	projection := m.sessions.projections.items[m.ActiveSession]
+	if projection == nil || projection.decisionOffer == nil || projection.decisionAgentID != "" ||
+		m.agents.prompt != nil || m.sessionDecisionPending() || !m.canPresentAgentPrompt(now) {
+		return
+	}
+	present := projection.decisionOffer
+	projection.decisionOffer = nil
+	present()
 }
 
 func (m *App) openSessionYoloPanel() {
@@ -211,7 +237,7 @@ func (m *App) sessionDeckBlocking() bool {
 // act around the decision, such as self-control effects, a core restart, or a
 // remote shell receipt that must report the decision as pending.
 func (m *App) sessionDecisionPending() bool {
-	if m.sessionDeckBlocking() {
+	if m.sessionDeckBlocking() || m.activeFamilyHasAgentPrompt() {
 		return true
 	}
 	projection := m.activeSessionDeck()
@@ -238,6 +264,7 @@ func (m *App) handleSessionDeckEvent(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	before := m.deckPanelIDs()
+	m.applyPendingSessionDeckFocus(projection)
 	result := projection.deckHost.Handle(msg)
 	if result.Action != nil {
 		if m.handleTerminalAction(*result.Action) {
@@ -271,10 +298,13 @@ func (m *App) normalizeSessionDeckFocus(projection *sessionProjection) {
 	projection.deckHost.Focus(ui.RootID)
 }
 
-func (m *App) focusSessionDeckAfterLayout(projection *sessionProjection) {
+func (m *App) applyPendingSessionDeckFocus(projection *sessionProjection) {
 	if projection == nil || !projection.deckFocused || projection.deckFocus == ui.RootID {
 		return
 	}
+	// Input can arrive before the first paint after a panel replacement.
+	// Apply the new focus before a reused component ID can receive that key.
+	projection.deckHost.Layout()
 	if projection.deckHost.Focus(projection.deckFocus) {
 		projection.deckFocus = ui.RootID
 	}

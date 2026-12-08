@@ -216,7 +216,7 @@ func (d *deckMount) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintConte
 	proj.deckHost.SetFrame(d.app.SpinFrame)
 	proj.deckHost.SetFocusActive(ctx.Focused)
 	proj.deckHost.Layout()
-	d.app.focusSessionDeckAfterLayout(proj)
+	d.app.applyPendingSessionDeckFocus(proj)
 	proj.deckHost.Paint(d.surf.Buffer())
 	surface.BlitOpaque(buf, ox+b.X, oy+b.Y, d.surf.Buffer())
 }
@@ -226,6 +226,7 @@ func (d *deckMount) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if proj == nil || !proj.deck.IsOpen() {
 		return ui.EventResult{}
 	}
+	d.app.applyPendingSessionDeckFocus(proj)
 	result := proj.deckHost.Handle(deckLocalMsg(evt.ToMsg(), ctx.LocalX, ctx.LocalY))
 	if result.Action != nil && result.Action.ID == "paneldeck.empty" {
 		proj.deckFocused = false

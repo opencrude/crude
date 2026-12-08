@@ -20,7 +20,7 @@ import (
 	"testing"
 )
 
-const presentationVisualSource = "package sample\n\nfunc work() {\n\tcall(\"é界\")  \n}\n"
+const presentationVisualSource = "package sample\n\nfunc work() {\n\tcall(\"é界\")  \n}\n\n// This source line wraps at the chosen column instead of filling the pane.\n"
 
 func TestEditorPresentationVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_EDITOR_PRESENTATION") != "1" {
@@ -31,6 +31,73 @@ func TestEditorPresentationVisualAcceptance(t *testing.T) {
 func TestEditorPresentationVisualHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) { runEditorPresentationVisual(t, true, size[0], size[1]) })
+	}
+}
+
+func TestEditorWrapPageResetRetainsOffPageInvalidDraft(t *testing.T) {
+	runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
+		settings := w.AppDefaults()
+		settings.Editor.WordWrapColumn = 72
+		w.SetAppDefaults(settings)
+		restrictFixture(t, w)
+	})
+	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+	app := shell.app
+	app.openWorkspaceSettings()
+	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	body := app.settingsSurface(window)
+	goToPage := func(name string) {
+		t.Helper()
+		for i, category := range body.Model().Categories() {
+			if category.Name == name {
+				body.Model().SelectCategory(i)
+				body.SetModel(body.Model())
+				app.paintShellFrame()
+				return
+			}
+		}
+		t.Fatalf("the %s page is not available", name)
+	}
+	wrapField := func() *ui.Form {
+		t.Helper()
+		for _, child := range body.Children() {
+			if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID && form.Field("word-wrap-column") != nil {
+				return form
+			}
+		}
+		t.Fatal("Word wrap column is missing")
+		return nil
+	}
+	reset := func() {
+		t.Helper()
+		action := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.reset"})
+		if action.Cmd == nil {
+			t.Fatal("the Settings reset action is not available")
+		}
+		owner := body.Model()
+		runAppCommand(t, app, action.Cmd)
+		if owner == body.Model() {
+			t.Fatal("connected reset did not publish a new page baseline")
+		}
+	}
+	goToPage("Editor")
+	body.FocusForm()
+	wrapField().FocusField("word-wrap-column")
+	app.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	app.Update(tea.KeyPressMsg{Code: '-', Text: "-"})
+	app.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
+	if got := wrapField().Field("word-wrap-column").FieldState().Value.String(); got != "-1" {
+		t.Fatalf("invalid input was not typed into the field: %q", got)
+	}
+	goToPage("Appearance")
+	reset()
+	goToPage("Editor")
+	if field := wrapField().Field("word-wrap-column").FieldState(); field.Value.String() != "-1" || !field.HasErrors() {
+		t.Fatal("resetting Appearance discarded the invalid Editor draft")
+	}
+	reset()
+	if field := wrapField().Field("word-wrap-column").FieldState(); field.Value.String() != "72" || field.HasErrors() {
+		t.Fatal("resetting the Editor page did not restore the inherited column")
 	}
 }
 
@@ -56,6 +123,7 @@ func runEditorPresentationVisual(t *testing.T, headless bool, width, height int)
 		settings := w.AppDefaults()
 		settings.LSP.Enabled = false
 		settings.Editor.LineNumbers = true
+		settings.Editor.WordWrap = true
 		w.SetAppDefaults(settings)
 		restrictFixture(t, w)
 	})
@@ -122,6 +190,10 @@ func runEditorPresentationVisual(t *testing.T, headless bool, width, height int)
 			program.Send(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 			send('8', "8")
 			send(tea.KeyTab, "")
+			send(tea.KeyTab, "")
+			program.Send(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+			send('4', "4")
+			send('0', "0")
 			send(tea.KeyTab, "")
 			send(' ', " ")
 			send(tea.KeyTab, "")
@@ -261,16 +333,16 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 				return fmt.Errorf("preferences closed before Save")
 			}
 			settings := body.Model().AppSettings().Editor
-			if settings.TabSize != 8 || settings.LineNumbers || settings.SyntaxTheme != "dracula" || settings.RenderWhitespace != "all" || len(body.Model().Edits()) != 4 {
+			if settings.TabSize != 8 || settings.WordWrapColumn != 40 || settings.LineNumbers || settings.SyntaxTheme != "dracula" || settings.RenderWhitespace != "all" || len(body.Model().Edits()) != 5 {
 				return fmt.Errorf("native preference input missed its fields: %+v", settings)
 			}
-			if ed.TabWidth() != 4 || !v.editor.settings.LineNumbers || ed.GutterWidth() != m.originalWidth {
+			if ed.TabWidth() != 4 || v.editor.settings.WordWrapColumn != 0 || !v.editor.settings.LineNumbers || ed.GutterWidth() != m.originalWidth {
 				return fmt.Errorf("unsaved preference changed editor")
 			}
 		}
 		if phase == 2 {
 			body := v.settingsSurface(v.overlayHost.Window(ui.OverlayWorkspaceSettings))
-			if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || v.editor.settings.LineNumbers || v.editor.settings.SyntaxTheme != "dracula" || v.editor.settings.RenderWhitespace != "all" {
+			if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || v.editor.settings.WordWrapColumn != 40 || v.editor.settings.LineNumbers || v.editor.settings.SyntaxTheme != "dracula" || v.editor.settings.RenderWhitespace != "all" {
 				return fmt.Errorf("preference Save has not settled")
 			}
 		}
@@ -285,6 +357,10 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			x := r.X + ed.PadL + ed.GutterWidth()
 			if v.mainSurf.Buffer().Get(x, r.Y+3).Char != '→' || v.mainSurf.Buffer().Get(x+1, r.Y).FG.Equal(m.originalInk) || !strings.Contains(frame, "call") {
 				return fmt.Errorf("source palette or whitespace not painted")
+			}
+			if first := shellBufferRow(v.App, r.Y+6); !strings.Contains(first, "at·the·chosen") ||
+				strings.Contains(first, "column") || !strings.Contains(shellBufferRow(v.App, r.Y+7), "column·instead") {
+				return fmt.Errorf("editor did not paint the configured wrap at column 40")
 			}
 		}
 		return nil

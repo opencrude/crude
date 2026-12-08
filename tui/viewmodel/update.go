@@ -93,8 +93,8 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.MouseReleaseMsg, tea.PasteMsg:
-		// Background maintenance (the workspace Errand) waits for a quiet
-		// shell. Every real interaction resets that quiet period.
+		// Record real input before routing it to any surface. Background
+		// requests and maintenance wait for this same shell-wide pause.
 		m.LastInteractionTime = time.Now()
 	}
 	switch msg.(type) {
@@ -957,6 +957,8 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	m.syncAgentStatusInventory()
 	m.syncPerfAttention(now)
 	perfCmd := tea.Batch(m.requestPerfSnapshot(false), m.pollWorkspaceHub())
+	m.tickAgentPrompts(now)
+	m.tickSessionDecision(now)
 	errandCmd := m.workspaceErrandTick(now)
 	activityCmd := m.workspaceActivityCmd(now)
 	var launcherCmd tea.Cmd
@@ -1700,7 +1702,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			break
 		}
 		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
-		if body == nil || body.Model() != msg.Target || msg.Target.Scope() != msg.Scope || !msg.Target.BeginSave() {
+		if body == nil || body.Model() != msg.Target || msg.Target.Scope() != msg.Scope || !msg.Target.BeginPageReset(msg.Category) {
 			break
 		}
 		label := "Page restored to built-in defaults"

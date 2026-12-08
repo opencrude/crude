@@ -106,6 +106,14 @@ func (w *Workspace) CatalogFolders(ctx context.Context, root string, includeHidd
 	return out, err
 }
 
+// CatalogExternalFiles searches the folder explicitly chosen in the file
+// picker. The core validates its own paths and reads no file contents.
+func (w *Workspace) CatalogExternalFiles(ctx context.Context, root string, includeHidden bool) (pathbrowse.Catalog, error) {
+	var out pathbrowse.Catalog
+	err := w.call(ctx, coreprotocol.ClientFilesCatalogExternal, coreprotocol.ClientCatalogRequest{Root: w.CanonicalClientPath(root), IncludeHidden: includeHidden}, &out)
+	return out, err
+}
+
 func (w *Workspace) CreateWorkspaceFolder(ctx context.Context, parent, name string) (string, error) {
 	var out coreprotocol.StartupCreateFolderResult
 	err := w.call(ctx, coreprotocol.StartupCreateFolder, coreprotocol.StartupCreateFolderRequest{Parent: parent, Name: name}, &out)

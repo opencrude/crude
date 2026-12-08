@@ -216,7 +216,7 @@ func (e *Editor) usesRows() bool {
 		}
 		return false
 	}
-	if !e.rows.prepare(e, max(1, e.viewW-e.gutterWidth()-e.scrollbarColWidth()-1), review) {
+	if !e.rows.prepare(e, e.wrapTextWidth(e.wordWrapColumn), review) {
 		e.startRows()
 		// Cold wrapping never reveals a deliberately collapsed source range.
 		// The same index keeps its fold-only identity until exact metrics arrive.
@@ -400,19 +400,32 @@ func (e *Editor) setGoal() {
 	e.goalSet = true
 }
 
-func (e *Editor) setWrapping(on bool) {
-	if e.wordWrap == on {
+// wrapTextWidth leaves one cell for the continuation or end caret.
+func (e *Editor) wrapTextWidth(column int) int {
+	available := max(1, e.viewW-e.gutterWidth()-e.scrollbarColWidth()-1)
+	if column > 0 {
+		return min(available, column)
+	}
+	return available
+}
+
+func (e *Editor) setWrapping(on bool, column int) {
+	toggled := e.wordWrap != on
+	if !toggled && (!on || e.wordWrapColumn == column || e.wrapTextWidth(e.wordWrapColumn) == e.wrapTextWidth(column)) {
+		e.wordWrapColumn = column
 		return
 	}
 	visible := e.inlayCaretVisible()
 	e.stopPointerSelection()
 	e.CancelPointerCapture()
-	e.wordWrap = on
+	e.wordWrap, e.wordWrapColumn = on, column
 	e.resetSecondaryGoals()
 	if !on {
 		e.cancelRows()
 	}
-	e.wrapOffset = 0
+	if toggled {
+		e.wrapOffset = 0
+	}
 	e.wrapBefore = false
 	e.clearGoal()
 	if on {

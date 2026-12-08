@@ -50,6 +50,7 @@ type TreeRowPainter func(buf *surface.CellBuffer, ox, oy, rowY, width int, item 
 type Tree struct {
 	Base
 	items            []TreeItem
+	itemsPrepared    bool
 	rows             []TreeRow
 	sel              *SelectionModel
 	scroll           *ScrollModel
@@ -91,9 +92,24 @@ func (t *Tree) SetRowPainter(p TreeRowPainter) { t.painter = p }
 
 // SetItems replaces visible items (painter path).
 func (t *Tree) SetItems(items []TreeItem) {
+	if t.itemsPrepared {
+		t.items = nil
+		t.itemsPrepared = false
+	}
+	t.installItems(append(t.items[:0], items...))
+}
+
+// SetPreparedItems displays an immutable item slice prepared off the UI
+// goroutine. Neither the tree nor its caller may modify the slice.
+func (t *Tree) SetPreparedItems(items []TreeItem) {
+	t.itemsPrepared = true
+	t.installItems(items)
+}
+
+func (t *Tree) installItems(items []TreeItem) {
 	t.useRows = false
 	t.rows = nil
-	t.items = append(t.items[:0], items...)
+	t.items = items
 	t.sel.SetCount(len(items))
 	if t.selectionCleared {
 		t.sel.ClearSelection()
@@ -108,6 +124,7 @@ func (t *Tree) SetItems(items []TreeItem) {
 // SetRows replaces presentation rows (default paint path used by shelltree).
 func (t *Tree) SetRows(rows []TreeRow) {
 	t.useRows = true
+	t.itemsPrepared = false
 	t.items = nil
 	t.rows = append(t.rows[:0], rows...)
 	t.sel.SetCount(len(rows))

@@ -422,7 +422,11 @@ func (m *diagnosticDetailsVisualModel) setupDiagnosticDetails() error {
 			source.Lifetime == "" || source.WorkspaceGeneration == "" || !v.ws.LSPMgr().ServerReady() ||
 			ed.Value() != diagnosticVisualSource || ed.Modified() || ed.HasSelection() ||
 			ed.DocumentState().PendingEdits != 0 || v.focusTarget() != FocusEditor ||
-			!facts.HasExactSource() || facts.Boundary.Source != source || len(facts.Diagnostics) != 1 {
+			!facts.HasExactSource() || facts.Boundary.Source != source || len(facts.Diagnostics) != 1 ||
+			// gopls can publish once without a version before the versioned
+			// result replaces it. The later phases read-only compare facts, so
+			// settle on the versioned batch the trace check matches.
+			facts.ReportedVersion == nil {
 			return fmt.Errorf("canonical source/real provider/exact diagnostic not ready: source=%+v facts=%+v", source, facts)
 		}
 		d := facts.Diagnostics[0]

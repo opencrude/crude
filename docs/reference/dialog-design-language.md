@@ -24,6 +24,11 @@ display name only (`Questions: Aoi`), never by its internal agent ID. A change
 made to a request outside its own events (an attachment that finished storing)
 lays its deck or window out again and paints at once
 (`App.agentPromptChanged`), never at the next pointer move.
+An automatically presented confirmation starts in the reader, not on a
+decision button. Tab moves to the choices, where Enter and the choice
+shortcuts work. A click on a choice works directly. Typing in the reader
+does not choose Allow, Always allow, or Deny. If the prompt has a
+**Do not ask again** check box, Tab reaches it before the choice buttons.
 
 ## Chrome — WindowFrame only
 

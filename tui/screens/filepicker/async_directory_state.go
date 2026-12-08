@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"crude/tui/filetree"
+	"crude/tui/ui"
 )
 
 const asyncDirectoryLoadingText = "Loading…"
@@ -18,14 +19,16 @@ type asyncDirectoryLoad struct {
 // pickerSnapshot is kept separate from the async record so restoring a failed
 // navigation never has to reconstruct a tree from disk.
 type pickerSnapshot struct {
-	current      string
-	model        *filetree.Model
-	browseModel  *filetree.Model
-	entries      []Entry
-	searchActive bool
-	searchQuery  string
-	filter       string
-	selected     map[string]bool
+	current       string
+	model         *filetree.Model
+	browseModel   *filetree.Model
+	entries       []Entry
+	searchActive  bool
+	searchQuery   string
+	rankedRows    []ui.TreeItem
+	searchLimited bool
+	filter        string
+	selected      map[string]bool
 }
 
 // BeginAsyncDirectoryLoad enters a loading state for a root navigation. It
@@ -194,6 +197,7 @@ func (s *Screen) currentSnapshot() pickerSnapshot {
 		current: s.current, model: s.model, filter: filter,
 		browseModel: s.browseModel, entries: append([]Entry(nil), s.entries...),
 		searchActive: s.searchActive, searchQuery: s.searchQuery,
+		rankedRows: s.rankedRows, searchLimited: s.searchLimited,
 		selected: cloneSelected(s.selected),
 	}
 }
@@ -206,6 +210,7 @@ func (s *Screen) restoreSnapshot(snapshot pickerSnapshot) {
 	s.entries = append(s.entries[:0], snapshot.entries...)
 	s.searchActive = snapshot.searchActive
 	s.searchQuery = snapshot.searchQuery
+	s.rankedRows, s.searchLimited = snapshot.rankedRows, snapshot.searchLimited
 	s.selected = cloneSelected(snapshot.selected)
 	if s.model != nil {
 		s.configureModel()

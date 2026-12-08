@@ -8,6 +8,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
+	"crude/workspace/pathbrowse"
 )
 
 // externalReadPath is deliberately distinct from project authority. Only an
@@ -62,7 +63,7 @@ func browseClientDirectory(ctx context.Context, root, path string, external bool
 // never on a project path silently escalating out of the workspace.
 func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
 	switch request.Method {
-	case coreprotocol.ClientFilesBrowse, coreprotocol.ClientFilesBrowseExternal, coreprotocol.ClientFilesReadExternal:
+	case coreprotocol.ClientFilesBrowse, coreprotocol.ClientFilesBrowseExternal, coreprotocol.ClientFilesCatalogExternal, coreprotocol.ClientFilesReadExternal:
 	default:
 		return nil, false
 	}
@@ -74,7 +75,25 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 		}
 		var value coreprotocol.Value
 		var err error
-		if request.Method == coreprotocol.ClientFilesReadExternal {
+		switch request.Method {
+		case coreprotocol.ClientFilesCatalogExternal:
+			var in coreprotocol.ClientCatalogRequest
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
+				return rpccall.Fault(request, "invalid_request", err.Error())
+			}
+			path, pathErr := externalReadPath(in.Root)
+			if pathErr != nil {
+				return rpccall.Fault(request, "files_failed", pathErr.Error())
+			}
+			catalog, scanErr := pathbrowse.ScanPickerPaths(ctx, path, in.IncludeHidden)
+			if scanErr != nil {
+				return rpccall.Fault(request, "files_failed", scanErr.Error())
+			}
+			if _, err := externalReadPath(path); err != nil {
+				return rpccall.Fault(request, "files_failed", err.Error())
+			}
+			value, err = wired(catalog, nil)
+		case coreprotocol.ClientFilesReadExternal:
 			var in coreprotocol.FileReadRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
 				return rpccall.Fault(request, "invalid_request", err.Error())
@@ -83,7 +102,7 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 			if err == nil {
 				value, err = wired(readFileChunk(ctx, filepath.VolumeName(in.Path)+string(filepath.Separator), in))
 			}
-		} else {
+		default:
 			var in coreprotocol.FilePathRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
 				return rpccall.Fault(request, "invalid_request", err.Error())

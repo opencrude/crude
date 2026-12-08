@@ -135,6 +135,7 @@ var wireTypes = []any{
 	new(p5.Change),
 	new(p5.ChatHistoryPage),
 	new(p5.ChatHistoryRequest),
+	new(p5.ClientCatalogRequest),
 	new(p5.ClientDirectoryEntries),
 	new(p5.ClientDirectoryEntry),
 	new(p5.CodeActionRequest),
