@@ -6,19 +6,9 @@ import (
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace/agentstate"
 )
 
 type statusHydrateErrMsg struct{ Err error }
-
-func (m *App) syncAgentStatusEvent(evt AgentEventMsg) {
-	if m.ws == nil {
-		return
-	}
-	m.ws.ApplyAgentStatusEvent(agentstate.Event{
-		Type: evt.Type, Data: evt.Data, AgentID: evt.AgentID,
-	})
-}
 
 func (m *App) notifyStatus(severity statuscenter.Severity, source, summary, detail string, owner statuscenter.ResourceRef) string {
 	if m.ws == nil || m.ws.Status() == nil {

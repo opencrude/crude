@@ -123,33 +123,6 @@ func (m *App) setFocusInput() {
 	m.FocusStack.Push(FocusInput)
 }
 
-// setFocusEditor explicitly moves keyboard focus to the editor pane.
-// Used by view.focus.editor. Only meaningful when an editor tab is open;
-// callers should check before calling (the palette handler emits a
-// status-bar message when no editor is open).
-//
-// Implementation: clear the stack so the natural focusTarget()
-// fallthrough returns FocusEditor. Pushing a FocusEditor token would be
-// dead weight; focusTarget() never consults the stack for FocusEditor
-// because launcherHostVisible() is false whenever an editor is open
-// (see host_capture.go:37), so the FocusTree/FocusLauncher/FocusTabBar
-// checks are skipped and the editor-open branch wins. Clearing the
-// stack also drops any stale FocusInput (from a prior view.focus.chat)
-// that would otherwise shadow the editor.
-func (m *App) setFocusEditor() {
-	if m.Win != nil && !m.isEditorActive() && len(m.Win.AllGroupIDs()) > 1 {
-		for _, id := range m.Win.AllGroupIDs() {
-			if tab := m.Win.GroupActiveTab(id); tab != nil && m.isEditorTabTitle(tab.Title) {
-				m.focusMainGroup(id)
-				break
-			}
-		}
-	}
-	m.setSessionDeckFocused(false)
-	m.setTermDockFocused(false)
-	m.FocusStack.Clear()
-}
-
 // toggleFocusTree explicitly moves keyboard focus to the file tree, or back
 // to the previous region (launcher / editor / input) when the tree already
 // owns focus. Bound to Ctrl+1 (view.focus.sidebar).

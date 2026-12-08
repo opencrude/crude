@@ -287,14 +287,6 @@ func (m *App) isEditorActive() bool {
 	return m.EditorState.ActiveView != "" && m.EditorState.Editor != nil && m.EditorState.Editor.IsOpen()
 }
 
-// renderShellToSurface re-derives the single hit/focus/paint geometry, then
-// paints only Host-owned source damage into the retained shell grid. Changed
-// geometry or mounted identity clears the full grid, including vacated cells.
-func (m *App) renderShellToSurface() {
-	m.prepareShellSurface()
-	m.paintShellSurface()
-}
-
 func (m *App) prepareShellSurface() {
 	if m.mainSurf == nil || m.rootHost == nil || m.shell == nil {
 		return
@@ -554,27 +546,6 @@ func (m *App) configureSidebarScreen() {
 	if m.activity.list != nil {
 		maxW := max(m.width/2, 12)
 		m.activity.list.SetSplitMaxFirst(maxW)
-	}
-}
-
-// configureChatScreen keeps focused tests and non-frame callers on the same
-// bounded geometry contract by deriving widths from the already-final chat
-// rect. Production frames call configureChatScreenWithLayout with the exact
-// computeContentLayout result.
-func (m *App) configureChatScreen() {
-	contentW := max(0, m.chat.rect.W)
-	padLR, innerW := ui.ContentInset(contentW, m.Theme.Spacing.PadLR)
-	m.configureChatScreenWithLayout(contentLayout{
-		ContentW: contentW,
-		InnerW:   innerW,
-		PadLR:    padLR,
-	})
-}
-
-func (m *App) configureChatScreenWithLayout(_ contentLayout) {
-	m.bindMainPaneFocus()
-	if tab := m.Win.ActiveTab(); tab != nil {
-		m.configurePaneChat(m.AgentView.ActiveID(), m.panes.layout.view(tab), m.chat.rect)
 	}
 }
 
@@ -900,13 +871,4 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 		}
 	}
 	return "", m.composer.input.ContextHelpSegments()
-}
-
-// contextualHelpView returns flattened status help for tests.
-func (m *App) contextualHelpView() string {
-	prefix, segs := m.contextualHelpSegments()
-	h := ui.NewHint("test-hint", m.actionRegistry, nil)
-	h.SetPrefix(prefix)
-	h.SetSegments(segs)
-	return h.PlainText()
 }

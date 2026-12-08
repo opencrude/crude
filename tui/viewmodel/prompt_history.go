@@ -47,16 +47,6 @@ func (m *App) loadRemotePromptHistory() tea.Cmd {
 	}
 }
 
-// recordRemotePrompt returns handled=true even on invalid connected input:
-// callers must not fall back to a local Record/Save writer.
-func (m *App) recordRemotePrompt(text string, refs []sessiondb.Reference) (tea.Cmd, bool) {
-	sessionID := ""
-	if m.ActiveSession != nil {
-		sessionID = m.ActiveSession.SessionID
-	}
-	return m.recordRemoteSessionPrompt(sessionID, text, refs)
-}
-
 func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb.Reference) (tea.Cmd, bool) {
 	service, ok := m.ws.(shellport.PromptHistory)
 	if !ok {

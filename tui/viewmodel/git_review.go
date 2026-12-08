@@ -341,11 +341,6 @@ func (m *App) gitChangeReviewOpen() bool {
 	return false
 }
 
-// closeGitReview closes one review tab and returns to the tab it came from.
-func (m *App) closeGitReview(id window.TabID) {
-	m.removeGitReview(id, true)
-}
-
 func (m *App) removeGitReview(id window.TabID, returnToSource bool) {
 	if cancel := m.git.evidenceCancel[id]; cancel != nil {
 		cancel()

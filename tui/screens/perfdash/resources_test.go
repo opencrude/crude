@@ -71,7 +71,7 @@ func TestResourcesMergeShellAndCore(t *testing.T) {
 }
 
 func TestLowDiskIsAFinding(t *testing.T) {
-	findings := resourceFindings(resourceData())
+	findings := perfdata.ResourceFindings(perfdata.Data(resourceData()))
 	if len(findings) != 1 || findings[0].Severity != SeverityCrit || findings[0].Section != SectionResources || !strings.Contains(findings[0].Detail, "30.0 GiB free of 1000.0 GiB") {
 		t.Fatalf("findings = %+v", findings)
 	}

@@ -552,3 +552,11 @@ func TestPaletteFilterRanksLabelMatches(t *testing.T) {
 		t.Fatalf("descriptions must not match: %+v", m.filtered)
 	}
 }
+
+// setFilter replaces the filter query (tests and programmatic open).
+func (m *commandPaletteModel) setFilter(s string) {
+	if m.filterEd == nil {
+		m.filterEd = ui.NewTextEdit()
+	}
+	m.filterEd.SetValue(s)
+}

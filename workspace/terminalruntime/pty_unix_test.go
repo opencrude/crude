@@ -32,7 +32,7 @@ func TestTerminalCloseKillsProcessGroup(t *testing.T) {
 		buf := make([]byte, 1024)
 		n, readErr := io.Read(buf)
 		if n > 0 {
-			for _, line := range strings.Split(string(buf[:n]), "\n") {
+			for line := range strings.SplitSeq(string(buf[:n]), "\n") {
 				line = strings.TrimSpace(line)
 				if rest, ok := strings.CutPrefix(line, "CHILD:"); ok {
 					if pid, convErr := strconv.Atoi(strings.TrimSpace(rest)); convErr == nil && pid > 0 {
@@ -71,7 +71,7 @@ func TestTerminalCloseKillsProcessGroup(t *testing.T) {
 func TestTerminalManagerCloseAllReapsChildren(t *testing.T) {
 	mgr := NewManager(t.TempDir())
 	pids := make([]int, 0, 2)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		info, err := mgr.Create(CreateOptions{
 			Command: "/bin/sleep", Args: []string{"300"},
 			CWD: t.TempDir(), Cols: 40, Rows: 10,

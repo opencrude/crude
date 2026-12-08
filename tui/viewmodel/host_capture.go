@@ -5,24 +5,6 @@ package viewmodel
 // slot is active, so viewmodel policy (focus, context menus) and the root
 // tree never disagree about what is mounted.
 
-// chatHostVisible matches the shellChatSlot condition: mounted chat rect,
-// no editor/launcher takeover, and an active message list.
-func (m *App) chatHostVisible() bool {
-	if m.chat.rect.Empty() || m.chat.screen == nil {
-		return false
-	}
-	if m.isEditorActive() {
-		return false
-	}
-	if m.hostTabActive() {
-		return false
-	}
-	if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" {
-		return false
-	}
-	return m.activeMessageList() != nil
-}
-
 // sidebarHostVisible matches the shellSidebarSlot condition.
 func (m *App) sidebarHostVisible() bool {
 	return m.sidebarContentVisible()

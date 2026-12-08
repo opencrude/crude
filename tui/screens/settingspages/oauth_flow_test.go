@@ -121,3 +121,8 @@ func (ws *workspaceSettingsForTest) HandleEvent(msg tea.Msg) tea.Cmd {
 	}
 	return cmd
 }
+
+func (m *Model) fetchModelsCmd() tea.Cmd {
+	account := m.accounts[m.accountID]
+	return m.fetchModelsForAccountCmd(account.ProviderID, m.accountID)
+}
