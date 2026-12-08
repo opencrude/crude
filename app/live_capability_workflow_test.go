@@ -210,7 +210,7 @@ verification codes; never invent a record identifier or reuse an old remote code
 	disableLiveMultiAgent(cfg)
 	profile := cfg.Agents.Profiles[cfg.Agents.ActiveProfile]
 	rootCategory := profile.Categories[session.CategoryDefault]
-	rootCategory.AllowedTools = []string{"capability_search", "capability_activate", "read_file", "reply",
+	rootCategory.AllowedTools = []string{"capability_search", "capability_activate", "read_file",
 		"mcp__" + liveRegistryConnectionID(registrySourceID, registryServerName, "remote", mcpEndpoint.URL) + "__lookup"}
 	profile.Categories[session.CategoryDefault] = rootCategory
 	cfg.Agents.Profiles[cfg.Agents.ActiveProfile] = profile
@@ -526,7 +526,7 @@ func waitLiveCapabilityTurn(t *testing.T, ws *workspace.Workspace, agentID strin
 
 func liveCapabilityWorkspace(t *testing.T, application *App, cfg *session.Config, project string) *workspace.Workspace {
 	t.Helper()
-	owner := workspace.NewWorkspace(project, cfg.ActiveDefaultCategory().Model, session.ResolveUsername(), application.initialSettings(), &appLogger{})
+	owner := workspace.NewWorkspace(project, cfg.ActiveDefaultCategory().Model, session.ResolveUsername(), application.initialSettingsFrom(application.fc), &appLogger{})
 	application.configureWorkspace(owner)
 	t.Cleanup(owner.Close)
 	return owner

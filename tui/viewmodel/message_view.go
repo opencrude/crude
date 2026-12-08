@@ -259,21 +259,6 @@ func (m *App) presentAgentThoughts(agentID string) {
 	m.reconcileThinkingPresentation(node.State, proj.renderer)
 }
 
-func (m *App) syncPaneMessages(paneID string, scroll bool) {
-	sp := m.ws.PaneMgr().Get(paneID)
-	if sp == nil {
-		return
-	}
-	proj := m.subPaneProjections.Existing(paneID)
-	if proj == nil {
-		return
-	}
-	if sp.Messages == nil {
-		return
-	}
-	m.subPaneProjections.SyncFromWorkspace(paneID, sp.Messages, scroll)
-}
-
 func (m *App) appendAgentMessage(agentID string, message conversation.ChatMessage) {
 	if m.ws.AppendAgentMessages(agentID, []conversation.Message{workspaceMessageFromChat(message)}, false) {
 		m.syncAgentMessages(agentID, true)

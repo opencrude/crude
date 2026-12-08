@@ -8,6 +8,8 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/workspace"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // TestMaybeHydrateComposerDraftClearsOnSwitch guards leak prevention: the
@@ -191,4 +193,19 @@ func TestComposerDraftCursorSelectionScrollOnlyChangesPersistAndFlush(t *testing
 	if got.Text != app.composer.input.Value() || got.Cursor != 7 || got.SelectionFrom != 4 || got.SelectionTo != 7 {
 		t.Fatalf("incomplete full-editor snapshot: %+v", got)
 	}
+}
+
+// loadDraftMsg reads one session's persisted draft. Split from the
+// async wrapper so tests can exercise the DB round-trip synchronously.
+func (c *composerFeature) loadDraftMsg(sess *workspace.Session, epoch, requestRevision uint64) tea.Msg {
+	if sess == nil || c.draftClient == nil {
+		return nil
+	}
+	return loadComposerDraft(c.draftClient, c.draftOwner(sess).record, sess, epoch, requestRevision)
+}
+
+// saveDraftMsg writes one draft snapshot. Split from the async
+// wrapper so tests can exercise the write synchronously.
+func (c *composerFeature) saveDraftMsg(sess *workspace.Session, epoch uint64, snap []byte) tea.Msg {
+	return saveComposerDraft(c.draftClient, c.draftOwner(sess).record, sess, epoch, snap)
 }

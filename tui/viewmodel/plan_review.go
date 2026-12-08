@@ -22,7 +22,6 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/conversation"
-	"crude/types/statuscenter"
 	"crude/types/usertext"
 )
 
@@ -585,8 +584,8 @@ func (m *App) applyPlanCommentEdited(msg planCommentEditedMsg) tea.Cmd {
 		title = "Comment save not confirmed"
 	}
 	m.presentOperationIssuePrompt(operationIssuePrompt{
-		OperationIssue: statuscenter.OperationIssue{Title: title, Summary: summary},
-		action:         operationIssueAction{label: "Copy comment text", run: func() tea.Cmd { return m.clipboardCopyCommand(body) }},
+		Title: title, Summary: summary,
+		action: operationIssueAction{label: "Copy comment text", run: func() tea.Cmd { return m.clipboardCopyCommand(body) }},
 	}, diagnostic)
 	return nil
 }

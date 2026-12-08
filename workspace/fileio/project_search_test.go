@@ -2,6 +2,7 @@ package fileio
 
 import (
 	"context"
+	"crude/text/textsearch"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -82,12 +83,12 @@ func TestSearchProjectRejectsAccidentalSubsequence(t *testing.T) {
 
 func TestSearchRelevanceRetainsUsefulAbbreviations(t *testing.T) {
 	for _, tc := range []struct{ text, query string }{{"HandleWorkspaceEvent", "hwe"}, {"workspace_registry.md", "wsreg"}, {"tui/editor/render.go", "ter"}, {"needle here", "needle"}, {"界文件.go", "界文件"}} {
-		if _, _, ok := fuzzyRuneMatch(tc.text, tc.query, false); !ok {
+		if _, _, ok := textsearch.Fuzzy(tc.text, tc.query, false); !ok {
 			t.Fatalf("useful abbreviation rejected: %q / %q", tc.text, tc.query)
 		}
 	}
 	for _, tc := range []struct{ text, query string }{{"nobody is ever expected to deliver a lovely example", "needle"}, {"abcdefghijklmnopqrstuvwxyzz", "acegkqz"}} {
-		if _, _, ok := fuzzyRuneMatch(tc.text, tc.query, false); ok {
+		if _, _, ok := textsearch.Fuzzy(tc.text, tc.query, false); ok {
 			t.Fatalf("junk subsequence accepted: %q / %q", tc.text, tc.query)
 		}
 	}

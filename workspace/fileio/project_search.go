@@ -437,10 +437,6 @@ func projectSearchMatch(text string, fuzzy *textsearch.FuzzyMatcher, re *regexp.
 	return fuzzy.Match(text)
 }
 
-func fuzzyRuneMatch(text, query string, caseSensitive bool) ([]int, int, bool) {
-	return textsearch.Fuzzy(text, query, caseSensitive)
-}
-
 // SourceColumns locates a result in the current line. A changed buffer may
 // still contain the same match, but an ambiguous or missing hit never moves it.
 func (match ProjectSearchMatch) SourceColumns(current string) (int, int, bool) {

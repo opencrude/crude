@@ -2210,10 +2210,6 @@ func (m *Model) prefetchModels(category int) tea.Cmd {
 	field.Loading, field.LoadMessage = true, "Fetching models…"
 	return m.fetchModelsForAccountCmd(providerID, accountID)
 }
-func (m *Model) fetchModelsCmd() tea.Cmd {
-	account := m.accounts[m.accountID]
-	return m.fetchModelsForAccountCmd(account.ProviderID, m.accountID)
-}
 func (m *Model) fetchModelsForAccountCmd(providerID, accountID string) tea.Cmd {
 	account, ok := cloneAccounts(m.accounts)[accountID]
 	if m.accountEditor != nil && m.accountEditor.draft.ID == accountID {

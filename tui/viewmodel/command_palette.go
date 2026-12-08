@@ -85,14 +85,6 @@ func (m *commandPaletteModel) filterText() string {
 	return m.filterEd.Value()
 }
 
-// setFilter replaces the filter query (tests and programmatic open).
-func (m *commandPaletteModel) setFilter(s string) {
-	if m.filterEd == nil {
-		m.filterEd = ui.NewTextEdit()
-	}
-	m.filterEd.SetValue(s)
-}
-
 func newCommandPaletteModel(th *theme.Theme, callback func(cmdID string) tea.Cmd, registry *ui.ActionRegistry) *commandPaletteModel {
 	m := &commandPaletteModel{
 		th:       th,

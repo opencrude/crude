@@ -250,9 +250,7 @@ func (m *App) showWorkspaceSwitchError(err error) {
 		m.showOperationError("Could not switch workspaces", err)
 		return
 	}
-	prompt := operationIssuePrompt{OperationIssue: statuscenter.OperationIssue{
-		Title: "Could not switch workspaces",
-	}}
+	prompt := operationIssuePrompt{Title: "Could not switch workspaces"}
 	if draftErr.reading {
 		prompt.Summary = "Crude could not read a saved draft."
 	} else {

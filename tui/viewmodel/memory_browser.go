@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -167,10 +166,6 @@ func memoryBrowserWorkspace(owner shellport.Workspace) shellport.MemoryStore {
 		return nil
 	}
 	return owner.BindMemory()
-}
-
-func (m *App) memoryBrowserOwnsFocus(id ui.ComponentID) bool {
-	return m.memoryBrowserVisible() && (id == memorybrowser.ScreenID || strings.HasPrefix(string(id), "memorybrowser/"))
 }
 
 func (m *App) handleMemoryBrowserSearch(msg memorybrowser.SearchMsg) tea.Cmd {

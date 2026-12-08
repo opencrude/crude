@@ -247,9 +247,6 @@ func TestUnversionedEmptyProblemsAndFooterNeverImplyClean(t *testing.T) {
 		strings.Contains(strings.ToLower(model.Status.Text), "clean") || strings.Contains(model.Status.Text, "unverified") {
 		t.Fatalf("unverified empty observation over-certified: %+v", model)
 	}
-	if summary := workspaceHealthSummary(insight.ProjectInsights{ServerReady: true}); !strings.Contains(summary, "No results yet") || strings.Contains(summary, "clean") {
-		t.Fatal("zero observed units implied complete coverage")
-	}
 }
 
 func TestDiagnosticStatusLinkRequiresFactIdentity(t *testing.T) {

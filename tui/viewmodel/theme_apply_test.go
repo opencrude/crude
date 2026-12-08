@@ -234,3 +234,31 @@ func hostFieldNames(app *App) []string {
 	}
 	return names
 }
+
+// requiredThemeConsumerIDs is the enumerable contract for theme propagation.
+// Adding a new persistent theme-holding surface requires registering it in
+// themeConsumers() AND listing it here (or covering it via openOverlays /
+// Host-field reflection in the anti-regression test).
+var requiredThemeConsumerIDs = []themeConsumerID{
+	themeConsumerAppTheme,
+	themeConsumerRenderCtx,
+	themeConsumerRootHost,
+	themeConsumerSessionProjections,
+	themeConsumerSubPaneProjections,
+	themeConsumerInputModel,
+	themeConsumerEditorTokens,
+	themeConsumerComparisons,
+	themeConsumerOpenOverlays,
+}
+
+// themeConsumerSnapshots returns the theme each registered consumer currently
+// holds. Used by the anti-regression test after ApplyThemePreset.
+func (m *App) themeConsumerSnapshots() map[themeConsumerID]*theme.Theme {
+	out := make(map[themeConsumerID]*theme.Theme, len(m.themeConsumers()))
+	for _, c := range m.themeConsumers() {
+		if c.read != nil {
+			out[c.id] = c.read()
+		}
+	}
+	return out
+}

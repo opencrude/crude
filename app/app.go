@@ -229,9 +229,6 @@ func providerPresets() []setting.ProviderPreset {
 	return out
 }
 
-// initialSettings builds the initial settings snapshot from the app config.
-func (a *App) initialSettings() setting.Settings { return a.initialSettingsFrom(a.fc) }
-
 // initialSettingsFrom builds a workspace's initial settings from one config
 // snapshot, so the core can build workspaces from its latest committed config.
 func (a *App) initialSettingsFrom(fc FileConfig) setting.Settings {

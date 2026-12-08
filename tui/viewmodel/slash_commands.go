@@ -22,10 +22,6 @@ type slashBackendResultMsg struct {
 	compact *conversation.CompactResultMsg
 }
 
-func (m *App) executeSlashCommand(cmd string) tea.Cmd {
-	return m.executeSlashCommandWithRefs(cmd, nil)
-}
-
 // executeSlashCommandWithRefs runs a slash command; commands that take a
 // prompt (/plan) send it with the composer's attachments.
 func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea.Cmd {

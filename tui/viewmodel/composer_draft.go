@@ -160,15 +160,6 @@ func (m *App) draftModel(sessionID string) *input.Model {
 	return nil
 }
 
-// loadDraftMsg reads one session's persisted draft. Split from the
-// async wrapper so tests can exercise the DB round-trip synchronously.
-func (c *composerFeature) loadDraftMsg(sess *workspace.Session, epoch, requestRevision uint64) tea.Msg {
-	if sess == nil || c.draftClient == nil {
-		return nil
-	}
-	return loadComposerDraft(c.draftClient, c.draftOwner(sess).record, sess, epoch, requestRevision)
-}
-
 func loadComposerDraft(client *composerDraftClient, record *composerDraftRecord, sess *workspace.Session, epoch, requestRevision uint64) tea.Msg {
 	raw, err := record.load(client)
 	if err != nil {
@@ -284,12 +275,6 @@ func (m *App) startComposerDraftSave(sess *workspace.Session, owner *composerDra
 		defer m.composer.draftWrites.Done()
 		return saveComposerDraft(client, record, sess, epoch, snap)
 	})
-}
-
-// saveDraftMsg writes one draft snapshot. Split from the async
-// wrapper so tests can exercise the write synchronously.
-func (c *composerFeature) saveDraftMsg(sess *workspace.Session, epoch uint64, snap []byte) tea.Msg {
-	return saveComposerDraft(c.draftClient, c.draftOwner(sess).record, sess, epoch, snap)
 }
 
 func saveComposerDraft(client *composerDraftClient, record *composerDraftRecord, sess *workspace.Session, epoch uint64, snap []byte) tea.Msg {

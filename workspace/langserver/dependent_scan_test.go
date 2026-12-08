@@ -52,8 +52,7 @@ func BenchmarkDependentScan(b *testing.B) {
 	sc := benchScan(b)
 	buf := make([]byte, dependentScanBytes)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		sc.users(buf, true)
 	}
 }

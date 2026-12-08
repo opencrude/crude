@@ -13,8 +13,7 @@ import (
 
 type resourceView = perfdata.ResourceView
 
-func resources(d Data) []resourceView            { return perfdata.ResourceViews(perfdata.Data(d)) }
-func resourceFindings(d Data) []perfdata.Finding { return perfdata.ResourceFindings(perfdata.Data(d)) }
+func resources(d Data) []resourceView { return perfdata.ResourceViews(perfdata.Data(d)) }
 
 func resourceTiles(v resourceView) []tile { return tilesFrom(perfdata.ResourceHeadlines(v)) }
 func tilesFrom(headlines []perfdata.Headline) []tile {

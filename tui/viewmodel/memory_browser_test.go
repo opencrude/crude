@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -319,4 +320,8 @@ func TestMemoryBrowserDetailStaleResultsAndDuplicateMutationIntent(t *testing.T)
 	if app.memoryBrowser.IsOpen() {
 		t.Fatal("late mutation reopened hidden panel")
 	}
+}
+
+func (m *App) memoryBrowserOwnsFocus(id ui.ComponentID) bool {
+	return m.memoryBrowserVisible() && (id == memorybrowser.ScreenID || strings.HasPrefix(string(id), "memorybrowser/"))
 }

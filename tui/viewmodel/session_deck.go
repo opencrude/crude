@@ -199,11 +199,6 @@ func (m *App) openSessionAccountPicker() tea.Cmd {
 	return cmd
 }
 
-func (m *App) closeSessionPanel(id string) {
-	projection := m.activeSessionDeck()
-	m.closeProjectionPanel(projection, id)
-}
-
 func (m *App) closeProjectionPanel(projection *sessionProjection, id string) {
 	if projection == nil || !projection.deck.Close(id) {
 		return

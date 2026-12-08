@@ -60,10 +60,6 @@ func (m *App) repositoryActionMenu() *ui.ContextMenuState {
 	return m.gitActionsMenu(gitRepositoriesMsg{owner: m.workspaces.switchGen.Load(), sequence: m.git.repositoryGen, roots: roots})
 }
 
-func (m *App) openGitRepositories() tea.Cmd {
-	return m.openGitRepositoryActions(m.git.panel.Snapshot().RepositoryRoot)
-}
-
 // openGitRepositoryActions opens the actions for one listed worktree under
 // the Repository actions button.
 func (m *App) openGitRepositoryActions(root string) tea.Cmd {
@@ -248,10 +244,6 @@ func (m *App) openGitConsole(root string) tea.Cmd {
 		}
 		return ctx.Err()
 	})
-}
-
-func (m *App) selectGitRepository(root string) tea.Cmd {
-	return m.selectGitWorktree(root, false)
 }
 
 func (m *App) selectGitWorktree(root string, manual bool) tea.Cmd {

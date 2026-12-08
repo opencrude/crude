@@ -318,3 +318,13 @@ func TestPromptHistoryRecallDoesNotRebindStaleOrFailedOwner(t *testing.T) {
 		})
 	}
 }
+
+// recordRemotePrompt returns handled=true even on invalid connected input:
+// callers must not fall back to a local Record/Save writer.
+func (m *App) recordRemotePrompt(text string, refs []sessiondb.Reference) (tea.Cmd, bool) {
+	sessionID := ""
+	if m.ActiveSession != nil {
+		sessionID = m.ActiveSession.SessionID
+	}
+	return m.recordRemoteSessionPrompt(sessionID, text, refs)
+}

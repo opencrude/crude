@@ -32,7 +32,7 @@ func backgroundProgram(shell int) (string, bool, error) {
 		if err != nil {
 			return "", false, err
 		}
-		for _, pid := range strings.Fields(string(children)) {
+		for pid := range strings.FieldsSeq(string(children)) {
 			stat, err := os.ReadFile("/proc/" + pid + "/stat")
 			if os.IsNotExist(err) {
 				continue // this child was reaped
