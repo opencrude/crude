@@ -19,7 +19,7 @@ func editorDiagnosticFacts(ed *editor.Editor, diagnostics []insight.LSPDiagnosti
 			Producer: insight.Producer{Provider: "test-lsp", InstanceID: "test-instance", ToolIdentity: "test-tool"},
 		},
 		WireVersion: version, ReportedVersion: &version, Binding: "exact-version", State: insight.Current,
-		Diagnostics: diagnostics,
+		Freshness: insight.FreshCurrent, Diagnostics: diagnostics,
 	}
 }
 

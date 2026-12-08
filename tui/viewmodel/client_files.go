@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -116,7 +117,21 @@ func (m *App) beginClientFileTreeLoad() tea.Cmd {
 // never authorizes disk reads, tree watchers or local Git subprocesses.
 func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
 	now := time.Now()
+	diagnosticsChanged := false
 	for _, change := range changes {
+		if ids := change.RetiredDiagnosticIDs; ids != [2]string{} {
+			fact := m.lsp.facts[change.Path]
+			// A diagnostic reply may already be in flight when the
+			// matching source event arrives. Retire only the named IDs.
+			if fact.ID == "" || slices.Contains(ids[:], fact.ID) {
+				if m.lsp.retired == nil {
+					m.lsp.retired = make(map[string][2]string)
+				}
+				m.lsp.retired[change.Path] = ids
+				m.projectTreeDiagnostic(change.Path, fact)
+				diagnosticsChanged = true
+			}
+		}
 		if change.Resync || gitrepo.IsTopologyPath(filepath.Base(change.Path)) {
 			m.requestGitRepositoryRefresh(now)
 		}
@@ -124,6 +139,9 @@ func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
 			m.git.queueAllChanges(true)
 		}
 		m.git.expireRepositoryState(change.Path)
+	}
+	if diagnosticsChanged {
+		m.syncProblemsPanel()
 	}
 	for _, change := range changes {
 		if change.Resync || indentation.ProjectFile(change.Path) {

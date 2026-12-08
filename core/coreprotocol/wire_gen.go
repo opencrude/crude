@@ -8187,12 +8187,16 @@ func (z FileCatalogRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *FileChange) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 4
-	o = append(o, 0x94)
+	// array header, size 5
+	o = append(o, 0x95)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendBool(o, z.Removed)
 	o = msgp.AppendBool(o, z.Git)
 	o = msgp.AppendBool(o, z.Resync)
+	o = msgp.AppendArrayHeader(o, uint32(2))
+	for za0001 := range z.RetiredDiagnosticIDs {
+		o = msgp.AppendString(o, z.RetiredDiagnosticIDs[za0001])
+	}
 	return
 }
 
@@ -8208,8 +8212,8 @@ func (z *FileChange) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+	if zb0001 != 5 {
+		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
 		return
 	}
 	z.Path, bts, err = msgp.ReadStringBytes(bts)
@@ -8232,13 +8236,37 @@ func (z *FileChange) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Resync")
 		return
 	}
+	var zb0002 uint32
+	zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RetiredDiagnosticIDs")
+		return
+	}
+	if uint64(zb0002)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0002 != uint32(2) {
+		err = msgp.ArrayError{Wanted: uint32(2), Got: zb0002}
+		return
+	}
+	for za0001 := range z.RetiredDiagnosticIDs {
+		z.RetiredDiagnosticIDs[za0001], bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "RetiredDiagnosticIDs", za0001)
+			return
+		}
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *FileChange) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize
+	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize
+	for za0001 := range z.RetiredDiagnosticIDs {
+		s += msgp.StringPrefixSize + len(z.RetiredDiagnosticIDs[za0001])
+	}
 	return
 }
 
@@ -16679,8 +16707,8 @@ func (z *InvocationSessionRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *LSPRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 8
-	o = append(o, 0x98)
+	// array header, size 9
+	o = append(o, 0x99)
 	o, err = z.Trigger.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Trigger")
@@ -16697,6 +16725,11 @@ func (z *LSPRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendBool(o, z.Before)
 	o = msgp.AppendInt(o, z.ChangeType)
 	o = msgp.AppendString(o, z.ServerID)
+	o, err = z.Since.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Since")
+		return
+	}
 	return
 }
 
@@ -16712,8 +16745,8 @@ func (z *LSPRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 8 {
-		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
 		return
 	}
 	bts, err = z.Trigger.UnmarshalMsg(bts)
@@ -16756,21 +16789,26 @@ func (z *LSPRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "ServerID")
 		return
 	}
+	bts, err = z.Since.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Since")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *LSPRequest) Msgsize() (s int) {
-	s = 1 + z.Trigger.Msgsize() + msgp.StringPrefixSize + len(z.Path) + msgp.IntSize + msgp.IntSize + z.Reason.Msgsize() + msgp.BoolSize + msgp.IntSize + msgp.StringPrefixSize + len(z.ServerID)
+	s = 1 + z.Trigger.Msgsize() + msgp.StringPrefixSize + len(z.Path) + msgp.IntSize + msgp.IntSize + z.Reason.Msgsize() + msgp.BoolSize + msgp.IntSize + msgp.StringPrefixSize + len(z.ServerID) + z.Since.Msgsize()
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
 func (z *LSPResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 4
-	o = append(o, 0x94)
+	// array header, size 5
+	o = append(o, 0x95)
 	o = msgp.AppendBool(o, z.Applied)
 	if z.Symbols == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
@@ -16790,6 +16828,11 @@ func (z *LSPResult) MarshalMsg(b []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "SignatureHelp")
 		return
 	}
+	o, err = z.Diagnostics.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Diagnostics")
+		return
+	}
 	return
 }
 
@@ -16805,8 +16848,8 @@ func (z *LSPResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+	if zb0001 != 5 {
+		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
 		return
 	}
 	z.Applied, bts, err = msgp.ReadBoolBytes(bts)
@@ -16851,6 +16894,11 @@ func (z *LSPResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "SignatureHelp")
 		return
 	}
+	bts, err = z.Diagnostics.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Diagnostics")
+		return
+	}
 	o = bts
 	return
 }
@@ -16861,44 +16909,35 @@ func (z *LSPResult) Msgsize() (s int) {
 	for za0001 := range z.Symbols {
 		s += z.Symbols[za0001].Msgsize()
 	}
-	s += msgp.StringPrefixSize + len(z.Hover) + z.SignatureHelp.Msgsize()
+	s += msgp.StringPrefixSize + len(z.Hover) + z.SignatureHelp.Msgsize() + z.Diagnostics.Msgsize()
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
 func (z *LSPSnapshot) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 22
-	o = append(o, 0xdc, 0x0, 0x16)
-	o = msgp.AppendUint64(o, z.DiagnosticVersion)
+	// array header, size 21
+	o = append(o, 0xdc, 0x0, 0x15)
+	o, err = z.Diagnostics.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Diagnostics")
+		return
+	}
 	o = msgp.AppendString(o, z.Generation)
 	o = msgp.AppendUint64(o, z.ContextGeneration)
 	o = msgp.AppendUint64(o, z.Version)
 	o = msgp.AppendBool(o, z.Available)
-	if z.Diagnostics == nil { // allownil: if nil
-		o = msgp.AppendNil(o)
-	} else {
-		o = msgp.AppendMapHeader(o, uint32(len(z.Diagnostics)))
-		for za0001, za0002 := range z.Diagnostics {
-			o = msgp.AppendString(o, za0001)
-			o, err = za0002.MarshalMsg(o)
-			if err != nil {
-				err = msgp.WrapError(err, "Diagnostics", za0001)
-				return
-			}
-		}
-	}
 	if z.Symbols == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
 		o = msgp.AppendMapHeader(o, uint32(len(z.Symbols)))
-		for za0003, za0004 := range z.Symbols {
-			o = msgp.AppendString(o, za0003)
-			o = msgp.AppendArrayHeader(o, uint32(len(za0004)))
-			for za0005 := range za0004 {
-				o, err = za0004[za0005].MarshalMsg(o)
+		for za0001, za0002 := range z.Symbols {
+			o = msgp.AppendString(o, za0001)
+			o = msgp.AppendArrayHeader(o, uint32(len(za0002)))
+			for za0003 := range za0002 {
+				o, err = za0002[za0003].MarshalMsg(o)
 				if err != nil {
-					err = msgp.WrapError(err, "Symbols", za0003, za0005)
+					err = msgp.WrapError(err, "Symbols", za0001, za0003)
 					return
 				}
 			}
@@ -16913,10 +16952,10 @@ func (z *LSPSnapshot) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendNil(o)
 	} else {
 		o = msgp.AppendArrayHeader(o, uint32(len(z.Health)))
-		for za0006 := range z.Health {
-			o, err = z.Health[za0006].MarshalMsg(o)
+		for za0004 := range z.Health {
+			o, err = z.Health[za0004].MarshalMsg(o)
 			if err != nil {
-				err = msgp.WrapError(err, "Health", za0006)
+				err = msgp.WrapError(err, "Health", za0004)
 				return
 			}
 		}
@@ -16935,11 +16974,11 @@ func (z *LSPSnapshot) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendNil(o)
 	} else {
 		o = msgp.AppendMapHeader(o, uint32(len(z.Assistance)))
-		for za0007, za0008 := range z.Assistance {
-			o = msgp.AppendString(o, za0007)
-			o, err = za0008.MarshalMsg(o)
+		for za0005, za0006 := range z.Assistance {
+			o = msgp.AppendString(o, za0005)
+			o, err = za0006.MarshalMsg(o)
 			if err != nil {
-				err = msgp.WrapError(err, "Assistance", za0007)
+				err = msgp.WrapError(err, "Assistance", za0005)
 				return
 			}
 		}
@@ -16973,13 +17012,13 @@ func (z *LSPSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 22 {
-		err = msgp.ArrayError{Wanted: 22, Got: zb0001}
+	if zb0001 != 21 {
+		err = msgp.ArrayError{Wanted: 21, Got: zb0001}
 		return
 	}
-	z.DiagnosticVersion, bts, err = msgp.ReadUint64Bytes(bts)
+	bts, err = z.Diagnostics.UnmarshalMsg(bts)
 	if err != nil {
-		err = msgp.WrapError(err, "DiagnosticVersion")
+		err = msgp.WrapError(err, "Diagnostics")
 		return
 	}
 	z.Generation, bts, err = msgp.ReadStringBytes(bts)
@@ -17004,93 +17043,57 @@ func (z *LSPSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	}
 	if msgp.IsNil(bts) {
 		bts = bts[1:]
-		z.Diagnostics = nil
+		z.Symbols = nil
 	} else {
 		var zb0002 uint32
 		zb0002, bts, err = msgp.ReadMapHeaderBytes(bts)
 		if err != nil {
-			err = msgp.WrapError(err, "Diagnostics")
+			err = msgp.WrapError(err, "Symbols")
 			return
 		}
 		if uint64(zb0002)*2 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
-		if z.Diagnostics == nil {
-			z.Diagnostics = make(map[string]insight.Diagnostics, zb0002)
-		} else if len(z.Diagnostics) > 0 {
-			clear(z.Diagnostics)
+		if z.Symbols == nil {
+			z.Symbols = make(map[string][]insight.LSPSymbol, zb0002)
+		} else if len(z.Symbols) > 0 {
+			clear(z.Symbols)
 		}
 		var field []byte
 		_ = field
 		for zb0002 > 0 {
-			var za0002 insight.Diagnostics
+			var za0002 []insight.LSPSymbol
 			zb0002--
 			var za0001 string
 			za0001, bts, err = msgp.ReadStringBytes(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Diagnostics")
-				return
-			}
-			bts, err = za0002.UnmarshalMsg(bts)
-			if err != nil {
-				err = msgp.WrapError(err, "Diagnostics", za0001)
-				return
-			}
-			z.Diagnostics[za0001] = za0002
-		}
-	}
-	if msgp.IsNil(bts) {
-		bts = bts[1:]
-		z.Symbols = nil
-	} else {
-		var zb0003 uint32
-		zb0003, bts, err = msgp.ReadMapHeaderBytes(bts)
-		if err != nil {
-			err = msgp.WrapError(err, "Symbols")
-			return
-		}
-		if uint64(zb0003)*2 > uint64(len(bts)) {
-			err = msgp.ErrShortBytes
-			return
-		}
-		if z.Symbols == nil {
-			z.Symbols = make(map[string][]insight.LSPSymbol, zb0003)
-		} else if len(z.Symbols) > 0 {
-			clear(z.Symbols)
-		}
-		for zb0003 > 0 {
-			var za0004 []insight.LSPSymbol
-			zb0003--
-			var za0003 string
-			za0003, bts, err = msgp.ReadStringBytes(bts)
-			if err != nil {
 				err = msgp.WrapError(err, "Symbols")
 				return
 			}
-			var zb0004 uint32
-			zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+			var zb0003 uint32
+			zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Symbols", za0003)
+				err = msgp.WrapError(err, "Symbols", za0001)
 				return
 			}
-			if uint64(zb0004)*1 > uint64(len(bts)) {
+			if uint64(zb0003)*1 > uint64(len(bts)) {
 				err = msgp.ErrShortBytes
 				return
 			}
-			if cap(za0004) >= int(zb0004) {
-				za0004 = (za0004)[:zb0004]
+			if cap(za0002) >= int(zb0003) {
+				za0002 = (za0002)[:zb0003]
 			} else {
-				za0004 = make([]insight.LSPSymbol, zb0004)
+				za0002 = make([]insight.LSPSymbol, zb0003)
 			}
-			for za0005 := range za0004 {
-				bts, err = za0004[za0005].UnmarshalMsg(bts)
+			for za0003 := range za0002 {
+				bts, err = za0002[za0003].UnmarshalMsg(bts)
 				if err != nil {
-					err = msgp.WrapError(err, "Symbols", za0003, za0005)
+					err = msgp.WrapError(err, "Symbols", za0001, za0003)
 					return
 				}
 			}
-			z.Symbols[za0003] = za0004
+			z.Symbols[za0001] = za0002
 		}
 	}
 	bts, err = z.Insights.UnmarshalMsg(bts)
@@ -17102,25 +17105,25 @@ func (z *LSPSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		bts = bts[1:]
 		z.Health = nil
 	} else {
-		var zb0005 uint32
-		zb0005, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		var zb0004 uint32
+		zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Health")
 			return
 		}
-		if uint64(zb0005)*1 > uint64(len(bts)) {
+		if uint64(zb0004)*1 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
-		if z.Health != nil && cap(z.Health) >= int(zb0005) {
-			z.Health = (z.Health)[:zb0005]
+		if z.Health != nil && cap(z.Health) >= int(zb0004) {
+			z.Health = (z.Health)[:zb0004]
 		} else {
-			z.Health = make([]statuscenter.LSPServerHealth, zb0005)
+			z.Health = make([]statuscenter.LSPServerHealth, zb0004)
 		}
-		for za0006 := range z.Health {
-			bts, err = z.Health[za0006].UnmarshalMsg(bts)
+		for za0004 := range z.Health {
+			bts, err = z.Health[za0004].UnmarshalMsg(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Health", za0006)
+				err = msgp.WrapError(err, "Health", za0004)
 				return
 			}
 		}
@@ -17139,36 +17142,36 @@ func (z *LSPSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		bts = bts[1:]
 		z.Assistance = nil
 	} else {
-		var zb0006 uint32
-		zb0006, bts, err = msgp.ReadMapHeaderBytes(bts)
+		var zb0005 uint32
+		zb0005, bts, err = msgp.ReadMapHeaderBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Assistance")
 			return
 		}
-		if uint64(zb0006)*2 > uint64(len(bts)) {
+		if uint64(zb0005)*2 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
 		if z.Assistance == nil {
-			z.Assistance = make(map[string]insight.LSPAssistanceCapabilities, zb0006)
+			z.Assistance = make(map[string]insight.LSPAssistanceCapabilities, zb0005)
 		} else if len(z.Assistance) > 0 {
 			clear(z.Assistance)
 		}
-		for zb0006 > 0 {
-			var za0008 insight.LSPAssistanceCapabilities
-			zb0006--
-			var za0007 string
-			za0007, bts, err = msgp.ReadStringBytes(bts)
+		for zb0005 > 0 {
+			var za0006 insight.LSPAssistanceCapabilities
+			zb0005--
+			var za0005 string
+			za0005, bts, err = msgp.ReadStringBytes(bts)
 			if err != nil {
 				err = msgp.WrapError(err, "Assistance")
 				return
 			}
-			bts, err = za0008.UnmarshalMsg(bts)
+			bts, err = za0006.UnmarshalMsg(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Assistance", za0007)
+				err = msgp.WrapError(err, "Assistance", za0005)
 				return
 			}
-			z.Assistance[za0007] = za0008
+			z.Assistance[za0005] = za0006
 		}
 	}
 	z.Connected, bts, err = msgp.ReadBoolBytes(bts)
@@ -17227,32 +17230,25 @@ func (z *LSPSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *LSPSnapshot) Msgsize() (s int) {
-	s = 3 + msgp.Uint64Size + msgp.StringPrefixSize + len(z.Generation) + msgp.Uint64Size + msgp.Uint64Size + msgp.BoolSize + msgp.MapHeaderSize
-	if z.Diagnostics != nil {
-		for za0001, za0002 := range z.Diagnostics {
-			_ = za0002
-			s += msgp.StringPrefixSize + len(za0001) + za0002.Msgsize()
-		}
-	}
-	s += msgp.MapHeaderSize
+	s = 3 + z.Diagnostics.Msgsize() + msgp.StringPrefixSize + len(z.Generation) + msgp.Uint64Size + msgp.Uint64Size + msgp.BoolSize + msgp.MapHeaderSize
 	if z.Symbols != nil {
-		for za0003, za0004 := range z.Symbols {
-			_ = za0004
-			s += msgp.StringPrefixSize + len(za0003) + msgp.ArrayHeaderSize
-			for za0005 := range za0004 {
-				s += za0004[za0005].Msgsize()
+		for za0001, za0002 := range z.Symbols {
+			_ = za0002
+			s += msgp.StringPrefixSize + len(za0001) + msgp.ArrayHeaderSize
+			for za0003 := range za0002 {
+				s += za0002[za0003].Msgsize()
 			}
 		}
 	}
 	s += z.Insights.Msgsize() + msgp.ArrayHeaderSize
-	for za0006 := range z.Health {
-		s += z.Health[za0006].Msgsize()
+	for za0004 := range z.Health {
+		s += z.Health[za0004].Msgsize()
 	}
 	s += z.Assembly.Msgsize() + z.Settings.Msgsize() + msgp.MapHeaderSize
 	if z.Assistance != nil {
-		for za0007, za0008 := range z.Assistance {
-			_ = za0008
-			s += msgp.StringPrefixSize + len(za0007) + za0008.Msgsize()
+		for za0005, za0006 := range z.Assistance {
+			_ = za0006
+			s += msgp.StringPrefixSize + len(za0005) + za0006.Msgsize()
 		}
 	}
 	s += msgp.BoolSize + msgp.BoolSize + z.Status.Msgsize() + msgp.StringPrefixSize + len(z.Error) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.Uint64Size + msgp.BoolSize + msgp.Uint64Size

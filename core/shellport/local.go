@@ -94,7 +94,7 @@ func (l *local) LSPMgr() LSPService {
 	if l.ws.LSPMgr == nil {
 		return nil
 	}
-	return &localLSP{Manager: l.ws.LSPMgr}
+	return l.ws.LSPMgr
 }
 
 func (l *local) Git() GitService {

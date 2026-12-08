@@ -33,8 +33,13 @@ func TestLanguageStatusAcrossSurfaces(t *testing.T) {
 				t.Fatalf("footer = %q, want %q", footer, tc.footer)
 			}
 			status := app.problemsModel().Status
-			if tc.action != insight.LanguageActionNone && status.Text != tc.message {
-				t.Fatalf("language status = %q, want %q", status.Text, tc.message)
+			// The footer gets the short label; the sentence is the detail.
+			want, detail := tc.label, tc.message
+			if want == "" {
+				want, detail = tc.message, ""
+			}
+			if tc.action != insight.LanguageActionNone && (status.Text != want || status.Detail != detail) {
+				t.Fatalf("language status = %q (%q), want %q (%q)", status.Text, status.Detail, want, detail)
 			}
 			text := header + " " + footer + " " + status.Text
 			for _, word := range []string{"pending", "unverified", "partial", "context unknown", "grant", "admission", "publication", "generation", "hidden", "Static only", "Project execution", "Syntax shared", "0 errors", "0 warnings"} {

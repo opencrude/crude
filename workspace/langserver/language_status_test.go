@@ -82,7 +82,7 @@ func TestWaitingLanguageServerIsNotReportedAsLargeOrFailed(t *testing.T) {
 		return false
 	})
 	view := m.ProjectInsights()
-	if view.ServerFailed || view.Language.State != insight.LanguageStarting ||
+	if view.ServerFailed || view.Language.State != insight.LanguageWaiting ||
 		view.Language.Label != "Waiting to start" || !strings.Contains(view.Language.Message, "limit") ||
 		strings.Contains(view.Language.Message, "too large") {
 		t.Fatalf("process capacity was misreported as a file or server failure: %+v", view)

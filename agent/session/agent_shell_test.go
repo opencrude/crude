@@ -148,7 +148,9 @@ func TestAgentCommandsFollowShellChangesOnUnix(t *testing.T) {
 			sess.UpdateWorkspaceDefaults(setting.App{Accounts: cfg.Accounts, Agents: agents})
 			line := `test -n "$` + spec.versionVar + `" && printf 'configured\n'`
 			for _, call := range []struct{ tool, param string }{{"execute_command", "command"}, {"exec_command", "cmd"}} {
-				if got := commandOutput(t, call.tool, mustTool(t, sess, call.tool, map[string]any{call.param: line})); got != "configured\n" {
+				// A login shell may print the host's profile noise first; the
+				// command's own output must still come last.
+				if got := commandOutput(t, call.tool, mustTool(t, sess, call.tool, map[string]any{call.param: line})); !strings.HasSuffix(got, "configured\n") {
 					t.Errorf("%s ran outside %s: %q", call.tool, spec.id, got)
 				}
 			}

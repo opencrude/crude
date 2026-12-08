@@ -39,6 +39,16 @@ func (c *Client) CommandSupported(command string) bool {
 // nested data are not rebuilt. The transport does not interpret the result or
 // apply server-initiated workspace edits.
 func (c *Client) ExecuteCommand(ctx context.Context, command string, arguments json.RawMessage) (json.RawMessage, error) {
+	return c.executeCommand(ctx, command, arguments, false)
+}
+
+// ExecuteCommandCancelable forwards cancellation to the provider. It does not
+// undo effects and is used only for configured read-only diagnostic requests.
+func (c *Client) ExecuteCommandCancelable(ctx context.Context, command string, arguments json.RawMessage) (json.RawMessage, error) {
+	return c.executeCommand(ctx, command, arguments, true)
+}
+
+func (c *Client) executeCommand(ctx context.Context, command string, arguments json.RawMessage, cancellable bool) (json.RawMessage, error) {
 	if !c.initialized.Load() {
 		return nil, errors.New("client not initialized")
 	}
@@ -54,7 +64,11 @@ func (c *Client) ExecuteCommand(ctx context.Context, command string, arguments j
 		Arguments json.RawMessage `json:"arguments,omitempty"`
 	}{Command: command, Arguments: bytes.Clone(arguments)}
 	var result json.RawMessage
-	if err := c.conn.Call(ctx, MethodWorkspaceExecuteCommand, params, &result); err != nil {
+	call := c.conn.Call
+	if cancellable {
+		call = c.conn.CallCancelable
+	}
+	if err := call(ctx, MethodWorkspaceExecuteCommand, params, &result); err != nil {
 		return nil, fmt.Errorf("workspace/executeCommand failed: %w", err)
 	}
 	if len(result) > maxCommandArgumentsBytes || !utf8.Valid(result) {

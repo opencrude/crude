@@ -217,12 +217,17 @@ func TestNotifyFileSaveFlushesLatestChangeBeforeSaveBoundary(t *testing.T) {
 	m, c, initial := diagnosticFixture(t)
 	editorSource(t, m, initial.Path, "old")
 	editorSource(t, m, initial.Path, "latest")
-	m.NotifyFileSave(t.Context(), initial.Path, "saved", docsave.AfterDelay, true)
-	m.NotifyFileSave(t.Context(), initial.Path, "saved", docsave.AfterDelay, false)
+	m.NotifyFileSave(t.Context(), initial.Path, "superseded", docsave.AfterDelay, false)
+	m.NotifyFileSave(t.Context(), initial.Path, "latest", docsave.AfterDelay, true)
+	m.NotifyFileSave(t.Context(), initial.Path, "latest", docsave.AfterDelay, false)
+	awaitLSP(t, func() bool { return slices.Contains(c.Snapshot(), "didSave:latest") })
 	calls := c.Snapshot()
-	want := []string{"change:main.go:latest", "willSave:saved", "didSave:saved"}
+	want := []string{"change:main.go:latest", "willSave:latest", "didSave:latest"}
 	if len(calls) < 4 || !slices.Equal(calls[len(calls)-3:], want) {
 		t.Fatalf("save overtook canonical send intent: calls=%v want suffix=%v", calls, want)
+	}
+	if slices.Contains(calls, "didSave:superseded") {
+		t.Fatal("an older revision reported a save")
 	}
 }
 
@@ -251,7 +256,8 @@ func TestInsightDiagnosticsReplaceAndAggregateOnlyCurrentObservedFacts(t *testin
 	if errors, warnings, hints := m.ProjectDiagnosticCounts(); errors != 0 || warnings != 1 || hints != 2 {
 		t.Fatalf("empty publication did not replace observed totals=%d %d %d", errors, warnings, hints)
 	}
-	m.InvalidateFile(other.Path)
+	// A stopped server cannot replace its results, so they are out of date.
+	m.StopServer(m.ServerHealthSnapshots()[0].ID)
 	if errors, warnings, hints := m.ProjectDiagnosticCounts(); errors != 0 || warnings != 0 || hints != 0 {
 		t.Fatalf("stale facts still count as current errors=%d warnings=%d hints=%d", errors, warnings, hints)
 	}
@@ -272,5 +278,40 @@ func TestInsightDiagnosticsSeverityPolicyDoesNotRewriteSharedFact(t *testing.T) 
 	}
 	if errors, warnings, hints := m.ProjectDiagnosticCounts(); errors != 0 || warnings != 0 || hints != 0 {
 		t.Fatalf("policy did not filter projection: %d %d %d", errors, warnings, hints)
+	}
+}
+
+// The audit's clean Quarry project counted a cgo C file's "file not found"
+// as an error: clangd lacks the include path that the Go build passes. A
+// result whose only errors are the server's catalog setup codes, in a file
+// that Crude never saw clean or changed, is setup; an edit makes it code.
+func TestMissingHeaderInAnUntouchedFileIsSetup(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	s := sourcesOf(t, m, root)
+	path := filepath.Join(root, "codec.c")
+	createFile(t, path, "#include \"codec.h\"\nint f(void) { return 1; }\n")
+	snapshot := s.Open(path)
+	awaitLSP(t, func() bool { return len(r.Snapshot()) == 1 })
+	c := r.Snapshot()[0]
+	waitDiagnosticSend(t, m, c, snapshot)
+	missing := []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "'codec.h' file not found", Code: "pp_file_not_found", Source: "clang"}}
+	c.Emit(c.Publication(path, missing))
+	if batch, _ := m.FileDiagnostics(path); !batch.Setup || batch.Counted() {
+		t.Fatalf("a missing header in an untouched file was not setup: %+v", batch)
+	}
+	if ins := m.ProjectInsights(); ins.Errors != 0 {
+		t.Fatalf("a setup result was counted: %d errors", ins.Errors)
+	}
+	// Another kind of error is the code's.
+	c.Emit(c.Publication(path, append(slices.Clone(missing), insight.LSPDiagnostic{Severity: insight.DiagError, Message: "use of undeclared identifier", Code: "undeclared_var_use"})))
+	if batch, _ := m.FileDiagnostics(path); batch.Setup {
+		t.Fatal("a result with a code error was setup")
+	}
+	// After the user's edit the same error is the code's: they may have typed it.
+	edited := s.Edit(snapshot.ID, "#include \"codec2.h\"\nint f(void) { return 1; }\n")
+	waitDiagnosticSend(t, m, c, edited)
+	c.Emit(c.Publication(path, missing))
+	if batch, _ := m.FileDiagnostics(path); batch.Setup || !batch.Counted() {
+		t.Fatalf("an edited file's missing header was setup: %+v", batch)
 	}
 }

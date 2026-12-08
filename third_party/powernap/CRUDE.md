@@ -78,6 +78,13 @@ and the no-active-parameter extension are not advertised. The raw response
 preserves optional index presence and both label representations for bounded
 consumer validation; it does not certify semantic quality or project context.
 
+## Correlated and readiness-aware diagnostics
+
+`ExecuteCommandCancelable` forwards cancellation for a reviewed read-only
+request; it makes no claim that stopping a request undoes provider effects.
+`ClientConfig.ExperimentalBoolean` advertises one launch-scoped readiness
+capability. Consumers decide what observed state admits a save, not the transport.
+
 ## Pull diagnostics
 
 `DiagnosticClientCapabilities` announces `textDocument.diagnostic` with dynamic

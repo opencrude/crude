@@ -15,7 +15,9 @@ const (
 	LSPSetActiveFile             = "lsp.set_active_file"
 	LSPStartForWorkspace         = "lsp.start_for_workspace"
 	LSPStop                      = "lsp.stop"
-	LSPRefresh                   = "lsp.refresh"
+	LSPRecheck                   = "lsp.recheck"
+	LSPRestartAll                = "lsp.restart_all"
+	LSPDiagnosticChangesMethod   = "lsp.diagnostic_changes"
 	LSPRestartServer             = "lsp.restart_server"
 	LSPStopServer                = "lsp.stop_server"
 	LSPRequestDocumentSymbols    = "lsp.document_symbols"
@@ -32,6 +34,8 @@ type LSPRequest struct {
 	Before     bool                        `json:"before,omitempty"`
 	ChangeType int                         `json:"change_type,omitempty"`
 	ServerID   string                      `json:"server_id,omitempty"`
+	// Since is the caller's diagnostic cursor for lsp.diagnostic_changes.
+	Since insight.DiagnosticCursor `json:"since"`
 }
 
 type LSPResult struct {
@@ -39,15 +43,18 @@ type LSPResult struct {
 	Symbols       []insight.LSPSymbol      `json:"symbols,omitempty"`
 	Hover         string                   `json:"hover,omitempty"`
 	SignatureHelp insight.LSPSignatureHelp `json:"signature_help"`
+	// Diagnostics lists the files whose results changed after Since.
+	Diagnostics insight.DiagnosticChanges `json:"diagnostics"`
 }
 
+// LSPSnapshot carries the diagnostic cursor, not the results: a shell whose
+// mirror is behind reads only the changed files with lsp.diagnostic_changes.
 type LSPSnapshot struct {
-	DiagnosticVersion    uint64                                       `json:"diagnostic_version"`
+	Diagnostics          insight.DiagnosticCursor                     `json:"diagnostics"`
 	Generation           string                                       `json:"generation"`
 	ContextGeneration    uint64                                       `json:"context_generation"`
 	Version              uint64                                       `json:"version"`
 	Available            bool                                         `json:"available"`
-	Diagnostics          map[string]insight.Diagnostics               `json:"diagnostics"`
 	Symbols              map[string][]insight.LSPSymbol               `json:"symbols"`
 	Insights             insight.ProjectInsights                      `json:"insights"`
 	Health               []statuscenter.LSPServerHealth               `json:"health"`

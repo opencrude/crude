@@ -923,8 +923,9 @@ Tea's update goroutine (the tab-close hang).
 - A start that fails because the executable is missing reports "`<cmd>` is not
   installed or not on PATH. Install it, then choose Retry." instead of the
   transport's wrapped errors. Language settings offer **Retry** while failed or
-  stopped and **Restart** / **Stop** while running; the Problems header counts
-  the servers that stopped with an error and links there. Retry is
+  stopped and **Restart** / **Stop** while running. Problems puts check status
+  in the bottom-left footer and keeps the repair action in its header or menu.
+  Retry is
   `RestartServer`, which re-resolves the command on the next start, so
   installing the server and choosing Retry is enough.
 - `LSPIntegration.WithServerEnv` supplies explicit launch choices over one
@@ -1912,7 +1913,9 @@ the published batch.
 The Problems footer counts the same retained rows as the list and the tree;
 current server coverage remains a separate measure. Diagnostic publications
 update only loaded ancestors. They never load a directory to display a badge.
-A progress notification alone does not advance the diagnostic fact cursor.
+A progress notification alone does not advance the diagnostic fact cursor
+or rebuild the Problems rows. A native file observation retires the old
+disk finding before the ordered server notification can block on a busy server.
 If a changed closed file still has stale findings after a native server's normal
 report, the existing closed-file scheduler can verify that file without scanning
 its clean neighbors. A skipped open-file workspace report is not a result-ID
@@ -1929,6 +1932,130 @@ An identical later batch from the same producer and document lifetime preserves
 that already-mapped ink when source has advanced past the batch. It does not
 project the later batch's ranges. Changed or empty answers retire the old ink;
 an exact source match replaces it through the normal projection.
+
+#### Freshness, pacing and delivery
+
+Every reader sees one result per file and its freshness, decided once by the
+language-server manager (`freshnessLocked`) and carried on the batch:
+
+| Freshness | Meaning | Problems tag | Counted |
+|---|---|---|---|
+| `current` | Describes the current text, or the file on disk when no editor holds it | none | yes |
+| `unverified` | Cannot be tied to the current text; not known to be old | **Not confirmed** | no |
+| `rechecking` | Older result while its server checks the file again | **Rechecking** | no |
+| `out_of_date` | Older result that nothing will check again without Refresh or a restart | **Out of date** | no |
+
+A result can also be **setup** (`Diagnostics.Setup`, decided with freshness in
+`setupResultLocked`): every error is one of the server's catalog
+`setup_codes` (a header or module it cannot find, for example clangd
+`pp_file_not_found`, Pyright `reportMissingImports`, TypeScript 2307), in a
+file that Crude never saw clean or changed. The likely cause is the server's
+project setup, such as a cgo file whose include path only the Go build passes.
+Problems tags such rows **Setup**, lists them after the code's problems,
+summarizes them as "N setup" and does not count them; they still open. Agents
+read `setup: true` and must fix the configuration with the user's approval,
+never the code. An edit of the file, or a change Crude sees in it, makes the
+same error the code's.
+
+`facts.Prefer` picks the entry when several name one path: an answer, then a
+result that is not stale, then the most recent change. Problems, the tree, the
+footer, the editor and agents use the same choice. The shell marks its own
+edited file **Rechecking** on the frame of the edit, before the core hears of
+it. An invalidated result leaves only a status on its file row. Its old
+messages and positions do not appear in Problems, copy text, or diagnostic
+inspection. It does not contribute to Problems, tree or footer counts, and its
+file row is grey: the name, the file icon and the severity glyph. The core project summary
+(status overview, `/lsp`, `diagnostics.workspace`) reads the same export and
+counts the same way; server issues that ask Errand to investigate count only
+results that are not stale, and only files that were never clean and did not
+change while Crude watched them (`facts.ContextSummary.SetupSuspects`).
+
+**Pacing.** The file the user edits (the active file) goes to its server
+`activeUpdateDelay` (50 ms) after the last change, which joins key repeat,
+pastes and the several edits of one completion. **Update delay** (default
+300 ms) paces changes made elsewhere (agents, other views). A change also moves
+the context of the other open files under the same server; those are sent again
+once typing pauses for the Update delay, not after every key. VS Code sends
+incremental changes at once and Zed debounces its diagnostic pull by 50 ms;
+the servers' own analysis pacing applies after this.
+
+**Binding answers to text.** An answer is bound to the version it describes.
+A pull answer and a versioned push name it. typescript-language-server, zls and
+yaml-language-server can push without a version. The last sent version is
+only a candidate (`arrival` binding): the ranges must fit, but the result is
+not confirmed. Explicit answers for an older version are rejected.
+An answer whose ranges do not fit the text that Crude sent shows that the
+server's copy of the file differs from the editor's. Crude marks the result
+out of date and opens the file again, once until the server reports again,
+so the server gets the whole text. Crude also does not send a disk change of
+an open file to its server: the editor owns that text. csharp-ls read such a
+file from disk, applied the editor's change on top and reported
+`missingissing`.
+
+**Quiet servers.** Silence does not renew or clear a result. A file with an
+invalidated report stays in Problems without the old messages or positions.
+Adopting a continuously open server view with the same bytes and context
+changes only its local owner: the wire version and the server's actual
+report stay valid. A different input needs a new report.
+
+**Closing a file.** Closing a saved file keeps its result as the file's
+current result: it describes the file on disk. A closed file with unsaved
+changes, or one that changes on disk, is checked again by its server or the
+closed-file check.
+
+**Refresh** (`Manager.Recheck`) keeps working servers and their indexes. It
+requests new pull reports. If a server uses versioned pushes and has no pull
+provider for the file, Refresh reopens the server view without closing the
+editor. If a request holds that view, Refresh waits for the request to release
+it. An unversioned close is not a clean check.
+Every closed file whose result shows problems stops counting and turns grey
+at once. Up to 256 of them per server are named to their push server as
+changed, and Crude's own closed-file results and failed attempts are checked
+again. Only failed servers restart. Results read
+as rechecking until replaced; the closed-file check verifies any that a server
+leaves unanswered. Refresh is the user's request to check now: its closed-file
+pass skips the battery and system-load waits, as **Always** does, until it has
+gone through every file. Typing, agent probes and capacity limits still come
+first, and the next passes wait for an idle computer again.
+
+**Delivery.** The manager exports results through one path log
+(`facts.PathLog`): a revision per file and removal tombstones. The LSP state
+topic carries only the log cursor. A shell replica that is behind reads the
+changed files with `lsp.diagnostic_changes` into its mirrored log, and the App
+reads that mirror with its own cursor and updates only those files' Problems
+rows on the same frame. A cursor of another log, or one older than the
+forgotten removals, receives one complete reset.
+
+Early manager-level measurements with installed servers (Linux, small
+two-file projects; edit to new finding). This is not a full-workspace or
+presented-frame latency measurement:
+
+| Server | Before | After |
+|---|---|---|
+| gopls 0.24.0 | 305 ms | 59 ms |
+| pyright | 324 ms | 68 ms |
+| csharp-ls | 393 ms | 109 ms |
+| clangd | 373 ms | 110 ms |
+| vscode-json-language-server | 303 ms | 56 ms |
+| zls 0.15.1 | never current (no version) | 52 ms |
+| typescript-language-server (TS, Bun, Node) | never current (no version) | 660–710 ms (server debounce) |
+
+Before these changes, closing an editor left its errors out of date for
+open-file servers, files under clangd stayed rechecking after an edit
+elsewhere, Refresh restarted every server, and the CSS and HTML servers never
+reported a problem (see below). The journey matrix also exercises cases
+where starting a recheck does not guarantee a response. Server behavior the
+journeys show:
+
+- rust-analyzer reports syntax errors while typing and unresolved names only
+  from its check on save. A loaded small crate and a cold workspace with
+  Cargo dependencies have different check times.
+- clangd reads included headers from disk: an unsaved header change reaches
+  the files that include it when the header is saved (about 70 ms).
+- vscode-css-language-server and vscode-html-language-server stop validating
+  when `workspace/configuration` answers null for their sections. The catalog
+  gives them empty sections, as VS Code gives its defaults; errors then appear
+  in about 60 ms.
 
 #### Project producers and unopened files
 
@@ -1984,7 +2111,7 @@ Code's language client (`vscode-languageserver-node`,
   registration. `client/unregisterCapability` removes a
   provider and its part.
 - **Document pull.** A document is pulled after `didOpen`, after each admitted
-  `didChange` (already paced by **Update delay**), after save and on
+  `didChange` (paced as described in [freshness](#freshness-pacing-and-delivery)), after save and on
   `workspace/diagnostic/refresh`. One request per document and provider is in
   flight; a new reason cancels it with `$/cancelRequest` and pulls again.
   `unchanged` repeats the kept full report of its result ID. `ServerCancelled`
@@ -2017,10 +2144,15 @@ Code's language client (`vscode-languageserver-node`,
   is borrowing files for the same server and root, Crude ends that fallback pass
   and sends its pending `didClose` notifications before the first workspace
   request. The cancelled checks do not mark files unchecked. This keeps an
-  initial project report from being mistaken for an open-file report. Reports
+  initial project report from being mistaken for an open-file report. After
+  registration, another background check does not evict this server before
+  its first workspace request ends. Reports
   for files that no document holds enter `receiveUnopenedDiagnostics`, so an
   empty full report clears a file; reports
-  for open documents give way to their own pulls. When the server ends the
+  for open documents give way to their own pulls. A closed file that the
+  previous complete report named and the next one leaves out is cleared:
+  csharp-ls reports only the files that have problems, and a file fixed
+  through a file it uses kept its error as current. When the server ends the
   request, Crude asks again after 2 seconds; after six errors in a row the
   project check covers the server. **Check closed files** governs it: Off starts
   no request, When idle starts and repeats it only when the project check's gate
@@ -2048,15 +2180,49 @@ These rules are generic. No rule names a language or server.
   boundary, Refresh, an explicit Restart of that server or an unreliable file
   watch makes it out of date. Before this rule, every stop marked the results
   out of date, the next pass started the server again and evicted another, and
-  servers rotated without end. A change to a file that the closed files depend
-  on (a header, a configuration file) does not check them again by itself;
-  Refresh does.
-- **A new server instance settles.** After it connects and has been idle (no
-  work-done progress) and quiet (no closed-file report) for three seconds, the
-  results that stopped instances of the same server gave for files no view holds
-  are removed. Until then they stay visible as out of date. A new server reports
-  only files that still have problems, so without this step a file fixed during
-  a restart, a crash or a settings change kept its old error forever.
+  servers rotated without end.
+- **A change checks its users again.** A server that Crude asks file by file
+  (or package by package, for disk pulls) does not report the closed files
+  that a changed header, module or type breaks. When a batch of watched
+  changes has gone to the servers, Crude reads the first 16 KiB of that
+  server's closed files with a result, the files that show problems first, and
+  checks again those that name the changed file or a directory it is in (an
+  include, an import of a module or package). Each file is read once and split
+  into words; the names are looked up in a table, with no pattern per name. A
+  directory name that most of the files contain (`src`) does not count alone;
+  the file's own name always does. Changes that arrive during a scan go to the
+  next one, so a branch switch is a few scans and no timer decides where a
+  batch ends; more than 256 names in one server check all its files again.
+  Problems in the users of a changed file stop counting at once, turn grey and
+  are checked before anything else, urgent like a written file: Crude's own
+  disk check is invalidated, and so is a push where the server can also be
+  asked file by file (a disk pull), because a server reports a file again only
+  when its problems change. The pull or the server's next report confirms or
+  clears them. A repaired rename once kept 517 cleared gopls errors counted
+  while the scan matched one regular expression per name against every file:
+  one scan of 1,024 files took 88 seconds, and now takes 43 ms. The audit renamed a
+  field in a closed C header and a TypeScript type in another workspace
+  package; before this rule the files that used them kept their clean result.
+- **One notification per batch.** Disk events already queued when Crude
+  delivers them go to each server as one `workspace/didChangeWatchedFiles`
+  notification, in order. Nothing waits for more events. An agent's edit of
+  1,001 files once reached gopls as 873 notifications, and gopls needed 19
+  seconds to report the result.
+- **A newer push replaces an older pull.** A disk pull is fuller than a
+  server's push for the same project, so a push cannot erase it. After any
+  project input of that server changes, the server's next push about the file
+  describes a newer project: it replaces the pull, and the file is pulled
+  again for its analyzer findings. A rename that broke 165 closed callers was
+  hidden by their clean pulls from before the rename.
+- **A disk change is a save.** Some servers check only on a save:
+  rust-analyzer runs cargo check, and its own analysis does not report a field
+  error (E0609). After the document owner reconciles an external write and
+  the editor holds those exact saved bytes, Crude syncs that revision and sends
+  the save notice. A conflict or unsaved merge is not a save notice. A changed
+  closed file's check sends the notice to the file's disk view.
+- **A replacement server must answer.** Silence does not clear a prior result.
+  Problems keeps the file name without the old finding until a fresh report or
+  checked removal replaces it.
 
 #### Project check of closed files
 
@@ -2084,14 +2250,40 @@ asking for a report in a known incompatible target.
 The scheduler (`workspace/langserver/project_check.go`) covers the eligible group, not
 just files that happen to be closed when the pass starts:
 
+- **Changed files first.** A closed file that changed on disk is where a new
+  problem is most likely: an agent or a tool just wrote it. Each pass checks
+  the changed files first, newest first and across all servers, then the users
+  of those files (above), then sweeps the rest. A new change returns unprocessed
+  files to the queue at the next batch, even in a set of written files.
+  The sweep visits servers largest first;
+  before this rule a small server (three Rust files behind TypeScript, JSON and
+  C) waited more than a minute for a lurking error. A file that was just
+  written does not wait for an idle computer or mains power: it is one file
+  and the most likely place of a new problem. Users that show problems do
+  not wait either: their rows are grey until they are checked, and they go
+  ahead of the files of the batch itself. This includes other files in a
+  package whose result a later write retires. Unrelated files wait for the
+  sweep. A cancelled check or superseded reply keeps the file's priority.
+- **Generated files are left alone.** A file whose first lines carry a
+  generated marker from GitHub Linguist's `generated.rb` (`Generated by
+  Cython`, `DO NOT EDIT`, `@generated`) in its first 1 KiB is not checked in
+  the background: a tool writes it and only the build knows its flags. The
+  catalog lists the markers as exact phrases, and Crude looks for each one in
+  the file's first 1 KiB; vendored directories and lock files are compared
+  path segment by segment. Its problems
+  show when it is open.
 - Current results count, including clean and open files. The editor owns open
   documents; Crude never replaces an unsaved buffer with text from disk.
   Ignore rules, vendored paths, tool availability and document limits still apply.
-- Up to four disk views in one workspace share one server at a time. The
+- Up to four disk views run in one workspace. After disk changes, independent
+  roots can check one file each. Idle sweeps can use all four views in one root. The
   document-slot and publication limits reserve room for the editor. Clean disk
   answers keep only a path and launch receipt, not a full diagnostic payload in
   every shell snapshot. A watched change, removal, configuration change or
   explicit refresh invalidates the receipt. Silence is never a clean receipt.
+  An empty reply to a completed disk check can clear an older finding even if
+  the check borrowed a saved document from a closed tab. Closing the tab
+  itself is not a new check.
 - Before admitting each batch, wait for three seconds without typing or opening
   a file, foreground probes and server preparation. **When idle** also yields
   on battery, memory pressure and system load. Measure the idle interval after
@@ -2102,12 +2294,19 @@ just files that happen to be closed when the pass starts:
   When idle project-only servers hold every slot, an admitted disk check can
   borrow one slot. It does not stop an editor's server, an active probe, or a
   server that reports indexing work. The governor still checks every launch.
-- Problems shows progress per scheduled launch. A failed launch says
-  **Could not start**, not `0/12`; the server's error remains in language-server
-  health and Notices. Incomplete checks say **No problems reported** rather
-  than declaring the project clean. Narrow panes page the results with
-  **+N more**. Native pushes have no fabricated file count. **Refresh**
-  restarts the servers and rechecks.
+- While Problems is open, the bottom-left footer shows a state that needs the
+  user (for example **Restricted mode**, **Language servers are stopped** or
+  **Waiting to start** when every server slot is in use). Otherwise it shows
+  how many servers run (**3 language servers running**). Select it for the
+  full reason, each server's checks and the repair action; agent reads get the
+  full reason and each server's check counts. Work in progress has no label of
+  its own: results change when a server answers, and a result that a server
+  will replace does not count and is grey, so nothing has to explain the
+  wait. Normal startup does not get a separate progress label.
+  Problems reserves its rows for findings; its button and Files badges update
+  even while the panel is closed. Incomplete checks say **No problems reported**
+  rather than declaring the project clean. **Refresh** checks again without
+  restarting working servers.
   Some push servers do not process outside edits until a refresh. Changed native
   results stay out of date until the server replaces them. Losing the root or
   its watcher never turns an old error into a clean answer.
@@ -2195,14 +2394,14 @@ The editor header shows its live one-based cursor position and total buffer line
 count, plus error and warning counts or that status label. The count follows the
 focused file and includes the final empty line after a line terminator. The
 Problems footer shows counts and marks restricted or stopped services as off,
-and failures as errors. **Refresh** in the Problems header (and **Restart
-language servers**) restarts every server and removes the results the stopped
-servers reported for files with no live editor or agent-probe view. This includes
-results originally reported to a now-closed view, not only unopened-project
-reports: a new server need not report files that are now clean. Live views keep
-their out-of-date evidence until replacement, without changing unsaved text.
-Automatic restarts and Stop keep retained results visible as out of date until
-a server replaces them.
+and failures as errors. **Refresh** in the Problems header is `Recheck` (see
+[freshness](#freshness-pacing-and-delivery)); it restarts only failed servers.
+**Restart language servers** (palette and the Problems menu) restarts every
+server and removes the results the stopped servers reported for files with no
+live editor or agent-probe view: a new server need not report files that are
+now clean. Live views keep their older evidence until replacement, without
+changing unsaved text. Automatic restarts and Stop keep retained results
+visible as rechecking or out of date until a server replaces them.
 Workspace health shows counts or the manager's status
 message and routes its next action to the existing trust, settings or server
 controls. No result is a clean-project claim. Diagnostic provenance remains in

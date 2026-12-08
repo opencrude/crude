@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/powernap/pkg/lsp"
 	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
 
+	"crude/insight/catalog"
 	"crude/types/insight"
 )
 
@@ -81,6 +82,9 @@ func (l *LSPIntegration) PullDiskDiagnostics(ctx context.Context, path, language
 	defer cancel()
 	var all []protocol.Diagnostic
 	for _, id := range ids {
+		if id == commandDiagnosticID {
+			return insight.DiagnosticPublication{}, ErrDiskDiagnosticsUnavailable
+		}
 		documentPulls.Inc()
 		raw, err := client.RequestDocumentDiagnostics(ctx, protocol.URIFromPath(path), id, "")
 		if err != nil {
@@ -138,17 +142,24 @@ type pullProvider struct {
 // pullState belongs to one launch. Its maps are guarded by LSPIntegration.mu;
 // work ends with the launch and wg joins its goroutines.
 type pullState struct {
-	work      context.Context
-	stopWork  context.CancelFunc
-	wg        sync.WaitGroup
-	providers map[string]*pullProvider
+	work            context.Context
+	stopWork        context.CancelFunc
+	wg              sync.WaitGroup
+	providers       map[string]*pullProvider
+	command         *catalog.DiagnosticCommand
+	commandSlot     chan struct{}
+	commandTimeouts int
+
 	// background queues documents of inter-file providers, by identifier.
 	background map[string][]string
 	running    map[string]bool
 	// workspaceResults are the result IDs of workspace reports, by identifier.
 	workspaceResults map[string]map[protocol.DocumentURI]string
-	workspaceCancel  context.CancelCauseFunc
-	partial          map[string]func(json.RawMessage)
+	// workspaceReported are the documents that the last complete workspace
+	// report named, by identifier (see pullWorkspace).
+	workspaceReported map[string]map[protocol.DocumentURI]bool
+	workspaceCancel   context.CancelCauseFunc
+	partial           map[string]func(json.RawMessage)
 }
 
 var partialTokens atomic.Uint64
@@ -157,7 +168,8 @@ func newPullState() *pullState {
 	work, stop := context.WithCancel(context.Background())
 	return &pullState{work: work, stopWork: stop, providers: map[string]*pullProvider{},
 		background: map[string][]string{}, running: map[string]bool{},
-		workspaceResults: map[string]map[protocol.DocumentURI]string{}, partial: map[string]func(json.RawMessage){}}
+		workspaceResults: map[string]map[protocol.DocumentURI]string{}, workspaceReported: map[string]map[protocol.DocumentURI]bool{},
+		partial: map[string]func(json.RawMessage){}}
 }
 
 // registerPullHandlers installs the server requests of pull diagnostics.
@@ -335,7 +347,37 @@ func (p *pullState) documentIdentifiers(path, language string) []string {
 			ids = append(ids, provider.Identifier)
 		}
 	}
+	if len(ids) == 0 && p.command != nil && p.commandTimeouts < pullTimeoutLimit {
+		return []string{commandDiagnosticID}
+	}
 	return ids
+}
+
+// RecheckByReopening reports whether a manual recheck can safely request a
+// versioned push by reopening the server view. An unversioned empty push may
+// be a close notification's clear, not a result for the reopened view.
+func (l *LSPIntegration) RecheckByReopening(path string, observedSave bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	state := l.openFiles[filepath.Clean(path)]
+	if l.launch == nil || state == nil || l.client == nil ||
+		(!state.observedVersionedPush || observedSave) && !l.reopenAfterSave {
+		return false
+	}
+	return l.launch.pull == nil || len(l.launch.pull.documentIdentifiers(path, state.languageID)) == 0
+}
+
+// RefreshDiagnostics asks the running server for fresh results, as if it had
+// sent workspace/diagnostic/refresh: every open document is pulled again and
+// the workspace request starts over. A server that only pushes has no pull
+// provider, so nothing is sent to it.
+func (l *LSPIntegration) RefreshDiagnostics() {
+	l.mu.Lock()
+	launch := l.launch
+	l.mu.Unlock()
+	if launch != nil {
+		l.refreshDiagnostics(launch)
+	}
 }
 
 // refreshDiagnostics answers workspace/diagnostic/refresh: pull every open
@@ -434,7 +476,15 @@ func (l *LSPIntegration) runDocumentPull(ctx context.Context, r documentPullRequ
 	defer close(r.done)
 	defer r.cancel()
 	documentPulls.Inc()
-	raw, err := r.client.RequestDocumentDiagnostics(ctx, protocol.DocumentURI(r.uri), r.identifier, r.previous)
+	var raw json.RawMessage
+	var commandPart diagnosticPart
+	var err error
+	command := r.identifier == commandDiagnosticID
+	if command {
+		commandPart, err = requestCommandDiagnostics(ctx, r.client, r.launch.pull.command, r.launch.pull.commandSlot, r.uri)
+	} else {
+		raw, err = r.client.RequestDocumentDiagnostics(ctx, protocol.DocumentURI(r.uri), r.identifier, r.previous)
+	}
 	cancelled, retrigger := lsp.DiagnosticRetrigger(err)
 	if cancelled || errors.Is(ctx.Err(), context.Canceled) {
 		cancelledPulls.Inc()
@@ -458,11 +508,26 @@ func (l *LSPIntegration) runDocumentPull(ctx context.Context, r documentPullRequ
 			provider.timeouts = 0
 		}
 	}
-	current := r.pull.version == state.version
+	if command {
+		if timedOut && !errors.Is(err, errCommandAdmission) {
+			r.launch.pull.commandTimeouts++
+		} else if err == nil {
+			r.launch.pull.commandTimeouts = 0
+		}
+	}
+	current := r.pull.version == state.version && ctx.Err() == nil && !r.pull.again
 	var deliver func()
 	answered := false
 	switch {
-	case err == nil:
+	case command && err == nil && current:
+		if state.parts == nil {
+			state.parts = map[string]diagnosticPart{}
+		}
+		delete(state.parts, pushPart)
+		state.parts[pullPart+r.identifier] = commandPart
+		answered = true
+		deliver = l.publishPartsLocked(r.launch, r.path, state)
+	case !command && err == nil:
 		if part, resultID, ok := documentReportPart(raw, r.pull); ok {
 			answered = current
 			r.pull.resultID, r.pull.kept = resultID, part
@@ -483,6 +548,9 @@ func (l *LSPIntegration) runDocumentPull(ctx context.Context, r documentPullRequ
 		state.changed = false
 		l.queueInterFileLocked(r.launch, r.path, r.identifier)
 	}
+	// A waiter for settled diagnostics counts a pull in flight as an
+	// answer still to come; wake it whatever this pull's outcome.
+	l.signalLocked()
 	l.mu.Unlock()
 	if deliver != nil {
 		deliver()
@@ -620,6 +688,9 @@ func (l *LSPIntegration) publishPartsLocked(launch *lspLaunch, path string, stat
 	if exact {
 		reported := state.version
 		publication.ReportedVersion = &reported
+	} else {
+		// A push without a version arrived after this version was sent.
+		publication.Arrival = true
 	}
 	// Only one bounded transient publication per synchronized document is kept
 	// for protocol waiters. Product fact identity and validity live upstream.
@@ -796,7 +867,13 @@ func (l *LSPIntegration) pullWorkspace(ctx context.Context, launch *lspLaunch, c
 		return 0
 	})
 	launch.pull.workspaceCancel = cancel
-	launch.pull.partial[token] = func(value json.RawMessage) { l.receiveWorkspaceReport(launch, identifier, value) }
+	seen := map[protocol.DocumentURI]bool{}
+	var malformed atomic.Bool
+	launch.pull.partial[token] = func(value json.RawMessage) {
+		if request.Err() == nil && !l.receiveWorkspaceReport(request, launch, identifier, value, seen) {
+			malformed.Store(true)
+		}
+	}
 	l.mu.Unlock()
 	defer func() {
 		l.mu.Lock()
@@ -817,8 +894,48 @@ func (l *LSPIntegration) pullWorkspace(ctx context.Context, launch *lspLaunch, c
 	if err != nil {
 		return err
 	}
-	l.receiveWorkspaceReport(launch, identifier, raw)
+	if !l.receiveWorkspaceReport(request, launch, identifier, raw, seen) || malformed.Load() {
+		return errors.New("the language server sent an invalid workspace diagnostic report")
+	}
+	l.clearUnreported(request, launch, identifier, seen)
 	return nil
+}
+
+// clearUnreported clears the closed documents that the previous complete
+// workspace report named and this one does not. csharp-ls reports only the
+// documents that have problems: a closed file whose error was fixed through
+// a file it uses dropped out of the report, and Problems kept the error as
+// current.
+func (l *LSPIntegration) clearUnreported(ctx context.Context, launch *lspLaunch, identifier string, seen map[protocol.DocumentURI]bool) {
+	l.mu.Lock()
+	if l.launch != launch || ctx.Err() != nil {
+		l.mu.Unlock()
+		return
+	}
+	previous := launch.pull.workspaceReported[identifier]
+	launch.pull.workspaceReported[identifier] = maps.Clone(seen)
+	cb := l.onUnopened
+	type cleared struct {
+		path        string
+		publication insight.DiagnosticPublication
+	}
+	var clear []cleared
+	for uri := range previous {
+		if seen[uri] {
+			continue
+		}
+		delete(launch.pull.workspaceResults[identifier], uri)
+		path := l.uriToPath(uri)
+		if _, open := l.openFiles[path]; open || !filepath.IsAbs(path) || cb == nil || l.sequence == math.MaxUint64 {
+			continue
+		}
+		l.sequence++
+		clear = append(clear, cleared{path, insight.DiagnosticPublication{Sequence: l.sequence, WireVersion: 1, WorkspacePull: true}})
+	}
+	l.mu.Unlock()
+	for _, c := range clear {
+		cb(c.path, c.publication)
+	}
 }
 
 // receivePartialResult routes a $/progress value to the workspace request
@@ -839,9 +956,9 @@ func (l *LSPIntegration) receivePartialResult(launch *lspLaunch, token string, v
 
 // receiveWorkspaceReport applies a workspace report or partial result; the
 // last report for a document wins, as the specification says.
-func (l *LSPIntegration) receiveWorkspaceReport(launch *lspLaunch, identifier string, raw json.RawMessage) {
+func (l *LSPIntegration) receiveWorkspaceReport(ctx context.Context, launch *lspLaunch, identifier string, raw json.RawMessage, seen map[protocol.DocumentURI]bool) bool {
 	if len(raw) > lsp.MaxWorkspaceDiagnosticBytes {
-		return
+		return false
 	}
 	var report struct {
 		Items []struct {
@@ -851,19 +968,35 @@ func (l *LSPIntegration) receiveWorkspaceReport(launch *lspLaunch, identifier st
 			Items    []json.RawMessage    `json:"items"`
 		} `json:"items"`
 	}
-	if json.Unmarshal(raw, &report) != nil {
-		return
+	if json.Unmarshal(raw, &report) != nil || report.Items == nil {
+		return false
 	}
 	for _, item := range report.Items {
+		if !filepath.IsAbs(l.uriToPath(item.URI)) {
+			return false
+		}
+		switch item.Kind {
+		case "full":
+			if item.Items == nil {
+				return false
+			}
+		case "unchanged":
+			if item.ResultID == "" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	valid := true
+	for _, item := range report.Items {
 		path := l.uriToPath(item.URI)
-		if !filepath.IsAbs(path) {
-			continue
-		}
 		l.mu.Lock()
-		if l.launch != launch {
+		if l.launch != launch || ctx.Err() != nil {
 			l.mu.Unlock()
-			return
+			return false
 		}
+		seen[item.URI] = true
 		// A document the client holds is pulled for its own version.
 		_, open := l.openFiles[path]
 		cb := l.onUnopened
@@ -871,8 +1004,10 @@ func (l *LSPIntegration) receiveWorkspaceReport(launch *lspLaunch, identifier st
 		if item.Kind == "full" && !open && cb != nil && l.sequence != math.MaxUint64 {
 			if part, ok := reportItemsPart(item.Items, false); ok {
 				l.sequence++
-				publication = insight.DiagnosticPublication{Sequence: l.sequence, WireVersion: 1}
+				publication = insight.DiagnosticPublication{Sequence: l.sequence, WireVersion: 1, WorkspacePull: true}
 				publication.Diagnostics, publication.Limited, publication.Detail = transportDiagnostics(part.diags)
+			} else {
+				valid = false
 			}
 		}
 		// Only a full report actually consumed by the closed-file collection
@@ -890,4 +1025,5 @@ func (l *LSPIntegration) receiveWorkspaceReport(launch *lspLaunch, identifier st
 			cb(path, publication)
 		}
 	}
+	return valid
 }

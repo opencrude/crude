@@ -72,9 +72,9 @@ func (noopLSPClient) OpenFile(context.Context, string, string, string, insight.B
 func (noopLSPClient) UpdateFile(context.Context, string, string, insight.Boundary) (int, error) {
 	return 1, nil
 }
-func (noopLSPClient) CloseFile(context.Context, string)                     {}
-func (noopLSPClient) NotifySave(context.Context, string, string, int, bool) {}
-func (noopLSPClient) NotifyWatchedFilesChanged(context.Context, string, int) {
+func (noopLSPClient) CloseFile(context.Context, string)                           {}
+func (noopLSPClient) NotifySave(context.Context, string, string, int, bool) error { return nil }
+func (noopLSPClient) NotifyWatchedFilesChanged(context.Context, []lspclient.WatchedFile) {
 }
 func (noopLSPClient) SyncFileFromDisk(context.Context, string, int) {}
 func (noopLSPClient) RequestNavigation(context.Context, string, string, int, int, bool) (insight.LSPNavigationResponse, error) {

@@ -23,13 +23,13 @@ func TestProblemsPaneJourney(t *testing.T) {
 	openEditorTabs(t, app, "menu.go")
 	root := app.ws.RootPath()
 	main := filepath.Join(root, "cmd", "main.go")
-	app.lsp.facts = map[string]insight.Diagnostics{main: {
-		ID: "journey-fact",
+	app.applyLSPDiagnostics(main, insight.Diagnostics{
+		ID: "journey-fact", State: insight.Current, Freshness: insight.FreshCurrent,
 		Diagnostics: []insight.LSPDiagnostic{
 			{Line: 6, Col: 0, Severity: insight.DiagWarning, Message: "unused value", Source: "vet"},
 			{Line: 2, Col: 4, Severity: insight.DiagError, Message: "undefined: helper", Source: "compiler"},
 		},
-	}}
+	})
 	app.toggleWorkspacePanel(termdock.PanelProblems)
 	paint := ansi.Strip(app.View().RenderContent())
 	for _, want := range []string{"main.go", "cmd", "undefined: helper", "unused value", "✕ 1 error", "⚠ 1 warning"} {
@@ -39,6 +39,12 @@ func TestProblemsPaneJourney(t *testing.T) {
 	}
 	if strings.Index(paint, "undefined: helper") > strings.Index(paint, "unused value") {
 		t.Fatal("a warning is listed before an error")
+	}
+	presented := app.problems.screen.Inspect().ModelAt
+	app.hub.lastSecond = 0 // steady timer pulse with no new diagnostic state
+	app.syncWorkspacePanels()
+	if updated := app.problems.screen.Inspect().ModelAt; updated != presented {
+		t.Fatal("an idle pulse rebuilt the Problems list")
 	}
 	if app.rootHost.Focused() != problems.ListID {
 		t.Fatalf("opening Problems focused %q, want its list", app.rootHost.Focused())

@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"crude/types/insight"
+	"crude/workspace/fileio"
+
+	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 )
 
 const (
@@ -31,10 +34,39 @@ func (m *Manager) invalidateAssemblyForWatch(ctx context.Context, path string, c
 	if ctx.Err() != nil || m.closed || !m.assemblyActive || !pathWithin(m.workspaceRoot, path) {
 		return
 	}
+	if m.excludedAssemblyParentLocked(path) {
+		return
+	}
+	if name == ".gitignore" {
+		m.assemblyIgnoreRules = nil
+	}
 	m.invalidateAssemblyDiscoveryLocked()
 	if !m.projectWatchUnreliable {
 		m.scheduleAssemblyInvalidationLocked(ctx)
 	}
+}
+
+// excludedAssemblyParentLocked reuses the last complete ignore listing.
+// This only avoids project discovery; server watches still receive events
+// for their dependencies, including ignored generated inputs.
+func (m *Manager) excludedAssemblyParentLocked(path string) bool {
+	relative, err := filepath.Rel(m.workspaceRoot, path)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(filepath.ToSlash(relative), "/")
+	parent := m.workspaceRoot
+	var patterns []gitignore.Pattern
+	for i, part := range parts[:len(parts)-1] {
+		if rules, ok := m.assemblyIgnoreRules[parent]; ok {
+			patterns = rules
+		}
+		if fileio.SkipDependencyDir(parent, part) || len(patterns) != 0 && gitignore.NewMatcher(patterns).Match(parts[:i+1], true) {
+			return true
+		}
+		parent = filepath.Join(parent, part)
+	}
+	return false
 }
 
 // Fence the old scan immediately, not when the debounce timer fires. Otherwise

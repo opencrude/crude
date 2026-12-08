@@ -33,9 +33,7 @@ const (
 	ScrollID     ui.ComponentID = "problems/scroll"
 	refreshID    ui.ComponentID = "problems/action/refresh"
 	statusID     ui.ComponentID = "problems/action/status"
-	moreID       ui.ComponentID = "problems/action/more"
 	statusAction                = "problems:status"
-	moreAction                  = "problems:more"
 
 	// margin is the left and right inset every docked surface uses.
 	margin = 2
@@ -66,6 +64,13 @@ type Problem struct {
 	Evidence insight.State
 	Binding  string
 	Limited  bool
+	// Freshness says whether the problem's result describes the file now.
+	// Out-of-date problems are listed after the others and are not counted.
+	Freshness insight.Freshness
+	// Setup says that the server cannot find a header or module the file
+	// uses, most likely because of its project setup. Such problems are
+	// listed after the others with a Setup tag and are not counted.
+	Setup bool
 	// Note is a short reason the problem cannot be opened now. Empty when
 	// Go to problem works.
 	Note string
@@ -73,19 +78,29 @@ type Problem struct {
 	Ref any
 }
 
-// Status is the one language status line and its next step.
+// Status carries check information for the shell footer and a pane action.
 type Status struct {
-	Text        string
+	Text string // short footer text, such as "Restricted mode"
+	// Detail is the full reason behind Text. The footer menu and agent reads
+	// show it; the footer itself stays short.
+	Detail      string
 	Servers     string   // running and failed servers, beside severity counts during analysis
-	Progress    []string // one check status per server and root; narrow layouts page these
+	Progress    []string // short counts per server and root
 	Attention   bool
 	Action      string
 	ActionLabel string
 }
 
-// RefreshAction is the ActionMsg of the Refresh link: restart the language
-// servers so that every one checks the project again. A server can keep a
-// wrong result after the files are fixed; only a new server process drops it.
+// Reason is the full status for a reader with room for it.
+func (s Status) Reason() string {
+	if s.Detail != "" {
+		return s.Detail
+	}
+	return s.Text
+}
+
+// RefreshAction is the ActionMsg of the Refresh link: ask the language
+// servers to check again without restarting the ones that work.
 const RefreshAction = "problems:refresh"
 
 const refreshLabel = "Refresh"
@@ -114,6 +129,13 @@ type group struct {
 	problems           []Problem
 	counts             [4]int
 	worst              Severity
+	// wait occupies the file row while its previous problems are invalid.
+	wait       string
+	unverified bool
+	// setup is a file whose every problem is from setup; such files sort
+	// last. Freshness never moves a file: it changes while a server works,
+	// and a file that jumped down and back up made the list twitch.
+	setup bool
 }
 
 // row is a file row (problem < 0) or one visual line of a problem.
@@ -128,29 +150,31 @@ type row struct {
 // Screen is the Problems pane.
 type Screen struct {
 	ui.Base
-	tokens                       *ui.TokenSet
-	filter                       *ui.FilterField
-	list                         *list
-	scrollbar                    *ui.ScrollbarControl
-	model                        Model
-	modelAt                      time.Time
-	fullProgress                 string
-	progressWidth                int
-	groups                       []group
-	rows                         []row
-	collapsed                    map[string]bool
-	expanded                     map[string]bool
-	columns                      columns
-	listWidth                    int
-	query                        string
-	inset                        int
-	link, more, refresh          *statusLinkControl
-	progressOffset, progressNext int
-	statusText                   []statusInk
-	// band puts the language status on its own row above the list when it
-	// does not fit beside the filter and counts; it is never cut short there.
-	band  bool
-	focus func(ui.ComponentID)
+	tokens    *ui.TokenSet
+	filter    *ui.FilterField
+	list      *list
+	scrollbar *ui.ScrollbarControl
+	model     Model
+	modelAt   time.Time
+	groups    []group
+	rows      []row
+	collapsed map[string]bool
+	expanded  map[string]bool
+	columns   columns
+	listWidth int
+	// counts holds the shown problems by severity, and the out-of-date and
+	// setup ones, derived once per rebuild for the header.
+	counts           [4]int
+	outOfDate, setup int
+	unverified       int
+	// wraps caches wrapped message lines for one message width, so a change
+	// to one file does not wrap every other file's messages again.
+	wraps         map[string][]string
+	wrapRoom      int
+	query         string
+	inset         int
+	link, refresh *statusLinkControl
+	focus         func(ui.ComponentID)
 }
 
 func New(th *theme.Theme) *Screen {
@@ -160,7 +184,7 @@ func New(th *theme.Theme) *Screen {
 	ts := ui.NewTokenSet(th)
 	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ts, collapsed: map[string]bool{}, expanded: map[string]bool{}}
 	s.filter = ui.NewFilterField(FilterID, ts)
-	s.filter.SetPlaceholder("Filter problems")
+	s.filter.SetPlaceholder("Filter")
 	s.filter.SetPromptPlacement(ui.PromptEnd)
 	s.filter.SetSubmitAction("")
 	s.filter.OnChanged(func(value string) {
@@ -172,7 +196,6 @@ func New(th *theme.Theme) *Screen {
 	s.scrollbar.SetSurfaceBackground(ui.ColorBg)
 	s.refresh = s.newStatusLink(refreshID, refreshLabel, RefreshAction)
 	s.link = s.newStatusLink(statusID, "", statusAction)
-	s.more = s.newStatusLink(moreID, "", moreAction)
 	s.SetTokens(ts)
 	return s
 }
@@ -222,32 +245,58 @@ func (s *Screen) PreferredFocus() ui.ComponentID { return ListID }
 // SetModel replaces the problems. The selected problem stays selected when it
 // is still reported.
 func (s *Screen) SetModel(model Model) {
-	key, ok := s.list.cursorKey()
+	l := s.list
+	cursor, anchor := l.rowLocation(l.cursor), l.rowLocation(l.anchor)
+	top := l.rowLocation(l.scroll.Offset())
+	press := l.rowLocation(l.press)
+	pressY := l.press - l.scroll.Offset()
 	s.rows = s.rows[:0]
 	s.model = model
 	s.modelAt = time.Now()
-	s.fullProgress = ""
-	s.progressWidth = 0
-	if len(model.Status.Progress) > 0 {
-		s.fullProgress = model.Status.Text + " " + strings.Join(model.Status.Progress, " · ")
-		s.progressWidth = rendering.VisibleWidth(s.fullProgress)
-	}
 	s.groups = buildGroups(model.Problems)
-	retained := make(map[string]bool)
-	for _, p := range model.Problems {
-		if key := problemKey(p); s.expanded[key] {
-			retained[key] = true
+	if len(s.expanded) > 0 {
+		retained := make(map[string]bool)
+		for _, p := range model.Problems {
+			if key := problemKey(p); s.expanded[key] {
+				retained[key] = true
+			}
+		}
+		s.expanded = retained
+	}
+	s.rebuild()
+	if index := l.findLocation(cursor, true); index >= 0 {
+		l.cursor = index
+	}
+	if index := l.findLocation(anchor, true); index >= 0 {
+		l.anchor = index
+	} else {
+		l.anchor = l.cursor
+	}
+	if index := l.findLocation(top, true); index >= 0 {
+		l.scroll.ScrollTo(index)
+	}
+	if l.pressing {
+		index := l.findLocation(press, false)
+		if index < 0 || index-l.scroll.Offset() != pressY {
+			l.CancelPointerCapture()
+			l.lastClickKey, l.lastClickAt = "", time.Time{}
+		} else {
+			l.press = index
 		}
 	}
-	s.expanded = retained
-	s.rebuild()
-	if ok {
-		s.list.selectKey(key)
-	}
+	l.hover = -1
 }
 
 // Model returns the shown model.
 func (s *Screen) Model() Model { return s.model }
+
+// SetCheckStatus updates the header controls and footer evidence without
+// regrouping or rewrapping the findings.
+func (s *Screen) SetCheckStatus(status Status, checked, incomplete, refresh bool) {
+	s.model.Status = status
+	s.model.Checked, s.model.Incomplete, s.model.Refresh = checked, incomplete, refresh
+	s.modelAt = time.Now()
+}
 
 // buildGroups orders files by their worst problem, then path; problems in a
 // file by severity, then line and column.
@@ -259,12 +308,19 @@ func buildGroups(problems []Problem) []group {
 		if !ok {
 			index = len(groups)
 			byPath[problem.Path] = index
-			groups = append(groups, group{path: problem.Path, name: filepath.Base(problem.Path), folder: problem.Folder, worst: Hint})
+			groups = append(groups, group{path: problem.Path, name: filepath.Base(problem.Path), folder: problem.Folder, worst: Hint, setup: true})
 		}
 		g := &groups[index]
 		g.problems = append(g.problems, problem)
-		g.counts[min(int(problem.Severity), 3)]++
+		if problem.Freshness.Superseded() {
+			g.wait = problem.Note
+		} else if problem.Freshness == insight.FreshUnverified {
+			g.unverified = true
+		} else if problem.counted() {
+			g.counts[min(int(problem.Severity), 3)]++
+		}
 		g.worst = min(g.worst, problem.Severity)
+		g.setup = g.setup && problem.Setup
 	}
 	for i := range groups {
 		sort.SliceStable(groups[i].problems, func(a, b int) bool {
@@ -279,6 +335,9 @@ func buildGroups(problems []Problem) []group {
 		})
 	}
 	sort.SliceStable(groups, func(a, b int) bool {
+		if groups[a].setup != groups[b].setup {
+			return !groups[a].setup
+		}
 		if groups[a].worst != groups[b].worst {
 			return groups[a].worst < groups[b].worst
 		}
@@ -301,12 +360,19 @@ func matchesQuery(query string, g group, p Problem) bool {
 
 func (s *Screen) rebuild() {
 	key, selected := s.list.cursorKey()
-	s.updateBand()
 	width := max(0, s.Bounds().W-2*margin)
-	s.buildRows(width)
-	if len(s.rows) > max(0, s.Bounds().H-listTop-s.list.top) && width > 2 {
+	viewport := max(0, s.Bounds().H-listTop)
+	// Every shown problem takes at least one row. When they already exceed
+	// the viewport, lay out once beside the scrollbar.
+	if width > 2 && s.minimumRows() > viewport {
 		width -= 2
 		s.buildRows(width)
+	} else {
+		s.buildRows(width)
+		if len(s.rows) > viewport && width > 2 {
+			width -= 2
+			s.buildRows(width)
+		}
 	}
 	s.listWidth = width
 	s.list.clamp()
@@ -315,18 +381,71 @@ func (s *Screen) rebuild() {
 	}
 }
 
+// minimumRows counts file rows and one row per problem in expanded files.
+func (s *Screen) minimumRows() int {
+	n := 0
+	for _, g := range s.groups {
+		n++
+		if !s.collapsed[g.path] && g.wait == "" {
+			n += len(g.problems)
+		}
+	}
+	return n
+}
+
 func problemKey(p Problem) string {
-	return fmt.Sprintf("%s\x00%d\x00%d\x00%d\x00%s\x00%s", p.Path, p.Line, p.Col, p.Severity, p.Source, p.Message)
+	return p.Path + "\x00" + strconv.Itoa(p.Line) + "\x00" + strconv.Itoa(p.Col) + "\x00" + strconv.Itoa(int(p.Severity)) + "\x00" + p.Source + "\x00" + p.Message
+}
+
+// wrapMessage returns the message's display lines for room columns. Lines are
+// cached per room; the cache is bounded and starts over when it fills.
+func (s *Screen) wrapMessage(message string, room int) []string {
+	if room != s.wrapRoom || len(s.wraps) > 16384 {
+		s.wraps, s.wrapRoom = make(map[string][]string), room
+	}
+	if lines, ok := s.wraps[message]; ok {
+		return lines
+	}
+	lines := rendering.WordWrap(strings.Join(strings.Fields(message), " "), room)
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	s.wraps[message] = lines
+	return lines
 }
 
 func (s *Screen) buildRows(width int) {
 	s.columns = columns{}
+	s.counts, s.outOfDate, s.setup, s.unverified = [4]int{}, 0, 0, 0
+	tagWidths := make(map[string]int)
 	for _, g := range s.groups {
+		waiting := false
 		for _, p := range g.problems {
-			if s.matches(g, p) {
-				s.columns.position = max(s.columns.position, rendering.VisibleWidth(position(p)))
-				s.columns.tag = max(s.columns.tag, rendering.VisibleWidth(problemTag(p)))
+			if !s.matches(g, p) {
+				continue
 			}
+			if p.Freshness.Superseded() {
+				if !waiting {
+					s.outOfDate++
+					waiting = true
+				}
+				continue
+			} else if p.Freshness == insight.FreshUnverified {
+				s.unverified++
+			} else if p.Setup {
+				s.setup++
+			} else {
+				s.counts[min(int(p.Severity), 3)]++
+			}
+			// Positions are ASCII digits and a colon.
+			s.columns.position = max(s.columns.position, digits(p.Line)+1+digits(p.Col))
+			tag := problemTag(p)
+			w, ok := tagWidths[tag]
+			if !ok {
+				w = rendering.VisibleWidth(tag)
+				tagWidths[tag] = w
+			}
+			s.columns.tag = max(s.columns.tag, w)
 		}
 	}
 	s.columns.tag = min(s.columns.tag, 20)
@@ -347,19 +466,17 @@ func (s *Screen) buildRows(width int) {
 				continue
 			}
 			shown++
-			if !s.collapsed[g.path] {
-				message := strings.Join(strings.Fields(p.Message), " ")
-				lines := []string{message}
+			if !s.collapsed[g.path] && !p.Freshness.Superseded() {
+				var lines []string
 				if width > 0 {
-					lines = rendering.WordWrap(message, room)
-				}
-				if len(lines) == 0 {
-					lines = []string{""}
+					lines = s.wrapMessage(p.Message, room)
+				} else {
+					lines = []string{strings.Join(strings.Fields(p.Message), " ")}
 				}
 				expandable := len(lines) > 3
 				count := len(lines)
-				if !s.expanded[problemKey(p)] {
-					count = min(count, 3)
+				if expandable && !s.expanded[problemKey(p)] {
+					count = 3
 				}
 				for i, text := range lines[:count] {
 					if i == count-1 && count < len(lines) {
@@ -375,81 +492,17 @@ func (s *Screen) buildRows(width int) {
 	}
 }
 
-// updateBand decides from the current width and model whether the status
-// shares the header row. Layout and every model or filter change call it, so
-// paint and pointer hits always agree.
-func (s *Screen) updateBand() {
-	width := s.Bounds().W
-	left, right := s.headerSpan(width)
-	need := s.countsWidth() + s.statusWidth()
-	if s.statusWidth() > 0 {
-		need += 3
-	}
-	s.band = s.statusWidth() > 0 && width > 0 && left+need > right
-	s.list.top = 0
-	if s.band {
-		s.list.top = 1
-		if p := s.model.Status.Progress; len(p) > 0 && width-2*margin-linksWidth(s.statusLinks())-3 < rendering.VisibleWidth(p[s.progressOffset%len(p)])+8 && s.Bounds().H > listTop+2 {
-			s.list.top = 2
-		}
-	}
-}
-
 func (s *Screen) headerSpan(width int) (left, right int) {
 	return margin + filterWidth(width) + 2, width - max(margin, s.inset+1)
 }
 
-func (s *Screen) countsWidth() int {
+func countPartsWidth(parts []countPart) int {
 	w := 0
-	for i, part := range s.countParts(s.shownProblems()) {
+	for i, part := range parts {
 		if i > 0 {
 			w += 2
 		}
 		w += rendering.VisibleWidth(part.text)
-	}
-	return w
-}
-
-type statusLink struct {
-	label   string
-	control *statusLinkControl
-}
-
-// statusLinks are the header links: Refresh, then the status action.
-func (s *Screen) statusLinks() []statusLink {
-	var links []statusLink
-	if s.model.Refresh {
-		links = append(links, statusLink{refreshLabel, s.refresh})
-	}
-	if s.model.Status.ActionLabel != "" && s.model.Status.Action != "" {
-		links = append(links, statusLink{s.model.Status.ActionLabel, s.link})
-	}
-	return links
-}
-
-func linksWidth(links []statusLink) int {
-	w := 0
-	for i, link := range links {
-		if i > 0 {
-			w += 3
-		}
-		w += rendering.VisibleWidth(link.label)
-	}
-	return w
-}
-
-// statusWidth is the status text and its links, joined by " · ".
-func (s *Screen) statusWidth() int {
-	links := s.statusLinks()
-	w := linksWidth(links)
-	if status := s.model.Status.Text; status != "" {
-		w += rendering.VisibleWidth(status)
-		if len(links) > 0 {
-			w += 3
-		}
-		if p := s.model.Status.Progress; len(p) > 0 {
-			w += s.progressWidth - rendering.VisibleWidth(status)
-		}
 	}
 	return w
 }
@@ -486,7 +539,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 // filterWidth leaves the rest of the header row to the counts and status.
 func filterWidth(width int) int {
-	return min(max(20, width/3), 48, max(0, width-2*margin))
+	return min(max(10, width/3), 48, max(0, width-2*margin))
 }
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
@@ -498,14 +551,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.filter.Layout(ctx, ui.Rect{X: margin, W: filterWidth(r.W), H: min(1, r.H)})
 	listH := max(0, r.H-listTop)
 	listW := s.listWidth
-	s.list.scroll.SetViewport(max(0, listH-s.list.top))
+	s.list.scroll.SetViewport(max(0, listH))
 	if s.scrollbar.Needed() && r.W-2*margin > 2 {
-		s.scrollbar.Layout(ctx, ui.Rect{X: margin + listW, Y: listTop + s.list.top, W: 2, H: max(0, listH-s.list.top)})
+		s.scrollbar.Layout(ctx, ui.Rect{X: margin + listW, Y: listTop, W: 2, H: max(0, listH)})
 	} else {
 		s.scrollbar.Layout(ctx, ui.Rect{})
 	}
 	s.list.Layout(ctx, ui.Rect{X: margin, Y: listTop, W: listW, H: listH})
-	s.layoutStatus(ctx)
+	s.layoutActions(ctx)
 	s.list.scroll.Clamp()
 }
 
@@ -524,23 +577,24 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		}
 	}
 	s.paintHeader(buf, ox+r.X, oy+r.Y, r.W)
-	for _, ink := range s.statusText {
-		buf.WriteString(ox+r.X+ink.x, oy+r.Y+ink.row, ink.text, t.Color(ink.role), bg, 0)
-	}
 }
 
-// paintHeader writes the counts after the filter and, when it fits, the
-// language status at the right edge. Otherwise the status takes the first
-// list row in full.
+// paintHeader writes findings only. The footer owns language status and hints.
 func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y, width int) {
 	t := s.tokens
 	bg := t.Color(ui.ColorBg)
 	left, right := s.headerSpan(width)
-	if !s.band {
-		right -= s.statusWidth()
+	for _, link := range s.statusControls() {
+		if rect := link.Bounds(); !rect.Empty() {
+			right = min(right, rect.X-1)
+		}
+	}
+	parts := s.countParts(false)
+	if countPartsWidth(parts) > right-left {
+		parts = s.countParts(true)
 	}
 	cx := left
-	for _, part := range s.countParts(s.shownProblems()) {
+	for _, part := range parts {
 		w := rendering.VisibleWidth(part.text)
 		if cx+w > right {
 			break
@@ -550,45 +604,6 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y, width int) {
 	}
 }
 
-// progressPage keeps whole server counters whenever possible. The overflow
-// link advances to the next hidden server instead of cutting off its count.
-func (s *Screen) progressPage(width int) (text, more string, next int) {
-	p := s.model.Status.Progress
-	n := len(p)
-	offset := s.progressOffset % n
-	label := s.model.Status.Text + " "
-	if s.progressWidth <= width {
-		return s.fullProgress, "", 0
-	}
-	for count := range n {
-		entry := p[(offset+count)%n]
-		prefix := text + " · "
-		if count == 0 {
-			prefix = label
-		}
-		candidate := prefix + entry
-		tail := ""
-		if left := n - count - 1; left > 0 {
-			tail = fmt.Sprintf("+%d more", left)
-		}
-		space := width
-		if tail != "" {
-			space -= rendering.VisibleWidth(tail) + 1
-		}
-		if rendering.VisibleWidth(candidate) > space {
-			if count > 0 {
-				break
-			}
-			candidate = entry
-			if rendering.VisibleWidth(candidate) > space {
-				candidate = rendering.TruncateVisual(candidate, max(0, space), "…")
-			}
-		}
-		text, more, next = candidate, tail, (offset+count+1)%n
-	}
-	return text, more, next
-}
-
 type countPart struct {
 	text string
 	role ui.SemanticColor
@@ -596,19 +611,21 @@ type countPart struct {
 
 // countParts is the header summary: only kinds that are present, or one
 // plain sentence when there are none.
-func (s *Screen) countParts(problems []Problem) []countPart {
-	var counts [4]int
-	for _, p := range problems {
-		counts[min(int(p.Severity), 3)]++
-	}
+func (s *Screen) countParts(compact bool) []countPart {
+	counts, outOfDate, setup := s.counts, s.outOfDate, s.setup
 	var parts []countPart
 	for severity, count := range counts {
 		if count > 0 {
-			parts = append(parts, countPart{severityGlyph(Severity(severity)) + " " + plural(count, severityNoun(Severity(severity))), severityRole(Severity(severity))})
+			label := plural(count, severityNoun(Severity(severity)))
+			if compact {
+				label = strconv.Itoa(count)
+			}
+			parts = append(parts, countPart{severityGlyph(Severity(severity)) + " " + label, severityRole(Severity(severity))})
 		}
 	}
 	if len(parts) == 0 {
 		switch {
+		case outOfDate > 0 || setup > 0 || s.unverified > 0:
 		case s.query != "" && len(s.model.Problems) > 0:
 			parts = append(parts, countPart{"No problems match the filter.", ui.ColorMuted})
 		case !s.model.Checked:
@@ -619,8 +636,22 @@ func (s *Screen) countParts(problems []Problem) []countPart {
 			parts = append(parts, countPart{"No problems.", ui.ColorMuted})
 		}
 	}
-	if s.model.Status.Servers != "" {
-		parts = append(parts, countPart{s.model.Status.Servers, ui.ColorMuted})
+	if setup > 0 {
+		parts = append(parts, countPart{strconv.Itoa(setup) + " setup", ui.ColorMuted})
+	}
+	if s.unverified > 0 {
+		label := strconv.Itoa(s.unverified) + " not confirmed"
+		if compact {
+			label = strconv.Itoa(s.unverified) + " unconfirmed"
+		}
+		parts = append(parts, countPart{label, ui.ColorMuted})
+	}
+	if outOfDate > 0 {
+		label := plural(outOfDate, "file") + " awaiting reports"
+		if compact {
+			label = strconv.Itoa(outOfDate) + " waiting"
+		}
+		parts = append(parts, countPart{label, ui.ColorMuted})
 	}
 	return parts
 }
@@ -671,9 +702,11 @@ func Line(p Problem) string {
 }
 
 func linesText(problems []Problem) string {
-	lines := make([]string, len(problems))
-	for i, p := range problems {
-		lines[i] = Line(p)
+	lines := make([]string, 0, len(problems))
+	for _, p := range problems {
+		if !p.Freshness.Superseded() {
+			lines = append(lines, Line(p))
+		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -696,10 +729,7 @@ func (s *Screen) SelectAt(localX, localY int) bool {
 	if !lr.Contains(localX, localY) {
 		return false
 	}
-	if localY-lr.Y < s.list.top {
-		return false
-	}
-	index := s.list.scroll.Offset() + localY - lr.Y - s.list.top
+	index := s.list.scroll.Offset() + localY - lr.Y
 	if index < 0 || index >= len(s.rows) {
 		return false
 	}
@@ -724,7 +754,6 @@ type list struct {
 	ui.Base
 	owner        *Screen
 	scroll       *ui.ScrollModel
-	top          int // rows above the first problem: the status band
 	cursor       int
 	anchor       int
 	hover        int
@@ -756,6 +785,40 @@ func (l *list) rowKey(index int) string {
 		return g.path
 	}
 	return problemKey(g.problems[r.problem])
+}
+
+// problemRowLocation keeps a continuation line, and falls back to the file
+// header when a new report removes the selected diagnostic.
+type problemRowLocation struct {
+	path, key string
+	line      int
+}
+
+func (l *list) rowLocation(index int) problemRowLocation {
+	if index < 0 || index >= len(l.owner.rows) {
+		return problemRowLocation{}
+	}
+	r := l.owner.rows[index]
+	return problemRowLocation{path: l.owner.groups[r.group].path, key: l.rowKey(index), line: r.line}
+}
+
+func (l *list) findLocation(loc problemRowLocation, fileFallback bool) int {
+	if loc.path == "" {
+		return -1
+	}
+	fallback := -1
+	for index, r := range l.owner.rows {
+		if l.owner.groups[r.group].path != loc.path {
+			continue
+		}
+		if r.line == loc.line && l.rowKey(index) == loc.key {
+			return index
+		}
+		if fileFallback && r.problem < 0 {
+			fallback = index
+		}
+	}
+	return fallback
 }
 
 func (l *list) cursorKey() (string, bool) {
@@ -879,8 +942,7 @@ func (l *list) activate(index int) ui.EventResult {
 }
 
 func (l *list) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	// y is the row within the problem rows; the status band sits above them.
-	y := ctx.LocalY - l.top
+	y := ctx.LocalY
 	switch evt.Kind {
 	case ui.EventKey:
 		return l.handleKey(ctx, evt)
@@ -931,7 +993,8 @@ func (l *list) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return ui.EventResult{}
 		}
 		l.pressing = false
-		if l.dragged || l.anchor != l.cursor || y < 0 || y >= l.scroll.Viewport() || l.scroll.Offset()+y != l.press {
+		if l.dragged || l.anchor != l.cursor || l.cursor != l.press || l.cursor < 0 || l.cursor >= len(l.owner.rows) ||
+			y < 0 || y >= l.scroll.Viewport() || l.scroll.Offset()+y != l.press {
 			l.lastClickKey, l.lastClickAt = "", time.Time{}
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
@@ -1051,7 +1114,34 @@ func problemTag(p Problem) string {
 	if p.Note != "" {
 		return p.Note
 	}
+	if p.Setup {
+		return "Setup"
+	}
 	return p.Source
+}
+
+// waiting reports whether the problem's result waits for its server: it is
+// being checked again or was never confirmed. Its row is grey and it does
+// not count.
+func waiting(p Problem) bool {
+	return p.Freshness.Superseded() || p.Freshness == insight.FreshUnverified
+}
+
+// counted reports whether the header and the file row count the problem.
+func (p Problem) counted() bool {
+	return !p.Freshness.Superseded() && p.Freshness != insight.FreshUnverified && !p.Setup
+}
+
+// digits is the printed width of a line or column number.
+func digits(n int) int {
+	w := 1
+	if n < 0 {
+		w, n = 2, -n
+	}
+	for ; n >= 10; n /= 10 {
+		w++
+	}
+	return w
 }
 
 func position(p Problem) string { return fmt.Sprintf("%d:%d", p.Line, p.Col) }
@@ -1068,9 +1158,9 @@ func (l *list) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		return
 	}
 	cols := l.owner.columns
-	end := min(len(l.owner.rows), l.scroll.Offset()+r.H-l.top)
+	end := min(len(l.owner.rows), l.scroll.Offset()+r.H)
 	for index := l.scroll.Offset(); index < end; index++ {
-		y := y0 + l.top + index - l.scroll.Offset()
+		y := y0 + index - l.scroll.Offset()
 		rowBg := bg
 		switch {
 		case l.inSelection(index) && (ctx.Focused || l.sameProblem(index, l.cursor)):
@@ -1104,6 +1194,15 @@ func (l *list) paintFile(buf *surface.CellBuffer, x, y, width int, g group, bg c
 	buf.Set(x, y, cell.NewCell(chevron, t.Color(ui.ColorMuted), bg, 0))
 	var counts []countPart
 	countsW := 0
+	status := g.wait
+	if status == "" && g.unverified {
+		status = "Not confirmed"
+	}
+	if status != "" {
+		label := rendering.TruncateVisual(status, width/2, "…")
+		counts = append(counts, countPart{label, ui.ColorMuted})
+		countsW += rendering.VisibleWidth(label) + 2
+	}
 	for severity, count := range g.counts {
 		if count > 0 {
 			text := severityGlyph(Severity(severity)) + " " + strconv.Itoa(count)
@@ -1113,14 +1212,19 @@ func (l *list) paintFile(buf *surface.CellBuffer, x, y, width int, g group, bg c
 	}
 	nameX := x + 2
 	room := max(0, width-2-countsW)
-	iconInk := cell.NoColor
+	// A file whose problems wait for their server is grey, so old errors do
+	// not look like current ones.
+	iconInk, nameInk, nameAttr := cell.NoColor, t.Color(ui.ColorFg), attr|cell.AttrBold
+	if g.wait != "" {
+		iconInk, nameInk, nameAttr = t.Color(ui.ColorMuted), t.Color(ui.ColorMuted), attr
+	}
 	if bg == t.Color(ui.ColorSelection) {
 		iconInk = cell.ContrastColor(bg)
 	}
 	prefix := t.PaintFileIcon(buf, nameX, y, room, g.name, iconInk, bg)
 	nameX, room = nameX+prefix, room-prefix
 	name := rendering.TruncateVisual(g.name, room, "…")
-	buf.WriteString(nameX, y, name, t.Color(ui.ColorFg), bg, attr|cell.AttrBold)
+	buf.WriteString(nameX, y, name, nameInk, bg, nameAttr)
 	if folder := g.folder; folder != "" {
 		folderX := nameX + rendering.VisibleWidth(name) + 2
 		if folderRoom := x + width - countsW - folderX; folderRoom > 3 {
@@ -1149,7 +1253,11 @@ func (l *list) paintProblem(buf *surface.CellBuffer, x, y, width int, p Problem,
 			}
 			buf.WriteString(x, y, chevron, t.Color(ui.ColorAccent2), bg, 0)
 		}
-		buf.WriteString(glyphX, y, severityGlyph(p.Severity), t.Color(severityRole(p.Severity)), bg, 0)
+		glyphRole := severityRole(p.Severity)
+		if waiting(p) {
+			glyphRole = ui.ColorMuted
+		}
+		buf.WriteString(glyphX, y, severityGlyph(p.Severity), t.Color(glyphRole), bg, 0)
 	}
 	posX := x + width - cols.position
 	pos := position(p)
@@ -1161,7 +1269,7 @@ func (l *list) paintProblem(buf *surface.CellBuffer, x, y, width int, p Problem,
 		tagX = posX - 2 - cols.tag
 		tag := rendering.TruncateVisual(problemTag(p), cols.tag, "…")
 		role := ui.ColorMuted
-		if p.Note != "" {
+		if p.Setup && !waiting(p) {
 			role = ui.ColorWarning
 		}
 		if row.line == 0 {

@@ -72,11 +72,9 @@ func TestDiskViewLeavesOpenFilesAloneAndKeepsItsResult(t *testing.T) {
 	}
 }
 
-// The reported failure: a restart (here a settings change) leaves results
-// for closed files from the stopped server. The new server reports only
-// files that still have problems, so the old rows stayed forever. Once the
-// new server has settled, they go away; until then they stay out of date.
-func TestRestartedServerRetiresOldClosedFileResults(t *testing.T) {
+// A replacement server must answer before the prior finding leaves the list.
+// A quiet new process says nothing about a particular file.
+func TestRestartedServerReplacesOnlyAnAnsweredClosedFile(t *testing.T) {
 	m, r, root := probeManager(t)
 	open := filepath.Join(root, "open.go")
 	editorSource(t, m, open, "package main\n")
@@ -101,16 +99,17 @@ func TestRestartedServerRetiresOldClosedFileResults(t *testing.T) {
 	if batch, ok := m.FileDiagnostics(closed); !ok || batch.State != insight.Stale {
 		t.Fatalf("before the new server settled the old result must stay out of date: %+v, present=%v", batch, ok)
 	}
-	deadline := time.Now().Add(lspProjectSettleQuiet + 3*time.Second)
-	for {
-		if _, ok := m.FileDiagnostics(closed); !ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the stopped server's result for a closed file stayed after the new server settled")
-		}
-		time.Sleep(20 * time.Millisecond)
+	m.mu.Lock()
+	m.tickProjectCheckLocked(time.Now().Add(time.Hour))
+	m.mu.Unlock()
+	if batch, ok := m.FileDiagnostics(closed); !ok || !batch.Freshness.Superseded() || batch.Counted() {
+		t.Fatalf("silence replaced the last finding instead of leaving it out of date: %+v", batch)
 	}
+	r.Snapshot()[1].EmitUnopened(closed, insight.LSPDiagnostic{Message: "new issue", Severity: insight.DiagError})
+	awaitLSP(t, func() bool {
+		batch, ok := m.FileDiagnostics(closed)
+		return ok && batch.Counted() && len(batch.Diagnostics) == 1 && batch.Diagnostics[0].Message == "new issue"
+	})
 	if summary := m.ProjectInsights(); summary.DiagnosticsStale != 0 {
 		t.Fatalf("out-of-date rows remain: %+v", summary)
 	}
@@ -240,6 +239,84 @@ func TestCloseTimeClearingKeepsTheCheckedResult(t *testing.T) {
 	}
 }
 
+type heldCleanCheckRuntime struct {
+	*lspclienttest.Runtime
+	ready chan<- struct{}
+	allow <-chan struct{}
+}
+
+func (r heldCleanCheckRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
+	return heldCleanCheckClient{Client: r.Runtime.NewClient(spec, root, admit).(*lspclienttest.Client), ready: r.ready, allow: r.allow}
+}
+
+type heldCleanCheckClient struct {
+	*lspclienttest.Client
+	ready chan<- struct{}
+	allow <-chan struct{}
+}
+
+func (c heldCleanCheckClient) AwaitDiagnostics(ctx context.Context, path string) (insight.DiagnosticPublication, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "fixed\n" {
+		return c.Client.AwaitDiagnostics(ctx, path)
+	}
+	select {
+	case c.ready <- struct{}{}:
+	case <-ctx.Done():
+		return insight.DiagnosticPublication{}, false
+	}
+	select {
+	case <-c.allow:
+		p := c.Publication(path, nil)
+		p.ReportedVersion, p.Arrival = nil, true
+		c.Emit(p)
+		return p, true
+	case <-ctx.Done():
+		return insight.DiagnosticPublication{}, false
+	}
+}
+
+// A borrowed view keeps the file's status while the server is working, then
+// removes it on an actual empty report. An unanswered view or a clean receipt
+// alone cannot justify either transition.
+func TestClosedFileStaysListedUntilCleanReport(t *testing.T) {
+	m, runtime, root := probeManager(t)
+	ready := make(chan struct{}, 1)
+	allow := make(chan struct{})
+	defer close(allow)
+	m.SetRuntime(heldCleanCheckRuntime{Runtime: runtime, ready: ready, allow: allow})
+	path := filepath.Join(root, "broken.py")
+	createFile(t, path, "broken\n")
+	// Closing the editor keeps a clean canonical document. An actual
+	// unversioned answer to the later disk check can clear its old finding
+	// even though that check borrowed the retained document to read the file.
+	src := sourcesOf(t, m, root)
+	doc := src.Open(path)
+	src.CloseView(path)
+	startProjectCheck(t, m, root, map[string][]string{"python": {path}})
+	awaitProjectFact(t, m, path)
+	awaitProjectCheckEnd(t, m)
+	if got := m.ProjectInsights().Errors; got != 1 {
+		t.Fatalf("initial finding count = %d", got)
+	}
+	createFile(t, path, "fixed\n")
+	src.Edit(doc.ID, "fixed\n")
+	m.NotifyWatchedFilesChanged(t.Context(), path, lspFileChanged)
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the changed file did not reach its server")
+	}
+	if got, ok := m.FileDiagnostics(path); !ok || got.Freshness != insight.FreshRechecking || m.ProjectInsights().Errors != 0 {
+		t.Fatalf("borrowing the file removed its checking status or kept the old count: %+v", got)
+	}
+	allow <- struct{}{}
+	awaitProjectCheckEnd(t, m)
+	if got, ok := m.FileDiagnostics(path); ok || m.ProjectInsights().DiagnosticsObserved != 1 {
+		t.Fatalf("a clean report left the previous finding/state: %+v", got)
+	}
+}
+
 // The check yields to the computer, not only to typing: on battery power and
 // under contention it waits and says why; once the computer is free it goes
 // on. Always is the user's override and checks anyway.
@@ -340,8 +417,7 @@ func TestProjectCheckEndsWhenServersTakeTurns(t *testing.T) {
 	started := len(r.Snapshot())
 	// Retire the final process and wait on its actual removal, not elapsed time.
 	m.mu.Lock()
-	for key, state := range m.states {
-		m.settleProjectReportLocked(key, state, time.Now().Add(lspProjectSettleQuiet))
+	for _, state := range m.states {
 		m.retireLocked(state)
 	}
 	m.signalLocked()
@@ -418,6 +494,32 @@ func awaitProjectCheckEnd(t *testing.T, m *Manager) {
 	awaitLSP(t, func() bool { m.mu.Lock(); defer m.mu.Unlock(); return !m.checkRunning && !m.checkPending })
 }
 
+// A launch started by the project sweep must use the same watch contract as
+// one started from an editor. Forwarding its own output can make it rebuild
+// and repeatedly clear the same diagnostics without any source change.
+func TestProjectCheckDoesNotNotifyAServerOfItsOwnOutput(t *testing.T) {
+	m, r, root := probeManager(t)
+	source := filepath.Join(root, "lib.rs")
+	createFile(t, filepath.Join(root, "Cargo.toml"), "[package]\nname=\"fixture\"\nversion=\"0.1.0\"\n")
+	createFile(t, source, "fn test() { unknown(); }\n")
+	startProjectCheck(t, m, root, map[string][]string{"rust": {source}})
+	awaitProjectFact(t, m, source)
+	awaitProjectCheckEnd(t, m)
+	client := r.Snapshot()[0]
+	before := m.ProjectInsights()
+	m.NotifyWatchedFilesChanged(t.Context(), filepath.Join(root, "target", "cargo-output"), lspFileChanged)
+	if calls := client.Snapshot(); slices.Contains(calls, "watch:cargo-output:2") {
+		t.Fatalf("the server received its own output: %v", calls)
+	}
+	if after := m.ProjectInsights(); after.Errors != before.Errors || after.DiagnosticsStale != before.DiagnosticsStale {
+		t.Fatalf("an output event changed the findings: before=%+v after=%+v", before, after)
+	}
+	m.NotifyWatchedFilesChanged(t.Context(), filepath.Join(root, "Cargo.toml"), lspFileChanged)
+	if calls := client.Snapshot(); !slices.Contains(calls, "watch:Cargo.toml:2") {
+		t.Fatalf("the check dropped a source input event: %v", calls)
+	}
+}
+
 type silentCheckRuntime struct{ *lspclienttest.Runtime }
 type silentCheckClient struct{ *lspclienttest.Client }
 
@@ -444,8 +546,7 @@ func TestProjectCheckDoesNotRestartAServerThatGivesNoResult(t *testing.T) {
 	// Unrelated watch events must not retry silent files or start another pass.
 	m.NotifyWatchedFilesChanged(t.Context(), filepath.Join(root, "notes.txt"), 2)
 	m.mu.Lock()
-	for key, state := range m.states {
-		m.settleProjectReportLocked(key, state, time.Now().Add(lspProjectSettleQuiet))
+	for _, state := range m.states {
 		m.retireLocked(state)
 	}
 	queue := uncheckedQueue(m)
@@ -654,8 +755,15 @@ func TestProjectCheckWaitsForItsOwnServerNotForTheComputer(t *testing.T) {
 	awaitProjectCheckEnd(t, m)
 	busy.Store(true)
 	startProjectCheck(t, m, root, map[string][]string{"python": {first, second}})
+	// Waiting for the server is part of checking, not a pause.
 	awaitLSP(t, func() bool {
-		return m.ProjectInsights().ProjectCheckWait == "while the language server prepares the project"
+		ins := m.ProjectInsights()
+		for _, row := range ins.Analysis {
+			if row.Status == "Waiting "+waitServerPrepares {
+				return ins.ProjectCheckWait == "" && ins.ProjectCheckActive
+			}
+		}
+		return false
 	})
 	if _, ok := m.FileDiagnostics(second); ok {
 		t.Fatal("the check sent a file while its server was busy")
@@ -781,4 +889,275 @@ func TestProjectCheckWaitsAgainWhenAnOutsideChangeInterruptsIt(t *testing.T) {
 	if unchecked := m.UncheckedFiles(); len(unchecked) != 0 || m.ProjectInsights().ProjectCheckUnchecked != 0 {
 		t.Fatalf("an outside change was blamed on the server: %+v", unchecked)
 	}
+}
+
+// Refresh is the user's request to check now. A busy computer or battery
+// power made the project check wait without end while Problems said it was
+// checking again; Refresh now checks the files at once, as Always does, and
+// the next passes wait again.
+func TestRefreshChecksClosedFilesOnABusyComputer(t *testing.T) {
+	m, _, root := probeManager(t)
+	path := filepath.Join(root, "main.py")
+	createFile(t, path, "x: int = 'text'\n")
+	var mu sync.Mutex
+	load := sysload.Sample{PowerKnown: true, OnBattery: true, CPUPressure: 0, MemoryPressure: 0.9, IOPressure: 0,
+		IdleCores: -1, MemoryKnown: true, AvailableMemory: 8 << 30}
+	m.mu.Lock()
+	m.loadProbe = func() sysload.Sample { mu.Lock(); defer mu.Unlock(); return load }
+	generation := m.assemblyRequested
+	m.mu.Unlock()
+	m.publishAssembly(t.Context(), &assemblyDiscovery{root: root, languages: map[string]*discoveredLanguage{
+		"python": {id: "python", name: "Python", files: 1, sample: path, paths: []string{path}},
+	}}, insight.AssemblyPlan{State: insight.AssemblyReady, Generation: generation, Languages: []insight.AssemblyLanguage{{ID: "python", Status: insight.ToolReady}}})
+	awaitLSP(t, func() bool { return m.ProjectInsights().ProjectCheckWait == "on battery power" })
+	if _, ok := m.FileDiagnostics(path); ok {
+		t.Fatal("the check ran on battery power before the user asked")
+	}
+	m.Recheck()
+	awaitProjectFact(t, m, path)
+	awaitLSP(t, func() bool { m.mu.Lock(); defer m.mu.Unlock(); return !m.checkRunning && !m.checkNow })
+	if m.Settings().ProjectCheckMode() == setting.ProjectCheckAlways {
+		t.Fatal("Refresh changed the user's setting")
+	}
+}
+
+// A lock file is written by its package manager. The closed-file check
+// reported Bun's trailing commas as five warnings in a clean project.
+func TestProjectCheckSkipsGeneratedLockFiles(t *testing.T) {
+	for _, rel := range []string{"bun.lock", "services/edge/bun.lock", "package-lock.json", "a/pnpm-lock.yaml", "Cargo.lock", "uv.lock", "poetry.lock", "composer.lock", "Pipfile.lock", "deno.lock", "flake.lock", ".terraform.lock.hcl"} {
+		if !vendoredPath(rel) {
+			t.Errorf("%s is checked", rel)
+		}
+	}
+	for _, rel := range []string{"package.json", "src/lock.json", "bun.locked.ts", "my-bun.lock.md", "config/lockfile.yaml"} {
+		if vendoredPath(rel) {
+			t.Errorf("%s is skipped", rel)
+		}
+	}
+}
+
+type slowCheckRuntime struct{ *lspclienttest.Runtime }
+type slowCheckClient struct{ *lspclienttest.Client }
+
+func (r slowCheckRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
+	return &slowCheckClient{r.Runtime.NewClient(spec, root, admit).(*lspclienttest.Client)}
+}
+
+func (c *slowCheckClient) AwaitDiagnostics(ctx context.Context, path string) (insight.DiagnosticPublication, bool) {
+	if filepath.Ext(path) == ".py" {
+		select {
+		case <-ctx.Done():
+			return insight.DiagnosticPublication{}, false
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+	return c.Client.AwaitDiagnostics(ctx, path)
+}
+
+// The audit's lurking error: an agent wrote an error into a closed Rust file
+// while the check went slowly through another language's files, and the
+// error did not show for more than a minute. A changed closed file now comes
+// before the rest of the sweep, whichever server it belongs to.
+func TestChangedClosedFileIsCheckedBeforeTheRestOfTheSweep(t *testing.T) {
+	m, r, root := probeManager(t)
+	m.SetRuntime(slowCheckRuntime{r})
+	var python []string
+	for i := range 16 {
+		path := filepath.Join(root, "pkg", "m"+string(rune('a'+i))+".py")
+		mkdir(t, filepath.Dir(path))
+		createFile(t, path, "x = 1\n")
+		python = append(python, path)
+	}
+	rust := filepath.Join(root, "lib.rs")
+	createFile(t, rust, "fn main() {}\n")
+	startProjectCheck(t, m, root, map[string][]string{"python": python, "rust": {rust}})
+	for _, path := range append(slices.Clone(python), rust) {
+		awaitProjectFact(t, m, path)
+	}
+	awaitProjectCheckEnd(t, m)
+
+	needed := func(paths ...string) int {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		n := 0
+		for _, path := range paths {
+			if m.checkNeededLocked(path, m.inventory.owners[path]) {
+				n++
+			}
+		}
+		return n
+	}
+	// The Python files need a new check, as after a configuration change.
+	m.mu.Lock()
+	m.invalidateCheckedResultsLocked(func(path, _, _ string) bool { return filepath.Ext(path) == ".py" }, "test")
+	m.requestProjectCheckLocked()
+	m.mu.Unlock()
+	awaitLSP(t, func() bool { return needed(python...) < len(python) })
+	m.mu.Lock()
+	m.invalidateCheckedFactsLocked(rust)
+	m.mu.Unlock()
+	awaitLSP(t, func() bool { return needed(rust) == 0 })
+	if left := needed(python...); left < 4 {
+		t.Fatalf("the changed Rust file waited for the Python sweep: %d Python files were left", left)
+	}
+	awaitLSP(t, func() bool { return needed(python...) == 0 })
+}
+
+// A branch switch cancelled the pass while it checked a grey row first; the
+// next pass found that file only in its sweep, minutes later, and the row
+// stayed grey. Changed files that a pass took and did not check go back to
+// the front of the queue.
+func TestCancelledPassKeepsChangedFilesFirst(t *testing.T) {
+	m, r, root := probeManager(t)
+	m.SetRuntime(slowCheckRuntime{r})
+	var python []string
+	for i := range 16 {
+		path := filepath.Join(root, "pkg", "m"+string(rune('a'+i))+".py")
+		mkdir(t, filepath.Dir(path))
+		createFile(t, path, "x = 1\n")
+		python = append(python, path)
+	}
+	startProjectCheck(t, m, root, map[string][]string{"python": python})
+	for _, path := range python {
+		awaitProjectFact(t, m, path)
+	}
+	awaitProjectCheckEnd(t, m)
+	needed := func(paths ...string) int {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		n := 0
+		for _, path := range paths {
+			// A file in a check has its view open; it is not checked yet.
+			if m.documents[path] != nil || m.checkNeededLocked(path, m.inventory.owners[path]) {
+				n++
+			}
+		}
+		return n
+	}
+	// Other files have no retained answers, but only the last one in the
+	// sweep has a result on screen that needs to be replaced.
+	changed := python[len(python)-1]
+	m.mu.Lock()
+	m.facts().RemoveMatching(func(b insight.Boundary) bool { return isCheckedFact(b) && b.Source.Path != changed })
+	m.invalidateCheckedFactsLocked(changed)
+	m.mu.Unlock()
+	awaitLSP(t, func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.checkPaths[changed] })
+	m.mu.Lock()
+	m.cancelProjectCheckLocked()
+	m.mu.Unlock()
+	awaitLSP(t, func() bool { return needed(changed) == 0 })
+	if left := needed(python...); left < len(python)/2 {
+		t.Fatalf("the changed file waited for the sweep after a cancelled pass: %d files were left", left)
+	}
+	awaitLSP(t, func() bool { return needed(python...) == 0 })
+}
+
+// The audit's clean Quarry project listed Cython's generated C files with
+// "Python.h not found": a tool writes them, and only the build knows their
+// flags. The background check leaves generated files alone.
+func TestProjectCheckSkipsGeneratedFiles(t *testing.T) {
+	m, r, root := probeManager(t)
+	written := filepath.Join(root, "kernels.py")
+	// The markers are catalog data: Go's, a failed Cython build's stub
+	// (the audit's counted "#error" in stats.c) and .NET's obj/ files.
+	generated := map[string]string{
+		"kernels_gen.py": "# Code generated by tool; DO NOT EDIT.\nx = 1\n",
+		"stats_stub.py":  "#error Do not use this file, it is the result of a failed Cython compilation.\n",
+		"assembly.py":    "# <auto-generated/>\nx = 1\n",
+	}
+	paths := []string{written}
+	createFile(t, written, "x = 1\n")
+	for name, text := range generated {
+		createFile(t, filepath.Join(root, name), text)
+		paths = append(paths, filepath.Join(root, name))
+	}
+	startProjectCheck(t, m, root, map[string][]string{"python": paths})
+	awaitProjectFact(t, m, written)
+	awaitProjectCheckEnd(t, m)
+	for name := range generated {
+		if _, ok := m.FileDiagnostics(filepath.Join(root, name)); ok {
+			t.Fatalf("the project check reported the generated file %s", name)
+		}
+		for _, client := range r.Snapshot() {
+			for _, call := range client.Snapshot() {
+				if strings.HasPrefix(call, "open:"+name) {
+					t.Fatalf("the project check opened a generated file: %v", client.Snapshot())
+				}
+			}
+		}
+	}
+	if unchecked := m.UncheckedFiles(); len(unchecked) != 0 {
+		t.Fatalf("a generated file was reported as a failed check: %+v", unchecked)
+	}
+	if got := m.ProjectInsights().DiagnosticsObserved; got != 1 {
+		t.Fatalf("expected a report from the one source file, got %d observed results", got)
+	}
+}
+
+// The audit renamed a field in a closed C header; the never-opened C file
+// that used it kept its clean result. A change now checks again the closed
+// files of the same server that name the changed file, and only those.
+func TestChangedFileRechecksTheClosedFilesThatUseIt(t *testing.T) {
+	m, r, root := probeManager(t)
+	helper := filepath.Join(root, "helper.py")
+	user := filepath.Join(root, "user.py")
+	other := filepath.Join(root, "other.py")
+	createFile(t, helper, "def f():\n    return 1\n")
+	createFile(t, user, "from helper import f\nx = f()\n")
+	createFile(t, other, "y = 2\n")
+	startProjectCheck(t, m, root, map[string][]string{"python": {helper, user, other}})
+	for _, path := range []string{helper, user, other} {
+		awaitProjectFact(t, m, path)
+	}
+	awaitProjectCheckEnd(t, m)
+	opens := func(name string) int {
+		n := 0
+		for _, client := range r.Snapshot() {
+			n += countCalls(client.Snapshot(), "open:"+name+":")
+		}
+		return n
+	}
+	before := map[string]int{"user.py": opens("user.py"), "other.py": opens("other.py")}
+	createFile(t, helper, "def g():\n    return 1\n")
+	m.NotifyWatchedFilesChanged(t.Context(), helper, 2)
+	awaitLSP(t, func() bool { return opens("user.py") > before["user.py"] })
+	awaitProjectCheckEnd(t, m)
+	if opens("other.py") != before["other.py"] {
+		t.Fatal("a file that does not use the changed file was checked again")
+	}
+}
+
+// A file that another program just wrote is checked even while the computer
+// is busy: it is one file and the likeliest place of a new problem, and a
+// build running beside an agent keeps the computer busy for minutes. So are
+// its first users: that is where the error of a changed declaration shows.
+func TestWrittenClosedFileIsCheckedWhileTheComputerIsBusy(t *testing.T) {
+	m, r, root := probeManager(t)
+	helper := filepath.Join(root, "helper.py")
+	user := filepath.Join(root, "user.py")
+	createFile(t, helper, "def f():\n    return 1\n")
+	createFile(t, user, "from helper import f\nx = f()\n")
+	startProjectCheck(t, m, root, map[string][]string{"python": {helper, user}})
+	for _, path := range []string{helper, user} {
+		awaitProjectFact(t, m, path)
+	}
+	awaitProjectCheckEnd(t, m)
+	busy := sysload.Sample{PowerKnown: true, IOPressure: 0.5, IdleCores: -1, MemoryKnown: true, AvailableMemory: 8 << 30}
+	m.mu.Lock()
+	m.loadProbe = func() sysload.Sample { return busy }
+	m.mu.Unlock()
+	opens := func(name string) int {
+		n := 0
+		for _, client := range r.Snapshot() {
+			n += countCalls(client.Snapshot(), "open:"+name+":")
+		}
+		return n
+	}
+	before := map[string]int{"helper.py": opens("helper.py"), "user.py": opens("user.py")}
+	createFile(t, helper, "def g():\n    return 1\n")
+	m.NotifyWatchedFilesChanged(t.Context(), helper, 2)
+	awaitLSP(t, func() bool { return opens("helper.py") > before["helper.py"] })
+	// Its first users go with it (projectCheckUrgentUsers); a branch switch
+	// with more users than that leaves the rest for an idle computer.
+	awaitLSP(t, func() bool { return opens("user.py") > before["user.py"] })
 }

@@ -27,6 +27,7 @@ import (
 	"crude/internal/network"
 )
 
+//go:generate go run . -authored ../../insight/catalog/authored.json -out ../../insight/catalog/catalog.json
 //go:embed pins.json
 var pinsData []byte
 

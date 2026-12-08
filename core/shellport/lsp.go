@@ -2,7 +2,6 @@ package shellport
 
 import (
 	"context"
-	"reflect"
 
 	"crude/types/insight"
 	"crude/types/setting"
@@ -20,9 +19,10 @@ type LSPService interface {
 	// if any. Callers should not assume the cache is fresh; refresh via
 	// RequestDocumentSymbols when the file's content has changed materially.
 	DocumentSymbols(filePath string) []insight.LSPSymbol
-	// DiagnosticSnapshot is a non-destructive, versioned read for each shell.
-	DiagnosticSnapshot() LSPDiagnosticSnapshot
-	DiagnosticCursor() (generation string, version uint64)
+	// DiagnosticChanges returns the files whose results changed after the
+	// caller's cursor, each with its freshness. A reset replaces everything.
+	// Each shell keeps its own cursor; reading never drains the service.
+	DiagnosticChanges(cursor insight.DiagnosticCursor) insight.DiagnosticChanges
 	ContextCursor(path string) (generation string, context uint64)
 	InlayHintsState() (enabled bool, generation uint64)
 	CompletionsState() (enabled bool, generation uint64)
@@ -72,53 +72,14 @@ type LSPService interface {
 	// Stop is safe on Update: admission stops immediately; the worker owns
 	// teardown.
 	Stop()
-	// Refresh is the user's explicit re-check: every server restarts and the
-	// stopped servers' results for files no editor holds are removed.
-	Refresh(root string)
+	// Recheck asks the running servers for fresh results without restarting
+	// them: pull servers report again, versioned push-only views can reopen
+	// on the server, and Crude's closed-file results are checked again,
+	// and only servers that failed restart.
+	Recheck()
+	// RestartAll restarts every server. The stopped servers' results for
+	// files no editor holds are removed.
+	RestartAll(root string)
 	StopServer(id string) bool
 	Version() uint64
-}
-
-// LSPDiagnosticSnapshot is detached and complete; absent paths mean cleared diagnostics.
-type LSPDiagnosticSnapshot struct {
-	Generation  string
-	Version     uint64
-	Diagnostics map[string]insight.Diagnostics
-}
-
-// LSPDiagnosticConsumer retains a cursor per shell, not per shared manager.
-// A complete snapshot allows clears and resynchronization without destructive drains.
-type LSPDiagnosticConsumer struct {
-	initialized bool
-	generation  string
-	version     uint64
-	previous    map[string]insight.Diagnostics
-}
-
-func (c *LSPDiagnosticConsumer) NeedsSnapshot(generation string, version uint64) bool {
-	return !c.initialized || c.generation != generation || c.version != version
-}
-
-// Consume returns the diagnostics that changed since the previous call.
-func (c *LSPDiagnosticConsumer) Consume(s LSPDiagnosticSnapshot) map[string]insight.Diagnostics {
-	if c.initialized && s.Generation == c.generation && s.Version == c.version {
-		return nil
-	}
-	out := make(map[string]insight.Diagnostics)
-	for path, ds := range s.Diagnostics {
-		if !c.initialized || !reflect.DeepEqual(ds, c.previous[path]) {
-			out[path] = insight.CloneDiagnostics(ds)
-		}
-	}
-	for path := range c.previous {
-		if _, ok := s.Diagnostics[path]; !ok {
-			out[path] = insight.Diagnostics{}
-		}
-	}
-	c.previous = make(map[string]insight.Diagnostics, len(s.Diagnostics))
-	for path, ds := range s.Diagnostics {
-		c.previous[path] = insight.CloneDiagnostics(ds)
-	}
-	c.initialized, c.generation, c.version = true, s.Generation, s.Version
-	return out
 }

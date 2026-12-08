@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/types/insight"
@@ -15,7 +16,7 @@ func TestLSPReplicaReadIsolationAndClear(t *testing.T) {
 	l := newLSPReplica(nil) // Any RPC during a read would panic.
 	version := 9
 	s := coreprotocol.LSPSnapshot{Available: true, Generation: "owner-1", Version: 7, ContextGeneration: 3,
-		Diagnostics: map[string]insight.Diagnostics{"a.go": {ID: "shared-fact", ReportedVersion: &version, Boundary: insight.Boundary{Context: insight.Context{UnknownInputs: []string{"unknown build"}}}, Diagnostics: []insight.LSPDiagnostic{{Message: "original"}}}},
+		Diagnostics: insight.DiagnosticCursor{Log: "log-1", Revision: 4},
 		Symbols:     map[string][]insight.LSPSymbol{"a.go": {{Name: "parent", Children: []insight.LSPSymbol{{Name: "child"}}}}},
 		Settings:    setting.LSP{Languages: map[string]setting.LSPLanguage{"go": {Command: "gopls", Args: []string{"serve"}}}},
 		Health:      []statuscenter.LSPServerHealth{{ID: "one"}}, Connected: true, Ready: true, Status: insight.LSPConnected}
@@ -23,12 +24,23 @@ func TestLSPReplicaReadIsolationAndClear(t *testing.T) {
 	if owner, context := l.ContextCursor(""); owner != "owner-1" || context != 3 {
 		t.Fatal("replica lost the independent semantic-context cursor", owner, context)
 	}
-	s.Diagnostics["a.go"].Diagnostics[0].Message = "changed"
-	*s.Diagnostics["a.go"].ReportedVersion = 99
-	s.Diagnostics["a.go"].Boundary.Context.UnknownInputs[0] = "changed"
+	if !l.behind() {
+		t.Fatal("a newer core cursor did not ask for the changed files")
+	}
+	changes := insight.DiagnosticChanges{Cursor: s.Diagnostics, Reset: true, Changed: map[string]insight.Diagnostics{
+		"a.go": {ID: "shared-fact", ReportedVersion: &version, Freshness: insight.FreshCurrent, Boundary: insight.Boundary{Context: insight.Context{UnknownInputs: []string{"unknown build"}}}, Diagnostics: []insight.LSPDiagnostic{{Message: "original"}}}}}
+	client, old, replacement := new(coreclient.Client), new(coreclient.Client), new(coreclient.Client)
+	l.fetching = client
+	follow := l.applyDiagnostics(lspDiagnosticsBatch{client: client, changes: changes}, client)
+	if msg, ok := follow[0].(shellport.LSPDiagnosticsChangedMsg); len(follow) != 1 || !ok || len(msg.Paths) != 1 || msg.Paths[0] != "a.go" || l.behind() {
+		t.Fatalf("mirrored read did not report its changed file: %+v", follow)
+	}
+	changes.Changed["a.go"].Diagnostics[0].Message = "changed"
+	*changes.Changed["a.go"].ReportedVersion = 99
+	changes.Changed["a.go"].Boundary.Context.UnknownInputs[0] = "changed"
 	s.Symbols["a.go"][0].Children[0].Name = "changed"
 	ds, ok := l.FileDiagnostics("a.go")
-	if !ok || ds.ID != "shared-fact" || *ds.ReportedVersion != 9 || ds.Boundary.Context.UnknownInputs[0] != "unknown build" {
+	if !ok || ds.ID != "shared-fact" || *ds.ReportedVersion != 9 || ds.Boundary.Context.UnknownInputs[0] != "unknown build" || ds.Freshness != insight.FreshCurrent {
 		t.Fatalf("fact provenance changed: %+v", ds)
 	}
 	ds.Diagnostics[0].Message = "caller"
@@ -44,17 +56,27 @@ func TestLSPReplicaReadIsolationAndClear(t *testing.T) {
 	if l.Settings().Languages["go"].Args[0] != "serve" || !l.ServerReady() {
 		t.Fatal("settings/health replica")
 	}
-	var consumer shellport.LSPDiagnosticConsumer
-	consumer.Consume(l.DiagnosticSnapshot())
-	if generation, version := l.DiagnosticCursor(); consumer.NeedsSnapshot(generation, version) {
-		t.Fatal("unchanged snapshot requested")
+	// Two shells read the same mirror with their own cursors.
+	first := l.DiagnosticChanges(insight.DiagnosticCursor{})
+	second := l.DiagnosticChanges(insight.DiagnosticCursor{})
+	if !first.Reset || first.Changed["a.go"].ID != "shared-fact" || !second.Reset || len(second.Changed) != 1 {
+		t.Fatal("a new reader did not receive every file", first, second)
 	}
-	l.install(coreprotocol.LSPSnapshot{Generation: "owner-2", Version: 7})
-	if generation, version := l.DiagnosticCursor(); !consumer.NeedsSnapshot(generation, version) {
-		t.Fatal("new owner reused old version")
+	if again := l.DiagnosticChanges(first.Cursor); again.Reset || len(again.Changed)+len(again.Removed) != 0 {
+		t.Fatal("an unchanged mirror replayed files", again)
 	}
-	if got := consumer.Consume(l.DiagnosticSnapshot()); len(got) != 1 || got["a.go"].ID != "" {
-		t.Fatal("removed diagnostics not cleared", got)
+	// A late read from a replaced connection is dropped.
+	l.fetching = old
+	if follow := l.applyDiagnostics(lspDiagnosticsBatch{client: old, changes: insight.DiagnosticChanges{Cursor: insight.DiagnosticCursor{Log: "log-1", Revision: 9}, Removed: []string{"a.go"}}}, replacement); len(follow) != 0 {
+		t.Fatal("a read of a replaced connection was applied")
+	}
+	if _, ok := l.FileDiagnostics("a.go"); !ok {
+		t.Fatal("a stale read removed a file")
+	}
+	l.fetching = replacement
+	l.applyDiagnostics(lspDiagnosticsBatch{client: replacement, changes: insight.DiagnosticChanges{Cursor: insight.DiagnosticCursor{Log: "log-1", Revision: 9}, Removed: []string{"a.go"}}}, replacement)
+	if cleared := l.DiagnosticChanges(first.Cursor); len(cleared.Removed) != 1 || cleared.Removed[0] != "a.go" {
+		t.Fatal("removed diagnostics not cleared", cleared)
 	}
 }
 
@@ -65,8 +87,9 @@ func TestLSPMutationsQueueWithoutRPC(t *testing.T) {
 	l.NotifyWatchedFilesChanged(context.Background(), "a.go", 2)
 	l.SetActiveFile("a.go")
 	l.Stop()
-	l.Refresh("root")
-	for i := range 4 {
+	l.Recheck()
+	l.RestartAll("root")
+	for i := range 5 {
 		if fn, ok := w.services.pop(); !ok || fn == nil {
 			t.Fatal("mutation not queued", i)
 		}

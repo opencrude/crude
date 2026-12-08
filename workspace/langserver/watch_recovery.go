@@ -2,19 +2,229 @@ package langserver
 
 import (
 	"context"
+	"crude/lsp/lspclient"
+	"maps"
+	"os"
+	"time"
 
 	"crude/types/insight"
+	"crude/workspace/fileio"
 )
+
+// watchReconcileEvery is how often Crude compares the project files with
+// their stamps while file events are being lost.
+const watchReconcileEvery = 2 * time.Second
+
+// stampInventoryLocked records the files of a new inventory that have no
+// stamp yet, off the lock.
+func (m *Manager) stampInventoryLocked(inventory *analysisInventory) {
+	var missing []string
+	for path := range inventory.owners {
+		if _, ok := m.stamps[path]; !ok {
+			missing = append(missing, path)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	root := m.workspaceRoot
+	m.assemblyWG.Go(func() {
+		found := make(map[string]fileio.FileStamp, len(missing))
+		for _, path := range missing {
+			if stamp, err := fileio.ReadFileStamp(path); err == nil {
+				found[path] = stamp
+			}
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.closed || m.workspaceRoot != root || m.inventory != inventory {
+			return
+		}
+		if m.stamps == nil {
+			m.stamps = make(map[string]fileio.FileStamp, len(found))
+		}
+		for path, stamp := range found {
+			// A watched change recorded meanwhile is newer.
+			if _, ok := m.stamps[path]; !ok {
+				m.stamps[path] = stamp
+			}
+		}
+	})
+}
+
+// observeWatchedStamp reads metadata off the manager lock. Directory and
+// unrelated file notifications do not need a metadata read.
+func (m *Manager) observeWatchedStamp(path string, changeType int) (fileio.FileStamp, bool) {
+	if changeType == lspFileDeleted {
+		return fileio.FileStamp{}, false
+	}
+	m.mu.Lock()
+	_, seen := m.stamps[path]
+	tracked := !m.closed && (seen || m.inventory != nil && m.inventory.owners[path] != "")
+	m.mu.Unlock()
+	if !tracked {
+		return fileio.FileStamp{}, false
+	}
+	stamp, err := fileio.ReadFileStamp(path)
+	return stamp, err == nil
+}
+
+// reconcileLocked starts a comparison of the project files with their
+// stamps, or asks the running one to run again.
+func (m *Manager) reconcileLocked() {
+	if m.reconciling {
+		m.reconcileAgain = true
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.watchScanCancel = cancel
+	m.reconciling, m.reconciledAt = true, time.Now()
+	m.assemblyWG.Go(func() {
+		defer cancel()
+		m.reconcileFiles(ctx)
+	})
+}
+
+// cancelWatchReconcileLocked fences file observations from a former root or
+// a workspace that is closing. The assembly join also owns these workers.
+func (m *Manager) cancelWatchReconcileLocked() {
+	if m.watchScanCancel != nil {
+		m.watchScanCancel()
+	}
+	m.reconcileAgain = false
+}
+
+// reconcileFiles reports disk changes it can establish from the known
+// listing. A separate discovery pass recovers names missed by the watch.
+func (m *Manager) reconcileFiles(ctx context.Context) {
+	defer func() {
+		m.mu.Lock()
+		m.reconciling, m.watchScanCancel = false, nil
+		if m.reconcileAgain && !m.closed {
+			m.reconcileAgain = false
+			m.reconcileLocked()
+		}
+		m.mu.Unlock()
+	}()
+	for {
+		m.mu.Lock()
+		known := maps.Clone(m.stamps)
+		var listed []string
+		if m.inventory != nil {
+			for path := range m.inventory.owners {
+				listed = append(listed, path)
+			}
+		}
+		m.mu.Unlock()
+		type change struct {
+			path string
+			kind int
+		}
+		var changes []change
+		for path, old := range known {
+			if ctx.Err() != nil {
+				return
+			}
+			now, err := fileio.ReadFileStamp(path)
+			switch {
+			case os.IsNotExist(err):
+				changes = append(changes, change{path, lspFileDeleted})
+			case err == nil && !now.SameObservation(old):
+				changes = append(changes, change{path, lspFileChanged})
+			}
+		}
+		for _, path := range listed {
+			if ctx.Err() != nil {
+				return
+			}
+			if _, ok := known[path]; !ok {
+				if _, err := fileio.ReadFileStamp(path); err == nil {
+					changes = append(changes, change{path, lspFileCreated})
+				}
+			}
+		}
+		files := make([]lspclient.WatchedFile, 0, len(changes))
+		for _, c := range changes {
+			files = append(files, lspclient.WatchedFile{Path: c.path, Type: c.kind})
+		}
+		m.notifyWatchedFiles(ctx, files, false, false)
+		m.mu.Lock()
+		if !m.reconcileAgain || m.closed || ctx.Err() != nil {
+			m.mu.Unlock()
+			return
+		}
+		m.reconcileAgain = false
+		m.reconciledAt = time.Now()
+		m.mu.Unlock()
+	}
+}
+
+// tickReconcileLocked runs on the worker: while file events are being lost,
+// Crude keeps comparing the files instead of trusting the watch.
+func (m *Manager) tickReconcileLocked(now time.Time) {
+	if m.watchGap && !m.closed && now.Sub(m.reconciledAt) >= watchReconcileEvery {
+		m.reconcileLocked()
+	}
+}
 
 // SetProjectWatchReliable records whether project file observation is complete.
 // It only changes in-memory authority; the existing worker joins and starts
 // producers outside the caller. Repeated identical observations are harmless.
+// Complete observation after lost events (ProjectWatchGap) compares the files
+// once more and keeps every result and server.
 func (m *Manager) SetProjectWatchReliable(reliable bool) {
 	m.editStages.setReliable(reliable)
 	m.reviewWatch.setReliable(reliable)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || m.projectWatchUnreliable == !reliable {
+	if m.closed {
+		return
+	}
+	if reliable && m.watchGap && !m.projectWatchUnreliable {
+		m.watchGap = false
+		m.reconcileLocked()
+		// A stamp comparison cannot find names that entered the workspace
+		// during the gap. Re-list once on recovery, not on each retry tick.
+		m.invalidateAssemblyDiscoveryLocked()
+		m.scheduleAssemblyInvalidationLocked(context.Background())
+		m.bumpVersionLocked()
+		return
+	}
+	m.watchGap = false
+	m.setProjectWatchReliableLocked(reliable)
+}
+
+// ProjectWatchGap records that file observation lost events, for example
+// when a build wrote more files than the watch queue holds. Crude does not
+// guess what changed: it compares every project file with what it last saw
+// (reconcileFiles) at once, every watchReconcileEvery while events are lost,
+// and once more when observation is complete again. Results of files that
+// did not change stay as they are, and no server restarts. Before
+// observation was first complete, a gap fences the project servers.
+func (m *Manager) ProjectWatchGap() {
+	m.editStages.setReliable(false)
+	m.reviewWatch.setReliable(false)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	if !m.watchReady || m.projectWatchUnreliable {
+		m.setProjectWatchReliableLocked(false)
+		return
+	}
+	if !m.watchGap {
+		m.watchGap = true
+		m.bumpVersionLocked()
+	}
+	m.reconcileLocked()
+}
+
+func (m *Manager) setProjectWatchReliableLocked(reliable bool) {
+	if reliable {
+		m.watchReady = true
+	}
+	if m.projectWatchUnreliable == !reliable {
 		return
 	}
 	m.projectWatchUnreliable = !reliable

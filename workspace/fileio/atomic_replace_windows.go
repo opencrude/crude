@@ -198,7 +198,7 @@ func captureRenameIdentity(path string, pin bool) (renameIdentity, error) {
 	if err != nil {
 		return renameIdentity{}, err
 	}
-	changeTime, err := renameChangeTime(file)
+	changeTime, err := fileChangeTime(file)
 	if err != nil {
 		return renameIdentity{}, err
 	}
@@ -245,7 +245,7 @@ func renameDigest(file *os.File) ([sha256.Size]byte, error) {
 	return sum, nil
 }
 
-func renameChangeTime(file *os.File) (int64, error) {
+func fileChangeTime(file *os.File) (int64, error) {
 	// FILE_BASIC_INFO contains four LARGE_INTEGER timestamps and attributes.
 	var basic struct {
 		creation, access, write, change int64
@@ -261,7 +261,7 @@ func sameRenameFile(path string, file *os.File, expected renameIdentity) error {
 	if err != nil {
 		return err
 	}
-	changeTime, err := renameChangeTime(file)
+	changeTime, err := fileChangeTime(file)
 	if err != nil {
 		return err
 	}

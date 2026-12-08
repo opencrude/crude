@@ -127,6 +127,8 @@ run_bench '^BenchmarkSnippetTypingDense$/^lines20000$/^mirrors(8|64)$/^paint(fal
 run_bench '^Benchmark(CompletionLeadingStopsDense|OccurrenceProjectionLongLine)$' ./tui/editor
 run_bench '^BenchmarkCompletionNormalization$' ./workspace/livedoc
 run_bench '^BenchmarkHighlightNormalizationLongLine$' ./workspace/langserver
+# One dependent scan reads each candidate's head once (1,024 files, 202 names).
+BENCHTIME=10x run_bench '^BenchmarkDependentScan$' ./workspace/langserver
 run_bench '^BenchmarkInlayReaderStableLayout$' ./tui/screens/inlay
 run_bench '^BenchmarkSemantic(DecodeDense|ParseDense)$' ./lsp/lspsemantic
 # These restore a dense source outside each measured stage. Duration calibration
@@ -162,6 +164,8 @@ run_bench '^Benchmark(CheckpointAppend_560Msgs|RecoveryCheckpoint_(560|2000)Msgs
 run_bench '^BenchmarkSessionDatabaseStartup$' ./agent/sessiondb
 run_bench '^BenchmarkEstimateMultipartImage$' ./agent/provider
 run_bench '^Benchmark(ProjectInsightsCached10kDiagnostics|UsageSummaryCached1000Requests)$' ./workspace
+run_bench '^BenchmarkDiagnosticChangeOneFile$' ./core/shellport/remote
+run_bench '^BenchmarkProblems(SetModel|CheckStatus)$' ./tui/screens/problems
 # Scenario benches: steady-state work budgets (see scripts/perf_ceilings.txt).
 run_bench 'Benchmark(IdleTick|IdlePresentedFrame|AnimatedPresentedFrame|TickHiddenNotices|TabRederive|PointerMotionCoalesced|AgentSwitchWarm|SidebarResizePresentedFrame_500Msgs|SidebarResizeMutation_500Msgs|DenseChatSingleRowChange_500Msgs|DenseChatWidthCommit_500HeavyMsgs)' ./tui/viewmodel
 run_bench '^BenchmarkMainPane$' ./tui/viewmodel

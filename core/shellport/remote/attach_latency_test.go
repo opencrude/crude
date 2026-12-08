@@ -10,6 +10,7 @@ import (
 
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
+	"crude/types/insight"
 	"crude/types/statuscenter"
 )
 
@@ -27,7 +28,7 @@ func TestAttachPipelinesInitialReads(t *testing.T) {
 			Version: 5,
 		},
 		coreprotocol.TerminalList:      new(coreprotocol.TerminalInfos{{ID: "terminal", Alive: true}}),
-		coreprotocol.LSPSnapshotMethod: &coreprotocol.LSPSnapshot{Version: 7},
+		coreprotocol.LSPSnapshotMethod: &coreprotocol.LSPSnapshot{Version: 7, Diagnostics: insight.DiagnosticCursor{Log: "retained-diagnostics", Revision: 1}},
 	}
 
 	// A slow path may delay every initial reply. The shell should send the
@@ -37,10 +38,17 @@ func TestAttachPipelinesInitialReads(t *testing.T) {
 	defer cancel()
 	received := make(chan string, len(answers))
 	release := make(chan struct{})
+	diagnosticsRead := make(chan struct{}, 1)
 	a, b := net.Pipe()
 	holdingCore(t, a, "", nil, func(open coreprotocol.Open, _ []byte) coreprotocol.Value {
 		if open.Method == coreprotocol.Attach {
 			return &coreprotocol.AttachResult{WorkspaceID: workspaceID, View: coreprotocol.WorkspaceSnapshot{ID: workspaceID, Root: root}}
+		}
+		if open.Method == coreprotocol.LSPDiagnosticChangesMethod {
+			diagnosticsRead <- struct{}{}
+			return &coreprotocol.LSPResult{Diagnostics: insight.DiagnosticChanges{
+				Cursor: insight.DiagnosticCursor{Log: "retained-diagnostics", Revision: 1}, Reset: true,
+			}}
 		}
 		answer, ok := answers[open.Method]
 		if !ok {
@@ -108,6 +116,11 @@ func TestAttachPipelinesInitialReads(t *testing.T) {
 	if w.settings.current.fetch.WorkspaceRevision != "settings-revision" || w.status.core.Version != 5 ||
 		len(w.terminals.infos) != 1 || w.terminals.infos[0].ID != "terminal" || w.lsp.snapshot.Version != 7 {
 		t.Fatal("initial replicas were not populated from the core replies")
+	}
+	select {
+	case <-diagnosticsRead:
+	case <-ctx.Done():
+		t.Fatal("attach lost the queued read of retained diagnostics")
 	}
 }
 

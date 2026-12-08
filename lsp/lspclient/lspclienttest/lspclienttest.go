@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"sync"
 
 	"crude/lsp/lspclient"
@@ -45,10 +46,10 @@ func (c *Stub) UpdateFile(context.Context, string, string, insight.Boundary) (in
 func (c *Stub) CloseFile(context.Context, string) {}
 
 // NotifySave ignores save notifications.
-func (c *Stub) NotifySave(context.Context, string, string, int, bool) {}
+func (c *Stub) NotifySave(context.Context, string, string, int, bool) error { return nil }
 
 // NotifyWatchedFilesChanged ignores watched-file notifications.
-func (c *Stub) NotifyWatchedFilesChanged(context.Context, string, int) {
+func (c *Stub) NotifyWatchedFilesChanged(context.Context, []lspclient.WatchedFile) {
 }
 
 // RequestNavigation reports a canceled query unless a fixture overrides it.
@@ -147,6 +148,7 @@ type Client struct {
 	WireVersion         int
 	Boundaries          map[string]insight.Boundary
 	Versions            map[string]int
+	Texts               map[string]string
 	Publications        map[string]insight.DiagnosticPublication
 	Sequence            uint64
 	StartGate, StopGate <-chan struct{}
@@ -155,6 +157,8 @@ type Client struct {
 	StartAdmission      func() error
 	EvidenceLines       []string
 	ErrorText           string
+	// WatchBatches holds the size of each watched-file notification.
+	WatchBatches []int
 }
 
 // NewClient creates and records a fake connection for one server launch.
@@ -253,12 +257,39 @@ func (c *Client) send(path, call string, boundary insight.Boundary) (int, error)
 
 // OpenFile records an open and assigns a wire version to the source boundary.
 func (c *Client) OpenFile(_ context.Context, path, language, text string, boundary insight.Boundary) (int, error) {
+	c.noteText(path, text)
 	return c.send(path, "open:"+filepath.Base(path)+":"+language+":"+text, boundary)
 }
 
 // UpdateFile records a change and advances its wire version and boundary.
 func (c *Client) UpdateFile(_ context.Context, path, text string, boundary insight.Boundary) (int, error) {
+	c.noteText(path, text)
 	return c.send(path, "change:"+filepath.Base(path)+":"+text, boundary)
+}
+
+func (c *Client) noteText(path, text string) {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	if c.Texts == nil {
+		c.Texts = make(map[string]string)
+	}
+	c.Texts[path] = text
+}
+
+// RelabelFile records a new source identity for unchanged text in the same
+// context; it sends nothing and keeps the version.
+func (c *Client) RelabelFile(path, text string, boundary insight.Boundary) (int, bool) {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	old, ok := c.Boundaries[path]
+	same := boundary
+	same.Source = old.Source
+	if !ok || c.Texts[path] != text || !reflect.DeepEqual(old, same) {
+		return 0, false
+	}
+	c.Calls = append(c.Calls, "relabel:"+filepath.Base(path))
+	c.Boundaries[path] = boundary
+	return c.Versions[path], true
 }
 
 // CloseFile records a document close.
@@ -266,18 +297,25 @@ func (c *Client) CloseFile(_ context.Context, path string) {
 	c.Record("close:" + filepath.Base(path))
 }
 
-// NotifyWatchedFilesChanged records a watched-file notification.
-func (c *Client) NotifyWatchedFilesChanged(_ context.Context, path string, kind int) {
-	c.Record(fmt.Sprintf("watch:%s:%d", filepath.Base(path), kind))
+// NotifyWatchedFilesChanged records each event of a watched-file
+// notification and the size of the notification.
+func (c *Client) NotifyWatchedFilesChanged(_ context.Context, files []lspclient.WatchedFile) {
+	c.Mu.Lock()
+	for _, file := range files {
+		c.Calls = append(c.Calls, fmt.Sprintf("watch:%s:%d", filepath.Base(file.Path), file.Type))
+	}
+	c.WatchBatches = append(c.WatchBatches, len(files))
+	c.Mu.Unlock()
 }
 
 // NotifySave records a before-save or after-save provider notification.
-func (c *Client) NotifySave(_ context.Context, _ string, text string, _ int, before bool) {
+func (c *Client) NotifySave(_ context.Context, _ string, text string, _ int, before bool) error {
 	phase := "didSave:"
 	if before {
 		phase = "willSave:"
 	}
 	c.Record(phase + text)
+	return nil
 }
 
 // RequestCompletions returns a canned completion at the recorded wire version.

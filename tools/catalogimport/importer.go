@@ -25,6 +25,24 @@ type Pins struct {
 	Helix struct {
 		Commit, URL, SHA256, License string
 	} `json:"helix"`
+	// Linguist names the GitHub Linguist files that the vendored_paths and
+	// generated_markers of authored.json were reviewed against. The import
+	// does not read them; TestLinguistRulesAreCurrent compares them with
+	// upstream.
+	Linguist ReviewedFiles `json:"linguist"`
+	// VSCode names the VS Code language configurations whose brackets,
+	// on-enter, indentation and folding rules authored.json copies. Each
+	// authored note that cites one names the same commit;
+	// TestVSCodeLanguageConfigurationsAreCurrent compares them with upstream.
+	VSCode ReviewedFiles `json:"vscode"`
+}
+
+// ReviewedFiles are upstream files that a person read and copied rules from
+// into authored.json. The import does not read them.
+type ReviewedFiles struct {
+	Commit       string            `json:"commit"`
+	Files        map[string]string `json:"files"` // path in the repository -> SHA-256
+	ReviewedInto string            `json:"reviewed_into"`
 }
 
 // Report lists what the import skipped and why. Skips are expected: the
@@ -98,6 +116,10 @@ type authoredFile struct {
 	Note      string                      `json:"note"`
 	Languages map[string]authoredLanguage `json:"languages"`
 	Servers   map[string]authoredServer   `json:"servers"`
+	// GeneratedMarkers and VendoredPaths are copied to the catalog as they
+	// are.
+	GeneratedMarkers []string `json:"generated_markers"`
+	VendoredPaths    []string `json:"vendored_paths"`
 }
 
 type authoredLanguage struct {
@@ -129,14 +151,22 @@ type authoredLaunch struct {
 }
 
 type authoredServer struct {
-	Note                  string                          `json:"note"`
-	Launch                *authoredLaunch                 `json:"launch"`
-	Package               *string                         `json:"package"`
-	DiagnosticScope       string                          `json:"diagnostic_scope"`
-	DiagnosticRootMarkers []string                        `json:"diagnostic_root_markers,omitempty"`
-	DiagnosticDiskPull    []string                        `json:"diagnostic_disk_pull,omitempty"`
-	DiskPullPlatform      *catalog.DiskPullPlatformRecord `json:"disk_pull_platform"`
-	Hints                 *catalog.HintsRecord            `json:"hints"`
+	Note                    string                          `json:"note"`
+	Launch                  *authoredLaunch                 `json:"launch"`
+	Package                 *string                         `json:"package"`
+	DiagnosticScope         string                          `json:"diagnostic_scope"`
+	DiagnosticRootMarkers   []string                        `json:"diagnostic_root_markers,omitempty"`
+	DiagnosticDiskPull      []string                        `json:"diagnostic_disk_pull,omitempty"`
+	SetupCodes              []string                        `json:"setup_codes,omitempty"`
+	DiagnosticCommand       *catalog.DiagnosticCommand      `json:"diagnostic_command,omitempty"`
+	ReopenAfterObservedSave bool                            `json:"reopen_after_observed_save,omitempty"`
+	DiagnosticViewOnWrite   bool                            `json:"diagnostic_view_on_write,omitempty"`
+	DiagnosticCascade       *catalog.DiagnosticCascade      `json:"diagnostic_cascade,omitempty"`
+	JoinedDiagnosticSources []string                        `json:"joined_diagnostic_sources,omitempty"`
+	WatchOutputDirs         []string                        `json:"watch_output_dirs,omitempty"`
+	SaveReadiness           *catalog.SaveReadiness          `json:"save_readiness,omitempty"`
+	DiskPullPlatform        *catalog.DiskPullPlatformRecord `json:"disk_pull_platform"`
+	Hints                   *catalog.HintsRecord            `json:"hints"`
 }
 
 // Import builds the catalog document from the pinned inputs. It is pure:
@@ -459,6 +489,14 @@ func Import(pins Pins, helixTOML, masonJSON, authoredJSON []byte) (catalog.Docum
 		server.DiagnosticScope = patch.DiagnosticScope
 		server.DiagnosticRootMarkers = patch.DiagnosticRootMarkers
 		server.DiagnosticDiskPull = patch.DiagnosticDiskPull
+		server.SetupCodes = patch.SetupCodes
+		server.DiagnosticCommand = patch.DiagnosticCommand
+		server.ReopenAfterObservedSave = patch.ReopenAfterObservedSave
+		server.DiagnosticViewOnWrite = patch.DiagnosticViewOnWrite
+		server.SaveReadiness = patch.SaveReadiness
+		server.WatchOutputDirs = patch.WatchOutputDirs
+		server.DiagnosticCascade = patch.DiagnosticCascade
+		server.JoinedDiagnosticSources = patch.JoinedDiagnosticSources
 		server.DiskPullPlatform = patch.DiskPullPlatform
 		server.Hints = patch.Hints
 		server.Note = patch.Note
@@ -529,6 +567,7 @@ func Import(pins Pins, helixTOML, masonJSON, authoredJSON []byte) (catalog.Docum
 	for _, record := range packages {
 		doc.Packages = append(doc.Packages, record)
 	}
+	doc.GeneratedMarkers, doc.VendoredPaths = authored.GeneratedMarkers, authored.VendoredPaths
 	report.Languages, report.Servers, report.Packages = len(doc.Languages), len(doc.Servers), len(doc.Packages)
 	sort.Strings(report.Skipped)
 	// Validate through the runtime loader so the importer cannot produce a

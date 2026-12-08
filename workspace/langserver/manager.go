@@ -19,6 +19,7 @@ import (
 	"crude/agent/toolstore"
 	"crude/insight/governor"
 	"crude/internal/sysload"
+	"crude/workspace/fileio"
 )
 
 // Manager is the sole workspace owner of server and open-document lifetimes.
@@ -41,23 +42,52 @@ type Manager struct {
 	factSequence uint64
 	// Project check (lsp_project_check.go): checkPending asks for another
 	// pass; lastEdit is the user's last edit or file open.
-	checkPending  bool
-	checkRunning  bool
-	checkCancel   context.CancelFunc
-	checkDone     chan struct{}
-	checkPaths    map[string]bool // active background disk views, never editor or agent ownership
-	checkLaunch   bool            // the foreground/load gate admitted a background start
-	checkTarget   string          // the one root whose server the pass is negotiating or using
-	checkWait     string
+	checkPending bool
+	checkRunning bool
+	checkCancel  context.CancelFunc
+	checkDone    chan struct{}
+	checkPaths   map[string]bool // active background disk views, never editor or agent ownership
+	// checkLaunches holds the servers whose background start the
+	// foreground/load gate admitted; checkTargets counts, per server, the
+	// pass workers that negotiate with or use it.
+	checkLaunches map[string]bool
+	checkTargets  map[string]int
+	checkWaits    map[string]string
+	// checkNow is the user's Refresh: the next complete pass does not wait
+	// for an idle computer or mains power, as in the Always mode.
+	checkNow      bool
 	forceFallback bool // diagnostic test override, sampled once at manager creation
 	inventory     *analysisInventory
 	checkResults  map[string]projectCheckResult
-	checkCounts   map[string]checkCounts // compact background receipts by launch
+	// pullContext is the server context in which Crude accepted a file's
+	// disk result. A server report about the file after a newer project
+	// input describes a newer project than that result.
+	pullContext map[string]uint64
+	// checkChanged holds closed files that changed on disk since their last
+	// check, with the time of the change. A pass checks them before any other
+	// file and stops its sweep at the next batch to take a new one.
+	checkChanged map[string]time.Time
+	// checkQueued holds the changed files that the running pass took from
+	// checkChanged and has not checked yet; they return to checkChanged
+	// when the pass ends.
+	checkQueued map[string]time.Time
+	// checkSaved holds the changed closed files that another program wrote;
+	// their check sends the save notice an editor save would.
+	checkSaved map[string]bool
+	// checkRetries counts the checks of a file whose answer went stale
+	// before it could be kept.
+	checkRetries map[string]int
+	// dependentScan holds, per server, the names whose users the next
+	// dependent scan looks for (true for a changed file's own name);
+	// dependentScanning is true while one is scheduled or running.
+	dependentScan     map[string]map[string]bool
+	dependentScanning bool
+	checkCounts       map[string]checkCounts // compact background receipts by launch
 
 	// workspacePulls joins the workspace diagnostic request loops.
 	workspacePulls sync.WaitGroup
-	// checkRetryAt delays a pass that stopped because a busy computer or
-	// server left files without an answer; any explicit request clears it.
+	// checkRetryAt delays a pass that stopped because a busy computer left
+	// files without an answer; any explicit request clears it.
 	checkRetryAt time.Time
 	lastEdit     time.Time
 	// load observes the computer; loadProbe and contention replace it in tests.
@@ -65,6 +95,7 @@ type Manager struct {
 	loadProbe              func() sysload.Sample
 	contention             func() bool
 	sources                Sources
+	export                 diagnosticExport
 	summary                diagnosticSummary
 	editStages             editStageRegistry
 	reviewWatch            reviewedWatchRegistry
@@ -75,6 +106,18 @@ type Manager struct {
 	projects               map[string]insight.LSPProjectProducer // by server key
 	projectOrder           []string                              // derived when projects is replaced
 	projectWatchUnreliable bool
+	// Watch reconciliation (watch_recovery.go): watchReady is set once
+	// project observation was complete; watchGap while events are being
+	// lost; stamps record the last metadata observation of each project
+	// file; reconciling and reconcileAgain make one comparison run at a
+	// time; reconciledAt is when the last one started.
+	watchReady                  bool
+	watchGap                    bool
+	reconciling, reconcileAgain bool
+	watchScanCancel             context.CancelFunc
+	reconciledAt                time.Time
+	stamps                      map[string]fileio.FileStamp
+	watchedObservations         map[string]watchedObservation
 	// Assembly (lsp_assembly.go): the published plan, the cached project
 	// listing, and the tool locations the plan resolved.
 	toolStore                   *toolstore.Store
@@ -87,9 +130,14 @@ type Manager struct {
 	assemblyInvalidationEpoch   uint64
 	assemblyInvalidationStarted time.Time
 	discovery                   *assemblyDiscovery
+	assemblyIgnoreRules         assemblyIgnoreRules
 	toolPaths                   map[assemblyToolKey]string // server and command -> tool store executable
 	toolMissing                 map[assemblyToolKey]string // server and command -> user reason
 	updateTimers                map[string]*time.Timer
+	// contextHold delays sending unchanged open documents again while the
+	// user types; contextTimer wakes the worker when it ends.
+	contextHold                 time.Time
+	contextTimer                *time.Timer
 	runtime                     lspclient.Runtime
 	settings                    setting.LSP
 	logger                      Logger
@@ -282,23 +330,35 @@ func (m *Manager) ProjectInsights() insight.ProjectInsights {
 	settings := setting.LSP{Diagnostics: m.settings.Diagnostics, MinSeverity: m.settings.MinSeverity}
 	sources := m.sources
 	analysis := m.analysisProgressLocked()
-	wait := m.checkWait
+	wait := m.projectCheckWaitReasonLocked()
+	checkActive := (m.checkRunning || m.checkPending) && m.inventory != nil && m.projectCheckAllowedLocked()
+	working := false
+	for key := range m.states {
+		if m.serverBusyLocked(key) {
+			working = true
+			break
+		}
+	}
 	clean, unchecked := 0, 0
 	for _, counts := range m.checkCounts {
 		clean += counts.clean
 		unchecked += counts.unchecked
 	}
-	m.mu.Unlock()
 	summary := insight.ProjectInsights{}
-	if sources != nil && sources.Facts() != nil {
-		summary = m.summary.summarize(sources.Facts(), settings)
-	} else {
+	haveFacts := sources != nil && sources.Facts() != nil
+	if haveFacts {
+		m.syncExportLocked()
+		summary = m.summary.summarize(m.export.log, settings)
+	}
+	m.mu.Unlock()
+	if !haveFacts {
 		summary.CoverageDetail = "No canonical source authority; project coverage is unverified."
 	}
 	summary.ServerName, summary.ServerReady, summary.ServerBusy = ins.ServerName, ins.ServerReady, ins.ServerBusy
 	summary.ServerStarting, summary.ServerSyncing, summary.ServerFailed = ins.ServerStarting, ins.ServerSyncing, ins.ServerFailed
 	summary.ServerError, summary.Language, summary.SymbolsCount = ins.ServerError, ins.Language, ins.SymbolsCount
-	summary.Analysis, summary.ProjectCheckWait = analysis, wait
+	summary.Analysis, summary.ProjectCheckWait, summary.ProjectCheckActive = analysis, wait, checkActive
+	summary.ServersWorking = working
 	summary.ProjectCheckUnchecked = unchecked
 	summary.DiagnosticsObserved += clean
 	summary.FilesTracked += clean
@@ -344,7 +404,7 @@ func (m *Manager) RetainedResultHealth() []statuscenter.LSPServerHealth {
 		}
 		out = append(out, statuscenter.LSPServerHealth{
 			ID: id, Name: filepath.Base(count.Provider), Command: count.Provider, Status: "Stopped",
-			FilesTracked: count.FilesTracked + m.checkCounts[id].clean, FilesAffected: count.FilesAffected,
+			FilesTracked: count.FilesTracked + m.checkCounts[id].clean, FilesAffected: count.FilesAffected, SetupSuspects: count.SetupSuspects,
 			Errors: count.Errors, Warnings: count.Warnings, Information: count.Information, Hints: count.Hints,
 			LastDiagnostics: count.LastDiagnostics, Scope: insight.CoverageOpenFiles,
 		})
@@ -373,7 +433,7 @@ func (m *Manager) ServerHealthSnapshots() []statuscenter.LSPServerHealth {
 			Syncing:   m.syncing, Busy: m.inflight > 0 || m.serverBusyLocked(id),
 		}
 		count := counts[id]
-		health.FilesTracked, health.FilesAffected = count.FilesTracked+m.checkCounts[id].clean, count.FilesAffected
+		health.FilesTracked, health.FilesAffected, health.SetupSuspects = count.FilesTracked+m.checkCounts[id].clean, count.FilesAffected, count.SetupSuspects
 		health.Errors, health.Warnings, health.Information, health.Hints = count.Errors, count.Warnings, count.Information, count.Hints
 		health.LastDiagnostics = count.LastDiagnostics
 		for _, at := range m.crashes[id] {
@@ -726,20 +786,6 @@ func (m *Manager) RequestRename(ctx context.Context, filePath string, line, col 
 		return requestErr
 	})
 	return out, err
-}
-
-// InvalidateFile removes all cached state for a file. Call this when a file
-// is deleted, renamed, or its content has been replaced wholesale.
-func (m *Manager) InvalidateFile(filePath string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	fp := filepath.Clean(filePath)
-	if m.facts() != nil {
-		m.facts().InvalidateMatching(func(b insight.Boundary) bool { return b.Source.Path == fp }, "Source path invalidated.")
-	}
-	m.bumpVersionLocked()
-	m.symbolCount -= len(m.docSymbols[fp])
-	delete(m.docSymbols, fp)
 }
 
 // OpenDocuments counts the documents that the manager holds open on servers.

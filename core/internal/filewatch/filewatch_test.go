@@ -16,9 +16,25 @@ import (
 	"crude/insight/textindex"
 )
 
+// eachChange hands each change of a batch to notify, in order, until the
+// watch generation ends, as the production receiver does.
+func eachChange(notify func(context.Context, string, int)) func(context.Context, []Change) {
+	if notify == nil {
+		return nil
+	}
+	return func(ctx context.Context, changes []Change) {
+		for _, change := range changes {
+			if ctx.Err() != nil {
+				return
+			}
+			notify(ctx, change.Path, change.Kind)
+		}
+	}
+}
+
 // Exercise the production feed with separate test sinks for delivery and LSP.
 func testFeed(publish func(coreprotocol.FileChange), notify func(context.Context, string, int), reliable func(bool)) Feed {
-	return Feed{Publish: publish, Notify: notify, Coverage: func(c Coverage) {
+	return Feed{Publish: publish, Notify: eachChange(notify), Coverage: func(c Coverage) {
 		if reliable != nil {
 			reliable(c.Complete())
 		}
@@ -74,6 +90,60 @@ func TestCoreWatchWalkPreservesOrderAndSkip(t *testing.T) {
 	want := []string{".", "branch", "branch/child", "ignored", "z"}
 	if !slices.Equal(visited, want) {
 		t.Fatalf("walk = %q, want %q", visited, want)
+	}
+}
+
+func TestObservationDoesNotWaitBehindWatchDelivery(t *testing.T) {
+	root := t.TempDir()
+	first, second := filepath.Join(root, "first.go"), filepath.Join(root, "second.go")
+	observed := make(chan string, 16)
+	entered := make(chan struct{}, 1)
+	w, err := (Feed{
+		Observe: func(_ context.Context, path string) [2]string {
+			observed <- path
+			return [2]string{"retired"}
+		},
+		Notify: eachChange(func(ctx context.Context, path string, _ int) {
+			if PathKey(path) == PathKey(first) {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				<-ctx.Done() // simulate a server that has not read its notice
+			}
+		}),
+		Coverage: func(Coverage) {},
+	}).Start(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(w.Close)
+	deadline := time.After(3 * time.Second)
+	select {
+	case <-w.Ready():
+	case <-deadline:
+		t.Fatal("watch did not start")
+	}
+	if err := os.WriteFile(first, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-deadline:
+		t.Fatal("the first change did not reach delivery")
+	}
+	if err := os.WriteFile(second, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case path := <-observed:
+			if PathKey(path) == PathKey(second) {
+				return
+			}
+		case <-deadline:
+			t.Fatal("the second observation waited for the first delivery")
+		}
 	}
 }
 
@@ -506,6 +576,104 @@ func TestCoreWatchIsGitCoversNestedGitPaths(t *testing.T) {
 	} {
 		if got := isGit(test.rel); got != test.git {
 			t.Errorf("isGit(%q) = %v, want %v", test.rel, got, test.git)
+		}
+	}
+}
+
+// Events that arrive while Notify works go out together, so a branch switch
+// or an agent's mass edit reaches each language server as a few
+// notifications instead of one per file (gopls took 19 s to report a
+// 1,001-file edit sent as 873 notifications). Nothing waits for more events:
+// the first change is delivered at once.
+func TestNotifyBatchesEventsQueuedDuringDelivery(t *testing.T) {
+	root := t.TempDir()
+	first, sentinel := filepath.Join(root, "first.go"), filepath.Join(root, "sentinel.go")
+	const burst = 40
+	var mu sync.Mutex
+	var batches [][]Change
+	entered, queued, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	w, err := (Feed{
+		// The watcher queues each event right after observing it, in order:
+		// once the sentinel is observed, the whole burst is in the queue.
+		Observe: func(_ context.Context, path string) [2]string {
+			if PathKey(path) == PathKey(sentinel) {
+				select {
+				case <-queued:
+				default:
+					close(queued)
+				}
+			}
+			return [2]string{}
+		},
+		Notify: func(_ context.Context, changes []Change) {
+			mu.Lock()
+			batches = append(batches, slices.Clone(changes))
+			n := len(batches)
+			mu.Unlock()
+			if n == 1 {
+				close(entered)
+				<-release
+			}
+		},
+		Coverage: func(Coverage) {},
+	}).Start(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(w.Close)
+	deadline := time.After(5 * time.Second)
+	select {
+	case <-w.Ready():
+	case <-deadline:
+		t.Fatal("watch did not start")
+	}
+	if err := os.WriteFile(first, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-deadline:
+		t.Fatal("the first change was not delivered at once")
+	}
+	for i := range burst {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("file%02d.go", i)), []byte("package p\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(sentinel, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-queued:
+	case <-deadline:
+		t.Fatal("the burst was not observed")
+	}
+	close(release)
+	for {
+		mu.Lock()
+		count := len(batches)
+		var second []Change
+		if count > 1 {
+			second = batches[1]
+		}
+		mu.Unlock()
+		if count > 1 {
+			// Everything queued during the first delivery left together.
+			files := map[string]bool{}
+			for _, change := range second {
+				if PathKey(change.Path) != PathKey(sentinel) {
+					files[PathKey(change.Path)] = true
+				}
+			}
+			if len(files) != burst {
+				t.Fatalf("the next notification held %d of %d queued files", len(files), burst)
+			}
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatal("the queued events were not delivered")
+		case <-time.After(5 * time.Millisecond):
 		}
 	}
 }

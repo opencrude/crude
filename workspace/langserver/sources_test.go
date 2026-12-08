@@ -150,7 +150,8 @@ func (s *testSources) CloseView(path string) {
 		s.t.Fatalf("no document at %q", path)
 	}
 	if d.viewOpen {
-		s.manager.CloseFile(context.Background(), path)
+		snapshot := s.snapshotLocked(d)
+		s.manager.CloseFile(context.Background(), path, snapshot.DiskExists && !snapshot.Dirty)
 		d.viewOpen = false
 	}
 }

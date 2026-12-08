@@ -286,14 +286,14 @@ ordinary connected editor uses `LiveDocuments`, not these snapshot-save calls.
 LSPService projects producer health and shared qualified diagnostic batches.
 Only canonical live documents acquire/release source views and publish text;
 the shell has no raw open/close/update/save or diagnostic-clear RPC path.
-Generation/version cursors avoid unchanged-frame full snapshot copies.
+Each shell keeps a diagnostic cursor and copies only the files that changed
+after it; an unchanged log costs one cursor comparison.
 
 | Member | Sites | TUI | RPC-able as-is | coreprotocol |
 |--------|------:|-----|----------------|--------------|
 | `AllDiagnostics` | 3 | reads | yes | LSP state topic replica |
 | `DocumentSymbols` | 1 | reads | yes | LSP state topic replica |
-| `DiagnosticSnapshot` | 1 | reads | yes: non-destructive per-client cursor | LSP state topic replica + per-client consumer |
-| `DiagnosticCursor` | current | reads | yes: generation/version only | LSP state topic replica |
+| `DiagnosticChanges` | 1 | reads | yes: non-destructive per-client cursor; only changed files | lsp.diagnostic_changes into the replica's mirrored path log |
 | `ContextCursor` | current | reads | yes: retained owner/context generation, separate from progress/status | LSP state topic replica |
 | `FileDiagnostics` | 2 | reads | yes | LSP state topic replica |
 | `NotifyWatchedFilesChanged` | 1 | mutates | yes | lsp.notify_watched_files_changed |
@@ -306,7 +306,8 @@ Generation/version cursors avoid unchanged-frame full snapshot copies.
 | `RequestDocumentSymbols` | 1 | reads | yes | lsp.document_symbols |
 | `RequestHover` | 1 | reads | yes | lsp.hover |
 | `RequestSignatureHelp` | current | reads | yes: detached qualified parameter information | lsp.signature_help |
-| `Refresh` | 1 | mutates | yes | lsp.refresh (explicit Restart language servers / Problems Refresh only) |
+| `Recheck` | 1 | mutates | yes | lsp.recheck (Problems Refresh; restarts only failed servers) |
+| `RestartAll` | 1 | mutates | yes | lsp.restart_all (explicit Restart language servers only) |
 | `RestartServer` | 1 | mutates | yes | lsp.restart_server |
 | `ServerHealthSnapshots` | 3 | reads | yes | LSP state topic replica |
 | `ServerReady` | current | reads | yes: selected status, not readiness of another file | LSP state topic replica |
@@ -680,7 +681,7 @@ These signatures are local port contracts, not wire payloads. The connected adap
 | `Settings.PrepareAccountModels` / `PrepareDraftAccountModels` | Captured `settings.account.models` request with write-only secret semantics. |
 | `Files.EnsureDocuments` | Client-local timer facade over the core disk-save authority. |
 | `DocumentService.AcceptDue` | Consumes only that shell's exact timer epoch. |
-| `LSPService.DiagnosticSnapshot` | Non-destructive replica data with independent client cursor. |
+| `LSPService.DiagnosticChanges` | Non-destructive mirrored path log with an independent client cursor. |
 | `ReviewedEdits` | Core-owned immutable preview and ID/digest-only Apply; no raw `WorkspaceEdit` crosses to the shell. |
 | `SourceControl.PrepareCommitMessageWriter` | Lazy client writer; core resolves Errand and streams request-scoped progress. |
 | `Memory.BindMemory` | Attachment-bound service, not a memory database pointer. |
@@ -710,9 +711,13 @@ value. See [wire and delivery](core-client-protocol.md#wire-format-and-bounded-d
   the destination before replacing client-local state, then closes the old
   connection without stopping peer work. Failed destination preparation retains
   the original shell attachment.
-- LSP requests are typed and ordered in core resource worker lanes. The shell uses
-  `DiagnosticSnapshot` / `LSPDiagnosticConsumer`, never a destructive shared
-  diagnostic drain. Rename uses a core-retained reviewed plan and selected safety
+- LSP requests are typed and ordered in core resource worker lanes. The LSP state topic
+  carries only the diagnostic cursor; a replica behind it reads the changed
+  files with one `lsp.diagnostic_changes` call into its mirrored path log, and
+  each shell reads that mirror with `DiagnosticChanges`. File events can revoke
+  a specific batch before the next diagnostic read. The shell applies the
+  revocation to that batch only; a newer result remains in force. There is no
+  destructive shared diagnostic drain. Rename uses a core-retained reviewed plan and selected safety
   snapshot, never a shell-owned file edit or raw protocol DTO. Document views are per-client; detach releases
   those views without stopping servers.
 - `LiveDocuments` Open/Edit/Close/Save and optional Format/receipt commands

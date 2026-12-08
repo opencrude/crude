@@ -2,11 +2,18 @@ package langserver
 
 import (
 	"context"
+	"crude/lsp/lspclient"
+	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/insight"
+	"crude/workspace/fileio"
 )
 
 func TestProjectWatchLossAndRecovery(t *testing.T) {
@@ -63,6 +70,32 @@ func TestProjectWatchLossAndRecovery(t *testing.T) {
 	m.SetProjectWatchReliable(false)
 }
 
+func TestObservedDiskChangeRetiresFindingBeforeWatchDelivery(t *testing.T) {
+	m, r, root, producer := projectFixture(t)
+	m.SetProjectProducers([]insight.LSPProjectProducer{producer})
+	client := startedProject(t, m, r)
+	path := filepath.Join(root, "util.go")
+	client.EmitUnopened(path, insight.LSPDiagnostic{Message: "old error", Severity: insight.DiagError})
+	if batch, ok := m.FileDiagnostics(path); !ok || !batch.Counted() {
+		t.Fatal("the initial error was not accepted")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m.ObserveProjectFileChange(ctx, path)
+	if batch, ok := m.FileDiagnostics(path); !ok || !batch.Freshness.Superseded() || batch.Counted() {
+		t.Fatalf("the old result stayed current while the watch event was queued: %+v", batch)
+	}
+	client.EmitUnopened(path, insight.LSPDiagnostic{Message: "late old error", Severity: insight.DiagError})
+	if batch, _ := m.FileDiagnostics(path); batch.Counted() {
+		t.Fatalf("a report raced ahead of the watch event: %+v", batch)
+	}
+	m.NotifyWatchedFilesChanged(ctx, path, lspFileChanged)
+	client.EmitUnopened(path)
+	if batch, ok := m.FileDiagnostics(path); !ok || !batch.Counted() || len(batch.Diagnostics) != 0 {
+		t.Fatalf("the delivered change's clean result did not replace the error: %+v", batch)
+	}
+}
+
 func TestProjectWatchChangeDuringStartRestartsIndex(t *testing.T) {
 	m, r, root, producer := projectFixture(t)
 	gate := make(chan struct{})
@@ -90,5 +123,116 @@ func TestProjectWatchChangeDuringStartRestartsIndex(t *testing.T) {
 	first.EmitUnopened(path, insight.LSPDiagnostic{Message: "obsolete"})
 	if _, ok := m.FileDiagnostics(path); ok {
 		t.Fatal("initializing producer published after its index was invalidated")
+	}
+}
+
+// A build that writes thousands of files overflows the watch. Crude then
+// compares the project files with what it last saw, at once: the changed
+// file is reported to its server, the others keep their results, and no
+// server restarts. Before, every row turned out of date and the project
+// servers restarted (audit: a 70-file branch switch beside builds made
+// Problems twitch while nothing else had changed).
+func TestLostFileEventsAreReconciledFromTheFiles(t *testing.T) {
+	m, r, root, producer := projectFixture(t)
+	m.SetProjectWatchReliable(true)
+	m.SetProjectProducers([]insight.LSPProjectProducer{producer})
+	client := startedProject(t, m, r)
+	util, main := filepath.Join(root, "util.go"), filepath.Join(root, "main.go")
+	client.EmitUnopened(main, insight.LSPDiagnostic{Message: "kept", Severity: insight.DiagError})
+	current, err := fileio.ReadFileStamp(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldUtil, err := fileio.ReadFileStamp(util)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(util)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.stamps = map[string]fileio.FileStamp{util: oldUtil, main: current}
+	m.mu.Unlock()
+
+	// A tool rewrites the file without changing either size or write time.
+	// The change is still observable from filesystem change time.
+	if err := os.WriteFile(util, []byte("package util\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	switch runtime.GOOS {
+	case "linux", "windows", "darwin":
+		if err := os.Chtimes(util, before.ModTime(), before.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.Stat(util)
+		if err != nil || !fileio.SameFileStamp(before, after) {
+			t.Fatalf("the rewrite did not preserve the old size, identity and write time: %v", err)
+		}
+	}
+	m.ProjectWatchGap()
+	awaitLSP(t, func() bool { return slices.Contains(client.Snapshot(), "watch:util.go:2") })
+	if slices.Contains(client.Snapshot(), "watch:main.go:2") {
+		t.Fatal("an unchanged file was reported as changed")
+	}
+	if batch, ok := m.FileDiagnostics(main); !ok || batch.State == insight.Stale || len(batch.Diagnostics) != 1 || batch.Diagnostics[0].Message != "kept" {
+		t.Fatalf("lost events removed the unchanged file's finding: %+v", batch)
+	}
+	// A file that changes while events are still lost is found as well.
+	if err := os.WriteFile(main, []byte("package main\n\nvar x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.SetProjectWatchReliable(true)
+	awaitLSP(t, func() bool { return slices.Contains(client.Snapshot(), "watch:main.go:2") })
+	if got := len(r.Snapshot()); got != 1 {
+		t.Fatalf("lost file events restarted the project server: %d clients", got)
+	}
+}
+
+// Metadata comparison of a prior inventory cannot discover a new path.
+// Recovery must list the folder even if there is no later create event.
+func TestWatchRecoveryDiscoversFilesCreatedDuringGap(t *testing.T) {
+	lspclienttest.UseFixturePack(t)
+	m, _, root := probeManager(t)
+	first, added := filepath.Join(root, "first.py"), filepath.Join(root, "added.py")
+	createFile(t, first, "x = 1\n")
+	m.SetProjectWatchReliable(true)
+	m.RefreshAssembly()
+	listed := func(path string) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.inventory != nil && m.inventory.owners[path] != ""
+	}
+	awaitLSP(t, func() bool { return listed(first) })
+	m.ProjectWatchGap()
+	createFile(t, added, "y = 2\n")
+	m.SetProjectWatchReliable(true)
+	awaitLSP(t, func() bool { return listed(added) })
+}
+
+// A batch of disk events reaches each server as one notification, in order.
+// gopls took 19 seconds to report a 1,001-file agent edit that arrived as 873
+// separate notifications: each one made it rebuild its view of the project.
+func TestWatchedFileBatchIsOneNotificationPerServer(t *testing.T) {
+	m, r, root, producer := projectFixture(t)
+	m.SetProjectWatchReliable(true)
+	m.SetProjectProducers([]insight.LSPProjectProducer{producer})
+	client := startedProject(t, m, r)
+	var files []lspclient.WatchedFile
+	for i := range 300 {
+		files = append(files, lspclient.WatchedFile{Path: filepath.Join(root, fmt.Sprintf("gen%03d.go", i)), Type: lspFileChanged})
+	}
+	files = append(files, lspclient.WatchedFile{Path: filepath.Join(root, "util.go"), Type: lspFileChanged})
+	m.NotifyWatchedFiles(t.Context(), files)
+	client.Mu.Lock()
+	batches := slices.Clone(client.WatchBatches)
+	calls := slices.Clone(client.Calls)
+	client.Mu.Unlock()
+	if len(batches) != 1 || batches[0] != len(files) {
+		t.Fatalf("%d watched files reached the server as notifications of %v", len(files), batches)
+	}
+	first, last := slices.Index(calls, "watch:gen000.go:2"), slices.Index(calls, "watch:util.go:2")
+	if first < 0 || last < first {
+		t.Fatalf("the notification lost the order of the events: %v", calls)
 	}
 }

@@ -182,14 +182,16 @@ func attachWithClient(ctx context.Context, opts Options, client *coreclient.Clie
 	w.settings = &settingsReplica{w: w}
 	w.lsp = newLSPReplica(w)
 	w.documents = newDocumentService(w)
+	// The initial LSP snapshot can already queue a diagnostic read. Its
+	// wake must survive until the command worker starts after attachment.
+	w.commands.init()
+	w.services.init()
 	if err := w.loadInitialState(ctx); err != nil {
 		lifeCancel()
 		_ = client.Close()
 		return nil, err
 	}
 	w.admissions = make(map[*session.InputAdmissionIntent]provider.UserInput)
-	w.commands.init()
-	w.services.init()
 	w.wg.Add(3)
 	go w.collect(client)
 	w.startTopics(client)
@@ -249,6 +251,8 @@ func (w *Workspace) loadInitialState(ctx context.Context) error {
 	}
 	if lspErr == nil {
 		w.lsp.install(lsp)
+		client, _ := w.conn()
+		w.lsp.fetchDiagnostics(client)
 	}
 	return nil
 }
@@ -616,6 +620,13 @@ func (w *Workspace) ApplyReplicaChanges(msg shellport.ReplicaChangesMsg) shellpo
 		}
 		return applied
 	}
+	if diagnostics, ok := msg.Batch.(lspDiagnosticsBatch); ok {
+		w.connMu.Lock()
+		client := w.client
+		w.connMu.Unlock()
+		applied.Follow = w.lsp.applyDiagnostics(diagnostics, client)
+		return applied
+	}
 	batch, ok := msg.Batch.(publicationBatch)
 	if !ok {
 		return applied
@@ -815,6 +826,7 @@ func (w *Workspace) applyState(batch publicationBatch) (shellport.ReplicaApplied
 	case coreprotocol.TopicLSP:
 		if s.LSP != nil {
 			applied.Follow = append(applied.Follow, w.lsp.install(*s.LSP)...)
+			w.lsp.fetchDiagnostics(batch.client)
 			valid = true
 		}
 	case coreprotocol.TopicTerminalInventory:

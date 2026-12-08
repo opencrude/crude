@@ -2,6 +2,7 @@ package langserver
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,11 +20,12 @@ import (
 // The listing is immutable until the next assembly. No root lookup or catalog
 // resolution runs in the progress reader, on the editor lock, or per frame.
 type analysisGroup struct {
-	key, rootURI string
-	project      bool
-	spec         setting.LSPServerSpec
-	paths        []string
-	diskPaths    []string
+	key, rootURI      string
+	project           bool
+	diagnosticOnWrite bool
+	spec              setting.LSPServerSpec
+	paths             []string
+	diskPaths         []string
 }
 
 type analysisInventory struct {
@@ -34,6 +36,21 @@ type analysisInventory struct {
 	// Counts are derived from current facts, not submissions or silence.
 	counts  map[string]int
 	version uint64
+}
+
+// sameOwnership reports an unchanged analysis inventory. A directory event
+// can require listing again without changing any source ownership. It must
+// not cancel checks already working against exactly that inventory.
+func (inv *analysisInventory) sameOwnership(next *analysisInventory) bool {
+	if inv == nil || !maps.Equal(inv.owners, next.owners) || !maps.Equal(inv.diskPull, next.diskPull) || len(inv.byKey) != len(next.byKey) {
+		return false
+	}
+	for key, group := range inv.byKey {
+		if candidate := next.byKey[key]; candidate == nil || group.project != candidate.project || group.diagnosticOnWrite != candidate.diagnosticOnWrite {
+			return false
+		}
+	}
+	return true
 }
 
 func planAnalysis(ctx context.Context, discovery *assemblyDiscovery, settings setting.LSP, plan insight.AssemblyPlan) *analysisInventory {
@@ -68,7 +85,7 @@ func planAnalysis(ctx context.Context, discovery *assemblyDiscovery, settings se
 				return nil
 			}
 			rel, err := filepath.Rel(discovery.root, path)
-			if err != nil || vendoredPath.MatchString(filepath.ToSlash(rel)) {
+			if err != nil || vendoredPath(filepath.ToSlash(rel)) {
 				continue
 			}
 			dir := filepath.Dir(path)
@@ -80,7 +97,9 @@ func planAnalysis(ctx context.Context, discovery *assemblyDiscovery, settings se
 					key := lspServerKey(uri, spec)
 					group = inventory.byKey[key]
 					if group == nil {
-						group = &analysisGroup{key: key, rootURI: uri, spec: spec, project: declaresProject(spec, uri)}
+						group = &analysisGroup{key: key, rootURI: uri, spec: spec,
+							project:           declaresProject(spec, uri) || spec.DiagnosticScope == catalog.ScopeWorkspacePull,
+							diagnosticOnWrite: server.DiagnosticViewOnWrite}
 						inventory.byKey[key] = group
 						inventory.groups = append(inventory.groups, group)
 					}
@@ -140,29 +159,33 @@ func (m *Manager) analysisProgressLocked() []insight.ServerAnalysis {
 			total = len(g.diskPaths)
 		}
 		counts := m.checkCounts[g.key]
+		total = max(0, total-counts.excluded)
 		checked := inv.counts[g.key] + counts.clean
 		// A queued, uninitialized server has not chosen its diagnostic model.
 		// Do not label it as a fallback reporter before negotiation.
 		failed := state != nil && state.status == insight.LSPFailed
-		if !supplement && !failed && !m.forceFallback && counts.unchecked == 0 && m.checkWait == "" && (state == nil || state.status != insight.LSPConnected) {
+		if !supplement && !failed && !m.forceFallback && counts.unchecked == 0 && m.checkWaits[g.key] == "" && (state == nil || state.status != insight.LSPConnected) {
 			continue
 		}
 		if checked >= total || !failed && !supplement && !m.checkRunning && !m.checkPending && counts.unchecked == 0 {
 			continue
 		}
 		root, _ := fileuri.ToPath(g.rootURI)
-		row := insight.ServerAnalysis{ID: g.key, Server: filepath.Base(g.spec.Command), Root: root, Total: total, Checked: checked, Unchecked: counts.unchecked, Active: m.checkTarget == g.key}
+		row := insight.ServerAnalysis{ID: g.key, Server: filepath.Base(g.spec.Command), Root: root, Total: total, Checked: checked, Unchecked: counts.unchecked, Active: m.checkTargets[g.key] > 0}
 		switch {
 		case failed:
 			row.Status = "Could not start"
 			row.Active = false
 		case state != nil && state.stopped:
 			row.Status = "Stopped"
+		case m.checkWaits[g.key] != "":
+			row.Active = false
+			row.Status = "Waiting " + m.checkWaits[g.key]
 		case checked == 0 && counts.unchecked == 0:
 			if row.Active {
 				row.Status = "Checking files"
 			} else {
-				row.Status = "Waiting to check files"
+				row.Status = insight.AnalysisWaiting
 			}
 		}
 		rows = append(rows, row)

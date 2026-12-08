@@ -164,7 +164,9 @@ func TestPullDiagnosticsFollowDocumentVersions(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	l.NotifySave(ctx, a, "package a // edited", 1, false)
+	if err := l.NotifySave(ctx, a, "package a // edited", 1, false); err != nil {
+		t.Fatal(err)
+	}
 	deadline = time.Now().Add(5 * time.Second)
 	for {
 		requests := pullRequests(protocolTrace(t, l, ctx, a), a)
@@ -275,7 +277,8 @@ func TestPullWithoutAnswerKeepsPushedDiagnostics(t *testing.T) {
 
 // Workspace diagnostics report files that are not open through the unopened
 // path, including streamed partial results; a report about an open document
-// gives way to its own pull; the next request sends the kept result IDs.
+// gives way to its own pull; the next request sends the kept result IDs; a
+// file that the next complete report leaves out has no problems.
 func TestWorkspaceDiagnosticsReportClosedFiles(t *testing.T) {
 	l, recorder, ctx, root := startPullFixture(t, "pull-workspace")
 	open := filepath.Join(root, "open.go")
@@ -317,6 +320,38 @@ func TestWorkspaceDiagnosticsReportClosedFiles(t *testing.T) {
 	defer recorder.mu.Unlock()
 	if len(recorder.unopened[filepath.Join(root, "closed-a.go")]) != 1 {
 		t.Fatal("an unchanged workspace report published again")
+	}
+	// The second report no longer names closed-b.go: its problem is gone.
+	// csharp-ls reports only the files that have problems.
+	if b := recorder.unopened[filepath.Join(root, "closed-b.go")]; len(b) != 2 || len(b[1].Diagnostics) != 0 {
+		t.Fatalf("a file that left the workspace report kept its problem: %+v", b)
+	}
+}
+
+// A successful RPC with no diagnostic report is not an authoritative empty
+// result. It cannot clear a closed-file problem from the previous report.
+func TestMalformedWorkspaceReplyDoesNotClearPreviousReport(t *testing.T) {
+	l, rec, ctx, root := startPullFixture(t, "pull-workspace-malformed")
+	if err := l.PullWorkspaceDiagnostics(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.PullWorkspaceDiagnostics(ctx); err == nil {
+		t.Fatal("an absent items array was accepted as an empty report")
+	}
+	path := filepath.Join(root, "closed-b.go")
+	rec.mu.Lock()
+	count := len(rec.unopened[path])
+	rec.mu.Unlock()
+	if count != 1 {
+		t.Fatalf("the malformed reply changed the prior result: %d publications", count)
+	}
+	if err := l.PullWorkspaceDiagnostics(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if got := rec.unopened[path]; len(got) != 2 || len(got[1].Diagnostics) != 0 {
+		t.Fatalf("the subsequent valid report did not clear the result: %+v", got)
 	}
 }
 
@@ -374,5 +409,29 @@ func TestOverlappingRegistrationsKeepOneDiagnosticProducer(t *testing.T) {
 	}
 	if after, cancelled := totals(); after-before != 2 || cancelled != stopped {
 		t.Fatalf("performance report counts %d requests and %d cancellations for two completed pulls", after-before, cancelled-stopped)
+	}
+}
+
+// The client owns the text of an open document: a change on disk is not
+// sent to the server for it, or a server may read the disk and apply the
+// editor's next change on top (csharp-ls reported "missingissing"). A closed
+// file's change still goes out.
+func TestDiskChangeOfAnOpenDocumentStaysWithTheClient(t *testing.T) {
+	l, _, ctx, root := startPullFixture(t, "pull-workspace")
+	open, closed := filepath.Join(root, "open.go"), filepath.Join(root, "closed.go")
+	openTestFile(t, l, ctx, open, "go", "package open")
+	l.NotifyWatchedFilesChanged(ctx, []WatchedFile{{Path: open, Type: int(protocol.Changed)}})
+	l.NotifyWatchedFilesChanged(ctx, []WatchedFile{{Path: closed, Type: int(protocol.Changed)}})
+	var changed []string
+	for _, msg := range protocolTrace(t, l, ctx, open) {
+		if msg["method"] != "workspace/didChangeWatchedFiles" {
+			continue
+		}
+		for _, change := range msg["params"].(map[string]any)["changes"].([]any) {
+			changed = append(changed, filepath.Base(change.(map[string]any)["uri"].(string)))
+		}
+	}
+	if len(changed) != 1 || changed[0] != "closed.go" {
+		t.Fatalf("watched-file changes sent = %v, want only closed.go", changed)
 	}
 }

@@ -108,7 +108,7 @@ func (c *navigationConnectedClient) RequestNavigation(_ context.Context, path, k
 	return insight.LSPNavigationResponse{Kind: kind, WireVersion: d.version, JSON: []byte(raw), Unsupported: r.unsupported}, r.err
 }
 
-func (c *navigationConnectedClient) NotifyWatchedFilesChanged(context.Context, string, int) {
+func (c *navigationConnectedClient) NotifyWatchedFilesChanged(context.Context, []lspclient.WatchedFile) {
 	c.runtime.mu.Lock()
 	done := c.runtime.watched
 	c.runtime.mu.Unlock()
