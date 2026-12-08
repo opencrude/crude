@@ -103,7 +103,8 @@ func TestRenameUnsupportedProviderDoesNotProbe(t *testing.T) {
 	if _, err := integration.RequestRename(ctx, path, 0, 0, "new"); err == nil {
 		t.Fatal("unsupported rename became successful empty evidence")
 	}
-	trace, err := integration.RequestHover(ctx, path, 0, 0)
+	traceHover, err := integration.RequestHover(ctx, path, 0, 0)
+	trace := traceHover.Text
 	if err != nil || strings.Contains(trace, "textDocument/rename") {
 		t.Fatal("unsupported provider was probed", trace, err)
 	}

@@ -376,8 +376,10 @@ func (c *Client) NotifyWorkspaceDidChangeConfiguration(ctx context.Context, sett
 	return c.conn.Notify(ctx, MethodWorkspaceDidChangeConfiguration, params) //nolint:wrapcheck
 }
 
-// RequestHover requests hover information at the given position.
-func (c *Client) RequestHover(ctx context.Context, uri string, position protocol.Position) (*protocol.Hover, error) {
+// RequestHover requests hover information at the given position. The result
+// is returned undecoded: servers answer with MarkupContent, MarkedString or a
+// MarkedString array, and the caller validates and normalizes it.
+func (c *Client) RequestHover(ctx context.Context, uri string, position protocol.Position) (json.RawMessage, error) {
 	if !c.initialized.Load() {
 		return nil, fmt.Errorf("client not initialized")
 	}
@@ -389,13 +391,13 @@ func (c *Client) RequestHover(ctx context.Context, uri string, position protocol
 		"position": position,
 	}
 
-	var result protocol.Hover
+	var result json.RawMessage
 	err := c.conn.Call(ctx, MethodTextDocumentHover, params, &result)
 	if err != nil {
 		return nil, fmt.Errorf("hover request failed: %w", err)
 	}
 
-	return &result, nil
+	return result, nil
 }
 
 // RequestRename requests a rename of the symbol at the given position.

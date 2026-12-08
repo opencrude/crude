@@ -52,7 +52,8 @@ func TestAssistanceCapabilitiesAndRequestContextsOnWire(t *testing.T) {
 			t.Fatal("invalid signature context reached server", trigger)
 		}
 	}
-	trace, err := integration.RequestHover(ctx, path, 0, 0)
+	traceHover, err := integration.RequestHover(ctx, path, 0, 0)
+	trace := traceHover.Text
 	if err != nil {
 		t.Fatal(err)
 	}

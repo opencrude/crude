@@ -1400,7 +1400,7 @@ retains native scrolling, rather than centering or covering the source caret.
 Escape dismisses the suggestion list, then the parameter intent/card, before
 closing the editor.
 **Alt+I** explicitly requests the complete focusable reader. That reader and
-symbol documentation also open at the caret instead of the screen center.
+Alt+K symbol documentation also open at the caret instead of the screen center.
 
 The native read-only WindowFrame/TextReader shows the selected signature,
 active parameter and its documentation, and the other overload labels. Source,
@@ -2546,6 +2546,45 @@ source without cloning a batch each tick. New publication, source/history/lifeti
 visibility, editor/selection, modal or workspace departure retires old inspection.
 A context menu opened for an older fact cannot inspect its replacement. These are
 source-bound partial observations, never proof of a clean or fully checked project.
+
+### Symbol documentation
+
+Resting the pointer on source text for 300 ms asks the file's server for
+`textDocument/hover`. These are VS Code's defaults (`editor.hover.delay` 300,
+`hidingDelay` 300). Pointer motion alone sends nothing: `Editor.PointerTarget`
+records the identifier (or the single grapheme) under the pointer, and only a new
+target starts a new delay. Whitespace, the gutter, inlay hints, scrollbars,
+review rows, wrap continuation cells and space past the end of a line are not
+targets. **Documentation on hover** (`lsp.hover`) turns the pointer path off;
+**Alt+K** at the caret is an explicit question and always asks. A resting caret
+never opens the card, as in VS Code and JetBrains.
+
+`tui/viewmodel/lsp_hover.go` owns one question for the focused editor. It carries
+the editor, source revision, workspace and LSP request generation, and a
+cancellable context. Typing, scrolling, a click, a source change, a tab or
+workspace switch, an LSP generation reset and another pointer target retire it,
+and a stale reply is dropped. The parser in `lsp/lspclient/lsp_hover.go` accepts
+every LSP 3.17 `Hover.contents` shape, keeps Markdown as Markdown, and rejects an
+answer over 128 KiB, invalid UTF-8 or an unknown markup kind.
+
+The answer is laid out off the UI goroutine with the chat's Markdown renderer at
+the card's text width (`chatprojection.MarkdownReaderText`) and shown in the
+shared editor-help reader as text with style runs, so code blocks, emphasis and
+lists keep their colours while selection and copy still use plain text. Plain
+text stays literal. Control characters are shown as escapes. The card uses the
+diagnostic reader's sizing and placement, anchored at the start of the symbol
+(the server's returned range when it contains the pointer).
+
+When the point also has problems, one card shows them first and then the
+documentation, as VS Code's marker and Markdown hover participants do; the
+problem card does not open over it, and republished problems close it. A pointer
+card is passive: it stays while the pointer is inside the symbol or on the card,
+and closes 300 ms after the pointer leaves both. Wheel over the card scrolls it
+without taking focus; wheel elsewhere, typing and a click outside close it. A
+click on the card focuses it for keyboard reading. Escape closes a passive card
+and does nothing else. A server without hover support, an empty answer and a
+failed request show nothing; only Alt+K reports **No symbol documentation** or
+the failure.
 
 ### Diagnostic positions
 

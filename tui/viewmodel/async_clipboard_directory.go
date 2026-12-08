@@ -884,6 +884,7 @@ func (m *App) stopAsyncIO() {
 	m.resetInlayHints()
 	m.resetSemanticTokens()
 	m.lsp.resetOccurrences()
+	m.lsp.retireSymbolHover()
 	m.StopRemotes()
 	m.fenceLiveDocumentTopics()
 	m.stopEditorSyntax()

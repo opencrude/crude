@@ -98,8 +98,8 @@ func (c *immediateTreeDiagClient) RequestNavigation(context.Context, string, str
 func (c *immediateTreeDiagClient) RequestDocumentSymbols(context.Context, string) []insight.LSPSymbol {
 	return nil
 }
-func (c *immediateTreeDiagClient) RequestHover(context.Context, string, int, int) (string, error) {
-	return "", nil
+func (c *immediateTreeDiagClient) RequestHover(context.Context, string, int, int) (insight.LSPHover, error) {
+	return insight.LSPHover{}, nil
 }
 func (c *immediateTreeDiagClient) RequestSignatureHelp(context.Context, string, int, int, insight.LSPSignatureContext) (insight.LSPSignatureHelp, error) {
 	return insight.LSPSignatureHelp{}, nil

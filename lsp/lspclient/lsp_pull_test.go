@@ -64,7 +64,8 @@ func (r *pullRecorder) waitMessage(t *testing.T, path, want string) insight.Diag
 // protocolTrace returns what the fixture server received, in order.
 func protocolTrace(t *testing.T, l *LSPIntegration, ctx context.Context, path string) []map[string]any {
 	t.Helper()
-	value, err := l.RequestHover(ctx, path, 0, 0)
+	valueHover, err := l.RequestHover(ctx, path, 0, 0)
+	value := valueHover.Text
 	if err != nil {
 		t.Fatal(err)
 	}

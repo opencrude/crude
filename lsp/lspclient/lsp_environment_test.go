@@ -229,7 +229,8 @@ func TestAnalyzerEnvironmentActualFramedLaunchUsesConfiguredPathAndWithholdsUnkn
 	}
 	file := filepath.Join(root, "fixture.go")
 	openTestFile(t, integration, t.Context(), file, "go", "package main\n")
-	result, err := integration.RequestHover(t.Context(), file, 0, 0)
+	resultHover, err := integration.RequestHover(t.Context(), file, 0, 0)
+	result := resultHover.Text
 	if err != nil {
 		t.Fatal(err)
 	}

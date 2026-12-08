@@ -16,6 +16,8 @@ type LSPAssistanceCapabilities struct {
 	SignatureHelp       bool
 	SignatureTriggers   []string
 	SignatureRetriggers []string
+	// Hover is true when the server answers textDocument/hover.
+	Hover bool
 }
 
 // MatchesSynchronizedSource is an admission hint, not provider evidence. The

@@ -156,7 +156,8 @@ func TestLSPCompletionFramedExpandedPlan(t *testing.T) {
 	}
 	// Confirm the generic client advertises snippet support, not a language
 	// switch inferred from the deliberately unknown document language.
-	value, err := l.RequestHover(ctx, path, 0, 3)
+	valueHover, err := l.RequestHover(ctx, path, 0, 3)
+	value := valueHover.Text
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +227,8 @@ func completionTestIntegration(t *testing.T, mode, text string) (*LSPIntegration
 
 func completionTrace(t *testing.T, l *LSPIntegration, ctx context.Context, path string) []map[string]any {
 	t.Helper()
-	value, err := l.RequestHover(ctx, path, 0, 0)
+	valueHover, err := l.RequestHover(ctx, path, 0, 0)
+	value := valueHover.Text
 	if err != nil {
 		t.Fatal(err)
 	}

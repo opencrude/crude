@@ -346,9 +346,9 @@ func (c *semanticLSPClient) RequestNavigation(_ context.Context, path, kind stri
 	return insight.LSPNavigationResponse{Kind: kind, WireVersion: c.version,
 		JSON: fmt.Appendf(nil, `[{"uri":%q,"range":{"start":{"line":2,"character":3},"end":{"line":4,"character":5}}}]`, c.targetURI)}, nil
 }
-func (c *semanticLSPClient) RequestHover(_ context.Context, path string, line, col int) (string, error) {
+func (c *semanticLSPClient) RequestHover(_ context.Context, path string, line, col int) (insight.LSPHover, error) {
 	c.record(path, line, col, false)
-	return "hover **symbol**\nsecond line", nil
+	return insight.LSPHover{Text: "hover **symbol**\nsecond line", Markdown: true}, nil
 }
 func (c *semanticLSPClient) RequestSignatureHelp(_ context.Context, path string, line, col int, trigger insight.LSPSignatureContext) (insight.LSPSignatureHelp, error) {
 	c.record(path, line, col, false)
@@ -481,7 +481,7 @@ func FuzzCoreLSPRequests(f *testing.F) {
 				}
 				if action == 7 && out.Error == nil {
 					var result coreprotocol.LSPResult
-					if err := testDecode(out.Payload, &result); err != nil || result.Hover != "" {
+					if err := testDecode(out.Payload, &result); err != nil || result.Hover != (insight.LSPHover{}) {
 						t.Fatal("unopened query returned a result", err)
 					}
 				}
@@ -541,7 +541,7 @@ func FuzzCoreLSPRequests(f *testing.F) {
 			want := coreprotocol.LSPResult{Applied: true}
 			switch action {
 			case 2:
-				want.Hover = "hover **symbol**\nsecond line"
+				want.Hover = insight.LSPHover{Text: "hover **symbol**\nsecond line", Markdown: true}
 			case 3:
 				want.SignatureHelp = insight.LSPSignatureHelp{Signatures: []insight.LSPSignature{{Label: "call(value int)", ActiveParameter: 0, Parameters: []insight.LSPSignatureParameter{{Label: "value int"}}}}}
 				// The manager, not the language fake, qualifies this semantic result.

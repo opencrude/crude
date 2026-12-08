@@ -44,7 +44,8 @@ func TestLSPScopedConfigurationUsesActualServerRequests(t *testing.T) {
 	openTestFile(t, l, ctx, source, "go", "package fixture\n")
 	var trace []map[string]any
 	for range 3 {
-		text, err := l.RequestHover(ctx, source, 0, 0)
+		textHover, err := l.RequestHover(ctx, source, 0, 0)
+		text := textHover.Text
 		if err != nil {
 			t.Fatal(err)
 		}

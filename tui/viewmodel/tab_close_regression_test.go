@@ -83,8 +83,8 @@ func (noopLSPClient) RequestNavigation(context.Context, string, string, int, int
 func (noopLSPClient) RequestDocumentSymbols(context.Context, string) []insight.LSPSymbol {
 	return nil
 }
-func (noopLSPClient) RequestHover(context.Context, string, int, int) (string, error) {
-	return "", nil
+func (noopLSPClient) RequestHover(context.Context, string, int, int) (insight.LSPHover, error) {
+	return insight.LSPHover{}, nil
 }
 func (noopLSPClient) RequestSignatureHelp(context.Context, string, int, int, insight.LSPSignatureContext) (insight.LSPSignatureHelp, error) {
 	return insight.LSPSignatureHelp{}, nil

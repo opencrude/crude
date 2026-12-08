@@ -86,7 +86,7 @@ func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 		ui.SegmentedFieldState("ask-errand", "When a server has a problem", []ui.FormOption{
 			{ID: "on", Label: "Ask Errand"}, {ID: "off", Label: "Do nothing"},
 		}, errandChoice(lsp), "Errand looks for the cause and asks you before it changes anything."),
-		ui.BoolFieldState("hover", "Hover documentation", lsp.Hover, "Show symbol documentation under the cursor."),
+		ui.BoolFieldState("hover", "Documentation on hover", lsp.Hover, "Show a symbol's documentation when the pointer rests on it."),
 		ui.BoolFieldState("goto-definition", "Go to definition", lsp.Definition, "Jump to where a symbol is defined."),
 		ui.BoolFieldState("find-references", "Find references", lsp.References, "List every reference to the symbol."),
 		ui.BoolFieldState("outline", "Document outline", lsp.Outline, "Build the symbol outline for the open file."),

@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"crude/tui/ui"
+	"crude/types/insight"
 	"crude/workspace/document"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // This regression enters through the real editor key router. Its canonical
@@ -283,9 +285,9 @@ func TestSignatureAndSymbolReadersAnchorAtMountedUnicodeCaret(t *testing.T) {
 			if kind == "signature" {
 				runAppCommand(t, app, app.requestSignatureHelpCmd())
 			} else {
-				line, col := ed.LSPCursorPosition()
-				app.handleLSPHoverResult(lspHoverResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(),
-					path: ed.FilePath(), text: "Literal symbol documentation.", line: line, col: col})
+				service.hover = insight.LSPHover{Text: "Literal symbol documentation."}
+				_, cmd := app.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModAlt})
+				runAppCommand(t, app, cmd)
 				id = "lsp-hover"
 			}
 			fw := app.overlayHost.Window(id)
@@ -326,9 +328,9 @@ func TestSignatureFullReaderShrinksInsteadOfCoveringItsCaretOnShortGrid(t *testi
 			if kind == "signature" {
 				runAppCommand(t, app, app.requestSignatureHelpCmd())
 			} else {
-				line, col := ed.LSPCursorPosition()
-				app.handleLSPHoverResult(lspHoverResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(),
-					path: ed.FilePath(), text: strings.Repeat("Readable symbol documentation.\n", 20), line: line, col: col})
+				service.hover = insight.LSPHover{Text: strings.Repeat("Readable symbol documentation.\n", 20)}
+				_, cmd := app.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModAlt})
+				runAppCommand(t, app, cmd)
 				id = "lsp-hover"
 			}
 			fw := app.overlayHost.Window(id)

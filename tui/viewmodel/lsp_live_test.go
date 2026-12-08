@@ -175,7 +175,7 @@ func liveLSPSemantics(t *testing.T, ctx context.Context, m *langserver.Manager, 
 	t.Helper()
 	liveLSPWait(t, ctx, m, "semantic hover", func() bool {
 		hover, err := m.RequestHover(ctx, path, line, col)
-		return err == nil && strings.Contains(hover, "answer")
+		return err == nil && strings.Contains(hover.Text, "answer")
 	})
 	defs, err := m.RequestNavigation(ctx, path, insight.LSPNavigationDefinition, line, col, false)
 	if err != nil || defs.Answer != insight.LSPNavigationTargets || len(defs.Targets) == 0 ||
@@ -310,7 +310,7 @@ func TestLiveLSPRepository(t *testing.T) {
 	liveLSPWait(t, ctx, m, "repository initialize", m.ServerReady)
 	liveLSPWait(t, ctx, m, "repository main hover", func() bool {
 		hover, err := m.RequestHover(ctx, path, line, col)
-		return err == nil && strings.Contains(hover, "main")
+		return err == nil && strings.Contains(hover.Text, "main")
 	})
 	liveLSPOpenOnly(t, observer, path)
 	t.Logf("read-only repository errors summary: %+v; opened file diagnostics: %+v", m.ProjectInsights(), diagnosticList(m, path))

@@ -70,7 +70,13 @@ func TestProtocolServerHelper(t *testing.T) {
 		if json.Unmarshal(data, &original) != nil {
 			os.Exit(2)
 		}
-		trace = append(trace, msg)
+		// The trace travels back as a hover answer, which the client bounds.
+		// A message larger than any fixture inspects keeps only its method.
+		if len(data) > 64<<10 {
+			trace = append(trace, map[string]any{"method": msg["method"], "bytes": len(data)})
+		} else {
+			trace = append(trace, msg)
+		}
 		method, _ := msg["method"].(string)
 		switch method {
 		case "initialize":
@@ -471,7 +477,8 @@ func TestLSPProtocolConfigurationAndDuplicateOpen(t *testing.T) {
 	// Two barriers allow the server-initiated configuration response to arrive
 	// even when it races the first outgoing hover request.
 	for range 2 {
-		value, err := l.RequestHover(ctx, path, 0, 3)
+		valueHover, err := l.RequestHover(ctx, path, 0, 3)
+		value := valueHover.Text
 		if err != nil {
 			t.Fatal(err)
 		}
