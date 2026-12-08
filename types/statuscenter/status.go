@@ -348,3 +348,14 @@ type LSPServerHealth struct {
 	// running instance sent outside a command; empty when it sent none.
 	ErrorMessage string
 }
+
+// RunningLSPCount counts ready language servers, not pending starts or stops.
+func RunningLSPCount(servers []LSPServerHealth) int {
+	count := 0
+	for _, server := range servers {
+		if server.Connected && server.Error == "" {
+			count++
+		}
+	}
+	return count
+}

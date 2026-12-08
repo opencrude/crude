@@ -398,7 +398,7 @@ func (m *Manager) RetainedResultHealth() []statuscenter.LSPServerHealth {
 		return nil
 	}
 	var out []statuscenter.LSPServerHealth
-	for id, count := range m.facts().ContextSummaries() {
+	for id, count := range m.projectContextSummariesLocked() {
 		if _, running := m.states[id]; running || count.Provider == "" {
 			continue
 		}
@@ -419,10 +419,7 @@ func (m *Manager) ServerHealthSnapshots() []statuscenter.LSPServerHealth {
 	}
 	m.mu.Lock()
 	out := make([]statuscenter.LSPServerHealth, 0, len(m.states))
-	var counts map[string]facts.ContextSummary
-	if m.facts() != nil {
-		counts = m.facts().ContextSummaries()
-	}
+	counts := m.projectContextSummariesLocked()
 	now := time.Now()
 	for id, state := range m.states {
 		health := statuscenter.LSPServerHealth{
@@ -486,6 +483,15 @@ func (m *Manager) ServerHealthSnapshots() []statuscenter.LSPServerHealth {
 		return out[i].RootURI < out[j].RootURI
 	})
 	return out
+}
+
+// projectContextSummariesLocked excludes editor-only results from server health
+// and the setup issues derived from it.
+func (m *Manager) projectContextSummariesLocked() map[string]facts.ContextSummary {
+	if store := m.facts(); store != nil {
+		return store.ContextSummaries(func(path string) bool { return !outsideWorkspace(m.workspaceRoot, path) })
+	}
+	return nil
 }
 
 func lspStatusLabel(status insight.LSPStatus) string {

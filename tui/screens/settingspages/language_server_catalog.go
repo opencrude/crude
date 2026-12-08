@@ -306,7 +306,7 @@ func (c *lspCatalog) refreshRows() {
 			continue
 		}
 		owner := c.installedBy(tool)
-		if live := runtimeState(tool.instances(m.lspHealth)); live != "" {
+		if live := runtimeLabel(tool.instances(m.lspHealth)); live != "" {
 			project = live
 		}
 		c.rows[tool.id] = tool
