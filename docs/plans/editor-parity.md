@@ -1,6 +1,7 @@
 # Complete Editor Experience
 
-> Status: ACTIVE IMPLEMENTATION. One target experience, not a phased release plan.
+> Status: ACTIVE IMPLEMENTATION. One target experience, not a phased release plan,
+> except the v0.9.15 section, which is a release requirement.
 > The defect fixes listed below are implemented; the remaining contracts are
 > work to do. A checked-in plan is not evidence that a feature exists.
 
@@ -27,6 +28,51 @@ Language syntax, template bodies, context rules and server knowledge belong in
 catalog/query data. Go implements generic consumers. Never branch on a language
 name to make one fixture pass. Never run native parsing, disk I/O, subprocesses
 or network requests in Update or Paint.
+
+## Next release (v0.9.15): symbol documentation on hover
+
+**Required for v0.9.15.** Do not release v0.9.15 without it.
+
+Today the language server's symbol documentation opens only with **Alt+K** at
+the caret. Pointer hover shows a card only over a problem. Resting the pointer on
+a function, type or variable shows nothing, so the user loses the signature and
+documentation that VS Code and JetBrains show there.
+
+**Owners:** the existing pointer path (`tui/editor/editor.go` `refreshMouseHover`,
+`tui/viewmodel/editor_pointer.go`), `requestLSPHoverCmd` and
+`handleLSPHoverResult` in `tui/viewmodel/lsp_intelligence.go`, the
+`OverlaySymbolHover` popover and the shared editor-help reader. Do not add a
+second reader, placement owner or request path.
+
+- Resting the pointer on source text for 300 ms asks the file's server for hover
+  (`textDocument/hover`). These are VS Code's verified defaults
+  (`editor.hover.delay` 300, `sticky` true, `hidingDelay` 300 in
+  [editorOptions.ts](https://github.com/microsoft/vscode/blob/main/src/vs/editor/common/config/editorOptions.ts)).
+  Pointer motion alone sends no request.
+- One passive card shows the problems at that point first, then the symbol's
+  signature and documentation, as VS Code's marker and Markdown hover
+  participants do. It uses the same reader, sizing and placement as the
+  diagnostic card and Alt+K. Server Markdown is rendered with the shared
+  Markdown renderer in both cards; Alt+K shows it as plain text today.
+- The card stays while the pointer is inside the server's returned range or on the
+  card itself, and closes 300 ms after the pointer leaves both. Wheel scrolls it
+  without taking focus. A click focuses it for keyboard reading. Escape closes it.
+- No card for a server without hover support or for an empty answer. Passive
+  hover never shows "No information".
+- Every request carries the owner, source revision and pointer generation. Typing,
+  scrolling, a source change, a tab or workspace switch, or another pointer
+  target cancels it, and a stale reply is dropped. No request while the user is
+  typing.
+- The Editor settings page gets **Show documentation on hover** (on by default).
+  Alt+K keeps the focused reader at the caret.
+- Open decision for the user: whether a resting keyboard caret also opens the card.
+
+**Acceptance:** installed gopls and pyright through the real pointer path at
+160×40 and 80×24 with `scripts/tuishot.sh`: a function, a type, a symbol with a
+problem, a symbol without documentation, a wrapped or folded line, inlay hints,
+horizontal scroll, a dirty buffer, two shells, a server restart and a slow
+server whose reply arrives after the pointer moved. Pointer motion must not
+raise presented-frame latency in the bench gate.
 
 ## What this repair actually changes
 
