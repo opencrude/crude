@@ -66,7 +66,7 @@ func TestLiveDiagnosticsCoreHelper(t *testing.T) {
 			t.Fatal("explicitly configured diagnostic account unavailable")
 		}
 		main.Model, main.ThinkingEffort, main.Policy = liveDiagnosticsModel, "low", "read-only"
-		main.AllowedTools = []string{"crude_commands", "crude_control", "read_file", "reply"}
+		main.AllowedTools = []string{"crude_commands", "crude_control", "read_file"}
 		main.DeniedTools = nil
 		profile := cfg.Agents.Profiles[cfg.Agents.ActiveProfile]
 		off := false

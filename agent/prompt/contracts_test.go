@@ -55,10 +55,14 @@ func TestEngineeringContractInEveryExecutionMode(t *testing.T) {
 		})
 	}
 	for _, mode := range []string{"solo", "orchestrator"} {
-		for _, want := range []string{"<activity_communication>", "brief, truthful one-line progress update", "automatically groups routine settled tool calls", "End with a normal response"} {
+		for _, want := range []string{"<activity_communication>", "brief, truthful progress update", "in the same response as the tool calls", "automatically groups routine settled tool calls", "A response without tool calls ends your turn", "Never send progress text alone"} {
 			if !strings.Contains(prompts[mode], want) {
 				t.Errorf("%s prompt missing activity guidance %q", mode, want)
 			}
+		}
+		// Progress is text beside tool calls; no tool exists only to talk.
+		if strings.Contains(prompts[mode], "Use reply") || strings.Contains(prompts[mode], "reply does not finish") {
+			t.Errorf("%s prompt still steers progress into a reply tool", mode)
 		}
 	}
 	for _, category := range []string{"researcher", "crafter", "errand"} {

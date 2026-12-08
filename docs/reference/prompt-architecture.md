@@ -23,6 +23,13 @@ result and uses short paragraphs or a few bullets, with more detail when needed
 for a decision, risk or requested explanation. These rules refine the existing
 contracts rather than adding repeated checklists or provider-specific overlays.
 
+Progress updates are ordinary assistant text in the same response as the tool
+calls that start the work, as with Codex preambles and Claude Code text beside
+tool use. No tool exists only to talk to the user: a separate progress tool made
+agents send an update and then end the turn with a second, near-identical
+message, which cost a model request each time. A response without tool calls
+ends the turn (`ActivityCommunication`).
+
 | Owner | Responsibility |
 |---|---|
 | `agent/prompt/build.go`, `contracts.go` | Root/child policy, role contracts, runtime-capability awareness, bounded command-output/temp policy, escaped profile and identity overlays |
@@ -504,7 +511,7 @@ which take a full snapshot and no version. The owning agent is the only writer o
 its plan, so neither tool interface accepts a revision: the handler applies the
 update to the current revision and the store still fences the write, so a racing
 update returns `plan_changed` with the current plan instead of being lost. Turn
-context, drift and reconcile notices show the plan without a revision number. A
+context and drift notices show the plan without a revision number. A
 model that lost the revision across compaction used to receive a conflict and
 had to call `get_plan` before it could continue. Creating a second plan while one
 is open fails with the open plan's ID and the two ways forward (update it, with
@@ -523,11 +530,11 @@ While an active plan has open steps and stands still, the session counts model
 steps since its last revision. Past a threshold (at least 8 steps, raised to
 twice the plan's own observed pace per completed step), the next request carries
 a context-only `RuntimePlanDrift` notice naming the open steps; an unheeded
-notice doubles the threshold, and any plan revision resets it. Before a run
-would finish with tool work done and open steps still on the plan, the agent's
-`BeforeFinish` hook asks once per run (`RuntimePlanReconcile`) to update or close
-the plan honestly. Neither notice infers progress or edits the plan; both live
-in `agent/prompt/runtime.go`.
+notice doubles the threshold, and any plan revision resets it. The notice
+rides a request the run makes anyway. A final answer ends the run: no runtime
+notice asks for one more step after it, because the model then repeats its
+answer. The notice never infers progress or edits the plan; it lives in
+`agent/prompt/runtime.go`.
 
 Capability discovery is proactive, but applicable project guidance takes
 precedence: a workflow, script or tool that guidance names for a job (for

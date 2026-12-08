@@ -28,7 +28,7 @@ func runCommand(t *testing.T, a *Agent, cmd, answer string) (asked, ran bool, ta
 		case "permission_resolved":
 			tag, _ = evt.Data.(map[string]any)["decision"].(string)
 		}
-	}, responses, new(string))
+	}, responses)
 	return asked, ran, tag
 }
 
@@ -129,7 +129,7 @@ func TestPromptCarriesTheAutoReviewNote(t *testing.T) {
 			note = evt.Data.(map[string]string)["auto_review"]
 			responses <- conversation.BlockResponse{RequestID: call.InternalID, Outcome: conversation.BlockAnswered, Value: "deny"}
 		}
-	}, responses, new(string))
+	}, responses)
 	if note != "Auto Review was not sure: it deletes files." {
 		t.Fatalf("prompt note = %q", note)
 	}
@@ -170,7 +170,7 @@ func TestWaitingRequestIsReviewedWhenThePolicyChanges(t *testing.T) {
 				case "permission_resolved":
 					tag, _ = evt.Data.(map[string]any)["decision"].(string)
 				}
-			}, make(chan conversation.BlockResponse, 1), new(string))
+			}, make(chan conversation.BlockResponse, 1))
 			if ran != tc.ran || !completed || tag != tc.tag {
 				t.Fatalf("ran=%v completed=%v tag=%q, want ran=%v tag=%q", ran, completed, tag, tc.ran, tc.tag)
 			}
@@ -203,7 +203,7 @@ func TestHumanAnswerWinsOverAReviewAfterAPolicyChange(t *testing.T) {
 			reviewOn = true
 			close(changed)
 		}
-	}, responses, new(string))
+	}, responses)
 	if ran {
 		t.Fatal("the reviewer overrode the user's Deny")
 	}

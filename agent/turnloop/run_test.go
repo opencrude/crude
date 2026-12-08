@@ -940,7 +940,6 @@ func TestFailedWriteReportDoesNotMarkReportComplete(t *testing.T) {
 		},
 		func(AgentEvent) {},
 		nil,
-		new(string),
 	)
 	if !result.toolError {
 		t.Fatalf("tool result was not marked as an error: %+v", result)
@@ -1004,7 +1003,6 @@ func TestDefaultToolDefinitionsValidateRequiredParameters(t *testing.T) {
 		},
 		func(AgentEvent) {},
 		nil,
-		new(string),
 	)
 	if executed.Load() {
 		t.Fatal("tool executed without its required path")
@@ -1025,7 +1023,7 @@ func TestIdenticalEditIsRejectedBeforeDispatcher(t *testing.T) {
 		ID: "no-op", InternalID: "no-op-message", Function: provider.FunctionCall{
 			Name: "edit_file", Arguments: `{"path":"x.go","old_string":"unchanged","new_string":"unchanged"}`,
 		},
-	}, func(AgentEvent) {}, nil, new(string))
+	}, func(AgentEvent) {}, nil)
 	if executed.Load() || !result.toolError || !strings.Contains(result.result.Content, "old_string and new_string are exactly the same") {
 		t.Fatalf("identical edit reached dispatcher or was reported as success: %+v", result)
 	}
@@ -1041,7 +1039,7 @@ func TestFilteredToolListIsEnforcedAtExecution(t *testing.T) {
 	}
 	result := agent.executeOneToolCall(context.Background(), provider.ToolCall{
 		ID: "call_denied", InternalID: "_denied", Function: provider.FunctionCall{Name: "write_file", Arguments: `{"path":"x","content":"x"}`},
-	}, func(AgentEvent) {}, nil, new(string))
+	}, func(AgentEvent) {}, nil)
 	if executed.Load() {
 		t.Fatal("unadvertised tool executed despite the runtime allowlist")
 	}
@@ -1068,7 +1066,7 @@ func TestCancellationDoesNotStartQueuedBlockingMutation(t *testing.T) {
 	results := agent.executeToolCalls(ctx, []provider.ToolCall{
 		{ID: "command", Function: provider.FunctionCall{Name: "execute_command", Arguments: `{"command":"wait"}`}},
 		{ID: "write", Function: provider.FunctionCall{Name: "write_file", Arguments: `{"path":"x","content":"x"}`}},
-	}, func(AgentEvent) {}, nil, new(string), 1)
+	}, func(AgentEvent) {}, nil, 1)
 	<-started
 	cancel()
 	<-results
@@ -1085,32 +1083,6 @@ func hasEvent(events []AgentEvent, typ string) bool {
 		}
 	}
 	return false
-}
-
-// BeforeFinish buys exactly one more step per run, so an owner's end-of-turn
-// reconciliation can never loop.
-func TestBeforeFinishAddsOneStepPerRun(t *testing.T) {
-	server := providersim.New(t)
-	server.Script(providersim.Text("final answer"), providersim.Text("final answer"))
-	p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
-	p.Model = "test-model"
-	a := newTestAgent(t, p, p.Model)
-	calls := 0
-	a.BeforeFinish = func() []provider.ChatMessage {
-		calls++
-		return []provider.ChatMessage{provider.NewTextMessage("user", "<runtime_plan_reminder>reconcile</runtime_plan_reminder>")}
-	}
-	messages := a.Run(context.Background(), nil, "system", func(AgentEvent) {}, nil, "", nil)
-	if got := len(server.Requests()); got != 2 || calls != 1 {
-		t.Fatalf("requests=%d BeforeFinish calls=%d; want 2 and 1", got, calls)
-	}
-	found := false
-	for _, message := range messages {
-		found = found || strings.Contains(message.ContentString(), "runtime_plan_reminder")
-	}
-	if !found {
-		t.Fatal("the BeforeFinish notice did not reach the model context")
-	}
 }
 
 func TestTerminalSteeringSealDrainsLastAcceptedInputBeforeDone(t *testing.T) {

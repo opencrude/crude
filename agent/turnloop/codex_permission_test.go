@@ -37,7 +37,7 @@ func TestPatchPermissionDenialAndAlways(t *testing.T) {
 				if event.Type == "confirmation_always" {
 					granted = event.Data.(map[string]string)["patch_input"] == input
 				}
-			}, ch, new(string))
+			}, ch)
 			if decision == "deny" && (!result.toolError || calls != 0) {
 				t.Fatal("denied patch executed")
 			}

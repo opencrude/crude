@@ -38,7 +38,7 @@ func TestTranscriptReopenNativeVisualAcceptance(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	var requests atomic.Int32
-	server := transcriptProvider(t, true, &requests)
+	server := transcriptProvider(t, &requests)
 	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
 	shell := newRemoteJourneyShell(t, runtime, root)
 	var id string

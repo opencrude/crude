@@ -343,7 +343,7 @@ func isAnsweredQuestion(msg conversation.ChatMessage) bool {
 }
 
 func toolSupportsDisclosure(toolName string) bool {
-	return toolName != "" && toolName != "reply"
+	return toolName != ""
 }
 
 func proseFailure(message conversation.ChatMessage) bool {

@@ -150,9 +150,6 @@ type Agent struct {
 	// PrepareStep snapshots live tools and runtime notices between requests,
 	// never while a parallel tool batch is using the previous snapshot.
 	PrepareStep func() ([]tools.ToolDef, []provider.ChatMessage)
-	// BeforeFinish runs once per run when the model gives a final answer.
-	// Returned notices are appended and the run takes one more step.
-	BeforeFinish func() []provider.ChatMessage
 	// LiveSettings, when set, reads the owner's current passive settings
 	// before each step. They change no cached request prefix, so a change made
 	// while a run works applies at its next step without a cache miss.

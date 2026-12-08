@@ -39,7 +39,7 @@ func TestLiveAgentInspectionIsPassiveAndSelfExplanatory(t *testing.T) {
 		main.Model = model
 	}
 	main.ThinkingEffort, main.Policy = "low", "default"
-	main.AllowedTools = []string{"agent_list", "agent_inspect", "artifact_read", "board_read", "search_history", "read_file", "grep_files", "execute_command", "crude_commands", "crude_control", "reply"}
+	main.AllowedTools = []string{"agent_list", "agent_inspect", "artifact_read", "board_read", "search_history", "read_file", "grep_files", "execute_command", "crude_commands", "crude_control"}
 	main.DeniedTools = nil
 	profile.Categories[session.CategoryDefault] = main
 	cfg.Agents.Profiles[cfg.Agents.ActiveProfile] = profile
