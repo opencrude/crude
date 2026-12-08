@@ -321,42 +321,19 @@ native Windows registry, shortcut, executable-lock or ConPTY acceptance.
 
 ## Code signing
 
-Crude releases are not signed yet. Smart App Control allows a program only
-when it is signed with a certificate from a provider in the Microsoft Trusted
-Root Program, so on a computer with Smart App Control on, Windows refuses to
-start `crude.exe` and the installer says so. SmartScreen also warns about an
-unsigned download.
+Crude releases are not signed. Smart App Control allows a program only when it
+is signed with a certificate from a provider in the Microsoft Trusted Root
+Program, so on a computer with Smart App Control on, Windows refuses to start
+`crude.exe` and the installer says so. SmartScreen also warns about an unsigned
+download.
 
-The free path for an open-source project is
-[SignPath Foundation](https://signpath.org). It issues the certificate in its
-own name, keeps the key in its HSM and signs through SignPath.io from the
-release workflow. Paid alternatives are Microsoft Artifact Signing and
-certificates bought from a CA. The [conditions](https://signpath.org/terms)
-that apply to Crude:
-
-- An OSI licence without commercial dual licensing: Crude is Apache-2.0.
-- The project is released and maintained, and its download page describes it.
-- Only binaries built from this repository are signed. Included upstream
-  files, such as the Git shell, stay unsigned.
-- Every team member uses MFA on GitHub and SignPath. The team names authors,
-  reviewers and approvers, and an approver approves each signing request by
-  hand.
-- A "Code signing policy" on the home page and every release page, with
-  "Free code signing provided by SignPath.io, certificate by SignPath
-  Foundation", the team roles and a privacy statement. The README holds the
-  Privacy section; the website footer and the release notes that
-  `release.yml` writes link to it. The Code signing policy and Uninstall
-  sections and their links are added only after SignPath Foundation approves
-  Crude.
-- Product name and version metadata are set on every signed file.
-- Uninstall instructions exist for everything the installers add.
-
-Steps, in order: the owner applies at <https://signpath.org/apply>. After
-approval, the Windows job in `release.yml` uploads the unsigned build, submits
-it with SignPath's GitHub action, waits for the approval and repackages the
-signed files. Checksums are computed after signing, so the installer and the
-updater verify the signed bytes. `install.ps1` is signed in the same request,
-so a computer that allows only signed scripts can run it as a file.
+SignPath Foundation, the free signing path for open-source projects, declined
+Crude because the project did not yet have enough public history. The website,
+the README and the release notes therefore have no code signing policy. Do not
+add one until a signing provider has approved Crude. Paid alternatives are
+Microsoft Artifact Signing and certificates bought from a CA. When signing is
+added, checksums must be computed after signing, so the installer and the
+updater verify the signed bytes.
 
 ## Release modes
 
