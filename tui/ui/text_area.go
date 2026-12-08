@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -92,8 +91,27 @@ type TextArea struct {
 	// clipboard. Hosts may inject their own write path; tests inject a
 	// recorder so copy payloads are asserted without touching the clipboard.
 	clipboardCopy func(string) tea.Cmd
-	runeColors    map[int]SemanticColor
+	styles        []TextStyleRun
 	colorRevision uint64
+}
+
+// TextStyle is the ink of read-only text: a theme role or an explicit colour,
+// an optional background and text attributes. Roles follow theme switches.
+type TextStyle struct {
+	Role   SemanticColor
+	FG     cell.Color
+	FGSet  bool
+	BgRole SemanticColor
+	BgSet  bool
+	BG     cell.Color
+	BGSet  bool
+	Attr   cell.Attrs
+}
+
+// TextStyleRun styles the flat rune range [Start, End).
+type TextStyleRun struct {
+	Start, End int
+	Style      TextStyle
 }
 
 // NewTextArea creates a multi-line text area. multiLine controls Enter
@@ -198,8 +216,27 @@ func (t *TextArea) Value() string { return t.edit.Value() }
 // selection and copy still use the original text. Any content edit retires the
 // colors; a theme change resolves the semantic roles again at paint time.
 func (t *TextArea) SetRuneColors(colors map[int]SemanticColor) {
-	t.runeColors = maps.Clone(colors)
+	runs := make([]TextStyleRun, 0, len(colors))
+	for offset, role := range colors {
+		runs = append(runs, TextStyleRun{Start: offset, End: offset + 1, Style: TextStyle{Role: role}})
+	}
+	t.SetTextStyles(runs)
+}
+
+// SetTextStyles styles graphemes by the run that holds their starting flat
+// rune offset, with the same lifetime as SetRuneColors. Runs must not overlap.
+func (t *TextArea) SetTextStyles(runs []TextStyleRun) {
+	t.styles = slices.Clone(runs)
+	slices.SortFunc(t.styles, func(a, b TextStyleRun) int { return a.Start - b.Start })
 	t.colorRevision = t.edit.contentRevision
+}
+
+func (t *TextArea) styleAt(offset int) (TextStyle, bool) {
+	i := sort.Search(len(t.styles), func(i int) bool { return t.styles[i].End > offset })
+	if i < len(t.styles) && t.styles[i].Start <= offset {
+		return t.styles[i].Style, true
+	}
+	return TextStyle{}, false
 }
 
 // TextAreaState fences asynchronous editor acknowledgements without copying
@@ -630,9 +667,19 @@ func (t *TextArea) paintSegment(buf *surface.CellBuffer, x, y, width int, line [
 		inSel := selStart >= 0 && selStart != selEnd &&
 			flatPos < selEnd && flatPos+clusterLen > selStart
 		cellFG, cellBG := fg, bg
+		attr := cell.Attrs(0)
 		if t.tokens != nil && t.colorRevision == t.edit.contentRevision {
-			if role, ok := t.runeColors[flatPos]; ok {
-				cellFG = t.tokens.Color(role)
+			if style, ok := t.styleAt(flatPos); ok {
+				cellFG = t.tokens.Color(style.Role)
+				if style.FGSet {
+					cellFG = style.FG
+				}
+				if style.BGSet {
+					cellBG = style.BG
+				} else if style.BgSet {
+					cellBG = t.tokens.Color(style.BgRole)
+				}
+				attr = style.Attr
 			}
 		}
 		if inSel {
@@ -641,7 +688,6 @@ func (t *TextArea) paintSegment(buf *surface.CellBuffer, x, y, width int, line [
 				cellFG, cellBG = t.tokens.TextSelectionColors(cellFG)
 			}
 		}
-		attr := cell.Attrs(0)
 		if cursorVisible && focused && isCursorSeg && cursorPos >= flatPos && cursorPos < flatPos+clusterLen {
 			cellFG = cursorFG
 			attr |= cell.AttrReverse

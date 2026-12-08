@@ -31,6 +31,9 @@ type editorPopoverAnchor struct {
 	selection            codeActionSelection
 	generation, revision uint64
 	width, height        int
+	// point is the source position the popover belongs to: the caret, or
+	// the symbol under a resting pointer.
+	point editor.Position
 }
 
 func (m *App) editorPopoverAnchor(ed *editor.Editor, width, height int) *editorPopoverAnchor {
@@ -42,7 +45,8 @@ func (m *App) editorPopoverAnchor(ed *editor.Editor, width, height int) *editorP
 		return nil
 	}
 	return &editorPopoverAnchor{editor: ed, source: source, selection: currentCodeActionSelection(ed),
-		generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), width: width, height: height}
+		generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), width: width, height: height,
+		point: editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}}
 }
 
 func (a *editorPopoverAnchor) current(m *App) bool {
@@ -60,7 +64,7 @@ func (m *App) positionSourcePopover(id ui.OverlayID, a *editorPopoverAnchor) boo
 	size := root.Measure(ui.LayoutContext{}, ui.Constraints{
 		MaxW: min(a.width, max(1, m.width-4)), MaxH: min(a.height, max(1, m.height-4)),
 	})
-	bounds, visible := m.editorPositionHelpBounds(a.editor, editor.Position{Line: a.selection.line, Col: a.selection.col}, size.W, size.H)
+	bounds, visible := m.editorPositionHelpBounds(a.editor, a.point, size.W, size.H)
 	if !visible {
 		m.overlayHost.Close(id)
 		return false

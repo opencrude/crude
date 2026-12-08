@@ -253,6 +253,9 @@ type Editor struct {
 	// Stable source interval with exactly the same diagnostic set.
 	hoverRangeStart, hoverRangeEnd int
 	hoverRangeValid                bool
+	// pointer is the source text under the pointer after its last motion.
+	pointer   PointerTarget
+	pointerOK bool
 
 	// search is the per-editor find/replace state. Owned by the
 	// Editor (not the tab wrapper) so the renderer can read it
@@ -1106,8 +1109,10 @@ func (e *Editor) HoverState() HoverState {
 	}
 }
 
-// refreshMouseHover updates hover diagnostics for a screen-positioned mouse.
+// refreshMouseHover records the source text under the pointer and updates
+// hover diagnostics for it.
 func (e *Editor) refreshMouseHover(screenX, screenY int) {
+	e.pointer, e.pointerOK = e.pointerTargetAt(screenX, screenY)
 	if e.inlineInsertionAt(screenX, screenY) {
 		e.ClearHover()
 		return

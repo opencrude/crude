@@ -16868,7 +16868,11 @@ func (z *LSPResult) MarshalMsg(b []byte) (o []byte, err error) {
 			}
 		}
 	}
-	o = msgp.AppendString(o, z.Hover)
+	o, err = z.Hover.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Hover")
+		return
+	}
 	o, err = z.SignatureHelp.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "SignatureHelp")
@@ -16930,7 +16934,7 @@ func (z *LSPResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			}
 		}
 	}
-	z.Hover, bts, err = msgp.ReadStringBytes(bts)
+	bts, err = z.Hover.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Hover")
 		return
@@ -16955,7 +16959,7 @@ func (z *LSPResult) Msgsize() (s int) {
 	for za0001 := range z.Symbols {
 		s += z.Symbols[za0001].Msgsize()
 	}
-	s += msgp.StringPrefixSize + len(z.Hover) + z.SignatureHelp.Msgsize() + z.Diagnostics.Msgsize()
+	s += z.Hover.Msgsize() + z.SignatureHelp.Msgsize() + z.Diagnostics.Msgsize()
 	return
 }
 

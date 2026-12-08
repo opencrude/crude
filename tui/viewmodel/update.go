@@ -139,6 +139,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncDiagnosticPopups()
 	m.syncProblemsEdit()
 	m.syncSourcePopovers()
+	m.syncSymbolHover()
 	command = tea.Batch(command, m.syncPointerTooltip(msg))
 	command = tea.Batch(command, m.drainAutomaticSignatureHelp())
 	m.syncCodeActions()
@@ -1291,6 +1292,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case lspHoverResultMsg:
 		m.handleLSPHoverResult(msg)
+	case symbolHoverDueMsg:
+		cmds = append(cmds, m.startSymbolHover(msg))
+	case symbolHoverHideMsg:
+		m.handleSymbolHoverHide(msg)
 	case signatureHelpResultMsg:
 		m.handleSignatureHelpResult(msg)
 	case semanticDueMsg:

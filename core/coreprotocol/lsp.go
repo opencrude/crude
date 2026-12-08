@@ -41,7 +41,7 @@ type LSPRequest struct {
 type LSPResult struct {
 	Applied       bool                     `json:"applied"`
 	Symbols       []insight.LSPSymbol      `json:"symbols,omitempty"`
-	Hover         string                   `json:"hover,omitempty"`
+	Hover         insight.LSPHover         `json:"hover"`
 	SignatureHelp insight.LSPSignatureHelp `json:"signature_help"`
 	// Diagnostics lists the files whose results changed after Since.
 	Diagnostics insight.DiagnosticChanges `json:"diagnostics"`

@@ -654,6 +654,7 @@ var wireTypes = []any{
 	new(p21.LSPFormattingSpan),
 	new(p21.LSPHighlight),
 	new(p21.LSPHighlights),
+	new(p21.LSPHover),
 	new(p21.LSPInlayHint),
 	new(p21.LSPInlayInspection),
 	new(p21.LSPInlayLabelPart),

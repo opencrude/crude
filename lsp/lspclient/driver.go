@@ -29,7 +29,7 @@ type Client interface {
 	NotifyWatchedFilesChanged(context.Context, []WatchedFile)
 	RequestNavigation(context.Context, string, string, int, int, bool) (insight.LSPNavigationResponse, error)
 	RequestDocumentSymbols(context.Context, string) []insight.LSPSymbol
-	RequestHover(context.Context, string, int, int) (string, error)
+	RequestHover(context.Context, string, int, int) (insight.LSPHover, error)
 	RequestSignatureHelp(context.Context, string, int, int, insight.LSPSignatureContext) (insight.LSPSignatureHelp, error)
 	RequestRename(context.Context, string, int, int, string) (insight.LSPRenameEdit, error)
 	RequestCodeActions(context.Context, string, int, int, int, int) (insight.LSPCodeActionResponse, error)
