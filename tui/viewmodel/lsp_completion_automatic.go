@@ -49,7 +49,8 @@ func (m *App) onEditorTyping(ed *editor.Editor, key tea.KeyPressMsg) {
 	}
 	service := m.ws.LSPMgr()
 	caps := service.AssistanceCapabilities(ed.FilePath())
-	if caps.SignatureHelp && (slices.Contains(caps.SignatureTriggers, key.Text) || m.automaticSignatureActive(ed)) {
+	if caps.SignatureHelp && (slices.Contains(caps.SignatureTriggers, key.Text) || m.automaticSignatureActive(ed)) ||
+		signatureAwaitsFileServer(caps, key.Text) {
 		m.queueAutomaticSignatureHelp(ed, key.Text)
 	}
 	if !editorTypingKey(key) || editorRetainsCompletionKeys(ed) {

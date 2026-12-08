@@ -26,6 +26,17 @@ type signatureHelpIntent struct {
 	line, col            int
 	deadline             time.Time
 	trigger              insight.LSPSignatureContext
+	// character was typed before the file's server published its
+	// capabilities. The first server that arrives decides whether it is a
+	// trigger; nothing binds a guessed server or character before then.
+	character string
+}
+
+// signatureAwaitsFileServer reports typed text that arrives while the file's
+// server has not yet published its capabilities. The text is kept as intent
+// only; admission asks the server that arrives first.
+func signatureAwaitsFileServer(caps insight.LSPAssistanceCapabilities, character string) bool {
+	return character != "" && !caps.SignatureHelp && caps.Producer.InstanceID == ""
 }
 
 func (m *App) signatureEditorOwnsInput(ed *editor.Editor) bool {
@@ -139,7 +150,8 @@ func (m *App) queueAutomaticSignatureHelp(ed *editor.Editor, character string) {
 		trigger.TriggerKind, trigger.TriggerCharacter = insight.LSPSignatureTriggerCharacter, character
 	}
 	m.closeSignatureHelp()
-	if !caps.SignatureHelp {
+	awaiting := signatureAwaitsFileServer(caps, character)
+	if !caps.SignatureHelp && !awaiting {
 		return
 	}
 	source, _ := ed.CurrentInsightSource()
@@ -147,8 +159,12 @@ func (m *App) queueAutomaticSignatureHelp(ed *editor.Editor, character string) {
 		return
 	}
 	line, col := ed.LSPCursorPosition()
-	m.lsp.signatureIntent = &signatureHelpIntent{editor: ed, source: source, revision: ed.Revision(),
+	intent := &signatureHelpIntent{editor: ed, source: source, revision: ed.Revision(),
 		generation: m.workspaces.switchGen.Load(), trigger: trigger, line: line, col: col, deadline: time.Now().Add(5 * time.Second)}
+	if awaiting {
+		intent.trigger, intent.character = insight.LSPSignatureContext{TriggerKind: insight.LSPSignatureInvoked}, character
+	}
+	m.lsp.signatureIntent = intent
 }
 
 // Called only by Update, after document results/queued native input reconcile.
@@ -169,7 +185,20 @@ func (m *App) drainAutomaticSignatureHelp() tea.Cmd {
 		return nil
 	}
 	caps := m.ws.LSPMgr().AssistanceCapabilities(ed.FilePath())
-	if !caps.SignatureHelp || caps.Producer != intent.trigger.Producer {
+	trigger := intent.trigger
+	if intent.character != "" {
+		// Typed while the file's server started. Wait for its capabilities,
+		// then ask only for a character that server advertises.
+		if caps.Producer.InstanceID == "" {
+			return nil
+		}
+		if !caps.SignatureHelp || !slices.Contains(caps.SignatureTriggers, intent.character) {
+			m.lsp.signatureIntent = nil
+			return nil
+		}
+		trigger.Producer = caps.Producer
+		trigger.TriggerKind, trigger.TriggerCharacter = insight.LSPSignatureTriggerCharacter, intent.character
+	} else if !caps.SignatureHelp || caps.Producer != intent.trigger.Producer {
 		m.lsp.signatureIntent = nil
 		return nil
 	}
@@ -184,7 +213,7 @@ func (m *App) drainAutomaticSignatureHelp() tea.Cmd {
 		return nil
 	}
 	m.lsp.signatureIntent = nil
-	return m.requestSignatureHelp(true, intent.trigger)
+	return m.requestSignatureHelp(true, trigger)
 }
 
 func signatureHintText(help insight.LSPSignatureHelp) string {

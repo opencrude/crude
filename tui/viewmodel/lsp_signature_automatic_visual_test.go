@@ -464,7 +464,21 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 				state.automatic != automatic || state.source != source || state.editor != ed ||
 				state.path != m.path || state.revision != ed.Revision() || state.line != 2 || state.col != wantCol ||
 				!v.overlayHost.IsOpen(signatureHelpID) {
-				return fmt.Errorf("native delimiter/Alt+I has no exact-source installed reader")
+				caps := v.ws.LSPMgr().AssistanceCapabilities(m.path)
+				contextOwner, contextGeneration := v.ws.LSPMgr().ContextCursor(m.path)
+				detail := "no request state"
+				if state != nil {
+					detail = fmt.Sprintf("shown=%t automatic=%t sameSource=%t caret=%d:%d revision=%d/%d open=%t",
+						state.shown, state.automatic, state.source == source, state.line, state.col, state.revision, ed.Revision(),
+						v.overlayHost.IsOpen(signatureHelpID))
+					if state.result != nil && state.result.err != nil {
+						detail += " error=" + state.result.err.Error()
+					}
+				}
+				return fmt.Errorf("native delimiter/Alt+I has no exact-source installed reader: %s; intent=%t "+
+					"fileSignatureHelp=%t triggers=%q producer=%q fileContext=%s/%d synchronized=%t",
+					detail, v.lsp.signatureIntent != nil, caps.SignatureHelp, caps.SignatureTriggers, caps.Producer.InstanceID,
+					contextOwner, contextGeneration, caps.MatchesSynchronizedSource(source, contextGeneration))
 			}
 			help = state.result.help
 			b := help.Boundary
