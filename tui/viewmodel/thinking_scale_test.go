@@ -138,7 +138,9 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 		app.paintShellFrame()
 		return time.Since(began)
 	}
-	if took := toggle(); took > 80*time.Millisecond {
+	// The normal suite enforces frame budgets; a race build checks only the
+	// pane, since its frame times are not the user's.
+	if took := toggle(); !raceDetector && took > 80*time.Millisecond {
 		t.Fatalf("expanding a 300 KB thought took %v in one frame", took)
 	}
 	var paneID string
@@ -173,14 +175,14 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 		app.paintShellFrame()
 		frames = append(frames, time.Since(began))
 		asyncIOStateFor(app).detachedCommands.Wait()
-		if time.Since(started) > maxFrames*interactiveFrameInterval {
+		if !raceDetector && time.Since(started) > maxFrames*interactiveFrameInterval {
 			t.Fatal("the pane did not finish within the interactive frame budget")
 		}
 	}
 	if app.subPaneProjections.AnyMaterializing() {
 		t.Fatal("the pane never finished rendering its thought")
 	}
-	if len(frames) > 0 {
+	if len(frames) > 0 && !raceDetector {
 		if worst := percentile(frames, 1); worst > 80*time.Millisecond {
 			t.Fatalf("rendering the open pane froze a frame for %v", worst)
 		}
@@ -277,7 +279,7 @@ func TestManyThinkingSessionsSwitchWithoutLeftoverPanes(t *testing.T) {
 	if len(seen) < sessions*100 {
 		t.Fatalf("only %d of %d thoughts opened panes", len(seen), sessions*120)
 	}
-	if worst := percentile(frames, 1); worst > 120*time.Millisecond {
+	if worst := percentile(frames, 1); !raceDetector && worst > 120*time.Millisecond {
 		t.Fatalf("switching between thinking sessions froze a frame for %v", worst)
 	}
 	t.Logf("%d panes over %d switches: p95 %v, max %v", len(seen), len(frames), percentile(frames, 0.95), percentile(frames, 1))
@@ -317,8 +319,9 @@ func TestBurstMarkdownThinkingRendersOnTheShellWorkLane(t *testing.T) {
 	}
 	close(blocked)
 	blocked = nil
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	// Each frame may hand the lane one more piece of the burst. Wait for that
+	// work to finish before the next frame, so the loop counts work, not time.
+	for frame := 0; frame < 2000; frame++ {
 		begin := time.Now()
 		app.paintShellFrame()
 		frameTimes = append(frameTimes, time.Since(begin))
@@ -342,7 +345,7 @@ func TestBurstMarkdownThinkingRendersOnTheShellWorkLane(t *testing.T) {
 			}
 			return
 		}
-		time.Sleep(time.Millisecond)
+		asyncIOStateFor(app).detachedCommands.Wait()
 	}
 	t.Fatal("background Markdown worker did not publish the tail")
 }
