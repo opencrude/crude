@@ -301,10 +301,18 @@ func agentHeaderUsageSegments(usage statuscenter.UsageSummary, target string) []
 	if usage.Output.Known {
 		segments = append(segments, shellheader.Segment{Text: "↓" + compactNumber(usage.Output.Value), Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 2})
 	}
-	// The header keeps only short figures. The latest cache result and the
-	// meaning of a cost mark are in the agent's details in Workspace Tabs.
 	if usage.Requests > 0 {
 		segments = append(segments, shellheader.Segment{Text: rendering.FormatUsageCost(usage.Cost), Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 1})
+	}
+	if usage.LatestCache.Present {
+		rate, tooltip := latestCacheRate(usage.LatestCache), "Last request cache"
+		if rate == "" {
+			rate, tooltip = "?", "Last request cache: Not reported"
+		}
+		segments = append(segments, shellheader.Segment{
+			Text: "Cache " + rate, Tooltip: tooltip, Role: ui.ColorMuted,
+			Action: "tabs", TargetID: target, Priority: 1,
+		})
 	}
 	return segments
 }
@@ -320,12 +328,12 @@ func contextForRoute(usage statuscenter.UsageSummary, identity conversation.Turn
 }
 
 // latestCacheRate is the share of the latest normal request's input that
-// the provider read from cache.
+// the provider read from cache. It returns an empty string if no rate is known.
 func latestCacheRate(cache statuscenter.RequestCacheUsage) string {
 	read, total := cache.Read, cache.InputTotal
 	if !read.Known || !total.Known || total.Value <= 0 ||
 		read.Confidence == statuscenter.ConfidencePartial || total.Confidence == statuscenter.ConfidencePartial {
-		return "Not reported"
+		return ""
 	}
 	rate := float64(read.Value) * 100 / float64(total.Value)
 	if read.Confidence == statuscenter.ConfidenceEstimated || total.Confidence == statuscenter.ConfidenceEstimated {
@@ -949,7 +957,7 @@ func (m *App) agentUsageSections(agentID string) []statusoverview.UsageSection {
 			{Label: "Cache write", Value: formatUsageValue(summary.CacheWrite), Role: ui.ColorMuted},
 		}
 		if scope == statuscenter.UsageThisAgent && summary.LatestCache.Present {
-			lines = append(lines, statusoverview.DetailLine{Label: "Last request cache", Value: latestCacheRate(summary.LatestCache), Role: ui.ColorMuted})
+			lines = append(lines, statusoverview.DetailLine{Label: "Last request cache", Value: firstNonempty(latestCacheRate(summary.LatestCache), "Not reported"), Role: ui.ColorMuted})
 		}
 		if summary.Reasoning.Known {
 			lines = append(lines, statusoverview.DetailLine{Label: "Reasoning", Value: formatReasoning(summary), Role: ui.ColorMuted})
