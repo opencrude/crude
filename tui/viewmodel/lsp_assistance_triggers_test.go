@@ -219,3 +219,67 @@ func TestAutomaticCompletionWaitsForInitializingFileCapabilities(t *testing.T) {
 		})
 	}
 }
+
+// A delimiter typed just after a file opens can arrive before its server
+// publishes capabilities. The typed character waits as intent; the server
+// that arrives decides whether it asks for parameter information.
+func TestAutomaticSignatureWaitsForInitializingFileCapabilities(t *testing.T) {
+	for _, test := range []struct {
+		name, key string
+		published insight.LSPAssistanceCapabilities
+		want      bool
+	}{
+		{"advertised", "(", insight.LSPAssistanceCapabilities{SignatureHelp: true, SignatureTriggers: []string{"(", ","}}, true},
+		{"not advertised", "#", insight.LSPAssistanceCapabilities{SignatureHelp: true, SignatureTriggers: []string{"(", ","}}, false},
+		{"unsupported", "(", insight.LSPAssistanceCapabilities{Completion: true}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app, service := signatureTestApp(t, 100)
+			ed := app.EditorState.Editor
+			initial := ed.DocumentSnapshot()
+			initial.Text, initial.Saved = []byte("join"), []byte("join")
+			if err := ed.InstallDocument(initial); err != nil {
+				t.Fatal(err)
+			}
+			ed.SetCursorPosition(0, 4)
+			app.paintShellFrame()
+			service.assistance = &insight.LSPAssistanceCapabilities{} // the file's server has not published yet
+			completionTestKey(t, app, tea.KeyPressMsg{Code: []rune(test.key)[0], Text: test.key})
+			if app.lsp.signatureIntent == nil || service.calls.Load() != 0 {
+				t.Fatal("typing while the file's server starts lost its pending parameter intent")
+			}
+			change, err := ed.CaptureDocumentEdits(document.Owner{ClientID: "automatic-signature-fixture", Epoch: 1}, "initializing-trigger", "")
+			if err != nil || len(change.Edits) == 0 {
+				t.Fatal(change, err)
+			}
+			if err := ed.AcceptDocumentReceipt(document.Receipt{DocumentID: change.DocumentID, RequestID: change.RequestID, Before: 1, Revision: 2, Accepted: true}); err != nil {
+				t.Fatal(err)
+			}
+			service.answer.Boundary.Source, _ = ed.CurrentInsightSource()
+			_, cmd := app.Update(struct{}{}) // an ordinary Update before capabilities arrive
+			runAppCommand(t, app, cmd)
+			if app.lsp.signatureIntent == nil || service.calls.Load() != 0 {
+				t.Fatal("source acknowledgement consumed the intent before the file's server arrived")
+			}
+			published := test.published
+			published.Producer = service.answer.Boundary.Producer
+			service.assistance = &published
+			_, cmd = app.Update(struct{}{})
+			runAppCommand(t, app, cmd)
+			if !test.want {
+				if service.calls.Load() != 0 || app.lsp.signatureIntent != nil || app.lsp.signature != nil {
+					t.Fatal("a character the server does not advertise was guessed into a request")
+				}
+				return
+			}
+			trigger := service.lastTrigger.Load()
+			if service.calls.Load() != 1 || trigger == nil || trigger.TriggerKind != insight.LSPSignatureTriggerCharacter ||
+				trigger.TriggerCharacter != test.key || trigger.Producer != published.Producer {
+				t.Fatalf("server arrival did not ask once for the typed trigger: calls=%d trigger=%+v", service.calls.Load(), trigger)
+			}
+			if !strings.Contains(signaturePaintedText(app), "join(first string,") || app.focusTarget() != FocusEditor || app.focusedPopup() != nil {
+				t.Fatal("parameter information for the pending delimiter was not shown beside the editor")
+			}
+		})
+	}
+}
