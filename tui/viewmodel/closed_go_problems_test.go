@@ -192,16 +192,18 @@ func closedGoProblems(t *testing.T) (remoteJourneyShell, string) {
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
 	runAppCommand(t, shell.app, shell.app.beginClientFileTreeLoad())
-	defer func() {
+	t.Cleanup(func() {
 		if t.Failed() {
 			batch, found := manager.FileDiagnostics(path)
 			t.Logf("Go fixture: core report=%v state=%s freshness=%s diagnostics=%v", found, batch.State, batch.Freshness, batch.Diagnostics)
+			shellBatch := shell.app.lsp.facts[path]
+			t.Logf("Go fixture: shell report=%v freshness=%s diagnostics=%v", shellBatch.ID != "", shellBatch.Freshness, shellBatch.Diagnostics)
 			t.Logf("Check: %+v; unchecked: %+v", manager.ProjectInsights().Analysis, manager.UncheckedFiles())
 			for _, server := range manager.ServerHealthSnapshots() {
 				t.Logf("Server %s: %s (%s) %v", server.Name, server.Status, server.Error, server.Evidence)
 			}
 		}
-	}()
+	})
 	remoteJourneyUntilWithin(t, []remoteJourneyShell{shell}, 35*time.Second, func() bool {
 		node := shell.app.Tree.Model.NodeByPath(path)
 		return !shell.app.panelShown(termdock.PanelProblems) && node != nil && node.DiagWarnings == 1 && goWarningOnProblemsButton(shell.app)
