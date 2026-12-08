@@ -204,11 +204,14 @@ navigation and exact discard decisions; × and Close close the whole window.
 
 ### Editor presentation
 
-The Editor page's Tab size, Word wrap, Line direction, Line numbers, Syntax
-colors, Show whitespace, Indent guides and Minimap preferences reach existing,
-linked and newly opened documents. A saved choice is
+The Editor page's Tab size, Word wrap, Word wrap column, Line direction, Line
+numbers, Syntax colors, Show whitespace, Indent guides and Minimap preferences
+reach existing, linked and newly opened documents. A saved choice is
 published to peer shells; Reset restores live inheritance. Source bytes, selected
 characters, dirty state and Undo remain unchanged by presentation changes.
+Word wrap column defaults to 0 (fit the pane). A positive column limits the
+wrapped text width when Word wrap is on. A narrower pane wraps sooner. A
+workspace can explicitly choose 0 even if the application has a positive limit.
 Tab size is a 1–32-column inherited display width and fallback indent for
 undetected content. Indent with (Detect, Spaces, Tabs) and Indent size (0 for
 Detect, otherwise 1–32) are independent preferences. Workspace choices remain

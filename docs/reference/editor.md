@@ -303,11 +303,13 @@ selection, history, the savepoint or dirty state.
   enter copy, search, save, snippet text, inlays or ghost suggestions. Per-line
   whitespace geometry is cached with the exact source line, not rebuilt per frame.
 
-- **Word wrap** fits long source lines to the text viewport. Continuations keep
-  their source line number and show a muted continuation mark. Up/Down and page
-  keys move by visible rows; Home/End first use that row, then the source line.
-  A soft boundary has two visual caret locations but never adds a source byte.
-  Horizontal scrolling is absent while wrapped geometry is ready.
+- **Word wrap** fits long source lines to the text viewport. **Word wrap column**
+  uses the full viewport at 0 (the default). A positive value caps the width in
+  terminal columns, and narrower panes still wrap sooner. The column has no effect
+  when Word wrap is off. Continuations show a muted mark. Up/Down and page keys
+  move by visible rows; Home/End first use that row, then the source line. A soft
+  boundary has two visual caret locations but never adds a source byte. Horizontal
+  scrolling is absent while wrapped geometry is ready.
 
 - **Line direction** changes reading order, not alignment. Every source row
   starts at the left margin. **By line** (default) follows the direction of
@@ -378,8 +380,8 @@ Paint, scrollbars, pointer/drag, vertical motion, search/navigation, diagnostics
 inlay hit testing and popover anchors use it. The unprojected case is its identity
 mapping. Each view owns width and collapsed choices; source/history stay shared.
 A tab may span rows as display padding, but remains one source unit. Other
-multi-cell graphemes remain atomic. Copy and edits contain neither hints nor
-continuation/fold markers.
+multi-cell graphemes remain atomic even if wider than the wrap column. Copy and
+edits contain neither hints nor continuation/fold markers.
 
 Fold/Unfold, Fold all/Unfold all and Fold level use the shared native action
 registry, menu, searchable Editor actions and `editor.action` control. The gutter

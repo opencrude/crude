@@ -118,7 +118,7 @@ func TestWorkspaceErrandWaitsForQuietAndRestore(t *testing.T) {
 		t.Fatal("the workspace Errand started while the user was working")
 	}
 	app.history.operation = &historyOperation{}
-	app.LastInteractionTime = now.Add(-errandEnsureQuietPeriod - time.Second)
+	app.LastInteractionTime = now.Add(-shellQuietPeriod - time.Second)
 	if cmd := app.workspaceErrandTick(due); cmd != nil {
 		t.Fatal("the workspace Errand started during a history restore")
 	}

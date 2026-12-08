@@ -50,10 +50,6 @@ func (m *App) memoryContextPaths() []string {
 // SetCommandExampleContext sets shell-local context before the first frame.
 func (m *App) SetCommandExampleContext(text string) { m.chat.commandExampleContext = text }
 
-func (m *App) submitInput(sessionID, text string, refIDs []string) tea.Cmd {
-	return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.composer.input.DraftRevision())
-}
-
 type inputAdmissionMsg struct {
 	workspace       shellport.Workspace
 	workspaceGen    uint64
@@ -79,6 +75,9 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 	}
 	n := owner.AgentMgr().Node(sessionID)
 	if n == nil || n.State == nil {
+		return nil
+	}
+	if input.EffectiveOrigin() == provider.OriginHuman && m.agentInputWaitsForPrompt(sessionID) {
 		return nil
 	}
 	if m.chat.commandExampleContext != "" && input.EffectiveOrigin() == provider.OriginHuman {
@@ -249,6 +248,9 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 	if n == nil || n.State == nil {
 		return nil
 	}
+	if m.agentInputWaitsForPrompt(sessionID) {
+		return nil
+	}
 	if _, connected := m.ws.(shellport.Connection); connected {
 		// This explicit helper still refuses an already-idle target. An Enter
 		// gesture on a running replica uses the same admission as ordinary Send;
@@ -280,6 +282,16 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 	m.persistComposerDraftIfChanged()
 	m.syncAgentMessages(sessionID, true)
 	return m.recordPrompt(text, refIDs...)
+}
+
+func (m *App) agentInputWaitsForPrompt(agentID string) bool {
+	if !m.familyHasAgentPrompt(m.ws.SessionForAgent(agentID), agentID) {
+		return false
+	}
+	if m.Feedback != nil {
+		m.Feedback.NotifyInfo("Answer the agent's request before you send a message.")
+	}
+	return true
 }
 
 func (m *App) referenceLabels(refIDs []string) []string {
@@ -387,10 +399,6 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 // applyAgentEffects projects neutral reducer output into this shell. The
 // reducer owns state transitions; it never opens a UI or calls back into it.
 func (m *App) applyAgentEffects(agentID string, effects agentstate.Effects) {
-	if effects.Blocking {
-		m.OverlayState.SetBlocking(true)
-		m.Feedback.NotifyInfo("")
-	}
 	if prompt := effects.Prompt; prompt != nil {
 		request := agentPromptRequest{agentID: agentID, blockID: prompt.BlockID,
 			question: prompt.Question, operation: prompt.Operation, tool: prompt.Tool,
@@ -463,20 +471,6 @@ func (m *App) handleAgentResultFeedback(msg agentResultFeedbackMsg) {
 		m.offerPlanReview(msg.agentID, msg.generation)
 	}
 	m.forceFrame()
-}
-
-// handleSubAgentCompleted is also used by local lifecycle fixtures. Production
-// events use handleAgentDomainEvent and the same exact domain reducer.
-func (m *App) handleSubAgentCompleted(evt agentstate.Event) {
-	if evt.AgentID == "" {
-		if data, ok := evt.Data.(map[string]string); ok {
-			evt.AgentID = data["agent_id"]
-		}
-	}
-	change := m.ws.ApplyAgentEvent(evt)
-	if change.Accepted {
-		m.presentAgentReduction(change)
-	}
 }
 
 func (m *App) publishSubAgentTerminalStatus(agentID, name, category, status string) {

@@ -20,7 +20,8 @@ func TestGoToFileNativeCapture(t *testing.T) {
 	}
 	app, path := fileLinkApp(t, 160, 40)
 	root := wsOf(app).RootPath
-	other := filepath.Join(root, "second", "main.go")
+	restrictSyntheticFixture(t, app, root)
+	other := filepath.Join(root, "second", "deeper", "main.go")
 	if err := os.MkdirAll(filepath.Dir(other), 0700); err != nil {
 		t.Fatal(err)
 	}

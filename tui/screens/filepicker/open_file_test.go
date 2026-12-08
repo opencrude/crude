@@ -1,6 +1,9 @@
 package filepicker
 
 import (
+	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +15,46 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
+
+func BenchmarkRankedOpenFileInteraction(b *testing.B) {
+	const count = 250_000
+	root := b.TempDir()
+	matches := make([]filetree.PathMatch, count)
+	for i := range matches {
+		name := fmt.Sprintf("down-%06d.go", i)
+		matches[i].Entry = fastwalk.Entry{Name: name, Path: filepath.Join(root, "sub", name)}
+	}
+	model := filetree.NewOpenFileSearchModel(root, matches)
+	items := filetree.TreeItems(model)
+	screen := New(theme.DefaultDark())
+	screen.Open(root, ModeOpenFile, nil)
+	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.Resize(80, 24)
+	screen.SetFocusHandler(func(id ui.ComponentID) { host.Focus(id) })
+	screen.filter.field.SetValue("down")
+	screen.BeginPathSearch("down")
+	buf := surface.NewCellBuffer(80, 24)
+	b.Run("install-and-paint", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			screen.ApplyOpenFileSearch("down", model, items, false)
+			host.MarkLayout()
+			host.Paint(buf)
+		}
+	})
+	b.Run("down-hover-and-paint", func(b *testing.B) {
+		screen.ApplyOpenFileSearch("down", model, items, false)
+		host.Layout()
+		host.Focus(ListID)
+		r, _ := host.ScreenRect(ListID)
+		b.ReportAllocs()
+		for b.Loop() {
+			host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+			host.Handle(tea.MouseMotionMsg{X: r.X + 2, Y: r.Y + 1})
+			host.Paint(buf)
+		}
+	})
+}
 
 func assertDocumentSelection(t *testing.T, screen *Screen, result ui.EventResult, path string) SelectMsg {
 	t.Helper()
@@ -29,7 +72,12 @@ func TestOpenFileKeyboardSelectsDocumentWithoutAttach(t *testing.T) {
 	for _, focus := range []ui.ComponentID{FilterID, ListID, ActionsID} {
 		t.Run(string(focus), func(t *testing.T) {
 			screen, host := pickerHost(t, ModeOpenFile)
-			host.Handle(tea.KeyPressMsg{Code: 'b', Text: "b"})
+			query := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 'b', Text: "b"}))
+			matches := []filetree.PathMatch{{Entry: fastwalk.Entry{Name: "b.txt", Path: pickerPath("b.txt")}}}
+			model := filetree.NewOpenFileSearchModel(screen.Current(), matches)
+			if !screen.ApplyOpenFileSearch(query.Query, model, filetree.TreeItems(model), false) {
+				t.Fatal("document search did not install its result")
+			}
 			if !host.Focus(focus) {
 				t.Fatal("could not focus control")
 			}
@@ -129,12 +177,11 @@ func TestOpenFileSearchAndDirectoryIntentsRetainOwnerFences(t *testing.T) {
 	if !search.ValidFor(screen) || search.ValidFor(New(nil)) || !screen.BeginPathSearch(search.Query) {
 		t.Fatal("search lost exact owner")
 	}
-	if !screen.ApplyPathSearch(search.Query, []filetree.PathMatch{{Entry: fastwalk.Entry{Path: pickerPath("nested/b.txt"), Name: "b.txt", Relative: "nested/b.txt"}}}) {
+	matches := []filetree.PathMatch{{Entry: fastwalk.Entry{Path: pickerPath("nested/b.txt"), Name: "b.txt", Relative: "nested/b.txt"}}}
+	model := filetree.NewOpenFileSearchModel(screen.Current(), matches)
+	if !screen.ApplyOpenFileSearch(search.Query, model, filetree.TreeItems(model), false) {
 		t.Fatal("search result not applied")
 	}
-	// The result projection includes ancestor rows; focus the matched file itself.
-	screen.model.Select(pickerPath("nested/b.txt"))
-	screen.sync()
 	selected := assertDocumentSelection(t, screen, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}), pickerPath("nested/b.txt"))
 	if search.ValidFor(screen) || selected.ValidFor(New(nil)) {
 		t.Fatal("selection did not supersede search with exact owner")
@@ -158,6 +205,42 @@ func TestOpenFileSearchAndDirectoryIntentsRetainOwnerFences(t *testing.T) {
 	if screen.CompleteAsyncDirectoryLoadFor(load.Intent(), load.Path, []Entry{{Name: "stale.go", Path: pickerPath("src/stale.go")}}) {
 		t.Fatal("old directory result mutated reopened document picker")
 	}
+}
+
+func TestOpenFileFailedNavigationKeepsSearchRows(t *testing.T) {
+	screen, host := pickerHost(t, ModeOpenFile)
+	query := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 'b', Text: "b"}))
+	matches := []filetree.PathMatch{
+		{Entry: fastwalk.Entry{Name: "branch", Path: pickerPath("branch"), IsDir: true}},
+		{Entry: fastwalk.Entry{Name: "branch.txt", Path: pickerPath("near/branch.txt"), Relative: "near/branch.txt"}},
+	}
+	model := filetree.NewOpenFileSearchModel(screen.Current(), matches)
+	if !screen.ApplyOpenFileSearch(query.Query, model, filetree.TreeItems(model), true) {
+		t.Fatal("document search did not install its result")
+	}
+	buf := surface.NewCellBuffer(80, 24)
+	host.Paint(buf)
+	before := pickerBufferText(buf)
+	if !strings.Contains(before, "branch.txt") || !strings.Contains(before, "limit") {
+		t.Fatalf("missing ranked rows or limit notice:\n%s", before)
+	}
+	nav := commandMessage[NavigateMsg](t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if !screen.BeginAsyncDirectoryLoadFor(nav.Path, nav.Intent()) {
+		t.Fatal("directory load did not start")
+	}
+	host.MarkLayout()
+	host.Paint(buf)
+	if !screen.FailAsyncDirectoryLoadFor(nav.Intent(), errors.New("folder moved")) {
+		t.Fatal("directory failure lost its owner")
+	}
+	host.MarkLayout()
+	host.Paint(buf)
+	if after := pickerBufferText(buf); !strings.Contains(after, "branch.txt") {
+		t.Fatalf("directory failure did not restore painted results:\n%s", after)
+	}
+	host.Focus(ListID)
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	assertDocumentSelection(t, screen, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}), pickerPath("near/branch.txt"))
 }
 
 func TestAttachModeStillTogglesMultipleFilesOnSingleClick(t *testing.T) {

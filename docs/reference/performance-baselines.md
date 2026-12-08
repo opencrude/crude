@@ -1061,6 +1061,19 @@ of two allocations. Five further 1-second repetitions measured 5.96–6.14 MB an
 157–162 allocations with source and syntax workers enabled. This is the original
 benchmark's total process allocation, not an isolated mutation or latency claim.
 
+`BenchmarkSmallColumnSpacedLineReflow` covers width-only reflow of a 2 MiB
+spaced line, with and without a wide grapheme. Width 1 takes arithmetic runs;
+other narrow widths traverse wrap boundaries once. On the i7-10750H, two
+250 ms repetitions measured 25–29 ns at width 1 for ASCII, 186–210 ns with one
+wide grapheme, and 2.1–10.7 ms at widths 2, 3 and 8. This excludes source
+measurement and paint.
+
+`BenchmarkRankedOpenFileInteraction` separates ready-result installation from
+keyboard and pointer input with 250,000 matches at 80×24. Two 250 ms repetitions
+measured 126–184 µs and about 1.9 KB for install and paint, and 110–118 µs and
+about 0.85 KB for Down, hover and paint. The shell reads the prepared rows without
+copying the result set; these numbers exclude directory walking and ranking.
+
 ## Structural editor analysis (2026-11-11)
 
 The new named-node selection and bracket index runs in the existing source

@@ -874,6 +874,10 @@ Durable batch intents fence rename, preserve dirty
 unsaved text and protect conflicted deletes. Core owns one project watcher and
 lazy document-directory watching; connected shells do not watch/read project
 source files. File browse/catalog/read and replace-plan RPCs use core paths.
+Open File searches the folder currently shown in its picker. The project root
+uses the project catalog. An explicitly browsed folder uses the authenticated
+shell's `client_files.catalog_external` path-only read, with the startup
+picker's visited-entry and path-byte bounds.
 The retained project watcher forwards ordered create, change and delete events
 to language servers on a bounded worker queue independently of shell delivery.
 The retained workspace fences project producers before assembly starts; the

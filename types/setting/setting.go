@@ -655,6 +655,7 @@ type Editor struct {
 	IndentSize       int                   `json:"indent_size,omitempty"`
 	TabSize          int                   `json:"tab_size,omitempty"`
 	WordWrap         bool                  `json:"word_wrap,omitempty"`
+	WordWrapColumn   int                   `json:"word_wrap_column,omitempty"` // 0 fits the pane.
 	LineNumbers      bool                  `json:"line_numbers,omitempty"`
 	SyntaxTheme      string                `json:"syntax_theme,omitempty"`
 	Minimap          bool                  `json:"minimap,omitempty"`

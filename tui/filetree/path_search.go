@@ -60,6 +60,50 @@ func NewPickerSearchModel(rootPath string, directoriesOnly bool, matches []PathM
 	return NewSearchModel(rootPath, ModelOptions{DirectoriesOnly: directoriesOnly}, matches)
 }
 
+// NewOpenFileSearchModel presents matching paths from shallowest to deepest,
+// keeping fuzzy rank within each depth. Actual results, not their ancestors,
+// are rows, so both painting and keyboard navigation follow that order.
+func NewOpenFileSearchModel(rootPath string, matches []PathMatch) *Model {
+	m := NewFileTreeModelWithOptions(rootPath, ModelOptions{NoLocalIO: true})
+	root := m.Root
+	if root == nil {
+		return m
+	}
+	root.Loading = false
+	m.filterMatchPos = make(map[string][]int)
+	var levels [][]*TreeNode
+	for _, match := range matches {
+		path := filepath.Clean(match.Entry.Path)
+		rel, err := filepath.Rel(root.Path, path)
+		if err != nil || rel == "." || !filepath.IsLocal(rel) || m.nodes[path] != nil {
+			continue
+		}
+		entry := match.Entry
+		parent := filepath.Dir(rel)
+		if parent == "." {
+			parent = ""
+		}
+		node := &TreeNode{
+			Name: filepath.Base(rel), Path: path, Parent: root, Depth: root.Depth + 1,
+			IsDir: entry.IsDir, IsSymlink: entry.IsSymlink, searchParent: parent,
+			Hidden: strings.HasPrefix(rel, ".") || strings.Contains(rel, string(filepath.Separator)+"."),
+		}
+		m.nodes[path] = node
+		depth := strings.Count(rel, string(filepath.Separator))
+		if depth >= len(levels) {
+			levels = append(levels, make([][]*TreeNode, depth+1-len(levels))...)
+		}
+		levels[depth] = append(levels[depth], node)
+		m.filterMatchPos[path] = append([]int(nil), match.NamePositions...)
+	}
+	root.Children = make([]*TreeNode, 0, len(m.nodes)-1)
+	for _, level := range levels {
+		root.Children = append(root.Children, level...)
+	}
+	m.rebuildVisibleNodes()
+	return m
+}
+
 // NewSearchModel builds a no-I/O tree projection from ranked path matches.
 // Callers may enable the normal tree services when the projection belongs to a
 // persistent workspace tree; picker callers use the service-free defaults.

@@ -35,6 +35,8 @@ type Spec struct {
 	ConfirmDanger  bool
 	ReadingLayout  bool
 	SemanticsLabel string
+	// ReviewFirst requires focus on the actions before a key can choose one.
+	ReviewFirst bool
 }
 
 type Fact struct{ Label, Value string }
@@ -80,6 +82,9 @@ func (s *Screen) Show(spec Spec) {
 	s.spec = spec
 	if spec.ReadingLayout {
 		lines := make([]string, 0, len(spec.Facts)+1)
+		if spec.ReviewFirst {
+			lines = append(lines, ui.DecisionKeyHint)
+		}
 		for _, fact := range spec.Facts {
 			lines = append(lines, fact.Label+": "+fact.Value)
 		}
@@ -93,7 +98,11 @@ func (s *Screen) Show(spec Spec) {
 			value := ui.StringValue(fact.Value)
 			model.AddField(&ui.FieldState{ID: string(rune('a' + index)), Label: fact.Label, Type: ui.FieldText, Value: value, Initial: value, ReadOnly: true})
 		}
-		s.form = ui.NewDockedForm(FormID, model, spec.Title, spec.Hint, s.tokens)
+		hint := spec.Hint
+		if spec.ReviewFirst {
+			hint = ui.DecisionKeyHint + " " + hint
+		}
+		s.form = ui.NewDockedForm(FormID, model, spec.Title, hint, s.tokens)
 	}
 	variant := ui.VariantPrimary
 	if spec.ConfirmDanger {
@@ -109,12 +118,22 @@ func (s *Screen) Show(spec Spec) {
 	s.actions.FocusLast()
 	if spec.ReadingLayout {
 		s.actions.SetWrap(true)
-		for _, button := range buttons {
-			if button.Shortcut != "" {
-				s.form.SetChordAction(button.Shortcut, button.Action)
+		if !spec.ReviewFirst {
+			for _, button := range buttons {
+				if button.Shortcut != "" {
+					s.form.SetChordAction(button.Shortcut, button.Action)
+				}
 			}
 		}
 	}
+}
+
+// InitialFocus starts automatic offers in the reader, without arming a choice.
+func (s *Screen) InitialFocus() ui.ComponentID {
+	if s.spec.ReviewFirst {
+		return ScreenID
+	}
+	return ActionsID
 }
 
 func (s *Screen) Purpose() string { return s.spec.Purpose }
@@ -155,6 +174,9 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	key := evt.Key
 	if page := s.form.ReadPage(key); page.Handled {
 		return page
+	}
+	if s.spec.ReviewFirst && key.Code != tea.KeyTab && key.Code != tea.KeyEsc {
+		return ui.EventResult{Handled: true}
 	}
 	switch {
 	case key.Code == tea.KeyEsc || key.String() == s.spec.Cancel.Shortcut:

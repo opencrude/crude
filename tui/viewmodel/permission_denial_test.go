@@ -48,6 +48,7 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 					}
 					app.Update(cmd())
 				case "dock-key":
+					app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyTab})
 					_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: 'n', Text: "n"})
 					if cmd == nil {
 						t.Fatal("Deny key did not dispatch")
@@ -56,6 +57,7 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 				case "dock-tab-close":
 					app.closeAgentPromptTab(request.panelID())
 				case "modal-key":
+					app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyTab})
 					_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEnter})
 					if cmd != nil {
 						app.Update(cmd())

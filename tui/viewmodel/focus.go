@@ -1,5 +1,13 @@
 package viewmodel
 
+import "time"
+
+const shellQuietPeriod = 3 * time.Second
+
+func (m *App) shellInputQuiet(now time.Time) bool {
+	return m.LastInteractionTime.IsZero() || now.Sub(m.LastInteractionTime) >= shellQuietPeriod
+}
+
 // The terminal focus report gates presentation without discarding the
 // remembered component/window focus or any draft.
 func (m *App) setTerminalBlurred(blurred bool) {

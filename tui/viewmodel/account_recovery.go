@@ -9,13 +9,13 @@ import (
 // different session that happens to be selected when a resume fails.
 func (m *App) showAccountRecovery(sessionID, detail string) {
 	active := m.ActiveSession
-	prompt := operationIssuePrompt{OperationIssue: statuscenter.OperationIssue{
+	prompt := operationIssuePrompt{
 		Title:    "Could not open the session",
 		Summary:  "Crude could not use the session's account.",
 		Target:   statuscenter.RepairAccounts,
 		Guidance: "Check the account in Accounts, then open the session again.",
 		Detail:   detail,
-	}}
+	}
 	if active != nil && active.SessionID == sessionID && m.ws.SessionsByID()[sessionID] == active {
 		prompt.Title, prompt.Summary = "This session needs an account", ""
 		if len(m.ws.AllAccounts()) == 0 {

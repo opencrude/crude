@@ -477,9 +477,9 @@ ownership are all retained. A stray click must never destroy work in flight.
 - Errand's questions and confirmations always use the modal agent prompt
   (`OverlayAgentPrompt`), also while its own tab is visible: it works in the
   background, so the modal is its channel to the user. Other agents keep the
-  in-tab deck when their tab is visible. An Errand prompt does not open while
-  the user types or clicks: it waits until the user has paused for the Errand
-  quiet period (three seconds), so keys meant for other work never answer it.
+  in-tab deck when their tab is visible. New prompts from any agent wait for
+  the shell-wide input pause described in the
+  [interaction matrix](interaction-matrix.md).
 
 #### Crude asks Errand for help
 
@@ -747,7 +747,10 @@ entry points through scope/edge menus, all resource kinds, stale menu/drop
 fences, every edge of root/ancestor/unrelated scopes, dirty-file/agent safety,
 floating overlap, preview geometry and compact restoration.
 The document picker uses its own Open File intent, not the attachment picker
-labels or multi-selection behavior. Preparation runs off Update; workspace,
+labels or multi-selection behavior. Its search shows matching paths as rows
+from shallowest to deepest, with parent paths beside nested names and fuzzy
+rank within a depth. Clearing the search restores the normal folder tree.
+Preparation runs off Update; workspace,
 group, manager and request identities fence installation. A newer live buffer
 wins over prepared disk bytes. See the recorded measurements in
 [performance baselines](performance-baselines.md).

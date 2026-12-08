@@ -222,9 +222,10 @@ window manager's outer decoration.
 `TestPlanInvestigationNativeCapture` (`CRUDE_VISUAL_PLAN_INVESTIGATION=1`) runs
 the investigation journey in a dedicated window with YOLO on. Accept **Open
 in restricted mode** for the disposable fixture if the trust prompt appears. Type the `/plan`
-request and press Enter; answer the host-run question with its shortcut; open
+request and press Enter; wait for the host-run question, then press Tab and
+its choice shortcut; open
 **Review Investigation Evidence** from the Command Palette and read the failing
-result; then implement from the plan decision. With `CRUDE_CAPTURE_EVIDENCE`
+result; then focus a choice and implement from the plan decision. With `CRUDE_CAPTURE_EVIDENCE`
 the fixture writes `consent`, `proposed`, `evidence` and `implemented` as each
 step becomes visible, for `await:` steps. F9 checks that the question was
 asked, the evidence failed then passed, the plan was implemented, and the
@@ -607,11 +608,11 @@ input evidence, not a claim about an installed language server.
 `TestEditorPresentationVisualAcceptance` uses `CRUDE_VISUAL_EDITOR_PRESENTATION=1`
 and `CRUDE_PRESENTATION_RESULT`. F3 opens a disposable document with a selected
 source word and focuses Tab size on the existing Editor page. Ctrl+A, `8`, Tab,
-Tab, Space, Tab, Right, Tab, Right, Right changes tab width, line numbers, syntax
-colors and whitespace. F4 observes the unsaved draft; F5
+Tab, Ctrl+A, `40`, Tab, Space, Tab, Right, Tab, Right, Right changes tab width,
+word wrap column, line numbers, syntax colors and whitespace. F4 observes the unsaved draft; F5
 focuses the footer, Enter saves, F4 observes committed preferences. F5, Right,
 Enter closes Settings; F4 checks actual source ink/markers, retained selected
-source bytes at the new column, the complete unit caption, unchanged bytes and
+source bytes at the new column, the painted wrap, complete unit caption, unchanged bytes and
 restored editor focus. Follow F3/F4 with `await:PRESENTATION_READY phase=N`
 (N = 1–4), then `quit:F9`. Run desktop and constrained sizes sequentially.
 Connected regressions separately cover peer publications, linked/new views,
