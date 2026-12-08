@@ -398,7 +398,6 @@ from its first filled row, without scratch allocation. Three Windows runs
 measured 115.6–118.6 µs before and 15.0–16.5 µs after. A regression checks
 wide-span integrity, styles and link removal at both edges. These are paint
 stages, not terminal write or screen latency. No earlier ceiling was raised.
-See the [investigation](../issues/2026-11-25-ui-stalls.md) for profiles and limits.
 
 ## Whole-file search previews (2026-11-24)
 

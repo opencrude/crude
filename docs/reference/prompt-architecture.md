@@ -620,7 +620,6 @@ the storage and wire encoders use. Formatting, such as a gateway's spaces
 between JSON members, cannot invalidate the proof when SQLite reloads the
 message. Values, ordering, signatures, encrypted data and call IDs remain
 unchanged. Existing incompatible proofs are not guessed or rewritten.
-See the [restart cache investigation](../issues/2026-12-03-restart-cache-continuity.md).
 
 `TestEveryWireProtocolReprojectsCanonicalHistoryWithoutMutation` and
 `TestAllWireTransitionsResumeAndContinueTheToolLoop` cover every registered

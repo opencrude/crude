@@ -17,7 +17,7 @@ It holds only cross-cutting rules and a topic map; detailed contracts live here.
 | `reference/` | Durable facts and contracts: catalogs, matrices, baselines, settings model, width rules. |
 | `guides/` | How to do things: authoring components, running the design audit. |
 | `plans/` | Active execution plans, handoffs, and checklists. Remove completed or superseded plans once current architecture/reference documents cover the result. |
-| `issues/` | Dated records of user-reported defects: what was reported, the cause and the fix, linking the current contracts. |
+| `issues/` | Open user-reported defects: what was reported, what is wrong and the acceptance tests. Remove a record when its fix lands; Git keeps the history. |
 
 ## Index
 
@@ -226,50 +226,10 @@ documents to read before changing each area.
   approved: measured Markdown rendering costs behind long thoughts, with the
   effort, risk and return of each option.
 
-### Issues (dated user reports)
+### Issues (open user reports)
 
-- [Prompt cache continuity across core restart](issues/2026-12-03-restart-cache-continuity.md) — why unchanged SQLite history lost replay proofs and how Crude keeps request prefixes and Codex routing stable.
-- [Markdown line edges and sparse tables](issues/2026-12-02-markdown-line-edges.md) — a Persian list row lost its shaping and a table column lost its text.
-
-- [Slow compaction on a long history](issues/2026-11-27-slow-compaction.md) — repeated source reads, account-wide admission, and the limits of the live timing evidence.
-- [Prompt send lag in dense sessions](issues/2026-11-27-prompt-send-lag.md) — why pressing Enter in a long session waited one to two seconds, longer with several agents, why the Performance dashboard showed false problems, and how recovery lists now extend instead of rewriting the history.
-- [LSP environment variable names with "0" or "x" turned servers off](issues/2026-11-27-lsp-env-var-name-validation.md) — why a saved language whose `environment` map had a name like `PORT_8080` silently failed validation, and how the name check now matches only `=`, `\`, and a NUL byte.
-- [Completion resolve leaked documentation through an error](issues/2026-11-27-completion-resolve-leak.md) — why a resolve that added documentation together with malformed additionalTextEdits returned the populated documentation alongside an error, and how Resolve now returns the zero Resolution on that path.
-- [Metrics events split multi-byte UTF-8 at the truncation boundary](issues/2026-11-27-metrics-truncation-utf8.md) — why an event label or detail longer than its byte ceiling could split a multi-byte character and show as `\ufffd` after JSON marshaling, and how truncation now cuts at a rune boundary.
-- [Scope file watcher misclassified nested .git paths as non-git](issues/2026-11-27-file-watch-scope-git-nesting.md) — why a change inside a nested .git directory (refs, objects, logs) was reported as non-git by the scope watcher while the recursive watcher called it git, and how both now share one classification.
-- [validateChanges reported the wrong agent as the orphaned one](issues/2026-11-27-projection-missing-parent.md) — why a malformed agent tree produced a resync error that named the wrong agent, and how the orphaned agent is now the one whose parent is actually missing.
-- [Tab follows its file type](issues/2026-11-26-tab-follows-file-type.md) — why a saved or renamed file kept its old viewer until the tab was reopened, and how every view now follows the new name.
-- [Wayland clipboard](issues/2026-11-26-wayland-clipboard.md) — why Ctrl+V pasted an older clipboard entry on KDE Wayland, and how Crude now reads only the session's own clipboard.
-- [Errand compaction limits](issues/2026-11-26-errand-compaction-limits.md) — why Errand compaction failed with "Request Entity Too Large" on every run, and how it now plans within, adapts to and remembers route limits.
-- [Unified diff counts hid ++ and -- lines](issues/2026-11-26-unidiff-double-plus-counts.md) — why a tool write or edit whose changed lines began with `++` or `--` reported zero added or removed lines and a suppressed diff, and how the counts now come from the structured edits.
-- [Composer chips, slash parity, workspace entry and Errand setup](issues/2026-11-25-composer-entry-and-errand-setup.md) — fixes and acceptance evidence for composer editing, workspace entry, file-to-folder promotion and first AI setup.
-- [Windows emoji input](issues/2026-11-25-windows-emoji-input.md) — why a correct draft could show a second emoji or caret, and how native console text reaches the focused editor.
-
-- [Cold requests after automatic compaction](issues/2026-11-24-compaction-cache-misses.md) — measured cache reads, all seven wire contracts and the portable fallback.
-- [Prompt cache reporting](issues/2026-11-25-cache-reporting.md) — why a full cache miss showed as a high hit rate, and what the header and details report now.
-- [Checkpoint recovery on custom connections](issues/2026-11-25-checkpoint-recovery.md) — native-first recovery, retained prompts, and both persisted threshold journeys.
-- [Provider checkpoint read-back](issues/2026-11-25-native-checkpoint-read-back.md) — why a working provider compaction was discarded, and how the read-back now gets the serving model's allowance.
-- [UI stalls from the performance dashboard](issues/2026-11-25-ui-stalls.md) — measured paint costs behind the reported freezes, the fixes and their gates.
-
-- [LSP completion reliability: immediate action (2026-11-23)](issues/2026-11-23-lsp-completion-immediate-action.md)
-  — reproduced Ctrl+Space request loss, open protocol gaps and exit tests.
-
-- [Workspace GC crash on Windows (2026-11-11)](issues/2026-11-11-workspace-gc-crash.md)
-  — unresolved memory-safety failure, exact reproduction and diagnostic evidence.
-
-- [Editor completion, paste and capacity (2026-11-11)](issues/2026-11-11-editor-polish.md)
-  — argument suggestions, CR/CRLF paste, server quotas, indentation and block comments.
-
-- [IDE navigation and splits (2026-11-07)](issues/2026-11-07-ide-navigation-and-splits.md)
-  — Ctrl+click navigation, split showing the same file, pane-local opens,
-  Go Back / Go Forward and linked views.
-- [Each client keeps its own view (2026-11-07)](issues/2026-11-07-client-view-memory.md)
-  — minimized agents, tree and layout choices persist per client profile.
-- [Problems, code copy and menus (2026-11-07)](issues/2026-11-07-problems-code-copy-and-menus.md)
-  — pointer-following menus, restored editor panes, clean code copy and an
-  ordered, copyable Problems pane.
-- [Windows agent commands (2026-11-07)](issues/2026-11-07-windows-agent-commands.md)
-  — command-line `%` meaning, refused quoted line breaks, shell launch costs.
+- [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)
+  — reads, input, timing, lifecycles and concurrency for agent-driven terminals.
 
 ## Documentation rules
 
