@@ -321,6 +321,13 @@ func (s *Store) Publish(p insight.DiagnosticPublication) (insight.Diagnostics, e
 			answer.Diagnostics[i].Severity = insight.DiagError
 		}
 	}
+	if sameFacts(e.answer, answer) {
+		// Servers publish the same result again for the same version (gopls
+		// does after its analysis pass). The facts did not change, so the batch
+		// keeps its identity: open readers stay open and rows do not flash.
+		e.sequence, e.publishedAt = p.Sequence, time.Now()
+		return cloneAnswer(e.answer), nil
+	}
 	s.diagnosticCount += len(answer.Diagnostics) - len(e.answer.Diagnostics)
 	e.answer, e.sequence, e.publishedAt = answer, p.Sequence, time.Now()
 	weight := boundaryWeight(e.boundary) + answerWeight(answer)
@@ -634,6 +641,16 @@ func cloneAnswer(a insight.Diagnostics) insight.Diagnostics {
 		a.ReportedVersion = &v
 	}
 	return a
+}
+
+// sameFacts reports whether b states exactly what a states. Batch identity and
+// sequence are not facts.
+func sameFacts(a, b insight.Diagnostics) bool {
+	return a.ID != "" && equalBoundary(a.Boundary, b.Boundary) && a.WireVersion == b.WireVersion &&
+		(a.ReportedVersion == nil) == (b.ReportedVersion == nil) &&
+		(a.ReportedVersion == nil || *a.ReportedVersion == *b.ReportedVersion) &&
+		a.Binding == b.Binding && a.State == b.State && a.Detail == b.Detail && a.Limited == b.Limited &&
+		slices.Equal(a.Diagnostics, b.Diagnostics)
 }
 
 func equalBoundary(a, b insight.Boundary) bool {
