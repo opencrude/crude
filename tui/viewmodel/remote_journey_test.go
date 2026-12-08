@@ -416,7 +416,7 @@ func TestRemoteWorkspaceErrandIsEnsuredAndKeptOutOfAgentList(t *testing.T) {
 
 	shell.app.requestWorkspaceErrandEnsure()
 	shell.app.errand.ensureEarliest = time.Now().Add(-time.Millisecond)
-	shell.app.LastInteractionTime = time.Now().Add(-errandEnsureQuietPeriod - time.Second)
+	shell.app.LastInteractionTime = time.Now().Add(-shellQuietPeriod - time.Second)
 	cmd := shell.app.workspaceErrandTick(time.Now())
 	if cmd == nil {
 		t.Fatal("the workspace Errand was not due after the shell became quiet")

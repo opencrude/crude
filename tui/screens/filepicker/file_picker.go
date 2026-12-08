@@ -212,23 +212,25 @@ type Screen struct {
 	savePending      bool
 	saveUnknown      bool
 
-	model        *filetree.Model
-	browseModel  *filetree.Model
-	searchActive bool
-	searchQuery  string
-	showHidden   bool
-	filter       *pickerFilter
-	folderName   *ui.TextField
-	saveModel    *ui.FormModel
-	saveForm     *ui.Form
-	saveStatus   *ui.Label
-	breadcrumb   *pickerBreadcrumb
-	tree         *pickerTree
-	scrollbar    *ui.ScrollbarControl
-	actions      *ui.ActionBar
-	actionConfig string
-	focus        func(ui.ComponentID)
-	selected     map[string]bool
+	model         *filetree.Model
+	browseModel   *filetree.Model
+	searchActive  bool
+	searchQuery   string
+	rankedRows    []ui.TreeItem
+	searchLimited bool
+	showHidden    bool
+	filter        *pickerFilter
+	folderName    *ui.TextField
+	saveModel     *ui.FormModel
+	saveForm      *ui.Form
+	saveStatus    *ui.Label
+	breadcrumb    *pickerBreadcrumb
+	tree          *pickerTree
+	scrollbar     *ui.ScrollbarControl
+	actions       *ui.ActionBar
+	actionConfig  string
+	focus         func(ui.ComponentID)
+	selected      map[string]bool
 }
 
 type pickerFilter struct {
@@ -413,6 +415,7 @@ func (s *Screen) Close() {
 	s.entries = nil
 	s.searchActive = false
 	s.searchQuery = ""
+	s.rankedRows, s.searchLimited = nil, false
 	s.model = nil
 	s.browseModel = nil
 	s.rebuildTree()
@@ -435,16 +438,16 @@ func (s *Screen) Current() string {
 	return s.current
 }
 func (s *Screen) VisibleCount() int {
-	if s == nil || s.model == nil {
+	if s == nil || s.model == nil || !s.fileResultsCurrent() {
 		return 0
 	}
-	return len(s.model.VisibleNodes())
+	return s.model.VisibleNodeCount()
 }
 
 // VisiblePaths returns the current tree projection in paint order. It is used
 // by parent policies and regression tests; callers must not mutate the result.
 func (s *Screen) VisiblePaths() []string {
-	if s == nil || s.model == nil {
+	if s == nil || s.model == nil || !s.fileResultsCurrent() {
 		return nil
 	}
 	return s.model.VisibleRows()
@@ -463,7 +466,7 @@ func (s *Screen) IntentSequence() uint64 {
 }
 
 func (s *Screen) Selected() (Entry, bool) {
-	if s == nil || s.model == nil {
+	if s == nil || s.model == nil || !s.fileResultsCurrent() {
 		return Entry{}, false
 	}
 	node := s.model.SelectedNode()
@@ -544,7 +547,6 @@ func (s *Screen) BeginPathSearch(query string) bool {
 		return false
 	}
 	s.searchActive = strings.TrimSpace(query) != ""
-	s.searchQuery = query
 	if !s.searchActive {
 		return s.ClearPathSearch()
 	}
@@ -553,17 +555,38 @@ func (s *Screen) BeginPathSearch(query string) bool {
 	return true
 }
 
-// ApplyPathSearch replaces the displayed projection with a tree-shaped path
-// result model. The browse model remains untouched for restoration.
+// ApplyPathSearch replaces the displayed projection with the path results.
+// The browse model remains untouched for restoration.
 func (s *Screen) ApplyPathSearch(query string, matches []filetree.PathMatch) bool {
+	if s == nil || !s.active || strings.TrimSpace(query) == "" {
+		return false
+	}
+	return s.applyPathSearch(query, filetree.NewPickerSearchModel(s.current, s.mode == ModeFolder, matches))
+}
+
+// ApplyOpenFileSearch takes the result model and rows prepared by the worker.
+func (s *Screen) ApplyOpenFileSearch(query string, model *filetree.Model, items []ui.TreeItem, limited bool) bool {
+	if s == nil || !s.active || s.mode != ModeOpenFile || model == nil ||
+		model.RootPath() != s.current || strings.TrimSpace(query) == "" {
+		return false
+	}
+	s.searchActive, s.searchQuery, s.errText = true, query, ""
+	s.model = model
+	s.rankedRows, s.searchLimited = items, limited
+	s.configureModel()
+	s.rebuildTree()
+	s.sync()
+	return true
+}
+
+func (s *Screen) applyPathSearch(query string, model *filetree.Model) bool {
 	if s == nil || !s.active || strings.TrimSpace(query) == "" {
 		return false
 	}
 	s.searchActive = true
 	s.searchQuery = query
 	s.errText = ""
-	s.model = filetree.NewPickerSearchModel(s.current, s.mode == ModeFolder, matches)
-	s.model.SetShowHidden(s.showHidden)
+	s.model = model
 	s.configureModel()
 	s.rebuildTree()
 	s.rebuildActions()
@@ -579,6 +602,7 @@ func (s *Screen) ClearPathSearch() bool {
 	}
 	s.searchActive = false
 	s.searchQuery = ""
+	s.rankedRows, s.searchLimited = nil, false
 	s.errText = ""
 	if s.browseModel != nil {
 		s.browseModel.ClearFilter()
@@ -1005,6 +1029,9 @@ func (s *Screen) statusText() string {
 		}
 		return "Loading…"
 	}
+	if s.searchLimited {
+		return "Search limit reached. Open a closer folder."
+	}
 	count := s.VisibleCount()
 	if s.mode == ModeFolder {
 		return plural(count, "folder", "folders")
@@ -1020,6 +1047,7 @@ func (s *Screen) installModel(model *filetree.Model) {
 	s.releasePendingChildLoad()
 	s.model = model
 	s.browseModel = model
+	s.rankedRows, s.searchLimited = nil, false
 	if s.tree != nil {
 		s.tree.lastClickPath = ""
 		s.tree.lastClickAt = time.Time{}
@@ -1041,8 +1069,19 @@ func (s *Screen) configureModel() {
 	}
 	model := s.model
 	model.SetShowHidden(s.showHidden)
-	model.SetDirectoryLoader(func(_ context.Context, path string) tea.Cmd { return s.requestChildLoad(path) })
+	if !s.rankedFileResults() {
+		model.SetDirectoryLoader(func(_ context.Context, path string) tea.Cmd { return s.requestChildLoad(path) })
+	}
 	model.SetFileSelectedHandler(func(path string) tea.Cmd { return s.requestFileActivation(path) })
+}
+
+func (s *Screen) rankedFileResults() bool {
+	return s.mode == ModeOpenFile && s.model != s.browseModel
+}
+
+func (s *Screen) fileResultsCurrent() bool {
+	return s.mode != ModeOpenFile || s.filter == nil ||
+		strings.TrimSpace(s.filter.field.Value()) == strings.TrimSpace(s.searchQuery)
 }
 
 func (s *Screen) rebuildTree() {
@@ -1107,7 +1146,7 @@ func (s *Screen) requestFileActivation(path string) tea.Cmd {
 		return nil
 	}
 	if s.mode == ModeOpenFile {
-		if s.AsyncDirectoryLoading() {
+		if s.AsyncDirectoryLoading() || !s.fileResultsCurrent() {
 			return nil
 		}
 		node := s.model.NodeByPath(cleanAbs(path))
@@ -1143,6 +1182,15 @@ func (s *Screen) requestSearch(query string) tea.Cmd {
 	}
 	if query == "" {
 		s.searchClearSeq = intent.Sequence
+	}
+	if s.mode == ModeOpenFile {
+		s.searchQuery = ""
+		if strings.TrimSpace(query) != "" {
+			s.errText = "Searching…"
+			s.sync()
+		} else {
+			s.ClearPathSearch()
+		}
 	}
 	return func() tea.Msg {
 		return SearchMsg{Target: s, Query: query, Epoch: intent.Epoch, Sequence: intent.Sequence}
@@ -1461,10 +1509,13 @@ func (p *pickerFilter) Semantics() ui.Semantics       { return p.field.Semantics
 func (p *pickerFilter) SetTokens(tokens *ui.TokenSet) { p.field.SetTokens(tokens) }
 
 func (s *Screen) confirmFiltered() ui.EventResult {
-	if s == nil || s.model == nil || s.AsyncDirectoryLoading() {
+	if s == nil || s.model == nil || s.AsyncDirectoryLoading() || !s.fileResultsCurrent() {
 		return ui.EventResult{Handled: true}
 	}
 	if node := s.model.SelectedNode(); node != nil {
+		if s.rankedFileResults() && node == s.model.Root {
+			return ui.EventResult{Handled: true}
+		}
 		if node.IsDir {
 			return s.navigate(node.Path)
 		}
@@ -1493,12 +1544,18 @@ func (p *pickerTree) sync() {
 		return
 	}
 	model := p.owner.model
-	if model == nil {
-		p.tree.SetItems(nil)
+	if model == nil || !p.owner.fileResultsCurrent() {
+		p.tree.SetPreparedItems(nil)
 		return
 	}
-	model.SetSelectionMarks(p.owner.selected)
-	p.tree.SetItems(filetree.TreeItems(model))
+	if p.owner.rankedFileResults() {
+		p.tree.SetPreparedItems(p.owner.rankedRows)
+	} else {
+		if p.owner.mode == ModeFile {
+			model.SetSelectionMarks(p.owner.selected)
+		}
+		p.tree.SetItems(filetree.TreeItems(model))
+	}
 	if _, ok := p.owner.Selected(); ok && model.CursorIndex() >= 0 {
 		p.tree.SelectIndex(model.CursorIndex())
 	} else {
@@ -1534,6 +1591,13 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if p.owner.AsyncDirectoryLoading() && (!evt.IsKey() || evt.Key.Code != tea.KeyEsc) {
 		return ui.EventResult{Handled: true}
 	}
+	if !p.owner.fileResultsCurrent() {
+		if evt.IsKey() && evt.Key.Code == tea.KeyEsc {
+			return p.owner.cancel()
+		}
+		p.owner.FocusFilter()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	}
 	if evt.IsKey() {
 		key := evt.Key
 		if key.Code == tea.KeyEsc {
@@ -1545,9 +1609,11 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		if key.String() == "ctrl+o" && p.owner.mode == ModeFolder {
 			return p.owner.ConfirmSelection()
 		}
-		if key.Code == tea.KeyEnter && !ui.IsCommitChord(key) {
-			if node := p.owner.model.SelectedNode(); node != nil && node.IsDir {
-				return p.owner.navigate(node.Path)
+		if key.Code == tea.KeyEnter && !ui.IsCommitChord(key) || p.owner.rankedFileResults() && key.Code == tea.KeyRight {
+			if entry, ok := p.owner.Selected(); ok && entry.IsDir {
+				return p.owner.navigate(entry.Path)
+			} else if !ok && p.owner.rankedFileResults() {
+				return ui.EventResult{Handled: true}
 			}
 		}
 		if key.Code == tea.KeyTab {
@@ -1624,7 +1690,7 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			}
 			return ui.EventResult{Handled: true, Cmd: p.owner.requestFileActivation(node.Path), Invalidate: ui.InvalidatePaint}
 		}
-		if node != nil && !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile) {
+		if node != nil && (p.owner.rankedFileResults() || !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile)) {
 			p.owner.nextIntent()
 			p.owner.model.Select(node.Path)
 			p.owner.sync()
@@ -1646,11 +1712,10 @@ func (p *pickerTree) nodeAt(localY int) *filetree.TreeNode {
 		return nil
 	}
 	idx := p.owner.model.ScrollOffset() + localY
-	nodes := p.owner.model.VisibleNodes()
-	if localY < 0 || localY >= p.Bounds().H || idx < 0 || idx >= len(nodes) {
+	if localY < 0 || localY >= p.Bounds().H {
 		return nil
 	}
-	return nodes[idx]
+	return p.owner.model.VisibleNodeAt(idx)
 }
 
 func (p *pickerTree) Semantics() ui.Semantics {

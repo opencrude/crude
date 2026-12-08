@@ -5,8 +5,23 @@ import (
 	"testing"
 
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"crude/types/setting"
 )
+
+func TestPageResetDoesNotSkipOtherSettingsValidation(t *testing.T) {
+	m := New(theme.DefaultDark(), setting.App{}, nil)
+	form := m.categories[catLSP].Form
+	form.SetValue("debounce", ui.StringValue("invalid"))
+	delay := form.Field("debounce")
+	m.SelectCategory(catEditor)
+	if !m.CanResetPage() {
+		t.Fatal("Editor reset is not available")
+	}
+	if m.BeginPageReset(catEditor) || m.Saving() || !delay.HasErrors() || delay.Value.String() != "invalid" {
+		t.Fatal("Editor reset bypassed validation or lost the invalid Code Intelligence draft")
+	}
+}
 
 func applyResetToOverrides(t *testing.T, stored setting.WorkspaceOverrides, edits []setting.Edit) setting.WorkspaceOverrides {
 	t.Helper()

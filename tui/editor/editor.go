@@ -77,6 +77,7 @@ type Editor struct {
 	scrollY                      int
 	folds                        foldState
 	wordWrap                     bool
+	wordWrapColumn               int
 	wrapOffset                   int
 	wrapBefore                   bool
 	rows                         editorRows

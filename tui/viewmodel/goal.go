@@ -105,9 +105,22 @@ func (m *App) offerGoalResume(agentID string) {
 	if m.queueCoreRestartStartup(agentID) {
 		return
 	}
-	goal, ok := m.ws.GoalForAgent(agentID)
-	resumable := goal.Status == conversation.GoalPaused || goal.Status == conversation.GoalBlocked || goal.Status == conversation.GoalActive && goal.Waiting
-	if !ok || !resumable {
+	if goal, ok := m.ws.GoalForAgent(agentID); ok && goalCanResume(goal) {
+		m.offerSessionDecision(func() {
+			latest, ok := m.ws.GoalForAgent(agentID)
+			if ok && latest.ID == goal.ID && goalCanResume(latest) {
+				m.showGoalResume(agentID, latest)
+			}
+		})
+	}
+}
+
+func goalCanResume(goal conversation.Goal) bool {
+	return goal.Status == conversation.GoalPaused || goal.Status == conversation.GoalBlocked || goal.Status == conversation.GoalActive && goal.Waiting
+}
+
+func (m *App) showGoalResume(agentID string, goal conversation.Goal) {
+	if m.ws.SessionsByAgent()[agentID] != m.ActiveSession {
 		return
 	}
 	facts := []decision.Fact{{Label: "Objective", Value: goal.Objective}, {Label: "Status", Value: tools.GoalStatusLabel(goal)}}
@@ -120,6 +133,7 @@ func (m *App) offerGoalResume(agentID string) {
 		Confirm:        decision.Answer{Label: "Resume goal", Shortcut: "y"},
 		Cancel:         decision.Answer{Label: "Not now", Shortcut: "n"},
 		SemanticsLabel: "Resume the session goal",
+		ReviewFirst:    true,
 	})
 }
 

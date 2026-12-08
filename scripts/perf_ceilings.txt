@@ -64,6 +64,17 @@ BenchmarkWrappedEditorWorkload/20000 3000 101
 BenchmarkWrappedRowPreparation/cold 12640000 48040
 BenchmarkWrappedRowPreparation/resize 0 0
 BenchmarkWrappedRowPreparation/typing_and_paint 6950000 207
+BenchmarkSmallColumnSpacedLineReflow/ascii/1 0 0
+BenchmarkSmallColumnSpacedLineReflow/ascii/2 40 1
+BenchmarkSmallColumnSpacedLineReflow/ascii/3 40 1
+BenchmarkSmallColumnSpacedLineReflow/ascii/8 40 1
+BenchmarkSmallColumnSpacedLineReflow/mixed/1 275 4
+BenchmarkSmallColumnSpacedLineReflow/mixed/2 275 4
+BenchmarkSmallColumnSpacedLineReflow/mixed/3 275 4
+BenchmarkSmallColumnSpacedLineReflow/mixed/8 275 4
+# Installing and moving across pre-ranked rows does not copy the catalog.
+BenchmarkRankedOpenFileInteraction/install-and-paint 2350 69
+BenchmarkRankedOpenFileInteraction/down-hover-and-paint 1100 45
 # Native syntax Go allocations only; native heap/RSS require separate evidence.
 BenchmarkNativeSyntaxPreparation/Python_200 10240 64
 BenchmarkNativeSyntaxPreparation/Python_20000 700000 96

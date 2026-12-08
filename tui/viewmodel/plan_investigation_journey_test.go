@@ -122,7 +122,10 @@ func TestPlanInvestigationThroughConnectedShell(t *testing.T) {
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
-	remoteJourneyUntilWithin(t, shells, 30*time.Second, func() bool { return len(app.agents.prompts) > 0 })
+	remoteJourneyUntilWithin(t, shells, 30*time.Second, func() bool {
+		letPromptAppear(app)
+		return len(app.agents.prompts) > 0
+	})
 	consent := app.agents.prompts[0]
 	if consent.request.operation != conversation.PlanInvestigationHostOperation || consent.offerAutoReview {
 		t.Fatalf("wrong prompt: %+v", consent.request)
@@ -139,9 +142,10 @@ func TestPlanInvestigationThroughConnectedShell(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
 		t.Fatal("test file reached source before approval")
 	}
-	pressKeys(t, app, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	pressKeys(t, app, tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: 'y', Text: "y"})
 	var rev conversation.PlanRevision
 	remoteJourneyUntilWithin(t, shells, 90*time.Second, func() bool {
+		letPromptAppear(app)
 		var ok bool
 		rev, ok = app.latestPlanRevision(id)
 		projection := app.activeSessionDeck()

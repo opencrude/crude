@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"crude/tui/agentnav"
-	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 
 	tea "charm.land/bubbletea/v2"
@@ -223,21 +222,6 @@ func (m *App) activeMsgList() *chatprojection.Renderer {
 	return nil
 }
 
-func (m *App) completeSubAgent(agentID string) {
-	node := m.ws.AgentMgr().Node(agentID)
-	if node == nil || node.State == nil || node.Parent == nil {
-		return
-	}
-	status := node.State.Status
-	if status == "" || status == "running" {
-		status = "completed"
-	}
-	change := m.ws.ApplyAgentEvent(agentstate.Event{AgentID: agentID, Type: "sub_agent_completed", Data: map[string]string{"agent_id": agentID, "status": status}})
-	if change.Accepted {
-		m.archiveSubAgentTab(agentID)
-	}
-}
-
 // archiveSubAgentTab is this shell's completion policy, not runtime settlement.
 func (m *App) archiveSubAgentTab(agentID string) {
 	node := m.ws.AgentMgr().Node(agentID)
@@ -300,18 +284,6 @@ func (m *App) activeMessageList() *chatprojection.Renderer {
 	for _, n := range m.ws.AgentMgr().AllNodes() {
 		if p := m.subPaneProjections.Existing(n.ID); p != nil {
 			return p.renderer
-		}
-	}
-	return nil
-}
-
-func (m *App) agentForView() *agentstate.State {
-	if n := m.AgentView.ActiveNode(); n != nil && n.State != nil {
-		return n.State
-	}
-	for _, n := range m.ws.AgentMgr().AllNodes() {
-		if n.State != nil {
-			return n.State
 		}
 	}
 	return nil

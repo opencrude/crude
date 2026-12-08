@@ -58,6 +58,8 @@ func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 	runAppCommand(t, app, cmd)
 	remoteJourneyUntil(t, shells, func() bool { return len(app.agents.prompts) == 1 && app.agents.prompts[0].question != nil })
 	state := app.agents.prompts[0]
+	// This connected fixture drains events without a Bubble Tea clock.
+	letPromptAppear(app)
 	screen := state.question
 	if !state.inline || !app.sessionDeckCapturesInput() {
 		t.Fatal("the active agent's question did not open in its focused deck")

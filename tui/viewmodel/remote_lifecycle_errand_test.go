@@ -21,7 +21,7 @@ func TestRemoteNewSessionClickWaitsForAutomaticErrandOpen(t *testing.T) {
 
 	app.requestWorkspaceErrandEnsure()
 	app.errand.ensureEarliest = time.Now().Add(-time.Millisecond)
-	app.LastInteractionTime = time.Now().Add(-errandEnsureQuietPeriod - time.Second)
+	app.LastInteractionTime = time.Now().Add(-shellQuietPeriod - time.Second)
 	errandOpen := app.workspaceErrandTick(time.Now())
 	if errandOpen == nil || !app.errand.ensureInFlight {
 		t.Fatal("the automatic Errand open did not start")
@@ -71,7 +71,7 @@ func TestRemoteWorkspaceSwitchWaitsForAutomaticErrandOpen(t *testing.T) {
 
 	app.requestWorkspaceErrandEnsure()
 	app.errand.ensureEarliest = time.Now().Add(-time.Millisecond)
-	app.LastInteractionTime = time.Now().Add(-errandEnsureQuietPeriod - time.Second)
+	app.LastInteractionTime = time.Now().Add(-shellQuietPeriod - time.Second)
 	errandOpen := app.workspaceErrandTick(time.Now())
 	if errandOpen == nil || !app.errand.ensureInFlight {
 		t.Fatal("the automatic Errand open did not start")

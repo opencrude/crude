@@ -106,7 +106,9 @@ func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 	var held shellport.ReplicaChangesMsg
 	for {
 		msg := pushNext(t, slowMessages)
-		if batch := msg.Batch.(publicationBatch); batch.topic == coreprotocol.TopicWorkspace {
+		// Language-server batches share the channel; only a workspace
+		// publication is the snapshot this test holds back.
+		if batch, ok := msg.Batch.(publicationBatch); ok && batch.topic == coreprotocol.TopicWorkspace {
 			held = msg
 			break
 		}

@@ -22,7 +22,7 @@ func (e *Editor) SetPresentation(settings setting.Editor) {
 	}
 	e.eachView(func(view *Editor) {
 		view.SetLineNumbers(settings.LineNumbers)
-		view.setWrapping(settings.WordWrap)
+		view.setWrapping(settings.WordWrap, settings.WordWrapColumn)
 		if view.syntaxColors != settings.SyntaxTheme {
 			view.syntaxColors = settings.SyntaxTheme
 			view.refreshSyntaxPalette()

@@ -58,10 +58,13 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 	if msg.reset != nil && m.overlayHost != nil {
 		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
 		if body != nil && body.Model() == msg.reset {
-			msg.reset.FinishSave(nil)
 			application, effective, overrides := m.settingsLayers()
+			// Rebase before releasing the old draft; committing it would
+			// clear unsaved field state unrelated to this page reset.
+			next := msg.reset.SectionResetModel(application, effective, overrides, msg.category)
+			msg.reset.FinishSave(nil)
 			body.CancelRemoteAccess()
-			body.SetModel(msg.reset.SectionResetModel(application, effective, overrides, msg.category))
+			body.SetModel(next)
 			m.bindRemoteSettings(body)
 		}
 	}

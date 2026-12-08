@@ -1682,6 +1682,12 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 		}
 		if !s.model.BeginSave() {
+			if s.model.invalidWrapColumn() {
+				s.syncModel()
+				s.form.FocusField(fieldWordWrapColumn)
+				s.FocusForm()
+				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+			}
 			return ui.EventResult{Handled: true}
 		}
 		s.syncAccountControls()

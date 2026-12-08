@@ -333,11 +333,11 @@ func (m *Model) handleMouseMotion(msg tea.MouseMotionMsg) bool {
 	m.mu.RLock()
 	so := m.scrollOffset
 	visH := m.visibleHeight
+	count := len(m.visibleNodes)
 	m.mu.RUnlock()
 
-	nodes := m.VisibleNodes()
 	idx := msg.Y + so
-	if idx < 0 || idx >= len(nodes) || msg.Y >= visH {
+	if msg.Y < 0 || idx < 0 || idx >= count || msg.Y >= visH {
 		return m.Hover.Clear()
 	}
 	return m.Hover.Set(idx)
@@ -353,13 +353,10 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 	so := m.scrollOffset
 	m.mu.RUnlock()
 
-	nodes := m.VisibleNodes()
-	idx := msg.Y + so
-	if idx < 0 || idx >= len(nodes) {
+	node := m.VisibleNodeAt(msg.Y + so)
+	if node == nil {
 		return nil
 	}
-
-	node := nodes[idx]
 
 	// Select the node at the clicked position.
 	m.Select(node.Path)
@@ -399,9 +396,8 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 		}
 
 	case tea.MouseWheelDown:
-		nodes := m.VisibleNodes()
 		m.mu.Lock()
-		maxOffset := max(len(nodes)-m.visibleHeight, 0)
+		maxOffset := max(len(m.visibleNodes)-m.visibleHeight, 0)
 		if m.scrollOffset < maxOffset {
 			m.scrollOffset += scrollLines
 			if m.scrollOffset > maxOffset {
@@ -447,8 +443,7 @@ func (m *Model) GoToTop() {
 
 // GoToBottom sets the cursor to the last visible node.
 func (m *Model) GoToBottom() {
-	nodes := m.VisibleNodes()
-	m.SetCursorIndex(len(nodes) - 1)
+	m.SetCursorIndex(m.VisibleNodeCount() - 1)
 	m.updateScrollOffset()
 }
 

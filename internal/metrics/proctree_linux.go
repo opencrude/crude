@@ -32,11 +32,11 @@ func processParents(ctx context.Context) (map[int32]int32, error) {
 			continue
 		}
 		// "pid (comm) state ppid ...": comm may contain spaces and parens.
-		end := bytes.LastIndexByte(stat, ')')
-		if end < 0 {
+		_, rest, found := bytes.CutLast(stat, []byte{')'})
+		if !found {
 			continue
 		}
-		fields := bytes.Fields(stat[end+1:])
+		fields := bytes.Fields(rest)
 		if len(fields) < 2 {
 			continue
 		}

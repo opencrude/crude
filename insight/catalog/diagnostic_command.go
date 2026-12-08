@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -69,8 +70,6 @@ func cloneDiagnosticCommand(r *DiagnosticCommand) *DiagnosticCommand {
 		copy.Requests[i] = bytes.Clone(request)
 	}
 	copy.Severity = make(map[string]uint32, len(r.Severity))
-	for category, severity := range r.Severity {
-		copy.Severity[category] = severity
-	}
+	maps.Copy(copy.Severity, r.Severity)
 	return &copy
 }

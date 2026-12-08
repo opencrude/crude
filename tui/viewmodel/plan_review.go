@@ -743,23 +743,35 @@ func (m *App) offerPlanReview(agentID string, generation uint64) {
 
 // showPlanDecision opens or refreshes the docked plan decision.
 func (m *App) showPlanDecision(agentID string, revision conversation.PlanRevision) {
-	spec, data := planDecisionSpec(revision)
 	projection := m.activeSessionProjection()
 	if projection == nil {
 		return
 	}
 	if projection.decisionAgentID == agentID && projection.decision != nil && projection.decision.Purpose() == "implement_plan" {
+		spec, data := planDecisionSpec(revision)
 		if projection.decisionData != data {
 			projection.decision.Show(spec)
 			projection.decisionData = data
+			if projection.deckFocused && projection.deck.Active() != nil && projection.deck.Active().ID == sessionDecisionPanelID {
+				projection.deckFocus = projection.decision.InitialFocus()
+			}
 			projection.deckHost.MarkLayout()
 		}
 		return
 	}
-	m.openSessionDecision(agentID, "Plan", spec)
-	if projection.decisionAgentID == agentID {
-		projection.decisionData = data
-	}
+	number, generation := revision.Number, revision.Generation
+	m.offerSessionDecision(func() {
+		latest, ok := m.latestPlanRevision(agentID)
+		if !ok || !latest.Open() || latest.Number != number ||
+			latest.Generation != generation || !m.ws.PlanModeForAgent(agentID) {
+			return
+		}
+		spec, data := planDecisionSpec(latest)
+		m.openSessionDecision(agentID, "Plan", spec)
+		if projection.decisionAgentID == agentID {
+			projection.decisionData = data
+		}
+	})
 }
 
 // planDecisionSpec builds the decision for an open revision. Comments that
@@ -767,7 +779,7 @@ func (m *App) showPlanDecision(agentID string, revision conversation.PlanRevisio
 func planDecisionSpec(revision conversation.PlanRevision) (decision.Spec, string) {
 	pending := revision.PendingComments()
 	spec := decision.Spec{
-		Purpose: "implement_plan", Title: "Implement this plan?", ReadingLayout: true,
+		Purpose: "implement_plan", Title: "Implement this plan?", ReadingLayout: true, ReviewFirst: true,
 		Facts:          []decision.Fact{{Label: "Plan", Value: fmt.Sprintf("%s · revision %d", revision.Title, revision.Number)}},
 		Cancel:         decision.Answer{Label: "Keep planning", Shortcut: "n"},
 		SemanticsLabel: "Implement the proposed plan",

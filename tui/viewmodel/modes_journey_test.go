@@ -188,6 +188,18 @@ func TestPlanProposalOfferConnectedJourney(t *testing.T) {
 	shell.app.setFocusInput()
 	_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, shell.app, cmd)
+	shell.app.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		projection := shell.app.activeSessionProjection()
+		return projection != nil && projection.decisionOffer != nil
+	})
+	for _, r := range "yc" {
+		shell.app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	if shell.app.sessionDecisionPending() || shell.app.composer.input.Value() != "ayc" {
+		t.Fatal("the plan offer interrupted the next draft")
+	}
+	letPromptAppear(shell.app)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		projection := shell.app.activeSessionProjection()
 		return projection != nil && projection.decision.Purpose() == "implement_plan"
@@ -196,6 +208,12 @@ func TestPlanProposalOfferConnectedJourney(t *testing.T) {
 	revision, ok := shell.app.latestPlanRevision(id)
 	if !shell.app.ws.PlanModeForAgent(id) || !ok || projection.decisionData != "1:implement:0" || revision.Title != "Add" {
 		t.Fatalf("connected proposal was not offered in Plan mode: %q %+v", projection.decisionData, revision)
+	}
+	shell.app.paintShellFrame()
+	_, accidental := shell.app.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	runAppCommand(t, shell.app, accidental)
+	if !shell.app.ws.PlanModeForAgent(id) || !shell.app.sessionDecisionPending() {
+		t.Fatal("a stray letter accepted the plan before the user chose an action")
 	}
 }
 

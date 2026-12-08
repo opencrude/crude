@@ -77,7 +77,7 @@ func wrapRowMetrics(m rowMetrics, width int, reuse []rowRun) rowLine {
 	if m.width <= width {
 		return rowLine{width: m.width, count: 1, stride: width}
 	}
-	if len(m.atomic) == 0 && len(m.breaks) == 0 {
+	if len(m.atomic) == 0 && (width == 1 || len(m.breaks) == 0) {
 		return rowLine{width: m.width, count: max(1, (m.width+width-1)/width), stride: width}
 	}
 	add := func(col, step, count int) {
@@ -96,17 +96,38 @@ func wrapRowMetrics(m rowMetrics, width int, reuse []rowRun) rowLine {
 		line.runs = append(line.runs, rowRun{line.count, col, count, step})
 		line.count += count
 	}
+	if width == 1 {
+		// Word breaks cannot shorten a single-cell row. Walk just wide
+		// graphemes and represent the intervening cells as arithmetic runs.
+		col := 0
+		for _, unit := range m.atomic {
+			add(col, 1, unit.start-col)
+			add(unit.start, unit.end-unit.start, 1)
+			col = unit.end
+		}
+		add(col, 1, m.width-col)
+		return line
+	}
+	atomicIndex, breakIndex := 0, 0
 	for start := 0; start < m.width; {
 		end := min(m.width, start+width)
 		if end < m.width {
-			i := sort.Search(len(m.atomic), func(i int) bool { return m.atomic[i].end > end })
-			if i < len(m.atomic) && m.atomic[i].start < end {
-				end = m.atomic[i].start
-				if end <= start {
-					end = m.atomic[i].end
-				} // a glyph wider than this entire pane
+			// Both window edges move forward, even when the end snaps
+			// to a grapheme boundary. Visit each boundary at most once.
+			for atomicIndex < len(m.atomic) && m.atomic[atomicIndex].end <= end {
+				atomicIndex++
 			}
-			stop := sort.Search(len(m.breaks), func(i int) bool { return m.breaks[i] > end }) - 1
+			if atomicIndex < len(m.atomic) && m.atomic[atomicIndex].start < end {
+				unit := m.atomic[atomicIndex]
+				end = unit.start
+				if end <= start {
+					end = unit.end // a glyph wider than the wrap width
+				}
+			}
+			for breakIndex < len(m.breaks) && m.breaks[breakIndex] <= end {
+				breakIndex++
+			}
+			stop := breakIndex - 1
 			if stop >= 0 && m.breaks[stop] > start {
 				end = m.breaks[stop]
 			}

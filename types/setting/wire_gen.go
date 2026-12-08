@@ -1926,12 +1926,13 @@ func (z *Edit) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Editor) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 15
-	o = append(o, 0x9f)
+	// array header, size 16
+	o = append(o, 0xdc, 0x0, 0x10)
 	o = msgp.AppendString(o, z.IndentStyle)
 	o = msgp.AppendInt(o, z.IndentSize)
 	o = msgp.AppendInt(o, z.TabSize)
 	o = msgp.AppendBool(o, z.WordWrap)
+	o = msgp.AppendInt(o, z.WordWrapColumn)
 	o = msgp.AppendBool(o, z.LineNumbers)
 	o = msgp.AppendString(o, z.SyntaxTheme)
 	o = msgp.AppendBool(o, z.Minimap)
@@ -1962,8 +1963,8 @@ func (z *Editor) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 15 {
-		err = msgp.ArrayError{Wanted: 15, Got: zb0001}
+	if zb0001 != 16 {
+		err = msgp.ArrayError{Wanted: 16, Got: zb0001}
 		return
 	}
 	z.IndentStyle, bts, err = msgp.ReadStringBytes(bts)
@@ -1984,6 +1985,11 @@ func (z *Editor) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.WordWrap, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "WordWrap")
+		return
+	}
+	z.WordWrapColumn, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "WordWrapColumn")
 		return
 	}
 	z.LineNumbers, bts, err = msgp.ReadBoolBytes(bts)
@@ -2051,7 +2057,7 @@ func (z *Editor) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Editor) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.IndentStyle) + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.SyntaxTheme) + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(string(z.AutoSave)) + msgp.IntSize + msgp.StringPrefixSize + len(z.RenderWhitespace) + msgp.BoolSize + z.NewFileEncoding.Msgsize() + msgp.StringPrefixSize + len(z.TextDirection) + msgp.StringPrefixSize + len(z.MarkdownView)
+	s = 3 + msgp.StringPrefixSize + len(z.IndentStyle) + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.IntSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.SyntaxTheme) + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(string(z.AutoSave)) + msgp.IntSize + msgp.StringPrefixSize + len(z.RenderWhitespace) + msgp.BoolSize + z.NewFileEncoding.Msgsize() + msgp.StringPrefixSize + len(z.TextDirection) + msgp.StringPrefixSize + len(z.MarkdownView)
 	return
 }
 

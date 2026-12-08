@@ -19,7 +19,6 @@ const (
 	// competes with a restore, switch or first input. Work for Errand does not
 	// wait for a quiet shell: it starts as soon as the lifecycle slot is free.
 	errandEnsureStartupDelay = 2 * time.Second
-	errandEnsureQuietPeriod  = 3 * time.Second
 )
 
 // workspaceErrandAgent returns the root agent of this workspace's open Errand
@@ -112,15 +111,6 @@ func (m *App) requestWorkspaceErrandEnsure() {
 // workspaceErrandTick is the only automatic start point. It yields to user
 // work, history restore and any lifecycle operation already in flight.
 func (m *App) workspaceErrandTick(now time.Time) tea.Cmd {
-	if m.agents.prompt == nil {
-		// A waiting Errand question opens when the user pauses.
-		for _, state := range m.agents.prompts {
-			if !state.inline && !m.errandPromptWaits(state) {
-				m.openNextAgentPrompt()
-				break
-			}
-		}
-	}
 	if !m.errand.ensureScheduled || m.errand.ensureInFlight || m.errand.ensureFailed {
 		return nil
 	}
@@ -132,7 +122,7 @@ func (m *App) workspaceErrandTick(now time.Time) tea.Cmd {
 		m.history.operation != nil || m.history.safetyOperation != nil {
 		return nil
 	}
-	if len(m.errand.orders) == 0 && !m.errand.openRequested && !m.LastInteractionTime.IsZero() && now.Sub(m.LastInteractionTime) < errandEnsureQuietPeriod {
+	if len(m.errand.orders) == 0 && !m.errand.openRequested && !m.shellInputQuiet(now) {
 		return nil
 	}
 	return m.ensureWorkspaceErrand()

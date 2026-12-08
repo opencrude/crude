@@ -10,6 +10,9 @@ import (
 	"crude/tui/surface"
 )
 
+// DecisionKeyHint tells the user how to focus a guarded decision's buttons.
+const DecisionKeyHint = "Press Tab to choose."
+
 // ButtonVariant controls the visual style of a button in an ActionBar.
 type ButtonVariant int
 

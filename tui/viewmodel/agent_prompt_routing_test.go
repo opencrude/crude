@@ -139,6 +139,8 @@ func TestFamilyTabCloseDeliversDenyToExactChildBackend(t *testing.T) {
 		}
 	}
 	app.paintShellFrame()
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyTab})
+	app.paintShellFrame()
 	_, command := app.dispatchKeyPress(tea.KeyPressMsg{Code: 'y', Text: "y"})
 	if command == nil {
 		t.Fatal("remaining request lost keyboard focus when the tab strip disappeared")
@@ -191,6 +193,171 @@ func emitTestPermission(app *App, owner, block string) {
 	}})
 }
 
+// letPromptAppear advances only prompt presentation in journeys that do not
+// run the Bubble Tea clock. Typing regressions drive App.Update itself.
+func letPromptAppear(app *App) {
+	now := time.Now()
+	app.LastInteractionTime = now.Add(-shellQuietPeriod)
+	app.tickAgentPrompts(now)
+	app.tickSessionDecision(now)
+}
+
+func TestAgentPromptsDoNotTakeKeysWhileTheUserTypes(t *testing.T) {
+	for _, owner := range []string{"beta", "child-a"} {
+		t.Run(owner, func(t *testing.T) {
+			app, _, beta, channels := newBackendPromptFamilyApp(t)
+			restrictFixture(t, wsOf(app))
+			target := owner
+			if owner == "beta" {
+				target = beta
+			}
+			app.composer.input.SetInput("")
+			app.setFocusInput()
+			app.paintShellFrame()
+			typeKey := func(r rune) { app.Update(tea.KeyPressMsg{Code: r, Text: string(r)}) }
+			typeKey('a')
+			emitTestPermission(app, target, "wait-for-pause")
+			if len(app.agents.prompts) != 1 {
+				t.Fatal("request was not retained while typing")
+			}
+			state := app.agents.prompts[0]
+			for i, r := range "nyan" {
+				app.Update(TickMsg(time.Now()))
+				app.paintShellFrame()
+				if app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || state.inline {
+					t.Fatal("permission took focus in the middle of typing")
+				}
+				typeKey(r)
+				if got, want := app.composer.input.Value(), "anyan"[:i+2]; got != want {
+					t.Fatalf("typed characters: got %q want %q; focus=%v window=%v", got, want, app.focusTarget(), app.overlayHost.Top())
+				}
+			}
+			if got := app.composer.input.Value(); got != "anyan" {
+				t.Fatalf("typed characters did not reach the draft: %q", got)
+			}
+			if owner == "child-a" {
+				app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+				if got := app.composer.input.Value(); got != "anyan" || len(app.composer.admissions) != 0 {
+					t.Fatal("Enter sent or steered while the same family still needed permission")
+				}
+				app.toggleComposer()
+				app.paintShellFrame()
+				app.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+				_, commit := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl})
+				runAppCommand(t, app, commit)
+				if len(app.composer.admissions) != 0 || !app.overlayHost.IsOpen(ui.OverlayComposer) {
+					t.Fatal("the floating composer bypassed its family's permission")
+				}
+				app.overlayHost.Close(ui.OverlayComposer)
+				app.setFocusInput()
+			}
+			app.LastInteractionTime = time.Now().Add(-shellQuietPeriod)
+			app.Update(TickMsg(time.Now()))
+			app.paintShellFrame()
+			if owner == "beta" && app.agents.prompt != state || owner == "child-a" && !state.inline {
+				t.Fatal("the retained request did not appear after the user paused")
+			}
+			for _, msg := range []tea.KeyPressMsg{{Code: tea.KeyLeft, Mod: tea.ModShift}, {Code: 'a', Text: "a"}, {Code: 'y', Text: "y"}, {Code: 'n', Text: "n"}, {Code: tea.KeyEnter}} {
+				_, cmd := app.Update(msg)
+				if cmd != nil {
+					runAppCommand(t, app, cmd)
+				}
+				if app.agents.promptForScreen(state.confirmation) != state {
+					t.Fatalf("an unreviewed permission accepted %s", msg)
+				}
+			}
+			if got := app.composer.input.Value(); got != "anyan" {
+				t.Fatalf("presenting the prompt changed the draft: %q", got)
+			}
+			app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+			app.paintShellFrame()
+			_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: 'n', Text: "n"})
+			if cmd == nil {
+				t.Fatal("Deny was not available after the user focused the choices")
+			}
+			runAppCommand(t, app, cmd)
+			if app.agents.promptForScreen(state.confirmation) != nil {
+				t.Fatal("the deliberate decision did not close the request")
+			}
+			select {
+			case response := <-channels[target]:
+				if response.RequestID != "wait-for-pause" || response.Value != "deny" {
+					t.Fatalf("wrong decision: %+v", response)
+				}
+			default:
+				t.Fatal("the deliberate decision did not reach the exact backend")
+			}
+		})
+	}
+}
+
+func TestAgentQuestionWaitsForSearchInputAndOpenModal(t *testing.T) {
+	app := newPromptFamilyApp(t)
+	app.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl | tea.ModAlt})
+	app.paintShellFrame()
+	if app.find.inFiles == nil {
+		t.Fatal("Go to File did not open")
+	}
+	app.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	app.handleAgentEvent(AgentEventMsg{AgentID: "beta", Type: "blocking", Data: map[string]any{
+		"block_id": "question-during-search", "operation": "questions", "tool": "question",
+		"questions_json": `[{"question":"Continue the fixture?","options":["Yes","No"]}]`,
+	}})
+	app.Update(tea.PasteMsg{Content: "own"})
+	if app.agents.prompt != nil || len(app.agents.prompts) != 1 || app.find.inFiles.Query() != "down" {
+		t.Fatal("the question took input away from Go to File")
+	}
+
+	app.closeFindInFiles()
+	app.openWorkspaceSettings()
+	app.LastInteractionTime = time.Now().Add(-shellQuietPeriod)
+	app.Update(TickMsg(time.Now()))
+	if app.agents.prompt != nil || !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+		t.Fatal("the queued question opened over Settings")
+	}
+	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	app.Update(TickMsg(time.Now()))
+	if app.agents.prompt == nil || app.agents.prompt.request.blockID != "question-during-search" {
+		t.Fatal("the same question did not appear when the shell was available")
+	}
+}
+
+func TestReplacementPermissionDoesNotInheritChoiceFocusBeforePaint(t *testing.T) {
+	app, _, _, channels := newBackendPromptFamilyApp(t)
+	emitTestPermission(app, "child-a", "old-permission")
+	emitTestPermission(app, "child-b", "new-permission")
+	app.paintShellFrame()
+	app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	app.handleAgentEvent(AgentEventMsg{AgentID: "child-a", Type: "blocking_complete", Data: map[string]string{"block_id": "old-permission"}})
+	_, accidental := app.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	runAppCommand(t, app, accidental)
+	if len(channels["child-b"]) != 0 || len(app.agents.prompts) != 1 || app.agents.prompts[0].request.blockID != "new-permission" {
+		t.Fatal("the next permission inherited the previous request's armed focus")
+	}
+}
+
+func TestAgentPermissionWaitsWhileTypingInAnEditor(t *testing.T) {
+	app := newPromptFamilyApp(t)
+	openTestEditor(t, app)
+	app.paintShellFrame()
+	ed := app.EditorState.Editor
+	ed.SetCursorPosition(0, 0)
+	source := ed.Value()
+	app.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	emitTestPermission(app, "beta", "permission-during-edit")
+	app.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	app.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if app.agents.prompt != nil || len(app.agents.prompts) != 1 || ed.Value() != "ayn"+source {
+		t.Fatal("the permission took input away from the editor")
+	}
+	app.dismissAgentPromptBlock("beta", "permission-during-edit")
+	app.LastInteractionTime = time.Now().Add(-shellQuietPeriod)
+	app.Update(TickMsg(time.Now()))
+	if app.agents.prompt != nil || len(app.agents.prompts) != 0 {
+		t.Fatal("a completed queued permission reappeared when typing stopped")
+	}
+}
+
 func TestQuestionReviewRetainedAcrossFamilySwitchAndConcurrentRequests(t *testing.T) {
 	app := newPromptFamilyApp(t)
 	wsOf(app).Logger = stubLogger{}
@@ -208,6 +375,9 @@ func TestQuestionReviewRetainedAcrossFamilySwitchAndConcurrentRequests(t *testin
 		t.Fatal("first owner did not retain explicit review")
 	}
 	second := emit("child-b", "second-question", `[{"question":"SECOND_OWNER_QUESTION","options":["SECOND_ANSWER"]}]`)
+	app.LastInteractionTime = time.Now().Add(-shellQuietPeriod)
+	app.tickAgentPrompts(time.Now())
+	app.paintShellFrame()
 	if first.projection != second.projection || first.projection.deck.Active().ID != first.panelID() {
 		t.Fatal("later question replaced the active owner's review")
 	}

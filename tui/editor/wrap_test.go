@@ -129,6 +129,96 @@ func TestWrapLinkedViewsKeepIndependentRowsAndToggleAnchors(t *testing.T) {
 	}
 }
 
+func TestWrapColumnCapsPaintAndMotionAtEachPaneWidth(t *testing.T) {
+	const source = "abcdefghijklmnopqrstuvwxyz\nend"
+	e := loadEditorText(t, "column.txt", source)
+	preferences := wrapSettings(4)
+	if err := setting.DecodeStored([]byte(`{"word_wrap_column":7}`), &preferences); err != nil {
+		t.Fatal(err)
+	}
+	e.SetPresentation(preferences)
+	peer := e.NewLinkedView()
+	t.Cleanup(peer.Close)
+	checkRows := func(view *Editor, textArea int, starts string) {
+		t.Helper()
+		x := view.GutterWidth()
+		b := paintWrapped(t, view, x+textArea, 10)
+		for row, want := range starts {
+			if got := b.Get(x, row).Char; got != want {
+				t.Fatalf("width %d, row %d starts with %q, want %q", textArea, row, got, want)
+			}
+		}
+		if got := view.ScrollModel().Content(); got != len(starts) {
+			t.Fatalf("width %d has %d scroll rows, want %d", textArea, got, len(starts))
+		}
+	}
+	checkRows(e, 22, "ahove")    // Seven columns in a wide pane.
+	checkRows(peer, 8, "agmsye") // Six columns in a narrow pane.
+	e.SetCursorPosition(0, 1)
+	e.HandleEvent(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift})
+	if e.CursorCol() != 8 || e.SelectedText() != "bcdefgh" {
+		t.Fatal("vertical motion did not follow the capped rows", e.cursor, e.SelectedText())
+	}
+	caret, _ := e.Caret()
+	revision := e.Revision()
+	checkRows(e, 8, "agmsye")
+	checkRows(e, 22, "ahove")
+	if got, _ := e.Caret(); got != caret || e.SelectedText() != "bcdefgh" {
+		t.Fatal("resizing changed source selection or caret", got, e.SelectedText())
+	}
+	preferences.WordWrap = false
+	e.SetPresentation(preferences)
+	x := e.GutterWidth()
+	b := paintEditor(e, x+22, 10)
+	if b.Get(x+7, 0).Char != 'h' || b.Get(x, 1).Char != 'e' || !e.hScrollbarVisible {
+		t.Fatal("Word wrap Off still applied the wrap column")
+	}
+	e.SetPresentation(wrapSettings(4))
+	checkRows(e, 22, "aue") // Zero uses the available twenty text columns.
+	checkRows(peer, 22, "aue")
+	if e.Value() != source || e.Modified() || e.Revision() != revision {
+		t.Fatal("changing the wrap column or pane width changed the document")
+	}
+}
+
+func TestWrapColumnKeepsWideGraphemeWholeAtOneColumn(t *testing.T) {
+	const source = "a界éz"
+	e := loadEditorText(t, "column.txt", source)
+	preferences := wrapSettings(4)
+	preferences.WordWrapColumn = 1
+	e.SetPresentation(preferences)
+	x := e.GutterWidth()
+	b := paintWrapped(t, e, 40, 10)
+	for row, want := range []string{"a", "界", "é", "z"} {
+		if got := b.Get(x, row).Content; got != want {
+			t.Fatalf("row %d starts with %q, want complete grapheme %q", row, got, want)
+		}
+	}
+	if e.ScrollModel().Content() != 4 || e.Value() != source {
+		t.Fatal("one-column wrapping split a grapheme or changed the source")
+	}
+}
+
+func BenchmarkSmallColumnSpacedLineReflow(b *testing.B) {
+	const pairs = 1 << 20
+	for _, sample := range []struct{ name, raw string }{
+		{"ascii", strings.Repeat("x ", pairs)},
+		{"mixed", strings.Repeat("x ", pairs/2) + "界 " + strings.Repeat("x ", pairs/2)},
+	} {
+		metrics := measureRowMetrics(sample.raw, 4)
+		for _, width := range []int{1, 2, 3, 8} {
+			b.Run(fmt.Sprintf("%s/%d", sample.name, width), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					if got := wrapRowMetrics(metrics, width, nil).textRows(); got < (metrics.width-len(metrics.atomic)+width-1)/width {
+						b.Fatalf("wrapped %d cells into %d rows", metrics.width, got)
+					}
+				}
+			})
+		}
+	}
+}
+
 func BenchmarkWrappedEditorWorkload(b *testing.B) {
 	for _, size := range []int{200, 20000} {
 		b.Run(fmt.Sprint(size), func(b *testing.B) {

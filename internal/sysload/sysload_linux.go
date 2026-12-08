@@ -46,7 +46,7 @@ func parseSomeTotal(text string) float64 { return parseSomeField(text, "total=")
 
 // parseSomeField reads one field of the "some" line, -1 when absent.
 func parseSomeField(text, prefix string) float64 {
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || fields[0] != "some" {
 			continue

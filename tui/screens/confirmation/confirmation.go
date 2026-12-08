@@ -36,6 +36,8 @@ type Details struct {
 	OfferAutoReview   bool
 	InvestigationPath bool
 	Directory         string
+	// ReviewFirst requires focus on the actions before a key can choose one.
+	ReviewFirst bool
 }
 
 // Choice is one answer a tool confirmation offers. The docked screen and the
@@ -155,13 +157,20 @@ func (s *Screen) Reset(details Details) {
 	s.details = details
 	hostConsent := details.Operation == conversation.PlanInvestigationHostOperation
 	modelSwitch := details.Operation == conversation.ModelSwitchOperation
+	title := "Confirmation required"
+	if modelSwitch {
+		title = "Model switch"
+	}
+	if details.ReviewFirst {
+		title = ui.DecisionKeyHint
+	}
 	s.remember, s.decisionPending = nil, false
 	if modelSwitch {
-		s.form = ui.NewDockedReadingForm(FormID, "Model switch", "Switch to "+details.Target+". Keep context sends the current context without a new summary. If it does not fit, the run pauses. Change this choice in Application settings > General.", s.tokens)
+		s.form = ui.NewDockedReadingForm(FormID, title, "Switch to "+details.Target+". Keep context sends the current context without a new summary. If it does not fit, the run pauses. Change this choice in Application settings > General.", s.tokens)
 		s.remember = ui.NewRememberChoiceToggle(RememberID, "confirmation.remember", s.tokens)
 		s.remember.SetCancelAction("confirmation.cancel")
 	} else if hostConsent {
-		s.form = ui.NewDockedReadingForm(FormID, "Confirmation required", details.Question+"\n"+details.HostDetails(), s.tokens)
+		s.form = ui.NewDockedReadingForm(FormID, title, details.Question+"\n"+details.HostDetails(), s.tokens)
 	} else {
 		model := ui.NewFormModel()
 		for _, field := range []struct{ id, label, value string }{
@@ -182,9 +191,9 @@ func (s *Screen) Reset(details Details) {
 			}
 			model.AddField(state)
 		}
-		s.form = ui.NewDockedForm(FormID, model, "Confirmation required", details.Question, s.tokens)
+		s.form = ui.NewDockedForm(FormID, model, title, details.Question, s.tokens)
 	}
-	if hostConsent {
+	if hostConsent && !details.ReviewFirst {
 		for _, choice := range details.Choices() {
 			s.form.SetChordAction(choice.Shortcut, choiceActionPrefix+choice.ID)
 		}
@@ -199,6 +208,15 @@ func (s *Screen) Reset(details Details) {
 			break
 		}
 	}
+}
+
+// InitialFocus keeps keys on the request details until the user moves to the
+// actions. Clicking a button is deliberate and needs no extra keyboard step.
+func (s *Screen) InitialFocus() ui.ComponentID {
+	if s.details.ReviewFirst {
+		return ScreenID
+	}
+	return ActionsID
 }
 
 // actionButtons lists the request's choices. Inspect agent is offered only in
@@ -312,7 +330,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.actions.Layout(ctx, ui.Rect{Y: r.H - chrome, W: r.W, H: chrome})
 }
 func (s *Screen) Paint(_ *surface.CellBuffer, _, _ int, _ ui.PaintContext) {}
-func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
+
+// Handle routes reader navigation without activating an unfocused choice.
+func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if !evt.IsKey() {
 		return ui.EventResult{}
 	}
@@ -326,6 +346,19 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	switch key.Code {
 	case tea.KeyEsc:
 		return s.cancel()
+	case tea.KeyTab:
+		target := ActionsID
+		if ctx.Focused && s.details.ReviewFirst && s.remember != nil && !key.Mod.Contains(tea.ModShift) {
+			target = RememberID
+		}
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: target}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	}
+	if s.details.ReviewFirst {
+		return ui.EventResult{Handled: true}
+	}
+	switch key.Code {
+	case tea.KeyLeft, tea.KeyRight:
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: ActionsID}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case tea.KeyEnter:
 		if s.details.Operation == conversation.ModelSwitchOperation {
 			return s.result(conversation.ModelSwitchCancel)
@@ -334,8 +367,6 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 			return s.result(ChoiceDeny)
 		}
 		return s.result(ChoiceAllow)
-	case tea.KeyLeft, tea.KeyRight, tea.KeyTab:
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: ActionsID}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
 	for _, choice := range s.details.Choices() {
 		if key.String() == choice.Shortcut {

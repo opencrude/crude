@@ -79,7 +79,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		}
 		hovered := st.Hovered
 		if !hovered && model != nil && model.Hover.Index >= 0 {
-			if nodes := model.VisibleNodes(); model.Hover.Index < len(nodes) && nodes[model.Hover.Index] == node {
+			if model.VisibleNodeAt(model.Hover.Index) == node {
 				hovered = true
 			}
 		}
@@ -221,6 +221,11 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		if nameMax < 1 {
 			nameMax = 1
 		}
+		if node.searchParent != "" && nameMax >= 12 {
+			// Leave room for location even for identical long names on a
+			// narrow picker; unused name cells are still given to the path.
+			nameMax -= min(nameMax/3, rendering.VisibleWidth(node.searchParent)+2)
+		}
 		nameText := node.Name
 		truncated := false
 		if rendering.VisibleWidth(node.Name) > nameMax {
@@ -249,6 +254,10 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			x = buf.WriteString(x, y, nameText, nameFG, bg, nameAttr)
 		} else {
 			x = writeNameHighlighted(buf, x, y, nameText, truncated, matchPos, nameFG, tokens.Color(ui.ColorAccent), bg, nameAttr)
+		}
+		if node.searchParent != "" && indicatorX-x > 2 {
+			location := rendering.TruncateMiddleVisual(node.searchParent, indicatorX-x-2, "…")
+			x = buf.WriteString(x+2, y, location, tokens.Color(ui.ColorMuted), bg, 0)
 		}
 
 		for fx := x; fx < indicatorX; fx++ {
@@ -464,7 +473,7 @@ func SyncScrollModel(model *Model, scroll *ui.ScrollModel, viewport int) {
 	if model == nil || scroll == nil {
 		return
 	}
-	n := len(model.VisibleNodes())
+	n := model.VisibleNodeCount()
 	scroll.SetViewport(viewport)
 	scroll.SetContent(n)
 	scroll.ScrollTo(model.ScrollOffset())

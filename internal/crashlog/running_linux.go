@@ -20,11 +20,11 @@ func processRunning(pid int, started time.Time) bool {
 	// Field 22 counts clock ticks since boot; the command name in field 2
 	// can hold spaces, so count from its closing parenthesis.
 	text := string(stat)
-	end := strings.LastIndexByte(text, ')')
-	if end < 0 {
+	_, rest, found := strings.CutLast(text, ")")
+	if !found {
 		return true
 	}
-	fields := strings.Fields(text[end+1:])
+	fields := strings.Fields(rest)
 	if len(fields) < 20 {
 		return true
 	}
@@ -47,7 +47,7 @@ func bootTime() (time.Time, bool) {
 	if err != nil {
 		return time.Time{}, false
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if value, ok := strings.CutPrefix(line, "btime "); ok {
 			seconds, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 			if err != nil {

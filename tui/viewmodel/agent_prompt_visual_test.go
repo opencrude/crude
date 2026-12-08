@@ -25,6 +25,7 @@ func TestAgentPromptFamilyVisualAcceptance(t *testing.T) {
 		t.Skip("requires the sequential scripts/tuishot.sh workflow and a dedicated terminal")
 	}
 	app, alpha, beta, _ := newBackendPromptFamilyApp(t)
+	restrictFixture(t, wsOf(app))
 	app.maybeHydrateComposerDraft()
 	app.composer.input.SetInput("Unfinished prompt: keep this text, cursor and undo history intact.\n  This second line must survive every permission outcome.")
 	model := &promptFamilyVisualModel{App: app, t: t, alpha: alpha, beta: beta}
@@ -42,7 +43,7 @@ type promptFamilyVisualModel struct {
 	sequence    int
 }
 
-func (m *promptFamilyVisualModel) Init() tea.Cmd { return nil }
+func (m *promptFamilyVisualModel) Init() tea.Cmd { return tickCmd() }
 
 func (m *promptFamilyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {

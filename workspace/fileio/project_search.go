@@ -337,13 +337,44 @@ func FilePathMatchClass(rel, query string) int {
 	return 2
 }
 
+// File-name discovery follows its case option. Chat links still require an
+// exact-case locator before opening a file without asking.
+func fileDiscoveryMatchClass(rel, query string, matchCase bool) int {
+	if matchCase {
+		return FilePathMatchClass(rel, query)
+	}
+	slashes := strings.Count(query, "/")
+	i := len(rel)
+	for range slashes + 1 {
+		i = strings.LastIndexByte(rel[:i], '/')
+		if i < 0 {
+			break
+		}
+	}
+	if strings.EqualFold(rel[i+1:], query) {
+		return 0
+	}
+	if strings.EqualFold(path.Base(rel), path.Base(query)) {
+		return 1
+	}
+	return 2
+}
+
 func (s *projectSearch) finish() []ProjectSearchMatch {
 	results := append(s.results, s.suggestions...)
 	sort.SliceStable(results, func(i, j int) bool {
 		if s.opts.NamesOnly {
-			a, b := FilePathMatchClass(results[i].RelativePath, s.query), FilePathMatchClass(results[j].RelativePath, s.query)
+			a, b := fileDiscoveryMatchClass(results[i].RelativePath, s.query, s.opts.CaseSensitive),
+				fileDiscoveryMatchClass(results[j].RelativePath, s.query, s.opts.CaseSensitive)
 			if a != b {
 				return a < b
+			}
+			// A deeper path's fuzzy score or alphabetical prefix must not
+			// move it above a nearby match of the same kind.
+			depthI := strings.Count(results[i].RelativePath, "/")
+			depthJ := strings.Count(results[j].RelativePath, "/")
+			if depthI != depthJ {
+				return depthI < depthJ
 			}
 		}
 		iExact, jExact := !results[i].NameOnly && !results[i].FuzzyOnly, !results[j].NameOnly && !results[j].FuzzyOnly

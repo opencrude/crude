@@ -2,11 +2,19 @@ package coreprotocol
 
 import "time"
 
+// Client file method names used by attached shells.
 const (
-	ClientFilesBrowse         = "client_files.browse"
-	ClientFilesBrowseExternal = "client_files.browse_external"
-	ClientFilesReadExternal   = "client_files.read_external"
+	ClientFilesBrowse          = "client_files.browse"
+	ClientFilesBrowseExternal  = "client_files.browse_external"
+	ClientFilesCatalogExternal = "client_files.catalog_external"
+	ClientFilesReadExternal    = "client_files.read_external"
 )
+
+// ClientCatalogRequest discovers only path metadata under an explicitly browsed folder.
+type ClientCatalogRequest struct {
+	Root          string `json:"root"`
+	IncludeHidden bool   `json:"include_hidden"`
+}
 
 type ClientDirectoryEntry struct {
 	Name      string    `json:"name"`

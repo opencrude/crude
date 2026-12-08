@@ -89,11 +89,20 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 			t.Fatalf("missing %q in model switch dialog", want)
 		}
 	}
-	press(tea.KeyTab) // Cancel -> Do not ask again
+	press('k')
+	if !inline(two.app) || len(requests) != 0 {
+		t.Fatal("an unfocused choice answered the model switch")
+	}
+	press(tea.KeyTab) // Reader -> Do not ask again
 	press(tea.KeySpace)
 	if !strings.Contains(two.app.View().RenderContent(), "[x] Do not ask again") {
 		t.Fatal("keyboard did not select Do not ask again in the deck")
 	}
+	press('k')
+	if !inline(two.app) || len(requests) != 0 {
+		t.Fatal("a choice key answered from the checkbox")
+	}
+	press(tea.KeyTab) // Do not ask again -> choices
 	_, cmd := two.app.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
 	runAppCommand(t, two.app, cmd)
 	if two.app.issues.owner != nil {

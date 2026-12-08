@@ -22,6 +22,7 @@ type sessionProjection struct {
 	backgroundJobs  *backgroundjobs.Screen
 	decision        *decision.Screen
 	decisionAgentID string
+	decisionOffer   func()
 	// decisionData is what the pending decision acts on (a new objective).
 	decisionData string
 	textOverlay  *textoverlay.Screen

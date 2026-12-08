@@ -136,6 +136,7 @@ run_bench '^BenchmarkSemantic(DecodeDense|ParseDense)$' ./lsp/lspsemantic
 BENCHTIME=100x run_bench '^BenchmarkSemanticEditingDense$' ./tui/editor
 run_bench '^BenchmarkEditorMixedDirectionPan$' ./tui/editor
 run_bench '^BenchmarkWrapped(EditorWorkload|RowPreparation)$' ./tui/editor
+run_bench '^BenchmarkSmallColumnSpacedLineReflow$' ./tui/editor
 BENCHTIME=100x run_bench '^BenchmarkMultipleCaret(Workload|Stages)$' ./tui/editor
 run_bench '^Benchmark(EditorOrientation|MinimapRebuild)$' ./tui/editor
 run_bench '^BenchmarkNativeSyntax(Preparation|Incremental|ColdSession)$' ./insight/syntax
@@ -148,6 +149,7 @@ run_bench '^BenchmarkParseSourceReference$' ./internal/filelink
 run_bench '^BenchmarkFooterOverflowPaint$' ./tui/screens/shellfooter
 run_bench '^BenchmarkSearchProjectDense$' ./workspace/fileio
 run_bench '^BenchmarkProjectSearchSelection$' ./tui/screens/findinfiles
+run_bench '^BenchmarkRankedOpenFileInteraction$' ./tui/screens/filepicker
 run_bench '^BenchmarkLargeDiffPreview$' ./tui/chatprojection
 run_bench '^BenchmarkDenseCommand(SettlementPresentedFrame|Reveal)$' ./tui/chatprojection
 run_bench '^BenchmarkDense(Syntax)?DiffPaint$' ./tui/screens/diffview

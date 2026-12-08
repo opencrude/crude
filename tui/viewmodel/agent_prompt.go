@@ -13,6 +13,7 @@ import (
 	"crude/tui/screens/question"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/workspace"
 )
 
 type agentPromptKind uint8
@@ -132,7 +133,7 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 	state.confirmation.Reset(confirmation.Details{
 		Question: req.question, Operation: req.operation, Tool: req.tool, Target: req.target,
 		Risk: req.risk, Reason: req.reason, Suggestion: req.suggestion, AutoReview: req.autoReview,
-		OfferAutoReview: offer, InvestigationPath: req.investigationPath, Directory: req.directory,
+		OfferAutoReview: offer, InvestigationPath: req.investigationPath, Directory: req.directory, ReviewFirst: true,
 	})
 	return true
 }
@@ -152,6 +153,11 @@ func (m *App) agentYoloEnabled(agentID string) bool {
 }
 
 func (m *App) openNextAgentPrompt() {
+	if len(m.agents.prompts) == 0 {
+		m.syncAgentPromptBlocking()
+		return
+	}
+	canPresent := m.canPresentAgentPrompt(time.Now())
 	// Registry order is arrival order. Docked requests stay retained in their
 	// family when the user leaves; only never-docked requests enter the FIFO modal.
 	// Errand starts in a modal, even on its own tab. Only an explicit
@@ -175,7 +181,7 @@ func (m *App) openNextAgentPrompt() {
 				m.agents.prompt = nil
 			}
 		}
-		if !state.inline && state.projection != nil && (!m.isErrandAgent(state.request.agentID) || state.inspected) && m.agentPromptInlineEligible(state.request.agentID) {
+		if !state.inline && (canPresent || m.agents.prompt == state) && state.projection != nil && (!m.isErrandAgent(state.request.agentID) || state.inspected) && m.agentPromptInlineEligible(state.request.agentID) {
 			if m.agents.prompt == state {
 				m.overlayHost.Close(ui.OverlayAgentPrompt)
 				m.agents.prompt = nil
@@ -183,9 +189,9 @@ func (m *App) openNextAgentPrompt() {
 			m.openInlineAgentPrompt(state)
 		}
 	}
-	if m.agents.prompt == nil && !m.inspectedPromptVisible() && m.overlayHost != nil && !m.overlayHost.IsOpen(ui.OverlayDirtyClose) && !m.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if canPresent && m.agents.prompt == nil && !m.inspectedPromptVisible() && m.overlayHost != nil {
 		for _, state := range m.agents.prompts {
-			if state.inline || m.errandPromptWaits(state) {
+			if state.inline {
 				continue
 			}
 			m.agents.prompt = state
@@ -200,12 +206,39 @@ func (m *App) openNextAgentPrompt() {
 	m.syncAgentPromptBlocking()
 }
 
-// errandPromptWaits keeps a question from the background Errand closed while
-// the user types or clicks, so the modal never takes keys meant for other
-// work. The Errand tick opens it once the user pauses.
-func (m *App) errandPromptWaits(state *agentPromptState) bool {
-	return m.isErrandAgent(state.request.agentID) && !m.LastInteractionTime.IsZero() &&
-		time.Since(m.LastInteractionTime) < errandEnsureQuietPeriod
+// Agent requests can arrive at any time. Use shell input, not a component's
+// cursor state: the editor, all text fields, terminals and the composer have
+// different caret lifecycles. Never preempt an existing modal or pointer drag.
+func (m *App) canPresentAgentPrompt(now time.Time) bool {
+	if !m.shellInputQuiet(now) || m.panes.dragActive() || m.rootHost != nil && m.rootHost.HasPointerCapture() {
+		return false
+	}
+	if m.windowManager != nil {
+		if m.windowManager.IsDragging() {
+			return false
+		}
+		for _, fw := range m.windowManager.Windows() {
+			if fw.Visible() && fw.Modal() && fw.ID != string(ui.OverlayAgentPrompt) {
+				return false
+			}
+			if host := windowContentHost(fw); host != nil && host.HasPointerCapture() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (m *App) tickAgentPrompts(now time.Time) {
+	if m.agents.prompt != nil || len(m.agents.prompts) == 0 || !m.canPresentAgentPrompt(now) {
+		return
+	}
+	for _, state := range m.agents.prompts {
+		if !state.inline {
+			m.openNextAgentPrompt()
+			return
+		}
+	}
 }
 
 func (m *App) agentPromptInlineEligible(agentID string) bool {
@@ -236,13 +269,15 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState) {
 	}
 	state.inline = true
 	var content ui.Component = state.confirmation
-	focus := confirmation.ActionsID
+	var focus ui.ComponentID
 	label := "Confirmation"
 	if state.request.operation == conversation.ModelSwitchOperation {
 		label = "Model switch"
 	}
 	if state.question != nil {
 		content, focus, label = state.question, state.question.InitialFocus(), "Questions"
+	} else {
+		focus = state.confirmation.InitialFocus()
 	}
 	state.setFloating(false)
 	name := state.request.agentID
@@ -286,8 +321,27 @@ func (m *App) agentPromptChanged(state *agentPromptState) {
 
 func (m *App) syncAgentPromptBlocking() {
 	if m.OverlayState != nil {
-		m.OverlayState.SetBlocking(m.agents.prompt != nil || (m.agentPromptInlineEligible(m.AgentView.ActiveID()) && m.sessionDeckBlocking()))
+		m.OverlayState.SetBlocking(m.agents.prompt != nil || m.activeFamilyHasAgentPrompt() ||
+			(m.agentPromptInlineEligible(m.AgentView.ActiveID()) && m.sessionDeckBlocking()))
 	}
+}
+
+// Pending consent blocks submission to its family, not editing the draft.
+// The fence starts on arrival, independently of when the shell can show it.
+func (m *App) activeFamilyHasAgentPrompt() bool {
+	return m.familyHasAgentPrompt(m.ActiveSession, "")
+}
+
+func (m *App) familyHasAgentPrompt(session *workspace.Session, agentID string) bool {
+	if session == nil && agentID == "" {
+		return false
+	}
+	for _, state := range m.agents.prompts {
+		if state.request.agentID == agentID || session != nil && m.ws.SessionForAgent(state.request.agentID) == session {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *agentsFeature) promptForScreen(target any) *agentPromptState {
@@ -300,15 +354,16 @@ func (a *agentsFeature) promptForScreen(target any) *agentPromptState {
 }
 
 func (m *App) openAgentConfirmationPrompt(state *agentPromptState) {
+	focus := state.confirmation.InitialFocus()
 	if state.request.operation == conversation.ModelSwitchOperation {
-		m.openAgentPromptFrame(state, state.confirmation, "Model switch", confirmation.ActionsID, ui.ConfirmPromptQuestion)
+		m.openAgentPromptFrame(state, state.confirmation, "Model switch", focus, ui.ConfirmPromptQuestion)
 		return
 	}
 	severity := ui.ConfirmPromptWarning
 	if state.request.risk == "destructive" || state.request.risk == "blocked" {
 		severity = ui.ConfirmPromptDanger
 	}
-	m.openAgentPromptFrame(state, state.confirmation, "Confirmation", confirmation.ActionsID, severity)
+	m.openAgentPromptFrame(state, state.confirmation, "Confirmation", focus, severity)
 }
 
 func (m *App) openAgentQuestionPrompt(state *agentPromptState) {
@@ -472,11 +527,6 @@ func (m *App) resolveAgentQuestion(target *question.Screen, result question.Resu
 		return
 	}
 	m.removeAgentPrompt(state)
-	m.openNextAgentPrompt()
-}
-
-func (m *App) finishAgentPrompt() {
-	m.removeAgentPrompt(m.agents.prompt)
 	m.openNextAgentPrompt()
 }
 

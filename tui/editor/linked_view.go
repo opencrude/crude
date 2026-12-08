@@ -37,7 +37,8 @@ func (e *Editor) NewLinkedView() *Editor {
 	v.indentGuides, v.minimap = e.indentGuides, e.minimap
 	v.open = e.open
 	v.cursor, v.scrollX, v.scrollY = e.cursor, e.scrollX, e.scrollY
-	v.wordWrap, v.wrapOffset, v.wrapBefore = e.wordWrap, e.wrapOffset, e.wrapBefore
+	v.wordWrap, v.wordWrapColumn = e.wordWrap, e.wordWrapColumn
+	v.wrapOffset, v.wrapBefore = e.wrapOffset, e.wrapBefore
 	v.directionByLine = e.directionByLine
 	v.goalCol, v.goalSet = e.goalCol, e.goalSet
 	v.canonicalInsight = e.canonicalInsight

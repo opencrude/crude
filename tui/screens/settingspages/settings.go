@@ -390,6 +390,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			ui.SeparatorFieldState("editing", "Editing"),
 			ui.NumberFieldState("tab-size", "Tab size", editor.TabSize, "columns", "Tab width and default indentation. Use 1 to 32 columns."),
 			ui.BoolFieldState("word-wrap", "Word wrap", editor.WordWrap, "Wrap long lines inside the editor instead of scrolling sideways."),
+			wrapColumnField(editor.WordWrapColumn),
 			ui.BoolFieldState("line-numbers", "Line numbers", editor.LineNumbers, "Show the line-number gutter."),
 			ui.SegmentedFieldState("syntax-theme", "Syntax colors", []ui.FormOption{{ID: "catppuccin", Label: "Catppuccin"}, {ID: "dracula", Label: "Dracula"}, {ID: "github", Label: "GitHub"}, {ID: "monokai", Label: "Monokai"}, {ID: "solarized", Label: "Solarized"}}, editor.SyntaxTheme, "The color grammar used for source code."),
 			ui.SegmentedFieldState("render-whitespace", "Show whitespace", []ui.FormOption{{ID: "none", Label: "Never"}, {ID: "boundary", Label: "At edges"}, {ID: "all", Label: "Always"}}, editor.RenderWhitespace, "Draw spaces and tabs. At edges shows only leading and trailing whitespace."),
@@ -450,7 +451,7 @@ func (m *Model) preferenceBytes() []byte {
 }
 
 func (m *Model) hasUnsavedPreferences() bool {
-	return len(m.resetPaths) != 0 || !bytes.Equal(m.preferencesBase, m.preferenceBytes())
+	return len(m.resetPaths) != 0 || m.invalidWrapColumn() || !bytes.Equal(m.preferencesBase, m.preferenceBytes())
 }
 
 // BeginSave claims the retained settings draft for one asynchronous
@@ -460,6 +461,20 @@ func (m *Model) BeginSave() bool {
 	if m == nil || m.saving || m.accountBusy {
 		return false
 	}
+	if m.invalidWrapColumn() {
+		m.saveError = "Correct Word wrap column before saving."
+		m.SelectCategory(catEditor)
+		m.EnterForm()
+		return false
+	}
+	if !m.validateLanguageDrafts() {
+		return false
+	}
+	m.freezePreferencesForSave()
+	return true
+}
+
+func (m *Model) validateLanguageDrafts() bool {
 	if form := m.categories[catLSP].Form; form != nil && form.AnyDirty() {
 		form.ValidateAll()
 		if form.AnyErrors() {
@@ -475,6 +490,20 @@ func (m *Model) BeginSave() bool {
 		m.EnterForm()
 		return false
 	}
+	return true
+}
+
+// BeginPageReset freezes edits for a reset of only the named page. The reset
+// writes reviewed defaults and keeps an invalid wrap draft on any other page.
+func (m *Model) BeginPageReset(category int) bool {
+	if m == nil || m.saving || m.accountBusy || m.selected != category || !m.CanResetPage() || !m.validateLanguageDrafts() {
+		return false
+	}
+	m.freezePreferencesForSave()
+	return true
+}
+
+func (m *Model) freezePreferencesForSave() {
 	m.saving = true
 	m.saveError = ""
 	m.saveDisabled = make(map[*ui.FieldState]bool)
@@ -487,7 +516,6 @@ func (m *Model) BeginSave() bool {
 			field.Disabled = true
 		}
 	}
-	return true
 }
 
 // FinishSave releases an exact pending save. A failed save leaves all values
@@ -2399,6 +2427,7 @@ func (m *Model) rebased(application, effective setting.App, overrides setting.Wo
 	draft.TerminalShells, draft.AgentShells = base.TerminalShells, base.AgentShells
 	next := NewScoped(m.th, draft, m.presets, m.Scope(), application, overrides)
 	next.collectedBase, next.layerBase, next.preferencesBase = baseline.collectedBase, baseline.layerBase, baseline.preferencesBase
+	m.retainInvalidWrapColumn(next, keep)
 	next.selected, next.pane = m.selected, m.pane
 	next.capabilitySnapshot = m.capabilitySnapshot
 	next.SetSearchQuery(m.searchText())
@@ -2982,6 +3011,10 @@ func (m *Model) collectAppearance(cfg *setting.Theme) {
 
 func (m *Model) collectEditor(cfg *setting.Editor) {
 	*cfg = setting.Editor{TabSize: parseOpt(m.value(catEditor, "tab-size"), 4), WordWrap: m.value(catEditor, "word-wrap") == "on", LineNumbers: m.value(catEditor, "line-numbers") == "on", SyntaxTheme: m.value(catEditor, "syntax-theme"), RenderWhitespace: m.value(catEditor, "render-whitespace"), AutoSave: setting.AutoSaveMode(m.value(catEditor, "auto-save")), AutoSaveDelay: parseOpt(m.value(catEditor, "auto-save-delay"), 1000), FormatOnSave: m.value(catEditor, "format-on-save") == "on"}
+	cfg.WordWrapColumn = m.layerBase.Editor.WordWrapColumn
+	if column, err := parseWrapColumn(m.value(catEditor, fieldWordWrapColumn)); err == nil {
+		cfg.WordWrapColumn = column
+	}
 	cfg.IndentStyle = m.value(catEditor, "indent-style")
 	if cfg.IndentStyle == "auto" {
 		cfg.IndentStyle = ""

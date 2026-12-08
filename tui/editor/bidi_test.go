@@ -134,7 +134,7 @@ func TestEditorSelectionPaintsUnderItsCharacters(t *testing.T) {
 func TestEditorUpDownKeepsTheScreenColumnAcrossRightToLeftRuns(t *testing.T) {
 	for _, wrap := range []bool{false, true} {
 		ed := loadEditorText(t, "msg.txt", "abcdefgh\nab אבגד\nabcdefgh\n")
-		ed.setWrapping(wrap)
+		ed.setWrapping(wrap, 0)
 		paintEditor(ed, 40, 8)
 		// Visual line 2 is "ab דגבא": screen column 3 shows ד (text column 6).
 		ed.SetCursorPosition(0, 3)

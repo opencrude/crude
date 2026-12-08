@@ -49,6 +49,8 @@ type DiagCounts struct {
 type TreeNode struct {
 	// Name is the display name (filename without path).
 	Name string
+	// searchParent provides location context for a flat search result.
+	searchParent string
 
 	// Path is the absolute file system path.
 	Path string
@@ -1608,6 +1610,23 @@ func (m *Model) VisibleNodes() []*TreeNode {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return append([]*TreeNode(nil), m.visibleNodes...)
+}
+
+// VisibleNodeAt returns one retained row without copying the projection.
+func (m *Model) VisibleNodeAt(index int) *TreeNode {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if index < 0 || index >= len(m.visibleNodes) {
+		return nil
+	}
+	return m.visibleNodes[index]
+}
+
+// VisibleNodeCount reports the number of rows in the current projection.
+func (m *Model) VisibleNodeCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.visibleNodes)
 }
 
 // ViewportAncestor is the deepest offscreen directory shared by every painted

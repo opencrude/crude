@@ -43,9 +43,7 @@ func TestLocalUnpublishedSocketDialsSeeAbsentThenPrivate(t *testing.T) {
 	fail := make(chan error, 1)
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -64,7 +62,7 @@ func TestLocalUnpublishedSocketDialsSeeAbsentThenPrivate(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	accepted := make(chan struct{})
 	go func() {
