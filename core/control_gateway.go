@@ -653,9 +653,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 				} else {
 					result.ResourceIDs = []string{out.SessionID, out.OrchID}
 					result.Output = controlJSON(out)
-					a.bindControlSessions()
-					a.changed([]string{out.OrchID})
-					a.broadcast(coreprotocol.Change{Sessions: true})
+					a.publishOpenedFamily(out.OrchID)
 				}
 			}
 			if result.Fault == nil && descriptor.Effect != control.Read {

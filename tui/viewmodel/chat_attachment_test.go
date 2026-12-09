@@ -17,6 +17,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/ui"
+	"crude/tui/wm"
 	"crude/types/attachment"
 	"crude/types/conversation"
 	"crude/types/setting"
@@ -34,6 +35,23 @@ func newTranscriptAttachmentApp(t *testing.T) *App {
 	app.maybeHydrateComposerDraft()
 	app.composer.input.SetInput("KEEP MY COMPOSER DRAFT")
 	return app
+}
+
+func currentAttachmentWindow(app *App) *wm.FloatingWindow {
+	tab := app.Win.ActiveTab()
+	if tab == nil || !isAttachmentWindowPath(tab.Resource.ID) {
+		return nil
+	}
+	return app.overlayHost.Window(paneWindowID(tab.Group))
+}
+
+func closeAttachmentWindowForTest(t *testing.T, app *App) {
+	t.Helper()
+	fw := currentAttachmentWindow(app)
+	if fw == nil {
+		t.Fatal("no attachment in a normal pane window")
+	}
+	runAppCommand(t, app, app.closePopupWindowByID(fw.ID))
 }
 
 func clickTranscriptAttachment(t *testing.T, app *App, label string) {
@@ -100,14 +118,14 @@ func TestHistoricalAttachmentSQLiteReopenRenderedClickUsesRetainedID(t *testing.
 			}
 			app.hydrateActiveMessages(ChatMessagesFromViews(views))
 			clickTranscriptAttachment(t, app, ref.Label)
-			if screen := app.sessionTextOverlay(); !screen.ReadOnly() || screen.Value() != ref.Content {
-				t.Fatalf("history opened wrong or editable content: %q", screen.Value())
+			if ed := app.EditorState.Editor; currentAttachmentWindow(app) == nil || ed == nil || !ed.ReadOnly() || ed.Value() != ref.Content {
+				t.Fatal("history did not open the exact read-only document in a pane window")
 			}
 			_, _ = app.Update(tea.PasteMsg{Content: "MUTATION"})
-			if app.sessionTextOverlay().Value() != ref.Content {
+			if app.EditorState.Editor.Value() != ref.Content {
 				t.Fatal("history preview mutated")
 			}
-			_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+			closeAttachmentWindowForTest(t, app)
 			if app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 				t.Fatal("preview changed composer")
 			}
@@ -146,22 +164,21 @@ func TestPostedAttachmentDragLiteralForeignAndStaleOwners(t *testing.T) {
 			_, command := app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 			if scenario == "drag-back" || scenario == "shift-selection" || scenario == "literal" {
 				runAppCommand(t, app, command)
-				if app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
+				if currentAttachmentWindow(app) != nil {
 					t.Fatal("selection or literal prose opened attachment")
 				}
 				return
 			}
 			if scenario == "foreign" {
 				runAppCommand(t, app, command)
-				if !strings.Contains(app.sessionTextOverlay().Value(), "unavailable") || strings.Contains(app.sessionTextOverlay().Value(), ref.Content) {
+				if currentAttachmentWindow(app) != nil || app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
 					t.Fatal("foreign reference leaked")
 				}
 				return
 			}
-			screen := app.sessionTextOverlay()
 			switch scenario {
 			case "closed":
-				app.overlayHost.Close(ui.OverlayTextOverlay)
+				app.composer.cancelAttachmentOpen()
 			case "workspace":
 				app.workspaces.switchGen.Add(1)
 			case "session":
@@ -171,7 +188,7 @@ func TestPostedAttachmentDragLiteralForeignAndStaleOwners(t *testing.T) {
 				app.switchToAgentView("other-pane")
 			}
 			runAppCommand(t, app, command)
-			if screen.Value() == ref.Content {
+			if currentAttachmentWindow(app) != nil {
 				t.Fatal("stale result populated changed owner")
 			}
 		})
@@ -197,7 +214,7 @@ func TestHistoricalImageRenderedClickUsesNativePixels(t *testing.T) {
 	views := retainedAttachmentRows(t, ref, "Inspect "+ref.Label)
 	app.hydrateActiveMessages(ChatMessagesFromViews(views))
 	clickTranscriptAttachment(t, app, ref.Label)
-	if !app.sessionTextOverlay().ReadOnly() || !strings.Contains(app.View().RenderContent(), "▀") {
+	if currentAttachmentWindow(app) == nil || app.activeImageView() == nil || !strings.Contains(app.View().RenderContent(), "▀") {
 		t.Fatal("historical image opened no actual native pixels")
 	}
 }
@@ -215,7 +232,7 @@ func TestPostedFileBackedPastedTextIsReadOnlyNativeContent(t *testing.T) {
 	}
 	app.appendActiveMessage(conversation.ChatMessage{InternalID: "file-post", Role: conversation.RoleUser, Content: ref.Label, Attachments: []attachment.Target{{Start: 0, End: len([]rune(ref.Label)), ReferenceID: ref.ID, Label: ref.Label}}})
 	clickTranscriptAttachment(t, app, ref.Label)
-	if screen := app.sessionTextOverlay(); !screen.ReadOnly() || screen.Value() != content {
+	if ed := app.EditorState.Editor; currentAttachmentWindow(app) == nil || ed == nil || !ed.ReadOnly() || ed.Value() != content {
 		t.Fatal("file-backed sent text opened externally, truncated or editable")
 	}
 }
@@ -236,7 +253,7 @@ func TestPostedImageNativePreviewPreservesActualBytes(t *testing.T) {
 	}
 	app.appendActiveMessage(conversation.ChatMessage{InternalID: "image-post", Role: conversation.RoleUser, Content: ref.Label, Attachments: []attachment.Target{{Start: 0, End: len([]rune(ref.Label)), ReferenceID: ref.ID, Label: ref.Label}}})
 	clickTranscriptAttachment(t, app, ref.Label)
-	if screen := app.sessionTextOverlay(); !screen.ReadOnly() || screen.RefID() != ref.ID || screen.Value() != "" {
+	if currentAttachmentWindow(app) == nil || app.activeImageView() == nil || app.Win.ActiveTab().Resource.ID != attachmentWindowPath(ref) {
 		t.Fatal("image did not open native image body")
 	}
 	if !strings.Contains(app.View().RenderContent(), "▀") {
@@ -250,6 +267,7 @@ func TestPostedImageNativePreviewPreservesActualBytes(t *testing.T) {
 
 func TestPromptHistoryInlineAttachmentUsesSameReadOnlyViewer(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
+	chat := app.Win.ActiveTab().ID
 	app.SetPromptHistory(prompthistory.New())
 	ref := sessiondb.Reference{ID: "actual-old-id", SessionID: "old-session", Kind: sessiondb.KindPastedText, Label: "[Pasted Text1]", Content: "history snapshot content"}
 	app.composer.history.Record(ref.Label, time.Now(), prompthistory.Attachment{Start: 0, End: len(ref.Label), Reference: ref})
@@ -257,11 +275,20 @@ func TestPromptHistoryInlineAttachmentUsesSameReadOnlyViewer(t *testing.T) {
 	app.renderPromptHistory()
 	command := app.openHistoricalAttachment(entry.ID + ":0")
 	runAppCommand(t, app, command)
-	if screen := app.sessionTextOverlay(); !screen.ReadOnly() || screen.Value() != ref.Content {
-		t.Fatalf("inline history preview = %q", screen.Value())
+	if ed := app.EditorState.Editor; currentAttachmentWindow(app) == nil || ed == nil || !ed.ReadOnly() || ed.Value() != ref.Content {
+		t.Fatal("inline history did not use a read-only editor window")
 	}
 	if app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 		t.Fatal("history modal shields native preview")
+	}
+	windowTab, count := app.Win.ActiveTab().ID, app.Win.TabCount()
+	app.Win.SwitchTo(app.Win.IndexOf(chat))
+	app.focusMainGroup(app.Win.GroupOf(chat))
+	app.View()
+	app.renderPromptHistory()
+	runAppCommand(t, app, app.openHistoricalAttachment(entry.ID+":0"))
+	if app.Win.ActiveTab().ID != windowTab || app.Win.TabCount() != count {
+		t.Fatal("opening the same saved attachment created a second window")
 	}
 }
 
@@ -304,16 +331,16 @@ func TestPostedAttachmentRenderedClickOpensNativePreview(t *testing.T) {
 	app.syncAgentMessages("attachment-owner", false)
 	x, y := attachmentTranscriptPoint(t, app, ref.DisplayName())
 	_, press := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-	if app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
+	if currentAttachmentWindow(app) != nil {
 		t.Fatal("transcript preview opened before release")
 	}
 	_, release := app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, press)
 	runAppCommand(t, app, release)
-	if !app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
+	if currentAttachmentWindow(app) == nil {
 		t.Fatal("rendered posted attachment click did not open the native reference viewer")
 	}
-	if screen := app.sessionTextOverlay(); !screen.ReadOnly() || screen.Value() != ref.Content {
-		t.Fatalf("posted attachment is not an immutable complete preview: readonly=%v value=%q", screen.ReadOnly(), screen.Value())
+	if ed := app.EditorState.Editor; ed == nil || !ed.ReadOnly() || ed.Value() != ref.Content {
+		t.Fatal("posted attachment is not an immutable complete preview")
 	}
 }

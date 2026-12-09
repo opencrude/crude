@@ -14,10 +14,11 @@ func InsertPromptReference(db *sql.DB, ref Reference) error {
 	_, err := db.Exec(`
 		INSERT OR REPLACE INTO prompt_references (
 			id, session_id, kind, label, title, mime, content, file_path,
-			inline, created_at, deleted_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			source_path, source_line, source_column, inline, created_at, deleted_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, ref.ID, ref.SessionID, string(ref.Kind), ref.Label, ref.Title, ref.Mime,
-		nullString(ref.Content), nullString(ref.FilePath), boolInt(ref.Inline), ref.CreatedAt, nullDeletedAt(ref.DeletedAt))
+		nullString(ref.Content), nullString(ref.FilePath), nullString(ref.SourcePath), ref.SourceLine, ref.SourceColumn,
+		boolInt(ref.Inline), ref.CreatedAt, nullDeletedAt(ref.DeletedAt))
 	if err != nil {
 		return fmt.Errorf("sessiondb: insert prompt reference: %w", err)
 	}
@@ -57,7 +58,7 @@ func UpdatePromptReferenceLabel(db *sql.DB, id, label string) error {
 func LoadPromptReferences(db *sql.DB) ([]Reference, error) {
 	rows, err := db.Query(`
 		SELECT id, session_id, kind, label, title, mime, content, file_path,
-		       inline, created_at, COALESCE(deleted_at, 0)
+		       COALESCE(source_path, ''), source_line, source_column, inline, created_at, COALESCE(deleted_at, 0)
 		FROM prompt_references
 		WHERE deleted_at IS NULL
 		ORDER BY created_at
@@ -74,7 +75,8 @@ func LoadPromptReferences(db *sql.DB) ([]Reference, error) {
 		var content, filePath sql.NullString
 		var inline int
 		if err := rows.Scan(&r.ID, &r.SessionID, &kind, &r.Label, &r.Title, &r.Mime,
-			&content, &filePath, &inline, &r.CreatedAt, &r.DeletedAt); err != nil {
+			&content, &filePath, &r.SourcePath, &r.SourceLine, &r.SourceColumn,
+			&inline, &r.CreatedAt, &r.DeletedAt); err != nil {
 			return nil, fmt.Errorf("sessiondb: load prompt references scan: %w", err)
 		}
 		r.Kind = Kind(kind)
@@ -103,7 +105,7 @@ func LoadPromptReferencesByIDs(db *sql.DB, ids []string) ([]Reference, error) {
 	}
 	query := fmt.Sprintf(`
 		SELECT id, session_id, kind, label, title, mime, content, file_path,
-		       inline, created_at, COALESCE(deleted_at, 0)
+		       COALESCE(source_path, ''), source_line, source_column, inline, created_at, COALESCE(deleted_at, 0)
 		FROM prompt_references
 		WHERE id IN (%s) AND deleted_at IS NULL
 		ORDER BY created_at
@@ -122,7 +124,8 @@ func LoadPromptReferencesByIDs(db *sql.DB, ids []string) ([]Reference, error) {
 		var content, filePath sql.NullString
 		var inline int
 		if err := rows.Scan(&r.ID, &r.SessionID, &kind, &r.Label, &r.Title, &r.Mime,
-			&content, &filePath, &inline, &r.CreatedAt, &r.DeletedAt); err != nil {
+			&content, &filePath, &r.SourcePath, &r.SourceLine, &r.SourceColumn,
+			&inline, &r.CreatedAt, &r.DeletedAt); err != nil {
 			return nil, fmt.Errorf("sessiondb: load prompt references by ids scan: %w", err)
 		}
 		r.Kind = Kind(kind)

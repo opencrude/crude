@@ -123,8 +123,8 @@ func TestTerminalServiceExactLeasesDetachAndReaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Acquire(info.ID, b); !errors.Is(err, ErrControl) {
-		t.Fatal("second controller admitted")
+	if _, err = s.Acquire(info.ID, b); !errors.Is(err, ErrControl) || err.Error() != "Another window or agent controls this terminal." {
+		t.Fatalf("acquisition must name the current holder conflict, not a stale lease: %v", err)
 	}
 	wrong := lease
 	wrong.Owner.Epoch++

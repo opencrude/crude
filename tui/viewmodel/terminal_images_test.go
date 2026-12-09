@@ -14,12 +14,11 @@ import (
 	"github.com/charmbracelet/x/ansi/kitty"
 
 	"crude/agent/sessiondb"
-	"crude/tui/ui"
 	"crude/types/attachment"
 	"crude/types/conversation"
 )
 
-func TestTerminalImageOwnerSwitchRemovesResourcesAndRejectsDecode(t *testing.T) {
+func TestTerminalImageAttachmentWindowSurvivesSwitchButPendingOpenDoesNot(t *testing.T) {
 	for _, loading := range []bool{false, true} {
 		app, first, second, left, right := paneOwnershipSessions(t)
 		app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 24}
@@ -28,23 +27,24 @@ func TestTerminalImageOwnerSwitchRemovesResourcesAndRejectsDecode(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		command := app.beginReferencePreview(ref)
-		owner := app.composer.referenceOverlay
+		command := app.openAttachmentWindow(ref)
 		if !loading {
 			runAppCommand(t, app, command)
-			if len(app.View().Images) != 1 {
-				t.Fatal("owner's prepared image is missing")
+			if len(app.View().Images) != 1 || currentAttachmentWindow(app) == nil {
+				t.Fatal("attachment image missing in its regular window")
 			}
 		}
 		app.focusMainGroup(right)
-		if app.ActiveSession != second || len(app.View().Images) != 0 || owner.screen.IsOpen() || app.composer.referenceOverlay != nil {
-			t.Fatal("session/pane selection retained a foreign preview or image resource")
+		if app.ActiveSession != second {
+			t.Fatal("fixture did not change the active session")
 		}
 		if loading {
 			runAppCommand(t, app, command)
-			if len(app.View().Images) != 0 || app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
-				t.Fatal("previous session's late decode reopened its preview")
+			if app.Win.TabByTitle(imageTabTitle(attachmentWindowPath(ref))) != nil || len(app.View().Images) != 0 {
+				t.Fatal("late image open crossed session ownership")
 			}
+		} else if app.Win.TabByTitle(imageTabTitle(attachmentWindowPath(ref))) == nil {
+			t.Fatal("switching agents closed a regular image window")
 		}
 	}
 }
@@ -121,11 +121,12 @@ func TestTerminalImageRenderedAttachmentJourney(t *testing.T) {
 	resource := view.Images[0].Image
 	originalColumns := view.Images[0].Columns
 	app.frameGate.deferred, app.frameGate.due = true, false
-	app.sessionTextOverlay().SetImageResource(nil)
+	pixels := app.panes.layout.views[app.Win.ActiveTab().ID].imageState.decoded.Pixels
+	app.activeImageView().SetImage(pixels, nil)
 	if deferred := app.View(); len(deferred.Images) != 1 || deferred.Images[0].Image != resource || !strings.ContainsRune(deferred.RenderContent(), kitty.Placeholder) {
 		t.Fatal("coalesced cells lost their paired terminal image resource")
 	}
-	app.sessionTextOverlay().SetImageResource(resource)
+	app.activeImageView().SetImage(pixels, resource)
 	app.presentImmediateFrame()
 	app.Update(tea.ColorProfileMsg{Profile: colorprofile.ANSI256})
 	if len(app.View().Images) != 0 || !strings.ContainsRune(app.View().RenderContent(), '▀') {
@@ -135,7 +136,7 @@ func TestTerminalImageRenderedAttachmentJourney(t *testing.T) {
 	if got := app.View().Images; len(got) != 1 || got[0].Image != resource {
 		t.Fatal("true-color negotiation lost the already prepared image")
 	}
-	window := app.overlayHost.Window(ui.OverlayTextOverlay)
+	window := currentAttachmentWindow(app)
 	window.SetPosition(3, 2)
 	window.MarkContentDirty()
 	moved := app.View()
@@ -160,20 +161,16 @@ func TestTerminalImageRenderedAttachmentJourney(t *testing.T) {
 	if len(clipped.Images) != 1 || clipped.Images[0].Image != resource || clipped.Surface.Bounds().Dx() != 54 || clipped.Surface.Bounds().Dy() != 20 {
 		t.Fatalf("narrow terminal did not clip the retained image: %+v", clipped.Images)
 	}
-	_, closeCommand := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	runAppCommand(t, app, closeCommand)
+	closeAttachmentWindowForTest(t, app)
 	closed := app.View()
 	if len(closed.Images) != 0 || strings.ContainsRune(closed.RenderContent(), kitty.Placeholder) || app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 		t.Fatal("closing image left image cells/resources or consumed the composer")
 	}
-	// A late async decode may not resurrect the preview after close.
-	command := app.beginReferencePreview(ref)
-	state := app.composer.referenceOverlay
-	app.overlayHost.Close(ui.OverlayTextOverlay)
+	command := app.openAttachmentWindow(ref)
+	app.composer.cancelAttachmentOpen()
 	runAppCommand(t, app, command)
-	app.applyReferenceContent(referenceContentLoadedMsg{owner: state, image: image.NewNRGBA(image.Rect(0, 0, 1, 1)), resource: resource})
-	if len(app.View().Images) != 0 || app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
-		t.Fatal("closed-owner image result reopened terminal graphics")
+	if len(app.View().Images) != 0 || currentAttachmentWindow(app) != nil {
+		t.Fatal("a cancelled open resurrected the attachment window")
 	}
 }
 
@@ -187,16 +184,15 @@ func TestTerminalImagePreparationNormalizesOtherFormatsOffUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := &referenceOverlayState{ref: ref, store: app.RefStore(), ctx: context.Background()}
-	result := loadReferencePreview(state)
-	if result.err != nil || result.resource == nil || result.image == nil || result.image.Bounds().Dx() != 20 {
-		t.Fatalf("JPEG was not decoded/prepared for native graphics: %v", result.err)
+	runAppCommand(t, app, app.openAttachmentWindow(ref))
+	view := app.panes.layout.views[app.Win.ActiveTab().ID]
+	if view == nil || view.imageState.decoded.Pixels == nil || view.imageState.decoded.Pixels.Bounds().Dx() != 20 {
+		t.Fatal("JPEG did not use the normal decoded image pane")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	state.ctx = ctx
-	result = loadReferencePreview(state)
-	if result.err == nil || result.resource != nil || result.image != nil {
+	store, lane := app.images.residency.snapshotOwner()
+	if snapshot, err := prepareAttachmentImage(ctx, &attachmentOpenState{ref: ref, store: app.RefStore()}, store, lane); err == nil || snapshot != nil {
 		t.Fatal("cancelled owner prepared terminal image data")
 	}
 }
@@ -209,7 +205,7 @@ func TestSixelTerminalAttachmentUsesNativeImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runAppCommand(t, app, app.beginReferencePreview(ref))
+	runAppCommand(t, app, app.openAttachmentWindow(ref))
 	app.probeTerminalImages()
 	app.Update(uv.PrimaryDeviceAttributesEvent{65, 4, 6, 18, 22})
 	if len(app.View().Images) != 0 {

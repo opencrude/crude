@@ -701,7 +701,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	st.Sections = append(st.Sections, m.paneMenuSections(tab.ID)...)
 
 	// Get tab-specific info.
-	if m.isEditorTabTitle(tab.Title) || isImageTab(&tab) {
+	if (m.isEditorTabTitle(tab.Title) || isImageTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID) {
 		path := tab.Resource.ID
 		if path == "" {
 			path = m.editorPathFromTabTitle(tab.Title)
@@ -902,8 +902,11 @@ func (m *App) buildAttachmentContextMenu(rr input.RefRange) *ui.ContextMenuState
 	st := &ui.ContextMenuState{Title: title}
 	paste := ref.Kind == sessiondb.KindPastedText || ref.Kind == sessiondb.KindPastedTextFile
 	native := "Preview in Crude"
-	if paste {
+	if paste || ref.SourcePath != "" {
 		native = "Open in editor"
+		if ref.Kind == sessiondb.KindPastedImage {
+			native = "Open in image viewer"
+		}
 	}
 	items := []ui.ContextMenuItem{
 		{Label: "Open", Detail: "Space", Action: func() {
@@ -923,14 +926,6 @@ func (m *App) buildAttachmentContextMenu(rr input.RefRange) *ui.ContextMenuState
 		ui.ContextMenuItem{Label: "Open with default app", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenSystem)) }},
 		ui.ContextMenuItem{Label: "Show in file manager", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenFileManager)) }},
 	)
-	if !paste && ref.FilePath != "" {
-		path := ref.FilePath
-		items = append(items, ui.ContextMenuItem{Label: "Open in editor", Action: func() {
-			if _, err := m.openEditorTab(path); err != nil {
-				m.Feedback.NotifyFailure("Could not open the attachment", err)
-			}
-		}})
-	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: items})
 	return st
 }

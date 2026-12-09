@@ -236,6 +236,7 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 	fw := wm.NewFloatingWindow(string(oid), m.paneWindowTitle(group), frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true),
 		wm.WithClosable(true), wm.WithFocusable(true), wm.WithMinSize(min(30, w), min(8, h)),
+		wm.WithViewportFit(true),
 		wm.WithClickOutside(wm.ClickOutsideKeepRoute))
 	wm.CenterOnScreen(fw, m.width, m.height)
 	if count > 0 {
@@ -525,6 +526,8 @@ func (m *App) syncPaneWindowFocus() {
 		if raised != active && m.windowManager != nil {
 			m.windowManager.FocusWindow(string(paneWindowID(active)))
 		}
+	case active != m.panes.focusSeen && raised != 0:
+		m.windowManager.ClearFocus()
 	case raised != 0 && raised != active:
 		m.retargetMainGroup(raised)
 	case raised == 0 && m.Win.IsFloating(active) && (m.windowManager == nil || m.windowManager.Focused() == nil):

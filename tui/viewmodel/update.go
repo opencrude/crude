@@ -487,8 +487,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyMarkdownRendered(msg)
 	case perfReportSavedMsg:
 		return m, m.applyPerfReportSaved(msg)
-	case referenceContentLoadedMsg:
-		m.applyReferenceContent(msg)
+	case attachmentWindowLoadedMsg:
+		m.applyAttachmentWindow(msg)
 	case desktopPathOpenedMsg:
 		m.applyDesktopPathOpened(msg)
 	case statusHydrateErrMsg:
@@ -2272,9 +2272,6 @@ func (m *App) handleTabSwitch() {
 	defer m.syncNavigationHistory()
 	defer m.bindMainPaneFocus()
 	defer func() {
-		if m.composer.referenceOverlay != nil && m.composer.referenceOverlay.agentID != m.AgentView.ActiveID() {
-			m.overlayHost.Close(ui.OverlayTextOverlay)
-		}
 		if m.composer.attachmentOpen != nil && m.composer.attachmentOpen.agentID != m.AgentView.ActiveID() {
 			m.composer.cancelAttachmentOpen()
 		}
@@ -2288,7 +2285,7 @@ func (m *App) handleTabSwitch() {
 		}
 		if prevEditorPath != m.EditorState.ActiveView && m.ws.LSPMgr() != nil {
 			path := ""
-			if m.EditorState.ActiveView != "" && m.EditorState.Editor != nil {
+			if m.EditorState.ActiveView != "" && m.EditorState.Editor != nil && !isAttachmentWindowPath(m.EditorState.ActiveView) {
 				path = m.EditorState.Editor.FilePath()
 			}
 			m.ws.LSPMgr().SetActiveFile(path)

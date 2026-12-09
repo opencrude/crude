@@ -13,7 +13,7 @@ type agentsFeature struct {
 	// published every frame, and the cached Previous agents rows.
 	accordion            agentSectionState
 	sectionSpecs         [2]activitylist.Section
-	folded               map[string]bool // agent IDs whose children the Agents sidebar hides
+	folded               map[string]bool // explicit fold decisions; absent follows descendant activity
 	foldRevision         uint64
 	pendingOrchestrators map[string]bool
 	previousRows         previousAgentRows

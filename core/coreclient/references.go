@@ -127,8 +127,9 @@ func (r *References) CreateReference(req sessiondb.CreateRequest) (sessiondb.Ref
 	}
 	if req.Kind == sessiondb.KindCodeSelection {
 		// The path names the file on the core; the captured lines travel as text.
-		create.ServerPath = req.FilePath
+		create.ServerPath, create.SourceLine, create.SourceColumn = req.SourcePath, req.SourceLine, req.SourceColumn
 	} else if req.FilePath != "" {
+		create.ServerPath = req.SourcePath
 		if data, err = os.ReadFile(req.FilePath); err != nil {
 			return sessiondb.Reference{}, err
 		}

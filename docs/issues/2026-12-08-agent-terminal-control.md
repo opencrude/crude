@@ -8,6 +8,19 @@ Crude's self-control of its terminals is fragile and in practice unusable for
 agents. Agents cannot read what a terminal printed. Control of the first
 terminal an agent opens does not work. Agents get many JSON errors.
 
+On 2026-12-09 (report 9), the user named Malia in `pycrap` as a follow-up
+case and reported that agents still get confused and lose control during
+ordinary terminal work. This is a report of the whole interaction, not proof
+that the same JSON fault returned. Read-only inspection in `pycrap` identified
+run `run_25a84392b1b280b1dac4f9090b0f31eb`, which completed. The call trace
+shows that `terminal.open` mounted `t4` and that reads worked. The first
+`terminal.control` returned “lease is missing or stale” even though it was
+an acquisition request, not input with an old lease. Malia retried with
+explicit takeover about 25 seconds later, got lease generation 2, typed the
+command and read all 20 expected output lines. This trace isolates a misleading
+acquisition failure and a required handoff; it does not show a later loss of
+generation 2 or establish that an input receipt proves application completion.
+
 ## Reproduced on 2026-12-08
 
 Through `crude_control` against the live core:
@@ -78,6 +91,16 @@ Ceilings come from repeated measurements.
 6. Terminals with very heavy output hide flags at random points, some only on
    screens that a later redraw overwrites. Agents recover every flag exactly,
    including "the flag printed three seconds before the marker".
+7. Replay Malia's public tool sequence after obtaining the exact run evidence.
+   Record the terminal ID, open receipt, lease holder and generation, input
+   acceptance, output evidence and exit or prompt return. Find the first
+   divergence: wrong terminal, mount or lease failure, rejected input,
+   accepted input with no observed output, or stale screen read. Then verify
+   that an ordinary agent can open a terminal, run a command, recognize its
+   result and run a second command without guessing, retrying blindly or
+   taking control of a different terminal. Repeat through a real handoff
+   between a user and an agent. The scrollback resize fix is not evidence that
+   this journey works.
 
 ## Owners
 

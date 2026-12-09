@@ -342,7 +342,7 @@ func (m *App) closeEditorTabForce(path string) {
 
 	tab, ok := m.EditorState.Tabs[path]
 	if ok {
-		if live, shared := m.ws.(shellport.LiveDocuments); shared {
+		if live, shared := m.ws.(shellport.LiveDocuments); shared && tab.Editor.DocumentState().DocumentID != "" {
 			id := tab.Editor.DocumentState().DocumentID
 			state := m.editor.live[tab.Editor.Primary()]
 			delete(m.editor.live, tab.Editor)

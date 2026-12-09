@@ -216,6 +216,10 @@ selectors.
 
 ## Composer
 
+- An empty, unfocused main composer shows a short hint for the recipient and
+  the current send or steer action. It disappears when the composer owns focus,
+  even while the caret blinks, and never enters the draft. A blocking decision
+  leaves space to draft but does not promise that Enter will send.
 - Type `/` at the start of a word anywhere in a draft. If the token at the
   caret matches a command, the list shows name prefixes first, then matches in
   descriptions. For example, `/model` offers **settings** before or after prose.
@@ -269,16 +273,31 @@ selectors.
   once in the provider request and the existing user-visible completion deadline.
 - Attachment paint and hit testing share `ReferenceChips` geometry. Filename
   bodies open; separate three-cell remove targets only detach the draft.
-  Sent and historical attachments open a read-only viewer. Composer images use
-  the image viewer; editable pasted text uses the editor tab. Images decode original bounded media
-  bytes off Update and paint a terminal-cell preview inside that same window;
+  In Crude, a named file uses its existing tab, including hidden tabs in
+  nested panes or floating windows. Prefer a view in the initiating pane,
+  then a view already shown elsewhere, then a hidden view in tab order.
+  If no view exists, open the file in the initiating pane. Do not create a
+  file when its source is missing.
+  Ask Crude records the selection start or caret as an exact source position.
+  Opening it in a draft, sent message, or saved prompt lands at that line and
+  column. A Markdown preview shows Source for this jump; Side by side stays
+  Side by side. A file-only attachment keeps the view mode and caret.
+  Prompt recall keeps source locations separate from media copies and retains
+  the saved code label. If the label needs a suffix, the chip and inline
+  text both show it. Old references without a known source location still
+  show captured content; a snapshot path is not a source location.
+  Captures without a named source open in normal floating pane windows:
+  an image viewer for images or a read-only editor for text. They move,
+  resize, dock and close like named files. Opening a capture again focuses
+  its existing tab, not another window. Draft pastes that open for editing
+  still use their regular document tabs. Images decode bounded media off Update;
   connected reads use the exact reference owner's verified media download, not
   a server path interpreted on the client. Bulk read metadata omits captured text;
   it is validated against the complete entity's opaque revision and never replaces
   that entity in the client replica. Preview decode is bounded to 32 Mi
-  pixels. Loads are owner/session/pane/workspace/open-epoch fenced; closing
-  cancels pending loads, workspace replacement cancels shell I/O and shutdown
-  joins it. Existing text-store reads/imports are bounded synchronous operations
+  pixels. Loads are fenced to the reference, session, pane and workspace;
+  workspace replacement cancels shell I/O and shutdown joins it.
+  Existing text-store reads/imports are bounded synchronous operations
   off Update and may finish before cancellation takes effect; stale results
   never reopen the window. Exact-content saves retain the editor on failure.
   External opens run off the UI thread through `fileio.OpenDesktopPath` (native

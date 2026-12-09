@@ -36,6 +36,10 @@ func referenceView(ref sessiondb.Reference) coreprotocol.ReferenceView {
 	return coreprotocol.ReferenceView{Reference: ref, Revision: entityRevision(ref)}
 }
 
+func referenceCanNameSource(kind sessiondb.Kind) bool {
+	return kind == sessiondb.KindCodeSelection || kind == sessiondb.KindSelectedFile || kind == sessiondb.KindPastedImage
+}
+
 // prepareReferences resolves the exact session on the actor, never on a worker.
 // Application history needs one injected global owner plus its persistence path;
 // a client-local or workspace-local history writer is deliberately not invented.
@@ -142,10 +146,14 @@ func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, met
 		if req.Label != "" && (!strings.HasPrefix(req.Label, "[") || !strings.HasSuffix(req.Label, "]") || strings.ContainsAny(req.Label, `/\\`)) {
 			return nil, errors.New("invalid reference label")
 		}
-		if req.ServerPath != "" && req.Kind != sessiondb.KindCodeSelection && (req.Kind != sessiondb.KindSelectedFile || len(req.Data) != 0) {
-			return nil, errors.New("server path is only valid for selected-file references without uploaded bytes")
+		if req.ServerPath != "" && !referenceCanNameSource(req.Kind) {
+			return nil, errors.New("server path requires a file reference")
 		}
 		content := string(req.Data)
+		filePath, sourcePath := req.ServerPath, ""
+		if req.Kind != sessiondb.KindCodeSelection && (req.SourceLine != 0 || req.SourceColumn != 0) {
+			return nil, errors.New("source coordinates require a code selection")
+		}
 		var fileData []byte
 		switch req.Kind {
 		case "", sessiondb.KindPastedText, sessiondb.KindPastedTextFile:
@@ -160,6 +168,7 @@ func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, met
 				return nil, err
 			}
 			content, fileData = "", req.Data
+			filePath, sourcePath = "", req.ServerPath
 		case sessiondb.KindSelectedFile:
 			// A shell names a file on the core's host or uploads the bytes of
 			// a file on its own machine; the session keeps its own copy.
@@ -167,16 +176,23 @@ func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, met
 				return nil, errors.New("selected file requires a server path or its bytes")
 			}
 			content, fileData = "", req.Data
+			sourcePath = req.ServerPath
+			if len(fileData) > 0 {
+				filePath = "" // Store the uploaded snapshot separately from its source.
+			}
 		case sessiondb.KindCodeSelection:
 			// Data is the captured text of the lines; ServerPath names the file.
 			start, end, ok := sessiondb.Reference{Kind: req.Kind, Title: req.Title}.CodeLines()
-			if req.ServerPath == "" || !ok || end < start || !utf8.Valid(req.Data) || len(req.Data) > sessiondb.CodeSelectionMaxBytes {
-				return nil, errors.New("code selection requires a file path, a line range and at most 64 KiB of UTF-8 text")
+			if req.ServerPath == "" || !ok || req.SourceLine < start || req.SourceLine > end || req.SourceColumn < 1 ||
+				!utf8.Valid(req.Data) || len(req.Data) > sessiondb.CodeSelectionMaxBytes {
+				return nil, errors.New("code selection requires a file, a position inside its line range and at most 64 KiB of UTF-8 text")
 			}
+			filePath, sourcePath = "", req.ServerPath
 		default:
 			return nil, errors.New("reference kind is not supported for creation")
 		}
-		ref, err := store.CreateReference(sessiondb.CreateRequest{Kind: req.Kind, Label: req.Label, Title: req.Title, Mime: req.Mime, Content: content, Data: fileData, FilePath: req.ServerPath, Inline: req.Inline})
+		ref, err := store.CreateReference(sessiondb.CreateRequest{Kind: req.Kind, Label: req.Label, Title: req.Title, Mime: req.Mime,
+			Content: content, Data: fileData, FilePath: filePath, SourcePath: sourcePath, SourceLine: req.SourceLine, SourceColumn: req.SourceColumn, Inline: req.Inline})
 		return wire(referenceView(ref)), err
 	}
 	ref, ok := store.Reference(in.ID)

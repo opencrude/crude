@@ -254,6 +254,9 @@ back. A viewer screen keeps keys and pastes typed before control arrives
 refusal drops them with one notice. A stronger pending claim decides over a
 weaker refusal.
 
+If another window or agent holds control, a new claim reports that conflict,
+not a stale input lease. The caller must choose whether to request takeover.
+
 ## Reattach and retained buffers
 
 Closing a Crude window never loses a terminal or its text: the core keeps the

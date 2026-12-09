@@ -120,13 +120,6 @@ func (m *App) captureTerminalImages() {
 			}
 		}
 	}
-	if m.overlayHost.IsOpen(ui.OverlayTextOverlay) {
-		if screen := m.sessionTextOverlay(); screen != nil {
-			if placement := screen.ImagePlacement(); placement.Image != nil {
-				m.images.placements = append(m.images.placements, placement)
-			}
-		}
-	}
 	// Map iteration order must not turn an unchanged set into a new terminal
 	// publication. Sort by immutable resource ID without exporting pane lists.
 	slices.SortFunc(m.images.placements, func(a, b tea.ImagePlacement) int {
