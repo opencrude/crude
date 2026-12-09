@@ -466,6 +466,8 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	if inputH > 0 {
 		model.SetSpinFrame(m.SpinFrame)
 		v.input.Bind(model)
+		steering, blocking, parked := m.composerRunMode(node)
+		v.input.SetHint(workspace.AgentDisplayLabel(node), steering, blocking || parked && !node.IsOrchestrator())
 		v.input.SetWidth(body.W)
 		r := ui.Rect{Y: body.Y + chatH + deckH, W: body.W, H: inputH}
 		g.add(v.input, r)

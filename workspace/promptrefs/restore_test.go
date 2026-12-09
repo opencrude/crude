@@ -75,3 +75,23 @@ func TestRestorePromptLabelsCannotCollideWithLiteralProse(t *testing.T) {
 		t.Fatalf("restored chip consumed literal prose: %q %+v", text, ref)
 	}
 }
+
+func TestRestoreCodeSelectionKeepsCaptionAndDoesNotBindProse(t *testing.T) {
+	store := New("destination", t.TempDir(), nil)
+	const label = "[one.py:11]"
+	old := sessiondb.Reference{ID: "original", Kind: sessiondb.KindCodeSelection,
+		Label: label, Title: "one.py:11", Content: "print(1)"}
+	entry := prompthistory.Entry{Text: label + " and literal " + label, Attachments: []prompthistory.Attachment{
+		{Start: 0, End: len(label), Reference: old},
+	}}
+	text, ids, err := store.RestorePrompt(entry)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("restore failed: %q, %v, %v", text, ids, err)
+	}
+	ref, ok := store.Reference(ids[0])
+	if !ok || ref.ID == old.ID || ref.Content != old.Content ||
+		text != "[one.py:11 (recalled 1)] and literal [one.py:11]" ||
+		ref.Caption() != "one.py:11 (recalled 1)" {
+		t.Fatalf("inline text and chip do not agree on the restored reference: %q, %+v", text, ref)
+	}
+}

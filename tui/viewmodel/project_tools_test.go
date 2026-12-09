@@ -35,7 +35,7 @@ func TestProjectToolsCloseButtonClosesWithoutDeciding(t *testing.T) {
 			}
 			x, y := -1, -1
 			for row, line := range strings.Split(ansi.Strip(app.View().RenderContent()), "\n") {
-				if col := strings.Index(line, "Set up code intelligence"); col >= 0 {
+				if col := strings.Index(line, "Set up servers with Errand"); col >= 0 {
 					if at := strings.Index(line, "✕"); at > col {
 						x, y = len([]rune(line[:at])), row
 					}
@@ -147,7 +147,7 @@ func TestProjectToolsNativeJourneySafeDefaultAndHumanOnlyConsent(t *testing.T) {
 				t.Fatal("native review not mounted")
 			}
 			paint := ansi.Strip(app.View().RenderContent())
-			for _, want := range []string{"Set up code intelligence", "fixture-server", "Set up with Errand", "Not now"} {
+			for _, want := range []string{"Set up servers with Errand", "fixture-server", "[ Set up ]", "Not now"} {
 				if !strings.Contains(paint, want) {
 					t.Fatalf("missing %q at %v:\n%s", want, size, paint)
 				}
@@ -311,7 +311,7 @@ func TestProjectToolsCloseAndUnavailableReview(t *testing.T) {
 				t.Fatal("a tool that only Errand can get was not offered, or a choice was submitted")
 			}
 			paint := ansi.Strip(app.View().RenderContent())
-			for _, want := range []string{"[x]  manager-only", "Set up with Errand"} {
+			for _, want := range []string{"[x]  manager-only", "[ Set up ]"} {
 				if !strings.Contains(paint, want) {
 					t.Fatalf("missing %q:\n%s", want, paint)
 				}
@@ -410,9 +410,32 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 			if !app.overlayHost.IsOpen(projectToolsOverlay) || len(port.explicit) != 1 || !port.explicit[0] {
 				t.Fatal("Set up did not open the explicit native review")
 			}
-			_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+			// Leave part of the top window outside Settings. The modal below it
+			// must not treat a press on the top window as an outside click.
+			settingsWindow.SetPosition(0, 7)
+			setup := app.overlayHost.Window(projectToolsOverlay)
+			setup.SetPosition(1, 1)
+			app.forceFrame()
+			app.View()
+			app.Update(tea.MouseClickMsg{X: 7, Y: 1, Button: tea.MouseLeft})
+			app.Update(tea.MouseMotionMsg{X: 9, Y: 3, Button: tea.MouseLeft})
+			app.Update(tea.MouseReleaseMsg{X: 9, Y: 3, Button: tea.MouseLeft})
+			if x, y := setup.Position(); x != 3 || y != 3 {
+				t.Fatalf("setup did not drag above Settings: position (%d, %d)", x, y)
+			}
+			app.forceFrame()
+			paint := ansi.Strip(app.View().RenderContent())
+			line := strings.Split(paint, "\n")[3]
+			at := strings.Index(line, "✕")
+			if at < 0 {
+				t.Fatalf("setup has no close button: %q", line)
+			}
+			closeX := len([]rune(line[:at]))
+			_, cmd = app.Update(tea.MouseClickMsg{X: closeX, Y: 3, Button: tea.MouseLeft})
 			runAppCommand(t, app, cmd)
-			if app.overlayHost.IsOpen(projectToolsOverlay) || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != settingsWindow || len(port.choices) != 0 {
+			app.Update(tea.MouseReleaseMsg{X: closeX, Y: 3, Button: tea.MouseLeft})
+			if app.overlayHost.IsOpen(projectToolsOverlay) || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != settingsWindow ||
+				app.windowManager.Focused() != settingsWindow || len(port.choices) != 0 || len(port.roles) != 0 {
 				t.Fatal("closing review consumed a choice or replaced Settings")
 			}
 		})
@@ -534,7 +557,7 @@ func TestProjectToolsReadyTickActuallyRunsNativeReview(t *testing.T) {
 			deliver(cmd)
 			paint := ansi.Strip(app.View().RenderContent())
 			if port.reads != 1 || !app.overlayHost.IsOpen(projectToolsOverlay) ||
-				!strings.Contains(paint, "Set up code intelligence") {
+				!strings.Contains(paint, "Set up servers with Errand") {
 				t.Fatalf("ready project did not deliver its native review: reads=%d\n%s", port.reads, paint)
 			}
 			if len(port.choices) != 0 {

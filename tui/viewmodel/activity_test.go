@@ -111,8 +111,9 @@ func TestAgentSidebarProjectsAgentForest(t *testing.T) {
 	app := newFullTestApp(t)
 	root := app.ws.AgentMgr().AddOrchestrator("root", agentstate.New("root", nil, nil))
 	root.Category = "default"
-	app.ws.AgentMgr().AddSubAgent("child-a", "root", "Research", "model-a", "researcher", agentstate.New("child-a", nil, nil))
+	child := app.ws.AgentMgr().AddSubAgent("child-a", "root", "Research", "model-a", "researcher", agentstate.New("child-a", nil, nil))
 	app.ws.AgentMgr().AddSubAgent("child-b", "root", "Build", "model-b", "crafter", agentstate.New("child-b", nil, nil))
+	child.State.Running = true
 
 	items := app.agentSidebarItems()
 	if len(items) < 1 || items[0].ID != sidebarItemNewAgent || !items[0].Command {
@@ -130,10 +131,14 @@ func TestAgentSidebarProjectsAgentForest(t *testing.T) {
 	if row := findSidebarAgent(t, app, "child-b"); row.Depth != 1 || !row.TreeLast || row.Label != "Build" {
 		t.Fatalf("last child row=%#v", row)
 	}
+	child.State.Running = false
+	if row := findSidebarAgent(t, app, "root"); !row.Folded || len(app.agentSidebarItems()) != 2 {
+		t.Fatal("the automatic disclosure did not fold when the last child stopped")
+	}
 }
 
-// A finished subtree can be folded from the Agents sidebar and unfolded again.
-// The folded row keeps saying how many agents it hides and whether one runs.
+// Idle descendants start folded, but the same disclosure can show them for
+// review without changing the saved agent inventory.
 func TestAgentSidebarFoldsAndUnfoldsSubtree(t *testing.T) {
 	app := newFullTestApp(t)
 	root := app.ws.AgentMgr().AddOrchestrator("root", agentstate.New("root", nil, nil))
@@ -142,11 +147,15 @@ func TestAgentSidebarFoldsAndUnfoldsSubtree(t *testing.T) {
 	app.ws.AgentMgr().AddSubAgent("child-b", "root", "Build", "model-b", "crafter", agentstate.New("child-b", nil, nil))
 
 	parent := findSidebarAgent(t, app, "root")
-	if !parent.Foldable || parent.Folded || findSidebarAgent(t, app, "child-a").Foldable {
-		t.Fatalf("only the parent may fold: %#v", app.agentSidebarItems())
+	if !parent.Foldable || !parent.Folded || len(app.agentSidebarItems()) != 2 {
+		t.Fatalf("an idle family must start folded: %#v", app.agentSidebarItems())
 	}
 
 	app.handleHostAction(&ui.Action{ID: activitylist.ActionToggleFold, Payload: parent})
+	if len(app.agentSidebarItems()) != 4 || findSidebarAgent(t, app, "child-a").Foldable {
+		t.Fatalf("disclosure did not show the idle children: %#v", app.agentSidebarItems())
+	}
+	app.handleHostAction(&ui.Action{ID: activitylist.ActionToggleFold, Payload: findSidebarAgent(t, app, "root")})
 	folded := app.agentSidebarItems()
 	parent = findSidebarAgent(t, app, "root")
 	if len(folded) != 2 || !parent.Folded || !strings.Contains(parent.Detail, "+2") {

@@ -38,7 +38,6 @@ type CloseMsg struct{ Target *Screen }
 // cannot download itself. Only rows without a unique identity are disabled.
 type Screen struct {
 	ui.Base
-	project   string
 	items     []insight.ProjectToolCandidate
 	byID      map[string]int
 	selected  map[string]bool
@@ -46,7 +45,6 @@ type Screen struct {
 	scrollbar *ui.ScrollbarControl
 	detail    *detailReader
 	intro     *ui.Label
-	caption   *ui.Label
 	actions   *ui.ActionBar
 }
 
@@ -56,7 +54,7 @@ func New(th *theme.Theme, review insight.ProjectToolReview) *Screen {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
-	s := &Screen{Base: ui.NewBase(ScreenID), project: review.Project, byID: make(map[string]int), selected: make(map[string]bool)}
+	s := &Screen{Base: ui.NewBase(ScreenID), byID: make(map[string]int), selected: make(map[string]bool)}
 	for i, item := range review.Items {
 		s.items = append(s.items, insight.CloneProjectToolCandidate(item))
 		if _, duplicate := s.byID[item.ID]; duplicate || item.ID == "" {
@@ -80,11 +78,8 @@ func New(th *theme.Theme, review insight.ProjectToolReview) *Screen {
 	s.detail.SetReadOnly(true)
 	s.detail.SetBackgroundColor(tokens.Color(ui.ColorPopupBg))
 	s.intro = ui.NewLabel("project-tools/intro", "Project: "+review.Project, th)
-	s.caption = ui.NewLabel("project-tools/caption",
-		"Errand sets up the tools you select. It works in the background and shows a prompt when it needs your answer. Editing works without these tools.", th)
-	s.caption.SetColorRole(ui.ColorMuted)
 	s.actions = ui.NewActionBar(ActionsID, tokens,
-		ui.ActionBarButton{Label: "Set up with Errand", Action: ActionInstall, Variant: ui.VariantPrimary},
+		ui.ActionBarButton{Label: "Set up", Action: ActionInstall, Variant: ui.VariantPrimary},
 		ui.ActionBarButton{Label: "Not now", Action: ActionDecline, Enabled: true, Variant: ui.VariantSecondary})
 	s.actions.SetAlignEnd(false)
 	s.actions.SetShowRule(true)
@@ -155,10 +150,10 @@ func (s *Screen) updateDetail() {
 				if item.Version != "" {
 					name += " " + item.Version
 				}
-				value = fmt.Sprintf("%s\n\nCrude cannot download this tool itself. Errand finds another way to get it, for example a package manager.\n\nSource: %s\nProgram: %s\nLanguages: %s\nLicense: %s\nProject: %s",
+				value = fmt.Sprintf("%s\n\nSource: %s\nProgram: %s\nLanguages: %s\nLicense: %s",
 					name, valueOr(item.Source, "Not provided"), valueOr(item.Command, "Not provided"),
 					valueOr(strings.Join(item.Languages, ", "), "Not provided"),
-					valueOr(strings.Join(item.Licenses, ", "), "Not provided"), s.project)
+					valueOr(strings.Join(item.Licenses, ", "), "Not provided"))
 			} else {
 				size := "Not provided by the source"
 				if item.SizeKnown {
@@ -168,11 +163,11 @@ func (s *Screen) updateDetail() {
 				if item.ChecksumPublished {
 					checksum = "Crude checks the checksum provided by the source."
 				}
-				value = fmt.Sprintf("%s %s\n\nLanguages: %s\nSource: %s\nDownload: %s\nFile: %s\nProgram: %s\nLicense: %s\nDownload size: %s\n%s\nProject: %s",
+				value = fmt.Sprintf("%s %s\n\nLanguages: %s\nSource: %s\nDownload: %s\nFile: %s\nProgram: %s\nLicense: %s\nDownload size: %s\n%s",
 					valueOr(item.Package, item.Command), valueOr(item.Version, "Version not provided"),
 					valueOr(strings.Join(item.Languages, ", "), "Not provided"), valueOr(item.Source, "Not provided"),
 					valueOr(item.URL, "Not provided"), valueOr(item.File, "Not provided"),
-					valueOr(item.Command, "Not provided"), valueOr(strings.Join(item.Licenses, ", "), "Not provided"), size, checksum, s.project)
+					valueOr(item.Command, "Not provided"), valueOr(strings.Join(item.Licenses, ", "), "Not provided"), size, checksum)
 			}
 		}
 	}
@@ -183,7 +178,7 @@ func (s *Screen) updateDetail() {
 }
 
 func (s *Screen) Children() []ui.Component {
-	return []ui.Component{s.intro, s.caption, s.list, s.scrollbar, s.detail, s.actions}
+	return []ui.Component{s.intro, s.list, s.scrollbar, s.detail, s.actions}
 }
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
@@ -191,7 +186,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		return
 	}
 	s.intro.SetTokens(tokens)
-	s.caption.SetTokens(tokens)
 	s.list.SetTokens(tokens)
 	s.scrollbar.SetTokens(tokens)
 	s.detail.SetTokens(tokens)
@@ -209,17 +203,15 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	barH := min(h, s.actions.PreferredHeight())
 	bodyH := h - barH
 	introH := min(1, bodyH)
-	captionH := min(1, bodyH-introH)
-	remaining := bodyH - introH - captionH
+	remaining := bodyH - introH
 	listH := min(len(s.items), max(0, remaining/2))
 	detailH := remaining - listH
-	listY := introH + captionH
+	listY := introH
 	scrollW := 0
 	if w > 1 && s.scrollbar.NeededForViewport(listH) {
 		scrollW = 1
 	}
 	s.intro.Layout(ctx, ui.Rect{W: w, H: introH})
-	s.caption.Layout(ctx, ui.Rect{Y: introH, W: w, H: captionH})
 	s.list.Layout(ctx, ui.Rect{Y: listY, W: w - scrollW, H: listH})
 	s.scrollbar.Layout(ctx, ui.Rect{X: w - scrollW, Y: listY, W: scrollW, H: listH})
 	s.detail.Layout(ctx, ui.Rect{Y: listY + listH, W: w, H: detailH})

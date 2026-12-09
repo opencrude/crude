@@ -22,6 +22,7 @@ import (
 //   - Version 4 records who wrote each context checkpoint (writer): the
 //     provider's own compaction, Errand or the agent's model.
 //   - Version 5 adds an ordered index for finalized root archive prefixes.
+//   - Version 6 separates attachment source locations from stored media.
 //
 // A workspace database holds this same session schema beside its workspace
 // and memory tables (workspace.openWorkspaceDBAt creates it with Migrate), so
@@ -29,14 +30,32 @@ import (
 // Steps are frozen: they use the tables of their own time, never current code.
 var Format = dataformat.Format{
 	Name:     "session",
-	Current:  5,
+	Current:  6,
 	Classify: classifyFormat,
 	Steps: []dataformat.Step{
 		{To: 2, Title: "Give the messages of unfinished runs to their agents", Apply: giveRecoveryListsToAgents},
 		{To: 3, Title: "Return hidden workspace memories to recall", Apply: returnArchivedMemories},
 		{To: 4, Title: "Record who wrote each context checkpoint", Apply: recordCheckpointWriters},
 		{To: 5, Title: "Index accepted root history", Apply: createArchiveHeads},
+		{To: 6, Title: "Store attachment source locations separately", Apply: addReferenceSources},
 	},
+}
+
+// addReferenceSources leaves old media and captured text intact. Version 5
+// used the same field for a source path and a history copy, so it is not
+// sufficient evidence to populate the new source location.
+func addReferenceSources(ctx context.Context, u dataformat.Unit) error {
+	found, err := hasTable(ctx, u.Q, "prompt_references")
+	if err != nil || !found {
+		return err
+	}
+	_, err = u.Q.ExecContext(ctx, `
+		ALTER TABLE prompt_references ADD COLUMN source_path TEXT;
+		ALTER TABLE prompt_references ADD COLUMN source_line INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE prompt_references ADD COLUMN source_column INTEGER NOT NULL DEFAULT 0;
+	`)
+	u.Progress(1)
+	return err
 }
 
 // createArchiveHeads adds the v5 index without converting an unfinished

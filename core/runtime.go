@@ -1193,6 +1193,26 @@ func (a *actor) changed(ids []string) {
 	a.broadcast(coreprotocol.Change{Agents: slices.Clone(ids)})
 }
 
+// publishOpenedFamily publishes the same restored inventory a new shell
+// would receive in its snapshot. Children installed during a passive open
+// emit no live agent events of their own.
+func (a *actor) publishOpenedFamily(rootID string) {
+	a.bindControlSessions()
+	var ids []string
+	var visit func(*agentstate.Node)
+	visit = func(node *agentstate.Node) {
+		if node == nil {
+			return
+		}
+		ids = append(ids, node.ID)
+		for _, child := range node.Children {
+			visit(child)
+		}
+	}
+	visit(a.ws.AgentMgr.Node(rootID))
+	a.broadcast(coreprotocol.Change{Agents: ids, Sessions: true})
+}
+
 // reduced publishes one accepted reduction with its effects, so every shell
 // presents exactly what the single semantic reducer decided.
 func (a *actor) reduced(reduction workspace.AgentReduction) {
@@ -1767,9 +1787,7 @@ func (a *actor) startJob(command actorCommand) bool {
 					}
 					return rpccall.Fault(request, "session_failed", out.Error)
 				}
-				a.bindControlSessions()
-				a.changed([]string{out.OrchID})
-				a.broadcast(coreprotocol.Change{Sessions: true})
+				a.publishOpenedFamily(out.OrchID)
 				return rpccall.Respond(request, *out)
 			}
 		}

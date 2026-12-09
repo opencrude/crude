@@ -32,13 +32,15 @@ type ReferenceView struct {
 	Revision  string              `json:"revision"`
 }
 type ReferenceCreateRequest struct {
-	Kind       sessiondb.Kind `json:"kind"`
-	Label      string         `json:"label,omitempty"`
-	Title      string         `json:"title,omitempty"`
-	Mime       string         `json:"mime,omitempty"`
-	Data       []byte         `json:"data,omitempty"`
-	ServerPath string         `json:"server_path,omitempty"`
-	Inline     bool           `json:"inline"`
+	Kind         sessiondb.Kind `json:"kind"`
+	Label        string         `json:"label,omitempty"`
+	Title        string         `json:"title,omitempty"`
+	Mime         string         `json:"mime,omitempty"`
+	Data         []byte         `json:"data,omitempty"`
+	ServerPath   string         `json:"server_path,omitempty"`
+	SourceLine   int            `json:"source_line,omitempty"`
+	SourceColumn int            `json:"source_column,omitempty"`
+	Inline       bool           `json:"inline"`
 }
 type ReferenceCommand struct {
 	SessionID string `json:"session_id"`

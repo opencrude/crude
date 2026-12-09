@@ -1,9 +1,7 @@
-// Package textoverlay provides the native text/reference editor floating body.
+// Package textoverlay provides the native text window for session and plan details.
 package textoverlay
 
 import (
-	"image"
-
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/surface"
@@ -14,7 +12,6 @@ import (
 const (
 	ScreenID  ui.ComponentID = "textoverlay"
 	InputID   ui.ComponentID = "textoverlay/input"
-	ImageID   ui.ComponentID = "textoverlay/image"
 	ActionsID ui.ComponentID = "textoverlay/actions"
 )
 
@@ -39,7 +36,6 @@ type Screen struct {
 	th       *theme.Theme
 	tokens   *ui.TokenSet
 	input    *overlayInput
-	image    *imagePreview
 	actions  *ui.ActionBar
 	title    string
 	refID    string
@@ -59,7 +55,6 @@ func New(th *theme.Theme) *Screen {
 	area := ui.NewTextArea(InputID, tokens, true)
 	area.SetSubmitAction("")
 	s.input = &overlayInput{Base: ui.NewBase(InputID), area: area, owner: s}
-	s.image = &imagePreview{Base: ui.NewBase(ImageID), owner: s, tokens: tokens, graphics: tea.ImageNone}
 	s.actions = ui.NewActionBar(ActionsID, tokens)
 	s.actions.SetShowRule(true)
 	s.actions.SetSurfaceBackground(ui.ColorPopupBg)
@@ -74,64 +69,9 @@ func (s *Screen) Open(refID, title, content string) {
 
 // OpenReadOnly opens the overlay as a preview: editing keys are swallowed,
 // there is no Save action, and dismissal never persists anything. Used for
-// file-backed attachment previews where the source of truth lives on disk.
+// session details and plan evidence.
 func (s *Screen) OpenReadOnly(refID, title, content string) {
 	s.open(refID, title, content, true)
-}
-
-// OpenImage previews an already-decoded immutable image in the same native
-// attachment window. The caller owns off-UI decoding and result lifetime checks;
-// it must not mutate the image after handing it to the screen.
-func (s *Screen) OpenImage(refID, title string, img image.Image) {
-	s.open(refID, title, "", true)
-	s.image.image = img
-}
-
-// SetImageResource installs a terminal-owned immutable resource prepared off Update.
-// Without confirmed terminal support, the same image keeps its cell preview.
-func (s *Screen) SetImageResource(resource *tea.TerminalImage) { s.image.resource = resource }
-
-func (s *Screen) SetImageGraphics(protocol tea.ImageProtocol, cellWidth, cellHeight int) bool {
-	if s.image.graphics == protocol && s.image.cellWidth == cellWidth && s.image.cellHeight == cellHeight {
-		return false
-	}
-	s.image.graphics, s.image.cellWidth, s.image.cellHeight = protocol, cellWidth, cellHeight
-	if protocol != tea.ImageSixel {
-		s.image.sixelPreview = false
-	}
-	return true
-}
-
-// HasSixelImage reports whether this open preview owns Sixel-ready pixels.
-func (s *Screen) HasSixelImage() bool {
-	return s.IsOpen() && s.image.image != nil && s.image.graphics == tea.ImageSixel && s.image.resource.Supports(tea.ImageSixel)
-}
-
-// SetSixelMotionPreview switches only the image body to its cell preview.
-// The shell invalidates the floating surface on a change.
-func (s *Screen) SetSixelMotionPreview(preview bool) bool {
-	if s.image.graphics != tea.ImageSixel || s.image.sixelPreview == preview {
-		return false
-	}
-	s.image.sixelPreview = preview
-	return true
-}
-
-// ImagePlacement describes the virtual image paired with this body's cells.
-// Position and occlusion remain ordinary compositor responsibilities.
-func (s *Screen) ImagePlacement() tea.ImagePlacement {
-	if !s.IsOpen() || s.image.sixelPreview || !s.image.resource.Supports(s.image.graphics) || s.image.image == nil {
-		return tea.ImagePlacement{}
-	}
-	r := s.image.imageRect()
-	if r.Empty() {
-		return tea.ImagePlacement{}
-	}
-	p := tea.ImagePlacement{Image: s.image.resource, Columns: r.W, Rows: r.H}
-	if s.image.graphics == tea.ImageSixel {
-		p.Protocol, p.CellWidth, p.CellHeight = tea.ImageSixel, s.image.cellWidth, s.image.cellHeight
-	}
-	return p
 }
 
 func (s *Screen) open(refID, title, content string, readOnly bool) {
@@ -140,11 +80,6 @@ func (s *Screen) open(refID, title, content string, readOnly bool) {
 	s.title = title
 	s.readOnly = readOnly
 	s.busy = false
-	s.image.image = nil
-	s.image.resource = nil
-	s.image.sixelPreview = false
-	s.image.placeholders = nil
-	s.image.placeholderSize = ui.Size{}
 	s.input.area.SetReadOnly(readOnly)
 	s.input.area.SetValue(content)
 	s.input.area.SetCursorFlat(0)
@@ -166,11 +101,6 @@ func (s *Screen) Close() {
 	s.refID = ""
 	s.title = ""
 	s.input.area.Clear()
-	s.image.image = nil
-	s.image.resource = nil
-	s.image.sixelPreview = false
-	s.image.placeholders = nil
-	s.image.placeholderSize = ui.Size{}
 }
 
 func (s *Screen) RefID() string { return s.refID }
@@ -191,7 +121,7 @@ func (s *Screen) SelectedText() string { return s.input.area.SelectedText() }
 func (s *Screen) SelectionRange() (int, int) { return s.input.area.SelectionRange() }
 
 func (s *Screen) SetFocusHandler(fn func(ui.ComponentID)) { s.focus = fn }
-func (s *Screen) FocusInput()                             { s.focusID(s.body().ID()) }
+func (s *Screen) FocusInput()                             { s.focusID(s.input.ID()) }
 func (s *Screen) focusID(id ui.ComponentID) {
 	if s.focus != nil {
 		s.focus(id)
@@ -221,20 +151,12 @@ func (s *Screen) rebuildActions() {
 }
 
 func (s *Screen) Children() []ui.Component {
-	return []ui.Component{s.body(), s.actions}
-}
-
-func (s *Screen) body() ui.Component {
-	if s.image.image != nil {
-		return s.image
-	}
-	return s.input
+	return []ui.Component{s.input, s.actions}
 }
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.input.SetTokens(tokens)
-	s.image.tokens = tokens
 	s.actions.SetTokens(tokens)
 }
 
@@ -249,7 +171,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// row would paint and hit-test over the footer on a constrained frame.
 	footer := s.actions.Measure(ctx, ui.Loose(max(0, r.W), max(0, r.H)))
 	inputH := max(0, r.H-footer.H)
-	s.body().Layout(ctx, ui.Rect{W: r.W, H: inputH})
+	s.input.Layout(ctx, ui.Rect{W: r.W, H: inputH})
 	s.actions.Layout(ctx, ui.Rect{Y: inputH, W: r.W, H: footer.H})
 }
 

@@ -11,8 +11,6 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-
-	"crude/tui/screens/textoverlay"
 )
 
 type terminalImageState struct {
@@ -40,7 +38,7 @@ func (m *App) probeTerminalImages() tea.Cmd {
 	state.started = true
 	state.supported = false
 	state.sixel = false
-	m.refreshReferenceGraphics()
+	m.refreshPaneImageGraphics()
 	state.probeID = rand.Uint32()
 	if state.probeID == 0 {
 		state.probeID = 1
@@ -76,7 +74,7 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 					state.sixel = true
 				}
 			}
-			m.refreshReferenceGraphics()
+			m.refreshPaneImageGraphics()
 		}
 		return nil, true
 	case uv.KittyGraphicsEvent:
@@ -86,7 +84,7 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		id := state.probeID
 		state.probeID = 0
 		state.supported = strings.TrimSpace(string(msg.Payload)) == "OK"
-		m.refreshReferenceGraphics()
+		m.refreshPaneImageGraphics()
 		return tea.Raw(terminalImageSequence(fmt.Sprintf("\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id))), true
 	case terminalImageProbeTimeoutMsg:
 		if state.sixelProbeID == msg.id {
@@ -97,7 +95,7 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		state.probeID = 0
 		state.supported = false
-		m.refreshReferenceGraphics()
+		m.refreshPaneImageGraphics()
 		// A nonresponsive or passthrough-blocked terminal keeps its cell preview.
 		return tea.Raw(terminalImageSequence(fmt.Sprintf("\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", msg.id))), true
 	case uv.CellSizeEvent:
@@ -121,7 +119,7 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	if refresh {
-		m.refreshReferenceGraphics()
+		m.refreshPaneImageGraphics()
 	}
 	return nil, true
 }
@@ -139,17 +137,7 @@ func (s terminalImageState) protocol() tea.ImageProtocol {
 	return tea.ImageNone
 }
 
-func (m *App) configureReferenceGraphics(screen *textoverlay.Screen) {
-	state := m.terminals.images
-	if screen.SetImageGraphics(state.protocol(), state.cellWidth, state.cellHeight) {
-		m.markReferenceOverlay()
-	}
-}
-
-func (m *App) refreshReferenceGraphics() {
-	if m.composer.referenceOverlay != nil {
-		m.configureReferenceGraphics(m.composer.referenceOverlay.screen)
-	}
+func (m *App) refreshPaneImageGraphics() {
 	if m.panes.layout == nil {
 		return
 	}

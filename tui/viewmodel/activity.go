@@ -229,12 +229,16 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 			detail = "minimized"
 		}
 		foldable := len(n.Children) > 0 && !searching
-		folded := foldable && m.agents.folded[n.ID]
+		count, working := 0, false
+		folded := false
+		if foldable {
+			count, working = agentSubtreeSummary(n)
+			folded = m.agents.branchFolded(n.ID, working)
+		}
 		tooltip := label
 		if folded {
 			// Reserve running status before the count. A child still working
 			// always has a marker, even when its branch is closed.
-			count, working := agentSubtreeSummary(n)
 			if working {
 				detail, icon, tone = "running", "●", ui.ColorSuccess
 			}
@@ -293,18 +297,26 @@ func (m *App) toggleAgentFold(itemID string) {
 		return
 	}
 	id, ok := strings.CutPrefix(itemID, "agent:")
-	if !ok || id == "" {
+	if !ok || id == "" || m.ws.AgentMgr() == nil {
+		return
+	}
+	node := m.ws.AgentMgr().Node(id)
+	if node == nil || len(node.Children) == 0 {
 		return
 	}
 	if m.agents.folded == nil {
 		m.agents.folded = map[string]bool{}
 	}
 	m.agents.foldRevision++
-	if m.agents.folded[id] {
-		delete(m.agents.folded, id)
-		return
+	_, working := agentSubtreeSummary(node)
+	m.agents.folded[id] = !m.agents.branchFolded(id, working)
+}
+
+func (a *agentsFeature) branchFolded(id string, working bool) bool {
+	if folded, set := a.folded[id]; set {
+		return folded
 	}
-	m.agents.folded[id] = true
+	return !working
 }
 
 func sidebarCountBadge(items []ui.ListItem) string {

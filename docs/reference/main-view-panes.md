@@ -396,6 +396,9 @@ composer path.
   the group. A press inside window content activates the group like a click
   into a docked pane; drags captured by a window host follow the pointer until
   release.
+- When the terminal shrinks, pane windows fit the available viewport. Opening
+  an attachment in an existing floating tab also brings that window fully into
+  view if it was dragged partly off-screen. It does not move the other windows.
 - Dragging a tab out of a window's strip (a window with several tabs) onto the main area moves it there
   (edge, center or strip, as for docked drags); a drop inside any window is
   not a target. Window hosts report pointer geometry in window coordinates;
@@ -442,6 +445,10 @@ ownership are all retained. A stray click must never destroy work in flight.
   children belong with their parent rather than another focused empty pane.
   Resumed completed children are
   retained in the Agents panel as closed review surfaces, never mass-opened.
+  The core publishes a restored parent and all of its children in one update
+  for connected shells, as it does in a new shell's initial snapshot. A family
+  starts folded when no descendant is running. Disclosure and search can show
+  the children for review without reopening their tabs.
 - **`AgentMgr.Count()` vs `AgentView.VisibleCount()`**: shell gates choosing between
   launcher / chat / editor must use the latter, otherwise a workspace
   whose agents are all minimized shows an empty chat instead of the

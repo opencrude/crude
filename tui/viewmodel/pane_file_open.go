@@ -16,6 +16,7 @@ import (
 	"crude/text/indentation"
 	"crude/tui/editor"
 	"crude/tui/imagepreview"
+	"crude/tui/screens/markdownview"
 	"crude/tui/window"
 	"crude/types/insight"
 	"crude/workspace/document"
@@ -41,23 +42,24 @@ type paneFilePrepared struct {
 }
 
 type paneFilesOpenedMsg struct {
-	entryFile        string
-	clickedSource    bool
-	seq, generation  uint64
-	configGeneration uint64
-	manager          *editor.BufferManager
-	win              *window.Window
-	group, initiated window.GroupID
-	selected         window.TabID
-	files            []paneFilePrepared
-	landing          *fileio.ProjectSearchMatch
-	refs             *liveDocumentRefs
-	diagnosticFacts  *insight.Diagnostics
-	position         *insight.LSPDiagnostic // raw UTF-16 range, including point locations
-	filePosition     *editor.Position       // model-authored one-based source reference, converted to zero-based
-	restore          *placenav.Location     // Go Back/Forward place of a reopened file
-	attachment       *attachmentOpenState
-	navigation       *paneNavigation
+	entryFile         string
+	clickedSource     bool
+	seq, generation   uint64
+	configGeneration  uint64
+	manager           *editor.BufferManager
+	win               *window.Window
+	group, initiated  window.GroupID
+	selected          window.TabID
+	files             []paneFilePrepared
+	landing           *fileio.ProjectSearchMatch
+	refs              *liveDocumentRefs
+	diagnosticFacts   *insight.Diagnostics
+	position          *insight.LSPDiagnostic // raw UTF-16 range, including point locations
+	filePosition      *editor.Position       // model-authored one-based source reference, converted to zero-based
+	restore           *placenav.Location     // Go Back/Forward place of a reopened file
+	attachment        *attachmentOpenState
+	attachmentCaption bool // editable paste media uses its chip caption as a title
+	navigation        *paneNavigation
 	// window = landed tab in its own window (Open in window).
 	window bool
 	// activePath selects the remembered document after a restored pane opens.
@@ -269,6 +271,19 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 	if msg.restoring {
 		foreground = msg.restoreForeground
 	}
+	if msg.attachment != nil {
+		if !foreground {
+			return releasePaneDocuments(msg)
+		}
+		// Once the document owner resolves the path, check again. A view can
+		// have appeared during preparation, or the host can canonicalize the path.
+		if len(msg.files) == 1 && msg.files[0].err == nil && msg.files[0].path != "" {
+			if tab := m.attachmentTab(msg.files[0].path, msg.group); tab != 0 {
+				m.focusAttachmentTab(tab, msg.filePosition)
+				return releasePaneDocuments(msg)
+			}
+		}
+	}
 	opened := false
 	for _, file := range msg.files {
 		if file.imageFile {
@@ -358,7 +373,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			opened = true
 		}
 	}
-	if a := msg.attachment; a != nil && opened && len(msg.files) == 1 {
+	if a := msg.attachment; a != nil && msg.attachmentCaption && opened && len(msg.files) == 1 {
 		if doc := m.EditorState.Tabs[msg.files[0].path]; doc != nil {
 			doc.Editor.SetDisplayTitle(a.ref.Caption())
 			m.syncEditorTabPresentation()
@@ -406,6 +421,9 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		return nil
 	}
 	m.handleTabSwitch()
+	if msg.attachment != nil {
+		m.revealAttachmentWindow()
+	}
 	if msg.navigation != nil {
 		m.applyNavigationLanding(msg)
 	}
@@ -416,8 +434,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if match := msg.landing; match != nil && msg.clickedSource && ed.LineText(p.Line) != match.LineText {
 			m.Feedback.NotifyInfo("The line changed. Choose its new location.")
 		} else {
-			ed.SetCursorPosition(p.Line, editor.RuneIndexToVisualColumn(ed.TabWidth(), ed.LineText(p.Line), p.Col))
-			ed.ScrollToCursor()
+			m.landSourcePosition(ed, *p)
 		}
 	}
 	if p := msg.position; p != nil && m.EditorState.Editor != nil && m.EditorState.ActiveView == msg.files[len(msg.files)-1].path {
@@ -456,6 +473,19 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 	}
 	m.forceFrame()
 	return m.refreshEditorGitCmd()
+}
+
+// landSourcePosition makes an exact source position visible in the selected tab.
+// Preview-only Markdown has no visible caret; side-by-side already has source.
+func (m *App) landSourcePosition(ed *editor.Editor, pos editor.Position) {
+	if view := m.ensureMainPanes().view(m.Win.ActiveTab()); view != nil && view.markdown != nil &&
+		view.markdown.Mode() == markdownview.Preview {
+		view.markdown.SetMode(markdownview.Source)
+		m.markdownModeChanged()
+	}
+	line := max(0, min(pos.Line, ed.LineCount()-1))
+	ed.SetCursorPosition(line, editor.RuneIndexToVisualColumn(ed.TabWidth(), ed.LineText(line), pos.Col))
+	ed.ScrollToCursor()
 }
 
 func releasePaneDocuments(msg paneFilesOpenedMsg) tea.Cmd {

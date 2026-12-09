@@ -12,6 +12,11 @@ import (
 // ErrControl reports a missing or stale terminal control lease.
 var ErrControl = errors.New("terminal control lease is missing or stale")
 
+type controlHeldError struct{}
+
+func (controlHeldError) Error() string { return "Another window or agent controls this terminal." }
+func (controlHeldError) Unwrap() error { return ErrControl }
+
 // ErrInputSequence reports an invalid sequence on an ordered input stream.
 var ErrInputSequence = errors.New("terminal input sequence is invalid")
 
@@ -345,7 +350,7 @@ func (s *Service) acquire(id string, owner Controller, takeOver bool, from *Cont
 	}
 	// A private command viewer is never taken over; it has one owner.
 	if r.lease.Owner.ClientID != "" && (!takeOver || r.command != nil || from != nil && r.lease.Owner != *from) {
-		return Lease{}, ErrControl
+		return Lease{}, controlHeldError{}
 	}
 	s.leaseSequence++
 	r.lease = Lease{id, owner, s.leaseSequence}

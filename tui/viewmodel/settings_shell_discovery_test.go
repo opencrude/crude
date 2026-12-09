@@ -7,15 +7,59 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
 )
+
+func TestConnectedWorkspaceServerLimitSaveClearsTheFooter(t *testing.T) {
+	core := remoteJourneyRuntime(t, "http://127.0.0.1:1", func(ws *workspace.Workspace) {
+		if err := ws.SaveWorkspaceSettings(setting.WorkspaceOverrides{LSP: json.RawMessage(`{"max_servers":2}`)}); err != nil {
+			t.Error(err)
+		}
+	})
+	one := newRemoteJourneyShell(t, core, t.TempDir())
+	app := one.app
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 38})
+	app.openWorkspaceSettings()
+	win := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	body := app.settingsSurface(win)
+	selectSettingsCategory(t, body, "Code Intelligence")
+	draft := body.Model()
+	body.FocusForm()
+	for _, child := range body.Children() {
+		if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID {
+			if !form.FocusField("max-servers") {
+				t.Fatal("cannot focus Server limit")
+			}
+			break
+		}
+	}
+	app.paintShellFrame()
+	renameConnectedKey(t, one, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	renameConnectedKey(t, one, tea.KeyPressMsg{Code: '3', Text: "3"})
+	windowTextCell(t, win, "Unsaved changes")
+	sx, sy := windowTextCell(t, win, "[ Save ]")
+	x, y := win.Position()
+	_, cmd := app.Update(tea.MouseClickMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	app.Update(tea.MouseReleaseMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft})
+	if got := app.ws.LoadAppSettings().LSP.MaxServers; got != 3 {
+		t.Fatalf("server limit not saved: got %d, save error %q", got, body.Model().SaveError())
+	}
+	app.forceFrame()
+	if body.Model() == draft || len(body.Model().Edits()) != 0 ||
+		strings.Contains(ansi.Strip(app.View().RenderContent()), "Unsaved changes") {
+		t.Fatal("committed workspace preference still shows unsaved changes")
+	}
+}
 
 // An open dropdown follows the real core topic. Selecting the newly offered
 // executable and clicking Save keeps the current page, help and other settings.

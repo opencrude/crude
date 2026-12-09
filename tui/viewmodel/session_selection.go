@@ -19,9 +19,6 @@ func (m *App) ActivateSessionByAgent(agentID string) {
 				m.overlayHost.Close(ui.OverlayTextOverlay)
 			}
 		}
-		if m.composer.referenceOverlay != nil && (owner != m.composer.referenceOverlay.session || agentID != m.composer.referenceOverlay.agentID) {
-			m.overlayHost.Close(ui.OverlayTextOverlay)
-		}
 		if m.composer.attachmentOpen != nil && (owner != m.composer.attachmentOpen.session || agentID != m.composer.attachmentOpen.agentID) {
 			m.composer.cancelAttachmentOpen()
 		}

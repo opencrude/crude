@@ -88,12 +88,12 @@ func TestProjectToolsSelectionAndDetailsUseNativeInput(t *testing.T) {
 		host.Layout()
 		host.Focus(ListID)
 		text := paintText(host, size[0], size[1])
-		for _, want := range []string{"Project: /project", "[x]", "fixture-server", "package-manager-server", "Set up with Errand", "Not now"} {
+		for _, want := range []string{"Project: /project", "[x]", "fixture-server", "package-manager-server", "[ Set up ]", "Not now"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("missing %q at %v:\n%s", want, size, text)
 			}
 		}
-		for _, unwanted := range []string{"Not available", "Install 0 tools", "cannot install these tools"} {
+		for _, unwanted := range []string{"Not available", "Install 0 tools", "cannot install these tools", "Errand sets up the tools"} {
 			if strings.Contains(text, unwanted) {
 				t.Fatalf("stale catalog-only wording %q at %v:\n%s", unwanted, size, text)
 			}
@@ -103,16 +103,16 @@ func TestProjectToolsSelectionAndDetailsUseNativeInput(t *testing.T) {
 		if got := screen.SelectedIDs(); !slices.Equal(got, []string{"manager"}) {
 			t.Fatalf("Space did not clear the first tool: %v", got)
 		}
-		// The second row explains that Errand gets the tool, not the user.
+		// The second row keeps provenance without repeating setup instructions.
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 		text = paintText(host, size[0], size[1])
-		for _, want := range []string{"package-manager-server v2", "fixture registry", "example", "MIT", "Errand finds another way"} {
+		for _, want := range []string{"package-manager-server v2", "fixture registry", "example", "MIT"} {
 			if !strings.Contains(screen.detail.Value(), want) {
 				t.Fatalf("details omit %q: %s", want, screen.detail.Value())
 			}
 		}
-		if !strings.Contains(text, "Errand finds") {
-			t.Fatalf("Errand detail not rendered at %v:\n%s", size, text)
+		if !strings.Contains(text, "fixture registry") || strings.Count(text, "Project:") != 1 || strings.Contains(text, "Crude cannot download") {
+			t.Fatalf("setup details repeat instructions or omit their source at %v:\n%s", size, text)
 		}
 		if strings.Contains(screen.detail.Value(), "Install this tool yourself") {
 			t.Fatal("details still tell the user to install the tool by hand")

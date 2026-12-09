@@ -90,6 +90,12 @@ func (m *App) applyPlanEvidenceRead(msg planEvidenceReadMsg) {
 		m.Feedback.NotifyErrorDetail(msg.text, usertext.Detail(msg.err))
 	}
 	msg.screen.OpenReadOnly(msg.screen.RefID(), msg.screen.Title(), msg.text)
-	m.markReferenceOverlay()
+	if win := m.overlayHost.Window(ui.OverlayTextOverlay); win != nil {
+		if frame, ok := win.Content.(*ui.WindowFrameWidget); ok {
+			frame.Host().RegisterTree(frame.Host().Root())
+			frame.Host().MarkLayout()
+		}
+		win.MarkContentDirty()
+	}
 	msg.screen.FocusInput()
 }

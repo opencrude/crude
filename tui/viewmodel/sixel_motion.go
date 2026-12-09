@@ -8,7 +8,6 @@ import (
 
 	"crude/tui/screens/imageviewer"
 	"crude/tui/screens/termdock"
-	"crude/tui/screens/textoverlay"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/tui/wm"
@@ -53,8 +52,6 @@ type pixelMotionState struct {
 type pixelMotionTarget struct {
 	file  *imageviewer.Screen
 	group window.GroupID
-	ref   *textoverlay.Screen
-	epoch uint64
 	frame *wm.FloatingWindow
 }
 
@@ -226,7 +223,7 @@ func (m *App) samplePixelMotionInput(msg tea.Msg) pixelMotionInput {
 	if m.windowManager.IsDragging() {
 		for _, fw := range m.windowManager.Windows() {
 			if fw.IsDragging() || fw.IsResizing() {
-				if target := m.pixelMotionWindow(fw); target.file != nil || target.ref != nil {
+				if target := m.pixelMotionWindow(fw); target.file != nil {
 					return pixelMotionInput{moving: target, resizing: fw.IsResizing(), before: pixelMotionFrameRect(fw)}
 				}
 				break
@@ -291,10 +288,6 @@ func (m *App) pixelMotionWindow(fw *wm.FloatingWindow) pixelMotionTarget {
 				}
 			}
 		}
-	} else if fw.ID == string(ui.OverlayTextOverlay) {
-		if ref := m.sessionTextOverlay(); ref != nil && ref.HasSixelImage() {
-			return pixelMotionTarget{ref: ref, epoch: ref.OpenEpoch(), frame: fw}
-		}
 	}
 	return pixelMotionTarget{}
 }
@@ -302,9 +295,6 @@ func (m *App) pixelMotionWindow(fw *wm.FloatingWindow) pixelMotionTarget {
 func (m *App) pixelMotionMounted(target pixelMotionTarget) bool {
 	if target.frame != nil && (m.windowManager == nil || !target.frame.Visible() || m.windowManager.Window(target.frame.ID) != target.frame) {
 		return false
-	}
-	if target.ref != nil {
-		return target.ref == m.sessionTextOverlay() && target.ref.OpenEpoch() == target.epoch
 	}
 	if m.Win == nil || m.panes.layout == nil || m.Win.IsFloating(target.group) != (target.frame != nil) {
 		return false
@@ -390,10 +380,6 @@ func (m *App) setPixelMotionPreview(target pixelMotionTarget, preview bool) {
 		}
 		if m.rootHost != nil && m.rootHost.Component(target.file.ID()) == target.file {
 			m.rootHost.MarkComponentPaint(target.file.ID())
-		}
-	case target.ref != nil:
-		if target.ref.OpenEpoch() != target.epoch || !target.ref.SetSixelMotionPreview(preview) {
-			return
 		}
 	}
 	if target.frame != nil {

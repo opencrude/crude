@@ -118,6 +118,11 @@ func (wm *WindowManager) Windows() []*FloatingWindow {
 	return result
 }
 
+// StackedWindows returns a snapshot in paint order, from back to front.
+func (wm *WindowManager) StackedWindows() []*FloatingWindow {
+	return slices.Clone(wm.zOrder)
+}
+
 // HasWindows reports whether any independently owned floating layer is mounted.
 // Callers inspecting composition requirements need not allocate a window list.
 func (wm *WindowManager) HasWindows() bool { return len(wm.windows) != 0 }
@@ -126,33 +131,44 @@ func (wm *WindowManager) HasWindows() bool { return len(wm.windows) != 0 }
 // terminal shrinks. It retires obsolete gestures and keeps content and focus.
 // Other windows keep their user-controlled geometry.
 func (wm *WindowManager) ConstrainViewport(screenW, screenH int) {
+	for _, fw := range wm.windows {
+		if fw.modal || fw.viewportFit {
+			wm.constrainWindow(fw, screenW, screenH)
+		}
+	}
+}
+
+// ConstrainWindow brings one exact window into view without changing other
+// windows. Use this when navigating to content that was dragged off-screen.
+func (wm *WindowManager) ConstrainWindow(id string, screenW, screenH int) {
+	if fw := wm.Window(id); fw != nil {
+		wm.constrainWindow(fw, screenW, screenH)
+	}
+}
+
+func (wm *WindowManager) constrainWindow(fw *FloatingWindow, screenW, screenH int) {
 	if screenW <= 0 || screenH <= 0 {
 		return
 	}
-	for _, fw := range wm.windows {
-		if !fw.modal && !fw.viewportFit {
-			continue
-		}
-		w, h := min(fw.w, screenW), min(fw.h, screenH)
-		x, y := max(0, min(fw.x, screenW-w)), max(0, min(fw.y, screenH-h))
-		if w == fw.w && h == fw.h && x == fw.x && y == fw.y {
-			continue
-		}
-		// Terminal bounds take priority over the window's preferred minimum.
-		// Keep that minimum for subsequent pointer resizing.
-		fw.w, fw.h, fw.x, fw.y = w, h, x, y
-		fw.computeContentArea()
-		fw.MarkContentDirty()
-		fw.SetDragging(false)
-		fw.SetResizing(false, EdgeNone)
-		if wm.activeDrag == fw {
-			wm.activeDrag = nil
-		}
-		if wm.activeResize == fw {
-			wm.activeResize = nil
-		}
-		wm.needsRender = true
+	w, h := min(fw.w, screenW), min(fw.h, screenH)
+	x, y := max(0, min(fw.x, screenW-w)), max(0, min(fw.y, screenH-h))
+	if w == fw.w && h == fw.h && x == fw.x && y == fw.y {
+		return
 	}
+	// Terminal bounds take priority over the window's preferred minimum.
+	// Keep that minimum for subsequent pointer resizing.
+	fw.w, fw.h, fw.x, fw.y = w, h, x, y
+	fw.computeContentArea()
+	fw.MarkContentDirty()
+	fw.SetDragging(false)
+	fw.SetResizing(false, EdgeNone)
+	if wm.activeDrag == fw {
+		wm.activeDrag = nil
+	}
+	if wm.activeResize == fw {
+		wm.activeResize = nil
+	}
+	wm.needsRender = true
 }
 
 // WindowAt resolves the current pointer owner without focusing or raising it.

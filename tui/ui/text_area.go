@@ -63,6 +63,7 @@ type TextArea struct {
 	tokens      *TokenSet
 	edit        *textAreaEngine
 	placeholder string
+	blurredHint bool
 	prompt      string
 	submitID    string
 	multiLine   bool
@@ -137,7 +138,10 @@ func NewTextArea(id ComponentID, tokens *TokenSet, multiLine bool) *TextArea {
 func (t *TextArea) SetTokens(ts *TokenSet) { t.tokens = ts }
 
 // SetPlaceholder sets empty-state hint text.
-func (t *TextArea) SetPlaceholder(s string) { t.placeholder = s }
+func (t *TextArea) SetPlaceholder(s string) { t.placeholder, t.blurredHint = s, false }
+
+// SetUnfocusedPlaceholder shows hint text only when this empty area lacks focus.
+func (t *TextArea) SetUnfocusedPlaceholder(s string) { t.placeholder, t.blurredHint = s, true }
 
 // SetPrompt sets a leading prompt drawn before the first line. An empty
 // prompt paints no prefix and no leading space.
@@ -560,7 +564,7 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 	cursorVisible := ctx.Focused && t.cursor.Visible(ctx.Frame)
 
 	// Placeholder when empty
-	if t.placeholder != "" && len(t.edit.buf) == 1 && len(t.edit.buf[0]) == 0 {
+	if t.placeholder != "" && (!t.blurredHint || !ctx.Focused) && len(t.edit.buf) == 1 && len(t.edit.buf[0]) == 0 {
 		// First-row prompt glyph
 		t.paintPromptPrefix(buf, ox, oy, fg, bg, true)
 		phFG := fg

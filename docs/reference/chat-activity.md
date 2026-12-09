@@ -1226,12 +1226,13 @@ modified selection clicks,
 foreign-session references and replaced transcript sources cannot activate a
 link. A no-drag release follows the same **Open attachments in** preference as
 composer clicks, Space/Enter and prompt-history attachments (Settings → General
-→ Attachments). **System app** is the default and opens the OS-associated image
-viewer/editor; **File manager** reveals the attachment; **Crude** opens the native
-editor tab for an editable pasted-text chip and the read-only viewer for
-sent/history content. The composer menu has **Open in editor** for pasted text,
-**Preview in Crude** for other attachments, **Open with default app**, and **Show
-in file manager** actions independent of the preference.
+→ Attachments), except that code references go to the source in Crude. **System
+app** opens the OS-associated viewer or editor; **File manager** reveals the
+attachment; **Crude** opens a named file in its document tab and opens a capture
+in a normal floating editor or image pane. A captured text window is read-only;
+an editable paste in the draft uses a regular editable tab. The composer menu
+names the native destination and offers **Open with default app** and **Show in
+file manager** independent of the preference.
 
 Crude's optional image preview uses native pixel graphics after the output
 terminal confirms Kitty or Sixel support and reports its cell geometry.

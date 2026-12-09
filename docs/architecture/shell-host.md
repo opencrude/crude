@@ -384,6 +384,9 @@ find/replace, text prompt) or by native screen packages:
 | `KeepRoute` | Keep open, route click to editor |
 | `Ignore` | True modal — suppress click entirely |
 
+A click resolves from front to back in paint order. Once it hits a window,
+an outside policy behind that window cannot intercept the click.
+
 ---
 
 ## Popup positioning

@@ -1650,12 +1650,11 @@ Agents can read the same inventory through the semantic read-only
 
 Setup is separate from analysis Trust and the Language Tools inventory. Trust
 permits project execution, not downloads. After trusted discovery, the native
-**Set up code intelligence** review shows the project's tool candidates and their
+**Set up servers with Errand** shows the project's tool candidates and their
 source, version, program and available metadata. Every uniquely identified tool
-is selectable, including tools without a direct catalog download. The details
-explain when Errand must use a package manager or research another source.
+is selectable, including tools without a direct catalog download.
 
-**Set up with Errand** sends the selected tools as a task to the retained workspace
+**Set up** sends the selected tools as a task to the retained workspace
 Errand. The screen does not install them. Errand uses its normal tools and the
 session's permission mode; questions and confirmations use the existing modal
 prompt. A task acknowledgement is not a claim that installation succeeded.
@@ -1663,8 +1662,9 @@ Its installation and LSP configuration are checked through the same workspace
 language-server path as other changes. Tools installed outside the managed store
 remain external inventory.
 
-**Not now** records a refusal. X and Escape close without making a decision and
-preserve editing and drafts. The native owner records the answered review so it
+**Not now** records a refusal. Drag by the title bar to move the window. X
+and Escape close without making a decision and return focus to the origin.
+The native owner records the answered review so it
 is not repeatedly offered. Later missing-tool sets produce one lasting Notices
 entry with **Set up tools**, keyed by the tool identities rather than a changing
 review token. Reading or dismissing it does not cause another offer after each

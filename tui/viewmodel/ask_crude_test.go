@@ -92,11 +92,54 @@ func TestAskCrudeSplitsBesideTheCodeAndAttachesTheSelection(t *testing.T) {
 	if ref.Kind != sessiondb.KindCodeSelection || ref.DisplayName() != "[store.go:1-3]" {
 		t.Fatalf("chip = %s %q", ref.Kind, ref.DisplayName())
 	}
-	if ref.Content != "package store\n\nfunc A() {}" || !strings.HasSuffix(ref.FilePath, "store.go") {
-		t.Fatalf("captured %q from %q", ref.Content, ref.FilePath)
+	if ref.Content != "package store\n\nfunc A() {}" || !strings.HasSuffix(ref.SourcePath, "store.go") ||
+		ref.SourceLine != 1 || ref.SourceColumn != 4 || ref.FilePath != "" {
+		t.Fatalf("wrong reference content or source: %+v", ref)
 	}
 	if !strings.HasPrefix(app.composer.input.Value(), "[store.go:1-3] ") {
 		t.Fatalf("draft %q does not start with the chip and a space", app.composer.input.Value())
+	}
+}
+
+func TestAskCrudeChipJumpsToTheOpenEditorInAnotherPane(t *testing.T) {
+	app := askCrudeApp(t, 160, 40, map[string]string{
+		"store.go": "package store\n" + strings.Repeat("// filler\n", 70) + "// target\n",
+		"other.go": "package store\n",
+	})
+	paths := openEditorTabs(t, app, "store.go", "other.go")
+	source := app.Win.TabByTitle(app.editorTabTitle(paths[0])).ID
+	other := app.Win.TabByTitle(app.editorTabTitle(paths[1])).ID
+	app.Win.SwitchTo(app.Win.IndexOf(source))
+	app.handleTabSwitch()
+	app.EditorState.Editor.SetSelection(71, 0, 71, 9)
+	pressAskCrude(t, app)
+	chat := askChat(t, app).ID
+	app.Win.SwitchTo(app.Win.IndexOf(other))
+	app.handleTabSwitch()
+	app.Win.SwitchTo(app.Win.IndexOf(chat))
+	app.handleTabSwitch()
+	app.forceFrame()
+	app.View()
+	before := app.Win.TabCount()
+	draft := app.composer.input.Value()
+	chips := app.composer.input.ReferenceChips(app.composer.rect.W)
+	if len(chips) != 1 {
+		t.Fatalf("the composer has %d chips, want one", len(chips))
+	}
+	x, y := app.composer.rect.X+chips[0].Body.X, app.composer.rect.Y+chips[0].Body.Y
+	_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	if app.Win.ActiveTab().ID != source || app.Win.TabCount() != before || app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
+		t.Fatal("click did not reuse the existing source editor")
+	}
+	line, col := app.EditorState.Editor.LSPCursorPosition()
+	if line != 71 || col != 0 || app.EditorState.Editor.ScrollY() == 0 {
+		t.Fatalf("source caret or viewport did not jump: %d:%d scroll %d", line, col, app.EditorState.Editor.ScrollY())
+	}
+	app.Win.SwitchTo(app.Win.IndexOf(chat))
+	app.handleTabSwitch()
+	if got := app.composer.input.Value(); got != draft {
+		t.Fatalf("opening a reference changed the draft: %q, want %q", got, draft)
 	}
 }
 

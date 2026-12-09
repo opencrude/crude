@@ -142,7 +142,8 @@ func TestReferenceUploadCreatesCodeSelectionWithItsFile(t *testing.T) {
 		return m.run(context.Background(), owner, "workspace", s, method, in)
 	}
 	data := []byte("func A() {}\nfunc B() {}")
-	create := &coreprotocol.ReferenceCreateRequest{Kind: sessiondb.KindCodeSelection, Label: "[a.go:3-4]", Title: "a.go:3-4", Mime: "text/plain", ServerPath: "/w/a.go"}
+	create := &coreprotocol.ReferenceCreateRequest{Kind: sessiondb.KindCodeSelection, Label: "[a.go:3-4]", Title: "a.go:3-4",
+		Mime: "text/plain", ServerPath: "/w/a.go", SourceLine: 4, SourceColumn: 6}
 	value, err := run(coreprotocol.ReferenceUploadBegin, coreprotocol.ReferenceUploadCommand{SessionID: "s", Purpose: coreprotocol.ReferenceUploadCreate, Size: int64(len(data)), Digest: contentDigest(data), Create: create})
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +157,8 @@ func TestReferenceUploadCreatesCodeSelectionWithItsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := value.(*coreprotocol.ReferenceView).Reference
-	if ref.Kind != sessiondb.KindCodeSelection || ref.FilePath != "/w/a.go" || ref.Content != string(data) || ref.DisplayName() != "[a.go:3-4]" {
+	if ref.Kind != sessiondb.KindCodeSelection || ref.SourcePath != "/w/a.go" || ref.FilePath != "" ||
+		ref.SourceLine != 4 || ref.SourceColumn != 6 || ref.Content != string(data) || ref.DisplayName() != "[a.go:3-4]" {
 		t.Fatalf("code selection = %+v", ref)
 	}
 	other := *create

@@ -2300,8 +2300,8 @@ referencesLoop:
 		case sessiondb.KindCodeSelection:
 			// Captured lines may be empty for a range too large to attach; the
 			// agent text then names the lines to read.
-			if ref.FilePath == "" {
-				return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected code reference %q has no file path; reselect the code before Continue", id)
+			if ref.Content == "" && ref.SourcePath == "" {
+				return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected code reference %q has no captured text or source path; reselect the code before Continue", id)
 			}
 		case sessiondb.KindPastedImage, sessiondb.KindPastedTextFile, sessiondb.KindSelectedFile:
 			var info os.FileInfo

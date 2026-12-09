@@ -25,7 +25,7 @@ func TestCodeSelectionLabelsAndLines(t *testing.T) {
 	if _, _, ok := (Reference{Kind: KindSelectedFile, Title: "x.go:1"}).CodeLines(); ok {
 		t.Fatal("a selected file is not a code selection")
 	}
-	text := Reference{ID: "r", Kind: KindCodeSelection, Label: "[s.go:2-3]", Title: "s.go:2-3", FilePath: "/w/s.go", Content: "a\nb"}.AgentText()
+	text := Reference{ID: "r", Kind: KindCodeSelection, Label: "[s.go:2-3]", Title: "s.go:2-3", SourcePath: "/w/s.go", Content: "a\nb"}.AgentText()
 	if text != "Reference [s.go:2-3] (r): lines 2-3 of /w/s.go, as the editor showed them when the user asked:\na\nb" {
 		t.Fatalf("agent text %q", text)
 	}

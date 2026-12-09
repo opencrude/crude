@@ -30,11 +30,10 @@ type composerFeature struct {
 	input         input.Model
 	// firstInputs are first messages for new sessions whose tab is
 	// still pending; each is sent once its session reaches this shell.
-	firstInputs      map[string][]provider.UserInput
-	admissions       map[*session.InputAdmissionIntent]struct{}
-	referenceOverlay *referenceOverlayState
-	attachmentOpen   *attachmentOpenState
-	pastedText       []pastedTextStoredMsg
+	firstInputs    map[string][]provider.UserInput
+	admissions     map[*session.InputAdmissionIntent]struct{}
+	attachmentOpen *attachmentOpenState
+	pastedText     []pastedTextStoredMsg
 	// attachTarget is the draft that opened Attach files.
 	attachTarget      composerTarget
 	history           *prompthistory.Store

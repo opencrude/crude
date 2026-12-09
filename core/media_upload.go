@@ -12,7 +12,6 @@ import (
 	"crude/workspace/promptrefs"
 
 	"crude/agent/prompthistory"
-	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
 )
@@ -157,8 +156,7 @@ func (m *ReferenceUploads) run(ctx context.Context, owner coreprotocol.Owner, wo
 		}
 		switch in.Purpose {
 		case coreprotocol.ReferenceUploadCreate:
-			// Only a code selection names a server file beside its uploaded text.
-			if in.Create == nil || len(in.Create.Data) != 0 || in.Create.ServerPath != "" && in.Create.Kind != sessiondb.KindCodeSelection ||
+			if in.Create == nil || len(in.Create.Data) != 0 || in.Create.ServerPath != "" && !referenceCanNameSource(in.Create.Kind) ||
 				in.ID != "" || in.Revision != "" || in.OriginalDigest != "" {
 				return nil, errors.New("invalid upload creation metadata")
 			}

@@ -179,7 +179,7 @@ func TestImageFileSplitHasIndependentPlacementsAndFallback(t *testing.T) {
 		t.Fatal("split lost a pane's image view")
 	}
 	app.terminals.images.supported = false
-	app.refreshReferenceGraphics()
+	app.refreshPaneImageGraphics()
 	app.presentImmediateFrame()
 	view = app.View()
 	if len(view.Images) != 0 || !strings.ContainsRune(view.RenderContent(), '▀') {
@@ -552,6 +552,7 @@ type imageFileVisualModel struct {
 	path                                        string
 	reference                                   *sessiondb.Reference
 	draft                                       string
+	chipCaption                                 string
 	errors                                      []string
 	sawSixel, sawMotion, sawSettled, sawCaption bool
 }
@@ -570,10 +571,15 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if m.reference != nil && !m.sawCaption {
-		if w := m.overlayHost.Window(ui.OverlayTextOverlay); w != nil {
+		if w := currentAttachmentWindow(m.App); w != nil {
 			frame := w.Content.(*ui.WindowFrameWidget).Frame()
+			m.sawCaption = m.chipCaption != "" && m.chipCaption == frame.Title()
+		} else {
 			for _, chip := range m.composer.input.ReferenceChips(m.composer.rect.W) {
-				m.sawCaption = m.sawCaption || chip.ID == m.reference.ID && chip.Label == m.reference.Label && chip.Label == frame.Title()
+				if chip.ID == m.reference.ID {
+					m.chipCaption = chip.Label
+					break
+				}
 			}
 		}
 	}
@@ -581,7 +587,7 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key.Code {
 		case tea.KeyF2:
 			if m.reference != nil {
-				return m, m.beginReferencePreview(*m.reference)
+				return m, m.openAttachmentWindow(*m.reference)
 			}
 			_, cmd := m.App.Update(filetree.FileSelectedMsg{Path: m.path})
 			return m, cmd
@@ -594,7 +600,7 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.reference != nil {
 				wantOpen := os.Getenv("CRUDE_VISUAL_SIXEL_CLOSE") != "1"
-				if m.overlayHost.IsOpen(ui.OverlayTextOverlay) != wantOpen || m.composer.input.Value() != m.draft {
+				if (currentAttachmentWindow(m.App) != nil) != wantOpen || m.composer.input.Value() != m.draft {
 					m.errors = append(m.errors, "the attachment has the wrong frame state or lost the composer draft")
 				}
 			}

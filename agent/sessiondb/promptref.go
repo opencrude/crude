@@ -16,7 +16,7 @@ const (
 	KindMCPContext     Kind = "mcp_context"
 	KindMCPTool        Kind = "mcp_tool"
 	// KindCodeSelection is a line range of a source file, captured as the
-	// editor showed it. FilePath names the file; Title is CodeSelectionTitle.
+	// editor showed it. SourcePath names the file; Title is CodeSelectionTitle.
 	KindCodeSelection Kind = "code_selection"
 )
 
@@ -72,9 +72,14 @@ type Reference struct {
 	Mime      string
 	Content   string
 	FilePath  string
-	Inline    bool
-	CreatedAt int64
-	DeletedAt int64
+	// Source identifies a document, not a private media copy. Line and
+	// column are one-based; a zero line opens the file without moving the caret.
+	SourcePath   string `json:",omitempty"`
+	SourceLine   int    `json:",omitempty"`
+	SourceColumn int    `json:",omitempty"` // source rune column, not display width
+	Inline       bool
+	CreatedAt    int64
+	DeletedAt    int64
 }
 
 type CreateRequest struct {
@@ -83,10 +88,13 @@ type CreateRequest struct {
 	Title string
 	Mime  string
 	// Content is captured text; Data is the original binary image, never Base64.
-	Content  string
-	Data     []byte
-	FilePath string
-	Inline   bool
+	Content      string
+	Data         []byte
+	FilePath     string
+	SourcePath   string
+	SourceLine   int
+	SourceColumn int
+	Inline       bool
 }
 
 func (r Reference) Active() bool {
@@ -115,6 +123,11 @@ func (r Reference) Caption() string {
 	switch r.Kind {
 	case KindPastedText, KindPastedTextFile, KindPastedImage:
 		return r.DisplayName()
+	case KindCodeSelection:
+		name, left := strings.CutPrefix(r.DisplayName(), "[")
+		if name, right := strings.CutSuffix(name, "]"); left && right {
+			return name
+		}
 	}
 	if title := strings.Join(strings.Fields(r.Title), " "); title != "" {
 		return title
@@ -144,10 +157,16 @@ func (r Reference) AgentText() string {
 		} else if ok {
 			lines = fmt.Sprintf("line %d", start)
 		}
-		if r.Content == "" {
-			return fmt.Sprintf("Reference %s (%s): %s of %s. The selection is too large to attach; read these lines from the file.", name, r.ID, lines, r.FilePath)
+		if r.SourcePath == "" {
+			if r.Content == "" {
+				return fmt.Sprintf("Reference %s (%s): the source location is unavailable.", name, r.ID)
+			}
+			return fmt.Sprintf("Reference %s (%s): %s as the editor showed them when the user asked:\n%s", name, r.ID, lines, r.Content)
 		}
-		return fmt.Sprintf("Reference %s (%s): %s of %s, as the editor showed them when the user asked:\n%s", name, r.ID, lines, r.FilePath, r.Content)
+		if r.Content == "" {
+			return fmt.Sprintf("Reference %s (%s): %s of %s. The selection is too large to attach; read these lines from the file.", name, r.ID, lines, r.SourcePath)
+		}
+		return fmt.Sprintf("Reference %s (%s): %s of %s, as the editor showed them when the user asked:\n%s", name, r.ID, lines, r.SourcePath, r.Content)
 	default:
 		if r.FilePath != "" {
 			return fmt.Sprintf("Reference %s (%s): %s", name, r.ID, r.FilePath)

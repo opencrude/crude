@@ -179,7 +179,7 @@ func (m *App) showProjectTools(request *projectToolsRequest) {
 	request.screen = toolsetup.New(m.Theme, request.preview.Review)
 	w, h := min(100, max(1, m.width-4)), min(30, max(1, m.height-4))
 	frame := ui.NewWindowFrameWidget(m.Theme, "project-tools/frame", ui.FrameDialog,
-		"Set up code intelligence", request.screen, nil, true, w, h)
+		"Set up servers with Errand", request.screen, nil, true, w, h)
 	frame.Focus(toolsetup.ActionsID)
 	window := wm.NewFloatingWindow(string(projectToolsOverlay), "", frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true),

@@ -606,10 +606,6 @@ func (m *App) openTextOverlayWindow() {
 	)
 	wm.CenterOnScreen(win, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayTextOverlay, win, ui.DefaultOverlayPolicy(), func() {
-		if m.composer.referenceOverlay != nil && m.composer.referenceOverlay.cancel != nil {
-			m.composer.referenceOverlay.cancel()
-		}
-		m.composer.referenceOverlay = nil
 		p.textOverlay.Close()
 		m.setMode(ModeChat)
 	})

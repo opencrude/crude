@@ -130,8 +130,8 @@ func (z NullString) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Reference) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 11
-	o = append(o, 0x9b)
+	// array header, size 14
+	o = append(o, 0x9e)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.SessionID)
 	o = msgp.AppendString(o, string(z.Kind))
@@ -140,6 +140,9 @@ func (z *Reference) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.Mime)
 	o = msgp.AppendString(o, z.Content)
 	o = msgp.AppendString(o, z.FilePath)
+	o = msgp.AppendString(o, z.SourcePath)
+	o = msgp.AppendInt(o, z.SourceLine)
+	o = msgp.AppendInt(o, z.SourceColumn)
 	o = msgp.AppendBool(o, z.Inline)
 	o = msgp.AppendInt64(o, z.CreatedAt)
 	o = msgp.AppendInt64(o, z.DeletedAt)
@@ -158,8 +161,8 @@ func (z *Reference) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 11 {
-		err = msgp.ArrayError{Wanted: 11, Got: zb0001}
+	if zb0001 != 14 {
+		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -206,6 +209,21 @@ func (z *Reference) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "FilePath")
 		return
 	}
+	z.SourcePath, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SourcePath")
+		return
+	}
+	z.SourceLine, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SourceLine")
+		return
+	}
+	z.SourceColumn, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SourceColumn")
+		return
+	}
 	z.Inline, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Inline")
@@ -227,7 +245,7 @@ func (z *Reference) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Reference) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.SessionID) + msgp.StringPrefixSize + len(string(z.Kind)) + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Title) + msgp.StringPrefixSize + len(z.Mime) + msgp.StringPrefixSize + len(z.Content) + msgp.StringPrefixSize + len(z.FilePath) + msgp.BoolSize + msgp.Int64Size + msgp.Int64Size
+	s = 1 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.SessionID) + msgp.StringPrefixSize + len(string(z.Kind)) + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Title) + msgp.StringPrefixSize + len(z.Mime) + msgp.StringPrefixSize + len(z.Content) + msgp.StringPrefixSize + len(z.FilePath) + msgp.StringPrefixSize + len(z.SourcePath) + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.Int64Size + msgp.Int64Size
 	return
 }
 

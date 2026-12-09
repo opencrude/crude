@@ -8,7 +8,9 @@ import (
 	"crude/tui/input"
 	"crude/tui/screens/question"
 	"crude/tui/ui"
+	"crude/types/recovery"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // composerTarget names the draft that an attachment gesture changes: the
@@ -112,8 +114,20 @@ func (m *App) composerFlags(t composerTarget) (thinking, blocking bool) {
 	if t.prompt != nil {
 		return false, false
 	}
+	thinking, blocking, _ = m.composerRunMode(m.ws.AgentMgr().Node(t.agentID))
+	return thinking, blocking
+}
+
+// composerRunMode is shared by the composer hint and Enter dispatch.
+func (m *App) composerRunMode(node *agentstate.Node) (steering, blocking, parked bool) {
 	blocking = m.OverlayState != nil && m.OverlayState.IsBlocking()
-	return !blocking, blocking
+	if node == nil || node.State == nil {
+		return false, blocking, false
+	}
+	status := node.State.RecoveryStatus()
+	parked = status.State == recovery.Interrupted ||
+		status.State == recovery.NeedsAttention && !m.ws.AgentTurnActive(node.ID)
+	return !node.State.Completed && node.State.IsActive() && !parked && !blocking, blocking, parked
 }
 
 // handleComposerEvent completes a draft's attachment events for either

@@ -19684,8 +19684,8 @@ func (z *ReferenceContentResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ReferenceCreateRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 9
+	o = append(o, 0x99)
 	o, err = z.Kind.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Kind")
@@ -19700,6 +19700,8 @@ func (z *ReferenceCreateRequest) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendBytes(o, z.Data)
 	}
 	o = msgp.AppendString(o, z.ServerPath)
+	o = msgp.AppendInt(o, z.SourceLine)
+	o = msgp.AppendInt(o, z.SourceColumn)
 	o = msgp.AppendBool(o, z.Inline)
 	return
 }
@@ -19716,8 +19718,8 @@ func (z *ReferenceCreateRequest) UnmarshalMsg(bts []byte) (o []byte, err error) 
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
 		return
 	}
 	bts, err = z.Kind.UnmarshalMsg(bts)
@@ -19758,6 +19760,16 @@ func (z *ReferenceCreateRequest) UnmarshalMsg(bts []byte) (o []byte, err error) 
 		err = msgp.WrapError(err, "ServerPath")
 		return
 	}
+	z.SourceLine, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SourceLine")
+		return
+	}
+	z.SourceColumn, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SourceColumn")
+		return
+	}
 	z.Inline, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Inline")
@@ -19769,7 +19781,7 @@ func (z *ReferenceCreateRequest) UnmarshalMsg(bts []byte) (o []byte, err error) 
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *ReferenceCreateRequest) Msgsize() (s int) {
-	s = 1 + z.Kind.Msgsize() + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Title) + msgp.StringPrefixSize + len(z.Mime) + msgp.BytesPrefixSize + len(z.Data) + msgp.StringPrefixSize + len(z.ServerPath) + msgp.BoolSize
+	s = 1 + z.Kind.Msgsize() + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Title) + msgp.StringPrefixSize + len(z.Mime) + msgp.BytesPrefixSize + len(z.Data) + msgp.StringPrefixSize + len(z.ServerPath) + msgp.IntSize + msgp.IntSize + msgp.BoolSize
 	return
 }
 

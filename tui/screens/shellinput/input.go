@@ -29,6 +29,13 @@ type Screen struct {
 	model  *input.Model
 	width  int
 	height int
+	hint   draftHint
+}
+
+type draftHint struct {
+	name              string
+	steering, blocked bool
+	text              string
 }
 
 // New creates a chat-input shell screen.
@@ -50,6 +57,28 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 
 // Bind attaches the live input model for the next layout/paint pass.
 func (s *Screen) Bind(m *input.Model) { s.model = m }
+
+// SetHint follows the recipient and action of the mounted composer.
+func (s *Screen) SetHint(name string, steering, blocked bool) {
+	if name == "" {
+		name = "the agent"
+	}
+	if h := s.hint; h.name != name || h.steering != steering || h.blocked != blocked {
+		var text string
+		switch {
+		case blocked:
+			text = "Draft your next message."
+		case steering:
+			text = "Write a note for " + name + "."
+		default:
+			text = "Write a message to " + name + ". Enter to send."
+		}
+		s.hint = draftHint{name: name, steering: steering, blocked: blocked, text: text}
+	}
+	if s.model != nil {
+		s.model.TextEditor().SetUnfocusedPlaceholder(s.hint.text)
+	}
+}
 
 // SetTokens updates runtime theme tokens.
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
