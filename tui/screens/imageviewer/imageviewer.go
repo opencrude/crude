@@ -8,7 +8,6 @@ import (
 	"math"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi/kitty"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -381,12 +380,7 @@ func (s *Screen) refresh() {
 	}
 	for y := 0; y < s.visible.H; y++ {
 		for x := 0; x < s.visible.W; x++ {
-			s.placeholders[y*s.visible.W+x] = string([]rune{
-				kitty.Placeholder,
-				kitty.Diacritic(s.visible.Y + y - s.placementGrid.Y),
-				kitty.Diacritic(s.visible.X + x - s.placementGrid.X),
-				kitty.Diacritic(int(id >> 24)),
-			})
+			s.placeholders[y*s.visible.W+x] = rendering.ImagePlaceholder(id, s.visible.Y+y-s.placementGrid.Y, s.visible.X+x-s.placementGrid.X)
 		}
 	}
 }

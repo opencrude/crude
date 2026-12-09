@@ -27,11 +27,11 @@ func TestUntitledDocumentSurvivesRestartWithoutCreatingAFile(t *testing.T) {
 	defer lsp.Close()
 	owner := document.Owner{ClientID: "author", Epoch: 1}
 	s := New(root, saves, lsp, db.DB)
-	first, err := s.CreateUntitled(owner, textencoding.UTF8)
+	first, err := s.CreateUntitled(owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.CreateUntitled(owner, textencoding.UTF8)
+	second, err := s.CreateUntitled(owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestUntitledFirstSaveCreatesFileAndKeepsDocumentIdentity(t *testing.T) {
 	defer saves.Close()
 	owner := document.Owner{ClientID: "author", Epoch: 1}
 	s := New(root, saves, nil, db.DB)
-	first, err := s.CreateUntitled(owner, textencoding.UTF8)
+	first, err := s.CreateUntitled(owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestUntitledFirstSavePublishesTheNamedAnalysisSource(t *testing.T) {
 	s := New(root, saves, nil)
 	defer s.Close()
 	owner := document.Owner{ClientID: "author", Epoch: 1}
-	draft, err := s.CreateUntitled(owner, textencoding.UTF8)
+	draft, err := s.CreateUntitled(owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestUntitledFirstSaveRefusesExistingFileWithoutLosingDraft(t *testing.T) {
 	s := New(root, saves, nil)
 	defer s.Close()
 	owner := document.Owner{ClientID: "author", Epoch: 1}
-	snap, err := s.CreateUntitled(owner, textencoding.UTF8)
+	snap, err := s.CreateUntitled(owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestClosingEmptyUntitledReleasesCapacityButDirtyWorkSurvives(t *testing.T) 
 	defer s.Close()
 	owner := document.Owner{ClientID: "author", Epoch: 1}
 	for i := range documentCountLimit + 10 {
-		snap, err := s.CreateUntitled(owner, textencoding.UTF8)
+		snap, err := s.CreateUntitled(owner, textencoding.UTF8, "", "")
 		if err != nil {
 			t.Fatalf("empty close leaked document capacity at %d: %v", i, err)
 		}
@@ -232,7 +232,7 @@ func TestClosingEmptyUntitledReleasesCapacityButDirtyWorkSurvives(t *testing.T) 
 			t.Fatalf("closed empty document remained openable: %v", err)
 		}
 	}
-	snap, err := s.CreateUntitled(owner, textencoding.UTF8)
+	snap, err := s.CreateUntitled(owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,5 +243,58 @@ func TestClosingEmptyUntitledReleasesCapacityButDirtyWorkSurvives(t *testing.T) 
 	restored, err := s.OpenUntitled(owner, snap.ID)
 	if err != nil || string(restored.Text) != "keep" || !restored.Dirty {
 		t.Fatalf("closing a dirty view discarded shared work: %+v %v", restored, err)
+	}
+}
+
+// A document created with a name and text opens clean, so closing it
+// unchanged loses nothing; the name is one line and unique, and the text and
+// clean state survive a restart.
+func TestCreateUntitledWithTextStartsSaved(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workspace.db")
+	db, err := openStateDB(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saves := docsave.New()
+	defer saves.Close()
+	lsp := langserver.New(nil)
+	defer lsp.Close()
+	owner := document.Owner{ClientID: "author", Epoch: 1}
+	s := New(t.TempDir(), saves, lsp, db.DB)
+	first, err := s.CreateUntitled(owner, textencoding.UTF8, "Pasted text 1", "alpha\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Name != "Pasted text 1" || string(first.Text) != "alpha\n" || first.Dirty || first.ContentDirty() {
+		t.Fatalf("created %q dirty=%v text=%q", first.Name, first.Dirty, first.Text)
+	}
+	second, err := s.CreateUntitled(owner, textencoding.UTF8, "Pasted text 1", "beta\n")
+	if err != nil || second.Name != "Pasted text 1 2" {
+		t.Fatalf("a taken name became %q (%v)", second.Name, err)
+	}
+	if _, err := s.CreateUntitled(owner, textencoding.UTF8, "bad", string([]byte{0xff})); err == nil {
+		t.Fatal("invalid UTF-8 text created a document")
+	}
+	if named, _ := s.CreateUntitled(owner, textencoding.UTF8, "  line one\nline two\t", ""); named.Name != "line one line two" {
+		t.Fatalf("a name kept its line breaks: %q", named.Name)
+	}
+	s.Close()
+	_ = db.Close()
+
+	db, err = openStateDB(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	restartedLSP := langserver.New(nil)
+	defer restartedLSP.Close()
+	restarted := New(t.TempDir(), saves, restartedLSP, db.DB)
+	defer restarted.Close()
+	reopened, err := restarted.OpenUntitled(owner, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.Name != first.Name || string(reopened.Text) != "alpha\n" || reopened.ContentDirty() {
+		t.Fatalf("after a restart: %q dirty=%v text=%q", reopened.Name, reopened.ContentDirty(), reopened.Text)
 	}
 }

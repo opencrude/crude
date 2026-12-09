@@ -27,8 +27,10 @@ type LiveDocuments interface {
 
 // UntitledDocuments creates or reopens a pathless canonical document. It is an
 // optional port so other workspace implementations do not invent local files.
+// A created document can have a display name and first text (see
+// coreprotocol.DocumentCreateUntitledRequest).
 type UntitledDocuments interface {
-	CreateUntitledDocument(context.Context) (document.Snapshot, error)
+	CreateUntitledDocument(ctx context.Context, name, text string) (document.Snapshot, error)
 	OpenUntitledDocument(context.Context, string) (document.Snapshot, error)
 }
 

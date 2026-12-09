@@ -15,6 +15,7 @@ import (
 // Linked views share the setting but retain independent paint caches.
 func (e *Editor) SetPresentation(settings setting.Editor) {
 	settings = setting.NormalizeEditor(settings)
+	e.SetLanguageChoices(settings.FileLanguages)
 	policy := indentation.Choices{Style: settings.IndentStyle, Size: settings.IndentSize, TabWidth: settings.TabSize}
 	if e.buf.indentSettings != policy {
 		e.buf.indentSettings = policy

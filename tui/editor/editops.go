@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"crude/insight/catalog"
 	"crude/workspace/document"
 	"slices"
 )
@@ -265,12 +264,7 @@ func (e *Editor) deleteLines()              { _ = e.applyNativeLineAction("edit.
 // commentTokens returns the current file's line-comment prefix and block
 // comment delimiters from the language catalog. Either may be empty.
 func (e *Editor) commentTokens() (line, blockStart, blockEnd string) {
-	path := e.filePath
-	if path == "" {
-		path = e.title
-	}
-	c := catalog.Current()
-	language, ok := c.LanguageForPath(path, nil)
+	language, ok := e.catalogLanguage()
 	if !ok {
 		return "", "", ""
 	}

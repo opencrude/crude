@@ -120,6 +120,9 @@ func (m *App) captureTerminalImages() {
 			}
 		}
 	}
+	if card := m.lsp.hoverCard; card != nil && card.text != nil && m.overlayHost != nil && m.overlayHost.Window(ui.OverlaySymbolHover) != nil {
+		m.images.placements = card.text.AppendImagePlacements(m.images.placements)
+	}
 	// Map iteration order must not turn an unchanged set into a new terminal
 	// publication. Sort by immutable resource ID without exporting pane lists.
 	slices.SortFunc(m.images.placements, func(a, b tea.ImagePlacement) int {

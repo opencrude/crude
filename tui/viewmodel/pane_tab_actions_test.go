@@ -106,7 +106,7 @@ func TestPaneTabsMenuMixedBatchCancelAndResume(t *testing.T) {
 	if selected := app.Win.GroupActiveTab(group); selected == nil || selected.ID != tail {
 		t.Fatal("opening a tab menu selected the clicked tab")
 	}
-	checkTabsSection(t, app, "Close other tabs", "Close tabs to the left", "Close tabs to the right", "Close all tabs")
+	checkTabsSection(t, app, true, "Close other tabs", "Close tabs to the left", "Close tabs to the right", "Close all tabs", "Close saved files")
 	paneChooseMenu(t, app, "Close tabs to the right", true)
 	if app.editor.dirtyPromptPath != dirtyPath || !dirty.Modified() || app.Win.GroupOf(later) != group || app.Win.GroupOf(tail) != group {
 		t.Fatal("batch did not stop at the dirty tab before closing later tabs")
@@ -286,29 +286,35 @@ func TestAgentsListOffersTabActionsForItsOwnPane(t *testing.T) {
 	if app.LastContextMenu == nil {
 		t.Fatal("the agent row did not open a menu")
 	}
-	checkTabsSection(t, app, "Close other tabs", "Close tabs to the left", "Close tabs to the right", "Close all tabs")
+	checkTabsSection(t, app, false, "Close other tabs", "Close tabs to the left", "Close tabs to the right", "Close all tabs")
 	paneChooseMenu(t, app, "Close other tabs", false)
 	if app.Win.GroupOf(first) != group || app.Win.TabByID(other) != nil || ws.AgentMgr.Node("other") != node || !node.State.Running || app.EditorState.ActiveView != neighbor || app.Win.ActiveGroup() != sibling {
 		t.Fatal("agent menu closed or focused the wrong tab, or stopped the agent")
 	}
 }
 
-func checkTabsSection(t *testing.T, app *App, labels ...string) {
+// checkTabsSection checks the "Close tabs" level that the tab strip and the
+// Agents list share. Only a document pane offers to close its saved files.
+func checkTabsSection(t *testing.T, app *App, documents bool, labels ...string) {
 	t.Helper()
 	for _, section := range app.LastContextMenu.Sections {
-		if section.SectionLabel == "Tabs" {
-			for _, item := range section.Items {
-				if strings.Contains(strings.ToLower(item.Label), "file") {
-					t.Fatalf("file-only action %q is in the shared Tabs section", item.Label)
+		for _, row := range section.Items {
+			if row.Label != "Close tabs" || row.Submenu == nil {
+				continue
+			}
+			closes := row.Submenu.Sections[0].Items
+			for _, item := range closes {
+				if !documents && strings.Contains(strings.ToLower(item.Label), "file") {
+					t.Fatalf("file-only action %q is in a pane without documents", item.Label)
 				}
 			}
 			for _, label := range labels {
-				if !slices.ContainsFunc(section.Items, func(item ui.ContextMenuItem) bool { return item.Label == label }) {
-					t.Errorf("Tabs section is missing %q", label)
+				if !slices.ContainsFunc(closes, func(item ui.ContextMenuItem) bool { return item.Label == label }) {
+					t.Errorf("Close tabs is missing %q", label)
 				}
 			}
 			return
 		}
 	}
-	t.Fatal("tab menu has no Tabs section")
+	t.Fatal("tab menu has no Close tabs level")
 }

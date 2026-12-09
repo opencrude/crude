@@ -45,6 +45,14 @@ type DocumentOpenRequest struct {
 type DocumentReadRequest struct {
 	ID string `json:"id"`
 }
+
+// DocumentCreateUntitledRequest creates a document without a path. Name is
+// its display name; empty selects the next free "Untitled-N". Text is its
+// first content and counts as saved, so closing it unchanged loses nothing.
+type DocumentCreateUntitledRequest struct {
+	Name string `json:"name,omitempty"`
+	Text string `json:"text,omitempty"`
+}
 type DocumentSyncRequest struct {
 	ID    string `json:"id"`
 	After uint64 `json:"after"`

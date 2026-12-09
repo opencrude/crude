@@ -176,23 +176,10 @@ func TestTabContextCloseReleasesStripFocus(t *testing.T) {
 				t.Fatal("context target is not visible")
 			}
 			_, _ = app.Update(tea.MouseClickMsg{X: x, Y: rect.Y, Button: tea.MouseRight})
-			menu := app.LastContextMenu
-			if menu == nil {
+			if app.LastContextMenu == nil {
 				t.Fatal("tab context menu did not open")
 			}
-			cursor := -1
-			for i := range menu.FlatItems {
-				section, item, ok := menu.FlatItemAt(i)
-				if ok && menu.Sections[section].Items[item].Label == action {
-					cursor = i
-					break
-				}
-			}
-			if cursor < 0 {
-				t.Fatalf("missing menu action %q", action)
-			}
-			menu.Cursor = cursor
-			_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			paneChooseMenu(t, app, action, false)
 			if app.overlayHost.IsOpen(ui.OverlayContextMenu) {
 				t.Fatal("tab action left its menu open")
 			}

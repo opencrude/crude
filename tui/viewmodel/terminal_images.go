@@ -11,6 +11,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"crude/tui/ui"
 )
 
 type terminalImageState struct {
@@ -138,6 +140,12 @@ func (s terminalImageState) protocol() tea.ImageProtocol {
 }
 
 func (m *App) refreshPaneImageGraphics() {
+	if card := m.lsp.hoverCard; card != nil && card.text != nil && len(card.text.Images()) > 0 {
+		m.configureTextImages(card.text)
+		if fw := m.overlayHost.Window(ui.OverlaySymbolHover); fw != nil {
+			fw.MarkContentDirty()
+		}
+	}
 	if m.panes.layout == nil {
 		return
 	}

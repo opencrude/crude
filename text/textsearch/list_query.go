@@ -56,6 +56,29 @@ func (q ListQuery) MatchWithProse(prose string, fields ...string) bool {
 	return true
 }
 
+// Rank orders rows that Match: 0 when a field is the query, 1 when a field
+// starts with it, 2 when a word of a field starts with it, 3 when a field
+// contains it, and 4 for subsequence and spelling matches. Sort stably by
+// rank so equal matches keep their order.
+func (q ListQuery) Rank(fields ...string) int {
+	query := strings.Join(q.text, " ")
+	best := 4
+	for _, field := range fields {
+		text := strings.Join(strings.Fields(listQueryText(field)), " ")
+		switch {
+		case text == query:
+			return 0
+		case strings.HasPrefix(text, query):
+			best = min(best, 1)
+		case strings.Contains(" "+text, " "+query):
+			best = min(best, 2)
+		case strings.Contains(text, query):
+			best = min(best, 3)
+		}
+	}
+	return best
+}
+
 func matchListTerm(word string, pattern []rune, prose string, fields []string) bool {
 	if strcase.Contains(prose, word) {
 		return true

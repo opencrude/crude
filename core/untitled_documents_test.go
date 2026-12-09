@@ -19,7 +19,7 @@ func TestConnectedUntitledDocumentSharesTextWithoutCreatingAFile(t *testing.T) {
 	a, ws := resourceConnection(t, r, root, "untitled-author")
 	b, _ := resourceConnection(t, r, root, "untitled-peer")
 	var first, peer document.Snapshot
-	decodeResource(t, callCore(t, a, "create", ws, coreprotocol.DocumentCreateUntitled, coreprotocol.Empty{}), &first)
+	decodeResource(t, callCore(t, a, "create", ws, coreprotocol.DocumentCreateUntitled, coreprotocol.DocumentCreateUntitledRequest{}), &first)
 	if first.ID == "" || first.Path != "" || first.Name == "" || first.Dirty {
 		t.Fatalf("new document has incorrect identity or state: %+v", first)
 	}
@@ -47,7 +47,7 @@ func TestConnectedFirstSaveKeepsDocumentIdentityAndReceipt(t *testing.T) {
 	r, root := sharedDocumentRuntime(t)
 	a, ws := resourceConnection(t, r, root, "untitled-saver")
 	var created document.Snapshot
-	decodeResource(t, callCore(t, a, "create", ws, coreprotocol.DocumentCreateUntitled, coreprotocol.Empty{}), &created)
+	decodeResource(t, callCore(t, a, "create", ws, coreprotocol.DocumentCreateUntitled, coreprotocol.DocumentCreateUntitledRequest{}), &created)
 	var edit document.Receipt
 	decodeResource(t, callCore(t, a, "edit", ws, coreprotocol.DocumentEdit, coreprotocol.DocumentEditRequest{
 		ID: created.ID, Revision: created.Revision, Edits: []document.Edit{{Text: "save me"}},

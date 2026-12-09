@@ -79,6 +79,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			{Label: "File encoding", Disabled: ed.ReadOnly(), Action: func() {
 				m.runDetachedAsyncCmd(m.openEncodingMenu(ed))
 			}},
+			m.fileLanguageItem(ed),
 			copySelectionItem(ed.HasSelection(), func() {
 				if m.ownsClipboardTargetEditor(ed) && ed.IsOpen() && ed.ActionToken() == token {
 					cmd := ed.CopyCommand()
@@ -511,7 +512,7 @@ func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState
 		// available; never substitute the currently focused pane.
 		if m.Win != nil {
 			if tab := m.Win.TabByTitle(m.agentTabTitle(node.ID)); tab != nil {
-				st.Sections = append(st.Sections, m.paneTabCloseSection(m.paneOwner(tab.ID, tab.Group)))
+				st.Sections = append(st.Sections, m.paneTabCloseSection(m.paneOwner(tab.ID, tab.Group), false))
 			}
 		}
 	}
@@ -664,14 +665,35 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 }
 
 // paneTabCloseSection operates on the pane that contains the named tab,
-// whether invoked on the tab strip or on that agent in the Agents list.
-func (m *App) paneTabCloseSection(owner paneMenuOwner, first ...ui.ContextMenuItem) ui.ContextMenuSection {
-	return ui.ContextMenuSection{SectionLabel: "Tabs", Items: append(first,
-		ui.ContextMenuItem{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
-		ui.ContextMenuItem{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
-		ui.ContextMenuItem{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
-		ui.ContextMenuItem{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
-	)}
+// whether invoked on the tab strip or on that agent in the Agents list. The
+// group closes open in the "Close tabs" level; saved is for document panes.
+func (m *App) paneTabCloseSection(owner paneMenuOwner, saved bool, first ...ui.ContextMenuItem) ui.ContextMenuSection {
+	closes := []ui.ContextMenuItem{
+		{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
+		{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
+		{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
+		{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
+	}
+	if saved {
+		closes = append(closes, ui.ContextMenuItem{Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }})
+	}
+	return ui.ContextMenuSection{Items: append(first, ui.ContextMenuItem{Label: "Close tabs",
+		Submenu: &ui.ContextMenuState{Title: "Close tabs", Sections: []ui.ContextMenuSection{{Items: closes}}}})}
+}
+
+// fileLocationItems copy or reveal the file of a document or image tab.
+func (m *App) fileLocationItems(path string, owner paneMenuOwner, tab window.Tab) []ui.ContextMenuItem {
+	return []ui.ContextMenuItem{
+		{Label: "Copy path", Action: func() { m.copyToClipboard(path) }},
+		{Label: "Reveal in tree", Action: func() { m.runDetachedAsyncCmd(m.beginUserTreeReveal(path, owner)) }},
+		{Label: desktopRevealLabel(), Action: func() {
+			current := m.Win.TabByID(tab.ID)
+			if current == nil || current.Title != tab.Title || current.Resource != tab.Resource {
+				return
+			}
+			m.runDetachedAsyncCmd(m.revealTreePath(path, false))
+		}},
+	}
 }
 
 // buildTabBarContextMenu creates the menu for right-click on a tab.
@@ -694,37 +716,32 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	} else if tab.Resource.Kind == window.ResourceDocument {
 		closeShortcut = m.menuShortcut("file.close", "editor.close")
 	}
-	st.Sections = append(st.Sections, m.paneTabCloseSection(owner, ui.ContextMenuItem{
+	document := (m.isEditorTabTitle(tab.Title) || isImageTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID)
+	st.Sections = append(st.Sections, m.paneTabCloseSection(owner, document, ui.ContextMenuItem{
 		Label: closeLabel, Detail: closeShortcut, Disabled: !tab.Closable,
 		Action: func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(tab.ID))) },
 	}))
 	st.Sections = append(st.Sections, m.paneMenuSections(tab.ID)...)
 
 	// Get tab-specific info.
-	if (m.isEditorTabTitle(tab.Title) || isImageTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID) {
+	if document {
 		path := tab.Resource.ID
 		if path == "" {
 			path = m.editorPathFromTabTitle(tab.Title)
 		}
-		st.Sections = append(st.Sections, ui.ContextMenuSection{
-			SectionLabel: "File",
-			Items: []ui.ContextMenuItem{
-				{Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }},
-				{Label: "Copy path", Action: func() {
-					m.copyToClipboard(path)
-				}},
-				{Label: "Reveal in tree", Action: func() {
-					m.runDetachedAsyncCmd(m.beginUserTreeReveal(path, owner))
-				}},
-				{Label: desktopRevealLabel(), Action: func() {
-					current := m.Win.TabByID(tab.ID)
-					if current == nil || current.Title != tab.Title || current.Resource != tab.Resource {
-						return
-					}
-					m.runDetachedAsyncCmd(m.revealTreePath(path, false))
-				}},
-			},
-		})
+		var items []ui.ContextMenuItem
+		var ed *editor.Editor
+		if view := m.editorView(tab.ID); view != nil {
+			ed = view.Editor
+		}
+		if ed != nil {
+			items = append(items, m.fileLanguageItem(ed))
+		}
+		// A document without a path has nothing to copy or reveal.
+		if ed == nil || ed.FilePath() != "" {
+			items = append(items, m.fileLocationItems(path, owner, tab)...)
+		}
+		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "File", Items: items})
 	} else if m.isAgentTabTitle(tab.Title) {
 		agentID := m.agentIDFromTabTitle(tab.Title)
 		errand := workspace.SessionIsErrand(m.ws.SessionsByAgent()[agentID])
@@ -1027,117 +1044,6 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		}
 	}
 	return st
-}
-
-func (m *App) closeContextMenu() {
-	m.overlayHost.Close(ui.OverlayContextMenu)
-}
-
-// handleContextMenuKey routes keypresses to the context menu. Up/
-// Down navigate items, Enter activates, Esc dismisses.
-func (m *App) handleContextMenuKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.windowManager == nil {
-		return nil
-	}
-	fw := m.windowManager.Window("context-menu")
-	if fw == nil {
-		return nil
-	}
-	st := m.LastContextMenu
-	if st == nil {
-		m.closeContextMenu()
-		return nil
-	}
-	if st.SearchPlaceholder != "" {
-		return m.handleSearchableMenuInput(msg)
-	}
-	switch msg.Code {
-	case tea.KeyEsc:
-		m.closeContextMenu()
-		return nil
-	case tea.KeyEnter:
-		m.activateMenuSelection(st)
-		return nil
-	case tea.KeyDown, tea.KeyUp, tea.KeyHome, tea.KeyEnd, tea.KeyPgUp, tea.KeyPgDown:
-		// The mounted native List owns navigation, disabled-row skipping and
-		// scrolling. A second state-only key switch used to ignore Home/End
-		// and paging, making large layout scopes effectively unreachable.
-		if frame, ok := fw.Content.(*ui.ComponentWidget); ok && frame.Host() != nil {
-			w, h := fw.Size()
-			frame.Host().Resize(w, h)
-			frame.Host().Layout()
-			result := frame.Host().Handle(msg)
-			ui.SyncContextMenuCursor(frame, st)
-			fw.MarkContentDirty()
-			return result.Cmd
-		}
-	}
-	return nil
-}
-
-// handleSearchableMenuInput keeps typing with the native filter and sends
-// browse/activate keys to the native list, even while the filter has focus.
-func (m *App) handleSearchableMenuInput(msg tea.Msg) tea.Cmd {
-	fw := m.overlayHost.Window(ui.OverlayContextMenu)
-	if fw == nil {
-		return nil
-	}
-	frame, ok := fw.Content.(*ui.ComponentWidget)
-	if !ok || frame.Host() == nil {
-		return nil
-	}
-	host := frame.Host()
-	w, h := fw.Size()
-	host.Resize(w, h)
-	beforeFocus := host.Focused()
-	var result ui.EventResult
-	switch input := msg.(type) {
-	case tea.KeyPressMsg:
-		switch input.Code {
-		case tea.KeyEsc:
-			result = host.Deliver(ui.ContextMenuFilterID, msg)
-			if !result.Handled {
-				m.closeContextMenu()
-				return nil
-			}
-			host.Focus(ui.ContextMenuFilterID)
-		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyEnter:
-			result = host.Deliver(ui.ContextMenuListID, msg)
-		case tea.KeyTab:
-			if host.Focused() == ui.ContextMenuFilterID {
-				host.Focus(ui.ContextMenuListID)
-			} else {
-				host.Focus(ui.ContextMenuFilterID)
-			}
-		case tea.KeyHome, tea.KeyEnd:
-			result = host.Handle(msg)
-		default:
-			if input.Text != "" {
-				host.Focus(ui.ContextMenuFilterID)
-			}
-			result = host.Handle(msg)
-		}
-	case tea.PasteMsg:
-		host.Focus(ui.ContextMenuFilterID)
-		result = host.Handle(msg)
-	}
-	if result.Invalidate&ui.InvalidateLayout != 0 {
-		m.fitWorkspaceSwitcher()
-	}
-	if result.Invalidate != 0 || beforeFocus != host.Focused() {
-		fw.MarkContentDirty()
-	}
-	if result.Action != nil && result.Action.ID == ui.ActionTextPaste {
-		target, _ := result.Action.Payload.(ui.ClipboardPasteTarget)
-		deliver := nativePasteDelivery(target, func(pasted ui.EventResult) tea.Cmd {
-			m.fitWorkspaceSwitcher()
-			fw.MarkContentDirty()
-			return pasted.Cmd
-		}, host)
-		return tea.Batch(result.Cmd, m.beginNativeClipboardPaste(target, fw, deliver))
-	}
-	m.activateContextMenuRow(result.Action)
-	return result.Cmd
 }
 
 func (m *App) showContextMenuAt(x, y int) {

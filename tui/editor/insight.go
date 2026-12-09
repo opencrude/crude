@@ -38,7 +38,7 @@ func (e *Editor) installDocumentInsight(view insight.DocumentInsight) bool {
 
 func (e *Editor) canonicalSyntaxSource() bool {
 	p := e.documentProjection
-	if p == nil || len(p.pending) != 0 || p.inflight != nil || p.conflict != nil {
+	if p == nil || len(p.pending) != 0 || p.inflight != nil || p.conflict != nil || !e.sharedSyntax() {
 		return false
 	}
 	_, supported := syntax.LanguageForPath(e.filePath)
@@ -49,7 +49,7 @@ func (e *Editor) canonicalSyntaxSource() bool {
 // A private draft is explicitly provisional even if the last shared result was
 // current. Reading status never starts work or performs I/O.
 func (e *Editor) InsightStatus() (insight.State, string) {
-	if e.documentProjection == nil {
+	if e.documentProjection == nil || !e.sharedSyntax() {
 		return "", ""
 	}
 	if !e.canonicalSyntaxSource() {
@@ -68,7 +68,7 @@ func (e *Editor) InsightStatus() (insight.State, string) {
 // acknowledged revision, if it has arrived.
 func (e *Editor) canonicalViewCurrent() (*insight.DocumentInsight, bool) {
 	view, p := e.canonicalInsight, e.documentProjection
-	if view == nil || p == nil || view.State != insight.Current || view.Syntax == nil ||
+	if view == nil || p == nil || !e.sharedSyntax() || view.State != insight.Current || view.Syntax == nil ||
 		view.Path != e.filePath || view.Revision != p.snapshot.Revision || view.Syntax.Revision != view.Revision {
 		return nil, false
 	}

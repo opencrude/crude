@@ -724,9 +724,32 @@ refresh after success without dropping the query/replacement draft.
   shell re-reads the problems for the new name and adds or removes the Markdown
   views in `retitleEditorWindowTab`, the one place a tab is re-keyed. Unsaved
   text, undo, caret and the tab stay. Nobody needs to close and reopen the tab.
-- Empty-rail double click creates one unnamed file in that pane. New Unnamed File
-  in the palette and the empty-pane menu reach the same owner. The tab rail's `+`
+- Empty-rail double click creates one unnamed file in that pane. **New File**
+  in the palette and the empty-pane menu reach the same owner. The palette's
+  **Add File to Project** names a file at a location in the tree instead. The tab rail's `+`
   still creates a session; ordinary tab clicks and drags keep their semantics.
+
+### File language
+
+The status bar shows the language of the focused document. It, **Language** in
+the tab and editor menus, and **Change Language** in the palette open the
+language list beside the row: **Automatic** (with the language that the file's
+name selects), **Plain text**, and [catalog](code-intelligence-catalog.md) languages with linked Tree-sitter
+grammars, listed by name with their extensions. Search matches the name, the catalog ID and the extensions. The
+current choice is checked and selected.
+
+A choice is the catalog language ID, stored as an application preference keyed
+by the file (`editor.file_languages`, see [settings](settings.md)). An unnamed
+document keeps its choice while it is open and gives it to the file that its
+first save creates. An ID that the catalog no longer has is ignored, so the
+file's name decides again. The choice selects highlighting and the editing
+facts of that catalog language (comments, brackets, indentation, folds).
+Language servers still follow the file name.
+
+An explicit language uses [Tree-sitter](native-syntax.md): the core parses it
+when it matches the path’s grammar; otherwise the editor parses the selected
+language. Automatic keeps the existing lexical coverage for files without a
+linked grammar. Chroma does not supply the selectable languages.
 
 ### File encoding
 
@@ -743,7 +766,7 @@ characters or changes line endings during conversion. UTF-32 is explicitly
 refused, not mistaken for UTF-16. Streaming readers validate split codepoints and
 surrogate pairs. An unreadable file does not abort search of other files.
 
-The editor header shows the current encoding. It and **File Encoding** in the
+The editor header shows the current encoding. It and **Change Encoding** in the
 palette or editor menu open the standard native menu:
 
 - **Save text with encoding** preserves text and author undo, uses the normal
@@ -2568,10 +2591,23 @@ every LSP 3.17 `Hover.contents` shape, keeps Markdown as Markdown, and rejects a
 answer over 128 KiB, invalid UTF-8 or an unknown markup kind.
 
 The answer is laid out off the UI goroutine with the chat's Markdown renderer at
-the card's text width (`chatprojection.MarkdownReaderText`) and shown in the
+the card's text width (`chatprojection.MarkdownReaderContent`) and shown in the
 shared editor-help reader as text with style runs, so code blocks, emphasis and
 lists keep their colours while selection and copy still use plain text. Plain
-text stays literal. Control characters are shown as escapes. The card uses the
+text stays literal. Control characters are shown as escapes.
+
+An image embedded in the documentation as a `data:` URI (such as the MDN
+Baseline icons of HTML and CSS servers) is shown as an image, never as its
+address: on its own rows before the rest of its paragraph, with its
+description beside it (`chatprojection.MarkdownReaderContent`). The worker
+decodes PNG, JPEG, GIF, WebP, BMP and SVG (`imagepreview.PrepareInline`); SVG
+supports static drawing primitives and simple `prefers-color-scheme` rules. Unsupported images keep their descriptions. A
+small icon grows to two rows; a large image fits the card, at most six rows,
+and at most four images show. The text area paints the image with native Kitty
+or Sixel graphics when the terminal confirmed them and every row is visible,
+otherwise as half-block cells; the frame that paints the placeholders
+publishes the placement. Images by web or file address stay text: a hover card
+never reads the network or a file. The card uses the
 diagnostic reader's sizing and placement, anchored at the start of the symbol
 (the server's returned range when it contains the pointer).
 

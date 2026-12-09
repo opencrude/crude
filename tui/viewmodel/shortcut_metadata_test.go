@@ -116,7 +116,7 @@ func TestLauncherShortcutsDeriveFromRegistryMetadata(t *testing.T) {
 
 func TestPaletteEntriesRenderFromActionMetadata(t *testing.T) {
 	reg := ui.NewActionRegistry()
-	reg.Register(&ui.ActionDef{ID: "palette.custom", Label: "Custom Thing", Description: "does custom things", Icon: "!", Category: "App", HintKey: "Ctrl+Alt+Z"})
+	reg.Register(&ui.ActionDef{ID: "palette.custom", Label: "Custom Thing", Description: "does custom things", Icon: ui.ActionIcon{Text: "!", Nerd: "\uea6c"}, Category: "App", HintKey: "Ctrl+Alt+Z"})
 	reg.Register(&ui.ActionDef{ID: "input.submit", Label: "Send", HintKey: "Enter", DisplayOnly: true})
 
 	entries := paletteEntriesFromRegistry(reg)
@@ -142,7 +142,7 @@ func TestPaletteEntriesRenderFromActionMetadata(t *testing.T) {
 // from ActionDef metadata, not a hardcoded command table.
 func TestPaletteListPaintsRegistryMetadata(t *testing.T) {
 	reg := ui.NewActionRegistry()
-	reg.Register(&ui.ActionDef{ID: "palette.custom", Label: "Custom Thing", Description: "does custom things", Icon: "!", Category: "App"})
+	reg.Register(&ui.ActionDef{ID: "palette.custom", Label: "Custom Thing", Description: "does custom things", Icon: ui.ActionIcon{Text: "!", Nerd: "\uea6c"}, Category: "App"})
 	m := newCommandPaletteModel(testTheme(), nil, reg)
 	cw := ui.BuildCommandPaletteFrame(testTheme(), ui.CommandPaletteSpec{
 		Items: m.listItems(),

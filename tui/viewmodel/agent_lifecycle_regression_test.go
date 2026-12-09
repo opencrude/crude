@@ -366,6 +366,12 @@ func TestCompletedSubAgentCanBeReopenedForReview(t *testing.T) {
 	if app.ws.PaneMgr().Get("child") != pane || app.subPaneProjections.Existing("child") != projection {
 		t.Fatal("completion discarded the retained review surface")
 	}
+	for _, item := range app.agentSidebarItems() {
+		if item.ID == "agent:child" {
+			t.Fatal("the idle family did not collapse by default")
+		}
+	}
+	app.toggleAgentFold("agent:root")
 	foundClosedReview := false
 	for _, item := range app.agentSidebarItems() {
 		if item.ID == "agent:child" && item.Icon == "✓" {

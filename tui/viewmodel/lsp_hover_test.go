@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"crude/types/setting"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/ansi/kitty"
 )
 
 // Only the language server is fake. Pointer routing, the editor, the shared
@@ -396,5 +398,67 @@ func TestSymbolDocumentationShowsProblemsFirst(t *testing.T) {
 	app.Update(struct{}{})
 	if app.overlayHost.IsOpen(ui.OverlaySymbolHover) {
 		t.Fatal("the card kept problems that were republished")
+	}
+}
+
+// hoverBaselineIcon is the shape of the MDN Baseline icon that HTML and CSS
+// language servers embed in their documentation.
+const hoverBaselineIcon = `<svg width="18" height="10" viewBox="0 0 540 300" fill="none" xmlns="http://www.w3.org/2000/svg">` +
+	`<style>.green-shape { fill: #C4EED0; @media (prefers-color-scheme: dark) { fill: #125225; } }</style>` +
+	`<path d="M0 0H540V300H0Z" class="green-shape"/></svg>`
+
+// An image embedded in documentation is shown as an image with its
+// description, never as its data address: as colored cells in any terminal,
+// and as native graphics where the terminal draws images.
+func TestSymbolDocumentationShowsEmbeddedImages(t *testing.T) {
+	icon := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(hoverBaselineIcon))
+	docs := "The title element.\n\n![Baseline icon](" + icon + ") _Widely available across major browsers_"
+	for _, protocol := range []tea.ImageProtocol{tea.ImageNone, tea.ImageKitty, tea.ImageSixel} {
+		native := protocol != tea.ImageNone
+		app, service := symbolHoverTestApp(t, 160, 32)
+		service.hover = insight.LSPHover{Text: docs, Markdown: true}
+		if native {
+			app.terminals.images = terminalImageState{supported: protocol == tea.ImageKitty, sixel: protocol == tea.ImageSixel, cellWidth: 9, cellHeight: 20}
+		}
+		symbolHoverRest(t, app, 2, 16)
+		fw := hoverCardWindow(t, app)
+		paint, buf := symbolHoverPaint(app, fw)
+		if strings.Contains(paint, "data:") || strings.Contains(paint, "base64") || strings.Contains(paint, "PHN2Zy") {
+			t.Fatalf("native=%t: the card shows the image address:\n%s", native, paint)
+		}
+		for _, want := range []string{"Baseline icon", "Widely available across major browsers"} {
+			if !strings.Contains(paint, want) {
+				t.Fatalf("native=%t: the card is missing %q:\n%s", native, want, paint)
+			}
+		}
+		if images := app.lsp.hoverCard.text.Images(); len(images) != 1 || images[0].Rows != 2 {
+			t.Fatalf("native=%t: the card has images %+v, want one two-row icon", native, images)
+		}
+		w, h := fw.Size()
+		blocks, placeholders := 0, 0
+		for y := range h {
+			for x := range w {
+				switch c := buf.Get(x, y); {
+				case strings.ContainsRune(c.Content, kitty.Placeholder):
+					placeholders++
+				case c.Char == '▀' || c.Content == "▀":
+					blocks++
+				}
+			}
+		}
+		view := app.View()
+		if native {
+			if placeholders == 0 || blocks != 0 || len(view.Images) != 1 || view.Images[0].Protocol != protocol {
+				t.Fatalf("protocol %v did not draw the icon natively: placeholders=%d blocks=%d placements=%d", protocol, placeholders, blocks, len(view.Images))
+			}
+			app.closeSymbolHoverCard()
+			if view := app.View(); len(view.Images) != 0 {
+				t.Fatal("a closed card kept its image placement")
+			}
+			continue
+		}
+		if blocks == 0 || placeholders != 0 || len(view.Images) != 0 {
+			t.Fatalf("a terminal without graphics did not paint the icon in cells: blocks=%d placeholders=%d", blocks, placeholders)
+		}
 	}
 }

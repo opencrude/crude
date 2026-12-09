@@ -15,6 +15,8 @@ import (
 	"crude/core/shellport"
 	"crude/tui/chatprojection"
 	"crude/tui/editor"
+	"crude/tui/imagepreview"
+	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
@@ -30,6 +32,10 @@ const (
 	symbolHoverHideDelay = 300 * time.Millisecond
 	symbolHoverMaxWidth  = 90
 	symbolHoverMaxHeight = 18
+	// Documentation shows at most four embedded images, each at most six
+	// rows tall, so a card keeps room for its text.
+	symbolHoverMaxImages    = 4
+	symbolHoverMaxImageRows = 6
 )
 
 // symbolHoverRequest is the one documentation question of the focused editor:
@@ -47,9 +53,11 @@ type symbolHoverRequest struct {
 	line, col  int
 	width      int
 	theme      *theme.Theme
-	ctx        context.Context
-	cancel     context.CancelFunc
-	started    bool
+	// images is how the terminal draws the documentation's images.
+	images  imagepreview.InlineOptions
+	ctx     context.Context
+	cancel  context.CancelFunc
+	started bool
 }
 
 // symbolHoverCard is the open documentation card and the source it covers.
@@ -62,6 +70,9 @@ type symbolHoverCard struct {
 	problems   bool
 	factID     string
 	hiding     bool
+	// text shows the card's text and images; its placements are published
+	// with the frame that paints them.
+	text *ui.TextArea
 }
 
 type symbolHoverDueMsg struct{ owner *symbolHoverRequest }
@@ -71,6 +82,7 @@ type lspHoverResultMsg struct {
 	hover  insight.LSPHover
 	text   string
 	styles []ui.TextStyleRun
+	images []ui.TextImage
 	err    error
 }
 
@@ -246,7 +258,19 @@ func (m *App) newSymbolHoverRequest(ed *editor.Editor, service shellport.LSPServ
 	line, col := ed.LSPPosition(target.Pos)
 	return &symbolHoverRequest{editor: ed, service: service, generation: generation, revision: ed.Revision(),
 		path: ed.FilePath(), target: target, pointer: pointer, line: line, col: col,
-		width: m.symbolHoverTextWidth(), theme: m.Theme, ctx: ctx, cancel: cancel}
+		width: m.symbolHoverTextWidth(), theme: m.Theme, images: m.inlineImageOptions(), ctx: ctx, cancel: cancel}
+}
+
+// inlineImageOptions is how this terminal draws an image in text: its
+// protocol, cell size and color scheme.
+func (m *App) inlineImageOptions() imagepreview.InlineOptions {
+	state := m.terminals.images
+	options := imagepreview.InlineOptions{Protocol: state.protocol(), CellWidth: state.cellWidth, CellHeight: state.cellHeight, MaxRows: symbolHoverMaxImageRows}
+	if m.Theme != nil && m.Theme.Colors.PopupBg != nil {
+		r, g, b, _ := m.Theme.Colors.PopupBg.RGBA()
+		options.Dark = 299*r+587*g+114*b < 1000*0x8000
+	}
+	return options
 }
 
 // requestLSPHoverCmd is Alt+K: the focused reader at the caret.
@@ -289,24 +313,38 @@ func (m *App) startSymbolHover(msg symbolHoverDueMsg) tea.Cmd {
 		hover, err := r.service.RequestHover(ctx, r.path, r.line, r.col)
 		out := lspHoverResultMsg{owner: r, hover: hover, err: err}
 		if err == nil {
-			out.text, out.styles = symbolHoverText(hover, r.width, r.theme)
+			out.text, out.styles, out.images = symbolHoverText(ctx, hover, r)
 		}
 		return out
 	})
 }
 
 // symbolHoverText renders server Markdown with the chat's Markdown renderer.
-// Plain text stays literal. Control characters are shown as escapes, never
-// sent to the terminal.
-func symbolHoverText(hover insight.LSPHover, width int, th *theme.Theme) (string, []ui.TextStyleRun) {
+// Images embedded in the Markdown are shown as images. Plain text stays
+// literal. Control characters are shown as escapes, never sent to the
+// terminal.
+func symbolHoverText(ctx context.Context, hover insight.LSPHover, r *symbolHoverRequest) (string, []ui.TextStyleRun, []ui.TextImage) {
 	text := literalControls(hover.Text)
 	if strings.TrimSpace(text) == "" {
-		return "", nil
+		return "", nil, nil
 	}
 	if !hover.Markdown {
-		return text, nil
+		return text, nil, nil
 	}
-	return chatprojection.MarkdownReaderText(text, width, th)
+	shown := 0
+	return chatprojection.MarkdownReaderContent(text, r.width, r.theme, func(image rendering.MarkdownImage, maxCols int) (ui.TextImage, bool) {
+		if shown >= symbolHoverMaxImages || !imagepreview.IsDataURI(image.Destination) {
+			return ui.TextImage{}, false
+		}
+		options := r.images
+		options.MaxCols = maxCols
+		inline, err := imagepreview.PrepareInline(ctx, image.Destination, options)
+		if err != nil {
+			return ui.TextImage{}, false
+		}
+		shown++
+		return ui.TextImage{Cols: inline.Cols, Rows: inline.Rows, Pixels: inline.Pixels, Resource: inline.Resource}, true
+	})
 }
 
 func literalControls(s string) string {
@@ -338,12 +376,12 @@ func (m *App) handleLSPHoverResult(msg lspHoverResultMsg) {
 		}
 		return
 	}
-	m.openSymbolHoverCard(r, msg.text, msg.styles, msg.hover.Range)
+	m.openSymbolHoverCard(r, msg.text, msg.styles, msg.images, msg.hover.Range)
 }
 
 // openSymbolHoverCard shows the problems at the point first, then the
 // symbol's signature and documentation, in the shared editor-help reader.
-func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles []ui.TextStyleRun, wire *insight.LSPNavigationRange) {
+func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles []ui.TextStyleRun, images []ui.TextImage, wire *insight.LSPNavigationRange) {
 	ed, pos := r.editor, r.target.Pos
 	diags := ed.DiagnosticsAt(pos.Line, pos.Col)
 	if docs == "" && (r.pointer || len(diags) == 0) {
@@ -370,6 +408,11 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles 
 			for _, run := range docStyles {
 				run.Start, run.End = run.Start+shift, run.End+shift
 				styles = append(styles, run)
+			}
+			lines := strings.Count(problems, "\n") + 2
+			images = slices.Clone(images)
+			for i := range images {
+				images[i].Line += lines
 			}
 		}
 		title = diagnosticSeverityLabel(severity)
@@ -402,6 +445,8 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles 
 	area := reader.TextArea()
 	area.SetValue(text)
 	area.SetTextStyles(styles)
+	area.SetImages(images)
+	m.configureTextImages(area)
 	area.SetCursorFlat(0)
 	width := min(symbolHoverMaxWidth, max(ui.TooltipFrameWidth(title, symbolHoverMaxWidth), ui.TooltipFrameWidth(text, symbolHoverMaxWidth)+ui.ScrollbarWidth))
 	anchor := m.editorPopoverAnchor(ed, width, symbolHoverMaxHeight)
@@ -423,7 +468,7 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles 
 	if accent != ui.ColorBorder {
 		frame.Frame().SetBorderAccent(accent)
 	}
-	card := &symbolHoverCard{editor: ed, pointer: r.pointer, start: start, end: end, problems: len(diags) > 0, factID: factID}
+	card := &symbolHoverCard{editor: ed, pointer: r.pointer, start: start, end: end, problems: len(diags) > 0, factID: factID, text: area}
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = r.pointer
 	m.overlayHost.Open(ui.OverlaySymbolHover, fw, policy, func() {

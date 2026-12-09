@@ -45,6 +45,39 @@ func paneOpenTabMenu(t *testing.T, app *App, tab window.TabID) {
 	}
 }
 
+// contextMenuPathTo returns the labels from a menu's own row to an item with
+// label in it or in its submenus, or nil.
+func contextMenuPathTo(st *ui.ContextMenuState, label string) []string {
+	if st == nil {
+		return nil
+	}
+	for _, section := range st.Sections {
+		for _, item := range section.Items {
+			if item.Label == label && !item.Disabled {
+				return []string{label}
+			}
+			if rest := contextMenuPathTo(item.Submenu, label); rest != nil {
+				return append([]string{item.Label}, rest...)
+			}
+		}
+	}
+	return nil
+}
+
+// contextMenuItemsDeep lists every item of the sections and their submenus.
+func contextMenuItemsDeep(sections []ui.ContextMenuSection) []ui.ContextMenuItem {
+	var items []ui.ContextMenuItem
+	for _, section := range sections {
+		for _, item := range section.Items {
+			items = append(items, item)
+			if item.Submenu != nil {
+				items = append(items, contextMenuItemsDeep(item.Submenu.Sections)...)
+			}
+		}
+	}
+	return items
+}
+
 func paneMenuLabel(st *ui.ContextMenuState) string {
 	if st == nil {
 		return ""
@@ -57,24 +90,43 @@ func paneMenuLabel(st *ui.ContextMenuState) string {
 }
 
 // Navigate the actual popup with keys; do not call the callbacks or mutate its
-// cursor. Pointer activation uses the list's displayed/scroll-offset row.
+// cursor. A label in a submenu is reached the way a user reaches it: Down to
+// each row on the path and Right into its level. Pointer activation clicks
+// the list's displayed/scroll-offset row of the last level.
 func paneChooseMenu(t *testing.T, app *App, label string, pointer bool) {
 	t.Helper()
-	st := app.LastContextMenu
-	if st == nil {
+	root := app.LastContextMenu
+	if root == nil {
 		t.Fatalf("missing menu for %q", label)
 	}
-	for i := 0; i < len(st.FlatItems) && paneMenuLabel(st) != label; i++ {
-		paneJourneyKey(app, tea.KeyDown, 0)
+	path := contextMenuPathTo(root, label)
+	if path == nil {
+		t.Fatalf("missing action %q: %s", label, root)
 	}
-	if paneMenuLabel(st) != label {
-		t.Fatalf("missing action %q: %s", label, st)
+	st := root
+	for depth, step := range path {
+		if depth > 0 {
+			paneJourneyKey(app, tea.KeyRight, 0)
+			if app.activeContextMenuDepth() != depth || app.menus.levels[depth-1] != st {
+				t.Fatalf("Right did not enter %q", path[depth-1])
+			}
+		}
+		for i := 0; i < len(st.FlatItems) && paneMenuLabel(st) != step; i++ {
+			paneJourneyKey(app, tea.KeyDown, 0)
+		}
+		if paneMenuLabel(st) != step {
+			t.Fatalf("missing action %q: %s", step, st)
+		}
+		if depth < len(path)-1 {
+			si, ii, _ := st.FlatItemAt(st.Cursor)
+			st = st.Sections[si].Items[ii].Submenu
+		}
 	}
 	if !pointer {
 		paneJourneyKey(app, tea.KeyEnter, 0)
 		return
 	}
-	fw := app.windowManager.Window("context-menu")
+	fw := app.windowManager.Window(string(ui.ContextMenuLevelID(len(path) - 1)))
 	cw := fw.Content.(*ui.ComponentWidget)
 	list := ui.ContextMenuList(cw)
 	r, ok := cw.Host().ScreenRect(ui.ComponentID(ui.ContextMenuListID))

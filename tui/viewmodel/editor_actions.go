@@ -31,7 +31,7 @@ func (m *App) openEditorActions() tea.Cmd {
 		if ed.ReadOnly() && action.MutatesText {
 			continue
 		}
-		model.items = append(model.items, cmdEntry{ID: string(action.ID), Label: action.Label, Shortcut: ui.FormatShortcut(m.actionRegistry.HintFor(action.ID)), Category: "Edit", Icon: " "})
+		model.items = append(model.items, cmdEntry{ID: string(action.ID), Label: action.Label, Shortcut: ui.FormatShortcut(m.actionRegistry.HintFor(action.ID)), Category: "Edit"})
 	}
 	model.applyFilter()
 	_, cmd := m.openCommandPicker(model, "Editor actions")

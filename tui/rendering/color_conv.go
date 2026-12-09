@@ -2,7 +2,10 @@ package rendering
 
 import (
 	"fmt"
+	"image"
 	"image/color"
+
+	"github.com/charmbracelet/x/ansi/kitty"
 
 	"crude/tui/cell"
 )
@@ -18,10 +21,34 @@ func ImagePixelToCell(pixel color.Color, background cell.Color) cell.Color {
 	return background.Blend(cell.NewTrueColor(c.R, c.G, c.B), float32(c.A)/255)
 }
 
+// AverageImageCell composites the average of a source pixel region over a cell.
+func AverageImageCell(src image.Image, region image.Rectangle, background cell.Color) cell.Color {
+	var r, g, b, a, n uint64
+	for y := region.Min.Y; y < region.Max.Y; y++ {
+		for x := region.Min.X; x < region.Max.X; x++ {
+			pr, pg, pb, pa := src.At(x, y).RGBA()
+			r, g, b, a, n = r+uint64(pr), g+uint64(pg), b+uint64(pb), a+uint64(pa), n+1
+		}
+	}
+	if a == 0 {
+		return background
+	}
+	// RGBA supplies premultiplied samples. Undo premultiplication after
+	// averaging so source transparency contributes to the final coverage.
+	alpha := float32(a) / float32(n) / 0xffff
+	ink := cell.NewTrueColor(uint8(r*0xff/a), uint8(g*0xff/a), uint8(b*0xff/a))
+	return background.Blend(ink, alpha)
+}
+
 // ImagePlaceholderColor encodes protocol identity, not a theme color. It must remain
 // exact RGB all the way to the output terminal's placeholder decoder.
 func ImagePlaceholderColor(id uint32) cell.Color {
 	return cell.NewTrueColor(uint8(id>>16), uint8(id>>8), uint8(id))
+}
+
+// ImagePlaceholder identifies one cell of a Kitty or Sixel placement.
+func ImagePlaceholder(id uint32, row, col int) string {
+	return string([]rune{kitty.Placeholder, kitty.Diacritic(row), kitty.Diacritic(col), kitty.Diacritic(int(id >> 24))})
 }
 
 // ThemeColorToHex returns "#rrggbb" for a theme color, or "" if nil/transparent.

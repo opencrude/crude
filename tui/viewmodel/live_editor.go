@@ -96,14 +96,15 @@ func (r *liveDocumentRefs) open(ctx context.Context, path string, existingOnly b
 	return s, err
 }
 
-func (r *liveDocumentRefs) createUntitled(ctx context.Context) (document.Snapshot, error) {
+// createUntitled creates an unnamed document; name and text are optional.
+func (r *liveDocumentRefs) createUntitled(ctx context.Context, name, text string) (document.Snapshot, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	untitled, ok := r.owner.(shellport.UntitledDocuments)
 	if !ok {
 		return document.Snapshot{}, errors.New("unnamed documents are unavailable")
 	}
-	s, err := untitled.CreateUntitledDocument(ctx)
+	s, err := untitled.CreateUntitledDocument(ctx, name, text)
 	if err == nil {
 		r.counts[s.ID]++
 	}

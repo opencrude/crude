@@ -56,13 +56,13 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			return ok(&coreprotocol.UntitledComparisonReply{Comparison: value}, err)
 		}, true
 	case coreprotocol.DocumentCreateUntitled:
-		var input coreprotocol.Empty
+		var input coreprotocol.DocumentCreateUntitledRequest
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return bad(err)
 		}
 		encoding := a.ws.EffectiveAppSettings().Editor.NewFileEncoding
 		return func(context.Context) coreprotocol.Response {
-			value, err := docs.CreateUntitled(owner, encoding)
+			value, err := docs.CreateUntitled(owner, encoding, input.Name, input.Text)
 			return ok(wire(value), err)
 		}, true
 	case coreprotocol.DocumentOpenUntitled:

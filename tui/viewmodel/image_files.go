@@ -180,6 +180,12 @@ func (m *App) configureImageGraphics(screen *imageviewer.Screen) bool {
 	return screen.SetImageGraphics(state.protocol(), state.cellWidth, state.cellHeight)
 }
 
+// configureTextImages gives a text with images the terminal's graphics.
+func (m *App) configureTextImages(area *ui.TextArea) {
+	state := m.terminals.images
+	area.SetImageGraphics(state.protocol(), state.cellWidth, state.cellHeight)
+}
+
 // Retarget only paths moved by an explicit successful tree operation. Open
 // snapshots keep their bytes; reopening the new path reads the new file.
 func (m *App) retargetImageTabs(oldPath, newPath string, directory bool) {

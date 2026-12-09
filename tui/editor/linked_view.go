@@ -31,6 +31,7 @@ func (e *Editor) NewLinkedView() *Editor {
 	v.SetClipboard(e.clipboardLines(), e.clipboardCopy)
 	v.buf, v.buffer, v.documentProjection = e.buf, e.buffer, e.documentProjection
 	v.filePath, v.title = e.filePath, e.title
+	v.languageLabel = e.languageLabel
 	v.readOnly, v.hideLineNumbers, v.lineNumberOffset = e.readOnly, e.hideLineNumbers, e.lineNumberOffset
 	v.statusChrome, v.maxHistory = e.statusChrome, e.maxHistory
 	v.syntaxColors, v.renderWhitespace = e.syntaxColors, e.renderWhitespace

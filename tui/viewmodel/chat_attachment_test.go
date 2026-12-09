@@ -6,14 +6,14 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/ui"
@@ -39,7 +39,7 @@ func newTranscriptAttachmentApp(t *testing.T) *App {
 
 func currentAttachmentWindow(app *App) *wm.FloatingWindow {
 	tab := app.Win.ActiveTab()
-	if tab == nil || !isAttachmentWindowPath(tab.Resource.ID) {
+	if tab == nil || !isAttachmentWindowPath(tab.Resource.ID) && !slices.Contains(slices.Collect(maps.Values(app.editor.attachmentCopies)), tab.Resource.ID) {
 		return nil
 	}
 	return app.overlayHost.Window(paneWindowID(tab.Group))
@@ -100,7 +100,7 @@ func TestHistoricalAttachmentSQLiteReopenRenderedClickUsesRetainedID(t *testing.
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			app := newTranscriptAttachmentApp(t)
 			app.width = width
-			ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "EXACT HISTORICAL CONTENT"})
+			ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedImage, Mime: "image/png", Data: testPNG(t, 255)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -109,7 +109,7 @@ func TestHistoricalAttachmentSQLiteReopenRenderedClickUsesRetainedID(t *testing.
 			if _, ok := app.RefStore().RenameReference(ref.ID, "[renamed historical attachment]"); !ok {
 				t.Fatal("rename failed")
 			}
-			if _, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Label: ref.Label, Content: "WRONG LABEL-COLLISION CONTENT"}); err != nil {
+			if _, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedImage, Mime: "image/png", Label: ref.Label, Data: testPNG(t, 7)}); err != nil {
 				t.Fatal(err)
 			}
 			views := retainedAttachmentRows(t, ref, "Inspect "+ref.Label)
@@ -118,12 +118,8 @@ func TestHistoricalAttachmentSQLiteReopenRenderedClickUsesRetainedID(t *testing.
 			}
 			app.hydrateActiveMessages(ChatMessagesFromViews(views))
 			clickTranscriptAttachment(t, app, ref.Label)
-			if ed := app.EditorState.Editor; currentAttachmentWindow(app) == nil || ed == nil || !ed.ReadOnly() || ed.Value() != ref.Content {
-				t.Fatal("history did not open the exact read-only document in a pane window")
-			}
-			_, _ = app.Update(tea.PasteMsg{Content: "MUTATION"})
-			if app.EditorState.Editor.Value() != ref.Content {
-				t.Fatal("history preview mutated")
+			if currentAttachmentWindow(app) == nil || app.Win.ActiveTab().Resource.ID != attachmentWindowPath(ref) {
+				t.Fatal("history did not open the exact retained attachment in a pane window")
 			}
 			closeAttachmentWindowForTest(t, app)
 			if app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
@@ -137,7 +133,7 @@ func TestPostedAttachmentDragLiteralForeignAndStaleOwners(t *testing.T) {
 	for _, scenario := range []string{"drag-back", "shift-selection", "literal", "foreign", "closed", "workspace", "session", "pane"} {
 		t.Run(scenario, func(t *testing.T) {
 			app := newTranscriptAttachmentApp(t)
-			ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "PRIVATE CONTENT"})
+			ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedImage, Mime: "image/png", Data: testPNG(t, 90)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -219,24 +215,6 @@ func TestHistoricalImageRenderedClickUsesNativePixels(t *testing.T) {
 	}
 }
 
-func TestPostedFileBackedPastedTextIsReadOnlyNativeContent(t *testing.T) {
-	app := newTranscriptAttachmentApp(t)
-	path := t.TempDir() + "/retained.txt"
-	content := strings.Repeat("Full original text retained without truncation\n", 2000) + "EXACT END"
-	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
-	ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedTextFile, FilePath: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.appendActiveMessage(conversation.ChatMessage{InternalID: "file-post", Role: conversation.RoleUser, Content: ref.Label, Attachments: []attachment.Target{{Start: 0, End: len([]rune(ref.Label)), ReferenceID: ref.ID, Label: ref.Label}}})
-	clickTranscriptAttachment(t, app, ref.Label)
-	if ed := app.EditorState.Editor; currentAttachmentWindow(app) == nil || ed == nil || !ed.ReadOnly() || ed.Value() != content {
-		t.Fatal("file-backed sent text opened externally, truncated or editable")
-	}
-}
-
 func TestPostedImageNativePreviewPreservesActualBytes(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
 	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
@@ -262,33 +240,6 @@ func TestPostedImageNativePreviewPreservesActualBytes(t *testing.T) {
 	raw, err := os.ReadFile(ref.FilePath)
 	if err != nil || !bytes.Equal(raw, encoded.Bytes()) {
 		t.Fatal("preview changed captured image bytes")
-	}
-}
-
-func TestPromptHistoryInlineAttachmentUsesSameReadOnlyViewer(t *testing.T) {
-	app := newTranscriptAttachmentApp(t)
-	chat := app.Win.ActiveTab().ID
-	app.SetPromptHistory(prompthistory.New())
-	ref := sessiondb.Reference{ID: "actual-old-id", SessionID: "old-session", Kind: sessiondb.KindPastedText, Label: "[Pasted Text1]", Content: "history snapshot content"}
-	app.composer.history.Record(ref.Label, time.Now(), prompthistory.Attachment{Start: 0, End: len(ref.Label), Reference: ref})
-	entry := app.composer.history.Entries()[0]
-	app.renderPromptHistory()
-	command := app.openHistoricalAttachment(entry.ID + ":0")
-	runAppCommand(t, app, command)
-	if ed := app.EditorState.Editor; currentAttachmentWindow(app) == nil || ed == nil || !ed.ReadOnly() || ed.Value() != ref.Content {
-		t.Fatal("inline history did not use a read-only editor window")
-	}
-	if app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
-		t.Fatal("history modal shields native preview")
-	}
-	windowTab, count := app.Win.ActiveTab().ID, app.Win.TabCount()
-	app.Win.SwitchTo(app.Win.IndexOf(chat))
-	app.focusMainGroup(app.Win.GroupOf(chat))
-	app.View()
-	app.renderPromptHistory()
-	runAppCommand(t, app, app.openHistoricalAttachment(entry.ID+":0"))
-	if app.Win.ActiveTab().ID != windowTab || app.Win.TabCount() != count {
-		t.Fatal("opening the same saved attachment created a second window")
 	}
 }
 
@@ -321,7 +272,7 @@ func TestPostedAttachmentRenderedClickOpensNativePreview(t *testing.T) {
 	app.AddOrchestrator("attachment-owner")
 	app.ActiveSession = workspace.NewSession("attachment-owner", t.TempDir(), nil, stubLogger{})
 	app.maybeHydrateComposerDraft()
-	ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "retained attachment content"})
+	ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedImage, Mime: "image/png", Data: testPNG(t, 200)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +291,19 @@ func TestPostedAttachmentRenderedClickOpensNativePreview(t *testing.T) {
 	if currentAttachmentWindow(app) == nil {
 		t.Fatal("rendered posted attachment click did not open the native reference viewer")
 	}
-	if ed := app.EditorState.Editor; ed == nil || !ed.ReadOnly() || ed.Value() != ref.Content {
-		t.Fatal("posted attachment is not an immutable complete preview")
+	if app.activeImageView() == nil || app.Win.ActiveTab().Resource.ID != attachmentWindowPath(ref) {
+		t.Fatal("posted attachment did not open its own image")
 	}
+}
+
+// testPNG is a 2 x 2 PNG whose red channel distinguishes it.
+func testPNG(t *testing.T, red uint8) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	img.SetNRGBA(0, 0, color.NRGBA{R: red, A: 255})
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	return data.Bytes()
 }

@@ -24,7 +24,7 @@ func TestUntitledEncodingSurvivesSaveAutosaveReconcileAndRestart(t *testing.T) {
 			s.mu.Lock()
 			s.saves = saves
 			s.mu.Unlock()
-			draft, err := s.CreateUntitled(f.owner, textencoding.UTF8)
+			draft, err := s.CreateUntitled(f.owner, textencoding.UTF8, "", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,7 +116,7 @@ func TestUntitledEncodedReplacementUsesExactPreimageAndOptionalComparison(t *tes
 	if err := os.WriteFile(target, before, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	draft, err := f.documents.CreateUntitled(f.owner, textencoding.UTF8)
+	draft, err := f.documents.CreateUntitled(f.owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -715,6 +715,7 @@ func (o *WorkspaceOverrides) ClearCategory(name string) {
 func cloneAppSettings(s App) App {
 	out := s
 	out.Git.Excluded = maps.Clone(s.Git.Excluded)
+	out.Editor.FileLanguages = maps.Clone(s.Editor.FileLanguages)
 	for _, field := range []**bool{&out.UI.ShowHiddenFiles, &out.UI.ShowIcons, &out.UI.UseNerdFont, &out.UI.ShowGitStatus, &out.UI.ShowDiagnostics} {
 		if *field != nil {
 			*field = new(**field)

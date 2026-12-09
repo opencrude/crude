@@ -562,8 +562,11 @@ func (m *App) logicalEditorFocus() *editor.Editor {
 	}
 	if m.windowManager != nil {
 		if fw := m.focusedPopup(); fw != nil {
+			if isContextMenuWindow(fw.ID) {
+				return m.EditorState.Editor
+			}
 			switch fw.ID {
-			case string(ui.OverlayFindReplace), "completion-popup", "diag-hover", "editor-changes", "context-menu", "dirty-close-prompt":
+			case string(ui.OverlayFindReplace), "completion-popup", "diag-hover", "editor-changes", "dirty-close-prompt":
 				return m.EditorState.Editor
 			default:
 				return nil

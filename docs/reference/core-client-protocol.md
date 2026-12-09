@@ -857,6 +857,10 @@ uninterrupted turn after core failure. Document IDs stay stable across rename;
 Path is mutable metadata. An untitled document has a stable core identity but
 no path, disk watcher or language-server file until its first explicit save.
 Its accepted text and history are checkpointed like other shared documents.
+`document.create_untitled` accepts an optional name and initial UTF-8 text.
+The initial text is the savepoint, not an edit; attachment readers use this
+to open a clean editable copy without changing the captured content. Releasing
+the last view of an unchanged unnamed document discards it.
 First save creates a new destination with a no-replace commit and keeps that
 identity. For an eligible existing project file, a separate owner-bound review
 retains its preimage, verifies it again and uses the shared reviewed-edit

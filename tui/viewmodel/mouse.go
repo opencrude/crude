@@ -626,8 +626,8 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 
 	// If a context menu is already open, close it and return.
 	if m.windowManager != nil {
-		if fw := m.windowManager.Window("context-menu"); fw != nil {
-			m.overlayHost.Close(ui.OverlayContextMenu)
+		if fw := m.windowManager.Window(string(ui.OverlayContextMenu)); fw != nil {
+			m.closeContextMenu()
 			return m, nil
 		}
 	}
@@ -794,24 +794,21 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	if ch := ui.ContextMenuPopupHeight(st); ch > 0 {
 		h = ch
 	}
-	if st.SearchPlaceholder != "" {
+	if st.Searchable() {
 		_, available := m.contextMenuSize(w, m.height)
 		h = ui.SearchableContextMenuHeight(frame, available)
 	}
 	w, h = m.contextMenuSize(w, h)
 	x, y := place(w, h)
 
-	fw := wm.NewFloatingWindow(string(ui.OverlayContextMenu), "", frame, w, h,
-		wm.WithDecoration(false),
-		wm.WithMovable(false),
-		wm.WithResizable(false),
-		wm.WithClosable(false),
-		wm.WithModal(true),
-		wm.WithFocusable(true),
-		wm.WithClickOutside(wm.ClickOutsideCloseRoute),
-	)
+	// A new root replaces the whole cascade of the previous menu.
+	m.closeContextMenuLevels(1)
+	fw := newContextMenuWindow(ui.OverlayContextMenu, frame, w, h, true)
 	fw.SetPosition(x, y)
+	m.menus.active = 0
 	m.overlayHost.Open(ui.OverlayContextMenu, fw, ui.PopoverPolicy(true), func() {
+		m.closeContextMenuLevels(1)
+		m.menus.active = 0
 		m.LastContextMenu = nil
 		if st.OnClose != nil {
 			st.OnClose()

@@ -160,7 +160,7 @@ func (b *Buffer) IsDirty() bool {
 
 func (b *Buffer) NoteEdit() {
 	if b != nil && b.buf != nil {
-		b.dirty = (!b.diskExists && b.diskGeneration > 0) || !b.savepoint.equal(b.buf.snapshotText())
+		b.dirty = (b.Path != "" && !b.diskExists && b.diskGeneration > 0) || !b.savepoint.equal(b.buf.snapshotText())
 	}
 }
 

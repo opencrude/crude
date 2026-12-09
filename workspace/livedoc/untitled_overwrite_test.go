@@ -19,7 +19,7 @@ func TestUntitledOverwriteRequiresExactReviewAndKeepsRecoverablePreimage(t *test
 	if err := os.WriteFile(target, []byte("before\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	draft, err := f.documents.CreateUntitled(f.owner, textencoding.UTF8)
+	draft, err := f.documents.CreateUntitled(f.owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestUntitledOverwriteUnconfirmedCommitRetainsDraftAndSafety(t *testing.T) {
 	if err := os.WriteFile(target, []byte("before"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	draft, err := f.documents.CreateUntitled(f.owner, textencoding.UTF8)
+	draft, err := f.documents.CreateUntitled(f.owner, textencoding.UTF8, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestUntitledOverwriteRefusesChangedTargetAndDraft(t *testing.T) {
 			if err := os.WriteFile(target, []byte("before"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			draft, err := f.documents.CreateUntitled(f.owner, textencoding.UTF8)
+			draft, err := f.documents.CreateUntitled(f.owner, textencoding.UTF8, "", "")
 			if err != nil {
 				t.Fatal(err)
 			}

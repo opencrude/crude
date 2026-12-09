@@ -10,7 +10,7 @@ import (
 )
 
 func TestMarkdownReaderTextKeepsStylesOnTheirWords(t *testing.T) {
-	text, runs := MarkdownReaderText("```go\nfunc Answer() int\n```\n\nReturns the **BOLD_WORD** value.\n\n- first item", 40, theme.DefaultDark())
+	text, runs, _ := MarkdownReaderContent("```go\nfunc Answer() int\n```\n\nReturns the **BOLD_WORD** value.\n\n- first item", 40, theme.DefaultDark(), nil)
 	for _, marker := range []string{"```", "**"} {
 		if strings.Contains(text, marker) {
 			t.Fatalf("Markdown markers left in reader text:\n%s", text)

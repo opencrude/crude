@@ -34,16 +34,13 @@ type editLanguage struct {
 }
 
 func (e *Editor) editingLanguage() *editLanguage {
-	path := e.filePath
-	if path == "" {
-		path = e.title
-	}
+	key := e.languageKey()
 	c := catalog.Current()
-	if e.editLanguage.catalog == c && e.editLanguage.path == path {
+	if e.editLanguage.catalog == c && e.editLanguage.path == key {
 		return &e.editLanguage
 	}
-	rules := editLanguage{catalog: c, path: path, brackets: [][2]string{{"(", ")"}, {"{", "}"}, {"[", "]"}}}
-	language, ok := c.LanguageForPath(path, nil)
+	rules := editLanguage{catalog: c, path: key, brackets: [][2]string{{"(", ")"}, {"{", "}"}, {"[", "]"}}}
+	language, ok := e.catalogLanguage()
 	rules.known = ok
 	if ok && language.Editing != nil {
 		data := language.Editing

@@ -38,6 +38,11 @@ type PieceTable struct {
 	pieces                                    []piece
 
 	filePath string
+	// languageChoices are the remembered language choices of every file and
+	// pathlessLanguage is the choice for a document without a path. Linked
+	// views share them with the text (see language.go).
+	languageChoices  map[string]string
+	pathlessLanguage string
 
 	cachedBytes []byte
 	lineOffsets []int

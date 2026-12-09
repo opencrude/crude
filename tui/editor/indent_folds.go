@@ -3,8 +3,6 @@ package editor
 import (
 	"regexp"
 	"slices"
-
-	"crude/insight/catalog"
 )
 
 // Fold ranges port VS Code's indentation range provider: computeRanges and
@@ -230,13 +228,10 @@ type languageFacts struct {
 }
 
 func (e *Editor) languageFacts() *languageFacts {
-	path := e.filePath
-	if path == "" {
-		path = e.title
-	}
-	if e.language == nil || e.language.path != path {
-		facts := &languageFacts{path: path}
-		if language, ok := catalog.Current().LanguageForPath(path, nil); ok {
+	key := e.languageKey()
+	if e.language == nil || e.language.path != key {
+		facts := &languageFacts{path: key}
+		if language, ok := e.catalogLanguage(); ok {
 			facts.offSide = language.OffSide
 			if m := language.FoldingMarkers; m != nil {
 				// VS Code: new RegExp(`(${start})|(?:${end})`). The catalog
