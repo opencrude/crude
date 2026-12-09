@@ -80,6 +80,7 @@ func NewConnection(th *theme.Theme, c remoteconn.Connection, open bool) *Connect
 	s.Form.SetArrowExitsForm(true)
 	s.status = ui.NewTextArea("remotes/status", tokens, true)
 	s.status.SetReadOnly(true)
+	s.status.SetLinks(true)
 	if open {
 		s.SetStatus("Enter the folder path on the remote computer.")
 	}

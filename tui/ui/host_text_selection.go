@@ -30,17 +30,40 @@ type SelectionCopySource interface {
 // it as an ordinary click. Moving instead selects painted cells for explicit
 // copy. The press is never delivered for a drag, so it cannot choose a row.
 type hostTextDrag struct {
-	active    bool
-	selecting bool
-	target    ComponentID
-	owner     Component
-	press     tea.MouseClickMsg
-	clip      Rect
-	anchorX   int
-	anchorY   int
-	headX     int
-	headY     int
-	text      string
+	active     bool
+	selecting  bool
+	wasFocused bool
+	row        pointerTextRow
+	target     ComponentID
+	owner      Component
+	press      tea.MouseClickMsg
+	clip       Rect
+	anchorX    int
+	anchorY    int
+	headX      int
+	headY      int
+	text       string
+}
+
+// pointerTextRow is the identity to which a deferred list click can return.
+// The ordinal and publication are needed only for a row without an ID.
+type pointerTextRow struct {
+	id          string
+	ordinal     int
+	publication uint64
+	selectable  bool
+	selected    bool
+}
+
+type pointerTextRows interface {
+	pointerTextRowAt(y int) pointerTextRow
+}
+
+func pointerRow(c Component, y int) pointerTextRow {
+	if rows, ok := c.(pointerTextRows); ok {
+		return rows.pointerTextRowAt(y)
+	}
+	return pointerTextRow{}
 }
 
 // SetPointerTextSelection enables painted-text drag selection for this Host.
@@ -184,7 +207,7 @@ func (h *Host) HandlePointerTextSelectionKey(key tea.KeyPressMsg) EventResult {
 }
 
 func (h *Host) beginTextDrag(m tea.MouseClickMsg) bool {
-	if !h.pointerText || h.replaying || m.Button != tea.MouseLeft || m.Mod != 0 {
+	if !h.pointerText || m.Button != tea.MouseLeft || m.Mod != 0 {
 		return false
 	}
 	id := h.resolvePointerTarget(h.HitTest(m.X, m.Y))
@@ -196,10 +219,13 @@ func (h *Host) beginTextDrag(m tea.MouseClickMsg) bool {
 	if r.Empty() || !source.PointerTextSelectable(m.X-r.X, m.Y-r.Y) {
 		return false
 	}
+	wasFocused := !h.inactive && h.focused == id
 	h.ResetWheelGesture()
 	h.CancelPointerCapture()
 	h.Focus(id)
-	h.textDrag = hostTextDrag{active: true, target: id, owner: h.registry[id], press: m, clip: r, anchorX: m.X, anchorY: m.Y, headX: m.X, headY: m.Y}
+	owner := h.registry[id]
+	h.textDrag = hostTextDrag{active: true, wasFocused: wasFocused, row: pointerRow(owner, m.Y-r.Y),
+		target: id, owner: owner, press: m, clip: r, anchorX: m.X, anchorY: m.Y, headX: m.X, headY: m.Y}
 	h.captured, h.captureBtn = id, tea.MouseLeft
 	return true
 }
@@ -230,14 +256,18 @@ func (h *Host) releaseTextDrag(m tea.MouseReleaseMsg) EventResult {
 		h.clearPointerCapture()
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}
-	// A click: deliver the held press and its release through the ordinary
-	// routes, so focus, capture, activation and release stay unchanged.
-	held := d.press
+	// A click can only replay onto the component and row that received the
+	// press. Layout, scrolling, filtering and live refresh can change them.
+	held := *d
+	target := h.resolvePointerTarget(h.HitTest(m.X, m.Y))
+	current := h.textDrag.active && target == held.target && h.registry[target] == held.owner &&
+		h.screen[target] == held.clip && pointerRow(held.owner, m.Y-held.clip.Y) == held.row
 	h.clearPointerCapture()
-	h.replaying = true
-	press := h.Handle(held)
-	release := h.Handle(m)
-	h.replaying = false
+	if !current {
+		return EventResult{Handled: true, Invalidate: InvalidatePaint}
+	}
+	press := h.dispatchPointerPress(target, held.press, held.wasFocused)
+	release := h.dispatchPointerRelease(m)
 	return mergePointerResults(press, release)
 }
 

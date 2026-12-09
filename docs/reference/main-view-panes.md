@@ -18,6 +18,7 @@ are not restored.
 | `tui/viewmodel/main_pane_actions.go` | Input policy, group activation, split/move/merge/resize commands, open/move beside, drop targets and preview, owner-bound file picker |
 | `tui/viewmodel/editor_views.go`, `tui/editor/linked_view.go` | File views: one document per path, any number of tabs showing it, linked editors that share one buffer |
 | `tui/viewmodel/image_files.go`, `tui/viewmodel/image_residency.go`, `tui/screens/imageviewer/` | Read-only raster tabs, snapshot lifetimes, independent viewports and terminal placements |
+| `tui/screens/markdownview/`, `tui/viewmodel/markdown_view.go` | Markdown and SVG previews in ordinary file tabs. The editor owns source and save; [rich content](./rich-content.md) owns rendering and links. |
 | `tui/placenav/`, `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places; App restores them in the appropriate pane |
 | `tui/viewstate/` | Private layout and pane record validation, with version-ordered writes |
 | `tui/viewmodel/floating_panes.go` | Pane windows: one WM window per floating group, window/group focus agreement, host resolution for focus and geometry |

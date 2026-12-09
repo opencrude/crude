@@ -103,31 +103,26 @@ func (m *App) newSurfaceTerminalView() tea.View {
 
 // Pair resources with the completed cell publication, not later source state.
 // A coalesced View must retain the resources referenced by its retained cells
-// until a newly painted frame removes/replaces both together.
+// until a newly painted frame removes/replaces both together. Every mounted
+// component that paints placeholders publishes its placements: image tabs,
+// and the pictures of every chat, preview and editor popover, in the shell
+// and in every window.
 func (m *App) captureTerminalImages() {
 	clear(m.images.placements)
-	m.images.placements = m.images.placements[:0]
-	if m.panes.layout != nil && m.Win != nil {
-		for group, g := range m.panes.layout.groups {
-			if _, visible := m.panes.layout.placements[group]; !visible && m.panes.layout.windows[group] == nil {
-				continue
-			}
-			if g == nil || g.view == nil || g.view.image == nil || g.body.Empty() {
-				continue
-			}
-			if placement := g.view.image.ImagePlacement(); placement.Image != nil {
-				m.images.placements = append(m.images.placements, placement)
-			}
+	placements := m.images.placements[:0]
+	placements = m.rootHost.AppendImagePlacements(placements)
+	if m.windowManager != nil {
+		for _, fw := range m.windowManager.Windows() {
+			placements = windowContentHost(fw).AppendImagePlacements(placements)
 		}
 	}
-	if card := m.lsp.hoverCard; card != nil && card.text != nil && m.overlayHost != nil && m.overlayHost.Window(ui.OverlaySymbolHover) != nil {
-		m.images.placements = card.text.AppendImagePlacements(m.images.placements)
-	}
 	// Map iteration order must not turn an unchanged set into a new terminal
-	// publication. Sort by immutable resource ID without exporting pane lists.
-	slices.SortFunc(m.images.placements, func(a, b tea.ImagePlacement) int {
+	// publication. Sort by immutable resource ID; one picture shown twice is
+	// one placement.
+	slices.SortFunc(placements, func(a, b tea.ImagePlacement) int {
 		return cmp.Compare(a.Image.ID(), b.Image.ID())
 	})
+	m.images.placements = slices.CompactFunc(placements, func(a, b tea.ImagePlacement) bool { return a.Image == b.Image })
 }
 
 func (m *App) newTerminalView(output string) tea.View {

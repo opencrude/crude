@@ -28,8 +28,12 @@ func MarkdownBlockRows(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc 
 	return rows
 }
 
-// LayoutOnlyRow reports a row with no source text, link, action or background.
+// LayoutOnlyRow reports a row with no source text, link, action, picture or
+// background.
 func LayoutOnlyRow(line PaintLine) bool {
+	if line.picture != nil {
+		return false
+	}
 	for _, span := range line.Spans {
 		if span.Copy.Valid() && span.Copy.Text.Code || strings.TrimSpace(span.Text) != "" || span.Link != nil || span.Action != nil || span.BgSet || span.BGSet {
 			return false

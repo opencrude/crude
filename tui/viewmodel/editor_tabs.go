@@ -37,7 +37,7 @@ func (m *App) editorPathFromTabTitle(title string) string {
 // is selected, or a view is added there. A file open elsewhere is not pulled
 // out of its pane; the new view shares its document.
 func (m *App) openEditorTab(path string) (tea.Cmd, error) {
-	if imagepreview.SupportedPath(path) {
+	if imagepreview.RasterPath(path) {
 		m.editor.commands = append(m.editor.commands, m.openPaneFiles([]string{path}, m.Win.ActiveGroup()))
 		return nil, nil
 	}

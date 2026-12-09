@@ -190,7 +190,8 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/termview/` | Terminal scrollback, selection and copy projection. |
 | `tui/tools/` | Tool-result presentation helpers. |
 | `tui/screens/perfdash/` | Performance presentation: sections (including Resources), charts, owner tables and Save report, consuming canonical `internal/perfdata/` findings and its Markdown report writer. |
-| `tui/screens/markdownview/` | Markdown file tab: Preview / Side by side / Source strip, block-wise off-UI rendering with the chat's Markdown renderer, source-line scroll sync. |
+| `tui/screens/markdownview/` | Markdown and SVG file tabs: Preview / Side by side / Source, worker rendering, Markdown source-line scroll sync. |
+| `tui/imagepreview/`, `tui/viewmodel/pictures.go` | Bounded image preparation, source policy and lifecycle for [rich content](../reference/rich-content.md). |
 | `tui/perf/`, `tui/uitest/` | Perf logging and the UI test harness. |
 | `internal/console/` | Console setup before the program starts (the UTF-8 code page on Windows). |
 

@@ -112,6 +112,7 @@ func New(th *theme.Theme) *Screen {
 	s.list = &changeList{List: ui.NewList(ListID, tokens), owner: s}
 	s.list.SetWrap(false)
 	s.list.SetActivateAction(toggleRow)
+	s.list.SetActivateOnClick(true)
 	s.list.SetDefaultRowBackground(ui.ColorPopupBg)
 	s.listBar = ui.NewScrollbarControl(ScrollbarID, s.list.Scroll(), tokens)
 	s.diff = newDiffText(DiffID, tokens)

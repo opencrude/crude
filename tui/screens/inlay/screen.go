@@ -84,6 +84,7 @@ func New(th *theme.Theme) *Screen {
 	s.scrollbar = ui.NewScrollbarControl("inlay/scrollbar", s.list.Scroll(), ts)
 	s.text = &reader{ui.NewTextArea(TextID, ts, true)}
 	s.text.SetReadOnly(true)
+	s.text.SetLinks(true)
 	s.detailScrollbar = ui.NewScrollbarControl("inlay/detail-scrollbar", s.text.Scroll(), ts)
 	s.detailScrollbar.SetPointerTargetSize(1)
 	s.detailScrollbar.SetSurfaceBackground(ui.ColorPopupBg)

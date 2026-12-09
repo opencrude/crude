@@ -285,6 +285,7 @@ most often broken there.
 | Desktop notifications, shell presence | [desktop notifications](docs/reference/desktop-notifications.md) | Only the elected shell notifies an away user; never announce what the user saw |
 | Main panes, tabs, agent tabs | [main view panes](docs/reference/main-view-panes.md) | Closing an agent tab minimizes, never terminates |
 | Chat transcript, tool rows, activity strip | [chat activity](docs/reference/chat-activity.md) | Live and hydrated rows must paint identically |
+| Rich text, links, pictures, document previews | [rich content](docs/reference/rich-content.md) | Preserve destinations through layout; prepare pictures off Update |
 | Composer, text fields, clipboard, cursor | [text input](docs/reference/text-input.md) | Lifecycle events never consume the draft |
 | Editor, gutter, save, LSP | [editor](docs/reference/editor.md) | Dirty means byte identity; LSP pipes never block |
 | Native syntax, grammars, parser bindings | [native syntax](docs/reference/native-syntax.md) | Native callbacks have explicit lifetimes; syntax is not semantics |

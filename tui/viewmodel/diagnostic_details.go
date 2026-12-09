@@ -23,7 +23,7 @@ type diagnosticPopover struct {
 	line, col            int
 	selection            codeActionSelection
 	frame                *ui.WindowFrameWidget
-	reader               *ui.TextReader
+	reader               *richReader
 	preferredWidth       int
 }
 
@@ -84,13 +84,8 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 	// DiagnosticsAt returns a detached projection; order overlapping messages by
 	// severity without changing the provider's retained result.
 	slices.SortStableFunc(diags, func(a, b insight.LSPDiagnostic) int { return cmp.Compare(a.Severity, b.Severity) })
-	text, severity, colors := diagnosticReaderText(diags)
-	tokens := ui.NewTokenSet(m.Theme)
-	reader := ui.NewTextReader(ui.ComponentID(string(id)+"/reader"), tokens)
-	area := reader.TextArea()
-	area.SetValue(text)
-	area.SetRuneColors(colors)
-	area.SetCursorFlat(0)
+	rows, severity := diagnosticRows(diags, m.readerWidth())
+	reader := m.newRichReader(ui.ComponentID(string(id)+"/reader"), rows)
 	label, accent := diagnosticSeverityLabel(severity), ui.ColorMuted
 	switch severity {
 	case editor.DiagError:
@@ -101,17 +96,16 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 	if len(diags) > 1 {
 		label = "Diagnostics"
 	}
-	titleWidth := ui.TooltipFrameWidth(label, 90)
-	// Leave room for the scrollbar so tall messages do not rewrap merely
-	// because the bar appears.
-	preferredWidth := min(90, max(titleWidth, ui.TooltipFrameWidth(text, 90)+ui.ScrollbarWidth))
+	// Leave room for the scrollbar so tall messages keep their width when
+	// the bar appears.
+	preferredWidth := readerFrameWidth(label, rows)
 	bounds, visible := m.editorReaderBounds(ed, editor.Position{Line: line, Col: col}, reader, preferredWidth)
 	if !visible || bounds.W <= ui.TooltipChrome || bounds.H < 3 {
 		return nil
 	}
 	var focus ui.ComponentID
 	if explicit {
-		focus = area.ID()
+		focus = reader.ID()
 	}
 	frame, fw := m.newEditorPopover(id, label, reader, focus, bounds)
 	frame.Frame().SetBorderAccent(accent)

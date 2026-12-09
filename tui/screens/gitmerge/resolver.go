@@ -80,6 +80,7 @@ func New(tokens *ui.TokenSet, decide func(Decision) tea.Cmd) *Resolver {
 	r := &Resolver{Base: ui.NewBase(ScreenID), tokens: tokens, decide: decide}
 	r.files = ui.NewList(filesID, tokens)
 	r.files.SetActivateAction(actionFile)
+	r.files.SetActivateOnClick(true)
 	split := ui.NewSplitModel(ui.Horizontal)
 	split.SetMinSizes(14, 44)
 	split.SetDefaultSize(func(w int) int { return min(34, w/4) })

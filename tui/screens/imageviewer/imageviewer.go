@@ -66,6 +66,7 @@ type Screen struct {
 var _ ui.Component = (*Screen)(nil)
 var _ ui.ActionHandler = (*Screen)(nil)
 var _ ui.PointerCaptureCanceller = (*Screen)(nil)
+var _ ui.ImagePlacer = (*Screen)(nil)
 
 // NewWithID creates a pane with a stable, mount-unique component identity.
 func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
@@ -149,6 +150,15 @@ func (s *Screen) SetSixelMotionPreview(preview bool) bool {
 // writer prepares protocol-specific output from this immutable descriptor.
 func (s *Screen) ImagePlacement() tea.ImagePlacement {
 	return s.placement
+}
+
+// AppendImagePlacements publishes the image when the terminal draws it, so
+// the shell collects image tabs with every other picture (ui.ImagePlacer).
+func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
+	if s.placement.Image != nil {
+		out = append(out, s.placement)
+	}
+	return out
 }
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {

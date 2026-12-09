@@ -325,3 +325,32 @@ func TestMemoryBrowserDetailStaleResultsAndDuplicateMutationIntent(t *testing.T)
 func (m *App) memoryBrowserOwnsFocus(id ui.ComponentID) bool {
 	return m.memoryBrowserVisible() && (id == memorybrowser.ScreenID || strings.HasPrefix(string(id), "memorybrowser/"))
 }
+
+func TestMemoryBrowserListSelectsBeforeOpeningRecord(t *testing.T) {
+	app, request := newMemoryBrowserTestApp(t)
+	memoryBrowserTestRecord(t, wsOf(app).WorkspaceDB, "First row fixture")
+	memoryBrowserTestRecord(t, wsOf(app).WorkspaceDB, "Second row fixture")
+	app.applyMemoryBrowserSearch(memoryBrowserCommandMessage[memoryBrowserSearchResultMsg](t, app.handleMemoryBrowserSearch(request)))
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app.View()
+	r, ok := app.rootHost.ScreenRect(memorybrowser.ListID)
+	if !ok || r.H < 2 {
+		t.Fatalf("memory list has no second visible row: %+v", r)
+	}
+	before, ok := app.memoryBrowser.Selected()
+	if !ok {
+		t.Fatal("memory inventory has no selection")
+	}
+	rowJourneyClick(t, app, r.X+1, r.Y+1, tea.MouseLeft)
+	selected, ok := app.memoryBrowser.Selected()
+	if !ok || selected.ID == before.ID || app.rootHost.Focused() != memorybrowser.ListID {
+		t.Fatal("the first click did not select and focus the second record")
+	}
+	if _, editing := app.memoryBrowser.Draft(); editing {
+		t.Fatal("the first click opened the record editor")
+	}
+	rowJourneyClick(t, app, r.X+1, r.Y+1, tea.MouseLeft)
+	if draft, editing := app.memoryBrowser.Draft(); !editing || draft.ID != selected.ID {
+		t.Fatal("the second click did not open the selected record")
+	}
+}

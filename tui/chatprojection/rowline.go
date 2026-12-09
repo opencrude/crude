@@ -42,16 +42,32 @@ type PaintLine struct {
 	// Only structured text needs per-row layout. Keep its geometry off
 	// ordinary transcript rows, which are retained in potentially huge slices.
 	prose          *proseLine
-	TideCenter     float64 // Crest position supplied by the owning presentation state.
-	SourceAware    bool    // Unattributed spans are layout, not copyable source.
-	code           bool    // Mapped Markdown code, arranged left to right.
-	mappedMarkdown bool    // Source-free Markdown decoration has no bidi paragraph.
+	SourceAware    bool // Unattributed spans are layout, not copyable source.
+	code           bool // Mapped Markdown code, arranged left to right.
+	mappedMarkdown bool // Source-free Markdown decoration has no bidi paragraph.
 	// PaneBackground fills the whole transcript row, including its margins,
 	// with ColorSubPaneBg. It follows content through wrapping and grouping;
 	// transcript-owned leading spacers never carry it.
 	PaneBackground bool
 	HeaderRule     bool // Extend the faint message header rule through the chat margins.
-	TextTide       bool // Paint-only animation, independent of Markdown/source caches.
+	// picture is the picture this row shows (see PictureRows); nil on text rows.
+	picture *pictureRow
+}
+
+// pictureRow is one row of a picture: which row, and the content column of
+// its first cell.
+type pictureRow struct {
+	picture *ui.Picture
+	row, x  int
+}
+
+// Picture returns the picture this row shows, the row of the picture and the
+// content column where it starts. Painters draw it over the row's blank cells.
+func (pl PaintLine) Picture() (*ui.Picture, int, int) {
+	if pl.picture == nil {
+		return nil, 0, 0
+	}
+	return pl.picture.picture, pl.picture.row, pl.picture.x
 }
 
 // setBlockWidth applies during source projection, before rows are shared.

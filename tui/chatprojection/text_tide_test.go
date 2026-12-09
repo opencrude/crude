@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/bidi"
+	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -47,14 +49,14 @@ func TestSummaryMarkdownFollowsThemeAndInvalidatesCachedPalette(t *testing.T) {
 func TestTextTidePreservesGraphemesGeometryAndSelection(t *testing.T) {
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
 		tokens := ui.NewTokenSet(th)
-		pl := PaintLine{TextTide: true, Spans: []RowSpan{{Text: "Inspecting e\u0301 🧑‍💻 界 files", Role: ui.ColorActivityText}}}
+		pl := ActivityLine{TextTide: true, PaintLine: PaintLine{Spans: []RowSpan{{Text: "Inspecting e\u0301 🧑‍💻 界 files", Role: ui.ColorActivityText}}}}
 		var motion ui.TextTideMotion
 		var previous *surface.CellBuffer
 		changed := false
 		for frame := 0; frame < 10000; frame += 16 {
 			buf := surface.NewCellBuffer(50, 1)
 			pl.TideCenter = motion.Advance(frame, pl.VisibleWidth(), true)
-			PaintLineAt(buf, 0, 0, 50, pl, tokens, 1, 3, false)
+			pl.Paint(buf, 0, 0, 50, tokens, []bidi.ColumnRange{{Start: 1, End: 3}}, cell.NoColor)
 			if previous != nil {
 				for x := range 50 {
 					a, b := previous.Get(x, 0), buf.Get(x, 0)
@@ -78,12 +80,12 @@ func TestTextTidePreservesGraphemesGeometryAndSelection(t *testing.T) {
 func BenchmarkTextTidePaint(b *testing.B) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	buf := surface.NewCellBuffer(120, 1)
-	pl := PaintLine{TextTide: true, Spans: []RowSpan{{Text: "Thinking ▸ Inspecting the provider lifecycle and preserving every summary block", Role: ui.ColorMuted}}}
+	pl := ActivityLine{TextTide: true, PaintLine: PaintLine{Spans: []RowSpan{{Text: "Thinking ▸ Inspecting the provider lifecycle and preserving every summary block", Role: ui.ColorMuted}}}}
 	var motion ui.TextTideMotion
 	width := pl.VisibleWidth()
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
 		pl.TideCenter = motion.Advance(i*16, width, true)
-		PaintLineAt(buf, 0, 0, 120, pl, tokens, 0, 0, false)
+		pl.Paint(buf, 0, 0, 120, tokens, nil, cell.NoColor)
 	}
 }

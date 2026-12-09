@@ -109,7 +109,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	// The inspected missing leaf is a new text document even when its name
 	// happens to have an image extension. The document writer still checks
 	// whether a file appeared before Save.
-	isImage := func(path string) bool { return path != newFile && imagepreview.SupportedPath(path) }
+	isImage := func(path string) bool { return path != newFile && imagepreview.RasterPath(path) }
 	existingImages := make(map[string]window.TabID)
 	var imageStore *paneImageStore
 	var imageLane chan struct{}

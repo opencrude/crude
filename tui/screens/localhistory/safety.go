@@ -72,6 +72,7 @@ func NewSafety(th *theme.Theme) *SafetyScreen {
 	s.scrollbar = ui.NewScrollbarControl(safetyScrollbarID, s.list.Scroll(), ts)
 	s.text = &safetyText{TextArea: ui.NewTextArea(safetyTextID, ts, true)}
 	s.text.SetReadOnly(true)
+	s.text.SetLinks(true)
 	s.actions = ui.NewActionBar(safetyActionsID, ts)
 	s.actions.SetShowRule(true)
 	s.actions.SetSurfaceBackground(ui.ColorPopupBg)

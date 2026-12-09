@@ -60,7 +60,7 @@ func TestFileReferenceClickAndSelectionUsePaintedCells(t *testing.T) {
 					return screen.Handle(ctx, ui.MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft}))
 				}
 				result := click()
-				if result.Action == nil || result.Action.ID != chatprojection.ChatFileOpenActionID || result.Action.Payload != "src/main.go:12:3" {
+				if result.Action == nil || result.Action.ID != ui.FileLinkActionID || result.Action.Payload != "src/main.go:12:3" {
 					t.Fatalf("painted file cell did not open its exact target: %+v", result)
 				}
 				screen.Handle(ctx, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
@@ -83,7 +83,7 @@ func BenchmarkDenseFileLinkHit(b *testing.B) {
 	for _, count := range []int{100, 20000} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
 			rows := make([]chatprojection.MessageRow, count)
-			action := &ui.Action{ID: chatprojection.ChatFileOpenActionID, Payload: "src/main.go"}
+			action := &ui.Action{ID: ui.FileLinkActionID, Payload: "src/main.go"}
 			for i := range rows {
 				copyText := &rendering.CopyText{Value: "src/main.go"}
 				rows[i] = chatprojection.MessageRow{ID: fmt.Sprint(i), Lines: []string{"src/main.go"},
@@ -108,7 +108,7 @@ func BenchmarkDenseFileLinkHit(b *testing.B) {
 }
 
 func TestWideLinkContinuationClickIsNotASelection(t *testing.T) {
-	action := &ui.Action{ID: chatprojection.ChatWebOpenActionID, Payload: "https://example.test"}
+	action := &ui.Action{ID: ui.WebLinkActionID, Payload: "https://example.test"}
 	s, h := newShellChatHost(t, []chatprojection.MessageRow{{ID: "wide", Lines: []string{"界"}, Native: []chatprojection.PaintLine{{Spans: []chatprojection.RowSpan{{Text: "界", Action: action}}}}}}, ComposeParams{InnerW: 40, Theme: theme.DefaultDark()}, 1)
 	x := s.layout.padLR + 1
 	h.Handle(tea.MouseClickMsg{X: x, Button: tea.MouseLeft})

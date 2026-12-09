@@ -46,6 +46,7 @@ func BuildCommandPaletteFrame(th *theme.Theme, spec CommandPaletteSpec) *Compone
 
 	list := NewList(CPList, tokens)
 	list.SetActivateAction(CPActivate)
+	list.SetActivateOnClick(true)
 	list.SetItems(spec.Items)
 	if spec.Selected >= 0 {
 		list.SelectIndex(spec.Selected)

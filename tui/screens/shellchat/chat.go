@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/chatprojection"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -64,7 +65,7 @@ type Screen struct {
 	activitySet       bool
 	activityStrip     chatprojection.ActivityStrip
 	activityFrame     int
-	activityLine      chatprojection.PaintLine
+	activityLine      chatprojection.ActivityLine
 	reasoning         *reasoningAction
 	agentID           string
 	find              chatFind
@@ -79,6 +80,19 @@ type Screen struct {
 	// document shows a read-only document instead of a conversation: rows
 	// start at the top and nothing follows new rows to the bottom.
 	document bool
+	// surface is the background the screen sits on; pictures blend their
+	// transparent pixels with it. images are the graphics of the last paint.
+	surface ui.SemanticColor
+	images  ui.ImageGraphics
+}
+
+// SetSurfaceBackground names the background the screen sits on, such as
+// ColorPopupBg in an editor popover.
+func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
+	s.surface = role
+	if s.scrollbar != nil {
+		s.scrollbar.SetSurfaceBackground(role)
+	}
 }
 
 func (s *Screen) SetAgentID(id string) { s.agentID = id }
@@ -146,10 +160,11 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	list.SetOpaqueRowFill(false)
 	list.Scroll().SetAutoScroll(true)
 	s := &Screen{
-		Base:   ui.NewBase(id),
-		th:     th,
-		tokens: tokens,
-		list:   list,
+		Base:    ui.NewBase(id),
+		th:      th,
+		tokens:  tokens,
+		list:    list,
+		surface: ui.ColorBg,
 	}
 	s.jumpLatest = &latestButton{Button: ui.NewButton(ui.NewID(id, "latest"), "↓ Latest", "shellchat.latest"), screen: s}
 	s.jumpLatest.SetVariant(ui.VariantSecondary)
@@ -412,7 +427,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	}
 	r := s.Bounds()
 	width := max(0, r.W-2*s.layout.padLR)
-	chatprojection.PaintLineAt(buf, ox+r.X+s.layout.padLR, oy+r.Y+r.H-1, width, s.activityLine, s.tokens, 0, 0, false)
+	s.activityLine.Paint(buf, ox+r.X+s.layout.padLR, oy+r.Y+r.H-1, width, s.tokens, nil, cell.NoColor)
 }
 
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
@@ -421,6 +436,15 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	if evt.IsKey() || evt.Kind == ui.EventMouseClick {
 		s.ResetWheelGesture()
+	}
+	if evt.IsKey() && s.document && IsSelectAllKey(evt.Key) {
+		// A document reader selects its whole text, as a read-only text
+		// field does; Ctrl+C then copies it.
+		s.SelectAll()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	}
+	if s.document && evt.IsKey() && s.extendDocumentSelection(evt.Key) {
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	}
 	if evt.IsKey() && s.HasActiveSelection() {
 		if ui.IsCopyChord(evt.Key) {

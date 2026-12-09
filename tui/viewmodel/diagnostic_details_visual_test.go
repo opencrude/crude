@@ -101,28 +101,29 @@ type diagnosticVisualDone struct {
 
 type diagnosticDetailsVisualModel struct {
 	*featureVisualModel
-	retained   *workspace.Workspace
-	phase      int
-	boundaries chan diagnosticVisualDone
-	executable string
-	tracePath  string
-	pids       []int
-	transcript strings.Builder
-	initial    insight.Source
-	facts      insight.Diagnostics
-	settings   setting.LSP
-	reader     *ui.TextArea
-	body       string
-	selected   ui.TextAreaState
-	point      [2]int
-	away       [2]int
-	hoverPoint [2]int
-	menuDown   int
-	pageScroll int
-	pageCount  int
-	sawField   bool
-	sawTail    bool
-	hoverStart int
+	retained       *workspace.Workspace
+	phase          int
+	boundaries     chan diagnosticVisualDone
+	executable     string
+	tracePath      string
+	pids           []int
+	transcript     strings.Builder
+	initial        insight.Source
+	facts          insight.Diagnostics
+	settings       setting.LSP
+	reader         *richReader
+	body           string
+	selected       string
+	selectedScroll int
+	point          [2]int
+	away           [2]int
+	hoverPoint     [2]int
+	menuDown       int
+	pageScroll     int
+	pageCount      int
+	sawField       bool
+	sawTail        bool
+	hoverStart     int
 }
 
 func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) {
@@ -467,7 +468,7 @@ func (m *diagnosticDetailsVisualModel) setupDiagnosticDetails() error {
 
 // Reader inspection uses public overlay/content contracts, not the private
 // diagnostic reader state or any helper which itself constructs the body.
-func diagnosticVisualReader(v *controlVisualModel, id ui.OverlayID, frame tea.View) (*ui.TextArea, ui.Rect, string, error) {
+func diagnosticVisualReader(v *controlVisualModel, id ui.OverlayID, frame tea.View) (*richReader, ui.Rect, string, error) {
 	fw := v.overlayHost.Window(id)
 	if fw == nil || !v.overlayHost.IsOpen(id) {
 		return nil, ui.Rect{}, "", fmt.Errorf("ordinary input has not mounted %s", id)
@@ -476,11 +477,11 @@ func diagnosticVisualReader(v *controlVisualModel, id ui.OverlayID, frame tea.Vi
 	if !ok {
 		return nil, ui.Rect{}, "", fmt.Errorf("%s is not the shared WindowFrameWidget", id)
 	}
-	reader, ok := widget.Body().(*ui.TextReader)
-	if !ok || reader.TextArea().TextEditable() {
-		return nil, ui.Rect{}, "", fmt.Errorf("%s has no native read-only TextArea body", id)
+	reader, ok := widget.Body().(*richReader)
+	if !ok || reader.TextEditable() {
+		return nil, ui.Rect{}, "", fmt.Errorf("%s has no shared read-only document body", id)
 	}
-	area := reader.TextArea()
+	area := reader
 	local, mounted := widget.Host().ScreenRect(area.ID())
 	if !mounted || local.Empty() || frame.Surface == nil {
 		return nil, ui.Rect{}, "", fmt.Errorf("%s reader has no mounted body/completed publication", id)
@@ -540,7 +541,7 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 	var paint, pixels, body string
 	var scroll int
 	var selected bool
-	var area *ui.TextArea
+	var area *richReader
 	var readerRect ui.Rect
 	if err := m.await(func(v *controlVisualModel) error {
 		ed := v.EditorState.Editor
@@ -621,7 +622,7 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 		if err != nil {
 			return err
 		}
-		body, scroll, selected = area.Value(), area.ScrollOffset(), area.HasActiveSelection()
+		body, scroll, selected = area.Text(), area.ScrollModel().Offset(), area.HasActiveSelection()
 		if !strings.HasPrefix(body, "✕ "+strings.TrimSpace(m.facts.Diagnostics[0].Message)) {
 			return fmt.Errorf("%s did not preserve the original provider message: %q", id, body)
 		}
@@ -659,13 +660,13 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 				if !m.sawField || !m.sawTail || area.SelectedText() == "" || v.rootHost.HasPointerCapture() {
 					return fmt.Errorf("Shift+Right selected before original provider tail was paged or captured pointer")
 				}
-				m.selected = area.EditState()
+				m.selected, m.selectedScroll = area.SelectedText(), scroll
 			}
-			if phase == 6 && (!selected || area.EditState() != m.selected) {
-				return fmt.Errorf("inert typing changed read-only body/caret/selection/scroll: before=%+v after=%+v", m.selected, area.EditState())
+			if phase == 6 && (!selected || area.SelectedText() != m.selected || scroll != m.selectedScroll) {
+				return fmt.Errorf("inert typing changed read-only selection or scroll: selection=%q scroll=%d", area.SelectedText(), scroll)
 			}
-			if phase == 7 && (selected || area.CursorFlat() != m.selected.Cursor || scroll != m.selected.Scroll) {
-				return fmt.Errorf("first Escape did not clear only the original reader selection: before=%+v after=%+v", m.selected, area.EditState())
+			if phase == 7 && (selected || scroll != m.selectedScroll) {
+				return fmt.Errorf("first Escape did not clear only the original reader selection: selection=%q scroll=%d", area.SelectedText(), scroll)
 			}
 		}
 		return nil

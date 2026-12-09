@@ -189,7 +189,7 @@ func TestChatMarkdownBidiGeometry(t *testing.T) {
 				if linkRow >= 0 {
 					host.Handle(tea.MouseClickMsg{X: linkCol + 2, Y: linkRow, Button: tea.MouseLeft})
 					result := host.Handle(tea.MouseReleaseMsg{X: linkCol + 2, Y: linkRow, Button: tea.MouseLeft})
-					if result.Action == nil || result.Action.ID != chatprojection.ChatFileOpenActionID {
+					if result.Action == nil || result.Action.ID != ui.FileLinkActionID {
 						t.Errorf("link at visual position did not open: %+v", result.Action)
 					}
 				}

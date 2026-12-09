@@ -386,7 +386,7 @@ func (m *App) syncCompletion() tea.Cmd {
 	entries := make([]completion.Entry, 0, len(rows))
 	for _, row := range rows {
 		entries = append(entries, completion.Entry{ID: row.ID, Label: row.Insertion.Label, Kind: row.Insertion.Kind, Detail: row.Documentation.Detail,
-			Documentation: row.Documentation.Value})
+			Documentation: row.Documentation.Value, Markdown: row.Documentation.Kind == "markdown"})
 	}
 	if len(entries) == 0 {
 		if !s.automatic {
@@ -429,6 +429,8 @@ func (m *App) syncCompletion() tea.Cmd {
 		return nil
 	}
 	s.screen = completion.New(m.Theme, set.ID, entries, caption)
+	s.screen.SetPictures(m.images.pictures.chat)
+	s.screen.SetClipboardCopy(m.clipboardCopyCommand)
 	s.screen.SetAcceptance(m.ws.LSPMgr().Settings().CompletionAcceptance())
 	if s.automatic {
 		s.screen.ClearSelection() // nothing is chosen until the user asks
@@ -540,7 +542,7 @@ func (m *App) readCompletion(s *completionState, itemID string, accept bool) tea
 	if accept {
 		status = "Inserting suggestion..."
 	}
-	s.screen.SetDocumentation(s.set.ID, itemID, row.Documentation.Detail, row.Documentation.Value, status)
+	s.screen.SetDocumentation(s.set.ID, itemID, row.Documentation.Detail, row.Documentation.Value, row.Documentation.Kind == "markdown", status)
 	m.markCompletionDirty(s)
 	return func() tea.Msg {
 		defer cancel()
@@ -581,7 +583,7 @@ func (m *App) handleCompletionRead(msg completionReadMsg) bool {
 		if read.accept {
 			status = "Could not insert this suggestion. Try another suggestion."
 		}
-		s.screen.SetDocumentation(s.set.ID, read.itemID, row.Documentation.Detail, row.Documentation.Value, status)
+		s.screen.SetDocumentation(s.set.ID, read.itemID, row.Documentation.Detail, row.Documentation.Value, row.Documentation.Kind == "markdown", status)
 		m.markCompletionDirty(s)
 		return false
 	}
@@ -609,7 +611,7 @@ func (m *App) handleCompletionRead(msg completionReadMsg) bool {
 		return true
 	}
 	s.observed[read.itemID] = true
-	s.screen.SetDocumentation(s.set.ID, read.itemID, result.Documentation.Detail, result.Documentation.Value, "")
+	s.screen.SetDocumentation(s.set.ID, read.itemID, result.Documentation.Detail, result.Documentation.Value, result.Documentation.Kind == "markdown", "")
 	m.markCompletionDirty(s)
 	return true
 }

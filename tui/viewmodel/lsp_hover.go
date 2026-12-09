@@ -8,14 +8,12 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/chatprojection"
 	"crude/tui/editor"
-	"crude/tui/imagepreview"
 	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -32,10 +30,6 @@ const (
 	symbolHoverHideDelay = 300 * time.Millisecond
 	symbolHoverMaxWidth  = 90
 	symbolHoverMaxHeight = 18
-	// Documentation shows at most four embedded images, each at most six
-	// rows tall, so a card keeps room for its text.
-	symbolHoverMaxImages    = 4
-	symbolHoverMaxImageRows = 6
 )
 
 // symbolHoverRequest is the one documentation question of the focused editor:
@@ -53,11 +47,11 @@ type symbolHoverRequest struct {
 	line, col  int
 	width      int
 	theme      *theme.Theme
-	// images is how the terminal draws the documentation's images.
-	images  imagepreview.InlineOptions
-	ctx     context.Context
-	cancel  context.CancelFunc
-	started bool
+	// pictures prepares the documentation's images on the request's worker.
+	pictures *documentPictures
+	ctx      context.Context
+	cancel   context.CancelFunc
+	started  bool
 }
 
 // symbolHoverCard is the open documentation card and the source it covers.
@@ -70,20 +64,17 @@ type symbolHoverCard struct {
 	problems   bool
 	factID     string
 	hiding     bool
-	// text shows the card's text and images; its placements are published
-	// with the frame that paints them.
-	text *ui.TextArea
+	// reader shows the card's problems and documentation.
+	reader *richReader
 }
 
 type symbolHoverDueMsg struct{ owner *symbolHoverRequest }
 type symbolHoverHideMsg struct{ sequence uint64 }
 type lspHoverResultMsg struct {
-	owner  *symbolHoverRequest
-	hover  insight.LSPHover
-	text   string
-	styles []ui.TextStyleRun
-	images []ui.TextImage
-	err    error
+	owner *symbolHoverRequest
+	hover insight.LSPHover
+	rows  []chatprojection.PaintLine
+	err   error
 }
 
 func (l *lspFeature) retireSymbolHover() {
@@ -247,30 +238,13 @@ func (m *App) symbolHoverService(ed *editor.Editor) shellport.LSPService {
 	return m.ws.LSPMgr()
 }
 
-// symbolHoverTextWidth is the Markdown layout width of the card's text.
-func (m *App) symbolHoverTextWidth() int {
-	return max(1, min(symbolHoverMaxWidth, max(1, m.width-4))-ui.TooltipChrome-ui.ScrollbarWidth)
-}
-
 func (m *App) newSymbolHoverRequest(ed *editor.Editor, service shellport.LSPService, target editor.PointerTarget, pointer bool) *symbolHoverRequest {
 	base, generation := m.lspRequestContext()
 	ctx, cancel := context.WithCancel(base)
 	line, col := ed.LSPPosition(target.Pos)
 	return &symbolHoverRequest{editor: ed, service: service, generation: generation, revision: ed.Revision(),
 		path: ed.FilePath(), target: target, pointer: pointer, line: line, col: col,
-		width: m.symbolHoverTextWidth(), theme: m.Theme, images: m.inlineImageOptions(), ctx: ctx, cancel: cancel}
-}
-
-// inlineImageOptions is how this terminal draws an image in text: its
-// protocol, cell size and color scheme.
-func (m *App) inlineImageOptions() imagepreview.InlineOptions {
-	state := m.terminals.images
-	options := imagepreview.InlineOptions{Protocol: state.protocol(), CellWidth: state.cellWidth, CellHeight: state.cellHeight, MaxRows: symbolHoverMaxImageRows}
-	if m.Theme != nil && m.Theme.Colors.PopupBg != nil {
-		r, g, b, _ := m.Theme.Colors.PopupBg.RGBA()
-		options.Dark = 299*r+587*g+114*b < 1000*0x8000
-	}
-	return options
+		width: m.readerWidth(), theme: m.Theme, pictures: m.readerPictures(ctx), ctx: ctx, cancel: cancel}
 }
 
 // requestLSPHoverCmd is Alt+K: the focused reader at the caret.
@@ -313,38 +287,28 @@ func (m *App) startSymbolHover(msg symbolHoverDueMsg) tea.Cmd {
 		hover, err := r.service.RequestHover(ctx, r.path, r.line, r.col)
 		out := lspHoverResultMsg{owner: r, hover: hover, err: err}
 		if err == nil {
-			out.text, out.styles, out.images = symbolHoverText(ctx, hover, r)
+			out.rows = documentationRows(hover.Text, hover.Markdown, r.width, r.theme, r.pictures)
 		}
 		return out
 	})
 }
 
-// symbolHoverText renders server Markdown with the chat's Markdown renderer.
-// Images embedded in the Markdown are shown as images. Plain text stays
-// literal. Control characters are shown as escapes, never sent to the
-// terminal.
-func symbolHoverText(ctx context.Context, hover insight.LSPHover, r *symbolHoverRequest) (string, []ui.TextStyleRun, []ui.TextImage) {
-	text := literalControls(hover.Text)
+// documentationRows lays out server documentation for a reader width cells
+// wide: Markdown through the chat's Markdown renderer, with its links and its
+// pictures; plain text with the links it names. Control characters show as
+// escapes, never reaching the terminal. Run it off the UI goroutine.
+func documentationRows(text string, markdown bool, width int, th *theme.Theme, pictures chatprojection.PictureSource) []chatprojection.PaintLine {
+	text = literalControls(text)
 	if strings.TrimSpace(text) == "" {
-		return "", nil, nil
+		return nil
 	}
-	if !hover.Markdown {
-		return text, nil, nil
+	if !markdown {
+		return chatprojection.TextRows(strings.Trim(text, "\r\n"), width, nil)
 	}
-	shown := 0
-	return chatprojection.MarkdownReaderContent(text, r.width, r.theme, func(image rendering.MarkdownImage, maxCols int) (ui.TextImage, bool) {
-		if shown >= symbolHoverMaxImages || !imagepreview.IsDataURI(image.Destination) {
-			return ui.TextImage{}, false
-		}
-		options := r.images
-		options.MaxCols = maxCols
-		inline, err := imagepreview.PrepareInline(ctx, image.Destination, options)
-		if err != nil {
-			return ui.TextImage{}, false
-		}
-		shown++
-		return ui.TextImage{Cols: inline.Cols, Rows: inline.Rows, Pixels: inline.Pixels, Resource: inline.Resource}, true
-	})
+	if th == nil {
+		th = theme.DefaultDark()
+	}
+	return chatprojection.MarkdownRows(rendering.MakeMdRenderer(width, th), ui.NewTokenSet(th), text, rendering.MarkdownLinks{}, pictures, width)
 }
 
 func literalControls(s string) string {
@@ -376,15 +340,15 @@ func (m *App) handleLSPHoverResult(msg lspHoverResultMsg) {
 		}
 		return
 	}
-	m.openSymbolHoverCard(r, msg.text, msg.styles, msg.images, msg.hover.Range)
+	m.openSymbolHoverCard(r, msg.rows, msg.hover.Range)
 }
 
 // openSymbolHoverCard shows the problems at the point first, then the
-// symbol's signature and documentation, in the shared editor-help reader.
-func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles []ui.TextStyleRun, images []ui.TextImage, wire *insight.LSPNavigationRange) {
+// symbol's signature and documentation, in the shared editor reader.
+func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs []chatprojection.PaintLine, wire *insight.LSPNavigationRange) {
 	ed, pos := r.editor, r.target.Pos
 	diags := ed.DiagnosticsAt(pos.Line, pos.Col)
-	if docs == "" && (r.pointer || len(diags) == 0) {
+	if len(docs) == 0 && (r.pointer || len(diags) == 0) {
 		// A pointer card without documentation adds nothing to the problem
 		// card; passive hover never says that there is no information.
 		if !r.pointer {
@@ -392,28 +356,14 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles 
 		}
 		return
 	}
-	text, styles := docs, docStyles
+	rows := docs
 	title, accent, factID := "Symbol documentation", ui.ColorBorder, ""
 	if len(diags) > 0 {
 		slices.SortStableFunc(diags, func(a, b insight.LSPDiagnostic) int { return cmp.Compare(a.Severity, b.Severity) })
-		problems, severity, colors := diagnosticReaderText(diags)
-		styles = make([]ui.TextStyleRun, 0, len(colors)+len(docStyles))
-		for offset, role := range colors {
-			styles = append(styles, ui.TextStyleRun{Start: offset, End: offset + 1, Style: ui.TextStyle{Role: role}})
-		}
-		text = problems
-		if docs != "" {
-			shift := utf8.RuneCountInString(problems) + 2
-			text = problems + "\n\n" + docs
-			for _, run := range docStyles {
-				run.Start, run.End = run.Start+shift, run.End+shift
-				styles = append(styles, run)
-			}
-			lines := strings.Count(problems, "\n") + 2
-			images = slices.Clone(images)
-			for i := range images {
-				images[i].Line += lines
-			}
+		problems, severity := diagnosticRows(diags, r.width)
+		rows = problems
+		if len(docs) > 0 {
+			rows = append(append(append([]chatprojection.PaintLine(nil), problems...), chatprojection.MarkdownBlockSeparator(r.width)), docs...)
 		}
 		title = diagnosticSeverityLabel(severity)
 		if len(diags) > 1 {
@@ -441,14 +391,8 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles 
 			point = start
 		}
 	}
-	reader := ui.NewTextReader("lsp-hover/reader", ui.NewTokenSet(m.Theme))
-	area := reader.TextArea()
-	area.SetValue(text)
-	area.SetTextStyles(styles)
-	area.SetImages(images)
-	m.configureTextImages(area)
-	area.SetCursorFlat(0)
-	width := min(symbolHoverMaxWidth, max(ui.TooltipFrameWidth(title, symbolHoverMaxWidth), ui.TooltipFrameWidth(text, symbolHoverMaxWidth)+ui.ScrollbarWidth))
+	reader := m.newRichReader("lsp-hover/reader", rows)
+	width := readerFrameWidth(title, rows)
 	anchor := m.editorPopoverAnchor(ed, width, symbolHoverMaxHeight)
 	if anchor == nil {
 		return
@@ -462,13 +406,13 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs string, docStyles 
 	m.closeSymbolHoverCard()
 	var focus ui.ComponentID
 	if !r.pointer {
-		focus = area.ID()
+		focus = reader.ID()
 	}
 	frame, fw := m.newEditorPopover(ui.OverlaySymbolHover, title, reader, focus, bounds)
 	if accent != ui.ColorBorder {
 		frame.Frame().SetBorderAccent(accent)
 	}
-	card := &symbolHoverCard{editor: ed, pointer: r.pointer, start: start, end: end, problems: len(diags) > 0, factID: factID, text: area}
+	card := &symbolHoverCard{editor: ed, pointer: r.pointer, start: start, end: end, problems: len(diags) > 0, factID: factID, reader: reader}
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = r.pointer
 	m.overlayHost.Open(ui.OverlaySymbolHover, fw, policy, func() {

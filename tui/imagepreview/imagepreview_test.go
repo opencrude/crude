@@ -21,15 +21,15 @@ import (
 	"golang.org/x/image/bmp"
 )
 
-func TestSupportedPath(t *testing.T) {
+func TestRasterPath(t *testing.T) {
 	for _, path := range []string{"a.png", "a.JPG", "a.Jpeg", "dir/a.GIF", "a.WebP", "a.BmP"} {
-		if !SupportedPath(path) {
-			t.Errorf("SupportedPath(%q) = false", path)
+		if !RasterPath(path) {
+			t.Errorf("RasterPath(%q) = false", path)
 		}
 	}
 	for _, path := range []string{"", "png", "a.svg", "a.SVG", "a.txt", "a.png.bak", "a.tiff", "dir.png/file"} {
-		if SupportedPath(path) {
-			t.Errorf("SupportedPath(%q) = true; must remain source or unsupported", path)
+		if RasterPath(path) {
+			t.Errorf("RasterPath(%q) = true; must remain source or unsupported", path)
 		}
 	}
 }
@@ -174,7 +174,8 @@ func TestCheckHeaderLeavesPixelValidationToDecode(t *testing.T) {
 
 func TestDecodeRejectsInvalidAndTruncatedData(t *testing.T) {
 	for name, data := range map[string][]byte{
-		"empty": nil, "text": []byte("not an image"), "svg": []byte(`<svg width="2" height="1"></svg>`),
+		"empty": nil, "text": []byte("not an image"), "broken-svg": []byte(`<svg width="2" height="1"><rect`),
+		"sizeless-svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="1"/></svg>`),
 	} {
 		t.Run(name, func(t *testing.T) { requireDecodeError(t, data, "") })
 	}

@@ -569,12 +569,12 @@ func (c *Client) makeClientCapabilities(enableSnippets bool) map[string]any {
 		fieldTextDocument: map[string]any{
 			"synchronization": map[string]any{"willSave": true, "didSave": true},
 			"completion":      CompletionClientCapabilities(enableSnippets),
-			"hover":           map[string]any{"contentFormat": []string{"plaintext", markupKindMarkdown}},
+			"hover":           map[string]any{"contentFormat": []string{markupKindMarkdown, "plaintext"}},
 			"codeAction":      codeActionClientCapabilities(),
 			"inlayHint":       InlayHintClientCapabilities(),
 			"semanticTokens":  SemanticTokenClientCapabilities(),
 			"signatureHelp": map[string]any{"contextSupport": true, "signatureInformation": map[string]any{
-				"documentationFormat":    []string{"plaintext", markupKindMarkdown},
+				"documentationFormat":    []string{markupKindMarkdown, "plaintext"},
 				"parameterInformation":   map[string]any{"labelOffsetSupport": true},
 				"activeParameterSupport": true,
 			}},

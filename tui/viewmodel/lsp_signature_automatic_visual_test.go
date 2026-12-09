@@ -84,7 +84,7 @@ type automaticSignatureVisualModel struct {
 	last       insight.Source
 	settings   setting.LSP
 	trust      setting.WorkspaceAnalysis
-	reader     *ui.TextArea
+	reader     *richReader
 }
 
 type automaticSignatureVisualDone struct {
@@ -506,13 +506,13 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 			if !ok {
 				return fmt.Errorf("parameter reader is not a shared WindowFrame")
 			}
-			reader, ok := frame.Body().(*ui.TextReader)
+			reader, ok := frame.Body().(*richReader)
 			if !ok {
 				return fmt.Errorf("parameter reader has no native text body")
 			}
-			area := reader.TextArea()
-			if !strings.Contains(area.Value(), automaticSignatureVisualLabel) ||
-				!strings.Contains(area.Value(), fmt.Sprintf("Active parameter %d of 2: %s", active+1, []string{"first string", "count int"}[active])) {
+			area := reader
+			if !strings.Contains(area.Text(), automaticSignatureVisualLabel) ||
+				!strings.Contains(area.Text(), fmt.Sprintf("Active parameter %d of 2: %s", active+1, []string{"first string", "count int"}[active])) {
 				return fmt.Errorf("actual mounted native TextArea lost literal provider parameter")
 			}
 			for _, marker := range []string{automaticSignatureVisualLabel, "Parameter information",
@@ -539,7 +539,7 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 					return fmt.Errorf("automatic card captured input instead of remaining passive")
 				}
 			} else {
-				if v.focusedPopup() != fw || !strings.Contains(area.Value(), "AUTOMATIC_SIGNATURE_NATIVE_SENTINEL") {
+				if v.focusedPopup() != fw || !strings.Contains(area.Text(), "AUTOMATIC_SIGNATURE_NATIVE_SENTINEL") {
 					return fmt.Errorf("Alt+I did not focus full qualified provider reader")
 				}
 				if phase == 8 {

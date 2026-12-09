@@ -1,5 +1,8 @@
-// Package imagepreview prepares bounded raster images for native and cell-based
-// previews. Call Decode on an owned worker, never on the UI Update goroutine.
+// Package imagepreview is Crude's one image pipeline. It decodes images by
+// their content, never by their name: PNG, JPEG, GIF, WebP, BMP and SVG.
+// Prepare keeps an image for the zoomable viewer; Fit draws one into a grid of
+// terminal cells for text that shows it. Call both on an owned worker, never
+// on the UI Update goroutine.
 package imagepreview
 
 import (
@@ -11,6 +14,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
+	"math"
 	"path/filepath"
 	"strings"
 
@@ -24,13 +28,16 @@ const (
 	MaxInputBytes = 64 << 20
 	// MaxPixels is the maximum decoded area, independent of color depth.
 	MaxPixels = 32 * 1024 * 1024
+	// svgViewerMin and svgViewerMax bound the long side of an SVG drawn for
+	// the viewer, in pixels.
+	svgViewerMin, svgViewerMax = 1024, 4096
 )
 
 var errPNGTooLarge = errors.New("prepared PNG exceeds the native preview limit")
 
-// SupportedPath reports whether path has a supported raster image extension.
-// It does not read the path. SVG remains editable source, not a raster preview.
-func SupportedPath(path string) bool {
+// RasterPath reports whether path names a raster image file, which opens in
+// the image viewer. It does not read the path.
+func RasterPath(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
 		return true
@@ -51,6 +58,12 @@ type Decoded struct {
 // CheckHeader checks the input and dimensions without allocating the decoded
 // raster. The pixel payload is checked by Prepare when it is needed.
 func CheckHeader(ctx context.Context, data []byte) error {
+	if isSVG(data) {
+		if len(data) > maxSVGBytes {
+			return errors.New("the SVG image is larger than 4 MiB")
+		}
+		return ctx.Err()
+	}
 	_, err := imageFormat(ctx, data)
 	return err
 }
@@ -72,8 +85,13 @@ func Decode(ctx context.Context, data []byte, protocol tea.ImageProtocol) (image
 	return decoded.Pixels, decoded.Resource, err
 }
 
-// Prepare decodes the same raster as Decode and accounts for its retained bytes.
+// Prepare decodes the same raster as Decode and accounts for its retained
+// bytes. An SVG is drawn at its own size, enlarged so its long side has at
+// least 1024 pixels and at most 4096, so zooming in stays sharp.
 func Prepare(ctx context.Context, data []byte, protocol tea.ImageProtocol) (Decoded, error) {
+	if isSVG(data) {
+		return prepareSVG(ctx, data, protocol)
+	}
 	format, err := imageFormat(ctx, data)
 	if err != nil {
 		return Decoded{}, err
@@ -106,6 +124,36 @@ func Prepare(ctx context.Context, data []byte, protocol tea.ImageProtocol) (Deco
 		decoded.Bytes += int64(len(pngData))
 	}
 	return decoded, nil
+}
+
+func prepareSVG(ctx context.Context, data []byte, protocol tea.ImageProtocol) (Decoded, error) {
+	if err := ctx.Err(); err != nil {
+		return Decoded{}, err
+	}
+	doc, err := readSVG(data, false, nil, false)
+	if err != nil {
+		return Decoded{}, err
+	}
+	long := math.Max(doc.width, doc.height)
+	scale := math.Max(svgViewerMin, math.Min(long, svgViewerMax)) / long
+	w, h := max(1, int(math.Round(doc.width*scale))), max(1, int(math.Round(doc.height*scale)))
+	if w > MaxPixels/h {
+		return Decoded{}, errors.New("image dimensions exceed the preview limit; open a smaller image")
+	}
+	canvas := image.NewNRGBA(image.Rect(0, 0, w, h))
+	doc.draw(canvas, 0, 0, float64(w), float64(h))
+	if err := ctx.Err(); err != nil {
+		return Decoded{}, err
+	}
+	decoded := Decoded{Pixels: canvas, Bytes: pixelBytes(canvas)}
+	// As for rasters, a pending probe may still confirm Kitty: unless the
+	// terminal draws Sixel, keep the PNG ready.
+	if protocol != tea.ImageSixel {
+		protocol = tea.ImageKitty
+	}
+	resource, encoded := terminalResource(canvas, protocol)
+	decoded.Resource, decoded.Bytes = resource, decoded.Bytes+int64(encoded)
+	return decoded, ctx.Err()
 }
 
 func imageFormat(ctx context.Context, data []byte) (string, error) {

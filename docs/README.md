@@ -107,6 +107,8 @@ documents to read before changing each area.
   status and errors, when to ask the user, and one owner for each message.
 - [Chat activity projection](reference/chat-activity.md) — tool activity,
   reasoning, activity strip, header/footer telemetry and live/hydrated parity.
+- [Rich content](reference/rich-content.md) — links, image sources and formats,
+  the document reader, and terminal graphics.
 - [Main view panes](reference/main-view-panes.md) — tab groups, splits, agent tab
   minimize, Git and local comparisons.
 - [Editor and language servers](reference/editor.md) — editor geometry, motion,
@@ -171,7 +173,6 @@ documents to read before changing each area.
   recovery checks for user-facing copy.
 - [Phone-size presentation](plans/phone-presentation.md) — next work: Crude on a
   phone screen, reached through a tunnel to the user's core.
-
 - [Stable v1](plans/stable-v1.md): the six gates that make v1 a promise
   (weak-machine smoothness, trampoline sandbox, history import, native ACP,
   bidirectional text and plugins), built on the shipped baseline they apply to.
@@ -236,8 +237,6 @@ documents to read before changing each area.
   — instance ownership, row and workspace actions, and server slot order.
 - [Attachment captions and editor navigation disagree](issues/2026-12-09-attachment-caption-navigation.md)
   — live and recalled references, one caption and reuse of open editor tabs.
-- [Lists open a row on the first click](issues/2026-12-09-list-row-activation.md)
-  — select and focus before opening; bind context actions to the hit row.
 
 ## Documentation rules
 

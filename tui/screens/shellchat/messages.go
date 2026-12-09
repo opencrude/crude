@@ -3,6 +3,8 @@ package shellchat
 import (
 	"sort"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/bidi"
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
@@ -273,6 +275,15 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 	// columns; arranging right-to-left text moves them with their characters
 	// and puts a right-to-left paragraph's padding on the left.
 	buf.ApplyLine(lineX, y, chatprojection.ArrangedLine(pl, layout.ContentMax))
+	if picture, pictureRow, px := pl.Picture(); picture != nil {
+		s.images = ctx.Images
+		surface := bg
+		if surface.IsDefault() {
+			surface = tokens.Color(s.surface)
+		}
+		native := s.pictureNative(picture, globalLine-pictureRow, layout.ContentMax-px)
+		picture.PaintRow(buf, lineX+px, y, pictureRow, layout.ContentMax-px, native, surface)
+	}
 	if pl.HeaderRule {
 		// Only the margins are outside PaintLineAt's selection columns. The
 		// label, faint rule, and timestamp inside the content use native spans.
@@ -298,6 +309,61 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 			buf.WriteLogical(x+gx+col, y, " ", cell.NoColor, bg, 0)
 		}
 	}
+}
+
+// pictureNative reports whether the terminal draws a picture whose first row
+// is the global line first: it supports the picture, every row is in view and
+// it fits in room cells. Paint and placements decide it the same way.
+func (s *Screen) pictureNative(picture *ui.Picture, first, room int) bool {
+	top, bottom := s.visibleLines()
+	return picture.Cols <= room && first >= top && first+picture.Rows-1 <= bottom && s.images.Native(picture)
+}
+
+// visibleLines is the first and last global line in view.
+func (s *Screen) visibleLines() (int, int) {
+	scroll := s.list.Scroll()
+	view, content := scroll.Viewport(), scroll.Content()
+	if content <= view {
+		return 0, content - 1
+	}
+	return scroll.Offset(), scroll.Offset() + view - 1
+}
+
+// contentMax is the width of a row's content, as painting lays it out.
+func (s *Screen) contentMax(globalLine int) int {
+	var paneInfo chatprojection.PaneLineInfo
+	if globalLine >= 0 && globalLine < len(s.paintState.paneLineMap) {
+		paneInfo = s.paintState.paneLineMap[globalLine]
+	}
+	compose := s.paintState.compose
+	compose.InnerW = min(compose.InnerW, max(0, s.width-2*compose.PadLR))
+	return buildComposeCtx(compose).row(paneInfo.PaneID != "").ContentMax
+}
+
+// AppendImagePlacements publishes the pictures in view that the terminal
+// draws itself, with the graphics they were painted with.
+func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
+	if s == nil || s.images.Protocol == tea.ImageNone || len(s.rows) == 0 {
+		return out
+	}
+	top, bottom := s.visibleLines()
+	starts := s.paintState.globalStart
+	index := max(0, sort.Search(len(starts), func(i int) bool { return starts[i] > top })-1)
+	for ; index < len(s.rows) && index < len(starts) && starts[index] <= bottom; index++ {
+		lines := s.rows[index].Native
+		first, end := max(0, top-starts[index]), min(len(lines), bottom-starts[index]+1)
+		for local := first; local < end; local++ {
+			global := starts[index] + local
+			picture, row, px := lines[local].Picture()
+			if picture == nil || row != 0 {
+				continue
+			}
+			if s.pictureNative(picture, global, s.contentMax(global)-px) {
+				out = append(out, s.images.Placement(picture))
+			}
+		}
+	}
+	return out
 }
 
 func selectionCols(st messagePaintState, globalLine int) (start, end int) {

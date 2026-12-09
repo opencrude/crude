@@ -670,9 +670,9 @@ type Editor struct {
 	// EditorTextDirectionLTR (every line is a left-to-right paragraph).
 	// Empty means by line. See docs/reference/bidi.md.
 	TextDirection string `json:"text_direction,omitempty"`
-	// MarkdownView is how a Markdown file opens: MarkdownViewPreview (the
-	// default), MarkdownViewSplit or MarkdownViewSource. Each tab can change
-	// it. See docs/reference/editor.md.
+	// MarkdownView is how a Markdown or SVG file opens: MarkdownViewPreview
+	// (the default), MarkdownViewSplit or MarkdownViewSource. Each tab can
+	// change it. See docs/reference/editor.md.
 	MarkdownView string `json:"markdown_view,omitempty"`
 	// FileLanguages is the language that the user chose to highlight one
 	// file, by FileLanguageKey: a code-intelligence catalog language ID, or
@@ -681,7 +681,7 @@ type Editor struct {
 	FileLanguages map[string]string `json:"file_languages,omitempty"`
 }
 
-// Markdown file views.
+// Markdown and SVG file views.
 const (
 	MarkdownViewPreview = "preview"
 	MarkdownViewSplit   = "split"

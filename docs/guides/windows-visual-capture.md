@@ -121,6 +121,14 @@ pwsh scripts/tuishot.ps1 -Cols 120 -Rows 30 .\tmp\mouse `
   'drag:45,12,70,12'
 ```
 
+For the Language Tools row check, use a viewmodel test binary with
+`CRUDE_VISUAL_LANGUAGE_TOOL_ROW=1` and
+`-test.run=^TestLanguageToolRowVisualAcceptance$`. Use F4 to observe the
+unselected second tool, then click that row and use F4 again. Wait one
+second, click the same row, and use F4 to check that its overview opened.
+Choose the click cell from the native grid, not a headless layout. Finish
+with `quit:F9`, and run the desktop and compact captures one at a time.
+
 Pointer movement uses native `SendInput` motion, not only `SetCursorPos`.
 The latter can move the desktop cursor without delivering terminal hover/drag
 events. A standalone Bubble Tea probe verifies press, held motion and release;
