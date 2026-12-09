@@ -184,6 +184,7 @@ var wireTypes = []any{
 	new(p5.DiscardGitHunkResult),
 	new(p5.DiscardGitReviewedRequest),
 	new(p5.DiscardGitReviewedResult),
+	new(p5.DocumentCreateUntitledRequest),
 	new(p5.DocumentEditRequest),
 	new(p5.DocumentOpenRequest),
 	new(p5.DocumentReadRequest),

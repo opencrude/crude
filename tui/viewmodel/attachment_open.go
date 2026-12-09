@@ -111,7 +111,7 @@ func (m *App) openHistoricalAttachment(key string) tea.Cmd {
 			// Import creates a new session reference ID. The saved slot,
 			// not that new ID, identifies this immutable history capture.
 			state.historyWindow = attachmentWindowPrefix + "history/" + key
-			if tab := m.attachmentTab(state.historyWindow, state.group); tab != 0 {
+			if tab := m.openedAttachment(state.historyWindow, state.group); tab != 0 {
 				m.composer.cancelAttachmentOpen()
 				m.focusAttachmentTab(tab, nil)
 				return nil
@@ -336,7 +336,10 @@ func (m *App) applyAttachmentPrepared(msg attachmentPreparedMsg) tea.Cmd {
 	if msg.imported {
 		if state.historyWindow != "" {
 			state.ref = msg.ref
-			return m.prepareAttachmentWindow(state, state.historyWindow)
+			if attachmentWindowImage(msg.ref) {
+				return m.prepareAttachmentWindow(state, state.historyWindow)
+			}
+			return m.openAttachmentCopy(state, state.historyWindow)
 		}
 		return m.openReferenceIn(msg.ref, true, state.destination)
 	}

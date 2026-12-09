@@ -9,12 +9,15 @@ import (
 	"crude/tui/ui"
 )
 
-// MarkdownReaderText lays out Markdown for a plain read-only text reader with
-// the chat's renderer: the same blocks, wrapping, colours and emphasis, joined
-// by one blank line, without row chrome or links. Trailing layout padding is
-// removed so the reader can measure and copy the text. It does CPU work; call
-// it off the UI goroutine.
-func MarkdownReaderText(source string, width int, th *theme.Theme) (string, []ui.TextStyleRun) {
+// MarkdownReaderImage prepares an image that the Markdown names for at most
+// maxCols cells. It returns false to keep the image as text.
+type MarkdownReaderImage func(image rendering.MarkdownImage, maxCols int) (ui.TextImage, bool)
+
+// MarkdownReaderContent lays out Markdown for a read-only text reader. It
+// keeps the chat renderer's styles, without its links and trailing padding.
+// Prepared images take their own rows before the rest of their block, with
+// their description beside them. Run it off the UI goroutine.
+func MarkdownReaderContent(source string, width int, th *theme.Theme, images MarkdownReaderImage) (string, []ui.TextStyleRun, []ui.TextImage) {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
@@ -23,25 +26,64 @@ func MarkdownReaderText(source string, width int, th *theme.Theme) (string, []ui
 	tokens := ui.NewTokenSet(th)
 	var text strings.Builder
 	var runs []ui.TextStyleRun
-	offset := 0
+	var shown []ui.TextImage
+	offset, line := 0, 0
+	newline := func(n int) {
+		text.WriteString(strings.Repeat("\n", n))
+		offset, line = offset+n, line+n
+	}
 	for _, block := range md.ParseBlocks(source, rendering.MarkdownLinks{}).Blocks {
+		var blockImages []ui.TextImage
+		var captions []string
+		if images != nil {
+			// A reader line must fit beside the reader's scrollbar.
+			maxCols := max(1, width-1)
+			block.Document.RemoveImages(func(img rendering.MarkdownImage) bool {
+				if ready, ok := images(img, maxCols); ok && ready.Cols > 0 && ready.Cols <= maxCols && ready.Rows > 0 {
+					blockImages, captions = append(blockImages, ready), append(captions, img.Alt)
+					return true
+				}
+				return false
+			})
+		}
 		lines := MarkdownBlockRows(md, tokens, block.Document)
-		if len(lines) == 0 {
+		if len(lines) == 0 && len(blockImages) == 0 {
 			continue
 		}
 		if text.Len() > 0 {
-			text.WriteString("\n\n")
-			offset += 2
+			newline(2)
 		}
-		for i, line := range lines {
-			if i > 0 {
-				text.WriteByte('\n')
-				offset++
+		started := false
+		for i, img := range blockImages {
+			for row := range img.Rows {
+				if started {
+					newline(1)
+				}
+				started = true
+				if row == 0 {
+					img.Line = line
+				}
+				text.WriteString(strings.Repeat(" ", img.Cols))
+				offset += img.Cols
+				if caption := strings.TrimSpace(captions[i]); row == 0 && caption != "" && width-1-img.Cols > 3 {
+					caption = rendering.TruncateVisual(caption, width-1-img.Cols-2, "…")
+					text.WriteString("  " + caption)
+					n := utf8.RuneCountInString(caption)
+					runs = append(runs, ui.TextStyleRun{Start: offset + 2, End: offset + 2 + n, Style: ui.TextStyle{Role: ui.ColorMuted}})
+					offset += 2 + n
+				}
 			}
-			offset = appendReaderLine(&text, &runs, line, offset)
+			shown = append(shown, img)
+		}
+		for _, row := range lines {
+			if started {
+				newline(1)
+			}
+			started = true
+			offset = appendReaderLine(&text, &runs, row, offset)
 		}
 	}
-	return text.String(), runs
+	return text.String(), runs, shown
 }
 
 // appendReaderLine writes one painted row and returns the next rune offset.

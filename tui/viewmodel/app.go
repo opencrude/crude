@@ -113,6 +113,7 @@ type App struct {
 	ask askFeature
 	// images holds inline image placements and their residency.
 	images imagesFeature
+	menus  contextMenuFeature
 	// control holds the shell's self-control revision and diagnostic reads.
 	control controlFeature
 	// issues holds the open operation issue and the queued ones.
@@ -1071,12 +1072,7 @@ func (m *App) registerOverlayHandlers() {
 		m.beginReveal(fw, string(id))
 	})
 
-	oh.RegisterContentHandler(ui.OverlayContextMenu, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
-		return m.clickContextMenu(localX, localY)
-	})
-	oh.RegisterHoverHandler(ui.OverlayContextMenu, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, button tea.MouseButton) {
-		m.hoverContextMenu(localX, localY)
-	})
+	m.registerContextMenuHandlers(oh)
 
 	oh.RegisterContentHandler(ui.OverlayFindReplace, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
 		return m.clickFindReplace(localX, localY, msg)

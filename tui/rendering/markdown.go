@@ -143,3 +143,48 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 
 	return newMarkdownRenderer(ansi.Options{WordWrap: max(1, width), Styles: style, BalanceTableColumns: true})
 }
+
+// MarkdownImage is an image that a Markdown document names.
+type MarkdownImage struct {
+	Alt, Destination string
+}
+
+// RemoveImages removes the images that drop selects, so the document renders
+// without them. It changes this parsed document only, never its source.
+func (d MarkdownDocument) RemoveImages(drop func(MarkdownImage) bool) {
+	var remove []*ast.Image
+	d.walkImages(func(n *ast.Image) {
+		if drop(d.markdownImage(n)) {
+			remove = append(remove, n)
+		}
+	})
+	for _, n := range remove {
+		if parent := n.Parent(); parent != nil {
+			parent.RemoveChild(parent, n)
+		}
+	}
+}
+
+func (d MarkdownDocument) walkImages(visit func(*ast.Image)) {
+	if d.node == nil {
+		return
+	}
+	_ = ast.Walk(d.node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if image, ok := n.(*ast.Image); ok && entering {
+			visit(image)
+			return ast.WalkSkipChildren, nil
+		}
+		return ast.WalkContinue, nil
+	})
+}
+
+func (d MarkdownDocument) markdownImage(n *ast.Image) MarkdownImage {
+	var alt bytes.Buffer
+	_ = ast.Walk(n, func(child ast.Node, entering bool) (ast.WalkStatus, error) {
+		if t, ok := child.(*ast.Text); ok && entering {
+			alt.Write(t.Segment.Value(d.source))
+		}
+		return ast.WalkContinue, nil
+	})
+	return MarkdownImage{Alt: alt.String(), Destination: string(n.Destination)}
+}

@@ -71,3 +71,7 @@ is not the graph used to calibrate those outputs. An isolated copy of the root
 `go.mod`/`go.sum`, supplied through `go test -mod=mod -modfile=...`, lets the tests
 load their golden helper without changing product dependencies or fixtures.
 Native Windows validation uses this product graph; no goldens are regenerated.
+
+An image embedded as a `data:` URI renders as its description only, without
+the payload or a hyperlink to it. Crude shows such images natively where the
+reader supports them.

@@ -411,6 +411,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"file.attach",
 		"file.close",
 		"file.encoding",
+		"file.language",
 		"file.new",
 		"file.newBuffer",
 		"file.revealInTree",
@@ -559,4 +560,99 @@ func (m *commandPaletteModel) setFilter(s string) {
 		m.filterEd = ui.NewTextEdit()
 	}
 	m.filterEd.SetValue(s)
+}
+
+// Every palette command has one recognizable icon in both icon sets: one
+// printable ASCII character without a Nerd Font, one Nerd Font glyph with
+// it. The palette never mixes the sets and never leaves an icon slot blank.
+func TestPaletteIconsUseOneCompleteSetPerFontMode(t *testing.T) {
+	entries := paletteEntriesFromRegistry(ui.DefaultRegistry())
+	for _, nerd := range []bool{false, true} {
+		m := newCommandPaletteModel(testTheme(), nil, ui.DefaultRegistry())
+		m.showIn(nerd, nil)
+		if len(m.items) != len(entries) {
+			t.Fatalf("nerd=%t: showing all commands kept %d of %d", nerd, len(m.items), len(entries))
+		}
+		seen := map[string]string{}
+		for _, e := range m.items {
+			runes := []rune(e.Icon)
+			if len(runes) != 1 {
+				t.Fatalf("nerd=%t: %q has icon %q, want one character", nerd, e.ID, e.Icon)
+			}
+			r := runes[0]
+			if nerd && (r < 0xe000 || r > 0xf8ff) {
+				t.Errorf("%q uses %U, not a Nerd Font glyph", e.ID, r)
+			}
+			if !nerd && (r < 0x21 || r > 0x7e) {
+				t.Errorf("%q uses %U without a Nerd Font, not printable ASCII", e.ID, r)
+			}
+			if other, ok := seen[e.Icon]; ok {
+				t.Errorf("nerd=%t: %q and %q share icon %q", nerd, other, e.ID, e.Icon)
+			}
+			seen[e.Icon] = e.ID
+		}
+	}
+}
+
+// Commands keep a deliberate order within each group: the two ways to make
+// a file stay distinct, and the unnamed buffer comes first.
+func TestPaletteKeepsDeliberateOrderAndDistinctFileCommands(t *testing.T) {
+	entries := paletteEntriesFromRegistry(ui.DefaultRegistry())
+	index := map[string]int{}
+	labels := map[string]string{}
+	for i, e := range entries {
+		index[e.ID], labels[e.ID] = i, e.Label
+		if !slices.Contains(paletteOrder, e.ID) {
+			t.Errorf("%q has no place in paletteOrder", e.ID)
+		}
+	}
+	if labels["file.newBuffer"] != "New File" || labels["file.new"] == "New File" || labels["file.new"] == "" {
+		t.Fatalf("file commands are %q and %q", labels["file.newBuffer"], labels["file.new"])
+	}
+	for _, pair := range [][2]string{{"search.file.open", "file.newBuffer"}, {"file.newBuffer", "file.new"}, {"agent.newSession", "plan.review"}, {"settings.open", "app.quit"}} {
+		if index[pair[0]] > index[pair[1]] {
+			t.Errorf("%q comes after %q", pair[0], pair[1])
+		}
+	}
+}
+
+// The palette lists only commands that can act: without an editor there is
+// nothing to change the language or encoding of, and without a proposed plan
+// there is nothing to review. Opening a file brings its commands back.
+func TestPaletteHidesCommandsThatCannotAct(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
+	app.width, app.height = 120, 40
+	shown := func() map[string]bool {
+		t.Helper()
+		app.overlayHost.Close(ui.OverlayCommandPalette)
+		app.toggleCommandPalette()
+		if app.commandPaletteModel == nil {
+			t.Fatal("the palette did not open")
+		}
+		out := map[string]bool{}
+		for _, e := range app.commandPaletteModel.items {
+			if e.Icon == "" {
+				t.Fatalf("%q has no icon", e.ID)
+			}
+			out[e.ID] = true
+		}
+		return out
+	}
+	ids := shown()
+	for _, id := range []string{"plan.review", "plan.send", "plan.implement", "plan.evidence", "file.language", "file.encoding",
+		"markdown.preview", "lsp.inlayShow", "lsp.inlayHide", "update.restart"} {
+		if ids[id] {
+			t.Errorf("the palette offers %q, which cannot act here", id)
+		}
+	}
+	for _, id := range []string{"agent.newSession", "file.newBuffer", "search.file.open", "settings.open", "app.quit"} {
+		if !ids[id] {
+			t.Errorf("the palette lost %q", id)
+		}
+	}
+	openEditorTabs(t, app, "notes.txt")
+	if ids := shown(); !ids["file.language"] || !ids["file.close"] {
+		t.Fatal("an open file did not bring back its commands")
+	}
 }

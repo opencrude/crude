@@ -1229,8 +1229,12 @@ composer clicks, Space/Enter and prompt-history attachments (Settings → Genera
 → Attachments), except that code references go to the source in Crude. **System
 app** opens the OS-associated viewer or editor; **File manager** reveals the
 attachment; **Crude** opens a named file in its document tab and opens a capture
-in a normal floating editor or image pane. A captured text window is read-only;
-an editable paste in the draft uses a regular editable tab. The composer menu
+in a normal floating editor or image pane. Captured text without a source
+location opens as an editable unnamed copy, named after its caption so the name
+selects its language. Edits never change the attachment; Save asks where to
+store the copy, and closing an unchanged copy discards it. Opening the
+attachment again focuses the same copy. An editable paste in the draft uses a
+regular editable tab. The composer menu
 names the native destination and offers **Open with default app** and **Show in
 file manager** independent of the preference.
 

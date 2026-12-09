@@ -27,8 +27,16 @@ func (m *App) retargetLiveEditor(ed *editor.Editor) error {
 			return err
 		}
 	}
+	// A choice made before the first save belongs to the new file.
+	pathless := ""
+	if ed.FilePath() == "" {
+		pathless = ed.LanguageChoice()
+	}
 	if err := ed.RetargetDocumentPath(next); err != nil {
 		return err
+	}
+	if pathless != "" && ed.LanguageChoice() == "" {
+		m.setFileLanguage(ed, pathless)
 	}
 	delete(m.EditorState.Tabs, old)
 	tab.Path = next

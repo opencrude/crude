@@ -120,8 +120,12 @@ func (s *Screen) SelectedText() string { return s.input.area.SelectedText() }
 // SelectionRange returns flat rune [start, end) of the selection.
 func (s *Screen) SelectionRange() (int, int) { return s.input.area.SelectionRange() }
 
+// SetFocusHandler binds the host's component focus operation.
 func (s *Screen) SetFocusHandler(fn func(ui.ComponentID)) { s.focus = fn }
-func (s *Screen) FocusInput()                             { s.focusID(s.input.ID()) }
+
+// FocusInput gives the reader's text area keyboard focus.
+func (s *Screen) FocusInput() { s.focusID(s.input.ID()) }
+
 func (s *Screen) focusID(id ui.ComponentID) {
 	if s.focus != nil {
 		s.focus(id)

@@ -1926,8 +1926,8 @@ func (z *Edit) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Editor) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 16
-	o = append(o, 0xdc, 0x0, 0x10)
+	// array header, size 17
+	o = append(o, 0xdc, 0x0, 0x11)
 	o = msgp.AppendString(o, z.IndentStyle)
 	o = msgp.AppendInt(o, z.IndentSize)
 	o = msgp.AppendInt(o, z.TabSize)
@@ -1948,6 +1948,15 @@ func (z *Editor) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendString(o, z.TextDirection)
 	o = msgp.AppendString(o, z.MarkdownView)
+	if z.FileLanguages == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendMapHeader(o, uint32(len(z.FileLanguages)))
+		for za0001, za0002 := range z.FileLanguages {
+			o = msgp.AppendString(o, za0001)
+			o = msgp.AppendString(o, za0002)
+		}
+	}
 	return
 }
 
@@ -1963,8 +1972,8 @@ func (z *Editor) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 16 {
-		err = msgp.ArrayError{Wanted: 16, Got: zb0001}
+	if zb0001 != 17 {
+		err = msgp.ArrayError{Wanted: 17, Got: zb0001}
 		return
 	}
 	z.IndentStyle, bts, err = msgp.ReadStringBytes(bts)
@@ -2051,13 +2060,57 @@ func (z *Editor) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "MarkdownView")
 		return
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.FileLanguages = nil
+	} else {
+		var zb0003 uint32
+		zb0003, bts, err = msgp.ReadMapHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "FileLanguages")
+			return
+		}
+		if uint64(zb0003)*2 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.FileLanguages == nil {
+			z.FileLanguages = make(map[string]string, zb0003)
+		} else if len(z.FileLanguages) > 0 {
+			clear(z.FileLanguages)
+		}
+		var field []byte
+		_ = field
+		for zb0003 > 0 {
+			var za0002 string
+			zb0003--
+			var za0001 string
+			za0001, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "FileLanguages")
+				return
+			}
+			za0002, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "FileLanguages", za0001)
+				return
+			}
+			z.FileLanguages[za0001] = za0002
+		}
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Editor) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.IndentStyle) + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.IntSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.SyntaxTheme) + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(string(z.AutoSave)) + msgp.IntSize + msgp.StringPrefixSize + len(z.RenderWhitespace) + msgp.BoolSize + z.NewFileEncoding.Msgsize() + msgp.StringPrefixSize + len(z.TextDirection) + msgp.StringPrefixSize + len(z.MarkdownView)
+	s = 3 + msgp.StringPrefixSize + len(z.IndentStyle) + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.IntSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.SyntaxTheme) + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(string(z.AutoSave)) + msgp.IntSize + msgp.StringPrefixSize + len(z.RenderWhitespace) + msgp.BoolSize + z.NewFileEncoding.Msgsize() + msgp.StringPrefixSize + len(z.TextDirection) + msgp.StringPrefixSize + len(z.MarkdownView) + msgp.MapHeaderSize
+	if z.FileLanguages != nil {
+		for za0001, za0002 := range z.FileLanguages {
+			_ = za0002
+			s += msgp.StringPrefixSize + len(za0001) + msgp.StringPrefixSize + len(za0002)
+		}
+	}
 	return
 }
 

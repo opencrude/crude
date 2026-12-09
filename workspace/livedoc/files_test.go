@@ -52,7 +52,7 @@ func TestDocumentDeleteSavedFolderIgnoresMissingCheckpoints(t *testing.T) {
 			if err := s.CloseView(owner, old.ID); err != nil {
 				t.Fatal(err)
 			}
-			draft, err := s.CreateUntitled(owner, "")
+			draft, err := s.CreateUntitled(owner, "", "", "")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -106,7 +106,7 @@ func TestConnectedTreeDeleteSavedClaudeFolder(t *testing.T) {
 	app := newRemoteJourneyShell(t, runtime, root).app
 	docs := app.ws.(shellport.LiveDocuments)
 	// Match New File -> type -> Save File -> close, not just os.WriteFile.
-	draft, err := app.ws.(shellport.UntitledDocuments).CreateUntitledDocument(t.Context())
+	draft, err := app.ws.(shellport.UntitledDocuments).CreateUntitledDocument(t.Context(), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
