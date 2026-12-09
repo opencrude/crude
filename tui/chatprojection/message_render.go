@@ -108,21 +108,21 @@ type renderContext struct {
 // renderMarkdown renders a message body. A body that names images renders
 // block by block with their pictures (MarkdownRows); any other body uses the
 // paragraph reflow cache.
-func (ctx renderContext) renderMarkdown(source, id string) ([]PaintLine, bool) {
-	if ctx.mdRenderer == nil || !strings.Contains(source, "![") || plainMarkdown(source) {
-		return ctx.markdownReflow.render(source, id, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
+func (c renderContext) renderMarkdown(source, id string) ([]PaintLine, bool) {
+	if c.mdRenderer == nil || !strings.Contains(source, "![") || plainMarkdown(source) {
+		return c.markdownReflow.render(source, id, c.mdRenderer, c.contentWidth, c.tokens)
 	}
-	watch := &PictureWatch{Source: ctx.pictures}
+	watch := &PictureWatch{Source: c.pictures}
 	var rows []PaintLine
 	ok := true
-	if ctx.pictures != nil {
-		rows = MarkdownRows(ctx.mdRenderer, ctx.tokens, presentPlan(source, true), rendering.MarkdownLinks{}, watch, ctx.contentWidth)
+	if c.pictures != nil {
+		rows = MarkdownRows(c.mdRenderer, c.tokens, presentPlan(source, true), rendering.MarkdownLinks{}, watch, c.contentWidth)
 	} else {
-		rows, ok = ctx.markdownReflow.render(source, id, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
+		rows, ok = c.markdownReflow.render(source, id, c.mdRenderer, c.contentWidth, c.tokens)
 	}
-	if ctx.notePictures != nil && id != "" {
+	if c.notePictures != nil && id != "" {
 		// Recorded without pictures too, so a source set later shows them.
-		ctx.notePictures(id, watch.Pending)
+		c.notePictures(id, watch.Pending)
 	}
 	return rows, ok
 }
