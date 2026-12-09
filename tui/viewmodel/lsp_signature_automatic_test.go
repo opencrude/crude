@@ -236,7 +236,7 @@ func TestAutomaticSignatureCanBeReadAfterAnExplicitClick(t *testing.T) {
 		t.Fatal("automatic hint did not open passively")
 	}
 	frame := window.Content.(*ui.WindowFrameWidget)
-	area := frame.Body().(*ui.TextReader).TextArea()
+	area := frame.Body().(*richReader)
 	body, ok := frame.Host().ScreenRect(area.ID())
 	if !ok {
 		t.Fatal("parameter reader is not mounted")
@@ -251,7 +251,7 @@ func TestAutomaticSignatureCanBeReadAfterAnExplicitClick(t *testing.T) {
 		runAppCommand(t, app, cmd)
 	}
 	if app.overlayHost.Window(signatureHelpID) != window || app.focusedPopup() != window ||
-		area.SelectedText() != area.Value() || ed.HasSelection() {
+		area.SelectedText() != area.Text() || ed.HasSelection() {
 		t.Fatal("explicit reading closed the hint or selected editor source instead")
 	}
 	rect, _ := app.screenRectOf(app.editor.screen.ID())

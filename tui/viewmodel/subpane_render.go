@@ -56,6 +56,8 @@ type subPaneProjectionRegistry struct {
 	embedded    bool
 	username    string
 	projectRoot string
+	// pictures prepares the images that messages name (see pictures.go).
+	pictures chatprojection.PictureSource
 }
 
 func newSubPaneProjectionRegistry(th *theme.Theme) *subPaneProjectionRegistry {
@@ -78,6 +80,7 @@ func (reg *subPaneProjectionRegistry) ForOwner(owner string) *subPaneProjectionR
 	child.embedded = true
 	child.username = reg.username
 	child.projectRoot = reg.projectRoot
+	child.pictures = reg.pictures
 	reg.owners[owner] = child
 	return child
 }
@@ -124,6 +127,7 @@ func (reg *subPaneProjectionRegistry) Get(paneID string, paneType subpane.PaneTy
 	}
 	p.renderer.SetUsername(reg.username)
 	p.renderer.SetProjectRoot(reg.projectRoot)
+	p.renderer.SetPictures(reg.pictures)
 	p.scroll.SetAutoScroll(true)
 	p.renderer.BindPaneScroll(p.scroll)
 	reg.projections[paneID] = p
@@ -184,6 +188,35 @@ func (reg *subPaneProjectionRegistry) SetProjectRoot(root string) {
 	for _, p := range reg.projections {
 		p.renderer.SetProjectRoot(root)
 	}
+}
+
+// SetPictures gives every retained renderer, including embedded panes, the
+// source of the pictures that messages name.
+func (reg *subPaneProjectionRegistry) SetPictures(pictures chatprojection.PictureSource) {
+	reg.pictures = pictures
+	for _, child := range reg.owners {
+		child.SetPictures(pictures)
+	}
+	for _, p := range reg.projections {
+		if p != nil && p.renderer != nil {
+			p.renderer.SetPictures(pictures)
+		}
+	}
+}
+
+// PicturesReady renders again the messages whose pictures were being
+// prepared. It reports whether any message changed.
+func (reg *subPaneProjectionRegistry) PicturesReady() bool {
+	changed := false
+	for _, child := range reg.owners {
+		changed = child.PicturesReady() || changed
+	}
+	for _, p := range reg.projections {
+		if p != nil && p.renderer != nil {
+			changed = p.renderer.PicturesReady() || changed
+		}
+	}
+	return changed
 }
 
 func (reg *subPaneProjectionRegistry) InvalidateWidthProfile() {

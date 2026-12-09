@@ -109,8 +109,8 @@ func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) 
 			resumed.SetChatAreaBounds(0, 30)
 			resumed.SyncMessages(ChatMessagesFromViews(views), 1, 0)
 			got := resumed.ExportMessageRowsSnapshot(width).Rows
-			if len(got[0].Lines) != 2 || got[0].Native[1].TextTide {
-				t.Fatal("resumed summary expanded or animated without an active turn")
+			if len(got) != 1 || len(got[0].Lines) != 2 || len(got[0].Native) != 2 {
+				t.Fatal("resumed summary did not keep its folded transcript rows")
 			}
 		}
 	}

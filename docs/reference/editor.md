@@ -321,23 +321,22 @@ selection, history, the savepoint or dirty state.
 **Indent with** and **Indent size** supply inherited policy. Detect and zero
 select source detection; project/file choices still take priority.
 
-### Markdown files
+### Markdown and SVG files
 
 A Markdown file (marked `markdown_preview` in the language catalog, such as
-`.md` or `.markdown`) opens in an ordinary
-editor tab with the same compact icon toolbar as image files: **Preview**,
+`.md` or `.markdown`) or an `.svg` file opens in an ordinary editor tab with the same compact icon toolbar as image files: **Preview**,
 **Side by side** and **Source**. The active mode stays highlighted when the pointer
 leaves. Hover over an icon for its name. The
-**Markdown files** setting (`editor.markdown_view`) chooses how a tab opens;
+**Markdown and SVG files** setting (`editor.markdown_view`) chooses how a tab opens;
 Preview is the default. The toolbar, Alt+V (next view) and the palette's Markdown
 Preview, Markdown Side by Side and Markdown Source commands change one tab.
 
-- Text that is still being written stays on screen. A Markdown file that does
-  not exist yet (`crude new.md`) and a tab that just became Markdown (its first
+- Text that is still being written stays on screen. A previewable file that does
+  not exist yet (`crude new.md`) and a tab that just gained a preview (its first
   Save, or a rename from another type) open Side by side when the setting is
-  Preview, because the preview alone ignores typing. A rename between two
-  Markdown names keeps the tab's view; a rename to another type closes the
-  Markdown views and the editor takes the whole tab.
+  Preview, because the preview alone ignores typing. A rename within the same
+  format keeps the view. A rename to another format rebuilds the preview or
+  lets the editor take the whole tab.
 
 - The editor stays the only owner of the text, save, undo, recovery and
   language features. The preview renders the editor's buffer, unsaved edits
@@ -367,6 +366,9 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   editor keeps the keys; the preview follows the pointer and the wheel.
 - Relative links and images resolve from the file's folder and open in Crude;
   `#heading` links open the heading's line. Web links ask before they open.
+- SVG Preview fits the drawing to the pane. If drawing fails, the preview
+  reports the error and keeps the last drawing at the same size, if available.
+  See [rich content](./rich-content.md) for image sources and formats.
 - Side by side splits left and right when the pane has 61 columns, otherwise
   top and bottom; the divider drags. A divider or window drag keeps the
   rendered width until it ends, then the document rewraps once.

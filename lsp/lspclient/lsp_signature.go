@@ -141,11 +141,11 @@ func parseSignatureHelp(raw json.RawMessage) (insight.LSPSignatureHelp, error) {
 		if signature.Label == "" || len(signature.Parameters) > maxSignatureParameters {
 			return insight.LSPSignatureHelp{}, errSignatureResult
 		}
-		doc, err := signatureDocumentation(signature.Documentation)
+		doc, markdown, err := signatureDocumentation(signature.Documentation)
 		if err != nil {
 			return insight.LSPSignatureHelp{}, err
 		}
-		item := insight.LSPSignature{Label: signature.Label, Documentation: doc, ActiveParameter: -1}
+		item := insight.LSPSignature{Label: signature.Label, Documentation: doc, DocumentationMarkdown: markdown, ActiveParameter: -1}
 		active := activeParameter
 		if len(signature.ActiveParameter) > 0 {
 			active, err = signatureIndex(signature.ActiveParameter)
@@ -164,11 +164,11 @@ func parseSignatureHelp(raw json.RawMessage) (insight.LSPSignatureHelp, error) {
 			if err != nil {
 				return insight.LSPSignatureHelp{}, err
 			}
-			doc, err := signatureDocumentation(parameter.Documentation)
+			doc, markdown, err := signatureDocumentation(parameter.Documentation)
 			if err != nil {
 				return insight.LSPSignatureHelp{}, err
 			}
-			item.Parameters = append(item.Parameters, insight.LSPSignatureParameter{Label: label, Documentation: doc})
+			item.Parameters = append(item.Parameters, insight.LSPSignatureParameter{Label: label, Documentation: doc, DocumentationMarkdown: markdown})
 		}
 		out.Signatures = append(out.Signatures, item)
 	}
@@ -206,23 +206,22 @@ func signatureParameterLabel(signature string, raw json.RawMessage) (string, err
 	return signature[start:end], nil
 }
 
-func signatureDocumentation(raw json.RawMessage) (string, error) {
+// signatureDocumentation keeps the server's text and whether it is Markdown;
+// the reader that shows it renders Markdown as every other document.
+func signatureDocumentation(raw json.RawMessage) (string, bool, error) {
 	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return "", nil
+		return "", false, nil
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		return text, nil
+		return text, false, nil
 	}
 	var markup struct {
 		Kind  string `json:"kind"`
 		Value string `json:"value"`
 	}
 	if json.Unmarshal(raw, &markup) != nil || markup.Kind != "plaintext" && markup.Kind != "markdown" {
-		return "", errSignatureResult
+		return "", false, errSignatureResult
 	}
-	if markup.Kind == "markdown" {
-		markup.Value = stripMarkdown(strings.ReplaceAll(markup.Value, "**", ""))
-	}
-	return markup.Value, nil
+	return markup.Value, markup.Kind == "markdown", nil
 }

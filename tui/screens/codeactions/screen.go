@@ -58,9 +58,11 @@ func New(th *theme.Theme) *Screen {
 	s.list = ui.NewList(ListID, ts)
 	s.list.SetDefaultRowBackground(ui.ColorPopupBg)
 	s.list.SetActivateAction(ActionPrepare)
+	s.list.SetActivateOnClick(true)
 	s.scrollbar = ui.NewScrollbarControl("code-actions/scrollbar", s.list.Scroll(), ts)
 	s.text = &actionText{TextArea: ui.NewTextArea(TextID, ts, true), owner: s}
 	s.text.SetReadOnly(true)
+	s.text.SetLinks(true)
 	s.actions = ui.NewActionBar(ActionsID, ts)
 	s.actions.SetShowRule(true)
 	s.actions.SetSurfaceBackground(ui.ColorPopupBg)

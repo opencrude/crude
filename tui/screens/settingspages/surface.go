@@ -139,6 +139,7 @@ func NewSurface(th *theme.Theme, model *Model) *WorkspaceSettingsSurface {
 	s.search.field.SetPromptColor(tokens.Color(ui.ColorAccent))
 	s.categories = &settingsCategoryList{Base: ui.NewBase(WorkspaceSettingsListID), list: ui.NewList(WorkspaceSettingsListID, tokens), owner: s}
 	s.categories.list.SetActivateAction("settings.category.open")
+	s.categories.list.SetActivateOnClick(true)
 	s.categories.list.SetSelectionMarker(false)
 	s.categories.list.SetRowPainter(s.paintRailRow)
 	s.accounts = &settingsAccountTable{Base: ui.NewBase(WorkspaceSettingsAccountsID), table: ui.NewTable(WorkspaceSettingsAccountsID, tokens), owner: s, tokens: tokens}
@@ -2345,9 +2346,6 @@ func (s *settingsAccountTable) Handle(ctx ui.EventContext, evt ui.Event) ui.Even
 		s.owner.model.selectAccount(row.ID)
 		s.owner.syncAccountControls()
 		result.Invalidate |= ui.InvalidatePaint
-		if evt.Kind == ui.EventMouseClick {
-			result.Action = nil
-		}
 	}
 	if evt.IsKey() {
 		switch evt.Key.Code {

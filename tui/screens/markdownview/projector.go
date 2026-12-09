@@ -1,12 +1,16 @@
 package markdownview
 
 import (
+	"fmt"
 	"hash/fnv"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -17,17 +21,50 @@ import (
 	"crude/tui/ui"
 )
 
-// Request is one source revision to render at one width.
+// Kind is the language of the document a tab renders.
+type Kind uint8
+
+const (
+	// Markdown renders the document's blocks with their pictures.
+	Markdown Kind = iota
+	// SVG draws the whole document as one picture.
+	SVG
+)
+
+// Pictures draws the images of a rendered document. It runs on the
+// projector's worker, so it may read files and decode images before it
+// returns; it never reports a picture as pending.
+type Pictures interface {
+	chatprojection.PictureSource
+	// Draw draws a whole SVG document for at most maxCols × maxRows cells.
+	Draw(source []byte, maxCols, maxRows int) (Drawing, error)
+}
+
+// Drawing is an SVG document drawn for the preview.
+type Drawing struct {
+	Picture *ui.Picture
+	// Width and Height are the image's own size in pixels.
+	Width, Height int
+	// Missing names the parts of the image that the preview does not show.
+	Missing []string
+}
+
+// Request is one source revision to render at one size. Height matters only
+// to an SVG drawing, which fits the preview.
 type Request struct {
 	Text     string
 	Revision uint64
 	Width    int
+	Height   int
 	Theme    *theme.Theme
 	Links    rendering.MarkdownLinks
+	Kind     Kind
+	Pictures Pictures
 }
 
 func (r Request) same(o Request) bool {
-	return r.Revision == o.Revision && r.Width == o.Width && r.Theme == o.Theme && r.Links == o.Links
+	return r.Revision == o.Revision && r.Width == o.Width && r.Theme == o.Theme && r.Links == o.Links &&
+		r.Kind == o.Kind && r.Pictures == o.Pictures && (r.Kind != SVG || r.Height == o.Height)
 }
 
 // RenderedMsg delivers a finished Document to the Screen that requested it.
@@ -52,10 +89,20 @@ type Projector struct {
 	closed  atomic.Bool
 
 	// Owned by the single running render.
-	cache      map[string]renderedBlock
-	cacheWidth int
-	cacheTheme *theme.Theme
-	version    uint64
+	cache         map[string]renderedBlock
+	cacheWidth    int
+	cacheTheme    *theme.Theme
+	cachePictures Pictures
+	version       uint64
+	// last is the last SVG drawing without an error, kept while the source
+	// has one.
+	last lastDrawing
+}
+
+type lastDrawing struct {
+	Drawing
+	width, height int
+	pictures      Pictures
 }
 
 type renderedBlock struct {
@@ -125,8 +172,11 @@ func (p *Projector) render(r Request) *Document {
 	start := time.Now()
 	defer markdownPreviewTime.Since(start)
 	width := max(1, r.Width)
-	if p.cache == nil || width != p.cacheWidth || r.Theme != p.cacheTheme {
-		p.cache, p.cacheWidth, p.cacheTheme = make(map[string]renderedBlock), width, r.Theme
+	if r.Kind == SVG {
+		return p.renderDrawing(r, width)
+	}
+	if p.cache == nil || width != p.cacheWidth || r.Theme != p.cacheTheme || r.Pictures != p.cachePictures {
+		p.cache, p.cacheWidth, p.cacheTheme, p.cachePictures = make(map[string]renderedBlock), width, r.Theme, r.Pictures
 	}
 	parsed := rendering.MakeMdRenderer(width, r.Theme).ParseBlocks(r.Text, r.Links)
 	blocks := make([]renderedBlock, len(parsed.Blocks))
@@ -154,7 +204,7 @@ func (p *Projector) render(r Request) *Document {
 						return
 					}
 					i := missing[k]
-					blocks[i] = renderBlock(md, tokens, parsed.Blocks[i].Document)
+					blocks[i] = renderBlock(md, tokens, parsed.Blocks[i].Document, r.Pictures, width)
 				}
 			})
 		}
@@ -176,13 +226,84 @@ func (p *Projector) render(r Request) *Document {
 	return assemble(parsed, blocks, r.Revision, width)
 }
 
-func renderBlock(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc rendering.MarkdownDocument) renderedBlock {
-	lines := chatprojection.MarkdownBlockRows(md, tokens, doc)
+func renderBlock(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc rendering.MarkdownDocument, pictures Pictures, width int) renderedBlock {
+	var source chatprojection.PictureSource
+	if pictures != nil {
+		source = pictures
+	}
+	lines := chatprojection.MarkdownBlockContent(md, tokens, doc, source, width)
 	plain := make([]string, len(lines))
 	for i, line := range lines {
 		plain[i] = line.PlainText()
 	}
 	return renderedBlock{lines: lines, plain: plain}
+}
+
+// renderDrawing draws an SVG document as one picture that fits the preview,
+// centered, under a line that states its size. While the source has an error
+// the line states it, above the last drawing that worked.
+func (p *Projector) renderDrawing(r Request, width int) *Document {
+	var status []chatprojection.PaintLine
+	var picture *ui.Picture
+	if r.Pictures == nil {
+		status = statusRows("Drawing the image…", width, ui.ColorMuted)
+	} else {
+		drawn, err := r.Pictures.Draw([]byte(r.Text), width, max(1, r.Height-2))
+		last := p.last
+		switch {
+		case err != nil && last.Picture != nil && last.width == width && last.height == r.Height && last.pictures == r.Pictures:
+			status = statusRows("Showing the last drawing. "+sentence(err.Error())+" Fix the source to update it.", width, ui.ColorWarning)
+			picture = last.Picture
+		case err != nil:
+			status = statusRows(sentence(err.Error())+" Fix the source to see the drawing.", width, ui.ColorWarning)
+		default:
+			p.last = lastDrawing{Drawing: drawn, width: width, height: r.Height, pictures: r.Pictures}
+			picture = drawn.Picture
+			size := fmt.Sprintf("%d × %d pixels", drawn.Width, drawn.Height)
+			if len(drawn.Missing) > 0 {
+				status = statusRows(size+". This preview does not show "+strings.Join(drawn.Missing, ", ")+".", width, ui.ColorWarning)
+			} else {
+				status = statusRows(size+", drawn to fit the preview.", width, ui.ColorMuted)
+			}
+		}
+	}
+	lines := append([]chatprojection.PaintLine(nil), status...)
+	if picture != nil {
+		lines = append(lines, chatprojection.MarkdownBlockSeparator(width))
+		lines = append(lines, chatprojection.PictureRows(picture, "", nil, (width-picture.Cols)/2, width)...)
+	}
+	plain := make([]string, len(lines))
+	for i, line := range lines {
+		plain[i] = line.PlainText()
+	}
+	p.version++
+	return &Document{Rows: []chatprojection.MessageRow{{ID: "drawing", ToggleLine: -1, Version: p.version, Lines: plain, Native: lines}},
+		Blocks: []Block{{Line: 0, Row: 0}}, Lines: strings.Count(r.Text, "\n") + 1, Height: len(lines), Revision: r.Revision, Width: width}
+}
+
+// statusRows is one line about the drawing, in role.
+func statusRows(text string, width int, role ui.SemanticColor) []chatprojection.PaintLine {
+	rows := chatprojection.TextRows(text, width, nil)
+	for i := range rows {
+		for j := range rows[i].Spans {
+			rows[i].Spans[j].Role = role
+		}
+	}
+	return rows
+}
+
+// sentence starts text with a capital letter and ends it with a period.
+func sentence(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return text
+	}
+	r, size := utf8.DecodeRuneInString(text)
+	text = string(unicode.ToUpper(r)) + text[size:]
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return text
 }
 
 func assemble(parsed rendering.MarkdownBlocks, blocks []renderedBlock, revision uint64, width int) *Document {

@@ -1015,6 +1015,7 @@ func (m *App) stopAsyncIO() {
 	state.detachedCommands.Wait()
 	state.clientIOWG.Wait()
 	m.images.stopResidency()
+	m.stopPictures()
 	m.panes.closeMarkdownViews()
 	for _, cache := range caches {
 		_ = os.RemoveAll(cache)

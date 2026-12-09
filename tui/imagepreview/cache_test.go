@@ -1,0 +1,82 @@
+package imagepreview
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestCachePreparesEachKeyOnceAndRemembersFailures(t *testing.T) {
+	cache := NewCache[int](1<<20, func(int) int64 { return 1 })
+	defer cache.Close()
+	var calls atomic.Int32
+	release := make(chan struct{})
+	prepare := func(context.Context) (int, error) {
+		calls.Add(1)
+		<-release
+		return 7, nil
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if v, err := cache.Load(context.Background(), "a", prepare); v != 7 || err != nil {
+				t.Errorf("Load = %d, %v", v, err)
+			}
+		})
+	}
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if calls.Load() != 1 {
+		t.Fatalf("four callers prepared the key %d times", calls.Load())
+	}
+	failed := errors.New("broken")
+	if _, err := cache.Load(context.Background(), "b", func(context.Context) (int, error) { return 0, failed }); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if _, ok, err := cache.Lookup("b"); !ok || !errors.Is(err, failed) {
+		t.Fatal("a failure was not remembered")
+	}
+}
+
+func TestCacheStartReportsOnceReadyAndCancelledWorkIsNotRemembered(t *testing.T) {
+	cache := NewCache[int](1<<20, func(int) int64 { return 1 })
+	defer cache.Close()
+	done := make(chan struct{})
+	cache.Start("a", func(context.Context) (int, error) { return 3, nil }, func() { close(done) })
+	<-done
+	if v, ok, err := cache.Lookup("a"); !ok || v != 3 || err != nil {
+		t.Fatalf("Lookup = %d %t %v", v, ok, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := cache.Load(ctx, "c", func(ctx context.Context) (int, error) { return 0, ctx.Err() }); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, ok, _ := cache.Lookup("c"); ok {
+		t.Fatal("a cancelled preparation was remembered")
+	}
+}
+
+func TestCacheEvictsTheLeastRecentlyUsedOverItsLimit(t *testing.T) {
+	cache := NewCache[int](2, func(int) int64 { return 1 })
+	defer cache.Close()
+	for _, key := range []string{"a", "b"} {
+		_, _ = cache.Load(context.Background(), key, func(context.Context) (int, error) { return 1, nil })
+	}
+	_, _, _ = cache.Lookup("a") // a is now the most recent
+	_, _ = cache.Load(context.Background(), "c", func(context.Context) (int, error) { return 1, nil })
+	if _, ok, _ := cache.Lookup("b"); ok {
+		t.Fatal("the least recently used image stayed past the limit")
+	}
+	if _, ok, _ := cache.Lookup("a"); !ok {
+		t.Fatal("a recently used image was evicted")
+	}
+	cache.Close()
+	if _, err := cache.Load(context.Background(), "d", func(context.Context) (int, error) { return 1, nil }); err == nil {
+		t.Fatal("a closed cache prepared an image")
+	}
+}

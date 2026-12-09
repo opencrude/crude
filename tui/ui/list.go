@@ -83,6 +83,8 @@ type List struct {
 	activate         string // action ID on Enter/click
 	hoverIdx         int
 	followPointer    bool
+	activateOnClick  bool
+	itemsPublication uint64
 	noTextSelection  bool
 	rowPainter       ListRowPainter
 	defaultBgRole    SemanticColor
@@ -116,6 +118,11 @@ func (l *List) SetWrap(wrap bool) {
 // row under the mouse is the row Enter opens. Popup choice lists use it so
 // they behave like every context menu.
 func (l *List) SetFollowPointer(follow bool) { l.followPointer = follow }
+
+// SetActivateOnClick enables immediate single-click activation for action menus
+// and choice controls. Detail lists leave this false so a first click selects
+// and focuses, and a later click on the already-focused selection activates.
+func (l *List) SetActivateOnClick(activate bool) { l.activateOnClick = activate }
 
 // SetTokens updates theme tokens.
 func (l *List) SetTokens(ts *TokenSet) { l.tokens, l.measured = ts, false }
@@ -197,6 +204,7 @@ func (l *List) AppendItems(items []ListItem) {
 // A list with fixed rows fits them in its next layout.
 func (l *List) replaceItems(items []ListItem) {
 	l.measured = false
+	l.itemsPublication++
 	l.items = items
 	l.sel.SetCount(len(items))
 	if l.pinnedBottomRows > 0 {
@@ -622,11 +630,18 @@ func (l *List) Handle(ctx EventContext, evt Event) EventResult {
 			if !item.Selectable() {
 				return EventResult{Handled: true}
 			}
+			wasSelected := l.sel.Index() == idx
 			l.sel.SetIndex(idx)
 			l.ensureVisible(idx)
+			if l.activateOnClick || l.followPointer || item.Command || (ctx.FocusedBeforePress && wasSelected) {
+				return EventResult{
+					Handled:    true,
+					Action:     &Action{ID: l.activate, Payload: item},
+					Invalidate: InvalidatePaint | InvalidateFocus,
+				}
+			}
 			return EventResult{
 				Handled:    true,
-				Action:     &Action{ID: l.activate, Payload: item},
 				Invalidate: InvalidatePaint | InvalidateFocus,
 			}
 		}
@@ -648,6 +663,19 @@ func (l *List) SetPointerTextSelectable(selectable bool) { l.noTextSelection = !
 // PointerTextSelectable lets a drag select painted rows. A menu-style list
 // that follows the pointer keeps press-drag-release choosing.
 func (l *List) PointerTextSelectable(int, int) bool { return !l.followPointer && !l.noTextSelection }
+
+func (l *List) pointerTextRowAt(y int) pointerTextRow {
+	i := l.indexAtRow(y)
+	if i < 0 || i >= len(l.items) {
+		return pointerTextRow{}
+	}
+	item := l.items[i]
+	row := pointerTextRow{id: item.ID, selectable: item.Selectable(), selected: l.sel.Index() == i}
+	if item.ID == "" {
+		row.ordinal, row.publication = i, l.itemsPublication
+	}
+	return row
+}
 
 func (l *List) Semantics() Semantics {
 	item, _ := l.Selected()

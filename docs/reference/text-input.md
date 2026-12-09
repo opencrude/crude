@@ -40,6 +40,8 @@ shared control, never to one popup.
   exceeds the assigned height; keys, wheel and thumb dragging cannot diverge.
   Wrapped rows retain the two most recent widths and the content, chip and
   terminal-width profile generations. Repeated layout does not rewrap unchanged long text.
+  Use `SetLinks(true)` for plain prose, not editable fields or literal code.
+  For Markdown and pictures, use the [shared document reader](./rich-content.md).
 - TextArea may color individual graphemes by their starting flat rune offset.
   Semantic roles follow theme changes and native selection contrast. Content
   edits retire the colors; they never change wrapping, copy text or input routing.

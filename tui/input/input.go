@@ -221,6 +221,7 @@ func NewModel(t *theme.Theme) Model {
 	tokens := ui.NewTokenSet(t)
 	slashList := ui.NewList("input/slash", tokens)
 	slashList.SetActivateAction("slash.select")
+	slashList.SetActivateOnClick(true)
 	slashList.SetItems(cmdsToItems(availableCmds))
 
 	m := Model{

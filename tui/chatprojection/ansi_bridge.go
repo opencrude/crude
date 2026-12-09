@@ -106,12 +106,7 @@ func bridgeAnsiRuns(runs []rendering.AnsiRun, st ansiBridgeState) PaintLine {
 }
 
 func ansiRunToSpan(r rendering.AnsiRun, st ansiBridgeState) RowSpan {
-	span := RowSpan{Text: r.Text, Attr: r.Attr, Link: r.Link, Copy: r.Copy}
-	if r.Link.File() {
-		span.Action = &ui.Action{ID: ChatFileOpenActionID, Payload: r.Link.Target()}
-	} else if target := r.Link.Target(); target != "" {
-		span.Action = &ui.Action{ID: ChatWebOpenActionID, Payload: target}
-	}
+	span := RowSpan{Text: r.Text, Attr: r.Attr, Link: r.Link, Copy: r.Copy, Action: ui.LinkAction(r.Link)}
 	if !r.FG.IsDefault() {
 		if role, ok := st.fgRoles[r.FG]; ok {
 			span.Role = role

@@ -94,7 +94,11 @@ type TextArea struct {
 	clipboardCopy func(string) tea.Cmd
 	styles        []TextStyleRun
 	colorRevision uint64
-	images        *textAreaImages
+	// links are the web addresses and file references of read-only prose
+	// (SetLinks); hovered is whether the pointer was over the text when it
+	// was painted, for link hover feedback.
+	links   textAreaLinks
+	hovered bool
 }
 
 // TextStyle is the ink of read-only text: a theme role or an explicit colour,
@@ -263,7 +267,6 @@ func (t *TextArea) EditState() TextAreaState {
 
 // SetValue replaces the content and places the cursor at the end.
 func (t *TextArea) SetValue(s string) {
-	t.images = nil
 	t.StopSelecting()
 	t.edit.SetValue(s)
 	t.cursor.MarkActivity()
@@ -597,13 +600,11 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 		selBG = t.tokens.Color(ColorTextSelection)
 	}
 
+	t.hovered = ctx.Hovered
 	w := t.edit.wrapped(textW)
 	first := t.ScrollOffset()
 	cursorRow := w.lines[t.edit.curLine].first + w.lines[t.edit.curLine].rowAtCursor(t.edit.curCol)
 	cursorPos := w.lines[t.edit.curLine].flat + t.edit.curCol
-	if t.images != nil {
-		defer t.paintImages(buf, textX, oy, r.H, bg)
-	}
 	for li := w.lineAtRow(first); li < len(w.lines); li++ {
 		line := w.lines[li]
 		for si := max(0, first-line.first); si < len(line.rows); si++ {
@@ -615,7 +616,7 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 			seg := line.rows[si]
 			t.paintPromptPrefix(buf, ox, y, fg, bg, row == 0)
 			t.paintSegment(buf, textX, y, textW, t.edit.buf[li], line.flat, seg.Start, seg.End, row == cursorRow,
-				cursorPos, selStart, selEnd, cursorVisible, ctx.Focused, fg, cursorFG, bg, selBG, w.clipped)
+				cursorPos, selStart, selEnd, cursorVisible, ctx.Focused, fg, cursorFG, bg, selBG, w.clipped, t.lineLinks(li))
 			buf.ApplyLine(textX, y, t.edit.rowLine(li, seg.Start, seg.End-seg.Start))
 		}
 	}
@@ -646,7 +647,8 @@ func (t *TextArea) paintPromptPrefix(buf *surface.CellBuffer, x, y int, fg, bg c
 
 func (t *TextArea) paintSegment(buf *surface.CellBuffer, x, y, width int, line []rune,
 	flatOffset, start, end int, isCursorSeg bool, cursorPos, selStart, selEnd int,
-	cursorVisible, focused bool, fg, cursorFG, bg, selBG cell.Color, clipped map[int]string) {
+	cursorVisible, focused bool, fg, cursorFG, bg, selBG cell.Color, clipped map[int]string, links []textAreaLink) {
+	hoveredLink := t.hoveredLink()
 	col := 0
 	pos := start
 	for pos < end && col < width {
@@ -691,6 +693,13 @@ func (t *TextArea) paintSegment(buf *surface.CellBuffer, x, y, width int, line [
 				attr = style.Attr
 			}
 		}
+		link := linkAtColumn(links, pos)
+		if link != nil && t.tokens != nil {
+			cellFG, attr = t.tokens.Color(LinkRole), attr|LinkAttr
+			if link == hoveredLink {
+				cellBG = t.tokens.Color(ColorHover)
+			}
+		}
 		if inSel {
 			cellBG = selBG
 			if t.tokens != nil {
@@ -701,7 +710,7 @@ func (t *TextArea) paintSegment(buf *surface.CellBuffer, x, y, width int, line [
 			cellFG = cursorFG
 			attr |= cell.AttrReverse
 		}
-		buf.WriteLogical(x+col, y, cluster, cellFG, cellBG, attr)
+		buf.WriteLogical(x+col, y, cluster, cellFG, cellBG, attr, link)
 		if clusterW > 0 {
 			col += clusterW
 		}
@@ -837,6 +846,12 @@ func (t *TextArea) Handle(ctx EventContext, evt Event) EventResult {
 				t.edit.SetSelection(pos, pos)
 				t.edit.SetCursorFlat(pos)
 			}
+			// A plain click on a link opens it on release, unless the
+			// pointer moves: then it selects, as on any text.
+			t.links.press = nil
+			if unit == textSelectionCharacter && t.clickCount == 1 {
+				t.links.press = t.linkAt(pos)
+			}
 			start, end := pos, t.edit.pointerUnitEnd(pos)
 			if unit == textSelectionCaret {
 				start, end = t.edit.selAnchor, t.edit.selAnchor
@@ -869,10 +884,17 @@ func (t *TextArea) Handle(ctx EventContext, evt Event) EventResult {
 			return EventResult{}
 		}
 		pos := t.MouseToFlatPos(ctx.LocalX, ctx.LocalY)
-		if pos >= 0 && (t.pointer.moved || ctx.LocalX != t.pressX || ctx.LocalY != t.pressY) {
+		moved := t.pointer.moved || ctx.LocalX != t.pressX || ctx.LocalY != t.pressY
+		if pos >= 0 && moved {
 			t.projectPointer(pos)
 		}
 		t.StopSelecting()
+		if press := t.links.press; press != nil {
+			t.links.press = nil
+			if !moved && t.linkAt(pos) == press {
+				return EventResult{Handled: true, Invalidate: InvalidatePaint, Action: LinkAction(press)}
+			}
+		}
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	case EventMouseWheel:
 		before := t.ScrollOffset()

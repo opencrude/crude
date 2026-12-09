@@ -88,6 +88,7 @@ func newScreen(th *theme.Theme, picker *filepicker.Screen, initial coreprotocol.
 	s.issues.SetReadOnly(true)
 	s.previous = ui.NewList(previousID, tokens)
 	s.previous.SetActivateAction("startup.workspace")
+	s.previous.SetActivateOnClick(true)
 	s.previous.SetDefaultRowBackground(ui.ColorBg)
 	items := make([]ui.ListItem, 0, len(initial.Workspaces))
 	for _, info := range initial.Workspaces {

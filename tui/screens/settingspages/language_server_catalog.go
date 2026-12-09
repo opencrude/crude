@@ -1164,7 +1164,7 @@ func (c *lspCatalog) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return c.backTool()
 	}
 	// Tab leaves the table for the actions; Shift+Tab returns to the scope.
-	// Enter and a click open the selected tool through the table itself.
+	// Enter or a click on the already-focused selection opens the tool.
 	if evt.IsKey() && evt.Key.Code == tea.KeyTab {
 		if evt.Key.Mod.Contains(tea.ModShift) && !c.inDetail() {
 			c.focusScope()

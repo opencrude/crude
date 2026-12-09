@@ -180,6 +180,7 @@ func newRepositoryTab(owner *Panel) *repositoryTab {
 	tab := &repositoryTab{Base: ui.NewBase("gitpanel/repository-tab"), owner: owner}
 	tab.list = ui.NewList(RepositoryListID, owner.tokens)
 	tab.list.SetActivateAction(actionRepositoryActivate)
+	tab.list.SetActivateOnClick(true)
 	tab.list.SetDefaultRowBackground(ui.ColorBg)
 	tab.list.SetRowPainter(tab.paintRow)
 	tab.bar = ui.NewScrollbarControl(ui.NewID(RepositoryListID, "scrollbar"), tab.list.Scroll(), owner.tokens)

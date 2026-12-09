@@ -65,6 +65,7 @@ func New(th *theme.Theme) *Screen {
 	s.scrollbar = ui.NewScrollbarControl("navigation/scrollbar", s.list.Scroll(), ts)
 	s.text = &reader{ui.NewTextArea(TextID, ts, true)}
 	s.text.SetReadOnly(true)
+	s.text.SetLinks(true)
 	s.SetTokens(ts)
 	s.SetLoading("")
 	return s

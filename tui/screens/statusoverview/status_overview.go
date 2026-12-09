@@ -178,6 +178,7 @@ func newSurface(th *theme.Theme, projection Projection, docked, stats bool) *Sur
 		s.list.list.SetDefaultRowBackground(ui.ColorBg)
 	}
 	s.list.list.SetActivateAction("status.item.toggle")
+	s.list.list.SetActivateOnClick(true)
 	s.list.list.SetRowPainter(s.paintStatusRow)
 	s.listScroll = ui.NewScrollbarControl(ListScrollID, s.list.list.Scroll(), tokens)
 	if docked {

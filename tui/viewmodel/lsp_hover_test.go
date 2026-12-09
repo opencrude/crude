@@ -244,7 +244,7 @@ func TestSymbolDocumentationKeysWheelAndClicks(t *testing.T) {
 		symbolHoverRest(t, app, 2, 16)
 		fw := hoverCardWindow(t, app)
 		symbolHoverPaint(app, fw)
-		area := fw.Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader).TextArea()
+		area := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader)
 		x, y := fw.Position()
 		// A real wheel gesture first moves the pointer onto the card's text.
 		_, cmd := app.Update(tea.MouseMotionMsg{X: x + 5, Y: y + 2, Button: tea.MouseNone})
@@ -257,8 +257,8 @@ func TestSymbolDocumentationKeysWheelAndClicks(t *testing.T) {
 		if app.overlayHost.Window(ui.OverlaySymbolHover) != fw || app.focusedPopup() == fw || app.focusTarget() != FocusEditor {
 			t.Fatal("wheel over the card closed it or took focus")
 		}
-		if area.ScrollOffset() == 0 || strings.Contains(after, "Paragraph 01.") {
-			t.Fatalf("wheel did not scroll the card: offset=%d\n%s", area.ScrollOffset(), after)
+		if area.ScrollModel().Offset() == 0 || strings.Contains(after, "Paragraph 01.") {
+			t.Fatalf("wheel did not scroll the card: offset=%d\n%s", area.ScrollModel().Offset(), after)
 		}
 	})
 	t.Run("click focuses the card for reading", func(t *testing.T) {
@@ -419,6 +419,7 @@ func TestSymbolDocumentationShowsEmbeddedImages(t *testing.T) {
 		service.hover = insight.LSPHover{Text: docs, Markdown: true}
 		if native {
 			app.terminals.images = terminalImageState{supported: protocol == tea.ImageKitty, sixel: protocol == tea.ImageSixel, cellWidth: 9, cellHeight: 20}
+			app.refreshPaneImageGraphics()
 		}
 		symbolHoverRest(t, app, 2, 16)
 		fw := hoverCardWindow(t, app)
@@ -431,8 +432,14 @@ func TestSymbolDocumentationShowsEmbeddedImages(t *testing.T) {
 				t.Fatalf("native=%t: the card is missing %q:\n%s", native, want, paint)
 			}
 		}
-		if images := app.lsp.hoverCard.text.Images(); len(images) != 1 || images[0].Rows != 2 {
-			t.Fatalf("native=%t: the card has images %+v, want one two-row icon", native, images)
+		var pictures []*ui.Picture
+		for _, row := range app.lsp.hoverCard.reader.Rows() {
+			if picture, line, _ := row.Picture(); picture != nil && line == 0 {
+				pictures = append(pictures, picture)
+			}
+		}
+		if len(pictures) != 1 || pictures[0].Rows != 2 {
+			t.Fatalf("native=%t: the card has pictures %+v, want one two-row icon", native, pictures)
 		}
 		w, h := fw.Size()
 		blocks, placeholders := 0, 0

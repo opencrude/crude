@@ -488,6 +488,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPaneImageLoaded(msg)
 	case markdownview.RenderedMsg:
 		m.applyMarkdownRendered(msg)
+	case picturesReadyMsg:
+		m.applyPicturesReady(msg)
 	case perfReportSavedMsg:
 		return m, m.applyPerfReportSaved(msg)
 	case attachmentWindowLoadedMsg:

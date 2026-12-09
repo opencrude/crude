@@ -119,10 +119,12 @@ func TestHostPaintedCopyUsesFinalEndpointAndDoesNotFollowReplacedText(t *testing
 	}
 }
 
-func TestHostClickOnSelectableTextStillActivates(t *testing.T) {
+func TestHostClickOnSelectableTextSelectsBeforeOpening(t *testing.T) {
 	f := newTextSelectionFixture(t, true)
-	f.host.Handle(tea.MouseClickMsg{X: 2, Y: 1, Button: tea.MouseLeft})
-	res := f.host.Handle(tea.MouseReleaseMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+	if res := clickTextRow(f, 1); res.Action != nil || f.list.Selection().Index() != 1 || f.host.Focused() != f.list.ID() {
+		t.Fatalf("first click did not only focus and select row b: %+v", res)
+	}
+	res := clickTextRow(f, 1)
 	if res.Action == nil || res.Action.ID != "rows.choose" {
 		t.Fatalf("click action = %+v, want rows.choose", res.Action)
 	}
@@ -134,10 +136,102 @@ func TestHostClickOnSelectableTextStillActivates(t *testing.T) {
 	}
 }
 
-func TestHostWithoutTextSelectionKeepsPressActivation(t *testing.T) {
+func TestHostWithoutTextSelectionSelectsBeforeOpening(t *testing.T) {
 	f := newTextSelectionFixture(t, false)
-	res := f.host.Handle(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
+	if res := clickTextRow(f, 2); res.Action != nil || f.list.Selection().Index() != 2 {
+		t.Fatalf("first click did not only select row c: %+v", res)
+	}
+	res := clickTextRow(f, 2)
 	if res.Action == nil || res.Action.ID != "rows.choose" {
-		t.Fatalf("press action = %+v, want rows.choose", res.Action)
+		t.Fatalf("second click action = %+v, want rows.choose", res.Action)
+	}
+}
+
+func clickTextRow(f *textSelectionFixture, y int) EventResult {
+	press := f.host.Handle(tea.MouseClickMsg{X: 2, Y: y, Button: tea.MouseLeft})
+	release := f.host.Handle(tea.MouseReleaseMsg{X: 2, Y: y, Button: tea.MouseLeft})
+	if press.Action != nil {
+		return press
+	}
+	return release
+}
+
+func TestHostListFirstClickKeepsPrePressFocus(t *testing.T) {
+	for _, deferred := range []bool{false, true} {
+		f := newTextSelectionFixture(t, deferred)
+		f.host.Focus(RootID)
+		// The collection has a selected row, but it does not have focus.
+		f.host.Handle(tea.MouseMotionMsg{X: 2, Y: 0})
+		if res := clickTextRow(f, 0); res.Action != nil || f.host.Focused() != f.list.ID() {
+			t.Fatalf("deferred=%t: first click on an unfocused selection = %+v", deferred, res)
+		}
+		f.host.SetFocusActive(false)
+		if res := clickTextRow(f, 0); res.Action != nil {
+			t.Fatalf("deferred=%t: a remembered focus in an inactive host opened a row", deferred)
+		}
+		f.host.SetFocusActive(true)
+		if res := f.host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); res.Action == nil || res.Action.Payload.(ListItem).ID != "a" {
+			t.Fatalf("deferred=%t: Enter did not open the focused selection: %+v", deferred, res)
+		}
+	}
+}
+
+func TestHostListDropsDeferredClickWhenItsRowChanges(t *testing.T) {
+	for _, name := range []string{"removed", "sorted", "scrolled", "keyboard", "blur"} {
+		t.Run(name, func(t *testing.T) {
+			f := newTextSelectionFixture(t, true)
+			f.list.SetItems(append(f.list.Items(), ListItem{ID: "d", Label: "delta choice"}))
+			clickTextRow(f, 1) // select b
+			f.host.Handle(tea.MouseClickMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+			switch name {
+			case "removed":
+				f.list.SetItemsStable([]ListItem{{ID: "a"}, {ID: "c"}})
+			case "sorted":
+				f.list.SetItemsStable([]ListItem{{ID: "b"}, {ID: "a"}, {ID: "c"}})
+			case "scrolled":
+				f.list.Scroll().ScrollTo(1)
+			case "keyboard":
+				f.host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+			case "blur":
+				f.host.SetFocusActive(false)
+				f.host.SetFocusActive(true)
+			}
+			before := f.list.Selection().Index()
+			res := f.host.Handle(tea.MouseReleaseMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+			if res.Action != nil || f.list.Selection().Index() != before || f.host.HasPointerCapture() {
+				t.Fatalf("release retargeted the held click: %+v", res)
+			}
+		})
+	}
+}
+
+func TestHostListPreservesImmediateChoicesAndCommands(t *testing.T) {
+	for _, mode := range []string{"choice", "command", "menu"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newTextSelectionFixture(t, true)
+			f.host.Focus(RootID)
+			switch mode {
+			case "choice":
+				f.list.SetActivateOnClick(true)
+			case "command":
+				f.list.Items()[1].Command = true
+			case "menu":
+				f.list.SetFollowPointer(true)
+			}
+			if res := clickTextRow(f, 1); res.Action == nil || res.Action.Payload.(ListItem).ID != "b" {
+				t.Fatalf("first click did not open choice b: %+v", res)
+			}
+		})
+	}
+}
+
+func TestHostListSameRowRefreshKeepsDeferredClick(t *testing.T) {
+	f := newTextSelectionFixture(t, true)
+	clickTextRow(f, 1)
+	f.host.Handle(tea.MouseClickMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+	f.list.SetItemsStable([]ListItem{{ID: "a"}, {ID: "b", Label: "updated detail"}, {ID: "c"}})
+	res := f.host.Handle(tea.MouseReleaseMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+	if res.Action == nil || res.Action.Payload.(ListItem).ID != "b" {
+		t.Fatalf("same-identity refresh lost the click: %+v", res)
 	}
 }

@@ -176,7 +176,7 @@ func TestActivityStripStoppedPlansStayStill(t *testing.T) {
 						t.Fatalf("stopped plan lacks its lifecycle label: %s", line.PlainText())
 					}
 					buf := surface.NewCellBuffer(width, 1)
-					PaintLineAt(buf, 0, 0, width, line, tokens, 0, 0, false)
+					line.Paint(buf, 0, 0, width, tokens, nil, cell.NoColor)
 					cells := make([]cell.Cell, width)
 					for x := range cells {
 						cells[x] = buf.Get(x, 0)

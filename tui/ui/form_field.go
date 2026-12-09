@@ -104,6 +104,7 @@ func NewBoundFormField(id ComponentID, model *FormModel, f *FieldState, tokens *
 	if f.Type == FieldSelect || f.Type == FieldMultiSelect {
 		ff.selectList = NewList(NewID(id, "options"), tokens)
 		ff.selectList.SetActivateAction("form.select.commit")
+		ff.selectList.SetActivateOnClick(true)
 		// Raised card: sub-pane fill so the overlay reads apart from the form.
 		ff.selectList.SetDefaultRowBackground(ColorSubPaneBg)
 		ff.selectFilter = NewFilterField(NewID(id, "filter"), tokens)

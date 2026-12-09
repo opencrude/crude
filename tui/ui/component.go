@@ -192,6 +192,9 @@ type PaintContext struct {
 	Focused bool
 	Hovered bool
 	Frame   int
+	// Images is how the terminal draws pictures. A component that paints
+	// placeholders keeps the graphics it painted with for its placements.
+	Images ImageGraphics
 }
 
 // EventContext is passed to Handle.
@@ -199,10 +202,13 @@ type EventContext struct {
 	clipboardCopy func(string) tea.Cmd
 	Theme         *theme.Theme
 	Focused       bool
-	LocalX        int
-	LocalY        int
-	ScreenX       int
-	ScreenY       int
+	// FocusedBeforePress is the target's focus before a mouse press moves
+	// it. A deferred click keeps the focus from the original press.
+	FocusedBeforePress bool
+	LocalX             int
+	LocalY             int
+	ScreenX            int
+	ScreenY            int
 }
 
 // CopyText admits the copy to the mounted host before another input event.

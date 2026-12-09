@@ -5848,19 +5848,21 @@ func (z *LSPSemanticSpan) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *LSPSignature) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 4
-	o = append(o, 0x94)
+	// array header, size 5
+	o = append(o, 0x95)
 	o = msgp.AppendString(o, z.Label)
 	o = msgp.AppendString(o, z.Documentation)
+	o = msgp.AppendBool(o, z.DocumentationMarkdown)
 	if z.Parameters == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
 		o = msgp.AppendArrayHeader(o, uint32(len(z.Parameters)))
 		for za0001 := range z.Parameters {
-			// array header, size 2
-			o = append(o, 0x92)
+			// array header, size 3
+			o = append(o, 0x93)
 			o = msgp.AppendString(o, z.Parameters[za0001].Label)
 			o = msgp.AppendString(o, z.Parameters[za0001].Documentation)
+			o = msgp.AppendBool(o, z.Parameters[za0001].DocumentationMarkdown)
 		}
 	}
 	o = msgp.AppendInt(o, z.ActiveParameter)
@@ -5879,8 +5881,8 @@ func (z *LSPSignature) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+	if zb0001 != 5 {
+		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
 		return
 	}
 	z.Label, bts, err = msgp.ReadStringBytes(bts)
@@ -5891,6 +5893,11 @@ func (z *LSPSignature) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.Documentation, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Documentation")
+		return
+	}
+	z.DocumentationMarkdown, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "DocumentationMarkdown")
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -5923,8 +5930,8 @@ func (z *LSPSignature) UnmarshalMsg(bts []byte) (o []byte, err error) {
 				err = msgp.ErrShortBytes
 				return
 			}
-			if zb0003 != 2 {
-				err = msgp.ArrayError{Wanted: 2, Got: zb0003}
+			if zb0003 != 3 {
+				err = msgp.ArrayError{Wanted: 3, Got: zb0003}
 				return
 			}
 			z.Parameters[za0001].Label, bts, err = msgp.ReadStringBytes(bts)
@@ -5935,6 +5942,11 @@ func (z *LSPSignature) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			z.Parameters[za0001].Documentation, bts, err = msgp.ReadStringBytes(bts)
 			if err != nil {
 				err = msgp.WrapError(err, "Parameters", za0001, "Documentation")
+				return
+			}
+			z.Parameters[za0001].DocumentationMarkdown, bts, err = msgp.ReadBoolBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Parameters", za0001, "DocumentationMarkdown")
 				return
 			}
 		}
@@ -5950,9 +5962,9 @@ func (z *LSPSignature) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *LSPSignature) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Documentation) + msgp.ArrayHeaderSize
+	s = 1 + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Documentation) + msgp.BoolSize + msgp.ArrayHeaderSize
 	for za0001 := range z.Parameters {
-		s += 1 + msgp.StringPrefixSize + len(z.Parameters[za0001].Label) + msgp.StringPrefixSize + len(z.Parameters[za0001].Documentation)
+		s += 1 + msgp.StringPrefixSize + len(z.Parameters[za0001].Label) + msgp.StringPrefixSize + len(z.Parameters[za0001].Documentation) + msgp.BoolSize
 	}
 	s += msgp.IntSize
 	return
@@ -6176,10 +6188,11 @@ func (z *LSPSignatureHelp) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z LSPSignatureParameter) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 3
+	o = append(o, 0x93)
 	o = msgp.AppendString(o, z.Label)
 	o = msgp.AppendString(o, z.Documentation)
+	o = msgp.AppendBool(o, z.DocumentationMarkdown)
 	return
 }
 
@@ -6195,8 +6208,8 @@ func (z *LSPSignatureParameter) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	z.Label, bts, err = msgp.ReadStringBytes(bts)
@@ -6209,13 +6222,18 @@ func (z *LSPSignatureParameter) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Documentation")
 		return
 	}
+	z.DocumentationMarkdown, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "DocumentationMarkdown")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z LSPSignatureParameter) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Documentation)
+	s = 1 + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Documentation) + msgp.BoolSize
 	return
 }
 

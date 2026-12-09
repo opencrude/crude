@@ -35,6 +35,7 @@ const (
 	themeConsumerFindInFiles        themeConsumerID = "findInFiles"
 	themeConsumerFilePicker         themeConsumerID = "FilePicker"
 	themeConsumerOpenOverlays       themeConsumerID = "openOverlays"
+	themeConsumerPictures           themeConsumerID = "pictures"
 )
 
 // themeConsumer is one named sink ApplyThemePreset visits.
@@ -186,6 +187,16 @@ func (m *App) themeConsumers() []themeConsumer {
 				}
 				return m.sessions.projections.Theme()
 			},
+		},
+		{
+			// Pictures follow the theme: an SVG draws its color scheme and
+			// its currentColor, and transparent pixels blend with the
+			// background. New sources draw every picture again.
+			id: themeConsumerPictures,
+			apply: func(*theme.Theme) {
+				m.refreshPictures()
+			},
+			read: func() *theme.Theme { return m.images.pictures.drawn.theme },
 		},
 		{
 			id: themeConsumerSubPaneProjections,

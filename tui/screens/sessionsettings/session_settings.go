@@ -143,6 +143,7 @@ func New(th *theme.Theme, effective, base setting.Settings, overrides map[string
 	s.modelFilter.OnChanged(func(q string) { s.modelQuery = q; s.syncPickerList() })
 	s.modelList = ui.NewList(ListID, s.tokens)
 	s.modelList.SetActivateAction("session-settings.model.select")
+	s.modelList.SetActivateOnClick(true)
 	s.modelList.SetDefaultRowBackground(ui.ColorBg)
 	s.openRoot()
 	return s

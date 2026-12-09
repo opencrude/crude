@@ -176,14 +176,8 @@ func (m *App) closeImageTab(id window.TabID) {
 }
 
 func (m *App) configureImageGraphics(screen *imageviewer.Screen) bool {
-	state := m.terminals.images
-	return screen.SetImageGraphics(state.protocol(), state.cellWidth, state.cellHeight)
-}
-
-// configureTextImages gives a text with images the terminal's graphics.
-func (m *App) configureTextImages(area *ui.TextArea) {
-	state := m.terminals.images
-	area.SetImageGraphics(state.protocol(), state.cellWidth, state.cellHeight)
+	graphics := m.terminalGraphics()
+	return screen.SetImageGraphics(graphics.Protocol, graphics.CellWidth, graphics.CellHeight)
 }
 
 // Retarget only paths moved by an explicit successful tree operation. Open

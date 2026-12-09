@@ -32,6 +32,7 @@ func newCapabilityPanel(owner *Screen, id ui.ComponentID, title, action string) 
 	p.list = ui.NewList(id, owner.tokens)
 	p.list.SetDefaultRowBackground(ui.ColorBg)
 	p.list.SetActivateAction("launcher.capability")
+	p.list.SetActivateOnClick(true)
 	p.list.SetRowPainter(p.paintRow)
 	p.scrollbar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), p.list.Scroll(), owner.tokens)
 	return p

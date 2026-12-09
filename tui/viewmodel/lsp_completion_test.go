@@ -223,7 +223,7 @@ func TestCompletionNativeSelectionPaintsOnlyOriginalSelectedDocumentation(t *tes
 			if app.lsp.completion.screen.SelectedID() != "original:1" {
 				t.Fatal("duplicate labels hid the actual native identity change")
 			}
-			completionRequireText(t, app, []string{"**SECOND_SELECTED_DOC**"}, []string{"FIRST_SELECTED_DOC"})
+			completionRequireText(t, app, []string{"SECOND_SELECTED_DOC"}, []string{"FIRST_SELECTED_DOC", "**SECOND_SELECTED_DOC**"})
 			completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyUp})
 			completionRequireText(t, app, []string{"FIRST_SELECTED_DOC"}, []string{"SECOND_SELECTED_DOC"})
 			if len(port.reads()) != 0 {
@@ -267,7 +267,8 @@ func TestCompletionDocumentationShowsAvailableTextOrEmptyState(t *testing.T) {
 			// A row with nothing to read gets no empty documentation pane.
 			{"absent", insight.LSPCompletionDocumentation{}, []string{"duplicate"}, []string{"MARKDOWN_LITERAL", "No documentation available."}},
 			{"empty", insight.LSPCompletionDocumentation{Present: true, Form: "string"}, []string{"duplicate"}, []string{"MARKDOWN_LITERAL", "No documentation available."}},
-			{"markdown", insight.LSPCompletionDocumentation{Present: true, Form: "markup", Kind: "markdown", Value: "**MARKDOWN_LITERAL**"}, []string{"**MARKDOWN_LITERAL**"}, []string{"No documentation available."}},
+			{"markdown", insight.LSPCompletionDocumentation{Present: true, Form: "markup", Kind: "markdown", Value: "**RENDERED_DOC**"}, []string{"RENDERED_DOC"}, []string{"**RENDERED_DOC**", "No documentation available."}},
+			{"plain", insight.LSPCompletionDocumentation{Present: true, Form: "markup", Kind: "plaintext", Value: "**PLAIN_DOC**"}, []string{"**PLAIN_DOC**"}, []string{"No documentation available."}},
 		} {
 			t.Run(fmt.Sprintf("%dx%d/%s", size[0], size[1], tc.name), func(t *testing.T) {
 				app, port := completionTestApp(t, size[0], size[1], "pr")

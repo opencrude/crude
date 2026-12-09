@@ -45,6 +45,8 @@ type Host struct {
 	paintGeneration         uint64
 	paintedGeneration       uint64
 	fullPaintGeneration     uint64
+	images                  ImageGraphics
+	imagePlacers            []ImagePlacer
 	componentPaint          map[ComponentID]uint64
 	paintBuffer             *surface.CellBuffer
 	paintBackground         cell.Cell
@@ -58,10 +60,8 @@ type Host struct {
 	controls                map[ComponentID]*controlMount
 	controlScratch          map[ComponentID]*controlMount
 	controlEpoch            uint64
-	// pointerText enables painted-text drag selection; textDrag is its one
-	// gesture and replaying marks the held press being delivered as a click.
+	// pointerText enables painted-text drag selection; textDrag is its gesture.
 	pointerText bool
-	replaying   bool
 	textDrag    hostTextDrag
 	textBuffer  *surface.CellBuffer
 	copyText    func(string) tea.Cmd
@@ -155,6 +155,15 @@ func (h *Host) Resize(w, hgt int) {
 	h.MarkPaint()
 }
 
+// SetImageGraphics sets how the terminal draws pictures. A change repaints
+// the whole tree, so placeholders and placements change together.
+func (h *Host) SetImageGraphics(images ImageGraphics) {
+	if h.images != images {
+		h.images = images
+		h.MarkPaint()
+	}
+}
+
 // SetFrame sets the animation frame counter exposed to components in PaintContext.
 func (h *Host) SetFrame(frame int) { h.frame = frame }
 
@@ -165,6 +174,9 @@ func (h *Host) SetFocusActive(active bool) {
 		return
 	}
 	h.inactive = !active
+	if !active && h.textDrag.active {
+		h.CancelPointerCapture()
+	}
 	h.MarkComponentPaint(h.focused)
 }
 
@@ -324,6 +336,8 @@ func (h *Host) Layout() {
 		h.parent = make(map[ComponentID]ComponentID, len(oldParent))
 	}
 	clear(h.depth)
+	clear(h.imagePlacers)
+	h.imagePlacers = h.imagePlacers[:0]
 	h.registry[h.root.ID()] = h.root
 	h.collectScreen(h.root, RootID, 0, 0, 0)
 	// Geometry and mounted identity, not the fact that Layout ran, invalidate
@@ -397,6 +411,9 @@ func (h *Host) collectScreen(c Component, parent ComponentID, ox, oy, depth int)
 	b := c.Bounds()
 	h.screen[c.ID()] = Rect{X: ox + b.X, Y: oy + b.Y, W: b.W, H: b.H}
 	h.depth[c.ID()] = depth
+	if placer, ok := c.(ImagePlacer); ok && !b.Empty() {
+		h.imagePlacers = append(h.imagePlacers, placer)
+	}
 	if parent != RootID {
 		h.parent[c.ID()] = parent
 	}
@@ -421,6 +438,7 @@ func (h *Host) Paint(buf *surface.CellBuffer) {
 	}
 	h.Layout()
 	pctx := PaintContext{
+		Images:  h.images,
 		Theme:   h.theme,
 		Focused: !h.inactive && h.focused == h.root.ID(),
 		Hovered: h.hovered == h.root.ID(),
@@ -596,7 +614,7 @@ func (h *Host) PaintRegions(buf *surface.CellBuffer, background cell.Cell) {
 			}
 		}
 	}
-	ctx := PaintContext{Theme: h.theme, Frame: h.frame}
+	ctx := PaintContext{Theme: h.theme, Frame: h.frame, Images: h.images}
 	textRepainted := full
 	if full {
 		buf.Fill(background)
@@ -733,23 +751,12 @@ func (h *Host) Handle(msg tea.Msg) EventResult {
 		h.ResetWheelGesture()
 		hit := h.HitTest(m.X, m.Y)
 		id := h.resolvePointerTarget(hit)
-		if id != RootID {
-			h.focusPointerTarget(id)
-		}
-		res := h.dispatchTo(id, m.X, m.Y, msg)
-		if m.Button == tea.MouseLeft && res.Handled {
-			h.CapturePointer(id, m.Button)
-		}
-		return res
+		return h.dispatchPointerPress(id, m, !h.inactive && h.focused == id)
 	case tea.MouseReleaseMsg:
 		if h.textDrag.active && m.Button == tea.MouseLeft {
 			return h.releaseTextDrag(m)
 		}
-		hit := h.HitTest(m.X, m.Y)
-		id := h.pointerDispatchTarget(hit, m.Button, true)
-		res := h.dispatchTo(id, m.X, m.Y, msg)
-		h.ReleasePointer(m.Button)
-		return res
+		return h.dispatchPointerRelease(m)
 	case tea.MouseWheelMsg:
 		if m.Mod != h.wheelModifiers {
 			h.ResetWheelGesture()
@@ -875,7 +882,30 @@ func (h *Host) focusPointerTarget(id ComponentID) {
 	h.Focus(id)
 }
 
+func (h *Host) dispatchPointerPress(id ComponentID, msg tea.MouseClickMsg, wasFocused bool) EventResult {
+	if id != RootID {
+		h.focusPointerTarget(id)
+	}
+	res := h.dispatchToWithPressFocus(id, msg.X, msg.Y, msg, wasFocused)
+	if msg.Button == tea.MouseLeft && res.Handled {
+		h.CapturePointer(id, msg.Button)
+	}
+	return res
+}
+
+func (h *Host) dispatchPointerRelease(msg tea.MouseReleaseMsg) EventResult {
+	hit := h.HitTest(msg.X, msg.Y)
+	id := h.pointerDispatchTarget(hit, msg.Button, true)
+	res := h.dispatchTo(id, msg.X, msg.Y, msg)
+	h.ReleasePointer(msg.Button)
+	return res
+}
+
 func (h *Host) dispatchTo(id ComponentID, sx, sy int, msg tea.Msg) EventResult {
+	return h.dispatchToWithPressFocus(id, sx, sy, msg, false)
+}
+
+func (h *Host) dispatchToWithPressFocus(id ComponentID, sx, sy int, msg tea.Msg, wasFocused bool) EventResult {
 	c, ok := h.registry[id]
 	if !ok || c == nil {
 		if h.root != nil {
@@ -887,13 +917,14 @@ func (h *Host) dispatchTo(id ComponentID, sx, sy int, msg tea.Msg) EventResult {
 	}
 	r := h.screen[id]
 	ectx := EventContext{
-		clipboardCopy: h.copyText,
-		Theme:         h.theme,
-		Focused:       h.focused == id,
-		LocalX:        sx - r.X,
-		LocalY:        sy - r.Y,
-		ScreenX:       sx,
-		ScreenY:       sy,
+		clipboardCopy:      h.copyText,
+		Theme:              h.theme,
+		Focused:            h.focused == id,
+		FocusedBeforePress: wasFocused,
+		LocalX:             sx - r.X,
+		LocalY:             sy - r.Y,
+		ScreenX:            sx,
+		ScreenY:            sy,
 	}
 	evt := NormalizeEvent(msg)
 	res := c.Handle(ectx, evt)
@@ -988,6 +1019,11 @@ func (h *Host) bubbleUnhandledKey(source ComponentID, sx, sy int, evt Event, res
 
 func (h *Host) bubbleAction(source ComponentID, sx, sy int, result EventResult) EventResult {
 	action := result.Action
+	if action != nil && (action.ID == FileLinkActionID || action.ID == WebLinkActionID) {
+		// Links belong to the shell (see link.go): no container in between
+		// may consume one, so a link opens the same way on every surface.
+		return result
+	}
 	current := source
 	for action != nil {
 		parentID, ok := h.parent[current]

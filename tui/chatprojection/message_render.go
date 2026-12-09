@@ -79,6 +79,10 @@ type renderContext struct {
 	phase         string
 	mdRenderer    *rendering.MarkdownRenderer
 	projectPaths  *tools.ProjectPaths
+	// pictures prepares the images that a message names; notePictures
+	// records the message, so it renders again when its pictures change.
+	pictures     PictureSource
+	notePictures func(id string, pending bool)
 	// disclosure is the resolved expand/collapse mode for this message
 	// (see disclosure.go). Deterministic defaults keep live and hydrated
 	// sessions rendering the same shape.
@@ -99,6 +103,28 @@ type renderContext struct {
 	// thoughtView is where the reader looks in the thought, so waiting
 	// blocks render there first.
 	thoughtView thoughtView
+}
+
+// renderMarkdown renders a message body. A body that names images renders
+// block by block with their pictures (MarkdownRows); any other body uses the
+// paragraph reflow cache.
+func (ctx renderContext) renderMarkdown(source, id string) ([]PaintLine, bool) {
+	if ctx.mdRenderer == nil || !strings.Contains(source, "![") || plainMarkdown(source) {
+		return ctx.markdownReflow.render(source, id, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
+	}
+	watch := &PictureWatch{Source: ctx.pictures}
+	var rows []PaintLine
+	ok := true
+	if ctx.pictures != nil {
+		rows = MarkdownRows(ctx.mdRenderer, ctx.tokens, presentPlan(source, true), rendering.MarkdownLinks{}, watch, ctx.contentWidth)
+	} else {
+		rows, ok = ctx.markdownReflow.render(source, id, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
+	}
+	if ctx.notePictures != nil && id != "" {
+		// Recorded without pictures too, so a source set later shows them.
+		ctx.notePictures(id, watch.Pending)
+	}
+	return rows, ok
 }
 
 // thoughtRows returns the body rows of a reasoning message: a raw trace
@@ -137,7 +163,7 @@ func renderUserMessage(msg conversation.ChatMessage, ctx renderContext, suppress
 	rawMessage.Content = ctx.markdownContent(msg)
 	source, markers := attachmentSource(rawMessage)
 	offsets := make(map[rune]attachmentCopyOffset)
-	mapped, isMarkdown := ctx.markdownReflow.render(source, msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
+	mapped, isMarkdown := ctx.renderMarkdown(source, msg.InternalID)
 	if isMarkdown {
 		for _, pl := range mapped {
 			if len(markers) == 0 {
@@ -219,7 +245,7 @@ func renderCollaborationMessage(msg conversation.ChatMessage, ctx renderContext)
 // appendCollaborationBody paints a message between agents: Markdown under the
 // collaboration rail. Received and sent messages share it.
 func (ml *messageLines) appendCollaborationBody(source, id string, ctx renderContext) {
-	mapped, isMarkdown := ctx.markdownReflow.render(source, id, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
+	mapped, isMarkdown := ctx.renderMarkdown(source, id)
 	var body []PaintLine
 	if isMarkdown {
 		body = mapped
@@ -288,7 +314,7 @@ func renderAssignmentMessage(msg conversation.ChatMessage, ctx renderContext, su
 		ml.lines = append(ml.lines, header.PlainText())
 		ml.native = append(ml.native, header)
 	}
-	mapped, isMarkdown := ctx.markdownReflow.render(ctx.markdownContent(msg), msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
+	mapped, isMarkdown := ctx.renderMarkdown(ctx.markdownContent(msg), msg.InternalID)
 	if isMarkdown {
 		for _, pl := range mapped {
 			ml.lines = append(ml.lines, pl.PlainText())
@@ -326,7 +352,7 @@ func renderAssistantMessage(msg conversation.ChatMessage, ctx renderContext, sup
 		bodyNative = append(bodyNative, head.native...)
 		bodyNative = append(bodyNative, tail.native...)
 	} else {
-		bodyNative, isMarkdown = ctx.markdownReflow.render(ctx.markdownContent(msg), msg.InternalID, ctx.mdRenderer, ctx.contentWidth, ctx.tokens)
+		bodyNative, isMarkdown = ctx.renderMarkdown(ctx.markdownContent(msg), msg.InternalID)
 		if !isMarkdown {
 			bodyNative = plainSourceLines(presentPlan(msg.Content, false), ctx.contentWidth)
 		}

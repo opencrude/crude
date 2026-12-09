@@ -110,6 +110,19 @@ func PaintLineLogicalRanges(buf *surface.CellBuffer, x, y, maxW int, pl PaintLin
 // PaintLineControls paints in logical order and gives just the hovered
 // action its shared link treatment. Text selection still takes precedence.
 func PaintLineControls(buf *surface.CellBuffer, x, y, maxW int, pl PaintLine, tokens *ui.TokenSet, selection []bidi.ColumnRange, rowBg cell.Color, hovered *ui.Action) {
+	paintLineControls(buf, x, y, maxW, pl, tokens, selection, rowBg, hovered, false, 0)
+}
+
+// Paint draws the activity page through the same row painter, with its crest
+// as presentation state. Selection takes precedence over the animation.
+func (a ActivityLine) Paint(buf *surface.CellBuffer, x, y, width int, tokens *ui.TokenSet, selection []bidi.ColumnRange, bg cell.Color) {
+	paintLineControls(buf, x, y, width, a.PaintLine, tokens, selection, bg, nil, a.TextTide, a.TideCenter)
+	if buf != nil {
+		buf.ApplyLine(x, y, ArrangedLine(a.PaintLine, width))
+	}
+}
+
+func paintLineControls(buf *surface.CellBuffer, x, y, maxW int, pl PaintLine, tokens *ui.TokenSet, selection []bidi.ColumnRange, rowBg cell.Color, hovered *ui.Action, tide bool, crest float64) {
 	if buf == nil || y < 0 || y >= buf.Height() {
 		return
 	}
@@ -137,7 +150,7 @@ spans:
 		if hovered != nil && span.Action == hovered && tokens != nil {
 			fg, spanBG, attr = ui.LinkStateColors(tokens, fg, spanBG, attr, ui.StateHovered)
 		}
-		if len(selection) == 0 && !pl.TextTide {
+		if len(selection) == 0 && !tide {
 			end, complete := buf.WriteLogicalUntil(curX, y, x+maxW, span.Text, fg, spanBG, attr, span.Link)
 			col += end - curX
 			curX = end
@@ -167,8 +180,8 @@ spans:
 			cellFG := fg
 			cellBG := spanBG
 			cellAttr := attr
-			if pl.TextTide {
-				cellFG, cellAttr = ui.TextTide(cellFG, cellAttr, tokens, pl.TideCenter, col)
+			if tide {
+				cellFG, cellAttr = ui.TextTide(cellFG, cellAttr, tokens, crest, col)
 			}
 			for len(selection) > 0 && selection[0].End <= col {
 				selection = selection[1:]

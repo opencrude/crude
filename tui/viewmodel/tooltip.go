@@ -141,6 +141,7 @@ func (m *App) openTooltip(target *tooltipTarget) {
 	tokens := ui.NewTokenSet(m.Theme)
 	area := ui.NewTextArea(ui.NewID(ui.ComponentID(ui.OverlayTooltip), "text"), tokens, true)
 	area.SetReadOnly(true)
+	area.SetLinks(true)
 	area.SetValue(target.text)
 	area.SetCursorFlat(0)
 	// A long path wraps instead of being cut at a narrow terminal.

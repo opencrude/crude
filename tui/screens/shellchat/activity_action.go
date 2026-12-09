@@ -12,12 +12,12 @@ import (
 type reasoningAction struct {
 	*ui.Button
 	owner      *Screen
-	line       chatprojection.PaintLine
+	line       chatprojection.ActivityLine
 	payload    chatprojection.ChatTogglePayload
 	generation uint64
 }
 
-func (b *reasoningAction) update(line chatprojection.PaintLine, payload chatprojection.ChatTogglePayload) {
+func (b *reasoningAction) update(line chatprojection.ActivityLine, payload chatprojection.ChatTogglePayload) {
 	if b.payload != payload {
 		b.generation++
 	}
@@ -35,7 +35,7 @@ func (b *reasoningAction) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.Pain
 	t := b.owner.tokens
 	state := ui.ResolveControlState(false, ctx.Focused, false, false, ctx.Hovered)
 	_, bg, _ := ui.LinkStateColors(t, cell.NoColor, cell.NoColor, 0, state)
-	chatprojection.PaintLineAtBackground(buf, ox+r.X, oy+r.Y, r.W, b.line, t, 0, 0, bg)
+	b.line.Paint(buf, ox+r.X, oy+r.Y, r.W, t, nil, bg)
 }
 
 func (b *reasoningAction) handle(result ui.EventResult) ui.EventResult {

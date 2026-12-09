@@ -129,18 +129,31 @@ func TestTable_KeyboardActivate(t *testing.T) {
 
 func TestTable_MouseAndWheel(t *testing.T) {
 	tb := newTestTable(20)
-	tb.Layout(LayoutContext{}, Rect{W: 20, H: 5})
-	res := tb.Handle(EventContext{LocalY: 2}, MouseClickEvent(tea.MouseClickMsg{X: 0, Y: 2, Button: tea.MouseLeft}))
-	if res.Action == nil || res.Action.ID != "table.activate" {
-		t.Fatalf("click activate=%+v", res.Action)
+	host := NewHost(theme.DefaultDark(), tb)
+	host.Resize(20, 5)
+	click := func(y int) EventResult {
+		res := host.Handle(tea.MouseClickMsg{X: 2, Y: y, Button: tea.MouseLeft})
+		host.Handle(tea.MouseReleaseMsg{X: 2, Y: y, Button: tea.MouseLeft})
+		return res
 	}
-	if tb.SelectedIndex() != 2 {
-		t.Fatalf("click selected=%d", tb.SelectedIndex())
+	if res := click(2); res.Action != nil || tb.SelectedIndex() != 2 || host.Focused() != tb.ID() {
+		t.Fatalf("first click did not only focus and select row c: %+v", res)
 	}
 	off := tb.Scroll().Offset()
-	tb.Handle(EventContext{}, MouseWheelEvent(tea.MouseWheelMsg{Button: tea.MouseWheelDown}))
+	host.Handle(tea.MouseWheelMsg{X: 2, Y: 2, Button: tea.MouseWheelDown})
 	if tb.Scroll().Offset() <= off {
 		t.Fatal("wheel must increase offset")
+	}
+	if res := click(2); res.Action != nil || tb.SelectedIndex() != tb.Scroll().Offset()+2 {
+		t.Fatalf("first click after scrolling did not select the new row: %+v", res)
+	}
+	selected, _ := tb.Selected()
+	host.Focus(RootID)
+	if res := click(2); res.Action != nil {
+		t.Fatalf("an unfocused selected row opened on the first click: %+v", res)
+	}
+	if res := click(2); res.Action == nil || res.Action.ID != "table.activate" || res.Action.Payload.(TableRow).ID != selected.ID {
+		t.Fatalf("second click did not open the selected row: %+v", res)
 	}
 }
 
@@ -180,12 +193,6 @@ func TestTable_StateDistinction(t *testing.T) {
 	}
 	if !hoverBG.Equal(ts.Color(ColorHover)) {
 		t.Fatal("hovered row should use Hover bg")
-	}
-
-	// Activation remains a separate step from selection: click activates.
-	act := tb.Handle(EventContext{LocalY: 2}, MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
-	if act.Action == nil || act.Action.ID != "table.activate" {
-		t.Fatal("click must activate")
 	}
 }
 

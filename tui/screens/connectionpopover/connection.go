@@ -50,6 +50,7 @@ func New(th *theme.Theme, p Projection) *Screen {
 	s := &Screen{Base: ui.NewBase(ScreenID)}
 	s.detail = &detailArea{TextArea: ui.NewTextArea(DetailID, tokens, true), owner: s}
 	s.detail.SetReadOnly(true)
+	s.detail.SetLinks(true)
 	s.actions = ui.NewActionBar(ActionsID, tokens,
 		ui.ActionBarButton{Label: "Connections", Action: "connections", Enabled: true, Variant: ui.VariantSecondary},
 		ui.ActionBarButton{Label: "Close", Action: "close", Enabled: true, Variant: ui.VariantSecondary})

@@ -202,3 +202,10 @@ group-signal and reap errors, expected absence, pipe errors, and repeated/concur
 public teardown. Windows tests cover exact-job descendants, bounded job observation,
 termination/query/handle failures, and failed-launch uncertainty. Cross-compiling
 Windows or Darwin tests is not native-platform acceptance.
+
+## Markdown documentation first
+
+Hover `contentFormat` and the `documentationFormat` of signature help and
+completion items list `markdown` before `plaintext`: the client's preferred
+format comes first, and Crude renders server Markdown, its links and its images
+through the same reader as a chat reply (see docs/reference/rich-content.md).

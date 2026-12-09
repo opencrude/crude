@@ -132,7 +132,7 @@ func (m *App) openAgentInWindow(agentID string) {
 // openFileInWindow opens a file's editor tab in its own window. A live
 // (core-backed) document lands asynchronously and floats when it lands.
 func (m *App) openFileInWindow(path string) tea.Cmd {
-	if imagepreview.SupportedPath(path) {
+	if imagepreview.RasterPath(path) {
 		cmd := m.openPaneFiles([]string{path}, m.Win.DockedGroup())
 		if cmd == nil {
 			return nil

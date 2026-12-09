@@ -125,6 +125,7 @@ func (m *App) adoptInitialChatRenderer(agent string, p *subPaneProjection, rende
 	}
 	renderer.SetUsername(m.ws.Username())
 	renderer.SetProjectRoot(registry.projectRoot)
+	renderer.SetPictures(registry.pictures)
 	renderer.SetSubPaneContentFn(m.subPaneContentForRegistry(registry.ForOwner(agent)))
 	renderer.BindPaneScroll(p.scroll)
 	if scroll {

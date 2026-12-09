@@ -417,7 +417,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	case chatprojection.ChatWebSearchMethodsActionID:
 		return m.openCapabilitySettings((*settingsui.WorkspaceSettingsSurface).OpenWebSearchMethods)
-	case chatprojection.ChatFileOpenActionID:
+	case ui.FileLinkActionID:
 		if ref, ok := action.Payload.(chatprojection.FileReference); ok {
 			return m.openExecutionChatFile(ref)
 		}
@@ -425,7 +425,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.openChatFile(target)
 		}
 		return nil
-	case chatprojection.ChatWebOpenActionID:
+	case ui.WebLinkActionID:
 		if target, ok := action.Payload.(string); ok {
 			return m.openWebLink(target)
 		}

@@ -8,8 +8,11 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"crude/core/shellport"
+	"crude/tui/chatprojection"
 	"crude/tui/editor"
+	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/statuscenter"
@@ -34,12 +37,17 @@ type signatureHelpState struct {
 	notice               string
 	preferredWidth       int
 	trigger              insight.LSPSignatureContext
+	// The worker lays out the reader's rows for width, with the theme and
+	// the pictures of the documentation.
+	width    int
+	theme    *theme.Theme
+	pictures *documentPictures
 }
 
 type signatureHelpResultMsg struct {
 	owner *signatureHelpState
 	help  insight.LSPSignatureHelp
-	text  string
+	rows  []chatprojection.PaintLine
 	err   error
 }
 
@@ -87,7 +95,8 @@ func (m *App) requestSignatureHelp(automatic bool, trigger insight.LSPSignatureC
 	ctx, cancel := context.WithTimeout(base, 5*time.Second)
 	line, col := ed.LSPCursorPosition()
 	state := &signatureHelpState{editor: ed, path: ed.FilePath(), revision: ed.Revision(), generation: generation, source: source,
-		line: line, col: col, deadline: time.Now().Add(5 * time.Second), cancel: cancel, automatic: automatic, trigger: trigger}
+		line: line, col: col, deadline: time.Now().Add(5 * time.Second), cancel: cancel, automatic: automatic, trigger: trigger,
+		width: m.readerWidth(), theme: m.Theme, pictures: m.readerPictures(ctx)}
 	m.lsp.signature = state
 	state.status = m.ws.Status()
 	if state.status != nil && !automatic {
@@ -100,38 +109,52 @@ func (m *App) requestSignatureHelp(automatic bool, trigger insight.LSPSignatureC
 	return func() tea.Msg {
 		defer cancel()
 		help, err := service.RequestSignatureHelp(ctx, state.path, line, col, trigger)
-		return signatureHelpResultMsg{owner: state, help: help, text: signatureHelpText(help), err: err}
+		return signatureHelpResultMsg{owner: state, help: help, rows: signatureHelpRows(help, !state.automatic, state.width, state.theme, state.pictures), err: err}
 	}
 }
 
-func signatureHelpText(help insight.LSPSignatureHelp) string {
+// signatureHelpRows lays out parameter information: the signature, the
+// active parameter with its documentation and, when full, the signature's
+// documentation and the other signatures. Documentation renders as Markdown
+// when the server sent Markdown. Run it off the UI goroutine.
+func signatureHelpRows(help insight.LSPSignatureHelp, full bool, width int, th *theme.Theme, pictures chatprojection.PictureSource) []chatprojection.PaintLine {
 	if len(help.Signatures) == 0 || help.ActiveSignature < 0 || help.ActiveSignature >= len(help.Signatures) {
-		return ""
+		return nil
+	}
+	var rows []chatprojection.PaintLine
+	section := func(part []chatprojection.PaintLine) {
+		if len(part) == 0 {
+			return
+		}
+		if len(rows) > 0 {
+			rows = append(rows, chatprojection.MarkdownBlockSeparator(width))
+		}
+		rows = append(rows, part...)
 	}
 	active := help.Signatures[help.ActiveSignature]
-	var text strings.Builder
-	fmt.Fprintln(&text, active.Label)
+	section(chatprojection.TextRows(literalControls(active.Label), width, nil))
 	if active.ActiveParameter >= 0 && active.ActiveParameter < len(active.Parameters) {
 		p := active.Parameters[active.ActiveParameter]
-		fmt.Fprintf(&text, "\nActive parameter %d of %d: %s\n", active.ActiveParameter+1, len(active.Parameters), p.Label)
-		if p.Documentation != "" {
-			fmt.Fprintf(&text, "%s\n", p.Documentation)
-		}
-	} else {
-		text.WriteString("\nNo parameters declared by this signature.\n")
+		part := chatprojection.TextRows(literalControls(fmt.Sprintf("Active parameter %d of %d: %s", active.ActiveParameter+1, len(active.Parameters), p.Label)), width, nil)
+		section(append(part, documentationRows(p.Documentation, p.DocumentationMarkdown, width, th, pictures)...))
+	} else if full {
+		section(chatprojection.TextRows("No parameters declared by this signature.", width, nil))
 	}
-	if active.Documentation != "" {
-		fmt.Fprintf(&text, "\n%s\n", active.Documentation)
+	if !full {
+		return rows
 	}
+	section(documentationRows(active.Documentation, active.DocumentationMarkdown, width, th, pictures))
 	if len(help.Signatures) > 1 {
-		text.WriteString("\nOther signatures:\n")
+		var other strings.Builder
+		other.WriteString("Other signatures:")
 		for i, signature := range help.Signatures {
 			if i != help.ActiveSignature {
-				fmt.Fprintf(&text, "%d. %s\n", i+1, signature.Label)
+				fmt.Fprintf(&other, "\n%d. %s", i+1, literalControls(signature.Label))
 			}
 		}
+		section(chatprojection.TextRows(other.String(), width, nil))
 	}
-	return strings.TrimSpace(text.String())
+	return rows
 }
 
 func (m *App) handleSignatureHelpResult(msg signatureHelpResultMsg) {
@@ -203,26 +226,19 @@ func (m *App) syncSignatureHelp() {
 		return
 	}
 	state.finishPendingNotice()
-	if state.result.text == "" {
+	if len(state.result.rows) == 0 {
 		m.closeSignatureHelp()
 		if !state.automatic {
 			m.Feedback.NotifyInfo("No parameter information at this position")
 		}
 		return
 	}
-	reader := ui.NewTextReader("lsp-signature/reader", ui.NewTokenSet(m.Theme))
-	area := reader.TextArea()
-	text := state.result.text
-	if state.automatic {
-		text = signatureHintText(state.result.help)
-	}
-	area.SetValue(text)
-	area.SetCursorFlat(0)
+	reader := m.newRichReader("lsp-signature/reader", state.result.rows)
 	title := "Parameter information"
 	if state.automatic {
 		title += " · Alt+I details"
 	}
-	state.preferredWidth = min(90, max(ui.TooltipFrameWidth(title, 90), ui.TooltipFrameWidth(text, 90)+ui.ScrollbarWidth))
+	state.preferredWidth = readerFrameWidth(title, state.result.rows)
 	bounds, visible := m.editorReaderBoundsAvoiding(state.editor, editor.Position{Line: state.editor.CursorLine(), Col: state.editor.CursorCol()},
 		reader, state.preferredWidth, m.signatureHelpAvoidance(state.editor))
 	if !visible {
@@ -231,7 +247,7 @@ func (m *App) syncSignatureHelp() {
 	}
 	var focus ui.ComponentID
 	if !state.automatic {
-		focus = area.ID()
+		focus = reader.ID()
 	}
 	_, fw := m.newEditorPopover(signatureHelpID, title, reader, focus, bounds)
 	policy := ui.PopoverPolicy(true)

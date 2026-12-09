@@ -105,7 +105,7 @@ func TestCompletionCapabilityLeaf(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		leaf := CompletionClientCapabilities(enabled)
 		raw, err := json.Marshal(leaf)
-		want := `{"completionItem":{"commitCharactersSupport":true,"documentationFormat":["plaintext","markdown"],"insertReplaceSupport":true,"insertTextModeSupport":{"valueSet":[1,2]},"resolveSupport":{"properties":["documentation","detail","additionalTextEdits"]},"snippetSupport":` +
+		want := `{"completionItem":{"commitCharactersSupport":true,"documentationFormat":["markdown","plaintext"],"insertReplaceSupport":true,"insertTextModeSupport":{"valueSet":[1,2]},"resolveSupport":{"properties":["documentation","detail","additionalTextEdits"]},"snippetSupport":` +
 			strconv.FormatBool(enabled) + `},"completionList":{"itemDefaults":["commitCharacters","editRange","insertTextFormat","insertTextMode","data"]},"contextSupport":true,"dynamicRegistration":true,"insertTextMode":1}`
 		if err != nil || string(raw) != want {
 			t.Fatalf("capability grants changed:\n%s\nwant %s\n%v", raw, want, err)

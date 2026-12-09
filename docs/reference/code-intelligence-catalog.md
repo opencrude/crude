@@ -99,6 +99,12 @@ development tool and never runs in the product. Its inputs are pinned in
   extension keeps it. An uppercase Helix file type becomes the pattern `*.X`;
   the bare name `X` is kept only when Linguist knows such a file name.
 
+File previews are presentation metadata. `insight/catalog/file_previews.json`
+selects a preview for a specific file format that shares its syntax with
+other file types. `PreviewForPath` applies that mapping first, then the
+language's `markdown_preview` flag. Neither choice changes the selected
+source grammar or server. See [rich content](./rich-content.md).
+
 go-enry runs only in the importer. Linking its classifier into Crude costs
 about 9.6 MB of binary size and 20 ms and 16 MB of allocation at every process
 start (measured 2026-11-02). The current catalog parse cost is recorded below.

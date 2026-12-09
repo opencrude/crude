@@ -2,9 +2,7 @@ package viewmodel
 
 import (
 	"bytes"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -216,23 +214,6 @@ func (m *App) drainAutomaticSignatureHelp() tea.Cmd {
 	return m.requestSignatureHelp(true, trigger)
 }
 
-func signatureHintText(help insight.LSPSignatureHelp) string {
-	if len(help.Signatures) == 0 || help.ActiveSignature < 0 || help.ActiveSignature >= len(help.Signatures) {
-		return ""
-	}
-	active := help.Signatures[help.ActiveSignature]
-	var text strings.Builder
-	fmt.Fprintln(&text, active.Label)
-	if active.ActiveParameter >= 0 && active.ActiveParameter < len(active.Parameters) {
-		parameter := active.Parameters[active.ActiveParameter]
-		fmt.Fprintf(&text, "\nActive parameter %d of %d: %s\n", active.ActiveParameter+1, len(active.Parameters), parameter.Label)
-		if parameter.Documentation != "" {
-			fmt.Fprintln(&text, parameter.Documentation)
-		}
-	}
-	return strings.TrimSpace(text.String())
-}
-
 // Both explicit documentation readers and passive hints anchor to the mounted
 // editor, not the unsplit shell layout. The shared editor owns inlay/scroll and
 // tab/Unicode caret projection; screenRectOf supplies nested/floating offsets.
@@ -244,12 +225,13 @@ func (m *App) editorHelpBounds(ed *editor.Editor, preferW, preferH int) (ui.Rect
 }
 
 // Readers grow to fit their content before scrolling, within the existing
-// editor-help limits. WindowFrame and TextArea own chrome and wrapping.
-func (m *App) editorReaderBounds(ed *editor.Editor, position editor.Position, reader *ui.TextReader, preferredWidth int) (ui.Rect, bool) {
+// editor-help limits. WindowFrame owns the chrome; the reader's rows are
+// already laid out for the reader width.
+func (m *App) editorReaderBounds(ed *editor.Editor, position editor.Position, reader *richReader, preferredWidth int) (ui.Rect, bool) {
 	return m.editorReaderBoundsAvoiding(ed, position, reader, preferredWidth, ui.Rect{})
 }
 
-func (m *App) editorReaderBoundsAvoiding(ed *editor.Editor, position editor.Position, reader *ui.TextReader, preferredWidth int, avoid ui.Rect) (ui.Rect, bool) {
+func (m *App) editorReaderBoundsAvoiding(ed *editor.Editor, position editor.Position, reader *richReader, preferredWidth int, avoid ui.Rect) (ui.Rect, bool) {
 	w, h := min(preferredWidth, max(1, m.width-4)), min(18, max(1, m.height-4))
 	size := reader.Measure(ui.LayoutContext{}, ui.Constraints{MaxW: max(1, w-ui.TooltipChrome), MaxH: max(1, h-2)})
 	return m.editorPositionHelpBoundsAvoiding(ed, position, w, size.H+2, avoid)
@@ -326,7 +308,7 @@ func (m *App) positionAutomaticSignatureHelp(state *signatureHelpState) {
 		m.closeSignatureHelp()
 		return
 	}
-	reader := fw.Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader)
+	reader := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader)
 	bounds, visible := m.editorReaderBoundsAvoiding(state.editor, editor.Position{Line: state.editor.CursorLine(), Col: state.editor.CursorCol()},
 		reader, state.preferredWidth, m.signatureHelpAvoidance(state.editor))
 	if !visible {

@@ -15,15 +15,19 @@ type LSPSignatureHelp struct {
 }
 
 type LSPSignature struct {
-	Label           string
-	Documentation   string
-	Parameters      []LSPSignatureParameter
-	ActiveParameter int // -1 when the signature has no parameters
+	Label         string
+	Documentation string
+	// DocumentationMarkdown reports Markdown documentation; otherwise it is
+	// plain text.
+	DocumentationMarkdown bool
+	Parameters            []LSPSignatureParameter
+	ActiveParameter       int // -1 when the signature has no parameters
 }
 
 // Label is the provider's text, or the exact substring selected by its UTF-16
 // offsets. Offsets are never terminal columns, and are not exported for editing.
 type LSPSignatureParameter struct {
-	Label         string
-	Documentation string
+	Label                 string
+	Documentation         string
+	DocumentationMarkdown bool
 }

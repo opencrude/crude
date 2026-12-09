@@ -96,12 +96,14 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 		return new(fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8))
 	}
 	style.Document.Color = ink(c.Fg)
-	// Retain Glamour's established heading/link/inline-code hierarchy. A
-	// blanket Text.Color overrides inherited heading colours, not just prose.
+	// Links and images take the theme's colors in every theme, so a link in
+	// a rendered document looks like a link in any other text (ui.LinkRole).
+	style.Link.Color, style.LinkText.Color = ink(c.Accent2), ink(c.Success)
+	style.Image.Color, style.ImageText.Color = ink(c.Code.Function), ink(c.Muted)
+	// Retain Glamour's established heading/inline-code hierarchy. A blanket
+	// Text.Color overrides inherited heading colours, not just prose.
 	if light {
 		style.Code.Color = ink(c.Code.Keyword)
-		style.Link.Color, style.LinkText.Color = ink(c.Accent2), ink(c.Success)
-		style.Image.Color, style.ImageText.Color = ink(c.Code.Function), ink(c.Muted)
 		style.HorizontalRule.Color = ink(c.Border)
 	}
 	style.Document.Margin = new(uint(0))
@@ -144,13 +146,16 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 	return newMarkdownRenderer(ansi.Options{WordWrap: max(1, width), Styles: style, BalanceTableColumns: true})
 }
 
-// MarkdownImage is an image that a Markdown document names.
+// MarkdownImage is an image that a Markdown document names. Link is the
+// destination of the link that encloses the image, as in a badge that opens
+// a page; it is empty for an image outside a link.
 type MarkdownImage struct {
-	Alt, Destination string
+	Alt, Destination, Link string
 }
 
 // RemoveImages removes the images that drop selects, so the document renders
-// without them. It changes this parsed document only, never its source.
+// without them. A link left with no text goes with its image. It changes this
+// parsed document only, never its source.
 func (d MarkdownDocument) RemoveImages(drop func(MarkdownImage) bool) {
 	var remove []*ast.Image
 	d.walkImages(func(n *ast.Image) {
@@ -159,8 +164,15 @@ func (d MarkdownDocument) RemoveImages(drop func(MarkdownImage) bool) {
 		}
 	})
 	for _, n := range remove {
-		if parent := n.Parent(); parent != nil {
-			parent.RemoveChild(parent, n)
+		parent := n.Parent()
+		if parent == nil {
+			continue
+		}
+		parent.RemoveChild(parent, n)
+		if link, ok := parent.(*ast.Link); ok && !link.HasChildren() {
+			if outer := link.Parent(); outer != nil {
+				outer.RemoveChild(outer, link)
+			}
 		}
 	}
 }
@@ -186,5 +198,9 @@ func (d MarkdownDocument) markdownImage(n *ast.Image) MarkdownImage {
 		}
 		return ast.WalkContinue, nil
 	})
-	return MarkdownImage{Alt: alt.String(), Destination: string(n.Destination)}
+	image := MarkdownImage{Alt: alt.String(), Destination: string(n.Destination)}
+	if link, ok := n.Parent().(*ast.Link); ok {
+		image.Link = string(link.Destination)
+	}
+	return image
 }

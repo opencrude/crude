@@ -40,7 +40,7 @@ func CompletionClientCapabilities(enableSnippets bool) map[string]any {
 			"snippetSupport":          enableSnippets,
 			"insertReplaceSupport":    true,
 			"commitCharactersSupport": true,
-			"documentationFormat":     []string{"plaintext", "markdown"},
+			"documentationFormat":     []string{"markdown", "plaintext"},
 			"resolveSupport": map[string]any{
 				"properties": []string{"documentation", "detail", "additionalTextEdits"},
 			},
