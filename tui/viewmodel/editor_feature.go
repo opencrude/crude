@@ -20,6 +20,7 @@ import (
 type editorFeature struct {
 	clipboard         editor.LineClipboard
 	settings          setting.Editor
+	fileLanguages     *fileLanguageSave
 	saves             map[string]*editorSaveState
 	changes           *editorChangesView
 	reload            *editorReloadPrompt
@@ -42,10 +43,13 @@ type editorFeature struct {
 	untitledSave      *untitledSaveOwner
 	diskConflict      *diskConflictPrompt
 	// diskNotices is the policy state of disk-change notices.
-	diskNotices       diskNotices
-	liveConflict      *liveConflictPrompt
-	live              map[*editor.Editor]*liveEditorState
-	openRefs          *liveDocumentRefs
+	diskNotices  diskNotices
+	liveConflict *liveConflictPrompt
+	live         map[*editor.Editor]*liveEditorState
+	openRefs     *liveDocumentRefs
+	// attachmentCopies maps a captured attachment to the unnamed document
+	// that shows its editable copy, so opening it again focuses that copy.
+	attachmentCopies  map[string]string
 	selectionFormat   *selectionFormatState
 	pendingTopics     map[string]shellport.LiveDocumentsChangedMsg
 	projectFormatting bool

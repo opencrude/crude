@@ -1106,7 +1106,8 @@ func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
 	} else {
 		split = append(split, row("Split right with file", "pane.split-file-right"))
 	}
-	split = append(split, row("Split containing layout", "pane.split-layout"))
+	split = append(split, ui.ContextMenuItem{Label: "Split containing layout", Detail: m.menuShortcut("pane.split-layout"),
+		Submenu: m.paneScopeMenu(m.paneOwner(0, group), false)})
 	move := []ui.ContextMenuItem{}
 	panes := false
 	for _, side := range sides {
@@ -1124,18 +1125,21 @@ func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
 	if panes {
 		move = append(move, row("Move to next pane", "pane.move-next"), row("Move to previous pane", "pane.move-previous"))
 	}
-	move = append(move, row("Move beside a pane", "pane.arrange"))
+	move = append(move, ui.ContextMenuItem{Label: "Move beside a pane", Detail: m.menuShortcut("pane.arrange"),
+		Submenu: m.paneScopeMenu(owner, true)})
 	windowItems := []ui.ContextMenuItem{{Label: "Open in window", Detail: m.menuShortcut("tab.window"), Action: owner.action(m, func() {
 		m.openTabInWindow(tab)
 	})}}
 	if panes {
 		windowItems = append(windowItems, row("Merge all panes", "pane.merge-all"))
 	}
-	return []ui.ContextMenuSection{
-		{SectionLabel: "Split", Items: split},
-		{SectionLabel: "Move", Items: move},
-		{SectionLabel: "Window", Items: windowItems},
+	// Split and Move open beside their row; each layout scope opens its
+	// edges in the next level.
+	items := []ui.ContextMenuItem{
+		{Label: "Split", Submenu: &ui.ContextMenuState{Title: "Split", Sections: []ui.ContextMenuSection{{Items: split}}}},
+		{Label: "Move", Submenu: &ui.ContextMenuState{Title: "Move", Sections: []ui.ContextMenuSection{{Items: move}}}},
 	}
+	return []ui.ContextMenuSection{{Items: append(items, windowItems...)}}
 }
 
 func (m *App) paneScopeLabel(n *window.PaneNode, owner window.GroupID) string {
@@ -1175,6 +1179,12 @@ func (m *App) openPaneScopeMenu(owner paneMenuOwner, move bool) {
 	if !owner.valid(m) {
 		return
 	}
+	m.openContextMenuState(tea.Mouse{X: m.panes.layout.Bounds().X + 3, Y: m.panes.layout.Bounds().Y + 2}, m.paneScopeMenu(owner, move))
+}
+
+// paneScopeMenu lists the layout scopes that a tab can move beside, or that
+// can split around the owner pane. Each scope opens its edges.
+func (m *App) paneScopeMenu(owner paneMenuOwner, move bool) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: "Layout scope", Sections: []ui.ContextMenuSection{{SectionLabel: "Layout scope"}}}
 	var nodes []*window.PaneNode
 	if move {
@@ -1191,17 +1201,15 @@ func (m *App) openPaneScopeMenu(owner paneMenuOwner, move bool) {
 		nodes = m.Win.PaneScopes(owner.group)
 	}
 	for _, n := range nodes {
-		node, label := n.ID, m.paneScopeLabel(n, owner.group)
-		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: label, Action: owner.action(m, func() {
-			if m.Win.Pane(node) != nil {
-				m.openPaneEdgeMenu(owner, node, label, move)
-			}
-		})})
+		label := m.paneScopeLabel(n, owner.group)
+		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: label, Submenu: m.paneEdgeMenu(owner, n.ID, label, move)})
 	}
-	m.openContextMenuState(tea.Mouse{X: m.panes.layout.Bounds().X + 3, Y: m.panes.layout.Bounds().Y + 2}, menu)
+	return menu
 }
 
-func (m *App) openPaneEdgeMenu(owner paneMenuOwner, node uint64, label string, move bool) {
+// paneEdgeMenu lists where a tab moves, or where a new pane splits, around
+// one layout scope.
+func (m *App) paneEdgeMenu(owner paneMenuOwner, node uint64, label string, move bool) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: label, Sections: []ui.ContextMenuSection{{SectionLabel: label}}}
 	if n := m.Win.Pane(node); move && n != nil && n.Split == nil {
 		group := n.Group
@@ -1220,10 +1228,12 @@ func (m *App) openPaneEdgeMenu(owner paneMenuOwner, node uint64, label string, m
 			tab, verb = owner.tab, "Move tab "
 		}
 		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: verb + edge.label, Action: owner.action(m, func() {
-			m.splitMainPane(node, dir, before, tab)
+			if m.Win.Pane(node) != nil {
+				m.splitMainPane(node, dir, before, tab)
+			}
 		})})
 	}
-	m.openContextMenuState(tea.Mouse{X: m.panes.layout.Bounds().X + 3, Y: m.panes.layout.Bounds().Y + 2}, menu)
+	return menu
 }
 
 func (m *App) mainPaneSummary() string {

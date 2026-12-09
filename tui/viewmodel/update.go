@@ -321,6 +321,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case editorConfigResult:
 		m.applyEditorConfiguration(msg)
 		return m, nil
+	case fileLanguageSavedMsg:
+		m.applyFileLanguageSaved(msg)
+		return m, nil
 	case editor.RowsReadyMsg:
 		msg.Apply()
 		m.invalidatePreparedEditor(msg.Editor())
@@ -584,6 +587,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "editor-encoding":
 			if m.EditorState.Editor != nil && msg.TargetID == "editor:"+m.EditorState.ActiveView {
 				return m, m.openEncodingMenu(m.EditorState.Editor)
+			}
+		case "editor-language":
+			if m.EditorState.Editor != nil && msg.TargetID == "editor:"+m.EditorState.ActiveView {
+				return m, m.openFileLanguageMenu(m.EditorState.Editor)
 			}
 		case "git":
 			return m, m.toggleGitPanel()

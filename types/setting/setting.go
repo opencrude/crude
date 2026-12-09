@@ -674,6 +674,11 @@ type Editor struct {
 	// default), MarkdownViewSplit or MarkdownViewSource. Each tab can change
 	// it. See docs/reference/editor.md.
 	MarkdownView string `json:"markdown_view,omitempty"`
+	// FileLanguages is the language that the user chose to highlight one
+	// file, by FileLanguageKey: a code-intelligence catalog language ID, or
+	// PlainTextLanguage. A file without an entry uses the language that its
+	// name selects. The choice never selects a language server.
+	FileLanguages map[string]string `json:"file_languages,omitempty"`
 }
 
 // Markdown file views.

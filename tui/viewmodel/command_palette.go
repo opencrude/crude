@@ -1,23 +1,27 @@
 package viewmodel
 
 import (
-	"crude/core/coreprotocol"
-	"crude/tui/screens/gitpanel"
-	"crude/types/conversation"
-	"crude/types/insight"
-	"crude/types/setting"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
+	"crude/core/shellport"
+	"crude/tui/editor"
 	"crude/tui/screens/connectionpopover"
+	"crude/tui/screens/gitpanel"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/termdock"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/conversation"
+	"crude/types/insight"
+	"crude/types/setting"
 )
 
 // paletteCategories orders the palette's groups. Every palette entry belongs
@@ -25,12 +29,35 @@ import (
 // is left out rather than shown under an unlabeled group.
 var paletteCategories = []string{"Session", "File", "View", "Git", "App"}
 
+// paletteOrder is the deliberate order within each group: the commands used
+// most come first. Every palette command is listed.
+var paletteOrder = []string{
+	// Session
+	"agent.newSession", "composer.toggle", "file.attach", "agents.previous", "app.copyLastAssistant",
+	"memory.browse", "board.browse", "plan.review", "plan.send", "plan.implement", "plan.evidence",
+	// File
+	"search.file.open", "search.project.open", "search.project.replace", "lsp.outline", "file.newBuffer",
+	"file.new", "file.close", "file.revealInTree", "file.language", "file.encoding", "history.open",
+	"history.snapshot", "editor.privateRecovery",
+	// View
+	"view.toggle.sidebar", "terminal.toggle", "terminal.new", "terminal.picker", "terminal.menu",
+	"view.activity.workspaces", "lsp.problems", "status.overview", "performance.open", "markdown.preview",
+	"markdown.split", "markdown.source", "lsp.inlayShow", "lsp.inlayHide", "lsp.inlayRefresh", "notifications.test",
+	// Git
+	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
+	// App
+	"settings.open", "settings.workspace", "app.toggleTheme", "lsp.restart", "remote.connect", "remote.switch",
+	"remote.health", "update.check", "update.restart", "diagnostics.report", "app.quit",
+}
+
 type cmdEntry struct {
 	ID       string
 	Label    string
 	Shortcut string
 	Category string
-	Icon     string
+	// Icon is the shown icon: Icons.Text, or Icons.Nerd with a Nerd Font.
+	Icon  string
+	Icons ui.ActionIcon
 }
 
 // paletteEntriesFromRegistry lists the commands that make sense from
@@ -42,6 +69,16 @@ func paletteEntriesFromRegistry(registry *ui.ActionRegistry) []cmdEntry {
 	for i, category := range paletteCategories {
 		order[category] = i
 	}
+	rank := make(map[string]int, len(paletteOrder))
+	for i, id := range paletteOrder {
+		rank[id] = i
+	}
+	position := func(id string) int {
+		if i, ok := rank[id]; ok {
+			return i
+		}
+		return len(paletteOrder) // a command added without an order goes last
+	}
 	var entries []cmdEntry
 	for _, a := range registry.All() {
 		if a.ID == "palette.open" || a.DisplayOnly || a.Contextual || a.FocusContext != "" {
@@ -50,20 +87,123 @@ func paletteEntriesFromRegistry(registry *ui.ActionRegistry) []cmdEntry {
 		if _, ok := order[a.Category]; !ok {
 			continue
 		}
-		icon := a.Icon
-		if icon == "" {
-			icon = " "
-		}
 		entries = append(entries, cmdEntry{
 			ID:       string(a.ID),
 			Label:    a.Label,
 			Shortcut: ui.FormatShortcut(registry.HintFor(a.ID)),
 			Category: a.Category,
-			Icon:     icon,
+			Icon:     a.Icon.Text,
+			Icons:    a.Icon,
 		})
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return order[entries[i].Category] < order[entries[j].Category] })
+	sort.SliceStable(entries, func(i, j int) bool {
+		if a, b := order[entries[i].Category], order[entries[j].Category]; a != b {
+			return a < b
+		}
+		return position(entries[i].ID) < position(entries[j].ID)
+	})
 	return entries
+}
+
+// showIn keeps only the commands that can act now and shows one icon set:
+// Nerd Font glyphs when the font has them, otherwise ASCII.
+func (m *commandPaletteModel) showIn(nerdFont bool, available func(id string) bool) {
+	shown := m.items[:0]
+	for _, entry := range m.items {
+		if available != nil && !available(entry.ID) {
+			continue
+		}
+		entry.Icon = entry.Icons.Text
+		if nerdFont {
+			entry.Icon = entry.Icons.Nerd
+		}
+		shown = append(shown, entry)
+	}
+	m.items = shown
+	m.applyFilter()
+}
+
+// paletteCommandAvailable reports whether a palette command can act now.
+// A command that could only explain why it does nothing is left out: plan
+// commands need a proposed plan, file commands an open editor, Markdown views
+// a Markdown file, Git commands a repository and update commands a release
+// build. Reading this never starts work.
+func (m *App) paletteCommandAvailable(id string) bool {
+	var ed *editor.Editor
+	if m.EditorState != nil && m.EditorState.Editor != nil && m.EditorState.Editor.IsOpen() {
+		ed = m.EditorState.Editor
+	}
+	switch id {
+	case "plan.review":
+		_, ok := m.latestPlanRevision(m.activeRootAgent())
+		return ok
+	case "plan.send", "plan.implement":
+		if doc, ok := m.planDocumentOf(ed); ok {
+			return doc.revision.Outcome == ""
+		}
+		revision, ok := m.latestPlanRevision(m.activeRootAgent())
+		return ok && revision.Outcome == ""
+	case "plan.evidence":
+		agentID := m.activeRootAgent()
+		if doc, ok := m.planDocumentOf(ed); ok {
+			agentID = doc.agentID
+		}
+		review, _ := m.ws.PlanReviewForAgent(agentID)
+		return slices.ContainsFunc(review.Revisions, func(r conversation.PlanRevision) bool { return len(r.Evidence) > 0 })
+	case "file.close":
+		return m.Win != nil && m.Win.ActiveTab() != nil
+	case "file.revealInTree":
+		return ed != nil && ed.FilePath() != "" && m.Tree != nil && m.Tree.Model != nil
+	case "file.language":
+		return ed != nil
+	case "file.encoding":
+		return ed != nil && !ed.ReadOnly() && (ed.FilePath() == "" || m.editor.live[ed.Primary()] != nil)
+	case "lsp.outline":
+		service := m.ws.LSPMgr()
+		if ed == nil || ed.FilePath() == "" || service == nil {
+			return false
+		}
+		connected, status, _ := service.Status()
+		return connected && status == editor.LSPConnected
+	case "lsp.inlayShow", "lsp.inlayHide", "lsp.inlayRefresh":
+		service := m.ws.LSPMgr()
+		if ed == nil || ed.FilePath() == "" || service == nil {
+			return false
+		}
+		if enabled, _ := service.InlayHintsState(); !enabled {
+			return false
+		}
+		hidden := m.lsp.inlays[ed] != nil && m.lsp.inlays[ed].hidden
+		if id == "lsp.inlayShow" {
+			return hidden
+		}
+		return !hidden
+	case "markdown.preview", "markdown.split", "markdown.source":
+		return m.activeMarkdown() != nil
+	case "git.review", "git.history", "git.lfs.install", "git.lfs.pull":
+		return m.git.panel != nil && m.git.panel.Snapshot().RepositoryRoot != ""
+	case "view.activity.git":
+		return m.git.panel != nil
+	case "terminal.menu":
+		return m.currentTerminalID() != ""
+	case "app.copyLastAssistant":
+		return m.activeMsgList() != nil
+	case "history.open":
+		return m.history.panel != nil
+	case "history.snapshot":
+		return m.ws.LocalHistory() != nil
+	case "update.check", "update.restart":
+		updates, ok := m.ws.(shellport.Updates)
+		if !ok {
+			return false
+		}
+		status, observed := updates.UpdateStatus()
+		if observed && status.State == coreprotocol.UpdateDevelopment {
+			return false
+		}
+		return id == "update.check" || observed && status.State == coreprotocol.UpdateReady
+	}
+	return true
 }
 
 type commandPaletteModel struct {
@@ -227,6 +367,7 @@ func (m *App) toggleCommandPalette() (tea.Model, tea.Cmd) {
 		m.overlayHost.Close(ui.OverlayCommandPalette)
 		return m.executePaletteCommand(cmdID)
 	}, m.actionRegistry)
+	model.showIn(panelchrome.NerdFont(m.Theme), m.paletteCommandAvailable)
 
 	return m.openCommandPicker(model, "Command Palette")
 }
@@ -546,6 +687,8 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		return m.createPaneUntitled(m.Win.ActiveGroup())
 	case "file.encoding":
 		return m.openEncodingMenu(m.EditorState.Editor)
+	case "file.language":
+		return m.openFileLanguageMenu(m.EditorState.Editor)
 
 	case "editor.privateRecovery":
 		return m.OpenEditorRecoveryBrowser()

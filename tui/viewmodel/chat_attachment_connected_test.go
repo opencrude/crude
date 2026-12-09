@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -81,15 +82,23 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	})
 	second.app.composer.input.SetInput("PEER DRAFT MUST SURVIVE PREVIEWS")
 	clickTranscriptAttachment(t, second.app, text.DisplayName())
-	if ed := second.app.EditorState.Editor; currentAttachmentWindow(second.app) == nil || ed == nil || !ed.ReadOnly() || ed.Value() != content || second.app.Win.ActiveTab().Resource.ID != attachmentWindowPath(text) {
-		t.Fatal("reattached transcript did not open the exact read-only document window")
+	copyEditor := second.app.EditorState.Editor
+	if currentAttachmentWindow(second.app) == nil || copyEditor == nil || copyEditor.ReadOnly() || copyEditor.Value() != content ||
+		copyEditor.FilePath() != "" || copyEditor.Modified() || copyEditor.DocumentState().DocumentID == "" {
+		t.Fatal("captured text did not open as a clean, editable copy in its own window")
+	}
+	copyTab, tabs := second.app.Win.ActiveTab().ID, second.app.Win.TabCount()
+	second.app.switchToAgentView(agentID)
+	clickTranscriptAttachment(t, second.app, text.DisplayName())
+	if second.app.Win.ActiveTab().ID != copyTab || second.app.Win.TabCount() != tabs {
+		t.Fatal("opening the attachment again made a second copy")
 	}
 	if retained, ok := second.app.RefStore().Reference(text.ID); !ok || retained.Content != content {
 		t.Fatal("reading a transfer projection replaced the canonical reference")
 	}
 	closeAttachmentWindowForTest(t, second.app)
-	if currentAttachmentWindow(second.app) != nil || second.app.Win.TabByTitle(second.app.editorTabTitle(attachmentWindowPath(text))) != nil {
-		t.Fatal("closing the pane window retained the attachment tab")
+	if currentAttachmentWindow(second.app) != nil || second.app.Win.TabByID(copyTab) != nil {
+		t.Fatal("closing the unchanged copy kept its tab or asked to save it")
 	}
 	clickTranscriptAttachment(t, second.app, media.DisplayName())
 	if currentAttachmentWindow(second.app) == nil || second.app.activeImageView() == nil || second.app.Win.ActiveTab().Resource.ID != attachmentWindowPath(media) {
@@ -109,6 +118,41 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 		t.Fatal("reattached connected media did not use native terminal graphics")
 	}
 	closeAttachmentWindowForTest(t, second.app)
+
+	// An edit changes only the copy; the sent attachment keeps its text.
+	clickTranscriptAttachment(t, second.app, text.DisplayName())
+	edited := second.app.EditorState.Editor
+	_, paste := second.app.Update(tea.PasteMsg{Content: "EDITED "})
+	runAppCommand(t, second.app, paste)
+	if edited == nil || edited.Value() == content || !edited.Modified() {
+		t.Fatal("the copy did not accept an edit")
+	}
+	if retained, ok := second.app.RefStore().Reference(text.ID); !ok || retained.Content != content {
+		t.Fatal("editing the copy changed the sent attachment")
+	}
+	// Save through the regular first-save dialog before returning to chat.
+	// Otherwise the still-open, dirty document window can cover the next link.
+	renameConnectedKey(t, second, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if !second.app.overlayHost.IsOpen(ui.OverlayFilePicker) {
+		t.Fatal("saving the copy did not ask for a destination")
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{second}, func() bool {
+		return !second.app.FilePicker.AsyncDirectoryLoading()
+	})
+	renameConnectedKey(t, second, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	const copyName = "edited-attachment.txt"
+	_, paste = second.app.Update(tea.PasteMsg{Content: copyName})
+	runAppCommand(t, second.app, paste)
+	renameConnectedKey(t, second, tea.KeyPressMsg{Code: tea.KeyEnter})
+	target := filepath.Join(root, copyName)
+	remoteJourneyUntil(t, []remoteJourneyShell{second}, func() bool {
+		return edited.FilePath() == target && !edited.Modified()
+	})
+	if saved, err := os.ReadFile(target); err != nil || string(saved) != edited.Value() || string(saved) == content {
+		t.Fatalf("the copy did not save its edited content: %q (%v)", saved, err)
+	}
+	runAppCommand(t, second.app, second.app.closePopupWindowByID(string(paneWindowID(second.app.Win.ActiveGroup()))))
+	second.app.switchToAgentView(agentID)
 	if second.app.composer.input.Value() != "PEER DRAFT MUST SURVIVE PREVIEWS" || calls.Load() != 1 {
 		t.Fatal("attachment preview consumed a draft or replayed model work")
 	}
@@ -142,6 +186,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 		return first.app.ws.LoadAppSettings().UI.AttachmentOpen == setting.AttachmentOpenSystem && !body.Model().Saving()
 	})
 	second.app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	second.app.switchToAgentView(agentID)
 	clickTranscriptAttachment(t, second.app, media.DisplayName())
 	path := desktopAttachmentFile(t, secondCalls, false)
 	copy, err := os.ReadFile(path)

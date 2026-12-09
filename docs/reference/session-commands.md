@@ -14,7 +14,15 @@ keeps the text after it as the draft; `/plan`, `/goal`, `/loop`, `/skills` and
 `/mcps` read the rest of the line. A draft that is only an unknown `/name` is
 explained and kept for correction, never sent or cleared. The command palette
 (Ctrl+Alt+P) lists only global commands with their live shortcuts; there is no
-Help window and no `/model` (model choice lives in `/settings`). Plan mode,
+Help window and no `/model` (model choice lives in `/settings`). Each command
+has one icon in two sets (`ui.ActionIcon`): a Nerd Font glyph, or one
+printable ASCII character when the theme has no Nerd Font; a list never mixes
+them. Groups keep a deliberate order (`paletteOrder`) with common commands
+first, and search ranks an exact label, then a prefix, then a word. A command
+that cannot act now is not listed: plan commands need a proposed plan, file
+commands an open editor, Markdown views a Markdown file, inlay commands a
+language service, Git commands a repository and **Restart to Update** an
+installed update. Plan mode,
 goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 `/fork`); Crude adds runtime enforcement and an independent goal verifier.
 There is no `/sessions`: earlier agents are listed under **Previous agents** in

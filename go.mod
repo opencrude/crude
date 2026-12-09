@@ -190,3 +190,8 @@ replace github.com/modelcontextprotocol/go-sdk => ./third_party/go-sdk
 
 // Keep the Windows close request when reporting a watch error. See third_party/fsnotify/CRUDE.md.
 replace github.com/fsnotify/fsnotify => ./third_party/fsnotify
+
+require (
+	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
+	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
+)

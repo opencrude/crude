@@ -1,7 +1,13 @@
 package ui
 
 import (
+	"slices"
+	"strconv"
+
 	"crude/text/textsearch"
+	"crude/tui/cell"
+	"crude/tui/rendering"
+	"crude/tui/surface"
 	"crude/tui/theme"
 )
 
@@ -18,12 +24,33 @@ const (
 // ContextMenuActivate is the action ID emitted when a menu item is activated.
 const ContextMenuActivate = "contextmenu.activate"
 
-// ContextMenuPayload carries section/item indices for activation.
+// ContextMenuPayload names the item of a row by the level that owns it. A
+// search result found in a closed submenu therefore activates exactly like
+// the same row reached by opening that submenu.
 type ContextMenuPayload struct {
+	Menu       *ContextMenuState // level that owns the item
 	SectionIdx int
 	ItemIdx    int
-	FlatIdx    int
+	FlatIdx    int // index in Menu.FlatItems; -1 for a disabled item
+	// Path names the submenus between the displayed level and a search
+	// result, outermost first. It is empty for the level's own rows.
+	Path string
 }
+
+// Item returns the menu item that the row names.
+func (p ContextMenuPayload) Item() (ContextMenuItem, bool) {
+	if p.Menu == nil || p.SectionIdx < 0 || p.SectionIdx >= len(p.Menu.Sections) {
+		return ContextMenuItem{}, false
+	}
+	items := p.Menu.Sections[p.SectionIdx].Items
+	if p.ItemIdx < 0 || p.ItemIdx >= len(items) {
+		return ContextMenuItem{}, false
+	}
+	return items[p.ItemIdx], true
+}
+
+// contextMenuPathSeparator joins submenu labels in a search result.
+const contextMenuPathSeparator = " " + contextMenuChevron + " "
 
 // BuildContextMenuFrame builds a WindowFrame + List context menu.
 // Replaces PopupChromeLines for the product "context-menu" floating window.
@@ -44,19 +71,11 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 	list := NewList(ComponentID(ContextMenuListID), tokens)
 	list.SetWrap(true)
 	list.SetActivateAction(ContextMenuActivate)
+	list.SetFollowPointer(true)
+	list.SetRowPainter(contextMenuRowPainter(st.columns()))
 	list.pinnedBottomRows = pinned
 	list.SetItems(items)
-	// Restore cursor from state (flat index of selectable items → list index).
-	if st.Cursor >= 0 && st.Cursor < len(st.FlatItems) {
-		flat := st.FlatItems[st.Cursor]
-		for i, it := range items {
-			if p, ok := it.Payload.(ContextMenuPayload); ok &&
-				p.SectionIdx == flat.sectionIdx && p.ItemIdx == flat.itemIdx {
-				list.SelectIndex(i)
-				break
-			}
-		}
-	}
+	selectContextMenuCursor(list, st)
 
 	w := ContextMenuPopupWidth(st)
 	h := ContextMenuPopupHeight(st)
@@ -65,7 +84,7 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 	frame.SetClosable(false)
 	var content Component = list
 	focus := ComponentID(ContextMenuListID)
-	if st.SearchPlaceholder != "" {
+	if st.Searchable() {
 		body := newSearchableMenu(st, tokens, list)
 		content, focus = body, ContextMenuFilterID
 	}
@@ -77,8 +96,17 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 }
 
 // contextMenuListItems keeps activation indices in the original menu, even
-// when a search has removed rows above an item.
+// when a search has removed rows above an item. A search in a level without
+// resource sections lists matching rows of the level and of every submenu.
 func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (items []ListItem, pinned int) {
+	if !query.Empty() && !st.hasSearchableSection() {
+		items = contextMenuResults(nil, st, "", query)
+		rankContextMenuRows(items, query)
+		if len(items) == 0 {
+			items = append(items, ListItem{Label: "No matches", Disabled: true})
+		}
+		return items, 0
+	}
 	flatIdx, searchEnd := 0, -1
 	for si, sec := range st.Sections {
 		if si > 0 {
@@ -101,22 +129,139 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 			if id == "" {
 				id = item.Label
 			}
-			items = append(items, ListItem{
-				ID: id, Label: item.Label, Detail: item.Detail, Trailing: item.Trailing,
-				Disabled: item.Disabled, Payload: ContextMenuPayload{SectionIdx: si, ItemIdx: ii, FlatIdx: index},
-			})
+			items = append(items, contextMenuRow(id, item, ContextMenuPayload{Menu: st, SectionIdx: si, ItemIdx: ii, FlatIdx: index}))
 		}
 		if sec.Searchable && len(items) == firstRow {
 			items = append(items, ListItem{Label: "No matches", Disabled: true})
+		} else if sec.Searchable && !query.Empty() {
+			rankContextMenuRows(items[firstRow:], query)
 		}
 		if sec.Searchable {
 			searchEnd = len(items)
 		}
 	}
-	if st.SearchPlaceholder != "" && searchEnd >= 0 {
+	if st.Searchable() && searchEnd >= 0 {
 		pinned = len(items) - searchEnd
 	}
 	return items, pinned
+}
+
+// contextMenuResults walks a level and its submenus in display order. The
+// row ID includes the path, so equal labels in two submenus stay distinct.
+func contextMenuResults(items []ListItem, st *ContextMenuState, path string, query textsearch.ListQuery) []ListItem {
+	flatIdx := 0
+	for si, sec := range st.Sections {
+		for ii, item := range sec.Items {
+			index := -1
+			if !item.Disabled {
+				index = flatIdx
+				flatIdx++
+			}
+			if query.Match(item.Label, item.SearchText) {
+				id := path + "/" + strconv.Itoa(si) + "." + strconv.Itoa(ii)
+				items = append(items, contextMenuRow(id, item, ContextMenuPayload{Menu: st, SectionIdx: si, ItemIdx: ii, FlatIdx: index, Path: path}))
+			}
+			if item.Submenu != nil {
+				next := item.Label
+				if path != "" {
+					next = path + contextMenuPathSeparator + item.Label
+				}
+				items = contextMenuResults(items, item.Submenu, next, query)
+			}
+		}
+	}
+	return items
+}
+
+// rankContextMenuRows puts the best matches first and keeps the menu order
+// among equal matches.
+func rankContextMenuRows(rows []ListItem, query textsearch.ListQuery) {
+	slices.SortStableFunc(rows, func(a, b ListItem) int {
+		return query.Rank(a.Label, a.SearchText) - query.Rank(b.Label, b.SearchText)
+	})
+}
+
+func contextMenuRow(id string, item ContextMenuItem, payload ContextMenuPayload) ListItem {
+	return ListItem{
+		ID: id, Label: item.Label, Detail: item.Detail, SearchText: item.SearchText, Trailing: item.Trailing,
+		Disabled: item.Disabled, Payload: payload,
+	}
+}
+
+// contextMenuRowPainter paints one level's rows on fixed columns: a choice
+// mark, the label (after the submenu path of a search result), badges, the
+// detail and the submenu chevron. Every row of the level reserves the same
+// columns, so labels, details and chevrons align.
+func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
+	return func(buf *surface.CellBuffer, x, y, width int, item ListItem, st ControlState, _ PaintContext, tokens *TokenSet) {
+		payload, _ := item.Payload.(ContextMenuPayload)
+		menuItem, _ := payload.Item()
+		fg, bg := tokens.ListRowColors(st)
+		if st == StateDefault || st == StateDisabled {
+			bg = tokens.Color(ColorPopupBg)
+		}
+		fg, muted := tokens.MenuInk(st, fg)
+		attr := cell.Attrs(0)
+		if st == StateFocused || st == StateSelected {
+			attr = cell.AttrBold
+		}
+		left := max(0, tokens.FormIndent())
+		right := width
+		if columns.chevrons && right-left > contextMenuChevronW {
+			right -= contextMenuChevronW
+			if menuItem.Submenu != nil {
+				buf.WriteString(x+right+1, y, contextMenuChevron, muted, bg, 0)
+			}
+		}
+		if columns.marks && right-left > contextMenuMarkW {
+			if menuItem.Checked {
+				mark := tokens.Color(ColorAccent)
+				if st == StateFocused {
+					mark = fg // the accent fill would hide an accent mark
+				}
+				buf.WriteString(x+left, y, contextMenuMark, mark, bg, attr)
+			}
+			left += contextMenuMarkW
+		}
+		available := right - left
+		if available <= 0 {
+			return
+		}
+		const minLabel = 5
+		if badges, badgeW := item.Trailing.Fit(available - minLabel - TableMinGap); badgeW > 0 {
+			buf.WriteString(x+right-badgeW, y, badges, muted, bg, 0)
+			available -= badgeW + TableMinGap
+		}
+		if payload.Path != "" {
+			// A result keeps its own label whole; the path gives way first.
+			prefix := payload.Path + contextMenuPathSeparator
+			room := available - rendering.VisibleWidth(item.Label) - TableMinGap - rendering.VisibleWidth(item.Detail)
+			if room > 1 {
+				prefix = rendering.TruncateVisual(prefix, room, "…")
+				written := rendering.VisibleWidth(prefix)
+				buf.WriteString(x+left, y, prefix, muted, bg, 0)
+				left += written
+				available -= written
+			}
+		}
+		paintMenuDetail(buf, x+left, y, available, item.Label, item.Detail, fg, muted, bg, attr)
+	}
+}
+
+// selectContextMenuCursor selects the level's cursor row in its own list.
+func selectContextMenuCursor(list *List, st *ContextMenuState) bool {
+	if st.Cursor < 0 || st.Cursor >= len(st.FlatItems) {
+		return false
+	}
+	flat := st.FlatItems[st.Cursor]
+	for i, it := range list.Items() {
+		if p, ok := it.Payload.(ContextMenuPayload); ok && p.Menu == st &&
+			p.SectionIdx == flat.sectionIdx && p.ItemIdx == flat.itemIdx {
+			list.SelectIndex(i)
+			return true
+		}
+	}
+	return false
 }
 
 // searchableMenu composes the standard filter, uniform list and scrollbar.
@@ -132,14 +277,13 @@ type searchableMenu struct {
 func newSearchableMenu(st *ContextMenuState, tokens *TokenSet, list *List) *searchableMenu {
 	body := &searchableMenu{Base: NewBase("context-menu/body"), state: st, list: list}
 	body.filter = NewFilterField(ContextMenuFilterID, tokens)
-	body.filter.SetPlaceholder(st.SearchPlaceholder)
+	body.filter.SetPlaceholder(st.Placeholder())
 	body.filter.SetPrompt(SearchGlyphEnd(tokens))
 	body.filter.SetPromptPlacement(PromptEnd)
 	body.filter.OnChanged(func(string) { body.refresh(false) })
 	body.scrollbar = NewScrollbarControl(ContextMenuScrollbarID, list.Scroll(), tokens)
 	body.scrollbar.SetSurfaceBackground(ColorPopupBg)
 	body.scrollbar.SetPointerTargetSize(1)
-	list.SetFollowPointer(true)
 	return body
 }
 
@@ -179,7 +323,8 @@ func (m *searchableMenu) refresh(stable bool) {
 	// Enter must not select a fixed command just because there are no
 	// selectable results. Preserve an explicit command choice on refresh.
 	if selected, ok := m.list.Selected(); ok && !query.Empty() && (!stable || previous.ID != selected.ID) {
-		if p, ok := selected.Payload.(ContextMenuPayload); ok && !m.state.Sections[p.SectionIdx].Searchable {
+		if p, ok := selected.Payload.(ContextMenuPayload); ok && p.Menu == m.state &&
+			m.state.hasSearchableSection() && !m.state.Sections[p.SectionIdx].Searchable {
 			m.list.Selection().ClearSelection()
 		}
 	}
@@ -208,10 +353,22 @@ func RefreshSearchableContextMenu(cw *ComponentWidget) {
 	}
 	if body, ok := cw.Host().Component("context-menu/body").(*searchableMenu); ok {
 		body.refresh(true)
+		body.list.SetRowPainter(contextMenuRowPainter(body.state.columns()))
 		cw.preferW = ContextMenuPopupWidth(body.state)
 		cw.Host().MarkLayout()
 		cw.MarkContentDirty()
 	}
+}
+
+// ContextMenuQuery returns the text typed in a level's search field.
+func ContextMenuQuery(cw *ComponentWidget) string {
+	if cw == nil || cw.Host() == nil {
+		return ""
+	}
+	if body, ok := cw.Host().Component("context-menu/body").(*searchableMenu); ok {
+		return body.filter.Value()
+	}
+	return ""
 }
 
 // ContextMenuList returns the list component from a framed menu, if present.
@@ -220,6 +377,77 @@ func ContextMenuList(cw *ComponentWidget) *List {
 		return nil
 	}
 	return findList(cw.Root(), ComponentID(ContextMenuListID))
+}
+
+// ContextMenuRowAt returns the row under a window-local point and the
+// window-local row it occupies. A row spans the frame padding on its left;
+// separators, headers, gaps and the scrollbar are not rows.
+func ContextMenuRowAt(cw *ComponentWidget, x, y int) (ContextMenuPayload, int, bool) {
+	list, index, ok := contextMenuRowIndex(cw, x, y)
+	if !ok {
+		return ContextMenuPayload{}, 0, false
+	}
+	payload, ok := list.items[index].Payload.(ContextMenuPayload)
+	return payload, y, ok
+}
+
+// SelectContextMenuRowAt selects the row under a window-local point, as a
+// pointer does, and reports whether it is a row.
+func SelectContextMenuRowAt(cw *ComponentWidget, x, y int) bool {
+	list, index, ok := contextMenuRowIndex(cw, x, y)
+	if !ok {
+		return false
+	}
+	if list.SelectedIndex() != index {
+		list.SelectIndex(index)
+		if h := cw.Host(); h != nil {
+			h.MarkPaint()
+		}
+	}
+	return true
+}
+
+func contextMenuRowIndex(cw *ComponentWidget, x, y int) (*List, int, bool) {
+	list := ContextMenuList(cw)
+	if list == nil || cw.Host() == nil {
+		return nil, 0, false
+	}
+	r, ok := cw.Host().ScreenRect(list.ID())
+	if !ok || x < 0 || x >= r.X+r.W || y < r.Y || y >= r.Y+r.H {
+		return nil, 0, false
+	}
+	index := list.indexAtRow(y - r.Y)
+	if index < 0 || index >= len(list.items) || !list.items[index].Selectable() {
+		return nil, 0, false
+	}
+	return list, index, true
+}
+
+// ContextMenuSelection returns the selected row and the window-local row it
+// occupies. A selected row scrolled out of view reports no row.
+func ContextMenuSelection(cw *ComponentWidget) (ContextMenuPayload, int, bool) {
+	list := ContextMenuList(cw)
+	if list == nil || cw.Host() == nil {
+		return ContextMenuPayload{}, 0, false
+	}
+	item, ok := list.Selected()
+	if !ok || !item.Selectable() {
+		return ContextMenuPayload{}, 0, false
+	}
+	payload, ok := item.Payload.(ContextMenuPayload)
+	if !ok {
+		return ContextMenuPayload{}, 0, false
+	}
+	r, mounted := cw.Host().ScreenRect(list.ID())
+	if !mounted {
+		return payload, 0, false
+	}
+	for row := range r.H {
+		if list.indexAtRow(row) == list.SelectedIndex() {
+			return payload, r.Y + row, true
+		}
+	}
+	return payload, 0, false
 }
 
 // SyncContextMenuCursor writes the list selection back into st.Cursor (flat index).
@@ -236,7 +464,7 @@ func SyncContextMenuCursor(cw *ComponentWidget, st *ContextMenuState) {
 		return
 	}
 	p, ok := item.Payload.(ContextMenuPayload)
-	if !ok || p.FlatIdx < 0 {
+	if !ok || p.Menu != st || p.FlatIdx < 0 {
 		return
 	}
 	st.Cursor = p.FlatIdx
@@ -251,18 +479,9 @@ func ApplyContextMenuCursor(cw *ComponentWidget, st *ContextMenuState) {
 	if list == nil {
 		return
 	}
-	if st.Cursor < 0 || st.Cursor >= len(st.FlatItems) {
-		return
-	}
-	flat := st.FlatItems[st.Cursor]
-	for i, it := range list.Items() {
-		if p, ok := it.Payload.(ContextMenuPayload); ok &&
-			p.SectionIdx == flat.sectionIdx && p.ItemIdx == flat.itemIdx {
-			list.SelectIndex(i)
-			if h := cw.Host(); h != nil {
-				h.MarkPaint()
-			}
-			return
+	if selectContextMenuCursor(list, st) {
+		if h := cw.Host(); h != nil {
+			h.MarkPaint()
 		}
 	}
 }

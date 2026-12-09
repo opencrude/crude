@@ -59,7 +59,9 @@ type paneFilesOpenedMsg struct {
 	restore           *placenav.Location     // Go Back/Forward place of a reopened file
 	attachment        *attachmentOpenState
 	attachmentCaption bool // editable paste media uses its chip caption as a title
-	navigation        *paneNavigation
+	// attachmentCopy names the captured attachment that an unnamed copy shows.
+	attachmentCopy string
+	navigation     *paneNavigation
 	// window = landed tab in its own window (Open in window).
 	window bool
 	// activePath selects the remembered document after a restored pane opens.
@@ -220,7 +222,7 @@ func (m *App) createPaneUntitled(group window.GroupID) tea.Cmd {
 	return m.clientIOCommand(context.Background(), func(owner context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(owner, 30*time.Second)
 		defer cancel()
-		snapshot, err := msg.refs.createUntitled(ctx)
+		snapshot, err := msg.refs.createUntitled(ctx, "", "")
 		msg.files = []paneFilePrepared{{path: documentEditorKey(snapshot), snapshot: &snapshot, err: err}}
 		return msg
 	})
@@ -377,6 +379,12 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if doc := m.EditorState.Tabs[msg.files[0].path]; doc != nil {
 			doc.Editor.SetDisplayTitle(a.ref.Caption())
 			m.syncEditorTabPresentation()
+			if msg.attachmentCopy != "" {
+				if m.editor.attachmentCopies == nil {
+					m.editor.attachmentCopies = make(map[string]string)
+				}
+				m.editor.attachmentCopies[msg.attachmentCopy] = msg.files[0].path
+			}
 		}
 	}
 	if msg.activePath != "" {

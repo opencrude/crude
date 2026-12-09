@@ -94,6 +94,7 @@ type TextArea struct {
 	clipboardCopy func(string) tea.Cmd
 	styles        []TextStyleRun
 	colorRevision uint64
+	images        *textAreaImages
 }
 
 // TextStyle is the ink of read-only text: a theme role or an explicit colour,
@@ -262,6 +263,7 @@ func (t *TextArea) EditState() TextAreaState {
 
 // SetValue replaces the content and places the cursor at the end.
 func (t *TextArea) SetValue(s string) {
+	t.images = nil
 	t.StopSelecting()
 	t.edit.SetValue(s)
 	t.cursor.MarkActivity()
@@ -599,6 +601,9 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 	first := t.ScrollOffset()
 	cursorRow := w.lines[t.edit.curLine].first + w.lines[t.edit.curLine].rowAtCursor(t.edit.curCol)
 	cursorPos := w.lines[t.edit.curLine].flat + t.edit.curCol
+	if t.images != nil {
+		defer t.paintImages(buf, textX, oy, r.H, bg)
+	}
 	for li := w.lineAtRow(first); li < len(w.lines); li++ {
 		line := w.lines[li]
 		for si := max(0, first-line.first); si < len(line.rows); si++ {

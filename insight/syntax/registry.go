@@ -32,9 +32,17 @@ type grammar struct {
 // the file's language and names its grammar; this package only knows which
 // grammars it links.
 func LanguageForPath(path string) (syntaxdata.LanguageID, bool) {
-	c := catalog.Current()
-	language, ok := c.LanguageForPath(path, nil)
-	if !ok || language.Grammar == "" {
+	language, ok := catalog.Current().LanguageForPath(path, nil)
+	if !ok {
+		return "", false
+	}
+	return LanguageFor(language)
+}
+
+// LanguageFor returns the linked grammar that the catalog names for a
+// language, such as the language a user chose for a file.
+func LanguageFor(language catalog.Language) (syntaxdata.LanguageID, bool) {
+	if language.Grammar == "" {
 		return "", false
 	}
 	id := syntaxdata.LanguageID(language.Grammar)

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"crude/tui/rendering"
@@ -17,9 +18,15 @@ type ContextMenuItem struct {
 	Label      string
 	Detail     string // optional right-aligned hint (e.g. "Ctrl+F")
 	Disabled   bool
+	// Checked marks the current choice among alternatives. A level with a
+	// checked row gives every row the same mark column, so labels align.
+	Checked bool
 	// KeepOpen lets a selection toggle update this menu before a separate confirmation.
 	KeepOpen bool
 	Action   func()
+	// Submenu is the next level. Activating the row opens it beside the row
+	// instead of running Action. Detail can name the current choice inside.
+	Submenu *ContextMenuState
 }
 
 // ContextMenuSection groups related items separated by a thin
@@ -33,15 +40,42 @@ type ContextMenuSection struct {
 
 // ContextMenuState tracks the popup's current selection and the
 // flattened list of selectable items. The App owns this and feeds
-// it to the renderer on each frame.
+// it to the renderer on each frame. One state is one level of a
+// cascading menu; an item's Submenu is the state of the next level.
 type ContextMenuState struct {
 	Title             string // popup window title (e.g. "Editor")
-	SearchPlaceholder string // empty for an ordinary menu
+	SearchPlaceholder string // empty for an ordinary menu without submenus
 	OnClose           func() // optional lifetime of work owned by this menu
 	Sections          []ContextMenuSection
 	Cursor            int // index into FlatItems
 	FlatItems         []flatItem
 }
+
+// ContextMenuLevelID is the overlay of one level of a cascading menu. The
+// root keeps OverlayContextMenu; level n opens beside a row of level n-1.
+func ContextMenuLevelID(depth int) OverlayID {
+	if depth <= 0 {
+		return OverlayContextMenu
+	}
+	return OverlayID(string(OverlayContextMenu) + "/" + strconv.Itoa(depth))
+}
+
+// ContextMenuDepth reports the level of a context menu window ID.
+func ContextMenuDepth(id string) (int, bool) {
+	if id == string(OverlayContextMenu) {
+		return 0, true
+	}
+	rest, ok := strings.CutPrefix(id, string(OverlayContextMenu)+"/")
+	if !ok {
+		return 0, false
+	}
+	depth, err := strconv.Atoi(rest)
+	return depth, err == nil && depth > 0
+}
+
+// contextMenuFindAction is the search prompt of a level that opens other
+// levels: a search reaches the rows of the levels below it.
+const contextMenuFindAction = "Find an action"
 
 type flatItem struct {
 	sectionIdx int
@@ -52,6 +86,55 @@ type flatItem struct {
 func (s *ContextMenuState) HasRows() bool {
 	for _, section := range s.Sections {
 		if len(section.Items) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// HasSubmenus reports whether a row of this level opens another level.
+func (s *ContextMenuState) HasSubmenus() bool {
+	for _, section := range s.Sections {
+		for _, item := range section.Items {
+			if item.Submenu != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Searchable reports whether the level has a search field. A level with
+// submenus always has one, because a search finds rows in its submenus.
+func (s *ContextMenuState) Searchable() bool {
+	return s.SearchPlaceholder != "" || s.HasSubmenus()
+}
+
+// Placeholder is the hint of the level's search field.
+func (s *ContextMenuState) Placeholder() string {
+	if s.SearchPlaceholder != "" {
+		return s.SearchPlaceholder
+	}
+	if s.HasSubmenus() {
+		return contextMenuFindAction
+	}
+	return ""
+}
+
+func (s *ContextMenuState) hasChecks() bool {
+	for _, section := range s.Sections {
+		for _, item := range section.Items {
+			if item.Checked {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *ContextMenuState) hasSearchableSection() bool {
+	for _, section := range s.Sections {
+		if section.Searchable {
 			return true
 		}
 	}
@@ -79,14 +162,15 @@ func (s *ContextMenuState) Build() {
 	}
 }
 
-// Activate runs the action for the currently-selected item, if any.
+// Activate runs the action for the currently-selected item, if any. A row
+// that opens a submenu has no action of its own.
 func (s *ContextMenuState) Activate() bool {
 	if s.Cursor < 0 || s.Cursor >= len(s.FlatItems) {
 		return false
 	}
 	flat := s.FlatItems[s.Cursor]
 	item := s.Sections[flat.sectionIdx].Items[flat.itemIdx]
-	if item.Disabled || item.Action == nil {
+	if item.Disabled || item.Submenu != nil || item.Action == nil {
 		return false
 	}
 	item.Action()
@@ -112,6 +196,25 @@ func (s *ContextMenuState) Prev() {
 	}
 }
 
+// contextMenuColumns are the fixed columns of every row of one level: the
+// choice mark before the label and the submenu chevron after the detail.
+type contextMenuColumns struct {
+	marks, chevrons bool
+}
+
+func (s *ContextMenuState) columns() contextMenuColumns {
+	return contextMenuColumns{marks: s.hasChecks(), chevrons: s.HasSubmenus()}
+}
+
+// contextMenuMark and contextMenuChevron are the painted forms of a choice
+// and a submenu. Each column is the glyph plus one space.
+const (
+	contextMenuMark     = "✓"
+	contextMenuChevron  = "›"
+	contextMenuMarkW    = 2
+	contextMenuChevronW = 2
+)
+
 // contentWidth returns the exact inner content-area width (the
 // chrome wrapper adds border + padding). Computed from the longest
 // label and the longest detail in the menu, with minimum 18.
@@ -134,6 +237,13 @@ func (s *ContextMenuState) contentWidth() (maxLabel, maxDetail, contentW int) {
 		maxLabel = 12
 	}
 	contentW = 1 + maxLabel + 2 + maxDetail + 1
+	columns := s.columns()
+	if columns.marks {
+		contentW += contextMenuMarkW
+	}
+	if columns.chevrons {
+		contentW += contextMenuChevronW
+	}
 	for _, sec := range s.Sections {
 		if sec.SectionLabel != "" {
 			contentW = max(contentW, rendering.VisibleWidth(sec.SectionLabel)+2)
@@ -163,7 +273,16 @@ func ContextMenuPopupHeight(st *ContextMenuState) int {
 		}
 		h += len(sec.Items)
 	}
-	return contextMenuHeight(h, st.SearchPlaceholder != "")
+	return contextMenuHeight(h, st.Searchable())
+}
+
+// ContextMenuFirstRowY is the window-local row of the first list row. A
+// submenu aligns this row with the row that opened it.
+func ContextMenuFirstRowY(st *ContextMenuState) int {
+	if st != nil && st.Searchable() {
+		return 3 // top border, filter field and the gap above the list
+	}
+	return 1
 }
 
 func contextMenuHeight(rows int, searchable bool) int {

@@ -13,7 +13,10 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"crude/text/textencoding"
 	"crude/types/insight"
@@ -234,8 +237,10 @@ func (s *Service) attachDocumentOwnerLocked(owner document.Owner, d *liveDocumen
 }
 
 // CreateUntitled creates a durable shared text document without a filesystem
-// path. Automatic and ordinary saves cannot assign it a destination.
-func (s *Service) CreateUntitled(owner document.Owner, encoding textencoding.Encoding) (document.Snapshot, error) {
+// path. Automatic and ordinary saves cannot assign it a destination. An empty
+// name selects the next free "Untitled-N"; a taken name gets a number. The
+// first text counts as saved: the document is dirty only after an edit.
+func (s *Service) CreateUntitled(owner document.Owner, encoding textencoding.Encoding, name, text string) (document.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.idleFenced {
@@ -246,6 +251,9 @@ func (s *Service) CreateUntitled(owner document.Owner, encoding textencoding.Enc
 	}
 	if !encoding.Valid() {
 		return document.Snapshot{}, errors.New("unsupported file encoding")
+	}
+	if !utf8.ValidString(text) || len(text) > document.MaxBytes {
+		return document.Snapshot{}, errUntitledText
 	}
 	if !s.admitOwner(owner) {
 		return document.Snapshot{}, document.ErrOwner
@@ -259,13 +267,10 @@ func (s *Service) CreateUntitled(owner document.Owner, encoding textencoding.Enc
 			names[existing.snapshot.Name] = true
 		}
 	}
-	number := 1
-	for names[fmt.Sprintf("Untitled-%d", number)] {
-		number++
-	}
 	id := "untitled:" + rand.Text()
 	d := &liveDocument{snapshot: document.Snapshot{
-		ID: id, Name: fmt.Sprintf("Untitled-%d", number), Encoding: encoding, SavedEncoding: encoding, Revision: 1, DiskHash: sha256.Sum256(nil),
+		ID: id, Name: untitledName(name, names), Encoding: encoding, SavedEncoding: encoding, Revision: 1, DiskHash: sha256.Sum256(nil),
+		Text: []byte(text), Saved: []byte(text),
 	}, owners: make(map[document.Owner]bool), undo: make(map[document.Owner][]documentUndoUnit),
 		redo: make(map[document.Owner][]documentUndoUnit), requests: make(map[string]documentRequest)}
 	if err := s.persistDocument(d); err != nil {
@@ -276,6 +281,32 @@ func (s *Service) CreateUntitled(owner document.Owner, encoding textencoding.Enc
 		return document.Snapshot{}, err
 	}
 	return cloneDocument(d.snapshot), nil
+}
+
+// errUntitledText rejects first text that a document cannot hold.
+var errUntitledText = errors.New("the text is not UTF-8 or is larger than 16 MiB")
+
+// untitledName is a requested display name on one line, numbered when it is
+// taken, or the next free "Untitled-N".
+func untitledName(requested string, taken map[string]bool) string {
+	requested = strings.Join(strings.FieldsFunc(requested, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	}), " ")
+	if runes := []rune(requested); len(runes) > 80 {
+		requested = string(runes[:80])
+	}
+	if requested == "" {
+		number := 1
+		for taken[fmt.Sprintf("Untitled-%d", number)] {
+			number++
+		}
+		return fmt.Sprintf("Untitled-%d", number)
+	}
+	name := requested
+	for number := 2; taken[name]; number++ {
+		name = fmt.Sprintf("%s %d", requested, number)
+	}
+	return name
 }
 
 // OpenUntitled reopens the exact retained identity, even if a prior first save

@@ -238,12 +238,6 @@ documents to read before changing each area.
   — live and recalled references, one caption and reuse of open editor tabs.
 - [Lists open a row on the first click](issues/2026-12-09-list-row-activation.md)
   — select and focus before opening; bind context actions to the hit row.
-- [Language server setup has redundant text and broken window controls](issues/2026-12-09-language-setup-window.md)
-  — short setup copy, title drag and close without a decision.
-- [Command Palette entries are inconsistent](issues/2026-12-09-command-palette-entries.md)
-  — one icon set per font mode, useful commands and predictable order.
-- [The main composer lacks a live hint](issues/2026-12-09-composer-hint.md)
-  — a short, contextual prompt only when empty and unfocused.
 
 ## Documentation rules
 

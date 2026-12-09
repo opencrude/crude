@@ -239,11 +239,13 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if topWin := m.windowManager.TopWindow(); topWin != nil && topWin.Focusable() {
 			var nativeCommand tea.Cmd
 			// Don't bypass the mounted native control in the shell's close ladder.
+			// A menu level clears its search, then returns to the previous
+			// level; its submenus stay above it without taking the keyboard.
+			if focused := m.windowManager.Focused(); focused != nil && isContextMenuWindow(focused.ID) {
+				return m, m.handleContextMenuKey(msg)
+			}
 			if focused := m.windowManager.Focused(); focused == topWin {
 				switch topWin.ID {
-				case string(ui.OverlayContextMenu):
-					// A search field clears its text before the menu closes.
-					return m, m.handleContextMenuKey(msg)
 				case string(ui.OverlayFindReplace):
 					return m, m.handleFindReplaceKey(msg)
 				case findInFilesWindowID, replaceInFilesWindowID:
@@ -662,6 +664,9 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 	var cmds []tea.Cmd
 
 	if fw := m.windowManager.Focused(); fw != nil {
+		if isContextMenuWindow(fw.ID) {
+			return m, m.handleContextMenuKey(msg)
+		}
 		switch fw.ID {
 		case string(ui.OverlaySnippetChoices):
 			if msg.Code == tea.KeyEsc {
@@ -676,8 +681,6 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 			return m, m.forwardEventToWindowContent(fw, msg)
 		case "find-replace":
 			return m, m.handleFindReplaceKey(msg)
-		case "context-menu":
-			return m, m.handleContextMenuKey(msg)
 		case "dirty-close-prompt":
 			return m, m.handleDirtyPromptKey(msg)
 		case string(ui.OverlayOperationIssue):
@@ -995,9 +998,8 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 // even when their focused control declines the paste; only FocusInput
 // (or no explicit owner) reaches the chat input.
 func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	if fw := m.focusedPopup(); fw != nil && fw.ID == string(ui.OverlayContextMenu) &&
-		m.LastContextMenu != nil && m.LastContextMenu.SearchPlaceholder != "" {
-		return m, m.handleSearchableMenuInput(msg)
+	if fw := m.focusedPopup(); fw != nil && isContextMenuWindow(fw.ID) {
+		return m, m.contextMenuInput(msg)
 	}
 	var cmds []tea.Cmd
 	if screen := m.mainTerminalOwnsKeys(); screen != nil {

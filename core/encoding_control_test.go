@@ -167,7 +167,7 @@ func TestEncodingConversionWaitsForDeliveredFirstSave(t *testing.T) {
 	}
 	<-w.Ready()
 	var draft, saved document.Snapshot
-	wire.call(t, ws, coreprotocol.DocumentCreateUntitled, &coreprotocol.Empty{}, &draft)
+	wire.call(t, ws, coreprotocol.DocumentCreateUntitled, &coreprotocol.DocumentCreateUntitledRequest{}, &draft)
 	var edit document.Receipt
 	wire.call(t, ws, coreprotocol.DocumentEdit, &coreprotocol.DocumentEditRequest{
 		ID: draft.ID, Revision: draft.Revision, Edits: []document.Edit{{Text: "é"}},

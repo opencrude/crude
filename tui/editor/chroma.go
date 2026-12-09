@@ -76,21 +76,15 @@ func (msg SyntaxReadyMsg) Failure() string {
 }
 
 func (e *Editor) initChroma() {
+	e.languageLabel = e.currentLanguageLabel()
 	e.editingLanguage()
 	e.refreshSyntaxPalette()
-	path := e.filePath
-	if path == "" {
-		path = e.title
-	}
-	l := rendering.MatchLexer(path)
-	if l == nil || l.Config().Name == "fallback" {
-		l = lexers.Fallback
-	}
 	// Chroma's coalescer repeatedly concatenates strings. Retain the original
 	// iterator and merge adjacent token spans by offsets instead (linear memory).
+	l := e.syntaxLexer()
 	e.chromaLexer = l
-	_, native := syntax.LanguageForPath(path)
-	e.syntaxPlain = !native && l.Config().Name == lexers.Fallback.Config().Name
+	_, native := e.nativeLanguage()
+	e.syntaxPlain = !native && l == lexers.Fallback
 	e.invalidateSyntax()
 	e.syntaxStopped = false
 	e.startSyntax()
@@ -257,11 +251,7 @@ func (e *Editor) startSyntax() {
 	}
 	snapshot := e.buf.snapshotText()
 	lexer := e.chromaLexer
-	path := e.filePath
-	if path == "" {
-		path = e.title
-	}
-	language, native := syntax.LanguageForPath(path)
+	language, native := e.nativeLanguage()
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &syntaxJob{done: make(chan struct{}), cancel: cancel, buffer: e.buf, revision: e.buf.Revision(), generation: e.syntaxGeneration}
 	e.syntaxJob = job

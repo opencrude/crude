@@ -514,7 +514,7 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	// Retire the old attachment's editor state before installing the new view:
 	// finishWorkspaceSwitch queues the destination's remembered file opens.
 	m.editor.saves = make(map[string]*editorSaveState)
-	m.editor.live, m.editor.openRefs, m.editor.commands = nil, nil, nil
+	m.editor.live, m.editor.openRefs, m.editor.commands, m.editor.attachmentCopies = nil, nil, nil, nil
 	_ = state
 	m.finishWorkspaceSwitch()
 	m.reportViewMemoryLoadError()

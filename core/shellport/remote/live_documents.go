@@ -43,9 +43,12 @@ func (w *Workspace) openDocument(ctx context.Context, path string, existingOnly 
 	}
 	return out, err
 }
-func (w *Workspace) CreateUntitledDocument(ctx context.Context) (document.Snapshot, error) {
+
+// CreateUntitledDocument opens a new pathless document on the core with the
+// requested name and initial text, then subscribes to its updates.
+func (w *Workspace) CreateUntitledDocument(ctx context.Context, name, text string) (document.Snapshot, error) {
 	var out document.Snapshot
-	err := w.call(ctx, coreprotocol.DocumentCreateUntitled, &coreprotocol.Empty{}, &out)
+	err := w.call(ctx, coreprotocol.DocumentCreateUntitled, &coreprotocol.DocumentCreateUntitledRequest{Name: name, Text: text}, &out)
 	if err == nil {
 		w.registerDocumentTopic(out.ID, out.Path)
 	}

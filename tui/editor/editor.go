@@ -54,6 +54,7 @@ type Editor struct {
 	buf           *PieceTable
 	filePath      string
 	title         string
+	languageLabel string
 	editLanguage  editLanguage
 	lineClipboard *LineClipboard
 	clipboardCopy func(string) tea.Cmd

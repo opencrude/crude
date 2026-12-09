@@ -145,7 +145,7 @@ func TestClickContextMenu_ActivatesItem(t *testing.T) {
 
 	// Click the first item (row 1 = first content row, since row 0 is top border).
 	// Content pad for FramePopover: X starts at 3.
-	app.clickContextMenu(5, 1)
+	app.clickContextMenu(0, 5, 1)
 
 	if !activated {
 		t.Fatal("clicking on context menu item should activate it")
@@ -186,7 +186,7 @@ func TestClickContextMenu_DisabledItem_DoesNotActivate(t *testing.T) {
 	app.overlayHost.Open(ui.OverlayContextMenu, fw, ui.PopoverPolicy(true), nil)
 
 	// Click the disabled item.
-	app.clickContextMenu(5, 1)
+	app.clickContextMenu(0, 5, 1)
 
 	if activated {
 		t.Fatal("clicking on disabled context menu item should NOT activate it")
@@ -228,13 +228,13 @@ func TestHoverContextMenu_MovesCursor(t *testing.T) {
 	app.overlayHost.Open(ui.OverlayContextMenu, fw, ui.PopoverPolicy(true), nil)
 
 	// Hover over item 2 (row 2 in chrome: row 0 = border, row 1 = A, row 2 = B).
-	app.hoverContextMenu(5, 2)
+	app.hoverContextMenu(0, 5, 2)
 	if st.Cursor != 1 {
 		t.Fatalf("expected cursor=1 after hovering B, got %d", st.Cursor)
 	}
 
 	// Hover over item 1.
-	app.hoverContextMenu(5, 1)
+	app.hoverContextMenu(0, 5, 1)
 	if st.Cursor != 0 {
 		t.Fatalf("expected cursor=0 after hovering A, got %d", st.Cursor)
 	}
