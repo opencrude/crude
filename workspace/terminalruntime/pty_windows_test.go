@@ -161,6 +161,78 @@ func TestConPTYResize(t *testing.T) {
 	}
 }
 
+func TestConPTYResizeKeepsScrollbackAndPrompt(t *testing.T) {
+	service, _ := testTerminalService(t)
+	info, err := service.Create(CreateOptions{
+		Command: "cmd.exe",
+		Args:    []string{"/d", "/q", "/k", "prompt resize-end$G&for /L %i in (1,1,20) do @echo resize-row-%i"},
+		Cols:    80,
+		Rows:    9,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := service.Acquire(info.ID, Controller{ClientID: "resize-test", Epoch: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read := func(prompt string) terminalvt.Projection {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			p, err := service.Rows(info.ID, terminalvt.RowRequest{Start: 0, Count: terminalvt.MaxSnapshotRows})
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := p.Grid.Lines()
+			cursor := p.Grid.Total - p.Grid.GridRows + p.Grid.Cursor.Y
+			if cursor >= 0 && cursor < len(lines) && lines[cursor] == prompt {
+				return p.Grid
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no live prompt %q at cursor row %d: %q", prompt, cursor, lines)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	before := read("resize-end>")
+	var prior []string
+	for _, line := range before.Lines() {
+		if strings.HasPrefix(line, "resize-row-") {
+			prior = append(prior, line)
+		}
+	}
+	if len(prior) != 20 {
+		t.Fatalf("native fixture printed %d numbered rows: %q", len(prior), before.Lines())
+	}
+	// An edit at the prompt confirms that ConPTY has applied the size and
+	// repainted, not just that the local engine accepted the resize call.
+	for _, step := range []struct {
+		rows   int
+		key    string
+		prompt string
+	}{
+		{22, "x", "resize-end>x"},
+		{9, "y", "resize-end>xy"},
+	} {
+		if err := service.Resize(lease, 80, step.rows); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Input(lease, []byte(step.key)); err != nil {
+			t.Fatal(err)
+		}
+		grid := read(step.prompt)
+		// Native growth adds only blank rows below the prompt; shrinking
+		// removes those same rows. No history row may move, repeat, or vanish.
+		lines := grid.Lines()
+		want := before.Lines()[:before.Total-before.GridRows+before.Cursor.Y]
+		if got := strings.Join(lines[:grid.Total-grid.GridRows+grid.Cursor.Y], "\n"); got != strings.Join(want, "\n") {
+			t.Errorf("at %d rows: history before prompt = %q; want %q", step.rows, got, strings.Join(want, "\n"))
+		}
+	}
+}
+
 // TestConPTYCloseKillsChild verifies that closing a terminal terminates the
 // child process. This is the Windows counterpart of
 // TestTerminalCloseKillsProcessGroup. ConPTY does not have process groups, so

@@ -204,6 +204,18 @@ attached to an 8×2 PTY. The PTY resize is attempted first; on failure the
 emulator keeps its previous grid and the next layout retries rather than
 committing a desynchronized size.
 
+Windows ConPTY redraws its live grid after resize. It cannot pull older rows
+out of Crude's scrollback. For native Windows PTYs, Ghostty therefore keeps
+older rows in history and adds blank rows **below** the live grid when the pane
+grows. Those rows are screen space, not scrollback. Before every resize the
+adapter releases the history pins from the previous geometry. A pin on a
+blank last row would stop Ghostty from trimming it on shrink and create false
+scrollback. Unix PTYs and read-only command mirrors still use Ghostty's normal
+reflow, including when a pane grows taller and narrower at the same time.
+The [native dependency notes](../../third_party/libghostty-vt/CRUDE.md) list the
+upstream fixes. The native runtime gate checks both the engine and a live
+ConPTY across grow and shrink.
+
 `terminalruntime.Service` is installed on an empty manager before PTY creation.
 Its prepared-create hook installs the sole engine before the first output read.
 PTY bytes enter this service even without a mounted screen; downstream readers
@@ -437,9 +449,11 @@ not the active grid followed by a second historical read. Count zero means one c
 start `-1` explicitly follows the live tail, including output arriving between
 request admission and execution. Wheel, page, Home, End and thumb gestures do not
 move the presented offset until every requested visible row is available. The
-previous complete viewport remains painted during the asynchronous handoff, with
-the scrollbar bound to the presented offset. No mutation or frame is hidden by
-an additional debounce.
+scroll range is zero through `max(0, retained rows − live grid rows)`; the live
+grid, including its cursor and any unused rows below it, is part of the terminal
+screen, not additional scrollback. The previous complete viewport and its
+scrollbar remain in place during the asynchronous handoff. No mutation or frame
+is hidden by an additional debounce.
 
 `HistoryEpoch` identifies incompatible reset, screen-switch and reflow boundaries.
 `HistoryBase` counts proven oldest-row eviction within an epoch. Two Ghostty
