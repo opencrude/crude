@@ -277,7 +277,7 @@ type searchableMenu struct {
 func newSearchableMenu(st *ContextMenuState, tokens *TokenSet, list *List) *searchableMenu {
 	body := &searchableMenu{Base: NewBase("context-menu/body"), state: st, list: list}
 	body.filter = NewFilterField(ContextMenuFilterID, tokens)
-	body.filter.SetPlaceholder(st.Placeholder())
+	body.filter.SetPlaceholder(st.SearchPlaceholder)
 	body.filter.SetPrompt(SearchGlyphEnd(tokens))
 	body.filter.SetPromptPlacement(PromptEnd)
 	body.filter.OnChanged(func(string) { body.refresh(false) })

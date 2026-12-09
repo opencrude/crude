@@ -23,7 +23,7 @@ func cascadeFixture(ran *string) (root, second, third *ui.ContextMenuState) {
 	second = &ui.ContextMenuState{Title: "More", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		leaf("Inner"), {Label: "Further", Submenu: third},
 	}}}}
-	root = &ui.ContextMenuState{Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
+	root = &ui.ContextMenuState{SearchPlaceholder: "Find an action", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		leaf("First"), {Label: "More", Detail: "Two", Submenu: second}, leaf("Last"),
 	}}}}
 	return root, second, third
@@ -128,7 +128,7 @@ func TestContextMenuKeyboardWalksTheCascade(t *testing.T) {
 func TestContextMenuSearchRunsARowInAClosedSubmenu(t *testing.T) {
 	app, ran, root, _ := openCascade(t, 10, 5)
 	if !root.Searchable() {
-		t.Fatal("a menu with submenus has no search field")
+		t.Fatal("the menu did not offer its requested search field")
 	}
 	for _, r := range "deep t" {
 		menuKey(app, r)
@@ -213,9 +213,29 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	automatic := ed.LanguageName()
 
 	paneOpenTabMenu(t, app, app.Win.ActiveTab().ID)
-	language := contextMenuPathTo(app.LastContextMenu, "Language")
-	if language == nil {
-		t.Fatal("the tab menu has no Language row")
+	tabMenu, _, root := app.contextMenuLevel(0)
+	if _, mounted := root.Host().ScreenRect(ui.ContextMenuFilterID); mounted {
+		t.Fatal("the tab menu gained a search field outside the Language submenu")
+	}
+	direct := make(map[string]string)
+	for _, section := range tabMenu.Sections {
+		for _, item := range section.Items {
+			if item.Submenu != nil && item.Label != "Language" {
+				t.Errorf("%q should be a direct tab menu action", item.Label)
+			}
+			if item.Action != nil && item.Submenu == nil {
+				direct[item.Label] = section.SectionLabel
+			}
+		}
+	}
+	for action, section := range map[string]string{
+		"Close other tabs": "Tabs", "Close saved files": "File",
+		"Split right": "Split", "Split containing layout": "Split",
+		"Move beside a pane": "Move", "Open in window": "Window",
+	} {
+		if got := direct[action]; got != section {
+			t.Errorf("%q is in %q, want a direct action in %q", action, got, section)
+		}
 	}
 	paneChooseMenu(t, app, "Language", false)
 	if !levelWindowOpen(app, 1) || app.menus.levels[0].Title != "Language" {
@@ -248,9 +268,11 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 		t.Fatalf("a reopened file shows %q", reopened.LanguageName())
 	}
 	checked := ""
-	for _, item := range contextMenuItemsDeep(app.fileLanguageMenu(reopened).Sections) {
-		if item.Checked {
-			checked += item.Label
+	for _, section := range app.fileLanguageMenu(reopened).Sections {
+		for _, item := range section.Items {
+			if item.Checked {
+				checked += item.Label
+			}
 		}
 	}
 	if checked != "Python" {

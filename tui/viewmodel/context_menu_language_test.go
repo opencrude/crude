@@ -25,26 +25,21 @@ func TestPaneMenusShowShortcutsNotDescriptions(t *testing.T) {
 	check := func(where string, sections []ui.ContextMenuSection) map[string]string {
 		t.Helper()
 		rows := map[string]string{}
-		for _, item := range contextMenuItemsDeep(sections) {
-			if item.Submenu != nil {
-				// A submenu row names the current choice inside it.
-				continue
-			}
-			// A repeated label under a deeper layout scope has a
-			// different target. For these checks use the first, local row.
-			if _, seen := rows[item.Label]; !seen {
+		for _, section := range sections {
+			for _, item := range section.Items {
+				if item.Submenu != nil {
+					if item.Label != "Language" {
+						t.Errorf("%s: %q opens an unexpected submenu", where, item.Label)
+					}
+					continue // Language shows the active choice instead of a shortcut.
+				}
 				rows[item.Label] = item.Detail
-			}
-			if strings.HasSuffix(item.Label, "…") || strings.HasSuffix(item.Label, "...") {
-				t.Errorf("%s: %q ends with an ellipsis", where, item.Label)
-			}
-			// Language-picker rows identify the active language or the
-			// files it covers. Their details are not command descriptions.
-			if item.ID == "automatic" || strings.HasPrefix(item.ID, "language:") {
-				continue
-			}
-			if item.Detail != "" && !shortcutText.MatchString(item.Detail) {
-				t.Errorf("%s: %q shows %q, which is not a shortcut", where, item.Label, item.Detail)
+				if strings.HasSuffix(item.Label, "…") || strings.HasSuffix(item.Label, "...") {
+					t.Errorf("%s: %q ends with an ellipsis", where, item.Label)
+				}
+				if item.Detail != "" && !shortcutText.MatchString(item.Detail) {
+					t.Errorf("%s: %q shows %q, which is not a shortcut", where, item.Label, item.Detail)
+				}
 			}
 		}
 		return rows

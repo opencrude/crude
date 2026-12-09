@@ -44,7 +44,7 @@ type ContextMenuSection struct {
 // cascading menu; an item's Submenu is the state of the next level.
 type ContextMenuState struct {
 	Title             string // popup window title (e.g. "Editor")
-	SearchPlaceholder string // empty for an ordinary menu without submenus
+	SearchPlaceholder string // empty when the level has no search field
 	OnClose           func() // optional lifetime of work owned by this menu
 	Sections          []ContextMenuSection
 	Cursor            int // index into FlatItems
@@ -73,10 +73,6 @@ func ContextMenuDepth(id string) (int, bool) {
 	return depth, err == nil && depth > 0
 }
 
-// contextMenuFindAction is the search prompt of a level that opens other
-// levels: a search reaches the rows of the levels below it.
-const contextMenuFindAction = "Find an action"
-
 type flatItem struct {
 	sectionIdx int
 	itemIdx    int
@@ -104,22 +100,8 @@ func (s *ContextMenuState) HasSubmenus() bool {
 	return false
 }
 
-// Searchable reports whether the level has a search field. A level with
-// submenus always has one, because a search finds rows in its submenus.
-func (s *ContextMenuState) Searchable() bool {
-	return s.SearchPlaceholder != "" || s.HasSubmenus()
-}
-
-// Placeholder is the hint of the level's search field.
-func (s *ContextMenuState) Placeholder() string {
-	if s.SearchPlaceholder != "" {
-		return s.SearchPlaceholder
-	}
-	if s.HasSubmenus() {
-		return contextMenuFindAction
-	}
-	return ""
-}
+// Searchable reports whether this level explicitly offers search.
+func (s *ContextMenuState) Searchable() bool { return s.SearchPlaceholder != "" }
 
 func (s *ContextMenuState) hasChecks() bool {
 	for _, section := range s.Sections {
