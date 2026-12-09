@@ -1,0 +1,598 @@
+Ghostty resize backports (MIT):
+b32f20f3e8d25bb925ec545c54498e93518e7ced: allow ConPTY to keep scrollback on resize.
+e0e57281d737f3ffc5252503d73dff0125c51841: keep the cursor aligned when growing and narrowing.
+7fa26e8b675f3248975479d88274c937d7e63905: check viewport pins after row growth completes.
+
+Adapt the C option context to the earlier pin; keep upstream option number 40.
+
+diff --git a/include/ghostty/vt/terminal.h b/include/ghostty/vt/terminal.h
+index 57d0e5d03..a78c0db79 100644
+--- a/include/ghostty/vt/terminal.h
++++ b/include/ghostty/vt/terminal.h
+@@ -1227,6 +1227,31 @@ typedef enum GHOSTTY_ENUM_TYPED {
+    * Input type: GhosttyString*
+    */
+   GHOSTTY_TERMINAL_OPT_TERMINFO_NAME = 37,
++
++  /**
++   * Set whether a resize may pull rows out of scrollback back into the
++   * active area.
++   *
++   * When true, growing rows reveals scrollback if the cursor is on the
++   * bottom row, and a column reflow that needs fewer rows reveals
++   * scrollback as well. When false, growing rows always appends blank rows
++   * at the bottom and a column reflow keeps the top of the active area on
++   * the same content, so a line that is fully in scrollback stays there. A
++   * soft-wrapped line with at least one row still in the active area may
++   * still unwrap back into view.
++   *
++   * Set this to false when the pty keeps its own screen buffer without
++   * scrollback, since it cannot pull rows back and will otherwise disagree
++   * with the terminal about the screen contents after a resize. Windows
++   * ConPTY is the motivating case.
++   *
++   * This is preserved across a full reset (RIS).
++   *
++   * A NULL value pointer resets to the built-in default of true.
++   *
++   * Input type: bool*
++   */
++  GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK = 40,
+   GHOSTTY_TERMINAL_OPT_MAX_VALUE = GHOSTTY_ENUM_MAX_VALUE,
+ } GhosttyTerminalOption;
+ 
+diff --git a/src/terminal/PageList.zig b/src/terminal/PageList.zig
+index 429a3633b..a666da465 100644
+--- a/src/terminal/PageList.zig
++++ b/src/terminal/PageList.zig
+@@ -1221,6 +1221,18 @@ pub const Resize = struct {
+     /// resize/reflow behavior depends on the cursor position.
+     cursor: ?Cursor = null,
+ 
++    /// Whether the resize may pull rows out of scrollback back into the
++    /// active area. If false, growing rows always appends blank rows at the
++    /// bottom and a column reflow keeps the top of the active area on the
++    /// same content, so a line that is fully in scrollback stays there.
++    /// A wrapped line with at least one row still in the active area may
++    /// still unwrap back into view.
++    ///
++    /// This should be false for ptys that keep their own screen buffer
++    /// without scrollback (e.g. Windows ConPTY), since they can't pull
++    /// rows back and would otherwise get out of sync with us.
++    pull_scrollback: bool = true,
++
+     pub const Cursor = struct {
+         x: size.CellCountInt,
+         y: size.CellCountInt,
+@@ -1282,19 +1294,31 @@ pub fn resize(self: *PageList, opts: Resize) Allocator.Error!void {
+         .gt => {
+             // We grow rows after cols so that we can do our unwrapping/reflow
+             // before we do a no-reflow grow.
+-            try self.resizeCols(cols, opts.cursor);
++            try self.resizeCols(cols, opts);
+             try self.resizeWithoutReflow(opts);
+         },
+ 
+         .lt => {
+             // We first change our row count so that we have the proper amount
+             // we can use when shrinking our cols.
++            const old_active_top = self.total_rows - self.rows;
+             try self.resizeWithoutReflow(opts: {
+                 var copy = opts;
+                 copy.cols = self.cols;
+                 break :opts copy;
+             });
+-            try self.resizeCols(cols, opts.cursor);
++
++            // Changing the row count doesn't move any content, only the top of
++            // the active area (e.g. when pulling down scrollback), so the
++            // cursor's row in the active area moves by the opposite amount.
++            var cols_opts = opts;
++            if (cols_opts.cursor) |*c| {
++                const screen_y = old_active_top + c.y;
++                const new_active_top = self.total_rows - self.rows;
++                if (screen_y >= new_active_top) c.y = @intCast(screen_y - new_active_top);
++            }
++
++            try self.resizeCols(cols, cols_opts);
+         },
+     }
+ 
+@@ -1318,9 +1342,20 @@ pub fn resize(self: *PageList, opts: Resize) Allocator.Error!void {
+ fn resizeCols(
+     self: *PageList,
+     cols: size.CellCountInt,
+-    cursor: ?Resize.Cursor,
++    opts: Resize,
+ ) Allocator.Error!void {
+     assert(cols != self.cols);
++    const cursor = opts.cursor;
++
++    // The active area is always the last `rows` rows, so a reflow that
++    // changes the number of rows our text needs slides the active area
++    // over the content. If we aren't allowed to pull scrollback then we
++    // track the top of the active area so we can restore it afterwards.
++    const active_top: ?*Pin = if (!opts.pull_scrollback)
++        try self.trackPin(self.getTopLeft(.active))
++    else
++        null;
++    defer if (active_top) |p| self.untrackPin(p);
+ 
+     // If we have a cursor position (x,y), then we try under any col resizing
+     // to keep the same number remaining active rows beneath it. This is a
+@@ -1495,6 +1530,18 @@ fn resizeCols(
+         },
+     }
+ 
++    // If we can't pull scrollback then pad the bottom with blank rows until
++    // the old top of the active area is back at the top. If the reflow
++    // instead pushed it into scrollback (the text needs more rows than
++    // we have) then there is nothing to do. This subsumes the preserved
++    // cursor logic below since that also only exists to avoid a pull.
++    if (active_top) |p| {
++        if (self.pointFromPin(.active, p.*)) |pt| {
++            for (0..pt.active.y) |_| _ = try self.grow();
++        }
++        return;
++    }
++
+     // See preserved_cursor setup for why.
+     if (preserved_cursor) |c| cursor: {
+         const active_pt = self.pointFromPin(
+@@ -2801,16 +2848,33 @@ fn resizeWithoutReflow(self: *PageList, opts: Resize) Allocator.Error!void {
+             // Making rows larger we adjust our row count, and then grow
+             // to the row count.
+             .gt => gt: {
++                // We set self.rows to the new size before growing (so that
++                // grow() doesn't prune pages the active area needs), which
++                // means that until the last grow() the list holds fewer
++                // rows than the active area claims. A viewport pin in
++                // history can then appear to have too few rows below it,
++                // so the integrity check each grow() runs would fail on a
++                // state that is only temporary. The final state is checked
++                // by our caller once the resize is complete.
++                self.pauseIntegrityChecks(true);
++                defer self.pauseIntegrityChecks(false);
++
+                 // If our rows increased and our cursor is NOT at the bottom,
+                 // we want to try to preserve the y value of the old cursor.
+                 // In other words, we don't want to "pull down" scrollback.
+                 // This is purely a UX feature.
+-                if (opts.cursor) |cursor| cursor: {
+-                    if (cursor.y >= self.rows - 1) break :cursor;
+-
+-                    // Cursor is not at the bottom, so we just grow our
+-                    // rows and we're done. Cursor does NOT change for this
+-                    // since we're not pulling down scrollback.
++                //
++                // If we're not allowed to pull scrollback at all then we
++                // always do this regardless of the cursor.
++                const pull = pull: {
++                    if (!opts.pull_scrollback) break :pull false;
++                    const cursor = opts.cursor orelse break :pull true;
++                    break :pull cursor.y >= self.rows - 1;
++                };
++                if (!pull) {
++                    // We just grow our rows and we're done. Cursor does
++                    // NOT change for this since we're not pulling down
++                    // scrollback.
+                     const delta = rows - self.rows;
+                     self.rows = rows;
+                     for (0..delta) |_| _ = try self.grow();
+@@ -17856,6 +17920,48 @@ test "PageList resize reflow less cols cursor not on last line preserves locatio
+     } }, s.pointFromPin(.active, p.*).?);
+ }
+ 
++test "PageList resize reflow less cols no scrollback pull blank active" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++
++    var s = try init(alloc, .{ .cols = 5, .rows = 5, .max_size = 1 });
++    defer s.deinit();
++    try testing.expect(s.pages.first == s.pages.last);
++    const page = s.pages.first.?.page();
++    for (0..s.rows) |y| {
++        for (0..2) |x| {
++            const rac = page.getRowAndCell(x, y);
++            rac.cell.* = .{
++                .content_tag = .codepoint,
++                .content = .{ .codepoint = .{ .data = @intCast(x) } },
++            };
++        }
++    }
++
++    // Grow blank rows to push our rows back into scrollback
++    try s.growRows(5);
++    try testing.expectEqual(@as(usize, 10), s.totalRows());
++
++    const p = try s.trackPin(s.pin(.{ .active = .{ .x = 0, .y = 0 } }).?);
++    defer s.untrackPin(p);
++
++    // Resize with no cursor. Normally the trailing blank rows would be
++    // trimmed and the active area would slide up over our history.
++    try s.resize(.{
++        .cols = 4,
++        .reflow = true,
++        .pull_scrollback = false,
++    });
++    try testing.expectEqual(@as(usize, 4), s.cols);
++    try testing.expectEqual(@as(usize, 10), s.totalRows());
++
++    // The top of the active area should not move
++    try testing.expectEqual(point.Point{ .active = .{
++        .x = 0,
++        .y = 0,
++    } }, s.pointFromPin(.active, p.*).?);
++}
++
+ test "PageList resize reflow less cols copy style" {
+     const testing = std.testing;
+     const alloc = testing.allocator;
+diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
+index 41149f6da..3e3cde316 100644
+--- a/src/terminal/Screen.zig
++++ b/src/terminal/Screen.zig
+@@ -1959,6 +1959,10 @@ pub const Resize = struct {
+     /// currently at a prompt. This detects OSC133 prompts lines and clears
+     /// them. If set to `.last`, only the most recent prompt line is cleared.
+     prompt_redraw: osc.semantic_prompt.Redraw = .false,
++
++    /// Whether the resize may pull rows out of scrollback back into the
++    /// active area. See PageList.Resize for details.
++    pull_scrollback: bool = true,
+ };
+ 
+ const resize_tw = tripwire.module(enum {
+@@ -2055,6 +2059,7 @@ pub inline fn resize(
+             .y = self.cursor.y,
+             .pin = self.cursor.page_pin,
+         },
++        .pull_scrollback = opts.pull_scrollback,
+     });
+ 
+     // No more failures are possible after this. Enforced by compiler
+@@ -7024,6 +7029,137 @@ test "Screen: resize (no reflow) more rows with scrollback cursor end" {
+     }
+ }
+ 
++test "Screen: resize (no reflow) more rows no scrollback pull" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    const io = testing.io;
++
++    var s = try init(io, alloc, .{ .cols = 7, .rows = 3, .max_scrollback_bytes = 2 });
++    defer s.deinit();
++    const str = "1ABCD\n2EFGH\n3IJKL\n4ABCD\n5EFGH";
++    try s.testWriteString(str);
++
++    // Cursor is at the bottom so this would normally pull scrollback.
++    try testing.expectEqual(@as(size.CellCountInt, 2), s.cursor.y);
++    try s.resize(.{
++        .cols = 7,
++        .rows = 10,
++        .reflow = false,
++        .pull_scrollback = false,
++    });
++    try testing.expectEqual(@as(size.CellCountInt, 2), s.cursor.y);
++
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .active = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("3IJKL\n4ABCD\n5EFGH", contents);
++    }
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .screen = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings(str, contents);
++    }
++}
++
++test "Screen: resize more cols no scrollback pull" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    const io = testing.io;
++
++    var s = try init(io, alloc, .{ .cols = 5, .rows = 3, .max_scrollback_bytes = 2 });
++    defer s.deinit();
++    try s.testWriteString("1AAAA\n2BBBB\n3CCCCDD\n4E");
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .active = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("3CCCC\nDD\n4E", contents);
++    }
++
++    // The wrapped line in the active area unwraps, freeing up a row. This
++    // would normally pull "2BBBB" back but we should get a blank row at
++    // the bottom instead.
++    try s.resize(.{ .cols = 10, .rows = 3, .pull_scrollback = false });
++    try testing.expectEqual(@as(size.CellCountInt, 2), s.cursor.x);
++    try testing.expectEqual(@as(size.CellCountInt, 1), s.cursor.y);
++
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .active = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("3CCCCDD\n4E", contents);
++    }
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .screen = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("1AAAA\n2BBBB\n3CCCCDD\n4E", contents);
++    }
++}
++
++test "Screen: resize more cols no scrollback pull wrap straddles scrollback" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    const io = testing.io;
++
++    var s = try init(io, alloc, .{ .cols = 5, .rows = 3, .max_scrollback_bytes = 2 });
++    defer s.deinit();
++    try s.testWriteString("1AAAA\n2BBBBXX\n3C\n4D");
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .active = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("XX\n3C\n4D", contents);
++    }
++
++    // The line isn't fully in scrollback so it is allowed to unwrap
++    // back into view, but nothing above it is.
++    try s.resize(.{ .cols = 10, .rows = 3, .pull_scrollback = false });
++    try testing.expectEqual(@as(size.CellCountInt, 2), s.cursor.y);
++
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .active = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("2BBBBXX\n3C\n4D", contents);
++    }
++}
++
++test "Screen: resize more cols and rows no scrollback pull" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    const io = testing.io;
++
++    var s = try init(io, alloc, .{ .cols = 5, .rows = 3, .max_scrollback_bytes = 2 });
++    defer s.deinit();
++    try s.testWriteString("1AAAA\n2BBBB\n3CCCCDD\n4E");
++
++    try s.resize(.{ .cols = 10, .rows = 5, .pull_scrollback = false });
++    try testing.expectEqual(@as(size.CellCountInt, 1), s.cursor.y);
++
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .active = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("3CCCCDD\n4E", contents);
++    }
++}
++
++test "Screen: resize less cols no scrollback pull" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    const io = testing.io;
++
++    var s = try init(io, alloc, .{ .cols = 10, .rows = 3, .max_scrollback_bytes = 2 });
++    defer s.deinit();
++    try s.testWriteString("0Z\n1AAAA\n2BBBBXX\n3C");
++
++    // Wrapping needs more rows than we have so the top of the active
++    // area still scrolls off as usual.
++    try s.resize(.{ .cols = 5, .rows = 3, .pull_scrollback = false });
++    try testing.expectEqual(@as(size.CellCountInt, 2), s.cursor.y);
++
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .active = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("2BBBB\nXX\n3C", contents);
++    }
++}
++
+ test "Screen: resize (no reflow) less rows with scrollback" {
+     const testing = std.testing;
+     const alloc = testing.allocator;
+@@ -8428,6 +8564,34 @@ test "Screen: resize more rows, less cols with reflow with scrollback" {
+     }
+ }
+ 
++test "Screen: resize more rows, less cols pulls scrollback like separate resizes" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    const io = testing.io;
++
++    var s = try init(io, alloc, .{ .cols = 5, .rows = 2, .max_scrollback_bytes = null });
++    defer s.deinit();
++    try s.testWriteString("1A\n2B\n3C\n");
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .viewport = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("3C", contents);
++    }
++    try testing.expectEqual(@as(size.CellCountInt, 1), s.cursor.y);
++
++    // Growing the rows pulls the scrollback down because the cursor is at
++    // the bottom, and shrinking the cols in the same resize must not push
++    // it back.
++    try s.resize(.{ .cols = 4, .rows = 4 });
++
++    {
++        const contents = try s.dumpStringAlloc(alloc, .{ .viewport = .{} });
++        defer alloc.free(contents);
++        try testing.expectEqualStrings("1A\n2B\n3C", contents);
++    }
++    try testing.expectEqual(@as(size.CellCountInt, 3), s.cursor.y);
++}
++
+ // This seems like it should work fine but for some reason in practice
+ // in the initial implementation I found this bug! This is a regression
+ // test for that.
+diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
+index b157994f5..f8a1656f3 100644
+--- a/src/terminal/Terminal.zig
++++ b/src/terminal/Terminal.zig
+@@ -121,6 +121,13 @@ flags: packed struct {
+     /// represented as visible so callers behave conservatively.
+     visible: bool = true,
+ 
++    /// Whether a resize may pull rows out of scrollback back into the
++    /// active area. This should be false if the pty keeps its own screen
++    /// buffer without scrollback (e.g. Windows ConPTY) so that we stay in
++    /// sync with it. See PageList.Resize for details. This is configuration
++    /// rather than terminal state so it is preserved across a full reset.
++    resize_pull_scrollback: bool = true,
++
+     /// True if the terminal is in a password entry mode. This is set
+     /// to true based on termios state. This is set
+     /// to true based on termios state.
+@@ -3838,6 +3845,7 @@ pub fn resize(
+         .rows = opts.rows,
+         .reflow = self.modes.get(.wraparound),
+         .prompt_redraw = self.flags.shell_redraws_prompt,
++        .pull_scrollback = self.flags.resize_pull_scrollback,
+     });
+ 
+     // Alternate screen, if it exists, doesn't reflow. The primary resize
+@@ -3851,6 +3859,7 @@ pub fn resize(
+                 .cols = opts.cols,
+                 .rows = opts.rows,
+                 .reflow = false,
++                .pull_scrollback = self.flags.resize_pull_scrollback,
+             }) catch |err| break :resize err;
+ 
+             // Resize succeeded.
+@@ -4669,11 +4678,16 @@ pub fn fullReset(self: *Terminal) void {
+ 
+     // Rest our basic state
+     const visible = self.flags.visible;
++    const resize_pull_scrollback = self.flags.resize_pull_scrollback;
+     self.modes.reset();
+     self.flags = .{
+         // Visibility belongs to the view rather than terminal state, so a
+         // terminal reset must not make a hidden view potentially visible.
+         .visible = visible,
++
++        // This is configuration based on the pty rather than terminal
++        // state, so a terminal reset must not change it.
++        .resize_pull_scrollback = resize_pull_scrollback,
+     };
+     self.tabstops.reset(TABSTOP_INTERVAL);
+     self.previous_char = null;
+@@ -15289,6 +15303,27 @@ test "Terminal: resize with left and right margin set" {
+     try t.resize(alloc, .{ .cols = cols, .rows = rows });
+ }
+ 
++test "Terminal: resize without scrollback pull" {
++    const alloc = testing.allocator;
++    const io_impl = testing.io;
++    var t = try init(io_impl, alloc, .{ .cols = 5, .rows = 3 });
++    defer t.deinit(alloc);
++    t.flags.resize_pull_scrollback = false;
++
++    // This is configuration so it should survive a reset.
++    t.fullReset();
++    try testing.expect(!t.flags.resize_pull_scrollback);
++
++    try t.printString("1\n2\n3\n4\n5");
++    try t.resize(alloc, .{ .cols = 5, .rows = 5 });
++    try testing.expectEqual(@as(size.CellCountInt, 2), t.screens.active.cursor.y);
++    {
++        const str = try t.plainString(alloc);
++        defer alloc.free(str);
++        try testing.expectEqualStrings("3\n4\n5", str);
++    }
++}
++
+ // https://github.com/mitchellh/ghostty/issues/1343
+ test "Terminal: resize with wraparound off" {
+     const alloc = testing.allocator;
+@@ -15844,3 +15879,36 @@ test "Terminal: glyph APC stores session glossary entries" {
+     t.fullReset();
+     try testing.expect(!t.glyph_glossary.contains(0xE0A0));
+ }
++
++test "Terminal: resize grows rows while viewport is scrolled up" {
++    const alloc = testing.allocator;
++    var t = try init(testing.io, alloc, .{ .cols = 2, .rows = 1 });
++    defer t.deinit(alloc);
++
++    try t.printString("abcd");
++    try t.printString("e");
++    t.scrollViewport(.{ .delta = -1 });
++    try t.printString("fgh");
++    try testing.expect(t.screens.active.pages.viewport == .pin);
++
++    // Reflow to 4 columns leaves two rows, so growing to four pulls in
++    // every row and the scrolled-up viewport becomes the active area.
++    try t.resize(alloc, .{ .cols = 4, .rows = 4 });
++    try testing.expect(t.screens.active.pages.viewport == .active);
++}
++
++test "Terminal: resize grows rows while viewport is scrolled up, cursor not at bottom" {
++    const alloc = testing.allocator;
++    var t = try init(testing.io, alloc, .{ .cols = 5, .rows = 3 });
++    defer t.deinit(alloc);
++
++    try t.printString("1\r\n2\r\n3\r\n4\r\n5\r\n6");
++    t.setCursorPos(1, 1);
++    t.scrollViewport(.{ .delta = -1 });
++    try testing.expect(t.screens.active.pages.viewport == .pin);
++
++    // The cursor isn't at the bottom, so no scrollback is pulled down and
++    // the viewport stays scrolled up.
++    try t.resize(alloc, .{ .cols = 5, .rows = 6 });
++    try testing.expect(t.screens.active.pages.viewport == .pin);
++}
+diff --git a/src/terminal/c/terminal.zig b/src/terminal/c/terminal.zig
+index 24c5edb39..5c4f4556e 100644
+--- a/src/terminal/c/terminal.zig
++++ b/src/terminal/c/terminal.zig
+@@ -1002,6 +1002,7 @@ pub const Option = enum(c_int) {
+     unknown_sequence = 35,
+     unknown_max_bytes = 36,
+     terminfo_name = 37,
++    resize_pull_scrollback = 40,
+ 
+     /// Input type expected for setting the option.
+     pub fn InType(comptime self: Option) type {
+@@ -1028,6 +1029,7 @@ pub const Option = enum(c_int) {
+             .kitty_image_medium_shared_mem,
+             .glyph_protocol,
+             .title_report,
++            .resize_pull_scrollback,
+             => ?*const bool,
+             .kitty_image_medium_temp_file => ?*const lib.String,
+             .apc_max_bytes,
+@@ -1115,6 +1117,8 @@ fn setTyped(
+             else
+                 null;
+         },
++        .resize_pull_scrollback => wrapper.terminal.flags.resize_pull_scrollback =
++            if (value) |ptr| ptr.* else true,
+         .color_foreground => {
+             wrapper.terminal.colors.foreground.default = if (value) |v| .fromC(v.*) else null;
+             wrapper.terminal.flags.dirty.palette = true;
+@@ -3156,6 +3160,26 @@ test "set default cursor style and blink" {
+     try testing.expect(t.?.terminal.modes.get(.cursor_blinking));
+ }
+ 
++test "set resize pull scrollback" {
++    var t: Terminal = null;
++    try testing.expectEqual(Result.success, new(
++        &lib.alloc.test_allocator,
++        &t,
++        80,
++        24,
++    ));
++    defer free(t);
++    try testing.expect(t.?.terminal.flags.resize_pull_scrollback);
++
++    const disabled = false;
++    try testing.expectEqual(Result.success, set(t, .resize_pull_scrollback, &disabled));
++    try testing.expect(!t.?.terminal.flags.resize_pull_scrollback);
++
++    // NULL restores the default.
++    try testing.expectEqual(Result.success, set(t, .resize_pull_scrollback, null));
++    try testing.expect(t.?.terminal.flags.resize_pull_scrollback);
++}
++
+ test "set and get selection" {
+     var t: Terminal = null;
+     try testing.expectEqual(Result.success, new(

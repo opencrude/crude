@@ -67,6 +67,13 @@ func New(opts Options) (*Engine, error) {
 		C.ghostty_terminal_free(e.term)
 		return nil, fmt.Errorf("%w: terminal_resize: %d", ErrUnavailable, int(rc))
 	}
+	if opts.ResizeKeepsScrollback {
+		pull := C.bool(false)
+		if rc := C.ghostty_terminal_set(e.term, C.GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK, unsafe.Pointer(&pull)); rc != C.GHOSTTY_SUCCESS {
+			C.ghostty_terminal_free(e.term)
+			return nil, fmt.Errorf("%w: configure terminal resize: %d", ErrUnavailable, int(rc))
+		}
+	}
 	if rc := C.ghostty_render_state_new(nil, &e.render); rc != C.GHOSTTY_SUCCESS {
 		C.ghostty_terminal_free(e.term)
 		return nil, fmt.Errorf("%w: render_state_new: %d", ErrUnavailable, int(rc))
@@ -288,6 +295,15 @@ func (e *Engine) Resize(cols, rows int) error {
 	if cols == e.cols && rows == e.rows {
 		return nil
 	}
+	// These pins only track eviction within one geometry. In particular a
+	// pin on the last row tells Ghostty not to trim that row, which turns
+	// unused screen space into scrollback when a published grid shrinks.
+	C.ghostty_tracked_grid_ref_free(e.historyRef)
+	C.ghostty_tracked_grid_ref_free(e.historyTail)
+	e.historyRef = nil
+	e.historyTail = nil
+	e.historyBase = 0
+	e.historyEpoch++
 	if rc := C.ghostty_terminal_resize(e.term, C.uint16_t(cols), C.uint16_t(rows), 8, 16); rc != C.GHOSTTY_SUCCESS {
 		return fmt.Errorf("resize: %d", rc)
 	}
@@ -296,12 +312,6 @@ func (e *Engine) Resize(cols, rows int) error {
 	e.rowText = nil
 	e.streamGrid = nil
 	e.synchronized = nil // Ghostty resize releases DEC 2026 as specified.
-	C.ghostty_tracked_grid_ref_free(e.historyRef)
-	C.ghostty_tracked_grid_ref_free(e.historyTail)
-	e.historyRef = nil
-	e.historyTail = nil
-	e.historyBase = 0
-	e.historyEpoch++
 	return nil
 }
 

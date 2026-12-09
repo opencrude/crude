@@ -22,6 +22,11 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Prefix = Join-Path $Root "third_party/libghostty-vt"
 $Src = if ($env:GHOSTTY_SRC) { $env:GHOSTTY_SRC } else { Join-Path $HOME "tools/src/ghostty" }
 $Stamp = Join-Path $Prefix ".crude-pin"
+$Patch = Join-Path $Prefix "GHOSTTY_PIN.resize.patch"
+$BuildPin = "$GHOSTTY_COMMIT+$GHOSTTY_PATCH_BLOB"
+if ((git hash-object --no-filters $Patch) -ne $GHOSTTY_PATCH_BLOB -or $LASTEXITCODE -ne 0) {
+    throw 'Ghostty patch does not match GHOSTTY_PIN.ps1'
+}
 
 function Test-Zig {
     $zigExe = Get-Command zig -ErrorAction SilentlyContinue
@@ -47,7 +52,7 @@ function Test-Zig {
 
 function Test-LibOk {
     (Test-Path $Stamp) -and
-    ((Get-Content $Stamp -ErrorAction SilentlyContinue) -eq $GHOSTTY_COMMIT) -and
+    ((Get-Content $Stamp -ErrorAction SilentlyContinue) -eq $BuildPin) -and
     ((Get-Content (Join-Path $Prefix '.crude-cpu') -ErrorAction SilentlyContinue) -eq 'baseline') -and
     (Test-Path (Join-Path $Prefix "lib/ghostty-vt-static.lib")) -and
     (Test-Path (Join-Path $Prefix "include/ghostty/vt.h"))
@@ -91,18 +96,34 @@ if (-not (Test-LibOk)) {
         New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
     }
     Write-Host "building libghostty-vt into $Prefix"
-    Push-Location $Src
+    # Apply the backport to a clean archive, not the developer's Ghostty checkout.
+    $BuildRoot = if ($env:CRUDE_TEMP_DIR) { $env:CRUDE_TEMP_DIR } else { [IO.Path]::GetTempPath() }
+    # Zig spawns helpers from deep dependency paths. Keep the staging name short.
+    $Build = Join-Path $BuildRoot ([IO.Path]::GetRandomFileName())
+    $Archive = Join-Path $Build 'source.tar'
+    New-Item -ItemType Directory -Path $Build | Out-Null
+    Push-Location $Build
     try {
-        zig build -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=baseline --prefix $Prefix
+        git -C $Src archive -o $Archive $GHOSTTY_COMMIT
+        if ($LASTEXITCODE -ne 0) { throw 'Ghostty source archive failed' }
+        tar.exe -xf source.tar
+        if ($LASTEXITCODE -ne 0) { throw 'Ghostty source extraction failed' }
+        git apply $Patch
+        if ($LASTEXITCODE -ne 0) { throw 'Ghostty backport failed to apply' }
+        $Version = "$GHOSTTY_VERSION+$($GHOSTTY_COMMIT.Substring(0, 7))"
+        zig build "-Dversion-string=$Version" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=baseline --prefix $Prefix
         if ($LASTEXITCODE -ne 0) { throw 'Ghostty native build failed' }
-    } finally { Pop-Location }
+    } finally {
+        Pop-Location
+        Remove-Item -LiteralPath $Build -Recurse -Force
+    }
 
     if (-not (Test-Path (Join-Path $Prefix "lib/ghostty-vt-static.lib"))) {
         Write-Error "expected $Prefix/lib/ghostty-vt-static.lib"
         Get-ChildItem $Prefix, (Join-Path $Prefix "lib") -ErrorAction SilentlyContinue | Format-Table
         exit 1
     }
-    Set-Content -Path $Stamp -Value $GHOSTTY_COMMIT
+    Set-Content -Path $Stamp -Value $BuildPin
     Set-Content -Path (Join-Path $Prefix '.crude-cpu') -Value 'baseline'
     Write-Host "installed libghostty-vt $GHOSTTY_VERSION @ $GHOSTTY_COMMIT"
 }

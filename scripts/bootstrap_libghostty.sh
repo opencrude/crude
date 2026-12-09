@@ -11,6 +11,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PREFIX="${ROOT}/third_party/libghostty-vt"
 SRC="${GHOSTTY_SRC:-${HOME}/tools/src/ghostty}"
 STAMP="${PREFIX}/.crude-pin"
+PATCH="${PREFIX}/GHOSTTY_PIN.resize.patch"
+BUILD_PIN="${GHOSTTY_COMMIT}+${GHOSTTY_PATCH_BLOB}"
+if [ "$(git hash-object --no-filters "${PATCH}")" != "${GHOSTTY_PATCH_BLOB}" ]; then
+  echo "error: Ghostty patch does not match GHOSTTY_PIN" >&2
+  exit 1
+fi
 # Keep in sync with types.GhosttyTermName.
 TERM_NAME="xterm-ghostty"
 TIDB="${PREFIX}/share/terminfo"
@@ -55,7 +61,7 @@ need_zig() {
 }
 
 lib_ok() {
-  [ -f "${STAMP}" ] && [ "$(cat "${STAMP}")" = "${GHOSTTY_COMMIT}" ] &&
+  [ -f "${STAMP}" ] && [ "$(cat "${STAMP}")" = "${BUILD_PIN}" ] &&
     [ -f "${PREFIX}/.crude-cpu" ] && [ "$(cat "${PREFIX}/.crude-cpu")" = baseline ] &&
     [ -f "${PREFIX}/lib/libghostty-vt.a" ] &&
     [ -f "${PREFIX}/include/ghostty/vt.h" ]
@@ -96,8 +102,13 @@ if ! lib_ok; then
   mkdir -p "${PREFIX}"
   echo "building libghostty-vt into ${PREFIX}"
   (
-    cd "${SRC}"
-    args=(-Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=baseline --prefix "${PREFIX}")
+    # Apply the backport to a clean archive, not the developer's Ghostty checkout.
+    build="$(mktemp -d "${CRUDE_TEMP_DIR:-${TMPDIR:-/tmp}}/crude-ghostty.XXXXXX")"
+    trap 'rm -rf -- "${build}"' EXIT
+    git -C "${SRC}" archive "${GHOSTTY_COMMIT}" | tar -xf - -C "${build}"
+    cd "${build}"
+    git apply "${PATCH}"
+    args=(-Dversion-string="${GHOSTTY_VERSION}+${GHOSTTY_COMMIT:0:7}" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=baseline --prefix "${PREFIX}")
     if [ "${HOST_OS}" = Darwin ]; then
       # Crude links a native archive, not a multi-platform Apple framework.
       args+=(-Demit-xcframework=false)
@@ -110,7 +121,7 @@ if ! lib_ok; then
     ls -la "${PREFIX}" "${PREFIX}/lib" >&2 || true
     exit 1
   fi
-  printf '%s\n' "${GHOSTTY_COMMIT}" > "${STAMP}"
+  printf '%s\n' "${BUILD_PIN}" > "${STAMP}"
   printf '%s\n' baseline > "${PREFIX}/.crude-cpu"
   echo "installed libghostty-vt ${GHOSTTY_VERSION} @ ${GHOSTTY_COMMIT}"
 fi

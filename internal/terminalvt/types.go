@@ -26,7 +26,13 @@ const (
 	SynchronizedOutputTimeout = time.Second
 )
 
-type Options struct{ Cols, Rows, ScrollbackLines int }
+// Options configures the terminal geometry, scrollback, and resize behavior.
+type Options struct {
+	Cols, Rows, ScrollbackLines int
+	// ResizeKeepsScrollback leaves history outside the active grid when the
+	// PTY owns a separate live buffer and repaints it after resize (ConPTY).
+	ResizeKeepsScrollback bool
+}
 
 func validateOptions(o *Options) error {
 	if o.Cols == 0 {

@@ -18,10 +18,10 @@ libghostty:
 # Windows builds a .lib with the PowerShell bootstrap; other systems a .a.
 ifeq ($(OS),Windows_NT)
 ensure-libghostty:
-	@if [ ! -f third_party/libghostty-vt/lib/ghostty-vt-static.lib ]; then powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap_libghostty.ps1; fi
+	@powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap_libghostty.ps1
 else
 ensure-libghostty:
-	@if [ ! -f third_party/libghostty-vt/lib/libghostty-vt.a ]; then ./scripts/bootstrap_libghostty.sh; fi
+	@./scripts/bootstrap_libghostty.sh
 endif
 
 build: ensure-libghostty protocol-check
@@ -57,7 +57,7 @@ test-core-startup: ensure-libghostty
 
 # Private service suites and their native backends.
 test-runtime-owners: ensure-libghostty
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./app/internal/... ./core/internal/... ./core/remoteaccess ./tui/viewstate ./tui/placenav ./agent/planevidence ./workspace/commandrun ./workspace/docsave ./workspace/historyruntime ./workspace/projectstore ./workspace/projectcontext ./workspace/workstatus ./workspace/promptrefs ./workspace/terminalruntime ./workspace/transcript
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./app/internal/... ./core/internal/... ./core/remoteaccess ./tui/viewstate ./tui/placenav ./agent/planevidence ./workspace/commandrun ./workspace/docsave ./workspace/historyruntime ./workspace/projectstore ./workspace/projectcontext ./workspace/workstatus ./workspace/promptrefs ./internal/terminalvt ./workspace/terminalruntime ./workspace/transcript
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=8m ./workspace/gitrepo ./workspace/langserver
 
 # Cache continuity is a wire and storage contract, not a live vendor hit rate.

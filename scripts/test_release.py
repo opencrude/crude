@@ -2,6 +2,7 @@
 """Release names, redistribution material and exact two-platform manifests."""
 
 import argparse
+import hashlib
 import os
 import shutil
 from pathlib import Path
@@ -145,6 +146,10 @@ class ReleaseTests(unittest.TestCase):
         pin = match.group(1)
         self.assertIn(pin, (prefix / "GHOSTTY_PIN.ps1").read_text())
         self.assertIn(pin, (prefix / "NATIVE-NOTICES").read_text())
+        patch = (prefix / "GHOSTTY_PIN.resize.patch").read_bytes()
+        blob = hashlib.sha1(f"blob {len(patch)}\0".encode() + patch, usedforsecurity=False).hexdigest()
+        self.assertIn(f"GHOSTTY_PATCH_BLOB={blob}\n", (prefix / "GHOSTTY_PIN").read_text())
+        self.assertIn(f'$GHOSTTY_PATCH_BLOB = "{blob}"', (prefix / "GHOSTTY_PIN.ps1").read_text())
 
     def test_native_cache_does_not_overwrite_checked_in_metadata(self):
         action = (release.ROOT / ".github/actions/setup-native/action.yml").read_text()

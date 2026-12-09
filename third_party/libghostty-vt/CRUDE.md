@@ -4,6 +4,14 @@ Crude paints an embedded terminal from Ghostty's VT library, not a
 hand-written parser. The C API is unstable, so this tree pins one Ghostty
 commit. Its pins, licenses and bootstrap documentation live here alongside the
 gitignored native outputs in `include/`, `lib/` and `share/` and `.crude-*` stamps.
+`GHOSTTY_PIN.resize.patch` backports the upstream
+[ConPTY resize option](https://github.com/ghostty-org/ghostty/pull/14296),
+[combined height and width resize](https://github.com/ghostty-org/ghostty/pull/15141),
+and [viewport integrity check](https://github.com/ghostty-org/ghostty/pull/15237)
+without updating the rest of the parser or requiring a newer Zig. Both
+bootstraps verify the patch blob, apply it to an archive of the exact source
+pin, and stamp the commit and patch identity together. They do not patch the
+original source checkout.
 
 ## Decision
 
