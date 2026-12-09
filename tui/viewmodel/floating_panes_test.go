@@ -496,7 +496,11 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 
 // paneMenuItems flattens a tab's pane menu sections in display order.
 func paneMenuItems(app *App, tab window.TabID) []ui.ContextMenuItem {
-	return contextMenuItemsDeep(app.paneMenuSections(tab))
+	var items []ui.ContextMenuItem
+	for _, section := range app.paneMenuSections(tab) {
+		items = append(items, section.Items...)
+	}
+	return items
 }
 
 func paneMenuItem(t *testing.T, app *App, tab window.TabID, label string) ui.ContextMenuItem {

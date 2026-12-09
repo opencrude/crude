@@ -476,7 +476,7 @@ tab attention until the panel is activated or closed.
 | Find in Files | yes | yes | yes | clamp | open; Cc/.* sit on the right of the query; Cc click toggles case, .* click or Ctrl+R toggles regex |
 | Replace in Files | yes | yes | yes | clamp | same search surface; Replace/All on the right of the replace row; the commit chord replaces all |
 | File tree | yes | custom | no | clamp | expand/open |
-| Context menu | yes | no | no | wrap | activate; a row with a submenu opens its level (also Right); Left or Esc returns to the parent level |
+| Context menu | yes | yes | yes in the list | wrap | run the selected action; on **Language**, open its searchable list (also Right). With the search empty, Left or Esc returns to the parent. |
 | Launcher | Up/Down | viewport | yes outside the search editor | clamp | open exact resource; Tab/Shift+Tab visit original action controls, Skills, MCP, search, resources and Retry; hover never redirects keyboard activation |
 
 ### Shared folder-picker movement

@@ -512,7 +512,7 @@ func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState
 		// available; never substitute the currently focused pane.
 		if m.Win != nil {
 			if tab := m.Win.TabByTitle(m.agentTabTitle(node.ID)); tab != nil {
-				st.Sections = append(st.Sections, m.paneTabCloseSection(m.paneOwner(tab.ID, tab.Group), false))
+				st.Sections = append(st.Sections, m.paneTabCloseSection(m.paneOwner(tab.ID, tab.Group)))
 			}
 		}
 	}
@@ -665,20 +665,14 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 }
 
 // paneTabCloseSection operates on the pane that contains the named tab,
-// whether invoked on the tab strip or on that agent in the Agents list. The
-// group closes open in the "Close tabs" level; saved is for document panes.
-func (m *App) paneTabCloseSection(owner paneMenuOwner, saved bool, first ...ui.ContextMenuItem) ui.ContextMenuSection {
-	closes := []ui.ContextMenuItem{
-		{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
-		{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
-		{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
-		{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
-	}
-	if saved {
-		closes = append(closes, ui.ContextMenuItem{Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }})
-	}
-	return ui.ContextMenuSection{Items: append(first, ui.ContextMenuItem{Label: "Close tabs",
-		Submenu: &ui.ContextMenuState{Title: "Close tabs", Sections: []ui.ContextMenuSection{{Items: closes}}}})}
+// whether invoked on the tab strip or on that agent in the Agents list.
+func (m *App) paneTabCloseSection(owner paneMenuOwner, first ...ui.ContextMenuItem) ui.ContextMenuSection {
+	return ui.ContextMenuSection{SectionLabel: "Tabs", Items: append(first,
+		ui.ContextMenuItem{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
+		ui.ContextMenuItem{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
+		ui.ContextMenuItem{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
+		ui.ContextMenuItem{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
+	)}
 }
 
 // fileLocationItems copy or reveal the file of a document or image tab.
@@ -717,7 +711,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		closeShortcut = m.menuShortcut("file.close", "editor.close")
 	}
 	document := (m.isEditorTabTitle(tab.Title) || isImageTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID)
-	st.Sections = append(st.Sections, m.paneTabCloseSection(owner, document, ui.ContextMenuItem{
+	st.Sections = append(st.Sections, m.paneTabCloseSection(owner, ui.ContextMenuItem{
 		Label: closeLabel, Detail: closeShortcut, Disabled: !tab.Closable,
 		Action: func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(tab.ID))) },
 	}))
@@ -729,7 +723,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		if path == "" {
 			path = m.editorPathFromTabTitle(tab.Title)
 		}
-		var items []ui.ContextMenuItem
+		items := []ui.ContextMenuItem{{Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }}}
 		var ed *editor.Editor
 		if view := m.editorView(tab.ID); view != nil {
 			ed = view.Editor
