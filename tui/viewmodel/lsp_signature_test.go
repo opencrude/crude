@@ -136,10 +136,9 @@ func TestSignatureEditorEntryPaintAndEscapePreserveText(t *testing.T) {
 		if service.calls.Load() != 1 {
 			t.Fatal("parameter information launched duplicate requests")
 		}
-		body := app.overlayHost.Window(signatureHelpID).Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader).TextArea()
-		cursor := body.CursorFlat()
+		body := app.overlayHost.Window(signatureHelpID).Content.(*ui.WindowFrameWidget).Body().(*richReader)
 		app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-		if body.Value() == "" || body.CursorFlat() <= cursor || app.EditorState.Editor.Value() != before {
+		if body.Text() == "" || app.EditorState.Editor.Value() != before {
 			t.Fatal("reader navigation changed source or lost its text")
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModCtrl})
@@ -147,13 +146,13 @@ func TestSignatureEditorEntryPaintAndEscapePreserveText(t *testing.T) {
 		if !body.HasActiveSelection() {
 			t.Fatal("read-only parameter text did not support keyboard selection")
 		}
-		textBefore := body.Value()
+		textBefore := body.Text()
 		app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
-		if body.Value() != textBefore || app.EditorState.Editor.Value() != before {
+		if body.Text() != textBefore || app.EditorState.Editor.Value() != before {
 			t.Fatal("typing into the reader changed read-only text or source")
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
-		if !app.overlayHost.IsOpen(signatureHelpID) || body.HasActiveSelection() || body.Value() != textBefore {
+		if !app.overlayHost.IsOpen(signatureHelpID) || body.HasActiveSelection() || body.Text() != textBefore {
 			t.Fatal("first Escape did not dismiss only the native reader selection")
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyEscape})

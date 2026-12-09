@@ -268,7 +268,7 @@ func TestConnectedAutomaticSignatureNativeTriggersStayPassiveAndShellPrivate(t *
 	if app.focusedPopup() != fw {
 		t.Fatal("Alt+I did not focus the explicit full reader")
 	}
-	area := fw.Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader).TextArea()
+	area := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader)
 	f.key(t, tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModShift})
 	if !area.HasActiveSelection() {
 		t.Fatal("explicit reader lost native text selection")

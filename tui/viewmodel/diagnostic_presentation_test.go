@@ -134,8 +134,8 @@ func TestDiagnosticPresentationShortMessagesFitAtEverySeverity(t *testing.T) {
 				if h > 5 || w > size[0]-4 {
 					t.Fatalf("one-line problem has an oversized card: %dx%d", w, h)
 				}
-				area := fw.Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader).TextArea()
-				if area.Scroll().MaxOffset() != 0 ||
+				area := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader)
+				if area.ScrollModel().MaxOffset() != 0 ||
 					!strings.Contains(diagnosticVisualLetters(paint), "PyrightreportUndefinedVariable") {
 					t.Fatalf("short message and its rule must be readable without scrolling:\n%s", paint)
 				}
@@ -176,7 +176,7 @@ func TestDiagnosticPresentationOverlappingMessagesVisibleTogether(t *testing.T) 
 			if _, h := fw.Size(); h > 6 {
 				t.Fatalf("two short problems use %d rows", h)
 			}
-			if area := fw.Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader).TextArea(); area.Scroll().MaxOffset() != 0 {
+			if area := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader); area.ScrollModel().MaxOffset() != 0 {
 				t.Fatal("two short problems require scrolling")
 			}
 		})
@@ -202,17 +202,17 @@ func TestDiagnosticPresentationGrowsThenScrollsToCompleteMessage(t *testing.T) {
 			}
 			paint := diagnosticPresentationPaint(app, fw)
 			frame := fw.Content.(*ui.WindowFrameWidget)
-			reader := frame.Body().(*ui.TextReader)
-			area := reader.TextArea()
+			reader := frame.Body().(*richReader)
+			area := reader
 			if lines == 12 {
-				if _, h := fw.Size(); h < 14 || area.Scroll().MaxOffset() != 0 ||
+				if _, h := fw.Size(); h < 14 || area.ScrollModel().MaxOffset() != 0 ||
 					!strings.Contains(paint, "Use a string for the final argument.") {
 					t.Fatalf("message that fits should grow without scrolling:\n%s", paint)
 				}
 				return
 			}
 			bar, ok := frame.Host().ScreenRect(ui.NewID(reader.ID(), "scrollbar"))
-			if !ok || bar.W != 1 || area.Scroll().MaxOffset() == 0 {
+			if !ok || bar.W != 1 || area.ScrollModel().MaxOffset() == 0 {
 				t.Fatal("overflow has no usable scrollbar")
 			}
 			px, py := fw.Position()
@@ -231,7 +231,7 @@ func TestDiagnosticPresentationGrowsThenScrollsToCompleteMessage(t *testing.T) {
 			if !strings.Contains(paint, "Use a string for the final argument.") {
 				t.Fatalf("dragging the scrollbar did not expose the complete final line:\n%s", paint)
 			}
-			if area.Value() != "✕ "+message.String() || app.EditorState.Editor.Value() != "scsc" {
+			if area.Text() != "✕ "+message.String() || app.EditorState.Editor.Value() != "scsc" {
 				t.Fatal("reading changed the message or source")
 			}
 		})

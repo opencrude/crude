@@ -182,6 +182,8 @@ func (m *App) finishWorkspaceSwitch() {
 	m.sessions.projections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
 	m.subPaneProjections = newSubPaneProjectionRegistry(m.Theme)
 	m.subPaneProjections.SetProjectRoot(m.ws.RootPath())
+	// Pictures read the new workspace's files; the old work stops.
+	m.resetPictures()
 
 	if m.chat.screen != nil {
 		m.chat.screen.CancelPointerCapture()

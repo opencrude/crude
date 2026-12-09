@@ -472,8 +472,22 @@ instead of leaving the panel loading indefinitely
 - Decide visibility with `NeededForViewport(candidateViewport)`, not stale
   previous-frame viewport state.
 
-## Sidebar list rows: resource vs command
-`ui.ListItem.Command` marks a button-like row (e.g. "New Terminal").
+## Collection rows: details vs commands
+
+In the shared `ui.List` and `ui.Table`, a click on an unselected detail row
+or an unfocused collection only selects the row and focuses the collection.
+Click the focused selection again, or press Enter, to open it. There is no
+double-click deadline. This is the default in Language Tools and other detail
+collections. Hover does not select. Headers, separators, and disabled rows
+do not activate. Right-click actions use the hit row without opening it.
+
+The Host records focus before moving it on press. If it defers a press to
+distinguish a click from a text drag, release must still hit the same mounted
+row. A sort, filter, or scroll must not redirect that click to another item.
+
+Use `SetActivateOnClick(true)` for a list of immediate choices. A menu
+that follows the pointer retains one-click activation. Mark button-like
+rows such as **New Terminal** with `ui.ListItem.Command`.
 `activitylist` arms resource rows on the first click and activates on the
 second for picker-style collections. Workspace navigation uses the shared
 single-click activation policy to request its existing confirmation. Command

@@ -51,7 +51,7 @@ func TestMarkdownParagraphReflowKeepsPaintAndSource(t *testing.T) {
 				}
 				for _, span := range row.Spans {
 					if span.Link.File() {
-						if span.Action == nil || span.Action.ID != ChatFileOpenActionID || !span.Copy.Valid() {
+						if span.Action == nil || span.Action.ID != ui.FileLinkActionID || !span.Copy.Valid() {
 							t.Fatalf("file link lost its action or copy range: %+v", span)
 						}
 						foundLink = true

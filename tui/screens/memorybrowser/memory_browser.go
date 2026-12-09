@@ -117,6 +117,7 @@ func New(th *theme.Theme) *Screen {
 	s.status.SetColorRole(ui.ColorMuted)
 	area := ui.NewTextArea(ui.NewID(DetailID, "control"), tokens, true)
 	area.SetReadOnly(true)
+	area.SetLinks(true)
 	area.SetSubmitAction("")
 	area.SetBackgroundColor(tokens.Color(ui.ColorBg))
 	s.reader = &readingArea{Base: ui.NewBase(DetailID), area: area, owner: s}
@@ -125,6 +126,7 @@ func New(th *theme.Theme) *Screen {
 	s.actionList = ui.NewList(ActionListID, tokens)
 	s.actionList.SetDefaultRowBackground(ui.ColorBg)
 	s.actionList.SetActivateAction("memorybrowser.action")
+	s.actionList.SetActivateOnClick(true)
 	s.browseMore = ui.NewButton(BrowseMoreID, "More", "memorybrowser.browse-actions")
 	s.browseMore.SetTokens(tokens)
 	s.browseMore.SetVariant(ui.VariantSecondary)

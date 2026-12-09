@@ -31,7 +31,7 @@ func TestSignatureProtocolNegotiationAndExactParameters(t *testing.T) {
 		help.Signatures[0].ActiveParameter != 1 || help.Signatures[1].ActiveParameter != 0 ||
 		help.Signatures[0].Parameters[0].Label != "😀: str" ||
 		help.Signatures[0].Parameters[1].Label != "tail: str" ||
-		help.Signatures[0].Parameters[1].Documentation != "Remaining text" {
+		help.Signatures[0].Parameters[1].Documentation != "**Remaining** text" || !help.Signatures[0].Parameters[1].DocumentationMarkdown {
 		t.Fatalf("wrong parameter information from framed provider: %#v", help)
 	}
 	traceHover, err := integration.RequestHover(ctx, path, 0, 0)

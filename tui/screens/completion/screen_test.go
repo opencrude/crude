@@ -2,12 +2,14 @@ package completion
 
 import (
 	"fmt"
+	"image"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -172,22 +174,22 @@ func TestDetachedDocumentationDeliveryAndHonestStates(t *testing.T) {
 	s := New(nil, "invocation-original", entries, "source-original")
 	entries[0] = Entry{ID: "mutated", Documentation: "caller changed"}
 	host := mount(s, 110, 20)
-	if s.SelectedID() != "original-A" || !strings.Contains(s.text.Value(), "**literal A**") {
+	if s.SelectedID() != "original-A" || !strings.Contains(docText(s), "**literal A**") {
 		t.Fatal("caller changed retained entries")
 	}
-	original := s.text.Value()
+	original := docText(s)
 	for _, bad := range [][2]string{{"foreign", "original-A"}, {"invocation-original", "missing"}} {
-		if s.SetDocumentation(bad[0], bad[1], "forged detail", "forged docs", "ready") {
+		if s.SetDocumentation(bad[0], bad[1], "forged detail", "forged docs", false, "ready") {
 			t.Fatal("stale/foreign identity accepted")
 		}
-		if s.text.Value() != original {
+		if docText(s) != original {
 			t.Fatal("rejected result changed displayed documentation")
 		}
 	}
 	expectAction(t, key(host, tea.KeyDown), ActionSelection, "original-B")
-	current := s.text.Value()
-	if !s.SetDocumentation("invocation-original", "original-A", "cached signature", "cached original-A", "ready") ||
-		s.text.Value() != current {
+	current := docText(s)
+	if !s.SetDocumentation("invocation-original", "original-A", "cached signature", "cached original-A", false, "ready") ||
+		docText(s) != current {
 		t.Fatal("nonselected delivery replaced selected docs or was not retained")
 	}
 	expectAction(t, key(host, tea.KeyUp), ActionSelection, "original-A")
@@ -196,7 +198,7 @@ func TestDetachedDocumentationDeliveryAndHonestStates(t *testing.T) {
 		t.Fatalf("original-row cached result missing:\n%s", output)
 	}
 	for _, state := range []string{"loading", "unavailable", "failed", "ready", "custom state: no authority"} {
-		if !s.SetDocumentation("invocation-original", "original-A", "", "", state) {
+		if !s.SetDocumentation("invocation-original", "original-A", "", "", false, state) {
 			t.Fatal("current identity refused")
 		}
 		host.MarkPaint() // external deliveries are parent-owned invalidations
@@ -226,32 +228,32 @@ func TestDocumentationNativeScrollingSelectionCopyAndTyping(t *testing.T) {
 	_, before := painted(host, 100, 14)
 	expectNoIntent(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyPgDown, Mod: tea.ModCtrl}))
 	expectNoIntent(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyPgDown, Mod: tea.ModCtrl}))
-	if s.text.ScrollOffset() <= 0 || host.Focused() != ListID || s.SelectedID() != "original-A" {
+	if s.text.ScrollModel().Offset() <= 0 || host.Focused() != ListID || s.SelectedID() != "original-A" {
 		t.Fatal("Ctrl+PgDown failed native docs scroll or stole chooser selection/focus")
 	}
 	_, after := painted(host, 100, 14)
 	if before == after {
 		t.Fatal("docs keyboard scrolling did not change rendered output")
 	}
-	oldOffset := s.text.ScrollOffset()
+	oldOffset := s.text.ScrollModel().Offset()
 	expectNoIntent(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyPgUp, Mod: tea.ModCtrl}))
 	expectNoIntent(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyPgUp, Mod: tea.ModCtrl}))
-	if s.text.ScrollOffset() >= oldOffset {
+	if s.text.ScrollModel().Offset() >= oldOffset {
 		t.Fatal("Ctrl+PgUp did not scroll documentation back")
 	}
 	b := s.text.Bounds()
 	expectNoIntent(t, host.Handle(tea.MouseWheelMsg{X: b.X + 2, Y: b.Y + 2, Button: tea.MouseWheelDown}))
-	if s.text.ScrollOffset() <= 0 || s.SelectedID() != "original-A" || host.Focused() != ListID {
+	if s.text.ScrollModel().Offset() <= 0 || s.SelectedID() != "original-A" || host.Focused() != ListID {
 		t.Fatal("docs wheel activated list or failed to scroll independently")
 	}
-	scroll := s.text.ScrollOffset()
+	scroll := s.text.ScrollModel().Offset()
 	for range 3 {
 		host.SetFrame(900)
 		host.MarkPaint()
 		painted(host, 100, 14)
 		host.Handle(tea.WindowSizeMsg{Width: 100, Height: 14})
 	}
-	if s.text.ScrollOffset() != scroll {
+	if s.text.ScrollModel().Offset() != scroll {
 		t.Fatal("paint/tick rebuilt documentation or snapped native scrolling")
 	}
 	// Real docs pointer capture may traverse list cells, but must never activate.
@@ -259,12 +261,12 @@ func TestDocumentationNativeScrollingSelectionCopyAndTyping(t *testing.T) {
 	s.text.SetClipboardCopy(func(value string) tea.Cmd {
 		return func() tea.Msg { copied = value; return nil }
 	})
-	s.text.SetScrollOffset(0)
+	s.text.ScrollModel().ScrollTo(0)
 	host.MarkPaint()
 	painted(host, 100, 14)
 	expectNoIntent(t, host.Handle(tea.MouseClickMsg{X: b.X, Y: b.Y, Button: tea.MouseLeft}))
 	if !host.HasPointerCapture() {
-		t.Fatal("native TextArea did not retain selection capture")
+		t.Fatal("the documentation reader did not retain selection capture")
 	}
 	expectNoIntent(t, host.Handle(tea.MouseMotionMsg{X: b.X + 3, Y: b.Y, Button: tea.MouseLeft}))
 	release := host.Handle(tea.MouseReleaseMsg{X: b.X + 3, Y: b.Y, Button: tea.MouseLeft})
@@ -282,7 +284,7 @@ func TestDocumentationNativeScrollingSelectionCopyAndTyping(t *testing.T) {
 	if copied == "" {
 		t.Fatal("native read-only drag did not copy")
 	}
-	value := s.text.Value()
+	value := docText(s)
 	for _, focus := range []ui.ComponentID{ListID, TextID, ScreenID} {
 		host.Focus(focus)
 		for _, k := range []tea.KeyPressMsg{{Code: 'x', Text: "x"}, {Code: '界', Text: "界"}, {Code: 'A', Text: "A", Mod: tea.ModShift}} {
@@ -297,7 +299,7 @@ func TestDocumentationNativeScrollingSelectionCopyAndTyping(t *testing.T) {
 	host.Handle(tea.PasteMsg{Content: "must not mutate"})
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	host.Handle(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	if s.text.Value() != value {
+	if docText(s) != value {
 		t.Fatal("native docs were editable")
 	}
 	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
@@ -306,8 +308,8 @@ func TestDocumentationNativeScrollingSelectionCopyAndTyping(t *testing.T) {
 		t.Fatal("native keyboard copy missing")
 	}
 	copyResult.Cmd()
-	if copied != value {
-		t.Fatal("native keyboard copy omitted complete docs")
+	if !strings.Contains(copied, "same") || !strings.Contains(copied, "literal long documentation row") || !strings.HasSuffix(strings.TrimSpace(copied), "final sentinel") {
+		t.Fatalf("select all and copy omitted the complete documentation: %q", copied)
 	}
 	expectAction(t, key(host, tea.KeyEsc), ActionClose, "original-A")
 }
@@ -337,7 +339,7 @@ func TestMeasuredChooserGrowsForDocumentationAndKeepsItReadable(t *testing.T) {
 	}
 
 	long := strings.Repeat("A longer documentation line.\n", 30) + "final documentation sentinel"
-	if !s.SetDocumentation("invocation-original", "first", "", long, "") {
+	if !s.SetDocumentation("invocation-original", "first", "", long, false, "") {
 		t.Fatal("current row rejected its documentation")
 	}
 	grown := s.Measure(ui.LayoutContext{}, cs)
@@ -410,7 +412,7 @@ func TestNativeListViewportAndInvalidIdentity(t *testing.T) {
 		{ID: "", Label: "empty"}, {ID: "duplicate", Label: "one"}, {ID: "duplicate", Label: "two"},
 	}, "")
 	invalidHost := mount(invalid, 100, 14)
-	if invalid.SelectedID() != "" || invalid.SetDocumentation("invocation-original", "duplicate", "", "forged", "ready") {
+	if invalid.SelectedID() != "" || invalid.SetDocumentation("invocation-original", "duplicate", "", "forged", false, "ready") {
 		t.Fatal("ambiguous identity acquired selection or result authority")
 	}
 	expectNoIntent(t, key(invalidHost, tea.KeyEnter))
@@ -465,7 +467,7 @@ func TestParentLocalTinyGeometryThemeUnicodeAndLiteralControls(t *testing.T) {
 		!strings.Contains(output, "\\x1b[31m") || !strings.Contains(output, "source\\nevidence") {
 		t.Fatalf("literal Unicode/control display lost:\n%s", output)
 	}
-	if !strings.Contains(s.text.Value(), "界 é 👩‍💻") || strings.Contains(s.text.Value(), "\u001b") {
+	if !strings.Contains(docText(s), "界 é 👩‍💻") || strings.Contains(docText(s), "\u001b") {
 		t.Fatal("Unicode graphemes lost or terminal control retained")
 	}
 	// Parent-local paint must not touch even a cell outside the actual slot.
@@ -479,11 +481,11 @@ func TestParentLocalTinyGeometryThemeUnicodeAndLiteralControls(t *testing.T) {
 			}
 		}
 	}
-	beforeID, beforeValue := s.SelectedID(), s.text.Value()
+	beforeID, beforeValue := s.SelectedID(), docText(s)
 	for _, th := range []*theme.Theme{theme.DefaultLight(), theme.DefaultHighContrast(), theme.DefaultDark()} {
 		host.SetTheme(th)
 		buf, _ = painted(host, 112, 24)
-		if s.SelectedID() != beforeID || s.text.Value() != beforeValue {
+		if s.SelectedID() != beforeID || docText(s) != beforeValue {
 			t.Fatal("theme changed selection or original documentation")
 		}
 		want := ui.NewTokenSet(th).Color(ui.ColorPopupBg)
@@ -501,4 +503,41 @@ func TestParentLocalTinyGeometryThemeUnicodeAndLiteralControls(t *testing.T) {
 			t.Fatal("native selected row lost theme ink")
 		}
 	}
+}
+
+// docText is the documentation as the reader shows it.
+func docText(s *Screen) string { return strings.Join(s.text.plain, "\n") }
+
+type documentationPicture struct{ picture *ui.Picture }
+
+func (p documentationPicture) Picture(_ rendering.MarkdownImage, _ int) (*ui.Picture, bool) {
+	return p.picture, false
+}
+
+func TestMarkdownDocumentationShowsPicturesAndLinkActionsWithoutAccepting(t *testing.T) {
+	entries := fixture()
+	entries[0].Markdown = true
+	entries[0].Documentation = "Read [the guide](https://example.test/guide).\n\n![Diagram](diagram.png)"
+	s := New(nil, "invocation-original", entries, "source")
+	s.SetPictures(documentationPicture{ui.NewPicture(2, 1, image.NewNRGBA(image.Rect(0, 0, 16, 16)), nil)})
+	host := mount(s, 100, 18)
+	buf, text := painted(host, 100, 18)
+	if !strings.Contains(text, "the guide") || !strings.Contains(text, "Diagram") || !strings.Contains(text, "▀") {
+		t.Fatalf("the documentation did not render its content:\n%s", text)
+	}
+	const target = "https://example.test/guide"
+	for y := range buf.Height() {
+		for x := range buf.Width() {
+			if buf.Get(x, y).Link.Target() != target {
+				continue
+			}
+			expectNoIntent(t, host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}))
+			res := host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+			if res.Action == nil || res.Action.ID != ui.WebLinkActionID || res.Action.Payload != target || s.SelectedID() != "original-A" {
+				t.Fatalf("documentation link used the wrong action: %+v", res.Action)
+			}
+			return
+		}
+	}
+	t.Fatal("the rendered guide did not keep its target")
 }

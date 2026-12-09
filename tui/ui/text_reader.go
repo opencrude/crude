@@ -23,6 +23,7 @@ func NewTextReader(id ComponentID, tokens *TokenSet) *TextReader {
 	r := &TextReader{Base: NewBase(id)}
 	r.text = NewTextArea(NewID(id, "text"), tokens, true)
 	r.text.SetReadOnly(true)
+	r.text.SetLinks(true)
 	r.scrollbar = NewScrollbarControl(NewID(id, "scrollbar"), r.text.Scroll(), tokens)
 	r.scrollbar.SetPointerTargetSize(1)
 	r.scrollbar.SetSurfaceBackground(ColorPopupBg)

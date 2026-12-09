@@ -71,11 +71,13 @@ func New(th *theme.Theme, review insight.ProjectToolReview) *Screen {
 	s.list = &candidateList{List: ui.NewList(ListID, tokens), screen: s}
 	s.list.SetDefaultRowBackground(ui.ColorPopupBg)
 	s.list.SetActivateAction(rowActivate)
+	s.list.SetActivateOnClick(true)
 	s.rebuildRows()
 	s.scrollbar = ui.NewScrollbarControl("project-tools/scroll", s.list.Scroll(), tokens)
 	s.scrollbar.SetSurfaceBackground(ui.ColorPopupBg)
 	s.detail = &detailReader{TextArea: ui.NewTextArea(DetailsID, tokens, true)}
 	s.detail.SetReadOnly(true)
+	s.detail.SetLinks(true)
 	s.detail.SetBackgroundColor(tokens.Color(ui.ColorPopupBg))
 	s.intro = ui.NewLabel("project-tools/intro", "Project: "+review.Project, th)
 	s.actions = ui.NewActionBar(ActionsID, tokens,

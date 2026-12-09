@@ -73,18 +73,18 @@ func TestDiagnosticDetailReadOnlySelectionAndFirstResize(t *testing.T) {
 	if !ok {
 		t.Fatal("diagnostic details are not a native WindowFrame reader")
 	}
-	reader, ok := frame.Body().(*ui.TextReader)
+	reader, ok := frame.Body().(*richReader)
 	if !ok {
 		t.Fatal("diagnostic details are not selectable native text")
 	}
-	area := reader.TextArea()
-	source, draft, text := app.EditorState.Editor.Value(), app.composer.input.Value(), area.Value()
+	area := reader
+	source, draft, text := app.EditorState.Editor.Value(), app.composer.input.Value(), area.Text()
 	app.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift})
 	if !area.HasActiveSelection() {
 		t.Fatal("diagnostic text did not support ordinary selection")
 	}
 	app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if area.Value() != text || app.EditorState.Editor.Value() != source || app.composer.input.Value() != draft {
+	if area.Text() != text || app.EditorState.Editor.Value() != source || app.composer.input.Value() != draft {
 		t.Fatal("typing into diagnostic reader changed original evidence or source")
 	}
 	for _, grid := range [][2]int{{80, 24}, {40, 20}, {160, 40}} {
@@ -102,7 +102,7 @@ func TestDiagnosticDetailReadOnlySelectionAndFirstResize(t *testing.T) {
 		if !mounted || x > cx || x+w <= cx || (y != cy+1 && y+h != cy) || x < 0 || y < 0 || x+w > grid[0] || y+h > grid[1] {
 			t.Fatalf("first diagnostic resize lost its mounted source: %v caret=%d:%d popup=%d:%d %dx%d", grid, cx, cy, x, y, w, h)
 		}
-		if frame.Body() != reader || !strings.Contains(area.Value(), "LAST_ORIGINAL_DIAGNOSTIC") {
+		if frame.Body() != reader || !strings.Contains(area.Text(), "LAST_ORIGINAL_DIAGNOSTIC") {
 			t.Fatal("resize rebuilt or clipped the original reader")
 		}
 	}
@@ -132,9 +132,9 @@ func TestDiagnosticHoverIsPassiveLiteralAndReusesTheSamePublication(t *testing.T
 	if !ok {
 		t.Fatal("hover kept a separate legacy label-stack path")
 	}
-	reader := frame.Body().(*ui.TextReader)
-	area := reader.TextArea()
-	text := area.Value()
+	reader := frame.Body().(*richReader)
+	area := reader
+	text := area.Text()
 	if strings.ContainsRune(text, '\x1b') || strings.ContainsRune(text, '\a') || !strings.Contains(text, "ERROR_ORIGINAL\\x1b]52;") || !strings.Contains(text, "HINT_ORIGINAL") {
 		t.Fatalf("diagnostic message controls were interpreted or original text lost: %q", text)
 	}
@@ -142,7 +142,7 @@ func TestDiagnosticHoverIsPassiveLiteralAndReusesTheSamePublication(t *testing.T
 		_, cmd = app.Update(tea.MouseMotionMsg{X: cx - i%8, Y: cy})
 		runAppCommand(t, app, cmd)
 	}
-	if app.overlayHost.Window(ui.OverlayDiagHover) != fw || frame.Body() != reader || area.Value() != text {
+	if app.overlayHost.Window(ui.OverlayDiagHover) != fw || frame.Body() != reader || area.Text() != text {
 		t.Fatal("same-publication hover rebuilt its retained text")
 	}
 	if ed.Value() != before || app.composer.input.Value() != draft {
@@ -174,7 +174,7 @@ func TestDiagnosticHoverNativeWheelAndExplicitReadingDoNotFallThrough(t *testing
 	app.advanceReveals(time.Now().Add(2 * revealDuration))
 	app.View()
 	frame := fw.Content.(*ui.WindowFrameWidget)
-	area := frame.Body().(*ui.TextReader).TextArea()
+	area := frame.Body().(*richReader)
 	x, y := fw.Position()
 	source, draft := ed.Value(), app.composer.input.Value()
 	// A real wheel gesture first transfers the pointer from the source into
@@ -191,7 +191,7 @@ func TestDiagnosticHoverNativeWheelAndExplicitReadingDoNotFallThrough(t *testing
 		_, cmd = app.Update(tea.MouseWheelMsg{X: x + 5, Y: y + 3, Button: tea.MouseWheelDown})
 		runAppCommand(t, app, cmd)
 	}
-	if area.ScrollOffset() == 0 || app.focusedPopup() != nil {
+	if area.ScrollModel().Offset() == 0 || app.focusedPopup() != nil {
 		t.Fatal("passive diagnostic reader ignored native wheel or stole focus")
 	}
 	_, cmd = app.Update(tea.MouseClickMsg{X: x + 5, Y: y + 3, Button: tea.MouseLeft})
@@ -205,10 +205,10 @@ func TestDiagnosticHoverNativeWheelAndExplicitReadingDoNotFallThrough(t *testing
 	runAppCommand(t, app, cmd)
 	if !strings.Contains(diagnosticPresentationPaint(app, fw), "HOVER_ORIGINAL_TAIL") {
 		t.Fatalf("explicit diagnostic hover reading did not reach the original tail: scroll=%d focused=%s body=%+v reveal=%g",
-			area.ScrollOffset(), frame.Host().Focused(), area.Bounds(), frame.Frame().Reveal())
+			area.ScrollModel().Offset(), frame.Host().Focused(), area.Bounds(), frame.Frame().Reveal())
 	}
 	app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if ed.Value() != source || app.composer.input.Value() != draft || !strings.Contains(area.Value(), "HOVER_ORIGINAL_TAIL") {
+	if ed.Value() != source || app.composer.input.Value() != draft || !strings.Contains(area.Text(), "HOVER_ORIGINAL_TAIL") {
 		t.Fatal("hover reading leaked edits or lost original evidence")
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -264,7 +264,7 @@ func TestDiagnosticDetailNativeMenuUsesClickedSourceWithoutConsumingSelection(t 
 	if x > cx || x+w <= cx || (y != cy+1 && y+h != cy) {
 		t.Fatalf("clicked diagnostic anchored at retained caret instead: clicked=%d:%d popup=%d:%d %dx%d", cx, cy, x, y, w, h)
 	}
-	text := fw.Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader).TextArea().Value()
+	text := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader).Text()
 	if text != "✕ CLICKED_SOURCE_DIAGNOSTIC  independent-source (independent-code)" {
 		t.Fatalf("reader did not show the clicked problem: %q", text)
 	}
@@ -312,8 +312,8 @@ func TestDiagnosticDetailRejectsAReplacedPublicationWhileNativeMenuRemainsOpen(t
 func TestDiagnosticDetailsLargeMessageCanBeReadToItsEnd(t *testing.T) {
 	message := strings.Repeat("Original diagnostic.\n", 4000) + "The final explanation."
 	app, fw := diagnosticIndependentMenu(t, 80, 24, message)
-	area := fw.Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader).TextArea()
-	if area.Value() != "✕ "+message {
+	area := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader)
+	if area.Text() != "✕ "+message {
 		t.Fatal("reader did not preserve the full message")
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})
@@ -324,7 +324,7 @@ func TestDiagnosticDetailsLargeMessageCanBeReadToItsEnd(t *testing.T) {
 
 func TestDiagnosticDetailEscapeDismissesTextSelectionBeforeTheReader(t *testing.T) {
 	app, fw := diagnosticIndependentMenu(t, 80, 24, "ORIGINAL_DIAGNOSTIC_SELECTED_TEXT")
-	area := fw.Content.(*ui.WindowFrameWidget).Body().(*ui.TextReader).TextArea()
+	area := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader)
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift})
 	runAppCommand(t, app, cmd)
 	if !area.HasActiveSelection() {

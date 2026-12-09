@@ -14,6 +14,11 @@ func (s *Screen) handleScrollInput(evt ui.Event) bool {
 		return false
 	}
 	scroll := s.list.Scroll()
+	if s.document && evt.Kind == ui.EventKey && evt.Key.Mod == tea.ModCtrl && (evt.Key.Code == tea.KeyHome || evt.Key.Code == tea.KeyEnd) {
+		// Ctrl+Home and Ctrl+End go to the document's start and end, as
+		// in the editor.
+		evt.Key.Mod = 0
+	}
 	if s.document && evt.Kind == ui.EventKey && evt.Key.Mod == 0 {
 		switch evt.Key.Code {
 		case tea.KeyUp:

@@ -1,12 +1,15 @@
 package wm
 
 import (
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/surface"
 	"crude/tui/theme"
 )
 
 // RenderContext carries rendering state through the window tree. It replaces
-// the deleted legacy widget.RenderContext: Theme + focus + spin frame. Opacity
+// the deleted legacy widget.RenderContext: Theme + focus + spin frame, and the
+// terminal's image graphics. Opacity
 // and ClipStack were dead in the WM path (the compositor owns clip/z-order and
 // nothing consumes per-window opacity).
 type RenderContext struct {
@@ -21,6 +24,11 @@ type RenderContext struct {
 
 	// SpinFrame is the current animation frame counter (for spinners, blink).
 	SpinFrame int
+
+	// ImageProtocol and the measured cell size are how the terminal draws
+	// pictures; window content paints with them.
+	ImageProtocol                   tea.ImageProtocol
+	ImageCellWidth, ImageCellHeight int
 }
 
 // NewRenderContext creates a default render context with the given theme.

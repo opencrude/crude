@@ -1,0 +1,151 @@
+# Rich content: links, pictures and readers
+
+> Status: Current reference
+
+Every surface that shows text Crude composes follows one contract. A link
+looks the same, is found the same way and opens through the same owner.
+Images that a document names come through one pipeline. Documents are read
+in one reader. Surfaces still differ in size and lifetime: a hover card is
+small and passive, the chat streams, a preview fills a pane. They never
+disagree about what a link or an image does.
+
+The editor owns the source bytes, caret and undo. Ctrl+click uses the same
+web link finder and confirmation (see [editor](editor.md)). An embedded
+terminal owns the grid its program paints (see [in-app terminals](in-app-terminals.md)).
+
+## Surfaces
+
+| Surface | Content | Reader | Links | Pictures |
+|---|---|---|---|---|
+| Chat messages (assistant, user, agent messages, assignments) | Markdown | `shellchat.Screen` | Markdown links and file references | Yes, prepared on workers |
+| Reasoning | Markdown | `shellchat.Screen` reasoning pane | Yes | No: images stay links |
+| Tool output in the chat | ANSI text | `shellchat.Screen` | OSC 8 links | No |
+| Markdown file preview | Markdown | `shellchat.Screen` in document mode | Relative to the file | Yes, beside the file too |
+| SVG file preview | SVG | `shellchat.Screen` in document mode | — | The whole drawing |
+| Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
+| Parameter information | Signature, then Markdown or plain documentation | `viewmodel.richReader` | Yes | Yes |
+| Problem readers (hover and **Show diagnostics**) | Plain text | `viewmodel.richReader` | Yes | — |
+| Completion documentation | Markdown or plain text | `shellchat.Screen` in document mode | Yes | Yes, prepared on workers |
+| Read-only prose: operation issues, tool setup, tooltips, connection details, Board, Memory, capability catalog, code actions, navigation, inlay hints, Local History safety, remote status | Plain text | `ui.TextArea` with `SetLinks(true)` (`ui.TextReader` by default) | Yes | — |
+| Code, diff and path views (Git review, Local History preview, replace and reviewed-edit previews, draft recovery, file picker folder name) | Source | `ui.TextArea` or `gitdiff` | No | — |
+
+Reasoning keeps images as links because it streams on a worker under a time
+budget, and it shows a trace, not a document.
+
+## Links
+
+- **One finder.** `rendering.TextLinks` finds the links of plain text: web
+  addresses (`rendering.WebLinks`, which the editor also uses) and file
+  references as rendered Markdown finds them in prose. A reference may carry
+  `:line`, `:line:column`, `#Lline` or `#LlineCcolumn`. Brackets around a
+  reference that belong to the prose, as in `(see main.go:12)`, are not part of
+  it; brackets inside a name, as in `app/(auth)/page.tsx`, are. Only HTTP,
+  HTTPS and mail addresses become web links (`cell.NewLink`).
+- **One look.** A link is `ui.LinkRole` (the theme's second accent),
+  underlined (`ui.LinkAttr`). Markdown links take the theme's link inks in
+  every theme. The pointer over a link shows the hover background.
+- **One route.** `ui.LinkAction` turns a link into `ui.FileLinkActionID` (open
+  the file through the document owner at its line and column) or
+  `ui.WebLinkActionID` (show the **Open Link** confirmation, see
+  [chat activity](chat-activity.md#full-hyperlink-destinations)). The host
+  never lets a container consume a link action, so the shell handles it from
+  any surface, window or popover. A chat link that a managed checkout produced
+  carries its checkout (`chatprojection.FileReference`).
+- **One gesture.** A click without a drag opens a link. A drag selects text
+  across it. Modified clicks and double clicks select. Web links keep their
+  full destination as OSC 8 metadata for terminals that support it; file
+  links never leave Crude.
+- `ui.TextArea` finds links only for the lines it paints or a click reaches,
+  once per content revision, so a long text costs only what is in view.
+  Editable text never shows links. A field that is read-only only while it
+  is busy keeps links off.
+
+## Pictures
+
+- **Sources.** An embedded `data:` image, or a local file: inside the
+  workspace, or beside a document that is outside it. Relative paths start
+  at the document's folder (a preview) or the workspace (the chat and
+  editor popovers). Crude never downloads an image to show it; a remote image
+  stays a link.
+- **Formats.** `tui/imagepreview` decodes by content, never by name: PNG,
+  JPEG, GIF, WebP, BMP and SVG. `Fit` draws an image into a grid of cells for
+  text; `Prepare` keeps one for the zoomable viewer (image files and captured
+  image attachments). Both run on workers and bound input bytes, decoded
+  pixels and canvas size.
+- **SVG.** Crude draws shapes, paths, gradients, styles and reused shapes.
+  A dark theme selects the image's dark color scheme, and `currentColor` is
+  the theme's text color. Text, embedded images, clipping, masks, filters,
+  patterns, markers and symbols are not drawn: in a document such an image
+  stays a link; the SVG file preview draws what it can and names what it
+  leaves out. An SVG never reads another file.
+- **Cache.** One `imagepreview.Cache` per workspace keeps at most 64 MiB of
+  prepared pictures, prepares at most two at a time, prepares each image once
+  for the same source bytes and fit options, and remembers failures. Chat
+  and completion also keep a bounded source lookup cache so they never read
+  files on the UI goroutine. Workspace switches cancel those lookups. Theme
+  and terminal graphics changes update the fit options.
+- **Layout.** A picture takes its own rows before the text of its block,
+  with its description beside it. A click on it opens the link around it
+  (a badge) or the image's file; an embedded image opens nothing. An image
+  that is not ready, too wide or not drawable stays in the text as a link.
+  Editor popovers show at most four pictures of at most six rows; the chat
+  at most 24 rows; a preview at most 32 rows.
+- **Painting.** `ui.Picture` paints each cell as two half colors over the
+  surface background, or, when the terminal draws images (Kitty or Sixel)
+  and the whole picture is in view and fits, the placeholders that the
+  terminal replaces with it. Each component that paints placeholders
+  publishes its placements (`ui.ImagePlacer`); the shell collects them from
+  its component tree, every window and the session deck with the frame that
+  paints them.
+- **Chat.** A message that names images renders block by block. While a
+  picture is prepared the message keeps the link; when it is ready only the
+  messages that waited render again. Live and hydrated messages render the
+  same way.
+
+## Readers
+
+Documents are read in one reader: `shellchat.Screen` in document mode. The
+chat, the Markdown and SVG previews, editor popovers and completion
+documentation all use it, so they select, copy and scroll the same way.
+
+- Drag or Shift+arrow selects text. Ctrl+A selects the whole document.
+  Ctrl+C copies the selection, and Esc clears it before closing a reader.
+  Right-click a selection for **Copy selection**.
+- Arrows, Page Up, Page Down, Home, End, Ctrl+Home, Ctrl+End and the wheel
+  scroll. A reader has no caret and no typing.
+- Copy returns the source text: Markdown copies as Markdown, plain text
+  exactly, and a picture as nothing.
+- Editor popovers lay out their rows on the request's worker, at the
+  popover's width. If the frame becomes narrower, it wraps retained spans
+  without dropping the link or copy ranges. Completion renders Markdown up to 16 KiB on
+  the UI goroutine and longer documentation as plain text.
+
+## Ownership
+
+| Part | Code |
+|---|---|
+| Link actions and look | `tui/ui/link.go` |
+| Link finder | `tui/rendering/text_links.go`, `tui/rendering/markdown_file_links.go` |
+| Links in read-only text | `tui/ui/text_area_links.go` |
+| Rows, picture rows, plain rows | `tui/chatprojection/rich_content.go` |
+| Picture painter and placements | `tui/ui/picture.go` |
+| Image pipeline and cache | `tui/imagepreview/` |
+| Picture sources, policy and generations | `tui/viewmodel/pictures.go` |
+| Editor popover reader | `tui/viewmodel/rich_reader.go` |
+| Completion documentation | `tui/screens/completion/documentation.go` |
+| Markdown and SVG previews | `tui/screens/markdownview/` |
+
+## Tests
+
+- `TestTextLinksFindAddressesAndFileReferencesInOrder`,
+  `TestFileReferencesLeaveProseBracketsOut` (`tui/rendering`).
+- `TestReadOnlyProseLinksLookAndOpenLikeEveryOtherSurface`,
+  `TestDraggingOverALinkSelectsInsteadOfOpening`,
+  `TestLinkDetectionCoversOnlyLinesInView`, `TestPicturePaintsHalfCellColors`,
+  `TestNativePicturePaintsPlaceholdersAndPlacement` (`tui/ui`).
+- `TestImagesBecomePictureRowsBeforeTheirBlock`,
+  `TestPictureLinksFollowTheDocument`,
+  `TestTextRowsLinkPlainTextAndCopyItExactly` (`tui/chatprojection`).
+- Pipeline and cache tests in `tui/imagepreview`.
+- Product journeys in `tui/viewmodel/rich_content_test.go` and
+  `TestSymbolDocumentationShowsEmbeddedImages`.

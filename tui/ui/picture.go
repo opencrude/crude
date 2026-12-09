@@ -1,0 +1,134 @@
+package ui
+
+import (
+	"image"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/cell"
+	"crude/tui/rendering"
+	"crude/tui/surface"
+)
+
+// Picture is an image that text shows in a grid of Cols × Rows cells. Pixels
+// fill exactly that grid at the terminal's cell size (imagepreview.Fit
+// prepares them); Resource, when the terminal draws images, shows the same
+// pixels natively. A picture is immutable once shown. Its cell preview and
+// placeholders are derived on the UI goroutine, once per background.
+type Picture struct {
+	Cols, Rows int
+	Pixels     image.Image
+	Resource   *tea.TerminalImage
+
+	preview   []cell.Color // top and bottom colour of each cell
+	previewBG cell.Color
+	markers   []string
+}
+
+// NewPicture returns a picture of pixels for a cols × rows grid.
+func NewPicture(cols, rows int, pixels image.Image, resource *tea.TerminalImage) *Picture {
+	return &Picture{Cols: max(0, cols), Rows: max(0, rows), Pixels: pixels, Resource: resource}
+}
+
+// ImageGraphics is how the terminal draws images: its confirmed protocol and
+// its measured cell size. The zero value draws cell previews only.
+type ImageGraphics struct {
+	Protocol              tea.ImageProtocol
+	CellWidth, CellHeight int
+}
+
+// Native reports whether the terminal draws p itself. The caller also needs
+// every row of p in view: a picture that is partly scrolled away, or wider
+// than its room, shows its cell preview.
+func (g ImageGraphics) Native(p *Picture) bool {
+	if p == nil || !p.Resource.Supports(g.Protocol) || g.CellWidth <= 0 || g.CellHeight <= 0 || p.Cols <= 0 || p.Rows <= 0 {
+		return false
+	}
+	return g.Protocol != tea.ImageSixel || tea.SixelSizeSupported(p.Cols, p.Rows, g.CellWidth, g.CellHeight)
+}
+
+// Placement describes p for the terminal writer.
+func (g ImageGraphics) Placement(p *Picture) tea.ImagePlacement {
+	return tea.ImagePlacement{Image: p.Resource, Columns: p.Cols, Rows: p.Rows,
+		Protocol: g.Protocol, CellWidth: g.CellWidth, CellHeight: g.CellHeight}
+}
+
+// PaintRow paints row of p at (x, y), at most cols cells wide. A native
+// picture paints the placeholders that the terminal replaces with it;
+// otherwise each cell shows the average colour of its two halves over bg.
+func (p *Picture) PaintRow(buf *surface.CellBuffer, x, y, row, cols int, native bool, bg cell.Color) {
+	if p == nil || buf == nil || row < 0 || row >= p.Rows {
+		return
+	}
+	cols = min(cols, p.Cols)
+	if native {
+		fg := rendering.ImagePlaceholderColor(p.Resource.ID())
+		markers := p.placeholders()
+		for col := range cols {
+			buf.Set(x+col, y, cell.NewClusterCell(markers[row*p.Cols+col], 1, fg, bg, 0))
+		}
+		return
+	}
+	preview := p.cellPreview(bg)
+	for col := range cols {
+		at := (row*p.Cols + col) * 2
+		buf.Set(x+col, y, cell.NewCell('▀', preview[at], preview[at+1], 0))
+	}
+}
+
+func (p *Picture) placeholders() []string {
+	if p.markers == nil {
+		p.markers = make([]string, p.Cols*p.Rows)
+		for i := range p.markers {
+			p.markers[i] = rendering.ImagePlaceholder(p.Resource.ID(), i/p.Cols, i%p.Cols)
+		}
+	}
+	return p.markers
+}
+
+// cellPreview returns the average colour of each half cell, composited over
+// bg. It is computed once per picture and background.
+func (p *Picture) cellPreview(bg cell.Color) []cell.Color {
+	if p.preview != nil && p.previewBG.Equal(bg) {
+		return p.preview
+	}
+	out := make([]cell.Color, p.Cols*p.Rows*2)
+	p.preview, p.previewBG = out, bg
+	if p.Pixels == nil || p.Pixels.Bounds().Empty() {
+		for i := range out {
+			out[i] = bg
+		}
+		return out
+	}
+	b := p.Pixels.Bounds()
+	for half := range p.Rows * 2 {
+		y0, y1 := b.Min.Y+half*b.Dy()/(p.Rows*2), b.Min.Y+(half+1)*b.Dy()/(p.Rows*2)
+		for col := range p.Cols {
+			x0, x1 := b.Min.X+col*b.Dx()/p.Cols, b.Min.X+(col+1)*b.Dx()/p.Cols
+			region := image.Rect(x0, y0, max(x1, x0+1), max(y1, y0+1))
+			out[((half/2)*p.Cols+col)*2+half%2] = rendering.AverageImageCell(p.Pixels, region, bg)
+		}
+	}
+	return out
+}
+
+// ImagePlacer is a component that shows pictures the terminal draws itself.
+type ImagePlacer interface {
+	// AppendImagePlacements appends the placements of the pictures that the
+	// component paints as placeholders now. The result depends only on its
+	// content, scroll position and bounds, so the frame that paints the
+	// placeholders publishes the same placements.
+	AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement
+}
+
+// AppendImagePlacements collects the pictures published by the mounted layout.
+// Do not walk Children again: some controls build their child list on demand.
+func (h *Host) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
+	if h == nil {
+		return out
+	}
+	for _, placer := range h.imagePlacers {
+		out = placer.AppendImagePlacements(out)
+	}
+	return out
+}

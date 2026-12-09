@@ -47,6 +47,11 @@ type Renderer struct {
 	phase        string
 	projectRoot  string
 	projectPaths *tools.ProjectPaths
+	// pictures prepares the images that messages name. pictureMessages are
+	// the messages that named images, mapped to whether one was still being
+	// prepared; only they render again when pictures change.
+	pictures        PictureSource
+	pictureMessages map[string]bool
 
 	lastScrollbarW   int
 	subPaneContentFn SubPaneContentFn
@@ -335,6 +340,53 @@ func (r *Renderer) SetProjectRoot(root string) {
 		r.InvalidateAllMessages()
 		r.bumpVersion()
 	}
+}
+
+// SetPictures gives the renderer the pictures of the images that messages
+// name. Messages that named images render again.
+func (r *Renderer) SetPictures(pictures PictureSource) {
+	if r.pictures == pictures {
+		return
+	}
+	r.pictures = pictures
+	r.PicturesChanged()
+}
+
+// PicturesReady renders again the messages whose images were still being
+// prepared. It reports whether any message changed.
+func (r *Renderer) PicturesReady() bool { return r.invalidatePictureMessages(true) }
+
+// PicturesChanged renders again every message that named images, after the
+// terminal's graphics or the theme changed. It reports whether any changed.
+func (r *Renderer) PicturesChanged() bool { return r.invalidatePictureMessages(false) }
+
+func (r *Renderer) invalidatePictureMessages(pendingOnly bool) bool {
+	if len(r.pictureMessages) == 0 {
+		return false
+	}
+	changed := false
+	for id, pending := range r.pictureMessages {
+		msg := r.MessageByID(id)
+		if msg == nil {
+			delete(r.pictureMessages, id)
+		} else if pending || !pendingOnly {
+			delete(r.pictureMessages, id)
+			r.invalidatePaneRow(msg)
+			changed = true
+		}
+	}
+	if changed {
+		r.bumpVersion()
+	}
+	return changed
+}
+
+// notePictures records a message that named images.
+func (r *Renderer) notePictures(id string, pending bool) {
+	if r.pictureMessages == nil {
+		r.pictureMessages = make(map[string]bool)
+	}
+	r.pictureMessages[id] = pending
 }
 
 func (r *Renderer) SetSize(w, h int) {
@@ -1682,6 +1734,8 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderConte
 		phase:            r.phase,
 		mdRenderer:       md,
 		projectPaths:     r.projectPaths,
+		pictures:         r.pictures,
+		notePictures:     r.notePictures,
 		disclosure:       r.disclosureState(msg),
 		thinkingBodyOnly: r.thinkingBodyOnly,
 		planSuperseded:   r.planMessageSuperseded(msg),

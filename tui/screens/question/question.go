@@ -110,6 +110,7 @@ func New(th *theme.Theme) *Screen {
 	}
 	s.railRows = ui.NewList(ui.NewID(RailID, "rows"), s.tokens)
 	s.railRows.SetActivateAction("question.rail.select")
+	s.railRows.SetActivateOnClick(true)
 
 	s.options = newAnswerList(ui.NewID(OptionsID, "rows"), s.tokens)
 	s.options.SetActivateAction("question.option.activate")

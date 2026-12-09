@@ -38,6 +38,7 @@ func BuildListPopupFrame(th *theme.Theme, spec ListPopupSpec) *ComponentWidget {
 	}
 	list := NewList(listID, tokens)
 	list.SetActivateAction(ListPopupActivate)
+	list.SetActivateOnClick(true)
 	list.SetItems(spec.Items)
 	if spec.Selected >= 0 {
 		list.SelectIndex(spec.Selected)

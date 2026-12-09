@@ -215,6 +215,7 @@ func (d *deckMount) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintConte
 	proj.deckHost.Resize(b.W, b.H)
 	proj.deckHost.SetFrame(d.app.SpinFrame)
 	proj.deckHost.SetFocusActive(ctx.Focused)
+	proj.deckHost.SetImageGraphics(ctx.Images)
 	proj.deckHost.Layout()
 	d.app.applyPendingSessionDeckFocus(proj)
 	proj.deckHost.Paint(d.surf.Buffer())
@@ -236,11 +237,24 @@ func (d *deckMount) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	return result
 }
 
+// AppendImagePlacements publishes the pictures of the open deck
+// (ui.ImagePlacer). The deck paints its panels through its own host, so the
+// shell's walk of its tree does not reach them.
+func (d *deckMount) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
+	if proj := d.projection; proj != nil && proj.deck.IsOpen() && !d.Bounds().Empty() {
+		return proj.deckHost.AppendImagePlacements(out)
+	}
+	return out
+}
+
 func (d *deckMount) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Session panel deck"}
 }
 
-var _ ui.Component = (*deckMount)(nil)
+var (
+	_ ui.Component   = (*deckMount)(nil)
+	_ ui.ImagePlacer = (*deckMount)(nil)
+)
 
 // deckLocalMsg converts a screen-absolute tea mouse message into deck-local
 // coordinates. EventContext locals are already deck-local (the deck slot

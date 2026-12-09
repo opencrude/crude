@@ -369,6 +369,8 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 	// Saved right-to-left choices hold from the first frame. The host
 	// terminal learns its mode when the program starts (Init).
 	app.applyTextDirectionSettings(ws.LoadAppSettings())
+	// Every surface shows the images its text names through one cache.
+	app.resetPictures()
 
 	return app
 }

@@ -1,12 +1,9 @@
 package editor
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
-	"mvdan.cc/xurls/v2"
 
-	"crude/tui/cell"
+	"crude/tui/rendering"
 )
 
 // Code links: as in established IDEs, holding Ctrl over a symbol underlines
@@ -52,26 +49,22 @@ func (e *Editor) wordAt(pos Position) (codeLink, bool) {
 	return codeLink{line: pos.Line, start: start.Col, end: end.Col}, true
 }
 
-// linkAt gives an explicit URL precedence over the identifier under Ctrl. Use
-// xurls for source punctuation and the same scheme validation as the transcript.
+// linkAt gives a web address precedence over the identifier under Ctrl. The
+// editor finds addresses as every other text surface does
+// (rendering.WebLinks).
 func (e *Editor) linkAt(pos Position, mod tea.KeyMod) (codeLink, bool) {
 	if mod == tea.ModCtrl {
 		line := e.LineText(pos.Line)
-		if strings.Contains(line, ":") {
-			offset := VisualColToByteOffset(line, pos.Col, e.TabWidth())
-			for _, loc := range xurls.Strict().FindAllStringIndex(line, -1) {
-				if loc[0] > offset {
-					break
-				}
-				if offset < loc[1] {
-					url := line[loc[0]:loc[1]]
-					if l := cell.NewLink(url, ""); l != nil && !l.File() {
-						return codeLink{line: pos.Line,
-							start: ByteOffsetToVisualCol(line, loc[0], e.TabWidth()),
-							end:   ByteOffsetToVisualCol(line, loc[1], e.TabWidth()), url: url,
-						}, true
-					}
-				}
+		offset := VisualColToByteOffset(line, pos.Col, e.TabWidth())
+		for _, link := range rendering.WebLinks(line) {
+			if link.Start > offset {
+				break
+			}
+			if offset < link.End {
+				return codeLink{line: pos.Line,
+					start: ByteOffsetToVisualCol(line, link.Start, e.TabWidth()),
+					end:   ByteOffsetToVisualCol(line, link.End, e.TabWidth()), url: link.Link.Target(),
+				}, true
 			}
 		}
 	}

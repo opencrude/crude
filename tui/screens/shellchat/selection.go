@@ -445,7 +445,7 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 	}
 	s.selection.Clear()
 	if inlineAction != nil {
-		if inlineAction.ID == chatprojection.ChatFileOpenActionID {
+		if inlineAction.ID == ui.FileLinkActionID {
 			index := sort.Search(len(s.paintState.globalStart), func(i int) bool { return s.paintState.globalStart[i] > lineIdx }) - 1
 			if index >= 0 && index < len(s.rows) && s.rows[index].ExecutionID != "" {
 				if value, ok := inlineAction.Payload.(string); ok {
@@ -628,6 +628,37 @@ func selectionTickCmd() tea.Cmd {
 	return tea.Tick(selScrollInterval, func(t time.Time) tea.Msg {
 		return SelectionTickMsg(t)
 	})
+}
+
+// SelectAll selects every row of a document reader. A conversation selects
+// with the pointer only.
+func (s *Screen) SelectAll() bool {
+	starts := s.paintState.globalStart
+	if !s.document || len(s.rows) == 0 || len(starts) != len(s.rows) {
+		return false
+	}
+	lastRow := s.rows[len(s.rows)-1]
+	if len(lastRow.Lines) == 0 {
+		return false
+	}
+	ts := &s.selection
+	ts.Clear()
+	ts.sourceID = s.rowsSourceID
+	ts.selEndLine = starts[len(starts)-1] + len(lastRow.Lines) - 1
+	ts.selEndCol = rendering.VisibleWidth(lastRow.Lines[len(lastRow.Lines)-1])
+	s.syncDocumentSelection()
+	return true
+}
+
+func (s *Screen) syncDocumentSelection() {
+	s.captureSelectionSource()
+	s.paintState.hasSel = s.selection.HasActive()
+	s.paintState.selSL, s.paintState.selSC, s.paintState.selEL, s.paintState.selEC = s.selection.Range()
+}
+
+// IsSelectAllKey reports Ctrl+A (Cmd+A), which selects a whole document.
+func IsSelectAllKey(key tea.KeyPressMsg) bool {
+	return len(key.Text) == 0 && key.Code == 'a' && (key.Mod.Contains(tea.ModCtrl) || key.Mod.Contains(tea.ModSuper))
 }
 
 // Pointer input addresses two rows, not the whole transcript. The projection's

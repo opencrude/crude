@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/chatprojection"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -32,9 +33,11 @@ const (
 
 // Entry is display data, not an edit or provider capability. IDs must be
 // nonempty and unique; ambiguous rows are displayed but cannot be selected.
+// Markdown reports Markdown documentation; otherwise it is plain text.
 type Entry struct {
 	ID, Label, Detail, Documentation, DocumentationState string
 	Kind                                                 int
+	Markdown                                             bool
 }
 
 // Action carries original identities only. The parent must validate its current
@@ -50,7 +53,6 @@ type Screen struct {
 	list       *chooserList
 	scrollbar  *ui.ScrollbarControl
 	text       *documentation
-	docScroll  *ui.ScrollbarControl
 	caption    *ui.Label
 	renderedID string // documentation projection key, never selection authority
 	acceptance string
@@ -83,8 +85,7 @@ func New(th *theme.Theme, invocation string, entries []Entry, status string) *Sc
 	s := &Screen{Base: ui.NewBase(ScreenID), invocation: strings.Clone(invocation),
 		entries: make([]Entry, len(entries)), byID: make(map[string]int, len(entries))}
 	for i, e := range entries {
-		s.entries[i] = Entry{ID: strings.Clone(e.ID), Label: strings.Clone(e.Label), Detail: strings.Clone(e.Detail),
-			Documentation: strings.Clone(e.Documentation), DocumentationState: strings.Clone(e.DocumentationState), Kind: e.Kind}
+		s.entries[i] = cloneEntry(e)
 		if _, exists := s.byID[e.ID]; exists || e.ID == "" {
 			s.byID[e.ID] = -1
 		} else {
@@ -94,14 +95,11 @@ func New(th *theme.Theme, invocation string, entries []Entry, status string) *Sc
 	ts := ui.NewTokenSet(th)
 	s.list = &chooserList{List: ui.NewList(ListID, ts), screen: s}
 	s.list.SetActivateAction(rowActivate)
+	s.list.SetActivateOnClick(true)
 	s.list.SetDefaultRowBackground(ui.ColorPopupBg)
 	s.list.SetItems(s.rows())
 	s.scrollbar = ui.NewScrollbarControl("completion/scrollbar", s.list.Scroll(), ts)
-	s.text = &documentation{TextArea: ui.NewTextArea(TextID, ts, true), screen: s}
-	s.text.SetReadOnly(true)
-	s.docScroll = ui.NewScrollbarControl("completion/documentation-scrollbar", s.text.Scroll(), ts)
-	s.docScroll.SetPointerTargetSize(1)
-	s.docScroll.SetSurfaceBackground(ui.ColorPopupBg)
+	s.text = newDocumentation(th, s)
 	s.caption = ui.NewLabel("completion/status", singleLine(status), th)
 	s.caption.SetColorRole(ui.ColorMuted)
 	s.SetAcceptance("tab-enter")
@@ -199,8 +197,7 @@ func (s *Screen) SetEntries(invocation string, entries []Entry) {
 	s.entries = make([]Entry, len(entries))
 	s.byID = make(map[string]int, len(entries))
 	for i, e := range entries {
-		s.entries[i] = Entry{ID: strings.Clone(e.ID), Label: strings.Clone(e.Label), Detail: strings.Clone(e.Detail),
-			Documentation: strings.Clone(e.Documentation), DocumentationState: strings.Clone(e.DocumentationState), Kind: e.Kind}
+		s.entries[i] = cloneEntry(e)
 		if _, exists := s.byID[e.ID]; exists || e.ID == "" {
 			s.byID[e.ID] = -1
 		} else {
@@ -235,17 +232,18 @@ func (s *Screen) SelectedID() string {
 // SetDocumentation updates only a row belonging to this original invocation.
 // An offscreen/nonselected result is cached without replacing the visible row's
 // documentation. State is plain parent-supplied text, never authorization.
-func (s *Screen) SetDocumentation(invocation, itemID, detail, documentation, status string) bool {
+// markdown reports Markdown documentation.
+func (s *Screen) SetDocumentation(invocation, itemID, detail, documentation string, markdown bool, status string) bool {
 	i, ok := s.byID[itemID]
 	if invocation != s.invocation || !ok || i < 0 {
 		return false
 	}
 	e := &s.entries[i]
-	if e.Detail == detail && e.Documentation == documentation && e.DocumentationState == status {
+	if e.Detail == detail && e.Documentation == documentation && e.Markdown == markdown && e.DocumentationState == status {
 		return true
 	}
-	e.Detail, e.Documentation, e.DocumentationState =
-		strings.Clone(detail), strings.Clone(documentation), strings.Clone(status)
+	e.Detail, e.Documentation, e.Markdown, e.DocumentationState =
+		strings.Clone(detail), strings.Clone(documentation), markdown, strings.Clone(status)
 	// Keep the native rows and selection/scroll model intact; only display detail
 	// changes. No SetItems reset on an asynchronous documentation delivery.
 	s.list.Items()[i].Detail = singleLine(detail)
@@ -259,33 +257,42 @@ func (s *Screen) prepareDocumentation() {
 	s.renderedID = s.SelectedID()
 	s.contentRev++
 	s.hasDetails = false
-	value := "No completion selected."
 	if i, ok := s.byID[s.SelectedID()]; ok && i >= 0 {
 		e := s.entries[i]
 		s.hasDetails = e.Detail != "" || e.Documentation != ""
-		var b strings.Builder
-		b.WriteString(literal(e.Label))
-		if e.Detail != "" {
-			b.WriteString("\n")
-			b.WriteString(literal(e.Detail))
-		}
-		if e.DocumentationState != "" {
-			b.WriteString("\n")
-			b.WriteString(singleLine(e.DocumentationState))
-		}
-		if e.Documentation != "" {
-			b.WriteString("\n\n")
-			b.WriteString(literal(e.Documentation))
-		} else {
-			b.WriteString("\n\nNo documentation available.")
-		}
-		value = b.String()
 	}
-	s.text.CancelPointerCapture()
-	s.text.ClearSelection()
-	s.text.SetValue(value)
-	s.text.SetCursorFlat(0)
-	s.text.SetScrollOffset(0)
+	s.text.invalidate()
+}
+
+// SetPictures sets how documentation shows the images it names. The chosen
+// row's documentation renders again.
+func (s *Screen) SetPictures(pictures chatprojection.PictureSource) {
+	s.text.pictures = pictures
+	s.text.invalidate()
+	s.contentRev++
+}
+
+// PicturesReady renders the documentation again when it waited for a
+// picture. It reports whether it did.
+func (s *Screen) PicturesReady() bool {
+	if !s.text.pending {
+		return false
+	}
+	s.text.rebuild()
+	s.contentRev++
+	return true
+}
+
+// SetClipboardCopy connects the shell's clipboard owner to the
+// documentation's selection.
+func (s *Screen) SetClipboardCopy(copy func(string) tea.Cmd) { s.text.SetClipboardCopy(copy) }
+
+// DocumentationRows are the chosen row's documentation as laid out last.
+func (s *Screen) DocumentationRows() []chatprojection.PaintLine { return s.text.rows }
+
+func cloneEntry(e Entry) Entry {
+	return Entry{ID: strings.Clone(e.ID), Label: strings.Clone(e.Label), Detail: strings.Clone(e.Detail),
+		Documentation: strings.Clone(e.Documentation), DocumentationState: strings.Clone(e.DocumentationState), Kind: e.Kind, Markdown: e.Markdown}
 }
 
 func (s *Screen) SetTokens(ts *ui.TokenSet) {
@@ -296,8 +303,6 @@ func (s *Screen) SetTokens(ts *ui.TokenSet) {
 	s.list.SetTokens(ts)
 	s.scrollbar.SetTokens(ts)
 	s.text.SetTokens(ts)
-	s.text.SetBackgroundColor(ts.Color(ui.ColorPopupBg))
-	s.docScroll.SetTokens(ts)
 	s.caption.SetTokens(ts)
 }
 
@@ -308,7 +313,7 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 }
 
 func (s *Screen) Children() []ui.Component {
-	return []ui.Component{s.list, s.scrollbar, s.text, s.docScroll, s.caption}
+	return []ui.Component{s.list, s.scrollbar, s.text, s.caption}
 }
 
 // showsDocumentation: documentation appears only for a chosen row that has
@@ -352,14 +357,14 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	if s.showsDocumentation() {
 		if cs.MaxW <= 0 || listW+1+docWidth <= cs.MaxW {
 			docW := docWidth
-			docRows := s.text.VisualLineCount(max(1, docW-ui.ScrollbarWidth))
+			docRows := len(s.text.rowsFor(docW - ui.ScrollbarWidth))
 			size = ui.Size{W: listW + 1 + docW, H: max(listRows, min(docRows, 10)) + captionH}
 		} else {
 			w := listW
 			if cs.MaxW > 0 {
 				w = max(listW, min(cs.MaxW, 60))
 			}
-			docRows := s.text.VisualLineCount(max(1, w-ui.ScrollbarWidth))
+			docRows := len(s.text.rowsFor(w - ui.ScrollbarWidth))
 			size = ui.Size{W: w, H: listRows + 1 + min(docRows, stackedDocRows) + captionH}
 		}
 	}
@@ -396,13 +401,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	listRect.W -= barW
 	s.list.Layout(ctx, listRect)
 	s.scrollbar.Layout(ctx, ui.Rect{X: listRect.X + listRect.W, Y: listRect.Y, W: barW, H: listRect.H})
-	docBarW := 0
-	if docRect.W > 1 && docRect.H > 0 && s.text.VisualLineCount(docRect.W) > docRect.H {
-		docBarW = ui.ScrollbarWidth
-	}
-	docRect.W -= docBarW
-	s.text.Layout(ctx, docRect)
-	s.docScroll.Layout(ctx, ui.Rect{X: docRect.X + docRect.W, Y: docRect.Y, W: docBarW, H: docRect.H})
+	s.text.layoutRows(ctx, docRect)
 	s.caption.Layout(ctx, ui.Rect{W: w, H: captionH})
 }
 
@@ -476,7 +475,7 @@ func (l *chooserList) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 		}
 		if e.Key.Mod == tea.ModCtrl && (e.Key.Code == tea.KeyPgUp || e.Key.Code == tea.KeyPgDown) {
 			e.Key.Mod = 0
-			return l.screen.text.TextArea.Handle(ctx, e)
+			return l.screen.text.Screen.Handle(ctx, e)
 		}
 		if e.Key.Mod != 0 {
 			return ui.EventResult{}
@@ -525,36 +524,6 @@ func (l *chooserList) Semantics() ui.Semantics {
 	v := l.List.Semantics()
 	v.Value = l.screen.SelectedID() // equal labels must not hide selection revisions
 	return v
-}
-
-// documentation changes only key routing. Native TextArea owns read-only text,
-// pointer capture, selection, copy, wrapping and wheel/page scrolling.
-type documentation struct {
-	*ui.TextArea
-	screen *Screen
-}
-
-func (d *documentation) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
-	if e.IsKey() {
-		if e.Key.Code == tea.KeyEsc {
-			return ui.EventResult{}
-		}
-		if plainCharacter(e.Key) {
-			return ui.EventResult{}
-		}
-		if e.Key.Mod == tea.ModCtrl && (e.Key.Code == tea.KeyPgUp || e.Key.Code == tea.KeyPgDown) {
-			e.Key.Mod = 0
-			return d.TextArea.Handle(ctx, e)
-		}
-		if e.Key.Mod == 0 {
-			switch e.Key.Code {
-			case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd,
-				tea.KeyEnter, tea.KeyTab:
-				return d.screen.list.Handle(ctx, e)
-			}
-		}
-	}
-	return d.TextArea.Handle(ctx, e)
 }
 
 func plainCharacter(k tea.KeyPressMsg) bool {

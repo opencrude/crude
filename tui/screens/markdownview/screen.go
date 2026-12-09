@@ -61,14 +61,16 @@ const (
 
 var screenSources atomic.Uint64
 
-// Screen is one Markdown tab: viewer actions over the editor, its rendered
-// preview, or both with a divider between them. The editor stays the only
-// owner of the text; the preview renders the editor's buffer, unsaved edits
-// included, and the two keep the same part of the file in view.
+// Screen is one Markdown or SVG tab: viewer actions over the editor, its
+// rendered preview, or both with a divider between them. The editor stays the
+// only owner of the text; the preview renders the editor's buffer, unsaved
+// edits included, and the two keep the same part of the file in view.
 type Screen struct {
 	ui.Base
 	th        *theme.Theme
 	tokens    *ui.TokenSet
+	kind      Kind
+	pictures  Pictures
 	mode      Mode
 	actions   [3]ui.Component
 	divider   *ui.SplitDivider
@@ -102,13 +104,13 @@ type parts struct {
 	strip, source, divider, preview ui.Rect
 }
 
-// New returns a Markdown tab screen. deliver receives finished renderings,
-// from a worker goroutine; the owner passes them back with Apply.
-func New(th *theme.Theme, id ui.ComponentID, mode Mode, deliver func(tea.Msg)) *Screen {
+// New returns the screen of a Markdown or SVG tab. deliver receives finished
+// renderings, from a worker goroutine; the owner passes them back with Apply.
+func New(th *theme.Theme, id ui.ComponentID, kind Kind, mode Mode, deliver func(tea.Msg)) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
-	s := &Screen{Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), mode: mode,
+	s := &Screen{Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), kind: kind, mode: mode,
 		projector: NewProjector(deliver), sourceID: 1<<62 + screenSources.Add(1), follow: true}
 	for i, entry := range modes {
 		s.actions[i] = panelchrome.NewViewerButton(ui.NewID(ui.NewID(id, "toolbar"), string(entry.mode)), id, modeAction(entry.mode),
@@ -138,6 +140,14 @@ func (s *Screen) Bind(source ui.Component, ed *editor.Editor, links rendering.Ma
 	}
 	s.source, s.editor, s.links = source, ed, links
 }
+
+// Kind is the language of the tab's document.
+func (s *Screen) Kind() Kind { return s.kind }
+
+// SetPictures sets how the preview draws images. A new value renders the
+// document again: the owner replaces it when the terminal's graphics or the
+// theme change.
+func (s *Screen) SetPictures(pictures Pictures) { s.pictures = pictures }
 
 // Mode returns the mode the tab shows.
 func (s *Screen) Mode() Mode { return s.mode }
@@ -321,7 +331,11 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	if p := s.parts.preview; s.doc == nil && !p.Empty() {
 		pad, _ := ui.ContentInset(p.W, s.tokens.PadLR())
-		buf.WriteString(ox+r.X+p.X+pad, oy+r.Y+p.Y, rendering.TruncateVisual("Rendering the document…", max(0, p.W-2*pad), "…"),
+		waiting := "Rendering the document…"
+		if s.kind == SVG {
+			waiting = "Drawing the image…"
+		}
+		buf.WriteString(ox+r.X+p.X+pad, oy+r.Y+p.Y, rendering.TruncateVisual(waiting, max(0, p.W-2*pad), "…"),
 			s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }
@@ -349,9 +363,12 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 
 func (s *Screen) Semantics() ui.Semantics {
 	label := "Markdown"
+	if s.kind == SVG {
+		label = "SVG"
+	}
 	for _, entry := range modes {
 		if entry.mode == s.mode {
-			label = "Markdown " + entry.label
+			label += " " + entry.label
 		}
 	}
 	return ui.Semantics{Role: ui.RoleGroup, Label: label}
@@ -374,11 +391,11 @@ func (s *Screen) Configure(resizing bool) {
 		wrap -= ui.ScrollbarFootprint(ui.ScrollbarWidth)
 	}
 	wrap = max(1, wrap)
-	request := Request{Revision: s.editor.Revision(), Width: wrap, Theme: s.th, Links: s.links}
+	request := Request{Revision: s.editor.Revision(), Width: wrap, Height: p.H, Theme: s.th, Links: s.links, Kind: s.kind, Pictures: s.pictures}
 	// A divider or window drag keeps the width it started with, as the chat
 	// does: the document rewraps once, when the drag ends.
 	if (resizing || s.divider.Model().Dragging()) && s.doc != nil && s.requested && s.request.Revision == request.Revision && s.request.Theme == request.Theme {
-		request.Width = s.request.Width
+		request.Width, request.Height = s.request.Width, s.request.Height
 	}
 	if !s.requested || !s.request.same(request) {
 		s.request, s.requested = request, true

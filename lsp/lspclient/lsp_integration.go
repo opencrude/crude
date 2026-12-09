@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -789,25 +788,6 @@ func (l *LSPIntegration) convertDocSymbol(r protocol.DocumentSymbolResult, depth
 		}}
 	}
 	return nil
-}
-
-// stripMarkdown removes common markdown noise that doesn't render well in a
-// terminal popup: fenced code blocks' ``` fences, heading #'s, and bold/italic
-// markers. Code spans are preserved as-is.
-func stripMarkdown(s string) string {
-	s = strings.ReplaceAll(s, "```", "")
-	s = strings.ReplaceAll(s, "`", "")
-	// Drop leading "## ", "### ", etc. from start of lines.
-	lines := strings.Split(s, "\n")
-	for i, ln := range lines {
-		ln = strings.TrimLeft(ln, " \t")
-		for strings.HasPrefix(ln, "#") {
-			ln = strings.TrimPrefix(ln, "#")
-			ln = strings.TrimLeft(ln, " \t")
-		}
-		lines[i] = ln
-	}
-	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 // Stop fences admission, cancels startup and joins the exact owned teardown.

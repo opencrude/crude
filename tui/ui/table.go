@@ -451,12 +451,19 @@ func (t *Table) Handle(ctx EventContext, evt Event) EventResult {
 		if idx < 0 {
 			return EventResult{Handled: true}
 		}
+		wasSelected := t.sel.Index() == idx
 		t.sel.SetIndex(idx)
 		t.scroll.EnsureVisible(idx)
 		row := t.rows[idx]
+		if ctx.FocusedBeforePress && wasSelected {
+			return EventResult{
+				Handled:    true,
+				Action:     &Action{ID: t.activate, Payload: row},
+				Invalidate: InvalidatePaint | InvalidateFocus,
+			}
+		}
 		return EventResult{
 			Handled:    true,
-			Action:     &Action{ID: t.activate, Payload: row},
 			Invalidate: InvalidatePaint | InvalidateFocus,
 		}
 	case EventMouseWheel:
@@ -472,14 +479,14 @@ func (t *Table) Handle(ctx EventContext, evt Event) EventResult {
 }
 
 func (t *Table) rowAt(localY int) int {
+	if localY < 0 || localY >= t.Bounds().H {
+		return -1
+	}
 	if t.showHeader {
-		if localY <= 0 {
+		if localY == 0 {
 			return -1
 		}
 		localY--
-	}
-	if localY < 0 {
-		return -1
 	}
 	idx := t.scroll.Offset() + localY
 	if idx < 0 || idx >= len(t.rows) {
@@ -490,9 +497,6 @@ func (t *Table) rowAt(localY int) int {
 
 // ItemAtRow finds the visible resource at a local table row, including column gaps.
 func (t *Table) ItemAtRow(y int) (TableRow, bool) {
-	if y < 0 || y >= t.Bounds().H {
-		return TableRow{}, false
-	}
 	i := t.rowAt(y)
 	if i < 0 {
 		return TableRow{}, false

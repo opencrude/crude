@@ -124,6 +124,7 @@ func (m *App) openSnippetChoices() bool {
 	p := &editorSnippetChoice{Base: ui.NewBase("snippet-choice/body"), state: s, token: token}
 	p.list = ui.NewList("snippet-choice/list", tokens)
 	p.list.SetActivateAction("snippet.choose")
+	p.list.SetActivateOnClick(true)
 	p.scrollbar = ui.NewScrollbarControl("snippet-choice/scrollbar", p.list.Scroll(), tokens)
 	items := make([]ui.ListItem, len(token.Choices))
 	for i, value := range token.Choices {

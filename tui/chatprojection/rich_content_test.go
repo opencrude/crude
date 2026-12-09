@@ -1,0 +1,188 @@
+package chatprojection
+
+import (
+	"image"
+	"strings"
+	"testing"
+
+	"crude/tui/rendering"
+	"crude/tui/theme"
+	"crude/tui/ui"
+)
+
+// fixedPictures prepares a picture for the destinations it knows.
+type fixedPictures map[string]*ui.Picture
+
+func (f fixedPictures) Picture(image rendering.MarkdownImage, maxCols int) (*ui.Picture, bool) {
+	picture := f[image.Destination]
+	if picture == nil || picture.Cols > maxCols {
+		return nil, false
+	}
+	return picture, false
+}
+
+func richRows(source string, pictures PictureSource) []PaintLine {
+	th := theme.DefaultDark()
+	return MarkdownRows(rendering.MakeMdRenderer(40, th), ui.NewTokenSet(th), source, rendering.MarkdownLinks{}, pictures, 40)
+}
+
+func rowsText(rows []PaintLine) string {
+	lines := make([]string, len(rows))
+	for i, row := range rows {
+		lines[i] = strings.TrimRight(row.PlainText(), " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// spanWith returns the first span whose text contains text.
+func spanWith(rows []PaintLine, text string) (RowSpan, bool) {
+	for _, row := range rows {
+		for _, span := range row.Spans {
+			if strings.Contains(span.Text, text) {
+				return span, true
+			}
+		}
+	}
+	return RowSpan{}, false
+}
+
+func testPicture(cols, rows int) *ui.Picture {
+	return ui.NewPicture(cols, rows, image.NewNRGBA(image.Rect(0, 0, cols*4, rows*8)), nil)
+}
+
+// A prepared image takes its own rows before the text of its block, with its
+// description beside it; a click on either opens the image's file.
+func TestImagesBecomePictureRowsBeforeTheirBlock(t *testing.T) {
+	diagram := testPicture(6, 2)
+	rows := richRows("Intro paragraph.\n\n![Diagram of the flow](docs/flow.png) The flow ends here.", fixedPictures{"docs/flow.png": diagram})
+	first := -1
+	for i, row := range rows {
+		if picture, line, x := row.Picture(); picture != nil {
+			if picture != diagram || x != 0 || line != i-max(first, 0) && first >= 0 {
+				t.Fatalf("row %d shows picture %p line %d at %d", i, picture, line, x)
+			}
+			if first < 0 {
+				first = i
+			}
+		}
+	}
+	if first < 0 {
+		t.Fatalf("no picture rows:\n%s", rowsText(rows))
+	}
+	text := rowsText(rows)
+	intro, after := strings.Index(text, "Intro paragraph."), strings.Index(text, "The flow ends here.")
+	captionAt := strings.Index(text, "Diagram of the flow")
+	if intro < 0 || after < 0 || captionAt <= intro || captionAt >= after {
+		t.Fatalf("the picture is not between the blocks' text:\n%s", text)
+	}
+	if strings.Count(text, "Diagram of the flow") != 1 {
+		t.Fatalf("the description shows twice:\n%s", text)
+	}
+	caption, ok := spanWith(rows[first:first+1], "Diagram of the flow")
+	if !ok || caption.Role != ui.ColorMuted || caption.Action == nil || caption.Action.ID != ui.FileLinkActionID || caption.Action.Payload != "docs/flow.png" {
+		t.Fatalf("caption = %+v", caption)
+	}
+	if LayoutOnlyRow(rows[first+1]) {
+		t.Fatal("a picture row without text is treated as layout only")
+	}
+}
+
+// An image that is not prepared stays in the text as a link to its file.
+func TestImagesWithoutPicturesStayLinks(t *testing.T) {
+	for name, pictures := range map[string]PictureSource{"no source": nil, "not prepared": fixedPictures{}} {
+		rows := richRows("![Diagram of the flow](docs/flow.png) The flow.", pictures)
+		for _, row := range rows {
+			if picture, _, _ := row.Picture(); picture != nil {
+				t.Fatalf("%s: a picture showed", name)
+			}
+		}
+		if !strings.Contains(rowsText(rows), "Diagram of the flow") {
+			t.Fatalf("%s: the image's description is gone:\n%s", name, rowsText(rows))
+		}
+	}
+}
+
+// A badge opens the page its link names; an embedded image alone opens
+// nothing; a picture that is too wide stays a link.
+func TestPictureLinksFollowTheDocument(t *testing.T) {
+	badge, embedded := "data:image/png;base64,QkFER0U=", "data:image/png;base64,SUNPTg=="
+	pictures := fixedPictures{badge: testPicture(4, 1), embedded: testPicture(3, 1), "wide.png": testPicture(80, 1)}
+	rows := richRows("[![build passing]("+badge+")](https://ci.example.test/run) and ![icon]("+embedded+") and ![wide](wide.png)", pictures)
+	var actions []*ui.Action
+	for _, row := range rows {
+		if picture, line, _ := row.Picture(); picture != nil && line == 0 {
+			var picked *ui.Action
+			for _, span := range row.Spans {
+				if strings.TrimSpace(span.Text) == "" && span.Action != nil {
+					picked = span.Action
+				}
+			}
+			actions = append(actions, picked)
+		}
+	}
+	if len(actions) != 2 || actions[0] == nil || actions[0].ID != ui.WebLinkActionID || actions[0].Payload != "https://ci.example.test/run" || actions[1] != nil {
+		t.Fatalf("picture actions = %+v, want the badge's page, then nothing", actions)
+	}
+	text := rowsText(rows)
+	if !strings.Contains(text, "wide") || strings.Contains(text, "QkFER0U") || strings.Contains(text, "ci.example.test/run") {
+		t.Fatalf("the text kept a lifted image or its empty link, or lost the wide image:\n%s", text)
+	}
+}
+
+// Plain text links the same way in every reader: links look like links and
+// run the shell's actions, colored runes keep their color, and copying
+// returns the original text.
+func TestTextRowsLinkPlainTextAndCopyItExactly(t *testing.T) {
+	text := "✕ undefined: Answer (see tui/ui/link.go:12)\nRead https://example.test/errors\tfor more."
+	rows := TextRows(text, 40, map[int]ui.SemanticColor{0: ui.ColorError})
+	file, ok := spanWith(rows, "tui/ui/link.go:12")
+	if !ok || file.Role != ui.LinkRole || file.Attr&ui.LinkAttr == 0 || file.Action == nil || file.Action.ID != ui.FileLinkActionID || file.Action.Payload != "tui/ui/link.go:12" {
+		t.Fatalf("file link span = %+v", file)
+	}
+	web, ok := spanWith(rows, "https://example.test/errors")
+	if !ok || web.Action == nil || web.Action.ID != ui.WebLinkActionID {
+		t.Fatalf("web link span = %+v", web)
+	}
+	if mark, ok := spanWith(rows, "✕"); !ok || mark.Role != ui.ColorError || mark.Text != "✕" {
+		t.Fatalf("severity mark = %+v", mark)
+	}
+	var copied strings.Builder
+	last := 0
+	for _, row := range rows {
+		for _, span := range row.Spans {
+			if span.Copy.Valid() {
+				copied.WriteString(span.Copy.Text.Value[last:span.Copy.Start])
+				copied.WriteString(span.Copy.Text.Value[span.Copy.Start:span.Copy.End])
+				last = span.Copy.End
+			}
+		}
+	}
+	if want := strings.ReplaceAll(text, "\t", "    "); copied.String() != want {
+		t.Fatalf("copied %q, want %q", copied.String(), want)
+	}
+}
+
+func TestReaderResizeKeepsMixedDirectionLinkAndCopySource(t *testing.T) {
+	const target = "https://example.test/guide"
+	const text = "ראה " + target + " ואז קרא את ההערה."
+	rows := ReflowReaderRows(TextRows(text, 80, nil), 12)
+	message := MessageRow{Native: rows}
+	var linked strings.Builder
+	for _, row := range rows {
+		message.Lines = append(message.Lines, row.PlainText())
+		if row.VisibleWidth() > 12 {
+			t.Fatalf("wide row after resize: %q", row.PlainText())
+		}
+		for _, span := range row.Spans {
+			if span.Action != nil && span.Action.ID == ui.WebLinkActionID && span.Action.Payload == target {
+				linked.WriteString(span.Text)
+			}
+		}
+	}
+	if linked.String() != target {
+		t.Fatalf("link after resize = %q, want %q", linked.String(), target)
+	}
+	if copied := CopySelection([]MessageRow{message}, 0, 0, len(rows), 0); copied != text {
+		t.Fatalf("copy after resize = %q, want %q", copied, text)
+	}
+}

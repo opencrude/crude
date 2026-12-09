@@ -11,8 +11,6 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-
-	"crude/tui/ui"
 )
 
 type terminalImageState struct {
@@ -139,13 +137,23 @@ func (s terminalImageState) protocol() tea.ImageProtocol {
 	return tea.ImageNone
 }
 
+// refreshPaneImageGraphics publishes the terminal's graphics: the root host
+// and every window paint pictures with them, image tabs place their images
+// with them, and text pictures are prepared again for them.
 func (m *App) refreshPaneImageGraphics() {
-	if card := m.lsp.hoverCard; card != nil && card.text != nil && len(card.text.Images()) > 0 {
-		m.configureTextImages(card.text)
-		if fw := m.overlayHost.Window(ui.OverlaySymbolHover); fw != nil {
+	graphics := m.terminalGraphics()
+	if m.rootHost != nil {
+		m.rootHost.SetImageGraphics(graphics)
+	}
+	if m.renderCtx != nil {
+		m.renderCtx.ImageProtocol, m.renderCtx.ImageCellWidth, m.renderCtx.ImageCellHeight = graphics.Protocol, graphics.CellWidth, graphics.CellHeight
+	}
+	if m.windowManager != nil {
+		for _, fw := range m.windowManager.Windows() {
 			fw.MarkContentDirty()
 		}
 	}
+	m.refreshPictures()
 	if m.panes.layout == nil {
 		return
 	}

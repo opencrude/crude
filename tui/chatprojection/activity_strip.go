@@ -366,16 +366,25 @@ func (s *ActivityStrip) add(line PaintLine) {
 	s.pages = append(s.pages, line)
 }
 
-func (s *ActivityStrip) Line(frame int) PaintLine {
+// ActivityLine is the current activity page and its optional paint animation.
+// Document and transcript rows do not carry the strip's animation state.
+type ActivityLine struct {
+	PaintLine
+	TideCenter float64
+	TextTide   bool
+}
+
+// Line returns the current page and animation.
+func (s *ActivityStrip) Line(frame int) ActivityLine {
 	line, _ := s.Presentation(frame)
 	return line
 }
 
 // Presentation returns the painted page and whether it can open reasoning.
 // Rotation to a different fact does not keep the previous page's action.
-func (s *ActivityStrip) Presentation(frame int) (PaintLine, bool) {
+func (s *ActivityStrip) Presentation(frame int) (ActivityLine, bool) {
 	if len(s.pages) == 0 {
-		return PaintLine{}, false
+		return ActivityLine{}, false
 	}
 	if s.resetCycle || frame < s.cycleStart {
 		s.cycleStart, s.resetCycle = frame, false
@@ -387,7 +396,7 @@ func (s *ActivityStrip) Presentation(frame int) (PaintLine, bool) {
 	line := s.pages[index]
 	interactive := s.reasoningPreview && index == 0
 	if !s.animating() {
-		return line, interactive
+		return ActivityLine{PaintLine: line}, interactive
 	}
 	if !s.retryAt.IsZero() {
 		remaining := max(0, (int(s.retryAt.UnixMilli())-frame+999)/1000)
@@ -431,13 +440,9 @@ func (s *ActivityStrip) animating() bool {
 	}
 }
 
-func (s *ActivityStrip) animate(line PaintLine, frame int) PaintLine {
-	line.TextTide = s.animating()
-	if line.TextTide {
-		forward := s.source.TideForward || s.source.ThinkingDisplay.Kind.IsSummary()
-		line.TideCenter = s.tide.Advance(frame, line.VisibleWidth(), forward)
-	}
-	return line
+func (s *ActivityStrip) animate(line PaintLine, frame int) ActivityLine {
+	forward := s.source.TideForward || s.source.ThinkingDisplay.Kind.IsSummary()
+	return ActivityLine{PaintLine: line, TextTide: true, TideCenter: s.tide.Advance(frame, line.VisibleWidth(), forward)}
 }
 
 func stripText(text string) string {

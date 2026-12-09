@@ -249,6 +249,7 @@ var requiredThemeConsumerIDs = []themeConsumerID{
 	themeConsumerEditorTokens,
 	themeConsumerComparisons,
 	themeConsumerOpenOverlays,
+	themeConsumerPictures,
 }
 
 // themeConsumerSnapshots returns the theme each registered consumer currently

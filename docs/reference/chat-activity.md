@@ -731,6 +731,10 @@ not change table widths, wrapping, selection text, or the painted transcript.
 
 ## Full hyperlink destinations
 
+Chat uses the [rich-content contract](./rich-content.md) shared with previews
+and editor readers. Prepared Markdown images occupy picture rows. Links
+keep their destinations independently of their painted text.
+
 Glamour can shorten displayed table-link addresses with an ellipsis. Its OSC 8
 metadata still contains the complete destination. The shared ANSI decoder now
 retains that destination separately from visible text through native row spans,
@@ -751,7 +755,7 @@ The outer terminal and every multiplexer must support OSC 8. SSH transports the
 same standard terminal output; this does not launch a browser on the remote host,
 change tmux settings or guarantee support in a terminal that ignores OSC 8.
 
-A plain transcript click shows the shared **Open Link** confirmation. The site
+A plain click on a web link shows the shared **Open Link** confirmation. The site
 and address come from the link metadata, not its painted label. **Cancel** has
 focus. **Open link** hands the original HTTP or HTTPS address to the shell
 computer’s browser outside Update. HTTP shows an unencrypted-connection warning.

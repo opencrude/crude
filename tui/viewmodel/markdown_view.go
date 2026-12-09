@@ -13,20 +13,28 @@ import (
 	"crude/tui/editor"
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/shellchat"
 	"crude/tui/ui"
 	"crude/tui/window"
 )
 
-// A Markdown file opens in an ordinary editor tab with viewer controls:
-// Preview, Side by side or Source. The editor owns the text, save, undo and
-// language features; markdownview renders its buffer off the UI goroutine
-// with the chat's Markdown renderer. The mode is per tab; new tabs take the
-// Editor › Markdown files setting.
+// A Markdown or SVG file opens in an ordinary editor tab with viewer
+// controls: Preview, Side by side or Source. The editor owns the text, save,
+// undo and language features; markdownview renders its buffer off the UI
+// goroutine: Markdown with the chat's Markdown renderer, SVG with the image
+// pipeline that draws every picture. The mode is per tab; new tabs take the
+// Editor › Markdown and SVG files setting.
 
-// isMarkdownFile asks the language catalog, which owns file types.
-func isMarkdownFile(file string) bool {
-	language, ok := catalog.Current().LanguageForPath(file, nil)
-	return ok && language.MarkdownPreview
+// previewKind maps the catalog's file preview to the tab's renderer.
+func previewKind(file string) (markdownview.Kind, bool) {
+	switch catalog.Current().PreviewForPath(file) {
+	case catalog.PreviewSVG:
+		return markdownview.SVG, true
+	case catalog.PreviewMarkdown:
+		return markdownview.Markdown, true
+	default:
+		return 0, false
+	}
 }
 
 // markdownLinks resolves a document's relative links against its folder.
@@ -35,14 +43,15 @@ func markdownLinks(file string) rendering.MarkdownLinks {
 	return rendering.MarkdownLinks{Base: path.Dir(self), Self: self}
 }
 
-// markdownScreen creates the Markdown screen of an editor tab for a
-// Markdown file, or returns nil. writing marks text the user is writing: a
-// tab that just became a Markdown file. It and a file that does not exist
-// yet keep the source on screen, so a Preview setting shows side by side.
+// markdownScreen creates the rendered view of an editor tab for a Markdown
+// or SVG file, or returns nil. writing marks text the user is writing: a tab
+// that just became such a file. It and a file that does not exist yet keep
+// the source on screen, so a Preview setting shows side by side.
 func (p *mainPaneLayout) markdownScreen(tab *window.Tab, writing bool) *markdownview.Screen {
 	m := p.app
 	file := m.editorPathFromTabTitle(tab.Title)
-	if !isMarkdownFile(file) {
+	kind, ok := previewKind(file)
+	if !ok {
 		return nil
 	}
 	mode := markdownview.Preview
@@ -62,7 +71,7 @@ func (p *mainPaneLayout) markdownScreen(tab *window.Tab, writing bool) *markdown
 		mode = markdownview.Split
 	}
 	bus := m.eventBus
-	screen := markdownview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/markdown-%d", tab.ID)), mode, func(msg tea.Msg) {
+	screen := markdownview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/markdown-%d", tab.ID)), kind, mode, func(msg tea.Msg) {
 		if bus != nil {
 			bus.Send(msg)
 		}
@@ -89,19 +98,20 @@ func (m *App) followFileType(path string, ed *editor.Editor) {
 	if p == nil {
 		return
 	}
-	markdown, changed := isMarkdownFile(path), false
+	kind, rendered := previewKind(path)
+	changed := false
 	for _, view := range m.documentViews(path) {
 		tab, v := m.Win.TabByID(view.Tab), p.views[view.Tab]
 		if tab == nil || v == nil || v.editor == nil {
 			continue // a view made later reads the new name itself
 		}
-		switch {
-		case markdown && v.markdown == nil:
-			v.markdown = p.markdownScreen(tab, true)
-			changed = true
-		case !markdown && v.markdown != nil:
+		if v.markdown != nil && (!rendered || v.markdown.Kind() != kind) {
 			v.markdown.Close()
 			v.markdown = nil
+			changed = true
+		}
+		if rendered && v.markdown == nil {
+			v.markdown = p.markdownScreen(tab, true)
 			changed = true
 		}
 	}
@@ -128,6 +138,9 @@ func (m *App) configureMarkdown(g *mainPaneGroup, md *markdownview.Screen, ed *e
 		links = markdownLinks(ed.FilePath())
 	}
 	md.Bind(g.view.editor, ed, links)
+	if ed != nil {
+		md.SetPictures(m.previewPictures(ed.FilePath()))
+	}
 	md.SetTokens(m.rootHost.Tokens())
 	md.Arrange(body)
 	g.add(md, body)
@@ -183,7 +196,7 @@ func (m *App) setMarkdownMode(mode markdownview.Mode) bool {
 	md := m.activeMarkdown()
 	if md == nil {
 		if m.Feedback != nil {
-			m.Feedback.NotifyInfo("Open a Markdown file to change how it shows.")
+			m.Feedback.NotifyInfo("Open a Markdown or SVG file to change how it shows.")
 		}
 		return false
 	}
@@ -228,6 +241,12 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 	preview := md.Preview()
 	if ui.IsCopyChord(ui.EditorClipboardKey(msg)) {
 		// The focused Preview selection is handled before editor dispatch.
+		return m, nil
+	}
+	if shellchat.IsSelectAllKey(msg) {
+		// Select all selects the rendered document, not the hidden source.
+		preview.SelectAll()
+		m.forceFrame()
 		return m, nil
 	}
 	if m.actionRegistry != nil {
