@@ -230,6 +230,20 @@ documents to read before changing each area.
 
 - [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)
   — reads, input, timing, lifecycles and concurrency for agent-driven terminals.
+- [Settings can stay marked unsaved after Save](issues/2026-12-09-settings-unsaved-after-save.md)
+  — saved revisions, remaining drafts and a footer that names what is unsaved.
+- [Language Tools gives unclear counts and controls](issues/2026-12-09-language-tool-controls.md)
+  — instance ownership, row and workspace actions, and server slot order.
+- [Attachment captions and editor navigation disagree](issues/2026-12-09-attachment-caption-navigation.md)
+  — live and recalled references, one caption and reuse of open editor tabs.
+- [Lists open a row on the first click](issues/2026-12-09-list-row-activation.md)
+  — select and focus before opening; bind context actions to the hit row.
+- [Language server setup has redundant text and broken window controls](issues/2026-12-09-language-setup-window.md)
+  — short setup copy, title drag and close without a decision.
+- [Command Palette entries are inconsistent](issues/2026-12-09-command-palette-entries.md)
+  — one icon set per font mode, useful commands and predictable order.
+- [The main composer lacks a live hint](issues/2026-12-09-composer-hint.md)
+  — a short, contextual prompt only when empty and unfocused.
 
 ## Documentation rules
 

@@ -52,6 +52,42 @@ func TestComposerAndQuestionCaretFollowInputOwnerAndTerminalFocus(t *testing.T) 
 	}
 }
 
+func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
+	app, _ := newRealShellApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 100, Height: 26})
+	app.AddOrchestrator("hint-agent")
+	node := app.AgentView.ActiveNode()
+	node.Label = "Tomasz"
+	node.State.Running = false
+	check := func(want, absent string) {
+		t.Helper()
+		app.forceFrame()
+		app.View()
+		if app.composer.rect.Empty() {
+			t.Fatal("composer is not mounted")
+		}
+		got := paneJourneyText(app, app.composer.rect)
+		if want != "" && !strings.Contains(got, want) || absent != "" && strings.Contains(got, absent) {
+			t.Fatalf("composer text %q, want %q and no %q", got, want, absent)
+		}
+	}
+	app.setFocusTabBar()
+	check("Write a message to Tomasz. Enter to send.", "a note")
+	node.State.Running = true
+	check("Write a note for Tomasz.", "Enter to send")
+	app.setFocusInput()
+	check("", "Write a note")
+	app.setFocusTabBar()
+	app.OverlayState.SetBlocking(true)
+	check("Draft your next message.", "Write a note")
+	app.OverlayState.SetBlocking(false)
+	node.State.Running = false
+	node.Label = "Malia"
+	check("Write a message to Malia.", "Tomasz")
+	app.composer.input.SetInput("my actual draft")
+	check("my actual draft", "Write a message")
+}
+
 func TestEditorCaretFollowsPopupAndTerminalFocus(t *testing.T) {
 	app, _ := newRealShellApp(t)
 	openEditorTabs(t, app, "main.go")

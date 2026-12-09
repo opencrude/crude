@@ -372,25 +372,31 @@ func (h *OverlayHost) All() []*OverlayEntry {
 // suppressed (modal block). This replaces the bespoke
 // handlePopupClickOutside switch in popupmouse.go.
 //
-// Overlays are checked top-to-bottom (reverse stack order). The
-// first overlay whose Outside policy triggers determines the
-// outcome:
+// Check the window stack from front to back. Once a window owns the hit,
+// a layer behind it cannot dismiss itself or block that click:
 //   - OutsideIgnoreAndConsume: suppress the click (return true).
 //   - OutsideCloseAndRoute / OutsideCloseAndConsume: close the
 //     overlay, do NOT suppress (caller routes the click).
 //   - OutsideKeepAndRoute: do nothing (click routes through).
 func (h *OverlayHost) HandleClickOutside(x, y int) bool {
-	if h == nil {
+	if h == nil || h.wm == nil {
 		return false
 	}
-	for _, e := range slices.Backward(h.stack) {
-
-		if e.Window == nil || !e.Window.Visible() || !e.Window.Focusable() {
+	for _, fw := range slices.Backward(h.wm.StackedWindows()) {
+		if !fw.Visible() || !fw.Focusable() {
 			continue
 		}
-		if e.Window.ContainsPoint(x, y) {
-			continue // click is inside this overlay
+		if fw.ContainsPoint(x, y) {
+			return false
 		}
+		index := slices.IndexFunc(h.stack, func(e *OverlayEntry) bool { return e.Window == fw })
+		if index < 0 {
+			if fw.Modal() {
+				return true
+			}
+			continue
+		}
+		e := h.stack[index]
 		switch e.Policy.Outside {
 		case OutsideIgnoreAndConsume:
 			return true

@@ -38,7 +38,8 @@ func (m *App) captureViewPanes() ([]viewstate.Pane, *viewstate.PaneNode, int, bo
 	hasFiles := false
 	for i, group := range groups {
 		for _, tab := range m.Win.GroupTabs(group) {
-			if tab.Resource.Kind != window.ResourceDocument || tab.Resource.ID == "" || len(tab.Resource.ID) > viewstate.MaxPathBytes {
+			if tab.Resource.Kind != window.ResourceDocument || tab.Resource.ID == "" || isAttachmentWindowPath(tab.Resource.ID) ||
+				len(tab.Resource.ID) > viewstate.MaxPathBytes {
 				continue
 			}
 			panes[i].Files = append(panes[i].Files, tab.Resource.ID)

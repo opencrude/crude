@@ -22,7 +22,6 @@ import (
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/insight"
-	"crude/types/recovery"
 )
 
 func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -918,12 +917,7 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 		return m, nil
 	}
 
-	parked := false
-	if node := m.AgentView.ActiveNode(); node != nil && node.State != nil {
-		status := node.State.RecoveryStatus()
-		parked = status.State == recovery.Interrupted ||
-			status.State == recovery.NeedsAttention && !m.ws.AgentTurnActive(node.ID)
-	}
+	steering, blocking, parked := m.composerRunMode(m.AgentView.ActiveNode())
 	if msg.Code == tea.KeyEnter && !msg.Mod.Contains(tea.ModAlt) && !m.lsp.popup.RenameArmed {
 		if node := m.AgentView.ActiveNode(); node != nil && node.State != nil {
 			text := strings.TrimSpace(m.composer.input.Value())
@@ -938,12 +932,7 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 			}
 		}
 	}
-	canType := false
-	if n := m.AgentView.ActiveNode(); n != nil && n.State != nil {
-		// A parked run takes no notes: Enter sends a new message instead.
-		canType = !n.State.Completed && n.State.IsActive() && !parked
-	}
-	updated, cmd, evt := m.composer.input.Update(msg, canType && !m.OverlayState.IsBlocking(), m.OverlayState.IsBlocking())
+	updated, cmd, evt := m.composer.input.Update(msg, steering, blocking)
 	m.composer.input = updated
 	m.persistComposerDraftIfChanged()
 	if cmd != nil {

@@ -16,6 +16,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
+	"crude/tui/editor"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/setting"
@@ -25,15 +26,16 @@ import (
 // Preparation and launch have separate Update admissions: a download/import
 // cannot open an OS application after its session, pane or reference changes.
 type attachmentOpenState struct {
-	session     *workspace.Session
-	store       promptrefs.SessionStore
-	ref         sessiondb.Reference
-	generation  uint64
-	agentID     string
-	destination string
-	group       window.GroupID
-	ctx         context.Context
-	cancel      context.CancelFunc
+	session       *workspace.Session
+	store         promptrefs.SessionStore
+	ref           sessiondb.Reference
+	generation    uint64
+	agentID       string
+	destination   string
+	historyWindow string
+	group         window.GroupID
+	ctx           context.Context
+	cancel        context.CancelFunc
 }
 
 type attachmentPreparedMsg struct {
@@ -55,6 +57,13 @@ func (m *App) attachmentDestination() string {
 	return m.ws.LoadAppSettings().UI.AttachmentOpenOrDefault()
 }
 
+func (m *App) attachmentDestinationFor(ref sessiondb.Reference) string {
+	if ref.Kind == sessiondb.KindCodeSelection {
+		return setting.AttachmentOpenCrude
+	}
+	return m.attachmentDestination()
+}
+
 func (c *composerFeature) cancelAttachmentOpen() {
 	if c.attachmentOpen != nil {
 		c.attachmentOpen.cancel()
@@ -74,6 +83,7 @@ func (m *App) newAttachmentOpen(ref sessiondb.Reference, destination string) *at
 func (m *App) ownsAttachmentOpen(state *attachmentOpenState) bool {
 	return state != nil && m.composer.attachmentOpen == state &&
 		state.session == m.ActiveSession && state.store == m.RefStore() &&
+		m.Win != nil && m.Win.ActiveGroup() == state.group &&
 		state.generation == m.workspaces.switchGen.Load() && state.agentID == m.activeAgentTabID() && !m.asyncIOStopped.Load()
 }
 
@@ -95,9 +105,19 @@ func (m *App) openHistoricalAttachment(key string) tea.Cmd {
 			m.Feedback.NotifyError("Open an agent session to view attachments")
 			return nil
 		}
-		state := m.newAttachmentOpen(attachment.Reference, m.attachmentDestination())
-		history, connected := m.ws.(shellport.PromptHistoryAttachments)
+		state := m.newAttachmentOpen(attachment.Reference, m.attachmentDestinationFor(attachment.Reference))
 		m.overlayHost.Close(ui.OverlayPromptHistory)
+		if state.destination == setting.AttachmentOpenCrude && attachment.Reference.SourcePath == "" {
+			// Import creates a new session reference ID. The saved slot,
+			// not that new ID, identifies this immutable history capture.
+			state.historyWindow = attachmentWindowPrefix + "history/" + key
+			if tab := m.attachmentTab(state.historyWindow, state.group); tab != 0 {
+				m.composer.cancelAttachmentOpen()
+				m.focusAttachmentTab(tab, nil)
+				return nil
+			}
+		}
+		history, connected := m.ws.(shellport.PromptHistoryAttachments)
 		return m.clientIOCommand(state.ctx, func(ctx context.Context) tea.Msg {
 			var ref sessiondb.Reference
 			var err error
@@ -116,7 +136,7 @@ func (m *App) openHistoricalAttachment(key string) tea.Cmd {
 }
 
 func (m *App) openAttachment(id string, reveal bool) tea.Cmd {
-	destination := m.attachmentDestination()
+	destination := ""
 	if reveal {
 		destination = setting.AttachmentOpenFileManager
 	}
@@ -134,27 +154,70 @@ func (m *App) openAttachmentIn(id, destination string) tea.Cmd {
 	if !ok || !ref.Active() || m.ActiveSession == nil || ref.SessionID != m.ActiveSession.SessionID {
 		return nil
 	}
-	// Asked code opens at its place in the source; only Reveal leaves Crude.
-	if start, _, lines := ref.CodeLines(); lines && destination != setting.AttachmentOpenFileManager {
-		return m.openSourceLocation(ref.FilePath, start, 1)
+	if destination == "" {
+		destination = m.attachmentDestinationFor(ref)
 	}
 	return m.openReferenceIn(ref, false, destination)
 }
 
+// attachmentTab prefers the initiating group, then an already shown view,
+// then the first matching tab in window order. Hidden tabs still count.
+func (m *App) attachmentTab(path string, group window.GroupID) window.TabID {
+	var first, visible window.TabID
+	for i := 0; i < m.Win.TabCount(); i++ {
+		tab, _ := m.Win.TabAt(i)
+		if tab.Resource.Kind != window.ResourceDocument ||
+			(tab.Resource.ID != path && m.chatFilePath(tab.Resource.ID) != path) {
+			continue
+		}
+		if tab.Group == group {
+			return tab.ID
+		}
+		if first == 0 {
+			first = tab.ID
+		}
+		if active := m.Win.GroupActiveTab(tab.Group); visible == 0 && active != nil && active.ID == tab.ID {
+			visible = tab.ID
+		}
+	}
+	if visible != 0 {
+		return visible
+	}
+	return first
+}
+
+func (m *App) focusAttachmentTab(tab window.TabID, position *editor.Position) {
+	m.Win.SwitchTo(m.Win.IndexOf(tab))
+	m.focusMainGroup(m.Win.GroupOf(tab))
+	m.syncPaneWindowFocus()
+	m.revealAttachmentWindow()
+	if ed := m.editorForTab(tab); ed != nil && position != nil {
+		m.landSourcePosition(ed, *position)
+	}
+}
+
+func (m *App) revealAttachmentWindow() {
+	if group := m.Win.ActiveGroup(); m.Win.IsFloating(group) && m.windowManager != nil {
+		m.windowManager.ConstrainWindow(string(paneWindowID(group)), m.width, m.height)
+	}
+}
+
 func (m *App) openReferenceIn(ref sessiondb.Reference, readOnly bool, destination string) tea.Cmd {
 	if destination == setting.AttachmentOpenCrude {
+		if ref.SourcePath != "" {
+			return m.openAttachmentDocument(m.newAttachmentOpen(ref, destination), ref, ref.SourcePath, false)
+		}
 		if !readOnly && (ref.Kind == sessiondb.KindPastedText || ref.Kind == sessiondb.KindPastedTextFile) {
 			state := m.newAttachmentOpen(ref, destination)
 			if ref.Kind == sessiondb.KindPastedTextFile && ref.FilePath != "" {
-				return m.openPasteDocument(state, ref)
+				return m.openAttachmentDocument(state, ref, ref.FilePath, true)
 			}
 			return m.clientIOCommand(state.ctx, func(ctx context.Context) tea.Msg {
 				file, err := state.store.PreparePastedTextFile(ctx, ref)
 				return attachmentPreparedMsg{owner: state, ref: file, err: err}
 			})
 		}
-		m.composer.cancelAttachmentOpen()
-		return m.beginReferencePreview(ref)
+		return m.openAttachmentWindow(ref)
 	}
 	state := m.newAttachmentOpen(ref, destination)
 	local := true
@@ -167,6 +230,10 @@ func (m *App) openReferenceIn(ref sessiondb.Reference, readOnly bool, destinatio
 		// Selected files on an authenticated local host remain real source files.
 		// Captured/posted content is opened as a private snapshot, so another app
 		// cannot silently edit the canonical attachment behind Crude's back.
+		if local && ref.SourcePath != "" && (destination == setting.AttachmentOpenFileManager ||
+			ref.Kind == sessiondb.KindSelectedFile || ref.Kind == sessiondb.KindCodeSelection) {
+			return attachmentPreparedMsg{owner: state, ref: ref, path: ref.SourcePath}
+		}
 		if local && ref.Kind == sessiondb.KindSelectedFile && ref.FilePath != "" {
 			return attachmentPreparedMsg{owner: state, ref: ref, path: ref.FilePath}
 		}
@@ -175,16 +242,32 @@ func (m *App) openReferenceIn(ref sessiondb.Reference, readOnly bool, destinatio
 	})
 }
 
-func (m *App) openPasteDocument(state *attachmentOpenState, ref sessiondb.Reference) tea.Cmd {
-	if !m.ownsAttachmentOpen(state) || ref.FilePath == "" || !m.Win.HasGroup(state.group) {
+func (m *App) openAttachmentDocument(state *attachmentOpenState, ref sessiondb.Reference, path string, displayCaption bool) tea.Cmd {
+	if !m.ownsAttachmentOpen(state) || path == "" || !m.Win.HasGroup(state.group) {
 		return nil
 	}
 	state.ref = ref
-	cmd := m.openPaneFilesChecked(state.ctx, []string{ref.FilePath}, state.group, true)
-	if cmd == nil {
+	path = m.chatFilePath(path)
+	var position *editor.Position
+	if ref.SourceLine > 0 {
+		position = &editor.Position{Line: ref.SourceLine - 1, Col: max(0, ref.SourceColumn-1)}
+	}
+	if tab := m.attachmentTab(path, state.group); tab != 0 {
+		m.composer.cancelAttachmentOpen()
+		m.panes.fileOpenSeq++
+		m.focusAttachmentTab(tab, position)
 		return nil
 	}
-	return func() tea.Msg { msg := cmd().(paneFilesOpenedMsg); msg.attachment = state; return msg }
+	cmd := m.openPaneFilesChecked(state.ctx, []string{path}, state.group, true)
+	if cmd == nil {
+		m.composer.cancelAttachmentOpen()
+		return nil
+	}
+	return func() tea.Msg {
+		msg := cmd().(paneFilesOpenedMsg)
+		msg.attachment, msg.filePosition, msg.attachmentCaption = state, position, displayCaption
+		return msg
+	}
 }
 
 func prepareAttachmentCopy(ctx context.Context, async *appAsyncIOState, store promptrefs.SessionStore, ref sessiondb.Reference) (string, error) {
@@ -251,10 +334,14 @@ func (m *App) applyAttachmentPrepared(msg attachmentPreparedMsg) tea.Cmd {
 		return nil
 	}
 	if msg.imported {
+		if state.historyWindow != "" {
+			state.ref = msg.ref
+			return m.prepareAttachmentWindow(state, state.historyWindow)
+		}
 		return m.openReferenceIn(msg.ref, true, state.destination)
 	}
 	if state.destination == setting.AttachmentOpenCrude {
-		return m.openPasteDocument(state, msg.ref)
+		return m.openAttachmentDocument(state, msg.ref, msg.ref.FilePath, true)
 	}
 	async := asyncIOStateFor(m)
 	async.mu.Lock()

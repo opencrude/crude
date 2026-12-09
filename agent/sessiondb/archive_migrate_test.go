@@ -12,7 +12,7 @@ import (
 func TestV5MigrationKeepsInterruptedSuffix(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		t.Run(fmt.Sprint(changed), func(t *testing.T) {
-			db, path := openFormatFixture(t, strings.TrimSuffix(schema, archiveHeadsV5)+"\nPRAGMA user_version=4;")
+			db, path := openFormatFixture(t, strings.TrimSuffix(schema, archiveHeadsV5)+dropReferenceSources+"\nPRAGMA user_version=4;")
 			const id = "root"
 			if err := CreateSessionRow(db, id); err != nil {
 				t.Fatal(err)
@@ -64,5 +64,35 @@ func TestV5MigrationKeepsInterruptedSuffix(t *testing.T) {
 				t.Fatal("migration changed the archive head or pending input")
 			}
 		})
+	}
+}
+
+const dropReferenceSources = `
+ALTER TABLE prompt_references DROP COLUMN source_path;
+ALTER TABLE prompt_references DROP COLUMN source_line;
+ALTER TABLE prompt_references DROP COLUMN source_column;
+`
+
+func TestV6MigrationDoesNotMistakeCapturedMediaForSource(t *testing.T) {
+	db, path := openFormatFixture(t, schema+dropReferenceSources+"PRAGMA user_version=5;")
+	const session = "root"
+	if err := CreateSessionRow(db, session); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO prompt_references (id, session_id, kind, label, title, mime, content, file_path, created_at)
+		VALUES ('r', 'root', 'code_selection', '[a.go:1]', 'a.go:1', 'text/plain', 'captured code', 'history-asset.go', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Format.Update(t.Context(), db, path, path+".backup", nil); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := LoadPromptReferences(db)
+	if err != nil || len(refs) != 1 {
+		t.Fatalf("read updated reference: %v %v", refs, err)
+	}
+	ref := refs[0]
+	if ref.SourcePath != "" || ref.SourceLine != 0 || ref.SourceColumn != 0 ||
+		ref.FilePath != "history-asset.go" || ref.Content != "captured code" || ref.Label != "[a.go:1]" {
+		t.Fatalf("migration guessed a source or changed its captured content: %+v", ref)
 	}
 }

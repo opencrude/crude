@@ -76,7 +76,7 @@ func TestPastedAttachmentChipAndPreviewUseTheSameName(t *testing.T) {
 			x, y := app.composer.rect.X+chips[0].Body.X+1, app.composer.rect.Y+chips[0].Body.Y
 			_, command := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			runAppCommand(t, app, command)
-			window := app.overlayHost.Window(ui.OverlayTextOverlay)
+			window := currentAttachmentWindow(app)
 			if kind == sessiondb.KindPastedImage {
 				if window == nil || window.Content.(*ui.WindowFrameWidget).Frame().Title() != ref.Label {
 					t.Fatal("image preview lost its label")
@@ -138,11 +138,11 @@ func TestAttachmentDestinationAllEntryPoints(t *testing.T) {
 					runAppCommand(t, app, app.openHistoricalAttachment(app.composer.history.Entries()[0].ID+":0"))
 				}
 				if destination == "crude" {
-					if !app.overlayHost.IsOpen(ui.OverlayTextOverlay) || !strings.Contains(app.View().RenderContent(), "▀") {
+					if currentAttachmentWindow(app) == nil || !strings.Contains(app.View().RenderContent(), "▀") {
 						t.Fatal("Crude preference did not open native image preview")
 					}
 				} else {
-					if app.overlayHost.IsOpen(ui.OverlayTextOverlay) || strings.Contains(app.View().RenderContent(), "▀") {
+					if currentAttachmentWindow(app) != nil || strings.Contains(app.View().RenderContent(), "▀") {
 						t.Fatal("OS destination still opened the blocky preview")
 					}
 					path := desktopAttachmentFile(t, calls, destination == "file-manager")
@@ -187,7 +187,7 @@ func TestSystemAttachmentTextAndSelectedFile(t *testing.T) {
 			}
 			command := app.openAttachment(ref.ID, false)
 			requireNoDesktopLaunch(t, calls)
-			if app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
+			if currentAttachmentWindow(app) != nil {
 				t.Fatal("opening began an in-app viewer on Update")
 			}
 			runAppCommand(t, app, command)
@@ -340,12 +340,12 @@ func TestAttachmentContextMenuDestinationsIgnorePreference(t *testing.T) {
 			}
 			if action == "Preview in Crude" {
 				requireNoDesktopLaunch(t, calls)
-				if !app.overlayHost.IsOpen(ui.OverlayTextOverlay) || !strings.Contains(app.View().RenderContent(), "▀") {
+				if currentAttachmentWindow(app) == nil || !strings.Contains(app.View().RenderContent(), "▀") {
 					t.Fatal("explicit native preview unavailable")
 				}
 			} else {
 				path := desktopAttachmentFile(t, calls, action == "Show in file manager")
-				if _, err := os.Stat(path); err != nil || app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
+				if _, err := os.Stat(path); err != nil || currentAttachmentWindow(app) != nil {
 					t.Fatal("explicit OS action followed the Crude preference")
 				}
 			}

@@ -240,8 +240,8 @@ func openSixelMotionAttachment(t *testing.T, data []byte, mime string) (*App, *w
 	if err != nil {
 		t.Fatal(err)
 	}
-	runAppCommand(t, app, app.beginReferencePreview(ref))
-	fw := app.overlayHost.Window(ui.OverlayTextOverlay)
+	runAppCommand(t, app, app.openAttachmentWindow(ref))
+	fw := currentAttachmentWindow(app)
 	fw.SetPosition(9, 6)
 	fw.SetSize(112, 34)
 	app.presentImmediateFrame()
@@ -284,9 +284,9 @@ func TestSixelAttachmentResizeAndCloseDuringMotion(t *testing.T) {
 		strings.ContainsRune(moved.RenderContent(), '▀') {
 		t.Fatal("moving a small image window dropped its native pixels")
 	}
-	_, close := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	runAppCommand(t, app, tea.Batch(wake, move, close))
-	if app.overlayHost.IsOpen(ui.OverlayTextOverlay) || len(app.View().Images) != 0 ||
+	closeAttachmentWindowForTest(t, app)
+	runAppCommand(t, app, tea.Batch(wake, move))
+	if currentAttachmentWindow(app) != nil || len(app.View().Images) != 0 ||
 		app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 		t.Fatal("a pending motion wake resurrected the closed attachment or consumed the draft")
 	}

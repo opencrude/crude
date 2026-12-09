@@ -14,7 +14,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/agent/sessiondb"
-	"crude/tui/ui"
 	"crude/types/attachment"
 	"crude/types/conversation"
 	"crude/types/setting"
@@ -103,7 +102,7 @@ func (m *attachmentVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				pointer := mouse.Mouse()
 				fmt.Fprintf(&m.trace, " pointer=%d,%d button=%d", pointer.X, pointer.Y, pointer.Button)
 			}
-			if win := m.overlayHost.Window(ui.OverlayTextOverlay); win != nil {
+			if win := currentAttachmentWindow(m.App); win != nil {
 				x, y := win.Position()
 				w, h := win.Size()
 				fmt.Fprintf(&m.trace, " window=%d,%d %dx%d", x, y, w, h)

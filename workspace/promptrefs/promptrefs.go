@@ -101,16 +101,19 @@ func (s *Store) CreateReference(req sessiondb.CreateRequest) (sessiondb.Referenc
 		}
 	}
 	ref := sessiondb.Reference{
-		ID:        fmt.Sprintf("ref-%016x%016x", rand.Uint64(), rand.Uint64()),
-		SessionID: s.sessionID,
-		Kind:      req.Kind,
-		Label:     label,
-		Title:     req.Title,
-		Mime:      req.Mime,
-		Content:   req.Content,
-		FilePath:  req.FilePath,
-		Inline:    req.Inline,
-		CreatedAt: time.Now().UnixNano(),
+		ID:           fmt.Sprintf("ref-%016x%016x", rand.Uint64(), rand.Uint64()),
+		SessionID:    s.sessionID,
+		Kind:         req.Kind,
+		Label:        label,
+		Title:        req.Title,
+		Mime:         req.Mime,
+		Content:      req.Content,
+		FilePath:     req.FilePath,
+		SourcePath:   req.SourcePath,
+		SourceLine:   req.SourceLine,
+		SourceColumn: req.SourceColumn,
+		Inline:       req.Inline,
+		CreatedAt:    time.Now().UnixNano(),
 	}
 	if s.reservedLabels == nil {
 		s.reservedLabels = make(map[string]bool)
@@ -253,7 +256,8 @@ func (s *Store) ImportReference(old sessiondb.Reference) (sessiondb.Reference, e
 			return sessiondb.Reference{}, err
 		}
 	}
-	return s.CreateReference(sessiondb.CreateRequest{Kind: old.Kind, Title: old.Title, Mime: old.Mime, Content: old.Content, FilePath: path, Inline: old.Inline})
+	return s.CreateReference(sessiondb.CreateRequest{Kind: old.Kind, Label: old.Label, Title: old.Title, Mime: old.Mime,
+		Content: old.Content, FilePath: path, SourcePath: old.SourcePath, SourceLine: old.SourceLine, SourceColumn: old.SourceColumn, Inline: old.Inline})
 }
 
 // ImportReferenceFrom copies source's current revision of old into this

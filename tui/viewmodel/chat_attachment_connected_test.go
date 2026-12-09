@@ -81,20 +81,19 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	})
 	second.app.composer.input.SetInput("PEER DRAFT MUST SURVIVE PREVIEWS")
 	clickTranscriptAttachment(t, second.app, text.DisplayName())
-	if screen := second.app.sessionTextOverlay(); !screen.ReadOnly() || screen.Value() != content || screen.RefID() != text.ID {
-		t.Fatalf("reattached transcript preview: id=%q want=%q readonly=%v content=%q", screen.RefID(), text.ID, screen.ReadOnly(), screen.Value())
+	if ed := second.app.EditorState.Editor; currentAttachmentWindow(second.app) == nil || ed == nil || !ed.ReadOnly() || ed.Value() != content || second.app.Win.ActiveTab().Resource.ID != attachmentWindowPath(text) {
+		t.Fatal("reattached transcript did not open the exact read-only document window")
 	}
 	if retained, ok := second.app.RefStore().Reference(text.ID); !ok || retained.Content != content {
 		t.Fatal("reading a transfer projection replaced the canonical reference")
 	}
-	_, command = second.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	runAppCommand(t, second.app, command)
-	if second.app.sessionTextOverlay().IsOpen() || second.app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
-		t.Fatal("native attachment Escape command did not finish closing its exact reader")
+	closeAttachmentWindowForTest(t, second.app)
+	if currentAttachmentWindow(second.app) != nil || second.app.Win.TabByTitle(second.app.editorTabTitle(attachmentWindowPath(text))) != nil {
+		t.Fatal("closing the pane window retained the attachment tab")
 	}
 	clickTranscriptAttachment(t, second.app, media.DisplayName())
-	if screen := second.app.sessionTextOverlay(); !screen.ReadOnly() || screen.RefID() != media.ID || screen.Value() != "" {
-		t.Fatalf("reattached image preview: id=%q want=%q readonly=%v value=%q open=%v", screen.RefID(), media.ID, screen.ReadOnly(), screen.Value(), screen.IsOpen())
+	if currentAttachmentWindow(second.app) == nil || second.app.activeImageView() == nil || second.app.Win.ActiveTab().Resource.ID != attachmentWindowPath(media) {
+		t.Fatal("reattached image did not open the exact native image window")
 	}
 	// NewApp animates popup reveal on ordinary product ticks (local stand-in
 	// fixtures do not). Drive that real lifecycle, then inspect its presented
@@ -109,8 +108,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	if view := second.app.View(); len(view.Images) != 1 || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) || strings.ContainsRune(view.RenderContent(), '▀') {
 		t.Fatal("reattached connected media did not use native terminal graphics")
 	}
-	_, command = second.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	runAppCommand(t, second.app, command)
+	closeAttachmentWindowForTest(t, second.app)
 	if second.app.composer.input.Value() != "PEER DRAFT MUST SURVIVE PREVIEWS" || calls.Load() != 1 {
 		t.Fatal("attachment preview consumed a draft or replayed model work")
 	}
@@ -147,7 +145,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	clickTranscriptAttachment(t, second.app, media.DisplayName())
 	path := desktopAttachmentFile(t, secondCalls, false)
 	copy, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(copy, encoded.Bytes()) || path == media.FilePath || second.app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
+	if err != nil || !bytes.Equal(copy, encoded.Bytes()) || path == media.FilePath || currentAttachmentWindow(second.app) != nil {
 		t.Fatalf("connected System app destination lost original media or still opened native preview: %q %v", path, err)
 	}
 	third := newRemoteJourneyShell(t, runtime, root)
@@ -161,7 +159,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	})
 	clickTranscriptAttachment(t, third.app, media.DisplayName())
 	desktopAttachmentFile(t, thirdCalls, false)
-	if third.app.overlayHost.IsOpen(ui.OverlayTextOverlay) || calls.Load() != 1 || second.app.composer.input.Value() != "PEER DRAFT MUST SURVIVE PREVIEWS" {
+	if currentAttachmentWindow(third.app) != nil || calls.Load() != 1 || second.app.composer.input.Value() != "PEER DRAFT MUST SURVIVE PREVIEWS" {
 		t.Fatal("saved OS destination did not survive reattach or replayed inference/consumed draft")
 	}
 

@@ -160,8 +160,10 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	if memory.SelectedAgent == "" {
 		memory.SelectedAgent = m.savedViews.agent
 	}
-	for id := range m.agents.folded {
-		memory.FoldedAgents = append(memory.FoldedAgents, id)
+	for id, folded := range m.agents.folded {
+		if folded {
+			memory.FoldedAgents = append(memory.FoldedAgents, id)
+		}
 	}
 	slices.Sort(memory.FoldedAgents)
 	if m.tree.hiddenChoice != nil {

@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/core/shellport"
 	"crude/types/usertext"
 )
 
@@ -36,6 +37,9 @@ func (m *App) attachFiles(target composerTarget, paths []string) tea.Cmd {
 		return nil
 	}
 	requests := make([]sessiondb.CreateRequest, 0, len(paths))
+	_, connected := m.ws.(shellport.ClientFiles)
+	host, knownHost := m.ws.(shellport.LocalHostAuthority)
+	local := !connected || knownHost && host.LocalHost()
 	for _, path := range paths {
 		if path == "" {
 			continue
@@ -47,7 +51,11 @@ func (m *App) attachFiles(target composerTarget, paths []string) tea.Cmd {
 		} else {
 			mime = "text/plain"
 		}
-		requests = append(requests, sessiondb.CreateRequest{Kind: kind, Title: filepath.Base(path), Mime: mime, FilePath: path})
+		req := sessiondb.CreateRequest{Kind: kind, Title: filepath.Base(path), Mime: mime, FilePath: path}
+		if local {
+			req.SourcePath = m.chatFilePath(path)
+		}
+		requests = append(requests, req)
 	}
 	result := fileAttachmentsStoredMsg{target: target, store: store, generation: m.workspaces.switchGen.Load()}
 	return func() tea.Msg {

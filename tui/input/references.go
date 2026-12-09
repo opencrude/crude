@@ -192,7 +192,7 @@ func (m *Model) applyReferenceRanges(known []ui.AtomicRange) {
 // attachment is visible instead of silently submitting a dead reference.
 func refFileMissing(ref sessiondb.Reference) bool {
 	switch ref.Kind {
-	case sessiondb.KindPastedImage, sessiondb.KindSelectedFile, sessiondb.KindPastedTextFile, sessiondb.KindCodeSelection:
+	case sessiondb.KindPastedImage, sessiondb.KindSelectedFile, sessiondb.KindPastedTextFile:
 	default:
 		return false
 	}

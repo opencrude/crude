@@ -29,37 +29,48 @@ func newAttachmentTestApp(t *testing.T) (*App, sessiondb.Reference) {
 	return app, ref
 }
 
-// TestBuildAttachmentContextMenu guards the per-chip right-click menu: it
-// exposes preview/rename/remove and adds "open in editor" for file-backed
-// attachments. Plain-draft clicks keep the clipboard menu.
+// TestBuildAttachmentContextMenu checks that an exact source and a stored
+// snapshot each advertise one native destination. Plain text keeps its menu.
 func TestBuildAttachmentContextMenu(t *testing.T) {
-	app, ref := newAttachmentTestApp(t)
-	app.composer.input.SetInput("see " + ref.DisplayName() + " now")
-
-	ranges := app.composer.input.RefRanges()
-	if len(ranges) != 1 {
-		t.Fatalf("ranges = %+v, want exactly the chip", ranges)
-	}
-	st := app.buildAttachmentContextMenu(ranges[0])
-	if st == nil {
-		t.Fatal("attachment menu missing")
-	}
-	labels := map[string]bool{}
-	for _, sec := range st.Sections {
-		for _, item := range sec.Items {
-			labels[item.Label] = true
+	for _, named := range []bool{false, true} {
+		app, ref := newAttachmentTestApp(t)
+		native, absent := "Preview in Crude", "Open in editor"
+		if named {
+			var err error
+			ref, err = app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: ref.Kind, Title: ref.Title,
+				FilePath: ref.FilePath, SourcePath: filepath.Join(t.TempDir(), "notes.txt")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			native, absent = absent, native
 		}
-	}
-	for _, want := range []string{"Open", "Preview in Crude", "Open with default app", "Show in file manager", "Rename", "Remove", "Open in editor"} {
-		if !labels[want] {
-			t.Fatalf("attachment menu missing %q: %v", want, labels)
+		app.composer.input.SetInput("see " + ref.DisplayName() + " now")
+		ranges := app.composer.input.RefRanges()
+		if len(ranges) != 1 {
+			t.Fatalf("ranges = %+v, want exactly the chip", ranges)
 		}
-	}
-
-	// A click away from any chip must NOT produce the attachment menu.
-	app.composer.rect = rectForInputMenu()
-	if _, ok := app.refRangeAtMouse(tea.Mouse{X: 90, Y: 1}); ok {
-		t.Fatal("plain draft position resolved to a chip")
+		st := app.buildAttachmentContextMenu(ranges[0])
+		if st == nil {
+			t.Fatal("attachment menu missing")
+		}
+		labels := map[string]int{}
+		for _, sec := range st.Sections {
+			for _, item := range sec.Items {
+				labels[item.Label]++
+			}
+		}
+		for _, want := range []string{"Open", native, "Open with default app", "Show in file manager", "Rename", "Remove"} {
+			if labels[want] != 1 {
+				t.Fatalf("want one %q action: %v", want, labels)
+			}
+		}
+		if labels[absent] != 0 {
+			t.Fatalf("an attachment must not offer a second native destination: %v", labels)
+		}
+		app.composer.rect = rectForInputMenu()
+		if _, ok := app.refRangeAtMouse(tea.Mouse{X: 90, Y: 1}); ok {
+			t.Fatal("plain draft position resolved to a chip")
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"crude/workspace/docsave"
 
@@ -48,14 +49,15 @@ const (
 
 // askRequest is one Ask Crude invocation, captured from the editor that asked.
 type askRequest struct {
-	generation uint64
-	group      window.GroupID // the editor's pane when the user asked
-	path, name string
-	start, end int    // one-based source lines
-	text       string // the lines as the editor showed them; "" when too large
-	kind       askKind
-	newChat    bool
-	problem    string // the diagnostic for askFix
+	generation   uint64
+	group        window.GroupID // the editor's pane when the user asked
+	path, name   string
+	start, end   int    // one-based source lines
+	line, column int    // exact position within the captured source, one-based
+	text         string // the lines as the editor showed them; "" when too large
+	kind         askKind
+	newChat      bool
+	problem      string // the diagnostic for askFix
 	// saving is the editor whose save a prepared prompt waits for; want is
 	// the text the user saw and before the file's saved text at the ask.
 	// Agent tools read the saved file, so a prepared prompt is sent only
@@ -90,15 +92,26 @@ func (m *App) askCrude(kind askKind, newChat bool, problem string) []tea.Cmd {
 	if ed == nil || !ed.IsOpen() || m.Win == nil {
 		return nil
 	}
+	if isAttachmentWindowPath(ed.FilePath()) {
+		m.Feedback.NotifyInfo("Open the source file to ask about its location.")
+		return nil
+	}
 	if ed.FilePath() == "" {
 		m.Feedback.NotifyInfo("Save this file first. Then ask Crude about it.")
 		return nil
 	}
 	start, end := askLines(ed)
+	line, column := ed.CursorLine(), ed.CursorCol()
+	if ed.HasSelection() {
+		line, column, _, _ = ed.SelectionRange()
+	}
+	sourceLine := ed.LineText(line)
+	offset := editor.VisualColToByteOffset(sourceLine, column, ed.TabWidth())
 	req := &askRequest{
 		generation: m.workspaces.switchGen.Load(), group: m.Win.ActiveGroup(),
 		path: ed.FilePath(), name: filepath.Base(ed.FilePath()),
 		start: start + 1, end: end + 1, text: askText(ed, start, end),
+		line: line + 1, column: utf8.RuneCountInString(sourceLine[:offset]) + 1,
 		kind: kind, newChat: newChat, problem: problem,
 	}
 	// Agent tools read the saved file. The chip keeps the exact text either way.
@@ -483,13 +496,14 @@ func (m *App) askAttachTo(agentID string, req *askRequest) tea.Cmd {
 		Kind:  sessiondb.KindCodeSelection,
 		Label: sessiondb.CodeSelectionLabel(req.name, req.start, req.end),
 		Title: sessiondb.CodeSelectionTitle(req.name, req.start, req.end),
-		Mime:  "text/plain", Content: req.text, FilePath: req.path,
+		Mime:  "text/plain", Content: req.text, SourcePath: req.path, SourceLine: req.line, SourceColumn: req.column,
 	}
 	return func() tea.Msg {
 		// Asking twice about the same unchanged lines reuses one chip.
 		for _, ref := range store.ListReferences() {
 			if ref.Active() && ref.Kind == create.Kind && ref.Title == create.Title &&
-				ref.FilePath == create.FilePath && ref.Content == create.Content {
+				ref.SourcePath == create.SourcePath && ref.SourceLine == create.SourceLine &&
+				ref.SourceColumn == create.SourceColumn && ref.Content == create.Content {
 				return askReferenceMsg{request: req, session: sess, agentID: agentID, ref: ref}
 			}
 		}
