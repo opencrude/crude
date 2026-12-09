@@ -3,6 +3,7 @@ package terminalruntime
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 
 	"crude/internal/terminalvt"
@@ -107,6 +108,13 @@ func NewService(manager *Manager) (*Service, error) {
 	return s, nil
 }
 
+func newPTYEngine(info Info, scrollback int) (*terminalvt.Engine, error) {
+	return terminalvt.New(terminalvt.Options{
+		Cols: info.Cols, Rows: info.Rows, ScrollbackLines: scrollback,
+		ResizeKeepsScrollback: runtime.GOOS == "windows", // ConPTY redraws only its live grid.
+	})
+}
+
 // Create starts a PTY with its parser in place before output arrives.
 func (s *Service) Create(opts CreateOptions) (Info, error) {
 	s.mu.Lock()
@@ -121,7 +129,7 @@ func (s *Service) Create(opts CreateOptions) (Info, error) {
 	defer func() { s.mu.Lock(); s.creating--; s.mu.Unlock() }()
 	scrollback := s.manager.Settings().ScrollbackLines
 	return s.manager.CreatePrepared(opts, func(info Info) error {
-		e, err := terminalvt.New(terminalvt.Options{Cols: info.Cols, Rows: info.Rows, ScrollbackLines: scrollback})
+		e, err := newPTYEngine(info, scrollback)
 		if err != nil {
 			return err
 		}

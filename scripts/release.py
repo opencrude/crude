@@ -107,11 +107,12 @@ def build(args):
     goos, goarch, cgo = run("go", "env", "GOOS", "GOARCH", "CGO_ENABLED").splitlines()
     if (goos, goarch, cgo) != (target, "amd64", "1"):
         raise ValueError("source scripts/libghostty_env for this native platform; CGO_ENABLED must be 1")
-    match = re.search(r"^GHOSTTY_COMMIT=([0-9a-f]{40})$", (ROOT / "third_party/libghostty-vt/GHOSTTY_PIN").read_text(), re.MULTILINE)
-    if match is None:
-        raise ValueError("third_party/libghostty-vt/GHOSTTY_PIN has no GHOSTTY_COMMIT line")
-    pin = match.group(1)
     prefix = ROOT / "third_party/libghostty-vt"
+    pin_source = (prefix / "GHOSTTY_PIN").read_text()
+    pins = dict(re.findall(r"^(GHOSTTY_COMMIT|GHOSTTY_PATCH_BLOB)=([0-9a-f]{40})$", pin_source, re.MULTILINE))
+    if len(pins) != 2:
+        raise ValueError("GHOSTTY_PIN must identify the exact upstream commit and patch")
+    pin = f"{pins['GHOSTTY_COMMIT']}+{pins['GHOSTTY_PATCH_BLOB']}"
     library = "ghostty-vt-static.lib" if target == "windows" else "libghostty-vt.a"
     if (prefix / ".crude-pin").read_text().strip() != pin or (prefix / ".crude-cpu").read_text().strip() != "baseline" or not (prefix / "lib" / library).is_file():
         raise ValueError("bootstrap the pinned native libghostty-vt before building")

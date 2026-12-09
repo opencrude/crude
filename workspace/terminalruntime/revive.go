@@ -8,7 +8,6 @@ import (
 	"os"
 	"time"
 
-	"crude/internal/terminalvt"
 	"crude/workspace/fileio"
 )
 
@@ -131,7 +130,7 @@ func (s *Service) reviveOne(entry terminalRevival) (string, error) {
 	defer func() { s.mu.Lock(); s.creating--; s.mu.Unlock() }()
 	scrollback := s.manager.Settings().ScrollbackLines
 	info, err := s.manager.CreatePrepared(CreateOptions{CWD: cwd, Cols: entry.Cols, Rows: entry.Rows}, func(info Info) error {
-		e, err := terminalvt.New(terminalvt.Options{Cols: info.Cols, Rows: info.Rows, ScrollbackLines: scrollback})
+		e, err := newPTYEngine(info, scrollback)
 		if err != nil {
 			return err
 		}

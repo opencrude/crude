@@ -79,3 +79,5 @@ NOTICE text eol=lf
 assets/fonts/LICENSE-Vazir-Code -text whitespace=-blank-at-eol
 
 third_party/libghostty-vt/GHOSTTY_PIN text eol=lf
+# Context lines in this upstream Git patch contain their required leading space.
+third_party/libghostty-vt/GHOSTTY_PIN.resize.patch -text whitespace=-blank-at-eol
