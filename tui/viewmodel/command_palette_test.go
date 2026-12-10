@@ -405,6 +405,8 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"app.quit",
 		"app.toggleTheme",
 		"board.browse",
+		"capabilities.pick",
+		"capabilities.pick.mcp",
 		"composer.toggle",
 		"diagnostics.report",
 		"editor.privateRecovery",
@@ -443,7 +445,9 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"search.file.open",
 		"search.project.open",
 		"search.project.replace",
+		"settings.mcp",
 		"settings.open",
+		"settings.skills",
 		"settings.workspace",
 		"status.overview",
 		"terminal.menu",
@@ -469,6 +473,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 	}
 	for _, id := range []string{
 		"file.save", "edit.undo", "edit.moveLineUp", "lsp.hover", "tabs.next", "view.focus.sidebar",
+		"view.activity.skills", "view.activity.mcp",
 		"pane.split-right", "pane.move-left", "workspace.panel.tab", "help.show", "safety.yolo.toggle", "system.undo",
 	} {
 		if _, ok := byID[id]; ok {
