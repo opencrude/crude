@@ -24,6 +24,9 @@ import (
 // TestMain lets this test binary act as the crude executable: spawnCore and
 // the helpers below re-execute it with core flags.
 func TestMain(m *testing.M) {
+	if runtime.GOOS == "windows" && len(os.Args) == 2 && os.Args[1] == detachedForegroundFixture {
+		os.Exit(runDetachedForegroundFixture())
+	}
 	if code, ok := runRestartFixture(); ok {
 		os.Exit(code)
 	}
@@ -31,6 +34,25 @@ func TestMain(m *testing.M) {
 		os.Exit(Main())
 	}
 	os.Exit(testhome.Run(m))
+}
+
+const detachedForegroundFixture = "--test-detached-pty-foreground"
+
+func runDetachedForegroundFixture() int {
+	// Do not install a Ctrl+C handler. The test expects the native default
+	// console handler to terminate this process with STATUS_CONTROL_C_EXIT.
+	if err := os.WriteFile("readiness.txt", []byte("started"), 0600); err != nil {
+		return 2
+	}
+	if _, err := os.Stdout.WriteString("DETACHED_CONTROL_READY\r\n"); err != nil {
+		return 3
+	}
+	if err := os.WriteFile("readiness.txt", []byte("wrote output"), 0600); err != nil {
+		return 4
+	}
+	time.Sleep(30 * time.Second)
+	_, _ = os.Stdout.WriteString("MUST_NOT_COMPLETE\r\n")
+	return 0
 }
 
 // coreTestHome isolates every core path (socket, config, sessions, logs). Unix
