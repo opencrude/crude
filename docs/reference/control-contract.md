@@ -516,7 +516,10 @@ It does not read hidden context or attribute a steering message to a model.
 `history.transcript` reads the calling agent's exact messages, tool calls and
 tool results, including those a context checkpoint replaced. `query` matches
 text in any case, newest first; each record shows the text around its first
-match. Follow `source.next_scan` for older matches, and send `message_id` with
+match. The search reads one bounded batch at a time. Echo `next` as `page` to
+finish the batch. Then follow `source.next_scan` as arguments, even if the
+batch had no matches. The cursor seeks directly to the older unsearched range.
+Send `message_id` with
 `next_text_offset` as `text_offset` for the rest of one message. An agent reads
 only its own transcript: another agent's `agent_id` is denied, because a
 transcript holds provider context, not public work (use `agent_inspect`).
