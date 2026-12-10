@@ -205,6 +205,9 @@ Controls from a retired reader or another floating host never acquire a new one.
 `panel.show` is navigation only. Showing an empty terminal panel does not launch
 a PTY; creation requires `terminal.open`/`terminal.create` and its Execute
 authorization. Performance navigation reuses the existing dashboard lifecycle.
+Board navigation mounts the panel even while its first page is loading. The
+receipt confirms navigation, not a loaded snapshot. Explicit Board actions
+still report the result of their own work.
 
 Effects are read/write/delete/execute/communication/authority, never implicit
 read. Manual/Auto Review/YOLO authorize eligible exact operations within explicit
