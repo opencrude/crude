@@ -35,7 +35,7 @@ func (t *TextArea) SetLinks(on bool) {
 	t.links.lines, t.links.press = nil, nil
 }
 
-func (t *TextArea) linksShown() bool { return t.links.on && t.readOnly }
+func (t *TextArea) linksShown() bool { return t.links.on && !t.TextEditable() }
 
 // hoveredLink is the link under the pointer while the text is hovered.
 func (t *TextArea) hoveredLink() *cell.Link {

@@ -708,30 +708,36 @@ func (s *Screen) ContentWidth() int {
 	return filetree.SidebarContentWidth(s.width)
 }
 
-// PathAtLocalY resolves a screen-local row to the visible file-tree path.
+// NodeAtLocalY resolves a screen-local row in the displayed tree or search.
 // The icon+search header and sticky breadcrumb rows are chrome and never
 // resolve to a file. This is the canonical hit path for adaptive context menus.
-func (s *Screen) PathAtLocalY(localY int) string {
+func (s *Screen) NodeAtLocalY(localY int) *filetree.TreeNode {
 	model := s.displayModel()
 	if model == nil {
-		return ""
+		return nil
 	}
 	row := localY - panelchrome.HeaderRows
 	if row < 0 {
-		return ""
+		return nil
 	}
 	if s.breadcrumb != "" {
 		if row == 0 {
-			return ""
+			return nil
 		}
 		row--
 	}
-	idx := model.ScrollOffset() + row
-	nodes := model.VisibleNodes()
-	if idx < 0 || idx >= len(nodes) || nodes[idx] == nil {
-		return ""
+	return model.VisibleNodeAt(model.ScrollOffset() + row)
+}
+
+// ToggleFolder changes the displayed tree, including while search is active.
+func (s *Screen) ToggleFolder(path string) tea.Cmd {
+	model := s.displayModel()
+	if model == nil {
+		return nil
 	}
-	return nodes[idx].Path
+	cmd := model.ToggleExpand(path)
+	s.syncFromModel()
+	return cmd
 }
 
 // BodyTop is the first row owned by the tree control (before an optional

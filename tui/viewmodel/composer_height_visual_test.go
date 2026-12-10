@@ -15,7 +15,7 @@ import (
 
 // Dedicated scripts/tuishot.sh fixture: F2 short prose, F3 tiny tall list,
 // F4 long typed/restored draft, F5 substantial eight-line paste, F6 attachment,
-// F7 theme, F9 quit. No real provider calls or saved user data.
+// F7 theme, F8 exact-width caret setup, F9 quit. No real provider calls or saved user data.
 func TestComposerSizingVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_COMPOSER_SIZE") != "1" {
 		t.Skip("requires the dedicated terminal capture workflow")
@@ -78,6 +78,15 @@ func (m *composerSizingVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				preset = "light"
 			}
 			m.ApplyThemePreset(preset)
+			return m, nil
+		case tea.KeyF8:
+			textWidth := m.composer.rect.W - 2*m.Theme.Spacing.PadLR
+			if textWidth > 15 {
+				draft := "A long draft " + strings.Repeat("x", textWidth-1)
+				m.composer.input.SetInput(draft)
+				m.composer.input.SetCursorFlat(len(draft))
+				m.setFocusInput()
+			}
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

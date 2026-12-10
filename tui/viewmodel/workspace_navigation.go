@@ -218,8 +218,7 @@ func (m *App) buildWorkspaceSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuS
 		for _, info := range m.workspaces.infos {
 			if item.ID == sidebarItemWorkspacePrefix+info.ProjectDir {
 				entry := launcher.WorkspaceEntry{ID: info.ID, Name: projectstore.DisplayName(info), Path: info.ProjectDir, SessionCount: info.SessionCount}
-				menu = m.workspaceResourceMenu(entry)
-				break
+				return m.workspaceResourceMenu(entry)
 			}
 		}
 	}

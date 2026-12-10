@@ -81,9 +81,9 @@ func TestWordWrapRuneRangesMatchWordWrapBoundaries(t *testing.T) {
 	for _, tc := range cases {
 		runes := []rune(tc.text)
 		segs := WordWrap(tc.text, tc.width)
-		ranges := WordWrapRuneRanges(runes, tc.width, nil)
+		ranges := WordWrapRuneRows(runes, tc.width, nil)
 		if len(ranges) != len(segs) {
-			t.Fatalf("WordWrapRuneRanges(%q,%d) returned %d ranges for %d segments",
+			t.Fatalf("WordWrapRuneRows(%q,%d) returned %d ranges for %d segments",
 				tc.text, tc.width, len(ranges), len(segs))
 		}
 		for i, seg := range segs {
@@ -92,6 +92,9 @@ func TestWordWrapRuneRangesMatchWordWrapBoundaries(t *testing.T) {
 			if start < 0 || ranges[i].End != start+len(segRunes) || ranges[i].End > len(runes) || string(runes[start:start+len(segRunes)]) != seg {
 				t.Fatalf("segment %d of %q at width %d starts at %d, want the runes of %q",
 					i, tc.text, tc.width, start, seg)
+			}
+			if got, want := ranges[i].Cells, VisibleWidth(seg); got != want {
+				t.Fatalf("segment %q: width %d, want %d", seg, got, want)
 			}
 		}
 	}

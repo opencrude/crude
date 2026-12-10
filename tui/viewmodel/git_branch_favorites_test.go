@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"crude/tui/ui"
 	"crude/tui/viewstate"
 
 	"crude/workspace/gitrepo"
@@ -45,11 +46,16 @@ func TestGitBranchFavoritesViewMemoryIsPrivateToExactWorktree(t *testing.T) {
 func TestEditorLineHistoryRefusesDirtyAndChangedSelection(t *testing.T) {
 	app, _ := newInputContractEditorApp(t, "main.go")
 	ed := app.EditorState.Editor
-	if _, ok := contextMenuItem(app.buildEditorContextMenu(tea.Mouse{}), "Show line history"); ok {
+	lineHistory := func() (ui.ContextMenuItem, bool) {
+		menu := app.buildEditorContextMenu(tea.Mouse{})
+		git, _ := contextMenuItem(menu, "Git")
+		return contextMenuItem(git.Submenu, "Show line history")
+	}
+	if _, ok := lineHistory(); ok {
 		t.Fatal("line history appeared without a selection")
 	}
 	ed.SetSelection(0, 0, 0, 7)
-	item, ok := contextMenuItem(app.buildEditorContextMenu(tea.Mouse{}), "Show line history")
+	item, ok := lineHistory()
 	if !ok || item.Disabled || item.Action == nil {
 		t.Fatalf("saved selection line history item = %+v, found %t", item, ok)
 	}
@@ -61,7 +67,7 @@ func TestEditorLineHistoryRefusesDirtyAndChangedSelection(t *testing.T) {
 	}
 	ed.ApplyFormatted("changed\n")
 	ed.SetSelection(0, 0, 0, 4)
-	item, ok = contextMenuItem(app.buildEditorContextMenu(tea.Mouse{}), "Show line history")
+	item, ok = lineHistory()
 	if !ok || !item.Disabled || item.Action != nil || item.Detail != "Save the file first" {
 		t.Fatalf("dirty selection line history item = %+v, found %t", item, ok)
 	}

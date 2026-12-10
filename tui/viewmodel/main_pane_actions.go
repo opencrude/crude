@@ -127,24 +127,28 @@ func (m *App) emptyPaneMenu() *ui.ContextMenuState {
 	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: "New unnamed file", Action: owner.action(m, func() {
 		m.runDetachedAsyncCmd(m.createPaneUntitled(group))
 	})})
-	for _, action := range []struct{ label, id string }{
-		{"New session", "pane.new-session"}, {"Open file", "pane.open-file"},
-		{"Split right", "pane.split-right"}, {"Split down", "pane.split-down"},
-		{"Split left", "pane.split-left"}, {"Split up", "pane.split-up"},
-		{"Split containing layout", "pane.split-layout"},
-		{"Merge all panes", "pane.merge-all"},
-	} {
-		id := action.id
-		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: action.label, Detail: m.menuShortcut(ui.ActionID(id)), Action: owner.action(m, func() {
+	row := func(label, id string) ui.ContextMenuItem {
+		return ui.ContextMenuItem{Label: label, Detail: m.menuShortcut(ui.ActionID(id)), Action: owner.action(m, func() {
 			m.focusMainGroup(group)
 			cmd, _ := m.handleMainPaneCommand(id)
 			m.runDetachedAsyncCmd(cmd)
-		})})
+		})}
+	}
+	for _, action := range []struct{ label, id string }{
+		{"New session", "pane.new-session"}, {"Open file", "pane.open-file"},
+		{"Split right", "pane.split-right"}, {"Split down", "pane.split-down"},
+	} {
+		menu.Sections[0].Items = append(menu.Sections[0].Items, row(action.label, action.id))
 	}
 	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{
 		Label: "Close pane", Detail: m.menuShortcut("file.close"),
 		Action: owner.action(m, func() { m.closeEmptyPane(group) }),
 	})
+	layout := []ui.ContextMenuItem{row("Split left", "pane.split-left"), row("Split up", "pane.split-up"), row("Split containing layout", "pane.split-layout")}
+	if len(m.Win.GroupIDs()) > 1 {
+		layout = append(layout, row("Merge all panes", "pane.merge-all"))
+	}
+	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.MenuGroup("Layout", layout...))
 	return menu
 }
 
@@ -1065,10 +1069,13 @@ func (m *App) menuShortcut(ids ...ui.ActionID) string {
 	return strings.Join(keys, " · ")
 }
 
-// paneMenuSections are the pane rows of a tab menu: Split, Move and Window.
-// Every side is listed in one order (right, down, left, up) and only rows that
-// can act are shown.
+// paneMenuSections keeps common placements direct. Less common split and
+// move destinations use groups instead of taking up the tab's first screen.
 func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
+	target := m.Win.TabByID(tab)
+	if target == nil {
+		return nil
+	}
 	owner := m.paneOwner(tab, m.Win.GroupOf(tab))
 	group := m.Win.GroupOf(tab)
 	if m.Win.IsFloating(group) {
@@ -1124,18 +1131,23 @@ func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
 	if panes {
 		move = append(move, row("Move to next pane", "pane.move-next"), row("Move to previous pane", "pane.move-previous"))
 	}
-	move = append(move, row("Move beside a pane", "pane.arrange"))
-	windowItems := []ui.ContextMenuItem{{Label: "Open in window", Detail: m.menuShortcut("tab.window"), Action: owner.action(m, func() {
-		m.openTabInWindow(tab)
-	})}}
+	items := append([]ui.ContextMenuItem{}, split[:2]...)
+	items = append(items, row("Move beside a pane", "pane.arrange"))
+	if _, terminal := terminalIDFromPanel(target.Resource.ID); !terminal || target.Resource.Kind != window.ResourcePanel {
+		items = append(items, ui.ContextMenuItem{Label: "Open in window", Detail: m.menuShortcut("tab.window"), Action: owner.action(m, func() {
+			if target.Resource.Kind == window.ResourcePanel {
+				m.openPanelAsWindow(target.Resource.ID)
+			} else {
+				m.openTabInWindow(tab)
+			}
+		})})
+	}
+	layout := split[2:]
 	if panes {
-		windowItems = append(windowItems, row("Merge all panes", "pane.merge-all"))
+		layout = append(layout, row("Merge all panes", "pane.merge-all"))
 	}
-	return []ui.ContextMenuSection{
-		{SectionLabel: "Split", Items: split},
-		{SectionLabel: "Move", Items: move},
-		{SectionLabel: "Window", Items: windowItems},
-	}
+	items = append(items, ui.MenuGroup("Layout", layout...), ui.MenuGroup("Move to pane", move...))
+	return []ui.ContextMenuSection{{SectionLabel: "Pane", Items: items}}
 }
 
 func (m *App) paneScopeLabel(n *window.PaneNode, owner window.GroupID) string {

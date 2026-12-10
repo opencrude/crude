@@ -122,6 +122,10 @@ captures; an embedded expression may mask its string ancestor with plain ink.
 Text predicates run through the binding. Local-scope predicates are not
 assumed true: those patterns are omitted until a locals owner exists.
 
+The editor's [language picker](editor.md#file-language) includes bundled
+lexical highlighters independently of this native grammar registry. A
+lexical choice does not fall back to the file name's native grammar.
+
 This is not scope/type analysis, semantic tokens, cross-language injections,
 automatic provider acquisition or general language coverage. Unsupported
 languages return an explicit unavailable result; the product retains existing

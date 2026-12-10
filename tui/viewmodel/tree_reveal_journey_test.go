@@ -109,7 +109,7 @@ func requireTreeRowHighlight(t *testing.T, app *App, path string) {
 		t.Fatal("file tree is not mounted")
 	}
 	for y := 0; y < rect.H; y++ {
-		if app.tree.screen.PathAtLocalY(y) != path {
+		if node := app.tree.screen.NodeAtLocalY(y); node == nil || node.Path != path {
 			continue
 		}
 		for x := rect.X; x < rect.X+rect.W; x++ {

@@ -17,16 +17,16 @@ import (
 	"crude/tui/wm"
 )
 
-// pathUnderMouse resolves a file tree path from a screen Y.
-func (m *App) pathUnderMouse(mouse tea.Mouse) string {
+// treeNodeUnderMouse resolves the exact displayed entry, including search results.
+func (m *App) treeNodeUnderMouse(mouse tea.Mouse) *filetree.TreeNode {
 	if m.Tree == nil || m.Tree.Model == nil || m.tree.screen == nil || m.rootHost == nil {
-		return ""
+		return nil
 	}
 	rect, ok := m.rootHost.ScreenRect(m.tree.screen.ID())
 	if !ok || !rect.Contains(mouse.X, mouse.Y) {
-		return ""
+		return nil
 	}
-	return m.tree.screen.PathAtLocalY(mouse.Y - rect.Y)
+	return m.tree.screen.NodeAtLocalY(mouse.Y - rect.Y)
 }
 
 // openFileFromTree opens a file in the editor when triggered from

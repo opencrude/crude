@@ -406,15 +406,17 @@ func (m *App) problemsMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 		return nil
 	}
 	screen := m.problems.screen
-	selected := screen.SelectAt(mouse.X-rect.X, mouse.Y-rect.Y)
-	problem, onProblem := screen.Selected()
-	canOpen := selected && onProblem && problem.Note == ""
+	problem, copyText, onProblem := screen.ContextRow(mouse.X-rect.X, mouse.Y-rect.Y)
+	canOpen := onProblem && problem.Note == ""
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return &ui.ContextMenuState{Title: "Problems", Sections: []ui.ContextMenuSection{
 		{Items: []ui.ContextMenuItem{
 			{Label: "Go to problem", Detail: "Enter", Disabled: !canOpen, Action: func() {
-				m.runDetachedAsyncCmd(screen.OpenSelected())
+				if m.ws == owner && generation == m.workspaces.switchGen.Load() {
+					m.openProblem(problems.OpenMsg{Problem: problem})
+				}
 			}},
-			{Label: "Copy", Detail: "Ctrl+C", Disabled: !selected, Action: func() { m.copyToClipboard(screen.SelectionText()) }},
+			{Label: "Copy", Detail: "Ctrl+C", Disabled: copyText == "", Action: func() { m.copyToClipboard(copyText) }},
 			{Label: "Copy all", Disabled: screen.AllText() == "", Action: func() { m.copyToClipboard(screen.AllText()) }},
 		}},
 		m.problemsStatusMenu(screen.Model()),

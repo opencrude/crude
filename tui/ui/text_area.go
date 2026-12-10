@@ -67,12 +67,13 @@ type TextArea struct {
 	prompt      string
 	submitID    string
 	multiLine   bool
-	readOnly    bool
 	bg          cell.Color
 	bgSet       bool
 	// textWidth is the wrap width for visual line calculation; set during
 	// Layout based on the allocated width.
 	textWidth int
+	// widthProfile identifies the cell widths used for the last layout.
+	widthProfile uint64
 	// scroll tracks the first visible visual row when content overflows.
 	scroll ScrollModel
 	// viewH is the allocated body height, used for scroll clamping.
@@ -205,17 +206,24 @@ func (t *TextArea) SetMultiLine(v bool) { t.multiLine = v }
 
 // SetReadOnly freezes mutations, not reading interactions or selection.
 func (t *TextArea) SetReadOnly(v bool) {
-	if t.readOnly != v {
+	if t.edit.readOnly != v {
 		t.StopSelecting()
+		t.edit.readOnly = v
+		if v {
+			t.clampScroll()
+		} else {
+			t.EnsureCursorVisible()
+		}
 	}
-	t.readOnly = v
 }
 func (t *TextArea) PasteText(text string) {
 	t.StopSelecting()
 	t.edit.InsertString(text)
 	t.EnsureCursorVisible()
 }
-func (t *TextArea) PasteActive() bool { return !t.readOnly }
+
+// PasteActive reports whether this text area accepts paste.
+func (t *TextArea) PasteActive() bool { return !t.edit.readOnly }
 func (t *TextArea) NeedsFrame() bool  { return true }
 
 // Value returns the full text content.
@@ -380,7 +388,7 @@ func (t *TextArea) StopSelecting() { t.pointer = textSelectionGesture{} }
 func (t *TextArea) TextValue() string { return t.edit.Value() }
 
 // TextEditable reports whether edits are allowed (TextClipboardTarget).
-func (t *TextArea) TextEditable() bool { return !t.readOnly }
+func (t *TextArea) TextEditable() bool { return !t.edit.readOnly }
 
 // TextSecret is always false: TextArea has no masked mode
 // (TextClipboardTarget).
@@ -389,7 +397,7 @@ func (t *TextArea) TextSecret() bool { return false }
 // ReplaceTextValue replaces the entire value and parks the cursor at the end
 // (TextClipboardTarget). Read-only areas ignore the call.
 func (t *TextArea) ReplaceTextValue(v string) {
-	if t.readOnly {
+	if t.edit.readOnly {
 		return
 	}
 	t.SetValue(v)
@@ -496,8 +504,13 @@ func (t *TextArea) Measure(_ LayoutContext, cs Constraints) Size {
 // not the prompt glyph. This matches the legacy components.TextInput
 // which deducted padLR*2 + 2 from the available width.
 func (t *TextArea) Layout(_ LayoutContext, r Rect) {
+	// Composites can publish the new text width before mounting the new
+	// viewport. Compare with the last mounted bounds, not that pending width.
 	previousWidth := max(1, t.Bounds().W-t.promptPrefixWidth())
 	previousHeight := t.viewH
+	profile := rendering.WidthProfileGeneration()
+	reflow := t.widthProfile != profile
+	t.widthProfile = profile
 	t.SetBounds(r)
 	prefW := t.promptPrefixWidth()
 	tw := max(r.W-prefW, 1)
@@ -508,7 +521,7 @@ func (t *TextArea) Layout(_ LayoutContext, r Rect) {
 	// Initial layout, width reflow or a smaller viewport can hide the caret.
 	// More vertical space cannot: preserve wheel browsing while a frame reveals
 	// its body instead of snapping back to an untouched caret on every step.
-	if previousHeight == 0 || tw != previousWidth || r.H < previousHeight {
+	if previousHeight == 0 || reflow || tw != previousWidth || r.H < previousHeight {
 		t.EnsureCursorVisible()
 	}
 }
@@ -603,7 +616,7 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 	t.hovered = ctx.Hovered
 	w := t.edit.wrapped(textW)
 	first := t.ScrollOffset()
-	cursorRow := w.lines[t.edit.curLine].first + w.lines[t.edit.curLine].rowAtCursor(t.edit.curCol)
+	cursorRow := w.lines[t.edit.curLine].first + w.lines[t.edit.curLine].rowAtCursor(t.edit.curCol, textW)
 	cursorPos := w.lines[t.edit.curLine].flat + t.edit.curCol
 	for li := w.lineAtRow(first); li < len(w.lines); li++ {
 		line := w.lines[li]
@@ -675,6 +688,11 @@ func (t *TextArea) paintSegment(buf *surface.CellBuffer, x, y, width int, line [
 		if clusterLen == 0 {
 			break
 		}
+		if col+clusterW > width {
+			// A one-cell viewport cannot paint half of a wide grapheme.
+			// Keep its source intact and show the clipped position.
+			cluster, clusterW = "…", 1
+		}
 		inSel := selStart >= 0 && selStart != selEnd &&
 			flatPos < selEnd && flatPos+clusterLen > selStart
 		cellFG, cellBG := fg, bg
@@ -724,11 +742,17 @@ func (t *TextArea) paintSegment(buf *surface.CellBuffer, x, y, width int, line [
 		PaintBlockCursor(buf, x, y, cursorFG, bg)
 	}
 	// End-of-line block cursor (after the last char on the cursor segment)
-	if cursorVisible && focused && isCursorSeg && cursorPos == flatOffset+end {
+	if cursorVisible && focused && isCursorSeg && cursorPos >= flatOffset+end {
+		if col >= width && t.edit.readOnly {
+			// A reader does not add insertion rows. At its full edge,
+			// mark the last whole painted grapheme for keyboard navigation.
+			col = width - 1
+			for col > 0 && buf.Get(x+col, y).Width == 0 {
+				col--
+			}
+		}
 		if col < width {
 			PaintBlockCursor(buf, x+col, y, cursorFG, bg)
-		} else if ar, ok := t.edit.atomicRangeAround(cursorPos - 1); ok && ar.End == cursorPos {
-			PaintBlockCursor(buf, x+width-1, y, cursorFG, bg)
 		}
 	}
 }
@@ -799,7 +823,7 @@ func (t *TextArea) Handle(ctx EventContext, evt Event) EventResult {
 		if paste, ok := evt.Custom.(tea.PasteMsg); ok {
 			t.StopSelecting()
 			t.lastClickTime = time.Time{}
-			if t.readOnly {
+			if t.edit.readOnly {
 				return EventResult{Handled: true}
 			}
 			t.edit.InsertString(PastedLineBreaks(paste.Content))
@@ -949,11 +973,11 @@ func (t *TextArea) handleKey(ctx EventContext, m tea.KeyPressMsg) EventResult {
 	if m.Code == tea.KeyEsc {
 		return EventResult{}
 	}
-	if t.readOnly && !t.readOnlyKeyAllowed(m) {
+	if t.edit.readOnly && !t.readOnlyKeyAllowed(m) {
 		return EventResult{Handled: true}
 	}
 	if IsPasteChord(m) {
-		if t.readOnly {
+		if t.edit.readOnly {
 			return EventResult{Handled: true}
 		}
 		return EventResult{Handled: true, Action: &Action{ID: ActionTextPaste, Payload: ClipboardPasteTarget(t)}}
@@ -1063,7 +1087,7 @@ func (t *TextArea) Update(msg tea.Msg, disabled bool) tea.Cmd {
 		if res, handled := t.HandleClipboardKey(key); handled {
 			return res.Cmd
 		}
-		if t.readOnly && !t.readOnlyKeyAllowed(key) {
+		if t.edit.readOnly && !t.readOnlyKeyAllowed(key) {
 			return nil
 		}
 		if key.Code == tea.KeyEnter && !t.multiLine && !IsNewlineChord(key) {
@@ -1077,7 +1101,7 @@ func (t *TextArea) Update(msg tea.Msg, disabled bool) tea.Cmd {
 	if paste, ok := msg.(tea.PasteMsg); ok {
 		t.StopSelecting()
 		t.lastClickTime = time.Time{}
-		if t.readOnly {
+		if t.edit.readOnly {
 			return nil
 		}
 		t.edit.InsertString(PastedLineBreaks(paste.Content))
@@ -1110,6 +1134,7 @@ type textAreaEngine struct {
 	lastInputTime   time.Time
 	frame           int
 	textWidth       int
+	readOnly        bool
 	atomicRanges    []AtomicRange
 	undo            []textAreaSnapshot
 	redo            []textAreaSnapshot
@@ -1985,7 +2010,7 @@ func (e *textAreaEngine) cursorVisualInfo() (visualLine, visualCol int) {
 	}
 	w := e.wrapped(e.textWidth)
 	line := w.lines[e.curLine]
-	idx := line.rowAtCursor(e.curCol)
+	idx := line.rowAtCursor(e.curCol, e.textWidth)
 	ln, col, _, _ := e.cursorRow()
 	return line.first + idx, ln.Visual(col)
 }
@@ -2052,6 +2077,9 @@ func (e *textAreaEngine) visualToFlat(textW, x, y int) int {
 		return line.flat + row.Start
 	}
 	col := e.rowLine(li, row.Start, row.End-row.Start).Logical(x)
+	if y-line.first == len(line.rows)-1 && col >= row.Cells {
+		return line.flat + len(e.buf[li])
+	}
 	pos := line.flat + row.Start + rendering.ColToRuneIdx(e.buf[li][row.Start:row.End], col)
 	return e.atomicBoundary(pos, false)
 }
@@ -2101,12 +2129,8 @@ func (e *textAreaEngine) cursorRow() (ln *bidi.Line, col, start, n int) {
 	}
 	w := e.wrapped(e.textWidth)
 	line := w.lines[e.curLine]
-	seg := line.rows[line.rowAtCursor(e.curCol)]
-	if _, ok := w.clipped[line.flat+seg.Start]; ok && e.curCol >= seg.End {
-		col = e.textWidth - 1
-	} else {
-		col = rendering.RuneIdxToCol(e.buf[e.curLine][seg.Start:seg.End], e.curCol-seg.Start)
-	}
+	seg := line.rows[line.rowAtCursor(e.curCol, e.textWidth)]
+	col = rendering.RuneIdxToCol(e.buf[e.curLine][seg.Start:seg.End], e.curCol-seg.Start)
 	return e.rowLine(e.curLine, seg.Start, seg.End-seg.Start), col, seg.Start, seg.End - seg.Start
 }
 

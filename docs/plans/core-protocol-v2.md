@@ -27,6 +27,20 @@ secrets, one authority per state. Pre-alpha policy applies: v2 replaces v1
 wholesale; no adapters, dual stacks, legacy readers or compatibility branches
 remain in Crude's own machinery.
 
+## Remote transport replacement
+
+The next remote design must replace raw SSH stdio and direct QUIC as product
+connection paths. This supersedes the older target below of making those
+carriers the default. The older evidence and the current transport contract
+remain valid until a replacement ships. No replacement transport is selected.
+
+Design pairing, reconnect and device revocation as part of the replacement.
+Verify distinct-host setup and reconnect under packet loss, with a retained
+session, a dirty document, an active terminal, and bulk transfer. Verify that
+the replacement neither loses nor replays accepted input. Do not remove the
+current paths until these checks pass and there is a migration for saved
+connections. Keep local socket and named-pipe attachment independent.
+
 ## Wire fingerprint parity
 
 The required regeneration exposed a cross-platform blocker: the schema hash
