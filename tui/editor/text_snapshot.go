@@ -20,6 +20,32 @@ func (pt *PieceTable) snapshotText() textSnapshot {
 	return s
 }
 
+// sourcePrefix reads only the needed piece spans, without building the text
+// cache or walking the rest of the document.
+func (pt *PieceTable) sourcePrefix(limit int) []byte {
+	cursor := (textSnapshot{original: pt.original, add: pt.add, pieces: pt.pieces}).cursor(false)
+	first := cursor.span()
+	if len(first) >= limit {
+		return first[:limit]
+	}
+	cursor.offset = len(first)
+	if next := cursor.span(); len(next) == 0 {
+		return first
+	}
+	prefix := make([]byte, 0, limit)
+	prefix = append(prefix, first...)
+	for len(prefix) < limit {
+		span := cursor.span()
+		if len(span) == 0 {
+			break
+		}
+		n := min(len(span), limit-len(prefix))
+		prefix = append(prefix, span[:n]...)
+		cursor.offset += n
+	}
+	return prefix
+}
+
 func snapshotBytes(data []byte) textSnapshot {
 	return textSnapshot{original: data, pieces: []piece{{buffer: originalBuffer, length: len(data)}}, size: len(data)}
 }

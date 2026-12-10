@@ -76,7 +76,6 @@ func (msg SyntaxReadyMsg) Failure() string {
 }
 
 func (e *Editor) initChroma() {
-	e.languageLabel = e.currentLanguageLabel()
 	e.editingLanguage()
 	e.refreshSyntaxPalette()
 	// Chroma's coalescer repeatedly concatenates strings. Retain the original
@@ -235,7 +234,12 @@ func mapSyntaxLine(tabW int, line syntaxLine, edit bufferLineChange) syntaxLine 
 }
 
 func (e *Editor) startSyntax() {
-	if !e.open || e.syntaxStopped || e.syntaxPlain || e.chromaLexer == nil || e.chromaStyle == nil || e.syntaxJob != nil || e.syntaxFailed {
+	if !e.open || e.syntaxStopped || e.chromaLexer == nil || e.chromaStyle == nil || e.syntaxJob != nil || e.syntaxFailed {
+		return
+	}
+	language, native := e.nativeLanguage()
+	e.syntaxPlain = !native && e.chromaLexer == lexers.Fallback
+	if e.syntaxPlain {
 		return
 	}
 	// Canonical native syntax comes only from the core. Shell workers handle
@@ -251,7 +255,6 @@ func (e *Editor) startSyntax() {
 	}
 	snapshot := e.buf.snapshotText()
 	lexer := e.chromaLexer
-	language, native := e.nativeLanguage()
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &syntaxJob{done: make(chan struct{}), cancel: cancel, buffer: e.buf, revision: e.buf.Revision(), generation: e.syntaxGeneration}
 	e.syntaxJob = job

@@ -99,6 +99,14 @@ development tool and never runs in the product. Its inputs are pinned in
   extension keeps it. An uppercase Helix file type becomes the pattern `*.X`;
   the bare name `X` is kept only when Linguist knows such a file name.
 
+The authored overlay can add a language absent from upstream. An optional
+`match_source` pattern requires evidence in the first 4 KiB before the language
+can claim a matching filename or extension. A match takes precedence over
+name-only detection. Without a match, the existing name-only candidate wins.
+Use this for collisions such as Objective-C and MATLAB `.m` files, not as a
+second list of language extensions. The syntax owner uses the same decision
+for canonical text and local drafts.
+
 File previews are presentation metadata. `insight/catalog/file_previews.json`
 selects a preview for a specific file format that shares its syntax with
 other file types. `PreviewForPath` applies that mapping first, then the

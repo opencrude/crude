@@ -236,6 +236,15 @@ Parameters may be passed directly or supplied through environment variables:
 
 Crude stderr is retained at `%TEMP%\crude-tuishot\crude.log`.
 
+## Native editor syntax
+
+Build `go test -c ./tui/viewmodel` into a temporary executable and select it
+with `-CrudeBin`. Pass `-CrudeArgs '-test.run=^TestEditorSyntaxVisualAcceptance$ -test.v'`.
+Set `CRUDE_VISUAL_SYNTAX=rust` for a Rust file or `objc` for an Objective-C
+`.m` file. Check the detected language and source colors, then type and undo
+an edit in the mounted editor. Capture desktop and narrow windows separately.
+Finish with `quit:F9`. The fixture does not start a language server.
+
 ## Live reply acceptance
 
 Build `go test -c ./tui/viewmodel` into a temporary executable and select it

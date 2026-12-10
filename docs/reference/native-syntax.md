@@ -1,6 +1,6 @@
 # Native Syntax Analysis
 
-> Status: Current initial syntax integration. Selected native grammars are
+> Status: Current syntax integration. Bundled native grammars are
 > scheduled from canonical documents and pushed to connected editors.
 > General assembly, complete semantic ownership and full workflow/device acceptance
 > remain open; Chroma still covers other lexical consumers.
@@ -97,37 +97,55 @@ parse may supply current draft structure; mapped old ink cannot. Paint looks up
 the adjacent delimiter by binary search and projects two cells through normal
 source geometry, not a document scan per frame.
 
-## Selected grammar data
+## Bundled grammars
 
-Only explicit grammar/scanner modules are linked:
+The [2026 Stack Overflow Developer Survey](https://survey.stackoverflow.co/2026/technology/data/languages)
+All Respondents table sets the usage floor: every entry at or above 20%.
+HTML and CSS have separate grammars; Bash covers the Bash/Shell baseline, not
+every shell. The rest of the bundle covers platform development and common
+open-source, build and configuration files:
 
-| ID | Source |
+| Coverage | Grammars |
 |---|---|
-| Go | tree-sitter-go v0.25.0 |
-| Python | tree-sitter-python v0.25.0 |
-| JavaScript/JSX | tree-sitter-javascript v0.25.0 |
-| TypeScript/TSX | tree-sitter-typescript commit 75b3874edb2dc714fb1fd77a32013d0f8699989f |
+| Survey floor | Bash, C, C++, C#, CSS, HTML, Java, JavaScript/JSX, PowerShell, Python, SQL, TypeScript/TSX |
+| Apple and mobile | Objective-C, Swift, Kotlin, Dart |
+| Systems, scripting and data | Go, Lua, PHP, R, Ruby, Rust, Zig |
+| Build and configuration | CMake, Dockerfile, HCL, JSON/JSON with Comments, Make, Nix, TOML, XML, YAML |
 
-Highlight query data in `insight/syntax/queries/` derives from those MIT sources.
-The grammars follow upstream like the other pins (see [keep the pins
-current](code-intelligence-catalog.md#keep-the-pins-current)):
-`TestGrammarsAreCurrent` fails when a grammar module has a release more than
-14 days newer than the one in `go.mod`. Then update the module, compare the
-upstream `queries/highlights.scm` with the query here and the grammar identity
-in `registry.go`.
-TypeScript/TSX compose the JavaScript and TypeScript queries. The Go generic
-identifier pattern precedes specific function patterns so later-pattern
-precedence does not erase function roles. Nested captures override enclosing
-captures; an embedded expression may mask its string ancestor with plain ink.
-Text predicates run through the binding. Local-scope predicates are not
-assumed true: those patterns are omitted until a locals owner exists.
+This is 33 parser identities, including the separate TSX parser. The catalog
+maps common file names and aliases to these identities. Objective-C requires
+source evidence such as `#import` or `@interface` before it takes over a `.m`
+or `.h` file. Otherwise those names still select MATLAB or C. Users can choose
+Objective-C explicitly if the first 4 KiB do not identify the language. This
+does not add an Objective-C++ grammar or SQL dialect-specific guarantees.
+
+`go.mod` and `insight/syntax/registry.go` pin each grammar/scanner. The registry
+is also the source of version identity and query composition. The query
+provenance and licenses are in `insight/syntax/queries/NOTICE`; the HCL and
+Kotlin queries are Crude's own. The Swift and Nix modules use pinned local
+copies with Go binding fixes, not locally forked grammars. Dart uses the
+Nielsenko grammar's official Go binding.
+
+`TestGrammarIdentityMatchesModule` keeps the registry and `go.mod` aligned.
+`TestGrammarsAreCurrent` compares the pin with the newest release or Go-ready
+upstream ref named in the registry. A pin more than 14 days behind the latest
+release fails the check. Compare the upstream highlight queries and re-run the
+native corpus when updating a pin. See [keep the pins
+current](code-intelligence-catalog.md#keep-the-pins-current).
+
+TypeScript/TSX compose the JavaScript and TypeScript queries. C++ and
+Objective-C compose the C query with their own. Later patterns win for an
+identical span; nested captures override the enclosing capture, so an
+embedded expression can mask a string. The binding evaluates text predicates.
+Patterns with local-scope or editor-specific predicates do not apply unless
+the binding evaluates those predicates.
 
 The editor's [language picker](editor.md#file-language) includes bundled
 lexical highlighters independently of this native grammar registry. A
 lexical choice does not fall back to the file name's native grammar.
 
 This is not scope/type analysis, semantic tokens, cross-language injections,
-automatic provider acquisition or general language coverage. Unsupported
+automatic provider acquisition or universal language coverage. Unsupported
 languages return an explicit unavailable result; the product retains existing
 lexical support. Bundled grammar selection is separately reviewed native code,
 not model-authored semantic behavior or executable data downloaded implicitly.
@@ -163,18 +181,68 @@ Do not remove the module replacement or substitute a runtime/grammar ABI
 without the corpus, native-owner and platform gates. Go's race detector alone
 does not prove C memory safety. The binding is not a scanner security sandbox.
 
+### Bundle size
+
+On Windows amd64, the same stripped syntax-only probe grew from 7.62 MiB
+to 55.68 MiB when linked against the 33-parser bundle instead of the
+original five parsers. The difference is 48.06 MiB, of which 46.04 MiB is
+read-only executable data. This measures the linked bundle, not the
+compressed download or the memory used for an open document. A session
+creates only the parser and query for the selected language.
+
+The table measures native allocation requests through Tree-sitter's allocator
+on Windows amd64. Each row opens one session in a fresh process, parses a
+valid source sample of about 96 KiB, and closes it. Samples repeat valid
+constructs from the corpus; they do not model all projects. This excludes Go
+allocations, mapped parser tables and allocations that bypass the runtime
+allocator. The tracked balance returned to zero after each close.
+
+| Grammar | Session setup (KiB) | Retained after parse (MiB) | Peak (MiB) |
+|---|---:|---:|---:|
+| Bash | 7.5 | 3.76 | 3.76 |
+| C | 16.0 | 4.33 | 4.33 |
+| C# | 19.8 | 3.87 | 5.12 |
+| C++ | 16.3 | 4.35 | 4.44 |
+| CMake | 27.9 | 5.71 | 5.72 |
+| CSS | 10.2 | 2.18 | 2.18 |
+| Dart | 27.1 | 5.37 | 5.37 |
+| Dockerfile | 7.0 | 2.99 | 2.99 |
+| HCL | 7.4 | 7.34 | 7.34 |
+| HTML | 4.5 | 1.80 | 1.80 |
+| Java | 11.9 | 2.65 | 2.66 |
+| JSON | 4.5 | 2.68 | 2.68 |
+| Kotlin | 10.9 | 3.62 | 5.77 |
+| Lua | 14.5 | 2.68 | 2.68 |
+| Make | 15.0 | 3.05 | 3.05 |
+| Nix | 16.7 | 5.00 | 5.00 |
+| Objective-C | 24.6 | 1.80 | 3.58 |
+| PHP | 19.9 | 3.81 | 3.81 |
+| PowerShell | 16.4 | 3.56 | 3.56 |
+| R | 11.9 | 5.28 | 5.28 |
+| Ruby | 13.9 | 7.23 | 7.23 |
+| Rust | 18.3 | 3.32 | 3.32 |
+| SQL | 32.0 | 4.14 | 16.43 |
+| Swift | 24.4 | 5.32 | 6.44 |
+| TOML | 5.8 | 3.93 | 3.94 |
+| XML | 13.6 | 3.39 | 3.40 |
+| YAML | 7.5 | 7.07 | 7.30 |
+| Zig | 21.4 | 3.32 | 3.33 |
+
 ## Verification and release
 
 `make test-syntax` runs the library corpus and the separate replacement-module
-suite, which ordinary root `go test ./...` does not include. CI includes both
-Linux and native Windows binding checks; configuration is not a claim that a
-hosted or native Windows run has passed.
+suite, which ordinary root `go test ./...` does not include. The expanded
+corpus, binding tests and focused editor and shared-document tests passed on
+Windows amd64 and Ubuntu WSL amd64. This is not native macOS acceptance.
 
 The corpus checks independently expected colours and TypeScript arrow AST,
 long offscreen context changes and undo, CRLF/Unicode, random malformed edits
 against fresh parsing, cancellation/revision/input ownership, real Go/JavaScript
-sources and fuzz seeds. Allocation benchmarks are gated separately from typing
-and native RSS. See [performance baselines](performance-baselines.md).
+sources and fuzz seeds. `TestExpandedNativeSyntaxCorpus` checks exact roles,
+source partition and structure for each added grammar, then compares a
+cancelled and retried edit with a fresh parse and checks source restoration.
+Allocation benchmarks are gated separately from typing and native RSS.
+See [performance baselines](performance-baselines.md).
 
 Release archives must include the embedded query notice from
 `insight/syntax/queries/NOTICE` as well as the dependency licenses. Those query assets
@@ -183,8 +251,10 @@ original-module ignore rule. Archive tests verify exact notice bytes and reject
 missing notices on both package formats.
 
 Focused three-client wire/App journeys cover shared results, slow analysis ACK,
-pending edits, author-specific undo/save and lifecycle fencing. Linux native
-captures at 160x40 and 80x24 exercise tree-open, actual typing and undo for
+pending edits, author-specific undo/save and lifecycle fencing. The rendered
+edit-and-save journey includes Rust. Windows Terminal captures at 160×40 and
+80×24 check Rust and Objective-C colors, automatic language labels and live
+edits. Linux captures at 160×40 and 80×24 exercise tree-open, typing and undo for
 Go/Python with Syntax shared visible. The first capture targeted the tree filter
 instead of an editor and is not accepted as editor evidence. All capture windows
 and owned private cores were closed. These are not VM, remote or human calibration

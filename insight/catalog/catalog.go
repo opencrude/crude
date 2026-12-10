@@ -151,6 +151,7 @@ type Catalog struct {
 
 	byExtension   map[string][]string // extension -> language IDs, sorted
 	byInterpreter map[string][]string // shebang interpreter -> language IDs, sorted
+	sourceMatches map[string]*regexp.Regexp
 	exactNames    map[string][]string // exact file name -> language IDs
 	filenames     []filenameRule      // file name globs
 	maxExtParts   int
@@ -296,6 +297,7 @@ func (c *Catalog) index() {
 	c.byExtension = map[string][]string{}
 	c.byInterpreter = map[string][]string{}
 	c.exactNames = map[string][]string{}
+	c.sourceMatches = map[string]*regexp.Regexp{}
 	c.diskPullPlatforms = make(map[string]*diskPullPlatform)
 	for id, server := range c.servers {
 		if rule := server.DiskPullPlatform; rule != nil {
@@ -305,6 +307,9 @@ func (c *Catalog) index() {
 	c.order = make([]string, 0, len(c.languages))
 	for id, language := range c.languages {
 		c.order = append(c.order, id)
+		if language.MatchSource != "" {
+			c.sourceMatches[id] = regexp.MustCompile(language.MatchSource)
+		}
 		for _, ext := range language.Extensions {
 			c.byExtension[ext] = append(c.byExtension[ext], id)
 			if parts := strings.Count(ext, "."); parts > c.maxExtParts {

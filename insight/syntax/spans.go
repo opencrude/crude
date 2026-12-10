@@ -115,31 +115,31 @@ func captureKind(name string) (syntaxdata.Kind, bool) {
 	}
 	base, _, _ := strings.Cut(name, ".")
 	switch base {
-	case "keyword":
+	case "keyword", "conditional", "repeat", "include", "exception", "preproc", "storageclass":
 		return Keyword, true
 	case "type", "constructor":
 		return Type, true
-	case "function":
+	case "function", "method":
 		if strings.HasSuffix(name, ".builtin") {
 			return Builtin, true
 		}
 		return Function, true
-	case "property":
+	case "property", "field":
 		return Property, true
-	case "variable":
+	case "variable", "parameter":
 		if strings.HasSuffix(name, ".builtin") {
 			return Builtin, true
 		}
 		return Variable, true
-	case "string", "escape":
+	case "string", "escape", "character":
 		return String, true
-	case "number":
+	case "number", "float":
 		return Number, true
 	case "comment":
 		return Comment, true
 	case "operator":
 		return Operator, true
-	case "punctuation":
+	case "punctuation", "delimiter":
 		return Punctuation, true
 	case "constant", "boolean":
 		return Constant, true
@@ -147,7 +147,7 @@ func captureKind(name string) (syntaxdata.Kind, bool) {
 		return Tag, true
 	case "attribute":
 		return Attribute, true
-	case "embedded":
+	case "embedded", "none":
 		return Plain, true
 	default:
 		return Plain, false

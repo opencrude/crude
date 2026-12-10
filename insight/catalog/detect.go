@@ -11,14 +11,15 @@ import (
 // maxShebangBytes bounds the first line that detection reads.
 const maxShebangBytes = 256
 
+// SourcePrefixBytes is the most source language detection examines.
+const SourcePrefixBytes = 4096
+
 // LanguageForPath identifies the catalog language of a file. head is an
 // optional prefix of the file content; nil is valid. The order is: exact file
 // names and file name patterns, then the longest catalog extension, then the
-// interpreter in a "#!" first line. When several languages claim the same
-// file, the result is the first by catalog ID, so the answer is
-// deterministic. Linguist data is used when the catalog is generated, not at
-// run time: its classifier costs about 10 MB of binary size and 20 ms of
-// process start-up.
+// interpreter in a "#!" first line. A candidate with matching source evidence
+// takes precedence over a name-only candidate. Ties use catalog ID order.
+// Linguist data is used to generate the catalog, not at run time.
 func (c *Catalog) LanguageForPath(filePath string, head []byte) (Language, bool) {
 	id, ok := c.languageIDForPath(filePath, head)
 	if !ok {
@@ -28,26 +29,50 @@ func (c *Catalog) LanguageForPath(filePath string, head []byte) (Language, bool)
 }
 
 func (c *Catalog) languageIDForPath(filePath string, head []byte) (string, bool) {
+	if filePath == "" {
+		return "", false
+	}
+	candidates := c.pathCandidates(filePath)
+	if len(candidates) == 0 {
+		if interpreter := shebangInterpreter(head); interpreter != "" {
+			candidates = c.byInterpreter[interpreter]
+			if len(candidates) == 0 {
+				candidates = c.byInterpreter[strings.TrimRight(interpreter, "0123456789.")]
+			}
+		}
+	}
+	head = head[:min(len(head), SourcePrefixBytes)]
+	var fallback string
+	for _, id := range candidates {
+		if pattern := c.sourceMatches[id]; pattern != nil {
+			if len(head) > 0 && pattern.Match(head) {
+				return id, true
+			}
+		} else if fallback == "" {
+			fallback = id
+		}
+	}
+	return fallback, fallback != ""
+}
+
+// NeedsSourcePrefix reports whether source could change the file name's result.
+func (c *Catalog) NeedsSourcePrefix(filePath string) bool {
+	candidates := c.pathCandidates(filePath)
+	return len(candidates) == 0 || slices.ContainsFunc(candidates, func(id string) bool {
+		return c.sourceMatches[id] != nil
+	})
+}
+
+func (c *Catalog) pathCandidates(filePath string) []string {
 	base := filepath.Base(filePath)
 	if base == "" || base == "." || base == string(filepath.Separator) {
-		return "", false
+		return nil
 	}
 	candidates := c.filenameCandidates(base)
 	if len(candidates) == 0 {
 		candidates = c.extensionCandidates(base)
 	}
-	if len(candidates) == 0 {
-		if interpreter := shebangInterpreter(head); interpreter != "" {
-			candidates = slices.Clone(c.byInterpreter[interpreter])
-			if len(candidates) == 0 {
-				candidates = slices.Clone(c.byInterpreter[strings.TrimRight(interpreter, "0123456789.")])
-			}
-		}
-	}
-	if len(candidates) == 0 {
-		return "", false
-	}
-	return candidates[0], true
+	return candidates
 }
 
 func (c *Catalog) filenameCandidates(base string) []string {
@@ -79,7 +104,7 @@ func (c *Catalog) extensionCandidates(base string) []string {
 	}
 	for _, dot := range slices.Backward(dots) {
 		if ids := c.byExtension[lower[dot:]]; len(ids) > 0 {
-			return slices.Clone(ids)
+			return ids
 		}
 	}
 	return nil

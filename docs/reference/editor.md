@@ -737,9 +737,11 @@ The status bar shows the language of the focused document. Select it, use
 **Language** in the tab or editor menu, or run **Change Language** from the
 palette to open the language list. In Files, right-click a file and select
 **Language** to set its choice without opening it. The list includes
-**Automatic** (with the language the file name selects), **Plain text**, and
-every bundled syntax highlighter. Search matches names, aliases, extensions,
-and file names. The current choice is checked and selected.
+**Automatic**, **Plain text**, and every bundled syntax highlighter. Search
+matches names, aliases, extensions, and file names. The current choice is
+checked and selected. Automatic shows the detected language. For an open file,
+it can use source evidence to resolve a shared extension. An unopened file
+shows the name-only result until the editor has the text.
 
 A choice is a syntax ID, stored as an application preference keyed
 by the file (`editor.file_languages`, see [settings](settings.md)). An unnamed
@@ -750,7 +752,7 @@ decides again. The choice selects highlighting and the associated
 Language servers still follow the file name.
 
 A choice with a linked [Tree-sitter grammar](native-syntax.md) uses it. The
-core parses the file when the choice agrees with its path's grammar.
+core parses the file when the choice agrees with its detected grammar.
 Otherwise the editor uses the chosen grammar or the bundled lexical
 highlighter. A choice does not download tools or start a language server.
 

@@ -50,12 +50,15 @@ type SourceRecord struct {
 }
 
 type LanguageRecord struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name,omitempty"`
-	Linguist       []string `json:"linguist,omitempty"`
-	Extensions     []string `json:"extensions,omitempty"`
-	Filenames      []string `json:"filenames,omitempty"`
-	Interpreters   []string `json:"interpreters,omitempty"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name,omitempty"`
+	Linguist     []string `json:"linguist,omitempty"`
+	Extensions   []string `json:"extensions,omitempty"`
+	Filenames    []string `json:"filenames,omitempty"`
+	Interpreters []string `json:"interpreters,omitempty"`
+	// MatchSource requires a match in the bounded source prefix. It lets
+	// languages share an extension without replacing the name-only default.
+	MatchSource    string   `json:"match_source,omitempty"`
 	LSPLanguageID  string   `json:"lsp_language_id,omitempty"`
 	Roots          []string `json:"roots,omitempty"`
 	WorkspaceRoots []string `json:"workspace_roots,omitempty"`
@@ -290,6 +293,11 @@ func validateLanguage(language LanguageRecord) error {
 	}
 	if len(language.Extensions) == 0 && len(language.Filenames) == 0 && len(language.Interpreters) == 0 {
 		return fmt.Errorf("%w: language %s needs extensions, filenames or interpreters", errInvalidInput, language.ID)
+	}
+	if pattern := language.MatchSource; pattern != "" {
+		if _, err := regexp.Compile(pattern); len(pattern) > 256 || err != nil {
+			return fmt.Errorf("%w: language %s source match %q", errInvalidInput, language.ID, pattern)
+		}
 	}
 	for _, token := range language.CommentTokens {
 		if token == "" || len(token) > 16 || strings.ContainsAny(token, "\r\n\x00") {
