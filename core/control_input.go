@@ -96,6 +96,7 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 			return
 		}
 		value := provider.InputFromControl(input.Text, input.ReferenceIDs, provider.ControlInputProvenance{ControlRequestID: original.ID, Caller: original.Caller})
+		value.AttachmentSpans = input.AttachmentSpans
 		value.InternalID = fmt.Sprintf("control-%s-%s", callerOwner.ClientID, original.ID)
 		target := original.Target.Clone()
 		value.ControlTarget = &target

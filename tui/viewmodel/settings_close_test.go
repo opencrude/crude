@@ -120,12 +120,21 @@ func TestSettingsCloseFooterFromCapabilityDetail(t *testing.T) {
 // Locate ASCII labels in the actual painted frame, not guessed hit geometry.
 func windowTextCell(t *testing.T, parent *wm.FloatingWindow, label string) (int, int) {
 	t.Helper()
-	frame := parent.Content.(*ui.WindowFrameWidget)
-	frame.Host().MarkLayout()
-	frame.Host().Layout()
 	w, h := parent.Size()
+	var host *ui.Host
+	switch content := parent.Content.(type) {
+	case *ui.WindowFrameWidget:
+		host = content.Host()
+	case *ui.ComponentWidget:
+		host = content.Host()
+	default:
+		t.Fatalf("unsupported test window content %T", parent.Content)
+	}
+	host.Resize(w, h)
+	host.MarkLayout()
+	host.Layout()
 	buf := surface.NewCellBuffer(w, h)
-	frame.Host().Paint(buf)
+	host.Paint(buf)
 	for y := range h {
 		for x := 0; x <= w-len(label); x++ {
 			match := true
@@ -219,11 +228,18 @@ func TestSettingsCloseXDiscardsAllDraftsAndCloses(t *testing.T) {
 			if cmd == nil {
 				t.Fatal("dirty × did not close Settings")
 			}
-			msg := cmd()
-			if _, ok := msg.(settingsui.CancelMsg); !ok {
-				t.Fatalf("dirty × returned %T, want CancelMsg", msg)
+			runAppCommand(t, app, cmd)
+			prompt := app.overlayHost.Window(ui.OverlaySettingsPrompt)
+			if prompt == nil {
+				t.Fatal("dirty × did not ask before discarding")
 			}
-			_, _ = app.Update(msg)
+			windowTextCell(t, prompt, "Appearance:")
+			owner := "Accounts: Account draft"
+			if page == "agent" {
+				owner = "Agents: Agent draft"
+			}
+			windowTextCell(t, prompt, owner)
+			runAppCommand(t, app, app.activateSettingsPrompt(0))
 			if app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
 				t.Fatal("× left Settings or its prompt open")
 			}

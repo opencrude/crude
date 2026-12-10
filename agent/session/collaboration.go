@@ -319,6 +319,7 @@ func collaborationPromptReferences(event collaboration.Event) []string {
 func (s *Session) humanSteeringMessage(ctx context.Context, delivery collaboration.PendingDelivery, cfg *Config, retained ...provider.ChatMessage) (preparedInput, error) {
 	event := delivery.Event
 	input := provider.InputWithRefs(event.Body, collaborationPromptReferences(event))
+	input.AttachmentSpans = event.AttachmentSpans
 	input.InternalID = collaborationHistoryMessageID(event)
 	input.Origin = provider.OriginHumanSteering
 	input.Collaboration = event.Attribution()

@@ -131,10 +131,12 @@ func (m *App) openAttachmentCopy(state *attachmentOpenState, key string) tea.Cmd
 // sourceLines is the line range a code caption ends with, such as ":3-9".
 var sourceLines = regexp.MustCompile(`:\d+(-\d+)?$`)
 
-// attachmentCopyName names the copy after the captured file when the caption
-// names one, so the file name selects its language; otherwise after the
-// caption. The tab still shows the whole caption.
+// attachmentCopyName keeps the captured file's extension for language
+// detection. Renaming a chip changes the tab caption, not its source type.
 func attachmentCopyName(ref sessiondb.Reference) string {
+	if (ref.Kind == sessiondb.KindSelectedFile || ref.Kind == sessiondb.KindCodeSelection) && ref.Title != "" {
+		return fileicons.Base(sourceLines.ReplaceAllString(ref.Title, ""))
+	}
 	return fileicons.Base(sourceLines.ReplaceAllString(ref.Caption(), ""))
 }
 

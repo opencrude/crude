@@ -284,10 +284,11 @@ func (op *SessionClear) commit(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, q := range []string{`DELETE FROM workspace_sessions WHERE session_id=?`, `DELETE FROM workspace_agent_names WHERE session_id=?`} {
-		if _, err := tx.ExecContext(ctx, q, op.id); err != nil {
-			return err
-		}
+	if _, err := RemoveSessionRegistration(ctx, tx, op.id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_agent_names WHERE session_id=?`, op.id); err != nil {
+		return err
 	}
 	encoded, err := json.Marshal(sessionClearRetention{Keep: op.keep, Sessions: sessions})
 	if err != nil {

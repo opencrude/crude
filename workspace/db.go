@@ -292,12 +292,35 @@ func (wdb *DB) ForgetSession(sessionID string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, statement := range []string{`DELETE FROM workspace_sessions WHERE session_id = ?`, `DELETE FROM workspace_agent_names WHERE session_id = ?`} {
-		if _, err := tx.Exec(statement, sessionID); err != nil {
-			return fmt.Errorf("forget session %s: %w", sessionID, err)
-		}
+	if _, err := RemoveSessionRegistration(context.Background(), tx, sessionID); err != nil {
+		return fmt.Errorf("forget session %s: %w", sessionID, err)
+	}
+	if _, err := tx.Exec(`DELETE FROM workspace_agent_names WHERE session_id = ?`, sessionID); err != nil {
+		return fmt.Errorf("forget session name %s: %w", sessionID, err)
 	}
 	return tx.Commit()
+}
+
+const sessionOpenedPrefix = "session_opened_at:"
+
+// RemoveSessionRegistration deletes a registry row and its open record within
+// the caller's existing removal transaction.
+func RemoveSessionRegistration(ctx context.Context, tx *sql.Tx, id string) (sql.Result, error) {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_metadata WHERE key = ?`, sessionOpenedPrefix+id); err != nil {
+		return nil, err
+	}
+	return tx.ExecContext(ctx, `DELETE FROM workspace_sessions WHERE session_id = ?`, id)
+}
+
+// recordSessionOpen records an explicit successful reopen. Closing a session,
+// updating its summary, or loading the registry must never change this clock.
+func (wdb *DB) recordSessionOpen(ctx context.Context, id string, at time.Time) error {
+	_, err := wdb.DB.ExecContext(ctx, `INSERT INTO workspace_metadata(key, value, updated_at)
+		SELECT ?, ?, ? FROM workspace_sessions WHERE session_id = ?
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+		WHERE workspace_metadata.updated_at < excluded.updated_at`,
+		sessionOpenedPrefix+id, fmt.Sprint(at.UnixNano()), at.UnixNano(), id)
+	return err
 }
 
 // CloseSession marks a session as closed in the workspace registry.
@@ -340,18 +363,51 @@ func (wdb *DB) ListSessions() ([]sessiondb.SessionMeta, error) {
 }
 
 func (wdb *DB) listSessions(ctx context.Context) ([]sessiondb.SessionMeta, error) {
-	rows, err := wdb.DB.QueryContext(ctx, `
+	return ReadSessionRegistry(ctx, wdb.reader)
+}
+
+// ReadSessionRegistry is the canonical saved-session order for the core and
+// offline CLI. It reads workspace metadata only, never individual transcripts.
+func ReadSessionRegistry(ctx context.Context, db *sql.DB) ([]sessiondb.SessionMeta, error) {
+	// A workspace can have a registry before its collaboration service has
+	// ever opened. Such a workspace has no journaled human runs or steering.
+	var hasJournal bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'collaboration_runs' AND type = 'table')`).Scan(&hasJournal); err != nil {
+		return nil, err
+	}
+	journalActivity := "0"
+	if hasJournal {
+		// Look up roots by session: indexing by empty parent would walk every
+		// root for every row. Activity before the last open cannot affect order.
+		journalActivity = `COALESCE((
+			SELECT MAX(MAX(
+				COALESCE((SELECT r.started_at FROM collaboration_runs r
+					WHERE r.agent_id = a.id AND r.origin = 'human'
+					  AND r.started_at > MAX(s.created_at, COALESCE(o.updated_at, 0))
+					ORDER BY r.started_at DESC LIMIT 1), 0),
+				COALESCE((SELECT d.created_at FROM collaboration_deliveries d
+					JOIN collaboration_events e ON e.id = d.event_id
+					WHERE d.recipient_id = a.id AND d.state = 'admitted' AND e.kind = 'human_steering'
+					  AND d.created_at > MAX(s.created_at, COALESCE(o.updated_at, 0))
+					ORDER BY d.created_at DESC LIMIT 1), 0)))
+			FROM collaboration_agents a INDEXED BY idx_collaboration_agents_session
+			WHERE a.session_id = s.session_id AND a.parent_id = ''
+		), 0)`
+	}
+	rows, err := db.QueryContext(ctx, `
 		SELECT s.session_id, s.project_dir, s.project_name, s.model, s.provider,
 		       s.created_at, s.closed_at, s.message_count, s.turn_count,
 		       s.first_prompt, s.last_prompt, n.name,
-		       COALESCE(h.title, ''), COALESCE(h.summary, ''), COALESCE(h.outcome, '')
+		       COALESCE(h.title, ''), COALESCE(h.summary, ''), COALESCE(h.outcome, ''),
+		       MAX(s.created_at, COALESCE(o.updated_at, 0), `+journalActivity+`) AS last_used_at
 		FROM workspace_sessions s
 		LEFT JOIN workspace_agent_names n ON n.session_id = s.session_id
 		LEFT JOIN memory_session_summaries h ON h.session_id = s.session_id
+		LEFT JOIN workspace_metadata o ON o.key = ? || s.session_id
 		WHERE s.db_missing = 0
 		  AND s.session_id != COALESCE((SELECT value FROM workspace_metadata WHERE key = ?), '')
-		ORDER BY s.created_at DESC, s.session_id
-	`, workspaceErrandSessionKey)
+		ORDER BY last_used_at DESC, s.created_at DESC, s.session_id
+	`, sessionOpenedPrefix, workspaceErrandSessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +420,7 @@ func (wdb *DB) listSessions(ctx context.Context) ([]sessiondb.SessionMeta, error
 			&m.ID, &m.ProjectPath, &m.ProjectName, &m.Model, &m.Provider,
 			&m.CreatedAt, &m.ClosedAt, &m.MessageCount, &m.TurnCount,
 			&m.FirstPrompt, &m.LastPrompt, &m.AgentName,
-			&m.HistoryTitle, &m.HistorySummary, &m.HistoryOutcome,
+			&m.HistoryTitle, &m.HistorySummary, &m.HistoryOutcome, &m.LastUsedAt,
 		); err != nil {
 			return nil, err
 		}

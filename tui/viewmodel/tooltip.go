@@ -60,9 +60,8 @@ func (m *App) syncPointerTooltip(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-// tooltipTargetAt asks the control in the topmost mounted host. Ordinary
-// dialogs still shield the shell; a pane window owns the same tab controls
-// as its docked counterpart and can expose their tooltips.
+// tooltipTargetAt asks the control in the pointer-owning host, never a
+// covered view. Pane windows and framed overlays expose their own controls.
 func (m *App) tooltipTargetAt(x, y int) *tooltipTarget {
 	if m.rootHost == nil || m.overlayHost == nil {
 		return nil
@@ -74,9 +73,14 @@ func (m *App) tooltipTargetAt(x, y int) *tooltipTarget {
 			if group, ok := paneGroupFromOverlay(ui.OverlayID(fw.ID)); ok {
 				host = m.paneWindowHost(group)
 				originX, originY = fw.Position()
+			} else if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
+				host = frame.Host()
+				originX, originY = fw.Position()
 			} else {
 				return nil
 			}
+		} else if top := m.windowManager.TopWindow(); top != nil && top.Visible() && top.Modal() && fw == nil {
+			return nil
 		}
 	}
 	if host == nil {
@@ -133,7 +137,9 @@ func (m *App) handleTooltipDue(msg tooltipDueMsg) {
 	}
 	target := m.tooltip.pending
 	m.tooltip.pending = nil
-	m.openTooltip(target)
+	if target.same(m.tooltipTargetAt(target.anchor.X, target.anchor.Y)) {
+		m.openTooltip(target)
+	}
 }
 
 func (m *App) openTooltip(target *tooltipTarget) {

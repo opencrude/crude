@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -21,6 +23,7 @@ type SpanStyle struct {
 	AccentSuffix            string
 	ActivityText            string // equal-width alternate label on the shared activity clock
 	Tooltip                 string
+	TabForward, TabBackward string // optional focus destinations published as actions
 	SuffixInk               SemanticColor
 }
 
@@ -125,6 +128,15 @@ func (s *ActionSpans) Bounds(action string) (Rect, bool) {
 }
 
 func (c *actionSpan) Handle(ctx EventContext, evt Event) EventResult {
+	if evt.Kind == EventKey && evt.Key.Code == tea.KeyTab {
+		action := c.style.TabForward
+		if evt.Key.Mod.Contains(tea.ModShift) {
+			action = c.style.TabBackward
+		}
+		if action != "" {
+			return EventResult{Handled: true, Action: &Action{ID: action}}
+		}
+	}
 	r := c.Button.Handle(ctx, evt)
 	if r.Action != nil {
 		r.Action.Payload = c.target

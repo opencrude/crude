@@ -58,7 +58,7 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 	if msg.reset != nil && m.overlayHost != nil {
 		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
 		if body != nil && body.Model() == msg.reset {
-			application, effective, overrides := m.settingsLayers()
+			application, effective, overrides := m.savedSettingsLayers(msg.result)
 			// Rebase before releasing the old draft; committing it would
 			// clear unsaved field state unrelated to this page reset.
 			next := msg.reset.SectionResetModel(application, effective, overrides, msg.category)
@@ -68,7 +68,11 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 			m.bindRemoteSettings(body)
 		}
 	}
-	m.Feedback.NotifyInfo(msg.label)
+	label := msg.label
+	if msg.result.RefreshErr != nil {
+		label += ". This shell could not refresh its settings."
+	}
+	m.Feedback.NotifyInfo(label)
 }
 
 func promotedSessionEdits(settings setting.Settings) []setting.Edit {

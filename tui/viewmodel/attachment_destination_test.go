@@ -78,7 +78,7 @@ func TestPastedAttachmentChipAndPreviewUseTheSameName(t *testing.T) {
 			runAppCommand(t, app, command)
 			window := currentAttachmentWindow(app)
 			if kind == sessiondb.KindPastedImage {
-				if window == nil || window.Content.(*ui.WindowFrameWidget).Frame().Title() != ref.Label {
+				if window == nil || window.Content.(*ui.WindowFrameWidget).Frame().Title() != chips[0].Label {
 					t.Fatal("image preview lost its label")
 				}
 			} else {

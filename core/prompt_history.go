@@ -186,13 +186,18 @@ func runHistoryCommand(h *prompthistory.Store, path, project string, store promp
 		if store == nil {
 			return nil, errors.New("exact destination session is not open")
 		}
-		text, ids, err := store.RestorePrompt(entry)
+		text, spans, err := store.RestorePrompt(entry)
 		if err != nil {
 			return nil, err
 		}
-		out := coreprotocol.HistoryRestoreResult{Text: text, ReferenceIDs: ids}
-		for _, id := range ids {
-			ref, _ := store.Reference(id)
+		out := coreprotocol.HistoryRestoreResult{Text: text, Attachments: spans}
+		seen := make(map[string]bool)
+		for _, target := range spans {
+			if seen[target.ReferenceID] {
+				continue
+			}
+			seen[target.ReferenceID] = true
+			ref, _ := store.Reference(target.ReferenceID)
 			out.References = append(out.References, referenceView(ref))
 		}
 		return wire(out), nil

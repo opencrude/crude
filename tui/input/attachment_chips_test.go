@@ -11,9 +11,11 @@ import (
 
 func TestAttachmentChipsHaveDisjointOpenAndRemoveTargets(t *testing.T) {
 	m := NewModel(theme.DefaultDark())
-	refs := []sessiondb.Reference{{ID: "one", Kind: sessiondb.KindSelectedFile, Label: "[One]", Title: "notes with spaces.txt", Content: "notes"}, {ID: "two", Kind: sessiondb.KindSelectedFile, Label: "[Two]", Title: "second.txt", Content: "more"}}
+	refs := []sessiondb.Reference{{ID: "one", Kind: sessiondb.KindSelectedFile, Label: "[notes with spaces.txt]", Content: "notes"}, {ID: "two", Kind: sessiondb.KindSelectedFile, Label: "[second.txt]", Content: "more"}}
 	m.SetReferenceStore(&pasteReferenceStore{references: refs})
-	m.SetInput("[One] [Two]")
+	m.InsertReference(refs[0])
+	m.InsertText(" ")
+	m.InsertReference(refs[1])
 	m.LayoutShell(32, 5)
 	chips := m.ReferenceChips(32)
 	if len(chips) != 2 || chips[0].Remove.W != 3 || chips[1].ID != "" {

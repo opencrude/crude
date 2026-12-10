@@ -36,7 +36,7 @@ func ProductCommands() []Descriptor {
 	add("project.go_to_file", Write, "Open Go to File. Search names and paths without opening a document.", `{"query":{"type":"string","maxLength":4096}}`, false, false)
 	add("project.search_open", Write, "Open normal project find/replace UX without performing replacement.", `{"replace":{"type":"boolean"}}`, false, false, "replace")
 	add("composer.inspect", Read, "Explicitly inspect only this shell's bound selected root-session composer. Generic shell inspection still omits all draft text.", `{}`, true, true)
-	add("composer.set", Write, "Edit the exact own bound draft; stage only, never send. Preserves existing reference identities.", `{"text":{"type":"string","maxLength":32768}}`, true, true, "text")
+	add("composer.set", Write, "Edit the exact own bound draft; stage only, never send. Preserves chips outside the changed text. Use composer.reference to add a chip.", `{"text":{"type":"string","maxLength":32768}}`, true, true, "text")
 	add("composer.reference", Write, "Stage an already-existing exact session reference in the own composer, not arbitrary external context or approval.", `{"id":{"type":"string"}}`, true, true, "id")
 	add("composer.send", Communication, "Submit the captured exact own draft through normal immutable input admission; report durable admission, not model completion.", `{}`, true, true)
 	add("capability.picker", Write, "Open the searchable Skills/MCPs activation modal; opening never changes the composer, launches a server or grants access.", `{}`, true, true)

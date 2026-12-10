@@ -100,32 +100,38 @@ func TestRemoveAttachmentStripsTokenAndPreservesRef(t *testing.T) {
 	}
 }
 
-// TestReplaceRefSpansRelabelsDraft guards rename-in-place: chip spans are
-// captured before the store rename, then every occurrence swaps to the new
-// label and still resolves to the same reference ID.
-func TestReplaceRefSpansRelabelsDraft(t *testing.T) {
+func TestAttachmentRenameKeepsBothChipsAndLeavesMatchingProse(t *testing.T) {
 	app, ref := newAttachmentTestApp(t)
-	app.composer.input.SetInput(ref.DisplayName() + " plus " + ref.DisplayName())
-	if got := app.composer.input.Value(); got != "[File1] plus [File1]" {
-		t.Fatalf("unexpected seed draft %q", got)
+	if _, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText,
+		Label: "[release notes]", Content: "another capture"}); err != nil {
+		t.Fatal(err)
 	}
-
-	spans := app.composer.refRangesFor(ref.ID)
-	if len(spans) != 2 {
-		t.Fatalf("captured spans = %+v, want both occurrences", spans)
+	app.composer.input.InsertReference(ref)
+	app.composer.input.InsertText(" plus ")
+	app.composer.input.InsertReference(ref)
+	app.composer.input.InsertText(" and literal [notes.txt]")
+	app.startAttachmentRename(ref.ID, ref.Caption())
+	app.TextPrompt.Edit.SetValue(" ")
+	_, invalid := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if invalid != nil || app.TextPrompt == nil || app.TextPrompt.Error != "Enter a name." {
+		t.Fatal("an empty name did not keep Rename open with a useful message")
 	}
-	final := "[release notes]"
-	if _, ok := app.ActiveSession.RefStore.RenameReference(ref.ID, final); !ok {
-		t.Fatal("store rename failed")
+	app.TextPrompt.Edit.SetValue("release notes")
+	_, command := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if current, _ := app.RefStore().Reference(ref.ID); command == nil || current.Label != "[notes.txt]" {
+		t.Fatal("rename did not prepare a command without changing storage on Update")
 	}
-	app.composer.replaceRefSpans(spans, final)
-	want := final + " plus " + final
+	runAppCommand(t, app, command)
+	want := "[release notes 1] plus [release notes 1] and literal [notes.txt]"
 	if got := app.composer.input.Value(); got != want {
 		t.Fatalf("draft after rename = %q, want %q", got, want)
 	}
-	ids := app.composer.input.ReferencedIDs()
-	if len(ids) != 1 || ids[0] != ref.ID {
-		t.Fatalf("renamed chips must resolve to the same reference: %v", ids)
+	if spans := app.composer.input.ReferenceTargets(); len(spans) != 2 ||
+		spans[0].ReferenceID != ref.ID || spans[1].ReferenceID != ref.ID {
+		t.Fatalf("rename did not preserve the two authored spans: %+v", spans)
+	}
+	if chips := app.composer.input.ReferenceChips(120); len(chips) != 1 || chips[0].Label != "release notes 1" {
+		t.Fatalf("chip caption disagrees with the renamed inline token: %+v", chips)
 	}
 }
 

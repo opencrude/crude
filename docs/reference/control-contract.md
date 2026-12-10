@@ -107,6 +107,9 @@ never select whichever shell or tab happens to be focused.
 performance inspection. It reports `pending_pastes` from the existing Send
 barrier, so an automation caller can observe attachment readiness before one
 submission rather than sleep for a guessed RTT or repeat an uncertain send.
+`composer.set` stages text and keeps chips in its unchanged prefix and suffix.
+Text that matches a label does not attach it. Use `composer.reference` to
+insert an existing reference by ID.
 
 Preconditions retain revision (including explicit zero) and positive open epoch.
 Owners recheck at effect time, not merely discovery. Component identities carry

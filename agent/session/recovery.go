@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -264,6 +265,7 @@ func (s *recoveryRunState) publish(db *sql.DB, sessionID string, status recovery
 func cloneUserInput(input provider.UserInput) provider.UserInput {
 	result := input
 	result.ReferenceIDs = append([]string(nil), input.ReferenceIDs...)
+	result.AttachmentSpans = slices.Clone(input.AttachmentSpans)
 	result.ContextParts = append([]string(nil), input.ContextParts...)
 	result.ActivePaths = append([]string(nil), input.ActivePaths...)
 	if input.ControlTarget != nil {

@@ -248,7 +248,7 @@ func (w *Workspace) PreparePreferencesSave(scope setting.Scope, edits []setting.
 	return func() workspace.PreferencesSaveResult {
 		ctx, cancel := context.WithTimeout(w.ctx, callTimeout)
 		defer cancel()
-		result := workspace.PreferencesSaveResult{Scope: scope, AppSettings: application}
+		result := workspace.PreferencesSaveResult{Scope: scope, AppSettings: application, Overrides: base.Overrides}
 		// A save that waits behind another settings operation says so, and
 		// one that never starts is withdrawn with a definite answer.
 		var waitingMu sync.Mutex
@@ -277,9 +277,7 @@ func (w *Workspace) PreparePreferencesSave(scope setting.Scope, edits []setting.
 			}
 			result.Effective = out.Effective
 			result.Overrides = out.Overrides
-			if err := w.refreshTopicApplied(ctx, coreprotocol.TopicSettings); err != nil {
-				result.Err = fmt.Errorf("settings saved, but their display could not be refreshed: %w", err)
-			}
+			result.RefreshErr = w.refreshTopicApplied(ctx, coreprotocol.TopicSettings)
 			return result
 		}
 		var out coreprotocol.ApplicationPreferencesResult
@@ -299,9 +297,7 @@ func (w *Workspace) PreparePreferencesSave(scope setting.Scope, edits []setting.
 		}
 		result.AppSettings = out.Value
 		result.Effective = setting.MergeAppWorkspace(out.Value, base.Overrides)
-		if err := w.refreshTopicApplied(ctx, coreprotocol.TopicSettings); err != nil {
-			result.Err = fmt.Errorf("settings saved, but their display could not be refreshed: %w", err)
-		}
+		result.RefreshErr = w.refreshTopicApplied(ctx, coreprotocol.TopicSettings)
 		return result
 	}
 }
