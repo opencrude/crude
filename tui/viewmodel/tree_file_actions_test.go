@@ -1,14 +1,17 @@
 package viewmodel
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/shelltree"
+	"crude/types/setting"
 )
 
 func treeActionsApp(t *testing.T) (*App, string) {
@@ -190,15 +193,188 @@ func TestTreeContextMenuOffersFileActions(t *testing.T) {
 	}
 	for label, detail := range map[string]string{"Cut": "Ctrl+X", "Copy": "Ctrl+C", "Duplicate": "Ctrl+D", "Rename": "F2", "Delete": "Delete"} {
 		item := menuItem(t, app.LastContextMenu, label)
-		if item.Disabled || item.Action == nil || item.Detail != detail {
+		if item.Disabled || item.Action == nil || item.Submenu != nil || item.Detail != detail {
 			t.Fatalf("%s: disabled=%v detail=%q", label, item.Disabled, item.Detail)
 		}
 	}
 	if item := menuItem(t, app.LastContextMenu, "Paste"); !item.Disabled {
 		t.Fatal("Paste is offered with nothing cut or copied")
 	}
-	menuItem(t, app.LastContextMenu, "Open to the side")
-	menuItem(t, app.LastContextMenu, "Copy relative path")
+	for _, label := range []string{"Open", "Copy path", "Copy relative path", desktopRevealLabel()} {
+		if item := menuItem(t, app.LastContextMenu, label); item.Disabled || item.Action == nil || item.Submenu != nil {
+			t.Errorf("%s is not a direct action", label)
+		}
+	}
+	for _, label := range []string{"Open in", "Language", "New beside this file"} {
+		if item := menuItem(t, app.LastContextMenu, label); item.Submenu == nil || item.Action != nil {
+			t.Errorf("%s is not a submenu", label)
+		}
+	}
+	for _, label := range []string{"Open to the side", "Open in window", "Expand folder", "Focus search", "Refresh", "Collapse folders"} {
+		if _, ok := contextMenuItem(app.LastContextMenu, label); ok {
+			t.Errorf("file menu should not show %s at the top level", label)
+		}
+	}
+}
+
+func TestTreeContextActionsFollowTheClickedFile(t *testing.T) {
+	for _, size := range [][2]int{{160, 40}, {80, 24}} {
+		t.Run(fmt.Sprint(size[0]), func(t *testing.T) {
+			app, root := treeActionsApp(t)
+			_, _ = app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			openEditorTabs(t, app, "main.go")
+			active := app.Win.ActiveTab().ID
+			name, relative := "notes.txt", "notes.txt"
+			pointer := size[0] == 80
+			if pointer {
+				// Search can show a descendant whose folder has never been opened.
+				name, relative = "guide.txt", "manual/guide.txt"
+				if app.Tree.Model.NodeByPath(filepath.Join(root, filepath.FromSlash(relative))) != nil {
+					t.Fatal("search fixture already has the file in the main tree")
+				}
+				cmd := app.beginTreePathSearch(name)
+				if cmd == nil {
+					t.Fatal("path search did not start")
+				}
+				runAppCommand(t, app, cmd)
+			}
+			path := filepath.Join(root, filepath.FromSlash(relative))
+			rightClick := func(name string) {
+				x, y := editorTreePoint(t, app, name)
+				_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
+				runAppCommand(t, app, cmd)
+				_ = app.View()
+			}
+			messages := make(chan tea.Msg, 8)
+			defer installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg })()
+			await := func(match func(tea.Msg) bool) {
+				t.Helper()
+				deadline := time.NewTimer(5 * time.Second)
+				defer deadline.Stop()
+				for {
+					select {
+					case msg := <-messages:
+						_, cmd := app.Update(msg)
+						runAppCommand(t, app, cmd)
+						if match(msg) {
+							return
+						}
+					case <-deadline.C:
+						t.Fatal("the requested file action did not finish")
+					}
+				}
+			}
+			saved := func(msg tea.Msg) bool { _, ok := msg.(fileLanguageSavedMsg); return ok }
+			rightClick(name)
+			paneRequireMenuBounds(t, app)
+			paneChooseMenu(t, app, "Language", pointer)
+			if child, _, _ := app.contextMenuLevel(1); paneMenuLabel(child) != "Automatic" {
+				t.Fatal("unopened file does not start on Automatic")
+			}
+			for _, r := range ".py" {
+				paneJourneyKey(app, r, 0)
+			}
+			paneJourneyKey(app, tea.KeyEnter, 0)
+			await(saved)
+			if app.Win.ActiveTab().ID != active || app.EditorState.Tabs[path] != nil || app.EditorState.Editor.LanguageName() != "Go" {
+				t.Fatal("the language action opened the clicked file or changed the active editor")
+			}
+			if got := app.ws.LoadAppSettings().Editor.FileLanguages[setting.FileLanguageKey(path)]; got != "python" {
+				t.Fatalf("saved language for clicked file = %q", got)
+			}
+			rightClick(name)
+			if got := menuItem(t, app.LastContextMenu, "Language").Detail; got != "Python" {
+				t.Fatalf("remembered language shown as %q", got)
+			}
+			paneChooseMenu(t, app, "Language", pointer)
+			child, _, _ := app.contextMenuLevel(1)
+			if paneMenuLabel(child) != "Python" || !menuItem(t, child, "Python").Checked {
+				t.Fatal("remembered choice is not checked and selected")
+			}
+			paneJourneyKey(app, tea.KeyEscape, 0)
+			if !levelWindowOpen(app, 0) || levelWindowOpen(app, 1) {
+				t.Fatal("Escape should return to the file menu")
+			}
+			nextWrite := recordingClipboard(t, app)
+			for label, want := range map[string]string{"Copy path": path, "Copy relative path": relative} {
+				paneChooseMenu(t, app, label, pointer)
+				if got := nextWrite(); got != want {
+					t.Fatalf("%s copied %q, want %q", label, got, want)
+				}
+				rightClick(name)
+			}
+			paneChooseMenu(t, app, "Open in", pointer)
+			originalGroup := app.Win.ActiveGroup()
+			paneChooseMenuLevel(t, app, 1, "Open to the side", pointer)
+			await(func(msg tea.Msg) bool { _, ok := msg.(paneFilesOpenedMsg); return ok })
+			ed := app.EditorState.Editor
+			if ed == nil || !ed.IsOpen() {
+				t.Fatal("the side pane did not mount an editor")
+			}
+			if app.Win.ActiveGroup() == originalGroup || ed.FilePath() != path || ed.LanguageName() != "Python" {
+				t.Fatalf("side pane: original=%v path=%q language=%q", app.Win.ActiveGroup() == originalGroup, ed.FilePath(), ed.LanguageName())
+			}
+			rightClick(name)
+			paneChooseMenu(t, app, "Language", pointer)
+			paneChooseMenuLevel(t, app, 1, "Automatic", pointer)
+			await(saved)
+			if _, ok := app.ws.LoadAppSettings().Editor.FileLanguages[setting.FileLanguageKey(path)]; ok || app.EditorState.Editor.LanguageName() != "Plain text" {
+				t.Fatal("Automatic did not clear the choice in the open editor")
+			}
+		})
+	}
+}
+
+func TestTreeContextMenuDistinguishesFolderImageAndPanel(t *testing.T) {
+	app, root := treeActionsApp(t)
+	if err := os.WriteFile(filepath.Join(root, "image.png"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runAppCommand(t, app, app.Tree.Model.RefreshFromDisk())
+	open := func(x, y int) {
+		_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
+		runAppCommand(t, app, cmd)
+		_ = app.View()
+		if app.LastContextMenu == nil {
+			t.Fatal("missing Files context menu")
+		}
+	}
+	absent := func(labels ...string) {
+		t.Helper()
+		for _, label := range labels {
+			if _, ok := contextMenuItem(app.LastContextMenu, label); ok {
+				t.Errorf("%q should not be in the %s menu", label, app.LastContextMenu.Title)
+			}
+		}
+	}
+	open(editorTreePoint(t, app, "target"))
+	absent("Open", "Open in", "Language", "Refresh")
+	menuItem(t, app.LastContextMenu, "New file")
+	paneChooseMenu(t, app, "Expand folder", false)
+	editorTreePoint(t, app, "inner.txt")
+	open(editorTreePoint(t, app, "target"))
+	paneChooseMenu(t, app, "Collapse folder", false)
+
+	open(editorTreePoint(t, app, "image.png"))
+	menuItem(t, app.LastContextMenu, "Open in")
+	absent("Language", "Expand folder", "Refresh")
+	app.closeContextMenu()
+
+	r, ok := app.rootHost.ScreenRect(shelltree.ScreenID)
+	if !ok {
+		t.Fatal("Files panel is not mounted")
+	}
+	open(r.X+1, r.Y)
+	absent("Open", "Open in", "Language", "Copy path", "Rename", "Delete")
+	for _, label := range []string{"New file", "New folder", "Refresh", "Collapse folders"} {
+		menuItem(t, app.LastContextMenu, label)
+	}
+	paneChooseMenu(t, app, "Hide hidden files", false)
+	if app.Tree.Model.ShowHidden() {
+		t.Fatal("the panel action did not hide hidden files")
+	}
+	open(r.X+1, r.Y)
+	menuItem(t, app.LastContextMenu, "Show hidden files")
 }
 
 func TestValidMoveTargetKeepsFoldersOutOfThemselves(t *testing.T) {

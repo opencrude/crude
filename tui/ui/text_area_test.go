@@ -27,17 +27,17 @@ func TestReadOnlyTextAreaEscapeRemainsHostOwned(t *testing.T) {
 func TestTextAreaVisualLineCountCacheInvalidatesOnContentChanges(t *testing.T) {
 	engine := newTextAreaEngine()
 	engine.SetValue("abcd")
-	if got := engine.VisualLineCount(2); got != 2 {
+	if got := engine.VisualLineCount(2); got != 3 {
 		t.Fatalf("initial rows=%d", got)
 	}
 	engine.InsertString("ef")
-	if got := engine.VisualLineCount(2); got != 3 {
+	if got := engine.VisualLineCount(2); got != 4 {
 		t.Fatalf("edited rows=%d", got)
 	}
 	if !engine.Undo() {
 		t.Fatal("undo failed")
 	}
-	if got := engine.VisualLineCount(2); got != 2 {
+	if got := engine.VisualLineCount(2); got != 3 {
 		t.Fatalf("undo rows=%d", got)
 	}
 	engine.Clear()
@@ -77,13 +77,13 @@ func TestTextAreaVisualLineCountRechecksTerminalWidthProfile(t *testing.T) {
 	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })
 	e := newTextAreaEngine()
 	e.SetValue("☰☰")
-	if got := e.VisualLineCount(2); got != 1 {
+	if got := e.VisualLineCount(2); got != 2 {
 		t.Fatalf("initial rows=%d", got)
 	}
 	e.VisualLineCount(3)
 	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{"☰": 2}})
-	if got := e.VisualLineCount(2); got != 2 {
-		t.Fatalf("profile change kept stale rows=%d, want 2", got)
+	if got := e.VisualLineCount(2); got != 3 {
+		t.Fatalf("profile change kept stale rows=%d, want 3", got)
 	}
 	if got := e.VisualLineCount(3); got != 2 {
 		t.Fatalf("profile change kept stale second width=%d, want 2", got)
@@ -536,15 +536,19 @@ func TestTextArea_SetTextWidthUpdatesWrappedNavigation(t *testing.T) {
 	ta := NewTextArea("test/area", nil, true)
 	ta.SetTextWidth(4)
 	ta.SetValue("abcd efgh")
-	if got := ta.TotalVisualLines(); got != 2 {
-		t.Fatalf("visual lines=%d want 2", got)
+	if got := ta.TotalVisualLines(); got != 3 {
+		t.Fatalf("visual lines=%d want 3", got)
 	}
-	if got := ta.CursorVisualLine(); got != 1 {
-		t.Fatalf("cursor visual line=%d want 1", got)
+	if got := ta.CursorVisualLine(); got != 2 {
+		t.Fatalf("cursor visual line=%d want 2", got)
 	}
 	ta.Handle(EventContext{Focused: true}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyUp}))
-	if ta.CurLine() != 0 || ta.CurCol() != 4 {
-		t.Fatalf("wrapped up cursor=(%d,%d) want (0,4)", ta.CurLine(), ta.CurCol())
+	if ta.CurLine() != 0 || ta.CurCol() != 5 {
+		t.Fatalf("wrapped up cursor=(%d,%d) want (0,5)", ta.CurLine(), ta.CurCol())
+	}
+	ta.Handle(EventContext{Focused: true}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyDown}))
+	if ta.CursorFlat() != 9 || ta.CursorVisualLine() != 2 {
+		t.Fatal("Down did not return to the exact end boundary")
 	}
 }
 
@@ -589,8 +593,8 @@ func TestTextArea_UpdateSpaceInsideDiscardedWrapWhitespace(t *testing.T) {
 	if got := ta.CursorFlat(); got != 4 {
 		t.Fatalf("backspace cursor=%d want 4", got)
 	}
-	if got := ta.CursorVisualLine(); got != 0 {
-		t.Fatalf("backspace cursor visual line=%d want 0", got)
+	if got := ta.CursorVisualLine(); got != 1 {
+		t.Fatalf("backspace cursor visual line=%d want 1", got)
 	}
 
 	ta.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}, false)
@@ -643,8 +647,64 @@ func TestTextArea_TrailingDiscardedWrapWhitespaceKeepsCursorBounded(t *testing.T
 	if got := ta.CursorFlat(); got != 6 {
 		t.Fatalf("cursor=%d want 6", got)
 	}
-	if got := ta.CursorVisualLine(); got != 0 {
-		t.Fatalf("cursor visual line=%d want 0", got)
+	if got := ta.CursorVisualLine(); got != 1 {
+		t.Fatalf("cursor visual line=%d want 1", got)
+	}
+}
+
+func TestTextAreaCaretHasARowAfterExactWidthGraphemes(t *testing.T) {
+	for _, text := range []string{"abcd", "界界", "سلام"} {
+		t.Run(text, func(t *testing.T) {
+			ta := NewTextArea("test/area", nil, true)
+			ta.Layout(LayoutContext{}, Rect{W: 4, H: 2})
+			ta.SetValue(text)
+			ta.cursor.MarkActivity()
+			buf := surface.NewCellBuffer(4, 2)
+			ta.Paint(buf, 0, 0, PaintContext{Focused: true})
+			blocks := 0
+			for x := 0; x < 4; x++ {
+				if got := buf.Get(x, 1); got.Char == ' ' && got.Attr.Has(cell.AttrReverse) {
+					blocks++
+				}
+			}
+			if blocks != 1 || ta.TotalVisualLines() != 2 || ta.CursorFlat() != len([]rune(text)) {
+				t.Fatalf("end boundary: caret cells=%d, rows=%d, cursor=%d", blocks, ta.TotalVisualLines(), ta.CursorFlat())
+			}
+			if got := ta.edit.visualToFlat(4, 0, 1); got != len([]rune(text)) {
+				t.Fatalf("click on insertion row mapped to %d, want the source end", got)
+			}
+		})
+	}
+}
+
+func TestTextAreaReadOnlyFullRowKeepsItsWholeCaretMarker(t *testing.T) {
+	ta := NewTextArea("test/reader", nil, true)
+	ta.SetReadOnly(true)
+	ta.Layout(LayoutContext{}, Rect{W: 2, H: 1})
+	ta.SetValue("界")
+	ta.SetCursorFlat(1)
+	ta.cursor.MarkActivity()
+	buf := surface.NewCellBuffer(2, 1)
+	ta.Paint(buf, 0, 0, PaintContext{Focused: true})
+	if cursor := buf.Get(0, 0); cursor.Char != '界' || cursor.Width != 2 || !cursor.Attr.Has(cell.AttrReverse) || ta.TotalVisualLines() != 1 {
+		t.Fatalf("full reader row lost its visible marker or acquired an insertion row: %+v", cursor)
+	}
+}
+
+func TestTextAreaWidthProfileReflowRevealsEndCaretWithoutResize(t *testing.T) {
+	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{"☰": 1}})
+	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })
+	ta := NewTextArea("test/area", nil, true)
+	bounds := Rect{W: 4, H: 1}
+	ta.Layout(LayoutContext{}, bounds)
+	ta.SetValue("☰☰")
+	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{"☰": 2}})
+	ta.Layout(LayoutContext{}, bounds)
+	ta.cursor.MarkActivity()
+	buf := surface.NewCellBuffer(4, 1)
+	ta.Paint(buf, 0, 0, PaintContext{Focused: true})
+	if !buf.Get(0, 0).Attr.Has(cell.AttrReverse) || ta.ScrollOffset() != 1 || ta.CursorFlat() != 2 {
+		t.Fatal("terminal width reflow hid the end caret at unchanged bounds")
 	}
 }
 

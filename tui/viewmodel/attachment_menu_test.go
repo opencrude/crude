@@ -59,12 +59,16 @@ func TestBuildAttachmentContextMenu(t *testing.T) {
 				labels[item.Label]++
 			}
 		}
-		for _, want := range []string{"Open", native, "Open with default app", "Show in file manager", "Rename", "Remove"} {
+		for _, want := range []string{"Open", "Rename", "Remove", "Open in"} {
 			if labels[want] != 1 {
 				t.Fatalf("want one %q action: %v", want, labels)
 			}
 		}
-		if labels[absent] != 0 {
+		destinations := menuItem(t, st, "Open in").Submenu
+		for _, want := range []string{native, "Open with default app", "Show in file manager"} {
+			menuItem(t, destinations, want)
+		}
+		if _, ok := contextMenuItem(destinations, absent); ok {
 			t.Fatalf("an attachment must not offer a second native destination: %v", labels)
 		}
 		app.composer.rect = rectForInputMenu()

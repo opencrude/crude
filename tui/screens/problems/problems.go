@@ -721,22 +721,22 @@ func (s *Screen) AllText() string { return linesText(s.shownProblems()) }
 // Selected returns the problem under the cursor, if the cursor is on one.
 func (s *Screen) Selected() (Problem, bool) { return s.list.cursorProblem() }
 
-// SelectAt prepares a context menu at a screen-local point: the row under the
-// pointer becomes the selection unless it is already part of it. It reports
-// whether a row is there.
-func (s *Screen) SelectAt(localX, localY int) bool {
+// ContextRow reads the problem and copy text at the clicked row without
+// changing keyboard selection. A click inside a range copies that range.
+func (s *Screen) ContextRow(localX, localY int) (Problem, string, bool) {
 	lr := s.list.Bounds()
 	if !lr.Contains(localX, localY) {
-		return false
+		return Problem{}, "", false
 	}
 	index := s.list.scroll.Offset() + localY - lr.Y
 	if index < 0 || index >= len(s.rows) {
-		return false
+		return Problem{}, "", false
 	}
-	if !s.list.inSelection(index) {
-		s.list.cursor, s.list.anchor = index, index
+	problem, onProblem := s.list.problemAt(index)
+	if s.list.inSelection(index) {
+		return problem, s.SelectionText(), onProblem
 	}
-	return true
+	return problem, linesText(s.list.problemsInRange(index, index)), onProblem
 }
 
 // OpenSelected asks the owner to open the problem under the cursor.
@@ -847,10 +847,14 @@ func (l *list) sameProblem(a, b int) bool {
 }
 
 func (l *list) cursorProblem() (Problem, bool) {
-	if l.cursor < 0 || l.cursor >= len(l.owner.rows) {
+	return l.problemAt(l.cursor)
+}
+
+func (l *list) problemAt(index int) (Problem, bool) {
+	if index < 0 || index >= len(l.owner.rows) {
 		return Problem{}, false
 	}
-	r := l.owner.rows[l.cursor]
+	r := l.owner.rows[index]
 	if r.problem < 0 {
 		return Problem{}, false
 	}
@@ -858,10 +862,13 @@ func (l *list) cursorProblem() (Problem, bool) {
 }
 
 func (l *list) selectedProblems() []Problem {
+	return l.problemsInRange(min(l.anchor, l.cursor), max(l.anchor, l.cursor))
+}
+
+func (l *list) problemsInRange(lo, hi int) []Problem {
 	if len(l.owner.rows) == 0 {
 		return nil
 	}
-	lo, hi := min(l.anchor, l.cursor), max(l.anchor, l.cursor)
 	seen := map[[2]int]bool{}
 	var out []Problem
 	add := func(gi, pi int) {

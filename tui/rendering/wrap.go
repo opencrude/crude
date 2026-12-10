@@ -213,7 +213,7 @@ func WordWrap(s string, maxWidth int) []string {
 	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
 		return []string{s}
 	}
-	ranges := wordWrapRanges(s, maxWidth, nil)
+	ranges := wordWrapRanges(s, maxWidth)
 	lines := make([]string, len(ranges))
 	for i, r := range ranges {
 		lines[i] = s[r.Start:r.End]
@@ -228,10 +228,20 @@ func WordWrapRanges(s string, maxWidth int) []WrapRange {
 	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
 		return []WrapRange{{0, len(s)}}
 	}
-	return wordWrapRanges(s, maxWidth, nil)
+	return wordWrapRanges(s, maxWidth)
 }
 
-func wordWrapRanges(s string, maxWidth int, objects []WrapRange) []WrapRange {
+func wordWrapRanges(s string, maxWidth int) []WrapRange {
+	var ranges []WrapRange
+	walkWordWrap(s, maxWidth, nil, func(start, end, _ int) {
+		ranges = append(ranges, WrapRange{start, end})
+	})
+	return ranges
+}
+
+// walkWordWrap emits source boundaries and their display widths from the
+// same segmentation. Callers need not measure the wrapped rows again.
+func walkWordWrap(s string, maxWidth int, objects []WrapRange, emit func(start, end, cells int)) {
 	type cluster struct{ end, width int }
 	clusters := make([]cluster, 0, len(s))
 	var state byte
@@ -264,9 +274,12 @@ func wordWrapRanges(s string, maxWidth int, objects []WrapRange) []WrapRange {
 	}
 	isSpace := func(i int) bool { return s[begin(i):clusters[i].end] == " " }
 	n := len(clusters)
-	var result []WrapRange
+	if n == 0 {
+		emit(0, 0, 0)
+		return
+	}
 	for i := 0; i < n; {
-		if len(result) > 0 {
+		if i > 0 {
 			for i < n && isSpace(i) {
 				remainingW -= clusters[i].width
 				i++
@@ -276,10 +289,10 @@ func wordWrapRanges(s string, maxWidth int, objects []WrapRange) []WrapRange {
 			}
 		}
 		if remainingW <= maxWidth {
-			result = append(result, WrapRange{begin(i), len(s)})
+			emit(begin(i), len(s), remainingW)
 			break
 		}
-		lineEnd, lastSpace := i+1, -1
+		lineEnd, lastSpace, spaceWidth := i+1, -1, 0
 		width := clusters[i].width
 		for j := i + 1; j < n; j++ {
 			if width+clusters[j].width > maxWidth {
@@ -288,23 +301,20 @@ func wordWrapRanges(s string, maxWidth int, objects []WrapRange) []WrapRange {
 			width += clusters[j].width
 			lineEnd = j + 1
 			if isSpace(j) {
-				lastSpace = j
+				lastSpace, spaceWidth = j, width-clusters[j].width
 			}
 		}
 		end, next := lineEnd, lineEnd
 		if lastSpace >= i {
 			end, next = lastSpace, lastSpace+1
+			width = spaceWidth
 		}
-		result = append(result, WrapRange{begin(i), begin(end)})
+		emit(begin(i), begin(end), width)
 		for k := i; k < next; k++ {
 			remainingW -= clusters[k].width
 		}
 		i = next
 	}
-	if len(result) == 0 {
-		return []WrapRange{{0, 0}}
-	}
-	return result
 }
 
 func TruncateLine(s string, max int) string {
@@ -338,13 +348,19 @@ func TruncateLine(s string, max int) string {
 // RuneRange is a half-open interval of logical runes on one line.
 type RuneRange struct{ Start, End int }
 
-// WordWrapRuneRanges wraps one editor line. Objects are ordered, disjoint
+// RuneWrapRow describes the source range and display width of one wrapped row.
+type RuneWrapRow struct {
+	RuneRange
+	Cells int
+}
+
+// WordWrapRuneRows wraps one input line. Objects are ordered, disjoint
 // rune ranges. Each consumes its full display width as a single wrap unit.
 // An object wider than the column occupies a row by itself.
-func WordWrapRuneRanges(line []rune, width int, objects []RuneRange) []RuneRange {
+func WordWrapRuneRows(line []rune, width int, objects []RuneRange) []RuneWrapRow {
 	text := string(line)
-	if width <= 0 || VisibleWidth(text) <= width {
-		return []RuneRange{{0, len(line)}}
+	if cells := VisibleWidth(text); width <= 0 || cells <= width {
+		return []RuneWrapRow{{RuneRange: RuneRange{0, len(line)}, Cells: cells}}
 	}
 	// Move between source bytes and editor runes once in each direction.
 	var spans []WrapRange
@@ -358,14 +374,13 @@ func WordWrapRuneRanges(line []rune, width int, objects []RuneRange) []RuneRange
 		spans = append(spans, WrapRange{bp, end})
 		rp, bp = obj.End, end
 	}
-	rows := wordWrapRanges(text, width, spans)
-	result := make([]RuneRange, len(rows))
+	var rows []RuneWrapRow
 	rp, bp = 0, 0
-	for i, r := range rows {
-		rp += utf8.RuneCountInString(text[bp:r.Start])
-		end := rp + utf8.RuneCountInString(text[r.Start:r.End])
-		result[i] = RuneRange{rp, end}
-		rp, bp = end, r.End
-	}
-	return result
+	walkWordWrap(text, width, spans, func(start, end, cells int) {
+		rp += utf8.RuneCountInString(text[bp:start])
+		last := rp + utf8.RuneCountInString(text[start:end])
+		rows = append(rows, RuneWrapRow{RuneRange: RuneRange{rp, last}, Cells: cells})
+		rp, bp = last, end
+	})
+	return rows
 }

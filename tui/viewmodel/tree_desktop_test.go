@@ -405,9 +405,12 @@ func TestFileTreeCreateItemsTargetFileParentOrFolder(t *testing.T) {
 	for name, wantDir := range map[string]string{"notes.txt": root, "pkg": filepath.Join(root, "pkg")} {
 		x, y := editorTreePoint(t, app, name)
 		menu := app.buildSidebarContextMenu(tea.Mouse{X: x, Y: y})
+		if name == "notes.txt" {
+			menu = menuItem(t, menu, "New beside this file").Submenu
+		}
 		var labels []string
 		for _, section := range menu.Sections {
-			if section.SectionLabel == "Create" {
+			if section.SectionLabel == "Create" || name == "notes.txt" {
 				for _, item := range section.Items {
 					labels = append(labels, item.Label)
 				}

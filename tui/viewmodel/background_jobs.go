@@ -81,10 +81,10 @@ func (m *App) jobsRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 		return nil
 	}
 	return &ui.ContextMenuState{Title: job.Handle, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
-		{Label: "Show in conversation", Action: func() { m.revealBackgroundJob(backgroundjobs.RevealRequest{Target: screen, Job: job}) }},
 		{Label: "Open output", Action: func() {
 			m.runDetachedAsyncCmd(m.openCommandOutput(backgroundjobs.OutputRequest{Target: screen, Job: job}))
 		}},
+		{Label: "Show in conversation", Action: func() { m.revealBackgroundJob(backgroundjobs.RevealRequest{Target: screen, Job: job}) }},
 		{Label: "Stop job", Disabled: job.Status != "running", Action: func() {
 			m.runDetachedAsyncCmd(m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: job}))
 		}},

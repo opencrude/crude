@@ -46,7 +46,7 @@ func TestFormatDocumentKeyBindingFormatsAndMenuOffersIt(t *testing.T) {
 	if _, found := contextMenuItem(menu, "Format document"); !found {
 		t.Fatal("editor menu does not offer document formatting")
 	}
-	if _, found := contextMenuItem(menu, "Format project"); !found {
+	if _, found := contextMenuItem(menuItem(t, menu, "Document").Submenu, "Format project"); !found {
 		t.Fatal("editor menu does not offer project formatting")
 	}
 }

@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
+	"crude/tui/imagepreview"
 	"crude/tui/input"
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
@@ -55,31 +56,22 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	st := &ui.ContextMenuState{Title: "Editor"}
 	token := ed.ActionToken()
 
-	// Ask Crude comes first: it is the one section that works on any code.
-	crude := ui.ContextMenuSection{SectionLabel: "Crude", Items: []ui.ContextMenuItem{
-		{Label: "Ask Crude", Detail: ui.FormatShortcut(ui.AskCrudeKey), Action: func() { m.runAskCrude(askAttach, false, "") }},
+	ask := ui.ContextMenuItem{Label: "Ask Crude", Detail: ui.FormatShortcut(ui.AskCrudeKey), Action: func() { m.runAskCrude(askAttach, false, "") }}
+	crude := []ui.ContextMenuItem{
 		{Label: "Ask in a new chat", Action: func() { m.runAskCrude(askAttach, true, "") }},
 		{Label: "Explain this code", Action: func() { m.runAskCrude(askExplain, false, "") }},
-	}}
+	}
 	if problem := askProblem(ed.DiagnosticsAt(diagnosticPosition.Line, diagnosticPosition.Col)); problem != "" {
-		crude.Items = append(crude.Items, ui.ContextMenuItem{Label: "Fix this problem", Action: func() { m.runAskCrude(askFix, false, problem) }})
+		crude = append(crude, ui.ContextMenuItem{Label: "Fix this problem", Action: func() { m.runAskCrude(askFix, false, problem) }})
 	}
 	if ed.Primary().HasLocalEdits() { // views of one file share its edits
-		crude.Items = append(crude.Items, ui.ContextMenuItem{Label: "Finish this change", Action: m.runFinishChange})
+		crude = append(crude, ui.ContextMenuItem{Label: "Finish this change", Action: m.runFinishChange})
 	}
-	if doc, ok := m.planDocumentOf(ed); ok {
-		st.Sections = append(st.Sections, m.planReviewMenuSection(ed, doc))
-	}
-	st.Sections = append(st.Sections, crude)
 
-	// Cut/Copy/Paste (no section label: the popup title "Editor"
-	// already provides context, and the items speak for themselves)
+	// Keep clipboard and the frequent editor actions above the groups.
+	find := ui.ContextMenuItem{Label: "Find", Detail: "Ctrl+F", Action: func() { m.openFindReplace(false) }}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		Items: []ui.ContextMenuItem{
-			{Label: "File encoding", Disabled: ed.ReadOnly(), Action: func() {
-				m.runDetachedAsyncCmd(m.openEncodingMenu(ed))
-			}},
-			m.fileLanguageItem(ed),
 			copySelectionItem(ed.HasSelection(), func() {
 				if m.ownsClipboardTargetEditor(ed) && ed.IsOpen() && ed.ActionToken() == token {
 					cmd := ed.CopyCommand()
@@ -100,26 +92,33 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 					m.runDetachedAsyncCmd(m.beginEditorClipboardPaste(ed))
 				}
 			}},
+			find,
 		},
 	})
 
-	st.Sections = append(st.Sections, ui.ContextMenuSection{
-		SectionLabel: "Edit",
-		Items: []ui.ContextMenuItem{
-			{Label: "Format document", Detail: "Shift+Alt+F", Disabled: ed.ReadOnly(), Action: func() {
-				m.runDetachedAsyncCmd(m.requestActiveEditorFormat())
-			}},
-			{Label: "Format selection", Detail: ui.FormatShortcut(m.actionRegistry.HintFor("edit.formatSelection")), Disabled: ed.ReadOnly() || !ed.HasSelection(), Action: func() { m.runDetachedAsyncCmd(m.runEditorAction(ed, token, "edit.formatSelection")) }},
-			{Label: "Format project", Disabled: ed.ReadOnly(), Action: func() {
-				m.runDetachedAsyncCmd(m.requestProjectFormat())
-			}},
-			{Label: "Discard unsaved changes", Disabled: ed.ReadOnly() || !ed.Modified(), Action: func() {
-				m.runDetachedAsyncCmd(m.discardEditorChanges(ed))
-			}},
-		},
-	})
+	var direct []ui.ContextMenuItem
+	document := []ui.ContextMenuItem{
+		{Label: "File encoding", Disabled: ed.ReadOnly(), Action: func() {
+			m.runDetachedAsyncCmd(m.openEncodingMenu(ed))
+		}},
+		{Label: "Format project", Disabled: ed.ReadOnly(), Action: func() {
+			m.runDetachedAsyncCmd(m.requestProjectFormat())
+		}},
+		{Label: "Discard unsaved changes", Disabled: ed.ReadOnly() || !ed.Modified(), Action: func() {
+			m.runDetachedAsyncCmd(m.discardEditorChanges(ed))
+		}},
+	}
+	direct = append(direct, ui.ContextMenuItem{Label: "Format document", Detail: "Shift+Alt+F", Disabled: ed.ReadOnly(), Action: func() {
+		m.runDetachedAsyncCmd(m.requestActiveEditorFormat())
+	}})
+	selectionFormat := ui.ContextMenuItem{Label: "Format selection", Detail: m.menuShortcut("edit.formatSelection"), Disabled: ed.ReadOnly() || !ed.HasSelection(), Action: func() {
+		m.runDetachedAsyncCmd(m.runEditorAction(ed, token, "edit.formatSelection"))
+	}}
+	if !selectionFormat.Disabled {
+		direct = append(direct, selectionFormat)
+	}
 
-	editing := ui.ContextMenuSection{SectionLabel: "Lines and selection"}
+	var editing []ui.ContextMenuItem
 	for _, id := range []ui.ActionID{"edit.duplicateLine", "edit.joinLines", "edit.deleteLine", "edit.toggleComment", "select.expand", "select.shrink"} {
 		action, _ := ui.FindEditorAction(id)
 		item := ui.ContextMenuItem{Label: action.Label, Disabled: ed.ReadOnly() && action.MutatesText}
@@ -127,15 +126,17 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			item.Detail = ui.FormatShortcut(m.actionRegistry.HintFor(id))
 		}
 		item.Action = func() { m.runDetachedAsyncCmd(m.runEditorAction(ed, token, id)) }
-		editing.Items = append(editing.Items, item)
+		if id == "edit.toggleComment" || id == "edit.duplicateLine" {
+			direct = append(direct, item)
+		} else {
+			editing = append(editing, item)
+		}
 	}
-	editing.Items = append(editing.Items, ui.ContextMenuItem{Label: "More editor actions", Detail: "Alt+/", Action: func() {
+	editing = append(editing, ui.ContextMenuItem{Label: "More editor actions", Detail: "Alt+/", Action: func() {
 		if m.EditorState.Editor == ed && ed.IsOpen() {
 			m.runDetachedAsyncCmd(m.openEditorActions())
 		}
 	}})
-	st.Sections = append(st.Sections, editing)
-
 	// Inspect the clicked source point even when a private selection retains
 	// the caret elsewhere. A stale menu cannot inspect a newer publication.
 	pos := diagnosticPosition
@@ -144,19 +145,19 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	hasLSP := m.ws.LSPMgr() != nil && m.ws.LSPMgr().ServerReady()
 	canRequest := hasLSP || m.manualLSPAvailable()
 
-	lspSection := ui.ContextMenuSection{SectionLabel: "Code"}
+	var code []ui.ContextMenuItem
 	if canRequest {
-		lspSection.Items = append(lspSection.Items, ui.ContextMenuItem{
+		direct = append(direct, ui.ContextMenuItem{
 			Label: "Go to definition", Detail: "Alt+.", Action: func() {
 				m.runDetachedAsyncCmd(m.requestNavigationCmd(insight.LSPNavigationDefinition))
 			},
 		})
-		lspSection.Items = append(lspSection.Items, ui.ContextMenuItem{
+		code = append(code, ui.ContextMenuItem{
 			Label: "Find references", Detail: "Alt+;", Action: func() {
 				m.runDetachedAsyncCmd(m.requestNavigationCmd(insight.LSPNavigationReferences))
 			},
 		})
-		lspSection.Items = append(lspSection.Items, ui.ContextMenuItem{
+		code = append(code, ui.ContextMenuItem{
 			Label: "Go to type definition", Detail: "Alt+T", Action: func() {
 				m.runDetachedAsyncCmd(m.requestNavigationCmd(insight.LSPNavigationTypeDefinition))
 			},
@@ -165,35 +166,35 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				m.runDetachedAsyncCmd(m.requestNavigationCmd(insight.LSPNavigationImplementation))
 			},
 		})
-		lspSection.Items = append(lspSection.Items, ui.ContextMenuItem{
-			Label: "Rename symbol", Detail: "F2", Disabled: !hasLSP, Action: func() {
+		if hasLSP {
+			direct = append(direct, ui.ContextMenuItem{Label: "Rename symbol", Detail: "F2", Action: func() {
 				m.startRename()
-			},
-		})
-		lspSection.Items = append(lspSection.Items, ui.ContextMenuItem{
+			}})
+		}
+		code = append(code, ui.ContextMenuItem{
 			Label: "Parameter information", Detail: "Alt+I", Disabled: !hasLSP, Action: func() {
 				m.runDetachedAsyncCmd(m.requestSignatureHelpCmd())
 			},
 		})
-		lspSection.Items = append(lspSection.Items, ui.ContextMenuItem{
+		direct = append(direct, ui.ContextMenuItem{
 			Label: "Code actions", Detail: ui.FormatShortcut(ui.CodeActionsChord), Action: func() {
 				m.runDetachedAsyncCmd(m.requestCodeActionsCmd())
 			},
 		})
 	}
 	if len(diags) > 0 {
-		lspSection.Items = append(lspSection.Items, ui.ContextMenuItem{
+		direct = append(direct, ui.ContextMenuItem{
 			Label: "Show diagnostics", Action: func() {
 				m.showDiagnosticAt(ed, factID, pos.Line, pos.Col)
 			},
 		})
 	}
-	if len(lspSection.Items) > 0 {
-		st.Sections = append(st.Sections, lspSection)
-	}
-
 	blame, hasBlame := ed.BlameAtLine(ed.CursorLine())
 	blameHash := blame.Hash
+	if hasBlame && blameHash != "" && !blame.Uncommitted {
+		direct = append(direct, ui.ContextMenuItem{Label: "Copy blame commit", Action: func() { m.copyToClipboard(blameHash) }})
+	}
+	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: append(direct, ask, m.fileLanguageItem(ed))})
 	line := ed.CursorLine()
 	_, _, hasHunk := ed.GitHunkAtLine(line)
 	fileScope, fileChanges, _ := m.gitChangesUnder(ed.FilePath())
@@ -201,60 +202,74 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if fileChanged {
 		fileReveal = gitdiff.ChangeKey(fileChanges[0])
 	}
-	gitSection := ui.ContextMenuSection{
-		SectionLabel: "Git",
-		Items: []ui.ContextMenuItem{
+	compare := []ui.ContextMenuItem{
+		{Label: "Compare with disk", Action: func() { m.startSourceControlMutation(m.compareEditorWithDisk(ed)) }},
+		{Label: "Compare with saved version", Action: func() { m.runDetachedAsyncCmd(m.openLocalDiff(ed, localDiffSaved)) }},
+	}
+	liveConflict := m.editor.liveEditorNeedsDecision(ed)
+	if liveConflict {
+		compare = append(compare, ui.ContextMenuItem{Label: "Show changes not applied", Action: func() {
+			m.startSourceControlMutation(m.OpenLiveEditorConflict(ed))
+		}})
+	}
+	var git []ui.ContextMenuItem
+	if fileChanged || hasHunk {
+		git = []ui.ContextMenuItem{
 			{Label: "Show Git changes", Disabled: !fileChanged, Action: func() {
 				m.startSourceControlMutation(m.openGitReview(fileScope, fileReveal))
 			}},
 			{Label: "Inspect change", Disabled: !hasHunk, Action: func() { m.inspectEditorChange(ed, line) }},
-			{Label: "Compare with disk", Action: func() { m.startSourceControlMutation(m.compareEditorWithDisk(ed)) }},
-			{Label: "Compare with saved version", Action: func() { m.runDetachedAsyncCmd(m.openLocalDiff(ed, localDiffSaved)) }},
-			{Label: "Show changes not applied", Disabled: !m.editor.liveEditorNeedsDecision(ed), Action: func() { m.startSourceControlMutation(m.OpenLiveEditorConflict(ed)) }},
 			{Label: "Next change", Disabled: len(ed.GitHunks()) == 0, Action: func() { m.jumpEditorChange(1) }},
 			{Label: "Previous change", Disabled: len(ed.GitHunks()) == 0, Action: func() { m.jumpEditorChange(-1) }},
-			{Label: "Copy blame commit", Disabled: !hasBlame || blameHash == "" || blame.Uncommitted, Action: func() {
-				m.copyToClipboard(blameHash)
-			}},
-		},
+		}
 	}
 	if item, ok := m.gitLineHistoryItem(ed); ok {
-		gitSection.Items = append(gitSection.Items, item)
+		git = append(git, item)
 	}
-	st.Sections = append(st.Sections, gitSection)
 
-	// View actions.
-	viewSection := ui.ContextMenuSection{
-		SectionLabel: "View",
-		Items: []ui.ContextMenuItem{
-			{Label: "Find", Detail: "Ctrl+F", Action: func() {
-				m.openFindReplace(false)
-			}},
-			{Label: "Find and replace", Detail: "Ctrl+H", Action: func() {
-				m.openFindReplace(true)
-			}},
-			{Label: "Go to line", Detail: "Ctrl+G", Action: func() {
-				m.openGoToLine()
-			}},
-			{Label: "Show document outline", Detail: "Alt+O", Disabled: !hasLSP, Action: func() {
-				m.runDetachedAsyncCmd(m.requestDocumentSymbolsCmd())
-			}},
-			{Label: "Show inlay hints", Detail: "Alt+J", Disabled: !hasLSP, Action: func() {
-				m.runDetachedAsyncCmd(m.openInlayInspectorCmd())
-			}},
-		},
+	view := []ui.ContextMenuItem{
+		{Label: "Find and replace", Detail: "Ctrl+H", Action: func() {
+			m.openFindReplace(true)
+		}},
+		{Label: "Go to line", Detail: "Ctrl+G", Action: func() {
+			m.openGoToLine()
+		}},
+	}
+	if hasLSP {
+		code = append(code, ui.ContextMenuItem{Label: "Show document outline", Detail: "Alt+O", Action: func() {
+			m.runDetachedAsyncCmd(m.requestDocumentSymbolsCmd())
+		}}, ui.ContextMenuItem{Label: "Show inlay hints", Detail: "Alt+J", Action: func() {
+			m.runDetachedAsyncCmd(m.openInlayInspectorCmd())
+		}})
 	}
 	if view := m.lsp.inlays[ed]; view != nil && view.hidden {
-		viewSection.Items = append(viewSection.Items, ui.ContextMenuItem{Label: "Show inlay hints", Action: func() {
+		code = append(code, ui.ContextMenuItem{Label: "Enable inlay hints", Action: func() {
 			m.setInlayViewHidden(false)
 			m.runDetachedAsyncCmd(m.syncInlayHints())
 		}})
-	} else {
-		viewSection.Items = append(viewSection.Items, ui.ContextMenuItem{Label: "Hide inlay hints", Action: func() {
+	} else if view != nil {
+		code = append(code, ui.ContextMenuItem{Label: "Hide inlay hints", Action: func() {
 			m.setInlayViewHidden(true)
 		}})
 	}
-	st.Sections = append(st.Sections, viewSection)
+	groups := []ui.ContextMenuItem{
+		ui.MenuGroup("Lines and selection", editing...),
+		ui.MenuGroup("Document", document...),
+		ui.MenuGroup("Find and go to", view...),
+		ui.MenuGroup("Compare", compare...),
+		ui.MenuGroup("Crude", crude...),
+	}
+	if len(code) > 0 {
+		groups = append(groups, ui.MenuGroup("Code", code...))
+	}
+	if len(git) > 0 {
+		groups = append(groups, ui.MenuGroup("Git", git...))
+	}
+	if doc, ok := m.planDocumentOf(ed); ok {
+		section := m.planReviewMenuSection(ed, doc)
+		groups = append(groups, ui.MenuGroup(section.SectionLabel, section.Items...))
+	}
+	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: groups})
 
 	return st
 }
@@ -515,65 +530,70 @@ func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState
 				st.Sections = append(st.Sections, m.paneTabCloseSection(m.paneOwner(tab.ID, tab.Group)))
 			}
 		}
+		return st
 	}
 	st.Sections = append(st.Sections, m.agentViewActions())
 	return st
 }
 
-// buildSidebarContextMenu creates the menu for right-click on a file
-// tree item.
+// buildSidebarContextMenu offers row actions on the clicked path and panel
+// actions on the Files background.
 func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if m.Tree == nil || m.Tree.Model == nil {
 		return nil
 	}
 
-	// Get the path under the click.
-	path := m.pathUnderMouse(mouse)
-	isDir := path != "" && m.Tree.Model.IsDir(path)
+	node := m.treeNodeUnderMouse(mouse)
+	path := ""
+	isDir := node != nil && node.IsDir
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
-	title := "▤ Explorer"
-	if path != "" {
-		if node := m.Tree.Model.NodeByPath(path); node != nil {
-			if isDir {
-				title = "▤ " + node.Name
-			} else {
-				title = "· " + node.Name
+	current := func() bool { return m.ws == owner && generation == m.workspaces.switchGen.Load() }
+	guard := func(action func()) func() {
+		return func() {
+			if current() {
+				action()
 			}
 		}
 	}
-	st := &ui.ContextMenuState{Title: title}
-
-	st.Sections = append(st.Sections, ui.ContextMenuSection{
-		SectionLabel: "Actions",
-		Items: []ui.ContextMenuItem{
-			{Label: "Open", Disabled: path == "" || isDir, Action: func() {
-				if path != "" {
-					_, _ = m.openFileFromTree(path)
-				}
-			}},
-			{Label: "Open to the side", Disabled: path == "" || isDir, Action: func() {
-				if path != "" && m.ws == owner && generation == m.workspaces.switchGen.Load() {
-					m.focusMainGroup(m.Win.SplitGroup(m.Win.ActiveGroup(), ui.Horizontal, false))
-					_, _ = m.openFileFromTree(path)
-				}
-			}},
-			{Label: "Open in window", Disabled: path == "" || isDir, Action: func() {
-				if path != "" {
-					m.runDetachedAsyncCmd(m.openFileInWindow(path))
-				}
-			}},
-			{Label: "Expand or collapse", Disabled: path == "" || !isDir, Action: func() {
-				if path != "" && isDir {
-					m.Tree.Model.ToggleExpand(path)
-				}
-			}},
-			{Label: desktopRevealLabel(), Disabled: path == "", Action: func() {
-				if path != "" && m.ws == owner && generation == m.workspaces.switchGen.Load() {
-					m.runDetachedAsyncCmd(m.revealTreePath(path, isDir))
-				}
-			}},
-		},
-	})
+	st := &ui.ContextMenuState{Title: "Files"}
+	if node != nil {
+		path = node.Path
+		st.Title = node.Name
+	}
+	add := func(label string, items ...ui.ContextMenuItem) {
+		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: label, Items: items})
+	}
+	if path != "" {
+		var actions []ui.ContextMenuItem
+		if isDir {
+			label := "Expand folder"
+			if node.IsExpanded {
+				label = "Collapse folder"
+			}
+			actions = append(actions, ui.ContextMenuItem{Label: label, Action: guard(func() {
+				m.runDetachedAsyncCmd(m.tree.screen.ToggleFolder(path))
+			})})
+		} else {
+			open := func() { m.runDetachedAsyncCmd(m.openPaneFiles([]string{path}, m.Win.ActiveGroup())) }
+			actions = append(actions,
+				ui.ContextMenuItem{Label: "Open", Action: guard(open)},
+				ui.MenuGroup("Open in",
+					ui.ContextMenuItem{Label: "Open to the side", Action: guard(func() {
+						m.focusMainGroup(m.Win.SplitGroup(m.Win.ActiveGroup(), ui.Horizontal, false))
+						open()
+					})},
+					ui.ContextMenuItem{Label: "Open in window", Action: guard(func() { m.runDetachedAsyncCmd(m.openFileInWindow(path)) })},
+				),
+			)
+			if !imagepreview.RasterPath(path) {
+				actions = append(actions, m.treeFileLanguageItem(path, current))
+			}
+		}
+		actions = append(actions, ui.ContextMenuItem{Label: desktopRevealLabel(), Action: guard(func() {
+			m.runDetachedAsyncCmd(m.revealTreePath(path, isDir))
+		})})
+		add("", actions...)
+	}
 
 	// New items go inside a folder, or beside a file, as in established IDEs.
 	createDir := m.ws.RootPath()
@@ -583,21 +603,21 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	case path != "":
 		createDir = m.Tree.Model.ParentDir(path)
 	}
-	createSection := ui.ContextMenuSection{SectionLabel: "Create", Items: []ui.ContextMenuItem{
-		{Label: "New file", Action: func() { m.startNewFileInTree(createDir) }},
-		{Label: "New folder", Action: func() { m.startNewFolderInTree(createDir) }},
-	}}
-	st.Sections = append(st.Sections, createSection)
+	create := []ui.ContextMenuItem{
+		{Label: "New file", Action: guard(func() { m.startNewFileInTree(createDir) })},
+		{Label: "New folder", Action: guard(func() { m.startNewFolderInTree(createDir) })},
+	}
+	if path == "" || isDir {
+		add("Create", create...)
+	}
 
 	// Each item runs the same tree action as its key, so menu, keyboard and
 	// drag and drop share one path.
 	treeAction := func(id string) func() {
-		return func() {
-			if m.ws == owner && generation == m.workspaces.switchGen.Load() {
-				cmd, _ := m.handleTreeAction(&ui.Action{ID: id, Payload: path})
-				m.runDetachedAsyncCmd(cmd)
-			}
-		}
+		return guard(func() {
+			cmd, _ := m.handleTreeAction(&ui.Action{ID: id, Payload: path})
+			m.runDetachedAsyncCmd(cmd)
+		})
 	}
 	pasteDetail := "Ctrl+V"
 	if m.treeClipboardReady() {
@@ -616,50 +636,54 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			ui.ContextMenuItem{Label: "Duplicate", Detail: "Ctrl+D", Action: treeAction(shelltree.ActionDuplicate)},
 			ui.ContextMenuItem{Label: "Rename", Detail: "F2", Action: treeAction(shelltree.ActionRename)},
 			ui.ContextMenuItem{Label: "Delete", Detail: "Delete", Action: treeAction(shelltree.ActionDelete)},
-			ui.ContextMenuItem{Label: "Copy path", Action: func() { m.copyToClipboard(path) }},
-			ui.ContextMenuItem{Label: "Copy relative path", Action: func() { m.copyToClipboard(m.treeRel(path)) }},
+			ui.ContextMenuItem{Label: "Copy path", Action: guard(func() { m.copyToClipboard(path) })},
+			ui.ContextMenuItem{Label: "Copy relative path", Action: guard(func() { m.copyToClipboard(m.treeRel(path)) })},
 		)
 	}
 	if m.tree.lastMove != nil && m.tree.lastMove.owner == m.ws {
 		editItems = append(editItems, ui.ContextMenuItem{Label: "Undo move", Detail: "Ctrl+Z", Action: treeAction(shelltree.ActionUndo)})
 	}
-	st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Edit", Items: editItems})
+	add("Edit", editItems...)
+	if path != "" && !isDir {
+		add("", ui.MenuGroup("New beside this file", create...))
+	}
 	if section, ok := m.explorerGitSection(path, isDir); ok {
 		st.Sections = append(st.Sections, section)
 	}
-	if path != "" && m.ws.HistoryService() != nil {
-		target := path
-		st.Sections = append(st.Sections, ui.ContextMenuSection{
-			SectionLabel: "Local history",
-			Items: []ui.ContextMenuItem{
-				{Label: "Show Local History of this item", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistoryForPath(target)) }},
-				{Label: "Open Local History", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistory()) }},
-			},
-		})
+	if m.ws.HistoryService() != nil {
+		if path != "" {
+			add("", ui.ContextMenuItem{Label: "Show Local History of this item", Action: guard(func() {
+				m.runDetachedAsyncCmd(m.openLocalHistoryForPath(path))
+			})})
+		} else {
+			add("", ui.ContextMenuItem{Label: "Open Local History", Action: guard(func() {
+				m.runDetachedAsyncCmd(m.openLocalHistory())
+			})})
+		}
+	}
+	if path != "" {
+		return st
 	}
 
 	hiddenLabel := "Show hidden files"
 	if m.Tree.Model.ShowHidden() {
 		hiddenLabel = "Hide hidden files"
 	}
-	st.Sections = append(st.Sections, ui.ContextMenuSection{
-		SectionLabel: "Explorer",
-		Items: []ui.ContextMenuItem{
-			{Label: "Focus search", Detail: "/", Action: func() {
-				m.setFocusTree()
-				if m.rootHost != nil {
-					m.rootHost.Focus(shelltree.FilterID)
-				}
-			}},
-			{Label: "Refresh", Detail: "Ctrl+R", Action: func() {
-				m.startSourceControlMutation(m.Tree.Model.RefreshFromDisk())
-			}},
-			{Label: "Collapse folders", Action: m.Tree.Model.CollapseAll},
-			{Label: hiddenLabel, Detail: "Ctrl+.", Action: func() {
-				m.runDetachedAsyncCmd(m.tree.screen.SetShowHidden(!m.Tree.Model.ShowHidden()))
-			}},
-		},
-	})
+	add("View",
+		ui.ContextMenuItem{Label: "Focus search", Detail: "/", Action: guard(func() {
+			m.setFocusTree()
+			if m.rootHost != nil {
+				m.rootHost.Focus(shelltree.FilterID)
+			}
+		})},
+		ui.ContextMenuItem{Label: "Refresh", Detail: "Ctrl+R", Action: guard(func() {
+			m.startSourceControlMutation(m.Tree.Model.RefreshFromDisk())
+		})},
+		ui.ContextMenuItem{Label: "Collapse folders", Action: guard(m.Tree.Model.CollapseAll)},
+		ui.ContextMenuItem{Label: hiddenLabel, Detail: "Ctrl+.", Action: guard(func() {
+			m.runDetachedAsyncCmd(m.tree.screen.SetShowHidden(!m.Tree.Model.ShowHidden()))
+		})},
+	)
 
 	return st
 }
@@ -669,16 +693,18 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 func (m *App) paneTabCloseSection(owner paneMenuOwner, first ...ui.ContextMenuItem) ui.ContextMenuSection {
 	return ui.ContextMenuSection{SectionLabel: "Tabs", Items: append(first,
 		ui.ContextMenuItem{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
-		ui.ContextMenuItem{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
-		ui.ContextMenuItem{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
-		ui.ContextMenuItem{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
+		ui.MenuGroup("Close tabs",
+			ui.ContextMenuItem{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
+			ui.ContextMenuItem{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
+			ui.ContextMenuItem{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
+		),
 	)}
 }
 
 // fileLocationItems copy or reveal the file of a document or image tab.
 func (m *App) fileLocationItems(path string, owner paneMenuOwner, tab window.Tab) []ui.ContextMenuItem {
 	return []ui.ContextMenuItem{
-		{Label: "Copy path", Action: func() { m.copyToClipboard(path) }},
+		{Label: "Copy path", Action: owner.action(m, func() { m.copyToClipboard(path) })},
 		{Label: "Reveal in tree", Action: func() { m.runDetachedAsyncCmd(m.beginUserTreeReveal(path, owner)) }},
 		{Label: desktopRevealLabel(), Action: func() {
 			current := m.Win.TabByID(tab.ID)
@@ -713,9 +739,8 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	document := (m.isEditorTabTitle(tab.Title) || isImageTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID)
 	st.Sections = append(st.Sections, m.paneTabCloseSection(owner, ui.ContextMenuItem{
 		Label: closeLabel, Detail: closeShortcut, Disabled: !tab.Closable,
-		Action: func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(tab.ID))) },
+		Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(tab.ID))) }),
 	}))
-	st.Sections = append(st.Sections, m.paneMenuSections(tab.ID)...)
 
 	// Get tab-specific info.
 	if document {
@@ -763,14 +788,11 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			if menu := m.terminalContextMenu(terminal); menu != nil {
 				st.Sections = append(st.Sections, menu.Sections...)
 			}
+		} else {
+			st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Panel", Items: []ui.ContextMenuItem{
+				{Label: "Move to panel", Action: owner.action(m, func() { m.dockPanel(id) })},
+			}})
 		}
-		st.Sections = append(st.Sections, ui.ContextMenuSection{
-			SectionLabel: "Panel",
-			Items: []ui.ContextMenuItem{
-				{Label: "Open in window", Action: func() { m.openPanelAsWindow(id) }},
-				{Label: "Move to panel", Action: func() { m.dockPanel(id) }},
-			},
-		})
 	}
 	if view := m.comparison.localDiffs[tab.ID]; view != nil && tab.Resource.Kind == window.ResourceLocalDiff {
 		// The comparison's rare choices live here, not in its content: the
@@ -807,6 +829,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			}
 		}
 	}
+	st.Sections = append(st.Sections, m.paneMenuSections(tab.ID)...)
 	return st
 }
 
@@ -842,9 +865,6 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		SectionLabel: "Clipboard",
 		Items: []ui.ContextMenuItem{
-			{Label: "Paste", Detail: "Ctrl+V", Action: func() {
-				m.pasteIntoInput()
-			}},
 			// Copy/Cut act on the whole draft, matching every other text
 			// control's menu. The Ctrl+C/Ctrl+X chords keep their selection
 			// semantics (copy a selection, or clear the draft).
@@ -857,6 +877,9 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
 				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 				m.composer.input.ClearDraft()
+			}},
+			{Label: "Paste", Detail: "Ctrl+V", Action: func() {
+				m.pasteIntoInput()
 			}},
 			{Label: "Clear input", Action: func() {
 				m.composer.input.ClearDraft()
@@ -923,9 +946,6 @@ func (m *App) buildAttachmentContextMenu(rr input.RefRange) *ui.ContextMenuState
 		{Label: "Open", Detail: "Space", Action: func() {
 			m.runDetachedAsyncCmd(m.openAttachment(rr.ID, false))
 		}},
-		{Label: native, Action: func() {
-			m.runDetachedAsyncCmd(m.openAttachmentIn(rr.ID, setting.AttachmentOpenCrude))
-		}},
 		{Label: "Rename", Action: func() {
 			m.startAttachmentRename(rr.ID, title)
 		}},
@@ -933,10 +953,13 @@ func (m *App) buildAttachmentContextMenu(rr input.RefRange) *ui.ContextMenuState
 			m.removeAttachment(rr)
 		}},
 	}
-	items = append(items,
+	items = append(items, ui.MenuGroup("Open in",
+		ui.ContextMenuItem{Label: native, Action: func() {
+			m.runDetachedAsyncCmd(m.openAttachmentIn(rr.ID, setting.AttachmentOpenCrude))
+		}},
 		ui.ContextMenuItem{Label: "Open with default app", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenSystem)) }},
 		ui.ContextMenuItem{Label: "Show in file manager", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenFileManager)) }},
-	)
+	))
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: items})
 	return st
 }

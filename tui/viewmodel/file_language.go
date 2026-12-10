@@ -1,18 +1,14 @@
 package viewmodel
 
 import (
-	"cmp"
 	"encoding/json"
 	"maps"
-	"slices"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
-	"crude/insight/catalog"
-	"crude/insight/syntax"
 	"crude/tui/editor"
+	"crude/tui/rendering"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
@@ -44,39 +40,53 @@ func (m *App) fileLanguageItem(ed *editor.Editor) ui.ContextMenuItem {
 	return ui.ContextMenuItem{Label: "Language", Detail: ed.LanguageName(), Submenu: m.fileLanguageMenu(ed)}
 }
 
-// fileLanguageMenu lists Automatic, Plain text and catalog languages with
-// linked Tree-sitter grammars. A row shows the language's file
-// extensions; search also matches them. The current choice is checked and
-// selected.
+// treeFileLanguageItem uses the clicked path, not the active document. The
+// tree has no editor to open or move focus to when the choice is saved.
+func (m *App) treeFileLanguageItem(path string, current func() bool) ui.ContextMenuItem {
+	choice := editor.FileLanguageChoice(path, m.editor.settings.FileLanguages)
+	detected := editor.DetectLanguageName(path)
+	list := languageMenu(choice, detected, func(id string) {
+		if current() {
+			m.setPathLanguage(path, id)
+		}
+	})
+	detail := detected
+	if choice != "" {
+		detail = editor.SyntaxChoiceName(choice)
+	}
+	return ui.ContextMenuItem{Label: "Language", Detail: detail, Submenu: list}
+}
+
 func (m *App) fileLanguageMenu(ed *editor.Editor) *ui.ContextMenuState {
-	choice := ed.LanguageChoice()
-	choose := func(id string) func() { return func() { m.setFileLanguage(ed, id) } }
+	return languageMenu(ed.LanguageChoice(), ed.DetectedLanguageName(),
+		func(id string) { m.setFileLanguage(ed, id) })
+}
+
+// languageMenu lists every bundled syntax choice, including file names and
+// aliases for search. Do not materialize hundreds of rows on right-click.
+func languageMenu(choice, detected string, set func(string)) *ui.ContextMenuState {
+	return &ui.ContextMenuState{Title: "Language", SearchPlaceholder: "Find a language", Prepare: func(menu *ui.ContextMenuState) {
+		fillLanguageMenu(menu, choice, detected, set)
+	}}
+}
+
+func fillLanguageMenu(menu *ui.ContextMenuState, choice, detected string, set func(string)) {
+	choose := func(id string) func() { return func() { set(id) } }
 	items := []ui.ContextMenuItem{
-		{ID: "automatic", Label: "Automatic", Detail: ed.DetectedLanguageName(), Checked: choice == "", Action: choose("")},
+		{ID: "automatic", Label: "Automatic", Detail: detected, Checked: choice == "", Action: choose("")},
 		{ID: "plain", Label: editor.PlainTextName, Checked: choice == setting.PlainTextLanguage, Action: choose(setting.PlainTextLanguage)},
 	}
-	cursor := 0
 	if choice == setting.PlainTextLanguage {
-		cursor = 1
+		menu.Cursor = 1
 	}
-	languages := catalog.Current().Languages()
-	slices.SortStableFunc(languages, func(a, b catalog.Language) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
-	})
-	for _, language := range languages {
-		if _, ok := syntax.LanguageFor(language); !ok {
-			continue
-		}
+	for _, language := range editor.SyntaxChoices() {
 		if language.ID == choice {
-			cursor = len(items)
+			menu.Cursor = len(items)
 		}
-		files := append(slices.Clone(language.Extensions), language.Filenames...)
-		detail := strings.Join(files[:min(2, len(files))], " ")
-		items = append(items, ui.ContextMenuItem{ID: "language:" + language.ID, Label: language.Name, Detail: detail,
-			SearchText: language.ID + " " + strings.Join(files, " "), Checked: language.ID == choice, Action: choose(language.ID)})
+		items = append(items, ui.ContextMenuItem{ID: "language:" + language.ID, Label: language.Name, Detail: rendering.TruncateLine(language.FileHint, 18),
+			SearchText: language.Search, Checked: language.ID == choice, Action: choose(language.ID)})
 	}
-	return &ui.ContextMenuState{Title: "Language", SearchPlaceholder: "Find a language", Cursor: cursor,
-		Sections: []ui.ContextMenuSection{{Searchable: true, Items: items}}}
+	menu.Sections = []ui.ContextMenuSection{{Searchable: true, Items: items}}
 }
 
 // openFileLanguageMenu opens the language list of the focused editor.
@@ -87,8 +97,8 @@ func (m *App) openFileLanguageMenu(ed *editor.Editor) tea.Cmd {
 	return m.openHeaderPopup(m.fileLanguageMenu(ed))
 }
 
-// setFileLanguage chooses the language of the editor's document: a catalog
-// language ID or setting.PlainTextLanguage. An empty choice returns the
+// setFileLanguage chooses the highlighting of the editor's document: a
+// syntax ID or setting.PlainTextLanguage. An empty choice returns the
 // document to the language its name selects.
 func (m *App) setFileLanguage(ed *editor.Editor, name string) {
 	if ed == nil || !ed.IsOpen() {
@@ -100,6 +110,10 @@ func (m *App) setFileLanguage(ed *editor.Editor, name string) {
 		m.forceFrame()
 		return
 	}
+	m.setPathLanguage(path, name)
+}
+
+func (m *App) setPathLanguage(path, name string) {
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	save := m.editor.fileLanguages
 	if save == nil || save.owner != owner || save.generation != generation {

@@ -727,9 +727,8 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	st = m.withReaderSelection(st, m.rootHost, mouse.X, mouse.Y)
 	open := m.openContextMenuState(mouse, st)
 	if region == regionSidebar && m.activity.view == activityFiles && st != nil && st == m.LastContextMenu {
-		path := m.pathUnderMouse(mouse)
-		if path != "" && !m.Tree.Model.IsDir(path) {
-			return m, tea.Batch(open, m.readLFSMenu(st, path))
+		if node := m.treeNodeUnderMouse(mouse); node != nil && !node.IsDir {
+			return m, tea.Batch(open, m.readLFSMenu(st, node.Path))
 		}
 	}
 	return m, open
@@ -775,7 +774,7 @@ func (m *App) openMenuFor(anchor ui.Rect, st *ui.ContextMenuState) tea.Cmd {
 // openContextMenuPlaced measures and opens a menu where place puts a menu
 // of that size.
 func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int) (int, int)) tea.Cmd {
-	if st == nil || len(st.Sections) == 0 {
+	if st == nil {
 		return nil
 	}
 	st.Build()
@@ -809,12 +808,14 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	m.overlayHost.Open(ui.OverlayContextMenu, fw, ui.PopoverPolicy(true), func() {
 		m.closeContextMenuLevels(1)
 		m.menus.active = 0
+		m.menus.placeRoot = nil
 		m.LastContextMenu = nil
 		if st.OnClose != nil {
 			st.OnClose()
 		}
 	})
 	m.LastContextMenu = st
+	m.menus.placeRoot = place
 	// OpenedAt retained for any remaining animation consumers; WindowFrame
 	// path does not animate reveal.
 	m.ContextMenuOpenedAt = time.Now()

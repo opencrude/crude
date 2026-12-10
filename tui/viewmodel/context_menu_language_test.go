@@ -22,14 +22,17 @@ func TestPaneMenusShowShortcutsNotDescriptions(t *testing.T) {
 	paneJourneySize(app, 160, 44)
 	openEditorTabs(t, app, "menu.go")
 	tab := app.Win.ActiveTab().ID
-	check := func(where string, sections []ui.ContextMenuSection) map[string]string {
+	var check func(string, []ui.ContextMenuSection) map[string]string
+	check = func(where string, sections []ui.ContextMenuSection) map[string]string {
 		t.Helper()
 		rows := map[string]string{}
 		for _, section := range sections {
 			for _, item := range section.Items {
 				if item.Submenu != nil {
 					if item.Label != "Language" {
-						t.Errorf("%s: %q opens an unexpected submenu", where, item.Label)
+						for label, shortcut := range check(where+" / "+item.Label, item.Submenu.Sections) {
+							rows[label] = shortcut
+						}
 					}
 					continue // Language shows the active choice instead of a shortcut.
 				}

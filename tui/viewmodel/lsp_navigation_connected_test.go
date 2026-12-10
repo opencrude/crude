@@ -266,21 +266,10 @@ func TestConnectedNavigationFourKeysAndCodeContextActions(t *testing.T) {
 			for _, contextAction := range []bool{false, true} {
 				if contextAction {
 					menu := one.app.buildEditorContextMenu(tea.Mouse{X: -1, Y: -1})
-					found := false
-					for _, section := range menu.Sections {
-						if section.SectionLabel != "Code" {
-							continue
-						}
-						for _, item := range section.Items {
-							if item.Label == entry.label && !item.Disabled && item.Action != nil {
-								found = true
-								item.Action() // The real callback must actually schedule the command.
-							}
-						}
+					if entry.kind != insight.LSPNavigationDefinition {
+						menu = menuItem(t, menu, "Code").Submenu
 					}
-					if !found {
-						t.Fatalf("Code context menu omitted %q", entry.label)
-					}
+					activateMenuItem(t, menu, entry.label)
 					remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.navigation != nil && one.app.lsp.navigation.shown })
 				} else {
 					f.open(t, tea.KeyPressMsg{Code: entry.code, Mod: tea.ModAlt})
@@ -402,13 +391,7 @@ func TestConnectedNavigationDuringRestartLanguageServers(t *testing.T) {
 		return status == insight.LSPStarting
 	})
 	menu := one.app.buildEditorContextMenu(tea.Mouse{X: -1, Y: -1})
-	found := false
-	for _, section := range menu.Sections {
-		for _, item := range section.Items {
-			found = found || item.Label == "Find references" && !item.Disabled
-		}
-	}
-	if !found {
+	if item := menuItem(t, menuItem(t, menu, "Code").Submenu, "Find references"); item.Disabled {
 		t.Fatal("Restart Language Servers removed Find references from the Code menu")
 	}
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: ';', Mod: tea.ModAlt})

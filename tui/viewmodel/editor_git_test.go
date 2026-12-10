@@ -86,11 +86,8 @@ func TestEditorContextMenuCopyBlameCommit(t *testing.T) {
 	app, paths := newInputContractEditorApp(t, "blame.go")
 	menu := app.buildEditorContextMenu(tea.Mouse{})
 	item, ok := contextMenuItem(menu, "Copy blame commit")
-	if !ok {
-		t.Fatal("editor menu is missing Copy blame commit")
-	}
-	if !item.Disabled {
-		t.Fatal("Copy blame commit must stay disabled until blame is loaded")
+	if ok {
+		t.Fatal("Copy blame commit must stay absent until blame is loaded")
 	}
 
 	app.editor.gitGen.Store(1)

@@ -57,6 +57,32 @@ func levelWindowOpen(app *App, depth int) bool {
 	return app.overlayHost.IsOpen(ui.ContextMenuLevelID(depth))
 }
 
+func TestEditorMenuKeepsPrimaryActionsVisibleAtCompactSize(t *testing.T) {
+	app := goToLineApp(t, 30)
+	paneJourneySize(app, 80, 24)
+	ed := app.EditorState.Editor
+	ed.SetSelection(0, 0, 0, 4)
+	r, ok := app.screenRectOf(app.editor.screen.ID())
+	if !ok {
+		t.Fatal("editor not mounted")
+	}
+	_, _ = app.Update(tea.MouseClickMsg{X: r.X + 8, Y: r.Y + 1, Button: tea.MouseRight})
+	paneRequireMenuBounds(t, app)
+	menu, _, _ := app.contextMenuLevel(0)
+	for _, label := range []string{"Copy selection", "Cut", "Paste", "Find", "Format document", "Ask Crude"} {
+		if row := menuItem(t, menu, label); row.Disabled || row.Submenu != nil || row.Action == nil {
+			t.Errorf("%s is not a direct editor action", label)
+		}
+	}
+	if _, atRoot := contextMenuItem(menu, "Go to line"); atRoot {
+		t.Fatal("a secondary navigation action took another root row")
+	}
+	paneChooseMenuPath(t, app, false, "Find and go to", "Go to line")
+	if app.TextPrompt == nil || app.TextPrompt.Title != "Go to line" || levelWindowOpen(app, 0) {
+		t.Fatal("the nested action did not reach the existing line prompt")
+	}
+}
+
 // Hovering a row with a submenu opens the next level beside it: its first
 // row is on the hovered row, the parent does not move, and the keyboard
 // stays with the parent. A row without a submenu closes the level.
@@ -205,7 +231,7 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 		_ = app.View()
 	}
 	path := filepath.Join(app.ws.RootPath(), "notes.txt")
-	if err := os.WriteFile(path, []byte("def main():\n    return 1\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("<p>Some text</p>\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	openEditorTabs(t, app, "notes.txt")
@@ -220,9 +246,6 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	direct := make(map[string]string)
 	for _, section := range tabMenu.Sections {
 		for _, item := range section.Items {
-			if item.Submenu != nil && item.Label != "Language" {
-				t.Errorf("%q should be a direct tab menu action", item.Label)
-			}
 			if item.Action != nil && item.Submenu == nil {
 				direct[item.Label] = section.SectionLabel
 			}
@@ -230,8 +253,8 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	}
 	for action, section := range map[string]string{
 		"Close other tabs": "Tabs", "Close saved files": "File",
-		"Split right": "Split", "Split containing layout": "Split",
-		"Move beside a pane": "Move", "Open in window": "Window",
+		"Split right": "Pane", "Copy path": "File",
+		"Move beside a pane": "Pane", "Open in window": "Pane",
 	} {
 		if got := direct[action]; got != section {
 			t.Errorf("%q is in %q, want a direct action in %q", action, got, section)
@@ -241,22 +264,30 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	if !levelWindowOpen(app, 1) || app.menus.levels[0].Title != "Language" {
 		t.Fatal("Language did not open the language list")
 	}
-	for _, r := range "python" {
+	menu, child, _ := app.contextMenuLevel(1)
+	if len(menu.FlatItems) < 250 {
+		t.Fatal("the tab language picker does not show the bundled inventory")
+	}
+	_, beforeHeight := child.Size()
+	for _, r := range "html" {
 		paneJourneyKey(app, r, 0)
+	}
+	if _, height := child.Size(); height >= beforeHeight {
+		t.Fatal("the filtered language list kept the height of the full inventory")
 	}
 	paneJourneyKey(app, tea.KeyEnter, 0)
 	if levelWindowOpen(app, 0) {
 		t.Fatal("choosing a language left the menu open")
 	}
-	if ed.LanguageName() != "Python" {
-		t.Fatalf("the editor shows %q after the Python choice", ed.LanguageName())
+	if ed.LanguageName() != "HTML" {
+		t.Fatalf("the editor shows %q after the HTML choice", ed.LanguageName())
 	}
-	if !strings.Contains(frameText(app), "Python") {
+	if !strings.Contains(frameText(app), "HTML") {
 		t.Fatal("the status bar does not show the chosen language")
 	}
 	deliver()
 	key := setting.FileLanguageKey(path)
-	if got := ws.LoadAppSettings().Editor.FileLanguages[key]; got != "python" {
+	if got := ws.LoadAppSettings().Editor.FileLanguages[key]; got != "html" {
 		t.Fatalf("saved choice %q", got)
 	}
 
@@ -264,18 +295,20 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	_ = app.View()
 	openEditorTabs(t, app, "notes.txt")
 	reopened := app.EditorState.Editor
-	if reopened.LanguageName() != "Python" {
+	if reopened.LanguageName() != "HTML" {
 		t.Fatalf("a reopened file shows %q", reopened.LanguageName())
 	}
 	checked := ""
-	for _, section := range app.fileLanguageMenu(reopened).Sections {
+	picker := app.fileLanguageMenu(reopened)
+	picker.Build()
+	for _, section := range picker.Sections {
 		for _, item := range section.Items {
 			if item.Checked {
 				checked += item.Label
 			}
 		}
 	}
-	if checked != "Python" {
+	if checked != "HTML" {
 		t.Fatalf("the language list checks %q", checked)
 	}
 

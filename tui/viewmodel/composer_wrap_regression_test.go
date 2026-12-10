@@ -10,6 +10,36 @@ import (
 	"crude/tui/cell"
 )
 
+func TestComposerCaretAfterFillingWrappedRow(t *testing.T) {
+	for _, width := range []int{80, 160} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			app := newFullTestApp(t)
+			wsOf(app).Logger = stubLogger{}
+			app.width, app.height = width, 40
+			app.AddOrchestrator("owner")
+			app.maybeHydrateComposerDraft()
+			app.paintShellFrame()
+			pad := app.Theme.Spacing.PadLR
+			textWidth := app.composer.rect.W - 2*pad
+			original := "A long draft " + strings.Repeat("x", textWidth-1)
+			app.composer.input.SetInput(original)
+			app.composer.input.SetCursorFlat(len(original))
+			app.paintShellFrame()
+
+			_, _ = app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+			app.paintShellFrame()
+			if app.composer.input.Value() != original+"x" || app.composer.input.CursorFlat() != len(original)+1 {
+				t.Fatal("filling the row changed draft text or the insertion boundary")
+			}
+			b := app.composer.rect
+			caret := app.mainSurf.Buffer().Get(b.X+pad, b.Y+3)
+			if b.H < 4 || caret.Char != ' ' || !caret.Attr.Has(cell.AttrReverse) {
+				t.Fatalf("the filled row has no visible end caret: bounds=%+v candidate=%+v", b, caret)
+			}
+		})
+	}
+}
+
 func TestComposerTypingSpaceInWrappedGapKeepsDraftAndPaintedCursor(t *testing.T) {
 	for _, width := range []int{80, 160} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

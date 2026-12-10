@@ -167,14 +167,25 @@ func TestGitRefMenuRejectsStalePromptAndList(t *testing.T) {
 
 func findGitRefMenuItem(t *testing.T, app *App, label string) ui.ContextMenuItem {
 	t.Helper()
-	if app.LastContextMenu != nil {
-		for _, section := range app.LastContextMenu.Sections {
+	var find func(*ui.ContextMenuState) (ui.ContextMenuItem, bool)
+	find = func(menu *ui.ContextMenuState) (ui.ContextMenuItem, bool) {
+		if menu == nil {
+			return ui.ContextMenuItem{}, false
+		}
+		for _, section := range menu.Sections {
 			for _, item := range section.Items {
 				if item.Label == label {
-					return item
+					return item, true
+				}
+				if child, ok := find(item.Submenu); ok {
+					return child, true
 				}
 			}
 		}
+		return ui.ContextMenuItem{}, false
+	}
+	if item, ok := find(app.LastContextMenu); ok {
+		return item
 	}
 	t.Fatalf("Git menu item %q is missing from %+v", label, app.LastContextMenu)
 	return ui.ContextMenuItem{}

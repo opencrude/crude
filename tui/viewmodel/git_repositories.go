@@ -120,27 +120,44 @@ func (m *App) gitRepositoryLocationItems(root string, valid func() bool) []ui.Co
 }
 
 func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
-	items := m.gitSetupMenuItems(msg)
-	items = append(items, m.gitRepositoryMappingItems(m.git.panel.Snapshot().RepositoryRoot)...)
-	items = append(items, m.gitRefMenuItems()...)
-	items = append(items, m.gitWorktreeMenuItems()...)
-	if len(msg.roots) > 1 {
-		items = append(items, ui.ContextMenuItem{Label: "Fetch all repositories…", Action: func() { m.confirmGitFetchAll(msg) }})
-		items = append(items, m.gitGroupMenuItems(msg)...)
+	var items, groups []ui.ContextMenuItem
+	root := m.git.panel.Snapshot().RepositoryRoot
+	group := func(label string, actions []ui.ContextMenuItem) {
+		if len(actions) > 0 {
+			groups = append(groups, ui.MenuGroup(label, actions...))
+		}
 	}
-	if root := m.git.panel.Snapshot().RepositoryRoot; root != "" {
-		items = append(items, m.gitTrackingLogItems(msg)...)
-		items = append(items, m.gitCommitWorkflowMenuItems(msg.owner, root)...)
+	setup := m.gitSetupMenuItems(msg)
+	if root == "" {
+		items = append(items, setup...)
+	} else {
+		group("Repository setup", setup)
+	}
+	group("Repository list", m.gitRepositoryMappingItems(root))
+	if refs := m.gitRefMenuItems(); len(refs) > 0 {
+		items = append(items, refs[0]) // Manage branches is a frequent repository action.
+		group("Revisions, tags and stashes", refs[1:])
+	}
+	group("Worktrees and patches", m.gitWorktreeMenuItems())
+	if len(msg.roots) > 1 {
+		group("Multiple repositories", append([]ui.ContextMenuItem{
+			{Label: "Fetch all repositories…", Action: func() { m.confirmGitFetchAll(msg) }},
+		}, m.gitGroupMenuItems(msg)...))
+	}
+	if root != "" {
+		group("Incoming and outgoing commits", m.gitTrackingLogItems(msg))
+		group("Commit options", m.gitCommitWorkflowMenuItems(msg.owner, root))
 		var selected []gitrepo.Change
+		var changes []ui.ContextMenuItem
 		if change, ok := m.git.panel.SelectedChange(); ok {
 			selected = append(selected, change)
 			if item, ok := m.gitIgnoreItem(change); ok {
-				items = append(items, item)
+				changes = append(changes, item)
 			}
 		}
-		items = append(items, m.gitChangelistItems(selected)...)
+		changes = append(changes, m.gitChangelistItems(selected)...)
 		if _, ok := m.ws.(shellport.GitShelf); ok {
-			items = append(items,
+			changes = append(changes,
 				ui.ContextMenuItem{Label: "Shelve changes…", Action: func() {
 					if m.gitPushCurrent(msg.owner, root) {
 						m.chooseGitShelfFiles()
@@ -153,6 +170,7 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 				}},
 			)
 		}
+		group("Changes and shelves", changes)
 		items = append(items, ui.ContextMenuItem{Label: "Review push…", Action: func() {
 			if m.gitPushCurrent(msg.owner, root) {
 				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Push"))
@@ -162,12 +180,14 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Pull"))
 			}
 		}})
-		items = append(items, ui.ContextMenuItem{Label: "Manage remotes…", Action: func() {
-			m.runDetachedAsyncCmd(m.openGitSyncRemotes("Manage"))
-		}})
+		remotes := []ui.ContextMenuItem{{Label: "Manage remotes…", Action: func() {
+			if m.gitPushCurrent(msg.owner, root) {
+				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Manage"))
+			}
+		}}}
 		valid := func() bool { return msg.sequence == m.git.repositoryGen && m.gitPushCurrent(msg.owner, root) }
 		if service, ok := m.gitPanelService().(shellport.GitFullHistory); ok && m.git.panel.Snapshot().Shallow {
-			items = append(items, ui.ContextMenuItem{Label: "Fetch Full History", Action: func() {
+			remotes = append(remotes, ui.ContextMenuItem{Label: "Fetch Full History", Action: func() {
 				if valid() && m.git.panel.Snapshot().Shallow {
 					m.runDetachedAsyncCmd(m.runGitRemote("Fetch full history", "Fetched full history", func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 						return gitrepo.SyncResult{}, service.FetchFullHistory(ctx)
@@ -175,9 +195,14 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 				}
 			}})
 		}
+		group("Remote settings", remotes)
 		items = append(items, m.gitRepositoryLocationItems(root, valid)...)
 	}
-	return &ui.ContextMenuState{Title: "Repository actions", SearchPlaceholder: "Find a Git action", Sections: []ui.ContextMenuSection{{SectionLabel: m.git.panel.Snapshot().RepositoryRoot, Searchable: true, Items: items}}}
+	sections := []ui.ContextMenuSection{{SectionLabel: root, Items: items}}
+	if len(groups) > 0 {
+		sections = append(sections, ui.ContextMenuSection{Items: groups})
+	}
+	return &ui.ContextMenuState{Title: "Repository actions", SearchPlaceholder: "Find a Git action", Sections: sections}
 }
 
 func (m *App) openGitRepositoryPath() {

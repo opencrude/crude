@@ -79,7 +79,7 @@ func (j *askOrderJourney) begin(t *testing.T, kind askKind, laterKey tea.KeyPres
 		defer restore()
 		menu := app.buildEditorContextMenu(tea.Mouse{})
 		var finish func()
-		for _, section := range menu.Sections {
+		for _, section := range menuItem(t, menu, "Crude").Submenu.Sections {
 			for _, item := range section.Items {
 				if item.Label == "Finish this change" {
 					finish = item.Action

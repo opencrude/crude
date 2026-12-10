@@ -13,28 +13,36 @@ import (
 	"crude/types/syntaxdata"
 )
 
-// The editor stores explicit choices by catalog ID. A choice selects a linked
-// tree-sitter grammar or plain text. Automatic preserves normal path-based
+// The editor stores explicit choices by syntax ID. A choice selects a linked
+// grammar, a bundled lexer, or plain text. Automatic preserves normal path-based
 // detection and any existing lexical coverage. Language servers ignore it.
 
 // PlainTextName is the display name of a document without highlighting.
 const PlainTextName = "Plain text"
 
-// LanguageChoice returns the catalog language ID that the user chose for the
+// LanguageChoice returns the syntax ID that the user chose for the
 // document, setting.PlainTextLanguage, or "" when its name decides. A stored
-// ID that the catalog no longer has is ignored.
+// ID that no longer has a highlighter is ignored.
 func (e *Editor) LanguageChoice() string {
 	if e.buf == nil {
 		return ""
 	}
-	choice := e.buf.pathlessLanguage
 	if e.filePath != "" {
-		choice = e.buf.languageChoices[setting.FileLanguageKey(e.filePath)]
+		return FileLanguageChoice(e.filePath, e.buf.languageChoices)
 	}
+	return validLanguageChoice(e.buf.pathlessLanguage)
+}
+
+// FileLanguageChoice returns the effective saved choice, even for an unopened file.
+func FileLanguageChoice(path string, choices map[string]string) string {
+	return validLanguageChoice(choices[setting.FileLanguageKey(path)])
+}
+
+func validLanguageChoice(choice string) string {
 	if choice == "" || choice == setting.PlainTextLanguage {
 		return choice
 	}
-	if language, ok := catalog.Current().Language(choice); !ok || !hasNativeLanguage(language) {
+	if _, ok := syntaxChoices().byID[choice]; !ok {
 		return ""
 	}
 	return choice
@@ -55,7 +63,7 @@ func (e *Editor) SetLanguageChoices(choices map[string]string) {
 }
 
 // SetPathlessLanguage chooses the language of a document without a path: a
-// catalog language ID, setting.PlainTextLanguage, or "" for its name. The
+// syntax ID, setting.PlainTextLanguage, or "" for its name. The
 // choice lasts while the document is open.
 func (e *Editor) SetPathlessLanguage(choice string) {
 	if e.buf == nil {
@@ -82,21 +90,32 @@ func (e *Editor) LanguageName() string {
 }
 
 func (e *Editor) currentLanguageLabel() string {
-	switch choice := e.LanguageChoice(); choice {
+	if choice := e.LanguageChoice(); choice != "" {
+		return SyntaxChoiceName(choice)
+	}
+	return e.DetectedLanguageName()
+}
+
+// SyntaxChoiceName returns the display name for an explicit syntax choice.
+func SyntaxChoiceName(choice string) string {
+	switch choice {
 	case "":
-		return e.DetectedLanguageName()
+		return ""
 	case setting.PlainTextLanguage:
 		return PlainTextName
 	default:
-		language, _ := catalog.Current().Language(choice)
-		return language.Name
+		return syntaxChoices().byID[choice].Name
 	}
 }
 
 // DetectedLanguageName is the display name of the language that the
 // document's name selects.
 func (e *Editor) DetectedLanguageName() string {
-	path := e.languagePath()
+	return DetectLanguageName(e.languagePath())
+}
+
+// DetectLanguageName returns the display name for automatic, path-based detection.
+func DetectLanguageName(path string) string {
 	if language, ok := catalog.Current().LanguageForPath(path, nil); ok && language.Name != "" {
 		return language.Name
 	}
@@ -130,13 +149,13 @@ func (e *Editor) catalogLanguage() (catalog.Language, bool) {
 	case setting.PlainTextLanguage:
 		return catalog.Language{}, false
 	default:
-		return catalog.Current().Language(choice)
+		return catalog.Current().Language(syntaxChoices().byID[choice].catalogID)
 	}
 }
 
-// syntaxLexer keeps the existing lexical fallback for automatic detection only.
+// syntaxLexer chooses the bundled lexer for automatic or explicit highlighting.
 func (e *Editor) syntaxLexer() chroma.Lexer {
-	switch e.LanguageChoice() {
+	switch choice := e.LanguageChoice(); choice {
 	case "":
 		if lexer := rendering.MatchLexer(e.languagePath()); lexer != nil {
 			return lexer
@@ -145,6 +164,10 @@ func (e *Editor) syntaxLexer() chroma.Lexer {
 		// The plain lexer emits a single uncolored span and retains the
 		// bracket index, just like an automatically detected text file.
 		return lexers.Get(setting.PlainTextLanguage)
+	default:
+		if lexer := syntaxChoices().byID[choice].lexer; lexer != nil {
+			return lexer
+		}
 	}
 	return lexers.Fallback
 }
@@ -154,22 +177,18 @@ func plainLexer(lexer chroma.Lexer) bool {
 	return name == lexers.Fallback.Config().Name || strings.EqualFold(name, "plaintext")
 }
 
-func hasNativeLanguage(language catalog.Language) bool {
-	_, ok := syntax.LanguageFor(language)
-	return ok
-}
-
 // nativeLanguage is the linked tree-sitter grammar of the document's
 // language.
 func (e *Editor) nativeLanguage() (syntaxdata.LanguageID, bool) {
-	if e.LanguageChoice() == "" {
+	choice := e.LanguageChoice()
+	if choice == "" {
 		return syntax.LanguageForPath(e.languagePath())
 	}
-	language, ok := e.catalogLanguage()
-	if !ok {
+	if choice == setting.PlainTextLanguage {
 		return "", false
 	}
-	return syntax.LanguageFor(language)
+	grammar := syntaxChoices().byID[choice].grammar
+	return grammar, grammar != ""
 }
 
 // sharedSyntax reports whether the core's syntax applies. The core parses a

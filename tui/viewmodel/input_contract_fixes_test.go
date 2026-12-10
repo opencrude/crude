@@ -183,7 +183,7 @@ func TestInputContractsEditorMenuHasNoNoopFormatSelection(t *testing.T) {
 	app, _ := newInputContractEditorApp(t, "selection.go")
 	ed := app.EditorState.Editor
 	item, ok := contextMenuItem(app.buildEditorContextMenu(tea.Mouse{}), "Format selection")
-	if !ok || !item.Disabled {
+	if ok && !item.Disabled {
 		t.Fatal("no selection must not expose an enabled formatting action")
 	}
 	ed.SetSelection(0, 0, 0, 7)

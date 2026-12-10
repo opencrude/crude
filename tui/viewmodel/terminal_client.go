@@ -591,10 +591,24 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 				return nil
 			})
 		})},
-		{Label: "Open as tab", Action: guard(func() { m.openTerminalAsTab(id) })},
-		{Label: "Open as window", Action: guard(func() { m.promoteTerminal(id) })},
-		{Label: "Move to panel", Action: guard(func() { m.dockTerminal(id) })},
 		{Label: "Kill terminal", Action: guard(func() { m.closeTerminal(id) })},
+	}
+	place := m.terminals.placement(id)
+	var destinations []ui.ContextMenuItem
+	tab := m.panelTab("terminal/" + id)
+	if tab == nil || m.Win.IsFloating(tab.Group) {
+		destinations = append(destinations, ui.ContextMenuItem{Label: "Open as tab", Action: guard(func() { m.openTerminalAsTab(id) })})
+	}
+	if place != terminalruntime.Floating && (tab == nil || !m.Win.IsFloating(tab.Group)) {
+		destinations = append(destinations, ui.ContextMenuItem{Label: "Open as window", Action: guard(func() { m.promoteTerminal(id) })})
+	}
+	if place != terminalruntime.Docked {
+		destinations = append(destinations, ui.ContextMenuItem{Label: "Move to panel", Action: guard(func() { m.dockTerminal(id) })})
+	}
+	if len(destinations) == 1 {
+		manage = append(manage, destinations[0])
+	} else if len(destinations) > 1 {
+		manage = append(manage, ui.MenuGroup("Place terminal", destinations...))
 	}
 	return &ui.ContextMenuState{Title: screen.Title(), Sections: []ui.ContextMenuSection{{Items: items}, {Items: manage}}}
 }

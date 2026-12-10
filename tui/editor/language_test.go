@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/alecthomas/chroma/v2/lexers"
 
 	"crude/tui/theme"
 	"crude/types/setting"
@@ -92,12 +95,37 @@ func TestPathlessDocumentLanguageChoice(t *testing.T) {
 	}
 }
 
-func TestLanguageChoicesRequireALinkedGrammar(t *testing.T) {
-	e, path := openLanguageFile(t, "build.txt", "fn main() {}\n")
-	for _, choice := range []string{"rust", "no-such-language"} {
-		e.SetLanguageChoices(map[string]string{setting.FileLanguageKey(path): choice})
-		if e.LanguageChoice() != "" || e.LanguageName() != e.DetectedLanguageName() {
-			t.Fatalf("unsupported choice %q did not leave the file on Automatic", choice)
+func TestLanguageChoicesCoverBundledHighlighters(t *testing.T) {
+	choices := SyntaxChoices()
+	names := make(map[string]bool)
+	for _, choice := range choices {
+		key := strings.ToLower(choice.Name)
+		if names[key] || SyntaxChoiceName(choice.ID) != choice.Name {
+			t.Errorf("duplicate or unresolved choice %q (%s)", choice.Name, choice.ID)
 		}
+		names[key] = true
+	}
+	for _, lexer := range lexers.GlobalLexerRegistry.Lexers {
+		if !plainLexer(lexer) && !names[strings.ToLower(lexer.Config().Name)] {
+			t.Errorf("missing bundled lexer %q", lexer.Config().Name)
+		}
+	}
+	t.Logf("%d selectable highlighters", len(choices))
+}
+
+func TestExplicitLexicalLanguageOverridesAutomaticNativeSyntax(t *testing.T) {
+	line := "<div>text</div>"
+	e, path := openLanguageFile(t, "note.go", line)
+	key := setting.FileLanguageKey(path)
+	e.SetLanguageChoices(map[string]string{key: "html"})
+	if e.LanguageName() != "HTML" || e.sharedSyntax() {
+		t.Fatal("the HTML choice left the path's native syntax in charge")
+	}
+	if colors := lineColors(t, e, line, len(line)); colors[1] == "" || colors[1] == colors[5] {
+		t.Fatalf("HTML tag and text did not receive different ink: %q", colors)
+	}
+	e.SetLanguageChoices(map[string]string{key: "no-such-language"})
+	if e.LanguageChoice() != "" || e.LanguageName() != "Go" || !e.sharedSyntax() {
+		t.Fatal("an unsupported choice did not return to Automatic")
 	}
 }

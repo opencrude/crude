@@ -69,7 +69,7 @@ The core document owns the decision state; the shell only asks.
   becomes the saved file as one author undo group, then the view closes. An
   unnamed document becomes empty, so closing frees it. Closing one of several
   views of the same document never asks. The editor context menu has
-  **Discard unsaved changes**, the same reload without closing.
+  **Document → Discard unsaved changes**, the same reload without closing.
 - An open file that changes on disk is applied at once by the core
   (`livedoc.Service.reconcileLocked`), never at the next Save or close:
   - Saved text follows the file with the smallest exact edits
@@ -733,25 +733,26 @@ refresh after success without dropping the query/replacement draft.
 
 ### File language
 
-The status bar shows the language of the focused document. It, **Language** in
-the tab and editor menus, and **Change Language** in the palette open the
-language list beside the row: **Automatic** (with the language that the file's
-name selects), **Plain text**, and [catalog](code-intelligence-catalog.md) languages with linked Tree-sitter
-grammars, listed by name with their extensions. Search matches the name, the catalog ID and the extensions. The
-current choice is checked and selected.
+The status bar shows the language of the focused document. Select it, use
+**Language** in the tab or editor menu, or run **Change Language** from the
+palette to open the language list. In Files, right-click a file and select
+**Language** to set its choice without opening it. The list includes
+**Automatic** (with the language the file name selects), **Plain text**, and
+every bundled syntax highlighter. Search matches names, aliases, extensions,
+and file names. The current choice is checked and selected.
 
-A choice is the catalog language ID, stored as an application preference keyed
+A choice is a syntax ID, stored as an application preference keyed
 by the file (`editor.file_languages`, see [settings](settings.md)). An unnamed
 document keeps its choice while it is open and gives it to the file that its
-first save creates. An ID that the catalog no longer has is ignored, so the
-file's name decides again. The choice selects highlighting and the editing
-facts of that catalog language (comments, brackets, indentation, folds).
+first save creates. If the highlighter is not available, the file name
+decides again. The choice selects highlighting and the associated
+[catalog](code-intelligence-catalog.md) editing facts, when available.
 Language servers still follow the file name.
 
-An explicit language uses [Tree-sitter](native-syntax.md): the core parses it
-when it matches the path’s grammar; otherwise the editor parses the selected
-language. Automatic keeps the existing lexical coverage for files without a
-linked grammar. Chroma does not supply the selectable languages.
+A choice with a linked [Tree-sitter grammar](native-syntax.md) uses it. The
+core parses the file when the choice agrees with its path's grammar.
+Otherwise the editor uses the chosen grammar or the bundled lexical
+highlighter. A choice does not download tools or start a language server.
 
 ### File encoding
 

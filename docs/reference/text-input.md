@@ -30,6 +30,11 @@ shared control, never to one popup.
   A cursor inside continuation whitespace omitted by WordWrap maps to the next
   segment's column zero without changing the draft or cursor offset; never slice
   from a visible segment start past a logical cursor in that omitted gap.
+  At a full row boundary the caret uses the next row. If the last row of an
+  editable line is full, the projection adds an empty insertion row. It adds
+  no source newline. Keyboard and pointer navigation both reach it. At a full
+  read-only line, the caret marks the final whole grapheme without adding a row.
+  Spaces omitted at the end of a short row still map to its visible end.
 - TextArea PageUp/PageDown moves the native viewport with its cursor by one
   viewport minus one row. The first page gesture advances reading immediately,
   in editable and read-only areas; unchanged paint/layout never restores the

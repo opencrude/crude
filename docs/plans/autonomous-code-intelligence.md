@@ -87,6 +87,22 @@ inventory that reaches the scan limit. Compare workspace and closed-file
 results without opening their files. Preserve existing foreground admission,
 process and system-load budgets when measuring broader coverage.
 
+## Native syntax coverage floor
+
+Use the [2026 Stack Overflow Developer Survey language table](https://survey.stackoverflow.co/2026/technology/data/languages),
+All Respondents, as the initial baseline. Cover at least its entries used by
+20% or more of respondents, with separate grammars for HTML and CSS and Bash
+as the Bash/Shell baseline:
+
+- Linked now: JavaScript, Python, and TypeScript (including JSX and TSX).
+- Still needed: SQL, HTML, CSS, Bash, Java, C#, PowerShell, C++, and C.
+
+The floor is native syntax, not the number of entries in the language picker.
+Add each grammar with pinned source and query notices, independent highlight
+fixtures, editing and cancellation coverage, size and native heap measurements,
+and native Windows and Linux verification. Keep lexical highlighting available
+while a grammar does not meet these requirements.
+
 ## Integration and exit checks
 
 - Project/target/toolchain/dependency identities qualify every cached answer.

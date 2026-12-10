@@ -1263,11 +1263,11 @@ instead of Preview, so typing reaches the text. See [Markdown and SVG files](edi
 
 **File languages** (`editor.file_languages`) is an application map from a file
 key (an absolute path; Windows drive and UNC paths lowercased, forward
-slashes) to the language that the user chose for the file: a code-intelligence
-catalog language ID, or `plaintext`. A file without an entry uses the language
-that its name selects. The language list of the editor writes one entry
-through the prepared settings save; **Automatic** removes it. There is no
-Settings page for the map. See [file language](editor.md#file-language).
+slashes) to one syntax choice: a catalog ID where available, a `lexer:` ID for
+a lexer-only choice, or `plaintext`. A file without an entry uses the language
+that its name selects. The shared language list in the editor or Files writes
+one entry through the prepared settings save. **Automatic** removes it. There
+is no Settings page for the map. See [file language](editor.md#file-language).
 
 **New file encoding** (`editor.new_file_encoding`) is an application/workspace
 preference for newly created unnamed files. Its UTF-8 default, explicit UTF-8

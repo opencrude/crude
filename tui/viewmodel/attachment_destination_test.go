@@ -330,7 +330,7 @@ func TestAttachmentContextMenuDestinationsIgnorePreference(t *testing.T) {
 			messages := make(chan tea.Msg, 2)
 			restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg })
 			defer restore()
-			activateMenuItem(t, menu, action)
+			activateMenuItem(t, menuItem(t, menu, "Open in").Submenu, action)
 			select {
 			case msg := <-messages:
 				_, command := app.Update(msg)

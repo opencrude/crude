@@ -80,9 +80,10 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 			action()
 		}
 	}
-	menu := ui.QuickMenu("Commit "+gitRefCommitDetail(commit.Hash), ui.ContextMenuItem{Label: "Open commit", Action: run(func() {
-		m.runDetachedAsyncCmd(m.openGitCommitReview(commit))
-	})})
+	menu := ui.QuickMenu("Commit "+gitRefCommitDetail(commit.Hash),
+		ui.ContextMenuItem{Label: "Open commit", Action: run(func() { m.runDetachedAsyncCmd(m.openGitCommitReview(commit)) })},
+		ui.ContextMenuItem{Label: "Copy commit hash", Action: run(func() { m.copyToClipboard(commit.Hash) })},
+	)
 	menu.Sections[0].SectionLabel = gitRefCommitDetail(commit.Hash) + "  " + gitRefStashSubject(commit.Subject)
 	if !canResolve {
 		return menu
@@ -100,7 +101,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 		refs[i].Detail = ""
 		refs[i].Action = run(refs[i].Action)
 	}
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: refs})
+	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.MenuGroup("Create from commit", refs...))
 	if snapshot.Detached || snapshot.Branch == "" {
 		return menu
 	}

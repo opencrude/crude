@@ -345,6 +345,22 @@ func TestBuildContextMenuFrame_TightHeight(t *testing.T) {
 	}
 }
 
+func TestPlainContextMenuShowsScrollbarOnlyOnOverflow(t *testing.T) {
+	menu := &ContextMenuState{Sections: []ContextMenuSection{{Items: []ContextMenuItem{
+		{Label: "First"}, {Label: "Second"}, {Label: "Third"}, {Label: "Fourth"},
+	}}}}
+	cw := BuildContextMenuFrame(theme.DefaultDark(), menu)
+	host := cw.Host()
+	for _, h := range []int{6, 4} {
+		host.Resize(32, h)
+		host.Layout()
+		rect, mounted := host.ScreenRect(ContextMenuScrollbarID)
+		if got, want := mounted && !rect.Empty(), h == 4; got != want {
+			t.Fatalf("height %d: scrollbar visible = %v, want %v", h, got, want)
+		}
+	}
+}
+
 func TestSearchableContextMenuKeepsCommandsAtBottom(t *testing.T) {
 	recent := ContextMenuSection{SectionLabel: "Recent", Searchable: true}
 	for i := 1; i <= 30; i++ {

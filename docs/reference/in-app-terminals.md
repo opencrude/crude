@@ -641,8 +641,9 @@ and the outstanding native/performance acceptance gates.
   terminal.
 - **Kill / Hide:** destructive PTY controls use the bin glyph, including the
   floating frame. Hide and tab close are presentation actions, never process kills.
-- **Context menu:** right-click anchors the shared menu at the pointer, with
-  Copy, Paste, Select all, Clear, New, Rename, placement and Kill. Clear changes
+- **Context menu:** right-click anchors the shared menu at the pointer. Copy,
+  Paste, Select all, Clear, New, Rename and Kill are direct. **Place terminal**
+  groups destination choices and omits the current placement. Clear changes
   the display and scrollback, not the process or its negotiated modes. Copy is unavailable
   without a selection; Rename and Clear require the exact controlling lease, and
   Paste in a viewer waits for input control like typed keys. Only a viewer sees
