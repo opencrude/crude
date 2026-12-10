@@ -91,9 +91,9 @@ type BuiltinServer struct {
 var builtinServers = map[string]BuiltinServer{
 	WebConnectionID: {
 		Name: "Web search and fetch",
-		Description: "Crude's built-in web_search, web_fetch and arxiv_search tools. Works without keys; " +
+		Description: "Crude's built-in web_search and web_fetch tools. Works without keys; " +
 			"add a search API key for better, faster results. Disable it to use another MCP for the web.",
-		Tools: []string{"web_search", "web_fetch", "arxiv_search"},
+		Tools: []string{"web_search", "web_fetch"},
 		Secrets: []BuiltinSecret{
 			{Name: "EXA_API_KEY", Label: "Exa API key", Description: "Semantic search with highlights; lets web_fetch read blocked pages."},
 			{Name: "BRAVE_SEARCH_API_KEY", Label: "Brave Search API key", Description: "Brave Search API (api.search.brave.com)."},

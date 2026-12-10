@@ -115,7 +115,7 @@ func DefaultAgentRoleCategories() map[string]Category {
 		"default": {},
 		"researcher": {
 			Policy: "read-only", Description: "Gatherer - explores codebase, searches web, runs experiments",
-			AllowedTools: []string{"read_file", "glob_files", "grep_files", "list_directory", "web_search", "web_fetch", "arxiv_search", "publish_report", "question"},
+			AllowedTools: []string{"read_file", "glob_files", "grep_files", "list_directory", "web_search", "web_fetch", "publish_report", "question"},
 			DeniedTools:  []string{"write_file", "edit_file", "delete_file", "move_file", "copy_file", "execute_command", "async_execute_command"},
 		},
 		"crafter": {Policy: "no-delete", Description: "Implementer - writes code, edits files, runs tests", DeniedTools: []string{"delete_file"}},

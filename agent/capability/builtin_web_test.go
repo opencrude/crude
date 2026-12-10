@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"crude/agent/provider"
-	"crude/agent/webmcp"
 	"crude/internal/network"
 	captypes "crude/types/capability"
 )
@@ -40,16 +39,13 @@ func TestBuiltinWebToolsReachAgentsWithoutActivationAndHonorUserSwitches(t *test
 		t.Fatal(err)
 	}
 	actor := captypes.RuntimeActor{ID: "root", SessionID: "s", RunID: "run", Effects: []captypes.Effect{captypes.EffectRead}}
-	names, _ := preparedNames(t, service, actor)
-	for _, want := range webmcp.ToolNames() {
-		if !slices.Contains(names, want) {
-			t.Fatalf("built-in web tool %q missing from %v", want, names)
-		}
+	names, prepared := preparedNames(t, service, actor)
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"web_fetch", "web_search"}) {
+		t.Fatalf("built-in web tools offered to agent: %v", names)
 	}
-	for _, name := range names {
-		if strings.HasPrefix(name, "mcp__") {
-			t.Fatalf("built-in tools must keep plain names: %v", names)
-		}
+	if _, err := service.Execute(t.Context(), actor, prepared, "arxiv_search", map[string]any{"query": "example"}); err == nil {
+		t.Fatal("retired arXiv tool still executes")
 	}
 
 	researcher := actor
@@ -65,12 +61,12 @@ func TestBuiltinWebToolsReachAgentsWithoutActivationAndHonorUserSwitches(t *test
 	}
 
 	web := settings.Connections[captypes.WebConnectionID]
-	web.Grants = map[string]captypes.ToolGrant{"arxiv_search": {Disabled: true}}
+	web.Grants = map[string]captypes.ToolGrant{"web_fetch": {Disabled: true}}
 	settings.Connections[captypes.WebConnectionID] = web
 	if err := service.Configure(t.Context(), settings); err != nil {
 		t.Fatal(err)
 	}
-	if names, _ := preparedNames(t, service, actor); slices.Contains(names, "arxiv_search") || !slices.Contains(names, "web_fetch") {
+	if names, _ := preparedNames(t, service, actor); !slices.Equal(names, []string{"web_search"}) {
 		t.Fatalf("per-tool switch not honored: %v", names)
 	}
 
@@ -79,7 +75,7 @@ func TestBuiltinWebToolsReachAgentsWithoutActivationAndHonorUserSwitches(t *test
 	if err := service.Configure(t.Context(), settings); err != nil {
 		t.Fatal(err)
 	}
-	names, prepared := preparedNames(t, service, actor)
+	names, prepared = preparedNames(t, service, actor)
 	if len(names) != 0 {
 		t.Fatalf("disabled built-in still offered: %v", names)
 	}

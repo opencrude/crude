@@ -10,7 +10,7 @@ import (
 )
 
 func TestOrchestratorKeepsStandardToolsUsable(t *testing.T) {
-	standard := map[string]bool{"read_file": true, "write_file": true, "edit_file": true, "delete_file": true, "move_file": true, "copy_file": true, "glob_files": true, "grep_files": true, "list_directory": true, "web_search": true, "web_fetch": true, "arxiv_search": true}
+	standard := map[string]bool{"read_file": true, "write_file": true, "edit_file": true, "delete_file": true, "move_file": true, "copy_file": true, "glob_files": true, "grep_files": true, "list_directory": true, "web_search": true, "web_fetch": true}
 	originals := make(map[string]tools.ToolDef)
 	for _, definition := range tools.AgentTools {
 		originals[definition.Function.Name] = definition

@@ -1,5 +1,4 @@
-// Package webmcp is Crude's built-in web MCP server: web_search, web_fetch and
-// arxiv_search over the providers configured for the built-in "web"
+// Package webmcp serves web_search and web_fetch over the built-in "web"
 // connection. It runs in-process; the MCP client owns its lifetime.
 package webmcp
 
@@ -64,17 +63,6 @@ var serverTools = []tool{
 				limit = defaultFetchPage
 			}
 			return client.Fetch(ctx, stringArg(args, "url"), intArg(args, "offset"), limit)
-		},
-	},
-	{
-		name:        "arxiv_search",
-		description: "Search arXiv papers. Returns titles, authors, dates, abstracts and links.",
-		schema: `{"type":"object","properties":{` +
-			`"query":{"type":"string","description":"Search query"},` +
-			`"max_results":{"type":"integer","description":"Papers to return (1-10; default 5)"}` +
-			`},"required":["query"]}`,
-		run: func(ctx context.Context, _ webClient, args map[string]any) (string, error) {
-			return websearch.ArxivSearch(ctx, stringArg(args, "query"), boundedArg(args, "max_results", 5, 10))
 		},
 	},
 }
