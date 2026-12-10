@@ -1,9 +1,8 @@
 # Stable v1
 
-> Status: ACTIVE PLAN (2026-11-28). The current release is v0.9.0. v1 needs the
-> six gates on this page, each closed by evidence on real hardware. Feature
-> plans keep their own scope; this page owns the v1 definition and the release
-> decision.
+> Status: IN PROGRESS — six release gates plus the native notebook and paired
+> remote client requirements. Feature plans own implementation; this page
+> owns the evidence needed to call the release v1.
 
 ## What v1 means
 
@@ -11,11 +10,12 @@ A version number does not make a release stable. v1 is a promise: the product
 below works on a weak laptop, the risky work runs in a throwaway sandbox, a new
 person can bring their history and their existing agent subscriptions,
 right-to-left languages keep working, and people can extend Crude with plugins
-without forking it.
+without forking it. v1 also includes native executable notebooks and one paired
+remote connection for mobile browsers and native desktop shells.
 
 Rules for this plan:
 
-- A gate closes only with recorded evidence in this repository. A passing local
+- A requirement closes only with recorded evidence in this repository. A passing local
   test on faster hardware is not evidence for a gate.
 - No gate is dropped, renamed or postponed silently to make a date. Change this
   page first and say why.
@@ -48,13 +48,13 @@ not a wish:
 
 ## Decisions
 
-Each gate below is a release requirement, not a roadmap suggestion.
+Each gate and each additional requirement below must pass before v1.
 
 | Date | Decision | Why |
 |---|---|---|
-| 2026-11-28 | v1 is gated on Gates 1 to 5. | Each gate names a promise that a version number alone does not make. |
-| 2026-11-28 | Gate 6, plugins, joins the gates: a plugin platform, a registry with a browser, and three complete plugins. | People must extend Crude without forking it, and the tools developers leave the terminal for must come to it. Three real plugins prove that the API is enough. |
-| 2026-11-28 | The plugin runtime is Lua or WebAssembly. The choice is open. | Both embed in a Go core and limit a plugin to the host API. The spike in Gate 6 decides. |
+| 2026-12-10 | The six existing gates keep their names and order. Native Jupyter notebooks and paired remote shells are additional v1 requirements. | They have separate acceptance criteria and neither replaces an existing gate. |
+| 2026-12-10 | Public plugins use WebAssembly through wazero. | One host with explicit imports and per-guest limits fits the plugin lifecycle. The spike verifies budgets and the host boundary before the API freezes. |
+| 2026-12-10 | One paired HTTPS URL serves native desktop and mobile Wasm shells. Local sockets remain; raw SSH and QUIC remote attachment are retired at cutover. | The person controls how the core is reachable. Both clients use the same pairing, wire and session owners. |
 
 ## Gate 1: smooth on a weak machine
 
@@ -244,30 +244,35 @@ database browser and a source-grounded notebook.
 The three plugins are tools that developers now leave the terminal for. If they
 can be built on the public API alone, the API is good enough for other people.
 
-### Runtime: Lua or WebAssembly
+### Runtime: WebAssembly through wazero
 
-The runtime is not decided. Both embed in the Go core, and both limit a plugin to
-what the host API gives it.
+[wazero](https://wazero.io/) is the single public plugin runtime. Expose one
+versioned, language-neutral host ABI. Authors can use any language that
+targets the ABI; Crude does not need a Rust host toolchain or an additional
+scripting VM. The private Goja worker proposed for
+[bundled editor automation](../issues/2026-12-10-editor-automation.md) does
+not load plugins or workspace scripts. The browser Wasm shell is a client,
+not the plugin host.
 
-| Question | Lua | WebAssembly |
-|---|---|---|
-| Embedding in Go | [gopher-lua](https://github.com/yuin/gopher-lua) (Lua 5.1 in pure Go) or a cgo binding to Lua 5.4 or LuaJIT | [wazero](https://wazero.io/) (pure Go, no cgo) or Wasmtime through cgo |
-| Plugin languages | Lua only, familiar from Neovim, WezTerm and Yazi | Any language that compiles to WebAssembly: Rust, Go through TinyGo, Zig, C |
-| Isolation | Crude loads only the libraries it allows, with no `os` or `io` | A memory-isolated module; only the imported host functions exist |
-| Limits | Cancellation through the VM context; memory is shared with the core | A memory ceiling per module; a call stops when its context ends |
-| Author loop | Edit and reload, no build step | A compile step for each change |
-| Precedent | Neovim, WezTerm, Yazi | [Zed](https://zed.dev/blog/zed-decoded-extensions), [Zellij](https://zellij.dev/documentation/plugin-ui-rendering) |
+Give each instance controlled imports and a linear-memory ceiling. Check
+bytes and imports before admission. Bound compiler and host allocations,
+event queues, I/O and active instances separately. Set a deadline and
+cancel calls on detach, revoke and shutdown. Host functions enforce
+permissions and deadlines themselves; guest memory limits do not bound
+host work. Do not mount the workspace or inherit network or process access
+through generic WASI imports.
 
-**How the choice is made.** Build the same small plugin in both runtimes: one
-view with a table filled from an HTTP request, one command and one setting.
-Measure it on the Gate 1 machine: cold start, memory for each plugin, the cost
-of one view update and of 1,000 table rows, and what happens when the plugin
-loops forever or crashes. Record the numbers and the choice in the Decisions
-table before the API is frozen. The rules below hold for either runtime.
+**Required spike.** Use only the proposed public host API to build a view
+with a table filled by an HTTP request, one command and one setting.
+Measure cold start, per-instance memory, view update and 1,000-row
+interactive cost on the Gate 1 machine. Prove a trapped, over-budget or
+non-terminating plugin cannot stop the core. Record evidence before freezing
+the ABI. The spike verifies the chosen design; it does not reopen the
+language-runtime choice.
 
 ### Where a plugin runs
 
-A plugin runs on the core that owns the workspace: local, remote over SSH, or
+A plugin runs on the core that owns the workspace: local, paired remote, or
 inside the trampoline sandbox. The shell never runs plugin code. This is the
 [VS Code remote model](https://code.visualstudio.com/api/advanced-topics/remote-extensions)
 for workspace extensions: code runs where the files and the network are, and
@@ -339,7 +344,7 @@ The lifecycle is per core, explicit and recoverable.
 
 Each core has its own plugin set, as each remote host has its own extensions in
 VS Code. The TUI must not break when the person switches cores in the Remotes
-rail, opens a remote with `--ssh`, or enters a trampoline sandbox.
+rail, attaches at a paired HTTPS URL, or enters a trampoline sandbox.
 
 - The shell shows the contributions of the core it is attached to, and nothing
   else. Menus, the palette and the rail change with the core.
@@ -418,10 +423,11 @@ Postman.
 - Export a result or a table to CSV and JSON.
 - Agents can read the schema and run read-only queries as tools, with approval.
 
-**Open decision: where the drivers live.** Neither runtime can open a database
+**Open decision: where the drivers live.** A Wasm plugin cannot open a database
 socket by itself. Either the host API offers raw TCP and TLS streams under the
 network permission and the plugin speaks the wire protocol, or the host API
-offers SQL through drivers that Crude ships. Decide this with the runtime.
+offers SQL through drivers that Crude ships. Decide this before freezing
+the host ABI.
 
 **Notebook,** in the class of NotebookLM.
 
@@ -467,6 +473,33 @@ offers SQL through drivers that Crude ships. Decide this with the runtime.
 install previews, approval of exact bytes, sources and revocable grants; the
 plugin store reuses that flow.
 
+## Additional v1 requirements
+
+These are release requirements in addition to the six numbered gates. They
+neither replace the Gate 6 research notebook nor reorder existing gates.
+
+### Native Jupyter notebooks
+
+Open, edit, run and save `.ipynb` notebooks in the shared editor with native
+code, text and output cells. The core owns document revisions and kernel
+sessions, so browser and desktop shells use the same notebook. Close the
+[native notebook acceptance](native-notebooks.md#v1-acceptance) with actual
+Jupyter kernels before release.
+
+### Paired remote desktop and mobile Wasm
+
+Expose one opt-in HTTPS endpoint on the core. The person chooses the network
+or tunnel. A phone downloads the Crude TUI and Ghostty Wasm and pairs by QR;
+the installed native desktop pairs against the **same URL**. Both connect to
+one retained core through the same protocol. Native local shells keep the
+Unix socket or Windows named pipe. Remove the raw SSH and QUIC remote
+paths at cutover, not before.
+
+Close the [remote transport exit checks](core-protocol-v2.md#remote-transport-replacement)
+and [physical-phone acceptance](phone-presentation.md#acceptance). Neither
+browser-only screenshots nor the existing SSH/QUIC transport tests pass
+this requirement.
+
 ## Order
 
 1. Gate 1 measurement, because it sets the budget every other gate must fit.
@@ -477,7 +510,9 @@ plugin store reuses that flow.
 4. Gate 6 plugins. The platform comes before the trampoline, so that the
    sandbox design includes plugin traffic.
 5. Gate 2 trampoline, the largest change, using the Gate 1 budgets.
-6. Gate 5 acceptance, then the release decision.
+6. Gate 5 acceptance, then the release decision once both additional
+   requirements pass. The paired endpoint and browser shell can advance
+   together; notebook acceptance uses those same shells.
 
 ## What v1 does not promise
 
@@ -498,3 +533,8 @@ plugin store reuses that flow.
 | 4 | Native ACP | Open |
 | 5 | Bidirectional text | Implemented, kept as a gate |
 | 6 | Plugins: platform, registry and three plugins | Open |
+
+| Additional release requirement | Status |
+|---|---|
+| Native Jupyter notebooks | Open |
+| Paired HTTPS/WebSocket desktop and mobile Wasm; removal of raw SSH and QUIC remote attachment | Open |

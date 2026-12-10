@@ -1,6 +1,6 @@
 # Core protocol v2: full-duplex wire, streaming state and remote connections
 
-> Status: IMPLEMENTED, ACCEPTANCE PARTIAL — local gates pass; native cross-host/platform and full visual-matrix acceptance remain open.
+> Status: IN PROGRESS — wire refactor implemented; local gates pass. Paired HTTPS replaces the remote carriers before v1.
 > Current contracts are the [core client protocol](../reference/core-client-protocol.md),
 > [shell port](../reference/shell-port.md), [in-app terminals](../reference/in-app-terminals.md)
 > and [network transport](../reference/network.md). This plan retains acceptance
@@ -29,17 +29,78 @@ remain in Crude's own machinery.
 
 ## Remote transport replacement
 
-The next remote design must replace raw SSH stdio and direct QUIC as product
-connection paths. This supersedes the older target below of making those
-carriers the default. The older evidence and the current transport contract
-remain valid until a replacement ships. No replacement transport is selected.
+**Decision (2026-12-10).** One opt-in HTTP service on a user's Crude core
+serves both kinds of remote shell at one HTTPS URL. The person runs the core and
+chooses how to expose it: Tailscale, a reverse proxy, a tunnel, or their own HTTPS
+setup. Crude neither provisions the tunnel nor requires a vendor relay. The
+default local attachment stays on the per-user Unix socket or Windows named
+pipe. No local browser service is needed to start the native TUI.
 
-Design pairing, reconnect and device revocation as part of the replacement.
-Verify distinct-host setup and reconnect under packet loss, with a retained
-session, a dirty document, an active terminal, and bulk transfer. Verify that
-the replacement neither loses nor replays accepted input. Do not remove the
-current paths until these checks pass and there is a migration for saved
-connections. Keep local socket and named-pipe attachment independent.
+| Client | Entry point | Remote transport |
+|---|---|---|
+| Phone browser | Scan the core's QR code or open the URL and enter its pairing code. The same origin serves a small HTML/JS bootstrap and the build-matched Crude TUI and Ghostty Wasm assets. | Pair over HTTPS, then attach over binary WebSocket (`wss`) at the same origin. |
+| Native desktop | Open the installed native Crude, choose Connect, and enter the **same URL** and pairing code. | Same paired core, HTTPS flow and binary WebSocket carrier. No browser assets are needed. |
+| Native local | Open Crude normally on the core machine. | Unix socket or Windows named pipe, as today. |
+
+Use the existing session API, generated protocol and bounded byte-stream
+multiplexer over the binary WebSocket. HTTP serves the client and admits the
+connection; it is not a second RPC API. Reuse typed commands, acknowledged
+topics, credit and priority classes, resumable sessions, revision/owner
+fences and durable mutation receipts. Browser and native clients negotiate
+the same protocol; do not make a JS mirror of its schema. Pairing is distinct
+from version admission. Serve the browser assets from the running core's
+build; a mismatched native desktop gets a clear update instruction, not a
+remote installer or a compatibility adapter.
+
+The new carrier shares TCP congestion and retransmission across streams.
+Credit and prioritization still have to stop bulk writes from starving
+interactive traffic. Do not claim QUIC's independent loss behavior for
+WebSocket, or weaken the measured interaction thresholds to make it pass.
+
+**Pairing and revocation.** The core owner starts pairing via a local socket
+or pipe, with no prior remote session. The QR carries the advertised HTTPS URL
+plus a short-lived, unpredictable, one-use invitation in the fragment, never
+a session credential. The browser extracts it, clears the fragment before
+loading the shell and submits it in the HTTPS pairing request. Desktop can
+submit the same kind of invitation as a pasted code. Rate-limit redemption
+and bind the approved request to that core and one device. Neither an
+accessible URL nor tunnel membership grants a session. Do not put codes or
+credentials in request URLs, logs, traces, referrers or cached assets. The
+owner can list and revoke paired devices locally. Revocation invalidates
+credentials, closes active attachments and refuses resume.
+
+The browser uses an HTTPS-only, host-only, HttpOnly session cookie; validate
+the browser Origin at the WebSocket upgrade and require same-origin
+protection on state-changing HTTPS requests. Keep native device credentials
+in the existing client credential store; don't hand them to browser JS.
+The advertised URL must be configured, not derived from untrusted forwarded
+headers. Default to a loopback listener for a local reverse proxy; opening a
+non-loopback listener is explicit. Do not connect on insecure remote HTTP,
+silently downgrade TLS, or trust arbitrary requester-supplied proxy identity.
+
+**Cutover.** This replaces raw SSH stdio, direct QUIC and raw remote TLS/TCP
+as product paths. It does not remove Git SSH or running `ssh` in a terminal.
+Keep current carriers working until the paired replacement passes. Then
+remove the old remote listener, bootstrap, connection modes and options in
+one cutover; no legacy carrier fallback. Migrate saved connections in the
+startup updater with the required backup. Keep useful labels and recent
+workspace hints, mark entries that need a URL and new pairing, and never
+reinterpret an SSH host key or QUIC token as proof of trust in a URL. Native
+local attachment is independent of that migration.
+
+**Exit checks.** On distinct hosts, pair a real mobile browser and the native
+desktop with the same URL through a user-managed HTTPS proxy or tunnel.
+Verify first use, cancellation, expired or reused invitations, unapproved
+Origin, bad TLS, version mismatch, repeated connect/revoke and local sockets
+with remote disabled. Reconnect under loss, jitter and roaming with a
+retained session, dirty document, live terminal and concurrent bulk transfer.
+Check both shells and the core for no lost or repeated accepted input,
+receipt, edit or command. Measure interaction latency, memory and flow
+control, and run the [feature matrix](#per-feature-validation-and-fuzzing).
+The [phone plan](phone-presentation.md) owns the Wasm shell and touch UX.
+
+This supersedes old carrier choices below. The old measurements are evidence
+for those implementations, not evidence for the replacement.
 
 ## Wire fingerprint parity
 
@@ -106,11 +167,10 @@ every outer terminal; Tilix remains a named acceptance target.
 ## Original proposal (design intent, not current implementation truth)
 
 The principles, designs and execution order below record the original proposal.
-They are not a second current contract or claims that every proposed mechanism
-landed (for example future WebSocket/QUIC transport capabilities). Follow the
-linked current references for implemented carriers, authentication, source-cohort
-admission, acknowledged topics, transfer bounds and lifecycle rules. The acceptance
-thresholds and complete per-feature matrix remain binding and unchanged.
+They are not a second current contract or new remote work to implement.
+Follow the [replacement decision](#remote-transport-replacement) for future
+carriers and authentication. Follow the linked references for what runs today.
+Keep the acceptance thresholds and full feature matrix when replacing carriers.
 
 ### Design principles
 
@@ -381,9 +441,9 @@ transport, native presentation and device-isolation verdicts separate.
 | Key to PTY write, local, p99, during a 60 fps full-screen redraw | under 3 ms | **Pass, final R16 three-run cohort:** seccomp-traced p99 2.430815 / 2.904142 / 2.699153 ms, 100/100 PTY writes and exact child bytes each run, source 59.994–59.999 Hz. Tracing overhead is included; no competing acceptance workload. Earlier failing cohorts remain recorded. |
 | Ordinary 200×50 text frame | under 16 KB on the wire, under 100 µs decode, 0 allocations | **Pass:** 10,607–10,608 complete local carrier bytes, including mux/application framing; packed dictionary decode 72.157–73.279 µs, 0 B / 0 allocations. Row-buffer reuse is distinct from allocating an initial SDK viewport. |
 | `mpv --vo=tct` 200×50, local | sustained 30 fps presented, input p99 under 20 ms | **Local pass, final R16:** exact enqueue→PTY-write p99 2.367363 ms (100 keys); native Alacritty capture decodes 289 distinct source-frame identities in 8 seconds, 36.125/s, with actual-PTS one-second bins [40,32,32,37,34,34,40,40]. Ten-bit tags agree at top/middle/bottom before a sample counts. There are 339 actual recorded frames (not the nominal 480); 16 mixed-tag and five ambiguous samples are excluded. This verifies the three bands, not every pixel or atomicity of every raster sample. mpv's default line buffering does not provide DEC 2026 frame boundaries. |
-| Same over 50 ms RTT, 1% loss (netem), QUIC | key echo ≈ RTT (predicted echo immediate), no stalls from other topics | **Pass, private namespaces (`scripts/protocol_netem.sh`, 2026-10-24):** real shell port and QUIC carrier in two netns joined by one veth, netem 25 ms + 1% loss on each end; 100 typed keys per phase, two runs. SRTT 50.1–50.3 ms: echo p50 idle 60.6 / flood 63.1–63.9 / 4 MiB bulk download 63.1–66.1 / both 68.8–71.4 ms; worst sample 189 ms, none over 1 s. Gate: p50 ≤ SRTT + mosh send interval (75 ms), max < 1 s. Predicted echo follows mosh's adaptive trigger (SRTT/2 > 30 ms), so it is correctly off at 50 ms RTT; at 160 ms RTT (80 ms each end) 100/100 keys predicted immediately, echo p50 170.5–199.8 ms. The run found and fixed two defects: the pacer ticked every RTT/2 even when idle (now mosh `SEND_MINDELAY` scheduling; idle echo p50 66.3 → 60.6 ms) and prediction used mosh's 80 ms underline trigger as its show trigger. Namespaces on one host, not physically separate machines. |
+| Same over 50 ms RTT, 1% loss (netem), paired remote | key echo ≈ RTT (predicted echo immediate), no stalls from other topics | **Replacement open; historical QUIC pass, private namespaces (`scripts/protocol_netem.sh`, 2026-10-24):** real shell port and QUIC carrier in two netns joined by one veth, netem 25 ms + 1% loss on each end; 100 typed keys per phase, two runs. SRTT 50.1–50.3 ms: echo p50 idle 60.6 / flood 63.1–63.9 / 4 MiB bulk download 63.1–66.1 / both 68.8–71.4 ms; worst sample 189 ms, none over 1 s. Gate: p50 ≤ SRTT + mosh send interval (75 ms), max < 1 s. Predicted echo follows mosh's adaptive trigger (SRTT/2 > 30 ms), so it is correctly off at 50 ms RTT; at 160 ms RTT (80 ms each end) 100/100 keys predicted immediately, echo p50 170.5–199.8 ms. The run found and fixed two defects: the pacer ticked every RTT/2 even when idle (now mosh `SEND_MINDELAY` scheduling; idle echo p50 66.3 → 60.6 ms) and prediction used mosh's 80 ms underline trigger as its show trigger. Namespaces on one host, not physically separate machines. Re-run with paired HTTPS/WebSocket. |
 | Streaming a 20 KB reply | total wire bytes under 1.5× the text; 0 allocations per append | **Pass:** 20 KiB in forty separately applied 512-byte publications uses 23,766 complete carrier bytes (1.1604×); warmed source AppendToken is 0 allocations. Publication/receipt work is not claimed allocation-free. |
-| Carrier killed mid-session, resume within grace, including QUIC→SSH fallback | control retained, no full snapshot, no lost or duplicated input | **Partial/local integration:** three SDK clients, 12 cuts, 48 exact marker bytes, retained lease; QUIC shutdown/SSH fallback race integrations pass. Covered-journal topic tests verify incremental resume, but the cut harness does not prove zero full resets for every cut. Random owner/resume/grace and terminal-lease/input fuzzers cover rejection/deduplication. Distinct-host and roaming network acceptance remain open. |
+| Carrier killed mid-session, resume within grace | control retained, no full snapshot when journals cover the gap, no lost or duplicated input | **Partial/local integration:** three SDK clients, 12 cuts, 48 exact marker bytes, retained lease; old QUIC/SSH integrations pass but do not certify the replacement. Covered-journal topic tests verify incremental resume, but the cut harness does not prove zero full resets for every cut. Random owner/resume/grace and terminal-lease/input fuzzers cover rejection/deduplication. Paired HTTPS distinct-host and roaming tests remain open. |
 | GC CPU during a terminal flood | under 5% of shell CPU | **Pass, final R16 three-run cohort:** 3.987291 / 4.071365 / 4.166104% of active shell runtime CPU. R14's 5.0609% failure remains retained, not rounded down or waived. Core GC is excluded from the shell denominator. |
 | Ten idle shells | each under 1% CPU | **Native local pass:** all ten shells <1% over the harness's five-second sample; additional 60.004-second sample 0.8833–0.9499% per shell, core 0.4500%. Five provider requests belong to preceding active stream/question/stop/zero-shell journeys; the result is not a zero-total-request claim. |
 | Three clients (two remote) on one core, one throttled | others unaffected within gate latencies | **Partial:** three local SDK peers, one withheld ACK, 12 carrier cuts, latest resume 16.76–27.49 ms; local native ten-shell sharing also passes. Two genuinely remote machines and gate latencies on them are unverified. |
@@ -443,7 +503,7 @@ These paths identify the measurement run, not durable shipped product assets.
   ambiguous samples from its 289-identity count; it is neither a
   promise of atomic output from an unsynchronized child nor an all-emulator run.
 
-**Explicit unverified list:** distinct-host SSH/direct QUIC, roaming and
+**Explicit unverified list:** distinct-host paired HTTPS, roaming and
 two-remote-client visual/latency runs; native Windows Terminal/ConPTY and native
 cross-platform cgo; hosted fuzz CI; every uncaptured journey combination below.
 Semantic coverage is bounded: integrated carrier/grace/lease random interleavings,
@@ -516,7 +576,8 @@ closed. Each journey is captured:
 
 - at desktop and constrained sizes;
 - in Tilix, Alacritty, kitty and Windows Terminal;
-- locally, over SSH and over direct QUIC with 50 ms RTT and 1% loss;
+- locally and over the paired HTTPS/WebSocket transport with 50 ms RTT and
+  1% loss, including the native desktop and mobile Wasm shell where applicable;
 - with two clients attached at once, plus a disconnect and resume in the middle.
 
 The person reviewing reads every capture: correct content, no stale or partial
@@ -556,7 +617,7 @@ corpora checked in and run in CI for a bounded time:
 
 All original journeys remain required. The last column records what was actually
 exercised; **partial** does not accept the entire row. Every row still shares the
-unrun Windows/SSH/netem/two-host visual combinations specified above.
+unrun Windows/paired-HTTPS/netem/two-host visual combinations specified above.
 
 | Feature | Visual journeys (unchanged) | Fuzz focus (unchanged) | Available evidence and unverified remainder |
 |---|---|---|---|
@@ -573,7 +634,7 @@ unrun Windows/SSH/netem/two-host visual combinations specified above.
 | Capabilities, skills, MCP | approve, install, connect, revoke | capability commands, host channel | **Partial visual:** empty Skills and installed built-in metadata, without activation, in six Linux captures. `FuzzCoreCapabilities` covers command state/receipts; host-channel journey tests cover focused approval/ownership. Full install/connect/revoke and all authority-channel lifecycle fuzz/visual combinations remain open. |
 | Performance dashboard | overview, core metrics, resources | metrics snapshot command | **Local visual pass for named pages:** overview, core and resources in all six Linux captures; connected metrics/ownership regressions pass. Metrics replies traverse all-wire decoder fuzzing; no dedicated arbitrary metrics-command state-machine target. |
 | Startup and workspaces | first use, picker, switch, delete and restore | startup commands | **Partial visual:** startup native process/connected feature/control fixtures plus delete/restore and picker tests. `FuzzCoreStartupWorkspaces` covers real startup/workspace command state; literal path and dense metadata regressions protect catalog identity. Every first-use/switch/delete/Undo native combination is not captured. |
-| Remotes and connections | add, pair, connect, SSH-to-QUIC upgrade, UDP blocked fallback, version-mismatch install, switch backend, revoke device | pairing, credential store, carrier switch | **Partial:** local pinned QUIC/TLS/SSH fallback/install and backend-failure tests. `FuzzCoreRemoteAuthentication` checks one-use/expired pairing, durable revoke, reopening, rate limits and bootstrap replay; credential-store documents are fuzzed. Distinct-host and complete native Remotes/consent/install visual paths remain unverified. |
+| Remotes and connections | enter the same URL on desktop and phone, pair, connect, reject a mismatch, reconnect, switch core, revoke device, migrate old connections | pairing, credential store, carrier replacement and resume | **Replacement open.** Earlier QUIC/TLS/SSH fallback and installation tests do not certify HTTPS. Reuse the one-use pairing, expiry, revoke, throttling and credential-store tests against the new entry point. |
 | Multi-client sessions | two shells on two machines, take control, throttled client, grace expiry | session and lease state machines | **Partial:** real local ten-shell sharing, two-viewer journeys and three-SDK throttled/cut test; `FuzzCoreSessionOwnership` advances virtual grace and randomizes carrier replacement/expired resumes, and terminal lease/input fuzzers check exact controller effects. Two physical machines and integrated randomized carrier-grace-terminal interleavings remain open. |
 
 ## Decisions made
@@ -581,6 +642,7 @@ unrun Windows/SSH/netem/two-host visual combinations specified above.
 1. **Session database blobs:** unchanged by this refactor. Receipt wire values use
    the current typed encoding; changing session database blobs is separate work
    with backup/manual alignment, not a compatibility reader.
-2. **Direct access:** opt-in direct QUIC/TLS with pairing alongside strict SSH;
-   authentication remains mandatory and distinct from source-cohort equality.
+2. **Remote access:** the [paired HTTPS replacement](#remote-transport-replacement)
+   is the v1 target. Authentication remains mandatory and distinct from
+   source-cohort equality.
 3. **Session grace:** 900 seconds (15 minutes) by default after carrier loss.
