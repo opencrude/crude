@@ -116,7 +116,14 @@ func TestConnectionsSidebarContextMenuTargetsClickedConnection(t *testing.T) {
 
 func TestConnectionsRefreshUsesWorkspaceLoadingContract(t *testing.T) {
 	app, manager := remoteSidebarFixture(t, 120, 35)
-	menu := app.buildActivityRegionContextMenu(remoteSidebarPoint(t, app, "remote:beta", false))
+	pane, shown := app.rootHost.ScreenRect(activitylist.ScreenID)
+	if !shown {
+		t.Fatal("Connections panel is not mounted")
+	}
+	_, cmd := app.Update(tea.MouseClickMsg{X: pane.X + 1, Y: pane.Y, Button: tea.MouseRight})
+	runAppCommand(t, app, cmd)
+	menu := app.LastContextMenu
+	app.closeContextMenu()
 	results := make(chan tea.Msg, 2)
 	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg })
 	defer restore()
