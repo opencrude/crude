@@ -1,5 +1,7 @@
 package ui
 
+import tea "charm.land/bubbletea/v2"
+
 // TextPromptKind drives the prompt's appearance and behavior.
 // The renderer uses Kind to pick an icon and a validation hint
 // shown at the bottom of the popup.
@@ -38,6 +40,9 @@ type TextPromptState struct {
 	// Enter. Returning a non-nil error surfaces in the status bar
 	// without closing the popup (so the user can fix the name).
 	OnSubmit func(value string) error
+	// SubmitCommand validates and prepares a command without doing I/O.
+	// When set, it replaces OnSubmit.
+	SubmitCommand func(value string) (tea.Cmd, error)
 	// OnCancel is called on Esc. Optional.
 	OnCancel func()
 	// Error states why the submitted value was rejected. It replaces the

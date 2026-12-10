@@ -12,12 +12,14 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/agent/tools"
 	"crude/internal/providersim"
+	"crude/types/attachment"
 	"crude/types/command"
 	"crude/types/setting"
 )
@@ -173,7 +175,15 @@ func TestWorkspaceHumanSteeringTargetsExactActiveRun(t *testing.T) {
 		t.Fatal("initial provider request did not start", err)
 	}
 
-	steering := provider.InputWithRefs("prioritize the parser edge case", nil)
+	const captured = "Exact parser reproduction from the attachment"
+	ref, err := frontend.RefStore.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: captured})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := "prioritize the parser edge case; literal " + ref.Label + " then attach "
+	steering := provider.InputWithRefs(prefix+ref.Label, []string{ref.ID})
+	target := attachment.Target{Start: utf8.RuneCountInString(prefix), End: utf8.RuneCountInString(steering.Text), ReferenceID: ref.ID, Label: ref.Label}
+	steering.AttachmentSpans = []attachment.Target{target}
 	steering.InternalID = "history-steering-1"
 	if !workspace.SteerAgent(root.ID, steering) {
 		t.Fatal("human steering was not durably published to the active run")
@@ -181,7 +191,8 @@ func TestWorkspaceHumanSteeringTargetsExactActiveRun(t *testing.T) {
 	page, err := workspace.Collaboration.Page(t.Context(), collaboration.PageQuery{
 		RecipientID: root.ID, Kind: collaboration.EventHumanSteering, Limit: 10,
 	})
-	if err != nil || len(page.Events) != 1 || page.Events[0].RunID == "" {
+	if err != nil || len(page.Events) != 1 || page.Events[0].RunID == "" ||
+		len(page.Events[0].AttachmentSpans) != 1 || page.Events[0].AttachmentSpans[0] != target {
 		t.Fatalf("human steering journal = %+v, %v", page, err)
 	}
 	steeringEvent := page.Events[0]
@@ -212,7 +223,7 @@ func TestWorkspaceHumanSteeringTargetsExactActiveRun(t *testing.T) {
 	if !found {
 		t.Fatalf("second request lacked attributed human steering: %+v", dialog)
 	}
-	for _, expected := range []string{"begin work", "initial response", "prioritize the parser edge case"} {
+	for _, expected := range []string{"begin work", "initial response", "prioritize the parser edge case", captured} {
 		count := 0
 		for _, message := range dialog.Messages {
 			count += strings.Count(simMessageText(message), expected)
@@ -228,6 +239,10 @@ func TestWorkspaceHumanSteeringTargetsExactActiveRun(t *testing.T) {
 			message.Msg.EffectiveOrigin() == provider.OriginHumanSteering &&
 			message.Msg.Collaboration != nil &&
 			message.Msg.Collaboration.HistoryMessageID == steering.InternalID {
+			rows := ConvertMessagesForDisplay([]sessiondb.MessageWithMeta{message})
+			if len(rows) != 1 || rows[0].Content != steering.Text || len(rows[0].Attachments) != 1 || rows[0].Attachments[0] != target {
+				t.Fatalf("reopened steering rebound literal prose: %+v", rows)
+			}
 			persisted = true
 		}
 	}

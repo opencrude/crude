@@ -36,8 +36,17 @@ func CodeSelectionTitle(name string, start, end int) string {
 // CodeSelectionLabel is the chip text for a code selection. Brackets in a file
 // name would end the chip early, so they become parentheses in the label only.
 func CodeSelectionLabel(name string, start, end int) string {
-	name = strings.NewReplacer("[", "(", "]", ")").Replace(name)
-	return "[" + CodeSelectionTitle(name, start, end) + "]"
+	return NamedReferenceLabel(CodeSelectionTitle(name, start, end))
+}
+
+// NamedReferenceLabel makes a title into an attachment token without changing
+// the original filename, source location or other entity metadata.
+func NamedReferenceLabel(title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if title == "" {
+		return ""
+	}
+	return "[" + strings.NewReplacer("[", "(", "]", ")").Replace(title) + "]"
 }
 
 // CodeLines returns the 1-based line range of a code selection.
@@ -117,22 +126,16 @@ func (r Reference) DisplayName() string {
 	return string(r.Kind)
 }
 
-// Caption is the shared name of an attachment chip and its preview. Captured
-// clipboard items use their numbered reference label, not a capture description.
+// Caption names the attachment everywhere outside an inline token. Title is
+// source metadata, not a second display name that can hide renames or suffixes.
 func (r Reference) Caption() string {
-	switch r.Kind {
-	case KindPastedText, KindPastedTextFile, KindPastedImage:
-		return r.DisplayName()
-	case KindCodeSelection:
-		name, left := strings.CutPrefix(r.DisplayName(), "[")
-		if name, right := strings.CutSuffix(name, "]"); left && right {
+	label := r.DisplayName()
+	if name, left := strings.CutPrefix(label, "["); left {
+		if name, right := strings.CutSuffix(name, "]"); right {
 			return name
 		}
 	}
-	if title := strings.Join(strings.Fields(r.Title), " "); title != "" {
-		return title
-	}
-	return r.DisplayName()
+	return label
 }
 
 func (r Reference) AgentText() string {

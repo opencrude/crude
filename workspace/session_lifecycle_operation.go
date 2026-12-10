@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"crude/workspace/agentstate"
 	"crude/workspace/livedoc"
@@ -60,6 +61,7 @@ type SessionLifecycleOperation struct {
 	// Errand session.
 	rememberRole   string
 	rememberErrand bool
+	explicitOpen   bool
 	// fork, when set, writes the new saved session from an open one before it
 	// is opened; the operation then names that new session.
 	fork   func() error
@@ -134,7 +136,11 @@ func (w *Workspace) PrepareAgentSession(sessionID string) (*SessionLifecycleOper
 	if w.sender == nil {
 		return nil, errors.New("Session event transport is unavailable")
 	}
-	return w.prepareSessionLifecycle(sessionID, w.sessionCfg, w.homeDir, true)
+	op, err := w.prepareSessionLifecycle(sessionID, w.sessionCfg, w.homeDir, true)
+	if err == nil {
+		op.explicitOpen = sessionID != ""
+	}
+	return op, err
 }
 
 func (w *Workspace) prepareSessionLifecycle(id string, cfg *session.Config, home string, start bool) (*SessionLifecycleOperation, error) {
@@ -218,8 +224,24 @@ func (w *Workspace) ForkAgentSession(sourceID string) *NewSessionResult {
 }
 
 func (op *SessionLifecycleOperation) Run(ctx context.Context) SessionLifecycleResult {
-	op.once.Do(func() { op.result = op.run(ctx) })
+	op.once.Do(func() {
+		op.result = op.run(ctx)
+		if op.explicitOpen {
+			op.recordOpen(ctx, &op.result)
+		}
+	})
 	return op.result
+}
+
+// Record only a saved session that was successfully opened. Keep this on the
+// lifecycle worker, before the core publishes the changed registry.
+func (op *SessionLifecycleOperation) recordOpen(ctx context.Context, result *SessionLifecycleResult) {
+	if result.Err != nil || !result.cold || result.owner == nil || op.sessionID == "" || ctx.Err() != nil {
+		return
+	}
+	if err := op.database.recordSessionOpen(ctx, result.owner.SessionID, time.Now()); err != nil {
+		result.registryErr = errors.Join(result.registryErr, fmt.Errorf("record session open: %w", err))
+	}
 }
 
 func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLifecycleResult) {

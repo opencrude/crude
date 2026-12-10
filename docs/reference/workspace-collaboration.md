@@ -235,6 +235,8 @@ normal turns and compaction; receipts retain the exact runtime agent identity.
 
 Human steering targets an exact active run and retains genuine human origin.
 Peer/runtime content is never wrapped as a human interruption.
+The steering event carries the authored attachment spans through delivery,
+admission and reload. Matching prose does not gain a link.
 Publication transactionally rejects a stopped, pausing, stale or terminal run;
 the execution owner additionally fences the interval between cancellation or
 terminal sealing and durable settlement. Already accepted duplicate receipts

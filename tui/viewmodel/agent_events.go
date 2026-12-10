@@ -83,6 +83,9 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 	if m.chat.commandExampleContext != "" && input.EffectiveOrigin() == provider.OriginHuman {
 		input.ContextParts = append(append([]string(nil), input.ContextParts...), m.chat.commandExampleContext)
 	}
+	if draftRevision != 0 && input.Text == m.composer.input.Value() {
+		input.AttachmentSpans = m.composer.input.ReferenceTargets()
+	}
 	input.ActivePaths = m.memoryContextPaths()
 	intent, err := owner.PrepareAgentInputAdmission(sessionID, input, draftRevision)
 	if err != nil {
@@ -221,7 +224,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 				m.overlayHost.Close(ui.OverlayComposer)
 			}
 		}
-		historyCmd := m.recordSessionPrompt(msg.session.SessionID, msg.input.Text, msg.references)
+		historyCmd := m.recordSessionPrompt(msg.session.SessionID, msg.input.Text, msg.references, msg.input.AttachmentSpans...)
 		if msg.result.Status == workspace.InputAdmissionPreservationPending && m.Feedback != nil {
 			m.Feedback.NotifyInfo("Message saved to the conversation. The agent did not run.")
 		}
@@ -262,6 +265,9 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 		return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.composer.input.DraftRevision())
 	}
 	input := provider.InputWithRefs(text, refIDs)
+	if text == m.composer.input.Value() {
+		input.AttachmentSpans = m.composer.input.ReferenceTargets()
+	}
 	input.InternalID = fmt.Sprintf("steering-%016x", rand.Uint64())
 	if m.ws == nil {
 		return nil
@@ -281,7 +287,7 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 	m.composer.input.ClearInputAtRevision(m.composer.input.DraftRevision())
 	m.persistComposerDraftIfChanged()
 	m.syncAgentMessages(sessionID, true)
-	return m.recordPrompt(text, refIDs...)
+	return m.recordInputPrompt(input)
 }
 
 func (m *App) agentInputWaitsForPrompt(agentID string) bool {

@@ -198,6 +198,9 @@ func (op *InvocationLifecycleOperation) Run(ctx context.Context) SessionLifecycl
 			return
 		}
 		op.result = op.run(ctx)
+		if op.op.fork == nil && !op.op.rememberErrand {
+			op.op.recordOpen(ctx, &op.result)
+		}
 	})
 	return op.result
 }

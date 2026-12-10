@@ -21,6 +21,32 @@ func (t Target) Valid(text string) bool {
 	return t.Start >= 0 && t.End > t.Start && t.End <= len(r) && t.Label != "" && string(r[t.Start:t.End]) == t.Label
 }
 
+// ValidSelection checks the authored spans against the immutable text and
+// selected identities, without consulting mutable reference captions.
+func ValidSelection(text string, spans []Target, ids []string) bool {
+	selected := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		selected[id] = false
+	}
+	runes := []rune(text)
+	end := 0
+	for _, span := range spans {
+		if _, ok := selected[span.ReferenceID]; !ok || span.ReferenceID == "" ||
+			span.Start < end || span.End <= span.Start || span.End > len(runes) ||
+			span.Label == "" || string(runes[span.Start:span.End]) != span.Label {
+			return false
+		}
+		selected[span.ReferenceID] = true
+		end = span.End
+	}
+	for _, found := range selected {
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
 // Locate captures spans only for explicitly selected identities. Conflicting
 // labels fail closed rather than binding an occurrence to an arbitrary reference.
 func Locate(text string, selected []Target) []Target {

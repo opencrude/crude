@@ -59,6 +59,9 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
   beside Save. Gaps between footer button groups shrink next, so the smallest
   native window keeps Unsaved readable. One cell still separates status text
   from the buttons. Its confirmation still names the exact page and reset effect.
+  Hover **Unsaved changes** for the affected pages, fields and editor drafts.
+  Tab to that control and press Enter to read the same details. The list
+  shows labels only, not entered values or credentials.
 - **Decision buttons live in the footer**, and `[ Close ]` is always the
   rightmost one, on every page; closing with unsaved work opens the discard
   decision. Preference pages show `[ Save ]` (enabled only when dirty) before

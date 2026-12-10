@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"crude/workspace/promptrefs"
 
@@ -20,6 +22,7 @@ import (
 	"crude/tui/screens/statusoverview"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/attachment"
 	"crude/workspace"
 )
 
@@ -47,25 +50,16 @@ func (m *App) loadRemotePromptHistory() tea.Cmd {
 	}
 }
 
-func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb.Reference) (tea.Cmd, bool) {
+func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb.Reference, targets ...attachment.Target) (tea.Cmd, bool) {
 	service, ok := m.ws.(shellport.PromptHistory)
 	if !ok {
 		return nil, false
 	}
-	text = strings.TrimSpace(text)
+	text, attachments := capturedPromptAttachments(text, refs, targets)
 	if text == "" || m.composer.history == nil {
 		return nil, true
 	}
 	owner, store, generation, historyGeneration := m.ws, m.composer.history, m.workspaces.switchGen.Load(), m.composer.historyGeneration
-	var attachments []prompthistory.Attachment
-	for _, span := range input.FindRefRanges(text, refs) {
-		for _, ref := range refs {
-			if ref.ID == span.ID {
-				attachments = append(attachments, prompthistory.Attachment{Start: span.Start, End: span.End, Reference: ref})
-				break
-			}
-		}
-	}
 	return func() tea.Msg {
 		result := remotePromptHistoryMsg{owner: owner, store: store, generation: generation, historyGeneration: historyGeneration}
 		if sessionID == "" {
@@ -77,6 +71,36 @@ func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb
 		result.entries, result.err = service.RecordPromptHistory(ctx, sessionID, text, attachments)
 		return result
 	}, true
+}
+
+func capturedPromptAttachments(text string, refs []sessiondb.Reference, targets []attachment.Target) (string, []prompthistory.Attachment) {
+	left := strings.TrimLeftFunc(text, unicode.IsSpace)
+	offset := utf8.RuneCountInString(text[:len(text)-len(left)])
+	text = strings.TrimRightFunc(left, unicode.IsSpace)
+	byID := make(map[string]sessiondb.Reference, len(refs))
+	for _, ref := range refs {
+		byID[ref.ID] = ref
+	}
+	if len(targets) == 0 {
+		for _, span := range input.FindRefRanges(text, refs) {
+			targets = append(targets, attachment.Target{
+				Start: span.Start + offset, End: span.End + offset, ReferenceID: span.ID, Label: byID[span.ID].DisplayName(),
+			})
+		}
+	}
+	var attachments []prompthistory.Attachment
+	runes := []rune(text)
+	end := 0
+	for _, target := range targets {
+		start, stop := target.Start-offset, target.End-offset
+		ref, ok := byID[target.ReferenceID]
+		if !ok || start < end || stop <= start || stop > len(runes) || string(runes[start:stop]) != ref.DisplayName() {
+			continue
+		}
+		attachments = append(attachments, prompthistory.Attachment{Start: start, End: stop, Reference: ref})
+		end = stop
+	}
+	return text, attachments
 }
 
 func (m *App) applyRemotePromptHistory(msg remotePromptHistoryMsg) {
@@ -122,7 +146,7 @@ type promptHistoryRestoredMsg struct {
 	revision   uint64
 	draft      string
 	text       string
-	refIDs     []string
+	spans      []attachment.Target
 	err        error
 }
 
@@ -148,8 +172,8 @@ func (m *App) recallPrompt(event input.HistoryRecallEvent) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		text, ids, err := store.RestorePrompt(event.Entry)
-		return promptHistoryRestoredMsg{session: owner, store: store, generation: event.Generation, revision: revision, draft: draft, text: text, refIDs: ids, err: err}
+		text, spans, err := store.RestorePrompt(event.Entry)
+		return promptHistoryRestoredMsg{session: owner, store: store, generation: event.Generation, revision: revision, draft: draft, text: text, spans: spans, err: err}
 	}
 }
 
@@ -168,7 +192,7 @@ func (m *App) applyPromptHistory(msg promptHistoryRestoredMsg) {
 	if msg.err == nil {
 		m.composer.input.SetReferenceStore(msg.store)
 	}
-	if !m.composer.input.FinishHistoryRecall(msg.generation, msg.text, msg.refIDs, msg.err == nil) {
+	if !m.composer.input.FinishHistoryRecall(msg.generation, msg.text, msg.spans, msg.err == nil) {
 		return
 	}
 	if msg.err != nil {
@@ -200,7 +224,7 @@ func (m *App) renderPromptHistory() {
 				continue
 			}
 			attachmentIDs[ref.ID] = true
-			value, role := ref.DisplayName()+" · "+ref.Title+" · "+ref.Mime, ui.ColorMuted
+			value, role := ref.Caption(), ui.ColorMuted
 			if attachment.Unavailable {
 				unavailable = true
 				value += " (unavailable)"

@@ -484,6 +484,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyRepairConfigLoaded(msg)
 	case pastedTextStoredMsg:
 		m.applyPastedText(msg)
+	case attachmentRenamedMsg:
+		m.applyAttachmentRename(msg)
 	case paneImageLoadedMsg:
 		m.applyPaneImageLoaded(msg)
 	case markdownview.RenderedMsg:

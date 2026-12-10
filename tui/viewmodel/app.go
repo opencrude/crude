@@ -17,6 +17,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
+	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
 	"crude/internal/buildinfo"
@@ -49,6 +50,7 @@ import (
 	"crude/tui/ui/popup"
 	"crude/tui/window"
 	"crude/tui/wm"
+	"crude/types/attachment"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -429,42 +431,33 @@ func (m *App) SetPromptHistory(store *prompthistory.Store) {
 // fold is synchronous so ↑ recalls the prompt immediately; the file write is
 // deferred. Merged repeats still save, because they change count/lastSeen/text.
 func (m *App) recordPrompt(text string, referenceIDs ...string) tea.Cmd {
+	return m.recordInputPrompt(provider.InputWithRefs(text, referenceIDs))
+}
+
+func (m *App) recordInputPrompt(input provider.UserInput) tea.Cmd {
 	var refs []sessiondb.Reference
 	if store := m.RefStore(); store != nil {
-		for _, id := range referenceIDs {
+		for _, id := range input.ReferenceIDs {
 			if ref, ok := store.Reference(id); ok && ref.Active() {
 				refs = append(refs, ref)
 			}
 		}
 	}
-	return m.recordPromptWithReferences(text, refs)
-}
-
-func (m *App) recordPromptWithReferences(text string, refs []sessiondb.Reference) tea.Cmd {
 	sessionID := ""
 	if m.ActiveSession != nil {
 		sessionID = m.ActiveSession.SessionID
 	}
-	return m.recordSessionPrompt(sessionID, text, refs)
+	return m.recordSessionPrompt(sessionID, input.Text, refs, input.AttachmentSpans...)
 }
 
-func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Reference) tea.Cmd {
-	if cmd, handled := m.recordRemoteSessionPrompt(sessionID, text, refs); handled {
+func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Reference, targets ...attachment.Target) tea.Cmd {
+	if cmd, handled := m.recordRemoteSessionPrompt(sessionID, text, refs, targets...); handled {
 		return cmd
 	}
 	if m.composer.history == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
-	text = strings.TrimSpace(text)
-	var attachments []prompthistory.Attachment
-	for _, span := range input.FindRefRanges(text, refs) {
-		for _, ref := range refs {
-			if ref.ID == span.ID {
-				attachments = append(attachments, prompthistory.Attachment{Start: span.Start, End: span.End, Reference: ref})
-				break
-			}
-		}
-	}
+	text, attachments := capturedPromptAttachments(text, refs, targets)
 	m.composer.history.Record(text, time.Now(), attachments...)
 	m.composer.syncPromptRecall()
 	path := m.composer.historyPath

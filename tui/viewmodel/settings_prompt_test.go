@@ -186,8 +186,7 @@ func TestSettingsPromptNarrowTerminalKeepsSafeChoiceVisible(t *testing.T) {
 	}
 }
 
-// × means close: dirty preferences are discarded without a decision window.
-func TestSettingsDirtyCloseXClosesWithoutPrompt(t *testing.T) {
+func TestSettingsDirtyCloseXShowsExactDraftAndCanKeepIt(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	for _, item := range body.Model().CategoryItems() {
 		if item.Label == "Appearance" {
@@ -202,13 +201,49 @@ func TestSettingsDirtyCloseXClosesWithoutPrompt(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("dirty × did not close Settings")
 	}
-	msg := cmd()
-	if _, ok := msg.(settingsui.CancelMsg); !ok {
-		t.Fatalf("dirty × returned %T, want CancelMsg", msg)
+	runAppCommand(t, app, cmd)
+	prompt := app.overlayHost.Window(ui.OverlaySettingsPrompt)
+	if prompt == nil {
+		t.Fatal("× discarded the draft without a decision")
 	}
-	_, _ = app.Update(msg)
-	if app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
-		t.Fatal("× left Settings or a prompt open")
+	windowTextCell(t, prompt, "Appearance:")
+	app.handleSettingsPromptKey(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) ||
+		body.Model().AppSettings().Theme.Preset != "light" {
+		t.Fatal("keeping Settings open lost the original draft")
+	}
+}
+
+func TestSettingsPendingFieldsHavePointerAndKeyboardDetails(t *testing.T) {
+	app, parent, body := newSettingsPromptApp(t)
+	selectSettingsCategory(t, body, "Code Intelligence")
+	model := body.Model()
+	model.SetValueForTest(model.SelectedCategory(), "max-servers", "7")
+	selectSettingsCategory(t, body, "Editor")
+	model.SetValueForTest(model.SelectedCategory(), "word-wrap-column", "invalid-draft-value")
+	cx, cy := windowTextCell(t, parent, "Unsaved changes")
+	px, py := parent.Position()
+	_, cmd := app.Update(tea.MouseMotionMsg{X: px + cx, Y: py + cy})
+	runAppCommand(t, app, cmd)
+	tip := app.overlayHost.Window(ui.OverlayTooltip)
+	if tip == nil {
+		t.Fatal("hover did not open the mounted footer's help")
+	}
+	windowTextCell(t, tip, "Code Intelligence: Server limit")
+	windowTextCell(t, tip, "Editor: Word wrap column")
+	body.FocusActions()
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	details := app.overlayHost.Window(ui.OverlaySettingsPrompt)
+	if details == nil || app.settings.prompt.request.Kind != settingsui.PromptPendingSettings {
+		t.Fatal("keyboard did not open the same unsaved-change details")
+	}
+	windowTextCell(t, details, "Code Intelligence: Server limit")
+	windowTextCell(t, details, "Editor: Word wrap column")
+	if strings.Contains(app.settings.prompt.request.Label, "invalid-draft-value") {
+		t.Fatal("unsaved-change details exposed the draft value")
 	}
 }
 
@@ -232,7 +267,7 @@ func TestSettingsDirtyEditorBackReturnsToCatalog(t *testing.T) {
 		t.Fatalf("Back did not return to the same settings catalog: %q", body.PaneTitle())
 	}
 }
-func TestSettingsEscAtRootClosesThroughCancelMsg(t *testing.T) {
+func TestCleanSettingsEscAtRootClosesThroughCancelMsg(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	for _, item := range body.Model().CategoryItems() {
 		if item.Label == "Appearance" {
@@ -240,7 +275,6 @@ func TestSettingsEscAtRootClosesThroughCancelMsg(t *testing.T) {
 			break
 		}
 	}
-	body.Model().SetValueForTest(body.Model().SelectedCategory(), "preset", "light")
 	result := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.cancel"})
 	if result.Cmd == nil || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent {
 		t.Fatal("Esc closed before its CancelMsg was applied")

@@ -2048,7 +2048,12 @@ func (e inputPreparationError) UserText() string { return e.repair }
 func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cfg *Config, o *Orchestrator, retained ...provider.ChatMessage) (preparedInput, error) {
 	result := preparedInput{Message: inputMessage(provider.NewTextMessage("user", input.Text), input)}
 	result.Message.InternalID = input.InternalID
-	if s.db != nil && len(input.ReferenceIDs) > 0 {
+	if len(input.AttachmentSpans) > 0 {
+		if !attachment.ValidSelection(input.Text, input.AttachmentSpans, input.ReferenceIDs) {
+			return result, inputPreparationError{errors.New("invalid authored attachment selection"), "Remove or reattach the changed attachment."}
+		}
+		result.Attachments = slices.Clone(input.AttachmentSpans)
+	} else if s.db != nil && len(input.ReferenceIDs) > 0 {
 		refs, err := sessiondb.LoadPromptReferencesByIDs(s.db, input.ReferenceIDs)
 		if err == nil {
 			var selected []attachment.Target
@@ -2058,9 +2063,9 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 				}
 			}
 			result.Attachments = attachment.Locate(input.Text, selected)
-			result.Message.Attachments = slices.Clone(result.Attachments)
 		}
 	}
+	result.Message.Attachments = slices.Clone(result.Attachments)
 	if input.InternalID == "" {
 		return result, errors.New("input preparation requires the immutable submitted input identity")
 	}
@@ -2264,6 +2269,10 @@ func (s *Session) buildUserMessageWithDisplay(input provider.UserInput, model st
 	for _, ref := range refs {
 		byID[ref.ID] = ref
 	}
+	authoredNames := make(map[string]string, len(input.AttachmentSpans))
+	for _, span := range input.AttachmentSpans {
+		authoredNames[span.ReferenceID] = span.Label
+	}
 	seen := make(map[string]bool, len(input.ReferenceIDs))
 	var labels, issues []string
 	var parts []provider.ContentPart
@@ -2287,6 +2296,9 @@ referencesLoop:
 		}
 		if s.sessionID != "" && ref.SessionID != s.sessionID {
 			return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected reference %q belongs to another session; reselect it for this input owner", id)
+		}
+		if name, ok := authoredNames[id]; ok {
+			ref.Label = name
 		}
 		var media *provider.ContentPart
 		switch ref.Kind {

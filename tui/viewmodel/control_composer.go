@@ -64,7 +64,7 @@ func (m *App) handleComposerProduct(msg shellport.ControlRequestMsg) (tea.Cmd, b
 		if in.Text == nil || len(*in.Text) > 32768 {
 			return fail(control.Invalid, "text required within 32768 bytes")
 		}
-		m.composer.input.SetValuePreserveReferences(*in.Text)
+		m.composer.input.ReplaceDraftText(*in.Text)
 		m.persistComposerDraftIfChanged()
 	case "composer.reference":
 		var in struct {
@@ -118,13 +118,15 @@ func (m *App) submitControlComposer(r control.Request) tea.Cmd {
 	owner, frontend := m.ws, m.ActiveSession
 	epoch, revision, generation := m.composer.input.DraftEpoch(), m.composer.input.DraftRevision(), m.workspaces.switchGen.Load()
 	request := coreprotocol.ControlInputRequest{ControlRequestID: r.ID, SessionID: frontend.SessionID, AgentID: r.Target.ResourceID,
-		DraftEpoch: epoch, DraftRevision: revision, Text: m.composer.input.Value(), ReferenceIDs: m.composer.input.SnapshotReferenceIDs()}
+		DraftEpoch: epoch, DraftRevision: revision, Text: m.composer.input.Value(), ReferenceIDs: m.composer.input.ReferencedIDs(),
+		AttachmentSpans: m.composer.input.ReferenceTargets()}
 	intent := &session.InputAdmissionIntent{SessionID: frontend.SessionID, AgentID: request.AgentID, DraftRevision: revision}
 	if m.composer.admissions == nil {
 		m.composer.admissions = make(map[*session.InputAdmissionIntent]struct{})
 	}
 	m.composer.admissions[intent] = struct{}{}
 	value := provider.InputFromControl(request.Text, request.ReferenceIDs, provider.ControlInputProvenance{ControlRequestID: r.ID, Caller: r.Caller})
+	value.AttachmentSpans = request.AttachmentSpans
 	return func() tea.Msg {
 		out, err := service.SubmitControlInput(context.Background(), request)
 		result := session.InputAdmissionResult{Status: out.Status, Receipt: out.Receipt, Err: err}

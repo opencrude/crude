@@ -56,6 +56,8 @@ const (
 	PromptRemoveSearchMethod
 	// PromptPlanReset confirms spending one usage reset of a plan.
 	PromptPlanReset
+	// PromptPendingSettings shows a read-only list of changes still in the draft.
+	PromptPendingSettings
 )
 
 type PromptMsg struct {
@@ -72,9 +74,11 @@ type PromptMsg struct {
 	beforeAccount      *provider.Account
 	accountEditor      *accountEdit
 	accountDraft       *provider.Account
-	preferences        []byte
+	preferences        [32]byte
 	agentEditor        *ui.FormModel
 	agentDraft         []byte
+	serverEditor       *ui.FormModel
+	serverDraft        []byte
 	capabilityEditor   *capabilityCatalog
 	capabilityForm     *ui.FormModel
 	capabilityDraft    []byte
@@ -451,7 +455,15 @@ func (m *Model) preferenceBytes() []byte {
 }
 
 func (m *Model) hasUnsavedPreferences() bool {
-	return len(m.resetPaths) != 0 || m.invalidWrapColumn() || !bytes.Equal(m.preferencesBase, m.preferenceBytes())
+	if len(m.resetPaths) != 0 || !bytes.Equal(m.preferencesBase, m.preferenceBytes()) && len(m.Edits()) != 0 {
+		return true
+	}
+	invalid := false
+	m.invalidPreferenceFields(func(int, *ui.FieldState) bool {
+		invalid = true
+		return false
+	})
+	return invalid
 }
 
 // BeginSave claims the retained settings draft for one asynchronous
@@ -468,6 +480,17 @@ func (m *Model) BeginSave() bool {
 		return false
 	}
 	if !m.validateLanguageDrafts() {
+		return false
+	}
+	invalid := false
+	m.invalidPreferenceFields(func(index int, _ *ui.FieldState) bool {
+		m.saveError = "Correct the highlighted settings fields before saving."
+		m.SelectCategory(index)
+		m.EnterForm()
+		invalid = true
+		return false
+	})
+	if invalid {
 		return false
 	}
 	m.freezePreferencesForSave()
@@ -542,6 +565,8 @@ func (m *Model) FinishSave(err error) {
 		}
 	}
 	m.preferencesBase = m.preferenceBytes()
+	m.collectedBase = m.AppSettings()
+	m.resetPaths = nil
 	m.lspLanguagesBase = cloneLSPLanguages(m.lspLanguages)
 }
 
@@ -2423,6 +2448,7 @@ func (m *Model) rebased(application, effective setting.App, overrides setting.Wo
 	draft.TerminalShells, draft.AgentShells = base.TerminalShells, base.AgentShells
 	next := NewScoped(m.th, draft, m.presets, m.Scope(), application, overrides)
 	next.collectedBase, next.layerBase, next.preferencesBase = baseline.collectedBase, baseline.layerBase, baseline.preferencesBase
+	next.lspLanguagesBase = baseline.lspLanguagesBase
 	m.retainInvalidWrapColumn(next, keep)
 	next.selected, next.pane = m.selected, m.pane
 	next.capabilitySnapshot = m.capabilitySnapshot

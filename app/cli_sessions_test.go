@@ -11,6 +11,7 @@ import (
 
 	"crude/workspace/projectstore"
 
+	"crude/agent/collaboration"
 	"crude/agent/sessiondb"
 	"crude/internal/buildinfo"
 	"crude/workspace"
@@ -78,6 +79,45 @@ func TestCLISessionsAreScopedToSelectedWorkspace(t *testing.T) {
 	}
 	if _, err := ResolveResumeID(home, projectA, "session-b"); err == nil {
 		t.Fatal("cross-workspace explicit resume unexpectedly succeeded")
+	}
+}
+
+func TestCLISessionsResumeMostRecentlyUsed(t *testing.T) {
+	home, err := buildinfo.Home()
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := t.TempDir()
+	createCLISessionFixture(t, project, "favorite", 10, true)
+	createCLISessionFixture(t, project, "newer", 20, true)
+	db, err := workspace.OpenWorkspaceDB(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	store, err := db.AttachCollaboration("workspace", filepath.Join(db.Dir, "locks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	agent, err := store.RegisterAgent(t.Context(), collaboration.AgentRegistration{
+		ID: "root", Name: "Favorite", SessionID: "favorite", OwnerInstance: "core",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.StartRun(t.Context(), collaboration.StartRunRequest{
+		AgentID: agent.ID, RuntimeEpoch: agent.RuntimeEpoch, Origin: collaboration.OriginHuman,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := listCLISessions(home, project)
+	if err != nil || len(got) != 2 || got[0].ID != "favorite" || got[0].LastUsedAt != run.StartedAt.UnixNano() || got[1].ID != "newer" {
+		t.Fatalf("list sessions = %+v, %v", got, err)
+	}
+	if id, err := ResolveResumeID(home, project, "last"); err != nil || id != "favorite" {
+		t.Fatalf("resume last chose %q, %v", id, err)
 	}
 }
 

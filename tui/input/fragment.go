@@ -4,9 +4,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
-	"crude/agent/sessiondb"
 	"crude/tui/rendering"
 	"crude/tui/ui"
+	"crude/types/attachment"
 )
 
 // PromptFragment is composer text copied or cut together with the
@@ -140,10 +140,10 @@ func (m Model) FragmentPasteCurrent(event PasteFragmentEvent) bool {
 	return event.Epoch == m.draftEpoch && m.pendingPastes[event.ID]
 }
 
-// FinishFragmentPaste settles one fragment paste. With refs it inserts the
+// FinishFragmentPaste settles one fragment paste. With spans it inserts the
 // reproduced text at the caret and binds its attachments; without, it only
 // releases the Send barrier.
-func (m *Model) FinishFragmentPaste(event PasteFragmentEvent, text string, refs []sessiondb.Reference) bool {
+func (m *Model) FinishFragmentPaste(event PasteFragmentEvent, text string, spans []attachment.Target) bool {
 	if !m.FragmentPasteCurrent(event) {
 		return false
 	}
@@ -151,17 +151,7 @@ func (m *Model) FinishFragmentPaste(event PasteFragmentEvent, text string, refs 
 	if text == "" {
 		return true
 	}
-	if m.promptReferenceIDs != nil {
-		for _, ref := range refs {
-			m.promptReferenceIDs[ref.ID] = true
-		}
-	}
-	if m.input.HasActiveSelection() {
-		m.input.DeleteTextSelection()
-	}
-	m.input.InsertString(text)
-	m.applyReferenceRanges(nil)
+	m.insertReferenceText(text, spans)
 	m.syncSlashState()
-	m.draftRevision++
 	return true
 }

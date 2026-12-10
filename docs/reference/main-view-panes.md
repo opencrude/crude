@@ -517,6 +517,20 @@ investigate with Crude first and ask the user once before it changes anything.
 - Guarded by `tui/viewmodel/agent_minimize_test.go` and
   `tui/viewmodel/remote_terminate_lifecycle_test.go`.
 
+### Previous agent order
+
+The workspace registry supplies one most-recently-used order to **Previous
+agents**, **Workspace → Sessions**, `--list-sessions`, and `--resume last`.
+Crude uses the latest successful reopen, journaled human-started turn, or
+admitted human steering to the root. Without that evidence it uses creation.
+Creation and session ID break ties. The Workspace panel groups by the same
+last-use date and still shows the original creation date in details.
+
+The core records reopens off the shell UI thread. The registry reads the
+workspace journal and metadata, not transcript files. Closing a session or
+the core, background work, and changing a summary do not count as use.
+Current tabs and expanded child families keep their existing order.
+
 ## Client view memory
 
 Each shell remembers **its own** presentation choices for each workspace and

@@ -307,7 +307,7 @@ func TestPromptHistoryRecallDoesNotRebindStaleOrFailedOwner(t *testing.T) {
 			case "session switch":
 				app.ActiveSession = workspace.NewSession("other", t.TempDir(), nil, stubLogger{})
 			case "edited draft":
-				app.composer.input.SetValuePreserveReferences("newer " + ref.Label)
+				app.composer.input.ReplaceDraftText("newer " + ref.Label)
 			}
 			before := app.composer.input.Value()
 			app.applyPromptHistory(result)

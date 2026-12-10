@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/tui/input"
+	"crude/types/attachment"
 	"crude/types/usertext"
 )
 
@@ -33,7 +34,7 @@ func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEven
 	m.composer.pastedText = append(m.composer.pastedText, request)
 	source, _ := event.Fragment.Store.(promptrefs.SessionStore)
 	return func() tea.Msg {
-		request.text, request.refs, request.created, request.err = reproduceFragment(source, store, event.Fragment)
+		request.text, request.spans, request.created, request.err = reproduceFragment(source, store, event.Fragment)
 		request.done = true
 		return request
 	}
@@ -42,13 +43,13 @@ func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEven
 // reproduceFragment rebuilds fragment text with attachments owned by dst.
 // Labels can differ between sessions, so each span takes its new label.
 // A failure removes every copy it made and pastes nothing.
-func reproduceFragment(source, dst promptrefs.SessionStore, fragment input.PromptFragment) (string, []sessiondb.Reference, []string, error) {
+func reproduceFragment(source, dst promptrefs.SessionStore, fragment input.PromptFragment) (string, []attachment.Target, []string, error) {
 	runes := []rune(fragment.Text)
 	copies := make(map[string]sessiondb.Reference, len(fragment.Attachments))
 	var text strings.Builder
-	var refs []sessiondb.Reference
+	var spans []attachment.Target
 	var created []string
-	end := 0
+	end, offset := 0, 0
 	for _, span := range fragment.Attachments {
 		if span.Start < end || span.End > len(runes) || span.Start >= span.End {
 			continue
@@ -67,14 +68,18 @@ func reproduceFragment(source, dst promptrefs.SessionStore, fragment input.Promp
 				created = append(created, ref.ID)
 			}
 			copies[span.Reference.ID] = ref
-			refs = append(refs, ref)
 		}
 		text.WriteString(string(runes[end:span.Start]))
-		text.WriteString(ref.DisplayName())
+		offset += span.Start - end
+		label := ref.DisplayName()
+		text.WriteString(label)
+		length := len([]rune(label))
+		spans = append(spans, attachment.Target{Start: offset, End: offset + length, ReferenceID: ref.ID, Label: label})
+		offset += length
 		end = span.End
 	}
 	text.WriteString(string(runes[end:]))
-	return text.String(), refs, created, nil
+	return text.String(), spans, created, nil
 }
 
 // reproduceReference returns dst's attachment for ref. The same session keeps
@@ -100,7 +105,7 @@ func (m *App) attachPastedFragment(msg pastedTextStoredMsg) {
 		m.Feedback.NotifyErrorDetail(usertext.Join("Could not paste the attachments", usertext.Reason(msg.err), "Nothing was pasted. Paste again"), usertext.Detail(msg.err))
 		return
 	}
-	if !composer.FinishFragmentPaste(*msg.fragment, msg.text, msg.refs) {
+	if !composer.FinishFragmentPaste(*msg.fragment, msg.text, msg.spans) {
 		m.discardFragmentCopies(msg)
 		return
 	}

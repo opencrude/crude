@@ -1,16 +1,84 @@
 package viewmodel
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"crude/core/shellport"
 	settingsui "crude/tui/screens/settingspages"
+	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
 )
+
+func TestCommittedWorkspacePreferencesClearFooterWhenRefreshFails(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	app.openWorkspaceSettings()
+	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	body := app.settingsSurface(window)
+	selectSettingsCategory(t, body, "Code Intelligence")
+	draft := body.Model()
+	before := app.ws.LoadAppSettings()
+	want := before.LSP.MaxServers + 1
+	body.Model().SetValueForTest(draft.SelectedCategory(), "max-servers", fmt.Sprint(want))
+	windowTextCell(t, window, "Unsaved changes")
+	if !draft.BeginSave() {
+		t.Fatal("could not start Settings save")
+	}
+	effective := before
+	effective.LSP.MaxServers = want
+	overrides := app.ws.LoadWorkspaceOverrides()
+	overrides.LSP, _ = json.Marshal(map[string]int{"max_servers": want})
+	app.Update(preferencesSavedMsg{
+		target: draft, owner: app.ws, generation: app.workspaces.switchGen.Load(), started: time.Now(),
+		result: workspace.PreferencesSaveResult{Scope: setting.ScopeWorkspace, Effective: effective, Overrides: overrides, RefreshErr: context.DeadlineExceeded},
+	})
+	windowTextCell(t, window, "Code Intelligence")
+	if model := body.Model(); model.Saving() || model.SaveError() != "" || len(model.Edits()) != 0 || model.AppSettings().LSP.MaxServers != want {
+		t.Fatalf("the draft did not settle on the saved value: limit=%d edits=%v error=%q", model.AppSettings().LSP.MaxServers, model.Edits(), model.SaveError())
+	}
+	if app.ws.LoadAppSettings().LSP.MaxServers != before.LSP.MaxServers {
+		t.Fatal("a save receipt replaced the live replica")
+	}
+	frame := window.Content.(*ui.WindowFrameWidget)
+	w, h := window.Size()
+	buf := surface.NewCellBuffer(w, h)
+	frame.Host().Paint(buf)
+	if strings.Contains(bufferPlain(buf), "Unsaved changes") {
+		t.Fatal("the Settings footer still presents the committed preference as unsaved")
+	}
+}
+
+func TestSavedApplicationDraftKeepsObservedAccounts(t *testing.T) {
+	core := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	app := newRemoteJourneyShell(t, core, t.TempDir()).app
+	app.openApplicationSettings()
+	body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	selectSettingsCategory(t, body, "Appearance")
+	draft := body.Model()
+	before := app.ws.AppDefaults()
+	if before.Accounts["test"].ID != "test" {
+		t.Fatal("the connected shell did not have an observed account")
+	}
+	draft.SetValueForTest(draft.SelectedCategory(), "preset", "light")
+	if !draft.BeginSave() {
+		t.Fatal("could not start Settings save")
+	}
+	saved := before
+	saved.Theme.Preset, saved.Accounts = "light", nil // public receipt excludes the account catalog
+	app.Update(preferencesSavedMsg{target: draft, owner: app.ws, generation: app.workspaces.switchGen.Load(),
+		started: time.Now(), result: workspace.PreferencesSaveResult{Scope: setting.ScopeApplication, AppSettings: saved, RefreshErr: context.Canceled}})
+	model := body.Model()
+	if got := model.AppSettings(); got.Theme.Preset != "light" || got.Accounts["test"].ID != "test" || len(model.Edits()) != 0 {
+		t.Fatalf("appearance did not settle: preset=%q account present=%t pending settings=%v", got.Theme.Preset, got.Accounts["test"].ID == "test", editPaths(model.Edits()))
+	}
+}
 
 func TestPreferencesSaveIsOffUIAndPreservesDraftOnFailure(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)

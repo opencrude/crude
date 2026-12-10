@@ -191,14 +191,19 @@ agents when a user agent starts work, saved names alongside titles, nested
 children folded by default, typo-tolerant search across both sections, saved
 outcomes and hover details, and opening
 a saved agent by Ctrl+Alt+S and Enter, by double click and by its menu.
+`TestPreviousAgentsUseRecencyAfterCoreRestart` sends a prompt to the older
+agent, stops the core, and checks both saved-session lists on a new core. It
+then opens the other agent without sending a prompt and verifies that the next
+cold start keeps that agent first without starting another provider turn.
 `TestAgentsAccordionNativeCapture` shows the same workspace with saved agents
 in a dedicated window: compile `./tui/viewmodel` with `go test -c`, set
 `CRUDE_AGENTS_CAPTURE` to a result file, and pass the binary with
 `-test.run ^TestAgentsAccordionNativeCapture$` to the visual capture workflow
 at 160×40 and 80×24. Escape closes the disposable fixture's trust prompt; F5
 starts a run on a user agent, as a sent prompt does; F6 opens the header
-workspace switcher on a long recent catalog. F9 quits and writes
-`PASS` when the run closed Previous agents.
+workspace switcher on a long recent catalog; F7 opens **Workspace → Sessions**.
+Mira was created first and used last; she appears first in both lists.
+F9 quits and writes `PASS` when the run closed Previous agents.
 `TestHeaderWorkspaceSwitcherSearchAndScroll` checks that the menu leaves the
 shell footer visible and keeps its commands below the Recent list. It also
 checks wheel and thumb drag, full-path matching with a typo and extra spaces,

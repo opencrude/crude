@@ -11,7 +11,7 @@ func TestMCPContextCannotAttachToDifferentAgentWithSameSessionAndDraft(test *tes
 	app := newFullTestApp(test)
 	agentID := addBackendTestOrchestrator(test, app)
 	app.switchToAgentView(agentID)
-	app.composer.input.SetValuePreserveReferences("same draft")
+	app.composer.input.SetReferenceDraft("same draft", nil)
 	message := capabilityContextMsg{generation: app.workspaces.switchGen.Load(), owner: app.ActiveSession, agentID: "another-agent", draft: "same draft", reference: sessiondb.Reference{ID: "external", Kind: sessiondb.KindMCPContext, Label: "[MCP context]"}}
 	app.Update(message)
 	if len(app.composer.input.RefRanges()) != 0 || app.composer.input.Value() != "same draft" {

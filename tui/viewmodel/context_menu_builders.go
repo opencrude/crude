@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -971,28 +970,6 @@ func (m *App) removeAttachment(rr input.RefRange) {
 	if m.Feedback != nil {
 		m.Feedback.NotifyInfo("Attachment removed")
 	}
-}
-
-// startAttachmentRename opens the shared text prompt to relabel one chip.
-// The chip's draft spans are captured BEFORE the store rename, because once the
-// store knows only the new label, the old tokens no longer resolve by scan.
-func (m *App) startAttachmentRename(refID, current string) {
-	if m.RefStore() == nil {
-		return
-	}
-	spans := m.composer.refRangesFor(refID)
-	m.openTextPrompt(ui.TextPromptRename, "Rename attachment",
-		"label", current, func(value string) error {
-			final, ok := m.RefStore().RenameReference(refID, value)
-			if !ok {
-				return fmt.Errorf("cannot rename this attachment")
-			}
-			m.composer.replaceRefSpans(spans, final)
-			if m.Feedback != nil {
-				m.Feedback.NotifyInfo("Renamed to " + strings.TrimSuffix(strings.TrimPrefix(final, "["), "]"))
-			}
-			return nil
-		})
 }
 
 func (c *composerFeature) refRangesFor(refID string) []input.RefRange {

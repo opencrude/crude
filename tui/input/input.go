@@ -10,6 +10,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/attachment"
 )
 
 const slashPageSize = 8
@@ -149,12 +150,12 @@ type Model struct {
 	draftRevision         uint64
 	// sendingRevision is the draft revision submitted and awaiting its
 	// durable receipt; zero when nothing is in flight.
-	sendingRevision       uint64
-	pasteSequence         uint64
-	pendingPastes         map[uint64]bool
-	attachmentOffset      int
-	promptReferenceIDs    map[string]bool
-	histDraftReferenceIDs []string
+	sendingRevision    uint64
+	pasteSequence      uint64
+	pendingPastes      map[uint64]bool
+	attachmentOffset   int
+	promptReferenceIDs map[string]bool
+	histDraftTargets   []attachment.Target
 
 	slashActive bool
 	slashList   *ui.List
@@ -447,9 +448,9 @@ func (m Model) History() []prompthistory.Entry {
 }
 
 func (m *Model) SetInput(s string) {
+	m.SetReferenceDraft(s, nil)
 	m.promptReferenceIDs = nil
-	m.SetValuePreserveReferences(s)
-	m.syncSlashState()
+	m.applyReferenceRanges(nil)
 }
 
 func (m *Model) ClearInput() {
@@ -569,9 +570,6 @@ func (m *Model) SetSelection(anchor, end int) {
 
 func (m *Model) recordDraftEdit(before ui.TextAreaState) {
 	after := m.input.EditState()
-	if before.ContentRevision != after.ContentRevision && m.refStore != nil {
-		m.applyReferenceRanges(m.input.AtomicRanges())
-	}
 	if after != before {
 		m.draftRevision++
 	}
@@ -623,7 +621,9 @@ func (m Model) Value() string {
 // including currently unresolved attachments whose backing object is missing.
 func (m Model) SnapshotReferenceIDs() []string {
 	if m.promptReferenceIDs == nil {
-		return m.ReferencedIDs()
+		ids := m.ReferencedIDs()
+		sort.Strings(ids)
+		return ids
 	}
 	ids := make([]string, 0, len(m.promptReferenceIDs))
 	for id := range m.promptReferenceIDs {

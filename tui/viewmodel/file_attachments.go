@@ -51,7 +51,8 @@ func (m *App) attachFiles(target composerTarget, paths []string) tea.Cmd {
 		} else {
 			mime = "text/plain"
 		}
-		req := sessiondb.CreateRequest{Kind: kind, Title: filepath.Base(path), Mime: mime, FilePath: path}
+		title := filepath.Base(path)
+		req := sessiondb.CreateRequest{Kind: kind, Label: sessiondb.NamedReferenceLabel(title), Title: title, Mime: mime, FilePath: path}
 		if local {
 			req.SourcePath = m.chatFilePath(path)
 		}

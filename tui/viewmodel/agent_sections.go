@@ -154,7 +154,7 @@ func (m *App) showPreviousAgents() {
 }
 
 // previousAgentItems lists this workspace's saved agents that are not open,
-// newest first, and the text Previous agents shows when there are none. An
+// most recently used first, and the text Previous agents shows when there are none. An
 // agent that never received a prompt has nothing to reopen and is left out.
 func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 	rows := &m.agents.previousRows
@@ -220,9 +220,15 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time) ui.ListItem {
 		lines = append(lines, "", strings.Join(facts, " · "))
 	}
 	identity := []string{name, agentLine(meta.Model)}
+	if meta.LastUsedAt > 0 {
+		used := time.Unix(0, meta.LastUsedAt)
+		item.Detail = ui.RelativeAge(used, now)
+		if meta.LastUsedAt != meta.CreatedAt {
+			identity = append(identity, "Last used "+used.Format("Jan 2, 2006 15:04"))
+		}
+	}
 	if meta.CreatedAt > 0 {
 		created := time.Unix(0, meta.CreatedAt)
-		item.Detail = ui.RelativeAge(created, now)
 		identity = append(identity, "Started "+created.Format("Jan 2, 2006 15:04"))
 	}
 	var visible []string

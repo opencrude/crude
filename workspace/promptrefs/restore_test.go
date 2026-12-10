@@ -70,7 +70,7 @@ func TestRestorePromptLabelsCannotCollideWithLiteralProse(t *testing.T) {
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("restore failed: %q %v %v", text, ids, err)
 	}
-	ref, ok := store.Reference(ids[0])
+	ref, ok := store.Reference(ids[0].ReferenceID)
 	if !ok || ref.DisplayName() == generated.DisplayName() || strings.Count(text, ref.DisplayName()) != 1 || !strings.Contains(text, "literal "+generated.DisplayName()) {
 		t.Fatalf("restored chip consumed literal prose: %q %+v", text, ref)
 	}
@@ -88,10 +88,30 @@ func TestRestoreCodeSelectionKeepsCaptionAndDoesNotBindProse(t *testing.T) {
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("restore failed: %q, %v, %v", text, ids, err)
 	}
-	ref, ok := store.Reference(ids[0])
+	ref, ok := store.Reference(ids[0].ReferenceID)
 	if !ok || ref.ID == old.ID || ref.Content != old.Content ||
 		text != "[one.py:11 (recalled 1)] and literal [one.py:11]" ||
 		ref.Caption() != "one.py:11 (recalled 1)" {
 		t.Fatalf("inline text and chip do not agree on the restored reference: %q, %+v", text, ref)
+	}
+}
+
+func TestRestoreNumberedCodeReferenceUsesItsSourceCaption(t *testing.T) {
+	store := New("destination", t.TempDir(), nil)
+	const generated = "[Code4]"
+	const description = "01_one_weight.py:1"
+	old := sessiondb.Reference{ID: "original", Kind: sessiondb.KindCodeSelection,
+		Label: generated, Title: description, Content: "print(1)", SourcePath: "/sample/01_one_weight.py",
+		SourceLine: 1, SourceColumn: 1}
+	entry := prompthistory.Entry{Text: generated + " and literal " + generated,
+		Attachments: []prompthistory.Attachment{{Start: 0, End: len(generated), Reference: old}}}
+	text, ids, err := store.RestorePrompt(entry)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("restore failed: %v, references %v", err, ids)
+	}
+	ref, _ := store.Reference(ids[0].ReferenceID)
+	if text != "["+description+"] and literal "+generated || ref.Caption() != description ||
+		ref.SourcePath != old.SourcePath || ref.SourceLine != old.SourceLine || ref.SourceColumn != old.SourceColumn {
+		t.Fatalf("restore did not keep one caption and exact source: text=%q ref=%+v", text, ref)
 	}
 }

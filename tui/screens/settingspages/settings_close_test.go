@@ -60,18 +60,23 @@ func TestSettingsCloseCoversEveryEditorDraft(t *testing.T) {
 				change = func(value string) { m.capabilityDraft.SetValue(field, ui.StringValue(value)) }
 			}
 			change("Unsaved edit")
-			// Close supersedes stale back/scope intent and discards every
-			// draft without asking: Close means cancel.
+			// Close supersedes stale navigation, but a decision must
+			// resolve the exact draft rather than throw it away.
 			m.nextCategory, m.nextScope = catAppearance, "workspace"
 			result := s.RequestClose()
 			if result.Cmd == nil {
-				t.Fatalf("close with a %s draft did not close", page)
+				t.Fatalf("close with a %s draft did not ask for a decision", page)
 			}
-			if _, ok := result.Cmd().(CancelMsg); !ok {
-				t.Fatalf("close with a %s draft returned %T, want CancelMsg", page, result.Cmd())
+			msg, ok := result.Cmd().(PromptMsg)
+			if !ok || msg.Kind != PromptDiscardSettings || msg.Label == "" || !s.PromptRelevant(msg) {
+				t.Fatalf("close with a %s draft did not identify the pending work", page)
 			}
 			if m.nextCategory != -1 || m.nextScope != "" {
 				t.Fatal("close kept a stale navigation intent")
+			}
+			change("Newer edit")
+			if s.PromptRelevant(msg) {
+				t.Fatal("close could discard a draft edited after the decision opened")
 			}
 		})
 	}

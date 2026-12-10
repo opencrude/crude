@@ -30,6 +30,7 @@ type SessionMeta struct {
 	Depth           int
 	// Saved history fields are projected by the workspace registry, not the
 	// per-session database. Summary above is the per-session summary field.
+	LastUsedAt      int64
 	HistoryTitle    string
 	HistorySummary  string
 	HistoryOutcome  string
@@ -192,8 +193,8 @@ func ListSessionsPaginated(sessionsRoot string, opts ListSessionsOpts) ([]Sessio
 		allMetas = append(allMetas, m)
 	}
 
-	// Match the workspace registry: sort by the session, not by maintenance
-	// writes to its database file. Break ties before taking the page.
+	// This standalone file scan has no workspace activity journal. Use
+	// creation, not maintenance writes to the files, and break ties before paging.
 	sort.Slice(allMetas, func(i, j int) bool {
 		if allMetas[i].CreatedAt == allMetas[j].CreatedAt {
 			return allMetas[i].ID < allMetas[j].ID

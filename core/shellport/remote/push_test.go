@@ -64,6 +64,76 @@ func pushUntil(t *testing.T, w *Workspace, ch <-chan any, condition func() bool)
 	}
 }
 
+func TestWorkspacePreferencesCommitSurvivesUnavailableReplica(t *testing.T) {
+	server, err := core.New(func(root string) (*workspace.Workspace, error) {
+		ws := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, nil)
+		ws.SetAppDefaults(setting.App{LSP: setting.LSP{MaxServers: 2}, LocalHistory: setting.LocalHistory{Enabled: "off"}})
+		return ws, nil
+	}, filepath.Join(t.TempDir(), "receipts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	dial := func(ctx context.Context, id string) (*coreclient.Client, error) {
+		a, b := net.Pipe()
+		go func() { _ = core.ServeConnection(t.Context(), server, a) }()
+		return coreclient.Dial(ctx, coreclient.SingleCarrier(b), id)
+	}
+	root := t.TempDir()
+	shell, err := Attach(t.Context(), Options{Root: root, Dial: dial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shell.Close()
+	// No shell pumps the settings topic. End the wait at the refresh
+	// boundary, after the mutation has returned its durable result.
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		shell.topicMu.Lock()
+		if topic := shell.topics[coreprotocol.TopicSettings]; topic != nil {
+			cancel := topic.cancel
+			topic.cancel = func() {
+				cancel()
+				shell.cancel()
+			}
+			shell.topicMu.Unlock()
+			break
+		}
+		if shell.topicUpdated == nil {
+			shell.topicUpdated = make(chan struct{})
+		}
+		updated := shell.topicUpdated
+		shell.topicMu.Unlock()
+		select {
+		case <-updated:
+		case <-deadline.C:
+			t.Fatal("settings subscription did not start")
+		}
+	}
+	result := shell.PreparePreferencesSave(setting.ScopeWorkspace, []setting.Edit{
+		{Path: []string{"lsp", "max_servers"}, After: []byte("3")},
+	})()
+	other, err := Attach(t.Context(), Options{Root: root, Dial: dial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	var saved coreprotocol.SettingsFetchResult
+	if err := other.call(t.Context(), coreprotocol.SettingsFetch, &coreprotocol.Empty{}, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Effective.LSP.MaxServers != 3 {
+		t.Fatalf("the core did not save Server limit: %d", saved.Effective.LSP.MaxServers)
+	}
+	if result.Err != nil || result.Effective.LSP.MaxServers != 3 {
+		t.Fatalf("the shell treated a committed save as unsaved: %v, limit %d", result.Err, result.Effective.LSP.MaxServers)
+	}
+	if result.RefreshErr == nil || shell.LoadAppSettings().LSP.MaxServers == 3 {
+		t.Fatal("the test did not withhold the settings replica refresh")
+	}
+}
+
 func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 	t.Setenv("CRUDE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())

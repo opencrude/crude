@@ -1579,7 +1579,7 @@ func (a *actor) validClient(c *Connection) bool {
 
 func humanInput(request coreprotocol.Request, input coreprotocol.InputRequest) provider.UserInput {
 	target := control.Target{WorkspaceID: request.WorkspaceID, Shell: &control.ShellOwner{ClientID: request.Owner.ClientID, Epoch: request.Owner.Epoch}}
-	return provider.UserInput{Text: input.Text, DisplayText: input.DisplayText, ReferenceIDs: slices.Clone(input.ReferenceIDs), ControlTarget: &target,
+	return provider.UserInput{Text: input.Text, DisplayText: input.DisplayText, ReferenceIDs: slices.Clone(input.ReferenceIDs), AttachmentSpans: slices.Clone(input.AttachmentSpans), ControlTarget: &target,
 		ContextParts: slices.Clone(input.ContextParts), ActivePaths: slices.Clone(input.ActivePaths),
 		Origin: provider.OriginHuman, InternalID: "client-" + request.Owner.ClientID + "-" + request.ID}
 }

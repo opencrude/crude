@@ -41,7 +41,7 @@ func TestCoreHistoryImmutableCrossSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored := value.(*coreprotocol.HistoryRestoreResult)
-	if restored.Text != text || len(restored.ReferenceIDs) != 1 {
+	if restored.Text != text || len(restored.Attachments) != 1 || !restored.Attachments[0].Valid(restored.Text) {
 		t.Fatalf("bad restore: %+v", restored)
 	}
 	created := restored.References[0].Reference

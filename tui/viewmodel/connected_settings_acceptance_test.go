@@ -183,8 +183,8 @@ func TestConnectedPreferenceSaveWaitsForAppliedTopic(t *testing.T) {
 				}
 				select {
 				case result := <-completed:
-					if result.result.Err == nil {
-						t.Fatal("detached save reported an applied settings projection")
+					if result.result.Err != nil || result.result.RefreshErr == nil || result.result.AppSettings.Theme.Preset != "light" {
+						t.Fatalf("detach lost the durable receipt or reported an applied settings projection: save=%v refresh=%v", result.result.Err, result.result.RefreshErr)
 					}
 				case <-time.After(5 * time.Second):
 					t.Fatal("detachment did not cancel the projection waiter")

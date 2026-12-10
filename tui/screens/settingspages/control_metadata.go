@@ -180,6 +180,8 @@ func (s *WorkspaceSettingsSurface) ControlMetadata(id ui.ComponentID, action str
 		return control.Write, false, nil
 	}
 	switch action {
+	case "settings.pending":
+		return control.Read, false, nil
 	case "settings.reset":
 		// Reset can discard a person's draft and removes stored choices.
 		// Keep the existing generic-control exclusion explicit, even when the

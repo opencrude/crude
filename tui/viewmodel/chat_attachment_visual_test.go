@@ -21,8 +21,8 @@ import (
 
 // Opt-in fixture for scripts/tuishot.sh with the compiled viewmodel test binary:
 // CRUDE_VISUAL_CHAT_ATTACHMENTS=1 ... -test.run=^TestChatAttachmentVisualAcceptance$
-// F2 composer text (editable), F3 posted text (Close), F4 posted image,
-// F5 cold SQLite historical text (Close), F6 system image app, F7 file manager,
+// F2 composer text, F3 posted text copy, F4 posted image,
+// F5 cold SQLite historical text copy, F6 system image app, F7 file manager,
 // F8 attachment settings, F9 quit. Esc closes each preview. An optional
 // CRUDE_VISUAL_ATTACHMENT_IMAGE source reproduces a real detailed screenshot.
 // Normal pointer clicks still enter through the actual painted App transcript.
@@ -31,7 +31,7 @@ func TestChatAttachmentVisualAcceptance(t *testing.T) {
 		t.Skip("requires the repository terminal capture workflow")
 	}
 	app := newTranscriptAttachmentApp(t)
-	text, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "Complete retained diagnostic\n\nThe composer version is editable. Posted and historical versions are immutable previews with Close.\n\nEXACT CONTENT TAIL"})
+	text, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "Complete retained diagnostic\n\nPosted and historical versions open an editable copy. Edits do not change the original attachment.\n\nEXACT CONTENT TAIL"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,11 @@ func TestChatAttachmentVisualAcceptance(t *testing.T) {
 	for _, view := range retainedAttachmentRows(t, historical, "Historical attachment: "+historical.Label) {
 		app.appendActiveMessage(chatMessageFromCanonical(view))
 	}
-	app.composer.input.SetInput("Composer draft retained underneath " + text.Label + " " + media.Label)
+	app.composer.input.SetReferenceDraft("Composer draft: ", nil)
+	app.composer.input.InsertReference(text)
+	app.composer.input.InsertText(" and ")
+	app.composer.input.InsertReference(media)
+	app.composer.input.InsertText("\nPlain text: " + text.Label)
 	model := &attachmentVisualModel{App: app, t: t, text: text, image: media, historical: historical}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

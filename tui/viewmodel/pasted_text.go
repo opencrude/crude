@@ -10,6 +10,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/tui/input"
+	"crude/types/attachment"
 	"crude/types/usertext"
 )
 
@@ -21,11 +22,11 @@ type pastedTextStoredMsg struct {
 	ref        sessiondb.Reference
 	err        error
 	done       bool
-	// fragment is a pasted composer fragment; text and refs reproduce it in
+	// fragment is a pasted composer fragment; text and spans reproduce it in
 	// this session, and created names the attachment copies made for it.
 	fragment *input.PasteFragmentEvent
 	text     string
-	refs     []sessiondb.Reference
+	spans    []attachment.Target
 	created  []string
 }
 

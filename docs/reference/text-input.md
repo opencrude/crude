@@ -289,12 +289,15 @@ selectors.
   Opening it in a draft, sent message, or saved prompt lands at that line and
   column. A Markdown preview shows Source for this jump; Side by side stays
   Side by side. A file-only attachment keeps the view mode and caret.
-  Prompt recall keeps source locations separate from media copies and retains
-  the saved code label. If the label needs a suffix, the chip and inline
-  text both show it. Old references without a known source location still
-  show captured content; a snapshot path is not a source location.
+  The attachment label names both the chip and the inline token. Named
+  captures start with the file or source name; pastes without a source name
+  get a numbered label. A rename or collision suffix affects both surfaces.
+  Recall preserves custom labels. If an older named capture has a generated
+  label such as `Code4`, recall uses its saved source name in the new draft.
+  The saved prompt and sent text do not change. References without a known
+  source location show captured content; a snapshot path is not a source.
   Captures without a named source open in normal floating pane windows:
-  an image viewer for images or a read-only editor for text. They move,
+  an image viewer for images or an editable copy for sent or saved text. They move,
   resize, dock and close like named files. Opening a capture again focuses
   its existing tab, not another window. Draft pastes that open for editing
   still use their regular document tabs. Images decode bounded media off Update;
@@ -337,9 +340,11 @@ selectors.
 - Composer session activation owns reference binding and draft restoration,
   never Paint. Warm sessions retain their complete editor; cold loads are
   activation/revision-fenced and cannot overwrite explicit history recall.
-  Bind the destination store before recalled IDs, preserve literal bracketed
-  prose, flush inactive queued drafts, and never let a stale paste completion
-  consume another session's numeric paste ID or release its Send barrier.
+  Bind the destination store before installing exact spans. Typing a chip
+  label does not attach it. Send, queued input and steering keep each chip's
+  identity and rune offsets through admission and transcript reload.
+  Flush inactive queued drafts, and never let a stale paste completion consume
+  another session's numeric paste ID or release its Send barrier.
 - Permission, question and tool-projection lifecycle events never own the chat
   composer. Opening or completing a blocking deck/overlay may move focus but
   must preserve the exact draft text, attachment references, cursor, selection,

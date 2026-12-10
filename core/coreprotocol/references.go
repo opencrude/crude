@@ -1,6 +1,9 @@
 package coreprotocol
 
-import "crude/agent/sessiondb"
+import (
+	"crude/agent/sessiondb"
+	"crude/types/attachment"
+)
 
 // Reference and history commands and their shared transfer bounds.
 const (
@@ -97,7 +100,7 @@ type HistoryListResult struct {
 	Entries []HistoryEntry `json:"entries"`
 }
 type HistoryRestoreResult struct {
-	Text         string          `json:"text"`
-	ReferenceIDs []string        `json:"reference_ids"`
-	References   []ReferenceView `json:"references"`
+	Text        string              `json:"text"`
+	Attachments []attachment.Target `json:"attachments"`
+	References  []ReferenceView     `json:"references"`
 }

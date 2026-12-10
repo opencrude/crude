@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/types/attachment"
 	"crude/types/command"
 )
 
@@ -19,6 +20,7 @@ func (store *Store) Publish(ctx context.Context, request PublishRequest) (Publis
 	}
 	request.RecipientIDs = normalizedRecipients(request.RecipientIDs)
 	request.References = append([]Reference(nil), request.References...)
+	request.AttachmentSpans = slices.Clone(request.AttachmentSpans)
 	request.Command = command.Clone(request.Command)
 	var result PublishResult
 	err := store.transaction(ctx, func(tx *sql.Tx) error {
@@ -124,8 +126,9 @@ func (store *Store) publishTx(ctx context.Context, tx *sql.Tx, request PublishRe
 		ReplyTo: request.ReplyTo, ThreadID: eventID, RequestID: request.RequestID,
 		RequestRevision: request.RequestRevision, RunID: request.RunID,
 		Supersedes: request.Supersedes, References: request.References, CreatedAt: now,
-		Command:   request.Command,
-		Execution: request.Execution,
+		AttachmentSpans: request.AttachmentSpans,
+		Command:         request.Command,
+		Execution:       request.Execution,
 	}
 	if request.ReplyTo != "" {
 		parent, err := loadEvent(ctx, tx, request.ReplyTo)
@@ -682,6 +685,20 @@ func validatePublishRequest(request PublishRequest) error {
 	}
 	if err := validateReferences(request.References); err != nil {
 		return err
+	}
+	if len(request.AttachmentSpans) != 0 {
+		if request.Origin != OriginHuman || request.Kind != EventHumanSteering || len(request.AttachmentSpans) > MaxBodyBytes/2 {
+			return fmt.Errorf("%w: attachment spans require human steering", ErrInvalid)
+		}
+		var ids []string
+		for _, ref := range request.References {
+			if ref.Kind == "prompt_reference" {
+				ids = append(ids, ref.ID)
+			}
+		}
+		if !attachment.ValidSelection(request.Body, request.AttachmentSpans, ids) {
+			return fmt.Errorf("%w: invalid steering attachment spans", ErrInvalid)
+		}
 	}
 	if request.Broadcast && len(request.RecipientIDs) > 0 {
 		return fmt.Errorf("%w: broadcast cannot also list recipients", ErrInvalid)

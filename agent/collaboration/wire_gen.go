@@ -3,6 +3,7 @@
 package collaboration
 
 import (
+	"crude/types/attachment"
 	"crude/types/command"
 
 	"github.com/tinylib/msgp/msgp"
@@ -165,8 +166,8 @@ func (z AgentState) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Event) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 21
-	o = append(o, 0xdc, 0x0, 0x15)
+	// array header, size 22
+	o = append(o, 0xdc, 0x0, 0x16)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendInt64(o, z.Sequence)
 	o = msgp.AppendString(o, z.WorkspaceID)
@@ -206,6 +207,18 @@ func (z *Event) MarshalMsg(b []byte) (o []byte, err error) {
 			o = msgp.AppendInt(o, z.References[za0002].Revision)
 		}
 	}
+	if z.AttachmentSpans == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.AttachmentSpans)))
+		for za0003 := range z.AttachmentSpans {
+			o, err = z.AttachmentSpans[za0003].MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "AttachmentSpans", za0003)
+				return
+			}
+		}
+	}
 	if z.Command == nil {
 		o = msgp.AppendNil(o)
 	} else {
@@ -241,8 +254,8 @@ func (z *Event) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 21 {
-		err = msgp.ArrayError{Wanted: 21, Got: zb0001}
+	if zb0001 != 22 {
+		err = msgp.ArrayError{Wanted: 22, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -407,6 +420,33 @@ func (z *Event) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		}
 	}
 	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.AttachmentSpans = nil
+	} else {
+		var zb0007 uint32
+		zb0007, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "AttachmentSpans")
+			return
+		}
+		if uint64(zb0007)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.AttachmentSpans != nil && cap(z.AttachmentSpans) >= int(zb0007) {
+			z.AttachmentSpans = (z.AttachmentSpans)[:zb0007]
+		} else {
+			z.AttachmentSpans = make([]attachment.Target, zb0007)
+		}
+		for za0003 := range z.AttachmentSpans {
+			bts, err = z.AttachmentSpans[za0003].UnmarshalMsg(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "AttachmentSpans", za0003)
+				return
+			}
+		}
+	}
+	if msgp.IsNil(bts) {
 		bts, err = msgp.ReadNilBytes(bts)
 		if err != nil {
 			return
@@ -432,18 +472,18 @@ func (z *Event) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Execution == nil {
 			z.Execution = new(ExecutionOutcome)
 		}
-		var zb0007 uint32
-		zb0007, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		var zb0008 uint32
+		zb0008, bts, err = msgp.ReadArrayHeaderBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Execution")
 			return
 		}
-		if uint64(zb0007)*1 > uint64(len(bts)) {
+		if uint64(zb0008)*1 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
-		if zb0007 != 3 {
-			err = msgp.ArrayError{Wanted: 3, Got: zb0007}
+		if zb0008 != 3 {
+			err = msgp.ArrayError{Wanted: 3, Got: zb0008}
 			return
 		}
 		z.Execution.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -485,6 +525,10 @@ func (z *Event) Msgsize() (s int) {
 	s += msgp.BoolSize + msgp.StringPrefixSize + len(string(z.Origin)) + msgp.StringPrefixSize + len(string(z.Kind)) + msgp.StringPrefixSize + len(z.Body) + msgp.StringPrefixSize + len(z.ReplyTo) + msgp.StringPrefixSize + len(z.ThreadID) + msgp.StringPrefixSize + len(z.RequestID) + msgp.Uint64Size + msgp.StringPrefixSize + len(z.RunID) + msgp.StringPrefixSize + len(z.Supersedes) + msgp.ArrayHeaderSize
 	for za0002 := range z.References {
 		s += 1 + msgp.StringPrefixSize + len(z.References[za0002].Kind) + msgp.StringPrefixSize + len(z.References[za0002].ID) + msgp.IntSize
+	}
+	s += msgp.ArrayHeaderSize
+	for za0003 := range z.AttachmentSpans {
+		s += z.AttachmentSpans[za0003].Msgsize()
 	}
 	if z.Command == nil {
 		s += msgp.NilSize

@@ -214,7 +214,7 @@ func TestWorkspaceSwitchAppliesTargetThemeAndClearsProjectDraft(t *testing.T) {
 	newRoot := t.TempDir()
 	app := newWorkspaceSwitchLifecycleApp(t, oldRoot)
 	app.ApplyThemePreset("dark")
-	app.composer.input.SetValuePreserveReferences("old project secret")
+	app.composer.input.SetReferenceDraft("old project secret", nil)
 	app.FocusStack.Push(FocusTree)
 	app.ActiveSession = &workspace.Session{SessionID: "old-selected-session"}
 

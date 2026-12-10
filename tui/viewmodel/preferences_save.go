@@ -101,14 +101,45 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) {
 		if message.result.Scope == setting.ScopeWorkspace {
 			label = "Workspace settings saved"
 		}
+		if message.result.RefreshErr != nil {
+			label += ". This shell could not refresh its settings."
+		}
 		m.Feedback.NotifyInfo(label)
 	}
 	// Save keeps Settings open on the saved values; Close is the way out.
-	application, effective, overrides := m.settingsLayers()
+	application, effective, overrides := m.savedSettingsLayers(message.result)
 	body.CancelRemoteAccess()
 	body.SetModel(message.target.SavedModel(application, effective, overrides))
 	m.bindRemoteSettings(body)
 	m.continueOnboardingErrand(message.target, body)
+}
+
+// savedSettingsLayers uses the settings topic when it is available. If a
+// confirmed write could not be observed yet, only the draft may use the
+// committed response. Other shell projections stay on the settings topic.
+func (m *App) savedSettingsLayers(result workspace.PreferencesSaveResult) (setting.App, setting.App, setting.WorkspaceOverrides) {
+	application, effective, overrides := m.settingsLayers()
+	if result.RefreshErr == nil {
+		return application, effective, overrides
+	}
+	m.shellLog("WARN", "CONFIG", "settings_saved_refresh_failed", "scope", string(result.Scope), "error", result.RefreshErr.Error())
+	if result.Scope == setting.ScopeApplication {
+		return savedPreferenceLayer(result.AppSettings, application), effective, result.Overrides
+	}
+	return application, savedPreferenceLayer(result.Effective, effective), result.Overrides
+}
+
+func savedPreferenceLayer(saved, observed setting.App) setting.App {
+	// Authored entities and runtime inventories have independent owners;
+	// a public preference receipt omits accounts and secret-presence facts.
+	saved.Accounts = observed.Accounts
+	acquisition := saved.Capabilities.Acquisition
+	saved.Capabilities = observed.Capabilities
+	saved.Capabilities.Acquisition = acquisition
+	saved.Entry = observed.Entry
+	saved.CompactionChecks = observed.CompactionChecks
+	saved.TerminalShells, saved.AgentShells = observed.TerminalShells, observed.AgentShells
+	return saved
 }
 
 // editPaths names the changed settings, never their values.

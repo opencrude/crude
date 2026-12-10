@@ -21,6 +21,9 @@ type PreferencesSaveResult struct {
 	Effective   setting.App
 	Overrides   setting.WorkspaceOverrides
 	Err         error
+	// RefreshErr means the write committed but the shell could not refresh
+	// its replica. The receipt may settle the draft, not replace the replica.
+	RefreshErr error
 	// Only explicit workspace authority edits supply a new native observation.
 	AnalysisRootIdentity   string
 	AnalysisObserved       bool

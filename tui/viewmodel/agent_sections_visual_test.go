@@ -16,13 +16,15 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/tui/screens/shellheader"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 )
 
 // TestAgentsAccordionNativeCapture shows the Agents view of a workspace with
 // saved agents in a real terminal for visual acceptance (scripts/tuishot).
 // The capture driver uses normal keys and clicks. F5 starts a run on a user
-// agent, as a sent prompt does; F6 opens the workspace switcher; F9 quits.
+// agent, as a sent prompt does; F6 opens the workspace switcher; F7 opens
+// Workspace Sessions; F9 quits.
 func TestAgentsAccordionNativeCapture(t *testing.T) {
 	out := os.Getenv("CRUDE_AGENTS_CAPTURE")
 	if out == "" {
@@ -59,6 +61,19 @@ func TestAgentsAccordionNativeCapture(t *testing.T) {
 		if _, err := wsOf(app).Collaboration.RegisterAgent(t.Context(), reg); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Mira was created first but used last, so both visible lists put her first.
+	board := wsOf(app).Collaboration
+	mira, err := board.RegisterAgent(t.Context(), collaboration.AgentRegistration{
+		ID: "mira", Name: "Mira", SessionID: "saved-e", OwnerInstance: "capture",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := board.StartRun(t.Context(), collaboration.StartRunRequest{
+		AgentID: mira.ID, RuntimeEpoch: mira.RuntimeEpoch, Origin: collaboration.OriginHuman,
+	}); err != nil {
+		t.Fatal(err)
 	}
 	app.workspaces.sessions.stale = true
 	app.eventBus = eventbus.New()
@@ -110,6 +125,8 @@ func (v *agentsCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			v.popup = true
 			_, cmd := v.App.Update(shellheader.ActionMsg{Action: "workspace-path"})
 			return v, cmd
+		case tea.KeyF7:
+			return v, v.openWorkspaceHub(workspacehub.TabSessions)
 		case tea.KeyF9:
 			return v, tea.Quit
 		}

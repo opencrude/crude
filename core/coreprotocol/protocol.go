@@ -14,6 +14,7 @@ import (
 
 	"crude/agent/session"
 	"crude/agent/sessiondb"
+	"crude/types/attachment"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
@@ -301,11 +302,12 @@ type AgentRequest struct {
 	OperationID string `json:"operation_id,omitempty"`
 }
 type InputRequest struct {
-	AgentID       string   `json:"agent_id"`
-	Text          string   `json:"text"`
-	ReferenceIDs  []string `json:"reference_ids,omitempty"`
-	ActivePaths   []string `json:"active_paths,omitempty"`
-	DraftRevision uint64   `json:"draft_revision"`
+	AgentID         string              `json:"agent_id"`
+	Text            string              `json:"text"`
+	ReferenceIDs    []string            `json:"reference_ids,omitempty"`
+	AttachmentSpans []attachment.Target `json:"attachment_spans,omitempty"`
+	ActivePaths     []string            `json:"active_paths,omitempty"`
+	DraftRevision   uint64              `json:"draft_revision"`
 	// DisplayText and ContextParts carry prepared input such as an exact
 	// skill invocation; the core still attributes it as human input.
 	DisplayText  string   `json:"display_text,omitempty"`

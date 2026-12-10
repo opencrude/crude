@@ -19,8 +19,10 @@ type UserInput struct {
 	Text         string
 	DisplayText  string
 	ReferenceIDs []string
-	Origin       MessageOrigin
-	ContextParts []string
+	// AttachmentSpans binds each authored occurrence to its reference.
+	AttachmentSpans []attachment.Target `json:",omitempty"`
+	Origin          MessageOrigin
+	ContextParts    []string
 	// ActivePaths carries IDE context (active editor file, open tabs) so
 	// the memory system can boost recall of memories scoped to those paths.
 	ActivePaths   []string
