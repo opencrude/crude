@@ -128,6 +128,31 @@ func TestInsightCanonicalRevisionSharedAndDetachedSnapshots(t *testing.T) {
 	}
 }
 
+func TestInsightChangeOfGrammarAtSamePath(t *testing.T) {
+	s, snapshot, owner := insightFixture(t, "Sample.h", "int greet(void);\n")
+	previous := awaitInsight(t, s, owner, snapshot.ID, snapshot.Revision, insight.Current)
+	if previous.Syntax == nil || previous.Syntax.Identity.Language != "c" || previous.Syntax.HasError {
+		t.Fatalf("ordinary header did not select C: %+v", previous)
+	}
+	const objc = "#import <Foundation/Foundation.h>\n@interface Greeter : NSObject\n@end\n"
+	r := documentEdit(t, s, owner, snapshot.ID, "objc-header", snapshot.Revision, 0, len(snapshot.Text), objc)
+	if !r.Accepted {
+		t.Fatal(r)
+	}
+	current := awaitInsight(t, s, owner, snapshot.ID, r.Revision, insight.Current)
+	if current.Syntax == nil || current.Syntax.Identity.Language != "objc" || current.Syntax.HasError {
+		t.Fatalf("the new revision used the previous grammar: %+v", current)
+	}
+	r = documentEdit(t, s, owner, snapshot.ID, "restore-c-header", r.Revision, 0, len(objc), string(snapshot.Text))
+	if !r.Accepted {
+		t.Fatal(r)
+	}
+	restored := awaitInsight(t, s, owner, snapshot.ID, r.Revision, insight.Current)
+	if restored.Syntax == nil || restored.Syntax.Identity.Language != "c" || restored.Syntax.HasError {
+		t.Fatalf("restoring the header did not restore C: %+v", restored)
+	}
+}
+
 func TestInsightReplacementServiceHasDistinctPublicationGeneration(t *testing.T) {
 	s, snapshot, owner := insightFixture(t, "main.go", "package main\n")
 	first := awaitInsight(t, s, owner, snapshot.ID, 1, insight.Current)

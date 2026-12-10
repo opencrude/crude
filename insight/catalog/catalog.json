@@ -4092,7 +4092,7 @@
     },
     {
       "id": "json",
-      "name": "JSON with Comments",
+      "name": "JSON",
       "linguist": [
         "JSON with Comments"
       ],
@@ -5209,17 +5209,15 @@
     },
     {
       "id": "matlab",
-      "name": "matlab",
+      "name": "MATLAB",
       "linguist": [
-        "Mercury",
-        "Objective-C"
+        "MATLAB"
       ],
       "extensions": [
         ".m"
       ],
       "interpreters": [
         "matlab",
-        "mmi",
         "octave-cli"
       ],
       "lsp_language_id": "matlab",
@@ -5228,8 +5226,8 @@
       ],
       "grammar": "matlab",
       "sources": [
-        "helix",
-        "linguist"
+        "crude-authored",
+        "helix"
       ]
     },
     {
@@ -5684,6 +5682,30 @@
       "sources": [
         "helix",
         "linguist"
+      ]
+    },
+    {
+      "id": "objc",
+      "name": "Objective-C",
+      "linguist": [
+        "Objective-C"
+      ],
+      "extensions": [
+        ".m",
+        ".h"
+      ],
+      "match_source": "(?m)^[\\t ]*(?:#[\\t ]*import\\b|@(?:interface|implementation|protocol|class|import)[\\t ]+[A-Za-z_])",
+      "lsp_language_id": "objective-c",
+      "comment_tokens": [
+        "//"
+      ],
+      "block_comment": {
+        "start": "/*",
+        "end": "*/"
+      },
+      "grammar": "objc",
+      "sources": [
+        "crude-authored"
       ]
     },
     {
@@ -7717,7 +7739,7 @@
     },
     {
       "id": "sql",
-      "name": "sql",
+      "name": "SQL",
       "linguist": [
         "SQL",
         "SQLPL",

@@ -4,24 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 )
-
-// grammarModules are the grammar modules that registry.go links. Their
-// highlight queries are copied into queries/, so a grammar that falls
-// behind keeps parse errors and highlight patterns that upstream fixed.
-var grammarModules = []string{
-	"github.com/tree-sitter/tree-sitter-go",
-	"github.com/tree-sitter/tree-sitter-python",
-	"github.com/tree-sitter/tree-sitter-javascript",
-	"github.com/tree-sitter/tree-sitter-typescript",
-}
 
 // grammarGrace is how far a grammar may fall behind its newest release.
 const grammarGrace = 14 * 24 * time.Hour
@@ -35,6 +28,40 @@ func TestGrammarsAreCurrent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short: the newest grammar releases are read from the Go module proxy")
 	}
+	pins := grammarModulePins(t)
+	for _, path := range slices.Sorted(maps.Keys(pins)) {
+		pin := pins[path]
+		escaped, err := module.EscapePath(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		latestPath := "/@latest"
+		if pin.track != "" {
+			latestPath = "/@v/" + pin.track + ".info"
+		}
+		var latest, current struct {
+			Version string
+			Time    time.Time
+		}
+		if !proxyInfo(t, escaped+latestPath, &latest) || semver.Compare(latest.Version, pin.version) <= 0 {
+			continue
+		}
+		version, err := module.EscapeVersion(pin.version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !proxyInfo(t, escaped+"/@v/"+version+".info", &current) {
+			continue
+		}
+		if behind := latest.Time.Sub(current.Time); behind > grammarGrace {
+			t.Errorf("%s %s is %d days older than %s. Update its pin and verify the binding and highlight queries.",
+				path, pin.version, int(behind.Hours()/24), latest.Version)
+		}
+	}
+}
+
+func TestGrammarIdentityMatchesModule(t *testing.T) {
+	pins := grammarModulePins(t)
 	data, err := os.ReadFile("../../go.mod")
 	if err != nil {
 		t.Fatal(err)
@@ -47,27 +74,23 @@ func TestGrammarsAreCurrent(t *testing.T) {
 	for _, r := range mod.Require {
 		used[r.Mod.Path] = r.Mod.Version
 	}
-	for _, path := range grammarModules {
-		version := used[path]
-		if version == "" {
-			t.Errorf("go.mod does not require %s", path)
-			continue
-		}
-		var latest, current struct {
-			Version string
-			Time    time.Time
-		}
-		if !proxyInfo(t, path+"/@latest", &latest) || semver.Compare(latest.Version, version) <= 0 {
-			continue
-		}
-		if !proxyInfo(t, path+"/@v/"+version+".info", &current) {
-			continue
-		}
-		if behind := latest.Time.Sub(current.Time); behind > grammarGrace {
-			t.Errorf("go.mod uses %s %s, %d days older than %s. Update the module, compare its queries/highlights.scm with queries/, "+
-				"and set the grammar identity in registry.go and docs/reference/native-syntax.md.", path, version, int(behind.Hours()/24), latest.Version)
+	for path, pin := range pins {
+		if used[path] != pin.version {
+			t.Errorf("%s: syntax identity uses %s; go.mod uses %q", path, pin.version, used[path])
 		}
 	}
+}
+
+func grammarModulePins(t *testing.T) map[string]grammarSpec {
+	t.Helper()
+	pins := make(map[string]grammarSpec)
+	for id, spec := range grammars {
+		if old, ok := pins[spec.module]; ok && (old.version != spec.version || old.track != spec.track) {
+			t.Fatalf("%s: conflicting pins for %s", id, spec.module)
+		}
+		pins[spec.module] = spec
+	}
+	return pins
 }
 
 // proxyInfo reads one Go module proxy reply; it skips the test when the

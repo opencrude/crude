@@ -69,16 +69,16 @@ func TestLanguageChoiceHighlightsTheFileInEveryView(t *testing.T) {
 // A language with a linked grammar is parsed natively even when the file name
 // selects another language, and the core's syntax for the path is not used.
 func TestLanguageChoiceUsesTheNativeGrammar(t *testing.T) {
-	e, path := openLanguageFile(t, "main.txt", "package main\n\nfunc main() {}\n")
-	e.SetLanguageChoices(map[string]string{setting.FileLanguageKey(path): "go"})
-	if _, native := e.nativeLanguage(); !native {
-		t.Fatal("the Go choice has no native grammar")
+	e, path := openLanguageFile(t, "main.txt", "fn main() {}\n")
+	e.SetLanguageChoices(map[string]string{setting.FileLanguageKey(path): "rust"})
+	if language, native := e.nativeLanguage(); !native || language != "rust" {
+		t.Fatal("the Rust choice has no native grammar")
 	}
 	if e.sharedSyntax() {
-		t.Fatal("a .txt file chosen as Go used the core's syntax for its path")
+		t.Fatal("a .txt file chosen as Rust used the core's syntax for its path")
 	}
-	if colors := lineColors(t, e, "package main", 12); colors[0] == "" {
-		t.Fatalf("the Go choice did not color the package clause: %q", colors)
+	if colors := lineColors(t, e, "fn main() {}", 12); colors[0] == "" {
+		t.Fatalf("the Rust choice did not color the keyword: %q", colors)
 	}
 }
 
@@ -114,18 +114,40 @@ func TestLanguageChoicesCoverBundledHighlighters(t *testing.T) {
 }
 
 func TestExplicitLexicalLanguageOverridesAutomaticNativeSyntax(t *testing.T) {
-	line := "<div>text</div>"
+	line := "class Greeter"
 	e, path := openLanguageFile(t, "note.go", line)
 	key := setting.FileLanguageKey(path)
-	e.SetLanguageChoices(map[string]string{key: "html"})
-	if e.LanguageName() != "HTML" || e.sharedSyntax() {
-		t.Fatal("the HTML choice left the path's native syntax in charge")
+	e.SetLanguageChoices(map[string]string{key: "crystal"})
+	if _, native := e.nativeLanguage(); e.LanguageName() != "Crystal" || native || e.sharedSyntax() {
+		t.Fatal("the lexical choice left the path's native syntax in charge")
 	}
-	if colors := lineColors(t, e, line, len(line)); colors[1] == "" || colors[1] == colors[5] {
-		t.Fatalf("HTML tag and text did not receive different ink: %q", colors)
+	if colors := lineColors(t, e, line, len(line)); colors[0] == "" {
+		t.Fatalf("Crystal keyword has no ink: %q", colors)
 	}
 	e.SetLanguageChoices(map[string]string{key: "no-such-language"})
 	if e.LanguageChoice() != "" || e.LanguageName() != "Go" || !e.sharedSyntax() {
 		t.Fatal("an unsupported choice did not return to Automatic")
+	}
+}
+
+func TestAutomaticLanguageChangesWithHeaderEditAndUndo(t *testing.T) {
+	const declaration = "int greet(void);"
+	e, _ := openLanguageFile(t, "Greeter.h", declaration+"\n")
+	if e.LanguageName() != "C" {
+		t.Fatalf("ordinary header selected %s", e.LanguageName())
+	}
+	const directive = "#import <Foundation/Foundation.h>"
+	e.insertText(directive + "\n")
+	if e.LanguageName() != "Objective-C" {
+		t.Fatalf("adding Objective-C source selected %s", e.LanguageName())
+	}
+	settleSyntax(t, e)
+	e.ensureChromaColors(0, 1)
+	if colors := e.lineColorMap(0); len(colors) == 0 || colors[0] == "" {
+		t.Fatal("the Objective-C import directive has no ink")
+	}
+	e.Undo()
+	if e.LanguageName() != "C" || e.LineText(0) != declaration {
+		t.Fatal("undo did not restore the C header and its language")
 	}
 }

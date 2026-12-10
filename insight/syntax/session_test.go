@@ -228,7 +228,7 @@ func TestSyntaxInputAndResultOwnership(t *testing.T) {
 }
 
 func TestSyntaxUnsupportedLanguagesDoNotPretendCoverage(t *testing.T) {
-	for _, path := range []string{"sample.cr", "build.zig", "readme.md", "script"} {
+	for _, path := range []string{"sample.cr", "readme.md", "script"} {
 		if _, ok := LanguageForPath(path); ok {
 			t.Fatalf("ungated file %q declared supported", path)
 		}

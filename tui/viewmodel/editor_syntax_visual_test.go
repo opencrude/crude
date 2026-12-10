@@ -16,17 +16,28 @@ import (
 // editing, undo and resizing remain production paths; F6/F7 jump far from the
 // delimiter, F8 changes theme and F9 exits without changing a user's workspace.
 func TestEditorSyntaxVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_SYNTAX") != "1" {
+	var name, src string
+	switch os.Getenv("CRUDE_VISUAL_SYNTAX") {
+	case "1":
+		name = "long.py"
+		src = "def explain():\n    \"\"\"\n" + strings.Repeat("    documentation = not_executable_code  # still a docstring\n", 900) + "    \"\"\"\n    return 42\n\n# actual comment\ndef after():\n    return 7\n"
+	case "rust":
+		name = "sample.rs"
+		src = "// A native Rust document\npub fn greet() -> &'static str {\n    \"Hello, Rust\"\n}\n"
+	case "objc":
+		name = "Greeter.m"
+		src = "#import <Foundation/Foundation.h>\n\n// A native Objective-C document\n@interface Greeter : NSObject\n- (NSString *)greet;\n@end\n\n@implementation Greeter\n- (NSString *)greet { return @\"Hello\"; }\n@end\n"
+	default:
 		t.Skip("dedicated sequential terminal capture")
 	}
-	app, _ := newRealShellApp(t)
+	app, ws := newRealShellApp(t)
+	restrictFixture(t, ws)
 	app.Tree.Visible = false
-	path := filepath.Join(app.ws.RootPath(), "long.py")
-	src := "def explain():\n    \"\"\"\n" + strings.Repeat("    documentation = not_executable_code  # still a docstring\n", 900) + "    \"\"\"\n    return 42\n\n# actual comment\ndef after():\n    return 7\n"
+	path := filepath.Join(app.ws.RootPath(), name)
 	if err := os.WriteFile(path, []byte(src), 0600); err != nil {
 		t.Fatal(err)
 	}
-	openEditorTabs(t, app, "long.py")
+	openEditorTabs(t, app, name)
 	ed := app.EditorState.Tabs[path].Editor
 	model := &syntaxVisualModel{App: app, editor: ed}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))

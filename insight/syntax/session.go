@@ -139,9 +139,11 @@ func (s *Session) highlights(ctx context.Context, root *ts.Node, text []byte) ([
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// Local-scope predicates need a locals owner. Until it exists, do not
-		// pretend a name is a builtin despite possible shadowing.
-		if len(s.query.PropertyPredicates(match.PatternIndex)) != 0 {
+		// The binding evaluates text predicates, not local-scope or
+		// editor-specific predicates. Never apply a match unconditionally
+		// when its predicate was not evaluated.
+		if len(s.query.PropertyPredicates(match.PatternIndex)) != 0 ||
+			len(s.query.GeneralPredicates(match.PatternIndex)) != 0 {
 			continue
 		}
 		for _, c := range match.Captures {
