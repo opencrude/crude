@@ -71,7 +71,7 @@ func InspectTranscript(ctx context.Context, db *sql.DB, agentID, transcriptOwner
 	if err != nil {
 		return nil, 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	ids, next := []int64{q.MessageID}, int64(0)
 	if q.MessageID == 0 {
 		ids, next, err = transcriptMatches(ctx, tx, agentID, transcriptOwner, q)
