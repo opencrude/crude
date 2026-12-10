@@ -44,6 +44,10 @@ func TestDetachedCoreConsoleProbe(t *testing.T) {
 }
 
 func TestDetachedCorePTYInterruptsNativeForegroundCommand(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	home := coreTestHome(t)
 	root := filepath.Join(home, "project")
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -58,19 +62,10 @@ func TestDetachedCorePTYInterruptsNativeForegroundCommand(t *testing.T) {
 	defer func() { _ = client.Close() }()
 	attached := attach(t, client, root)
 	var info terminalruntime.Info
-	// This automated foreground-command fixture must not request interactive
-	// PowerShell input from a headless runner. Write the markers directly to
-	// the console, not through PowerShell's output pipeline.
-	// A file in the private project distinguishes a slow shell startup from
-	// output the shell wrote but the PTY did not deliver. It is diagnostic
-	// only; neither marker can satisfy the terminal-grid readiness check.
-	const script = `$phase = [IO.Path]::Combine($PWD.Path, 'readiness.txt')
-[IO.File]::WriteAllText($phase, 'started')
-[Console]::WriteLine('DETACHED_CONTROL_READY')
-[IO.File]::WriteAllText($phase, 'wrote output')
-Start-Sleep -Seconds 30
-[Console]::WriteLine('MUST_NOT_COMPLETE')`
-	opts := terminalruntime.CreateOptions{Command: "powershell.exe", Args: []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script}, CWD: root, Cols: 100, Rows: 10}
+	// Re-exec an owned native child through ConPTY. Shell initialization is
+	// not a readiness signal for this regression. The diagnostic phase file
+	// cannot satisfy the terminal-grid assertion below.
+	opts := terminalruntime.CreateOptions{Command: exe, Args: []string{detachedForegroundFixture}, CWD: root, Cols: 100, Rows: 10}
 	if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &opts, &info); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +99,7 @@ Start-Sleep -Seconds 30
 		p := read()
 		if !p.Info.Alive || time.Now().After(deadline) {
 			phase, err := os.ReadFile(filepath.Join(root, "readiness.txt"))
-			t.Fatalf("native foreground command never became ready: PowerShell phase=%q (%v) info=%+v generation=%d error=%q synchronized=%t text=%q", phase, err, p.Info, p.Generation, p.Error, p.Grid.Synchronized, text(p))
+			t.Fatalf("native foreground command never became ready: phase=%q (%v) info=%+v generation=%d error=%q synchronized=%t text=%q", phase, err, p.Info, p.Generation, p.Error, p.Grid.Synchronized, text(p))
 		}
 		if strings.Contains(text(p), "DETACHED_CONTROL_READY") {
 			break
@@ -118,8 +113,8 @@ Start-Sleep -Seconds 30
 	for time.Now().Before(deadline) {
 		p := read()
 		if !p.Info.Alive {
-			if strings.Contains(text(p), "MUST_NOT_COMPLETE") {
-				t.Fatal("child completed instead of interrupting")
+			if uint32(p.Info.ExitCode) != uint32(windows.STATUS_CONTROL_C_EXIT) || strings.Contains(text(p), "MUST_NOT_COMPLETE") {
+				t.Fatalf("child did not exit on native Ctrl+C: %+v text=%q", p.Info, text(p))
 			}
 			return
 		}

@@ -79,8 +79,11 @@ native Unix signal acceptance.
 
 Windows detached-core startup clears the Ctrl+C-ignore policy inherited from
 `CREATE_NEW_PROCESS_GROUP` before creating any PTY children; it does not attach
-to a shell console or sacrifice core independence. A real detached-core RPC
-regression interrupts an unmodified native PowerShell foreground command.
+to a shell console or sacrifice core independence. A detached-core RPC
+regression re-executes a native foreground child in ConPTY, waits for its
+ready marker in the projected grid, and requires Windows' Ctrl+C exit status.
+The child leaves the default console handler in place. Shell startup is
+tested separately from interrupt delivery.
 The shared launcher in `internal/conpty` sets `STARTF_USESTDHANDLES` with `INVALID_HANDLE_VALUE` for
 all three streams and disable general handle inheritance. This lets ConPTY supply
 console handles instead of Windows duplicating redirected host streams, including
