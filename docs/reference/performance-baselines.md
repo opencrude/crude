@@ -552,6 +552,13 @@ and 13 allocations per wheel plus paint in three 200-iteration Linux samples.
 Both use the same 240 B / 15 allocation ceiling. This is a warm pan, not
 cold paragraph analysis or native frame latency.
 
+On 2026-12-10, the language detection cache pushed both cases to 242 B and
+15 allocations. An allocation profile pointed to the string key rebuilt for
+fold and indentation facts. Comparing the catalog, path and language
+identities directly restored both cases to 194 B and 13 allocations in
+three one-second runs on Ubuntu WSL amd64 (`GOMAXPROCS=2`). The ceiling is
+unchanged.
+
 ## Mixed-direction chat documents
 
 `BenchmarkMixedMarkdownLayout` uses an 80-column document with Persian prose,

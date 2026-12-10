@@ -26,8 +26,7 @@ type enterRule struct {
 }
 type editLanguage struct {
 	known                            bool
-	catalog                          *catalog.Catalog
-	path                             string
+	key                              languageKey
 	brackets                         [][2]string
 	enter                            []enterRule
 	increase, decrease, next, ignore *regexp2.Regexp
@@ -35,11 +34,10 @@ type editLanguage struct {
 
 func (e *Editor) editingLanguage() *editLanguage {
 	key := e.languageKey()
-	c := catalog.Current()
-	if e.editLanguage.catalog == c && e.editLanguage.path == key {
+	if e.editLanguage.key == key {
 		return &e.editLanguage
 	}
-	rules := editLanguage{catalog: c, path: key, brackets: [][2]string{{"(", ")"}, {"{", "}"}, {"[", "]"}}}
+	rules := editLanguage{key: key, brackets: [][2]string{{"(", ")"}, {"{", "}"}, {"[", "]"}}}
 	language, ok := e.catalogLanguage()
 	rules.known = ok
 	if ok && language.Editing != nil {
