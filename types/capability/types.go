@@ -135,27 +135,29 @@ type AcquisitionSettings struct {
 }
 
 type Entry struct {
-	ID           string
-	Kind         Kind
-	Name         string
-	Description  string
-	Source       string
-	Publisher    string
-	Version      string
-	Digest       string
-	Origin       Scope
-	Mode         string
-	State        string
-	Reason       string
-	Path         string
-	Managed      bool
-	Installed    bool
-	ConnectionID string
-	Transport    string
-	PackageType  string
-	Repository   string
-	Website      string
-	Popularity   int64
+	// MentionRevision is opaque retained registration evidence, not search data.
+	MentionRevision string
+	ID              string
+	Kind            Kind
+	Name            string
+	Description     string
+	Source          string
+	Publisher       string
+	Version         string
+	Digest          string
+	Origin          Scope
+	Mode            string
+	State           string
+	Reason          string
+	Path            string
+	Managed         bool
+	Installed       bool
+	ConnectionID    string
+	Transport       string
+	PackageType     string
+	Repository      string
+	Website         string
+	Popularity      int64
 }
 
 type Tool struct {

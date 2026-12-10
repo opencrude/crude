@@ -68,6 +68,20 @@ func New(sessionID, sessionDir string, db *sql.DB) *Store {
 
 // CreateReference stores and publishes an attachment with a unique session label.
 func (s *Store) CreateReference(req sessiondb.CreateRequest) (sessiondb.Reference, error) {
+	if req.Kind.IsCapabilityMention() {
+		target, err := (sessiondb.Reference{Kind: req.Kind, Content: req.Content}).CapabilityMention()
+		if err != nil {
+			return sessiondb.Reference{}, err
+		}
+		canonical, err := sessiondb.NewCapabilityMention(target, req.Title)
+		if err != nil {
+			return sessiondb.Reference{}, err
+		}
+		if req.Label != "" {
+			canonical.Label = req.Label // Keep the copied or recalled caption.
+		}
+		req = canonical
+	}
 	// Serialize label allocation/publication without holding the projection
 	// lock across disk or SQLite. Get/List must stay usable while a paste stores.
 	s.mutationMu.Lock()

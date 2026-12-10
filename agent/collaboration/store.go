@@ -138,6 +138,10 @@ CREATE TABLE IF NOT EXISTS collaboration_deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_collaboration_deliveries_pending
 	ON collaboration_deliveries(recipient_id, state, created_at, id);
+CREATE TABLE IF NOT EXISTS collaboration_input_context (
+	delivery_id TEXT PRIMARY KEY REFERENCES collaboration_deliveries(id) ON DELETE CASCADE,
+	context_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS collaboration_artifacts (
 	id TEXT NOT NULL,
 	revision INTEGER NOT NULL,

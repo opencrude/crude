@@ -2302,6 +2302,12 @@ referencesLoop:
 		}
 		var media *provider.ContentPart
 		switch ref.Kind {
+		case sessiondb.KindSkillMention, sessiondb.KindMCPServerMention:
+			// The separate immutable input context carries the resolved
+			// selection. Do not send the reference's private revision payload.
+			labels = append(labels, ref.DisplayName())
+			parts = append(parts, provider.ContentPart{Type: "text", Text: rootprompt.CapabilityMentionLabel(ref.DisplayName())})
+			continue referencesLoop
 		case sessiondb.KindPastedText, sessiondb.KindMCPTool, sessiondb.KindMCPContext:
 			if ref.Content == "" {
 				return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected reference %q has no captured content; restore its preview before Continue", id)

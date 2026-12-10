@@ -102,25 +102,10 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 		return
 	}
 	m.capabilities.snapshot = snapshot
+	m.syncComposerMentions()
 	if m.capabilities.picker != nil {
 		m.capabilities.picker.screen.SetSnapshot(snapshot)
 		m.invalidateCapabilityPicker()
-	}
-	m.refreshActivityList()
-	if m.activity.bar != nil {
-		for _, kind := range []captypes.Kind{captypes.KindSkill, captypes.KindMCP} {
-			count := 0
-			for _, entry := range m.capabilities.snapshot.Entries {
-				if entry.Kind == kind && (entry.State == "failed" || entry.State == "unavailable" || entry.State == "needs sign-in") {
-					count++
-				}
-			}
-			view := activitySkills
-			if kind == captypes.KindMCP {
-				view = activityMCP
-			}
-			m.activity.bar.SetBadge(view, count)
-		}
 	}
 	if projectLauncher && m.launcher.screen != nil {
 		m.projectLauncherCapabilities(m.capabilities.snapshot)
@@ -159,7 +144,7 @@ type launcherCapabilitiesMsg struct {
 }
 
 func (m *App) launcherCapabilitiesCmd(now time.Time) tea.Cmd {
-	// Settings and capability sidebars also observe this workspace. An active
+	// Settings and the composer also observe this workspace. An active
 	// agent removes the launcher screen; only its optional projection depends
 	// on that screen, never scheduling the shared runtime observation.
 	if m.ws == nil || m.launcher.capabilityCancel != nil || now.Sub(m.launcher.capabilityAt) < 2*time.Second {
@@ -181,7 +166,7 @@ func (m *App) capabilityObservationVisible() bool {
 	if m.launcherHostVisible() || m.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil || m.capabilities.picker != nil {
 		return true
 	}
-	return m.Tree != nil && m.Tree.Visible && (m.activity.view == activitySkills || m.activity.view == activityMCP)
+	return m.composer.input.MentionActive()
 }
 
 func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {
@@ -195,29 +180,7 @@ func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {
 	m.applyObservedCapabilitySnapshot(msg.snapshot, msg.err, msg.screen == m.launcher.screen)
 }
 
-func (c *capabilitiesFeature) sidebarItems(view activitybar.View) []ui.ListItem {
-	kind := captypes.KindSkill
-	if view == activityMCP {
-		kind = captypes.KindMCP
-	}
-	items := []ui.ListItem{{ID: "capability.manage", Label: "Manage " + view.Label(), Command: true}}
-	for _, entry := range c.snapshot.Entries {
-		if entry.Kind != kind {
-			continue
-		}
-		items = append(items, ui.ListItem{ID: "capability:" + entry.ID, Label: entry.Name, Detail: entry.State, Payload: entry})
-	}
-	if len(items) == 1 {
-		items = append(items, ui.ListItem{ID: "none", Label: "No configured " + view.Label(), Disabled: true})
-	}
-	return items
-}
-
-func (m *App) openCapabilityManager(view activitybar.View, query, id string) tea.Cmd {
-	kind := captypes.KindSkill
-	if view == activityMCP {
-		kind = captypes.KindMCP
-	}
+func (m *App) openCapabilityManager(kind captypes.Kind, query, id string) tea.Cmd {
 	return m.openCapabilitySettings(func(body *settingsui.WorkspaceSettingsSurface) ui.EventResult {
 		return body.OpenCapabilities(kind, query, id)
 	})

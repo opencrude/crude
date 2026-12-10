@@ -19,6 +19,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	captypes "crude/types/capability"
 	"crude/types/conversation"
 	"crude/types/insight"
 	"crude/types/setting"
@@ -35,6 +36,7 @@ var paletteOrder = []string{
 	// Session
 	"agent.newSession", "composer.toggle", "file.attach", "agents.previous", "app.copyLastAssistant",
 	"memory.browse", "board.browse", "plan.review", "plan.send", "plan.implement", "plan.evidence",
+	"capabilities.pick", "capabilities.pick.mcp",
 	// File
 	"search.file.open", "search.project.open", "search.project.replace", "lsp.outline", "file.newBuffer",
 	"file.new", "file.close", "file.revealInTree", "file.language", "file.encoding", "history.open",
@@ -46,7 +48,7 @@ var paletteOrder = []string{
 	// Git
 	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
 	// App
-	"settings.open", "settings.workspace", "app.toggleTheme", "lsp.restart", "remote.connect", "remote.switch",
+	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "lsp.restart", "remote.connect", "remote.switch",
 	"remote.health", "update.check", "update.restart", "diagnostics.report", "app.quit",
 }
 
@@ -186,6 +188,8 @@ func (m *App) paletteCommandAvailable(id string) bool {
 		return m.git.panel != nil
 	case "terminal.menu":
 		return m.currentTerminalID() != ""
+	case "capabilities.pick", "capabilities.pick.mcp":
+		return m.ActiveSession != nil
 	case "app.copyLastAssistant":
 		return m.activeMsgList() != nil
 	case "history.open":
@@ -612,6 +616,14 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 
 	case "settings.workspace":
 		m.openWorkspaceSettings()
+	case "settings.skills":
+		return m.openCapabilityManager(captypes.KindSkill, "", "")
+	case "settings.mcp":
+		return m.openCapabilityManager(captypes.KindMCP, "", "")
+	case "capabilities.pick":
+		return m.openCapabilityPickerTab(captypes.KindSkill, "")
+	case "capabilities.pick.mcp":
+		return m.openCapabilityPickerTab(captypes.KindMCP, "")
 	case "status.overview":
 		m.toggleWorkspacePanel(termdock.PanelWorkspace)
 	case "lsp.restart":

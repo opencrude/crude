@@ -24,6 +24,7 @@ const (
 	ResourceMemory      ResourceKind = "memory"
 	ResourceSearch      ResourceKind = "search"
 	ResourceFile        ResourceKind = "file"
+	ResourceCapability  ResourceKind = "capability"
 )
 
 // ResourceRef is a stable, presentation-neutral status target.

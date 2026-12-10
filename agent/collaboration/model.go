@@ -244,8 +244,11 @@ type PublishRequest struct {
 	Supersedes      string
 	References      []Reference
 	AttachmentSpans []attachment.Target `json:",omitempty"`
-	Command         *command.Outcome
-	Execution       *ExecutionOutcome
+	// InputContext is private to the exact human steering delivery. It is not
+	// part of an Event and never goes to Board or peer reports.
+	InputContext []string `json:",omitempty"`
+	Command      *command.Outcome
+	Execution    *ExecutionOutcome
 	// AuditOnly is reserved for runtime outcomes addressed to the human UI;
 	// it journals an event without pretending that "human" is a model runtime.
 	AuditOnly bool

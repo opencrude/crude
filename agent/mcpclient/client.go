@@ -80,6 +80,7 @@ type Manager struct {
 	// joining connects and detached reconfiguration cleanup.
 	lifetimeTasks    sync.WaitGroup
 	builtinOverrides map[string]BuiltinFactory
+	attention        func(captypes.Entry)
 }
 
 func New(root string) *Manager {
@@ -186,11 +187,7 @@ func (manager *Manager) Configure(configs map[string]captypes.ConnectionConfig) 
 			manager.connections[id] = entry
 		}
 		if entry.serverRevision == "" || !sameServer(entry.config, cloned) {
-			// Hash only the registration that determines which server receives a call.
-			target := cloned
-			target.Grants = nil
-			data, _ := json.Marshal(target)
-			entry.serverRevision = digest(data)
+			entry.serverRevision = ServerRevision(cloned)
 		}
 		if !reflect.DeepEqual(entry.config.Grants, cloned.Grants) {
 			entry.applyToolSettings(cloned)
@@ -200,6 +197,14 @@ func (manager *Manager) Configure(configs map[string]captypes.ConnectionConfig) 
 			entry.state.State = "disabled"
 		}
 	}
+}
+
+// ServerRevision fingerprints the registration that determines which server
+// receives a call. Tool switches do not change the server identity.
+func ServerRevision(config captypes.ConnectionConfig) string {
+	config.Grants = nil
+	data, _ := json.Marshal(config)
+	return digest(data)
 }
 
 // Tool switches and effect classifications do not change a running server.
@@ -506,6 +511,8 @@ func (manager *Manager) watchSession(id string, epoch uint64, session *mcp.Clien
 		entry.state.Error = redactSecrets(entry.config, entry.secrets, manager.resolveSecret, err.Error())
 		if entry.scopeChallenge != nil {
 			manager.showScopeChallenge(entry)
+		} else {
+			manager.reportAttention(entry)
 		}
 	}
 }
@@ -552,6 +559,8 @@ func (manager *Manager) failed(id string, epoch uint64, err error) {
 		}
 		if entry.scopeChallenge != nil && errors.Is(err, context.Canceled) {
 			manager.showScopeChallenge(entry)
+		} else {
+			manager.reportAttention(entry)
 		}
 	}
 }

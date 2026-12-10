@@ -298,8 +298,6 @@ func (m *App) buildActivityRegionContextMenu(mouse tea.Mouse) *ui.ContextMenuSta
 		return m.buildWorkspaceSidebarContextMenu(mouse)
 	case activityRemotes:
 		return m.buildRemoteSidebarContextMenu(mouse)
-	case activitySkills, activityMCP:
-		return m.buildActivityRailContextMenu(m.activity.view)
 	default:
 		return m.buildSidebarContextMenu(mouse)
 	}
@@ -369,14 +367,6 @@ func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMen
 		st.Sections = append(st.Sections, m.workspaceNavigationActions())
 	case activitybar.ViewRemotes:
 		st.Sections = append(st.Sections, m.remoteNavigationActions())
-	case activitybar.ViewSkills, activitybar.ViewMCP:
-		st.Sections = append(st.Sections, ui.ContextMenuSection{
-			SectionLabel: view.Label(),
-			Items: []ui.ContextMenuItem{
-				{Label: "Manage " + view.Label(), Action: func() { m.startSourceControlMutation(m.openCapabilityManager(view, "", "")) }},
-				{Label: "Refresh state", Action: func() { m.startSourceControlMutation(m.capabilitySnapshotCmd()) }},
-			},
-		})
 	}
 	st.Sections = append(st.Sections, m.navigationActions(view))
 	return st
@@ -952,13 +942,15 @@ func (m *App) buildAttachmentContextMenu(rr input.RefRange) *ui.ContextMenuState
 			m.removeAttachment(rr)
 		}},
 	}
-	items = append(items, ui.MenuGroup("Open in",
-		ui.ContextMenuItem{Label: native, Action: func() {
-			m.runDetachedAsyncCmd(m.openAttachmentIn(rr.ID, setting.AttachmentOpenCrude))
-		}},
-		ui.ContextMenuItem{Label: "Open with default app", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenSystem)) }},
-		ui.ContextMenuItem{Label: "Show in file manager", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenFileManager)) }},
-	))
+	if !ref.Kind.IsCapabilityMention() {
+		items = append(items, ui.MenuGroup("Open in",
+			ui.ContextMenuItem{Label: native, Action: func() {
+				m.runDetachedAsyncCmd(m.openAttachmentIn(rr.ID, setting.AttachmentOpenCrude))
+			}},
+			ui.ContextMenuItem{Label: "Open with default app", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenSystem)) }},
+			ui.ContextMenuItem{Label: "Show in file manager", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenFileManager)) }},
+		))
+	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: items})
 	return st
 }

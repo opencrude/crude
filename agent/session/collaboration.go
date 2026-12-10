@@ -89,6 +89,13 @@ func (s *Session) PublishHumanSteering(ctx context.Context, agentID string, requ
 	if store == nil {
 		return collaboration.PublishResult{}, collaboration.ErrUnavailable
 	}
+	input := provider.InputWithRefs(request.Body, collaborationPromptReferences(collaboration.Event{References: request.References}))
+	input.Origin, input.AttachmentSpans = provider.OriginHumanSteering, request.AttachmentSpans
+	parts, err := s.captureMentionContext(ctx, agentID, request.RunID, input)
+	if err != nil {
+		return collaboration.PublishResult{}, err
+	}
+	request.InputContext = parts
 	s.orchMu.Lock()
 	orchestrator := s.orchestrators[agentID]
 	s.orchMu.Unlock()
@@ -323,6 +330,15 @@ func (s *Session) humanSteeringMessage(ctx context.Context, delivery collaborati
 	input.InternalID = collaborationHistoryMessageID(event)
 	input.Origin = provider.OriginHumanSteering
 	input.Collaboration = event.Attribution()
+	if len(input.ReferenceIDs) > 0 {
+		if store := s.CollaborationStore(); store != nil {
+			parts, err := store.ReadInputContext(ctx, delivery.Delivery.ID, event.ID, delivery.Delivery.RecipientID)
+			if err != nil {
+				return preparedInput{}, err
+			}
+			input.ContextParts = parts
+		}
+	}
 	prepared, prepareErr := s.prepareInput(ctx, input, cfg, nil, retained...)
 	steeringText := rootprompt.HumanSteeringPrefix() + rootprompt.CollaborationEvent(rootprompt.CollaborationEventData{
 		Origin: string(event.Origin), EventID: event.ID, ThreadID: event.ThreadID,

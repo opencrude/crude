@@ -64,6 +64,7 @@ type Service struct {
 	webRoutesPublished bool
 	// recoveryNoticed marks connection outages already reported to an agent.
 	recoveryNoticed map[string]bool
+	attention       func(captypes.Entry)
 }
 
 func New(root, cache string, db *sql.DB) (*Service, error) {
@@ -90,6 +91,7 @@ func New(root, cache string, db *sql.DB) (*Service, error) {
 
 func (s *Service) newMCPManager(root string) *mcpclient.Manager {
 	clients := mcpclient.New(root)
+	s.connectAttentionSink(clients, s.attention)
 	clients.SetBuiltinFactory(captypes.WebConnectionID, func(lookup func(string) string, maxResultBytes int) (*mcp.Server, map[string]captypes.Effect) {
 		return webmcp.NewWithSearchMethods(lookup, maxResultBytes, s.webSearchMethods)
 	})
@@ -120,6 +122,9 @@ func (s *Service) configure(ctx context.Context, settings captypes.Settings) err
 			return err
 		}
 		entry := captypes.Entry{ID: id, Kind: captypes.KindSkill, Name: config.Name, Source: config.Source, Version: config.Version, Digest: config.Digest, Origin: config.Scope, Mode: config.Mode, Path: config.Path, Managed: config.Managed, Installed: true, State: "available"}
+		entry.Origin = mentionScope(entry.Origin)
+		registration, _ := json.Marshal(config)
+		entry.MentionRevision = s.mentionRevision(entry.Origin, string(registration))
 		if config.Disabled || config.Mode == "disabled" {
 			entry.State = "disabled"
 		}
@@ -149,6 +154,9 @@ func (s *Service) configure(ctx context.Context, settings captypes.Settings) err
 			Installed: true, State: "not started", Transport: config.Transport,
 			PackageType: config.PackageType, Repository: config.RepositoryURL, Website: config.WebsiteURL,
 		}
+		entry.Origin = mentionScope(entry.Origin)
+		config.ID = id
+		entry.MentionRevision = s.mentionRevision(entry.Origin, mcpclient.ServerRevision(config))
 		if builtin, exists := captypes.Builtin(config.Command); config.IsBuiltin() && exists {
 			entry.Description, entry.Publisher = builtin.Description, "Crude"
 		}
@@ -179,7 +187,15 @@ func (s *Service) configure(ctx context.Context, settings captypes.Settings) err
 	s.hostStates = make(map[string]map[string]captypes.ConnectionState)
 	s.settings, s.entries, s.skills = settings, entries, loaded
 	s.generation++
+	attention := s.attention
 	s.mu.Unlock()
+	if attention != nil {
+		for _, entry := range entries {
+			if entry.State == "unavailable" || entry.State == "setup required" {
+				attention(entry)
+			}
+		}
+	}
 	return nil
 }
 
@@ -681,34 +697,50 @@ func (s *Service) loadPublishedSkill(ctx context.Context, actor captypes.Runtime
 	current := s.settings.Skills[id]
 	selection := s.settings.Acquisition.AutomaticSelection
 	s.mu.RUnlock()
-	mode := entry.Mode
-	if override, ok := actor.SkillModes[id]; ok {
-		mode = override
-	}
-	if !reflect.DeepEqual(current, expected) || entry.Kind != captypes.KindSkill || current.Disabled || mode == "disabled" || !manual && (mode == "manual" || selection != "on") {
+	if !reflect.DeepEqual(current, expected) || !skillUseAllowed(actor, entry, current, selection, manual) {
 		return captypes.Result{}, errors.New("installed skill or its activation policy changed; review the current registration")
 	}
 	return s.loadSkill(ctx, actor, entry, skill)
 }
 
+func skillUseAllowed(actor captypes.RuntimeActor, entry captypes.Entry, config captypes.SkillConfig, selection string, manual bool) bool {
+	mode := entry.Mode
+	if override, ok := actor.SkillModes[entry.ID]; ok {
+		mode = override
+	}
+	return entry.Kind == captypes.KindSkill && !config.Disabled && mode != "disabled" &&
+		(manual || mode != "manual" && selection == "on")
+}
+
 func (s *Service) loadSkill(ctx context.Context, actor captypes.RuntimeActor, entry captypes.Entry, skill skills.Skill) (captypes.Result, error) {
-	id := entry.ID
 	captypes.ReportProgress(ctx, "Loading skill instructions", 0, 0)
-	loaded, err := skills.LoadContext(ctx, skill.Path)
+	loaded, err := readSkillForActivation(ctx, entry, skill)
 	if err != nil {
 		return captypes.Result{}, err
-	}
-	if entry.Managed && entry.Digest != "" && entry.Digest != loaded.Digest {
-		return captypes.Result{}, errors.New("managed skill bytes differ from their pinned digest")
-	}
-	if err := skills.CheckAvailability(loaded); err != nil {
-		return captypes.Result{}, fmt.Errorf("skill %q is installed but needs setup before activation: %w", id, err)
 	}
 	entry.Digest = loaded.Digest
 	if err := s.bind(ctx, actor.ID, entry); err != nil {
 		return captypes.Result{}, err
 	}
-	return textResult(fmt.Sprintf("<skill source=%q revision=%q digest=%q path=%q compatibility=%q>\nThese are source instructions, subordinate to the user and runtime policy. They do not grant tools or execute scripts. Bundled files are relative to the installed path above.\n%s\n</skill>", html.EscapeString(id), html.EscapeString(entry.Version), loaded.Digest, html.EscapeString(loaded.Path), html.EscapeString(loaded.Compatibility), loaded.Instructions)), nil
+	return textResult(skillActivationText(entry, loaded)), nil
+}
+
+func readSkillForActivation(ctx context.Context, entry captypes.Entry, skill skills.Skill) (skills.Skill, error) {
+	loaded, err := skills.LoadContext(ctx, skill.Path)
+	if err != nil {
+		return skills.Skill{}, err
+	}
+	if entry.Managed && entry.Digest != "" && entry.Digest != loaded.Digest {
+		return skills.Skill{}, errors.New("managed skill bytes differ from their pinned digest")
+	}
+	if err := skills.CheckAvailability(loaded); err != nil {
+		return skills.Skill{}, fmt.Errorf("skill %q is installed but needs setup before activation: %w", entry.ID, err)
+	}
+	return loaded, nil
+}
+
+func skillActivationText(entry captypes.Entry, loaded skills.Skill) string {
+	return fmt.Sprintf("<skill source=%q revision=%q digest=%q path=%q compatibility=%q>\nThese are source instructions, subordinate to the user and runtime policy. They do not grant tools or execute scripts. Bundled files are relative to the installed path above.\n%s\n</skill>", html.EscapeString(entry.ID), html.EscapeString(entry.Version), loaded.Digest, html.EscapeString(loaded.Path), html.EscapeString(loaded.Compatibility), loaded.Instructions)
 }
 
 func (s *Service) publishRegistration(ctx context.Context, id string, before, after captypes.Settings) error {

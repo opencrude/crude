@@ -14,6 +14,10 @@ func (m Model) Update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 	before := m.input.EditState()
 	updated, cmd, event := m.update(msg, thinking, blocking)
 	updated.recordDraftEdit(before)
+	if key, ok := msg.(tea.KeyPressMsg); ok && (key.Text == "@" || key.Code == '@') &&
+		updated.input.EditState() != before && !key.Mod.Contains(tea.ModCtrl) && !key.Mod.Contains(tea.ModAlt) {
+		updated.startMention()
+	}
 	switch value := event.(type) {
 	case SubmitEvent:
 		value.DraftRevision = updated.draftRevision
@@ -55,6 +59,7 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 		}
 	}
 	if paste, ok := msg.(tea.PasteMsg); ok {
+		m.DismissMentions()
 		return m.handlePaste(paste.Content)
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyEnter && !ui.IsNewlineChord(key) && len(m.pendingPastes) > 0 {
@@ -70,11 +75,15 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 		// The newline chord (Shift+Enter, Alt+Enter or Ctrl+J; see
 		// ui.NewlineChord) breaks the line; every other Enter sends.
 		if ui.IsNewlineChord(msg) {
+			m.DismissMentions()
 			m.slashActive = false
 			cmd := m.input.Update(msg, false)
 			return m, cmd, nil
 		}
 
+		if event, handled := m.updateMention(msg); handled {
+			return m, nil, event
+		}
 		if m.slashVisible() {
 			if cmd, event, handled := m.updateSlash(msg); handled {
 				return m, cmd, event

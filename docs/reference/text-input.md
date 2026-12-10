@@ -235,6 +235,14 @@ selectors.
   or runs the choice inside a prompt. A command inside a prompt removes only
   its name and keeps the rest of the draft. With no list, Enter never chooses
   a description match. A path such as `/usr/bin` stays plain text.
+- Type `@` at a word boundary to search installed skills and configured MCP
+  servers above the composer. The caret stays in the draft. Up and Down
+  select a row; Enter, Tab or a click replace only `@query` with its chip.
+  This does not send the draft. Esc closes the list and keeps the text.
+  Enter cannot send through a list with no selectable row. Email addresses,
+  pasted text and restored `@` tokens do not open it. Undo restores the
+  typed token in one step. See [composer mentions](capabilities.md#composer-mentions)
+  for send, steering and scope checks.
 - An inline attachment stays on one row. If it does not fit beside the text,
   the whole chip moves to the next row. A chip wider than the text column
   fills its own row with a shortened label. Movement, selection, edits and

@@ -397,6 +397,13 @@ runtime locks, and does not stop another process's agents.
 There is one current collaboration schema and no compatibility board, legacy
 tool facade, session membership gate, or report-path delivery fallback.
 
+An accepted human note can carry the prepared context of an exact
+[capability mention](capabilities.md#composer-mentions). The journal stores
+that context with the delivery in the same transaction. It is not part of
+the public Board event. The receiving run uses the accepted bytes instead of
+resolving a new registration when it admits or recovers the note. Deleting the
+delivery also deletes its private context.
+
 ## Acceptance evidence and limits
 
 Current acceptance includes:

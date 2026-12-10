@@ -14,6 +14,7 @@ import (
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
+	captypes "crude/types/capability"
 	"crude/types/statuscenter"
 	"crude/types/usertext"
 )
@@ -70,9 +71,9 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 	case "launcher.retry":
 		m.refreshLauncherAsync(m.ws.RootPath())
 	case "skills.manage":
-		return m.openCapabilityManager(activitySkills, "", msg.TargetID)
+		return m.openCapabilityManager(captypes.KindSkill, "", msg.TargetID)
 	case "mcp.manage":
-		return m.openCapabilityManager(activityMCP, "", msg.TargetID)
+		return m.openCapabilityManager(captypes.KindMCP, "", msg.TargetID)
 	}
 	return nil
 }
