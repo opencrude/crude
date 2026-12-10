@@ -3,7 +3,6 @@ package editor
 import (
 	"sort"
 
-	"crude/insight/syntax"
 	"crude/tui/rendering"
 	"crude/types/insight"
 
@@ -38,10 +37,10 @@ func (e *Editor) installDocumentInsight(view insight.DocumentInsight) bool {
 
 func (e *Editor) canonicalSyntaxSource() bool {
 	p := e.documentProjection
-	if p == nil || len(p.pending) != 0 || p.inflight != nil || p.conflict != nil || !e.sharedSyntax() {
+	if p == nil || e.filePath == "" || len(p.pending) != 0 || p.inflight != nil || p.conflict != nil || !e.sharedSyntax() {
 		return false
 	}
-	_, supported := syntax.LanguageForPath(e.filePath)
+	_, supported := e.nativeLanguage()
 	return supported
 }
 
@@ -53,7 +52,7 @@ func (e *Editor) InsightStatus() (insight.State, string) {
 		return "", ""
 	}
 	if !e.canonicalSyntaxSource() {
-		if _, supported := syntax.LanguageForPath(e.filePath); supported {
+		if _, supported := e.nativeLanguage(); supported {
 			return insight.Provisional, "Provisional syntax for unacknowledged local text"
 		}
 	}

@@ -113,13 +113,19 @@ type masonSource struct {
 // authoredFile is the hand-written overlay. Pointer fields distinguish an
 // explicit empty list from an absent field.
 type authoredFile struct {
-	Note      string                      `json:"note"`
-	Languages map[string]authoredLanguage `json:"languages"`
-	Servers   map[string]authoredServer   `json:"servers"`
+	Note                string                      `json:"note"`
+	Languages           map[string]authoredLanguage `json:"languages"`
+	Servers             map[string]authoredServer   `json:"servers"`
+	AdditionalLanguages []authoredLanguageRecord    `json:"additional_languages"`
 	// GeneratedMarkers and VendoredPaths are copied to the catalog as they
 	// are.
 	GeneratedMarkers []string `json:"generated_markers"`
 	VendoredPaths    []string `json:"vendored_paths"`
+}
+
+type authoredLanguageRecord struct {
+	catalog.LanguageRecord
+	Note string `json:"note"`
 }
 
 type authoredLanguage struct {
@@ -271,6 +277,15 @@ func Import(pins Pins, helixTOML, masonJSON, authoredJSON []byte) (catalog.Docum
 		languages[record.ID] = record
 	}
 
+	for _, item := range authored.AdditionalLanguages {
+		if languages[item.ID] != nil || strings.TrimSpace(item.Note) == "" {
+			return catalog.Document{}, report, fmt.Errorf("additional language %q must be new and have a note", item.ID)
+		}
+		record := item.LanguageRecord
+		record.Sources = []string{sourceAuthored}
+		languages[item.ID] = &record
+	}
+
 	for id, patch := range authored.Languages {
 		record := languages[id]
 		if record == nil {
@@ -389,6 +404,11 @@ func Import(pins Pins, helixTOML, masonJSON, authoredJSON []byte) (catalog.Docum
 	// claimants keep it and detection picks the first by ID.
 	claims := map[string][]*catalog.LanguageRecord{}
 	for _, record := range languages {
+		// A content-gated candidate is not the sole owner of an extension.
+		// Keep its evidence rule beside the ordinary file-name default.
+		if record.MatchSource != "" {
+			continue
+		}
 		for _, ext := range record.Extensions {
 			claims[ext] = append(claims[ext], record)
 		}

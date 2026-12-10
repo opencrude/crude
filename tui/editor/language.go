@@ -83,13 +83,6 @@ func (e *Editor) languageChanged() {
 // LanguageName is the display name of the language that highlights the
 // document now.
 func (e *Editor) LanguageName() string {
-	if e.languageLabel != "" {
-		return e.languageLabel
-	}
-	return PlainTextName
-}
-
-func (e *Editor) currentLanguageLabel() string {
 	if choice := e.LanguageChoice(); choice != "" {
 		return SyntaxChoiceName(choice)
 	}
@@ -108,21 +101,59 @@ func SyntaxChoiceName(choice string) string {
 	}
 }
 
-// DetectedLanguageName is the display name of the language that the
-// document's name selects.
+// DetectedLanguageName is the language selected by the document name and
+// source, independently of any explicit highlighting choice.
 func (e *Editor) DetectedLanguageName() string {
-	return DetectLanguageName(e.languagePath())
+	return e.detectedLanguage().label
 }
 
 // DetectLanguageName returns the display name for automatic, path-based detection.
 func DetectLanguageName(path string) string {
-	if language, ok := catalog.Current().LanguageForPath(path, nil); ok && language.Name != "" {
+	language, _ := catalog.Current().LanguageForPath(path, nil)
+	return detectedLanguageName(path, language)
+}
+
+func detectedLanguageName(path string, language catalog.Language) string {
+	if language.Name != "" {
 		return language.Name
 	}
 	if lexer := rendering.MatchLexer(path); lexer != nil && !plainLexer(lexer) {
 		return lexer.Config().Name
 	}
 	return PlainTextName
+}
+
+type detectedLanguage struct {
+	catalog         *catalog.Catalog
+	buffer          *PieceTable
+	path            string
+	revision        uint64
+	sourceSensitive bool
+	language        catalog.Language
+	label           string
+}
+
+// detectedLanguage caches name-only detection across edits, and evidence
+// from an ambiguous filename for one exact source revision.
+func (e *Editor) detectedLanguage() *detectedLanguage {
+	c, path := catalog.Current(), e.languagePath()
+	d := &e.detected
+	if d.catalog == c && d.path == path && d.buffer == e.buf &&
+		(!d.sourceSensitive || d.revision == e.Revision()) {
+		return d
+	}
+	sensitive := c.NeedsSourcePrefix(path)
+	var prefix []byte
+	if sensitive && e.buf != nil {
+		prefix = e.buf.sourcePrefix(catalog.SourcePrefixBytes)
+	}
+	language, _ := c.LanguageForPath(path, prefix)
+	label := d.label
+	if d.path != path || d.language.Name != language.Name || label == "" {
+		label = detectedLanguageName(path, language)
+	}
+	*d = detectedLanguage{c, e.buf, path, e.Revision(), sensitive, language, label}
+	return d
 }
 
 func (e *Editor) languagePath() string {
@@ -137,7 +168,10 @@ func (e *Editor) languagePath() string {
 
 // languageKey identifies the inputs of the document's language facts.
 func (e *Editor) languageKey() string {
-	return e.languagePath() + "\x00" + e.LanguageChoice()
+	if choice := e.LanguageChoice(); choice != "" {
+		return e.languagePath() + "\x00" + choice
+	}
+	return e.languagePath() + "\x00auto:" + e.detectedLanguage().language.ID
 }
 
 // catalogLanguage is the catalog language of the document. Plain text has
@@ -145,7 +179,8 @@ func (e *Editor) languageKey() string {
 func (e *Editor) catalogLanguage() (catalog.Language, bool) {
 	switch choice := e.LanguageChoice(); choice {
 	case "":
-		return catalog.Current().LanguageForPath(e.languagePath(), nil)
+		language := e.detectedLanguage().language
+		return language, language.ID != ""
 	case setting.PlainTextLanguage:
 		return catalog.Language{}, false
 	default:
@@ -182,7 +217,7 @@ func plainLexer(lexer chroma.Lexer) bool {
 func (e *Editor) nativeLanguage() (syntaxdata.LanguageID, bool) {
 	choice := e.LanguageChoice()
 	if choice == "" {
-		return syntax.LanguageForPath(e.languagePath())
+		return syntax.LanguageFor(e.detectedLanguage().language)
 	}
 	if choice == setting.PlainTextLanguage {
 		return "", false
@@ -199,6 +234,13 @@ func (e *Editor) sharedSyntax() bool {
 		return true
 	}
 	chosen, native := e.nativeLanguage()
-	detected, shared := syntax.LanguageForPath(e.filePath)
-	return native && shared && chosen == detected
+	if !native {
+		return false
+	}
+	if p := e.documentProjection; p != nil {
+		detected, _ := syntax.LanguageForSource(e.filePath, p.snapshot.Text)
+		return chosen == detected
+	}
+	detected, _ := syntax.LanguageFor(e.detectedLanguage().language)
+	return chosen == detected
 }

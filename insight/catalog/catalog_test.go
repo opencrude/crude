@@ -16,6 +16,25 @@ func builtin(t testing.TB) *Catalog {
 	return c
 }
 
+func TestSharedExtensionsUseSourceEvidenceWithoutTakingTheDefault(t *testing.T) {
+	c := builtin(t)
+	for _, test := range []struct {
+		path, head, want string
+	}{
+		{"Greeter.m", "@implementation Greeter\n@end\n", "objc"},
+		{"Greeter.h", "// header\r\n#import <Foundation/Foundation.h>\r\n", "objc"},
+		{"solver.m", "function y = solver(x)\n    y = x + 1;\nend\n", "matlab"},
+		{"solver.m", "", "matlab"},
+		{"util.h", "int add(int, int);\n", "c"},
+		{"solver.m", strings.Repeat("\n", SourcePrefixBytes) + "@interface Late\n@end\n", "matlab"},
+	} {
+		language, ok := c.LanguageForPath(test.path, []byte(test.head))
+		if !ok || language.ID != test.want {
+			t.Fatalf("%s selected %q, want %q", test.path, language.ID, test.want)
+		}
+	}
+}
+
 // legacy holds the launch and file rules that Crude hard-coded before the
 // catalog existed. The values are copied here as literals so the test checks
 // the data, not a second copy of the same logic.

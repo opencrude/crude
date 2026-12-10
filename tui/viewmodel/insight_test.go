@@ -16,10 +16,26 @@ import (
 )
 
 func TestInsightThreeRenderedShellsEditAuthorUndoAndSave(t *testing.T) {
-	runtime := remoteJourneyRuntime(t, "http://unused.invalid")
+	for _, test := range []struct {
+		path, comment, source, language string
+	}{
+		{"shared.py", "#", "value = 42\n", "Python"},
+		{"shared.rs", "//", "pub fn answer() -> u32 { 42 }\n", "Rust"},
+	} {
+		t.Run(test.language, func(t *testing.T) {
+			insightThreeRenderedShells(t, test.path, test.comment, test.source, test.language)
+		})
+	}
+}
+
+func insightThreeRenderedShells(t *testing.T, name, comment, source, language string) {
+	t.Helper()
+	runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
+		restrictFixture(t, w)
+	})
 	root := t.TempDir()
-	path := filepath.Join(root, "shared.py")
-	baseline := "# shared remark\nvalue = 42\n"
+	path := filepath.Join(root, name)
+	baseline := comment + " shared remark\n" + source
 	if err := os.WriteFile(path, []byte(baseline), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +63,9 @@ func TestInsightThreeRenderedShellsEditAuthorUndoAndSave(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return shared(baseline) })
 	for i, shell := range shells {
 		shell.app.View()
+		if got := editors[i].LanguageName(); got != language {
+			t.Fatalf("shell %d selected %q, want %q", i, got, language)
+		}
 		if bufferContainsPlain(shell.app.mainSurf.Buffer(), "Syntax shared") {
 			t.Fatalf("shell %d exposed internal syntax status", i)
 		}
@@ -55,9 +74,9 @@ func TestInsightThreeRenderedShellsEditAuthorUndoAndSave(t *testing.T) {
 		// so find its painted text on the first row instead of fixing them.
 		buf, rect := shell.app.mainSurf.Buffer(), shell.app.editor.rect
 		x := -1
-		for col := rect.X + editors[i].GutterWidth(); col+2 < rect.X+rect.W; col++ {
-			if buf.Get(col, rect.Y).Char == '#' && buf.Get(col+1, rect.Y).Char == ' ' && buf.Get(col+2, rect.Y).Char == 's' {
-				x = col + 2
+		for col := rect.X + editors[i].GutterWidth(); col+len(comment)+1 < rect.X+rect.W; col++ {
+			if buf.Get(col, rect.Y).Char == rune(comment[0]) && buf.Get(col+len(comment)+1, rect.Y).Char == 's' {
+				x = col + len(comment) + 1
 				break
 			}
 		}
@@ -77,18 +96,19 @@ func TestInsightThreeRenderedShellsEditAuthorUndoAndSave(t *testing.T) {
 			runAppCommand(t, shells[index].app, cmd)
 		}
 	}
-	input(0, tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModCtrl}, tea.PasteMsg{Content: "# author A\n"})
-	remoteJourneyUntil(t, shells, func() bool { return shared("# author A\n" + baseline) })
-	input(1, tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl}, tea.PasteMsg{Content: "# author B\n"})
-	remoteJourneyUntil(t, shells, func() bool { return shared("# author A\n" + baseline + "# author B\n") })
+	a, b := comment+" author A\n", comment+" author B\n"
+	input(0, tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModCtrl}, tea.PasteMsg{Content: a})
+	remoteJourneyUntil(t, shells, func() bool { return shared(a + baseline) })
+	input(1, tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl}, tea.PasteMsg{Content: b})
+	remoteJourneyUntil(t, shells, func() bool { return shared(a + baseline + b) })
 	input(0, tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	remoteJourneyUntil(t, shells, func() bool { return shared(baseline + "# author B\n") })
+	remoteJourneyUntil(t, shells, func() bool { return shared(baseline + b) })
 	input(1, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, shells, func() bool {
-		return shared(baseline+"# author B\n") && !editors[0].Modified() && !editors[1].Modified() && !editors[2].Modified()
+		return shared(baseline+b) && !editors[0].Modified() && !editors[1].Modified() && !editors[2].Modified()
 	})
 	disk, err := os.ReadFile(path)
-	if err != nil || string(disk) != baseline+"# author B\n" {
+	if err != nil || string(disk) != baseline+b {
 		t.Fatalf("canonical save lost the other author: %q %v", disk, err)
 	}
 	for _, shell := range shells {

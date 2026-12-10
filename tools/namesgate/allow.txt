@@ -73,11 +73,7 @@ workspace/project_tool_setup.go	Package	Generic package identity field, not a la
 tui/screens/settingspages/language_server_catalog.go	Package	Generic package identity field for matching recorded tool history.
 tui/screens/settingspages/language_tools_projection.go	Package	Generic package identity field matched to catalog data.
 workspace/fileio/skip_dir.go	build	Generic directory browsing exclusion, not language detection.
-insight/syntax/registry.go	Go	Static linked grammar binding and selection, not project language detection.
-insight/syntax/registry.go	Python	Static linked grammar binding and selection, not project language detection.
-insight/syntax/registry.go	JavaScript	Static linked grammar binding and selection, not project language detection.
-insight/syntax/registry.go	TypeScript	Static linked grammar binding and selection, not project language detection.
-insight/syntax/registry.go	TSX	Static linked grammar binding and selection, not project language detection.
+insight/syntax/registry.go	dart	Static linked grammar ID and embedded query basename; the catalog owns file detection.
 agent/safety/command_knowledge.go	.cmd	Safety rule: Windows program suffixes are removed before a command is matched.
 agent/safety/command_knowledge.go	.bat	Safety rule: Windows program suffixes are removed before a command is matched.
 agent/safety/command_knowledge.go	julia	Safety rule: interpreters that run code written in the command.

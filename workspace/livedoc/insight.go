@@ -24,6 +24,7 @@ const insightResultBudget = 16 << 20
 
 type insightEntry struct {
 	view        insight.DocumentInsight
+	language    syntaxdata.LanguageID
 	queued      bool
 	cancel      context.CancelFunc
 	subscribers map[chan struct{}]bool
@@ -130,7 +131,8 @@ func (s *InsightService) observeLocked(d *liveDocument) {
 	}
 	s.bytes -= insightWeight(entry.view)
 	entry.view = insight.DocumentInsight{DocumentID: id, Path: path, Revision: revision, Generation: s.generation, State: insight.Pending}
-	if _, supported := syntax.LanguageForPath(path); !supported {
+	entry.language, _ = syntax.LanguageForSource(path, d.snapshot.Text)
+	if entry.language == "" {
 		entry.view.State = insight.Unsupported
 		entry.view.Detail = "No bundled native grammar; lexical highlighting is separate from project intelligence."
 	} else if !entry.queued {
@@ -210,6 +212,7 @@ func (s *InsightService) run() {
 	var session *syntax.Session
 	var cached *insightEntry
 	var cachedPath string
+	var cachedLanguage syntaxdata.LanguageID
 	defer func() { session.Close() }()
 	for {
 		select {
@@ -219,7 +222,8 @@ func (s *InsightService) run() {
 		}
 		for {
 			s.mu.Lock()
-			dropped := cached != nil && (s.entries[cached.view.DocumentID] != cached || cached.view.Path != cachedPath)
+			dropped := cached != nil && (s.entries[cached.view.DocumentID] != cached ||
+				cached.view.Path != cachedPath || cached.language != cachedLanguage)
 			if dropped {
 				s.mu.Unlock()
 				session.Close()
@@ -243,7 +247,7 @@ func (s *InsightService) run() {
 				s.mu.Unlock()
 				continue
 			}
-			view := entry.view
+			view, language := entry.view, entry.language
 			ctx, cancel := context.WithCancel(s.ctx)
 			entry.cancel = cancel
 			s.mu.Unlock()
@@ -258,16 +262,16 @@ func (s *InsightService) run() {
 			var err error
 			source, current := s.source(view)
 			if current && ctx.Err() == nil {
-				if cached != entry || cachedPath != view.Path {
+				if cached != entry || cachedPath != view.Path || cachedLanguage != language {
 					session.Close()
 					session, cached = nil, nil
 				}
 				if session == nil {
-					language, _ := syntax.LanguageForPath(view.Path)
 					session, err = syntax.New(language)
 					if err == nil {
 						cached = entry
 						cachedPath = view.Path
+						cachedLanguage = language
 					}
 				}
 				if err == nil {

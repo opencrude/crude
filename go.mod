@@ -41,6 +41,37 @@ require (
 )
 
 require (
+	github.com/DerekStride/tree-sitter-sql v0.0.0-20261110201637-2d088525f3f9
+	github.com/alex-pinkus/tree-sitter-swift v0.0.0-20261004031734-82bb3a533e08
+	github.com/debkanchan/tree-sitter-dockerfile v0.2.2
+	github.com/nielsenko/tree-sitter-dart v0.3.0
+	github.com/numtide/tree-sitter-nix v0.5.0
+	github.com/r-lib/tree-sitter-r v1.3.0
+	github.com/tree-sitter-grammars/tree-sitter-hcl v1.2.0
+	github.com/tree-sitter-grammars/tree-sitter-kotlin v1.1.0
+	github.com/tree-sitter-grammars/tree-sitter-lua v0.5.0
+	github.com/tree-sitter-grammars/tree-sitter-make v1.1.1
+	github.com/tree-sitter-grammars/tree-sitter-objc v1.2.1-0.20250131075517-181a81b8f23a
+	github.com/tree-sitter-grammars/tree-sitter-toml v0.7.0
+	github.com/tree-sitter-grammars/tree-sitter-xml v0.7.0
+	github.com/tree-sitter-grammars/tree-sitter-yaml v0.7.2
+	github.com/tree-sitter-grammars/tree-sitter-zig v1.1.2
+	github.com/tree-sitter/tree-sitter-bash v0.25.1
+	github.com/tree-sitter/tree-sitter-c v0.24.2
+	github.com/tree-sitter/tree-sitter-c-sharp v0.24.0
+	github.com/tree-sitter/tree-sitter-cpp v0.23.4
+	github.com/tree-sitter/tree-sitter-css v0.25.0
+	github.com/tree-sitter/tree-sitter-html v0.23.2
+	github.com/tree-sitter/tree-sitter-java v0.23.5
+	github.com/tree-sitter/tree-sitter-json v0.24.8
+	github.com/tree-sitter/tree-sitter-php v0.25.2
+	github.com/tree-sitter/tree-sitter-ruby v0.23.1
+	github.com/tree-sitter/tree-sitter-rust v0.24.2
+	github.com/uyha/tree-sitter-cmake v0.7.6
+	github.com/wharflab/tree-sitter-powershell v0.38.1
+)
+
+require (
 	github.com/go-text/typesetting v0.3.5
 	github.com/gofrs/flock v0.13.1
 	github.com/junegunn/fzf v0.65.2
@@ -195,3 +226,7 @@ require (
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
 )
+
+replace github.com/numtide/tree-sitter-nix => ./third_party/tree-sitter-nix
+
+replace github.com/alex-pinkus/tree-sitter-swift => ./third_party/tree-sitter-swift
