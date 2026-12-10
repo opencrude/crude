@@ -25,6 +25,15 @@ func composerWithChip(t *testing.T, prefix, suffix string) Model {
 	return m
 }
 
+func TestTypingAnExistingChipLabelKeepsItPlainText(t *testing.T) {
+	m := composerWithChip(t, "", "")
+	m = typeInto(t, m, " and literal "+pasteLabel)
+	spans := m.RefRanges()
+	if len(spans) != 1 || spans[0].Start != 0 || spans[0].End != len(pasteLabel) {
+		t.Fatalf("typing a label rebound prose as an attachment: %+v", spans)
+	}
+}
+
 // Exercise the same editor, key/paste routes and surface paint as the mounted composer.
 func TestComposerChipFollowsEdits(t *testing.T) {
 	key := func(code rune, mod tea.KeyMod) tea.KeyPressMsg { return tea.KeyPressMsg{Code: code, Mod: mod} }

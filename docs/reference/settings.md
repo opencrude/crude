@@ -921,10 +921,17 @@ Access tab layout are unchanged.
 The floating Settings window's **×** and footer **Close/Cancel** buttons always
 close the entire window, regardless of page depth. They never navigate Back.
 Breadcrumbs, explicit Back controls and Esc retain their contextual navigation.
-Closing with unsaved preferences or account, agent or capability drafts
+Closing with unsaved preferences or account, agent, capability or server drafts
 opens one stacked discard prompt covering all current drafts. Keep settings open
 preserves the exact page, draft and focus; Discard drafts closes Settings rather
 than returning to a catalog. A changed or replaced draft invalidates the decision.
+
+Preference Save separates the durable write from the shell's refresh. It
+normally reopens the same page on the applied Settings topic. If the receipt
+confirms a write but the refresh fails, only the saved draft settles on the
+receipt. The topic still owns the live settings projection. The shell reports
+the refresh problem without saying the confirmed write failed. A refused or
+uncertain write retains the draft.
 
 The `/settings` root form offers **Default agent** for this session: built-in
 roles and enabled named agents (but not background-only Memory Agent). Choosing
@@ -1500,9 +1507,10 @@ Visual contracts for this window:
 - Focused form row uses one background for label and control
 - The Application/Workspace background toggle shares the Save/Close footer
   row; one full-width separator is directly above the entire row
-- Save/Close right-align behind the unsaved-changes status; Save is enabled
-  only while something is unsaved. Reset section sits on the opposite side of
-  the form footer (just right of the vertical divider)
+- Save/Close right-align behind the unsaved-changes status. Save is enabled
+  only while work remains. The status details and close decision use the
+  same preference and editor draft facts. Reset section sits just right of
+  the vertical divider.
 - `FieldSelect` is an overlay (z-order paint pass) with box-drawing chrome.
   Opening a dropdown does not grow form height or push later fields down;
   it flips above the field when there is no room below

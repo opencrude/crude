@@ -57,7 +57,7 @@ func (m *App) goalCommand(agentID, argument string) tea.Cmd {
 		}
 		if strings.TrimSpace(rest) == "" {
 			// Editing starts from the current objective, in the composer.
-			m.composer.input.SetInput("/goal edit " + goal.Objective)
+			m.composer.input.SetReferenceDraft("/goal edit "+goal.Objective, nil)
 			return nil
 		}
 		return m.goalAction(agentID, workspace.GoalEdit, rest)

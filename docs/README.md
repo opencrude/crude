@@ -233,12 +233,8 @@ documents to read before changing each area.
   — verified Goja probe, one edit path and strict package and release checks.
 - [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)
   — reads, input, timing, lifecycles and concurrency for agent-driven terminals.
-- [Settings can stay marked unsaved after Save](issues/2026-12-09-settings-unsaved-after-save.md)
-  — saved revisions, remaining drafts and a footer that names what is unsaved.
 - [Language Tools gives unclear counts and controls](issues/2026-12-09-language-tool-controls.md)
   — instance ownership, row and workspace actions, and server slot order.
-- [Attachment captions and editor navigation disagree](issues/2026-12-09-attachment-caption-navigation.md)
-  — live and recalled references, one caption and reuse of open editor tabs.
 
 ## Documentation rules
 

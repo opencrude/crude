@@ -208,7 +208,7 @@ func TestInvalidEditorBackDiscardsWithoutSubmitting(t *testing.T) {
 		t.Fatal("discarded edit reached the account")
 	}
 }
-func TestCloseDiscardsUnsavedPreferences(t *testing.T) {
+func TestCloseRequiresDiscardForUnsavedPreferences(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
@@ -222,14 +222,31 @@ func TestCloseDiscardsUnsavedPreferences(t *testing.T) {
 	if result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "form.cancel"}); result.Cmd != nil || m.value(catAppearance, "preset") != "light" {
 		t.Fatal("leaving the form focus discarded or closed unsaved preferences")
 	}
-	// Close, × and Esc at the root close without saving and without asking.
+	// Close, × and Esc at the root name the same pending preferences.
 	for _, result := range []ui.EventResult{s.RequestClose(), s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.cancel"})} {
 		if result.Cmd == nil {
-			t.Fatal("close did not close settings")
+			t.Fatal("close did not ask about unsaved settings")
 		}
-		if _, ok := result.Cmd().(CancelMsg); !ok {
-			t.Fatalf("close returned %T, want CancelMsg", result.Cmd())
+		msg, ok := result.Cmd().(PromptMsg)
+		if !ok || msg.Kind != PromptDiscardSettings || !s.PromptRelevant(msg) || !strings.Contains(msg.Label, "Appearance:") {
+			t.Fatalf("close did not identify the unsaved preferences: %+v", msg)
 		}
+	}
+}
+
+func TestDiscardCannotConsumeNewerInvalidPreferenceText(t *testing.T) {
+	th := theme.DefaultDark()
+	m := New(th, accountSettingsFixture(), nil)
+	m.SelectCategory(catEditor)
+	s := NewSurface(th, m)
+	m.SetValueForTest(catEditor, fieldWordWrapColumn, "first")
+	msg := settingsPrompt(t, s.RequestClose())
+	if !s.PromptRelevant(msg) {
+		t.Fatal("invalid draft could not be reviewed")
+	}
+	m.SetValueForTest(catEditor, fieldWordWrapColumn, "second")
+	if s.PromptRelevant(msg) {
+		t.Fatal("the discard decision survived a newer invalid edit")
 	}
 }
 func TestDirtyEditorEscDiscardsFromHost(t *testing.T) {

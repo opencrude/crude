@@ -976,6 +976,9 @@ manual alignment outside product code, not automatic conversion.
 Prompt history is core-owned (`history.*`); shells install detached lists through
 `history.InstallReplica`, record via RPC and restore attachments into the exact
 owning session off-UI. A replica is not a second persistence authority.
+Restore returns the rewritten text and exact spans with the destination
+reference identities. Composer Send transmits the authored spans with the
+selected IDs; a second occurrence typed as prose does not become a link.
 Opening one history attachment uses `history.import-attachment` with the exact
 immutable entry ID and attachment index. The core resolves its retained snapshot
 and imports only that item into the addressed session; neither a destination-session

@@ -9,6 +9,7 @@ import (
 
 	"crude/internal/clientstate"
 	"crude/tui/input"
+	"crude/types/attachment"
 	"crude/workspace"
 )
 
@@ -210,8 +211,14 @@ func (m *App) applyComposerDraft(msg composerDraftLoadedMsg) {
 	if store != nil {
 		m.composer.input.SetReferenceStore(store)
 	}
-	m.composer.input.SetValuePreserveReferences(text)
-	m.composer.input.UseReferenceIDs(msg.refIDs)
+	runes := []rune(text)
+	spans := make([]attachment.Target, 0, len(msg.spans))
+	for _, span := range msg.spans {
+		if span.Start >= 0 && span.End > span.Start && span.End <= len(runes) {
+			spans = append(spans, attachment.Target{Start: span.Start, End: span.End, ReferenceID: span.ID, Label: string(runes[span.Start:span.End])})
+		}
+	}
+	m.composer.input.SetReferenceDraft(text, spans)
 	cursor := msg.cursor
 	if n := len([]rune(text)); cursor < 0 || cursor > n {
 		cursor = n

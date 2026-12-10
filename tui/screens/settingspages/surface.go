@@ -81,6 +81,7 @@ type WorkspaceSettingsSurface struct {
 	helpRect         ui.Rect // the breathing row above the footer rule
 	noticeRect       ui.Rect // the footer slot left of status and buttons
 	footerStatus     ui.Rect
+	pendingStatus    ui.ActionSpans
 	focus            func(ui.ComponentID)
 	// planButtons records whether the auth bar carries the plan usage actions.
 	planButtons bool
@@ -313,6 +314,7 @@ func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 	// area. This lets a category switch focus its first input before the next
 	// frame's layout, without painting or hit-testing an empty form over rows.
 	children := []ui.Component{s.scope, s.search, s.categories, s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb}
+	children = append(children, s.pendingStatus.Children()...)
 	switch {
 	case s.accountsOpen() && s.model.accountEditor != nil:
 		children = append(children, s.accountEditorBar)
@@ -509,7 +511,29 @@ func (s *WorkspaceSettingsSurface) FocusReset() {
 		s.focusID(WorkspaceSettingsResetBarID)
 		return
 	}
-	s.FocusActions()
+	if !s.focusPendingStatus() {
+		s.FocusActions()
+	}
+}
+
+func (s *WorkspaceSettingsSurface) focusPendingStatus() bool {
+	if controls := s.pendingStatus.Children(); len(controls) != 0 {
+		s.focusID(controls[0].ID())
+		return true
+	}
+	return false
+}
+
+func (s *WorkspaceSettingsSurface) focusBeforePendingStatus() {
+	switch {
+	case s.accountsOpen() && s.model.accountEditor == nil:
+		s.focusID(WorkspaceSettingsAccountMoreID)
+	case s.showReset() && s.footer().bar == nil:
+		s.focusID(WorkspaceSettingsResetBarID)
+	default:
+		s.form.FocusLast()
+		s.FocusForm()
+	}
 }
 
 // FocusActions focuses the footer's buttons: the active page's decision bar
@@ -777,8 +801,7 @@ func (s *WorkspaceSettingsSurface) syncSaveState() {
 	s.actions.SetEnabled("settings.save", !busy && s.hasUnsavedDrafts())
 }
 
-// RequestClose closes the entire window, never a nested settings page, and
-// discards what was not saved: Close and × mean cancel.
+// RequestClose closes the whole window after any necessary discard decision.
 func (s *WorkspaceSettingsSurface) RequestClose() ui.EventResult {
 	if s.model == nil || s.model.accountBusy || s.model.Saving() {
 		return ui.EventResult{Handled: true}
@@ -786,6 +809,9 @@ func (s *WorkspaceSettingsSurface) RequestClose() ui.EventResult {
 	// A close request supersedes any pending page or scope navigation.
 	s.model.nextCategory, s.model.nextScope = -1, ""
 	s.capCatalog.nextOpen = nil
+	if s.hasUnsavedDrafts() {
+		return s.requestPrompt(PromptDiscardSettings, "", "", 0)
+	}
 	s.CancelRemoteAccess()
 	s.CancelCodeTools()
 	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{} }}
@@ -797,7 +823,7 @@ func (s *WorkspaceSettingsSurface) editorOpen() bool {
 }
 
 func (s *WorkspaceSettingsSurface) hasUnsavedDrafts() bool {
-	return s.model.hasUnsavedPreferences() || s.model.accountEditorDirty() || s.agents.dirty() || s.capCatalog.dirty()
+	return s.pendingSettings().any()
 }
 
 func (s *WorkspaceSettingsSurface) syncModel() {
@@ -1003,7 +1029,7 @@ func (s *WorkspaceSettingsSurface) footerButtons() []footerSlot {
 
 // footerStatusText is the unsaved/saving/error status shown beside Save.
 func (s *WorkspaceSettingsSurface) footerStatusText() (text, compact string, ink cell.Color) {
-	if s.model == nil || s.footer().bar != nil {
+	if s.model == nil {
 		return "", "", cell.NoColor
 	}
 	switch {
@@ -1065,6 +1091,7 @@ func (s *WorkspaceSettingsSurface) layoutFooter(ctx ui.LayoutContext, formX, for
 		groupX = x - gap
 	}
 	s.footerStatus = ui.Rect{}
+	s.pendingStatus.Begin(s.ID(), s.tokens)
 	if text, _, _ := s.footerStatusText(); text != "" {
 		// The minimum budget includes a separating cell even when button
 		// groups touch. Never paint "Waiting[" or "Unsaved[".
@@ -1073,8 +1100,18 @@ func (s *WorkspaceSettingsSurface) layoutFooter(ctx ui.LayoutContext, formX, for
 		}
 		w := min(footerStatusMaxW, rendering.VisibleWidth(text), max(0, groupX-formX))
 		s.footerStatus = ui.Rect{X: groupX - w, Y: footerY, W: w, H: 1}
+		if !s.model.Saving() && s.model.SaveError() == "" {
+			if rendering.VisibleWidth(text) > w {
+				text = s.tokens.Glyphs().Modified + " Unsaved"
+			}
+			s.pendingStatus.Place(ctx, s.footerStatus, text, "settings.pending", "", ui.SpanStyle{
+				Ink: ui.ColorWarning, Surface: ui.ColorPopupBg, Tooltip: s.pendingSettingsDetail(s.pendingSettings()),
+				TabForward: "settings.pending.next", TabBackward: "settings.pending.previous",
+			})
+		}
 		groupX -= w + gap
 	}
+	s.pendingStatus.End()
 	s.noticeRect = ui.Rect{X: formX, Y: footerY, W: max(0, groupX-formX-gap), H: 1}
 }
 
@@ -1344,6 +1381,9 @@ func (s *WorkspaceSettingsSurface) paintHelp(buf *surface.CellBuffer, ox, oy int
 // paintFooterStatus states unsaved work beside Save, so a disabled Save and a
 // clean page read the same way everywhere.
 func (s *WorkspaceSettingsSurface) paintFooterStatus(buf *surface.CellBuffer, ox, oy int, bg cell.Color) {
+	if len(s.pendingStatus.Children()) != 0 {
+		return
+	}
 	rect := s.footerStatus
 	text, compact, ink := s.footerStatusText()
 	if rect.W <= 0 || text == "" {
@@ -1601,7 +1641,9 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		s.FocusAccountList()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "accounts.more.forward":
-		s.FocusActions()
+		if !s.focusPendingStatus() {
+			s.FocusActions()
+		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "accounts.more.backward":
 		s.focusID(WorkspaceSettingsAccountBarID)
@@ -1633,29 +1675,34 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		s.FocusForm()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "resetbar.exit.forward":
-		s.FocusActions()
+		if !s.focusPendingStatus() {
+			s.FocusActions()
+		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "actionbar.exit.backward":
-		if s.accountsOpen() {
-			s.focusID(WorkspaceSettingsAccountMoreID)
-		} else if s.showReset() {
-			s.FocusReset()
-		} else {
-			s.form.FocusLast()
-			s.FocusForm()
+		if !s.focusPendingStatus() {
+			s.focusBeforePendingStatus()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "settings.closebar.forward":
 		s.FocusScope()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "settings.closebar.backward":
-		if bar := s.footer().bar; bar != nil {
+		if bar := s.footer().bar; bar != nil && !s.focusPendingStatus() {
 			bar.FocusLast()
 			s.focusID(bar.ID())
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "actionbar.exit.forward":
 		s.FocusScope()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	case "settings.pending":
+		return s.requestPrompt(PromptPendingSettings, "", s.pendingSettingsDetail(s.pendingSettings()), 0)
+	case "settings.pending.next":
+		s.FocusActions()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	case "settings.pending.previous":
+		s.focusBeforePendingStatus()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "settings.save":
 		if s.model.capabilityDraft != nil {
@@ -1683,9 +1730,11 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 		}
 		if !s.model.BeginSave() {
-			if s.model.invalidWrapColumn() {
+			if s.model.SaveError() != "" {
 				s.syncModel()
-				s.form.FocusField(fieldWordWrapColumn)
+				if s.model.invalidWrapColumn() {
+					s.form.FocusField(fieldWordWrapColumn)
+				}
 				s.FocusForm()
 				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 			}
@@ -1760,6 +1809,8 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 				return ui.EventResult{Handled: true, Cmd: s.scopeChange(scope)}
 			}
 			s.model.nextCategory, s.model.nextScope = -1, ""
+			s.CancelRemoteAccess()
+			s.CancelCodeTools()
 			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{} }}
 		}
 		if kind != PromptDiscardEditor {
@@ -1898,9 +1949,11 @@ func (s *WorkspaceSettingsSurface) requestPrompt(kind PromptKind, id, label stri
 		msg.AccountUses = setting.AccountUses(s.accountRemovalSettings(), id)
 	case PromptDiscardEditor, PromptDiscardSettings:
 		if kind == PromptDiscardSettings {
-			msg.preferences = owner.preferenceBytes()
+			msg.Label = s.pendingSettingsDetail(s.pendingSettings())
+			msg.preferences = owner.preferenceDraftDigest()
 			msg.agentEditor = s.agents.draft
 			msg.agentDraft = formDraftBytes(s.agents.draft)
+			msg.serverEditor, msg.serverDraft = s.lsp.draft, formDraftBytes(s.lsp.draft)
 			msg.capabilityForm = owner.capabilityDraft
 		}
 		if owner.capabilityDraft != nil || kind == PromptDiscardSettings {
@@ -1934,6 +1987,8 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 		return false
 	}
 	switch msg.Kind {
+	case PromptPendingSettings:
+		return msg.Label != "" && msg.Label == s.pendingSettingsDetail(s.pendingSettings())
 	case PromptRemoveCodeTools:
 		return s.codeToolsPromptRelevant(msg)
 	case PromptRevokeRemoteDevice:
@@ -1955,7 +2010,9 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 		}
 		return false
 	case PromptDiscardSettings:
-		return s.hasUnsavedDrafts() && reflect.DeepEqual(s.model.preferenceBytes(), msg.preferences) && s.closeDraftsRelevant(msg)
+		pending := s.pendingSettings()
+		return pending.any() && s.pendingSettingsDetail(pending) == msg.Label &&
+			s.model.preferenceDraftDigest() == msg.preferences && s.closeDraftsRelevant(msg)
 	case PromptRemoveCapability:
 		return s.capabilitiesOpen() && msg.capabilityEditor == s.capCatalog && msg.ID == s.capCatalog.id && msg.CapabilityAction != nil && reflect.DeepEqual(msg.capabilityDraft, s.capCatalog.entityBytes()) && s.model.capabilityPending == nil
 	case PromptRemoveSearchMethod:
@@ -1967,7 +2024,8 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 }
 
 func (s *WorkspaceSettingsSurface) closeDraftsRelevant(msg PromptMsg) bool {
-	if s.model.accountEditor != msg.accountEditor || s.agents.draft != msg.agentEditor || s.model.capabilityDraft != msg.capabilityForm ||
+	if s.model.accountEditor != msg.accountEditor || s.agents.draft != msg.agentEditor ||
+		s.lsp.draft != msg.serverEditor || s.model.capabilityDraft != msg.capabilityForm ||
 		s.capCatalog != msg.capabilityEditor {
 		return false
 	}
@@ -1978,6 +2036,7 @@ func (s *WorkspaceSettingsSurface) closeDraftsRelevant(msg PromptMsg) bool {
 		}
 	}
 	return reflect.DeepEqual(formDraftBytes(s.agents.draft), msg.agentDraft) &&
+		reflect.DeepEqual(formDraftBytes(s.lsp.draft), msg.serverDraft) &&
 		reflect.DeepEqual(formDraftBytes(s.model.capabilityDraft), msg.capabilityDraft)
 }
 
@@ -2033,9 +2092,7 @@ func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
 	if s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil) {
 		return s.lsp.backTool()
 	}
-	s.CancelRemoteAccess()
-	s.CancelCodeTools()
-	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{} }}
+	return s.RequestClose()
 }
 
 func (s *WorkspaceSettingsSurface) Semantics() ui.Semantics {

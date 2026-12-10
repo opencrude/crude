@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"crude/agent/prompthistory"
+	"crude/types/attachment"
 )
 
 type HistoryRecallEvent struct {
@@ -25,14 +26,13 @@ func (m Model) HistoryRecallCurrent(generation uint64) bool {
 	return m.historyLoading && generation == m.historyGeneration
 }
 
-func (m *Model) FinishHistoryRecall(generation uint64, text string, referenceIDs []string, success bool) bool {
+func (m *Model) FinishHistoryRecall(generation uint64, text string, spans []attachment.Target, success bool) bool {
 	if !m.HistoryRecallCurrent(generation) {
 		return false
 	}
 	m.historyLoading = false
 	if success {
-		m.UseReferenceIDs(referenceIDs)
-		m.SetValuePreserveReferences(text)
+		m.SetReferenceDraft(text, spans)
 	}
 	return true
 }
@@ -43,7 +43,7 @@ func (m *Model) browseHistoryUp() Event {
 	}
 	if m.histIdx == -1 {
 		m.histDraft = m.input.Value()
-		m.histDraftReferenceIDs = m.ReferencedIDs()
+		m.histDraftTargets = m.ReferenceTargets()
 		if strings.Contains(m.histDraft, "\n") {
 			m.histPrefix = ""
 		} else {
@@ -95,10 +95,10 @@ func (m *Model) findHistoryDown(startIdx int) int {
 
 func (m *Model) resetHistory() {
 	if m.histIdx >= 0 && m.histIdx < len(m.history) {
-		m.SetValuePreserveReferences(m.histDraft)
-		m.UseReferenceIDs(m.histDraftReferenceIDs)
+		m.SetReferenceDraft(m.histDraft, m.histDraftTargets)
 	}
 	m.histDraft = ""
+	m.histDraftTargets = nil
 	m.histPrefix = ""
 	m.histIdx = -1
 }

@@ -8,6 +8,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/tui/ui"
+	"crude/types/attachment"
 )
 
 type ReferenceStore interface {
@@ -25,34 +26,40 @@ func (m *Model) SetReferenceStore(store ReferenceStore) {
 	if m.refStore != store {
 		m.invalidatePendingPastes()
 		m.promptReferenceIDs = nil
+		m.input.SetAtomicRanges(nil)
 	}
 	m.refStore = store
-	m.applyReferenceRanges(nil)
 }
 
 func (m *Model) InsertReference(ref sessiondb.Reference) {
-	if m.promptReferenceIDs != nil {
-		m.promptReferenceIDs[ref.ID] = true
-	}
-	m.input.InsertString(ref.DisplayName())
-	m.applyReferenceRanges(nil)
-	m.draftRevision++
+	m.insertReferenceText(ref.DisplayName(), []attachment.Target{{
+		ReferenceID: ref.ID, Label: ref.DisplayName(), End: len([]rune(ref.DisplayName())),
+	}})
 }
 
 // AttachReference inserts ref at the caret as its own word: a space before it
 // when it would touch earlier text, and one after it so typing continues as
 // prose.
 func (m *Model) AttachReference(ref sessiondb.Reference) {
-	if m.promptReferenceIDs != nil {
-		m.promptReferenceIDs[ref.ID] = true
-	}
-	text := ref.DisplayName() + " "
+	label, padding := ref.DisplayName(), ""
 	if before := []rune(m.input.Value()); m.input.CursorFlat() > 0 && m.input.CursorFlat() <= len(before) &&
 		!unicode.IsSpace(before[m.input.CursorFlat()-1]) {
-		text = " " + text
+		padding = " "
+	}
+	m.insertReferenceText(padding+label+" ", []attachment.Target{{
+		ReferenceID: ref.ID, Label: label, Start: len(padding), End: len(padding) + len([]rune(label)),
+	}})
+}
+
+func (m *Model) insertReferenceText(text string, spans []attachment.Target) {
+	start := m.input.CursorFlat()
+	if m.input.HasActiveSelection() {
+		start, _ = m.input.SelectionRange()
 	}
 	m.input.InsertString(text)
-	m.applyReferenceRanges(nil)
+	atoms := m.input.AtomicRanges()
+	atoms = append(atoms, m.referenceAtoms(text, spans, start)...)
+	m.input.SetAtomicRanges(atoms)
 	m.draftRevision++
 }
 
@@ -68,26 +75,94 @@ func (m Model) ReferenceSpans(id string) []RefRange {
 }
 
 // ReplaceReferenceSpans swaps every captured chip span for label ("" removes
-// the attachment). Spans apply highest-Start-first so earlier offsets stay
-// valid as the text shrinks or grows; the caret follows the leftmost span.
+// the attachment). Rebuild text and targets together; the caret follows the
+// leftmost changed span.
 func (m *Model) ReplaceReferenceSpans(spans []RefRange, label string) {
 	runes := []rune(m.input.Value())
-	valid := make([]RefRange, 0, len(spans))
+	targets := make(map[RefRange]bool, len(spans))
 	for _, rr := range spans {
-		if rr.Start >= 0 && rr.End <= len(runes) && rr.Start < rr.End {
-			valid = append(valid, rr)
-		}
+		targets[rr] = true
 	}
-	if len(valid) == 0 {
+	var out []rune
+	var next []attachment.Target
+	end, cursor := 0, -1
+	for _, rr := range m.RefRanges() {
+		if rr.Start < end || rr.Start >= rr.End || rr.End > len(runes) {
+			continue
+		}
+		out = append(out, runes[end:rr.Start]...)
+		token := string(runes[rr.Start:rr.End])
+		if targets[rr] {
+			token = label
+			if cursor < 0 {
+				cursor = len(out) + len([]rune(token))
+			}
+		}
+		start := len(out)
+		out = append(out, []rune(token)...)
+		if len(out) > start {
+			next = append(next, attachment.Target{Start: start, End: len(out), ReferenceID: rr.ID, Label: token})
+		}
+		end = rr.End
+	}
+	if cursor < 0 {
 		return
 	}
-	sort.Slice(valid, func(i, j int) bool { return valid[i].Start > valid[j].Start })
-	leftmost := valid[len(valid)-1].Start
-	for _, rr := range valid {
-		runes = append(runes[:rr.Start], append([]rune(label), runes[rr.End:]...)...)
+	out = append(out, runes[end:]...)
+	m.SetReferenceDraft(string(out), next)
+	m.SetCursorFlat(cursor)
+}
+
+// ReferenceTargets returns the exact authored occurrences, not every piece
+// of prose that happens to match a reference's label.
+func (m Model) ReferenceTargets() []attachment.Target {
+	if len(m.input.AtomicRanges()) == 0 {
+		return nil
 	}
-	m.SetValuePreserveReferences(string(runes))
-	m.SetCursorFlat(min(leftmost+len([]rune(label)), len(runes)))
+	runes := []rune(m.Value())
+	var out []attachment.Target
+	for _, span := range m.RefRanges() {
+		if span.Start >= 0 && span.End > span.Start && span.End <= len(runes) {
+			out = append(out, attachment.Target{Start: span.Start, End: span.End, ReferenceID: span.ID, Label: string(runes[span.Start:span.End])})
+		}
+	}
+	return out
+}
+
+// SetReferenceDraft replaces the draft with text and exact stored targets.
+// Matching prose does not acquire a reference, even if an attachment uses
+// the same token somewhere else in the draft.
+func (m *Model) SetReferenceDraft(text string, spans []attachment.Target) {
+	m.invalidatePendingPastes()
+	m.historyGeneration++
+	m.historyLoading = false
+	m.input.SetValue(text)
+	m.promptReferenceIDs = nil
+	m.input.SetAtomicRanges(m.referenceAtoms(text, spans, 0))
+	m.draftRevision++
+	m.syncSlashState()
+}
+
+func (m *Model) referenceAtoms(text string, spans []attachment.Target, offset int) []ui.AtomicRange {
+	if m.refStore == nil || len(spans) == 0 {
+		return nil
+	}
+	runes := []rune(text)
+	out := make([]ui.AtomicRange, 0, len(spans))
+	end := 0
+	for _, span := range spans {
+		if span.ReferenceID == "" || span.Start < end || span.End <= span.Start || span.End > len(runes) ||
+			string(runes[span.Start:span.End]) != span.Label {
+			continue
+		}
+		tone := ui.ChipTone(0)
+		if ref, ok := m.refStore.Reference(span.ReferenceID); !ok || !ref.Active() || ref.DisplayName() != span.Label {
+			tone = ui.ChipToneError
+		}
+		out = append(out, ui.AtomicRange{Start: offset + span.Start, End: offset + span.End, ID: span.ReferenceID, Tone: tone})
+		end = span.End
+	}
+	return out
 }
 
 // RemoveReference deletes an attachment's chips from the draft.
@@ -140,13 +215,32 @@ func (m Model) ReferencedIDs() []string {
 	return ids
 }
 
-func (m *Model) SetValuePreserveReferences(text string) {
-	m.invalidatePendingPastes()
-	m.historyGeneration++
-	m.historyLoading = false
-	m.input.SetValue(text)
-	m.applyReferenceRanges(nil)
-	m.draftRevision++
+// ReplaceDraftText carries chips through the unchanged prefix and suffix of
+// a staged replacement. The changed text is plain, even if it names a chip.
+func (m *Model) ReplaceDraftText(text string) {
+	before, after := []rune(m.Value()), []rune(text)
+	prefix := 0
+	for prefix < min(len(before), len(after)) && before[prefix] == after[prefix] {
+		prefix++
+	}
+	oldEnd, newEnd := len(before), len(after)
+	for oldEnd > prefix && newEnd > prefix && before[oldEnd-1] == after[newEnd-1] {
+		oldEnd--
+		newEnd--
+	}
+	var retained []attachment.Target
+	for _, span := range m.ReferenceTargets() {
+		switch {
+		case span.End <= prefix:
+		case span.Start >= oldEnd:
+			span.Start += newEnd - oldEnd
+			span.End += newEnd - oldEnd
+		default:
+			continue
+		}
+		retained = append(retained, span)
+	}
+	m.SetReferenceDraft(text, retained)
 }
 
 // applyReferenceRanges binds visible labels to the current store and allow-list.

@@ -17,6 +17,7 @@ import (
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
+	"crude/types/attachment"
 )
 
 // referenceCallTimeout bounds one reference request; content transfers are
@@ -311,7 +312,7 @@ func (r *References) ImportReferenceFrom(source promptrefs.SessionStore, old ses
 
 // RestorePrompt imports a prompt-history entry's attachments into this session.
 // The core owns prompt history, so the entry is named by its exact identity.
-func (r *References) RestorePrompt(entry prompthistory.Entry) (string, []string, error) {
+func (r *References) RestorePrompt(entry prompthistory.Entry) (string, []attachment.Target, error) {
 	view, session, err := r.call()
 	if err != nil {
 		return "", nil, err
@@ -325,7 +326,7 @@ func (r *References) RestorePrompt(entry prompthistory.Entry) (string, []string,
 	for _, ref := range result.References {
 		r.adopt(ref)
 	}
-	return result.Text, result.ReferenceIDs, nil
+	return result.Text, result.Attachments, nil
 }
 
 func (r *References) DeleteReference(id string) error {

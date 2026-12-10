@@ -71,13 +71,13 @@ func (m *App) savedSession(id string) (sessiondb.SessionMeta, bool) {
 	return sessiondb.SessionMeta{}, false
 }
 
-// sessionDayGroup is the sessions created on one calendar day.
+// sessionDayGroup is the sessions last used on one calendar day.
 type sessionDayGroup struct {
 	label    string
 	sessions []sessiondb.SessionMeta
 }
 
-// sessionDayGroups buckets sessions, newest first as the registry lists
+// sessionDayGroups buckets sessions, most recently used first as the registry lists
 // them, by calendar day: today, yesterday, then the date.
 func sessionDayGroups(sessions []sessiondb.SessionMeta, now time.Time) []sessionDayGroup {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
@@ -86,9 +86,9 @@ func sessionDayGroups(sessions []sessiondb.SessionMeta, now time.Time) []session
 	key := ""
 	for _, meta := range sessions {
 		day, label := "unknown", "unknown"
-		if meta.CreatedAt > 0 {
-			at := time.Unix(0, meta.CreatedAt)
-			start := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location())
+		if meta.LastUsedAt > 0 {
+			at := time.Unix(0, meta.LastUsedAt).In(now.Location())
+			start := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, now.Location())
 			day, label = start.Format("2006-01-02"), start.Format("Mon Jan 2, 2006")
 			switch {
 			case start.Equal(today):
@@ -139,8 +139,8 @@ func (m *App) workspaceSessionItems() []statusoverview.Item {
 			if priced && cost.Requests > 0 {
 				parts = append(parts, workspacehub.USD(cost.CostUSD))
 			}
-			if meta.CreatedAt > 0 {
-				parts = append(parts, time.Unix(0, meta.CreatedAt).Format("15:04"))
+			if meta.LastUsedAt > 0 {
+				parts = append(parts, time.Unix(0, meta.LastUsedAt).Format("15:04"))
 			}
 			items = append(items, statusoverview.Item{
 				ID: "session:" + meta.ID, Label: firstNonempty(meta.AgentName.String, "Session"), Summary: "saved",
@@ -149,6 +149,7 @@ func (m *App) workspaceSessionItems() []statusoverview.Item {
 					{Label: "First prompt", Value: meta.FirstPrompt.String},
 					{Label: "Last prompt", Value: meta.LastPrompt.String},
 					{Label: "Model", Value: meta.Model, Role: ui.ColorMuted},
+					{Label: "Last used", Value: time.Unix(0, meta.LastUsedAt).Format("2006-01-02 15:04"), Role: ui.ColorMuted},
 					{Label: "Created", Value: time.Unix(0, meta.CreatedAt).Format("2006-01-02 15:04"), Role: ui.ColorMuted},
 					{Label: "Cost", Value: sessionCostText(cost, priced), Role: ui.ColorMuted},
 					{Label: "Session ID", Value: meta.ID, Role: ui.ColorMuted},

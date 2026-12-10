@@ -512,6 +512,12 @@ func inputAttachmentTargets(owner *Session, input provider.UserInput) []attachme
 	if owner == nil || owner.RefStore == nil {
 		return nil
 	}
+	if len(input.AttachmentSpans) > 0 {
+		if attachment.ValidSelection(input.Text, input.AttachmentSpans, input.ReferenceIDs) {
+			return slices.Clone(input.AttachmentSpans)
+		}
+		return nil
+	}
 	var selected []attachment.Target
 	for _, id := range input.ReferenceIDs {
 		if ref, ok := owner.RefStore.Reference(id); ok && ref.Active() && ref.SessionID == owner.SessionID {

@@ -66,8 +66,12 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.composer.input.SetInput("Inspect " + text.DisplayName() + " and " + media.DisplayName())
-	app.composer.input.UseReferenceIDs([]string{text.ID, media.ID})
+	app.composer.input.SetReferenceDraft("Inspect ", nil)
+	app.composer.input.InsertReference(text)
+	app.composer.input.InsertText(" and ")
+	app.composer.input.InsertReference(media)
+	literal := "Literal example: " + text.DisplayName()
+	app.composer.input.InsertText("\n" + literal)
 	app.setFocusInput()
 	_, command := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, command)
@@ -81,6 +85,15 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 		return second.app.AgentView.ActiveID() == agentID && strings.Contains(second.app.View().RenderContent(), "connected attachments accepted")
 	})
 	second.app.composer.input.SetInput("PEER DRAFT MUST SURVIVE PREVIEWS")
+	x, y := attachmentTranscriptPoint(t, second.app, literal)
+	x += len("Literal example: ")
+	_, press := second.app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	_, release := second.app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	runAppCommand(t, second.app, press)
+	runAppCommand(t, second.app, release)
+	if currentAttachmentWindow(second.app) != nil {
+		t.Fatal("ordinary prose with an identical label opened after reattach")
+	}
 	clickTranscriptAttachment(t, second.app, text.DisplayName())
 	copyEditor := second.app.EditorState.Editor
 	if currentAttachmentWindow(second.app) == nil || copyEditor == nil || copyEditor.ReadOnly() || copyEditor.Value() != content ||
@@ -218,6 +231,9 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 		for index, selected := range entry.Attachments {
 			if selected.Reference.ID == media.ID {
 				key = entry.ID + ":" + strconv.Itoa(index)
+				if len(entry.Attachments) != 2 || !strings.HasSuffix(entry.Text, literal) {
+					t.Fatalf("history changed either the authored chips or literal prose: %+v", entry)
+				}
 			}
 		}
 	}
@@ -231,6 +247,17 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	imported := third.app.RefStore().ListReferences()
 	if err != nil || !bytes.Equal(copy, encoded.Bytes()) || len(imported) != 1 || imported[0].ID == media.ID || third.app.composer.input.Value() != "NEW SESSION DRAFT" || calls.Load() != 1 || third.app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 		t.Fatalf("connected history did not open just the exact immutable image without changing the draft: refs=%+v err=%v", imported, err)
+	}
+	for _, entry := range third.app.composer.history.Entries() {
+		if !strings.HasPrefix(key, entry.ID+":") {
+			continue
+		}
+		cmd := third.app.recallPrompt(third.app.composer.input.RecallPrompt(entry))
+		runAppCommand(t, third.app, cmd)
+		if draft, spans := third.app.composer.input.Value(), third.app.composer.input.ReferenceTargets(); !strings.HasSuffix(draft, literal) ||
+			len(spans) != 2 || spans[0].Start != len("Inspect ") || spans[0].ReferenceID == text.ID {
+			t.Fatalf("recall did not bind only the imported occurrences: %q %+v", draft, spans)
+		}
 	}
 }
 

@@ -306,23 +306,12 @@ func listCLISessions(home, projectDir string) ([]sessiondb.SessionMeta, error) {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
-	rows, err := db.Query(`
-		SELECT session_id, project_dir, project_name, model, provider,
-		       created_at, closed_at, message_count, turn_count, first_prompt, last_prompt
-		FROM workspace_sessions
-		WHERE db_missing = 0
-		ORDER BY created_at DESC`)
+	registered, err := workspace.ReadSessionRegistry(context.Background(), db)
 	if err != nil {
 		return nil, fmt.Errorf("read current workspace session registry: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	var metas []sessiondb.SessionMeta
-	for rows.Next() {
-		var m sessiondb.SessionMeta
-		if err := rows.Scan(&m.ID, &m.ProjectPath, &m.ProjectName, &m.Model, &m.Provider,
-			&m.CreatedAt, &m.ClosedAt, &m.MessageCount, &m.TurnCount, &m.FirstPrompt, &m.LastPrompt); err != nil {
-			return nil, err
-		}
+	metas := registered[:0]
+	for _, m := range registered {
 		if !validCLISessionID(m.ID) {
 			return nil, fmt.Errorf("invalid session identity in workspace registry")
 		}
@@ -332,7 +321,7 @@ func listCLISessions(home, projectDir string) ([]sessiondb.SessionMeta, error) {
 			return nil, err
 		}
 	}
-	return metas, rows.Err()
+	return metas, nil
 }
 
 // ListSessions prints sessions from the current workspace store. Used by
@@ -361,7 +350,7 @@ func ListSessions(home, projectDir string, limit, offset int) error {
 		return nil
 	}
 	fmt.Printf("Showing %d-%d of %d sessions\n\n", offset+1, offset+len(metas), total)
-	fmt.Printf("%-30s %-20s %-8s %-8s %-20s %-16s %s\n", "ID", "Project", "Turns", "Msgs", "Model", "Created", "First Prompt")
+	fmt.Printf("%-30s %-20s %-8s %-8s %-20s %-16s %s\n", "ID", "Project", "Turns", "Msgs", "Model", "Last used", "First Prompt")
 	sep := make([]byte, 140)
 	for i := range sep {
 		sep[i] = '-'
@@ -372,11 +361,11 @@ func ListSessions(home, projectDir string, limit, offset int) error {
 		if m.FirstPrompt.Valid {
 			firstPrompt = m.FirstPrompt.String
 		}
-		created := ""
-		if m.CreatedAt > 0 {
-			created = time.Unix(0, m.CreatedAt).Format("2006-01-02 15:04")
+		used := ""
+		if m.LastUsedAt > 0 {
+			used = time.Unix(0, m.LastUsedAt).Format("2006-01-02 15:04")
 		}
-		fmt.Printf("%-30s %-20s %-8d %-8d %-20s %-16s %.40s\n", m.ID, m.ProjectName, m.TurnCount, m.MessageCount, m.Model, created, firstPrompt)
+		fmt.Printf("%-30s %-20s %-8d %-8d %-20s %-16s %.40s\n", m.ID, m.ProjectName, m.TurnCount, m.MessageCount, m.Model, used, firstPrompt)
 	}
 	return nil
 }
@@ -504,7 +493,7 @@ func DeleteSession(home, projectDir, sessionID string) (resultErr error) {
 		}
 		moved = append(moved, name)
 	}
-	result, err := tx.Exec(`DELETE FROM workspace_sessions WHERE session_id = ?`, sessionID)
+	result, err := workspace.RemoveSessionRegistration(context.Background(), tx, sessionID)
 	if err != nil {
 		return err
 	}

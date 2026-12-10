@@ -15,6 +15,7 @@ import (
 	"crude/tui/filetree"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/usertext"
 )
 
 // treeNodeUnderMouse resolves the exact displayed entry, including search results.
@@ -247,6 +248,11 @@ func (m *App) openTextPrompt(kind ui.TextPromptKind, title, prompt, initial stri
 	st := ui.NewTextPromptState(kind, title, prompt, initial)
 	st.OnSubmit = onSubmit
 	st.OnCancel = func() {}
+	m.mountTextPrompt(st)
+	return st
+}
+
+func (m *App) mountTextPrompt(st *ui.TextPromptState) {
 	// First product surface on unified WindowFrame chrome.
 	frame := ui.BuildTextPromptFrame(m.Theme, st)
 	fw := wm.NewFloatingWindow(string(ui.OverlayTextPrompt), "", frame,
@@ -265,7 +271,6 @@ func (m *App) openTextPrompt(kind ui.TextPromptKind, title, prompt, initial stri
 		m.TextPrompt = nil
 	})
 	m.TextPrompt = st
-	return st
 }
 
 // handleTextPromptInput routes a key or bracketed paste to the text prompt.
@@ -290,15 +295,23 @@ func (m *App) handleTextPromptInput(input tea.Msg) tea.Cmd {
 			return nil
 		case tea.KeyEnter:
 			st.SyncFromEdit()
-			if st.OnSubmit != nil {
-				if err := st.OnSubmit(st.ValueText()); err != nil {
-					st.Error = err.Error()
-					m.refreshTextPrompt()
-					return nil
+			var command tea.Cmd
+			var err error
+			if st.SubmitCommand != nil {
+				command, err = st.SubmitCommand(st.ValueText())
+			} else if st.OnSubmit != nil {
+				err = st.OnSubmit(st.ValueText())
+			}
+			if err != nil {
+				st.Error = err.Error()
+				if st.SubmitCommand != nil {
+					st.Error = usertext.Sentence(st.Error)
 				}
+				m.refreshTextPrompt()
+				return nil
 			}
 			m.closeTextPrompt()
-			return nil
+			return command
 		}
 	}
 	// The first edit answers the complaint: drop it before the field moves so

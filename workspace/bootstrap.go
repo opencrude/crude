@@ -88,6 +88,7 @@ func (w *Workspace) ResumeSession(sessionID string, cfg *session.Config, homeDir
 	if result.Err != nil {
 		return nil, result.Err
 	}
+	op.recordOpen(context.Background(), &result)
 	w.installSessionLifecycle(result)
 	return result.owner, nil
 }
@@ -606,16 +607,17 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 		return session.InputAdmissionReceipt{}, false, nil
 	}
 	published, err := owner.backend.PublishHumanSteering(context.Background(), agentID, collaboration.PublishRequest{
-		SenderID:       "human",
-		SenderName:     w.humanName(),
-		IdempotencyKey: "human-steering:" + agentID + ":" + input.InternalID,
-		RecipientIDs:   []string{agentID},
-		Origin:         collaboration.OriginHuman,
-		Kind:           collaboration.EventHumanSteering,
-		Body:           input.Text,
-		RequestID:      participant.CurrentRequestID,
-		RunID:          participant.CurrentRunID,
-		References:     references,
+		SenderID:        "human",
+		SenderName:      w.humanName(),
+		IdempotencyKey:  "human-steering:" + agentID + ":" + input.InternalID,
+		RecipientIDs:    []string{agentID},
+		Origin:          collaboration.OriginHuman,
+		Kind:            collaboration.EventHumanSteering,
+		Body:            input.Text,
+		RequestID:       participant.CurrentRequestID,
+		RunID:           participant.CurrentRunID,
+		References:      references,
+		AttachmentSpans: input.AttachmentSpans,
 	})
 	if err != nil {
 		if errors.Is(err, collaboration.ErrUnavailable) {
@@ -947,6 +949,7 @@ func (w *Workspace) enrichSessionMeta(r sessiondb.SessionMeta) sessiondb.Session
 	totalCost, _ := sessiondb.LoadCumulativeCost(db)
 	m.RoundCount, _ = sessiondb.CountAssistantRounds(db)
 	m.HistoryTitle, m.HistorySummary, m.HistoryOutcome = r.HistoryTitle, r.HistorySummary, r.HistoryOutcome
+	m.LastUsedAt = r.LastUsedAt
 	// Preserve the model/provider from the registry if the DB is empty.
 	if m.Model == "" {
 		m.Model = r.Model
@@ -968,7 +971,7 @@ func (w *Workspace) DeleteSession(sessionID string) {
 	if w.WorkspaceDB == nil {
 		return
 	}
-	if _, err := w.WorkspaceDB.DB.Exec(`DELETE FROM workspace_sessions WHERE session_id = ?`, sessionID); err != nil {
+	if err := w.WorkspaceDB.ForgetSession(sessionID); err != nil {
 		w.Logger.Warn("WORKSPACE", "delete_registry_failed", "id", sessionID, "error", err.Error())
 	}
 

@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -344,7 +345,8 @@ func (w *Workspace) SteerAgent(agentID string, input provider.UserInput) bool {
 		return false
 	}
 	request := coreprotocol.InputRequest{AgentID: agentID, Text: input.Text, ReferenceIDs: append([]string(nil), input.ReferenceIDs...),
-		ActivePaths: append([]string(nil), input.ActivePaths...), DisplayText: input.DisplayText, ContextParts: append([]string(nil), input.ContextParts...)}
+		AttachmentSpans: slices.Clone(input.AttachmentSpans),
+		ActivePaths:     append([]string(nil), input.ActivePaths...), DisplayText: input.DisplayText, ContextParts: append([]string(nil), input.ContextParts...)}
 	w.commands.push(func(ctx context.Context) {
 		var out coreprotocol.DecisionResult
 		if err := w.call(ctx, coreprotocol.SteerInput, &request, &out); err != nil {
@@ -534,7 +536,8 @@ func (w *Workspace) CommitAgentInputAdmission(ctx context.Context, intent *sessi
 		return session.InputAdmissionResult{Status: workspace.InputAdmissionRejected, ErrorKind: session.InputAdmissionPreLocalRejection, Err: errors.New("input admission intent is unavailable")}
 	}
 	request := coreprotocol.InputRequest{AgentID: intent.AgentID, Text: input.Text, ReferenceIDs: append([]string(nil), input.ReferenceIDs...),
-		ActivePaths: append([]string(nil), input.ActivePaths...), DraftRevision: intent.DraftRevision,
+		AttachmentSpans: slices.Clone(input.AttachmentSpans),
+		ActivePaths:     append([]string(nil), input.ActivePaths...), DraftRevision: intent.DraftRevision,
 		DisplayText: input.DisplayText, ContextParts: append([]string(nil), input.ContextParts...)}
 	var out coreprotocol.InputResult
 	if err := w.call(ctx, coreprotocol.SubmitInput, &request, &out); err != nil {

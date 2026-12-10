@@ -54,7 +54,8 @@ func TestPredictionSettingsVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_PREDICTION_SETTINGS") != "1" {
 		t.Skip("dedicated sequential terminal capture; preferences only")
 	}
-	width, height, err := term.GetSize(int(os.Stdin.Fd()))
+	// Windows reports screen-buffer geometry on the output handle, not stdin.
+	width, height, err := term.GetSize(int(os.Stdout.Fd()))
 	if err != nil {
 		t.Fatal("native prediction preferences acceptance requires a terminal")
 	}

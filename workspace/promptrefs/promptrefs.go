@@ -18,6 +18,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/types/attachment"
 )
 
 // Store retains session-owned references and serializes their mutations.
@@ -40,7 +41,7 @@ type SessionStore interface {
 	ReadReferenceContent(id string) (content string, readOnly bool, err error)
 	SaveReferenceContent(expected sessiondb.Reference, original, content string) error
 	CreateReference(req sessiondb.CreateRequest) (sessiondb.Reference, error)
-	RestorePrompt(entry prompthistory.Entry) (string, []string, error)
+	RestorePrompt(entry prompthistory.Entry) (string, []attachment.Target, error)
 	ImportReference(old sessiondb.Reference) (sessiondb.Reference, error)
 	// ImportReferenceFrom copies an attachment that source owns, for a prompt
 	// copied in one session and pasted in another.
@@ -79,6 +80,9 @@ func (s *Store) CreateReference(req sessiondb.CreateRequest) (sessiondb.Referenc
 	idx := s.counter[req.Kind]
 	label := req.Label
 	if label == "" {
+		label = namedReferenceLabel(req.Kind, req.Title)
+	}
+	if label == "" {
 		label = defaultReferenceLabel(req.Kind, idx)
 		// Ensure label is unique among active refs
 		for s.labelExists(label) {
@@ -89,7 +93,7 @@ func (s *Store) CreateReference(req sessiondb.CreateRequest) (sessiondb.Referenc
 	} else if s.labelExists(label) {
 		// Custom label collides with an existing active label; uniquify
 		// by appending an incrementing numeric suffix.
-		base := label[:len(label)-1] // strip trailing ]
+		base := strings.TrimSuffix(label, "]")
 		suffix := 2
 		for {
 			candidate := fmt.Sprintf("%s %d]", base, suffix)
@@ -174,7 +178,7 @@ func (s *Store) CreateReference(req sessiondb.CreateRequest) (sessiondb.Referenc
 // RestorePrompt imports history attachments into this session's namespace.
 // Call off the UI thread. Validate the entire draft before creating references;
 // a missing attachment must never degrade into an apparently valid text prompt.
-func (s *Store) RestorePrompt(entry prompthistory.Entry) (string, []string, error) {
+func (s *Store) RestorePrompt(entry prompthistory.Entry) (string, []attachment.Target, error) {
 	runes := []rune(entry.Text)
 	end := 0
 	for _, attachment := range entry.Attachments {
@@ -194,7 +198,7 @@ func (s *Store) RestorePrompt(entry prompthistory.Entry) (string, []string, erro
 		end = attachment.End
 	}
 	var text strings.Builder
-	var ids []string
+	var spans []attachment.Target
 	imported := make(map[string]sessiondb.Reference)
 	inProse := func(label string) bool {
 		start := 0
@@ -207,8 +211,9 @@ func (s *Store) RestorePrompt(entry prompthistory.Entry) (string, []string, erro
 		return strings.Contains(string(runes[start:]), label)
 	}
 	end = 0
-	for _, attachment := range entry.Attachments {
-		old := attachment.Reference
+	offset := 0
+	for _, captured := range entry.Attachments {
+		old := captured.Reference
 		ref, ok := imported[old.ID]
 		if !ok {
 			var err error
@@ -232,14 +237,18 @@ func (s *Store) RestorePrompt(entry prompthistory.Entry) (string, []string, erro
 				return "", nil, err
 			}
 			imported[old.ID] = ref
-			ids = append(ids, ref.ID)
 		}
-		text.WriteString(string(runes[end:attachment.Start]))
-		text.WriteString(ref.DisplayName())
-		end = attachment.End
+		text.WriteString(string(runes[end:captured.Start]))
+		offset += captured.Start - end
+		label := ref.DisplayName()
+		text.WriteString(label)
+		length := len([]rune(label))
+		spans = append(spans, attachment.Target{Start: offset, End: offset + length, ReferenceID: ref.ID, Label: label})
+		offset += length
+		end = captured.End
 	}
 	text.WriteString(string(runes[end:]))
-	return text.String(), ids, nil
+	return text.String(), spans, nil
 }
 
 // ImportReference keeps recalled and externally viewed media session-owned.
@@ -256,8 +265,40 @@ func (s *Store) ImportReference(old sessiondb.Reference) (sessiondb.Reference, e
 			return sessiondb.Reference{}, err
 		}
 	}
-	return s.CreateReference(sessiondb.CreateRequest{Kind: old.Kind, Label: old.Label, Title: old.Title, Mime: old.Mime,
+	label := old.Label
+	// Older named captures used a numbered default rather than their name.
+	// On import only, choose a useful token for that generated label. The
+	// historical prompt and its recorded spans keep their original bytes.
+	if name := namedReferenceLabel(old.Kind, old.Title); name != "" && numberedReferenceLabel(old.Kind, label) {
+		label = name
+	}
+	return s.CreateReference(sessiondb.CreateRequest{Kind: old.Kind, Label: label, Title: old.Title, Mime: old.Mime,
 		Content: old.Content, FilePath: path, SourcePath: old.SourcePath, SourceLine: old.SourceLine, SourceColumn: old.SourceColumn, Inline: old.Inline})
+}
+
+func namedReferenceLabel(kind sessiondb.Kind, title string) string {
+	switch kind {
+	case sessiondb.KindCodeSelection, sessiondb.KindSelectedFile, sessiondb.KindMCPTool, sessiondb.KindMCPContext:
+		return sessiondb.NamedReferenceLabel(title)
+	default:
+		return ""
+	}
+}
+
+func numberedReferenceLabel(kind sessiondb.Kind, label string) bool {
+	if !strings.HasSuffix(label, "]") {
+		return false
+	}
+	end := len(label) - 1
+	start := end
+	for start > 0 && label[start-1] >= '0' && label[start-1] <= '9' {
+		start--
+	}
+	if start == end {
+		return false
+	}
+	index, err := strconv.Atoi(label[start:end])
+	return err == nil && index > 0 && label == defaultReferenceLabel(kind, index)
 }
 
 // ImportReferenceFrom copies source's current revision of old into this

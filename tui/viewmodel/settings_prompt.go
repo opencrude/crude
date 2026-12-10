@@ -68,6 +68,12 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		FocusedIndex: 1,
 	}
 	switch msg.Kind {
+	case settingsui.PromptPendingSettings:
+		spec.Title, spec.Question = "Unsaved changes", "These changes are not saved."
+		spec.Detail = msg.Label
+		spec.DetailMaxLines = maxInt(1, m.height-10)
+		spec.FocusedIndex = 0
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Close", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveAccount:
 		spec.Title, spec.Question = "Remove account", "Remove this account?"
 		spec.Detail = removeAccountDetail(msg.Label, msg.AccountUses)
@@ -89,6 +95,9 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 	case settingsui.PromptDiscardSettings:
 		spec.Title, spec.Question = "Discard drafts", "Discard unsaved settings drafts?"
 		spec.Detail = "Unsaved preferences and editor drafts will be lost. Saved settings are unchanged."
+		if msg.Label != "" {
+			spec.Detail = msg.Label + "\n\nSaved settings are unchanged."
+		}
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Discard drafts", ActionID: ui.ConfirmActionDiscard}, {Label: "Keep settings open", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveCapability:
 		spec.Title, spec.Question = "Remove capability", "Remove this registration or selected binding?"
@@ -200,19 +209,23 @@ func (m *App) handleSettingsPromptKey(msg tea.KeyPressMsg) tea.Cmd {
 	if !ok {
 		return nil
 	}
+	buttons := 2
+	if m.settings.prompt.request.Kind == settingsui.PromptPendingSettings {
+		buttons = 1
+	}
 	switch msg.Code {
 	case tea.KeyEsc:
 		return m.activateSettingsPrompt(1)
 	case tea.KeyEnter:
 		return m.activateSettingsPrompt(ui.ConfirmButtonIndexFromID(cw.Host().Focused()))
 	case tea.KeyLeft, tea.KeyUp:
-		ui.MoveConfirmFocus(cw, -1, 2)
+		ui.MoveConfirmFocus(cw, -1, buttons)
 	case tea.KeyRight, tea.KeyDown, tea.KeyTab:
 		delta := 1
 		if msg.Code == tea.KeyTab && msg.Mod.Contains(tea.ModShift) {
 			delta = -1
 		}
-		ui.MoveConfirmFocus(cw, delta, 2)
+		ui.MoveConfirmFocus(cw, delta, buttons)
 	}
 	return nil
 }

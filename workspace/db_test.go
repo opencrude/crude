@@ -166,6 +166,81 @@ func TestSavedWorkspaceErrandIsNotAnOrdinarySession(t *testing.T) {
 	}
 }
 
+func TestWorkspaceSessionsOrderByUse(t *testing.T) {
+	ctx := t.Context()
+	db := openTestWorkspaceDB(t)
+	for id, created := range map[string]int64{"older": 10, "newer": 20} {
+		if err := db.RegisterSession(id, db.Dir, "Project", "model", "provider"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB.Exec(`UPDATE workspace_sessions SET created_at=? WHERE session_id=?`, created, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expectFirst := func(id string, at int64) {
+		t.Helper()
+		got, err := db.ListSessions()
+		if err != nil || len(got) != 2 || got[0].ID != id || got[0].LastUsedAt != at {
+			t.Fatalf("want %s at %d first, got %+v: %v", id, at, got, err)
+		}
+	}
+	expectFirst("newer", 20)
+	store, err := db.AttachCollaboration("workspace", filepath.Join(db.Dir, "locks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	agent, err := store.RegisterAgent(ctx, collaboration.AgentRegistration{
+		ID: "agent", Name: "Older agent", SessionID: "older", OwnerInstance: "core",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.StartRun(ctx, collaboration.StartRunRequest{
+		AgentID: agent.ID, RuntimeEpoch: agent.RuntimeEpoch, Origin: collaboration.OriginRuntime,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectFirst("newer", 20) // a background turn is not a use
+	event, err := store.Publish(ctx, collaboration.PublishRequest{
+		SenderID: "human", IdempotencyKey: "steer-older", RecipientIDs: []string{agent.ID},
+		Origin: collaboration.OriginHuman, Kind: collaboration.EventHumanSteering, RunID: run.ID, Body: "Change direction",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.ReservePending(ctx, collaboration.ReserveRequest{
+		RecipientID: agent.ID, RuntimeEpoch: agent.RuntimeEpoch,
+	})
+	if err != nil || len(pending) != 1 || pending[0].Event.ID != event.Event.ID {
+		t.Fatalf("reserve steering: %+v %v", pending, err)
+	}
+	delivery, err := store.Admit(ctx, collaboration.AdmitRequest{
+		DeliveryID: pending[0].Delivery.ID, RecipientID: agent.ID, RuntimeEpoch: agent.RuntimeEpoch,
+		ExpectedVersion: pending[0].Delivery.Version, ContextCommitID: "steer-commit",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectFirst("older", delivery.CreatedAt.UnixNano())
+	if err := db.CloseSession("older"); err != nil {
+		t.Fatal(err)
+	}
+	expectFirst("older", delivery.CreatedAt.UnixNano()) // shutdown is not a use
+	opened := delivery.CreatedAt.Add(time.Second)
+	if err := db.recordSessionOpen(ctx, "newer", opened); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.recordSessionOpen(ctx, "newer", time.Unix(0, 15)); err != nil {
+		t.Fatal(err)
+	}
+	expectFirst("newer", opened.UnixNano())
+	if err := db.ForgetSession("newer"); err != nil || db.Setting(sessionOpenedPrefix+"newer") != "" {
+		t.Fatalf("forget left the session's open record: %v", err)
+	}
+}
+
 func TestUpdateSessionCostUnknownSessionNoOp(t *testing.T) {
 	wdb := openTestWorkspaceDB(t)
 	// Updating a session that was never registered should not error;
