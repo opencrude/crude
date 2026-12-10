@@ -22,16 +22,21 @@ Remove this section when the plan below is no longer active.
 each feature owns its state in a `<feature>_feature.go` struct (see the
 [code map](docs/architecture/code-map.md)). Do not add a field to `App` that
 belongs to one feature. The next work is tracked in
-[phone-size presentation](docs/plans/phone-presentation.md).
+[phone-size presentation](docs/plans/phone-presentation.md) and its
+[paired HTTPS transport](docs/plans/core-protocol-v2.md#remote-transport-replacement).
 
 The path to a stable v1 is tracked in [stable v1](docs/plans/stable-v1.md).
 Its six gates are release requirements: weak-machine smoothness, the trampoline
-sandbox, history import, native ACP, bidirectional text and plugins. Do not
-drop, rename or reorder a gate; change the plan first and say why.
+sandbox, history import, native ACP, bidirectional text and plugins. Native
+Jupyter notebooks and paired remote shells are additional release
+requirements. Do not drop, rename or reorder a gate; change the plan first
+and say why.
 
 Editor interaction gaps and the complete target experience are tracked in
 [Complete editor experience](docs/plans/editor-parity.md). Use its ownership,
 UX and acceptance contracts; it describes remaining work, not shipped features.
+[Editor automation](docs/issues/2026-12-10-editor-automation.md) owns the
+complete local-template, Emmet and automatic closing work.
 
 General editor file work is tracked in
 [Editor file workflows](docs/plans/editor-file-workflows.md).

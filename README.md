@@ -98,7 +98,7 @@ See the [bidi reference](docs/reference/bidi.md).
 
 ## The road to v1
 
-Crude is beta and ships often. Version 1 needs six gates, each proven on real hardware. The [stable v1 plan](docs/plans/stable-v1.md) has the criteria and the order of work.
+Crude is beta and ships often. Version 1 needs the six gates below and two additional workflows, proven on real hardware. The [stable v1 plan](docs/plans/stable-v1.md) has the criteria and the order of work.
 
 | Gate | What v1 requires | Status |
 |---|---|---|
@@ -107,7 +107,12 @@ Crude is beta and ships often. Version 1 needs six gates, each proven on real ha
 | **3. History import** | Browse, search and import sessions from other coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode and more) in a browser like [agent-dump](https://github.com/xingkaixin/agent-dump). | Open |
 | **4. Native ACP** | Run vendor agents over the [Agent Client Protocol](https://agentclientprotocol.com/) with your own login and subscription, within the vendor's terms. Crude does not copy, store or proxy your credentials. | Open |
 | **5. Bidirectional text** | Right-to-left languages in every pane. | Shipped |
-| **6. Plugins** | Lua or WebAssembly plugins that use Crude's own TUI components, a plugin registry in the product, and three plugins: an HTTP client, a database browser and a notebook. | Open |
+| **6. Plugins** | WebAssembly plugins hosted by wazero, using Crude's own TUI components. The registry ships with an HTTP client, a database browser and a research notebook. | Open |
+
+| Additional v1 requirement | What it means | Status |
+|---|---|---|
+| **Native Jupyter notebooks** | Open, edit, run and save `.ipynb` notebooks in Crude. Use kernels on the core and see the same cells and outputs on desktop and phone. | Open |
+| **Mobile Wasm TUI and paired desktop** | Expose one HTTPS URL for your core using Tailscale, a tunnel or your own proxy. Scan a QR code to load and pair the Crude TUI and Ghostty Wasm in your browser. Pair a native desktop at the same URL. This replaces raw SSH and QUIC remote attachment; native local sockets and pipes stay. | Open |
 
 ## Build from source
 
