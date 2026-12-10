@@ -182,3 +182,21 @@ func TestUnitFieldKeepsItsUnitInsideNarrowBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestNarrowUnitFieldKeepsTheNumberVisibleAtTheEndCaret(t *testing.T) {
+	form, _, _ := paintedForm(t,
+		NumberFieldState("tab-size", "Tab size", 8, "columns", ""),
+		NumberFieldState("wrap", "Preferred wrapping column", 80, "columns", ""),
+	)
+	form.Layout(LayoutContext{}, Rect{W: 26, H: 4})
+	if !form.FocusField("tab-size") {
+		t.Fatal("could not focus the number")
+	}
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnd}))
+	form.Layout(LayoutContext{}, Rect{W: 26, H: 4})
+	buf := surface.NewCellBuffer(26, 4)
+	form.Paint(buf, 0, 0, PaintContext{Focused: true})
+	if got := formBufferPlain(buf); formColOf(buf, 0, "8") < 0 {
+		t.Fatalf("narrow unit hid its number despite space to show it:\n%s", got)
+	}
+}

@@ -262,10 +262,10 @@ func (m *sessionCleanupVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(press, release)
 			}
 		case tea.KeyF8:
-			if win := m.overlayHost.Window(ui.OverlayWorkspaceSettings); win != nil {
-				if frame, ok := win.Content.(*ui.WindowFrameWidget); ok {
-					if r, mounted := frame.Host().ScreenRect(settingsui.WorkspaceSettingsFormID); mounted {
-						x, y := win.Position()
+			if win := m.activeSettingsPage(); win != nil {
+				if frame := settingsHostForTest(m.App, win); frame != nil {
+					if r, mounted := frame.ScreenRect(win.ControlID(settingsui.WorkspaceSettingsFormID)); mounted {
+						x, y := 0, 0
 						for range 24 {
 							if _, _, visible := presentedTextAt(m.App, "Keep Board log"); visible {
 								break

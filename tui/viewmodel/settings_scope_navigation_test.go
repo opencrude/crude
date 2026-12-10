@@ -11,69 +11,22 @@ import (
 	"crude/types/setting"
 )
 
-func TestSettingsScopeKeepsTheOpenPageAndViewport(t *testing.T) {
-	app, window, body := newSettingsPromptApp(t)
-	window.SetPosition(11, 6)
-	width, height := window.Size()
-	frame := window.Content.(*ui.WindowFrameWidget)
-	host := frame.Host()
-	body.Model().SetSearchQuery("Code Intelligence")
-	body.SetModel(body.Model())
-	host.MarkLayout()
-	host.Layout()
-	var form *ui.Form
-	for _, child := range body.Children() {
-		if candidate, ok := child.(*ui.Form); ok && candidate.ID() == settingsui.WorkspaceSettingsFormID {
-			form = candidate
-			break
-		}
+func TestSettingsScopeRetainsTheOtherDraft(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	body, _ := app.openSettingsPage(setting.ScopeApplication, "code-intelligence", "")
+	model, id := body.Model(), app.Win.ActiveTab().ID
+	model.SetValueForTest(model.SelectedCategory(), "max-servers", "31")
+	settingsHostForTest(app, body).Focus(body.ControlID(settingsui.WorkspaceSettingsScopeID))
+	rowJourneyKey(t, app, tea.KeyRight)
+	workspace := app.activeSettingsPage()
+	if workspace == nil || workspace == body || workspace.Model().Scope() != setting.ScopeWorkspace ||
+		workspace.Model().Page() != model.Page() || app.Win.ActiveTab().ID != id || app.settings.prompt != nil {
+		t.Fatal("scope switch did not use the working tab without a discard prompt")
 	}
-	if form == nil || form.Scroll().MaxOffset() < 4 {
-		t.Fatal("fixture did not open a scrollable settings page")
-	}
-	form.Scroll().ScrollTo(4)
-	host.Focus(settingsui.WorkspaceSettingsScopeID)
-	var stale settingsui.ScopeMsg
-	for _, step := range []struct {
-		key   rune
-		scope setting.Scope
-		title string
-	}{
-		{tea.KeyRight, setting.ScopeWorkspace, "Workspace Settings"},
-		{tea.KeyLeft, setting.ScopeApplication, "Application Settings"},
-	} {
-		prior := body.Model()
-		_, cmd := app.Update(tea.KeyPressMsg{Code: step.key})
-		runAppCommand(t, app, cmd, func(msg tea.Msg) {
-			if request, ok := msg.(settingsui.ScopeMsg); ok && request.Scope == setting.ScopeWorkspace {
-				stale = request
-			}
-		})
-		if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != window {
-			t.Fatal("changing scope replaced the Settings window")
-		}
-		if body.Model() == prior || body.Model().Scope() != step.scope || frame.Frame().Title() != step.title {
-			t.Fatalf("scope = %q, title = %q; want %q", body.Model().Scope(), frame.Frame().Title(), step.title)
-		}
-		if category := body.Model().Categories()[body.Model().SelectedCategory()].Name; category != "Code Intelligence" {
-			t.Fatalf("scope switch jumped to %q", category)
-		}
-		if x, y := window.Position(); x != 11 || y != 6 {
-			t.Fatalf("scope switch moved the window to (%d,%d)", x, y)
-		}
-		if w, h := window.Size(); w != width || h != height {
-			t.Fatalf("scope switch resized the window to %d×%d", w, h)
-		}
-		if host.Focused() != settingsui.WorkspaceSettingsScopeID || form.Scroll().Offset() != 4 {
-			t.Fatalf("scope switch lost scope focus or form scroll: focus=%q scroll=%d", host.Focused(), form.Scroll().Offset())
-		}
-	}
-	if stale.Scope == "" {
-		t.Fatal("fixture did not observe the original scope request")
-	}
-	_, _ = app.Update(stale)
-	if body.Model().Scope() != setting.ScopeApplication {
-		t.Fatal("scope request from the replaced draft changed the current scope")
+	settingsHostForTest(app, workspace).Focus(workspace.ControlID(settingsui.WorkspaceSettingsScopeID))
+	rowJourneyKey(t, app, tea.KeyLeft)
+	if app.activeSettingsPage() != body || body.Model() != model || model.ValueForTest(model.SelectedCategory(), "max-servers") != "31" {
+		t.Fatal("returning to Application did not restore the exact dirty draft")
 	}
 }
 
@@ -85,6 +38,7 @@ func TestSettingsScopeNativeCapture(t *testing.T) {
 	}
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
+	wsOf(app).RootPath = t.TempDir()
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	fixture := &settingsScopeVisual{App: app}
@@ -110,25 +64,27 @@ func (m *settingsScopeVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.openApplicationSettings()
-			window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-			body := m.settingsSurface(window)
-			body.Model().SetSearchQuery("Code Intelligence")
-			body.SetModel(body.Model())
-			frame := window.Content.(*ui.WindowFrameWidget)
-			frame.Host().Focus(settingsui.WorkspaceSettingsScopeID)
-			frame.Host().MarkLayout()
-			window.MarkContentDirty()
+			m.openSettingsPage(setting.ScopeApplication, "code-intelligence", "")
+			m.FocusStack.Clear()
 		case tea.KeyF9:
 			return m, tea.Quit
 		}
 	}
 	_, cmd := m.App.Update(msg)
 	if _, ok := msg.(settingsui.ScopeMsg); ok {
-		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
-		if body != nil && body.Model().Categories()[body.Model().SelectedCategory()].Name == "Code Intelligence" {
+		if body := m.activeSettingsPage(); body != nil && body.Model().Page() == "code-intelligence" {
 			m.scopes = append(m.scopes, body.Model().Scope())
 		}
 	}
 	return m, cmd
+}
+
+func TestSettingsDeckHasAReachableScopeAtNarrowSize(t *testing.T) {
+	app, _, body := newSettingsPromptApp(t)
+	app.width, app.height = 80, 24
+	app.dockSettingsTab(app.Win.ActiveTab().ID)
+	host := settingsHostForTest(app, body)
+	if rect, ok := host.ScreenRect(body.ControlID(settingsui.WorkspaceSettingsScopeID)); !ok || rect.Empty() || !(ui.Rect{W: 80, H: 24}).Contains(rect.X, rect.Y) {
+		t.Fatalf("scope not visible in the bottom panel: %+v", rect)
+	}
 }

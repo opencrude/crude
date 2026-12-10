@@ -43,9 +43,11 @@ const (
 	terminalLabelWidth  = 16
 )
 
+// Actions from the shared bottom-panel header.
 const (
-	ActionNew  = "terminal.new"
-	ActionHide = "workspace.panel.hide"
+	ActionNew        = "terminal.new"
+	ActionHide       = "workspace.panel.hide"
+	ActionClosePanel = "workspace.panel.close"
 	// ActionOpenAsTab and ActionOpenAsWindow move the active surface out of
 	// the dock (payload: panel ID).
 	ActionOpenAsTab    = "workspace.panel.tab"
@@ -467,6 +469,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.header.Layout(ctx, ui.Rect{})
 	if child := s.activeContent(); child != nil {
 		glyphs := []headerAction{{id: ActionOpenAsTab, glyph: iconTab}, {id: ActionOpenAsWindow, glyph: iconFloat}, {id: ActionHide, glyph: iconHide}}
+		if _, ok := child.(interface{ RequestClose() ui.EventResult }); ok {
+			glyphs = append(glyphs, headerAction{id: ActionClosePanel, glyph: "×"})
+		}
 		s.layoutHeader(ctx, r.W, bodyY, glyphs)
 		if panel, ok := child.(interface{ SetDockHeaderInset(int) }); ok {
 			panel.SetDockHeaderInset(s.header.Bounds().W)
@@ -496,7 +501,7 @@ func (s *Screen) layoutHeader(ctx ui.LayoutContext, width, top int, glyphs []hea
 				"terminal.picker": "Choose terminal",
 				ActionOpenAsTab:   "Open as tab", ActionOpenAsWindow: "Open as window",
 				shellterm.ActionPromote: "Open as window", shellterm.ActionClose: "Kill terminal",
-				ActionHide: "Hide panel",
+				ActionHide: "Hide panel", ActionClosePanel: "Close panel",
 			}
 			button = ui.NewIconButton(ui.NewID(HeaderID, id), glyphs[index].glyph, names[id], id, s.tokens)
 			s.header.buttons[id] = button
@@ -529,6 +534,10 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 
 func (s *Screen) runHeaderAction(id string) ui.EventResult {
 	switch id {
+	case ActionClosePanel:
+		if owner, ok := s.activeContent().(interface{ RequestClose() ui.EventResult }); ok {
+			return owner.RequestClose()
+		}
 	case ActionHide, "terminal.picker":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: id}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case ActionOpenAsTab, ActionOpenAsWindow:

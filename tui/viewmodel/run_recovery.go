@@ -3,7 +3,7 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/ui"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/types/setting"
 	"crude/types/usertext"
 )
@@ -75,21 +75,5 @@ func (m *App) applyRecoveryCancelResult(result recoveryCancelResultMsg) {
 }
 
 func (m *App) openNetworkSettings() {
-	m.openSettings(setting.ScopeApplication)
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := m.settingsSurface(window)
-	if body == nil {
-		return
-	}
-	for _, item := range body.Model().CategoryItems() {
-		if item.Label == "Connection" {
-			body.Model().SelectCategory(item.Payload.(int))
-			body.SetModel(body.Model())
-			if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-				frame.Host().MarkLayout()
-			}
-			window.MarkContentDirty()
-			return
-		}
-	}
+	m.openSettingsPage(setting.ScopeApplication, settingsui.PageConnection, "")
 }

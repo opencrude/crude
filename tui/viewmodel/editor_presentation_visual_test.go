@@ -5,7 +5,6 @@ import (
 	"context"
 	"crude/core/shellport"
 	"crude/tui/cell"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/workspace"
@@ -44,8 +43,8 @@ func TestEditorWrapPageResetRetainsOffPageInvalidDraft(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	app := shell.app
 	app.openWorkspaceSettings()
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(window)
+	window := app.activeSettingsPage()
+	body := window
 	goToPage := func(name string) {
 		t.Helper()
 		for i, category := range body.Model().Categories() {
@@ -61,7 +60,7 @@ func TestEditorWrapPageResetRetainsOffPageInvalidDraft(t *testing.T) {
 	wrapField := func() *ui.Form {
 		t.Helper()
 		for _, child := range body.Children() {
-			if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID && form.Field("word-wrap-column") != nil {
+			if form, ok := child.(*ui.Form); ok && form.Field("word-wrap-column") != nil {
 				return form
 			}
 		}
@@ -209,9 +208,7 @@ func runEditorPresentationVisual(t *testing.T, headless bool, width, height int)
 			if !observe(tea.KeyF4) {
 				return
 			}
-			send(tea.KeyF5, "")
-			send(tea.KeyRight, "")
-			send(tea.KeyEnter, "")
+			program.Send(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
 			if observe(tea.KeyF4) {
 				send(tea.KeyF9, "")
 			}
@@ -258,7 +255,7 @@ func (m *presentationVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if v.Code == tea.KeyF5 {
-			if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil {
+			if body := m.activeSettingsPage(); body != nil {
 				body.FocusActions()
 			}
 			return m, nil
@@ -307,7 +304,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			m.originalRevision = ed.Revision()
 			m.originalInk = v.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+1, r.Y).FG
 			v.openWorkspaceSettings()
-			body := v.settingsSurface(v.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := v.activeSettingsPage()
 			for index, category := range body.Model().Categories() {
 				if category.Name == "Editor" {
 					body.Model().SelectCategory(index)
@@ -316,7 +313,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			}
 			body.FocusForm()
 			for _, child := range body.Children() {
-				if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID {
+				if form, ok := child.(*ui.Form); ok {
 					if !form.FocusField("tab-size") {
 						return fmt.Errorf("tab-size control missing")
 					}
@@ -328,7 +325,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			if !strings.Contains(frame, "columns") {
 				return fmt.Errorf("tab unit is clipped")
 			}
-			body := v.settingsSurface(v.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := v.activeSettingsPage()
 			if body == nil {
 				return fmt.Errorf("preferences closed before Save")
 			}
@@ -341,7 +338,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			}
 		}
 		if phase == 2 {
-			body := v.settingsSurface(v.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := v.activeSettingsPage()
 			if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || v.editor.settings.WordWrapColumn != 40 || v.editor.settings.LineNumbers || v.editor.settings.SyntaxTheme != "dracula" || v.editor.settings.RenderWhitespace != "all" {
 				return fmt.Errorf("preference Save has not settled")
 			}
@@ -350,7 +347,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			if ed.TabWidth() != 8 || ed.SelectedText() != "call" || ed.CursorCol() != 12 {
 				return fmt.Errorf("tab width moved source selection: %d %q %d", ed.TabWidth(), ed.SelectedText(), ed.CursorCol())
 			}
-			if v.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || v.focusTarget() != FocusEditor || ed.Revision() != m.originalRevision || ed.GutterWidth() >= m.originalWidth {
+			if v.activeSettingsPage() != nil || v.focusTarget() != FocusEditor || ed.Revision() != m.originalRevision || ed.GutterWidth() >= m.originalWidth {
 				return fmt.Errorf("saved settings/focus not applied")
 			}
 			r := v.editor.rect

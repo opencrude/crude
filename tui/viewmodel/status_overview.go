@@ -19,6 +19,7 @@ import (
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/panelchrome"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/statusoverview"
@@ -617,6 +618,14 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 			}
 		}
 	}
+	if m.focusedPopup() == nil && (m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil && m.termDockOwnsKeys()) {
+		if m.focusTarget() == FocusTree && m.activity.view == activitySettings {
+			return []ui.HintSegment{ui.ChordSeg("Enter", "open setting")}
+		}
+		if m.focusTarget() == FocusInput || m.termDockOwnsKeys() {
+			return []ui.HintSegment{ui.ChordSeg("Tab", "next"), ui.ChordSeg("Ctrl+W", "close")}
+		}
+	}
 	if m.sessions.settings.UI.ContextHelp == "expanded" {
 		_, hints := m.contextualHelpSegments()
 		return hints
@@ -1118,19 +1127,7 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 	case action == "language:trust":
 		return m.openWorkspaceTrustPrompt()
 	case action == "language:settings":
-		if !m.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
-			m.openWorkspaceSettings()
-		}
-		if win := m.overlayHost.Window(ui.OverlayWorkspaceSettings); win != nil {
-			if body := m.settingsSurface(win); body != nil {
-				result := body.ShowLanguageTools()
-				if frame, ok := win.Content.(*ui.WindowFrameWidget); ok {
-					frame.Host().MarkLayout()
-				}
-				win.MarkContentDirty()
-				return result.Cmd
-			}
-		}
+		m.openSettingsPage(setting.ScopeWorkspace, settingsui.PageLanguageTools, "")
 		return nil
 	case action == "git:open":
 		return m.toggleGitPanel()

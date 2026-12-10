@@ -97,6 +97,9 @@ func (m *App) coreRestartAvailability() control.Availability {
 // saves/history, rather than assuming Modified is the complete I/O barrier.
 // The reason is shown to the user after "Crude cannot restart yet:".
 func (m *App) coreRestartBlocked() string {
+	if reason := m.settingsRestartBlock(); reason != "" {
+		return reason
+	}
 	if m.sessionDecisionPending() {
 		return "a question or decision is waiting for your answer"
 	}

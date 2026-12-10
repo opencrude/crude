@@ -37,7 +37,7 @@ shells, not second cores.
   to Chat. Where two views no longer fit, offer an explicit switch between
   them. Going wide restores the retained split and dock arrangement. Resize
   and Back must not close tabs, discard drafts or restart a run or terminal.
-- Follow the [Settings rail and tab cutover](../issues/2026-12-10-settings-rail-and-tabs.md):
+- Use the [shared Settings sidebar and page placement](../reference/main-view-panes.md#settings-pages):
   the hamburger opens the shared category search, then the selected Settings
   tab fills the screen. Stack labels, controls and help where needed. Keep
   scope, validation, Save and Back reachable. Moving between the list and page

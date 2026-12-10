@@ -41,6 +41,19 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 // These known screen subtrees own their backgrounds; arbitrary focused controls
 // retain the conservative containing-region invalidation contract.
 func (m *App) invalidateClockContent() {
+	if m.settingsAnimating() {
+		for _, body := range m.settings.pages {
+			if !body.NeedsAnimation() {
+				continue
+			}
+			m.rootHost.MarkComponentPaint(body.ID())
+			if tab := m.settingsTabOf(body); tab != nil && m.panes.layout != nil {
+				if window := m.panes.layout.windows[tab.Group]; window != nil {
+					window.fw.MarkContentDirty()
+				}
+			}
+		}
+	}
 	focused := m.rootHost.Focused()
 	if m.anyAgentAnimating() || m.panes.layout.tabsAnimating() || m.subPaneProjections.AnyMaterializing() || m.find.chatFindPending() {
 		// Active tab icons, loading and reveal progress can live outside chat.

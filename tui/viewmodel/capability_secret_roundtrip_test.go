@@ -47,7 +47,7 @@ func TestConnectedMCPReferenceSurvivesSettingsRefreshAndRename(t *testing.T) {
 	t.Cleanup(func() { _ = runtime.Close() })
 	app := newRemoteJourneyShell(t, runtime, t.TempDir()).app
 	app.openApplicationSettings()
-	initial := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings)).Model().AppSettings()
+	initial := app.activeSettingsPage().Model().AppSettings()
 	if initial.Capabilities.Connections[id].CredentialRef != remote.StoredSecret {
 		t.Error("opening Settings discarded the stored reference before the first capability refresh")
 	}
@@ -60,13 +60,13 @@ func TestConnectedMCPReferenceSurvivesSettingsRefreshAndRename(t *testing.T) {
 		if err != nil || (poll.Settings.Connections[id].CredentialRef == remote.StoredSecret) != wantStored {
 			t.Fatal("passive observation lost the current credential state")
 		}
-		window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-		body := app.settingsSurface(window)
+		window := app.activeSettingsPage()
+		body := window
 		body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability.edit"})
-		host := window.Content.(*ui.WindowFrameWidget).Host()
+		host := settingsHostForTest(app, window)
 		host.MarkLayout()
 		host.Layout()
-		form := host.Component("settings/capabilities/form").(*ui.Form)
+		form := host.Component(body.ControlID("settings/capabilities/form")).(*ui.Form)
 		field := form.Field("oauth-secret-ref")
 		if field == nil || field.FieldState().Type != ui.FieldPassword || field.FieldState().Value.String() != "" {
 			t.Fatal("client reference is not a write-only field")
@@ -84,7 +84,7 @@ func TestConnectedMCPReferenceSurvivesSettingsRefreshAndRename(t *testing.T) {
 	}
 	save := func(wantReference string) {
 		t.Helper()
-		body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+		body := app.activeSettingsPage()
 		result := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability.save"})
 		if result.Cmd == nil {
 			t.Fatal("MCP editor did not submit Save")

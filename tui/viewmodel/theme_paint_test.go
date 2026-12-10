@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/shellport"
 	"crude/tui/cell"
 	"crude/tui/filetree"
 	"crude/tui/rendering"
@@ -13,35 +14,25 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/setting"
 )
 
-// TestSettingsPaste_MarksFloatingWindowDirty ensures a paste into a focused
-// floating window (workspace settings API key) marks the window content dirty
-// so the inserted text is actually painted. Without this, the value sat in the
-// model until mouse motion or an arrow key forced a repaint: "I paste and see
-// nothing until I move the cursor".
-func TestSettingsPaste_MarksFloatingWindowDirty(t *testing.T) {
-	app := newPaintableThemeApp(t)
-	app.openWorkspaceSettings()
-	app.FocusStack.Push(FocusFloatingWindow)
-
-	fw := app.windowManager.Focused()
-	if fw == nil {
-		t.Fatal("no focused floating window after opening workspace settings")
-	}
-	// Render once so the window starts clean; the paste must re-dirty it.
-	app.windowManager.Render(app.compositor.Root(), app.renderCtx)
-	if fw.IsContentDirty() {
-		t.Fatal("harness: window should start clean after Render")
-	}
-	_, cmd := app.dispatchPasteMsg(tea.PasteMsg{Content: "sk-test-paste-key"})
-	if cmd != nil {
-		// The paste handler may return a cmd; consume it so it cannot
-		// deadlock a later Program.Send in the harness.
-		_ = cmd()
-	}
-	if !fw.IsContentDirty() {
-		t.Fatal("paste into workspace settings did not mark the floating window content dirty")
+func TestSettingsPasteReachesTheFocusedPage(t *testing.T) {
+	for _, floating := range []bool{false, true} {
+		app := newPaintableThemeApp(t)
+		page, _ := app.openSettingsPage(setting.ScopeApplication, "editor", "")
+		if floating {
+			floatSettingsForTest(app)
+		}
+		app.View()
+		page.FocusField("tab-size")
+		_, cmd := app.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+		runAppCommand(t, app, cmd)
+		_, cmd = app.Update(tea.PasteMsg{Content: "7"})
+		runAppCommand(t, app, cmd)
+		if page.Model().AppSettings().Editor.TabSize != 7 || !page.Unsaved() || app.composer.input.Value() != "" {
+			t.Fatalf("paste with floating=%t did not edit only the focused Settings page", floating)
+		}
 	}
 }
 
@@ -88,85 +79,27 @@ func TestApplyThemePreset_PaintedCellsLeaveOldPalette(t *testing.T) {
 	}
 }
 
-func TestSettingsCancel_RevertsLiveThemePreview(t *testing.T) {
+func TestSettingsCloseRevertsOnlyItsOwnLiveThemePreview(t *testing.T) {
 	app := newPaintableThemeApp(t)
 	app.ApplyThemePreset("dark")
-	saved := app.ws.LoadAppSettings()
-	saved.Theme.Preset = "dark"
-	_ = wsOf(app).SaveAppSettings(saved)
-
-	app.openWorkspaceSettings()
-	app.ApplyThemePreset("light") // simulate ThemePreviewMsg live cycle
+	appearance, _ := app.openSettingsPage(setting.ScopeApplication, "appearance", "")
+	floatSettingsForTest(app)
+	_, _ = app.Update(settingsui.ThemePreviewMsg{Target: appearance.Model(), Preset: "light"})
 	if theme.PresetName(app.Theme) != "light" {
-		t.Fatalf("preview theme=%q", theme.PresetName(app.Theme))
+		t.Fatal("Appearance could not preview its theme")
 	}
-
-	_, _ = app.Update(settingsui.CancelMsg{})
+	editor, _ := app.openSettingsPage(setting.ScopeApplication, "editor", "")
+	_, _ = app.Update(shellport.SettingsChangedMsg{})
+	if theme.PresetName(app.Theme) != "light" {
+		t.Fatal("another settings publication reverted the preview")
+	}
+	runAppCommand(t, app, editor.RequestClose().Cmd)
+	if theme.PresetName(app.Theme) != "light" {
+		t.Fatal("closing a different Settings page reverted the preview")
+	}
+	runAppCommand(t, app, appearance.RequestClose().Cmd)
 	if theme.PresetName(app.Theme) != "dark" {
-		t.Fatalf("after Cancel theme=%q want dark (saved preset)", theme.PresetName(app.Theme))
-	}
-	if app.windowManager.Window(string(ui.OverlayWorkspaceSettings)) != nil {
-		t.Fatal("settings overlay should close on Cancel")
-	}
-}
-
-// TestSettingsEsc_ForwardsThroughFloatingWindow ensures Esc reaches the
-// settings surface (CancelMsg) instead of the default closePopupWindowByID
-// path that previously dropped the live theme preview without reverting.
-func TestSettingsEsc_ForwardsThroughFloatingWindow(t *testing.T) {
-	app := newPaintableThemeApp(t)
-	saved := app.ws.LoadAppSettings()
-	saved.Theme.Preset = "dark"
-	_ = wsOf(app).SaveAppSettings(saved)
-	app.ApplyThemePreset("dark")
-	app.openWorkspaceSettings()
-	app.ApplyThemePreset("midnight")
-
-	// Focus floating window path: Esc must not leave midnight without revert.
-	app.FocusStack.Push(FocusFloatingWindow)
-	_, cmd := app.dispatchFloatingWindowKey(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if cmd != nil {
-		msg := cmd()
-		if cancel, ok := msg.(settingsui.CancelMsg); ok {
-			_, _ = app.Update(cancel)
-		} else if batch, ok := msg.(tea.BatchMsg); ok {
-			for _, c := range batch {
-				if c == nil {
-					continue
-				}
-				if cancel, ok := c().(settingsui.CancelMsg); ok {
-					_, _ = app.Update(cancel)
-				}
-			}
-		} else {
-			// Host may return CancelMsg wrapped; try Update directly.
-			_, _ = app.Update(msg)
-		}
-	}
-	// Esc from search/form may first clear/back; keep Esc until closed.
-	for i := 0; i < 4 && app.windowManager.Window(string(ui.OverlayWorkspaceSettings)) != nil; i++ {
-		_, cmd = app.dispatchFloatingWindowKey(tea.KeyPressMsg{Code: tea.KeyEsc})
-		if cmd != nil {
-			msg := cmd()
-			switch m := msg.(type) {
-			case settingsui.CancelMsg:
-				_, _ = app.Update(m)
-			case tea.BatchMsg:
-				for _, c := range m {
-					if c == nil {
-						continue
-					}
-					if cancel, ok := c().(settingsui.CancelMsg); ok {
-						_, _ = app.Update(cancel)
-					}
-				}
-			default:
-				_, _ = app.Update(msg)
-			}
-		}
-	}
-	if theme.PresetName(app.Theme) != "dark" {
-		t.Fatalf("after Esc close theme=%q want dark", theme.PresetName(app.Theme))
+		t.Fatal("closing the owner did not revert its preview")
 	}
 }
 

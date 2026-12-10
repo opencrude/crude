@@ -384,6 +384,11 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		g.empty.SetTokens(m.rootHost.Tokens())
 		g.empty.compact = p.compact
 		g.add(g.empty, body)
+	case tab.Resource.Kind == window.ResourceSettings:
+		if page := m.settings.tabs[tab.ID]; page != nil {
+			page.SetTokens(m.rootHost.Tokens())
+			g.add(page, body)
+		}
 	case tab.Resource.Kind == window.ResourcePanel:
 		if content := m.terminals.dock.Panel(tab.Resource.ID); content != nil && m.panes.placementOf(tab.Resource.ID) == placeTab {
 			g.add(content, body)

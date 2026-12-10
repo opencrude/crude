@@ -66,9 +66,8 @@ func TestScopeStripKeepsFocusContract(t *testing.T) {
 		msg  tea.KeyPressMsg
 		want ui.ComponentID
 	}{
-		{"tab_goes_to_search", tea.KeyPressMsg{Code: tea.KeyTab}, WorkspaceSettingsSearchID},
+		{"tab_goes_to_form", tea.KeyPressMsg{Code: tea.KeyTab}, WorkspaceSettingsFormID},
 		{"shift_tab_goes_to_actions", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, WorkspaceSettingsActionID},
-		{"up_goes_to_categories", tea.KeyPressMsg{Code: tea.KeyUp}, WorkspaceSettingsListID},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -87,52 +86,6 @@ func TestScopeStripKeepsFocusContract(t *testing.T) {
 
 // The scope switch and command buttons occupy one row. Their separator is one
 // continuous rule on the row above, not a tab-bar baseline between controls.
-func TestSettingsFooterHasNoBlankRowBetweenScopeAndActions(t *testing.T) {
-	th := theme.DefaultDark()
-	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
-		model := NewScoped(th, setting.App{}, nil, scope, setting.App{}, setting.WorkspaceOverrides{})
-		surfaceRoot := NewSurface(th, model)
-		frame := ui.NewWindowFrameWidget(th, "settings-frame", ui.FrameWindow, "Settings", surfaceRoot, nil, true, 104, 28)
-		surfaceRoot.SetFocusHandler(frame.Focus)
-		host := frame.Host()
-		host.Resize(104, 28)
-		host.Layout()
-		buf := surface.NewCellBuffer(104, 28)
-		host.Paint(buf)
-
-		strip := surfaceRoot.scope.Bounds()
-		if strip.H != 1 || strip.Y != surfaceRoot.actions.Bounds().Y {
-			t.Fatalf("scope=%s toggle=%+v actions=%+v not on same footer row", scope, strip, surfaceRoot.actions.Bounds())
-		}
-		labelsRow := bufferRow(buf, "[ Close ]")
-		if labelsRow < 1 {
-			t.Fatal("no Settings footer")
-		}
-		labels := settingsRow(buf, labelsRow, 104)
-		if !strings.Contains(labels, "Workspace") {
-			t.Fatalf("scope=%s footer labels=%q", scope, labels)
-		}
-		// A separator keeps the rail's scope switch apart from the page's
-		// notice and buttons, continuing the rail divider through the footer.
-		if workX := strings.Index(labels, "Workspace"); !strings.Contains(labels[workX:], "│ ") {
-			t.Fatalf("scope=%s footer lacks the separator after the scope switch: %q", scope, labels)
-		}
-		// The rule may only carry the rail divider's junction (┼).
-		if rule := settingsRow(buf, labelsRow-1, 104); strings.Trim(rule, " ─│┃┼") != "" {
-			t.Fatalf("scope=%s footer rule row carries text: %q", scope, rule)
-		}
-		actions := settingsRow(buf, labelsRow, 104)
-		closeLabel := "[ Close ]"
-		if !strings.Contains(actions, "[ Save ]") || !strings.Contains(actions, closeLabel) {
-			t.Fatalf("scope=%s command row=%q", scope, actions)
-		}
-		appX, workX := bufferIndexOnRow(buf, labelsRow, "Application"), bufferIndexOnRow(buf, labelsRow, "Workspace")
-		if appX < 0 || workX < 0 || buf.Get(appX, labelsRow).BG.Equal(buf.Get(workX, labelsRow).BG) {
-			t.Fatalf("scope=%s selected and unselected toggle backgrounds are indistinguishable", scope)
-		}
-	}
-}
-
 func settingsRow(buf *surface.CellBuffer, y, w int) string {
 	var b strings.Builder
 	for x := range w {

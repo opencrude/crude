@@ -158,6 +158,9 @@ func (m *App) aiSetupReminderOnTop() bool {
 }
 
 func (m *App) canShowAISetupReminder() bool {
+	if m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil {
+		return false
+	}
 	state := &m.onboarding
 	if !state.loaded || state.owner != m.ws || state.generation != m.workspaces.switchGen.Load() || state.shown || state.settings.Onboarding.AISetupReminderHidden || len(state.settings.Accounts) != 0 ||
 		m.ws == nil || m.width <= 0 || m.height <= 0 || m.overlayHost == nil || len(m.overlayHost.All()) != 0 ||
@@ -249,9 +252,6 @@ func (m *App) openAISetup() tea.Cmd {
 	if m.ws == nil || m.overlayHost == nil || m.windowManager == nil {
 		return nil
 	}
-	if m.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
-		return nil
-	}
 	m.onboarding.shown = true
 	if reader, ok := m.ws.(interface {
 		RefreshOnboarding(context.Context) (setting.App, error)
@@ -269,18 +269,15 @@ func (m *App) openAISetup() tea.Cmd {
 }
 
 func (m *App) showAISetup(settings setting.App) tea.Cmd {
-	if m.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
-		return nil
-	}
 	if len(settings.Accounts) != 0 {
 		cmd := m.openApplicationMainAgent()
-		if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil {
+		if body := m.settings.last; body != nil {
 			m.onboarding.errandModel, m.onboarding.errandGen = body.Model(), m.workspaces.switchGen.Load()
 		}
 		return cmd
 	}
 	m.openApplicationAccounts()
-	if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil {
+	if body := m.settings.last; body != nil {
 		m.onboarding.setupModel, m.onboarding.setupGen = body.Model(), m.workspaces.switchGen.Load()
 	}
 	return nil
@@ -294,19 +291,24 @@ func (m *App) continueOnboardingAccount(result settingsui.AccountChangeResultMsg
 		result.WorkspaceGeneration != m.workspaces.switchGen.Load() || m.overlayHost == nil {
 		return nil
 	}
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := m.settingsSurface(window)
-	if body == nil || body.Model() != result.Target {
+	body := m.settingsOwner(result.Target)
+	if body == nil {
 		return nil
 	}
 	m.onboarding.setupModel = nil
-	cmd := body.ShowMainAgentForAccount(result.Change.ID)
-	m.onboarding.errandModel, m.onboarding.errandGen = result.Target, result.WorkspaceGeneration
-	if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-		frame.Host().MarkLayout()
-		frame.Host().Layout()
+	if m.activeSettingsPage() != body && m.activeSettingsDeck() != body {
+		return nil
 	}
-	window.MarkContentDirty()
+	if existing := m.findSettingsPage(setting.ScopeApplication, settingsui.PageAgents, "role/default"); existing != nil {
+		m.showSettingsPage(existing)
+		m.onboarding.errandModel, m.onboarding.errandGen = existing.Model(), result.WorkspaceGeneration
+		return nil
+	}
+	// The exact saved account remains in the source draft even if the core's
+	// follow-up read failed. Do not fetch a stale snapshot to open its agent.
+	cmd := body.ShowMainAgentForAccount(result.Change.ID)
+	m.onboarding.errandModel, m.onboarding.errandGen = body.Model(), result.WorkspaceGeneration
+	m.markSettingsChanged(body)
 	return cmd
 }
 
@@ -330,13 +332,13 @@ func (m *App) continueOnboardingErrand(saved *settingsui.Model, body *settingsui
 	if !errandNeedsModel(app) {
 		return
 	}
-	m.runDetachedAsyncCmd(body.ShowErrandSetup())
-	if window := m.overlayHost.Window(ui.OverlayWorkspaceSettings); window != nil {
-		if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-			frame.Host().MarkLayout()
-			frame.Host().Layout()
-		}
-		window.MarkContentDirty()
+	if m.activeSettingsPage() != body && m.activeSettingsDeck() != body {
+		return
+	}
+	next, created := m.openSettingsPage(setting.ScopeApplication, settingsui.PageAgents, "role/"+setting.ErrandRoleID)
+	if created {
+		m.runDetachedAsyncCmd(next.ShowErrandSetup())
+		m.markSettingsChanged(next)
 	}
 }
 

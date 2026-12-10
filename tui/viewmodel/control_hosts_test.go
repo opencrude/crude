@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/tui/screens/activitylist"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ func TestConnectedControlFloatingInventoryLifetimeAndModalIsolation(t *testing.T
 	m := one.app
 	target := m.ws.(shellport.ShellControl).ControlIdentity()
 	m.openApplicationSettings()
+	floatSettingsForTest(m)
 	m.View()
 	page, err := m.inspectShellControls(target, control.PageRequest{Limit: 128})
 	if err != nil || len(page.Nodes) == 0 {
@@ -27,7 +29,7 @@ func TestConnectedControlFloatingInventoryLifetimeAndModalIsolation(t *testing.T
 	}
 	var first control.Node
 	for _, node := range page.Nodes {
-		if !strings.HasPrefix(node.ID, "floating/workspace-settings/") {
+		if !strings.HasPrefix(node.ID, "floating/") {
 			t.Fatalf("underlying root leaked through settings: %s", node.ID)
 		}
 		if strings.Contains(string(node.Value), "api-key") {
@@ -40,8 +42,9 @@ func TestConnectedControlFloatingInventoryLifetimeAndModalIsolation(t *testing.T
 	if _, _, err := m.resolveControlHost("shell", target); err == nil {
 		t.Fatal("underlying root remained addressable")
 	}
-	m.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(m)
 	m.openApplicationSettings()
+	floatSettingsForTest(m)
 	m.View()
 	if _, _, err := m.resolveControlHost(first.ID, target); err == nil {
 		t.Fatal("closed/reopened floating host retained identity")
@@ -67,7 +70,7 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, n := range page.Nodes {
-				if strings.HasSuffix(n.ID, "::"+suffix) {
+				if controlID := settingsControlIDForTest(one.app, suffix); n.ID == controlID || strings.HasSuffix(n.ID, "::"+controlID) {
 					id = n.ID
 				}
 			}
@@ -92,10 +95,10 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 			e.Request.Preconditions = control.Preconditions{Revision: &node.Revision, OpenEpoch: &node.OpenEpoch}
 		})
 	}
-	if r := invoke(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Editor"`)}); r.State != control.Applied {
+	if r := invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Editor"`)}); r.State != control.Applied {
 		t.Fatal("search", r)
 	}
-	if r := invoke(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
+	if r := invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
 		t.Fatal("navigate", r)
 	}
 	if !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Word wrap") {
@@ -107,10 +110,10 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 	if r := invoke("workspace-settings/form/syntax-theme", ui.ControlOperation{Verb: "select", ItemID: "dracula"}); r.State != control.Applied {
 		t.Fatal("choice", r)
 	}
-	if r := invoke(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Local History"`)}); r.State != control.Applied {
+	if r := invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Local History"`)}); r.State != control.Applied {
 		t.Fatal("search history", r)
 	}
-	if r := invoke(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
+	if r := invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
 		t.Fatal("navigate history", r)
 	}
 	if r := invoke("workspace-settings/form/history-ignores", ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"build/**\ncache/**"`)}); r.State != control.Applied {
@@ -119,12 +122,22 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 	if !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "build/**") {
 		t.Fatal("textarea edit not painted")
 	}
-	// Footer button IDs are retained native ActionBar children.
+	// The history page saves its own draft. The Editor page stays dirty
+	// until its own Save, independent of which one is currently visible.
 	if r := invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
 		t.Fatal("save", r)
 	}
-	// Save keeps Settings open on the saved values; Close is the way out.
-	if body := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings)); body == nil || len(body.Model().Edits()) != 0 {
+	if r := invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Editor"`)}); r.State != control.Applied {
+		t.Fatal(r)
+	}
+	if r := invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
+		t.Fatal(r)
+	}
+	if r := invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
+		t.Fatal(r)
+	}
+	// Save keeps Settings open on the saved values.
+	if body := one.app.activeSettingsPage(); body == nil || len(body.Model().Edits()) != 0 {
 		t.Fatal("successful save closed settings or left unsaved edits")
 	}
 	settings := one.app.ws.LoadAppSettings()
@@ -134,12 +147,12 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 	if strings.Join(settings.LocalHistory.ExtraIgnorePatterns, "|") != "build/**|cache/**" {
 		t.Fatal("textarea not persisted", settings.LocalHistory)
 	}
-	if two.app.composer.input.Value() != "peer private draft" || two.app.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil {
+	if two.app.composer.input.Value() != "peer private draft" || two.app.activeSettingsPage() != nil {
 		t.Fatal("peer state changed")
 	}
 	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)
 	// A human edit on another page cannot be laundered through ordinary Save.
-	body := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := one.app.activeSettingsPage()
 	for index, category := range body.Model().Categories() {
 		if category.Name == "Command Safety" {
 			body.Model().SetValueForTest(index, "safety-confirm-at", "destructive")
@@ -149,17 +162,17 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 		t.Fatal("security dirty Save laundered", r)
 	}
 	// Discard remains human-owned: an agent cannot close over unsaved edits.
-	if r := invoke(string(settingsui.WorkspaceSettingsCancelID), ui.ControlOperation{Verb: "activate"}); r.State == control.Applied || one.app.overlayHost.Window(ui.OverlayWorkspaceSettings) == nil {
+	if r := requestShellForTest(t, runtime, shells, one, "tab.close", map[string]any{"tab_id": one.app.Win.ActiveTab().ID}, nil); r.State != control.PendingDecision || one.app.activeSettingsPage() == nil {
 		t.Fatal("agent close discarded human edits", r)
 	}
-	one.app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(one.app)
 	// Close the exact decision overlay before reopening the settings lifetime.
 	one.app.overlayHost.Close(ui.OverlaySettingsPrompt)
 	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)
-	if r := invoke(string(settingsui.WorkspaceSettingsCancelID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
+	if r := requestShellForTest(t, runtime, shells, one, "tab.close", map[string]any{"tab_id": one.app.Win.ActiveTab().ID}, nil); r.State != control.Applied {
 		t.Fatal("close", r)
 	}
-	if one.app.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil {
+	if one.app.activeSettingsPage() != nil {
 		t.Fatal("close receipt falsely applied")
 	}
 }
@@ -170,12 +183,13 @@ func TestConnectedControlCrossHostCursorRejectsSourceChange(t *testing.T) {
 	m := one.app
 	target := m.ws.(shellport.ShellControl).ControlIdentity()
 	m.openApplicationSettings()
+	floatSettingsForTest(m)
 	m.View()
 	page, err := m.inspectShellControls(target, control.PageRequest{Limit: 1})
 	if err != nil || page.NextCursor == "" {
 		t.Fatalf("missing bounded continuation: %+v %v", page, err)
 	}
-	m.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(m)
 	if _, err := m.inspectShellControls(target, control.PageRequest{Limit: 1, Cursor: page.NextCursor}); err == nil {
 		t.Fatal("cursor crossed modal lifetime")
 	}

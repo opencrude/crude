@@ -1,118 +1,47 @@
 package viewmodel
 
 import (
-	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
-	settingsui "crude/tui/screens/settingspages"
-	"crude/tui/ui"
-	"crude/tui/wm"
+	"crude/tui/screens/activitylist"
 )
 
-// TestSettingsRailScrollSurvivesPointerEvents reproduces the reported defect
-// end-to-end through the real popup path: wheel over the settings rail, then
-// move the mouse across the window and click an inert area. The popup forwards
-// every pointer event its children do not consume through
-// HandleEvent → SetModel → syncModel; that resync must not re-anchor the
-// category rail onto the selected row.
 func TestSettingsRailScrollSurvivesPointerEvents(t *testing.T) {
-	app, _, _ := newSettingsPromptApp(t)
-	app.width, app.height = 90, 18
-	app.openApplicationSettings()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(parent)
-	if parent == nil || body == nil {
-		t.Fatal("settings window did not mount")
-	}
-	frame, ok := parent.Content.(*ui.WindowFrameWidget)
+	app, _, body := newSettingsPromptApp(t)
+	app.width, app.height = 80, 24
+	app.openSettingsRail()
+	host := settingsHostForTest(app, body)
+	list, ok := host.ScreenRect(activitylist.ListID)
 	if !ok {
-		t.Fatal("settings window has no frame")
+		t.Fatal("Settings categories not mounted in the shared sidebar")
 	}
-	host := frame.Host()
-	host.MarkLayout()
-	host.Layout()
-
-	rail, ok := host.ScreenRect(settingsui.WorkspaceSettingsListID)
-	if !ok || rail.Empty() {
-		t.Fatal("settings rail not mounted")
+	for range 4 {
+		app.Update(tea.MouseWheelMsg{X: list.X + 2, Y: list.Y + 2, Button: tea.MouseWheelDown})
 	}
-	scroll := body.RailScrollForTest()
-	if scroll.MaxOffset() <= 0 {
-		t.Fatalf("harness: rail must overflow (content=%d viewport=%d)", scroll.Content(), scroll.Viewport())
+	before := app.activity.list.ViewState().Offset
+	if before == 0 {
+		t.Fatal("category list did not scroll")
 	}
-
-	px, py := parent.Position()
-	width, _ := parent.Size()
-
-	_, _ = app.Update(tea.MouseWheelMsg{X: px + rail.X + 2, Y: py + rail.Y + 2, Button: tea.MouseWheelDown})
-	scrolled := scroll.Offset()
-	if scrolled == 0 {
-		t.Fatal("wheel over the settings rail did not scroll it")
-	}
-
-	// The interactions the user described: leave the rail, hover the window
-	// chrome, then click an inert area.
-	steps := []struct {
-		name string
-		msg  tea.Msg
-	}{
-		{"pointer leaves the rail", tea.MouseMotionMsg{X: px + rail.X + 2, Y: py - 1, Button: tea.MouseNone}},
-		{"pointer crosses the title row", tea.MouseMotionMsg{X: px + width - 3, Y: py + 2, Button: tea.MouseNone}},
-		{"click on inert chrome", tea.MouseClickMsg{X: px + width - 3, Y: py + 2, Button: tea.MouseLeft}},
-		{"release on inert chrome", tea.MouseReleaseMsg{X: px + width - 3, Y: py + 2, Button: tea.MouseLeft}},
-		{"pointer returns to the rail", tea.MouseMotionMsg{X: px + rail.X + 2, Y: py + rail.Y + 1, Button: tea.MouseNone}},
-	}
-	for _, step := range steps {
-		_, _ = app.Update(step.msg)
-		if got := scroll.Offset(); got != scrolled {
-			t.Fatalf("%s jumped the rail: offset %d → %d", step.name, scrolled, got)
-		}
-	}
-	if !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
-		t.Fatal("settings window closed during rail interaction")
-	}
-
-	// The painted rail must still show the scrolled window, not the top rows.
-	host.MarkLayout()
-	host.Layout()
-	parent.Render(&wm.RenderContext{Theme: app.Theme})
-	plain := bufferPlain(parent.Surface().Children()[0].Buffer())
-	if !strings.Contains(plain, "Local History") {
-		t.Fatalf("scrolled rail did not paint its lower rows:\n%s", plain)
+	app.Update(tea.MouseMotionMsg{X: list.X + 2, Y: list.Y + 1})
+	app.View()
+	if app.activity.list.ViewState().Offset != before || app.activeSettingsPage() != body {
+		t.Fatal("pointer hover moved the sidebar or changed pages")
 	}
 }
 
-// TestSettingsRailKeyboardNavigationStillRevealsSelection is the negative
-// guard for the fix above: suppressing the implicit re-anchor must not stop
-// arrow navigation from bringing the newly selected category into view.
-func TestSettingsRailKeyboardNavigationStillRevealsSelection(t *testing.T) {
+func TestSettingsSearchActivatesOneWorkingTab(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
-	app.width, app.height = 90, 18
-	app.openApplicationSettings()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(parent)
-	scroll := body.RailScrollForTest()
-	if scroll.MaxOffset() <= 0 {
-		t.Fatalf("harness: rail must overflow (content=%d viewport=%d)", scroll.Content(), scroll.Viewport())
+	app.openSettingsRail()
+	settingsHostForTest(app, app.activeSettingsPage()).Focus(activitylist.FilterID)
+	tab := app.Win.ActiveTab().ID
+	for _, r := range "Connection" {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		runAppCommand(t, app, cmd)
 	}
-
-	// Walk the selection to the last category with the keyboard. It must end
-	// up visible even though the rail started at the top.
-	for i := 0; i < scroll.Content(); i++ {
-		_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-	}
-	if got := scroll.Offset(); got == 0 {
-		t.Fatal("keyboard navigation did not reveal the last category")
-	}
-	host := parent.Content.(*ui.WindowFrameWidget).Host()
-	host.MarkLayout()
-	host.Layout()
-	host.Focus(settingsui.WorkspaceSettingsListID)
-	parent.Render(&wm.RenderContext{Theme: app.Theme})
-	if plain := bufferPlain(parent.Surface().Children()[0].Buffer()); !strings.Contains(plain, body.Model().Categories()[body.Model().SelectedCategory()].Name) {
-		t.Fatalf("selected category %q is not painted after keyboard navigation:\n%s",
-			body.Model().Categories()[body.Model().SelectedCategory()].Name, plain)
+	rowJourneyKey(t, app, tea.KeyEnter)
+	if body := app.activeSettingsPage(); body == nil || body.Model().Page() != "connection" || app.Win.ActiveTab().ID != tab {
+		t.Fatal("search did not select Connection in the working Settings tab")
 	}
 }

@@ -178,7 +178,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	// A real Settings save must republish this ordinary sparse preference, then
 	// the very same hydrated link opens in the OS without a restart or new turn.
 	second.app.openWorkspaceSettings()
-	body := second.app.settingsSurface(second.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := second.app.activeSettingsPage()
 	model := body.Model()
 	for index, category := range model.Categories() {
 		if category.Form != nil && category.Form.Field("attachment-open") != nil {
@@ -198,7 +198,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{first, second}, func() bool {
 		return first.app.ws.LoadAppSettings().UI.AttachmentOpen == setting.AttachmentOpenSystem && !body.Model().Saving()
 	})
-	second.app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(second.app)
 	second.app.switchToAgentView(agentID)
 	clickTranscriptAttachment(t, second.app, media.DisplayName())
 	path := desktopAttachmentFile(t, secondCalls, false)

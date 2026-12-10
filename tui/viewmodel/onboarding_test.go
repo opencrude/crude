@@ -156,7 +156,7 @@ func TestOnboardingReminderDefersAndRejectsStaleReads(t *testing.T) {
 	if m.onboarding.shown {
 		t.Fatal("reminder interrupted another modal")
 	}
-	m.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(m)
 	m.maybeShowAISetupReminder()
 	if !m.aiSetupReminderOnTop() {
 		t.Fatal("deferred reminder never became available")
@@ -282,7 +282,7 @@ func TestOnboardingRechecksBeforeQueuedReminderAndOK(t *testing.T) {
 					t.Fatal("OK did not refresh committed state")
 				}
 				m.handleOnboardingMessage(cmd())
-				body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
+				body := m.activeSettingsPage()
 				if body == nil || !strings.Contains(body.PaneTitle(), "Main Agent") || m.onboarding.setupModel != nil {
 					t.Fatal("OK opened Add Account despite committed account")
 				}
@@ -297,8 +297,8 @@ func TestOnboardingOKTracksOnlyItsAccountAndForwardsMainAgentFetch(t *testing.T)
 	loadOnboarding(t, m)
 	m.maybeShowAISetupReminder()
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := m.settingsSurface(window)
+	window := m.activeSettingsPage()
+	body := window
 	if body == nil || body.Model() != m.onboarding.setupModel || m.overlayHost.IsOpen(aiSetupReminderOverlay) {
 		t.Fatal("OK did not open and own the native Add Account flow")
 	}
@@ -321,8 +321,10 @@ func TestOnboardingOKTracksOnlyItsAccountAndForwardsMainAgentFetch(t *testing.T)
 		t.Fatal("stale account save triggered onboarding")
 	}
 	// Match production ordering: account result first updates the retained model.
-	m.forwardEventToWindowContent(window, result)
+	wsOf(m).SetAppDefaults(result.Settings)
+	m.applyRemoteSettingsMessage(result.Target, result)
 	cmd := m.continueOnboardingAccount(result)
+	body = m.activeSettingsPage()
 	if cmd == nil {
 		t.Fatal("successful Add dropped Main Agent model discovery")
 	}
@@ -371,7 +373,7 @@ func TestOnboardingReminderMouseOKAndHoverUseNativeHitGeometry(t *testing.T) {
 		t.Fatal("hover failed or stole keyboard focus")
 	}
 	m.handlePopupContentClick(window, tea.MouseClickMsg{X: sx + buttonX, Y: sy + buttonY, Button: tea.MouseLeft})
-	if m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)) == nil || m.overlayHost.IsOpen(aiSetupReminderOverlay) {
+	if m.activeSettingsPage() == nil || m.overlayHost.IsOpen(aiSetupReminderOverlay) {
 		t.Fatal("mouse OK did not open native account setup")
 	}
 }
@@ -393,13 +395,13 @@ func TestOnboardingExplicitSetupWithAccountsSkipsAddAndKeepsDraft(t *testing.T) 
 	m := onboardingTestApp(t)
 	wsOf(m).SetAppDefaults(setting.App{Onboarding: setting.Onboarding{AISetupReminderHidden: true}, Accounts: map[string]provider.Account{"one": {ID: "one", ProviderID: "openai", Label: "One", Connection: provider.DefaultTemplates()["openai"]}}})
 	m.openAISetup()
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := m.settingsSurface(window)
+	window := m.activeSettingsPage()
+	body := window
 	if body == nil || !strings.Contains(body.PaneTitle(), "Main Agent") || m.onboarding.setupModel != nil {
 		t.Fatal("existing accounts did not route explicit setup directly to Main Agent")
 	}
 	m.openAISetup()
-	if m.overlayHost.Window(ui.OverlayWorkspaceSettings) != window {
+	if m.activeSettingsPage() != window {
 		t.Fatal("repeated setup replaced retained Settings draft")
 	}
 }
@@ -428,7 +430,7 @@ func TestOnboardingAccountCommitSurvivesFailedFollowUpRead(t *testing.T) {
 	loadOnboarding(t, m)
 	m.maybeShowAISetupReminder()
 	m.activateAISetupReminder(1)
-	body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := m.activeSettingsPage()
 	model := body.Model()
 	model.SetValueForTest(model.SelectedCategory(), "account-label", "Saved account")
 	model.SetValueForTest(model.SelectedCategory(), "api-key", "local-only-fixture")

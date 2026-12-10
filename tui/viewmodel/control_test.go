@@ -167,9 +167,9 @@ func TestConnectedShellControlExactOwnerAndPaint(t *testing.T) {
 	if result.State != control.Applied || !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Settings") {
 		t.Fatal("settings did not paint", result)
 	}
-	result = requestShellForTest(t, runtime, shells, one, "tree.set_visible", map[string]any{"visible": true}, nil)
-	if result.State != control.Failed || result.Fault.Code != control.Denied || one.app.Tree.Visible {
-		t.Fatal("modal bypass", result)
+	result = requestShellForTest(t, runtime, shells, one, "tree.set_visible", map[string]any{"visible": false}, nil)
+	if result.State != control.Applied || one.app.Tree.Visible || one.app.activeSettingsPage() == nil {
+		t.Fatal("ordinary Settings blocked shell navigation", result)
 	}
 }
 

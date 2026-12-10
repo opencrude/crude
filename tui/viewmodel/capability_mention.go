@@ -7,7 +7,6 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/tui/input"
-	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/setting"
 	"crude/types/usertext"
@@ -126,14 +125,7 @@ func (m *App) applyCapabilityReveal(msg capabilityRevealMsg) tea.Cmd {
 				if scope == "" {
 					scope = setting.ScopeApplication
 				}
-				win := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-				if win == nil {
-					m.openSettings(scope)
-				} else if body := m.settingsSurface(win); body != nil && body.Model().Scope() != scope {
-					m.Feedback.NotifyError("Close Settings, then open the capability again.")
-					return nil
-				}
-				return m.openCapabilityManager(entry.Kind, "", entry.ID)
+				return m.openScopedCapability(scope, entry.Kind, "", entry.ID)
 			}
 		}
 	}

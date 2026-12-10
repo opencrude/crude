@@ -13,6 +13,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/control"
 )
 
 const (
@@ -60,16 +61,17 @@ const emptyStateText = "No items"
 // sections with SetSections. One search field filters every section.
 type Screen struct {
 	ui.Base
-	th       *theme.Theme
-	tokens   *ui.TokenSet
-	filter   *activityFilterField
-	list     *sidebarList
-	split    *ui.SplitModel
-	divider  *ui.SplitDivider
-	progress *ui.ProgressRule
-	heading  string
-	icon     string
-	badge    string
+	filterControl bool
+	th            *theme.Theme
+	tokens        *ui.TokenSet
+	filter        *activityFilterField
+	list          *sidebarList
+	split         *ui.SplitModel
+	divider       *ui.SplitDivider
+	progress      *ui.ProgressRule
+	heading       string
+	icon          string
+	badge         string
 }
 
 func New(th *theme.Theme) *Screen {
@@ -136,6 +138,42 @@ func (f *activityFilterField) Handle(ctx ui.EventContext, evt ui.Event) ui.Event
 	}
 	return f.field.Handle(ctx, evt)
 }
+func (f *activityFilterField) ControlActions() []control.Descriptor {
+	if !f.owner.filterControl {
+		return nil
+	}
+	actions := f.field.ControlActions()
+	for i := range actions {
+		if actions[i].ID == ActionActivate {
+			actions[i].ID = "activate"
+		}
+	}
+	return actions
+}
+func (f *activityFilterField) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
+	if !f.owner.filterControl {
+		return ui.EventResult{}, &control.Fault{Code: control.Unavailable, Message: "Sidebar search is not available"}
+	}
+	if op.Verb == "activate" {
+		if item, ok := f.owner.SelectedItem(); ok {
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionActivate, Payload: item}}, nil
+		}
+		return ui.EventResult{}, &control.Fault{Code: control.Unavailable, Message: "No matching settings"}
+	}
+	return f.field.HandleControl(ctx, op)
+}
+
+// SetFilterControl configures the destination's search prompt and semantic navigation.
+func (s *Screen) SetFilterControl(label string, enabled bool) {
+	s.filter.SetPlaceholder(label)
+	s.filterControl = enabled
+	var action string
+	if enabled {
+		action = ActionActivate
+	}
+	s.filter.field.SetSubmitAction(action)
+}
+
 func (f *activityFilterField) Semantics() ui.Semantics { return f.field.Semantics() }
 
 func (s *Screen) SetHeading(h string) {
@@ -256,6 +294,14 @@ func (s *Screen) applyFilter() {
 		items := sec.source
 		if !query.Empty() {
 			items = matchingRows(sec.source, query)
+			if s.filterControl {
+				for _, item := range items {
+					if strings.EqualFold(item.Label, strings.TrimSpace(s.Query())) {
+						items = []ui.ListItem{item}
+						break
+					}
+				}
+			}
 		}
 		sec.count = 0
 		for _, item := range items {

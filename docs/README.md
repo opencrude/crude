@@ -229,8 +229,6 @@ documents to read before changing each area.
 
 ### Issues (open user reports and requested work)
 
-- [Make Settings a rail destination with movable pages](issues/2026-12-10-settings-rail-and-tabs.md)
-  — shared sidebar, tabs and placement; remove the dedicated Settings window.
 - [Editor templates, Emmet and automatic closing](issues/2026-12-10-editor-automation.md)
   — verified Goja probe, one edit path and strict package and release checks.
 - [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)

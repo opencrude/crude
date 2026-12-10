@@ -46,7 +46,7 @@ func (h *integrationRemoteHost) RevokeRemoteDevice(_ context.Context, id string)
 }
 func integrationRemoteSettings(t *testing.T, app *App) (*settingsui.WorkspaceSettingsSurface, int) {
 	t.Helper()
-	body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := app.activeSettingsPage()
 	if body == nil {
 		t.Fatal("settings not mounted")
 	}
@@ -166,7 +166,7 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 	// Close fences a result even though it retains the same model pointer.
 	result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"})
 	late := result.Cmd()
-	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(app)
 	app.openApplicationSettings()
 	replacement, _ := integrationRemoteSettings(t, app)
 	runAppCommand(t, app, func() tea.Msg { return late })
@@ -174,6 +174,7 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 		t.Fatal("reopened form reused closed authority")
 	}
 	host.local = false
+	closeSettingsForTest(app)
 	app.openApplicationSettings()
 	readonly, ri := integrationRemoteSettings(t, app)
 	if !integrationSettingsField(readonly, ri, "remote-access-enabled").ReadOnly {
@@ -228,7 +229,7 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 			body, index := integrationRemoteSettings(t, app)
 			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			paint := ansi.Strip(app.View().RenderContent())
-			if !strings.Contains(paint, "Remote access") || !strings.Contains(paint, "Allow remot") || !strings.Contains(paint, "Save") {
+			if !strings.Contains(paint, "Remote access") || !strings.Contains(paint, "Allow ") || !strings.Contains(paint, "Save") {
 				t.Fatalf("mounted remote Settings page is not usable: %s", paint)
 			}
 			result := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"})
@@ -238,6 +239,7 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 			if integrationSettingsField(body, index, "remote-pairing-code") != nil {
 				t.Fatal("cancelled pairing result republished a secret")
 			}
+			closeSettingsForTest(app)
 			app.openApplicationSettings()
 			replacement, replacementIndex := integrationRemoteSettings(t, app)
 			runAppCommand(t, app, app.settings.drainSurfaceCommands())

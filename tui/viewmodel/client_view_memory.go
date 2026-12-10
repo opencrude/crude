@@ -25,11 +25,13 @@ type viewMemoryMarks struct {
 	sidebar            bool
 	activity           activitybar.View
 	panes              uint64
+	settings           uint64
 	gitBranchFavorites uint64
 }
 
 func (m *App) viewMemoryMarks() viewMemoryMarks {
 	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), folds: m.agents.foldRevision, activity: m.activity.view, panes: m.paneMemoryMark()}
+	marks.settings = m.settingsPlacementMark()
 	marks.gitBranchFavorites = m.git.branchFavorites.revision
 	if m.tree.hiddenChoice != nil {
 		marks.showHidden = 1
@@ -103,6 +105,10 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 		}
 	}
 	m.restoreViewPanes(memory)
+	if m.activity.view == activitySettings && m.settings.last == nil {
+		m.activity.view = activityFiles
+		m.setActivity(activityFiles, false)
+	}
 	m.savedViews.version, m.savedViews.savedVersion = 0, 0
 	m.savedViews.saveQueued, m.savedViews.saving = false, false
 	m.savedViews.marked = m.viewMemoryMarks()
@@ -176,6 +182,7 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	}
 	memory.Panes, memory.PaneLayout, memory.ActivePane, _ = m.captureViewPanes()
 	m.captureEditorFolds(memory.Panes)
+	memory.Settings = m.captureSettingsPlacement()
 	return memory
 }
 

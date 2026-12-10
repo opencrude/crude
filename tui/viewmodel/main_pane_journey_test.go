@@ -370,9 +370,10 @@ func TestMainPaneJourneyModalAndOutsideDropAreNonDestructive(t *testing.T) {
 	}
 	app.openApplicationSettings()
 	_ = app.View()
+	settingsTab := app.Win.ActiveTab().ID
 	paneJourneyKey(app, 'l', tea.ModCtrl|tea.ModAlt)
-	if len(app.Win.GroupIDs()) != 1 || !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
-		t.Fatal("split bypassed modal Settings ownership")
+	if len(app.Win.GroupIDs()) != 2 || app.Win.TabByID(settingsTab) == nil {
+		t.Fatal("split did not keep the Settings page")
 	}
 }
 

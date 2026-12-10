@@ -150,6 +150,9 @@ func (m *App) releasePlacement(id string) {
 // openPanelAsTab makes the surface an ordinary main tab, like a file or an
 // agent: it can be split, moved between panes and closed back to the dock.
 func (m *App) openPanelAsTab(id string) {
+	if m.openSettingsDeckAsTab(id, false) {
+		return
+	}
 	if !movablePanel(id) || m.terminals.dock == nil || m.terminals.dock.Panel(id) == nil {
 		return
 	}
@@ -174,6 +177,9 @@ func (m *App) openPanelAsTab(id string) {
 // resizable window; the window's Dock button returns the tab to the main
 // area and closing the tab returns the surface to the dock.
 func (m *App) openPanelAsWindow(id string) {
+	if m.openSettingsDeckAsTab(id, true) {
+		return
+	}
 	if !movablePanel(id) || m.terminals.dock == nil || m.terminals.dock.Panel(id) == nil {
 		return
 	}
@@ -225,6 +231,9 @@ func (m *App) preparePlacedPanel(id string) {
 
 // activePanelTabContent is the surface shown by the focused group's tab.
 func (m *App) activePanelTabContent() ui.Component {
+	if page := m.activeSettingsPage(); page != nil {
+		return page
+	}
 	if m.Win == nil || m.terminals.dock == nil {
 		return nil
 	}

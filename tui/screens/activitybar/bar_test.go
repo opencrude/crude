@@ -80,7 +80,7 @@ func TestWorkspaceSwitcherRemainsBelowAgentsInEveryProjection(t *testing.T) {
 }
 
 func TestConnectionsGlobeIsFourthAndStaysBesideWorkspaces(t *testing.T) {
-	want := []View{ViewFiles, ViewAgents, ViewWorkspaces, ViewRemotes}
+	want := []View{ViewFiles, ViewAgents, ViewWorkspaces, ViewRemotes, ViewSettings}
 	if got := Views(); !slices.Equal(got, want) {
 		t.Fatalf("default rail=%v, want %v", got, want)
 	}
@@ -91,8 +91,8 @@ func TestConnectionsGlobeIsFourthAndStaysBesideWorkspaces(t *testing.T) {
 	} {
 		s := New(theme.DefaultDark())
 		s.SetOrder(ids)
-		if !slices.Equal(s.order, want) {
-			t.Fatalf("stored order %v projects to %v, want %v", ids, s.order, want)
+		if !slices.Equal(s.order, want[:len(want)-1]) {
+			t.Fatalf("stored order %v projects to %v, want %v", ids, s.order, want[:len(want)-1])
 		}
 		for _, height := range []int{24, 18} {
 			host := mountRail(s, Width, height)
@@ -403,7 +403,7 @@ func TestClickSettingsEmitsAction(t *testing.T) {
 	h := len(views)*RowStride + RowStride + 4
 	host := mountRail(s, Width, h)
 	res := host.Handle(tea.MouseClickMsg{X: iconCol, Y: settingsBandTop(h) + iconRow, Button: tea.MouseLeft})
-	if !res.Handled || res.Action == nil || res.Action.ID != ActionSettings {
+	if !res.Handled || res.Action == nil || res.Action.ID != ActionSelect || res.Action.Payload != ViewSettings {
 		t.Fatalf("result=%+v", res)
 	}
 }
@@ -444,7 +444,7 @@ func TestShortRailKeepsSettingsAndOverflow(t *testing.T) {
 		t.Fatal("short rail must keep Settings reachable")
 	}
 	res := host.Handle(tea.MouseClickMsg{X: iconCol, Y: h - 1, Button: tea.MouseLeft})
-	if res.Action == nil || res.Action.ID != ActionSettings {
+	if res.Action == nil || res.Action.ID != ActionSelect || res.Action.Payload != ViewSettings {
 		t.Fatal("bottom band must activate Settings")
 	}
 	res = host.Handle(tea.MouseClickMsg{X: iconCol, Y: s.visibleCount(h)*RowStride + iconRow, Button: tea.MouseLeft})

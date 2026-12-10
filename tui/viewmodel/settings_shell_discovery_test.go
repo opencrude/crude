@@ -13,7 +13,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
@@ -29,13 +28,13 @@ func TestConnectedWorkspaceServerLimitSaveClearsTheFooter(t *testing.T) {
 	app := one.app
 	app.Update(tea.WindowSizeMsg{Width: 140, Height: 38})
 	app.openWorkspaceSettings()
-	win := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(win)
+	win := app.activeSettingsPage()
+	body := win
 	selectSettingsCategory(t, body, "Code Intelligence")
 	draft := body.Model()
 	body.FocusForm()
 	for _, child := range body.Children() {
-		if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID {
+		if form, ok := child.(*ui.Form); ok {
 			if !form.FocusField("max-servers") {
 				t.Fatal("cannot focus Server limit")
 			}
@@ -45,9 +44,9 @@ func TestConnectedWorkspaceServerLimitSaveClearsTheFooter(t *testing.T) {
 	app.paintShellFrame()
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: '3', Text: "3"})
-	windowTextCell(t, win, "Unsaved changes")
-	sx, sy := windowTextCell(t, win, "[ Save ]")
-	x, y := win.Position()
+	settingsTextCell(t, app, win, "Unsaved changes")
+	sx, sy := settingsTextCell(t, app, win, "[ Save ]")
+	x, y := 0, 0
 	_, cmd := app.Update(tea.MouseClickMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
 	app.Update(tea.MouseReleaseMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft})
@@ -91,13 +90,13 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			app := one.app
 			app.Update(tea.WindowSizeMsg{Width: size.W, Height: size.H})
 			app.openWorkspaceSettings()
-			win := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-			body := app.settingsSurface(win)
+			win := app.activeSettingsPage()
+			body := win
 			selectSettingsCategory(t, body, "Terminal")
 			findForm := func() *ui.Form {
 				t.Helper()
 				for _, child := range body.Children() {
-					if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID {
+					if form, ok := child.(*ui.Form); ok {
 						return form
 					}
 				}
@@ -128,7 +127,7 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			}
 			focus("terminal-shell")
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
-			windowTextCell(t, win, paintedAuto(oldLabel))
+			settingsTextCell(t, app, win, paintedAuto(oldLabel))
 			for _, r := range newID {
 				renameConnectedKey(t, one, tea.KeyPressMsg{Code: r, Text: string(r)})
 			}
@@ -145,8 +144,8 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			if body.Model() != draft || !findForm().Field("terminal-shell").SelectOpen() || field("terminal-args").Value.String() != "saved-argument" {
 				t.Fatal("a shell observation replaced the mounted draft, open list or unrelated field")
 			}
-			windowTextCell(t, win, newID)
-			windowTextCell(t, win, newLabel)
+			settingsTextCell(t, app, win, newID)
+			settingsTextCell(t, app, win, newLabel)
 			// The filter is still active as its first match arrives.
 			// For Unix, filtering "Bash" matches Auto and Bash; choose Bash.
 			if runtime.GOOS != "windows" {
@@ -160,9 +159,9 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			if command := field("terminal-command"); command.Placeholder != updatedPath || command.Required {
 				t.Fatalf("the explicit shell's executable preview disappeared: %+v", command)
 			}
-			windowTextCell(t, win, "New terminals start ")
-			sx, sy := windowTextCell(t, win, "[ Save ]")
-			x, y := win.Position()
+			settingsTextCell(t, app, win, "New terminals start ")
+			sx, sy := settingsTextCell(t, app, win, "[ Save ]")
+			x, y := 0, 0
 			for _, msg := range []tea.Msg{
 				tea.MouseMotionMsg{X: x + sx + 3, Y: y + sy},
 				tea.MouseClickMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft},
@@ -181,11 +180,11 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			if field("terminal-command").Placeholder != updatedPath {
 				t.Fatal("Save erased the selected executable preview from the retained form")
 			}
-			windowTextCell(t, win, "New terminals start ")
+			settingsTextCell(t, app, win, "New terminals start ")
 			focus("terminal-shell")
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
-			windowTextCell(t, win, paintedAuto(newLabel))
-			windowTextCell(t, win, oldLabel)
+			settingsTextCell(t, app, win, paintedAuto(newLabel))
+			settingsTextCell(t, app, win, oldLabel)
 		})
 	}
 }

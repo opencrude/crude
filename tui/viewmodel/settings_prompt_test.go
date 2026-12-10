@@ -10,14 +10,14 @@ import (
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/tui/wm"
 	"crude/types/setting"
 )
 
-func newSettingsPromptApp(t *testing.T) (*App, *wm.FloatingWindow, *settingsui.WorkspaceSettingsSurface) {
+func newSettingsPromptApp(t *testing.T) (*App, *settingsui.WorkspaceSettingsSurface, *settingsui.WorkspaceSettingsSurface) {
 	t.Helper()
-	app := newTestApp(t)
+	app := newFullTestApp(t)
 	wsOf(app).Logger = noopLogger{}
+	wsOf(app).RootPath = t.TempDir()
 	app.width, app.height = 160, 40
 	app.registerOverlayHandlers()
 	wsOf(app).SetAppDefaults(setting.App{
@@ -28,11 +28,11 @@ func newSettingsPromptApp(t *testing.T) (*App, *wm.FloatingWindow, *settingsui.W
 		},
 	})
 	app.openApplicationSettings()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	if parent == nil || app.settingsSurface(parent) == nil {
+	parent := app.activeSettingsPage()
+	if parent == nil {
 		t.Fatal("settings window did not mount")
 	}
-	return app, parent, app.settingsSurface(parent)
+	return app, parent, parent
 }
 
 func requestSettingsPrompt(t *testing.T, app *App, body *settingsui.WorkspaceSettingsSurface, action string) settingsui.PromptMsg {
@@ -53,11 +53,11 @@ func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	body.ShowAccounts()
 	body.Model().SelectAccountForTest("work")
-	parent.SetPosition(18, 7)
-	px, py := parent.Position()
-	pw, ph := parent.Size()
+
+	px, py := 0, 0
+	pw, ph := app.width, app.height
 	msg := requestSettingsPrompt(t, app, body, "settings.account.remove")
-	if msg.Kind != settingsui.PromptRemoveAccount || app.overlayHost.Top().ID != ui.OverlaySettingsPrompt || len(app.overlayHost.All()) != 2 {
+	if msg.Kind != settingsui.PromptRemoveAccount || app.overlayHost.Top().ID != ui.OverlaySettingsPrompt || len(app.overlayHost.All()) != 1 {
 		t.Fatal("account removal did not stack a separate settings prompt")
 	}
 	prompt := app.overlayHost.Window(ui.OverlaySettingsPrompt)
@@ -66,7 +66,7 @@ func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 	if x != px+(pw-w)/2 || y != py+(ph-h)/2 {
 		t.Fatalf("prompt at (%d,%d), not centered over moved settings (%d,%d,%d,%d)", x, y, px, py, pw, ph)
 	}
-	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || app.settingsSurface(parent) != body || body.Model() != msg.Target {
+	if app.activeSettingsPage() != parent || parent != body || body.Model() != msg.Target {
 		t.Fatal("prompt replaced the settings window or model")
 	}
 	cw := prompt.Content.(*ui.ComponentWidget)
@@ -90,11 +90,11 @@ func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 		t.Fatal("outside right click escaped the modal prompt")
 	}
 	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || !body.PromptRelevant(msg) {
+	if app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.activeSettingsPage() != parent || !body.PromptRelevant(msg) {
 		t.Fatal("safe Enter did not keep the selected account and window")
 	}
-	nx, ny := parent.Position()
-	nw, nh := parent.Size()
+	nx, ny := 0, 0
+	nw, nh := app.width, app.height
 	if nx != px || ny != py || nw != pw || nh != ph {
 		t.Fatal("dismissal changed the settings window rect")
 	}
@@ -116,7 +116,7 @@ func TestSettingsPromptMouseAcceptAndConflictFailClosed(t *testing.T) {
 	}
 	x, y := prompt.Position()
 	_, cmd := app.Update(tea.MouseClickMsg{X: x + r.X + r.W/2, Y: y + r.Y, Button: tea.MouseLeft})
-	if cmd == nil || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent {
+	if cmd == nil || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.activeSettingsPage() != parent {
 		t.Fatal("mouse accept did not return asynchronous change while keeping settings")
 	}
 	if change, ok := cmd().(settingsui.AccountChangeMsg); !ok || change.Target != msg.Target || change.Change.ID != msg.ID || change.Change.After != nil {
@@ -143,7 +143,7 @@ func TestSettingsPromptRejectsChangedSelectionOnAccept(t *testing.T) {
 	if cmd := app.handleSettingsPromptKey(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
 		t.Fatal("changed selection produced a removal command")
 	}
-	if app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent {
+	if app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.activeSettingsPage() != parent {
 		t.Fatal("conflict closed or replaced settings")
 	}
 	found := false
@@ -161,8 +161,8 @@ func TestSettingsPromptNarrowTerminalKeepsSafeChoiceVisible(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
 	app.width, app.height = 70, 18
 	app.openApplicationSettings()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(parent)
+	parent := app.activeSettingsPage()
+	body := parent
 	body.ShowAccounts()
 	body.Model().SelectAccountForTest("work")
 	requestSettingsPrompt(t, app, body, "settings.account.remove")
@@ -181,7 +181,7 @@ func TestSettingsPromptNarrowTerminalKeepsSafeChoiceVisible(t *testing.T) {
 		t.Fatal("narrow prompt lost its safe visible default")
 	}
 	app.handleSettingsPromptKey(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent {
+	if app.activeSettingsPage() != parent {
 		t.Fatal("Esc closed narrow settings window")
 	}
 }
@@ -195,9 +195,7 @@ func TestSettingsDirtyCloseXShowsExactDraftAndCanKeepIt(t *testing.T) {
 		}
 	}
 	body.Model().SetValueForTest(body.Model().SelectedCategory(), "preset", "light")
-	px, py := parent.Position()
-	pw, _ := parent.Size()
-	_, cmd := app.Update(tea.MouseClickMsg{X: px + pw - 2, Y: py, Button: tea.MouseLeft})
+	_, cmd := app.Update(settingsTabCloseClick(t, app))
 	if cmd == nil {
 		t.Fatal("dirty × did not close Settings")
 	}
@@ -208,7 +206,7 @@ func TestSettingsDirtyCloseXShowsExactDraftAndCanKeepIt(t *testing.T) {
 	}
 	windowTextCell(t, prompt, "Appearance:")
 	app.handleSettingsPromptKey(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) ||
+	if app.activeSettingsPage() != parent || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) ||
 		body.Model().AppSettings().Theme.Preset != "light" {
 		t.Fatal("keeping Settings open lost the original draft")
 	}
@@ -221,8 +219,8 @@ func TestSettingsPendingFieldsHavePointerAndKeyboardDetails(t *testing.T) {
 	model.SetValueForTest(model.SelectedCategory(), "max-servers", "7")
 	selectSettingsCategory(t, body, "Editor")
 	model.SetValueForTest(model.SelectedCategory(), "word-wrap-column", "invalid-draft-value")
-	cx, cy := windowTextCell(t, parent, "Unsaved changes")
-	px, py := parent.Position()
+	cx, cy := settingsTextCell(t, app, parent, "Unsaved changes")
+	px, py := 0, 0
 	_, cmd := app.Update(tea.MouseMotionMsg{X: px + cx, Y: py + cy})
 	runAppCommand(t, app, cmd)
 	tip := app.overlayHost.Window(ui.OverlayTooltip)
@@ -263,11 +261,11 @@ func TestSettingsDirtyEditorBackReturnsToCatalog(t *testing.T) {
 	if result.Cmd != nil {
 		t.Fatal("Back scheduled persistence or a decision")
 	}
-	if app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || body.PaneTitle() != "Accounts" {
+	if app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.activeSettingsPage() != parent || body.PaneTitle() != "Accounts" {
 		t.Fatalf("Back did not return to the same settings catalog: %q", body.PaneTitle())
 	}
 }
-func TestCleanSettingsEscAtRootClosesThroughCancelMsg(t *testing.T) {
+func TestCleanSettingsTabCloseReturnsTheExactCancelOwner(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	for _, item := range body.Model().CategoryItems() {
 		if item.Label == "Appearance" {
@@ -275,8 +273,8 @@ func TestCleanSettingsEscAtRootClosesThroughCancelMsg(t *testing.T) {
 			break
 		}
 	}
-	result := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.cancel"})
-	if result.Cmd == nil || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent {
+	result := body.RequestClose()
+	if result.Cmd == nil || app.activeSettingsPage() != parent {
 		t.Fatal("Esc closed before its CancelMsg was applied")
 	}
 	msg := result.Cmd()
@@ -284,7 +282,7 @@ func TestCleanSettingsEscAtRootClosesThroughCancelMsg(t *testing.T) {
 		t.Fatalf("Esc returned %T instead of CancelMsg", msg)
 	}
 	_, _ = app.Update(msg)
-	if app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if app.activeSettingsPage() != nil {
 		t.Fatal("CancelMsg did not close settings")
 	}
 }

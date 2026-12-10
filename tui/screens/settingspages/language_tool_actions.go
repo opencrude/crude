@@ -131,13 +131,8 @@ func (s *WorkspaceSettingsSurface) LanguageToolActions(msg LanguageToolActionsMs
 }
 
 func (s *WorkspaceSettingsSurface) openServerLimit() ui.EventResult {
-	result := s.openCategory(catLSP)
-	if s.model.SelectedCategory() == catLSP {
-		s.form.FocusField("max-servers")
-		s.FocusForm()
-		result.Invalidate |= ui.InvalidateFocus
-	}
-	return result
+	msg := NavigateMsg{Target: s.model, Page: "code-intelligence", Field: "max-servers"}
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
 }
 
 func (c *lspCatalog) serverLimitCaption() string {

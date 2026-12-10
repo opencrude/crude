@@ -3,7 +3,6 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 	"crude/tui/cell"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/setting"
@@ -57,7 +56,7 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 			}
 			beforeInk := ink()
 			app.openWorkspaceSettings()
-			body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := app.activeSettingsPage()
 			for index, category := range body.Model().Categories() {
 				if category.Name == "Editor" {
 					body.Model().SelectCategory(index)
@@ -67,7 +66,7 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 			body.FocusForm()
 			var form *ui.Form
 			for _, child := range body.Children() {
-				if f, ok := child.(*ui.Form); ok && f.ID() == settingsui.WorkspaceSettingsFormID {
+				if f, ok := child.(*ui.Form); ok {
 					form = f
 				}
 			}
@@ -97,10 +96,8 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 				t.Fatal("preferences did not save", body.Model().SaveError())
 			}
 			remoteJourneyUntil(t, shells, func() bool { return shells[1].app.editor.settings.SyntaxTheme == "dracula" })
-			body.FocusActions()
-			key(tea.KeyPressMsg{Code: tea.KeyRight})
-			key(tea.KeyPressMsg{Code: tea.KeyEnter}) // Select the adjacent Close button.
-			if app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+			key(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
+			if app.activeSettingsPage() != nil {
 				t.Fatal("native Close left Settings open")
 			}
 			app.setFocusEditor()

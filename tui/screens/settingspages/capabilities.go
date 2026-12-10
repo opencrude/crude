@@ -60,6 +60,7 @@ func (m *Model) SetCapabilitySnapshot(snapshot capability.Snapshot) {
 		return
 	}
 	m.capabilitySnapshot = detached
+	m.categorySearch = nil
 	settings := capability.Normalize(detached.Settings)
 	if m.capabilityScope() == capability.ScopeApplication {
 		for id, skill := range settings.Skills {
@@ -225,21 +226,14 @@ func (m *Model) editorOpen() bool {
 	return m.accountEditor != nil || m.capabilityDraft != nil || len(m.categories) > catAgents && m.categories[catAgents].Form.FieldCount() > 0
 }
 
-func (m *Model) categoryMatches(index int, category Category, query string) bool {
-	if strings.Contains(strings.ToLower(category.Name+" "+category.Group+" "+category.Description), query) {
-		return true
-	}
+func (m *Model) categorySearchText(index int, category Category) string {
+	entries := []string{category.Name, category.Group, category.Description}
 	for _, field := range category.Form.Fields() {
-		if strings.Contains(strings.ToLower(field.ID+" "+field.Label+" "+field.Description), query) {
-			return true
-		}
+		entries = append(entries, field.ID, field.Label, field.Description)
 		for _, option := range field.Options {
-			if strings.Contains(strings.ToLower(option.ID+" "+option.Label), query) {
-				return true
-			}
+			entries = append(entries, option.ID, option.Label)
 		}
 	}
-	var entries []string
 	switch index {
 	case catSkills:
 		entries = append(entries, "skill-id skill-name skill-path invocation mode instructions files access versions")
@@ -257,7 +251,7 @@ func (m *Model) categoryMatches(index int, category Category, query string) bool
 			entries = append(entries, id+" "+source.Name+" "+source.Kind+" "+source.Location)
 		}
 	}
-	return strings.Contains(strings.ToLower(strings.Join(entries, " ")), query)
+	return strings.Join(entries, " ")
 }
 
 func formDraftBytes(form *ui.FormModel) []byte {

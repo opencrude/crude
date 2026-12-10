@@ -7,8 +7,6 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	settingsui "crude/tui/screens/settingspages"
-	"crude/tui/ui"
 	"crude/types/control"
 )
 
@@ -37,16 +35,9 @@ func TestConnectedGenericCloseObservesOriginalReceiptAfterOwnerRemoved(t *testin
 	if result := call("grant", coreprotocol.ControlClientRegister, coreprotocol.ControlClientGrant{Effects: []control.Effect{control.Write}, Shell: target.Shell}); result.Error != nil {
 		t.Fatal(result.Error)
 	}
-	node := localControlNode(t, one.app, string(settingsui.WorkspaceSettingsCancelID))
-	intent := shellControlIntent{ComponentID: node.ID, Operation: ui.ControlOperation{Verb: "activate"}}
-	d, exact, err := one.app.describeShellControl(intent, target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	intent.ExpectedAction = d.ID
-	raw, _ := json.Marshal(intent)
-	target.ResourceID = node.ID
-	request := control.Request{ID: "original-close", CommandID: "shell.control", Target: target, Input: raw, Preconditions: control.Preconditions{Revision: &exact.Revision, OpenEpoch: &exact.OpenEpoch}}
+	inspect := one.app.inspectShell()
+	raw, _ := json.Marshal(map[string]any{"tab_id": one.app.Win.ActiveTab().ID})
+	request := control.Request{ID: "original-close", CommandID: "tab.close", Target: target, Input: raw, Preconditions: control.Preconditions{Revision: &inspect.Revision, OpenEpoch: &inspect.OpenEpoch}}
 	ready := make(chan coreprotocol.Response, 1)
 	go func() { ready <- call(request.ID, coreprotocol.ControlExecute, request) }()
 	var reply coreprotocol.Response
@@ -60,7 +51,7 @@ func TestConnectedGenericCloseObservesOriginalReceiptAfterOwnerRemoved(t *testin
 		return finished
 	})
 	var outcome control.Result
-	if reply.Error != nil || coreprotocol.Decode(reply.Payload, &outcome) != nil || outcome.State != control.Applied || one.app.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil {
+	if reply.Error != nil || coreprotocol.Decode(reply.Payload, &outcome) != nil || outcome.State != control.Applied || one.app.activeSettingsPage() != nil {
 		t.Fatalf("real Close failed: %+v", reply)
 	}
 	// There is no mounted component left to resolve. The exact receipt must be
@@ -69,7 +60,7 @@ func TestConnectedGenericCloseObservesOriginalReceiptAfterOwnerRemoved(t *testin
 	if repeated.Error != nil || string(repeated.Payload) != string(reply.Payload) {
 		t.Fatalf("original Close did not recover its immutable receipt: %+v", repeated)
 	}
-	request.Input = json.RawMessage(`{"component_id":"foreign","operation":{"verb":"activate"},"expected_action":"settings.close"}`)
+	request.Input = json.RawMessage(`{"tab_id":999999}`)
 	changed := call(request.ID, coreprotocol.ControlExecute, request)
 	if changed.Error == nil {
 		var denied control.Result

@@ -667,6 +667,9 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 			}
 		}
 	}
+	if st := m.languageToolMenuAt(m.rootHost, mouse.X, mouse.Y); st != nil {
+		return m, m.openContextMenuState(mouse, st)
+	}
 	m.activatePaneAt(mouse.X, mouse.Y)
 	// A session deck panel covers the chat: a right-click inside it belongs to
 	// the panel's own controls (question write-ins), never to the message rows

@@ -15,7 +15,6 @@ import (
 
 type settingsPromptState struct {
 	request settingsui.PromptMsg
-	parent  *wm.FloatingWindow
 }
 
 func (m *App) settingsPromptOnTop() bool {
@@ -26,37 +25,18 @@ func (m *App) settingsPromptOnTop() bool {
 	return top != nil && top.ID == ui.OverlaySettingsPrompt
 }
 
-func (m *App) settingsSurface(fw *wm.FloatingWindow) *settingsui.WorkspaceSettingsSurface {
-	if fw == nil {
-		return nil
-	}
-	frame, ok := fw.Content.(*ui.WindowFrameWidget)
-	if !ok {
-		return nil
-	}
-	body, _ := frame.Body().(*settingsui.WorkspaceSettingsSurface)
-	return body
-}
-
 func (m *App) settingsPromptOwner(state *settingsPromptState) *settingsui.WorkspaceSettingsSurface {
-	if state == nil || m.overlayHost == nil || m.windowManager == nil ||
-		m.overlayHost.Window(ui.OverlayWorkspaceSettings) != state.parent ||
-		m.windowManager.Window(string(ui.OverlayWorkspaceSettings)) != state.parent {
+	if state == nil {
 		return nil
 	}
-	body := m.settingsSurface(state.parent)
-	if body == nil || body.Model() != state.request.Target {
-		return nil
-	}
-	return body
+	return m.settingsOwner(state.request.Target)
 }
 
 func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 	if m.overlayHost == nil || m.windowManager == nil || m.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
 		return
 	}
-	parent := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	state := &settingsPromptState{request: msg, parent: parent}
+	state := &settingsPromptState{request: msg}
 	body := m.settingsPromptOwner(state)
 	if body == nil || !body.PromptRelevant(msg) {
 		return
@@ -132,10 +112,7 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		wm.WithDecoration(false), wm.WithMovable(true), wm.WithResizable(false),
 		wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true),
 		wm.WithClickOutside(wm.ClickOutsideIgnore))
-	px, py := parent.Position()
-	pw, ph := parent.Size()
-	x, y := clampPopupPosition(px+(pw-w)/2, py+(ph-h)/2, w, h, m.width, m.height)
-	fw.SetPosition(x, y)
+	wm.CenterOnScreen(fw, m.width, m.height)
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}
@@ -190,10 +167,7 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 	case settingsui.PromptRemoveCodeTools:
 		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.code-tools.confirm-remove"})
 	}
-	if frame, ok := state.parent.Content.(*ui.WindowFrameWidget); ok {
-		frame.Host().MarkLayout()
-	}
-	state.parent.MarkContentDirty()
+	m.markSettingsChanged(body)
 	return result.Cmd
 }
 
