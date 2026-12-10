@@ -129,6 +129,9 @@ func (a *actor) prepareControlCapabilities(in control.Request, owner coreprotoco
 		if !exists || input.Tool == "" || input.Enabled == nil {
 			return controlFailure(in, control.Invalid, "an installed connection id, tool and enabled are required")
 		}
+		if builtin, ok := captypes.Builtin(existing.Command); existing.IsBuiltin() && ok && !slices.Contains(builtin.Tools, input.Tool) {
+			return controlFailure(in, control.Invalid, "This built-in connection does not offer that tool. Check its current tools.")
+		}
 		grant := existing.Grants[input.Tool]
 		grant.Disabled = !*input.Enabled
 		existing.Grants = cloneGrants(existing.Grants)
@@ -315,28 +318,41 @@ func capabilityControlView(result coreprotocol.CapabilityResult, idFilter string
 			entry.State = "not started"
 		}
 		entry.Cached = state.Cached
+		builtin, hasDescriptor := captypes.Builtin(config.Command)
+		knownBuiltin := config.IsBuiltin() && hasDescriptor
+		grants := config.Grants
+		if knownBuiltin {
+			// Saved rules for retired tools are not part of the current catalog.
+			grants = maps.Clone(grants)
+			maps.DeleteFunc(grants, func(name string, _ captypes.ToolGrant) bool {
+				return !slices.Contains(builtin.Tools, name)
+			})
+		}
 		if idFilter != "" {
-			entry.Rules = config.Grants
+			entry.Rules = grants
 		}
 		seen := map[string]bool{}
 		for _, tool := range state.Tools {
+			if knownBuiltin && !slices.Contains(builtin.Tools, tool.OriginalName) {
+				continue
+			}
 			seen[tool.OriginalName] = true
 			switch {
 			case tool.Selected:
 				entry.Tools = append(entry.Tools, tool.OriginalName)
-			case config.Grants[tool.OriginalName].Disabled:
+			case grants[tool.OriginalName].Disabled:
 				entry.ToolsOff = append(entry.ToolsOff, tool.OriginalName)
 			default:
 				entry.ToolsChanged = append(entry.ToolsChanged, tool.OriginalName)
 			}
 		}
-		for name, rule := range config.Grants {
+		for name, rule := range grants {
 			if rule.Disabled && !seen[name] {
 				entry.ToolsOff = append(entry.ToolsOff, name)
 			}
 		}
 		sort.Strings(entry.ToolsOff)
-		if builtin, ok := captypes.Builtin(config.Command); config.IsBuiltin() && ok {
+		if knownBuiltin {
 			for _, secret := range builtin.Secrets {
 				status := "unset"
 				if slices.Contains(snapshot.StoredSecrets, secret.Name) {

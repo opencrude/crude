@@ -35,11 +35,11 @@ func TestBuiltinWebConnectionIsInstalledAndKeepsOnlyUserChoices(t *testing.T) {
 		t.Fatalf("built-in web connection=%+v", web)
 	}
 	web.Disabled, web.Name, web.URL, web.Transport = true, "My web", "https://example.invalid", "http"
-	web.Grants = map[string]ToolGrant{"arxiv_search": {Disabled: true}}
+	web.Grants = map[string]ToolGrant{"web_fetch": {Disabled: true}}
 	settings.Connections[WebConnectionID] = web
 	settings = WithDefaults(settings)
 	got := settings.Connections[WebConnectionID]
-	if !got.Disabled || got.Name != "My web" || !got.Grants["arxiv_search"].Disabled {
+	if !got.Disabled || got.Name != "My web" || !got.Grants["web_fetch"].Disabled {
 		t.Fatalf("default injection dropped user choices: %+v", got)
 	}
 	if !got.IsBuiltin() || got.URL != "" || got.Command != WebConnectionID {

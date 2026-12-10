@@ -254,7 +254,6 @@ var toolPreviewKeys = map[string][]string{
 	"grep_files":            {"pattern", "path", "recursive", "include_hidden"},
 	"web_search":            {"query"},
 	"web_fetch":             {"url", "offset", "limit"},
-	"arxiv_search":          {"query", "max_results"},
 	"update_plan":           {"plan_id", "revision", "objective", "status", "steps"},
 	"get_plan":              {"plan_id"},
 	"async_execute_command": {"command", "handle", "cwd", "timeout_seconds"},

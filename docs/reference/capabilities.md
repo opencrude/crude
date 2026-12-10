@@ -116,13 +116,16 @@ protocol responses and bounded evidence still apply.
 
 ## Built-in web connection
 
-- `web_search`, `web_fetch` and `arxiv_search` are served by Crude's built-in
+- `web_search` and `web_fetch` are served by Crude's built-in
   MCP connection `web` (`webmcp`, transport `builtin`, in-process). Its tools
   keep their plain names, so role allow/deny lists name them as before; it is
   usable without activation or grants, starts on an agent's first request, can
   be turned off per session (`/mcps`), disabled in Settings, or replaced by any
   other MCP server. Per-tool switches use the connection's grants
-  (`Disabled`). Built-ins can be disabled but not removed.
+  (`Disabled`). Built-ins can be disabled but not removed. Saved rules for
+  retired built-in tools do not affect the current tool list.
+- To find arXiv papers, use `web_search` with `site:arxiv.org`. Use
+  `web_fetch` to read a paper page or PDF.
 - Every search method starts at the same time under one 24-second operation
   deadline inside the ordinary MCP call: configured provider keys (Exa, Brave
   Search API, Tavily, SearXNG), the user's account search methods and the

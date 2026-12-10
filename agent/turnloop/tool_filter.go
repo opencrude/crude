@@ -16,7 +16,7 @@ func CategoryToolDefaults(category string) CategoryToolConfig {
 		return CategoryToolConfig{
 			AllowedTools: []string{
 				"read_file", "glob_files", "grep_files", "list_directory",
-				"web_search", "web_fetch", "arxiv_search",
+				"web_search", "web_fetch",
 				"execute_command",
 				"publish_report", "question",
 				"update_plan", "get_plan",

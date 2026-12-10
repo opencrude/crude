@@ -70,7 +70,7 @@ never takes the thinking rail and keeps the blank lines between paragraphs.
 
 | Treatment | Tools |
 | --- | --- |
-| Aggregate after success | `exec_command`, `write_stdin`, `execute_command`, `async_execute_command`, `check_async_command`, `read_async_output`, `read_file`, `list_directory`, `glob_files`, `grep_files`, `web_search`, `web_fetch`, `arxiv_search`, `recall_memory`, `search_history`, `wait`, `agent_list`, `agent_inspect`, `agent_wait`, `board_read`, `artifact_read`, `crude_commands`, known read-only `crude_control` commands |
+| Aggregate after success | `exec_command`, `write_stdin`, `execute_command`, `async_execute_command`, `check_async_command`, `read_async_output`, `read_file`, `list_directory`, `glob_files`, `grep_files`, `web_search`, `web_fetch`, `recall_memory`, `search_history`, `wait`, `agent_list`, `agent_inspect`, `agent_wait`, `board_read`, `artifact_read`, `crude_commands`, known read-only `crude_control` commands |
 | Separate rows (expanded by default) | `apply_patch`, `edit_file`, `write_file`, `update_plan`, `get_plan` |
 | Separate rows (answers always shown; long text bounded until expanded) | answered `question` |
 | Separate rows (message open, details closed) | `agent_send`, `agent_respond`, `publish_report` |
@@ -81,6 +81,7 @@ introduces. It appears before those calls start, so a later tool can keep
 running or wait for input without hiding it. Sessions recorded with the retired
 `reply` tool reopen each successful reply result as assistant text with the
 identity `reply:<internal-call-id>`; a failed call stays a failed tool row.
+Past `arxiv_search` calls also keep their original result and search row.
 
 A `question` is never an activity-tree leaf, live or hydrated, in the main
 transcript and in compact agent panes alike. Its answered row always shows the
