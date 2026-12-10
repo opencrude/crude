@@ -22,10 +22,13 @@ func (m *Model) RecallPrompt(entry prompthistory.Entry) HistoryRecallEvent {
 	return HistoryRecallEvent{Entry: entry.Clone(), Generation: m.historyGeneration}
 }
 
+// HistoryRecallCurrent reports whether this draft still awaits the given recall.
 func (m Model) HistoryRecallCurrent(generation uint64) bool {
 	return m.historyLoading && generation == m.historyGeneration
 }
 
+// FinishHistoryRecall settles the current recall and applies its text and
+// attachments only on success. A stale completion leaves the draft unchanged.
 func (m *Model) FinishHistoryRecall(generation uint64, text string, spans []attachment.Target, success bool) bool {
 	if !m.HistoryRecallCurrent(generation) {
 		return false
