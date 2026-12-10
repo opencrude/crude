@@ -54,9 +54,9 @@ is in [settings design](settings-design.md#skills-and-mcp-store).
   inheritance; shell-host checks defer to the shell, never the core's environment.
   Unsupported transports/unresolved command or endpoint variables remain explicit;
   never fabricate credentials, grants or executable behavior to claim success.
-  Live capability observation refreshes Settings/sidebar/home without configuring
-  transports or inspecting skill files on Update. It must keep running with
-  Settings/sidebar visible after an agent removes the launcher screen. Inspected
+  Live capability observation refreshes Settings, composer mentions and Home
+  without configuring transports or inspecting skill files on Update. It keeps
+  running while these surfaces remain visible without the launcher. Inspected
   MCP details retain their exact tool identity and refresh schema/grant evidence
   without replacing filters or editable drafts; removed tools clear old claims.
   Local/installed/pinned-repository discovery ranks normalized keywords before
@@ -239,6 +239,11 @@ protocol responses and bounded evidence still apply.
 
 ## Settings and session controls
 
+- Use **Manage Skills** and **Manage MCP Servers** in the palette, or the AI
+  group in Settings. The capability rail icons and sidebar lists are gone.
+  A saved selection of either old view opens Files and keeps the remaining
+  rail order and widths. Connection failures and unavailable registrations
+  appear in Notices with a link to the exact Settings entry.
 - Skills, MCP, Sources and Acquisition follow Memory in the existing AI settings
   group. Navigation and painting share the same grouped order; never append a
   second AI heading after Security or IDE.
@@ -259,6 +264,24 @@ protocol responses and bounded evidence still apply.
   resource/prompt reads, access requests and activation. Focus is an accent
   border, never a fill that swallows text. MCP facts are observed only; switching
   never starts a transport or grants access.
+
+### Composer mentions
+
+The composer `@` list reads installed skills and configured MCP servers from
+the current workspace catalog and session switches. Selecting a result
+creates a normal reference chip. Its payload names the registration kind,
+ID, scope and opaque revision; it contains no skill text, server configuration
+or credentials. Opening the chip reveals that exact Settings entry without
+starting the server or reading skill instructions.
+
+The core rechecks the selected target before accepting Send or a note to a
+running agent. A skill mention uses the explicit skill policy, including
+**Manual only**, to read instructions for that message. An MCP mention names
+a server without connecting or making tools available. Session switches,
+role limits and tool permission still apply. If the registration changed or
+is off, the draft stays. A saved or copied reference cannot grant new access.
+Accepted steering keeps prepared context with its exact private delivery,
+not the public Board event; Continue uses the existing accepted context.
 
 A root Plan mode turn declares the same capability tools as a normal turn. Its
 request preparation reads the connected catalog without starting a host,

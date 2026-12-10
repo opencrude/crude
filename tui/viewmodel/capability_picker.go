@@ -110,6 +110,9 @@ func (m *App) syncCapabilityPickerSession(owner *capabilityPickerOwner) {
 // refreshCapabilityPickerSession follows a settings change of the session
 // that owns the open modal (another shell, the root agent, or a reset).
 func (m *App) refreshCapabilityPickerSession(session *workspace.Session) {
+	if session != nil && session == m.ActiveSession {
+		m.syncComposerMentions()
+	}
 	if owner := m.capabilities.picker; owner != nil && owner.session == session {
 		m.syncCapabilityPickerSession(owner)
 		m.invalidateCapabilityPicker()
@@ -163,12 +166,8 @@ func (m *App) handleCapabilityPickerAction(action ui.Action) (tea.Cmd, bool) {
 		m.overlayHost.Close(ui.OverlayCapabilityPicker)
 	case "capability-picker.manage":
 		target, _ := action.Payload.(capabilitypicker.ManageTarget)
-		view := activitySkills
-		if target.Kind == captypes.KindMCP {
-			view = activityMCP
-		}
 		m.overlayHost.Close(ui.OverlayCapabilityPicker)
-		return m.openCapabilityManager(view, "", target.ID), true
+		return m.openCapabilityManager(target.Kind, "", target.ID), true
 	case "capability-picker.toggle":
 		if owner.generation != m.workspaces.switchGen.Load() {
 			return nil, true

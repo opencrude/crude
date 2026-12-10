@@ -77,7 +77,24 @@ type ToolLayout struct {
 
 // DefaultToolLayout returns fresh sidebar geometry and the initial reorderable rail entries.
 func DefaultToolLayout() ToolLayout {
-	return ToolLayout{Rail: []string{"files", "agents", "workspaces", "skills", "mcp"}, Views: make(map[string]ToolViewState), PanelHeights: make(map[string]int)}
+	return ToolLayout{Rail: []string{"files", "agents", "workspaces"}, Views: make(map[string]ToolViewState), PanelHeights: make(map[string]int)}
+}
+
+func removeRetiredCapabilityViews(memory *Memory) bool {
+	retired := func(id string) bool { return id == "skills" || id == "mcp" }
+	count := len(memory.Layout.Rail) + len(memory.Layout.Views)
+	memory.Layout.Rail = slices.DeleteFunc(memory.Layout.Rail, retired)
+	for id := range memory.Layout.Views {
+		if retired(id) {
+			delete(memory.Layout.Views, id)
+		}
+	}
+	changed := count != len(memory.Layout.Rail)+len(memory.Layout.Views)
+	if retired(memory.Activity) {
+		memory.Activity = "files"
+		changed = true
+	}
+	return changed
 }
 
 // validToolLayout rejects a record no current shell could have written.
@@ -148,6 +165,7 @@ func (s *Store) Load() (Memory, error) {
 	if memory.Version != Format {
 		return Memory{}, nil
 	}
+	changed := removeRetiredCapabilityViews(&memory)
 	if !validToolLayout(memory.Layout) {
 		return Memory{}, errors.New("the saved layout is not valid")
 	}
@@ -155,6 +173,15 @@ func (s *Store) Load() (Memory, error) {
 		// Keep the client's other choices; only the unusable pane record is
 		// ignored.
 		memory.Panes, memory.PaneLayout, memory.ActivePane = nil, nil, 0
+	}
+	if changed {
+		raw, err := json.Marshal(memory)
+		if err != nil {
+			return memory, err
+		}
+		if err := s.client.SaveViewMemory(ctx, s.attachment, s.workspaceID, raw); err != nil {
+			return memory, err
+		}
 	}
 	return memory, nil
 }

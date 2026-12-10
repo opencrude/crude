@@ -9,7 +9,6 @@ import (
 
 	"crude/core"
 	"crude/core/shellport/remote"
-	"crude/tui/screens/activitybar"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/setting"
@@ -56,7 +55,7 @@ func TestConnectedMCPReferenceSurvivesSettingsRefreshAndRename(t *testing.T) {
 	openEditor := func(wantStored bool) *ui.Form {
 		t.Helper()
 		app.openApplicationSettings()
-		runAppCommand(t, app, app.openCapabilityManager(activitybar.ViewMCP, "", id))
+		runAppCommand(t, app, app.openCapabilityManager(captypes.KindMCP, "", id))
 		poll, err := app.ws.CapabilityRuntimeSnapshot(t.Context())
 		if err != nil || (poll.Settings.Connections[id].CredentialRef == remote.StoredSecret) != wantStored {
 			t.Fatal("passive observation lost the current credential state")

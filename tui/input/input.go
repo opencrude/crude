@@ -162,7 +162,8 @@ type Model struct {
 	// slash is the command token at the caret. A token that is the whole
 	// draft is the command line itself; any other token was typed inside a
 	// prompt and runs without consuming the rest of the draft.
-	slash slashToken
+	slash   slashToken
+	mention mentionState
 
 	showHint  bool
 	width     int
@@ -224,12 +225,17 @@ func NewModel(t *theme.Theme) Model {
 	slashList.SetActivateAction("slash.select")
 	slashList.SetActivateOnClick(true)
 	slashList.SetItems(cmdsToItems(availableCmds))
+	mentionList := ui.NewList("input/mentions", tokens)
+	mentionList.SetActivateAction(ActionMention)
+	mentionList.SetActivateOnClick(true)
+	mentionList.SetRowPainter(paintMentionRow)
 
 	m := Model{
 		theme:     t,
 		tokens:    tokens,
 		input:     ui.NewTextArea("input/chat", tokens, true),
 		slashList: slashList,
+		mention:   mentionState{list: mentionList},
 		histIdx:   -1,
 		showHint:  true,
 		clipboard: NewPromptClipboard(),
@@ -292,6 +298,7 @@ func (m Model) TextEditor() *ui.TextArea { return m.input }
 // SuspendDraft fences asynchronous recall/paste/admission from an earlier
 // activation without discarding the retained editor and its undo/history state.
 func (m *Model) SuspendDraft() {
+	m.DismissMentions()
 	m.CancelPointerCapture()
 	m.invalidatePendingPastes()
 	m.historyGeneration++
@@ -307,6 +314,9 @@ func (m *Model) SetTokens(ts *ui.TokenSet) {
 	if m.slashList != nil {
 		m.slashList.SetTokens(ts)
 	}
+	if m.mention.list != nil {
+		m.mention.list.SetTokens(ts)
+	}
 	m.syncShellChrome()
 }
 
@@ -321,6 +331,9 @@ func (m *Model) SetSurfaceBackground(role ui.SemanticColor) {
 // color. InputColors defaults to popup fill, which would paint a raised box
 // under the agents prompt.
 func (m *Model) syncShellChrome() {
+	if m.mention.list != nil {
+		m.mention.list.SetDefaultRowBackground(m.surface)
+	}
 	if m.slashList != nil {
 		m.slashList.SetDefaultRowBackground(m.surface)
 	}
@@ -454,6 +467,7 @@ func (m *Model) SetInput(s string) {
 }
 
 func (m *Model) ClearInput() {
+	m.DismissMentions()
 	m.invalidatePendingPastes()
 	m.promptReferenceIDs = nil
 	m.historyGeneration++
@@ -469,6 +483,7 @@ func (m *Model) ClearInput() {
 // ClearDraft is the user's clear/cut action. Keep the native undo history and
 // attachment identity allow-list; only the visible text is removed.
 func (m *Model) ClearDraft() {
+	m.DismissMentions()
 	m.invalidatePendingPastes()
 	m.historyGeneration++
 	m.historyLoading = false
@@ -500,7 +515,7 @@ func (m Model) InputTextWidth() int {
 // MouseToInputPos maps shellinput-local Y against this row so a mouse hit
 // lands on the same text position the shellinput screen paints.
 func (m Model) textAreaY() int {
-	y := m.separatorRows()
+	y := m.mentionOffset() + m.separatorRows()
 	if len(m.activePromptRefs()) > 0 {
 		y++
 	}
@@ -572,6 +587,7 @@ func (m *Model) recordDraftEdit(before ui.TextAreaState) {
 	after := m.input.EditState()
 	if after != before {
 		m.draftRevision++
+		m.syncMention()
 	}
 }
 
@@ -694,7 +710,7 @@ func (m Model) SlashFiltered() []CmdInfo {
 	return cmds
 }
 
-// ShellHeight returns separator + chips + textarea + slash rows for width.
+// ShellHeight returns the draft and visible suggestion height for width.
 func (m Model) ShellHeight(width int) int {
 	h := m.separatorRows()
 	if len(m.activePromptRefs()) > 0 {
@@ -703,6 +719,9 @@ func (m Model) ShellHeight(width int) int {
 	h += m.inputVisualHeight(width)
 	if m.slashActive {
 		h += min(len(m.slashList.Items()), slashPageSize)
+	}
+	if m.mention.active {
+		h += mentionPageSize
 	}
 	return h
 }
@@ -758,7 +777,7 @@ func (m *Model) LayoutShell(width, height int) {
 	m.width = width
 	m.SetWidth(width)
 	pad, innerW := m.inputGeometry(width)
-	y := m.separatorRows()
+	y := m.layoutMentions(pad, innerW, height) + m.separatorRows()
 	if len(m.activePromptRefs()) > 0 {
 		y++
 	}
@@ -782,12 +801,16 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	border := m.tokens.Color(ui.ColorBorder)
 	pad, innerW := m.inputGeometry(width)
 
-	if m.separatorRows() > 0 {
+	top := m.mentionOffset()
+	if top > 0 {
+		m.mention.list.Paint(buf, ox, oy, ctx)
+	}
+	if m.separatorRows() > 0 && top < height {
 		sep := strings.Repeat("─", max(0, width))
-		buf.WriteString(ox, oy, sep, border, bg, 0)
+		buf.WriteString(ox, oy+top, sep, border, bg, 0)
 	}
 
-	y := m.separatorRows()
+	y := top + m.separatorRows()
 	refs := m.activePromptRefs()
 	if len(refs) > 0 && y < height {
 		m.paintRefChips(buf, ox, oy, width)
@@ -817,7 +840,21 @@ func (m *Model) HandleShell(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if m.input != nil && m.input.IsSelecting() && (evt.Kind == ui.EventMouseMotion || evt.Kind == ui.EventMouseRelease) {
 		return m.input.Handle(ui.ChildEventContext(ctx, m.input.Bounds()), evt)
 	}
-	if ctx.LocalY == m.separatorRows() && len(m.activePromptRefs()) > 0 {
+	if b := m.mention.list.Bounds(); m.mention.active && b.Contains(ctx.LocalX, ctx.LocalY) {
+		if m.mention.pending {
+			return ui.EventResult{Handled: true}
+		}
+		res := m.mention.list.Handle(ui.ChildEventContext(ctx, b), evt)
+		if res.Action != nil && res.Action.ID == ActionMention {
+			item, _ := res.Action.Payload.(ui.ListItem)
+			res.Action = nil
+			if selection, ok := m.selectMention(item); ok {
+				res.Action = &ui.Action{ID: ActionMention, Payload: selection}
+			}
+		}
+		return res
+	}
+	if ctx.LocalY == m.mentionOffset()+m.separatorRows() && len(m.activePromptRefs()) > 0 {
 		if evt.Kind == ui.EventMouseWheel {
 			delta := 1
 			if evt.MouseWheel.Button == tea.MouseWheelUp || evt.MouseWheel.Button == tea.MouseWheelLeft {

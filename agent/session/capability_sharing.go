@@ -20,6 +20,7 @@ type capabilitySharing struct {
 
 type sharingAgent struct {
 	name, parentID string
+	actor          captypes.RuntimeActor
 }
 
 // maxSharedNotices bounds an idle agent's undelivered notices; the newest win.
@@ -33,7 +34,14 @@ func (sharing *capabilitySharing) join(actor captypes.RuntimeActor, name string)
 		sharing.inbox = make(map[string][]string)
 		sharing.shared = make(map[string]bool)
 	}
-	sharing.agents[actor.ID] = sharingAgent{name: name, parentID: actor.ParentID}
+	sharing.agents[actor.ID] = sharingAgent{name: name, parentID: actor.ParentID, actor: actor}
+}
+
+func (sharing *capabilitySharing) actorForRun(agentID, runID string) (captypes.RuntimeActor, bool) {
+	sharing.mu.Lock()
+	defer sharing.mu.Unlock()
+	agent, ok := sharing.agents[agentID]
+	return agent.actor, ok && agent.actor.RunID == runID
 }
 
 // share queues a notice for every other agent of the session, once per

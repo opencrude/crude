@@ -203,6 +203,9 @@ func (m *App) revealAttachmentWindow() {
 }
 
 func (m *App) openReferenceIn(ref sessiondb.Reference, readOnly bool, destination string) tea.Cmd {
+	if ref.Kind.IsCapabilityMention() {
+		return m.openCapabilityMention(ref)
+	}
 	if destination == setting.AttachmentOpenCrude {
 		if ref.SourcePath != "" {
 			return m.openAttachmentDocument(m.newAttachmentOpen(ref, destination), ref, ref.SourcePath, false)

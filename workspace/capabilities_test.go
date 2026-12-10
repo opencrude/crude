@@ -11,7 +11,44 @@ import (
 	"crude/agent/skills"
 	captypes "crude/types/capability"
 	"crude/types/setting"
+	"crude/types/statuscenter"
 )
+
+func TestCapabilityAttentionNamesTheExactSettingsTarget(t *testing.T) {
+	setTestHome(t)
+	owner := NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, testLogger{})
+	defer owner.Close()
+	app := owner.AppDefaults()
+	const id = "unavailable-fixture"
+	app.Capabilities.Connections[id] = captypes.ConnectionConfig{
+		ID: id, Name: "Fixture server", Transport: "stdio", Scope: captypes.ScopeApplication,
+	}
+	owner.SetAppDefaults(app)
+	var target captypes.MentionTarget
+	for range 2 {
+		snapshot, err := owner.CapabilitySnapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range snapshot.Entries {
+			if entry.ID == id {
+				target = entry.MentionTarget()
+			}
+		}
+	}
+	var messages []statuscenter.NotificationRecord
+	for _, notice := range owner.Status.Notifications(false) {
+		if notice.Source == "capability" {
+			messages = append(messages, notice)
+		}
+	}
+	if len(messages) != 1 || !target.Valid() || messages[0].Summary != "Fixture server is not available" ||
+		messages[0].Owner.Kind != statuscenter.ResourceCapability || messages[0].Owner.ID != id ||
+		messages[0].Owner.ParentID != target.Revision || len(messages[0].Actions) != 1 ||
+		messages[0].Actions[0].ID != "capability:settings:mcp" {
+		t.Fatalf("Notices did not retain one exact repair link: %+v", messages)
+	}
+}
 
 func TestCapabilityManualManagerOperationsAndInheritedRemoval(t *testing.T) {
 	setTestHome(t)

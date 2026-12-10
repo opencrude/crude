@@ -1,6 +1,7 @@
 package sessiondb
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -94,6 +95,16 @@ func LoadPromptReferences(db *sql.DB) ([]Reference, error) {
 // LoadPromptReferencesByIDs loads only the specified active prompt references.
 // Missing or deleted IDs are silently skipped.
 func LoadPromptReferencesByIDs(db *sql.DB, ids []string) ([]Reference, error) {
+	return loadReferencesByIDs(context.Background(), db, ids, false)
+}
+
+// LoadCapabilityMentions reads the selected registration references only.
+// Include removed chips so admission can refuse them with their exact caption.
+func LoadCapabilityMentions(ctx context.Context, db *sql.DB, ids []string) ([]Reference, error) {
+	return loadReferencesByIDs(ctx, db, ids, true)
+}
+
+func loadReferencesByIDs(ctx context.Context, db *sql.DB, ids []string, mentionsOnly bool) ([]Reference, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -103,15 +114,20 @@ func LoadPromptReferencesByIDs(db *sql.DB, ids []string) ([]Reference, error) {
 		params[i] = "?"
 		args[i] = id
 	}
+	predicate := "deleted_at IS NULL"
+	if mentionsOnly {
+		predicate = "kind IN (?,?)"
+		args = append(args, KindSkillMention, KindMCPServerMention)
+	}
 	query := fmt.Sprintf(`
 		SELECT id, session_id, kind, label, title, mime, content, file_path,
 		       COALESCE(source_path, ''), source_line, source_column, inline, created_at, COALESCE(deleted_at, 0)
 		FROM prompt_references
-		WHERE id IN (%s) AND deleted_at IS NULL
+		WHERE id IN (%s) AND %s
 		ORDER BY created_at
-	`, strings.Join(params, ","))
+	`, strings.Join(params, ","), predicate)
 
-	rows, err := db.Query(query, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: load prompt references by ids: %w", err)
 	}

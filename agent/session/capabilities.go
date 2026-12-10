@@ -74,6 +74,7 @@ func (s *Session) bindAgentRuntime(ctx context.Context, live *turnloop.Agent, ac
 		boundEpoch = s.collaborationAgents[actor.ID].RuntimeEpoch
 		s.mu.Unlock()
 	}
+	actor.RunID = boundRunID
 	s.capabilitySharing.join(actor, name)
 	var mu sync.RWMutex
 	snapshot := captypes.RuntimeSnapshot{}

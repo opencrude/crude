@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"crude/workspace/docsave"
 	"crude/workspace/livedoc"
@@ -935,8 +936,15 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 			}
 		}
 	}
+	hadMentions := m.composer.input.MentionActive()
 	updated, cmd, evt := m.composer.input.Update(msg, steering, blocking)
 	m.composer.input = updated
+	if updated.MentionActive() && !hadMentions {
+		m.syncComposerMentions()
+		*cmds = append(*cmds, m.launcherCapabilitiesCmd(time.Now()))
+	} else if hadMentions && !updated.MentionActive() && m.rootHost != nil {
+		m.rootHost.MarkLayout()
+	}
 	m.persistComposerDraftIfChanged()
 	if cmd != nil {
 		*cmds = append(*cmds, cmd)
@@ -971,6 +979,8 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 		}
 	case input.SlashCommandEvent:
 		cmds = append(cmds, m.executeSlashCommandWithRefs(e.Command, e.ReferenceIDs))
+	case input.MentionSelection:
+		cmds = append(cmds, m.storeMention(e))
 	case input.UnknownCommandEvent:
 		m.Feedback.NotifyError(fmt.Sprintf("%s is not a command. Type / to see the commands, or add text to send it as a message.", e.Name))
 	case input.HistoryRecallEvent:

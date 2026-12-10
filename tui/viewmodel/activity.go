@@ -30,8 +30,6 @@ const (
 	activityFiles      = activitybar.ViewFiles
 	activityAgents     = activitybar.ViewAgents
 	activityWorkspaces = activitybar.ViewWorkspaces
-	activitySkills     = activitybar.ViewSkills
-	activityMCP        = activitybar.ViewMCP
 	activityRemotes    = activitybar.ViewRemotes
 
 	sidebarItemNewAgent = "agent.new"
@@ -102,9 +100,6 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 		m.FocusStack.Clear()
 		m.FocusStack.Push(FocusTree)
 	}
-	if view == activitySkills || view == activityMCP {
-		return m.capabilitySnapshotCmd()
-	}
 	if view == activityWorkspaces && !m.workspaces.listLoading {
 		m.refreshLauncherAsync(m.ws.RootPath())
 	}
@@ -169,12 +164,6 @@ func (m *App) refreshActivityList() {
 		if m.activity.list.SetSections(sections) && m.rootHost != nil {
 			m.rootHost.MarkComponentPaint(m.activity.list.ID())
 		}
-	case activitySkills, activityMCP:
-		m.activity.list.SetHeading(m.activity.view.Label())
-		m.activity.list.SetIcon(m.activity.view.Icon(nerd))
-		items := m.capabilities.sidebarItems(m.activity.view)
-		m.activity.list.SetBadge(sidebarCountBadge(items))
-		m.activity.list.SetItems(items)
 	default:
 		m.activity.list.SetHeading("Explorer")
 		m.activity.list.SetIcon(activitybar.ViewFiles.Icon(nerd))
@@ -347,10 +336,6 @@ func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
 			return m.launcherOpenFolder(path)
 		}
 		return nil
-	case strings.HasPrefix(item.ID, "capability:"):
-		return m.openCapabilityManager(m.activity.view, "", strings.TrimPrefix(item.ID, "capability:"))
-	case item.ID == "capability.manage":
-		return m.openCapabilityManager(m.activity.view, "", "")
 	case item.ID == sidebarItemNewAgent:
 		return m.launcherNewSession()
 	case strings.HasPrefix(item.ID, "agent:"):
@@ -449,6 +434,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return tea.Batch(m.handleInputEvent(event)...)
 		}
 		return nil
+	case input.ActionMention:
+		if selection, ok := action.Payload.(input.MentionSelection); ok {
+			return m.storeMention(selection)
+		}
+		return nil
 	case "agent-prompt.close":
 		id, _ := action.Payload.(string)
 		m.closeAgentPromptTab(id)
@@ -473,13 +463,13 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		}
 		return nil
 	case "skills.manage":
-		return m.openCapabilityManager(activitySkills, "", "")
+		return m.openCapabilityManager(captypes.KindSkill, "", "")
 	case "capabilities.pick":
 		return m.openCapabilityPicker()
 	case "capabilities.pick.mcp":
 		return m.openCapabilityPickerTab(captypes.KindMCP, "")
 	case "mcp.manage":
-		return m.openCapabilityManager(activityMCP, "", "")
+		return m.openCapabilityManager(captypes.KindMCP, "", "")
 	case "workspace.panel.hide":
 		m.hideWorkspacePanel()
 		return nil

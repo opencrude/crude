@@ -33,10 +33,10 @@ func TestToggleActivityShowsListAndFocusesSidebar(t *testing.T) {
 	app.Tree.Visible = true
 	app.tree.screen.SetModel(model)
 
-	app.toggleActivity(activitySkills)
+	app.toggleActivity(activityAgents)
 	app.paintShellFrame()
-	if app.activity.view != activitySkills {
-		t.Fatalf("activityView=%v want skills", app.activity.view)
+	if app.activity.view != activityAgents {
+		t.Fatalf("activityView=%v want agents", app.activity.view)
 	}
 	if !app.Tree.Visible {
 		t.Fatal("toggleActivity should reveal sidebar content")
@@ -264,11 +264,11 @@ func TestTerminalPickerDoesNotChangeSidebar(t *testing.T) {
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
 	app.tree.screen.SetModel(model)
-	app.setActivity(activitySkills, true)
+	app.setActivity(activityAgents, true)
 	app.paintShellFrame()
 
 	app.openTerminalPicker()
-	if app.activity.view != activitySkills || !app.Tree.Visible {
+	if app.activity.view != activityAgents || !app.Tree.Visible {
 		t.Fatal("terminal picker replaced the selected sidebar")
 	}
 	if app.overlayHost.Window(ui.OverlayContextMenu) == nil {
