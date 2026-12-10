@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
+	"crude/core/shellport"
 	"crude/tui/screens/boardbrowser"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
@@ -85,6 +86,10 @@ func (m *App) handleBoardAction(action ui.Action) (tea.Cmd, bool) {
 
 func (m *App) applyBoardResult(message boardResultMsg) {
 	if message.generation != m.workspaces.switchGen.Load() || message.request.Target != m.boardBrowser {
+		return
+	}
+	if errors.Is(message.err, shellport.ErrBoardPending) && !message.committed {
+		// The first topic publication owns the transition from loading.
 		return
 	}
 	var fault *coreprotocol.Fault

@@ -858,11 +858,11 @@ func (w *Workspace) applyState(batch publicationBatch) (shellport.ReplicaApplied
 	case coreprotocol.TopicBoard:
 		if s.Board != nil {
 			w.auxMu.Lock()
-			recovered := w.boardError != nil
+			becameReady := w.boardState == nil || w.boardError != nil
 			w.boardState = s.Board
 			w.boardError = nil
 			w.auxMu.Unlock()
-			if recovered {
+			if becameReady {
 				applied.Follow = append(applied.Follow, shellport.BoardSnapshotFreshnessMsg{Owner: w, Snapshot: &s.Board.Snapshot})
 			}
 			valid = true

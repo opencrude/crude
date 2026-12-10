@@ -14,6 +14,7 @@ import (
 	"crude/core"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/tui/screens/boardbrowser"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/types/control"
@@ -96,6 +97,39 @@ func TestConnectedShellControlWorkspacePanels(t *testing.T) {
 	if result.State != control.Failed || one.app.terminals.dock.ActivePanel() != termdock.PanelBoard {
 		t.Fatal("missing panel falsely applied", result)
 	}
+}
+
+func TestBoardNavigationBeforeFirstReplicaPage(t *testing.T) {
+	runtime := remoteJourneyRuntime(t, "")
+	one := newRemoteJourneyShell(t, runtime, t.TempDir())
+	// No shell messages have been pumped. Complete the control through Update
+	// before releasing the real replica publications waiting in the FIFO.
+	if _, err := one.app.ws.BoardSnapshot(t.Context(), "", "", 0, 0); err == nil {
+		t.Fatal("fixture loaded the Board before navigation")
+	}
+	port := one.app.ws.(shellport.ShellControl)
+	descriptor, _ := ShellCommandDescriptor("panel.show")
+	var result control.Result
+	_, command := one.app.Update(shellport.ControlRequestMsg{
+		Owner: port,
+		Envelope: coreprotocol.ControlEnvelope{Descriptor: descriptor, Request: control.Request{
+			ID: "cold-board", CommandID: descriptor.ID, Target: port.ControlIdentity(),
+			Caller: control.Caller{Kind: control.ExternalCaller, ClientID: "test"},
+			Input:  json.RawMessage(`{"id":"board"}`),
+		}},
+		Reply: func(_ context.Context, got control.Result) error { result = got; return nil },
+	})
+	// Use a FIFO-free command pump until the navigation receipt arrives.
+	entry, _ := liveTestFIFOs.LoadAndDelete(one.app)
+	runAppCommand(t, one.app, command)
+	liveTestFIFOs.Store(one.app, entry)
+	one.app.View()
+	if rect, mounted := one.app.rootHost.ScreenRect(boardbrowser.ScreenID); result.State != control.Applied || !mounted || rect.Empty() {
+		t.Fatalf("opening the loading Board did not mount and apply: result=%+v rect=%+v", result, rect)
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool {
+		return strings.Contains(ansi.Strip(one.app.View().RenderContent()), "No workspace agents or communication yet.")
+	})
 }
 
 func TestConnectedShellControlExactOwnerAndPaint(t *testing.T) {

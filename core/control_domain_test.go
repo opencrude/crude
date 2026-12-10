@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"crude/workspace/terminalruntime"
 
 	"crude/core/coreprotocol"
+	"crude/internal/terminalvt"
 	"crude/types/control"
 )
 
@@ -129,7 +131,14 @@ func TestControlTerminalTakesControlTypesTextAndReadsLines(t *testing.T) {
 		}
 	}
 	var info terminalruntime.Info
-	decode(call("terminal.create", terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "cat"}, Cols: 40, Rows: 6}), &info)
+	opts := terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "stty -echo; printf 'READY\\n'; exec cat"}, Cols: 40, Rows: 6}
+	text := "TYPED_LINE"
+	if runtime.GOOS == "windows" {
+		opts.Command = "cmd.exe"
+		opts.Args = []string{"/d", "/q", "/k", "prompt $G&echo READY"}
+		text = "echo " + text
+	}
+	decode(call("terminal.create", opts), &info)
 	if _, err := a.ws.Terminals.Acquire(info.ID, terminalruntime.Controller{ClientID: "window", Epoch: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,24 +151,30 @@ func TestControlTerminalTakesControlTypesTextAndReadsLines(t *testing.T) {
 		!strings.Contains(r.Fault.Message, "use text, key, paste") {
 		t.Fatalf("an unknown kind did not name the valid kinds: %+v", r.Fault)
 	}
-	decode(call("terminal.input", map[string]any{"lease": lease, "kind": "text", "data": []byte("TYPED_LINE\r")}), &struct{}{})
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		r := call("terminal.rows", map[string]any{"id": info.ID, "start": -1, "count": 6})
-		var screen struct {
-			Lines []string
-			Rows  int
+	waitLine := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			r := call("terminal.rows", map[string]any{"id": info.ID, "start": -1, "count": 6})
+			var screen struct {
+				Lines []string
+				Rows  int
+			}
+			decode(r, &screen)
+			if strings.Contains(string(r.Output), `"Cells"`) || len(r.Output) > 2048 || screen.Rows != 6 {
+				t.Fatalf("terminal.rows is not a compact text screen (%d bytes): %s", len(r.Output), r.Output)
+			}
+			if slices.Contains(screen.Lines, want) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("child did not produce %q: %q", want, screen.Lines)
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
-		decode(r, &screen)
-		if strings.Contains(string(r.Output), `"Cells"`) || len(r.Output) > 2048 || screen.Rows != 6 {
-			t.Fatalf("terminal.rows is not a compact text screen (%d bytes): %s", len(r.Output), r.Output)
-		}
-		if slices.Contains(screen.Lines, "TYPED_LINE") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("typed text never reached the screen: %q", screen.Lines)
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
+	waitLine("READY")
+	decode(call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "text", Data: []byte(text)}), &struct{}{})
+	decode(call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: terminalvt.KeyEnter}}), &struct{}{})
+	waitLine("TYPED_LINE")
 }

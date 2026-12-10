@@ -561,10 +561,13 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			}
 		case termdock.PanelBoard:
 			cmd := m.openBoardBrowser()
-			if cmd == nil {
+			if cmd == nil || !m.panelShown(termdock.PanelBoard) {
 				return m.failShellControl(msg, control.Unavailable, "board unavailable")
 			}
-			return m.awaitShellControl(msg, cmd, nil)
+			// Navigation applies independently of the latest page arriving.
+			// Explicit Board actions still wait for their own results.
+			m.forceFrame()
+			return tea.Batch(cmd, m.replyShellControl(msg, result))
 		case termdock.PanelGit:
 			cmd := m.openGitPanel(gitpanel.ModeChanges)
 			if cmd == nil {

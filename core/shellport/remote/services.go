@@ -435,7 +435,7 @@ func (w *Workspace) BoardSnapshot(ctx context.Context, query, thread string, sin
 		if stateErr != nil {
 			return workspace.BoardSnapshot{}, stateErr
 		}
-		return workspace.BoardSnapshot{}, errors.New("board state is not ready")
+		return workspace.BoardSnapshot{}, shellport.ErrBoardPending
 	}
 	var out coreprotocol.BoardSnapshotResult
 	body, err := coreprotocol.Marshal(value)

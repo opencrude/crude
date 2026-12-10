@@ -465,11 +465,12 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 			if !ok || frame.Body() != s.screen || v.focusedPopup() != nil || v.focusTarget() != FocusEditor {
 				return fmt.Errorf("chooser not mounted passively through shared frame")
 			}
-			for _, child := range s.screen.Children() {
-				if area, ok := child.(interface{ Value() string }); ok {
-					docs = area.Value()
-				}
+			var body strings.Builder
+			for _, line := range s.screen.DocumentationRows() {
+				body.WriteString(line.PlainText())
+				body.WriteByte('\n')
 			}
+			docs = body.String()
 			if !strings.Contains(docs, marker) || strings.Contains(docs, absent) ||
 				strings.Contains(docs, "Documentation: initial") || strings.Contains(docs, "Documentation: resolved") ||
 				!strings.Contains(paint, marker) ||
@@ -657,15 +658,13 @@ func (m *completionVisualModel) verifyCompletionTrace(phase int) error {
 		if row.Index < 0 || row.Index >= len(list.Items) {
 			return fmt.Errorf("original row/index/resolve evidence absent: %+v", row)
 		}
+		marker := []string{"COMPLETION_ALPHA_NATIVE_DOC", "COMPLETION_BETA_NATIVE_DOC"}[i]
 		if !m.resolveSupported {
-			var original struct {
-				Label, Documentation string
-			}
-			if err := json.Unmarshal(list.Items[row.Index], &original); err != nil {
+			label, doc, err := completionTraceItem(list.Items[row.Index])
+			if err != nil {
 				return err
 			}
-			marker := []string{"COMPLETION_ALPHA_NATIVE_DOC", "COMPLETION_BETA_NATIVE_DOC"}[i]
-			if original.Label != row.Insertion.Label || !strings.Contains(original.Documentation, marker) {
+			if label != row.Insertion.Label || !strings.Contains(doc, marker) {
 				return fmt.Errorf("initial original documentation differs: %s", list.Items[row.Index])
 			}
 			if err := m.recordCompletion(fmt.Sprintf("GOPLS_ORIGINAL_INITIAL_DOCUMENTATION phase=%d item=%s index=%d resolveSupported=false noResolveRPC=true\nITEM %s",
@@ -677,18 +676,21 @@ func (m *completionVisualModel) verifyCompletionTrace(phase int) error {
 		if i >= len(resolves) || i >= len(resolved) {
 			return fmt.Errorf("original selected-row resolve evidence absent: %+v", row)
 		}
-		var original, request, response map[string]any
+		var original, request map[string]any
 		for _, pair := range []struct {
 			raw json.RawMessage
 			out *map[string]any
-		}{{list.Items[row.Index], &original}, {resolves[i].raw, &request}, {resolved[i].raw, &response}} {
+		}{{list.Items[row.Index], &original}, {resolves[i].raw, &request}} {
 			if err := json.Unmarshal(pair.raw, pair.out); err != nil {
 				return err
 			}
 		}
-		marker := []string{"COMPLETION_ALPHA_NATIVE_DOC", "COMPLETION_BETA_NATIVE_DOC"}[i]
+		label, doc, err := completionTraceItem(resolved[i].raw)
+		if err != nil {
+			return err
+		}
 		if original["label"] != row.Insertion.Label || original["data"] == nil || !reflect.DeepEqual(original, request) ||
-			response["label"] != original["label"] || !strings.Contains(string(resolved[i].raw), marker) {
+			label != row.Insertion.Label || !strings.Contains(doc, marker) {
 			return fmt.Errorf("resolve lost exact original data/label or literal documentation:\nORIGINAL %s\nREQUEST %s\nRESPONSE %s",
 				list.Items[row.Index], resolves[i].raw, resolved[i].raw)
 		}
@@ -698,4 +700,32 @@ func (m *completionVisualModel) verifyCompletionTrace(phase int) error {
 		}
 	}
 	return nil
+}
+
+// completionTraceItem reads the provider's raw item independently of the
+// product parser. Only undo Markdown escapes for underscores in the fixture's
+// distinctive marker; painted text is checked separately.
+func completionTraceItem(raw json.RawMessage) (label, text string, err error) {
+	var item struct {
+		Label         string
+		Documentation json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &item); err != nil {
+		return "", "", err
+	}
+	if err := json.Unmarshal(item.Documentation, &text); err == nil {
+		return item.Label, text, nil
+	}
+	var markup struct{ Kind, Value string }
+	if err := json.Unmarshal(item.Documentation, &markup); err != nil {
+		return "", "", err
+	}
+	switch markup.Kind {
+	case "markdown":
+		return item.Label, strings.ReplaceAll(markup.Value, `\_`, "_"), nil
+	case "plaintext":
+		return item.Label, markup.Value, nil
+	default:
+		return "", "", fmt.Errorf("unknown original documentation kind: %q", markup.Kind)
+	}
 }
