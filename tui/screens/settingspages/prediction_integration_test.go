@@ -83,7 +83,8 @@ func TestPredictionProductNativeEntryAndAuthority(t *testing.T) {
 			if !foundMode || !foundCap {
 				t.Fatal("actual preference Save payload lost the explicit prediction choices", m.Edits())
 			}
-			s.openCategory(catEditor)
+			m.SelectCategory(catEditor)
+			s.syncModel()
 			host.MarkLayout()
 			host.Layout()
 			if effect, human, err := s.ControlMetadata(WorkspaceSettingsSaveID, "settings.save"); err != nil ||

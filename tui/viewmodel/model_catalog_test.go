@@ -22,15 +22,15 @@ func TestCatalogUpdateIsSilentAndRefreshesExistingAgentDraft(t *testing.T) {
 		Agents:   setting.Agents{Categories: map[string]setting.Category{"default": {AccountID: "work", Model: modelID}}},
 	})
 	app.openSettings(setting.ScopeApplication)
-	fw := app.windowManager.Window("workspace-settings")
-	widget := settingsWidgetForTest(t, fw)
-	root := widget.Component().(*settingsui.WorkspaceSettingsSurface)
+	fw := app.activeSettingsPage()
+	widget := fw
+	root := widget
 	open, ok := root.ShowMainAgent()().(settingsui.FetchModelsMsg)
 	if !ok {
 		t.Fatal("opening the agent editor did not prefetch its models")
 	}
 	_, _ = app.Update(settingsui.ModelsMsg{ProviderID: open.ProviderID, AccountID: open.AccountID, Generation: open.Generation, Models: []setting.ModelEntry{{ID: modelID}}})
-	model := widget.ModelForTest()
+	model := widget.Model()
 	category := model.SelectedCategory()
 	model.SetValueForTest(category, "agent-instructions", "Keep this unsaved draft")
 	before := app.ws.LoadAppSettings()
@@ -45,7 +45,7 @@ func TestCatalogUpdateIsSilentAndRefreshesExistingAgentDraft(t *testing.T) {
 	_, _ = app.Update(settingsui.ModelsMsg{ProviderID: refetch.ProviderID, AccountID: refetch.AccountID, Generation: refetch.Generation, Models: []setting.ModelEntry{
 		{ID: modelID, ContextWindow: 128000, Modalities: []string{provider.ModalityImage}, ModalitySupport: map[string]bool{provider.ModalityImage: true}},
 	}})
-	if widget.ModelForTest() != model || model.ValueForTest(category, "agent-instructions") != "Keep this unsaved draft" || model.ValueForTest(category, "modality-image") != "yes" {
+	if widget.Model() != model || model.ValueForTest(category, "agent-instructions") != "Keep this unsaved draft" || model.ValueForTest(category, "modality-image") != "yes" {
 		t.Fatal("metadata update rebuilt/lost the draft or failed to refresh its capabilities")
 	}
 	if !reflect.DeepEqual(before, app.ws.LoadAppSettings()) {

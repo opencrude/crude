@@ -9,7 +9,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/surface"
-	"crude/tui/ui"
+
 	captypes "crude/types/capability"
 	"crude/types/setting"
 	"crude/workspace"
@@ -22,6 +22,7 @@ func TestRuntimeCapabilityObservationUpdatesRetainedSettings(t *testing.T) {
 	}{{name: "readable", width: 160, height: 40}, {name: "constrained", width: 80, height: 24}} {
 		t.Run(size.name, func(t *testing.T) {
 			app := newFullTestApp(t)
+			wsOf(app).RootPath = t.TempDir()
 			app.width, app.height = size.width, size.height
 			app.EditorState.ActiveView = "editor-hides-launcher"
 			app.openSettings(setting.ScopeWorkspace)
@@ -117,11 +118,12 @@ func TestRuntimeCapabilityObservationWithActiveAgentAndNoLauncherScreen(t *testi
 
 func TestRuntimeCapabilityObservationRejectsForeignWorkspaceWithoutReplacingSettings(t *testing.T) {
 	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
 	app.width, app.height = 160, 40
 	app.applyObservedCapabilitySnapshot(capabilityVisibilitySnapshot(2, "local:kept", "Kept skill", captypes.ScopeWorkspace), nil, false)
 	app.openSettings(setting.ScopeWorkspace)
 	app.openCapabilityManager(captypes.KindSkill, "", "")
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	window := app.activeSettingsPage()
 
 	app.launcher.capabilitySequence = 4
 	app.applyLauncherCapabilities(launcherCapabilitiesMsg{
@@ -131,7 +133,7 @@ func TestRuntimeCapabilityObservationRejectsForeignWorkspaceWithoutReplacingSett
 		snapshot:  capabilityVisibilitySnapshot(3, "foreign:late", "Foreign late skill", captypes.ScopeWorkspace),
 	})
 
-	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != window {
+	if app.activeSettingsPage() != window {
 		t.Fatal("foreign runtime result replaced the retained Settings owner")
 	}
 	painted := paintCapabilitySettings(t, app)
@@ -142,6 +144,7 @@ func TestRuntimeCapabilityObservationRejectsForeignWorkspaceWithoutReplacingSett
 
 func TestRuntimeCapabilityObservationRejectsStaleSequence(t *testing.T) {
 	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
 	app.width, app.height = 160, 40
 	app.applyObservedCapabilitySnapshot(capabilityVisibilitySnapshot(4, "local:kept", "Kept skill", captypes.ScopeWorkspace), nil, false)
 	app.openSettings(setting.ScopeWorkspace)
@@ -192,19 +195,19 @@ func capabilityVisibilitySnapshot(generation uint64, id, name string, scope capt
 
 func paintCapabilitySettings(t *testing.T, app *App) string {
 	t.Helper()
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	window := app.activeSettingsPage()
 	if window == nil {
 		t.Fatal("Settings window is not open")
 	}
-	frame, ok := window.Content.(*ui.WindowFrameWidget)
-	if !ok {
-		t.Fatalf("Settings content is %T", window.Content)
+	frame := settingsHostForTest(app, window)
+	if frame == nil {
+		t.Fatalf("Settings content is %T", window)
 	}
-	width, height := window.Size()
-	frame.Host().Resize(width, height)
-	frame.Host().Layout()
+	width, height := app.width, app.height
+	frame.Resize(width, height)
+	frame.Layout()
 	buffer := surface.NewCellBuffer(width, height)
-	frame.Host().Paint(buffer)
+	frame.Paint(buffer)
 	var painted strings.Builder
 	for row := range height {
 		for column := range width {

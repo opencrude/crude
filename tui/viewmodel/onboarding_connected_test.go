@@ -116,8 +116,8 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 		t.Fatal("connected no-account state did not paint the reminder")
 	}
 	runAppCommand(t, app, app.activateAISetupReminder(1))
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(window)
+	window := app.activeSettingsPage()
+	body := window
 	if body == nil || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Add account") {
 		t.Fatal("OK did not render Add Account directly")
 	}
@@ -132,6 +132,8 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	}
 	_, command := app.Update(submit.Cmd())
 	runAppCommand(t, app, command)
+	body = app.activeSettingsPage()
+	window, model = body, body.Model()
 	if !strings.Contains(body.PaneTitle(), "Main Agent") || requests(http.MethodGet) == 0 {
 		t.Fatal("account commit did not open Main Agent and fetch the account's models")
 	}
@@ -140,17 +142,17 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 		t.Fatal("account save applied a model or created a session")
 	}
 	// The native form owns the model draft, including the populated dropdown.
-	frame := window.Content.(*ui.WindowFrameWidget)
-	frame.Host().MarkLayout()
-	frame.Host().Layout()
-	form := frame.Host().Component(settingsui.AgentSettingsFormID).(*ui.Form)
+	frame := settingsHostForTest(app, window)
+	frame.MarkLayout()
+	frame.Layout()
+	form := frame.Component(body.ControlID(settingsui.AgentSettingsFormID)).(*ui.Form)
 	if field := form.Field("model"); field == nil || len(field.FieldState().Options) == 0 {
 		t.Fatal("account model list did not reach the rendered model control")
 	}
 	model.SetValueForTest(model.SelectedCategory(), "model", "startup-model")
 	// The editor's Save applies the agent (this handler) and then persists
 	// through ordinary Settings Save, which must retain the choice on failure.
-	agents := frame.Host().Component("settings/agents").(ui.ActionHandler)
+	agents := frame.Component(body.ControlID("settings/agents")).(ui.ActionHandler)
 	agents.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"})
 	if model.AppSettings().Agents.Categories["default"].Model != "startup-model" {
 		t.Fatal("agent Save did not apply the selected model")
@@ -165,7 +167,7 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 		}
 		_, command = app.Update(save.Cmd())
 		runAppCommand(t, app, command)
-		if attempt == 0 && (app.overlayHost.Window(ui.OverlayWorkspaceSettings) != window || model.SaveError() == "" || model.AppSettings().Agents.Categories["default"].Model != "startup-model") {
+		if attempt == 0 && (app.activeSettingsPage() != window || model.SaveError() == "" || model.AppSettings().Agents.Categories["default"].Model != "startup-model") {
 			t.Fatal("failed model Save lost its draft, error, or retry surface")
 		}
 	}
@@ -173,7 +175,7 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	if committed.Agents.Categories["default"].Model != "startup-model" || app.ws.AgentMgr().Count() != 0 || requests(http.MethodPost) != 0 {
 		t.Fatal("model Save did not commit cleanly or setup started AI work")
 	}
-	current := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	current := app.activeSettingsPage()
 	if current == nil || len(current.Model().Edits()) != 0 {
 		t.Fatal("Save closed Settings or left the saved model dirty")
 	}
@@ -182,9 +184,8 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	if !strings.Contains(current.PaneTitle(), "Errand") {
 		t.Fatalf("Main Agent save did not continue to Errand: %q", current.PaneTitle())
 	}
-	frame.Host().MarkLayout()
-	frame.Host().Layout()
-	form = frame.Host().Component(settingsui.AgentSettingsFormID).(*ui.Form)
+	frame = settingsHostForTest(app, current)
+	form = frame.Component(current.ControlID(settingsui.AgentSettingsFormID)).(*ui.Form)
 	if field := form.Field("model"); field == nil || !strings.Contains(field.FieldState().Description, "fast, low-cost model") {
 		t.Fatal("Errand model field does not explain the recommended model")
 	}
@@ -193,7 +194,7 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	}
 	errandModel := current.Model()
 	errandModel.SetValueForTest(errandModel.SelectedCategory(), "model", "startup-model")
-	agents = frame.Host().Component("settings/agents").(ui.ActionHandler)
+	agents = frame.Component(current.ControlID("settings/agents")).(ui.ActionHandler)
 	agents.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"})
 	save := current.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
 	if save.Cmd == nil {
@@ -204,7 +205,7 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	if committed, _ = owner.ReadStartupSettings(t.Context()); committed.Agents.Categories[setting.ErrandRoleID].Model != "startup-model" {
 		t.Fatal("Errand model was not saved")
 	}
-	if after := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings)); after == nil || len(after.Model().Edits()) != 0 {
+	if after := app.activeSettingsPage(); after == nil || len(after.Model().Edits()) != 0 {
 		t.Fatal("Errand save left setup dirty")
 	}
 	remoteJourneyCreate(t, shell)

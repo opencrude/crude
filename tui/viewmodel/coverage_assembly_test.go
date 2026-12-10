@@ -7,7 +7,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/screens/problems"
 	"crude/tui/screens/termdock"
-	"crude/tui/ui"
+
 	"crude/types/insight"
 	"crude/types/statuscenter"
 )
@@ -178,8 +178,8 @@ func TestProblemsRestartButtonRestartsOnlyFailedServers(t *testing.T) {
 		t.Fatalf("one failure: %+v", status)
 	}
 	app.Update(problems.ActionMsg{Action: status.Action})
-	if len(fixture.restarted) != 1 || fixture.restarted[0] != "go" || app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
-		t.Fatalf("restart = %v, settings open = %v", fixture.restarted, app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings))
+	if len(fixture.restarted) != 1 || fixture.restarted[0] != "go" || app.activeSettingsPage() != nil {
+		t.Fatalf("restart = %v, settings open = %v", fixture.restarted, app.activeSettingsPage() != nil)
 	}
 	fixture.restarted = nil
 	fixture.servers = append(fixture.servers, statuscenter.LSPServerHealth{ID: "ts", Name: "tsserver", Error: "exit 1"})

@@ -30,7 +30,7 @@ func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 	app.MinimizeAgent("alpha")
 	app.syncAgentWindowTabs()
 	app.openSettings(setting.ScopeApplication)
-	if !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if app.activeSettingsPage() == nil {
 		t.Fatal("fixture did not open the Settings window")
 	}
 
@@ -39,7 +39,7 @@ func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 	if app.agents.prompt != nil || len(app.agents.prompts) != 1 {
 		t.Fatal("a modal request opened over the Settings window")
 	}
-	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(app)
 	state := app.agents.prompt
 	if state == nil || state.inline || state.question == nil {
 		t.Fatal("the background Errand request did not open as a floating prompt after Settings closed")

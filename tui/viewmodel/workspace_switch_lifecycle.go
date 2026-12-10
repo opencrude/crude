@@ -154,6 +154,13 @@ func (state workspaceSwitchState) restore(m *App) {
 // constructing replacements. Theme, compositor, root Host, action registry,
 // history, and application-global overlays stay alive.
 func (m *App) finishWorkspaceSwitch() {
+	m.settings.pages, m.settings.tabs, m.settings.last, m.settings.saves = nil, nil, nil, nil
+	m.settings.working, m.settings.workingGroup = 0, 0
+	m.settings.returnRail = false
+	m.settings.surfaceCommands, m.settings.emptySidebar = nil, nil
+	m.settings.preview, m.settings.recipients = nil, nil
+	m.clearFramePreview()
+	m.settings.lspHealth = nil
 	m.FocusStack = NewFocusStack()
 	m.ActiveSession = nil
 	for len(m.agents.prompts) > 0 {

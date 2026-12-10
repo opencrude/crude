@@ -38,7 +38,9 @@ func TestSettingsCloseCoversEveryEditorDraft(t *testing.T) {
 				m, s, _ = capabilityFixture(t, kind)
 				catalog := s.capCatalog
 				if page == "source" {
-					capabilityAction(catalog, "sources")
+					m.SelectPage(PageSources)
+					s.SetModel(m)
+					catalog.switchKind(captypes.Kind("source"))
 					capabilityAction(catalog, "inspect")
 				} else {
 					capabilityAction(catalog, "inspect")
@@ -62,7 +64,6 @@ func TestSettingsCloseCoversEveryEditorDraft(t *testing.T) {
 			change("Unsaved edit")
 			// Close supersedes stale navigation, but a decision must
 			// resolve the exact draft rather than throw it away.
-			m.nextCategory, m.nextScope = catAppearance, "workspace"
 			result := s.RequestClose()
 			if result.Cmd == nil {
 				t.Fatalf("close with a %s draft did not ask for a decision", page)
@@ -70,9 +71,6 @@ func TestSettingsCloseCoversEveryEditorDraft(t *testing.T) {
 			msg, ok := result.Cmd().(PromptMsg)
 			if !ok || msg.Kind != PromptDiscardSettings || msg.Label == "" || !s.PromptRelevant(msg) {
 				t.Fatalf("close with a %s draft did not identify the pending work", page)
-			}
-			if m.nextCategory != -1 || m.nextScope != "" {
-				t.Fatal("close kept a stale navigation intent")
 			}
 			change("Newer edit")
 			if s.PromptRelevant(msg) {

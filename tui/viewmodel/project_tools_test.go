@@ -381,17 +381,17 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			app, port := projectToolsTestApp(t, size[0], size[1])
 			app.openApplicationSettings()
-			settingsWindow := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-			body := app.settingsSurface(settingsWindow)
+			settingsWindow := app.activeSettingsPage()
+			body := settingsWindow
 			if body == nil {
 				t.Fatal("Settings was not mounted")
 			}
 			body.ShowLanguageTools()
-			frame := settingsWindow.Content.(*ui.WindowFrameWidget)
-			host := frame.Host()
+			frame := settingsHostForTest(app, settingsWindow)
+			host := frame
 			host.MarkLayout()
 			app.View()
-			barID := ui.ComponentID("settings/language-servers/actions")
+			barID := body.ControlID("settings/language-servers/actions")
 			bar, ok := host.Component(barID).(*ui.ActionBar)
 			if !ok {
 				t.Fatal("language tools action bar not mounted")
@@ -404,7 +404,7 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 			if !ok || button.Empty() {
 				t.Fatal("Set up button is not visible")
 			}
-			x, y := settingsWindow.Position()
+			x, y := 0, 0
 			_, cmd := app.Update(tea.MouseClickMsg{X: x + barRect.X + button.X + 1, Y: y + barRect.Y + button.Y, Button: tea.MouseLeft})
 			runAppCommand(t, app, cmd)
 			if !app.overlayHost.IsOpen(projectToolsOverlay) || len(port.explicit) != 1 || !port.explicit[0] {
@@ -412,7 +412,7 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 			}
 			// Leave part of the top window outside Settings. The modal below it
 			// must not treat a press on the top window as an outside click.
-			settingsWindow.SetPosition(0, 7)
+
 			setup := app.overlayHost.Window(projectToolsOverlay)
 			setup.SetPosition(1, 1)
 			app.forceFrame()
@@ -434,8 +434,7 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 			_, cmd = app.Update(tea.MouseClickMsg{X: closeX, Y: 3, Button: tea.MouseLeft})
 			runAppCommand(t, app, cmd)
 			app.Update(tea.MouseReleaseMsg{X: closeX, Y: 3, Button: tea.MouseLeft})
-			if app.overlayHost.IsOpen(projectToolsOverlay) || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != settingsWindow ||
-				app.windowManager.Focused() != settingsWindow || len(port.choices) != 0 || len(port.roles) != 0 {
+			if app.overlayHost.IsOpen(projectToolsOverlay) || app.activeSettingsPage() != settingsWindow || len(port.choices) != 0 || len(port.roles) != 0 {
 				t.Fatal("closing review consumed a choice or replaced Settings")
 			}
 		})
@@ -445,14 +444,14 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 func TestProjectToolsSettingsRequestRejectsStaleOwner(t *testing.T) {
 	app, port := projectToolsTestApp(t, 160, 40)
 	app.openApplicationSettings()
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(window)
+	window := app.activeSettingsPage()
+	body := window
 	body.ShowLanguageTools()
 	message := projectToolsSettingsMessage(t, body)
 	if !body.ProjectToolsRequestRelevant(message) {
 		t.Fatal("current Settings request was not accepted")
 	}
-	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(app)
 	app.openApplicationSettings()
 	_, cmd := app.Update(message)
 	runAppCommand(t, app, cmd)
@@ -464,14 +463,14 @@ func TestProjectToolsSettingsRequestRejectsStaleOwner(t *testing.T) {
 func TestProjectToolsSettingsReviewIsDiscardedAfterNavigation(t *testing.T) {
 	app, port := projectToolsTestApp(t, 80, 24)
 	app.openApplicationSettings()
-	body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := app.activeSettingsPage()
 	body.ShowLanguageTools()
 	message := projectToolsSettingsMessage(t, body)
 	_, cmd := app.Update(message)
 	if cmd == nil {
 		t.Fatal("current review request was not scheduled")
 	}
-	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(app)
 	app.openApplicationSettings()
 	runAppCommand(t, app, cmd)
 	if app.overlayHost.IsOpen(projectToolsOverlay) || app.projectTools.request != nil || len(port.choices) != 0 {
@@ -482,7 +481,7 @@ func TestProjectToolsSettingsReviewIsDiscardedAfterNavigation(t *testing.T) {
 func projectToolsSettingsMessage(t *testing.T, body *settingsui.WorkspaceSettingsSurface) settingsui.OpenProjectToolsMsg {
 	t.Helper()
 	for _, child := range body.Children() {
-		if child.ID() != "settings/language-servers" {
+		if child.ID() != body.ControlID("settings/language-servers") {
 			continue
 		}
 		handler, ok := child.(ui.ActionHandler)

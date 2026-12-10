@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/tui/screens/activitylist"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -50,7 +51,7 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 				t.Helper()
 				value, _ := json.Marshal(page)
 				for _, op := range []ui.ControlOperation{{Verb: "set_value", Value: value}, {Verb: "activate"}} {
-					_, desc, node := invokeDeckControl(t, one, string(settingsui.WorkspaceSettingsSearchID), op)
+					_, desc, node := invokeDeckControl(t, one, string(activitylist.FilterID), op)
 					if result := writer(node, op, desc.ID); result.State != control.Applied {
 						t.Fatalf("ordinary settings navigation failed: %+v", result)
 					}
@@ -58,7 +59,7 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 			}
 			body := func() *settingsui.WorkspaceSettingsSurface {
 				t.Helper()
-				surface := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+				surface := one.app.activeSettingsPage()
 				if surface == nil {
 					t.Fatal("prediction settings lost their mounted owner")
 				}
@@ -74,7 +75,7 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 				surface := body()
 				surface.FocusForm()
 				for _, child := range surface.Children() {
-					if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID {
+					if form, ok := child.(*ui.Form); ok {
 						if !form.FocusField(id) {
 							t.Fatalf("native form cannot reach %s", id)
 						}

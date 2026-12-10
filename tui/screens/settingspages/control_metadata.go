@@ -51,7 +51,7 @@ func (s *WorkspaceSettingsSurface) controlField(id ui.ComponentID) (*ui.FieldSta
 	}
 	if s.agents != nil && s.agents.draft != nil {
 		for _, field := range s.agents.draft.Fields() {
-			if id != ui.NewID(AgentSettingsFormID, field.ID) {
+			if id != ui.NewID(s.agents.form.ID(), field.ID) {
 				continue
 			}
 			if s.agents.roleIndex == catMemory && strings.HasPrefix(field.ID, "ranker-") {
@@ -77,7 +77,7 @@ func (s *WorkspaceSettingsSurface) controlField(id ui.ComponentID) (*ui.FieldSta
 	}
 	if s.lsp != nil && s.lsp.draft != nil {
 		for _, field := range s.lsp.draft.Fields() {
-			if id == ui.NewID(LanguageServerFormID, field.ID) {
+			if id == ui.NewID(s.lsp.form.ID(), field.ID) {
 				leaf := map[string]string{lspFieldID: "id", lspFieldEnabled: "enabled", lspFieldCommand: "command", lspFieldArgs: "args", lspFieldExtensions: "extensions", lspFieldLanguageID: "language_id", lspFieldRootMarkers: "root_markers", lspFieldEnvironment: "environment", lspFieldSettings: "settings", lspFieldInitOptions: "initialization_options"}[field.ID]
 				if leaf == "" {
 					return field, ""
@@ -166,7 +166,7 @@ func (s *WorkspaceSettingsSurface) ControlMetadata(id ui.ComponentID, action str
 	if strings.HasPrefix(action, "settings.remote.") {
 		return control.Authority, true, nil
 	}
-	if id == "settings/agents/search" || id == "settings/language-servers/search" {
+	if id == s.agents.filter.ID() || id == s.lsp.filter.ID() {
 		return control.Write, false, nil
 	}
 	if field, path := s.controlField(id); field != nil {

@@ -12,7 +12,6 @@ import (
 
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
-	"crude/tui/wm"
 )
 
 const languageToolRowsID ui.ComponentID = "settings/language-servers/table"
@@ -38,35 +37,31 @@ func newLanguageToolRowsJourney(t *testing.T, w, h int) (*App, *languageToolRows
 	t.Helper()
 	app, _ := projectToolsTestApp(t, w, h)
 	app.openApplicationSettings()
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(window)
+	window := app.activeSettingsPage()
+	body := window
 	if body == nil {
 		t.Fatal("Settings did not open")
 	}
 	body.ShowLanguageTools()
-	frame := window.Content.(*ui.WindowFrameWidget)
-	frame.Host().MarkLayout()
+	frame := settingsHostForTest(app, window)
+	frame.MarkLayout()
 	app.View()
-	table, ok := frame.Host().Component(languageToolRowsID).(*ui.Table)
+	table, ok := frame.Component(body.ControlID(languageToolRowsID)).(*ui.Table)
 	if !ok || len(table.Rows()) < 2 {
 		t.Fatal("Language Tools did not mount its catalog")
 	}
-	return app, &languageToolRowsJourney{window: window, body: body, host: frame.Host(), table: table}
+	return app, &languageToolRowsJourney{window: window, body: body, host: frame, table: table}
 }
 
 type languageToolRowsJourney struct {
-	window *wm.FloatingWindow
+	window *settingsui.WorkspaceSettingsSurface
 	body   *settingsui.WorkspaceSettingsSurface
 	host   *ui.Host
 	table  *ui.Table
 }
 
 func (j *languageToolRowsJourney) rect(id ui.ComponentID) (ui.Rect, bool) {
-	r, ok := j.host.ScreenRect(id)
-	x, y := j.window.Position()
-	content := j.window.ContentBounds()
-	r.X += x + content.X
-	r.Y += y + content.Y
+	r, ok := j.host.ScreenRect(j.body.ControlID(id))
 	return r, ok && !r.Empty()
 }
 
@@ -75,7 +70,7 @@ func (j *languageToolRowsJourney) selected(id string) error {
 		return fmt.Errorf("a selection press opened details")
 	}
 	row, ok := j.table.Selected()
-	if !ok || row.ID != id || j.host.Focused() != languageToolRowsID {
+	if !ok || row.ID != id || j.host.Focused() != j.body.ControlID(languageToolRowsID) {
 		return fmt.Errorf("selection = %q, focus = %q; want row %q focused", row.ID, j.host.Focused(), id)
 	}
 	return nil

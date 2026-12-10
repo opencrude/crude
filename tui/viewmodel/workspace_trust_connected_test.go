@@ -257,11 +257,11 @@ func TestConnectedWorkspaceTrustPageResetRemovesDurableChoice(t *testing.T) {
 	one := newRemoteJourneyShell(t, runtime, root)
 	w := <-authority
 	one.app.openSettings(setting.ScopeWorkspace)
-	body := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := one.app.activeSettingsPage()
 	if body == nil {
 		t.Fatal("Workspace settings did not open")
 	}
-	body.FocusSearch()
+	one.app.openSettingsRail()
 	for _, r := range "Code Intelligence" {
 		_, cmd := one.app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 		runAppCommand(t, one.app, cmd)
@@ -271,6 +271,7 @@ func TestConnectedWorkspaceTrustPageResetRemovesDurableChoice(t *testing.T) {
 	if !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Trust") {
 		t.Fatal("native settings search did not reach Code Intelligence")
 	}
+	body = one.app.activeSettingsPage()
 	reset := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.reset"})
 	if reset.Cmd == nil {
 		t.Fatal("Code Intelligence has no page Reset action")

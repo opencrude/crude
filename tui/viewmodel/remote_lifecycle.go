@@ -318,6 +318,10 @@ func (m *App) attachRemoteWorkspace(root, resumeID string) tea.Cmd {
 		}
 		return nil
 	}
+	if reason := m.settingsLeaveReason(); reason != "" {
+		m.showOperationFailure("Could not switch workspaces", reason)
+		return nil
+	}
 	_, ok := m.ws.(shellport.Connection)
 	if !ok || m.workspaces.attachPending {
 		return nil

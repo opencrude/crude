@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"strings"
 
+	"crude/tui/screens/activitylist"
 	"crude/tui/screens/codeactions"
 	"crude/tui/screens/completion"
 	"crude/tui/screens/inlay"
@@ -17,9 +18,15 @@ import (
 // label or an action prefix alone. Async reads/mutations still need the shell's
 // final receipt bridge; Write describes local navigation, not completion.
 func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentID, action string, op ui.ControlOperation) (control.Effect, bool, error) {
-	if state := m.settings.prompt; state != nil && state.request.Kind == settingsui.PromptRemoveCodeTools &&
+	if m.activity.view == activitySettings && owner.host == m.rootHost && localID == activitylist.FilterID {
+		switch op.Verb {
+		case "set_value", "replace", "undo", "redo", "select_range", "activate":
+			return control.Write, false, nil
+		}
+	}
+	if state := m.settings.prompt; state != nil && state.request.Kind != settingsui.PromptPendingSettings &&
 		owner.window != nil && owner.window == m.overlayHost.Window(ui.OverlaySettingsPrompt) {
-		return control.Delete, true, nil
+		return control.Authority, true, nil
 	}
 	if request := m.projectTools.request; m.projectToolsCurrent(request) && owner.window != nil &&
 		owner.window == m.overlayHost.Window(projectToolsOverlay) {

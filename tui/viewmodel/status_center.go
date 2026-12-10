@@ -4,7 +4,6 @@ import (
 	"reflect"
 
 	settingsui "crude/tui/screens/settingspages"
-	"crude/tui/ui"
 	"crude/types/statuscenter"
 )
 
@@ -38,19 +37,13 @@ func (m *App) syncAgentStatusInventory() {
 // syncSettingsLanguageServers gives an open Settings window the latest
 // language-server runtime snapshot, only when it changed.
 func (m *App) syncSettingsLanguageServers(snapshots []statuscenter.LSPServerHealth) {
-	if m.overlayHost == nil {
-		return
-	}
-	body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
-	if body == nil || body.Model() == nil {
-		m.settings.lspHealth = nil
-		return
-	}
 	if reflect.DeepEqual(m.settings.lspHealth, snapshots) {
 		return
 	}
 	m.settings.lspHealth = snapshots
-	m.applyRemoteSettingsMessage(body.Model(), settingsui.LanguageServerHealthMsg{Target: body.Model(), Servers: snapshots})
+	for _, body := range m.settings.pages {
+		m.applyRemoteSettingsMessage(body.Model(), settingsui.LanguageServerHealthMsg{Target: body.Model(), Servers: snapshots})
+	}
 }
 
 // controlLanguageServers applies a Settings request through the one LSP

@@ -25,7 +25,7 @@ func (s *WorkspaceSettingsSurface) ShowMainAgentForAccount(accountID string) tea
 	}
 	cmd := s.ShowMainAgent()
 	c := s.agents
-	if c.draft.Field(fieldConnection).Value.String() == accountID {
+	if c.draft == nil || c.draft.Field(fieldConnection).Value.String() == accountID {
 		return cmd
 	}
 	c.draft.SetValue(fieldConnection, ui.StringValue(accountID))
@@ -76,10 +76,10 @@ type agentCatalog struct {
 
 func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
 	t := owner.tokens
-	c := &agentCatalog{Base: ui.NewBase(agentCatalogID), owner: owner, model: owner.model, roleIndex: -1, page: "model"}
-	c.filter = &agentCatalogFilter{FilterField: ui.NewFilterField("settings/agents/search", t), owner: c}
+	c := &agentCatalog{Base: ui.NewBase(owner.controlID(agentCatalogID)), owner: owner, model: owner.model, roleIndex: -1, page: "model"}
+	c.filter = &agentCatalogFilter{FilterField: ui.NewFilterField(owner.controlID("settings/agents/search"), t), owner: c}
 	c.filter.SetPlaceholder("Search agents and roles")
-	c.toolFilter = ui.NewFilterField("settings/agents/tool-search", t)
+	c.toolFilter = ui.NewFilterField(owner.controlID("settings/agents/tool-search"), t)
 	c.toolFilter.SetPlaceholder("Search built-in tools, MCP and skills")
 	c.toolFilter.SetPrompt(ui.SearchGlyphEnd(t))
 	c.toolFilter.SetPromptPlacement(ui.PromptEnd)
@@ -89,20 +89,20 @@ func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
 			c.setPage("tools")
 		}
 	})
-	c.table = ui.NewTable("settings/agents/table", t)
+	c.table = ui.NewTable(owner.controlID("settings/agents/table"), t)
 	c.table.SetActivateAction("agents.edit")
 	c.table.SetShowHeader(true)
 	c.table.SetColumnGap(2)
-	c.tabs = ui.NewTabs("settings/agents/tabs", t)
+	c.tabs = ui.NewTabs(owner.controlID("settings/agents/tabs"), t)
 	c.tabs.SetItems([]ui.TabItem{{ID: "model", Label: "Model"}, {ID: "instructions", Label: "Instructions"}, {ID: "tools", Label: "Tool Access"}}, "model")
-	c.form = newSettingsForm(AgentSettingsFormID, t)
-	c.bar = ui.NewActionBar("settings/agents/actions", t)
+	c.form = newSettingsForm(owner.controlID(AgentSettingsFormID), t)
+	c.bar = ui.NewActionBar(owner.controlID("settings/agents/actions"), t)
 	c.bar.SetAlignEnd(false)
-	c.more = ui.NewActionBar("settings/agents/more-actions", t)
+	c.more = ui.NewActionBar(owner.controlID("settings/agents/more-actions"), t)
 	c.more.SetAlignEnd(false)
 	c.more.SetExitActions("agents.more.forward", "agents.more.backward")
-	c.listScroll = ui.NewScrollbarControl("settings/agents/scroll", c.table.Scroll(), t)
-	c.formScroll = ui.NewScrollbarControl("settings/agents/form-scroll", c.form.Scroll(), t)
+	c.listScroll = ui.NewScrollbarControl(owner.controlID("settings/agents/scroll"), c.table.Scroll(), t)
+	c.formScroll = ui.NewScrollbarControl(owner.controlID("settings/agents/form-scroll"), c.form.Scroll(), t)
 	c.listScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	c.formScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	c.refreshRows()
@@ -205,6 +205,11 @@ func (c *agentCatalog) barWidth(buttons []ui.ActionBarButton) int {
 // begin opens the editor for one agent and returns the model prefetch that
 // fills its capability rows.
 func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
+	if !duplicate {
+		if cmd := c.owner.revealExistingRecord(PageAgents, key); cmd != nil {
+			return cmd
+		}
+	}
 	c.toolPage = nil
 	c.roleIndex = -1
 	c.id = ""
@@ -824,22 +829,13 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		return c.back()
 	case "agents.discard":
 		c.closeDraft()
-		if next := c.model.nextCategory; next >= 0 {
-			c.model.nextCategory = -1
-			return c.owner.openCategory(next)
-		}
 		if next := c.owner.capCatalog.nextOpen; next != nil {
 			c.owner.capCatalog.nextOpen = nil
 			return c.owner.openCapabilityNavigation(*next)
 		}
-		if next := c.model.nextScope; next != "" {
-			c.model.nextScope = ""
-			result.Cmd = c.owner.scopeChange(next)
-		}
 	case "agents.stay":
 		c.confirm = ""
 		c.notice = ""
-		c.model.nextScope, c.model.nextCategory = "", -1
 		c.owner.capCatalog.nextOpen = nil
 		c.rebuildBar()
 		if c.draft != nil {
@@ -892,7 +888,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		c.owner.focusID(c.tabs.ID())
 	case "actionbar.exit.forward", "actionbar.exit.backward":
 		if c.draft != nil && action.ID == "actionbar.exit.forward" {
-			c.owner.focusID(WorkspaceSettingsCloseBarID)
+			c.owner.focusAfterDetail()
 		} else if c.draft != nil {
 			c.owner.focusID(c.tabs.ID())
 		} else if c.stackActions && action.ID == "actionbar.exit.forward" {

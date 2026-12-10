@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/tui/screens/activitylist"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -86,7 +87,7 @@ func journeySettingsControl(t *testing.T, runtime *core.Runtime, shells []remote
 			t.Fatal(err)
 		}
 		for _, node := range page.Nodes {
-			if strings.HasSuffix(node.ID, "::"+suffix) {
+			if controlID := settingsControlIDForTest(shell.app, suffix); node.ID == controlID || strings.HasSuffix(node.ID, "::"+controlID) {
 				id = node.ID
 			}
 		}
@@ -134,8 +135,8 @@ func TestConnectedAgentsInstructionsApplyStageAndSharedSave(t *testing.T) {
 				}
 			}
 			requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)
-			invoke(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Agents"`)})
-			invoke(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "activate"})
+			invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Agents"`)})
+			invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "activate"})
 			if result := journeySettingsControl(t, runtime, shells, one, "settings/agents/table", ui.ControlOperation{Verb: "activate", ItemID: "role/" + role}); result.State != control.Applied && result.State != control.Admitted {
 				t.Fatalf("open Agent editor: %+v", result)
 			}
@@ -148,7 +149,7 @@ func TestConnectedAgentsInstructionsApplyStageAndSharedSave(t *testing.T) {
 			}
 			// The editor's Save applies the agent and persists in one step.
 			invoke("settings/agents/actions/Save", ui.ControlOperation{Verb: "activate"})
-			body := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := one.app.activeSettingsPage()
 			if body == nil || one.app.ws.LoadAppSettings().Agents.Categories[role].Instructions != text {
 				t.Fatal("agent Save did not persist the instructions")
 			}
@@ -158,7 +159,7 @@ func TestConnectedAgentsInstructionsApplyStageAndSharedSave(t *testing.T) {
 			remoteJourneyUntil(t, shells, func() bool {
 				return peer.app.ws.LoadAppSettings().Agents.Categories[role].Instructions == text
 			})
-			if peer.app.composer.input.Value() != "peer private instructions draft" || peer.app.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil {
+			if peer.app.composer.input.Value() != "peer private instructions draft" || peer.app.activeSettingsPage() != nil {
 				t.Fatal("shared settings changed peer private state")
 			}
 		})
@@ -180,14 +181,14 @@ func TestConnectedAgentsOffPageAuthorityDeniesApplyAndSave(t *testing.T) {
 			}
 			requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)
 			for _, op := range []ui.ControlOperation{{Verb: "set_value", Value: json.RawMessage(`"Agents"`)}, {Verb: "activate"}} {
-				if r := invoke(string(settingsui.WorkspaceSettingsSearchID), op); r.State != control.Applied {
+				if r := invoke(string(activitylist.FilterID), op); r.State != control.Applied {
 					t.Fatal(r)
 				}
 			}
 			if r := invoke("settings/agents/table", ui.ControlOperation{Verb: "activate", ItemID: "role/" + tc.role}); r.State != control.Applied && r.State != control.Admitted {
 				t.Fatal(r)
 			}
-			body := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := one.app.activeSettingsPage()
 			model := body.Model()
 			index := -1
 			for i, category := range model.Categories() {
@@ -214,7 +215,7 @@ func TestConnectedAgentsOffPageAuthorityDeniesApplyAndSave(t *testing.T) {
 			}
 			// Human Apply stages it; generic Save must still inspect the full preimage.
 			for _, child := range body.Children() {
-				if child.ID() == "settings/agents" {
+				if child.ID() == body.ControlID("settings/agents") {
 					child.(ui.ActionHandler).HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"})
 				}
 			}
@@ -224,7 +225,7 @@ func TestConnectedAgentsOffPageAuthorityDeniesApplyAndSave(t *testing.T) {
 			if r := invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"}); r.State != control.Failed || r.Fault == nil || r.Fault.Code != control.Denied {
 				t.Fatalf("authority Save: %+v", r)
 			}
-			if one.app.overlayHost.Window(ui.OverlayWorkspaceSettings) == nil {
+			if one.app.activeSettingsPage() == nil {
 				t.Fatal("denied Save closed draft")
 			}
 		})
@@ -240,14 +241,14 @@ func TestConnectedAgentsInvalidApplyFailsAndRetainsDraft(t *testing.T) {
 	}
 	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)
 	for _, op := range []ui.ControlOperation{{Verb: "set_value", Value: json.RawMessage(`"Agents"`)}, {Verb: "activate"}} {
-		if r := invoke(string(settingsui.WorkspaceSettingsSearchID), op); r.State != control.Applied {
+		if r := invoke(string(activitylist.FilterID), op); r.State != control.Applied {
 			t.Fatal(r)
 		}
 	}
 	if r := invoke("settings/agents/table", ui.ControlOperation{Verb: "activate", ItemID: "role/crafter"}); r.State != control.Applied && r.State != control.Admitted {
 		t.Fatal(r)
 	}
-	body := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := one.app.activeSettingsPage()
 	index := body.Model().SelectedCategory()
 	if r := invoke("settings/agents/form/model-context-window", ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"not-a-number"`)}); r.State != control.Applied {
 		t.Fatal(r)

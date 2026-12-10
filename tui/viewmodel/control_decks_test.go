@@ -30,7 +30,7 @@ func invokeDeckControl(t *testing.T, one remoteJourneyShell, suffix string, op u
 			t.Fatal(err)
 		}
 		for _, n := range page.Nodes {
-			if strings.HasSuffix(n.ID, "::"+suffix) {
+			if id := settingsControlIDForTest(one.app, suffix); n.ID == id || strings.HasSuffix(n.ID, "::"+id) {
 				in := shellControlIntent{ComponentID: n.ID, Operation: op}
 				d, node, err := one.app.describeShellControl(in, target)
 				if err != nil {

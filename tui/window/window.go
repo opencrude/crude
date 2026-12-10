@@ -45,6 +45,8 @@ const (
 	// ResourcePanel is a workspace surface (Git, Problems, …) promoted from
 	// the dock to an ordinary tab. ID is the dock panel ID.
 	ResourcePanel ResourceKind = "panel"
+	// ResourceSettings is a Settings page in a shared tab group.
+	ResourceSettings ResourceKind = "settings"
 )
 
 type Resource struct {

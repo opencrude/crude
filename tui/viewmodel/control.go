@@ -298,7 +298,7 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		if owner.window != nil {
 			owner.window.MarkContentDirty()
 		}
-		if surface := m.settingsSurface(owner.window); surface != nil {
+		if surface := m.settingsControlOwner(owner.host, localID); surface != nil {
 			if outcome, ok := any(surface).(interface{ ControlActionOutcome(string) error }); ok {
 				if err := outcome.ControlActionOutcome(generic.ExpectedAction); err != nil {
 					m.forceFrame()
@@ -308,7 +308,7 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		}
 		actionCmd := m.applyHostPointerActions(res)
 		cmd := tea.Batch(res.Cmd, actionCmd)
-		if (res.Cmd != nil || actionCmd != nil) && (res.Cmd == nil || actionCmd == nil) && (done.memoryOwner != nil || done.boardOwner != nil || done.pickerOwner != nil || done.snippetOwner != nil || done.reviewOwner != nil || done.actionOwner != nil || done.navOwner != nil || done.inlayOwner != nil || done.completionOwner != nil || done.safetyOwner != nil || owner.body != nil || m.settingsSurface(owner.window) != nil) {
+		if (res.Cmd != nil || actionCmd != nil) && (res.Cmd == nil || actionCmd == nil) && (done.memoryOwner != nil || done.boardOwner != nil || done.pickerOwner != nil || done.snippetOwner != nil || done.reviewOwner != nil || done.actionOwner != nil || done.navOwner != nil || done.inlayOwner != nil || done.completionOwner != nil || done.safetyOwner != nil || owner.body != nil || m.settingsControlOwner(owner.host, localID) != nil) {
 			work := res.Cmd
 			if work == nil {
 				work = actionCmd
@@ -449,6 +449,21 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			m.handleTabSwitch()
 			m.releaseTabBarFocus()
 		} else {
+			if body := m.settings.tabs[in.Tab]; body != nil {
+				if body.Busy() {
+					return m.failShellControl(msg, control.Unavailable, "Wait for the Settings save to finish.")
+				}
+				if body.Unsaved() {
+					request := body.RequestClose()
+					if request.Cmd != nil {
+						m.showSettingsPrompt(request.Cmd().(settingsui.PromptMsg))
+						result.State = control.PendingDecision
+					}
+				} else {
+					m.closeSettingsPage(body.Model())
+				}
+				return m.replyShellControl(msg, result)
+			}
 			cmd := m.handleAgentTabClose(index)
 			if m.editor.dirtyPromptPath != "" {
 				result.State = control.PendingDecision
@@ -634,7 +649,7 @@ func (m *App) describeShellControl(in shellControlIntent, target control.Target)
 	if err != nil {
 		return d, control.Node{}, err
 	}
-	if surface := m.settingsSurface(owner.window); surface != nil {
+	if surface := m.settingsControlOwner(owner.host, localID); surface != nil {
 		if metadata, ok := any(surface).(interface {
 			ControlMetadata(ui.ComponentID, string) (control.Effect, bool, error)
 		}); ok {
@@ -702,7 +717,7 @@ func (m *App) captureShellControl(msg shellport.ControlRequestMsg) shellControlD
 		if decodeShellInput(msg.Envelope.Request.Input, &intent) == nil {
 			if owner, localID, err := m.resolveControlHost(intent.ComponentID, msg.Envelope.Request.Target); err == nil {
 				done.deckOwner = owner.body
-				done.settingsOwner = m.settingsSurface(owner.window)
+				done.settingsOwner = m.settingsControlOwner(owner.host, localID)
 				if done.settingsOwner != nil {
 					done.settingsModel = done.settingsOwner.Model()
 				}
@@ -776,7 +791,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		if done.settingsOwner != nil {
 			// Save freezes/rebuilds controls; Close can remove its own button.
 			// Completion belongs to the captured surface/model, not that button.
-			body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := m.settingsOwner(done.settingsModel)
 			valid = valid && body == done.settingsOwner && body.Model() == done.settingsModel
 		} else if done.memoryOwner != nil {
 			valid = valid && m.memoryBrowserVisible() && m.memoryBrowser == done.memoryOwner && m.memoryBrowser.Epoch() == done.memoryEpoch
@@ -1131,7 +1146,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		if !valid || completion.owner != m.ws || completion.generation != m.workspaces.switchGen.Load() {
 			return m.failShellControl(msg, control.Stale, "settings owner changed during save")
 		}
-		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
+		body := m.settingsOwner(completion.target)
 		if body == nil || body.Model() != completion.target || !completion.target.Saving() {
 			return m.failShellControl(msg, control.Stale, "settings lifetime changed during save")
 		}
@@ -1140,6 +1155,11 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			return m.failShellControl(msg, control.OperationFailed, completion.result.Err.Error())
 		}
 	case settingsui.CancelMsg:
+		if !valid {
+			return m.failShellControl(msg, control.Stale, "settings owner changed")
+		}
+		_, follow = m.Update(completion)
+	case settingsui.ScopeMsg, settingsui.NavigateMsg:
 		if !valid {
 			return m.failShellControl(msg, control.Stale, "settings owner changed")
 		}
@@ -1244,7 +1264,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		if completion.result.Err != nil {
 			return m.failShellControl(msg, control.OperationFailed, completion.result.Err.Error())
 		}
-		if !valid || completion.generation != done.generation || completion.owner != m.ActiveSession || completion.agentID != m.activeAgentTabID() || completion.draft != m.composer.input.Value() {
+		if !valid || !m.capabilityContextCurrent(completion) {
 			result.State, result.Fault = control.Partial, &control.Fault{Code: control.Stale, Message: "capability reference created; changed composer was not overwritten"}
 			if completion.reference.ID != "" {
 				result.ResourceIDs = []string{completion.reference.ID}

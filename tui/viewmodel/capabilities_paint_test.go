@@ -10,7 +10,7 @@ import (
 
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/surface"
-	"crude/tui/ui"
+
 	captypes "crude/types/capability"
 )
 
@@ -19,14 +19,15 @@ func TestCapabilityDeepLinkReflowsRetainedSettingsBeforeFirstPaint(test *testing
 	app.width, app.height = 160, 40
 	app.capabilities.snapshot = captypes.Snapshot{Generation: 1, Settings: captypes.Settings{Skills: map[string]captypes.SkillConfig{"local:fixture": {ID: "local:fixture", Name: "Evidence fixture", Mode: "manual"}}}, Entries: []captypes.Entry{{ID: "local:fixture", Name: "Evidence fixture", Kind: captypes.KindSkill, State: "available", Installed: true}}}
 	app.openCapabilityManager(captypes.KindSkill, "", "")
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	frame := window.Content.(*ui.WindowFrameWidget)
-	width, height := window.Size()
+	window := app.activeSettingsPage()
+	frame := settingsHostForTest(app, window)
+	width, height, tab := app.width, app.height, app.Win.ActiveTab().ID
 	paint := func() string {
-		frame.Host().Resize(width, height)
-		frame.Host().Layout()
+		frame = settingsHostForTest(app, app.activeSettingsPage())
+		frame.Resize(width, height)
+		frame.Layout()
 		buffer := surface.NewCellBuffer(width, height)
-		frame.Host().Paint(buffer)
+		frame.Paint(buffer)
 		var text strings.Builder
 		for row := range height {
 			for column := range width {
@@ -41,7 +42,7 @@ func TestCapabilityDeepLinkReflowsRetainedSettingsBeforeFirstPaint(test *testing
 		test.Fatalf("Skills deep-link painted another retained catalog:\n%s", first)
 	}
 	app.openCapabilityManager(captypes.KindMCP, "", "")
-	if !strings.Contains(paint(), "Search MCP") || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != window {
+	if !strings.Contains(paint(), "Search MCP") || app.Win.ActiveTab().ID != tab {
 		test.Fatal("MCP deep-link did not retain and reflow the same Settings frame")
 	}
 }
@@ -60,7 +61,7 @@ func TestCapabilityResultReachesOwningModelWhileCatalogControlHasFocus(test *tes
 	app := newFullTestApp(test)
 	app.width, app.height = 160, 40
 	command := app.openCapabilityManager(captypes.KindSkill, "", "")
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	window := app.activeSettingsPage()
 	var request settingsui.CapabilityRequestMsg
 	batch, ok := command().(tea.BatchMsg)
 	if !ok {
@@ -76,11 +77,11 @@ func TestCapabilityResultReachesOwningModelWhileCatalogControlHasFocus(test *tes
 	}
 	message := settingsui.CapabilityResultMsg{Target: request.Target, Sequence: request.Sequence, Action: request.Action, Snapshot: captypes.Snapshot{Generation: 1}}
 	app.applyCapabilityResult(message)
-	frame := window.Content.(*ui.WindowFrameWidget)
-	frame.Host().MarkLayout()
-	frame.Host().Layout()
+	frame := settingsHostForTest(app, window)
+	frame.MarkLayout()
+	frame.Layout()
 	buffer := surface.NewCellBuffer(124, 28)
-	frame.Host().Paint(buffer)
+	frame.Paint(buffer)
 	var painted strings.Builder
 	for row := 0; row < buffer.Height(); row++ {
 		for column := 0; column < buffer.Width(); column++ {

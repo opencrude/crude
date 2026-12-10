@@ -224,7 +224,7 @@ func (catalog *capabilityCatalog) moveActionFocus(index int, forward bool) {
 // backward to the last operation row or the page content.
 func (catalog *capabilityCatalog) moveDecisionFocus(forward bool) {
 	if forward {
-		catalog.owner.focusID(WorkspaceSettingsCloseBarID)
+		catalog.owner.focusAfterDetail()
 		return
 	}
 	if bars := catalog.actionBars(); len(bars) > 0 {

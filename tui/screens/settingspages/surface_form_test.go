@@ -52,8 +52,8 @@ func TestSettingsScrollbarReachesBottomAcrossResize(t *testing.T) {
 			if settled := paint(); settled != immediate {
 				t.Fatal("settled frame moved after scrollbar release")
 			}
-			if footer := s.Bounds().H - 1; s.scope.Bounds().Y != footer || s.accountEditorBar.Bounds().Y != footer {
-				t.Fatal("scope toggle is not aligned with footer buttons")
+			if footer := s.Bounds().H - 1; s.scope.Bounds().Y >= s.form.Bounds().Y || s.accountEditorBar.Bounds().Y != footer {
+				t.Fatal("scope did not stay above the form and actions below it")
 			}
 		})
 	}
@@ -221,46 +221,6 @@ func TestSettingsCategories_AllFormsPopulateFields(t *testing.T) {
 			t.Fatalf("category %q: painted form contains none of the field labels %v\nplain=%q",
 				category.Name, fieldLabels(wantFields), painted)
 		}
-	}
-}
-
-func TestSettingsCategories_SearchCategoryNameKeepsFields(t *testing.T) {
-	th := theme.DefaultDark()
-	model := New(th, setting.App{Theme: setting.Theme{Preset: "dark"}}, nil)
-	surface := NewSurface(th, model)
-	frame := ui.NewWindowFrameWidget(th, "settings-frame", ui.FrameWindow, "Settings", surface, nil, true, 90, 24)
-	surface.SetFocusHandler(frame.Focus)
-	surface.FocusSearch()
-	host := frame.Host()
-	host.Resize(90, 24)
-	host.Layout()
-
-	// Type a query that matches the Appearance category name only.
-	for _, r := range "appear" {
-		_ = host.Handle(tea.KeyPressMsg{Code: r, Text: string(r)})
-	}
-	host.MarkLayout()
-	host.Layout()
-
-	if model.SelectedCategory() != catAppearance {
-		t.Fatalf("selected=%d want Appearance (%d) after search appear", model.SelectedCategory(), catAppearance)
-	}
-	want := model.categories[catAppearance].Form.Fields()
-	if len(want) == 0 {
-		t.Fatal("Appearance model fields empty")
-	}
-	for _, field := range want {
-		ff := surface.form.Field(field.ID)
-		if ff == nil || ff.Bounds().Empty() {
-			t.Fatalf("search 'appear' emptied Appearance field %q (nil=%v empty=%v)",
-				field.ID, ff == nil, ff != nil && ff.Bounds().Empty())
-		}
-	}
-	buf := newTestBuffer(90, 24)
-	host.Paint(buf)
-	painted := bufferPlain(buf)
-	if !strings.Contains(painted, "Theme") {
-		t.Fatalf("search 'appear' left Appearance form without preset label; plain=%q", painted)
 	}
 }
 

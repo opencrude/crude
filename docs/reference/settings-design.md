@@ -13,85 +13,56 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
 
 ## Page anatomy
 
+The Settings gear uses the shell's activity rail. The adjacent sidebar uses
+its standard filter, grouped list and resizable outer divider. The selected
+category opens in a normal Settings tab. There is no Settings overlay or
+second sidebar in the page.
+
 ```
- Search settings  ⌕ │ Title  12                         ← accent title, muted count
- ───────────────── │ One sentence saying what this page is for.
- AI                │
-  Accounts         │ Section ─────────────────────────────
-  Agents         ● │ ▎Label                 [ ‹ On  › ]      ← focused: accent edge + label
-  …                │
-                   │  Label                 [ 300      ]  ms
-                   │
-                   │  Label                  Errors Warnings Info Hints
-                   │ What the hovered (else focused) setting does.
- ──────────────────┼─────────────────────────────────────────────────
-  Application  Workspace │ Page notice            ● Unsaved  [ Save ]  [ Close ]
+ Settings sidebar     │ Settings ×
+ Search settings   ⌕  ├────────────────────────────────────────────
+ IDE                 │ Title
+   General         ◇ │ One sentence about the page.
+   Editor          ● │  Application  Workspace   project-name
+ AI                  │
+   Accounts          │ Section ────────────────────────────
+   Agents            │ ▎Label                   [ ‹ On › ]
+                     │ Field help or validation
+                     ├────────────────────────────────────────────
+                     │ Notice     [ Restore defaults ] ● Unsaved [ Save ]
 ```
 
-- **Header (three rows)**, painted by the surface for every page, list or form:
-  title, subtitle, one breathing row. Editors show a breadcrumb trail
-  (`Language Tools ▸ Go (gopls)`): parents are muted and clicking the first
-  segment goes back; the current page is accent and bold. Collections show their
-  size as a muted count after the title. Catalogs never paint their own title.
-  Detail pages use the subtitle for their install state and description.
-- **Body**: one row per field with one breathing row between fields, two before
-  a section heading and one after it. Every settings form is built by
-  `newSettingsForm`; no page sets its own gap or description policy.
-- **Field help** reads in the body's last row, the breathing row directly
-  above the footer rule (`WorkspaceSettingsSurface.paintHelp`): the hovered
-  field's description, otherwise the focused field's, or its validation errors
-  in error ink. One row, ending with `…` when longer; it takes no body rows and
-  nothing moves when it changes. While Save locks the fields, this row shows
-  what the save waits for; a narrow footer keeps the short Waiting state.
-  Completion restores ordinary field help.
-  Write one useful sentence that fits an ordinary 80-column content pane;
-  retain behavior and important constraints without turning help into a
-  paragraph. Narrow panes elide at their actual width.
-- **Footer (rule + one row)**, owned by `WorkspaceSettingsSurface.layoutFooter`
-  and resolved per page by `footer()`: the Application/Workspace switch, a `│`
-  separator continuing the rail divider (joined to the rule with `┼`), the page
-  notice (a pending decision, an error, an operation's progress), then
-  `● Unsaved changes`/`Saving…`/the save error and the buttons. Field help is
-  never footer content. A native value edit invalidates this footer's layout as
-  well as paint, including clean → dirty → clean without a resize. At constrained
-  widths dirty status uses **● Unsaved** before eliding; the page reset caption
-  shortens to **Reset** before crowding out readable dirty/save-error status
-  beside Save. Gaps between footer button groups shrink next, so the smallest
-  native window keeps Unsaved readable. One cell still separates status text
-  from the buttons. Its confirmation still names the exact page and reset effect.
-  Hover **Unsaved changes** for the affected pages, fields and editor drafts.
-  Tab to that control and press Enter to read the same details. The list
-  shows labels only, not entered values or credentials.
-- **Decision buttons live in the footer**, and `[ Close ]` is always the
-  rightmost one, on every page; closing with unsaved work opens the discard
-  decision. Preference pages show `[ Save ]` (enabled only when dirty) before
-  it. Every editor or detail page puts its own decisions there instead of Save,
-  primary first and Back last: `[ Save changes ] [ Back ]` (account),
-  `[ Apply agent ] [ Back ]`, `[ Restore default ] [ Done ]` (language server,
-  edits apply live), `[ Install ] [ Back ]` (capability detail). Page operations
-  (Read file, Connect, Disable, …) stay in the body above the footer.
-- **Rail**: categories grouped under quiet headings. A page holding unsaved edits
-  shows a warning-ink `●` at its right edge, so work is never lost off-screen.
-  In the default Application scope, a muted `◇` instead marks sections with
-  workspace choices. One existing subtitle line explains switching scope to
-  review them; no extra row, banner, dialog or automatic navigation is added.
-  Unsaved `●` wins, and Workspace scope does not repeat the marker.
-- **Navigation** has one path, `openCategory`, shared by rail clicks and search
-  Enter: a clean editor closes, a dirty one asks first and the navigation resumes
-  after the decision. Hover and wheel over the rail never navigate.
-  The Application/Workspace switch loads the other layer in the same window.
-  It keeps the current page and scroll where available, and asks before it
-  discards unsaved work.
+- **Header:** title, subtitle and scope switch. Editors use clickable
+  breadcrumbs. Collections show a muted count beside the title. The workspace
+  name follows the scope switch on Workspace pages, including moved pages.
+- **Body:** one row per field, with one breathing row between fields. Use
+  `newSettingsForm` for field spacing and help. Each collection owns its
+  search, rows and detail actions. The content never draws category navigation.
+- **Field help:** the hovered or focused field's help or validation reads in
+  the last body row above the footer rule. During Save, the row can say what
+  the operation waits for. Elide to the actual pane width. Numeric controls reserve room for the
+  number and caret before the unit. A short pane may elide the unit, not the number.
+- **Footer:** the page notice and Save state share a row with decisions. Reset
+  shortens to **Reset** when necessary; long status shortens to **Unsaved**.
+  Hover the unsaved status, or Tab to it and press Enter, to see pending field
+  and draft names, never their values. Editors use their own Save and Back
+  actions. Close belongs to the tab, pane window, or bottom panel.
+- **Sidebar:** the current category is selected; **●** identifies unsaved work.
+  In Application scope, **◇** marks categories with Workspace choices. Unsaved
+  takes precedence. Enter on a search result and clicking a category use the
+  same navigation. Hover and wheel do not change pages.
 
-The rail starts with IDE, then AI, Security and Network. Settings opens on
-**General** unless a command asks for a specific page. General holds updates,
-workspace and Git confirmations, conversation behavior and attachment opening.
-**Appearance** holds the theme, file tree (including Nerd Font icons), window
-layout and text display. Editor and Terminal follow, then Notifications, Code
-Intelligence, Language Tools and Local History. Moving a field between pages
-does not change its setting path: search, workspace markers and page reset all
-follow the page that owns it. Updates is a General section, not another rail
-page. In Workspace scope, the update control shows **Application only**.
+The IDE group starts with **General**, then Appearance, Editor, Terminal,
+Notifications, Code Intelligence, Language Tools and Local History. AI,
+Security and Network follow. General contains updates, workspace and Git
+confirmations, conversation behavior and attachment opening. A moved field's
+search terms, overrides and reset still follow its owning category.
+
+Switching categories or scopes does not abandon unsaved work or start a Save.
+Use the [shared placement actions](main-view-panes.md#settings-pages) to keep
+one page visible while working on another. An exact link reveals an existing
+page instead of opening a competing editor. Esc and breadcrumbs navigate out
+of details; closing a dirty page opens a shared confirmation.
 
 ## Controls
 

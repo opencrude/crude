@@ -55,8 +55,8 @@ func TestConnectedSettingsAccountKeepAndFailedPreferenceDraft(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	app := shell.app
 	app.openApplicationAccounts()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(parent)
+	parent := app.activeSettingsPage()
+	body := parent
 	model := body.Model()
 	body.ShowAccounts()
 	model.SelectAccountForTest("one")
@@ -88,8 +88,8 @@ func TestConnectedSettingsAccountKeepAndFailedPreferenceDraft(t *testing.T) {
 
 	// Start from a fresh retained form; real Save emits the owner-fenced message.
 	app.openApplicationSettings()
-	parent = app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body = app.settingsSurface(parent)
+	parent = app.activeSettingsPage()
+	body = parent
 	model = body.Model()
 	// Appearance is the category that owns the preset form, not the initial rail page.
 	appearance := -1
@@ -114,7 +114,7 @@ func TestConnectedSettingsAccountKeepAndFailedPreferenceDraft(t *testing.T) {
 	}
 	_, cmd = app.Update(save.Cmd())
 	runAppCommand(t, app, cmd)
-	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || model.Saving() || model.SaveError() == "" {
+	if app.activeSettingsPage() != parent || model.Saving() || model.SaveError() == "" {
 		t.Fatal("durable failure closed form or stranded busy state")
 	}
 	if !reflect.DeepEqual(model.AppSettings().Theme, before.Theme) || before.Theme.Preset != "light" {
@@ -144,7 +144,7 @@ func TestConnectedPreferenceSaveWaitsForAppliedTopic(t *testing.T) {
 			shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 			app := shell.app
 			app.openApplicationSettings()
-			body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := app.activeSettingsPage()
 			model := body.Model()
 			for index, category := range model.Categories() {
 				if category.Form != nil && category.Form.Field("preset") != nil {

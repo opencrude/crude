@@ -110,14 +110,14 @@ type predictionSettingsVisualModel struct {
 }
 
 func (m *predictionSettingsVisualModel) body() *settingsui.WorkspaceSettingsSurface {
-	return m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	return m.activeSettingsPage()
 }
 
 func (m *predictionSettingsVisualModel) form() *ui.Form {
 	body := m.body()
 	if body != nil {
 		for _, child := range body.Children() {
-			if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID {
+			if form, ok := child.(*ui.Form); ok {
 				return form
 			}
 		}
@@ -137,11 +137,11 @@ func (m *predictionSettingsVisualModel) focusMode() error {
 	// Fixture-only category/focus navigation bypasses an input EventResult.
 	// Invalidate its retained frame just as the normal navigation router does;
 	// observing or editing values never repairs presentation on the reader.
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-		frame.Host().MarkLayout()
+	window := m.activeSettingsPage()
+	if frame := settingsHostForTest(m.App, window); frame != nil {
+		frame.MarkLayout()
 	}
-	window.MarkContentDirty()
+	m.markSettingsChanged(window)
 	return nil
 }
 
@@ -251,7 +251,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 		saved.Prediction != (setting.WorkspacePrediction{
 			Mode: want.savedMode, HourlyTokenLimit: want.savedCap,
 		}) || (len(model.Edits()) != 0) != want.dirty {
-		return false, fmt.Errorf("ordinary keys did not retain exact draft/committed mode, cap, or dirty state; Enter=%d", m.enters)
+		return false, fmt.Errorf("ordinary keys changed the wrong field: Enter=%d draft=%s/%d saved=%s/%d dirty=%t focused=%s", m.enters, draft.Prediction.Mode, draft.Prediction.HourlyTokenLimit, saved.Prediction.Mode, saved.Prediction.HourlyTokenLimit, len(model.Edits()) != 0, m.rootHost.Focused())
 	}
 	for _, leaf := range []struct{ id, value string }{
 		{"prediction.mode", string(want.draftMode)},
@@ -306,7 +306,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 		}
 	}
 	paint := ansi.Strip(m.App.View().RenderContent())
-	for _, label := range []string{"Workspace Settings", "Code Intelligence", "Save", "Close"} {
+	for _, label := range []string{"Workspace", "Code Intelligence", "Save"} {
 		if !strings.Contains(paint, label) {
 			return false, fmt.Errorf("native frame does not paint literal %q", label)
 		}
@@ -333,7 +333,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 		// unrelated category-rail marker as evidence that Save is unsaved.
 		visible := false
 		for line := range strings.SplitSeq(paint, "\n") {
-			if strings.Contains(line, "Save") && strings.Contains(line, "Close") &&
+			if strings.Contains(line, "Save") &&
 				strings.Contains(line, "● Unsaved") {
 				visible = true
 			}
@@ -389,7 +389,7 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 	// Prepared presentation only: use the production settings opener and
 	// existing category-navigation fixture. No preference value/authority edit.
 	shell.app.openWorkspaceSettings()
-	body := shell.app.settingsSurface(shell.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := shell.app.activeSettingsPage()
 	if body == nil {
 		t.Fatal("fixture could not mount Workspace Settings")
 	}

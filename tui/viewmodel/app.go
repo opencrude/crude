@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -47,7 +48,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/tui/ui/popup"
 	"crude/tui/window"
 	"crude/tui/wm"
 	"crude/types/attachment"
@@ -384,6 +384,9 @@ func (m *App) SwitchProject(projectDir string) error {
 	if sameWorkspaceRoot(m.ws.RootPath(), projectDir) {
 		return nil
 	}
+	if reason := m.settingsLeaveReason(); reason != "" {
+		return errors.New(reason)
+	}
 	for _, tab := range m.EditorState.Tabs {
 		if tab != nil && tab.Editor != nil {
 			if saving := m.editor.saves[tab.Editor.BufferID()]; saving != nil && saving.inFlight {
@@ -680,40 +683,30 @@ func (m *App) openFilePickerWindow() {
 	})
 }
 
-// openWorkspaceSettings opens the JetBrains-style workspace settings as a floating window.
-func (m *App) openWorkspaceSettings() {
-	m.openSettings(setting.ScopeWorkspace)
-}
+func (m *App) openWorkspaceSettings() { m.openSettings(setting.ScopeWorkspace) }
 
-func (m *App) openApplicationSettings() {
-	m.openSettings(setting.ScopeApplication)
-}
+func (m *App) openApplicationSettings() { m.openSettings(setting.ScopeApplication) }
 
 func (m *App) openApplicationAccounts() {
-	m.openSettingsTo(setting.ScopeApplication, true)
-}
-
-func (m *App) openApplicationMainAgent() tea.Cmd {
-	return m.openApplicationAgent("role/default")
-}
-
-func (m *App) openApplicationAgent(id string) tea.Cmd {
-	return m.openApplicationAgentPage(id, "")
-}
-
-// openApplicationAgentPage opens one agent's settings on one tab.
-func (m *App) openApplicationAgentPage(id, page string) tea.Cmd {
-	m.openSettingsTo(setting.ScopeApplication, false)
-	if fw := m.windowManager.Window(string(ui.OverlayWorkspaceSettings)); fw != nil {
-		if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-			if body, ok := frame.Body().(*settingsui.WorkspaceSettingsSurface); ok {
-				cmd := body.ShowAgentPage(id, page)
-				frame.Host().MarkLayout()
-				return cmd
-			}
-		}
+	body, created := m.openSettingsPage(setting.ScopeApplication, settingsui.PageAccounts, "")
+	if created && len(m.ws.AppDefaults().Accounts) == 0 {
+		body.ShowAccountSetup()
+		m.markSettingsChanged(body)
 	}
-	return nil
+}
+
+func (m *App) openApplicationMainAgent() tea.Cmd { return m.openApplicationAgent("role/default") }
+
+func (m *App) openApplicationAgent(id string) tea.Cmd { return m.openApplicationAgentPage(id, "") }
+
+func (m *App) openApplicationAgentPage(id, page string) tea.Cmd {
+	body, created := m.openSettingsPage(setting.ScopeApplication, settingsui.PageAgents, id)
+	if !created {
+		return nil
+	}
+	cmd := body.ShowAgentPage(id, page)
+	m.markSettingsChanged(body)
+	return cmd
 }
 
 // settingsLayers is the one source Settings is built from: the application
@@ -725,131 +718,6 @@ func (m *App) settingsLayers() (application, effective setting.App, overrides se
 		effective.Agents = m.ws.WorkspaceAgentDefaults()
 	}
 	return application, effective, overrides
-}
-
-func (m *App) openSettings(scope setting.Scope) {
-	m.openSettingsTo(scope, false)
-}
-
-func (m *App) openSettingsTo(scope setting.Scope, accounts bool) {
-	m.overlayHost.Close(ui.OverlaySettingsPrompt)
-	m.overlayHost.Close(ui.OverlayWorkspaceSettings)
-
-	appDefaults, effective, overrides := m.settingsLayers()
-	working := appDefaults
-	title := "Application Settings"
-	if scope == setting.ScopeWorkspace {
-		working = effective
-		title = "Workspace Settings"
-	}
-	wsWidget := popup.NewWorkspaceSettingsScoped(m.Theme, working, m.settings.providerPresets, scope, appDefaults, overrides)
-	if body, ok := wsWidget.Component().(*settingsui.WorkspaceSettingsSurface); ok {
-		body.Model().SetCapabilitySnapshot(m.capabilities.snapshot)
-		m.bindRemoteSettings(body)
-	}
-
-	w, h := fitFloatingSize(m.width, m.height, minInt(124, m.width-8), minInt(28, m.height-4), 60, 18)
-	frame := ui.NewWindowFrameWidget(
-		m.Theme,
-		ui.NewID(ui.RootID, "workspace-settings-frame"),
-		ui.FrameWindow,
-		title,
-		wsWidget.Component(),
-		wsWidget,
-		true,
-		w,
-		h,
-	)
-	wsWidget.SetFocusHandler(frame.Focus)
-	win := wm.NewFloatingWindow(string(ui.OverlayWorkspaceSettings), title, frame,
-		w, h,
-		wm.WithDecoration(true),
-		wm.WithMovable(true),
-		wm.WithResizable(true),
-		wm.WithClosable(true),
-		wm.WithFocusable(true),
-		wm.WithModal(true),
-		wm.WithMinSize(minInt(60, w), minInt(18, h)),
-		wm.WithMaxSize(maxInt(w, m.width-2), maxInt(h, m.height-2)),
-		wm.WithClickOutside(wm.ClickOutsideIgnore),
-	)
-	wm.CenterOnScreen(win, m.width, m.height)
-	m.overlayHost.Open(ui.OverlayWorkspaceSettings, win, ui.ModalDialogPolicy(), func() {
-		if body := m.settingsSurface(win); body != nil {
-			body.CancelRemoteAccess()
-			body.CancelCodeTools()
-		}
-		if m.settings.prompt != nil && m.settings.prompt.parent == win {
-			m.overlayHost.Close(ui.OverlaySettingsPrompt)
-		}
-		// A tool confirmation that sent the user here to turn on Auto Review
-		// stayed pending behind the settings window; re-present it now.
-		m.openNextAgentPrompt()
-	})
-	frame.Host().MarkLayout()
-	frame.Host().Layout()
-	if accounts {
-		if len(appDefaults.Accounts) == 0 {
-			wsWidget.ShowAccountSetup()
-		} else {
-			wsWidget.ShowAccounts()
-		}
-		frame.Host().MarkLayout()
-		frame.Host().Layout()
-	} else {
-		wsWidget.FocusSearch()
-	}
-	win.MarkContentDirty()
-	m.requestSettingsShellInventory()
-}
-
-// switchSettingsScope replaces only the draft; the window and its retained
-// controls still own geometry, focus and scroll. A delayed request belongs to
-// the old draft, not the next window or scope.
-func (m *App) switchSettingsScope(msg settingsui.ScopeMsg) {
-	if m.overlayHost == nil || m.ws == nil || msg.Target == nil || msg.Scope == msg.Target.Scope() ||
-		(msg.Scope != setting.ScopeApplication && msg.Scope != setting.ScopeWorkspace) {
-		return
-	}
-	win := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := m.settingsSurface(win)
-	if body == nil || body.Model() != msg.Target || msg.Target.Saving() {
-		return
-	}
-	application, effective, overrides := m.settingsLayers()
-	working := application
-	if msg.Scope == setting.ScopeWorkspace {
-		working = effective
-	}
-	next := settingsui.NewScoped(m.Theme, working, m.settings.providerPresets, msg.Scope, application, overrides)
-	next.SetCapabilitySnapshot(m.capabilities.snapshot)
-	body.SetScopeModel(next)
-	m.bindRemoteSettings(body)
-	win.Content.(*ui.WindowFrameWidget).Host().MarkLayout()
-	win.MarkContentDirty()
-}
-
-func (m *App) updateSettingsWindowTitle() {
-	if m.windowManager == nil {
-		return
-	}
-	fw := m.windowManager.Window(string(ui.OverlayWorkspaceSettings))
-	if fw == nil {
-		return
-	}
-	frame, ok := fw.Content.(*ui.WindowFrameWidget)
-	if !ok {
-		return
-	}
-	body, ok := frame.Body().(*settingsui.WorkspaceSettingsSurface)
-	if !ok || frame.Frame() == nil {
-		return
-	}
-	if title := body.WindowTitle(); title != frame.Frame().Title() {
-		frame.Frame().SetTitle(title)
-		frame.Host().MarkLayout()
-		fw.MarkContentDirty()
-	}
 }
 
 func fitFloatingSize(screenW, screenH, preferredW, preferredH, minW, minH int) (int, int) {
@@ -896,9 +764,6 @@ func (m *App) handleQuit() (tea.Model, tea.Cmd) {
 	// First, close any focused floating window
 	if m.windowManager != nil {
 		if fw := m.focusedPopup(); fw != nil {
-			if fw.ID == string(ui.OverlayWorkspaceSettings) {
-				return m, m.closePopupWindowByID(fw.ID)
-			}
 			m.overlayHost.Close(ui.OverlayID(fw.ID))
 			return m, nil
 		}
@@ -919,6 +784,12 @@ func (m *App) handleQuit() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if body := m.activeSettingsPage(); body != nil {
+		return m, body.RequestClose().Cmd
+	}
+	if body := m.activeSettingsDeck(); body != nil && m.termDockOwnsKeys() {
+		return m, body.RequestClose().Cmd
+	}
 	// If there's an editor open, close it
 	if m.isGitReviewActive() {
 		return m, m.handleAgentTabClose(m.Win.ActiveIndex())
@@ -941,6 +812,9 @@ func (m *App) handleQuit() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if reason := m.settingsLeaveReason(); reason != "" {
+		return m, m.reviewSettingsBeforeQuit()
+	}
 	// No tabs left and no sessions: quit
 	for _, tab := range m.EditorState.Tabs {
 		if tab == nil || tab.Editor == nil {

@@ -29,7 +29,6 @@ const (
 	OverlayPreferenceConfirm OverlayID = "preference-confirm"
 	OverlayWorkspaceTrust    OverlayID = "workspace-trust"
 	OverlayFilePicker        OverlayID = "filepicker"
-	OverlayWorkspaceSettings OverlayID = "workspace-settings"
 	OverlaySettingsPrompt    OverlayID = "settings-prompt"
 	OverlayCapabilityPicker  OverlayID = "capability-picker"
 	OverlayLocalHistory      OverlayID = "local-history"

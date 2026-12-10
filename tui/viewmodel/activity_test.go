@@ -203,6 +203,9 @@ func TestRailClickTogglesSidebarForEveryView(t *testing.T) {
 			app.paintShellFrame()
 
 			railY := func(v activitybar.View) int {
+				if v == activitySettings {
+					return app.height - app.chromeBottomRows() - 1
+				}
 				for i, candidate := range activitybar.Views() {
 					if candidate == v {
 						return app.shellTopRow() + i*activitybar.RowStride
@@ -345,12 +348,12 @@ func TestActivityBarGearOpensApplicationSettings(t *testing.T) {
 	if cmd != nil {
 		cmd()
 	}
-	win := app.windowManager.Window("workspace-settings")
+	win := app.activeSettingsPage()
 	if win == nil {
 		t.Fatal("gear click must open settings")
 	}
-	if win.Title != "Application Settings" {
-		t.Fatalf("title=%q want Application Settings", win.Title)
+	if app.Win.ActiveTab().Title != "Settings" || app.activity.bar.Active() != activitySettings {
+		t.Fatal("gear did not select the Settings destination and tab")
 	}
 }
 

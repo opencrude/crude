@@ -55,7 +55,7 @@ func TestConnectedSettingsHeaderTableKeepsStoredValues(t *testing.T) {
 	save := func(table string) map[string]string {
 		t.Helper()
 		app.openApplicationAccounts()
-		body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+		body := app.activeSettingsPage()
 		model := body.Model()
 		body.ShowAccounts()
 		model.SelectAccountForTest("one")

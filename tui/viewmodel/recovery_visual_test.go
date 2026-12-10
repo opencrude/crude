@@ -15,7 +15,7 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
-	"crude/tui/ui"
+
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/types/recovery"
@@ -116,16 +116,16 @@ func (model *runRecoveryVisualModel) setRecovery(state recovery.State) {
 }
 
 func (model *runRecoveryVisualModel) selectNetworkPage(label string) {
-	if body := model.settingsSurface(model.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil {
+	if body := model.activeSettingsPage(); body != nil {
 		for _, item := range body.Model().CategoryItems() {
 			if item.Label == label {
 				body.Model().SelectCategory(item.Payload.(int))
 				body.SetModel(body.Model())
-				window := model.overlayHost.Window(ui.OverlayWorkspaceSettings)
-				if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-					frame.Host().MarkLayout()
+				window := model.activeSettingsPage()
+				if frame := settingsHostForTest(model.App, window); frame != nil {
+					frame.MarkLayout()
 				}
-				window.MarkContentDirty()
+				model.markSettingsChanged(window)
 				return
 			}
 		}
@@ -164,7 +164,7 @@ func (model *runRecoveryVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd
 			model.ApplyThemePreset(preset)
 			return model, nil
 		case tea.KeyF8:
-			model.overlayHost.Close(ui.OverlayWorkspaceSettings)
+			closeSettingsForTest(model.App)
 			return model, nil
 		case tea.KeyF9:
 			return model, tea.Quit

@@ -661,9 +661,9 @@ func (m *lspSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key.Code {
 		case tea.KeyF6:
 			m.openApplicationSettings()
-			fw := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
+			fw := m.activeSettingsPage()
 			if fw != nil {
-				body := m.settingsSurface(fw)
+				body := fw
 				for i, category := range body.Model().Categories() {
 					if category.Name == "Language Servers" {
 						body.Model().SelectCategory(i)
@@ -671,10 +671,10 @@ func (m *lspSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				body.SetModel(body.Model())
-				if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-					frame.Host().MarkLayout()
+				if frame := settingsHostForTest(m.App, fw); frame != nil {
+					frame.MarkLayout()
 				}
-				fw.MarkContentDirty()
+				m.markSettingsChanged(fw)
 			}
 			return m, nil
 		case tea.KeyF9:

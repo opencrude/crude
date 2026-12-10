@@ -577,6 +577,10 @@ func (m *App) switchRemoteBackend(id, root string) tea.Cmd {
 	if id == s.current {
 		return m.attachRemoteWorkspace(root, "")
 	}
+	if reason := m.settingsLeaveReason(); reason != "" {
+		m.showOperationFailure("Could not switch connections", reason)
+		return nil
+	}
 	m.workspaces.pruneRemotePreparations()
 	if m.workspaces.switchIntent != nil || m.workspaces.attachPending {
 		return nil
@@ -625,11 +629,9 @@ func (m *App) bindRemoteSettings(body *settingsui.WorkspaceSettingsSurface) {
 	}
 }
 func (m *App) cancelRemoteSettings() {
-	m.cancelCodeToolsSettings()
-	if m.overlayHost != nil {
-		if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil {
-			body.CancelRemoteAccess()
-		}
+	for _, body := range m.settings.pages {
+		body.CancelCodeTools()
+		body.CancelRemoteAccess()
 	}
 }
 func (m *App) cancelRemoteEditor() {
@@ -639,20 +641,12 @@ func (m *App) cancelRemoteEditor() {
 	}
 }
 func (m *App) applyRemoteSettingsMessage(target *settingsui.Model, msg tea.Msg) tea.Cmd {
-	if m.overlayHost == nil {
-		return nil
-	}
-	fw := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := m.settingsSurface(fw)
-	if body == nil || body.Model() != target {
+	body := m.settingsOwner(target)
+	if body == nil {
 		return nil
 	}
 	_, cmd := target.Update(msg)
 	body.SetModel(target)
-	if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-		frame.Host().MarkLayout()
-	}
-	fw.MarkContentDirty()
-	m.forceFrame()
+	m.markSettingsChanged(body)
 	return cmd
 }

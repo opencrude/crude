@@ -253,7 +253,7 @@ func TestCodeToolsSettingsDetailsAndRemovalNeedExactNativeDecision(t *testing.T)
 	}
 	for _, size := range []ui.Size{{W: 124, H: 30}, {W: 80, H: 24}} {
 		plain := bufferPlain(paintAccountSurface(t, s, size.W, size.H))
-		if !strings.Contains(plain, "Review removal") || !strings.Contains(plain, "Will remove") || !strings.Contains(plain, "Remove") || !strings.Contains(plain, "Close") {
+		if !strings.Contains(plain, "Review removal") || !strings.Contains(plain, "Will remove") || !strings.Contains(plain, "Remove") {
 			t.Fatalf("review not rendered at %+v:\n%s", size, plain)
 		}
 	}
@@ -816,7 +816,7 @@ func TestLanguageToolsRefreshIsVisibleOnNarrowPage(t *testing.T) {
 func TestLanguageToolsServerLimitEndsTheActionRow(t *testing.T) {
 	// Page widths 92, 87 and 47: one action row, wrapped more actions, and a
 	// page too narrow for the more actions and the link together.
-	for _, size := range []struct{ w, rows int }{{125, 1}, {120, 2}, {80, 0}} {
+	for _, size := range []struct{ w, rows int }{{96, 1}, {91, 2}, {51, 0}} {
 		m := New(theme.DefaultDark(), setting.App{LSP: setting.DefaultLSP()}, nil)
 		m.SelectCategory(catLanguageServers)
 		h := newEditorHarness(t, m, size.w, 30)
@@ -1082,7 +1082,11 @@ func TestLanguageToolActionsStageOnlyTheExactConfiguration(t *testing.T) {
 	if _, present := m.lspLanguages["fixture-one"]; present || m.lspLanguages["fixture-two"].Command != "two-lsp" {
 		t.Fatal("remove draft affected the wrong configuration")
 	}
-	if result := c.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.capacity"}); !result.Handled || m.SelectedCategory() != catLSP || s.form.Field("max-servers") == nil {
-		t.Fatal("Server limit did not open the resource setting")
+	result := c.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.capacity"})
+	if !result.Handled || result.Cmd == nil {
+		t.Fatal("Server limit did not request navigation")
+	}
+	if msg, ok := result.Cmd().(NavigateMsg); !ok || msg.Target != m || msg.Page != "code-intelligence" {
+		t.Fatal("Server limit requested the wrong Settings page")
 	}
 }

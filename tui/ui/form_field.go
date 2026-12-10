@@ -471,7 +471,10 @@ func (ff *FormField) boxWidth(width int) int {
 	available := max(1, width-ff.valueX(width))
 	switch {
 	case (ff.field.Unit != "" || ff.field.Numeric) && (ff.field.Type == FieldText || ff.field.Type == FieldPassword):
-		return ff.unitInputWidth(available, max(shortControlW, rendering.VisibleWidth(ff.field.Value.String())+4), 3)
+		digits := rendering.VisibleWidth(ff.field.Value.String())
+		// The unit yields before the value and the caret. A box with only
+		// one content cell scrolls a single-digit value out of view.
+		return ff.unitInputWidth(available, max(shortControlW, digits+4), max(4, digits+3))
 	case ff.field.Type == FieldCycle && ff.field.Style == StyleSwitch:
 		// A switch is a compact ‹ On › box sized to its widest state.
 		return min(available, ff.maxOptionWidth()+6)

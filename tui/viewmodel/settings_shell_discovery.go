@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"crude/tui/ui"
 	"crude/types/setting"
 )
 
@@ -15,18 +14,10 @@ func (m *App) requestSettingsShellInventory() {
 }
 
 func (m *App) applySettingsShellInventory(effective setting.App) {
-	if m.overlayHost == nil {
-		return
+	for _, body := range m.settings.pages {
+		changed := body.UpdateCompactionChecks(effective.CompactionChecks)
+		if body.UpdateShellInventory(effective.TerminalShells, effective.AgentShells) || changed {
+			m.markSettingsChanged(body)
+		}
 	}
-	win := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := m.settingsSurface(win)
-	changed := body.UpdateCompactionChecks(effective.CompactionChecks)
-	if !body.UpdateShellInventory(effective.TerminalShells, effective.AgentShells) && !changed {
-		return
-	}
-	if frame, ok := win.Content.(*ui.WindowFrameWidget); ok {
-		frame.Host().MarkLayout()
-	}
-	win.MarkContentDirty()
-	m.forceFrame()
 }

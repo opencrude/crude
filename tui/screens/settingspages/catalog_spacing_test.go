@@ -64,9 +64,6 @@ func TestEverySettingsCatalogActionsTouchFooterRule(t *testing.T) {
 				if !strings.Contains(row, "[ ") || !body.helpRect.Empty() {
 					t.Fatalf("catalog actions are not adjacent to footer rule:\n%s", bufferPlain(buf))
 				}
-				if !strings.Contains(settingsRow(buf, y+2, size.W), "[ Close ]") {
-					t.Fatal("catalog moved or obscured the shared footer")
-				}
 				// Exercise an enabled painted action, not layout alone.
 				// Language Tools wraps its primary actions above History/Refresh.
 				// With no connected inventory service, those secondary actions

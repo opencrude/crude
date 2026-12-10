@@ -31,7 +31,7 @@ func TestCapabilitySlashCommandsOpenSimpleModalWithoutChangingDraft(t *testing.T
 	}}
 	for _, route := range []struct{ command, label string }{{"/skills", "Guide"}, {"/mcps", "Documentation"}} {
 		commands := app.handleInputEvent(input.SlashCommandEvent{Command: route.command})
-		if len(commands) != 1 || commands[0] == nil || !app.overlayHost.IsOpen(ui.OverlayCapabilityPicker) || app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+		if len(commands) != 1 || commands[0] == nil || !app.overlayHost.IsOpen(ui.OverlayCapabilityPicker) || app.activeSettingsPage() != nil {
 			t.Fatal("slash route did not open the simple capabilities modal", route.command)
 		}
 		paint := ansi.Strip(app.View().RenderContent())
@@ -170,7 +170,7 @@ func TestCapabilityModalManageButtonOpensSettings(t *testing.T) {
 	app.capabilities.snapshot = captypes.Snapshot{Settings: captypes.Settings{Connections: map[string]captypes.ConnectionConfig{"docs": {ID: "docs", Name: "Documentation"}}}}
 	app.openCapabilityPickerTab(captypes.KindMCP, "")
 	cmd, handled := app.handleCapabilityPickerAction(ui.Action{ID: "capability-picker.manage", Payload: capabilitypicker.ManageTarget{Kind: captypes.KindMCP}})
-	if !handled || app.overlayHost.IsOpen(ui.OverlayCapabilityPicker) || !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if !handled || app.overlayHost.IsOpen(ui.OverlayCapabilityPicker) || app.activeSettingsPage() == nil {
 		t.Fatal("Install & manage did not hand off to Settings")
 	}
 	_ = cmd

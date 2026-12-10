@@ -51,6 +51,12 @@ func (m *App) captureViewPanes() ([]viewstate.Pane, *viewstate.PaneNode, int, bo
 			panes[i].Active = active.Resource.ID
 		}
 		hasFiles = hasFiles || len(panes[i].Files) > 0
+		for _, tab := range m.Win.GroupTabs(group) {
+			if tab.Resource.Kind == window.ResourceSettings {
+				hasFiles = true
+				break
+			}
+		}
 	}
 	if !hasFiles {
 		return nil, nil, 0, false
@@ -90,7 +96,13 @@ func capturePaneNode(node *window.PaneNode, index map[window.GroupID]int, depth 
 // It runs before the first frame and on a workspace switch, when the window is
 // empty. Existing work always wins.
 func (m *App) restoreViewPanes(memory viewstate.Memory) {
-	if m.Win == nil || m.Win.TabCount() > 0 || len(memory.Panes) == 0 || memory.PaneLayout == nil {
+	if m.Win == nil || m.Win.TabCount() > 0 {
+		return
+	}
+	if len(memory.Panes) == 0 || memory.PaneLayout == nil {
+		if len(memory.Settings) != 0 {
+			m.restoreSettingsPlacement(memory.Settings, m.Win.GroupIDs())
+		}
 		return
 	}
 	groups := m.Win.GroupIDs()
@@ -144,6 +156,12 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 		}
 		activePath := pane.Active
 		restoreForeground := restored[i] == active
+		for _, page := range memory.Settings {
+			if page.Placement == "tab" && page.Pane == i && page.Selected {
+				restoreForeground = false
+				break
+			}
+		}
 		entryFile, newFile := "", ""
 		if restoreForeground {
 			entryFile = m.savedViews.launchFile
@@ -169,6 +187,9 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 			msg.restoreForeground = restoreForeground
 			return msg
 		})
+	}
+	if len(memory.Settings) > 0 {
+		m.restoreSettingsPlacement(memory.Settings, restored)
 	}
 	if queued {
 		m.panes.restoreCeiling = m.panes.fileOpenSeq

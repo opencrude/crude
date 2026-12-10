@@ -314,9 +314,8 @@ func TestBuiltinInstructionsEditThroughHostAndScrollbarMatchesPopup(t *testing.T
 		}
 		// The editor's decisions replace Save/Close on the footer row.
 		bar, ok := host.ScreenRect(c.bar.ID())
-		closeBar := s.closeBar.Bounds()
-		if !ok || bar.Y != s.Bounds().H-1 || closeBar.Y != bar.Y || bar.X+bar.W+s.tokens.ButtonGap() != closeBar.X || closeBar.X+closeBar.W != s.contentRect.X+s.contentRect.W {
-			t.Fatalf("agent decisions are not on the footer row directly before Close: %+v close=%+v", bar, closeBar)
+		if !ok || bar.Y != s.Bounds().H-1 || bar.X+bar.W != s.contentRect.X+s.contentRect.W {
+			t.Fatalf("agent decisions are not on the page footer row: %+v", bar)
 		}
 		if !s.actions.Bounds().Empty() {
 			t.Fatal("window Save/Close stayed mounted beside the agent decisions")

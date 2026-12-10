@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/tui/screens/activitylist"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -81,16 +82,18 @@ func TestConnectedLSPEnableSaveStartsProjectCheckAndOpenSource(t *testing.T) {
 				}
 			}
 			requestShellForTest(t, runtime, []remoteJourneyShell{one}, one, "settings.open", map[string]any{"scope": "application"}, nil)
-			invoke(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Code Intelligence"`)})
-			invoke(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "activate"})
+			invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Code Intelligence"`)})
+			invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "activate"})
 			invoke("workspace-settings/form/enabled", ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"on"`)})
-			body := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := one.app.activeSettingsPage()
 			if !body.Model().AppSettings().LSP.Enabled {
 				t.Fatalf("enable did not stage a changed setting: effective=%t initial=%t", body.Model().AppSettings().LSP.Enabled, one.app.ws.AppDefaults().LSP.Enabled)
 			}
 			invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"})
 			remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return one.app.ws.LSPMgr().Settings().Enabled })
-			invoke(string(settingsui.WorkspaceSettingsCancelID), ui.ControlOperation{Verb: "activate"})
+			if result := requestShellForTest(t, runtime, []remoteJourneyShell{one}, one, "tab.close", map[string]any{"tab_id": one.app.Win.ActiveTab().ID}, nil); result.State != control.Applied {
+				t.Fatal(result)
+			}
 			if !alreadyOpen {
 				one.app.toggleWorkspacePanel(termdock.PanelProblems)
 				one.app.paintShellFrame()

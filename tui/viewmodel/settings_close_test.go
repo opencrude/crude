@@ -34,8 +34,8 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 				app, _, _ := newSettingsPromptApp(t)
 				app.width, app.height = size.W, size.H
 				app.openApplicationSettings()
-				parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-				body := app.settingsSurface(parent)
+				parent := app.activeSettingsPage()
+				body := parent
 				switch page {
 				case "preferences":
 					selectSettingsCategory(t, body, "Appearance")
@@ -67,18 +67,17 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 						body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability.inspect"})
 					}
 				}
-				frame := parent.Content.(*ui.WindowFrameWidget)
-				w, h := parent.Size()
-				frame.Host().MarkLayout()
-				frame.Host().Layout()
+				frame := settingsHostForTest(app, parent)
+				w, h := app.width, app.height
+				frame.MarkLayout()
+				frame.Layout()
 				buf := surface.NewCellBuffer(w, h)
-				frame.Host().Paint(buf)
+				frame.Paint(buf)
 				if painted := bufferPlain(buf); !strings.Contains(painted, body.PaneTitle()) {
 					t.Fatalf("deep Settings page was not painted:\n%s", painted)
 				}
 				title := body.PaneTitle()
-				x, y := parent.Position()
-				_, cmd := app.Update(tea.MouseClickMsg{X: x + w - 2, Y: y, Button: tea.MouseLeft})
+				_, cmd := app.Update(settingsTabCloseClick(t, app))
 				if cmd == nil {
 					t.Fatalf("× navigated back from %q instead of closing Settings", title)
 				}
@@ -90,7 +89,7 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 					t.Fatal("close changed the Settings page before closing the window")
 				}
 				_, _ = app.Update(msg)
-				if app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || app.windowManager.Window(parent.ID) != nil || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
+				if app.activeSettingsPage() != nil || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
 					t.Fatal("× left a Settings window or prompt mounted")
 				}
 			})
@@ -98,12 +97,10 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 	}
 }
 
-func TestSettingsCloseFooterFromCapabilityDetail(t *testing.T) {
-	app, parent, body := newSettingsPromptApp(t)
+func TestSettingsDetailUsesSharedTabClose(t *testing.T) {
+	app, _, body := newSettingsPromptApp(t)
 	body.OpenCapabilities(captypes.KindMCP, "", "docs")
-	col, row := windowTextCell(t, parent, "[ Close ]")
-	x, y := parent.Position()
-	_, cmd := app.Update(tea.MouseClickMsg{X: x + col + 3, Y: y + row, Button: tea.MouseLeft})
+	_, cmd := app.Update(settingsTabCloseClick(t, app))
 	if cmd == nil {
 		t.Fatal("footer close navigated back instead of closing Settings")
 	}
@@ -112,7 +109,7 @@ func TestSettingsCloseFooterFromCapabilityDetail(t *testing.T) {
 		t.Fatalf("footer close returned %T, want CancelMsg", msg)
 	}
 	_, _ = app.Update(msg)
-	if app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if app.activeSettingsPage() != nil {
 		t.Fatal("footer close left Settings open")
 	}
 }
@@ -157,13 +154,13 @@ func TestSuggestionSettingsRemainReadableInNarrowWindow(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
 	app.width, app.height = 80, 24
 	app.openApplicationSettings()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(parent)
+	parent := app.activeSettingsPage()
+	body := parent
 	selectSettingsCategory(t, body, "Code Intelligence")
 	body.FocusForm()
 	var form *ui.Form
 	for _, child := range body.Children() {
-		if candidate, ok := child.(*ui.Form); ok && candidate.ID() == settingsui.WorkspaceSettingsFormID {
+		if candidate, ok := child.(*ui.Form); ok {
 			form = candidate
 		}
 	}
@@ -175,12 +172,12 @@ func TestSuggestionSettingsRemainReadableInNarrowWindow(t *testing.T) {
 		if !form.FocusField(id) {
 			t.Fatalf("cannot focus %s", id)
 		}
-		frame := parent.Content.(*ui.WindowFrameWidget)
-		frame.Host().MarkLayout()
-		frame.Host().Layout()
-		w, h := parent.Size()
+		frame := settingsHostForTest(app, parent)
+		frame.MarkLayout()
+		frame.Layout()
+		w, h := app.width, app.height
 		buf := surface.NewCellBuffer(w, h)
-		frame.Host().Paint(buf)
+		frame.Paint(buf)
 		return bufferPlain(buf)
 	}
 	auto := paintField("auto-complete")
@@ -198,19 +195,19 @@ func TestSettingsBreadcrumbStillReturnsToParent(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	body.ShowAccounts()
 	body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
-	col, row := windowTextCell(t, parent, "Accounts")
-	x, y := parent.Position()
+	col, row := settingsTextCell(t, app, parent, "Accounts")
+	x, y := 0, 0
 	_, cmd := app.Update(tea.MouseClickMsg{X: x + col, Y: y + row, Button: tea.MouseLeft})
-	if cmd != nil || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || strings.Contains(body.PaneTitle(), "Edit account") {
+	if cmd != nil || app.activeSettingsPage() != parent || strings.Contains(body.PaneTitle(), "Edit account") {
 		t.Fatal("breadcrumb closed Settings or failed to return to the Accounts catalog")
 	}
-	windowTextCell(t, parent, "Search accounts")
+	settingsTextCell(t, app, parent, "Search accounts")
 }
 
 func TestSettingsCloseXDiscardsAllDraftsAndCloses(t *testing.T) {
 	for _, page := range []string{"account", "agent"} {
 		t.Run(page, func(t *testing.T) {
-			app, parent, body := newSettingsPromptApp(t)
+			app, _, body := newSettingsPromptApp(t)
 			selectSettingsCategory(t, body, "Appearance")
 			body.Model().SetValueForTest(body.Model().SelectedCategory(), "preset", "light")
 			switch page {
@@ -222,9 +219,7 @@ func TestSettingsCloseXDiscardsAllDraftsAndCloses(t *testing.T) {
 				body.ShowMainAgent()
 				body.Model().SetValueForTest(body.Model().SelectedCategory(), "agent-instructions", "Unsaved edit")
 			}
-			x, y := parent.Position()
-			w, _ := parent.Size()
-			_, cmd := app.Update(tea.MouseClickMsg{X: x + w - 2, Y: y, Button: tea.MouseLeft})
+			_, cmd := app.Update(settingsTabCloseClick(t, app))
 			if cmd == nil {
 				t.Fatal("dirty × did not close Settings")
 			}
@@ -240,11 +235,11 @@ func TestSettingsCloseXDiscardsAllDraftsAndCloses(t *testing.T) {
 			}
 			windowTextCell(t, prompt, owner)
 			runAppCommand(t, app, app.activateSettingsPrompt(0))
-			if app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
+			if app.activeSettingsPage() != nil || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
 				t.Fatal("× left Settings or its prompt open")
 			}
 			app.openApplicationSettings()
-			reopened := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings)).Model().AppSettings()
+			reopened := app.activeSettingsPage().Model().AppSettings()
 			if reopened.Theme.Preset == "light" || reopened.Accounts["work"].Label == "Unsaved edit" || reopened.Agents.Categories["default"].Instructions == "Unsaved edit" {
 				t.Fatal("closing Settings persisted unsaved drafts")
 			}
@@ -255,15 +250,13 @@ func TestSettingsCloseXDiscardsAllDraftsAndCloses(t *testing.T) {
 func TestSettingsCloseXWorkspaceDeepPage(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
 	app.openWorkspaceSettings()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(parent)
+	parent := app.activeSettingsPage()
+	body := parent
 	body.OpenCapabilities(captypes.KindMCP, "", "docs")
 	if body.Model().Scope() != setting.ScopeWorkspace {
 		t.Fatal("fixture changed Settings scope")
 	}
-	x, y := parent.Position()
-	w, _ := parent.Size()
-	_, cmd := app.Update(tea.MouseClickMsg{X: x + w - 2, Y: y, Button: tea.MouseLeft})
+	_, cmd := app.Update(settingsTabCloseClick(t, app))
 	if cmd == nil {
 		t.Fatal("workspace Settings × navigated back")
 	}
@@ -272,7 +265,7 @@ func TestSettingsCloseXWorkspaceDeepPage(t *testing.T) {
 		t.Fatalf("workspace Settings × returned %T", msg)
 	}
 	_, _ = app.Update(msg)
-	if app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if app.activeSettingsPage() != nil {
 		t.Fatal("workspace Settings × left the window mounted")
 	}
 }

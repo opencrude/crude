@@ -35,9 +35,10 @@ type Memory struct {
 	// Panes is the editor work this client had open in each docked pane,
 	// in visual left-to-right, top-to-bottom order. PaneLayout restores the
 	// split tree that held them.
-	Panes      []Pane    `json:"panes,omitempty"`
-	PaneLayout *PaneNode `json:"pane_layout,omitempty"`
-	ActivePane int       `json:"active_pane,omitempty"`
+	Panes      []Pane         `json:"panes,omitempty"`
+	PaneLayout *PaneNode      `json:"pane_layout,omitempty"`
+	ActivePane int            `json:"active_pane,omitempty"`
+	Settings   []SettingsPage `json:"settings,omitempty"`
 }
 
 // Pane is one docked pane's open documents and selected document.
@@ -173,6 +174,9 @@ func (s *Store) Load() (Memory, error) {
 		// Keep the client's other choices; only the unusable pane record is
 		// ignored.
 		memory.Panes, memory.PaneLayout, memory.ActivePane = nil, nil, 0
+	}
+	if !validSettingsPages(memory) {
+		memory.Settings = nil
 	}
 	if changed {
 		raw, err := json.Marshal(memory)

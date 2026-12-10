@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/conversation"
 	"crude/types/toolresult"
@@ -23,7 +22,7 @@ func TestWebSearchOutageHintOpensSearchMethods(t *testing.T) {
 	failed.ToolOutcome = toolresult.Outcome{State: toolresult.Failed, Code: captypes.WebSearchOutage}
 	app.hydrateActiveMessages([]conversation.ChatMessage{failed})
 	clickTranscriptAttachment(t, app, label)
-	if !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if app.activeSettingsPage() == nil {
 		t.Fatal("click did not open Settings")
 	}
 	if got := paintCapabilitySettings(t, app); !strings.Contains(got, "Web search and fetch") || !strings.Contains(got, "There are no account methods") ||

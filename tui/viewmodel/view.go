@@ -222,6 +222,7 @@ func (m *App) configureShell() {
 	}
 	m.syncPaneWindowFocus()
 	m.syncEditorTabPresentation()
+	m.syncSettingsTabPresentation()
 	m.syncPaneWindows()
 	lay := m.computeContentLayout()
 	m.panes.layout.configureMessages()
@@ -535,8 +536,7 @@ func (m *App) configureSidebarScreen() {
 		m.tree.screen.SetSplitMaxFirst(maxW)
 	}
 	if m.activity.list != nil {
-		maxW := max(m.width/2, 12)
-		m.activity.list.SetSplitMaxFirst(maxW)
+		m.activity.list.SetSplitMaxFirst(m.sidebarWidthLimit())
 	}
 }
 
@@ -743,19 +743,15 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 					ui.TextSeg("run Enter"),
 					ui.ActionSeg("overlay.close"),
 				}
-			case string(ui.OverlayWorkspaceSettings):
-				return "workspace settings", []ui.HintSegment{
-					ui.TextSeg("navigate ↑↓"),
-					ui.TextSeg("next Tab"),
-					ui.TextSeg("edit Enter"),
-					ui.ActionSeg("overlay.close"),
-				}
 			default:
 				if fw.Focusable() {
 					return "", []ui.HintSegment{ui.ActionSeg("overlay.close")}
 				}
 			}
 		}
+	}
+	if m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil && m.termDockOwnsKeys() {
+		return "", []ui.HintSegment{ui.TextSeg("next Tab"), ui.TextSeg("edit Enter")}
 	}
 	if m.sessionDeckFocused() {
 		return "", []ui.HintSegment{

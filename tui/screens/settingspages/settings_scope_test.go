@@ -62,7 +62,7 @@ func TestWorkspaceScopeShowsResetSection(t *testing.T) {
 	for _, tc := range []struct {
 		name, label string
 		width       int
-	}{{"compact", "Reset", 80}, {"wide", "Use Application settings", 140}} {
+	}{{"compact", "Reset", 39}, {"wide", "Use Application settings", 140}} {
 		t.Run(tc.name, func(t *testing.T) {
 			th := theme.DefaultDark()
 			model := NewScoped(th, setting.App{}, nil, setting.ScopeWorkspace, setting.App{}, setting.WorkspaceOverrides{})
@@ -102,7 +102,7 @@ func TestSettingsFramedWindowKeepsFooterActions(t *testing.T) {
 	host.Layout()
 	buf := surface.NewCellBuffer(104, 28)
 	host.Paint(buf)
-	if !bufferContains(buf, "Save") || !bufferContains(buf, "Close") {
+	if !bufferContains(buf, "Save") || bufferContains(buf, "[ Close ]") {
 		t.Fatalf("framed settings lost footer actions:\n%s", bufferPlain(buf))
 	}
 
@@ -111,7 +111,7 @@ func TestSettingsFramedWindowKeepsFooterActions(t *testing.T) {
 	surfaceRoot.SetModel(model)
 	buf = surface.NewCellBuffer(104, 28)
 	host.Paint(buf)
-	if !bufferContains(buf, "Save") || !bufferContains(buf, "Close") {
+	if !bufferContains(buf, "Save") || bufferContains(buf, "[ Close ]") {
 		t.Fatalf("SetModel without relayout dropped Save/Cancel:\n%s", bufferPlain(buf))
 	}
 
@@ -121,14 +121,14 @@ func TestSettingsFramedWindowKeepsFooterActions(t *testing.T) {
 		appX = bufferIndexOnRow(buf, scopeY, "Application")
 	}
 	if appX < 0 || scopeY < 0 {
-		t.Fatal("Application segment missing from footer")
+		t.Fatal("Application segment missing from page header")
 	}
 	if got, want := buf.Get(appX, scopeY).FG, ui.NewTokenSet(th).Color(ui.ColorAccent); !got.Equal(want) {
 		t.Fatalf("active scope font color=%v want accent %v", got, want)
 	}
 }
 
-func TestSettingsFormAlignsWithSearch(t *testing.T) {
+func TestSettingsScopeIsOnThePage(t *testing.T) {
 	th := theme.DefaultDark()
 	model := New(th, setting.App{}, nil)
 	surfaceRoot := NewSurface(th, model)
@@ -137,12 +137,9 @@ func TestSettingsFormAlignsWithSearch(t *testing.T) {
 	host.Layout()
 	buf := surface.NewCellBuffer(90, 24)
 	host.Paint(buf)
-	searchY, sectionY := bufferRow(buf, "Search settings"), bufferRow(buf, "General")
-	if searchY < 0 || sectionY < 0 {
-		t.Fatalf("searchY=%d sectionY=%d", searchY, sectionY)
-	}
-	if sectionY != searchY {
-		t.Fatalf("right panel section y=%d want search y=%d", sectionY, searchY)
+	scopeY, sectionY := bufferRow(buf, "Application"), bufferRow(buf, "General")
+	if scopeY <= sectionY || bufferContains(buf, "Search settings") {
+		t.Fatal("page must put scope under its own heading, not create another sidebar")
 	}
 }
 
@@ -242,7 +239,7 @@ func TestSettingsFormScrollDoesNotPaintFooter(t *testing.T) {
 	}
 	assertFooterClear := func(t *testing.T, buf *surface.CellBuffer) {
 		t.Helper()
-		if !bufferContains(buf, "Save") || !bufferContains(buf, "Close") {
+		if !bufferContains(buf, "Save") || bufferContains(buf, "[ Close ]") {
 			t.Fatalf("footer actions missing:\n%s", bufferPlain(buf))
 		}
 		footerY := h - 1

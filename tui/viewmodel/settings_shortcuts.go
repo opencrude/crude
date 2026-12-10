@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"crude/core/shellport"
 	settingsui "crude/tui/screens/settingspages"
-	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -35,13 +34,9 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 		return
 	}
 	if msg.result.Err != nil {
-		if msg.reset != nil {
-			msg.reset.FinishSave(msg.result.Err)
-			if m.overlayHost != nil {
-				if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil && body.Model() == msg.reset {
-					body.SetModel(msg.reset)
-				}
-			}
+		if body := m.settingsOwner(msg.reset); body != nil {
+			body.FinishSave(msg.reset, msg.result.Err)
+			m.markSettingsChanged(body)
 		}
 		m.Feedback.NotifyFailure("Could not save the shortcuts", msg.result.Err)
 		return
@@ -53,21 +48,18 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 	m.applySuggestionSettings(effective.Prediction)
 	m.applyTextDirectionSettings(effective)
 	m.runDetachedAsyncCmd(m.applyTreeHiddenSetting())
-	m.applyThemePreset(themePresetFromSettings(effective))
+	m.applySettingsPalette(effective, m.settingsOwner(msg.reset))
 	m.refreshAllSessionSettingsProjections()
-	if msg.reset != nil && m.overlayHost != nil {
-		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
-		if body != nil && body.Model() == msg.reset {
-			application, effective, overrides := m.savedSettingsLayers(msg.result)
-			// Rebase before releasing the old draft; committing it would
-			// clear unsaved field state unrelated to this page reset.
-			next := msg.reset.SectionResetModel(application, effective, overrides, msg.category)
-			msg.reset.FinishSave(nil)
-			body.CancelRemoteAccess()
-			body.SetModel(next)
-			m.bindRemoteSettings(body)
-		}
+	if body := m.settingsOwner(msg.reset); body != nil {
+		application, effective, overrides := m.savedSettingsLayers(msg.result)
+		next := msg.reset.SectionResetModel(application, effective, overrides, msg.category)
+		msg.reset.FinishSave(nil)
+		body.CancelRemoteAccess()
+		body.SetModel(next)
+		m.bindRemoteSettings(body)
+		m.markSettingsChanged(body)
 	}
+	m.refreshCleanSettings(m.settingsOwner(msg.reset))
 	label := msg.label
 	if msg.result.RefreshErr != nil {
 		label += ". This shell could not refresh its settings."

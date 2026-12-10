@@ -181,10 +181,13 @@ func (m *App) windowPointerMenu(fw *wm.FloatingWindow, msg tea.MouseClickMsg) *u
 	var st *ui.ContextMenuState
 	if group, ok := paneGroupFromOverlay(ui.OverlayID(fw.ID)); ok && m.Win.IsFloating(group) {
 		st = m.paneWindowContextMenu(group, mouse)
-	} else if st = m.searchRowMenuAt(fw, mouse); st == nil {
-		st = m.languageToolMenuAt(fw, mouse)
+	} else {
+		st = m.searchRowMenuAt(fw, mouse)
 	}
 	if host != nil {
+		if st == nil {
+			st = m.languageToolMenuAt(host, local.X, local.Y)
+		}
 		if hit, ok := textClipboardHitIn(host, host.HitTest(local.X, local.Y), local.X, local.Y); ok {
 			if st == nil {
 				st = m.textClipboardMenu(fw.Title, hit)

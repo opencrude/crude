@@ -98,11 +98,11 @@ type capabilityNavigation struct {
 }
 
 func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
-	catalog := &capabilityCatalog{Base: ui.NewBase(capabilityCatalogID), owner: owner, model: owner.model, tokens: owner.tokens, kind: captypes.KindSkill, forms: make(map[string]*ui.FormModel), inputForms: make(map[string]*ui.FormModel), views: make(map[string]capabilityListState), requests: make(map[uint64]capabilityViewRequest), preview: make(map[string]CapabilityResultMsg), files: make(map[string][]string)}
-	catalog.tabs = ui.NewTabs(capabilityTabsID, owner.tokens)
+	catalog := &capabilityCatalog{Base: ui.NewBase(owner.controlID(capabilityCatalogID)), owner: owner, model: owner.model, tokens: owner.tokens, kind: captypes.KindSkill, forms: make(map[string]*ui.FormModel), inputForms: make(map[string]*ui.FormModel), views: make(map[string]capabilityListState), requests: make(map[uint64]capabilityViewRequest), preview: make(map[string]CapabilityResultMsg), files: make(map[string][]string)}
+	catalog.tabs = ui.NewTabs(owner.controlID(capabilityTabsID), owner.tokens)
 	catalog.tabs.SetChrome(ui.TabsPopup)
-	catalog.filter = &capabilitySearchInput{FilterField: ui.NewFilterField(capabilityFilterID, owner.tokens), owner: catalog}
-	catalog.searchRule = ui.NewProgressRule("settings/capabilities/search-progress", owner.tokens)
+	catalog.filter = &capabilitySearchInput{FilterField: ui.NewFilterField(owner.controlID(capabilityFilterID), owner.tokens), owner: catalog}
+	catalog.searchRule = ui.NewProgressRule(owner.controlID("settings/capabilities/search-progress"), owner.tokens)
 	catalog.searchRule.SetSurfaceBackground(ui.ColorPopupBg)
 	catalog.filter.SetPrompt(ui.SearchGlyphEnd(owner.tokens))
 	catalog.filter.SetPromptPlacement(ui.PromptEnd)
@@ -121,45 +121,45 @@ func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
 			catalog.searchArmed = catalog.liveSearchable()
 		}
 	})
-	catalog.store = &capabilityStoreView{VirtualList: ui.NewVirtualList(capabilityStoreID, owner.tokens), owner: catalog}
+	catalog.store = &capabilityStoreView{VirtualList: ui.NewVirtualList(owner.controlID(capabilityStoreID), owner.tokens), owner: catalog}
 	catalog.store.SetSelectionAnchorsScroll(false)
 	catalog.store.SetOpaqueRowFill(false)
 	catalog.store.SetActivateAction("settings.capability.inspect")
 	catalog.store.SetRowPainter(catalog.paintStoreRow)
-	catalog.storeFilters = ui.NewActionBar("settings/capabilities/store-filters", owner.tokens)
+	catalog.storeFilters = ui.NewActionBar(owner.controlID("settings/capabilities/store-filters"), owner.tokens)
 	catalog.storeFilters.SetAlignEnd(false)
 	catalog.storeFilters.SetShowRule(false)
 	catalog.storeFilters.SetCancelAction("settings.capability.back")
 	catalog.storeFilters.SetExitActions("settings.capability.filters-next", "settings.capability.filters-prev")
-	catalog.installed = &capabilityInstalledFilter{ToggleButton: ui.NewToggleButton("settings/capabilities/installed", "Installed only", "settings.capability.installed-only", owner.tokens), owner: catalog}
+	catalog.installed = &capabilityInstalledFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/capabilities/installed"), "Installed only", "settings.capability.installed-only", owner.tokens), owner: catalog}
 	catalog.installed.SetCancelAction("settings.capability.back")
 	catalog.installed.SetChip(true)
-	catalog.choices = ui.NewList("settings/capabilities/choices", owner.tokens)
+	catalog.choices = ui.NewList(owner.controlID("settings/capabilities/choices"), owner.tokens)
 	catalog.choices.SetActivateAction("settings.capability.choose")
 	catalog.choices.SetActivateOnClick(true)
-	catalog.choiceScroll = ui.NewScrollbarControl("settings/capabilities/choice-scroll", catalog.choices.Scroll(), owner.tokens)
+	catalog.choiceScroll = ui.NewScrollbarControl(owner.controlID("settings/capabilities/choice-scroll"), catalog.choices.Scroll(), owner.tokens)
 	catalog.choiceScroll.SetPointerTargetSize(1)
-	catalog.browse = ui.NewTable("settings/capabilities/browse", owner.tokens)
+	catalog.browse = ui.NewTable(owner.controlID("settings/capabilities/browse"), owner.tokens)
 	catalog.browse.SetShowHeader(true)
 	catalog.browse.SetColumnGap(2)
 	catalog.browse.SetActivateAction("settings.capability.inspect-item")
-	catalog.tree = ui.NewTree("settings/capabilities/files", owner.tokens)
+	catalog.tree = ui.NewTree(owner.controlID("settings/capabilities/files"), owner.tokens)
 	catalog.tree.SetSurfaceBackground(ui.ColorPopupBg)
-	catalog.form = newSettingsForm(capabilityFormID, owner.tokens)
-	catalog.reader = ui.NewTextArea("settings/capabilities/reader", owner.tokens, true)
+	catalog.form = newSettingsForm(owner.controlID(capabilityFormID), owner.tokens)
+	catalog.reader = ui.NewTextArea(owner.controlID("settings/capabilities/reader"), owner.tokens, true)
 	catalog.reader.SetReadOnly(true)
 	catalog.reader.SetLinks(true)
-	catalog.storeScroll = ui.NewScrollbarControl("settings/capabilities/store-scroll", catalog.store.Scroll(), owner.tokens)
+	catalog.storeScroll = ui.NewScrollbarControl(owner.controlID("settings/capabilities/store-scroll"), catalog.store.Scroll(), owner.tokens)
 	catalog.storeScroll.SetPointerTargetSize(1)
 	catalog.storeScroll.OnScroll(func(int, int) { catalog.saveListState() })
-	catalog.formScroll = ui.NewScrollbarControl("settings/capabilities/form-scroll", catalog.form.Scroll(), owner.tokens)
+	catalog.formScroll = ui.NewScrollbarControl(owner.controlID("settings/capabilities/form-scroll"), catalog.form.Scroll(), owner.tokens)
 	catalog.formScroll.SetPointerTargetSize(1)
-	catalog.browseScroll = ui.NewScrollbarControl("settings/capabilities/browse-scroll", catalog.browse.Scroll(), owner.tokens)
+	catalog.browseScroll = ui.NewScrollbarControl(owner.controlID("settings/capabilities/browse-scroll"), catalog.browse.Scroll(), owner.tokens)
 	catalog.browseScroll.SetPointerTargetSize(1)
-	catalog.treeScroll = ui.NewScrollbarControl("settings/capabilities/tree-scroll", catalog.tree.Scroll(), owner.tokens)
+	catalog.treeScroll = ui.NewScrollbarControl(owner.controlID("settings/capabilities/tree-scroll"), catalog.tree.Scroll(), owner.tokens)
 	catalog.treeScroll.SetPointerTargetSize(1)
-	catalog.bar = ui.NewActionBar("settings/capabilities/actions", owner.tokens)
-	catalog.more = ui.NewActionBar("settings/capabilities/more", owner.tokens)
+	catalog.bar = ui.NewActionBar(owner.controlID("settings/capabilities/actions"), owner.tokens)
+	catalog.more = ui.NewActionBar(owner.controlID("settings/capabilities/more"), owner.tokens)
 	catalog.bar.SetAlignEnd(false)
 	catalog.more.SetAlignEnd(false)
 	catalog.bar.SetCancelAction("settings.capability.back")
@@ -285,7 +285,7 @@ func mapState(condition bool, first, second string) string {
 
 func (catalog *capabilityCatalog) actions() {
 	button := func(label, action string) ui.ActionBarButton {
-		return ui.ActionBarButton{ID: ui.NewID(capabilityCatalogID, action), Label: label, Action: "settings.capability." + action, Enabled: true}
+		return ui.ActionBarButton{ID: ui.NewID(catalog.ID(), action), Label: label, Action: "settings.capability." + action, Enabled: true}
 	}
 	// primary/secondary are page operations painted above the footer;
 	// decision holds an editor's or detail page's footer buttons.
@@ -712,28 +712,15 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 		}
 		return catalog.submit(request)
 	case "sources":
-		if catalog.dirty() {
-			model.nextCategory = catSources
-			return catalog.owner.requestPrompt(PromptDiscardEditor, "", "", 0)
-		}
-		catalog.closeEditor()
-		model.SelectCategory(catSources)
-		catalog.switchKind("source")
-		catalog.detail = false
-		catalog.syncRows()
-		return catalog.changed()
+		return catalog.owner.navigatePage(PageSources, "")
 	case "acquisition":
-		if catalog.dirty() {
-			model.nextCategory = catAcquisition
-			return catalog.owner.requestPrompt(PromptDiscardEditor, "", "", 0)
-		}
-		catalog.closeEditor()
-		model.SelectCategory(catAcquisition)
-		catalog.owner.refreshForm()
-		return catalog.changed()
+		return catalog.owner.navigatePage(PageAcquisition, "")
 	case "inspect":
 		if !hasSelected {
 			return catalog.changed()
+		}
+		if cmd := catalog.owner.revealExistingRecord(CapabilityPage(catalog.kind), selected.ID); cmd != nil {
+			return ui.EventResult{Handled: true, Cmd: cmd}
 		}
 		catalog.saveListState()
 		if catalog.kind == "source" {

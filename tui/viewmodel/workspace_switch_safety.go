@@ -404,6 +404,9 @@ func (m *App) workspaceSwitchPrompt() (*remoteWorkspaceSwitchIntent, *editor.Edi
 }
 
 func (m *App) remoteWorkspaceSwitchStillSafe(intent *remoteWorkspaceSwitchIntent) bool {
+	if m.settingsLeaveReason() != "" {
+		return false
+	}
 	if m.history.operation != nil || m.history.safetyOperation != nil {
 		return false
 	}

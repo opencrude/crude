@@ -104,19 +104,6 @@ switch). Two concerns:
   instead of re-reading, or caching the effective frame on the App at save
   time. Keep `LoadAppSettings` as the fallback for hot reload.
 
-### O3. Live preview only reaches the shell while settings stay open (by design, but verify UX)
-
-`FramePreviewMsg` updates `App.frameOverlay`; the settings window is modal.
-While it is open the frame visibly changes behind it (verified in tests).
-Closing via **Esc** routes `CancelMsg` → restore; closing the floating window
-by other means (e.g. click-outside policy for modals suppresses it, but check
-`wm` window-close paths) must also clear the overlay — the only closer wired
-today is `update.go` (`SaveMsg`/`CancelMsg`). Audit all
-`ui.OverlayWorkspaceSettings` close paths and route them through a shared
-`closeSettings()` that calls `clearFramePreview()`. Candidates found:
-`app.go:503` (openSettings close-before-open), `view.go:728` (window close
-route), `popup_mouse.go:90`.
-
 ### O4. `framePreview` reads the form, not the validated state (low)
 
 `settings.Model.framePreview` maps blank → nil and invalid → nil, and

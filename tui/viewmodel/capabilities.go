@@ -37,6 +37,8 @@ type capabilityContextMsg struct {
 	owner      *workspace.Session
 	agentID    string
 	draft      string
+	revision   uint64
+	epoch      uint64
 	reference  sessiondb.Reference
 	result     settingsui.CapabilityResultMsg
 }
@@ -110,14 +112,9 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 	if projectLauncher && m.launcher.screen != nil {
 		m.projectLauncherCapabilities(m.capabilities.snapshot)
 	}
-	if window := m.overlayHost.Window(ui.OverlayWorkspaceSettings); window != nil {
-		if body := m.settingsSurface(window); body != nil {
-			body.Model().SetCapabilitySnapshot(m.capabilities.snapshot)
-			if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-				frame.Host().MarkLayout()
-			}
-			window.MarkContentDirty()
-		}
+	for _, body := range m.settings.pages {
+		body.Model().SetCapabilitySnapshot(m.capabilities.snapshot)
+		m.markSettingsChanged(body)
 	}
 }
 
@@ -163,7 +160,7 @@ func (m *App) launcherCapabilitiesCmd(now time.Time) tea.Cmd {
 }
 
 func (m *App) capabilityObservationVisible() bool {
-	if m.launcherHostVisible() || m.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil || m.capabilities.picker != nil {
+	if m.launcherHostVisible() || m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil || m.capabilities.picker != nil {
 		return true
 	}
 	return m.composer.input.MentionActive()
@@ -181,36 +178,41 @@ func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {
 }
 
 func (m *App) openCapabilityManager(kind captypes.Kind, query, id string) tea.Cmd {
-	return m.openCapabilitySettings(func(body *settingsui.WorkspaceSettingsSurface) ui.EventResult {
-		return body.OpenCapabilities(kind, query, id)
-	})
+	scope := setting.ScopeApplication
+	if body := m.activeSettingsPage(); body != nil {
+		scope = body.Model().Scope()
+	}
+	return m.openScopedCapability(scope, kind, query, id)
 }
 
-func (m *App) openCapabilitySettings(open func(*settingsui.WorkspaceSettingsSurface) ui.EventResult) tea.Cmd {
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	if window == nil {
-		// Capabilities are application-owned by default: an install belongs to
-		// the user, not to one project, so removing a workspace cannot destroy
-		// it. The Application/Workspace footer toggle remains the explicit way
-		// to bind an installation to the current workspace.
-		m.openSettings(setting.ScopeApplication)
-		window = m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	}
-	body := m.settingsSurface(window)
-	if body == nil {
+func (m *App) openScopedCapability(scope setting.Scope, kind captypes.Kind, query, id string) tea.Cmd {
+	body, created := m.openSettingsPage(scope, settingsui.CapabilityPage(kind), id)
+	if body == nil || !created && query == "" {
 		return nil
 	}
-	result := open(body)
-	if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-		frame.Host().MarkLayout()
-		frame.Host().Layout()
-		body.FocusForm()
+	if !created && body.Unsaved() {
+		return nil
 	}
-	window.MarkContentDirty()
+	result := body.OpenCapabilities(kind, query, id)
+	m.markSettingsChanged(body)
+	body.FocusForm()
+	return tea.Batch(result.Cmd, m.capabilitySnapshotCmd())
+}
+
+func (m *App) openSearchMethodsSettings() tea.Cmd {
+	body, created := m.openSettingsPage(setting.ScopeApplication, settingsui.PageMCP, captypes.WebConnectionID)
+	if !created {
+		return nil
+	}
+	result := body.OpenWebSearchMethods()
+	m.markSettingsChanged(body)
 	return tea.Batch(result.Cmd, m.capabilitySnapshotCmd())
 }
 
 func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.Cmd {
+	if message.Target != nil && m.settingsOwner(message.Target) == nil {
+		return nil
+	}
 	generation := m.workspaces.switchGen.Load()
 	result := settingsui.CapabilityResultMsg{Target: message.Target, Action: message.Action, Snapshot: m.capabilities.snapshot, Sequence: message.Sequence, WorkspaceGeneration: generation}
 	if operation, exists := m.capabilities.operations[message.Supersedes]; message.Supersedes != 0 && exists && operation.target == message.Target {
@@ -227,13 +229,22 @@ func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.
 		return func() tea.Msg { return result }
 	}
 	if message.Action.Operation == "stage-context" {
-		owner, draft := m.ActiveSession, m.composer.input.Value()
-		agentID := m.activeAgentTabID()
+		owner, agentID := m.ActiveSession, m.activeAgentTabID()
+		if page := m.settingsOwner(message.Target); page != nil {
+			recipient := m.settings.recipients[page]
+			owner, agentID = recipient.session, recipient.agent
+		}
 		var response captypes.Result
-		if owner == nil || owner.RefStore == nil || agentID == "" || json.Unmarshal([]byte(message.Action.Content), &response) != nil || response.IsError || response.Unknown || len(message.Action.Content) > 1<<20 {
+		if owner == nil || owner.RefStore == nil || agentID == "" || m.ws.SessionForAgent(agentID) != owner || json.Unmarshal([]byte(message.Action.Content), &response) != nil || response.IsError || response.Unknown || len(message.Action.Content) > 1<<20 {
 			result.Err = fmt.Errorf("select an owning agent and fetch a successful bounded preview first")
 			return func() tea.Msg { return result }
 		}
+		draft := m.draftModel(owner.SessionID)
+		if draft == nil {
+			result.Err = fmt.Errorf("open the conversation, then try again")
+			return func() tea.Msg { return result }
+		}
+		textAtRequest, revision, epoch := draft.Value(), draft.DraftRevision(), draft.DraftEpoch()
 		var text strings.Builder
 		fmt.Fprintf(&text, "Connection: %s\nSource: %s\nFetched preview: %s\n\n", message.Action.ID, message.Action.Arguments["source"], time.Now().UTC().Format(time.RFC3339))
 		for _, item := range response.Content {
@@ -253,7 +264,7 @@ func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.
 			reference, err := owner.RefStore.CreateReference(request)
 			result.Err = err
 			result.Content = "MCP context staged as a source-attributed attachment; nothing was sent."
-			return capabilityContextMsg{generation: generation, owner: owner, agentID: agentID, draft: draft, reference: reference, result: result}
+			return capabilityContextMsg{generation: generation, owner: owner, agentID: agentID, draft: textAtRequest, revision: revision, epoch: epoch, reference: reference, result: result}
 		}
 	}
 	owner := m.ws
@@ -311,46 +322,30 @@ func (m *App) applyCapabilityResult(message settingsui.CapabilityResultMsg) tea.
 		m.capabilities.snapshotSequence++
 		m.applyCapabilitySnapshot(capabilitySnapshotMsg{generation: message.WorkspaceGeneration, sequence: m.capabilities.snapshotSequence, snapshot: message.Snapshot})
 	}
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	if window != nil {
-		if body := m.settingsSurface(window); body != nil && body.Model() == message.Target {
-			_, command := body.Model().Update(message)
-			body.SetModel(body.Model())
-			if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-				frame.Host().MarkLayout()
-			}
-			window.MarkContentDirty()
-			m.refreshActivityList()
-			if message.Err == nil && message.Action.Operation == "open-file" {
-				open, err := m.openEditorTab(message.Content)
-				if err != nil {
-					m.Feedback.NotifyFailure("Could not open the file", err)
-				}
-				return tea.Batch(command, open)
-			}
-			return command
-		}
-	}
 	m.refreshActivityList()
+	if body := m.settingsOwner(message.Target); body != nil {
+		cmd := m.applyRemoteSettingsMessage(message.Target, message)
+		if message.Err == nil && message.Action.Operation == "open-file" {
+			open, err := m.openEditorTab(message.Content)
+			if err != nil {
+				m.Feedback.NotifyFailure("Could not open the file", err)
+			}
+			return tea.Batch(cmd, open)
+		}
+		return cmd
+	}
 	return nil
 }
 
 // applyCapabilitySearchTick lets the exact settings model that armed a live
 // search decide whether its quiet period still names the current query.
 func (m *App) applyCapabilitySearchTick(message settingsui.CapabilitySearchTickMsg) tea.Cmd {
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	if window == nil {
-		return nil
-	}
-	body := m.settingsSurface(window)
-	if body == nil || body.Model() != message.Target {
+	body := m.settingsOwner(message.Target)
+	if body == nil {
 		return nil
 	}
 	command := body.CapabilitySearchTick(message)
-	if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-		frame.Host().MarkLayout()
-	}
-	window.MarkContentDirty()
+	m.markSettingsChanged(body)
 	return command
 }
 
@@ -401,4 +396,20 @@ func (m *App) footerSegmentRect(action string) (ui.Rect, bool) {
 	segment.X += footer.X
 	segment.Y += footer.Y
 	return segment, true
+}
+
+func (m *App) capabilityContextCurrent(msg capabilityContextMsg) bool {
+	if msg.generation != m.workspaces.switchGen.Load() || msg.owner == nil || msg.result.Err != nil || m.ws.SessionForAgent(msg.agentID) != msg.owner {
+		return false
+	}
+	if msg.result.Target != nil {
+		page := m.settingsOwner(msg.result.Target)
+		if page == nil || m.settings.recipients[page] != (settingsRecipient{msg.owner, msg.agentID}) {
+			return false
+		}
+	} else if msg.owner != m.ActiveSession || msg.agentID != m.activeAgentTabID() {
+		return false
+	}
+	draft := m.draftModel(msg.owner.SessionID)
+	return draft != nil && draft.DraftRevision() == msg.revision && draft.DraftEpoch() == msg.epoch && draft.Value() == msg.draft
 }

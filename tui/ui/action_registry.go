@@ -671,6 +671,8 @@ var defaultActions = []*ActionDef{
 		Icon:        ActionIcon{Text: "S", Nerd: "\ueb51"},
 		Description: "theme, editor, language servers, fonts and accounts for every workspace",
 		Category:    "App",
+		Bindings:    []KeyBinding{{Key: "ctrl+,"}},
+		HintKey:     "Ctrl+,",
 	},
 	{
 		ID:          "settings.workspace",

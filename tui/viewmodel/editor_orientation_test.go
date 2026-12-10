@@ -16,7 +16,7 @@ import (
 
 func openOrientationSettings(app *App) (*settingsui.WorkspaceSettingsSurface, error) {
 	app.openWorkspaceSettings()
-	body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := app.activeSettingsPage()
 	for index, category := range body.Model().Categories() {
 		if category.Name == "Editor" {
 			body.Model().SelectCategory(index)
@@ -26,7 +26,7 @@ func openOrientationSettings(app *App) (*settingsui.WorkspaceSettingsSurface, er
 	body.FocusForm()
 	found := false
 	for _, child := range body.Children() {
-		if f, ok := child.(*ui.Form); ok && f.ID() == settingsui.WorkspaceSettingsFormID {
+		if f, ok := child.(*ui.Form); ok {
 			found = f.FocusField("indent-guides")
 		}
 	}
@@ -99,9 +99,7 @@ func TestEditorOrientationPreferencesSavePeerResetAndPointer(t *testing.T) {
 			remoteJourneyUntil(t, shells, func() bool {
 				return shells[1].app.editor.settings.IndentGuides && shells[1].app.editor.settings.Minimap
 			})
-			body.FocusActions()
-			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyRight})
-			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyEnter})
+			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
 			app.setFocusEditor()
 			g, x := orientationInk(app, ed)
 			if !g || x < 0 {

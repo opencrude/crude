@@ -4,7 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"context"
 	"crude/core/shellport"
-	"crude/tui/ui"
+
 	"crude/workspace"
 	"fmt"
 	"github.com/charmbracelet/x/ansi"
@@ -139,9 +139,7 @@ func runOrientationVisual(t *testing.T, headless bool, width, height int) {
 			if !observe(tea.KeyF4) {
 				return
 			}
-			key(tea.KeyF5, 0)
-			key(tea.KeyRight, 0)
-			key(tea.KeyEnter, 0)
+			key('w', tea.ModCtrl)
 			if !observe(tea.KeyF4) {
 				return
 			}
@@ -209,7 +207,7 @@ func (m *orientationVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if v.Code == tea.KeyF5 {
-			if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil {
+			if body := m.activeSettingsPage(); body != nil {
 				body.FocusActions()
 			}
 			return m, nil
@@ -266,7 +264,7 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 		frame = ansi.Strip(v.View().RenderContent())
 		switch phase {
 		case 0, 1, 2:
-			body := v.settingsSurface(v.overlayHost.Window(ui.OverlayWorkspaceSettings))
+			body := v.activeSettingsPage()
 			if body == nil {
 				return fmt.Errorf("Settings closed before verification")
 			}
@@ -278,7 +276,7 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 				return fmt.Errorf("preferences not saved")
 			}
 		default:
-			if v.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || v.focusTarget() != FocusEditor || m.rootHost.HasPointerCapture() {
+			if v.activeSettingsPage() != nil || v.focusTarget() != FocusEditor || m.rootHost.HasPointerCapture() {
 				return fmt.Errorf("lost editor focus or pointer capture")
 			}
 			guide, x := orientationInk(v.App, ed)

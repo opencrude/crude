@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/tui/screens/activitylist"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -103,7 +104,7 @@ func TestConnectedAnalysisTrustGenericControlsCannotAuthorizeOrDiscard(t *testin
 		t.Helper()
 		value, _ := json.Marshal(page)
 		for _, op := range []ui.ControlOperation{{Verb: "set_value", Value: value}, {Verb: "activate"}} {
-			_, desc, node := invokeDeckControl(t, one, string(settingsui.WorkspaceSettingsSearchID), op)
+			_, desc, node := invokeDeckControl(t, one, string(activitylist.FilterID), op)
 			if result := writer(node, op, desc.ID); result.State != control.Applied {
 				t.Fatalf("ordinary navigation: %+v", result)
 			}
@@ -128,7 +129,7 @@ func TestConnectedAnalysisTrustGenericControlsCannotAuthorizeOrDiscard(t *testin
 		}
 	}
 	navigate("Code Intelligence")
-	body := one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := one.app.activeSettingsPage()
 	if body == nil || body.Model().AppSettings().Analysis.Trust != setting.AnalysisUndecided {
 		t.Fatal("opening the mounted form acquired Trust")
 	}
@@ -167,7 +168,7 @@ func TestConnectedAnalysisTrustGenericControlsCannotAuthorizeOrDiscard(t *testin
 	nativeChoice := func(code rune, want setting.WorkspaceAnalysisTrust) {
 		t.Helper()
 		for _, child := range body.Children() {
-			if form, ok := child.(*ui.Form); ok && form.ID() == settingsui.WorkspaceSettingsFormID {
+			if form, ok := child.(*ui.Form); ok {
 				form.FocusFirst()
 			}
 		}
@@ -193,7 +194,7 @@ func TestConnectedAnalysisTrustGenericControlsCannotAuthorizeOrDiscard(t *testin
 	body.FocusActions()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
-	body = one.app.settingsSurface(one.app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body = one.app.activeSettingsPage()
 	if one.app.ws.LoadAppSettings().Analysis.Trust != setting.AnalysisTrusted || len(body.Model().Edits()) != 0 ||
 		one.app.ws.LoadWorkspaceOverrides().AnalysisRootIdentity == "" {
 		t.Fatal("native Save did not persist and rebase the root-bound grant")
@@ -213,16 +214,12 @@ func TestConnectedAnalysisTrustGenericControlsCannotAuthorizeOrDiscard(t *testin
 	if result := writer(node, ordinary, desc.ID); result.State != control.Applied {
 		t.Fatalf("pending Trust unnecessarily blocks ordinary editing: %+v", result)
 	}
-	for _, id := range []ui.ComponentID{settingsui.WorkspaceSettingsSaveID, settingsui.WorkspaceSettingsResetID} {
-		desc, node := describe(string(id), save, true)
-		denied(writer(node, save, desc.ID))
-		for _, verb := range []string{"key", "focus", "pointer"} {
-			if result := writer(node, ui.ControlOperation{Verb: verb}, desc.ID); !unsupported(result) {
-				t.Fatalf("off-page %s bypassed Save/Reset authority: %+v", verb, result)
-			}
-		}
+	desc, node = describe(string(settingsui.WorkspaceSettingsSaveID), save, false)
+	if result := writer(node, save, desc.ID); result.State != control.Applied {
+		t.Fatalf("ordinary page save: %+v", result)
 	}
-	if body.Model().AppSettings().Analysis.Trust != setting.AnalysisUndecided || len(body.Model().Edits()) < 2 ||
+	navigate("Code Intelligence")
+	if one.app.activeSettingsPage() != body || body.Model().AppSettings().Analysis.Trust != setting.AnalysisUndecided || len(body.Model().Edits()) == 0 ||
 		one.app.ws.LoadAppSettings().Analysis.Trust != setting.AnalysisTrusted {
 		t.Fatalf("generic Save/Reset lost the off-page draft or changed committed trust: edits=%+v draft=%s committed=%s",
 			body.Model().Edits(), body.Model().AppSettings().Analysis.Trust, one.app.ws.LoadAppSettings().Analysis.Trust)

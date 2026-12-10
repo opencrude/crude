@@ -24,17 +24,12 @@ import (
 const (
 	WorkspaceSettingsSurfaceID       ui.ComponentID = "workspace-settings"
 	WorkspaceSettingsScopeID         ui.ComponentID = "workspace-settings/scope"
-	WorkspaceSettingsSearchID        ui.ComponentID = "workspace-settings/search"
-	WorkspaceSettingsListID          ui.ComponentID = "workspace-settings/categories"
 	WorkspaceSettingsFormID          ui.ComponentID = "workspace-settings/form"
 	WorkspaceSettingsActionID        ui.ComponentID = "workspace-settings/actions"
 	WorkspaceSettingsResetBarID      ui.ComponentID = "workspace-settings/reset-bar"
 	WorkspaceSettingsSaveID          ui.ComponentID = "workspace-settings/save"
-	WorkspaceSettingsCancelID        ui.ComponentID = "workspace-settings/cancel"
 	WorkspaceSettingsResetID         ui.ComponentID = "workspace-settings/reset"
-	WorkspaceSettingsListScrollID    ui.ComponentID = "workspace-settings/list-scroll"
 	WorkspaceSettingsFormScrollID    ui.ComponentID = "workspace-settings/form-scroll"
-	WorkspaceSettingsDividerID       ui.ComponentID = "workspace-settings/divider"
 	WorkspaceSettingsAccountsID      ui.ComponentID = "workspace-settings/accounts"
 	WorkspaceSettingsAddID           ui.ComponentID = "workspace-settings/account-add"
 	WorkspaceSettingsAccountBarID    ui.ComponentID = "workspace-settings/account-actions"
@@ -43,21 +38,18 @@ const (
 	WorkspaceSettingsAuthBarID       ui.ComponentID = "workspace-settings/account-auth-actions"
 	WorkspaceSettingsAccountMoreID   ui.ComponentID = "workspace-settings/account-more-actions"
 	WorkspaceSettingsAccountFilterID ui.ComponentID = "workspace-settings/account-filter"
-	WorkspaceSettingsCloseBarID      ui.ComponentID = "workspace-settings/close"
 	workspaceSettingsInset                          = 2
-	workspaceSettingsGap                            = 3
 )
 
 // WorkspaceSettingsSurface composes native category navigation, the shared
 // FormModel/Form controls, and the shared ActionBar without a legacy bridge.
 type WorkspaceSettingsSurface struct {
 	ui.Base
+	workspaceName    string
 	breadcrumb       *ui.Breadcrumbs
 	model            *Model
 	tokens           *ui.TokenSet
 	scope            *settingsScopeStrip
-	search           *settingsSearchField
-	categories       *settingsCategoryList
 	accounts         *settingsAccountTable
 	accountFilter    *settingsTableFilter
 	accountAdd       *ui.ActionBar
@@ -72,17 +64,14 @@ type WorkspaceSettingsSurface struct {
 	lsp              *lspCatalog
 	reset            *ui.ActionBar
 	actions          *ui.ActionBar
-	closeBar         *ui.ActionBar // Close beside an editor's decisions
-	listScroll       *ui.ScrollbarControl
 	formScroll       *ui.ScrollbarControl
-	divider          *ui.SplitDivider
-	railRect         ui.Rect
 	contentRect      ui.Rect
 	helpRect         ui.Rect // the breathing row above the footer rule
 	noticeRect       ui.Rect // the footer slot left of status and buttons
 	footerStatus     ui.Rect
 	pendingStatus    ui.ActionSpans
 	focus            func(ui.ComponentID)
+	recordOwner      func(Page, string) bool
 	// planButtons records whether the auth bar carries the plan usage actions.
 	planButtons bool
 }
@@ -124,84 +113,79 @@ type pageFooter struct {
 }
 
 func NewSurface(th *theme.Theme, model *Model) *WorkspaceSettingsSurface {
+	return NewPage(th, model, WorkspaceSettingsSurfaceID, "Workspace")
+}
+
+// NewPage builds a page for a shell tab or deck. Navigation lives in the shell sidebar.
+func NewPage(th *theme.Theme, model *Model, id ui.ComponentID, workspace string) *WorkspaceSettingsSurface {
+	s := newSurface(th, model, id)
+	s.workspaceName = workspace
+	return s
+}
+
+func (s *WorkspaceSettingsSurface) controlID(id ui.ComponentID) ui.ComponentID {
+	if s.ID() == WorkspaceSettingsSurfaceID {
+		return id
+	}
+	name := strings.TrimPrefix(string(id), string(WorkspaceSettingsSurfaceID)+"/")
+	name = strings.TrimPrefix(name, "settings/")
+	return ui.NewID(s.ID(), name)
+}
+
+// ControlID returns the mounted identity of a control belonging to this page.
+func (s *WorkspaceSettingsSurface) ControlID(id ui.ComponentID) ui.ComponentID {
+	return s.controlID(id)
+}
+
+func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSettingsSurface {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
-	s := &WorkspaceSettingsSurface{Base: ui.NewBase(WorkspaceSettingsSurfaceID), model: model, tokens: tokens}
+	s := &WorkspaceSettingsSurface{Base: ui.NewBase(id), model: model, tokens: tokens}
 	s.breadcrumb = ui.NewBreadcrumbs(ui.NewID(s.ID(), "breadcrumb"))
 	s.scope = newSettingsScopeStrip(s, tokens)
-	s.search = &settingsSearchField{Base: ui.NewBase(WorkspaceSettingsSearchID), field: ui.NewFilterField(WorkspaceSettingsSearchID, tokens), owner: s}
-	s.search.field.SetPrompt(ui.SearchGlyphEnd(tokens))
-	s.search.field.SetPromptPlacement(ui.PromptEnd)
-	s.search.field.SetPlaceholder("Search settings")
-	s.search.field.SetSubmitAction("")
-	s.search.field.SetBackgroundColor(tokens.Color(ui.ColorPopupSubtleBg))
-	s.search.field.SetPromptColor(tokens.Color(ui.ColorAccent))
-	s.categories = &settingsCategoryList{Base: ui.NewBase(WorkspaceSettingsListID), list: ui.NewList(WorkspaceSettingsListID, tokens), owner: s}
-	s.categories.list.SetActivateAction("settings.category.open")
-	s.categories.list.SetActivateOnClick(true)
-	s.categories.list.SetSelectionMarker(false)
-	s.categories.list.SetRowPainter(s.paintRailRow)
-	s.accounts = &settingsAccountTable{Base: ui.NewBase(WorkspaceSettingsAccountsID), table: ui.NewTable(WorkspaceSettingsAccountsID, tokens), owner: s, tokens: tokens}
+	s.accounts = &settingsAccountTable{Base: ui.NewBase(s.controlID(WorkspaceSettingsAccountsID)), table: ui.NewTable(s.controlID(WorkspaceSettingsAccountsID), tokens), owner: s, tokens: tokens}
 	s.accounts.table.SetActivateAction("settings.account.edit")
 	s.accounts.table.SetShowHeader(true)
 	s.accounts.table.SetColumnGap(2)
-	s.accountFilter = &settingsTableFilter{Base: ui.NewBase(WorkspaceSettingsAccountFilterID), field: ui.NewFilterField(WorkspaceSettingsAccountFilterID, tokens), owner: s}
+	s.accountFilter = &settingsTableFilter{Base: ui.NewBase(s.controlID(WorkspaceSettingsAccountFilterID)), field: ui.NewFilterField(s.controlID(WorkspaceSettingsAccountFilterID), tokens), owner: s}
 	s.accountFilter.field.SetPlaceholder("Search accounts")
 	s.accountFilter.field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.accountFilter.field.SetPromptPlacement(ui.PromptEnd)
-	s.accountScroll = ui.NewScrollbarControl(WorkspaceSettingsAccountScrollID, s.accounts.table.Scroll(), tokens)
+	s.accountScroll = ui.NewScrollbarControl(s.controlID(WorkspaceSettingsAccountScrollID), s.accounts.table.Scroll(), tokens)
 	s.accountScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	s.accountScroll.SetPointerTargetSize(1)
-	s.form = newSettingsForm(WorkspaceSettingsFormID, tokens)
+	s.form = newSettingsForm(s.controlID(WorkspaceSettingsFormID), tokens)
 	s.agents = newAgentCatalog(s)
 	s.capCatalog = newCapabilityCatalog(s)
 	s.lsp = newLSPCatalog(s)
-	s.listScroll = ui.NewScrollbarControl(WorkspaceSettingsListScrollID, s.categories.list.Scroll(), tokens)
-	s.listScroll.SetSurfaceBackground(ui.ColorPopupBg)
-	s.listScroll.SetPointerTargetSize(1)
-	s.formScroll = ui.NewScrollbarControl(WorkspaceSettingsFormScrollID, s.form.Scroll(), tokens)
+	s.formScroll = ui.NewScrollbarControl(s.controlID(WorkspaceSettingsFormScrollID), s.form.Scroll(), tokens)
 	s.formScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	s.formScroll.SetPointerTargetSize(1)
-	split := ui.NewSplitModel(ui.Horizontal)
-	split.SetDividerSize(workspaceSettingsGap)
-	split.SetMinSizes(12, 20)
-	split.SetDefaultSize(s.leftWidth)
-	s.divider = ui.NewSplitDivider(WorkspaceSettingsDividerID, split)
-	s.divider.SetTokens(tokens)
-	s.divider.SetColorRole(ui.ColorPopupDivider)
-	// The rail/content rule must carry the popup fill explicitly: the settings
-	// body is a floating window, and a transparent (inherit) rule reads as a
-	// background-less strip inside it.
-	s.divider.SetSurfaceBackground(ui.ColorPopupBg)
-	s.accountAdd = ui.NewActionBar(WorkspaceSettingsAddID, tokens,
+	s.accountAdd = ui.NewActionBar(s.controlID(WorkspaceSettingsAddID), tokens,
 		ui.ActionBarButton{Label: "Add account", Action: "settings.account.begin-add", Variant: ui.VariantPrimary, Enabled: true})
 	s.accountAdd.SetAlignEnd(false)
 	s.accountAdd.SetExitActions("accounts.add.forward", "accounts.add.backward")
-	s.accountBar = ui.NewActionBar(WorkspaceSettingsAccountBarID, tokens,
+	s.accountBar = ui.NewActionBar(s.controlID(WorkspaceSettingsAccountBarID), tokens,
 		ui.ActionBarButton{Label: "Edit", Action: "settings.account.edit", Enabled: false},
 		ui.ActionBarButton{Label: "Clone", Action: "settings.account.clone", Enabled: false})
 	s.accountBar.SetAlignEnd(false)
 	s.accountBar.SetExitActions("accounts.actions.forward", "accounts.actions.backward")
-	s.accountMoreBar = ui.NewActionBar(WorkspaceSettingsAccountMoreID, tokens,
+	s.accountMoreBar = ui.NewActionBar(s.controlID(WorkspaceSettingsAccountMoreID), tokens,
 		ui.ActionBarButton{Label: "Remove", Action: "settings.account.remove", Variant: ui.VariantDanger, Enabled: false})
 	s.accountMoreBar.SetAlignEnd(false)
 	s.accountMoreBar.SetExitActions("accounts.more.forward", "accounts.more.backward")
-	s.accountEditorBar = ui.NewActionBar(WorkspaceSettingsEditorBarID, tokens,
+	s.accountEditorBar = ui.NewActionBar(s.controlID(WorkspaceSettingsEditorBarID), tokens,
 		ui.ActionBarButton{Label: "Add account", Action: "settings.account.commit", Variant: ui.VariantPrimary, Enabled: true},
 		ui.ActionBarButton{Label: "Back", Action: "settings.account.cancel-edit", Enabled: true})
 	s.accountEditorBar.SetExitActions("account.editor.forward", "account.editor.backward")
 	s.accountEditorBar.SetCancelAction("settings.cancel")
-	s.accountAuthBar = ui.NewActionBar(WorkspaceSettingsAuthBarID, tokens, authBarButtons(false)...)
+	s.accountAuthBar = ui.NewActionBar(s.controlID(WorkspaceSettingsAuthBarID), tokens, authBarButtons(false)...)
 	s.accountAuthBar.SetAlignEnd(false)
 	s.accountAuthBar.SetWrap(true)
 	s.accountAuthBar.SetExitActions("account.auth.forward", "account.auth.backward")
 	s.accountAuthBar.SetCancelAction("settings.cancel")
-	s.closeBar = ui.NewActionBar(WorkspaceSettingsCloseBarID, tokens,
-		ui.ActionBarButton{Label: "Close", Action: "settings.close", Variant: ui.VariantSecondary, Enabled: true})
-	s.closeBar.SetExitActions("settings.closebar.forward", "settings.closebar.backward")
-	s.closeBar.SetCancelAction("settings.cancel")
 	s.rebuildActions()
 	s.bindModel()
 	s.syncModel()
@@ -216,15 +200,12 @@ func (s *WorkspaceSettingsSurface) bindModel() {
 	}
 	s.model.onChange = func() {
 		s.syncSaveState()
-		s.categories.syncItems()
 	}
 }
 
 func (s *WorkspaceSettingsSurface) rebuildActions() {
-	s.actions = ui.NewActionBar(WorkspaceSettingsActionID, s.tokens,
-		ui.ActionBarButton{ID: WorkspaceSettingsSaveID, Label: "Save", Action: "settings.save", Variant: ui.VariantPrimary, Enabled: true},
-		ui.ActionBarButton{ID: WorkspaceSettingsCancelID, Label: "Cancel", Action: "settings.close", Variant: ui.VariantSecondary, Enabled: true},
-	)
+	s.actions = ui.NewActionBar(s.controlID(WorkspaceSettingsActionID), s.tokens,
+		ui.ActionBarButton{ID: s.controlID(WorkspaceSettingsSaveID), Label: "Save", Action: "settings.save", Variant: ui.VariantPrimary, Enabled: true})
 	s.actions.SetCancelAction("settings.cancel")
 	s.reset = nil
 	if s.model != nil {
@@ -234,8 +215,8 @@ func (s *WorkspaceSettingsSurface) rebuildActions() {
 		if s.model.Scope() == setting.ScopeWorkspace {
 			label = "Use Application settings"
 		}
-		s.reset = ui.NewActionBar(WorkspaceSettingsResetBarID, s.tokens,
-			ui.ActionBarButton{ID: WorkspaceSettingsResetID, Label: label, Action: "settings.reset", Variant: ui.VariantDanger, Enabled: true},
+		s.reset = ui.NewActionBar(s.controlID(WorkspaceSettingsResetBarID), s.tokens,
+			ui.ActionBarButton{ID: s.controlID(WorkspaceSettingsResetID), Label: label, Action: "settings.reset", Variant: ui.VariantDanger, Enabled: true},
 		)
 		s.reset.SetAlignEnd(false)
 		s.reset.SetExitActions("resetbar.exit.forward", "resetbar.exit.backward")
@@ -303,7 +284,6 @@ func (s *WorkspaceSettingsSurface) syncAccountControls() {
 	s.accountEditorBar.SetEnabled("settings.account.commit", !busy)
 	s.accountEditorBar.SetEnabled("settings.account.cancel-edit", !busy)
 	s.actions.SetEnabled("settings.save", !busy && s.hasUnsavedDrafts())
-	s.actions.SetEnabled("settings.close", !busy)
 	if s.reset != nil {
 		s.reset.SetEnabled("settings.reset", !busy)
 	}
@@ -313,7 +293,7 @@ func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 	// The form keeps its Host identity even while a table owns the content
 	// area. This lets a category switch focus its first input before the next
 	// frame's layout, without painting or hit-testing an empty form over rows.
-	children := []ui.Component{s.scope, s.search, s.categories, s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb}
+	children := []ui.Component{s.scope, s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb}
 	children = append(children, s.pendingStatus.Children()...)
 	switch {
 	case s.accountsOpen() && s.model.accountEditor != nil:
@@ -333,21 +313,16 @@ func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 		if s.showReset() {
 			children = append(children, s.reset)
 		}
-	} else {
-		children = append(children, s.closeBar)
-	}
-	if s.listScroll != nil && s.listScroll.Needed() {
-		children = append(children, s.listScroll)
 	}
 	if s.formScroll != nil && s.formScroll.Needed() && s.formPageOpen() {
 		children = append(children, s.formScroll)
 	}
-	if s.divider != nil {
-		children = append(children, s.divider)
-	}
 	return children
 }
 func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
+	if s.tokens == tokens {
+		return
+	}
 	s.tokens = tokens
 	if s.agents != nil {
 		s.agents.SetTokens(tokens)
@@ -360,14 +335,6 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 	}
 	if s.scope != nil {
 		s.scope.SetTokens(tokens)
-	}
-	if s.search != nil {
-		s.search.SetTokens(tokens)
-		s.search.field.SetBackgroundColor(tokens.Color(ui.ColorPopupSubtleBg))
-		s.search.field.SetPromptColor(tokens.Color(ui.ColorAccent))
-	}
-	if s.categories != nil {
-		s.categories.SetTokens(tokens)
 	}
 	if s.accounts != nil {
 		s.accounts.SetTokens(tokens)
@@ -402,28 +369,19 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 	if s.actions != nil {
 		s.actions.SetTokens(tokens)
 	}
-	if s.closeBar != nil {
-		s.closeBar.SetTokens(tokens)
-	}
-	if s.listScroll != nil {
-		s.listScroll.SetTokens(tokens)
-	}
 	if s.formScroll != nil {
 		s.formScroll.SetTokens(tokens)
 	}
-	if s.divider != nil {
-		s.divider.SetTokens(tokens)
-		s.divider.SetColorRole(ui.ColorPopupDivider)
-	}
-	if s.search != nil {
-		s.search.field.SetPrompt(ui.SearchGlyphEnd(tokens))
-		s.search.field.SetPromptPlacement(ui.PromptEnd)
-	}
+
 }
 func (s *WorkspaceSettingsSurface) SetFocusHandler(fn func(ui.ComponentID)) { s.focus = fn }
-func (s *WorkspaceSettingsSurface) FocusScope()                             { s.focusID(WorkspaceSettingsScopeID) }
-func (s *WorkspaceSettingsSurface) FocusSearch()                            { s.focusID(WorkspaceSettingsSearchID) }
-func (s *WorkspaceSettingsSurface) FocusCategories()                        { s.focusID(WorkspaceSettingsListID) }
+
+// FocusScope puts keyboard focus on the page's Application and Workspace choices.
+func (s *WorkspaceSettingsSurface) FocusScope() { s.focusID(s.controlID(WorkspaceSettingsScopeID)) }
+
+// PreferredFocus returns the first stable control for a newly mounted page.
+func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID { return s.scope.ID() }
+
 func (s *WorkspaceSettingsSurface) FocusForm() {
 	if s.lspServersOpen() {
 		if s.lsp.draft != nil || s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil {
@@ -445,11 +403,21 @@ func (s *WorkspaceSettingsSurface) FocusForm() {
 		}
 		return
 	}
-	s.focusID(WorkspaceSettingsFormID)
+	s.focusID(s.controlID(WorkspaceSettingsFormID))
 }
-func (s *WorkspaceSettingsSurface) FocusAccountList()   { s.focusID(WorkspaceSettingsAccountsID) }
-func (s *WorkspaceSettingsSurface) FocusAccountFilter() { s.focusID(WorkspaceSettingsAccountFilterID) }
-func (s *WorkspaceSettingsSurface) FocusAccountAdd()    { s.focusID(WorkspaceSettingsAddID) }
+
+// FocusAccountList puts keyboard focus on the account rows.
+func (s *WorkspaceSettingsSurface) FocusAccountList() {
+	s.focusID(s.controlID(WorkspaceSettingsAccountsID))
+}
+
+// FocusAccountFilter puts keyboard focus on the account search.
+func (s *WorkspaceSettingsSurface) FocusAccountFilter() {
+	s.focusID(s.controlID(WorkspaceSettingsAccountFilterID))
+}
+
+// FocusAccountAdd puts keyboard focus on Add account.
+func (s *WorkspaceSettingsSurface) FocusAccountAdd() { s.focusID(s.controlID(WorkspaceSettingsAddID)) }
 
 func (s *WorkspaceSettingsSurface) ShowAccounts() {
 	s.model.SelectAccounts()
@@ -480,7 +448,6 @@ func (s *WorkspaceSettingsSurface) ShowAgent(id string) tea.Cmd {
 // ShowAgentPage opens one agent on one of its tabs, for example "suggestions".
 // An empty page keeps the first tab.
 func (s *WorkspaceSettingsSurface) ShowAgentPage(id, page string) tea.Cmd {
-	s.model.SetScope(setting.ScopeApplication)
 	s.model.SelectCategory(catAgents)
 	s.syncModel()
 	cmd := s.agents.begin(id, false)
@@ -500,7 +467,9 @@ func (s *WorkspaceSettingsSurface) ShowNetworkConnection() {
 
 // ShowLanguageTools opens the combined language tool collection.
 func (s *WorkspaceSettingsSurface) ShowLanguageTools() ui.EventResult {
-	result := s.openCategory(catLanguageServers)
+	s.model.SelectCategory(catLanguageServers)
+	s.syncModel()
+	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	if s.lspServersOpen() {
 		s.FocusForm()
 	}
@@ -508,7 +477,7 @@ func (s *WorkspaceSettingsSurface) ShowLanguageTools() ui.EventResult {
 }
 func (s *WorkspaceSettingsSurface) FocusReset() {
 	if s.showReset() {
-		s.focusID(WorkspaceSettingsResetBarID)
+		s.focusID(s.controlID(WorkspaceSettingsResetBarID))
 		return
 	}
 	if !s.focusPendingStatus() {
@@ -527,9 +496,9 @@ func (s *WorkspaceSettingsSurface) focusPendingStatus() bool {
 func (s *WorkspaceSettingsSurface) focusBeforePendingStatus() {
 	switch {
 	case s.accountsOpen() && s.model.accountEditor == nil:
-		s.focusID(WorkspaceSettingsAccountMoreID)
+		s.focusID(s.controlID(WorkspaceSettingsAccountMoreID))
 	case s.showReset() && s.footer().bar == nil:
-		s.focusID(WorkspaceSettingsResetBarID)
+		s.focusID(s.controlID(WorkspaceSettingsResetBarID))
 	default:
 		s.form.FocusLast()
 		s.FocusForm()
@@ -543,7 +512,7 @@ func (s *WorkspaceSettingsSurface) FocusActions() {
 		s.focusID(bar.ID())
 		return
 	}
-	s.focusID(WorkspaceSettingsActionID)
+	s.focusID(s.controlID(WorkspaceSettingsActionID))
 }
 func (s *WorkspaceSettingsSurface) focusID(id ui.ComponentID) {
 	if s.focus != nil {
@@ -565,21 +534,7 @@ func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 	}
 	s.model = model
 	s.bindModel()
-	s.search.owner, s.categories.owner = s, s
 	s.syncModel()
-}
-
-// SetScopeModel binds a fresh draft from the other settings layer. Keep the
-// existing controls and view position when the page belongs to both scopes.
-func (s *WorkspaceSettingsSurface) SetScopeModel(model *Model) {
-	previous := s.model
-	model.SetSearchQuery(previous.searchText())
-	model.SelectCategory(previous.SelectedCategory())
-	if model.SelectedCategory() == previous.SelectedCategory() {
-		model.pane = previous.pane
-	}
-	s.CancelRemoteAccess()
-	s.SetModel(model)
 }
 
 func (s *WorkspaceSettingsSurface) scopeChange(scope setting.Scope) tea.Cmd {
@@ -588,12 +543,6 @@ func (s *WorkspaceSettingsSurface) scopeChange(scope setting.Scope) tea.Cmd {
 }
 
 func (s *WorkspaceSettingsSurface) Model() *Model { return s.model }
-
-// RailScrollForTest exposes the category rail's viewport so tests can assert
-// the reader's scroll position across pointer resyncs.
-func (s *WorkspaceSettingsSurface) RailScrollForTest() *ui.ScrollModel {
-	return s.categories.list.Scroll()
-}
 
 // FinishSave applies an asynchronous persistence result only to the exact
 // retained model that emitted the request. Failures keep the draft mounted and
@@ -608,17 +557,6 @@ func (s *WorkspaceSettingsSurface) FinishSave(target *Model, err error) bool {
 		s.Layout(ui.LayoutContext{}, s.Bounds())
 	}
 	return true
-}
-
-// WindowTitle is the frame title of the floating settings window. It names the
-// window's scope and nothing else: navigation inside the window is reported by
-// the right pane's own title (see PaneTitle), never by mutating the window
-// frame the user has already positioned.
-func (s *WorkspaceSettingsSurface) WindowTitle() string {
-	if s.model != nil && s.model.Scope() == setting.ScopeWorkspace {
-		return "Workspace Settings"
-	}
-	return "Application Settings"
 }
 
 // PaneTitle is the right pane's heading. At list level it names the page and
@@ -807,14 +745,13 @@ func (s *WorkspaceSettingsSurface) RequestClose() ui.EventResult {
 		return ui.EventResult{Handled: true}
 	}
 	// A close request supersedes any pending page or scope navigation.
-	s.model.nextCategory, s.model.nextScope = -1, ""
 	s.capCatalog.nextOpen = nil
 	if s.hasUnsavedDrafts() {
 		return s.requestPrompt(PromptDiscardSettings, "", "", 0)
 	}
 	s.CancelRemoteAccess()
 	s.CancelCodeTools()
-	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{} }}
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{Target: s.model} }}
 }
 
 // editorOpen reports an open editor on any settings page.
@@ -832,8 +769,6 @@ func (s *WorkspaceSettingsSurface) syncModel() {
 	}
 	s.agents.syncModel()
 	s.lsp.syncModel()
-	s.search.field.SetValue(s.model.searchText())
-	s.categories.syncItems()
 	s.accounts.syncRows()
 	s.syncAccountControls()
 	if s.scope != nil {
@@ -879,13 +814,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 	}
 	innerW := max(1, r.W-workspaceSettingsInset*2)
-	s.divider.Model().SetMaxFirst(max(12, innerW*2/3))
-	rail, content := s.divider.LayoutSplit(ctx, ui.Rect{X: workspaceSettingsInset, W: innerW, H: r.H})
-	s.railRect = rail
-	railX, leftW := rail.X, rail.W
-	formX, formW := content.X, content.W
-	s.actions.SetLabel("settings.save", "Save")
-	s.actions.SetLabel("settings.close", "Close")
+	formX, formW := workspaceSettingsInset, innerW
 	if s.reset != nil {
 		label := "Restore defaults"
 		if s.model.Scope() == setting.ScopeWorkspace && s.model.SelectedCategory() != catLSP {
@@ -896,9 +825,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	topPad := s.topPad()
 	ruleY := max(0, r.H-footerRows)
 	footerY := min(r.H-1, ruleY+1)
-	searchY := topPad
-	catY, catH := topPad+2, max(1, ruleY-1-(topPad+2))
-	bodyY := topPad + pageHeaderRows
+	bodyY := topPad + pageHeaderRows + 1
 	// Collections have no field help: their final action row sits directly
 	// above the footer rule. Forms reserve a breathing row and field help.
 	bodyBottom := ruleY
@@ -918,8 +845,6 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if collection {
 		s.helpRect = ui.Rect{}
 	}
-	s.search.Layout(ctx, ui.Rect{X: railX, Y: searchY, W: leftW, H: 1})
-	s.categories.Layout(ctx, ui.Rect{X: railX, Y: catY, W: leftW, H: catH})
 	formRect := ui.Rect{X: formX, Y: bodyY, W: formW, H: formH}
 	if s.accountsOpen() {
 		if s.model.accountEditor != nil {
@@ -973,14 +898,6 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	} else {
 		s.form.Layout(ctx, formRect)
 	}
-	if s.listScroll != nil && s.listScroll.Needed() {
-		barW := min(ui.ScrollbarWidth+1, leftW)
-		stroke := min(ui.ScrollbarWidth, barW)
-		s.categories.Layout(ctx, ui.Rect{X: railX, Y: catY, W: max(1, leftW-barW), H: catH})
-		s.listScroll.Layout(ctx, ui.Rect{X: railX + leftW - stroke, Y: catY, W: stroke, H: catH})
-	} else if s.listScroll != nil {
-		s.listScroll.Layout(ctx, ui.Rect{})
-	}
 	if s.formPageOpen() && s.formScroll != nil && s.formScroll.Needed() {
 		barW := min(ui.ScrollbarWidth+1, formRect.W)
 		stroke := min(ui.ScrollbarWidth, barW)
@@ -989,9 +906,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	} else if s.formScroll != nil {
 		s.formScroll.Layout(ctx, ui.Rect{})
 	}
-	if s.scope != nil {
-		s.scope.Layout(ctx, ui.Rect{X: railX, Y: footerY, W: leftW, H: 1})
-	}
+	s.scope.Layout(ctx, ui.Rect{X: formX, Y: topPad + 2, W: min(formW, 24), H: 1})
 	parts := s.paneTitleParts()
 	if len(parts) == 0 {
 		parts = []string{s.pageName()}
@@ -1018,7 +933,7 @@ type footerSlot struct {
 // place of Save; Reset section (workspace scope) leads Save.
 func (s *WorkspaceSettingsSurface) footerButtons() []footerSlot {
 	if footer := s.footer(); footer.bar != nil {
-		return []footerSlot{{bar: s.closeBar}, {bar: footer.bar, origin: footer.origin}}
+		return []footerSlot{{bar: footer.bar, origin: footer.origin}}
 	}
 	slots := []footerSlot{{bar: s.actions}}
 	if s.showReset() {
@@ -1078,7 +993,7 @@ func (s *WorkspaceSettingsSurface) layoutFooter(ctx ui.LayoutContext, formX, for
 			gap--
 		}
 	}
-	for _, bar := range []*ui.ActionBar{s.actions, s.closeBar, s.reset} {
+	for _, bar := range []*ui.ActionBar{s.actions, s.reset} {
 		if bar != nil {
 			bar.Layout(ctx, ui.Rect{})
 		}
@@ -1198,23 +1113,7 @@ func (s *WorkspaceSettingsSurface) topPad() int {
 	if s.tokens != nil {
 		pad = s.tokens.FormTitlePad()
 	}
-	if pad < 1 {
-		return 1
-	}
-	return pad
-}
-
-func (s *WorkspaceSettingsSurface) leftWidth(width int) int {
-	leftW := 24
-	if s.model != nil {
-		for _, category := range s.model.categories {
-			leftW = max(leftW, rendering.VisibleWidth(category.Name)+5)
-		}
-	}
-	if maxLeft := width / 3; maxLeft > 0 && leftW > maxLeft {
-		leftW = maxLeft
-	}
-	return max(12, leftW)
+	return max(1, pad)
 }
 
 func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
@@ -1229,15 +1128,16 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 	}
 	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	ox, oy := originX+r.X, originY+r.Y
-	searchY := oy + s.topPad() + 1
-	for x := ox + s.railRect.X; x < ox+s.railRect.X+s.railRect.W; x++ {
-		buf.Set(x, searchY, cell.NewCell(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '-'), divider, bg, 0))
-	}
 	s.paintPageHeader(buf, ox, oy, bg)
+	if s.model.Scope() == setting.ScopeWorkspace && s.workspaceName != "" {
+		x := s.scope.Bounds().X + s.scope.Bounds().W + 2
+		text := rendering.TruncateVisual(s.workspaceName, max(0, r.W-x-workspaceSettingsInset), "…")
+		buf.WriteString(ox+x, oy+s.scope.Bounds().Y, text, s.tokens.Color(ui.ColorMuted), bg, 0)
+	}
 	muted := s.tokens.Color(ui.ColorMuted)
 	if s.accountsOpen() {
 		contentX, contentW := s.contentRect.X, s.contentRect.W
-		bodyY := s.topPad() + pageHeaderRows
+		bodyY := s.topPad() + pageHeaderRows + 1
 		if s.model.accountEditor == nil && len(s.model.accounts) == 0 {
 			s.paintEmptyState(buf, ox+contentX, oy+bodyY+3, contentW, "No accounts yet", "Add an account to connect a provider. Every agent and session picks from these.", bg)
 		} else if s.model.accountEditor == nil && len(s.model.accountRows()) == 0 {
@@ -1261,31 +1161,6 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 		buf.Set(ox+x, oy+ruleY, cell.NewCell(ui.FirstRune(s.tokens.Glyphs().BorderH, '-'), divider, bg, 0))
 	}
 	s.paintFooterStatus(buf, ox, oy, bg)
-}
-
-// paintRailRow paints one category: the indented name, plus a warning-ink
-// marker when the page holds unsaved edits.
-func (s *WorkspaceSettingsSurface) paintRailRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
-	fg, bg := tokens.ListRowColors(state)
-	if state == ui.StateDefault || state == ui.StateDisabled {
-		bg = tokens.Color(ui.ColorPopupBg)
-	}
-	fg, _ = tokens.MenuInk(state, fg)
-	attr := cell.Attrs(0)
-	if state == ui.StateFocused || state == ui.StateSelected {
-		attr = cell.AttrBold
-	}
-	indent := max(0, tokens.FormIndent())
-	markerW := 0
-	if item.Detail != "" {
-		markerW = rendering.VisibleWidth(item.Detail) + 1
-		ink := ui.ColorWarning
-		if item.Detail == railWorkspaceMarker {
-			ink = ui.ColorMuted
-		}
-		buf.WriteString(x+width-markerW, y, item.Detail, tokens.Color(ink), bg, 0)
-	}
-	buf.WriteString(x+indent, y, rendering.TruncateVisual(item.Label, max(1, width-indent-markerW-1), "…"), fg, bg, attr)
 }
 
 // NeedsFrame keeps the window animating while a live capability search runs.
@@ -1427,45 +1302,7 @@ func (s *WorkspaceSettingsSurface) Handle(ctx ui.EventContext, evt ui.Event) ui.
 		}
 		return ui.EventResult{}
 	}
-	key := evt.Key
-	switch key.Code {
-	case tea.KeyUp:
-		if s.capCatalog.dirty() {
-			return ui.EventResult{Handled: true}
-		}
-		if s.accountsOpen() && s.model.accountEditor != nil {
-			return ui.EventResult{Handled: true}
-		}
-		if s.model.MoveCategory(-1) {
-			s.categories.syncItems()
-			s.refreshForm()
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-		}
-		return ui.EventResult{Handled: true}
-	case tea.KeyDown:
-		if s.capCatalog.dirty() {
-			return ui.EventResult{Handled: true}
-		}
-		if s.accountsOpen() && s.model.accountEditor != nil {
-			return ui.EventResult{Handled: true}
-		}
-		if s.model.MoveCategory(1) {
-			s.categories.syncItems()
-			s.refreshForm()
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-		}
-		return ui.EventResult{Handled: true}
-	case tea.KeyTab:
-		if key.Mod.Contains(tea.ModShift) {
-			s.FocusScope()
-		} else {
-			s.model.SetSearchQuery(s.search.field.Value())
-			s.categories.syncItems()
-			s.refreshForm()
-			s.FocusCategories()
-		}
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidateLayout | ui.InvalidatePaint}
-	case tea.KeyEsc:
+	if evt.Key.Code == tea.KeyEsc {
 		return s.cancelSettings()
 	}
 	return ui.EventResult{}
@@ -1500,10 +1337,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		}
 		return ui.EventResult{Handled: true}
 	case "settings.lsp.servers":
-		s.model.SelectCategory(catLanguageServers)
-		s.syncModel()
-		s.FocusForm()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+		return s.navigatePage(PageLanguageTools, "")
 	case "form.changed":
 		// Edits change footer geometry (clean/dirty/error), even when a
 		// single-line control only invalidates paint. The surface owns those
@@ -1511,14 +1345,15 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		invalidate := ui.InvalidateLayout | ui.InvalidatePaint
 		fieldID, _ := action.Payload.(string)
 		if fieldID == "preset" {
-			preset := s.model.value(catAppearance, "preset")
+			preset, target := s.model.value(catAppearance, "preset"), s.model
 			return ui.EventResult{
 				Handled:    true,
 				Invalidate: invalidate,
-				Cmd:        func() tea.Msg { return ThemePreviewMsg{Preset: preset} },
+				Cmd:        func() tea.Msg { return ThemePreviewMsg{Target: target, Preset: preset} },
 			}
 		}
 		if frame, ok := s.model.framePreview(fieldID); ok {
+			frame.Target = s.model
 			return ui.EventResult{
 				Handled:    true,
 				Invalidate: invalidate,
@@ -1574,7 +1409,8 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		if s.model.Scope() != setting.ScopeApplication || s.model.accountEditor == nil || s.model.accountBusy || s.model.accountEditor.draft.Connection.AuthType != provider.AuthChatGPT || s.model.authWaitingID == s.model.accountEditor.draft.ID {
 			return ui.EventResult{Handled: true}
 		}
-		accountID, generation := s.model.SignInRequest()
+		target := s.model
+		accountID, generation := target.SignInRequest()
 		s.model.authWaitingID = accountID
 		s.model.rebuildAccountsForm()
 		s.refreshForm()
@@ -1582,16 +1418,17 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 			defer cancel()
 			creds, err := provider.SignInWithChatGPT(ctx)
-			return ChatGPTSignInResultMsg{AccountID: accountID, Generation: generation, Creds: creds, Err: err}
+			return ChatGPTSignInResultMsg{Target: target, AccountID: accountID, Generation: generation, Creds: creds, Err: err}
 		}}
 	case "settings.chatgpt.signout":
 		if s.model.accountEditor == nil || s.model.accountEditor.draft.Connection.AuthType != provider.AuthChatGPT || s.model.accountBusy {
 			return ui.EventResult{Handled: true}
 		}
 		accountID := s.model.accountEditor.draft.ID
-		_, generation := s.model.SignInRequest()
+		target := s.model
+		_, generation := target.SignInRequest()
 		s.model.authWaitingID = ""
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ChatGPTSignOutMsg{AccountID: accountID, Generation: generation} }}
+		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ChatGPTSignOutMsg{Target: target, AccountID: accountID, Generation: generation} }}
 	case "form.select.open":
 		fieldID, _ := action.Payload.(string)
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Cmd: s.model.OpenSelect(fieldID)}
@@ -1599,30 +1436,30 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		if s.accountsOpen() {
 			return s.cancelSettings()
 		} else {
-			s.FocusCategories()
+			s.FocusScope()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "form.exit.backward":
 		if s.accountsOpen() {
 			if s.model.accountEditor != nil {
 				s.accountEditorBar.FocusLast()
-				s.focusID(WorkspaceSettingsEditorBarID)
+				s.focusID(s.controlID(WorkspaceSettingsEditorBarID))
 			} else {
 				s.FocusAccountList()
 			}
 		} else {
-			s.FocusCategories()
+			s.FocusScope()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "form.exit.forward":
 		if s.accountsOpen() {
 			if s.authBarShown() {
 				s.accountAuthBar.FocusFirst()
-				s.focusID(WorkspaceSettingsAuthBarID)
+				s.focusID(s.controlID(WorkspaceSettingsAuthBarID))
 			} else if s.model.accountEditor != nil {
-				s.focusID(WorkspaceSettingsEditorBarID)
+				s.focusID(s.controlID(WorkspaceSettingsEditorBarID))
 			} else {
-				s.focusID(WorkspaceSettingsAccountBarID)
+				s.focusID(s.controlID(WorkspaceSettingsAccountBarID))
 			}
 		} else {
 			s.FocusReset()
@@ -1635,7 +1472,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		s.FocusAccountFilter()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "accounts.actions.forward":
-		s.focusID(WorkspaceSettingsAccountMoreID)
+		s.focusID(s.controlID(WorkspaceSettingsAccountMoreID))
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "accounts.actions.backward":
 		s.FocusAccountList()
@@ -1646,15 +1483,15 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "accounts.more.backward":
-		s.focusID(WorkspaceSettingsAccountBarID)
+		s.focusID(s.controlID(WorkspaceSettingsAccountBarID))
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "account.editor.forward":
-		s.focusID(WorkspaceSettingsCloseBarID)
+		s.focusAfterDetail()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "account.editor.backward":
 		if s.authBarShown() {
 			s.accountAuthBar.FocusLast()
-			s.focusID(WorkspaceSettingsAuthBarID)
+			s.focusID(s.controlID(WorkspaceSettingsAuthBarID))
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		}
 		s.form.FocusLast()
@@ -1662,7 +1499,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "account.auth.forward":
 		s.accountEditorBar.FocusFirst()
-		s.focusID(WorkspaceSettingsEditorBarID)
+		s.focusID(s.controlID(WorkspaceSettingsEditorBarID))
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "account.auth.backward":
 		s.form.FocusLast()
@@ -1682,15 +1519,6 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 	case "actionbar.exit.backward":
 		if !s.focusPendingStatus() {
 			s.focusBeforePendingStatus()
-		}
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "settings.closebar.forward":
-		s.FocusScope()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "settings.closebar.backward":
-		if bar := s.footer().bar; bar != nil && !s.focusPendingStatus() {
-			bar.FocusLast()
-			s.focusID(bar.ID())
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "actionbar.exit.forward":
@@ -1723,7 +1551,6 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		if category, fieldID, valid := s.model.validateNetworkSettings(); !valid {
 			s.model.SelectCategory(category)
 			s.model.EnterForm()
-			s.categories.syncItems()
 			s.refreshForm()
 			s.form.FocusField(fieldID)
 			s.FocusForm()
@@ -1760,58 +1587,27 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 	case "settings.scope":
 		id, _ := action.Payload.(string)
 		next := setting.ScopeApplication
+		if id == scopeTabWorkspace && s.workspaceName == "" {
+			return ui.EventResult{Handled: true}
+		}
 		if id == scopeTabWorkspace {
 			next = setting.ScopeWorkspace
 		}
 		if s.model.Scope() == next {
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
-		if s.capCatalog.dirty() {
-			s.model.nextScope = next
-			return s.requestPrompt(PromptDiscardEditor, "", "", 0)
-		}
-		if s.model.capabilityDraft != nil {
-			s.capCatalog.closeEditor()
-		}
-		if s.model.hasUnsavedPreferences() {
-			s.model.nextScope = next
-			return s.requestPrompt(PromptDiscardSettings, "", "", 0)
-		}
-		if s.agents.draft != nil {
-			if s.agents.dirty() {
-				s.model.nextScope = next
-				return s.agents.back()
-			}
-			s.agents.closeDraft()
-		}
-		if s.model.accountEditor != nil {
-			result := s.leaveAccountEdit()
-			if result.Cmd != nil {
-				s.model.nextScope = next
-				return result
-			}
-		}
 		return ui.EventResult{Handled: true, Cmd: s.scopeChange(next)}
 	case "settings.cancel":
 		return s.cancelSettings()
-	case "settings.close":
-		return s.RequestClose()
 	case "settings.discard.stay":
-		s.model.nextCategory, s.model.nextScope = -1, ""
 		s.capCatalog.nextOpen = nil
 		return ui.EventResult{Handled: true}
 	case "settings.discard.confirm":
 		kind, _ := action.Payload.(PromptKind)
 		if kind == PromptDiscardSettings {
-			if s.model.nextScope != "" {
-				scope := s.model.nextScope
-				s.model.nextCategory, s.model.nextScope = -1, ""
-				return ui.EventResult{Handled: true, Cmd: s.scopeChange(scope)}
-			}
-			s.model.nextCategory, s.model.nextScope = -1, ""
 			s.CancelRemoteAccess()
 			s.CancelCodeTools()
-			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{} }}
+			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{Target: s.model} }}
 		}
 		if kind != PromptDiscardEditor {
 			return ui.EventResult{Handled: true}
@@ -1828,16 +1624,6 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 			return s.openCapabilityNavigation(*next)
 		}
 		s.refreshForm()
-		if s.model.nextScope != "" {
-			scope := s.model.nextScope
-			s.model.nextCategory, s.model.nextScope = -1, ""
-			return ui.EventResult{Handled: true, Cmd: s.scopeChange(scope)}
-		}
-		if s.model.nextCategory >= 0 {
-			s.model.SelectCategory(s.model.nextCategory)
-			s.model.nextCategory = -1
-			s.refreshForm()
-		}
 		if s.accountsOpen() {
 			s.FocusAccountList()
 		} else {
@@ -1851,56 +1637,14 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 	return ui.EventResult{Action: &action}
 }
 
-// openCategory is the one page-navigation path for the rail and search. An
-// open editor closes first; unsaved editor work asks before it is discarded
-// and the navigation resumes after the decision.
-func (s *WorkspaceSettingsSurface) openCategory(index int) ui.EventResult {
-	handled := ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-	if s.model == nil || index < 0 || index >= len(s.model.categories) {
-		return handled
-	}
-	if s.capCatalog.dirty() {
-		s.model.nextCategory = index
-		s.categories.syncItems()
-		return s.requestPrompt(PromptDiscardEditor, "", "", 0)
-	}
-	if s.model.capabilityDraft != nil {
-		s.capCatalog.closeEditor()
-	}
-	if s.model.accountEditor != nil {
-		if change := s.leaveAccountEdit(); change.Cmd != nil {
-			s.model.nextCategory = index
-			s.categories.syncItems()
-			return ui.EventResult{Handled: true, Cmd: change.Cmd, Invalidate: change.Invalidate | handled.Invalidate | ui.InvalidateFocus}
-		}
-	}
-	if s.agents.draft != nil {
-		if s.agents.dirty() {
-			s.model.nextCategory = index
-			s.model.SelectCategory(catAgents)
-			s.syncModel()
-			return s.agents.leave()
-		}
-		s.agents.closeDraft()
-	}
-	if s.lsp.draft != nil {
-		// Server edits are already in the draft; an incomplete server stays
-		// open with guidance rather than being half-saved.
-		if s.lsp.keep(); s.lsp.draft != nil {
-			s.model.SelectCategory(catLanguageServers)
-			s.syncModel()
-			return handled
-		}
-	}
-	s.model.SelectCategory(index)
-	s.categories.syncItems()
-	s.refreshForm()
-	return handled
-}
-
 func (s *WorkspaceSettingsSurface) openAccountEditor(create bool, providerID string) ui.EventResult {
 	if !s.accountsOpen() || s.model.accountBusy {
 		return ui.EventResult{Handled: true}
+	}
+	if !create {
+		if cmd := s.revealExistingRecord(PageAccounts, s.model.accountID); cmd != nil {
+			return ui.EventResult{Handled: true, Cmd: cmd}
+		}
 	}
 	if err := s.model.beginAccountEdit(create, providerID); err != nil {
 		s.model.accountError = err.Error()
@@ -2052,18 +1796,6 @@ func (s *WorkspaceSettingsSurface) cancelAccountEdit() ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 }
 
-// leaveAccountEdit runs when navigation (not Back) would close the account
-// editor: changed edits are confirmed first, then the navigation resumes.
-func (s *WorkspaceSettingsSurface) leaveAccountEdit() ui.EventResult {
-	if s.model.accountBusy {
-		return ui.EventResult{Handled: true}
-	}
-	if s.model.accountEditorDirty() {
-		return s.requestPrompt(PromptDiscardEditor, "", "", 0)
-	}
-	return s.cancelAccountEdit()
-}
-
 // cancelSettings is Esc: an open editor goes back to its list, and the root
 // closes the window without saving.
 func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
@@ -2092,96 +1824,13 @@ func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
 	if s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil) {
 		return s.lsp.backTool()
 	}
-	return s.RequestClose()
+	return ui.EventResult{}
 }
 
 func (s *WorkspaceSettingsSurface) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Workspace settings"}
 }
 
-type settingsSearchField struct {
-	ui.Base
-	field *ui.FilterField
-	owner *WorkspaceSettingsSurface
-}
-
-func (s *settingsSearchField) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return s.field.Measure(ctx, cs)
-}
-func (s *settingsSearchField) Layout(ctx ui.LayoutContext, r ui.Rect) {
-	s.SetBounds(r)
-	s.field.Layout(ctx, ui.Rect{W: r.W, H: r.H})
-}
-func (s *settingsSearchField) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	s.field.Paint(buf, ox+s.Bounds().X, oy+s.Bounds().Y, ctx)
-}
-func (s *settingsSearchField) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if s.owner == nil || s.owner.model == nil {
-		return s.field.Handle(ctx, evt)
-	}
-	if s.owner.model.Saving() {
-		return ui.EventResult{Handled: true}
-	}
-	result := s.field.Handle(ctx, evt)
-	if evt.Kind == ui.EventMouseClick && s.owner.form.CloseOpenSelects() {
-		result.Invalidate |= ui.InvalidatePaint | ui.InvalidateLayout
-	}
-	s.owner.model.SetSearchActive(true)
-	if evt.IsKey() {
-		key := evt.Key
-		switch key.Code {
-		case tea.KeyEnter:
-			s.owner.model.SetSearchQuery(s.field.Value())
-			// Entering a search result navigates like a rail click,
-			// closing (or asking about) any open editor first.
-			if navigation := s.owner.openCategory(s.owner.model.searchTarget()); navigation.Cmd != nil {
-				return navigation
-			}
-			s.owner.model.EnterForm()
-			s.owner.categories.syncItems()
-			s.owner.refreshForm()
-			if s.owner.accountsOpen() {
-				s.owner.FocusAccountFilter()
-			} else {
-				s.owner.form.FocusFirst()
-				s.owner.FocusForm()
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-		case tea.KeyTab:
-			if key.Mod.Contains(tea.ModShift) {
-				s.owner.FocusScope()
-				return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus}
-			}
-			s.owner.model.SetSearchQuery(s.field.Value())
-			s.owner.categories.syncItems()
-			s.owner.refreshForm()
-			s.owner.FocusCategories()
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-		}
-		// Esc with a non-empty query is cleared by the FilterField itself;
-		// Esc with an empty query is unhandled so the surface cancels.
-	}
-	s.owner.model.SetSearchQuery(s.field.Value())
-	s.owner.categories.syncItems()
-	s.owner.refreshForm()
-	if result.Invalidate == 0 {
-		result.Invalidate = ui.InvalidateLayout | ui.InvalidatePaint
-	} else {
-		result.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
-	}
-	return result
-}
-func (s *settingsSearchField) Semantics() ui.Semantics       { return s.field.Semantics() }
-func (s *settingsSearchField) SetTokens(tokens *ui.TokenSet) { s.field.SetTokens(tokens) }
-
-type settingsCategoryList struct {
-	ui.Base
-	list  *ui.List
-	owner *WorkspaceSettingsSurface
-}
-
-// settingsTableFilter is the retained search field for the application account table.
-// Its query changes the table projection, never the saved accounts.
 type settingsTableFilter struct {
 	ui.Base
 	field *ui.FilterField
@@ -2209,9 +1858,9 @@ func (s *settingsTableFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.Event
 		switch evt.Key.Code {
 		case tea.KeyTab:
 			if evt.Key.Mod.Contains(tea.ModShift) {
-				s.owner.FocusCategories()
+				s.owner.FocusScope()
 			} else {
-				s.owner.focusID(WorkspaceSettingsAddID)
+				s.owner.focusID(s.owner.controlID(WorkspaceSettingsAddID))
 			}
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		case tea.KeyDown, tea.KeyEnter:
@@ -2231,112 +1880,6 @@ func (s *settingsTableFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.Event
 func (s *settingsTableFilter) Semantics() ui.Semantics       { return s.field.Semantics() }
 func (s *settingsTableFilter) SetTokens(tokens *ui.TokenSet) { s.field.SetTokens(tokens) }
 
-func (s *settingsCategoryList) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return s.list.Measure(ctx, cs)
-}
-func (s *settingsCategoryList) Layout(ctx ui.LayoutContext, r ui.Rect) {
-	s.SetBounds(r)
-	s.list.Layout(ctx, ui.Rect{W: r.W, H: r.H})
-}
-func (s *settingsCategoryList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	s.list.Paint(buf, ox+s.Bounds().X, oy+s.Bounds().Y, ctx)
-}
-func (s *settingsCategoryList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if s.owner != nil && s.owner.model != nil && s.owner.model.Saving() {
-		return ui.EventResult{Handled: true}
-	}
-	result := s.list.Handle(ctx, evt)
-	if s.owner == nil || s.owner.model == nil {
-		return result
-	}
-	if evt.Kind == ui.EventMouseClick && s.owner.form.CloseOpenSelects() {
-		result.Invalidate |= ui.InvalidatePaint | ui.InvalidateLayout
-	}
-	if selected, ok := s.list.Selected(); ok {
-		// A different page, or a click on the current page while one of
-		// its editors is open (back to that page's top level). Hover and
-		// wheel never navigate.
-		reopen := evt.Kind == ui.EventMouseClick && s.owner.editorOpen()
-		if index, ok := selected.Payload.(int); ok && (index != s.owner.model.SelectedCategory() || reopen) {
-			navigation := s.owner.openCategory(index)
-			if navigation.Cmd != nil || s.owner.model.SelectedCategory() != index {
-				return navigation
-			}
-			result.Invalidate |= navigation.Invalidate
-		}
-	}
-	if evt.IsKey() {
-		key := evt.Key
-		switch key.Code {
-		case tea.KeyTab:
-			if key.Mod.Contains(tea.ModShift) {
-				s.owner.FocusSearch()
-				return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus}
-			}
-			s.owner.model.EnterForm()
-			s.owner.refreshForm()
-			if s.owner.accountsOpen() {
-				s.owner.FocusAccountFilter()
-			} else {
-				s.owner.form.FocusFirst()
-				s.owner.FocusForm()
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-		case tea.KeyEnter, tea.KeyRight:
-			s.owner.model.EnterForm()
-			s.owner.refreshForm()
-			if s.owner.accountsOpen() {
-				s.owner.FocusAccountFilter()
-			} else {
-				s.owner.form.FocusFirst()
-				s.owner.FocusForm()
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-		}
-	}
-	return result
-}
-func (s *settingsCategoryList) Semantics() ui.Semantics       { return s.list.Semantics() }
-func (s *settingsCategoryList) SetTokens(tokens *ui.TokenSet) { s.list.SetTokens(tokens) }
-
-// syncItems reconciles the rail rows with the model. It re-anchors the
-// viewport only when the selected category actually moved; keyboard
-// navigation, a deep link, or a filtered row disappearing.
-//
-// The popup forwards every pointer event its children do not consume through
-// HandleEvent → SetModel → syncModel, so this runs several times while the
-// mouse merely crosses the window. Re-anchoring unconditionally snapped a
-// wheel-scrolled rail back onto the selected category (the reported "sidebar
-// jumps when I scroll then move the mouse or click"). A pointer resync keeps
-// the same selection, so it must leave the reader's viewport alone.
-func (s *settingsCategoryList) syncItems() {
-	if s.owner == nil || s.owner.model == nil {
-		return
-	}
-	previous := -1
-	if current, ok := s.list.Selected(); ok {
-		if index, ok := current.Payload.(int); ok {
-			previous = index
-		}
-	}
-	items := s.owner.model.CategoryItems()
-	s.list.SetItemsStable(items)
-	target := s.owner.model.SelectedCategory()
-	for index, item := range items {
-		if selected, ok := item.Payload.(int); ok && selected == target {
-			// Select directly: List.SelectIndex would also re-anchor the
-			// viewport, and choosing a page is not itself a scroll request.
-			s.list.Selection().SetIndex(index)
-			if previous != target {
-				s.list.Scroll().EnsureVisible(index)
-			}
-			break
-		}
-	}
-}
-
-// settingsAccountTable retains row selection and scroll through ordinary
-// paints. Clicking a different row selects it; Enter or a second click edits.
 type settingsAccountTable struct {
 	ui.Base
 	table   *ui.Table
@@ -2408,9 +1951,9 @@ func (s *settingsAccountTable) Handle(ctx ui.EventContext, evt ui.Event) ui.Even
 		switch evt.Key.Code {
 		case tea.KeyTab:
 			if evt.Key.Mod.Contains(tea.ModShift) {
-				s.owner.focusID(WorkspaceSettingsAddID)
+				s.owner.focusID(s.owner.controlID(WorkspaceSettingsAddID))
 			} else {
-				s.owner.focusID(WorkspaceSettingsAccountBarID)
+				s.owner.focusID(s.owner.controlID(WorkspaceSettingsAccountBarID))
 			}
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		}
@@ -2620,9 +2163,9 @@ type settingsScopeStrip struct {
 }
 
 func newSettingsScopeStrip(owner *WorkspaceSettingsSurface, tokens *ui.TokenSet) *settingsScopeStrip {
-	s := &settingsScopeStrip{Base: ui.NewBase(WorkspaceSettingsScopeID), owner: owner}
-	s.application = &scopeChoice{ToggleButton: ui.NewToggleButton(WorkspaceSettingsScopeID+"/application", " Application ", "settings.scope", tokens), target: scopeTabApplication}
-	s.workspace = &scopeChoice{ToggleButton: ui.NewToggleButton(WorkspaceSettingsScopeID+"/workspace", " Workspace ", "settings.scope", tokens), target: scopeTabWorkspace}
+	s := &settingsScopeStrip{Base: ui.NewBase(owner.controlID(WorkspaceSettingsScopeID)), owner: owner}
+	s.application = &scopeChoice{ToggleButton: ui.NewToggleButton(owner.controlID(WorkspaceSettingsScopeID)+"/application", " Application ", "settings.scope", tokens), target: scopeTabApplication, focusTarget: s.ID()}
+	s.workspace = &scopeChoice{ToggleButton: ui.NewToggleButton(owner.controlID(WorkspaceSettingsScopeID)+"/workspace", " Workspace ", "settings.scope", tokens), target: scopeTabWorkspace, focusTarget: s.ID()}
 	s.application.SetSwitchChrome(true)
 	s.workspace.SetSwitchChrome(true)
 	s.sync()
@@ -2636,7 +2179,7 @@ func (s *settingsScopeStrip) sync() {
 	s.workspace.SetChecked(workspace)
 	busy := s.owner != nil && s.owner.model != nil && s.owner.model.Saving()
 	s.application.SetDisabled(busy)
-	s.workspace.SetDisabled(busy)
+	s.workspace.SetDisabled(busy || s.owner.workspaceName == "")
 }
 
 func (s *settingsScopeStrip) SetTokens(tokens *ui.TokenSet) {
@@ -2674,10 +2217,11 @@ func (s *settingsScopeStrip) Children() []ui.Component {
 
 type scopeChoice struct {
 	*ui.ToggleButton
-	target string
+	target      string
+	focusTarget ui.ComponentID
 }
 
-func (c *scopeChoice) PointerFocusTarget() ui.ComponentID { return WorkspaceSettingsScopeID }
+func (c *scopeChoice) PointerFocusTarget() ui.ComponentID { return c.focusTarget }
 func (c *scopeChoice) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	result := c.ToggleButton.Handle(ctx, evt)
 	if result.Action != nil {
@@ -2707,11 +2251,8 @@ func (s *settingsScopeStrip) Handle(ctx ui.EventContext, evt ui.Event) ui.EventR
 			if key.Mod.Contains(tea.ModShift) {
 				s.owner.FocusActions()
 			} else {
-				s.owner.FocusSearch()
+				s.owner.FocusForm()
 			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-		case tea.KeyUp:
-			s.owner.FocusCategories()
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		case tea.KeyLeft:
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.scope", Payload: scopeTabApplication}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}

@@ -82,26 +82,12 @@ func (m *App) handlePopupContentHover(fw *wm.FloatingWindow, screenX, screenY in
 }
 
 // closePopupWindowByID routes close by popup ID to the OverlayHost.
-// Settings close requests return a pure command; CancelMsg later restores
-// live previews, while PromptMsg keeps the original window mounted.
 func (m *App) closePopupWindowByID(id string) tea.Cmd {
 	if id == string(projectReplaceOverlay) && m.find.replaceReview != nil && m.find.replaceReview.busy {
 		return nil
 	}
 	if id == string(reviewedEditOverlay) && m.lsp.popup.EditPreview != nil && m.lsp.popup.EditPreview.busy {
 		return nil
-	}
-	if id == string(ui.OverlayWorkspaceSettings) {
-		if fw := m.windowManager.Window(id); fw != nil {
-			if w, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-				if body := m.settingsSurface(fw); body != nil {
-					result := body.RequestClose()
-					w.Host().MarkLayout()
-					fw.MarkContentDirty()
-					return result.Cmd
-				}
-			}
-		}
 	}
 	if group, ok := paneGroupFromOverlay(ui.OverlayID(id)); ok && m.Win != nil && m.Win.IsFloating(group) {
 		return m.closePaneWindowTabs(group)
@@ -148,7 +134,6 @@ func (m *App) closePaneWindowTabs(group window.GroupID) tea.Cmd {
 // KeepRoute:   find-replace, composer, command-palette,
 //              textoverlay
 // Ignore:      dirty-close-prompt, text-prompt, tree-delete-confirm, filepicker,
-//              workspace-settings
 
 // =============================================================================
 // Find/Replace: click

@@ -35,8 +35,8 @@ func TestUnsavedWorkDrivesSaveFooterAndRailMarker(t *testing.T) {
 	if root.actions.ActionEnabled("settings.save") || strings.Contains(plain, "Unsaved changes") {
 		t.Fatalf("clean settings offered Save:\n%s", plain)
 	}
-	if !strings.Contains(plain, "[ Close ]") || strings.Contains(plain, "[ Cancel ]") {
-		t.Fatalf("footer must always read Close:\n%s", plain)
+	if strings.Contains(plain, "[ Close ]") || strings.Contains(plain, "[ Cancel ]") {
+		t.Fatalf("the tab strip owns Close:\n%s", plain)
 	}
 	model.categories[catEditor].Form.SetValue("word-wrap", ui.StringValue("on"))
 	if !root.actions.ActionEnabled("settings.save") {
@@ -83,7 +83,7 @@ func TestUnsavedFooterTracksNativeEditsWithoutResize(t *testing.T) {
 			for _, dirty := range []bool{true, false, true} {
 				host.Handle(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 				plain := paint() // no resize or test-supplied layout invalidation
-				if !strings.Contains(plain, "Save") || !strings.Contains(plain, "Close") {
+				if !strings.Contains(plain, "Save") || strings.Contains(plain, "[ Close ]") {
 					t.Fatalf("native input hid footer decisions:\n%s", plain)
 				}
 				footer := strings.Split(plain, "\n")[23]

@@ -117,7 +117,7 @@ func (ws *workspaceSettingsForTest) HandleEvent(msg tea.Msg) tea.Cmd {
 	_, cmd := ws.model.Update(msg)
 	ws.surface.SetModel(ws.model)
 	if oldPane == 1 && ws.model.Pane() == 0 {
-		ws.surface.FocusCategories()
+		ws.surface.FocusScope()
 	}
 	return cmd
 }

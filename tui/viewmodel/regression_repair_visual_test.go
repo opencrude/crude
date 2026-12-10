@@ -98,8 +98,8 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF5:
 			m.openWorkspaceSettings()
-			fw := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-			if body := m.settingsSurface(fw); body != nil {
+			fw := m.activeSettingsPage()
+			if body := fw; body != nil {
 				for i, category := range body.Model().Categories() {
 					if category.Name == "Language Tools" {
 						body.Model().SelectCategory(i)
@@ -107,17 +107,17 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				body.SetModel(body.Model())
-				if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-					frame.Host().MarkLayout()
+				if frame := settingsHostForTest(m.App, fw); frame != nil {
+					frame.MarkLayout()
 				}
-				fw.MarkContentDirty()
+				m.markSettingsChanged(fw)
 			}
 			return m, nil
 		case tea.KeyF6:
 			m.View()
-			if fw := m.overlayHost.Window(ui.OverlayWorkspaceSettings); fw != nil {
-				if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-					if table, ok := frame.Host().Component("settings/language-servers/table").(*ui.Table); ok {
+			if fw := m.activeSettingsPage(); fw != nil {
+				if frame := settingsHostForTest(m.App, fw); frame != nil {
+					if table, ok := frame.Component(fw.ControlID("settings/language-servers/table")).(*ui.Table); ok {
 						offset := table.Scroll().Offset()
 						if m.scrollBefore > 0 && offset == m.scrollBefore {
 							m.scrolled = true
