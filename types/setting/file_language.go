@@ -6,8 +6,7 @@ import (
 )
 
 // PlainTextLanguage is the Editor.FileLanguages value that shows a file
-// without highlighting. Every other value is a code-intelligence catalog
-// language ID.
+// without highlighting. Every other value is a bundled syntax ID.
 const PlainTextLanguage = "plaintext"
 
 // FileLanguageKey identifies a file in Editor.FileLanguages. Windows paths

@@ -96,6 +96,7 @@ func TestTextAreaWheelReadingSurvivesGrowingViewport(t *testing.T) {
 
 func TestTextAreaFirstNarrowLayoutRevealsRetainedCaret(t *testing.T) {
 	area := NewTextArea("narrow-reader", NewTokenSet(theme.DefaultDark()), true)
+	area.SetReadOnly(true)
 	area.SetValue("a\nb\nc")
 	area.SetCursorFlat(5)
 	host := NewHost(theme.DefaultDark(), area)

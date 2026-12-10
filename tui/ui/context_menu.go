@@ -43,12 +43,28 @@ type ContextMenuSection struct {
 // it to the renderer on each frame. One state is one level of a
 // cascading menu; an item's Submenu is the state of the next level.
 type ContextMenuState struct {
-	Title             string // popup window title (e.g. "Editor")
-	SearchPlaceholder string // empty when the level has no search field
-	OnClose           func() // optional lifetime of work owned by this menu
+	Title             string                  // popup window title (e.g. "Editor")
+	SearchPlaceholder string                  // empty when the level has no search field
+	Prepare           func(*ContextMenuState) // materialize a large level on first use
+	OnClose           func()                  // optional lifetime of work owned by this menu
 	Sections          []ContextMenuSection
 	Cursor            int // index into FlatItems
 	FlatItems         []flatItem
+}
+
+// MenuGroup puts related secondary actions behind one row. Empty groups may
+// be omitted by their owner rather than displaying a dead end.
+func MenuGroup(label string, items ...ContextMenuItem) ContextMenuItem {
+	return ContextMenuItem{Label: label, Submenu: &ContextMenuState{
+		Title: label, Sections: []ContextMenuSection{{Items: items}},
+	}}
+}
+
+func (s *ContextMenuState) prepare() {
+	if load := s.Prepare; load != nil {
+		s.Prepare = nil
+		load(s)
+	}
 }
 
 // ContextMenuLevelID is the overlay of one level of a cascading menu. The
@@ -127,6 +143,7 @@ func (s *ContextMenuState) hasSearchableSection() bool {
 // items, skipping dividers and disabled items for navigation
 // purposes.
 func (s *ContextMenuState) Build() {
+	s.prepare()
 	s.FlatItems = nil
 	for si, sec := range s.Sections {
 		for ii, it := range sec.Items {

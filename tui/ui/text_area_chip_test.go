@@ -89,6 +89,7 @@ func TestTextAreaPlainRowsMatchWordWrap(t *testing.T) {
 		for _, width := range []int{5, 8, 14} {
 			want := rendering.WordWrap(text, width)
 			a := newArea(text)
+			a.SetReadOnly(true)
 			buf := paintArea(t, a, width, len(want))
 			if a.TotalVisualLines() != len(want) {
 				t.Fatalf("%q: rows=%d, want %d", text, a.TotalVisualLines(), len(want))

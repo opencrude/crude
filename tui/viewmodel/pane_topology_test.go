@@ -60,7 +60,19 @@ func paneMenuLabel(st *ui.ContextMenuState) string {
 // cursor. Pointer activation uses the list's displayed/scroll-offset row.
 func paneChooseMenu(t *testing.T, app *App, label string, pointer bool) {
 	t.Helper()
-	st := app.LastContextMenu
+	paneChooseMenuLevel(t, app, 0, label, pointer)
+}
+
+func paneChooseMenuPath(t *testing.T, app *App, pointer bool, labels ...string) {
+	t.Helper()
+	for depth, label := range labels {
+		paneChooseMenuLevel(t, app, depth, label, pointer)
+	}
+}
+
+func paneChooseMenuLevel(t *testing.T, app *App, depth int, label string, pointer bool) {
+	t.Helper()
+	st, _, _ := app.contextMenuLevel(depth)
 	if st == nil {
 		t.Fatalf("missing menu for %q", label)
 	}
@@ -74,8 +86,7 @@ func paneChooseMenu(t *testing.T, app *App, label string, pointer bool) {
 		paneJourneyKey(app, tea.KeyEnter, 0)
 		return
 	}
-	fw := app.windowManager.Window("context-menu")
-	cw := fw.Content.(*ui.ComponentWidget)
+	_, fw, cw := app.contextMenuLevel(depth)
 	list := ui.ContextMenuList(cw)
 	r, ok := cw.Host().ScreenRect(ui.ComponentID(ui.ContextMenuListID))
 	if !ok {
@@ -168,10 +179,13 @@ func TestPaneContextResourceJourney(t *testing.T) {
 			app.focusMainGroup(left)
 			_ = app.View()
 			paneOpenTabMenu(t, app, tab)
-			for _, label := range []string{"Split left", "Split right", "Split up", "Split down", "Move beside a pane", "Split containing layout"} {
+			for _, label := range []string{"Split right", "Split down", "Move beside a pane"} {
 				menuItem(t, app.LastContextMenu, label)
 			}
-			paneChooseMenu(t, app, "Split left", false)
+			for _, label := range []string{"Split left", "Split up", "Split containing layout"} {
+				menuItem(t, menuItem(t, app.LastContextMenu, "Layout").Submenu, label)
+			}
+			paneChooseMenuPath(t, app, false, "Layout", "Split left")
 			// A file split shows the file again; other resources get an empty pane.
 			active := app.Win.ActiveTab()
 			if len(app.Win.GroupIDs()) != 4 || app.Win.GroupOf(tab) != lower {
@@ -259,7 +273,7 @@ func TestPaneContextStaleOwnerNeverFallsThrough(t *testing.T) {
 			app.Win.SwitchTo(app.Win.IndexOf(other))
 			app.handleTabSwitch()
 			beforeTabs, tree := app.Win.Tabs(), paneTopology(app.Win.PaneRoot())
-			paneChooseMenu(t, app, "Move to new pane to the right", false)
+			paneChooseMenuPath(t, app, false, "Move to pane", "Move to new pane to the right")
 			if !reflect.DeepEqual(beforeTabs, app.Win.Tabs()) || !slices.Equal(tree, paneTopology(app.Win.PaneRoot())) {
 				t.Fatal("stale clicked menu acted on current resource/layout")
 			}
@@ -316,7 +330,11 @@ func TestPaneContextGroupTabCloseSafety(t *testing.T) {
 			app.focusMainGroup(neighbor)
 			_ = app.View()
 			paneOpenTabMenu(t, app, clicked)
-			paneChooseMenu(t, app, label, true)
+			if label == "Close tabs to the right" {
+				paneChooseMenuPath(t, app, true, "Close tabs", label)
+			} else {
+				paneChooseMenu(t, app, label, true)
+			}
 			if app.editor.dirtyPromptPath != paths[2] || !dirty.Modified() || app.EditorState.Tabs[paths[3]] == nil {
 				t.Fatal("bulk close bypassed dirty decision or continued past it")
 			}
@@ -332,7 +350,11 @@ func TestPaneContextGroupTabCloseSafety(t *testing.T) {
 				t.Fatal("Cancel should not reopen tabs already closed before the prompt")
 			}
 			paneOpenTabMenu(t, app, clicked)
-			paneChooseMenu(t, app, label, false)
+			if label == "Close tabs to the right" {
+				paneChooseMenuPath(t, app, false, "Close tabs", label)
+			} else {
+				paneChooseMenu(t, app, label, false)
+			}
 			paneJourneyKey(app, 'd', 0)
 			if app.EditorState.Tabs[paths[2]] != nil || app.EditorState.Tabs[paths[3]] != nil || app.EditorState.Tabs[paths[1]] == nil || app.EditorState.Tabs[paths[4]] == nil || ws.AgentMgr.Node("keep-agent") == nil {
 				t.Fatal("confirmed bulk close crossed group/resource boundary or did not resume")
@@ -372,7 +394,11 @@ func TestPaneContextCloseLeftSavedAndAll(t *testing.T) {
 			app.focusMainGroup(group)
 			_ = app.View()
 			paneOpenTabMenu(t, app, clicked)
-			paneChooseMenu(t, app, tc.label, true)
+			if tc.label == "Close saved files" {
+				paneChooseMenu(t, app, tc.label, true)
+			} else {
+				paneChooseMenuPath(t, app, true, "Close tabs", tc.label)
+			}
 			if got := app.editor.dirtyPromptPath == paths[2]; got != tc.prompt {
 				t.Fatalf("dirty prompt = %v, want %v", got, tc.prompt)
 			}
@@ -731,7 +757,7 @@ func TestPaneContainingSplitAndMoveIntoFollowups(t *testing.T) {
 	app.focusMainGroup(left)
 	_ = app.View()
 	paneOpenTabMenu(t, app, tab)
-	paneChooseMenu(t, app, "Split containing layout", true)
+	paneChooseMenuPath(t, app, true, "Layout", "Split containing layout")
 	paneChooseMenu(t, app, "Entire layout · 2 panes", false)
 	paneChooseMenu(t, app, "Split up", true)
 	root := app.Win.PaneRoot()

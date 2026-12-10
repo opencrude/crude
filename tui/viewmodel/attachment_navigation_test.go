@@ -164,7 +164,7 @@ func TestAttachmentNavigationAcrossPaneLayouts(t *testing.T) {
 				if len(ranges) != 1 {
 					t.Fatal("wanted one reference for the menu")
 				}
-				activateMenuItem(t, app.buildAttachmentContextMenu(ranges[0]), "Open in editor")
+				activateMenuItem(t, menuItem(t, app.buildAttachmentContextMenu(ranges[0]), "Open in").Submenu, "Open in editor")
 			case "history":
 				app.renderPromptHistory()
 				runAppCommand(t, app, app.openHistoricalAttachment(history.Entries()[0].ID+":0"))

@@ -116,11 +116,12 @@ func TestEditorRoutesSurviveRetainedMissingParent(t *testing.T) {
 				case "context open", "context window":
 					_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
 					runAppCommand(t, app, cmd)
-					action := "Open"
 					if route == "context window" {
-						action = "Open in window"
+						editorChooseTreeMenu(t, app, "Open in")
+						paneChooseMenuLevel(t, app, 1, "Open in window", true)
+					} else {
+						editorChooseTreeMenu(t, app, "Open")
 					}
-					editorChooseTreeMenu(t, app, action)
 				case "pane picker":
 					app.openPaneFilePicker(app.Win.ActiveGroup())
 					remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return !app.FilePicker.AsyncDirectoryLoading() })

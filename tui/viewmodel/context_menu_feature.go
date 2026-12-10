@@ -17,8 +17,9 @@ const contextMenuMaxDepth = 8
 // a parent never moves or resizes. The active level owns the keyboard and
 // window focus; deeper levels stay above it.
 type contextMenuFeature struct {
-	levels []*ui.ContextMenuState // levels[i] is depth i+1
-	active int
+	levels    []*ui.ContextMenuState // levels[i] is depth i+1
+	active    int
+	placeRoot func(w, h int) (x, y int)
 }
 
 // contextMenuLevel returns an open level with its laid out widget.
@@ -173,6 +174,40 @@ func (m *App) activeContextMenuDepth() int {
 	return min(m.menus.active, len(m.menus.levels))
 }
 
+// fitContextMenuResults resizes a filtered level at its original anchor. It
+// keeps the same list, search field and focus, including when a pasted query
+// changes after the clipboard worker completes.
+func (m *App) fitContextMenuResults(depth int) {
+	st, fw, cw := m.contextMenuLevel(depth)
+	if st == nil || !st.Searchable() {
+		return
+	}
+	if depth == 0 && m.workspaceSwitcherVisible() {
+		m.fitWorkspaceSwitcher()
+		return
+	}
+	w, _ := fw.Size()
+	_, available := m.contextMenuSize(w, m.height)
+	h := ui.SearchableContextMenuHeight(cw, available)
+	var x, y int
+	if depth == 0 {
+		if m.menus.placeRoot == nil {
+			return
+		}
+		x, y = m.menus.placeRoot(w, h)
+	} else {
+		_, parent, body := m.contextMenuLevel(depth - 1)
+		payload, rowY, shown := ui.ContextMenuSelection(body)
+		item, ok := payload.Item()
+		if !shown || !ok || item.Submenu != st {
+			return
+		}
+		x, y = m.submenuPosition(parent, rowY, w, h, ui.ContextMenuFirstRowY(st))
+	}
+	fw.SetSize(w, h)
+	fw.SetPosition(x, y)
+}
+
 // activateContextMenuRow runs an activated list row of a level.
 func (m *App) activateContextMenuRow(depth int, action *ui.Action) {
 	if action == nil || action.ID != ui.ContextMenuActivate {
@@ -313,8 +348,8 @@ func (m *App) contextMenuInput(msg tea.Msg) tea.Cmd {
 	if beforeQuery != ui.ContextMenuQuery(cw) || beforeSelection.ID != afterSelection.ID {
 		m.closeContextMenuLevels(depth + 1)
 	}
-	if depth == 0 && result.Invalidate&ui.InvalidateLayout != 0 {
-		m.fitWorkspaceSwitcher()
+	if beforeQuery != ui.ContextMenuQuery(cw) {
+		m.fitContextMenuResults(depth)
 	}
 	if result.Invalidate != 0 || beforeFocus != host.Focused() {
 		fw.MarkContentDirty()
@@ -322,8 +357,8 @@ func (m *App) contextMenuInput(msg tea.Msg) tea.Cmd {
 	if result.Action != nil && result.Action.ID == ui.ActionTextPaste {
 		target, _ := result.Action.Payload.(ui.ClipboardPasteTarget)
 		deliver := nativePasteDelivery(target, func(pasted ui.EventResult) tea.Cmd {
-			if depth == 0 {
-				m.fitWorkspaceSwitcher()
+			if current, popup, _ := m.contextMenuLevel(depth); current == st && popup == fw {
+				m.fitContextMenuResults(depth)
 			}
 			fw.MarkContentDirty()
 			return pasted.Cmd

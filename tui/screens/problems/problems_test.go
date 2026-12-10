@@ -297,6 +297,22 @@ func TestClickOpensProblemAndFoldsFile(t *testing.T) {
 
 // Text is selectable: a drag or Shift+arrows select rows and Ctrl+C copies
 // them as plain lines; a file row stands for its problems.
+func TestProblemsContextTargetsClickedRowWithoutMovingSelection(t *testing.T) {
+	screen, host := mount(t, 140, 14, fixture())
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	original, ok := screen.Selected()
+	if !ok {
+		t.Fatal("first problem not selected")
+	}
+	hit, copyText, ok := screen.ContextRow(10, listTop+2)
+	if !ok || hit.Message != "undefined: helper" || copyText != Line(hit) {
+		t.Fatalf("clicked problem = %+v, copy = %q", hit, copyText)
+	}
+	if selected, _ := screen.Selected(); selected.Message != original.Message {
+		t.Fatal("the menu moved keyboard selection")
+	}
+}
+
 func TestDragAndShiftSelectRowsForCopy(t *testing.T) {
 	screen, host := mount(t, 140, 14, fixture())
 	host.Handle(tea.MouseClickMsg{X: 10, Y: listTop + 1, Button: tea.MouseLeft})

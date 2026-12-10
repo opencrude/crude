@@ -82,13 +82,12 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 	frame := NewWindowFrame(NewID(RootID, "context-menu"), FramePopover, tokens)
 	frame.SetTitle("") // no title for context menus
 	frame.SetClosable(false)
-	var content Component = list
 	focus := ComponentID(ContextMenuListID)
+	body := newContextMenuBody(st, tokens, list)
 	if st.Searchable() {
-		body := newSearchableMenu(st, tokens, list)
-		content, focus = body, ContextMenuFilterID
+		focus = ContextMenuFilterID
 	}
-	frame.SetContent(content)
+	frame.SetContent(body)
 
 	cw := NewComponentWidget(th, frame, w, h)
 	cw.Focus(focus)
@@ -149,6 +148,7 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 // contextMenuResults walks a level and its submenus in display order. The
 // row ID includes the path, so equal labels in two submenus stay distinct.
 func contextMenuResults(items []ListItem, st *ContextMenuState, path string, query textsearch.ListQuery) []ListItem {
+	st.prepare()
 	flatIdx := 0
 	for si, sec := range st.Sections {
 		for ii, item := range sec.Items {
@@ -264,9 +264,9 @@ func selectContextMenuCursor(list *List, st *ContextMenuState) bool {
 	return false
 }
 
-// searchableMenu composes the standard filter, uniform list and scrollbar.
-// The field owns the query and the list owns selection and scrolling.
-type searchableMenu struct {
+// contextMenuBody composes the list, scrollbar and optional filter. The list
+// owns selection and scrolling in both plain and searchable menus.
+type contextMenuBody struct {
 	Base
 	state     *ContextMenuState
 	filter    *FilterField
@@ -274,29 +274,38 @@ type searchableMenu struct {
 	scrollbar *ScrollbarControl
 }
 
-func newSearchableMenu(st *ContextMenuState, tokens *TokenSet, list *List) *searchableMenu {
-	body := &searchableMenu{Base: NewBase("context-menu/body"), state: st, list: list}
-	body.filter = NewFilterField(ContextMenuFilterID, tokens)
-	body.filter.SetPlaceholder(st.SearchPlaceholder)
-	body.filter.SetPrompt(SearchGlyphEnd(tokens))
-	body.filter.SetPromptPlacement(PromptEnd)
-	body.filter.OnChanged(func(string) { body.refresh(false) })
+func newContextMenuBody(st *ContextMenuState, tokens *TokenSet, list *List) *contextMenuBody {
+	body := &contextMenuBody{Base: NewBase("context-menu/body"), state: st, list: list}
+	if st.Searchable() {
+		body.filter = NewFilterField(ContextMenuFilterID, tokens)
+		body.filter.SetPlaceholder(st.SearchPlaceholder)
+		body.filter.SetPrompt(SearchGlyphEnd(tokens))
+		body.filter.SetPromptPlacement(PromptEnd)
+		body.filter.OnChanged(func(string) { body.refresh(false) })
+	}
 	body.scrollbar = NewScrollbarControl(ContextMenuScrollbarID, list.Scroll(), tokens)
 	body.scrollbar.SetSurfaceBackground(ColorPopupBg)
 	body.scrollbar.SetPointerTargetSize(1)
 	return body
 }
 
-func (m *searchableMenu) Children() []Component {
+func (m *contextMenuBody) Children() []Component {
+	if m.filter == nil {
+		return []Component{m.list, m.scrollbar}
+	}
 	return []Component{m.filter, m.list, m.scrollbar}
 }
 
-func (m *searchableMenu) Layout(ctx LayoutContext, r Rect) {
+func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 	m.SetBounds(r)
-	filterH := min(r.H, 1)
-	listY := filterH
-	if r.H >= m.list.pinnedBottomRows+4 {
-		listY++
+	listY := 0
+	if m.filter != nil {
+		filterH := min(r.H, 1)
+		listY = filterH
+		if r.H >= m.list.pinnedBottomRows+4 {
+			listY++
+		}
+		m.filter.Layout(ctx, Rect{W: r.W, H: filterH})
 	}
 	listH := max(0, r.H-listY)
 	viewport := m.list.scrollableHeight(listH)
@@ -304,12 +313,11 @@ func (m *searchableMenu) Layout(ctx LayoutContext, r Rect) {
 	if r.W > 1 && viewport > 0 && len(m.list.Items()) > listH {
 		gutter = m.scrollbar.Measure(ctx, Constraints{MaxW: r.W - 1, MaxH: viewport}).W
 	}
-	m.filter.Layout(ctx, Rect{W: r.W, H: filterH})
 	m.list.Layout(ctx, Rect{Y: listY, W: r.W - gutter, H: listH})
 	m.scrollbar.Layout(ctx, Rect{X: r.W - gutter, Y: listY, W: gutter, H: viewport})
 }
 
-func (m *searchableMenu) refresh(stable bool) {
+func (m *contextMenuBody) refresh(stable bool) {
 	query := textsearch.CompileListQuery(m.filter.Value())
 	items, pinned := contextMenuListItems(m.state, query)
 	m.list.pinnedBottomRows = pinned
@@ -351,7 +359,7 @@ func RefreshSearchableContextMenu(cw *ComponentWidget) {
 	if cw == nil || cw.Host() == nil {
 		return
 	}
-	if body, ok := cw.Host().Component("context-menu/body").(*searchableMenu); ok {
+	if body, ok := cw.Host().Component("context-menu/body").(*contextMenuBody); ok && body.filter != nil {
 		body.refresh(true)
 		body.list.SetRowPainter(contextMenuRowPainter(body.state.columns()))
 		cw.preferW = ContextMenuPopupWidth(body.state)
@@ -365,7 +373,7 @@ func ContextMenuQuery(cw *ComponentWidget) string {
 	if cw == nil || cw.Host() == nil {
 		return ""
 	}
-	if body, ok := cw.Host().Component("context-menu/body").(*searchableMenu); ok {
+	if body, ok := cw.Host().Component("context-menu/body").(*contextMenuBody); ok && body.filter != nil {
 		return body.filter.Value()
 	}
 	return ""

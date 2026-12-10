@@ -61,10 +61,13 @@ func TestConnectionsSidebarContextMenuTargetsClickedConnection(t *testing.T) {
 			if menu == nil || menu.Title != "Beta" {
 				t.Fatalf("right click opened the wrong destination menu: %+v", menu)
 			}
-			for _, label := range []string{"Connect / Open workspace…", "Test connection", "Edit / Pair…", "Remove…", "Refresh connections"} {
+			for _, label := range []string{"Connect / Open workspace…", "Test connection", "Edit / Pair…", "Remove…"} {
 				if item := menuItem(t, menu, label); item.Disabled || item.Action == nil {
 					t.Fatalf("connection action %q unavailable", label)
 				}
+			}
+			if _, shown := contextMenuItem(menu, "Refresh connections"); shown {
+				t.Fatal("the connection row offered a panel-wide action")
 			}
 			for _, section := range menu.Sections {
 				for _, item := range section.Items {
@@ -79,6 +82,16 @@ func TestConnectionsSidebarContextMenuTargetsClickedConnection(t *testing.T) {
 				t.Fatal("right-click Edit did not target Beta")
 			}
 			app.cancelRemoteEditor()
+			pane, shown := app.rootHost.ScreenRect(activitylist.ScreenID)
+			if !shown {
+				t.Fatal("Connections panel is not mounted")
+			}
+			panel := app.buildActivityRegionContextMenu(tea.Mouse{X: pane.X + 1, Y: pane.Y})
+			for _, label := range []string{"Add connection", "Refresh connections"} {
+				if item := menuItem(t, panel, label); item.Disabled || item.Action == nil {
+					t.Fatalf("panel action %q unavailable", label)
+				}
+			}
 			local := app.buildActivityRegionContextMenu(remoteSidebarPoint(t, app, "remote:local", false))
 			for _, section := range local.Sections {
 				for _, item := range section.Items {

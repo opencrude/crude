@@ -253,7 +253,7 @@ func TestBulkCloseDeferredDiscardKeepsNewLinkedPane(t *testing.T) {
 	}
 	anchor := app.documentViews(keep.FilePath())[0].Tab
 	paneOpenTabMenu(t, app, anchor)
-	paneChooseMenu(t, app, "Close tabs to the right", false)
+	paneChooseMenuPath(t, app, false, "Close tabs", "Close tabs to the right")
 	paneJourneyKey(app, 'd', 0)
 	if app.editor.dirtyPromptPath != "" || !dirty.IsOpen() || !later.IsOpen() {
 		t.Fatal("Discard did not wait for the in-flight writer")

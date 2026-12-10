@@ -129,6 +129,27 @@ second, click the same row, and use F4 to check that its overview opened.
 Choose the click cell from the native grid, not a headless layout. Finish
 with `quit:F9`, and run the desktop and compact captures one at a time.
 
+For the Files menu, use a viewmodel test binary with
+`CRUDE_VISUAL_TREE_REVEAL=1` and
+`-test.run=^TestTreeDesktopRevealVisualAcceptance$`. Use F2 to open the
+file menu while a different tab is active. Check that the copy actions are
+direct rows. Use Down, then Right to open **Open in**. Use Left, Down and
+Right to open **Language**. Type `.py` and check that Python is the matching
+row. Finish with `quit:F9`.
+
+The same fixture opens the editor menu with F4 and the inactive tab menu
+with F3. On the editor menu, verify that clipboard actions and Find are
+visible before opening a submenu. Use F5, then Right to open **Language**.
+Type `zig` and verify the Zig result. Run this at desktop and compact sizes.
+
+For the composer caret, run the viewmodel test binary with
+`CRUDE_VISUAL_COMPOSER_SIZE=1` and
+`-test.run=^TestComposerSizingVisualAcceptance$`. Press Esc if the fixture
+asks about folder trust. Use F8 to prepare a draft
+one cell short of filling its wrapped row. Type `x` and check that the block
+caret appears on the next display row, not over the final character.
+Capture shortly after typing, before the caret's blink cycle can hide it.
+
 Pointer movement uses native `SendInput` motion, not only `SetCursorPos`.
 The latter can move the desktop cursor without delivering terminal hover/drag
 events. A standalone Bubble Tea probe verifies press, held motion and release;

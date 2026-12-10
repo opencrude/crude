@@ -40,6 +40,9 @@ func recordingClipboard(t *testing.T, app *App) func() string {
 
 func menuItem(t *testing.T, st *ui.ContextMenuState, label string) ui.ContextMenuItem {
 	t.Helper()
+	if st == nil {
+		t.Fatalf("no menu for %q", label)
+	}
 	for _, section := range st.Sections {
 		for _, item := range section.Items {
 			if item.Label == label {

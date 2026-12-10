@@ -299,6 +299,7 @@ func (m *App) buildRemoteSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuStat
 					add("remove", "Remove…", "", m.remotes.current == a.id)
 				}
 				menu.Sections = append(menu.Sections, section)
+				return menu
 			}
 		}
 	}

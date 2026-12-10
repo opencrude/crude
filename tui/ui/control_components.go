@@ -162,7 +162,7 @@ func controlSource(c Component) any {
 		return []any{t.Value(), t.edit.Cursor(), a, b, t.readOnly, t.disabled}
 	}
 	if t, ok := c.(*TextArea); ok {
-		return []any{t.EditState(), t.readOnly}
+		return []any{t.EditState(), !t.TextEditable()}
 	}
 	if f, ok := c.(*FilterField); ok {
 		return controlSource(f.field)
