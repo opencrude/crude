@@ -8,8 +8,6 @@ import (
 
 	"crude/core/shellport"
 	settingsui "crude/tui/screens/settingspages"
-	"crude/tui/ui"
-	"crude/tui/wm"
 	"crude/types/setting"
 	"crude/types/usertext"
 	"crude/workspace"
@@ -18,6 +16,7 @@ import (
 type preferencesSavedMsg struct {
 	target     *settingsui.Model
 	generation uint64
+	saveID     uint64
 	owner      shellport.Workspace
 	result     workspace.PreferencesSaveResult
 	started    time.Time
@@ -28,10 +27,7 @@ type preferencesSavedMsg struct {
 var errSettingsSaveNotStarted = usertext.InputError("The settings changed before Crude could save them. Review your changes, then select Save again.")
 
 func (m *App) savePreferences(request settingsui.SaveMsg) tea.Cmd {
-	body := (*settingsui.WorkspaceSettingsSurface)(nil)
-	if m.ws != nil && m.overlayHost != nil {
-		body = m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
-	}
+	body := m.settingsOwner(request.Target)
 	if body == nil || request.Target == nil || body.Model() != request.Target || !request.Target.Saving() {
 		// Whatever froze this draft for a save, no write follows: release it.
 		if request.Target != nil && request.Target.Saving() {
@@ -44,21 +40,25 @@ func (m *App) savePreferences(request settingsui.SaveMsg) tea.Cmd {
 	m.shellLog("INFO", "CONFIG", "settings_save", "scope", string(request.Scope), "fields", editPaths(request.Edits))
 	started := time.Now()
 	m.settings.saveGeneration++
-	run := owner.PreparePreferencesSave(request.Scope, request.Edits, m.settings.saveGeneration)
+	saveID := m.settings.saveGeneration
+	if m.settings.saves == nil {
+		m.settings.saves = make(map[uint64]*settingsui.Model)
+	}
+	m.settings.saves[saveID] = request.Target
+	run := owner.PreparePreferencesSave(request.Scope, request.Edits, saveID)
 	return func() tea.Msg {
-		return preferencesSavedMsg{target: request.Target, generation: generation, owner: owner, result: run(), started: started}
+		return preferencesSavedMsg{target: request.Target, generation: generation, owner: owner, result: run(), started: started, saveID: saveID}
 	}
 }
 
 // applyPreferencesSaveProgress shows what a running save waits for.
 func (m *App) applyPreferencesSaveProgress(message shellport.PreferencesSaveProgressMsg) {
-	if message.Owner != m.ws || message.SaveID != m.settings.saveGeneration || m.overlayHost == nil {
+	if message.Owner != m.ws {
 		return
 	}
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	if body := m.settingsSurface(window); body != nil && body.Model() != nil && body.Model().Saving() && body.Model().SaveProgress() != message.Text {
+	if body := m.settingsOwner(m.settings.saves[message.SaveID]); body != nil && body.Model().Saving() && body.Model().SaveProgress() != message.Text {
 		body.Model().SetSaveProgress(message.Text)
-		markPreferencesWindowChanged(window)
+		m.markSettingsChanged(body)
 	}
 }
 
@@ -69,15 +69,15 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) {
 	} else {
 		m.shellLog("INFO", "CONFIG", "settings_saved", "scope", string(message.result.Scope), "elapsed", elapsed)
 	}
-	if message.owner != m.ws || message.generation != m.workspaces.switchGen.Load() || m.overlayHost == nil {
+	if message.owner != m.ws || message.generation != m.workspaces.switchGen.Load() {
 		return
 	}
-	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := m.settingsSurface(window)
+	delete(m.settings.saves, message.saveID)
+	body := m.settingsOwner(message.target)
 	if body == nil || !body.FinishSave(message.target, message.result.Err) {
 		return
 	}
-	defer markPreferencesWindowChanged(window)
+	defer m.markSettingsChanged(body)
 	if message.result.Err != nil {
 		if m.Feedback != nil {
 			m.Feedback.NotifyFailure("Could not save the settings", message.result.Err)
@@ -89,8 +89,7 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) {
 	// not the unsequenced receipt, which may precede a newer peer publication.
 	effective := m.ws.LoadAppSettings()
 	m.applyGitRepositoryMappings(effective.Git.Excluded)
-	m.clearFramePreview()
-	m.applyThemePreset(themePresetFromSettings(effective))
+	m.applySettingsPalette(effective, body)
 	m.applyEditorSettings(effective.Editor)
 	m.applySuggestionSettings(effective.Prediction)
 	m.applyTextDirectionSettings(effective)
@@ -111,6 +110,7 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) {
 	body.CancelRemoteAccess()
 	body.SetModel(message.target.SavedModel(application, effective, overrides))
 	m.bindRemoteSettings(body)
+	m.refreshCleanSettings(body)
 	m.continueOnboardingErrand(message.target, body)
 }
 
@@ -149,13 +149,4 @@ func editPaths(edits []setting.Edit) string {
 		paths = append(paths, strings.Join(edit.Path, "."))
 	}
 	return strings.Join(paths, ",")
-}
-
-// A changed settings footer needs both Host layout and its floating window's
-// cached-surface invalidation. Root-shell paint alone cannot update this window.
-func markPreferencesWindowChanged(window *wm.FloatingWindow) {
-	if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-		frame.Host().MarkLayout()
-	}
-	window.MarkContentDirty()
 }

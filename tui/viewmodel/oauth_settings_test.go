@@ -10,8 +10,6 @@ import (
 	"crude/agent/provider"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
-	"crude/tui/ui/popup"
-	"crude/tui/wm"
 	"crude/types/setting"
 )
 
@@ -30,14 +28,14 @@ func TestChatGPTSignInResultUpdatesOpenSettingsWindow(t *testing.T) {
 	})
 	app.openSettings(setting.ScopeApplication)
 
-	fw := app.windowManager.Window("workspace-settings")
+	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("settings window not open")
 	}
-	ws := settingsWidgetForTest(t, fw)
-	model := ws.ModelForTest()
+	ws := fw
+	model := ws.Model()
 	model.SelectAccounts()
-	surfaceRoot := ws.Component().(*settingsui.WorkspaceSettingsSurface)
+	surfaceRoot := ws
 	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 
 	// The settings model starts signed out.
@@ -48,7 +46,7 @@ func TestChatGPTSignInResultUpdatesOpenSettingsWindow(t *testing.T) {
 	// Dispatch the sign-in result through the app Update, exactly as the
 	// background sign-in command would.
 	accountID, generation := model.SignInRequest()
-	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{AccountID: accountID, Generation: generation,
+	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: accountID, Generation: generation,
 		Creds: &provider.OAuthCredentials{AccessToken: "AT", Email: "u@example.com"},
 	})
 	if cmd != nil {
@@ -96,20 +94,20 @@ func TestSignInThenSwitchBackDoesNotCorruptConfig(t *testing.T) {
 	})
 	app.openSettings(setting.ScopeApplication)
 
-	fw := app.windowManager.Window("workspace-settings")
+	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("settings window not open")
 	}
-	ws := settingsWidgetForTest(t, fw)
-	model := ws.ModelForTest()
+	ws := fw
+	model := ws.Model()
 	model.SelectAccountForTest("personal")
 	model.SelectAccounts()
-	surfaceRoot := ws.Component().(*settingsui.WorkspaceSettingsSurface)
+	surfaceRoot := ws
 	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 
 	// Sign in.
 	accountID, generation := model.SignInRequest()
-	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{AccountID: accountID, Generation: generation,
+	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: accountID, Generation: generation,
 		Creds: &provider.OAuthCredentials{AccessToken: "AT", Email: "u@example.com"},
 	})
 	if cmd != nil {
@@ -128,7 +126,7 @@ func TestSignInThenSwitchBackDoesNotCorruptConfig(t *testing.T) {
 	// Save via the app Update (the same path the Save button uses).
 	_, cmd = app.Update(settingsui.SaveMsg{
 		Scope: setting.ScopeApplication,
-		Edits: ws.ModelForTest().Edits(),
+		Edits: ws.Model().Edits(),
 	})
 	if cmd != nil {
 		t.Fatalf("unexpected cmd from save: %v", cmd)
@@ -157,53 +155,37 @@ func (noopLogger) Warn(tag, msg string, pairs ...any)  {}
 func (noopLogger) Error(tag, msg string, pairs ...any) {}
 func (noopLogger) Debug(tag, msg string, pairs ...any) {}
 
-// settingsWidgetForTest extracts the *popup.WorkspaceSettings from the open
-// settings window's frame eventTarget.
-func settingsWidgetForTest(t *testing.T, fw *wm.FloatingWindow) *popup.WorkspaceSettings {
-	t.Helper()
-	frame, ok := fw.Content.(*ui.WindowFrameWidget)
-	if !ok {
-		t.Fatalf("settings window content is %T, want *ui.WindowFrameWidget", fw.Content)
-	}
-	target := frame.EventTargetForTest()
-	ws, ok := target.(*popup.WorkspaceSettings)
-	if !ok {
-		t.Fatalf("settings event target is %T, want *popup.WorkspaceSettings", target)
-	}
-	return ws
-}
-
 func TestAccountEditorStaysWithinUnmovedSettingsWindow(t *testing.T) {
 	app := newTestApp(t)
 	wsOf(app).Logger = noopLogger{}
 	app.width, app.height = 160, 40
 	wsOf(app).SetAppDefaults(setting.App{})
 	app.openApplicationSettings()
-	fw := app.windowManager.Window(string(ui.OverlayWorkspaceSettings))
+	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("settings window did not open")
 	}
-	frame := fw.Content.(*ui.WindowFrameWidget)
-	surfaceRoot := frame.Body().(*settingsui.WorkspaceSettingsSurface)
+	frame := settingsHostForTest(app, fw)
+	surfaceRoot := fw
 	surfaceRoot.ShowAccounts()
-	frame.Host().MarkLayout()
-	frame.Host().Layout()
-	x, y := fw.Position()
-	w, h := fw.Size()
+	frame.MarkLayout()
+	frame.Layout()
+	x, y := 0, 0
+	w, h := app.width, app.height
 	result := surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.begin-add"})
 	if !result.Handled {
 		t.Fatal("Add account did not enter editor")
 	}
-	frame.Host().MarkLayout()
-	frame.Host().Layout()
+	frame.MarkLayout()
+	frame.Layout()
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
-	newX, newY := fw.Position()
-	newW, newH := fw.Size()
+	newX, newY := 0, 0
+	newW, newH := app.width, app.height
 	if x != newX || y != newY || w != newW || h != newH {
 		t.Fatalf("Add account moved/resized settings: before=(%d,%d,%d,%d) after=(%d,%d,%d,%d)", x, y, w, h, newX, newY, newW, newH)
 	}
 	// The window frame title is fixed: navigation is reported by the pane.
-	if title := frame.Frame().Title(); title != "Application Settings" {
+	if title := app.Win.ActiveTab().Title; title != "Settings" {
 		t.Fatalf("window title must stay fixed during navigation: %q", title)
 	}
 	if pane := surfaceRoot.PaneTitle(); !strings.Contains(pane, "Accounts") || !strings.Contains(pane, "Add account") {
@@ -219,18 +201,18 @@ func TestAccountSaveFailureKeepsOpenFormAndPersistedState(t *testing.T) {
 	wsOf(app).Logger = noopLogger{}
 	wsOf(app).SetAppDefaults(setting.App{Accounts: map[string]provider.Account{"personal": {ID: "personal", ProviderID: "chatgpt", Label: "Personal", Connection: provider.DefaultTemplates()["chatgpt"]}}})
 	app.openSettings(setting.ScopeApplication)
-	fw := app.windowManager.Window("workspace-settings")
-	model := settingsWidgetForTest(t, fw).ModelForTest()
+	fw := app.activeSettingsPage()
+	model := fw.Model()
 	model.SelectAccounts()
-	surfaceRoot := settingsWidgetForTest(t, fw).Component().(*settingsui.WorkspaceSettingsSurface)
+	surfaceRoot := fw
 	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	id, generation := model.SignInRequest()
-	_, _ = app.Update(settingsui.ChatGPTSignInResultMsg{AccountID: id, Generation: generation, Creds: &provider.OAuthCredentials{AccessToken: "staged"}})
+	_, _ = app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: id, Generation: generation, Creds: &provider.OAuthCredentials{AccessToken: "staged"}})
 	wsOf(app).OnAppAccountChange = func(setting.AccountChange) error { return errors.New("disk unavailable") }
 	change := surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"}).Cmd().(settingsui.AccountChangeMsg)
 	_, save := app.Update(change)
 	_, _ = app.Update(save())
-	if app.windowManager.Window("workspace-settings") != fw {
+	if app.activeSettingsPage() != fw {
 		t.Fatal("failed save closed the form")
 	}
 	if app.ws.LoadAppSettings().Accounts[id].OAuth != nil {

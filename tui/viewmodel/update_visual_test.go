@@ -14,7 +14,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	settingsui "crude/tui/screens/settingspages"
-	"crude/tui/ui"
+
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -95,8 +95,8 @@ func (m *updateVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF3:
 			m.clearConnectionHover()
 			m.openApplicationSettings()
-			window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-			body := m.settingsSurface(window)
+			window := m.activeSettingsPage()
+			body := window
 			for i, c := range body.Model().Categories() {
 				if c.Name == "General" {
 					body.Model().SelectCategory(i)
@@ -106,10 +106,10 @@ func (m *updateVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			body.Model().EnterForm()
 			body.SetModel(body.Model())
 			body.FocusForm()
-			if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
-				frame.Host().MarkLayout()
+			if frame := settingsHostForTest(m.App, window); frame != nil {
+				frame.MarkLayout()
 			}
-			window.MarkContentDirty()
+			m.markSettingsChanged(window)
 			return m, nil
 		case tea.KeyF4:
 			return m, m.observeUpdateFrame()
@@ -154,7 +154,7 @@ func (m *updateVisualModel) observeUpdateFrame() tea.Cmd {
 				m.failures = append(m.failures, "General did not paint "+label)
 			}
 		}
-		for _, category := range m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)).Model().Categories() {
+		for _, category := range m.activeSettingsPage().Model().Categories() {
 			if category.Name == "Updates" {
 				m.failures = append(m.failures, "the standalone Updates page remains")
 			}
@@ -166,7 +166,7 @@ func (m *updateVisualModel) observeUpdateFrame() tea.Cmd {
 		}
 	case 6:
 		want = "Off"
-		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
+		body := m.activeSettingsPage()
 		if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || strings.Contains(text.String(), "Unsaved") || m.ws.LoadAppSettings().Updates.ModeOrDefault() != setting.UpdatesOff {
 			m.failures = append(m.failures, "the completed save did not publish Off")
 		}

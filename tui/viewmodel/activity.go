@@ -17,7 +17,6 @@ import (
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/question"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shelltree"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
@@ -31,6 +30,7 @@ const (
 	activityAgents     = activitybar.ViewAgents
 	activityWorkspaces = activitybar.ViewWorkspaces
 	activityRemotes    = activitybar.ViewRemotes
+	activitySettings   = activitybar.ViewSettings
 
 	sidebarItemNewAgent = "agent.new"
 )
@@ -56,9 +56,19 @@ func (m *App) sidebarPanelWidth() int {
 	}
 	width := m.Tree.Width
 	if m.width > 0 {
-		width = min(width, m.width/2)
+		width = min(width, m.sidebarWidthLimit())
 	}
 	return max(0, width)
+}
+
+func (m *App) sidebarWidthLimit() int {
+	limit := max(12, m.width/2)
+	if m.activity.view == activitySettings {
+		// Reserve space for the scope strip and form controls on resize.
+		frame := m.frameInsets()
+		limit = min(limit, max(18, m.width-frame.Left-frame.Right-m.activityChromeWidth()-1-49))
+	}
+	return limit
 }
 
 func (m *App) setActivity(view activitybar.View, showContent bool) {
@@ -83,6 +93,9 @@ func (m *App) setActivity(view activitybar.View, showContent bool) {
 			m.activity.list.RestoreViewState(activitylist.ViewState{Filter: state.Filter, Selection: state.Selection, Offset: state.Offset})
 		}
 	} else if m.activity.list != nil && view != activityFiles {
+		if view == activitySettings && m.Tree != nil && m.width > 0 {
+			m.Tree.Width = min(max(18, m.width*11/40), 28)
+		}
 		m.activity.list.RestoreViewState(activitylist.ViewState{})
 	}
 }
@@ -99,6 +112,11 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 	if m.FocusStack != nil {
 		m.FocusStack.Clear()
 		m.FocusStack.Push(FocusTree)
+	}
+	if view == activitySettings {
+		m.settings.returnRail = false
+		m.openSettingsRail()
+		return nil
 	}
 	if view == activityWorkspaces && !m.workspaces.listLoading {
 		m.refreshLauncherAsync(m.ws.RootPath())
@@ -142,8 +160,16 @@ func (m *App) refreshActivityList() {
 	}
 	nerd := panelchrome.NerdFont(m.Theme)
 	m.activity.list.SetLoading(m.activityListLoading())
-	m.activity.list.SetActivateOnClick(m.activity.view == activityWorkspaces || m.activity.view == activityRemotes)
+	m.activity.list.SetFilterControl("Search "+strings.ToLower(m.activity.view.Label()), m.activity.view == activitySettings)
+	m.activity.list.SetActivateOnClick(m.activity.view == activityWorkspaces || m.activity.view == activityRemotes || m.activity.view == activitySettings)
 	switch m.activity.view {
+	case activitySettings:
+		m.activity.list.SetHeading("Settings")
+		m.activity.list.SetIcon(activitySettings.Icon(nerd))
+		m.activity.list.SetBadge("")
+		if m.activity.list.SetItems(m.settingsSidebarItems()) && m.rootHost != nil {
+			m.rootHost.MarkComponentPaint(m.activity.list.ID())
+		}
 	case activityRemotes:
 		m.activity.list.SetHeading("Remotes")
 		m.activity.list.SetIcon(activityRemotes.Icon(nerd))
@@ -322,6 +348,9 @@ func sidebarCountBadge(items []ui.ListItem) string {
 }
 
 func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
+	if m.activity.view == activitySettings {
+		return m.activateSettingsCategory(item)
+	}
 	if m.activity.view == activityRemotes {
 		return m.handleRemoteSidebar(item)
 	}
@@ -401,7 +430,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		}
 		return nil
 	case chatprojection.ChatWebSearchMethodsActionID:
-		return m.openCapabilitySettings((*settingsui.WorkspaceSettingsSurface).OpenWebSearchMethods)
+		return m.openSearchMethodsSettings()
 	case ui.FileLinkActionID:
 		if ref, ok := action.Payload.(chatprojection.FileReference); ok {
 			return m.openExecutionChatFile(ref)
@@ -529,9 +558,6 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		if ok {
 			return m.toggleActivity(view)
 		}
-		return nil
-	case activitybar.ActionSettings:
-		m.openApplicationSettings()
 		return nil
 	case activitybar.ActionOverflow:
 		m.openNavigationMenu()

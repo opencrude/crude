@@ -348,9 +348,9 @@ Set `CRUDE_DIVIDER_VIEW` to `settings`, `question`, `restore`, `merge`,
 On a wide grid, use `await:divider-ready`. Use the fixture's `cell` line for
 the start of the drag; use the measured cell, not a headless layout's column.
 Capture before, during, and after the drag. Use `quit:F12` to assert that the
-divider moved. In Settings, start from the divider in the footer. In the diff,
+divider moved. In Settings, drag the outer edge of the shared sidebar. In the diff,
 start on a source row and release outside it to check pointer capture. Repeat
-Settings on a narrow grid; the scope switch and Close must stay usable.
+Settings on a narrow grid; the scope switch and tab close must stay usable.
 For `rail`, first drag the border beside the icons. Verify that neither the
 border nor the tree moves. Then drag from the reported `cell`, at the outer
 edge of Files. That edge must move. Check that the branch strokes connect and
@@ -389,6 +389,15 @@ Capture 160×40 and 80×24 in separate windows. Dismiss any trust prompt, press
 F2 to type `@`, then capture the list. Press Down and Tab to select the
 same-name MCP row. Capture the chip. Quit with F9; the fixture must report
 the exact inserted chip and exit successfully.
+
+## Settings page acceptance
+
+Compile the native `tui/viewmodel` test binary and select
+`TestSettingsScopeNativeCapture` with `CRUDE_VISUAL_SETTINGS_SCOPE=1`.
+Dismiss the startup prompt if present, press F2, and capture Code Intelligence
+at 160×40 and 80×24 in separate windows. Press Right to select Workspace,
+capture the page, then press Left to return to Application. Quit with F9.
+Verify the shared sidebar, Settings tab, scope, field help and footer positions.
 
 ## Limits
 

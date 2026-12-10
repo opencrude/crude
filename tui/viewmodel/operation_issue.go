@@ -7,7 +7,6 @@ import (
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/screens/operationissue"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/statuscenter"
@@ -145,16 +144,7 @@ func (m *App) handleOperationIssueAction(msg operationissue.ActionMsg) tea.Cmd {
 	case statuscenter.RepairMainAgent:
 		return m.openApplicationMainAgent()
 	case statuscenter.RepairNetwork:
-		m.openApplicationSettings()
-		if fw := m.windowManager.Window(string(ui.OverlayWorkspaceSettings)); fw != nil {
-			if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-				if body, ok := frame.Body().(*settingsui.WorkspaceSettingsSurface); ok {
-					body.ShowNetworkConnection()
-					frame.Host().MarkLayout()
-					frame.Host().Layout()
-				}
-			}
-		}
+		m.openNetworkSettings()
 	case statuscenter.RepairConfigFile:
 		if _, remote := m.ws.(shellport.ClientFiles); remote {
 			cmd, err := m.openEditorTab(issue.Path)

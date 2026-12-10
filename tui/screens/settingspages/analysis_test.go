@@ -47,9 +47,6 @@ func TestWorkspaceAnalysisTrustNativeForm(t *testing.T) {
 			host.Paint(buf)
 			plain := bufferPlain(buf)
 			ask := "Ask when the folder opens"
-			if size.W == 80 {
-				ask = "Ask when the …"
-			}
 			for _, text := range []string{"Trust", ask} {
 				if !strings.Contains(plain, text) {
 					t.Fatalf("missing %q:\n%s", text, plain)
@@ -245,7 +242,8 @@ func TestAnalysisTrustControlAdmissionIncludesOffPageDraft(t *testing.T) {
 	}
 	before := s.ControlEditGeneration()
 	m.SetValueForTest(catLSP, "analysis.trust", "trusted")
-	s.openCategory(catEditor)
+	m.SelectCategory(catEditor)
+	s.syncModel()
 	host.MarkLayout()
 	host.Layout()
 	if s.ControlEditGeneration() <= before {
@@ -269,13 +267,12 @@ func TestAnalysisTrustDiscardScopeAndServerReset(t *testing.T) {
 	m.Snapshot()
 	m.SetValueForTest(catLSP, "analysis.trust", "trusted")
 	s := NewSurface(theme.DefaultDark(), m)
-	prompt := settingsPrompt(t, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.scope", Payload: scopeTabApplication}))
-	if prompt.Kind != PromptDiscardSettings || !s.PromptRelevant(prompt) {
-		t.Fatal("scope switch did not protect the Trust draft")
+	change := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.scope", Payload: scopeTabApplication})
+	if change.Cmd == nil {
+		t.Fatal("scope change did not request another draft")
 	}
-	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.stay"})
-	if m.Scope() != setting.ScopeWorkspace || m.AppSettings().Analysis.Trust != setting.AnalysisTrusted {
-		t.Fatal("canceling scope switch consumed Trust")
+	if msg, ok := change.Cmd().(ScopeMsg); !ok || msg.Scope != setting.ScopeApplication || msg.Target != m || !s.Unsaved() || m.AppSettings().Analysis.Trust != setting.AnalysisTrusted {
+		t.Fatal("scope change consumed the Trust draft")
 	}
 	m.SelectCategory(catLanguageServers)
 	s.syncModel()

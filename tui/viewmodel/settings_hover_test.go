@@ -6,29 +6,28 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/activitylist"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
-	"crude/tui/wm"
 )
 
 // Motion reaches settings via the popup hover handler. The WM must repaint its
 // cached window without giving the hovered field keyboard focus.
 func TestSettingsWindowHoverRendersWithoutChangingKeyboardTarget(t *testing.T) {
 	app, window, body := newSettingsPromptApp(t)
-	frame := window.Content.(*ui.WindowFrameWidget)
-	host := frame.Host()
+	frame := settingsHostForTest(app, window)
+	host := frame
 	body.ShowMainAgent() // focuses Account, the first interactive field
 	host.MarkLayout()
 	host.Layout()
-	if got := host.Focused(); got != settingsui.AgentSettingsFormID {
+	if got := host.Focused(); got != body.ControlID(settingsui.AgentSettingsFormID) {
 		t.Fatalf("form focus=%q", got)
 	}
-	formRect, ok := host.ScreenRect(settingsui.AgentSettingsFormID)
+	formRect, ok := host.ScreenRect(body.ControlID(settingsui.AgentSettingsFormID))
 	if !ok {
 		t.Fatal("settings form not mounted")
 	}
-	window.Render(&wm.RenderContext{Theme: app.Theme})
-	before := window.Surface().Children()[0].Buffer()
+	before := settingsPaintForTest(app, body)
 	rowY := -1
 	for y, line := range strings.Split(bufferPlain(before), "\n") {
 		if strings.Contains(line, "Thinking ") {
@@ -47,14 +46,13 @@ func TestSettingsWindowHoverRendersWithoutChangingKeyboardTarget(t *testing.T) {
 	}
 	label := before.Get(formRect.X+2, rowY).BG
 	baseline := before.Get(localX, rowY).BG
-	px, py := window.Position()
+	px, py := 0, 0
 	selected := body.Model().SelectedCategory()
 	_, _ = app.Update(tea.MouseMotionMsg{X: px + localX, Y: py + rowY, Button: tea.MouseNone})
-	if host.Focused() != settingsui.AgentSettingsFormID || body.Model().SelectedCategory() != selected {
+	if host.Focused() != body.ControlID(settingsui.AgentSettingsFormID) || body.Model().SelectedCategory() != selected {
 		t.Fatal("hover changed keyboard focus or category")
 	}
-	window.Render(&wm.RenderContext{Theme: app.Theme})
-	painted := window.Surface().Children()[0].Buffer()
+	painted := settingsPaintForTest(app, body)
 	tokens := ui.NewTokenSet(app.Theme)
 	if got, want := painted.Get(localX, rowY).BG, tokens.Color(ui.ColorHover); !got.Equal(want) || got.Equal(baseline) {
 		t.Fatalf("cached settings hover bg=%v, before=%v, want %v", got, baseline, want)
@@ -67,16 +65,15 @@ func TestSettingsWindowHoverRendersWithoutChangingKeyboardTarget(t *testing.T) {
 	}
 
 	// Moving over the category rail should not navigate without a click.
-	rail, ok := host.ScreenRect(settingsui.WorkspaceSettingsListID)
+	rail, ok := host.ScreenRect(activitylist.ListID)
 	if !ok {
 		t.Fatal("settings category rail not mounted")
 	}
 	_, _ = app.Update(tea.MouseMotionMsg{X: px + rail.X + 2, Y: py + rail.Y + 1, Button: tea.MouseNone})
-	if body.Model().SelectedCategory() != selected || host.Focused() != settingsui.AgentSettingsFormID {
+	if body.Model().SelectedCategory() != selected || host.Focused() != body.ControlID(settingsui.AgentSettingsFormID) {
 		t.Fatal("rail motion selected a category or stole focus")
 	}
-	window.Render(&wm.RenderContext{Theme: app.Theme})
-	if got := window.Surface().Children()[0].Buffer().Get(localX, rowY).BG; !got.Equal(baseline) {
+	if got := settingsPaintForTest(app, body).Get(localX, rowY).BG; !got.Equal(baseline) {
 		t.Fatalf("hover remained after leaving form: bg=%v want %v", got, baseline)
 	}
 }

@@ -298,6 +298,8 @@ func (m *App) buildActivityRegionContextMenu(mouse tea.Mouse) *ui.ContextMenuSta
 		return m.buildWorkspaceSidebarContextMenu(mouse)
 	case activityRemotes:
 		return m.buildRemoteSidebarContextMenu(mouse)
+	case activitySettings:
+		return nil
 	default:
 		return m.buildSidebarContextMenu(mouse)
 	}

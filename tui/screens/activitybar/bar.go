@@ -47,7 +47,6 @@ const ScreenID ui.ComponentID = "activitybar"
 
 const (
 	ActionSelect   = "activity.select"
-	ActionSettings = "activity.settings"
 	ActionOverflow = "activity.overflow"
 )
 
@@ -59,6 +58,7 @@ const (
 	ViewAgents
 	ViewWorkspaces
 	ViewRemotes
+	ViewSettings
 )
 
 // ID returns the stable identifier of a sidebar view.
@@ -70,6 +70,8 @@ func (v View) ID() string {
 		return "workspaces"
 	case ViewRemotes:
 		return "remotes"
+	case ViewSettings:
+		return "settings"
 	default:
 		return "files"
 	}
@@ -77,7 +79,7 @@ func (v View) ID() string {
 
 // ViewFromID is the inverse of View.ID.
 func ViewFromID(id string) (View, bool) {
-	for view := ViewFiles; view <= ViewRemotes; view++ {
+	for view := ViewFiles; view <= ViewSettings; view++ {
 		if view.ID() == id {
 			return view, true
 		}
@@ -93,6 +95,8 @@ func (v View) Label() string {
 		return "Recent Workspaces"
 	case ViewRemotes:
 		return "Remotes"
+	case ViewSettings:
+		return "Settings"
 	default:
 		return "Explorer"
 	}
@@ -102,6 +106,9 @@ func (v View) Label() string {
 // the same coverage the file tree already relies on; the fallbacks are BMP
 // symbols with neutral east-asian width so column math is unaffected.
 func (v View) Icon(nerdFont bool) string {
+	if v == ViewSettings {
+		return SettingsIcon(nerdFont)
+	}
 	if nerdFont {
 		switch v {
 		case ViewAgents:
@@ -146,22 +153,23 @@ func SettingsIcon(nerdFont bool) string {
 var views = []View{ViewFiles, ViewAgents, ViewWorkspaces, ViewRemotes}
 
 // Views returns the rail order.
-func Views() []View { return append([]View(nil), views...) }
+func Views() []View { return append(append([]View(nil), views...), ViewSettings) }
 
 // Screen is the VS Code-style left activity rail.
 type Screen struct {
 	ui.Base
-	th                 *theme.Theme
-	tokens             *ui.TokenSet
-	active             View
-	panelOpen          bool
-	nerdFont           bool
-	badges             map[View]int
-	order              []View
-	buttons            [ViewRemotes + 1]*railDestination
-	settings, overflow *ui.RailButton
-	border             *ui.SplitDivider
-	children           []ui.Component
+	th        *theme.Theme
+	tokens    *ui.TokenSet
+	active    View
+	panelOpen bool
+	nerdFont  bool
+	badges    map[View]int
+	order     []View
+	buttons   [ViewRemotes + 1]*railDestination
+	settings  *railDestination
+	overflow  *ui.RailButton
+	border    *ui.SplitDivider
+	children  []ui.Component
 }
 
 func New(th *theme.Theme) *Screen {
@@ -174,12 +182,12 @@ func New(th *theme.Theme) *Screen {
 		tokens:    ui.NewTokenSet(th),
 		panelOpen: true,
 		badges:    map[View]int{},
-		order:     Views(),
+		order:     append([]View(nil), views...),
 	}
 	for _, view := range views {
 		s.buttons[view] = &railDestination{RailButton: ui.NewRailButton(ui.NewID(ScreenID, view.ID()), view.Label(), ActionSelect), view: view}
 	}
-	s.settings = ui.NewRailButton(ui.NewID(ScreenID, "settings"), "Settings", ActionSettings)
+	s.settings = &railDestination{RailButton: ui.NewRailButton(ui.NewID(ScreenID, "settings"), "Settings", ActionSelect), view: ViewSettings}
 	s.overflow = ui.NewRailButton(ui.NewID(ScreenID, "more"), "More", ActionOverflow)
 	s.border = ui.NewSplitDivider(ui.NewID(ScreenID, "border"), nil)
 	s.border.SetResizable(false)
@@ -196,7 +204,7 @@ func (s *Screen) SetActive(v View) { s.active = v }
 func (s *Screen) SetOrder(ids []string) {
 	s.order = nil
 	for _, id := range ids {
-		for _, view := range Views() {
+		for _, view := range views {
 			if view.ID() == id {
 				s.order = append(s.order, view)
 				break
@@ -305,7 +313,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.children = append(s.children, s.overflow)
 	}
 	if y := settingsBandTop(r.H); y >= 0 {
-		place(s.settings, y, SettingsIcon(s.nerdFont), "", false)
+		place(s.settings.RailButton, y, ViewSettings.Icon(s.nerdFont), "", s.active == ViewSettings)
 		s.children = append(s.children, s.settings)
 	}
 }

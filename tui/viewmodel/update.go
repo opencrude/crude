@@ -178,7 +178,6 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	command = tea.Batch(command, m.noteViewMemoryChange())
-	m.updateSettingsWindowTitle()
 	m.showNextOperationIssue()
 	if previousMode == setting.AutoSaveEditorFocusChange && m.editor.settings.AutoSave == previousMode && previousEditor != nil &&
 		previousEditor.IsOpen() && previousEditor != m.logicalEditorFocus() && m.editor.dirtyPromptPath == "" {
@@ -428,11 +427,12 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shellport.SettingsChangedMsg:
 		effective := m.ws.LoadAppSettings()
 		m.applyGitRepositoryMappings(effective.Git.Excluded)
-		m.applyThemePreset(themePresetFromSettings(effective))
+		m.applySettingsPalette(effective, nil)
 		m.applyEditorSettings(effective.Editor)
 		m.applySuggestionSettings(effective.Prediction)
 		m.applyTextDirectionSettings(effective)
 		m.applySettingsShellInventory(effective)
+		m.refreshCleanSettings(nil)
 		treeCmd := m.applyTreeHiddenSetting()
 		// Auto Review may have been turned on or off: waiting confirmations
 		// show or hide the choice that opens it.
@@ -779,16 +779,6 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
-		// The WM close hit is normally handled by dispatchMouseClick, which
-		// cannot return its close command. The settings X must preserve the
-		// surface's pure PromptMsg/CancelMsg command instead.
-		if msg.Button == tea.MouseLeft && m.windowManager != nil {
-			if fw := m.windowManager.Window(string(ui.OverlayWorkspaceSettings)); fw != nil &&
-				m.overlayHost != nil && m.overlayHost.Top() != nil && m.overlayHost.Top().Window == fw &&
-				fw.IsOnCloseButton(msg.Mouse().X, msg.Mouse().Y) {
-				return m, m.closePopupWindowByID(fw.ID)
-			}
-		}
 		return m.dispatchMouseClick(msg)
 
 	case tea.MouseWheelMsg:
@@ -1040,7 +1030,10 @@ func (m *App) wantsFastTick() bool {
 	if m.git.panel != nil && m.git.panel.Writing() && m.gitPanelOpen() {
 		return true
 	}
-	// A window showing continuous motion (settings capability search) moves
+	if m.settingsAnimating() {
+		return true
+	}
+	// A window showing continuous motion moves
 	// at frame rate; a caret blink alone keeps the idle cadence.
 	if m.windowManager != nil {
 		for _, fw := range m.windowManager.Windows() {
@@ -1532,6 +1525,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case recoveryCancelResultMsg:
 		m.applyRecoveryCancelResult(msg)
 	case settingsui.AccountChangeMsg:
+		if m.settingsOwner(msg.Target) == nil {
+			break
+		}
 		request := msg
 		owner := m.ws
 		generation := m.workspaces.switchGen.Load()
@@ -1589,9 +1585,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 		}
 	case capabilityContextMsg:
-		accepted := msg.generation == m.workspaces.switchGen.Load() && msg.owner == m.ActiveSession && msg.agentID == m.activeAgentTabID() && msg.draft == m.composer.input.Value() && msg.result.Err == nil
-		if accepted {
-			m.composer.input.InsertReference(msg.reference)
+		if m.capabilityContextCurrent(msg) {
+			m.draftModel(msg.owner.SessionID).InsertReference(msg.reference)
+			m.persistComposerDraftFor(msg.owner)
 		} else if msg.result.Err == nil {
 			msg.result.Err = fmt.Errorf("composer ownership or draft changed; context was not attached")
 		}
@@ -1661,19 +1657,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				m.Feedback.NotifyErrorDetail(usertext.Join(saved, "Crude could not reload Settings", usertext.Reason(msg.RefreshError)), usertext.Detail(msg.RefreshError))
 			}
 		}
-		if fw := m.windowManager.Window(string(ui.OverlayWorkspaceSettings)); fw != nil {
-			if w, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-				if body, ok := w.Body().(*settingsui.WorkspaceSettingsSurface); ok && body.Model() == msg.Target {
-					if cmd := m.forwardEventToWindowContent(fw, msg); cmd != nil {
-						cmds = append(cmds, cmd)
-					}
-					if msg.Err == nil && msg.Change.After == nil {
-						application, effective, overrides := m.settingsLayers()
-						body.SetModel(msg.Target.AccountRemovedModel(application, effective, overrides, msg.Change.ID))
-						m.bindRemoteSettings(body)
-					}
-					w.Host().MarkLayout()
-				}
+		if body := m.settingsOwner(msg.Target); body != nil {
+			cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+			if msg.Err == nil && msg.Change.After == nil {
+				application, effective, overrides := m.settingsLayers()
+				body.SetModel(msg.Target.AccountRemovedModel(application, effective, overrides, msg.Change.ID))
+				m.bindRemoteSettings(body)
 			}
 		}
 		cmds = append(cmds, m.continueOnboardingAccount(msg))
@@ -1718,21 +1707,25 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case settingsui.LanguageToolActionsMsg:
 		cmds = append(cmds, m.openLanguageToolActions(msg))
 	case settingsui.OpenProjectToolsMsg:
-		if m.overlayHost != nil {
-			if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil && body.ProjectToolsRequestRelevant(msg) {
-				cmds = append(cmds, m.requestProjectTools(msg.Selection, &msg))
-			}
+		if body := m.settingsOwner(msg.Target); body != nil && body.ProjectToolsRequestRelevant(msg) {
+			cmds = append(cmds, m.requestProjectTools(msg.Selection, &msg))
 		}
 	case settingsui.RemotePairingExpiredMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case settingsui.NavigateMsg:
+		if m.settingsOwner(msg.Target) != nil {
+			page, created := m.openSettingsPage(msg.Target.Scope(), msg.Page, msg.Record)
+			if created {
+				cmds = append(cmds, page.RestoreRecord(msg.Record))
+			}
+			if page != nil && msg.Field != "" {
+				page.FocusField(msg.Field)
+			}
+		}
 	case settingsui.ScopeMsg:
 		m.switchSettingsScope(msg)
 	case settingsui.ResetSectionMsg:
-		if m.overlayHost == nil {
-			break
-		}
-		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
-		if body == nil || body.Model() != msg.Target || msg.Target.Scope() != msg.Scope || !msg.Target.BeginPageReset(msg.Category) {
+		if m.settingsOwner(msg.Target) == nil || msg.Target.Scope() != msg.Scope || !msg.Target.BeginPageReset(msg.Category) {
 			break
 		}
 		label := "Page restored to built-in defaults"
@@ -1741,47 +1734,45 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		cmds = append(cmds, m.saveSettingsShortcut(msg.Scope, msg.Edits, label, msg.Target, msg.Category))
 	case settingsui.CancelMsg:
-		// Live preset cycling previews via ThemePreviewMsg without persisting.
-		// Cancel must restore the last saved palette across the whole UI.
-		m.applyThemePreset(themePresetFromSettings(m.ws.LoadAppSettings()))
-		m.clearFramePreview()
-		m.overlayHost.Close(ui.OverlayWorkspaceSettings)
+		m.closeSettingsPage(msg.Target)
 	case settingsui.PromptMsg:
 		m.showSettingsPrompt(msg)
 	case settingsui.ThemePreviewMsg:
-		if msg.Preset != "" {
+		if page := m.settingsOwner(msg.Target); page != nil && msg.Preset != "" {
+			if previous := m.settings.preview; previous != nil && previous != page {
+				m.releaseSettingsPreview(previous)
+			}
+			m.settings.preview = page
 			m.applyThemePreset(msg.Preset)
 		}
 	case settingsui.FramePreviewMsg:
-		// Live shell-frame preview: re-inset immediately, no persistence.
-		// The overlay survives until save (dropped) or cancel (restored).
-		m.applyFramePreview(msg)
+		if page := m.settingsOwner(msg.Target); page != nil {
+			if previous := m.settings.preview; previous != nil && previous != page {
+				m.releaseSettingsPreview(previous)
+			}
+			m.settings.preview = page
+			m.applyFramePreview(msg)
+		}
 	case settingsui.FetchModelsMsg:
+		if m.settingsOwner(msg.Target) == nil {
+			break
+		}
 		request := msg
 		fetch := m.ws.PrepareDraftAccountModels(request.Account, request.BaseURL, request.StandardID)
 		cmds = append(cmds, func() tea.Msg {
 			models, err := fetch()
 			if err != nil {
-				return settingsui.ModelsErrorMsg{ProviderID: request.ProviderID, AccountID: request.AccountID, Generation: request.Generation, Error: modelListProblem(err)}
+				return settingsui.ModelsErrorMsg{Target: request.Target, ProviderID: request.ProviderID, AccountID: request.AccountID, Generation: request.Generation, Error: modelListProblem(err)}
 			}
-			return settingsui.ModelsMsg{ProviderID: request.ProviderID, AccountID: request.AccountID, Generation: request.Generation, Models: models}
+			return settingsui.ModelsMsg{Target: request.Target, ProviderID: request.ProviderID, AccountID: request.AccountID, Generation: request.Generation, Models: models}
 		})
-	case settingsui.ModelsMsg, settingsui.ModelsErrorMsg, setting.ModelCatalogUpdatedMsg:
-		if fw := m.overlayHost.Window(ui.OverlayWorkspaceSettings); fw != nil {
-			if body := m.settingsSurface(fw); body != nil {
-				// Results belong to the retained Settings model, not the field
-				// that happens to have keyboard focus when the list arrives.
-				model := body.Model()
-				_, cmd := model.Update(msg)
-				body.SetModel(model)
-				if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-					frame.Host().MarkLayout()
-				}
-				fw.MarkContentDirty()
-				if cmd != nil {
-					cmds = append(cmds, cmd)
-				}
-			}
+	case settingsui.ModelsMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case settingsui.ModelsErrorMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case setting.ModelCatalogUpdatedMsg:
+		for _, body := range m.settings.pages {
+			cmds = append(cmds, m.applyRemoteSettingsMessage(body.Model(), msg))
 		}
 	case hubUsageMsg:
 		m.applyWorkspaceUsage(msg)
@@ -1857,15 +1848,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.ws.Logger().Error("HISTORY", "service_error", "error", msg.Error)
 			m.Feedback.NotifyErrorDetail("Local History is not recording changes", msg.Error)
 		}
-	case settingsui.ChatGPTSignInResultMsg, settingsui.ChatGPTSignOutMsg:
-		// The settings owner validates account identity and generation. Auth edits
-		// are staged there and persisted only by Save; closing/cancelling the
-		// window makes a late callback inert, rather than resurrecting an account.
-		if fw := m.windowManager.Window("workspace-settings"); fw != nil {
-			if cmd := m.forwardEventToWindowContent(fw, msg); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-		}
+	case settingsui.ChatGPTSignInResultMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case settingsui.ChatGPTSignOutMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case sessionsettings.SaveMsg:
 		m.ws.Logger().Info("CONFIG", "session_settings_save")
 		cmd, err := m.prepareSessionSettingsSave(msg)
@@ -2206,6 +2192,12 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 		m.removeLocalDiff(tab.ID, !batch)
 		return nil
 	}
+	if tab.Resource.Kind == window.ResourceSettings {
+		if body := m.settings.tabs[tab.ID]; body != nil {
+			return body.RequestClose().Cmd
+		}
+		return nil
+	}
 	if tab.Resource.Kind == window.ResourcePanel {
 		if id, ok := terminalIDFromPanel(tab.Resource.ID); ok {
 			if info, ok := m.terminalInfo(id); ok {
@@ -2333,6 +2325,7 @@ func (m *App) handleTabSwitch() {
 	m.EditorState.ActiveView, m.EditorState.ActiveTab = "", 0
 	m.AgentView.ClearActive()
 
+	m.reconcileSettingsSlot()
 	activeTab := m.Win.ActiveTab()
 	if activeTab == nil {
 		// Closing the last tab returns to launcher. No editor owns the
@@ -2340,7 +2333,7 @@ func (m *App) handleTabSwitch() {
 		m.closeFindReplaceForTab(prevEditorPath, "")
 		return
 	}
-	if activeTab.Resource.Kind == window.ResourceGitReview || activeTab.Resource.Kind == window.ResourceLocalDiff || activeTab.Resource.Kind == window.ResourcePanel {
+	if activeTab.Resource.Kind == window.ResourceGitReview || activeTab.Resource.Kind == window.ResourceLocalDiff || activeTab.Resource.Kind == window.ResourcePanel || activeTab.Resource.Kind == window.ResourceSettings {
 		if activeTab.Resource.Kind == window.ResourcePanel {
 			m.syncWorkspacePanels()
 		}

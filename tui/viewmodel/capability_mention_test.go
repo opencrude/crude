@@ -146,10 +146,10 @@ func TestConnectedCapabilityMentionsUseExactTargets(t *testing.T) {
 	}
 	app = second.app
 	clickTranscriptAttachment(t, app, refs[1].DisplayName())
-	if !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || network.Load() != 0 {
+	if app.activeSettingsPage() == nil || network.Load() != 0 {
 		t.Fatal("opening the sent chip did not reveal passive Settings")
 	}
-	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(app)
 	runAppCommand(t, app, app.openPromptHistory())
 	history := app.composer.history.Entries()
 	if len(history) == 0 || len(history[0].Attachments) != 2 {

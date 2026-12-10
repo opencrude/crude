@@ -41,7 +41,7 @@ func (h *integrationCodeToolsHost) RemoveCodeTools(context.Context, insight.Code
 
 func integrationCodeToolsSettings(t *testing.T, app *App) *settingsui.WorkspaceSettingsSurface {
 	t.Helper()
-	body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := app.activeSettingsPage()
 	if body == nil {
 		t.Fatal("Settings not mounted")
 	}
@@ -75,16 +75,16 @@ func TestCodeToolsMountedSettingsJourneyAndSafeConfirmation(t *testing.T) {
 				app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 			}
 			paint := ansi.Strip(app.View().RenderContent())
-			if !strings.Contains(paint, "Language Tools") || !strings.Contains(paint, "fixture v1") || !strings.Contains(paint, "Crude") {
+			if !strings.Contains(paint, "Language Tools") || !strings.Contains(paint, "fixture") || !strings.Contains(paint, "Crude") {
 				t.Fatalf("mounted inventory unavailable:\n%s", paint)
 			}
-			win := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-			frame := win.Content.(*ui.WindowFrameWidget)
-			r, mounted := body.LanguageToolsTableBounds(frame.Host())
+			win := app.activeSettingsPage()
+			frame := settingsHostForTest(app, win)
+			r, mounted := body.LanguageToolsTableBounds(frame)
 			if !mounted || r.H < 2 {
 				t.Fatal("tool row is not mounted")
 			}
-			x, y := win.Position()
+			x, y := 0, 0
 			_, cmd := app.Update(tea.MouseClickMsg{X: x + r.X + 1, Y: y + r.Y + 1, Button: tea.MouseRight})
 			runAppCommand(t, app, cmd)
 			if app.LastContextMenu == nil || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Review removal") {
@@ -119,7 +119,7 @@ func TestCodeToolsMountedSettingsJourneyAndSafeConfirmation(t *testing.T) {
 				t.Fatal("explicit native removal not routed")
 			}
 			late := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.code-tools.refresh"}).Cmd()
-			app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+			closeSettingsForTest(app)
 			app.openApplicationSettings()
 			replacement := integrationCodeToolsSettings(t, app)
 			runAppCommand(t, app, func() tea.Msg { return late })

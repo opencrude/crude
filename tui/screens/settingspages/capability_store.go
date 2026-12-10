@@ -717,7 +717,7 @@ func (catalog *capabilityCatalog) moveBrowseFocus(backward bool) {
 		return
 	}
 	if backward {
-		catalog.owner.FocusCategories()
+		catalog.owner.FocusScope()
 	} else {
 		catalog.owner.focusID(catalog.installed.ID())
 		if catalog.kind == "source" {

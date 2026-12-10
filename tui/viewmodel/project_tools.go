@@ -206,10 +206,7 @@ func (m *App) handleProjectToolsMessage(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if request.origin != nil {
-			var body *settingsui.WorkspaceSettingsSurface
-			if m.overlayHost != nil {
-				body = m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
-			}
+			body := m.settingsOwner(request.origin.Target)
 			if body == nil || !body.ProjectToolsRequestRelevant(*request.origin) {
 				m.closeProjectTools()
 				return true, nil

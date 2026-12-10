@@ -35,18 +35,18 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	app := shell.app
 	app.openApplicationAccounts()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(parent)
+	parent := app.activeSettingsPage()
+	body := parent
 	model := body.Model()
 	body.ShowAccounts()
 	model.SelectAccountForTest("plan")
 	// The host applies an action's invalidation as the window does.
 	paint := func() string {
 		t.Helper()
-		if frame, ok := parent.Content.(*ui.WindowFrameWidget); ok {
-			frame.Host().MarkLayout()
+		if frame := settingsHostForTest(app, parent); frame != nil {
+			frame.MarkLayout()
 		}
-		parent.MarkContentDirty()
+		app.markSettingsChanged(parent)
 		return ansi.Strip(app.View().RenderContent())
 	}
 

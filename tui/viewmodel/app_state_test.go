@@ -19,9 +19,9 @@ import (
 	"crude/tui/screens/confirmation"
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/launcher"
-	"crude/tui/screens/settingspages"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/tui/window"
 	"crude/tui/wm"
 	"crude/types/conversation"
 	"crude/workspace"
@@ -1165,19 +1165,10 @@ func TestFlatDraggableSettingsAndFilePickerWindows(t *testing.T) {
 		t.Fatal("file picker should mount and focus its native component body")
 	}
 
+	app.overlayHost.Close(ui.OverlayFilePicker)
 	app.openWorkspaceSettings()
-	settingsWindow := app.windowManager.Window("workspace-settings")
-	if settingsWindow == nil || !settingsWindow.Decorated() || !settingsWindow.Movable() {
-		t.Fatal("workspace settings should be a draggable IDE window")
-	}
-	if !settingsWindow.Resizable() {
-		t.Fatal("workspace settings should use unified chrome and remain resizable")
-	}
-	if _, ok := settingsWindow.Content.(*ui.WindowFrameWidget); !ok {
-		t.Fatal("workspace settings should use ui.WindowFrame chrome")
-	}
-	framed := settingsWindow.Content.(*ui.WindowFrameWidget)
-	if _, ok := framed.Body().(*settingspages.WorkspaceSettingsSurface); !ok {
-		t.Fatal("workspace settings should use the native structured shell")
+	settingsWindow := app.activeSettingsPage()
+	if settingsWindow == nil || app.Win.ActiveTab().Resource.Kind != window.ResourceSettings || app.focusedPopup() != nil {
+		t.Fatal("Settings did not open a shared tab")
 	}
 }

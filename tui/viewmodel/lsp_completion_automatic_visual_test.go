@@ -9,8 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-
-	"crude/tui/ui"
 )
 
 // scripts/tuishot.ps1: type:i, capture the suggestions, Tab, capture the
@@ -86,7 +84,7 @@ func TestCompletionSettingsVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := model.ws.LSPMgr().Settings()
-	body := model.settingsSurface(model.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := model.activeSettingsPage()
 	edits := -1
 	if body != nil {
 		edits = len(body.Model().Edits())
@@ -114,8 +112,8 @@ func (m *completionSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd)
 		switch key.Code {
 		case tea.KeyF6:
 			m.openWorkspaceSettings()
-			fw := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
-			if body := m.settingsSurface(fw); body != nil {
+			fw := m.activeSettingsPage()
+			if body := fw; body != nil {
 				for i, category := range body.Model().Categories() {
 					if category.Name == "Code Intelligence" {
 						body.Model().SelectCategory(i)
@@ -123,10 +121,10 @@ func (m *completionSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd)
 					}
 				}
 				body.SetModel(body.Model())
-				if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-					frame.Host().MarkLayout()
+				if frame := settingsHostForTest(m.App, fw); frame != nil {
+					frame.MarkLayout()
 				}
-				fw.MarkContentDirty()
+				m.markSettingsChanged(fw)
 			}
 			return m, nil
 		case tea.KeyF9:

@@ -40,7 +40,7 @@ type SaveMsg struct {
 }
 
 // CancelMsg is returned as a tea.Msg on cancel.
-type CancelMsg struct{}
+type CancelMsg struct{ Target *Model }
 
 // PromptKind identifies a settings decision handled by the floating overlay
 // host. The settings window and its editor remain mounted underneath.
@@ -105,6 +105,7 @@ type AccountChangeResultMsg struct {
 
 // ThemePreviewMsg applies a theme preset immediately while Settings stays open.
 type ThemePreviewMsg struct {
+	Target *Model
 	Preset string
 }
 
@@ -112,11 +113,13 @@ type ThemePreviewMsg struct {
 // Settings stays open, so the inset preview follows each keystroke. Nil
 // fields are left unchanged.
 type FramePreviewMsg struct {
+	Target                   *Model
 	Top, Right, Bottom, Left *int
 }
 
 // FetchModelsMsg asks the workspace layer to load models for a provider.
 type FetchModelsMsg struct {
+	Target     *Model
 	ProviderID string
 	AccountID  string
 	Generation uint64
@@ -128,6 +131,7 @@ type FetchModelsMsg struct {
 
 // ModelsMsg and ModelsErrorMsg deliver an asynchronous model-list result.
 type ModelsMsg struct {
+	Target     *Model
 	ProviderID string
 	AccountID  string
 	Generation uint64
@@ -135,6 +139,7 @@ type ModelsMsg struct {
 }
 
 type ModelsErrorMsg struct {
+	Target     *Model
 	ProviderID string
 	AccountID  string
 	Generation uint64
@@ -161,6 +166,7 @@ type ScopeMsg struct {
 // On success Creds holds the tokens to persist; on failure Err is set (and may
 // wrap a ChatGPTSignInError whose Fatal flag means the stored session is dead).
 type ChatGPTSignInResultMsg struct {
+	Target     *Model
 	AccountID  string
 	Generation uint64
 	Creds      *provider.OAuthCredentials
@@ -169,6 +175,7 @@ type ChatGPTSignInResultMsg struct {
 
 // ChatGPTSignOutMsg clears the stored ChatGPT tokens.
 type ChatGPTSignOutMsg struct {
+	Target     *Model
 	AccountID  string
 	Generation uint64
 }
@@ -195,6 +202,7 @@ type modelSnapshot struct {
 
 // Model is the workspace settings screen state.
 type Model struct {
+	categorySearch map[int]string
 	// terminalShells are detected on the core's machine; Auto resolves to the first.
 	terminalShells  []setting.TerminalShell
 	agentShells     []setting.TerminalShell
@@ -218,8 +226,7 @@ type Model struct {
 	planUsage       planUsageState
 	accountBusy     bool
 	accountError    string
-	nextCategory    int
-	nextScope       setting.Scope
+
 	preferencesBase []byte
 	models          map[string][]setting.ModelEntry
 	searchEd        *ui.TextEdit
@@ -442,7 +449,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 	m.ensureVisibleSelection()
 	m.preferencesBase = m.preferenceBytes()
 	m.collectedBase = m.AppSettings()
-	m.nextCategory = -1
+
 	return m
 }
 
@@ -2250,7 +2257,7 @@ func (m *Model) fetchModelsForAccountCmd(providerID, accountID string) tea.Cmd {
 	m.fetchGeneration[key] = nextAccountRequest.Add(1)
 	generation := m.fetchGeneration[key]
 	return func() tea.Msg {
-		return FetchModelsMsg{ProviderID: providerID, AccountID: accountID, Generation: generation, BaseURL: effective.ProviderURL, APIKey: account.APIKey, StandardID: providerStandard(providerID, effective), Account: account}
+		return FetchModelsMsg{Target: m, ProviderID: providerID, AccountID: accountID, Generation: generation, BaseURL: effective.ProviderURL, APIKey: account.APIKey, StandardID: providerStandard(providerID, effective), Account: account}
 	}
 }
 func (m *Model) setModelsForAccount(providerID, accountID string, models []setting.ModelEntry) {

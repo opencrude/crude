@@ -87,7 +87,7 @@ func (f *lspCatalogFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRes
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		case tea.KeyTab:
 			if evt.Key.Mod.Contains(tea.ModShift) {
-				f.owner.owner.FocusCategories()
+				f.owner.owner.FocusScope()
 			} else {
 				f.owner.focusScope()
 			}
@@ -173,44 +173,44 @@ func (c *lspCatalog) focusScope() {
 
 func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	t := owner.tokens
-	c := &lspCatalog{Base: ui.NewBase(lspCatalogID), owner: owner}
-	c.filter = &lspCatalogFilter{FilterField: ui.NewFilterField("settings/language-servers/search", t), owner: c}
+	c := &lspCatalog{Base: ui.NewBase(owner.controlID(lspCatalogID)), owner: owner}
+	c.filter = &lspCatalogFilter{FilterField: ui.NewFilterField(owner.controlID("settings/language-servers/search"), t), owner: c}
 	c.filter.SetPlaceholder("Search tools, languages and commands")
 	c.filter.SetPrompt(ui.SearchGlyphEnd(t))
 	c.filter.SetPromptPlacement(ui.PromptEnd)
-	c.project = &lspToolFilter{ToggleButton: ui.NewToggleButton("settings/language-tools/project", "This project", "lsp.filter-project", t), owner: c}
-	c.installed = &lspToolFilter{ToggleButton: ui.NewToggleButton("settings/language-servers/installed", "Installed", "lsp.filter-installed", t), owner: c}
-	c.all = &lspToolFilter{ToggleButton: ui.NewToggleButton("settings/language-tools/all", "All", "lsp.filter-all", t), owner: c}
+	c.project = &lspToolFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/language-tools/project"), "This project", "lsp.filter-project", t), owner: c}
+	c.installed = &lspToolFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/language-servers/installed"), "Installed", "lsp.filter-installed", t), owner: c}
+	c.all = &lspToolFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/language-tools/all"), "All", "lsp.filter-all", t), owner: c}
 	c.project.SetChip(true)
 	c.installed.SetChip(true)
 	c.all.SetChip(true)
 	c.all.SetChecked(true)
-	c.rule = ui.NewProgressRule("settings/language-tools/progress", t)
+	c.rule = ui.NewProgressRule(owner.controlID("settings/language-tools/progress"), t)
 	c.rule.SetSurfaceBackground(ui.ColorPopupBg)
-	c.table = ui.NewTable("settings/language-servers/table", t)
+	c.table = ui.NewTable(owner.controlID("settings/language-servers/table"), t)
 	c.table.SetActivateAction("lsp.open")
 	c.table.SetContextAction("lsp.actions")
 	c.table.SetShowHeader(true)
 	c.table.SetColumnGap(2)
 	c.table.SetColumns(c.columns(false, 13))
-	c.listScroll = ui.NewScrollbarControl("settings/language-servers/scroll", c.table.Scroll(), t)
+	c.listScroll = ui.NewScrollbarControl(owner.controlID("settings/language-servers/scroll"), c.table.Scroll(), t)
 	c.listScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	c.listScroll.SetPointerTargetSize(1)
-	c.tabs = ui.NewTabs("settings/language-tools/detail-tabs", t)
+	c.tabs = ui.NewTabs(owner.controlID("settings/language-tools/detail-tabs"), t)
 	c.tabs.SetChrome(ui.TabsPopup)
-	c.form = newSettingsForm(LanguageServerFormID, t)
-	c.formScroll = ui.NewScrollbarControl("settings/language-servers/form-scroll", c.form.Scroll(), t)
+	c.form = newSettingsForm(owner.controlID(LanguageServerFormID), t)
+	c.formScroll = ui.NewScrollbarControl(owner.controlID("settings/language-servers/form-scroll"), c.form.Scroll(), t)
 	c.formScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	c.formScroll.SetPointerTargetSize(1)
-	c.bar = ui.NewActionBar("settings/language-servers/actions", t)
+	c.bar = ui.NewActionBar(owner.controlID("settings/language-servers/actions"), t)
 	c.bar.SetAlignEnd(false)
 	c.bar.SetExitActions("lsp.bar.forward", "lsp.bar.backward")
 	c.bar.SetCancelAction("lsp.cancel")
-	c.more = ui.NewActionBar("settings/language-tools/more", t)
+	c.more = ui.NewActionBar(owner.controlID("settings/language-tools/more"), t)
 	c.more.SetAlignEnd(false)
 	c.more.SetExitActions("lsp.more.forward", "lsp.more.backward")
 	c.more.SetCancelAction("lsp.cancel")
-	c.capacity = ui.NewActionLink("settings/language-tools/capacity", "Server limit", "lsp.capacity")
+	c.capacity = ui.NewActionLink(owner.controlID("settings/language-tools/capacity"), "Server limit", "lsp.capacity")
 	c.capacity.SetTokens(t)
 	c.capacity.SetInline(true)
 	return c
@@ -580,6 +580,9 @@ func (c *lspCatalog) openTool() ui.EventResult {
 }
 
 func (c *lspCatalog) openToolRow(tool languageToolRow, page string) ui.EventResult {
+	if cmd := c.owner.revealExistingRecord(PageLanguageTools, tool.id); cmd != nil {
+		return ui.EventResult{Handled: true, Cmd: cmd}
+	}
 	c.detail, c.history, c.detailPage = &tool, false, page
 	c.detailFields = nil
 	c.model().codeTools.detail = ""
@@ -845,6 +848,9 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 		return c.changed()
 	case "lsp.edit":
 		if server, ok := c.selected(); ok {
+			if cmd := c.owner.revealExistingRecord(PageLanguageTools, server.id); cmd != nil {
+				return ui.EventResult{Handled: true, Cmd: cmd}
+			}
 			c.begin(server.id)
 		}
 		return c.changed()
@@ -925,7 +931,7 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 		return c.save()
 	case "lsp.bar.forward":
 		if c.draft != nil || c.detail != nil || c.history || m.codeTools.preview != nil {
-			c.owner.focusID(WorkspaceSettingsCloseBarID)
+			c.owner.focusAfterDetail()
 		} else if !c.more.Bounds().Empty() {
 			c.more.FocusFirst()
 			c.owner.focusID(c.more.ID())
@@ -961,7 +967,7 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 		if c.detail != nil && c.draft == nil && m.codeTools.preview == nil {
 			c.owner.focusID(c.tabs.ID())
 		} else {
-			c.owner.FocusCategories()
+			c.owner.FocusScope()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}

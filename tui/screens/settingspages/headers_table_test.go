@@ -137,17 +137,6 @@ func TestSettingsWindowTitleStaysPutAndPaneCarriesBreadcrumb(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, headersFixture(), nil)
 	s := NewSurface(th, m)
-	if got := s.WindowTitle(); got != "Application Settings" {
-		t.Fatalf("window title=%q", got)
-	}
-	m.SelectCategory(catAccounts)
-	if got := s.WindowTitle(); got != "Application Settings" {
-		t.Fatalf("selecting a page changed the window title: %q", got)
-	}
-	m.SetScope(setting.ScopeWorkspace)
-	if got := s.WindowTitle(); got != "Workspace Settings" {
-		t.Fatalf("workspace window title=%q", got)
-	}
 	m.SetScope(setting.ScopeApplication)
 	m.SelectCategory(catAccounts)
 	s.syncModel()

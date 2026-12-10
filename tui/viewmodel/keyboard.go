@@ -139,6 +139,9 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					m.openFilePicker(m.focusedDraft())
 					return m, nil
 				case "file.close":
+					if page := m.activeSettingsDeck(); page != nil && m.termDockOwnsKeys() {
+						return m, page.RequestClose().Cmd
+					}
 					if m.hostTabActive() {
 						return m, m.handleAgentTabClose(m.Win.ActiveIndex())
 					}
@@ -168,6 +171,9 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					return m, nil
 				case "view.activity.files":
 					return m, m.toggleActivity(activityFiles)
+				case "settings.open":
+					m.openSettingsRail()
+					return m, nil
 				case "view.activity.agents":
 					return m, m.toggleActivity(activityAgents)
 				case "terminal.picker":
@@ -728,14 +734,6 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 		case string(reviewedEditOverlay), string(codeActionsOverlay), string(gitLogFiltersOverlay), string(gitAmendEditorOverlay):
 			return m, m.forwardEventToWindowContent(fw, msg)
 
-		case "workspace-settings":
-			// Must forward Esc into the surface so CancelMsg can revert a live
-			// theme preview. The default branch closes without CancelMsg.
-			if cmd := m.forwardEventToWindowContent(fw, msg); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-			return m, tea.Batch(cmds...)
-
 		case "composer":
 			composer := m.sessionComposer()
 			if composer == nil {
@@ -1023,6 +1021,14 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.termDockOwnsKeys() && m.focusedPopup() == nil {
 		return m.dispatchTermDockPaste(msg)
+	}
+	if page := m.activeSettingsPage(); page != nil && m.focusTarget() == FocusInput && m.focusedPopup() == nil {
+		m.syncRootFocus()
+		result := m.hostFor(page.ID()).Handle(msg)
+		if result.Handled {
+			m.markSettingsChanged(page)
+		}
+		return m, tea.Batch(result.Cmd, m.handleHostAction(result.Action))
 	}
 	if m.activeImageView() != nil && m.focusedPopup() == nil && m.focusTarget() == FocusInput {
 		return m, nil

@@ -15,11 +15,11 @@ import (
 
 	"crude/tui/filetree"
 	"crude/tui/screens/activitybar"
+	"crude/tui/screens/activitylist"
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitmerge"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/question"
-	"crude/tui/screens/settingspages"
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
 	"crude/workspace/localhistory"
@@ -112,6 +112,9 @@ func TestPaneDividerJourneys(t *testing.T) {
 				}
 				t.Logf("%d columns: start %d,%d", size.Width, start.X, start.Y)
 				dx := 7
+				if size.Width == 76 && name == "settings" {
+					dx = -4
+				}
 				if name == "diff" {
 					dx = -7
 				}
@@ -192,7 +195,7 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 			app.rootHost.MarkLayout()
 		}
 	case "settings":
-		j.id, j.overlay, j.footer = settingspages.WorkspaceSettingsDividerID, ui.OverlayWorkspaceSettings, true
+		j.id, j.overlay, j.footer = activitylist.DividerID, "", false
 		j.setup = app.openApplicationSettings
 	case "question":
 		j.id, j.overlay = question.RailDividerID, ui.OverlayAgentPrompt

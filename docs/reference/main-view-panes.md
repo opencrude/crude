@@ -5,8 +5,7 @@
 Main views can share the content area in recursive tab groups. Each client
 remembers its docked editor files and split layout per workspace, and restores
 them on return or restart. Workspace switching replaces the old projections;
-the saved client view is separate from session persistence. Floating windows
-are not restored.
+the saved client view is separate from session persistence. Ordinary floating windows are not restored. Settings placements retain only their page address.
 
 ## Ownership and identity
 
@@ -22,6 +21,7 @@ are not restored.
 | `tui/placenav/`, `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places; App restores them in the appropriate pane |
 | `tui/viewstate/` | Private layout and pane record validation, with version-ordered writes |
 | `tui/viewmodel/floating_panes.go` | Pane windows: one WM window per floating group, window/group focus agreement, host resolution for focus and geometry |
+| `tui/viewmodel/settings_pages.go` | Exact Settings page owners, working tab, and sidebar projection |
 | `tui/viewmodel/panel_placement.go` | Workspace surfaces (Git, Problems, Notices, Workspace, Memory, Board) placed in the dock, a main tab or a pane window |
 | `tui/ui/action_registry.go` | Shared shortcut and palette metadata |
 | `ui.Host`, `ui.SplitModel`, `ui.SplitDivider`, `ui.Tabs` | Shared focus/capture, split sizing, divider manipulation, strip navigation/overflow and drag gestures |
@@ -150,6 +150,25 @@ image can be composed before its graphics layers are visible. Crude then sends
 one empty synchronized update pair after that frame. This makes the terminal
 prepare the unchanged screen again; it never simulates input and does not repeat
 for later images or placement changes.
+
+### Settings pages
+
+The gear uses the ordinary sidebar destination policy. Click a category or
+press Enter on a search result to select a page in the working Settings tab.
+Returning to another rail destination or chat does not close Settings. Closing
+the last page opened from another destination returns that sidebar if it has
+not been changed since. The gear can still show categories without an open tab.
+
+Use the existing tab actions to move a page into a split or pane window. The
+Settings tab menu also offers **Move to bottom panel**. The bottom panel uses
+its shared actions to return the page to a tab or window. A move keeps the same
+page and draft. A new sidebar choice uses the working tab, not a moved page;
+an exact link to an already open page reveals that placement.
+
+A client restores Settings page addresses and placements with its view memory.
+It does not store field values or detail search text as layout data. A Settings
+close request uses the shared discard confirmation for that page only. Session
+Settings retains its own session deck and lifecycle.
 
 ## Composition and focus
 

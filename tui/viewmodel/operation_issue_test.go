@@ -152,7 +152,7 @@ func TestStartupIssuesWaitForSizeAndRemainActionable(t *testing.T) {
 		t.Fatal(text)
 	}
 	app.Update(operationissue.ActionMsg{Screen: app.issues.owner.screen, Action: "repair"})
-	if !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if app.activeSettingsPage() == nil {
 		t.Fatal("startup account repair did not open Settings")
 	}
 	if app.ws.AgentMgr().Count() != 0 {
@@ -183,14 +183,14 @@ func TestNetworkRecoveryOpensPaintedNetworkForm(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	app.presentOperationIssue(statuscenter.OperationIssue{Title: "Network needs repair", Summary: "Outbound requests blocked", Detail: "invalid policy", Target: statuscenter.RepairNetwork})
 	app.Update(operationissue.ActionMsg{Screen: app.issues.owner.screen, Action: "repair"})
-	fw := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("repair did not open Settings")
 	}
-	frame := fw.Content.(*ui.WindowFrameWidget)
-	w, h := fw.Size()
+	frame := settingsHostForTest(app, fw)
+	w, h := app.width, app.height
 	buf := surface.NewCellBuffer(w, h)
-	frame.Host().Paint(buf)
+	frame.Paint(buf)
 	if text := bufferPlain(buf); !strings.Contains(text, "Connect timeout") {
 		t.Fatalf("network recovery opened blank/wrong form:\n%s", text)
 	}

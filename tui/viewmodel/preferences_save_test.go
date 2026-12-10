@@ -12,7 +12,7 @@ import (
 	"crude/core/shellport"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/surface"
-	"crude/tui/ui"
+
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -20,14 +20,14 @@ import (
 func TestCommittedWorkspacePreferencesClearFooterWhenRefreshFails(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
 	app.openWorkspaceSettings()
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(window)
+	window := app.activeSettingsPage()
+	body := window
 	selectSettingsCategory(t, body, "Code Intelligence")
 	draft := body.Model()
 	before := app.ws.LoadAppSettings()
 	want := before.LSP.MaxServers + 1
 	body.Model().SetValueForTest(draft.SelectedCategory(), "max-servers", fmt.Sprint(want))
-	windowTextCell(t, window, "Unsaved changes")
+	settingsTextCell(t, app, window, "Unsaved changes")
 	if !draft.BeginSave() {
 		t.Fatal("could not start Settings save")
 	}
@@ -39,17 +39,17 @@ func TestCommittedWorkspacePreferencesClearFooterWhenRefreshFails(t *testing.T) 
 		target: draft, owner: app.ws, generation: app.workspaces.switchGen.Load(), started: time.Now(),
 		result: workspace.PreferencesSaveResult{Scope: setting.ScopeWorkspace, Effective: effective, Overrides: overrides, RefreshErr: context.DeadlineExceeded},
 	})
-	windowTextCell(t, window, "Code Intelligence")
+	settingsTextCell(t, app, window, "Code Intelligence")
 	if model := body.Model(); model.Saving() || model.SaveError() != "" || len(model.Edits()) != 0 || model.AppSettings().LSP.MaxServers != want {
 		t.Fatalf("the draft did not settle on the saved value: limit=%d edits=%v error=%q", model.AppSettings().LSP.MaxServers, model.Edits(), model.SaveError())
 	}
 	if app.ws.LoadAppSettings().LSP.MaxServers != before.LSP.MaxServers {
 		t.Fatal("a save receipt replaced the live replica")
 	}
-	frame := window.Content.(*ui.WindowFrameWidget)
-	w, h := window.Size()
+	frame := settingsHostForTest(app, window)
+	w, h := app.width, app.height
 	buf := surface.NewCellBuffer(w, h)
-	frame.Host().Paint(buf)
+	frame.Paint(buf)
 	if strings.Contains(bufferPlain(buf), "Unsaved changes") {
 		t.Fatal("the Settings footer still presents the committed preference as unsaved")
 	}
@@ -59,7 +59,7 @@ func TestSavedApplicationDraftKeepsObservedAccounts(t *testing.T) {
 	core := remoteJourneyRuntime(t, "http://127.0.0.1:1")
 	app := newRemoteJourneyShell(t, core, t.TempDir()).app
 	app.openApplicationSettings()
-	body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := app.activeSettingsPage()
 	selectSettingsCategory(t, body, "Appearance")
 	draft := body.Model()
 	before := app.ws.AppDefaults()
@@ -111,14 +111,14 @@ func TestPreferencesSaveIsOffUIAndPreservesDraftOnFailure(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("persistence command did not run")
 	}
-	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || !model.Saving() {
+	if app.activeSettingsPage() != parent || !model.Saving() {
 		t.Fatal("settings did not stay mounted during validation")
 	}
 	// Release once without closing the channel twice during cleanup.
 	release <- struct{}{}
 	result := <-done
 	app.applyPreferencesSaved(result)
-	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != parent || model.Saving() || model.SaveError() == "" {
+	if app.activeSettingsPage() != parent || model.Saving() || model.SaveError() == "" {
 		t.Fatal("failed save closed the form or stranded its busy state")
 	}
 	if model.AppSettings().Network != before.Network {
@@ -135,9 +135,9 @@ func TestLatePreferenceSaveCannotCloseReplacementSettings(t *testing.T) {
 	command := app.savePreferences(settingsui.SaveMsg{Target: model, Scope: setting.ScopeApplication, Edits: model.Edits()})
 	result := command().(preferencesSavedMsg)
 	app.openApplicationSettings()
-	replacement := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	replacement := app.activeSettingsPage()
 	app.applyPreferencesSaved(result)
-	if app.overlayHost.Window(ui.OverlayWorkspaceSettings) != replacement {
+	if app.activeSettingsPage() != replacement {
 		t.Fatal("late save closed a replacement overlay")
 	}
 }
@@ -150,7 +150,11 @@ func TestSettingsSaveThatCannotStartReleasesTheDraft(t *testing.T) {
 	if !stale.BeginSave() {
 		t.Fatal("could not arm save")
 	}
-	app.openApplicationSettings()
+	other, _ := app.openSettingsPage(setting.ScopeApplication, "editor", "")
+	app.releaseSettingsPage(body)
+	if app.activeSettingsPage() != other {
+		t.Fatal("fixture did not replace the page")
+	}
 	if command := app.savePreferences(settingsui.SaveMsg{Target: stale, Scope: setting.ScopeApplication, Edits: stale.Edits()}); command != nil {
 		t.Fatal("a save for a replaced page must not write")
 	}
@@ -167,6 +171,7 @@ func TestSettingsSaveShowsWhatItWaitsFor(t *testing.T) {
 	if !model.BeginSave() {
 		t.Fatal("could not arm save")
 	}
+	migrateSettingsTestSave(app, body)
 	app.applyPreferencesSaveProgress(shellport.PreferencesSaveProgressMsg{Owner: app.ws, Text: "Waiting for an account change to finish"})
 	if got := model.SaveProgress(); got != "Waiting for an account change to finish" {
 		t.Fatalf("progress = %q", got)
@@ -184,13 +189,13 @@ func TestSettingsSaveShowsWhatItWaitsFor(t *testing.T) {
 func TestSettingsSaveProgressRepaintsTheRetainedWindow(t *testing.T) {
 	app := newPaintableThemeApp(t)
 	app.openApplicationSettings()
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(window)
+	body := app.activeSettingsPage()
+	window := floatSettingsForTest(app)
 	model := body.Model()
 	if !model.BeginSave() {
 		t.Fatal("could not begin save")
 	}
-	markPreferencesWindowChanged(window)
+	migrateSettingsTestSave(app, body)
 	app.windowManager.Render(app.compositor.Root(), app.renderCtx)
 	if window.IsContentDirty() {
 		t.Fatal("initial render did not settle")
@@ -216,6 +221,7 @@ func TestOldSaveProgressDoesNotReplaceTheNewSave(t *testing.T) {
 		t.Fatal("could not begin save")
 	}
 	app.settings.saveGeneration = 2
+	app.settings.saves = map[uint64]*settingsui.Model{2: body.Model()}
 	app.applyPreferencesSaveProgress(shellport.PreferencesSaveProgressMsg{Owner: app.ws, SaveID: 1, Text: "obsolete operation"})
 	if body.Model().SaveProgress() != "" {
 		t.Fatal("old save progress reached a new save")

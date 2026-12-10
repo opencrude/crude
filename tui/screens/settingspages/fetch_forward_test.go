@@ -81,7 +81,7 @@ func TestAgentModelFirstFetchPaintsChoicesAndCapabilities(t *testing.T) {
 // TestModelFetchResultClearsLoadingViaFrameForwarding simulates the full
 // production path: a ModelsMsg arrives at the viewmodel, which forwards it
 // through WindowFrameWidget.HandleEvent → host → (fallback) eventTarget →
-// popup.WorkspaceSettings.HandleEvent → model.Update → setModels. If the
+// the shell Settings result router → model.Update → setModels. If the
 // retained form field's Loading flag is not cleared, the UI shows a
 // permanent "Fetching models..." spinner.
 func TestModelFetchResultClearsLoadingViaFrameForwarding(t *testing.T) {
@@ -182,7 +182,7 @@ func TestModelFetchErrorClearsLoadingViaFrameForwarding(t *testing.T) {
 	}
 }
 
-// popupBridge mimics popup.WorkspaceSettings.HandleEvent so the
+// popupBridge mimics the shell Settings result router so the
 // WindowFrameWidget eventTarget fallback calls model.Update.
 type popupBridge struct {
 	m    *Model
@@ -194,7 +194,7 @@ func (b *popupBridge) HandleEvent(msg tea.Msg) tea.Cmd {
 	_, cmd := b.m.Update(msg)
 	b.surf.SetModel(b.m)
 	if oldPane == 1 && b.m.Pane() == 0 {
-		b.surf.FocusCategories()
+		b.surf.FocusScope()
 	}
 	return cmd
 }

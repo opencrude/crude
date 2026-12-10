@@ -95,9 +95,10 @@ func TestProductTabMoveConnectedShellIsolation(t *testing.T) {
 		t.Fatal("stale move", result)
 	}
 	m.openApplicationSettings()
+	settings := m.activeSettingsPage()
 	result = productRequest(t, m, "tab.move", fmt.Sprint(b), "", map[string]any{"tab_id": b, "group_id": group, "before_tab_id": a}, nil)
-	if result.State != control.Failed || result.Fault.Code != control.Denied {
-		t.Fatal("modal bypass", result)
+	if result.State != control.Applied || m.Win.GroupOf(b) != group || m.settingsTabOf(settings) == nil {
+		t.Fatal("Settings blocked ordinary tab movement", result)
 	}
 }
 

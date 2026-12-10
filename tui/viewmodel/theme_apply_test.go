@@ -28,15 +28,15 @@ func TestApplyThemePreset_UpdatesAllRegisteredConsumers(t *testing.T) {
 	oldRendererTheme := proj.renderer.Theme()
 
 	app.openWorkspaceSettings()
-	fw := app.windowManager.Window(string(ui.OverlayWorkspaceSettings))
+	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("settings window not open")
 	}
-	frame, ok := fw.Content.(*ui.WindowFrameWidget)
-	if !ok || frame == nil || frame.Host() == nil {
-		t.Fatalf("settings content type=%T", fw.Content)
+	frame := settingsHostForTest(app, fw)
+	if frame == nil {
+		t.Fatalf("settings content type=%T", fw)
 	}
-	oldOverlayTheme := frame.Host().Theme()
+	oldOverlayTheme := frame.Theme()
 	if theme.PresetName(oldOverlayTheme) != "dark" {
 		t.Fatalf("overlay started on %q", theme.PresetName(oldOverlayTheme))
 	}
@@ -56,9 +56,9 @@ func TestApplyThemePreset_UpdatesAllRegisteredConsumers(t *testing.T) {
 		t.Fatalf("existing renderer theme=%q (was %q) — gap (b) regress",
 			theme.PresetName(proj.renderer.Theme()), theme.PresetName(oldRendererTheme))
 	}
-	if theme.PresetName(frame.Host().Theme()) != "midnight" {
+	if theme.PresetName(frame.Theme()) != "midnight" {
 		t.Fatalf("open overlay host theme=%q (was %q) — gap (c) regress",
-			theme.PresetName(frame.Host().Theme()), theme.PresetName(oldOverlayTheme))
+			theme.PresetName(frame.Theme()), theme.PresetName(oldOverlayTheme))
 	}
 
 	snapshots := app.themeConsumerSnapshots()

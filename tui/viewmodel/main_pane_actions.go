@@ -1082,6 +1082,9 @@ func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
 		items := []ui.ContextMenuItem{{Label: "Move to main area", Action: owner.action(m, func() {
 			m.moveTabToMainTabs(tab)
 		})}}
+		if target.Resource.Kind == window.ResourceSettings {
+			items = append(items, ui.ContextMenuItem{Label: "Move to bottom panel", Action: owner.action(m, func() { m.dockSettingsTab(tab) })})
+		}
 		// Several windows can be open at once: a window holding more than one
 		// tab can give any of them its own window.
 		if m.Win.GroupTabCount(group) > 1 {
@@ -1133,6 +1136,9 @@ func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
 	}
 	items := append([]ui.ContextMenuItem{}, split[:2]...)
 	items = append(items, row("Move beside a pane", "pane.arrange"))
+	if target.Resource.Kind == window.ResourceSettings {
+		items = append(items, ui.ContextMenuItem{Label: "Move to bottom panel", Action: owner.action(m, func() { m.dockSettingsTab(tab) })})
+	}
 	if _, terminal := terminalIDFromPanel(target.Resource.ID); !terminal || target.Resource.Kind != window.ResourcePanel {
 		items = append(items, ui.ContextMenuItem{Label: "Open in window", Detail: m.menuShortcut("tab.window"), Action: owner.action(m, func() {
 			if target.Resource.Kind == window.ResourcePanel {

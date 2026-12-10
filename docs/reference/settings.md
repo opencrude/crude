@@ -918,16 +918,15 @@ Session Settings and its role labels navigate to the corresponding level and
 retain staged role edits. Their appearance and the Model / Instructions / Tool
 Access tab layout are unchanged.
 
-The floating Settings window's **×** and footer **Close/Cancel** buttons always
-close the entire window, regardless of page depth. They never navigate Back.
-Breadcrumbs, explicit Back controls and Esc retain their contextual navigation.
-Closing with unsaved preferences or account, agent, capability or server drafts
-opens one stacked discard prompt covering all current drafts. Keep settings open
-preserves the exact page, draft and focus; Discard drafts closes Settings rather
-than returning to a catalog. A changed or replaced draft invalidates the decision.
+The shared tab or window **×**, bottom-panel Close, and **Ctrl+W** close the
+specific page, regardless of its detail depth. Back and Esc navigate within it.
+Closing a dirty page asks about its exact draft. Keeping the page open preserves
+its placement and edits. Saving, closing or discarding one page does not settle
+other pages. A changed or replaced draft invalidates its decision. Resolve
+unsaved and in-flight Settings work before switching workspace or quitting.
 
 Preference Save separates the durable write from the shell's refresh. It
-normally reopens the same page on the applied Settings topic. If the receipt
+keeps the same page open on the applied Settings topic. If the receipt
 confirms a write but the refresh fails, only the saved draft settles on the
 receipt. The topic still owns the live settings projection. The shell reports
 the refresh problem without saying the confirmed write failed. A refused or
@@ -1336,22 +1335,16 @@ There is no `app_settings` reader; older rows are dead data.
 
 ## UI
 
-One floating window (`ui.OverlayWorkspaceSettings`) with a segmented
-Application | Workspace switch in the **bottom-left** rail footer. Both
-labels stay visible and clickable; the active side uses accent (orange)
-text on a distinct background. Save/Close stay mounted across overlay
-ticks (`SetModel` must not rebuild the action bars). Page anatomy, controls,
-field help and footer status follow [Settings design language](settings-design.md). Command Palette
-entries:
+The gear and **Ctrl+,** open Settings with category search in the shell sidebar
+and a normal Settings tab in the main area. The palette and `settings.open`
+select Application or Workspace scope. Workspace Settings requires an attached
+workspace. Application Settings and setup/repair use the same page before
+attachment. Session Settings stays on its session deck.
 
-- `settings.open` — Application Settings
-- `settings.workspace` — Workspace Settings
-
-Normal Settings opens **Application** scope. A muted `◇` at the rail's right
-edge marks a section with workspace choices; the existing subtitle explains
-“Workspace overrides some values · switch scope to review.” It never substitutes
-workspace values into the Application form, changes geometry or opens a prompt.
-The unsaved `●` takes precedence. Workspace scope does not repeat the marker.
+The page holds its scope, inspected record, draft and controls. The sidebar is
+a navigation projection, not another settings model. Settings routes, including
+capability mentions and Notices, reveal the exact scope and record. See
+[Settings design](settings-design.md) and [shared placement](main-view-panes.md#settings-pages).
 
 **General → Attachments → Open attachments in** is an application/workspace
 preference (`ui.attachment_open`). **System app** (`system`, default) opens the
@@ -1906,8 +1899,8 @@ The [control API](control-contract.md) discovers redacted settings, exact field
 paths/types and observation revisions; ordinary set/reset operations use the
 authoritative app/workspace/session owner with last explicit write wins. No
 expected configuration revision is required. Generic native form Save resolves
-the effect of **all pending drafts**, including off-page account/capability/agent
-editors, not merely the currently visible ordinary field. Open epochs and edit
+the effect of all edits the originating page would write, not merely the
+currently visible ordinary field. Other Settings pages keep their own drafts. Open epochs and edit
 generations reject close/reopen and edit/undo ABA; modal decision policy is not
 bypassed by semantic controls. Credentials, grants, consent and privilege changes
 stay human-owned and cannot approve themselves through generic buttons/keys.

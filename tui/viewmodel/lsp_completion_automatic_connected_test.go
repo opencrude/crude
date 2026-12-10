@@ -13,7 +13,6 @@ import (
 
 	"crude/lsp/lspclient"
 	"crude/tui/editor"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/setting"
@@ -160,7 +159,7 @@ func TestConnectedCompletionSettingsApplyWithoutRestartAndPreserveManualRequest(
 	shells, eds, _, engine, _ := newTypingCompletionFixture(t, "pr")
 	app := shells[0].app
 	app.openWorkspaceSettings()
-	body := app.settingsSurface(app.overlayHost.Window(ui.OverlayWorkspaceSettings))
+	body := app.activeSettingsPage()
 	for index, category := range body.Model().Categories() {
 		if category.Name == "Code Intelligence" {
 			body.Model().SelectCategory(index)
@@ -170,7 +169,7 @@ func TestConnectedCompletionSettingsApplyWithoutRestartAndPreserveManualRequest(
 	body.FocusForm()
 	var form *ui.Form
 	for _, child := range body.Children() {
-		if candidate, ok := child.(*ui.Form); ok && candidate.ID() == settingsui.WorkspaceSettingsFormID {
+		if candidate, ok := child.(*ui.Form); ok {
 			form = candidate
 		}
 	}
@@ -196,7 +195,10 @@ func TestConnectedCompletionSettingsApplyWithoutRestartAndPreserveManualRequest(
 		settings := shells[1].app.ws.LSPMgr().Settings()
 		return !settings.AutoComplete && settings.CompletionDelay() == 0 && settings.CompletionAcceptance() == "tab"
 	})
-	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyEsc})
+	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
+	if r, mounted := app.screenRectOf(app.editor.screen.ID()); !mounted || r.Empty() {
+		t.Fatal("closing Settings did not return the editor's caret geometry before the next key")
+	}
 	app.setFocusEditor()
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'i', Text: "i"})
 	remoteJourneyUntil(t, shells, func() bool {
@@ -210,6 +212,11 @@ func TestConnectedCompletionSettingsApplyWithoutRestartAndPreserveManualRequest(
 		t.Fatal("saving Off still requested suggestions or restarted the language server", requests, clients)
 	}
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
+	if app.lsp.completion == nil && app.lsp.completionIntent == nil {
+		source, current := eds[0].CurrentInsightSource()
+		enabled, feature := app.ws.LSPMgr().CompletionsState()
+		t.Fatalf("manual completion did not start: focus=%v editor=%t enabled=%t feature=%v current=%t kind=%s popup=%v", app.focusTarget(), app.EditorState.Editor == eds[0], enabled, feature, current, source.Kind, app.focusedPopup() != nil)
+	}
 	remoteJourneyUntil(t, shells, func() bool { return app.lsp.completion != nil && app.lsp.completion.screen != nil })
 	completionRequireText(t, app, []string{"privateValue"}, []string{"Tab: accept"})
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyTab})
@@ -221,13 +228,13 @@ func TestConnectedSuggestionSettingsSaveByPointer(t *testing.T) {
 	app := shells[0].app
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	app.openWorkspaceSettings()
-	parent := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(parent)
+	parent := app.activeSettingsPage()
+	body := parent
 	selectSettingsCategory(t, body, "Code Intelligence")
 	body.FocusForm()
 	var form *ui.Form
 	for _, child := range body.Children() {
-		if candidate, ok := child.(*ui.Form); ok && candidate.ID() == settingsui.WorkspaceSettingsFormID {
+		if candidate, ok := child.(*ui.Form); ok {
 			form = candidate
 		}
 	}
@@ -236,8 +243,8 @@ func TestConnectedSuggestionSettingsSaveByPointer(t *testing.T) {
 	}
 	app.paintShellFrame()
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: ' ', Text: " "})
-	col, row := windowTextCell(t, parent, "[ Save ]")
-	x, y := parent.Position()
+	col, row := settingsTextCell(t, app, parent, "[ Save ]")
+	x, y := 0, 0
 	for _, msg := range []tea.Msg{
 		tea.MouseMotionMsg{X: x + col + 3, Y: y + row},
 		tea.MouseClickMsg{X: x + col + 3, Y: y + row, Button: tea.MouseLeft},

@@ -291,8 +291,10 @@ func TestAgentPromptsDoNotTakeKeysWhileTheUserTypes(t *testing.T) {
 	}
 }
 
-func TestAgentQuestionWaitsForSearchInputAndOpenModal(t *testing.T) {
+func TestAgentQuestionWaitsForSearchInputAndReturnsToChat(t *testing.T) {
 	app := newPromptFamilyApp(t)
+	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaces.switchGen.Load()
+	app.onboarding.shown = true
 	app.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl | tea.ModAlt})
 	app.paintShellFrame()
 	if app.find.inFiles == nil {
@@ -310,15 +312,17 @@ func TestAgentQuestionWaitsForSearchInputAndOpenModal(t *testing.T) {
 
 	app.closeFindInFiles()
 	app.openWorkspaceSettings()
-	app.LastInteractionTime = time.Now().Add(-shellQuietPeriod)
+	app.LastInteractionTime = time.Now()
 	app.Update(TickMsg(time.Now()))
-	if app.agents.prompt != nil || !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if app.agents.prompt != nil || app.activeSettingsPage() == nil {
 		t.Fatal("the queued question opened over Settings")
 	}
-	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
-	app.Update(TickMsg(time.Now()))
-	if app.agents.prompt == nil || app.agents.prompt.request.blockID != "question-during-search" {
-		t.Fatal("the same question did not appear when the shell was available")
+	closeSettingsForTest(app)
+	app.switchToAgentView("beta")
+	letPromptAppear(app)
+	if len(app.agents.prompts) != 1 || app.agents.prompts[0].request.blockID != "question-during-search" ||
+		(app.agents.prompt != app.agents.prompts[0] && !app.agents.prompts[0].inline) {
+		t.Fatalf("the same question did not appear: pending=%d active=%q modal=%t", len(app.agents.prompts), app.activeAgentTabID(), app.agents.prompt != nil)
 	}
 }
 

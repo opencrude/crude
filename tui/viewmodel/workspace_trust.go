@@ -57,6 +57,11 @@ func (m *App) showWorkspaceTrustPrompt(undecided bool) {
 }
 
 func (m *App) maybeOpenWorkspaceTrustPrompt() {
+	// Startup must not take keyboard focus from an already opened Settings
+	// page. The explicit Trust action remains available from that page.
+	if m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil {
+		return
+	}
 	state := &m.onboarding.trust
 	if m.canOpenWorkspaceTrustPrompt() && len(m.issues.pending) == 0 &&
 		(state.askedOwner != m.ws || state.askedGen != m.workspaces.switchGen.Load()) &&

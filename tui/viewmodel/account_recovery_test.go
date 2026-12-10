@@ -45,21 +45,21 @@ func TestNewSessionWithoutAccountOpensAddAccountDirectly(t *testing.T) {
 	if app.ws.AgentMgr().Count() != 0 || len(app.ws.Sessions()) != 0 || len(app.ws.SessionsByID()) != 0 || app.ActiveSession != priorSession || app.launcher.screen == nil || app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		t.Fatal("setup must retain the launcher without creating a session or generic recovery dialog")
 	}
-	fw := app.windowManager.Window(string(ui.OverlayWorkspaceSettings))
+	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("New Session did not open Add Account")
 	}
-	cw, ok := fw.Content.(*ui.WindowFrameWidget)
-	if !ok {
+	cw := settingsHostForTest(app, fw)
+	if cw == nil {
 		t.Fatal("warning has no retained component frame")
 	}
-	w, h := fw.Size()
-	cw.Host().Resize(w, h)
-	cw.Host().Layout()
+	w, h := app.width, app.height
+	cw.Resize(w, h)
+	cw.Layout()
 	buf := surface.NewCellBuffer(w, h)
-	cw.Host().Paint(buf)
+	cw.Paint(buf)
 	painted := bufferPlain(buf)
-	for _, want := range []string{"Add account", "Account name", "Close"} {
+	for _, want := range []string{"Add account", "Account name", "Settings"} {
 		if !strings.Contains(painted, want) {
 			t.Fatalf("missing painted warning %q:\n%s", want, painted)
 		}
@@ -67,9 +67,9 @@ func TestNewSessionWithoutAccountOpensAddAccountDirectly(t *testing.T) {
 	if strings.Contains(painted, "provider standard:") || strings.Contains(painted, "is unavailable") {
 		t.Fatalf("setup exposed an internal error:\n%s", painted)
 	}
-	settingsWindow := app.windowManager.Window(string(ui.OverlayWorkspaceSettings))
-	settingsWidget := settingsWidgetForTest(t, settingsWindow)
-	model := settingsWidget.ModelForTest()
+	settingsWindow := app.activeSettingsPage()
+	settingsWidget := settingsWindow
+	model := settingsWidget.Model()
 	selected := model.SelectedCategory()
 	for _, item := range model.CategoryItems() {
 		if item.Label == "Accounts" && item.Payload == selected {
@@ -97,11 +97,11 @@ func TestNewSessionWithSavedAccountsOpensMainAgentSelection(t *testing.T) {
 	if app.ws.AgentMgr().Count() != 0 || app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		t.Fatal("incomplete Main Agent setup must not create a session or generic dialog")
 	}
-	fw := app.windowManager.Window(string(ui.OverlayWorkspaceSettings))
+	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("Main Agent account action did not open settings")
 	}
-	model := settingsWidgetForTest(t, fw).ModelForTest()
+	model := fw.Model()
 	mainSelected := false
 	for _, item := range model.CategoryItems() {
 		if item.Label == "Agents" && item.Payload == model.SelectedCategory() {
@@ -173,7 +173,7 @@ func TestResumeUnpinnedSessionKeepsHistoryAndOpensConnectionPicker(t *testing.T)
 	app.closeSessionPanel(sessionSettingsPanelID)
 	app.ActiveSession = workspace.NewSession("other-session", root, nil, nil)
 	if cmd := app.handleOperationIssueAction(operationissue.ActionMsg{Screen: stale, Action: "repair"}); cmd != nil ||
-		app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || app.sessionDeckFocused() {
+		app.activeSettingsPage() != nil || app.sessionDeckFocused() {
 		t.Fatal("an old account prompt targeted a different session")
 	}
 	wsOf(app).CloseAllSessions()

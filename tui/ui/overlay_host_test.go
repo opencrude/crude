@@ -78,22 +78,22 @@ func TestOverlayHost_CloseIsReentrantSafe(t *testing.T) {
 // focus still returns to the window that had it before the overlay opened.
 func TestOverlayHost_CloseKeepsFocusOfWindowOpenedByOnClose(t *testing.T) {
 	host, mgr := newTestOverlayHost(t)
-	settings := newStubWindow(string(OverlayWorkspaceSettings), 10, 3, wm.WithFocusable(true))
+	settings := newStubWindow(string(OverlayID("test-settings")), 10, 3, wm.WithFocusable(true))
 	openPrompt := true
-	host.Open(OverlayWorkspaceSettings, settings, ModalDialogPolicy(), func() {
+	host.Open(OverlayID("test-settings"), settings, ModalDialogPolicy(), func() {
 		if openPrompt {
 			host.Open(OverlayAgentPrompt, newStubWindow(string(OverlayAgentPrompt), 10, 3, wm.WithFocusable(true)), ModalDialogPolicy(), nil)
 		}
 	})
-	host.Close(OverlayWorkspaceSettings)
+	host.Close(OverlayID("test-settings"))
 	if focused := mgr.Focused(); focused == nil || focused.ID != string(OverlayAgentPrompt) {
 		t.Fatalf("the window opened on close lost focus to %v", focused)
 	}
 
 	host.Close(OverlayAgentPrompt)
 	openPrompt = false
-	host.Open(OverlayWorkspaceSettings, settings, ModalDialogPolicy(), func() {})
-	host.Close(OverlayWorkspaceSettings)
+	host.Open(OverlayID("test-settings"), settings, ModalDialogPolicy(), func() {})
+	host.Close(OverlayID("test-settings"))
 	if focused := mgr.Focused(); focused != nil {
 		t.Fatalf("closing restored focus to %q, want the shell", focused.ID)
 	}

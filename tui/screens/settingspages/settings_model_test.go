@@ -78,99 +78,23 @@ func TestSettingsSurfacePaintAndNavigation(t *testing.T) {
 	surfaceRoot := NewSurface(th, m)
 	cw := ui.NewComponentWidget(th, surfaceRoot, 90, 28)
 	surfaceRoot.SetFocusHandler(cw.Focus)
-	surfaceRoot.FocusSearch()
+	surfaceRoot.FocusScope()
 	surf := surface.NewSurface("settings-test", 90, 28, cell.TransparentBlank())
 	cw.Render(surf, &wm.RenderContext{Theme: th})
 
-	for _, text := range []string{"Search settings", "Application", "AI", "IDE", "Save", "Close"} {
+	for _, text := range []string{"General", "Application", "Workspace", "Save"} {
 		if !bufferContains(surf.Buffer(), text) {
 			t.Fatalf("settings surface is missing %q", text)
 		}
 	}
 
-	// Roles live in the Agents catalog instead of four separate rail pages.
-	agentsY := bufferRow(surf.Buffer(), "Agents")
-	agentsX := bufferIndexOnRow(surf.Buffer(), agentsY, "Agents")
-	if agentsX < 0 || agentsY < 0 {
-		t.Fatal("Agents category is not painted")
-	}
-	cw.Host().Handle(tea.MouseClickMsg{X: agentsX, Y: agentsY, Button: tea.MouseLeft})
-	if m.SelectedCategory() != catAgents || m.Pane() != 0 {
-		t.Fatalf("category click selected=%d pane=%d, want %d/0", m.SelectedCategory(), m.Pane(), catAgents)
-	}
+	m.SelectPage(PageAgents)
+	surfaceRoot.SetModel(m)
 	cw.Render(surf, &wm.RenderContext{Theme: th})
 	cw.Focus(surfaceRoot.agents.table.ID())
 	result := cw.Host().Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !result.Handled || surfaceRoot.agents.draft == nil || surfaceRoot.agents.draft.Field(fieldConnection) == nil {
 		t.Fatal("agent row should open its native model form")
-	}
-}
-
-func TestSettingsSearchFiltersGroupedNavigation(t *testing.T) {
-	th := theme.DefaultDark()
-	m := New(th, setting.App{}, nil)
-	surfaceRoot := NewSurface(th, m)
-	cw := ui.NewComponentWidget(th, surfaceRoot, 80, 24)
-	surfaceRoot.SetFocusHandler(cw.Focus)
-	surfaceRoot.FocusSearch()
-	for _, r := range "general" {
-		cw.Host().Handle(tea.KeyPressMsg{Code: r, Text: string(r)})
-	}
-	if !m.searchActive || m.SelectedCategory() != catUI {
-		t.Fatalf("search active=%v selected=%d, want General", m.searchActive, m.SelectedCategory())
-	}
-	if items := m.CategoryItems(); len(items) != 2 || items[1].Label != "General" {
-		t.Fatalf("filtered category items = %#v, want only General", items)
-	}
-
-	surf := surface.NewSurface("settings-search-test", 80, 24, cell.TransparentBlank())
-	cw.Render(surf, &wm.RenderContext{Theme: th})
-	if !bufferContains(surf.Buffer(), "General") || bufferContains(surf.Buffer(), "Accounts") {
-		t.Fatal("filtered settings categories were not rendered")
-	}
-}
-
-func TestSettingsSurfaceRailUsesConsistentInset(t *testing.T) {
-	th := theme.DefaultDark()
-	m := New(th, setting.App{}, nil)
-	surfaceRoot := NewSurface(th, m)
-	surfaceRoot.Layout(ui.LayoutContext{Theme: th}, ui.Rect{W: 90, H: 24})
-
-	if got := surfaceRoot.search.Bounds().X; got != workspaceSettingsInset {
-		t.Fatalf("search X=%d want shared inset %d", got, workspaceSettingsInset)
-	}
-	if got := surfaceRoot.categories.Bounds().X; got != workspaceSettingsInset {
-		t.Fatalf("category rail X=%d want shared inset %d", got, workspaceSettingsInset)
-	}
-	if got := surfaceRoot.contentRect.X; got <= surfaceRoot.categories.Bounds().X {
-		t.Fatalf("settings content X=%d must follow category rail X=%d", got, surfaceRoot.categories.Bounds().X)
-	}
-}
-
-func TestSettingsSurfaceSplitDividerDragResizesRail(t *testing.T) {
-	th := theme.DefaultDark()
-	m := New(th, setting.App{}, nil)
-	surfaceRoot := NewSurface(th, m)
-	cw := ui.NewComponentWidget(th, surfaceRoot, 90, 28)
-	surfaceRoot.SetFocusHandler(cw.Focus)
-	host := cw.Host()
-	host.Resize(90, 28)
-	host.Layout()
-
-	startW := surfaceRoot.search.Bounds().W
-	div := surfaceRoot.divider.Bounds()
-	if div.Empty() {
-		t.Fatal("settings divider bounds empty")
-	}
-	clickX := div.X + div.W/2
-	res := host.Handle(tea.MouseClickMsg{X: clickX, Y: 8, Button: tea.MouseLeft})
-	if !res.Handled || !host.HasPointerCapture() {
-		t.Fatalf("click divider: handled=%v capture=%v hit=%q", res.Handled, host.HasPointerCapture(), host.HitTest(clickX, 8))
-	}
-	host.Handle(tea.MouseMotionMsg{X: clickX + 6, Y: 8, Button: tea.MouseLeft})
-	host.Layout()
-	if surfaceRoot.search.Bounds().W != startW+6 {
-		t.Fatalf("after +6 drag rail W=%d want %d", surfaceRoot.search.Bounds().W, startW+6)
 	}
 }
 
@@ -210,16 +134,9 @@ func TestSettingsSurfaceNativeFormPersistsTextAndCategoryChanges(t *testing.T) {
 	surf := surface.NewSurface("settings-native-form", 90, 28, cell.TransparentBlank())
 	cw.Render(surf, &wm.RenderContext{Theme: th})
 
-	// Rail: scope/search, AI roles, Security/Safety, then IDE/Appearance/Editor.
-	for row, item := range m.CategoryItems() {
-		if item.Payload == catEditor {
-			cw.Host().Handle(tea.MouseClickMsg{X: 2, Y: surfaceRoot.categories.Bounds().Y + row, Button: tea.MouseLeft})
-			break
-		}
-	}
-	if m.SelectedCategory() != catEditor {
-		t.Fatalf("selected category=%d, want editor", m.SelectedCategory())
-	}
+	m.SelectPage("editor")
+	surfaceRoot.SetModel(m)
+	cw.Render(surf, &wm.RenderContext{Theme: th})
 	if got := surfaceRoot.form.Field("tab-size").FieldState().ID; got != "tab-size" {
 		t.Fatalf("form was not rebuilt for Editor, first field=%q", got)
 	}

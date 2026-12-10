@@ -4,14 +4,12 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-
-	"crude/tui/ui"
 )
 
 func TestTerminalWidthProfileInvalidatesOpenFloatingWindow(t *testing.T) {
 	app := newFullTestApp(t)
 	app.openWorkspaceSettings()
-	window := app.windowManager.Window(string(ui.OverlayWorkspaceSettings))
+	window := floatSettingsForTest(app)
 	if window == nil {
 		t.Fatal("settings window not open")
 	}
@@ -29,7 +27,7 @@ func TestTerminalWidthProfileInvalidatesOpenFloatingWindow(t *testing.T) {
 func TestTerminalWidthProfileWithoutMeasurementsDoesNotInvalidateWindow(t *testing.T) {
 	app := newFullTestApp(t)
 	app.openWorkspaceSettings()
-	window := app.windowManager.Window(string(ui.OverlayWorkspaceSettings))
+	window := floatSettingsForTest(app)
 	window.Render(app.renderCtx)
 
 	app.applyTerminalWidthProfile(tea.TerminalWidthProfileMsg{})

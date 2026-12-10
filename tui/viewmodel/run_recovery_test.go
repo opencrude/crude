@@ -10,7 +10,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
@@ -95,8 +94,8 @@ func TestRecoveryCancelAcknowledgementPassesShieldButLateRetryCannotReactivate(t
 func TestNetworkPaletteDeepLinkAndRecoveryActionsAreDiscoverable(t *testing.T) {
 	app := newFullTestApp(t)
 	app.openNetworkSettings()
-	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
-	body := app.settingsSurface(window)
+	window := app.activeSettingsPage()
+	body := window
 	if body == nil {
 		t.Fatal("Network Settings did not open the retained frame")
 	}
@@ -110,7 +109,7 @@ func TestNetworkPaletteDeepLinkAndRecoveryActionsAreDiscoverable(t *testing.T) {
 	if !found {
 		t.Fatal("Network Settings did not deep-link to Connection")
 	}
-	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
+	closeSettingsForTest(app)
 	app.AddOrchestrator("owner")
 	_ = app.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: "owner", Data: recovery.Status{
 		ID: "incident", AgentID: "owner", Generation: 1, State: recovery.NeedsAttention,

@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"crude/tui/screens/activitylist"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 	"crude/core/shellport"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
+	"crude/tui/window"
 	"crude/types/control"
 	"crude/workspace"
 )
@@ -307,6 +309,9 @@ func (m *controlVisualModel) execute(id string, input any, adjust func(*control.
 }
 
 func (m *controlVisualModel) control(suffix string, op ui.ControlOperation) error {
+	if err := m.check(func(m *controlVisualModel) error { suffix = settingsControlIDForTest(m.App, suffix); return nil }); err != nil {
+		return err
+	}
 	cursor, id := "", ""
 	for restarts := 0; ; {
 		result, err := m.execute("shell.controls", control.PageRequest{Limit: 128, Cursor: cursor}, nil)
@@ -324,7 +329,7 @@ func (m *controlVisualModel) control(suffix string, op ui.ControlOperation) erro
 			return err
 		}
 		for _, node := range page.Nodes {
-			if strings.HasSuffix(node.ID, "::"+suffix) {
+			if node.ID == suffix || strings.HasSuffix(node.ID, "::"+suffix) {
 				id = node.ID
 			}
 		}
@@ -462,10 +467,10 @@ func (m *controlVisualModel) journey(key int) error {
 			return err
 		}
 		search := func() error {
-			if err := m.control(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Editor"`)}); err != nil {
+			if err := m.control(string(activitylist.FilterID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Editor"`)}); err != nil {
 				return err
 			}
-			return m.control(string(settingsui.WorkspaceSettingsSearchID), ui.ControlOperation{Verb: "activate"})
+			return m.control(string(activitylist.FilterID), ui.ControlOperation{Verb: "activate"})
 		}
 		if err := search(); err != nil {
 			return err
@@ -476,7 +481,7 @@ func (m *controlVisualModel) journey(key int) error {
 		if err := m.check(func(m *controlVisualModel) error {
 			paint := ansi.Strip(m.View().RenderContent())
 			if !strings.Contains(paint, "Tab size") || !strings.Contains(paint, "8") {
-				return fmt.Errorf("edited ordinary field not painted")
+				return fmt.Errorf("edited tab size did not paint at %dx%d (category=%s, draft=%d):\n%s", m.width, m.height, m.activeSettingsPage().Model().Page(), m.activeSettingsPage().Model().AppSettings().Editor.TabSize, paint)
 			}
 			return nil
 		}); err != nil {
@@ -497,7 +502,11 @@ func (m *controlVisualModel) journey(key int) error {
 			return fmt.Errorf("Save did not persist effective workspace tab size: %s", result.Output)
 		}
 		// Save keeps Settings open; Close (clean, so agent-permitted) leaves.
-		if err := m.control(string(settingsui.WorkspaceSettingsCancelID), ui.ControlOperation{Verb: "activate"}); err != nil {
+		var tabID window.TabID
+		if err := m.check(func(m *controlVisualModel) error { tabID = m.Win.ActiveTab().ID; return nil }); err != nil {
+			return err
+		}
+		if err := do("tab.close", map[string]any{"tab_id": tabID}); err != nil {
 			return err
 		}
 		// Leave a real freshly loaded settings surface visible for capture, not a

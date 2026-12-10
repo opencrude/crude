@@ -625,8 +625,7 @@ and `CRUDE_PRESENTATION_RESULT`. F3 opens a disposable document with a selected
 source word and focuses Tab size on the existing Editor page. Ctrl+A, `8`, Tab,
 Tab, Ctrl+A, `40`, Tab, Space, Tab, Right, Tab, Right, Right changes tab width,
 word wrap column, line numbers, syntax colors and whitespace. F4 observes the unsaved draft; F5
-focuses the footer, Enter saves, F4 observes committed preferences. F5, Right,
-Enter closes Settings; F4 checks actual source ink/markers, retained selected
+focuses the footer, Enter saves, F4 observes committed preferences. Ctrl+W closes Settings; F4 checks actual source ink/markers, retained selected
 source bytes at the new column, the painted wrap, complete unit caption, unchanged bytes and
 restored editor focus. Follow F3/F4 with `await:PRESENTATION_READY phase=N`
 (N = 1–4), then `quit:F9`. Run desktop and constrained sizes sequentially.
@@ -1365,8 +1364,7 @@ positions, returned edits outside the selection and invalid aggregate plans.
 `CRUDE_ORIENTATION_RESULT` and `CRUDE_CAPTURE_EVIDENCE`. F3 opens a disposable
 400-line CRLF/Unicode source, selects `alpha`, hides the tree and opens the existing
 Editor page focused on Indent guides. Space, Tab, Space changes Guides/Minimap.
-F4 verifies the draft; F5, Enter saves; F4 verifies completion. F5, Right, Enter
-closes Settings; F4 observes guides, the map and publishes `ORIENTATION_POINTER`.
+F4 verifies the draft; F5, Enter saves; F4 verifies completion. Ctrl+W closes Settings; F4 observes guides, the map and publishes `ORIENTATION_POINTER`.
 Click that column/row, F4, drag to its `end` row, F4, type `X`, F4, Undo, F4, F9.
 Wait for `ORIENTATION_READY phase=N` after each F3/F4. Require eight verified
 boundaries and `ORIENTATION_JOIN phase=8 passed=true headless=false` at 160×40

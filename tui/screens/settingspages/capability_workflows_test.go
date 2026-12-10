@@ -312,12 +312,8 @@ func TestCapabilityDirtyScopeAndDeepLinkRetainDraftUntilDiscard(t *testing.T) {
 	capabilityAction(catalog, "edit")
 	model.capabilityDraft.SetValue("name", ui.StringValue("workspace edits"))
 	result = root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.scope", Payload: scopeTabWorkspace})
-	if prompt, ok := result.Cmd().(PromptMsg); !ok || prompt.Kind != PromptDiscardEditor || model.Scope() != setting.ScopeApplication {
-		t.Fatal("scope switch bypassed capability draft guard")
-	}
-	result = root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: PromptDiscardEditor})
-	if message, ok := result.Cmd().(ScopeMsg); !ok || message.Scope != setting.ScopeWorkspace {
-		t.Fatal("discard did not resume requested scope transition")
+	if message, ok := result.Cmd().(ScopeMsg); !ok || message.Scope != setting.ScopeWorkspace || message.Target != model || !root.Unsaved() {
+		t.Fatal("scope switch did not preserve the capability draft")
 	}
 }
 
@@ -333,7 +329,7 @@ func TestCapabilityNativePagesStayBoundedAtNarrowWidths(t *testing.T) {
 			host.Layout()
 			bounds := catalog.Bounds()
 			// The decision bar lives on the settings footer row.
-			if bar := catalog.bar.Bounds(); bounds.Y+bar.Y != root.Bounds().H-1 || bounds.X+bar.X+bar.W+root.tokens.ButtonGap() != root.closeBar.Bounds().X {
+			if bar := catalog.bar.Bounds(); bounds.Y+bar.Y != root.Bounds().H-1 || bounds.X+bar.X+bar.W != root.contentRect.X+root.contentRect.W {
 				t.Fatalf("%s at %+v: decisions are not on the footer row: %+v", page, size, bar)
 			}
 			for _, child := range catalog.Children() {
@@ -530,15 +526,12 @@ func TestCapabilityDeepLinkCanFocusRetainedHiddenCatalog(t *testing.T) {
 	}
 }
 
-func TestCapabilityManagerEscapeReturnsNormalSettingsClose(t *testing.T) {
+func TestCapabilityManagerEscapeDoesNotCloseTheTab(t *testing.T) {
 	_, root, host := capabilityFixture(t, captypes.KindSkill)
 	host.Focus(root.capCatalog.filter.ID())
 	result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if result.Cmd == nil {
-		t.Fatal("empty capability manager consumed Escape without closing")
-	}
-	if _, ok := result.Cmd().(CancelMsg); !ok {
-		t.Fatal("manager Escape bypassed Settings close ownership")
+	if result.Cmd != nil {
+		t.Fatal("Escape closed a Settings tab")
 	}
 }
 
