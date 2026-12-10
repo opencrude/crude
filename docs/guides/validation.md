@@ -30,6 +30,9 @@ Preview, Git conflict resolution and split Git diffs. The design audit rejects
 new pane rules painted outside the shared control.
 The same gate covers folder trust checks, reviewed session cleanup,
 application-wide prompt removal, and the identity of rows used by panel menus.
+It also searches a dense saved transcript through `history.transcript`. An
+empty batch must return a cursor, and following it must find the exact older
+message once without exposing another agent's transcript.
 It drives Git History through the connected shell: it clicks Amend on the
 commit row and checks both the confirmation and the new Git revision. It also
 checks fuzzy search with combined filters and end-of-list paging.
