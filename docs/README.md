@@ -171,17 +171,18 @@ documents to read before changing each area.
   interruptions without changing execution isolation.
 - [User message audit](plans/user-message-audit.md) — producers, surfaces, and
   recovery checks for user-facing copy.
-- [Phone-size presentation](plans/phone-presentation.md) — next work: Crude on a
-  phone screen, reached through a tunnel to the user's core.
-- [Stable v1](plans/stable-v1.md): the six gates that make v1 a promise
-  (weak-machine smoothness, trampoline sandbox, history import, native ACP,
-  bidirectional text and plugins), built on the shipped baseline they apply to.
+- [Phone-size presentation](plans/phone-presentation.md) — Crude and Ghostty
+  Wasm in a phone browser, with QR pairing to the user's core.
+- [Stable v1](plans/stable-v1.md) — six release gates plus native notebooks
+  and paired HTTPS for desktop and mobile Wasm.
+- [Native Jupyter notebooks](plans/native-notebooks.md) — editable `.ipynb`
+  cells, core-owned kernels, shared outputs and cross-shell acceptance.
 
 - [Complete editor experience](plans/editor-parity.md) — audited gaps, one complete
   target UX, implementation owners and behavioral acceptance for later agents.
 
-- [First-use acceptance handoff](plans/broad-workspace-ux.md): remaining native
-  Windows, distinct-host SSH, and reported memory-workload acceptance.
+- [First-use acceptance handoff](plans/broad-workspace-ux.md) — remaining
+  native Windows, distinct-host and reported memory-workload acceptance.
 - [Agent experience roadmap](plans/agent-experience-roadmap.md) — vision and
   ordered roadmap for survivable, economical, frictionless agent work: working-set
   budgets, background compaction, lazy tool families, search providers, fast mode.
@@ -189,10 +190,9 @@ documents to read before changing each area.
   remaining Anthropic Messages/Gemini real-route and native-platform acceptance.
 - [Agentic control, MCP capabilities, and worktree execution](plans/agentic-control-and-capabilities.md)
   — remaining integrated and native-platform acceptance.
-- [Core protocol v2](plans/core-protocol-v2.md) — implemented refactor with measured
-  local latency/GC/wire gates, full normal/race suites and native Linux visual/fuzz
-  evidence. Native Windows, distinct-host/netem and the full per-feature visual
-  matrix remain open; exact boundaries and implementation differences are recorded.
+- [Core protocol v2](plans/core-protocol-v2.md) — implemented wire refactor
+  and measured local gates; paired HTTPS/WebSocket replacement for raw SSH
+  and QUIC, with distinct-host/network and per-feature acceptance open.
 - [Core and shell separation](plans/core-shell-separation.md) — remaining native
   Windows, distinct-host and resource-baseline acceptance.
 - [Autonomous code intelligence](plans/autonomous-code-intelligence.md) —
@@ -227,8 +227,10 @@ documents to read before changing each area.
   approved: measured Markdown rendering costs behind long thoughts, with the
   effort, risk and return of each option.
 
-### Issues (open user reports)
+### Issues (open user reports and requested work)
 
+- [Editor templates, Emmet and automatic closing](issues/2026-12-10-editor-automation.md)
+  — verified Goja probe, one edit path and strict package and release checks.
 - [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)
   — reads, input, timing, lifecycles and concurrency for agent-driven terminals.
 - [Settings can stay marked unsaved after Save](issues/2026-12-09-settings-unsaved-after-save.md)

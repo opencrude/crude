@@ -79,9 +79,11 @@ Exercise first use, suppression, invalid paths, picker movement, and save failur
 Capture the native surfaces with the repository Windows workflow.
 Cross-compilation does not establish native-platform acceptance.
 
-### Distinct-host SSH
+### Distinct-host connection
 
 Run a shell against a separate host with different accounts and profile choices.
+Use the [paired HTTPS replacement](core-protocol-v2.md#remote-transport-replacement)
+for v1 acceptance.
 Verify that classification, browsing, setup, and resume use the selected core's data.
 Test disconnection during selection and explicit recovery without replaying a save.
 Verify host path handling, including shells and cores with different operating systems.

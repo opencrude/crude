@@ -230,15 +230,16 @@ offers it.
 **Owners:** existing LSP transport, workspace completion, `text/snippet/`,
 `tui/viewmodel/lsp_completion.go`, and `tui/editor/lsp_edits.go`.
 
-**User clarification (2026-11-11):** HTML scaffolding, C loops and Lisp functions
-were examples of useful assistance, not a requirement to build a custom template
-library. No local model is wanted now. A possible custom-trained model is later
-work, not permission to install an inference service in this repair.
+HTML scaffolding, C loops and Lisp functions are examples of useful assistance.
+The [editor automation issue](../issues/2026-12-10-editor-automation.md)
+owns the approved end-to-end template, Emmet and automatic closing work. Use
+upstream packages, not a custom template library or a local model. The issue
+records the tested Goja approach and the package and editor release gates.
 
-Complete the existing LSP path first. Servers supply language-specific symbols,
-types, edits, imports and snippets where supported. Crude must honor the actual
+Keep the existing LSP path as a peer producer. Servers supply language-specific
+symbols, types, edits, imports and snippets where supported. Honor their
 advertised triggers, request context, incomplete-list refresh and insertion
-contract rather than special-casing familiar languages or constructs.
+contract instead of special-casing familiar languages or constructs.
 
 - Retain one passive list, inline preview, selection/acceptance path, numeric
   snippet owner and canonical Undo transaction. A snippet returned by a server
@@ -247,10 +248,9 @@ contract rather than special-casing familiar languages or constructs.
   placeholders, mirrors, imports and one Undo group; `asIs` remains literal.
 - Preserve original server row identity and source/context validity for resolve
   and additional edits. Do not manufacture semantics or silently widen ranges.
-- For markup expansion, evaluate an established implementation such as Emmet
-  instead of maintaining an imitation. Integrate through the existing assistance
-  path only after checking context, dependency cost and real editing behavior.
-  This is a remaining evaluation, not shipped support.
+- Reuse this assistance path for the approved editor automation work.
+  Until that issue closes, server snippets are not evidence that local
+  templates, Emmet or tag closing ship.
 - Context-sensitive transformations need real syntax/type information from
   tooling; a parser alone cannot infer types or the user's intended program.
 - Ordinary editing remains usable with no server. Missing language knowledge is

@@ -45,9 +45,11 @@ those references rather than another historical migration checklist.
      including spaces/non-ASCII names. Verify the original same-host path and a
      labelled client-local preview for a foreign host; never send a foreign path
      to the shell's Explorer. Close only the test-owned windows/processes.
-2. **Distinct-host SSH:** repeat file/editor/search/rename/save/media/client-cache
-   and reconnect journeys with genuinely separate filesystems and strict host-key
-   rejection. Genuine loopback OpenSSH is useful but not this gate.
+2. **Distinct-host connection:** repeat file/editor/search/rename/save/media,
+   client-cache and reconnect journeys with genuinely separate filesystems.
+   Use the [paired HTTPS replacement](core-protocol-v2.md#remote-transport-replacement)
+   for v1 acceptance, including incorrect endpoint identity and revoked
+   credentials. Earlier SSH runs are evidence for the shipped carrier only.
 3. **Comparative resource acceptance:** compare the measured twenty-workspace/
    multi-shell sample with a declared prior-architecture baseline. Current RSS,
    CPU and FD measurements establish observed costs, not improved efficiency.

@@ -32,9 +32,11 @@ not the first test and is not itself an acceptance result.
   a small text fixture with LSP and Local History disabled; it is not semantic
   or refactoring acceptance.
 - Reuse the [remote network lab](../guides/remote-network-lab.md) for routed
-  SSH, QUIC and TLS fixtures, its fault schedules and scoped cleanup. Its
-  sampled transcript is transport/workflow evidence, not a native frame trace
-  or a substitute for the D0–D8 device gates.
+  link profiles, fault schedules and scoped cleanup. Its current SSH, QUIC
+  and TLS fixtures are baseline evidence. V1 acceptance requires the
+  [paired HTTPS replacement](core-protocol-v2.md#remote-transport-replacement).
+  A sampled transcript is not a native frame trace or a substitute for the
+  D0–D8 device gates.
 - Follow [core/shell workflows](../guides/core-shell-workflows.md),
   [editor authority](../reference/editor.md),
   [control](../reference/control-contract.md) and
@@ -390,21 +392,20 @@ preserves evidence and tears down only that run's owned resources.
    shared clipboard, drag/drop filesystem sharing, 9p or virtiofs source
    mounts. Explicitly stage the binary, public pins and test inputs. The
    controller's administrator key never enters a guest or golden image.
-4. Bootstrap a distinct guest-management key and distinct product SSH key or
-   direct device credential per client, under the owner's approval. Private
-   keys stay in their owning private store, not in a recipe, command argument,
-   cloud-init log, screenshot or evidence bundle. Obtain host fingerprints
-   through the authenticated provisioning/control channel; ssh-keyscan alone
-   is not verification. Test rejection of changed authorities before sending
-   any application credential.
+4. Bootstrap distinct guest-management keys separately from the product.
+   Pair each product client to the test core at its HTTPS URL, under the
+   owner's approval. Keys, pairing codes and device credentials stay out of
+   recipes, command arguments, cloud-init logs, screenshots and evidence
+   bundles. Verify guest-management host keys through the authenticated
+   provisioning channel and verify TLS for product traffic. Reject changed
+   authorities before sending any application credential.
 5. Use QEMU user-mode networking and private loopback-bound management
    endpoints so the basic lab does not require host TAP/bridge or sudo
-   configuration. For local R, publish only the selected guest SSH/TLS/QUIC
-   data ports on orchestrator loopback and route clients explicitly through
-   their guest data NICs. Separate management and data NICs/routes: packet
-   faults must not kill the observation or cleanup channel. Verify TCP and
-   UDP routes independently. NAT can give different clients the same external
-   source IP; distinguish devices by authenticated identity, never by IP.
+   configuration. For local R, publish only the test HTTPS endpoint on
+   orchestrator loopback and route clients explicitly through their guest data
+   NICs. Separate management and data NICs/routes: packet faults must not kill
+   the observation or cleanup channel. NAT can give different clients the same
+   external source IP; distinguish devices by authenticated identity, never by IP.
 6. Apply delay/loss/rate/disconnect only to owned guest data interfaces and
    test endpoints, using guest-local shaping or an owned virtual router.
    Permit narrowly scoped guest administration for setup, but run Crude and
@@ -440,12 +441,12 @@ alternative ways to bypass the human-workflow checkpoints.
 |---|---|---|
 | D0 | Boot clients A/B/C and R from pinned images and unique overlays | Hypervisor process/monitor identities, guest boot/machine identities, disk/MAC inventory and native binary/cohort digests. Missing/duplicated identity or failed boot blocks the run. A KVM capability probe alone is not a boot pass. |
 | D1 | Put a random nonce on R and conflicting decoy bytes at the same path on each client; keep a second path absent on clients | Every TUI opens R's exact content through the product, not a local mount or decoy. Disallow shared mounts. Engine/build process inventory and test output identify R; no hidden local-provider answer satisfies the check. |
-| D2 | Enrol independent clients and then revoke only B's direct credential or exact SSH authorized-key entry | A/C continue and B loses access as specified. A copied display label or shared key cannot pass. Existing SSH connections need explicit owned disconnect for the SSH-key test; key removal by itself does not terminate established sessions. Direct live-revocation behavior is checked against its actual contract. |
+| D2 | Pair independent clients at the same HTTPS URL and revoke only B | A/C continue; B loses its live attachment and cannot resume. A copied display label or shared credential cannot pass. |
 | D3 | Execute C7 with two, then three guests, independent viewports and roles | Exact shared revisions, preserved author undo, disk bytes, all guests' painted state, and no cross-device focus/input/clipboard or private-draft leakage. Exercise 160x40 and 80x24; optional extra geometry is recorded. |
 | D4 | Delay/drop B only while A/C keep editing and a build emits output | Capture configured and measured faults, per-client RTT/response and continued healthy-peer work. Locally repeat healthy, 50 ms RTT/1% loss, and asymmetric/jittered cases; remotely measure the actual WAN baseline and add declared faults rather than claiming a lower RTT than the link provides. Mark unachieved profiles unverified. |
 | D5 | Disconnect or crash B at accepted and unresolved-ack boundaries, then reboot B with its existing disk and reconnect | A/C and R survive; accepted edits persist, unknown private edits/receipts reconcile without duplicate mutations. Also test an expired resume and a new attachment epoch; no stale callback may overwrite current text. |
-| D6 | Stage incompatible native/cohort image, changed host key/pin, denied trust and misrouted localhost endpoint as negative cases | Exact refusals before unsafe effects, preserved drafts and no credential disclosure or accidental local-core fallback. A compatible native image from the same cohort is a separate positive case. |
-| D7 | After G1, keep the guest clients and switch R to the real server; exercise SSH, authorized direct TLS/QUIC and mixed-carrier attachments | Identical pinned source/task inputs, all clients sharing the new remote core's workspace/document identities, and C0-C9 outcomes over a real host boundary. Local-core IDs are not reused or confused with the remote domain. Source paths never resolve to client disks; configured authenticated carrier fallback cannot widen authority. Do not equate SSH-TUI-on-server with a local TUI attached to remote core. |
+| D6 | Stage incompatible native/cohort image, rejected TLS identity or Origin, denied pairing and misrouted endpoint as negative cases | Exact refusals before unsafe effects, preserved drafts and no credential disclosure or accidental local-core fallback. A compatible native image from the same cohort is a separate positive case. |
+| D7 | After G1, keep the guest clients and switch R to the real server; pair native desktop and browser shells at the same HTTPS URL | Identical pinned source/task inputs, clients sharing the remote core's workspace/document identities, and C0-C9 outcomes over a real host boundary. Local-core IDs are not reused or confused with the remote domain. Source paths never resolve to client disks. Apply [physical-phone acceptance](phone-presentation.md#acceptance) separately; a guest browser is not a physical phone. |
 | D8 | Archive, stop and re-run the complete lab from a clean fixture | Sealed per-device evidence, retained recovery state as required, no owned guest/window/port/process left live and no changed host network configuration. Verify cleanup even on failure; replay keeps the former failed attempt. |
 
 D0-D6 and D8 run locally before G2. D7 gates remote equivalence. The mixed-OS
@@ -586,7 +587,7 @@ only for measured dimensions, not a blanket “JetBrains killer” score.
 | G0 - Build locally | Implement the generic assembly path, required IDE surfaces, safe edits/history, runner/observer and VM provision/capture integration | Unit/race/native gates and tiny fixtures, D0-D2 bring-up; every required control is reachable and observed. Debug/profile features claimed for the campaign actually work. |
 | G1 - Local medium | Complete C0-C9, D0-D6 and D8 on admitted local projects, held-out assembly cases and required capability matrix; fix defects at their owner | At least three recorded passing local campaigns with varied tasks and cold/warm state, no unresolved known reproduction, exact-byte safety and independent two/three-guest editing. Plain host PTYs cannot satisfy the device rows. Human calibration remains separately required. |
 | G2 - Remote preflight | After G1, refresh the authorized host inventory, provision an owned remote benchmark endpoint and stage the exact native artifact | Key-only auth/host identity, profile locality, compatibility, capacity, approved paths/effects and tested rollback/cleanup. Early explicit credential bootstrap/read-only inventory is allowed but is not a workload or G2 pass. No production core replacement. |
-| G3 - Remote equivalence | Replay the admitted medium tasks using the independent guests and real remote core, D7, SSH and authorized direct/mixed transports, across the combined workflow and network matrix | Distinct-host source/tool locality, rendering, edit/undo/save, recovery, security and measured temporal behavior on clean and impaired paths. Record mixed-OS VM and physical-client calibration separately; neither loopback nor three local processes satisfies those rows. |
+| G3 - Remote equivalence | Replay the admitted medium tasks using the independent guests and real remote core, D7, paired native desktop and browser over HTTPS, across the combined workflow and network matrix | Distinct-host source/tool locality, rendering, edit/undo/save, recovery, security and measured temporal behavior on clean and impaired paths. Record mixed-OS VM and physical-client calibration separately; neither loopback nor three local processes satisfies those rows. |
 | G4 - Scale and discovery | VS Code, then LLVM, then Chromium; each promoted only after scoped baselines and capacity admission | Full-tree discovery/index-pressure plus real component tasks. Record exact configured units; a subset build/sparse checkout is not whole-project acceptance. Expanded server storage still needs measured workload/headroom admission. |
 
 “Implement all required functionality first” means before G2, not postponing
@@ -647,16 +648,14 @@ capacity budgets, not an assumed pass because RAM is plentiful.
   production services as an implicit benchmark step.
 - Upload/stage a digest-verified, compatible native image and retain its build
   identity; local shell and remote core need the supported protocol cohort.
-  Provision the owned account/SSH endpoint first, assert its remote home/profile,
-  then use the supported install/launch flow and exact-image review. Never
+  Provision the owned test core and HTTPS endpoint first, assert its remote
+  home/profile, then use the supported pairing flow. Never
   contact the user's live core to discover that isolation was missing. Respect
   blocked handovers.
-- Exercise both a local TUI attached with Crude's SSH carrier and a TUI running
-  in an SSH terminal on the server; they place rendering/input work differently
-  and are separate cohorts. Direct QUIC/TLS needs the existing host-local
-  opt-in, certificate pin/pairing and consent. Prefer SSH first; do not expose
-  unauthenticated listeners or weaken host verification for convenience.
-  Negative tests reject changed host keys/pins and unauthorized enrollment.
+- Exercise the paired native desktop and browser Wasm shell at the same
+  HTTPS URL. Do not expose unauthenticated listeners or weaken certificate
+  verification for convenience. Negative tests reject invalid TLS,
+  unauthorized Origin and unauthorized pairing.
   Apply latency/loss faults only to owned namespaces/test connections, never
   the whole server NIC or unrelated sessions.
 - Giant-tree budgets are not known from repository names. Chromium's current

@@ -1,0 +1,113 @@
+# Editor templates, Emmet and automatic closing
+
+> Status: ACTIVE HANDOFF — approved implementation scope. The standalone Goja
+> probe passed. Crude does not yet ship this feature.
+
+## Outcome
+
+Type a template prefix and press Tab to expand it, move between fields, and
+undo the insertion in one step. In a markup context, `!` + Tab expands the
+upstream Emmet boilerplate; `ul>li*3` expands dynamically. Typing `>` on a
+valid unmatched start tag inserts its close and keeps the caret between the
+tags. Typing a pair opener over a selection surrounds it when its profile
+says to do so. None of these actions needs a model or a language server.
+
+Ship this as one end-to-end editor change: import and verify the source
+packages, load them, route input, apply edits and test the installed product.
+A boilerplate-only snippet, a tag demo or a partial import is not completion.
+Coverage means all declared behavior of the admitted versions, not arbitrary
+editor plugins or markup syntax in every programming language.
+
+## Architecture
+
+| Producer | What Crude ships and owns |
+|---|---|
+| Live templates | Pin the [VS Code snippet format](https://code.visualstudio.com/docs/editing/userdefinedsnippets) and a reviewed [friendly-snippets](https://github.com/rafamadriz/friendly-snippets) snapshot. Compile their data at build time. Extend `text/snippet/` and the existing field editor for variables, defaults, conditional and regex transforms, choices, nested fields, mirrors, scopes, include/exclude and file-template actions. Do not execute extension scripts. |
+| Emmet | Bundle the upstream [`emmet`](https://github.com/emmetio/emmet) package and its locked dependencies into one JS asset with build-only esbuild. Embed the asset in Crude and run it in a private, lazily started Goja worker. Reuse Emmet's extraction, expansion, wrapping, profiles and numbered output fields. No Node installation, runtime download, Rust port or public Goja plugin API. |
+| Pairs and tags | Import the declarative [VS Code pair and surround rules](https://code.visualstudio.com/api/language-extensions/language-configuration-guide) into the catalog. Derive reviewed tag facts and fixtures from [nvim-ts-autotag](https://github.com/windwp/nvim-ts-autotag); do not run the Lua plugin. Compile the rules against the pinned Tree-sitter grammars. Use one generic consumer for closing, slash completion and linked tag names. An admitted embedded-language profile needs actual syntax coverage, not just a filename alias. |
+
+Each producer receives a bounded, immutable view of the exact source and
+selection. It returns a checked edit plan: original-coordinate byte ranges
+and replacements, final selections, and editable or linked fields. Reuse the
+completion and snippet insertion path, the existing sparse document edit
+transaction and author Undo. Do not add a second document writer, widget
+stack, per-language branch, or fake LSP server for local expansions. Keep
+actual server completions and negotiated linked editing in their existing
+owner; only one producer can apply a closing or linked edit for one event.
+Resolve declared variables from the approved editor context, once per
+expansion. Clipboard variables use the existing clipboard route. Do not
+give the producer access to the shell, filesystem, network or credentials.
+
+Register exact triggers and allowed scopes in data. Respect explicitly
+selected completions and active snippet fields; otherwise an eligible
+expansion consumes Tab once, and no eligible expansion preserves the existing
+behavior. Provide **Expand Abbreviation** and **Insert Snippet** through the
+existing command and completion surfaces. `!` does not expand automatically
+in a string, comment or unrelated language. `>` does not close comparisons,
+void elements, self-closing tags or tags with a matching close already in
+place. Enter between a pair uses the existing indentation owner. A stale
+result after typing, switching views, or a peer edit cannot change the file.
+One expansion, pair insertion or mirrored edit is one Undo step.
+
+## Release and performance gates
+
+- Pin source revisions, dependency hashes, licenses, and the format and
+  capability inventory. Run a strict importer on **every** declared entry.
+  Fail on unsupported behavior, unrepresentable fields, unknown semantic
+  keys or queries that cannot compile against the pinned grammar. Report
+  package, file, entry and missing operation. No skipped entries or partial
+  install. Reject the entire incompatible update and keep the last verified
+  bundle. Do not execute workspace scripts to make a package pass.
+- Make the check mandatory for candidate updates and release packaging.
+  Verify pinned assets and generated data offline in ordinary builds.
+  In CI compare against upstream reference implementations and fixtures:
+  output bytes, replaced ranges, fields and later Tab/mirror behavior. Test
+  each declared behavior, exercise real editor input and Undo, and inject
+  an unsupported feature to demonstrate that packaging stops.
+- Index precompiled rules by trigger and active scope. No whole-catalog scan,
+  JS evaluation, native parse, or wait for I/O on the UI goroutine. Cache
+  Emmet's resolved configuration and stylesheet index by exact profile
+  generation, with finite retention; retire idle workers. Bound input,
+  nesting, repetitions, result bytes and execution. Goja's interrupt is not
+  a hard heap or host-call limit: do not expose host I/O or third-party JS,
+  and prove that large input is refused before unbounded work.
+- Compare ordinary key-to-paint and trigger-to-visible-edit separately on
+  the [v1 reference machine](../plans/stable-v1.md#gate-1-smooth-on-a-weak-machine).
+  Cover cold and warm runs, large files, rapid input, Unicode/CRLF, linked
+  views, peer edits, and native 80×24 and 160×40. Record startup, memory and
+  allocations. Dropping expansions or delaying typing does not pass.
+
+## Goja evidence and remaining work
+
+The standalone Windows amd64 probe bundled `emmet@2.4.11` with
+`esbuild@0.28.2` and Goja `v0.0.0-20261209232028-59046cd90c27`. It compared
+22 abbreviations across HTML, XML, JSX, Pug, Haml, CSS, SCSS and Stylus, each
+in plain and numbered-field modes, against Node running the pinned upstream
+package. Three fresh runs on 2026-12-10 matched **44/44** outputs exactly,
+including `!`, markup nesting and repetition, CSS expansion and tab stops.
+The fast variant uses upstream `resolveConfig`, `markup` and `stylesheet`,
+reusing the upstream stylesheet cache per resolved syntax and output profile.
+To repeat the comparison, expand the cases below with the same syntax and
+type in both engines, once with defaults and once with `output.field`
+returning a numbered placeholder. Compare the resulting strings byte for
+byte. Restart the probe between trials.
+
+| Syntax | Inputs |
+|---|---|
+| HTML | `!`, `html:5`, `ul>li.item$*3`, `(header>nav)+main+footer`, `input:email`, `a:link`, `ul>li{Item $@-}*3`, `img[src=logo.png alt=Logo]`, `div#page>p{café}` |
+| XML, JSX, Pug and Haml | XML: `root>item[id=x]`; JSX: `div.app>label[for=email]+input:email`, `MyComponent>span{Hello}`; Pug: `ul>li.item$*3`; Haml: `nav>ul>li*2` |
+| CSS, SCSS and Stylus | CSS: `m10-20`, `df`, `bd1-s#f.5`, `w100p`, `@m`, `@kf`; SCSS: `m0-a`; Stylus: `p10` |
+
+The stripped probe grew by 8.26 MiB (including a roughly 74 KiB JS bundle).
+The warm p95 was 3.74–3.90 ms on this machine, with about 11.6 MiB extra live
+Go heap after caching the tested profiles. JS compilation took 10.1–16.1 ms
+per fresh process, before worker initialization and the first call. These are
+isolated probe measurements, not Crude startup, UI latency, process RSS or a
+weak-machine pass. The tested Goja pin requires `golang.org/x/text v0.43.0`
+and `regexp2/v2`; audit dependency changes, including bidi, smart editing and
+encoding acceptance, before changing the product module.
+
+No product integration has landed. Close this issue only when the package
+gate, installed editor journeys, recovery and performance gates pass; then
+move the shipped contract to the [editor reference](../reference/editor.md)
+and remove the open issue and obsolete plan text.
