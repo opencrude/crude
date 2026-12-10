@@ -75,3 +75,94 @@ func TestTranscriptHistoryReadsOnlyTheCallersOwnTranscript(t *testing.T) {
 		t.Fatal("a query and an exact message were accepted together")
 	}
 }
+
+func TestTranscriptHistorySearchContinuesAcrossDenseArchive(t *testing.T) {
+	a := controlExecutionFixture(t)
+	a.runtime = &Runtime{}
+	ctx := t.Context()
+	owner, err := a.ws.Collaboration.RegisterAgent(ctx, collaboration.AgentRegistration{
+		ID: "dense-reader", Name: "Reader", SessionID: "dense-session", OwnerInstance: "fixture",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(a.ws.WorkspaceDir, "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sessiondb.OpenAndMigrate(filepath.Join(dir, owner.SessionID+".db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := sessiondb.CreateSessionRow(db, owner.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	// Sparse, nonconsecutive IDs model replaced or deleted rows and expose
+	// scanners that derive a cursor from a result count instead of a row ID.
+	miss := strings.Repeat("ok crude/tui/other\n", 240)
+	want := miss + "\n--- FAIL: Rare Earlier Failure\n" + miss
+	_, err = db.Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2300)
+		INSERT INTO messages(id, role, origin, visibility, tool_result, sequence_num, turn_number, agent_id, created_at)
+		SELECT 3*i, 'tool', 'tool', 'conversation', CASE WHEN i=2 THEN ? ELSE ? END, i, 1, ?, 0 FROM n`,
+		want, miss, owner.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	call := func(q transcriptHistoryQuery) (inspect.Page, transcriptHistorySource) {
+		t.Helper()
+		run, _, ok := a.prepareControlDomain(control.Request{
+			ID: "transcript", CommandID: "history.transcript",
+			Caller: control.Caller{Kind: control.AgentCaller, AgentID: owner.ID, RunID: "dense-run"},
+			Input:  controlJSON(q),
+		}, coreprotocol.Owner{ClientID: "dense-shell", Epoch: 1})
+		if !ok {
+			t.Fatal("history.transcript has no route")
+		}
+		result := run(ctx)
+		if result.State != control.Committed {
+			t.Fatalf("read at before=%d failed: %+v", q.Before, result.Fault)
+		}
+		var page inspect.Page
+		var source transcriptHistorySource
+		if err := json.Unmarshal(result.Output, &page); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(page.Source, &source); err != nil {
+			t.Fatal(err)
+		}
+		return page, source
+	}
+	page, source := call(transcriptHistoryQuery{Query: "rare earlier failure"})
+	if len(page.Records) != 0 || source.NextScan == nil {
+		t.Fatalf("a sparse first page must return a continuation, not the result of a full scan: %+v", source)
+	}
+	var found []inspect.Record
+	for range 8 {
+		if source.NextScan == nil {
+			break
+		}
+		q := *source.NextScan
+		page, source = call(q)
+		if source.NextScan != nil && source.NextScan.Before >= q.Before {
+			t.Fatalf("the scan did not advance: %d → %d", q.Before, source.NextScan.Before)
+		}
+		found = append(found, page.Records...)
+	}
+	if source.NextScan != nil || len(found) != 1 || found[0].ID != "6" ||
+		!strings.Contains(string(found[0].Value), "Rare Earlier Failure") {
+		t.Fatalf("older search lost or repeated the match: records=%d source=%+v", len(found), source)
+	}
+	page, _ = call(transcriptHistoryQuery{MessageID: 6})
+	if len(page.Records) != 1 {
+		t.Fatalf("exact read returned %d records", len(page.Records))
+	}
+	var entry sessiondb.TranscriptEntry
+	if err := json.Unmarshal(page.Records[0].Value, &entry); err != nil ||
+		entry.TextBytes != int64(len(want)) || !strings.HasPrefix(want, entry.Text) {
+		t.Fatalf("exact message changed: %+v (%v)", entry, err)
+	}
+}

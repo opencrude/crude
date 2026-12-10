@@ -887,8 +887,9 @@ for an agent's. Two owner facts close that gap for every writer and route:
   keeps every earlier message, tool call and result exactly, and to read a
   missing detail with `crude_control` command `history.transcript` rather than
   guess, repeat finished work, or ask the human. The command matches text in
-  any case, newest first, shows the text around the match, pages older matches
-  with `source.next_scan` and reads the rest of one message by `message_id` and
+  any case, newest first, shows the text around the match, and bounds the
+  messages searched per call. Follow `source.next_scan` for older messages,
+  even after an empty batch. Read the rest of one message by `message_id` and
   `text_offset`. An agent reads only its own transcript; reasoning is never
   returned. Plan mode, which refuses `crude_control`, keeps `search_history`.
 - The summarizer is told that the runtime keeps human input, the plan, live

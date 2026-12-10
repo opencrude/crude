@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -45,9 +46,19 @@ type TranscriptQuery struct {
 
 const transcriptRows = `agent_id IN (?,?)`
 
+// Leave time in the command's hard deadline to open the database and read the
+// matched messages. Bound by both rows and elapsed time: tool results vary
+// greatly in size. The cursor makes an incomplete scan useful, even at zero
+// matches, without treating it as the end of the transcript.
+const (
+	transcriptScanRows = 2048
+	transcriptScanTime = 750 * time.Millisecond
+)
+
 // InspectTranscript reads an agent's transcript rows. It returns the entries
-// and the cursor for the next older page, or 0 when there is none. A match
-// shows the text around its first occurrence.
+// and the exclusive cursor for the next unsearched range, or 0 when the scan
+// reached the end. A batch can have no matches and still have a continuation.
+// A match shows the text around its first occurrence.
 func InspectTranscript(ctx context.Context, db *sql.DB, agentID, transcriptOwner string, q TranscriptQuery) ([]TranscriptEntry, int64, error) {
 	if q.Limit < 1 || q.Limit > 32 || q.MaxBytes < utf8.UTFMax || q.MaxBytes > 16384 || q.Before < 0 || q.MessageID < 0 || q.Offset < 0 || q.Offset >= 1<<32 {
 		return nil, 0, errors.New("invalid transcript range")
@@ -56,32 +67,37 @@ func InspectTranscript(ctx context.Context, db *sql.DB, agentID, transcriptOwner
 	if q.Query != "" {
 		match = regexp.MustCompile("(?i)" + regexp.QuoteMeta(q.Query))
 	}
-	const columns = `id, role, origin, turn_number, created_at, COALESCE(content,''), content_type, COALESCE(tool_calls,''), COALESCE(tool_result,''), COALESCE(tool_call_id,''), tool_error`
-	var rows *sql.Rows
-	var err error
-	if q.MessageID != 0 {
-		rows, err = db.QueryContext(ctx, `SELECT `+columns+` FROM messages WHERE `+transcriptRows+` AND id=?`, agentID, transcriptOwner, q.MessageID)
-	} else {
-		rows, err = db.QueryContext(ctx, `SELECT `+columns+` FROM messages WHERE `+transcriptRows+`
-			AND (?='' OR instr(lower(COALESCE(content,'')||char(10)||COALESCE(tool_calls,'')||char(10)||COALESCE(tool_result,'')), lower(?))>0)
-			AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?`, agentID, transcriptOwner, q.Query, q.Query, q.Before, q.Before, q.Limit+1)
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, 0, err
 	}
+	defer tx.Rollback()
+	ids, next := []int64{q.MessageID}, int64(0)
+	if q.MessageID == 0 {
+		ids, next, err = transcriptMatches(ctx, tx, agentID, transcriptOwner, q)
+		if err != nil || len(ids) == 0 {
+			return nil, next, err
+		}
+	}
+	args := make([]any, 0, 2+len(ids))
+	args = append(args, agentID, transcriptOwner)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	const columns = `id, role, origin, turn_number, created_at, COALESCE(content,''), content_type, COALESCE(tool_calls,''), COALESCE(tool_result,''), COALESCE(tool_call_id,''), tool_error`
+	rows, err := tx.QueryContext(ctx, `SELECT `+columns+` FROM messages WHERE `+transcriptRows+
+		` AND id IN (`+strings.Repeat("?,", len(ids)-1)+`?) ORDER BY id DESC`, args...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
 	var entries []TranscriptEntry
-	var next int64
 	for rows.Next() {
 		var entry TranscriptEntry
 		var created int64
 		var content, contentType, calls, result string
 		if err := rows.Scan(&entry.ID, &entry.Role, &entry.Origin, &entry.Turn, &created, &content, &contentType, &calls, &result, &entry.ToolCallID, &entry.ToolError); err != nil {
 			return nil, 0, err
-		}
-		if len(entries) == q.Limit {
-			next = entries[len(entries)-1].ID
-			break
 		}
 		entry.CreatedAt = time.Unix(0, created).UTC()
 		body := transcriptBody(content, contentType, calls, result)
@@ -109,7 +125,7 @@ func InspectTranscript(ctx context.Context, db *sql.DB, agentID, transcriptOwner
 		for end < int64(len(body)) && !utf8.RuneStart(body[end]) {
 			end--
 		}
-		entry.Text, entry.TextOffset, entry.TextBytes = body[start:end], start, int64(len(body))
+		entry.Text, entry.TextOffset, entry.TextBytes = strings.Clone(body[start:end]), start, int64(len(body))
 		if end < int64(len(body)) {
 			entry.NextTextOffset = &end
 		}
@@ -124,10 +140,51 @@ func InspectTranscript(ctx context.Context, db *sql.DB, agentID, transcriptOwner
 	return entries, next, nil
 }
 
+// Scan candidates in primary-key order, emitting even nonmatches so SQLite
+// can yield between messages. A LIMIT on matching rows alone does not bound
+// the scan. Use one direct upper bound so a continuation seeks to that range
+// instead of testing the text of newer rows again.
+func transcriptMatches(ctx context.Context, tx *sql.Tx, agentID, transcriptOwner string, q TranscriptQuery) ([]int64, int64, error) {
+	upper := int64(math.MaxInt64)
+	if q.Before > 0 {
+		upper = q.Before - 1
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, CASE
+		WHEN `+transcriptRows+` THEN CASE WHEN ?='' THEN 1 ELSE
+			instr(lower(COALESCE(content,'')||char(10)||COALESCE(tool_calls,'')||char(10)||COALESCE(tool_result,'')), lower(?))>0 END
+		ELSE 0 END
+		FROM messages WHERE id<=? ORDER BY id DESC LIMIT ?`,
+		agentID, transcriptOwner, q.Query, q.Query, upper, transcriptScanRows)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	stopAt := time.Now().Add(transcriptScanTime)
+	var ids []int64
+	var last int64
+	for scanned := 1; rows.Next(); scanned++ {
+		var id int64
+		var matches bool
+		if err := rows.Scan(&id, &matches); err != nil {
+			return nil, 0, err
+		}
+		if matches {
+			if len(ids) == q.Limit {
+				return ids, last, nil // This match was not returned.
+			}
+			ids = append(ids, id)
+		}
+		last = id
+		if scanned == transcriptScanRows || time.Now().After(stopAt) {
+			return ids, last, nil
+		}
+	}
+	return ids, 0, rows.Err()
+}
+
 // transcriptBody is the exact text of one row: its content (images named, not
 // embedded), then each tool call with its exact arguments, or the tool result.
 func transcriptBody(content, contentType, calls, result string) string {
-	var body strings.Builder
 	text := content
 	if contentType == "multipart" {
 		var parts provider.MessageContent
@@ -137,17 +194,17 @@ func transcriptBody(content, contentType, calls, result string) string {
 	} else if result != "" {
 		text = result
 	}
+	var toolCalls []provider.ToolCall
+	if calls == "" || json.Unmarshal([]byte(calls), &toolCalls) != nil || len(toolCalls) == 0 {
+		return text
+	}
+	var body strings.Builder
 	body.WriteString(text)
-	if calls != "" {
-		var toolCalls []provider.ToolCall
-		if json.Unmarshal([]byte(calls), &toolCalls) == nil {
-			for _, call := range toolCalls {
-				if body.Len() > 0 {
-					body.WriteByte('\n')
-				}
-				fmt.Fprintf(&body, "tool_call name=%q id=%q arguments:\n%s", call.Function.Name, call.ID, call.Function.Arguments)
-			}
+	for _, call := range toolCalls {
+		if body.Len() > 0 {
+			body.WriteByte('\n')
 		}
+		fmt.Fprintf(&body, "tool_call name=%q id=%q arguments:\n%s", call.Function.Name, call.ID, call.Function.Arguments)
 	}
 	return body.String()
 }
