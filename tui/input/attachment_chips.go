@@ -27,7 +27,7 @@ func (m Model) ReferenceChips(width int) []ReferenceChip {
 	if m.answer {
 		x, end = 0, width
 	}
-	row := m.separatorRows()
+	row := m.mentionOffset() + m.separatorRows()
 	start := min(m.attachmentOffset, len(refs)-1)
 	chips := make([]ReferenceChip, 0, min(len(refs), 8))
 	for i := start; i < len(refs); i++ {

@@ -75,6 +75,8 @@ type InputAdmissionIntent struct {
 	// queued marks input bound for the durable queue rather than a turn.
 	queued  bool
 	dequeue bool
+	// A continuation captures explicit mentions before settling the old run.
+	mentionsPrepared bool
 	// continued names the exact parked root incident that this human message
 	// settles before it is admitted as the next turn.
 	continued      *recoverytypes.Status
@@ -245,6 +247,12 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 			return InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: InputAdmissionPreLocalRejection, Err: errors.New("queued input admission intent is invalid")}
 		}
 		defer s.finishInputAdmission(intent)
+		input, err := s.prepareMentionInput(ctx, intent.AgentID, intent.request.input)
+		if err != nil {
+			intent.committed = true
+			intent.result = InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: InputAdmissionPreLocalRejection, Err: err}
+			return intent.result
+		}
 		unlock, err := s.lockInputExecution(intent.request.input)
 		if err != nil {
 			intent.committed = true
@@ -255,7 +263,7 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 		if err := s.invalidateGoalHandover("New queued human input was accepted."); err != nil {
 			return InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: InputAdmissionStorageFailure, Err: err}
 		}
-		receipt, err := s.queueInput(intent.AgentID, intent.request.input, intent.DraftRevision, nil)
+		receipt, err := s.queueInput(intent.AgentID, input, intent.DraftRevision, nil)
 		intent.committed = true
 		if err != nil {
 			intent.result = InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: InputAdmissionStorageFailure, Err: err}
@@ -284,6 +292,16 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 		ctx = context.Background()
 	}
 	input := cloneUserInput(intent.request.input)
+	if !intent.dequeue && !intent.mentionsPrepared {
+		var err error
+		input, err = s.prepareMentionInput(ctx, intent.AgentID, input)
+		if err != nil {
+			intent.orchestrator.endTurn(intent.TurnGeneration)
+			intent.committed = true
+			intent.result = InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: InputAdmissionPreLocalRejection, Err: err}
+			return intent.result
+		}
+	}
 	sourceID := ""
 	if input.ControlTarget != nil {
 		sourceID = input.ControlTarget.ExecutionID
@@ -311,6 +329,7 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 	// Context cancellation stops execution, not ownership of an already
 	// prepared local send. Persistence uses the session lifetime below.
 	orchestrator, request := intent.orchestrator, intent.request
+	request.input = input
 	var cfg *Config
 	if s.runtimeProfile != nil {
 		cfg = s.runtimeProfile.EffectiveConfig(intent.AgentID)
@@ -405,18 +424,23 @@ func (s *Session) commitContinuedInput(ctx context.Context, intent *InputAdmissi
 		intent.InputID == "" || intent.InputID != intent.draft.InternalID || intent.OwnerEpoch != intent.orchestrator.RuntimeEpoch {
 		return reject(InputAdmissionPreLocalRejection, errors.New("input admission intent is invalid"))
 	}
+	draft, err := s.prepareMentionInput(ctx, intent.AgentID, intent.draft)
+	if err != nil {
+		return reject(InputAdmissionPreLocalRejection, err)
+	}
 	s.lifecycleMu.Lock()
-	err := s.continueRecoveryForHuman(intent.AgentID, intent.continued.ID, intent.continued.Generation)
+	err = s.continueRecoveryForHuman(intent.AgentID, intent.continued.ID, intent.continued.Generation)
 	s.lifecycleMu.Unlock()
 	if err != nil {
 		return reject(InputAdmissionPreLocalRejection, err)
 	}
 	// A parked loop iteration ends like a stopped one; the user took over.
 	s.loopTurnEnd(intent.continuedInput, true, false, false, "")
-	reserved, err := s.prepareReservedAdmission(intent.AgentID, intent.draft, intent.DraftRevision)
+	reserved, err := s.prepareReservedAdmission(intent.AgentID, draft, intent.DraftRevision)
 	if err != nil {
 		return reject(InputAdmissionPreLocalRejection, err)
 	}
+	reserved.mentionsPrepared = true
 	intent.result = s.CommitInputAdmission(ctx, reserved)
 	intent.committed = true
 	return intent.result

@@ -65,6 +65,16 @@ import (
 )
 
 func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.composer.input.MentionActive() {
+		recipient := m.activeAgentTabID()
+		defer func() {
+			_, blurred := msg.(tea.BlurMsg)
+			if (blurred || m.focusTarget() != FocusInput || m.activeAgentTabID() != recipient) &&
+				m.composer.input.DismissMentions() && m.rootHost != nil {
+				m.rootHost.MarkLayout()
+			}
+		}()
+	}
 	if reply, ok := msg.(tea.ClipboardMsg); ok {
 		m.terminalPasteAnswer(reply)
 		return m, nil
@@ -1482,6 +1492,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case fileAttachmentsStoredMsg:
 		m.applyFileAttachments(msg)
+	case mentionStoredMsg:
+		m.applyStoredMention(msg)
+	case capabilityRevealMsg:
+		cmds = append(cmds, m.applyCapabilityReveal(msg))
 	case catalogSearchRows:
 		if m.find.inFiles == msg.request.Screen && m.find.inFiles.AcceptsSearch(msg.request.Screen, msg.request.Generation) {
 			m.find.inFiles.ApplySearchResults(msg.request.Generation, msg.rows, msg.err, 0)

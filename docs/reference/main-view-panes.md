@@ -814,9 +814,9 @@ A catalog read that runs out of time shows "Loading took too long. Try again."
 on Home and in the rail, never Go's deadline text. The catalog opens every saved
 workspace database, so its cost grows with the number of saved workspaces.
 
-- Rail destinations are Files, Agents, Recent Workspaces, Skills and MCP; workspace
+- Rail destinations are Files, Agents, Recent Workspaces and Remotes; workspace
   switching stays below Agents and remains available without leaving a nested
-  workflow. Terminals and Git have no
+  workflow. Skills and MCP management stay in Settings. Terminals and Git have no
   rail identity. Git is the `gitpanel` bottom-dock destination (footer pill,
   `Ctrl+Alt+G`); its multi-file `gitreview` main tab and the panel preview
   share one `gitdiff.Document` and one prepared change set

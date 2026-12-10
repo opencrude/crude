@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"crude/agent/sessiondb"
+	captypes "crude/types/capability"
 	"crude/workspace"
 
 	tea "charm.land/bubbletea/v2"
@@ -79,6 +81,18 @@ func TestComposerDraftRoundTripWithDB(t *testing.T) {
 
 	draft := refKeep.DisplayName() + " mid " + refGhost.DisplayName() + " tail"
 	app.composer.input.SetInput(draft)
+	request, err := sessiondb.NewCapabilityMention(captypes.MentionTarget{
+		Kind: captypes.KindSkill, ID: "review", Scope: captypes.ScopeWorkspace, Revision: strings.Repeat("a", 64),
+	}, "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mention, err := sess.RefStore.CreateReference(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.composer.input.AttachReference(mention)
+	draft = app.composer.input.Value()
 	snap, err := json.Marshal(composerDraftSnapshot{
 		Text:   app.composer.input.Value(),
 		RefIDs: app.composer.input.ReferencedIDs(),
@@ -114,7 +128,7 @@ func TestComposerDraftRoundTripWithDB(t *testing.T) {
 	}
 	// Snapshot IDs are a sorted set; random reference IDs carry no creation order.
 	ids := app.composer.input.SnapshotReferenceIDs()
-	wantIDs := []string{refKeep.ID, refGhost.ID}
+	wantIDs := []string{refKeep.ID, refGhost.ID, mention.ID}
 	slices.Sort(wantIDs)
 	if !slices.Equal(ids, wantIDs) {
 		t.Fatalf("hydrated references = %v, want exact original IDs", ids)

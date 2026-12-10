@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"crude/core/shellport"
-	"crude/tui/screens/activitybar"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
@@ -16,7 +15,7 @@ import (
 	"crude/workspace"
 )
 
-func TestRuntimeCapabilityObservationUpdatesRetainedSettingsAndSidebar(t *testing.T) {
+func TestRuntimeCapabilityObservationUpdatesRetainedSettings(t *testing.T) {
 	for _, size := range []struct {
 		name          string
 		width, height int
@@ -26,7 +25,7 @@ func TestRuntimeCapabilityObservationUpdatesRetainedSettingsAndSidebar(t *testin
 			app.width, app.height = size.width, size.height
 			app.EditorState.ActiveView = "editor-hides-launcher"
 			app.openSettings(setting.ScopeWorkspace)
-			app.openCapabilityManager(activitybar.ViewSkills, "", "")
+			app.openCapabilityManager(captypes.KindSkill, "", "")
 
 			snapshot := capabilityVisibilitySnapshot(2, "agent:live-review", "Live review", captypes.ScopeWorkspace)
 			app.launcher.capabilitySequence = 7
@@ -41,10 +40,6 @@ func TestRuntimeCapabilityObservationUpdatesRetainedSettingsAndSidebar(t *testin
 			if !strings.Contains(painted, "Live review") {
 				t.Fatalf("live workspace registration was absent from retained Settings at %dx%d:\n%s", size.width, size.height, painted)
 			}
-			items := app.capabilities.sidebarItems(activitybar.ViewSkills)
-			if len(items) != 2 || items[1].ID != "capability:agent:live-review" || items[1].Label != "Live review" {
-				t.Fatalf("sidebar did not receive the same runtime snapshot: %+v", items)
-			}
 			if app.launcherHostVisible() {
 				t.Fatal("test did not keep the launcher hidden behind the active editor")
 			}
@@ -56,7 +51,7 @@ func TestRuntimeCapabilityObservationUpdatesRetainedSettingsAndSidebar(t *testin
 			}
 
 			app.openSettings(setting.ScopeApplication)
-			app.openCapabilityManager(activitybar.ViewSkills, "", "")
+			app.openCapabilityManager(captypes.KindSkill, "", "")
 			if application := paintCapabilitySettings(t, app); strings.Contains(application, "Live review") {
 				t.Fatalf("workspace registration leaked into Application Settings at %dx%d:\n%s", size.width, size.height, application)
 			}
@@ -98,7 +93,7 @@ func TestRuntimeCapabilityObservationWithActiveAgentAndNoLauncherScreen(t *testi
 	}
 
 	app.openSettings(setting.ScopeWorkspace)
-	app.openCapabilityManager(activitybar.ViewSkills, "", "")
+	app.openCapabilityManager(captypes.KindSkill, "", "")
 	app.launcher.screen = nil // AddOrchestrator removes the home screen while an agent is active.
 	if !app.capabilityObservationVisible() {
 		t.Fatal("open Settings should require observation even without a launcher screen")
@@ -118,10 +113,6 @@ func TestRuntimeCapabilityObservationWithActiveAgentAndNoLauncherScreen(t *testi
 	if !strings.Contains(painted, "agent-review") {
 		t.Fatalf("real workspace registration did not reach retained Settings:\n%s", painted)
 	}
-	items := app.capabilities.sidebarItems(activitybar.ViewSkills)
-	if len(items) != 2 || items[1].ID != "capability:local:agent-review" {
-		t.Fatalf("real workspace registration did not reach the sidebar: %+v", items)
-	}
 }
 
 func TestRuntimeCapabilityObservationRejectsForeignWorkspaceWithoutReplacingSettings(t *testing.T) {
@@ -129,7 +120,7 @@ func TestRuntimeCapabilityObservationRejectsForeignWorkspaceWithoutReplacingSett
 	app.width, app.height = 160, 40
 	app.applyObservedCapabilitySnapshot(capabilityVisibilitySnapshot(2, "local:kept", "Kept skill", captypes.ScopeWorkspace), nil, false)
 	app.openSettings(setting.ScopeWorkspace)
-	app.openCapabilityManager(activitybar.ViewSkills, "", "")
+	app.openCapabilityManager(captypes.KindSkill, "", "")
 	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
 
 	app.launcher.capabilitySequence = 4
@@ -147,10 +138,6 @@ func TestRuntimeCapabilityObservationRejectsForeignWorkspaceWithoutReplacingSett
 	if !strings.Contains(painted, "Kept skill") || strings.Contains(painted, "Foreign late skill") {
 		t.Fatalf("foreign workspace result changed retained Settings:\n%s", painted)
 	}
-	items := app.capabilities.sidebarItems(activitybar.ViewSkills)
-	if len(items) != 2 || items[1].ID != "capability:local:kept" {
-		t.Fatalf("foreign workspace result changed the sidebar: %+v", items)
-	}
 }
 
 func TestRuntimeCapabilityObservationRejectsStaleSequence(t *testing.T) {
@@ -158,7 +145,7 @@ func TestRuntimeCapabilityObservationRejectsStaleSequence(t *testing.T) {
 	app.width, app.height = 160, 40
 	app.applyObservedCapabilitySnapshot(capabilityVisibilitySnapshot(4, "local:kept", "Kept skill", captypes.ScopeWorkspace), nil, false)
 	app.openSettings(setting.ScopeWorkspace)
-	app.openCapabilityManager(activitybar.ViewSkills, "", "")
+	app.openCapabilityManager(captypes.KindSkill, "", "")
 
 	app.launcher.capabilitySequence = 9
 	app.applyLauncherCapabilities(launcherCapabilitiesMsg{

@@ -443,10 +443,10 @@ commits only the selected identity against its reviewed preimage, preserving
 unrelated preferences and neighboring installs. There is no second runtime
 installation registry. Application registrations are inherited by every
 workspace; workspace registrations appear only in Workspace Settings. Live agent
-changes refresh retained catalogs/sidebar/home through bounded passive
+changes refresh retained Settings, composer lists and Home through passive
 observation without reconfiguring transports or reading skill files on the UI
 thread. Observation does not depend on a launcher screen: an active agent may
-remove that screen while Settings or a capability sidebar remains visible. Open
+remove that screen while Settings or the composer mention list remains visible. Open
 inspected MCP tool details refresh their exact schema/grant in place, or clear
 obsolete evidence when a tool disappears, without replacing focused filters or
 editable drafts.

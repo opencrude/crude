@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/screens/activitybar"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -19,7 +18,7 @@ func TestCapabilityDeepLinkReflowsRetainedSettingsBeforeFirstPaint(test *testing
 	app := newFullTestApp(test)
 	app.width, app.height = 160, 40
 	app.capabilities.snapshot = captypes.Snapshot{Generation: 1, Settings: captypes.Settings{Skills: map[string]captypes.SkillConfig{"local:fixture": {ID: "local:fixture", Name: "Evidence fixture", Mode: "manual"}}}, Entries: []captypes.Entry{{ID: "local:fixture", Name: "Evidence fixture", Kind: captypes.KindSkill, State: "available", Installed: true}}}
-	app.openCapabilityManager(activitybar.ViewSkills, "", "")
+	app.openCapabilityManager(captypes.KindSkill, "", "")
 	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
 	frame := window.Content.(*ui.WindowFrameWidget)
 	width, height := window.Size()
@@ -41,7 +40,7 @@ func TestCapabilityDeepLinkReflowsRetainedSettingsBeforeFirstPaint(test *testing
 	if !strings.Contains(first, "Installed") || !strings.Contains(first, "Evidence fixture") || strings.Contains(first, "Search agents and roles") {
 		test.Fatalf("Skills deep-link painted another retained catalog:\n%s", first)
 	}
-	app.openCapabilityManager(activitybar.ViewMCP, "", "")
+	app.openCapabilityManager(captypes.KindMCP, "", "")
 	if !strings.Contains(paint(), "Search MCP") || app.overlayHost.Window(ui.OverlayWorkspaceSettings) != window {
 		test.Fatal("MCP deep-link did not retain and reflow the same Settings frame")
 	}
@@ -60,7 +59,7 @@ func TestCapabilityReadCancellationPrecedesWorkspaceTeardown(test *testing.T) {
 func TestCapabilityResultReachesOwningModelWhileCatalogControlHasFocus(test *testing.T) {
 	app := newFullTestApp(test)
 	app.width, app.height = 160, 40
-	command := app.openCapabilityManager(activitybar.ViewSkills, "", "")
+	command := app.openCapabilityManager(captypes.KindSkill, "", "")
 	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
 	var request settingsui.CapabilityRequestMsg
 	batch, ok := command().(tea.BatchMsg)

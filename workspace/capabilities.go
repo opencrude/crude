@@ -18,6 +18,7 @@ import (
 	"crude/internal/buildinfo"
 	captypes "crude/types/capability"
 	"crude/types/setting"
+	"crude/types/statuscenter"
 	"crude/workspace/fileio"
 )
 
@@ -63,6 +64,32 @@ func (w *Workspace) ensureCapabilities(ctx context.Context) error {
 	}
 	service.SetRegistrationStore(newCapabilityRegistrationStore(w))
 	service.SetRuntimeAuthority(capabilityRuntimeAuthority{store: w.Collaboration})
+	status := w.Status
+	service.SetAttentionSink(func(entry captypes.Entry) {
+		target := entry.MentionTarget()
+		if status == nil || !target.Valid() {
+			return
+		}
+		name := strings.Join(strings.Fields(entry.Name), " ")
+		if name == "" {
+			name = entry.ID
+		}
+		state := " is not available"
+		switch entry.State {
+		case "failed":
+			state = " could not connect"
+		case "needs sign-in":
+			state = " needs sign-in"
+		case "setup required":
+			state = " needs setup"
+		}
+		status.NotifyOnce(statuscenter.NotificationRecord{
+			ID:       "capability:" + target.Revision + ":" + entry.State,
+			Owner:    statuscenter.ResourceRef{Kind: statuscenter.ResourceCapability, ID: target.ID, ParentID: target.Revision},
+			Severity: statuscenter.SeverityWarning, Source: "capability", Summary: name + state,
+			Actions: []statuscenter.Action{{ID: "capability:settings:" + string(entry.Kind), Label: "Open Settings", Enabled: true}},
+		})
+	})
 	if cfg := w.sessionCfg; cfg != nil && cfg.AccountManager != nil {
 		// Capture the application credential owner, not a session profile,
 		// workspace defaults map, or a copy of live credentials.

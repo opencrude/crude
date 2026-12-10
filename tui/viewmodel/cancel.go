@@ -16,6 +16,12 @@ func (m *App) handleCancel() tea.Cmd {
 		m.composer.input.ClearInputSelection()
 		return nil
 	}
+	if m.composer.input.DismissMentions() {
+		if m.rootHost != nil {
+			m.rootHost.MarkLayout()
+		}
+		return nil
+	}
 	if m.composer.input.DismissSlashSuggestions() {
 		return nil
 	}

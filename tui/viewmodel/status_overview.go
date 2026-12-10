@@ -25,6 +25,7 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
+	captypes "crude/types/capability"
 	"crude/types/conversation"
 	"crude/types/insight"
 	"crude/types/setting"
@@ -1107,6 +1108,12 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		return nil
 	case action == "settings:workspace":
 		m.openWorkspaceSettings()
+		return nil
+	case strings.HasPrefix(action, "capability:settings:"):
+		kind := captypes.Kind(strings.TrimPrefix(action, "capability:settings:"))
+		if msg.Item.Owner.Kind == statuscenter.ResourceCapability && (kind == captypes.KindSkill || kind == captypes.KindMCP) {
+			return m.resolveCapabilityReveal(kind, msg.Item.Owner.ID, msg.Item.Owner.ParentID)
+		}
 		return nil
 	case action == "language:trust":
 		return m.openWorkspaceTrustPrompt()

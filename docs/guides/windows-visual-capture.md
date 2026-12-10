@@ -381,6 +381,15 @@ close/reopen. Dithering reduces Sixel's colour bands; its 256-colour palette is
 not full RGB. Pixel and alpha regressions also decode the actual writer output
 through the existing VT/Sixel parsers.
 
+## Capability mention acceptance
+
+Compile the native `tui/viewmodel` test binary and select
+`TestCapabilityMentionVisualAcceptance` with `CRUDE_VISUAL_CAPABILITY_MENTION=1`.
+Capture 160×40 and 80×24 in separate windows. Dismiss any trust prompt, press
+F2 to type `@`, then capture the list. Press Down and Tab to select the
+same-name MCP row. Capture the chip. Quit with F9; the fixture must report
+the exact inserted chip and exit successfully.
+
 ## Limits
 
 - The physical desktop must be available and unlocked.

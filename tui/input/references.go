@@ -133,6 +133,7 @@ func (m Model) ReferenceTargets() []attachment.Target {
 // Matching prose does not acquire a reference, even if an attachment uses
 // the same token somewhere else in the draft.
 func (m *Model) SetReferenceDraft(text string, spans []attachment.Target) {
+	m.DismissMentions()
 	m.invalidatePendingPastes()
 	m.historyGeneration++
 	m.historyLoading = false
@@ -303,7 +304,7 @@ func FindRefRanges(text string, refs []sessiondb.Reference) []RefRange {
 	// Build label→ID map for fast lookup
 	labelMap := make(map[string]string, len(refs))
 	for _, ref := range refs {
-		if !ref.Active() {
+		if !ref.Active() || ref.Kind.IsCapabilityMention() {
 			continue
 		}
 		label := ref.DisplayName()

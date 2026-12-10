@@ -21,6 +21,7 @@ func (store *Store) Publish(ctx context.Context, request PublishRequest) (Publis
 	request.RecipientIDs = normalizedRecipients(request.RecipientIDs)
 	request.References = append([]Reference(nil), request.References...)
 	request.AttachmentSpans = slices.Clone(request.AttachmentSpans)
+	request.InputContext = slices.Clone(request.InputContext)
 	request.Command = command.Clone(request.Command)
 	var result PublishResult
 	err := store.transaction(ctx, func(tx *sql.Tx) error {
@@ -189,6 +190,18 @@ func (store *Store) publishTx(ctx context.Context, tx *sql.Tx, request PublishRe
 			delivery.ID, delivery.EventID, delivery.RecipientID, delivery.State,
 			delivery.Version, now.UnixNano(), now.UnixNano()); err != nil {
 			return PublishResult{}, err
+		}
+		if len(request.InputContext) != 0 {
+			raw, err := json.Marshal(request.InputContext)
+			if err != nil {
+				return PublishResult{}, err
+			}
+			if len(raw) > 1<<20 {
+				return PublishResult{}, fmt.Errorf("%w: selected instructions exceed the steering context limit", ErrTooLarge)
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO collaboration_input_context(delivery_id,context_json) VALUES(?,?)`, delivery.ID, string(raw)); err != nil {
+				return PublishResult{}, err
+			}
 		}
 		deliveries = append(deliveries, delivery)
 	}
@@ -685,6 +698,10 @@ func validatePublishRequest(request PublishRequest) error {
 	}
 	if err := validateReferences(request.References); err != nil {
 		return err
+	}
+	if len(request.InputContext) != 0 && (request.Origin != OriginHuman || request.Kind != EventHumanSteering ||
+		len(request.RecipientIDs) != 1 || len(request.AttachmentSpans) == 0) {
+		return fmt.Errorf("%w: context requires exact human steering with selected attachments", ErrInvalid)
 	}
 	if len(request.AttachmentSpans) != 0 {
 		if request.Origin != OriginHuman || request.Kind != EventHumanSteering || len(request.AttachmentSpans) > MaxBodyBytes/2 {

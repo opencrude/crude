@@ -58,8 +58,6 @@ const (
 	ViewFiles View = iota
 	ViewAgents
 	ViewWorkspaces
-	ViewSkills
-	ViewMCP
 	ViewRemotes
 )
 
@@ -70,10 +68,6 @@ func (v View) ID() string {
 		return "agents"
 	case ViewWorkspaces:
 		return "workspaces"
-	case ViewSkills:
-		return "skills"
-	case ViewMCP:
-		return "mcp"
 	case ViewRemotes:
 		return "remotes"
 	default:
@@ -97,10 +91,6 @@ func (v View) Label() string {
 		return "Agents"
 	case ViewWorkspaces:
 		return "Recent Workspaces"
-	case ViewSkills:
-		return "Skills"
-	case ViewMCP:
-		return "MCP"
 	case ViewRemotes:
 		return "Remotes"
 	default:
@@ -119,12 +109,8 @@ func (v View) Icon(nerdFont bool) string {
 			// system's logo. Present in both the 2.x and 3.x glyph sets;
 			// nf-fa-robot (U+F544) is a down-arrow there.
 			return "\U000f06a9"
-		case ViewSkills:
-			return "\uf02d"
 		case ViewWorkspaces:
 			return "\uf0b1" // nf-fa-briefcase
-		case ViewMCP:
-			return "\uf1e6"
 		case ViewRemotes:
 			return "\uf0ac"
 		default:
@@ -134,12 +120,8 @@ func (v View) Icon(nerdFont bool) string {
 	switch v {
 	case ViewAgents:
 		return "◈"
-	case ViewSkills:
-		return "≡"
 	case ViewWorkspaces:
 		return "▦"
-	case ViewMCP:
-		return "⋈"
 	case ViewRemotes:
 		return "↔"
 	default:
@@ -161,7 +143,7 @@ func SettingsIcon(nerdFont bool) string {
 	return "⚙"
 }
 
-var views = []View{ViewFiles, ViewAgents, ViewWorkspaces, ViewRemotes, ViewSkills, ViewMCP}
+var views = []View{ViewFiles, ViewAgents, ViewWorkspaces, ViewRemotes}
 
 // Views returns the rail order.
 func Views() []View { return append([]View(nil), views...) }

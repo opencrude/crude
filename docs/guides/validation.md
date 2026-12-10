@@ -52,6 +52,11 @@ include exact row actions and transcript links in both text directions. It
 also checks session Memory saves and stand-alone settings controls, the
 unchanged provider request prefix across an Off/On transition, and retained
 job-notice filtering.
+The connected capability mention journey picks same-name Skill and MCP rows
+with keyboard and pointer input. It checks the provider request, passive
+Settings reveal, prompt recall, refusal after a session switch is turned off,
+steering, and import into a different agent's draft. The local view-state gate
+restores a saved layout from each removed rail and preserves the other views.
 It reopens a trusted folder through the real core attach and confirms that
 Problems reports no folder error and analysis can start. It also checks that
 saved editor suggestions resume only for the same folder and connection.

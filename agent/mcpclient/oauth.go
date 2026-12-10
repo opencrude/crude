@@ -422,6 +422,7 @@ func (manager *Manager) retainScopeChallenge(access *oauthAccess, endpoint oauth
 func (manager *Manager) showScopeChallenge(entry *connection) {
 	entry.state.State, entry.state.Cached = "needs sign-in", hasCatalog(entry.state)
 	entry.state.Error = redactSecrets(entry.config, entry.secrets, manager.resolveSecret, entry.scopeChallenge.err().Error())
+	manager.reportAttention(entry)
 }
 
 func (manager *Manager) newTokenSource(lifetime context.Context, epoch uint64, saved credential, configuration oauth2.Config, client *http.Client) *durableTokenSource {

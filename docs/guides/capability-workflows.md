@@ -8,11 +8,16 @@ Settings lists Skills, MCP, Sources and Acquisition immediately after Memory in
 one AI group, before Security and IDE. Application and Workspace scope share this
 order; Accounts and their complete connections remain application-only.
 
-The activity rail contains Files, Agents, Skills and MCP. Settings
+The activity rail contains Files, Agents, Recent Workspaces and Remotes. Settings
 stays at its foot. Right-click a destination to pin/unpin, reorder or reset its
 shortcut. This affects presentation, not workspace data. Terminals and Git are
 available through the footer, palette and named picker/shortcut; they have no
 rail entry.
+
+Type `@` in a chat draft to attach one installed skill or configured MCP
+server. Use `/skills` or `/mcps` to change the current session's switches.
+Use **Manage Skills** or **Manage MCP Servers** in the palette for registration
+and setup. Notices link to the exact failed item when it is still available.
 
 The footer selects Problems, Notices, Terminals, Board, Memory or Workspace. More retains
 access when labels do not fit. Each workspace panel retains its own normal
@@ -320,7 +325,7 @@ cleanup. A cancelled connection lifetime rejects late HTTP requests before they
 reach the transport. Loopback OAuth cleanup uses bounded graceful shutdown so
 receiving the code cannot close the browser acknowledgement mid-response.
 
-The shared passive observer runs while Settings or a capability sidebar is open,
+The shared passive observer runs while Settings or the composer mention list is open,
 even after an active agent removes the launcher screen. It updates the retained
 Settings frame without Refresh/reopen or transport reconfiguration. An inspected
 MCP tool tracks its exact identity separately from table selection; schema/grant

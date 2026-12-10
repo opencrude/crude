@@ -156,6 +156,10 @@ func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, met
 		}
 		var fileData []byte
 		switch req.Kind {
+		case sessiondb.KindSkillMention, sessiondb.KindMCPServerMention:
+			if _, err := (sessiondb.Reference{Kind: req.Kind, Content: content}).CapabilityMention(); err != nil {
+				return nil, err
+			}
 		case "", sessiondb.KindPastedText, sessiondb.KindPastedTextFile:
 			if !utf8.Valid(req.Data) {
 				return nil, errors.New("text must be valid UTF-8")

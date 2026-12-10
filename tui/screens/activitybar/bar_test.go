@@ -80,7 +80,7 @@ func TestWorkspaceSwitcherRemainsBelowAgentsInEveryProjection(t *testing.T) {
 }
 
 func TestConnectionsGlobeIsFourthAndStaysBesideWorkspaces(t *testing.T) {
-	want := []View{ViewFiles, ViewAgents, ViewWorkspaces, ViewRemotes, ViewSkills, ViewMCP}
+	want := []View{ViewFiles, ViewAgents, ViewWorkspaces, ViewRemotes}
 	if got := Views(); !slices.Equal(got, want) {
 		t.Fatalf("default rail=%v, want %v", got, want)
 	}
@@ -275,13 +275,11 @@ func TestCountBadgesAreReadableAndRaised(t *testing.T) {
 		{"files raised", ViewFiles, 1, "1", 0},
 		{"workspaces raised", ViewWorkspaces, 4, "4", 6},
 		{"remotes raised", ViewRemotes, 3, "3", 9},
-		{"skills raised", ViewSkills, 8, "8", 12},
-		{"mcp raised", ViewMCP, 9, "9", 15},
 		{"agents two digits", ViewAgents, 10, "10", 3},
 		{"agents largest two digits", ViewAgents, 99, "99", 3},
 		{"agents overflow", ViewAgents, 100, "99+", 3},
 		{"zero absent", ViewAgents, 0, "", 3},
-		{"negative absent", ViewSkills, -1, "", 12},
+		{"negative absent", ViewAgents, -1, "", 3},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := New(theme.DefaultDark())
