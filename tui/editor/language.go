@@ -166,12 +166,21 @@ func (e *Editor) languagePath() string {
 	return e.title
 }
 
-// languageKey identifies the inputs of the document's language facts.
-func (e *Editor) languageKey() string {
-	if choice := e.LanguageChoice(); choice != "" {
-		return e.languagePath() + "\x00" + choice
+// languageKey identifies editing facts without constructing a string on paint.
+type languageKey struct {
+	catalog                *catalog.Catalog
+	path, choice, detected string
+}
+
+func (e *Editor) languageKey() languageKey {
+	key := languageKey{path: e.languagePath(), choice: e.LanguageChoice()}
+	if key.choice != "" {
+		key.catalog = catalog.Current()
+		return key
 	}
-	return e.languagePath() + "\x00auto:" + e.detectedLanguage().language.ID
+	detected := e.detectedLanguage()
+	key.catalog, key.detected = detected.catalog, detected.language.ID
+	return key
 }
 
 // catalogLanguage is the catalog language of the document. Plain text has

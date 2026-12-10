@@ -12,10 +12,10 @@
     "license": "MPL-2.0"
   },
   "linguist": {
-    "commit": "2e60ba5ad63bc8f22154ad5d514d24cc149484da",
+    "commit": "97716c30c112bd3d19f934a63f4222758de347ed",
     "files": {
       "lib/linguist/vendor.yml": "4d59676f307e8541c1925315b8b51ee79e00393a1c67f726206c68e8bf4d802b",
-      "lib/linguist/generated.rb": "40a9f91efa7a95dbf5c4c95f023c92f59862f709e887be04d965cc91eda580f2"
+      "lib/linguist/generated.rb": "aaf957c0c0ba8b813791edce9505af2e626d7b73360895077ddd8b76faec8873"
     },
     "reviewed_into": "insight/catalog/authored.json vendored_paths and generated_markers"
   },
