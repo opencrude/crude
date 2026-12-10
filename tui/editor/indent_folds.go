@@ -218,19 +218,18 @@ func (c *foldLines) line(e *Editor, l int) (indent, marker int) {
 	return int(cached.indent), int(cached.marker)
 }
 
-// languageFacts are the catalog facts the editor reads for one document
-// path: offSide for indent guides and folds, and the combined region marker
-// pattern. A new path makes a new value, so pointer identity is a cache key.
+// languageFacts are the catalog's offSide rule and combined fold marker
+// pattern. New language inputs replace the value and invalidate fold caches.
 type languageFacts struct {
-	path    string
+	key     languageKey
 	offSide bool
 	markers *regexp.Regexp
 }
 
 func (e *Editor) languageFacts() *languageFacts {
 	key := e.languageKey()
-	if e.language == nil || e.language.path != key {
-		facts := &languageFacts{path: key}
+	if e.language == nil || e.language.key != key {
+		facts := &languageFacts{key: key}
 		if language, ok := e.catalogLanguage(); ok {
 			facts.offSide = language.OffSide
 			if m := language.FoldingMarkers; m != nil {
