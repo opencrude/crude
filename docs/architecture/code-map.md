@@ -115,7 +115,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `types/inspect/` | Owner-bound immutable diagnostic pages with encoded-byte/range/retention bounds; no telemetry registry, authorization or background collector. |
 | `internal/network/` | Shared outbound HTTP transport, proxy, trust and client identity. |
 | `agent/toolstore/` | Read-only folders for acquired code-intelligence tools under `CRUDE_HOME`: bounded downloads, safe extraction, manifests, usage, history and previewed removal ([tool store](../reference/tool-store.md)). Records the caller's approval; owns no approval or language knowledge. |
-| `agent/websearch/`, `agent/docconv/` | Web/arXiv search engines and binary document conversion for read/fetch tools. |
+| `agent/websearch/`, `agent/docconv/` | Web search engines and binary document conversion for read/fetch tools. |
 | `agent/worktree/` | Managed execution worktrees and integration plans. |
 
 ## Files, documents and history (`workspace/`, `text/`, `lsp/`)

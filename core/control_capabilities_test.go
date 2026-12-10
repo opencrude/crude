@@ -39,6 +39,9 @@ func TestControlCapabilitiesManageSecretsAndConnectionsWithoutRevealingValues(t 
 	defer ws.Close()
 	app := setting.App{}
 	app.Capabilities = captypes.WithDefaults(app.Capabilities)
+	webConfig := app.Capabilities.Connections[captypes.WebConnectionID]
+	webConfig.Grants = map[string]captypes.ToolGrant{"arxiv_search": {Disabled: true}}
+	app.Capabilities.Connections[captypes.WebConnectionID] = webConfig
 	ws.SetAppDefaults(app)
 	service, err := capability.New(ws.RootPath, filepath.Join(t.TempDir(), "artifacts"), nil)
 	if err != nil {
@@ -80,8 +83,16 @@ func TestControlCapabilitiesManageSecretsAndConnectionsWithoutRevealingValues(t 
 		t.Fatalf("web connection view=%+v", web)
 	}
 
-	off := runCapabilityControl(t, a, "tool-off", "capabilities.set_tool_enabled", map[string]any{"id": "web", "tool": "arxiv_search", "enabled": false})
-	if off.State != control.Committed || !ws.AppDefaults().Capabilities.Connections["web"].Grants["arxiv_search"].Disabled {
+	exact := runCapabilityControl(t, a, "inspect-web", "capabilities.inspect", map[string]any{"id": "web"})
+	if exact.State != control.Committed || strings.Contains(string(exact.Output), "arxiv_search") {
+		t.Fatalf("retired tool shown by capability inspection: %+v", exact)
+	}
+	retired := runCapabilityControl(t, a, "retired-tool", "capabilities.set_tool_enabled", map[string]any{"id": "web", "tool": "arxiv_search", "enabled": true})
+	if retired.Fault == nil || !strings.Contains(retired.Fault.Message, "does not offer that tool") {
+		t.Fatalf("retired tool can still be enabled: %+v", retired)
+	}
+	off := runCapabilityControl(t, a, "tool-off", "capabilities.set_tool_enabled", map[string]any{"id": "web", "tool": "web_fetch", "enabled": false})
+	if off.State != control.Committed || !ws.AppDefaults().Capabilities.Connections["web"].Grants["web_fetch"].Disabled {
 		t.Fatalf("tool switch=%+v grants=%+v", off, ws.AppDefaults().Capabilities.Connections["web"].Grants)
 	}
 	disabled := runCapabilityControl(t, a, "disable", "capabilities.set_enabled", map[string]any{"id": "web", "enabled": false})

@@ -184,7 +184,7 @@ silently ignores a bad CA, key, pin or proxy.
 ## Coverage
 
 The shared policy is used by provider chat/model discovery, provider OAuth,
-public model catalogs, web/arXiv tools, capability sources/downloads, MCP HTTP
+public model catalogs, web tools, capability sources/downloads, MCP HTTP
 connections and MCP OAuth. Local callback listeners are not outbound clients.
 Model-catalog refresh captures new policy per request; successful refresh cadence
 is independent of its capped failure-retry schedule.
