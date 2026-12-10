@@ -97,7 +97,8 @@ retained session, dirty document, live terminal and concurrent bulk transfer.
 Check both shells and the core for no lost or repeated accepted input,
 receipt, edit or command. Measure interaction latency, memory and flow
 control, and run the [feature matrix](#per-feature-validation-and-fuzzing).
-The [phone plan](phone-presentation.md) owns the Wasm shell and touch UX.
+The [phone plan](phone-presentation.md) owns the shared phone-size layout,
+native terminal acceptance, and the Wasm shell and touch UX.
 
 This supersedes old carrier choices below. The old measurements are evidence
 for those implementations, not evidence for the replacement.

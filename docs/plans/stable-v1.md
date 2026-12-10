@@ -10,8 +10,9 @@ A version number does not make a release stable. v1 is a promise: the product
 below works on a weak laptop, the risky work runs in a throwaway sandbox, a new
 person can bring their history and their existing agent subscriptions,
 right-to-left languages keep working, and people can extend Crude with plugins
-without forking it. v1 also includes native executable notebooks and one paired
-remote connection for mobile browsers and native desktop shells.
+without forking it. v1 also includes native executable notebooks, one paired
+remote connection for mobile browsers and native desktop shells, and a usable
+phone-size layout in both shells, including file editing.
 
 Rules for this plan:
 
@@ -496,9 +497,10 @@ Unix socket or Windows named pipe. Remove the raw SSH and QUIC remote
 paths at cutover, not before.
 
 Close the [remote transport exit checks](core-protocol-v2.md#remote-transport-replacement)
-and [physical-phone acceptance](phone-presentation.md#acceptance). Neither
-browser-only screenshots nor the existing SSH/QUIC transport tests pass
-this requirement.
+and [phone-size acceptance](phone-presentation.md#acceptance). The installed
+native TUI must work at phone size without the browser or a remote endpoint;
+verify complete file editing in both clients. Neither browser-only screenshots
+nor the existing SSH/QUIC transport tests pass this requirement.
 
 ## Order
 
@@ -537,4 +539,4 @@ this requirement.
 | Additional release requirement | Status |
 |---|---|
 | Native Jupyter notebooks | Open |
-| Paired HTTPS/WebSocket desktop and mobile Wasm; removal of raw SSH and QUIC remote attachment | Open |
+| Paired HTTPS/WebSocket, native and browser phone-size acceptance, and removal of raw SSH and QUIC remote attachment | Open |

@@ -171,10 +171,10 @@ documents to read before changing each area.
   interruptions without changing execution isolation.
 - [User message audit](plans/user-message-audit.md) — producers, surfaces, and
   recovery checks for user-facing copy.
-- [Phone-size presentation](plans/phone-presentation.md) — Crude and Ghostty
-  Wasm in a phone browser, with QR pairing to the user's core.
+- [Phone-size presentation](plans/phone-presentation.md) — shared compact layout
+  and full file editing in the native TUI and the paired phone browser.
 - [Stable v1](plans/stable-v1.md) — six release gates plus native notebooks
-  and paired HTTPS for desktop and mobile Wasm.
+  and paired HTTPS with native and browser phone-size acceptance.
 - [Native Jupyter notebooks](plans/native-notebooks.md) — editable `.ipynb`
   cells, core-owned kernels, shared outputs and cross-shell acceptance.
 
@@ -229,6 +229,8 @@ documents to read before changing each area.
 
 ### Issues (open user reports and requested work)
 
+- [Make Settings a rail destination with movable pages](issues/2026-12-10-settings-rail-and-tabs.md)
+  — shared sidebar, tabs and placement; remove the dedicated Settings window.
 - [Editor templates, Emmet and automatic closing](issues/2026-12-10-editor-automation.md)
   — verified Goja probe, one edit path and strict package and release checks.
 - [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)
