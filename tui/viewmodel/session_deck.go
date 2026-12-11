@@ -102,8 +102,10 @@ func sessionDecisionPanel(screen *decision.Screen, title string) ui.PanelEntry {
 }
 
 // openSessionDecision asks the active session one docked yes/no question
-// about agentID's session; a newer question replaces an unanswered one.
-func (m *App) openSessionDecision(agentID, title string, spec decision.Spec) {
+// about agentID's session; a newer question replaces an unanswered one. An
+// explicit command focuses its decision; an automatic offer passes
+// focus=false while the user types, so the caret and keys stay put.
+func (m *App) openSessionDecision(agentID, title string, spec decision.Spec, focus bool) {
 	projection := m.activeSessionProjection()
 	if projection == nil || projection.decision == nil {
 		return
@@ -117,16 +119,17 @@ func (m *App) openSessionDecision(agentID, title string, spec decision.Spec) {
 		projection.deckHost.MarkLayout()
 		return
 	}
-	if m.activeSessionDeck() == projection {
+	if focus && m.activeSessionDeck() == projection {
 		projection.deckFocused = true
 		projection.deckFocus = projection.decision.InitialFocus()
 	}
 	projection.deckHost.MarkLayout()
 }
 
-// Automatic offers wait like agent prompts; an explicit user command still
-// opens its own decision immediately. The offer rechecks its source at display.
-func (m *App) offerSessionDecision(present func()) {
+// Automatic offers are decks like agent prompts: they open at once and take
+// focus only after an input pause. An explicit user command opens and focuses
+// its own decision immediately. The offer rechecks its source at display.
+func (m *App) offerSessionDecision(present func(focus bool)) {
 	if projection := m.activeSessionProjection(); projection != nil {
 		projection.decisionOffer = present
 		m.tickSessionDecision(time.Now())
@@ -139,12 +142,12 @@ func (m *App) tickSessionDecision(now time.Time) {
 	}
 	projection := m.sessions.projections.items[m.ActiveSession]
 	if projection == nil || projection.decisionOffer == nil || projection.decisionAgentID != "" ||
-		m.agents.prompt != nil || m.sessionDecisionPending() || !m.canPresentAgentPrompt(now) {
+		m.agents.prompt != nil || m.sessionDecisionPending() || !m.deckCanOpen(projection, now) {
 		return
 	}
 	present := projection.decisionOffer
 	projection.decisionOffer = nil
-	present()
+	present(m.canPresentAgentPrompt(now))
 }
 
 func (m *App) openSessionYoloPanel() {
@@ -159,7 +162,7 @@ func (m *App) openSessionYoloPanel() {
 		Confirm:       decision.Answer{Label: "Enable YOLO", Shortcut: "y"},
 		Cancel:        decision.Answer{Label: "Cancel", Shortcut: "n"},
 		ConfirmDanger: true, SemanticsLabel: "YOLO mode confirmation",
-	})
+	}, true)
 }
 
 func (m *App) activeSessionDeck() *sessionProjection {
@@ -245,6 +248,20 @@ func (m *App) sessionDecisionPending() bool {
 // content. Only floating OverlayHost windows can be modal.
 func (m *App) sessionDeckCapturesInput() bool {
 	return m.sessionDeckFocused()
+}
+
+// focusPendingDeck answers Enter that could not send: a deck that opened
+// while the user typed did not take focus, so Enter moves focus to it. Its
+// choices still need Tab or a click before keys answer.
+func (m *App) focusPendingDeck() {
+	projection := m.activeSessionDeck()
+	if projection == nil || !m.sessionDeckBlocking() {
+		return
+	}
+	m.setTermDockFocused(false)
+	m.FocusStack.Clear()
+	projection.deckFocused, projection.deckFocus = true, projection.deck.Active().FocusID
+	projection.deckHost.MarkLayout()
 }
 
 func (m *App) setSessionDeckFocused(focused bool) {

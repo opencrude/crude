@@ -61,8 +61,16 @@ func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 	// This connected fixture drains events without a Bubble Tea clock.
 	letPromptAppear(app)
 	screen := state.question
-	if !state.inline || !app.sessionDeckCapturesInput() {
-		t.Fatal("the active agent's question did not open in its focused deck")
+	// The user just pressed Enter, so the question opens in the deck without
+	// taking the caret; Enter in the empty composer then moves focus to it.
+	if !state.inline || app.sessionDeckCapturesInput() {
+		t.Fatal("the active agent's question did not open in its deck, or it took focus from the user")
+	}
+	app.paintShellFrame()
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if !app.sessionDeckCapturesInput() {
+		t.Fatal("Enter in the composer did not move focus to the waiting question")
 	}
 	// Each event follows a painted frame, as in the running shell: the deck
 	// host mounts and focuses its panel when it is painted.

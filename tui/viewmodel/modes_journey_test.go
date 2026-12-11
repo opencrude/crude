@@ -189,27 +189,27 @@ func TestPlanProposalOfferConnectedJourney(t *testing.T) {
 	_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, shell.app, cmd)
 	shell.app.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	// The offer is a deck: it opens while the user types, without focus.
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		projection := shell.app.activeSessionProjection()
-		return projection != nil && projection.decisionOffer != nil
+		return projection != nil && projection.decision.Purpose() == "implement_plan" && shell.app.sessionDecisionPending()
 	})
+	if shell.app.sessionDeckFocused() {
+		t.Fatal("the plan offer took focus while the user typed")
+	}
 	for _, r := range "yc" {
 		shell.app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	if shell.app.sessionDecisionPending() || shell.app.composer.input.Value() != "ayc" {
+	if !shell.app.ws.PlanModeForAgent(id) || shell.app.composer.input.Value() != "ayc" {
 		t.Fatal("the plan offer interrupted the next draft")
 	}
-	letPromptAppear(shell.app)
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		projection := shell.app.activeSessionProjection()
-		return projection != nil && projection.decision.Purpose() == "implement_plan"
-	})
 	projection := shell.app.activeSessionProjection()
 	revision, ok := shell.app.latestPlanRevision(id)
 	if !shell.app.ws.PlanModeForAgent(id) || !ok || projection.decisionData != "1:implement:0" || revision.Title != "Add" {
 		t.Fatalf("connected proposal was not offered in Plan mode: %q %+v", projection.decisionData, revision)
 	}
 	shell.app.paintShellFrame()
+	shell.app.setSessionDeckFocused(true) // as a click on the deck does
 	_, accidental := shell.app.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
 	runAppCommand(t, shell.app, accidental)
 	if !shell.app.ws.PlanModeForAgent(id) || !shell.app.sessionDecisionPending() {

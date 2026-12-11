@@ -360,8 +360,9 @@ selectors.
   those values; `blocking_complete` must never reset the input model.
   Docked agent questions/confirmations are pending continuation, not global shell
   modality. Deliberate composer focus may edit a future draft, but plain Enter
-  cannot send or steer while that prompt remains unresolved. Slash commands and
-  newline editing remain available. Question write-ins use the composer keys:
+  cannot send or steer while that prompt remains unresolved; it keeps the draft
+  and moves focus to the visible deck instead. Slash commands and newline
+  editing remain available. Question write-ins use the composer keys:
   Enter goes to the next step (the review after the last question) and the
   newline chord breaks the line; nothing bypasses the explicit Submit.
 - A question write-in **is** the composer: each question owns an

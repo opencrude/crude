@@ -18,8 +18,10 @@ func TestBlockingPromptKeepsDraftOnEnter(t *testing.T) {
 			model.SetSelection(5, 9)
 			before := model.input.EditState()
 			revision, epoch, refs := model.DraftRevision(), model.DraftEpoch(), model.SnapshotReferenceIDs()
+			// Enter reports only that the decision holds the draft; the shell
+			// moves focus to that decision. It never sends or steers.
 			updated, command, event := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, thinking, true)
-			if command != nil || event != nil {
+			if _, held := event.(SubmitHeldEvent); command != nil || !held {
 				t.Fatalf("pending prompt emitted a send/steer: command=%v event=%#v", command != nil, event)
 			}
 			if updated.input.EditState() != before || updated.DraftRevision() != revision || updated.DraftEpoch() != epoch || !slices.Equal(updated.SnapshotReferenceIDs(), refs) {

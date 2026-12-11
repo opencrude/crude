@@ -160,7 +160,7 @@ func openTestAgentPrompt(t testing.TB, app *App, projection *sessionProjection, 
 		state.confirmation.Reset(confirmation.Details{Question: req.question, Tool: req.tool})
 	}
 	app.agents.prompts = append(app.agents.prompts, state)
-	app.openInlineAgentPrompt(state)
+	app.openInlineAgentPrompt(state, true)
 	return state
 }
 
