@@ -1816,7 +1816,9 @@ Tab tries a matching local snippet prefix after a chosen completion or an
 active snippet field. If no local snippet matches, a supported markup or
 stylesheet profile can expand an Emmet abbreviation. A compiled language and
 prefix index lets ordinary Tab take effect immediately when there is no
-possible expansion. If a key or paste arrives before a lookup finishes,
+possible expansion. The index is generated as Go source, so a running
+language server can see it when generation adds it to the package. If a
+key or paste arrives before a lookup finishes,
 the editor applies plain Tab first at its original caret. Escape, an outside
 click, or an editor change cancels the lookup. A late result cannot edit newer
 text. Use **Insert snippet**, **Expand abbreviation**, and

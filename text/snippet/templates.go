@@ -25,11 +25,6 @@ var templateAsset []byte
 //go:embed templates.sha256
 var templateDigest string
 
-//go:embed templates.prefixes
-var templatePrefixAsset string
-
-var templatePrefixes = strings.Split(strings.TrimSuffix(templatePrefixAsset, "\n"), "\n")
-
 // HasTemplatePrefix reports whether the compiled corpus could match Tab in
 // this language. The worker still checks the exact file and source scope.
 // The small index keeps a plain Tab off the worker, even with a cold corpus.
@@ -38,7 +33,7 @@ func HasTemplatePrefix(languageID, wireID, prefix string) bool {
 		return false
 	}
 	for _, scope := range [...]string{"", languageID, wireID} {
-		if _, ok := slices.BinarySearch(templatePrefixes, scope+"\t"+prefix+"|"); ok {
+		if _, ok := slices.BinarySearch(templatePrefixes, scope+"\t"+prefix); ok {
 			return true
 		}
 	}
