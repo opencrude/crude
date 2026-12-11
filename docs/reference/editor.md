@@ -1838,6 +1838,14 @@ the import. All release builds run the embedded asset tests, including instant
 builds. Both release archives carry the Emmet, template, pair-rule and tag-rule
 licenses.
 
+On Windows, the installed `b3e72001` candidate passed all 55 native installer
+checks and saved the expected HTML, CSS, local snippet and wrap output through
+Windows Terminal at 80×24 and 160×40. A tag edit stayed unsaved on disk, returned
+after a clean core restart, and saved the exact recovered text. Connected
+tests also verify private recovery, author Undo and linked views. See
+[constrained editor timings](performance-baselines.md#bundled-editor-automation-2026-12-11)
+for the separate responsiveness measurements.
+
 The editor uses the imported language rules to surround a selection with a
 pair. For the supported native markup grammars, `>` closes an unmatched start
 tag, `/` after `<` completes the enclosing end tag, and editing one name in a

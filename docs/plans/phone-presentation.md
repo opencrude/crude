@@ -101,7 +101,7 @@ shells, not second cores.
   visible controls or the shared editor actions. Keep wrap or horizontal pan,
   the selection and the caret usable as the viewport changes. Use the
   [editor experience plan](editor-parity.md) and
-  [editor automation issue](../issues/2026-12-10-editor-automation.md) for action
+  [local editor automation](../reference/editor.md#local-snippets-and-abbreviations) for action
   semantics; compact controls call those same actions, including when a
   keyboard-only trigger has a menu equivalent.
 - Support named-file saves and first save of an unnamed buffer. Fit location

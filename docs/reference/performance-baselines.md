@@ -37,6 +37,26 @@ workload. Tighten the allocation ceilings when all three have headroom. Use
 actual reference hardware for latency and dropped-frame claims; GOMAXPROCS=2
 on a faster processor is a useful contention test, not T470 certification.
 
+### Bundled editor automation (2026-12-11)
+
+Three native Windows trials per grid used two logical CPUs with processor
+affinity and `GOMAXPROCS=2`. Each connected shell checked 20 ordinary keys and
+seven expansions with exact Undo against the original Unicode/CRLF document.
+The large file waited for exact shared syntax before timing expansion. Before
+that syntax arrives, a large file takes plain Tab rather than making an edit
+in unverified source.
+
+| Grid and file | Attach and open to first composition | Ordinary key p95 | First expansion | Median warm expansion | Sampled peak working set |
+|---|---:|---:|---:|---:|---:|
+| 80×24, 208 bytes | 189–223 ms | 1.52–2.54 ms | 26–35 ms | 5.9–6.5 ms | 70.6–71.7 MiB |
+| 160×40, 440,032 bytes | 253–303 ms | 7.76–7.89 ms | 41–46 ms | 25–28 ms | 98.0–99.3 MiB |
+
+CPU samples accounted for 1.28–1.42 s and 2.34–2.53 s respectively. The edits,
+Undo and source updates together allocated 28.2–28.4 MB and 277.2–277.5 MB
+respectively. These are composited frames, not physical terminal scanout or
+packaged startup. The [T450 gate](../plans/stable-v1.md#gate-1-smooth-on-a-weak-machine)
+still requires the installed workload on the reference machine.
+
 ## Features are not a performance budget
 
 This rule binds every agent and every change. Never make Crude faster by
