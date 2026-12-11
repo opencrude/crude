@@ -1017,6 +1017,8 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 		} else if m.Feedback != nil {
 			m.Feedback.NotifyError("Note not sent. Open an agent tab first.")
 		}
+	case input.SubmitHeldEvent:
+		m.focusPendingDeck()
 	case input.SlashCommandEvent:
 		cmds = append(cmds, m.executeSlashCommandWithRefs(e.Command, e.ReferenceIDs))
 	case input.MentionSelection:

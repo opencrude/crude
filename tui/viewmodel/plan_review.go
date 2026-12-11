@@ -759,14 +759,14 @@ func (m *App) showPlanDecision(agentID string, revision conversation.PlanRevisio
 		return
 	}
 	number, generation := revision.Number, revision.Generation
-	m.offerSessionDecision(func() {
+	m.offerSessionDecision(func(focus bool) {
 		latest, ok := m.latestPlanRevision(agentID)
 		if !ok || !latest.Open() || latest.Number != number ||
 			latest.Generation != generation || !m.ws.PlanModeForAgent(agentID) {
 			return
 		}
 		spec, data := planDecisionSpec(latest)
-		m.openSessionDecision(agentID, "Plan", spec)
+		m.openSessionDecision(agentID, "Plan", spec, focus)
 		if projection.decisionAgentID == agentID {
 			projection.decisionData = data
 		}

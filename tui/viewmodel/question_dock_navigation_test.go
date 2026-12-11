@@ -337,7 +337,7 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 	}{
 		{"goal_resume", func(app *App) {
 			app.openSessionDecision(app.AgentView.ActiveID(), "Goal", decision.Spec{Purpose: "goal_resume", Title: "Resume the goal?",
-				Confirm: decision.Answer{Label: "Resume goal", Shortcut: "y"}, Cancel: decision.Answer{Label: "Not now", Shortcut: "n"}})
+				Confirm: decision.Answer{Label: "Resume goal", Shortcut: "y"}, Cancel: decision.Answer{Label: "Not now", Shortcut: "n"}}, true)
 		}},
 		{"yolo", func(app *App) { app.openSessionYoloPanel() }},
 	} {

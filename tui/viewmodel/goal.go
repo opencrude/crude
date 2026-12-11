@@ -72,7 +72,7 @@ func (m *App) goalCommand(agentID, argument string) tea.Cmd {
 			Confirm:        decision.Answer{Label: "Replace goal", Shortcut: "y"},
 			Cancel:         decision.Answer{Label: "Keep current", Shortcut: "n"},
 			SemanticsLabel: "Replace the current goal",
-		})
+		}, true)
 		if projection := m.activeSessionProjection(); projection != nil {
 			projection.decisionData = argument
 		}
@@ -106,10 +106,10 @@ func (m *App) offerGoalResume(agentID string) {
 		return
 	}
 	if goal, ok := m.ws.GoalForAgent(agentID); ok && goalCanResume(goal) {
-		m.offerSessionDecision(func() {
+		m.offerSessionDecision(func(focus bool) {
 			latest, ok := m.ws.GoalForAgent(agentID)
 			if ok && latest.ID == goal.ID && goalCanResume(latest) {
-				m.showGoalResume(agentID, latest)
+				m.showGoalResume(agentID, latest, focus)
 			}
 		})
 	}
@@ -119,7 +119,7 @@ func goalCanResume(goal conversation.Goal) bool {
 	return goal.Status == conversation.GoalPaused || goal.Status == conversation.GoalBlocked || goal.Status == conversation.GoalActive && goal.Waiting
 }
 
-func (m *App) showGoalResume(agentID string, goal conversation.Goal) {
+func (m *App) showGoalResume(agentID string, goal conversation.Goal, focus bool) {
 	if m.ws.SessionsByAgent()[agentID] != m.ActiveSession {
 		return
 	}
@@ -134,7 +134,7 @@ func (m *App) showGoalResume(agentID string, goal conversation.Goal) {
 		Cancel:         decision.Answer{Label: "Not now", Shortcut: "n"},
 		SemanticsLabel: "Resume the session goal",
 		ReviewFirst:    true,
-	})
+	}, focus)
 }
 
 func goalDetails(goal conversation.Goal, planMode bool) string {

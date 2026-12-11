@@ -221,10 +221,18 @@ func TestAgentPromptsDoNotTakeKeysWhileTheUserTypes(t *testing.T) {
 				t.Fatal("request was not retained while typing")
 			}
 			state := app.agents.prompts[0]
+			// The visible family's deck opens at once; a background family's
+			// floating prompt would take focus, so it waits for a pause.
+			docked := owner == "child-a"
+			app.paintShellFrame()
+			if docked && (!state.inline || state.projection.deck.Active().ID != state.panelID() ||
+				!strings.Contains(shellText(app), "Allow child-a edit?")) {
+				t.Fatalf("the deck did not open while the user typed: inline=%v\n%s", state.inline, shellText(app))
+			}
 			for i, r := range "nyan" {
 				app.Update(TickMsg(time.Now()))
 				app.paintShellFrame()
-				if app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || state.inline {
+				if app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.sessionDeckFocused() || !docked && state.inline {
 					t.Fatal("permission took focus in the middle of typing")
 				}
 				typeKey(r)
@@ -235,10 +243,21 @@ func TestAgentPromptsDoNotTakeKeysWhileTheUserTypes(t *testing.T) {
 			if got := app.composer.input.Value(); got != "anyan" {
 				t.Fatalf("typed characters did not reach the draft: %q", got)
 			}
-			if owner == "child-a" {
+			app.LastInteractionTime = time.Now().Add(-shellQuietPeriod)
+			app.Update(TickMsg(time.Now()))
+			app.paintShellFrame()
+			if docked {
+				if app.sessionDeckFocused() || app.focusTarget() != FocusInput {
+					t.Fatal("the open deck took focus later, after the user paused")
+				}
+				// Enter cannot send while the family waits; it moves focus to
+				// the deck so the keyboard can reach the choices.
 				app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 				if got := app.composer.input.Value(); got != "anyan" || len(app.composer.admissions) != 0 {
 					t.Fatal("Enter sent or steered while the same family still needed permission")
+				}
+				if !app.sessionDeckFocused() {
+					t.Fatal("Enter did not move focus to the pending deck")
 				}
 				app.toggleComposer()
 				app.paintShellFrame()
@@ -250,11 +269,12 @@ func TestAgentPromptsDoNotTakeKeysWhileTheUserTypes(t *testing.T) {
 				}
 				app.overlayHost.Close(ui.OverlayComposer)
 				app.setFocusInput()
-			}
-			app.LastInteractionTime = time.Now().Add(-shellQuietPeriod)
-			app.Update(TickMsg(time.Now()))
-			app.paintShellFrame()
-			if owner == "beta" && app.agents.prompt != state || owner == "child-a" && !state.inline {
+				app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+				app.paintShellFrame()
+				if !app.sessionDeckFocused() {
+					t.Fatal("Enter did not return focus to the pending deck")
+				}
+			} else if app.agents.prompt != state {
 				t.Fatal("the retained request did not appear after the user paused")
 			}
 			for _, msg := range []tea.KeyPressMsg{{Code: tea.KeyLeft, Mod: tea.ModShift}, {Code: 'a', Text: "a"}, {Code: 'y', Text: "y"}, {Code: 'n', Text: "n"}, {Code: tea.KeyEnter}} {
