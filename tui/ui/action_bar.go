@@ -31,6 +31,8 @@ type ActionBarButton struct {
 	Shortcut string
 	Variant  ButtonVariant
 	Enabled  bool
+	// KeepWithNext wraps this button with the next when both fit on one row.
+	KeepWithNext bool
 }
 
 // ActionBar presents buttons for form save/cancel/reset actions.
@@ -65,13 +67,14 @@ type ActionBar struct {
 }
 
 type actionBarBtn struct {
-	title    string // label without the shortcut caption
-	label    string
-	action   string
-	shortcut string
-	variant  ButtonVariant
-	enabled  bool
-	button   *Button
+	title        string // label without the shortcut caption
+	label        string
+	action       string
+	shortcut     string
+	variant      ButtonVariant
+	enabled      bool
+	keepWithNext bool
+	button       *Button
 }
 
 // NewActionBar creates an action bar with the given buttons.
@@ -100,13 +103,14 @@ func NewActionBar(id ComponentID, tokens *TokenSet, btns ...ActionBarButton) *Ac
 		btn.SetDisabled(!b.Enabled)
 		btn.SetVariant(b.Variant)
 		ab.buttons[i] = actionBarBtn{
-			title:    b.Label,
-			label:    label,
-			action:   b.Action,
-			shortcut: b.Shortcut,
-			variant:  b.Variant,
-			enabled:  b.Enabled,
-			button:   btn,
+			title:        b.Label,
+			label:        label,
+			action:       b.Action,
+			shortcut:     b.Shortcut,
+			variant:      b.Variant,
+			enabled:      b.Enabled,
+			keepWithNext: b.KeepWithNext,
+			button:       btn,
 		}
 	}
 	return ab
@@ -138,6 +142,7 @@ func (ab *ActionBar) SetButtons(btns ...ActionBarButton) {
 		}
 		button.title, button.label, button.action, button.shortcut = spec.Label, label, spec.Action, spec.Shortcut
 		button.variant, button.enabled = spec.Variant, spec.Enabled
+		button.keepWithNext = spec.KeepWithNext
 		button.button.SetActionID(spec.Action)
 		button.button.SetTokens(ab.tokens)
 		button.button.SetDisabled(!spec.Enabled)
@@ -271,8 +276,16 @@ func (ab *ActionBar) wrappedRows(width int) []actionBarRow {
 	}
 	var rows []actionBarRow
 	row := actionBarRow{}
-	for i := range ab.buttons {
-		w := min(width, rendering.VisibleWidth(ab.buttons[i].label)+4)
+	buttonWidth := func(i int) int { return min(width, rendering.VisibleWidth(ab.buttons[i].label)+4) }
+	for i := 0; i < len(ab.buttons); {
+		end, w := i+1, buttonWidth(i)
+		for end < len(ab.buttons) && ab.buttons[end-1].keepWithNext {
+			combined := w + ab.gap + buttonWidth(end)
+			if combined > width {
+				break
+			}
+			end, w = end+1, combined
+		}
 		gap := 0
 		if row.end > row.start {
 			gap = ab.gap
@@ -281,7 +294,8 @@ func (ab *ActionBar) wrappedRows(width int) []actionBarRow {
 				row, gap = actionBarRow{start: i}, 0
 			}
 		}
-		row.end, row.width = i+1, row.width+gap+w
+		row.end, row.width = end, row.width+gap+w
+		i = end
 	}
 	return append(rows, row)
 }

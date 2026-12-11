@@ -66,6 +66,14 @@ import (
 )
 
 func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var priorInput tea.Cmd
+	switch msg.(type) {
+	case tea.BlurMsg, tea.MouseClickMsg:
+		priorInput = m.flushTagInput()
+		m.editor.abbreviation.cancelRequest()
+	case tea.PasteMsg:
+		priorInput = tea.Batch(m.flushTagInput(), m.interruptEditorAutomation(true))
+	}
 	if m.composer.input.MentionActive() {
 		recipient := m.activeAgentTabID()
 		defer func() {
@@ -128,6 +136,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousEditor := m.logicalEditorFocus()
 	previousMode := m.editor.settings.AutoSave
 	model, command := m.updateWithPixelMotion(msg)
+	command = tea.Batch(priorInput, command)
 	command = tea.Batch(command, m.readEarlierChatOnScroll(msg))
 	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
 		command = tea.Batch(command, m.readGitLog(true))
@@ -338,6 +347,14 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		msg.Apply()
 		m.invalidatePreparedEditor(msg.Editor())
 		return m, nil
+	case tagKeyResult:
+		return m, m.finishTagKey(msg.work, msg.item)
+	case templateLookupResult:
+		return m, m.applyTemplateLookup(msg)
+	case templateInsertionResult:
+		return m, m.applyTemplateInsertion(msg)
+	case abbreviationResult:
+		return m, m.applyAbbreviation(msg)
 	case editor.SyntaxReadyMsg:
 		m.applyEditorSyntax(msg)
 		return m, nil
@@ -1716,7 +1733,15 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case settingsui.CodeToolsResultMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.LanguageServerControlMsg:
-		m.controlLanguageServers(msg)
+		cmds = append(cmds, m.controlLanguageServers(msg))
+	case languageServerControlResult:
+		// A closed Settings page drops its result; Problems has no page.
+		if msg.target == nil || m.settingsOwner(msg.target) != nil {
+			if msg.err != nil {
+				m.Feedback.NotifyErrorDetail(usertext.Join("Could not control the language servers", usertext.Reason(msg.err)), usertext.Detail(msg.err))
+			}
+			m.syncLanguageServerSettings()
+		}
 	case settingsui.LanguageToolActionsMsg:
 		cmds = append(cmds, m.openLanguageToolActions(msg))
 	case settingsui.OpenProjectToolsMsg:

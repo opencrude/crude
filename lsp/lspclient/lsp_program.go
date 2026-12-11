@@ -50,10 +50,14 @@ func LocateServerProgram(ctx context.Context, command, rootURI string, explicit 
 		return "", err
 	}
 	executable, prefix, err := resolveServerProgram(ctx, command, nil, environment, program)
-	if err == nil && len(prefix) != 0 {
-		return prefix[0], nil
+	return serverProgramIdentity(executable, prefix, nil), err
+}
+
+func serverProgramIdentity(executable string, arguments, configured []string) string {
+	if len(arguments) > len(configured) {
+		return arguments[0]
 	}
-	return executable, err
+	return executable
 }
 
 func resolveServerProgram(ctx context.Context, command string, args []string, environment lsp.ProcessEnvironment, program catalog.PackageManagerRecipe) (string, []string, error) {

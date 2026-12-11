@@ -98,3 +98,27 @@ func (p *unixPTY) Pid() int {
 	}
 	return 0
 }
+
+func (p *unixPTY) controlProcess(action string) error {
+	signal := syscall.SIGKILL
+	if action == "stop" {
+		signal = syscall.SIGSTOP
+	}
+	if action == "resume" {
+		signal = syscall.SIGCONT
+	}
+	return p.cmd.Process.Signal(signal)
+}
+
+func processExitState(_ terminalIO, _ int, err error) ProcessState {
+	if err == nil {
+		return ProcessExited
+	}
+	if exited, ok := err.(*exec.ExitError); ok {
+		if detail, ok := exited.Sys().(syscall.WaitStatus); ok && detail.Signaled() {
+			return ProcessKilled
+		}
+		return ProcessExited
+	}
+	return ProcessUnknown
+}

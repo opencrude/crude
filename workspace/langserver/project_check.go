@@ -431,12 +431,8 @@ func (m *Manager) prepareAnalysisServer(ctx context.Context, g *analysisGroup) e
 			m.checkLaunches = make(map[string]bool)
 		}
 		m.checkLaunches[g.key] = true
-		state := m.states[g.key]
+		state := m.ensureServerLocked(g.key, g.rootURI, g.spec)
 		m.signalLocked()
-		if state == nil {
-			state = newServerState(g.rootURI, g.spec)
-			m.states[g.key] = state
-		}
 		switch {
 		case state.stopped || state.status == insight.LSPFailed || state.teardownErr != nil:
 			m.mu.Unlock()

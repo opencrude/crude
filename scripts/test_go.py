@@ -9,17 +9,21 @@ import subprocess
 LARGE_PACKAGES = {
     "crude/app": "./app",
     "crude/core": "./core",
+    "crude/core/projectpath": "./core/projectpath",
     "crude/agent/session": "./agent/session",
     "crude/agent/turnloop": "./agent/turnloop",
     "crude/tui/viewmodel": "./tui/viewmodel",
     "crude/workspace": "./workspace",
     "crude/workspace/gitrepo": "./workspace/gitrepo",
 }
-STRESS_TESTS = {"TestUploadBlackholeRecoveryDurableOwners"}
+STRESS_TESTS = {
+    "TestBrowseHugeFlatDirectoryAndOffset",
+    "TestUploadBlackholeRecoveryDurableOwners",
+}
 
 
 def partition(names, count=4):
-    """Every top-level case runs once; large upload stress has its own budget."""
+    """Every top-level case runs once; each stress case has its own group."""
     names = sorted(set(names))
     ordinary = [name for name in names if name not in STRESS_TESTS]
     # Keep suite growth from exhausting a group's shared deadline before a

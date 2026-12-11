@@ -5,11 +5,13 @@ import argparse
 import hashlib
 import os
 import shutil
+import subprocess
 from pathlib import Path
 import re
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 import release
@@ -60,13 +62,10 @@ class ReleaseTests(unittest.TestCase):
             for font in ("fonts/CrudeRTL-Regular.ttf", "fonts/CrudeRTL-Bold.ttf",
                          "fonts/LICENSE-DejaVu", "fonts/LICENSE-Vazir-Code"):
                 self.assertIn(font, names)
-            notice = archive.extractfile("licenses/SYNTAX-QUERIES-NOTICE")
-            assert notice is not None
-            self.assertEqual(notice.read(),
-                             (release.ROOT / "insight/syntax/queries/NOTICE").read_bytes())
-            codex = archive.extractfile("licenses/CODEX-NOTICE")
-            assert codex is not None
-            self.assertEqual(codex.read(), (release.ROOT / "agent/codexio/NOTICE").read_bytes())
+            for name, source in release.EMBEDDED_NOTICES.items():
+                notice = archive.extractfile(f"licenses/{name}")
+                assert notice is not None
+                self.assertEqual(notice.read(), (release.ROOT / source).read_bytes())
         with zipfile.ZipFile(windows) as archive:
             names = archive.namelist()
             self.assertIn("crude.exe", names)
@@ -74,10 +73,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("licenses/dependency/LICENSE", names)
             self.assertIn("fonts/CrudeRTL-Regular.ttf", names)
             self.assertEqual(archive.read("fonts/LICENSE-Vazir-Code"), b"LICENSE-Vazir-Code")
-            self.assertEqual(archive.read("licenses/SYNTAX-QUERIES-NOTICE"),
-                             (release.ROOT / "insight/syntax/queries/NOTICE").read_bytes())
-            self.assertEqual(archive.read("licenses/CODEX-NOTICE"),
-                             (release.ROOT / "agent/codexio/NOTICE").read_bytes())
+            for name, source in release.EMBEDDED_NOTICES.items():
+                self.assertEqual(archive.read(f"licenses/{name}"), (release.ROOT / source).read_bytes())
         release.combine(self.args)
         lines = (self.output / "SHA256SUMS").read_text().splitlines()
         self.assertEqual(len(lines), 2)
@@ -128,12 +125,32 @@ class ReleaseTests(unittest.TestCase):
                 release.package(self.stage, self.output, "v0.1.0", target)
 
     def test_missing_embedded_notices_fail_closed(self):
-        for name in ("SYNTAX-QUERIES-NOTICE", "CODEX-NOTICE"):
+        expected = ("SYNTAX-QUERIES-NOTICE", "CODEX-NOTICE", "EMMET-LICENSES",
+                    "EDITOR-TEMPLATE-LICENSES", "EDITOR-PAIR-LICENSE", "EDITOR-TAG-LICENSE")
+        for name in expected:
             (self.stage / "licenses" / name).unlink()
             for target in release.TARGETS:
                 with self.subTest(name=name, target=target), self.assertRaisesRegex(ValueError, name):
                     release.package(self.stage, self.output, "v0.1.0", target)
             release.copy_embedded_notices(self.stage)
+
+    def test_editor_asset_check_stops_release_build(self):
+        args = argparse.Namespace(version="v0.1.0", output=self.output)
+        refused = subprocess.CalledProcessError(1, ["go", "test"])
+        with (
+            mock.patch.object(release.sys, "platform", "win32"),
+            mock.patch.object(release.platform, "machine", return_value="AMD64"),
+            mock.patch.object(release, "run", side_effect=["", ""]) as run,
+            mock.patch.object(release.subprocess, "run", side_effect=refused) as test_assets,
+            mock.patch.object(release, "package") as package,
+        ):
+            with self.assertRaises(subprocess.CalledProcessError) as result:
+                release.build(args)
+            self.assertIs(result.exception, refused)
+            run.assert_called_with("go", "run", "./tools/wiregen", "-check")
+            test_assets.assert_called_once_with(["go", "test", "./text/emmet", "./text/snippet"], cwd=release.ROOT, check=True)
+            package.assert_not_called()
+        self.assertEqual(list(self.output.iterdir()), [])
 
     def test_native_dependency_layout(self):
         prefix = release.ROOT / "third_party/libghostty-vt"

@@ -1,0 +1,27 @@
+{
+  "sources": [
+    {
+      "name": "emmet",
+      "version": "2.4.11",
+      "integrity": "sha512-23QPJB3moh/U9sT4rQzGgeyyGIrcM+GH5uVYg2C6wZIxAIJq7Ng3QLT79tl8FUwDXhyq9SusfknOrofAKqvgyQ=="
+    },
+    {
+      "name": "@emmetio/abbreviation",
+      "version": "2.3.3",
+      "integrity": "sha512-mgv58UrU3rh4YgbE/TzgLQwJ3pFsHHhCLqY20aJq+9comytTXUDNGG/SMtSeMJdkpxgXSXunBGLD8Boka3JyVA=="
+    },
+    {
+      "name": "@emmetio/css-abbreviation",
+      "version": "2.1.8",
+      "integrity": "sha512-s9yjhJ6saOO/uk1V74eifykk2CBYi01STTK3WlXWGOepyKa23ymJ053+DNQjpFcy1ingpaO7AxCcwLvHFY9tuw=="
+    },
+    {
+      "name": "@emmetio/scanner",
+      "version": "1.0.4",
+      "integrity": "sha512-IqRuJtQff7YHHBk4G8YZ45uB9BaAGcwQeVzgj/zj8/UdOhtQpEIupUhSk8dys6spFIWVZVeK20CzGEnqR5SbqA=="
+    }
+  ],
+  "esbuild": "0.28.2",
+  "sha256": "94432c9dac8653a2fc86c0ae7dd1f1a15992a18eaed642dcea4ba4dc6743a962",
+  "stylesheetSHA256": "a76c550146e8bf66cb7e23122dcc720a8c8c24b133335a603ce0add7e50e99ec"
+}

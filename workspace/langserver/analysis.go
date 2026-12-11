@@ -203,7 +203,7 @@ func (m *Manager) startAdmission(key string, state *lspClientState, epoch uint64
 		if err := m.analysisErrorLocked(); err != nil {
 			return err
 		}
-		if m.closed || m.paused || epoch != m.settingsGeneration || m.states[key] != state ||
+		if m.closed || epoch != m.settingsGeneration || m.states[key] != state ||
 			state.closing || state.stopped || state.lease == nil || !m.keyWantedLocked(key) {
 			return fmt.Errorf("language server could not start; workspace settings changed; start language servers again")
 		}

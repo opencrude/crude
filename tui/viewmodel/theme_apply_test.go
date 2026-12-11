@@ -19,6 +19,7 @@ import (
 
 func TestApplyThemePreset_UpdatesAllRegisteredConsumers(t *testing.T) {
 	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
 	app.renderCtx = wm.NewRenderContext(app.Theme)
 
 	proj := app.subPaneProjections.Get("pane-1", subpane.PaneAgent)

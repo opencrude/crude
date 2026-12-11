@@ -82,7 +82,7 @@ func (e *Editor) finishSnippet() {
 	state := e.snippet
 	landing := state.end
 	for _, slot := range state.occurrences {
-		if slot.live && slot.stop == 0 {
+		if slot.live && slot.transform == nil && slot.stop == 0 {
 			landing = slot.end
 			break
 		}
@@ -106,7 +106,7 @@ func (e *Editor) navigateSnippet(backward bool) bool {
 	}
 	ids := make([]int, 0, len(state.occurrences))
 	for _, slot := range state.occurrences {
-		if slot.live && slot.stop > 0 {
+		if slot.live && slot.transform == nil && slot.stop > 0 {
 			ids = append(ids, slot.stop)
 		}
 	}

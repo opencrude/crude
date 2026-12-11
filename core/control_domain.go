@@ -6,11 +6,13 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
 	"crude/internal/terminalvt"
 	"crude/types/control"
+	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/document"
 	"crude/workspace/terminalruntime"
@@ -60,8 +62,9 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 		"document.edit":          coreprotocol.DocumentEdit, "document.save": coreprotocol.DocumentSave,
 		"document.undo": coreprotocol.DocumentUndo, "document.redo": coreprotocol.DocumentRedo, "document.format": coreprotocol.DocumentFormat,
 		"terminal.list": coreprotocol.TerminalList, "terminal.create": coreprotocol.TerminalCreate,
-		"terminal.rows": coreprotocol.TerminalRows, "terminal.input": coreprotocol.TerminalInput,
-		"terminal.control": coreprotocol.TerminalControl, "terminal.close": coreprotocol.TerminalClose,
+		"terminal.rows": coreprotocol.TerminalRows, "terminal.output": coreprotocol.TerminalOutput, "terminal.wait": coreprotocol.TerminalWait, "terminal.input": coreprotocol.TerminalInput,
+		"terminal.status": coreprotocol.TerminalStatus, "terminal.process": coreprotocol.TerminalProcess,
+		"terminal.control": coreprotocol.TerminalControl, "terminal.release": coreprotocol.TerminalRelease, "terminal.close": coreprotocol.TerminalClose,
 		"files.list": coreprotocol.FilesBrowse, "files.read": coreprotocol.FilesRead,
 		"files.search": coreprotocol.FilesSearch, "files.create": coreprotocol.FilesCreate,
 		"files.rename": coreprotocol.FilesRename, "files.delete": coreprotocol.FilesDelete,
@@ -85,6 +88,30 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 		Revision *uint64 `json:"revision"`
 	}
 	_ = json.Unmarshal(in.Input, &identity)
+	if identity.ID == "" {
+		switch in.CommandID {
+		case "terminal.input":
+			var input coreprotocol.TerminalInputRequest
+			if json.Unmarshal(in.Input, &input) == nil {
+				identity.ID = input.Lease.TerminalID
+			}
+		case "terminal.process":
+			var input coreprotocol.TerminalProcessRequest
+			if json.Unmarshal(in.Input, &input) == nil {
+				identity.ID = input.Lease.TerminalID
+			}
+		case "terminal.release":
+			var lease terminalruntime.Lease
+			if json.Unmarshal(in.Input, &lease) == nil {
+				identity.ID = lease.TerminalID
+			}
+		case "terminal.wait":
+			var wait terminalruntime.OutputWait
+			if json.Unmarshal(in.Input, &wait) == nil && len(wait.IDs) == 1 {
+				identity.ID = wait.IDs[0]
+			}
+		}
+	}
 	if in.Target.ResourceID != "" && identity.ID != in.Target.ResourceID {
 		return controlFailure(in, control.Invalid, "resource target differs from input identity")
 	}
@@ -182,7 +209,15 @@ func wrapControlOperation(in control.Request, run func(context.Context) coreprot
 		// The semantic control output is the typed result as a JSON document.
 		value := receipt.Value
 		if rows, ok := resultValue[terminalruntime.Projection](receipt); ok && in.CommandID == "terminal.rows" {
-			value = controlTerminalText(rows)
+			var request coreprotocol.TerminalRowsRequest
+			if err := json.Unmarshal(in.Input, &request); err == nil {
+				page, err := projectTerminalText(rows, request.TextOffset, request.Styles)
+				if err != nil {
+					receipt.Error = &coreprotocol.Fault{Code: "invalid_request", Message: err.Error()}
+				} else {
+					value = page
+				}
+			}
 		}
 		var output json.RawMessage
 		if value != nil {
@@ -244,7 +279,11 @@ type terminalText struct {
 	Info                                 terminalruntime.Info
 	Start, Total, Cols, Rows             int
 	Lines                                []string
-	WrappedLines                         []int `json:",omitempty"`
+	WrappedLines                         []int                `json:",omitempty"`
+	StyleRuns                            [][]terminalStyleRun `json:",omitempty"`
+	More                                 bool                 `json:",omitempty"`
+	NextStart                            int                  `json:",omitempty"`
+	NextTextOffset                       int                  `json:",omitempty"`
 	Cursor                               terminalvt.Cursor
 	AltScreen, BracketedPaste            bool
 	HistoryEpoch, HistoryBase, ReadOrder uint64
@@ -252,15 +291,114 @@ type terminalText struct {
 	Error                                string `json:",omitempty"`
 }
 
-func controlTerminalText(p terminalruntime.Projection) terminalText {
+func projectTerminalText(p terminalruntime.Projection, offset int, styles bool) (terminalText, error) {
 	g := p.Grid
-	out := terminalText{Info: p.Info, Start: g.Start, Total: g.Total, Cols: g.Cols, Rows: g.GridRows, Lines: g.Lines(),
+	out := terminalText{Info: p.Info, Start: g.Start, Total: g.Total, Cols: g.Cols, Rows: g.GridRows, Lines: []string{},
 		Cursor: g.Cursor, AltScreen: g.Modes.AltScreen, BracketedPaste: g.Modes.BracketedPaste,
 		HistoryEpoch: g.HistoryEpoch, HistoryBase: g.HistoryBase, ReadOrder: g.ReadSequence, Generation: p.Generation, Error: p.Error}
-	for i, wrapped := range g.Wrapped {
-		if wrapped {
-			out.WrappedLines = append(out.WrappedLines, i)
+	lines := g.Lines()
+	if offset < 0 || offset > 0 && (len(lines) == 0 || offset >= len(lines[0]) || !utf8.RuneStart(lines[0][offset])) {
+		return terminalText{}, usertext.InputError("Use the text offset from the same terminal row page.")
+	}
+	// Budget exact JSON string bytes, leaving space for the receipt metadata.
+	// Pathological single rows page at rune boundaries rather than truncating.
+	remaining := control.MaxValueBytes * 3 / 4
+	for i, line := range lines {
+		from := 0
+		if i == 0 {
+			from = offset
+			line = line[from:]
+		}
+		end := len(line)
+		for {
+			part := line[:end]
+			encoded, _ := json.Marshal(part)
+			cost := len(encoded) + 2
+			var runs []terminalStyleRun
+			if styles {
+				runs = terminalStyles(g.Cells[i], from, from+end)
+				encoded, _ = json.Marshal(runs)
+				cost += len(encoded) + 2
+			}
+			if cost <= remaining {
+				out.Lines = append(out.Lines, part)
+				if styles {
+					out.StyleRuns = append(out.StyleRuns, runs)
+				}
+				if end == len(line) && i < len(g.Wrapped) && g.Wrapped[i] {
+					out.WrappedLines = append(out.WrappedLines, i)
+				}
+				remaining -= cost
+				if end < len(line) {
+					out.More = true
+					out.NextStart = g.Start + i
+					out.NextTextOffset = from + end
+				}
+				break
+			}
+			if len(out.Lines) > 0 {
+				out.More = true
+				out.NextStart = g.Start + i
+				break
+			}
+			// A single row can exceed the receipt even without style. Commit a
+			// prefix at a rune boundary and retain the exact following offset.
+			end = max(1, end/2)
+			for end < len(line) && !utf8.RuneStart(line[end]) {
+				end++
+			}
+		}
+		if out.More {
+			break
 		}
 	}
-	return out
+	return out, nil
+}
+
+// Runs are half-open UTF-8 byte offsets within one returned line, followed by
+// packed RGB foreground/background (-1 for default) and six style bits.
+type terminalStyleRun [5]int
+
+func terminalStyles(cells []terminalvt.Cell, from, until int) []terminalStyleRun {
+	rgb := func(color terminalvt.Color) int {
+		if !color.Explicit {
+			return -1
+		}
+		return int(color.R)<<16 | int(color.G)<<8 | int(color.B)
+	}
+	var runs []terminalStyleRun
+	at := 0
+	for _, cell := range cells {
+		width := len(cell.Text)
+		if width == 0 && cell.Width > 0 {
+			width = 1
+		}
+		start, end := max(at, from), min(at+width, until)
+		at += width
+		if start >= end {
+			if at >= until {
+				break
+			}
+			continue
+		}
+		fg, bg := rgb(cell.FG), rgb(cell.BG)
+		flags := 0
+		for i, on := range []bool{cell.Style.Bold, cell.Style.Faint, cell.Style.Italic, cell.Style.Underline, cell.Style.Strikethrough, cell.Style.Inverse} {
+			if on {
+				flags |= 1 << i
+			}
+		}
+		if fg == -1 && bg == -1 && flags == 0 {
+			continue
+		}
+		if len(runs) > 0 {
+			last := &runs[len(runs)-1]
+			if last[1] == start-from && last[2] == fg && last[3] == bg && last[4] == flags {
+				last[1] = end - from
+				continue
+			}
+		}
+		runs = append(runs, terminalStyleRun{start - from, end - from, fg, bg, flags})
+	}
+	return runs
 }

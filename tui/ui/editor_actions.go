@@ -84,6 +84,9 @@ var nativeEditorActions = []EditorAction{
 	editorAction("view.foldLevel7", "Fold level 7", false),
 	editorAction("view.foldLevel8", "Fold level 8", false),
 	editorAction("view.foldLevel9", "Fold level 9", false),
+	editorAction("edit.expandAbbreviation", "Expand abbreviation", true),
+	editorAction("edit.wrapAbbreviation", "Wrap with abbreviation", true),
+	editorAction("edit.insertSnippet", "Insert snippet", true),
 }
 
 // EditorActions returns detached metadata. Callers cannot rewrite live bindings.

@@ -2278,8 +2278,8 @@ func (z *GitMappings) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *LSP) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 27
-	o = append(o, 0xdc, 0x0, 0x1b)
+	// array header, size 28
+	o = append(o, 0xdc, 0x0, 0x1c)
 	o = msgp.AppendBool(o, z.Enabled)
 	o = msgp.AppendBool(o, z.AutoDetect)
 	o = msgp.AppendBool(o, z.StartOnOpen)
@@ -2323,6 +2323,15 @@ func (z *LSP) MarshalMsg(b []byte) (o []byte, err error) {
 			}
 		}
 	}
+	if z.ServerPriorities == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendMapHeader(o, uint32(len(z.ServerPriorities)))
+		for za0003, za0004 := range z.ServerPriorities {
+			o = msgp.AppendString(o, za0003)
+			o = msgp.AppendInt(o, za0004)
+		}
+	}
 	return
 }
 
@@ -2338,8 +2347,8 @@ func (z *LSP) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 27 {
-		err = msgp.ArrayError{Wanted: 27, Got: zb0001}
+	if zb0001 != 28 {
+		err = msgp.ArrayError{Wanted: 28, Got: zb0001}
 		return
 	}
 	z.Enabled, bts, err = msgp.ReadBoolBytes(bts)
@@ -2521,6 +2530,42 @@ func (z *LSP) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			z.Languages[za0001] = za0002
 		}
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.ServerPriorities = nil
+	} else {
+		var zb0003 uint32
+		zb0003, bts, err = msgp.ReadMapHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "ServerPriorities")
+			return
+		}
+		if uint64(zb0003)*2 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.ServerPriorities == nil {
+			z.ServerPriorities = make(map[string]int, zb0003)
+		} else if len(z.ServerPriorities) > 0 {
+			clear(z.ServerPriorities)
+		}
+		for zb0003 > 0 {
+			var za0004 int
+			zb0003--
+			var za0003 string
+			za0003, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "ServerPriorities")
+				return
+			}
+			za0004, bts, err = msgp.ReadIntBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "ServerPriorities", za0003)
+				return
+			}
+			z.ServerPriorities[za0003] = za0004
+		}
+	}
 	o = bts
 	return
 }
@@ -2538,6 +2583,13 @@ func (z *LSP) Msgsize() (s int) {
 		for za0001, za0002 := range z.Languages {
 			_ = za0002
 			s += msgp.StringPrefixSize + len(za0001) + za0002.Msgsize()
+		}
+	}
+	s += msgp.MapHeaderSize
+	if z.ServerPriorities != nil {
+		for za0003, za0004 := range z.ServerPriorities {
+			_ = za0004
+			s += msgp.StringPrefixSize + len(za0003) + msgp.IntSize
 		}
 	}
 	return

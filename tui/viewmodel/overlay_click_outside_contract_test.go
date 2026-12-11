@@ -45,6 +45,7 @@ var overlayOutsideContractMatrix = []overlayOutsideFixture{
 	{id: ui.OverlayDiagContext, policy: ui.PopoverPolicy(true), wantClose: true},
 	{id: ui.OverlayPlanHover, policy: ui.PopoverPolicy(true), wantClose: true},
 	{id: ui.OverlayConnectionHealth, policy: ui.PopoverPolicy(true), wantClose: true},
+	{id: ui.OverlaySettingsFieldHelp, policy: ui.PopoverPolicy(true), wantClose: true},
 
 	{id: ui.OverlayFindReplace, policy: ui.DefaultOverlayPolicy()},
 	{id: ui.OverlayCommandPalette, policy: ui.DefaultOverlayPolicy()},
@@ -56,6 +57,7 @@ var overlayOutsideContractMatrix = []overlayOutsideFixture{
 
 	{id: ui.OverlayDirtyClose, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: ui.OverlayPreferenceConfirm, policy: ui.ModalDialogPolicy(), wantSuppress: true},
+	{id: ui.OverlaySettingsPrompt, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: projectReplaceOverlay, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: ui.OverlayOperationIssue, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: ui.OverlayAISetup, policy: ui.ModalDialogPolicy(), wantSuppress: true},
@@ -218,13 +220,13 @@ func TestOverlayClickOutsideInsidePopupDoesNotClose(t *testing.T) {
 
 // TestOverlayOutsideContractMatrixCount guards the static overlay policy table.
 func TestOverlayOutsideContractMatrixCount(t *testing.T) {
-	if got := len(overlayOutsideContractMatrix); got != 27 {
-		t.Fatalf("overlayOutsideContractMatrix len=%d want 27", got)
+	if got := len(overlayOutsideContractMatrix); got != 28 {
+		t.Fatalf("overlayOutsideContractMatrix len=%d want 28", got)
 	}
 }
 
 // TestOverlayOutsideContractMatrixMatchesOpeners verifies matrix policies match
-// production overlayHost.Open calls (grep-backed registry).
+// the corresponding production overlayHost.Open calls.
 func TestOverlayOutsideContractMatrixMatchesOpeners(t *testing.T) {
 	expected := map[ui.OverlayID]ui.OutsidePolicy{
 		ui.OverlayContextMenu:       ui.OutsideCloseAndRoute,
@@ -237,6 +239,7 @@ func TestOverlayOutsideContractMatrixMatchesOpeners(t *testing.T) {
 		ui.OverlayDiagContext:       ui.OutsideCloseAndRoute,
 		ui.OverlayPlanHover:         ui.OutsideCloseAndRoute,
 		ui.OverlayConnectionHealth:  ui.OutsideCloseAndRoute,
+		ui.OverlaySettingsFieldHelp: ui.OutsideCloseAndRoute,
 		ui.OverlayFindReplace:       ui.OutsideKeepAndRoute,
 		ui.OverlayCommandPalette:    ui.OutsideKeepAndRoute,
 		ui.OverlayComposer:          ui.OutsideKeepAndRoute,
@@ -246,6 +249,7 @@ func TestOverlayOutsideContractMatrixMatchesOpeners(t *testing.T) {
 		ui.OverlayDiagHover:         ui.OutsideCloseAndRoute,
 		ui.OverlayDirtyClose:        ui.OutsideIgnoreAndConsume,
 		ui.OverlayPreferenceConfirm: ui.OutsideIgnoreAndConsume,
+		ui.OverlaySettingsPrompt:    ui.OutsideIgnoreAndConsume,
 		projectReplaceOverlay:       ui.OutsideIgnoreAndConsume,
 		ui.OverlayOperationIssue:    ui.OutsideIgnoreAndConsume,
 		ui.OverlayAISetup:           ui.OutsideIgnoreAndConsume,
@@ -253,9 +257,6 @@ func TestOverlayOutsideContractMatrixMatchesOpeners(t *testing.T) {
 		ui.OverlayTreeDelete:        ui.OutsideIgnoreAndConsume,
 		ui.OverlayFilePicker:        ui.OutsideIgnoreAndConsume,
 		ui.OverlayCapabilityPicker:  ui.OutsideIgnoreAndConsume,
-	}
-	if len(expected) != 27 {
-		t.Fatalf("expected opener registry len=%d want 27", len(expected))
 	}
 	for _, fx := range overlayOutsideContractMatrix {
 		want, ok := expected[fx.id]

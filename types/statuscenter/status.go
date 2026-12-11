@@ -313,7 +313,11 @@ type LSPServerHealth struct {
 	InstanceID string
 	Name       string
 	// Command is the exact launch command of this producer.
-	Command       string
+	Command           string
+	ConfiguredCommand string
+	Executable        string
+	// WorkspaceRoot owns this lifecycle; RootURI is the project it serves.
+	WorkspaceRoot string
 	RootURI       string
 	Status        string
 	Error         string

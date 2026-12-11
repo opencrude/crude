@@ -280,6 +280,10 @@ running agent. A skill mention uses the explicit skill policy, including
 a server without connecting or making tools available. Session switches,
 role limits and tool permission still apply. If the registration changed or
 is off, the draft stays. A saved or copied reference cannot grant new access.
+Crude reads the mention's context once, when it prepares the accepted message.
+If it cannot read the saved chip, it keeps the message and stops before the
+model call with **Check workspace storage**; Continue reads the mention after
+the repair.
 Accepted steering keeps prepared context with its exact private delivery,
 not the public Board event; Continue uses the existing accepted context.
 

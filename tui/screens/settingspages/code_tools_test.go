@@ -281,7 +281,7 @@ func TestCodeToolsSettingsUnusedCancellationAndStaleResults(t *testing.T) {
 	}
 	m.SelectCategory(catLanguageServers)
 	s.SetModel(m)
-	cmd := m.beginCodeTools("refresh", nil, false, 0)
+	cmd := m.beginCodeTools("refresh", nil, false)
 	s.CancelCodeTools()
 	before := stub.reads
 	m.Update(cmd())
@@ -546,7 +546,7 @@ func TestLanguageToolsDetailTabsMountedKeyboardJourney(t *testing.T) {
 				t.Fatal("detail tabs are not mounted")
 			}
 			plain := bufferPlain(paintAccountSurface(t, h.surface, size.W, size.H))
-			for _, label := range []string{"Overview", "Launch", "Files", "History"} {
+			for _, label := range []string{"Overview", "Launch", "Files"} {
 				if !strings.Contains(plain, label) {
 					t.Fatalf("%s tab is not visible at %v:\n%s", label, size, plain)
 				}
@@ -559,9 +559,8 @@ func TestLanguageToolsDetailTabsMountedKeyboardJourney(t *testing.T) {
 			if field := h.surface.lsp.form.Field("tool-files"); field == nil || !strings.Contains(field.FieldState().Value.String(), "manifest.json") {
 				t.Fatal("Files tab did not expose the exact managed files")
 			}
-			h.press(tea.KeyPressMsg{Code: tea.KeyRight})
-			if field := h.surface.lsp.form.Field("tool-history"); field == nil || !strings.Contains(field.FieldState().Value.String(), "user") {
-				t.Fatal("History tab did not expose the tool's history")
+			if strings.Contains(plain, "History") {
+				t.Fatal("store history must not be a tab")
 			}
 			rect, ok := h.host.ScreenRect(tabsID)
 			if !ok {
@@ -788,7 +787,7 @@ func TestLanguageToolsRefreshIsVisibleOnNarrowPage(t *testing.T) {
 	h.surface.SetModel(m)
 	h.host.MarkLayout()
 	h.host.Layout()
-	id := ui.ComponentID("settings/language-tools/more")
+	id := ui.ComponentID("settings/language-servers/actions")
 	bar, ok := h.host.Component(id).(*ui.ActionBar)
 	if !ok {
 		t.Fatal("refresh actions are not mounted")
@@ -810,36 +809,40 @@ func TestLanguageToolsRefreshIsVisibleOnNarrowPage(t *testing.T) {
 	}
 }
 
-// The server limit is a link that ends the last action row. Alone on the
-// status row it floated above the actions with nothing beside it, so the
-// more actions wrap below the primary ones before the link leaves the row.
-func TestLanguageToolsServerLimitEndsTheActionRow(t *testing.T) {
-	// Page widths 92, 87 and 47: one action row, wrapped more actions, and a
-	// page too narrow for the more actions and the link together.
-	for _, size := range []struct{ w, rows int }{{96, 1}, {91, 2}, {51, 0}} {
+func TestLanguageToolsWorkspaceActionsFitAtDesktopAndPhoneWidths(t *testing.T) {
+	for _, width := range []int{160, 80, 50} {
 		m := New(theme.DefaultDark(), setting.App{LSP: setting.DefaultLSP()}, nil)
 		m.SelectCategory(catLanguageServers)
-		h := newEditorHarness(t, m, size.w, 30)
-		lsp := h.surface.lsp
-		page := lsp.Bounds()
-		limit, bar, more := lsp.capacity.Bounds(), lsp.bar.Bounds(), lsp.more.Bounds()
-		if limit.Empty() || limit.X+limit.W != page.W {
-			t.Fatalf("width %d: server limit %+v must end at the right edge of %+v", size.w, limit, page)
+		h := newEditorHarness(t, m, width, 22)
+		catalog := h.surface.lsp
+		r, ok := catalog.bar.ButtonBounds("lsp.workspace.menu")
+		if !ok || r.Empty() {
+			t.Fatalf("width %d: workspace menu missing", width)
 		}
-		if size.rows == 0 {
-			if limit.Y != lsp.status.Y || lsp.status.Y != bar.Y-1 || lsp.status.W >= limit.X {
-				t.Fatalf("width %d: server limit %+v must end the status row %+v", size.w, limit, lsp.status)
+		menu := h.surface.LanguageToolActions(LanguageToolActionsMsg{Target: m}, func(result ui.EventResult) {
+			if operation, ok := result.Cmd().(LanguageServerControlMsg); !ok || !operation.Request.All {
+				t.Fatal("not a workspace action")
 			}
-			continue
+		})
+		for i, label := range []string{"Start all", "Stop all", "Restart all"} {
+			item := menu.Sections[0].Items[i]
+			if item.Label != label {
+				t.Fatalf("workspace action = %q, want %q", item.Label, label)
+			}
+			item.Action()
 		}
-		if limit.Y != page.H-1 || more.Y != limit.Y || more.X+more.W+2 > limit.X {
-			t.Fatalf("width %d: server limit %+v must end the more actions %+v on the last row", size.w, limit, more)
+		limit, ok := catalog.bar.ButtonBounds("lsp.capacity")
+		bar, _ := h.host.ScreenRect(catalog.bar.ID())
+		if !ok || limit.Empty() || bar.Empty() || catalog.status.Y >= catalog.bar.Bounds().Y ||
+			(width == 160 && (limit.Y != r.Y || limit.X <= r.X)) {
+			t.Fatalf("width %d: server limit not on workspace action bar: %+v", width, limit)
 		}
-		if rows := more.Y - bar.Y + 1; rows != size.rows {
-			t.Fatalf("width %d: %d action rows, want %d", size.w, rows, size.rows)
+		click := h.host.Handle(tea.MouseClickMsg{X: bar.X + limit.X + 1, Y: bar.Y + limit.Y, Button: tea.MouseLeft})
+		if click.Cmd == nil {
+			t.Fatalf("width %d: server limit did not take pointer input", width)
 		}
-		if lsp.status.W != page.W || lsp.status.Y != bar.Y-1 {
-			t.Fatalf("width %d: status row %+v, want the full row above the actions", size.w, lsp.status)
+		if msg, ok := click.Cmd().(NavigateMsg); !ok || msg.Target != m || msg.Page != "code-intelligence" || msg.Field != "max-servers" {
+			t.Fatalf("width %d: server limit opened the wrong setting", width)
 		}
 	}
 }
@@ -886,7 +889,7 @@ func TestLanguageToolsScopeIsOneToolbarStop(t *testing.T) {
 	plain := bufferPlain(paintAccountSurface(t, h.surface, 140, 40))
 	toolbar := ""
 	for line := range strings.SplitSeq(plain, "\n") {
-		if strings.Contains(line, "Search tools") {
+		if strings.Contains(line, "Search language tools") {
 			toolbar = line
 		}
 	}
@@ -977,22 +980,22 @@ func TestLanguageToolsShowServerStateAndControlExactInstances(t *testing.T) {
 	}
 	selectFixture()
 	s.lsp.openTool()
-	if got := buttons(); !strings.Contains(got, "Restart,Stop") {
+	if got := buttons(); !strings.Contains(got, "Stop,Restart") {
 		t.Fatalf("failed tool buttons = %q", got)
 	}
 	result := s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.server.restart"})
 	if result.Cmd == nil {
 		t.Fatal("Restart produced no request")
 	}
-	if msg, ok := result.Cmd().(LanguageServerControlMsg); !ok || msg.Action != "restart" || len(msg.IDs) != 1 || msg.IDs[0] != "fx-1" || msg.All {
+	if msg, ok := result.Cmd().(LanguageServerControlMsg); !ok || msg.Request.Action != "restart" || len(msg.Request.Targets) != 1 || msg.Request.Targets[0].ID != "fx-1" || msg.Request.All {
 		t.Fatalf("restart request = %#v", result.Cmd())
 	}
 	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "fixture-server", Status: "Stopped"})
 	if got := buttons(); !strings.HasPrefix(got, "Start") || strings.Contains(got, "Stop") {
 		t.Fatalf("stopped tool buttons = %q", got)
 	}
-	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "/opt/bin/fixture-server", Connected: true})
-	if msg, ok := s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.server.stop"}).Cmd().(LanguageServerControlMsg); !ok || msg.Action != "stop" || msg.IDs[0] != "fx-1" {
+	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "/opt/bin/fixture-server", ConfiguredCommand: "fixture-server", Connected: true})
+	if msg, ok := s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.server.stop"}).Cmd().(LanguageServerControlMsg); !ok || msg.Request.Action != "stop" || msg.Request.Targets[0].ID != "fx-1" {
 		t.Fatalf("stop request = %#v", msg)
 	}
 	// The server's folder reads as a path of this system, not as a URI. On

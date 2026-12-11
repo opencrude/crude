@@ -766,6 +766,9 @@ type LSP struct {
 	IdleTimeoutSeconds int                    `json:"idle_timeout_seconds,omitempty"`
 	MaxDocumentBytes   int                    `json:"max_document_bytes,omitempty"`
 	Languages          map[string]LSPLanguage `json:"languages,omitempty"`
+	// ServerPriorities belongs to the workspace. Keys name exact commands or
+	// installed executables; absent entries use DefaultServerPriority.
+	ServerPriorities map[string]int `json:"server_priorities,omitempty"`
 }
 
 // CompletionDelay returns the completion delay in milliseconds, 200 by default.

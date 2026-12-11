@@ -82,6 +82,25 @@ func TestActionBarAlignStartPacksFromLeft(t *testing.T) {
 	}
 }
 
+func TestActionBarKeepsRelatedButtonsTogetherWhenWrapping(t *testing.T) {
+	bar := NewActionBar("actions", NewTokenSet(theme.DefaultDark()),
+		ActionBarButton{Label: "Setup", Action: "setup", Enabled: true},
+		ActionBarButton{Label: "Servers", Action: "servers", Enabled: true, KeepWithNext: true},
+		ActionBarButton{Label: "Limit", Action: "limit", Enabled: true},
+	)
+	bar.SetWrap(true)
+	bar.SetAlignEnd(false)
+	for _, width := range []int{24, 13} {
+		bar.Layout(LayoutContext{}, Rect{W: width, H: bar.PreferredHeightAtWidth(width)})
+		servers, _ := bar.ButtonBounds("servers")
+		limit, _ := bar.ButtonBounds("limit")
+		if servers.Empty() || limit.Empty() || servers.X != 0 || servers.Y != 1 ||
+			(servers.Y == limit.Y) != (width == 24) {
+			t.Fatalf("width %d: servers %+v, limit %+v", width, servers, limit)
+		}
+	}
+}
+
 func TestActionBarReducesGapsBeforeTruncatingDecisions(t *testing.T) {
 	bar := NewActionBar("decisions", NewTokenSet(theme.DefaultDark()),
 		ActionBarButton{Label: "Accept left", Action: "left", Shortcut: "1", Enabled: true},

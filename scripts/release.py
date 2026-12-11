@@ -24,6 +24,10 @@ RTL_FONT_FILES = ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf",
 EMBEDDED_NOTICES = {
     "SYNTAX-QUERIES-NOTICE": "insight/syntax/queries/NOTICE",
     "CODEX-NOTICE": "agent/codexio/NOTICE",
+    "EMMET-LICENSES": "text/emmet/licenses.txt",
+    "EDITOR-TEMPLATE-LICENSES": "text/snippet/template_licenses.txt",
+    "EDITOR-PAIR-LICENSE": "insight/catalog/LICENSE-VSCode",
+    "EDITOR-TAG-LICENSE": "insight/syntax/LICENSE-TagRules",
 }
 
 
@@ -104,6 +108,9 @@ def build(args):
     # A clean commit can still contain stale generated protocol identities.
     # Check source bytes without changing the release checkout on either host.
     run("go", "run", "./tools/wiregen", "-check")
+    # Even an instant release must read and expand its checked-in editor data.
+    # This gate uses the binary's embedded assets; it does not need Node.
+    subprocess.run(["go", "test", "./text/emmet", "./text/snippet"], cwd=ROOT, check=True)
     goos, goarch, cgo = run("go", "env", "GOOS", "GOARCH", "CGO_ENABLED").splitlines()
     if (goos, goarch, cgo) != (target, "amd64", "1"):
         raise ValueError("source scripts/libghostty_env for this native platform; CGO_ENABLED must be 1")

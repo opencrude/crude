@@ -22,8 +22,9 @@ func TestWindowsServerPathsRetainCatalogDefaults(t *testing.T) {
 				settings.Languages[tc.language] = LSPLanguage{Enabled: true, Command: path}
 				got, ok := settings.ResolveServer("file" + tc.extension)
 				want.Command = path
+				want.ConfiguredCommand = path
 				if !ok || !reflect.DeepEqual(got, want) {
-					t.Fatalf("explicit native path lost catalog defaults: got=%+v want=%+v", got, want)
+					t.Fatalf("explicit native path or catalog defaults changed: got=%+v want=%+v", got, want)
 				}
 			})
 		}

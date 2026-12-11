@@ -580,9 +580,11 @@ func (e *Editor) handleKey(key tea.KeyPressMsg) tea.Cmd {
 					if r < 32 {
 						continue
 					}
-					if _, opener := autoClosePairs[r]; opener && e.HasSelection() && !e.SnippetActive() {
-						e.typeRune(r) // an opener wraps the selection
-						continue
+					if e.HasSelection() && !e.SnippetActive() {
+						if _, surround := e.surroundPair(r); surround {
+							e.typeRune(r) // an opener wraps the selection
+							continue
+						}
 					}
 					e.replacingSelection(func() { e.typeRune(r) })
 				}

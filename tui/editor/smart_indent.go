@@ -25,6 +25,7 @@ type enterRule struct {
 	action                  catalog.EnterAction
 }
 type editLanguage struct {
+	pairProfile                      *catalog.PairProfile
 	known                            bool
 	key                              languageKey
 	brackets                         [][2]string
@@ -40,6 +41,11 @@ func (e *Editor) editingLanguage() *editLanguage {
 	rules := editLanguage{key: key, brackets: [][2]string{{"(", ")"}, {"{", "}"}, {"[", "]"}}}
 	language, ok := e.catalogLanguage()
 	rules.known = ok
+	if ok {
+		if profile, found := language.PairProfile(); found {
+			rules.pairProfile = &profile
+		}
+	}
 	if ok && language.Editing != nil {
 		data := language.Editing
 		rules.brackets = data.Brackets

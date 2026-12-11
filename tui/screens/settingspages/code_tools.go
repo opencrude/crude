@@ -40,15 +40,13 @@ type CodeToolsResultMsg struct {
 type LanguageServerHealthMsg struct {
 	Target  *Model
 	Servers []statuscenter.LSPServerHealth
+	Root    string
 }
 
-// LanguageServerControlMsg asks the shell to restart, start or stop exact
-// language-server instances (IDs from LSPServerHealth), or every server
-// when All is set. The workspace LSP manager performs it.
+// LanguageServerControlMsg binds a runtime action to the originating page.
 type LanguageServerControlMsg struct {
-	Action string // "restart", "stop"
-	IDs    []string
-	All    bool
+	Target  *Model
+	Request insight.LSPServerControl
 }
 
 // OpenProjectToolsMsg asks the shell to open its native project setup review.
@@ -62,8 +60,7 @@ type OpenProjectToolsMsg struct {
 
 func (s *WorkspaceSettingsSurface) ProjectToolsRequestRelevant(msg OpenProjectToolsMsg) bool {
 	if s.model == nil || s.model != msg.Target || s.model.selected != catLanguageServers ||
-		s.model.codeTools.generation != msg.Generation || s.lsp.draft != nil ||
-		s.lsp.history || s.model.codeTools.preview != nil {
+		s.model.codeTools.generation != msg.Generation || s.lsp.draft != nil || s.model.codeTools.preview != nil {
 		return false
 	}
 	if msg.ToolID == "" {
@@ -96,7 +93,7 @@ func codeToolTime(t time.Time, empty string) string {
 
 func codeToolText(id, label, value string) *ui.FieldState {
 	f := ui.TextAreaFieldState(id, label, value, "Read and copy the complete details.")
-	f.ReadOnly, f.Rows = true, 8
+	f.ReadOnly, f.Rows = true, min(8, max(2, strings.Count(value, "\n")+1))
 	return f
 }
 
@@ -140,21 +137,6 @@ func buildCodeToolRemovalForm(preview *insight.CodeToolRemovalPreview) *ui.FormM
 	return formModel(fields...)
 }
 
-func codeToolHistoryKind(kind string) string {
-	switch kind {
-	case "install":
-		return "Installed"
-	case "install-failed":
-		return "Installation failed"
-	case "remove":
-		return "Removed"
-	case "use":
-		return "First used"
-	default:
-		return "Tool event"
-	}
-}
-
 func (s *WorkspaceSettingsSurface) SetCodeTools(service shellport.CodeTools) tea.Cmd {
 	if s.model == nil {
 		return nil
@@ -162,7 +144,7 @@ func (s *WorkspaceSettingsSurface) SetCodeTools(service shellport.CodeTools) tea
 	m := s.model
 	m.cancelCodeTools()
 	m.codeTools.service = service
-	cmd := m.beginCodeTools("refresh", nil, false, 0)
+	cmd := m.beginCodeTools("refresh", nil, false)
 	s.refreshForm()
 	return cmd
 }
@@ -183,7 +165,7 @@ func (m *Model) cancelCodeTools() {
 	r.busy, r.preview, r.prompt = false, nil, nil
 }
 
-func (m *Model) beginCodeTools(operation string, ids []string, unused bool, offset int) tea.Cmd {
+func (m *Model) beginCodeTools(operation string, ids []string, unused bool) tea.Cmd {
 	r := &m.codeTools
 	if r.busy || r.service == nil {
 		return nil
@@ -219,7 +201,7 @@ func (m *Model) beginCodeTools(operation string, ids []string, unused bool, offs
 		// Removal can return an error after the store committed its history and
 		// moved the tools. Observe the current inventory without replaying it.
 		if operation != "preview" && (out.Err == nil || operation == "remove") {
-			out.Inventory, out.RefreshError = service.ReadCodeToolInventory(ctx, offset, 50)
+			out.Inventory, out.RefreshError = service.ReadCodeToolInventory(ctx, 0, 50)
 			if operation == "refresh" {
 				out.Err = out.RefreshError
 			}
@@ -279,24 +261,20 @@ func (s *WorkspaceSettingsSurface) handleCodeToolsAction(action ui.Action) ui.Ev
 	r := &m.codeTools
 	switch action.ID {
 	case "settings.code-tools.refresh":
-		result.Cmd = m.beginCodeTools("refresh", nil, false, 0)
-	case "settings.code-tools.older":
-		result.Cmd = m.beginCodeTools("refresh", nil, false, r.inventory.HistoryOffset+50)
-	case "settings.code-tools.newer":
-		result.Cmd = m.beginCodeTools("refresh", nil, false, max(0, r.inventory.HistoryOffset-50))
+		result.Cmd = m.beginCodeTools("refresh", nil, false)
 	case "settings.code-tools.remove-unused":
-		result.Cmd = m.beginCodeTools("preview", nil, true, 0)
+		result.Cmd = m.beginCodeTools("preview", nil, true)
 	case "settings.code-tools.remove":
 		if r.preview != nil {
 			p := PromptMsg{Target: m, Kind: PromptRemoveCodeTools, CodeToolPreview: r.preview, codeToolGeneration: r.generation}
 			r.prompt = &p
 			result.Cmd = func() tea.Msg { return p }
 		} else if r.detail != "" {
-			result.Cmd = m.beginCodeTools("preview", []string{r.detail}, false, 0)
+			result.Cmd = m.beginCodeTools("preview", []string{r.detail}, false)
 		}
 	case "settings.code-tools.confirm-remove":
 		if r.prompt != nil && s.codeToolsPromptRelevant(*r.prompt) {
-			result.Cmd = m.beginCodeTools("remove", nil, false, 0)
+			result.Cmd = m.beginCodeTools("remove", nil, false)
 		}
 	}
 	s.lsp.syncModel()

@@ -16,6 +16,8 @@ const (
 	TextPromptGoToLine
 	// TextPromptComment edits a review comment on the focused editor's text.
 	TextPromptComment
+	// TextPromptAbbreviation asks how to wrap the current editor selection.
+	TextPromptAbbreviation
 )
 
 // TextPromptState holds the data for a single text-input popup. The

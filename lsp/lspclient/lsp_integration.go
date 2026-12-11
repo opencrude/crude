@@ -30,6 +30,7 @@ type LSPIntegration struct {
 	mu                 sync.Mutex
 	client             *lsp.Client
 	serverCmd          string
+	executable         string
 	serverArgs         []string
 	serverEnv          map[string]string
 	settings           map[string]any
@@ -288,6 +289,9 @@ func (l *LSPIntegration) Start(ctx context.Context) error {
 		var args []string
 		command, args, err = resolveServerProgram(initCtx, l.serverCmd, l.serverArgs, l.environment, l.program)
 		if err == nil {
+			l.mu.Lock()
+			l.executable = serverProgramIdentity(command, args, l.serverArgs)
+			l.mu.Unlock()
 			var experimental string
 			if l.saveReadiness != nil {
 				experimental = l.saveReadiness.Capability
@@ -746,6 +750,14 @@ func (l *LSPIntegration) RequestRename(ctx context.Context, filePath string, lin
 // ServerCmd returns the command used to launch the LSP server, e.g. "gopls".
 func (l *LSPIntegration) ServerCmd() string {
 	return l.serverCmd
+}
+
+// Executable returns the exact program resolved for the latest launch. For an
+// interpreted server this is the server script, not the shared interpreter.
+func (l *LSPIntegration) Executable() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.executable
 }
 
 // convertDocSymbol flattens a DocumentSymbolResult (which can be either

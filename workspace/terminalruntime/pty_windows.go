@@ -24,6 +24,7 @@ type windowsTerminal struct {
 	wait          chan waitResult
 	waitDone      chan struct{}
 	closed        atomic.Bool
+	killed        atomic.Bool
 	closeOnce     sync.Once
 	resizeMu      sync.Mutex
 	consoleClosed bool // protected by resizeMu
@@ -216,4 +217,49 @@ func quoteWindowsArg(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+const terminalKilledExitCode = 0xc000013a
+
+var (
+	terminalNTDLL        = windows.NewLazySystemDLL("ntdll.dll")
+	suspendTerminalChild = terminalNTDLL.NewProc("NtSuspendProcess")
+	resumeTerminalChild  = terminalNTDLL.NewProc("NtResumeProcess")
+)
+
+// A process handle from CreateProcess binds these operations to the PTY child,
+// including after its PID is reused. Cleanup uses the same retained handle.
+func (c *windowsTerminal) controlProcess(action string) error {
+	if c.closed.Load() {
+		return fmt.Errorf("the terminal process is closed")
+	}
+	if action == "kill" {
+		if err := windows.TerminateProcess(c.procHandle, terminalKilledExitCode); err != nil {
+			return err
+		}
+		c.killed.Store(true)
+		return nil
+	}
+	proc := suspendTerminalChild
+	if action == "resume" {
+		proc = resumeTerminalChild
+	}
+	if err := proc.Find(); err != nil {
+		return err
+	}
+	status, _, _ := proc.Call(uintptr(c.procHandle))
+	if status != 0 {
+		return fmt.Errorf("process control failed: %w", windows.NTStatus(status))
+	}
+	return nil
+}
+
+func processExitState(io terminalIO, code int, err error) ProcessState {
+	if err != nil {
+		return ProcessUnknown
+	}
+	if child, ok := io.(*windowsTerminal); ok && child.killed.Load() && uint32(code) == terminalKilledExitCode {
+		return ProcessKilled
+	}
+	return ProcessExited
 }

@@ -321,3 +321,17 @@ func TestSnippetRejectsMisboundPlansAndJoinedGraphemeEndpointsAtomically(t *test
 		require.False(t, e.SnippetActive())
 	}
 }
+
+func TestLocalSnippetTransformedMirrorUpdatesInOneEdit(t *testing.T) {
+	e := opsEditor(t, "source.ps1", "")
+	text, plan, err := snippet.ExpandTemplate("snippets/PowerShell.json:foreach-item", map[string]string{"TM_SELECTED_TEXT": "collection"})
+	require.NoError(t, err)
+	require.NoError(t, e.ApplyCompletion(insight.CompletionItem{InsertText: text, Snippet: plan}))
+	require.Contains(t, e.Value(), "collectionItem")
+	require.Equal(t, "collection", e.SelectedText())
+	snippetKey(e, 'x', "x", 0)
+	require.Contains(t, e.Value(), "xItem")
+	require.NotContains(t, e.Value(), "collectionItem")
+	e.Undo()
+	require.Equal(t, text, e.Value(), "the derived replacement is part of the same Undo step")
+}

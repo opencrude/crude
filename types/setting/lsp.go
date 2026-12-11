@@ -3,9 +3,25 @@ package setting
 import (
 	"crude/insight/catalog"
 	"crude/types/jsondoc"
+	"maps"
 	"path/filepath"
 	"strings"
 )
+
+// DefaultServerPriority follows all explicit priorities. Zero starts first.
+const DefaultServerPriority = 1000
+
+// ServerPriority returns the workspace rank for a resolved executable or, if
+// it has no explicit rank, its configured command.
+func (s LSP) ServerPriority(command, executable string) int {
+	if rank, ok := s.ServerPriorities[executable]; ok {
+		return rank
+	}
+	if rank, ok := s.ServerPriorities[command]; ok {
+		return rank
+	}
+	return DefaultServerPriority
+}
 
 // LSPServerSpec is the resolved launch contract shared by workspace and transport.
 type LSPServerSpec struct {
@@ -16,8 +32,12 @@ type LSPServerSpec struct {
 	// server reports files that are not open.
 	DiagnosticScope string
 	Command         string
-	Args            []string
-	RootMarkers     []string
+	// ConfiguredCommand identifies the settings entry before tool resolution.
+	// Executable identifies the installed program before launch, if observed.
+	ConfiguredCommand string
+	Executable        string
+	Args              []string
+	RootMarkers       []string
 	// WorkspaceRootMarkers win over nearer RootMarkers (for example a
 	// workspace file above a module file).
 	WorkspaceRootMarkers  []string
@@ -117,7 +137,7 @@ func (s LSP) resolveServer(c *catalog.Catalog, path string, custom func(string) 
 		markers = cfg.RootMarkers
 	}
 	spec := LSPServerSpec{LanguageID: wireID, ServerID: server.ID, DiagnosticScope: server.DiagnosticScope,
-		Command: server.Command, Args: append([]string(nil), server.Args...),
+		Command: server.Command, ConfiguredCommand: server.Command, Args: append([]string(nil), server.Args...),
 		RootMarkers: append([]string(nil), markers...), WorkspaceRootMarkers: append([]string(nil), language.WorkspaceRoots...),
 		Environment: server.Environment, Settings: server.Settings, InitializationOptions: server.InitializationOptions}
 	if len(spec.Environment) == 0 {
@@ -144,5 +164,6 @@ func CloneLSP(s LSP) LSP {
 		s.CompletionDelayMS = &delay
 	}
 	s.Languages = cloneLanguages(s.Languages)
+	s.ServerPriorities = maps.Clone(s.ServerPriorities)
 	return s
 }

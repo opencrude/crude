@@ -85,18 +85,27 @@ func (m *Manager) setProjectProducersLocked(producers []insight.LSPProjectProduc
 	for key := range next {
 		m.projectOrder = append(m.projectOrder, key)
 	}
-	sort.Slice(m.projectOrder, func(i, j int) bool {
-		a, b := m.projectOrder[i], m.projectOrder[j]
-		if x, y := m.projectFilesLocked(a), m.projectFilesLocked(b); x != y {
-			return x > y
-		}
-		return a < b
-	})
+	m.sortProjectOrderLocked()
 	m.requestProjectCheckLocked()
 	m.recomputeActiveStatusLocked()
 	if len(next) > 0 || len(m.states) > 0 {
 		m.signalLocked()
 	}
+}
+
+func (m *Manager) sortProjectOrderLocked() {
+	sort.Slice(m.projectOrder, func(i, j int) bool {
+		a, b := m.projectOrder[i], m.projectOrder[j]
+		sa, sb := m.projects[a].Spec, m.projects[b].Spec
+		if x, y := m.settings.ServerPriority(configuredCommand(sa), sa.Executable), m.settings.ServerPriority(configuredCommand(sb), sb.Executable); x != y {
+			return x < y
+		}
+		if x, y := m.projectFilesLocked(a), m.projectFilesLocked(b); x != y {
+			return x > y
+		}
+		return a < b
+	})
+
 }
 
 // ProjectProducers returns the current project-scoped servers.

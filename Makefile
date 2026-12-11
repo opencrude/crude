@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := libghostty
 
-.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-runtime-owners test-request-prefix test-race-tui test-syntax test-lsp design-audit layout-check workflow-check lint lint-new conventions hooks bench-gate docs-check site-serve
+.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-runtime-owners test-request-prefix test-race-tui test-syntax test-lsp design-audit layout-check workflow-check editor-assets-check lint lint-new conventions hooks bench-gate docs-check site-serve
 
 # Regenerate explicitly after production-source edits. Checks never mutate files.
 protocol-generate: ensure-libghostty
@@ -24,7 +24,10 @@ ensure-libghostty:
 	@./scripts/bootstrap_libghostty.sh
 endif
 
-build: ensure-libghostty protocol-check
+editor-assets-check:
+	go test ./text/emmet ./text/snippet
+
+build: ensure-libghostty protocol-check editor-assets-check
 	. scripts/libghostty_env.sh && go build ./... && go build -o crude .
 
 # Full repository coverage, with exhaustive groups for the largest packages.
@@ -45,7 +48,8 @@ test-ui-state: ensure-libghostty
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^TestTranscript(History|ReadsExactEarlierWork)' ./core ./agent/sessiondb
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ComposerMention|ConnectedCapabilityMentions|ComposerDraftRoundTripWithDB|MentionRechecks|SteeringContextIsPrivate|RetiredCapabilityViews|CapabilityAttention|Palette(ListsGlobalCommandsOnly|IconsUseOneCompleteSetPerFontMode|HidesCommandsThatCannotAct))' ./tui/viewmodel ./tui/input ./tui/viewstate ./agent/capability ./agent/collaboration ./workspace
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ActivityRailBorderStaysFixedBesideFiles|PaneDividerJourneys|MainPaneJourneyNestedDividersAndCompactKeyboard|SidebarSplitDividerDrag.*|ComparisonTabPlusHoverUsesTheSharedHitTarget|ApplyThemePreset_PreservesExplicitNerdFontPreference|SettingsScopeRetainsTheOtherDraft|SettingsPlacementKeepsTheSavingOwner|SettingsDeckCloseAndPlacementRestore|SettingsShortcutAndSidebarDoNotLeaveModal|SettingsSearchActivatesOneWorkingTab|RemoteShellShowsWarningsAndHintsForAnUnopenedFile)$$' ./tui/viewmodel
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(CodeToolsMountedSettingsJourneyAndSafeConfirmation|ConnectedCommandOutputAndChatReveal|ConnectedCommandViewFollowsDeclaredFileWhileRunning|ErrandHeaderChangesMenuWithVisibleSource|ConnectedSuggestionCaretMoveCancelsTheRunningRequest)$$' ./tui/viewmodel
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(CodeToolsMountedSettingsJourneyAndSafeConfirmation|LanguageToolRowsSelectContextAndOpen|ConnectedCommandOutputAndChatReveal|ConnectedCommandViewFollowsDeclaredFileWhileRunning|ErrandHeaderChangesMenuWithVisibleSource|ConnectedSuggestionCaretMoveCancelsTheRunningRequest)$$' ./tui/viewmodel
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(EditorAbbreviation|EditorLocal|EditorWrapAbbreviation|ConnectedMountedTerminalHandoff)' ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(SessionMemorySwitchKeepsPrefixAndStopsReadsAndWrites|SessionMemoryOffSurvivesResume|SessionMemoryNoticesFollowAcceptedContext|ResponsesDeltaSessionToolsTurnsAndPassiveResume|PrepareReferencesFailsClosed|ControlSessionMemoryFieldSetAndReset|ConnectedSessionMemorySettingsJourney|HistoricalJobAlertsStayInEvidenceNotNotices|DenseNoticeFooterReads|ThinkingStripClickOpensAndClosesHiddenLiveTrace)$$' ./agent/session ./core ./workspace ./core/shellport/remote ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^FuzzAppFrameState$$' ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^(TestProgressReply|TestConnectedReplyIsVisibleBeforeWaitFinishes|TestConnectedPromptAppearsWhenContinuingParkedRun|TestConnectedTranscriptKeepsLiveOrderAfterColdReopen|TestRestoredTranscriptKeepsAddressedDeliveryOrder|TestRestoredLegacyReplyUsesExactAcceptanceEvidence|TestDisplayEvidenceSurvivesOlderBuildUpgrades|TestDisplayTimingRetainsFirstAppearanceAcrossRecovery)' ./agent/turnloop ./agent/session ./agent/sessiondb ./workspace ./tui/viewmodel
@@ -61,6 +65,7 @@ test-core-startup: ensure-libghostty
 # Private service suites and their native backends.
 test-runtime-owners: ensure-libghostty
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./app/internal/... ./core/internal/... ./core/remoteaccess ./tui/viewstate ./tui/placenav ./agent/planevidence ./workspace/commandrun ./workspace/docsave ./workspace/historyruntime ./workspace/projectstore ./workspace/projectcontext ./workspace/workstatus ./workspace/promptrefs ./internal/terminalvt ./workspace/terminalruntime ./workspace/transcript
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ControlTerminalRowsPagesOversizedUnicodeWithoutLosingBytes|ControlTerminalTakesControlTypesTextAndReadsLines|ControlTerminalRecoversAlternateScreenOutputByTime|TerminalOperationsDoNotWaitBehindDocumentLane|WorkspacePriorityDoesNotJumpAnotherWorkspaceOrEvictWork)$$' ./core ./insight/governor
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=8m ./workspace/gitrepo ./workspace/langserver
 
 # Cache continuity is a wire and storage contract, not a live vendor hit rate.

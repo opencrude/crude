@@ -1188,14 +1188,11 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 			m.Feedback.NotifyError("Language server is no longer available")
 		}
 		return nil
-	case action == "lsp:stop":
-		if !m.ws.LSPMgr().StopServer(msg.Item.Owner.ID) {
-			m.Feedback.NotifyError("Language server is no longer available")
-		}
-		return nil
 	case action == "lsp:start-all":
 		m.startLSPForWorkspace()
 		return nil
+	case strings.HasPrefix(action, "lsp:start-server:"):
+		return m.startLanguageServer(strings.TrimPrefix(action, "lsp:start-server:"))
 	case action == "lsp:restart-failed":
 		// Restart only what failed; running servers keep their work.
 		restarted := 0
@@ -1210,9 +1207,6 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		return nil
 	case action == "lsp:setup":
 		return m.requestProjectTools(insight.ProjectToolSetupRequest{Explicit: true}, nil)
-	case action == "lsp:stop-all":
-		m.StopLSP()
-		return nil
 	case action == "lsp:restart-all":
 		m.refreshLSP()
 		return nil

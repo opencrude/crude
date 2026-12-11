@@ -345,6 +345,12 @@ The overlay paints only: selection and copy read confirmed rows. Layout requests
 a resize when the desired size changes, not once per frame while a resize is in flight.
 
 `terminal.rows` remains an explicit bounded on-demand scrollback/selection read.
+`terminal.output` and `terminal.wait` read and observe the same PTY resource,
+not a second VT parser. The resource retains up to 512 KiB and 1024 raw chunks,
+with per-terminal sequence numbers and timestamps. The stream can include bytes
+no longer visible in the grid. A sequence gap is explicit. Subscriptions are
+bounded, cancelled with their request and run outside the terminal effect lane,
+so a wait cannot block ordered input. Exit is published after the final output.
 Viewport intent changes the grid subscription's history anchor; no hidden full
 scrollback stream or second parser is introduced. Existing complete-viewport,
 history-epoch and selection safeguards below apply to both paths.
@@ -552,6 +558,9 @@ their own jobs. `Workspace.Close` and project switches call
 the terminal service/manager close path (`TestTerminalManagerCloseAllReapsChildren`).
 Connected shells detach on project switch or exit; retained PTYs remain owned by
 the core. Explicit close or core/workspace shutdown owns process termination.
+A child exit leaves its terminal and final output readable until explicit
+close. An exited view does not accept input. Peer closes remove the view
+without sending another close request.
 Explicit close is command-owned and does not publish a `TerminalClosedMsg`:
 workspace switches and close actions run on Bubble Tea's update goroutine, so
 synchronously echoing through `eventbus.Bus.Send` would deadlock on `Program.Send`.

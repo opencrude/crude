@@ -445,6 +445,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"search.file.open",
 		"search.project.open",
 		"search.project.replace",
+		"settings.languageServers",
 		"settings.mcp",
 		"settings.open",
 		"settings.skills",

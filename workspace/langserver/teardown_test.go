@@ -47,7 +47,10 @@ func TestLSPUnverifiedTeardownNeverReleasesProcessAdmission(t *testing.T) {
 			if connected, state, detail := m.Status(); connected || state != insight.LSPFailed || !strings.Contains(detail, "process slot is retained") {
 				t.Fatalf("Stop hid an unverified lifetime: %v %v %q", connected, state, detail)
 			}
-			m.RestartServer(health.ID)
+			if m.RestartServer(health.ID) {
+				t.Fatal("an unverified lifetime cannot be restarted")
+			}
+			m.StartForWorkspace(root)
 			closeEditor(t, m, first)
 			editorSource(t, m, filepath.Join(root, "next.py"), "print('next')")
 			awaitLSP(t, func() bool {

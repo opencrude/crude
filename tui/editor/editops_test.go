@@ -674,3 +674,13 @@ func TestUndoGroup_GroupUndoneAndRedoneAtomically(t *testing.T) {
 	e.Undo()
 	assert.Equal(t, "x", e.Value())
 }
+
+func TestEditorPairUsesImportedSelectionRule(t *testing.T) {
+	e := opsEditor(t, "sample.js", "name")
+	selectRange(e, 0, 0, 0, 4)
+	typeChar(e, '$')
+	assert.Equal(t, "$name", e.Value())
+	assert.Equal(t, "name", e.SelectedText())
+	e.Undo()
+	assert.Equal(t, "name", e.Value())
+}

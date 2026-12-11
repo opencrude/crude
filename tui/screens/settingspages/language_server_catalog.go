@@ -1,10 +1,10 @@
 package settingspages
 
 import (
-	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,7 +16,6 @@ import (
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/setting"
-	"crude/types/statuscenter"
 )
 
 const (
@@ -43,8 +42,6 @@ type lspCatalog struct {
 	form          *ui.Form
 	formScroll    *ui.ScrollbarControl
 	bar           *ui.ActionBar
-	more          *ui.ActionBar
-	capacity      *ui.ActionLink
 	draft         *ui.FormModel
 	editing       string
 	notice        string
@@ -52,11 +49,9 @@ type lspCatalog struct {
 	rows          map[string]languageToolRow
 	detail        *languageToolRow
 	detailPage    string
-	history       bool
 	filterTouched bool
 	compact       bool
-	// status is the row for notices above the actions, without the server
-	// limit when that link shares the row.
+	// status is the full-width row for notices above the actions.
 	status ui.Rect
 	adding bool
 }
@@ -162,7 +157,7 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	t := owner.tokens
 	c := &lspCatalog{Base: ui.NewBase(owner.controlID(lspCatalogID)), owner: owner}
 	c.filter = &lspCatalogFilter{FilterField: ui.NewFilterField(owner.controlID("settings/language-servers/search"), t), owner: c}
-	c.filter.SetPlaceholder("Search tools, languages and commands")
+	c.filter.SetPlaceholder("Search language tools")
 	c.filter.SetPrompt(ui.SearchGlyphEnd(t))
 	c.filter.SetPromptPlacement(ui.PromptEnd)
 	c.project = &lspToolFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/language-tools/project"), "This project", "lsp.filter-project", t), owner: c}
@@ -179,7 +174,6 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	c.table.SetContextAction("lsp.actions")
 	c.table.SetShowHeader(true)
 	c.table.SetColumnGap(2)
-	c.table.SetColumns(c.columns(false, 13))
 	c.listScroll = ui.NewScrollbarControl(owner.controlID("settings/language-servers/scroll"), c.table.Scroll(), t)
 	c.listScroll.SetSurfaceBackground(pageSurface)
 	c.listScroll.SetPointerTargetSize(1)
@@ -191,25 +185,19 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	c.formScroll.SetPointerTargetSize(1)
 	c.bar = ui.NewActionBar(owner.controlID("settings/language-servers/actions"), t)
 	c.bar.SetAlignEnd(false)
+	c.bar.SetWrap(true)
 	c.bar.SetExitActions("lsp.bar.forward", "lsp.bar.backward")
 	c.bar.SetCancelAction("lsp.cancel")
-	c.more = ui.NewActionBar(owner.controlID("settings/language-tools/more"), t)
-	c.more.SetAlignEnd(false)
-	c.more.SetExitActions("lsp.more.forward", "lsp.more.backward")
-	c.more.SetCancelAction("lsp.cancel")
-	onPage(c.project, c.installed, c.all, c.table, c.tabs, c.bar, c.more)
-	c.capacity = ui.NewActionLink(owner.controlID("settings/language-tools/capacity"), "Server limit", "lsp.capacity")
-	c.capacity.SetTokens(t)
-	c.capacity.SetInline(true)
+	onPage(c.project, c.installed, c.all, c.table, c.tabs, c.bar)
 	return c
 }
 
 func (c *lspCatalog) model() *Model { return c.owner.model }
 
 // inDetail reports a page below the collection: an editor, a tool, the
-// history or a removal review.
+// or a removal review.
 func (c *lspCatalog) inDetail() bool {
-	return c.draft != nil || c.detail != nil || c.history || c.model().codeTools.preview != nil
+	return c.draft != nil || c.detail != nil || c.model().codeTools.preview != nil
 }
 
 // loading reports that the collection is reading the installed tools.
@@ -221,7 +209,7 @@ func (c *lspCatalog) loading() bool {
 // belonged to the old one.
 func (c *lspCatalog) syncModel() {
 	if !c.owner.lspServersOpen() {
-		c.detail, c.history = nil, false
+		c.detail = nil
 		c.detailFields = nil
 	}
 	if c.draft != nil {
@@ -250,9 +238,22 @@ func (c *lspCatalog) syncModel() {
 		!c.model().codeTools.busy && c.model().codeTools.preview == nil {
 		c.detail = nil
 	}
-	if c.draft == nil && (c.detail != nil || c.history || c.model().codeTools.preview != nil) {
-		c.showDetail()
+	if c.draft == nil && (c.detail != nil || c.model().codeTools.preview != nil) {
+		c.refreshOpenTool()
 	}
+}
+
+func (c *lspCatalog) refreshOpenTool() {
+	if c.detail != nil {
+		m := c.model()
+		for _, row := range languageToolRows(m.lspServers(), m.codeTools.inventory) {
+			if row.id == c.detail.id {
+				c.detail = &row
+				break
+			}
+		}
+	}
+	c.showDetail()
 }
 
 func (c *lspCatalog) refreshRows() {
@@ -268,7 +269,8 @@ func (c *lspCatalog) refreshRows() {
 			continue
 		}
 		project, inProject := tool.projectState(m.codeTools.inventory.Project)
-		if c.project.Checked() && !inProject {
+		live := runtimeLabel(c.instances(tool))
+		if c.project.Checked() && !inProject && live == "" {
 			continue
 		}
 		languages := tool.languages()
@@ -294,15 +296,22 @@ func (c *lspCatalog) refreshRows() {
 			continue
 		}
 		owner := c.installedBy(tool)
-		if live := runtimeLabel(tool.instances(m.lspHealth)); live != "" {
+		if live != "" {
 			project = live
 		}
 		c.rows[tool.id] = tool
 		cells := []ui.TableCell{{Text: tool.name}}
 		if !c.compact {
-			cells = append(cells, ui.TableCell{Text: languages, Role: ui.ColorMuted})
+			cells = append(cells, ui.TableCell{Text: languages, Role: ui.ColorMuted}, ui.TableCell{Text: owner, Role: ui.ColorMuted})
 		}
-		cells = append(cells, ui.TableCell{Text: owner, Role: ui.ColorMuted}, ui.TableCell{Text: project, Role: ui.ColorMuted})
+		cells = append(cells, ui.TableCell{Text: project, Role: ui.ColorMuted})
+		if m.Scope() == setting.ScopeWorkspace {
+			priority := ""
+			if tool.runtimeKey() != "" {
+				priority = strconv.Itoa(c.toolPriority(tool))
+			}
+			cells = append(cells, ui.TableCell{Text: priority, Role: ui.ColorMuted})
+		}
 		rows = append(rows, ui.TableRow{ID: tool.id, Cells: cells})
 	}
 	c.table.SetRows(rows)
@@ -383,68 +392,49 @@ func (c *lspCatalog) rebuildBar() {
 		return
 	}
 	r := &c.model().codeTools
-	if c.detail != nil || c.history || r.preview != nil {
+	if c.detail != nil || r.preview != nil {
 		var buttons []ui.ActionBarButton
-		if r.preview != nil || c.detail != nil && c.detail.managed != nil {
+		if r.preview != nil {
 			buttons = append(buttons, ui.ActionBarButton{Label: "Remove", Action: "settings.code-tools.remove", Variant: ui.VariantDanger, Enabled: !r.busy && r.service != nil})
-		} else if c.history {
-			buttons = append(buttons, ui.ActionBarButton{Label: "Refresh", Action: "settings.code-tools.refresh", Enabled: !r.busy && r.service != nil})
-			buttons = append(buttons, ui.ActionBarButton{Label: "Remove unused", Action: "settings.code-tools.remove-unused", Variant: ui.VariantDanger, Enabled: !r.busy && r.loaded && len(r.inventory.Tools) > 0})
-		} else if c.detail != nil {
+		} else {
 			if _, ok := c.detail.setupTarget(r.inventory.Project); ok {
-				buttons = append(buttons, ui.ActionBarButton{Label: "Set up tools", Action: "lsp.setup", Variant: ui.VariantPrimary, Enabled: !r.busy})
+				buttons = append(buttons, ui.ActionBarButton{Label: "Set up servers with Errand", Action: "lsp.setup", Variant: ui.VariantPrimary, Enabled: !r.busy})
 			}
-			switch runtimeState(c.detail.instances(c.model().lspHealth)) {
-			case "Stopped":
-				buttons = append(buttons, ui.ActionBarButton{Label: "Start", Action: "lsp.server.restart", Variant: ui.VariantPrimary, Enabled: true})
-			case "Running", "Starting", "Failed":
-				buttons = append(buttons,
-					ui.ActionBarButton{Label: "Restart", Action: "lsp.server.restart", Variant: ui.VariantPrimary, Enabled: true},
-					ui.ActionBarButton{Label: "Stop", Action: "lsp.server.stop", Enabled: true})
+			for _, action := range c.runtimeActions(*c.detail) {
+				buttons = append(buttons, ui.ActionBarButton{Label: action.label, Action: "lsp.server." + action.request.Action, Enabled: true})
+			}
+			if c.detail.managed != nil && r.service != nil {
+				buttons = append(buttons, ui.ActionBarButton{Label: "Remove", Action: "settings.code-tools.remove", Variant: ui.VariantDanger, Enabled: !r.busy})
 			}
 		}
 		buttons = append(buttons, ui.ActionBarButton{Label: "Back", Action: "lsp.tool.back", Enabled: !r.busy})
 		c.bar.SetButtons(buttons...)
 		return
 	}
+	setup, add, workspace := "Set up servers with Errand", "Add server manually", "Workspace servers"
+	if c.shortListActions() {
+		setup, add, workspace = "Set up", "Add", "Servers"
+	}
 	buttons := []ui.ActionBarButton{
-		{Label: "Set up tools", Action: "lsp.setup", Variant: ui.VariantPrimary, Enabled: true},
-		{Label: "Add server", Action: "lsp.add", Enabled: true},
+		{Label: setup, Action: "lsp.setup", Variant: ui.VariantPrimary, Enabled: true},
+		{Label: add, Action: "lsp.add", Enabled: true},
+		{Label: "Refresh", Action: "settings.code-tools.refresh", Enabled: !r.busy && r.service != nil},
+		{Label: workspace, Action: "lsp.workspace.menu", Enabled: true, KeepWithNext: true},
+		{Label: c.serverLimitCaption(), Action: "lsp.capacity", Enabled: true},
+	}
+	for i := range buttons {
+		buttons[i].ID = ui.NewID(c.bar.ID(), buttons[i].Action)
 	}
 	c.bar.SetButtons(buttons...)
-	c.capacity.SetLabel(c.serverLimitCaption())
-	c.more.SetButtons(
-		ui.ActionBarButton{Label: "Actions", Action: "lsp.actions", Enabled: len(c.table.Rows()) > 0},
-		ui.ActionBarButton{Label: "History", Action: "lsp.history", Enabled: r.service != nil},
-		ui.ActionBarButton{Label: "Refresh", Action: "settings.code-tools.refresh", Enabled: !r.busy && r.service != nil},
-	)
 }
 
-func (c *lspCatalog) historyFields(tool *insight.CodeTool) []*ui.FieldState {
-	r := &c.model().codeTools
-	var history strings.Builder
-	for _, event := range r.inventory.History {
-		if tool != nil && event.ToolID != tool.ID &&
-			(event.ToolID != "" || event.Package != tool.Package || event.Version != tool.Version) {
-			continue
-		}
-		fmt.Fprintf(&history, "%s  %s  %s %s\nBy: %s\nApproval: %s\n%s\n\n",
-			codeToolTime(event.Time, "Time not recorded"), codeToolHistoryKind(event.Kind),
-			event.Package, event.Version, event.By, event.Approval, event.Detail)
-	}
-	empty := "No events on this history page."
-	fields := []*ui.FieldState{codeToolText("tool-history", "History", mapDefault(history.String(), empty))}
-	if tool == nil && len(r.inventory.Unrecognized) > 0 {
-		fields = append(fields, codeToolText("tool-unrecognized", "Other store entries",
-			strings.Join(r.inventory.Unrecognized, "\n")+"\nCrude cannot remove these entries."))
-	}
-	if r.inventory.HistoryOffset > 0 {
-		fields = append(fields, remoteOperation("settings.code-tools.newer", "Newer history", "Previous page", "Read newer history.", r.busy))
-	}
-	if r.inventory.HistoryOffset+len(r.inventory.History) < r.inventory.HistoryTotal {
-		fields = append(fields, remoteOperation("settings.code-tools.older", "Older history", "Next page", "Read older history.", r.busy))
-	}
-	return fields
+func (c *lspCatalog) shortListActions() bool {
+	w := c.Bounds().W
+	return w > 0 && w < 48
+}
+
+func (c *lspCatalog) toolPriority(tool languageToolRow) int {
+	return setting.LSP{ServerPriorities: c.model().lspPriorities}.ServerPriority(tool.command, tool.runtimeKey())
 }
 
 // showDetail composes the existing exact store accounting with each applicable
@@ -458,13 +448,11 @@ func (c *lspCatalog) showDetail() {
 		c.form.SetForm(buildCodeToolRemovalForm(r.preview), "", "")
 		c.rebuildBar()
 		return
-	case c.history:
-		fields = c.historyFields(nil)
 	case c.detail != nil:
 		tool := c.detail
 		items := []ui.TabItem{{ID: "overview", Label: "Overview"}, {ID: "launch", Label: "Launch"}}
 		if tool.managed != nil {
-			items = append(items, ui.TabItem{ID: "files", Label: "Files"}, ui.TabItem{ID: "history", Label: "History"})
+			items = append(items, ui.TabItem{ID: "files", Label: "Files"})
 		}
 		c.tabs.SetItems(items, c.detailPage)
 		c.detailPage = c.tabs.ActiveID()
@@ -490,8 +478,6 @@ func (c *lspCatalog) showDetail() {
 			}
 		case "files":
 			fields = append(fields, codeToolText("tool-files", "Files", toolFiles(*tool.managed)))
-		case "history":
-			fields = c.historyFields(tool.managed)
 		default:
 			// The subtitle states who installed the tool; Overview gives the
 			// facts. Long paths and digests keep the full row width.
@@ -503,14 +489,19 @@ func (c *lspCatalog) showDetail() {
 				languages.WriteString(problem)
 				languages.WriteString("\n")
 			}
-			for _, server := range tool.instances(m.lspHealth) {
-				line := "Server: " + mapDefault(runtimeState([]statuscenter.LSPServerHealth{server}), "Stopped")
+			for _, server := range c.instances(*tool) {
+				line := "Server: " + mapDefault(serverRuntimeState(server), "Stopped")
 				if root := server.RootURI; root != "" {
 					// Show the folder as the user's system writes it, not as a URI.
 					if path, err := fileuri.ToPath(root); err == nil {
 						root = path
 					}
 					line += " · " + root
+				}
+				if server.Executable != "" {
+					line += "\nProgram: " + server.Executable
+				} else if server.Command != "" {
+					line += "\nCommand: " + server.Command
 				}
 				if server.Error != "" {
 					line += "\n" + server.Error
@@ -520,7 +511,7 @@ func (c *lspCatalog) showDetail() {
 			}
 			switch {
 			case tool.managed != nil:
-				fields = append(fields, codeToolText("tool-overview", "Details", toolDescription(*tool.managed)))
+				fields = append(fields, codeToolText("tool-overview", "Details", languages.String()+"\n"+toolDescription(*tool.managed)))
 			case tool.external != nil:
 				t := tool.external
 				fields = append(fields, codeToolText("tool-overview", "Details", languages.String()+
@@ -531,9 +522,9 @@ func (c *lspCatalog) showDetail() {
 				if state, inProject := tool.projectState(r.inventory.Project); inProject {
 					switch state {
 					case "Not installed":
-						status = "Not installed for this project. Choose Set up tools to review your options."
+						status = "Not installed for this project. Choose Set up servers with Errand to review your options."
 						if _, ok := tool.setupTarget(r.inventory.Project); !ok {
-							status = "Not installed for this project. Choose Back, then Set up tools to review your options."
+							status = "Not installed for this project. Choose Back, then Set up servers with Errand to review your options."
 						}
 					case "Off":
 						status = "This tool is off for this project. Open Launch to change its configuration."
@@ -546,12 +537,48 @@ func (c *lspCatalog) showDetail() {
 				fields = append(fields, codeToolText("tool-overview", "Details", languages.String()+
 					strings.TrimSpace("Command: "+mapDefault(tool.command, "Not set")+"\n\n"+status)))
 			}
+			if key := tool.runtimeKey(); m.Scope() == setting.ScopeWorkspace && key != "" {
+				priority := lspNumberField("server-priority", "Start priority", "", c.toolPriority(*tool), setting.DefaultServerPriority,
+					"Lower numbers start first. This does not stop running servers.")
+				if existing := c.form.Field("server-priority"); existing != nil {
+					priority = existing.FieldState()
+				}
+				fields = append([]*ui.FieldState{priority}, fields...)
+			}
+			for _, action := range c.toolActions(*tool) {
+				if action.id != "review" { // The exact managed removal has its own action button.
+					text := mapDefault(map[string]string{"enable": "Turn on", "disable": "Turn off", "remove": "Remove"}[action.id], "Open")
+					fields = append(fields, remoteOperation("lsp.tool."+action.id, action.label, text, "", false))
+				}
+			}
 		}
 	}
 	// Settings can reproject the inventory on every frame. Reusing an
 	// identical detail form preserves the reader's scroll and selection.
 	if !reflect.DeepEqual(c.detailFields, fields) {
 		candidate := formModel(fields...)
+		if priority := candidate.Field("server-priority"); priority != nil {
+			key, command := c.detail.runtimeKey(), c.detail.command
+			candidate.OnChanged(func(id string) {
+				if id != priority.ID || priority.HasErrors() {
+					return
+				}
+				rank := parseOpt(priority.Value.String(), setting.DefaultServerPriority)
+				if m.lspPriorities == nil {
+					m.lspPriorities = make(map[string]int)
+				}
+				fallback := setting.DefaultServerPriority
+				if key != command {
+					fallback = setting.LSP{ServerPriorities: m.lspPriorities}.ServerPriority(command, "")
+				}
+				if rank == fallback {
+					delete(m.lspPriorities, key)
+				} else {
+					m.lspPriorities[key] = rank
+				}
+				m.changed(true)
+			})
+		}
 		c.detailFields = fields
 		c.form.SetForm(candidate, "", "")
 	}
@@ -571,7 +598,7 @@ func (c *lspCatalog) openTool() ui.EventResult {
 }
 
 func (c *lspCatalog) openToolRow(tool languageToolRow, page string) ui.EventResult {
-	c.detail, c.history, c.detailPage = &tool, false, page
+	c.detail, c.detailPage = &tool, page
 	c.detailFields = nil
 	c.model().codeTools.detail = ""
 	if tool.managed != nil {
@@ -585,13 +612,13 @@ func (c *lspCatalog) openToolRow(tool languageToolRow, page string) ui.EventResu
 
 func (c *lspCatalog) backTool() ui.EventResult {
 	r := &c.model().codeTools
-	if r.preview != nil && (c.detail != nil || c.history) {
+	if r.preview != nil && (c.detail != nil) {
 		c.model().cancelCodeTools()
 		c.showDetail()
 	} else {
 		c.model().cancelCodeTools()
 		r.detail, r.notice = "", ""
-		c.detail, c.history = nil, false
+		c.detail = nil
 		c.detailFields = nil
 		c.form.SetForm(nil, "", "")
 		c.refreshRows()
@@ -769,36 +796,28 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 			}
 		}
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return message }}
-	case "lsp.server.restart", "lsp.server.stop", "lsp.server.restart-all":
-		control := LanguageServerControlMsg{Action: "restart", All: action.ID == "lsp.server.restart-all"}
-		if action.ID == "lsp.server.stop" {
-			control.Action = "stop"
-		}
-		if !control.All {
-			if c.detail == nil {
-				return c.changed()
-			}
-			for _, server := range c.detail.instances(m.lspHealth) {
-				control.IDs = append(control.IDs, server.ID)
-			}
-			if len(control.IDs) == 0 {
-				return c.changed()
+	case "lsp.server.start", "lsp.server.stop", "lsp.server.restart":
+		if c.detail != nil && m.codeTools.preview == nil {
+			for _, runtime := range c.runtimeActions(*c.detail) {
+				if string(action.ID) == "lsp.server."+runtime.request.Action {
+					return c.controlResult(runtime.request)
+				}
 			}
 		}
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return control }}
+		return c.changed()
+	case "lsp.workspace.menu":
+		if !c.inDetail() {
+			msg := LanguageToolActionsMsg{Target: m}
+			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
+		}
+		return c.changed()
 	case "lsp.open":
 		return c.openTool()
 	case "lsp.tool.back":
 		return c.backTool()
-	case "lsp.history":
-		c.detail, c.history = nil, true
-		c.showDetail()
-		c.form.FocusFirst()
-		c.owner.focusID(c.form.ID())
-		return c.changed()
-	case "lsp.edit":
-		if server, ok := c.selected(); ok {
-			c.begin(server.id)
+	case "lsp.tool.edit", "lsp.tool.remove", "lsp.tool.enable", "lsp.tool.disable":
+		if c.detail != nil {
+			return c.applyToolAction(*c.detail, strings.TrimPrefix(string(action.ID), "lsp.tool."))
 		}
 		return c.changed()
 	case "lsp.add":
@@ -807,11 +826,6 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 	case "lsp.add.confirm":
 		if c.adding && c.applyDraft(false) {
 			return c.back()
-		}
-		return c.changed()
-	case "lsp.toggle":
-		if server, ok := c.selected(); ok {
-			c.setEnabled([]lspServer{server}, !server.cfg.Enabled)
 		}
 		return c.changed()
 	case "lsp.actions":
@@ -856,7 +870,7 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 		}
 		if !c.adding && id != "" && !builtinLSP(id) {
 			c.closeEditor()
-			c.detail, c.history = nil, false
+			c.detail = nil
 			m.codeTools.detail = ""
 			c.removeConfiguration(id)
 			c.owner.focusID(c.table.ID())
@@ -866,29 +880,19 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 		if c.draft != nil {
 			return c.back()
 		}
-		if c.detail != nil || c.history || m.codeTools.preview != nil {
+		if c.detail != nil || m.codeTools.preview != nil {
 			return c.backTool()
 		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.cancel"}}
 	case "lsp.bar.forward":
-		if c.draft != nil || c.detail != nil || c.history || m.codeTools.preview != nil {
+		if c.draft != nil || c.detail != nil || m.codeTools.preview != nil {
 			c.owner.focusAfterDetail()
-		} else if !c.more.Bounds().Empty() {
-			c.more.FocusFirst()
-			c.owner.focusID(c.more.ID())
 		} else {
 			c.owner.FocusActions()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "lsp.more.forward":
-		c.owner.FocusActions()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "lsp.more.backward":
-		c.bar.FocusLast()
-		c.owner.focusID(c.bar.ID())
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "lsp.bar.backward":
-		if c.draft != nil || c.detail != nil || c.history || m.codeTools.preview != nil {
+		if c.draft != nil || c.detail != nil || m.codeTools.preview != nil {
 			c.form.FocusLast()
 			c.owner.focusID(c.form.ID())
 		} else {
@@ -920,10 +924,10 @@ func (c *lspCatalog) Children() []ui.Component {
 	if c.Bounds().Empty() {
 		return children
 	}
-	children = append(children, c.bar, c.more, c.capacity)
-	if (c.draft != nil || c.detail != nil || c.history || c.model().codeTools.preview != nil) && c.formScroll.Needed() {
+	children = append(children, c.bar)
+	if (c.draft != nil || c.detail != nil || c.model().codeTools.preview != nil) && c.formScroll.Needed() {
 		children = append(children, c.formScroll)
-	} else if c.draft == nil && c.detail == nil && !c.history && c.model().codeTools.preview == nil && c.listScroll.Needed() {
+	} else if c.draft == nil && c.detail == nil && c.model().codeTools.preview == nil && c.listScroll.Needed() {
 		children = append(children, c.listScroll)
 	}
 	return children
@@ -934,15 +938,16 @@ func (c *lspCatalog) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 }
 
 func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	shortActions := c.shortListActions()
 	c.SetBounds(r)
 	if r.Empty() {
-		for _, child := range []ui.Component{c.filter, c.project, c.installed, c.all, c.rule, c.table, c.listScroll, c.tabs, c.form, c.formScroll, c.bar, c.more, c.capacity} {
+		for _, child := range []ui.Component{c.filter, c.project, c.installed, c.all, c.rule, c.table, c.listScroll, c.tabs, c.form, c.formScroll, c.bar} {
 			child.Layout(ctx, ui.Rect{})
 		}
 		return
 	}
 	w, h := r.W, r.H
-	if c.draft != nil || c.detail != nil || c.history || c.model().codeTools.preview != nil {
+	if c.draft != nil || c.detail != nil || c.model().codeTools.preview != nil {
 		c.filter.Layout(ctx, ui.Rect{})
 		c.project.Layout(ctx, ui.Rect{})
 		c.installed.Layout(ctx, ui.Rect{})
@@ -950,10 +955,8 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		c.rule.Layout(ctx, ui.Rect{})
 		c.table.Layout(ctx, ui.Rect{})
 		c.listScroll.Layout(ctx, ui.Rect{})
-		c.more.Layout(ctx, ui.Rect{})
-		c.capacity.Layout(ctx, ui.Rect{})
 		tabH := 0
-		if c.detail != nil && c.draft == nil && !c.history && c.model().codeTools.preview == nil {
+		if c.detail != nil && c.draft == nil && c.model().codeTools.preview == nil {
 			tabH = min(ui.StripHeight, h)
 		}
 		c.tabs.Layout(ctx, ui.Rect{W: w, H: tabH})
@@ -965,33 +968,11 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 		return
 	}
-	// The server limit is a link that ends the last action row. The more
-	// actions wrap below the primary ones before the link leaves the row;
-	// only a page too narrow for both moves it to the status row.
-	primaryW := c.bar.Measure(ctx, ui.Loose(w, 1)).W
-	moreW := c.more.Measure(ctx, ui.Loose(w, 1)).W
-	capacityW := c.capacity.Measure(ctx, ui.Loose(w, 1)).W
-	actionRows := 1
-	capacityOnActions := true
-	switch {
-	case primaryW+2+moreW+2+capacityW <= w:
-		c.bar.Layout(ctx, ui.Rect{Y: h - 1, W: primaryW, H: 1})
-		c.more.Layout(ctx, ui.Rect{X: primaryW + 2, Y: h - 1, W: moreW, H: 1})
-	case primaryW+2+moreW <= w && moreW+2+capacityW > w:
-		c.bar.Layout(ctx, ui.Rect{Y: h - 1, W: primaryW, H: 1})
-		c.more.Layout(ctx, ui.Rect{X: primaryW + 2, Y: h - 1, W: moreW, H: 1})
-		capacityOnActions = false
-	default:
-		// Primary actions stay first when the row wraps.
-		actionRows = min(2, h)
-		capacityOnActions = moreW+2+capacityW <= w && actionRows == 2
-		c.bar.Layout(ctx, ui.Rect{Y: h - actionRows, W: w, H: 1})
-		moreRow := w
-		if capacityOnActions {
-			moreRow = moreW
-		}
-		c.more.Layout(ctx, ui.Rect{Y: h - 1, W: moreRow, H: min(1, actionRows-1)})
+	if shortActions != c.shortListActions() {
+		c.rebuildBar()
 	}
+	actionRows := min(h, c.bar.PreferredHeightAtWidth(w))
+	c.bar.Layout(ctx, ui.Rect{Y: h - actionRows, W: w, H: actionRows})
 	c.tabs.Layout(ctx, ui.Rect{})
 	c.form.Layout(ctx, ui.Rect{})
 	c.formScroll.Layout(ctx, ui.Rect{})
@@ -1023,12 +1004,14 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	c.rule.Layout(ctx, ui.Rect{Y: row, W: w, H: 1})
 	// The rule is the top edge of the table, so the captions follow it.
 	tableY := row + 1
-	compact := w < 60
+	// With the workspace priority column, switch to compact before the
+	// tool and languages lose most of their width.
+	compact := w < 60 || c.model().Scope() == setting.ScopeWorkspace && w < 80
 	if c.compact != compact {
 		c.compact = compact
 		c.refreshRows()
 	}
-	c.table.SetColumns(c.columns(compact, min(13, max(1, w-15))))
+	c.table.SetColumns(c.columns(compact))
 	gap := 2
 	if compact {
 		gap = 1
@@ -1036,12 +1019,6 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	c.table.SetColumnGap(gap)
 	statusY := max(0, h-actionRows-1)
 	c.status = ui.Rect{Y: statusY, W: w, H: 1}
-	if capacityOnActions {
-		c.capacity.Layout(ctx, ui.Rect{X: w - capacityW, Y: h - 1, W: capacityW, H: 1})
-	} else {
-		c.capacity.Layout(ctx, ui.Rect{X: w - capacityW, Y: statusY, W: capacityW, H: 1})
-		c.status.W = max(0, w-capacityW-1)
-	}
 	tableH := max(1, h-actionRows-1-tableY)
 	// The table spans the toolbar's width unless it needs the scrollbar.
 	tableW := w
@@ -1057,20 +1034,24 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 
 // columns returns the table columns. The tool name keeps its natural width,
 // so the languages get the rest of the row instead of a fixed share.
-func (c *lspCatalog) columns(compact bool, stateW int) []ui.TableColumn {
+func (c *lspCatalog) columns(compact bool) []ui.TableColumn {
+	columns := []ui.TableColumn{{ID: "tool", Label: "Tool", Track: ui.AutoGridTrack()}}
 	if compact {
-		return []ui.TableColumn{
-			{ID: "tool", Label: "Tool", Track: ui.FractionGridTrack(1)},
-			{ID: "installed", Label: "Installed by", Track: ui.FixedGridTrack(stateW)},
-			{ID: "project", Label: "This project", Track: ui.FixedGridTrack(stateW)},
+		columns[0].Track = ui.FractionGridTrack(1)
+	} else {
+		columns = append(columns,
+			ui.TableColumn{ID: "languages", Label: "Languages", Track: ui.FractionGridTrack(1)},
+			ui.TableColumn{ID: "installed", Label: "Installed by", Track: ui.FixedGridTrack(13)})
+	}
+	columns = append(columns, ui.TableColumn{ID: "project", Label: "This project", Track: ui.FixedGridTrack(13)})
+	if c.model().Scope() == setting.ScopeWorkspace {
+		label, width := "Start priority", 14
+		if compact {
+			label, width = "Priority", 8
 		}
+		columns = append(columns, ui.TableColumn{ID: "priority", Label: label, Track: ui.FixedGridTrack(width)})
 	}
-	return []ui.TableColumn{
-		{ID: "tool", Label: "Tool", Track: ui.AutoGridTrack()},
-		{ID: "languages", Label: "Languages", Track: ui.FractionGridTrack(1)},
-		{ID: "installed", Label: "Installed by", Track: ui.FixedGridTrack(stateW)},
-		{ID: "project", Label: "This project", Track: ui.FixedGridTrack(stateW)},
-	}
+	return columns
 }
 
 func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
@@ -1080,7 +1061,7 @@ func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContex
 	}
 	tokens := c.owner.tokens
 	bg := tokens.Color(pageSurface)
-	if c.draft == nil && c.detail == nil && !c.history && len(c.table.Rows()) == 0 {
+	if c.draft == nil && c.detail == nil && len(c.table.Rows()) == 0 {
 		message := "Clear the search, or add a server for another language."
 		if c.installed.Checked() {
 			message = "Crude found no matching installed tools. Clear Installed to see all tools."
@@ -1095,9 +1076,9 @@ func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContex
 	statusY, statusW := c.status.Y, c.status.W
 	if c.notice != "" && c.draft == nil {
 		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(c.notice, statusW, "…"), tokens.Color(ui.ColorError), bg, 0)
-	} else if notice := c.model().codeTools.notice; notice != "" && c.draft == nil && c.detail == nil && !c.history {
+	} else if notice := c.model().codeTools.notice; notice != "" && c.draft == nil && c.detail == nil {
 		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(notice, statusW, "…"), tokens.Color(ui.ColorMuted), bg, 0)
-	} else if inventory := c.model().codeTools.inventory; len(inventory.Tools) > 0 && c.draft == nil && c.detail == nil && !c.history {
+	} else if inventory := c.model().codeTools.inventory; len(inventory.Tools) > 0 && c.draft == nil && c.detail == nil {
 		text := "Crude tools use " + codeToolSize(inventory.TotalBytes) + "."
 		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(text, statusW, "…"), tokens.Color(ui.ColorMuted), bg, 0)
 	}
@@ -1107,7 +1088,7 @@ func (c *lspCatalog) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.IsKey() && evt.Key.Code == tea.KeyEsc && c.draft != nil {
 		return c.back()
 	}
-	if evt.IsKey() && evt.Key.Code == tea.KeyEsc && (c.detail != nil || c.history || c.model().codeTools.preview != nil) {
+	if evt.IsKey() && evt.Key.Code == tea.KeyEsc && (c.detail != nil || c.model().codeTools.preview != nil) {
 		return c.backTool()
 	}
 	// Tab leaves the table for the actions; Shift+Tab returns to the scope.
@@ -1139,6 +1120,4 @@ func (c *lspCatalog) SetTokens(tokens *ui.TokenSet) {
 	c.form.SetTokens(tokens)
 	c.formScroll.SetTokens(tokens)
 	c.bar.SetTokens(tokens)
-	c.more.SetTokens(tokens)
-	c.capacity.SetTokens(tokens)
 }

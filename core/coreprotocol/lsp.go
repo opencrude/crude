@@ -19,13 +19,17 @@ const (
 	LSPRestartAll                = "lsp.restart_all"
 	LSPDiagnosticChangesMethod   = "lsp.diagnostic_changes"
 	LSPRestartServer             = "lsp.restart_server"
-	LSPStopServer                = "lsp.stop_server"
+	LSPControlServers            = "lsp.control_servers"
 	LSPRequestDocumentSymbols    = "lsp.document_symbols"
 	LSPRequestHover              = "lsp.hover"
 	LSPRequestSignatureHelp      = "lsp.signature_help"
 )
 
+// FaultLanguageServerControlRefused carries guidance from the server manager.
+const FaultLanguageServerControlRefused = "language_server_control_refused"
+
 type LSPRequest struct {
+	Control    insight.LSPServerControl    `json:"control"`
 	Trigger    insight.LSPSignatureContext `json:"trigger"`
 	Path       string                      `json:"path,omitempty"`
 	Line       int                         `json:"line,omitempty"`

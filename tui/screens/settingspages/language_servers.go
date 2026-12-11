@@ -46,6 +46,7 @@ func (m *Model) collectLSP(cfg *setting.LSP) {
 		MinSeverity:        m.value(catLSP, "min-severity"),
 		UpdateDebounceMS:   parseOpt(m.value(catLSP, "debounce"), 300),
 		Languages:          cloneLSPLanguages(m.lspLanguages),
+		ServerPriorities:   maps.Clone(m.lspPriorities),
 		MaxServers:         parseOpt(m.value(catLSP, "max-servers"), setting.DefaultLSP().MaxServers),
 		IdleTimeoutSeconds: parseOpt(m.value(catLSP, "idle-timeout"), 300),
 		MaxDocumentBytes:   documentMB * mebibyte,

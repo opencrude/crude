@@ -48,6 +48,7 @@ type LSPService interface {
 	// RequestHover routes a hover request to the right client.
 	RequestHover(ctx context.Context, filePath string, line, col int) (insight.LSPHover, error)
 	RequestSignatureHelp(ctx context.Context, filePath string, line, col int, trigger insight.LSPSignatureContext) (insight.LSPSignatureHelp, error)
+	ControlServers(context.Context, insight.LSPServerControl) error
 	RestartServer(id string) bool
 	// ServerHealthSnapshots exposes every configured/attempted server separately.
 	// Diagnostic counts remain project-scoped until the cache records server
@@ -80,6 +81,5 @@ type LSPService interface {
 	// RestartAll restarts every server. The stopped servers' results for
 	// files no editor holds are removed.
 	RestartAll(root string)
-	StopServer(id string) bool
 	Version() uint64
 }

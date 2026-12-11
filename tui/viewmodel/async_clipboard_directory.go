@@ -875,6 +875,7 @@ func (m *App) StopAsyncIO() {
 func (m *App) stopAsyncIO() {
 	m.editor.cancelConfiguration()
 	m.editor.cancelSelectionFormatting()
+	m.editor.abbreviation.cancelRequest()
 	m.closeProjectTools()
 	m.closeEditorGhost()
 	m.closeSignatureHelp()
@@ -1014,6 +1015,7 @@ func (m *App) stopAsyncIO() {
 	state.mu.Unlock()
 	state.detachedCommands.Wait()
 	state.clientIOWG.Wait()
+	m.editor.abbreviation.engine.Close()
 	m.images.stopResidency()
 	m.stopPictures()
 	m.panes.closeMarkdownViews()

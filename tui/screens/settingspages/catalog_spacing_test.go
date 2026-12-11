@@ -67,13 +67,13 @@ func TestEverySettingsCatalogActionsSitOnTheLastPageRow(t *testing.T) {
 					t.Fatalf("catalog actions are not on the last page row:\n%s", bufferPlain(buf))
 				}
 				// Exercise an enabled painted action, not layout alone.
-				// Language Tools wraps its primary actions above History/Refresh.
-				// With no connected inventory service, those secondary actions
-				// are disabled; Set up tools is still a usable primary action.
-				if category == catLanguageServers && !strings.Contains(row, "[ Set up tools ]") {
-					y--
-					row = settingsRow(buf, y, size.W)
-					if !strings.Contains(row, "[ Set up tools ]") {
+				// Language Tools can wrap its setup action above workspace controls.
+				if category == catLanguageServers && !strings.Contains(row, "[ Set up servers with Errand ]") {
+					for y > 0 && !strings.Contains(row, "[ Set up servers with Errand ]") {
+						y--
+						row = settingsRow(buf, y, size.W)
+					}
+					if !strings.Contains(row, "[ Set up servers with Errand ]") {
 						t.Fatal("Language Tools did not retain its setup action on wrap")
 					}
 				}

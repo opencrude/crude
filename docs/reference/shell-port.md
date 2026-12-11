@@ -309,6 +309,7 @@ after it; an unchanged log costs one cursor comparison.
 | `Recheck` | 1 | mutates | yes | lsp.recheck (Problems Refresh; restarts only failed servers) |
 | `RestartAll` | 1 | mutates | yes | lsp.restart_all (explicit Restart language servers only) |
 | `RestartServer` | 1 | mutates | yes | lsp.restart_server |
+| `ControlServers` | 1 | mutates | yes: current workspace and exact server targets | lsp.control_servers |
 | `ServerHealthSnapshots` | 3 | reads | yes | LSP state topic replica |
 | `ServerReady` | current | reads | yes: selected status, not readiness of another file | LSP state topic replica |
 | `SetActiveFile` | 1 | mutates | yes | lsp.set_active_file |
@@ -318,7 +319,6 @@ after it; an unchanged log costs one cursor comparison.
 | `StartForWorkspace` | 1 | mutates | yes | lsp.start_for_workspace |
 | `Status` | 6 | reads | accessor | LSP state topic replica |
 | `Stop` | 1 | mutates | yes | lsp.stop (explicit action only, never detach) |
-| `StopServer` | 1 | mutates | yes | lsp.stop_server |
 | `Version` | 1 | reads | yes | LSP state topic replica |
 
 Explicit semantic queries share the connected cancellable command exchange:

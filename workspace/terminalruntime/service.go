@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"time"
 
 	"crude/internal/terminalvt"
 )
@@ -36,10 +37,12 @@ type Lease struct {
 
 // Projection contains detached terminal metadata and a bounded grid page.
 type Projection struct {
-	Info       Info
-	Grid       terminalvt.Projection
-	Generation uint64
-	Error      string
+	// ControlRevision changes on grant, takeover, or release, even without PTY output.
+	ControlRevision uint64
+	Info            Info
+	Grid            terminalvt.Projection
+	Generation      uint64
+	Error           string
 }
 
 // EffectsMsg offers nonvisual child effects. Clipboard bytes are never
@@ -56,15 +59,17 @@ type ChangedMsg struct {
 	Generation uint64
 }
 type terminalResource struct {
-	command       *commandView
-	engine        *terminalvt.Engine
-	lease         Lease
-	generation    uint64
-	err           string
-	watchers      map[chan struct{}]struct{}
-	inputStream   string
-	inputSequence uint64
-	inputErrors   map[uint64]error
+	output          outputJournal
+	command         *commandView
+	engine          *terminalvt.Engine
+	lease           Lease
+	controlRevision uint64
+	generation      uint64
+	err             string
+	watchers        map[chan struct{}]struct{}
+	inputStream     string
+	inputSequence   uint64
+	inputErrors     map[uint64]error
 }
 
 // Input is one ordered intent, encoded only by the authoritative engine.
@@ -92,6 +97,7 @@ type Service struct {
 	idleFenced     bool
 	creating       int
 	commandWorkers sync.WaitGroup
+	outputWaiters  int
 	// reviveMu orders saving and reviving terminal buffers (terminal_revive.go).
 	reviveMu   sync.Mutex
 	revivePath string
@@ -153,6 +159,15 @@ func (s *Service) Create(opts CreateOptions) (Info, error) {
 // Send is the sole synchronous PTY byte ingress. Protocol replies are enqueued
 // before downstream effects, and no PTY bytes are broadcast to clients.
 func (s *Service) Send(msg any) {
+	if exit, ok := msg.(ExitedMsg); ok {
+		s.mu.Lock()
+		if r := s.items[exit.ID]; r != nil {
+			r.output.exit = &OutputEvent{ID: exit.ID, Kind: "exit", Sequence: r.output.sequence, Time: time.Now(), ExitCode: exit.ExitCode, ProcessState: exit.ProcessState, Error: exit.Err}
+			s.notify(r)
+		}
+		s.mu.Unlock()
+		return
+	}
 	out, ok := msg.(OutputMsg)
 	if !ok {
 		return
@@ -163,6 +178,7 @@ func (s *Service) Send(msg any) {
 		s.mu.Unlock()
 		return
 	}
+	r.output.append(out.Data, time.Now())
 	effects := r.engine.Feed(out.Data)
 	r.generation++
 	for _, reply := range effects.Replies {
@@ -207,6 +223,11 @@ func (s *Service) Subscribe(id string) (<-chan struct{}, func(), error) {
 	if r == nil {
 		return nil, nil, fmt.Errorf("terminal %s not found", id)
 	}
+	ch, release := s.subscribeLocked(r)
+	return ch, release, nil
+}
+
+func (s *Service) subscribeLocked(r *terminalResource) (<-chan struct{}, func()) {
 	ch := make(chan struct{}, 1)
 	if r.watchers == nil {
 		r.watchers = make(map[chan struct{}]struct{})
@@ -214,7 +235,7 @@ func (s *Service) Subscribe(id string) (<-chan struct{}, func(), error) {
 	r.watchers[ch] = struct{}{}
 	ch <- struct{}{}
 	var once sync.Once
-	return ch, func() { once.Do(func() { s.mu.Lock(); delete(r.watchers, ch); s.mu.Unlock() }) }, nil
+	return ch, func() { once.Do(func() { s.mu.Lock(); delete(r.watchers, ch); s.mu.Unlock() }) }
 }
 
 func (s *Service) notify(r *terminalResource) {
@@ -353,8 +374,7 @@ func (s *Service) acquire(id string, owner Controller, takeOver bool, from *Cont
 		return Lease{}, controlHeldError{}
 	}
 	s.leaseSequence++
-	r.lease = Lease{id, owner, s.leaseSequence}
-	r.inputStream, r.inputSequence, r.inputErrors = "", 0, nil
+	s.setLeaseLocked(r, Lease{id, owner, s.leaseSequence})
 	return r.lease, nil
 }
 
@@ -372,7 +392,8 @@ func (s *Service) Detach(owner Controller) {
 			continue
 		}
 		if r.lease.Owner == owner {
-			r.lease = Lease{}
+			s.leaseSequence++
+			s.setLeaseLocked(r, Lease{})
 		}
 	}
 }
@@ -386,7 +407,8 @@ func (s *Service) Release(lease Lease) error {
 	if err != nil {
 		return err
 	}
-	r.lease = Lease{}
+	s.leaseSequence++
+	s.setLeaseLocked(r, Lease{})
 	return nil
 }
 
@@ -584,7 +606,7 @@ func (s *Service) rows(id string, request terminalvt.RowRequest, stream bool) (P
 	if !ok {
 		return Projection{}, fmt.Errorf("terminal %s not found", id)
 	}
-	return Projection{Info: info, Grid: grid, Generation: r.generation, Error: r.err}, nil
+	return Projection{Info: info, Grid: grid, Generation: r.generation, Error: r.err, ControlRevision: r.controlRevision}, nil
 }
 
 // Close closes one resource and releases its parser after its worker stops.
@@ -623,4 +645,10 @@ func (s *Service) CloseAll() {
 		s.Close(id)
 	}
 	s.commandWorkers.Wait()
+}
+
+func (s *Service) setLeaseLocked(r *terminalResource, lease Lease) {
+	r.lease, r.controlRevision = lease, s.leaseSequence
+	r.inputStream, r.inputSequence, r.inputErrors = "", 0, nil
+	s.notify(r)
 }

@@ -296,11 +296,10 @@ func (e *Editor) typedCaretEdit(s SourceSelection, text string) caretEdit {
 		return p
 	}
 	p.stop = e.simpleTypingStop(text) // also AutoClosingOvertypeOperation
-	closer, opener := autoClosePairs[r]
-	if opener && a != b {
-		p.Text = string(r) + string(e.buf.cachedBytes[a:b]) + string(closer)
+	if closer, surround := e.surroundPair(r); surround && a != b {
+		p.Text = string(r) + string(e.buf.cachedBytes[a:b]) + closer
 		p.anchor = len(string(r))
-		p.cursor = len(p.Text) - len(string(closer))
+		p.cursor = len(p.Text) - len(closer)
 		p.stop = atomicUndoStop // SurroundSelectionOperation
 		return p
 	}
@@ -310,8 +309,8 @@ func (e *Editor) typedCaretEdit(s SourceSelection, text string) caretEdit {
 		if isPairCloser(r) && e.runeAtCursor() == r {
 			p = replacement(a, a+len(string(r)), string(r))
 			p.stop = e.simpleTypingStop(text)
-		} else if opener && e.shouldAutoClose(r) {
-			p.Text = string(r) + string(closer)
+		} else if closer, ok := e.closingPair(r, a); ok {
+			p.Text = string(r) + closer
 			p.anchor, p.cursor = len(string(r)), len(string(r))
 			p.stop = undoStop{op: editTypingOther, before: true} // AutoClosingOpenCharTypeOperation
 		}

@@ -364,7 +364,7 @@ func (m *App) refreshTextPrompt() {
 	if fw == nil {
 		return
 	}
-	if anchor := m.lsp.popup.RenameInput; anchor != nil {
+	if anchor := m.editor.textPromptAnchor; anchor != nil {
 		state := m.TextPrompt
 		body := ui.TextPromptBody(m.Theme, state)
 		frame, _ := m.newEditorPopover(ui.OverlayTextPrompt, state.Title, body, ui.TextPromptFieldID,

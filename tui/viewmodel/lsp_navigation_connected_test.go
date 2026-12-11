@@ -713,8 +713,15 @@ func TestConnectedNavigationLandingTracksSourceProducerNotDestinationReadiness(t
 			})
 			remoteJourneyUntil(t, f.shells, func() bool { return !one.app.ws.LSPMgr().ServerReady() })
 			if stopSource {
-				if !one.app.ws.LSPMgr().StopServer(sourceID) {
-					t.Fatal("source server Stop was not admitted")
+				// Stop the exact instance through the Language Tools owner.
+				stop := insight.LSPServerControl{WorkspaceRoot: one.app.ws.RootPath(), Action: "stop"}
+				for _, health := range one.app.ws.LSPMgr().ServerHealthSnapshots() {
+					if health.ID == sourceID {
+						stop.Targets = []insight.LSPServerTarget{{ID: health.ID, InstanceID: health.InstanceID}}
+					}
+				}
+				if err := one.app.ws.LSPMgr().ControlServers(t.Context(), stop); err != nil {
+					t.Fatalf("source server Stop was not admitted: %v", err)
 				}
 				remoteJourneyUntil(t, f.shells, func() bool {
 					for _, health := range one.app.ws.LSPMgr().ServerHealthSnapshots() {

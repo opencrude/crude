@@ -17,6 +17,7 @@ import (
 	"crude/core/internal/rpccall"
 	"crude/core/projectpath"
 	"crude/internal/terminalvt"
+	"crude/types/usertext"
 	"crude/workspace/document"
 )
 
@@ -248,6 +249,53 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			value, err := terminals.Create(input)
 			return ok(wire(value), err)
 		}, true
+	case coreprotocol.TerminalOutput:
+		var input terminalruntime.OutputQuery
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return bad(err)
+		}
+		return func(context.Context) coreprotocol.Response {
+			value, err := terminals.ReadOutput(controller, input)
+			return ok(wire(value), err)
+		}, true
+	case coreprotocol.TerminalStatus:
+		var input coreprotocol.TerminalIDRequest
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return bad(err)
+		}
+		return func(context.Context) coreprotocol.Response {
+			value, err := terminals.ProcessStatus(input.ID, controller)
+			return ok(wire(value), err)
+		}, true
+	case coreprotocol.TerminalProcess:
+		var input coreprotocol.TerminalProcessRequest
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return bad(err)
+		}
+		if input.Lease.Owner != controller {
+			return bad(terminalruntime.ErrControl)
+		}
+		return func(ctx context.Context) coreprotocol.Response {
+			if err := ctx.Err(); err != nil {
+				return ok(wire(coreprotocol.Empty{}), err)
+			}
+			return ok(wire(coreprotocol.Empty{}), terminals.ControlProcess(input.Lease, input.Action))
+		}, true
+	case coreprotocol.TerminalWait:
+		var input terminalruntime.OutputWait
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return bad(err)
+		}
+		return func(ctx context.Context) coreprotocol.Response {
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if a.ctx != nil {
+				stop := context.AfterFunc(a.ctx, cancel)
+				defer stop()
+			}
+			value, err := terminals.WaitOutput(ctx, controller, input)
+			return ok(wire(value), err)
+		}, true
 	case coreprotocol.TerminalRows:
 		var input coreprotocol.TerminalRowsRequest
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
@@ -311,7 +359,27 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			var err error
 			switch input.Kind {
 			case "text":
-				err = terminals.Input(input.Lease, input.Data)
+				switch {
+				case input.Text != "" && len(input.Data) != 0:
+					err = usertext.InputError("Use text or data, not both.")
+				case input.Text != "":
+					err = terminals.Input(input.Lease, []byte(input.Text))
+				default:
+					err = terminals.Input(input.Lease, input.Data)
+				}
+			case "sequence":
+				steps := make([]terminalruntime.Input, 0, len(input.Parts))
+				for _, part := range input.Parts {
+					data := part.Data
+					if part.Text != "" {
+						if len(data) != 0 || part.Kind != "text" {
+							return ok(wire(coreprotocol.Empty{}), usertext.InputError("Use text for typed words, or data for bytes."))
+						}
+						data = []byte(part.Text)
+					}
+					steps = append(steps, terminalruntime.Input{Kind: part.Kind, Data: data, Key: part.Key})
+				}
+				err = terminals.InputSequence(input.Lease, steps)
 			case "key":
 				err = terminals.Key(input.Lease, input.Key)
 			case "mouse":
@@ -325,7 +393,7 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			case "focus":
 				err = terminals.Focus(input.Lease, input.Focused)
 			default:
-				err = fmt.Errorf("invalid terminal input kind %q: use text, key, paste, mouse, focus, rename or clear", input.Kind)
+				err = fmt.Errorf("invalid terminal input kind %q: use text, key, paste, mouse, focus, rename, clear or sequence", input.Kind)
 			}
 			return ok(wire(coreprotocol.Empty{}), err)
 		}, true
@@ -348,7 +416,7 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 // the document lane's admission order.
 func terminalMethod(method string) bool {
 	switch method {
-	case coreprotocol.TerminalList, coreprotocol.TerminalCreate, coreprotocol.TerminalRows, coreprotocol.TerminalControl,
+	case coreprotocol.TerminalList, coreprotocol.TerminalCreate, coreprotocol.TerminalRows, coreprotocol.TerminalOutput, coreprotocol.TerminalWait, coreprotocol.TerminalStatus, coreprotocol.TerminalProcess, coreprotocol.TerminalControl,
 		coreprotocol.TerminalRelease, coreprotocol.TerminalInput, coreprotocol.TerminalResize, coreprotocol.TerminalClose:
 		return true
 	}
@@ -382,11 +450,11 @@ func (a *actor) applyResource(request coreprotocol.Request, result coreprotocol.
 
 func resourceMutation(method string) bool {
 	switch method {
-	case coreprotocol.DocumentEditorConfig, coreprotocol.DocumentRead, coreprotocol.DocumentSync, coreprotocol.TerminalList, coreprotocol.TerminalRows:
+	case coreprotocol.DocumentEditorConfig, coreprotocol.DocumentRead, coreprotocol.DocumentSync, coreprotocol.TerminalList, coreprotocol.TerminalRows, coreprotocol.TerminalOutput, coreprotocol.TerminalWait, coreprotocol.TerminalStatus:
 		return false
 	case coreprotocol.DocumentOpen, coreprotocol.DocumentCreateUntitled, coreprotocol.DocumentOpenUntitled, coreprotocol.DocumentSaveUntitled, coreprotocol.DocumentReviewUntitled,
 		coreprotocol.DocumentClose, coreprotocol.DocumentFormat, coreprotocol.DocumentEdit, coreprotocol.DocumentUndo, coreprotocol.DocumentRedo, coreprotocol.DocumentSave, coreprotocol.DocumentReload, coreprotocol.ProjectFormat,
-		coreprotocol.TerminalCreate, coreprotocol.TerminalControl, coreprotocol.TerminalRelease, coreprotocol.TerminalInput, coreprotocol.TerminalResize, coreprotocol.TerminalClose:
+		coreprotocol.TerminalCreate, coreprotocol.TerminalProcess, coreprotocol.TerminalControl, coreprotocol.TerminalRelease, coreprotocol.TerminalInput, coreprotocol.TerminalResize, coreprotocol.TerminalClose:
 		return true
 	}
 	return false

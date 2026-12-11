@@ -321,6 +321,15 @@ func (t *terminalReplica) ApplyTerminalFrame(msg *shellport.TerminalFrameMsg) er
 		next, old := msg.Projection, t.projections[msg.ID]
 		prediction, active := t.predicted[msg.ID]
 		delete(t.predicted, msg.ID)
+		if lease := t.inputLeases[msg.ID]; lease.Generation != 0 && next.ControlRevision > lease.Generation {
+			if input := t.inputs[msg.ID]; input != nil {
+				input.Cancel()
+			}
+			delete(t.inputs, msg.ID)
+			delete(t.inputLeases, msg.ID)
+			grid.echoConfirmed = false
+			active = false
+		}
 		if active {
 			remaining, matched, compatible := reconcileEcho(old, prediction, next)
 			grid.echoConfirmed = compatible && (matched || grid.echoConfirmed)

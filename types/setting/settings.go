@@ -345,6 +345,7 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 	}
 	applySparse(&out.Theme, ws.Theme)
 	applySparse(&out.Editor, ws.Editor)
+	out.LSP.ServerPriorities = nil
 	applySparse(&out.LSP, ws.LSP)
 	// No project attachment has requested language services. A saved switch
 	// still takes effect as soon as a project attachment joins the actor.
@@ -377,6 +378,7 @@ func OverridesFromDiff(app, working App) WorkspaceOverrides {
 	out.Git = sparseDiff(GitMappings{}, working.Git)
 	out.Theme = sparseDiff(app.Theme, working.Theme)
 	out.Editor = sparseDiff(app.Editor, working.Editor)
+	app.LSP.ServerPriorities = nil
 	out.LSP = sparseDiff(app.LSP, working.LSP)
 	out.Analysis = sparseDiff(DefaultWorkspaceAnalysis(), NormalizeWorkspaceAnalysis(working.Analysis))
 	out.Prediction = sparseDiff(DefaultWorkspacePrediction(), NormalizeWorkspacePrediction(working.Prediction))

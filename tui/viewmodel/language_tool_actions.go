@@ -29,6 +29,9 @@ func (m *App) openLanguageToolActions(msg settingsui.LanguageToolActionsMsg) tea
 	host := m.hostFor(body.ID())
 	local, ok := host.ScreenRect(body.ID())
 	rect, mounted := body.LanguageToolsTableBounds(host)
+	if msg.ToolID == "" {
+		rect, mounted = body.LanguageWorkspaceActionsBounds(host)
+	}
 	screen, visible := m.screenRectOf(body.ID())
 	if !ok || !mounted || !visible {
 		return nil

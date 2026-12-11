@@ -63,6 +63,8 @@ type Limits struct {
 type Request struct {
 	Owner          Owner
 	WorkspaceLimit int
+	// Priority orders waiting requests within this workspace. Ties are FIFO.
+	Priority int
 }
 
 type State string
@@ -123,6 +125,7 @@ type Governor struct {
 	entries    map[Owner]*entry
 	workspaces map[string]*workspace
 	queue      []*entry
+	nextOrder  uint64
 }
 
 type workspace struct {
@@ -134,6 +137,8 @@ type workspace struct {
 type entry struct {
 	observation Observation
 	changed     chan struct{}
+	priority    int
+	order       uint64
 }
 
 // Ticket is an opaque handle. Its zero value is invalid. Copying a handle does
@@ -202,16 +207,61 @@ func (g *Governor) Submit(request Request) (*Ticket, error) {
 			Owner: request.Owner, WorkspaceLimit: request.WorkspaceLimit,
 			State: Queued, Reason: "waiting for process capacity",
 		},
-		changed: make(chan struct{}),
+		changed: make(chan struct{}), priority: request.Priority, order: g.nextOrder,
 	}
+	g.nextOrder++
 	g.entries[request.Owner] = e
 	ws.retained++
 	if eligible {
 		g.grant(e)
 	} else {
 		g.queue = append(g.queue, e)
+		g.rankWorkspace(request.Owner.Workspace)
 	}
 	return &Ticket{governor: g, entry: e}, nil
+}
+
+// SetPriorities changes queued ranks for one workspace generation without
+// revoking grants or changing its FIFO positions relative to other workspaces.
+func (g *Governor) SetPriorities(workspaceID, generation string, ranks map[string]int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	changed := false
+	for _, entry := range g.queue {
+		owner := entry.observation.Owner
+		rank, ok := ranks[owner.Producer]
+		if ok && owner.Workspace == workspaceID && owner.Generation == generation && rank != entry.priority {
+			entry.priority = rank
+			changed = true
+		}
+	}
+	if changed {
+		g.rankWorkspace(workspaceID)
+	}
+}
+
+func (g *Governor) rankWorkspace(workspaceID string) {
+	var positions []int
+	var waiting []*entry
+	inOrder := true
+	before := func(a, b *entry) bool {
+		return a.priority < b.priority || a.priority == b.priority && a.order < b.order
+	}
+	for i, entry := range g.queue {
+		if entry.observation.Owner.Workspace != workspaceID {
+			continue
+		}
+		if len(waiting) > 0 && before(entry, waiting[len(waiting)-1]) {
+			inOrder = false
+		}
+		positions, waiting = append(positions, i), append(waiting, entry)
+	}
+	if !inOrder {
+		sort.Slice(waiting, func(i, j int) bool { return before(waiting[i], waiting[j]) })
+		for i, position := range positions {
+			g.queue[position] = waiting[i]
+		}
+	}
 }
 
 // Observe captures state and its mutation broadcast under the same lock. Wait

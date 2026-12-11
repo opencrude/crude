@@ -1,9 +1,13 @@
 package viewmodel
 
 import (
+	tea "charm.land/bubbletea/v2"
+	"context"
 	"reflect"
+	"time"
 
 	settingsui "crude/tui/screens/settingspages"
+	"crude/types/insight"
 	"crude/types/statuscenter"
 )
 
@@ -42,31 +46,45 @@ func (m *App) syncSettingsLanguageServers(snapshots []statuscenter.LSPServerHeal
 	}
 	m.settings.lspHealth = snapshots
 	for _, body := range m.settings.pages {
-		m.applyRemoteSettingsMessage(body.Model(), settingsui.LanguageServerHealthMsg{Target: body.Model(), Servers: snapshots})
+		if body.Model().Page() != settingsui.PageLanguageTools {
+			continue
+		}
+		m.applyRemoteSettingsMessage(body.Model(), settingsui.LanguageServerHealthMsg{Target: body.Model(), Servers: snapshots, Root: m.ws.RootPath()})
 	}
 }
 
-// controlLanguageServers applies a Settings request through the one LSP
-// lifecycle owner, then refreshes the projection at once.
-func (m *App) controlLanguageServers(msg settingsui.LanguageServerControlMsg) {
+// languageServerControlResult settles one control request. target is the
+// Settings page that asked, or nil for Problems and the editor status.
+type languageServerControlResult struct {
+	target *settingsui.Model
+	err    error
+}
+
+func (m *App) controlLanguageServers(msg settingsui.LanguageServerControlMsg) tea.Cmd {
+	if m.settingsOwner(msg.Target) == nil {
+		return nil
+	}
+	return m.sendLanguageServerControl(msg.Target, msg.Request)
+}
+
+// startLanguageServer starts only the open file's server, through the same
+// owner as Language Tools, so other explicitly stopped servers stay stopped.
+func (m *App) startLanguageServer(id string) tea.Cmd {
+	if id == "" {
+		return nil
+	}
+	return m.sendLanguageServerControl(nil, insight.LSPServerControl{Action: "start", Targets: []insight.LSPServerTarget{{ID: id}}})
+}
+
+func (m *App) sendLanguageServerControl(target *settingsui.Model, request insight.LSPServerControl) tea.Cmd {
+	if m.ws == nil || m.ws.LSPMgr() == nil {
+		return nil
+	}
 	manager := m.ws.LSPMgr()
-	if manager == nil {
-		return
-	}
-	switch {
-	case msg.All:
-		m.refreshLSP()
-	case msg.Action == "stop":
-		for _, id := range msg.IDs {
-			manager.StopServer(id)
-		}
-	default:
-		for _, id := range msg.IDs {
-			if !manager.RestartServer(id) {
-				m.Feedback.NotifyError("Language server is no longer available")
-			}
-		}
-	}
-	m.settings.lspHealth = nil
-	m.syncLanguageServerSettings()
+	request.WorkspaceRoot = m.ws.RootPath()
+	return m.clientIOCommand(context.Background(), func(parent context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		return languageServerControlResult{target: target, err: manager.ControlServers(ctx, request)}
+	})
 }

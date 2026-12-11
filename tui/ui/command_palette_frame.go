@@ -15,11 +15,12 @@ const (
 
 // CommandPaletteSpec configures a WindowFrame-backed command palette.
 type CommandPaletteSpec struct {
-	Title    string
-	Items    []ListItem
-	Selected int
-	Width    int
-	Height   int
+	Title             string
+	SearchPlaceholder string
+	Items             []ListItem
+	Selected          int
+	Width             int
+	Height            int
 }
 
 // BuildCommandPaletteFrame builds a WindowFrame + TextField + List command palette.
@@ -38,7 +39,10 @@ func BuildCommandPaletteFrame(th *theme.Theme, spec CommandPaletteSpec) *Compone
 	search := NewTextField(CPSearchField, tokens)
 	search.SetPrompt(SearchGlyphEnd(tokens))
 	search.SetPromptPlacement(PromptEnd)
-	search.SetPlaceholder("search commands")
+	if spec.SearchPlaceholder == "" {
+		spec.SearchPlaceholder = "search commands"
+	}
+	search.SetPlaceholder(spec.SearchPlaceholder)
 	search.SetSubmitAction(CPSubmitSearch)
 	// Opening the palette is input activity: keep the focused cursor visible
 	// immediately instead of inheriting an arbitrary wall-clock blink phase.

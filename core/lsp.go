@@ -9,6 +9,7 @@ import (
 	"crude/core/shellport"
 	"crude/types/insight"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/langserver"
 )
@@ -17,7 +18,7 @@ func lspMethod(method string) bool {
 	switch method {
 	case coreprotocol.LSPSnapshotMethod, coreprotocol.LSPNotifyWatchedFilesChanged,
 		coreprotocol.LSPSetActiveFile, coreprotocol.LSPStartForWorkspace, coreprotocol.LSPStop, coreprotocol.LSPRecheck, coreprotocol.LSPRestartAll, coreprotocol.LSPDiagnosticChangesMethod,
-		coreprotocol.LSPRestartServer, coreprotocol.LSPStopServer,
+		coreprotocol.LSPRestartServer, coreprotocol.LSPControlServers,
 		coreprotocol.LSPRequestDocumentSymbols, coreprotocol.LSPRequestHover,
 		coreprotocol.LSPRequestSignatureHelp:
 		return true
@@ -91,6 +92,10 @@ func (a *actor) prepareLSP(request coreprotocol.Request) (func(context.Context) 
 		}
 		result, err := runLSP(ctx, service, request.Method, in, root)
 		if err != nil {
+			var refusal usertext.InputError
+			if request.Method == coreprotocol.LSPControlServers && errors.As(err, &refusal) {
+				return rpccall.Fault(request, coreprotocol.FaultLanguageServerControlRefused, refusal.UserText())
+			}
 			if errors.Is(err, insight.ErrSignatureHelpUnsupported) {
 				return rpccall.Fault(request, coreprotocol.FaultSignatureHelpUnsupported, err.Error())
 			}
@@ -120,8 +125,8 @@ func runLSP(ctx context.Context, service shellport.LSPService, method string, in
 		out.Diagnostics = service.DiagnosticChanges(in.Since)
 	case coreprotocol.LSPRestartServer:
 		out.Applied = service.RestartServer(in.ServerID)
-	case coreprotocol.LSPStopServer:
-		out.Applied = service.StopServer(in.ServerID)
+	case coreprotocol.LSPControlServers:
+		err = service.ControlServers(ctx, in.Control)
 	case coreprotocol.LSPRequestDocumentSymbols:
 		out.Symbols = service.RequestDocumentSymbols(ctx, in.Path)
 	case coreprotocol.LSPRequestHover:

@@ -12,6 +12,20 @@ type LSPProjectProducer struct {
 	Spec setting.LSPServerSpec
 }
 
+// LSPServerTarget binds a row action to the observed launch at that root.
+type LSPServerTarget struct{ ID, InstanceID string }
+
+// LSPServerControl addresses exact retained targets, a newly resolved tool,
+// or the workspace as a whole. Only one of these selectors may be set.
+type LSPServerControl struct {
+	WorkspaceRoot      string
+	Action             string
+	Targets            []LSPServerTarget
+	Tool               string
+	AssemblyGeneration uint64
+	All                bool
+}
+
 type LSPStatus int
 
 const (
@@ -144,6 +158,7 @@ const (
 	LanguageActionTrustFolder   LanguageServiceAction = "trust_folder"   // opens the trust dialog
 	LanguageActionOpenSettings  LanguageServiceAction = "open_settings"  // Language servers settings
 	LanguageActionStartServers  LanguageServiceAction = "start_servers"  // Start Language Servers
+	LanguageActionStartServer   LanguageServiceAction = "start_server"   // start only the file's server
 	LanguageActionRestartServer LanguageServiceAction = "restart_server" // retry the failed server
 )
 
@@ -160,6 +175,8 @@ type LanguageServiceStatus struct {
 	// Action and ActionLabel name the next step and its exact control name.
 	Action      LanguageServiceAction
 	ActionLabel string
+	// ServerID is the exact server that LanguageActionStartServer starts.
+	ServerID string
 }
 
 // ServerAnalysis is scheduled diagnostic coverage for one launch and project root.

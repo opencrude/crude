@@ -30,6 +30,10 @@ const (
 	TerminalList            = "terminal.list"
 	TerminalCreate          = "terminal.create"
 	TerminalRows            = "terminal.rows"
+	TerminalOutput          = "terminal.output"
+	TerminalWait            = "terminal.wait"
+	TerminalStatus          = "terminal.status"
+	TerminalProcess         = "terminal.process"
 	TerminalControl         = "terminal.control"
 	TerminalRelease         = "terminal.release"
 	TerminalInput           = "terminal.input"
@@ -94,6 +98,8 @@ type TerminalIDRequest struct {
 	FromAbsent bool `json:"from_absent,omitempty"`
 }
 type TerminalRowsRequest struct {
+	Styles        bool   `json:"styles,omitempty"`
+	TextOffset    int    `json:"text_offset,omitempty"`
 	ID            string `json:"id"`
 	Start         int    `json:"start"`
 	Count         int    `json:"count"`
@@ -101,12 +107,30 @@ type TerminalRowsRequest struct {
 	HistoryEpoch  uint64 `json:"history_epoch"`
 	HistoryBase   uint64 `json:"history_base"`
 }
+
+// TerminalProcessRequest addresses the exact terminal child through its current lease.
+type TerminalProcessRequest struct {
+	Lease  terminalruntime.Lease `json:"lease"`
+	Action string                `json:"action"`
+}
+
 type TerminalResizeRequest struct {
 	Lease terminalruntime.Lease `json:"lease"`
 	Cols  int                   `json:"cols"`
 	Rows  int                   `json:"rows"`
 }
+
+// TerminalInputPart is one text, key, or raw byte part of a single input sequence.
+type TerminalInputPart struct {
+	Kind string         `json:"kind"`
+	Text string         `json:"text,omitempty"`
+	Data []byte         `json:"data,omitempty"`
+	Key  terminalvt.Key `json:"key"`
+}
+
 type TerminalInputRequest struct {
+	Text    string                `json:"text,omitempty"`
+	Parts   []TerminalInputPart   `json:"parts,omitempty"`
 	Lease   terminalruntime.Lease `json:"lease"`
 	Kind    string                `json:"kind"`
 	Key     terminalvt.Key        `json:"key"`

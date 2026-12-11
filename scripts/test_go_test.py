@@ -16,7 +16,10 @@ class GoGroupsTests(unittest.TestCase):
         self.assertCountEqual([name for group in groups for name in group], names)
         for name in names:
             self.assertEqual(sum(bool(re.fullmatch(test_go.pattern(group), name)) for group in groups), 1)
-        self.assertEqual(groups[-1], ["TestUploadBlackholeRecoveryDurableOwners"])
+        self.assertEqual(groups[-2:], [
+            ["TestBrowseHugeFlatDirectoryAndOffset"],
+            ["TestUploadBlackholeRecoveryDurableOwners"],
+        ])
 
     def test_empty_and_small_collections(self):
         self.assertEqual(test_go.partition([]), [])
@@ -31,8 +34,9 @@ class GoGroupsTests(unittest.TestCase):
         self.assertEqual(groups[-1], ["TestUploadBlackholeRecoveryDurableOwners"])
 
     def test_both_modes_run_every_package_and_case_once(self):
-        names = ["TestFirst", "TestLast", "ExampleUsage", "FuzzParser", "TestUploadBlackholeRecoveryDurableOwners"]
-        grouped = ("app", "core", "agent/session", "agent/turnloop", "tui/viewmodel", "workspace", "workspace/gitrepo")
+        names = ["TestFirst", "TestLast", "ExampleUsage", "FuzzParser", *test_go.STRESS_TESTS]
+        grouped = ("app", "core", "core/projectpath", "agent/session", "agent/turnloop",
+                   "tui/viewmodel", "workspace", "workspace/gitrepo")
         listing = "\n".join([*names, "BenchmarkNotATest", "ok ignored timing output"])
 
         def inventory(command, *, text):
@@ -59,6 +63,8 @@ class GoGroupsTests(unittest.TestCase):
                     for name in names:
                         self.assertEqual(sum(bool(re.fullmatch(pattern, name)) for pattern in patterns), 1)
                     self.assertFalse(any(re.fullmatch(pattern, "BenchmarkNotATest") for pattern in patterns))
+                    for stress in test_go.STRESS_TESTS:
+                        self.assertIn(f"^({stress})$", patterns)
 
     def test_a_failed_group_is_not_retried_or_hidden(self):
         failure = subprocess.CalledProcessError(1, ["go", "test"])

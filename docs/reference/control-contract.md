@@ -249,12 +249,32 @@ physical terminal pixels were displayed.
 
 Agents read and type through the same terminal owner that windows use.
 `terminal.rows` returns plain text lines with the cursor, screen mode and history
-position, not styled cells; start -1 reads the live screen. `terminal.control`
+position; start -1 reads the live screen. Set `styles` to read color and emphasis
+runs. Each run uses half-open UTF-8 byte offsets within its line, packed RGB
+foreground and background (`-1` for the default), and bits for bold, faint,
+italic, underline, strikethrough, and inverse in that order. When `More` is set,
+continue at `NextStart` and `NextTextOffset`. `terminal.control`
 returns the input lease and fails while a window or agent holds it unless
 `take_over` is set; the previous holder's next input then fails.
 `terminal.input` kind `text` types bytes as keystrokes (`\r` presses Enter),
 `paste` uses the terminal's paste mode, and an unknown kind names the valid ones.
-Waiting for output and reading output by sequence or time are open work in the
+Use `terminal.input` with `kind: sequence` to send text, keys and control bytes
+under one lease in one writer item. `terminal.release` returns that exact lease
+without removing the terminal. The previous holder cannot use it again.
+Mounted viewers receive a control revision even when the child is silent, so
+they can discard an older lease before typing.
+
+Use `terminal.output` to read original PTY bytes by `after` sequence or the
+half-open `from` / `until` time range. Continue a large read with `next`; `gap`
+means output was evicted. `terminal.wait` waits once for text, a regular
+expression, quiet time or exit without polling. A quiet interval is not evidence
+that a process hung. Latest-state notifications can coalesce; the retained
+sequence and timestamps are the evidence, including bytes overwritten on screen.
+`terminal.status` returns the child state and its last output time separately.
+`terminal.process` uses a current lease to stop, resume, or kill the owned child,
+without closing its terminal. A kill request does not prove exit; wait for its
+final output and exit event.
+Remaining lifecycle and scale checks are in the
 [terminal control issue](../issues/2026-12-08-agent-terminal-control.md).
 
 `terminal.open` additionally waits off Update for the created resource's

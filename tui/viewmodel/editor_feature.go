@@ -36,6 +36,9 @@ type editorFeature struct {
 	gitSince          time.Time // start of the current unrefreshed burst (hold cap)
 	gitCancel         context.CancelFunc
 	snippet           *editorSnippetState
+	abbreviation      abbreviationState
+	textPromptAnchor  *editorPopoverAnchor
+	tagKey            *tagKeyWork
 	ghost             *editorGhostView
 	buffers           *editor.BufferManager
 	dirtyPromptPath   string

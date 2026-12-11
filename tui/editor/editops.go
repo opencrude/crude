@@ -2,7 +2,9 @@ package editor
 
 import (
 	"crude/workspace/document"
+	"github.com/alecthomas/chroma/v2"
 	"slices"
+	"strings"
 )
 
 // This file implements modern-IDE editing operations: auto-closing pairs,
@@ -279,3 +281,70 @@ func (e *Editor) commentTokens() (line, blockStart, blockEnd string) {
 
 // toggleLineComment uses one source-qualified vector for every selected line.
 func (e *Editor) toggleLineComment() { _ = e.applyNativeLineAction("edit.toggleComment") }
+
+func (e *Editor) surroundPair(r rune) (string, bool) {
+	profile := e.editingLanguage().pairProfile
+	if profile == nil {
+		close, ok := autoClosePairs[r]
+		return string(close), ok
+	}
+	for _, pair := range profile.Surrounding {
+		if pair.Open == string(r) {
+			return pair.Close, true
+		}
+	}
+	return "", false
+}
+
+func (e *Editor) closingPair(r rune, offset int) (string, bool) {
+	profile := e.editingLanguage().pairProfile
+	if profile == nil {
+		close, ok := autoClosePairs[r]
+		return string(close), ok && e.shouldAutoClose(r)
+	}
+	next := e.runeAtCursor()
+	if next != 0 {
+		before := profile.Before
+		if before == "" {
+			before = ";:.,=}])> \n\t"
+		}
+		if !strings.ContainsRune(before, next) {
+			return "", false
+		}
+	}
+	e.buf.ensureCache()
+	raw := e.buf.cachedBytes
+	var best, closer string
+	context := e.indentationContext()
+	for _, pair := range profile.Closing {
+		if len(pair.Open) <= len(best) || !strings.HasSuffix(pair.Open, string(r)) {
+			continue
+		}
+		prefix := strings.TrimSuffix(pair.Open, string(r))
+		if offset < len(prefix) || string(raw[offset-len(prefix):offset]) != prefix {
+			continue
+		}
+		blocked := false
+		if len(pair.NotIn) > 0 && offset > 0 {
+			if !context.ready() {
+				continue
+			}
+			token := context.kind(max(0, offset-len(prefix)-1))
+			for _, name := range pair.NotIn {
+				switch name {
+				case "comment":
+					blocked = blocked || token.InCategory(chroma.Comment)
+				case "string":
+					blocked = blocked || token.InSubCategory(chroma.String)
+				case "regex":
+					blocked = blocked || token == chroma.LiteralStringRegex
+				}
+			}
+		}
+		if blocked {
+			continue
+		}
+		best, closer = pair.Open, pair.Close
+	}
+	return closer, best != ""
+}

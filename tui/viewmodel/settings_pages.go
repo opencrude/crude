@@ -96,6 +96,7 @@ func (m *App) newSettingsPage(page settingsui.Page) *settingsui.WorkspaceSetting
 	})
 	body.SetSaveScheduler(m.scheduleSettingsSave)
 	m.settings.pages = append(m.settings.pages, body)
+
 	m.bindSettingsServices(body)
 	if page == settingsui.PageAgents || page == "terminal" {
 		m.requestSettingsShellInventory()

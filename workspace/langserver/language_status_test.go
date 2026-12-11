@@ -146,3 +146,54 @@ func TestWaitingBehindOtherWorkspacesDoesNotBlameThisWorkspaceLimit(t *testing.T
 		t.Fatalf("released capacity did not start the server: %+v", status)
 	}
 }
+
+// With one server stopped, the file's status starts only that server. Start
+// all would undo the user's explicit Stop of every other server.
+func TestStoppedFileServerOffersItsOwnStart(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	goFile, pyFile := filepath.Join(root, "main.go"), filepath.Join(root, "tool.py")
+	editorSource(t, m, goFile, "package main\n")
+	editorSource(t, m, pyFile, "print(1)\n")
+	awaitLSP(t, func() bool { return len(r.Snapshot()) == 2 && len(m.ServerHealthSnapshots()) == 2 })
+	stop := insight.LSPServerControl{WorkspaceRoot: root, Action: "stop"}
+	for _, health := range m.ServerHealthSnapshots() {
+		awaitLSP(t, func() bool {
+			for _, now := range m.ServerHealthSnapshots() {
+				if now.ID == health.ID && now.InstanceID != "" {
+					stop.Targets = append(stop.Targets, insight.LSPServerTarget{ID: now.ID, InstanceID: now.InstanceID})
+					return true
+				}
+			}
+			return false
+		})
+	}
+	if err := m.ControlServers(t.Context(), stop); err != nil {
+		t.Fatal(err)
+	}
+	m.SetActiveFile(goFile)
+	// While the old instance closes there is nothing to start yet.
+	var language insight.LanguageServiceStatus
+	awaitLSP(t, func() bool {
+		language = m.ProjectInsights().Language
+		if language.Label == "Language server stopping" && language.Action != insight.LanguageActionNone {
+			t.Fatalf("a closing server offered an action: %+v", language)
+		}
+		return language.Label == "Language server stopped"
+	})
+	if language.Action != insight.LanguageActionStartServer || language.ServerID == "" ||
+		!strings.HasPrefix(language.ActionLabel, "Start ") || language.ActionLabel == "Start Language Servers" {
+		t.Fatalf("a stopped file server offered a workspace action: %+v", language)
+	}
+	start := insight.LSPServerControl{WorkspaceRoot: root, Action: "start", Targets: []insight.LSPServerTarget{{ID: language.ServerID}}}
+	if err := m.ControlServers(t.Context(), start); err != nil {
+		t.Fatal(err)
+	}
+	awaitLSP(t, func() bool {
+		started, stopped := false, false
+		for _, health := range m.ServerHealthSnapshots() {
+			started = started || health.ID == language.ServerID && health.InstanceID != ""
+			stopped = stopped || health.ID != language.ServerID && health.Status == "Stopped" && health.InstanceID == ""
+		}
+		return started && stopped
+	})
+}
