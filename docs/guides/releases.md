@@ -21,6 +21,10 @@ requires a clean committed tree, checks protocol-source freshness without
 regeneration, requires a baseline-CPU stamped native Ghostty library and cgo, injects
 the tag/full commit/UTC commit date, executes `--version`, collects Go dependency
 notices with go-licenses v2.0.1, then packages the executable, README and licenses.
+The collector cannot classify Goja's Lucent notice. For the reviewed `ftoa`
+subtree only, packaging checks the exact Goja version and the Lucent and V8
+notice hashes, and includes both files at their original paths in `licenses/go`.
+A dependency update, replacement, or changed notice stops packaging for review.
 Ghostty, its native dependencies, Go, vendored Pathwalk and Codex notices are
 included explicitly. Original Crude code is Apache-2.0; upstream licenses remain
 intact. `LICENSE-MIT` is not a dual-license offer for Crude.

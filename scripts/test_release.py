@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -100,6 +101,48 @@ class ReleaseTests(unittest.TestCase):
         (self.stage / "LICENSE-APACHE").unlink()
         with self.assertRaises(ValueError):
             release.package(self.stage, self.output, "v0.1.0", "linux")
+
+    def test_reviewed_go_notices_are_verified_and_copied(self):
+        source = self.root / "goja"
+        notices = {
+            "ftoa/LICENSE_LUCENE": b"first reviewed notice\n",
+            "ftoa/internal/fast/LICENSE_V8": b"second reviewed notice\n",
+        }
+        for name, data in notices.items():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        digests = {name: hashlib.sha256(data).hexdigest() for name, data in notices.items()}
+        module = {"Version": release.GOJA_VERSION, "Dir": str(source)}
+        with (
+            mock.patch.object(release, "GOJA_FTOA_NOTICES", digests),
+            mock.patch.object(release, "run", return_value=json.dumps(module)) as metadata,
+            mock.patch.object(release.subprocess, "run") as collect,
+        ):
+            release.save_go_notices(self.stage)
+            metadata.assert_called_once_with("go", "list", "-m", "-json", "github.com/dop251/goja")
+            collect.assert_called_once_with(
+                ["go-licenses", "save", ".", "--ignore=crude", "--ignore=github.com/dop251/goja/ftoa",
+                 f"--save_path={self.stage / 'licenses/go'}"], cwd=release.ROOT, check=True
+            )
+            for name, data in notices.items():
+                self.assertEqual((self.stage / "licenses/go/github.com/dop251/goja" / name).read_bytes(), data)
+
+            collect.reset_mock()
+            for change in ({"Version": "v0.0.0-other"}, {"Replace": {"Dir": "different-source"}}, {"Dir": ""}):
+                with self.subTest(change=change):
+                    metadata.return_value = json.dumps(module | change)
+                    with self.assertRaisesRegex(ValueError, "review the Goja ftoa notices"):
+                        release.save_go_notices(self.stage)
+            metadata.return_value = json.dumps(module)
+            path = source / "ftoa/LICENSE_LUCENE"
+            path.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Goja notice changed"):
+                release.save_go_notices(self.stage)
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, "Goja notice is missing"):
+                release.save_go_notices(self.stage)
+            collect.assert_not_called()
 
     def test_missing_icon_fails_closed(self):
         (self.stage / "crude-icon.ico").unlink()
