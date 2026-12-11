@@ -1,8 +1,11 @@
 package viewmodel
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/decision"
 	"crude/types/setting"
@@ -11,6 +14,71 @@ import (
 	"crude/workspace"
 	"crude/workspace/commandrun"
 )
+
+func TestAutomaticDecisionKeepsIdleComposerFocus(t *testing.T) {
+	app, projection := setupSessionDeckApp(t)
+	app.composer.input.SetInput("draft")
+	app.setFocusInput()
+	app.LastInteractionTime = time.Now().Add(-2 * shellQuietPeriod)
+	app.offerSessionDecision(func(focus bool) {
+		app.openSessionDecision("agent", "Goal", decision.Spec{
+			Purpose: "goal_resume", Title: "Resume the goal?",
+			Confirm: decision.Answer{Label: "Resume goal", Shortcut: "y"},
+			Cancel:  decision.Answer{Label: "Not now", Shortcut: "n"},
+		}, focus)
+	})
+	app.paintShellFrame()
+	if projection.deck.Active() == nil || projection.deck.Active().ID != sessionDecisionPanelID ||
+		!strings.Contains(shellText(app), "Resume the goal?") {
+		t.Fatal("the automatic decision was not shown immediately")
+	}
+	if app.sessionDeckFocused() || app.focusTarget() != FocusInput {
+		t.Fatal("an automatic decision appearing after a pause stole composer focus")
+	}
+	for _, r := range "yn" {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		runAppCommand(t, app, cmd)
+	}
+	if got := app.composer.input.Value(); got != "draftyn" || projection.decisionAgentID != "agent" {
+		t.Fatalf("typing changed the decision or lost the draft: %q", got)
+	}
+}
+
+func TestAutomaticDecisionAppearsWithoutReplacingFocusedSettings(t *testing.T) {
+	app, projection := setupSessionDeckApp(t)
+	app.openSessionSettings()
+	app.paintShellFrame()
+	focused := projection.deckHost.Focused()
+	app.LastInteractionTime = time.Now()
+	app.offerSessionDecision(func(focus bool) {
+		app.openSessionDecision("agent", "Goal", decision.Spec{
+			Purpose: "goal_resume", Title: "Resume the goal?",
+			Confirm: decision.Answer{Label: "Resume goal", Shortcut: "y"},
+			Cancel:  decision.Answer{Label: "Not now", Shortcut: "n"},
+		}, focus)
+	})
+	app.paintShellFrame()
+	if projection.decisionAgentID != "agent" || projection.deck.Count() != 2 {
+		t.Fatal("the automatic decision did not appear at once")
+	}
+	if !projection.deckFocused || projection.deck.Active().ID != sessionSettingsPanelID ||
+		projection.deckHost.Focused() != focused {
+		t.Fatal("the automatic decision displaced focused settings")
+	}
+	var attention bool
+	for _, panel := range projection.deck.Panels() {
+		if panel.ID == sessionDecisionPanelID {
+			attention = panel.Attention
+		}
+	}
+	if !attention || !strings.Contains(shellText(app), "Goal") {
+		t.Fatal("the decision was not visible in an attention-marked tab")
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Goal")
+	if projection.deck.Active().ID != sessionDecisionPanelID {
+		t.Fatal("the user could not open the pending decision")
+	}
+}
 
 func TestSessionDeckIsRetainedPerSession(t *testing.T) {
 	app := newFullTestApp(t)
