@@ -57,6 +57,31 @@ respectively. These are composited frames, not physical terminal scanout or
 packaged startup. The [T450 gate](../plans/stable-v1.md#gate-1-smooth-on-a-weak-machine)
 still requires the installed workload on the reference machine.
 
+### Model terminal journeys (2026-12-11)
+
+Each trial used the installed `b3e72001` Windows candidate in its own
+disposable profile and project, with `ollama/deepseek-v4.1-flash:1017`. YOLO
+was enabled with `/yolo` at the start of a fresh session. The model used only
+`crude_commands` and `crude_control` terminal operations: `terminal.open` on a
+visible PowerShell terminal, `terminal.control` with take-over, and text reads
+(`terminal.output` for the line game, `terminal.rows` with `start:-1` for the
+full-screen game). It had no vision, source or solver. Each result was checked
+against the game's own exit record. The working set is the sampled peak of
+the trial's shell and private core together, so shared pages count twice. CPU
+is the last observed counter, a lower bound. Other tests ran on the machine at
+the same time.
+
+| Game | Trials | Moves (blocked) | Peak working set | CPU | Requests | Peak context | Input tokens (cached) | Output tokens |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Line text | 4 | 22–23 (0–1) | 184.8–188.8 MiB | 14.7–15.8 s | 12–22 | 32,378–39,526 | 313,069–619,615 (275,328–582,912) | 3,179–4,624 |
+| Full screen | 3 | 18–20 (0) | 179.8–183.4 MiB | 13.2–15.9 s | 12–13 | 28,400–29,011 | 303,683–329,994 (274,432–300,544) | 2,505–3,486 |
+
+Token totals include tool discovery and the model's own reasoning context;
+they are not the terminal's cost alone. One more full-screen trial stopped
+before the model started, because the capture typed before the trust prompt
+appeared; it is not counted. These are host measurements on an i7, not T450
+results.
+
 ## Features are not a performance budget
 
 This rule binds every agent and every change. Never make Crude faster by

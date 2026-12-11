@@ -229,8 +229,7 @@ documents to read before changing each area.
 
 ### Issues (open user reports and requested work)
 
-- [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)
-  — reads, input, timing, lifecycles and concurrency for agent-driven terminals.
+No open issues.
 
 ## Documentation rules
 
