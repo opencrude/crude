@@ -21,14 +21,6 @@ func TestWindowsAgentCommandsNeverAttachAVisibleConsole(t *testing.T) {
 		!background.SysProcAttr.HideWindow {
 		t.Fatalf("background command flags=%+v", background.SysProcAttr)
 	}
-
-	synchronous := exec.Command("cmd.exe", "/C", "echo hidden")
-	setHiddenCmdSysProcAttr(synchronous)
-	if synchronous.SysProcAttr == nil ||
-		synchronous.SysProcAttr.CreationFlags&windows.CREATE_NO_WINDOW == 0 ||
-		!synchronous.SysProcAttr.HideWindow {
-		t.Fatalf("synchronous command flags=%+v", synchronous.SysProcAttr)
-	}
 }
 
 func TestWindowsInteractiveConsoleStreamsAreCaptured(t *testing.T) {

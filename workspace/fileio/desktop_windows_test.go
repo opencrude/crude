@@ -39,8 +39,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func testDesktopNativeLauncherArguments(t *testing.T) {
-	t.Helper()
+func TestDesktopNativeLauncherArguments(t *testing.T) {
 	source, err := os.Open(os.Args[0])
 	if err != nil {
 		t.Fatal(err)

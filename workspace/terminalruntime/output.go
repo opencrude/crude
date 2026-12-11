@@ -24,8 +24,8 @@ const (
 type OutputQuery struct {
 	ID    string    `json:"id"`
 	After *uint64   `json:"after,omitempty"`
-	From  time.Time `json:"from,omitempty"`
-	Until time.Time `json:"until,omitempty"`
+	From  time.Time `json:"from,omitzero"`
+	Until time.Time `json:"until,omitzero"`
 }
 
 // OutputChunk preserves PTY ingress order and time. Text is readable by default;

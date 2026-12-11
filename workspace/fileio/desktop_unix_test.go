@@ -10,8 +10,7 @@ import (
 	"testing"
 )
 
-func testDesktopNativeLauncherArguments(t *testing.T) {
-	t.Helper()
+func TestDesktopNativeLauncherArguments(t *testing.T) {
 	dir := t.TempDir()
 	output := filepath.Join(dir, "arguments")
 	name := "xdg-open"
@@ -24,7 +23,7 @@ func testDesktopNativeLauncherArguments(t *testing.T) {
 	}
 	t.Setenv("CRUDE_TEST_DESKTOP_ARGS", output)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	file := filepath.Join(dir, "a&b.txt")
+	file := filepath.Join(dir, "a & b; $(literal).txt")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
