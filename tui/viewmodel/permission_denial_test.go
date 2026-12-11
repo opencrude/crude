@@ -25,6 +25,12 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 					app.composer.input.SetInput(draft)
 				}
 				emitTestPermission(app, "child-a", "denied-block")
+				if route == "modal-key" {
+					letPromptAppear(app)
+					if app.agents.prompt == nil {
+						t.Fatal("background permission did not open after the input pause")
+					}
+				}
 				app.paintShellFrame()
 				status, _ := app.ws.Status().Agent("child-a")
 				if !status.NeedsAction || status.Phase != statuscenter.AgentApproval {
@@ -48,6 +54,10 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 					}
 					app.Update(cmd())
 				case "dock-key":
+					app.setFocusInput()
+					_, focus := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+					runAppCommand(t, app, focus)
+					app.paintShellFrame()
 					app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyTab})
 					_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: 'n', Text: "n"})
 					if cmd == nil {

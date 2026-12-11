@@ -159,12 +159,12 @@ func (m *App) openNextAgentPrompt() {
 	}
 	now := time.Now()
 	canPresent := m.canPresentAgentPrompt(now)
+	canDock := m.pointerSettled()
 	// Registry order is arrival order. Docked requests stay retained in their
 	// family when the user leaves; only never-docked requests enter the FIFO modal.
 	// Errand starts in a modal, even on its own tab. Only an explicit
 	// Inspect agent action moves that exact request into the ordinary deck.
-	// A deck in the visible session opens at once, even while the user types;
-	// it takes keyboard focus only when the floating prompt could have.
+	// A deck in the visible session opens without changing keyboard focus.
 	for _, state := range append([]*agentPromptState(nil), m.agents.prompts...) {
 		if m.ws.AgentMgr().Node(state.request.agentID) == nil {
 			m.removeAgentPrompt(state)
@@ -184,13 +184,12 @@ func (m *App) openNextAgentPrompt() {
 				m.agents.prompt = nil
 			}
 		}
-		if !state.inline && m.agentPromptDockable(state) && (m.agents.prompt == state || m.deckCanOpen(state.projection, now)) {
-			takeFocus := canPresent
+		if !state.inline && m.agentPromptDockable(state) && (m.agents.prompt == state || canDock) {
 			if m.agents.prompt == state {
 				m.overlayHost.Close(ui.OverlayAgentPrompt)
-				m.agents.prompt, takeFocus = nil, true
+				m.agents.prompt = nil
 			}
-			m.openInlineAgentPrompt(state, takeFocus)
+			m.openInlineAgentPrompt(state, false)
 		}
 	}
 	if canPresent && m.agents.prompt == nil && !m.inspectedPromptVisible() && m.overlayHost != nil {
@@ -210,11 +209,8 @@ func (m *App) openNextAgentPrompt() {
 	m.syncAgentPromptBlocking()
 }
 
-// Agent requests can arrive at any time. A request may take keyboard focus
-// (a floating prompt, or a deck's choices) only after a pause in shell input,
-// not a component's cursor state: the editor, all text fields, terminals and
-// the composer have different caret lifecycles. Never preempt an existing
-// modal or pointer drag.
+// Floating requests may take focus only after a pause in shell input, not a
+// component's cursor state. Never preempt an existing modal or pointer drag.
 func (m *App) canPresentAgentPrompt(now time.Time) bool {
 	if !m.shellInputQuiet(now) || !m.pointerSettled() {
 		return false
@@ -248,16 +244,6 @@ func (m *App) pointerSettled() bool {
 	return true
 }
 
-// deckCanOpen reports whether a session deck may show a new panel now. A deck
-// opens without delay; it waits only for a drag, and while the user works in
-// that same focused deck, where a new panel would take the keys.
-func (m *App) deckCanOpen(projection *sessionProjection, now time.Time) bool {
-	if projection == nil || !m.pointerSettled() {
-		return false
-	}
-	return m.shellInputQuiet(now) || projection != m.activeSessionDeck() || !projection.deckFocused
-}
-
 // agentPromptDockable reports that a request belongs in its family's visible
 // deck rather than the floating prompt.
 func (m *App) agentPromptDockable(state *agentPromptState) bool {
@@ -271,7 +257,7 @@ func (m *App) tickAgentPrompts(now time.Time) {
 	}
 	canPresent := m.canPresentAgentPrompt(now)
 	for _, state := range m.agents.prompts {
-		if !state.inline && (canPresent || m.agentPromptDockable(state) && m.deckCanOpen(state.projection, now)) {
+		if !state.inline && (canPresent || m.agentPromptDockable(state)) {
 			m.openNextAgentPrompt()
 			return
 		}
@@ -323,12 +309,12 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState, takeFocus bool) {
 	if node := m.ws.AgentMgr().Node(name); node != nil && node.Label != "" {
 		name = node.Label
 	}
-	projection.deck.Open(ui.PanelEntry{
+	m.openProjectionPanel(projection, ui.PanelEntry{
 		ID: state.panelID(), Title: name + ": " + label, OwnerID: state.request.agentID,
 		Content: content, Closable: true, Policy: ui.PanelBlocking, BlockingGroup: "agent-prompts",
 		CloseAction: "agent-prompt.close", PreferredHeight: 12,
 		FocusID: focus,
-	})
+	}, takeFocus)
 	if takeFocus && projection.deck.Active().ID == state.panelID() {
 		projection.deckFocused, projection.deckFocus = true, focus
 		if projection == m.activeSessionDeck() {

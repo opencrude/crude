@@ -85,7 +85,12 @@ jobs:
       - name: Windows agent shell and output
         if: runner.os == 'Windows'
         shell: pwsh
+        # Concurrent compilation of viewmodel and core/workspace ran past the
+        # hosted Windows job deadline. Bound build and compiler concurrency;
+        # do not skip or retry any tests.
+        env:
+          GOMAXPROCS: 2
         run: |
           . ./scripts/libghostty_env.ps1
-          go test -count=1 -timeout=90s -run '^Test(AgentCommandsRunInTheConfiguredShellEndToEnd|AgentShellAutoPrefersGitBashOnWindows|AgentAutoDoesNotChangeNewTerminalShell|WindowsCommandExamplesFollowTheUserNotTheToolShell|WindowsLaunchEvidenceDoesNotGuessFromInstalledShells|InvokingWindowsShellProcess|InvokingUnixShellProcess|LinuxPlatformDistinguishesTermuxAndGuests|WSLCustomKernelUsesInteropEvidence|UserCommandShellEvidenceAppendsWithoutRebasing|InstallerGitBashIsDetected|MainAgentChoosesTheAgentCommandShell|ConnectedGitChangesCheckboxJourney|ConnectedReplyIsVisibleBeforeWaitFinishes|ConnectedPromptAppearsWhenContinuingParkedRun|ConnectedTranscriptKeepsLiveOrderAfterColdReopen|RestoredTranscriptKeepsAddressedDeliveryOrder|DisplayEvidenceSurvivesOlderBuildUpgrades|ControlGatewayReadRevisionAndBoundedMutationReceipt|GitWorktreeApplyRejectsADocumentOpenedAfterReview|GitNativePatchPreservesAcceptedUnsavedText|GitShelfLeavesDiskAloneWhenDocumentCheckFails)$' ./agent/session ./agent/sessiondb ./agent/prompt ./agent/hostshell ./types/setting ./tui/screens/settingspages ./tui/viewmodel ./core ./workspace
+          go test -p 1 -count=1 -timeout=90s -run '^Test(AgentCommandsRunInTheConfiguredShellEndToEnd|AgentShellAutoPrefersGitBashOnWindows|AgentAutoDoesNotChangeNewTerminalShell|WindowsCommandExamplesFollowTheUserNotTheToolShell|WindowsLaunchEvidenceDoesNotGuessFromInstalledShells|InvokingWindowsShellProcess|InvokingUnixShellProcess|LinuxPlatformDistinguishesTermuxAndGuests|WSLCustomKernelUsesInteropEvidence|UserCommandShellEvidenceAppendsWithoutRebasing|InstallerGitBashIsDetected|MainAgentChoosesTheAgentCommandShell|ConnectedGitChangesCheckboxJourney|ConnectedReplyIsVisibleBeforeWaitFinishes|ConnectedPromptAppearsWhenContinuingParkedRun|ConnectedTranscriptKeepsLiveOrderAfterColdReopen|RestoredTranscriptKeepsAddressedDeliveryOrder|DisplayEvidenceSurvivesOlderBuildUpgrades|ControlGatewayReadRevisionAndBoundedMutationReceipt|GitWorktreeApplyRejectsADocumentOpenedAfterReview|GitNativePatchPreservesAcceptedUnsavedText|GitShelfLeavesDiskAloneWhenDocumentCheckFails)$' ./agent/session ./agent/sessiondb ./agent/prompt ./agent/hostshell ./types/setting ./tui/screens/settingspages ./tui/viewmodel ./core ./workspace
           if ($LASTEXITCODE -ne 0) { throw 'Native connected regressions failed' }

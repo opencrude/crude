@@ -164,9 +164,9 @@ another speed.
   plan?** with **Implement**, **New session**, **Review** and **Keep
   planning**. The offer is bound to the revision that turn recorded (its turn
   generation); a stale proposal or delayed completion cannot be offered as a
-  later turn's result. The offer opens in the session deck at once; it takes
-  keyboard focus only after the shell-wide input pause, so typing continues
-  in the draft. Press Tab to use the choice keys, or click a button.
+  later turn's result. The offer opens in the session deck at once without
+  taking keyboard focus, so typing continues in the draft. Click the deck
+  and press Tab to use the choice keys, or click a button.
 - The header shows **Plan mode** for the selected session. The footer confirms
   both toggles and retains **Plan · next turn** while enabled; an already
   running turn keeps the policy it started with.

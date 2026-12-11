@@ -345,12 +345,6 @@ func (m *App) focusMainGroup(id window.GroupID) {
 	}
 	m.unfocus()
 	m.handleTabSwitch()
-	if projection := m.activeSessionDeck(); projection != nil && m.sessionDeckBlocking() {
-		if panel := projection.deck.Active(); panel != nil {
-			projection.deckFocused = true
-			projection.deckFocus = panel.FocusID
-		}
-	}
 	m.forceFrame()
 }
 

@@ -101,6 +101,16 @@ func sessionDecisionPanel(screen *decision.Screen, title string) ui.PanelEntry {
 	return ui.PanelEntry{ID: sessionDecisionPanelID, Title: title, Content: screen, Closable: false, Policy: ui.PanelInteractive, PreferredHeight: 12}
 }
 
+// openProjectionPanel retains an actively used panel when a new one arrives
+// automatically. The new tab is visible and marked for attention at once.
+func (m *App) openProjectionPanel(projection *sessionProjection, panel ui.PanelEntry, focus bool) {
+	if !focus && projection == m.activeSessionDeck() && projection.deckFocused {
+		projection.deck.OpenBackground(panel)
+		return
+	}
+	projection.deck.Open(panel)
+}
+
 // openSessionDecision asks the active session one docked yes/no question
 // about agentID's session; a newer question replaces an unanswered one. An
 // explicit command focuses its decision; an automatic offer passes
@@ -114,7 +124,7 @@ func (m *App) openSessionDecision(agentID, title string, spec decision.Spec, foc
 	projection.decision.Show(spec)
 	projection.decisionAgentID, projection.decisionData = agentID, ""
 	projection.deck.Close(sessionDecisionPanelID)
-	projection.deck.Open(sessionDecisionPanel(projection.decision, title))
+	m.openProjectionPanel(projection, sessionDecisionPanel(projection.decision, title), focus)
 	if panel := projection.deck.Active(); panel == nil || panel.ID != sessionDecisionPanelID {
 		projection.deckHost.MarkLayout()
 		return
@@ -126,28 +136,27 @@ func (m *App) openSessionDecision(agentID, title string, spec decision.Spec, foc
 	projection.deckHost.MarkLayout()
 }
 
-// Automatic offers are decks like agent prompts: they open at once and take
-// focus only after an input pause. An explicit user command opens and focuses
-// its own decision immediately. The offer rechecks its source at display.
+// Automatic offers open without taking focus. An explicit user command opens
+// and focuses its own decision. The offer rechecks its source at display.
 func (m *App) offerSessionDecision(present func(focus bool)) {
 	if projection := m.activeSessionProjection(); projection != nil {
 		projection.decisionOffer = present
-		m.tickSessionDecision(time.Now())
+		m.tickSessionDecision()
 	}
 }
 
-func (m *App) tickSessionDecision(now time.Time) {
+func (m *App) tickSessionDecision() {
 	if m.sessions.projections == nil {
 		return
 	}
 	projection := m.sessions.projections.items[m.ActiveSession]
 	if projection == nil || projection.decisionOffer == nil || projection.decisionAgentID != "" ||
-		m.agents.prompt != nil || m.sessionDecisionPending() || !m.deckCanOpen(projection, now) {
+		m.agents.prompt != nil || m.sessionDecisionPending() || !m.pointerSettled() {
 		return
 	}
 	present := projection.decisionOffer
 	projection.decisionOffer = nil
-	present(m.canPresentAgentPrompt(now))
+	present(false)
 }
 
 func (m *App) openSessionYoloPanel() {
@@ -255,7 +264,17 @@ func (m *App) sessionDeckCapturesInput() bool {
 // choices still need Tab or a click before keys answer.
 func (m *App) focusPendingDeck() {
 	projection := m.activeSessionDeck()
-	if projection == nil || !m.sessionDeckBlocking() {
+	if projection == nil {
+		return
+	}
+	if !m.sessionDeckBlocking() {
+		for _, state := range m.agents.prompts {
+			if state.inline && state.projection == projection && projection.deck.Activate(state.panelID()) {
+				break
+			}
+		}
+	}
+	if !m.sessionDeckBlocking() {
 		return
 	}
 	m.setTermDockFocused(false)

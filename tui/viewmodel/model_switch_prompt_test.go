@@ -93,6 +93,10 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 	if !inline(two.app) || len(requests) != 0 {
 		t.Fatal("an unfocused choice answered the model switch")
 	}
+	press(tea.KeyEnter) // Open the pending deck without sending the draft.
+	if !two.app.sessionDeckFocused() {
+		t.Fatal("Enter did not focus the pending model switch")
+	}
 	press(tea.KeyTab) // Reader -> Do not ask again
 	press(tea.KeySpace)
 	if !strings.Contains(two.app.View().RenderContent(), "[x] Do not ask again") {
