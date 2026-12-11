@@ -45,8 +45,7 @@ func TestAttachmentOpenGeneralFieldChoicesAndSearch(t *testing.T) {
 	}
 	m := New(theme.DefaultDark(), setting.App{}, nil)
 	for _, query := range []string{"attachments", "attachment-open", "low-resolution"} {
-		m.SetSearchQuery(query)
-		if !slices.Contains(m.visibleCategoryIndices(), catUI) {
+		if !slices.Contains(searchPages(m, query), catUI) {
 			t.Fatalf("General not discoverable by %q", query)
 		}
 	}

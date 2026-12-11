@@ -42,8 +42,8 @@ func TestCapabilityDeepLinkReflowsRetainedSettingsBeforeFirstPaint(test *testing
 		test.Fatalf("Skills deep-link painted another retained catalog:\n%s", first)
 	}
 	app.openCapabilityManager(captypes.KindMCP, "", "")
-	if !strings.Contains(paint(), "Search MCP") || app.Win.ActiveTab().ID != tab {
-		test.Fatal("MCP deep-link did not retain and reflow the same Settings frame")
+	if !strings.Contains(paint(), "Search MCP") || app.Win.ActiveTab().ID == tab || app.Win.TabByID(tab) == nil {
+		test.Fatal("MCP deep-link did not open a separate tab and retain Skills")
 	}
 }
 

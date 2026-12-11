@@ -17,7 +17,7 @@ import (
 func TestSettingsScrollbarReachesBottomAcrossResize(t *testing.T) {
 	th := theme.DefaultDark()
 	model := New(th, setting.App{}, nil)
-	model.SelectAccounts()
+	model.SelectCategory(catAccounts)
 	if err := model.beginAccountEdit(true, "openai"); err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +52,8 @@ func TestSettingsScrollbarReachesBottomAcrossResize(t *testing.T) {
 			if settled := paint(); settled != immediate {
 				t.Fatal("settled frame moved after scrollbar release")
 			}
-			if footer := s.Bounds().H - 1; s.scope.Bounds().Y >= s.form.Bounds().Y || s.accountEditorBar.Bounds().Y != footer {
-				t.Fatal("scope did not stay above the form and actions below it")
+			if last := s.Bounds().H - bottomPad - 1; s.accountEditorBar.Bounds().Y != last || s.accountEditorBar.Bounds().X != s.contentRect.X {
+				t.Fatal("the account actions left the bottom left of the page")
 			}
 		})
 	}

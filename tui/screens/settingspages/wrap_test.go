@@ -41,11 +41,11 @@ func TestWrapColumnNativeSettingsRoundTripAndInheritance(t *testing.T) {
 		for _, digit := range input {
 			host.Handle(tea.KeyPressMsg{Code: digit, Text: string(digit)})
 		}
-		result := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-		if result.Cmd == nil {
+		request, ok := m.PrepareSave()
+		if !ok {
 			t.Fatal("valid wrap column blocked Save", m.SaveError())
 		}
-		edits := result.Cmd().(SaveMsg).Edits
+		edits := request.Edits
 		if len(edits) != 1 || !slices.Equal(edits[0].Path, path) || string(edits[0].After) != input {
 			t.Fatalf("expected one explicit wrap column edit, got %+v", edits)
 		}
@@ -110,11 +110,11 @@ func TestWrapColumnInvalidInputBlocksSaveWithoutLosingDraft(t *testing.T) {
 	for _, invalid := range "-1" {
 		host.Handle(tea.KeyPressMsg{Code: invalid, Text: string(invalid)})
 	}
-	if !root.actions.ActionEnabled("settings.save") {
-		t.Fatal("invalid draft disappeared from unsaved state")
+	if !m.hasUnsavedPreferences() {
+		t.Fatal("invalid value disappeared from the page")
 	}
-	if result := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"}); result.Cmd != nil || m.Saving() {
-		t.Fatal("a negative wrap column emitted a save")
+	if _, ok := m.PrepareSave(); ok || m.Saving() || m.SaveError() != "Not saved. Correct Word wrap column." {
+		t.Fatalf("a negative wrap column was saved or gave no guidance: %q", m.SaveError())
 	}
 	field := root.form.Field("word-wrap-column")
 	if !field.FieldState().HasErrors() || field.FieldState().Value.String() != "-1" {
@@ -124,11 +124,11 @@ func TestWrapColumnInvalidInputBlocksSaveWithoutLosingDraft(t *testing.T) {
 	if reset.Cmd == nil {
 		t.Fatal("the Editor page did not offer to discard the invalid value")
 	}
-	request := reset.Cmd().(ResetSectionMsg)
-	if !m.BeginPageReset(request.Category) {
+	resetRequest := reset.Cmd().(ResetSectionMsg)
+	if !m.BeginPageReset(resetRequest.Category) {
 		t.Fatal("reset was incorrectly blocked by an invalid draft")
 	}
-	m.FinishSave(errors.New("reset failed"))
+	m.FinishPageReset(errors.New("reset failed"))
 	for _, category := range []int{catAppearance, catEditor} {
 		next := m.SectionResetModel(setting.App{}, setting.App{}, setting.WorkspaceOverrides{}, category)
 		if got, want := next.invalidWrapColumn(), category != catEditor; got != want {
@@ -137,11 +137,11 @@ func TestWrapColumnInvalidInputBlocksSaveWithoutLosingDraft(t *testing.T) {
 	}
 	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	host.Handle(tea.KeyPressMsg{Code: '1', Text: "1"})
-	result := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if result.Cmd == nil || !m.Saving() {
+	request, ok := m.PrepareSave()
+	if !ok || !m.Saving() {
 		t.Fatal("correcting the input did not allow Save")
 	}
-	edits := result.Cmd().(SaveMsg).Edits
+	edits := request.Edits
 	if len(edits) != 1 || string(edits[0].After) != "1" {
 		t.Fatalf("corrected draft emitted unexpected edits: %+v", edits)
 	}

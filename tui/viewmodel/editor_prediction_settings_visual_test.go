@@ -39,14 +39,11 @@ import (
 //
 //	key:F4
 //	key:Tab key:ctrl+a type:0 key:F2 key:Right key:F4
-//	key:F3 key:Return key:F4
 //	key:F2 key:Tab key:ctrl+a key:BackSpace type:4200 key:F4
-//	key:F3 key:Return key:F4
 //	key:F2 key:Left key:F4
-//	key:F3 key:Return key:F4
 //	quit:F9
 //
-// F2 focuses only prediction.mode; F3 focuses only the actual footer. F4 is a
+// F2 focuses only prediction.mode. F4 is a
 // read-only observer, waiting at most eight seconds for real save/publication
 // completion. None sets field values, invokes Save, manufactures an ACK, grants
 // authority, or retires work. Every scored action is ordinary App.Update input.
@@ -75,21 +72,15 @@ const predictionSettingsPrivateDraft = "private prediction settings visual draft
 // Expectations are literal journey outcomes, not derived from a UI collector or
 // the persistence implementation. Account/format are configured separately.
 var predictionSettingsVisualPhases = []struct {
-	name         string
-	draftMode    setting.EditorPredictionMode
-	draftCap     int64
-	savedMode    setting.EditorPredictionMode
-	savedCap     int64
-	grant, dirty bool
-	enters       int
+	name                 string
+	draftMode, savedMode setting.EditorPredictionMode
+	draftCap, savedCap   int64
+	grant, dirty         bool
 }{
-	{"Off paint", setting.PredictionOff, 0, setting.PredictionOff, 0, false, false, 0},
-	{"Light zero-cap draft", setting.PredictionAsk, 0, setting.PredictionOff, 0, false, true, 0},
-	{"zero-cap Save refused", setting.PredictionAsk, 0, setting.PredictionOff, 0, false, true, 1},
-	{"exact cap 4200 paint", setting.PredictionAsk, 4200, setting.PredictionOff, 0, false, true, 1},
-	{"saved Light bound grant", setting.PredictionAsk, 4200, setting.PredictionAsk, 4200, true, false, 2},
-	{"Off draft retains committed Light", setting.PredictionOff, 4200, setting.PredictionAsk, 4200, true, true, 2},
-	{"saved Off clears grant", setting.PredictionOff, 4200, setting.PredictionOff, 4200, false, false, 3},
+	{"Off", setting.PredictionOff, setting.PredictionOff, 0, 0, false, false},
+	{"Invalid cap remains local", setting.PredictionAsk, setting.PredictionOff, 0, 0, false, true},
+	{"Light applies", setting.PredictionAsk, setting.PredictionAsk, 4200, 4200, true, false},
+	{"Off clears grant", setting.PredictionOff, setting.PredictionOff, 4200, 4200, false, false},
 }
 
 type predictionSettingsVisualProbe struct{}
@@ -155,14 +146,6 @@ func (m *predictionSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd)
 				return m, tea.Quit
 			}
 			_, command = m.App.Update(predictionSettingsVisualProbe{})
-		case tea.KeyF3:
-			if body := m.body(); body != nil {
-				body.FocusActions()
-			} else {
-				m.failure = fmt.Errorf("footer focus lost its mounted settings owner")
-				return m, tea.Quit
-			}
-			_, command = m.App.Update(predictionSettingsVisualProbe{})
 		case tea.KeyF4:
 			if m.checkPending || m.phase >= len(predictionSettingsVisualPhases) {
 				m.failure = fmt.Errorf("unexpected duplicate observation at phase %d", m.phase)
@@ -173,7 +156,7 @@ func (m *predictionSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd)
 			_, command = m.App.Update(predictionSettingsVisualProbe{})
 		case tea.KeyF9:
 			if m.checkPending || m.phase != len(predictionSettingsVisualPhases) || m.calls.Load() != 0 {
-				m.failure = fmt.Errorf("prediction preferences journey incomplete: phases=%d/7 pending=%t HTTP=%d",
+				m.failure = fmt.Errorf("prediction preferences journey incomplete: phases=%d/4 pending=%t HTTP=%d",
 					m.phase, m.checkPending, m.calls.Load())
 			}
 			return m, tea.Quit
@@ -234,7 +217,10 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 	if model.Saving() {
 		return false, nil
 	}
-	if m.phase == 4 || m.phase == 6 {
+	if m.phase >= 2 {
+		if model.SaveDue() {
+			return false, nil
+		}
 		if model.SaveError() != "" {
 			// Do not print operational errors that might contain connection data.
 			return false, fmt.Errorf("native footer Save reported an error")
@@ -244,10 +230,9 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 			return false, nil // Actual publication may still be queued.
 		}
 	}
-	if m.enters != want.enters ||
-		draft.Prediction != (setting.WorkspacePrediction{
-			Mode: want.draftMode, HourlyTokenLimit: want.draftCap,
-		}) ||
+	if draft.Prediction != (setting.WorkspacePrediction{
+		Mode: want.draftMode, HourlyTokenLimit: want.draftCap,
+	}) ||
 		saved.Prediction != (setting.WorkspacePrediction{
 			Mode: want.savedMode, HourlyTokenLimit: want.savedCap,
 		}) || (len(model.Edits()) != 0) != want.dirty {
@@ -276,7 +261,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 		if !rootBound || !connectionBound || !grantPresent {
 			return false, fmt.Errorf("saved Light lacks the exact fixture root/connection or owner-generated grant")
 		}
-		if m.phase == 4 {
+		if m.phase == 2 {
 			m.originalGrant = overlay.PredictionGrantID
 		} else if overlay.PredictionGrantID != m.originalGrant {
 			return false, fmt.Errorf("unsaved Off draft replaced the committed Light grant")
@@ -288,7 +273,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 	if overlay.AnalysisRootIdentity != "" {
 		return false, fmt.Errorf("prediction consent created an independent analysis grant")
 	}
-	if m.phase < 4 {
+	if m.phase < 2 {
 		if len(overlay.Prediction) != 0 {
 			return false, fmt.Errorf("unsaved or refused enable wrote a partial preference overlay")
 		}
@@ -298,22 +283,24 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 			return false, fmt.Errorf("published durable preference overlay differs from exact committed choice")
 		}
 	}
-	if m.phase == 2 {
-		if model.SaveError() != "Correct the highlighted Code Intelligence fields before saving." ||
-			!form.Field("prediction.mode").FieldState().HasErrors() ||
+	if m.phase == 1 {
+		if model.SaveError() == "" {
+			return false, nil
+		}
+		if !form.Field("prediction.mode").FieldState().HasErrors() ||
 			!form.Field("prediction.hourly_token_limit").FieldState().HasErrors() {
 			return false, fmt.Errorf("footer Enter did not visibly refuse enabled zero-cap consent")
 		}
 	}
 	paint := ansi.Strip(m.App.View().RenderContent())
-	for _, label := range []string{"Workspace", "Code Intelligence", "Save"} {
+	for _, label := range []string{"Workspace", "Code Intelligence"} {
 		if !strings.Contains(paint, label) {
 			return false, fmt.Errorf("native frame does not paint literal %q", label)
 		}
 	}
 	// The mode row is near the bottom of a long real page. Native focus, not
 	// observer scrolling, reveals it; exact cap entry reveals the next row.
-	if m.phase == 3 {
+	if m.phase == 2 {
 		if !strings.Contains(paint, "Hourly limit") || !strings.Contains(paint, "4200") {
 			return false, fmt.Errorf("native cap row does not paint literal Hourly cap / 4200")
 		}
@@ -328,24 +315,11 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 				form.Field("prediction.mode").Bounds(), paint)
 		}
 	}
-	if want.dirty && model.SaveError() == "" {
-		// Require readable status on the actual footer row, never accept the
-		// unrelated category-rail marker as evidence that Save is unsaved.
-		visible := false
-		for line := range strings.SplitSeq(paint, "\n") {
-			if strings.Contains(line, "Save") &&
-				strings.Contains(line, "● Unsaved") {
-				visible = true
-			}
-		}
-		if !visible {
-			return false, fmt.Errorf("native footer lost visible unsaved status:\n%s", paint)
-		}
+	if strings.Contains(paint, "[ Save ]") || strings.Contains(paint, "Unsaved changes") {
+		return false, fmt.Errorf("retired save chrome was painted")
 	}
-	// At the constrained grid the error status is elided beside Save/Close.
-	// Its exact full model text was independently checked above.
-	if m.phase == 2 && (!strings.Contains(paint, "Correct") || !strings.Contains(paint, "positive hourly")) {
-		return false, fmt.Errorf("native footer does not paint its zero-cap Save refusal")
+	if m.phase == 1 && !strings.Contains(paint, "Not saved. Correct") {
+		return false, fmt.Errorf("invalid cap has no guidance")
 	}
 	line := fmt.Sprintf("F4 VERIFIED phase=%d name=%q grid=%dx%d draft=%s cap=%d committed=%s committed_cap=%d root_bound=%t connection_bound=%t grant_present=%t analysis=static_only defaults=off private_composer=preserved provider_HTTP=0\n",
 		m.phase, want.name, m.width, m.height, want.draftMode, want.draftCap, want.savedMode, want.savedCap,
@@ -388,12 +362,10 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 	runAppCommand(t, shell.app, resize)
 	// Prepared presentation only: use the production settings opener and
 	// existing category-navigation fixture. No preference value/authority edit.
-	shell.app.openWorkspaceSettings()
-	body := shell.app.activeSettingsPage()
+	body, _ := shell.app.openSettingsAt(setting.ScopeWorkspace, "code-intelligence", "")
 	if body == nil {
 		t.Fatal("fixture could not mount Workspace Settings")
 	}
-	selectSettingsCategory(t, body, "Code Intelligence")
 	shell.app.composer.input.SetInput(predictionSettingsPrivateDraft)
 	m := &predictionSettingsVisualModel{
 		App: shell.app, calls: &calls, rootIdentity: rootIdentity, connectionIdentity: connectionIdentity,
@@ -433,15 +405,12 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 			groups := [][]tea.KeyPressMsg{
 				{},
 				{{Code: tea.KeyTab}, {Code: 'a', Mod: tea.ModCtrl}, {Code: '0', Text: "0"}, {Code: tea.KeyF2}, {Code: tea.KeyRight}},
-				{{Code: tea.KeyF3}, {Code: tea.KeyEnter}},
 				{
 					{Code: tea.KeyF2}, {Code: tea.KeyTab}, {Code: 'a', Mod: tea.ModCtrl},
 					{Code: tea.KeyBackspace}, {Code: '4', Text: "4"}, {Code: '2', Text: "2"},
 					{Code: '0', Text: "0"}, {Code: '0', Text: "0"},
 				},
-				{{Code: tea.KeyF3}, {Code: tea.KeyEnter}},
 				{{Code: tea.KeyF2}, {Code: tea.KeyLeft}},
-				{{Code: tea.KeyF3}, {Code: tea.KeyEnter}},
 			}
 			for _, group := range groups {
 				for _, key := range group {
@@ -470,12 +439,12 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 	closeErr := m.CloseWorkspaceAttachment()
 	if runErr != nil || closeErr != nil || m.failure != nil ||
 		m.phase != len(predictionSettingsVisualPhases) || calls.Load() != 0 {
-		t.Fatalf("prediction preferences journey: run=%v close=%v failure=%v observations=%d/7 provider_HTTP=%d",
+		t.Fatalf("prediction preferences journey: run=%v close=%v failure=%v observations=%d/4 provider_HTTP=%d",
 			runErr, closeErr, m.failure, m.phase, calls.Load())
 	}
 	report := strings.Join(m.observations, "") +
 		"PREDICTION_SETTINGS_VISUAL_SUCCESS; real core and remote App, native ordinary preference keys; suggestions remain Off during this preferences-only journey; NOT prediction-service/provider-request/budget-meter acceptance\n"
-	t.Logf("prediction preferences: %d/7 phases, provider HTTP=0; suggestions remain Off during this preferences-only journey", m.phase)
+	t.Logf("prediction preferences: %d/4 phases, provider HTTP=0; suggestions remain Off during this preferences-only journey", m.phase)
 	if result := os.Getenv("CRUDE_PREDICTION_SETTINGS_VISUAL_RESULT"); !headless && result != "" {
 		if err := os.WriteFile(result, []byte(report), 0600); err != nil {
 			t.Fatal(err)

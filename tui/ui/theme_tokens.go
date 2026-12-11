@@ -54,7 +54,7 @@ const (
 	ColorToolOperand
 	ColorActivityText // Supporting strip text, more distinct than muted metadata.
 	ColorRemoteHeaderBg
-	ColorStatusMemory
+	ColorStatusGit
 )
 
 // ControlState is the interactive state matrix used for token resolution.
@@ -184,7 +184,7 @@ func (ts *TokenSet) Rebuild(th *theme.Theme) {
 		ColorToolOperand:        rendering.ThemeColorToCell(toolOperand),
 		ColorActivityText:       rendering.ThemeColorToCell(c.Muted).Blend(rendering.ThemeColorToCell(c.Fg), 0.3),
 		ColorRemoteHeaderBg:     rendering.ThemeColorToCell(c.Bg).Blend(rendering.ThemeColorToCell(c.Fg), 0.055),
-		ColorStatusMemory:       rendering.ThemeColorToCell(c.StatusMemory),
+		ColorStatusGit:          rendering.ThemeColorToCell(c.StatusGit),
 	}
 }
 

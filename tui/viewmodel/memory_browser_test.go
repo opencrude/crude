@@ -15,7 +15,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/cell"
 	"crude/tui/screens/memorybrowser"
-	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/workspace"
@@ -77,7 +77,7 @@ func TestMemoryBrowserRetainedWorkspaceDockAndUnavailableRecovery(t *testing.T) 
 	result := memoryBrowserCommandMessage[memoryBrowserSearchResultMsg](t, app.handleMemoryBrowserSearch(request))
 	app.applyMemoryBrowserSearch(result)
 	browser := app.memoryBrowser
-	if app.terminals.dock.Panel(termdock.PanelMemory) != browser || app.terminals.dock.ActivePanel() != termdock.PanelMemory {
+	if app.hub.screen.Page(workspacehub.TabMemory) != browser || !app.workspacePageShown(workspacehub.TabMemory) {
 		t.Fatal("memory browser is not the retained workspace panel")
 	}
 	if app.overlayHost.IsOpen(ui.OverlayID("memory-browser")) {

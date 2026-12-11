@@ -13,56 +13,40 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
 
 ## Page anatomy
 
-The Settings gear uses the shell's activity rail. The adjacent sidebar uses
-its standard filter, grouped list and resizable outer divider. The selected
-category opens in a normal Settings tab. There is no Settings overlay or
-second sidebar in the page.
+The Settings gear opens the shared category navigator. Each category has one
+normal tab, with its own icon when Nerd Font icons are enabled. The tab names
+the page; the page does not repeat the title. A detail starts with **Back** and
+the item name. The bottom panel names the page in its content because it has no
+tab strip. Every placement uses the main content background.
 
-```
- Settings sidebar     │ Settings ×
- Search settings   ⌕  ├────────────────────────────────────────────
- IDE                 │ Title
-   General         ◇ │ One sentence about the page.
-   Editor          ● │  Application  Workspace   project-name
- AI                  │
-   Accounts          │ Section ────────────────────────────
-   Agents            │ ▎Label                   [ ‹ On › ]
-                     │ Field help or validation
-                     ├────────────────────────────────────────────
-                     │ Notice     [ Restore defaults ] ● Unsaved [ Save ]
-```
+- **Scope:** one Application / Workspace switch below Settings search. It
+  changes all open pages in place. Accounts always belong to the application.
+  Workspace pages name the workspace. In Application, ◇ marks a page with
+  workspace choices.
+- **Page:** a short description and a quiet reset link. **Restore defaults**
+  removes the page's application choices. **Use Application settings** removes
+  the page's workspace choices. Show the latter only when there is a choice to
+  remove. Reset owns only that page's fields.
+- **Form:** align controls in a value column when there is space. Stack the
+  controls below their labels in narrow panes. Use the shell's single
+  bottom-left guidance area for the compact field hint, not a second hint.
+  Use a complete sentence when it fits. When it cannot fit, show **F1 Help** instead of cutting it short. Tap the hint or press F1 to read the full description. Esc returns to the field.
+  Do not reserve a help row on the page. Put validation beside the field and
+  keep operation notices on their page.
+- **Actions:** collections and item editors place actions at the bottom left.
+  Keep Back, creation, and choices with independent effects. Close belongs to
+  the shared tab, window, or deck. Do not add a page-wide Save or dirty footer.
+- **Phone widths:** at 60 usable columns or less, show the navigator or the
+  selected page in the content column, not both. The gear returns to categories.
+  Keep navigation and actions usable by touch and keyboard at narrow and short
+  sizes without changing the owner or losing edits.
 
-- **Header:** title, subtitle and scope switch. Editors use clickable
-  breadcrumbs. Collections show a muted count beside the title. The workspace
-  name follows the scope switch on Workspace pages, including moved pages.
-- **Body:** one row per field, with one breathing row between fields. Use
-  `newSettingsForm` for field spacing and help. Each collection owns its
-  search, rows and detail actions. The content never draws category navigation.
-- **Field help:** the hovered or focused field's help or validation reads in
-  the last body row above the footer rule. During Save, the row can say what
-  the operation waits for. Elide to the actual pane width. Numeric controls reserve room for the
-  number and caret before the unit. A short pane may elide the unit, not the number.
-- **Footer:** the page notice and Save state share a row with decisions. Reset
-  shortens to **Reset** when necessary; long status shortens to **Unsaved**.
-  Hover the unsaved status, or Tab to it and press Enter, to see pending field
-  and draft names, never their values. Editors use their own Save and Back
-  actions. Close belongs to the tab, pane window, or bottom panel.
-- **Sidebar:** the current category is selected; **●** identifies unsaved work.
-  In Application scope, **◇** marks categories with Workspace choices. Unsaved
-  takes precedence. Enter on a search result and clicking a category use the
-  same navigation. Hover and wheel do not change pages.
-
-The IDE group starts with **General**, then Appearance, Editor, Terminal,
-Notifications, Code Intelligence, Language Tools and Local History. AI,
-Security and Network follow. General contains updates, workspace and Git
-confirmations, conversation behavior and attachment opening. A moved field's
-search terms, overrides and reset still follow its owning category.
-
-Switching categories or scopes does not abandon unsaved work or start a Save.
-Use the [shared placement actions](main-view-panes.md#settings-pages) to keep
-one page visible while working on another. An exact link reveals an existing
-page instead of opening a competing editor. Esc and breadcrumbs navigate out
-of details; closing a dirty page opens a shared confirmation.
+A choice applies at once. Text applies after a short pause. Only valid values
+are sent; a failed write leaves values available to correct or retry. A write
+never shifts the caret or scroll. Switching tabs and moving a page do not stop
+its writes. Scope and placement use [shared tab and shell rules](main-view-panes.md#settings-pages).
+Pending valid edits are sent before closing the page or changing scope. Only
+unfinished item editors require a discard decision when closing.
 
 ## Controls
 
@@ -163,12 +147,12 @@ query and scroll retained.
 
 Collection pages do not reserve form-help rows: Accounts, Agents, Skills,
 MCP, Language Tools and Sources anchor their last action row immediately
-above the shared footer rule. Status stays above the actions, never below
+above the bottom inset. Status stays above the actions, never below
 them; wrapping actions on narrow panes does not introduce blank bottom rows.
 
-Language Tools server edits apply to the settings draft immediately (the rail marker
-and Save follow); an incomplete custom server stays open with guidance instead of
-being half-saved, and Save refuses an invalid inventory with the reason.
+Valid changes to existing servers apply automatically. Choose **Add server**
+to create a complete custom definition. Invalid text remains in the editor and
+cannot replace the last valid configuration.
 
 Language Tools joins server configuration and the core's installed-tool
 inventory in one table. Installed by identifies Crude-managed and external
@@ -194,8 +178,7 @@ language's editor. History provides Remove unused. Remove and Remove unused
 first show exact folders, files and measured size, then use the shared native
 Cancel-default confirmation. External and unrecognized entries never gain a
 destructive action. Loading/error states retain the page; stale page/scope/close
-results cannot replace a newer reader. These operations do not wait for Settings
-Save.
+results cannot replace a newer reader. These operations have their own decisions and do not wait for preference writes.
 
 ## Skills and MCP store
 

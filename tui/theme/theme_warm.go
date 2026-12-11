@@ -7,7 +7,7 @@ import "charm.land/lipgloss/v2"
 // dark preset while keeping the same semantic roles and factory path.
 func DefaultWarm() *Theme {
 	c := Colors{
-		StatusMemory:       lipgloss.Color("#c6a9df"),
+		StatusGit:          lipgloss.Color("#c6a9df"),
 		Bg:                 lipgloss.Color("#201714"),
 		Fg:                 lipgloss.Color("#f5e9d8"),
 		Muted:              lipgloss.Color("#bda99a"),

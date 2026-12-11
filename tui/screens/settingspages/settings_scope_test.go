@@ -1,14 +1,15 @@
 package settingspages
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
-	"crude/tui/cell"
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/tui/wm"
 	"crude/types/setting"
 )
 
@@ -27,7 +28,7 @@ func TestWorkspaceSettingsPaintGeneralOnFirstFrame(t *testing.T) {
 	buf := surface.NewCellBuffer(104, 28)
 	host.Paint(buf)
 	painted := bufferPlain(buf)
-	if !strings.Contains(painted, "General") || !strings.Contains(painted, "Application only") {
+	if strings.Contains(painted, "General") || !strings.Contains(painted, "Application only") {
 		t.Fatalf("first workspace settings frame omitted General fields:\n%s", painted)
 	}
 }
@@ -51,95 +52,95 @@ func TestWorkspaceScopeSaveEmitsOverridesWithoutAPIKeys(t *testing.T) {
 	if !strings.Contains(string(got.Agents), "ws-model") {
 		t.Fatalf("workspace Main Agent model overlay missing: %s", got.Agents)
 	}
-	for _, item := range model.CategoryItems() {
-		if item.Label == "Accounts" {
-			t.Fatal("workspace settings exposed application accounts or secrets")
-		}
+	if encoded, _ := json.Marshal(got); strings.Contains(strings.ToLower(string(encoded)), "api_key") {
+		t.Fatalf("workspace overrides carry account secrets: %s", encoded)
 	}
 }
 
-func TestWorkspaceScopeShowsResetSection(t *testing.T) {
+// A Workspace page offers "Use Application settings" at the right of its
+// title only when the workspace changes something on it. Application pages
+// offer "Restore defaults". The link asks for the exact page and scope.
+func TestPageResetLinkMatchesScopeAndOverrides(t *testing.T) {
+	th := theme.DefaultDark()
+	overridden := setting.App{Editor: setting.Editor{TabSize: 2}}
 	for _, tc := range []struct {
-		name, label string
-		width       int
-	}{{"compact", "Reset", 39}, {"wide", "Use Application settings", 140}} {
+		name      string
+		scope     setting.Scope
+		overrides setting.WorkspaceOverrides
+		label     string
+	}{
+		{"application", setting.ScopeApplication, setting.WorkspaceOverrides{}, "Restore defaults"},
+		{"workspace", setting.ScopeWorkspace, setting.WorkspaceOverridesFromDiff(setting.App{}, overridden), "Use Application settings"},
+		{"workspace without changes", setting.ScopeWorkspace, setting.WorkspaceOverrides{}, ""},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			th := theme.DefaultDark()
-			model := NewScoped(th, setting.App{}, nil, setting.ScopeWorkspace, setting.App{}, setting.WorkspaceOverrides{})
-			surfaceRoot := NewSurface(th, model)
-			cw := ui.NewComponentWidget(th, surfaceRoot, tc.width, 22)
-			surfaceRoot.SetFocusHandler(cw.Focus)
-			surf := surface.NewSurface("settings-scope", tc.width, 22, cell.TransparentBlank())
-			cw.Render(surf, &wm.RenderContext{Theme: th})
-			if !bufferContains(surf.Buffer(), "Workspace") || !bufferContains(surf.Buffer(), "Application") {
-				t.Fatal("segmented scope switch must show Application and Workspace")
+			working := setting.MergeAppWorkspace(setting.App{}, tc.overrides)
+			model := NewScoped(th, working, nil, tc.scope, setting.App{}, tc.overrides)
+			model.SelectCategory(catEditor)
+			root := NewSurface(th, model)
+			host := ui.NewHost(th, root)
+			root.SetFocusHandler(func(id ui.ComponentID) { host.Focus(id) })
+			host.Resize(120, 24)
+			host.Layout()
+			buf := surface.NewCellBuffer(120, 24)
+			host.Paint(buf)
+			titleY := root.descriptionRow()
+			if tc.label == "" {
+				if bufferContains(buf, "Use Application settings") || bufferContains(buf, "Restore defaults") {
+					t.Fatalf("a page without workspace changes offers a reset:\n%s", bufferPlain(buf))
+				}
+				return
 			}
-			resetX, saveX := bufferIndex(surf.Buffer(), tc.label), bufferIndex(surf.Buffer(), "Save")
-			if resetX < 0 || saveX < 0 || resetX >= saveX {
-				t.Fatalf("reset caption %q should sit left of Save: reset=%d save=%d", tc.label, resetX, saveX)
+			x := bufferIndexOnRow(buf, titleY, tc.label)
+			if x < 0 || x+len(tc.label) != root.contentRect.X+root.contentRect.W {
+				t.Fatalf("%q is not at the right of the title row:\n%s", tc.label, bufferPlain(buf))
 			}
-			result := surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.reset"})
+			result := host.Handle(tea.MouseClickMsg{X: x + 1, Y: titleY, Button: tea.MouseLeft})
 			if result.Cmd == nil {
-				t.Fatal("responsive caption removed the page's reset action")
+				t.Fatal("the reset link did not ask for the reset")
 			}
 			request, ok := result.Cmd().(ResetSectionMsg)
-			if !ok || request.Target != model || request.Scope != setting.ScopeWorkspace ||
-				request.Category != catUI || len(request.Edits) == 0 || model.hasUnsavedPreferences() {
-				t.Fatal("responsive reset changed its exact page/scope or mutated before confirmation")
+			if !ok || request.Target != model || request.Scope != tc.scope || request.Category != catEditor || len(request.Edits) == 0 {
+				t.Fatalf("the reset asked for the wrong page or scope: %+v", request)
 			}
 		})
 	}
 }
 
-func TestSettingsFramedWindowKeepsFooterActions(t *testing.T) {
+// A page in a pane window has the same anatomy as in a tab: title, reset
+// link and form, with no Save or Close of its own.
+func TestSettingsPageInPaneWindowHasNoFooterActions(t *testing.T) {
 	th := theme.DefaultDark()
 	model := New(th, setting.App{}, nil)
 	surfaceRoot := NewSurface(th, model)
-	frame := ui.NewWindowFrameWidget(th, "settings-frame", ui.FrameWindow, "Application Settings", surfaceRoot, nil, true, 104, 28)
+	frame := ui.NewWindowFrameWidget(th, "settings-frame", ui.FrameWindow, "General", surfaceRoot, nil, true, 104, 28)
 	surfaceRoot.SetFocusHandler(frame.Focus)
 	host := frame.Host()
 	host.Resize(104, 28)
 	host.Layout()
 	buf := surface.NewCellBuffer(104, 28)
 	host.Paint(buf)
-	if !bufferContains(buf, "Save") || bufferContains(buf, "[ Close ]") {
-		t.Fatalf("framed settings lost footer actions:\n%s", bufferPlain(buf))
-	}
-
-	// Unhandled overlay messages used to rebuild the action bar without
-	// layout, leaving Save/Cancel with empty bounds.
-	surfaceRoot.SetModel(model)
-	buf = surface.NewCellBuffer(104, 28)
-	host.Paint(buf)
-	if !bufferContains(buf, "Save") || bufferContains(buf, "[ Close ]") {
-		t.Fatalf("SetModel without relayout dropped Save/Cancel:\n%s", bufferPlain(buf))
-	}
-
-	scopeY := surfaceRoot.scope.Bounds().Y + 1
-	appX := -1
-	if scopeY >= 0 {
-		appX = bufferIndexOnRow(buf, scopeY, "Application")
-	}
-	if appX < 0 || scopeY < 0 {
-		t.Fatal("Application segment missing from page header")
-	}
-	if got, want := buf.Get(appX, scopeY).FG, ui.NewTokenSet(th).Color(ui.ColorAccent); !got.Equal(want) {
-		t.Fatalf("active scope font color=%v want accent %v", got, want)
+	if !bufferContains(buf, "Restore defaults") || bufferContains(buf, "Save") || bufferContains(buf, "[ Close ]") {
+		t.Fatalf("framed settings page has the wrong actions:\n%s", bufferPlain(buf))
 	}
 }
 
-func TestSettingsScopeIsOnThePage(t *testing.T) {
+// The scope is chosen in the Settings sidebar. A Workspace page names its
+// workspace beside the title; an Application page needs no label.
+func TestWorkspacePagesNameTheirWorkspace(t *testing.T) {
 	th := theme.DefaultDark()
-	model := New(th, setting.App{}, nil)
-	surfaceRoot := NewSurface(th, model)
-	host := ui.NewHost(th, surfaceRoot)
-	host.Resize(90, 24)
-	host.Layout()
-	buf := surface.NewCellBuffer(90, 24)
-	host.Paint(buf)
-	scopeY, sectionY := bufferRow(buf, "Application"), bufferRow(buf, "General")
-	if scopeY <= sectionY || bufferContains(buf, "Search settings") {
-		t.Fatal("page must put scope under its own heading, not create another sidebar")
+	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
+		model := NewScoped(th, setting.App{}, nil, scope, setting.App{}, setting.WorkspaceOverrides{})
+		root := NewPage(th, model, "settings/1", "crude")
+		host := ui.NewHost(th, root)
+		host.Resize(90, 24)
+		host.Layout()
+		buf := surface.NewCellBuffer(90, 24)
+		host.Paint(buf)
+		labelY := bufferRow(buf, "Workspace: crude")
+		if (labelY == root.topPad()) != (scope == setting.ScopeWorkspace) || bufferContains(buf, "General") {
+			t.Fatalf("scope %s labels the page wrongly:\n%s", scope, bufferPlain(buf))
+		}
 	}
 }
 
@@ -218,7 +219,7 @@ func TestSettingsScrollbarsAppearOnlyOnOverflow(t *testing.T) {
 	}
 }
 
-func TestSettingsFormScrollDoesNotPaintFooter(t *testing.T) {
+func TestSettingsFormScrollStaysInsidePage(t *testing.T) {
 	th := theme.DefaultDark()
 	model := New(th, setting.App{}, nil)
 	model.SelectCategory(catLSP)
@@ -229,43 +230,38 @@ func TestSettingsFormScrollDoesNotPaintFooter(t *testing.T) {
 	host.Resize(w, h)
 	host.Layout()
 	if !surfaceRoot.formScroll.Needed() {
-		t.Fatal("LSP form should overflow so footer clipping can be tested")
+		t.Fatal("test needs an overflowing form")
 	}
-
 	paint := func() *surface.CellBuffer {
 		buf := surface.NewCellBuffer(w, h)
 		host.Paint(buf)
 		return buf
 	}
-	assertFooterClear := func(t *testing.T, buf *surface.CellBuffer) {
+	form := surfaceRoot.form
+	assertBelowClear := func(t *testing.T, buf *surface.CellBuffer) {
 		t.Helper()
-		if !bufferContains(buf, "Save") || bufferContains(buf, "[ Close ]") {
-			t.Fatalf("footer actions missing:\n%s", bufferPlain(buf))
+		bottom := form.Bounds().Y + form.Bounds().H
+		if bottom != h-bottomPad {
+			t.Fatalf("form did not reclaim the old hint row: bottom %d, want %d", bottom, h-bottomPad)
 		}
-		footerY := h - 1
-		sepY := h - 2
-		for _, y := range []int{sepY, footerY} {
+		for y := bottom; y < h; y++ {
 			if bufferIndexOnRow(buf, y, "Start this server") >= 0 || bufferIndexOnRow(buf, y, "gopls") >= 0 {
-				t.Fatalf("form content leaked onto footer row %d:\n%s", y, bufferPlain(buf))
+				t.Fatalf("form content leaked below the form on row %d:\n%s", y, bufferPlain(buf))
 			}
 		}
 	}
-
-	assertFooterClear(t, paint())
-	form := surfaceRoot.form
+	assertBelowClear(t, paint())
 	form.Scroll().ScrollTo(form.Scroll().MaxOffset())
 	form.Layout(ui.LayoutContext{}, form.Bounds())
-	assertFooterClear(t, paint())
+	assertBelowClear(t, paint())
 	form.Scroll().ScrollTo(1)
 	form.Layout(ui.LayoutContext{}, form.Bounds())
-	assertFooterClear(t, paint())
+	assertBelowClear(t, paint())
 }
 
-// TestSettingsScrollbarGutterMatchesPopupBg pins the fix for the black
-// strips on the settings page: the reserved scrollbar gutter is filled with
-// ColorPopupBg (the surface fill) instead of the shell ColorBg, so the
-// gutter no longer reads as a darker strip inside the floating window.
-func TestSettingsScrollbarGutterMatchesPopupBg(t *testing.T) {
+// The page and its scrollbar gutter use the main content background, the
+// same as editor and chat tabs, never the popup fill.
+func TestSettingsPageAndGutterUseTheContentBackground(t *testing.T) {
 	th := theme.DefaultDark()
 	popupBG := ui.NewTokenSet(th).Color(ui.ColorPopupBg)
 	shellBG := ui.NewTokenSet(th).Color(ui.ColorBg)
@@ -285,15 +281,14 @@ func TestSettingsScrollbarGutterMatchesPopupBg(t *testing.T) {
 	}
 	buf := surface.NewCellBuffer(w, h)
 	host.Paint(buf)
-	bar := surfaceRoot.formScroll.Bounds()
-	if bar.W < ui.ScrollbarWidth || bar.Empty() {
-		t.Fatalf("form scrollbar not laid out: %+v", bar)
-	}
-	for y := bar.Y; y < bar.Y+bar.H; y++ {
-		for x := bar.X; x < bar.X+bar.W; x++ {
-			if bg := buf.Get(x, y).BG; !bg.Equal(popupBG) {
-				t.Fatalf("gutter cell (%d,%d) bg=%v want popup bg %v — scrollbar strips regressed", x, y, bg, popupBG)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			if bg := buf.Get(x, y).BG; bg.Equal(popupBG) {
+				t.Fatalf("cell (%d,%d) uses the popup fill:\n%s", x, y, bufferPlain(buf))
 			}
 		}
+	}
+	if bar := surfaceRoot.formScroll.Bounds(); bar.W < ui.ScrollbarWidth || bar.Empty() {
+		t.Fatalf("form scrollbar not laid out: %+v", bar)
 	}
 }

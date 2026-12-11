@@ -19,7 +19,7 @@ server. Use `/skills` or `/mcps` to change the current session's switches.
 Use **Manage Skills** or **Manage MCP Servers** in the palette for registration
 and setup. Notices link to the exact failed item when it is still available.
 
-The footer selects Problems, Notices, Terminals, Board, Memory or Workspace. More retains
+The footer selects Problems, Terminals, Git, Performance or Workspace. More retains
 access when labels do not fit. Each workspace panel retains its own normal
 height; maximize/restore/hide does not stop a process or delete inspected data.
 Session settings and required decisions remain in the session's own deck.
@@ -338,14 +338,14 @@ compatibility reader or automatic conversion.
 
 ## Board And Memory
 
-**Agent Board** in the footer or palette opens the workspace panel.
+Select **Workspace → Board**, or use **Agent Board** in the palette.
 Select the collaboration explicitly; inspect Threads/Participants, search or page
 through results. New collaboration joins selected live roots; children inherit
 membership. Replies retain sender/type/evidence. Human unread is independent of
 agent context acceptance. HOLD/VETO/posts never wake workers, grant permission,
 reserve files or schedule work. The initial human UI is inspection/search only.
 
-**Workspace Memory**, `/memory`, Ctrl+Alt+M and the footer share one retained
+**Workspace Memory**, `/memory`, Ctrl+Alt+M and **Workspace → Memory** share one retained
 workspace browser. Knowledge and Episodes are separate tabs. Enter opens a
 knowledge item ready to edit in place (title, content, applicability, scope
 paths; evidence is read-only); Ctrl+S or **Save** writes a new revision against

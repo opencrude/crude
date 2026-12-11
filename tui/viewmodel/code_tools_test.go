@@ -41,19 +41,11 @@ func (h *integrationCodeToolsHost) RemoveCodeTools(context.Context, insight.Code
 
 func integrationCodeToolsSettings(t *testing.T, app *App) *settingsui.WorkspaceSettingsSurface {
 	t.Helper()
-	body := app.activeSettingsPage()
+	body, _ := app.openSettingsPage(settingsui.PageLanguageTools, "")
 	if body == nil {
 		t.Fatal("Settings not mounted")
 	}
-	for i, c := range body.Model().Categories() {
-		if c.Name == "Language Tools" {
-			body.Model().SelectCategory(i)
-			body.SetModel(body.Model())
-			return body
-		}
-	}
-	t.Fatal("Language Tools page absent")
-	return nil
+	return body
 }
 
 func TestCodeToolsMountedSettingsJourneyAndSafeConfirmation(t *testing.T) {

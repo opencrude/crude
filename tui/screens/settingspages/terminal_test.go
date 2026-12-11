@@ -81,10 +81,8 @@ func TestIDEPageOrderAndAppearanceSearch(t *testing.T) {
 			}
 		}
 		for _, query := range []string{"Nerd Font icons", "Sidebar width", "Shortcut hints", "Hidden files"} {
-			model.SetSearchQuery(query)
-			items := model.CategoryItems()
-			if len(items) != 2 || items[1].Label != "Appearance" {
-				t.Fatalf("search %q = %+v", query, items)
+			if found := searchPages(model, query); !slices.Contains(found, catAppearance) {
+				t.Fatalf("search %q = %v", query, found)
 			}
 		}
 	}

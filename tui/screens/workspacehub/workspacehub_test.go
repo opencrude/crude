@@ -9,12 +9,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/cell"
-	"crude/tui/screens/problems"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/types/control"
+
 	"crude/types/statuscenter"
 )
 
@@ -223,21 +221,21 @@ func TestStorageShowsCategoriesAndCleanups(t *testing.T) {
 	}
 }
 
-// A new hub shows Overview, so an entry point that does not name a page
-// opens the workspace summary first.
-func TestNewHubShowsOverviewByDefault(t *testing.T) {
+// A new hub shows Notices, so an entry point that does not name a page
+// opens the workspace notices first.
+func TestNewHubShowsNoticesByDefault(t *testing.T) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	hub := New(tokens, map[Tab]ui.Component{
-		TabOverview: ui.NewButton("overview-page", "Overview page", "noop"),
+		TabNotices:  ui.NewButton("notices-page", "Notices page", "noop"),
 		TabTabs:     ui.NewButton("tabs-page", "Tabs page", "noop"),
 		TabSessions: ui.NewButton("sessions-page", "Sessions page", "noop"),
 	})
-	if got := hub.Active(); got != TabOverview {
-		t.Fatalf("new hub shows %q, want %q", got, TabOverview)
+	if got := hub.Active(); got != TabNotices {
+		t.Fatalf("new hub shows %q, want %q", got, TabNotices)
 	}
 	screen := paint(t, hub, 100, 12)
-	if !strings.Contains(screen, "Overview page") || strings.Contains(screen, "Sessions page") || strings.Contains(screen, "Tabs page") {
-		t.Fatalf("new hub does not paint the Overview page:\n%s", screen)
+	if !strings.Contains(screen, "Notices page") || strings.Contains(screen, "Sessions page") || strings.Contains(screen, "Tabs page") {
+		t.Fatalf("new hub does not paint the Notices page:\n%s", screen)
 	}
 }
 
@@ -260,117 +258,32 @@ func TestHubSwitchesPagesFromItsStrip(t *testing.T) {
 	if screen = paint(t, hub, 140, 20); !strings.Contains(screen, "Measuring the saved data") {
 		t.Fatalf("Storage page:\n%s", screen)
 	}
-	if narrow := paint(t, hub, 60, 20); !strings.Contains(narrow, "Overview") || !strings.Contains(narrow, "Measuring") {
+	if narrow := paint(t, hub, 60, 20); !strings.Contains(narrow, "Storage") || !strings.Contains(narrow, "Measuring") {
 		t.Fatalf("the strip or page is lost at 60 columns:\n%s", narrow)
 	}
 }
 
-// Open workspace Errand sits at the strip's right end on every tab. Pointer,
-// keyboard and semantic control all ask for the same action, and a narrow
-// panel keeps the short label.
-func TestHubErrandLinkOnEveryTab(t *testing.T) {
+// Scroll the real shared strip at phone width. Every page remains reachable
+// and none of the strip or page controls duplicate the header's Errand action.
+func TestWorkspaceStripNavigatesEveryPageAtPhoneWidth(t *testing.T) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
-	hub := New(tokens, map[Tab]ui.Component{TabOverview: NewOverview(tokens), TabTabs: ui.NewButton("tabs-page", "Tabs page", "noop"), TabStorage: NewStorage(tokens)})
+	pages := map[Tab]ui.Component{}
+	for _, tab := range Tabs {
+		pages[tab] = ui.NewButton(ui.ComponentID(tab)+"-page", string(tab), "noop")
+	}
+	hub := New(tokens, pages)
 	host := ui.NewHost(theme.DefaultDark(), hub)
-	hub.SetFocusHandler(host.Focus, host.Focused)
-	for _, tab := range []Tab{TabOverview, TabStorage} {
-		hub.SetActive(tab)
-		screen := paint(t, hub, 140, 20)
-		if first, _, _ := strings.Cut(screen, "\n"); !strings.HasSuffix(strings.TrimRight(first, " "), "Open workspace Errand") {
-			t.Fatalf("%s: the link is not at the strip's right end:\n%s", tab, screen)
-		}
-	}
-	host.Resize(140, 20)
+	host.Resize(36, 12)
 	host.Layout()
-	link, ok := host.ScreenRect(ErrandID)
-	if !ok || link.Empty() || link.Y != 0 {
-		t.Fatalf("link bounds = %+v", link)
-	}
-	result := host.Handle(tea.MouseClickMsg{X: link.X + 1, Y: link.Y, Button: tea.MouseLeft})
-	if result.Action == nil || result.Action.ID != ActionErrand {
-		t.Fatalf("click result = %+v", result.Action)
-	}
-	// Tab goes from the strip through the page to the link, then back to
-	// the strip.
 	host.Focus(StripID)
-	for range 12 {
-		if host.Focused() == ErrandID {
-			break
+	for _, tab := range Tabs {
+		if hub.Active() != tab {
+			t.Fatalf("cannot reach %s, selected %s", tab, hub.Active())
 		}
-		host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
-	}
-	if host.Focused() != ErrandID {
-		t.Fatalf("Tab does not reach the link; focus is on %q", host.Focused())
-	}
-	if result = host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); result.Action == nil || result.Action.ID != ActionErrand {
-		t.Fatalf("Enter result = %+v", result.Action)
-	}
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
-	if host.Focused() != StripID {
-		t.Fatalf("Tab from the link focused %q", host.Focused())
-	}
-	page, err := host.InspectControls(control.Target{WorkspaceID: "workspace"}, control.PageRequest{Limit: 128})
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, node := range page.Nodes {
-		if node.ID == string(ErrandID) {
-			found = true
-			result, err := host.Control(ErrandID, node.OpenEpoch, &node.Revision, ui.ControlOperation{Verb: "activate"})
-			if err != nil || result.Action == nil || result.Action.ID != ActionErrand {
-				t.Fatal("semantic activation differs from the link", err, result.Action)
-			}
+		if _, ok := host.ScreenRect("workspace-hub/errand"); ok {
+			t.Fatal("duplicate Errand control")
 		}
-	}
-	if !found {
-		t.Fatal("the link is absent from semantic control inspection")
-	}
-	if narrow, _, _ := strings.Cut(paint(t, hub, 70, 20), "\n"); !strings.HasSuffix(strings.TrimRight(narrow, " "), "Errand") || strings.Contains(narrow, "Open workspace") {
-		t.Fatalf("narrow strip row: %q", narrow)
-	}
-}
-
-// The Errand link has the same underlined link cells as Problems' Refresh,
-// in both themes and at narrow and wide widths.
-func TestHubErrandLinkMatchesProblems(t *testing.T) {
-	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
-		for _, width := range []int{34, 80, 160} {
-			tokens := ui.NewTokenSet(th)
-			hub := New(tokens, map[Tab]ui.Component{TabOverview: NewOverview(tokens), TabTabs: NewStorage(tokens)})
-			host := ui.NewHost(th, hub)
-			host.Resize(width, 10)
-			buf := surface.NewCellBuffer(width, 10)
-			host.Paint(buf)
-			link, ok := host.ScreenRect(ErrandID)
-			if !ok || link.Empty() {
-				t.Fatalf("width %d: the link is not painted", width)
-			}
-			got := buf.Get(link.X+1, link.Y)
-			p := problems.New(th)
-			p.SetModel(problems.Model{Refresh: true})
-			pHost := ui.NewHost(th, p)
-			pHost.Resize(width, 10)
-			pBuf := surface.NewCellBuffer(width, 10)
-			pHost.Paint(pBuf)
-			var reference cell.Cell
-			for y := range pBuf.Height() {
-				for x := 0; x+len("Refresh") <= pBuf.Width(); x++ {
-					match := true
-					for i, char := range "Refresh" {
-						match = match && pBuf.Get(x+i, y).Char == char
-					}
-					if match {
-						reference = pBuf.Get(x, y)
-					}
-				}
-			}
-			if reference.Char != 'R' || !reference.Attr.Has(cell.AttrUnderline) {
-				t.Fatal("Problems does not provide the expected underlined link")
-			}
-			if got.Attr != reference.Attr || !got.FG.Equal(reference.FG) || !got.BG.Equal(reference.BG) {
-				t.Fatalf("width %d: Errand and Problems link cells differ: %+v vs %+v", width, got, reference)
-			}
-		}
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyRight})
+		host.Layout()
 	}
 }

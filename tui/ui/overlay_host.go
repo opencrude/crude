@@ -30,6 +30,7 @@ const (
 	OverlayWorkspaceTrust    OverlayID = "workspace-trust"
 	OverlayFilePicker        OverlayID = "filepicker"
 	OverlaySettingsPrompt    OverlayID = "settings-prompt"
+	OverlaySettingsFieldHelp OverlayID = "settings-field-help"
 	OverlayCapabilityPicker  OverlayID = "capability-picker"
 	OverlayLocalHistory      OverlayID = "local-history"
 	OverlayComposer          OverlayID = "composer"

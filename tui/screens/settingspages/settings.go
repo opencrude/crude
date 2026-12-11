@@ -56,8 +56,6 @@ const (
 	PromptRemoveSearchMethod
 	// PromptPlanReset confirms spending one usage reset of a plan.
 	PromptPlanReset
-	// PromptPendingSettings shows a read-only list of changes still in the draft.
-	PromptPendingSettings
 )
 
 type PromptMsg struct {
@@ -74,7 +72,6 @@ type PromptMsg struct {
 	beforeAccount      *provider.Account
 	accountEditor      *accountEdit
 	accountDraft       *provider.Account
-	preferences        [32]byte
 	agentEditor        *ui.FormModel
 	agentDraft         []byte
 	serverEditor       *ui.FormModel
@@ -156,12 +153,6 @@ type ResetSectionMsg struct {
 	Edits    []setting.Edit
 }
 
-// ScopeMsg switches the settings dialog that issued the request.
-type ScopeMsg struct {
-	Target *Model
-	Scope  setting.Scope
-}
-
 // ChatGPTSignInResultMsg delivers the outcome of a "Sign in with ChatGPT" run.
 // On success Creds holds the tokens to persist; on failure Err is set (and may
 // wrap a ChatGPTSignInError whose Fatal flag means the stored session is dead).
@@ -189,17 +180,6 @@ type Category struct {
 	Form        *ui.FormModel
 }
 
-type categorySnapshot struct{ values map[string]ui.FieldValue }
-
-type modelSnapshot struct {
-	categories []categorySnapshot
-	selected   int
-	pane       int
-	accountID  string
-	accounts   map[string]provider.Account
-	languages  map[string]setting.LSPLanguage
-}
-
 // Model is the workspace settings screen state.
 type Model struct {
 	categorySearch map[int]string
@@ -209,15 +189,18 @@ type Model struct {
 	th              *theme.Theme
 	categories      []Category
 	selected        int
-	pane            int // 0: category rail, 1: form
-	snapshot        *modelSnapshot
 	presets         []setting.ProviderPreset
 	accounts        map[string]provider.Account
 	accountID       string // account being browsed, never an active connection
 	saving          bool
-	saveError       string
+	resetting       bool // a page reset is writing; the page waits for it
+	resetLocked     []*ui.FieldState
+	saveAgain       bool // an edit arrived while a save ran
+	sent            *sentSave
+	saveError       string // the page notice: a failed save or a value to correct
+	saveFailed      string // the last failed save, kept until a save succeeds
 	saveProgress    string // what a running save waits for, from the core
-	saveDisabled    map[*ui.FieldState]bool
+	changeSequence  uint64
 	authGeneration  map[string]uint64
 	authErrors      map[string]string
 	authWaitingID   string
@@ -229,8 +212,6 @@ type Model struct {
 
 	preferencesBase []byte
 	models          map[string][]setting.ModelEntry
-	searchEd        *ui.TextEdit
-	searchActive    bool
 	accountQuery    string
 	scope           setting.Scope
 	appDefaults     setting.App
@@ -265,9 +246,9 @@ type Model struct {
 	// Servers page; lspLanguagesBase is the saved baseline for dirty state.
 	lspLanguages     map[string]setting.LSPLanguage
 	lspLanguagesBase map[string]setting.LSPLanguage
-	// onChange lets the retained surface reconcile Save/rail state after any
-	// field edit without the form routing an action through it.
-	onChange func()
+	// onChange tells the page that a value changed, so it can schedule the
+	// automatic save. typed values wait for TypingPause.
+	onChange func(typed bool)
 }
 
 type accountEdit struct {
@@ -399,7 +380,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "Appearance", Group: "IDE", Description: "Theme, file tree, layout, and text.", Form: appearanceForm(current.Theme, current.UI)},
 		{Name: "Editor", Group: "IDE", Description: "Editing, wrapping, syntax, and save behavior.", Form: formModel(
 			ui.SeparatorFieldState("editing", "Editing"),
-			ui.NumberFieldState("tab-size", "Tab size", editor.TabSize, "columns", "Tab width and default indentation. Use 1 to 32 columns."),
+			tabSizeField(editor.TabSize),
 			ui.BoolFieldState("word-wrap", "Word wrap", editor.WordWrap, "Wrap long lines inside the editor instead of scrolling sideways."),
 			wrapColumnField(editor.WordWrapColumn),
 			ui.BoolFieldState("line-numbers", "Line numbers", editor.LineNumbers, "Show the line-number gutter."),
@@ -435,21 +416,13 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		Category{Name: "Notifications", Group: "IDE", Description: "Desktop messages when an agent needs you. To check them, run Test Desktop Notification.", Form: m.buildNotificationsForm(current.UI.DesktopNotifications)},
 	)
 	for index := range m.categories {
-		category := index
-		m.categories[index].Form.OnChanged(func(fieldID string) {
-			m.handleFieldChanged(category, fieldID)
-			if m.onChange != nil {
-				m.onChange()
-			}
-		})
+		m.bindForm(index)
 	}
 	for _, index := range []int{catMain, catResearcher, catCrafter, catErrand} {
 		m.syncAgentConnection(index)
 	}
-	m.ensureVisibleSelection()
 	m.preferencesBase = m.preferenceBytes()
 	m.collectedBase = m.AppSettings()
-
 	return m
 }
 
@@ -461,121 +434,54 @@ func (m *Model) preferenceBytes() []byte {
 	return encoded
 }
 
-func (m *Model) hasUnsavedPreferences() bool {
-	if len(m.resetPaths) != 0 || !bytes.Equal(m.preferencesBase, m.preferenceBytes()) && len(m.Edits()) != 0 {
-		return true
+// bindForm connects a category form to the page's change handling. Every
+// rebuilt form uses it, so no edit escapes the automatic save.
+func (m *Model) bindForm(index int) {
+	form := m.categories[index].Form
+	if form == nil {
+		return
 	}
-	invalid := false
-	m.invalidPreferenceFields(func(int, *ui.FieldState) bool {
-		invalid = true
-		return false
+	form.OnChanged(func(fieldID string) {
+		m.handleFieldChanged(index, fieldID)
+		m.changed(typedField(form.Field(fieldID)))
 	})
-	return invalid
 }
 
-// BeginSave claims the retained settings draft for one asynchronous
-// persistence attempt. It freezes every ordinary preference field so a result
-// can be correlated with the exact values carried by SaveMsg.
-func (m *Model) BeginSave() bool {
-	if m == nil || m.saving || m.accountBusy {
-		return false
-	}
-	if m.invalidWrapColumn() {
-		m.saveError = "Correct Word wrap column before saving."
-		m.SelectCategory(catEditor)
-		m.EnterForm()
-		return false
-	}
-	if !m.validateLanguageDrafts() {
-		return false
-	}
-	invalid := false
-	m.invalidPreferenceFields(func(index int, _ *ui.FieldState) bool {
-		m.saveError = "Correct the highlighted settings fields before saving."
-		m.SelectCategory(index)
-		m.EnterForm()
-		invalid = true
-		return false
-	})
-	if invalid {
-		return false
-	}
-	m.freezePreferencesForSave()
-	return true
-}
-
-func (m *Model) validateLanguageDrafts() bool {
-	if form := m.categories[catLSP].Form; form != nil && form.AnyDirty() {
-		form.ValidateAll()
-		if form.AnyErrors() {
-			m.saveError = "Correct the highlighted Code Intelligence fields before saving."
-			m.SelectCategory(catLSP)
-			m.EnterForm()
-			return false
-		}
-	}
-	if err := (setting.LSP{Languages: m.lspLanguages}).Validate(); m.lspLanguagesDirty() && err != nil {
-		m.saveError = "Language Servers: " + err.Error()
-		m.SelectCategory(catLanguageServers)
-		m.EnterForm()
-		return false
-	}
-	return true
-}
-
-// BeginPageReset freezes edits for a reset of only the named page. The reset
-// writes reviewed defaults and keeps an invalid wrap draft on any other page.
+// BeginPageReset claims the page for one reset write. It waits for a running
+// save, and never starts while a value cannot be saved.
 func (m *Model) BeginPageReset(category int) bool {
-	if m == nil || m.saving || m.accountBusy || m.selected != category || !m.CanResetPage() || !m.validateLanguageDrafts() {
+	if m == nil || m.saving || m.resetting || m.accountBusy || m.selected != category || !m.CanResetPage() {
 		return false
 	}
-	m.freezePreferencesForSave()
+	m.resetting, m.saveError, m.saveFailed = true, "", ""
+	for _, field := range m.categories[category].Form.Fields() {
+		if !field.Disabled {
+			field.Disabled = true
+			m.resetLocked = append(m.resetLocked, field)
+		}
+	}
 	return true
 }
 
-func (m *Model) freezePreferencesForSave() {
-	m.saving = true
-	m.saveError = ""
-	m.saveDisabled = make(map[*ui.FieldState]bool)
-	for _, category := range m.categories {
-		if category.Form == nil {
-			continue
-		}
-		for _, field := range category.Form.Fields() {
-			m.saveDisabled[field] = field.Disabled
-			field.Disabled = true
-		}
+// FinishPageReset releases a reset whose write failed. A successful reset
+// replaces the model with the stored values instead.
+func (m *Model) FinishPageReset(err error) {
+	if m == nil || !m.resetting {
+		return
+	}
+	m.resetting = false
+	for _, field := range m.resetLocked {
+		field.Disabled = false
+	}
+	m.resetLocked = nil
+	if err != nil {
+		m.saveFailed = usertext.Failure("Could not restore the settings", err)
+		m.saveError = m.saveFailed
 	}
 }
 
-// FinishSave releases an exact pending save. A failed save leaves all values
-// and dirty state intact for retry; a successful save advances only the
-// preference baseline.
-func (m *Model) FinishSave(err error) {
-	if m == nil || !m.saving {
-		return
-	}
-	for field, disabled := range m.saveDisabled {
-		field.Disabled = disabled
-	}
-	m.saveDisabled = nil
-	m.saving = false
-	m.saveProgress = ""
-	if err != nil {
-		m.saveError = usertext.Failure("Could not save the settings", err)
-		return
-	}
-	m.saveError = ""
-	for _, category := range m.categories {
-		if category.Form != nil {
-			category.Form.Commit()
-		}
-	}
-	m.preferencesBase = m.preferenceBytes()
-	m.collectedBase = m.AppSettings()
-	m.resetPaths = nil
-	m.lspLanguagesBase = cloneLSPLanguages(m.lspLanguages)
-}
+// locked reports a page reset in progress. Automatic saves never lock input.
+func (m *Model) locked() bool { return m != nil && m.resetting }
 
 func (m *Model) Saving() bool {
 	return m != nil && m.saving
@@ -728,6 +634,7 @@ func readOnlyColorField(id, label, hex string) *ui.FieldState {
 	return &ui.FieldState{
 		ID: id, Label: label, Type: ui.FieldText,
 		Value: v, Initial: v, ReadOnly: true,
+		Description: "Choose a theme to change the palette.",
 	}
 }
 
@@ -986,6 +893,25 @@ func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 		}
 	} else {
 		m.accountID = result.Change.ID
+	}
+	m.rebuildAccountsForm()
+	m.refreshAgentConnectionFields()
+}
+
+// AdoptAccounts installs the account roster that another page changed, so
+// account choices on this page offer it at once. The Accounts page with an
+// open account editor keeps its own roster until the editor closes.
+func (m *Model) AdoptAccounts(accounts map[string]provider.Account) {
+	if m == nil || m.accountEditor != nil {
+		return
+	}
+	m.accounts = cloneAccounts(accounts)
+	if _, ok := m.accounts[m.accountID]; !ok {
+		m.accountID = ""
+		for _, row := range m.accountRows() {
+			m.accountID = row.ID
+			break
+		}
 	}
 	m.rebuildAccountsForm()
 	m.refreshAgentConnectionFields()
@@ -1365,7 +1291,7 @@ func (m *Model) chatgptAuthFields(account provider.Account) []*ui.FieldState {
 func (m *Model) rebuildAccountsForm() {
 	form := m.buildAccountsForm()
 	m.categories[catAccounts].Form = form
-	form.OnChanged(func(fieldID string) { m.handleFieldChanged(catAccounts, fieldID) })
+	m.bindForm(catAccounts)
 }
 
 // buildAgentForm builds an agent's behavior form. When isMain is true it also
@@ -1914,7 +1840,7 @@ func (m *Model) ValueForTest(category int, fieldID string) string {
 // SetValueForTest sets a form field value, firing the same onChanged path a
 // user edit would.
 func (m *Model) SetValueForTest(category int, fieldID, value string) {
-	if m.Saving() || category < 0 || category >= len(m.categories) || m.categories[category].Form == nil {
+	if m.locked() || category < 0 || category >= len(m.categories) || m.categories[category].Form == nil {
 		return
 	}
 	m.categories[category].Form.SetValue(fieldID, ui.StringValue(value))
@@ -2299,26 +2225,7 @@ func (m *Model) setModelsErrorForAccount(providerID, accountID, message string) 
 	}
 }
 
-func (m *Model) searchText() string {
-	if m == nil || m.searchEd == nil {
-		return ""
-	}
-	return m.searchEd.Value()
-}
-
-func (m *Model) SetSearchQuery(query string) {
-	if m.searchEd == nil {
-		m.searchEd = ui.NewTextEdit()
-	}
-	m.searchEd.SetValue(query)
-	if !m.editorOpen() {
-		m.ensureVisibleSelection()
-	}
-}
-
-func (m *Model) SetSearchActive(active bool) { m.searchActive = active }
-func (m *Model) SelectedCategory() int       { return m.selected }
-func (m *Model) Pane() int                   { return m.pane }
+func (m *Model) SelectedCategory() int { return m.selected }
 
 // Categories exposes the settings pages for tests that assert painted rail
 // content after navigation.
@@ -2415,7 +2322,7 @@ func (m *Model) SectionResetModel(application, effective setting.App, overrides 
 }
 
 // SavedModel continues on the persisted settings after a successful Save:
-// every edit is now the baseline, and the page, pane and search are kept.
+// every edit is now the baseline, and the page and search are kept.
 func (m *Model) SavedModel(application, effective setting.App, overrides setting.WorkspaceOverrides) *Model {
 	return m.rebased(application, effective, overrides, func(setting.Edit) bool { return false }, nil)
 }
@@ -2423,7 +2330,7 @@ func (m *Model) SavedModel(application, effective setting.App, overrides setting
 // AccountRemovedModel continues on the committed settings after an account
 // was removed. The core released the account's uses in the same write; the
 // unsaved edits are kept, except that they cannot name the account either.
-// The page, pane, search and browsed account are kept.
+// The page, search and browsed account are kept.
 func (m *Model) AccountRemovedModel(application, effective setting.App, overrides setting.WorkspaceOverrides, accountID string) *Model {
 	next := m.rebased(application, effective, overrides, func(setting.Edit) bool { return true }, func(draft *setting.App) {
 		setting.ReleaseAccount(draft, accountID)
@@ -2457,9 +2364,8 @@ func (m *Model) rebased(application, effective setting.App, overrides setting.Wo
 	next.collectedBase, next.layerBase, next.preferencesBase = baseline.collectedBase, baseline.layerBase, baseline.preferencesBase
 	next.lspLanguagesBase = baseline.lspLanguagesBase
 	m.retainInvalidWrapColumn(next, keep)
-	next.selected, next.pane = m.selected, m.pane
+	next.selected = m.selected
 	next.capabilitySnapshot = m.capabilitySnapshot
-	next.SetSearchQuery(m.searchText())
 	return next
 }
 
@@ -2473,53 +2379,15 @@ func (m *Model) SelectCategory(index int) {
 			m.cancelRemoteAccess()
 			m.rebuildRemoteAccessStatus()
 		}
-		m.selected, m.pane = index, 0
+		m.selected = index
 	}
-}
-
-// SelectAccounts routes connection recovery to the application-wide roster.
-func (m *Model) SelectAccounts() {
-	m.SetScope(setting.ScopeApplication)
-	m.SelectCategory(catAccounts)
-}
-
-// MoveCategory shifts the selected category by delta within the currently
-// visible (search-filtered) list. Returns false when nothing changed.
-func (m *Model) MoveCategory(delta int) bool {
-	visible := m.visibleCategoryIndices()
-	if len(visible) == 0 {
-		return false
-	}
-	pos := 0
-	for i, index := range visible {
-		if index == m.selected {
-			pos = i
-			break
-		}
-	}
-	next := max(pos+delta, 0)
-	if next >= len(visible) {
-		next = len(visible) - 1
-	}
-	if visible[next] == m.selected {
-		return false
-	}
-	m.SelectCategory(visible[next])
-	return true
-}
-
-func (m *Model) EnterForm() {
-	m.searchActive, m.pane = false, 1
 }
 
 func (m *Model) CategoryItems() []ui.ListItem {
-	visible := m.visibleCategoryIndices()
+	visible := m.pageOrder()
 	items := make([]ui.ListItem, 0, len(visible)*2)
 	lastGroup := ""
 	for _, index := range visible {
-		if index == catAccounts && m.Scope() != setting.ScopeApplication {
-			continue
-		}
 		category := m.categories[index]
 		if category.Group != lastGroup {
 			if lastGroup != "" {
@@ -2529,18 +2397,16 @@ func (m *Model) CategoryItems() []ui.ListItem {
 			lastGroup = category.Group
 		}
 		item := ui.ListItem{ID: fmt.Sprintf("settings/category/%d", index), Label: category.Name, Payload: index}
-		if m.categoryDirty(index) {
-			item.Detail = railModifiedMarker
-		} else if m.Scope() == setting.ScopeApplication && m.workspaceOverridesPage(index) {
+		if m.Scope() == setting.ScopeApplication && m.workspaceOverridesPage(index) {
 			item.Detail = railWorkspaceMarker
+			item.Tooltip = "This workspace changes values on this page."
 		}
 		items = append(items, item)
 	}
 	return items
 }
 
-// railModifiedMarker tags a rail row whose page holds unsaved edits.
-const railModifiedMarker = "●"
+// railWorkspaceMarker tags a page whose values this workspace changes.
 const railWorkspaceMarker = "◇"
 
 func (m *Model) workspaceOverridesPage(index int) bool {
@@ -2580,57 +2446,12 @@ func (m *Model) workspaceOverridesPage(index int) bool {
 	return false
 }
 
-// categoryDirty reports unsaved edits on one preference page.
-func (m *Model) categoryDirty(index int) bool {
-	if index < 0 || index >= len(m.categories) || index == catAccounts {
-		return false
-	}
-	if index == catLanguageServers {
-		return m.lspLanguagesDirty()
-	}
-	if index == catAgents {
-		for _, agent := range []int{catMain, catResearcher, catCrafter, catErrand} {
-			if form := m.categories[agent].Form; form != nil && form.AnyDirty() {
-				return true
-			}
-		}
-	}
-	form := m.categories[index].Form
-	return form != nil && form.AnyDirty()
-}
-
-func (m *Model) visibleCategoryIndices() []int {
-	query := strings.ToLower(strings.TrimSpace(m.searchText()))
-	exactCategory := -1
-	if query != "" {
-		for index, category := range m.categories {
-			if strings.EqualFold(category.Name, query) {
-				exactCategory = index
-				break
-			}
-		}
-	}
+// pageOrder lists the pages in sidebar order. Agent roles live inside the
+// Agents page.
+func (m *Model) pageOrder() []int {
 	indices := make([]int, 0, len(m.categories))
-	for index, category := range m.categories {
-		// Agent roles live inside the Agents catalog.
-		if index == catAgents || index == catResearcher || index == catCrafter || index == catErrand {
-			continue
-		}
-		// The Main Agent's own fields (model, thinking, command shell, …)
-		// are found through the Agents catalog that holds them.
-		mainField := false
-		if index == catMain {
-			mainField = query != "" && m.categoryMatches(catMain, category, query)
-			index, category = catAgents, m.categories[catAgents]
-		}
-		// Accounts belong to the application, never a workspace.
-		if index == catAccounts && m.Scope() != setting.ScopeApplication {
-			continue
-		}
-		if exactCategory >= 0 && index != exactCategory {
-			continue
-		}
-		if query == "" || mainField || m.categoryMatches(index, category, query) {
+	for index := range m.categories {
+		if index == catAgents || !m.isAgentCategory(index) {
 			indices = append(indices, index)
 		}
 	}
@@ -2642,32 +2463,6 @@ func (m *Model) visibleCategoryIndices() []int {
 		return slices.Index(railGroups, leftGroup) - slices.Index(railGroups, rightGroup)
 	})
 	return indices
-}
-
-// searchTarget is the page a search lands on: the selected page while it
-// still matches, otherwise the first match.
-func (m *Model) searchTarget() int {
-	visible := m.visibleCategoryIndices()
-	for _, index := range visible {
-		if index == m.selected {
-			return index
-		}
-	}
-	if len(visible) > 0 {
-		return visible[0]
-	}
-	return m.selected
-}
-
-func (m *Model) ensureVisibleSelection() {
-	visible := m.visibleCategoryIndices()
-	if len(visible) == 0 {
-		return
-	}
-	if slices.Contains(visible, m.selected) {
-		return
-	}
-	m.selected = visible[0]
 }
 
 // IDE settings are first. Within IDE, start with everyday preferences and
@@ -3089,48 +2884,16 @@ func defaultString(value, fallback string) string {
 	return value
 }
 
-// Snapshot records values without retaining component interaction state.
-func (m *Model) Snapshot() {
-	snapshot := &modelSnapshot{
-		categories: make([]categorySnapshot, len(m.categories)),
-		selected:   m.selected, pane: m.pane,
-		accountID: m.accountID, accounts: cloneAccounts(m.accounts),
-		languages: cloneLSPLanguages(m.lspLanguages),
-	}
-	for index, category := range m.categories {
-		values := make(map[string]ui.FieldValue, category.Form.FieldCount())
-		for _, field := range category.Form.Fields() {
-			values[field.ID] = field.Value
+func tabSizeField(value int) *ui.FieldState {
+	field := ui.NumberFieldState("tab-size", "Tab size", value, "columns", "Tab width and default indentation. Use 1 to 32 columns.")
+	field.Validator = func(value ui.FieldValue) []string {
+		n, err := strconv.Atoi(strings.TrimSpace(value.String()))
+		if err != nil || n < 1 || n > 32 {
+			return []string{"Enter a number from 1 to 32."}
 		}
-		snapshot.categories[index] = categorySnapshot{values: values}
+		return nil
 	}
-	m.snapshot = snapshot
-}
-
-func (m *Model) Restore() {
-	if m.snapshot == nil {
-		return
-	}
-	for index, snapshot := range m.snapshot.categories {
-		if index >= len(m.categories) {
-			break
-		}
-		for fieldID, value := range snapshot.values {
-			field := m.categories[index].Form.Field(fieldID)
-			if field != nil {
-				field.Value, field.Dirty = value, false
-				field.Validate()
-			}
-		}
-	}
-	m.selected, m.pane = m.snapshot.selected, m.snapshot.pane
-	m.accountID, m.accounts = m.snapshot.accountID, cloneAccounts(m.snapshot.accounts)
-	m.lspLanguages = cloneLSPLanguages(m.snapshot.languages)
-	m.syncLSPSummary()
-	m.accountEditor = nil
-	m.resetPlanUsage()
-	m.accountError = ""
-	m.rebuildAccountsForm()
+	return field
 }
 
 // optionalNumberField edits a setting whose blank value means "Auto": Crude

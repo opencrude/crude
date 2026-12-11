@@ -18,6 +18,11 @@ const ScreenID ui.ComponentID = "shell/footer"
 
 type Segment struct {
 	Text string
+	// Icon is painted before the label but is not part of the destination name.
+	Icon string
+	// Compact is a complete action label for a rail too narrow for Text.
+	// Detail is the unabridged text that action opens.
+	Compact, Detail string
 	// Role is the ink for plain text. Pills choose contrasting ink for their fill.
 	Role ui.SemanticColor
 	// Pill paints a padded control with a vivid, theme-derived background.
@@ -48,6 +53,7 @@ type Projection struct {
 type ActionMsg struct {
 	Action   string
 	TargetID string
+	Detail   string
 }
 
 type guideRun struct {
@@ -146,6 +152,14 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 		if !s.projection.ReserveGuidance {
 			guidance := s.leftFit.fit(s.projection.Left, width, " · ")
 			width = segmentsWidth(guidance, " · ")
+			if left := s.projection.Left; len(left) == 1 && left[0].Compact != "" {
+				// Try the whole sentence before overflowing to its short action.
+				// Keep More and all active or attention pills reachable.
+				available := innerW - 2 - max(rendering.VisibleWidth("More")+2, keptPillsWidth(s.projection.Right, rightSeparator))
+				if full := rendering.VisibleWidth(left[0].Text); full <= available {
+					width = full
+				}
+			}
 		}
 		if width > 0 {
 			rightBudget = max(0, innerW-width-2)
@@ -165,7 +179,7 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 		for index := range ranked {
 			if ranked[index].Active || ranked[index].Attention {
 				ranked[index].Priority = -2
-			} else if ranked[index].Action == "board" || ranked[index].Action == "memory" || ranked[index].Action == "workspace" {
+			} else if ranked[index].Action == "workspace" {
 				ranked[index].Priority = -1
 			}
 		}
@@ -221,7 +235,8 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			s.guides = append(s.guides, guideRun{x, separator, ui.ColorMuted})
 			x += rendering.VisibleWidth(separator)
 		}
-		w := rendering.VisibleWidth(segment.Text)
+		label := segmentLabel(segment)
+		w := rendering.VisibleWidth(label)
 		pad := 0
 		if segment.Pill {
 			pad = 1
@@ -231,11 +246,11 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			}
 		}
 		if segment.Action == "" {
-			s.guides = append(s.guides, guideRun{x + pad, segment.Text, segment.Role})
+			s.guides = append(s.guides, guideRun{x + pad, label, segment.Role})
 		} else {
 			style := ui.SpanStyle{Ink: segment.Role, Surface: ui.ColorBg, Fill: segment.FillRole,
 				Pill: segment.Pill, Active: segment.Active, Attention: segment.Attention, PadLeft: pad}
-			s.actions.Place(ctx, ui.Rect{X: x, Y: 1, W: w, H: 1}, segment.Text, segment.Action, segment.TargetID, style)
+			s.actions.Place(ctx, ui.Rect{X: x, Y: 1, W: w, H: 1}, label, segment.Action, segment.TargetID, style)
 		}
 		x += w
 	}
@@ -244,7 +259,14 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 // HandleAction sends the mounted footer action to the shell.
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	target, _ := action.Payload.(string)
-	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Action: action.ID, TargetID: target} }}
+	msg := ActionMsg{Action: action.ID, TargetID: target}
+	for _, segment := range s.projection.Left {
+		if segment.Action == action.ID && segment.TargetID == target {
+			msg.Detail = segment.Detail
+			break
+		}
+	}
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
 }
 
 func (s *Screen) Semantics() ui.Semantics {
@@ -284,7 +306,7 @@ func (f *segmentFit) fit(segments []Segment, width int, separator string) []Segm
 	clear(f.kept)
 	used, count := 0, 0
 	for _, index := range f.indices {
-		needed := rendering.VisibleWidth(segments[index].Text)
+		needed := segmentWidth(segments[index])
 		if segments[index].Pill {
 			// Conservative: a strip's last pill drops its trailing pad, so a kept
 			// set paints up to one column narrower than measured here.
@@ -302,6 +324,11 @@ func (f *segmentFit) fit(segments []Segment, width int, separator string) []Segm
 	// whole notice and letting the navigation strip take its space.
 	if count == 0 && len(f.indices) == 1 {
 		segment := segments[f.indices[0]]
+		if segment.Compact != "" && rendering.VisibleWidth(segment.Compact) <= width {
+			segment.Text = segment.Compact
+			f.segments = append(f.segments, segment)
+			return f.segments
+		}
 		if segment.Priority == 0 && !segment.Pill && segment.Action == "" {
 			segment.Text = rendering.TruncateLine(segment.Text, width)
 			f.segments = append(f.segments, segment)
@@ -325,19 +352,19 @@ func hasPills(segments []Segment) bool {
 	return false
 }
 
-// keptPillsWidth is the width of the pills that never overflow (the open
-// panel and pills that need attention) plus the More pill, measured as the
+// keptPillsWidth is the width of Workspace, the open panel, and panels
+// that need attention, plus the More pill, measured as the
 // overflow fit measures them. It allocates nothing on the paint path.
 func keptPillsWidth(segments []Segment, separator string) int {
 	width, count := 0, 0
 	for _, segment := range segments {
-		if !segment.Pill || !segment.Active && !segment.Attention {
+		if !segment.Pill || segment.Action != "workspace" && !segment.Active && !segment.Attention {
 			continue
 		}
 		if count > 0 {
 			width += rendering.VisibleWidth(separator)
 		}
-		width += rendering.VisibleWidth(segment.Text) + 2
+		width += segmentWidth(segment) + 2
 		count++
 	}
 	if count == 0 {
@@ -352,10 +379,25 @@ func segmentsWidth(segments []Segment, separator string) int {
 		if index > 0 {
 			width += rendering.VisibleWidth(separator)
 		}
-		width += rendering.VisibleWidth(segment.Text)
+		width += segmentWidth(segment)
 		if segment.Pill {
 			width += 2
 		}
 	}
 	return width
+}
+
+func segmentWidth(segment Segment) int {
+	width := rendering.VisibleWidth(segment.Text)
+	if segment.Icon != "" {
+		width += rendering.VisibleWidth(segment.Icon) + 1
+	}
+	return width
+}
+
+func segmentLabel(segment Segment) string {
+	if segment.Icon == "" {
+		return segment.Text
+	}
+	return segment.Icon + " " + segment.Text
 }

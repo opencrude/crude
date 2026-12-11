@@ -35,10 +35,10 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 	}
 	if msg.result.Err != nil {
 		if body := m.settingsOwner(msg.reset); body != nil {
-			body.FinishSave(msg.reset, msg.result.Err)
+			msg.reset.FinishPageReset(msg.result.Err)
 			m.markSettingsChanged(body)
 		}
-		m.Feedback.NotifyFailure("Could not save the shortcuts", msg.result.Err)
+		m.Feedback.NotifyFailure("Could not restore the settings", msg.result.Err)
 		return
 	}
 	m.ws.ApplyPreferencesSave(msg.result)
@@ -48,18 +48,19 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 	m.applySuggestionSettings(effective.Prediction)
 	m.applyTextDirectionSettings(effective)
 	m.runDetachedAsyncCmd(m.applyTreeHiddenSetting())
-	m.applySettingsPalette(effective, m.settingsOwner(msg.reset))
 	m.refreshAllSessionSettingsProjections()
-	if body := m.settingsOwner(msg.reset); body != nil {
+	body := m.settingsOwner(msg.reset)
+	if body != nil {
 		application, effective, overrides := m.savedSettingsLayers(msg.result)
 		next := msg.reset.SectionResetModel(application, effective, overrides, msg.category)
-		msg.reset.FinishSave(nil)
+		msg.reset.FinishPageReset(nil)
 		body.CancelRemoteAccess()
 		body.SetModel(next)
-		m.bindRemoteSettings(body)
+		m.bindSettingsServices(body)
 		m.markSettingsChanged(body)
 	}
-	m.refreshCleanSettings(m.settingsOwner(msg.reset))
+	m.refreshCleanSettings(body)
+	m.applySettingsPalette(effective)
 	label := msg.label
 	if msg.result.RefreshErr != nil {
 		label += ". This shell could not refresh its settings."

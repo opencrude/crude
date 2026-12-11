@@ -352,7 +352,7 @@ func TestActivityBarGearOpensApplicationSettings(t *testing.T) {
 	if win == nil {
 		t.Fatal("gear click must open settings")
 	}
-	if app.Win.ActiveTab().Title != "Settings" || app.activity.bar.Active() != activitySettings {
+	if app.Win.ActiveTab().Title != "General" || app.activity.bar.Active() != activitySettings {
 		t.Fatal("gear did not select the Settings destination and tab")
 	}
 }

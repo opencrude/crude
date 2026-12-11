@@ -229,6 +229,9 @@ func (h *Host) SetHovered(id ComponentID) {
 	if h == nil || h.hovered == id {
 		return
 	}
+	if previous, ok := h.Component(h.hovered).(interface{ PointerLeft() }); ok {
+		previous.PointerLeft()
+	}
 	h.MarkComponentPaint(h.hovered)
 	h.hovered = id
 	h.MarkComponentPaint(id)

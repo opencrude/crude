@@ -25,7 +25,7 @@ func TestDockReceivesPointerMotionOverLauncher(t *testing.T) {
 	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
 	app.launcher.screen.SetData(t.TempDir(), nil)
-	app.toggleWorkspacePanel(termdock.PanelNotices)
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	app.paintShellFrame()
 	if !app.launcherHostVisible() || !app.terminals.dock.IsOpen() {
 		t.Fatal("precondition: launcher and dock visible")

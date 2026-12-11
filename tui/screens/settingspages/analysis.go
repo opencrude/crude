@@ -21,7 +21,7 @@ func (m *Model) analysisTrustField(settings setting.WorkspaceAnalysis) *ui.Field
 		{ID: string(setting.AnalysisUndecided), Label: "Ask when the folder opens"},
 		{ID: string(setting.AnalysisRestricted), Label: "Restricted"},
 		{ID: string(setting.AnalysisTrusted), Label: "Trusted"},
-	}, string(setting.NormalizeWorkspaceAnalysis(settings).Trust), "Restricted mode allows editing but does not run project tools. Trusted folders can run project tools.")
+	}, string(setting.NormalizeWorkspaceAnalysis(settings).Trust), "Restricted blocks project tools. You can still edit files.")
 	field.Validator = func(value ui.FieldValue) []string {
 		if value.String() == string(setting.AnalysisUndecided) {
 			return nil

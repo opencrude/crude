@@ -31,7 +31,7 @@ func TestAgentModelFirstFetchPaintsChoicesAndCapabilities(t *testing.T) {
 			host.Layout()
 			// Opening the editor starts discovery: the core owns the model
 			// catalog, so capabilities can only come from its model list.
-			open := s.ShowMainAgent()
+			open := openAgent(s, "role/default")
 			host.MarkLayout()
 			host.Layout()
 			if open == nil {
@@ -182,19 +182,15 @@ func TestModelFetchErrorClearsLoadingViaFrameForwarding(t *testing.T) {
 	}
 }
 
-// popupBridge mimics the shell Settings result router so the
-// WindowFrameWidget eventTarget fallback calls model.Update.
+// popupBridge mimics the shell Settings result router: a result updates the
+// page's model.
 type popupBridge struct {
 	m    *Model
 	surf *WorkspaceSettingsSurface
 }
 
 func (b *popupBridge) HandleEvent(msg tea.Msg) tea.Cmd {
-	oldPane := b.m.Pane()
 	_, cmd := b.m.Update(msg)
 	b.surf.SetModel(b.m)
-	if oldPane == 1 && b.m.Pane() == 0 {
-		b.surf.FocusScope()
-	}
 	return cmd
 }

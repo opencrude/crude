@@ -90,8 +90,6 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 					key(edit.key)
 				}
 			}
-			body.FocusActions()
-			key(tea.KeyPressMsg{Code: tea.KeyEnter})
 			if body.Model().SaveError() != "" || len(body.Model().Edits()) != 0 {
 				t.Fatal("preferences did not save", body.Model().SaveError())
 			}

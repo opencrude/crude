@@ -449,14 +449,8 @@ func (h *Host) DescribeControl(id ComponentID, op ControlOperation) (control.Des
 	action := ""
 	local := false
 	switch c := m.component.(type) {
-	case *Button:
-		if op.Verb == "activate" {
-			action = c.actionID
-		}
-	case *ToggleButton:
-		if op.Verb == "activate" || op.Verb == "set_checked" {
-			action = c.actionID
-		}
+	case interface{ controlButtonAction(string) string }:
+		action = c.controlButtonAction(op.Verb)
 	case nativeControlCollection, *Menu, *Table, *Tree, *Tabs, *VirtualList:
 		if op.Verb == "activate" || op.Verb == "select" || op.Verb == "expand" || op.Verb == "close" {
 			if _, err := controlItemIndex(c, op.ItemID); err != nil {

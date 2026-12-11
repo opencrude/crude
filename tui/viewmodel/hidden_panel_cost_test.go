@@ -36,12 +36,12 @@ func TestTickReadsNoticeHistoryOnlyForVisiblePanel(t *testing.T) {
 	if status.reads != 0 {
 		t.Fatalf("hidden Notices read full history %d times on tick", status.reads)
 	}
-	app.toggleWorkspacePanel(termdock.PanelNotices)
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	app.paintShellFrame()
 	if status.reads == 0 || status.UnreadCount() != 0 || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Saved notice") {
 		t.Fatalf("opening Notices did not read and acknowledge current history")
 	}
-	app.toggleWorkspacePanel(termdock.PanelNotices)
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	status.Notify(statuscenter.NotificationRecord{Summary: "Another notice"})
 	status.reads = 0
 	app.handleTick()

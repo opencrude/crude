@@ -11,7 +11,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/types/control"
@@ -89,7 +88,6 @@ func TestConnectedLSPEnableSaveStartsProjectCheckAndOpenSource(t *testing.T) {
 			if !body.Model().AppSettings().LSP.Enabled {
 				t.Fatalf("enable did not stage a changed setting: effective=%t initial=%t", body.Model().AppSettings().LSP.Enabled, one.app.ws.AppDefaults().LSP.Enabled)
 			}
-			invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"})
 			remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return one.app.ws.LSPMgr().Settings().Enabled })
 			if result := requestShellForTest(t, runtime, []remoteJourneyShell{one}, one, "tab.close", map[string]any{"tab_id": one.app.Win.ActiveTab().ID}, nil); result.State != control.Applied {
 				t.Fatal(result)

@@ -311,9 +311,8 @@ func TestCapabilityDirtyScopeAndDeepLinkRetainDraftUntilDiscard(t *testing.T) {
 	completeCapability(model, catalog, capabilityRequest(t, result), "")
 	capabilityAction(catalog, "edit")
 	model.capabilityDraft.SetValue("name", ui.StringValue("workspace edits"))
-	result = root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.scope", Payload: scopeTabWorkspace})
-	if message, ok := result.Cmd().(ScopeMsg); !ok || message.Scope != setting.ScopeWorkspace || message.Target != model || !root.Unsaved() {
-		t.Fatal("scope switch did not preserve the capability draft")
+	if !root.Unfinished() || !strings.Contains(root.unfinishedEditor(), "not saved") {
+		t.Fatal("an edited capability is not reported as unfinished work")
 	}
 }
 
@@ -329,7 +328,7 @@ func TestCapabilityNativePagesStayBoundedAtNarrowWidths(t *testing.T) {
 			host.Layout()
 			bounds := catalog.Bounds()
 			// The decision bar lives on the settings footer row.
-			if bar := catalog.bar.Bounds(); bounds.Y+bar.Y != root.Bounds().H-1 || bounds.X+bar.X+bar.W != root.contentRect.X+root.contentRect.W {
+			if bar := catalog.bar.Bounds(); bounds.Y+bar.Y != root.Bounds().H-bottomPad-1 || bounds.X+bar.X != root.contentRect.X {
 				t.Fatalf("%s at %+v: decisions are not on the footer row: %+v", page, size, bar)
 			}
 			for _, child := range catalog.Children() {
@@ -346,7 +345,7 @@ func TestCapabilityNativePagesStayBoundedAtNarrowWidths(t *testing.T) {
 			}
 			buffer := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buffer)
-			if !strings.Contains(bufferPlain(buffer), "MCP") {
+			if !strings.Contains(bufferPlain(buffer), "Back") {
 				t.Fatal("retained MCP frame did not paint")
 			}
 		}
@@ -613,8 +612,11 @@ func TestWebSearchMethodsChooseOnAccountAndModelExplicitly(t *testing.T) {
 	if form.Field(webRouteAccount).Value.String() != "example-account" || !form.Field(webRouteModel).Disabled || form.Field(webRouteModel).Value.String() != "" {
 		t.Fatalf("choosing the Ollama account did not mark the model as not used: %+v", form.Field(webRouteModel))
 	}
-	if got := bufferPlain(paint()); !strings.Contains(got, "Not used") || !strings.Contains(got, "Ollama searches with the account") {
-		t.Fatalf("editor does not explain the model choice:\n%s", got)
+	if got := bufferPlain(paint()); !strings.Contains(got, "Not used") {
+		t.Fatalf("editor does not show that the model is unused:\n%s", got)
+	}
+	if hint := root.FieldHint(host.Focused()); !strings.Contains(hint, "Ollama searches with the account") {
+		t.Fatalf("the account did not publish its model guidance: %q", hint)
 	}
 
 	request = capabilityRequest(t, click(paint(), "[ Test ]"))
@@ -627,7 +629,7 @@ func TestWebSearchMethodsChooseOnAccountAndModelExplicitly(t *testing.T) {
 		t.Fatalf("Test result is missing or Test saved the draft:\n%s", got)
 	}
 
-	request = capabilityRequest(t, click(paint(), "[ Save method ]"))
+	request = capabilityRequest(t, click(paint(), "[ Update method ]"))
 	saved := request.Action.WebSearchRoute
 	if action := request.Action; action.Operation != captypes.SaveWebSearchRoute || action.Scope != captypes.ScopeApplication || saved == nil ||
 		saved.ID == "" || saved.Account != "example-account" || saved.Model != "" || saved.Disabled || action.Connection != nil || len(action.Arguments) != 0 {
@@ -676,7 +678,7 @@ func TestWebSearchMethodsChooseOnAccountAndModelExplicitly(t *testing.T) {
 	if ui.BoolFieldValue(form.Field(webRouteOn)) {
 		t.Fatal("the On switch did not turn the method off")
 	}
-	request = capabilityRequest(t, click(paint(), "[ Save method ]"))
+	request = capabilityRequest(t, click(paint(), "[ Update method ]"))
 	second := request.Action.WebSearchRoute
 	if second == nil || second.ID == saved.ID || second.Account != "gateway" || second.Model != "search-model-1" || !second.Disabled {
 		t.Fatalf("second method saved the wrong route: %+v", second)
@@ -724,7 +726,8 @@ func TestWebSearchMethodsDeepLinkRetainsDirtyAgentEditor(t *testing.T) {
 	snapshot.Generation++
 	snapshot.Settings = captypes.WithDefaults(snapshot.Settings)
 	model.SetCapabilitySnapshot(snapshot)
-	root.ShowAgentPage("role/default", "Model")
+	model.SelectCategory(catAgents)
+	root.agents.begin("", false)
 	draft := root.agents.draft
 	if draft == nil {
 		t.Fatal("agent editor did not open")

@@ -779,7 +779,7 @@ func expandedLabelWidth(width int) int {
 	return min(16, max(10, width/4))
 }
 
-func (s *Surface) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
+func (s *Surface) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if !evt.IsKey() {
 		return ui.EventResult{}
 	}
@@ -790,6 +790,9 @@ func (s *Surface) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CloseMsg{} }}
 	case tea.KeyTab:
+		if s.ring && !ctx.Focused {
+			return ui.EventResult{} // The last child released Tab to the Workspace strip.
+		}
 		if s.stats || s.docked {
 			s.FocusSearch()
 		} else if evt.Key.Mod.Contains(tea.ModShift) {

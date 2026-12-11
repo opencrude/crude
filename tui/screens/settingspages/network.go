@@ -53,9 +53,9 @@ func (m *Model) buildNetworkConnectionForm(settings network.Settings) *ui.FormMo
 			"The most reusable idle connections kept for one destination."),
 		ui.SeparatorFieldState("network-http", "HTTP protocol"),
 		ui.BoolFieldState(fieldNetworkDisableHTTP2, "Force HTTP/1.1", settings.DisableHTTP2,
-			"Compatibility fallback that forces HTTP/1.1. Leave off unless an endpoint or proxy requires it."),
+			"For HTTP/2 failures."),
 		networkPositiveIntField(fieldNetworkHTTP2PingInterval, "Health check after", "seconds", settings.HTTP2PingIntervalSeconds,
-			"Read silence before an HTTP/2 connection is pinged. A dead connection is then redialed instead of reused after a retry."),
+			"Idle time before a ping. Applies to HTTP/2 connections."),
 		networkPositiveIntField(fieldNetworkHTTP2PingTimeout, "Health check timeout", "seconds", settings.HTTP2PingTimeoutSeconds,
 			"Time to wait for the ping reply before the HTTP/2 connection is closed."),
 	}
@@ -260,8 +260,7 @@ func (m *Model) rebuildNetworkForms() {
 	}
 	for _, item := range forms {
 		m.categories[item.index].Form = item.form
-		category := item.index
-		item.form.OnChanged(func(fieldID string) { m.handleFieldChanged(category, fieldID) })
+		m.bindForm(item.index)
 	}
 }
 

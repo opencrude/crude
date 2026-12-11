@@ -25,10 +25,12 @@ import (
 	"crude/tui/screens/sessionsettings"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/control"
 	"crude/types/insight"
+	"crude/types/setting"
 )
 
 // ShellCommandDescriptor is the semantic effect owner contract used by gateway
@@ -293,6 +295,16 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		if !res.Handled {
 			return m.failShellControl(msg, control.Unavailable, "semantic operation was not handled")
 		}
+		if res.Action != nil && res.Action.ID == settingsui.ActionScope {
+			// A human click can wait for an in-flight write. A synchronous
+			// control receipt must not say the scope changed before it did.
+			scope, _ := res.Action.Payload.(setting.Scope)
+			if !m.setSettingsScope(scope) {
+				return m.failShellControl(msg, control.Unavailable, "Settings could not open in that scope.")
+			}
+			m.forceFrame()
+			return m.replyShellControl(msg, result)
+		}
 		// A handled operation changed the window, even when its action then
 		// fails (a refused Save reveals the row to fix): repaint it.
 		if owner.window != nil {
@@ -451,9 +463,9 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		} else {
 			if body := m.settings.tabs[in.Tab]; body != nil {
 				if body.Busy() {
-					return m.failShellControl(msg, control.Unavailable, "Wait for the Settings save to finish.")
+					return m.failShellControl(msg, control.Unavailable, "Wait for Settings to finish, then try again.")
 				}
-				if body.Unsaved() {
+				if body.Unfinished() {
 					request := body.RequestClose()
 					if request.Cmd != nil {
 						m.showSettingsPrompt(request.Cmd().(settingsui.PromptMsg))
@@ -461,6 +473,9 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 					}
 				} else {
 					m.closeSettingsPage(body.Model())
+					if m.Win.IndexOf(in.Tab) >= 0 {
+						return m.failShellControl(msg, control.Unavailable, "Wait for the settings to apply, then close the tab.")
+					}
 				}
 				return m.replyShellControl(msg, result)
 			}
@@ -565,18 +580,18 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		if m.terminals.dock == nil {
 			return m.failShellControl(msg, control.Unavailable, "workspace dock unavailable")
 		}
-		if m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == in.ID {
+		if in.ID != termdock.PanelWorkspace && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == in.ID {
 			break
 		}
 		switch in.ID {
-		case termdock.PanelMemory:
-			_, cmd := m.toggleMemoryBrowser()
+		case string(workspacehub.TabMemory):
+			cmd := m.showWorkspacePage(workspacehub.TabMemory)
 			if cmd != nil {
 				return m.awaitShellControl(msg, cmd, nil)
 			}
-		case termdock.PanelBoard:
+		case string(workspacehub.TabBoard):
 			cmd := m.openBoardBrowser()
-			if cmd == nil || !m.panelShown(termdock.PanelBoard) {
+			if cmd == nil || !m.workspacePageShown(workspacehub.TabBoard) {
 				return m.failShellControl(msg, control.Unavailable, "board unavailable")
 			}
 			// Navigation applies independently of the latest page arriving.
@@ -599,7 +614,9 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			cmd := m.togglePerformancePanel()
 			m.forceFrame()
 			return tea.Batch(cmd, m.replyShellControl(msg, result))
-		case termdock.PanelProblems, termdock.PanelNotices, termdock.PanelWorkspace:
+		case string(workspacehub.TabNotices), termdock.PanelWorkspace:
+			return tea.Batch(m.showWorkspacePage(workspacehub.TabNotices), m.replyShellControl(msg, result))
+		case termdock.PanelProblems:
 			m.toggleWorkspacePanel(in.ID)
 		default:
 			return m.failShellControl(msg, control.Unavailable, "panel is unsupported by this command")
@@ -612,10 +629,10 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			return invalid(err)
 		}
 		switch in.Scope {
-		case "application":
-			m.openApplicationSettings()
-		case "workspace":
-			m.openWorkspaceSettings()
+		case "application", "workspace":
+			if !m.openSettings(setting.Scope(in.Scope)) {
+				return m.failShellControl(msg, control.Unavailable, "Settings could not open in that scope.")
+			}
 		case "session":
 			if m.ActiveSession == nil {
 				return m.failShellControl(msg, control.Unavailable, "session unavailable")
@@ -721,10 +738,10 @@ func (m *App) captureShellControl(msg shellport.ControlRequestMsg) shellControlD
 				if done.settingsOwner != nil {
 					done.settingsModel = done.settingsOwner.Model()
 				}
-				if owner.window == nil && strings.HasPrefix(string(localID), "memorybrowser/") && m.memoryBrowserVisible() {
+				if strings.HasPrefix(string(localID), "memorybrowser/") && m.memoryBrowserVisible() {
 					done.memoryOwner, done.memoryEpoch = m.memoryBrowser, m.memoryBrowser.Epoch()
 				}
-				if owner.window == nil && strings.HasPrefix(string(localID), "boardbrowser/") && m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelBoard {
+				if strings.HasPrefix(string(localID), "boardbrowser/") && m.workspacePageShown(workspacehub.TabBoard) {
 					done.boardOwner = m.boardBrowser
 				}
 				if owner.window != nil && m.capabilities.picker != nil {
@@ -796,7 +813,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		} else if done.memoryOwner != nil {
 			valid = valid && m.memoryBrowserVisible() && m.memoryBrowser == done.memoryOwner && m.memoryBrowser.Epoch() == done.memoryEpoch
 		} else if done.boardOwner != nil {
-			valid = valid && m.boardBrowser == done.boardOwner && m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelBoard
+			valid = valid && m.boardBrowser == done.boardOwner && m.workspacePageShown(workspacehub.TabBoard)
 		} else if done.pickerOwner != nil {
 			valid = valid && m.capabilities.picker == done.pickerOwner
 		} else if done.reviewOwner != nil {
@@ -1133,33 +1150,12 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			return m.failShellControl(msg, control.OperationFailed, "question was not acknowledged")
 		}
 		m.applyQuestionReply(completion)
-	case settingsui.SaveMsg:
-		if !valid {
-			return m.failShellControl(msg, control.Stale, "settings owner changed before save")
-		}
-		cmd := m.savePreferences(completion)
-		if cmd == nil {
-			return m.failShellControl(msg, control.Stale, "settings draft is no longer saving")
-		}
-		return m.awaitShellControl(msg, cmd, nil)
-	case preferencesSavedMsg:
-		if !valid || completion.owner != m.ws || completion.generation != m.workspaces.switchGen.Load() {
-			return m.failShellControl(msg, control.Stale, "settings owner changed during save")
-		}
-		body := m.settingsOwner(completion.target)
-		if body == nil || body.Model() != completion.target || !completion.target.Saving() {
-			return m.failShellControl(msg, control.Stale, "settings lifetime changed during save")
-		}
-		m.applyPreferencesSaved(completion)
-		if completion.result.Err != nil {
-			return m.failShellControl(msg, control.OperationFailed, completion.result.Err.Error())
-		}
 	case settingsui.CancelMsg:
 		if !valid {
 			return m.failShellControl(msg, control.Stale, "settings owner changed")
 		}
 		_, follow = m.Update(completion)
-	case settingsui.ScopeMsg, settingsui.NavigateMsg:
+	case settingsui.NavigateMsg:
 		if !valid {
 			return m.failShellControl(msg, control.Stale, "settings owner changed")
 		}
@@ -1248,7 +1244,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			return m.failShellControl(msg, control.OperationFailed, "board panel load failed or owner changed")
 		}
 		m.applyBoardResult(completion)
-		if !m.terminals.dock.IsOpen() || m.terminals.dock.ActivePanel() != termdock.PanelBoard {
+		if !m.workspacePageShown(workspacehub.TabBoard) {
 			return m.failShellControl(msg, control.Stale, "board panel hidden")
 		}
 	case capabilityPickerResultMsg:

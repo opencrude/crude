@@ -41,10 +41,8 @@ func TestSettingsNetworkGroupOrderAndSearch(t *testing.T) {
 			"self-signed": "Certificates",
 			"keep-alive":  "Connection",
 		} {
-			model.SetSearchQuery(query)
-			items := model.CategoryItems()
-			if len(items) != 2 || !items[0].Header || items[0].Label != "Network" || items[1].Label != want {
-				t.Fatalf("scope %s query %q items = %#v, want Network/%s", scope, query, items, want)
+			if found := searchPages(model, query); len(found) != 1 || model.categories[found[0]].Name != want {
+				t.Fatalf("scope %s query %q pages = %v, want %s", scope, query, found, want)
 			}
 		}
 	}
@@ -79,10 +77,9 @@ func TestNetworkSettingsRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("network settings round trip = %+v, want %+v", got, want)
 	}
 
-	root := NewSurface(theme.DefaultDark(), model)
+	model.SelectCategory(catNetworkConnection)
 	model.SetValueForTest(catNetworkConnection, fieldNetworkMaxIdleConnsPerHost, "1001")
-	result := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if result.Cmd != nil {
+	if _, ok := model.PrepareSave(); ok {
 		t.Fatal("out-of-range network setting emitted SaveMsg")
 	}
 	if model.SelectedCategory() != catNetworkConnection {
@@ -94,8 +91,8 @@ func TestNetworkSettingsRoundTripAndValidation(t *testing.T) {
 
 	model.SetValueForTest(catNetworkConnection, fieldNetworkMaxIdleConnsPerHost, "25")
 	model.SetValueForTest(catNetworkCertificates, fieldNetworkClientKeyFile, "")
-	result = root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if result.Cmd != nil {
+	model.SelectCategory(catNetworkCertificates)
+	if _, ok := model.PrepareSave(); ok {
 		t.Fatal("incomplete mTLS identity emitted SaveMsg")
 	}
 	if model.SelectedCategory() != catNetworkCertificates {
@@ -206,11 +203,10 @@ func TestNetworkDirtyDiscardAndAsyncSaveLifecycle(t *testing.T) {
 	if !model.hasUnsavedPreferences() {
 		t.Fatal("network edit did not mark settings dirty")
 	}
-	result := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if result.Cmd == nil || !model.Saving() {
+	message, ok := model.PrepareSave()
+	if !ok || !model.Saving() {
 		t.Fatal("valid Network save did not enter the retained saving state")
 	}
-	message, ok := result.Cmd().(SaveMsg)
 	settings := setting.CloneApp(model.layerBase)
 	if ok {
 		if err := setting.ApplyEdits(&settings, message.Edits); err != nil {
@@ -220,16 +216,9 @@ func TestNetworkDirtyDiscardAndAsyncSaveLifecycle(t *testing.T) {
 	if !ok || message.Target != model || settings.Network.ProxyURL != "socks5h://user:password@proxy.example:1080" {
 		t.Fatalf("save message lost target or Network values: %#v", message)
 	}
-	before := model.value(catNetworkConnection, fieldNetworkConnectTimeout)
 	model.SetValueForTest(catNetworkConnection, fieldNetworkConnectTimeout, "88")
-	if got := model.value(catNetworkConnection, fieldNetworkConnectTimeout); got != before {
-		t.Fatalf("pending save accepted an edit: got %q want %q", got, before)
-	}
-	if duplicate := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"}); duplicate.Cmd != nil {
-		t.Fatal("pending save emitted a duplicate SaveMsg")
-	}
-	if close := root.RequestClose(); close.Cmd != nil {
-		t.Fatal("pending save allowed Settings to close")
+	if _, ok := model.PrepareSave(); ok {
+		t.Fatal("pending write started a duplicate save")
 	}
 	other := New(theme.DefaultDark(), setting.App{}, nil)
 	if root.FinishSave(other, errors.New("wrong owner")) {
@@ -243,8 +232,7 @@ func TestNetworkDirtyDiscardAndAsyncSaveLifecycle(t *testing.T) {
 		t.Fatalf("failed save lost the dirty proxy draft: value=%q dirty=%v", got, model.hasUnsavedPreferences())
 	}
 
-	retry := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if retry.Cmd == nil || !model.Saving() {
+	if _, ok := model.PrepareSave(); !ok || !model.Saving() {
 		t.Fatal("failed Network save could not be retried")
 	}
 	if !root.FinishSave(model, nil) || model.Saving() || model.hasUnsavedPreferences() || model.SaveError() != "" {
@@ -278,7 +266,7 @@ func TestNetworkPagesPaintAtDesktopAndNarrowSizes(t *testing.T) {
 			buffer := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buffer)
 			plain := bufferPlain(buffer)
-			if !strings.Contains(plain, page.label) || !strings.Contains(plain, "Save") {
+			if !strings.Contains(plain, page.label) || strings.Contains(plain, "[ Save ]") {
 				t.Fatalf("category=%d size=%+v clipped Network control or footer:\n%s", page.category, size, plain)
 			}
 		}

@@ -1166,7 +1166,7 @@ func TestFlatDraggableSettingsAndFilePickerWindows(t *testing.T) {
 	}
 
 	app.overlayHost.Close(ui.OverlayFilePicker)
-	app.openWorkspaceSettings()
+	app.openApplicationSettings()
 	settingsWindow := app.activeSettingsPage()
 	if settingsWindow == nil || app.Win.ActiveTab().Resource.Kind != window.ResourceSettings || app.focusedPopup() != nil {
 		t.Fatal("Settings did not open a shared tab")

@@ -380,13 +380,11 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			app, port := projectToolsTestApp(t, size[0], size[1])
-			app.openApplicationSettings()
-			settingsWindow := app.activeSettingsPage()
-			body := settingsWindow
+			body, _ := app.openSettingsPage(settingsui.PageLanguageTools, "")
+			settingsWindow := body
 			if body == nil {
 				t.Fatal("Settings was not mounted")
 			}
-			body.ShowLanguageTools()
 			frame := settingsHostForTest(app, settingsWindow)
 			host := frame
 			host.MarkLayout()
@@ -443,10 +441,7 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 
 func TestProjectToolsSettingsRequestRejectsStaleOwner(t *testing.T) {
 	app, port := projectToolsTestApp(t, 160, 40)
-	app.openApplicationSettings()
-	window := app.activeSettingsPage()
-	body := window
-	body.ShowLanguageTools()
+	body, _ := app.openSettingsPage(settingsui.PageLanguageTools, "")
 	message := projectToolsSettingsMessage(t, body)
 	if !body.ProjectToolsRequestRelevant(message) {
 		t.Fatal("current Settings request was not accepted")
@@ -462,9 +457,7 @@ func TestProjectToolsSettingsRequestRejectsStaleOwner(t *testing.T) {
 
 func TestProjectToolsSettingsReviewIsDiscardedAfterNavigation(t *testing.T) {
 	app, port := projectToolsTestApp(t, 80, 24)
-	app.openApplicationSettings()
-	body := app.activeSettingsPage()
-	body.ShowLanguageTools()
+	body, _ := app.openSettingsPage(settingsui.PageLanguageTools, "")
 	message := projectToolsSettingsMessage(t, body)
 	_, cmd := app.Update(message)
 	if cmd == nil {

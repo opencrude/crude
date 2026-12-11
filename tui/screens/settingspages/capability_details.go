@@ -181,7 +181,8 @@ func (catalog *capabilityCatalog) layoutActions(buttons []ui.ActionBarButton) {
 		capacity = 1
 	}
 	for len(catalog.extraBars)+capacity < len(rows) {
-		bar := ui.NewActionBar(ui.NewID(capabilityCatalogID, "actions-"+strconv.Itoa(len(catalog.extraBars)+2)), catalog.tokens)
+		bar := ui.NewActionBar(ui.NewID(catalog.ID(), "actions-"+strconv.Itoa(len(catalog.extraBars)+2)), catalog.tokens)
+		onPage(bar)
 		bar.SetAlignEnd(false)
 		bar.SetCancelAction("settings.capability.back")
 		bar.SetExitActions("settings.capability.actions-next", "settings.capability.actions-prev")

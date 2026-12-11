@@ -178,19 +178,15 @@ func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {
 }
 
 func (m *App) openCapabilityManager(kind captypes.Kind, query, id string) tea.Cmd {
-	scope := setting.ScopeApplication
-	if body := m.activeSettingsPage(); body != nil {
-		scope = body.Model().Scope()
-	}
-	return m.openScopedCapability(scope, kind, query, id)
+	return m.openScopedCapability(m.settingsScope(), kind, query, id)
 }
 
 func (m *App) openScopedCapability(scope setting.Scope, kind captypes.Kind, query, id string) tea.Cmd {
-	body, created := m.openSettingsPage(scope, settingsui.CapabilityPage(kind), id)
-	if body == nil || !created && query == "" {
+	body, created := m.openSettingsAt(scope, settingsui.CapabilityPage(kind), "")
+	if body == nil || !created && query == "" && id == "" {
 		return nil
 	}
-	if !created && body.Unsaved() {
+	if !created && body.Unfinished() {
 		return nil
 	}
 	result := body.OpenCapabilities(kind, query, id)
@@ -200,8 +196,8 @@ func (m *App) openScopedCapability(scope setting.Scope, kind captypes.Kind, quer
 }
 
 func (m *App) openSearchMethodsSettings() tea.Cmd {
-	body, created := m.openSettingsPage(setting.ScopeApplication, settingsui.PageMCP, captypes.WebConnectionID)
-	if !created {
+	body, _ := m.openSettingsAt(setting.ScopeApplication, settingsui.PageMCP, "")
+	if body == nil || body.Unfinished() {
 		return nil
 	}
 	result := body.OpenWebSearchMethods()

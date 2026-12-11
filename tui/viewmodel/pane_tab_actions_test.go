@@ -241,13 +241,13 @@ func TestPaneTabsMenuReturnsTerminalToDockWithoutChangingOpenPanel(t *testing.T)
 	}
 	app.openTerminalAsTab(info.ID)
 	terminal := app.Win.ActiveTab().ID
-	if !app.terminals.dock.ShowPanel(termdock.PanelNotices) {
+	if !app.terminals.dock.ShowPanel(termdock.PanelWorkspace) {
 		t.Fatal("could not open the Notices dock")
 	}
 	paneOpenTabMenu(t, app, anchor)
 	paneChooseMenu(t, app, "Close other tabs", false)
 	if app.Win.IndexOf(terminal) >= 0 || !app.terminals.dock.Contains(info.ID) ||
-		!app.terminals.dock.IsOpen() || app.terminals.dock.ActivePanel() != termdock.PanelNotices {
+		!app.terminals.dock.IsOpen() || app.terminals.dock.ActivePanel() != termdock.PanelWorkspace {
 		t.Fatal("close did not return the terminal to the dock or changed Notices")
 	}
 	if after, ok := app.terminalInfo(info.ID); !ok || !after.Alive || after.PID != info.PID {

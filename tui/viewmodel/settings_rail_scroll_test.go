@@ -31,7 +31,7 @@ func TestSettingsRailScrollSurvivesPointerEvents(t *testing.T) {
 	}
 }
 
-func TestSettingsSearchActivatesOneWorkingTab(t *testing.T) {
+func TestSettingsSearchActivatesAndReusesCategoryTab(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
 	app.openSettingsRail()
 	settingsHostForTest(app, app.activeSettingsPage()).Focus(activitylist.FilterID)
@@ -41,7 +41,13 @@ func TestSettingsSearchActivatesOneWorkingTab(t *testing.T) {
 		runAppCommand(t, app, cmd)
 	}
 	rowJourneyKey(t, app, tea.KeyEnter)
-	if body := app.activeSettingsPage(); body == nil || body.Model().Page() != "connection" || app.Win.ActiveTab().ID != tab {
-		t.Fatal("search did not select Connection in the working Settings tab")
+	if body := app.activeSettingsPage(); body == nil || body.Model().Page() != "connection" || app.Win.ActiveTab().ID == tab || app.Win.TabByID(tab) == nil {
+		t.Fatal("search did not open a separate Connection tab")
+	}
+	connection := app.Win.ActiveTab().ID
+	app.openSettingsRail()
+	rowJourneyKey(t, app, tea.KeyEnter)
+	if app.Win.ActiveTab().ID != connection {
+		t.Fatal("the same search created a second Connection tab")
 	}
 }

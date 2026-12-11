@@ -14,7 +14,9 @@ import (
 // Motion reaches settings via the popup hover handler. The WM must repaint its
 // cached window without giving the hovered field keyboard focus.
 func TestSettingsWindowHoverRendersWithoutChangingKeyboardTarget(t *testing.T) {
-	app, window, body := newSettingsPromptApp(t)
+	app, _, _ := newSettingsPromptApp(t)
+	body, _ := app.openSettingsPage(settingsui.PageAgents, "")
+	window := body
 	frame := settingsHostForTest(app, window)
 	host := frame
 	body.ShowMainAgent() // focuses Account, the first interactive field

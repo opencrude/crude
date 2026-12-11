@@ -688,8 +688,8 @@ func (m *App) openWorkspaceSettings() { m.openSettings(setting.ScopeWorkspace) }
 func (m *App) openApplicationSettings() { m.openSettings(setting.ScopeApplication) }
 
 func (m *App) openApplicationAccounts() {
-	body, created := m.openSettingsPage(setting.ScopeApplication, settingsui.PageAccounts, "")
-	if created && len(m.ws.AppDefaults().Accounts) == 0 {
+	body, _ := m.openSettingsPage(settingsui.PageAccounts, "")
+	if body != nil && len(m.ws.AppDefaults().Accounts) == 0 && !body.Unfinished() {
 		body.ShowAccountSetup()
 		m.markSettingsChanged(body)
 	}
@@ -699,9 +699,11 @@ func (m *App) openApplicationMainAgent() tea.Cmd { return m.openApplicationAgent
 
 func (m *App) openApplicationAgent(id string) tea.Cmd { return m.openApplicationAgentPage(id, "") }
 
+// openApplicationAgentPage opens one agent's Application settings on the
+// Agents page, on one of its tabs.
 func (m *App) openApplicationAgentPage(id, page string) tea.Cmd {
-	body, created := m.openSettingsPage(setting.ScopeApplication, settingsui.PageAgents, id)
-	if !created {
+	body, _ := m.openSettingsAt(setting.ScopeApplication, settingsui.PageAgents, "")
+	if body == nil || body.Unfinished() {
 		return nil
 	}
 	cmd := body.ShowAgentPage(id, page)
@@ -812,8 +814,8 @@ func (m *App) handleQuit() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	if reason := m.settingsLeaveReason(); reason != "" {
-		return m, m.reviewSettingsBeforeQuit()
+	if m.settingsQuitBlocked() {
+		return m, nil
 	}
 	// No tabs left and no sessions: quit
 	for _, tab := range m.EditorState.Tabs {
@@ -921,7 +923,7 @@ func (m *App) registerOverlayHandlers() {
 		case ui.OverlayCompletion, ui.OverlayNavigation, ui.OverlayInlayHints, ui.OverlayOutline,
 			ui.OverlaySnippetChoices, ui.OverlaySignatureHelp, ui.OverlaySymbolHover,
 			ui.OverlayDiagHover, ui.OverlayDiagContext, ui.OverlayTextPrompt, codeActionsOverlay,
-			ui.OverlayPlanHover, ui.OverlayConnectionHealth, ui.OverlayTooltip:
+			ui.OverlayPlanHover, ui.OverlayConnectionHealth, ui.OverlayTooltip, ui.OverlaySettingsFieldHelp:
 			return
 		}
 		if entry := oh.Get(id); entry != nil && entry.Policy.Modal {

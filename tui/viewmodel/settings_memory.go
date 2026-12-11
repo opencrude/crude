@@ -10,15 +10,17 @@ import (
 	"crude/types/setting"
 )
 
+// captureSettingsPlacement records each Settings tab's page, record and place.
+// Values are never stored: every page shows the stored settings when it opens.
 func (m *App) captureSettingsPlacement() []viewstate.SettingsPage {
 	if len(m.settings.pages) == 0 || m.Win == nil {
 		return nil
 	}
 	groups := m.Win.GroupIDs()
 	records := make([]viewstate.SettingsPage, 0, len(m.settings.pages))
-	appendPage := func(body *settingsui.WorkspaceSettingsSurface, placement string, pane int, working, selected bool) {
+	appendPage := func(body *settingsui.WorkspaceSettingsSurface, placement string, pane int, selected bool) {
 		if len(records) < viewstate.MaxSettingsPages {
-			records = append(records, viewstate.SettingsPage{Scope: string(body.Model().Scope()), Category: string(body.Model().Page()), Record: body.RememberedRecord(), Placement: placement, Pane: pane, Working: working, Selected: selected, Last: body == m.settings.last})
+			records = append(records, viewstate.SettingsPage{Category: string(body.Model().Page()), Record: body.RememberedRecord(), Placement: placement, Pane: pane, Selected: selected, Last: body == m.settings.last})
 		}
 	}
 	for index, group := range groups {
@@ -28,49 +30,67 @@ func (m *App) captureSettingsPlacement() []viewstate.SettingsPage {
 		active := m.Win.GroupActiveTab(group)
 		for _, tab := range m.Win.GroupTabs(group) {
 			if body := m.settings.tabs[tab.ID]; body != nil {
-				appendPage(body, "tab", index, tab.ID == m.settings.working && tab.Group == m.settings.workingGroup, active != nil && active.ID == tab.ID)
+				appendPage(body, "tab", index, active != nil && active.ID == tab.ID)
 			}
 		}
 	}
 	for _, group := range m.Win.FloatingGroupIDs() {
 		for _, tab := range m.Win.GroupTabs(group) {
 			if body := m.settings.tabs[tab.ID]; body != nil {
-				appendPage(body, "window", 0, false, false)
+				appendPage(body, "window", 0, false)
 			}
 		}
 	}
 	if dock := m.terminals.dock; dock != nil {
 		for _, body := range m.settings.pages {
 			if dock.Panel(string(body.ID())) == body {
-				appendPage(body, "deck", 0, false, m.activeSettingsDeck() == body)
+				appendPage(body, "deck", 0, m.activeSettingsDeck() == body)
 			}
 		}
 	}
 	return records
 }
 
+// capturedSettingsScope is the Settings scope worth remembering. Application
+// is the default and needs no record.
+func (m *App) capturedSettingsScope() string {
+	if m.settingsScope() == setting.ScopeWorkspace {
+		return string(setting.ScopeWorkspace)
+	}
+	return ""
+}
+
 func (m *App) settingsPlacementMark() uint64 {
 	records := m.captureSettingsPlacement()
-	if len(records) == 0 {
+	if len(records) == 0 && m.capturedSettingsScope() == "" {
 		return 0
 	}
 	h := fnv.New64a()
+	fmt.Fprintf(h, "%s;", m.capturedSettingsScope())
 	for _, page := range records {
 		fmt.Fprintf(h, "%#v;", page)
 	}
 	return h.Sum64()
 }
 
+// restoreSettingsScope shows the remembered scope when it is still available.
+func (m *App) restoreSettingsScope(scope string) {
+	m.settings.scope = setting.ScopeApplication
+	if scope == string(setting.ScopeWorkspace) && m.workspaceSettingsAvailable() {
+		m.settings.scope = setting.ScopeWorkspace
+	}
+	m.settings.nav = nil
+}
+
 func (m *App) restoreSettingsPlacement(records []viewstate.SettingsPage, groups []window.GroupID) {
 	active := m.Win.DockedGroup()
 	selected := make(map[window.GroupID]window.TabID)
 	for _, record := range records {
-		category, scope := settingsui.Page(record.Category), setting.Scope(record.Scope)
-		if !category.Valid() || scope != setting.ScopeApplication && scope != setting.ScopeWorkspace ||
-			scope == setting.ScopeWorkspace && m.ws.RootPath() == "" {
+		page := settingsui.Page(record.Category)
+		if !page.Valid() || m.findSettingsPage(page) != nil {
 			continue
 		}
-		body := m.newSettingsPage(scope, category)
+		body := m.newSettingsPage(page)
 		if cmd := body.RestoreRecord(record.Record); cmd != nil {
 			m.settings.surfaceCommands = append(m.settings.surfaceCommands, cmd)
 		}
@@ -81,12 +101,12 @@ func (m *App) restoreSettingsPlacement(records []viewstate.SettingsPage, groups 
 				continue
 			}
 			group := groups[record.Pane]
-			m.addSettingsTab(body, group, record.Working)
+			m.addSettingsTab(body, group)
 			if record.Selected {
 				selected[group] = m.Win.ActiveTab().ID
 			}
 		case "window":
-			m.addSettingsTab(body, active, false)
+			m.addSettingsTab(body, active)
 			m.Win.DetachTab(m.Win.ActiveTab().ID)
 		case "deck":
 			if m.terminals.dock == nil {

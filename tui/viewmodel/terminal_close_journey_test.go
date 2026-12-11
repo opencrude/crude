@@ -36,7 +36,7 @@ func TestConnectedTerminalCloseUnmountsEveryShell(t *testing.T) {
 			// Both docked and floating viewers must be removed; the peer's unrelated
 			// workspace destination must remain mounted.
 			two.app.promoteTerminal(id)
-			two.app.terminals.dock.ShowPanel(termdock.PanelNotices)
+			two.app.terminals.dock.ShowPanel(termdock.PanelWorkspace)
 			one.app.View()
 			two.app.View()
 			if two.app.overlayHost.Window(ui.TerminalOverlayID(id)) == nil {
@@ -90,7 +90,7 @@ func TestConnectedTerminalCloseUnmountsEveryShell(t *testing.T) {
 			if one.app.terminals.dock.IsOpen() || one.app.terminalOwnsKeys() {
 				t.Fatal("last terminal close retained dock or terminal focus")
 			}
-			if !two.app.terminals.dock.IsOpen() || two.app.terminals.dock.ActivePanel() != termdock.PanelNotices {
+			if !two.app.terminals.dock.IsOpen() || two.app.terminals.dock.ActivePanel() != termdock.PanelWorkspace {
 				t.Fatal("terminal close disturbed the peer's unrelated panel")
 			}
 			var inventory coreprotocol.TerminalInfos

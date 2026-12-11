@@ -9,7 +9,7 @@ import (
 	"crude/types/setting"
 )
 
-func TestPageResetDoesNotSkipOtherSettingsValidation(t *testing.T) {
+func TestPageResetDoesNotConsumeInvalidTextOutsideThePage(t *testing.T) {
 	m := New(theme.DefaultDark(), setting.App{}, nil)
 	form := m.categories[catLSP].Form
 	form.SetValue("debounce", ui.StringValue("invalid"))
@@ -18,7 +18,7 @@ func TestPageResetDoesNotSkipOtherSettingsValidation(t *testing.T) {
 	if !m.CanResetPage() {
 		t.Fatal("Editor reset is not available")
 	}
-	if m.BeginPageReset(catEditor) || m.Saving() || !delay.HasErrors() || delay.Value.String() != "invalid" {
+	if !m.BeginPageReset(catEditor) || m.Saving() || delay.Value.String() != "invalid" {
 		t.Fatal("Editor reset bypassed validation or lost the invalid Code Intelligence draft")
 	}
 }

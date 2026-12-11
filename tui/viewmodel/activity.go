@@ -17,10 +17,12 @@ import (
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/question"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shelltree"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
+	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/agentstate"
 )
@@ -54,11 +56,25 @@ func (m *App) sidebarPanelWidth() int {
 	if m == nil || m.Tree == nil {
 		return 0
 	}
+	if m.compactSettings() {
+		frame := m.frameInsets()
+		return max(0, m.width-frame.Left-frame.Right-m.activityChromeWidth()-1)
+	}
 	width := m.Tree.Width
 	if m.width > 0 {
 		width = min(width, m.sidebarWidthLimit())
 	}
 	return max(0, width)
+}
+
+// compactSettings lets the shared Settings navigator or its selected page
+// use the content column, instead of squeezing both into a phone-size grid.
+func (m *App) compactSettings() bool {
+	if m.activity.view != activitySettings || m.width <= 0 {
+		return false
+	}
+	frame := m.frameInsets()
+	return m.width-frame.Left-frame.Right <= 60
 }
 
 func (m *App) sidebarWidthLimit() int {
@@ -114,7 +130,6 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 		m.FocusStack.Push(FocusTree)
 	}
 	if view == activitySettings {
-		m.settings.returnRail = false
 		m.openSettingsRail()
 		return nil
 	}
@@ -162,8 +177,10 @@ func (m *App) refreshActivityList() {
 	m.activity.list.SetLoading(m.activityListLoading())
 	m.activity.list.SetFilterControl("Search "+strings.ToLower(m.activity.view.Label()), m.activity.view == activitySettings)
 	m.activity.list.SetActivateOnClick(m.activity.view == activityWorkspaces || m.activity.view == activityRemotes || m.activity.view == activitySettings)
+	m.activity.list.SetToolbar(nil)
 	switch m.activity.view {
 	case activitySettings:
+		m.activity.list.SetToolbar(m.settingsScopeSwitch())
 		m.activity.list.SetHeading("Settings")
 		m.activity.list.SetIcon(activitySettings.Icon(nerd))
 		m.activity.list.SetBadge("")
@@ -567,6 +584,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		if ok {
 			return m.handleSidebarActivate(item)
 		}
+	case settingsui.ActionScope:
+		if scope, ok := action.Payload.(setting.Scope); ok {
+			m.changeSettingsScope(scope, true)
+		}
+		return nil
 	case activitylist.ActionToggleFold:
 		if item, ok := action.Payload.(ui.ListItem); ok && item.Foldable {
 			m.toggleAgentFold(item.ID)

@@ -108,12 +108,7 @@ func TestConnectedSettingsAccountKeepAndFailedPreferenceDraft(t *testing.T) {
 	if before.Theme.Preset != "light" || len(model.Edits()) == 0 {
 		t.Fatal("Appearance edit did not stage the light preset before Save")
 	}
-	save := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if save.Cmd == nil {
-		t.Fatal("real preference form did not emit Save")
-	}
-	_, cmd = app.Update(save.Cmd())
-	runAppCommand(t, app, cmd)
+	runAppCommand(t, app, app.settings.drainSurfaceCommands())
 	if app.activeSettingsPage() != parent || model.Saving() || model.SaveError() == "" {
 		t.Fatal("durable failure closed form or stranded busy state")
 	}
@@ -152,11 +147,7 @@ func TestConnectedPreferenceSaveWaitsForAppliedTopic(t *testing.T) {
 				}
 			}
 			model.SetValueForTest(model.SelectedCategory(), "preset", "light")
-			save := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-			if save.Cmd == nil {
-				t.Fatal("Save did not prepare the preference draft")
-			}
-			cmd := app.savePreferences(save.Cmd().(settingsui.SaveMsg))
+			cmd := app.startSettingsSave(model)
 			if cmd == nil {
 				t.Fatal("Save was not admitted")
 			}

@@ -69,9 +69,12 @@ type Screen struct {
 	split         *ui.SplitModel
 	divider       *ui.SplitDivider
 	progress      *ui.ProgressRule
-	heading       string
-	icon          string
-	badge         string
+	// toolbar is an optional control row a destination places between the
+	// search and the list (the Settings scope switch).
+	toolbar ui.Component
+	heading string
+	icon    string
+	badge   string
 }
 
 func New(th *theme.Theme) *Screen {
@@ -186,6 +189,13 @@ func (s *Screen) SetHeading(h string) {
 func (s *Screen) SetIcon(icon string) { s.icon = icon }
 
 func (s *Screen) SetBadge(badge string) { s.badge = badge }
+
+// SetToolbar places a destination's control row under the search, above the
+// list, with one quiet row before the list. Nil removes it.
+func (s *Screen) SetToolbar(toolbar ui.Component) { s.toolbar = toolbar }
+
+// toolbarRows is the toolbar row and the quiet row after it.
+const toolbarRows = 2
 
 // SetLoading projects the catalog owner's state onto the shared progress rule.
 // The Host supplies the same animation clock used by the launcher.
@@ -458,6 +468,9 @@ func (s *Screen) Children() []ui.Component {
 	if s.progress != nil {
 		out = append(out, s.progress)
 	}
+	if s.toolbar != nil {
+		out = append(out, s.toolbar)
+	}
 	return out
 }
 
@@ -480,7 +493,11 @@ func (s *Screen) listWidth(r ui.Rect) int {
 }
 
 func (s *Screen) listTopRow(r ui.Rect) int {
-	return min(listTop, max(0, r.H))
+	top := listTop
+	if s.toolbar != nil {
+		top += toolbarRows
+	}
+	return min(top, max(0, r.H))
 }
 
 func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
@@ -490,6 +507,10 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 		s.filter.Layout(ui.LayoutContext{}, s.headerTitle().FieldRect(s.listWidth(r)))
 	}
 	s.progress.Layout(ui.LayoutContext{}, ui.Rect{Y: panelchrome.HeaderRows, W: s.listWidth(r), H: min(1, max(0, r.H-panelchrome.HeaderRows))})
+	if s.toolbar != nil {
+		width := max(0, s.listWidth(r)-panelchrome.PadLeft)
+		s.toolbar.Layout(ui.LayoutContext{}, ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))})
+	}
 	listY := s.listTopRow(r)
 	listH := max(0, r.H-listY)
 	if s.list != nil {

@@ -19,16 +19,11 @@ import (
 func TestSettingsSearchFindsMainAgentFields(t *testing.T) {
 	m := New(theme.DefaultDark(), setting.App{AgentShells: []setting.TerminalShell{{ID: "cmd", Label: "Command Prompt", Path: `C:\cmd.exe`}}}, nil)
 	for _, query := range []string{"command shell", "Concurrent sub-agents", "Longest wait"} {
-		m.SetSearchQuery(query)
-		if visible := m.visibleCategoryIndices(); !slices.Contains(visible, catAgents) {
+		if visible := searchPages(m, query); !slices.Contains(visible, catAgents) {
 			t.Fatalf("search %q shows pages %v; want the Agents page", query, visible)
 		}
-		if target := m.searchTarget(); target != catAgents {
-			t.Fatalf("search %q lands on page %d; want Agents", query, target)
-		}
 	}
-	m.SetSearchQuery("no such setting anywhere")
-	if visible := m.visibleCategoryIndices(); len(visible) != 0 {
+	if visible := searchPages(m, "no such setting anywhere"); len(visible) != 0 {
 		t.Fatalf("an unmatched search shows pages %v", visible)
 	}
 }

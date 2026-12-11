@@ -122,6 +122,7 @@ func New(th *theme.Theme) *Screen {
 	area.SetBackgroundColor(tokens.Color(ui.ColorBg))
 	s.reader = &readingArea{Base: ui.NewBase(DetailID), area: area, owner: s}
 	s.actions = ui.NewDockedActionBar(ActionsID, tokens)
+	s.actions.SetBubbleTab(true)
 	s.actions.SetCancelAction("memorybrowser.back")
 	s.actionList = ui.NewList(ActionListID, tokens)
 	s.actionList.SetDefaultRowBackground(ui.ColorBg)
@@ -544,7 +545,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 	ui.FillRect(buf, originX, originY, s.Bounds(), cell.BlankCell(s.tokens.Color(ui.ColorBg)))
 }
 
-func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
+func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if !evt.IsKey() {
 		return ui.EventResult{}
 	}
@@ -552,6 +553,9 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return s.back()
 	}
 	if evt.Key.Code == tea.KeyTab {
+		if !ctx.Focused {
+			return ui.EventResult{}
+		}
 		return s.focusResult(s.preferredBody())
 	}
 	if evt.Key.String() == "ctrl+s" && s.page == pageEdit {
@@ -1024,6 +1028,22 @@ func (s *Screen) focusResult(id ui.ComponentID) ui.EventResult {
 
 func (s *Screen) PreferredFocus() ui.ComponentID { return s.preferredBody() }
 
+// FocusOrder includes only the controls of the current Memory page.
+func (s *Screen) FocusOrder() []ui.ComponentID {
+	if s.page == pageBrowse {
+		order := []ui.ComponentID{TabsID, SearchID}
+		if s.hasRows() {
+			order = append(order, s.collectionID())
+		}
+		return append(order, s.actionFocus())
+	}
+	body, actions := s.preferredBody(), s.actionFocus()
+	if body == actions {
+		return []ui.ComponentID{body}
+	}
+	return []ui.ComponentID{body, actions}
+}
+
 func (s *Screen) wireCorrectionClipboard() {
 	if s.form == nil || s.formModel == nil {
 		return
@@ -1142,6 +1162,9 @@ func (f *searchField) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		case tea.KeyTab:
 			if evt.Key.Mod.Contains(tea.ModShift) {
 				return f.owner.focusResult(TabsID)
+			}
+			if !f.owner.hasRows() {
+				return f.owner.focusResult(f.owner.actionFocus())
 			}
 			return f.owner.focusResult(f.owner.collectionID())
 		}

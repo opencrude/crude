@@ -1,9 +1,8 @@
-// Package workspacehub is the Workspace panel: one surface with Overview,
-// Tabs, Sessions, Local History and Storage tabs. Like every movable panel
-// it docks, opens as a main tab or opens in its own window.
+// Package workspacehub hosts the pages of the movable Workspace panel.
 package workspacehub
 
 import (
+	"strconv"
 	"strings"
 
 	"crude/tui/cell"
@@ -16,6 +15,9 @@ type Tab string
 
 // The hub's pages.
 const (
+	TabNotices  Tab = "notices"
+	TabBoard    Tab = "board"
+	TabMemory   Tab = "memory"
 	TabOverview Tab = "overview"
 	TabTabs     Tab = "tabs"
 	TabSessions Tab = "sessions"
@@ -24,41 +26,27 @@ const (
 )
 
 // Tabs lists the pages in strip order.
-var Tabs = []Tab{TabOverview, TabTabs, TabSessions, TabHistory, TabStorage}
+var Tabs = []Tab{TabNotices, TabOverview, TabTabs, TabSessions, TabBoard, TabMemory, TabHistory, TabStorage}
 
 // DefaultTab is the page shown when the footer or another unqualified entry
 // point opens the Workspace panel.
-const DefaultTab Tab = TabOverview
+const DefaultTab Tab = TabNotices
 
-// Component IDs of the hub, its tab strip and the Errand link.
+// Component IDs of the hub and its tab strip.
 const (
-	HubID    ui.ComponentID = "workspace-hub"
-	StripID  ui.ComponentID = "workspace-hub/tabs"
-	ErrandID ui.ComponentID = "workspace-hub/errand"
+	HubID   ui.ComponentID = "workspace-hub"
+	StripID ui.ComponentID = "workspace-hub/tabs"
 )
 
-const (
-	// ActionTab reports the shown page (payload Tab) so its owner reads data.
-	ActionTab = "workspacehub.tab"
-	// ActionErrand asks the owner to open the workspace Errand.
-	ActionErrand = "workspacehub.errand"
-)
+// ActionTab reports the shown page so its owner can refresh it.
+const ActionTab = "workspacehub.tab"
 
-// errandLabels are the link's labels, longest first. The short label keeps
-// the link on narrow panels.
-var errandLabels = []string{"Open workspace Errand", "Errand"}
-
-// minStripWidth keeps the tab strip usable when the link takes room.
-const minStripWidth = 20
-
-// Hub owns the tab strip and shows one page below it. The strip's right end
-// holds Open workspace Errand on every page. Pages are ordinary components;
-// the hub never paints their content.
+// Hub owns the tab strip and mounts only the selected page.
 type Hub struct {
 	ui.Base
 	tokens          *ui.TokenSet
 	strip           *ui.Tabs
-	errand          *ui.ActionLink
+	unread          int
 	active          Tab
 	pages           map[Tab]ui.Component
 	dockHeaderInset int
@@ -66,26 +54,34 @@ type Hub struct {
 	focused         func() ui.ComponentID
 }
 
-// New builds the hub with its pages; it shows Sessions first.
+// New builds the hub with its pages; it opens on Notices.
 func New(tokens *ui.TokenSet, pages map[Tab]ui.Component) *Hub {
 	h := &Hub{Base: ui.NewBase(HubID), tokens: tokens, active: DefaultTab, pages: pages}
 	h.strip = ui.NewTabs(StripID, tokens)
 	h.strip.SetChrome(ui.TabsShell)
 	h.strip.SetRuleFullBleed(true)
-	h.errand = ui.NewActionLink(ErrandID, errandLabels[0], ActionErrand)
-	h.errand.SetTokens(tokens)
-	h.errand.SetVariant(ui.VariantSecondary)
 	h.syncStrip()
 	return h
 }
 
 func (h *Hub) syncStrip() {
 	labels := map[Tab][2]string{
+		TabNotices:  {"Notices", "Notices"},
+		TabBoard:    {"Board", "Board"},
+		TabMemory:   {"Memory", "Memory"},
 		TabOverview: {"Overview", "Overview"},
 		TabTabs:     {"Tabs", "Tabs"},
 		TabSessions: {"Sessions", "Sessions"},
 		TabHistory:  {"Local History", "History"},
 		TabStorage:  {"Storage", "Storage"},
+	}
+	if h.unread > 0 {
+		count := strconv.Itoa(h.unread)
+		short := count + " Notices"
+		if h.unread == 1 {
+			short = "1 Notice"
+		}
+		labels[TabNotices] = [2]string{"Notices (" + count + ")", short}
 	}
 	items := make([]ui.TabItem, 0, len(Tabs))
 	for _, tab := range Tabs {
@@ -94,14 +90,21 @@ func (h *Hub) syncStrip() {
 	h.strip.SetItems(items, string(h.active))
 }
 
-// SetTokens applies a theme to the strip, the link and every page.
+// SetUnreadCount shows unread notices without changing the selected tab.
+func (h *Hub) SetUnreadCount(count int) {
+	if count != h.unread {
+		h.unread = count
+		h.syncStrip()
+	}
+}
+
+// SetTokens applies a theme to the strip and every page.
 func (h *Hub) SetTokens(tokens *ui.TokenSet) {
 	if tokens == nil {
 		return
 	}
 	h.tokens = tokens
 	h.strip.SetTokens(tokens)
-	h.errand.SetTokens(tokens)
 	for _, page := range h.pages {
 		if themed, ok := page.(interface{ SetTokens(*ui.TokenSet) }); ok {
 			themed.SetTokens(tokens)
@@ -143,7 +146,7 @@ func (h *Hub) PreferredFocus() ui.ComponentID {
 	return page.ID()
 }
 
-// OwnsFocus reports whether id is the hub, its strip, its link or a control
+// OwnsFocus reports whether id is the hub, its strip or a control
 // of the shown page.
 func (h *Hub) OwnsFocus(id ui.ComponentID) bool {
 	if id == HubID || strings.HasPrefix(string(id), string(HubID)+"/") {
@@ -163,12 +166,9 @@ func within(id, root ui.ComponentID) bool {
 	return id == root || strings.HasPrefix(string(id), string(root)+"/")
 }
 
-// Children are the strip, the link when it fits, and the shown page.
+// Children are the strip and the shown page.
 func (h *Hub) Children() []ui.Component {
 	children := []ui.Component{h.strip}
-	if !h.errand.Bounds().Empty() {
-		children = append(children, h.errand)
-	}
 	if page := h.pages[h.active]; page != nil {
 		children = append(children, page)
 	}
@@ -180,8 +180,7 @@ func (h *Hub) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.Size {
 	return constraints.ClampSize(ui.Size{W: constraints.MaxW, H: constraints.MaxH})
 }
 
-// Layout places the strip beside the dock's own buttons with the Errand link
-// at its right end, then the shown page below it.
+// Layout reserves the dock buttons, then gives the page the remaining rows.
 func (h *Hub) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	h.SetBounds(bounds)
 	width, height := bounds.W, bounds.H
@@ -189,24 +188,8 @@ func (h *Hub) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	stripW := max(0, width-h.dockHeaderInset)
 	h.strip.SetRuleBleed(0, width)
 	h.strip.Layout(ctx, ui.Rect{W: stripW, H: top})
-	h.errand.Layout(ctx, ui.Rect{})
-	if top > 0 {
-		// The longest label that fits beside the whole strip wins; on a
-		// narrow panel the short label stays and the strip compacts.
-		labelsEnd := h.strip.LabelRowEnd()
-		for index, label := range errandLabels {
-			h.errand.SetLabel(label)
-			linkW := h.errand.Measure(ctx, ui.Loose(stripW, 1)).W
-			last := index == len(errandLabels)-1
-			if stripW-labelsEnd > linkW || last && stripW-linkW-1 >= minStripWidth {
-				h.errand.Layout(ctx, ui.Rect{X: stripW - linkW, W: linkW, H: 1})
-				h.strip.Layout(ctx, ui.Rect{W: stripW - linkW - 1, H: top})
-				break
-			}
-		}
-	}
 	for tab, page := range h.pages {
-		if tab != h.active {
+		if tab != h.active && !page.Bounds().Empty() {
 			page.Layout(ctx, ui.Rect{})
 		}
 	}
@@ -220,8 +203,7 @@ func (h *Hub) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintCon
 	ui.FillRect(buf, originX, originY, h.Bounds(), cell.BlankCell(h.tokens.Color(ui.ColorBg)))
 }
 
-// focusOrder is the strip, the shown page's controls, then the link. The
-// strip itself sends Tab into the page, so the link closes the cycle.
+// focusOrder cycles through the strip and the current page.
 func (h *Hub) focusOrder() []ui.ComponentID {
 	order := []ui.ComponentID{StripID}
 	if page, ok := h.pages[h.active].(interface{ FocusOrder() []ui.ComponentID }); ok {
@@ -229,13 +211,10 @@ func (h *Hub) focusOrder() []ui.ComponentID {
 	} else {
 		order = append(order, h.PreferredFocus())
 	}
-	if !h.errand.Bounds().Empty() {
-		order = append(order, ErrandID)
-	}
 	return order
 }
 
-// Handle moves keyboard focus through the strip, the link and the page with
+// Handle moves keyboard focus through the strip and the page with
 // Tab when the focused control does not use the key itself.
 func (h *Hub) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	if !evt.IsKey() || h.focus == nil || h.focused == nil {
@@ -280,7 +259,7 @@ func (h *Hub) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 		// control, so Tab visits every control in turn.
 		if h.focus != nil {
 			target := h.PreferredFocus()
-			if order := h.focusOrder(); len(order) > 1 && order[1] != ErrandID {
+			if order := h.focusOrder(); len(order) > 1 {
 				target = order[1]
 			}
 			h.focus(target)

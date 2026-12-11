@@ -202,15 +202,7 @@ func chooseErrandSuggestion(t *testing.T, c *agentCatalog, id, value string) tea
 
 func saveAgentCatalogSettings(t *testing.T, s *WorkspaceSettingsSurface, stored *setting.App) {
 	t.Helper()
-	applied := s.agents.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"})
-	if applied.Action == nil || applied.Action.ID != "settings.save" {
-		t.Fatal("valid agent draft did not pass validation and reach Save")
-	}
-	result := s.HandleAction(ui.EventContext{}, *applied.Action)
-	if result.Cmd == nil {
-		t.Fatal("Save did not emit the staged Settings edits")
-	}
-	msg, ok := result.Cmd().(SaveMsg)
+	msg, ok := s.Model().PrepareSave()
 	if !ok || msg.Scope != setting.ScopeApplication {
 		t.Fatalf("Agent Save = %+v, want an application Save", msg)
 	}

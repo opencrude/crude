@@ -46,14 +46,12 @@ func (h *integrationRemoteHost) RevokeRemoteDevice(_ context.Context, id string)
 }
 func integrationRemoteSettings(t *testing.T, app *App) (*settingsui.WorkspaceSettingsSurface, int) {
 	t.Helper()
-	body := app.activeSettingsPage()
+	body, _ := app.openSettingsPage("remote-access", "")
 	if body == nil {
 		t.Fatal("settings not mounted")
 	}
 	for i, c := range body.Model().Categories() {
 		if c.Name == "Remote access" {
-			body.Model().SelectCategory(i)
-			body.SetModel(body.Model())
 			return body, i
 		}
 	}
@@ -194,13 +192,15 @@ func TestRemoteUISettingsSaveAndResetRebindExactReplacement(t *testing.T) {
 			body, index := integrationRemoteSettings(t, app)
 			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			old := body.Model()
-			if !old.BeginSave() {
-				t.Fatal("save did not begin")
-			}
 			if reset {
 				app.applySettingsShortcut(settingsShortcutResultMsg{owner: host, generation: app.workspaces.switchGen.Load(), reset: old, category: index})
 			} else {
-				app.applyPreferencesSaved(preferencesSavedMsg{target: old, owner: host, generation: app.workspaces.switchGen.Load()})
+				old.SetValueForTest(index, "remote-session-grace", "1800")
+				runAppCommand(t, app, app.settings.drainSurfaceCommands())
+				if body.Model() != old {
+					t.Fatal("save rebuilt Remote access")
+				}
+				return
 			}
 			if body.Model() == old {
 				t.Fatal("save/reset did not replace model")
@@ -229,7 +229,7 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 			body, index := integrationRemoteSettings(t, app)
 			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			paint := ansi.Strip(app.View().RenderContent())
-			if !strings.Contains(paint, "Remote access") || !strings.Contains(paint, "Allow ") || !strings.Contains(paint, "Save") {
+			if !strings.Contains(paint, "Remote access") || !strings.Contains(paint, "Allow ") || strings.Contains(paint, "[ Save ]") {
 				t.Fatalf("mounted remote Settings page is not usable: %s", paint)
 			}
 			result := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"})

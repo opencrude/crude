@@ -79,6 +79,12 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.settingsPromptOnTop() {
 		return m, m.handleSettingsPromptKey(msg)
 	}
+	if msg.Code == tea.KeyF1 && msg.Mod == 0 {
+		if hint := m.settingsFooterHint(); hint.Detail != "" {
+			m.openSettingsFieldHelp(hint.Detail)
+			return m, nil
+		}
+	}
 
 	// Global keybindings from the action registry are checked first,
 	// before focus routing. These work across shell views, while terminal
@@ -420,10 +426,27 @@ func (m *App) dispatchTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.FocusStack.Top() == FocusTree {
 			m.FocusStack.Pop()
 		}
+		if m.compactSettings() {
+			m.Tree.Visible = false
+			m.layoutSettingsFocus()
+		}
 		return m, nil
 	}
 	if !m.focusTreeHostControl() {
 		return m, nil
+	}
+	if m.activity.view == activitySettings && msg.Code == tea.KeyTab {
+		stops := [...]ui.ComponentID{activitylist.FilterID, settingsScopeSwitchID, activitylist.ListID}
+		for i, id := range stops {
+			if id == m.rootHost.Focused() {
+				delta := 1
+				if msg.Mod.Contains(tea.ModShift) {
+					delta = -1
+				}
+				m.rootHost.Focus(stops[(i+delta+len(stops))%len(stops)])
+				return m, nil
+			}
+		}
 	}
 	res := m.rootHost.Handle(msg)
 	cmd := m.handleHostAction(res.Action)
@@ -439,7 +462,8 @@ func (m *App) focusTreeHostControl() bool {
 			m.rootHost.Focus(shelltree.TreeID)
 		}
 	} else if m.activity.list != nil {
-		if m.rootHost.Focused() != activitylist.FilterID {
+		if m.rootHost.Focused() != activitylist.FilterID &&
+			(m.activity.view != activitySettings || m.rootHost.Focused() != settingsScopeSwitchID) {
 			m.rootHost.Focus(activitylist.ListID)
 		}
 	}

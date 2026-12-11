@@ -6,7 +6,7 @@ import (
 )
 
 func (f *agentCatalogFilter) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
-	if f.owner == nil || f.owner.model == nil || f.owner.model.Saving() {
+	if f.owner == nil || f.owner.model == nil || f.owner.model.locked() {
 		return ui.EventResult{}, fmt.Errorf("agents owner unavailable")
 	}
 	res, err := f.FilterField.HandleControl(ctx, op)
@@ -19,7 +19,7 @@ func (f *agentCatalogFilter) HandleControl(ctx ui.EventContext, op ui.ControlOpe
 }
 
 func (f *lspCatalogFilter) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
-	if f.owner == nil || f.owner.owner.model == nil || f.owner.owner.model.Saving() {
+	if f.owner == nil || f.owner.owner.model == nil || f.owner.owner.model.locked() {
 		return ui.EventResult{}, fmt.Errorf("language server owner unavailable")
 	}
 	res, err := f.FilterField.HandleControl(ctx, op)

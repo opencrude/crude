@@ -75,5 +75,5 @@ func (m *App) applyRecoveryCancelResult(result recoveryCancelResultMsg) {
 }
 
 func (m *App) openNetworkSettings() {
-	m.openSettingsPage(setting.ScopeApplication, settingsui.PageConnection, "")
+	m.openSettingsAt(setting.ScopeApplication, settingsui.PageConnection, "")
 }

@@ -75,7 +75,7 @@ func TestLanguageServerNativeFieldAuthorityAndFilterOwner(t *testing.T) {
 	}
 }
 
-func TestControlMetadataSaveIncludesOffPageSecurity(t *testing.T) {
+func TestControlMetadataUsesTheExactSettingAuthority(t *testing.T) {
 	m := New(theme.DefaultDark(), setting.App{}, nil)
 	s := NewSurface(theme.DefaultDark(), m)
 	m.SelectCategory(catEditor)
@@ -84,16 +84,6 @@ func TestControlMetadataSaveIncludesOffPageSecurity(t *testing.T) {
 	effect, human, err := s.ControlMetadata(id, "form.changed")
 	if err != nil || effect != control.Write || human || !s.ControlValueAllowed(id) {
 		t.Fatalf("ordinary metadata: %s %v %v", effect, human, err)
-	}
-	m.categories[catEditor].Form.SetValue("word-wrap", ui.StringValue("on"))
-	effect, human, err = s.ControlMetadata("save", "settings.save")
-	if err != nil || effect != control.Write || human {
-		t.Fatal("ordinary save rejected", effect, human, err)
-	}
-	m.categories[catSafety].Form.SetValue(fieldSafetyConfirmAt, ui.StringValue("destructive"))
-	effect, human, err = s.ControlMetadata("save", "settings.save")
-	if err != nil || effect != control.Authority || !human {
-		t.Fatal("off-page safety laundered", effect, human, err)
 	}
 	m.SelectCategory(catSafety)
 	s.refreshForm()
@@ -114,7 +104,7 @@ func TestControlMetadataUnknownFieldsFailClosed(t *testing.T) {
 	}
 }
 
-func TestAgentApplyProspectiveFullDraftAndSave(t *testing.T) {
+func TestAgentEditsAutosaveAndKeepToolPolicyHumanOnly(t *testing.T) {
 	for _, role := range []string{"default", "crafter", "researcher"} {
 		t.Run(role, func(t *testing.T) {
 			m := New(theme.DefaultDark(), setting.App{}, nil)
@@ -143,26 +133,16 @@ func TestAgentApplyProspectiveFullDraftAndSave(t *testing.T) {
 			if err != nil || !res.Handled {
 				t.Fatal(err)
 			}
-			effect, human, err := s.ControlMetadata("apply", "agents.save")
-			if err != nil || human || effect != control.Write {
-				t.Fatalf("ordinary Apply: %s %v %v", effect, human, err)
-			}
-			if !s.agents.apply() {
-				t.Fatal("apply failed")
-			}
-			effect, human, err = s.ControlMetadata("save", "settings.save")
-			if err != nil || human || effect != control.Write {
-				t.Fatalf("ordinary Save: %s %v %v", effect, human, err)
-			}
 			if m.AppSettings().Agents.Categories[role].Instructions != "ordinary instructions" {
-				t.Fatal("not staged")
+				t.Fatal("the native edit did not apply")
 			}
-			s.agents.begin("role/"+role, false)
-			s.agents.draft.SetValue("agent-tool-mode", ui.StringValue("Custom selection"))
-			s.agents.setPage("model")
-			effect, human, err = s.ControlMetadata("apply", "agents.save")
-			if err != nil || !human || effect != control.Authority {
-				t.Fatal("offpage tool mode admitted", effect, human, err)
+			request, ok := m.PrepareSave()
+			if !ok || len(request.Edits) == 0 {
+				t.Fatal("instructions did not reach autosave")
+			}
+			s.agents.setPage("tools")
+			if effect, human, err := s.ControlMetadata(ui.NewID(AgentSettingsFormID, "agent-tool-mode"), "form.changed"); err != nil || !human || effect != control.Authority {
+				t.Fatal("tool policy was not human-only", effect, human, err)
 			}
 		})
 	}

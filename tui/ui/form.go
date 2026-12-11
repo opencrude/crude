@@ -30,6 +30,8 @@ type Form struct {
 	arrowExits       bool
 	compact          bool
 	hideDescriptions bool
+	hideModified     bool
+	stackBelow       int
 	fillWidth        bool
 	surfaceRole      SemanticColor
 	surfaceSet       bool
@@ -158,8 +160,17 @@ func (f *Form) SetHideDescriptions(v bool) {
 	}
 }
 
-// SetSurfaceBackground selects the form fill role. Docked session panels use
-// ColorBg so they sit in the chat column; floating settings keep ColorPopupBg.
+// SetHideModified omits the changed-value mark after labels. Forms whose
+// values save on their own (Settings pages) have no unsaved state to mark.
+func (f *Form) SetHideModified(v bool) {
+	f.hideModified = v
+	for _, field := range f.fields {
+		field.hideModified = v
+	}
+}
+
+// SetSurfaceBackground selects the form fill role. Shell pages and docked
+// session panels use ColorBg; dialogs keep ColorPopupBg.
 func (f *Form) SetSurfaceBackground(role SemanticColor) {
 	f.surfaceRole = role
 	f.surfaceSet = true
@@ -234,6 +245,14 @@ func (f *Form) HelpField() *FieldState {
 	return nil
 }
 
+// PointerLeft retires the pointer's field hint and any table-cell hover.
+func (f *Form) PointerLeft() {
+	if f.hovered >= 0 && f.hovered < len(f.fields) {
+		f.fields[f.hovered].PointerLeft()
+	}
+	f.hovered = -1
+}
+
 // Field returns the retained field by semantic ID.
 func (f *Form) Field(id string) *FormField {
 	for _, field := range f.fields {
@@ -287,6 +306,11 @@ func (f *Form) rebuild() {
 			field.SetHideDescription(true)
 		}
 	}
+	if f.hideModified {
+		for _, field := range f.fields {
+			field.hideModified = true
+		}
+	}
 	if f.fillWidth {
 		for _, field := range f.fields {
 			field.SetFillWidth(true)
@@ -326,6 +350,10 @@ func (f *Form) Measure(_ LayoutContext, cs Constraints) Size {
 // (default) for compact dialog panels; use 1 for settings forms.
 func (f *Form) SetFieldGap(gap int) { f.fieldGap = gap }
 
+// SetStackBelow places labels above controls in spacious forms narrower than
+// width. It does not change the controls, focus order, or their values.
+func (f *Form) SetStackBelow(width int) { f.stackBelow = width }
+
 // SetArrowExitsForm, when true, lets Up/Down at the first/last field leave
 // the form (settings category rail). The default clamps so docked lists do
 // not close or dump focus onto the action bar.
@@ -346,7 +374,7 @@ func (f *Form) PreferredHeightAtWidth(width, maxHeight int) int {
 	if f.reading != nil {
 		return min(maxHeight, f.headerHeight()+f.reading.area.VisualLineCount(max(1, width)))
 	}
-	return f.PreferredHeight(maxHeight)
+	return min(maxHeight, f.contentHeightAtWidth(width))
 }
 
 func (f *Form) headerHeight() int {
@@ -360,12 +388,23 @@ func (f *Form) headerHeight() int {
 }
 
 func (f *Form) contentHeight() int {
+	return f.contentHeightAtWidth(f.Bounds().W)
+}
+
+func (f *Form) stackFields(width int) bool {
+	return !f.compact && width > 0 && width < f.stackBelow
+}
+
+func (f *Form) contentHeightAtWidth(width int) int {
 	height := f.headerHeight()
 	for i, field := range f.fields {
 		if i > 0 && field.FieldState().Type == FieldSeparator {
 			height++
 		}
 		height += field.height()
+		if f.stackFields(width) && field.canStack() {
+			height++
+		}
 		if i < len(f.fields)-1 && f.fieldGap > 0 {
 			height += f.fieldGap
 		}
@@ -374,6 +413,9 @@ func (f *Form) contentHeight() int {
 }
 
 func (f *Form) Layout(ctx LayoutContext, r Rect) {
+	if old := f.Bounds(); old.W > 0 && f.stackFields(old.W) != f.stackFields(r.W) {
+		f.focusReveal = true
+	}
 	f.SetBounds(r)
 	if f.breadcrumbActive {
 		bg := ColorPopupBg
@@ -418,7 +460,8 @@ func (f *Form) Layout(ctx LayoutContext, r Rect) {
 		}
 		field.SetLabelWidth(labelW)
 		field.SetColumnWidths(colW)
-		h := field.height()
+		field.stacked = f.stackFields(r.W) && field.canStack()
+		h := field.height() + field.valueRow()
 		fieldX, fieldW := 0, r.W
 		if field.FieldState().Type == FieldSeparator {
 			fieldX, fieldW = f.ruleSpan(r.W)
@@ -510,6 +553,9 @@ func (f *Form) paintOverlays(buf *surface.CellBuffer, ox, oy int, ctx PaintConte
 func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 	if len(f.fields) == 0 {
 		return EventResult{}
+	}
+	if evt.IsKey() || evt.Kind == EventMouseClick || evt.Kind == EventMouseWheel {
+		f.PointerLeft()
 	}
 	if f.pointerField >= 0 && f.pointerField < len(f.fields) &&
 		(evt.Kind == EventMouseMotion || evt.Kind == EventMouseRelease) {
@@ -807,6 +853,7 @@ func (f *Form) focusIndex(index int) {
 	if index == f.focused {
 		return
 	}
+	f.PointerLeft()
 	if f.focused >= 0 && f.focused < len(f.fields) {
 		f.fields[f.focused].Blur()
 	}

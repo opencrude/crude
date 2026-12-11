@@ -36,13 +36,11 @@ func rowJourneyKey(t *testing.T, app *App, code rune) {
 func newLanguageToolRowsJourney(t *testing.T, w, h int) (*App, *languageToolRowsJourney) {
 	t.Helper()
 	app, _ := projectToolsTestApp(t, w, h)
-	app.openApplicationSettings()
-	window := app.activeSettingsPage()
-	body := window
+	body, _ := app.openSettingsPage(settingsui.PageLanguageTools, "")
+	window := body
 	if body == nil {
 		t.Fatal("Settings did not open")
 	}
-	body.ShowLanguageTools()
 	frame := settingsHostForTest(app, window)
 	frame.MarkLayout()
 	app.View()

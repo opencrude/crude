@@ -44,11 +44,11 @@ func (m *noticeHistoryVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2, tea.KeyF4:
-			m.toggleWorkspacePanel(termdock.PanelNotices)
+			m.toggleWorkspacePanel(termdock.PanelWorkspace)
 			return m, nil
 		case tea.KeyF3:
 			m.opened = strings.Contains(bufferPlain(m.mainSurf.Buffer()), "Workspace notice 153") && m.ws.Status().UnreadCount() == 0
-			m.toggleWorkspacePanel(termdock.PanelNotices)
+			m.toggleWorkspacePanel(termdock.PanelWorkspace)
 			m.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "New while hidden"})
 			return m, nil
 		case tea.KeyF9:

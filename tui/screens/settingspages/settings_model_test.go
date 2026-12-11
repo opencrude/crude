@@ -18,31 +18,25 @@ import (
 func TestSettingsCategoriesKeepCapabilitiesInOneAIGroup(t *testing.T) {
 	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
 		m := NewScoped(theme.DefaultDark(), setting.App{}, nil, scope, setting.App{}, setting.WorkspaceOverrides{})
-		for _, query := range []string{"", "AI"} {
-			m.SetSearchQuery(query)
+		{
 			group := ""
 			headers := make(map[string]bool)
 			var ai []string
 			for _, item := range m.CategoryItems() {
 				if item.Header {
 					if headers[item.Label] {
-						t.Fatalf("scope %s query %q repeats category group %q", scope, query, item.Label)
+						t.Fatalf("scope %s repeats category group %q", scope, item.Label)
 					}
 					headers[item.Label], group = true, item.Label
 				} else if !item.Spacer && group == "AI" {
 					ai = append(ai, item.Label)
 				}
 			}
-			want := []string{"Agents", "Memory", "Skills", "MCP", "Sources", "Acquisition"}
-			if scope == setting.ScopeApplication {
-				want = append([]string{"Accounts"}, want...)
-			}
+			// Accounts belong to the application; the page is the same in
+			// either scope.
+			want := []string{"Accounts", "Agents", "Memory", "Skills", "MCP", "Sources", "Acquisition"}
 			if !reflect.DeepEqual(ai, want) {
-				t.Fatalf("scope %s query %q AI category order = %v, want %v", scope, query, ai, want)
-			}
-			m.SelectCategory(catMemory)
-			if !m.MoveCategory(1) || m.SelectedCategory() != catSkills {
-				t.Fatal("keyboard navigation does not follow grouped category order")
+				t.Fatalf("scope %s AI category order = %v, want %v", scope, ai, want)
 			}
 		}
 	}
@@ -78,13 +72,17 @@ func TestSettingsSurfacePaintAndNavigation(t *testing.T) {
 	surfaceRoot := NewSurface(th, m)
 	cw := ui.NewComponentWidget(th, surfaceRoot, 90, 28)
 	surfaceRoot.SetFocusHandler(cw.Focus)
-	surfaceRoot.FocusScope()
+	surfaceRoot.FocusStart()
 	surf := surface.NewSurface("settings-test", 90, 28, cell.TransparentBlank())
 	cw.Render(surf, &wm.RenderContext{Theme: th})
 
-	for _, text := range []string{"General", "Application", "Workspace", "Save"} {
-		if !bufferContains(surf.Buffer(), text) {
-			t.Fatalf("settings surface is missing %q", text)
+	if bufferContains(surf.Buffer(), "General") || !bufferContains(surf.Buffer(), "Restore defaults") {
+		t.Fatal("settings page is missing its title or reset link")
+	}
+	// The scope switch belongs to the Settings sidebar, never a page.
+	for _, text := range []string{"Application", "Save"} {
+		if bufferContains(surf.Buffer(), text) {
+			t.Fatalf("settings page paints %q", text)
 		}
 	}
 
@@ -95,33 +93,6 @@ func TestSettingsSurfacePaintAndNavigation(t *testing.T) {
 	result := cw.Host().Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !result.Handled || surfaceRoot.agents.draft == nil || surfaceRoot.agents.draft.Field(fieldConnection) == nil {
 		t.Fatal("agent row should open its native model form")
-	}
-}
-
-func TestSettingsSurfaceActionBarEmitsMessages(t *testing.T) {
-	th := theme.DefaultDark()
-	m := New(th, setting.App{}, nil)
-	surfaceRoot := NewSurface(th, m)
-	cw := ui.NewComponentWidget(th, surfaceRoot, 80, 24)
-	surfaceRoot.SetFocusHandler(cw.Focus)
-	surf := surface.NewSurface("settings-action-bar", 80, 24, cell.TransparentBlank())
-	cw.Render(surf, &wm.RenderContext{Theme: th})
-	cw.Focus(WorkspaceSettingsActionID)
-	if result := cw.Host().Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); result.Cmd != nil {
-		if _, saved := result.Cmd().(SaveMsg); saved {
-			t.Fatal("Save must stay disabled while nothing changed")
-		}
-	}
-	m.SetValueForTest(catEditor, "word-wrap", "on")
-	surfaceRoot.syncSaveState()
-	cw.Focus(WorkspaceSettingsActionID)
-	result := cw.Host().Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if result.Cmd == nil {
-		t.Fatal("save button did not emit a command")
-	}
-	msg := result.Cmd()
-	if _, ok := msg.(SaveMsg); !ok {
-		t.Fatalf("save command message = %T, want SaveMsg", msg)
 	}
 }
 
@@ -148,16 +119,11 @@ func TestSettingsSurfaceNativeFormPersistsTextAndCategoryChanges(t *testing.T) {
 		t.Fatalf("native text edit saved tab size %d, want 8", got)
 	}
 
-	surfaceRoot.FocusActions()
-	result := cw.Host().Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if result.Cmd == nil {
-		t.Fatal("native action bar save did not emit a command")
-	}
-	msg, ok := result.Cmd().(SaveMsg)
-	settings := setting.CloneApp(m.layerBase)
+	msg, ok := m.PrepareSave()
 	if !ok {
-		t.Fatalf("save message=%#v", msg)
+		t.Fatal("typed value did not apply")
 	}
+	settings := setting.CloneApp(m.layerBase)
 	if err := setting.ApplyEdits(&settings, msg.Edits); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +139,7 @@ func TestSettingsSurfaceAccountBrowsingDoesNotSwitchMainAgentAccount(t *testing.
 	host := ui.NewHost(th, surf)
 	host.Resize(90, 28)
 	host.Layout()
-	surf.ShowAccounts()
+	openAccounts(surf)
 	m.selectAccount("work")
 	surf.accounts.syncRows()
 	if saved := m.AppSettings(); saved.Agents.Categories["default"].AccountID != "personal" {

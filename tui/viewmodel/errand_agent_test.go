@@ -12,8 +12,6 @@ import (
 
 	"crude/agent/session"
 	"crude/internal/providersim"
-	"crude/tui/screens/termdock"
-	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 )
 
@@ -24,15 +22,8 @@ func errandToolReply(name string, arguments any, round int) providersim.Turn {
 // Click the actually painted header link, not a direct restore helper.
 func openErrandHeader(t *testing.T, app *App) {
 	t.Helper()
-	if !app.panelShown(termdock.PanelWorkspace) {
-		app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	}
-	app.paintShellFrame()
-	bounds, ok := app.screenRectOf(workspacehub.ErrandID)
-	if !ok || bounds.Empty() {
-		t.Fatal("Open workspace Errand is not on the Workspace panel tab strip")
-	}
-	_, cmd := app.Update(tea.MouseClickMsg{X: bounds.X + 1, Y: bounds.Y, Button: tea.MouseLeft})
+	assertErrandMenu(t, app, app.visibleSuggestionEditor())
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 }
 

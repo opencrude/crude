@@ -99,12 +99,10 @@ func TestUpdatesShareGeneralWithExistingPreferences(t *testing.T) {
 		}
 	}
 	for _, query := range []string{"general", "updates", "install updates", "attachments", "conversations"} {
-		m.SetSearchQuery(query)
-		if !slices.Contains(m.visibleCategoryIndices(), catUI) || m.SelectedCategory() != catUI {
+		if !slices.Contains(searchPages(m, query), catUI) {
 			t.Fatalf("search %q did not find General", query)
 		}
 	}
-	m.SetSearchQuery("")
 	m.SetValueForTest(catUI, fieldUpdatesMode, setting.UpdatesOff)
 	m.SetValueForTest(catAppearance, "sidebar-width", "45")
 	edits := m.Edits()
@@ -193,8 +191,8 @@ func TestGeneralUpdateNativeInputPaintAndDirtyState(t *testing.T) {
 					host.Layout()
 					buf := surface.NewCellBuffer(size[0], size[1])
 					host.Paint(buf)
-					if bufferRow(buf, "General") < 0 {
-						t.Fatal("General was not painted")
+					if bufferRow(buf, "General") >= 0 {
+						t.Fatal("the page repeated the tab title")
 					}
 					y := bufferRow(buf, "Install updates")
 					x := bufferIndexOnRow(buf, y, "Install updates")
@@ -213,8 +211,8 @@ func TestGeneralUpdateNativeInputPaintAndDirtyState(t *testing.T) {
 				if strings.Contains(text, "Unsaved[") {
 					t.Fatal("dirty status touched the Reset button")
 				}
-				if m.AppSettings().Updates.Mode != setting.UpdatesOff || !m.categoryDirty(catUI) || !strings.Contains(text, "Unsaved") {
-					t.Fatalf("the edit did not repaint shared dirty state:\n%s", text)
+				if m.AppSettings().Updates.Mode != setting.UpdatesOff || !m.categoryDirty(catUI) || strings.Contains(text, "Unsaved") {
+					t.Fatalf("the edit failed to apply or painted an unsaved badge:\n%s", text)
 				}
 				if res := host.Handle(tea.KeyPressMsg{Code: tea.KeyLeft}); !res.Handled {
 					t.Fatal("native Left did not restore update mode")

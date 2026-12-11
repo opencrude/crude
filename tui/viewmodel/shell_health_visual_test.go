@@ -118,7 +118,7 @@ func (m *shellHealthVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.checked = true
 			return m, nil
 		case tea.KeyF3:
-			return m, m.footerClick("Notices")
+			return m, m.footerClick("Workspace")
 		case tea.KeyF4:
 			return m, m.footerClick("Terminals")
 		case tea.KeyF9:
@@ -136,8 +136,8 @@ func (m *shellHealthVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	_, command := m.App.Update(message)
-	if action, ok := message.(shellfooter.ActionMsg); ok && action.Action == "notices" {
-		if m.terminals.dock.ActivePanel() != termdock.PanelNotices || !strings.Contains(ansi.Strip(m.App.View().RenderContent()), "Recovered notice") {
+	if action, ok := message.(shellfooter.ActionMsg); ok && action.Action == "workspace" {
+		if m.terminals.dock.ActivePanel() != termdock.PanelWorkspace || !strings.Contains(ansi.Strip(m.App.View().RenderContent()), "Recovered notice") {
 			m.t.Error("saved Notices not visible after footer click")
 		}
 	}

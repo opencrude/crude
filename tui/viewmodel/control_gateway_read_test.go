@@ -14,7 +14,7 @@ import (
 	"crude/core/shellport"
 	"crude/internal/providersim"
 	"crude/tui/screens/memorybrowser"
-	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/control"
 )
@@ -109,7 +109,7 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 	if !one.app.memoryBrowserVisible() || peer.app.memoryBrowserVisible() || peer.app.composer.input.Value() != "peer private work" {
 		t.Fatalf("read retargeted the shell or consumed peer work: submitting_memory=%v peer_memory=%v peer_draft=%q", one.app.memoryBrowserVisible(), peer.app.memoryBrowserVisible(), peer.app.composer.input.Value())
 	}
-	if one.app.terminals.dock.ActivePanel() != termdock.PanelMemory {
+	if !one.app.workspacePageShown(workspacehub.TabMemory) {
 		t.Fatal("read changed original panel")
 	}
 

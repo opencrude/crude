@@ -16,6 +16,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/screens/boardbrowser"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/control"
 
@@ -83,18 +84,22 @@ func TestConnectedShellControlWorkspacePanels(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, "")
 	one := newRemoteJourneyShell(t, runtime, t.TempDir())
 	shells := []remoteJourneyShell{one}
-	for _, id := range []string{termdock.PanelProblems, termdock.PanelNotices, termdock.PanelWorkspace, termdock.PanelMemory, termdock.PanelBoard} {
+	for _, id := range []string{termdock.PanelProblems, "notices", termdock.PanelWorkspace, "memory", "board"} {
 		result := requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": id}, nil)
-		if result.State != control.Applied || !one.app.terminals.dock.IsOpen() || one.app.terminals.dock.ActivePanel() != id {
+		if result.State != control.Applied || !one.app.terminals.dock.IsOpen() {
 			t.Fatalf("panel %s did not apply: %+v", id, result)
 		}
 		one.app.View()
-		if one.app.terminals.dock.Panel(id) == nil {
+		if id == "notices" || id == "memory" || id == "board" {
+			if !one.app.workspacePageShown(workspacehub.Tab(id)) {
+				t.Fatal("wrong Workspace page", id)
+			}
+		} else if one.app.terminals.dock.ActivePanel() != id || one.app.terminals.dock.Panel(id) == nil {
 			t.Fatal("no mounted content", id)
 		}
 	}
 	result := requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": "nonexistent"}, nil)
-	if result.State != control.Failed || one.app.terminals.dock.ActivePanel() != termdock.PanelBoard {
+	if result.State != control.Failed || !one.app.workspacePageShown(workspacehub.TabBoard) {
 		t.Fatal("missing panel falsely applied", result)
 	}
 }
@@ -164,7 +169,7 @@ func TestConnectedShellControlExactOwnerAndPaint(t *testing.T) {
 		t.Fatal("stale revision mutated shell", result)
 	}
 	result = requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)
-	if result.State != control.Applied || !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Settings") {
+	if result.State != control.Applied || !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "General") {
 		t.Fatal("settings did not paint", result)
 	}
 	result = requestShellForTest(t, runtime, shells, one, "tree.set_visible", map[string]any{"visible": false}, nil)

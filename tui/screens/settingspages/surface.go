@@ -4,7 +4,6 @@ import (
 	"context"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -23,11 +22,7 @@ import (
 
 const (
 	WorkspaceSettingsSurfaceID       ui.ComponentID = "workspace-settings"
-	WorkspaceSettingsScopeID         ui.ComponentID = "workspace-settings/scope"
 	WorkspaceSettingsFormID          ui.ComponentID = "workspace-settings/form"
-	WorkspaceSettingsActionID        ui.ComponentID = "workspace-settings/actions"
-	WorkspaceSettingsResetBarID      ui.ComponentID = "workspace-settings/reset-bar"
-	WorkspaceSettingsSaveID          ui.ComponentID = "workspace-settings/save"
 	WorkspaceSettingsResetID         ui.ComponentID = "workspace-settings/reset"
 	WorkspaceSettingsFormScrollID    ui.ComponentID = "workspace-settings/form-scroll"
 	WorkspaceSettingsAccountsID      ui.ComponentID = "workspace-settings/accounts"
@@ -41,15 +36,30 @@ const (
 	workspaceSettingsInset                          = 2
 )
 
-// WorkspaceSettingsSurface composes native category navigation, the shared
-// FormModel/Form controls, and the shared ActionBar without a legacy bridge.
+// pageSurface is the fill of every Settings page and its controls: the shell's
+// main content background, the same as editor and chat tabs.
+const pageSurface = ui.ColorBg
+
+// surfaceControl is a control that paints the surface it sits on.
+type surfaceControl interface{ SetSurfaceBackground(ui.SemanticColor) }
+
+// onPage puts controls on the page surface instead of the popup fill they
+// use by default. Every control a Settings page creates goes through it.
+func onPage(controls ...surfaceControl) {
+	for _, control := range controls {
+		control.SetSurfaceBackground(pageSurface)
+	}
+}
+
+// WorkspaceSettingsSurface is one Settings page: a header, the page's form or
+// collection, and the focused field's help. Values save automatically.
 type WorkspaceSettingsSurface struct {
 	ui.Base
 	workspaceName    string
+	dockHeaderInset  int
 	breadcrumb       *ui.Breadcrumbs
 	model            *Model
 	tokens           *ui.TokenSet
-	scope            *settingsScopeStrip
 	accounts         *settingsAccountTable
 	accountFilter    *settingsTableFilter
 	accountAdd       *ui.ActionBar
@@ -62,52 +72,43 @@ type WorkspaceSettingsSurface struct {
 	agents           *agentCatalog
 	capCatalog       *capabilityCatalog
 	lsp              *lspCatalog
-	reset            *ui.ActionBar
-	actions          *ui.ActionBar
+	reset            *headerLink
 	formScroll       *ui.ScrollbarControl
 	contentRect      ui.Rect
-	helpRect         ui.Rect // the breathing row above the footer rule
-	noticeRect       ui.Rect // the footer slot left of status and buttons
-	footerStatus     ui.Rect
-	pendingStatus    ui.ActionSpans
+	statusRect       ui.Rect // reserved for operation notices, not field hints
 	focus            func(ui.ComponentID)
-	recordOwner      func(Page, string) bool
+	saveScheduler    func(target *Model, change uint64, delay time.Duration)
 	// planButtons records whether the auth bar carries the plan usage actions.
 	planButtons bool
 }
 
-// pageHeaderRows is the shared page heading every settings page reserves:
-// title (breadcrumb), subtitle, and one breathing row before the body.
-const pageHeaderRows = 3
-
-// footerRows is the shared footer: its rule and one row holding the scope
-// switch, a separator, the page notice, the unsaved status and the buttons.
-// Field help reads in the body's last row, the breathing row above the rule.
-const footerRows = 2
+// bottomPad keeps one quiet row between the page and the shell's frame.
+const bottomPad = 1
 
 // newSettingsForm is the one configuration every settings page form uses:
 // one row per field with a breathing row between fields; each field's
-// explanation reads in the help row above the footer, never beside or beneath
-// the control.
+// explanation reads in the shell footer, not beside or beneath the control.
+// Values save on their own, so no field is marked as
+// changed.
 func newSettingsForm(id ui.ComponentID, tokens *ui.TokenSet) *ui.Form {
 	form := ui.NewForm(id, nil, "", "", tokens)
 	form.SetFieldGap(1)
+	form.SetStackBelow(44)
 	form.SetHideDescriptions(true)
 	form.SetArrowExitsForm(true)
+	form.SetSurfaceBackground(pageSurface)
+	form.SetHideModified(true)
 	return form
 }
 
-// pageFooter is what the active page publishes to the shared footer.
+// pageFooter is what the active page publishes to its bottom rows.
 type pageFooter struct {
-	// bar holds the page's decision buttons (Apply/Save/Install and Back).
-	// Nil keeps the window's own Save and Close.
+	// bar holds an editor's decision buttons (Add, Install, Back). Preference
+	// pages have none: their values save on their own.
 	bar *ui.ActionBar
 	// origin is the screen-local origin of the bar's parent; bar bounds stay
 	// parent-local so actions keep bubbling through their owning page.
 	origin ui.Rect
-	// help is the hovered field, otherwise the focused field, of the page's
-	// form; its description fills the help row above the footer rule.
-	help   *ui.FieldState
 	notice string
 	ink    ui.SemanticColor
 }
@@ -144,7 +145,7 @@ func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSett
 	tokens := ui.NewTokenSet(th)
 	s := &WorkspaceSettingsSurface{Base: ui.NewBase(id), model: model, tokens: tokens}
 	s.breadcrumb = ui.NewBreadcrumbs(ui.NewID(s.ID(), "breadcrumb"))
-	s.scope = newSettingsScopeStrip(s, tokens)
+	s.reset = newHeaderLink(s.controlID(WorkspaceSettingsResetID), "Restore defaults", "settings.reset")
 	s.accounts = &settingsAccountTable{Base: ui.NewBase(s.controlID(WorkspaceSettingsAccountsID)), table: ui.NewTable(s.controlID(WorkspaceSettingsAccountsID), tokens), owner: s, tokens: tokens}
 	s.accounts.table.SetActivateAction("settings.account.edit")
 	s.accounts.table.SetShowHeader(true)
@@ -154,14 +155,12 @@ func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSett
 	s.accountFilter.field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.accountFilter.field.SetPromptPlacement(ui.PromptEnd)
 	s.accountScroll = ui.NewScrollbarControl(s.controlID(WorkspaceSettingsAccountScrollID), s.accounts.table.Scroll(), tokens)
-	s.accountScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	s.accountScroll.SetPointerTargetSize(1)
 	s.form = newSettingsForm(s.controlID(WorkspaceSettingsFormID), tokens)
 	s.agents = newAgentCatalog(s)
 	s.capCatalog = newCapabilityCatalog(s)
 	s.lsp = newLSPCatalog(s)
 	s.formScroll = ui.NewScrollbarControl(s.controlID(WorkspaceSettingsFormScrollID), s.form.Scroll(), tokens)
-	s.formScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	s.formScroll.SetPointerTargetSize(1)
 	s.accountAdd = ui.NewActionBar(s.controlID(WorkspaceSettingsAddID), tokens,
 		ui.ActionBarButton{Label: "Add account", Action: "settings.account.begin-add", Variant: ui.VariantPrimary, Enabled: true})
@@ -186,48 +185,45 @@ func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSett
 	s.accountAuthBar.SetWrap(true)
 	s.accountAuthBar.SetExitActions("account.auth.forward", "account.auth.backward")
 	s.accountAuthBar.SetCancelAction("settings.cancel")
-	s.rebuildActions()
+	onPage(s.accounts.table, s.accountScroll, s.formScroll, s.accountAdd, s.accountBar, s.accountMoreBar, s.accountEditorBar, s.accountAuthBar)
 	s.bindModel()
 	s.syncModel()
 	return s
 }
 
-// bindModel subscribes the surface to field edits so Save and the rail's
-// unsaved markers follow the draft immediately.
+// bindModel connects field edits to the automatic save.
 func (s *WorkspaceSettingsSurface) bindModel() {
 	if s.model == nil {
 		return
 	}
-	s.model.onChange = func() {
-		s.syncSaveState()
-	}
+	s.model.onChange = s.scheduleSave
 }
 
-func (s *WorkspaceSettingsSurface) rebuildActions() {
-	s.actions = ui.NewActionBar(s.controlID(WorkspaceSettingsActionID), s.tokens,
-		ui.ActionBarButton{ID: s.controlID(WorkspaceSettingsSaveID), Label: "Save", Action: "settings.save", Variant: ui.VariantPrimary, Enabled: true})
-	s.actions.SetCancelAction("settings.cancel")
-	s.reset = nil
-	if s.model != nil {
-		// One page reset per scope: a workspace page returns to the
-		// Application settings, an application page to built-in defaults.
-		label := "Restore defaults"
-		if s.model.Scope() == setting.ScopeWorkspace {
-			label = "Use Application settings"
-		}
-		s.reset = ui.NewActionBar(s.controlID(WorkspaceSettingsResetBarID), s.tokens,
-			ui.ActionBarButton{ID: s.controlID(WorkspaceSettingsResetID), Label: label, Action: "settings.reset", Variant: ui.VariantDanger, Enabled: true},
-		)
-		s.reset.SetAlignEnd(false)
-		s.reset.SetExitActions("resetbar.exit.forward", "resetbar.exit.backward")
+// SetSaveScheduler lets the shell run this page's automatic saves. The page
+// asks once per edit; the shell runs the save after delay unless a later
+// edit replaced it.
+func (s *WorkspaceSettingsSurface) SetSaveScheduler(fn func(target *Model, change uint64, delay time.Duration)) {
+	s.saveScheduler = fn
+}
+
+func (s *WorkspaceSettingsSurface) scheduleSave(typed bool) {
+	if s.saveScheduler == nil || s.model == nil {
+		return
 	}
-	s.syncAccountControls()
-	// Replacing the bars drops button bounds. Re-layout into the current
-	// surface rect so the next paint still shows Save/Cancel without waiting
-	// for a host size-change (SetModel used to hit this on overlay ticks).
-	if !s.Bounds().Empty() {
-		s.Layout(ui.LayoutContext{}, s.Bounds())
+	delay := time.Duration(0)
+	if typed {
+		delay = TypingPause
 	}
+	s.saveScheduler(s.model, s.model.ChangeSequence(), delay)
+}
+
+// resetLabel names the page reset: a workspace page returns to the
+// Application settings, an application page to built-in defaults.
+func (s *WorkspaceSettingsSurface) resetLabel() string {
+	if s.model.Scope() == setting.ScopeWorkspace && s.model.SelectedCategory() != catLSP {
+		return "Use Application settings"
+	}
+	return "Restore defaults"
 }
 
 func (s *WorkspaceSettingsSurface) accountsOpen() bool {
@@ -247,16 +243,20 @@ func (s *WorkspaceSettingsSurface) capabilitiesOpen() bool {
 }
 
 // showReset reports whether the visible page offers its reset: preference
-// pages on their root view only (an open editor shows its own decisions).
+// pages on their root view only (an open editor shows its own decisions). A
+// workspace page offers it only when the workspace changes something here.
 func (s *WorkspaceSettingsSurface) showReset() bool {
-	return s.reset != nil && s.model != nil && s.model.CanResetPage() && !s.editorOpen()
+	if s.model == nil || !s.model.CanResetPage() || s.editorOpen() {
+		return false
+	}
+	return s.model.Scope() != setting.ScopeWorkspace || s.model.workspaceOverridesPage(s.model.selected)
 }
 
 func (s *WorkspaceSettingsSurface) syncAccountControls() {
 	if s.model == nil {
 		return
 	}
-	busy := s.model.accountBusy || s.model.Saving()
+	busy := s.model.accountBusy || s.model.locked()
 	_, ok := s.model.accounts[s.model.accountID]
 	for _, action := range []string{"settings.account.edit", "settings.account.clone"} {
 		s.accountBar.SetEnabled(action, ok && !busy)
@@ -264,7 +264,7 @@ func (s *WorkspaceSettingsSurface) syncAccountControls() {
 	s.accountMoreBar.SetEnabled("settings.account.remove", ok && !busy)
 	s.accountAdd.SetEnabled("settings.account.begin-add", !busy)
 	if s.model.accountEditor != nil {
-		label := "Save changes"
+		label := "Update account"
 		if s.model.accountEditor.isNew {
 			label = "Add account"
 		}
@@ -283,18 +283,16 @@ func (s *WorkspaceSettingsSurface) syncAccountControls() {
 	s.accountAuthBar.SetEnabled("settings.chatgpt.signin", !busy && (s.model.accountEditor == nil || s.model.authWaitingID != s.model.accountEditor.draft.ID))
 	s.accountEditorBar.SetEnabled("settings.account.commit", !busy)
 	s.accountEditorBar.SetEnabled("settings.account.cancel-edit", !busy)
-	s.actions.SetEnabled("settings.save", !busy && s.hasUnsavedDrafts())
-	if s.reset != nil {
-		s.reset.SetEnabled("settings.reset", !busy)
-	}
 }
 
 func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 	// The form keeps its Host identity even while a table owns the content
 	// area. This lets a category switch focus its first input before the next
 	// frame's layout, without painting or hit-testing an empty form over rows.
-	children := []ui.Component{s.scope, s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb}
-	children = append(children, s.pendingStatus.Children()...)
+	children := []ui.Component{s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb}
+	if s.showReset() {
+		children = append(children, s.reset)
+	}
 	switch {
 	case s.accountsOpen() && s.model.accountEditor != nil:
 		children = append(children, s.accountEditorBar)
@@ -307,12 +305,6 @@ func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 			children = append(children, s.accountScroll)
 		}
 	default:
-	}
-	if s.footer().bar == nil {
-		children = append(children, s.actions)
-		if s.showReset() {
-			children = append(children, s.reset)
-		}
 	}
 	if s.formScroll != nil && s.formScroll.Needed() && s.formPageOpen() {
 		children = append(children, s.formScroll)
@@ -333,8 +325,8 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 	if s.lsp != nil {
 		s.lsp.SetTokens(tokens)
 	}
-	if s.scope != nil {
-		s.scope.SetTokens(tokens)
+	if s.reset != nil {
+		s.reset.SetTokens(tokens)
 	}
 	if s.accounts != nil {
 		s.accounts.SetTokens(tokens)
@@ -363,12 +355,6 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 	if s.form != nil {
 		s.form.SetTokens(tokens)
 	}
-	if s.reset != nil {
-		s.reset.SetTokens(tokens)
-	}
-	if s.actions != nil {
-		s.actions.SetTokens(tokens)
-	}
 	if s.formScroll != nil {
 		s.formScroll.SetTokens(tokens)
 	}
@@ -376,13 +362,48 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 }
 func (s *WorkspaceSettingsSurface) SetFocusHandler(fn func(ui.ComponentID)) { s.focus = fn }
 
-// FocusScope puts keyboard focus on the page's Application and Workspace choices.
-func (s *WorkspaceSettingsSurface) FocusScope() { s.focusID(s.controlID(WorkspaceSettingsScopeID)) }
+// SetDockHeaderInset reserves the bottom panel's own actions. Unlike a tab,
+// the panel does not show the page name in a strip.
+func (s *WorkspaceSettingsSurface) SetDockHeaderInset(width int) { s.dockHeaderInset = width }
 
 // PreferredFocus returns the first stable control for a newly mounted page.
-func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID { return s.scope.ID() }
+func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID { return s.form.ID() }
+
+// The page's keyboard cycle: the header's reset link (when shown), the page
+// content, an editor's actions (when shown), then back to the start.
+
+// FocusStart focuses the first stop of the page.
+func (s *WorkspaceSettingsSurface) FocusStart() {
+	if s.showReset() {
+		s.focusID(s.reset.ID())
+		return
+	}
+	s.form.FocusFirst()
+	s.FocusForm()
+}
+
+// focusBeforeContent is Shift+Tab from the first control of the content.
+func (s *WorkspaceSettingsSurface) focusBeforeContent() {
+	switch {
+	case s.showReset():
+		s.focusID(s.reset.ID())
+	case s.footer().bar != nil:
+		s.FocusActions()
+	default:
+		s.form.FocusLast()
+		s.FocusForm()
+	}
+}
 
 func (s *WorkspaceSettingsSurface) FocusForm() {
+	if s.accountsOpen() && s.model.accountEditor == nil {
+		if len(s.model.accounts) == 0 {
+			s.FocusAccountAdd()
+		} else {
+			s.FocusAccountFilter()
+		}
+		return
+	}
 	if s.lspServersOpen() {
 		if s.lsp.draft != nil || s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil {
 			s.focusID(s.lsp.form.ID())
@@ -419,8 +440,11 @@ func (s *WorkspaceSettingsSurface) FocusAccountFilter() {
 // FocusAccountAdd puts keyboard focus on Add account.
 func (s *WorkspaceSettingsSurface) FocusAccountAdd() { s.focusID(s.controlID(WorkspaceSettingsAddID)) }
 
+// ShowAccounts focuses the account roster of an Accounts page.
 func (s *WorkspaceSettingsSurface) ShowAccounts() {
-	s.model.SelectAccounts()
+	if !s.accountsOpen() {
+		return
+	}
 	s.syncModel()
 	if len(s.model.accounts) == 0 {
 		s.FocusAccountAdd()
@@ -429,6 +453,7 @@ func (s *WorkspaceSettingsSurface) ShowAccounts() {
 	}
 }
 
+// ShowAccountSetup opens a new account on an Accounts page.
 func (s *WorkspaceSettingsSurface) ShowAccountSetup() {
 	s.ShowAccounts()
 	_ = s.openAccountEditor(true, "")
@@ -445,10 +470,12 @@ func (s *WorkspaceSettingsSurface) ShowAgent(id string) tea.Cmd {
 	return s.ShowAgentPage(id, "")
 }
 
-// ShowAgentPage opens one agent on one of its tabs, for example "suggestions".
-// An empty page keeps the first tab.
+// ShowAgentPage opens one agent on one of its tabs, for example "suggestions",
+// on an Agents page. An empty page keeps the first tab.
 func (s *WorkspaceSettingsSurface) ShowAgentPage(id, page string) tea.Cmd {
-	s.model.SelectCategory(catAgents)
+	if !s.agentsOpen() {
+		return nil
+	}
 	s.syncModel()
 	cmd := s.agents.begin(id, false)
 	if page != "" && s.agents.draft != nil {
@@ -457,63 +484,16 @@ func (s *WorkspaceSettingsSurface) ShowAgentPage(id, page string) tea.Cmd {
 	return cmd
 }
 
-// ShowNetworkConnection reconciles the retained form and category list together;
-// selecting the model alone leaves the old surface mounted until another input.
-func (s *WorkspaceSettingsSurface) ShowNetworkConnection() {
-	s.model.SelectCategory(catNetworkConnection)
-	s.syncModel()
-	s.FocusForm()
-}
-
-// ShowLanguageTools opens the combined language tool collection.
-func (s *WorkspaceSettingsSurface) ShowLanguageTools() ui.EventResult {
-	s.model.SelectCategory(catLanguageServers)
-	s.syncModel()
-	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-	if s.lspServersOpen() {
-		s.FocusForm()
-	}
-	return result
-}
-func (s *WorkspaceSettingsSurface) FocusReset() {
-	if s.showReset() {
-		s.focusID(s.controlID(WorkspaceSettingsResetBarID))
-		return
-	}
-	if !s.focusPendingStatus() {
-		s.FocusActions()
-	}
-}
-
-func (s *WorkspaceSettingsSurface) focusPendingStatus() bool {
-	if controls := s.pendingStatus.Children(); len(controls) != 0 {
-		s.focusID(controls[0].ID())
-		return true
-	}
-	return false
-}
-
-func (s *WorkspaceSettingsSurface) focusBeforePendingStatus() {
-	switch {
-	case s.accountsOpen() && s.model.accountEditor == nil:
-		s.focusID(s.controlID(WorkspaceSettingsAccountMoreID))
-	case s.showReset() && s.footer().bar == nil:
-		s.focusID(s.controlID(WorkspaceSettingsResetBarID))
-	default:
-		s.form.FocusLast()
-		s.FocusForm()
-	}
-}
-
-// FocusActions focuses the footer's buttons: the active page's decision bar
-// when it has one, otherwise the window's Save and Close.
+// FocusActions focuses an editor's decision buttons. A page without them
+// continues the keyboard cycle at its start.
 func (s *WorkspaceSettingsSurface) FocusActions() {
 	if bar := s.footer().bar; bar != nil {
 		s.focusID(bar.ID())
 		return
 	}
-	s.focusID(s.controlID(WorkspaceSettingsActionID))
+	s.FocusStart()
 }
+
 func (s *WorkspaceSettingsSurface) focusID(id ui.ComponentID) {
 	if s.focus != nil {
 		s.focus(id)
@@ -537,26 +517,19 @@ func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 	s.syncModel()
 }
 
-func (s *WorkspaceSettingsSurface) scopeChange(scope setting.Scope) tea.Cmd {
-	msg := ScopeMsg{Target: s.model, Scope: scope}
-	return func() tea.Msg { return msg }
-}
-
 func (s *WorkspaceSettingsSurface) Model() *Model { return s.model }
 
-// FinishSave applies an asynchronous persistence result only to the exact
-// retained model that emitted the request. Failures keep the draft mounted and
-// editable for retry.
-func (s *WorkspaceSettingsSurface) FinishSave(target *Model, err error) bool {
+// SettleSave applies an automatic save result only to the exact model that
+// started it. The page keeps its controls, focus and scroll; a failure keeps
+// the values for the next attempt. again reports that another save is due.
+func (s *WorkspaceSettingsSurface) SettleSave(target *Model, err error) (again, ok bool) {
 	if s == nil || s.model == nil || target == nil || s.model != target || !target.Saving() {
-		return false
+		return false, false
 	}
-	s.model.FinishSave(err)
-	s.syncModel()
-	if !s.Bounds().Empty() {
-		s.Layout(ui.LayoutContext{}, s.Bounds())
-	}
-	return true
+	again = s.model.FinishSave(err)
+	s.lsp.refreshRows()
+	s.syncAccountControls()
+	return again, true
 }
 
 // PaneTitle is the right pane's heading. At list level it names the page and
@@ -646,34 +619,6 @@ func (s *WorkspaceSettingsSurface) pageName() string {
 	return s.model.categories[s.model.selected].Name
 }
 
-// pageCount is the quiet collection size shown after a list page's title.
-func (s *WorkspaceSettingsSurface) pageCount() string {
-	if s.model == nil || len(s.paneTitleParts()) > 1 {
-		return ""
-	}
-	switch {
-	case s.accountsOpen():
-		if n := len(s.model.accounts); n > 0 {
-			return strconv.Itoa(n)
-		}
-	case s.agentsOpen():
-		if n := len(s.agents.table.Rows()); n > 0 {
-			return strconv.Itoa(n)
-		}
-	case s.lspServersOpen():
-		if n := len(s.lsp.table.Rows()); n > 0 {
-			return strconv.Itoa(n)
-		}
-	case s.capabilitiesOpen():
-		if !s.capCatalog.detail && s.capCatalog.edit == "" && s.capCatalog.choosing == "" {
-			if n := len(s.capCatalog.store.Items()); n > 0 {
-				return strconv.Itoa(n)
-			}
-		}
-	}
-	return ""
-}
-
 // pageSubtitle is the one-line purpose beneath the title. Editors describe
 // the thing being edited; list and preference pages describe the page.
 func (s *WorkspaceSettingsSurface) pageSubtitle() string {
@@ -689,7 +634,7 @@ func (s *WorkspaceSettingsSurface) pageSubtitle() string {
 	case s.agentsOpen() && s.agents.draft != nil:
 		return "Model, instructions and tool access for this agent."
 	case s.lspServersOpen() && s.lsp.draft != nil:
-		return "Command, files and environment for this server. Changes save with the window."
+		return "Command, files and environment for this server."
 	case s.lspServersOpen() && s.lsp.detail != nil:
 		return s.lsp.detailState()
 	case s.lspServersOpen() && s.lsp.history:
@@ -730,23 +675,15 @@ func (s *WorkspaceSettingsSurface) pageSubtitle() string {
 	return s.model.categories[s.model.selected].Description
 }
 
-// syncSaveState enables Save only when there is something to save.
-func (s *WorkspaceSettingsSurface) syncSaveState() {
-	if s.model == nil || s.actions == nil {
-		return
-	}
-	busy := s.model.accountBusy || s.model.Saving()
-	s.actions.SetEnabled("settings.save", !busy && s.hasUnsavedDrafts())
-}
-
-// RequestClose closes the whole window after any necessary discard decision.
+// RequestClose closes the page. Its values are already saved. Only an editor
+// that holds work no save carries (a new account, a new agent, an unsaved
+// connection) asks before it is discarded.
 func (s *WorkspaceSettingsSurface) RequestClose() ui.EventResult {
-	if s.model == nil || s.model.accountBusy || s.model.Saving() {
+	if s.model == nil || s.model.accountBusy || s.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
-	// A close request supersedes any pending page or scope navigation.
 	s.capCatalog.nextOpen = nil
-	if s.hasUnsavedDrafts() {
+	if s.unfinishedEditor() != "" {
 		return s.requestPrompt(PromptDiscardSettings, "", "", 0)
 	}
 	s.CancelRemoteAccess()
@@ -754,13 +691,27 @@ func (s *WorkspaceSettingsSurface) RequestClose() ui.EventResult {
 	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{Target: s.model} }}
 }
 
+// unfinishedEditor says what closing the page would lose, or "" when every
+// value is saved or is saved by the next automatic save.
+func (s *WorkspaceSettingsSurface) unfinishedEditor() string {
+	switch {
+	case s.model.accountEditorDirty() && s.model.accountEditor.isNew:
+		return "The new account is not added."
+	case s.model.accountEditorDirty():
+		return "The account changes are not saved."
+	case s.agents.draft != nil && !s.agents.autoApply() && s.agents.dirty():
+		return "The new agent is not added."
+	case s.lsp.adding && s.lsp.draft.AnyDirty():
+		return "The new server is not added."
+	case s.capCatalog.dirty():
+		return "The changes to " + mapDefault(s.capCatalog.entry().Name, "this item") + " are not saved."
+	}
+	return ""
+}
+
 // editorOpen reports an open editor on any settings page.
 func (s *WorkspaceSettingsSurface) editorOpen() bool {
 	return s.model.accountEditor != nil || s.agents.draft != nil || s.lsp.draft != nil || s.model.capabilityDraft != nil
-}
-
-func (s *WorkspaceSettingsSurface) hasUnsavedDrafts() bool {
-	return s.pendingSettings().any()
 }
 
 func (s *WorkspaceSettingsSurface) syncModel() {
@@ -771,9 +722,6 @@ func (s *WorkspaceSettingsSurface) syncModel() {
 	s.lsp.syncModel()
 	s.accounts.syncRows()
 	s.syncAccountControls()
-	if s.scope != nil {
-		s.scope.sync()
-	}
 	s.refreshForm()
 }
 func (s *WorkspaceSettingsSurface) refreshForm() {
@@ -813,45 +761,33 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			s.capCatalog.switchKind("source")
 		}
 	}
-	innerW := max(1, r.W-workspaceSettingsInset*2)
-	formX, formW := workspaceSettingsInset, innerW
-	if s.reset != nil {
-		label := "Restore defaults"
-		if s.model.Scope() == setting.ScopeWorkspace && s.model.SelectedCategory() != catLSP {
-			label = "Use Application settings"
-		}
-		s.reset.SetLabel("settings.reset", label)
-	}
+	formX, formW := workspaceSettingsInset, max(1, r.W-workspaceSettingsInset*2)
 	topPad := s.topPad()
-	ruleY := max(0, r.H-footerRows)
-	footerY := min(r.H-1, ruleY+1)
-	bodyY := topPad + pageHeaderRows + 1
-	// Collections have no field help: their final action row sits directly
-	// above the footer rule. Forms reserve a breathing row and field help.
-	bodyBottom := ruleY
-	collection := s.accountsOpen() && s.model.accountEditor == nil ||
-		s.agentsOpen() && s.agents.draft == nil ||
-		s.capabilitiesOpen() && s.capCatalog.edit == "" && !s.capCatalog.detail ||
-		s.lspServersOpen() && s.lsp.draft == nil && s.lsp.detail == nil && !s.lsp.history && s.model.codeTools.preview == nil
-	if !collection {
+	bottom := max(0, r.H-bottomPad)
+	bodyY := s.descriptionRow() + 2
+	// Editors and Remote access reserve room for operation notices. Ordinary
+	// forms use that space for content; field hints belong to the shell.
+	bodyBottom := bottom
+	barY := max(bodyY+1, bottom-1)
+	s.statusRect = ui.Rect{}
+	hasActions := s.footer().bar != nil
+	if hasActions {
+		bodyBottom = barY
+	}
+	if hasActions || s.model.selected == catNetworkRemoteAccess {
+		s.statusRect = ui.Rect{X: formX, Y: max(bodyY, bodyBottom-1), W: formW, H: 1}
 		bodyBottom -= 2
 	}
 	bodyBottom = max(bodyY+1, bodyBottom)
 	formH := max(1, bodyBottom-bodyY)
-	s.contentRect = ui.Rect{X: formX, Y: topPad, W: formW, H: max(1, ruleY-topPad)}
-	// Forms explain their hovered/focused field above the rule; collections
-	// use that row for their bottom-anchored actions instead.
-	s.helpRect = ui.Rect{X: formX, Y: ruleY - 1, W: formW, H: 1}
-	if collection {
-		s.helpRect = ui.Rect{}
-	}
+	s.contentRect = ui.Rect{X: formX, Y: topPad, W: formW, H: max(1, bottom-topPad)}
 	formRect := ui.Rect{X: formX, Y: bodyY, W: formW, H: formH}
 	if s.accountsOpen() {
 		if s.model.accountEditor != nil {
 			if s.model.accountEditor.draft.Connection.AuthType == provider.AuthChatGPT {
 				authH := max(1, s.accountAuthBar.PreferredHeightAtWidth(formW))
 				formRect.H = max(1, formRect.H-1-authH)
-				authY := bodyY + min(formRect.H, s.form.PreferredHeight(formRect.H)) + 1
+				authY := bodyY + s.form.PreferredHeightAtWidth(formRect.W, formRect.H) + 1
 				s.accountAuthBar.Layout(ctx, ui.Rect{X: formX, Y: authY, W: formW, H: authH})
 			}
 		} else {
@@ -879,158 +815,81 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// One authoritative viewport height per layout. Laying out the full form
 	// first would clamp away a scrollbar drag before the shorter tab body ran.
 	if s.agentsOpen() {
-		s.agents.Layout(ctx, ui.Rect{X: formX, Y: bodyY, W: formW, H: formH})
+		s.agents.Layout(ctx, formRect)
 	} else {
 		s.agents.Layout(ctx, ui.Rect{})
 	}
 	if s.capabilitiesOpen() {
-		s.capCatalog.Layout(ctx, ui.Rect{X: formX, Y: bodyY, W: formW, H: formH})
+		s.capCatalog.Layout(ctx, formRect)
 	} else {
 		s.capCatalog.Layout(ctx, ui.Rect{})
 	}
 	if s.lspServersOpen() {
-		s.lsp.Layout(ctx, ui.Rect{X: formX, Y: bodyY, W: formW, H: formH})
+		s.lsp.Layout(ctx, formRect)
 	} else {
 		s.lsp.Layout(ctx, ui.Rect{})
 	}
+	// An editor's decision bar sits at the bottom left, like collection
+	// actions. Catalogs rebuild their bar in their own layout, so this runs
+	// after them. Bounds stay relative to the bar's parent.
+	if footer := s.footer(); footer.bar != nil {
+		w := min(formW, footer.bar.Measure(ctx, ui.Loose(formW, 1)).W)
+		footer.bar.Layout(ctx, ui.Rect{X: formX - footer.origin.X, Y: barY - footer.origin.Y, W: w, H: 1})
+	}
 	if s.agentsOpen() || s.capabilitiesOpen() || s.lspServersOpen() || s.accountsOpen() && s.model.accountEditor == nil {
 		s.form.Layout(ctx, ui.Rect{})
-	} else {
-		s.form.Layout(ctx, formRect)
-	}
-	if s.formPageOpen() && s.formScroll != nil && s.formScroll.Needed() {
+		s.formScroll.Layout(ctx, ui.Rect{})
+	} else if s.form.PreferredHeightAtWidth(formRect.W, formRect.H+1) > formRect.H {
+		// Choose the final width before laying out the form. Measuring a
+		// wide row and then a stacked row must not move its focus or scroll.
 		barW := min(ui.ScrollbarWidth+1, formRect.W)
 		stroke := min(ui.ScrollbarWidth, barW)
 		s.form.Layout(ctx, ui.Rect{X: formRect.X, Y: formRect.Y, W: max(1, formRect.W-barW), H: formRect.H})
 		s.formScroll.Layout(ctx, ui.Rect{X: formRect.X + formRect.W - stroke, Y: formRect.Y, W: stroke, H: formRect.H})
-	} else if s.formScroll != nil {
+	} else {
+		s.form.Layout(ctx, formRect)
 		s.formScroll.Layout(ctx, ui.Rect{})
 	}
-	s.scope.Layout(ctx, ui.Rect{X: formX, Y: topPad + 2, W: min(formW, 24), H: 1})
-	parts := s.paneTitleParts()
-	if len(parts) == 0 {
-		parts = []string{s.pageName()}
+	if s.showReset() {
+		label := s.resetLabel()
+		if formW < rendering.VisibleWidth(label)+22 {
+			label = "Reset"
+		}
+		s.reset.SetLabel(label)
+		w := min(formW, s.reset.Measure(ctx, ui.Loose(formW, 1)).W)
+		s.reset.Layout(ctx, ui.Rect{X: formX + formW - w, Y: s.descriptionRow(), W: w, H: 1})
+	} else {
+		s.reset.Layout(ctx, ui.Rect{})
 	}
+	parts := s.paneTitleParts()
 	parents := 0
-	if len(parts) > 1 && !s.model.Saving() {
-		parents = 1
+	switch {
+	case len(parts) > 1:
+		if s.dockHeaderInset == 0 {
+			parts[0] = "Back"
+		}
+		if !s.model.locked() {
+			parents = 1
+		}
+	case s.dockHeaderInset > 0:
+		parts = []string{s.pageName()}
+	default:
+		parts = nil
 	}
 	s.breadcrumb.SetTrail(parts, s.breadcrumbSeparator(), "settings.breadcrumb.back", parents)
-	s.breadcrumb.SetAppearance(s.tokens, ui.ColorPopupBg, ui.ColorAccent, true)
-	s.breadcrumb.Layout(ctx, ui.Rect{X: formX, Y: topPad, W: formW, H: min(1, max(0, r.H-topPad))})
-	s.layoutFooter(ctx, formX, formW, footerY)
+	s.breadcrumb.SetAppearance(s.tokens, pageSurface, ui.ColorAccent, true)
+	titleW := formW
+	if label := s.scopeLabel(); label != "" {
+		titleW -= min(rendering.VisibleWidth(label)+2, formW/2)
+	}
+	title := ui.Rect{}
+	if len(parts) > 0 {
+		title = ui.Rect{X: formX, Y: topPad, W: titleW, H: min(1, max(0, r.H-topPad))}
+	}
+	s.breadcrumb.Layout(ctx, title)
 }
 
-// footerSlot is one footer button group and the origin its parent-local
-// bounds are relative to.
-type footerSlot struct {
-	bar    *ui.ActionBar
-	origin ui.Rect
-}
-
-// footerButtons lists the footer's button groups from the right edge in:
-// Close is always the rightmost; an editor's decisions stand before it in
-// place of Save; Reset section (workspace scope) leads Save.
-func (s *WorkspaceSettingsSurface) footerButtons() []footerSlot {
-	if footer := s.footer(); footer.bar != nil {
-		return []footerSlot{{bar: footer.bar, origin: footer.origin}}
-	}
-	slots := []footerSlot{{bar: s.actions}}
-	if s.showReset() {
-		slots = append(slots, footerSlot{bar: s.reset})
-	}
-	return slots
-}
-
-// footerStatusText is the unsaved/saving/error status shown beside Save.
-func (s *WorkspaceSettingsSurface) footerStatusText() (text, compact string, ink cell.Color) {
-	if s.model == nil {
-		return "", "", cell.NoColor
-	}
-	switch {
-	case s.model.Saving():
-		if waiting := s.model.SaveProgress(); waiting != "" {
-			return waiting, "Waiting", s.tokens.Color(ui.ColorMuted)
-		}
-		return "Saving…", "", s.tokens.Color(ui.ColorMuted)
-	case s.model.SaveError() != "":
-		return s.model.SaveError(), "", s.tokens.Color(ui.ColorError)
-	case s.hasUnsavedDrafts():
-		marker := s.tokens.Glyphs().Modified
-		return marker + " Unsaved changes", marker + " Unsaved", s.tokens.Color(ui.ColorWarning)
-	}
-	return "", "", cell.NoColor
-}
-
-const (
-	footerStatusMinW = 10 // Keep "Unsaved"/"Saving"/an error prefix readable.
-	footerStatusMaxW = 40
-)
-
-// layoutFooter places the footer row right to left: buttons, then the status
-// beside them; the page notice takes the columns to the left.
-func (s *WorkspaceSettingsSurface) layoutFooter(ctx ui.LayoutContext, formX, formW, footerY int) {
-	gap := s.tokens.ButtonGap()
-	slots := s.footerButtons()
-	if s.footer().bar == nil {
-		required := func() int {
-			width := footerStatusMinW
-			for _, slot := range slots {
-				width += slot.bar.Measure(ctx, ui.Loose(formW, 1)).W + gap
-			}
-			return width
-		}
-		if s.showReset() && required() > formW {
-			// Keep the real reset action, but shorten its caption before it
-			// crowds out dirty/save-error status on a constrained frame.
-			// Its confirmation still names the exact page and reset effect.
-			s.reset.SetLabel("settings.reset", "Reset")
-		}
-		// At the smallest native window, shortening Reset alone is not
-		// enough. Group gaps yield before the current save state is clipped.
-		// Keep the same budget while clean, so editing does not move buttons.
-		for gap > 0 && required() > formW {
-			gap--
-		}
-	}
-	for _, bar := range []*ui.ActionBar{s.actions, s.reset} {
-		if bar != nil {
-			bar.Layout(ctx, ui.Rect{})
-		}
-	}
-	groupX := formX + formW
-	for _, slot := range slots {
-		w := min(max(0, groupX-formX), slot.bar.Measure(ctx, ui.Loose(formW, 1)).W)
-		x := groupX - w
-		slot.bar.Layout(ctx, ui.Rect{X: x - slot.origin.X, Y: footerY - slot.origin.Y, W: w, H: 1})
-		groupX = x - gap
-	}
-	s.footerStatus = ui.Rect{}
-	s.pendingStatus.Begin(s.ID(), s.tokens)
-	if text, _, _ := s.footerStatusText(); text != "" {
-		// The minimum budget includes a separating cell even when button
-		// groups touch. Never paint "Waiting[" or "Unsaved[".
-		if gap == 0 && groupX > formX {
-			groupX--
-		}
-		w := min(footerStatusMaxW, rendering.VisibleWidth(text), max(0, groupX-formX))
-		s.footerStatus = ui.Rect{X: groupX - w, Y: footerY, W: w, H: 1}
-		if !s.model.Saving() && s.model.SaveError() == "" {
-			if rendering.VisibleWidth(text) > w {
-				text = s.tokens.Glyphs().Modified + " Unsaved"
-			}
-			s.pendingStatus.Place(ctx, s.footerStatus, text, "settings.pending", "", ui.SpanStyle{
-				Ink: ui.ColorWarning, Surface: ui.ColorPopupBg, Tooltip: s.pendingSettingsDetail(s.pendingSettings()),
-				TabForward: "settings.pending.next", TabBackward: "settings.pending.previous",
-			})
-		}
-		groupX -= w + gap
-	}
-	s.pendingStatus.End()
-	s.noticeRect = ui.Rect{X: formX, Y: footerY, W: max(0, groupX-formX-gap), H: 1}
-}
-
-// footer resolves what the active page publishes to the shared footer.
+// footer resolves what the active page publishes to its bottom rows.
 func (s *WorkspaceSettingsSurface) footer() pageFooter {
 	footer := pageFooter{ink: ui.ColorWarning}
 	if s.model == nil {
@@ -1039,22 +898,17 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 	switch {
 	case s.agentsOpen() && s.agents.draft != nil:
 		footer.bar, footer.origin, footer.notice = s.agents.bar, s.agents.Bounds(), s.agents.notice
-		footer.help = s.agents.form.HelpField()
 	case s.lspServersOpen() && (s.lsp.draft != nil || s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil):
 		footer.bar, footer.origin = s.lsp.bar, s.lsp.Bounds()
 		footer.notice, footer.ink = s.lsp.notice, ui.ColorError
 		if s.lsp.draft == nil {
 			footer.notice, footer.ink = s.model.codeTools.notice, ui.ColorMuted
 		}
-		footer.help = s.lsp.form.HelpField()
 	case s.capabilitiesOpen() && (s.capCatalog.edit != "" || s.capCatalog.detail):
 		footer.bar, footer.origin = s.capCatalog.bar, s.capCatalog.Bounds()
 		footer.notice, footer.ink = s.capCatalog.statusText(), ui.ColorMuted
-		if !s.capCatalog.form.Bounds().Empty() {
-			footer.help = s.capCatalog.form.HelpField()
-		}
 	case s.accountsOpen() && s.model.accountEditor != nil:
-		footer.bar, footer.help = s.accountEditorBar, s.form.HelpField()
+		footer.bar = s.accountEditorBar
 		switch {
 		case s.model.accountError != "":
 			footer.notice, footer.ink = s.model.accountError, ui.ColorError
@@ -1062,7 +916,6 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 			footer.notice, footer.ink = "Saving account…", ui.ColorMuted
 		}
 	case s.formPageOpen():
-		footer.help = s.form.HelpField()
 		if s.model.selected == catNetworkRemoteAccess {
 			footer.notice, footer.ink = s.model.remoteAccess.notice, ui.ColorMuted
 			if strings.Contains(footer.notice, "unavailable:") || strings.Contains(footer.notice, "failed:") {
@@ -1121,23 +974,17 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 	if r.Empty() {
 		return
 	}
-	bg, divider := cell.NoColor, cell.NoColor
+	bg := cell.NoColor
 	if s.tokens != nil {
-		bg = s.tokens.Color(ui.ColorPopupBg)
-		divider = s.tokens.Color(ui.ColorPopupDivider)
+		bg = s.tokens.Color(pageSurface)
 	}
 	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	ox, oy := originX+r.X, originY+r.Y
 	s.paintPageHeader(buf, ox, oy, bg)
-	if s.model.Scope() == setting.ScopeWorkspace && s.workspaceName != "" {
-		x := s.scope.Bounds().X + s.scope.Bounds().W + 2
-		text := rendering.TruncateVisual(s.workspaceName, max(0, r.W-x-workspaceSettingsInset), "…")
-		buf.WriteString(ox+x, oy+s.scope.Bounds().Y, text, s.tokens.Color(ui.ColorMuted), bg, 0)
-	}
 	muted := s.tokens.Color(ui.ColorMuted)
 	if s.accountsOpen() {
 		contentX, contentW := s.contentRect.X, s.contentRect.W
-		bodyY := s.topPad() + pageHeaderRows + 1
+		bodyY := s.descriptionRow() + 2
 		if s.model.accountEditor == nil && len(s.model.accounts) == 0 {
 			s.paintEmptyState(buf, ox+contentX, oy+bodyY+3, contentW, "No accounts yet", "Add an account to connect a provider. Every agent and session picks from these.", bg)
 		} else if s.model.accountEditor == nil && len(s.model.accountRows()) == 0 {
@@ -1153,14 +1000,7 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 			buf.WriteString(ox+contentX, oy+noticeY, "Saving account…", muted, bg, 0)
 		}
 	}
-	s.paintHelp(buf, ox, oy, bg)
-	s.paintNotice(buf, ox, oy, bg)
-	// This separator is above the entire footer, not a tab baseline.
-	ruleY := max(0, r.H-footerRows)
-	for x := 0; x < r.W; x++ {
-		buf.Set(ox+x, oy+ruleY, cell.NewCell(ui.FirstRune(s.tokens.Glyphs().BorderH, '-'), divider, bg, 0))
-	}
-	s.paintFooterStatus(buf, ox, oy, bg)
+	s.paintStatus(buf, ox, oy, bg)
 }
 
 // NeedsFrame keeps the window animating while a live capability search runs.
@@ -1182,25 +1022,63 @@ func (s *WorkspaceSettingsSurface) formPageOpen() bool {
 	return !s.accountsOpen() || s.model.accountEditor != nil
 }
 
-// paintPageHeader draws the one heading every settings page shares: the
-// title (or breadcrumb trail, whose parents read as quiet links), an
-// optional muted count, and the page's one-line purpose.
+// descriptionRow follows the context row when one is needed. A root
+// Application tab needs only its description; the tab itself is the title.
+func (s *WorkspaceSettingsSurface) descriptionRow() int {
+	row := s.topPad()
+	if s.dockHeaderInset > 0 || s.scopeLabel() != "" || len(s.paneTitleParts()) > 1 {
+		row++
+	}
+	return row
+}
+
+// paintPageHeader draws only context the tab does not already provide.
 func (s *WorkspaceSettingsSurface) paintPageHeader(buf *surface.CellBuffer, ox, oy int, bg cell.Color) {
 	x, w, y := ox+s.contentRect.X, s.contentRect.W, oy+s.topPad()
 	if w <= 0 {
 		return
 	}
-	muted := s.tokens.Color(ui.ColorMuted)
-	used := s.breadcrumb.TextWidth()
-	if count := s.pageCount(); count != "" && used+2 < w {
-		buf.WriteString(x+used+2, y, rendering.TruncateVisual(count, w-used-2, ""), muted, bg, 0)
-	}
-	if subtitle := s.pageSubtitle(); subtitle != "" {
-		if s.model.Scope() == setting.ScopeApplication && s.model.workspaceOverridesPage(s.model.selected) {
-			subtitle = "◇ Workspace overrides some values · switch scope to review"
+	if label := s.scopeLabel(); label != "" {
+		used := s.breadcrumb.TextWidth()
+		if used > 0 {
+			used += 2
 		}
-		buf.WriteString(x, y+1, rendering.TruncateVisual(subtitle, w, "…"), muted, bg, 0)
+		buf.WriteString(x+used, y, rendering.TruncateVisual(label, max(0, w-used), "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
+	line, ink := s.headerLine()
+	if reset := s.reset.Bounds(); !reset.Empty() {
+		w = max(0, reset.X-s.contentRect.X-2)
+	}
+	if line != "" {
+		buf.WriteString(x, oy+s.descriptionRow(), rendering.TruncateVisual(line, w, "…"), s.tokens.Color(ink), bg, 0)
+	}
+}
+
+// scopeLabel names the workspace whose values a Workspace page changes. An
+// Application page needs no label: it is the default.
+func (s *WorkspaceSettingsSurface) scopeLabel() string {
+	if s.model.Scope() != setting.ScopeWorkspace || s.workspaceName == "" || s.accountsOpen() {
+		return ""
+	}
+	return "Workspace: " + s.workspaceName
+}
+
+// headerLine is the line under the title: a value that blocks the automatic
+// save or a failed save first, then what a running save waits for, then the
+// page's purpose.
+func (s *WorkspaceSettingsSurface) headerLine() (string, ui.SemanticColor) {
+	switch {
+	case s.model.saveFailed != "":
+		return s.model.saveFailed, ui.ColorError
+	case s.model.SaveError() != "":
+		// A value to correct is guidance, not a failure.
+		return s.model.SaveError(), ui.ColorWarning
+	case s.model.SaveProgress() != "":
+		return s.model.SaveProgress(), ui.ColorMuted
+	case s.model.Scope() == setting.ScopeApplication && s.model.workspaceOverridesPage(s.model.selected) && !s.editorOpen():
+		return "◇ This workspace changes some of these values.", ui.ColorMuted
+	}
+	return s.pageSubtitle(), ui.ColorMuted
 }
 
 // paintEmptyState draws the shared empty-collection message: a bold line and
@@ -1215,79 +1093,59 @@ func (s *WorkspaceSettingsSurface) paintEmptyState(buf *surface.CellBuffer, x, y
 	}
 }
 
-// paintNotice fills the footer's left slot with the page notice (a pending
-// decision, an error, an operation's progress) on one row.
-func (s *WorkspaceSettingsSurface) paintNotice(buf *surface.CellBuffer, ox, oy int, bg cell.Color) {
-	rect := s.noticeRect
-	footer := s.footer()
-	notice := strings.TrimSpace(strings.ReplaceAll(footer.notice, "\n", " "))
-	if rect.Empty() || notice == "" {
-		return
+// FieldHint is the current form's help for the shared shell footer. Invalid
+// fields already show their errors next to the value; do not add a competing
+// hint. Collection controls and read-only readers have no field hints.
+func (s *WorkspaceSettingsSurface) FieldHint(focused ui.ComponentID) string {
+	var form *ui.Form
+	switch {
+	case s.formPageOpen():
+		form = s.form
+	case s.agentsOpen() && s.agents.draft != nil:
+		form = s.agents.form
+	case s.lspServersOpen() && s.lsp.draft != nil:
+		form = s.lsp.form
+	case s.capabilitiesOpen() && s.capCatalog.edit != "":
+		form = s.capCatalog.form
+	default:
+		return ""
 	}
-	buf.WriteString(ox+rect.X, oy+rect.Y, rendering.TruncateVisual(notice, rect.W, "…"), s.tokens.Color(footer.ink), bg, 0)
+	if form.ID() != focused {
+		return ""
+	}
+	field := form.HelpField()
+	if field == nil || field.HasErrors() || field.DescriptionImportant {
+		return ""
+	}
+	return field.Description
 }
 
-// paintHelp explains the hovered (else focused) field in the help row above
-// the footer rule: its validation errors in error ink, otherwise its
-// description. One row; a longer explanation ends with "…".
-func (s *WorkspaceSettingsSurface) paintHelp(buf *surface.CellBuffer, ox, oy int, bg cell.Color) {
-	rect, field := s.helpRect, s.footer().help
+// paintStatus fills the local operation-notice row. Field guidance is painted
+// by the shell footer, and validation remains beside the field.
+func (s *WorkspaceSettingsSurface) paintStatus(buf *surface.CellBuffer, ox, oy int, bg cell.Color) {
+	rect := s.statusRect
 	if rect.Empty() {
 		return
 	}
-	text, ink := "", s.tokens.Color(ui.ColorMuted)
-	if s.model != nil && s.model.Saving() && s.model.SaveProgress() != "" {
-		// Locked fields have no useful hover help. Keep the wait reason
-		// readable here when the constrained footer can only say Waiting.
-		text = s.model.SaveProgress()
-	} else if field != nil {
-		text = strings.TrimSpace(field.Description)
-		if len(field.Errors) > 0 {
-			text, ink = strings.Join(field.Errors, " · "), s.tokens.Color(ui.ColorError)
-		}
-	}
-	text = strings.Join(strings.Fields(text), " ")
+	footer := s.footer()
+	text := strings.Join(strings.Fields(footer.notice), " ")
 	if text == "" {
 		return
 	}
-	buf.WriteString(ox+rect.X, oy+rect.Y, rendering.TruncateVisual(text, rect.W, "…"), ink, bg, 0)
+	buf.WriteString(ox+rect.X, oy+rect.Y, rendering.TruncateVisual(text, rect.W, "…"), s.tokens.Color(footer.ink), bg, 0)
 }
 
-// paintFooterStatus states unsaved work beside Save, so a disabled Save and a
-// clean page read the same way everywhere.
-func (s *WorkspaceSettingsSurface) paintFooterStatus(buf *surface.CellBuffer, ox, oy int, bg cell.Color) {
-	if len(s.pendingStatus.Children()) != 0 {
-		return
-	}
-	rect := s.footerStatus
-	text, compact, ink := s.footerStatusText()
-	if rect.W <= 0 || text == "" {
-		return
-	}
-	if compact != "" && rendering.VisibleWidth(text) > rect.W && rendering.VisibleWidth(compact) <= rect.W {
-		text = compact
-	}
-	text = rendering.TruncateVisual(text, rect.W, "…")
-	buf.WriteString(ox+rect.X+rect.W-rendering.VisibleWidth(text), oy+rect.Y, text, ink, bg, 0)
-}
-
-// Handle receives keys bubbled from focused children (search TextField leaves
-// Up/Down/Esc unhandled).
+// Handle receives keys bubbled from focused children.
 //
-// Region Tab order (documented + tested): search → categories → form →
-// reset (workspace) → actions → scope → wrap. Shift+Tab reverses. Form Tab
-// first walks fields, then emits form.exit.forward/backward to leave the form.
-//
-// Esc behaviour:
-//   - search with non-empty query: clear query (handled by search field)
-//   - form (no select open): leave form → categories (form.exit.backward)
-//   - categories / empty search / actions / surface: CancelMsg (close +
-//     revert live theme preview to the last saved preset)
+// Tab order: the header's reset link (when shown) → the page content → an
+// editor's actions (when shown) → back to the start. Shift+Tab reverses.
+// Esc goes back out of an open detail or editor; at a page's root it does
+// nothing here, and closing belongs to the tab.
 func (s *WorkspaceSettingsSurface) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if s.model == nil {
 		return ui.EventResult{}
 	}
-	if s.model.Saving() {
+	if s.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
 	// Custom events (paste, file drops) belong to the focused text control.
@@ -1309,7 +1167,7 @@ func (s *WorkspaceSettingsSurface) Handle(ctx ui.EventContext, evt ui.Event) ui.
 }
 
 func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
-	if s.model != nil && s.model.Saving() {
+	if s.model != nil && s.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
 	if strings.HasPrefix(string(action.ID), "settings.capability.") {
@@ -1433,12 +1291,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		fieldID, _ := action.Payload.(string)
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Cmd: s.model.OpenSelect(fieldID)}
 	case "form.cancel":
-		if s.accountsOpen() {
-			return s.cancelSettings()
-		} else {
-			s.FocusScope()
-		}
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		return s.cancelSettings()
 	case "form.exit.backward":
 		if s.accountsOpen() {
 			if s.model.accountEditor != nil {
@@ -1448,7 +1301,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 				s.FocusAccountList()
 			}
 		} else {
-			s.FocusScope()
+			s.focusBeforeContent()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "form.exit.forward":
@@ -1462,7 +1315,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 				s.focusID(s.controlID(WorkspaceSettingsAccountBarID))
 			}
 		} else {
-			s.FocusReset()
+			s.FocusActions()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "accounts.add.forward":
@@ -1478,15 +1331,13 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		s.FocusAccountList()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "accounts.more.forward":
-		if !s.focusPendingStatus() {
-			s.FocusActions()
-		}
+		s.FocusStart()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "accounts.more.backward":
 		s.focusID(s.controlID(WorkspaceSettingsAccountBarID))
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "account.editor.forward":
-		s.focusAfterDetail()
+		s.FocusStart()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "account.editor.backward":
 		if s.authBarShown() {
@@ -1507,73 +1358,21 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case actionPlanRefresh, actionPlanReset, actionPlanResetConfirm:
 		return s.handlePlanAction(action)
-	case "resetbar.exit.backward":
-		s.form.FocusLast()
+	case "settings.reset.next":
+		s.form.FocusFirst()
 		s.FocusForm()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "resetbar.exit.forward":
-		if !s.focusPendingStatus() {
+	case "settings.reset.previous", "actionbar.exit.backward":
+		if action.ID == "settings.reset.previous" && s.footer().bar != nil {
 			s.FocusActions()
-		}
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "actionbar.exit.backward":
-		if !s.focusPendingStatus() {
-			s.focusBeforePendingStatus()
+		} else {
+			s.form.FocusLast()
+			s.FocusForm()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "actionbar.exit.forward":
-		s.FocusScope()
+		s.FocusStart()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "settings.pending":
-		return s.requestPrompt(PromptPendingSettings, "", s.pendingSettingsDetail(s.pendingSettings()), 0)
-	case "settings.pending.next":
-		s.FocusActions()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "settings.pending.previous":
-		s.focusBeforePendingStatus()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case "settings.save":
-		if s.model.capabilityDraft != nil {
-			s.capCatalog.message = "Save or discard the capability draft first."
-			s.capCatalog.focusContent()
-			return s.capCatalog.changed()
-		}
-		if s.agents.draft != nil {
-			s.model.SelectCategory(catAgents)
-			s.agents.notice = "Apply or discard the agent draft before saving settings."
-			s.syncModel()
-			s.FocusForm()
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-		}
-		if s.model.accountBusy || s.model.accountEditor != nil {
-			return ui.EventResult{Handled: true}
-		}
-		if category, fieldID, valid := s.model.validateNetworkSettings(); !valid {
-			s.model.SelectCategory(category)
-			s.model.EnterForm()
-			s.refreshForm()
-			s.form.FocusField(fieldID)
-			s.FocusForm()
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-		}
-		if !s.model.BeginSave() {
-			if s.model.SaveError() != "" {
-				s.syncModel()
-				if s.model.invalidWrapColumn() {
-					s.form.FocusField(fieldWordWrapColumn)
-				}
-				s.FocusForm()
-				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-			}
-			return ui.EventResult{Handled: true}
-		}
-		s.syncAccountControls()
-		target := s.model
-		scope := target.Scope()
-		edits := target.Edits()
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg {
-			return SaveMsg{Target: target, Scope: scope, Edits: edits}
-		}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case "settings.reset":
 		if !s.showReset() {
 			return ui.EventResult{Handled: true}
@@ -1584,19 +1383,6 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		}
 		msg := ResetSectionMsg{Target: s.model, Scope: s.model.Scope(), Category: s.model.SelectedCategory(), Edits: edits}
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
-	case "settings.scope":
-		id, _ := action.Payload.(string)
-		next := setting.ScopeApplication
-		if id == scopeTabWorkspace && s.workspaceName == "" {
-			return ui.EventResult{Handled: true}
-		}
-		if id == scopeTabWorkspace {
-			next = setting.ScopeWorkspace
-		}
-		if s.model.Scope() == next {
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-		}
-		return ui.EventResult{Handled: true, Cmd: s.scopeChange(next)}
 	case "settings.cancel":
 		return s.cancelSettings()
 	case "settings.discard.stay":
@@ -1640,11 +1426,6 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 func (s *WorkspaceSettingsSurface) openAccountEditor(create bool, providerID string) ui.EventResult {
 	if !s.accountsOpen() || s.model.accountBusy {
 		return ui.EventResult{Handled: true}
-	}
-	if !create {
-		if cmd := s.revealExistingRecord(PageAccounts, s.model.accountID); cmd != nil {
-			return ui.EventResult{Handled: true, Cmd: cmd}
-		}
 	}
 	if err := s.model.beginAccountEdit(create, providerID); err != nil {
 		s.model.accountError = err.Error()
@@ -1693,8 +1474,7 @@ func (s *WorkspaceSettingsSurface) requestPrompt(kind PromptKind, id, label stri
 		msg.AccountUses = setting.AccountUses(s.accountRemovalSettings(), id)
 	case PromptDiscardEditor, PromptDiscardSettings:
 		if kind == PromptDiscardSettings {
-			msg.Label = s.pendingSettingsDetail(s.pendingSettings())
-			msg.preferences = owner.preferenceDraftDigest()
+			msg.Label = s.unfinishedEditor()
 			msg.agentEditor = s.agents.draft
 			msg.agentDraft = formDraftBytes(s.agents.draft)
 			msg.serverEditor, msg.serverDraft = s.lsp.draft, formDraftBytes(s.lsp.draft)
@@ -1727,12 +1507,10 @@ func (s *WorkspaceSettingsSurface) accountRemovalSettings() setting.App {
 // PromptRelevant rejects queued actions from a closed, replaced, or switched
 // settings page before opening another modal window above it.
 func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
-	if s.model == nil || s.model != msg.Target || s.model.accountBusy || s.model.Saving() {
+	if s.model == nil || s.model != msg.Target || s.model.accountBusy || s.model.locked() {
 		return false
 	}
 	switch msg.Kind {
-	case PromptPendingSettings:
-		return msg.Label != "" && msg.Label == s.pendingSettingsDetail(s.pendingSettings())
 	case PromptRemoveCodeTools:
 		return s.codeToolsPromptRelevant(msg)
 	case PromptRevokeRemoteDevice:
@@ -1754,9 +1532,7 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 		}
 		return false
 	case PromptDiscardSettings:
-		pending := s.pendingSettings()
-		return pending.any() && s.pendingSettingsDetail(pending) == msg.Label &&
-			s.model.preferenceDraftDigest() == msg.preferences && s.closeDraftsRelevant(msg)
+		return msg.Label != "" && s.unfinishedEditor() == msg.Label && s.closeDraftsRelevant(msg)
 	case PromptRemoveCapability:
 		return s.capabilitiesOpen() && msg.capabilityEditor == s.capCatalog && msg.ID == s.capCatalog.id && msg.CapabilityAction != nil && reflect.DeepEqual(msg.capabilityDraft, s.capCatalog.entityBytes()) && s.model.capabilityPending == nil
 	case PromptRemoveSearchMethod:
@@ -1796,12 +1572,9 @@ func (s *WorkspaceSettingsSurface) cancelAccountEdit() ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 }
 
-// cancelSettings is Esc: an open editor goes back to its list, and the root
-// closes the window without saving.
+// cancelSettings is Esc: an open detail or editor goes back to its list. At a
+// page's root Esc does nothing; closing belongs to the tab.
 func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
-	if s.model != nil && s.model.Saving() {
-		return ui.EventResult{Handled: true}
-	}
 	if s.capabilitiesOpen() && (s.capCatalog.detail || s.capCatalog.edit != "") {
 		return s.capCatalog.back()
 	}
@@ -1828,7 +1601,7 @@ func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
 }
 
 func (s *WorkspaceSettingsSurface) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Workspace settings"}
+	return ui.Semantics{Role: ui.RoleGroup, Label: s.TabTitle() + " settings"}
 }
 
 type settingsTableFilter struct {
@@ -1858,7 +1631,7 @@ func (s *settingsTableFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.Event
 		switch evt.Key.Code {
 		case tea.KeyTab:
 			if evt.Key.Mod.Contains(tea.ModShift) {
-				s.owner.FocusScope()
+				s.owner.focusBeforeContent()
 			} else {
 				s.owner.focusID(s.owner.controlID(WorkspaceSettingsAddID))
 			}
@@ -2149,127 +1922,25 @@ var _ ui.Component = (*WorkspaceSettingsSurface)(nil)
 var _ ui.Parent = (*WorkspaceSettingsSurface)(nil)
 var _ ui.ActionHandler = (*WorkspaceSettingsSurface)(nil)
 
-// Settings scope is a two-state toggle, not a content tab bar.
-const (
-	scopeTabApplication = "scope:application"
-	scopeTabWorkspace   = "scope:workspace"
-)
-
-type settingsScopeStrip struct {
-	ui.Base
-	owner       *WorkspaceSettingsSurface
-	application *scopeChoice
-	workspace   *scopeChoice
+// headerLink is the page reset in the title row. Tab continues the page's
+// keyboard cycle instead of stopping at the link.
+type headerLink struct {
+	*ui.ActionLink
 }
 
-func newSettingsScopeStrip(owner *WorkspaceSettingsSurface, tokens *ui.TokenSet) *settingsScopeStrip {
-	s := &settingsScopeStrip{Base: ui.NewBase(owner.controlID(WorkspaceSettingsScopeID)), owner: owner}
-	s.application = &scopeChoice{ToggleButton: ui.NewToggleButton(owner.controlID(WorkspaceSettingsScopeID)+"/application", " Application ", "settings.scope", tokens), target: scopeTabApplication, focusTarget: s.ID()}
-	s.workspace = &scopeChoice{ToggleButton: ui.NewToggleButton(owner.controlID(WorkspaceSettingsScopeID)+"/workspace", " Workspace ", "settings.scope", tokens), target: scopeTabWorkspace, focusTarget: s.ID()}
-	s.application.SetSwitchChrome(true)
-	s.workspace.SetSwitchChrome(true)
-	s.sync()
-	return s
+func newHeaderLink(id ui.ComponentID, label, action string) *headerLink {
+	link := ui.NewActionLink(id, label, action)
+	link.SetInline(true)
+	return &headerLink{ActionLink: link}
 }
 
-// sync projects the model's scope onto the strip.
-func (s *settingsScopeStrip) sync() {
-	workspace := s.owner != nil && s.owner.model != nil && s.owner.model.Scope() == setting.ScopeWorkspace
-	s.application.SetChecked(!workspace)
-	s.workspace.SetChecked(workspace)
-	busy := s.owner != nil && s.owner.model != nil && s.owner.model.Saving()
-	s.application.SetDisabled(busy)
-	s.workspace.SetDisabled(busy || s.owner.workspaceName == "")
-}
-
-func (s *settingsScopeStrip) SetTokens(tokens *ui.TokenSet) {
-	s.application.SetTokens(tokens)
-	s.workspace.SetTokens(tokens)
-}
-
-func (s *settingsScopeStrip) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: 24, H: 1})
-}
-
-func (s *settingsScopeStrip) Layout(ctx ui.LayoutContext, r ui.Rect) {
-	s.SetBounds(r)
-	s.sync()
-	s.application.SetLabel(" Application ")
-	s.workspace.SetLabel(" Workspace ")
-	left := 13
-	if r.W < 24 {
-		s.application.SetLabel("Application")
-		s.workspace.SetLabel("Workspace")
-		left = min(12, r.W/2+1)
-	}
-	if r.W < 21 {
-		s.application.SetLabel("App")
-		s.workspace.SetLabel("Work")
-		left = min(6, r.W/2)
-	}
-	s.application.Layout(ctx, ui.Rect{W: min(left, r.W), H: min(r.H, 1)})
-	s.workspace.Layout(ctx, ui.Rect{X: left, W: max(0, min(11, r.W-left)), H: min(r.H, 1)})
-}
-
-func (s *settingsScopeStrip) Children() []ui.Component {
-	return []ui.Component{s.application, s.workspace}
-}
-
-type scopeChoice struct {
-	*ui.ToggleButton
-	target      string
-	focusTarget ui.ComponentID
-}
-
-func (c *scopeChoice) PointerFocusTarget() ui.ComponentID { return c.focusTarget }
-func (c *scopeChoice) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	result := c.ToggleButton.Handle(ctx, evt)
-	if result.Action != nil {
-		result.Action.Payload = c.target
-	}
-	return result
-}
-func (c *scopeChoice) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
-	result, err := c.ToggleButton.HandleControl(ctx, op)
-	if result.Action != nil {
-		result.Action.Payload = c.target
-	}
-	return result, err
-}
-
-func (s *settingsScopeStrip) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if s.owner == nil {
-		return ui.EventResult{}
-	}
-	if s.owner.model != nil && s.owner.model.Saving() {
-		return ui.EventResult{Handled: true}
-	}
-	if evt.IsKey() {
-		key := evt.Key
-		switch key.Code {
-		case tea.KeyTab:
-			if key.Mod.Contains(tea.ModShift) {
-				s.owner.FocusActions()
-			} else {
-				s.owner.FocusForm()
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-		case tea.KeyLeft:
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.scope", Payload: scopeTabApplication}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-		case tea.KeyRight:
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.scope", Payload: scopeTabWorkspace}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-		case tea.KeyEnter, tea.KeySpace:
-			next := scopeTabWorkspace
-			if s.workspace.Checked() {
-				next = scopeTabApplication
-			}
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.scope", Payload: next}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+func (l *headerLink) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.IsKey() && evt.Key.Code == tea.KeyTab {
+		action := "settings.reset.next"
+		if evt.Key.Mod.Contains(tea.ModShift) {
+			action = "settings.reset.previous"
 		}
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: action}}
 	}
-
-	return ui.EventResult{}
-}
-
-func (s *settingsScopeStrip) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleButton, Label: "Settings scope", Value: string(s.owner.model.Scope())}
+	return l.ActionLink.Handle(ctx, evt)
 }

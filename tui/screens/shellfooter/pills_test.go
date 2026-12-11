@@ -129,7 +129,7 @@ func TestTouchingPillsWithEqualHuesKeepVisibleBoundaries(t *testing.T) {
 
 func TestThemeSwitchRecolorsMountedPillsWithoutMovingThem(t *testing.T) {
 	segments := []Segment{
-		{Text: "Memory", FillRole: ui.ColorStatusMemory, Pill: true, Action: "memory"},
+		{Text: "Git", FillRole: ui.ColorStatusGit, Pill: true, Action: "git"},
 		{Text: "Performance", FillRole: ui.ColorMuted, Pill: true, Action: "performance"},
 	}
 	screen, host, buf := paintFooterBuffer(theme.DefaultDark(), Projection{Right: segments}, 52)

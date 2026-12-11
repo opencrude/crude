@@ -59,7 +59,7 @@ func TestNewSessionWithoutAccountOpensAddAccountDirectly(t *testing.T) {
 	buf := surface.NewCellBuffer(w, h)
 	cw.Paint(buf)
 	painted := bufferPlain(buf)
-	for _, want := range []string{"Add account", "Account name", "Settings"} {
+	for _, want := range []string{"Add account", "Account name", "Accounts"} {
 		if !strings.Contains(painted, want) {
 			t.Fatalf("missing painted warning %q:\n%s", want, painted)
 		}

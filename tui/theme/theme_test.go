@@ -188,8 +188,8 @@ func TestPresetEditorAndChromeHaveReadableInk(t *testing.T) {
 					t.Errorf("%s contrast %.2f; want %.1f", pair.name, ratio, minFgBgContrast)
 				}
 			}
-			if sameRGB(c.StatusMemory, c.Muted) {
-				t.Error("Memory shares Performance's hue")
+			if sameRGB(c.StatusGit, c.Muted) {
+				t.Error("Git shares Performance's hue")
 			}
 		})
 	}

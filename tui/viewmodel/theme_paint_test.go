@@ -6,11 +6,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/core/shellport"
 	"crude/tui/cell"
 	"crude/tui/filetree"
 	"crude/tui/rendering"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -20,7 +18,7 @@ import (
 func TestSettingsPasteReachesTheFocusedPage(t *testing.T) {
 	for _, floating := range []bool{false, true} {
 		app := newPaintableThemeApp(t)
-		page, _ := app.openSettingsPage(setting.ScopeApplication, "editor", "")
+		page, _ := app.openSettingsAt(setting.ScopeApplication, "editor", "")
 		if floating {
 			floatSettingsForTest(app)
 		}
@@ -30,7 +28,7 @@ func TestSettingsPasteReachesTheFocusedPage(t *testing.T) {
 		runAppCommand(t, app, cmd)
 		_, cmd = app.Update(tea.PasteMsg{Content: "7"})
 		runAppCommand(t, app, cmd)
-		if page.Model().AppSettings().Editor.TabSize != 7 || !page.Unsaved() || app.composer.input.Value() != "" {
+		if page.Model().AppSettings().Editor.TabSize != 7 || page.Model().SaveDue() || app.composer.input.Value() != "" {
 			t.Fatalf("paste with floating=%t did not edit only the focused Settings page", floating)
 		}
 	}
@@ -79,27 +77,15 @@ func TestApplyThemePreset_PaintedCellsLeaveOldPalette(t *testing.T) {
 	}
 }
 
-func TestSettingsCloseRevertsOnlyItsOwnLiveThemePreview(t *testing.T) {
+func TestAppearanceAutosaveStaysAppliedAfterClose(t *testing.T) {
 	app := newPaintableThemeApp(t)
-	app.ApplyThemePreset("dark")
-	appearance, _ := app.openSettingsPage(setting.ScopeApplication, "appearance", "")
-	floatSettingsForTest(app)
-	_, _ = app.Update(settingsui.ThemePreviewMsg{Target: appearance.Model(), Preset: "light"})
-	if theme.PresetName(app.Theme) != "light" {
-		t.Fatal("Appearance could not preview its theme")
-	}
-	editor, _ := app.openSettingsPage(setting.ScopeApplication, "editor", "")
-	_, _ = app.Update(shellport.SettingsChangedMsg{})
-	if theme.PresetName(app.Theme) != "light" {
-		t.Fatal("another settings publication reverted the preview")
-	}
-	runAppCommand(t, app, editor.RequestClose().Cmd)
-	if theme.PresetName(app.Theme) != "light" {
-		t.Fatal("closing a different Settings page reverted the preview")
-	}
+	appearance, _ := app.openSettingsPage("appearance", "")
+	model := appearance.Model()
+	model.SetValueForTest(model.SelectedCategory(), "preset", "light")
+	runAppCommand(t, app, app.settings.drainSurfaceCommands())
 	runAppCommand(t, app, appearance.RequestClose().Cmd)
-	if theme.PresetName(app.Theme) != "dark" {
-		t.Fatal("closing the owner did not revert its preview")
+	if theme.PresetName(app.Theme) != "light" || app.settingsOwner(model) != nil {
+		t.Fatal("closing a saved Appearance tab reverted the theme or kept the tab")
 	}
 }
 

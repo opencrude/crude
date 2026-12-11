@@ -9,7 +9,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/types/setting"
 )
 
 func settingsPrompt(t *testing.T, result ui.EventResult) PromptMsg {
@@ -30,7 +29,7 @@ func TestLayeredRemovalPromptsKeepCatalogMounted(t *testing.T) {
 		th := theme.DefaultDark()
 		m := New(th, settings, nil)
 		s := NewSurface(th, m)
-		s.ShowAccounts()
+		openAccounts(s)
 		m.selectAccount("work")
 		s.refreshForm()
 		host := ui.NewHost(th, s)
@@ -46,7 +45,7 @@ func TestLayeredRemovalPromptsKeepCatalogMounted(t *testing.T) {
 		buf := surface.NewCellBuffer(size.W, size.H)
 		host.Paint(buf)
 		after := bufferPlain(buf)
-		for _, label := range []string{"Accounts", "Work", "[ Edit ]", "[ Remove ]"} {
+		for _, label := range []string{"Search accounts", "Work", "[ Edit ]", "[ Remove ]"} {
 			if !strings.Contains(after, label) {
 				t.Fatalf("size=%+v missing %q while prompt is pending:\n%s", size, label, after)
 			}
@@ -65,7 +64,7 @@ func TestLayeredPromptRejectsStaleRemovalAndRequiresPayload(t *testing.T) {
 	settings := accountSettingsFixture()
 	m := New(th, settings, nil)
 	s := NewSurface(th, m)
-	s.ShowAccounts()
+	openAccounts(s)
 	m.selectAccount("work")
 	s.refreshForm()
 	account := settingsPrompt(t, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.remove"}))
@@ -113,11 +112,11 @@ func TestLayeredPromptRejectsStaleRemovalAndRequiresPayload(t *testing.T) {
 	m.accountBusy = false
 }
 
-func TestLayeredDirtyEditorBackEscAndScopeDecision(t *testing.T) {
+func TestLayeredDirtyEditorBackAndEscDiscard(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
-	s.ShowAccounts()
+	openAccounts(s)
 	edit := func() {
 		s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 		m.SetValueForTest(catAccounts, fieldAccountLabel, "Unsaved edit")
@@ -131,20 +130,17 @@ func TestLayeredDirtyEditorBackEscAndScopeDecision(t *testing.T) {
 			t.Fatalf("%s did not discard the account editor: %+v", action, result)
 		}
 	}
+	// An open account edit is work no automatic save carries.
 	edit()
-	res := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.scope", Payload: scopeTabWorkspace})
-	if res.Cmd == nil {
-		t.Fatal("scope switch did not request another page")
-	}
-	if scope, ok := res.Cmd().(ScopeMsg); !ok || scope.Target != m || scope.Scope != setting.ScopeWorkspace || m.accountEditor == nil {
-		t.Fatal("scope request replaced or discarded the account draft")
+	if !s.Unfinished() || s.unfinishedEditor() != "The account changes are not saved." {
+		t.Fatalf("account edit is not unfinished work: %q", s.unfinishedEditor())
 	}
 }
 func TestInvalidEditorBackDiscardsWithoutSubmitting(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
-	s.ShowAccounts()
+	openAccounts(s)
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	m.SetValueForTest(catAccounts, fieldAccountLabel, "")
 	res := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"})
@@ -161,52 +157,25 @@ func TestInvalidEditorBackDiscardsWithoutSubmitting(t *testing.T) {
 		t.Fatal("discarded edit reached the account")
 	}
 }
-func TestCloseRequiresDiscardForUnsavedPreferences(t *testing.T) {
-	th := theme.DefaultDark()
-	m := New(th, accountSettingsFixture(), nil)
-	s := NewSurface(th, m)
+func TestPreferenceCloseDoesNotPromptForPendingAutosave(t *testing.T) {
+	m := New(theme.DefaultDark(), accountSettingsFixture(), nil)
 	m.SelectCategory(catAppearance)
-	s.refreshForm()
+	s := NewSurface(theme.DefaultDark(), m)
 	m.SetValueForTest(catAppearance, "preset", "light")
-	if !m.hasUnsavedPreferences() {
-		t.Fatal("fixture did not dirty preferences")
+	res := s.RequestClose()
+	if res.Cmd == nil {
+		t.Fatal("could not request close")
 	}
-	// Leaving the form focus is not a close.
-	if result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "form.cancel"}); result.Cmd != nil || m.value(catAppearance, "preset") != "light" {
-		t.Fatal("leaving the form focus discarded or closed unsaved preferences")
-	}
-	// Only the shared close action may ask to abandon this draft.
-	for _, result := range []ui.EventResult{s.RequestClose()} {
-		if result.Cmd == nil {
-			t.Fatal("close did not ask about unsaved settings")
-		}
-		msg, ok := result.Cmd().(PromptMsg)
-		if !ok || msg.Kind != PromptDiscardSettings || !s.PromptRelevant(msg) || !strings.Contains(msg.Label, "Appearance:") {
-			t.Fatalf("close did not identify the unsaved preferences: %+v", msg)
-		}
+	if msg, ok := res.Cmd().(CancelMsg); !ok || msg.Target != m || !m.SaveDue() {
+		t.Fatal("close either asked about a preference draft or dropped the edit")
 	}
 }
 
-func TestDiscardCannotConsumeNewerInvalidPreferenceText(t *testing.T) {
-	th := theme.DefaultDark()
-	m := New(th, accountSettingsFixture(), nil)
-	m.SelectCategory(catEditor)
-	s := NewSurface(th, m)
-	m.SetValueForTest(catEditor, fieldWordWrapColumn, "first")
-	msg := settingsPrompt(t, s.RequestClose())
-	if !s.PromptRelevant(msg) {
-		t.Fatal("invalid draft could not be reviewed")
-	}
-	m.SetValueForTest(catEditor, fieldWordWrapColumn, "second")
-	if s.PromptRelevant(msg) {
-		t.Fatal("the discard decision survived a newer invalid edit")
-	}
-}
 func TestDirtyEditorEscDiscardsFromHost(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
-	s.ShowAccounts()
+	openAccounts(s)
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	m.SetValueForTest(catAccounts, fieldAccountLabel, "Unsaved edit")
 	host := ui.NewHost(th, s)
@@ -222,7 +191,7 @@ func TestLayeredDiscardPromptRejectsChangedDraft(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
-	s.ShowAccounts()
+	openAccounts(s)
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	m.SetValueForTest(catAccounts, fieldAccountLabel, "Proposed")
 	prompt := settingsPrompt(t, s.RequestClose())

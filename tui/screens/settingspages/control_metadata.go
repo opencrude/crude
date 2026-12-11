@@ -1,13 +1,11 @@
 package settingspages
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"crude/tui/ui"
 	"crude/types/control"
-	"crude/types/setting"
 )
 
 // These are persisted JSON leaves from the collectors, not accessible labels.
@@ -113,52 +111,9 @@ func (s *WorkspaceSettingsSurface) controlField(id ui.ComponentID) (*ui.FieldSta
 	return nil, ""
 }
 
-func (s *WorkspaceSettingsSurface) agentDraftAuthority() bool {
-	c := s.agents
-	if c == nil || c.draft == nil {
-		return false
-	}
-	if c.roleIndex == catAutoReviewPolicy || c.id == "" {
-		return true
-	}
-	// Tool mode is policy even when an empty selection happens to serialize alike.
-	if f := c.draft.Field("agent-tool-mode"); f != nil && !f.Value.Equal(f.Initial) {
-		return true
-	}
-	before := s.model.AppSettings()
-	raw, _ := json.Marshal(before)
-	var after setting.App
-	if json.Unmarshal(raw, &after) != nil {
-		return true
-	}
-	cfg := c.prospectiveCategory()
-	if c.roleIndex == catMemory {
-		after.Memory.MemoryCategory = cfg
-		after.Memory.Ranker = c.rankerSettings()
-	} else if c.roleIndex >= 0 {
-		after.Agents.Categories[c.id] = cfg
-		if c.roleIndex == catMain {
-			after.Agents.Enabled = ui.BoolFieldValue(c.draft.Field(fieldMultiAgent))
-			if field := c.draft.Field(fieldMaxSubAgents); field != nil {
-				after.Agents.MaxConcurrent = optionalIntValue(field)
-			}
-			if shell, ok := agentShellChoice(c.draft); ok {
-				after.Agents.Shell = shell
-			}
-			if field := c.draft.Field(fieldMaxWait); field != nil {
-				after.Agents.MaxWaitMinutes = optionalIntValue(field)
-			}
-		}
-	} else {
-		if after.Agents.AgentProfiles == nil {
-			return true
-		}
-		after.Agents.AgentProfiles[c.id] = c.prospectiveProfile(cfg)
-	}
-	return control.SettingsChangesAuthority(before, after, "")
-}
-
-// ControlMetadata resolves the actual draft owner and all changes Save carries.
+// ControlMetadata resolves the effect of one control operation on a page.
+// Every value saves on its own, so a field's own path decides whether an
+// agent may change it.
 func (s *WorkspaceSettingsSurface) ControlMetadata(id ui.ComponentID, action string) (control.Effect, bool, error) {
 	if s.model == nil {
 		return "", false, fmt.Errorf("settings owner unavailable")
@@ -180,60 +135,20 @@ func (s *WorkspaceSettingsSurface) ControlMetadata(id ui.ComponentID, action str
 		return control.Write, false, nil
 	}
 	switch action {
-	case "settings.pending":
-		return control.Read, false, nil
 	case "settings.reset":
-		// Reset can discard a person's draft and removes stored choices.
-		// Keep the existing generic-control exclusion explicit, even when the
-		// authority draft is on a different page.
+		// Reset removes stored choices.
 		return control.Authority, true, nil
-	case "settings.save":
-		var before, after any
-		if err := json.Unmarshal(s.model.preferencesBase, &before); err != nil {
-			return "", false, err
-		}
-		if err := json.Unmarshal(s.model.preferenceBytes(), &after); err != nil {
-			return "", false, err
-		}
-		// Accounts are trusted source context, never part of preference Save.
-		for _, value := range []any{before, after} {
-			if object, ok := value.(map[string]any); ok {
-				raw, _ := json.Marshal(s.model.accounts)
-				var accounts any
-				_ = json.Unmarshal(raw, &accounts)
-				object["accounts"] = accounts
-			}
-		}
-		human := control.SettingsChangesAuthority(before, after, "")
-		if s.model.accountEditor != nil || s.model.capabilityDraft != nil || s.agentDraftAuthority() {
-			human = true
-		}
-		if human {
+	case "settings.cancel", "agents.back", "lsp.cancel", "settings.account.cancel-edit":
+		// Values save on their own. Closing over an unfinished editor discards
+		// a person's work, which is theirs to decide.
+		if s.unfinishedEditor() != "" {
 			return control.Authority, true, nil
 		}
 		return control.Write, false, nil
-	case "settings.close", "settings.cancel", "agents.back", "lsp.cancel", "settings.account.cancel-edit":
-		// Close discards unsaved edits. Discarding a person's work is theirs
-		// to decide, so an agent cannot close over unsaved changes.
-		if s.hasUnsavedDrafts() {
-			return control.Authority, true, nil
-		}
+	case "settings.lsp.servers", "agents.edit", "tabs.activate", "lsp.edit":
 		return control.Write, false, nil
-	case "settings.category.open", "settings.search", "settings.scope", "settings.lsp.servers":
-		return control.Write, false, nil
-	case "agents.edit", "tabs.activate", "lsp.edit":
-		return control.Write, false, nil
-	case "lsp.save":
-		return s.ControlMetadata(id, "settings.save")
-	case "agents.save":
-		// Save applies the open agent and persists every pending change.
-		if s.agents == nil || s.agents.draft == nil {
-			return "", false, fmt.Errorf("agent draft unavailable")
-		}
-		if s.agentDraftAuthority() {
-			return control.Authority, true, nil
-		}
-		return s.ControlMetadata(id, "settings.save")
+	case "agents.add.confirm", "lsp.add.confirm":
+		return control.Authority, true, nil
 	}
 	return "", false, nil
 }
@@ -252,7 +167,7 @@ func (s *WorkspaceSettingsSurface) ControlValueAllowed(id ui.ComponentID) bool {
 // completed. A handled validation failure is useful for human focus routing,
 // but is not an applied semantic operation.
 func (s *WorkspaceSettingsSurface) ControlActionOutcome(action string) error {
-	if action != "agents.save" {
+	if action != "agents.add.confirm" {
 		return nil
 	}
 	if s.agents == nil || s.agents.draft == nil {
@@ -260,13 +175,13 @@ func (s *WorkspaceSettingsSurface) ControlActionOutcome(action string) error {
 	}
 	for _, field := range s.agents.draft.Fields() {
 		if field.HasErrors() {
-			return fmt.Errorf("agent Save failed: %s: %s", field.Label, strings.Join(field.Errors, "; "))
+			return fmt.Errorf("agent was not added: %s: %s", field.Label, strings.Join(field.Errors, "; "))
 		}
 	}
-	return fmt.Errorf("agent Save did not apply the agent")
+	return fmt.Errorf("agent was not added")
 }
 
-// ControlEditGeneration includes off-page drafts; Save is not page-local.
+// ControlEditGeneration changes with any edit on the page or its editors.
 func (s *WorkspaceSettingsSurface) ControlEditGeneration() uint64 {
 	if s.model == nil {
 		return 0

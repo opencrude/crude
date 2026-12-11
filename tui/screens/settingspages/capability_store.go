@@ -215,7 +215,7 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 	// an accent edge and accent title, never a solid accent slab that would
 	// swallow the card's own Install button.
 	active := state == ui.StateFocused || state == ui.StateSelected
-	fg, bg := tokens.Color(ui.ColorFg), tokens.Color(ui.ColorPopupBg)
+	fg, bg := tokens.Color(ui.ColorFg), tokens.Color(pageSurface)
 	switch {
 	case active:
 		bg = tokens.Color(ui.ColorSelection)
@@ -677,12 +677,12 @@ func (catalog *capabilityCatalog) paintStoreEmpty(buffer *surface.CellBuffer, x,
 		title, body = "Searching your sources…", "Results appear here as soon as the sources answer. Keep typing to refine."
 	}
 	row := bounds.Y + min(1, max(0, bounds.H-1))
-	buffer.WriteString(x+1, y+row, rendering.TruncateVisual(title, max(0, bounds.W-2), "…"), catalog.tokens.Color(ui.ColorFg), catalog.tokens.Color(ui.ColorPopupBg), cell.AttrBold)
+	buffer.WriteString(x+1, y+row, rendering.TruncateVisual(title, max(0, bounds.W-2), "…"), catalog.tokens.Color(ui.ColorFg), catalog.tokens.Color(pageSurface), cell.AttrBold)
 	for index, line := range rendering.WordWrap(body, max(1, bounds.W-2)) {
 		if row+1+index >= bounds.Y+bounds.H {
 			break
 		}
-		buffer.WriteString(x+1, y+row+1+index, rendering.TruncateVisual(line, max(0, bounds.W-2), "…"), catalog.tokens.Color(ui.ColorMuted), catalog.tokens.Color(ui.ColorPopupBg), 0)
+		buffer.WriteString(x+1, y+row+1+index, rendering.TruncateVisual(line, max(0, bounds.W-2), "…"), catalog.tokens.Color(ui.ColorMuted), catalog.tokens.Color(pageSurface), 0)
 	}
 }
 
@@ -717,7 +717,7 @@ func (catalog *capabilityCatalog) moveBrowseFocus(backward bool) {
 		return
 	}
 	if backward {
-		catalog.owner.FocusScope()
+		catalog.owner.focusBeforeContent()
 	} else {
 		catalog.owner.focusID(catalog.installed.ID())
 		if catalog.kind == "source" {

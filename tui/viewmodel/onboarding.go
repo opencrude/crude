@@ -299,16 +299,20 @@ func (m *App) continueOnboardingAccount(result settingsui.AccountChangeResultMsg
 	if m.activeSettingsPage() != body && m.activeSettingsDeck() != body {
 		return nil
 	}
-	if existing := m.findSettingsPage(setting.ScopeApplication, settingsui.PageAgents, "role/default"); existing != nil {
-		m.showSettingsPage(existing)
-		m.onboarding.errandModel, m.onboarding.errandGen = existing.Model(), result.WorkspaceGeneration
+	// First setup continues on the Agents page: Main Agent with the new
+	// account. The Agents page already has the saved account roster.
+	agents, _ := m.openSettingsAt(setting.ScopeApplication, settingsui.PageAgents, "")
+	if agents == nil || agents.Unfinished() {
 		return nil
 	}
-	// The exact saved account remains in the source draft even if the core's
-	// follow-up read failed. Do not fetch a stale snapshot to open its agent.
-	cmd := body.ShowMainAgentForAccount(result.Change.ID)
-	m.onboarding.errandModel, m.onboarding.errandGen = body.Model(), result.WorkspaceGeneration
-	m.markSettingsChanged(body)
+	if result.RefreshError != nil {
+		// The receipt acknowledges the new account even if refreshing the
+		// shell's account roster failed.
+		agents.Model().AdoptAccounts(result.Settings.Accounts)
+	}
+	cmd := agents.ShowMainAgentForAccount(result.Change.ID)
+	m.onboarding.errandModel, m.onboarding.errandGen = agents.Model(), result.WorkspaceGeneration
+	m.markSettingsChanged(agents)
 	return cmd
 }
 
@@ -335,8 +339,7 @@ func (m *App) continueOnboardingErrand(saved *settingsui.Model, body *settingsui
 	if m.activeSettingsPage() != body && m.activeSettingsDeck() != body {
 		return
 	}
-	next, created := m.openSettingsPage(setting.ScopeApplication, settingsui.PageAgents, "role/"+setting.ErrandRoleID)
-	if created {
+	if next, _ := m.openSettingsAt(setting.ScopeApplication, settingsui.PageAgents, ""); next != nil && !next.Unfinished() {
 		m.runDetachedAsyncCmd(next.ShowErrandSetup())
 		m.markSettingsChanged(next)
 	}

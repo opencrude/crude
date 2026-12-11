@@ -8,7 +8,6 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/control"
 
@@ -122,24 +121,10 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 	if !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "build/**") {
 		t.Fatal("textarea edit not painted")
 	}
-	// The history page saves its own draft. The Editor page stays dirty
-	// until its own Save, independent of which one is currently visible.
-	if r := invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
-		t.Fatal("save", r)
-	}
-	if r := invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Editor"`)}); r.State != control.Applied {
-		t.Fatal(r)
-	}
-	if r := invoke(string(activitylist.FilterID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
-		t.Fatal(r)
-	}
-	if r := invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
-		t.Fatal(r)
-	}
-	// Save keeps Settings open on the saved values.
-	if body := one.app.activeSettingsPage(); body == nil || len(body.Model().Edits()) != 0 {
-		t.Fatal("successful save closed settings or left unsaved edits")
-	}
+	remoteJourneyUntil(t, shells, func() bool {
+		settings := one.app.ws.LoadAppSettings()
+		return settings.Editor.SyntaxTheme == "dracula" && strings.Join(settings.LocalHistory.ExtraIgnorePatterns, "|") == "build/**|cache/**" && len(one.app.settings.saves) == 0
+	})
 	settings := one.app.ws.LoadAppSettings()
 	if settings.Editor.WordWrap || settings.Editor.SyntaxTheme != "dracula" {
 		t.Fatalf("core did not persist: %+v", settings.Editor)
@@ -150,30 +135,12 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 	if two.app.composer.input.Value() != "peer private draft" || two.app.activeSettingsPage() != nil {
 		t.Fatal("peer state changed")
 	}
-	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)
-	// A human edit on another page cannot be laundered through ordinary Save.
-	body := one.app.activeSettingsPage()
-	for index, category := range body.Model().Categories() {
-		if category.Name == "Command Safety" {
-			body.Model().SetValueForTest(index, "safety-confirm-at", "destructive")
-		}
-	}
-	if r := invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"}); r.State != control.Failed || r.Fault == nil || r.Fault.Code != control.Denied {
-		t.Fatal("security dirty Save laundered", r)
-	}
-	// Discard remains human-owned: an agent cannot close over unsaved edits.
-	if r := requestShellForTest(t, runtime, shells, one, "tab.close", map[string]any{"tab_id": one.app.Win.ActiveTab().ID}, nil); r.State != control.PendingDecision || one.app.activeSettingsPage() == nil {
-		t.Fatal("agent close discarded human edits", r)
-	}
-	closeSettingsForTest(one.app)
-	// Close the exact decision overlay before reopening the settings lifetime.
-	one.app.overlayHost.Close(ui.OverlaySettingsPrompt)
-	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)
-	if r := requestShellForTest(t, runtime, shells, one, "tab.close", map[string]any{"tab_id": one.app.Win.ActiveTab().ID}, nil); r.State != control.Applied {
+	closed := one.app.Win.ActiveTab().ID
+	if r := requestShellForTest(t, runtime, shells, one, "tab.close", map[string]any{"tab_id": closed}, nil); r.State != control.Applied {
 		t.Fatal("close", r)
 	}
-	if one.app.activeSettingsPage() != nil {
-		t.Fatal("close receipt falsely applied")
+	if one.app.Win.TabByID(closed) != nil || one.app.findSettingsPage("editor") == nil {
+		t.Fatal("close receipt did not close the exact page")
 	}
 }
 

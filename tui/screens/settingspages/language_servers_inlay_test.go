@@ -112,10 +112,6 @@ func TestInlayHintsNativeControlMetadataAndPaint(t *testing.T) {
 				if m.AppSettings().LSP.InlayHints != (value == "on") {
 					t.Fatal("native edit did not reach collector")
 				}
-				effect, human, err = s.ControlMetadata("save", "settings.save")
-				if err != nil || human || effect != control.Write {
-					t.Fatalf("ordinary inlay save became authority: %s %v %v", effect, human, err)
-				}
 			}
 		})
 	}

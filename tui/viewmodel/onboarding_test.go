@@ -456,7 +456,7 @@ func TestOnboardingAccountCommitSurvivesFailedFollowUpRead(t *testing.T) {
 	// Inspect the request result before model discovery can run. The ordinary
 	// result path must settle Add Account and keep the acknowledged account.
 	m.handleAppMessages(result)
-	if _, exists := model.AppSettings().Accounts[request.Change.ID]; !exists || !strings.Contains(body.PaneTitle(), "Main Agent") {
+	if _, exists := model.AppSettings().Accounts[request.Change.ID]; !exists || !strings.Contains(m.activeSettingsPage().PaneTitle(), "Main Agent") {
 		t.Fatal("acknowledged account was lost or Add Account remained open for a duplicate retry")
 	}
 	found := false

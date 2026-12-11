@@ -13,7 +13,6 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/internal/providersim"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/control"
 	"crude/types/setting"
@@ -120,7 +119,7 @@ func journeySettingsControl(t *testing.T, runtime *core.Runtime, shells []remote
 	})
 }
 
-func TestConnectedAgentsInstructionsApplyStageAndSharedSave(t *testing.T) {
+func TestConnectedAgentInstructionsApplyAndReachPeer(t *testing.T) {
 	for _, role := range []string{"default", "crafter"} {
 		t.Run(role, func(t *testing.T) {
 			runtime := settingsJourneyRuntime(t)
@@ -147,8 +146,9 @@ func TestConnectedAgentsInstructionsApplyStageAndSharedSave(t *testing.T) {
 			if !strings.Contains(ansi.Strip(one.app.View().RenderContent()), text) {
 				t.Fatal("edited instructions not painted")
 			}
-			// The editor's Save applies the agent and persists in one step.
-			invoke("settings/agents/actions/Save", ui.ControlOperation{Verb: "activate"})
+			remoteJourneyUntil(t, shells, func() bool {
+				return one.app.ws.LoadAppSettings().Agents.Categories[role].Instructions == text && len(one.app.settings.saves) == 0
+			})
 			body := one.app.activeSettingsPage()
 			if body == nil || one.app.ws.LoadAppSettings().Agents.Categories[role].Instructions != text {
 				t.Fatal("agent Save did not persist the instructions")
@@ -166,7 +166,7 @@ func TestConnectedAgentsInstructionsApplyStageAndSharedSave(t *testing.T) {
 	}
 }
 
-func TestConnectedAgentsOffPageAuthorityDeniesApplyAndSave(t *testing.T) {
+func TestConnectedAgentsAuthorityCannotBeEdited(t *testing.T) {
 	for _, tc := range []struct{ role, field, value string }{
 		{"crafter", "agent-tool-mode", "Custom selection"},
 		{"default", "multi-agent", "on"},
@@ -199,40 +199,22 @@ func TestConnectedAgentsOffPageAuthorityDeniesApplyAndSave(t *testing.T) {
 			if index < 0 || model.Categories()[index].Form.Field(tc.field) == nil {
 				t.Fatalf("missing authority fixture %s", tc.field)
 			}
-			// A human-owned edit on the full draft; navigate away before automation.
-			if model.ValueForTest(index, tc.field) == tc.value {
-				t.Fatalf("authority fixture must change %s", tc.field)
-			}
-			model.SetValueForTest(index, tc.field, tc.value)
-			if r := invoke("settings/agents/tabs", ui.ControlOperation{Verb: "activate", ItemID: "instructions"}); r.State != control.Applied {
-				t.Fatal(r)
-			}
-			if strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Tool access") {
-				t.Fatal("authority control remained on-page")
-			}
-			if r := invoke("settings/agents/actions/Save", ui.ControlOperation{Verb: "activate"}); r.State != control.Failed || r.Fault == nil || r.Fault.Code != control.Denied {
-				t.Fatalf("offpage Apply: %+v", r)
-			}
-			// Human Apply stages it; generic Save must still inspect the full preimage.
-			for _, child := range body.Children() {
-				if child.ID() == body.ControlID("settings/agents") {
-					child.(ui.ActionHandler).HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"})
+			if tc.field == "agent-tool-mode" {
+				if r := invoke("settings/agents/tabs", ui.ControlOperation{Verb: "activate", ItemID: "tools"}); r.State != control.Applied {
+					t.Fatal(r)
 				}
 			}
-			if model.Categories()[index].Form.Field(tc.field) != nil {
-				t.Fatal("human Apply did not close the valid authority draft")
-			}
-			if r := invoke(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"}); r.State != control.Failed || r.Fault == nil || r.Fault.Code != control.Denied {
-				t.Fatalf("authority Save: %+v", r)
-			}
-			if one.app.activeSettingsPage() == nil {
-				t.Fatal("denied Save closed draft")
+			id := "settings/agents/form/" + tc.field
+			value, _ := json.Marshal(tc.value)
+			r := invoke(id, ui.ControlOperation{Verb: "set_value", Value: value})
+			if r.State != control.Failed || r.Fault == nil || r.Fault.Code != control.Denied {
+				t.Fatalf("agent policy is not human-only: %+v", r)
 			}
 		})
 	}
 }
 
-func TestConnectedAgentsInvalidApplyFailsAndRetainsDraft(t *testing.T) {
+func TestConnectedAgentsInvalidValueRemainsEditable(t *testing.T) {
 	runtime := settingsJourneyRuntime(t)
 	one := newRemoteJourneyShell(t, runtime, t.TempDir())
 	shells := []remoteJourneyShell{one}
@@ -253,8 +235,8 @@ func TestConnectedAgentsInvalidApplyFailsAndRetainsDraft(t *testing.T) {
 	if r := invoke("settings/agents/form/model-context-window", ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"not-a-number"`)}); r.State != control.Applied {
 		t.Fatal(r)
 	}
-	if r := invoke("settings/agents/actions/Save", ui.ControlOperation{Verb: "activate"}); r.State != control.Failed || r.Fault == nil {
-		t.Fatalf("invalid Apply acknowledged success: %+v", r)
+	if body.Model().SaveDue() || body.Model().Saving() {
+		t.Fatal("invalid text reached autosave")
 	}
 	field := body.Model().Categories()[index].Form.Field("model-context-window")
 	if field == nil || field.Value.String() != "not-a-number" || !field.HasErrors() {

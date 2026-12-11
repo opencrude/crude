@@ -34,7 +34,7 @@ func TestChatGPTSignInResultUpdatesOpenSettingsWindow(t *testing.T) {
 	}
 	ws := fw
 	model := ws.Model()
-	model.SelectAccounts()
+	model.SelectPage(settingsui.PageAccounts)
 	surfaceRoot := ws
 	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 
@@ -101,7 +101,7 @@ func TestSignInThenSwitchBackDoesNotCorruptConfig(t *testing.T) {
 	ws := fw
 	model := ws.Model()
 	model.SelectAccountForTest("personal")
-	model.SelectAccounts()
+	model.SelectPage(settingsui.PageAccounts)
 	surfaceRoot := ws
 	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 
@@ -122,15 +122,6 @@ func TestSignInThenSwitchBackDoesNotCorruptConfig(t *testing.T) {
 	change := surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"}).Cmd().(settingsui.AccountChangeMsg)
 	_, save := app.Update(change)
 	_, _ = app.Update(save())
-
-	// Save via the app Update (the same path the Save button uses).
-	_, cmd = app.Update(settingsui.SaveMsg{
-		Scope: setting.ScopeApplication,
-		Edits: ws.Model().Edits(),
-	})
-	if cmd != nil {
-		t.Fatalf("unexpected cmd from save: %v", cmd)
-	}
 
 	// The persisted opencode-go provider must keep its own URL/standard.
 	saved := app.ws.LoadAppSettings()
@@ -160,7 +151,7 @@ func TestAccountEditorStaysWithinUnmovedSettingsWindow(t *testing.T) {
 	wsOf(app).Logger = noopLogger{}
 	app.width, app.height = 160, 40
 	wsOf(app).SetAppDefaults(setting.App{})
-	app.openApplicationSettings()
+	app.openSettingsPage(settingsui.PageAccounts, "")
 	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("settings window did not open")
@@ -185,7 +176,7 @@ func TestAccountEditorStaysWithinUnmovedSettingsWindow(t *testing.T) {
 		t.Fatalf("Add account moved/resized settings: before=(%d,%d,%d,%d) after=(%d,%d,%d,%d)", x, y, w, h, newX, newY, newW, newH)
 	}
 	// The window frame title is fixed: navigation is reported by the pane.
-	if title := app.Win.ActiveTab().Title; title != "Settings" {
+	if title := app.Win.ActiveTab().Title; title != "Accounts" {
 		t.Fatalf("window title must stay fixed during navigation: %q", title)
 	}
 	if pane := surfaceRoot.PaneTitle(); !strings.Contains(pane, "Accounts") || !strings.Contains(pane, "Add account") {
@@ -203,7 +194,7 @@ func TestAccountSaveFailureKeepsOpenFormAndPersistedState(t *testing.T) {
 	app.openSettings(setting.ScopeApplication)
 	fw := app.activeSettingsPage()
 	model := fw.Model()
-	model.SelectAccounts()
+	model.SelectPage(settingsui.PageAccounts)
 	surfaceRoot := fw
 	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	id, generation := model.SignInRequest()

@@ -5,9 +5,12 @@ import (
 	"context"
 	"crude/core/shellport"
 	"crude/tui/cell"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/insight"
+	"crude/types/setting"
 	"crude/workspace"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/charmbracelet/x/ansi"
@@ -38,24 +41,22 @@ func TestEditorWrapPageResetRetainsOffPageInvalidDraft(t *testing.T) {
 		settings := w.AppDefaults()
 		settings.Editor.WordWrapColumn = 72
 		w.SetAppDefaults(settings)
+		if err := w.SaveWorkspaceSettings(setting.WorkspaceOverrides{Editor: json.RawMessage(`{"word_wrap_column":80}`), Theme: json.RawMessage(`{"preset":"warm"}`)}); err != nil {
+			t.Error(err)
+		}
 		restrictFixture(t, w)
 	})
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	app := shell.app
 	app.openWorkspaceSettings()
-	window := app.activeSettingsPage()
-	body := window
-	goToPage := func(name string) {
+	var body *settingsui.WorkspaceSettingsSurface
+	goToPage := func(page settingsui.Page) {
 		t.Helper()
-		for i, category := range body.Model().Categories() {
-			if category.Name == name {
-				body.Model().SelectCategory(i)
-				body.SetModel(body.Model())
-				app.paintShellFrame()
-				return
-			}
+		body, _ = app.openSettingsPage(page, "")
+		if body == nil {
+			t.Fatalf("page %s is unavailable", page)
 		}
-		t.Fatalf("the %s page is not available", name)
+		app.paintShellFrame()
 	}
 	wrapField := func() *ui.Form {
 		t.Helper()
@@ -79,7 +80,7 @@ func TestEditorWrapPageResetRetainsOffPageInvalidDraft(t *testing.T) {
 			t.Fatal("connected reset did not publish a new page baseline")
 		}
 	}
-	goToPage("Editor")
+	goToPage("editor")
 	body.FocusForm()
 	wrapField().FocusField("word-wrap-column")
 	app.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
@@ -88,9 +89,9 @@ func TestEditorWrapPageResetRetainsOffPageInvalidDraft(t *testing.T) {
 	if got := wrapField().Field("word-wrap-column").FieldState().Value.String(); got != "-1" {
 		t.Fatalf("invalid input was not typed into the field: %q", got)
 	}
-	goToPage("Appearance")
+	goToPage("appearance")
 	reset()
-	goToPage("Editor")
+	goToPage("editor")
 	if field := wrapField().Field("word-wrap-column").FieldState(); field.Value.String() != "-1" || !field.HasErrors() {
 		t.Fatal("resetting Appearance discarded the invalid Editor draft")
 	}
@@ -203,8 +204,6 @@ func runEditorPresentationVisual(t *testing.T, headless bool, width, height int)
 			if !observe(tea.KeyF4) {
 				return
 			}
-			send(tea.KeyF5, "")
-			send(tea.KeyEnter, "")
 			if !observe(tea.KeyF4) {
 				return
 			}
@@ -253,12 +252,6 @@ func (m *presentationVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m, tea.Quit
-		}
-		if v.Code == tea.KeyF5 {
-			if body := m.activeSettingsPage(); body != nil {
-				body.FocusActions()
-			}
-			return m, nil
 		}
 		if v.Code == tea.KeyF3 || v.Code == tea.KeyF4 {
 			if m.busy || m.phase >= 4 || v.Code == tea.KeyF3 && m.phase != 0 || v.Code == tea.KeyF4 && m.phase == 0 {
@@ -330,12 +323,10 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 				return fmt.Errorf("preferences closed before Save")
 			}
 			settings := body.Model().AppSettings().Editor
-			if settings.TabSize != 8 || settings.WordWrapColumn != 40 || settings.LineNumbers || settings.SyntaxTheme != "dracula" || settings.RenderWhitespace != "all" || len(body.Model().Edits()) != 5 {
+			if settings.TabSize != 8 || settings.WordWrapColumn != 40 || settings.LineNumbers || settings.SyntaxTheme != "dracula" || settings.RenderWhitespace != "all" {
 				return fmt.Errorf("native preference input missed its fields: %+v", settings)
 			}
-			if ed.TabWidth() != 4 || v.editor.settings.WordWrapColumn != 0 || !v.editor.settings.LineNumbers || ed.GutterWidth() != m.originalWidth {
-				return fmt.Errorf("unsaved preference changed editor")
-			}
+
 		}
 		if phase == 2 {
 			body := v.activeSettingsPage()

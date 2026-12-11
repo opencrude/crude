@@ -136,7 +136,7 @@ func TestFooterMoreOpensPerformanceWithoutSession(t *testing.T) {
 	x = rendering.VisibleWidth(footer[:x])
 	_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: app.height - 1, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
-	for _, label := range []string{"Problems: off", "Notices", "Terminals", "Git", "Board", "Memory", "Performance", "Workspace"} {
+	for _, label := range []string{"Problems: off", "Terminals", "Git", "Performance", "Workspace"} {
 		if item, found := contextMenuItem(app.LastContextMenu, label); !found || item.Disabled || item.Action == nil {
 			t.Fatalf("footer More lost %s", label)
 		}
@@ -145,7 +145,7 @@ func TestFooterMoreOpensPerformanceWithoutSession(t *testing.T) {
 	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg })
 	defer restore()
 	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyHome})
-	for range 6 {
+	for range 3 {
 		_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

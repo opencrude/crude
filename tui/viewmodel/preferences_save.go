@@ -22,18 +22,14 @@ type preferencesSavedMsg struct {
 	started    time.Time
 }
 
-// errSettingsSaveNotStarted releases a draft that began saving but whose
-// write could not start, so the page never stays at "Saving…".
-var errSettingsSaveNotStarted = usertext.InputError("The settings changed before Crude could save them. Review your changes, then select Save again.")
-
+// savePreferences starts one automatic save of a page. The page has already
+// claimed it (PrepareSave); the result settles that exact page.
 func (m *App) savePreferences(request settingsui.SaveMsg) tea.Cmd {
-	body := m.settingsOwner(request.Target)
-	if body == nil || request.Target == nil || body.Model() != request.Target || !request.Target.Saving() {
-		// Whatever froze this draft for a save, no write follows: release it.
-		if request.Target != nil && request.Target.Saving() {
-			request.Target.FinishSave(errSettingsSaveNotStarted)
-		}
-		m.shellLog("WARN", "CONFIG", "settings_save_not_started", "scope", string(request.Scope))
+	if request.Target == nil || !request.Target.Saving() {
+		return nil
+	}
+	if m.settingsOwner(request.Target) == nil {
+		request.Target.FinishSave(usertext.InputError("The page is no longer open."))
 		return nil
 	}
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
@@ -62,56 +58,71 @@ func (m *App) applyPreferencesSaveProgress(message shellport.PreferencesSaveProg
 	}
 }
 
-func (m *App) applyPreferencesSaved(message preferencesSavedMsg) {
+// applyPreferencesSaved applies the exact save and settles its page without
+// rebuilding it: focus, caret
+// and scroll stay where the user left them. There is no success message;
+// the values on screen are the saved values.
+func (m *App) applyPreferencesSaved(message preferencesSavedMsg) tea.Cmd {
 	elapsed := time.Since(message.started).Round(time.Millisecond)
 	if message.result.Err != nil {
 		m.shellLog("WARN", "CONFIG", "settings_save_failed", "scope", string(message.result.Scope), "elapsed", elapsed, "error", message.result.Err.Error())
 	} else {
 		m.shellLog("INFO", "CONFIG", "settings_saved", "scope", string(message.result.Scope), "elapsed", elapsed)
 	}
-	if message.owner != m.ws || message.generation != m.workspaces.switchGen.Load() {
-		return
+	if message.owner != m.ws || message.generation != m.workspaces.switchGen.Load() ||
+		m.settings.saves[message.saveID] != message.target || message.target == nil {
+		return nil
 	}
 	delete(m.settings.saves, message.saveID)
 	body := m.settingsOwner(message.target)
-	if body == nil || !body.FinishSave(message.target, message.result.Err) {
-		return
-	}
-	defer m.markSettingsChanged(body)
 	if message.result.Err != nil {
+		m.settings.scopeAfterWrite = ""
 		if m.Feedback != nil {
 			m.Feedback.NotifyFailure("Could not save the settings", message.result.Err)
 		}
-		return
+		var again bool
+		if body != nil {
+			again, _ = body.SettleSave(message.target, message.result.Err)
+			m.markSettingsChanged(body)
+		}
+		// A preview that could not be saved returns to the stored look.
+		m.applySettingsPalette(m.ws.LoadAppSettings())
+		if again {
+			return m.startSettingsSave(message.target)
+		}
+		return nil
 	}
 	m.ws.ApplyPreferencesSave(message.result)
 	// Connected saves await the applied settings topic. Read that authority,
 	// not the unsequenced receipt, which may precede a newer peer publication.
 	effective := m.ws.LoadAppSettings()
 	m.applyGitRepositoryMappings(effective.Git.Excluded)
-	m.applySettingsPalette(effective, body)
 	m.applyEditorSettings(effective.Editor)
 	m.applySuggestionSettings(effective.Prediction)
 	m.applyTextDirectionSettings(effective)
 	m.runDetachedAsyncCmd(m.applyTreeHiddenSetting())
 	m.refreshAllSessionSettingsProjections()
-	if m.Feedback != nil {
-		label := "Application settings saved"
-		if message.result.Scope == setting.ScopeWorkspace {
-			label = "Workspace settings saved"
-		}
-		if message.result.RefreshErr != nil {
-			label += ". This shell could not refresh its settings."
-		}
-		m.Feedback.NotifyInfo(label)
+	if message.result.RefreshErr != nil && m.Feedback != nil {
+		m.Feedback.NotifyInfo("Settings saved. This shell could not refresh its settings.")
 	}
-	// Save keeps Settings open on the saved values; Close is the way out.
-	application, effective, overrides := m.savedSettingsLayers(message.result)
-	body.CancelRemoteAccess()
-	body.SetModel(message.target.SavedModel(application, effective, overrides))
-	m.bindRemoteSettings(body)
+	var next tea.Cmd
+	if body != nil {
+		if again, ok := body.SettleSave(message.target, nil); ok {
+			application, _, overrides := m.savedSettingsLayers(message.result)
+			message.target.AcceptLayers(application, overrides)
+			m.markSettingsChanged(body)
+			if again {
+				next = m.startSettingsSave(message.target)
+			}
+		}
+	}
+	m.applySettingsPalette(effective)
 	m.refreshCleanSettings(body)
 	m.continueOnboardingErrand(message.target, body)
+	if scope := m.settings.scopeAfterWrite; scope != "" && len(m.settings.saves) == 0 {
+		m.changeSettingsScope(scope, true)
+	}
+	return next
 }
 
 // savedSettingsLayers uses the settings topic when it is available. If a

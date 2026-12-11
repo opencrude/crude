@@ -25,7 +25,7 @@ type Tree struct {
 
 type Colors struct {
 	Bg, Fg, Muted, Accent, Accent2     color.Color
-	StatusMemory                       color.Color
+	StatusGit                          color.Color
 	Success, Error, Warning, Border    color.Color
 	Selection, SubPaneBg, IncompleteBg color.Color
 	// Gutter is the editor gutter's explicit fill (line numbers, Git rail and
@@ -166,7 +166,7 @@ type Styles struct {
 
 func DefaultDark() *Theme {
 	c := Colors{
-		StatusMemory:       lipgloss.Color("#d2a8ff"),
+		StatusGit:          lipgloss.Color("#d2a8ff"),
 		Bg:                 lipgloss.Color("#0d1117"),
 		Fg:                 lipgloss.Color("#e6edf3"),
 		Muted:              lipgloss.Color("#8b949e"),

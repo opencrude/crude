@@ -11,6 +11,12 @@ import (
 func (b *Button) ControlActions() []control.Descriptor {
 	return controlActions(!b.disabled, b.actionID)
 }
+func (b *Button) controlButtonAction(verb string) string {
+	if verb == "activate" {
+		return b.actionID
+	}
+	return ""
+}
 func (b *Button) HandleControl(_ EventContext, op ControlOperation) (EventResult, error) {
 	if op.Verb != "activate" {
 		return unsupportedControl()
@@ -25,6 +31,12 @@ func (b *Button) activateControl() EventResult {
 }
 func (b *ToggleButton) ControlActions() []control.Descriptor {
 	return controlActions(!b.disabled, b.actionID)
+}
+func (b *ToggleButton) controlButtonAction(verb string) string {
+	if verb == "activate" || verb == "set_checked" {
+		return b.actionID
+	}
+	return ""
 }
 func (b *ToggleButton) HandleControl(_ EventContext, op ControlOperation) (EventResult, error) {
 	if b.disabled {

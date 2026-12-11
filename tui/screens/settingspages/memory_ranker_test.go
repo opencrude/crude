@@ -21,7 +21,7 @@ func TestMemoryRankingSettingsJourney(t *testing.T) {
 		s := NewSurface(theme.DefaultDark(), m)
 		before := m.AppSettings()
 		c := s.agents
-		s.ShowAgent("role/memory")
+		openAgent(s, "role/memory")
 		if c.tabs.ActiveID() != "model" || c.form.Field("ranker-model") == nil || c.form.Field("ranker-model").FieldState().Type != ui.FieldSelect {
 			t.Fatal("Memory Agent must open on Model with the standard decision model picker")
 		}
@@ -80,7 +80,7 @@ func TestMemoryRankingAccountCatalogAndManualEntry(t *testing.T) {
 	cfg.Memory.Ranker = setting.MemoryRanker{AccountID: "separate", Model: "chosen"}
 	m := New(theme.DefaultDark(), cfg, nil)
 	s := NewSurface(theme.DefaultDark(), m)
-	open := s.ShowAgent("role/memory")
+	open := openAgent(s, "role/memory")
 	c := s.agents
 	request := accountModelsRequest(t, open, "separate")
 	other := accountModelsRequest(t, open, "role-account")
@@ -115,14 +115,14 @@ func TestMemoryRankingAccountCatalogAndManualEntry(t *testing.T) {
 	if got.Ranker.Model != "Custom/Exact:1" || got.Ranker.AccountID != "role-account" || got.MemoryCategory.Model != "extractor" {
 		t.Fatalf("independent models not saved: %+v", got)
 	}
-	s.ShowAgent("role/memory")
+	openAgent(s, "role/memory")
 	for _, pg := range []string{"instructions", "tools"} {
 		c.setPage(pg)
 		if c.form.Field("ranker-model") != nil {
 			t.Fatal("ranking duplicated on", pg)
 		}
 	}
-	s.ShowAgent("role/researcher")
+	openAgent(s, "role/researcher")
 	if c.form.Field("ranker-model") != nil {
 		t.Fatal("ranking leaked to another agent")
 	}

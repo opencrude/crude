@@ -310,7 +310,7 @@ func (f renameConnectedFixture) assertFailurePaint(t *testing.T, text string) {
 	t.Helper()
 	remoteJourneyUntil(t, f.shells, func() bool { return f.hasNotice(text) })
 	one := f.shells[0]
-	one.app.toggleWorkspacePanel(termdock.PanelNotices)
+	one.app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Could not rename the symbol") {
 		t.Fatalf("failure is absent from the rendered Notices panel:\n%s", paint)
 	}

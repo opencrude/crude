@@ -103,8 +103,7 @@ func TestFetchModelsAfterSwitchFromOpenCodeGo(t *testing.T) {
 	}
 }
 
-// workspaceSettingsForTest mirrors popup.WorkspaceSettings without importing
-// the popup package (which would create an import cycle in tests).
+// workspaceSettingsForTest routes results to one page, as the shell does.
 type workspaceSettingsForTest struct {
 	model   *Model
 	surface *WorkspaceSettingsSurface
@@ -113,12 +112,8 @@ type workspaceSettingsForTest struct {
 func (ws *workspaceSettingsForTest) Component() ui.Component { return ws.surface }
 
 func (ws *workspaceSettingsForTest) HandleEvent(msg tea.Msg) tea.Cmd {
-	oldPane := ws.model.Pane()
 	_, cmd := ws.model.Update(msg)
 	ws.surface.SetModel(ws.model)
-	if oldPane == 1 && ws.model.Pane() == 0 {
-		ws.surface.FocusScope()
-	}
 	return cmd
 }
 
