@@ -234,7 +234,7 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	}
 }
 
-func TestQuestionDockJourneyTerminalKeysAndInitialPromptFocus(t *testing.T) {
+func TestQuestionDockJourneyTerminalKeysAndExplicitPromptFocus(t *testing.T) {
 	app, prompt := questionDockJourneyApp(t)
 	draft := app.composer.input.Value()
 	screen := app.ensureTermScreen("navigation-terminal", "Navigation PTY")
@@ -255,10 +255,17 @@ func TestQuestionDockJourneyTerminalKeysAndInitialPromptFocus(t *testing.T) {
 		_, _ = app.Update(msg)
 		questionDockPaint(app)
 	}
-	// A retained terminal focus flag must not outrank a newly focused prompt.
+	// The question must not take input from the terminal. The user can then
+	// explicitly focus the question and enter its answer.
+	send(tea.PasteMsg{Content: "terminal first"})
+	if prompt.question.Answer(0) != "" || len(sent) != 1 ||
+		sent[0].Kind != shellterm.CommandPaste || string(sent[0].Paste) != "terminal first" {
+		t.Fatal("the pending question took input away from the focused terminal")
+	}
+	questionDockClickInput(t, app, prompt)
 	send(tea.PasteMsg{Content: "answer before terminal"})
-	if prompt.question.Answer(0) != "answer before terminal" || len(sent) != 0 {
-		t.Fatal("initial question keyboard focus leaked into the existing terminal")
+	if prompt.question.Answer(0) != "answer before terminal" || len(sent) != 1 {
+		t.Fatal("explicit question focus did not own its answer")
 	}
 	r, ok := app.rootHost.ScreenRect(screen.ID())
 	if !ok || r.Empty() {
@@ -268,14 +275,14 @@ func TestQuestionDockJourneyTerminalKeysAndInitialPromptFocus(t *testing.T) {
 	send(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft})
 	send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	send(tea.PasteMsg{Content: "terminal paste"})
-	if !app.terminalDockOwnsKeys() || len(sent) != 2 || sent[0].Kind != shellterm.CommandKey || sent[0].Key.Code != 'c' || sent[1].Kind != shellterm.CommandPaste || string(sent[1].Paste) != "terminal paste" {
+	if !app.terminalDockOwnsKeys() || len(sent) != 3 || sent[1].Kind != shellterm.CommandKey || sent[1].Key.Code != 'c' || sent[2].Kind != shellterm.CommandPaste || string(sent[2].Paste) != "terminal paste" {
 		t.Fatalf("deliberate terminal input was captured by the question: %+v", sent)
 	}
 	send(tea.KeyPressMsg{Code: tea.KeyEsc, Mod: tea.ModCtrl | tea.ModShift})
 	send(tea.KeyPressMsg{Code: '$', BaseCode: ']', Mod: tea.ModCtrl})
-	if len(sent) != 4 ||
-		sent[2].Kind != shellterm.CommandKey || sent[2].Key.Code != terminalvt.KeyEscape || sent[2].Key.Mod != terminalvt.ModCtrl|terminalvt.ModShift ||
-		sent[3].Kind != shellterm.CommandKey || sent[3].Key.Code != '$' || sent[3].Key.Mod != terminalvt.ModCtrl {
+	if len(sent) != 5 ||
+		sent[3].Kind != shellterm.CommandKey || sent[3].Key.Code != terminalvt.KeyEscape || sent[3].Key.Mod != terminalvt.ModCtrl|terminalvt.ModShift ||
+		sent[4].Kind != shellterm.CommandKey || sent[4].Key.Code != '$' || sent[4].Key.Mod != terminalvt.ModCtrl {
 		t.Fatalf("the terminal did not get the original chords: %+v", sent)
 	}
 	questionDockAssertRetained(t, app, prompt, "answer before terminal", draft)

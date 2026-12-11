@@ -122,8 +122,11 @@ func TestFamilyTabCloseDeliversDenyToExactChildBackend(t *testing.T) {
 	emitTestPermission(app, "child-a", "a-block")
 	emitTestPermission(app, "child-b", "b-block")
 	first, second := app.agents.prompts[0], app.agents.prompts[1]
-	first.projection.deck.Activate(second.panelID())
 	app.paintShellFrame()
+	questionDockClickText(t, app, app.sessions.deckRect, "child-b")
+	if first.projection.deck.Active().ID != second.panelID() || !app.sessionDeckFocused() {
+		t.Fatal("clicking the second request did not focus it")
+	}
 	app.closeAgentPromptTab(first.panelID())
 	select {
 	case response := <-channels["child-a"]:
@@ -199,7 +202,138 @@ func letPromptAppear(app *App) {
 	now := time.Now()
 	app.LastInteractionTime = now.Add(-shellQuietPeriod)
 	app.tickAgentPrompts(now)
-	app.tickSessionDecision(now)
+	app.tickSessionDecision()
+}
+
+func TestVisiblePermissionKeepsIdleComposerFocus(t *testing.T) {
+	app, _, _, channels := newBackendPromptFamilyApp(t)
+	app.composer.input.SetInput("draft")
+	app.setFocusInput()
+	app.LastInteractionTime = time.Now().Add(-2 * shellQuietPeriod)
+	app.paintShellFrame()
+
+	emitTestPermission(app, "child-a", "idle-permission")
+	app.paintShellFrame()
+	if len(app.agents.prompts) != 1 || !app.agents.prompts[0].inline ||
+		!strings.Contains(shellText(app), "Allow child-a edit?") {
+		t.Fatal("the active family's permission was not shown immediately")
+	}
+	if app.sessionDeckFocused() || app.focusTarget() != FocusInput {
+		t.Fatal("a permission appearing after an input pause stole composer focus")
+	}
+	for _, r := range "yn" {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		runAppCommand(t, app, cmd)
+	}
+	if got := app.composer.input.Value(); got != "draftyn" {
+		t.Fatalf("keys did not remain in the draft: %q", got)
+	}
+	if len(channels["child-a"]) != 0 || len(app.agents.prompts) != 1 {
+		t.Fatal("typing answered the permission without an explicit focus change")
+	}
+}
+
+func TestVisibleQuestionKeepsIdleComposerFocus(t *testing.T) {
+	app, _, _, channels := newBackendPromptFamilyApp(t)
+	app.composer.input.SetInput("draft")
+	app.setFocusInput()
+	app.LastInteractionTime = time.Now().Add(-2 * shellQuietPeriod)
+	app.handleAgentEvent(AgentEventMsg{AgentID: "child-a", Type: "blocking", Data: map[string]any{
+		"block_id": "idle-question", "operation": "questions", "tool": "question",
+		"questions_json": `[{"question":"Continue this work?","options":["Yes","No"]}]`,
+	}})
+	app.paintShellFrame()
+	if len(app.agents.prompts) != 1 || !app.agents.prompts[0].inline ||
+		!strings.Contains(shellText(app), "Continue this work?") {
+		t.Fatal("the active family's question was not shown immediately")
+	}
+	if app.sessionDeckFocused() || app.focusTarget() != FocusInput {
+		t.Fatal("a question appearing after an input pause stole composer focus")
+	}
+	for _, r := range "yn" {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		runAppCommand(t, app, cmd)
+	}
+	if got := app.composer.input.Value(); got != "draftyn" || len(channels["child-a"]) != 0 {
+		t.Fatalf("typing answered the question or missed the draft: %q", got)
+	}
+}
+
+func TestPermissionAppearsWhileAnotherDeckHasFocus(t *testing.T) {
+	app, _, _, _ := newBackendPromptFamilyApp(t)
+	app.openSessionSettings()
+	app.paintShellFrame()
+	projection := app.activeSessionDeck()
+	if projection == nil || !projection.deckFocused || projection.deck.Active().ID != sessionSettingsPanelID {
+		t.Fatal("session settings did not take focus")
+	}
+	focused := projection.deckHost.Focused()
+	app.LastInteractionTime = time.Now()
+
+	emitTestPermission(app, "child-a", "settings-permission")
+	app.paintShellFrame()
+	if len(app.agents.prompts) != 1 || !app.agents.prompts[0].inline || projection.deck.Count() != 2 {
+		t.Fatal("permission did not appear in the deck immediately")
+	}
+	if !projection.deckFocused || projection.deck.Active().ID != sessionSettingsPanelID ||
+		projection.deckHost.Focused() != focused {
+		t.Fatal("the new permission displaced the focused settings panel")
+	}
+	var attention bool
+	for _, panel := range projection.deck.Panels() {
+		if panel.ID == app.agents.prompts[0].panelID() {
+			attention = panel.Attention
+		}
+	}
+	if !attention || !strings.Contains(shellText(app), "child-a") {
+		t.Fatal("the pending permission was not visible in the deck tabs")
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "child-a")
+	if projection.deck.Active().ID != app.agents.prompts[0].panelID() {
+		t.Fatal("the user could not open the pending permission")
+	}
+}
+
+func TestEnterOpensPermissionQueuedBehindSettings(t *testing.T) {
+	app, _, _, channels := newBackendPromptFamilyApp(t)
+	app.openSessionSettings()
+	app.paintShellFrame()
+	app.LastInteractionTime = time.Now()
+	emitTestPermission(app, "child-a", "queued-permission")
+	state := app.agents.prompts[0]
+	app.setFocusInput()
+	app.composer.input.SetInput("draft")
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	app.paintShellFrame()
+	if state.projection.deck.Active().ID != state.panelID() || !app.sessionDeckFocused() {
+		t.Fatal("Enter did not open the pending permission")
+	}
+	if app.composer.input.Value() != "draft" || len(channels["child-a"]) != 0 {
+		t.Fatal("opening the pending permission sent the draft or answered it")
+	}
+}
+
+func TestReturningToSessionDoesNotFocusItsPermission(t *testing.T) {
+	app, _, second, left, right := paneOwnershipSessions(t)
+	app.focusMainGroup(right)
+	app.paintShellFrame()
+	emitTestPermission(app, "first", "other-pane-permission")
+	app.paintShellFrame()
+	if len(app.agents.prompts) != 1 || !app.agents.prompts[0].inline || app.ActiveSession != second {
+		t.Fatal("the visible other session did not receive its permission")
+	}
+	app.focusMainGroup(left)
+	app.paintShellFrame()
+	if app.sessionDeckFocused() || app.focusTarget() != FocusInput {
+		t.Fatal("returning to the session automatically focused its permission")
+	}
+	app.composer.input.SetInput("draft")
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	runAppCommand(t, app, cmd)
+	if app.composer.input.Value() != "draftn" || len(app.agents.prompts) != 1 {
+		t.Fatal("typing after changing panes answered the permission or missed the draft")
+	}
 }
 
 func TestAgentPromptsDoNotTakeKeysWhileTheUserTypes(t *testing.T) {

@@ -114,11 +114,21 @@ func (d *PanelDeck) SetTokens(tokens *TokenSet) {
 }
 
 func (d *PanelDeck) Open(panel PanelEntry) {
+	d.open(panel, false)
+}
+
+// OpenBackground adds a panel without replacing the active panel. Its tab
+// requests attention; an empty deck opens the panel normally.
+func (d *PanelDeck) OpenBackground(panel PanelEntry) {
+	d.open(panel, true)
+}
+
+func (d *PanelDeck) open(panel PanelEntry, background bool) {
 	if panel.ID == "" || panel.Content == nil {
 		return
 	}
 	blocking := d.Active()
-	blocksActivation := blocking != nil && blocking.Policy == PanelBlocking && blocking.ID != panel.ID
+	blocksActivation := blocking != nil && (blocking.Policy == PanelBlocking || background) && blocking.ID != panel.ID
 	queuesPassive := blocking != nil && panel.Policy == PanelPassive && blocking.ID != panel.ID
 	if blocksActivation {
 		panel.Attention = true

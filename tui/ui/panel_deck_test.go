@@ -159,6 +159,23 @@ func TestPanelDeckPassivePanelDoesNotDisplaceInteractivePanel(t *testing.T) {
 	}
 }
 
+func TestPanelDeckBackgroundOpenKeepsActivePanel(t *testing.T) {
+	deck := NewPanelDeck("deck", NewTokenSet(theme.DefaultDark()))
+	settings := NewLabel("deck/settings", "Settings", theme.DefaultDark())
+	prompt := NewLabel("deck/prompt", "Permission", theme.DefaultDark())
+	deck.OpenBackground(PanelEntry{ID: "settings", Title: "Settings", Content: settings, Policy: PanelInteractive})
+	if deck.Active() == nil || deck.Active().ID != "settings" {
+		t.Fatal("an empty deck did not display its first panel")
+	}
+	deck.OpenBackground(PanelEntry{ID: "prompt", Title: "Permission", Content: prompt, Policy: PanelBlocking})
+	if deck.Active().ID != "settings" || deck.Count() != 2 || !deck.Panels()[1].Attention {
+		t.Fatal("the pending panel displaced the active one or lacked attention")
+	}
+	if !deck.Activate("prompt") || deck.Active().Attention {
+		t.Fatal("explicitly opening the pending panel did not clear its attention")
+	}
+}
+
 func TestPanelDeckReadableWidthClampsContent(t *testing.T) {
 	// DefaultDark PadLR=2: content keeps the theme padding on both sides,
 	// then readable-width clamps what remains.

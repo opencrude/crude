@@ -87,9 +87,11 @@ suites. Conventions runs these on Linux and
 Windows, including the native file, process-tree, and PTY cases. The Windows
 terminal checks verify lease handoff, output waits that do not block typing,
 and bounded screen reads that preserve the full text across pages. The Windows
-job also tests the shared pseudo-console adapter. Workspace integration tests
-verify that opening a file after a worktree review blocks the move and that
-patch and shelf operations preserve accepted unsaved text.
+job also tests the shared pseudo-console adapter. Its connected shell tests
+use `GOMAXPROCS=2` and `go test -p 1` to bound compilation on hosted Windows
+runners; the same cases and per-package test deadlines still apply. Workspace
+integration tests verify that opening a file after a worktree review blocks the
+move and that patch and shelf operations preserve accepted unsaved text.
 The Windows regression preflight checks that a watch error cannot consume the
 file watcher's close request. The [fsnotify patch](../../third_party/fsnotify/CRUDE.md)
 records the upstream fix and the condition for removing the local replacement.
