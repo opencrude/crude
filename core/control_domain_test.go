@@ -250,11 +250,16 @@ func TestControlTerminalRecoversAlternateScreenOutputByTime(t *testing.T) {
 		}
 		return event
 	}
+	// Older inbox ConPTY, such as the one in Windows Server 2022, keeps DECSET
+	// 1049 inside conhost and repaints the alternate buffer as plain screen
+	// text, so the mode never reaches the core there. Text and timed recovery
+	// are required on every platform; the mode wherever the PTY forwards it.
+	modeForwarded := runtime.GOOS != "windows"
 	rows := func(want string) terminalText {
 		t.Helper()
 		var row terminalText
 		call("terminal.rows", coreprotocol.TerminalRowsRequest{ID: info.ID, Start: -1, Count: 6}, &row)
-		if !row.AltScreen || !slices.Contains(row.Lines, want) {
+		if (modeForwarded && !row.AltScreen) || !slices.Contains(row.Lines, want) {
 			t.Fatalf("alternate screen does not show %q: mode=%v, lines=%q", want, row.AltScreen, row.Lines)
 		}
 		return row
