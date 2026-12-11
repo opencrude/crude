@@ -1074,7 +1074,7 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(result.Cmd, m.handleHostAction(result.Action))
 	}
-	if m.activeImageView() != nil && m.focusedPopup() == nil && m.focusTarget() == FocusInput {
+	if (m.activeImageView() != nil || m.activeSceneView() != nil) && m.focusedPopup() == nil && m.focusTarget() == FocusInput {
 		return m, nil
 	}
 

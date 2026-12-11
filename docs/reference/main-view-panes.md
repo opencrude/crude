@@ -17,6 +17,7 @@ the saved client view is separate from session persistence. Ordinary floating wi
 | `tui/viewmodel/main_pane_actions.go` | Input policy, group activation, split/move/merge/resize commands, open/move beside, drop targets and preview, owner-bound file picker |
 | `tui/viewmodel/editor_views.go`, `tui/editor/linked_view.go` | File views: one document per path, any number of tabs showing it, linked editors that share one buffer |
 | `tui/viewmodel/image_files.go`, `tui/viewmodel/image_residency.go`, `tui/screens/imageviewer/` | Read-only raster tabs, snapshot lifetimes, independent viewports and terminal placements |
+| `tui/viewmodel/model_files.go`, `tui/screens/sceneview/`, `tui/scene3d/` | Read-only 3D model tabs, their scenes, frame workers and terminal placements |
 | `tui/screens/markdownview/`, `tui/viewmodel/markdown_view.go` | Markdown and SVG previews in ordinary file tabs. The editor owns source and save; [rich content](./rich-content.md) owns rendering and links. |
 | `tui/placenav/`, `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places; App restores them in the appropriate pane |
 | `tui/viewstate/` | Private layout and pane record validation, with version-ordered writes |
@@ -150,6 +151,42 @@ image can be composed before its graphics layers are visible. Crude then sends
 one empty synchronized update pair after that frame. This makes the terminal
 prepare the unchanged screen again; it never simulates input and does not repeat
 for later images or placement changes.
+
+### 3D model files
+
+Opening an OBJ, STL, PLY or OFF file uses the normal file-tab and pane routes
+(tree, Go to File, Find in Files, links, Open to the side, Open in window,
+drag to a pane), but never creates a text document or sends the file to a
+language server. The catalog's `model3d` file preview selects these
+extensions; the tab title is `model:` and the file path, and the tab shows
+the file's icon and name. The tooltip shows the whole path.
+
+The model opens at a view that shows all of it, with axes. Drag turns the
+view around the model. Right-drag, middle-drag or Shift+drag moves it, and a
+right press on the view opens no context menu. The wheel zooms at the
+pointer. The keys are in the [interaction matrix](interaction-matrix.md#3d-model-view).
+The toolbar has Reset view, Zoom out, Zoom in and Change style (solid,
+solid with edges, wireframe). The shell header shows the model's name and
+its triangle, point or line count, the style and the parts that the file
+holds but Crude does not show. The shell footer shows the hints. Esc or
+Ctrl+W closes the tab; Tab switching, the palette and other shell commands
+work as in every tab.
+
+The read uses the same file authorities and the same single work slot as
+image files, off Update. A file is limited to 64 MiB, 16,777,216 vertices,
+8,388,608 triangles and 8,388,608 points. A file that is too large, that has
+no shapes or that is not a valid model opens no tab; a notice says why. The
+tab keeps the parsed scene, not a copy of the file: close and open the tab
+again to see external changes. An explicit file-tree rename retargets the
+tab; deleting the file through the tree closes it. Each view keeps its own
+camera; splitting a pane opens a separate view. Remembered panes reopen the
+model at its first view.
+
+Frames are drawn on the pane's worker, never on Update: Kitty or Sixel
+pixels with measured cell geometry, or the half-block cell preview without
+confirmed support. The pane follows the terminal's graphics as image tabs
+do. Closing the tab, the workspace or the shell stops the worker, and later
+frames are dropped. See [rich content](rich-content.md#pictures).
 
 ### Settings pages
 
@@ -332,7 +369,7 @@ List's scrolling, keeping the final scope reachable in large layouts.
 The **Tabs** section is shared by all tab types and the Agents list for an
 agent with an open tab. Actions use that tab's position and close only
 matching tabs in that pane. **File → Close saved files** closes unchanged files
-and read-only images, not unnamed files, agents, comparisons or panels. Each
+and read-only images and 3D models, not unnamed files, agents, comparisons or panels. Each
 close uses the tab's normal resource policy: agents minimize, workspace
 surfaces return to the dock, and comparisons release their snapshots. A dirty
 file's last view asks **Save**, **Discard** or **Cancel** before any later tab

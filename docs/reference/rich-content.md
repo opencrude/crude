@@ -22,6 +22,7 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Tool output in the chat | ANSI text | `shellchat.Screen` | OSC 8 links | No |
 | Markdown file preview | Markdown | `shellchat.Screen` in document mode | Relative to the file | Yes, beside the file too |
 | SVG file preview | SVG | `shellchat.Screen` in document mode | — | The whole drawing |
+| 3D model file (OBJ, STL, PLY, OFF) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
 | Parameter information | Signature, then Markdown or plain documentation | `viewmodel.richReader` | Yes | Yes |
 | Problem readers (hover and **Show diagnostics**) | Plain text | `viewmodel.richReader` | Yes | — |
@@ -97,6 +98,15 @@ budget, and it shows a trace, not a document.
   publishes its placements (`ui.ImagePlacer`); the shell collects them from
   its component tree, every window and the session deck with the frame that
   paints them.
+- **3D models.** A model file tab and other 3D content use `tui/scene3d`
+  to read the file and draw the view, and `tui/screens/sceneview` to show
+  it. The pane's own worker draws each frame off Update, at half pixel
+  density while the view moves and again at full detail when the input
+  stops. A frame is a `ui.Picture`: native Kitty or Sixel pixels when the
+  terminal draws images, half-block cells otherwise. Each frame carries the
+  screen's ID and a generation; the shell drops a frame of a closed tab, of
+  another screen or of an older view. Moving Sixel frames larger than
+  640,000 pixels use the cell preview until the input stops.
 - **Chat.** A message that names images renders block by block. While a
   picture is prepared the message keeps the link; when it is ready only the
   messages that waited render again. Live and hydrated messages render the
@@ -134,6 +144,9 @@ documentation all use it, so they select, copy and scroll the same way.
 | Editor popover reader | `tui/viewmodel/rich_reader.go` |
 | Completion documentation | `tui/screens/completion/documentation.go` |
 | Markdown and SVG previews | `tui/screens/markdownview/` |
+| 3D scene files, camera and renderer | `tui/scene3d/` |
+| 3D scene pane and frame worker | `tui/screens/sceneview/` |
+| 3D model file tabs | `tui/viewmodel/model_files.go` |
 
 ## Tests
 
@@ -149,3 +162,6 @@ documentation all use it, so they select, copy and scroll the same way.
 - Pipeline and cache tests in `tui/imagepreview`.
 - Product journeys in `tui/viewmodel/rich_content_test.go` and
   `TestSymbolDocumentationShowsEmbeddedImages`.
+- Loader, camera and renderer tests in `tui/scene3d`; pane, input and frame
+  tests in `tui/screens/sceneview`; model tab journeys in
+  `tui/viewmodel/model_files_test.go`.

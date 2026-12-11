@@ -103,9 +103,27 @@ on return or restart. Header telemetry follows the focused group.
 | Split/move/merge/open/new/resize/focus/close | Shortcuts above; tab context menu for split/move/merge | Registry-backed operations retain modal and terminal input ownership |
 | Too-small terminal | Automatic compact layout | Preserves the recursive tree and selection; shows focused group only, restores all groups on enlargement |
 | Close agent tab | Tab × / close action | Minimizes, never terminates; explicit Terminate is separate |
-| Close tabs in a pane | Right-click a tab or its agent in the Agents list, then use **Tabs** | Other/left/right/all includes agents and other closable tab types. **File → Close saved files** closes only unchanged named files and images. Relative actions use the clicked tab's position. Cancel stops the remaining closes |
+| Close tabs in a pane | Right-click a tab or its agent in the Agents list, then use **Tabs** | Other/left/right/all includes agents and other closable tab types. **File → Close saved files** closes only unchanged named files, images and 3D models. Relative actions use the clicked tab's position. Cancel stops the remaining closes |
 | Markdown or SVG file | File tree, Open File or a file link; icon toolbar, Alt+V or the palette's Markdown commands switch Preview / Side by side / Source | Preview keys scroll the rendered document (arrows, Page Up/Down, Space, Home/End), Ctrl+F finds in it, Ctrl+S saves and edit keys do nothing. Side by side keeps the keys in the editor; the preview follows the pointer and the wheel, and each side follows the other. |
 | Image file viewer | File tree or Open File in Pane; wheel or `+`/`-` zoom, `0` fits, arrows / drag pan, Shift+wheel pans sideways, Esc or Ctrl+W closes | Mouse zoom keeps the source point under the pointer where bounds permit. Read-only PNG, JPEG, GIF first frame, WebP and BMP tabs; SVG remains source. Independent pane views use Kitty or Sixel pixels when supported and a cell preview otherwise. Close and reopen to read external file changes. |
+
+| 3D model view | File tree, Go to File or Open File in Pane opens an OBJ, STL, PLY or OFF file; see [3D model view](#3d-model-view) | Read-only. Each pane view has its own camera. Kitty or Sixel pixels when supported, a cell preview otherwise. Close and reopen to read external file changes. |
+
+### 3D model view
+
+The view takes the keys while its tab is focused. Shell chords (tab
+switching, palette, Ctrl+W, quit) work as in every tab.
+
+| Action | Binding / control | Notes |
+|--------|-------------------|-------|
+| Turn the view | Drag; arrows or H, J, K, L | One arrow step turns 15 degrees. A drag across the shorter side of the view turns half a circle |
+| Move the view | Right-drag, middle-drag or Shift+drag; Shift+arrows | A right press on the view opens no context menu; on the toolbar it keeps its menu. Host capture keeps any drag active outside the pane until release |
+| Zoom | Wheel at the pointer; `+`/`=` and `-`/`_`; toolbar Zoom in / Zoom out | The point under the pointer stays in place |
+| Reset the view | `0` or R; toolbar Reset view | Returns to the first view of the model |
+| Change the style | W; toolbar Change style | Solid, solid with edges, wireframe |
+| Show or hide the axes | A | |
+| Toolbar | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
+| Close | Esc or Ctrl+W | Closes the tab, as Esc closes an image tab |
 
 Main chats retain independent projections, including per-main-agent inline
 subpane embedding. A session family has one composer/deck owner even with root

@@ -1,3 +1,7 @@
 {
+  ".off": "model3d",
+  ".obj": "model3d",
+  ".ply": "model3d",
+  ".stl": "model3d",
   ".svg": "svg"
 }

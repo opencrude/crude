@@ -15,6 +15,9 @@ const (
 	PreviewMarkdown Preview = "markdown"
 	// PreviewSVG draws a vector image without executing it.
 	PreviewSVG Preview = "svg"
+	// PreviewModel3D opens a 3D model in a read-only view that the user can
+	// turn, move and zoom. The file never opens as text.
+	PreviewModel3D Preview = "model3d"
 )
 
 //go:embed file_previews.json

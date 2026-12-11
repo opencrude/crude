@@ -418,6 +418,9 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 	if img := m.activeImageView(); img != nil {
 		return img.Status(), "", m.Win.ActiveTab().Title
 	}
+	if scene := m.activeSceneView(); scene != nil {
+		return scene.Status(), "", m.Win.ActiveTab().Title
+	}
 	if path := m.EditorState.ActiveView; path != "" && m.EditorState.Editor != nil {
 		ed := m.EditorState.Editor
 		state := fmt.Sprintf("%d:%d", ed.CursorLine()+1, ed.CursorCol()+1)
@@ -703,6 +706,9 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	}
 	if m.activeImageView() != nil && m.focusTarget() == FocusInput {
 		return imageViewerHelpSegments()
+	}
+	if m.activeSceneView() != nil && m.focusTarget() == FocusInput {
+		return modelViewerHelpSegments()
 	}
 	if m.isGitReviewActive() && m.focusTarget() == FocusInput {
 		return []ui.HintSegment{ui.ChordSeg("]/[", "file"), ui.ChordSeg("n/p", "hunk"), ui.ChordSeg("V", "split"), ui.ChordSeg("Esc", "back")}

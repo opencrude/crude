@@ -192,6 +192,8 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/screens/perfdash/` | Performance presentation: sections (including Resources), charts, owner tables and Save report, consuming canonical `internal/perfdata/` findings and its Markdown report writer. |
 | `tui/screens/markdownview/` | Markdown and SVG file tabs: Preview / Side by side / Source, worker rendering, Markdown source-line scroll sync. |
 | `tui/imagepreview/`, `tui/viewmodel/pictures.go` | Bounded image preparation, source policy and lifecycle for [rich content](../reference/rich-content.md). |
+| `tui/scene3d/` | 3D scenes (meshes, line sets, point sets), bounded OBJ, STL, PLY, OFF and Plotly loaders, the orbit camera and the software renderer that draws a frame as pixels or cells. No UI state. |
+| `tui/screens/sceneview/`, `tui/viewmodel/model_files.go` | The interactive 3D pane (pointer and key camera control, viewer toolbar, one frame worker per pane that posts owner- and generation-tagged frames) and the read-only `model:` file tabs that mount it ([3D model files](../reference/main-view-panes.md#3d-model-files)). |
 | `tui/perf/`, `tui/uitest/` | Perf logging and the UI test harness. |
 | `internal/console/` | Console setup before the program starts (the UTF-8 code page on Windows). |
 

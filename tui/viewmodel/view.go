@@ -374,6 +374,12 @@ func (m *App) syncRootFocus() {
 				if current := m.mainHost().Focused(); strings.HasPrefix(string(current), string(image.ID())+"/") {
 					id = current
 				}
+			} else if scene := m.activeSceneView(); scene != nil {
+				// Keys turn the view; a focused toolbar button keeps focus.
+				id = scene.ID()
+				if current := m.mainHost().Focused(); strings.HasPrefix(string(current), string(scene.ID())+"/") {
+					id = current
+				}
 			} else if view := m.activeGitReview(); view != nil {
 				// The content may be mounted in a pane window: read the
 				// focus of the host that mounts it, not the shell's.
@@ -764,6 +770,9 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	}
 	if m.activeImageView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", imageViewerHelpSegments()
+	}
+	if m.activeSceneView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
+		return "", modelViewerHelpSegments()
 	}
 	switch m.focusTarget() {
 	case FocusTree:

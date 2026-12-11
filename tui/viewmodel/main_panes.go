@@ -10,6 +10,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/imageviewer"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/sceneview"
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shelleditor"
 	"crude/tui/screens/shellinput"
@@ -70,6 +71,7 @@ type mainPaneView struct {
 	image                        *imageviewer.Screen
 	imageState                   paneImageViewState
 	markdown                     *markdownview.Screen // a Markdown file's editor tab
+	scene                        *sceneview.Screen    // a 3D model tab
 	deck                         *deckMount
 	reflowContentW, reflowInnerW int
 	chatSource, chatGeneration   uint64
@@ -326,6 +328,9 @@ func (p *mainPaneLayout) configure() {
 			if v.markdown != nil {
 				v.markdown.Close()
 			}
+			if v.scene != nil {
+				v.scene.Close()
+			}
 			delete(p.views, id)
 		}
 	}
@@ -397,6 +402,11 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		if g.view != nil && g.view.image != nil {
 			g.view.image.SetTokens(m.rootHost.Tokens())
 			g.add(g.view.image, body)
+		}
+	case isModelTab(tab):
+		if g.view != nil && g.view.scene != nil {
+			g.view.scene.SetTokens(m.rootHost.Tokens())
+			g.add(g.view.scene, body)
 		}
 	case m.isEditorTabTitle(tab.Title):
 		ed := m.editorForTab(tab.ID)
@@ -568,6 +578,9 @@ func (p *mainPaneLayout) SetTokens(t *ui.TokenSet) {
 		}
 		if v.image != nil {
 			v.image.SetTokens(t)
+		}
+		if v.scene != nil {
+			v.scene.SetTokens(t)
 		}
 		if v.markdown != nil {
 			v.markdown.SetTheme(p.app.Theme)

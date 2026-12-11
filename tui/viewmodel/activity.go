@@ -17,6 +17,7 @@ import (
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/question"
+	"crude/tui/screens/sceneview"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shelltree"
 	"crude/tui/screens/termdock"
@@ -466,6 +467,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	case imageviewer.CloseAction:
 		if m.activeImageView() != nil {
+			return m.handleAgentTabClose(m.Win.ActiveIndex())
+		}
+		return nil
+	case sceneview.CloseAction:
+		if m.activeSceneView() != nil {
 			return m.handleAgentTabClose(m.Win.ActiveIndex())
 		}
 		return nil

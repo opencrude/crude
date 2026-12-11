@@ -109,9 +109,11 @@ for canonical text and local drafts.
 
 File previews are presentation metadata. `insight/catalog/file_previews.json`
 selects a preview for a specific file format that shares its syntax with
-other file types. `PreviewForPath` applies that mapping first, then the
-language's `markdown_preview` flag. Neither choice changes the selected
-source grammar or server. See [rich content](./rich-content.md).
+other file types (`svg`), or a read-only viewer for a format that has no
+source language (`model3d` for OBJ, STL, PLY and OFF models). `PreviewForPath`
+applies that mapping first, then the language's `markdown_preview` flag.
+Neither choice changes the selected source grammar or server. See
+[rich content](./rich-content.md).
 
 go-enry runs only in the importer. Linking its classifier into Crude costs
 about 9.6 MB of binary size and 20 ms and 16 MB of allocation at every process

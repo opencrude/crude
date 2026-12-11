@@ -46,6 +46,7 @@ import (
 	"crude/tui/screens/operationissue"
 	"crude/tui/screens/problems"
 	"crude/tui/screens/question"
+	"crude/tui/screens/sceneview"
 	"crude/tui/screens/sessionsettings"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellchat"
@@ -518,6 +519,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPaneImageLoaded(msg)
 	case markdownview.RenderedMsg:
 		m.applyMarkdownRendered(msg)
+	case sceneview.FrameMsg:
+		m.applySceneFrame(msg)
 	case picturesReadyMsg:
 		m.applyPicturesReady(msg)
 	case perfReportSavedMsg:
@@ -2247,6 +2250,10 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 	}
 	if isImageTab(&tab) {
 		m.closeImageTab(tab.ID)
+		return nil
+	}
+	if isModelTab(&tab) {
+		m.closeModelTab(tab.ID)
 		return nil
 	}
 

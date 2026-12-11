@@ -202,7 +202,8 @@ func (s *Screen) Close() {
 // Status describes the scene for the shell header.
 func (s *Screen) Status() string { return s.status }
 
-// SetTokens applies theme tokens. A new background draws a new frame.
+// SetTokens applies theme tokens. A new background draws a new frame; the
+// same tokens again, as a shell sets them on every layout, draw nothing.
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	if tokens == nil {
 		return
@@ -211,7 +212,9 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	for _, b := range s.buttons {
 		b.SetTokens(tokens)
 	}
-	s.request(false)
+	if s.key() != s.requested {
+		s.request(false)
+	}
 }
 
 // Children returns the toolbar buttons.
@@ -505,7 +508,10 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return ui.EventResult{}
 		}
 		s.dragX, s.dragY = ctx.LocalX, ctx.LocalY
-		return ui.EventResult{Handled: true}
+		// The host captures a left press itself. Ask it to capture the
+		// other buttons too, so a drag that ends outside the pane still
+		// ends.
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}}
 	case ui.EventMouseMotion:
 		if s.drag == dragNone {
 			return ui.EventResult{}

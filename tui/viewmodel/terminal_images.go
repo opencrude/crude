@@ -162,6 +162,9 @@ func (m *App) refreshPaneImageGraphics() {
 		if view.image != nil && m.configureImageGraphics(view.image) {
 			changed = true
 		}
+		if view.scene != nil && m.configureSceneGraphics(view.scene) {
+			changed = true
+		}
 	}
 	if changed {
 		if m.rootHost != nil {

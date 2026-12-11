@@ -483,3 +483,40 @@ func TestBurstsOfStepsDrawMotionFrames(t *testing.T) {
 		t.Fatal("the burst did not settle to full detail")
 	}
 }
+
+// A right or middle drag that ends outside the pane must end: the host keeps
+// the pointer for the scene until the release.
+func TestEveryDragButtonCapturesThePointer(t *testing.T) {
+	s, host, f := mount(t, 40, 21)
+	s.SetScene(cube())
+	settle(t, s, f)
+	for _, button := range []tea.MouseButton{tea.MouseLeft, tea.MouseRight, tea.MouseMiddle} {
+		host.Handle(tea.MouseClickMsg{X: 10, Y: 10, Button: button})
+		if id, _, ok := host.CapturedPointer(); !ok || id != s.ID() {
+			t.Fatalf("%v press did not capture the pointer: %q %v", button, id, ok)
+		}
+		host.Handle(tea.MouseReleaseMsg{X: 90, Y: 50, Button: button})
+		if host.HasPointerCapture() || s.drag != dragNone {
+			t.Fatalf("%v release outside the pane did not end the drag", button)
+		}
+		cam := s.Camera()
+		host.Handle(tea.MouseMotionMsg{X: 20, Y: 15})
+		if s.Camera() != cam {
+			t.Fatalf("pointer motion after the %v release still moved the view", button)
+		}
+	}
+}
+
+// A shell sets the same tokens on every layout. That must not draw a frame.
+func TestSameTokensDrawNoFrame(t *testing.T) {
+	s, _, f := mount(t, 40, 21)
+	s.SetScene(cube())
+	settle(t, s, f)
+	gen := s.generation
+	for range 3 {
+		s.SetTokens(s.tokens)
+	}
+	if s.generation != gen {
+		t.Fatalf("setting the same tokens requested %d frames", s.generation-gen)
+	}
+}

@@ -120,11 +120,16 @@ func (m *App) followFileType(path string, ed *editor.Editor) {
 	}
 }
 
-func (p *panesFeature) closeMarkdownViews() {
+// closeRenderingViews stops the render workers of Markdown previews and 3D
+// model tabs when the workspace or the shell closes.
+func (p *panesFeature) closeRenderingViews() {
 	if p.layout != nil {
 		for _, view := range p.layout.views {
 			if view.markdown != nil {
 				view.markdown.Close()
+			}
+			if view.scene != nil {
+				view.scene.Close()
 			}
 		}
 	}

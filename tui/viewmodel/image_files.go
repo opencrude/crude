@@ -76,7 +76,7 @@ func readPaneImage(ctx context.Context, files shellport.ClientFiles, path string
 			before, err = os.Lstat(path)
 		}
 		if err == nil && (!before.Mode().IsRegular() || before.Size() > coreprotocol.MaxFileRead) {
-			err = fmt.Errorf("the file is not a regular image or is larger than 64 MiB")
+			err = fmt.Errorf("the file is not a regular file or is larger than 64 MiB")
 		}
 		if err == nil {
 			var f *os.File
@@ -181,13 +181,14 @@ func (m *App) configureImageGraphics(screen *imageviewer.Screen) bool {
 }
 
 // Retarget only paths moved by an explicit successful tree operation. Open
-// snapshots keep their bytes; reopening the new path reads the new file.
-func (m *App) retargetImageTabs(oldPath, newPath string, directory bool) {
+// image snapshots and model scenes keep their content; reopening the new
+// path reads the new file.
+func (m *App) retargetViewerTabs(oldPath, newPath string, directory bool) {
 	if m.Win == nil {
 		return
 	}
 	for _, tab := range m.Win.Tabs() {
-		if !isImageTab(&tab) {
+		if !isViewerTab(&tab) {
 			continue
 		}
 		target := ""
@@ -201,24 +202,26 @@ func (m *App) retargetImageTabs(oldPath, newPath string, directory bool) {
 		}
 		if target != "" {
 			index := m.Win.IndexOf(tab.ID)
-			m.Win.SetTabTitleByIndex(index, imageTabTitle(target))
+			m.Win.SetTabTitleByIndex(index, viewerTabTitle(&tab, target))
 			m.Win.SetTabDisplayTitleByIndex(index, filepath.Base(target))
 			m.Win.TabByID(tab.ID).Resource.ID = target
 		}
 	}
 }
 
-func (m *App) closeImageTabsUnder(path string) {
+// closeViewerTabsUnder closes the image and model tabs of a file or folder
+// that the tree deleted.
+func (m *App) closeViewerTabsUnder(path string) {
 	if m.Win == nil {
 		return
 	}
 	for _, tab := range m.Win.Tabs() {
-		if !isImageTab(&tab) {
+		if !isViewerTab(&tab) {
 			continue
 		}
 		rel, err := filepath.Rel(path, tab.Resource.ID)
 		if tab.Resource.ID == path || err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			m.closeImageTab(tab.ID)
+			m.closeViewerTab(tab.ID)
 		}
 	}
 }

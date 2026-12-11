@@ -654,6 +654,11 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		if m.windowManager.IsDragging() {
 			return m, nil
 		}
+	}
+	if cmd, handled := m.sceneRightPress(msg); handled {
+		return m, cmd
+	}
+	if m.windowManager != nil {
 		if hitWin := m.windowManager.WindowAt(mouse.X, mouse.Y); hitWin != nil {
 			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(hitWin.ID)); ok {
 				m.openTerminalContextMenu(id, mouse)

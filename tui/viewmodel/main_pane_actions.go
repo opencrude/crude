@@ -273,7 +273,7 @@ func (m *App) closePaneTabs(owner paneMenuOwner, scope paneCloseScope) {
 			include = !before && !clicked
 		case paneCloseSaved:
 			ed := m.editorForTab(tab.ID)
-			include = isImageTab(&tab) || ed != nil && ed.FilePath() != "" && !ed.Modified()
+			include = isViewerTab(&tab) || ed != nil && ed.FilePath() != "" && !ed.Modified()
 		case paneCloseAll:
 			include = true
 		}
@@ -367,7 +367,7 @@ func (m *App) splitMainGroup(dir ui.Direction, before bool, tab window.TabID) wi
 // editors; any other tab leaves the new pane empty.
 func (m *App) splitEditor(dir ui.Direction, before bool) {
 	imagePath := ""
-	if active := m.Win.ActiveTab(); isImageTab(active) {
+	if active := m.Win.ActiveTab(); isViewerTab(active) {
 		imagePath = active.Resource.ID
 	}
 	view := m.editorView(m.EditorState.ActiveTab)
@@ -391,7 +391,7 @@ func (m *App) openBeside(tab window.TabID, dir ui.Direction, before bool) {
 	view := m.editorView(tab)
 	selected := m.Win.TabByID(tab)
 	imagePath := ""
-	if isImageTab(selected) {
+	if isViewerTab(selected) {
 		imagePath = selected.Resource.ID
 	}
 	if view == nil && imagePath == "" {
@@ -1105,7 +1105,7 @@ func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
 	row := func(label, id string) ui.ContextMenuItem {
 		return ui.ContextMenuItem{Label: label, Detail: m.menuShortcut(ui.ActionID(id)), Action: run(id)}
 	}
-	file := m.editorView(tab) != nil || isImageTab(m.Win.TabByID(tab))
+	file := m.editorView(tab) != nil || isViewerTab(m.Win.TabByID(tab))
 	sides := []struct{ edge, phrase string }{{"right", "to the right"}, {"down", "below"}, {"left", "to the left"}, {"up", "above"}}
 	split := []ui.ContextMenuItem{}
 	for _, side := range sides {

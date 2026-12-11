@@ -16,6 +16,7 @@ import (
 	"crude/text/indentation"
 	"crude/tui/editor"
 	"crude/tui/imagepreview"
+	"crude/tui/scene3d"
 	"crude/tui/screens/markdownview"
 	"crude/tui/window"
 	"crude/types/insight"
@@ -36,6 +37,9 @@ type paneFilePrepared struct {
 	imageFile   bool
 	image       *paneImageSnapshot
 	imageTab    window.TabID
+	modelFile   bool
+	model       *scene3d.Scene
+	modelTab    window.TabID
 	recovery    clientstate.EditorRecoveryRecord
 	recoveryErr error
 	snapshot    *document.Snapshot
@@ -110,7 +114,9 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	// happens to have an image extension. The document writer still checks
 	// whether a file appeared before Save.
 	isImage := func(path string) bool { return path != newFile && imagepreview.RasterPath(path) }
+	isModel := func(path string) bool { return path != newFile && modelFilePath(path) }
 	existingImages := make(map[string]window.TabID)
+	existingModels := make(map[string]window.TabID)
 	var imageStore *paneImageStore
 	var imageLane chan struct{}
 	if slices.ContainsFunc(paths, isImage) {
@@ -118,6 +124,14 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 		for _, tab := range m.Win.GroupTabs(group) {
 			if isImageTab(&tab) {
 				existingImages[tab.Resource.ID] = tab.ID
+			}
+		}
+	}
+	if slices.ContainsFunc(paths, isModel) {
+		imageLane = m.images.residency.workLane()
+		for _, tab := range m.Win.GroupTabs(group) {
+			if isModelTab(&tab) {
+				existingModels[tab.Resource.ID] = tab.ID
 			}
 		}
 	}
@@ -133,8 +147,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 		defer cancel()
 		prepared := editor.NewBufferManager()
 		for _, path := range paths {
-			if isImage(path) {
-				file := paneFilePrepared{path: path, requested: path, imageFile: true}
+			if image, model := isImage(path), isModel(path); image || model {
+				// A viewer file is read once through the client file
+				// authority; it never becomes a text document.
+				file := paneFilePrepared{path: path, requested: path, imageFile: image, modelFile: model}
 				if remoteFiles {
 					file.path = files.CanonicalClientPath(path)
 				} else {
@@ -144,13 +160,20 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 						file.path = filepath.Clean(abs)
 					}
 				}
-				file.imageTab = existingImages[file.path]
-				if file.err == nil && file.imageTab == 0 {
-					if remoteFiles {
-						external := !clientPathWithinRoot(files.CanonicalClientPath(root), file.path)
-						file.image, file.err = preparePaneImage(ctx, files, file.path, external, imageStore, imageLane)
-					} else {
-						file.image, file.err = preparePaneImage(ctx, nil, file.path, false, imageStore, imageLane)
+				readFiles, external := shellport.ClientFiles(nil), false
+				if remoteFiles {
+					readFiles, external = files, !clientPathWithinRoot(files.CanonicalClientPath(root), file.path)
+				}
+				switch {
+				case image:
+					file.imageTab = existingImages[file.path]
+					if file.err == nil && file.imageTab == 0 {
+						file.image, file.err = preparePaneImage(ctx, readFiles, file.path, external, imageStore, imageLane)
+					}
+				case model:
+					file.modelTab = existingModels[file.path]
+					if file.err == nil && file.modelTab == 0 {
+						file.model, file.err = preparePaneModel(ctx, readFiles, file.path, external, imageLane)
 					}
 				}
 				msg.files = append(msg.files, file)
@@ -306,6 +329,24 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			}
 			continue
 		}
+		if file.modelFile {
+			if file.modelTab != 0 {
+				current := m.Win.GroupTabByTitle(msg.group, modelTabTitle(file.path))
+				if current == nil || current.ID != file.modelTab {
+					continue
+				}
+			}
+			if file.err != nil {
+				if !msg.restoring || msg.entryFile == file.requested {
+					m.Feedback.NotifyErrorDetail(modelOpenFailure(file.err), file.err.Error())
+				}
+				continue
+			}
+			if m.showPaneModel(file.path, msg.group, foreground, file.model) {
+				opened = true
+			}
+			continue
+		}
 		if file.snapshot != nil {
 			if file.err != nil {
 				if !msg.restoring || msg.entryFile == file.requested {
@@ -401,6 +442,9 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if tab == nil {
 			tab = m.Win.GroupTabByTitle(msg.group, imageTabTitle(activePath))
 		}
+		if tab == nil {
+			tab = m.Win.GroupTabByTitle(msg.group, modelTabTitle(activePath))
+		}
 		if tab != nil {
 			if msg.entryFile == msg.activePath {
 				m.showFileEntryNotice(msg.entryFile)
@@ -464,7 +508,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		}
 		ed.ScrollToCursor()
 	}
-	if tab := m.Win.ActiveTab(); msg.window && tab != nil && (m.isEditorTabTitle(tab.Title) || isImageTab(tab)) {
+	if tab := m.Win.ActiveTab(); msg.window && tab != nil && (m.isEditorTabTitle(tab.Title) || isViewerTab(tab)) {
 		m.openTabInWindow(tab.ID)
 	}
 	if match := msg.landing; match != nil && m.EditorState.ActiveView == match.Path {

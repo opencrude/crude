@@ -13,7 +13,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
-	"crude/tui/imagepreview"
 	"crude/tui/input"
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
@@ -576,7 +575,7 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 					ui.ContextMenuItem{Label: "Open in window", Action: guard(func() { m.runDetachedAsyncCmd(m.openFileInWindow(path)) })},
 				),
 			)
-			if !imagepreview.RasterPath(path) {
+			if !viewerFilePath(path) {
 				actions = append(actions, m.treeFileLanguageItem(path, current))
 			}
 		}
@@ -727,7 +726,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	} else if tab.Resource.Kind == window.ResourceDocument {
 		closeShortcut = m.menuShortcut("file.close", "editor.close")
 	}
-	document := (m.isEditorTabTitle(tab.Title) || isImageTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID)
+	document := (m.isEditorTabTitle(tab.Title) || isViewerTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID)
 	st.Sections = append(st.Sections, m.paneTabCloseSection(owner, ui.ContextMenuItem{
 		Label: closeLabel, Detail: closeShortcut, Disabled: !tab.Closable,
 		Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(tab.ID))) }),
