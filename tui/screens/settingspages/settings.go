@@ -2225,6 +2225,7 @@ func (m *Model) setModelsErrorForAccount(providerID, accountID, message string) 
 	}
 }
 
+// SelectedCategory returns the index of the current settings category.
 func (m *Model) SelectedCategory() int { return m.selected }
 
 // Categories exposes the settings pages for tests that assert painted rail

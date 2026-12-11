@@ -779,6 +779,7 @@ func expandedLabelWidth(width int) int {
 	return min(16, max(10, width/4))
 }
 
+// Handle routes screen-level navigation and dismissal.
 func (s *Surface) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if !evt.IsKey() {
 		return ui.EventResult{}
