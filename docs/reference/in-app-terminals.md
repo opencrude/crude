@@ -241,8 +241,12 @@ the terminal.
 
 Input and resize require the exact `TerminalLease`: terminal ID, client ID,
 attachment epoch and lease generation. A second controller cannot silently steal
-it; release/detach invalidates only the exact owner. Viewers may read rows and
-select/scroll locally without input authority.
+it; release/detach invalidates only the exact owner. One control clock per
+service advances on every grant, takeover, release and detach of a holder; a
+grant's generation is that clock value, and each projection carries the
+latest value as its control revision. A shell whose lease generation is below
+the revision knows its control ended, even when no new controller follows.
+Viewers may read rows and select/scroll locally without input authority.
 
 `terminal.control` has three claim strengths (`workspace.TerminalClaim`).
 `ClaimFree` (a shell mounts a terminal) succeeds only without a controller, so
@@ -711,7 +715,12 @@ and `Ctrl+Alt+P` (command palette).
 
 Windows uses native ConPTY (`CreatePseudoConsole` + `STARTUPINFOEX`) and assigns
 the suspended shell to the same kill-on-close Job Object authority used by
-background commands before resuming it. Resize, async input, exact process-tree
+background commands before resuming it. Older inbox ConPTY, such as the one in
+Windows Server 2022, keeps the alternate screen (DECSET 1049) inside conhost
+and repaints it as ordinary screen text. There the screen text, `terminal.rows`
+and time-range output still work, but rows do not report alternate-screen mode
+and the wheel does not switch to arrow keys. Newer Windows 11 ConPTY forwards
+the mode. Resize, async input, exact process-tree
 termination and manager CloseAll have native Windows tests. The UTF-16 child
 environment block is explicitly double-null terminated. Noninteractive agent
 commands are separate from the PTY path and use `CREATE_NO_WINDOW`/`HideWindow`,
