@@ -4,8 +4,30 @@ runs:
   using: composite
   steps:
     - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      id: setup-go
       with:
         go-version-file: go.mod
+    # setup-go restores only the cache of this exact go.sum and saves one only
+    # after a successful job. After a dependency change, start from the newest
+    # earlier cache of this OS instead of compiling every package and cgo
+    # grammar again. The paths and their order must match setup-go's, or the
+    # cache service does not offer its entries.
+    - name: Go cache paths
+      id: go-paths
+      if: steps.setup-go.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+    - name: Restore the newest earlier Go cache
+      if: steps.setup-go.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ${{ steps.go-paths.outputs.modules }}
+          ${{ steps.go-paths.outputs.build }}
+        key: setup-go-${{ runner.os }}-earlier-${{ github.sha }}
+        restore-keys: setup-go-${{ runner.os }}-
     - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: '3.12'
