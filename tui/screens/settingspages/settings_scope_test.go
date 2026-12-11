@@ -163,15 +163,6 @@ func bufferRow(buf *surface.CellBuffer, want string) int {
 	return -1
 }
 
-func bufferIndex(buf *surface.CellBuffer, want string) int {
-	for y := 0; y < buf.Height(); y++ {
-		if x := bufferIndexOnRow(buf, y, want); x >= 0 {
-			return x
-		}
-	}
-	return -1
-}
-
 func bufferIndexOnRow(buf *surface.CellBuffer, y int, want string) int {
 	runes := []rune(want)
 	if y < 0 || y >= buf.Height() {

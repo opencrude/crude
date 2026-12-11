@@ -222,10 +222,6 @@ func (m *Model) acquisitionFromForm() capability.AcquisitionSettings {
 	return settings
 }
 
-func (m *Model) editorOpen() bool {
-	return m.accountEditor != nil || m.capabilityDraft != nil || len(m.categories) > catAgents && m.categories[catAgents].Form.FieldCount() > 0
-}
-
 func (m *Model) categorySearchText(index int, category Category) string {
 	entries := []string{category.Name, category.Group, category.Description}
 	for _, field := range category.Form.Fields() {
