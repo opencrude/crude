@@ -149,6 +149,13 @@ req := sim.Requests()                       // the journal
   nginx's `client_max_body_size` does: a larger request gets 413 with the
   proxy's HTML page and never reaches the model or the journal.
   `ProxyRejections()` counts those requests.
+- `Relay(t, proxy)` serves a test's own `httputil.ReverseProxy` as one more
+  HTTP hop in front of the simulator, for a gateway that observes or rewrites
+  traffic. Use it for every such hop. It reads each complete request before it
+  forwards it. With a streamed request body, the hop's server discards the
+  unread body when the response starts, the transport closes the upstream
+  connection, and the client gets a broken stream that the simulator never
+  sent. A retry then shifts the test's scripted turns.
 - `Request` is the journal entry: raw bytes and headers, the wire, and a
   neutral decode written from the spec (system, messages with typed parts,
   tools, tool choice, output limit, stream, store, previous response, cache

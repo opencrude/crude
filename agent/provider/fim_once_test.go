@@ -85,10 +85,7 @@ func TestFIMDialectLiteralWire(t *testing.T) {
 			if test.dialect == FIMOpenAI {
 				route = strings.TrimPrefix(route, "/v1")
 			}
-			proxy := httputil.NewSingleHostReverseProxy(upstream)
-			transport := &http.Transport{DisableKeepAlives: true}
-			proxy.Transport = transport
-			t.Cleanup(transport.CloseIdleConnections)
+			proxy := providersim.Relay(t, httputil.NewSingleHostReverseProxy(upstream))
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 				if r.Method != "POST" || r.URL.RequestURI() != test.wantPath {

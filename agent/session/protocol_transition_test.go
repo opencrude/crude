@@ -51,7 +51,7 @@ func TestAllWireTransitionsResumeAndContinueTheToolLoop(t *testing.T) {
 						t.Error("the new wire received the previous route's output instead of the checkpoint")
 					}
 					if index%2 == 0 && !bytes.Contains(request.Raw, []byte("transition_evidence")) {
-						t.Error("real file-tool result missing from next model request")
+						t.Errorf("model request %d on %s lacks the read_file result", index, request.Wire)
 					}
 					if index%2 == 0 {
 						turn := providersim.Text(fmt.Sprintf("complete-answer-%d", index))
