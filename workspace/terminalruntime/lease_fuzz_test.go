@@ -65,7 +65,10 @@ func FuzzTerminalLeaseStateMachine(f *testing.F) {
 		retired := make(map[Controller]bool)
 		active := Lease{info.ID, owners[0], 1}
 		latest, stale := [2]Lease{active, {}}, [2]Lease{}
-		generation, sequence := uint64(1), uint64(0)
+		// One control clock advances on every grant, release and detach of the
+		// holder. A grant's generation is the clock value, so a reader can fence
+		// on ControlRevision > Generation even when no new controller follows.
+		revision, sequence := uint64(1), uint64(0)
 		stream := ""
 		receipts := make(map[uint64]error)
 		var wantBytes []byte
@@ -83,6 +86,9 @@ func FuzzTerminalLeaseStateMachine(f *testing.F) {
 			p, err := s.Rows(info.ID, terminalvt.RowRequest{Start: -1})
 			if err != nil || p.Grid.Cols != 40 || p.Grid.GridRows != 4 || !p.Info.Alive {
 				t.Fatalf("rejected intents changed grid/process: %+v err=%v", p.Info, err)
+			}
+			if p.ControlRevision != revision {
+				t.Fatalf("actions=%x control revision=%d want=%d", actions, p.ControlRevision, revision)
 			}
 			count := 0
 			for owner := range known {
@@ -113,8 +119,8 @@ func FuzzTerminalLeaseStateMachine(f *testing.F) {
 				check(step, err, want)
 				if want == nil {
 					if active.Generation == 0 {
-						generation++
-						active = Lease{info.ID, owner, generation}
+						revision++
+						active = Lease{info.ID, owner, revision}
 						stream, sequence, receipts = "", 0, make(map[uint64]error)
 					}
 					if got != active {
@@ -130,6 +136,7 @@ func FuzzTerminalLeaseStateMachine(f *testing.F) {
 				want := ErrControl
 				if latest[actor].Generation != 0 && latest[actor] == active {
 					want, active = nil, Lease{}
+					revision++
 				}
 				check(step, s.Release(latest[actor]), want)
 			case 2, 3:
@@ -141,6 +148,7 @@ func FuzzTerminalLeaseStateMachine(f *testing.F) {
 				retired[owner], known[owner] = true, true
 				if active.Owner == owner {
 					active = Lease{}
+					revision++
 				}
 				if op == 2 {
 					owners[actor].Epoch++
