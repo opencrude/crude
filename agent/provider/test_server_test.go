@@ -6,6 +6,8 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"testing"
+
+	"crude/internal/providersim"
 )
 
 // mountTestWire exposes an existing wire at a gateway base URL. The wrapper
@@ -17,11 +19,7 @@ func mountTestWire(t *testing.T, base string, wrap func(http.Handler) http.Handl
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy := httputil.NewSingleHostReverseProxy(u)
-	transport := &http.Transport{DisableKeepAlives: true}
-	proxy.Transport = transport
-	t.Cleanup(transport.CloseIdleConnections)
-	server := httptest.NewServer(wrap(proxy))
+	server := httptest.NewServer(wrap(providersim.Relay(t, httputil.NewSingleHostReverseProxy(u))))
 	t.Cleanup(server.Close)
 	return server.URL
 }

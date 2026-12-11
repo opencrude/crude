@@ -123,8 +123,7 @@ func simStableEndpoint(t *testing.T, sim *providersim.Server, initial providersi
 		selected.Store(&dispatch{target: base, api: strings.TrimPrefix(base.Path, mount)})
 	}
 	setWire(initial)
-	server := httptest.NewServer(&httputil.ReverseProxy{
-		Transport: simProxyTransport(t),
+	server := httptest.NewServer(providersim.Relay(t, &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			current := selected.Load()
 			if strings.HasPrefix(r.Out.URL.Path, current.api+"/") {
@@ -133,25 +132,14 @@ func simStableEndpoint(t *testing.T, sim *providersim.Server, initial providersi
 			}
 			r.SetURL(current.target)
 		},
-	})
+	}))
 	t.Cleanup(server.Close)
 	return server.URL, setWire
 }
 
 func simReverseProxy(t *testing.T, endpoint func() *url.URL) http.Handler {
 	t.Helper()
-	return &httputil.ReverseProxy{
-		Transport: simProxyTransport(t),
-		Rewrite:   func(r *httputil.ProxyRequest) { r.SetURL(endpoint()) },
-	}
-}
-
-func simProxyTransport(t *testing.T) *http.Transport {
-	t.Helper()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DisableKeepAlives = true
-	t.Cleanup(transport.CloseIdleConnections)
-	return transport
+	return providersim.Relay(t, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(endpoint()) }})
 }
 
 // simChatForwarder sends the ordinary branches of an exact gateway or

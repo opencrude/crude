@@ -372,9 +372,8 @@ func spacedProviderEndpoint(t *testing.T, endpoint string) string {
 	}
 	path := target.Path
 	target.Path, target.RawPath = "", ""
-	server := httptest.NewServer(&httputil.ReverseProxy{
-		Transport: simProxyTransport(t),
-		Rewrite:   func(r *httputil.ProxyRequest) { r.SetURL(target) },
+	server := httptest.NewServer(providersim.Relay(t, &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) },
 		ModifyResponse: func(r *http.Response) error {
 			body, err := io.ReadAll(r.Body)
 			_ = r.Body.Close()
@@ -401,7 +400,7 @@ func spacedProviderEndpoint(t *testing.T, endpoint string) string {
 			r.Header.Del("Content-Length")
 			return nil
 		},
-	})
+	}))
 	t.Cleanup(server.Close)
 	return server.URL + path
 }
