@@ -7,20 +7,23 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
 	"crude/types/insight"
 )
 
+// Limits bound the size and depth of incoming snippets and insertion plans.
 const (
-	MaxSourceBytes   = 64 << 10
-	MaxExpandedBytes = 64 << 10
-	MaxOccurrences   = 256
-	MaxChoices       = 64
-	MaxDepth         = 16 // containment edges; a root occurrence has depth zero
-	MaxStop          = 1_000_000
-	maxNodes         = 2048
+	MaxSourceBytes     = 64 << 10
+	MaxExpandedBytes   = 64 << 10
+	MaxOccurrences     = 256
+	MaxChoices         = 64
+	maxTemplateChoices = 512
+	MaxDepth           = 16 // containment edges; a root occurrence has depth zero
+	MaxStop            = 1_000_000
+	maxNodes           = 2048
 )
 
 var (
@@ -35,6 +38,7 @@ type node struct {
 	definition bool
 	parts      []node
 	choices    []string
+	transform  *insight.SnippetTransform
 }
 
 type parser struct {
@@ -114,7 +118,11 @@ func parse(source string, transform func(int, string) (string, error)) (string, 
 			p.defs[id] = def
 		}
 	}
-	e := expansion{defs: p.defs, visiting: make(map[int]bool)}
+	return expand(tree, p.defs)
+}
+
+func expand(tree []node, defs map[int]node) (string, *insight.CompletionSnippet, error) {
+	e := expansion{defs: defs, visiting: make(map[int]bool)}
 	if err := e.emit(tree, -1, 0); err != nil {
 		return "", nil, err
 	}
@@ -339,6 +347,22 @@ func (e *expansion) emit(nodes []node, parent, depth int) error {
 		if len(e.occurrences) == MaxOccurrences {
 			return ErrLimit
 		}
+		if n.transform != nil {
+			value := expansion{defs: e.defs, visiting: e.visiting}
+			if err := value.emit([]node{{stop: n.stop}}, -1, depth+1); err != nil {
+				return err
+			}
+			transformed, err := ApplyTransform(n.transform, value.text.String())
+			if err != nil {
+				return err
+			}
+			start := e.text.Len()
+			if err := e.write(transformed); err != nil {
+				return err
+			}
+			e.occurrences = append(e.occurrences, insight.CompletionOccurrence{Stop: n.stop, StartByte: start, EndByte: e.text.Len(), Parent: parent, Transform: n.transform})
+			continue
+		}
 		def := e.defs[n.stop]
 		choices := make([]string, len(def.choices))
 		for i, value := range def.choices {
@@ -382,7 +406,7 @@ func Validate(text string, plan *insight.CompletionSnippet) error {
 	}
 	choiceBytes := 0
 	for _, o := range plan.Occurrences {
-		if len(o.Choices) > MaxChoices {
+		if len(o.Choices) > maxTemplateChoices {
 			return ErrLimit
 		}
 		for _, value := range o.Choices {
@@ -415,22 +439,28 @@ func Validate(text string, plan *insight.CompletionSnippet) error {
 		}
 		if o.Parent >= 0 {
 			parent := plan.Occurrences[o.Parent]
-			if o.StartByte < parent.StartByte || o.EndByte > parent.EndByte || len(parent.Choices) > 0 {
+			if o.StartByte < parent.StartByte || o.EndByte > parent.EndByte || len(parent.Choices) > 0 || parent.Transform != nil {
 				return ErrInvalid
 			}
 			edges[parent.Stop] = append(edges[parent.Stop], o.Stop)
 		}
 		value := text[o.StartByte:o.EndByte]
-		if len(o.Choices) > 0 && o.Choices[0] != value {
-			return ErrInvalid
+		if o.Transform != nil {
+			if len(o.Choices) != 0 {
+				return ErrInvalid
+			}
+		} else {
+			if len(o.Choices) > 0 && o.Choices[0] != value {
+				return ErrInvalid
+			}
+			if old, seen := values[o.Stop]; seen && (old != value || !equalChoices(choices[o.Stop], o.Choices)) {
+				return ErrInvalid
+			}
+			values[o.Stop], choices[o.Stop] = value, o.Choices
+			zero = zero || o.Stop == 0
 		}
-		if old, seen := values[o.Stop]; seen && (old != value || !equalChoices(choices[o.Stop], o.Choices)) {
-			return ErrInvalid
-		}
-		values[o.Stop], choices[o.Stop] = value, o.Choices
 		previous[o.Parent] = o.EndByte
 		stack = append(stack, i)
-		zero = zero || o.Stop == 0
 	}
 	if !zero {
 		return ErrInvalid
@@ -447,6 +477,16 @@ func Validate(text string, plan *insight.CompletionSnippet) error {
 	}
 	first := make(map[int]int)
 	for i, o := range plan.Occurrences {
+		if o.Transform != nil {
+			if ends[i] != i+1 {
+				return ErrInvalid
+			}
+			value, err := ApplyTransform(o.Transform, values[o.Stop])
+			if err != nil || value != text[o.StartByte:o.EndByte] {
+				return ErrInvalid
+			}
+			continue
+		}
 		if old, seen := first[o.Stop]; seen {
 			if ends[i]-i != ends[old]-old {
 				return ErrInvalid
@@ -455,7 +495,7 @@ func Validate(text string, plan *insight.CompletionSnippet) error {
 			for j := 1; j < ends[i]-i; j++ {
 				a, b := plan.Occurrences[old+j], plan.Occurrences[i+j]
 				if a.Stop != b.Stop || a.StartByte-base != b.StartByte-o.StartByte ||
-					a.EndByte-base != b.EndByte-o.StartByte || a.Parent-old != b.Parent-i {
+					a.EndByte-base != b.EndByte-o.StartByte || a.Parent-old != b.Parent-i || !reflect.DeepEqual(a.Transform, b.Transform) {
 					return ErrInvalid
 				}
 			}

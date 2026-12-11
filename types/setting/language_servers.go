@@ -202,6 +202,11 @@ func (s LSP) validateCatalog(c *catalog.Catalog) error {
 	default:
 		return fmt.Errorf("invalid minimum severity")
 	}
+	for command, rank := range s.ServerPriorities {
+		if strings.TrimSpace(command) == "" || rank < 0 || rank > DefaultServerPriority {
+			return fmt.Errorf("server priority must be between 0 and %d", DefaultServerPriority)
+		}
+	}
 	extensions := map[string]string{}
 	ids := make([]string, 0, len(s.Languages))
 	for id := range s.Languages {

@@ -12,6 +12,7 @@ import (
 
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
+	"crude/types/setting"
 )
 
 const languageToolRowsID ui.ComponentID = "settings/language-servers/table"
@@ -35,8 +36,11 @@ func rowJourneyKey(t *testing.T, app *App, code rune) {
 
 func newLanguageToolRowsJourney(t *testing.T, w, h int) (*App, *languageToolRowsJourney) {
 	t.Helper()
-	app, _ := projectToolsTestApp(t, w, h)
-	body, _ := app.openSettingsPage(settingsui.PageLanguageTools, "")
+	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
+	wsOf(app).Logger = stubLogger{}
+	app.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	body, _ := app.openSettingsAt(setting.ScopeWorkspace, settingsui.PageLanguageTools, "")
 	window := body
 	if body == nil {
 		t.Fatal("Settings did not open")
@@ -75,12 +79,15 @@ func (j *languageToolRowsJourney) selected(id string) error {
 }
 
 func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
-	for _, size := range [][2]int{{160, 40}, {80, 24}} {
+	for _, size := range [][2]int{{160, 40}, {80, 24}, {50, 22}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			app, j := newLanguageToolRowsJourney(t, size[0], size[1])
 			r, ok := j.rect(languageToolRowsID)
 			if !ok || r.H < 3 {
 				t.Fatalf("two rows must be visible: %+v", r)
+			}
+			if err := checkLanguageToolWorkspaceControls(ansi.Strip(app.View().RenderContent())); err != nil {
+				t.Fatal(err)
 			}
 			t.Logf("second tool cell: %d,%d", r.X+1, r.Y+2)
 			first, _ := j.table.ItemAtRow(1)
@@ -91,7 +98,7 @@ func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
 			}
 			rowJourneyClick(t, app, r.X+1, r.Y+2, tea.MouseRight)
 			if menu := app.LastContextMenu; menu == nil || menu.Title != second.Cells[0].Text ||
-				!strings.Contains(ansi.Strip(app.View().RenderContent()), "Open details") {
+				!strings.Contains(ansi.Strip(app.View().RenderContent()), "Set start priority") {
 				t.Fatal("right-click on a nonselected tool did not open its actions")
 			}
 			if row, _ := j.table.Selected(); row.ID != first.ID {
@@ -132,6 +139,22 @@ func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkLanguageToolWorkspaceControls(frame string) error {
+	if !strings.Contains(frame, "1000") || !(strings.Contains(frame, "Priority") || strings.Contains(frame, "Start priority")) {
+		return fmt.Errorf("start priority is not visible in the list")
+	}
+	for _, line := range strings.Split(frame, "\n") {
+		if !strings.Contains(line, "[ Server limit:") {
+			continue
+		}
+		if !strings.Contains(line, "[ Workspace servers ]") && !strings.Contains(line, "[ Servers ]") {
+			return fmt.Errorf("server limit is not on the same row as Workspace servers")
+		}
+		return nil
+	}
+	return fmt.Errorf("server limit is not visible as an action button")
 }
 
 // TestLanguageToolRowVisualAcceptance uses real Windows Terminal pointer
@@ -194,6 +217,9 @@ func (m *languageToolRowVisual) observe() error {
 	j := m.journey
 	switch m.phase {
 	case 0:
+		if err := checkLanguageToolWorkspaceControls(ansi.Strip(m.frame.RenderContent())); err != nil {
+			return err
+		}
 		row, ok := j.table.ItemAtRow(2)
 		if !ok || j.table.SelectedIndex() != 0 {
 			return fmt.Errorf("the second tool was not visible and unselected")

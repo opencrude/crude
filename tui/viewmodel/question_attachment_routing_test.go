@@ -13,10 +13,9 @@ import (
 	"crude/workspace"
 )
 
-// A floating Errand request from another session waits while Settings is
-// open, appears when Settings closes, and stores its answer's attachments in
-// the asking session, never in the active session or its composer. Inspect
-// agent moves the same draft with its chips.
+// A background Errand request waits while Settings receives input. After the
+// quiet period, Settings stays open and answer attachments belong to the asking
+// session. Inspect agent moves that same draft and its chips.
 func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 	app := newPromptFamilyApp(t)
 	wsOf(app).Logger = stubLogger{}
@@ -30,22 +29,24 @@ func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 	app.MinimizeAgent("alpha")
 	app.syncAgentWindowTabs()
 	app.openSettings(setting.ScopeApplication)
-	if app.activeSettingsPage() == nil {
-		t.Fatal("fixture did not open the Settings window")
+	page := app.activeSettingsPage()
+	if page == nil {
+		t.Fatal("fixture did not open the Settings page")
 	}
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyTab})
 
 	app.enqueueAgentQuestions(agentPromptRequest{agentID: "alpha", blockID: "background-question", kind: agentPromptQuestions,
 		questionsJSON: `[{"header":"Log","question":"Paste the failing log"}]`})
 	if app.agents.prompt != nil || len(app.agents.prompts) != 1 {
-		t.Fatal("a modal request opened over the Settings window")
+		t.Fatal("a modal request interrupted input in Settings")
 	}
-	closeSettingsForTest(app)
+	letPromptAppear(app)
 	state := app.agents.prompt
-	if state == nil || state.inline || state.question == nil {
-		t.Fatal("the background Errand request did not open as a floating prompt after Settings closed")
+	if state == nil || state.inline || state.question == nil || app.activeSettingsPage() != page {
+		t.Fatal("the waiting Errand request did not open over the same Settings tab after the pause")
 	}
 	if fw := app.windowManager.Focused(); fw == nil || fw.ID != string(ui.OverlayAgentPrompt) {
-		t.Fatal("the request that opened when Settings closed does not have keyboard focus")
+		t.Fatal("the waiting request did not receive keyboard focus")
 	}
 	questionDockPaint(app)
 	log := "BACKGROUND_LOG_MARKER\n" + strings.Repeat("frame at worker.go:17\n", 40)

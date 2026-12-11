@@ -1,0 +1,9 @@
+{
+  "source": "https://github.com/windwp/nvim-ts-autotag/blob/d7220b55e16ed3c04e88086256def5d282429493/lua/nvim-ts-autotag/config/plugin.lua",
+  "profiles": {
+    "html": {"start": "start_tag", "end": "end_tag", "element": "element", "names": ["tag_name"], "fold": true, "void": ["area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"]},
+    "xml": {"start": "STag", "end": "ETag", "element": "element", "names": ["Name"]},
+    "javascript": {"start": "jsx_opening_element", "end": "jsx_closing_element", "element": "jsx_element", "names": ["identifier","member_expression","jsx_namespace_name"]},
+    "tsx": {"start": "jsx_opening_element", "end": "jsx_closing_element", "element": "jsx_element", "names": ["identifier","member_expression","jsx_namespace_name"]}
+  }
+}

@@ -736,3 +736,22 @@ func TestConcurrentSubmissionBounds(t *testing.T) {
 	}
 	counts(t, g, governor.Counts{})
 }
+
+func TestWorkspacePriorityDoesNotJumpAnotherWorkspaceOrEvictWork(t *testing.T) {
+	g := newGovernor(t, 1, 8)
+	running := begin(t, submit(t, g, "occupied", "running", 1))
+	first := submit(t, g, "first", "foreign", 1)
+	older := submit(t, g, "project", "older", 1)
+	newer := submit(t, g, "project", "newer", 1)
+	g.SetPriorities("project", "g1", map[string]int{"older": 10, "newer": 0})
+	counts(t, g, governor.Counts{Started: 1, Queued: 3})
+	running.Release()
+	state(t, first, governor.Granted)
+	state(t, newer, governor.Queued)
+	begin(t, first).Release()
+	state(t, newer, governor.Granted)
+	state(t, older, governor.Queued)
+	begin(t, newer).Release()
+	state(t, older, governor.Granted)
+	begin(t, older).Release()
+}

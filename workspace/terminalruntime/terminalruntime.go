@@ -75,18 +75,19 @@ const (
 
 // Info is a presentation-neutral snapshot of one PTY session.
 type Info struct {
-	ID        string
-	Title     string
-	Name      string
-	Number    int
-	CWD       string
-	PID       int
-	Cols      int
-	Rows      int
-	Placement Placement
-	Alive     bool
-	ExitCode  int
-	ExitErr   string
+	ProcessState ProcessState
+	ID           string
+	Title        string
+	Name         string
+	Number       int
+	CWD          string
+	PID          int
+	Cols         int
+	Rows         int
+	Placement    Placement
+	Alive        bool
+	ExitCode     int
+	ExitErr      string
 }
 
 // DisplayName is independent of application-supplied OSC window titles.
@@ -136,9 +137,10 @@ func (m OutputMsg) EventDetail() string {
 
 // ExitedMsg is published when the PTY child process ends.
 type ExitedMsg struct {
-	ID       string
-	ExitCode int
-	Err      string
+	ProcessState ProcessState
+	ID           string
+	ExitCode     int
+	Err          string
 }
 
 // EventDetail summarizes the message for the event bus log.
@@ -181,6 +183,7 @@ type terminalShellEnvironment struct {
 }
 
 type terminalSession struct {
+	state     ProcessState
 	id        string
 	title     string
 	name      string
@@ -804,11 +807,17 @@ func (m *Manager) waitLoop(s *terminalSession) {
 	}
 	m.mu.Lock()
 	if existing := m.items[s.id]; existing == s {
+		state := processExitState(s.io, code, err)
 		existing.alive = false
+		existing.state = state
 		existing.exitCode = code
 		existing.exitErr = errStr
 		m.mu.Unlock()
-		m.emit(ExitedMsg{ID: s.id, ExitCode: code, Err: errStr})
+		exit := ExitedMsg{ID: s.id, ProcessState: state, ExitCode: code, Err: errStr}
+		if s.outputSink != nil {
+			s.outputSink.Send(exit)
+		}
+		m.emit(exit)
 		return
 	}
 	m.mu.Unlock()
@@ -837,18 +846,27 @@ func (s *terminalSession) info() Info {
 	if s.io != nil {
 		pid = s.io.Pid()
 	}
+	state := s.state
+	if state == "" {
+		if s.alive {
+			state = ProcessRunning
+		} else {
+			state = ProcessExited
+		}
+	}
 	return Info{
-		ID:        s.id,
-		Title:     s.title,
-		Name:      s.name,
-		Number:    s.number,
-		CWD:       s.cwd,
-		PID:       pid,
-		Cols:      s.cols,
-		Rows:      s.rows,
-		Placement: s.placement,
-		Alive:     s.alive,
-		ExitCode:  s.exitCode,
-		ExitErr:   s.exitErr,
+		ProcessState: state,
+		ID:           s.id,
+		Title:        s.title,
+		Name:         s.name,
+		Number:       s.number,
+		CWD:          s.cwd,
+		PID:          pid,
+		Cols:         s.cols,
+		Rows:         s.rows,
+		Placement:    s.placement,
+		Alive:        s.alive,
+		ExitCode:     s.exitCode,
+		ExitErr:      s.exitErr,
 	}
 }

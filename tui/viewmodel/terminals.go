@@ -418,10 +418,19 @@ func (m *App) focusTerminal(id string) {
 }
 
 func (m *App) closeTerminal(id string) {
-	m.forgetCommandOutput(id)
 	if id == "" {
 		return
 	}
+	m.unmountTerminal(id)
+	if service := m.terminalService(); service != nil {
+		m.runDetachedAsyncCmd(func() tea.Msg { service.Close(id); return nil })
+	}
+}
+
+// unmountTerminal drops shell state when this view closes or the core removes
+// the terminal. It never writes to the core.
+func (m *App) unmountTerminal(id string) {
+	m.forgetCommandOutput(id)
 	if m.terminals.lastUsedID == id {
 		m.terminals.lastUsedID = ""
 	}
@@ -442,9 +451,6 @@ func (m *App) closeTerminal(id string) {
 	delete(m.terminals.leases, id)
 	delete(m.terminals.placements, id)
 	delete(m.terminals.claims, id)
-	if service := m.terminalService(); service != nil {
-		m.runDetachedAsyncCmd(func() tea.Msg { service.Close(id); return nil })
-	}
 }
 
 // tickTerminalCursors advances libghostty cursor presentation. Docked
@@ -531,7 +537,30 @@ func (m *App) handleTerminalExited(msg terminalruntime.ExitedMsg) {
 	if m.handleGitCommitTestExit(msg.ID) {
 		return
 	}
-	m.closeTerminal(msg.ID)
+	if msg.ID == "" || m.terminals.closed[msg.ID] {
+		return
+	}
+	info, retained := m.terminalInfo(msg.ID)
+	if !retained {
+		// A peer close removes the resource from inventory. An exit alone
+		// must leave the transcript and final status available to every reader.
+		m.unmountTerminal(msg.ID)
+		return
+	}
+	if info.Alive {
+		return // stale exit delivered after revival
+	}
+	delete(m.terminals.leases, msg.ID)
+	delete(m.terminals.claims, msg.ID)
+	if screen := m.terminals.screens[msg.ID]; screen != nil {
+		screen.SetExited(true)
+		screen.SetControlled(false)
+		if m.overlayHost != nil {
+			if window := m.overlayHost.Window(ui.TerminalOverlayID(msg.ID)); window != nil {
+				window.MarkContentDirty()
+			}
+		}
+	}
 }
 
 func (m *App) handleTerminalAction(action ui.Action) bool {

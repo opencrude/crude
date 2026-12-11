@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/agent/provider"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/types/setting"
@@ -21,16 +23,23 @@ func TestCatalogUpdateIsSilentAndRefreshesExistingAgentDraft(t *testing.T) {
 		Accounts: map[string]provider.Account{"work": {ID: "work", ProviderID: "openai", Label: "Work", APIKey: "test", Connection: provider.Template{ProviderURL: "https://example.test/v1", APIStandard: "openai"}}},
 		Agents:   setting.Agents{Categories: map[string]setting.Category{"default": {AccountID: "work", Model: modelID}}},
 	})
-	app.openSettings(setting.ScopeApplication)
-	fw := app.activeSettingsPage()
-	widget := fw
-	root := widget
-	open, ok := root.ShowMainAgent()().(settingsui.FetchModelsMsg)
+	widget, _ := app.openSettingsAt(setting.ScopeApplication, settingsui.PageAgents, "")
+	if widget == nil {
+		t.Fatal("Agents Settings did not open")
+	}
+	cmd := widget.ShowMainAgent()
+	if cmd == nil {
+		t.Fatal("the Main Agent settings did not request models")
+	}
+	open, ok := cmd().(settingsui.FetchModelsMsg)
 	if !ok {
 		t.Fatal("opening the agent editor did not prefetch its models")
 	}
-	_, _ = app.Update(settingsui.ModelsMsg{ProviderID: open.ProviderID, AccountID: open.AccountID, Generation: open.Generation, Models: []setting.ModelEntry{{ID: modelID}}})
 	model := widget.Model()
+	if open.Target != model {
+		t.Fatal("initial model read is not bound to the mounted draft")
+	}
+	_, _ = app.Update(settingsui.ModelsMsg{Target: open.Target, ProviderID: open.ProviderID, AccountID: open.AccountID, Generation: open.Generation, Models: []setting.ModelEntry{{ID: modelID}}})
 	category := model.SelectedCategory()
 	model.SetValueForTest(category, "agent-instructions", "Keep this unsaved draft")
 	before := app.ws.LoadAppSettings()
@@ -38,11 +47,30 @@ func TestCatalogUpdateIsSilentAndRefreshesExistingAgentDraft(t *testing.T) {
 	if command == nil {
 		t.Fatal("catalog update did not refetch the loaded account through the core")
 	}
-	refetch, ok := command().(settingsui.FetchModelsMsg)
-	if !ok || refetch.AccountID != "work" {
-		t.Fatalf("catalog update issued %#v, want a silent model refetch", refetch)
+	var requests []settingsui.FetchModelsMsg
+	var inspect func(tea.Cmd)
+	inspect = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		switch msg := cmd().(type) {
+		case tea.BatchMsg:
+			for _, child := range msg {
+				inspect(child)
+			}
+		case settingsui.FetchModelsMsg:
+			requests = append(requests, msg)
+		}
 	}
-	_, _ = app.Update(settingsui.ModelsMsg{ProviderID: refetch.ProviderID, AccountID: refetch.AccountID, Generation: refetch.Generation, Models: []setting.ModelEntry{
+	inspect(command)
+	if len(requests) != 1 {
+		t.Fatalf("catalog update produced %d model refetches, want one", len(requests))
+	}
+	refetch := requests[0]
+	if refetch.Target != model || refetch.AccountID != "work" || refetch.Generation <= open.Generation {
+		t.Fatalf("catalog update did not refetch the draft's account: account=%q generation=%d", refetch.AccountID, refetch.Generation)
+	}
+	_, _ = app.Update(settingsui.ModelsMsg{Target: refetch.Target, ProviderID: refetch.ProviderID, AccountID: refetch.AccountID, Generation: refetch.Generation, Models: []setting.ModelEntry{
 		{ID: modelID, ContextWindow: 128000, Modalities: []string{provider.ModalityImage}, ModalitySupport: map[string]bool{provider.ModalityImage: true}},
 	}})
 	if widget.Model() != model || model.ValueForTest(category, "agent-instructions") != "Keep this unsaved draft" || model.ValueForTest(category, "modality-image") != "yes" {

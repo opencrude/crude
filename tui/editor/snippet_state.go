@@ -15,6 +15,7 @@ var errSnippetRetired = errors.New("snippet interaction must retire")
 type snippetOccurrence struct {
 	stop, start, end, parent int
 	choices                  []string
+	transform                *insight.SnippetTransform
 	live                     bool
 }
 
@@ -40,11 +41,11 @@ func newSnippetSession(text string, plan *insight.CompletionSnippet, offset int)
 	for _, o := range plan.Occurrences {
 		s.occurrences = append(s.occurrences, snippetOccurrence{
 			stop: o.Stop, start: offset + o.StartByte, end: offset + o.EndByte,
-			parent: o.Parent, choices: slices.Clone(o.Choices), live: true,
+			parent: o.Parent, choices: slices.Clone(o.Choices), transform: o.Transform, live: true,
 		})
 	}
 	for i, o := range s.occurrences {
-		if o.stop > 0 && (s.active < 0 || o.stop < s.occurrences[s.active].stop) {
+		if o.transform == nil && o.stop > 0 && (s.active < 0 || o.stop < s.occurrences[s.active].stop) {
 			s.active = i
 		}
 	}
@@ -53,7 +54,7 @@ func newSnippetSession(text string, plan *insight.CompletionSnippet, offset int)
 
 func (s *snippetSession) selectStop(stop int) bool {
 	for i, o := range s.occurrences {
-		if o.live && o.stop == stop && stop > 0 {
+		if o.live && o.transform == nil && o.stop == stop && stop > 0 {
 			s.active = i
 			return true
 		}
@@ -195,7 +196,7 @@ func (s *snippetSession) prepareMirrors(read snippetReadSpan) ([]snippetSplice, 
 		visiting: make(map[int]bool),
 	}
 	for i, o := range s.occurrences {
-		if o.live {
+		if o.live && o.transform == nil {
 			if _, exists := b.first[o.stop]; !exists {
 				b.first[o.stop] = i
 			}
@@ -209,7 +210,7 @@ func (s *snippetSession) prepareMirrors(read snippetReadSpan) ([]snippetSplice, 
 		if !o.live || o.parent >= 0 {
 			continue
 		}
-		value, err := b.build(o.stop, 0)
+		value, err := b.render(o, 0)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -251,6 +252,25 @@ func (s *snippetSession) prepareMirrors(read snippetReadSpan) ([]snippetSplice, 
 		return nil, nil, errSnippetRetired
 	}
 	return changes, next, nil
+}
+
+func (b *snippetMirrorBuilder) render(o snippetOccurrence, depth int) (snippetTemplate, error) {
+	if o.transform == nil {
+		return b.build(o.stop, depth)
+	}
+	value := ""
+	if _, ok := b.first[o.stop]; ok {
+		base, err := b.build(o.stop, depth)
+		if err != nil {
+			return snippetTemplate{}, err
+		}
+		value = base.text
+	}
+	text, err := snippet.ApplyTransform(o.transform, value)
+	if err != nil {
+		return snippetTemplate{}, err
+	}
+	return snippetTemplate{text: text, occurrences: []snippetOccurrence{{stop: o.stop, start: 0, end: len(text), parent: -1, transform: o.transform, live: true}}}, nil
 }
 
 func (b *snippetMirrorBuilder) build(stop, depth int) (snippetTemplate, error) {
@@ -304,7 +324,7 @@ func (b *snippetMirrorBuilder) build(stop, depth int) (snippetTemplate, error) {
 			if start < last || end < start || end > len(raw) {
 				return snippetTemplate{}, errSnippetRetired
 			}
-			nested, err := b.build(child.stop, depth+1)
+			nested, err := b.render(child, depth+1)
 			if err != nil {
 				return snippetTemplate{}, err
 			}

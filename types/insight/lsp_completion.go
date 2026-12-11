@@ -17,4 +17,22 @@ type CompletionOccurrence struct {
 	StartByte, EndByte int
 	Parent             int
 	Choices            []string
+	// Transform marks a derived occurrence; it mirrors Stop but is not editable.
+	Transform *SnippetTransform
+}
+
+// SnippetTransform is a declarative regex replacement compiled from a local template.
+type SnippetTransform struct {
+	Pattern string          `json:"pattern"`
+	Flags   string          `json:"flags"`
+	Format  []SnippetFormat `json:"format"`
+}
+
+// SnippetFormat is a literal or a conditional/case-formatted capture reference.
+type SnippetFormat struct {
+	Text      string  `json:"text,omitempty"`
+	Group     *int    `json:"group,omitempty"`
+	Operation string  `json:"operation,omitempty"`
+	If        *string `json:"if,omitempty"`
+	Else      *string `json:"else,omitempty"`
 }

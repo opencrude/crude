@@ -75,6 +75,10 @@ a T470-class reference; v1 must hold on the weaker T450 class.
 - A Go project of about 100k lines with an installed language server, problems
   open and a rename in flight.
 - Local History on, with one agent editing files.
+- Editor automation in an installed build: ordinary input-to-paint and
+  trigger-to-visible-edit measured separately. Exercise cold and warm Emmet,
+  snippets, tag closing, Undo, rapid typing in large files, Unicode and CRLF,
+  and linked views with peer edits. Record startup, memory and allocations.
 - Sizes 80 by 24 and 160 by 40.
 
 **Budgets.** These are the existing acceptance targets, applied on that

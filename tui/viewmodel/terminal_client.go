@@ -437,6 +437,10 @@ func (m *App) applyTerminalFrame(msg shellport.TerminalFrameMsg) tea.Cmd {
 		return nil
 	}
 	screen := m.ensureTermScreen(msg.ID, msg.Projection.Info.DisplayName())
+	if lease := m.terminals.leases[msg.ID]; lease.Generation != 0 && msg.Projection.ControlRevision > lease.Generation {
+		screen.SetControlled(false)
+		delete(m.terminals.leases, msg.ID)
+	}
 	// SDK stream publications (including authoritative prediction rollbacks)
 	// retain immutable rows for their lifetime; do not clone the full grid again.
 	screen.SetImmutableProjection(msg.Projection)

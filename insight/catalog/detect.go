@@ -17,7 +17,8 @@ const SourcePrefixBytes = 4096
 // LanguageForPath identifies the catalog language of a file. head is an
 // optional prefix of the file content; nil is valid. The order is: exact file
 // names and file name patterns, then the longest catalog extension, then the
-// interpreter in a "#!" first line. A candidate with matching source evidence
+// interpreter in a "#!" first line. A pattern that leaves a known extension
+// open ranks below that extension. A candidate with matching source evidence
 // takes precedence over a name-only candidate. Ties use catalog ID order.
 // Linguist data is used to generate the catalog, not at run time.
 func (c *Catalog) LanguageForPath(filePath string, head []byte) (Language, bool) {
@@ -68,16 +69,15 @@ func (c *Catalog) pathCandidates(filePath string) []string {
 	if base == "" || base == "." || base == string(filepath.Separator) {
 		return nil
 	}
-	candidates := c.filenameCandidates(base)
-	if len(candidates) == 0 {
-		candidates = c.extensionCandidates(base)
-	}
-	return candidates
-}
-
-func (c *Catalog) filenameCandidates(base string) []string {
+	extension, byExtension := c.extensionCandidates(base)
 	out := slices.Clone(c.exactNames[base])
 	for _, rule := range c.filenames {
+		// A pattern that leaves a known extension open, such as "dockerfile.*",
+		// names a family of files, not their format: "dockerfile.scm" is
+		// Scheme. A pattern that spells the extension ("*.blade.php") still wins.
+		if len(byExtension) > 0 && len(rule.suffix) < len(extension) {
+			continue
+		}
 		if !strings.HasPrefix(base, rule.prefix) || !strings.HasSuffix(base, rule.suffix) {
 			continue
 		}
@@ -85,13 +85,16 @@ func (c *Catalog) filenameCandidates(base string) []string {
 			out = append(out, rule.language)
 		}
 	}
+	if len(out) == 0 {
+		return byExtension
+	}
 	slices.Sort(out)
 	return out
 }
 
-// extensionCandidates tries the longest dotted suffix first, so ".d.ts"-style
-// extensions win over their last component.
-func (c *Catalog) extensionCandidates(base string) []string {
+// extensionCandidates returns the longest known dotted suffix and its
+// languages, so ".d.ts"-style extensions win over their last component.
+func (c *Catalog) extensionCandidates(base string) (string, []string) {
 	lower := strings.ToLower(base)
 	dots := make([]int, 0, 4)
 	for i := len(lower) - 1; i > 0; i-- {
@@ -104,10 +107,10 @@ func (c *Catalog) extensionCandidates(base string) []string {
 	}
 	for _, dot := range slices.Backward(dots) {
 		if ids := c.byExtension[lower[dot:]]; len(ids) > 0 {
-			return ids
+			return lower[dot:], ids
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // shebangInterpreter returns the interpreter name of a "#!" first line:

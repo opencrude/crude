@@ -21,9 +21,28 @@ import (
 func assertTerminalCommandHint(t *testing.T, app *App) {
 	t.Helper()
 	app.View()
-	if row := shellBufferRow(app, app.height-app.frameBottomRow()-1); !strings.Contains(row, "New terminals start") {
-		t.Fatalf("the executable hint is missing from the shell footer: %q", row)
+	row := shellBufferRow(app, app.height-app.frameBottomRow()-1)
+	const hint = "New terminals start"
+	if strings.Contains(row, hint) {
+		return
 	}
+	if !strings.Contains(row, "F1 Help") {
+		t.Fatalf("the executable hint is not reachable from the shell footer: %q", row)
+	}
+	rowJourneyKey(t, app, tea.KeyF1)
+	win := app.overlayHost.Window(ui.OverlaySettingsFieldHelp)
+	if win == nil {
+		t.Fatal("F1 did not open Field help")
+	}
+	frame, ok := win.Content.(*ui.WindowFrameWidget)
+	if !ok {
+		t.Fatalf("unexpected Field help frame: %T", win.Content)
+	}
+	reader, ok := frame.Body().(*ui.TextReader)
+	if !ok || !strings.Contains(reader.TextArea().Value(), hint) {
+		t.Fatal("Field help did not show the executable hint")
+	}
+	rowJourneyKey(t, app, tea.KeyEsc)
 }
 
 func TestConnectedWorkspaceServerLimitSaveClearsTheFooter(t *testing.T) {
@@ -64,7 +83,7 @@ func TestConnectedWorkspaceServerLimitSaveClearsTheFooter(t *testing.T) {
 }
 
 // An open dropdown follows the real core topic. Selecting the newly offered
-// executable and clicking Save keeps the current page, help and other settings.
+// executable applies the choice without replacing the page, help or draft.
 func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 	for _, size := range []ui.Size{{W: 160, H: 40}, {W: 80, H: 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size.W, size.H), func(t *testing.T) {

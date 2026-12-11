@@ -180,6 +180,15 @@ func TestLanguageForPath(t *testing.T) {
 		{"proj/CMakeLists.txt", "", "cmake"},
 		{"notes.txt", "", ""},
 		{"Dockerfile", "", "dockerfile"},
+		// An open pattern names a family; a known extension names the format.
+		{"insight/syntax/queries/dockerfile.scm", "", "scheme"},
+		{"Dockerfile.dev", "", "dockerfile"},
+		{"containerfile.j2", "", "jinja"},
+		{".env.local", "", "env"},
+		// A pattern that spells the extension still outranks it.
+		{"views/home.blade.php", "", "blade"},
+		{"mise.local.toml", "", "miseconfig"},
+		{".scalafmt.conf", "", "hocon"},
 		{"script", "#!/usr/bin/env python3\nprint(1)\n", "python"},
 		{"run", "#!/bin/bash\necho hi\n", "bash"},
 		{"notes.unknownext", "", ""},

@@ -665,7 +665,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 			return coreprotocol.Response{}
 		}}
 	}
-	if strings.HasPrefix(in.CommandID, "terminal.") {
+	if strings.HasPrefix(in.CommandID, "terminal.") && in.CommandID != "terminal.wait" {
 		if !a.terminalLane.Submit(func(context.Context) { work() }) {
 			command.result <- failedControl(in, control.Unavailable, "terminal owner closing")
 			a.inFlight--

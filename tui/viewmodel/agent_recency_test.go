@@ -8,10 +8,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/providersim"
+	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
 )
 
 func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
+	// Identify the rows by short first prompts that fit in the Sessions
+	// preview column even when the Agents sidebar takes part of the frame.
+	const favoritePrompt, newerPrompt = "Favorite first", "Newer first"
 	server := providersim.New(t)
 	var requests atomic.Int32
 	server.Respond(func(providersim.Request) providersim.Turn {
@@ -34,10 +38,10 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 	}
 	old := remoteJourneyCreate(t, shell)
 	oldSession, oldName := shell.app.ActiveSession.SessionID, shell.app.ws.AgentMgr().Node(old).Label
-	send(old, "Favorite agent first prompt", 1)
+	send(old, favoritePrompt, 1)
 	newer := remoteJourneyCreate(t, shell)
 	newSession, newName := shell.app.ActiveSession.SessionID, shell.app.ws.AgentMgr().Node(newer).Label
-	send(newer, "Newer agent first prompt", 2)
+	send(newer, newerPrompt, 2)
 	shell.app.switchToAgentView(old)
 	send(old, "Return to my favorite agent", 3)
 
@@ -65,12 +69,16 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 		}
 		app.toggleWorkspacePanel(termdock.PanelWorkspace)
 		clickHubTab(t, app, "Sessions")
-		var painted []string
-		for y := range app.height {
-			painted = append(painted, rowText(app, y))
+		list, ok := app.screenRectOf(statusoverview.ListID)
+		if !ok || list.Empty() {
+			t.Fatal("Workspace Sessions list is not on screen")
+		}
+		painted := make([]string, list.H)
+		for y := range list.H {
+			painted[y] = strings.TrimSpace(rowTextFrom(app, list.Y+y, list.X))
 		}
 		first, second = panelRow(painted, firstPrompt), panelRow(painted, secondPrompt)
-		if first < 0 || second <= first {
+		if first < 0 || second <= first || !strings.Contains(painted[first], firstName) || !strings.Contains(painted[second], secondName) {
 			t.Fatalf("Workspace Sessions painted in the wrong order:\n%s", strings.Join(painted, "\n"))
 		}
 		app.toggleWorkspacePanel(termdock.PanelWorkspace)
@@ -79,7 +87,7 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 
 	runtime = remoteJourneyRuntime(t, endpoint)
 	shell = newRemoteJourneyShell(t, runtime, root)
-	check(oldSession, oldName, newName, "Favorite agent first prompt", "Newer agent first prompt")
+	check(oldSession, oldName, newName, favoritePrompt, newerPrompt)
 	shell.app.showPreviousAgents()
 	rows := agentsPanel(t, shell.app)
 	clickAgentsPanel(t, shell.app, rows, newName)
@@ -91,7 +99,7 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 
 	runtime = remoteJourneyRuntime(t, endpoint)
 	shell = newRemoteJourneyShell(t, runtime, root)
-	check(newSession, newName, oldName, "Newer agent first prompt", "Favorite agent first prompt")
+	check(newSession, newName, oldName, newerPrompt, favoritePrompt)
 	if requests.Load() != 3 {
 		t.Fatalf("reading a previous agent started another provider request: %d", requests.Load())
 	}

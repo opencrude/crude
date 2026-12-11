@@ -132,6 +132,7 @@ type Manager struct {
 	discovery                   *assemblyDiscovery
 	assemblyIgnoreRules         assemblyIgnoreRules
 	toolPaths                   map[assemblyToolKey]string // server and command -> tool store executable
+	toolExecutables             map[assemblyToolKey]string // observed program, including external tools
 	toolMissing                 map[assemblyToolKey]string // server and command -> user reason
 	updateTimers                map[string]*time.Timer
 	// contextHold delays sending unchanged open documents again while the
@@ -142,6 +143,7 @@ type Manager struct {
 	settings                    setting.LSP
 	logger                      Logger
 	workspaceRoot               string
+	stoppedServers              map[string]bool // explicit stops for this workspace lifetime
 	activeFilePath              string
 	activeRootURI               string
 	activeConnected             bool
@@ -424,7 +426,9 @@ func (m *Manager) ServerHealthSnapshots() []statuscenter.LSPServerHealth {
 	for id, state := range m.states {
 		health := statuscenter.LSPServerHealth{
 			ID: id, Name: filepath.Base(state.cmd), Command: state.cmd, RootURI: state.rootURI,
-			Status: lspStatusLabel(state.status), Error: state.err,
+			ConfiguredCommand: configuredCommand(state.spec), Executable: m.serverExecutableLocked(state),
+			WorkspaceRoot: m.workspaceRoot,
+			Status:        lspStatusLabel(state.status), Error: state.err,
 			Connected: state.status == insight.LSPConnected,
 			Starting:  state.status == insight.LSPStarting,
 			Syncing:   m.syncing, Busy: m.inflight > 0 || m.serverBusyLocked(id),
@@ -446,10 +450,7 @@ func (m *Manager) ServerHealthSnapshots() []statuscenter.LSPServerHealth {
 				health.ErrorMessage = client.ErrorMessage()
 			}
 		}
-		if !state.closing && !state.stopped && state.teardownErr == nil &&
-			(state.status == insight.LSPConnected || state.status == insight.LSPStarting) {
-			health.InstanceID = state.instance
-		}
+		health.InstanceID = m.serverInstanceLocked(state)
 		if state.waiting {
 			health.Status, health.Error = "Waiting for slot", ""
 		}
@@ -470,7 +471,7 @@ func (m *Manager) ServerHealthSnapshots() []statuscenter.LSPServerHealth {
 		if state.closing {
 			health.Status, health.Connected, health.Starting = "Stopping", false, false
 		}
-		if state.stopped && state.teardownErr == nil {
+		if state.stopped && !state.closing && state.teardownErr == nil {
 			health.Status, health.Connected, health.Starting = "Stopped", false, false
 		}
 		out = append(out, health)
@@ -480,7 +481,10 @@ func (m *Manager) ServerHealthSnapshots() []statuscenter.LSPServerHealth {
 		if out[i].Name != out[j].Name {
 			return out[i].Name < out[j].Name
 		}
-		return out[i].RootURI < out[j].RootURI
+		if out[i].RootURI != out[j].RootURI {
+			return out[i].RootURI < out[j].RootURI
+		}
+		return out[i].ID < out[j].ID
 	})
 	return out
 }

@@ -244,6 +244,8 @@ type Model struct {
 	capabilityDraft          *ui.FormModel
 	// lspLanguages is the working server inventory edited by the Language
 	// Servers page; lspLanguagesBase is the saved baseline for dirty state.
+	lspPriorities    map[string]int
+	lspRoot          string
 	lspLanguages     map[string]setting.LSPLanguage
 	lspLanguagesBase map[string]setting.LSPLanguage
 	// onChange tells the page that a value changed, so it can schedule the
@@ -404,6 +406,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "Local History", Group: "IDE", Description: "Automatic project snapshots, retention, and safe restore policy.", Form: m.buildHistoryForm(current.LocalHistory)},
 	}
 	m.categories = append(m.categories, Category{Name: "Agents", Group: "AI", Description: "Built-in roles and reusable named agents.", Form: formModel()})
+	m.lspPriorities = lsp.ServerPriorities
 	m.lspLanguages = cloneLSPLanguages(setting.NormalizeLSP(lsp).Languages)
 	m.lspLanguagesBase = cloneLSPLanguages(m.lspLanguages)
 	m.categories = append(m.categories,
@@ -411,7 +414,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		Category{Name: "MCP", Group: "AI", Description: "Tools and services your agents can call. Search registries or add your own server.", Form: formModel()},
 		Category{Name: "Sources", Group: "AI", Description: "Where Skills and MCP search: built-in registries plus your own repositories and folders.", Form: formModel()},
 		Category{Name: "Acquisition", Group: "AI", Description: "When agents may pick or install capabilities on their own, and the limits they work within.", Form: m.buildAcquisitionForm()},
-		Category{Name: "Language Tools", Group: "IDE", Description: "Configure language servers and review installed tools.", Form: formModel()},
+		Category{Name: "Language Tools", Group: "IDE", Description: "Manage project language servers.", Form: formModel()},
 		Category{Name: "Terminal", Group: "IDE", Description: "The shell integrated terminals start, its environment, and where new terminals open.", Form: m.buildTerminalForm(current.Terminal)},
 		Category{Name: "Notifications", Group: "IDE", Description: "Desktop messages when an agent needs you. To check them, run Test Desktop Notification.", Form: m.buildNotificationsForm(current.UI.DesktopNotifications)},
 	)
@@ -2035,7 +2038,7 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case LanguageServerHealthMsg:
 		if msg.Target == m {
-			m.lspHealth = msg.Servers
+			m.lspHealth, m.lspRoot = msg.Servers, msg.Root
 		}
 		return *m, nil
 	case CodeToolsResultMsg:

@@ -56,6 +56,10 @@ budget, native buttons, focus sequence and hit testing. The Connection popover's
 update action uses this contract; it must not overlap another full-row bar or
 disappear at a constrained width.
 
+On a wrapping action bar, use `KeepWithNext` to keep related actions on one
+row when their full labels fit. Language Tools uses it for **Workspace
+servers** and **Server limit**. At a smaller width they wrap separately.
+
 ## Collections
 
 In Notices, Workspace lists, Local History, Memory, Board, Background jobs

@@ -26,6 +26,16 @@ import (
 )
 
 func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	cmd, held := m.bufferTagKey(msg)
+	if held {
+		return m, cmd
+	}
+	tab := m.interruptEditorAutomation(msg.Code != tea.KeyEsc)
+	model, next := m.routeKeyPress(msg)
+	return model, tea.Batch(cmd, tab, next)
+}
+
+func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	// Symbol documentation under the pointer is passive: a key retires it,
 	// and Escape that closes it does nothing else.
@@ -489,6 +499,14 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	msg = ui.EditorClipboardKey(msg)
 	if cmd, handled := m.routeCompletionKey(msg); handled {
+		return m, cmd
+	}
+	if msg.Code == tea.KeyTab && msg.Mod == 0 {
+		if cmd, ok := m.requestTemplate(m.EditorState.Editor, true); ok {
+			return m, cmd
+		}
+	}
+	if cmd, handled := m.requestTagKey(msg); handled {
 		return m, cmd
 	}
 	if ui.IsCopyChord(msg) {

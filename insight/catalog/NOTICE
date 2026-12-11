@@ -16,3 +16,6 @@ built-in language configurations
 (https://github.com/microsoft/vscode, extensions/*/language-configuration.json),
 MIT License, Copyright (c) Microsoft Corporation. Each entry names its file and
 commit.
+
+editor_pairs.json copies autoClosingPairs, surroundingPairs and autoCloseBefore
+from the same pinned language configurations. See LICENSE-VSCode.

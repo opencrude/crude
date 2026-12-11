@@ -60,8 +60,19 @@ restores a saved layout from each removed rail and preserves the other views.
 It reopens a trusted folder through the real core attach and confirms that
 Problems reports no folder error and analysis can start. It also checks that
 saved editor suggestions resume only for the same folder and connection.
-It checks the Language Tools removal review, the Errand header and suggestion
-cancellation, and the exact command and live output in the job viewer.
+It checks Language Tools row identity after scrolling, the workspace priority
+edit, and the managed removal review. It also checks the Errand header,
+suggestion cancellation, and live job output with the exact command.
+The same gate exercises local editor expansion, the snippet picker, tag
+typing, and the mounted terminal handoff. The opt-in mixed terminal workload
+starts 100 native PTYs without a provider request:
+
+```bash
+CRUDE_TEST_TERMINAL_SCALE=1 go test ./workspace/terminalruntime \
+  -run '^TestTerminalServiceHundredPTYLifecycle$' -count=3 -v
+```
+
+Its live Go heap and raw range sizes are not peak native RSS or model tokens.
 Native Windows and macOS jobs also check directory identity without list access
 on every push and pull request. Windows checks that a parent listing lock does
 not mask a deletion.
@@ -74,6 +85,8 @@ during a typed drain refusal. Run `make test-core-startup` locally.
 command process, terminal, Git, language-server manager, and prompt attachment
 suites. Conventions runs these on Linux and
 Windows, including the native file, process-tree, and PTY cases. The Windows
+terminal checks verify lease handoff, output waits that do not block typing,
+and bounded screen reads that preserve the full text across pages. The Windows
 job also tests the shared pseudo-console adapter. Workspace integration tests
 verify that opening a file after a worktree review blocks the move and that
 patch and shelf operations preserve accepted unsaved text.
@@ -115,11 +128,14 @@ make test-race-tui                    # exhaustive repository race suite
 ```
 
 CI and the Make targets share `python scripts/test_go.py` (normal) and
-`python scripts/test_go.py --race`. They run every package. App, core, session,
-turnloop, viewmodel, workspace and gitrepo use groups formed from discovered
-top-level test, example and fuzz names,
-each exactly once, with at most 200 cases per group. The multi-megabyte upload
-recovery stress case has its own group. Each normal group keeps the 180-second
+`python scripts/test_go.py --race`. They run every package. App, core,
+projectpath, session, turnloop, viewmodel, workspace and gitrepo use groups
+formed from discovered top-level test, example and fuzz names, each exactly
+once, with at most 200 cases per group. The multi-megabyte upload recovery
+and 100,003-entry directory stress cases each have their own group. On
+Windows the directory test timed out during fixture cleanup in a shared run
+and passed alone in 51.5 seconds. Its workload and deadline did not change.
+Each normal group keeps the 180-second
 safety deadline; race groups keep
 300 seconds. No failed group is retried and no individual assertion, workload,
 opt-in skip or performance ceiling changes between the two modes.

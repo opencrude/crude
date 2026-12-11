@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"crude/types/insight"
+	"crude/types/setting"
+	"crude/types/statuscenter"
 )
 
 // Real gopls: a type error is reported once analysis settles, the fix clears
@@ -111,4 +113,77 @@ func goplsRunningIn(root string) bool {
 		}
 	}
 	return false
+}
+
+func TestLanguageToolRealGoplsRootsAndWorkspaceIsolation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts native gopls")
+	}
+	if _, err := exec.LookPath("gopls"); err != nil {
+		t.Skip("gopls is not installed")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	create := func(root string, limit int) *Manager {
+		m := New(nil)
+		t.Cleanup(m.Close)
+		m.SetWorkspaceRoot(root)
+		trustAnalysis(t, m, root)
+		settings := m.Settings()
+		settings.MaxServers = limit
+		settings.ProjectCheck = setting.ProjectCheckOff
+		m.SetSettings(settings)
+		return m
+	}
+	document := func(m *Manager, dir string) {
+		t.Helper()
+		writeTree(t, filepath.Join(dir, "go.mod"), "module example.test/"+filepath.Base(dir)+"\n\ngo 1.22\n")
+		path := filepath.Join(dir, "main.go")
+		writeTree(t, path, "package sample\nvar X = 1\n")
+		editorSource(t, m, path, "package sample\nvar X = 1\n")
+	}
+	root, otherRoot := t.TempDir(), t.TempDir()
+	nested := filepath.Join(root, "inner")
+	first, other := create(root, 1), create(otherRoot, 1)
+	document(first, root)
+	document(first, nested)
+	document(other, otherRoot)
+	await := func(m *Manager, predicate func([]statuscenter.LSPServerHealth) bool) []statuscenter.LSPServerHealth {
+		t.Helper()
+		for {
+			_, changed := m.Changed()
+			health := m.ServerHealthSnapshots()
+			if predicate(health) {
+				return health
+			}
+			select {
+			case <-changed:
+			case <-ctx.Done():
+				t.Fatalf("server state: %+v: %v", health, ctx.Err())
+			}
+		}
+	}
+	otherHealth := await(other, func(h []statuscenter.LSPServerHealth) bool { return statuscenter.RunningLSPCount(h) == 1 })
+	one := await(first, func(h []statuscenter.LSPServerHealth) bool {
+		return len(h) == 2 && statuscenter.RunningLSPCount(h) == 1 && (h[0].Status == "Waiting for slot" || h[1].Status == "Waiting for slot")
+	})
+	for _, item := range one {
+		if item.WorkspaceRoot != root {
+			t.Fatal("wrong workspace", item)
+		}
+	}
+	cfg := first.Settings()
+	cfg.MaxServers = 2
+	first.SetSettings(cfg)
+	both := await(first, func(h []statuscenter.LSPServerHealth) bool { return statuscenter.RunningLSPCount(h) == 2 })
+	if both[0].InstanceID == both[1].InstanceID || both[0].ID == both[1].ID || both[0].RootURI == both[1].RootURI || both[0].Executable == "" || both[0].Executable != both[1].Executable {
+		t.Fatalf("two slots did not serve two exact go roots: %+v", both)
+	}
+	if err := first.ControlServers(ctx, insight.LSPServerControl{WorkspaceRoot: root, Action: "stop", All: true}); err != nil {
+		t.Fatal(err)
+	}
+	await(first, func(h []statuscenter.LSPServerHealth) bool { return len(h) == 0 })
+	if h := other.ServerHealthSnapshots(); len(h) != 1 || h[0].InstanceID != otherHealth[0].InstanceID || !h[0].Connected {
+		t.Fatalf("foreign workspace changed: %+v", h)
+	}
 }

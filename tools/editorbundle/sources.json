@@ -1,0 +1,22 @@
+{
+  "templates": {
+    "url": "https://codeload.github.com/rafamadriz/friendly-snippets/tar.gz/7a1c9f7897a4eb078b157a04c7af81e5869215b1",
+    "revision": "7a1c9f7897a4eb078b157a04c7af81e5869215b1",
+    "sha256": "0d735979e6d200cf8bd3cd0e5a083a4bf5d5bb872acdadfb3f7b3d67dbbeac10"
+  },
+  "format": {
+    "url": "https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz",
+    "revision": "c132f72ae9f5ff80093e7d722c36f03755865b20",
+    "sha256": "253af1cef64c21ada6743ab7b6786116fa00e30a0a42107f860e7a745d0ebfde"
+  },
+  "tags": {
+    "url": "https://codeload.github.com/windwp/nvim-ts-autotag/tar.gz/d7220b55e16ed3c04e88086256def5d282429493",
+    "revision": "d7220b55e16ed3c04e88086256def5d282429493",
+    "sha256": "6252aecf011a21e3556e2a9ce99cdc31a4185274df18f7d377f3017bc3cbe336"
+  },
+  "pairs": {
+    "url": "https://codeload.github.com/microsoft/vscode/tar.gz/0b25cc730fb3ae93e9a3d113634217fe28e4bafd",
+    "revision": "0b25cc730fb3ae93e9a3d113634217fe28e4bafd",
+    "sha256": "b56396c270099f70d34f6272493515feadc20ff7d8698ebc9fed38813ba341dd"
+  }
+}

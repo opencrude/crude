@@ -21,7 +21,6 @@ type LSPPopupState struct {
 	OutlineOpen   bool
 	OutlineRows   []OutlineRow
 	OutlineCursor int
-	RenameInput   *editorPopoverAnchor
 	Hover         *editorPopoverAnchor
 	Outline       *editorPopoverAnchor
 }
