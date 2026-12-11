@@ -111,6 +111,9 @@ type Agent struct {
 	// CommandApprovals holds the session's "Always allow" answers for
 	// commands. Nil records nothing.
 	CommandApprovals CommandApprovals
+	// PermissionDecisions keeps the user's answers to this session's
+	// permission prompts for Auto Review. Nil records nothing.
+	PermissionDecisions PermissionDecisions
 	// PlanInvestigation is set only on a root turn that started in Plan mode.
 	// It grants no generic execution or file-write capability.
 	PlanInvestigation *PlanInvestigationPolicy

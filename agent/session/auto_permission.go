@@ -27,6 +27,7 @@ func (s *Session) bindAgentPermissionPolicy(a *turnloop.Agent) {
 	a.YoloMode = s.YoloEnabled
 	a.PermissionReviewer = s.permissionReviewer(a)
 	a.CommandApprovals = s.permStore
+	a.PermissionDecisions = s.permStore
 	a.PermissionPolicyChanged = s.permissionPolicyChanged
 }
 
@@ -334,6 +335,7 @@ type permissionReviewInput struct {
 		WorkspaceRoot string `json:"workspace_root,omitempty"`
 	} `json:"environment"`
 	UserRequests  []string `json:"user_requests,omitempty"`
+	UserDecisions []string `json:"user_decisions,omitempty"`
 	RecentActions []string `json:"recent_actions,omitempty"`
 }
 
@@ -372,6 +374,7 @@ func permissionReviewPayload(root string, request turnloop.PermissionRequest, li
 	input.Environment.Shell = request.Shell
 	input.Environment.WorkspaceRoot = root
 	input.UserRequests = redact(request.Requests)
+	input.UserDecisions = redact(request.Decisions)
 	input.RecentActions = redact(request.Actions)
 	for {
 		payload, err := json.Marshal(input)
@@ -394,6 +397,8 @@ func permissionReviewPayload(root string, request turnloop.PermissionRequest, li
 			input.UserRequests = input.UserRequests[1:]
 		case len(input.UserRequests) == 1:
 			input.UserRequests = nil
+		case len(input.UserDecisions) > 0:
+			input.UserDecisions = input.UserDecisions[1:]
 		default:
 			return nil, fmt.Sprintf("Auto Review did not check this request: it is larger than the %d KB input limit in Settings.", limit>>10)
 		}

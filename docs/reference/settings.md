@@ -1031,13 +1031,18 @@ a permission prompt would otherwise be required and YOLO is off. Children keep
 their existing capability policies; this setting does not loosen those policies.
 
 The reviewer sees the exact action and arguments, the command checker's
-finding, the OS, shell and workspace path, the user's latest 12 requests and
-the agent's latest 12 tool calls (each clipped at both ends). The requests
-show explicit orders and standing permissions; the tool calls show where the
-agent's work is going, so the reviewer can catch an action that drifted from
-the task deep in a long run. It does not get assistant text, tool results, or
-a fresh read of files or environment variables, so neither the agent nor a
-file it read can argue for an action. The chosen
+finding, the OS, shell and workspace path, the user's latest requests (up to
+64 and 24 KB in total, so short replies such as "ok" do not push an earlier
+permission out), the user's answers to this session's permission prompts
+(allowed, always allowed or denied, latest 32) and the agent's latest 12 tool
+calls (each clipped at both ends). The requests and answers show explicit
+orders, standing permissions and limits: after you allow a `git push`, a
+repeat of that push is authorized, and a denied action stays a limit. The tool
+calls show where the agent's work is going, so the reviewer can catch an
+action that drifted from the task deep in a long run. Answers last as long as
+the session's "Always allow" answers. It does not get assistant text, tool
+results, or a fresh read of files or environment variables, so neither the
+agent nor a file it read can argue for an action. The chosen
 provider receives this input. Crude replaces saved account credentials in
 context excerpts and skips remote review if the action contains a saved
 credential. The exact action is never cut to fit the input limit.

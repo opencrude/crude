@@ -2,6 +2,7 @@ package turnloop
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -217,6 +218,65 @@ func TestAutoReviewSeesTheUserRequestAndEarlierActions(t *testing.T) {
 		if strings.Contains(text, injected) {
 			t.Fatalf("tool output reached Auto Review: %q", text)
 		}
+	}
+}
+
+// A user who allowed "git push" in a prompt was asked again by Auto Review
+// for the same push: the reviewer never saw the answer. The session's
+// answers now reach every later review, for the root and its children.
+func TestAutoReviewSeesTheUserAnswersOfThisSession(t *testing.T) {
+	store := safety.NewPermissionStore()
+	var seen [][]string
+	reviewed := func(a *Agent) {
+		a.PermissionDecisions = store
+		a.PermissionReviewer = func(_ context.Context, request PermissionRequest, _ func(AgentEvent)) PermissionReview {
+			seen = append(seen, request.Decisions)
+			return PermissionReview{Decision: "ask", Reason: "Auto Review was not sure."}
+		}
+	}
+	root, child := newPermissionLifecycleAgent(t), newPermissionLifecycleAgent(t)
+	reviewed(root)
+	reviewed(child)
+	if asked, ran, _ := runCommand(t, root, "git push origin master", "allow"); !asked || !ran {
+		t.Fatalf("first push: asked=%v ran=%v", asked, ran)
+	}
+	if asked, ran, _ := runCommand(t, root, "git push --force origin master", "deny"); !asked || ran {
+		t.Fatalf("force push: asked=%v ran=%v", asked, ran)
+	}
+	runCommand(t, child, "git push origin master", "allow")
+	want := []string{"denied: execute_command: git push --force origin master", "allowed: execute_command: git push origin master"}
+	if len(seen) != 3 || len(seen[0]) != 0 || fmt.Sprint(seen[1]) != fmt.Sprint(want[1:]) ||
+		fmt.Sprint(seen[2]) != fmt.Sprint([]string{want[1], want[0]}) {
+		t.Fatalf("reviews saw %q", seen)
+	}
+	if got := store.Decisions(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("a repeated answer did not move to the end: %q", got)
+	}
+}
+
+// Short replies such as "ok" used up the twelve request slots, so a
+// standing permission given a little earlier was out of view. Requests now
+// share one byte budget with the same worst case as before.
+func TestReviewEvidenceKeepsAnEarlierPermissionPastShortReplies(t *testing.T) {
+	messages := []provider.ChatMessage{provider.NewTextMessage("user", "Commit and push whenever you want.")}
+	for range 40 {
+		messages = append(messages, provider.NewTextMessage("user", "ok"))
+	}
+	evidence := newPermissionEvidence(messages)
+	if len(evidence.requests) != 41 || evidence.requests[0] != "Commit and push whenever you want." {
+		t.Fatalf("requests = %d, first %q", len(evidence.requests), evidence.requests[0])
+	}
+	long := make([]provider.ChatMessage, 30)
+	for i := range long {
+		long[i] = provider.NewTextMessage("user", fmt.Sprintf("%02d ", i)+strings.Repeat("x", 3000))
+	}
+	evidence = newPermissionEvidence(long)
+	total := 0
+	for _, request := range evidence.requests {
+		total += len(request)
+	}
+	if total > reviewRequestBudget+len(evidence.requests)*len(" … ") || !strings.HasPrefix(evidence.requests[len(evidence.requests)-1], "29 ") {
+		t.Fatalf("%d long requests use %d bytes; budget %d", len(evidence.requests), total, reviewRequestBudget)
 	}
 }
 
