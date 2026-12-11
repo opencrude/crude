@@ -93,6 +93,9 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 		case tea.KeyEnter:
 			text := m.input.Value()
 			if strings.TrimSpace(text) == "" {
+				if m.blocking {
+					return m, nil, SubmitHeldEvent{}
+				}
 				return m, nil, nil
 			}
 			refIDs := m.ReferencedIDs()
@@ -102,7 +105,7 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 			// A pending question may leave the composer available for drafting,
 			// but its answer must settle before a prompt can be sent or steered.
 			if m.blocking {
-				return m, nil, nil
+				return m, nil, SubmitHeldEvent{}
 			}
 			if m.thinking && !m.blocking {
 				return m, nil, SteeringSubmitEvent{Text: text, ReferenceIDs: refIDs, DraftRevision: m.draftRevision}

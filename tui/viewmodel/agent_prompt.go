@@ -157,11 +157,14 @@ func (m *App) openNextAgentPrompt() {
 		m.syncAgentPromptBlocking()
 		return
 	}
-	canPresent := m.canPresentAgentPrompt(time.Now())
+	now := time.Now()
+	canPresent := m.canPresentAgentPrompt(now)
 	// Registry order is arrival order. Docked requests stay retained in their
 	// family when the user leaves; only never-docked requests enter the FIFO modal.
 	// Errand starts in a modal, even on its own tab. Only an explicit
 	// Inspect agent action moves that exact request into the ordinary deck.
+	// A deck in the visible session opens at once, even while the user types;
+	// it takes keyboard focus only when the floating prompt could have.
 	for _, state := range append([]*agentPromptState(nil), m.agents.prompts...) {
 		if m.ws.AgentMgr().Node(state.request.agentID) == nil {
 			m.removeAgentPrompt(state)
@@ -181,12 +184,13 @@ func (m *App) openNextAgentPrompt() {
 				m.agents.prompt = nil
 			}
 		}
-		if !state.inline && (canPresent || m.agents.prompt == state) && state.projection != nil && (!m.isErrandAgent(state.request.agentID) || state.inspected) && m.agentPromptInlineEligible(state.request.agentID) {
+		if !state.inline && m.agentPromptDockable(state) && (m.agents.prompt == state || m.deckCanOpen(state.projection, now)) {
+			takeFocus := canPresent
 			if m.agents.prompt == state {
 				m.overlayHost.Close(ui.OverlayAgentPrompt)
-				m.agents.prompt = nil
+				m.agents.prompt, takeFocus = nil, true
 			}
-			m.openInlineAgentPrompt(state)
+			m.openInlineAgentPrompt(state, takeFocus)
 		}
 	}
 	if canPresent && m.agents.prompt == nil && !m.inspectedPromptVisible() && m.overlayHost != nil {
@@ -206,11 +210,29 @@ func (m *App) openNextAgentPrompt() {
 	m.syncAgentPromptBlocking()
 }
 
-// Agent requests can arrive at any time. Use shell input, not a component's
-// cursor state: the editor, all text fields, terminals and the composer have
-// different caret lifecycles. Never preempt an existing modal or pointer drag.
+// Agent requests can arrive at any time. A request may take keyboard focus
+// (a floating prompt, or a deck's choices) only after a pause in shell input,
+// not a component's cursor state: the editor, all text fields, terminals and
+// the composer have different caret lifecycles. Never preempt an existing
+// modal or pointer drag.
 func (m *App) canPresentAgentPrompt(now time.Time) bool {
-	if !m.shellInputQuiet(now) || m.panes.dragActive() || m.rootHost != nil && m.rootHost.HasPointerCapture() {
+	if !m.shellInputQuiet(now) || !m.pointerSettled() {
+		return false
+	}
+	if m.windowManager != nil {
+		for _, fw := range m.windowManager.Windows() {
+			if fw.Visible() && fw.Modal() && fw.ID != string(ui.OverlayAgentPrompt) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// pointerSettled reports that no drag or pointer capture is in progress, so a
+// layout change cannot move content under the pointer.
+func (m *App) pointerSettled() bool {
+	if m.panes.dragActive() || m.rootHost != nil && m.rootHost.HasPointerCapture() {
 		return false
 	}
 	if m.windowManager != nil {
@@ -218,9 +240,6 @@ func (m *App) canPresentAgentPrompt(now time.Time) bool {
 			return false
 		}
 		for _, fw := range m.windowManager.Windows() {
-			if fw.Visible() && fw.Modal() && fw.ID != string(ui.OverlayAgentPrompt) {
-				return false
-			}
 			if host := windowContentHost(fw); host != nil && host.HasPointerCapture() {
 				return false
 			}
@@ -229,12 +248,30 @@ func (m *App) canPresentAgentPrompt(now time.Time) bool {
 	return true
 }
 
+// deckCanOpen reports whether a session deck may show a new panel now. A deck
+// opens without delay; it waits only for a drag, and while the user works in
+// that same focused deck, where a new panel would take the keys.
+func (m *App) deckCanOpen(projection *sessionProjection, now time.Time) bool {
+	if projection == nil || !m.pointerSettled() {
+		return false
+	}
+	return m.shellInputQuiet(now) || projection != m.activeSessionDeck() || !projection.deckFocused
+}
+
+// agentPromptDockable reports that a request belongs in its family's visible
+// deck rather than the floating prompt.
+func (m *App) agentPromptDockable(state *agentPromptState) bool {
+	return state.projection != nil && (!m.isErrandAgent(state.request.agentID) || state.inspected) &&
+		m.agentPromptInlineEligible(state.request.agentID)
+}
+
 func (m *App) tickAgentPrompts(now time.Time) {
-	if m.agents.prompt != nil || len(m.agents.prompts) == 0 || !m.canPresentAgentPrompt(now) {
+	if m.agents.prompt != nil || len(m.agents.prompts) == 0 || !m.pointerSettled() {
 		return
 	}
+	canPresent := m.canPresentAgentPrompt(now)
 	for _, state := range m.agents.prompts {
-		if !state.inline {
+		if !state.inline && (canPresent || m.agentPromptDockable(state) && m.deckCanOpen(state.projection, now)) {
 			m.openNextAgentPrompt()
 			return
 		}
@@ -262,7 +299,9 @@ func (m *App) agentPromptInlineEligible(agentID string) bool {
 	return false
 }
 
-func (m *App) openInlineAgentPrompt(state *agentPromptState) {
+// openInlineAgentPrompt docks the request in its family's deck. With
+// takeFocus false the deck is shown but the caret and keys stay where they are.
+func (m *App) openInlineAgentPrompt(state *agentPromptState, takeFocus bool) {
 	projection := state.projection
 	if projection == nil {
 		return
@@ -290,7 +329,7 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState) {
 		CloseAction: "agent-prompt.close", PreferredHeight: 12,
 		FocusID: focus,
 	})
-	if projection.deck.Active().ID == state.panelID() {
+	if takeFocus && projection.deck.Active().ID == state.panelID() {
 		projection.deckFocused, projection.deckFocus = true, focus
 		if projection == m.activeSessionDeck() {
 			m.setTermDockFocused(false)
@@ -410,7 +449,7 @@ func (m *App) inspectPromptAgent(state *agentPromptState) {
 	}
 	m.restoreAgent(state.request.agentID)
 	if !state.inline {
-		m.openInlineAgentPrompt(state)
+		m.openInlineAgentPrompt(state, true)
 	}
 	// Preserve unrelated windows and their drafts. If one would obscure the
 	// destination, raise the agent's normal tab in its own foreground pane.

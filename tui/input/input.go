@@ -37,6 +37,12 @@ type SteeringSubmitEvent struct {
 
 func (SteeringSubmitEvent) event() {}
 
+// SubmitHeldEvent is Enter while a pending decision holds the session. The
+// draft stays as typed; the shell moves focus to that decision.
+type SubmitHeldEvent struct{}
+
+func (SubmitHeldEvent) event() {}
+
 type SlashCommandEvent struct {
 	Command      string
 	ReferenceIDs []string
