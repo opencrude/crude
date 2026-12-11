@@ -135,6 +135,26 @@ connected picker test checks shared text and author Undo in two shells; the
 editor recovery suite checks private draft recovery after shutdown. These
 are development-binary and connected test results, not installed-release
 or weak-machine evidence.
+
+The connected Windows editor ran three fresh trials at each of 80×24 and
+160×40. The test process was limited to two logical CPUs with processor
+affinity and `GOMAXPROCS=2`. It checked 20 ordinary keys and seven expansions
+per trial, with exact Undo against the original Unicode/CRLF document. The
+large-file trial used 440,032 bytes and waited for exact shared syntax before
+timing expansion. Before that syntax is available, a large file takes plain
+Tab rather than making an edit in unverified source.
+
+| Grid and file | Attach and open to first composition | Ordinary key p95 | First expansion | Median warm expansion | Sampled peak working set |
+|---|---:|---:|---:|---:|---:|
+| 80×24, 208 bytes | 189–223 ms | 1.52–2.54 ms | 26–35 ms | 5.9–6.5 ms | 70.6–71.7 MiB |
+| 160×40, 440,032 bytes | 253–303 ms | 7.76–7.89 ms | 41–46 ms | 25–28 ms | 98.0–99.3 MiB |
+
+CPU samples accounted for 1.28–1.42 s and 2.34–2.53 s respectively. The
+ordinary keys, expansions, Undo, and shared source updates together allocated
+28.2–28.4 MB and 277.2–277.5 MB respectively. The measured outcome is a
+composited frame in a connected test shell, not physical terminal scanout or
+startup of a packaged executable.
+
 The packaging compiler rejects a candidate with an unknown transform or
 template key and identifies the file and entry. The release builder runs the
 embedded asset tests even in instant mode. Archive tests also verify the
