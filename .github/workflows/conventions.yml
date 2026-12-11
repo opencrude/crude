@@ -53,7 +53,10 @@ jobs:
       matrix:
         os: [windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Every test command has its own -timeout. This limit covers compilation:
+    # warm Windows jobs took 17-24 minutes, and compiling tui/viewmodel without
+    # a build cache alone took over 21 minutes.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
