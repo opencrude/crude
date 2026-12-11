@@ -9,13 +9,13 @@ import (
 	"crude/tui/screens/shellterm"
 )
 
-func TestTerminalExitRemovesInstanceFromManagerAndDock(t *testing.T) {
+func TestRemovedTerminalUnmountsFromDock(t *testing.T) {
 	app := newFullTestApp(t)
 	app.terminals.screens["dead"] = shellterm.New(app.Theme, "dead", "dead")
 	app.terminals.dock.Mount("dead", app.terminals.screens["dead"])
 	app.handleTerminalExited(terminalruntime.ExitedMsg{ID: "dead", ExitCode: 0})
 	if app.terminals.dock.Contains("dead") || app.terminals.screens["dead"] != nil {
-		t.Fatal("natural terminal exit left a stale dock instance")
+		t.Fatal("core removal left a stale dock instance")
 	}
 }
 

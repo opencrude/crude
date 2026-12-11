@@ -70,6 +70,7 @@ func planAnalysis(ctx context.Context, discovery *assemblyDiscovery, settings se
 		if l.Source == insight.ToolSourceStore {
 			spec.Command = l.Executable
 		}
+		spec.Executable = l.Executable
 		server, _ := servers.Server(spec.ServerID)
 		pullFromDisk := slices.Contains(server.DiagnosticDiskPull, l.ID)
 		diskEligible := server.DiskPullFiles(runtime.GOOS, func(name string) string {

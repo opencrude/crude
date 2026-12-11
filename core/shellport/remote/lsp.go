@@ -258,12 +258,11 @@ func (l *lspReplica) RestartServer(id string) bool {
 	l.send(coreprotocol.LSPRestartServer, coreprotocol.LSPRequest{ServerID: id})
 	return true
 }
-func (l *lspReplica) StopServer(id string) bool {
-	if !l.hasServer(id) {
-		return false
-	}
-	l.send(coreprotocol.LSPStopServer, coreprotocol.LSPRequest{ServerID: id})
-	return true
+
+// ControlServers applies the action using the retained workspace and server identities.
+func (l *lspReplica) ControlServers(ctx context.Context, request insight.LSPServerControl) error {
+	_, err := l.query(ctx, coreprotocol.LSPControlServers, coreprotocol.LSPRequest{Control: request})
+	return err
 }
 func (l *lspReplica) RequestDocumentSymbols(ctx context.Context, path string) []insight.LSPSymbol {
 	out, _ := l.query(ctx, coreprotocol.LSPRequestDocumentSymbols, coreprotocol.LSPRequest{Path: path})

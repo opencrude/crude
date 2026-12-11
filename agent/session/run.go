@@ -2192,6 +2192,19 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 	parts := append([]string(nil), input.ContextParts...)
 	if origin := input.EffectiveOrigin(); origin == provider.OriginHuman || origin == provider.OriginHumanSteering {
 		if origin == provider.OriginHuman {
+			// Steering carries the mentions it captured before its receipt.
+			agentID := ""
+			if o != nil {
+				agentID = o.ID
+			}
+			mentions, err := s.captureMentionContext(ctx, agentID, "", input)
+			if err != nil {
+				if _, known := errors.AsType[inputPreparationError](err); !known {
+					err = inputPreparationError{err, "Stop the run. Send a new message and pick the @ mention again."}
+				}
+				return result, err
+			}
+			parts = append(parts, mentions...)
 			currentPlan, err := s.activePlanTurnContext(ctx)
 			if err != nil {
 				return result, fmt.Errorf("prepare current plan: %w", err)
@@ -2260,10 +2273,7 @@ func (s *Session) buildUserMessageWithDisplay(input provider.UserInput, model st
 	}
 	refs, err := sessiondb.LoadPromptReferencesByIDs(s.db, input.ReferenceIDs)
 	if err != nil {
-		return provider.ChatMessage{}, nil, nil, inputPreparationError{
-			fmt.Errorf("load selected references: %w", err),
-			"Crude could not read the saved attachments. Check workspace storage before you continue.",
-		}
+		return provider.ChatMessage{}, nil, nil, inputPreparationError{fmt.Errorf("load selected references: %w", err), referenceStorageRepair}
 	}
 	byID := make(map[string]sessiondb.Reference, len(refs))
 	for _, ref := range refs {

@@ -38,9 +38,69 @@ Through `crude_control` against the live core:
    sequence or time. An agent must poll the screen. It cannot tell what the
    terminal printed three seconds ago or what scrolled past between two reads.
 
-Items 1–3 are fixed: `terminal.rows` returns plain text lines with the cursor
-and screen state, `terminal.input` has a `text` kind and lists every kind, and
-`terminal.control` accepts `take_over`. Item 4 and the outcome below remain.
+The control path now returns bounded text pages, supports one ordered input
+sequence, and can transfer or release an exact lease. `terminal.output` reads
+timestamped PTY bytes by sequence and time. `terminal.wait` observes matches,
+quiet intervals and exit off the terminal effect lane. Tests cover a user-to-
+agent handoff, oversized Unicode rows, overwritten text, multiple independent
+waiters and final output before exit. A retained-data gap is explicit.
+
+The connected-shell regression opens a visible terminal, distinguishes a
+holder conflict from a stale lease, runs two commands and returns control to
+the window on the same terminal. It passed five times on Windows, including
+an exit after the final command: the dock stayed visible and read-only, and
+the agent could still read the final marker and exact exit status. Only an
+explicit close removes the transcript. Native tests exercise stop, resume,
+retained kill results and quiet but live children. The opt-in test
+`TestTerminalServiceHundredPTYLifecycle` ran three times on Windows. Each run
+started 100 distinct native PTYs, released 25 concurrent output bursts,
+checked 25 stop/resume cycles and quiet live children, and collected 25 normal
+exits and 75 kills. The burst journals retained about 13 MB in total and
+reported an explicit gap. Waits recovered all 25 final markers and identified
+their exact output chunks. Those range reads returned 458–494 bytes per run;
+the live Go heap grew by 13.5–14.8 MB after collection. These samples exclude
+the native parser and child processes; they are not peak RSS, CPU or token
+measurements.
+
+Three additional Windows runs sampled the test process and its 100 native
+fixture children together. They observed a peak working set of 147–159 MB for
+the test process, and 1.41–1.45 GB summed across all 101 processes. The last
+observed CPU counters accounted for 3.94–4.19 CPU seconds per run. These are
+sampled figures: the working-set sum counts shared pages for each process,
+CPU is a lower bound, and the samples exclude ConPTY host processes. They are
+not release ceilings or measurements of agent context.
+
+The native `TestControlTerminalRecoversAlternateScreenOutputByTime` sends a
+right-arrow key through terminal control to a real PTY. It sees a flag after
+the child's output burst, confirms that a redraw erases it from the screen,
+and recovers it by paging a time range three seconds before the redraw marker.
+It checks the sequence and timestamp against the original match, then waits for
+the child's clean exit. This is a deterministic check, not weak-model play.
+
+`TestTerminalServiceSharedWaitsAndInputHandoffs` attaches three readers to two
+native PTYs before handing input control to different owners. The old leases
+cannot type. The children echo ordered input from the new owners. For each
+match and exit, the readers agree on the terminal, sequence and time. The
+test passed eight times on Windows and five times under the race detector.
+
+On 2026-12-11, `ollama/deepseek-v4.1-flash:1017` played two 7×9 mazes
+through Crude's own terminal tools, without vision or a solver. A line-mode
+replay reached `MAZE_SOLVED 000004b1` in 18 moves with no blocked moves. In
+the first attempt, the game reached its exit but the shell removed the
+terminal before the agent could read its final output. In the full-screen
+run, the agent mounted a visible terminal, used `terminal.rows` to navigate
+the alternate screen, read `MAZE_SOLVED 000004b2` and the PowerShell prompt
+after the game returned, and released control. That run took 22 moves with no
+blocked moves. Both results were checked against the maze's exit record.
+
+The provider recorded peak context use of 61,268 tokens over 49 requests
+for the line-mode attempt and replay together, and 26,287 over 10 requests
+for the full-screen run. Cumulative input was 2,173,201 and 223,077 tokens
+respectively, including 2,125,696 and 202,880 cached tokens. These totals
+include tool discovery and agent reasoning context; they are not the
+terminal's token cost alone. These runs used the user's existing core, so
+they did not isolate peak RSS or CPU. Do not treat them as repeated resource
+measurements. Silence alone cannot establish that a live process hung.
 
 ## Required outcome
 

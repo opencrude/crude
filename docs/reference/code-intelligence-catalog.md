@@ -185,7 +185,9 @@ every new pinned upstream source.
   reference between entries.
 - `LanguageForPath` checks exact file names and file name patterns first,
   then the longest extension, then the interpreter in a `#!` first line of the
-  optional file head. When several languages claim one file (five extensions
+  optional file head. A pattern that leaves a known extension open ranks
+  below that extension: `dockerfile.scm` is Scheme, but `Dockerfile.dev` still
+  matches the Dockerfile pattern. When several languages claim one file (five extensions
   today, for example `.inc` and `.v`), the first by catalog ID wins. Content
   rules that separate them are later work. A mixed six-path benchmark with
   detached editing data measured 1.2–1.6 microseconds, 818 B and 12 objects per

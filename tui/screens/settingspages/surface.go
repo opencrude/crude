@@ -405,7 +405,7 @@ func (s *WorkspaceSettingsSurface) FocusForm() {
 		return
 	}
 	if s.lspServersOpen() {
-		if s.lsp.draft != nil || s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil {
+		if s.lsp.draft != nil || s.lsp.detail != nil || s.model.codeTools.preview != nil {
 			s.focusID(s.lsp.form.ID())
 		} else {
 			s.focusID(s.lsp.filter.ID())
@@ -503,7 +503,7 @@ func (s *WorkspaceSettingsSurface) focusID(id ui.ComponentID) {
 func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 	if s.model != nil && s.model != model {
 		s.model.cancelCodeTools()
-		s.lsp.detail, s.lsp.history = nil, false
+		s.lsp.detail = nil
 		s.lsp.filterTouched = false
 		s.lsp.project.SetChecked(false)
 		s.lsp.installed.SetChecked(false)
@@ -568,9 +568,6 @@ func (s *WorkspaceSettingsSurface) paneTitleParts() []string {
 		if s.lsp.draft == nil {
 			if s.lsp.detail != nil {
 				return []string{"Language Tools", s.lsp.detail.name}
-			}
-			if s.lsp.history {
-				return []string{"Language Tools", "History"}
 			}
 			return []string{"Language Tools"}
 		}
@@ -637,8 +634,6 @@ func (s *WorkspaceSettingsSurface) pageSubtitle() string {
 		return "Command, files and environment for this server."
 	case s.lspServersOpen() && s.lsp.detail != nil:
 		return s.lsp.detailState()
-	case s.lspServersOpen() && s.lsp.history:
-		return "Review the history of tools installed by Crude."
 	case s.lspServersOpen() && s.lsp.project.Checked() && s.model.codeTools.inventory.Project.State == insight.AssemblyScanning:
 		return "Crude is checking this project. Choose Refresh to check again."
 	case s.lspServersOpen() && s.lsp.project.Checked() && s.model.codeTools.inventory.Project.State != insight.AssemblyReady:
@@ -898,7 +893,7 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 	switch {
 	case s.agentsOpen() && s.agents.draft != nil:
 		footer.bar, footer.origin, footer.notice = s.agents.bar, s.agents.Bounds(), s.agents.notice
-	case s.lspServersOpen() && (s.lsp.draft != nil || s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil):
+	case s.lspServersOpen() && (s.lsp.draft != nil || s.lsp.detail != nil || s.model.codeTools.preview != nil):
 		footer.bar, footer.origin = s.lsp.bar, s.lsp.Bounds()
 		footer.notice, footer.ink = s.lsp.notice, ui.ColorError
 		if s.lsp.draft == nil {
@@ -1190,7 +1185,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 			return s.capCatalog.back()
 		case s.lspServersOpen() && s.lsp.draft != nil:
 			return s.lsp.back()
-		case s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil):
+		case s.lspServersOpen() && (s.lsp.detail != nil || s.model.codeTools.preview != nil):
 			return s.lsp.backTool()
 		}
 		return ui.EventResult{Handled: true}
@@ -1594,7 +1589,7 @@ func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
 	if s.lspServersOpen() && s.lsp.draft != nil {
 		return s.lsp.back()
 	}
-	if s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil) {
+	if s.lspServersOpen() && (s.lsp.detail != nil || s.model.codeTools.preview != nil) {
 		return s.lsp.backTool()
 	}
 	return ui.EventResult{}

@@ -14,6 +14,7 @@ import (
 	"crude/tui/screens/connectionpopover"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/panelchrome"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/termdock"
 	"crude/tui/theme"
@@ -48,7 +49,7 @@ var paletteOrder = []string{
 	// Git
 	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
 	// App
-	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "lsp.restart", "remote.connect", "remote.switch",
+	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "settings.languageServers", "lsp.restart", "remote.connect", "remote.switch",
 	"remote.health", "update.check", "update.restart", "diagnostics.report", "app.quit",
 }
 
@@ -211,14 +212,15 @@ func (m *App) paletteCommandAvailable(id string) bool {
 }
 
 type commandPaletteModel struct {
-	th       *theme.Theme
-	items    []cmdEntry
-	filtered []cmdEntry
-	filterEd *ui.TextEdit // shared rune-safe filter engine
-	idx      int
-	callback func(cmdID string) tea.Cmd
-	width    int
-	height   int
+	th                *theme.Theme
+	items             []cmdEntry
+	filtered          []cmdEntry
+	filterEd          *ui.TextEdit // shared rune-safe filter engine
+	idx               int
+	callback          func(cmdID string) tea.Cmd
+	width             int
+	height            int
+	searchPlaceholder string
 }
 
 // filterText returns the current filter query.
@@ -387,11 +389,12 @@ func (m *App) openCommandPicker(model *commandPaletteModel, title string) (tea.M
 	model.height = palH
 
 	frame := ui.BuildCommandPaletteFrame(m.Theme, ui.CommandPaletteSpec{
-		Title:    title,
-		Items:    model.listItems(),
-		Selected: 0,
-		Width:    palW,
-		Height:   palH,
+		Title:             title,
+		SearchPlaceholder: model.searchPlaceholder,
+		Items:             model.listItems(),
+		Selected:          0,
+		Width:             palW,
+		Height:            palH,
 	})
 	// The search field edits the model's filter TextEdit directly.
 	if search := ui.CommandPaletteSearch(frame); search != nil {
@@ -627,8 +630,9 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	case "status.overview":
 		m.toggleWorkspacePanel(termdock.PanelWorkspace)
 	case "lsp.restart":
-		m.StopLSP()
-		m.startLSPForWorkspace()
+		m.refreshLSP()
+	case "settings.languageServers":
+		m.openSettingsAt(setting.ScopeWorkspace, settingsui.PageLanguageTools, "")
 	case "lsp.problems":
 		m.toggleWorkspacePanel(termdock.PanelProblems)
 

@@ -76,6 +76,22 @@ func TestLSPPrepareWorkerCaptureAndCancellation(t *testing.T) {
 		t.Fatal("open-ended dispatch")
 	}
 }
+func TestLanguageToolControlRefusalCarriesWorkspaceGuidance(t *testing.T) {
+	manager := langserver.New(nil)
+	t.Cleanup(manager.Close)
+	a := &actor{ws: &workspace.Workspace{LSPMgr: manager}}
+	run, ok := a.prepareLSP(coreprotocol.Request{Method: coreprotocol.LSPControlServers, Payload: mustTestPayload(coreprotocol.LSPRequest{
+		Control: insight.LSPServerControl{WorkspaceRoot: t.TempDir(), Action: "stop", All: true},
+	})})
+	if !ok {
+		t.Fatal("language tool control route is missing")
+	}
+	result := run(t.Context())
+	if result.Error == nil || result.Error.UserText() != "This workspace has changed. Open Language Tools again." {
+		t.Fatalf("the shell cannot show how to recover from the stale selection: %+v", result.Error)
+	}
+}
+
 func TestLSPSnapshotSettingsDetached(t *testing.T) {
 	manager := langserver.New(nil)
 	t.Cleanup(manager.Close)

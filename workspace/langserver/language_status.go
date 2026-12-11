@@ -70,8 +70,15 @@ func (m *Manager) recomputeLanguageStatusLocked() {
 	case m.activeStatus == insight.LSPConnected:
 		s = insight.LanguageServiceStatus{State: insight.LanguageReady, Message: "Language server is running."}
 	case m.documents[m.activeFilePath] != nil:
-		if state := m.states[m.documents[m.activeFilePath].key]; state != nil && state.stopped {
-			s = insight.LanguageServiceStatus{State: insight.LanguageOff, Label: "Language servers stopped", Message: "Language server is stopped. Start language servers to check files.", Action: insight.LanguageActionStartServers, ActionLabel: "Start Language Servers"}
+		// Start only this file's server: Start all would undo the user's
+		// explicit Stop of every other server in the workspace.
+		key := m.documents[m.activeFilePath].key
+		if state := m.states[key]; state != nil && state.stopped && state.closing {
+			// Start acts on a stopped server, not one that is still closing.
+			s = insight.LanguageServiceStatus{State: insight.LanguageOff, Label: "Language server stopping", Message: fmt.Sprintf("%s is stopping.", state.cmd)}
+		} else if state != nil && state.stopped {
+			s = insight.LanguageServiceStatus{State: insight.LanguageOff, Label: "Language server stopped", Message: fmt.Sprintf("%s is stopped. Start it to check this file.", state.cmd),
+				Action: insight.LanguageActionStartServer, ActionLabel: "Start " + state.cmd, ServerID: key}
 		} else {
 			s = insight.LanguageServiceStatus{State: insight.LanguageIdle, Message: "No results yet. Start language servers to check files.", Action: insight.LanguageActionStartServers, ActionLabel: "Start Language Servers"}
 		}

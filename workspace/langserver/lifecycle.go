@@ -1,6 +1,7 @@
 package langserver
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -54,6 +55,8 @@ type lspClientState struct {
 	closing     bool
 	waiting     bool
 	stopped     bool
+	manual      bool
+	executable  string
 	lastUsed    time.Time
 	// workspacePull is the workspace diagnostic request loop of a server
 	// that offers it (lsp_workspace_pull.go).
@@ -184,6 +187,8 @@ func (m *Manager) setWorkspaceRootLocked(root string) {
 	m.watchedObservations = nil
 	m.assemblyIgnoreRules = nil
 	m.workspaceRoot = root
+	clear(m.stoppedServers)
+	m.toolPaths, m.toolExecutables, m.toolMissing = nil, nil, nil
 	m.discovery = nil
 	m.projects, m.projectOrder = nil, nil
 	m.cancelProjectCheckLocked()
@@ -228,7 +233,12 @@ func (m *Manager) SetSettings(settings setting.LSP) {
 	if m.settings.Completions != settings.Completions || m.settings.AutoComplete != settings.AutoComplete {
 		m.completionGeneration++
 	}
+	rankChanged := !maps.Equal(m.settings.ServerPriorities, settings.ServerPriorities)
 	m.settings = settings
+	if rankChanged {
+		m.rankQueuedServersLocked()
+		m.sortProjectOrderLocked()
+	}
 	if m.analysisGovernor != nil {
 		m.analysisGovernorError = ""
 		if err := m.analysisGovernor.ConfigureWorkspace(m.analysisWorkspace, settings.MaxServers); err != nil {
@@ -242,6 +252,9 @@ func (m *Manager) SetSettings(settings setting.LSP) {
 			m.requestProjectCheckLocked()
 		}
 		m.bumpVersionLocked()
+		if len(m.states) != 0 || len(m.projects) != 0 {
+			m.signalLocked()
+		}
 		m.mu.Unlock()
 		return
 	}
@@ -277,6 +290,7 @@ func (m *Manager) SetSettings(settings setting.LSP) {
 func sameLSPProducerSettings(a, b setting.LSP) bool {
 	// Quota changes govern new admission, never forcibly evict live producers.
 	a.MaxServers = b.MaxServers
+	a.ServerPriorities = b.ServerPriorities
 	a.Diagnostics, a.Completions, a.Hover, a.Definition = b.Diagnostics, b.Completions, b.Hover, b.Definition
 	a.References, a.Outline, a.Rename = b.References, b.Outline, b.Rename
 	a.DiagInEditor, a.DiagInTree, a.DiagInStatus = b.DiagInEditor, b.DiagInTree, b.DiagInStatus
@@ -290,8 +304,12 @@ func sameLSPProducerSettings(a, b setting.LSP) bool {
 // It never fabricates didOpen messages for the contents of the workspace.
 func (m *Manager) StartForWorkspace(root string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.startForWorkspaceLocked(root)
+}
+
+func (m *Manager) startForWorkspaceLocked(root string) {
 	if m.closed {
-		m.mu.Unlock()
 		return
 	}
 	m.setWorkspaceRootLocked(root)
@@ -302,9 +320,10 @@ func (m *Manager) StartForWorkspace(root string) {
 	}
 	m.requestProjectCheckLocked()
 	clear(m.crashes)
+	clear(m.stoppedServers)
 	for _, state := range m.states {
 		state.stopped = false
-		if state.status == insight.LSPFailed {
+		if state.status == insight.LSPFailed && state.teardownErr == nil {
 			m.retireLocked(state)
 		}
 	}
@@ -313,10 +332,9 @@ func (m *Manager) StartForWorkspace(root string) {
 	m.discovery = nil
 	m.requestAssemblyLocked()
 	m.recomputeActiveStatusLocked()
-	if len(m.documents) > 0 || len(m.states) > 0 {
+	if len(m.documents) > 0 || len(m.states) > 0 || len(m.projects) > 0 {
 		m.signalLocked()
 	}
-	m.mu.Unlock()
 }
 
 func (m *Manager) signalLocked() {
@@ -430,9 +448,9 @@ func (m *Manager) reconcile() bool {
 				return true
 			}
 			m.captureServerEvidenceLocked(state)
-			if state.stopped || state.restarting && state.epoch == m.settingsGeneration {
+			if (state.stopped || state.restarting) && state.epoch == m.settingsGeneration {
 				state.client, state.closing, state.status = nil, false, insight.LSPIdle
-				state.instance, state.errorMessage = "", ""
+				state.instance, state.errorMessage, state.err = "", "", ""
 			} else {
 				delete(m.states, key)
 			}
@@ -459,7 +477,7 @@ func (m *Manager) reconcile() bool {
 		m.mu.Unlock()
 		return true
 	}
-	if m.closed || m.paused || m.analysisErrorLocked() != nil || m.runtime == nil || !m.anyWantedLocked() {
+	if m.closed || m.analysisErrorLocked() != nil || m.runtime == nil || !m.anyWantedLocked() {
 		m.mu.Unlock()
 		return false
 	}
@@ -487,7 +505,7 @@ func (m *Manager) reconcile() bool {
 			if m.states[key] == state && !m.retainUnverifiedStopLocked(key, state, stopErr) {
 				m.captureServerEvidenceLocked(state)
 				state.client, state.errorMessage = nil, ""
-				if restart && state.restarting && !state.stopped && !m.paused && !m.closed {
+				if restart && state.restarting && !state.stopped && (!m.paused || state.manual) && !m.closed {
 					// Keep the restart intent on this state until its fresh launch.
 					// Explicit retirement while Stop ran supersedes this intent.
 					m.retireLocked(state)
@@ -500,7 +518,7 @@ func (m *Manager) reconcile() bool {
 			return true
 		default:
 		}
-		if m.documentCountLocked(key) == 0 && !m.projectWantedLocked(key) && time.Since(state.lastUsed) >= time.Duration(m.settings.IdleTimeoutSeconds)*time.Second {
+		if !state.manual && m.documentCountLocked(key) == 0 && !m.projectWantedLocked(key) && time.Since(state.lastUsed) >= time.Duration(m.settings.IdleTimeoutSeconds)*time.Second {
 			m.retireLocked(state)
 			state.keepProjectFacts = true
 			m.mu.Unlock()
@@ -543,7 +561,7 @@ func (m *Manager) reconcile() bool {
 		}
 		key := lspServerKey(rootURI, spec)
 		m.mu.Lock()
-		if m.documents[path] != doc || generation != m.settingsGeneration || m.paused || m.closed || !m.wantedLocked(doc) {
+		if m.documents[path] != doc || generation != m.settingsGeneration || m.closed || !m.wantedLocked(doc) {
 			m.mu.Unlock()
 			return true
 		}
@@ -551,16 +569,30 @@ func (m *Manager) reconcile() bool {
 			key = m.workspaceServerKeyLocked(spec, key)
 		}
 		doc.key, doc.language = key, spec.LanguageID
-		if m.states[key] == nil {
-			m.states[key] = newServerState(rootURI, spec)
-		}
+		m.ensureServerLocked(key, rootURI, spec)
 		m.recomputeActiveStatusLocked()
 		m.mu.Unlock()
 		return true
 	}
-	// Prioritize the active document, then stable order. No eager fan-out.
-	if doc := m.documents[m.activeFilePath]; doc != nil {
+	// The active document wins ties. Rank applies to launches, not to
+	// synchronizing an already connected editor.
+	if m.documents[m.activeFilePath] != nil {
 		paths = append([]string{m.activeFilePath}, paths...)
+	}
+	type candidate struct {
+		key        string
+		state      *lspClientState
+		rank       int
+		foreground bool
+	}
+	var launches []candidate
+	seen := make(map[string]bool)
+	add := func(key string, state *lspClientState, foreground bool) {
+		if state == nil || seen[key] || state.stopped || state.closing || state.teardownErr != nil || state.status != insight.LSPIdle {
+			return
+		}
+		seen[key] = true
+		launches = append(launches, candidate{key, state, m.serverPriorityLocked(state), foreground})
 	}
 	for _, path := range paths {
 		doc := m.documents[path]
@@ -589,45 +621,44 @@ func (m *Manager) reconcile() bool {
 			m.syncDocument(path, doc)
 			return true
 		}
-		if m.startStateLocked(doc.key, state, doc.editor || !m.checkPaths[path], func() bool { return m.documents[path] == doc && m.wantedLocked(doc) }) {
-			return true
+		add(doc.key, state, doc.editor || !m.checkPaths[path])
+	}
+	for _, key := range slices.Sorted(maps.Keys(m.states)) {
+		state := m.states[key]
+		if (state.manual || state.ticket != nil) && m.keyWantedLocked(key) {
+			add(key, state, state.manual)
 		}
 	}
-	// The disk-view scheduler has its own load-fenced launch targets.
 	for _, key := range slices.Sorted(maps.Keys(m.checkLaunches)) {
-		if !m.projectWantedLocked(key) {
-			continue
-		}
-		if state := m.states[key]; state != nil && !state.stopped && !state.closing && state.status != insight.LSPConnected &&
-			m.startStateLocked(key, state, false, func() bool { return m.projectWantedLocked(key) }) {
-			return true
+		if m.projectWantedLocked(key) {
+			add(key, m.states[key], false)
 		}
 	}
-	// Allocate only the next useful background launch. A workspace can have
-	// thousands of project roots, but it does not need a process state or a
-	// queued governor ticket for each of them. The editor loop above owns
-	// first use of newly available slots.
-	if m.liveCountLocked() < m.settings.MaxServers {
+	// Consider only the next project without eagerly retaining one state per
+	// root. A ranked project may queue behind an occupied workspace slot.
+	if m.liveCountLocked() < m.settings.MaxServers || len(m.settings.ServerPriorities) > 0 {
 		for _, key := range m.projectOrder {
-			if !m.projectWantedLocked(key) {
+			if !m.projectWantedLocked(key) || m.stoppedServers[key] || seen[key] {
 				continue
 			}
 			state := m.states[key]
-			if state == nil {
-				producer := m.projects[key]
-				state = newServerState(fileuri.FromPath(producer.Root), producer.Spec)
-				m.states[key] = state
-			}
-			if state.stopped || state.closing || state.status == insight.LSPConnected {
+			if state != nil && (state.status != insight.LSPIdle || state.closing || state.teardownErr != nil) {
 				continue
 			}
-			if m.startStateLocked(key, state, false, func() bool { return m.projectWantedLocked(key) }) {
-				return true
+			producer := m.projects[key]
+			rank := m.settings.ServerPriority(configuredCommand(producer.Spec), producer.Spec.Executable)
+			if m.liveCountLocked() >= m.settings.MaxServers && rank == setting.DefaultServerPriority && (state == nil || !state.waiting) {
+				break
 			}
-			if state.waiting {
-				m.mu.Unlock()
-				return false
-			}
+			state = m.ensureServerLocked(key, fileuri.FromPath(producer.Root), producer.Spec)
+			add(key, state, false)
+			break
+		}
+	}
+	slices.SortStableFunc(launches, func(a, b candidate) int { return cmp.Compare(a.rank, b.rank) })
+	for _, next := range launches {
+		if m.startStateLocked(next.key, next.state, next.foreground, func() bool { return m.keyWantedLocked(next.key) }) {
+			return true
 		}
 	}
 	m.mu.Unlock()
@@ -639,10 +670,10 @@ func (m *Manager) reconcile() bool {
 // with m.mu still held when this state cannot make progress now. stillWanted
 // rechecks the caller's own reason for the server after every unlock.
 func (m *Manager) startStateLocked(key string, state *lspClientState, foreground bool, stillWanted func() bool) bool {
-	if state.status != insight.LSPIdle && !state.waiting {
+	if state.stopped || state.closing || state.teardownErr != nil || state.status != insight.LSPIdle && !state.waiting {
 		return false
 	}
-	if m.liveCountLocked() >= m.settings.MaxServers {
+	if m.liveCountLocked() == m.settings.MaxServers {
 		var idle *lspClientState
 		var idleKey string
 		for candidateKey, candidate := range m.states {
@@ -681,6 +712,7 @@ func (m *Manager) startStateLocked(key string, state *lspClientState, foreground
 		ticket, err := m.analysisGovernor.Submit(governor.Request{
 			Owner:          governor.Owner{Workspace: m.analysisWorkspace, Generation: m.analysisGeneration, Producer: state.instance},
 			WorkspaceLimit: m.settings.MaxServers,
+			Priority:       m.serverPriorityLocked(state),
 		})
 		if err != nil {
 			state.status, state.err = insight.LSPFailed, "Analysis process admission failed; check core capacity and workspace limits: "+err.Error()
@@ -871,6 +903,13 @@ func (c *leasedClient) PullWorkspaceDiagnostics(ctx context.Context) error {
 	return errors.New("the language server does not offer workspace diagnostics")
 }
 
+func (c *leasedClient) Executable() string {
+	if client, ok := c.Client.(interface{ Executable() string }); ok {
+		return client.Executable()
+	}
+	return ""
+}
+
 func (c *leasedClient) ReadyForSave() bool { return readyForSave(c.Client) }
 
 func (c *leasedClient) OnReadinessChanged(fn func()) {
@@ -923,7 +962,7 @@ func (m *Manager) captureServerEvidenceLocked(state *lspClientState) {
 
 func (m *Manager) finishStart(key string, state *lspClientState, client lspclient.Client, err error) {
 	m.mu.Lock()
-	stale := m.states[key] != state || state.closing || m.closed || m.paused ||
+	stale := m.states[key] != state || state.closing || m.closed ||
 		m.analysisErrorLocked() != nil || state.epoch != m.settingsGeneration || !m.keyWantedLocked(key)
 	if stale || err != nil {
 		m.mu.Unlock()
@@ -954,6 +993,9 @@ func (m *Manager) finishStart(key string, state *lspClientState, client lspclien
 		}
 	} else {
 		state.status, state.err, state.lastUsed = insight.LSPConnected, "", time.Now()
+		if observed, ok := client.(interface{ Executable() string }); ok {
+			state.executable = observed.Executable()
+		}
 		state.restarting = false
 		state.workspacePull.failed = false
 		m.captureServerEvidenceLocked(state)
@@ -1737,6 +1779,7 @@ func (m *Manager) stopLocked() {
 	m.cancelUpdatesLocked()
 	m.cancelProjectCheckLocked()
 	for _, state := range m.states {
+		state.manual = false
 		m.retireLocked(state)
 	}
 	for _, doc := range m.documents {
@@ -1789,6 +1832,11 @@ func (m *Manager) Close() {
 // and their indexes.
 func (m *Manager) RestartAll(root string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.restartAllLocked(root)
+}
+
+func (m *Manager) restartAllLocked(root string) {
 	m.stopLocked()
 	clear(m.checkResults)
 	clear(m.checkCounts)
@@ -1799,8 +1847,7 @@ func (m *Manager) RestartAll(root string) {
 			m.bumpVersionLocked()
 		}
 	}
-	m.mu.Unlock()
-	m.StartForWorkspace(root)
+	m.startForWorkspaceLocked(root)
 }
 
 // diagnosticRefresher is a transport that can ask its running server for
@@ -1859,7 +1906,7 @@ func (m *Manager) Recheck() {
 		paths  []string
 	}
 	m.mu.Lock()
-	if m.closed || m.analysisErrorLocked() != nil {
+	if m.closed || m.paused || m.analysisErrorLocked() != nil {
 		m.mu.Unlock()
 		return
 	}
@@ -1925,19 +1972,10 @@ func (m *Manager) RestartServer(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.states[id]
-	if state == nil || m.closed || m.analysisErrorLocked() != nil {
+	if state == nil || m.closed || state.closing || state.teardownErr != nil || state.epoch != m.settingsGeneration || !m.settings.Enabled || m.analysisErrorLocked() != nil {
 		return false
 	}
-	delete(m.crashes, id)
-	root, _ := fileuri.ToPath(state.rootURI)
-	m.invalidateCheckedResultsLocked(func(path, command, key string) bool {
-		return key == id || key == "" && command == state.cmd && pathWithin(root, path)
-	}, "The server was restarted. Crude will check this file again.")
-	m.requestProjectCheckLocked()
-	m.paused, m.manualStart = false, true
-	state.stopped = false
-	m.retireLocked(state)
-	m.signalLocked()
+	m.startServerLocked(id, !state.stopped)
 	return true
 }
 
@@ -1945,16 +1983,10 @@ func (m *Manager) RestartServer(id string) bool {
 func (m *Manager) StopServer(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	state := m.states[id]
-	if state == nil {
+	if m.states[id] == nil || m.closed {
 		return false
 	}
-	state.stopped = true
-	state.waiting = false
-	m.retireLocked(state)
-	m.clearServerDiagnosticsLocked(id)
-	m.recomputeActiveStatusLocked()
-	m.signalLocked()
+	m.stopServerLocked(id)
 	return true
 }
 
@@ -2043,6 +2075,7 @@ func lspServerKey(root string, spec setting.LSPServerSpec) string {
 	// already part of the key, so one server for two languages (a module
 	// file and its sources) is one process.
 	spec.LanguageID = ""
+	spec.ConfiguredCommand, spec.Executable = "", ""
 	spec.RootMarkers, spec.WorkspaceRootMarkers = nil, nil
 	b, _ := json.Marshal(spec)
 	return fmt.Sprintf("%s|%x", root, sha256.Sum256(b))
@@ -2085,7 +2118,12 @@ func (m *Manager) editorActiveLocked() bool {
 }
 
 func (m *Manager) wantedLocked(doc *lspDocument) bool {
-	return m.analysisErrorLocked() == nil && doc != nil && (doc.probes > 0 || doc.editor && m.editorActiveLocked())
+	if m.analysisErrorLocked() != nil || doc == nil {
+		return false
+	}
+	state := m.states[doc.key]
+	return state != nil && state.manual && !state.stopped ||
+		!m.paused && (doc.probes > 0 || doc.editor && m.editorActiveLocked())
 }
 
 func (m *Manager) anyWantedLocked() bool {
@@ -2105,6 +2143,14 @@ func (m *Manager) anyWantedLocked() bool {
 }
 
 func (m *Manager) keyWantedLocked(key string) bool {
+	if state := m.states[key]; state != nil {
+		if state.stopped {
+			return false
+		}
+		if state.manual {
+			return m.settings.Enabled && !m.closed && m.analysisErrorLocked() == nil
+		}
+	}
 	if m.projectWantedLocked(key) {
 		return true
 	}
@@ -2145,5 +2191,6 @@ func (m *Manager) resolveServerLocked(path string) (setting.LSPServerSpec, bool)
 	if executable := m.toolPaths[key]; executable != "" {
 		spec.Command = executable
 	}
+	spec.Executable = m.toolExecutables[key]
 	return spec, true
 }

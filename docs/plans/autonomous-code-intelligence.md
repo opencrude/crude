@@ -75,12 +75,6 @@ pages of its retained rows and check status. Distinguish stale or provisional
 evidence from current results, and panel visibility from workspace coverage.
 Keep the existing workspace diagnostics read for agents without a shell.
 
-Make ordinary language-tool actions accessible from the Language Tools list.
-Keep per-language preferences in the current Settings draft, and keep removal
-behind the exact managed-store review. Link from the list to the server limit.
-Verify pointer and keyboard routes, shared-command tools, external tools and
-changes of Settings scope.
-
 Extend installed-provider acceptance to large mixed projects on the supported
 native platforms. Include nested repositories, distinct build roots and an
 inventory that reaches the scan limit. Compare workspace and closed-file

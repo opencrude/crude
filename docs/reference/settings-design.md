@@ -150,35 +150,29 @@ MCP, Language Tools and Sources anchor their last action row immediately
 above the bottom inset. Status stays above the actions, never below
 them; wrapping actions on narrow panes does not introduce blank bottom rows.
 
-Valid changes to existing servers apply automatically. Choose **Add server**
-to create a complete custom definition. Invalid text remains in the editor and
-cannot replace the last valid configuration.
+Valid changes to existing servers apply automatically. Choose **Add server
+manually** to create a complete custom definition. Invalid text remains in the
+editor and cannot replace the last valid configuration.
 
-Language Tools joins server configuration and the core's installed-tool
-inventory in one table. Installed by identifies Crude-managed and external
-artifacts; an unmatched configuration says Not checked unless the project's
-assembly reports it missing. This project, Installed and All filter the same
-collection. They are adjacent chips on the search row (wrapped below it on
-narrow panes), with the shared progress rule beneath the toolbar while the
-tools load. The rule is the table's top edge, so the column captions follow it
-on the row where Accounts and Agents start their tables. The tool name keeps
-its natural width and Languages takes the rest. **Server limit** is a link at
-the end of the last action row. The secondary actions wrap below the primary
-ones before the link leaves that row; only a page too narrow for both moves it
-to the end of the status row above the actions. The three chips are one keyboard stop: Tab enters the chosen one,
-Left/Right choose the neighbouring scope and hold at the ends, Up returns to
-the search and Down or Tab continues to the table. Only Enter or a click
-opens a tool; Shift+Tab from the table returns to the scope. A tool's
-subtitle states who installed it and its state in this project. This project
-uses an assembly snapshot and Ready means an executable was resolved, not that
-a server is running. The Installed filter is limited to the store
-Overview, Launch, Files and History tabs, with the latter two for managed tools.
-Overview and Files use selectable read-only text; Launch opens each associated
-language's editor. History provides Remove unused. Remove and Remove unused
-first show exact folders, files and measured size, then use the shared native
-Cancel-default confirmation. External and unrecognized entries never gain a
-destructive action. Loading/error states retain the page; stale page/scope/close
-results cannot replace a newer reader. These operations have their own decisions and do not wait for preference writes.
+Language Tools joins launch configurations and installed tools in one table.
+**This project**, **Installed** and **All** filter the same collection. The
+chips wrap below the search on narrow panes. They are one keyboard stop: Tab
+enters the chosen chip, Left and Right choose another, and Down or Tab continues
+to the table. The workspace table shows each tool's **Start priority**. On
+narrow screens the table keeps the tool, project state and priority. The
+installation source and language configurations remain in Details.
+
+**Server limit** sits next to **Workspace servers** on the shared action bar.
+The bar wraps them together when both fit. It uses short labels on narrow
+screens.
+**Servers** opens the same workspace menu as **Workspace servers**. Workspace
+commands stay separate from the clicked row's actions. Choose **Set start
+priority…** in a tool's row menu to edit the same field as Overview. Each
+tool's details provide keyboard and pointer access to its applicable actions.
+Overview and Files use selectable text. Launch opens each associated
+language's editor.
+Removal always uses an exact review and the shared Cancel-default confirmation.
+Loading and errors retain the page; stale reads cannot replace a newer reader.
 
 ## Skills and MCP store
 

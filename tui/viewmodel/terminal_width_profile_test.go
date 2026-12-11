@@ -8,6 +8,7 @@ import (
 
 func TestTerminalWidthProfileInvalidatesOpenFloatingWindow(t *testing.T) {
 	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
 	app.openWorkspaceSettings()
 	window := floatSettingsForTest(app)
 	if window == nil {
@@ -26,8 +27,12 @@ func TestTerminalWidthProfileInvalidatesOpenFloatingWindow(t *testing.T) {
 
 func TestTerminalWidthProfileWithoutMeasurementsDoesNotInvalidateWindow(t *testing.T) {
 	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
 	app.openWorkspaceSettings()
 	window := floatSettingsForTest(app)
+	if window == nil {
+		t.Fatal("settings window not open")
+	}
 	window.Render(app.renderCtx)
 
 	app.applyTerminalWidthProfile(tea.TerminalWidthProfileMsg{})

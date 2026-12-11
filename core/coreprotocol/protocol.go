@@ -84,8 +84,8 @@ func (f *Fault) UserText() string {
 		return "Crude cannot tell if it finished. Check the result before you try again."
 	case FaultFileNotFound:
 		return "Crude cannot find the file."
-	case FaultPlanReviewRefused:
-		return f.Message // The plan review owner supplied user text, not a raw cause.
+	case FaultPlanReviewRefused, FaultLanguageServerControlRefused:
+		return f.Message // The owner supplied user text, not a raw cause.
 	case FaultBackupUnavailable:
 		return localhistory.ErrBackupUnavailable.UserText()
 	case FaultSignatureHelpUnsupported:

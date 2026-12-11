@@ -70,7 +70,6 @@ agent/toolstore/store.go	Package	Generic package field in sorting, not a languag
 agent/toolstore/install.go	Package	Generic package identity field, not a language name.
 workspace/langserver/assembly.go	Package	Generic package identity field, not a language name.
 workspace/project_tool_setup.go	Package	Generic package identity field, not a language name.
-tui/screens/settingspages/language_server_catalog.go	Package	Generic package identity field for matching recorded tool history.
 tui/screens/settingspages/language_tools_projection.go	Package	Generic package identity field matched to catalog data.
 workspace/fileio/skip_dir.go	build	Generic directory browsing exclusion, not language detection.
 insight/syntax/registry.go	dart	Static linked grammar ID and embedded query basename; the catalog owns file detection.

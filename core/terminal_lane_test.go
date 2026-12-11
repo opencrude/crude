@@ -87,6 +87,16 @@ func TestTerminalOperationsDoNotWaitBehindDocumentLane(t *testing.T) {
 		}
 	}
 	waitFor("READY")
+	// Dispatch admits the wait before any input. A wait on the terminal effect
+	// lane would prevent the only input that can produce the match.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	waitRequest := terminalruntime.OutputWait{IDs: []string{info.ID}, After: map[string]uint64{info.ID: 0}, Text: "zzmark", TimeoutMS: 2000}
+	raw, err := testPayload(waitRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := c.Dispatch(ctx, coreprotocol.Request{ID: "wait-output", Owner: c.Owner, WorkspaceID: ws, Method: coreprotocol.TerminalWait, Payload: raw})
 	input := "zzmark"
 	if runtime.GOOS == "windows" {
 		// Print a short successful result rather than a long error that scrolls
@@ -97,6 +107,18 @@ func TestTerminalOperationsDoNotWaitBehindDocumentLane(t *testing.T) {
 		call(fmt.Sprintf("key-%d", i), coreprotocol.TerminalInput, coreprotocol.TerminalInputRequest{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: ch, Text: string(ch)}}, nil)
 	}
 	call("enter", coreprotocol.TerminalInput, coreprotocol.TerminalInputRequest{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: terminalvt.KeyEnter}}, nil)
+	select {
+	case got := <-waiting:
+		if got.Error != nil {
+			t.Fatal(got.Error)
+		}
+		var event terminalruntime.OutputEvent
+		if err := testDecode(got.Payload, &event); err != nil || event.Kind != "match" {
+			t.Fatalf("wait blocked its input: %+v %v", event, err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	waitFor("zzmark")
 	call("close", coreprotocol.TerminalClose, coreprotocol.TerminalIDRequest{ID: info.ID}, nil)
 }

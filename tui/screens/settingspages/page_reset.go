@@ -41,7 +41,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		if scope == setting.ScopeWorkspace {
 			include = append(include, []string{"analysis"}, []string{"prediction"})
 		}
-		return pageOwnership{include: include, exclude: [][]string{{"lsp", "languages"}}}, true
+		return pageOwnership{include: include, exclude: [][]string{{"lsp", "languages"}, {"lsp", "server_priorities"}}}, true
 	case catUI:
 		include := [][]string{{"ui"}}
 		if scope == setting.ScopeApplication {

@@ -233,8 +233,6 @@ documents to read before changing each area.
   — verified Goja probe, one edit path and strict package and release checks.
 - [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)
   — reads, input, timing, lifecycles and concurrency for agent-driven terminals.
-- [Language Tools gives unclear counts and controls](issues/2026-12-09-language-tool-controls.md)
-  — instance ownership, row and workspace actions, and server slot order.
 
 ## Documentation rules
 

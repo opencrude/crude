@@ -1,7 +1,7 @@
 # Editor templates, Emmet and automatic closing
 
-> Status: ACTIVE HANDOFF — approved implementation scope. The standalone Goja
-> probe passed. Crude does not yet ship this feature.
+> Status: IN PROGRESS — local automation is implemented. Full release
+> acceptance is still open.
 
 ## Outcome
 
@@ -71,11 +71,12 @@ One expansion, pair insertion or mirrored edit is one Undo step.
   nesting, repetitions, result bytes and execution. Goja's interrupt is not
   a hard heap or host-call limit: do not expose host I/O or third-party JS,
   and prove that large input is refused before unbounded work.
-- Compare ordinary key-to-paint and trigger-to-visible-edit separately on
-  the [v1 reference machine](../plans/stable-v1.md#gate-1-smooth-on-a-weak-machine).
-  Cover cold and warm runs, large files, rapid input, Unicode/CRLF, linked
-  views, peer edits, and native 80×24 and 160×40. Record startup, memory and
-  allocations. Dropping expansions or delaying typing does not pass.
+- Compare ordinary key-to-paint and trigger-to-visible-edit separately in
+  constrained runs on the development machine. Record the CPU cap, core count,
+  startup, memory and allocations. Cover cold and warm runs, large files,
+  rapid input, Unicode/CRLF, linked views, peer edits, and native 80×24 and
+  160×40. Dropping expansions or delaying typing does not pass. These runs
+  do not replace the [v1 reference machine gate](../plans/stable-v1.md#gate-1-smooth-on-a-weak-machine).
 
 ## Goja evidence and remaining work
 
@@ -107,7 +108,38 @@ weak-machine pass. The tested Goja pin requires `golang.org/x/text v0.43.0`
 and `regexp2/v2`; audit dependency changes, including bidi, smart editing and
 encoding acceptance, before changing the product module.
 
-No product integration has landed. Close this issue only when the package
-gate, installed editor journeys, recovery and performance gates pass; then
-move the shipped contract to the [editor reference](../reference/editor.md)
-and remove the open issue and obsolete plan text.
+The embedded implementation initially hit the 150 ms execution limit while
+building the first stylesheet index under the race detector. Packaging now
+uses the pinned Emmet parser to build the shared CSS, SCSS and Less index.
+The same seven-iteration cold stylesheet benchmark on Windows, repeated
+three times, went from 52.9–59.8 ms and 6.09–6.71 MB allocated per operation
+to 9.9–12.2 ms and 5.02 MB. Eight race-enabled repetitions of the Emmet
+regressions passed without increasing the execution limit. This measures the
+embedded worker, not input-to-paint or weak-machine performance.
+
+The embedded data test expands every one of the 6,343 pinned template
+definitions. Native grammar tests check tag rules against the linked grammars.
+The editor paths share the completion edit, snippet navigation and Undo owners.
+The picker uses language indexes instead of scanning the complete corpus.
+The warmed Go picker-row benchmark went from 154–161 µs to 8.5–8.7 µs on
+Windows in three runs, with the same allocations. The scope test checks that
+the picker keeps every applicable entry in order, without duplicates.
+Rapid-input tests confirm that typing and paste preserve an ordinary Tab
+before the next edit, and that moving the caret prevents the old lookup from
+editing at either position.
+The built Windows shell expanded `!` at 160×40, moved fields and undid the
+expansion. At 50×22, it opened the snippet picker and wrapped selected text in
+the source-relative prompt without a language server. At 80×24, typing `>`
+closed a tag, kept the caret between the tags and undid in one step. The
+connected picker test checks shared text and author Undo in two shells; the
+editor recovery suite checks private draft recovery after shutdown. These
+are development-binary and connected test results, not installed-release
+or weak-machine evidence.
+The packaging compiler rejects a candidate with an unknown transform or
+template key and identifies the file and entry. The release builder runs the
+embedded asset tests even in instant mode. Archive tests also verify the
+upstream licenses.
+Close this issue only after the installed journey, installed recovery and
+constrained development-machine measurements. Then remove the open issue and
+obsolete plan text. The T450-class check remains a stable v1 requirement.
+The [editor reference](../reference/editor.md) records the current behavior.

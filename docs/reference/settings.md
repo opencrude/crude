@@ -1609,35 +1609,45 @@ for the current project, not a complete scan of the computer. The **This
 project**, **Installed** and **All** filters select the project snapshot,
 observed installations or the full catalog. A project tool marked **Ready**
 has a resolved executable; this is not a claim that its server is running.
-If a tool has several connected servers, its row shows how many are running.
-Overview lists each instance and its root. The Problems footer counts those
-same connected instances across the workspace, not tools or pending starts.
-On narrow screens the languages column is omitted, but the tool's Launch tab
-still lists its language configurations. The collection shows total managed
-content size, installed versions and paged history. Each managed tool opens
-Overview, Launch, Files and History tabs with complete, copyable detail and
-file readers: folder and executable, literal file paths/types/sizes/link targets,
-source/download address, digest and checksum origin, licenses, install time,
-installer/approval, workspace use and last use. Unrecognized store entries remain
-visible for inspection. Unmanaged tools are labelled **Outside Crude** and
-cannot be removed.
+A running count lists only connected instances for this workspace and exact
+installation or configured command. Overview shows each resolved root and
+program. A server waiting for a slot is not running. The Problems footer
+counts connected instances across the whole workspace.
 
-Right-click a tool, or select it and use **Actions** or **Shift+F10**.
-The menu acts on the clicked tool, not on another selected row. Open the
-configuration directly, or enable or disable it and select **Save**.
-For a shared command, the menu names actions that affect all its configured
-languages; open **Launch** to change one. Removing a custom configuration
-does not uninstall the program. **Review removal** is available only for tools
-installed by Crude. **Server limit** opens the workspace's process quota in
-Code Intelligence. **Restart servers** and **Stop servers** act on the tool's
-known server instances, not its saved configuration.
+Right-click a tool, or select it and press **Shift+F10**. Start, Stop and
+Restart act only on that tool's servers. They are also available in Details.
+A stopped server waits for an explicit Start; background checks do not start
+it again. When the open file's server is stopped, Problems and the editor
+status offer **Start** for that server only; other stopped servers stay
+stopped. **Workspace servers** has **Start all**, **Stop all** and **Restart
+all**. These actions never affect another workspace. The command palette
+opens this page with **Manage Language Servers**; **Restart Language Servers**
+there is the same Restart all. Enable and Disable
+change the saved configuration instead; they apply automatically. Launch
+lists the configurations that share a tool. Removing a custom configuration
+does not uninstall a program. Only Crude-installed tools offer removal review.
 
-**Set up tools** on the collection opens the project-wide native setup review.
+In Workspace scope, the table shows **Start priority** (**Priority** on
+narrow screens). Choose **Set start priority…** in a tool's row menu or edit the
+field in Overview. It controls which eligible server starts when a slot
+opens. Zero starts first; the default is 1000. At an equal rank, open editor
+work comes first when choosing new starts;
+already queued requests keep their order. A priority change does not interrupt
+live work or move a workspace ahead of another workspace in the core queue.
+**Server limit**, next to **Workspace servers** on the action bar, opens
+the process quota in Code Intelligence.
+
+Installed tools show their source in Overview, including on narrow screens.
+Managed tools also have Files and exact, copyable installation provenance.
+The store retains its audit history; Language Tools does not show a History
+tab. External programs cannot be removed by Crude.
+
+**Set up servers with Errand** opens the project-wide native setup review.
 The same action on a missing tool's detail reviews only that tool, using the
 current project generation. If different packages share the same command, use
 the project-wide review to choose between them. A stale project requires refresh.
 
-**Remove** and **Remove unused** prepare an exact review of managed folders,
+**Remove** and **Review unused tools…** prepare an exact review of managed folders,
 their files and measured bytes before showing a native confirmation with Cancel
 focused. Unused means no recorded workspace use, not permission to delete a live
 process. The core binds the one-shot review to the authenticated shell and
@@ -1647,7 +1657,7 @@ until every exact process joins `Stop`. Generic control cannot confirm removal.
 An error refreshes observed inventory rather than repeating a possibly committed
 deletion. See [tool-store removal](tool-store.md#removal).
 
-Inventory, file enumeration, history, preview and removal run off Update.
+Inventory, file enumeration, preview and removal run off Update.
 Settings-model/request generations and cancellation fence page, scope, close,
 workspace-switch and reopened-window results. Changing the Settings scope does
 not create a second shared store or copy its accounting into preferences.

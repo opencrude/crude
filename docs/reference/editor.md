@@ -1810,6 +1810,39 @@ late old releases cannot retire newer invocations. Close/detach/shutdown revoke
 the corresponding source views. These are consumer/retention bounds, not decoder
 allocation ceilings or native CPU/RSS containment.
 
+### Local snippets and abbreviations
+
+Tab tries a matching local snippet prefix after a chosen completion or an
+active snippet field. If no local snippet matches, a supported markup or
+stylesheet profile can expand an Emmet abbreviation. A compiled language and
+prefix index lets ordinary Tab take effect immediately when there is no
+possible expansion. If a key or paste arrives before a lookup finishes,
+the editor applies plain Tab first at its original caret. Escape, an outside
+click, or an editor change cancels the lookup. A late result cannot edit newer
+text. Use **Insert snippet**, **Expand abbreviation**, and
+**Wrap with abbreviation** from Editor actions. These actions need no model or
+language server. Local snippets read the clipboard only when the chosen snippet
+uses the clipboard variable.
+
+The editor uses the same checked insertion, fields, derived replacements,
+and author Undo for local and server snippets. Emmet runs in a private worker
+using an embedded bundle and a stylesheet index prepared by upstream Emmet
+at build time. Crude ships the compiled local template data with
+the application. Neither feature installs Node or downloads packages at run
+time. `make editor-assets-check` verifies the embedded assets offline. The
+release verification workflow also rebuilds them from pinned upstream inputs
+with `tools/editorbundle/check.sh` and checks that unsupported templates fail
+the import. All release builds run the embedded asset tests, including instant
+builds. Both release archives carry the Emmet, template, pair-rule and tag-rule
+licenses.
+
+The editor uses the imported language rules to surround a selection with a
+pair. For the supported native markup grammars, `>` closes an unmatched start
+tag, `/` after `<` completes the enclosing end tag, and editing one name in a
+matched pair updates the other. The grammar must prove the tag and source
+revision. Comparisons, comments, void tags, and already matched tags do not
+produce a duplicate close. A combined edit uses one Undo step.
+
 ### Numeric completion snippets
 
 Standard completion items may carry a bounded numeric snippet plan through the

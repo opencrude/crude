@@ -15,6 +15,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
+	"crude/internal/testterminal"
 	"crude/types/control"
 )
 
@@ -173,8 +174,184 @@ func TestControlTerminalTakesControlTypesTextAndReadsLines(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
+	wait := func(want string, after uint64) terminalruntime.OutputEvent {
+		t.Helper()
+		var hit terminalruntime.OutputEvent
+		decode(call("terminal.wait", terminalruntime.OutputWait{IDs: []string{info.ID}, After: map[string]uint64{info.ID: after}, Text: want, TimeoutMS: 10000}), &hit)
+		if hit.Kind != "match" || hit.Match != want || hit.ID != info.ID || hit.Sequence <= after {
+			t.Fatalf("wait returned %+v", hit)
+		}
+		return hit
+	}
+	ready := wait("READY", 0)
 	waitLine("READY")
-	decode(call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "text", Data: []byte(text)}), &struct{}{})
-	decode(call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: terminalvt.KeyEnter}}), &struct{}{})
+	decode(call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "sequence", Parts: []coreprotocol.TerminalInputPart{{Kind: "text", Text: text}, {Kind: "key", Key: terminalvt.Key{Code: terminalvt.KeyEnter}}}}), &struct{}{})
+	hit := wait("TYPED_LINE", ready.Sequence)
 	waitLine("TYPED_LINE")
+	var output terminalruntime.OutputPage
+	decode(call("terminal.output", terminalruntime.OutputQuery{ID: info.ID, After: &ready.Sequence}), &output)
+	if output.Gap || output.Next < hit.Sequence || len(output.Chunks) == 0 {
+		t.Fatalf("output did not retain the match: %+v", output)
+	}
+	second := "SECOND_LINE"
+	if runtime.GOOS == "windows" {
+		second = "echo " + second
+	}
+	decode(call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "text", Text: second + "\r"}), &struct{}{})
+	wait("SECOND_LINE", output.Next)
+	waitLine("SECOND_LINE")
+	decode(call("terminal.release", lease), &struct{}{})
+	if _, err := a.ws.Terminals.Acquire(info.ID, terminalruntime.Controller{ClientID: "window", Epoch: 1}); err != nil {
+		t.Fatalf("released lease did not return control: %v", err)
+	}
+	if r := call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "text", Text: "stale"}); r.State != control.Failed {
+		t.Fatal("released agent still had input control")
+	}
+}
+
+func TestControlTerminalRecoversAlternateScreenOutputByTime(t *testing.T) {
+	a := controlExecutionFixture(t)
+	owner := coreprotocol.Owner{ClientID: "agent:reader", Epoch: 1}
+	call := func(command string, input, out any) {
+		t.Helper()
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, _, ok := a.prepareControlDomain(control.Request{ID: command, CommandID: command, Input: raw}, owner)
+		if !ok {
+			t.Fatalf("no route for %s", command)
+		}
+		result := run(t.Context())
+		if result.State != control.Committed {
+			t.Fatalf("%s: %+v", command, result.Fault)
+		}
+		if len(result.Output) > control.MaxValueBytes {
+			t.Fatalf("%s returned %d bytes above the control receipt limit", command, len(result.Output))
+		}
+		if out != nil {
+			if err := json.Unmarshal(result.Output, out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	const flag = "FLAG-9D8F"
+	command, args := testterminal.Command(t, "timed-redraw", flag)
+	var info terminalruntime.Info
+	call("terminal.create", terminalruntime.CreateOptions{Command: command, Args: args, Cols: 40, Rows: 6}, &info)
+	var lease terminalruntime.Lease
+	call("terminal.control", coreprotocol.TerminalIDRequest{ID: info.ID}, &lease)
+	wait := func(text string, after uint64) terminalruntime.OutputEvent {
+		t.Helper()
+		var event terminalruntime.OutputEvent
+		call("terminal.wait", terminalruntime.OutputWait{IDs: []string{info.ID}, After: map[string]uint64{info.ID: after}, Text: text, TimeoutMS: 10000}, &event)
+		if event.Kind != "match" || event.ID != info.ID || event.Match != text || event.Sequence <= after {
+			t.Fatalf("wait for %q: %+v", text, event)
+		}
+		return event
+	}
+	rows := func(want string) terminalText {
+		t.Helper()
+		var row terminalText
+		call("terminal.rows", coreprotocol.TerminalRowsRequest{ID: info.ID, Start: -1, Count: 6}, &row)
+		if !row.AltScreen || !slices.Contains(row.Lines, want) {
+			t.Fatalf("alternate screen does not show %q: mode=%v, lines=%q", want, row.AltScreen, row.Lines)
+		}
+		return row
+	}
+	ready := wait("Move right", 0)
+	rows(ready.Match)
+	call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: terminalvt.KeyRight}}, nil)
+	shown := wait(flag, ready.Sequence)
+	rows(flag)
+	marker := wait("Redraw complete", shown.Sequence)
+	if row := rows(marker.Match); strings.Contains(strings.Join(row.Lines, "\n"), flag) {
+		t.Fatalf("redraw did not overwrite the flag: %q", row.Lines)
+	}
+	// Compute the requested range from the marker alone. The flag observation
+	// above is independent evidence; it does not supply the range or cursor.
+	from, until := marker.Time.Add(-3500*time.Millisecond), marker.Time.Add(-2500*time.Millisecond)
+	var text strings.Builder
+	var after *uint64
+	found := false
+	for {
+		var page terminalruntime.OutputPage
+		call("terminal.output", terminalruntime.OutputQuery{ID: info.ID, From: from, Until: until, After: after}, &page)
+		if page.Gap || after != nil && page.Next <= *after {
+			t.Fatalf("missing range evidence: gap=%v next=%d", page.Gap, page.Next)
+		}
+		for _, chunk := range page.Chunks {
+			if chunk.Time.Before(from) || !chunk.Time.Before(until) {
+				t.Fatalf("chunk %d is outside the requested range", chunk.Sequence)
+			}
+			found = found || chunk.Sequence == shown.Sequence && chunk.Time.Equal(shown.Time)
+			text.WriteString(chunk.Text)
+		}
+		if !page.More {
+			break
+		}
+		after = &page.Next
+	}
+	if !found || strings.Count(text.String(), flag) != 1 || strings.Contains(text.String(), marker.Match) {
+		t.Fatalf("timed read did not return the exact hidden flag: observed=%v bytes=%d", found, text.Len())
+	}
+	call("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "text", Text: "q"}, nil)
+	var exit terminalruntime.OutputEvent
+	call("terminal.wait", terminalruntime.OutputWait{IDs: []string{info.ID}, Exit: true, TimeoutMS: 10000}, &exit)
+	if exit.Kind != "exit" || exit.ProcessState != terminalruntime.ProcessExited || exit.ExitCode != 0 {
+		t.Fatalf("native fixture exited incorrectly: %+v", exit)
+	}
+}
+
+func TestControlTerminalRowsPagesOversizedUnicodeWithoutLosingBytes(t *testing.T) {
+	long := strings.Repeat("界<", 20_000)
+	rows := terminalruntime.Projection{Grid: terminalvt.Projection{Start: 5, Total: 7, Cells: [][]terminalvt.Cell{{{Text: long, Width: 1}}, {{Text: "last", Width: 1}}}}}
+	var got []string
+	offset := 0
+	for step := 0; step < 40; step++ {
+		page, err := projectTerminalText(rows, offset, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(page)
+		if err != nil || len(raw) > control.MaxValueBytes || len(page.Lines) == 0 {
+			t.Fatalf("invalid page: %d bytes, %d lines, %v", len(raw), len(page.Lines), err)
+		}
+		if page.Start == 5 && offset != 0 {
+			got[0] += page.Lines[0]
+			got = append(got, page.Lines[1:]...)
+		} else {
+			got = append(got, page.Lines...)
+		}
+		if !page.More {
+			if !slices.Equal(got, []string{long, "last"}) {
+				t.Fatalf("row bytes changed: %d rows, first %d bytes", len(got), len(got[0]))
+			}
+			return
+		}
+		if page.NextStart == rows.Grid.Start && page.NextTextOffset <= offset {
+			t.Fatal("continuation made no progress")
+		}
+		rows.Grid.Cells = rows.Grid.Cells[page.NextStart-rows.Grid.Start:]
+		rows.Grid.Start, offset = page.NextStart, page.NextTextOffset
+	}
+	t.Fatal("screen did not finish paging")
+}
+
+func TestControlTerminalRowsStylesAreOptionalAndCoalesce(t *testing.T) {
+	fg := terminalvt.Color{Explicit: true, R: 1, G: 2, B: 3}
+	styled := []terminalvt.Cell{{Text: "界", Width: 2, FG: fg}, {Width: 0}, {Text: "a", Width: 1, FG: fg}, {Text: "b", Width: 1, Style: terminalvt.Style{Bold: true}}}
+	projection := terminalruntime.Projection{Grid: terminalvt.Projection{Cells: [][]terminalvt.Cell{styled}}}
+	plain, err := projectTerminalText(projection, 0, false)
+	if err != nil || len(plain.StyleRuns) != 0 {
+		t.Fatalf("ordinary read included styles: %+v %v", plain, err)
+	}
+	page, err := projectTerminalText(projection, len("界"), true)
+	if err != nil || len(page.StyleRuns) != 1 || !slices.Equal(page.StyleRuns[0], []terminalStyleRun{{0, 1, 0x010203, -1, 0}, {1, 2, -1, -1, 1}}) {
+		t.Fatalf("bad styled continuation: %+v %v", page, err)
+	}
+	whole, err := projectTerminalText(projection, 0, true)
+	if err != nil || len(whole.StyleRuns[0]) != 2 || whole.StyleRuns[0][0][1] != len("界a") {
+		t.Fatal("adjacent matching styles did not coalesce")
+	}
 }

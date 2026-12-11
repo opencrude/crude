@@ -187,7 +187,7 @@ func TestConnectedPerformanceSnapshotLifecycle(t *testing.T) {
 	if app.perf.inFlight || !strings.Contains(screen.Report(), fmt.Sprintf("Core process (pid %d)", os.Getpid())) {
 		t.Fatal("Update did not install the separate core snapshot")
 	}
-	paint("Overview", "Memory", "CPU")
+	paint("Overview", " memory ", " CPU ")
 	selectSection("Core", perfdash.SectionCore)
 	paint("Workspace actor step", "Actor time by work")
 	selectSection("Resources", perfdash.SectionResources)

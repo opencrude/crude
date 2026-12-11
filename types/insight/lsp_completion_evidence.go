@@ -95,6 +95,25 @@ func CloneCompletionItem(in CompletionItem) CompletionItem {
 		plan.Occurrences = slices.Clone(plan.Occurrences)
 		for i := range plan.Occurrences {
 			plan.Occurrences[i].Choices = slices.Clone(plan.Occurrences[i].Choices)
+			if source := plan.Occurrences[i].Transform; source != nil {
+				spec := *source
+				spec.Format = slices.Clone(spec.Format)
+				for i, part := range spec.Format {
+					if part.Group != nil {
+						value := *part.Group
+						spec.Format[i].Group = &value
+					}
+					if part.If != nil {
+						value := *part.If
+						spec.Format[i].If = &value
+					}
+					if part.Else != nil {
+						value := *part.Else
+						spec.Format[i].Else = &value
+					}
+				}
+				plan.Occurrences[i].Transform = &spec
+			}
 		}
 		in.Snippet = &plan
 	}

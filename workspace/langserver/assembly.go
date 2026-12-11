@@ -173,11 +173,13 @@ func (m *Manager) publishAssembly(ctx context.Context, discovery *assemblyDiscov
 	}
 	m.assembly = plan
 	m.toolPaths = map[assemblyToolKey]string{}
+	m.toolExecutables = map[assemblyToolKey]string{}
 	m.toolMissing = map[assemblyToolKey]string{}
 	var producers []insight.LSPProjectProducer
 	for _, language := range plan.Languages {
 		switch language.Status {
 		case insight.ToolReady:
+			m.toolExecutables[assemblyToolKey{language.ServerID, language.Command}] = language.Executable
 			if language.Source == insight.ToolSourceStore {
 				m.toolPaths[assemblyToolKey{language.ServerID, language.Command}] = language.Executable
 			}

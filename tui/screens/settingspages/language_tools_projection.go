@@ -10,6 +10,7 @@ import (
 	"crude/insight/catalog"
 	"crude/types/insight"
 	"crude/types/statuscenter"
+	"runtime"
 )
 
 // languageToolRow joins configurations only to installations with evidence of
@@ -265,30 +266,57 @@ func languageToolRows(servers []lspServer, inventory insight.CodeToolInventory) 
 	return rows
 }
 
-// instances returns the live language-server instances that run this tool.
-// Installed tools match their exact executable; a configuration without an
-// installation record matches its command name.
-func (r languageToolRow) instances(health []statuscenter.LSPServerHealth) []statuscenter.LSPServerHealth {
-	executable := ""
-	switch {
-	case r.managed != nil:
-		executable = r.managed.Executable
-	case r.external != nil:
-		executable = r.external.Executable
+// runtimeKey distinguishes installed artifacts even when their names match.
+func (r languageToolRow) runtimeKey() string {
+	if r.managed != nil {
+		return r.managed.Executable
 	}
+	if r.external != nil {
+		return r.external.Executable
+	}
+	return r.command
+}
+
+func (r languageToolRow) instances(health []statuscenter.LSPServerHealth) []statuscenter.LSPServerHealth {
 	var out []statuscenter.LSPServerHealth
 	for _, server := range health {
-		switch {
-		case executable != "" && filepath.IsAbs(server.Command):
-			if server.Command != executable {
-				continue
+		command := mapDefault(server.ConfiguredCommand, server.Command)
+		if r.managed != nil || r.external != nil {
+			if server.Executable != "" && sameServerProgram(server.Executable, r.runtimeKey()) {
+				out = append(out, server)
 			}
-		case r.command == "" || filepath.Base(server.Command) != filepath.Base(r.command):
-			continue
+		} else if r.command != "" && sameServerProgram(command, r.command) {
+			out = append(out, server)
 		}
-		out = append(out, server)
 	}
 	return out
+}
+
+func sameServerProgram(a, b string) bool {
+	if filepath.IsAbs(a) && filepath.IsAbs(b) {
+		a, b = filepath.Clean(a), filepath.Clean(b)
+		if runtime.GOOS == "windows" {
+			return strings.EqualFold(a, b)
+		}
+	}
+	return a == b
+}
+
+func (c *lspCatalog) instances(tool languageToolRow) []statuscenter.LSPServerHealth {
+	m := c.model()
+	inventory := m.codeTools.inventory
+	return slices.DeleteFunc(tool.instances(m.lspHealth), func(server statuscenter.LSPServerHealth) bool {
+		if m.lspRoot != "" && !sameServerProgram(server.WorkspaceRoot, m.lspRoot) {
+			return true
+		}
+		if tool.managed != nil || tool.external != nil || server.Executable == "" {
+			return false
+		}
+		// An installed artifact owns its runtime row, even if a separate draft
+		// configuration happens to name the same tool.
+		return slices.ContainsFunc(inventory.Tools, func(t insight.CodeTool) bool { return sameServerProgram(t.Executable, server.Executable) }) ||
+			slices.ContainsFunc(inventory.Unmanaged, func(t insight.UnmanagedCodeTool) bool { return sameServerProgram(t.Executable, server.Executable) })
+	})
 }
 
 // runtimeLabel counts the same ready instances as the Problems footer and
@@ -311,20 +339,27 @@ func runtimeLabel(instances []statuscenter.LSPServerHealth) string {
 // instance but a stopped one reads Stopped.
 func runtimeState(instances []statuscenter.LSPServerHealth) string {
 	state := ""
-	rank := map[string]int{"": 0, "Stopped": 1, "Running": 2, "Starting": 3, "Failed": 4}
+	rank := map[string]int{"": 0, "Stopped": 1, "Running": 2, "Waiting for slot": 3, "Starting": 4, "Stopping": 5, "Failed": 6}
 	for _, server := range instances {
-		current := "Stopped"
-		switch {
-		case server.Error != "":
-			current = "Failed"
-		case server.Starting || server.Status == "Waiting for slot" || server.Status == "Stopping":
-			current = "Starting"
-		case server.Connected:
-			current = "Running"
-		}
+		current := serverRuntimeState(server)
 		if rank[current] > rank[state] {
 			state = current
 		}
 	}
 	return state
+}
+
+func serverRuntimeState(server statuscenter.LSPServerHealth) string {
+	current := "Stopped"
+	switch {
+	case server.Error != "":
+		current = "Failed"
+	case server.Status == "Waiting for slot" || server.Status == "Stopping":
+		current = server.Status
+	case server.Starting:
+		current = "Starting"
+	case server.Connected:
+		current = "Running"
+	}
+	return current
 }

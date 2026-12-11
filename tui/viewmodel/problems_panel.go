@@ -203,6 +203,8 @@ func (m *App) problemsStatus(insights insight.ProjectInsights) problems.Status {
 		status.Action = "language:trust"
 	case insight.LanguageActionStartServers:
 		status.Action = "lsp:start-all"
+	case insight.LanguageActionStartServer:
+		status.Action = "lsp:start-server:" + insights.Language.ServerID
 	case insight.LanguageActionRestartServer:
 		// One button restarts what failed: the named server, or every failed
 		// one when there are several. Running servers keep their work.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,9 +61,9 @@ func run(args []string) (result error) {
 		}
 		_, err := io.WriteString(os.Stdout, args[1])
 		return err
-	case "echo", "query", "emit-after-key":
+	case "echo", "query", "emit-after-key", "burst-after-key", "timed-redraw":
 		if (args[0] == "echo" && len(args) > 2) || (args[0] == "query" && len(args) != 1) ||
-			(args[0] == "emit-after-key" && len(args) != 2) {
+			((args[0] == "emit-after-key" || args[0] == "burst-after-key" || args[0] == "timed-redraw") && len(args) != 2) {
 			return fmt.Errorf("invalid fixture arguments")
 		}
 		fd := int(os.Stdin.Fd())
@@ -84,12 +85,25 @@ func run(args []string) (result error) {
 				result = err
 			}
 		}()
-		if args[0] == "emit-after-key" {
+		if args[0] == "timed-redraw" {
+			return timedRedraw(args[1])
+		}
+		if args[0] == "emit-after-key" || args[0] == "burst-after-key" {
 			if _, err := io.WriteString(os.Stdout, "CHILD_READY"); err != nil {
 				return err
 			}
 			var key [1]byte
 			if _, err := io.ReadFull(os.Stdin, key[:]); err != nil {
+				return err
+			}
+			if args[0] == "burst-after-key" {
+				block := strings.Repeat(strings.Repeat("x", 36)+"\r\n", 128)
+				for range 192 {
+					if _, err := io.WriteString(os.Stdout, block); err != nil {
+						return err
+					}
+				}
+				_, err := io.WriteString(os.Stdout, args[1]+"\r\n")
 				return err
 			}
 			if _, err := io.WriteString(os.Stdout, args[1]); err != nil {
@@ -129,4 +143,41 @@ func run(args []string) (result error) {
 	default:
 		return fmt.Errorf("unknown fixture role %q", args[0])
 	}
+}
+
+func timedRedraw(flag string) error {
+	const alternate = "\x1b[?1049h"
+	const redraw = "\x1b[2J\x1b[H"
+	if _, err := io.WriteString(os.Stdout, alternate+redraw+"Move right"); err != nil {
+		return err
+	}
+	var move [3]byte
+	if _, err := io.ReadFull(os.Stdin, move[:]); err != nil {
+		return err
+	}
+	if string(move[:]) != "\x1b[C" {
+		return fmt.Errorf("expected right arrow, got %q", move)
+	}
+	block := strings.Repeat(strings.Repeat("x", 36)+"\r\n", 128)
+	for range 16 {
+		if _, err := io.WriteString(os.Stdout, block); err != nil {
+			return err
+		}
+	}
+	if _, err := io.WriteString(os.Stdout, redraw+flag); err != nil {
+		return err
+	}
+	time.Sleep(3 * time.Second)
+	if _, err := io.WriteString(os.Stdout, redraw+"Redraw complete"); err != nil {
+		return err
+	}
+	var done [1]byte
+	if _, err := io.ReadFull(os.Stdin, done[:]); err != nil {
+		return err
+	}
+	if done[0] != 'q' {
+		return fmt.Errorf("expected q, got %q", done)
+	}
+	_, err := io.WriteString(os.Stdout, "\x1b[?1049l")
+	return err
 }

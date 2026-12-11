@@ -59,6 +59,8 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 		placeholder = "42"
 	case TextPromptComment:
 		placeholder = "comment"
+	case TextPromptAbbreviation:
+		placeholder = "p"
 	}
 
 	field := NewTextField(ComponentID(TextPromptFieldID), tokens)
@@ -82,6 +84,8 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 		hintText = "enter jump · esc cancel"
 	case TextPromptComment:
 		hintText = "enter save · esc cancel"
+	case TextPromptAbbreviation:
+		hintText = "enter wrap · esc cancel"
 	}
 	hint := dialogLabel(th, "text-prompt/hint", hintText, ColorMuted, cell.AttrItalic)
 

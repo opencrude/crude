@@ -1,0 +1,10 @@
+{
+  "html": {"type": "markup", "syntax": "html", "prefer": ["!"]},
+  "xml": {"type": "markup", "syntax": "xml"},
+  "jsx": {"type": "markup", "syntax": "jsx"},
+  "tsx": {"type": "markup", "syntax": "jsx"},
+  "pug": {"type": "markup", "syntax": "pug"},
+  "css": {"type": "stylesheet", "syntax": "css"},
+  "scss": {"type": "stylesheet", "syntax": "scss"},
+  "less": {"type": "stylesheet", "syntax": "less"}
+}

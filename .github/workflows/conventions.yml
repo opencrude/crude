@@ -75,6 +75,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Folder check regressions failed' }
           go test -count=1 -timeout=90s ./app/internal/... ./core/internal/... ./core/remoteaccess ./tui/viewstate ./tui/placenav ./agent/planevidence ./internal/conpty ./workspace/commandrun ./workspace/docsave ./workspace/historyruntime ./workspace/projectstore ./workspace/projectcontext ./workspace/workstatus ./workspace/promptrefs ./internal/terminalvt ./workspace/terminalruntime ./workspace/transcript
           if ($LASTEXITCODE -ne 0) { throw 'Native runtime owner regressions failed' }
+          go test -count=1 -timeout=90s -run '^Test(ControlTerminalRowsPagesOversizedUnicodeWithoutLosingBytes|ControlTerminalTakesControlTypesTextAndReadsLines|ControlTerminalRecoversAlternateScreenOutputByTime|TerminalOperationsDoNotWaitBehindDocumentLane|WorkspacePriorityDoesNotJumpAnotherWorkspaceOrEvictWork)$' ./core ./insight/governor
+          if ($LASTEXITCODE -ne 0) { throw 'Native terminal control or priority checks failed' }
           go test -count=1 -timeout=8m ./workspace/gitrepo ./workspace/langserver
           if ($LASTEXITCODE -ne 0) { throw 'Native Git owner regressions failed' }
       - name: Windows agent shell and output
