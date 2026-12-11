@@ -13,7 +13,7 @@ import (
 )
 
 func platformOpenBrowser(ctx context.Context, rawURL string) error {
-	name, args := desktopCommand(runtime.GOOS, rawURL, false)
+	name, args := desktopCommand(rawURL, false)
 	if err := exec.CommandContext(ctx, name, args...).Run(); err != nil {
 		return fmt.Errorf("open browser: %w", err)
 	}
@@ -21,7 +21,7 @@ func platformOpenBrowser(ctx context.Context, rawURL string) error {
 }
 
 func platformOpenPath(ctx context.Context, path string, reveal bool) error {
-	name, args := desktopCommand(runtime.GOOS, path, reveal)
+	name, args := desktopCommand(path, reveal)
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = time.Second
 	output := &desktopOutput{}
@@ -30,6 +30,19 @@ func platformOpenPath(ctx context.Context, path string, reveal bool) error {
 		return fmt.Errorf("open %s: %w (%s)", filepath.Base(path), errors.Join(err, ctx.Err()), output.data)
 	}
 	return nil
+}
+
+func desktopCommand(path string, reveal bool) (string, []string) {
+	if runtime.GOOS == "darwin" {
+		if reveal {
+			return "open", []string{"-R", path}
+		}
+		return "open", []string{path}
+	}
+	if reveal {
+		path = filepath.Dir(path)
+	}
+	return "xdg-open", []string{path}
 }
 
 type desktopOutput struct{ data []byte }

@@ -25,7 +25,7 @@ func TestTemplatePrefixIndexCoversAutomaticEntries(t *testing.T) {
 				}
 				for _, prefix := range entry.Prefix {
 					if prefix != "" && !strings.ContainsRune(prefix, '\n') {
-						want[language+"\t"+prefix+"|"] = true
+						want[language+"\t"+prefix] = true
 					}
 				}
 			}

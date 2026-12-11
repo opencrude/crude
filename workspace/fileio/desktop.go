@@ -34,18 +34,3 @@ func OpenDesktopPathContext(ctx context.Context, path string, reveal bool) error
 	}
 	return platformOpenPath(ctx, path, reveal)
 }
-
-func desktopCommand(goos, path string, reveal bool) (string, []string) {
-	switch goos {
-	case "darwin":
-		if reveal {
-			return "open", []string{"-R", path}
-		}
-		return "open", []string{path}
-	default:
-		if reveal {
-			path = filepath.Dir(path)
-		}
-		return "xdg-open", []string{path}
-	}
-}

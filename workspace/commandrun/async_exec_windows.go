@@ -31,13 +31,6 @@ func setCmdSysProcAttr(cmd *exec.Cmd) {
 	}
 }
 
-func setHiddenCmdSysProcAttr(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.CREATE_NO_WINDOW,
-		HideWindow:    true,
-	}
-}
-
 func cancelProcess(c *exec.Cmd) error {
 	if c.Process != nil {
 		return c.Process.Kill()

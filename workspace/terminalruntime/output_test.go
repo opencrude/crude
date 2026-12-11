@@ -4,6 +4,7 @@ package terminalruntime
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,6 +14,17 @@ import (
 	"crude/internal/terminalvt"
 	"crude/internal/testterminal"
 )
+
+func TestTerminalOutputQueryOmitsUnsetTimes(t *testing.T) {
+	query := OutputQuery{ID: "terminal", Until: time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)}
+	data, err := json.Marshal(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(data), `{"id":"terminal","until":"2026-12-11T12:00:00Z"}`; got != want {
+		t.Fatalf("query encoded as %s, want %s", got, want)
+	}
+}
 
 func TestTerminalServiceRetainsOverwrittenOutputAndWakesEachWait(t *testing.T) {
 	svc, _ := testTerminalService(t)
