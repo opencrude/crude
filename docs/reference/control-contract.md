@@ -274,8 +274,8 @@ sequence and timestamps are the evidence, including bytes overwritten on screen.
 `terminal.process` uses a current lease to stop, resume, or kill the owned child,
 without closing its terminal. A kill request does not prove exit; wait for its
 final output and exit event.
-Remaining lifecycle and scale checks are in the
-[terminal control issue](../issues/2026-12-08-agent-terminal-control.md).
+Measured model journeys through these operations are in
+[performance baselines](performance-baselines.md#model-terminal-journeys-2026-12-11).
 
 `terminal.open` additionally waits off Update for the created resource's
 post-request inventory publication before acquiring control and mounting it.
