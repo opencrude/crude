@@ -158,11 +158,12 @@ func timedRedraw(flag string) error {
 	if string(move[:]) != "\x1b[C" {
 		return fmt.Errorf("expected right arrow, got %q", move)
 	}
-	block := strings.Repeat(strings.Repeat("x", 36)+"\r\n", 128)
-	for range 16 {
-		if _, err := io.WriteString(os.Stdout, block); err != nil {
-			return err
-		}
+	// About twenty screens of noise. Older inbox ConPTY (Windows Server 2022)
+	// repaints the scrolled alternate screen in many small writes, so the burst
+	// stays far inside the retained journal (1024 chunks) there too; retention
+	// gaps have their own tests.
+	if _, err := io.WriteString(os.Stdout, strings.Repeat(strings.Repeat("x", 36)+"\r\n", 128)); err != nil {
+		return err
 	}
 	if _, err := io.WriteString(os.Stdout, redraw+flag); err != nil {
 		return err
