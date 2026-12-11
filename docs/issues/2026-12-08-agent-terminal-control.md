@@ -100,7 +100,14 @@ respectively, including 2,125,696 and 202,880 cached tokens. These totals
 include tool discovery and agent reasoning context; they are not the
 terminal's token cost alone. These runs used the user's existing core, so
 they did not isolate peak RSS or CPU. Do not treat them as repeated resource
-measurements. Silence alone cannot establish that a live process hung.
+measurements.
+
+The installed `b3e72001` candidate also reached the first `terminal.open`
+request in a disposable profile with the same model. That profile required
+human approval. The capture ended without granting it, so it measured no
+completed maze. The remaining gate is to measure repeated isolated model
+journeys after the user approves the test terminal operations. Silence alone
+cannot establish that a live process hung.
 
 ## Required outcome
 
