@@ -142,7 +142,8 @@ func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
 }
 
 func checkLanguageToolWorkspaceControls(frame string) error {
-	if !strings.Contains(frame, "1000") || !(strings.Contains(frame, "Priority") || strings.Contains(frame, "Start priority")) {
+	if !strings.Contains(frame, "1000") ||
+		(!strings.Contains(frame, "Priority") && !strings.Contains(frame, "Start priority")) {
 		return fmt.Errorf("start priority is not visible in the list")
 	}
 	for _, line := range strings.Split(frame, "\n") {
