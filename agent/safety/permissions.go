@@ -3,6 +3,7 @@ package safety
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -25,13 +26,44 @@ type PermissionKey struct {
 
 // PermissionStore holds the session's "Always allow" answers. File
 // approvals cover a directory tree; command approvals cover exact commands
-// (see CommandSafetyResult.ApprovalKeys). Nothing here outlives the session.
+// (see CommandSafetyResult.ApprovalKeys). It also keeps the user's latest
+// answers to permission prompts for Auto Review. Nothing here outlives the
+// session.
 type PermissionStore struct {
-	mu       sync.Mutex
-	allowed  map[PermissionKey]bool
-	commands map[string]bool
-	workDir  string
-	logger   *logger.Logger
+	mu        sync.Mutex
+	allowed   map[PermissionKey]bool
+	commands  map[string]bool
+	decisions []string
+	workDir   string
+	logger    *logger.Logger
+}
+
+// maxPermissionDecisions bounds the answers that Auto Review receives.
+const maxPermissionDecisions = 32
+
+// RecordDecision keeps one answer of the user to a permission prompt, such
+// as "allowed: execute_command: git push". A repeated answer moves to the end.
+func (s *PermissionStore) RecordDecision(decision string) {
+	if s == nil || decision == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.decisions = slices.DeleteFunc(s.decisions, func(d string) bool { return d == decision })
+	s.decisions = append(s.decisions, decision)
+	if extra := len(s.decisions) - maxPermissionDecisions; extra > 0 {
+		s.decisions = slices.Delete(s.decisions, 0, extra)
+	}
+}
+
+// Decisions returns the user's latest answers, oldest first.
+func (s *PermissionStore) Decisions() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.decisions)
 }
 
 func NewPermissionStore() *PermissionStore {
