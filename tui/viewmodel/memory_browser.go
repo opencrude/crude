@@ -13,6 +13,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 )
 
@@ -78,52 +79,33 @@ func (controller *memoryBrowserController) cancel() {
 }
 
 func (m *App) memoryBrowserVisible() bool {
-	return m.memoryBrowser != nil && m.memoryBrowser.IsOpen() && m.terminals.dock != nil && m.panelShown(termdock.PanelMemory)
+	return m.memoryBrowser != nil && m.memoryBrowser.IsOpen() && m.workspacePageShown(workspacehub.TabMemory)
 }
 
 func (m *App) toggleMemoryBrowser() (tea.Model, tea.Cmd) {
 	if m.terminals.dock == nil {
 		return m, nil
 	}
-	m.syncMemoryBrowserLifecycle()
-	if m.memoryBrowser != nil && m.memoryBrowser.IsOpen() && m.revealPlacedPanel(termdock.PanelMemory) {
-		return m, nil
-	}
-	if m.memoryBrowserVisible() {
+	if m.memoryBrowserVisible() && m.panes.placementOf(termdock.PanelWorkspace) == placeDock {
+		m.hideWorkspacePanel()
 		m.closeMemoryBrowser()
 		return m, nil
 	}
-	m.memoryBrowserController()
-	if m.memoryBrowser == nil || m.terminals.dock.Panel(termdock.PanelMemory) != m.memoryBrowser {
-		m.memoryBrowser = memorybrowser.New(m.Theme)
-		m.memoryBrowser.SetFocusHandler(func(id ui.ComponentID) {
-			if m.rootHost != nil {
-				m.rootHost.Focus(id)
-			}
-		})
-		m.memoryBrowser.SetClipboardCopy(func(text string) tea.Cmd {
-			request := m.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncWriteText, text: text})
-			return m.clipboardAsyncCommand(request)
-		})
-		m.terminals.dock.SetPanel(termdock.PanelMemory, m.memoryBrowser)
-	}
-	wasVisible := m.memoryBrowserVisible()
-	if !wasVisible {
-		m.terminals.dockHeight = defaultWorkspacePanelHeight(termdock.PanelMemory)
-		if height := m.hub.heights[termdock.PanelMemory]; height > 0 {
-			m.terminals.dockHeight = height
+	return m, m.showWorkspacePage(workspacehub.TabMemory)
+}
+
+func (m *App) newMemoryPage() *memorybrowser.Screen {
+	m.memoryBrowser = memorybrowser.New(m.Theme)
+	m.memoryBrowser.SetFocusHandler(func(id ui.ComponentID) {
+		if host := m.hostOf(id); host != nil {
+			host.Focus(id)
 		}
-	}
-	m.terminals.dock.ShowPanel(termdock.PanelMemory)
-	m.setSessionDeckFocused(false)
-	m.setTermDockFocused(true)
-	m.FocusStack.Clear()
-	var command tea.Cmd
-	if !wasVisible {
-		command = m.memoryBrowser.Open()
-	}
-	m.markMemoryBrowserDirty()
-	return m, command
+	})
+	m.memoryBrowser.SetClipboardCopy(func(text string) tea.Cmd {
+		request := m.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncWriteText, text: text})
+		return m.clipboardAsyncCommand(request)
+	})
+	return m.memoryBrowser
 }
 
 func (m *App) closeMemoryBrowser() {
@@ -132,9 +114,6 @@ func (m *App) closeMemoryBrowser() {
 	}
 	if value, ok := memoryBrowserControllers.Load(m); ok {
 		value.(*memoryBrowserController).cancel()
-	}
-	if m.terminals.dock != nil {
-		m.releasePlacement(termdock.PanelMemory)
 	}
 	m.markMemoryBrowserDirty()
 }
@@ -152,7 +131,10 @@ func (m *App) syncMemoryBrowserLifecycle() {
 	if value, ok := memoryBrowserControllers.Load(m); ok {
 		controller := value.(*memoryBrowserController)
 		if controller.owner != m.ws || controller.generation != m.workspaces.switchGen.Load() {
-			m.resetMemoryBrowser()
+			// A pending switch can still roll back. Retire this generation's
+			// requests, not the page still mounted by the current Workspace.
+			m.closeMemoryBrowser()
+			memoryBrowserControllers.Delete(m)
 		}
 	}
 }
@@ -378,6 +360,7 @@ func (m *App) memoryRowMenu(row memorybrowser.RowMenuMsg) *ui.ContextMenuState {
 
 func (m *App) handleMemoryBrowserCancel(msg memorybrowser.CancelMsg) {
 	if msg.Target == m.memoryBrowser && m.memoryBrowserVisible() && msg.Epoch == m.memoryBrowser.Epoch() {
+		m.releasePlacement(termdock.PanelWorkspace)
 		m.closeMemoryBrowser()
 	}
 }
@@ -390,7 +373,7 @@ func (m *App) refreshMemoryBrowser() tea.Cmd {
 }
 
 func (m *App) markMemoryBrowserDirty() {
-	if m.rootHost != nil {
-		m.rootHost.MarkLayout()
+	if host := m.hostOf(memorybrowser.ScreenID); host != nil {
+		host.MarkLayout()
 	}
 }

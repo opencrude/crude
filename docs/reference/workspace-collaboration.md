@@ -368,7 +368,7 @@ memory merely through delivery, repetition, or exposure.
 
 ## Presentation and recovery
 
-The Board footer panel is retained workspace history/search. Human unread is
+The Board page in Workspace is retained workspace history/search. Human unread is
 independent of agent admission. Live events and SQLite hydration enter the same
 conversation projection, preserving sender/recipient identities, origin, body,
 receipt state, report references, copy text, disclosure, and hit testing.

@@ -248,8 +248,7 @@ tab where the panel already is, or open it in a window.
   files.
 - Tab walks the tab strip, the filter and **Kept for review**, the row actions
   above a narrow list, the list, the preview heading's actions, the fold
-  controls, the preview and
-  **Open workspace Errand**, in that order. Unavailable actions are skipped. In
+  controls and the preview, in that order. Unavailable actions are skipped. In
   a window or a main tab the shell reads focus from the host that mounts the
   panel, so a key never resets it to the list.
 

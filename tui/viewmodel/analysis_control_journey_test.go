@@ -181,47 +181,26 @@ func TestConnectedAnalysisTrustGenericControlsCannotAuthorizeOrDiscard(t *testin
 	}
 	nativeChoice(tea.KeyRight, setting.AnalysisRestricted)
 	nativeChoice(tea.KeyRight, setting.AnalysisTrusted)
-	save := ui.ControlOperation{Verb: "activate"}
-	for _, id := range []ui.ComponentID{settingsui.WorkspaceSettingsSaveID, settingsui.WorkspaceSettingsResetID} {
-		desc, node := describe(string(id), save, true)
-		denied(writer(node, save, desc.ID))
-	}
-	if one.app.ws.LoadAppSettings().Analysis.Trust != setting.AnalysisUndecided {
-		t.Fatal("generic Save committed the human's pending grant")
-	}
-	// The native focused footer + Enter is a human save and owns the durable
-	// root binding; generic automation cannot synthesize this key path.
-	body.FocusActions()
-	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	runAppCommand(t, one.app, cmd)
-	body = one.app.activeSettingsPage()
+	reset := ui.ControlOperation{Verb: "activate"}
+	desc, node := describe(string(settingsui.WorkspaceSettingsResetID), reset, true)
+	denied(writer(node, reset, desc.ID))
 	if one.app.ws.LoadAppSettings().Analysis.Trust != setting.AnalysisTrusted || len(body.Model().Edits()) != 0 ||
 		one.app.ws.LoadWorkspaceOverrides().AnalysisRootIdentity == "" {
-		t.Fatal("native Save did not persist and rebase the root-bound grant")
+		t.Fatal("native choice did not persist the exact root-bound grant")
 	}
 	nativeChoice(tea.KeyLeft, setting.AnalysisRestricted)
 	nativeChoice(tea.KeyLeft, setting.AnalysisUndecided)
 	navigate("Editor")
 	if paint := ansi.Strip(one.app.View().RenderContent()); strings.Contains(paint, "Ask when the folder opens") || !strings.Contains(paint, "Word wrap") {
-		t.Fatalf("Trust draft did not leave the visible page:\n%s", paint)
+		t.Fatalf("Editor did not replace the visible form:\n%s", paint)
 	}
-	value := `"on"`
-	if body.Model().AppSettings().Editor.WordWrap {
-		value = `"off"`
-	}
-	ordinary := ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(value)}
-	desc, node := describe("workspace-settings/form/word-wrap", ordinary, false)
+	ordinary := ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"on"`)}
+	desc, node = describe("workspace-settings/form/word-wrap", ordinary, false)
 	if result := writer(node, ordinary, desc.ID); result.State != control.Applied {
-		t.Fatalf("pending Trust unnecessarily blocks ordinary editing: %+v", result)
-	}
-	desc, node = describe(string(settingsui.WorkspaceSettingsSaveID), save, false)
-	if result := writer(node, save, desc.ID); result.State != control.Applied {
-		t.Fatalf("ordinary page save: %+v", result)
+		t.Fatalf("ordinary edit was not admitted: %+v", result)
 	}
 	navigate("Code Intelligence")
-	if one.app.activeSettingsPage() != body || body.Model().AppSettings().Analysis.Trust != setting.AnalysisUndecided || len(body.Model().Edits()) == 0 ||
-		one.app.ws.LoadAppSettings().Analysis.Trust != setting.AnalysisTrusted {
-		t.Fatalf("generic Save/Reset lost the off-page draft or changed committed trust: edits=%+v draft=%s committed=%s",
-			body.Model().Edits(), body.Model().AppSettings().Analysis.Trust, one.app.ws.LoadAppSettings().Analysis.Trust)
+	if one.app.activeSettingsPage() != body || one.app.ws.LoadAppSettings().Analysis.Trust != setting.AnalysisUndecided {
+		t.Fatal("ordinary editing changed the workspace grant or switched the page owner")
 	}
 }

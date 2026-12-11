@@ -392,12 +392,16 @@ the exact inserted chip and exit successfully.
 
 ## Settings page acceptance
 
-Compile the native `tui/viewmodel` test binary and select
-`TestSettingsScopeNativeCapture` with `CRUDE_VISUAL_SETTINGS_SCOPE=1`.
-Dismiss the startup prompt if present, press F2, and capture Code Intelligence
-at 160×40 and 80×24 in separate windows. Press Right to select Workspace,
-capture the page, then press Left to return to Application. Quit with F9.
-Verify the shared sidebar, Settings tab, scope, field help and footer positions.
+Use a disposable home and workspace with the real executable. Capture at
+160×40, 80×24 and 50×22 in separate windows. Open Settings from the gear,
+then select Appearance, Editor and Terminal. Verify that each is a distinct tab
+and that its content does not repeat the tab title. Change scope in the sidebar
+and verify the workspace label and inherited values. At 50×22 the navigator
+and page appear separately; use the gear to return to the navigator. Check
+that a stacked field can be edited and saves without a Save button.
+
+`TestPhoneSettingsNavigatorReturnsToSamePageWithKeyboard` also checks that
+Tab from search reaches the scope switch and Esc returns to the same page.
 
 ## Limits
 

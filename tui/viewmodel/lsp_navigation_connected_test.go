@@ -887,7 +887,7 @@ func (f navigationConnectedFixture) retire(t *testing.T, reason string) {
 	case "focus":
 		one.app.setFocusInput()
 	case "dock":
-		one.app.terminals.dock.ShowPanel(termdock.PanelNotices)
+		one.app.terminals.dock.ShowPanel(termdock.PanelWorkspace)
 		one.app.setTermDockFocused(true)
 	case "close-reopen":
 		one.app.closeEditorTab()

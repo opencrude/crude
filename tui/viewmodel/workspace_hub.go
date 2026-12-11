@@ -98,6 +98,10 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 			host.Focus(id)
 		}
 	}
+	m.hub.notices = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewNotifications})
+	m.hub.notices.SetSearchPlaceholder("Search notices")
+	m.hub.notices.SetFocusHandler(focus)
+	m.hub.notices.SetFocusRing(true)
 	m.hub.tabs = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewTabs})
 	m.hub.tabs.SetSearchPlaceholder("Search agents, files and terminals")
 	m.hub.tabs.SetFocusHandler(focus)
@@ -112,6 +116,9 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 	m.hub.overview = workspacehub.NewOverview(tokens)
 	m.hub.storage = workspacehub.NewStorage(tokens)
 	hub := workspacehub.New(tokens, map[workspacehub.Tab]ui.Component{
+		workspacehub.TabNotices:  m.hub.notices,
+		workspacehub.TabBoard:    m.ensureBoardBrowser(),
+		workspacehub.TabMemory:   m.newMemoryPage(),
 		workspacehub.TabOverview: m.hub.overview,
 		workspacehub.TabTabs:     m.hub.tabs,
 		workspacehub.TabSessions: m.hub.sessions,
@@ -156,23 +163,45 @@ func (m *App) workspaceHubShown() bool {
 	return m.hub.screen != nil && m.panelShown(termdock.PanelWorkspace)
 }
 
-// openWorkspaceHub shows tab. A hub already on screen switches tabs where it
-// is; otherwise it opens in its own window, as a detail view does.
+func (m *App) workspacePageShown(tab workspacehub.Tab) bool {
+	return m.workspaceHubShown() && m.hub.screen.Active() == tab
+}
+
+// showWorkspacePage prefers the dock for navigation; detail links prefer a
+// window. Both reveal the one existing placement and use the same page owner.
+func (m *App) showWorkspacePage(tab workspacehub.Tab) tea.Cmd {
+	return m.revealWorkspacePage(tab, false)
+}
+
 func (m *App) openWorkspaceHub(tab workspacehub.Tab) tea.Cmd {
+	return m.revealWorkspacePage(tab, true)
+}
+
+func (m *App) revealWorkspacePage(tab workspacehub.Tab, preferWindow bool) tea.Cmd {
 	if m.hub.screen == nil || m.terminals.dock == nil {
 		return nil
 	}
 	m.hub.screen.SetActive(tab)
 	switch {
 	case m.revealPlacedPanel(termdock.PanelWorkspace):
-	case m.workspaceHubShown():
+	case preferWindow && !m.workspaceHubShown():
+		m.openPanelAsWindow(termdock.PanelWorkspace)
+	default:
+		if !m.workspaceHubShown() {
+			height := m.hub.heights[termdock.PanelWorkspace]
+			if height == 0 {
+				height = defaultWorkspacePanelHeight(termdock.PanelWorkspace)
+			}
+			m.terminals.dockHeight = height
+			m.terminals.dock.ShowPanel(termdock.PanelWorkspace)
+		}
+		m.setSessionDeckFocused(false)
+		m.FocusStack.Clear()
 		m.setTermDockFocused(true)
 		focus := m.hub.screen.PreferredFocus()
 		if host := m.hostOf(focus); host != nil {
 			host.Focus(focus)
 		}
-	default:
-		m.openPanelAsWindow(termdock.PanelWorkspace)
 	}
 	m.hub.lastSecond = 0
 	m.syncWorkspacePanels()
@@ -193,16 +222,26 @@ func (m *App) openWorkspaceTabs(targetID string) tea.Cmd {
 // syncHubPages refreshes the Tabs and Sessions projections from the shell's
 // own inventory.
 func (m *App) syncHubPages() {
-	if m.hub.tabs != nil {
+	if m.hub.screen == nil {
+		return
+	}
+	tab := m.hub.screen.Active()
+	if center := m.ws.Status(); center != nil {
+		m.hub.screen.SetUnreadCount(center.UnreadCount())
+	}
+	if tab == workspacehub.TabNotices {
+		m.hub.notices.SetProjection(statusoverview.Projection{Active: statusoverview.ViewNotifications, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewNotifications: m.statusNotificationItems()}})
+	}
+	if tab == workspacehub.TabTabs {
 		m.hub.tabs.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.statusTabItems()}})
 	}
-	if m.hub.sessions != nil {
+	if tab == workspacehub.TabSessions {
 		m.hub.sessions.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.workspaceSessionItems()}})
 	}
-	if m.history.panel != nil {
+	if tab == workspacehub.TabHistory {
 		m.history.panel.SetAgentNames(m.historyAgentNames())
 	}
-	if m.hub.overview != nil {
+	if tab == workspacehub.TabOverview {
 		data := m.hub.overview.Data()
 		data.Session = m.sessionSpend()
 		m.hub.overview.SetData(data)
@@ -234,6 +273,14 @@ func (m *App) refreshWorkspaceHub(force bool) tea.Cmd {
 	now := time.Now()
 	reads := &m.hub.reads
 	switch m.hub.screen.Active() {
+	case workspacehub.TabBoard:
+		if force {
+			return m.boardRequestCmd(m.boardBrowser.Request("refresh"))
+		}
+	case workspacehub.TabMemory:
+		if !m.memoryBrowser.IsOpen() {
+			return m.memoryBrowser.Open()
+		}
 	case workspacehub.TabOverview, workspacehub.TabSessions:
 		if force || now.Sub(reads.usageAt) >= 20*time.Second {
 			return m.readWorkspaceUsage()
@@ -488,10 +535,9 @@ func (m *App) pollWorkspaceHub() tea.Cmd {
 // handleWorkspaceHubAction routes the hub's and its pages' intents.
 func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 	switch action.ID {
-	case workspacehub.ActionErrand:
-		return m.openWorkspaceErrand(), true
 	case workspacehub.ActionTab:
-		m.syncHubPages()
+		m.hub.lastSecond = 0
+		m.syncWorkspacePanels()
 		return m.refreshWorkspaceHub(true), true
 	case workspacehub.ActionRefreshUsage:
 		m.hub.reads.usageBusy = false

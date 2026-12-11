@@ -53,6 +53,9 @@ type Table struct {
 	scroll     *ScrollModel
 	tokens     *TokenSet
 	showHeader bool
+	// surface is the fill the table sits on; popups keep ColorPopupBg.
+	surface    SemanticColor
+	surfaceSet bool
 	columnGap  int
 	widths     []int
 	colX       []int
@@ -283,12 +286,23 @@ func (t *Table) recomputeWidths() {
 	t.colX = colX
 }
 
+// SetSurfaceBackground selects the fill the table sits on. A table in a
+// shell page uses ColorBg; the default is the popup fill.
+func (t *Table) SetSurfaceBackground(role SemanticColor) { t.surface, t.surfaceSet = role, true }
+
+func (t *Table) surfaceRole() SemanticColor {
+	if t.surfaceSet {
+		return t.surface
+	}
+	return ColorPopupBg
+}
+
 func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
 	r := t.Bounds()
 	if r.Empty() || len(t.rows) == 0 {
 		return
 	}
-	bg := t.color(ColorPopupBg)
+	bg := t.color(t.surfaceRole())
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 
 	y := originY + r.Y

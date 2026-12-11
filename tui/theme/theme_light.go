@@ -7,7 +7,7 @@ import "charm.land/lipgloss/v2"
 // so controls cannot grow theme-specific layout or behavior.
 func DefaultLight() *Theme {
 	c := Colors{
-		StatusMemory:       lipgloss.Color("#8150a0"),
+		StatusGit:          lipgloss.Color("#8150a0"),
 		Bg:                 lipgloss.Color("#fcf9f4"),
 		Fg:                 lipgloss.Color("#252839"),
 		Muted:              lipgloss.Color("#555d6e"),

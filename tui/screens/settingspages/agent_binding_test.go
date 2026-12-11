@@ -5,7 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/agent/provider"
+	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
@@ -36,12 +39,6 @@ func agentBindingFixture() setting.App {
 // and Enabled as the last row. Every agent editor now names what an empty
 // Account and Model use in the same words, and starts with its switch.
 func TestAgentEditorsStartWithEnabledAndNameInheritedChoicesTheSameWay(t *testing.T) {
-	m := New(theme.DefaultDark(), agentBindingFixture(), nil)
-	// Loaded catalogs: the rows show their resting text, not "Fetching models…".
-	m.models[accountModelKey("custom", "example-account")] = []setting.ModelEntry{{ID: "example-main-model"}, {ID: "example-errand-model"}}
-	m.models[accountModelKey("ollama-cloud", "other-account")] = []setting.ModelEntry{{ID: "example-decider"}}
-	s := NewSurface(theme.DefaultDark(), m)
-	c := s.agents
 	cases := []struct{ key, account, model string }{
 		{"role/researcher", "Example account · Main Agent", "example-main-model · Main Agent"},
 		{"role/crafter", "Example account · Main Agent", "example-main-model · Main Agent"},
@@ -50,8 +47,18 @@ func TestAgentEditorsStartWithEnabledAndNameInheritedChoicesTheSameWay(t *testin
 		{"role/auto-review", "Example account · Errand", "example-errand-model · Errand"},
 		{"profile/reviewer", "Example account · Researcher", "example-main-model · Researcher"},
 	}
+	fixture := func() *WorkspaceSettingsSurface {
+		m := New(theme.DefaultDark(), agentBindingFixture(), nil)
+		// Isolate each editor: changes to Errand now apply immediately and
+		// would otherwise change the Memory and Auto Review fixtures.
+		m.models[accountModelKey("custom", "example-account")] = []setting.ModelEntry{{ID: "example-main-model"}, {ID: "example-errand-model"}}
+		m.models[accountModelKey("ollama-cloud", "other-account")] = []setting.ModelEntry{{ID: "example-decider"}}
+		return NewSurface(theme.DefaultDark(), m)
+	}
 	for _, tc := range cases {
-		s.ShowAgent(tc.key)
+		s := fixture()
+		c := s.agents
+		openAgent(s, tc.key)
 		if c.tabs.ActiveID() != "model" {
 			t.Fatalf("%s did not open on Model", tc.key)
 		}
@@ -78,7 +85,6 @@ func TestAgentEditorsStartWithEnabledAndNameInheritedChoicesTheSameWay(t *testin
 		}
 		// A chosen account shows the parent's model only where it can be used.
 		c.draft.SetValue(fieldConnection, ui.StringValue("other-account"))
-		c.fieldChanged(fieldConnection)
 		if tc.key == "role/memory" || tc.key == "role/auto-review" {
 			if got := c.draft.Field(fieldModel).Placeholder; got != "Choose or enter a model ID" {
 				t.Fatalf("%s: another account offered Errand's model: %q", tc.key, got)
@@ -87,12 +93,14 @@ func TestAgentEditorsStartWithEnabledAndNameInheritedChoicesTheSameWay(t *testin
 		c.back()
 	}
 
-	s.ShowAgent("role/default")
+	s := fixture()
+	c := s.agents
+	openAgent(s, "role/default")
 	if c.draft.Field("agent-enabled") != nil {
 		t.Fatal("Main Agent cannot be turned off")
 	}
 
-	s.ShowAgent("role/errand")
+	openAgent(s, "role/errand")
 	c.setPage("suggestions")
 	account, model := c.draft.Field(fieldSuggestAccount), c.draft.Field(fieldSuggestModel)
 	if account.Placeholder != "Example account · Errand" || model.Placeholder != "example-errand-model · Errand" {
@@ -113,7 +121,7 @@ func TestMemoryAgentPageSeparatesRankingFromTheAgent(t *testing.T) {
 	cfg.Memory.Ranker = setting.MemoryRanker{Enabled: "on", AccountID: "other-account", Model: "example-decider"}
 	m := New(theme.DefaultDark(), cfg, nil)
 	s := NewSurface(theme.DefaultDark(), m)
-	s.ShowAgent("role/memory")
+	openAgent(s, "role/memory")
 	var order []string
 	for _, field := range s.agents.draft.Fields() {
 		if s.agents.form.Field(field.ID) != nil {
@@ -138,7 +146,7 @@ func TestRemovedAccountIsNamedNeverShownByID(t *testing.T) {
 	m := New(theme.DefaultDark(), cfg, nil)
 	s := NewSurface(theme.DefaultDark(), m)
 	for _, key := range []string{"role/crafter", "role/memory"} {
-		s.ShowAgent(key)
+		openAgent(s, key)
 		frame := bufferPlain(paintAccountSurface(t, s, 160, 60))
 		if strings.Contains(frame, removedAccountID[:8]) || !strings.Contains(frame, setting.RemovedAccountName) {
 			t.Fatalf("%s shows the removed account by ID:\n%s", key, frame)
@@ -191,24 +199,31 @@ func TestRemoveAccountWarnsWithEveryUseAndContinuesOnCleanedSettings(t *testing.
 	if r := got.Memory.Ranker; r.Enabled != "off" || r.AccountID != "" {
 		t.Fatalf("ranker = %+v", r)
 	}
-	s.ShowAgent("role/crafter")
+	openAgent(s, "role/crafter")
 	if got := s.agents.draft.Field(fieldConnection).Placeholder; got != "Example account · Main Agent" {
 		t.Fatalf("crafter after removal: %q", got)
 	}
 }
 
-// A failed Save scrolls to the row that needs a fix, also when the switch
+// An invalid value stays editable on the row that needs a fix, also when the switch
 // and section rows push it below the first screen.
-func TestFailedAgentSaveRevealsTheInvalidRow(t *testing.T) {
+func TestInvalidAgentValueStaysEditable(t *testing.T) {
 	m := New(theme.DefaultDark(), agentBindingFixture(), nil)
 	s := NewSurface(theme.DefaultDark(), m)
-	s.ShowAgent("role/crafter")
-	paintAccountSurface(t, s, 110, 30)
-	s.agents.draft.SetValue("model-context-window", ui.StringValue("not-a-number"))
-	if result := s.agents.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"}); result.Action != nil {
-		t.Fatalf("invalid Save went on: %+v", result.Action)
+	openAgent(s, "role/crafter")
+	host := ui.NewHost(theme.DefaultDark(), s)
+	host.Resize(110, 30)
+	host.Layout()
+	host.Focus(s.agents.form.ID())
+	s.agents.form.FocusField("model-context-window")
+	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	host.Handle(tea.PasteMsg{Content: "not-a-number"})
+	if request, ok := m.PrepareSave(); ok {
+		t.Fatalf("invalid value reached autosave: %+v", request)
 	}
-	frame := bufferPlain(paintAccountSurface(t, s, 110, 30))
+	buf := surface.NewCellBuffer(110, 30)
+	host.Paint(buf)
+	frame := bufferPlain(buf)
 	if !strings.Contains(frame, "not-a-number") || !strings.Contains(frame, "Must be a positive whole number.") {
 		t.Fatalf("the invalid row is not visible:\n%s", frame)
 	}

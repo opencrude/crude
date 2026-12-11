@@ -180,6 +180,37 @@ func TestMovedGroupsKeepTheirHitTargets(t *testing.T) {
 	}
 }
 
+func TestPillIconsFitAndActivateWithTheirLabels(t *testing.T) {
+	projection := Projection{Right: []Segment{
+		{Text: "Git", Icon: "⑂", Pill: true, Action: "git", Priority: 1},
+		{Text: "Workspace", Icon: "▦", Pill: true, Action: "workspace"},
+	}}
+	for _, width := range []int{80, 24} {
+		screen, host, buf := paintFooterBuffer(theme.DefaultDark(), projection, width)
+		row := rowText(buf, 1)
+		for _, segment := range projection.Right {
+			bounds, ok := screen.SegmentBounds(segment.Action)
+			if !ok {
+				if len(screen.Overflow()) == 0 || !strings.Contains(row, "More") {
+					t.Fatalf("%d columns: %s is neither visible nor in More: %q", width, segment.Action, row)
+				}
+				continue
+			}
+			label := segment.Icon + " " + segment.Text
+			if !strings.Contains(row, label) {
+				t.Fatalf("%d columns: missing complete icon and label %q: %q", width, label, row)
+			}
+			result := host.Handle(tea.MouseClickMsg{X: bounds.X + 1, Y: 1, Button: tea.MouseLeft})
+			if !result.Handled || result.Cmd == nil {
+				t.Fatalf("%d columns: icon for %s did not respond", width, segment.Action)
+			}
+			if msg, ok := result.Cmd().(ActionMsg); !ok || msg.Action != segment.Action {
+				t.Fatalf("%d columns: icon for %s sent %#v", width, segment.Action, msg)
+			}
+		}
+	}
+}
+
 func TestPillNavigationPreservesGuidanceAndFeedback(t *testing.T) {
 	right := []Segment{
 		{Text: "Problems", Pill: true, Action: "problems", Priority: 1},

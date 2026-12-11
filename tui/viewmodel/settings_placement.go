@@ -27,6 +27,7 @@ func (m *App) revealSettingsDeck(body *settingsui.WorkspaceSettingsSurface) bool
 		return false
 	}
 	dock.ShowPanel(string(body.ID()))
+	m.settings.last = body
 	m.FocusStack.Clear()
 	m.setTermDockFocused(true)
 	m.markSettingsChanged(body)
@@ -43,6 +44,7 @@ func (m *App) removeSettingsDeck(body *settingsui.WorkspaceSettingsSurface) {
 		m.setTermDockFocused(false)
 	}
 	dock.RemovePanel(string(body.ID()))
+	body.SetDockHeaderInset(0)
 }
 
 func (m *App) dockSettingsTab(id window.TabID) {
@@ -66,7 +68,7 @@ func (m *App) openSettingsDeckAsTab(id string, floating bool) bool {
 		return false
 	}
 	m.removeSettingsDeck(body)
-	m.addSettingsTab(body, m.Win.DockedGroup(), false)
+	m.addSettingsTab(body, m.Win.DockedGroup())
 	if floating {
 		m.openTabInWindow(m.settingsTabOf(body).ID)
 	}
@@ -81,27 +83,6 @@ func (m *App) settingsControlOwner(host *ui.Host, id ui.ComponentID) *settingsui
 		}
 	}
 	return nil
-}
-
-func (m *App) syncSettingsTabPresentation() {
-	for id, page := range m.settings.tabs {
-		index := m.Win.IndexOf(id)
-		if index < 0 {
-			continue
-		}
-		state := window.TabReady
-		if page.Unsaved() {
-			state = window.TabModified
-		}
-		if tab, _ := m.Win.TabAt(index); tab.State != state {
-			m.Win.SetTabState(index, state)
-		}
-		if id != m.settings.working {
-			if tab, _ := m.Win.TabAt(index); tab.DisplayTitle != page.PaneTitle() {
-				m.Win.SetTabDisplayTitleByIndex(index, page.PaneTitle())
-			}
-		}
-	}
 }
 
 func (m *App) settingsAnimating() bool {

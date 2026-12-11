@@ -619,8 +619,15 @@ func (s *settingsFeature) drainSurfaceCommands() tea.Cmd {
 	s.surfaceCommands = nil
 	return tea.Batch(cmds...)
 }
-func (m *App) bindRemoteSettings(body *settingsui.WorkspaceSettingsSurface) {
-	m.bindCodeToolsSettings(body)
+func (m *App) bindSettingsServices(body *settingsui.WorkspaceSettingsSurface) {
+	switch body.Model().Page() {
+	case settingsui.PageLanguageTools:
+		m.bindCodeToolsSettings(body)
+		return
+	case "remote-access":
+	default:
+		return
+	}
 	admin, _ := m.ws.(shellport.RemoteAccessAdmin)
 	authority, ok := m.ws.(shellport.LocalHostAuthority)
 	local := ok && authority.LocalHost()

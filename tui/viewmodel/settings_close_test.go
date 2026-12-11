@@ -40,6 +40,7 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 				case "preferences":
 					selectSettingsCategory(t, body, "Appearance")
 				case "account", "new account":
+					selectSettingsCategory(t, body, "Accounts")
 					body.ShowAccounts()
 					action := "settings.account.edit"
 					if page == "new account" {
@@ -47,6 +48,7 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 					}
 					body.HandleAction(ui.EventContext{}, ui.Action{ID: action})
 				case "agent":
+					selectSettingsCategory(t, body, "Agents")
 					body.ShowMainAgent()
 				default:
 					body.Model().SetCapabilitySnapshot(captypes.Snapshot{Generation: 1, Settings: captypes.Settings{
@@ -73,7 +75,7 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 				frame.Layout()
 				buf := surface.NewCellBuffer(w, h)
 				frame.Paint(buf)
-				if painted := bufferPlain(buf); !strings.Contains(painted, body.PaneTitle()) {
+				if painted := bufferPlain(buf); page != "preferences" && !strings.Contains(painted, "Back") {
 					t.Fatalf("deep Settings page was not painted:\n%s", painted)
 				}
 				title := body.PaneTitle()
@@ -192,10 +194,12 @@ func TestSuggestionSettingsRemainReadableInNarrowWindow(t *testing.T) {
 }
 
 func TestSettingsBreadcrumbStillReturnsToParent(t *testing.T) {
-	app, parent, body := newSettingsPromptApp(t)
+	app, _, _ := newSettingsPromptApp(t)
+	body, _ := app.openSettingsPage(settingsui.PageAccounts, "")
+	parent := body
 	body.ShowAccounts()
 	body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
-	col, row := settingsTextCell(t, app, parent, "Accounts")
+	col, row := settingsTextCell(t, app, parent, "Back")
 	x, y := 0, 0
 	_, cmd := app.Update(tea.MouseClickMsg{X: x + col, Y: y + row, Button: tea.MouseLeft})
 	if cmd != nil || app.activeSettingsPage() != parent || strings.Contains(body.PaneTitle(), "Edit account") {
@@ -204,46 +208,24 @@ func TestSettingsBreadcrumbStillReturnsToParent(t *testing.T) {
 	settingsTextCell(t, app, parent, "Search accounts")
 }
 
-func TestSettingsCloseXDiscardsAllDraftsAndCloses(t *testing.T) {
-	for _, page := range []string{"account", "agent"} {
-		t.Run(page, func(t *testing.T) {
-			app, _, body := newSettingsPromptApp(t)
-			selectSettingsCategory(t, body, "Appearance")
-			body.Model().SetValueForTest(body.Model().SelectedCategory(), "preset", "light")
-			switch page {
-			case "account":
-				body.ShowAccounts()
-				body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
-				body.Model().SetValueForTest(body.Model().SelectedCategory(), "account-label", "Unsaved edit")
-			case "agent":
-				body.ShowMainAgent()
-				body.Model().SetValueForTest(body.Model().SelectedCategory(), "agent-instructions", "Unsaved edit")
-			}
-			_, cmd := app.Update(settingsTabCloseClick(t, app))
-			if cmd == nil {
-				t.Fatal("dirty × did not close Settings")
-			}
-			runAppCommand(t, app, cmd)
-			prompt := app.overlayHost.Window(ui.OverlaySettingsPrompt)
-			if prompt == nil {
-				t.Fatal("dirty × did not ask before discarding")
-			}
-			windowTextCell(t, prompt, "Appearance:")
-			owner := "Accounts: Account draft"
-			if page == "agent" {
-				owner = "Agents: Agent draft"
-			}
-			windowTextCell(t, prompt, owner)
-			runAppCommand(t, app, app.activateSettingsPrompt(0))
-			if app.activeSettingsPage() != nil || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) {
-				t.Fatal("× left Settings or its prompt open")
-			}
-			app.openApplicationSettings()
-			reopened := app.activeSettingsPage().Model().AppSettings()
-			if reopened.Theme.Preset == "light" || reopened.Accounts["work"].Label == "Unsaved edit" || reopened.Agents.Categories["default"].Instructions == "Unsaved edit" {
-				t.Fatal("closing Settings persisted unsaved drafts")
-			}
-		})
+func TestSettingsCloseXConfirmsDiscardOfAccountEditorOnly(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	appearance, _ := app.openSettingsPage("appearance", "")
+	appearance.Model().SetValueForTest(appearance.Model().SelectedCategory(), "preset", "light")
+	runAppCommand(t, app, app.settings.drainSurfaceCommands())
+	body, _ := app.openSettingsPage(settingsui.PageAccounts, "")
+	body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+	body.Model().SetValueForTest(body.Model().SelectedCategory(), "account-label", "Uncommitted label")
+	_, cmd := app.Update(settingsTabCloseClick(t, app))
+	runAppCommand(t, app, cmd)
+	prompt := app.overlayHost.Window(ui.OverlaySettingsPrompt)
+	if prompt == nil {
+		t.Fatal("closing a changed account did not ask for confirmation")
+	}
+	windowTextCell(t, prompt, "The account changes are not saved.")
+	runAppCommand(t, app, app.activateSettingsPrompt(0))
+	if app.findSettingsPage(settingsui.PageAccounts) != nil || app.findSettingsPage("appearance") != appearance || app.ws.AppDefaults().Theme.Preset != "light" {
+		t.Fatal("closing the account editor disturbed a different page or lost its saved theme")
 	}
 }
 

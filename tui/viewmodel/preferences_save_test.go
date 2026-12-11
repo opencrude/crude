@@ -27,10 +27,10 @@ func TestCommittedWorkspacePreferencesClearFooterWhenRefreshFails(t *testing.T) 
 	before := app.ws.LoadAppSettings()
 	want := before.LSP.MaxServers + 1
 	body.Model().SetValueForTest(draft.SelectedCategory(), "max-servers", fmt.Sprint(want))
-	settingsTextCell(t, app, window, "Unsaved changes")
-	if !draft.BeginSave() {
+	if _, ok := draft.PrepareSave(); !ok {
 		t.Fatal("could not start Settings save")
 	}
+	migrateSettingsTestSave(app, body)
 	effective := before
 	effective.LSP.MaxServers = want
 	overrides := app.ws.LoadWorkspaceOverrides()
@@ -39,7 +39,6 @@ func TestCommittedWorkspacePreferencesClearFooterWhenRefreshFails(t *testing.T) 
 		target: draft, owner: app.ws, generation: app.workspaces.switchGen.Load(), started: time.Now(),
 		result: workspace.PreferencesSaveResult{Scope: setting.ScopeWorkspace, Effective: effective, Overrides: overrides, RefreshErr: context.DeadlineExceeded},
 	})
-	settingsTextCell(t, app, window, "Code Intelligence")
 	if model := body.Model(); model.Saving() || model.SaveError() != "" || len(model.Edits()) != 0 || model.AppSettings().LSP.MaxServers != want {
 		t.Fatalf("the draft did not settle on the saved value: limit=%d edits=%v error=%q", model.AppSettings().LSP.MaxServers, model.Edits(), model.SaveError())
 	}
@@ -67,9 +66,10 @@ func TestSavedApplicationDraftKeepsObservedAccounts(t *testing.T) {
 		t.Fatal("the connected shell did not have an observed account")
 	}
 	draft.SetValueForTest(draft.SelectedCategory(), "preset", "light")
-	if !draft.BeginSave() {
+	if _, ok := draft.PrepareSave(); !ok {
 		t.Fatal("could not start Settings save")
 	}
+	migrateSettingsTestSave(app, body)
 	saved := before
 	saved.Theme.Preset, saved.Accounts = "light", nil // public receipt excludes the account catalog
 	app.Update(preferencesSavedMsg{target: draft, owner: app.ws, generation: app.workspaces.switchGen.Load(),
@@ -83,6 +83,8 @@ func TestSavedApplicationDraftKeepsObservedAccounts(t *testing.T) {
 func TestPreferencesSaveIsOffUIAndPreservesDraftOnFailure(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	model := body.Model()
+	selectSettingsCategory(t, body, "Connection")
+	model.SetValueForTest(model.SelectedCategory(), "network-connect-timeout", "45")
 	before := model.AppSettings()
 	entered, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
@@ -91,7 +93,8 @@ func TestPreferencesSaveIsOffUIAndPreservesDraftOnFailure(t *testing.T) {
 		<-release
 		return setting.App{}, errors.New("client certificate cannot be read")
 	}
-	if !model.BeginSave() {
+	stageTestPreference(t, model)
+	if _, ok := model.PrepareSave(); !ok {
 		t.Fatal("could not arm preference save")
 	}
 	started := time.Now()
@@ -129,7 +132,8 @@ func TestPreferencesSaveIsOffUIAndPreservesDraftOnFailure(t *testing.T) {
 func TestLatePreferenceSaveCannotCloseReplacementSettings(t *testing.T) {
 	app, _, body := newSettingsPromptApp(t)
 	model := body.Model()
-	if !model.BeginSave() {
+	stageTestPreference(t, model)
+	if _, ok := model.PrepareSave(); !ok {
 		t.Fatal("could not arm save")
 	}
 	command := app.savePreferences(settingsui.SaveMsg{Target: model, Scope: setting.ScopeApplication, Edits: model.Edits()})
@@ -147,10 +151,11 @@ func TestLatePreferenceSaveCannotCloseReplacementSettings(t *testing.T) {
 func TestSettingsSaveThatCannotStartReleasesTheDraft(t *testing.T) {
 	app, _, body := newSettingsPromptApp(t)
 	stale := body.Model()
-	if !stale.BeginSave() {
+	stageTestPreference(t, stale)
+	if _, ok := stale.PrepareSave(); !ok {
 		t.Fatal("could not arm save")
 	}
-	other, _ := app.openSettingsPage(setting.ScopeApplication, "editor", "")
+	other, _ := app.openSettingsAt(setting.ScopeApplication, "editor", "")
 	app.releaseSettingsPage(body)
 	if app.activeSettingsPage() != other {
 		t.Fatal("fixture did not replace the page")
@@ -168,7 +173,8 @@ func TestSettingsSaveThatCannotStartReleasesTheDraft(t *testing.T) {
 func TestSettingsSaveShowsWhatItWaitsFor(t *testing.T) {
 	app, _, body := newSettingsPromptApp(t)
 	model := body.Model()
-	if !model.BeginSave() {
+	stageTestPreference(t, model)
+	if _, ok := model.PrepareSave(); !ok {
 		t.Fatal("could not arm save")
 	}
 	migrateSettingsTestSave(app, body)
@@ -192,7 +198,8 @@ func TestSettingsSaveProgressRepaintsTheRetainedWindow(t *testing.T) {
 	body := app.activeSettingsPage()
 	window := floatSettingsForTest(app)
 	model := body.Model()
-	if !model.BeginSave() {
+	stageTestPreference(t, model)
+	if _, ok := model.PrepareSave(); !ok {
 		t.Fatal("could not begin save")
 	}
 	migrateSettingsTestSave(app, body)
@@ -217,7 +224,8 @@ func TestSettingsSaveProgressRepaintsTheRetainedWindow(t *testing.T) {
 
 func TestOldSaveProgressDoesNotReplaceTheNewSave(t *testing.T) {
 	app, _, body := newSettingsPromptApp(t)
-	if !body.Model().BeginSave() {
+	stageTestPreference(t, body.Model())
+	if _, ok := body.Model().PrepareSave(); !ok {
 		t.Fatal("could not begin save")
 	}
 	app.settings.saveGeneration = 2
@@ -230,4 +238,15 @@ func TestOldSaveProgressDoesNotReplaceTheNewSave(t *testing.T) {
 	if body.Model().SaveProgress() != "Waiting for another save" {
 		t.Fatal("current save progress was lost")
 	}
+}
+
+func stageTestPreference(t *testing.T, model *settingsui.Model) {
+	t.Helper()
+	if len(model.Edits()) != 0 {
+		return
+	}
+	page := model.Page()
+	model.SelectPage("editor")
+	model.SetValueForTest(model.SelectedCategory(), "tab-size", "7")
+	model.SelectPage(page)
 }

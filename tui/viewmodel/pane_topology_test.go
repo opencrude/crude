@@ -139,7 +139,7 @@ func paneResourceFixture(t *testing.T, app *App, kind window.ResourceKind) windo
 		app.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: "PANE_TARGET_TRANSCRIPT", Time: time.Unix(1, 0)})
 		return app.Win.ActiveTab().ID
 	case window.ResourcePanel:
-		app.openPanelAsTab(termdock.PanelNotices)
+		app.openPanelAsTab(termdock.PanelWorkspace)
 		return app.Win.ActiveTab().ID
 	case window.ResourceGitReview:
 		v := app.openGitReviewTab(gitReviewResource("test", ""), "Target review")
@@ -241,7 +241,7 @@ func TestPaneContextResourceJourney(t *testing.T) {
 			if kind == window.ResourceAgent && (ws.AgentMgr.Node("pane-target-agent") == nil || !app.AgentView.IsHidden("pane-target-agent")) {
 				t.Fatal("close terminated instead of minimizing agent")
 			}
-			if kind == window.ResourcePanel && app.panes.placementOf(termdock.PanelNotices) != placeDock {
+			if kind == window.ResourcePanel && app.panes.placementOf(termdock.PanelWorkspace) != placeDock {
 				t.Fatal("surface close did not return to dock")
 			}
 		})

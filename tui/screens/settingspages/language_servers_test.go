@@ -64,10 +64,9 @@ func TestLSPInvalidResourceBlocksSave(t *testing.T) {
 	for _, tc := range []struct{ id, value string }{{"max-servers", "33"}, {"server-threads", "-1"}, {"server-memory", "garbage"}} {
 		t.Run(tc.id+tc.value, func(t *testing.T) {
 			model := New(theme.DefaultDark(), setting.App{LSP: setting.DefaultLSP()}, nil)
-			root := NewSurface(theme.DefaultDark(), model)
 			model.SetValueForTest(catLSP, tc.id, tc.value)
-			result := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-			if result.Cmd != nil || model.saving {
+			_, ok := model.PrepareSave()
+			if ok || model.saving {
 				t.Fatal("invalid LSP configuration emitted SaveMsg")
 			}
 			if !model.fieldAt(catLSP, tc.id).HasErrors() || model.SaveError() == "" {
@@ -95,11 +94,7 @@ func TestCodeIntelligencePaintsResourcesWithUnitsAndScopedSave(t *testing.T) {
 		}
 	}
 	model.SetValueForTest(catLSP, "server-threads", "4")
-	result := root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if result.Cmd == nil {
-		t.Fatal("valid scoped LSP save blocked")
-	}
-	msg, ok := result.Cmd().(SaveMsg)
+	msg, ok := model.PrepareSave()
 	if !ok || msg.Scope != setting.ScopeWorkspace {
 		t.Fatalf("bad save %+v", msg)
 	}
@@ -125,12 +120,13 @@ func TestLanguageServerEditorAppliesToDraft(t *testing.T) {
 	if got := model.AppSettings().LSP.Languages["python"].Args; !reflect.DeepEqual(got, []string{"--stdio", "a path with spaces"}) {
 		t.Fatalf("args = %#v", got)
 	}
-	if !model.categoryDirty(catLanguageServers) || !root.hasUnsavedDrafts() {
-		t.Fatal("server edit is not reported as unsaved")
+	if request, ok := model.PrepareSave(); !ok || len(request.Edits) == 0 {
+		t.Fatal("a valid server edit did not save")
 	}
+	root.SettleSave(model, nil)
 	root.lsp.back()
-	if root.lsp.draft != nil {
-		t.Fatal("back did not return to the server list")
+	if got := model.AppSettings().LSP.Languages["python"].Args; root.lsp.draft != nil || len(got) != 2 {
+		t.Fatal("Back did not keep the saved server and return to the list")
 	}
 }
 
@@ -151,9 +147,11 @@ func TestLanguageServerCustomServerLifecycle(t *testing.T) {
 		t.Fatal("Back left an abandoned server behind")
 	}
 
+	// A new server does not affect preferences until Add server succeeds.
 	root.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.add"})
-	if result := root.lsp.save(); root.lsp.draft == nil || root.lsp.notice == "" || result.Action != nil {
-		t.Fatal("an incomplete custom server must stay open with guidance and not be saved")
+	root.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.add.confirm"})
+	if _, ok := model.PrepareSave(); ok || root.lsp.notice == "" || root.lsp.draft == nil {
+		t.Fatal("an incomplete custom server was saved or gave no guidance")
 	}
 	draft := root.lsp.draft
 	draft.SetValue(lspFieldID, ui.StringValue("Ruby!"))
@@ -164,10 +162,12 @@ func TestLanguageServerCustomServerLifecycle(t *testing.T) {
 	draft.SetValue(lspFieldCommand, ui.StringValue("fixture-lsp"))
 	draft.SetValue(lspFieldExtensions, ui.StringValue(".fxl, .fxm"))
 	draft.SetValue(lspFieldLanguageID, ui.StringValue("fixture"))
-	result := root.lsp.save()
-	if result.Action == nil || result.Action.ID != "settings.save" {
-		t.Fatal("Save did not persist Settings")
+	root.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.add.confirm"})
+	if _, ok := model.PrepareSave(); !ok {
+		t.Fatalf("the complete server did not save: %s", model.SaveError())
 	}
+	root.SettleSave(model, nil)
+	root.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.cancel"})
 	custom, ok := model.AppSettings().LSP.Languages["fixture"]
 	if root.lsp.draft != nil || !ok || custom.Command != "fixture-lsp" || !reflect.DeepEqual(custom.Extensions, []string{".fxl", ".fxm"}) {
 		t.Fatalf("custom server not applied: %+v open=%v", custom, root.lsp.draft != nil)

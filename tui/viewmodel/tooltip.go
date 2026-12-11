@@ -219,6 +219,8 @@ func (m *App) tabTooltip(id window.TabID) string {
 		return m.localDiffTooltip(m.comparison.localDiffs[id])
 	case tab.Resource.Kind == window.ResourceGitReview:
 		return m.git.reviewTooltip(tab)
+	case tab.Resource.Kind == window.ResourceSettings:
+		return m.settingsTabTooltip(m.settings.tabs[id])
 	case tab.Resource.Kind == window.ResourcePanel:
 		if terminal, ok := terminalIDFromPanel(tab.Resource.ID); ok {
 			return m.terminalTooltip(terminal)

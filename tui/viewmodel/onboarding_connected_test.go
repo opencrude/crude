@@ -150,10 +150,6 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 		t.Fatal("account model list did not reach the rendered model control")
 	}
 	model.SetValueForTest(model.SelectedCategory(), "model", "startup-model")
-	// The editor's Save applies the agent (this handler) and then persists
-	// through ordinary Settings Save, which must retain the choice on failure.
-	agents := frame.Component(body.ControlID("settings/agents")).(ui.ActionHandler)
-	agents.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"})
 	if model.AppSettings().Agents.Categories["default"].Model != "startup-model" {
 		t.Fatal("agent Save did not apply the selected model")
 	}
@@ -161,12 +157,7 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	owner.failSave = true
 	owner.mu.Unlock()
 	for attempt := range 2 {
-		save := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-		if save.Cmd == nil {
-			t.Fatal("native Settings Save did not emit preferences")
-		}
-		_, command = app.Update(save.Cmd())
-		runAppCommand(t, app, command)
+		runAppCommand(t, app, app.startSettingsSave(model))
 		if attempt == 0 && (app.activeSettingsPage() != window || model.SaveError() == "" || model.AppSettings().Agents.Categories["default"].Model != "startup-model") {
 			t.Fatal("failed model Save lost its draft, error, or retry surface")
 		}
@@ -194,14 +185,7 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	}
 	errandModel := current.Model()
 	errandModel.SetValueForTest(errandModel.SelectedCategory(), "model", "startup-model")
-	agents = frame.Component(current.ControlID("settings/agents")).(ui.ActionHandler)
-	agents.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"})
-	save := current.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if save.Cmd == nil {
-		t.Fatal("Errand Save did not emit preferences")
-	}
-	_, command = app.Update(save.Cmd())
-	runAppCommand(t, app, command)
+	runAppCommand(t, app, app.settings.drainSurfaceCommands())
 	if committed, _ = owner.ReadStartupSettings(t.Context()); committed.Agents.Categories[setting.ErrandRoleID].Model != "startup-model" {
 		t.Fatal("Errand model was not saved")
 	}

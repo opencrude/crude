@@ -19,6 +19,7 @@ import (
 	"crude/tui/screens/perfdash"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
@@ -326,7 +327,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 			})
 		}
 	case 4:
-		panel := []string{termdock.PanelWorkspace, termdock.PanelProblems, termdock.PanelNotices, termdock.PanelBoard}[phase-1]
+		panel := []string{termdock.PanelWorkspace, termdock.PanelProblems, "notices", "board"}[phase-1]
 		label = "retained panel " + panel
 		if err = do("tree.set_visible", map[string]any{"visible": false}); err != nil {
 			return err
@@ -335,7 +336,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 			return err
 		}
 		err = m.await(func(v *controlVisualModel) error {
-			if !v.panelShown(panel) {
+			if (panel == "notices" || panel == "board") && !v.workspacePageShown(workspacehub.Tab(panel)) || panel != "notices" && panel != "board" && !v.panelShown(panel) {
 				return fmt.Errorf("panel %s not mounted", panel)
 			}
 			if phase == 2 {

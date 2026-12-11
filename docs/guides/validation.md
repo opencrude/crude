@@ -624,8 +624,8 @@ input evidence, not a claim about an installed language server.
 and `CRUDE_PRESENTATION_RESULT`. F3 opens a disposable document with a selected
 source word and focuses Tab size on the existing Editor page. Ctrl+A, `8`, Tab,
 Tab, Ctrl+A, `40`, Tab, Space, Tab, Right, Tab, Right, Right changes tab width,
-word wrap column, line numbers, syntax colors and whitespace. F4 observes the unsaved draft; F5
-focuses the footer, Enter saves, F4 observes committed preferences. Ctrl+W closes Settings; F4 checks actual source ink/markers, retained selected
+word wrap column, line numbers, syntax colors and whitespace. F4 observes the
+values; press F4 again to check that the automatic writes have settled. Ctrl+W closes Settings; F4 checks actual source ink/markers, retained selected
 source bytes at the new column, the painted wrap, complete unit caption, unchanged bytes and
 restored editor focus. Follow F3/F4 with `await:PRESENTATION_READY phase=N`
 (N = 1–4), then `quit:F9`. Run desktop and constrained sizes sequentially.
@@ -786,21 +786,19 @@ and run it through `scripts/tuishot.sh` with `CRUDE_BIN`/`CRUDE_ARGS`, at
 press F4 (the painted tooltip shows the absolute path). F3 releases Errand's
 question; F4 checks that it is a modal over the unchanged tab and draft.
 Click the modal's **Cancel**, then F4 checks that it closed. F5 shows the
-Workspace panel; click **Open workspace Errand** on its tab strip; F4 checks its normal
+Workspace panel; choose **Open workspace Errand** from the top-right icon; F4 checks its normal
 agent tab. F9 exits. `CRUDE_ERRAND_VISUAL_RESULT` receives
 `ERRAND_VISUAL_SUCCESS` or the failed phase and its state.
 
 `TestErrandPanelAndBuildsVisualAcceptance` (`CRUDE_VISUAL_ERRAND_PANEL=1`) checks
-the corrected panel placement and connection version reader. Run it sequentially
-at 160x40 and 80x24. F2 opens Workspace, F3 observes the underlined panel link and absence
-of Errand/Naveen rows and a duplicate text link in the application header. Tab/Enter or the pointer opens
-the existing Errand; F4 verifies its normal composer. F5 restores the main draft.
+the header entry point and connection version reader. Run it sequentially
+at 160x40 and 80x24. F2 opens Workspace. F3 checks for the header icon and no
+duplicate link in the panel. Open the header menu and choose **Open workspace Errand**;
+F4 verifies its normal composer. F5 restores the main draft.
 Move the pointer away, then hover the Crude wordmark; F6 verifies both distinct
 native build hashes. F9 checks all observations and writes `CRUDE_VISUAL_PROOF`.
 The TUI hash is the actual test image; the core hash is controlled fixture data.
-`TestHubErrandLinkMatchesProblems` compares actual link cells across
-dark/light themes and constrained widths. The shared `ActionLink` regression
-also checks that idle, hovered and focused labels stay underlined.
+`TestWorkspaceStripNavigatesEveryPageAtPhoneWidth` checks the narrow Workspace strip.
 `TestConnectedConnectionDetailsUsesServerImage` separately checks propagation
 from a real core handshake through the remote port into the painted reader.
 
@@ -822,7 +820,7 @@ one capture at a time. F2 opens Overview in a window; F8 shows the next page
 (Tabs, then Sessions); F3 shows Local History with the agent turn selected; F6
 opens its Restore preview, and Escape closes it; F4 shows Storage; F5 opens the
 Remove temporary files confirmation, and Escape closes it; F7 docks the
-window; F9 exits. Check that the tab strip, **Open workspace Errand**, the cost
+window; F9 exits. Check that the tab strip, the cost
 tiles, the chart, the preview heading and the cleanup actions are whole at
 both sizes. Keyboard and window behavior is covered headlessly by
 `TestWorkspacePanelWindowTabWalksEveryControl`,
@@ -1364,7 +1362,7 @@ positions, returned edits outside the selection and invalid aggregate plans.
 `CRUDE_ORIENTATION_RESULT` and `CRUDE_CAPTURE_EVIDENCE`. F3 opens a disposable
 400-line CRLF/Unicode source, selects `alpha`, hides the tree and opens the existing
 Editor page focused on Indent guides. Space, Tab, Space changes Guides/Minimap.
-F4 verifies the draft; F5, Enter saves; F4 verifies completion. Ctrl+W closes Settings; F4 observes guides, the map and publishes `ORIENTATION_POINTER`.
+F4 verifies the selected values; F4 again verifies that they applied. Ctrl+W closes Settings; F4 observes guides, the map and publishes `ORIENTATION_POINTER`.
 Click that column/row, F4, drag to its `end` row, F4, type `X`, F4, Undo, F4, F9.
 Wait for `ORIENTATION_READY phase=N` after each F3/F4. Require eight verified
 boundaries and `ORIENTATION_JOIN phase=8 passed=true headless=false` at 160×40

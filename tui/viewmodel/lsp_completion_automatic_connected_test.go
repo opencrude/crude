@@ -186,8 +186,6 @@ func TestConnectedCompletionSettingsApplyWithoutRestartAndPreserveManualRequest(
 	form.FocusField("completion-accept")
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyLeft})
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyLeft})
-	body.FocusActions()
-	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyEnter})
 	if body.Model().SaveError() != "" || len(body.Model().Edits()) != 0 {
 		t.Fatalf("completion settings did not save: %s", body.Model().SaveError())
 	}
@@ -223,7 +221,7 @@ func TestConnectedCompletionSettingsApplyWithoutRestartAndPreserveManualRequest(
 	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == "privateValue" && eds[1].Value() == "privateValue" })
 }
 
-func TestConnectedSuggestionSettingsSaveByPointer(t *testing.T) {
+func TestConnectedSuggestionChoiceAppliesWithoutSave(t *testing.T) {
 	shells, _, _, _, _ := newTypingCompletionFixture(t, "pr")
 	app := shells[0].app
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -243,16 +241,7 @@ func TestConnectedSuggestionSettingsSaveByPointer(t *testing.T) {
 	}
 	app.paintShellFrame()
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: ' ', Text: " "})
-	col, row := settingsTextCell(t, app, parent, "[ Save ]")
-	x, y := 0, 0
-	for _, msg := range []tea.Msg{
-		tea.MouseMotionMsg{X: x + col + 3, Y: y + row},
-		tea.MouseClickMsg{X: x + col + 3, Y: y + row, Button: tea.MouseLeft},
-		tea.MouseReleaseMsg{X: x + col + 3, Y: y + row, Button: tea.MouseLeft},
-	} {
-		_, cmd := app.Update(msg)
-		runAppCommand(t, app, cmd)
-	}
+	remoteJourneyUntil(t, shells, func() bool { return !body.Model().Saving() && !body.Model().SaveDue() })
 	if body.Model().SaveError() != "" || len(body.Model().Edits()) != 0 {
 		t.Fatalf("clicking Save did not save the suggestion setting: error=%q edits=%+v",
 			body.Model().SaveError(), body.Model().Edits())

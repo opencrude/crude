@@ -23,11 +23,12 @@ func TestSettingsCloseCoversEveryEditorDraft(t *testing.T) {
 				s = NewSurface(th, m)
 				switch page {
 				case "account":
-					s.ShowAccounts()
+					openAccounts(s)
 					s.openAccountEditor(false, "")
 					change = func(value string) { m.SetValueForTest(catAccounts, fieldAccountLabel, value) }
 				case "agent":
-					s.ShowMainAgent()
+					m.SelectPage(PageAgents)
+					s.agents.begin("", false)
 					change = func(value string) { s.agents.draft.SetValue("agent-instructions", ui.StringValue(value)) }
 				}
 			default:

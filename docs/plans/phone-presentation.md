@@ -39,10 +39,10 @@ shells, not second cores.
   and Back must not close tabs, discard drafts or restart a run or terminal.
 - Use the [shared Settings sidebar and page placement](../reference/main-view-panes.md#settings-pages):
   the hamburger opens the shared category search, then the selected Settings
-  tab fills the screen. Stack labels, controls and help where needed. Keep
-  scope, validation, Save and Back reachable. Moving between the list and page
-  preserves the same draft and pending save. Do not keep the old Settings modal.
-  Preserve the [pending-change and save behavior](../reference/settings-design.md#page-anatomy).
+  tab fills the screen. Stack labels and controls where needed. Keep scope,
+  validation, automatic preference apply, item actions, and Back reachable.
+  Moving between the list and page preserves the same owner and pending write.
+  Do not keep the old Settings modal.
 - Follow the [capability mention contract](../reference/capabilities.md#composer-mentions).
   Do not bring back Skills or MCP as navigator destinations. Keep management
   in Settings, the session commands and palette actions, and the shared `@`

@@ -52,9 +52,12 @@ func TestWorkspaceAnalysisTrustNativeForm(t *testing.T) {
 					t.Fatalf("missing %q:\n%s", text, plain)
 				}
 			}
-			if size.W == 160 && (!strings.Contains(plain, "Trusted") ||
-				!strings.Contains(plain, "Restricted mode allows editing")) {
-				t.Fatalf("wide form omitted choices or help:\n%s", plain)
+			if size.W == 160 && !strings.Contains(plain, "Trusted") {
+				t.Fatalf("wide form omitted the Trusted choice:\n%s", plain)
+			}
+			if hint := s.FieldHint(host.Focused()); !strings.HasPrefix(hint, "Restricted blocks project tools.") ||
+				strings.Contains(plain, "Restricted blocks project tools.") {
+				t.Fatalf("Trust help did not move to shared guidance: %q", hint)
 			}
 			if m.AppSettings().Analysis.Trust != setting.AnalysisUndecided || m.hasUnsavedPreferences() || len(m.Edits()) != 0 {
 				t.Fatal("opening Trust changed its default or dirtied preferences")
@@ -76,11 +79,7 @@ func TestWorkspaceAnalysisTrustNativeForm(t *testing.T) {
 				string(edits[0].After) != `"trusted"` {
 				t.Fatalf("Trust wrote unrelated leaves: %+v", edits)
 			}
-			result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-			if result.Cmd == nil {
-				t.Fatal("human Save omitted command")
-			}
-			msg, ok := result.Cmd().(SaveMsg)
+			msg, ok := m.PrepareSave()
 			if !ok || msg.Scope != setting.ScopeWorkspace || len(msg.Edits) != 1 {
 				t.Fatalf("bad scoped save: %+v", msg)
 			}
@@ -141,8 +140,7 @@ func TestAnalysisScopeAndSearch(t *testing.T) {
 		}
 	}
 	for _, query := range []string{"Trust", "analysis.trust", "Ask when the folder opens", "Restricted", "Trusted"} {
-		m.SetSearchQuery(query)
-		if !slices.Contains(m.visibleCategoryIndices(), catLSP) || m.searchTarget() != catLSP {
+		if !slices.Contains(searchPages(m, query), catLSP) {
 			t.Fatalf("%q did not find Code Intelligence", query)
 		}
 	}
@@ -200,17 +198,13 @@ func TestAnalysisResetAndRebaseOwnership(t *testing.T) {
 		}
 	}
 
-	// An unrelated committed reset retains pending Trust and its Save authority.
+	// An unrelated committed reset retains pending Trust.
 	m = analysisModel(setting.App{}, setting.WorkspaceOverrides{})
 	m.SetValueForTest(catLSP, "analysis.trust", "trusted")
 	m.SelectCategory(catEditor)
 	next = m.SectionResetModel(setting.App{}, setting.MergeAppWorkspace(setting.App{}, setting.WorkspaceOverrides{}), setting.WorkspaceOverrides{}, catEditor)
 	if next.AppSettings().Analysis.Trust != setting.AnalysisTrusted || !next.hasUnsavedPreferences() {
 		t.Fatal("unrelated reset consumed off-page Trust")
-	}
-	s := NewSurface(theme.DefaultDark(), next)
-	if effect, human, err := s.ControlMetadata(WorkspaceSettingsSaveID, "settings.save"); err != nil || effect != control.Authority || !human {
-		t.Fatal("rebased off-page Trust lost Save protection", effect, human, err)
 	}
 	saved := next.Overrides()
 	clean := next.SavedModel(setting.App{}, setting.MergeAppWorkspace(setting.App{}, saved), saved)
@@ -249,31 +243,20 @@ func TestAnalysisTrustControlAdmissionIncludesOffPageDraft(t *testing.T) {
 	if s.ControlEditGeneration() <= before {
 		t.Fatal("off-page draft did not fence controls")
 	}
-	for _, action := range []string{"settings.save", "settings.reset", "settings.close", "settings.cancel"} {
-		effect, human, err := s.ControlMetadata(WorkspaceSettingsSaveID, action)
-		if err != nil || !human || effect != control.Authority {
-			t.Fatal("off-page Trust was excluded from admission", action, effect, human, err)
-		}
+	if effect, human, err := s.ControlMetadata(WorkspaceSettingsResetID, "settings.reset"); err != nil || !human || effect != control.Authority {
+		t.Fatal("page reset was admitted for agents", effect, human, err)
 	}
-	// Ordinary fields remain ordinary, but their Save cannot carry human Trust.
+	// Ordinary fields remain ordinary.
 	effect, human, err := s.ControlMetadata(ui.NewID(WorkspaceSettingsFormID, "tab-size"), "form.changed")
 	if err != nil || human || effect != control.Write {
 		t.Fatal("ordinary field stopped being editable", effect, human, err)
 	}
 }
 
-func TestAnalysisTrustDiscardScopeAndServerReset(t *testing.T) {
+func TestAnalysisTrustSurvivesServerResetAndBack(t *testing.T) {
 	m := analysisModel(setting.App{}, setting.WorkspaceOverrides{})
-	m.Snapshot()
 	m.SetValueForTest(catLSP, "analysis.trust", "trusted")
 	s := NewSurface(theme.DefaultDark(), m)
-	change := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.scope", Payload: scopeTabApplication})
-	if change.Cmd == nil {
-		t.Fatal("scope change did not request another draft")
-	}
-	if msg, ok := change.Cmd().(ScopeMsg); !ok || msg.Scope != setting.ScopeApplication || msg.Target != m || !s.Unsaved() || m.AppSettings().Analysis.Trust != setting.AnalysisTrusted {
-		t.Fatal("scope change consumed the Trust draft")
-	}
 	m.SelectCategory(catLanguageServers)
 	s.syncModel()
 	s.lsp.begin("go")
@@ -283,19 +266,14 @@ func TestAnalysisTrustDiscardScopeAndServerReset(t *testing.T) {
 	}
 	s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.cancel"})
 	if m.AppSettings().Analysis.Trust != setting.AnalysisTrusted {
-		t.Fatal("canceling server edit changed Trust")
-	}
-	m.Restore()
-	if m.AppSettings().Analysis.Trust != setting.AnalysisUndecided || m.hasUnsavedPreferences() || len(m.Edits()) != 0 {
-		t.Fatal("discarding settings retained a pending grant")
+		t.Fatal("leaving the server editor changed Trust")
 	}
 }
 
 func TestInvalidAnalysisTrustBlocksSave(t *testing.T) {
 	m := analysisModel(setting.App{}, setting.WorkspaceOverrides{})
 	m.SetValueForTest(catLSP, "analysis.trust", "unrestricted")
-	s := NewSurface(theme.DefaultDark(), m)
-	if result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"}); result.Cmd != nil || m.Saving() || m.SaveError() == "" {
+	if _, ok := m.PrepareSave(); ok || m.Saving() || m.SaveError() == "" {
 		t.Fatal("invalid trust escaped the native form validator")
 	}
 }

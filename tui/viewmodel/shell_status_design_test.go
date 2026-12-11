@@ -15,7 +15,6 @@ import (
 	"crude/tui/editor"
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
-	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 	"crude/workspace"
@@ -237,7 +236,7 @@ func TestBackgroundContextSummaryIsExplainedInDetailsNotHeader(t *testing.T) {
 	}
 	// Check the ordinary Workspace disclosure, not only its projection data.
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	app.hub.screen.SetActive(workspacehub.TabTabs)
+	clickHubTab(t, app, "Tabs")
 	app.paintShellFrame()
 	screen := app.hub.tabs
 	list, ok := app.screenRectOf(statusoverview.ListID)

@@ -1,90 +1,101 @@
 package viewmodel
 
 import (
-	"os"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/activitylist"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/setting"
 )
 
-func TestSettingsScopeRetainsTheOtherDraft(t *testing.T) {
+func TestSettingsSidebarScopeSwitchKeepsEachPageInItsTab(t *testing.T) {
+	for _, size := range []ui.Size{{W: 160, H: 40}, {W: 80, H: 24}, {W: 56, H: 24}} {
+		app, _, _ := newSettingsPromptApp(t)
+		app.width, app.height = size.W, size.H
+		appearance, _ := app.openSettingsPage("appearance", "")
+		editor, _ := app.openSettingsPage("editor", "")
+		editorTab := app.Win.ActiveTab().ID
+		accounts, _ := app.openSettingsPage(settingsui.PageAccounts, "")
+		accountModel := accounts.Model()
+		app.openSettingsRail()
+		host := settingsHostForTest(app, nil)
+		for _, scope := range []struct {
+			label string
+			want  setting.Scope
+		}{{"workspace", setting.ScopeWorkspace}, {"application", setting.ScopeApplication}} {
+			id := ui.NewID(settingsScopeSwitchID, scope.label)
+			r, ok := host.ScreenRect(id)
+			if !ok || r.Empty() {
+				t.Fatalf("%+v: %s has no visible hit target", size, scope.label)
+			}
+			rowJourneyClick(t, app, r.X+r.W/2, r.Y, tea.MouseLeft)
+			if appearance.Model().Scope() != scope.want || editor.Model().Scope() != scope.want || accounts.Model() != accountModel {
+				t.Fatalf("%+v: shared scope did not update existing pages or changed Accounts", size)
+			}
+		}
+		if revealed, created := app.openSettingsPage("editor", ""); revealed != editor || created || app.Win.ActiveTab().ID != editorTab {
+			t.Fatal("opening an existing page created a second tab")
+		}
+	}
+}
+
+func TestPhoneSettingsNavigatorReturnsToSamePageWithKeyboard(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
-	body, _ := app.openSettingsPage(setting.ScopeApplication, "code-intelligence", "")
-	model, id := body.Model(), app.Win.ActiveTab().ID
-	model.SetValueForTest(model.SelectedCategory(), "max-servers", "31")
-	settingsHostForTest(app, body).Focus(body.ControlID(settingsui.WorkspaceSettingsScopeID))
+	app.Update(tea.WindowSizeMsg{Width: 50, Height: 22})
+	editor, _ := app.openSettingsPage("editor", "")
+	frame := settingsHostForTest(app, editor)
+	if app.sidebarHostVisible() || frame.Component(editor.ID()) == nil {
+		t.Fatal("phone page did not take the content column")
+	}
+	app.openSettingsRail()
+	if frame.Component(editor.ID()) != nil || frame.Focused() != activitylist.FilterID {
+		t.Fatal("opening the navigator did not replace the page and focus its search")
+	}
+	rowJourneyKey(t, app, tea.KeyTab)
+	if frame.Focused() != settingsScopeSwitchID {
+		t.Fatal("Tab did not reach scope from the navigator search")
+	}
 	rowJourneyKey(t, app, tea.KeyRight)
-	workspace := app.activeSettingsPage()
-	if workspace == nil || workspace == body || workspace.Model().Scope() != setting.ScopeWorkspace ||
-		workspace.Model().Page() != model.Page() || app.Win.ActiveTab().ID != id || app.settings.prompt != nil {
-		t.Fatal("scope switch did not use the working tab without a discard prompt")
+	if editor.Model().Scope() != setting.ScopeWorkspace {
+		t.Fatal("Right on the scope switch did not change Workspace scope")
 	}
-	settingsHostForTest(app, workspace).Focus(workspace.ControlID(settingsui.WorkspaceSettingsScopeID))
-	rowJourneyKey(t, app, tea.KeyLeft)
-	if app.activeSettingsPage() != body || body.Model() != model || model.ValueForTest(model.SelectedCategory(), "max-servers") != "31" {
-		t.Fatal("returning to Application did not restore the exact dirty draft")
+	rowJourneyKey(t, app, tea.KeyEsc)
+	if app.sidebarHostVisible() || app.activeSettingsPage() != editor {
+		t.Fatal("Back did not return to the same Settings tab")
 	}
 }
 
-// TestSettingsScopeNativeCapture uses F2 for fixture setup, ordinary Right and
-// Left to switch scope, and F9 to exit. The scope change is not simulated.
-func TestSettingsScopeNativeCapture(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_SETTINGS_SCOPE") != "1" {
-		t.Skip("requires tuishot")
+func TestSettingsScopeClickWaitsForWriteWithoutLosingLatestValue(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	wsOf(app).OnAppPreferencesCommit = func(edits []setting.Edit) (setting.App, error) {
+		values := app.ws.AppDefaults()
+		err := setting.ApplyEdits(&values, edits)
+		return values, err
 	}
-	app := newFullTestApp(t)
-	wsOf(app).Logger = stubLogger{}
-	wsOf(app).RootPath = t.TempDir()
-	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
-	fixture := &settingsScopeVisual{App: app}
-	program := tea.NewProgram(fixture)
-	app.SetProgram(program)
-	defer app.SetProgram(nil)
-	if _, err := program.Run(); err != nil {
-		t.Fatal(err)
+	page, _ := app.openSettingsPage("editor", "")
+	model := page.Model()
+	model.SetValueForTest(model.SelectedCategory(), "tab-size", "7")
+	first := app.startSettingsSave(model)
+	if first == nil {
+		t.Fatal("first edit did not start its write")
 	}
-	if len(fixture.scopes) != 2 || fixture.scopes[0] != setting.ScopeWorkspace || fixture.scopes[1] != setting.ScopeApplication {
-		t.Fatalf("native scope switches: %v", fixture.scopes)
+	model.SetValueForTest(model.SelectedCategory(), "tab-size", "8")
+	app.openSettingsRail()
+	r, ok := settingsHostForTest(app, nil).ScreenRect(ui.NewID(settingsScopeSwitchID, "workspace"))
+	if !ok {
+		t.Fatal("scope choice is not mounted")
 	}
-}
-
-type settingsScopeVisual struct {
-	*App
-	scopes []setting.Scope
-}
-
-func (m *settingsScopeVisual) Init() tea.Cmd { return tickCmd() }
-
-func (m *settingsScopeVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.Code {
-		case tea.KeyF2:
-			m.openSettingsPage(setting.ScopeApplication, "code-intelligence", "")
-			m.FocusStack.Clear()
-		case tea.KeyF9:
-			return m, tea.Quit
-		}
+	_, pointer := app.Update(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft})
+	_, release := app.Update(tea.MouseReleaseMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft})
+	if app.settingsScope() != setting.ScopeApplication || page.Model() != model {
+		t.Fatal("scope changed before the prior page's write had settled")
 	}
-	_, cmd := m.App.Update(msg)
-	if _, ok := msg.(settingsui.ScopeMsg); ok {
-		if body := m.activeSettingsPage(); body != nil && body.Model().Page() == "code-intelligence" {
-			m.scopes = append(m.scopes, body.Model().Scope())
-		}
-	}
-	return m, cmd
-}
-
-func TestSettingsDeckHasAReachableScopeAtNarrowSize(t *testing.T) {
-	app, _, body := newSettingsPromptApp(t)
-	app.width, app.height = 80, 24
-	app.dockSettingsTab(app.Win.ActiveTab().ID)
-	host := settingsHostForTest(app, body)
-	if rect, ok := host.ScreenRect(body.ControlID(settingsui.WorkspaceSettingsScopeID)); !ok || rect.Empty() || !(ui.Rect{W: 80, H: 24}).Contains(rect.X, rect.Y) {
-		t.Fatalf("scope not visible in the bottom panel: %+v", rect)
+	runAppCommand(t, app, tea.Batch(first, pointer, release))
+	if app.settingsScope() != setting.ScopeWorkspace || app.activeSettingsPage() != page ||
+		app.ws.AppDefaults().Editor.TabSize != 8 || page.Model().Scope() != setting.ScopeWorkspace {
+		t.Fatal("one scope click did not finish the pending writes and reveal the new scope")
 	}
 }

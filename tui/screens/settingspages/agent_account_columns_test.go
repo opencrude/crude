@@ -128,7 +128,7 @@ func TestAccountsUsedByCountOpensTheAgentNamesOnHover(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, app, nil)
 	s := NewSurface(th, m)
-	s.ShowAccounts()
+	openAccounts(s)
 	host := ui.NewHost(th, s)
 	host.Resize(130, 30)
 	host.Layout()

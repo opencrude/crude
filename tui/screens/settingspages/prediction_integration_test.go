@@ -3,6 +3,7 @@ package settingspages
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestPredictionProductNativeEntryAndAuthority(t *testing.T) {
 			}
 			// A deliberately zero limit must still refuse Save through the real surface.
 			m.SetValueForTest(catLSP, "prediction.hourly_token_limit", "0")
-			if result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"}); result.Cmd != nil ||
+			if _, ok := m.PrepareSave(); ok ||
 				m.Saving() || m.SaveError() == "" {
 				t.Fatal("native Save admitted an enabled prediction with no explicit cap")
 			}
@@ -82,14 +83,6 @@ func TestPredictionProductNativeEntryAndAuthority(t *testing.T) {
 			}
 			if !foundMode || !foundCap {
 				t.Fatal("actual preference Save payload lost the explicit prediction choices", m.Edits())
-			}
-			m.SelectCategory(catEditor)
-			s.syncModel()
-			host.MarkLayout()
-			host.Layout()
-			if effect, human, err := s.ControlMetadata(WorkspaceSettingsSaveID, "settings.save"); err != nil ||
-				effect != control.Authority || !human {
-				t.Fatal("off-page prediction draft lost human-only Save", effect, human, err)
 			}
 		})
 	}
@@ -165,12 +158,7 @@ func TestPredictionProductResetOwnsConsentButPreservesNeighbors(t *testing.T) {
 		t.Fatal("prediction workspace choices are absent from the Code Intelligence marker")
 	}
 	for _, term := range []string{"Errand suggestions", "prediction.mode", "Hourly limit"} {
-		m.SetSearchQuery(term)
-		found := false
-		for _, index := range m.visibleCategoryIndices() {
-			found = found || index == catLSP
-		}
-		if !found {
+		if !slices.Contains(searchPages(m, term), catLSP) {
 			t.Fatal("prediction preference was undiscoverable in settings search", term)
 		}
 	}

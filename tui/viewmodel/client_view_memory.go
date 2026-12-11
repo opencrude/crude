@@ -104,6 +104,7 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 			memory.ActivePane = 0
 		}
 	}
+	m.restoreSettingsScope(memory.SettingsScope)
 	m.restoreViewPanes(memory)
 	if m.activity.view == activitySettings && m.settings.last == nil {
 		m.activity.view = activityFiles
@@ -182,7 +183,7 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	}
 	memory.Panes, memory.PaneLayout, memory.ActivePane, _ = m.captureViewPanes()
 	m.captureEditorFolds(memory.Panes)
-	memory.Settings = m.captureSettingsPlacement()
+	memory.Settings, memory.SettingsScope = m.captureSettingsPlacement(), m.capturedSettingsScope()
 	return memory
 }
 

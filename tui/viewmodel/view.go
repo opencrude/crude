@@ -222,7 +222,6 @@ func (m *App) configureShell() {
 	}
 	m.syncPaneWindowFocus()
 	m.syncEditorTabPresentation()
-	m.syncSettingsTabPresentation()
 	m.syncPaneWindows()
 	lay := m.computeContentLayout()
 	m.panes.layout.configureMessages()
@@ -260,7 +259,7 @@ func (m *App) configureShell() {
 	}
 
 	m.shell.SetScreen(shellMainPanesSlot, m.panes.layout)
-	m.shell.setSlot(shellMainPanesSlot, true, m.panes.layout.Bounds())
+	m.shell.setSlot(shellMainPanesSlot, !m.panes.layout.Bounds().Empty(), m.panes.layout.Bounds())
 	m.shell.setSlot(shellTermDockSlot, !lay.TermDockRect.Empty(), lay.TermDockRect)
 	if m.terminals.dock != nil && !lay.TermDockRect.Empty() {
 		m.terminals.dock.SetFocused(m.terminals.dockFocused)
@@ -341,7 +340,8 @@ func (m *App) syncRootFocus() {
 				}
 			default:
 				id = activitylist.ListID
-				if current := m.rootHost.Focused(); current == activitylist.FilterID || current == activitylist.ListID {
+				if current := m.rootHost.Focused(); current == activitylist.FilterID || current == activitylist.ListID ||
+					(m.activity.view == activitySettings && current == settingsScopeSwitchID) {
 					id = current
 				}
 			}
@@ -750,7 +750,7 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 			}
 		}
 	}
-	if m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil && m.termDockOwnsKeys() {
+	if m.settingsInputPage() != nil {
 		return "", []ui.HintSegment{ui.TextSeg("next Tab"), ui.TextSeg("edit Enter")}
 	}
 	if m.sessionDeckFocused() {

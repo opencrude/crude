@@ -321,7 +321,7 @@ Historical-session account repair and request attribution remain unchanged.
 
 Only this setup route continues from successful account Save to the Main Agent model draft.
 The draft offers the new account without saving a role choice.
-**Apply agent** stages the explicit model choice, and ordinary Settings **Save** persists it.
+Choosing a model applies the explicit Main Agent binding automatically.
 Account or model errors retain the correct draft, and cancellation leaves project files available.
 When a setup route's Settings Save first commits a Main Agent model, setup opens
 Errand's **Model** tab, unless Errand already has its own model or uses a
@@ -376,7 +376,7 @@ at once) with the shared progress rule; Source and Sort open explicit choice
 lists, not hidden cycles. See [Settings design language](settings-design.md). Source selection queries that exact source rather
 than filtering an already capped all-source page. Inspect replaces only the right
 pane; Back retains query, selection and scroll. Scope remains
-Application/Workspace in the footer. Source names, field labels/descriptions and
+Application/Workspace in the Settings sidebar. Source names, field labels/descriptions and
 stable setting IDs participate in Settings search. Hidden catalog controls have
 empty geometry and cannot paint or activate on other Settings pages.
 
@@ -680,7 +680,7 @@ Application Settings → **General → Updates** offers Automatically, Ask first
 Off beside the existing layout, attachment and text-direction preferences. There
 is no separate Updates page. The choice is application-owned and sparse;
 Workspace Settings shows a read-only Application only row. General uses the
-existing Save/Close, dirty-state, page reset and semantic field contracts. Its
+automatic preference, page reset and semantic field contracts. Its
 application Reset covers both interface preferences and update policy, but not
 Notifications; a workspace Reset cannot change application update policy.
 Development builds never check for releases or show update prompts. See
@@ -701,7 +701,7 @@ Remote access is separate host admission, not outbound HTTP trust. Only an
 immutable authenticated LocalHost attachment may edit listener opt-in, QUIC/TLS
 addresses or retained-session grace, create a private expiring pairing code, or
 confirm device revocation. Workspace scope and SSH/direct attachments remain
-read-only even if named Local. Save prepares listeners before config persistence
+read-only even if named Local. A valid preference change prepares listeners before config persistence
 and publishes admission only after durability. Administrative result generations
 preserve scalar drafts and fence replacement/closed forms; codes are not logged,
 automatically copied or admitted as session credentials. Paired devices store
@@ -881,9 +881,8 @@ editable controls.
 Configured restrictions also apply to native model-command aliases and cannot
 be bypassed by a model-supplied delegation allow list.
 
-**Apply agent** stages the entity in the preferences draft; **Save** persists
-settings. Invalid names stay in the editor, and closing or changing scopes
-requires an explicit choice before discarding a changed draft. Named profiles
+Valid edits to an existing agent apply automatically. **Add agent** creates a
+new named profile after validation. Closing an unfinished item editor asks first. Named profiles
 round-trip through `setting.AgentProfile` and session configuration; the
 orchestrator advertises their names/purposes, and delegation resolves their
 role, model/account, instructions and restrictions.
@@ -920,17 +919,17 @@ Access tab layout are unchanged.
 
 The shared tab or window **×**, bottom-panel Close, and **Ctrl+W** close the
 specific page, regardless of its detail depth. Back and Esc navigate within it.
-Closing a dirty page asks about its exact draft. Keeping the page open preserves
-its placement and edits. Saving, closing or discarding one page does not settle
-other pages. A changed or replaced draft invalidates its decision. Resolve
-unsaved and in-flight Settings work before switching workspace or quitting.
+Closing a page waits for a valid preference write, without asking how to
+save it. If an item editor contains uncommitted changes, closing asks about
+that editor only. A changed or replaced editor invalidates its decision. Back
+and Esc leave a detail without reverting preferences that already applied.
 
-Preference Save separates the durable write from the shell's refresh. It
-keeps the same page open on the applied Settings topic. If the receipt
-confirms a write but the refresh fails, only the saved draft settles on the
-receipt. The topic still owns the live settings projection. The shell reports
-the refresh problem without saying the confirmed write failed. A refused or
-uncertain write retains the draft.
+The shell sends choices immediately and typed values after a short pause. It
+validates values first and keeps invalid text on its page with a correction
+message. A confirmed write advances the page baseline without rebuilding its
+controls. If the confirmed write cannot be refreshed, the page settles and
+reports the refresh problem. Only the settings topic owns the live shell
+projection. A failed write keeps the edited value and explains the failure.
 
 The `/settings` root form offers **Default agent** for this session: built-in
 roles and enabled named agents (but not background-only Memory Agent). Choosing

@@ -16,6 +16,7 @@ func TestOnboardingAccountOfferIsAnExplicitMainAgentDraft(t *testing.T) {
 	settings := accountSettingsFixture()
 	settings.Accounts["new"] = provider.Account{ID: "new", ProviderID: "openai", Label: "New account", APIKey: "secret", Connection: provider.DefaultTemplates()["openai"]}
 	m := New(th, settings, nil)
+	m.SelectPage(PageAgents)
 	s := NewSurface(th, m)
 	before := m.AppSettings().Agents.Categories["default"]
 	cmd := s.ShowMainAgentForAccount("new")
@@ -34,7 +35,7 @@ func TestOnboardingAccountOfferIsAnExplicitMainAgentDraft(t *testing.T) {
 	}
 	for _, size := range [][2]int{{124, 28}, {80, 24}} {
 		painted := bufferPlain(paintAccountSurface(t, s, size[0], size[1]))
-		for _, want := range []string{"Main Agent", "New account", "Save"} {
+		for _, want := range []string{"Main Agent", "New account", "Back"} {
 			if !strings.Contains(painted, want) {
 				t.Fatalf("missing %q at %v:\n%s", want, size, painted)
 			}
@@ -43,19 +44,11 @@ func TestOnboardingAccountOfferIsAnExplicitMainAgentDraft(t *testing.T) {
 	m.Update(ModelsMsg{ProviderID: request.ProviderID, AccountID: request.AccountID, Generation: request.Generation, Models: []setting.ModelEntry{{ID: "chosen", Name: "Chosen model"}}})
 	s.syncModel()
 	s.agents.draft.SetValue(fieldModel, ui.StringValue("chosen"))
-	if got := m.AppSettings().Agents.Categories["default"]; got.AccountID != before.AccountID || got.Model != before.Model {
-		t.Fatal("selecting model bypassed Apply agent")
-	}
-	s.agents.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.save"})
 	if got := m.AppSettings().Agents.Categories["default"]; got.AccountID != "new" || got.Model != "chosen" {
-		t.Fatalf("explicit Apply agent did not publish settings draft: %+v", got)
+		t.Fatalf("selecting a model did not apply the binding: %+v", got)
 	}
-	result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if result.Cmd == nil {
-		t.Fatal("explicit Save did not request persistence")
-	}
-	if _, ok := result.Cmd().(SaveMsg); !ok {
-		t.Fatal("Save did not use ordinary preferences path")
+	if _, ok := m.PrepareSave(); !ok {
+		t.Fatal("binding did not reach autosave")
 	}
 }
 
@@ -63,7 +56,8 @@ func TestOnboardingAccountOfferPreservesExistingDraft(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
-	s.ShowMainAgent()
+	m.SelectPage(PageAgents)
+	s.agents.begin("", false)
 	draft := s.agents.draft
 	draft.SetValue("agent-instructions", ui.StringValue("Keep this instruction draft"))
 	if cmd := s.ShowMainAgentForAccount("work"); cmd != nil || s.agents.draft != draft || draft.Field("agent-instructions").Value.String() != "Keep this instruction draft" {
@@ -75,6 +69,7 @@ func TestOnboardingAccountFailureRetainsAddDraft(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, setting.App{}, nil)
 	s := NewSurface(th, m)
+	m.SelectPage(PageAccounts)
 	s.ShowAccountSetup()
 	m.SetValueForTest(catAccounts, fieldAccountLabel, "My first account")
 	m.SetValueForTest(catAccounts, fieldAPIKey, "secret")

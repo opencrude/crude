@@ -25,8 +25,7 @@ Text follows the writing rules in
   shown: **Trust folder**, **Workspace settings**.
 - Use **New workspace** on the welcome button, Home card, Recent Workspaces
   row and picker title. The picker confirmation is **Open Workspace** because
-  it opens the selected folder. The footer reads **1 Notice**, **2 Notices**
-  or **Notices** when there is no unread count.
+  it opens the selected folder. Show the unread notice count on **Workspace** and its **Notices** tab, for example **Workspace (2)**. Omit a zero count.
 
 ## What to say
 

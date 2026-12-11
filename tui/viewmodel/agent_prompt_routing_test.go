@@ -311,7 +311,7 @@ func TestAgentQuestionWaitsForSearchInputAndReturnsToChat(t *testing.T) {
 	}
 
 	app.closeFindInFiles()
-	app.openWorkspaceSettings()
+	app.openApplicationSettings()
 	app.LastInteractionTime = time.Now()
 	app.Update(TickMsg(time.Now()))
 	if app.agents.prompt != nil || app.activeSettingsPage() == nil {

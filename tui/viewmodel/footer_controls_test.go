@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ func TestFooterControlsContainOnlyPanelToggles(t *testing.T) {
 	app.AddOrchestrator("root")
 
 	segments := app.footerStatusSegments()
-	wantActions := []string{"problems", "notices", "terminals", "git", "board", "memory", "performance", "workspace"}
+	wantActions := []string{"problems", "terminals", "git", "performance", "workspace"}
 	if len(segments) != len(wantActions) {
 		t.Fatalf("footer status group has %d segments, want %d: %+v", len(segments), len(wantActions), segments)
 	}
@@ -29,7 +30,7 @@ func TestFooterControlsContainOnlyPanelToggles(t *testing.T) {
 			t.Fatalf("footer control %d=%+v want action %q", index, segment, wantActions[index])
 		}
 	}
-	wantFills := []ui.SemanticColor{ui.ColorAccent2, ui.ColorAccent, ui.ColorDiffHunk, ui.ColorDiffFile, ui.ColorAccent2, ui.ColorStatusMemory, ui.ColorMuted, ui.ColorAccent}
+	wantFills := []ui.SemanticColor{ui.ColorAccent2, ui.ColorDiffHunk, ui.ColorStatusGit, ui.ColorMuted, ui.ColorAccent}
 	for index, segment := range segments {
 		if segment.FillRole != wantFills[index] {
 			t.Fatalf("control %s lost its vivid hue: %v", segment.Text, segment.FillRole)
@@ -46,6 +47,21 @@ func TestFooterControlsContainOnlyPanelToggles(t *testing.T) {
 	}
 	if segments[len(segments)-1].Priority >= segments[0].Priority {
 		t.Fatal("Workspace should survive before status tools on narrow screens")
+	}
+}
+
+func TestFooterDestinationsHaveDistinctIcons(t *testing.T) {
+	app := newFullTestApp(t)
+	app.width, app.height = 160, 28
+	for _, nerd := range []bool{false, true} {
+		app.Theme.Tree.Config.UseNerdFont = &nerd
+		seen := map[string]bool{}
+		for _, segment := range app.footerStatusSegments() {
+			if segment.Icon == "" || seen[segment.Icon] {
+				t.Fatalf("nerd=%v: missing or repeated icon for %s: %q", nerd, segment.Action, segment.Icon)
+			}
+			seen[segment.Icon] = true
+		}
 	}
 }
 
@@ -119,15 +135,16 @@ func TestFooterColorsFollowAttentionInsteadOfPermanentAlarms(t *testing.T) {
 		t.Fatal("healthy Problems must not paint an alarm")
 	}
 	tokens := ui.NewTokenSet(app.Theme)
-	_, quiet := tokens.StatusStripColors(idle[1].FillRole, idle[1].Active, idle[1].Attention)
+	workspace := len(idle) - 1
+	_, quiet := tokens.StatusStripColors(idle[workspace].FillRole, idle[workspace].Active, idle[workspace].Attention)
 	noticeID := app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Build finished", Source: "test"})
-	unread := app.footerStatusSegments()[1]
+	unread := app.footerStatusSegments()[workspace]
 	_, alert := tokens.StatusStripColors(unread.FillRole, unread.Active, unread.Attention)
 	if !unread.Attention || quiet.Equal(alert) {
 		t.Fatal("unread notice did not strengthen its fill")
 	}
 	app.ws.Status().MarkRead(noticeID, true)
-	if app.footerStatusSegments()[1].Attention {
+	if app.footerStatusSegments()[workspace].Attention {
 		t.Fatal("read notice retained attention fill")
 	}
 	wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "background"}, Phase: statuscenter.AgentTool})
@@ -143,7 +160,7 @@ func TestFooterColorsFollowAttentionInsteadOfPermanentAlarms(t *testing.T) {
 	}
 }
 
-func TestBoardMovedFromAgentsSidebarToFooter(t *testing.T) {
+func TestBoardAndMemoryLiveInsideWorkspace(t *testing.T) {
 	app := newFullTestApp(t)
 	for _, item := range app.agentSidebarItems() {
 		if item.ID == "board.open" || item.Label == "Board" {
@@ -151,30 +168,32 @@ func TestBoardMovedFromAgentsSidebarToFooter(t *testing.T) {
 		}
 	}
 
-	var boardFound bool
-	for _, segment := range app.footerStatusSegments() {
-		if segment.Action == "board" {
-			boardFound = segment.Text == "Board" && segment.Pill
-		}
+	app.width, app.height = 160, 40
+	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Unread before opening Workspace"})
+	app.View()
+	r, ok := app.footerSegmentRect("workspace")
+	if !ok || !strings.Contains(rowText(app, r.Y), "Workspace (1)") {
+		t.Fatal("no unread count on Workspace")
 	}
-	if !boardFound {
-		t.Fatal("footer has no Board panel control")
+	rowJourneyClick(t, app, r.X+1, r.Y, tea.MouseLeft)
+	if !app.workspacePageShown(workspacehub.TabNotices) || app.ws.Status().UnreadCount() != 0 {
+		t.Fatal("opening Workspace did not read Notices")
+	}
+	clickHubTab(t, app, "Board")
+	if !app.workspacePageShown(workspacehub.TabBoard) || app.rootHost.Component(app.boardBrowser.ID()) != app.boardBrowser {
+		t.Fatal("Board not mounted inside Workspace")
+	}
+	clickHubTab(t, app, "Memory")
+	if !app.memoryBrowserVisible() || app.rootHost.Component(app.memoryBrowser.ID()) != app.memoryBrowser {
+		t.Fatal("Memory not mounted inside Workspace")
 	}
 
-	_, command := app.update(shellfooter.ActionMsg{Action: "board"})
-	if command == nil || app.terminals.dock == nil || !app.terminals.dock.IsOpen() || app.terminals.dock.ActivePanel() != termdock.PanelBoard {
-		t.Fatal("footer Board control did not open the retained Board panel")
-	}
-	_, command = app.update(shellfooter.ActionMsg{Action: "board"})
-	if command != nil || app.terminals.dock.IsOpen() {
-		t.Fatal("active footer Board control did not hide the panel")
-	}
 }
 
-// Clicking the bottom-row Workspace control opens the Overview page, even
+// Clicking the bottom-row Workspace control opens the Notices page, even
 // when the retained hub last showed another page. It still toggles closed and
 // reopens on the same default. Previous agents live in the Agents view.
-func TestFooterWorkspaceOpensOverviewByDefault(t *testing.T) {
+func TestFooterWorkspaceOpensNoticesByDefault(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 160, 36
 	app.AddOrchestrator("root")
@@ -187,21 +206,21 @@ func TestFooterWorkspaceOpensOverviewByDefault(t *testing.T) {
 		if !app.panelShown(termdock.PanelWorkspace) {
 			t.Fatal("Workspace footer control did not open the panel")
 		}
-		if got := app.hub.screen.Active(); got != workspacehub.TabOverview {
-			t.Fatalf("Workspace opened on %q, want %q", got, workspacehub.TabOverview)
+		if got := app.hub.screen.Active(); got != workspacehub.TabNotices {
+			t.Fatalf("Workspace opened on %q, want %q", got, workspacehub.TabNotices)
 		}
 	}
 	open()
 	app.paintShellFrame()
 	found := false
 	for y := range app.height {
-		if strings.Contains(rowText(app, y), "Cost and use") {
+		if strings.Contains(rowText(app, y), "Notices") {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Fatal("Workspace did not paint the Overview page")
+		t.Fatal("Workspace did not paint the Notices page")
 	}
 	app.hub.screen.SetActive(workspacehub.TabStorage)
 	_, cmd := app.Update(shellfooter.ActionMsg{Action: "workspace"})

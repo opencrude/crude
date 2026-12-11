@@ -405,7 +405,7 @@ func TestRemoteShellTerminalInventoryBeforePanelChange(t *testing.T) {
 	t.Setenv("ENV", "")
 	runtime := remoteJourneyRuntime(t, "http://unused.invalid")
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
-	shell.app.toggleWorkspacePanel(termdock.PanelNotices)
+	shell.app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	command := shell.app.openNewTerminal()
 	done := make(chan tea.Msg, 1)
 	go func() { done <- command() }()
@@ -424,7 +424,7 @@ func TestRemoteShellTerminalInventoryBeforePanelChange(t *testing.T) {
 			if _, installed := shell.app.ws.TermMgr().Get(created.info.ID); !installed {
 				t.Fatal("terminal creation completed before inventory application")
 			}
-			if shell.app.terminals.dock.ActivePanel() != termdock.PanelNotices {
+			if shell.app.terminals.dock.ActivePanel() != termdock.PanelWorkspace {
 				t.Fatal("inventory publication alone displaced the selected Notices panel")
 			}
 			_, next := shell.app.Update(created)
@@ -440,7 +440,7 @@ func TestRemoteShellTerminalInventoryBeforePanelChange(t *testing.T) {
 	if !shell.app.terminalDockOwnsKeys() {
 		t.Fatal("inventory-mounted terminal did not receive keyboard focus")
 	}
-	shell.app.toggleWorkspacePanel(termdock.PanelNotices)
+	shell.app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	shell.app.toggleWorkspacePanel(termdock.PanelTerminal)
 	if !shell.app.terminals.dock.TerminalActive() || strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Notifications") {
 		t.Fatal("Notices -> Terminal did not replace the rendered panel")
@@ -459,7 +459,7 @@ func TestRemoteShellColdNoticesAndPeerDelivery(t *testing.T) {
 	one := newRemoteJourneyShell(t, runtime, root)
 	two := newRemoteJourneyShell(t, runtime, root)
 	for _, shell := range []remoteJourneyShell{one, two} {
-		shell.app.toggleWorkspacePanel(termdock.PanelNotices)
+		shell.app.toggleWorkspacePanel(termdock.PanelWorkspace)
 		if !strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Persisted workspace notice") {
 			t.Fatal("cold core omitted saved Notices from the connected panel")
 		}

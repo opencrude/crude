@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/rendering"
+	"crude/tui/screens/activitybar"
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/panelchrome"
@@ -137,10 +138,8 @@ func shortWorkspacePath(root string) string {
 	return "~" + string(filepath.Separator) + relative
 }
 
-// configureFooterScreen places the footer's two groups on their rails: the
-// guidance group (unread Notices, contextual hints, Help) owns the left rail
-// and the quieter status group (LSP health, project Problems, background work,
-// the Status fallback) is right-aligned.
+// configureFooterScreen fits the shared guidance on the left and panel
+// controls on the right.
 func (m *App) configureFooterScreen() {
 	if m.footerScreen == nil {
 		return
@@ -161,6 +160,43 @@ func (m *App) configureFooterScreen() {
 		ReserveGuidance: m.panelShown(termdock.PanelProblems)}) || progress {
 		m.rootHost.MarkComponentPaint(m.footerScreen.ID())
 	}
+}
+
+// settingsInputPage is the Settings page that can receive form keys now.
+func (m *App) settingsInputPage() *settingsui.WorkspaceSettingsSurface {
+	if m.focusedPopup() != nil {
+		return nil
+	}
+	if m.termDockOwnsKeys() {
+		return m.activeSettingsDeck()
+	}
+	if m.focusTarget() == FocusInput && !m.sessionDeckCapturesInput() {
+		return m.activeSettingsPage()
+	}
+	return nil
+}
+
+func (m *App) settingsFooterHint() shellfooter.Segment {
+	page := m.settingsInputPage()
+	if page == nil {
+		return shellfooter.Segment{}
+	}
+	host := m.hostFor(page.ID())
+	if host == nil {
+		return shellfooter.Segment{}
+	}
+	detail := page.FieldHint(host.Focused())
+	if detail == "" {
+		return shellfooter.Segment{}
+	}
+	text := strings.Join(strings.Fields(detail), " ")
+	if m.sessions.settings.UI.ContextHelp != "expanded" {
+		if sentence, _, ok := strings.Cut(text, ". "); ok {
+			text = sentence + "."
+		}
+	}
+	return shellfooter.Segment{Text: text, Compact: "F1 Help", Detail: detail,
+		Role: ui.ColorMuted, Action: settingsFieldHelpAction, TargetID: string(page.ID())}
 }
 
 func (m *App) headerActionRect(action string) ui.Rect {
@@ -480,11 +516,9 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	if m.ws.Status() != nil {
 		unread = m.ws.Status().UnreadCount()
 	}
-	noticeText := "Notices"
-	if unread == 1 {
-		noticeText = "1 Notice"
-	} else if unread > 1 {
-		noticeText = fmt.Sprintf("%d Notices", unread)
+	workspaceText := "Workspace"
+	if unread > 0 {
+		workspaceText = fmt.Sprintf("Workspace (%d)", unread)
 	}
 	terminalCount := 0
 	if manager := m.termMgr(); manager != nil {
@@ -503,6 +537,11 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 		problemRole = ui.ColorAccent2
 	}
 	working, needsInput := m.backgroundAgentCounts()
+	nerd := panelchrome.NerdFont(m.Theme)
+	problemIcon, terminalIcon, performanceIcon := "◎", "$", "◴"
+	if nerd {
+		problemIcon, terminalIcon, performanceIcon = "\uea6c", "\uea85", "\ueb31"
+	}
 	workspaceHue := ui.ColorAccent
 	if needsInput > 0 {
 		workspaceHue = ui.ColorWarning
@@ -511,16 +550,15 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	}
 	// Sized for the fixed pills, the Performance pill and Workspace: the
 	// footer is built every frame, so an append must not reallocate.
-	segments := append(make([]shellfooter.Segment, 0, 8), []shellfooter.Segment{
-		{Text: problemText, FillRole: problemRole, Attention: problemAttention, Pill: true, Active: active == termdock.PanelProblems, Action: "problems", Priority: 1},
-		{Text: noticeText, FillRole: ui.ColorAccent, Attention: unread > 0, Pill: true, Active: active == termdock.PanelNotices, Action: "notices", Priority: 1},
-		{Text: terminalText, FillRole: mapBool(terminalCount > 0, ui.ColorSuccess, ui.ColorDiffHunk), Attention: terminalCount > 0, Pill: true, Active: active == termdock.PanelTerminal, Action: "terminals", Priority: 1},
-		{Text: "Git", FillRole: ui.ColorDiffFile, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
-		{Text: "Board", FillRole: ui.ColorAccent2, Pill: true, Active: active == termdock.PanelBoard, Action: "board", Priority: 0},
-		{Text: "Memory", FillRole: ui.ColorStatusMemory, Pill: true, Active: active == termdock.PanelMemory, Action: "memory", Priority: 0},
+	segments := append(make([]shellfooter.Segment, 0, 5), []shellfooter.Segment{
+		{Text: problemText, Icon: problemIcon, FillRole: problemRole, Attention: problemAttention, Pill: true, Active: active == termdock.PanelProblems, Action: "problems", Priority: 1},
+		{Text: terminalText, Icon: terminalIcon, FillRole: mapBool(terminalCount > 0, ui.ColorSuccess, ui.ColorDiffHunk), Attention: terminalCount > 0, Pill: true, Active: active == termdock.PanelTerminal, Action: "terminals", Priority: 1},
+		{Text: "Git", Icon: gitdiff.BranchIcon(nerd), FillRole: ui.ColorStatusGit, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
 	}...)
-	segments = append(segments, m.performanceFooterSegment(active))
-	return append(segments, shellfooter.Segment{Text: "Workspace", FillRole: workspaceHue, Attention: needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace", Priority: 0})
+	performance := m.performanceFooterSegment(active)
+	performance.Icon = performanceIcon
+	segments = append(segments, performance)
+	return append(segments, shellfooter.Segment{Text: workspaceText, Icon: activitybar.ViewWorkspaces.Icon(nerd), FillRole: workspaceHue, Attention: unread > 0 || needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace", Priority: 0})
 }
 
 // footerHelpSegments is the footer's guidance group: unread Notices when
@@ -562,6 +600,11 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 		return segments
 	}
 	if len(segments) == 0 {
+		if hint := m.settingsFooterHint(); hint.Text != "" && m.sessions.settings.UI.ContextHelp != "off" {
+			// A focused Settings field supplies the one shared hint instead
+			// of the generic shortcut list. Notices still take precedence.
+			return append(segments, hint)
+		}
 		_, _, target := m.activeHeaderContext()
 		if after, ok := strings.CutPrefix(target, "agent:"); ok {
 			agentID := after
@@ -618,13 +661,14 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 			}
 		}
 	}
-	if m.focusedPopup() == nil && (m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil && m.termDockOwnsKeys()) {
-		if m.focusTarget() == FocusTree && m.activity.view == activitySettings {
-			return []ui.HintSegment{ui.ChordSeg("Enter", "open setting")}
-		}
-		if m.focusTarget() == FocusInput || m.termDockOwnsKeys() {
-			return []ui.HintSegment{ui.ChordSeg("Tab", "next"), ui.ChordSeg("Ctrl+W", "close")}
-		}
+	if m.settingsInputPage() != nil {
+		return []ui.HintSegment{ui.ChordSeg("Tab", "next"), ui.ChordSeg("Ctrl+W", "close")}
+	}
+	if !m.termDockOwnsKeys() && m.focusTarget() == FocusTree && m.activity.view == activitySettings {
+		return []ui.HintSegment{ui.ChordSeg("Enter", "open setting")}
+	}
+	if m.termDockOwnsKeys() && m.terminals.dock.ActivePanel() == termdock.PanelWorkspace {
+		return []ui.HintSegment{ui.ChordSeg("Tab", "next"), ui.ActionSeg("workspace.panel.hide")}
 	}
 	if m.sessions.settings.UI.ContextHelp == "expanded" {
 		_, hints := m.contextualHelpSegments()
@@ -1008,7 +1052,7 @@ func displayProvider(provider string) string {
 }
 
 func (m *App) statusNotificationItems() []statusoverview.Item {
-	items := []statusoverview.Item{{ID: "notices", Label: "Notifications", Header: true}}
+	var items []statusoverview.Item
 	now := time.Now()
 	fileOnly := m.fileOnly()
 	for _, notice := range m.ws.Status().Notifications(false) {
@@ -1052,6 +1096,9 @@ func (m *App) statusNotificationItems() []statusoverview.Item {
 			DisabledReason: unavailable,
 			Actions:        actions,
 		})
+	}
+	if len(items) == 0 {
+		return []statusoverview.Item{{ID: "notices-empty", Label: "No notices", Header: true}}
 	}
 	return items
 }
@@ -1127,7 +1174,7 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 	case action == "language:trust":
 		return m.openWorkspaceTrustPrompt()
 	case action == "language:settings":
-		m.openSettingsPage(setting.ScopeWorkspace, settingsui.PageLanguageTools, "")
+		m.openSettingsAt(setting.ScopeWorkspace, settingsui.PageLanguageTools, "")
 		return nil
 	case action == "git:open":
 		return m.toggleGitPanel()
@@ -1238,12 +1285,10 @@ func (m *App) statusRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 		return nil
 	}
 	var screens []*statusoverview.Surface
-	if m.panelShown(termdock.PanelNotices) {
-		notices, _ := m.terminals.dock.Panel(termdock.PanelNotices).(*statusoverview.Surface)
-		screens = append(screens, notices)
-	}
 	if m.hub.screen != nil && m.panelShown(termdock.PanelWorkspace) {
 		switch m.hub.screen.Active() {
+		case workspacehub.TabNotices:
+			screens = append(screens, m.hub.notices)
 		case workspacehub.TabTabs:
 			screens = append(screens, m.hub.tabs)
 		case workspacehub.TabSessions:

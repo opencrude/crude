@@ -148,9 +148,7 @@ func TestAgentCatalogEditsBuiltinsAndPreservesCompleteNamedEditors(t *testing.T)
 	c.begin("role/researcher", false)
 	c.draft.SetValue("agent-instructions", ui.StringValue("Customized"))
 	c.draft.SetValue("agent-enabled", ui.StringValue("off"))
-	if !c.apply() {
-		t.Fatal("could not edit built-in agent")
-	}
+	c.back()
 	if role := m.AppSettings().Agents.Categories["researcher"]; role.Enabled == nil || *role.Enabled || role.Instructions != "Customized" {
 		t.Fatalf("role edits lost: %+v", role)
 	}
@@ -182,9 +180,7 @@ func TestMemoryAgentLivesInAgentCatalog(t *testing.T) {
 	c.begin("role/memory", false)
 	c.draft.SetValue("agent-instructions", ui.StringValue("Summarize conservatively"))
 	c.draft.SetValue("agent-enabled", ui.StringValue("off"))
-	if !c.apply() {
-		t.Fatal("memory agent was not editable")
-	}
+	c.back()
 	got := m.AppSettings().Memory.MemoryCategory
 	if got.Instructions != "Summarize conservatively" || got.Enabled == nil || *got.Enabled {
 		t.Fatalf("memory edits were not persisted with Memory settings: %+v", got)
@@ -293,8 +289,8 @@ func TestBuiltinInstructionsEditThroughHostAndScrollbarMatchesPopup(t *testing.T
 			t.Fatal("fixture did not expose the editor scrollbar")
 		}
 		if !track.Empty() {
-			if got := buf.Get(c.Bounds().X+track.X, c.Bounds().Y+track.Y).BG; !got.Equal(s.tokens.Color(ui.ColorPopupBg)) {
-				t.Fatal("agent scrollbar gutter does not match the popup background")
+			if got := buf.Get(c.Bounds().X+track.X, c.Bounds().Y+track.Y).BG; !got.Equal(s.tokens.Color(ui.ColorBg)) {
+				t.Fatal("agent scrollbar gutter does not match the page background")
 			}
 		}
 		host.Focus(c.tabs.ID())
@@ -309,20 +305,19 @@ func TestBuiltinInstructionsEditThroughHostAndScrollbarMatchesPopup(t *testing.T
 		host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 		host.Handle(tea.PasteMsg{Content: "Edited built-in instructions\nSecond line"})
 		host.Paint(buf)
-		if !strings.Contains(bufferPlain(buf), "Edited built-in instructions") || !strings.Contains(bufferPlain(buf), "Purpose") || !strings.Contains(bufferPlain(buf), "Save") {
-			t.Fatalf("%s instructions or their Save action were not painted", role.key)
+		plain := bufferPlain(buf)
+		if !strings.Contains(plain, "Edited built-in instructions") || !strings.Contains(plain, "Purpose") || !strings.Contains(plain, "Back") || strings.Contains(plain, "Save") {
+			t.Fatalf("%s instructions or their Back action were not painted, or Save remains", role.key)
 		}
-		// The editor's decisions replace Save/Close on the footer row.
+		// An existing agent applies each edit at once; Back sits at the
+		// bottom left, like collection actions.
 		bar, ok := host.ScreenRect(c.bar.ID())
-		if !ok || bar.Y != s.Bounds().H-1 || bar.X+bar.W != s.contentRect.X+s.contentRect.W {
-			t.Fatalf("agent decisions are not on the page footer row: %+v", bar)
-		}
-		if !s.actions.Bounds().Empty() {
-			t.Fatal("window Save/Close stayed mounted beside the agent decisions")
+		if !ok || bar.Y != s.Bounds().H-bottomPad-1 || bar.X != s.contentRect.X {
+			t.Fatalf("agent Back is not at the bottom left of the page: %+v", bar)
 		}
 		host.Handle(tea.MouseClickMsg{X: bar.X + 2, Y: bar.Y, Button: tea.MouseLeft})
 		if c.draft != nil {
-			t.Fatal("visible Apply agent did not apply the edited instructions")
+			t.Fatal("Back did not return to the agent list")
 		}
 		got := m.AppSettings().Agents.Categories[role.key]
 		if role.key == "memory" {
@@ -339,8 +334,9 @@ func TestBuiltinInstructionsEditThroughHostAndScrollbarMatchesPopup(t *testing.T
 	}
 }
 
-// The breadcrumb parent is Back: it returns to the catalog and discards the
-// editor's unsaved changes, like the Back button and Esc.
+// The breadcrumb parent is Back: it returns to the catalog like the Back
+// button and Esc. An existing agent has already applied its edits; an account
+// editor discards its uncommitted changes.
 func TestSettingsBreadcrumbIsBack(t *testing.T) {
 	for _, page := range []string{"agents", "accounts"} {
 		for _, dirty := range []bool{false, true} {
@@ -374,8 +370,11 @@ func TestSettingsBreadcrumbIsBack(t *testing.T) {
 			if s.agents.draft != nil || m.accountEditor != nil {
 				t.Fatalf("%s breadcrumb did not return to the catalog (dirty=%v)", page, dirty)
 			}
-			if m.AppSettings().Agents.Categories["default"].Instructions == "Keep this draft" || m.accounts["work"].Label == "Keep this draft" {
-				t.Fatalf("%s breadcrumb applied the discarded edit", page)
+			if applied := m.AppSettings().Agents.Categories["default"].Instructions == "Keep this draft"; page == "agents" && applied != dirty {
+				t.Fatalf("agent edit applied=%v after Back, want %v", applied, dirty)
+			}
+			if m.accounts["work"].Label == "Keep this draft" {
+				t.Fatal("account breadcrumb applied the discarded edit")
 			}
 		}
 	}

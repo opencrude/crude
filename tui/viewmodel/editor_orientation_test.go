@@ -84,18 +84,13 @@ func TestEditorOrientationPreferencesSavePeerResetAndPointer(t *testing.T) {
 			if g, x := orientationInk(app, ed); g || x >= 0 {
 				t.Fatal("disabled display is visible")
 			}
-			body, err := openOrientationSettings(app)
+			_, err := openOrientationSettings(app)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, key := range []tea.KeyPressMsg{{Code: ' ', Text: " "}, {Code: tea.KeyTab}, {Code: ' ', Text: " "}} {
 				renameConnectedKey(t, shells[0], key)
 			}
-			if app.editor.settings.IndentGuides || app.editor.settings.Minimap {
-				t.Fatal("unsaved settings reached source")
-			}
-			body.FocusActions()
-			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyEnter})
 			remoteJourneyUntil(t, shells, func() bool {
 				return shells[1].app.editor.settings.IndentGuides && shells[1].app.editor.settings.Minimap
 			})

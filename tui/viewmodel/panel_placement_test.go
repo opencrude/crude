@@ -177,7 +177,7 @@ func TestPaneWindowOffersMainTabsOnlyForSurfaces(t *testing.T) {
 func TestDockHeaderOffersPlacementControls(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
-	app.toggleWorkspacePanel(termdock.PanelNotices)
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	app.paintShellFrame()
 	plain := bufferPlain(app.mainSurf.Buffer())
 	for _, want := range []string{"⧉", "⇱", "⌄"} {

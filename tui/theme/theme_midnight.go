@@ -7,7 +7,7 @@ import "charm.land/lipgloss/v2"
 // warmer dark and warm presets while sharing the same factory path.
 func DefaultMidnight() *Theme {
 	c := Colors{
-		StatusMemory:       lipgloss.Color("#f0a8d7"),
+		StatusGit:          lipgloss.Color("#f0a8d7"),
 		Bg:                 lipgloss.Color("#0b1021"),
 		Fg:                 lipgloss.Color("#e5e9f8"),
 		Muted:              lipgloss.Color("#a5acc8"),

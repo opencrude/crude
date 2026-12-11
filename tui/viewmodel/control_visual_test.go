@@ -20,7 +20,6 @@ import (
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/control"
@@ -487,8 +486,22 @@ func (m *controlVisualModel) journey(key int) error {
 		}); err != nil {
 			return err
 		}
-		if err := m.control(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"}); err != nil {
-			return err
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			applied := false
+			if err := m.check(func(m *controlVisualModel) error {
+				applied = m.ws.LoadAppSettings().Editor.TabSize == 8 && len(m.settings.saves) == 0
+				return nil
+			}); err != nil {
+				return err
+			}
+			if applied {
+				break
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("tab size did not apply")
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 		result, err := m.execute("settings.get", map[string]any{"scope": "workspace"}, nil)
 		if err != nil {

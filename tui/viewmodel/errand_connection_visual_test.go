@@ -9,14 +9,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"crude/core/shellport"
 	"crude/internal/buildinfo"
-	"crude/tui/cell"
 	"crude/tui/screens/termdock"
-	"crude/tui/screens/workspacehub"
 	"crude/workspace"
 	"github.com/charmbracelet/x/ansi"
 )
 
-// F2 opens Workspace. F3 observes the real panel link, never activates it.
+// F2 opens Workspace. F3 observes the header icon, never activates it.
 // Ordinary pointer or Tab/Enter opens Errand. F4 observes its normal composer.
 // F5 restores the original tab; wordmark hover opens version details.
 // F6 observes both distinct identities; F9 exits with the proof.
@@ -48,20 +46,20 @@ func TestErrandPanelAndBuildsVisualAcceptance(t *testing.T) {
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
 	}
-	proof := fmt.Sprintf("ERRAND_PANEL placement=%v underlined=%v opened=%v builds=%v draft=%v\n", model.placed, model.underlined, model.opened, model.builds, app.composer.input.Value() == "This draft stays with the main agent.")
+	proof := fmt.Sprintf("ERRAND_PANEL placement=%v opened=%v builds=%v draft=%v\n", model.placed, model.opened, model.builds, app.composer.input.Value() == "This draft stays with the main agent.")
 	if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
 		if err := os.WriteFile(path, []byte(proof), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !model.placed || !model.underlined || !model.opened || !model.builds || app.composer.input.Value() != "This draft stays with the main agent." {
+	if !model.placed || !model.opened || !model.builds || app.composer.input.Value() != "This draft stays with the main agent." {
 		t.Fatal(proof)
 	}
 }
 
 type errandPanelVisual struct {
 	*App
-	placed, underlined, opened, builds bool
+	placed, opened, builds bool
 }
 
 func (*errandPanelVisual) Init() tea.Cmd { return tickCmd() }
@@ -73,16 +71,9 @@ func (m *errandPanelVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF3:
 			m.View()
-			// Narrow panels show the short label "Errand".
-			rect, exists := m.screenRectOf(workspacehub.ErrandID)
+			rect := m.headerActionRect(errandHeaderAction)
 			body := ansi.Strip(m.View().RenderContent())
-			m.placed = exists && !rect.Empty() && rect.Y > m.headerScreen.Bounds().Y &&
-				strings.Contains(rowText(m.App, rect.Y), "Errand") && !strings.Contains(body, "Naveen") &&
-				!strings.Contains(rowText(m.App, m.frameTopRow()), "Errand")
-			m.underlined = m.placed
-			for i := range rect.W - 2 {
-				m.underlined = m.underlined && m.mainSurf.Buffer().Get(rect.X+1+i, rect.Y).Attr.Has(cell.AttrUnderline)
-			}
+			m.placed = !rect.Empty() && !strings.Contains(body, "Open workspace Errand") && !strings.Contains(body, "Naveen")
 			return m, nil
 		case tea.KeyF4:
 			m.opened = m.AgentView.ActiveID() == "workspace-agent" && m.focusTarget() == FocusInput

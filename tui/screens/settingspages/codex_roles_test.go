@@ -29,7 +29,7 @@ func TestChatGPTAccountShowsItsBackgroundDefaults(t *testing.T) {
 		{"role/memory", provider.CodexBackgroundModel + " · Errand"},
 		{"role/auto-review", provider.CodexAutoReviewModel + " · " + setting.CodexRoleDefaultName},
 	} {
-		s.ShowAgent(tc.key)
+		openAgent(s, tc.key)
 		if got := s.agents.draft.Field(fieldModel).Placeholder; got != tc.model {
 			t.Errorf("%s model = %q, want %q", tc.key, got, tc.model)
 		}
@@ -45,7 +45,7 @@ func TestChatGPTAccountShowsItsBackgroundDefaults(t *testing.T) {
 	// A model the user chose wins over the ChatGPT default.
 	cfg.Agents.Categories[setting.ErrandRoleID] = setting.Category{Model: "gpt-6.2-astra"}
 	s = NewSurface(theme.DefaultDark(), New(theme.DefaultDark(), cfg, nil))
-	s.ShowAgent("role/memory")
+	openAgent(s, "role/memory")
 	if got := s.agents.draft.Field(fieldModel).Placeholder; got != "gpt-6.2-astra · Errand" {
 		t.Fatalf("Memory Agent does not follow the chosen Errand model: %q", got)
 	}

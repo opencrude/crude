@@ -152,7 +152,7 @@ func settingsBufferPlain(buf *surface.CellBuffer) string {
 	return strings.Join(rows, "\n")
 }
 
-func TestSettingsSave_PersistsPresetThroughHost(t *testing.T) {
+func TestSettingsPresetSavesThroughHost(t *testing.T) {
 	th := theme.DefaultDark()
 	model := New(th, setting.App{Theme: setting.Theme{Preset: "dark"}}, nil)
 	surfaceRoot := NewSurface(th, model)
@@ -178,28 +178,10 @@ func TestSettingsSave_PersistsPresetThroughHost(t *testing.T) {
 		t.Fatalf("preset=%q want warm after 3 Rights", preset)
 	}
 
-	// Tab through fields to action bar.
-	for i := 0; i <= len(model.categories[catAppearance].Form.Fields()) && host.Focused() != WorkspaceSettingsActionID; i++ {
-		res := host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
-		if res.Action != nil {
-			_ = surfaceRoot.HandleAction(ui.EventContext{Theme: th}, *res.Action)
-		}
-	}
-	if host.Focused() != WorkspaceSettingsActionID {
-		t.Fatalf("focus=%q want actions", host.Focused())
-	}
-
-	res := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if res.Action != nil && res.Action.ID == "settings.save" {
-		res = surfaceRoot.HandleAction(ui.EventContext{Theme: th}, *res.Action)
-	}
-	if res.Cmd == nil {
-		t.Fatalf("expected SaveMsg cmd; handled=%v action=%v focus=%q", res.Handled, res.Action, host.Focused())
-	}
-	msg := res.Cmd()
-	save, ok := msg.(SaveMsg)
+	// The theme saves on its own; the save carries the chosen preset.
+	save, ok := model.PrepareSave()
 	if !ok {
-		t.Fatalf("cmd type=%T want SaveMsg", msg)
+		t.Fatal("the chosen preset did not save")
 	}
 	settings := setting.CloneApp(model.layerBase)
 	if err := setting.ApplyEdits(&settings, save.Edits); err != nil {

@@ -51,6 +51,7 @@ func requestSettingsPrompt(t *testing.T, app *App, body *settingsui.WorkspaceSet
 
 func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
+	selectSettingsCategory(t, body, "Accounts")
 	body.ShowAccounts()
 	body.Model().SelectAccountForTest("work")
 
@@ -102,6 +103,7 @@ func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 
 func TestSettingsPromptMouseAcceptAndConflictFailClosed(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
+	selectSettingsCategory(t, body, "Accounts")
 	body.ShowAccounts()
 	body.Model().SelectAccountForTest("work")
 	msg := requestSettingsPrompt(t, app, body, "settings.account.remove")
@@ -135,6 +137,7 @@ func TestSettingsPromptMouseAcceptAndConflictFailClosed(t *testing.T) {
 
 func TestSettingsPromptRejectsChangedSelectionOnAccept(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
+	selectSettingsCategory(t, body, "Accounts")
 	body.ShowAccounts()
 	body.Model().SelectAccountForTest("work")
 	requestSettingsPrompt(t, app, body, "settings.account.remove")
@@ -163,6 +166,7 @@ func TestSettingsPromptNarrowTerminalKeepsSafeChoiceVisible(t *testing.T) {
 	app.openApplicationSettings()
 	parent := app.activeSettingsPage()
 	body := parent
+	selectSettingsCategory(t, body, "Accounts")
 	body.ShowAccounts()
 	body.Model().SelectAccountForTest("work")
 	requestSettingsPrompt(t, app, body, "settings.account.remove")
@@ -186,62 +190,19 @@ func TestSettingsPromptNarrowTerminalKeepsSafeChoiceVisible(t *testing.T) {
 	}
 }
 
-func TestSettingsDirtyCloseXShowsExactDraftAndCanKeepIt(t *testing.T) {
-	app, parent, body := newSettingsPromptApp(t)
-	for _, item := range body.Model().CategoryItems() {
-		if item.Label == "Appearance" {
-			body.Model().SelectCategory(item.Payload.(int))
-			break
-		}
-	}
-	body.Model().SetValueForTest(body.Model().SelectedCategory(), "preset", "light")
+func TestSettingsAccountCloseCanKeepTheOpenEditor(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	body, _ := app.openSettingsPage(settingsui.PageAccounts, "")
+	body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+	body.Model().SetValueForTest(body.Model().SelectedCategory(), "account-label", "Uncommitted label")
 	_, cmd := app.Update(settingsTabCloseClick(t, app))
-	if cmd == nil {
-		t.Fatal("dirty × did not close Settings")
-	}
 	runAppCommand(t, app, cmd)
-	prompt := app.overlayHost.Window(ui.OverlaySettingsPrompt)
-	if prompt == nil {
-		t.Fatal("× discarded the draft without a decision")
+	if !app.settingsPromptOnTop() {
+		t.Fatal("close did not ask about the account editor")
 	}
-	windowTextCell(t, prompt, "Appearance:")
 	app.handleSettingsPromptKey(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.activeSettingsPage() != parent || app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) ||
-		body.Model().AppSettings().Theme.Preset != "light" {
-		t.Fatal("keeping Settings open lost the original draft")
-	}
-}
-
-func TestSettingsPendingFieldsHavePointerAndKeyboardDetails(t *testing.T) {
-	app, parent, body := newSettingsPromptApp(t)
-	selectSettingsCategory(t, body, "Code Intelligence")
-	model := body.Model()
-	model.SetValueForTest(model.SelectedCategory(), "max-servers", "7")
-	selectSettingsCategory(t, body, "Editor")
-	model.SetValueForTest(model.SelectedCategory(), "word-wrap-column", "invalid-draft-value")
-	cx, cy := settingsTextCell(t, app, parent, "Unsaved changes")
-	px, py := 0, 0
-	_, cmd := app.Update(tea.MouseMotionMsg{X: px + cx, Y: py + cy})
-	runAppCommand(t, app, cmd)
-	tip := app.overlayHost.Window(ui.OverlayTooltip)
-	if tip == nil {
-		t.Fatal("hover did not open the mounted footer's help")
-	}
-	windowTextCell(t, tip, "Code Intelligence: Server limit")
-	windowTextCell(t, tip, "Editor: Word wrap column")
-	body.FocusActions()
-	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	runAppCommand(t, app, cmd)
-	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	runAppCommand(t, app, cmd)
-	details := app.overlayHost.Window(ui.OverlaySettingsPrompt)
-	if details == nil || app.settings.prompt.request.Kind != settingsui.PromptPendingSettings {
-		t.Fatal("keyboard did not open the same unsaved-change details")
-	}
-	windowTextCell(t, details, "Code Intelligence: Server limit")
-	windowTextCell(t, details, "Editor: Word wrap column")
-	if strings.Contains(app.settings.prompt.request.Label, "invalid-draft-value") {
-		t.Fatal("unsaved-change details exposed the draft value")
+	if app.activeSettingsPage() != body || !body.Unfinished() || app.settingsPromptOnTop() {
+		t.Fatal("Keep editing discarded the account changes")
 	}
 }
 

@@ -130,7 +130,7 @@ func TestNoticeMenuInspectsExactAgent(t *testing.T) {
 	const summary = "Report output failed"
 	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: summary, Severity: statuscenter.SeverityError,
 		Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "beta", SessionID: "beta-family"}})
-	app.toggleWorkspacePanel(termdock.PanelNotices)
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	app.syncStatusOverview()
 	x, y, ok := presentedTextAt(app, summary)
 	if !ok {
@@ -247,7 +247,7 @@ func (m *sessionCleanupVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		case tea.KeyF4:
-			m.toggleWorkspacePanel(termdock.PanelNotices)
+			m.toggleWorkspacePanel(termdock.PanelWorkspace)
 			return m, nil
 		case tea.KeyF5:
 			m.showSessionClearPreview(sessionClearPreviewMsg{owner: m.ws, generation: m.workspaces.switchGen.Load(), plan: coreprotocol.SessionClearPlan{SessionID: "visual", Label: "Atlas review"}})
