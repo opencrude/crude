@@ -285,13 +285,14 @@ func TestPermissionReviewerExactCallBoundary(t *testing.T) {
 // routine work that the user wants.
 func TestReviewPayloadCarriesTheUserIntent(t *testing.T) {
 	request := turnloop.PermissionRequest{
-		Call:     provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command"}},
-		Params:   map[string]any{"command": "python - <<'PY'\nprint(1)\nPY"},
-		Risk:     safety.RiskUnknown,
-		Reason:   "Runs Python code that is written in the command.",
-		Shell:    "bash",
-		Requests: []string{"Measure the classifier on my command history."},
-		Actions:  []string{"execute_command: go test ./agent/safety/"},
+		Call:      provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command"}},
+		Params:    map[string]any{"command": "python - <<'PY'\nprint(1)\nPY"},
+		Risk:      safety.RiskUnknown,
+		Reason:    "Runs Python code that is written in the command.",
+		Shell:     "bash",
+		Requests:  []string{"Measure the classifier on my command history."},
+		Decisions: []string{"allowed: execute_command: git push origin master"},
+		Actions:   []string{"execute_command: go test ./agent/safety/"},
 	}
 	payload, reason := permissionReviewPayload("/work", request, 4096, nil)
 	if reason != "" {
@@ -304,7 +305,8 @@ func TestReviewPayloadCarriesTheUserIntent(t *testing.T) {
 	if got.Action.Tool != "execute_command" || got.Action.Arguments["command"] != request.Params["command"] ||
 		got.Checker.Risk != "unknown" || got.Checker.Says != request.Reason ||
 		got.Environment.Shell != "bash" || got.Environment.OS == "" || got.Environment.WorkspaceRoot != "/work" ||
-		fmt.Sprint(got.UserRequests) != fmt.Sprint(request.Requests) || fmt.Sprint(got.RecentActions) != fmt.Sprint(request.Actions) {
+		fmt.Sprint(got.UserRequests) != fmt.Sprint(request.Requests) || fmt.Sprint(got.RecentActions) != fmt.Sprint(request.Actions) ||
+		fmt.Sprint(got.UserDecisions) != fmt.Sprint(request.Decisions) {
 		t.Fatalf("review input = %s", payload)
 	}
 }

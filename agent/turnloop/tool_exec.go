@@ -437,6 +437,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			default:
 				resp := wait.response.Value
 				a.reviewBlocks.answered()
+				a.recordPermissionAnswer(tc, resp)
 				emitPermissionDecision(emit, tc, resp)
 				if resp == "deny" {
 					errMsg := fmt.Sprintf("Command denied by the user.\nReason: %s", sr.Reason)
@@ -562,6 +563,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			resp = "reviewed"
 		} else {
 			a.reviewBlocks.answered()
+			a.recordPermissionAnswer(tc, resp)
 			emitPermissionDecision(emit, tc, resp)
 		}
 		if resp != "allow" && resp != "always" && resp != "reviewed" {
@@ -740,6 +742,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
 			if answered {
 				a.reviewBlocks.answered()
+				a.recordPermissionAnswer(tc, response.Value)
 			}
 			authorized = answered && (response.Value == "allow" || response.Value == "always")
 		}

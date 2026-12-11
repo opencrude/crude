@@ -38,6 +38,9 @@ type PermissionRequest struct {
 	// Requests are the latest genuine requests of the user, oldest first.
 	// An agent assignment is not evidence that the user approved an action.
 	Requests []string
+	// Decisions are the user's own answers to earlier permission prompts in
+	// this session, oldest first, such as "allowed: execute_command: git push".
+	Decisions []string
 	// Actions are the agent's latest earlier tool calls, oldest first.
 	Actions []string
 }
@@ -60,25 +63,30 @@ type permissionAction struct {
 
 // Auto Review sees enough of the conversation to judge the big picture: an
 // explicit order or a standing permission the user gave earlier, and the
-// path of the agent's recent work. The payload limit drops the oldest
-// entries first.
+// path of the agent's recent work. Requests share one byte budget, so short
+// messages such as "ok" do not push an earlier permission out of view. The
+// payload limit drops the oldest entries first.
 const (
-	reviewRequestCount = 12
-	reviewRequestBytes = 2000
-	reviewActionCount  = 12
-	reviewActionBytes  = 400
+	reviewRequestCount  = 64
+	reviewRequestBytes  = 2000
+	reviewRequestBudget = 12 * reviewRequestBytes
+	reviewActionCount   = 12
+	reviewActionBytes   = 400
 )
 
 // newPermissionEvidence reads the latest requests and tool calls from the
 // conversation the agent is about to act on.
 func newPermissionEvidence(messages []provider.ChatMessage) permissionEvidence {
 	var evidence permissionEvidence
+	budget := reviewRequestBudget
 	for _, message := range slices.Backward(messages) {
 		switch {
 		case message.Role == "user" && message.IsGenuineUserInput():
-			if len(evidence.requests) < reviewRequestCount {
+			if len(evidence.requests) < reviewRequestCount && budget > 0 {
 				if text := strings.TrimSpace(message.ContentString()); text != "" {
-					evidence.requests = append(evidence.requests, clipReviewText(text, reviewRequestBytes))
+					text = clipReviewText(text, min(reviewRequestBytes, max(budget, 64)))
+					budget -= len(text)
+					evidence.requests = append(evidence.requests, text)
 				}
 			}
 		case message.Role == "assistant":
@@ -87,7 +95,7 @@ func newPermissionEvidence(messages []provider.ChatMessage) permissionEvidence {
 				evidence.actions = append(evidence.actions, permissionAction{id: call.ID, summary: reviewActionSummary(call)})
 			}
 		}
-		if len(evidence.requests) == reviewRequestCount && len(evidence.actions) > reviewActionCount {
+		if (len(evidence.requests) == reviewRequestCount || budget <= 0) && len(evidence.actions) > reviewActionCount {
 			break
 		}
 	}
@@ -132,6 +140,9 @@ func clipReviewText(text string, limit int) string {
 // permissionRequest assembles what Auto Review sees of one call.
 func (a *Agent) permissionRequest(tc provider.ToolCall, params map[string]any, risk safety.CommandRisk, reason string) PermissionRequest {
 	request := PermissionRequest{Call: tc, Params: params, Risk: risk, Reason: reason, Requests: a.permissionEvidence.requests}
+	if a.PermissionDecisions != nil {
+		request.Decisions = a.PermissionDecisions.Decisions()
+	}
 	switch tc.Function.Name {
 	case "execute_command", "async_execute_command", "exec_command":
 		request.Shell = string(a.CommandPolicyFor(tc.Function.Name, params).Syntax)
@@ -153,6 +164,33 @@ func (a *Agent) permissionRequest(tc provider.ToolCall, params map[string]any, r
 type CommandApprovals interface {
 	CommandApproved(keys []string) bool
 	ApproveCommand(keys []string)
+}
+
+// PermissionDecisions is the session store of the user's answers to
+// permission prompts. Auto Review reads them as the user's authorization.
+type PermissionDecisions interface {
+	RecordDecision(decision string)
+	Decisions() []string
+}
+
+// recordPermissionAnswer keeps one human answer for later reviews, so a
+// repeat of an action the user allowed is not blocked again.
+func (a *Agent) recordPermissionAnswer(tc provider.ToolCall, response string) {
+	if a.PermissionDecisions == nil {
+		return
+	}
+	var verb string
+	switch response {
+	case "allow":
+		verb = "allowed"
+	case "always":
+		verb = "always allowed"
+	case "deny":
+		verb = "denied"
+	default:
+		return
+	}
+	a.PermissionDecisions.RecordDecision(verb + ": " + reviewActionSummary(tc))
 }
 
 // An Auto Review block goes back to the agent as the tool result, so the
