@@ -254,8 +254,8 @@ can be built on the public API alone, the API is good enough for other people.
 [wazero](https://wazero.io/) is the single public plugin runtime. Expose one
 versioned, language-neutral host ABI. Authors can use any language that
 targets the ABI; Crude does not need a Rust host toolchain or an additional
-scripting VM. The private Goja worker proposed for
-[bundled editor automation](../issues/2026-12-10-editor-automation.md) does
+scripting VM. The private Goja worker for
+[bundled editor automation](../reference/editor.md#local-snippets-and-abbreviations) does
 not load plugins or workspace scripts. The browser Wasm shell is a client,
 not the plugin host.
 

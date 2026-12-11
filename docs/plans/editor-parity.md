@@ -231,12 +231,9 @@ offers it.
 `tui/viewmodel/lsp_completion.go`, and `tui/editor/lsp_edits.go`.
 
 HTML scaffolding, C loops and Lisp functions are examples of useful assistance.
-The [editor automation issue](../issues/2026-12-10-editor-automation.md)
-owns the approved end-to-end template, Emmet and automatic closing work. Use
-upstream packages, not a custom template library or a local model. The issue
-records the tested Goja approach and the package and editor release gates.
-
-Keep the existing LSP path as a peer producer. Servers supply language-specific
+[Local templates and Emmet](../reference/editor.md#local-snippets-and-abbreviations)
+already use the same insertion, field navigation and Undo owners. Keep the
+existing LSP path as a peer producer. Servers supply language-specific
 symbols, types, edits, imports and snippets where supported. Honor their
 advertised triggers, request context, incomplete-list refresh and insertion
 contract instead of special-casing familiar languages or constructs.
@@ -248,9 +245,6 @@ contract instead of special-casing familiar languages or constructs.
   placeholders, mirrors, imports and one Undo group; `asIs` remains literal.
 - Preserve original server row identity and source/context validity for resolve
   and additional edits. Do not manufacture semantics or silently widen ranges.
-- Reuse this assistance path for the approved editor automation work.
-  Until that issue closes, server snippets are not evidence that local
-  templates, Emmet or tag closing ship.
 - Context-sensitive transformations need real syntax/type information from
   tooling; a parser alone cannot infer types or the user's intended program.
 - Ordinary editing remains usable with no server. Missing language knowledge is

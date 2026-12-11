@@ -35,8 +35,6 @@ and say why.
 Editor interaction gaps and the complete target experience are tracked in
 [Complete editor experience](docs/plans/editor-parity.md). Use its ownership,
 UX and acceptance contracts; it describes remaining work, not shipped features.
-[Editor automation](docs/issues/2026-12-10-editor-automation.md) owns the
-complete local-template, Emmet and automatic closing work.
 
 General editor file work is tracked in
 [Editor file workflows](docs/plans/editor-file-workflows.md).

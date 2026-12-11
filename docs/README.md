@@ -229,8 +229,6 @@ documents to read before changing each area.
 
 ### Issues (open user reports and requested work)
 
-- [Editor templates, Emmet and automatic closing](issues/2026-12-10-editor-automation.md)
-  — verified Goja probe, one edit path and strict package and release checks.
 - [Agents cannot reliably control Crude terminals](issues/2026-12-08-agent-terminal-control.md)
   — reads, input, timing, lifecycles and concurrency for agent-driven terminals.
 
