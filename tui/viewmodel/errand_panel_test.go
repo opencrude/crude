@@ -5,10 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
-
 	"crude/tui/screens/termdock"
-	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
@@ -35,6 +32,7 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 			t.Run(fmt.Sprint(size)+placement, func(t *testing.T) {
 				app := newFullTestApp(t)
 				app.width, app.height = size[0], size[1]
+				wsOf(app).RootPath = t.TempDir()
 				app.AddOrchestrator("main")
 				app.ActiveSession = workspace.NewSession("main", t.TempDir(), nil, stubLogger{})
 				wsOf(app).SessionsByAgent = map[string]*workspace.Session{"main": app.ActiveSession}
@@ -63,14 +61,12 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 					}
 				}
 				requireErrandAbsentFromAgentList(t, app)
-				rect, ok := app.screenRectOf(workspacehub.ErrandID)
-				if !ok || rect.Empty() || rect.Y <= app.headerScreen.Bounds().Y {
-					t.Fatalf("link is not mounted in the panel: %+v", rect)
+				if _, exists := app.screenRectOf("workspace-hub/errand"); exists {
+					t.Fatal("duplicate Errand control in Workspace")
 				}
-				_, cmd := app.Update(tea.MouseClickMsg{X: rect.X + 1, Y: rect.Y, Button: tea.MouseLeft})
-				runAppCommand(t, app, cmd)
+				openErrandHeader(t, app)
 				if app.AgentView.ActiveID() != "workspace-agent" {
-					t.Fatal("panel link did not open the existing named Errand")
+					t.Fatal("header menu did not open the existing named Errand")
 				}
 				app.restoreAgent("main")
 				if app.composer.input.Value() != "private draft" {

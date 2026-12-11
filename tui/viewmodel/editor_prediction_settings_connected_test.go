@@ -100,14 +100,6 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 					t.Fatalf("generic Write acquired source-egress consent: %+v", result)
 				}
 			}
-			save := func() {
-				t.Helper()
-				body().FocusActions()
-				key(tea.KeyPressMsg{Code: tea.KeyEnter})
-				if body().Model().Saving() || body().Model().SaveError() != "" || len(body().Model().Edits()) != 0 {
-					t.Fatalf("native Save did not settle through its settings publication: %s", body().Model().SaveError())
-				}
-			}
 			navigate("Code Intelligence")
 			if one.app.ws.LoadAppSettings().Prediction.Mode != setting.PredictionOff {
 				t.Fatal("opening settings acquired source-egress consent")
@@ -123,11 +115,8 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 			key(tea.KeyPressMsg{Code: tea.KeyTab})
 			key(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 			key(tea.KeyPressMsg{Code: '0', Text: "0"})
-			// The invalid enable is still a visible draft, never a normalized Off
-			// save or a server-side partial grant.
-			rejected := body().HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-			if rejected.Cmd != nil || one.app.ws.LoadAppSettings().Prediction.Mode != setting.PredictionOff {
-				t.Fatal("enabled zero-cap draft reached persistence")
+			if body().Model().SaveError() == "" || one.app.ws.LoadAppSettings().Prediction.HourlyTokenLimit != setting.DefaultPredictionHourlyTokens {
+				t.Fatal("invalid cap reached persistence or lacked guidance")
 			}
 			// Return to mode before traversing, including the extra
 			// validation rows introduced by the refused Save.
@@ -144,13 +133,10 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 			if painted := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(painted, "4200") || !strings.Contains(painted, "Hourly limit") {
 				t.Fatalf("native prediction cap was not painted at this grid:\n%s", painted)
 			}
-			for _, id := range []ui.ComponentID{settingsui.WorkspaceSettingsSaveID, settingsui.WorkspaceSettingsResetID} {
-				deny(string(id), ui.ControlOperation{Verb: "activate"})
-			}
-			save()
 			remoteJourneyUntil(t, shells, func() bool {
-				return two.app.ws.LoadAppSettings().Prediction.Mode == setting.PredictionAsk
+				return two.app.ws.LoadAppSettings().Prediction.Mode == setting.PredictionAsk && two.app.ws.LoadAppSettings().Prediction.HourlyTokenLimit == 4200
 			})
+			deny(string(settingsui.WorkspaceSettingsResetID), ui.ControlOperation{Verb: "activate"})
 			grant := one.app.ws.LoadWorkspaceOverrides()
 			if grant.PredictionRootIdentity == "" || grant.PredictionConnectionIdentity == "" || grant.PredictionGrantID == "" ||
 				two.app.ws.LoadAppSettings().Prediction.HourlyTokenLimit != 4200 ||
@@ -159,18 +145,15 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 				t.Fatal("native Save lost the exact root/connection grant, peer projection or authority independence")
 			}
 			focus("prediction.mode")
-			key(tea.KeyPressMsg{Code: tea.KeyRight}) // Light -> Full, not yet saved.
+			key(tea.KeyPressMsg{Code: tea.KeyRight}) // Light -> Full, automatically applied.
 			navigate("Editor")
-			deny(string(settingsui.WorkspaceSettingsSaveID), ui.ControlOperation{Verb: "activate"})
-			deny(string(settingsui.WorkspaceSettingsResetID), ui.ControlOperation{Verb: "activate"})
-			if one.app.ws.LoadAppSettings().Prediction.Mode != setting.PredictionAsk {
-				t.Fatal("generic off-page Save changed committed source-egress consent")
+			if one.app.ws.LoadAppSettings().Prediction.Mode != setting.PredictionType {
+				t.Fatal("changing tabs changed the applied source-egress consent")
 			}
 			navigate("Code Intelligence")
 			focus("prediction.mode")
 			key(tea.KeyPressMsg{Code: tea.KeyLeft})
 			key(tea.KeyPressMsg{Code: tea.KeyLeft})
-			save()
 			remoteJourneyUntil(t, shells, func() bool {
 				return two.app.ws.LoadAppSettings().Prediction.Mode == setting.PredictionOff
 			})

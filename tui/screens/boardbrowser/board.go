@@ -80,6 +80,7 @@ func New(th *theme.Theme) *Screen {
 	screen.detail.SetLinks(true)
 	screen.bar = ui.NewActionBar("boardbrowser/actions", tokens)
 	screen.bar.SetAlignEnd(false)
+	screen.bar.SetBubbleTab(true)
 	screen.narrowActions = ui.NewList("boardbrowser/action-list", tokens)
 	screen.narrowActions.SetActivateAction("board.action")
 	screen.narrowActions.SetActivateOnClick(true)
@@ -332,6 +333,20 @@ func visibleChildren(candidates ...ui.Component) []ui.Component {
 		}
 	}
 	return children
+}
+
+// PreferredFocus starts keyboard navigation at the Board's own tabs.
+func (s *Screen) PreferredFocus() ui.ComponentID { return s.tabs.ID() }
+
+// FocusOrder lets Tab leave the last visible Board control for Workspace.
+func (s *Screen) FocusOrder() []ui.ComponentID {
+	var ids []ui.ComponentID
+	for _, control := range s.Children() {
+		if control != s.scroll {
+			ids = append(ids, control.ID())
+		}
+	}
+	return ids
 }
 
 // Measure reports the whole constraint box as the size of the screen.

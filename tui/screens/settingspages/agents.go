@@ -28,7 +28,9 @@ func (s *WorkspaceSettingsSurface) ShowMainAgentForAccount(accountID string) tea
 	if c.draft == nil || c.draft.Field(fieldConnection).Value.String() == accountID {
 		return cmd
 	}
+	c.seeding = true
 	c.draft.SetValue(fieldConnection, ui.StringValue(accountID))
+	c.seeding = false
 	c.syncModel()
 	return c.model.prefetchModels(catAgents)
 }
@@ -67,6 +69,7 @@ type agentCatalog struct {
 	stackActions              bool
 	listScroll, formScroll    *ui.ScrollbarControl
 	draft                     *ui.FormModel
+	seeding, changing         bool
 	toolPage                  *ui.FormModel
 	base                      setting.Category
 	profile                   setting.AgentProfile
@@ -103,8 +106,7 @@ func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
 	c.more.SetExitActions("agents.more.forward", "agents.more.backward")
 	c.listScroll = ui.NewScrollbarControl(owner.controlID("settings/agents/scroll"), c.table.Scroll(), t)
 	c.formScroll = ui.NewScrollbarControl(owner.controlID("settings/agents/form-scroll"), c.form.Scroll(), t)
-	c.listScroll.SetSurfaceBackground(ui.ColorPopupBg)
-	c.formScroll.SetSurfaceBackground(ui.ColorPopupBg)
+	onPage(c.table, c.tabs, c.bar, c.more, c.listScroll, c.formScroll)
 	c.refreshRows()
 	return c
 }
@@ -174,8 +176,10 @@ func (c *agentCatalog) rebuildBar() {
 	case "remove":
 		buttons = []ui.ActionBarButton{{Label: "Remove agent", Action: "agents.remove-confirm", Variant: ui.VariantDanger, Enabled: true}, {Label: "Keep agent", Action: "agents.stay", Enabled: true}}
 	default:
-		if c.draft != nil {
-			buttons = []ui.ActionBarButton{{Label: "Save", Action: "agents.save", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Back", Action: "agents.back", Enabled: true}}
+		if c.draft != nil && c.autoApply() {
+			buttons = []ui.ActionBarButton{{Label: "Back", Action: "agents.back", Enabled: true}}
+		} else if c.draft != nil {
+			buttons = []ui.ActionBarButton{{Label: "Add agent", Action: "agents.add.confirm", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Cancel", Action: "agents.back", Enabled: true}}
 		} else {
 			row, ok := c.table.Selected()
 			buttons = []ui.ActionBarButton{{Label: "Add", Action: "agents.add", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Edit", Action: "agents.edit", Enabled: ok}, {Label: "Clone", Action: "agents.duplicate", Enabled: ok}, {Label: "Remove", Action: "agents.remove", Variant: ui.VariantDanger, Enabled: ok && strings.HasPrefix(row.ID, "profile/")}}
@@ -205,10 +209,8 @@ func (c *agentCatalog) barWidth(buttons []ui.ActionBarButton) int {
 // begin opens the editor for one agent and returns the model prefetch that
 // fills its capability rows.
 func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
-	if !duplicate {
-		if cmd := c.owner.revealExistingRecord(PageAgents, key); cmd != nil {
-			return cmd
-		}
+	if c.draft != nil && key != "" && key == c.owner.Record() && !duplicate {
+		return nil
 	}
 	c.toolPage = nil
 	c.roleIndex = -1
@@ -355,6 +357,9 @@ func (c *agentCatalog) parentKind() string {
 }
 
 func (c *agentCatalog) fieldChanged(id string) {
+	nested := c.changing
+	c.changing = true
+	defer func() { c.changing = nested }()
 	if id == fieldRankerAccount {
 		c.draft.SetValue(fieldRankerModel, ui.StringValue(""))
 	}
@@ -383,7 +388,16 @@ func (c *agentCatalog) fieldChanged(id string) {
 	if id == "agent-tool-mode" || id == "agent-role" {
 		c.refreshToolLimits()
 	}
+	// An existing agent applies each valid change at once; the page saves it.
+	if !nested && !c.seeding && c.autoApply() && c.commit(false) {
+		c.draft.Commit()
+		c.model.changed(typedField(c.draft.Field(id)))
+	}
 }
+
+// autoApply reports an editor for an existing agent or role. A new or cloned
+// agent waits for Add agent, because it needs a valid name first.
+func (c *agentCatalog) autoApply() bool { return c.draft != nil && c.id != "" }
 
 func (c *agentCatalog) refreshToolLimits() {
 	if c.roleIndex == catMemory || c.roleIndex == catAutoReviewPolicy {
@@ -444,8 +458,8 @@ func (c *agentCatalog) dirty() bool {
 	return false
 }
 
-// back is the editor's Back and Esc: it discards this agent's edits and
-// returns to the catalog.
+// back is the editor's Back and Esc. An existing agent has already applied
+// its valid changes; a new agent is discarded.
 func (c *agentCatalog) back() ui.EventResult {
 	c.closeDraft()
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
@@ -472,14 +486,22 @@ func (c *agentCatalog) closeDraft() {
 	c.model.categories[catAgents].Form = formModel()
 	c.refreshRows()
 	c.owner.focusID(c.table.ID())
-	// Apply replaces the role form and closes the entity draft. Reconcile the
-	// retained shared Save button just as an ordinary form edit does.
-	if c.model.onChange != nil {
-		c.model.onChange()
-	}
 }
 
+// apply adds a new agent: it applies the draft, closes the editor and saves.
 func (c *agentCatalog) apply() bool {
+	if !c.commit(true) {
+		return false
+	}
+	c.closeDraft()
+	c.model.changed(false)
+	return true
+}
+
+// commit writes a valid draft into the page's settings. reveal moves focus to
+// the first invalid value; automatic commits leave focus where it is and let
+// the field show its own error.
+func (c *agentCatalog) commit(reveal bool) bool {
 	c.draft.ValidateAll()
 	if c.roleIndex == catAutoReviewPolicy {
 		validateAutoReviewPolicyForm(c.draft)
@@ -494,9 +516,7 @@ func (c *agentCatalog) apply() bool {
 			} else if suggestionField(field.ID) {
 				page = "suggestions"
 			}
-			c.setPage(page)
-			c.form.FocusField(field.ID)
-			c.owner.focusID(c.form.ID())
+			c.revealInvalid(reveal, page, field.ID)
 			return false
 		}
 	}
@@ -511,9 +531,7 @@ func (c *agentCatalog) apply() bool {
 				fieldID = fieldModel
 			}
 			c.draft.Field(fieldID).Errors = []string{"Set up Errand or choose a connection for Auto Review."}
-			c.setPage("model")
-			c.form.FocusField(fieldID)
-			c.owner.focusID(c.form.ID())
+			c.revealInvalid(reveal, "model", fieldID)
 			return false
 		}
 		format := c.draft.Field(fieldAutoPermFormat).Value.String()
@@ -528,9 +546,7 @@ func (c *agentCatalog) apply() bool {
 			}
 			if standard != "openai" {
 				c.draft.Field(fieldAutoPermFormat).Errors = []string{"Explicit JSON response formats require an OpenAI Chat-compatible account; use Auto or Prompt only."}
-				c.setPage("tools")
-				c.form.FocusField(fieldAutoPermFormat)
-				c.owner.focusID(c.form.ID())
+				c.revealInvalid(reveal, "tools", fieldAutoPermFormat)
 				return false
 			}
 		}
@@ -542,19 +558,14 @@ func (c *agentCatalog) apply() bool {
 		auto.Instructions = strings.TrimSpace(c.draft.Field("agent-instructions").Value.String())
 		auto = autoPermissionFromForm(auto, c.draft)
 		c.model.autoReviewer = auto
-		policyForm := c.model.buildAutoReviewPolicyForm(auto)
-		policyForm.OnChanged(func(id string) { c.model.handleFieldChanged(catAutoReviewPolicy, id) })
-		c.model.categories[catAutoReviewPolicy].Form = policyForm
-		c.closeDraft()
-		c.notice = "Select Save to apply the changes to Auto Review."
+		c.model.categories[catAutoReviewPolicy].Form = c.model.buildAutoReviewPolicyForm(auto)
+		c.model.bindForm(catAutoReviewPolicy)
 		return true
 	}
 	if c.roleIndex == catErrand {
 		if id, problem := validateSuggestionsForm(c.draft); id != "" {
 			c.draft.Field(id).Errors = []string{problem}
-			c.setPage("suggestions")
-			c.form.FocusField(id)
-			c.owner.focusID(c.form.ID())
+			c.revealInvalid(reveal, "suggestions", id)
 			return false
 		}
 		c.model.agents.Suggestions = suggestionsFromForm(c.draft, c.model.agents.Suggestions)
@@ -570,15 +581,12 @@ func (c *agentCatalog) apply() bool {
 					id = fieldRankerModel
 				}
 				c.draft.Field(id).Errors = []string{usertext.Reason(err)}
-				c.setPage("model")
-				c.form.FocusField(id)
-				c.owner.focusID(c.form.ID())
+				c.revealInvalid(reveal, "model", id)
 				return false
 			}
 			c.model.memoryRanker = ranker
 			c.model.memoryAgent = cfg
-			c.closeDraft()
-			c.notice = "Select Save to apply the changes to Memory Agent."
+			c.base = cfg
 			return true
 		}
 		if c.roleIndex == catMain {
@@ -598,18 +606,27 @@ func (c *agentCatalog) apply() bool {
 		}
 		c.model.agents.Categories[c.id] = cfg
 		c.model.categories[c.roleIndex].Form = c.model.buildAgentForm(cfg, c.roleIndex == catMain)
-		index := c.roleIndex
-		c.model.categories[index].Form.OnChanged(func(id string) { c.model.handleFieldChanged(index, id) })
+		c.model.bindForm(c.roleIndex)
 	} else {
 		p := c.prospectiveProfile(cfg)
 		if c.model.agents.AgentProfiles == nil {
 			c.model.agents.AgentProfiles = map[string]setting.AgentProfile{}
 		}
 		c.model.agents.AgentProfiles[strings.TrimSpace(c.draft.Field("agent-name").Value.String())] = p
+		c.profile = p
 	}
-	c.closeDraft()
-	c.notice = "Select Save to apply the agent changes."
+	c.base = cfg
 	return true
+}
+
+// revealInvalid shows an explicit commit's first invalid value.
+func (c *agentCatalog) revealInvalid(reveal bool, page, fieldID string) {
+	if !reveal {
+		return
+	}
+	c.setPage(page)
+	c.form.FocusField(fieldID)
+	c.owner.focusID(c.form.ID())
 }
 
 // prospectiveCategory is the pure collector shared by Apply and control admission.
@@ -775,11 +792,11 @@ func (c *agentCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintCont
 		if c.stackActions {
 			row--
 		}
-		buf.WriteString(ox+r.X, oy+r.Y+row, rendering.TruncateVisual(c.notice, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(ui.ColorPopupBg), 0)
+		buf.WriteString(ox+r.X, oy+r.Y+row, rendering.TruncateVisual(c.notice, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(pageSurface), 0)
 	}
 }
 func (c *agentCatalog) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if c.owner != nil && c.owner.model != nil && c.owner.model.Saving() {
+	if c.owner != nil && c.owner.model != nil && c.owner.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
 	if evt.IsKey() && evt.Key.Code == tea.KeyEsc && c.draft != nil {
@@ -792,7 +809,7 @@ func (c *agentCatalog) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 	return ui.EventResult{}
 }
 func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
-	if c.owner != nil && c.owner.model != nil && c.owner.model.Saving() {
+	if c.owner != nil && c.owner.model != nil && c.owner.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
 	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
@@ -843,10 +860,10 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		} else {
 			c.owner.focusID(c.table.ID())
 		}
-	case "agents.save":
-		// Save applies this agent and persists Settings in one step.
-		if c.apply() {
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.save"}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+	case "agents.add.confirm":
+		// Add agent applies the new agent; the page saves it at once.
+		if c.draft != nil && !c.autoApply() {
+			c.apply()
 		}
 	case "agents.remove":
 		if after, ok := strings.CutPrefix(row.ID, "profile/"); ok {
@@ -860,8 +877,9 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		if c.confirm == "remove" {
 			delete(c.model.agents.AgentProfiles, c.id)
 			c.confirm = ""
-			c.notice = "Agent removed. Save to apply."
+			c.notice = "Agent removed."
 			c.refreshRows()
+			c.model.changed(false)
 		}
 	case "tabs.activate", "tabs.enter":
 		if c.draft != nil {

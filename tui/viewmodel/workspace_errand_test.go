@@ -20,6 +20,7 @@ import (
 // tab, and opens from the header instead of the ordinary Agents collection.
 func TestWorkspaceErrandIsEnsuredOnceAndOpensFromHeader(t *testing.T) {
 	app, port := projectToolsTestApp(t, 120, 36)
+	shellport.Unwrap(port.Workspace).RootPath = t.TempDir() //nolint:staticcheck // Set the wrapped fixture workspace.
 	port.onEnsure = func() {
 		//nolint:staticcheck // The wrapper is not a *local; unwrap its embedded workspace.
 		base := shellport.Unwrap(port.Workspace)
@@ -55,8 +56,8 @@ func TestWorkspaceErrandIsEnsuredOnceAndOpensFromHeader(t *testing.T) {
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	app.paintShellFrame()
 	paint := ansi.Strip(app.View().RenderContent())
-	if !strings.Contains(paint, "Open workspace Errand") {
-		t.Fatalf("the panel header does not expose workspace Errand:\n%s", paint)
+	if strings.Contains(paint, "Open workspace Errand") || app.headerActionRect(errandHeaderAction).Empty() {
+		t.Fatalf("Errand must be available only from its header icon:\n%s", paint)
 	}
 	app.hideWorkspacePanel()
 	openErrandHeader(t, app)
@@ -96,6 +97,7 @@ func findSidebarAgent(t *testing.T, app *App, id string) ui.ListItem {
 // quiet shell and no history operation, so a restore never loses its slot.
 func TestWorkspaceErrandWaitsForQuietAndRestore(t *testing.T) {
 	app, port := projectToolsTestApp(t, 120, 36)
+	shellport.Unwrap(port.Workspace).RootPath = t.TempDir() //nolint:staticcheck // Set the wrapped fixture workspace.
 	port.onEnsure = func() {
 		//nolint:staticcheck // The wrapper is not a *local; unwrap its embedded workspace.
 		base := shellport.Unwrap(port.Workspace)
@@ -138,6 +140,7 @@ func TestWorkspaceErrandWaitsForQuietAndRestore(t *testing.T) {
 // The user is not asked to send it again and is not told about the wait.
 func TestWorkspaceErrandWorkWaitsThroughBusyAdmission(t *testing.T) {
 	app, port := projectToolsTestApp(t, 120, 36)
+	shellport.Unwrap(port.Workspace).RootPath = t.TempDir() //nolint:staticcheck // Set the wrapped fixture workspace.
 	port.busy = 1
 	cmd := app.taskWorkspaceErrand("<order/>", "Set up 1 code intelligence tool: marksman.")
 	if cmd == nil {

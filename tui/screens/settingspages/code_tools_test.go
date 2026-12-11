@@ -111,7 +111,7 @@ func TestLanguageToolsManagedDetailsScrollInMountedSettings(t *testing.T) {
 }
 
 func TestLanguageToolsReturnFromLaunchEditorRestoresDetails(t *testing.T) {
-	for _, action := range []string{"back", "keep"} {
+	for _, action := range []string{"lsp.cancel", "settings.breadcrumb.back"} {
 		t.Run(action, func(t *testing.T) {
 			m, s, _ := codeToolsFixture(t)
 			for index, row := range s.lsp.table.Rows() {
@@ -133,10 +133,10 @@ func TestLanguageToolsReturnFromLaunchEditorRestoresDetails(t *testing.T) {
 			if s.lsp.draft == nil {
 				t.Fatal("launch editor did not open")
 			}
-			if action == "back" {
-				s.lsp.back()
+			if action == "lsp.cancel" {
+				s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: action})
 			} else {
-				s.lsp.keep()
+				s.HandleAction(ui.EventContext{}, ui.Action{ID: action})
 			}
 			if s.lsp.draft != nil || s.lsp.form.Field("tool-overview") == nil {
 				t.Fatal("return from launch editor did not restore tool details")
@@ -359,7 +359,7 @@ func TestLanguageToolsCombinesConfigurationAndInstallOwnership(t *testing.T) {
 	s.SetModel(m)
 
 	var names []string
-	for _, index := range m.visibleCategoryIndices() {
+	for _, index := range m.pageOrder() {
 		names = append(names, m.categories[index].Name)
 	}
 	for _, obsolete := range []string{"Language Servers", "Code intelligence tools"} {

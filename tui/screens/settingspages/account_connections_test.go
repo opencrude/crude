@@ -17,7 +17,7 @@ func TestAccountsReplaceProvidersAndOwnCompleteConnection(t *testing.T) {
 			t.Fatal("Providers remains in Settings navigation")
 		}
 	}
-	m.SelectAccounts()
+	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	form := m.categories[catAccounts].Form
@@ -56,7 +56,7 @@ func TestAccountsReplaceProvidersAndOwnCompleteConnection(t *testing.T) {
 func TestNewAccountPresetIsCopyNotInheritance(t *testing.T) {
 	m := New(theme.DefaultDark(), setting.App{}, nil)
 	s := NewSurface(theme.DefaultDark(), m)
-	s.ShowAccounts()
+	openAccounts(s)
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.begin-add"})
 	if m.accountEditor == nil || len(m.accounts) != 0 {
 		t.Fatal("new account modified saved catalog")
@@ -83,7 +83,7 @@ func TestNewAccountPresetIsCopyNotInheritance(t *testing.T) {
 func TestAccountEndpointExplainsWhatToChangeWithoutRepeatingCredentials(t *testing.T) {
 	m := New(theme.DefaultDark(), accountSettingsFixture(), nil)
 	s := NewSurface(theme.DefaultDark(), m)
-	m.SelectAccounts()
+	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	before := m.accounts["work"].Connection.ProviderURL
@@ -112,7 +112,7 @@ func TestAccountClonePreservesConnectionButNeverCredentials(t *testing.T) {
 	settings.Accounts["work"] = source
 	m := New(theme.DefaultDark(), settings, nil)
 	s := NewSurface(theme.DefaultDark(), m)
-	m.SelectAccounts()
+	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.clone"})
 	if m.accountEditor == nil {

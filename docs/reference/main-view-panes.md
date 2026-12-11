@@ -22,7 +22,7 @@ the saved client view is separate from session persistence. Ordinary floating wi
 | `tui/viewstate/` | Private layout and pane record validation, with version-ordered writes |
 | `tui/viewmodel/floating_panes.go` | Pane windows: one WM window per floating group, window/group focus agreement, host resolution for focus and geometry |
 | `tui/viewmodel/settings_pages.go` | Exact Settings page owners, working tab, and sidebar projection |
-| `tui/viewmodel/panel_placement.go` | Workspace surfaces (Git, Problems, Notices, Workspace, Memory, Board) placed in the dock, a main tab or a pane window |
+| `tui/viewmodel/panel_placement.go` | Workspace surfaces (Git, Problems, Workspace, Performance) placed in the dock, a main tab or a pane window |
 | `tui/ui/action_registry.go` | Shared shortcut and palette metadata |
 | `ui.Host`, `ui.SplitModel`, `ui.SplitDivider`, `ui.Tabs` | Shared focus/capture, split sizing, divider manipulation, strip navigation/overflow and drag gestures |
 
@@ -153,22 +153,22 @@ for later images or placement changes.
 
 ### Settings pages
 
-The gear uses the ordinary sidebar destination policy. Click a category or
-press Enter on a search result to select a page in the working Settings tab.
-Returning to another rail destination or chat does not close Settings. Closing
-the last page opened from another destination returns that sidebar if it has
-not been changed since. The gear can still show categories without an open tab.
+The Settings gear opens the same sidebar navigation used by other rail
+views. Choose a category to open or reveal its own tab. Change Application or
+Workspace in the one sidebar switch; every open Settings page follows it,
+except Accounts, which is always application-wide. At phone widths the
+navigator and page alternate in the content column.
 
 Use the existing tab actions to move a page into a split or pane window. The
 Settings tab menu also offers **Move to bottom panel**. The bottom panel uses
 its shared actions to return the page to a tab or window. A move keeps the same
-page and draft. A new sidebar choice uses the working tab, not a moved page;
-an exact link to an already open page reveals that placement.
+page and any active write or unfinished item editor. An exact link reveals an
+existing page in its current placement.
 
-A client restores Settings page addresses and placements with its view memory.
-It does not store field values or detail search text as layout data. A Settings
-close request uses the shared discard confirmation for that page only. Session
-Settings retains its own session deck and lifecycle.
+The client remembers the scope, page addresses and placements. It does not
+store field values or detail search text as layout data. Preferences apply as
+you edit; closing asks for confirmation only if the page has an unfinished
+item editor. Session Settings retains its own session deck and lifecycle.
 
 ## Composition and focus
 
@@ -490,13 +490,9 @@ ownership are all retained. A stray click must never destroy work in flight.
   take seconds (`tui/viewmodel/remote_lifecycle.go` `sessionLifecycleBusy`).
   It is not an ordinary Agents row
   and does not count toward that sidebar badge or the Workspace panel's agent
-  list. **Open workspace Errand** at the right end of the Workspace panel's tab
-  strip, on every page, opens its existing normal agent tab with the normal
-  chat, composer and status bar. Its tab retains the usual window and minimize
-  actions. The application header has no Errand link. A narrow panel shows the
-  short label **Errand**. Tab reaches it after the page's last control; Enter
-  and pointer activation use the same navigation and return focus to the composer.
-  Before the core has returned it, opening the panel link waits and opens the tab when it
+  list. The Errand icon at the top right opens a menu. **Open workspace Errand**
+  opens its existing agent tab and composer. Workspace has no second Errand link.
+  If the core has not returned the agent yet, the action opens the tab when it
   arrives; a failed start opens Errand's settings. Errand is permanent, so it has
   no Terminate action. Reopening the workspace resumes the saved identity even
   before its first task. The core supplies automatic approval only when it
@@ -843,7 +839,7 @@ workspace database, so its cost grows with the number of saved workspaces.
   review is its own main tab (`gitReviews`, keyed by tab, per-instance
   component IDs); never return to a single replaced review screen. Commit
   messages are drafted by the Errand role via `Workspace.PrepareCommitMessageWriter`
-  (configuration read on the update goroutine, streaming I/O in the background). Workspace Memory is a retained footer panel shared with
+  (configuration read on the update goroutine, streaming I/O in the background). Workspace Memory is a retained page of Workspace shared with
   `/memory`/palette, never a second floating overlay or session PanelDeck.
 - Git comparisons are typed main tabs, prepared off the UI goroutine. Index
   mutations require reviewed bytes; sidebar context actions open review instead
@@ -951,7 +947,7 @@ workspace database, so its cost grows with the number of saved workspaces.
   like a file; closing returns it to the dock) and **⇱** opens it in a pane
   window; **⌄** hides the dock. The footer pill reveals the surface wherever it
   is placed instead of opening a second copy. The Workspace pill opens the
-  Overview page unless an action names another page. A surface is mounted in
+  Notices page unless an action names another page. Its unread count is visible on the Workspace pill. Board and Memory are pages of the same movable panel. A surface is mounted in
   exactly one place.
 
 ## Navigation history

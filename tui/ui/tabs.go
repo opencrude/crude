@@ -103,6 +103,8 @@ type Tabs struct {
 	tokens         *TokenSet
 	ranges         []tabRange
 	chrome         TabsChrome
+	surface        SemanticColor
+	surfaceSet     bool
 	barFocused     bool
 	scroll         int // first visible tab index when the strip overflows past min widths
 	ruleBleed      bool
@@ -611,7 +613,9 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		return
 	}
 	bg := t.color(ColorBg)
-	if t.chrome != TabsShell {
+	if t.surfaceSet {
+		bg = t.color(t.surface)
+	} else if t.chrome != TabsShell {
 		bg = t.color(ColorPopupBg)
 	}
 	muted := t.color(ColorMuted)
@@ -856,6 +860,10 @@ func (t *Tabs) hit(x int) (int, bool) {
 	}
 	return -1, false
 }
+
+// SetSurfaceBackground selects the fill a content tab strip sits on. Without
+// it, shell chrome uses ColorBg and other strips the popup fill.
+func (t *Tabs) SetSurfaceBackground(role SemanticColor) { t.surface, t.surfaceSet = role, true }
 
 func (t *Tabs) color(role SemanticColor) cell.Color {
 	if t.tokens == nil {

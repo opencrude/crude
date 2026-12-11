@@ -5,15 +5,14 @@ import (
 	"unicode"
 )
 
-// SettingsPage records placement and navigation only. Form values, filters
-// for secret-bearing catalogs and unsaved operation state are never stored.
+// SettingsPage records one Settings tab's page, the record it shows and where
+// it is. Form values, filters for secret-bearing catalogs and unsaved editor
+// work are never stored. A page has one tab, so Category is unique.
 type SettingsPage struct {
-	Scope     string `json:"scope"`
 	Category  string `json:"category"`
 	Record    string `json:"record,omitempty"`
 	Placement string `json:"placement"`
 	Pane      int    `json:"pane,omitempty"`
-	Working   bool   `json:"working,omitempty"`
 	Selected  bool   `json:"selected,omitempty"`
 	Last      bool   `json:"last,omitempty"`
 }
@@ -25,20 +24,21 @@ func validSettingsPages(memory Memory) bool {
 	if len(memory.Settings) > MaxSettingsPages {
 		return false
 	}
-	type address struct{ scope, category, record string }
-	seen := make(map[address]bool)
-	working, last, visibleDeck := false, false, false
+	if memory.SettingsScope != "" && memory.SettingsScope != "application" && memory.SettingsScope != "workspace" {
+		return false
+	}
+	seen := make(map[string]bool)
+	last, visibleDeck := false, false
 	selected := make(map[int]bool)
 	for _, page := range memory.Settings {
-		if page.Scope != "application" && page.Scope != "workspace" || len(page.Category) == 0 || len(page.Category) > 40 ||
+		if len(page.Category) == 0 || len(page.Category) > 40 ||
 			len(page.Record) > 512 || strings.ContainsFunc(page.Record, unicode.IsControl) {
 			return false
 		}
-		key := address{page.Scope, page.Category, page.Record}
-		if seen[key] || working && page.Working || last && page.Last {
+		if seen[page.Category] || last && page.Last {
 			return false
 		}
-		seen[key], working, last = true, working || page.Working, last || page.Last
+		seen[page.Category], last = true, last || page.Last
 		switch page.Placement {
 		case "tab":
 			if page.Pane < 0 || page.Pane >= len(memory.Panes) || page.Selected && selected[page.Pane] {
@@ -46,11 +46,11 @@ func validSettingsPages(memory Memory) bool {
 			}
 			selected[page.Pane] = selected[page.Pane] || page.Selected
 		case "window":
-			if page.Working || page.Pane != 0 {
+			if page.Pane != 0 {
 				return false
 			}
 		case "deck":
-			if page.Working || page.Pane != 0 || visibleDeck && page.Selected {
+			if page.Pane != 0 || visibleDeck && page.Selected {
 				return false
 			}
 			visibleDeck = visibleDeck || page.Selected

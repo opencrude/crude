@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -14,6 +15,10 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 )
+
+// Settings pages are ordinary tabs: one tab per page, opened from the Settings
+// sidebar like files from the tree. Every page shows the one Settings scope
+// chosen in the sidebar, and saves its own values as they change.
 
 func (m *App) settingsOwner(target *settingsui.Model) *settingsui.WorkspaceSettingsSurface {
 	for _, page := range m.settings.pages {
@@ -42,70 +47,106 @@ func (m *App) settingsTabOf(page *settingsui.WorkspaceSettingsSurface) *window.T
 	return nil
 }
 
-func (m *App) newSettingsPage(scope setting.Scope, category settingsui.Page) *settingsui.WorkspaceSettingsSurface {
+// settingsScope is the scope every Settings page shows. Workspace needs an
+// attached workspace.
+func (m *App) settingsScope() setting.Scope {
+	if m.settings.scope == setting.ScopeWorkspace && m.workspaceSettingsAvailable() {
+		return setting.ScopeWorkspace
+	}
+	return setting.ScopeApplication
+}
+
+func (m *App) workspaceSettingsAvailable() bool { return m.ws != nil && m.ws.RootPath() != "" }
+
+// settingsPageScope is the scope one page shows. Accounts belong to the
+// application in every scope.
+func (m *App) settingsPageScope(page settingsui.Page) setting.Scope {
+	if page == settingsui.PageAccounts {
+		return setting.ScopeApplication
+	}
+	return m.settingsScope()
+}
+
+// newSettingsModel builds a page's values from the current layers.
+func (m *App) newSettingsModel(page settingsui.Page) *settingsui.Model {
+	scope := m.settingsPageScope(page)
 	application, effective, overrides := m.settingsLayers()
 	working := application
 	if scope == setting.ScopeWorkspace {
 		working = effective
 	}
 	model := settingsui.NewScoped(m.Theme, working, m.settings.providerPresets, scope, application, overrides)
-	model.SelectPage(category)
+	model.SelectPage(page)
 	model.SetCapabilitySnapshot(m.capabilities.snapshot)
+	return model
+}
+
+func (m *App) newSettingsPage(page settingsui.Page) *settingsui.WorkspaceSettingsSurface {
 	m.settings.nextPage++
 	id := ui.ComponentID("settings/" + strconv.FormatUint(m.settings.nextPage, 10))
 	root := m.ws.RootPath()
 	if root != "" {
 		root = filepath.Base(root)
 	}
-	body := settingsui.NewPage(m.Theme, model, id, root)
+	body := settingsui.NewPage(m.Theme, m.newSettingsModel(page), id, root)
 	body.SetFocusHandler(func(id ui.ComponentID) {
 		if m.activeSettingsPage() == body || m.settingsDeckOwnsFocus(body) {
 			m.hostFor(body.ID()).Focus(id)
 		}
 	})
-	body.SetRecordOwner(func(category settingsui.Page, record string) bool {
-		other := m.findSettingsPage(body.Model().Scope(), category, record)
-		return other != nil && other != body
-	})
+	body.SetSaveScheduler(m.scheduleSettingsSave)
 	m.settings.pages = append(m.settings.pages, body)
-	m.bindRemoteSettings(body)
-	m.requestSettingsShellInventory()
+	m.bindSettingsServices(body)
+	if page == settingsui.PageAgents || page == "terminal" {
+		m.requestSettingsShellInventory()
+	}
 	return body
 }
 
-// openSettingsPage resolves the page first, before selecting a placement.
-// In particular, opening a deep link must not pull a page out of a window.
-func (m *App) openSettingsPage(scope setting.Scope, category settingsui.Page, record string) (*settingsui.WorkspaceSettingsSurface, bool) {
+func (m *App) findSettingsPage(page settingsui.Page) *settingsui.WorkspaceSettingsSurface {
+	for _, body := range m.settings.pages {
+		if body.Model().Page() == page {
+			return body
+		}
+	}
+	return nil
+}
+
+// openSettingsPage opens or reveals the page's one tab, wherever it is, and
+// shows record on it. A page with unfinished editor work keeps that work.
+func (m *App) openSettingsPage(page settingsui.Page, record string) (*settingsui.WorkspaceSettingsSurface, bool) {
 	if m.ws == nil || m.Win == nil {
 		return nil, false
 	}
-	if scope == setting.ScopeWorkspace && m.ws.RootPath() == "" {
-		scope = setting.ScopeApplication
+	if !page.Valid() {
+		page = settingsui.PageGeneral
 	}
-	if !category.Valid() || (category == settingsui.PageAccounts && scope == setting.ScopeWorkspace) {
-		category = settingsui.PageGeneral
+	body := m.findSettingsPage(page)
+	created := body == nil
+	if created {
+		body = m.newSettingsPage(page)
 	}
-	if page := m.findSettingsPage(scope, category, record); page != nil {
-		m.showSettingsPage(page)
-		return page, false
+	m.showSettingsPage(body)
+	if record != "" && body.Record() != record && !body.Unfinished() {
+		if cmd := body.RestoreRecord(record); cmd != nil {
+			m.settings.surfaceCommands = append(m.settings.surfaceCommands, cmd)
+		}
+		m.markSettingsChanged(body)
 	}
-	page := m.newSettingsPage(scope, category)
-	m.showSettingsPage(page)
-	return page, true
+	return body, created
+}
+
+// openSettingsAt shows a page in an exact scope, for links that name one.
+func (m *App) openSettingsAt(scope setting.Scope, page settingsui.Page, record string) (*settingsui.WorkspaceSettingsSurface, bool) {
+	if !m.setSettingsScope(scope) {
+		return nil, false
+	}
+	return m.openSettingsPage(page, record)
 }
 
 type settingsRecipient struct {
 	session *workspace.Session
 	agent   string
-}
-
-func (m *App) findSettingsPage(scope setting.Scope, category settingsui.Page, record string) *settingsui.WorkspaceSettingsSurface {
-	for _, page := range m.settings.pages {
-		if page.Model().Scope() == scope && page.Model().Page() == category && page.Record() == record {
-			return page
-		}
-	}
-	return nil
 }
 
 func (m *App) showSettingsPage(page *settingsui.WorkspaceSettingsSurface) {
@@ -119,26 +160,20 @@ func (m *App) showSettingsPage(page *settingsui.WorkspaceSettingsSurface) {
 			m.settings.recipients[page] = recipient
 		}
 	}
-	m.reconcileSettingsSlot()
 	m.settings.last = page
-	if m.activity.view != activitySettings {
-		m.settings.returnView, m.settings.returnSidebar, m.settings.returnRail = m.activity.view, m.Tree != nil && m.Tree.Visible, true
-	}
 	if m.activity.view != activitySettings || m.Tree == nil || !m.Tree.Visible {
 		m.setActivity(activitySettings, true)
+	}
+	if m.compactSettings() && m.Tree != nil {
+		m.Tree.Visible = false
 	}
 	if m.revealSettingsDeck(page) {
 		return
 	}
 	if tab := m.settingsTabOf(page); tab != nil {
 		m.Win.SwitchTo(m.Win.IndexOf(tab.ID))
-	} else if m.settings.working != 0 {
-		old := m.settings.tabs[m.settings.working]
-		m.settings.tabs[m.settings.working] = page
-		m.Win.SwitchTo(m.Win.IndexOf(m.settings.working))
-		m.releaseHiddenSettingsPage(old)
 	} else {
-		m.addSettingsTab(page, m.Win.DockedGroup(), true)
+		m.addSettingsTab(page, m.Win.DockedGroup())
 	}
 	m.FocusStack.Clear()
 	m.setTermDockFocused(false)
@@ -148,36 +183,34 @@ func (m *App) showSettingsPage(page *settingsui.WorkspaceSettingsSurface) {
 	m.layoutSettingsFocus()
 }
 
-func (m *App) addSettingsTab(page *settingsui.WorkspaceSettingsSurface, group window.GroupID, working bool) {
+// addSettingsTab opens the page's tab, titled with the page name.
+func (m *App) addSettingsTab(page *settingsui.WorkspaceSettingsSurface, group window.GroupID) {
 	m.Win.FocusGroup(group)
-	m.settings.nextTab++
-	tab := m.Win.OpenResource(window.Resource{Kind: window.ResourceSettings, ID: strconv.FormatUint(m.settings.nextTab, 10)}, "Settings", true)
+	resource := window.Resource{Kind: window.ResourceSettings, ID: string(page.Model().Page())}
+	tab := m.Win.OpenResource(resource, page.TabTitle(), true)
 	if m.settings.tabs == nil {
 		m.settings.tabs = make(map[window.TabID]*settingsui.WorkspaceSettingsSurface)
 	}
 	m.settings.tabs[tab.ID] = page
-	if working {
-		m.settings.working, m.settings.workingGroup = tab.ID, tab.Group
-	}
 	m.handleTabSwitch()
 }
 
-func (m *App) reconcileSettingsSlot() {
-	if tab := m.Win.TabByID(m.settings.working); tab == nil || tab.Group != m.settings.workingGroup || m.Win.IsFloating(tab.Group) {
-		m.settings.working = 0
+// settingsTabTooltip says which page a tab shows and where its values apply.
+func (m *App) settingsTabTooltip(page *settingsui.WorkspaceSettingsSurface) string {
+	if page == nil {
+		return ""
 	}
-}
-
-// A hidden clean page need not retain its snapshot of preferences. Pending
-// writes and unsaved editor state stay addressable even when not mounted.
-func (m *App) releaseHiddenSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
-	if body != nil && !body.Unsaved() && !body.Busy() {
-		m.releaseSettingsPage(body)
+	title := page.TabTitle() + " settings"
+	switch {
+	case page.Model().Page() == settingsui.PageAccounts:
+		return title + "\nAccounts apply to every workspace."
+	case page.Model().Scope() == setting.ScopeWorkspace && m.ws != nil && m.ws.RootPath() != "":
+		return title + "\nWorkspace: changes apply to " + filepath.Base(m.ws.RootPath()) + " only."
 	}
+	return title + "\nApplication: changes apply to every workspace."
 }
 
 func (m *App) releaseSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
-	m.releaseSettingsPreview(body)
 	delete(m.settings.recipients, body)
 	for sequence, op := range m.capabilities.operations {
 		if op.target == body.Model() {
@@ -190,36 +223,30 @@ func (m *App) releaseSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
 	m.settings.pages = slices.DeleteFunc(m.settings.pages, func(page *settingsui.WorkspaceSettingsSurface) bool { return page == body })
 	if m.settings.last == body {
 		m.settings.last = nil
-		m.settings.emptySidebar = body.Model().NavigationItems()
-		for i := range m.settings.emptySidebar {
-			m.settings.emptySidebar[i].Active = false
-			if m.settings.emptySidebar[i].Detail == "●" {
-				m.settings.emptySidebar[i].Detail = ""
-			}
+		if active := m.activeSettingsPage(); active != nil {
+			m.settings.last = active
 		}
 	}
 }
 
+// closeSettingsPage closes a page after its pending writes settle.
 func (m *App) closeSettingsPage(target *settingsui.Model) {
 	body := m.settingsOwner(target)
 	if body == nil || body.Busy() {
 		return
 	}
+	if m.flushSettingsPage(body) {
+		m.Feedback.NotifyInfo("Wait for the settings to apply, then close the tab.")
+		return
+	}
 	if tab := m.settingsTabOf(body); tab != nil {
 		delete(m.settings.tabs, tab.ID)
 		m.Win.CloseTabByID(tab.ID)
-		if m.settings.working == tab.ID {
-			m.settings.working = 0
-		}
 	}
 	m.removeSettingsDeck(body)
 	m.releaseSettingsPage(body)
-	if len(m.settings.pages) == 0 && m.settings.returnRail {
-		if m.activity.view == activitySettings && m.Tree != nil {
-			m.Tree.Visible = m.settings.returnSidebar
-			m.setActivity(m.settings.returnView, false)
-		}
-		m.settings.returnRail = false
+	if len(m.settings.pages) == 0 && m.activity.view == activitySettings && m.Tree != nil {
+		m.Tree.Visible = false
 	}
 	m.handleTabSwitch()
 	m.markSettingsChanged(body)
@@ -228,11 +255,20 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 	m.layoutSettingsFocus()
 }
 
+// openSettingsRail is the gear and Ctrl+,: the Settings sidebar with its
+// search focused, and the last page (General the first time).
 func (m *App) openSettingsRail() {
 	if body := m.settings.last; body != nil {
 		m.showSettingsPage(body)
 	} else {
-		m.openSettingsPage(setting.ScopeApplication, settingsui.PageGeneral, "")
+		m.openSettingsPage(settingsui.PageGeneral, "")
+	}
+	m.focusSettingsNavigation()
+}
+
+func (m *App) focusSettingsNavigation() {
+	if m.compactSettings() {
+		m.setActivity(activitySettings, true)
 	}
 	if m.rootHost != nil && m.sidebarHostVisible() {
 		m.FocusStack.Clear()
@@ -243,26 +279,80 @@ func (m *App) openSettingsRail() {
 	}
 }
 
-func (m *App) openSettings(scope setting.Scope) {
-	if page := m.settings.last; page != nil && page.Model().Scope() == scope {
-		m.showSettingsPage(page)
-		return
+// openSettings is the palette's Application and Workspace Settings.
+func (m *App) openSettings(scope setting.Scope) bool {
+	if !m.setSettingsScope(scope) {
+		return false
 	}
-	m.openSettingsPage(scope, settingsui.PageGeneral, "")
+	if body := m.settings.last; body != nil {
+		m.showSettingsPage(body)
+	} else if body, _ := m.openSettingsPage(settingsui.PageGeneral, ""); body == nil {
+		return false
+	}
+	if m.compactSettings() {
+		m.focusSettingsNavigation()
+	}
+	return true
 }
 
-func (m *App) switchSettingsScope(msg settingsui.ScopeMsg) {
-	source := m.settingsOwner(msg.Target)
-	if source == nil || source.Busy() || msg.Scope == msg.Target.Scope() ||
-		msg.Scope != setting.ScopeApplication && msg.Scope != setting.ScopeWorkspace {
-		return
+// setSettingsScope shows every open page in scope. Pages keep their place,
+// tab and record. A typed value waiting for its save is saved first. A page
+// with an unfinished editor keeps the scope until that work is done.
+func (m *App) setSettingsScope(scope setting.Scope) bool {
+	return m.changeSettingsScope(scope, false)
+}
+
+func (m *App) changeSettingsScope(scope setting.Scope, deferWhileWriting bool) bool {
+	m.settings.scopeAfterWrite = ""
+	if scope != setting.ScopeApplication && scope != setting.ScopeWorkspace {
+		return false
 	}
-	if body, created := m.openSettingsPage(msg.Scope, msg.Target.Page(), source.Record()); created {
-		if cmd := body.RestoreRecord(source.Record()); cmd != nil {
+	if scope == setting.ScopeWorkspace && !m.workspaceSettingsAvailable() {
+		m.Feedback.NotifyInfo("Open a workspace to change its settings.")
+		return false
+	}
+	if m.settingsScope() == scope {
+		m.settings.scope = scope
+		return true
+	}
+	for _, body := range m.settings.pages {
+		if body.Model().Page() != settingsui.PageAccounts && (body.Unfinished() || body.Busy()) {
+			m.showSettingsPage(body)
+			m.Feedback.NotifyInfo("Finish or close the open editor, then change the scope.")
+			return false
+		}
+	}
+	var applying bool
+	for _, body := range m.settings.pages {
+		if body.Model().Page() != settingsui.PageAccounts && m.flushSettingsPage(body) {
+			applying = true
+		}
+	}
+	if applying {
+		if deferWhileWriting {
+			m.settings.scopeAfterWrite = scope
+		} else {
+			m.Feedback.NotifyInfo("Wait for the settings to apply, then change the scope.")
+		}
+		return false
+	}
+	m.settings.scope = scope
+	m.settings.nav = nil
+	for _, body := range m.settings.pages {
+		if body.Model().Page() == settingsui.PageAccounts {
+			continue
+		}
+		record := body.RememberedRecord()
+		body.CancelRemoteAccess()
+		body.SetModel(m.newSettingsModel(body.Model().Page()))
+		m.bindSettingsServices(body)
+		if cmd := body.RestoreRecord(record); cmd != nil {
 			m.settings.surfaceCommands = append(m.settings.surfaceCommands, cmd)
 		}
 		m.markSettingsChanged(body)
 	}
+	m.layoutSettingsFocus()
+	return true
 }
 
 func (m *App) markSettingsChanged(body *settingsui.WorkspaceSettingsSurface) {
@@ -278,122 +368,183 @@ func (m *App) markSettingsChanged(body *settingsui.WorkspaceSettingsSurface) {
 	m.forceFrame()
 }
 
+// settingsNav is the sidebar's projection of the Settings categories for the
+// current scope. It is rebuilt when the scope or the stored settings change.
+func (m *App) settingsNav() *settingsui.Model {
+	if m.settings.nav == nil || m.settings.nav.Scope() != m.settingsScope() {
+		m.settings.nav = m.newSettingsModel(settingsui.PageGeneral)
+	}
+	return m.settings.nav
+}
+
 func (m *App) settingsSidebarItems() []ui.ListItem {
-	body := m.settings.last
-	if active := m.activeSettingsPage(); active != nil {
-		body = active
+	if m.ws == nil {
+		return nil
 	}
-	if body == nil {
-		return m.settings.emptySidebar
+	nav := m.settingsNav()
+	active := settingsui.Page("")
+	if body := m.activeSettingsPage(); body != nil {
+		active = body.Model().Page()
+	} else if body := m.activeSettingsDeck(); body != nil {
+		active = body.Model().Page()
 	}
-	items := body.Model().NavigationItems()
-	for _, page := range m.settings.pages {
-		if page.Model().Scope() != body.Model().Scope() || !page.Unsaved() {
-			continue
-		}
-		for i := range items {
-			if items[i].ID == string(page.Model().Page()) {
-				items[i].Detail = "●"
-				break
-			}
-		}
+	items := nav.NavigationItems()
+	for i := range items {
+		items[i].Active = items[i].ID == string(active) && active != ""
 	}
 	return items
 }
 
+// settingsScopeSwitch is the sidebar's one scope switch.
+func (m *App) settingsScopeSwitch() *settingsui.ScopeSwitch {
+	if m.settings.scopeSwitch == nil {
+		m.settings.scopeSwitch = settingsui.NewScopeSwitch(settingsScopeSwitchID, m.rootHostTokens())
+	}
+	m.settings.scopeSwitch.SetTokens(m.rootHostTokens())
+	m.settings.scopeSwitch.Sync(m.settingsScope(), m.workspaceSettingsAvailable())
+	return m.settings.scopeSwitch
+}
+
+// settingsScopeSwitchID identifies the sidebar scope switch.
+const settingsScopeSwitchID ui.ComponentID = "settings-scope"
+
+func (m *App) rootHostTokens() *ui.TokenSet {
+	if m.rootHost != nil {
+		return m.rootHost.Tokens()
+	}
+	return ui.NewTokenSet(m.Theme)
+}
+
 func (m *App) activateSettingsCategory(item ui.ListItem) tea.Cmd {
-	scope := setting.ScopeApplication
-	if body := m.settings.last; body != nil {
-		scope = body.Model().Scope()
-	}
-	if body := m.activeSettingsPage(); body != nil {
-		scope = body.Model().Scope()
-	}
-	if body, _ := m.openSettingsPage(scope, settingsui.Page(item.ID), ""); body != nil {
+	if body, _ := m.openSettingsPage(settingsui.Page(item.ID), ""); body != nil {
 		body.FocusForm()
 	}
 	return nil
 }
 
+// settingsLeaveReason refuses to leave the workspace while Settings holds
+// work that no save carries, or a write that is still running.
 func (m *App) settingsLeaveReason() string {
 	for _, page := range m.settings.pages {
 		if page.Busy() {
-			return "Wait for the Settings save to finish, then try again."
+			return "Wait for Settings to finish, then try again."
+		}
+		if page.Unfinished() {
+			return "Finish or close the open Settings editor, then try again."
 		}
 	}
-	for _, page := range m.settings.pages {
-		if page.Unsaved() {
-			return "Save or discard your Settings changes, then try again."
-		}
+	m.flushSettingsSaves()
+	if len(m.settings.saves) > 0 {
+		return "Wait for the settings to apply, then switch workspaces."
 	}
 	return ""
 }
 
+// settingsRestartBlock keeps the core while a settings save runs.
 func (m *App) settingsRestartBlock() string {
-	for _, page := range m.settings.pages {
-		if page.Busy() {
-			return "Settings are still saving"
-		}
-		if page.Unsaved() {
-			return "Settings have unsaved changes"
-		}
+	m.flushSettingsSaves()
+	if len(m.settings.saves) != 0 {
+		return "Settings are still saving"
 	}
 	return ""
 }
 
-func (m *App) reviewSettingsBeforeQuit() tea.Cmd {
-	for _, page := range m.settings.pages {
-		if page.Busy() {
-			m.Feedback.NotifyInfo("Wait for the Settings save to finish, then close Crude.")
-			return nil
-		}
-		if page.Unsaved() {
-			m.showSettingsPage(page)
-			return page.RequestClose().Cmd
-		}
+// settingsQuitBlocked asks Crude to wait while a settings save runs.
+func (m *App) settingsQuitBlocked() bool {
+	m.flushSettingsSaves()
+	if len(m.settings.saves) == 0 {
+		return false
 	}
-	return nil
+	m.Feedback.NotifyInfo("Wait for the settings to save, then close Crude.")
+	return true
 }
 
-func (m *App) releaseSettingsPreview(body *settingsui.WorkspaceSettingsSurface) {
-	if m.settings.preview != body {
-		return
+// flushSettingsSaves starts every save that waits for a typing pause.
+func (m *App) flushSettingsSaves() {
+	for _, page := range m.settings.pages {
+		m.flushSettingsPage(page)
 	}
-	m.settings.preview = nil
-	m.clearFramePreview()
-	m.applyThemePreset(themePresetFromSettings(m.ws.LoadAppSettings()))
+}
+
+func (m *App) flushSettingsPage(page *settingsui.WorkspaceSettingsSurface) bool {
+	target := page.Model()
+	if target.Saving() || target.SaveDue() {
+		m.runDetachedAsyncCmd(m.startSettingsSave(target))
+	}
+	return target.Saving()
 }
 
 func (m *App) layoutSettingsFocus() {
 	if m.rootHost != nil && m.shell != nil && m.width > 0 && m.height > 0 {
 		m.configureShell()
 		m.rootHost.Resize(m.width, m.height)
+		m.rootHost.MarkLayout()
 		m.rootHost.Layout()
 		m.syncRootFocus()
 	}
 }
 
+// refreshCleanSettings shows confirmed values on pages that have nothing of
+// their own in flight, and refreshes the sidebar markers.
 func (m *App) refreshCleanSettings(except *settingsui.WorkspaceSettingsSurface) {
+	m.settings.nav = nil
 	if len(m.settings.pages) == 0 {
 		return
 	}
 	application, effective, overrides := m.settingsLayers()
 	for _, page := range m.settings.pages {
 		if page != except && page.RefreshCleanPreferences(application, effective, overrides) {
-			m.bindRemoteSettings(page)
+			m.bindSettingsServices(page)
 			m.markSettingsChanged(page)
 		}
 	}
 }
 
-// A confirmed settings update is the next baseline, not a request to cancel
-// a preview in another page. Only the preview owner settles its preview.
-func (m *App) applySettingsPalette(effective setting.App, saved *settingsui.WorkspaceSettingsSurface) {
-	if saved != nil && m.settings.preview == saved {
-		m.settings.preview = nil
-		m.clearFramePreview()
+// applySettingsPalette shows the stored theme and frame once no page has a
+// value on its way to being saved; until then the live preview stays.
+func (m *App) applySettingsPalette(effective setting.App) {
+	if appearance := m.findSettingsPage("appearance"); appearance != nil &&
+		(appearance.Model().Saving() || appearance.Model().SaveDue()) && appearance.Model().SaveError() == "" {
+		return
 	}
-	if m.settings.preview == nil {
-		m.applyThemePreset(themePresetFromSettings(effective))
+	m.clearFramePreview()
+	m.applyThemePreset(themePresetFromSettings(effective))
+}
+
+// settingsAutoSaveMsg runs a page's save after a typing pause.
+type settingsAutoSaveMsg struct {
+	target *settingsui.Model
+	change uint64
+}
+
+// scheduleSettingsSave runs a page's save now, or after delay unless a later
+// edit replaced this one.
+func (m *App) scheduleSettingsSave(target *settingsui.Model, change uint64, delay time.Duration) {
+	msg := settingsAutoSaveMsg{target: target, change: change}
+	if delay <= 0 {
+		m.settings.surfaceCommands = append(m.settings.surfaceCommands, func() tea.Msg { return msg })
+		return
 	}
+	m.settings.surfaceCommands = append(m.settings.surfaceCommands, tea.Tick(delay, func(time.Time) tea.Msg { return msg }))
+}
+
+func (m *App) applySettingsAutoSave(msg settingsAutoSaveMsg) tea.Cmd {
+	if msg.target == nil || msg.change != msg.target.ChangeSequence() {
+		return nil
+	}
+	return m.startSettingsSave(msg.target)
+}
+
+// startSettingsSave starts the page's save when one is due.
+func (m *App) startSettingsSave(target *settingsui.Model) tea.Cmd {
+	body := m.settingsOwner(target)
+	if body == nil {
+		return nil
+	}
+	request, ok := target.PrepareSave()
+	m.markSettingsChanged(body)
+	if !ok {
+		return nil
+	}
+	return m.savePreferences(request)
 }

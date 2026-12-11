@@ -33,9 +33,11 @@ type FormField struct {
 	surfaceSet      bool
 	compact         bool
 	hideDescription bool
+	hideModified    bool
 	fillWidth       bool
 	colWidths       []int
 	fitReader       bool
+	stacked         bool
 	// meter paints FieldState.Progress before a read-only value.
 	meter *ProgressBar
 }
@@ -351,7 +353,18 @@ func (ff *FormField) CancelPointerCapture() {
 }
 
 func (ff *FormField) Measure(_ LayoutContext, cs Constraints) Size {
-	return cs.ClampSize(Size{W: cs.MaxW, H: ff.height()})
+	return cs.ClampSize(Size{W: cs.MaxW, H: ff.height() + ff.valueRow()})
+}
+
+func (ff *FormField) canStack() bool {
+	return !ff.fitReader && ff.field.Label != "" && ff.field.Type != FieldSeparator && ff.field.Type != FieldSpacer
+}
+
+func (ff *FormField) valueRow() int {
+	if ff.stacked {
+		return 1
+	}
+	return 0
 }
 
 func (ff *FormField) height() int {
@@ -419,7 +432,7 @@ func (ff *FormField) Layout(ctx LayoutContext, r Rect) {
 			ff.control.Layout(ctx, Rect{X: editorX, Y: 0, W: ff.compactInputWidth(max(1, r.W-editorX)), H: 1})
 		} else {
 			controlW = ff.inputWidth(controlW)
-			ff.layoutValue(ctx, controlX+1, max(1, controlW-2))
+			ff.layoutValue(ctx, controlX+1, 0, max(1, controlW-2))
 		}
 	}
 	if ff.area != nil {
@@ -438,31 +451,37 @@ func (ff *FormField) Layout(ctx LayoutContext, r Rect) {
 // layoutSpacious places the retained editors inside their value-column boxes.
 func (ff *FormField) layoutSpacious(ctx LayoutContext, r Rect) {
 	vx, boxW := ff.valueX(r.W), ff.boxWidth(r.W)
+	y := ff.valueRow()
 	if ff.control != nil {
-		ff.layoutValue(ctx, vx+1, max(1, boxW-2))
+		ff.layoutValue(ctx, vx+1, y, max(1, boxW-2))
 	}
 	if ff.area != nil {
-		ff.area.Layout(ctx, Rect{X: vx + 1, Y: 0, W: max(1, boxW-2), H: ff.areaRows()})
+		ff.area.Layout(ctx, Rect{X: vx + 1, Y: y, W: max(1, boxW-2), H: ff.areaRows()})
 	}
 	if ff.grid != nil {
-		ff.grid.Layout(ctx, Rect{X: vx, Y: 0, W: max(1, boxW), H: ff.keyValuesHeight()})
+		ff.grid.Layout(ctx, Rect{X: vx, Y: y, W: max(1, boxW), H: ff.keyValuesHeight()})
 	}
 }
 
 // layoutValue places a single-line value, after its progress bar when the
 // field has one. Bounds are local to the field.
-func (ff *FormField) layoutValue(ctx LayoutContext, x, width int) {
+func (ff *FormField) layoutValue(ctx LayoutContext, x, y, width int) {
 	if ff.meter != nil && width > fieldMeterW+1 {
-		ff.meter.Layout(ctx, Rect{X: x, Y: 0, W: fieldMeterW, H: 1})
+		ff.meter.Layout(ctx, Rect{X: x, Y: y, W: fieldMeterW, H: 1})
 		x, width = x+fieldMeterW+1, width-fieldMeterW-1
 	} else if ff.meter != nil {
 		ff.meter.Layout(ctx, Rect{})
 	}
-	ff.control.Layout(ctx, Rect{X: x, Y: 0, W: width, H: 1})
+	ff.control.Layout(ctx, Rect{X: x, Y: y, W: width, H: 1})
 }
 
 // valueX is the spacious value column: every control's box starts here.
-func (ff *FormField) valueX(width int) int { return ff.controlX(width) + 1 }
+func (ff *FormField) valueX(width int) int {
+	if ff.stacked {
+		return ff.labelIndent()
+	}
+	return ff.controlX(width) + 1
+}
 
 // boxWidth is the spacious control width by kind: short boxes for numbers
 // with units, content-sized switches and segments, and one shared wide box
@@ -534,9 +553,9 @@ func (ff *FormField) layoutOverlay(ctx LayoutContext, top, bottom int) {
 	}
 	r := ff.Bounds()
 	rows := ff.selectPanelHeight()
-	ff.overlayY = 1
-	if r.Y+1+rows > bottom && r.Y-rows >= top {
-		ff.overlayY = -rows
+	ff.overlayY = ff.valueRow() + 1
+	if r.Y+ff.overlayY+rows > bottom && r.Y+ff.valueRow()-rows >= top {
+		ff.overlayY = ff.valueRow() - rows
 	}
 	controlX, controlW := ff.selectPanel(r.W)
 	innerX := controlX + selectOverlayChrome
@@ -684,7 +703,7 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 	if ff.field.Required && ff.field.Label != "" {
 		label += " *"
 	}
-	if ff.field.Dirty && ff.field.Label != "" {
+	if ff.field.Dirty && ff.field.Label != "" && !ff.hideModified {
 		label += " •"
 	}
 	if (ff.field.Disabled || ff.field.ReadOnly) && !focusedRow {
@@ -782,15 +801,21 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 	case inactive:
 		labelFG = muted
 	}
-	label := rendering.TruncateVisual(ff.field.Label, max(1, ff.labelWidth()-1), "…")
+	labelW := ff.labelWidth() - 1
+	if ff.stacked {
+		labelW = r.W - indent - 2
+	}
+	label := rendering.TruncateVisual(ff.field.Label, max(1, labelW), "…")
 	if ff.field.Required && ff.field.Label != "" {
 		label += " *"
 	}
-	if ff.field.Dirty && ff.field.Label != "" {
+	if ff.field.Dirty && ff.field.Label != "" && !ff.hideModified {
 		label += " " + DefaultGlyphsFromTokens(ff.tokens).Modified
 	}
 	buf.WriteString(x+indent, y, label, labelFG, bg, labelAttr)
 
+	fieldY := y
+	y += ff.valueRow()
 	vx, boxW := x+ff.valueX(r.W), ff.boxWidth(r.W)
 	box := ff.boxBG(focused, hovered, bg)
 	valueFG := fg
@@ -810,10 +835,10 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		FillRect(buf, 0, 0, Rect{X: vx, Y: y, W: boxW, H: 1}, cell.BlankCell(box))
 		if ff.control != nil {
 			ff.control.SetBackgroundColor(box)
-			ff.control.Paint(buf, x, y, ctx)
+			ff.control.Paint(buf, x, fieldY, ctx)
 		}
 		if ff.meter != nil {
-			ff.meter.Paint(buf, x, y, ctx)
+			ff.meter.Paint(buf, x, fieldY, ctx)
 		}
 		if ff.field.Unit != "" {
 			buf.WriteString(vx+boxW+1, y, rendering.TruncateVisual(ff.field.Unit, max(0, x+r.W-vx-boxW-1), "…"), muted, bg, 0)
@@ -826,7 +851,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		FillRect(buf, 0, 0, Rect{X: vx, Y: y, W: boxW, H: rows}, cell.BlankCell(box))
 		if ff.area != nil {
 			ff.area.SetBackgroundColor(box)
-			ff.area.Paint(buf, x, y, ctx)
+			ff.area.Paint(buf, x, fieldY, ctx)
 		}
 	case FieldKeyValues:
 		rows = ff.keyValuesHeight()
@@ -835,7 +860,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 				box = ff.tokensColor(ColorPopupSubtleBg, bg)
 			}
 			ff.grid.SetFill(box)
-			ff.grid.Paint(buf, x, y, ctx)
+			ff.grid.Paint(buf, x, fieldY, ctx)
 		}
 	case FieldSelect, FieldMultiSelect:
 		ff.paintSelectBox(buf, vx, y, boxW, focused, valueFG, muted, accent, box)
@@ -861,13 +886,13 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 	if ff.field.Type == FieldNav {
 		detail = ff.navDetail()
 	}
-	if strings.TrimSpace(detail) != "" && line < r.H {
+	if strings.TrimSpace(detail) != "" && line+ff.valueRow() < r.H {
 		buf.WriteString(contentX, y+line, rendering.TruncateVisual(detail, contentW, "…"), muted, bg, 0)
 		line++
 	}
 	errorFG := ff.tokensColor(ColorError, cell.NoColor)
 	for _, err := range ff.field.Errors {
-		if line >= r.H {
+		if line+ff.valueRow() >= r.H {
 			break
 		}
 		buf.WriteString(contentX, y+line, rendering.TruncateVisual(err, contentW, "…"), errorFG, bg, 0)
@@ -1850,7 +1875,7 @@ func (ff *FormField) handleSelect(ctx EventContext, evt Event) EventResult {
 			// swallow the click so it cannot act on anything underneath.
 			ff.closeSelect()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
-		case ctx.LocalY == 0:
+		case ctx.LocalY == ff.valueRow():
 			// Control row while open toggles the dropdown shut.
 			ff.closeSelect()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
@@ -1999,6 +2024,9 @@ func (ff *FormField) filterContext(ctx EventContext) EventContext {
 
 func (ff *FormField) handleCycle(ctx EventContext, evt Event) EventResult {
 	if evt.Kind == EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && len(ff.field.Options) > 0 {
+		if ff.stacked && ctx.LocalY != ff.valueRow() {
+			return EventResult{Handled: true, Invalidate: InvalidatePaint}
+		}
 		idx, ok := ff.cycleClickTarget(ctx.LocalX)
 		if !ok {
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}

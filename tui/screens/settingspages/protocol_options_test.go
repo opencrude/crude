@@ -21,7 +21,7 @@ func newTestModel(t *testing.T, current setting.App) *Model {
 		{ID: "openai", Name: "OpenAI", StandardID: "openai-responses"},
 		{ID: "anthropic", Name: "Anthropic", StandardID: "anthropic"},
 	})
-	m.SelectAccounts()
+	m.SelectCategory(catAccounts)
 	if err := m.beginAccountEdit(false, ""); err != nil {
 		t.Fatal(err)
 	}

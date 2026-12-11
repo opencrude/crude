@@ -9,8 +9,8 @@ import (
 	"crude/tui/window"
 )
 
-// panelPlacement is where a workspace surface (Git, Problems, Notices,
-// Workspace, Memory, Board) is shown. A surface is mounted in exactly one
+// panelPlacement is where a workspace surface (Git, Problems,
+// Workspace, Performance) is shown. A surface is mounted in exactly one
 // place; the dock is the default. A surface in a window is an ordinary tab
 // whose group floats, so tabs and windows share one mechanism.
 type panelPlacement uint8
@@ -23,9 +23,6 @@ const (
 var panelTitles = map[string]string{
 	termdock.PanelWorkspace:   "Workspace",
 	termdock.PanelProblems:    "Problems",
-	termdock.PanelNotices:     "Notices",
-	termdock.PanelMemory:      "Memory",
-	termdock.PanelBoard:       "Board",
 	termdock.PanelGit:         "Git",
 	termdock.PanelPerformance: "Performance",
 }
@@ -208,6 +205,10 @@ func (m *App) dockPanel(id string) {
 		m.startSourceControlMutation(m.toggleGitPanel())
 		return
 	}
+	if id == termdock.PanelWorkspace && m.hub.screen != nil {
+		m.runDetachedAsyncCmd(m.showWorkspacePage(m.hub.screen.Active()))
+		return
+	}
 	m.toggleWorkspacePanel(id)
 }
 
@@ -217,7 +218,7 @@ func (m *App) preparePlacedPanel(id string) {
 	switch id {
 	case termdock.PanelGit:
 		m.startSourceControlMutation(m.refreshSourceControl())
-	case termdock.PanelWorkspace, termdock.PanelProblems, termdock.PanelNotices:
+	case termdock.PanelWorkspace, termdock.PanelProblems:
 		m.hub.lastVersion, m.hub.lastSecond = 0, 0
 		m.syncWorkspacePanels()
 		if id == termdock.PanelWorkspace {

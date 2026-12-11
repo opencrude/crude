@@ -155,7 +155,7 @@ func (m *Model) rebuildRemoteAccessStatus() {
 	}
 	form := m.remoteAccessForm(fields)
 	m.categories[catNetworkRemoteAccess].Form = form
-	form.OnChanged(func(id string) { m.handleFieldChanged(catNetworkRemoteAccess, id) })
+	m.bindForm(catNetworkRemoteAccess)
 }
 
 // SetRemoteAccessAdmin binds a host service once per retained Settings model.

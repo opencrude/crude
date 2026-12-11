@@ -13,7 +13,6 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	settingsui "crude/tui/screens/settingspages"
 
 	"crude/types/setting"
 	"crude/workspace"
@@ -103,7 +102,6 @@ func (m *updateVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					break
 				}
 			}
-			body.Model().EnterForm()
 			body.SetModel(body.Model())
 			body.FocusForm()
 			if frame := settingsHostForTest(m.App, window); frame != nil {
@@ -121,7 +119,7 @@ func (m *updateVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	_, cmd := m.App.Update(msg)
-	if _, ok := msg.(settingsui.SaveMsg); ok {
+	if _, ok := msg.(settingsAutoSaveMsg); ok && len(m.settings.saves) > 0 {
 		progress := shellport.PreferencesSaveProgressMsg{Owner: m.ws, SaveID: m.settings.saveGeneration, Text: "Waiting for an account change to finish"}
 		return m, tea.Batch(cmd, func() tea.Msg { return progress })
 	}

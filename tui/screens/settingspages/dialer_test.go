@@ -189,7 +189,7 @@ func TestConnectionTuningSettingsEditors(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
-	m.SelectAccounts()
+	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	category := catAccounts
@@ -224,7 +224,7 @@ func TestAccountEditorHasSingleConnectionTuningHeader(t *testing.T) {
 	// The transport rows own their section header (dialerFields); the account
 	// editor must not prepend a second "Connection tuning" separator.
 	m := New(theme.DefaultDark(), accountSettingsFixture(), nil)
-	m.SelectAccounts()
+	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	if err := m.beginAccountEdit(false, ""); err != nil {
 		t.Fatal(err)
@@ -246,7 +246,7 @@ func TestAccountProgressTimeoutsAreEditableAndIndependent(t *testing.T) {
 	account.Connection.Dialer = &provider.DialSettings{ProgressStartupTimeoutSeconds: 120, ProgressTimeoutFloorSeconds: 60, ProgressTimeoutCeilingSeconds: 600}
 	settings.Accounts["work"] = account
 	m := New(theme.DefaultDark(), settings, nil)
-	m.SelectAccounts()
+	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	if err := m.beginAccountEdit(false, ""); err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestProgressTimeoutControlsPaintAtDesktopAndNarrowSizes(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
-	m.SelectAccounts()
+	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	host := ui.NewHost(th, s)
@@ -280,7 +280,7 @@ func TestProgressTimeoutControlsPaintAtDesktopAndNarrowSizes(t *testing.T) {
 			host.Layout()
 			buf := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buf)
-			if out := bufferPlain(buf); !strings.Contains(out, label) || !strings.Contains(out, "Save") {
+			if out := bufferPlain(buf); !strings.Contains(out, label) || !strings.Contains(out, "Update account") {
 				t.Fatalf("size=%+v missing transport/action:\n%s", size, out)
 			}
 		}

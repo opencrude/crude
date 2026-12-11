@@ -9,7 +9,7 @@ import (
 	"crude/tui/screens/inlay"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/navigation"
-	settingsui "crude/tui/screens/settingspages"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/control"
 )
@@ -24,7 +24,12 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			return control.Write, false, nil
 		}
 	}
-	if state := m.settings.prompt; state != nil && state.request.Kind != settingsui.PromptPendingSettings &&
+	if m.activity.view == activitySettings && owner.host == m.rootHost && strings.HasPrefix(string(localID), string(settingsScopeSwitchID)+"/") {
+		// The scope switch is navigation: it changes which values the pages
+		// show, never a value.
+		return control.Write, false, nil
+	}
+	if state := m.settings.prompt; state != nil &&
 		owner.window != nil && owner.window == m.overlayHost.Window(ui.OverlaySettingsPrompt) {
 		return control.Authority, true, nil
 	}
@@ -129,7 +134,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			}
 		}
 	}
-	if owner.window == nil && owner.prefix == "" && m.memoryBrowserVisible() && strings.HasPrefix(string(localID), "memorybrowser/") {
+	if m.memoryBrowserVisible() && owner.host.Component(m.memoryBrowser.ID()) == m.memoryBrowser && strings.HasPrefix(string(localID), "memorybrowser/") {
 		var err error
 		action, err = m.memoryBrowser.ResolveControlAction(localID, action, op)
 		if err != nil {
@@ -148,7 +153,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			return "", false, &control.Fault{Code: control.Unavailable, Message: "clipboard export has no semantic receipt"}
 		}
 	}
-	if owner.window == nil && owner.prefix == "" && m.boardBrowser != nil && m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.Panel(m.terminals.dock.ActivePanel()) == m.boardBrowser && strings.HasPrefix(string(localID), "boardbrowser/") {
+	if m.workspacePageShown(workspacehub.TabBoard) && m.boardBrowser != nil && owner.host.Component(m.boardBrowser.ID()) == m.boardBrowser && strings.HasPrefix(string(localID), "boardbrowser/") {
 		var err error
 		action, err = m.boardBrowser.ResolveControlAction(localID, action, op)
 		if err != nil {

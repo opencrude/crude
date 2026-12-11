@@ -11,7 +11,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/tui/screens/boardbrowser"
-	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/workspace"
 )
@@ -32,30 +32,7 @@ func (m *App) ensureBoardBrowser() *boardbrowser.Screen {
 }
 
 func (m *App) openBoardBrowser() tea.Cmd {
-	if m.terminals.dock == nil {
-		return nil
-	}
-	m.terminals.dock.SetPanel(termdock.PanelBoard, m.ensureBoardBrowser())
-	if m.revealPlacedPanel(termdock.PanelBoard) {
-		return m.boardRequestCmd(m.boardBrowser.Request("refresh"))
-	}
-	m.terminals.dockHeight = defaultWorkspacePanelHeight(termdock.PanelBoard)
-	if height := m.hub.heights[termdock.PanelBoard]; height > 0 {
-		m.terminals.dockHeight = height
-	}
-	m.terminals.dock.ShowPanel(termdock.PanelBoard)
-	m.setSessionDeckFocused(false)
-	m.setTermDockFocused(true)
-	m.FocusStack.Clear()
-	return m.boardRequestCmd(m.boardBrowser.Request("refresh"))
-}
-
-func (m *App) toggleBoardBrowser() tea.Cmd {
-	if m.terminals.dock != nil && m.panes.placementOf(termdock.PanelBoard) == placeDock && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelBoard {
-		m.hideWorkspacePanel()
-		return nil
-	}
-	return m.openBoardBrowser()
+	return m.showWorkspacePage(workspacehub.TabBoard)
 }
 
 func (m *App) boardRequestCmd(request boardbrowser.Request) tea.Cmd {
@@ -103,7 +80,7 @@ func (m *App) applyBoardResult(message boardResultMsg) {
 }
 
 func (m *App) boardRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
-	if m.boardBrowser == nil || !m.panelShown(termdock.PanelBoard) {
+	if m.boardBrowser == nil || !m.workspacePageShown(workspacehub.TabBoard) {
 		return nil
 	}
 	rect, ok := m.mountedRowRect(m.boardBrowser.RowTable())
@@ -118,11 +95,11 @@ func (m *App) boardRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 }
 
 func (m *App) boardRowMenu(row boardbrowser.RowMenuMsg) *ui.ContextMenuState {
-	if row.Target != m.boardBrowser || !m.panelShown(termdock.PanelBoard) {
+	if row.Target != m.boardBrowser || !m.workspacePageShown(workspacehub.TabBoard) {
 		return nil
 	}
 	return &ui.ContextMenuState{Title: "Board", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{Label: "Open details", Detail: "Enter", Action: func() {
-		if row.Target != m.boardBrowser || !m.panelShown(termdock.PanelBoard) {
+		if row.Target != m.boardBrowser || !m.workspacePageShown(workspacehub.TabBoard) {
 			return
 		}
 		result := row.Target.OpenRow(row.ID)

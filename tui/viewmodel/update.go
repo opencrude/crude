@@ -54,6 +54,7 @@ import (
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/textoverlay"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/tui/wm"
@@ -427,7 +428,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shellport.SettingsChangedMsg:
 		effective := m.ws.LoadAppSettings()
 		m.applyGitRepositoryMappings(effective.Git.Excluded)
-		m.applySettingsPalette(effective, nil)
+		m.applySettingsPalette(effective)
 		m.applyEditorSettings(effective.Editor)
 		m.applySuggestionSettings(effective.Prediction)
 		m.applyTextDirectionSettings(effective)
@@ -591,7 +592,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "workspace", "activity":
 			return m, m.openWorkspaceTabs(msg.TargetID)
 		case "notifications":
-			m.toggleWorkspacePanel(termdock.PanelNotices)
+			return m, m.showWorkspacePage(workspacehub.TabNotices)
 		case "tabs":
 			return m, m.openWorkspaceTabs(msg.TargetID)
 		case "editor-indentation":
@@ -632,22 +633,20 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellfooter.ActionMsg:
 		switch msg.Action {
+		case settingsFieldHelpAction:
+			if page := m.settingsInputPage(); page != nil && string(page.ID()) == msg.TargetID {
+				m.openSettingsFieldHelp(msg.Detail)
+			}
 		case "workspace":
 			m.toggleWorkspacePanel(termdock.PanelWorkspace)
 		case "problems":
 			m.toggleWorkspacePanel(termdock.PanelProblems)
 		case problemsChecksAction:
 			m.openProblemChecks()
-		case "notices", "notifications":
-			m.toggleWorkspacePanel(termdock.PanelNotices)
 		case "terminals":
 			m.toggleWorkspacePanel(termdock.PanelTerminal)
 		case "git":
 			return m, m.toggleGitPanel()
-		case "board":
-			return m, m.toggleBoardBrowser()
-		case "memory":
-			return m.toggleMemoryBrowser()
 		case "performance":
 			return m, m.togglePerformancePanel()
 		case "footer-more":
@@ -664,8 +663,13 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if logger := m.ws.Logger(); logger != nil {
 			logger.Debug("UI", "resize", "width", msg.Width, "height", msg.Height)
 		}
+		wasCompact := m.compactSettings()
 		m.width = msg.Width
 		m.height = msg.Height
+		if !wasCompact && m.compactSettings() && m.Tree != nil && m.activeSettingsPage() != nil && m.FocusStack.Top() != FocusTree {
+			// Keep the focused page visible instead of covering it with its navigator.
+			m.Tree.Visible = false
+		}
 		if m.compositor != nil {
 			m.compositor.Resize(msg.Width, msg.Height)
 		}
@@ -1510,10 +1514,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.invalidateDirectoryAsyncLoad(msg.Target)
 			m.overlayHost.Close(ui.OverlayFilePicker)
 		}
-	case settingsui.SaveMsg:
-		cmds = append(cmds, m.savePreferences(msg))
 	case preferencesSavedMsg:
-		m.applyPreferencesSaved(msg)
+		cmds = append(cmds, m.applyPreferencesSaved(msg))
 	case shellport.PreferencesSaveProgressMsg:
 		m.applyPreferencesSaveProgress(msg)
 	case rememberedChoiceSavedMsg:
@@ -1657,13 +1659,24 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				m.Feedback.NotifyErrorDetail(usertext.Join(saved, "Crude could not reload Settings", usertext.Reason(msg.RefreshError)), usertext.Detail(msg.RefreshError))
 			}
 		}
-		if body := m.settingsOwner(msg.Target); body != nil {
+		body := m.settingsOwner(msg.Target)
+		if body != nil {
 			cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 			if msg.Err == nil && msg.Change.After == nil {
 				application, effective, overrides := m.settingsLayers()
 				body.SetModel(msg.Target.AccountRemovedModel(application, effective, overrides, msg.Change.ID))
-				m.bindRemoteSettings(body)
+				m.bindSettingsServices(body)
 			}
+		}
+		if msg.Err == nil {
+			// Every other page offers the changed account roster at once.
+			for _, page := range m.settings.pages {
+				if page != body {
+					page.Model().AdoptAccounts(msg.Settings.Accounts)
+					m.markSettingsChanged(page)
+				}
+			}
+			m.refreshCleanSettings(body)
 		}
 		cmds = append(cmds, m.continueOnboardingAccount(msg))
 	case settingsui.RemoteAccessResultMsg:
@@ -1714,16 +1727,13 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.NavigateMsg:
 		if m.settingsOwner(msg.Target) != nil {
-			page, created := m.openSettingsPage(msg.Target.Scope(), msg.Page, msg.Record)
-			if created {
-				cmds = append(cmds, page.RestoreRecord(msg.Record))
-			}
+			page, _ := m.openSettingsPage(msg.Page, msg.Record)
 			if page != nil && msg.Field != "" {
 				page.FocusField(msg.Field)
 			}
 		}
-	case settingsui.ScopeMsg:
-		m.switchSettingsScope(msg)
+	case settingsAutoSaveMsg:
+		cmds = append(cmds, m.applySettingsAutoSave(msg))
 	case settingsui.ResetSectionMsg:
 		if m.settingsOwner(msg.Target) == nil || msg.Target.Scope() != msg.Scope || !msg.Target.BeginPageReset(msg.Category) {
 			break
@@ -1738,19 +1748,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case settingsui.PromptMsg:
 		m.showSettingsPrompt(msg)
 	case settingsui.ThemePreviewMsg:
-		if page := m.settingsOwner(msg.Target); page != nil && msg.Preset != "" {
-			if previous := m.settings.preview; previous != nil && previous != page {
-				m.releaseSettingsPreview(previous)
-			}
-			m.settings.preview = page
+		// The theme shows at once; the page saves it on its own.
+		if m.settingsOwner(msg.Target) != nil && msg.Preset != "" {
 			m.applyThemePreset(msg.Preset)
 		}
 	case settingsui.FramePreviewMsg:
-		if page := m.settingsOwner(msg.Target); page != nil {
-			if previous := m.settings.preview; previous != nil && previous != page {
-				m.releaseSettingsPreview(previous)
-			}
-			m.settings.preview = page
+		if m.settingsOwner(msg.Target) != nil {
 			m.applyFramePreview(msg)
 		}
 	case settingsui.FetchModelsMsg:
@@ -2325,7 +2328,6 @@ func (m *App) handleTabSwitch() {
 	m.EditorState.ActiveView, m.EditorState.ActiveTab = "", 0
 	m.AgentView.ClearActive()
 
-	m.reconcileSettingsSlot()
 	activeTab := m.Win.ActiveTab()
 	if activeTab == nil {
 		// Closing the last tab returns to launcher. No editor owns the
@@ -2336,6 +2338,9 @@ func (m *App) handleTabSwitch() {
 	if activeTab.Resource.Kind == window.ResourceGitReview || activeTab.Resource.Kind == window.ResourceLocalDiff || activeTab.Resource.Kind == window.ResourcePanel || activeTab.Resource.Kind == window.ResourceSettings {
 		if activeTab.Resource.Kind == window.ResourcePanel {
 			m.syncWorkspacePanels()
+		}
+		if page := m.settings.tabs[activeTab.ID]; page != nil {
+			m.settings.last = page
 		}
 		m.closeFindReplaceForTab(prevEditorPath, "")
 		return

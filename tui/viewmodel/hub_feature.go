@@ -13,6 +13,7 @@ type hubFeature struct {
 	visible     workspacePanelVisibility
 	// The Workspace panel and its pages; hubReads fences their reads.
 	screen   *workspacehub.Hub
+	notices  *statusoverview.Surface
 	tabs     *statusoverview.Surface
 	sessions *statusoverview.Surface
 	overview *workspacehub.Overview

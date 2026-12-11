@@ -290,7 +290,7 @@ Screens must implement `SetTokens` / `SetTheme` and forward to children.
 | `ColorBorder` | Separators, tree gutter |
 | `ColorPopupBg`, `ColorPopupBorder` | WindowFrame chrome |
 | `ColorError` | Diagnostics, chip close marks |
-| `ColorStatusMemory` | Memory pill hue, independent of neutral Performance ink |
+| `ColorStatusGit` | Git pill hue, independent of neutral Performance ink |
 
 ### Testing theme switches
 

@@ -18,6 +18,14 @@ import (
 	"crude/workspace"
 )
 
+func assertTerminalCommandHint(t *testing.T, app *App) {
+	t.Helper()
+	app.View()
+	if row := shellBufferRow(app, app.height-app.frameBottomRow()-1); !strings.Contains(row, "New terminals start") {
+		t.Fatalf("the executable hint is missing from the shell footer: %q", row)
+	}
+}
+
 func TestConnectedWorkspaceServerLimitSaveClearsTheFooter(t *testing.T) {
 	core := remoteJourneyRuntime(t, "http://127.0.0.1:1", func(ws *workspace.Workspace) {
 		if err := ws.SaveWorkspaceSettings(setting.WorkspaceOverrides{LSP: json.RawMessage(`{"max_servers":2}`)}); err != nil {
@@ -44,17 +52,12 @@ func TestConnectedWorkspaceServerLimitSaveClearsTheFooter(t *testing.T) {
 	app.paintShellFrame()
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: '3', Text: "3"})
-	settingsTextCell(t, app, win, "Unsaved changes")
-	sx, sy := settingsTextCell(t, app, win, "[ Save ]")
-	x, y := 0, 0
-	_, cmd := app.Update(tea.MouseClickMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft})
-	runAppCommand(t, app, cmd)
-	app.Update(tea.MouseReleaseMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft})
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return !draft.SaveDue() && !draft.Saving() })
 	if got := app.ws.LoadAppSettings().LSP.MaxServers; got != 3 {
 		t.Fatalf("server limit not saved: got %d, save error %q", got, body.Model().SaveError())
 	}
 	app.forceFrame()
-	if body.Model() == draft || len(body.Model().Edits()) != 0 ||
+	if body.Model() != draft || len(body.Model().Edits()) != 0 ||
 		strings.Contains(ansi.Strip(app.View().RenderContent()), "Unsaved changes") {
 		t.Fatal("committed workspace preference still shows unsaved changes")
 	}
@@ -159,18 +162,9 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			if command := field("terminal-command"); command.Placeholder != updatedPath || command.Required {
 				t.Fatalf("the explicit shell's executable preview disappeared: %+v", command)
 			}
-			settingsTextCell(t, app, win, "New terminals start ")
-			sx, sy := settingsTextCell(t, app, win, "[ Save ]")
-			x, y := 0, 0
-			for _, msg := range []tea.Msg{
-				tea.MouseMotionMsg{X: x + sx + 3, Y: y + sy},
-				tea.MouseClickMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft},
-				tea.MouseReleaseMsg{X: x + sx + 3, Y: y + sy, Button: tea.MouseLeft},
-			} {
-				_, cmd := app.Update(msg)
-				runAppCommand(t, app, cmd)
-			}
-			if body.Model() == draft || body.Model().SaveError() != "" || len(body.Model().Edits()) != 0 {
+			assertTerminalCommandHint(t, app)
+			remoteJourneyUntil(t, shells, func() bool { return !draft.SaveDue() && !draft.Saving() })
+			if body.Model() != draft || body.Model().SaveError() != "" || len(body.Model().Edits()) != 0 {
 				t.Fatalf("the real Save did not settle the mounted draft: error=%q edits=%+v", body.Model().SaveError(), body.Model().Edits())
 			}
 			effective := app.ws.LoadAppSettings()
@@ -180,7 +174,7 @@ func TestConnectedSettingsShellDiscoveryKeepsOpenDraftAndSave(t *testing.T) {
 			if field("terminal-command").Placeholder != updatedPath {
 				t.Fatal("Save erased the selected executable preview from the retained form")
 			}
-			settingsTextCell(t, app, win, "New terminals start ")
+			assertTerminalCommandHint(t, app)
 			focus("terminal-shell")
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
 			settingsTextCell(t, app, win, paintedAuto(newLabel))

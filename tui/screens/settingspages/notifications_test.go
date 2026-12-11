@@ -13,7 +13,7 @@ import (
 
 func TestNotificationsPageFollowsTerminalInIDEGroup(t *testing.T) {
 	model := New(theme.DefaultDark(), setting.App{}, nil)
-	visible := model.visibleCategoryIndices()
+	visible := model.pageOrder()
 	terminal, notifications := slices.Index(visible, catTerminal), slices.Index(visible, catNotifications)
 	if terminal < 0 || notifications != terminal+1 || model.categories[catNotifications].Group != "IDE" || model.categories[catNotifications].Name != "Notifications" {
 		t.Fatalf("Notifications page position %d after Terminal %d in %v", notifications, terminal, visible)

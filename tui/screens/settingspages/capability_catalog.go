@@ -103,7 +103,7 @@ func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
 	catalog.tabs.SetChrome(ui.TabsPopup)
 	catalog.filter = &capabilitySearchInput{FilterField: ui.NewFilterField(owner.controlID(capabilityFilterID), owner.tokens), owner: catalog}
 	catalog.searchRule = ui.NewProgressRule(owner.controlID("settings/capabilities/search-progress"), owner.tokens)
-	catalog.searchRule.SetSurfaceBackground(ui.ColorPopupBg)
+	catalog.searchRule.SetSurfaceBackground(pageSurface)
 	catalog.filter.SetPrompt(ui.SearchGlyphEnd(owner.tokens))
 	catalog.filter.SetPromptPlacement(ui.PromptEnd)
 	catalog.filter.SetSubmitAction("settings.capability.search")
@@ -144,7 +144,7 @@ func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
 	catalog.browse.SetColumnGap(2)
 	catalog.browse.SetActivateAction("settings.capability.inspect-item")
 	catalog.tree = ui.NewTree(owner.controlID("settings/capabilities/files"), owner.tokens)
-	catalog.tree.SetSurfaceBackground(ui.ColorPopupBg)
+	catalog.tree.SetSurfaceBackground(pageSurface)
 	catalog.form = newSettingsForm(owner.controlID(capabilityFormID), owner.tokens)
 	catalog.reader = ui.NewTextArea(owner.controlID("settings/capabilities/reader"), owner.tokens, true)
 	catalog.reader.SetReadOnly(true)
@@ -162,6 +162,9 @@ func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
 	catalog.more = ui.NewActionBar(owner.controlID("settings/capabilities/more"), owner.tokens)
 	catalog.bar.SetAlignEnd(false)
 	catalog.more.SetAlignEnd(false)
+	onPage(catalog.tabs, catalog.storeFilters, catalog.installed, catalog.browse, catalog.storeScroll, catalog.formScroll,
+		catalog.browseScroll, catalog.treeScroll, catalog.choiceScroll, catalog.bar, catalog.more)
+	catalog.choices.SetDefaultRowBackground(pageSurface)
 	catalog.bar.SetCancelAction("settings.capability.back")
 	catalog.more.SetCancelAction("settings.capability.back")
 	catalog.bar.SetExitActions("settings.capability.actions-next", "settings.capability.actions-prev")
@@ -291,15 +294,16 @@ func (catalog *capabilityCatalog) actions() {
 	// decision holds an editor's or detail page's footer buttons.
 	var primary, secondary, decision []ui.ActionBarButton
 	if catalog.edit != "" {
-		label := "Save"
-		if catalog.edit == "grant" {
-			label = "Save grant"
-		} else if catalog.kind == captypes.KindMCP {
-			label = "Save connection"
-		} else if catalog.kind == "source" {
-			label = "Save source"
-		} else if catalog.edit == "make-local-copy" {
+		label := "Update skill"
+		switch {
+		case catalog.edit == "grant":
+			label = "Update access"
+		case catalog.edit == "make-local-copy":
 			label = "Create copy"
+		case catalog.kind == captypes.KindMCP:
+			label = "Update connection"
+		case catalog.kind == "source":
+			label = "Update source"
 		}
 		decision = []ui.ActionBarButton{button(label, "save"), button("Back", "back")}
 		decision[0].Variant = ui.VariantPrimary
@@ -308,13 +312,13 @@ func (catalog *capabilityCatalog) actions() {
 			primary = []ui.ActionBarButton{button("Test draft", "test")}
 		}
 		if builtin && catalog.edit == "edit" {
-			decision[0].Label = "Save keys"
+			decision[0].Label = "Update keys"
 		}
 		if catalog.edit == webRouteEditor {
 			if catalog.owner.model.capabilityScope() == captypes.ScopeWorkspace {
 				decision = decision[1:]
 			} else {
-				decision[0].Label = "Save method"
+				decision[0].Label = "Update method"
 				decision[0].Enabled = catalog.dirty()
 				primary = []ui.ActionBarButton{button("Test", "test-route")}
 			}
@@ -519,7 +523,7 @@ func (catalog *capabilityCatalog) Paint(buffer *surface.CellBuffer, originX, ori
 		return
 	}
 	rect := catalog.Bounds()
-	ui.FillRect(buffer, originX, originY, rect, cell.BlankCell(catalog.tokens.Color(ui.ColorPopupBg)))
+	ui.FillRect(buffer, originX, originY, rect, cell.BlankCell(catalog.tokens.Color(pageSurface)))
 	if catalog.footerDecisions() {
 		// Status and help read in the shared settings footer. An empty
 		// collection says why it is empty instead of leaving a blank gap.
@@ -535,7 +539,7 @@ func (catalog *capabilityCatalog) Paint(buffer *surface.CellBuffer, originX, ori
 			if catalog.filter.Value() != "" {
 				title, body = "No matches", "Clear the search to see every item."
 			}
-			catalog.owner.paintEmptyState(buffer, originX+rect.X+table.X, originY+rect.Y+table.Y+1, table.W, title, body, catalog.tokens.Color(ui.ColorPopupBg))
+			catalog.owner.paintEmptyState(buffer, originX+rect.X+table.X, originY+rect.Y+table.Y+1, table.W, title, body, catalog.tokens.Color(pageSurface))
 		}
 		return
 	}
@@ -544,7 +548,7 @@ func (catalog *capabilityCatalog) Paint(buffer *surface.CellBuffer, originX, ori
 	if message == "" {
 		message = catalog.storeStatus()
 	}
-	buffer.WriteString(originX+rect.X, originY+rect.Y+catalog.statusY, rendering.TruncateVisual(message, rect.W, "…"), catalog.tokens.Color(ui.ColorMuted), catalog.tokens.Color(ui.ColorPopupBg), 0)
+	buffer.WriteString(originX+rect.X, originY+rect.Y+catalog.statusY, rendering.TruncateVisual(message, rect.W, "…"), catalog.tokens.Color(ui.ColorMuted), catalog.tokens.Color(pageSurface), 0)
 }
 
 func (catalog *capabilityCatalog) Semantics() ui.Semantics {
@@ -552,7 +556,7 @@ func (catalog *capabilityCatalog) Semantics() ui.Semantics {
 }
 
 func (catalog *capabilityCatalog) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
-	if catalog.owner != nil && catalog.owner.model != nil && catalog.owner.model.Saving() {
+	if catalog.owner != nil && catalog.owner.model != nil && catalog.owner.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
 	if event.IsKey() && event.Key.Code == tea.KeyEsc {
@@ -566,7 +570,7 @@ func (catalog *capabilityCatalog) Handle(ctx ui.EventContext, event ui.Event) ui
 }
 
 func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
-	if catalog.owner != nil && catalog.owner.model != nil && catalog.owner.model.Saving() {
+	if catalog.owner != nil && catalog.owner.model != nil && catalog.owner.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
 	catalog.consumeResult()
@@ -718,9 +722,6 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 	case "inspect":
 		if !hasSelected {
 			return catalog.changed()
-		}
-		if cmd := catalog.owner.revealExistingRecord(CapabilityPage(catalog.kind), selected.ID); cmd != nil {
-			return ui.EventResult{Handled: true, Cmd: cmd}
 		}
 		catalog.saveListState()
 		if catalog.kind == "source" {
@@ -1187,11 +1188,7 @@ func (s *WorkspaceSettingsSurface) openCapabilityNavigation(next capabilityNavig
 	if s.model.accountEditor != nil {
 		s.model.cancelAccountEdit()
 	}
-	index := catSkills
-	if kind == captypes.KindMCP {
-		index = catMCP
-	}
-	s.model.SelectCategory(index)
+	s.model.SelectPage(CapabilityPage(kind))
 	catalog := s.capCatalog
 	catalog.syncModel()
 	catalog.closeEditor()

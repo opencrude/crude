@@ -14,6 +14,7 @@ import (
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/shellterm"
 	"crude/tui/screens/statusoverview"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -72,8 +73,8 @@ func readCellsRange(buf *surface.CellBuffer, y, start, w int) string {
 }
 
 func TestDockSearchSharesHeaderWithPanelActions(t *testing.T) {
-	for _, panelID := range []string{PanelWorkspace, PanelProblems, PanelNotices} {
-		t.Run(panelID, func(t *testing.T) {
+	for _, panelID := range []string{PanelWorkspace, PanelProblems} {
+		t.Run(string(panelID), func(t *testing.T) {
 			th := theme.DefaultDark()
 			dock := New(th)
 			panel := statusoverview.NewDocked(th, statusoverview.Projection{Active: statusoverview.ViewTabs})
@@ -252,20 +253,22 @@ func TestDockHeaderAndTabsStayInsideNarrowSlots(t *testing.T) {
 }
 
 func TestDockRetainedPanelsShareTabsAndHostControls(t *testing.T) {
-	for _, panelID := range []string{PanelMemory, PanelBoard} {
-		t.Run(panelID, func(t *testing.T) {
+	for _, panelID := range []workspacehub.Tab{workspacehub.TabMemory, workspacehub.TabBoard} {
+		t.Run(string(panelID), func(t *testing.T) {
 			th := theme.DefaultDark()
 			dock := New(th)
 			var panel ui.Component
 			tabID, searchID := memorybrowser.TabsID, memorybrowser.SearchID
-			if panelID == PanelMemory {
+			if panelID == workspacehub.TabMemory {
 				panel = memorybrowser.New(th)
 			} else {
 				panel = boardbrowser.New(th)
 				tabID, searchID = "boardbrowser/tabs", "boardbrowser/filter"
 			}
-			dock.SetPanel(panelID, panel)
-			dock.ShowPanel(panelID)
+			hub := workspacehub.New(ui.NewTokenSet(th), map[workspacehub.Tab]ui.Component{panelID: panel})
+			hub.SetActive(panelID)
+			dock.SetPanel(PanelWorkspace, hub)
+			dock.ShowPanel(PanelWorkspace)
 			host := ui.NewHost(th, dock)
 			host.Resize(120, 20)
 			host.Layout()
@@ -274,7 +277,8 @@ func TestDockRetainedPanelsShareTabsAndHostControls(t *testing.T) {
 				t.Fatal("panel tabs are not mounted")
 			}
 			header := dock.header.Bounds()
-			if tabs.Y != header.Y || tabs.X+tabs.W > header.X {
+			strip, _ := host.ScreenRect(workspacehub.StripID)
+			if tabs.Y <= header.Y || strip.Y != header.Y || strip.X+strip.W > header.X {
 				t.Fatalf("panel tabs=%+v do not share the reserved header=%+v", tabs, header)
 			}
 			buffer := surface.NewCellBuffer(120, 20)

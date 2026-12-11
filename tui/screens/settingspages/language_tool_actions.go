@@ -38,7 +38,7 @@ func (s *WorkspaceSettingsSurface) LanguageToolAt(host *ui.Host, x, y int) (Lang
 // changes stay in this draft; installation removal uses the managed review.
 func (s *WorkspaceSettingsSurface) LanguageToolActions(msg LanguageToolActionsMsg, apply func(ui.EventResult)) *ui.ContextMenuState {
 	m, c := s.model, s.lsp
-	if !s.lspServersOpen() || c.inDetail() || m != msg.Target || m.Saving() {
+	if !s.lspServersOpen() || c.inDetail() || m != msg.Target || m.locked() {
 		return nil
 	}
 	tool, ok := c.rows[msg.ToolID]
@@ -47,7 +47,7 @@ func (s *WorkspaceSettingsSurface) LanguageToolActions(msg LanguageToolActionsMs
 	}
 	item := func(label string, do func() ui.EventResult) ui.ContextMenuItem {
 		return ui.ContextMenuItem{Label: label, Action: func() {
-			if s.model == m && s.lspServersOpen() && !c.inDetail() && !m.Saving() && reflect.DeepEqual(c.rows[tool.id], tool) {
+			if s.model == m && s.lspServersOpen() && !c.inDetail() && !m.locked() && reflect.DeepEqual(c.rows[tool.id], tool) {
 				apply(do())
 			}
 		}}

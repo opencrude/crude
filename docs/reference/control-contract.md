@@ -208,7 +208,7 @@ Controls from a retired reader or another floating host never acquire a new one.
 `panel.show` is navigation only. Showing an empty terminal panel does not launch
 a PTY; creation requires `terminal.open`/`terminal.create` and its Execute
 authorization. Performance navigation reuses the existing dashboard lifecycle.
-Board navigation mounts the panel even while its first page is loading. The
+The `notices`, `board` and `memory` destinations select pages of Workspace in its current placement. Board navigation mounts its page even while its first data is loading. The
 receipt confirms navigation, not a loaded snapshot. Explicit Board actions
 still report the result of their own work.
 
@@ -221,10 +221,11 @@ and reviewer risk use the resolved effect (write, delete, execute) and show the
 exact arguments as readable `path: value` lines. Chat rows project
 `crude_commands` as command/effect/description entries and `crude_control`
 receipts by state, fault, identities and output, never a raw JSON envelope.
-Settings Save considers **all dirty drafts**, including off-page editors; an
-ordinary page does not sanitize an authority-bearing pending draft.
-Trust drafts remain authority-bearing when their page is hidden; generic keys,
-pointer controls, Save or Reset cannot authorize them.
+Settings preference controls apply automatically. A field operation resolves
+authority from that field's canonical settings path. Its shell receipt reports
+the field edit, not durable persistence; inspect the stored settings to confirm
+a write. Generic input cannot grant Trust or source-egress consent, change
+human-owned policy, or invoke a page reset.
 Field-level settings paths, schema and observation revisions are discoverable; account entities and
 security authority use their human-owned paths, and MCP connections and secrets
 use the `capabilities.*` commands. Questions retain

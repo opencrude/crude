@@ -21,7 +21,6 @@ import (
 	"crude/agent/sessiondb"
 	"crude/core/coreclient"
 	"crude/internal/providersim"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
@@ -186,15 +185,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 			model.SetValueForTest(index, "attachment-open", setting.AttachmentOpenSystem)
 		}
 	}
-	save := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if save.Cmd == nil {
-		t.Fatal("attachment preference did not prepare Save")
-	}
-	saveMsg, ok := save.Cmd().(settingsui.SaveMsg)
-	if !ok {
-		t.Fatal("attachment preference emitted no ordinary settings save")
-	}
-	runAppCommand(t, second.app, func() tea.Msg { return saveMsg })
+	runAppCommand(t, second.app, second.app.settings.drainSurfaceCommands())
 	remoteJourneyUntil(t, []remoteJourneyShell{first, second}, func() bool {
 		return first.app.ws.LoadAppSettings().UI.AttachmentOpen == setting.AttachmentOpenSystem && !body.Model().Saving()
 	})

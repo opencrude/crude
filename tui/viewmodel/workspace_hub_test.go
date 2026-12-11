@@ -12,6 +12,7 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 )
 
 // clickHubTab clicks the painted label of one Workspace panel tab, as a
@@ -34,8 +35,38 @@ func clickHubTab(t *testing.T, app *App, label string) {
 	app.paintShellFrame()
 }
 
+func TestWorkspacePagesReturnKeyboardToStrip(t *testing.T) {
+	app := newFullTestApp(t)
+	app.width, app.height = 160, 40
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
+	for _, tab := range []string{"Notices", "Board", "Memory"} {
+		clickHubTab(t, app, tab)
+		rowJourneyKey(t, app, tea.KeyEnter)
+		if app.rootHost.Focused() == workspacehub.StripID {
+			t.Fatalf("Enter did not enter %s", tab)
+		}
+		for i := 0; i < 16 && app.rootHost.Focused() != workspacehub.StripID; i++ {
+			rowJourneyKey(t, app, tea.KeyTab)
+		}
+		if app.rootHost.Focused() != workspacehub.StripID {
+			t.Fatalf("Tab trapped focus in %s at %s", tab, app.rootHost.Focused())
+		}
+	}
+	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Notice while reading Memory"})
+	app.syncWorkspacePanels()
+	app.paintShellFrame()
+	strip, ok := app.screenRectOf(workspacehub.StripID)
+	if !ok || !strings.Contains(rowText(app, strip.Y), "Notices (1)") || !app.memoryBrowserVisible() {
+		t.Fatal("an unread notice did not update the tab count while leaving Memory open")
+	}
+	clickHubTab(t, app, "Notices")
+	if app.ws.Status().UnreadCount() != 0 || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Notice while reading Memory") {
+		t.Fatal("reading Notices did not show and acknowledge the notice")
+	}
+}
+
 // In its own window the Workspace panel keeps keyboard focus between keys:
-// Tab walks the Local History controls, the strip and the Errand link, and
+// Tab walks the Local History controls, and the strip, and
 // returns to the list. A pane window's focus is read from its own host.
 func TestWorkspacePanelWindowTabWalksEveryControl(t *testing.T) {
 	app := newFullTestApp(t)
@@ -57,7 +88,7 @@ func TestWorkspacePanelWindowTabWalksEveryControl(t *testing.T) {
 		}
 		seen[after] = true
 	}
-	for _, want := range []ui.ComponentID{workspacehub.StripID, workspacehub.ErrandID, historyscreen.FilterID, historyscreen.EventsID} {
+	for _, want := range []ui.ComponentID{workspacehub.StripID, historyscreen.FilterID, historyscreen.EventsID} {
 		if !seen[want] {
 			t.Fatalf("Tab never reached %q; reached %v", want, seen)
 		}

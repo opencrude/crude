@@ -5,6 +5,8 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/screens/panelchrome"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -45,13 +47,18 @@ func (m *App) dragGhost() ui.DragGhost {
 }
 
 // tabIcon gives a file tab (text or image) the icon the file tree and Find in
-// Files show for that file. Other tabs, and terminals without Nerd Font icons,
-// keep a label-only tab: the fallback glyph is the unsaved-changes dot.
+// Files show for that file, and gives each Settings page its own icon.
 func (m *App) tabIcon(tab window.Tab) (string, cell.Color) {
-	if tab.Resource.Kind != window.ResourceDocument || m.rootHost == nil {
+	if m.rootHost == nil {
 		return "", cell.NoColor
 	}
-	return m.rootHost.Tokens().FileIcon(tab.Resource.ID)
+	switch tab.Resource.Kind {
+	case window.ResourceDocument:
+		return m.rootHost.Tokens().FileIcon(tab.Resource.ID)
+	case window.ResourceSettings:
+		return settingsui.Page(tab.Resource.ID).Icon(panelchrome.NerdFont(m.Theme)), m.rootHost.Tokens().Color(ui.ColorMuted)
+	}
+	return "", cell.NoColor
 }
 
 func (m *App) treeDragGhost(state shelltree.TreeDrop) ui.DragGhost {

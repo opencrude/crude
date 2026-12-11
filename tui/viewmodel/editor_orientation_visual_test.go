@@ -134,8 +134,6 @@ func runOrientationVisual(t *testing.T, headless bool, width, height int) {
 			if !observe(tea.KeyF4) {
 				return
 			}
-			key(tea.KeyF5, 0)
-			key(tea.KeyEnter, 0)
 			if !observe(tea.KeyF4) {
 				return
 			}
@@ -206,12 +204,6 @@ func (m *orientationVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, tea.Quit
 		}
-		if v.Code == tea.KeyF5 {
-			if body := m.activeSettingsPage(); body != nil {
-				body.FocusActions()
-			}
-			return m, nil
-		}
 		if v.Code == tea.KeyF3 || v.Code == tea.KeyF4 {
 			if m.busy || m.phase >= 8 || v.Code == tea.KeyF3 && m.phase != 0 || v.Code == tea.KeyF4 && m.phase == 0 {
 				return m, nil
@@ -269,7 +261,7 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 				return fmt.Errorf("Settings closed before verification")
 			}
 			s := body.Model().AppSettings().Editor
-			if phase == 1 && (!s.IndentGuides || !s.Minimap || len(body.Model().Edits()) != 2 || v.editor.settings.Minimap) {
+			if phase == 1 && (!s.IndentGuides || !s.Minimap) {
 				return fmt.Errorf("native toggles changed wrong fields")
 			}
 			if phase == 2 && (body.Model().Saving() || len(body.Model().Edits()) != 0 || !v.editor.settings.Minimap || !v.editor.settings.IndentGuides) {

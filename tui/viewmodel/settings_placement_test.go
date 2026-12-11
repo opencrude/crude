@@ -10,7 +10,6 @@ import (
 	"crude/core/shellport"
 	"crude/tui/screens/activitylist"
 	settingsui "crude/tui/screens/settingspages"
-	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/setting"
@@ -23,14 +22,10 @@ func TestSettingsPlacementKeepsTheSavingOwner(t *testing.T) {
 		err := setting.ApplyEdits(&after, edits)
 		return after, err
 	}
-	page, _ := app.openSettingsPage(setting.ScopeApplication, "editor", "")
+	page, _ := app.openSettingsAt(setting.ScopeApplication, "editor", "")
 	target, tab := page.Model(), app.Win.ActiveTab()
 	target.SetValueForTest(target.SelectedCategory(), "tab-size", "7")
-	save := page.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-	if save.Cmd == nil {
-		t.Fatal("edited page has no Save command")
-	}
-	cmd := app.savePreferences(save.Cmd().(settingsui.SaveMsg))
+	cmd := app.startSettingsSave(target)
 	if cmd == nil {
 		t.Fatal("save was not admitted")
 	}
@@ -54,7 +49,7 @@ func TestSettingsPlacementKeepsTheSavingOwner(t *testing.T) {
 	other.Model().SetValueForTest(other.Model().SelectedCategory(), "preset", "light")
 	app.dockSettingsTab(tab.ID)
 	owner := app.activeSettingsDeck()
-	if owner != page || page.Model() != target || !target.Saving() || !other.Unsaved() {
+	if owner != page || page.Model() != target || !target.Saving() || !other.Model().SaveDue() {
 		t.Fatal("deck promotion lost the in-flight write or another draft")
 	}
 	app.applyPreferencesSaveProgress(shellport.PreferencesSaveProgressMsg{Owner: app.ws, SaveID: app.settings.saveGeneration, Text: "Waiting for settings"})
@@ -67,41 +62,26 @@ func TestSettingsPlacementKeepsTheSavingOwner(t *testing.T) {
 	}
 	result := cmd().(preferencesSavedMsg)
 	app.applyPreferencesSaved(result)
-	if result.result.Err != nil || page.Model().Saving() || len(page.Model().Edits()) != 0 || page.Model().AppSettings().Editor.TabSize != 7 || !other.Unsaved() {
+	if result.result.Err != nil || page.Model().Saving() || len(page.Model().Edits()) != 0 || page.Model().AppSettings().Editor.TabSize != 7 || !other.Model().SaveDue() {
 		t.Fatalf("receipt did not settle only the exact moved draft: %v", result.result.Err)
 	}
 	tabID := app.Win.ActiveTab().ID
 	app.applyPreferencesSaved(preferencesSavedMsg{owner: app.ws, generation: app.workspaces.switchGen.Load(), target: target, result: result.result})
-	if app.Win.ActiveTab().ID != tabID || !other.Unsaved() {
+	if app.Win.ActiveTab().ID != tabID || !other.Model().SaveDue() {
 		t.Fatal("replayed receipt changed placement or another draft")
 	}
 }
 
 func TestSettingsDeckCloseAndPlacementRestore(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
-	page, _ := app.openSettingsPage(setting.ScopeApplication, "appearance", "")
-	page.Model().SetValueForTest(page.Model().SelectedCategory(), "preset", "light")
+	page, _ := app.openSettingsAt(setting.ScopeApplication, "appearance", "")
 	app.dockSettingsTab(app.Win.ActiveTab().ID)
 	app.openSettingsRail()
 	if app.activeSettingsDeck() != page || app.termDockOwnsKeys() || app.rootHost.Focused() != activitylist.FilterID {
 		t.Fatal("the gear must focus category search without removing the page from the bottom panel")
 	}
-	host := settingsHostForTest(app, page)
-	id := ui.NewID(termdock.HeaderID, termdock.ActionClosePanel)
-	r, ok := host.ScreenRect(id)
-	if !ok {
-		t.Fatal("bottom panel close not mounted")
-	}
-	_, cmd := app.Update(tea.MouseClickMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
-	runAppCommand(t, app, cmd)
-	if !app.settingsPromptOnTop() {
-		t.Fatal("Close did not ask about the dirty page")
-	}
-	app.handleSettingsPromptKey(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.activeSettingsDeck() != page || !page.Unsaved() {
-		t.Fatal("cancel removed the deck page or draft")
-	}
-	app.openSettingsPage(setting.ScopeWorkspace, settingsui.PageGeneral, "")
+	settingsTextCell(t, app, page, "Appearance")
+	app.openSettingsAt(setting.ScopeWorkspace, settingsui.PageGeneral, "")
 	if _, err := json.Marshal(app.captureViewMemory()); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +97,7 @@ func TestSettingsDeckCloseAndPlacementRestore(t *testing.T) {
 		t.Fatal("view memory did not restore the Settings tab and scope")
 	}
 	for _, body := range restored.settings.pages {
-		if body.Unsaved() {
+		if body.Model().SaveDue() {
 			t.Fatal("view memory restored an unsaved value")
 		}
 		if body.Model().Page() == "appearance" && restored.terminals.dock.Panel(string(body.ID())) != body {

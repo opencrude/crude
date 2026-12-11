@@ -20,7 +20,7 @@ func TestSecurityPagesSeparateCommandSafetyFromAutoReviewPolicy(t *testing.T) {
 		host.Layout()
 		buf := surface.NewCellBuffer(width, 42)
 		host.Paint(buf)
-		for _, text := range []string{"Command policy", "Unclassified commands", "Save", "Application", "Workspace"} {
+		for _, text := range []string{"Command policy", "Unclassified commands", "Restore defaults"} {
 			if !bufferContains(buf, text) {
 				t.Errorf("width %d missing rendered %q:\n%s", width, text, bufferPlain(buf))
 			}

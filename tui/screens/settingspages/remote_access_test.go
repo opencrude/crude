@@ -87,12 +87,12 @@ func TestRemoteAccessSettingsSparseRoundTripAndOtherPages(t *testing.T) {
 			if len(edits) != 1 || strings.Join(edits[0].Path, ".") != tc.path {
 				t.Fatalf("not one sparse leaf: %+v", edits)
 			}
-			result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
-			if result.Cmd == nil {
+			request, ok := m.PrepareSave()
+			if !ok {
 				t.Fatal("valid preference save unavailable")
 			}
 			saved := setting.App{Network: configured}
-			if err := setting.ApplyEdits(&saved, result.Cmd().(SaveMsg).Edits); err != nil {
+			if err := setting.ApplyEdits(&saved, request.Edits); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(saved.Network, m.AppSettings().Network) {
@@ -236,8 +236,8 @@ func TestRemoteAccessErrorAndRenderedPage(t *testing.T) {
 	m, s, a := remoteSettingsFixture(t)
 	for _, size := range []ui.Size{{W: 124, H: 30}, {W: 70, H: 18}} {
 		plain := bufferPlain(paintAccountSurface(t, s, size.W, size.H))
-		if !strings.Contains(plain, "Remote access") || !strings.Contains(plain, "Allow remote acce") || !strings.Contains(plain, "Save") {
-			t.Fatalf("page missing shared form/footer at %+v:\n%s", size, plain)
+		if !strings.Contains(plain, "Allow remote acce") || strings.Contains(plain, "[ Save ]") {
+			t.Fatalf("unexpected Remote access content at %+v:\n%s", size, plain)
 		}
 	}
 	a.err = &coreprotocol.Fault{Code: "forbidden", Message: "this operation requires an authenticated local host session"}
@@ -254,10 +254,10 @@ func TestRemoteAccessErrorAndRenderedPage(t *testing.T) {
 func TestRemoteAccessValidationFocusAndStaleRevokePrompt(t *testing.T) {
 	m, s, _ := remoteSettingsFixture(t)
 	m.SetValueForTest(catNetworkRemoteAccess, fieldRemoteTLS, "host:65536")
-	if result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"}); result.Cmd != nil {
+	if _, ok := m.PrepareSave(); ok {
 		t.Fatal("invalid listen address emitted Save")
 	}
-	if m.SelectedCategory() != catNetworkRemoteAccess || !m.fieldAt(catNetworkRemoteAccess, fieldRemoteTLS).HasErrors() || s.form.HelpField().ID != fieldRemoteTLS {
+	if m.SelectedCategory() != catNetworkRemoteAccess || !m.fieldAt(catNetworkRemoteAccess, fieldRemoteTLS).HasErrors() {
 		t.Fatal("invalid remote setting did not retain page and focus offending field")
 	}
 	m.SetValueForTest(catNetworkRemoteAccess, fieldRemoteTLS, "127.0.0.1:7340")

@@ -39,6 +39,9 @@ type Memory struct {
 	PaneLayout *PaneNode      `json:"pane_layout,omitempty"`
 	ActivePane int            `json:"active_pane,omitempty"`
 	Settings   []SettingsPage `json:"settings,omitempty"`
+	// SettingsScope is the scope the Settings pages showed: application or
+	// workspace. Empty means application.
+	SettingsScope string `json:"settings_scope,omitempty"`
 }
 
 // Pane is one docked pane's open documents and selected document.
@@ -176,7 +179,7 @@ func (s *Store) Load() (Memory, error) {
 		memory.Panes, memory.PaneLayout, memory.ActivePane = nil, nil, 0
 	}
 	if !validSettingsPages(memory) {
-		memory.Settings = nil
+		memory.Settings, memory.SettingsScope = nil, ""
 	}
 	if changed {
 		raw, err := json.Marshal(memory)

@@ -10,7 +10,7 @@ import (
 func appearanceForm(appearance setting.Theme, uiSettings setting.UI) *ui.FormModel {
 	fields := []*ui.FieldState{
 		ui.SeparatorFieldState("theme", "Theme"),
-		ui.CycleFieldState("preset", "Theme", append([]string(nil), theme.AllPresetNames...), appearance.Preset, "Preview a theme for the whole window. Close without saving to go back."),
+		ui.CycleFieldState("preset", "Theme", append([]string(nil), theme.AllPresetNames...), appearance.Preset, "Set the window theme."),
 		ui.SeparatorFieldState("workspace-tree", "File tree"),
 		ui.BoolFieldState("show-icons", "File icons", uiSettings.ShowIconsOrDefault(), "Show file-type icons beside names."),
 		ui.BoolFieldState("nerd-font", "Nerd Font icons", fileicons.NerdFont(uiSettings.UseNerdFont), "Use extended icon glyphs. Turn on only if your terminal font is a Nerd Font."),
@@ -18,7 +18,7 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI) *ui.FormMod
 		ui.BoolFieldState("git-status", "Git status", uiSettings.ShowGitStatusOrDefault(), "Mark changed files in the tree."),
 		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnosticsOrDefault(), "Mark files that have language diagnostics."),
 		ui.SeparatorFieldState("workspace-chrome", "Layout"),
-		ui.SegmentedFieldState("context-help", "Shortcut hints", []ui.FormOption{{ID: "compact", Label: "Compact"}, {ID: "expanded", Label: "Expanded"}, {ID: "off", Label: "Off"}}, defaultString(uiSettings.ContextHelp, "compact"), "Shortcuts for the focused area, shown at the top of the window. Full Help (F1) is always available."),
+		ui.SegmentedFieldState("context-help", "Shortcut hints", []ui.FormOption{{ID: "compact", Label: "Compact"}, {ID: "expanded", Label: "Expanded"}, {ID: "off", Label: "Off"}}, defaultString(uiSettings.ContextHelp, "compact"), "Choose how much help the footer shows. In Settings, F1 reads the field description."),
 		ui.NumberFieldState("sidebar-width", "Sidebar width", uiSettings.SidebarWidth, "columns", "Width of the file and workspace navigation sidebar."),
 		ui.SeparatorFieldState("frame", "Window margins"),
 		liveFramePadField("frame-top", "Top", "rows", appearance.PadTopOrDefault(), "Blank rows above the header. Changes preview immediately."),

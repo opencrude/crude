@@ -9,7 +9,7 @@ import "charm.land/lipgloss/v2"
 // foreground, saturated accents).
 func DefaultHighContrast() *Theme {
 	c := Colors{
-		StatusMemory:       lipgloss.Color("#ff95df"),
+		StatusGit:          lipgloss.Color("#ff95df"),
 		Bg:                 lipgloss.Color("#000000"),
 		Fg:                 lipgloss.Color("#ffffff"),
 		Muted:              lipgloss.Color("#d2e2f2"),

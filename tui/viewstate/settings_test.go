@@ -20,10 +20,10 @@ func TestSettingsPlacementsRoundTripWithTheClientView(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewStore(client, owner, "workspace")
-	before := Memory{Version: Format, Activity: "settings", Layout: DefaultToolLayout(), Panes: []Pane{{Files: []string{"example.txt"}}}, PaneLayout: &PaneNode{}, Settings: []SettingsPage{
-		{Scope: "workspace", Category: "editor", Placement: "tab", Working: true, Selected: true, Last: true},
-		{Scope: "application", Category: "mcp", Placement: "window", Record: "local:review"},
-		{Scope: "application", Category: "appearance", Placement: "deck"},
+	before := Memory{Version: Format, Activity: "settings", SettingsScope: "workspace", Layout: DefaultToolLayout(), Panes: []Pane{{Files: []string{"example.txt"}}}, PaneLayout: &PaneNode{}, Settings: []SettingsPage{
+		{Category: "editor", Placement: "tab", Selected: true, Last: true},
+		{Category: "mcp", Placement: "window", Record: "local:review"},
+		{Category: "appearance", Placement: "deck"},
 	}}
 	before.Layout.Views["settings"] = ToolViewState{Width: 24, Filter: "Editor"}
 	raw, err := json.Marshal(before)
@@ -34,7 +34,7 @@ func TestSettingsPlacementsRoundTripWithTheClientView(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := store.Load()
-	if err != nil || !reflect.DeepEqual(got.Settings, before.Settings) || !reflect.DeepEqual(got.Panes, before.Panes) || got.Activity != "settings" || got.Layout.Views["settings"].Width != 24 {
+	if err != nil || got.SettingsScope != "workspace" || !reflect.DeepEqual(got.Settings, before.Settings) || !reflect.DeepEqual(got.Panes, before.Panes) || got.Activity != "settings" || got.Layout.Views["settings"].Width != 24 {
 		t.Fatalf("view memory did not restore the page addresses and placements: %+v (%v)", got, err)
 	}
 	// An invalid placement cannot discard the user's ordinary editor layout.

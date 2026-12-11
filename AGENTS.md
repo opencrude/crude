@@ -123,6 +123,10 @@ sufficient.
 - Correctness includes focus/capture, loading/empty/error states, confirmations,
   recovery, discoverability and clear status. A backend API without usable
   product UX is not a finished feature.
+- **Design every surface for phone-size use.** Verify a narrow and short grid
+  as well as desktop. Give the primary content room, stack controls when needed,
+  and keep important actions reachable by touch without hover, right-click or
+  a hardware keyboard. Reuse the same action and state owners at every size.
 - Integrate each feature with its related system capabilities: meaningful
   application/workspace preferences and inheritance, semantic self-control,
   shared commands, persistence and recovery. Do not add settings for internal

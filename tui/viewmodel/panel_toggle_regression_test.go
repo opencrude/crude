@@ -8,8 +8,8 @@ import (
 
 func TestBottomPanelToggleDoesNotDependOnFocus(t *testing.T) {
 	for _, id := range []string{
-		termdock.PanelWorkspace, termdock.PanelProblems, termdock.PanelNotices,
-		termdock.PanelGit, termdock.PanelMemory, termdock.PanelBoard, termdock.PanelPerformance,
+		termdock.PanelWorkspace, termdock.PanelProblems,
+		termdock.PanelGit, termdock.PanelPerformance,
 	} {
 		t.Run(id, func(t *testing.T) {
 			app := newFullTestApp(t)
@@ -17,10 +17,6 @@ func TestBottomPanelToggleDoesNotDependOnFocus(t *testing.T) {
 				switch id {
 				case termdock.PanelGit:
 					app.toggleGitPanel()
-				case termdock.PanelMemory:
-					app.toggleMemoryBrowser()
-				case termdock.PanelBoard:
-					app.toggleBoardBrowser()
 				case termdock.PanelPerformance:
 					app.togglePerformancePanel()
 				default:

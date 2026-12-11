@@ -132,8 +132,8 @@ func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 	if !strings.Contains(paneJourneyText(app, r), "z") || prompt.question.Answer(0) != "release candidate" {
 		t.Fatal("focused workspace-panel keys were stolen by the question")
 	}
-	questionDockClickText(t, app, footer, "Notices")
-	if app.terminals.dock.ActivePanel() != termdock.PanelNotices || !app.termDockVisible() {
+	questionDockClickText(t, app, footer, "Workspace")
+	if app.terminals.dock.ActivePanel() != termdock.PanelWorkspace || !app.termDockVisible() {
 		t.Fatal("footer could not switch from Problems to Notices")
 	}
 	header, ok := app.rootHost.ScreenRect(termdock.HeaderID)
@@ -158,7 +158,7 @@ func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 	if !prompt.question.Reviewing() || !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "Review answers") {
 		t.Fatal("answer completion did not enter the retained review step")
 	}
-	questionDockClickText(t, app, footer, "Notices")
+	questionDockClickText(t, app, footer, "Workspace")
 	header, _ = app.rootHost.ScreenRect(termdock.HeaderID)
 	questionDockClickText(t, app, header, "⌄")
 	if !prompt.question.Reviewing() || !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "release candidate retained") {

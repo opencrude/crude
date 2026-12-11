@@ -11,7 +11,6 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/tui/screens/memorybrowser"
-	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/control"
@@ -84,7 +83,7 @@ func TestConnectedLocalMemorySearchEditPinDelete(t *testing.T) {
 		}
 	})
 	record := memoryBrowserTestRecord(t, db, "Semantic curation")
-	requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": termdock.PanelMemory}, nil)
+	requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": "memory"}, nil)
 	if r := invokeLocalControl(t, runtime, shells, one, "memorybrowser/search", ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Semantic"`)}, control.Write, false); r.State != control.Applied {
 		t.Fatal("search", r)
 	}
@@ -163,7 +162,7 @@ func TestConnectedLocalBoardOverflowAndPickerNavigation(t *testing.T) {
 	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
 	two.app.composer.input.SetInput("peer board draft")
-	requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": termdock.PanelBoard}, nil)
+	requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": "board"}, nil)
 	// A narrow real layout uses More rather than a second dispatch engine.
 	one.app.width = 32
 	one.app.Tree.Visible = false

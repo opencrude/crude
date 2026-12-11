@@ -1,9 +1,11 @@
 package settingspages
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -25,43 +27,127 @@ func paintSettings(t *testing.T, root *WorkspaceSettingsSurface, width, height i
 	return bufferPlain(buffer)
 }
 
-// Save is a promise that something will be written; it is offered only when
-// a page holds unsaved work, and the footer and rail say where that work is.
-func TestUnsavedWorkDrivesSaveFooterAndRailMarker(t *testing.T) {
+type scheduledSave struct {
+	target *Model
+	change uint64
+	delay  time.Duration
+}
+
+func recordSaves(root *WorkspaceSettingsSurface) *[]scheduledSave {
+	var saves []scheduledSave
+	root.SetSaveScheduler(func(target *Model, change uint64, delay time.Duration) {
+		saves = append(saves, scheduledSave{target, change, delay})
+	})
+	return &saves
+}
+
+// A page has no Save: a choice saves at once, the page never shows unsaved
+// state, and a save never rebuilds the page.
+func TestPagesSaveChoicesAtOnceWithoutSaveOrUnsavedState(t *testing.T) {
 	model := New(theme.DefaultDark(), setting.App{}, nil)
 	model.SelectCategory(catEditor)
 	root := NewSurface(theme.DefaultDark(), model)
+	saves := recordSaves(root)
 	plain := paintSettings(t, root, 140, 40)
-	if root.actions.ActionEnabled("settings.save") || strings.Contains(plain, "Unsaved changes") {
-		t.Fatalf("clean settings offered Save:\n%s", plain)
-	}
-	if strings.Contains(plain, "[ Close ]") || strings.Contains(plain, "[ Cancel ]") {
-		t.Fatalf("the tab strip owns Close:\n%s", plain)
-	}
-	model.categories[catEditor].Form.SetValue("word-wrap", ui.StringValue("on"))
-	if !root.actions.ActionEnabled("settings.save") {
-		t.Fatal("an edit did not enable Save")
-	}
-	marked := false
-	for _, item := range model.CategoryItems() {
-		if item.Label == "Editor" {
-			marked = item.Detail == railModifiedMarker
+	for _, gone := range []string{"Save", "Unsaved", "[ Close ]", "[ Cancel ]", "Application  Workspace"} {
+		if strings.Contains(plain, gone) {
+			t.Fatalf("page paints %q:\n%s", gone, plain)
 		}
 	}
-	if !marked {
-		t.Fatal("the edited page is not marked in the rail")
+	model.categories[catEditor].Form.SetValue("word-wrap", ui.StringValue("on"))
+	if len(*saves) != 1 || (*saves)[0].target != model || (*saves)[0].delay != 0 || (*saves)[0].change != model.ChangeSequence() {
+		t.Fatalf("a choice did not ask for an immediate save: %+v", *saves)
 	}
-	if plain = paintSettings(t, root, 140, 40); !strings.Contains(plain, "● Unsaved changes") {
-		t.Fatalf("footer does not state unsaved work:\n%s", plain)
+	for _, item := range model.CategoryItems() {
+		if item.Label == "Editor" && item.Detail != "" {
+			t.Fatalf("the sidebar marks an edited page: %q", item.Detail)
+		}
+	}
+	if plain = paintSettings(t, root, 140, 40); strings.Contains(plain, "Unsaved") || strings.Contains(plain, "Word wrap •") {
+		t.Fatalf("the page shows unsaved state:\n%s", plain)
+	}
+	form := root.form
+	request, ok := model.PrepareSave()
+	if !ok || request.Target != model || len(request.Edits) != 1 || !model.Saving() {
+		t.Fatalf("the save does not carry the edit: %+v", request)
+	}
+	// An edit while the save runs is queued for one more save.
+	model.categories[catEditor].Form.SetValue("line-numbers", ui.StringValue("on"))
+	if _, again := model.PrepareSave(); again {
+		t.Fatal("a second save started while one ran")
+	}
+	again, settled := root.SettleSave(model, nil)
+	if !settled || !again || root.form != form || model.Saving() {
+		t.Fatal("the save did not settle in place or forgot the queued edit")
+	}
+	request, ok = model.PrepareSave()
+	if !ok || len(request.Edits) != 1 || request.Edits[0].Path[len(request.Edits[0].Path)-1] != "line_numbers" {
+		t.Fatalf("the queued save carries %+v", request.Edits)
+	}
+	if again, _ := root.SettleSave(model, nil); again || len(model.Edits()) != 0 {
+		t.Fatal("a settled page still has edits to save")
 	}
 }
 
-func TestUnsavedFooterTracksNativeEditsWithoutResize(t *testing.T) {
+// Typed values wait for a pause, so a save does not run for every key. A
+// failed save keeps the value, says why under the title and tries again with
+// the next edit.
+func TestTypedValuesWaitAndFailedSavesKeepValues(t *testing.T) {
+	model := New(theme.DefaultDark(), setting.App{Editor: setting.Editor{TabSize: 4}}, nil)
+	model.SelectCategory(catEditor)
+	root := NewSurface(theme.DefaultDark(), model)
+	saves := recordSaves(root)
+	model.categories[catEditor].Form.SetValue("tab-size", ui.StringValue("2"))
+	if len(*saves) != 1 || (*saves)[0].delay != TypingPause {
+		t.Fatalf("a typed value did not wait for the typing pause: %+v", *saves)
+	}
+	if _, ok := model.PrepareSave(); !ok {
+		t.Fatal("the typed value did not save")
+	}
+	if again, _ := root.SettleSave(model, errors.New("disk full")); again {
+		t.Fatal("a failed save repeated without a new edit")
+	}
+	plain := paintSettings(t, root, 140, 40)
+	if model.AppSettings().Editor.TabSize != 2 || !strings.Contains(plain, "Could not save the settings") {
+		t.Fatalf("a failed save lost the value or its reason:\n%s", plain)
+	}
+	if _, ok := model.PrepareSave(); !ok {
+		t.Fatal("the kept value did not save again")
+	}
+	root.SettleSave(model, nil)
+	if plain = paintSettings(t, root, 140, 40); strings.Contains(plain, "Could not save") {
+		t.Fatalf("a successful save kept the failure:\n%s", plain)
+	}
+}
+
+// A value that cannot be saved stays on the page with the reason; the page
+// saves it as soon as it is corrected.
+func TestInvalidValuesWaitForCorrection(t *testing.T) {
+	model := New(theme.DefaultDark(), setting.App{Editor: setting.Editor{TabSize: 4}}, nil)
+	model.SelectCategory(catEditor)
+	root := NewSurface(theme.DefaultDark(), model)
+	model.categories[catEditor].Form.SetValue("tab-size", ui.StringValue("99"))
+	if _, ok := model.PrepareSave(); ok || model.Saving() {
+		t.Fatal("an invalid value was saved")
+	}
+	if plain := paintSettings(t, root, 140, 40); !strings.Contains(plain, "Not saved. Correct Tab size.") {
+		t.Fatalf("the page does not say what to correct:\n%s", plain)
+	}
+	model.categories[catEditor].Form.SetValue("tab-size", ui.StringValue("8"))
+	if request, ok := model.PrepareSave(); !ok || len(request.Edits) != 1 || model.SaveError() != "" {
+		t.Fatal("the corrected value did not save")
+	}
+}
+
+// Native edits schedule a save and never paint Save or unsaved state, at
+// every width.
+func TestNativeEditsScheduleSavesWithoutFooter(t *testing.T) {
 	for _, width := range []int{140, 80, 72, 66} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			model := New(theme.DefaultDark(), setting.App{}, nil)
 			model.SelectCategory(catEditor)
 			root := NewSurface(theme.DefaultDark(), model)
+			saves := recordSaves(root)
 			host := ui.NewHost(theme.DefaultDark(), root)
 			root.SetFocusHandler(func(id ui.ComponentID) { host.Focus(id) })
 			host.Resize(width, 24)
@@ -71,49 +157,35 @@ func TestUnsavedFooterTracksNativeEditsWithoutResize(t *testing.T) {
 				t.Fatal("word wrap cannot receive native input")
 			}
 			host.MarkLayout()
-			paint := func() string {
+			for press := 1; press <= 3; press++ {
+				host.Handle(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 				host.Layout()
 				buf := surface.NewCellBuffer(width, 24)
 				host.Paint(buf)
-				return bufferPlain(buf)
-			}
-			if plain := paint(); strings.Contains(plain, "Unsaved") {
-				t.Fatal("clean fixture paints unsaved status")
-			}
-			for _, dirty := range []bool{true, false, true} {
-				host.Handle(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
-				plain := paint() // no resize or test-supplied layout invalidation
-				if !strings.Contains(plain, "Save") || strings.Contains(plain, "[ Close ]") {
-					t.Fatalf("native input hid footer decisions:\n%s", plain)
+				plain := bufferPlain(buf)
+				if strings.Contains(plain, "Save") || strings.Contains(plain, "Unsaved") || strings.Contains(plain, "●") {
+					t.Fatalf("native input painted save state:\n%s", plain)
 				}
-				footer := strings.Split(plain, "\n")[23]
-				// The footer can elide the long phrase, but "Unsaved" must
-				// remain readable beside Save, not only in the category rail.
-				// 72 body columns is the real 80-column floating frame.
-				if strings.Contains(footer, "●") != dirty ||
-					strings.Contains(footer, "Unsaved") != dirty ||
-					root.actions.ActionEnabled("settings.save") != dirty {
-					t.Fatalf("native edit did not repaint the current dirty footer (dirty=%t):\n%s", dirty, plain)
+				if len(*saves) != press || (*saves)[press-1].delay != 0 {
+					t.Fatalf("press %d scheduled %+v", press, *saves)
 				}
 			}
 		})
 	}
 }
 
-// Every page carries the shared header, and the focused field's description
-// is shown in full below the page rather than clipped beside its control.
-func TestFormPagesShareHeaderAndFullHelpStrip(t *testing.T) {
+func TestFormPagesKeepFieldHelpOutOfTheBody(t *testing.T) {
 	model := New(theme.DefaultDark(), setting.App{}, nil)
 	model.SelectCategory(catHistory)
 	root := NewSurface(theme.DefaultDark(), model)
 	root.form.FocusField(fieldHistoryExternal)
 	plain := paintSettings(t, root, 140, 40)
 	description := model.categories[catHistory].Form.Field(fieldHistoryExternal).Description
-	if !strings.Contains(plain, "Local History") || !strings.Contains(plain, model.categories[catHistory].Description) {
+	if !strings.Contains(plain, model.categories[catHistory].Description) {
 		t.Fatalf("missing shared page header:\n%s", plain)
 	}
-	if !strings.Contains(plain, description) {
-		t.Fatalf("focused field help %q not painted in full:\n%s", description, plain)
+	if strings.Contains(plain, description) || !root.statusRect.Empty() {
+		t.Fatalf("ordinary form has a separate hint row:\n%s", plain)
 	}
 	if strings.Contains(plain, "(MB)") || strings.Contains(plain, "(seconds)") {
 		t.Fatalf("units must sit beside values, not in labels:\n%s", plain)

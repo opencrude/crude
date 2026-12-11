@@ -26,11 +26,10 @@ const (
 const (
 	PanelWorkspace = "workspace"
 	PanelProblems  = "problems"
-	PanelNotices   = "notices"
-	PanelTerminal  = "terminal"
-	PanelMemory    = "memory"
-	PanelBoard     = "board"
-	PanelGit       = "git"
+
+	PanelTerminal = "terminal"
+
+	PanelGit = "git"
 	// PanelPerformance is the process-level Performance dashboard.
 	PanelPerformance = "performance"
 )
@@ -253,16 +252,16 @@ func (s *Screen) OwnsFocus(id ui.ComponentID) bool {
 	if id == ScreenID || id == TabsID || id == DividerID {
 		return true
 	}
-	if panel := s.activeContent(); panel != nil && (panel.ID() == id || strings.HasPrefix(string(id), string(panel.ID())+"/")) {
-		return true
-	}
-	for _, child := range s.screens {
-		if child != nil && child.ID() == id {
+	if panel := s.activeContent(); panel != nil {
+		if owner, ok := panel.(interface{ OwnsFocus(ui.ComponentID) bool }); ok && owner.OwnsFocus(id) {
+			return true
+		}
+		if panel.ID() == id || strings.HasPrefix(string(id), string(panel.ID())+"/") {
 			return true
 		}
 	}
-	for _, prefix := range []string{"status-overview/", "memorybrowser", "boardbrowser", "gitpanel"} {
-		if strings.HasPrefix(string(id), prefix) {
+	for _, child := range s.screens {
+		if child != nil && child.ID() == id {
 			return true
 		}
 	}

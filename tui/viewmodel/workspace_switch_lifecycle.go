@@ -16,8 +16,10 @@ import (
 	"crude/tui/filetree"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/shellchat"
+	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
+	"crude/types/setting"
 	"crude/workspace"
 )
 
@@ -155,10 +157,8 @@ func (state workspaceSwitchState) restore(m *App) {
 // history, and application-global overlays stay alive.
 func (m *App) finishWorkspaceSwitch() {
 	m.settings.pages, m.settings.tabs, m.settings.last, m.settings.saves = nil, nil, nil, nil
-	m.settings.working, m.settings.workingGroup = 0, 0
-	m.settings.returnRail = false
-	m.settings.surfaceCommands, m.settings.emptySidebar = nil, nil
-	m.settings.preview, m.settings.recipients = nil, nil
+	m.settings.surfaceCommands, m.settings.nav, m.settings.recipients = nil, nil, nil
+	m.settings.scope, m.settings.scopeAfterWrite = setting.ScopeApplication, ""
 	m.clearFramePreview()
 	m.settings.lspHealth = nil
 	m.FocusStack = NewFocusStack()
@@ -244,9 +244,11 @@ func (m *App) finishWorkspaceSwitch() {
 	m.git.reviews = nil
 	m.comparison.localDiffs = nil
 	m.boardBrowser = nil
+	m.hub = hubFeature{}
+	m.hub.screen = m.newWorkspaceHub()
+	m.terminals.dock.SetPanel(termdock.PanelWorkspace, m.hub.screen)
 	m.issues.pending = nil
 	m.capabilities.snapshot = captypes.Snapshot{}
-	m.hub.heights = nil
 	m.resetWorkspaceNavigation()
 	// This client's own choices for the destination; a switch without a
 	// prepared arrival (a local project switch) starts from the default view.

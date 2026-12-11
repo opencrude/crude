@@ -41,7 +41,9 @@ func TestSettingsHelpStaysConciseAndReadable(t *testing.T) {
 	}
 }
 
-func TestEverySettingsCatalogActionsTouchFooterRule(t *testing.T) {
+// Every collection keeps its actions on the last row of the page, above one
+// quiet row, at the bottom left, in a tab or a pane window.
+func TestEverySettingsCatalogActionsSitOnTheLastPageRow(t *testing.T) {
 	for _, size := range []ui.Size{{W: 124, H: 28}, {W: 88, H: 24}, {W: 70, H: 18}} {
 		for _, category := range []int{catAccounts, catAgents, catSkills, catMCP, catLanguageServers, catSources} {
 			t.Run(fmt.Sprintf("%dx%d/%d", size.W, size.H, category), func(t *testing.T) {
@@ -57,12 +59,12 @@ func TestEverySettingsCatalogActionsTouchFooterRule(t *testing.T) {
 				host.Layout()
 				buf := surface.NewCellBuffer(size.W, size.H)
 				host.Paint(buf)
-				// A real WindowFrame has a bottom border, footer buttons, rule,
-				// then the catalog actions with no unused rows in between.
-				y := size.H - 4
+				// The frame's bottom border, then the page's quiet row, then the
+				// collection actions. A collection has no field-help row.
+				y := size.H - 1 - bottomPad - 1
 				row := settingsRow(buf, y, size.W)
-				if !strings.Contains(row, "[ ") || !body.helpRect.Empty() {
-					t.Fatalf("catalog actions are not adjacent to footer rule:\n%s", bufferPlain(buf))
+				if !strings.Contains(row, "[ ") || !body.statusRect.Empty() {
+					t.Fatalf("catalog actions are not on the last page row:\n%s", bufferPlain(buf))
 				}
 				// Exercise an enabled painted action, not layout alone.
 				// Language Tools wraps its primary actions above History/Refresh.
@@ -105,7 +107,7 @@ func TestCapabilityDetailToOtherCatalogDropsHelpRowsOnFirstLayout(t *testing.T) 
 		paintCapabilityStore(host, 130, 36)
 		model.SelectCategory(category)
 		buffer := paintCapabilityStore(host, 130, 36)
-		if !body.helpRect.Empty() || !strings.Contains(settingsRow(buffer, 33, 130), "[ Refresh ]") {
+		if !body.statusRect.Empty() || !strings.Contains(settingsRow(buffer, 36-bottomPad-1, 130), "[ Refresh ]") {
 			t.Fatalf("detail -> catalog %d keeps stale form-help reservations:\n%s", category, bufferPlain(buffer))
 		}
 	}

@@ -22,7 +22,7 @@ func TestAccountCatalogFilterAndScrollbarWithThousandAccounts(t *testing.T) {
 	}
 	m := New(th, setting.App{Accounts: accounts}, nil)
 	s := NewSurface(th, m)
-	s.ShowAccounts()
+	openAccounts(s)
 	host := ui.NewHost(th, s)
 	host.Resize(124, 28)
 	host.Layout()
@@ -73,7 +73,7 @@ func TestAccountNoticeStaysAboveActionsAtBothWidths(t *testing.T) {
 	th := theme.DefaultDark()
 	m := New(th, accountSettingsFixture(), nil)
 	s := NewSurface(th, m)
-	s.ShowAccounts()
+	openAccounts(s)
 	m.accountError = "Account could not be saved"
 	host := ui.NewHost(th, s)
 	for _, size := range []ui.Size{{W: 124, H: 28}, {W: 70, H: 18}} {
@@ -104,7 +104,7 @@ func TestCatalogActionsShareBottomAnchorAndMeasuredGaps(t *testing.T) {
 	for _, size := range []ui.Size{{W: 124, H: 28}, {W: 88, H: 24}, {W: 70, H: 18}} {
 		host.Resize(size.W, size.H)
 		// Collections have no field help or reserved blank rows below actions.
-		lastRow := size.H - footerRows - 1
+		lastRow := size.H - bottomPad - 1
 		for _, catalog := range []string{"agents", "accounts"} {
 			switch catalog {
 			case "agents":
@@ -325,13 +325,14 @@ func TestAccountModelFetchUsesEditedUnsavedKey(t *testing.T) {
 	}
 }
 
+// Accounts belong to the application. A workspace-scoped model never shows
+// the roster; the shell opens the Accounts page in Application scope.
 func TestAccountsUnavailableInWorkspaceScope(t *testing.T) {
 	m := New(theme.DefaultDark(), accountSettingsFixture(), []setting.ProviderPreset{{ID: "openrouter", Name: "OpenRouter"}})
 	m.SelectCategory(catAccounts)
 	m.SetScope(setting.ScopeWorkspace)
-	for _, item := range m.CategoryItems() {
-		if item.Label == "Accounts" {
-			t.Fatal("workspace settings exposed application accounts or credentials")
-		}
+	s := NewSurface(theme.DefaultDark(), m)
+	if m.SelectedCategory() == catAccounts || s.accountsOpen() {
+		t.Fatal("workspace settings exposed application accounts or credentials")
 	}
 }
