@@ -4,6 +4,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -28,6 +29,12 @@ EMBEDDED_NOTICES = {
     "EDITOR-TEMPLATE-LICENSES": "text/snippet/template_licenses.txt",
     "EDITOR-PAIR-LICENSE": "insight/catalog/LICENSE-VSCode",
     "EDITOR-TAG-LICENSE": "insight/syntax/LICENSE-TagRules",
+}
+GOJA_MODULE = "github.com/dop251/goja"
+GOJA_VERSION = "v0.0.0-20261209232028-59046cd90c27"
+GOJA_FTOA_NOTICES = {
+    "ftoa/LICENSE_LUCENE": "eb4df27f95a096a23d88e567331a4bee5590d22185942a1b0456197e29d03e59",
+    "ftoa/internal/fast/LICENSE_V8": "a1ecb1a1e1d57c90ccb2455259db836c68942d83a885091bd4375a52e74bec9d",
 }
 
 
@@ -58,6 +65,32 @@ def copy_embedded_notices(stage):
     destination.mkdir(parents=True, exist_ok=True)
     for name, source in EMBEDDED_NOTICES.items():
         shutil.copyfile(ROOT / source, destination / name)
+
+
+def save_go_notices(stage):
+    """Keep automatic checks, with explicit notices for one reviewed subtree."""
+    module = json.loads(run("go", "list", "-m", "-json", GOJA_MODULE))
+    if module.get("Version") != GOJA_VERSION or module.get("Replace") or not module.get("Dir"):
+        raise ValueError("review the Goja ftoa notices for the resolved dependency before packaging")
+    notices = {}
+    for name, digest in GOJA_FTOA_NOTICES.items():
+        path = Path(module["Dir"]) / name
+        if not path.is_file():
+            raise ValueError(f"Goja notice is missing: {name}")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"Goja notice changed: {name}; review it before packaging")
+        notices[name] = data
+
+    # go-licenses cannot classify the Lucent notice. Replace its check only
+    # for the audited ftoa subtree, not the rest of Goja or its dependencies.
+    destination = stage / "licenses/go"
+    subprocess.run(["go-licenses", "save", ".", "--ignore=crude",
+                    f"--ignore={GOJA_MODULE}/ftoa", f"--save_path={destination}"], cwd=ROOT, check=True)
+    for name, data in notices.items():
+        path = destination / GOJA_MODULE / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
 
 
 def package(stage, output, version, target):
@@ -150,7 +183,7 @@ def build(args):
             shutil.copyfile(ROOT / "assets/fonts" / name, stage / "fonts" / name)
         # Dependency tool is version-pinned by CI; it fails on missing notices
         # rather than silently shipping an incomplete Go dependency bundle.
-        subprocess.run(["go-licenses", "save", ".", "--ignore=crude", f"--save_path={stage / 'licenses/go'}"], cwd=ROOT, check=True)
+        save_go_notices(stage)
         copy_embedded_notices(stage)
         (stage / "licenses/ghostty").mkdir(parents=True)
         shutil.copyfile(ROOT / "third_party/libghostty-vt/GHOSTTY-LICENSE", stage / "licenses/ghostty/LICENSE")
