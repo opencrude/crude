@@ -52,6 +52,9 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 			}
 			change.After = &after
 			change.ProviderID = after.ProviderID
+			if change.DisconnectsChatGPT() && in.BeforeRevision != entityRevision(before) {
+				return bad("account_changed", "The sign-in changed. Open the account again.")
+			}
 		}
 		commit := a.ws.OnAppAccountCommit
 		if commit == nil {

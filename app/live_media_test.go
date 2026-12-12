@@ -17,7 +17,7 @@ import (
 	"crude/internal/logger"
 )
 
-func TestLiveCommandCodeToolResultImageSemantics(t *testing.T) {
+func TestLiveOpenRouterToolResultImageSemantics(t *testing.T) {
 	if os.Getenv("CRUDE_LIVE_MEDIA") != "1" {
 		t.Skip("CRUDE_LIVE_MEDIA=1 not set")
 	}
@@ -28,8 +28,8 @@ func TestLiveCommandCodeToolResultImageSemantics(t *testing.T) {
 		accountID = profile.Categories["default"].AccountID
 	}
 	account, accountOK := fileConfig.Accounts[accountID]
-	if !accountOK || account.ProviderID != "commandcode" || account.APIKey == "" {
-		t.Skip("Command Code credential is not configured")
+	if !accountOK || account.ProviderID != "openrouter" || account.APIKey == "" {
+		t.Skip("OpenRouter credential is not configured")
 	}
 	model := os.Getenv("CRUDE_LIVE_MEDIA_MODEL")
 	standard := account.Connection.APIStandard
@@ -41,14 +41,14 @@ func TestLiveCommandCodeToolResultImageSemantics(t *testing.T) {
 		}
 	}
 	if model == "" {
-		t.Skip("main Command Code model is not configured")
+		t.Skip("main OpenRouter model is not configured")
 	}
 	if standard == "" {
 		standard = "openai"
 	}
 
 	template := account.Connection
-	p := provider.FromPreset("commandcode", account.APIKey, template.ProviderURL)
+	p := &provider.Provider{ID: account.ProviderID, APIKey: account.APIKey}
 	if err := template.Apply(p); err != nil {
 		t.Fatal(err)
 	}

@@ -3140,8 +3140,8 @@ func (z *MemoryRanker) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ModelEntry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 14
-	o = append(o, 0x9e)
+	// array header, size 15
+	o = append(o, 0x9f)
 	if z.Tiers == nil {
 		o = msgp.AppendNil(o)
 	} else {
@@ -3154,6 +3154,7 @@ func (z *ModelEntry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.Name)
 	o = msgp.AppendInt(o, z.ContextWindow)
+	o = msgp.AppendInt(o, z.MaxContextWindow)
 	o = msgp.AppendFloat64(o, z.InputPrice)
 	o = msgp.AppendFloat64(o, z.OutputPrice)
 	o = msgp.AppendFloat64(o, z.CacheReadPrice)
@@ -3208,8 +3209,8 @@ func (z *ModelEntry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 14 {
-		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
+	if zb0001 != 15 {
+		err = msgp.ArrayError{Wanted: 15, Got: zb0001}
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -3241,6 +3242,11 @@ func (z *ModelEntry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.ContextWindow, bts, err = msgp.ReadIntBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "ContextWindow")
+		return
+	}
+	z.MaxContextWindow, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "MaxContextWindow")
 		return
 	}
 	z.InputPrice, bts, err = msgp.ReadFloat64Bytes(bts)
@@ -3404,7 +3410,7 @@ func (z *ModelEntry) Msgsize() (s int) {
 	} else {
 		s += z.Tiers.Msgsize()
 	}
-	s += msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Name) + msgp.IntSize + msgp.Float64Size + msgp.Float64Size + msgp.Float64Size + msgp.ArrayHeaderSize
+	s += msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Name) + msgp.IntSize + msgp.IntSize + msgp.Float64Size + msgp.Float64Size + msgp.Float64Size + msgp.ArrayHeaderSize
 	for za0001 := range z.Modalities {
 		s += msgp.StringPrefixSize + len(z.Modalities[za0001])
 	}

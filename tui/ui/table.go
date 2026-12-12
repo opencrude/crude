@@ -65,6 +65,7 @@ type Table struct {
 	hoverIdx   int
 	activate   string
 	context    string
+	marks      RowMarks
 }
 
 // NewTable creates a table (clamp navigation, not wrap).
@@ -111,6 +112,7 @@ func (t *Table) SetRows(rows []TableRow) {
 	previous, selected := t.Selected()
 	t.rows = append(t.rows[:0], rows...)
 	t.sel.SetCount(len(rows))
+	t.marks.Retain(len(rows), t.rowID)
 	t.scroll.SetContent(len(rows))
 	retained := false
 	if selected {
@@ -161,9 +163,6 @@ func (t *Table) Selected() (TableRow, bool) {
 
 // SetActivateAction sets the action ID emitted on activation.
 func (t *Table) SetActivateAction(id string) { t.activate = id }
-
-// SetContextAction gives the selected row a Shift+F10 context action.
-func (t *Table) SetContextAction(id string) { t.context = id }
 
 // Selection returns the shared selection model.
 func (t *Table) Selection() *SelectionModel { return t.sel }
@@ -219,6 +218,7 @@ func (t *Table) recomputeWidths() {
 	if availW <= 0 {
 		availW = 80
 	}
+	availW -= t.actionWidth()
 	n := len(t.cols)
 	gap := t.columnGap
 	if n > 1 {
@@ -274,7 +274,7 @@ func (t *Table) recomputeWidths() {
 			widths[lastFrac] += remain - assigned
 		}
 	}
-	x := 0
+	x := t.actionWidth() / 2
 	unspent := availW
 	for i := range widths {
 		colX[i] = x
@@ -309,6 +309,7 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 	contentY := 0
 	if t.showHeader {
 		t.paintHeader(buf, originX+r.X, y, bg)
+		t.paintMarks(buf, originX+r.X, y, t.marks.Count() == len(t.rows), true, StateDefault, bg)
 		contentY = 1
 	}
 
@@ -327,6 +328,8 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 			} else {
 				st = StateSelected
 			}
+		} else if t.marks.Has(t.rows[idx].ID) {
+			st = StateSelected
 		} else if idx == t.hoverIdx {
 			st = StateHovered
 		}
@@ -345,6 +348,7 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 		// cell in the row's own ink, so secondary columns stay readable.
 		strong := st == StateFocused || st == StateSelected
 		t.paintRowCells(buf, originX+r.X, rowY, fg, rowBG, attr, t.rows[idx], strong)
+		t.paintMarks(buf, originX+r.X, rowY, t.marks.Has(t.rows[idx].ID), false, st, rowBG)
 	}
 }
 
@@ -405,39 +409,42 @@ func (t *Table) paintCell(buf *surface.CellBuffer, x, y, width int, text string,
 }
 
 func (t *Table) Handle(ctx EventContext, evt Event) EventResult {
+	if t.context != "" {
+		if result, handled := t.groupEvent(ctx, evt); handled {
+			return result
+		}
+	}
 	switch evt.Kind {
 	case EventKey:
 		if len(t.rows) == 0 {
 			return EventResult{}
 		}
+		before := t.sel.Index()
 		switch evt.Key.Code {
 		case tea.KeyF10:
 			if row, ok := t.Selected(); ok && t.context != "" && evt.Key.Mod == tea.ModShift {
 				return EventResult{Handled: true, Action: &Action{ID: t.context, Payload: row}}
 			}
-		case tea.KeyUp:
-			t.sel.MoveUp()
+		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd:
+			switch evt.Key.Code {
+			case tea.KeyUp:
+				t.sel.MoveUp()
+			case tea.KeyDown:
+				t.sel.MoveDown()
+			case tea.KeyPgUp:
+				t.sel.PageUp(t.scroll.Viewport())
+			case tea.KeyPgDown:
+				t.sel.PageDown(t.scroll.Viewport())
+			case tea.KeyHome:
+				t.sel.Home()
+			case tea.KeyEnd:
+				t.sel.End()
+			}
 			t.scroll.EnsureVisible(t.sel.Index())
-			return EventResult{Handled: true, Invalidate: InvalidatePaint}
-		case tea.KeyDown:
-			t.sel.MoveDown()
-			t.scroll.EnsureVisible(t.sel.Index())
-			return EventResult{Handled: true, Invalidate: InvalidatePaint}
-		case tea.KeyPgUp:
-			t.sel.PageUp(t.scroll.Viewport())
-			t.scroll.EnsureVisible(t.sel.Index())
-			return EventResult{Handled: true, Invalidate: InvalidatePaint}
-		case tea.KeyPgDown:
-			t.sel.PageDown(t.scroll.Viewport())
-			t.scroll.EnsureVisible(t.sel.Index())
-			return EventResult{Handled: true, Invalidate: InvalidatePaint}
-		case tea.KeyHome:
-			t.sel.Home()
-			t.scroll.EnsureVisible(t.sel.Index())
-			return EventResult{Handled: true, Invalidate: InvalidatePaint}
-		case tea.KeyEnd:
-			t.sel.End()
-			t.scroll.EnsureVisible(t.sel.Index())
+			if t.context != "" && evt.Key.Mod.Contains(tea.ModShift) {
+				t.marks.Extend(len(t.rows), before, t.sel.Index(), t.rowID)
+				return EventResult{Handled: true, Invalidate: InvalidatePaint | InvalidateLayout}
+			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyEnter:
 			row, ok := t.Selected()

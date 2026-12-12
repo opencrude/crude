@@ -36,30 +36,6 @@ func providerFamilyLimits(modelID string) modelLimits {
 			MaxTextFileSize:      2 * 1024 * 1024,  // 2 MB
 			MaxInlineContentSize: 32 * 1024 * 1024, // 32 MB
 		}
-	case "openai":
-		return modelLimits{
-			MaxImageFileSize:     20 * 1024 * 1024, // 20 MB
-			MaxTextFileSize:      2 * 1024 * 1024,  // 2 MB
-			MaxInlineContentSize: 20 * 1024 * 1024, // 20 MB
-		}
-	case "google":
-		return modelLimits{
-			MaxImageFileSize:     20 * 1024 * 1024, // 20 MB
-			MaxTextFileSize:      2 * 1024 * 1024,  // 2 MB
-			MaxInlineContentSize: 20 * 1024 * 1024, // 20 MB
-		}
-	case "groq":
-		return modelLimits{
-			MaxImageFileSize:     20 * 1024 * 1024, // 20 MB
-			MaxTextFileSize:      2 * 1024 * 1024,  // 2 MB
-			MaxInlineContentSize: 20 * 1024 * 1024, // 20 MB
-		}
-	case "deepseek":
-		return modelLimits{
-			MaxImageFileSize:     20 * 1024 * 1024, // 20 MB
-			MaxTextFileSize:      2 * 1024 * 1024,  // 2 MB
-			MaxInlineContentSize: 20 * 1024 * 1024, // 20 MB
-		}
 	default:
 		return modelLimits{
 			MaxImageFileSize:     20 * 1024 * 1024, // 20 MB (conservative default)

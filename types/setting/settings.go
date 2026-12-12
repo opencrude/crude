@@ -34,6 +34,16 @@ type AccountChange struct {
 	RemovalPreview string
 }
 
+// DisconnectsChatGPT identifies a sign-out, not a new or redirected connection
+// with missing credentials. The account ID and its references stay in place.
+func (c AccountChange) DisconnectsChatGPT() bool {
+	a, b := c.Before, c.After
+	return a != nil && b != nil && a.ID == b.ID && a.ProviderID == b.ProviderID &&
+		a.Connection.AuthType == provider.AuthChatGPT && b.Connection.AuthType == provider.AuthChatGPT &&
+		a.Connection.ProviderURL == b.Connection.ProviderURL && a.Connection.APIStandard == b.Connection.APIStandard &&
+		a.OAuth != nil && b.OAuth == nil && b.APIKey == ""
+}
+
 // SettingsScope selects which layer a settings editor is writing.
 type Scope string
 

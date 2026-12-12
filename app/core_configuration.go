@@ -28,8 +28,8 @@ func (a *App) commitCoreAccount(change setting.AccountChange) (setting.App, erro
 			if change.Before != nil && change.Before.ID != change.ID {
 				return fmt.Errorf("invalid account precondition")
 			}
-			if change.ForgetCompaction && (change.Before == nil || !reflect.DeepEqual(current.Accounts[change.ID], *change.Before)) {
-				return fmt.Errorf("the account changed; review it before clearing checks")
+			if (change.ForgetCompaction || change.DisconnectsChatGPT()) && (change.Before == nil || !reflect.DeepEqual(current.Accounts[change.ID], *change.Before)) {
+				return fmt.Errorf("the account changed; review it and try again")
 			}
 			if change.After == nil {
 				latest, exists := current.Accounts[change.ID]
@@ -55,7 +55,7 @@ func (a *App) commitCoreAccount(change setting.AccountChange) (setting.App, erro
 			if err := resolved.Validate(); err != nil {
 				return fmt.Errorf("invalid account connection: %w", err)
 			}
-			if resolved.AuthType != provider.AuthNone && change.After.APIKey == "" && (change.After.OAuth == nil || change.After.OAuth.AccessToken == "" && change.After.OAuth.RefreshToken == "") {
+			if resolved.AuthType != provider.AuthNone && !change.DisconnectsChatGPT() && change.After.APIKey == "" && (change.After.OAuth == nil || change.After.OAuth.AccessToken == "" && change.After.OAuth.RefreshToken == "") {
 				return fmt.Errorf("configure authentication for account %q", change.After.Label)
 			}
 			for id, other := range current.Accounts {

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -20,6 +21,12 @@ import (
 // of each usage window is used, when each window resets, and the usage resets
 // the account can redeem. The account editor shows it and redeems a reset.
 // The core holds the sign-in, so only a saved account is read.
+
+// ManageUsageMsg asks the shell to show the provider's usage link.
+type ManageUsageMsg struct {
+	Target    *Model
+	AccountID string
+}
 
 // PlanUsageRequestMsg asks the shell to read a saved account's plan usage.
 type PlanUsageRequestMsg struct {
@@ -60,10 +67,13 @@ type PlanResetResultMsg struct {
 // PlanResetPrompt is the decision the user confirms before a usage reset is
 // spent: the account, the reset it spends and how many the account has.
 type PlanResetPrompt struct {
-	AccountID string
-	OfferID   string
-	Available int
-	ExpiresAt time.Time
+	AccountID      string
+	OfferID        string
+	Title          string
+	First          bool
+	ReadGeneration uint64
+	Available      int
+	ExpiresAt      time.Time
 }
 
 // planUsageState is the open account editor's plan usage. It belongs to one
@@ -75,6 +85,7 @@ type planUsageState struct {
 	reading   bool
 	resetting bool
 	usage     *accounting.PlanUsage
+	offerID   string
 	problem   string
 	// outcome is the last reset's result sentence; failed marks a problem.
 	outcome string
@@ -85,9 +96,11 @@ const (
 	fieldPlanSummary = "plan-summary"
 	fieldPlanCredits = "plan-credits"
 	fieldPlanResets  = "plan-resets"
+	fieldPlanOffer   = "plan-reset-choice"
 	fieldPlanOutcome = "plan-reset-outcome"
 
 	actionPlanRefresh      = "settings.plan.refresh"
+	actionPlanManage       = "settings.plan.manage"
 	actionPlanReset        = "settings.plan.reset"
 	actionPlanResetConfirm = "settings.plan.confirm-reset"
 )
@@ -153,30 +166,47 @@ func (m *Model) applyPlanUsage(msg PlanUsageResultMsg) tea.Cmd {
 		state.problem = msg.Problem
 	} else {
 		usage := msg.Usage
+		usage.Resets.Offers = slices.Clone(usage.Resets.Offers)
+		slices.SortStableFunc(usage.Resets.Offers, func(a, b accounting.PlanResetOffer) int {
+			switch {
+			case a.ExpiresAt.IsZero() && !b.ExpiresAt.IsZero():
+				return 1
+			case b.ExpiresAt.IsZero() && !a.ExpiresAt.IsZero():
+				return -1
+			default:
+				return a.ExpiresAt.Compare(b.ExpiresAt)
+			}
+		})
+		usage.Resets.Offers = usage.Resets.Offers[:min(max(0, usage.Resets.Available), len(usage.Resets.Offers))]
+		state.offerID = ""
+		if len(usage.Resets.Offers) > 0 {
+			state.offerID = usage.Resets.Offers[0].ID
+		}
 		state.usage, state.problem = &usage, ""
 	}
 	m.refreshPlanRows()
 	return nil
 }
 
-// planResetPrompt names the reset a confirmation would spend: the one that
-// expires first, so no reset is lost to its expiry.
+// planResetPrompt binds the confirmation to one offer from this exact read.
 func (m *Model) planResetPrompt() (PlanResetPrompt, bool) {
 	state := m.planUsage
-	if !m.planUsageReadable() || state.reading || state.resetting || state.usage == nil || state.accountID != m.accountEditor.draft.ID {
+	if !m.planUsageReadable() || state.reading || state.resetting || state.problem != "" || m.authWaitingID != "" || state.usage == nil || state.accountID != m.accountEditor.draft.ID {
 		return PlanResetPrompt{}, false
 	}
 	resets := state.usage.Resets
 	if !resets.Known || resets.Available <= 0 {
 		return PlanResetPrompt{}, false
 	}
-	prompt := PlanResetPrompt{AccountID: state.accountID, Available: resets.Available}
-	for _, offer := range resets.Offers {
-		if prompt.OfferID == "" || !offer.ExpiresAt.IsZero() && (prompt.ExpiresAt.IsZero() || offer.ExpiresAt.Before(prompt.ExpiresAt)) {
-			prompt.OfferID, prompt.ExpiresAt = offer.ID, offer.ExpiresAt
+	prompt := PlanResetPrompt{AccountID: state.accountID, Available: resets.Available, ReadGeneration: state.readGen}
+	for i, offer := range resets.Offers {
+		if offer.ID == state.offerID {
+			prompt.OfferID, prompt.ExpiresAt, prompt.First = offer.ID, offer.ExpiresAt, i == 0
+			prompt.Title = mapDefault(offer.Title, "Full reset")
+			return prompt, offer.ExpiresAt.IsZero() || offer.ExpiresAt.After(time.Now())
 		}
 	}
-	return prompt, true
+	return prompt, len(resets.Offers) == 0 && state.offerID == ""
 }
 
 // redeemPlanReset spends the confirmed reset when it is still the one the
@@ -277,7 +307,7 @@ func (m *Model) refreshPlanRows() {
 	m.rebuildAccountsForm()
 }
 
-// planUsageFields are the read-only plan rows of a ChatGPT account.
+// planUsageFields presents the saved account's allowance and reset choices.
 func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	if !m.planUsageShown() {
 		return nil
@@ -285,7 +315,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	fields := []*ui.FieldState{ui.SeparatorFieldState("plan-usage", "Plan usage")}
 	row := func(id, label, value, description string) *ui.FieldState {
 		field := ui.TextFieldState(id, label, value, description)
-		field.ReadOnly = true
+		field.Type, field.ReadOnly, field.FitValue = ui.FieldTextArea, true, true
 		fields = append(fields, field)
 		return field
 	}
@@ -320,15 +350,28 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	if state.problem != "" {
 		plan.Errors = []string{state.problem}
 	}
-	// Each window shows the shared progress bar beside its text.
+	if reason := planLimitReason(usage); reason != "" {
+		plan.Description, plan.DescriptionImportant = reason, true
+	}
+	// Like Codex, the bar and percentage both describe the allowance left.
 	used := func(field *ui.FieldState, window accounting.PlanWindow) {
-		field.Progress = &ui.FieldProgress{Done: int64(window.UsedPercent), Total: 100}
+		field.Progress = &ui.FieldProgress{Done: int64(100 - window.UsedPercent), Total: 100}
+		field.Description = fmt.Sprintf("%d%% used. %s", window.UsedPercent, field.Value.String())
 	}
 	for index, window := range usage.Windows {
 		used(row(fmt.Sprintf("plan-window-%d", index), planWindowName(window.Minutes)+" limit", planWindowValue(window, now),
 			"A limit frees itself when its window resets. A usage reset frees it now."), window)
 	}
 	for index, limit := range usage.Limits {
+		if len(limit.Windows) == 0 {
+			status := "No usage reported"
+			if limit.LimitReached {
+				status = "Limit reached"
+			} else if !limit.Allowed {
+				status = "Unavailable"
+			}
+			row(fmt.Sprintf("plan-limit-%d", index), limit.Name, status, "This limit applies separately from your plan.")
+		}
 		for windowIndex, window := range limit.Windows {
 			value := planWindowValue(window, now)
 			if len(limit.Windows) > 1 || window.Minutes > 0 {
@@ -337,20 +380,55 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 			used(row(fmt.Sprintf("plan-limit-%d-%d", index, windowIndex), limit.Name, value, "A separate limit, for example for one model family."), window)
 		}
 	}
-	if credits := usage.Credits; credits != nil && (credits.Unlimited || credits.HasCredits) {
+	if credits := usage.Credits; credits != nil {
 		value := "Unlimited"
 		if !credits.Unlimited {
 			value = credits.Balance
-			if value == "" {
+			if !credits.HasCredits {
+				value = "None available"
+			} else if value == "" {
 				value = "Available"
 			}
 		}
-		row(fieldPlanCredits, "Credits", value, "Purchased credits continue the work after a limit is reached.")
+		row(fieldPlanCredits, "Credits", value, "Check extra usage and billing in ChatGPT.")
+	}
+	if spend := usage.Monthly; spend != nil {
+		unit := mapDefault(spend.Unit, "credits")
+		amount := fmt.Sprintf("%s of %s %s used", spend.Used, spend.Limit, unit)
+		limit := row("plan-monthly", "Monthly limit", amount, "Your workspace sets this spending limit.")
+		if spend.RemainingPercent >= 0 {
+			limit.Progress = &ui.FieldProgress{Done: int64(spend.RemainingPercent), Total: 100}
+		}
+		var details []string
+		if spend.Remaining != "" {
+			details = append(details, spend.Remaining+" "+unit+" left.")
+		}
+		if !spend.ResetsAt.IsZero() {
+			details = append(details, "Resets "+accounting.WhenText(spend.ResetsAt, now)+".")
+		}
+		if len(details) > 0 {
+			limit.Description, limit.DescriptionImportant = strings.Join(details, " "), true
+		}
 	}
 	if usage.Resets.Known {
 		row(fieldPlanResets, "Usage resets", planResetsValue(usage.Resets, state.resetting, now),
-			"Use usage reset frees the used limits now. Each reset can be used once.")
+			"Each reset restores the limits that it covers. You can use it only once.")
+		if len(usage.Resets.Offers) > 0 {
+			var options []ui.FormOption
+			for i, offer := range usage.Resets.Offers {
+				expiry := "Does not expire"
+				if !offer.ExpiresAt.IsZero() {
+					expiry = "Expires " + accounting.WhenText(offer.ExpiresAt, now)
+				}
+				options = append(options, ui.FormOption{ID: offer.ID, Label: fmt.Sprintf("%d. %s", i+1, mapDefault(offer.Title, "Full reset")), Detail: expiry})
+			}
+			choice := ui.SelectFieldState(fieldPlanOffer, "Reset to use", state.offerID, options, "Choose a reset. The next step asks you to confirm.")
+			choice.Disabled = state.reading || state.resetting || state.problem != ""
+			describeOffer(choice, usage.Resets.Offers)
+			fields = append(fields, choice)
+		}
 	}
+	fields = append(fields, &ui.FieldState{ID: "plan-manage", Type: ui.FieldNav, Target: actionPlanManage, Label: "Extra usage", Columns: []string{"Manage in ChatGPT"}, Description: "Open ChatGPT to check usage, credits and billing for your plan."})
 	// The outcome follows the count, so a focused row above it keeps its place.
 	if state.outcome != "" {
 		outcome := row(fieldPlanOutcome, "Last reset", state.outcome, "The result of the last usage reset in this editor.")
@@ -361,8 +439,62 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	return fields
 }
 
+func describeOffer(field *ui.FieldState, offers []accounting.PlanResetOffer) {
+	for i, offer := range offers {
+		if field.Value.String() == offer.ID {
+			field.Description = strings.TrimSpace(field.Options[i].Detail + ". " + offer.Description)
+			field.DescriptionImportant = true
+			return
+		}
+	}
+}
+
+func planLimitReason(usage *accounting.PlanUsage) string {
+	switch usage.LimitReason {
+	case "workspace_owner_credits_depleted":
+		return "Your workspace has no credits left. Check billing in ChatGPT."
+	case "workspace_member_credits_depleted":
+		return "Your workspace has no credits left. Contact the workspace owner."
+	case "workspace_owner_usage_limit_reached":
+		return "Your workspace reached its usage limit. Check billing in ChatGPT."
+	case "workspace_member_usage_limit_reached":
+		return "Your workspace reached its usage limit. Contact the workspace owner."
+	}
+	if usage.SpendReached {
+		return "You reached the spending limit for this workspace."
+	}
+	return ""
+}
+
 func planName(plan string) string {
 	plan = strings.TrimSpace(plan)
+	// Codex plan identifiers do not always match the customer-facing tier.
+	switch strings.ToLower(plan) {
+	case "prolite":
+		return "Pro 100"
+	case "pro":
+		return "Pro 200"
+	case "promax":
+		return "Pro 500"
+	case "team", "self_serve_business_usage_based":
+		return "Business"
+	case "self_serve_business_prolite":
+		return "Business Premium"
+	case "enterprise_cbp_automation":
+		return "Enterprise (Automation)"
+	case "business", "enterprise_cbp_usage_based", "ent26", "hc_consumption", "finserv", "law":
+		return "Enterprise"
+	case "sci":
+		return "Academic Researchers"
+	case "sci_plus":
+		return "Academic Researchers Plus"
+	case "edu_plus":
+		return "Edu Plus"
+	case "edu_pro":
+		return "Edu Pro"
+	case "k12":
+		return "K–12"
+	}
 	if plan == "" {
 		return "Subscription"
 	}
@@ -392,7 +524,7 @@ func planWindowName(minutes int) string {
 }
 
 func planWindowValue(window accounting.PlanWindow, now time.Time) string {
-	value := fmt.Sprintf("%d%% used", window.UsedPercent)
+	value := fmt.Sprintf("%d%% left", 100-window.UsedPercent)
 	switch {
 	case window.ResetsAt.IsZero():
 	case !window.ResetsAt.After(now):
@@ -423,32 +555,25 @@ func planResetsValue(resets accounting.PlanResets, resetting bool, now time.Time
 	return value
 }
 
-// authBarButtons are the ChatGPT account actions; an account that reports
-// plan usage adds its usage actions.
-func authBarButtons(plan bool) []ui.ActionBarButton {
-	buttons := []ui.ActionBarButton{
-		{Label: "Sign in", Action: "settings.chatgpt.signin", Variant: ui.VariantPrimary, Enabled: true},
-		{Label: "Disconnect", Action: "settings.chatgpt.signout", Enabled: false},
-	}
-	if plan {
-		buttons = append(buttons,
-			ui.ActionBarButton{Label: "Refresh usage", Action: actionPlanRefresh, Enabled: false},
-			ui.ActionBarButton{Label: "Use usage reset", Action: actionPlanReset, Enabled: false})
-	}
-	return buttons
-}
-
 func (s *WorkspaceSettingsSurface) authBarShown() bool {
 	return s.accountsOpen() && s.model.accountEditor != nil && s.model.accountEditor.draft.Connection.AuthType == provider.AuthChatGPT
 }
 
 func (s *WorkspaceSettingsSurface) syncPlanButtons(busy bool) {
-	shown := s.model.planUsageShown()
-	if shown != s.planButtons {
-		s.accountAuthBar.SetButtons(authBarButtons(shown)...)
-		s.planButtons = shown
+	a := s.model.accountEditor.draft
+	waiting := s.model.authWaitingID == a.ID
+	signedIn := a.OAuth != nil && (a.OAuth.AccessToken != "" || a.OAuth.RefreshToken != "")
+	buttons := []ui.ActionBarButton{{Label: "Sign in with ChatGPT", Action: "settings.chatgpt.signin", Variant: ui.VariantPrimary, Enabled: !busy}}
+	if waiting {
+		buttons = []ui.ActionBarButton{{Label: "Stop sign-in", Action: "settings.chatgpt.stop", Enabled: true}}
+	} else if signedIn {
+		buttons = []ui.ActionBarButton{{Label: "Reconnect", Action: "settings.chatgpt.signin", Enabled: !busy}, {Label: "Disconnect", Action: "settings.chatgpt.signout", Enabled: !busy}}
+		if s.model.planUsageReadable() {
+			buttons = append(buttons, ui.ActionBarButton{Label: "Refresh usage", Action: actionPlanRefresh}, ui.ActionBarButton{Label: "Use usage reset", Action: actionPlanReset})
+		}
 	}
-	if !shown {
+	s.accountAuthBar.SetButtons(buttons...)
+	if waiting || !s.model.planUsageReadable() {
 		return
 	}
 	state := s.model.planUsage
@@ -463,6 +588,11 @@ func (s *WorkspaceSettingsSurface) handlePlanAction(action ui.Action) ui.EventRe
 	}
 	var cmd tea.Cmd
 	switch action.ID {
+	case actionPlanManage:
+		if s.model.planUsageReadable() {
+			msg := ManageUsageMsg{Target: s.model, AccountID: s.model.accountEditor.draft.ID}
+			cmd = func() tea.Msg { return msg }
+		}
 	case actionPlanRefresh:
 		cmd = s.model.readPlanUsage()
 	case actionPlanReset:

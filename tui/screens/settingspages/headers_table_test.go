@@ -44,6 +44,7 @@ type editorHarness struct {
 func newEditorHarness(t *testing.T, m *Model, w, h int) *editorHarness {
 	t.Helper()
 	surfaceRoot := NewSurface(theme.DefaultDark(), m)
+	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.advanced"})
 	frame := ui.NewWindowFrameWidget(theme.DefaultDark(), "settings-frame", ui.FrameWindow, "Settings", surfaceRoot, nil, true, w, h)
 	surfaceRoot.SetFocusHandler(frame.Focus)
 	host := frame.Host()

@@ -545,6 +545,7 @@ var wireTypes = []any{
 	new(p13.PlanResetOutcome),
 	new(p13.PlanResetResult),
 	new(p13.PlanResets),
+	new(p13.PlanSpend),
 	new(p13.PlanUsage),
 	new(p13.PlanWindow),
 	new(p14.Plan),

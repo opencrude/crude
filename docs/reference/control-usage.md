@@ -509,6 +509,14 @@ double-click deadline. This is the default in Language Tools and other detail
 collections. Hover does not select. Headers, separators, and disabled rows
 do not activate. Right-click actions use the hit row without opening it.
 
+Use `Table.SetRowActions` for grouped operations. The leading `RowCheckbox`
+marks a row. The header checkbox marks or clears all filtered results.
+`RowMarks` tracks IDs, not positions, and drops hidden targets. The store's
+virtual cards use the same marks. Space toggles; Shift extends the range;
+Ctrl+A marks every result. Enter on a marked row, **…**, right-click and
+Shift+F10 open the applicable menu. An unmarked row never inherits the group.
+Esc or **Clear** releases the group before navigating back.
+
 The Host records focus before moving it on press. If it defers a press to
 distinguish a click from a text drag, release must still hit the same mounted
 row. A sort, filter, or scroll must not redirect that click to another item.

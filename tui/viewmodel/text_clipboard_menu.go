@@ -186,7 +186,7 @@ func (m *App) windowPointerMenu(fw *wm.FloatingWindow, msg tea.MouseClickMsg) *u
 	}
 	if host != nil {
 		if st == nil {
-			st = m.languageToolMenuAt(host, local.X, local.Y)
+			st = m.settingsMenuAt(host, local.X, local.Y)
 		}
 		if hit, ok := textClipboardHitIn(host, host.HitTest(local.X, local.Y), local.X, local.Y); ok {
 			if st == nil {

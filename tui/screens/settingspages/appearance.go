@@ -9,7 +9,6 @@ import (
 
 func appearanceForm(appearance setting.Theme, uiSettings setting.UI) *ui.FormModel {
 	fields := []*ui.FieldState{
-		ui.SeparatorFieldState("theme", "Theme"),
 		ui.CycleFieldState("preset", "Theme", append([]string(nil), theme.AllPresetNames...), appearance.Preset, "Set the window theme."),
 		ui.SeparatorFieldState("workspace-tree", "File tree"),
 		ui.BoolFieldState("show-icons", "File icons", uiSettings.ShowIconsOrDefault(), "Show file-type icons beside names."),

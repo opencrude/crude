@@ -69,8 +69,8 @@ func TestPlanUsageNeedsTheSavedChatGPTSignIn(t *testing.T) {
 	if got := m.value(catAccounts, fieldPlanSummary); got != "Save the account to see its plan usage." {
 		t.Fatalf("plan row = %q", got)
 	}
-	if buttons := strings.Join(NewSurface(theme.DefaultDark(), m).accountAuthBar.ButtonLabelsForTest(), " "); !strings.Contains(buttons, "Refresh usage") {
-		t.Fatalf("plan actions are missing: %q", buttons)
+	if buttons := strings.Join(NewSurface(theme.DefaultDark(), m).accountAuthBar.ButtonLabelsForTest(), " "); strings.Contains(buttons, "Refresh usage") {
+		t.Fatalf("unsaved sign-in offered plan actions: %q", buttons)
 	}
 	m.cancelAccountEdit()
 
@@ -102,10 +102,10 @@ func TestPlanUsageRowsAndResetChoice(t *testing.T) {
 			{ID: "later", ExpiresAt: now.Add(200 * time.Hour)}, {ID: "sooner", ExpiresAt: now.Add(50 * time.Hour)}}},
 	}})
 	for id, want := range map[string]string{
-		fieldPlanSummary: "Pro · limit reached · read at",
-		"plan-window-0":  "100% used · resets ", // "at" today, "on" after midnight
-		"plan-window-1":  "60% used · resets on",
-		"plan-limit-0-0": "5-hour: 5% used",
+		fieldPlanSummary: "Pro 200 · limit reached · read at",
+		"plan-window-0":  "0% left · resets ", // "at" today, "on" after midnight
+		"plan-window-1":  "40% left · resets on",
+		"plan-limit-0-0": "5-hour: 95% left",
 		fieldPlanCredits: "Unlimited",
 		fieldPlanResets:  "2 available · next expires on",
 	} {
@@ -117,8 +117,8 @@ func TestPlanUsageRowsAndResetChoice(t *testing.T) {
 	if weekly.Label != "Weekly limit" {
 		t.Errorf("weekly window label = %q", weekly.Label)
 	}
-	// The used share is drawn by the shared progress bar, not by text.
-	if weekly.Progress == nil || *weekly.Progress != (ui.FieldProgress{Done: 60, Total: 100}) {
+	// The bar must show the same remaining share as the caption.
+	if weekly.Progress == nil || *weekly.Progress != (ui.FieldProgress{Done: 40, Total: 100}) {
 		t.Errorf("weekly window progress = %+v", weekly.Progress)
 	}
 	prompt, ok := m.planResetPrompt()
@@ -130,6 +130,15 @@ func TestPlanUsageRowsAndResetChoice(t *testing.T) {
 	stale.OfferID = "later"
 	if m.redeemPlanReset(stale) != nil {
 		t.Fatal("a stale confirmation spent a reset")
+	}
+	m.SetValueForTest(catAccounts, fieldPlanOffer, "later")
+	chosen, ok := m.planResetPrompt()
+	if !ok || chosen.OfferID != "later" || chosen.First || m.redeemPlanReset(prompt) != nil {
+		t.Fatalf("changed reset did not invalidate the old confirmation: %+v", chosen)
+	}
+	cmd := m.redeemPlanReset(chosen)
+	if cmd == nil || cmd().(PlanResetRequestMsg).OfferID != "later" || m.redeemPlanReset(chosen) != nil {
+		t.Fatal("selected reset was not dispatched exactly once")
 	}
 }
 
@@ -150,10 +159,47 @@ func TestPlanUsageFailedRefreshKeepsLastUsage(t *testing.T) {
 	}
 	const problem = "Could not reach the account. Check the network and try again."
 	m.Update(PlanUsageResultMsg{Target: m, AccountID: "cg", Generation: again.Generation, Problem: problem})
-	if got := m.value(catAccounts, "plan-window-0"); got != "42% used" {
+	if got := m.value(catAccounts, "plan-window-0"); got != "58% left" {
 		t.Fatalf("the last usage was dropped: %q", got)
 	}
 	if errs := m.categories[catAccounts].Form.Field(fieldPlanSummary).Errors; len(errs) != 1 || errs[0] != problem {
 		t.Fatalf("the problem is not stated: %v", errs)
+	}
+}
+
+func TestPlanLimitsKeepResetTimesOnPhones(t *testing.T) {
+	m := planAccountModel(t, map[string]provider.Account{"cg": signedInChatGPT("cg")})
+	th := theme.DefaultDark()
+	s := NewSurface(th, m)
+	host := ui.NewHost(th, s)
+	s.SetFocusHandler(func(id ui.ComponentID) { host.Focus(id) })
+	host.Resize(38, 17)
+	host.Layout()
+	open := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+	request := open.Cmd().(PlanUsageRequestMsg)
+	now := time.Now()
+	reset := now.Add(72 * time.Hour)
+	m.Update(PlanUsageResultMsg{Target: m, AccountID: request.AccountID, Generation: request.Generation, Usage: accounting.PlanUsage{
+		Plan: "self_serve_business_prolite", Windows: []accounting.PlanWindow{{Minutes: 10080, UsedPercent: 23, ResetsAt: reset}},
+		Monthly: &accounting.PlanSpend{Unit: "credits", Used: "25", Limit: "100", Remaining: "75", RemainingPercent: 75, ResetsAt: reset}}})
+	s.SetModel(m)
+	host.MarkLayout()
+	for _, width := range []int{38, 30, 90, 36} {
+		host.Resize(width, 17)
+		host.Layout()
+		for id, want := range map[string]string{"plan-window-0": "77% left", "plan-monthly": "75 credits left."} {
+			if !s.form.FocusField(id) {
+				t.Fatal(id)
+			}
+			host.MarkLayout()
+			host.Layout()
+			buf := newTestBuffer(width, 17)
+			host.Paint(buf)
+			text := bufferPlain(buf)
+			flat := strings.Join(strings.Fields(text), "")
+			if !strings.Contains(flat, strings.ReplaceAll(want, " ", "")) || !strings.Contains(flat, reset.Format("15:04")) {
+				t.Fatalf("%d: incomplete %s:\n%s", width, id, text)
+			}
+		}
 	}
 }

@@ -221,7 +221,7 @@ func draft(after provider.Account, before coreprotocol.AccountView, exists bool)
 func (w *Workspace) SaveAccountChange(change setting.AccountChange) error {
 	before, exists := w.settingsBase().Accounts[change.ID]
 	request := coreprotocol.AccountChangeRequest{ID: change.ID, RemovalPreview: change.RemovalPreview, ForgetCompaction: change.ForgetCompaction}
-	if (change.After == nil || change.ForgetCompaction) && exists {
+	if (change.After == nil || change.ForgetCompaction || change.DisconnectsChatGPT()) && exists {
 		request.BeforeRevision = before.Revision
 	}
 	if change.After != nil {

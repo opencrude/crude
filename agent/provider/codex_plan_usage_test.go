@@ -16,6 +16,33 @@ import (
 	"crude/types/accounting"
 )
 
+func TestCodexMonthlySpendingLimit(t *testing.T) {
+	now := time.Unix(1796500000, 0)
+	raw := []byte(`{
+		"plan_type":"team",
+		"spend_control":{"reached":true,"individual_limit":{
+			"limit":"150.50","used":"90.30","remaining":"60.20",
+			"unit":"credits","remaining_percent":40,"reset_after_seconds":3600}},
+		"rate_limit_reached_type":{"kind":"workspace_member_usage_limit_reached"}
+	}`)
+	usage, err := (&CodexStandard{}).DecodePlanUsage(raw, now)
+	if err != nil || !usage.SpendReached || usage.LimitReason != "workspace_member_usage_limit_reached" || usage.Monthly == nil {
+		t.Fatalf("workspace billing: %+v, %v", usage, err)
+	}
+	want := accounting.PlanSpend{Limit: "150.50", Used: "90.30", Remaining: "60.20", Unit: "credits", RemainingPercent: 40, ResetsAt: now.Add(time.Hour)}
+	if *usage.Monthly != want {
+		t.Fatalf("monthly limit: %+v", usage.Monthly)
+	}
+	encoded, err := usage.MarshalMsg(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored accounting.PlanUsage
+	if _, err := restored.UnmarshalMsg(encoded); err != nil || restored.Monthly == nil || restored.Monthly.Remaining != "60.20" || !restored.SpendReached || restored.LimitReason != usage.LimitReason {
+		t.Fatalf("billing data lost in the shell response: %+v, %v", restored, err)
+	}
+}
+
 // A ChatGPT plan limit is not a short rate limit: the backend names its end.
 // Retrying until then only burns attempts, so it stops the run with the reset
 // time and the next step, including a usage reset.

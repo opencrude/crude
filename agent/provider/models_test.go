@@ -96,7 +96,7 @@ func TestListModelsMapsUnsupportedAndUnauthorized(t *testing.T) {
 }
 
 // TestOpenAIStandardDecodesGatewayContextLength pins the gateway contract:
-// Command Code and OpenRouter annotate their {"data":[...]} listings with a
+// OpenRouter and other gateways annotate their {"data":[...]} listings with a
 // non-standard context_length (the enforced context window). The decoder must
 // surface it so wire data beats the models.dev fallback, and leave the field
 // zero when a plain OpenAI listing omits it.

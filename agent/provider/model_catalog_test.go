@@ -139,7 +139,7 @@ func TestLearnedRequestLimitsPersistIsolateExpireAndForget(t *testing.T) {
 	}
 	UseModelCatalog(catalog)
 	t.Cleanup(func() { _ = catalog.Close() })
-	connection := FromPreset("commandcode", "key", "https://provider.example/v1")
+	connection := FromPreset("custom", "key", "https://provider.example/v1")
 	connection.AccountID = "account-1"
 	const profile, model = "default/errand", "cmd/deepseek/deepseek-v4-flash"
 	for _, record := range []struct {
@@ -164,7 +164,7 @@ func TestLearnedRequestLimitsPersistIsolateExpireAndForget(t *testing.T) {
 		{"other protocol", profile, model, func(p *Provider) { _ = p.SetProtocolID("anthropic") }, LearnedLimits{}},
 	} {
 		t.Run(changed.name, func(t *testing.T) {
-			variant := FromPreset("commandcode", "key", connection.BaseURL)
+			variant := FromPreset("custom", "key", connection.BaseURL)
 			variant.AccountID = connection.AccountID
 			if changed.mutate != nil {
 				changed.mutate(variant)

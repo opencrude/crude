@@ -141,6 +141,7 @@ func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
 	catalog.choiceScroll.SetPointerTargetSize(1)
 	catalog.browse = ui.NewTable(owner.controlID("settings/capabilities/browse"), owner.tokens)
 	catalog.browse.SetShowHeader(true)
+	catalog.browse.SetRowActions(rowMenuAction)
 	catalog.browse.SetColumnGap(2)
 	catalog.browse.SetActivateAction("settings.capability.inspect-item")
 	catalog.tree = ui.NewTree(owner.controlID("settings/capabilities/files"), owner.tokens)
@@ -264,6 +265,7 @@ func (catalog *capabilityCatalog) syncRows() {
 	}
 	oldOffset := catalog.store.Scroll().Offset()
 	catalog.store.SetItems(items)
+	catalog.store.marks.Retain(len(items), catalog.store.rowID)
 	for index, item := range items {
 		if item.ID == state.selected {
 			catalog.store.SelectIndex(index)
@@ -286,6 +288,34 @@ func mapState(condition bool, first, second string) string {
 	return second
 }
 
+func (catalog *capabilityCatalog) editLabel() string {
+	switch catalog.edit {
+	case "grant":
+		return "Update access"
+	case "make-local-copy":
+		return "Create copy"
+	case "add-local":
+		return "Add local skill"
+	case "create-skill":
+		return "Create skill"
+	case "import":
+		return "Import servers"
+	case "add":
+		if catalog.kind == "source" {
+			return "Add source"
+		}
+		return "Add connection"
+	}
+	switch catalog.kind {
+	case captypes.KindMCP:
+		return "Update connection"
+	case "source":
+		return "Update source"
+	default:
+		return "Update skill"
+	}
+}
+
 func (catalog *capabilityCatalog) actions() {
 	button := func(label, action string) ui.ActionBarButton {
 		return ui.ActionBarButton{ID: ui.NewID(catalog.ID(), action), Label: label, Action: "settings.capability." + action, Enabled: true}
@@ -294,17 +324,7 @@ func (catalog *capabilityCatalog) actions() {
 	// decision holds an editor's or detail page's footer buttons.
 	var primary, secondary, decision []ui.ActionBarButton
 	if catalog.edit != "" {
-		label := "Update skill"
-		switch {
-		case catalog.edit == "grant":
-			label = "Update access"
-		case catalog.edit == "make-local-copy":
-			label = "Create copy"
-		case catalog.kind == captypes.KindMCP:
-			label = "Update connection"
-		case catalog.kind == "source":
-			label = "Update source"
-		}
+		label := catalog.editLabel()
 		decision = []ui.ActionBarButton{button(label, "save"), button("Back", "back")}
 		decision[0].Variant = ui.VariantPrimary
 		builtin := catalog.owner.model.capabilities.Connections[catalog.id].IsBuiltin()
@@ -598,6 +618,11 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 		return catalog.back()
 	case "form.changed":
 		result := catalog.changed()
+		if (action.Payload == "transport" || action.Payload == "auth") && catalog.edit != "" {
+			if draft := catalog.owner.model.capabilityDraft; draft != nil && draft.Field("transport") != nil {
+				catalog.form.SetForm(connectionView(draft), "", "")
+			}
+		}
 		if catalog.edit == webRouteEditor && action.Payload == webRouteAccount {
 			catalog.syncWebRouteModel(true)
 			result.Cmd = catalog.prefetchWebRouteModels()
@@ -610,6 +635,11 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 			result.Cmd = catalog.prefetchWebRouteModels()
 		}
 		return result
+	case rowMenuAction:
+		if row, ok := action.Payload.(ui.TableRow); ok {
+			return catalog.owner.requestRowMenu(row.ID)
+		}
+		return ui.EventResult{Handled: true}
 	case "form.exit.forward":
 		if catalog.detail && catalog.edit == "" {
 			catalog.owner.focusID(catalog.reader.ID())
@@ -930,9 +960,39 @@ func (catalog *capabilityCatalog) editForm() {
 		}
 	}
 	model.capabilityDraft = formModel(fields...)
-	catalog.form.SetForm(model.capabilityDraft, "", "")
+	catalog.form.SetForm(connectionView(model.capabilityDraft), "", "")
 	catalog.baseline = formDraftBytes(model.capabilityDraft)
 	catalog.actions()
+}
+
+// connectionView keeps both sets of inputs in one draft. Only fields for the
+// chosen transport participate in navigation, validation and submission.
+func connectionView(draft *ui.FormModel) *ui.FormModel {
+	transport := draft.Field("transport")
+	if transport == nil || draft.Field("auth") == nil {
+		return draft
+	}
+	local := transport.Value.String() == "stdio"
+	oauth := draft.Field("auth").Value.String() == "oauth"
+	var fields []*ui.FieldState
+	for _, field := range draft.Fields() {
+		switch field.ID {
+		case "mcp-remote", "url", "headers", "auth":
+			if local {
+				continue
+			}
+		case "mcp-local", "command", "directory", "args", "environment", "launch":
+			if !local {
+				continue
+			}
+		case "oauth-client", "oauth-metadata", "oauth-issuer", "oauth-secret-ref", "oauth-scopes":
+			if local || !oauth {
+				continue
+			}
+		}
+		fields = append(fields, field)
+	}
+	return draft.View(fields...)
 }
 
 // mcpConnectionFields lays a connection out the way people think about it:
@@ -958,7 +1018,7 @@ func mcpConnectionFields(value captypes.ConnectionConfig) []*ui.FieldState {
 		return nil
 	}
 	transport := ui.SegmentedFieldState("transport", "Runs as", []ui.FormOption{{ID: "http", Label: "Remote server"}, {ID: "stdio", Label: "Local process"}}, mapDefault(value.Transport, "http"),
-		"Remote uses streamable HTTP; Local launches an executable on the core host.")
+		"Choose Remote server for a URL or Local process for a command.")
 	auth := ui.SegmentedFieldState("auth", "Sign in", []ui.FormOption{{ID: "none", Label: "None"}, {ID: "oauth", Label: "OAuth"}}, mapDefault(value.Auth, "none"), "OAuth sign-in is always an explicit step you start.")
 	clientSecret := ui.PasswordFieldState("oauth-secret-ref", "Secret reference", "", "secret:NAME. Blank keeps. - clears.")
 	if value.CredentialRef != "" {
@@ -967,23 +1027,23 @@ func mcpConnectionFields(value captypes.ConnectionConfig) []*ui.FieldState {
 	return []*ui.FieldState{
 		ui.SeparatorFieldState("mcp-identity", "Connection"),
 		ui.TextFieldState("name", "Name", value.Name, "How this connection appears to you and your agents."),
-		ui.TextFieldState("id", "Identity", value.ID, "Stable identifier used by tool grants and history."),
+		ui.TextFieldState("id", "Server ID", value.ID, "Give the server a unique ID, for example docs. You cannot change it later."),
 		transport,
 		ui.SeparatorFieldState("mcp-remote", "Remote server"),
 		ui.TextFieldState("url", "Endpoint", value.URL, "The server's HTTPS URL. Credentials are bound to this exact endpoint."),
-		table("headers", "Headers", "Add header", value.Headers, "Non-secret headers; put tokens in Secret references.", "Header", "Value"),
 		auth,
 		ui.TextFieldState("oauth-client", "OAuth client ID", value.OAuthClientID, "Leave ID and URL blank to register."),
 		ui.TextFieldState("oauth-metadata", "Metadata URL", value.OAuthMetadataURL, "Use a public HTTPS metadata document."),
 		ui.TextFieldState("oauth-issuer", "OAuth issuer URL", value.OAuthIssuer, "Enter the issuer for this client ID."),
 		clientSecret,
 		ui.TextFieldState("oauth-scopes", "OAuth scopes", strings.Join(value.OAuthScopes, " "), "Space- or comma-separated scopes to request at sign-in."),
+		table("headers", "Headers", "Add header", value.Headers, "Put tokens in Secret references, not in headers.", "Header", "Value"),
 		ui.SeparatorFieldState("mcp-local", "Local process"),
 		ui.TextFieldState("command", "Executable", value.Command, "Executable on PATH or an absolute path; launched without a shell."),
 		args,
 		ui.TextFieldState("directory", "Working directory", value.Directory, "Where the process starts. Leave blank for the workspace."),
 		table("environment", "Environment", "Add variable", value.Environment, environmentDescription, "Variable", "Value"),
-		ui.BoolFieldState("launch", "Approve local launch", value.LaunchApproved, "Runs unsandboxed as you. Installation alone never approves launch."),
+		ui.BoolFieldState("launch", "Approve local launch", value.LaunchApproved, "The program runs with your permissions. Approve only a program you trust."),
 		ui.SeparatorFieldState("mcp-secrets", "Secrets and limits"),
 		table("secrets", "Secret references", "Add reference", value.SecretRefs, "Map header or variable names to env:VARIABLE; no credential bytes stored here.", "Name", "Reference"),
 		capabilityIntField("timeout", "Timeout", "seconds", int64(value.TimeoutSeconds), 0, 3600, "Use 0 for the default. Local startup then has no time limit."),
@@ -1049,6 +1109,7 @@ func (catalog *capabilityCatalog) draftAction() (captypes.Action, error) {
 	if form == nil {
 		return captypes.Action{}, fmt.Errorf("open an editor before saving")
 	}
+	form = connectionView(form)
 	form.ValidateAll()
 	if form.AnyErrors() {
 		return captypes.Action{}, fmt.Errorf("correct the marked fields before saving")
@@ -1131,6 +1192,9 @@ func (catalog *capabilityCatalog) draftAction() (captypes.Action, error) {
 		connection.LaunchApproved = ui.BoolFieldValue(form.Field("launch"))
 		connection.TimeoutSeconds, _ = strconv.Atoi(value("timeout"))
 		connection.OAuthScopes = splitList(value("oauth-scopes"))
+		if connection.Transport == "stdio" {
+			connection.Auth = "none"
+		}
 		if connection.Auth == "none" {
 			connection.OAuthClientID, connection.OAuthIssuer, connection.OAuthMetadataURL, connection.CredentialRef = "", "", "", ""
 			connection.OAuthScopes = nil
@@ -1140,9 +1204,9 @@ func (catalog *capabilityCatalog) draftAction() (captypes.Action, error) {
 			return request, fmt.Errorf("arguments: %w", err)
 		}
 		connection.Args = args
-		connection.Environment = parseEnvironment(form.Field("environment").Value.String())
-		connection.Headers = parseEnvironment(form.Field("headers").Value.String())
-		connection.SecretRefs = parseEnvironment(form.Field("secrets").Value.String())
+		connection.Environment = parseEnvironment(value("environment"))
+		connection.Headers = parseEnvironment(value("headers"))
+		connection.SecretRefs = parseEnvironment(value("secrets"))
 		request.Operation, request.Connection = "save-connection", &connection
 	}
 	return request, nil

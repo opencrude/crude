@@ -89,14 +89,14 @@ func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
 			if err := checkLanguageToolWorkspaceControls(ansi.Strip(app.View().RenderContent())); err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("second tool cell: %d,%d", r.X+1, r.Y+2)
+			t.Logf("second tool cell: %d,%d", r.X+5, r.Y+2)
 			first, _ := j.table.ItemAtRow(1)
 			second, _ := j.table.ItemAtRow(2)
-			rowJourneyClick(t, app, r.X+1, r.Y, tea.MouseLeft) // header
+			rowJourneyClick(t, app, r.X+5, r.Y, tea.MouseLeft) // header
 			if err := j.selected(first.ID); err != nil {
 				t.Fatal(err)
 			}
-			rowJourneyClick(t, app, r.X+1, r.Y+2, tea.MouseRight)
+			rowJourneyClick(t, app, r.X+5, r.Y+2, tea.MouseRight)
 			if menu := app.LastContextMenu; menu == nil || menu.Title != second.Cells[0].Text ||
 				!strings.Contains(ansi.Strip(app.View().RenderContent()), "Set start priority") {
 				t.Fatal("right-click on a nonselected tool did not open its actions")
@@ -105,7 +105,7 @@ func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
 				t.Fatal("right-click changed the table selection")
 			}
 			rowJourneyKey(t, app, tea.KeyEsc)
-			rowJourneyClick(t, app, r.X+1, r.Y+2, tea.MouseLeft)
+			rowJourneyClick(t, app, r.X+5, r.Y+2, tea.MouseLeft)
 			if err := j.selected(second.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -117,11 +117,11 @@ func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
 			if j.host.Focused() == languageToolRowsID {
 				t.Fatal("the filter did not take focus from the table")
 			}
-			rowJourneyClick(t, app, r.X+1, r.Y+2, tea.MouseLeft)
+			rowJourneyClick(t, app, r.X+5, r.Y+2, tea.MouseLeft)
 			if err := j.selected(second.ID); err != nil {
 				t.Fatal(err)
 			}
-			rowJourneyClick(t, app, r.X+1, r.Y+2, tea.MouseLeft)
+			rowJourneyClick(t, app, r.X+5, r.Y+2, tea.MouseLeft)
 			if _, ok := j.body.LanguageToolsTableBounds(j.host); ok || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Overview") {
 				t.Fatal("the focused selected row did not open its overview")
 			}

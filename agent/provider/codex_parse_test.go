@@ -11,7 +11,8 @@ func TestCodexDecodeModelsContextWindows(t *testing.T) {
 		"models": []map[string]any{
 			{"slug": "gpt-5.6-codex", "display_name": "GPT-5.6 Codex", "context_window": 1000000},
 			{"slug": "gpt-5-codex", "display_name": "GPT-5 Codex", "context_window": 400000},
-			{"slug": "gpt-5.4-codex", "display_name": "GPT-5.4 Codex", "context_window": 272000},
+			{"slug": "gpt-5.4-codex", "display_name": "GPT-5.4 Codex", "context_window": 272000, "max_context_window": 872000},
+			{"slug": "maximum-only", "max_context_window": 128000},
 		},
 	})
 	std := &CodexStandard{}
@@ -23,6 +24,12 @@ func TestCodexDecodeModelsContextWindows(t *testing.T) {
 	got := map[string]int{}
 	for _, m := range models {
 		got[m.ID] = m.ContextWindow
+		if m.ID == "gpt-5.4-codex" && m.MaxContextWindow != 872000 {
+			t.Errorf("missing maximum: %+v", m)
+		}
+	}
+	if got["maximum-only"] != 128000 {
+		t.Fatal("lost the only published window")
 	}
 	if got["gpt-5.6-codex"] != 1000000 {
 		t.Errorf("gpt-5.6-codex ctx = %d, want 1000000", got["gpt-5.6-codex"])

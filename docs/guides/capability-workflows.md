@@ -157,8 +157,11 @@ window. The Installed chip is an explicit local-only filter. The official Regist
 includes remote HTTP and exact-version npm/PyPI packages; required setup is shown,
 and unsupported variants remain inspectable with reasons. Search is bounded to 100
 results and eight Registry cursor pages, not a claim of exhaustive marketplace
-coverage. Add/Edit exposes the HTTP endpoint or stdio executable/arguments,
-directory, environment, headers/secret references, authentication and timeout.
+coverage. In **Add connection** or **Update connection**, choose **Remote
+server** for a URL, headers and authentication. Choose OAuth to see its fields.
+Choose **Local process** for a command, arguments, directory and environment.
+Switching keeps the other values in the draft. Test and save use only the
+selected transport, its applicable secret references and the timeout.
 Import accepts supported `servers`/`mcpServers` JSON and rejects unknown fields
 instead of silently executing unrelated extensions.
 

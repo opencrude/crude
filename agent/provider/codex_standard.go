@@ -12,10 +12,10 @@ import (
 // The backend shows a model only to a client new enough for it: /models filters
 // the roster by the client_version query parameter, and inference rejects a
 // model the client is too old for. It must therefore track a current release
-// (@openai/codex 0.177.1), not a fixed value from an older build: an older one
+// (@openai/codex 0.177.3), not a fixed value from an older build: an older one
 // hides whole model families from the picker. TestCodexClientReleaseIsCurrent
 // compares it with the npm registry. A var so tests can pin a value.
-var codexClientVersion = "0.177.1"
+var codexClientVersion = "0.177.3"
 
 // The Codex client uses these models for its own background work on a
 // ChatGPT account: CodexAutoReviewModel reviews actions before they run, and
@@ -246,11 +246,12 @@ func (s *CodexStandard) ModelsURL(base *url.URL, cursor string) *url.URL {
 func (s *CodexStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 	var result struct {
 		Models []struct {
-			Slug          string `json:"slug"`
-			DisplayName   string `json:"display_name"`
-			ContextWindow int    `json:"context_window"`
-			ID            string `json:"id"`
-			Name          string `json:"name"`
+			Slug             string `json:"slug"`
+			DisplayName      string `json:"display_name"`
+			ContextWindow    int    `json:"context_window"`
+			MaxContextWindow int    `json:"max_context_window"`
+			ID               string `json:"id"`
+			Name             string `json:"name"`
 			// ServiceTiers are the tiers this model offers the signed-in
 			// plan (openai/codex ModelInfo.service_tiers); absent means the
 			// listing does not say.
@@ -280,7 +281,10 @@ func (s *CodexStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 		if name == "" {
 			name = id
 		}
-		info := ModelInfo{ID: id, Name: name, ContextWindow: m.ContextWindow}
+		info := ModelInfo{ID: id, Name: name, ContextWindow: m.ContextWindow, MaxContextWindow: m.MaxContextWindow}
+		if info.ContextWindow <= 0 {
+			info.ContextWindow = max(0, info.MaxContextWindow)
+		}
 		if m.ServiceTiers != nil {
 			info.TiersListed, info.ServiceTiers = true, []string{}
 			for _, tier := range *m.ServiceTiers {

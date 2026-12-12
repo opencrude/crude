@@ -514,13 +514,13 @@ func TestNavRowsPaintChevronNotPrompt(t *testing.T) {
 
 func TestRootPaintsAlignedModelThenProvider(t *testing.T) {
 	settings := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
-		"default":    {Provider: "opencode-go", AccountID: "work", Model: "deepseek-v4-flash"},
-		"researcher": {Provider: "opencode-go", AccountID: "work", Model: "deepseek-v4-flash"},
-		"crafter":    {Provider: "crof", AccountID: "craft", Model: "glm-5.1-precision"},
-		"errand":     {Provider: "opencode-go", AccountID: "work", Model: "deepseek-v4-flash"},
+		"default":    {Provider: "deepseek", AccountID: "work", Model: "deepseek-v4-flash"},
+		"researcher": {Provider: "deepseek", AccountID: "work", Model: "deepseek-v4-flash"},
+		"crafter":    {Provider: "mistral", AccountID: "craft", Model: "glm-5.1-precision"},
+		"errand":     {Provider: "deepseek", AccountID: "work", Model: "deepseek-v4-flash"},
 	}}}
 	screen := New(theme.DefaultDark(), settings, settings, nil)
-	screen.ConfigureAccounts(map[string]provider.Account{"work": {ID: "work", ProviderID: "opencode-go", Label: "Work", Connection: provider.DefaultTemplates()["opencode-go"]}, "craft": {ID: "craft", ProviderID: "crof", Label: "Craft"}})
+	screen.ConfigureAccounts(map[string]provider.Account{"work": {ID: "work", ProviderID: "deepseek", Label: "Work", Connection: provider.DefaultTemplates()["deepseek"]}, "craft": {ID: "craft", ProviderID: "mistral", Label: "Craft"}})
 	screen.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 14})
 	buf := surface.NewCellBuffer(80, 14)
 	screen.form.Paint(buf, 0, 0, ui.PaintContext{})
@@ -562,11 +562,11 @@ func TestRootPaintsAlignedModelThenProvider(t *testing.T) {
 
 func TestRolePageUsesBreadcrumbAndAlignedValues(t *testing.T) {
 	settings := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
-		"default": {Provider: "opencode-go", AccountID: "work", Model: "deepseek-v4-flash"},
+		"default": {Provider: "deepseek", AccountID: "work", Model: "deepseek-v4-flash"},
 	}}}
 	screen := New(theme.DefaultDark(), settings, settings, nil)
 
-	screen.ConfigureAccounts(map[string]provider.Account{"work": {ID: "work", ProviderID: "opencode-go", Label: "Work", Connection: provider.DefaultTemplates()["opencode-go"]}})
+	screen.ConfigureAccounts(map[string]provider.Account{"work": {ID: "work", ProviderID: "deepseek", Label: "Work", Connection: provider.DefaultTemplates()["deepseek"]}})
 	screen.openRole("default")
 	host := ui.NewHost(theme.DefaultDark(), screen)
 	host.Resize(72, 12)
@@ -625,11 +625,11 @@ func TestSessionBreadcrumbSegmentsNavigateThroughHost(t *testing.T) {
 
 func TestRolePageTextEditorJoinsValueColumn(t *testing.T) {
 	settings := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
-		"default": {Provider: "opencode-go", AccountID: "work", Model: "deepseek-v4-flash"},
+		"default": {Provider: "deepseek", AccountID: "work", Model: "deepseek-v4-flash"},
 	}}}
 	screen := New(theme.DefaultDark(), settings, settings, nil)
 
-	screen.ConfigureAccounts(map[string]provider.Account{"work": {ID: "work", ProviderID: "opencode-go", Label: "Work", Connection: provider.DefaultTemplates()["opencode-go"]}})
+	screen.ConfigureAccounts(map[string]provider.Account{"work": {ID: "work", ProviderID: "deepseek", Label: "Work", Connection: provider.DefaultTemplates()["deepseek"]}})
 	screen.openRole("default")
 	screen.Layout(ui.LayoutContext{}, ui.Rect{W: 72, H: 12})
 	buf := surface.NewCellBuffer(72, 12)

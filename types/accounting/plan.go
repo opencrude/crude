@@ -14,6 +14,10 @@ type PlanUsage struct {
 	Allowed      bool `json:"allowed,omitempty"`
 	AllowedKnown bool `json:"allowed_known,omitempty"`
 	LimitReached bool `json:"limit_reached,omitempty"`
+	// LimitReason distinguishes a plan limit from a workspace spending restriction.
+	LimitReason  string     `json:"limit_reason,omitempty"`
+	SpendReached bool       `json:"spend_reached,omitempty"`
+	Monthly      *PlanSpend `json:"monthly,omitempty"`
 	// Windows are the main limit's windows, shortest first.
 	Windows []PlanWindow `json:"windows,omitempty"`
 	// Limits are further named limits, for example for one model family.
@@ -21,6 +25,17 @@ type PlanUsage struct {
 	Credits *PlanCredits `json:"credits,omitempty"`
 	Resets  PlanResets   `json:"resets"`
 	ReadAt  time.Time    `json:"read_at"`
+}
+
+// PlanSpend is the individual spending limit reported by a workspace.
+// Amounts are decimal strings, not floating point currency estimates.
+type PlanSpend struct {
+	Unit             string    `json:"unit,omitempty"`
+	Used             string    `json:"used"`
+	Limit            string    `json:"limit"`
+	Remaining        string    `json:"remaining,omitempty"`
+	RemainingPercent int       `json:"remaining_percent"`
+	ResetsAt         time.Time `json:"resets_at"`
 }
 
 // PlanWindow is one rolling usage window of a limit.

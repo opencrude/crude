@@ -232,6 +232,29 @@ func (f *Form) SetTokens(tokens *TokenSet) {
 	}
 }
 
+// FieldStates returns the mounted page's fields in display order.
+func (f *Form) FieldStates() []*FieldState {
+	if f.model == nil {
+		return nil
+	}
+	return f.model.Fields()
+}
+
+// FieldAt returns the field painted at the local point, excluding open pickers.
+func (f *Form) FieldAt(x, y int) *FieldState {
+	for _, field := range f.fields {
+		if field.SelectOpen() {
+			return nil
+		}
+	}
+	for _, field := range f.fields {
+		if field.Bounds().Contains(x, y) {
+			return field.FieldState()
+		}
+	}
+	return nil
+}
+
 // HelpField is the field whose explanation a help strip should show: the
 // hovered field while the pointer rests on one, otherwise the focused field.
 func (f *Form) HelpField() *FieldState {
@@ -395,16 +418,35 @@ func (f *Form) stackFields(width int) bool {
 	return !f.compact && width > 0 && width < f.stackBelow
 }
 
+func (f *Form) labelWidthAt(width int) int {
+	labelW := 0
+	for _, field := range f.fields {
+		st := field.FieldState()
+		if st.Type == FieldSeparator || st.Type == FieldSpacer {
+			continue
+		}
+		labelW = max(labelW, rendering.VisibleWidth(st.Label))
+	}
+	if !f.compact {
+		// Spacious forms append dirty/required markers after the label; they
+		// borrow this extra column from the label→control gap.
+		labelW++
+	}
+	return min(labelW, max(8, width/2))
+}
+
 func (f *Form) contentHeightAtWidth(width int) int {
+	labelW := f.labelWidthAt(width)
 	height := f.headerHeight()
 	for i, field := range f.fields {
 		if i > 0 && field.FieldState().Type == FieldSeparator {
 			height++
 		}
-		height += field.height()
-		if f.stackFields(width) && field.canStack() {
-			height++
-		}
+		// A preferred-size query must not change the mounted layout.
+		measure := *field
+		measure.labelW = labelW
+		measure.stacked = f.stackFields(width) && field.canStack()
+		height += measure.heightAt(width) + measure.valueRow()
 		if i < len(f.fields)-1 && f.fieldGap > 0 {
 			height += f.fieldGap
 		}
@@ -438,20 +480,7 @@ func (f *Form) Layout(ctx LayoutContext, r Rect) {
 	f.scroll.SetContent(f.contentHeight())
 	f.scroll.SetViewport(r.H)
 	y := f.headerHeight()
-	labelW := 0
-	for _, field := range f.fields {
-		st := field.FieldState()
-		if st.Type == FieldSeparator || st.Type == FieldSpacer {
-			continue
-		}
-		labelW = max(labelW, rendering.VisibleWidth(st.Label))
-	}
-	if !f.compact {
-		// Spacious forms append dirty/required markers after the label; they
-		// borrow this extra column from the label→control gap.
-		labelW++
-	}
-	labelW = min(labelW, max(8, r.W/2))
+	labelW := f.labelWidthAt(r.W)
 	colW := f.tableColumnWidths()
 	contentY := y
 	for i, field := range f.fields {
@@ -461,7 +490,7 @@ func (f *Form) Layout(ctx LayoutContext, r Rect) {
 		field.SetLabelWidth(labelW)
 		field.SetColumnWidths(colW)
 		field.stacked = f.stackFields(r.W) && field.canStack()
-		h := field.height() + field.valueRow()
+		h := field.heightAt(r.W) + field.valueRow()
 		fieldX, fieldW := 0, r.W
 		if field.FieldState().Type == FieldSeparator {
 			fieldX, fieldW = f.ruleSpan(r.W)
@@ -864,6 +893,7 @@ func (f *Form) FocusFirst() {
 	for index, field := range f.fields {
 		if !field.FieldState().skipFocus() {
 			f.focusIndex(index)
+			f.ensureFocusedVisible()
 			return
 		}
 	}

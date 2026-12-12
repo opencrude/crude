@@ -236,7 +236,19 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 	muted := tokens.Color(ui.ColorMuted)
 	left := x + 2
 	available := max(0, width-3)
+	if width >= 18 {
+		left += 4
+		available -= 4
+	}
 	if localRow == 0 {
+		if width >= 18 {
+			box := ui.RowCheckbox{Rect: ui.Rect{X: 2, W: ui.CheckboxWidth, H: 1}, Checked: catalog.store.marks.Has(entry.ID)}
+			role := ui.ColorMuted
+			if box.Checked {
+				role = ui.ColorAccent
+			}
+			box.Paint(buffer, x, y, tokens, bg, role, ui.StateDefault)
+		}
 		button := catalog.storeButton(entry, width)
 		view := catalog.store
 		hovered := false
@@ -248,6 +260,10 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 		nameWidth := max(0, available-button.W-2)
 		buffer.WriteString(left, y, rendering.TruncateVisual(entry.Name, nameWidth, "…"), fg, bg, cell.AttrBold)
 		return
+	}
+	if localRow == 1 && width >= 18 {
+		available -= 3
+		buffer.WriteString(x+width-3, y, "…", tokens.Color(ui.ColorAccent), bg, cell.AttrBold)
 	}
 	text := catalog.storeEntryMeta(entry)
 	if catalog.kind == "source" && localRow == 1 {
@@ -285,6 +301,7 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 // capabilityStoreView retains VirtualList's selection/scroll authority while
 // composing native row actions. Only the owning card can install its identity.
 type capabilityStoreView struct {
+	marks ui.RowMarks
 	*ui.VirtualList
 	owner              *capabilityCatalog
 	actionFocus        bool
@@ -374,6 +391,21 @@ func (filter *capabilityInstalledFilter) Handle(ctx ui.EventContext, event ui.Ev
 
 func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	if event.IsKey() {
+		if item, ok := view.Selected(); ok {
+			switch {
+			case event.Key.Code == tea.KeyF10 && event.Key.Mod == tea.ModShift || event.Key.Code == tea.KeyEnter && view.marks.Has(item.ID):
+				return view.owner.owner.requestRowMenu(item.ID)
+			case event.Key.Code == tea.KeyEsc && view.marks.Count() > 0:
+				view.marks.Clear()
+				return view.owner.changed()
+			case event.Key.Code == tea.KeySpace:
+				view.marks.Toggle(item.ID)
+				return view.owner.changed()
+			case event.Key.Code == 'a' && event.Key.Mod == tea.ModCtrl:
+				view.marks.SelectAll(len(view.Items()), view.rowID)
+				return view.owner.changed()
+			}
+		}
 		switch event.Key.Code {
 		case tea.KeyRight:
 			view.actionFocus = true
@@ -408,7 +440,24 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 		if localRow == item.Height-1 {
 			return ui.EventResult{Handled: true}
 		}
+		hit := localRow == 0 && view.Bounds().W >= 18 && ctx.LocalX >= 2 && ctx.LocalX < 2+ui.CheckboxWidth
+		if localRow == 1 && view.Bounds().W >= 18 && ctx.LocalX >= view.Bounds().W-4 {
+			return view.owner.owner.requestRowMenu(item.ID)
+		}
+		if event.MouseClick.Mod.Contains(tea.ModShift) {
+			view.marks.Extend(len(view.Items()), view.SelectedIndex(), index, view.rowID)
+			view.SelectIndex(index)
+			return view.owner.changed()
+		}
 		view.SelectIndex(index)
+		if hit || event.MouseClick.Mod.Contains(tea.ModCtrl) {
+			view.marks.Toggle(item.ID)
+			return view.owner.changed()
+		}
+		if view.marks.Count() > 0 {
+			view.marks.Clear()
+			return view.owner.changed()
+		}
 		entry, ok := item.Payload.(captypes.Entry)
 		if !ok {
 			return ui.EventResult{}
@@ -420,7 +469,11 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 		view.actionFocus = false
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.capability.inspect", Payload: item}, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus}
 	}
+	before := view.SelectedIndex()
 	result := view.VirtualList.Handle(ctx, event)
+	if event.IsKey() && event.Key.Mod.Contains(tea.ModShift) && before != view.SelectedIndex() {
+		view.marks.Extend(len(view.Items()), before, view.SelectedIndex(), view.rowID)
+	}
 	if event.Kind == ui.EventMouseMotion || event.Kind == ui.EventMouseWheel {
 		if !view.pointerKnown || view.pointerX != ctx.LocalX || view.pointerY != ctx.LocalY {
 			view.pointerKnown, view.pointerX, view.pointerY = true, ctx.LocalX, ctx.LocalY

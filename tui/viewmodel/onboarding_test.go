@@ -432,6 +432,7 @@ func TestOnboardingAccountCommitSurvivesFailedFollowUpRead(t *testing.T) {
 	m.activateAISetupReminder(1)
 	body := m.activeSettingsPage()
 	model := body.Model()
+	model.SetValueForTest(model.SelectedCategory(), "account-seed", "openai")
 	model.SetValueForTest(model.SelectedCategory(), "account-label", "Saved account")
 	model.SetValueForTest(model.SelectedCategory(), "api-key", "local-only-fixture")
 	submit := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"})

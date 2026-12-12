@@ -171,7 +171,7 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	c.rule.SetSurfaceBackground(pageSurface)
 	c.table = ui.NewTable(owner.controlID("settings/language-servers/table"), t)
 	c.table.SetActivateAction("lsp.open")
-	c.table.SetContextAction("lsp.actions")
+	c.table.SetRowActions("lsp.actions")
 	c.table.SetShowHeader(true)
 	c.table.SetColumnGap(2)
 	c.listScroll = ui.NewScrollbarControl(owner.controlID("settings/language-servers/scroll"), c.table.Scroll(), t)
@@ -836,8 +836,7 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 		if !ok || c.inDetail() {
 			return c.changed()
 		}
-		msg := LanguageToolActionsMsg{Target: m, ToolID: row.ID}
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
+		return c.owner.requestRowMenu(row.ID)
 	case "lsp.capacity":
 		return c.owner.openServerLimit()
 	case "lsp.reset":

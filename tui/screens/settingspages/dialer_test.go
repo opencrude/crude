@@ -268,6 +268,7 @@ func TestProgressTimeoutControlsPaintAtDesktopAndNarrowSizes(t *testing.T) {
 	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.advanced"})
 	host := ui.NewHost(th, s)
 	for _, size := range []ui.Size{{W: 124, H: 28}, {W: 70, H: 18}} {
 		host.Resize(size.W, size.H)
