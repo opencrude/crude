@@ -221,6 +221,9 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 			p.PaintRow(buf, ox+x+px, oy+y, prow, max(0, w-px), s.native[p], rowBg)
 		}
 	}
+	if editorShown {
+		s.paintEditorNumbers(buf, ox, oy)
+	}
 }
 
 // paintLabel writes a gutter label, right-aligned before the content.

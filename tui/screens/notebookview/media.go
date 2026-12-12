@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"hash/fnv"
-	"html"
-	"regexp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -124,6 +122,9 @@ func hashString(text string) uint64 {
 // bundleRows renders the preferred MIME type of a display_data or
 // execute_result output.
 func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRow, bool) {
+	// wait reports a richer form that a worker still prepares while a
+	// simpler form shows.
+	wait := false
 	types := o.MIMETypes()
 	has := make(map[string]bool, len(types))
 	for _, mime := range types {
@@ -158,7 +159,7 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			if text, ok := o.DataText(mimePlain); ok && strings.TrimSpace(text) != "" {
 				rows = append(rows, s.ansiRows(text, width, false)...)
 			}
-			return rows, false
+			return rows, wait
 		case mimePNG, mimeJPEG, mimeGIF, mimeSVG:
 			data, ok := o.DataText(mime)
 			if !ok || s.pictures == nil {
@@ -181,31 +182,37 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			if !ok {
 				continue
 			}
-			var rows []paintRow
-			for _, pl := range chatprojection.MarkdownRows(s.markdown(width), s.tokens, text, rendering.MarkdownLinks{}, nil, width) {
-				rows = append(rows, paintRow{line: pl})
-			}
-			return rows, false
+			pics := &notebookPictures{s: s}
+			rows := s.markdownRows(text, width, pics)
+			return rows, pics.pending
 		case mimeLaTeX:
 			text, ok := o.DataText(mime)
 			if !ok {
 				continue
 			}
+			if lines, ok := latexOutput(text, width); ok {
+				rows := make([]paintRow, 0, len(lines))
+				for _, line := range lines {
+					rows = append(rows, s.ansiRows(line, width, false)...)
+				}
+				return rows, false
+			}
 			if has[mimePlain] {
 				continue
 			}
-			rows := noteRows("LaTeX output. The terminal shows its source text.", width)
+			rows := noteRows("Crude cannot show this LaTeX output. The terminal shows its source text.", width)
 			return append(rows, s.ansiRows(text, width, false)...), false
 		case mimeHTML:
-			if has[mimePlain] {
-				continue
-			}
 			text, ok := o.DataText(mime)
 			if !ok {
 				continue
 			}
-			rows := noteRows("HTML output. The terminal shows its text only.", width)
-			return append(rows, s.ansiRows(stripTags(text), width, false)...), false
+			rows, pending, use := s.htmlBundleRows(text, width, has[mimePlain])
+			wait = wait || pending
+			if !use {
+				continue
+			}
+			return rows, pending
 		case mimeJSON:
 			raw, ok := o.JSON(mime)
 			if !ok {
@@ -216,10 +223,10 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 				b.Reset()
 				b.Write(raw)
 			}
-			return s.ansiRows(b.String(), width, false), false
+			return s.ansiRows(b.String(), width, false), wait
 		case mimePlain:
 			text, _ := o.DataText(mime)
-			return s.ansiRows(text, width, false), false
+			return s.ansiRows(text, width, false), wait
 		}
 	}
 	if len(types) == 0 {
@@ -228,23 +235,35 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 	return noteRows("Crude cannot show this output ("+strings.Join(types, ", ")+").", width), false
 }
 
-var (
-	scriptTags = regexp.MustCompile(`(?is)<(script|style)\b.*?</(script|style)\s*>`)
-	breakTags  = regexp.MustCompile(`(?i)<(br|/p|/div|/tr|/li|/h[1-6]|/table)\b[^>]*>`)
-	cellTags   = regexp.MustCompile(`(?i)</t[dh]\s*>`)
-	anyTag     = regexp.MustCompile(`(?s)<[^>]*>`)
-	blankRuns  = regexp.MustCompile(`\n[ \t]*(\n[ \t]*)+`)
-)
-
-// stripTags returns the text of an HTML fragment.
-func stripTags(text string) string {
-	text = scriptTags.ReplaceAllString(text, "")
-	text = breakTags.ReplaceAllString(text, "\n")
-	text = cellTags.ReplaceAllString(text, "  ")
-	text = anyTag.ReplaceAllString(text, "")
-	text = html.UnescapeString(text)
-	text = blankRuns.ReplaceAllString(text, "\n\n")
-	return strings.TrimSpace(text)
+// htmlBundleRows shows an HTML output. use is false when the bundle's
+// text/plain form shows instead: the HTML is plain text in one paragraph,
+// it has no text, or a worker still parses it (pending is then true).
+func (s *Screen) htmlBundleRows(text string, width int, hasPlain bool) (rows []paintRow, pending, use bool) {
+	if len(text) > maxHTMLBytes {
+		if hasPlain {
+			return nil, false, false
+		}
+		return noteRows("This HTML output is too large to show.", width), false, true
+	}
+	st := s.htmlFor(text)
+	if st.pending {
+		if hasPlain {
+			return nil, true, false
+		}
+		return noteRows("Reading the HTML output…", width), true, true
+	}
+	doc := st.doc
+	if len(doc.blocks) == 0 {
+		if hasPlain {
+			return nil, false, false
+		}
+		return noteRows("This HTML output has no text that the terminal can show.", width), false, true
+	}
+	if hasPlain && !doc.structured() {
+		return nil, false, false
+	}
+	rows, pending = s.htmlRows(doc, width)
+	return rows, pending, true
 }
 
 // pictureFor returns the picture of image data, and asks a worker to draw

@@ -206,8 +206,15 @@ command mode. The keys are in the
 [interaction matrix](interaction-matrix.md#notebook-view). Outside edit mode
 Esc and the shell chords work as in every tab. The shell footer shows the
 hints of the mode. The toolbar has Run, Run all, Interrupt, Restart, Clear
-outputs and Kernel (pick the kernel); the line under it shows the kernel and
-its state.
+outputs, Commands and Kernel (pick the kernel); the line under it shows the
+kernel and its state. Commands (P) opens a list of all notebook commands:
+Run all cells, Run all cells above (the selected cell does not run), Run
+selected and all below, Restart kernel and run all (after a confirmation),
+the kernel commands, Clear cell outputs, Clear all outputs, and the switches
+for outputs, cell input and line numbers. The run commands add the cells to
+the same run queue as Run all. L shows or hides the line numbers of all code
+cells, also in the editor. Shift+H hides the input of the selected cell: one
+muted line stays, and editing the cell shows the input again.
 
 The first run of a code cell starts the notebook's kernel in the core (see
 [Kernels](#notebook-kernels)). Outputs come back as events and change the
@@ -219,6 +226,28 @@ the selected cell's figure, where the 3D view keys work, and Esc gives the
 keys back to the notebook. Other MIME types show their text form, and the
 view names the type that it does not draw. Saved HTML and JavaScript never
 run.
+
+An HTML output (`text/html`) shows as text when it has a table or other
+structure, for example a pandas data frame; a short HTML output with a
+`text/plain` form shows the plain form. The view reads the HTML and never
+runs scripts or gets files or web pages. A table is a grid of aligned
+columns with a line under its header rows. Numbers align at the right and
+`colspan` and `rowspan` cells cover their columns and rows. A table that is
+wider than the cell is cut at the right edge with a `›` mark, and a note
+gives the count of the cut columns. Style sheets and scripts are removed.
+Paragraphs, headings, lists, preformatted text, bold and slanted text also
+show. A web link opens on click. An `img` with a `data:` image uses the
+picture path; any other image shows its alternative text. A large HTML
+output is read on a worker; its plain form shows until the worker is done.
+
+A LaTeX output (`text/latex`), and math between `$…$` or `$$…$$` in a
+Markdown cell or output, shows as Unicode text: Greek letters, symbols,
+superscripts and subscripts, fractions, roots, sums and matrices. A
+`$$…$$` formula on its own lines shows on rows of its own, centered, with
+stacked fractions and limits. Math that the view cannot read keeps its
+source text. A `$` that is part of a price stays as text. A Markdown cell
+shows its attached images (`attachment:name.png`) through the picture
+path.
 
 #### Notebook kernels
 

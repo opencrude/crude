@@ -46,6 +46,8 @@ type renderKey struct {
 	stale            bool
 	input            string // the stdin prompt shown under the cell
 	inputSet         bool
+	numbers          bool // code lines show their numbers
+	inputHidden      bool // the source shows as one line
 }
 
 // cellRender is the rows of one cell at one width.
@@ -103,7 +105,13 @@ type srcRender struct {
 	themeGen uint64
 	typ      nbformat.CellType
 	markdown bool
+	numbers  bool
+	hidden   bool
 	rows     []paintRow
+	// pending reports a picture that a worker still draws; mediaGen is the
+	// count of finished pictures when the rows were made.
+	pending  bool
+	mediaGen uint64
 }
 
 // cellMeta is the screen's cache for one cell.
@@ -174,7 +182,10 @@ func (s *Screen) keyFor(c *nbformat.Cell, m *cellMeta) renderKey {
 	if s.mode == editMode && ckey == s.editKey {
 		key.editing = true
 		key.editRows = s.editorRows()
+	} else {
+		key.inputHidden = s.inputHidden[ckey]
 	}
+	key.numbers = s.lineNumbers && c.Type == nbformat.CellCode
 	if c.Type == nbformat.CellCode {
 		key.collapsed = s.collapsed[ckey]
 		key.stale = s.stale[ckey] && len(c.Outputs) > 0
@@ -199,8 +210,9 @@ func (s *Screen) renderCell(c *nbformat.Cell) *cellRender {
 		return r
 	}
 	r := &cellRender{key: key, outLabel: -1, inputRow: -1, mediaGen: s.mediaGen}
-	if c.Type == nbformat.CellMarkdown && !key.editing {
+	if c.Type == nbformat.CellMarkdown && !key.editing && !key.inputHidden {
 		r.rows = append(r.rows, s.sourceRows(c, m, true)...)
+		r.pending = m.src.pending
 	} else {
 		src := s.sourceRows(c, m, false)
 		if key.editing {
@@ -426,24 +438,32 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool) []pain
 	if markdown {
 		w = max(1, s.contentW)
 	}
+	numbers := !markdown && s.lineNumbers && c.Type == nbformat.CellCode
+	hidden := !markdown && s.inputHiddenFor(c)
 	if sr := m.src; sr != nil && sr.srcVer == m.srcVer && sr.width == w && sr.themeGen == s.themeGen &&
-		sr.typ == c.Type && sr.markdown == markdown {
+		sr.typ == c.Type && sr.markdown == markdown && sr.numbers == numbers && sr.hidden == hidden &&
+		(!sr.pending || sr.mediaGen == s.mediaGen) {
 		return sr.rows
 	}
 	var rows []paintRow
+	pending := false
 	src := c.Source()
-	if markdown {
+	switch {
+	case hidden:
+		rows = s.hiddenInputRows(src, w)
+	case markdown:
 		if strings.TrimSpace(src) == "" {
 			rows = noteRows("Empty Markdown cell. Press Enter to edit it.", w)
 		} else {
-			for _, pl := range chatprojection.MarkdownRows(s.markdown(w), s.tokens, src, rendering.MarkdownLinks{}, nil, w) {
-				rows = append(rows, paintRow{line: pl})
-			}
+			pics := &notebookPictures{s: s, cell: c}
+			rows = s.markdownRows(src, w, pics)
+			pending = pics.pending
 		}
-	} else {
-		rows = s.codeRows(src, c.Type, w)
+	default:
+		rows = s.codeRows(src, c.Type, w, numbers)
 	}
-	m.src = &srcRender{srcVer: m.srcVer, width: w, themeGen: s.themeGen, typ: c.Type, markdown: markdown, rows: rows}
+	m.src = &srcRender{srcVer: m.srcVer, width: w, themeGen: s.themeGen, typ: c.Type, markdown: markdown,
+		numbers: numbers, hidden: hidden, rows: rows, pending: pending, mediaGen: s.mediaGen}
 	return rows
 }
 
@@ -456,8 +476,8 @@ func (s *Screen) markdown(width int) *rendering.MarkdownRenderer {
 }
 
 // codeRows wraps source text in its box, with syntax colors for code and
-// Markdown cells.
-func (s *Screen) codeRows(src string, typ nbformat.CellType, width int) []paintRow {
+// Markdown cells. numbers puts the line number before each source line.
+func (s *Screen) codeRows(src string, typ nbformat.CellType, width int, numbers bool) []paintRow {
 	lines := strings.Split(src, "\n")
 	var spans [][]chatprojection.RowSpan
 	if len(src) <= maxHighlight {
@@ -468,6 +488,11 @@ func (s *Screen) codeRows(src string, typ nbformat.CellType, width int) []paintR
 			spans = s.highlight(lexers.Get("markdown"), src, len(lines))
 		}
 	}
+	numW := 0
+	if numbers {
+		numW = numberWidth(len(lines))
+	}
+	textW := max(1, width-numW)
 	rows := make([]paintRow, 0, len(lines))
 	for i, line := range lines {
 		if strings.IndexByte(line, '\t') >= 0 {
@@ -483,8 +508,11 @@ func (s *Screen) codeRows(src string, typ nbformat.CellType, width int) []paintR
 			}
 			lineSpans = []chatprojection.RowSpan{{Text: line, Role: role}}
 		}
-		parts := rendering.WrapCode(line, width)
-		for _, part := range splitSpans(lineSpans, parts) {
+		parts := rendering.WrapCode(line, textW)
+		for k, part := range splitSpans(lineSpans, parts) {
+			if numW > 0 {
+				part = append([]chatprojection.RowSpan{{Text: lineNumber(i+1, k == 0, numW), Role: ui.ColorMuted}}, part...)
+			}
 			rows = append(rows, paintRow{line: chatprojection.PaintLine{Spans: part}, x: 1,
 				bg: ui.ColorSubPaneBg, bgSet: true})
 		}

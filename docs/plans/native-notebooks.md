@@ -82,6 +82,11 @@ Done in the native TUI, with tests:
   cell from the tab and reads the output in the saved text.
 - Outputs: text, errors, pictures through the shared picture path, and
   Plotly 3D figures as embedded interactive scenes with Kitty or Sixel.
+- HTML outputs as aligned tables and text blocks; LaTeX outputs and
+  Markdown math as Unicode text; Markdown cell attachments through the
+  picture path.
+- The Commands list: run above, run below, restart and run all, clear all
+  outputs, line numbers and hidden cell input.
 
 Open for v1 acceptance:
 
@@ -89,7 +94,6 @@ Open for v1 acceptance:
   a real browser. With two shells open on one kernel, each shell writes
   the outputs that it receives into the shared document, so an output can
   be written twice. One shell must own the output writes of a run.
-- Markdown cell attachments are kept in the file but not shown.
 - A notebook whose JSON is formatted by hand takes the detected style on
   the first edit, so the first save can reformat parts of it.
 - The weak-machine budgets with a dense notebook and a busy kernel.

@@ -72,9 +72,17 @@ type Screen struct {
 	deleted   []deletedCell // cells that z restores, newest last
 	pending   string        // first key of a two-key command (d d, i i, 0 0)
 	confirm   bool          // the restart confirmation is shown
-	message   string        // the status line under the toolbar
-	detail    string        // technical text after message
-	warning   bool          // message is a warning
+	// confirmRunAll reports that the confirmation is for Restart and run
+	// all; runAfterRestart runs every cell when the restart is done.
+	confirmRunAll   bool
+	runAfterRestart bool
+	lineNumbers     bool            // code cells show line numbers
+	inputHidden     map[string]bool // cells whose source shows as one line
+	commands        *ui.List
+	commandsOpen    bool
+	message         string // the status line under the toolbar
+	detail          string // technical text after message
+	warning         bool   // message is a warning
 
 	// Editing.
 	editor      *cellEditor
@@ -118,6 +126,7 @@ type Screen struct {
 	picCache  map[pictureKey]*pictureState
 	picSlots  chan struct{}
 	plotly    map[uint64]*plotlyState
+	htmlDocs  map[uint64]*htmlState
 	scenes    map[sceneKey]*sceneSlotView
 	sceneSeq  uint64
 	lastSlot  *sceneSlotView // the figure the last bundleRows call made
@@ -152,7 +161,7 @@ type Screen struct {
 	visible     []visibleCell
 	dirty       bool // geometry must be computed again
 	children    []ui.Component
-	buttons     [6]*toolButton
+	buttons     [buttonCount]*toolButton
 
 	// Pointer.
 	lastClickAt   time.Time
@@ -199,6 +208,7 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 	s := &Screen{
 		Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), post: post, now: time.Now,
 		collapsed: map[string]bool{}, stale: map[string]bool{}, runs: map[string]*runRecord{},
+		inputHidden: map[string]bool{}, htmlDocs: map[uint64]*htmlState{},
 		early: map[string][]kernelruntime.Event{}, touched: map[string]bool{},
 		meta: map[*nbformat.Cell]*cellMeta{}, outVer: map[*nbformat.Output]uint64{},
 		picCache: map[pictureKey]*pictureState{}, picSlots: make(chan struct{}, 2),
@@ -218,6 +228,10 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 	s.chooser.SetActivateAction(chooseKernelAction)
 	s.chooser.SetActivateOnClick(true)
 	s.chooser.SetDefaultRowBackground(ui.ColorPopupBg)
+	s.commands = ui.NewList(ui.NewID(id, "commands"), s.tokens)
+	s.commands.SetActivateAction(chooseCommandAction)
+	s.commands.SetActivateOnClick(true)
+	s.commands.SetDefaultRowBackground(ui.ColorPopupBg)
 	s.field = ui.NewTextField(ui.NewID(id, "input"), s.tokens)
 	s.field.SetSubmitAction(inputSubmitAction)
 	s.newButtons()
@@ -289,6 +303,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.editor.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
 	s.completions.SetTokens(tokens)
 	s.chooser.SetTokens(tokens)
+	s.commands.SetTokens(tokens)
 	s.field.SetTokens(tokens)
 	for _, slot := range s.scenes {
 		slot.SetTokens(tokens)
