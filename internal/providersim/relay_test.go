@@ -19,6 +19,9 @@ func TestRelayForwardsCompleteRequestsAndKeepsTheStream(t *testing.T) {
 	const events = 20
 	var complete atomic.Bool
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !r.Close {
+			t.Error("the relay allowed a later request to reuse this connection")
+		}
 		first := make([]byte, 1)
 		if _, err := io.ReadFull(r.Body, first); err != nil {
 			t.Error(err)
