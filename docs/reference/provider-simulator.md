@@ -151,7 +151,9 @@ req := sim.Requests()                       // the journal
   `ProxyRejections()` counts those requests.
 - `Relay(t, proxy)` serves a test's own `httputil.ReverseProxy` as one more
   HTTP hop in front of the simulator, for a gateway that observes or rewrites
-  traffic. Use it for every such hop. It reads each complete request before it
+  traffic. Use it for every such hop. It uses the shared Network transport
+  and closes each upstream HTTP/1.1 connection after the response. It reads
+  each complete request before it
   forwards it. With a streamed request body, the hop's server discards the
   unread body when the response starts, the transport closes the upstream
   connection, and the client gets a broken stream that the simulator never
