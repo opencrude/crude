@@ -65,8 +65,8 @@ func TestBoolFieldStateMapsOnOff(t *testing.T) {
 }
 
 func TestSelectFieldStateKeepsOptions(t *testing.T) {
-	options := []FormOption{{ID: "groq", Label: "Groq", Detail: "Fast inference"}}
-	f := SelectFieldState("provider", "Provider", "groq", options, "The service used.")
+	options := []FormOption{{ID: "mistral", Label: "Mistral", Detail: "Fast inference"}}
+	f := SelectFieldState("provider", "Provider", "mistral", options, "The service used.")
 	if f.Type != FieldSelect {
 		t.Fatalf("type=%v want FieldSelect", f.Type)
 	}
@@ -111,13 +111,6 @@ func TestThinkingFieldStateSharesCanonicalLevels(t *testing.T) {
 	}
 }
 
-func TestProviderOptionsPreservesPresetMetadata(t *testing.T) {
-	options := ProviderOptions([]setting.ProviderPreset{{ID: "groq", Name: "Groq", HelpText: "Fast inference"}})
-	if len(options) != 1 || options[0].ID != "groq" || options[0].Label != "Groq" || options[0].Detail != "Fast inference" {
-		t.Fatalf("options=%+v", options)
-	}
-}
-
 func TestModelOptionsFallsBackToIDAndFormatsContext(t *testing.T) {
 	options := ModelOptions([]setting.ModelEntry{
 		{ID: "llama-3.3-70b", Name: "Llama 3.3 70B", ContextWindow: 131072},
@@ -144,5 +137,12 @@ func TestModelOptionsShowsPriceAndCapabilities(t *testing.T) {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("detail %q missing %q", detail, want)
 		}
+	}
+}
+
+func TestModelOptionsDistinguishContextLimits(t *testing.T) {
+	opts := ModelOptions([]setting.ModelEntry{{ID: "one", ContextWindow: 272000, MaxContextWindow: 872000}, {ID: "two", ContextWindow: 64000}})
+	if !strings.Contains(opts[0].Detail, "272K default") || !strings.Contains(opts[0].Detail, "872K max") || strings.Contains(opts[1].Detail, "max") {
+		t.Fatalf("model context details: %+v", opts)
 	}
 }

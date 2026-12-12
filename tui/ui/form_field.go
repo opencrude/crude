@@ -76,10 +76,10 @@ func NewBoundFormField(id ComponentID, model *FormModel, f *FieldState, tokens *
 			submitAction = "form.next"
 		}
 		ff.control.SetSubmitAction(submitAction)
-		if f.ReadOnly && f.Progress != nil {
-			ff.meter = NewProgressBar(NewID(id, "meter"), tokens)
-			ff.meter.SetMeasurement(f.Progress.Done, f.Progress.Total)
-		}
+	}
+	if f.ReadOnly && f.Progress != nil && (ff.control != nil || f.FitValue) {
+		ff.meter = NewProgressBar(NewID(id, "meter"), tokens)
+		ff.meter.SetMeasurement(f.Progress.Done, f.Progress.Total)
 	}
 	if f.Type == FieldTextArea {
 		ff.area = NewTextArea(NewID(id, "input"), tokens, true)
@@ -216,7 +216,7 @@ func (ff *FormField) MultiLine() bool {
 	if ff.field == nil {
 		return false
 	}
-	return ff.field.Type == FieldTextArea || ff.field.Type == FieldKeyValues
+	return ff.field.Type == FieldTextArea && !ff.field.FitValue || ff.field.Type == FieldKeyValues
 }
 
 // areaRows returns the visible editor rows for the multi-line field.
@@ -353,7 +353,7 @@ func (ff *FormField) CancelPointerCapture() {
 }
 
 func (ff *FormField) Measure(_ LayoutContext, cs Constraints) Size {
-	return cs.ClampSize(Size{W: cs.MaxW, H: ff.height() + ff.valueRow()})
+	return cs.ClampSize(Size{W: cs.MaxW, H: ff.heightAt(cs.MaxW) + ff.valueRow()})
 }
 
 func (ff *FormField) canStack() bool {
@@ -367,46 +367,88 @@ func (ff *FormField) valueRow() int {
 	return 0
 }
 
-func (ff *FormField) height() int {
+// fittedValue keeps a meter inline if the full value fits. In a stacked
+// form it can share the label row instead. Never hide part of a reset time.
+func (ff *FormField) fittedValue(width int) (value, meter Rect) {
+	value = Rect{X: ff.valueX(width) + 1, Y: ff.valueRow(), W: max(1, ff.boxWidth(width)-2)}
+	if ff.meter != nil {
+		meter = Rect{X: value.X, Y: value.Y, W: min(fieldMeterW, value.W), H: 1}
+		switch {
+		case rendering.VisibleWidth(ff.field.Value.String())+fieldMeterW+1 <= value.W:
+			value.X += fieldMeterW + 1
+			value.W -= fieldMeterW + 1
+		case ff.stacked && value.W >= rendering.VisibleWidth(ff.field.Label)+fieldMeterW+1:
+			meter.X = value.X + value.W - fieldMeterW
+			meter.Y = 0
+		default:
+			value.Y++
+		}
+	}
+	value.H = max(1, ff.area.VisualLineCount(value.W))
+	return value, meter
+}
+
+// Keep validation and important guidance readable at the actual value width.
+func (ff *FormField) notes(width int, draw func(int, string, SemanticColor)) int {
+	n := 0
+	emit := func(text string, role SemanticColor) {
+		if text == "" {
+			return
+		}
+		add := func(line string) {
+			if draw != nil {
+				draw(n, line, role)
+			}
+			n++
+		}
+		if width <= 0 || rendering.VisibleWidth(text) <= width {
+			add(text)
+			return
+		}
+		for _, line := range rendering.WrapText(text, width) {
+			if rendering.VisibleWidth(line) <= width {
+				add(line)
+				continue
+			}
+			for _, part := range rendering.HardWrap(line, width) {
+				add(part)
+			}
+		}
+	}
+	if ff.field.Type == FieldNav {
+		emit(ff.navDetail(), ColorMuted)
+	} else if !ff.hideDescription || ff.field.DescriptionImportant {
+		emit(ff.field.Description, ColorMuted)
+	}
+	for _, msg := range ff.field.Errors {
+		emit(msg, ColorError)
+	}
+	return n
+}
+
+func (ff *FormField) heightAt(width int) int {
 	if ff.field.Type == FieldSeparator || ff.field.Type == FieldSpacer {
 		return 1
 	}
-	if ff.field.Type == FieldKeyValues {
-		h := 1 + ff.keyValuesHeight()
-		if !ff.compact {
-			// Spacious tables start on the label row, in the value column.
-			h = ff.keyValuesHeight()
-		}
-		if !ff.compact && (!ff.hideDescription || ff.field.DescriptionImportant) && ff.field.Description != "" {
-			h++
-		}
-		return h + len(ff.field.Errors)
-	}
 	if ff.compact {
-		return 1 + len(ff.field.Errors)
-	}
-	if ff.field.Type == FieldTextArea {
-		h := ff.areaRows()
-		if ff.field.Description != "" && (!ff.hideDescription || ff.field.DescriptionImportant) {
-			h++
+		h := 1 + len(ff.field.Errors)
+		if ff.field.Type == FieldKeyValues {
+			h += ff.keyValuesHeight()
 		}
-		return h + len(ff.field.Errors)
-	}
-	if ff.field.Type == FieldNav {
-		if strings.TrimSpace(ff.navDetail()) != "" {
-			return 2
-		}
-		return 1
+		return h
 	}
 	h := 1
-	if ff.field.Type == FieldTextArea {
-		h += ff.areaRows()
+	switch ff.field.Type {
+	case FieldKeyValues:
+		h = ff.keyValuesHeight()
+	case FieldTextArea:
+		h = ff.areaRows()
+		if ff.field.FitValue && ff.field.ReadOnly {
+			value, _ := ff.fittedValue(width)
+			h = value.Y - ff.valueRow() + value.H
+		}
 	}
-	if ff.field.Description != "" && (!ff.hideDescription || ff.field.DescriptionImportant) {
-		h++
-	}
-	h += len(ff.field.Errors)
-	return h
+	return h + ff.notes(width-ff.valueX(width)-1, nil)
 }
 
 func (ff *FormField) Layout(ctx LayoutContext, r Rect) {
@@ -456,7 +498,15 @@ func (ff *FormField) layoutSpacious(ctx LayoutContext, r Rect) {
 		ff.layoutValue(ctx, vx+1, y, max(1, boxW-2))
 	}
 	if ff.area != nil {
-		ff.area.Layout(ctx, Rect{X: vx + 1, Y: y, W: max(1, boxW-2), H: ff.areaRows()})
+		value := Rect{X: vx + 1, Y: y, W: max(1, boxW-2), H: ff.areaRows()}
+		if ff.field.FitValue && ff.field.ReadOnly {
+			var meter Rect
+			value, meter = ff.fittedValue(r.W)
+			if ff.meter != nil {
+				ff.meter.Layout(ctx, meter)
+			}
+		}
+		ff.area.Layout(ctx, value)
 	}
 	if ff.grid != nil {
 		ff.grid.Layout(ctx, Rect{X: vx, Y: y, W: max(1, boxW), H: ff.keyValuesHeight()})
@@ -844,7 +894,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 			buf.WriteString(vx+boxW+1, y, rendering.TruncateVisual(ff.field.Unit, max(0, x+r.W-vx-boxW-1), "…"), muted, bg, 0)
 		}
 	case FieldTextArea:
-		rows = ff.areaRows()
+		rows = ff.area.Bounds().Y - ff.valueRow() + ff.area.Bounds().H
 		if ff.field.ReadOnly {
 			box = bg
 		}
@@ -852,6 +902,9 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		if ff.area != nil {
 			ff.area.SetBackgroundColor(box)
 			ff.area.Paint(buf, x, fieldY, ctx)
+		}
+		if ff.meter != nil {
+			ff.meter.Paint(buf, x, fieldY, ctx)
 		}
 	case FieldKeyValues:
 		rows = ff.keyValuesHeight()
@@ -878,26 +931,11 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 	}
 
 	contentX, contentW := vx+1, max(1, r.W-ff.valueX(r.W)-1)
-	line := rows
-	detail := ff.field.Description
-	if ff.hideDescription && !ff.field.DescriptionImportant {
-		detail = ""
-	}
-	if ff.field.Type == FieldNav {
-		detail = ff.navDetail()
-	}
-	if strings.TrimSpace(detail) != "" && line+ff.valueRow() < r.H {
-		buf.WriteString(contentX, y+line, rendering.TruncateVisual(detail, contentW, "…"), muted, bg, 0)
-		line++
-	}
-	errorFG := ff.tokensColor(ColorError, cell.NoColor)
-	for _, err := range ff.field.Errors {
-		if line+ff.valueRow() >= r.H {
-			break
+	ff.notes(contentW, func(i int, text string, role SemanticColor) {
+		if rows+i+ff.valueRow() < r.H {
+			buf.WriteString(contentX, y+rows+i, text, ff.tokensColor(role, muted), bg, 0)
 		}
-		buf.WriteString(contentX, y+line, rendering.TruncateVisual(err, contentW, "…"), errorFG, bg, 0)
-		line++
-	}
+	})
 }
 
 // boxBG is the fill of a spacious control: raised while idle, the hover fill

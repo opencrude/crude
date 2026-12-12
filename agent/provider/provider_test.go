@@ -64,7 +64,7 @@ func TestGetPreset_Found(t *testing.T) {
 		{"openai", "OpenAI"},
 		{"anthropic", "Anthropic"},
 		{"google", "Google Gemini"},
-		{"groq", "Groq"},
+		{"deepseek", "DeepSeek"},
 		{"custom", "Custom"},
 	}
 

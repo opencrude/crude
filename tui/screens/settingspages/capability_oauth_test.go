@@ -10,6 +10,51 @@ import (
 	captypes "crude/types/capability"
 )
 
+func TestMCPTransportSwitchRetainsDraftAndSendsOnlyActiveFields(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindMCP)
+	catalog := root.capCatalog
+	capabilityAction(catalog, "add")
+	draft := model.capabilityDraft
+	set := func(id, value string) {
+		t.Helper()
+		draft.SetValue(id, ui.StringValue(value))
+		catalog.HandleAction(ui.EventContext{}, ui.Action{ID: "form.changed", Payload: id})
+		host.MarkLayout()
+		host.Layout()
+	}
+	host.Resize(38, 19)
+	set("name", "Documentation")
+	set("id", "docs-test")
+	set("url", "https://example.test/mcp")
+	if catalog.form.Field("command") != nil || catalog.form.Field("oauth-client") != nil {
+		t.Fatal("a remote server without sign-in shows local or OAuth controls")
+	}
+	set("auth", "oauth")
+	if catalog.form.Field("oauth-client") == nil {
+		t.Fatal("choosing OAuth did not reveal registration fields")
+	}
+	set("oauth-client", "docs-client")
+	set("transport", "stdio")
+	if catalog.form.Field("url") != nil || catalog.form.Field("oauth-client") != nil || catalog.form.Field("command") == nil {
+		t.Fatal("local server did not get a local-only editor")
+	}
+	set("command", "docs-server")
+	request, err := catalog.draftAction()
+	if err != nil || request.Connection == nil || request.Connection.Command != "docs-server" || request.Connection.URL != "" || request.Connection.OAuthClientID != "" {
+		t.Fatalf("local draft included remote settings: %v", err)
+	}
+	set("args", `"unfinished`)
+	set("transport", "http")
+	request, err = catalog.draftAction()
+	if err != nil || request.Connection == nil || request.Connection.OAuthClientID != "docs-client" || request.Connection.Command != "" || len(request.Connection.Args) != 0 {
+		t.Fatalf("inactive arguments affected a remote draft: %v", err)
+	}
+	set("transport", "stdio")
+	if model.capabilityDraft != draft || draft.Field("args").Value.String() != `"unfinished` {
+		t.Fatal("switching transport lost unfinished local edits")
+	}
+}
+
 func TestMCPConnectionOAuthSettingsPreserveWriteOnlyReference(t *testing.T) {
 	model, root, _ := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog

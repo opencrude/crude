@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"crude/internal/logger"
 	"crude/internal/network"
 )
 
@@ -114,13 +113,10 @@ func SignInWithChatGPT(ctx context.Context) (*OAuthCredentials, error) {
 
 	authorizeURL := buildAuthorizeURL(redirectURI, challenge, state)
 	if err := openBrowser(authorizeURL); err != nil {
-		// Non-fatal: the user can open the URL manually. Log via package logger
-		// if set, but proceed regardless.
-		logIf(func(lg *logger.Logger) {
-			lg.Warn("OAUTH", "open_browser", "error", err.Error(), "url", authorizeURL)
-		})
+		// Do not log the authorization URL or leave the callback server
+		// listening when there is no way to finish the sign-in.
+		return nil, &ChatGPTSignInError{Msg: "Crude could not open the browser. Check your default browser and try again."}
 	}
-
 	code, err := waitForCallback(ctx, state)
 	if err != nil {
 		return nil, err

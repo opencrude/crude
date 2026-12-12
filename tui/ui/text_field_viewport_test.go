@@ -16,7 +16,7 @@ import (
 func TestTextFieldProgrammaticValueShowsHead(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	f := NewTextField("f", tokens)
-	const url = "https://api.groq.com/openai/v1"
+	const url = "https://example.test/openai/v1"
 
 	f.SetValue(url)
 	f.Layout(LayoutContext{Theme: theme.DefaultDark()}, Rect{W: 14, H: 1})
@@ -32,7 +32,7 @@ func TestTextFieldProgrammaticValueShowsHead(t *testing.T) {
 func TestTextFieldUserTypingScrollsToCursor(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	f := NewTextField("f", tokens)
-	const url = "https://api.groq.com/openai/v1"
+	const url = "https://example.test/openai/v1"
 
 	f.SetValue(url)
 	f.Layout(LayoutContext{Theme: theme.DefaultDark()}, Rect{W: 14, H: 1})

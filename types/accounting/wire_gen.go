@@ -398,14 +398,95 @@ func (z *PlanResets) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z *PlanSpend) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 6
+	o = append(o, 0x96)
+	o = msgp.AppendString(o, z.Unit)
+	o = msgp.AppendString(o, z.Used)
+	o = msgp.AppendString(o, z.Limit)
+	o = msgp.AppendString(o, z.Remaining)
+	o = msgp.AppendInt(o, z.RemainingPercent)
+	o = msgp.AppendTime(o, z.ResetsAt)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *PlanSpend) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 6 {
+		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
+		return
+	}
+	z.Unit, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Unit")
+		return
+	}
+	z.Used, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Used")
+		return
+	}
+	z.Limit, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Limit")
+		return
+	}
+	z.Remaining, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Remaining")
+		return
+	}
+	z.RemainingPercent, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RemainingPercent")
+		return
+	}
+	z.ResetsAt, bts, err = msgp.ReadTimeBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ResetsAt")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *PlanSpend) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Unit) + msgp.StringPrefixSize + len(z.Used) + msgp.StringPrefixSize + len(z.Limit) + msgp.StringPrefixSize + len(z.Remaining) + msgp.IntSize + msgp.TimeSize
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z *PlanUsage) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 9
-	o = append(o, 0x99)
+	// array header, size 12
+	o = append(o, 0x9c)
 	o = msgp.AppendString(o, z.Plan)
 	o = msgp.AppendBool(o, z.Allowed)
 	o = msgp.AppendBool(o, z.AllowedKnown)
 	o = msgp.AppendBool(o, z.LimitReached)
+	o = msgp.AppendString(o, z.LimitReason)
+	o = msgp.AppendBool(o, z.SpendReached)
+	if z.Monthly == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o, err = z.Monthly.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Monthly")
+			return
+		}
+	}
 	if z.Windows == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -460,8 +541,8 @@ func (z *PlanUsage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 9 {
-		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
+	if zb0001 != 12 {
+		err = msgp.ArrayError{Wanted: 12, Got: zb0001}
 		return
 	}
 	z.Plan, bts, err = msgp.ReadStringBytes(bts)
@@ -483,6 +564,32 @@ func (z *PlanUsage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	if err != nil {
 		err = msgp.WrapError(err, "LimitReached")
 		return
+	}
+	z.LimitReason, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "LimitReason")
+		return
+	}
+	z.SpendReached, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SpendReached")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.Monthly = nil
+	} else {
+		if z.Monthly == nil {
+			z.Monthly = new(PlanSpend)
+		}
+		bts, err = z.Monthly.UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Monthly")
+			return
+		}
 	}
 	if msgp.IsNil(bts) {
 		bts = bts[1:]
@@ -618,7 +725,13 @@ func (z *PlanUsage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *PlanUsage) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Plan) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize + (len(z.Windows) * (32 + msgp.IntSize + msgp.IntSize + msgp.TimeSize)) + msgp.ArrayHeaderSize
+	s = 1 + msgp.StringPrefixSize + len(z.Plan) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.LimitReason) + msgp.BoolSize
+	if z.Monthly == nil {
+		s += msgp.NilSize
+	} else {
+		s += z.Monthly.Msgsize()
+	}
+	s += msgp.ArrayHeaderSize + (len(z.Windows) * (32 + msgp.IntSize + msgp.IntSize + msgp.TimeSize)) + msgp.ArrayHeaderSize
 	for za0002 := range z.Limits {
 		s += z.Limits[za0002].Msgsize()
 	}

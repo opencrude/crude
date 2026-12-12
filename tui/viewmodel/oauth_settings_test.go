@@ -55,8 +55,8 @@ func TestChatGPTSignInResultUpdatesOpenSettingsWindow(t *testing.T) {
 
 	// The open window's model must now show signed in; this is the reported
 	// bug: it stayed "Not signed in" until the window was reopened.
-	if status := model.ValueForTest(model.SelectedCategory(), "chatgpt-status"); status != "Sign-in stored" {
-		t.Errorf("status after sign-in = %q, want stored sign-in", status)
+	if status := model.ValueForTest(model.SelectedCategory(), "chatgpt-status"); status != "Signed in" {
+		t.Errorf("status after sign-in = %q, want staged sign-in", status)
 	}
 
 	// Authentication is staged in the account editor until confirmed.
@@ -80,15 +80,15 @@ func TestChatGPTSignInResultUpdatesOpenSettingsWindow(t *testing.T) {
 
 // TestSignInThenSwitchBackDoesNotCorruptConfig reproduces the reported config
 // corruption: after signing in on chatgpt and switching the provider dropdown
-// back to opencode-go, saving must not write the chatgpt codex URL into the
-// opencode-go provider config.
+// back to deepseek, saving must not write the chatgpt codex URL into the
+// deepseek provider config.
 func TestSignInThenSwitchBackDoesNotCorruptConfig(t *testing.T) {
 	app := newTestApp(t)
 	wsOf(app).Logger = noopLogger{}
 	wsOf(app).SetAppDefaults(setting.App{
 
 		Accounts: map[string]provider.Account{
-			"opencode": {ID: "opencode", ProviderID: "opencode-go", Label: "Work", APIKey: "sk-opencode", Connection: provider.DefaultTemplates()["opencode-go"]},
+			"opencode": {ID: "opencode", ProviderID: "deepseek", Label: "Work", APIKey: "sk-opencode", Connection: provider.DefaultTemplates()["deepseek"]},
 			"personal": {ID: "personal", ProviderID: "chatgpt", Label: "Personal", Connection: provider.DefaultTemplates()["chatgpt"]},
 		},
 	})
@@ -123,14 +123,14 @@ func TestSignInThenSwitchBackDoesNotCorruptConfig(t *testing.T) {
 	_, save := app.Update(change)
 	_, _ = app.Update(save())
 
-	// The persisted opencode-go provider must keep its own URL/standard.
+	// The persisted deepseek provider must keep its own URL/standard.
 	saved := app.ws.LoadAppSettings()
 	ocg := saved.Accounts["opencode"].Connection
-	if ocg.ProviderURL != provider.DefaultTemplates()["opencode-go"].ProviderURL {
-		t.Errorf("opencode-go ProviderURL changed after Codex sign-in: %q", ocg.ProviderURL)
+	if ocg.ProviderURL != provider.DefaultTemplates()["deepseek"].ProviderURL {
+		t.Errorf("deepseek ProviderURL changed after Codex sign-in: %q", ocg.ProviderURL)
 	}
-	if ocg.APIStandard != provider.DefaultTemplates()["opencode-go"].APIStandard {
-		t.Errorf("opencode-go wire protocol changed after Codex sign-in: %q", ocg.APIStandard)
+	if ocg.APIStandard != provider.DefaultTemplates()["deepseek"].APIStandard {
+		t.Errorf("deepseek wire protocol changed after Codex sign-in: %q", ocg.APIStandard)
 	}
 	// chatgpt OAuth must survive the save.
 	if saved.Accounts["personal"].OAuth == nil || saved.Accounts["personal"].OAuth.Email != "u@example.com" {
@@ -209,7 +209,7 @@ func TestAccountSaveFailureKeepsOpenFormAndPersistedState(t *testing.T) {
 	if app.ws.LoadAppSettings().Accounts[id].OAuth != nil {
 		t.Fatal("failed save changed persisted account state")
 	}
-	if model.ValueForTest(model.SelectedCategory(), "chatgpt-status") != "Sign-in stored" {
+	if model.ValueForTest(model.SelectedCategory(), "chatgpt-status") != "Signed in" {
 		t.Fatal("failed save discarded staged credentials")
 	}
 }

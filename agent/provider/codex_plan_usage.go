@@ -49,9 +49,25 @@ type codexPlanLimit struct {
 // DecodePlanUsage implements PlanUsageEndpoint.
 func (s *CodexStandard) DecodePlanUsage(body []byte, now time.Time) (accounting.PlanUsage, error) {
 	var payload struct {
-		PlanType  string          `json:"plan_type"`
-		RateLimit *codexPlanLimit `json:"rate_limit"`
-		Credits   *struct {
+		PlanType             string          `json:"plan_type"`
+		RateLimit            *codexPlanLimit `json:"rate_limit"`
+		RateLimitReachedType *struct {
+			Kind string `json:"kind"`
+		} `json:"rate_limit_reached_type"`
+		SpendControl *struct {
+			Reached    bool `json:"reached"`
+			Individual *struct {
+				Unit             string `json:"unit"`
+				Limit            string `json:"limit"`
+				Used             string `json:"used"`
+				Remaining        string `json:"remaining"`
+				RemainingPercent *int   `json:"remaining_percent"`
+				UsedPercent      *int   `json:"used_percent"`
+				ResetAt          int64  `json:"reset_at"`
+				ResetAfter       int64  `json:"reset_after_seconds"`
+			} `json:"individual_limit"`
+		} `json:"spend_control"`
+		Credits *struct {
 			HasCredits bool    `json:"has_credits"`
 			Unlimited  bool    `json:"unlimited"`
 			Balance    *string `json:"balance"`
@@ -69,6 +85,21 @@ func (s *CodexStandard) DecodePlanUsage(body []byte, now time.Time) (accounting.
 		return accounting.PlanUsage{}, err
 	}
 	usage := accounting.PlanUsage{Plan: strings.TrimSpace(payload.PlanType), ReadAt: now}
+	if reason := payload.RateLimitReachedType; reason != nil {
+		usage.LimitReason = reason.Kind
+	}
+	if spend := payload.SpendControl; spend != nil {
+		usage.SpendReached = spend.Reached
+		if cap := spend.Individual; cap != nil && cap.Limit != "" && cap.Used != "" {
+			left := -1
+			if cap.RemainingPercent != nil {
+				left = min(100, max(0, *cap.RemainingPercent))
+			} else if cap.UsedPercent != nil {
+				left = 100 - min(100, max(0, *cap.UsedPercent))
+			}
+			usage.Monthly = &accounting.PlanSpend{Unit: strings.TrimSpace(cap.Unit), Used: cap.Used, Limit: cap.Limit, Remaining: cap.Remaining, RemainingPercent: left, ResetsAt: planResetTime(now, cap.ResetAt, cap.ResetAfter)}
+		}
+	}
 	if limit := payload.RateLimit; limit != nil {
 		usage.AllowedKnown = limit.Allowed != nil
 		usage.Allowed = limit.Allowed != nil && *limit.Allowed
@@ -100,6 +131,16 @@ func (s *CodexStandard) DecodePlanUsage(body []byte, now time.Time) (accounting.
 	return usage, nil
 }
 
+func planResetTime(now time.Time, at, after int64) time.Time {
+	if at > 0 {
+		return time.Unix(at, 0)
+	}
+	if after > 0 && after <= math.MaxInt64/int64(time.Second) {
+		return now.Add(time.Duration(after) * time.Second)
+	}
+	return time.Time{}
+}
+
 func codexPlanWindows(limit *codexPlanLimit, now time.Time) []accounting.PlanWindow {
 	var windows []accounting.PlanWindow
 	for _, window := range []*codexPlanWindow{limit.PrimaryWindow, limit.SecondaryWindow} {
@@ -110,12 +151,7 @@ func codexPlanWindows(limit *codexPlanLimit, now time.Time) []accounting.PlanWin
 			UsedPercent: int(math.Round(min(100, max(0, *window.UsedPercent)))),
 			Minutes:     int(max(0, window.LimitWindowSecond) / 60),
 		}
-		switch {
-		case window.ResetAt > 0:
-			out.ResetsAt = time.Unix(window.ResetAt, 0)
-		case window.ResetAfterSeconds > 0:
-			out.ResetsAt = now.Add(time.Duration(window.ResetAfterSeconds) * time.Second)
-		}
+		out.ResetsAt = planResetTime(now, window.ResetAt, window.ResetAfterSeconds)
 		windows = append(windows, out)
 	}
 	return windows

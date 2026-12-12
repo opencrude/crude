@@ -1709,6 +1709,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.continueOnboardingAccount(msg))
 	case settingsui.RemoteAccessResultMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case settingsui.ManageUsageMsg:
+		if body := m.settingsOwner(msg.Target); body != nil && body.Record() == msg.AccountID && (body == m.activeSettingsPage() || m.settingsDeckOwnsFocus(body)) {
+			cmds = append(cmds, m.openWebLink("https://chatgpt.com/settings/usage"))
+		}
 	case settingsui.PlanUsageRequestMsg:
 		// Prepare captures the account on Update; only the command reads.
 		request, read := msg, m.ws.PreparePlanUsage(msg.AccountID)
@@ -1753,6 +1757,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 			m.syncLanguageServerSettings()
 		}
+	case settingsui.RowMenuMsg:
+		cmds = append(cmds, m.openSettingsRowMenu(msg))
 	case settingsui.LanguageToolActionsMsg:
 		cmds = append(cmds, m.openLanguageToolActions(msg))
 	case settingsui.OpenProjectToolsMsg:
@@ -1761,6 +1767,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case settingsui.RemotePairingExpiredMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case settingsui.CategoriesMsg:
+		if body := m.settingsOwner(msg.Target); body != nil && (m.activeSettingsPage() == body || m.settingsDeckOwnsFocus(body)) {
+			m.settings.last = body
+			m.setActivity(activitySettings, true)
+			m.focusSettingsNavigation()
+		}
 	case settingsui.NavigateMsg:
 		if m.settingsOwner(msg.Target) != nil {
 			page, _ := m.openSettingsPage(msg.Page, msg.Record)

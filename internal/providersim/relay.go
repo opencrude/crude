@@ -6,7 +6,19 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"testing"
+
+	"crude/internal/network"
 )
+
+type relayTransport struct{ http.RoundTripper }
+
+// RoundTrip keeps each scripted exchange on its own connection. ReverseProxy
+// clears Close before calling the transport, so set it on the outbound copy.
+func (t relayTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	out := r.Clone(r.Context())
+	out.Close = true
+	return t.RoundTripper.RoundTrip(out)
+}
 
 // Relay serves proxy as one more HTTP hop in front of a simulator, such as a
 // gateway that observes or rewrites traffic. It reads each complete request
@@ -20,10 +32,9 @@ import (
 // each request and closes when t ends.
 func Relay(t testing.TB, proxy *httputil.ReverseProxy) http.Handler {
 	t.Helper()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DisableKeepAlives = true
-	t.Cleanup(transport.CloseIdleConnections)
-	proxy.Transport = transport
+	client := network.NewClient(0)
+	t.Cleanup(client.CloseIdleConnections)
+	proxy.Transport = relayTransport{client.Transport}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
 		if err != nil {

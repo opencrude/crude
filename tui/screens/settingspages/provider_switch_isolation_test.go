@@ -14,15 +14,15 @@ func TestAccountEditDoesNotCorruptOtherAccountConnection(t *testing.T) {
 	th := theme.DefaultDark()
 	model := New(th, setting.App{
 		Accounts: map[string]provider.Account{
-			"ocg": {ID: "ocg", ProviderID: "opencode-go", Label: "OpenCode", Connection: provider.Template{Name: "OpenCode Go", ProviderURL: "https://opencode.ai/zen/go/v1", APIStandard: "openai", AuthType: provider.AuthProtocol}},
+			"ocg": {ID: "ocg", ProviderID: "deepseek", Label: "DeepSeek", Connection: provider.Template{Name: "DeepSeek", ProviderURL: "https://api.deepseek.com/v1", APIStandard: "openai", AuthType: provider.AuthProtocol}},
 			"cg":  {ID: "cg", ProviderID: "chatgpt", Label: "Work", Connection: provider.DefaultTemplates()["chatgpt"]},
 		},
 	}, []setting.ProviderPreset{
-		{ID: "opencode-go", Name: "OpenCode Go", BaseURL: "https://opencode.ai/zen/go/v1", StandardID: "openai"},
+		{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", StandardID: "openai"},
 		chatgptPreset(),
 	})
 
-	// Editing the ChatGPT account must not switch or mutate OpenCode's connection.
+	// Editing the ChatGPT account must not switch or mutate DeepSeek's connection.
 	model.selectAccount("cg")
 	if err := model.beginAccountEdit(false, ""); err != nil {
 		t.Fatal(err)
@@ -37,11 +37,11 @@ func TestAccountEditDoesNotCorruptOtherAccountConnection(t *testing.T) {
 	got := model.AppSettings()
 
 	ocg := got.Accounts["ocg"].Connection
-	if ocg.ProviderURL != "https://opencode.ai/zen/go/v1" {
-		t.Errorf("OpenCode account ProviderURL = %q, want opencode-go URL", ocg.ProviderURL)
+	if ocg.ProviderURL != "https://api.deepseek.com/v1" {
+		t.Errorf("DeepSeek account ProviderURL = %q, want deepseek URL", ocg.ProviderURL)
 	}
 	if ocg.APIStandard != "openai" {
-		t.Errorf("OpenCode account APIStandard = %q, want openai", ocg.APIStandard)
+		t.Errorf("DeepSeek account APIStandard = %q, want openai", ocg.APIStandard)
 	}
 	// Preferences cannot commit the still-unconfirmed account edit.
 	if got.Accounts["cg"].OAuth != nil || model.accountEditor.draft.OAuth == nil || model.accountEditor.draft.OAuth.Email != "u@example.com" {

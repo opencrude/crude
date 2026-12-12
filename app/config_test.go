@@ -343,7 +343,7 @@ func TestSaveFileConfigOmitsAgentProfileAPIKeys(t *testing.T) {
 
 	fc := FileConfig{
 
-		Accounts: map[string]provider.Account{"go-account": {ID: "go-account", ProviderID: "opencode-go", APIKey: "provider-key", Connection: provider.Template{Name: "OpenCode Go", ProviderURL: "https://opencode.ai/zen/go/v1", APIStandard: "openai", AuthType: provider.AuthProtocol}}},
+		Accounts: map[string]provider.Account{"go-account": {ID: "go-account", ProviderID: "deepseek", APIKey: "provider-key", Connection: provider.Template{Name: "DeepSeek", ProviderURL: "https://api.deepseek.com/v1", APIStandard: "openai", AuthType: provider.AuthProtocol}}},
 		Agents: &session.AgentsConfig{
 			ActiveProfile: "test",
 			Profiles: map[string]session.ProfileConfig{
@@ -394,9 +394,9 @@ func TestLoadFileConfigRejectsRemovedProviderFormatWithoutWriting(t *testing.T) 
 		t.Fatal(err)
 	}
 	raw := `{
-  "active_provider": "opencode-go",
+  "active_provider": "deepseek",
   "providers": {
-    "opencode-go": {"api_key": "provider-key"}
+    "deepseek": {"api_key": "provider-key"}
   },
   "agents": {
     "active_profile": "test",
@@ -404,7 +404,7 @@ func TestLoadFileConfigRejectsRemovedProviderFormatWithoutWriting(t *testing.T) 
       "test": {
         "categories": {
           "default": {
-            "provider": "opencode-go",
+            "provider": "deepseek",
             "api_key": "stale-profile-key",
             "model": "deepseek-v4-flash"
           }
@@ -473,5 +473,39 @@ func TestTurnLogsAreOptIn(t *testing.T) {
 	fc.TurnLogsEnabled = &on
 	if !fc.IsTurnLogsEnabled() {
 		t.Fatal("explicit turn_logs_enabled=true was ignored")
+	}
+}
+
+func TestDisconnectSavedChatGPTKeepsAccountAndRejectsStaleSignOut(t *testing.T) {
+	defer setTestHome(t, t.TempDir())()
+	a := provider.Account{ID: "work", Label: "Personal", ProviderID: "chatgpt", Connection: provider.DefaultTemplates()["chatgpt"], OAuth: &provider.OAuthCredentials{AccessToken: "fixture"}}
+	fc := FileConfig{Accounts: map[string]provider.Account{a.ID: a}}
+	if err := SaveFileConfig(fc); err != nil {
+		t.Fatal(err)
+	}
+	a = LoadFileConfig().Accounts[a.ID]
+	application := &App{accounts: provider.NewAccountManager(fc.Accounts, nil)}
+	signedOut := provider.CloneAccount(a)
+	signedOut.OAuth = nil
+	change := setting.AccountChange{ID: a.ID, ProviderID: a.ProviderID, Before: &a, After: &signedOut}
+	if _, err := application.commitCoreAccount(change); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := LoadFileConfig().Accounts[a.ID]; !ok || got.OAuth != nil || got.Label != a.Label || got.Connection.AuthType != provider.AuthChatGPT {
+		t.Fatal("sign-out lost the account or retained its credentials")
+	}
+	if _, err := application.commitCoreAccount(setting.AccountChange{ID: a.ID, ProviderID: a.ProviderID, After: &signedOut}); err == nil {
+		t.Fatal("accepted an unsigned new connection")
+	}
+	newer := provider.CloneAccount(a)
+	newer.OAuth.AccessToken = "replacement"
+	if _, err := application.commitCoreAccount(setting.AccountChange{ID: a.ID, ProviderID: a.ProviderID, Before: &signedOut, After: &newer}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := application.commitCoreAccount(change); err == nil {
+		t.Fatal("a stale sign-out cleared a new sign-in")
+	}
+	if got := LoadFileConfig().Accounts[a.ID]; got.OAuth == nil || got.OAuth.AccessToken != "replacement" {
+		t.Fatal("replacement sign-in lost")
 	}
 }

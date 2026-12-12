@@ -205,14 +205,20 @@ func removeAccountDetail(label string, uses []string) string {
 
 // planResetDetail states what a usage reset does and what it costs.
 func planResetDetail(account string, reset settingsui.PlanResetPrompt, now time.Time) string {
-	detail := "The used limits of " + account + " are free again now. You cannot undo this."
+	detail := "This spends one reset for " + account + ". You cannot undo this."
+	if reset.Title != "" {
+		detail += "\nReset: " + reset.Title + "."
+	}
 	if reset.Available == 1 {
 		detail += " This is the last usage reset of the account."
 	} else {
 		detail += fmt.Sprintf(" The account has %d usage resets.", reset.Available)
 	}
 	if !reset.ExpiresAt.IsZero() {
-		detail += " Crude uses the one that expires first. It expires " + accounting.WhenText(reset.ExpiresAt, now) + "."
+		if reset.First && reset.Available > 1 {
+			detail += " This reset expires first."
+		}
+		detail += " It expires " + accounting.WhenText(reset.ExpiresAt, now) + "."
 	}
 	return detail
 }

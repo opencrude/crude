@@ -32,7 +32,7 @@ func TestChatGPTFormShowsSignInWhenNoOAuth(t *testing.T) {
 	}
 	m.SelectCategory(catAccounts)
 	buttons := strings.Join(NewSurface(theme.DefaultDark(), m).accountAuthBar.ButtonLabelsForTest(), " ")
-	if !strings.Contains(buttons, "Sign in") || !strings.Contains(buttons, "Disconnect") {
+	if !strings.Contains(buttons, "Sign in with ChatGPT") || strings.Contains(buttons, "Disconnect") {
 		t.Errorf("sign-in controls = %q", buttons)
 	}
 }
@@ -91,7 +91,7 @@ func TestSetChatGPTAuthSwapsRowsAndPreservesOAuthOnCollect(t *testing.T) {
 	updated, _ := m.Update(ChatGPTSignInResultMsg{AccountID: "cg", Generation: generation, Creds: &provider.OAuthCredentials{AccessToken: "AT", Email: "a@b.com"}})
 	m = &updated
 
-	if status := m.value(catAccounts, "chatgpt-status"); status != "Sign-in stored" {
+	if status := m.value(catAccounts, "chatgpt-status"); status != "Signed in" {
 		t.Errorf("status = %q", status)
 	}
 	if buttons := strings.Join(NewSurface(theme.DefaultDark(), m).accountAuthBar.ButtonLabelsForTest(), " "); !strings.Contains(buttons, "Disconnect") {
@@ -108,6 +108,7 @@ func TestSetChatGPTAuthSwapsRowsAndPreservesOAuthOnCollect(t *testing.T) {
 	}
 
 	// Sign-out clears OAuth and swaps back to the sign-in button.
+	_, generation = m.SignInRequest()
 	updated, _ = m.Update(ChatGPTSignOutMsg{AccountID: "cg", Generation: generation})
 	m = &updated
 	if got := m.accountEditor.draft.OAuth; got != nil {
@@ -167,5 +168,25 @@ func TestChatGPTSignInActionIsPaintedButton(t *testing.T) {
 	host.Paint(buf)
 	if !strings.Contains(bufferPlain(buf), "Sign in") {
 		t.Fatalf("sign-in button not painted:\n%s", bufferPlain(buf))
+	}
+}
+
+func TestChatGPTDisconnectWaitsForUpdate(t *testing.T) {
+	m := planAccountModel(t, map[string]provider.Account{"cg": signedInChatGPT("cg")})
+	s := NewSurface(theme.DefaultDark(), m)
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+	out := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.chatgpt.signout"})
+	m.Update(out.Cmd())
+	s.SetModel(m)
+	if !s.accountEditorBar.ActionEnabled("settings.account.commit") || m.accounts["cg"].OAuth == nil || m.value(catAccounts, "chatgpt-status") != "Ready to disconnect" {
+		t.Fatal("sign-out must be staged and possible to save")
+	}
+	change, err := m.accountEditChange()
+	if err != nil || !change.DisconnectsChatGPT() {
+		t.Fatalf("could not sign out: %v", err)
+	}
+	m.cancelAccountEdit()
+	if m.accounts["cg"].OAuth == nil {
+		t.Fatal("cancelling removed the sign-in")
 	}
 }

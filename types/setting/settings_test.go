@@ -425,13 +425,13 @@ func TestWorkspaceOverridesFromDiffNeverIncludesAccounts(t *testing.T) {
 func TestWorkspaceOverridesFromDiffOmitsAgentAPIKeys(t *testing.T) {
 	app := App{
 		Agents: Agents{Categories: map[string]Category{
-			"default": {Provider: "opencode-go", APIKey: "app-key", Model: "app-model"},
+			"default": {Provider: "deepseek", APIKey: "app-key", Model: "app-model"},
 		}},
 	}
 	ApplyAppDefaults(&app)
 	working := cloneAppSettings(app)
 	working.Agents.Categories["default"] = Category{
-		Provider: "opencode-go", APIKey: "ws-key", Model: "ws-model",
+		Provider: "deepseek", APIKey: "ws-key", Model: "ws-model",
 	}
 	got := WorkspaceOverridesFromDiff(app, working)
 	if strings.Contains(string(got.Agents), "ws-key") || strings.Contains(string(got.Agents), "app-key") {
