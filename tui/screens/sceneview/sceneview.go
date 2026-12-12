@@ -155,6 +155,23 @@ func (s *Screen) SetScene(scene *scene3d.Scene) {
 	s.request(false)
 }
 
+// ReplaceScene shows a new version of the scene, as after its file changed
+// on disk. The current view stays; Reset goes to the first view of the new
+// scene. The picture of the old scene stays until the first frame of the new
+// one arrives, so the pane does not flash. Passing nil clears the pane. The
+// caller must not change scene afterwards.
+func (s *Screen) ReplaceScene(scene *scene3d.Scene) {
+	if scene == nil || s.scene == nil {
+		s.SetScene(scene)
+		return
+	}
+	s.scene = scene
+	s.camera.Rehome(scene3d.NewCamera(scene))
+	s.floor = s.generation + 1
+	s.refreshStatus()
+	s.request(false)
+}
+
 // Scene returns the scene the pane shows.
 func (s *Screen) Scene() *scene3d.Scene { return s.scene }
 

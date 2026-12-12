@@ -66,6 +66,11 @@ func (c *Camera) SetHome() {
 	c.home = pose{target: c.Target, yaw: c.Yaw, pitch: c.Pitch, distance: c.Distance, fov: c.FOV, set: true}
 }
 
+// Rehome keeps the view of c and takes the home view of fresh, so that
+// Reset shows a changed scene from its new first view. fresh is usually
+// NewCamera of the changed scene.
+func (c *Camera) Rehome(fresh Camera) { c.home = fresh.home }
+
 // Reset returns to the view of the last SetHome, Fit or NewCamera.
 func (c *Camera) Reset() {
 	if !c.home.set {

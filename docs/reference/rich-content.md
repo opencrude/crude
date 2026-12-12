@@ -22,7 +22,7 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Tool output in the chat | ANSI text | `shellchat.Screen` | OSC 8 links | No |
 | Markdown file preview | Markdown | `shellchat.Screen` in document mode | Relative to the file | Yes, beside the file too |
 | SVG file preview | SVG | `shellchat.Screen` in document mode | — | The whole drawing |
-| 3D model file (OBJ, STL, PLY, OFF) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
+| 3D model file (OBJ, STL, PLY, OFF, glTF, GLB) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
 | Parameter information | Signature, then Markdown or plain documentation | `viewmodel.richReader` | Yes | Yes |
 | Problem readers (hover and **Show diagnostics**) | Plain text | `viewmodel.richReader` | Yes | — |
@@ -106,7 +106,11 @@ budget, and it shows a trace, not a document.
   terminal draws images, half-block cells otherwise. Each frame carries the
   screen's ID and a generation; the shell drops a frame of a closed tab, of
   another screen or of an older view. Moving Sixel frames larger than
-  640,000 pixels use the cell preview until the input stops.
+  640,000 pixels use the cell preview until the input stops. A model with
+  normals (glTF) shades each triangle corner with its normal; other models
+  shade each triangle flat. A reloaded model replaces the scene in the
+  same screen and keeps its camera; the old frame stays until the first
+  frame of the new model arrives.
 - **Notebook outputs.** A notebook cell output uses the same pictures:
   PNG, JPEG, GIF and SVG outputs go through `imagepreview`, and a Plotly
   figure with 3D traces (`mesh3d`, `surface`, `scatter3d`) is read by
@@ -154,6 +158,7 @@ documentation all use it, so they select, copy and scroll the same way.
 | 3D scene files, camera and renderer | `tui/scene3d/` |
 | 3D scene pane and frame worker | `tui/screens/sceneview/` |
 | 3D model file tabs | `tui/viewmodel/model_files.go` |
+| 3D model reload after file changes | `tui/viewmodel/model_reload.go` |
 
 ## Tests
 
@@ -174,4 +179,4 @@ documentation all use it, so they select, copy and scroll the same way.
   `TestSymbolDocumentationShowsEmbeddedImages`.
 - Loader, camera and renderer tests in `tui/scene3d`; pane, input and frame
   tests in `tui/screens/sceneview`; model tab journeys in
-  `tui/viewmodel/model_files_test.go`.
+  `tui/viewmodel/model_files_test.go` and `tui/viewmodel/model_reload_test.go`.

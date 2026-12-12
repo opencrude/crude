@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 
@@ -19,13 +20,16 @@ import (
 	"crude/types/usertext"
 )
 
-// A 3D model file (the catalog's model3d preview: OBJ, STL, PLY and OFF)
-// opens in a read-only "model:" tab, the way a raster image opens in an
-// "image:" tab: the same open routes, pane and window movement, close and
-// remembered panes. The file is read through the client file authority and
-// parsed by scene3d off Update before the tab appears. A sceneview.Screen
-// shows the scene; it draws frames on its own worker and posts each finished
-// frame back through the event bus.
+// A 3D model file (the catalog's model3d preview: OBJ, STL, PLY, OFF, glTF
+// and GLB) opens in a read-only "model:" tab, the way a raster image opens in
+// an "image:" tab: the same open routes, pane and window movement, close and
+// remembered panes. The file, and any buffer file that a glTF model refers
+// to, is read through the client file authority and parsed by scene3d off
+// Update before the tab appears. A sceneview.Screen shows the scene; it draws
+// frames on its own worker and posts each finished frame back through the
+// event bus. A file change that the project watcher reports for the model or
+// one of its buffer files reads and parses the model again, and the tab
+// keeps its view (see model_reload.go).
 
 const modelTabPrefix = "model:"
 
@@ -78,32 +82,70 @@ func (m *App) activeSceneView() *sceneview.Screen {
 
 // preparePaneModel reads and parses a model file. It runs on a client I/O
 // worker and holds the shared viewer lane while the whole file is in memory.
-func preparePaneModel(ctx context.Context, files shellport.ClientFiles, path string, external bool, lane chan struct{}) (*scene3d.Scene, error) {
+// A file that the model refers to, such as a glTF buffer, is read with the
+// same authority as the model; scene3d gives only paths inside the model's
+// folder. It returns the paths of those files, so that a change to one of
+// them reloads the model.
+func preparePaneModel(ctx context.Context, files shellport.ClientFiles, path string, external bool, lane chan struct{}) (*scene3d.Scene, []string, error) {
 	if err := claimPaneImageWork(ctx, lane); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { <-lane }()
 	data, err := readPaneImage(ctx, files, path, external)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return scene3d.Load(path, data)
+	var resources []string
+	read := func(rel string) ([]byte, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		resource := modelResourcePath(path, rel, files != nil)
+		resources = append(resources, resource)
+		return readPaneImage(ctx, files, resource, external)
+	}
+	scene, err := scene3d.LoadWithResources(path, data, read)
+	if err != nil {
+		return nil, nil, err
+	}
+	return scene, resources, nil
+}
+
+// modelResourcePath joins rel, a clean slash-separated path inside the
+// model's folder, to that folder. Core paths are slash-separated and keep
+// any backslash as part of a name; local paths use this system's rules.
+func modelResourcePath(model, rel string, core bool) string {
+	if core {
+		return pathpkg.Join(pathpkg.Dir(model), rel)
+	}
+	return filepath.Join(filepath.Dir(model), filepath.FromSlash(rel))
 }
 
 // modelOpenFailure is the notice for a model that did not open: what failed,
 // the plain reason and what to do.
 func modelOpenFailure(err error) string {
-	const what = "Could not open the 3D model"
+	return modelFailure("Could not open the 3D model", err)
+}
+
+// modelFailure writes what failed, the plain reason for a model read or
+// parse error and what to do.
+func modelFailure(what string, err error) string {
 	switch {
 	case errors.Is(err, scene3d.ErrTooLarge):
 		return usertext.Join(what, "The model is larger than Crude can show", "Use a smaller or simplified model")
 	case errors.Is(err, scene3d.ErrEmpty):
 		return usertext.Join(what, "The file has no shapes to show")
+	case errors.Is(err, scene3d.ErrUnsupported):
+		return usertext.Join(what, "The model uses a feature that Crude cannot show, such as compressed meshes",
+			"Export the model again without compression or extensions")
+	case errors.Is(err, scene3d.ErrResource):
+		return usertext.Join(what, "Could not read a file that the model uses",
+			"Keep the buffer files of the model in its folder, then try again")
 	case errors.Is(err, scene3d.ErrFormat):
-		return usertext.Join(what, "The file is not a valid OBJ, STL, PLY or OFF model")
+		return usertext.Join(what, "The file is not a valid OBJ, STL, PLY, OFF or glTF model")
 	}
 	return usertext.Join(what, usertext.ReasonOr(err, "Make sure that the file is a model of 64 MiB or less, then try again"))
 }
@@ -121,7 +163,7 @@ func (m *App) newSceneScreen(id window.TabID) *sceneview.Screen {
 
 // showPaneModel selects the pane's tab for path, or adds one that shows
 // scene. It reports whether a tab shows the model.
-func (m *App) showPaneModel(path string, group window.GroupID, activate bool, scene *scene3d.Scene) bool {
+func (m *App) showPaneModel(path string, group window.GroupID, activate bool, scene *scene3d.Scene, resources []string) bool {
 	if m.Win == nil || !m.Win.HasGroup(group) {
 		return false
 	}
@@ -145,7 +187,7 @@ func (m *App) showPaneModel(path string, group window.GroupID, activate bool, sc
 	screen := m.newSceneScreen(tab.ID)
 	m.configureSceneGraphics(screen)
 	screen.SetScene(scene)
-	p.views[tab.ID] = &mainPaneView{scene: screen}
+	p.views[tab.ID] = &mainPaneView{scene: screen, modelResources: resources}
 	if activate {
 		m.unfocus()
 		m.handleTabSwitch()

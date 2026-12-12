@@ -113,6 +113,16 @@ func readPaneImage(ctx context.Context, files shellport.ClientFiles, path string
 	return data, err
 }
 
+// paneReadAuthority returns the file authority that reads a viewer file:
+// the core's client files, with external authority for a path outside the
+// project, or nil to read the local disk. It is lexical and safe on Update.
+func paneReadAuthority(files shellport.ClientFiles, remote bool, root, path string) (shellport.ClientFiles, bool) {
+	if !remote {
+		return nil, false
+	}
+	return files, !clientPathWithinRoot(files.CanonicalClientPath(root), path)
+}
+
 // clientPathWithinRoot compares core-canonical paths without applying this
 // shell's operating-system path rules to a foreign core's paths.
 func clientPathWithinRoot(root, candidate string) bool {

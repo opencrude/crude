@@ -76,6 +76,8 @@ type mainPaneView struct {
 	notebookSource               bool                 // the notebook tab shows its JSON text
 	notebookRevision             uint64               // the editor revision the notebook shows
 	scene                        *sceneview.Screen    // a 3D model tab
+	modelResources               []string             // the files that a model tab's model refers to
+	modelReload                  uint64               // the newest reload request of a model tab
 	deck                         *deckMount
 	reflowContentW, reflowInnerW int
 	chatSource, chatGeneration   uint64

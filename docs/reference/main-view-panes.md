@@ -154,12 +154,28 @@ for later images or placement changes.
 
 ### 3D model files
 
-Opening an OBJ, STL, PLY or OFF file uses the normal file-tab and pane routes
-(tree, Go to File, Find in Files, links, Open to the side, Open in window,
-drag to a pane), but never creates a text document or sends the file to a
-language server. The catalog's `model3d` file preview selects these
-extensions; the tab title is `model:` and the file path, and the tab shows
-the file's icon and name. The tooltip shows the whole path.
+Opening an OBJ, STL, PLY, OFF, glTF (`.gltf`) or GLB file uses the normal
+file-tab and pane routes (tree, Go to File, Find in Files, links, Open to
+the side, Open in window, drag to a pane), but never creates a text document
+or sends the file to a language server. The catalog's `model3d` file preview
+selects these extensions; the tab title is `model:` and the file path, and
+the tab shows the file's icon and name. The tooltip shows the whole path. A
+`.gltf` file keeps the JSON language for diffs and search, but it opens in
+the model view.
+
+A glTF 2.0 model shows the meshes of its default scene with all node
+transforms (matrix, or translation, rotation and scale). Triangles,
+triangle strips and fans, lines and points are drawn, with 8-bit, 16-bit or
+32-bit indices, normals for smooth shading, the material's base color and
+the per-vertex `COLOR_0` colors. Textures, skins, morph targets and
+animations are not drawn; the shell header names them. A buffer comes from
+the GLB binary chunk, from a base64 `data:` URI, or from a file in the
+model's folder or a folder below it. Crude reads such a file with the same
+file authority and size limit as the model. It never reads a buffer from
+the network or from a path that leaves the model's folder. A model that
+needs a required extension (for example Draco or meshopt compression) or a
+sparse accessor opens no tab; the notice says that the model uses a feature
+that Crude cannot show.
 
 The model opens at a view that shows all of it, with axes. Drag turns the
 view around the model. Right-drag, middle-drag or Shift+drag moves it, and a
@@ -174,13 +190,23 @@ work as in every tab.
 
 The read uses the same file authorities and the same single work slot as
 image files, off Update. A file is limited to 64 MiB, 16,777,216 vertices,
-8,388,608 triangles and 8,388,608 points. A file that is too large, that has
-no shapes or that is not a valid model opens no tab; a notice says why. The
-tab keeps the parsed scene, not a copy of the file: close and open the tab
-again to see external changes. An explicit file-tree rename retargets the
-tab; deleting the file through the tree closes it. Each view keeps its own
-camera; splitting a pane opens a separate view. Remembered panes reopen the
-model at its first view.
+8,388,608 triangles and 8,388,608 points; the buffer files of a glTF model
+are limited to 64 MiB together. A file that is too large, that has no shapes
+or that is not a valid model opens no tab; a notice says why.
+
+The tab keeps the parsed scene, not a copy of the file. When the project's
+file watcher reports a change to the model file or to one of its buffer
+files, the tab waits 250 ms for more changes, then reads and parses the
+model again off Update. The local file tree watcher and the core's file
+watcher both trigger this; a core resync reloads every model tab. The new
+model replaces the old one in the same view: the view keeps its camera, and
+Reset goes to the first view of the new model. If the new file does not
+open, the tab keeps the last model and a notice says why. Files outside the
+project folder are not watched: close and open the tab again to see their
+changes. An explicit file-tree rename retargets the tab; deleting the file
+through the tree closes it. Each view keeps its own camera; splitting a
+pane opens a separate view. Remembered panes reopen the model at its first
+view.
 
 Frames are drawn on the pane's worker, never on Update: Kitty or Sixel
 pixels with measured cell geometry, or the half-block cell preview without

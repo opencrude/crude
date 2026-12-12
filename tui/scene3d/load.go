@@ -9,19 +9,27 @@ import (
 )
 
 // Supported reports whether name has the extension of a 3D file that Load
-// reads: .obj, .stl, .ply or .off.
+// reads: .obj, .stl, .ply, .off, .gltf or .glb.
 func Supported(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".obj", ".stl", ".ply", ".off":
+	case ".obj", ".stl", ".ply", ".off", ".gltf", ".glb":
 		return true
 	}
 	return false
 }
 
-// Load reads a 3D file. It recognizes PLY, OFF, binary STL and Plotly JSON by
-// content, then uses the extension of name, and reads anything else as
-// Wavefront OBJ when it looks like one.
+// Load reads a 3D file that holds all of its data. It is
+// LoadWithResources with no resource reader, so a glTF file whose buffers
+// are in other files returns ErrResource.
 func Load(name string, data []byte) (*Scene, error) {
+	return LoadWithResources(name, data, nil)
+}
+
+// LoadWithResources reads a 3D file. It recognizes binary glTF, PLY, OFF,
+// binary STL and Plotly JSON by content, then uses the extension of name,
+// and reads anything else as Wavefront OBJ when it looks like one. read
+// gives the files that a glTF file refers to; see ReadResource.
+func LoadWithResources(name string, data []byte, read ReadResource) (*Scene, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%w: %d bytes, the limit is %d", ErrTooLarge, len(data), MaxBytes)
 	}
@@ -30,6 +38,8 @@ func Load(name string, data []byte) (*Scene, error) {
 	ext := strings.ToLower(filepath.Ext(name))
 	head := bytes.TrimLeft(bytes.TrimPrefix(data[:min(len(data), 512)], []byte("\xef\xbb\xbf")), " \t\r\n")
 	switch {
+	case bytes.HasPrefix(data, []byte(glbMagic)) || ext == ".gltf" || ext == ".glb":
+		s, err = LoadGLTF(data, read)
 	case bytes.HasPrefix(data, []byte("ply\n")) || bytes.HasPrefix(data, []byte("ply\r\n")):
 		s, err = LoadPLY(data)
 	case offHeader(head):

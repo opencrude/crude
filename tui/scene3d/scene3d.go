@@ -1,8 +1,8 @@
 // Package scene3d holds 3D scenes and draws them into pixels on the CPU.
 //
 // A Scene is a set of triangle meshes, line sets and point sets. Loaders read
-// Wavefront OBJ, STL (ASCII and binary), PLY (ASCII and binary) and OFF files,
-// and Plotly figures as Jupyter carries them. Every loader bounds its input
+// Wavefront OBJ, STL (ASCII and binary), PLY (ASCII and binary), OFF and
+// glTF 2.0 (.gltf and .glb) files, and Plotly figures as Jupyter carries them. Every loader bounds its input
 // and returns an error for malformed data; none panics. Camera is an orbit
 // camera, and Renderer draws a Scene through it with a z-buffer on all CPU
 // cores. The package has no UI or terminal dependencies.
@@ -34,6 +34,13 @@ var (
 	ErrEmpty = errors.New("scene has nothing to draw")
 	// ErrFormat reports input that is not in the expected format.
 	ErrFormat = errors.New("not a supported 3D format")
+	// ErrUnsupported reports a valid file that needs a feature the loaders do
+	// not have, such as a compressed glTF mesh.
+	ErrUnsupported = errors.New("3D file uses a feature that is not supported")
+	// ErrResource reports a file that a 3D file refers to and that cannot be
+	// read: it is missing, outside the folder of the 3D file or on another
+	// host.
+	ErrResource = errors.New("cannot read a file that the 3D file refers to")
 )
 
 // Vec3 is a point or direction in 3D space.
@@ -115,6 +122,9 @@ func (b Box) Radius() float64 {
 // Mesh is a set of triangles. Triangles index Positions. VertexColors, when
 // set, has one color for each position and FaceColors one for each triangle;
 // FaceColors wins over VertexColors, and Color is used when neither is set.
+// Normals, when set, has one unit normal for each position, and the renderer
+// shades each corner of a triangle with it; a zero normal, or no Normals,
+// shades the corner with the flat normal of the triangle.
 type Mesh struct {
 	Name         string
 	Positions    []Vec3
@@ -122,6 +132,7 @@ type Mesh struct {
 	VertexColors []color.RGBA
 	FaceColors   []color.RGBA
 	Color        color.RGBA
+	Normals      []Vec3
 }
 
 // LineSet is a set of straight segments between Vertices. Colors, when set,

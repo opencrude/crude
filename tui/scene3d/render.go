@@ -374,6 +374,15 @@ func setupTriangles(j *renderJob, m *Mesh, verts []viewVertex, view View, f *fra
 		}
 		shade := light.Ambient + light.Diffuse*math.Abs(normal.Dot(light.Direction))
 		shade = min(shade, 1.2)
+		shades := [3]float64{shade, shade, shade}
+		if len(m.Normals) == len(verts) {
+			for k := range 3 {
+				if vn := m.Normals[ix[k]]; vn != (Vec3{}) {
+					cam := Vec3{vn.Dot(view.right), vn.Dot(view.up), vn.Dot(view.forward)}
+					shades[k] = min(light.Ambient+light.Diffuse*math.Abs(cam.Dot(light.Direction)), 1.2)
+				}
+			}
+		}
 		var colors [3][3]float64
 		vertexColored := false
 		switch {
@@ -397,8 +406,11 @@ func setupTriangles(j *renderJob, m *Mesh, verts []viewVertex, view View, f *fra
 		}
 		for k := range colors {
 			for ch := range 3 {
-				colors[k][ch] *= shade
+				colors[k][ch] *= shades[k]
 			}
+		}
+		if shades[0] != shades[1] || shades[0] != shades[2] {
+			vertexColored = true
 		}
 		if inA && inB && inC {
 			emitTriangle(j, f, [3]float64{a.sx, b.sx, c.sx}, [3]float64{a.sy, b.sy, c.sy},

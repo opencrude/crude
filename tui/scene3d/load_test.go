@@ -272,12 +272,16 @@ func TestLoadPicksParserByContentAndExtension(t *testing.T) {
 // fixtures are valid inputs of every format, used to make malformed ones.
 func fixtures() map[string][]byte {
 	tris := [][3]Vec3{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}}
+	square, squareText := squareGLTF("")
+	_, embedded := squareGLTF("data:")
 	return map[string][]byte{
-		"a.obj": []byte(objFixture),
-		"b.stl": binarySTL("solid b", tris),
-		"c.stl": []byte("solid c\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid\n"),
-		"d.ply": []byte(strings.Replace(plyHeaderText, "%s", "ascii", 1) + "0 0 0 255 0 0\n1 0 0 0 255 0\n1 1 0 0 0 255\n0 1 0 9 9 9\n4 0 1 2 3\n3 3 2 1\n2 7 8\n"),
-		"e.off": []byte("COFF\n3 1 0\n0 0 0 1 0 0 1\n1 0 0 0 1 0 1\n0 1 0 0 0 1 1\n3 0 1 2 255 0 0\n"),
+		"g.glb":  glb(squareText, square.bin),
+		"h.gltf": embedded,
+		"a.obj":  []byte(objFixture),
+		"b.stl":  binarySTL("solid b", tris),
+		"c.stl":  []byte("solid c\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid\n"),
+		"d.ply":  []byte(strings.Replace(plyHeaderText, "%s", "ascii", 1) + "0 0 0 255 0 0\n1 0 0 0 255 0\n1 1 0 0 0 255\n0 1 0 9 9 9\n4 0 1 2 3\n3 3 2 1\n2 7 8\n"),
+		"e.off":  []byte("COFF\n3 1 0\n0 0 0 1 0 0 1\n1 0 0 0 1 0 1\n0 1 0 0 0 1 1\n3 0 1 2 255 0 0\n"),
 		"f.json": []byte(`{"data":[{"type":"mesh3d","x":{"dtype":"f8","bdata":"AAAAAAAAAAAAAAAAAADwPwAAAAAAAAAA"},"y":[0,0,1],"z":[0,0,0],"i":[0],"j":[1],"k":[2],` +
 			`"intensity":[0,1,2],"colorscale":"Viridis"},{"type":"surface","z":[[1,2],[3,4]]},{"type":"cone"}],"layout":{"scene":{"camera":{"eye":{"x":1,"y":1,"z":1}}}}}`),
 	}
@@ -319,7 +323,7 @@ func TestMalformedInputNeverPanics(t *testing.T) {
 		for i := range garbage {
 			garbage[i] = byte(rng.IntN(256))
 		}
-		for _, name := range []string{"x.obj", "x.stl", "x.ply", "x.off", "x"} {
+		for _, name := range []string{"x.obj", "x.stl", "x.ply", "x.off", "x.gltf", "x.glb", "x"} {
 			_, _ = Load(name, garbage)
 		}
 		_, _ = FromPlotly(garbage)

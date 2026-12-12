@@ -109,8 +109,10 @@ for canonical text and local drafts.
 
 File previews are presentation metadata. `insight/catalog/file_previews.json`
 selects a preview for a specific file format that shares its syntax with
-other file types (`svg`), or a read-only viewer for a format that has no
-source language (`model3d` for OBJ, STL, PLY and OFF models). `PreviewForPath`
+other file types (`svg`), or a read-only viewer for a model format
+(`model3d` for OBJ, STL, PLY, OFF, glTF and GLB models). Only `.gltf` of
+these has a source language (JSON); the language stays for diffs and
+search, and the file opens in the viewer. `PreviewForPath`
 applies that mapping first, then the language's `markdown_preview` flag.
 Neither choice changes the selected source grammar or server. See
 [rich content](./rich-content.md).

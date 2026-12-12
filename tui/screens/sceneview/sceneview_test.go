@@ -520,3 +520,46 @@ func TestSameTokensDrawNoFrame(t *testing.T) {
 		t.Fatalf("setting the same tokens requested %d frames", s.generation-gen)
 	}
 }
+
+// A changed scene keeps the user's view, keeps the old picture until the new
+// one arrives, drops frames of the old scene and resets to the new scene's
+// first view.
+func TestReplaceSceneKeepsTheViewAndThePictureUntilTheNewFrame(t *testing.T) {
+	s, host, f := mount(t, 40, 21)
+	s.SetScene(cube())
+	settle(t, s, f)
+	key(host, 'l')
+	key(host, '+')
+	settle(t, s, f)
+	shown := s.shown
+	key(host, 'l')
+	old := f.next(t)
+	view := s.Camera()
+
+	bigger := cube()
+	for i := range bigger.Meshes[0].Positions {
+		bigger.Meshes[0].Positions[i] = bigger.Meshes[0].Positions[i].Scale(10)
+	}
+	bigger.Unsupported = nil
+	s.ReplaceScene(bigger)
+	if s.Scene() != bigger || s.shown != shown {
+		t.Fatal("the new scene did not keep the old picture until its first frame")
+	}
+	if got := s.Camera(); got.Target != view.Target || got.Distance != view.Distance || got.Yaw != view.Yaw || got.Pitch != view.Pitch {
+		t.Fatalf("the view changed: %+v -> %+v", view, got)
+	}
+	if strings.Contains(s.Status(), "cone") {
+		t.Fatalf("the status still describes the old scene: %q", s.Status())
+	}
+	if s.Apply(old) {
+		t.Fatal("a frame of the old scene was shown after the change")
+	}
+	settle(t, s, f)
+	if s.shown == shown {
+		t.Fatal("the new scene drew no frame")
+	}
+	key(host, '0')
+	if want := scene3d.NewCamera(bigger); s.Camera().Distance != want.Distance || s.Camera().Target != want.Target {
+		t.Fatalf("Reset did not go to the new scene's first view: %+v, want %+v", s.Camera(), want)
+	}
+}

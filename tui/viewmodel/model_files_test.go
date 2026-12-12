@@ -254,10 +254,18 @@ func TestModelFileInvalidAndOversizedFilesShowTheErrorAndOpenNoTab(t *testing.T)
 		name, want string
 		write      func(t *testing.T, path string)
 	}{
-		{"broken.ply", "not a valid OBJ, STL, PLY or OFF model", func(t *testing.T, path string) {
+		{"broken.ply", "not a valid OBJ, STL, PLY, OFF or glTF model", func(t *testing.T, path string) {
 			if err := os.WriteFile(path, []byte("ply\nformat nonsense 9\nend_header\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
+		}},
+		{"escape.gltf", "Could not read a file that the model uses", func(t *testing.T, path string) {
+			// The buffer exists, but outside the model's folder: it is never read.
+			writeModelBytes(t, filepath.Join(filepath.Dir(filepath.Dir(path)), "secret.bin"), squareBin(1))
+			writeModelBytes(t, path, []byte(squareGLTFText("../secret.bin", false)))
+		}},
+		{"draco.glb", "feature that Crude cannot show", func(t *testing.T, path string) {
+			writeModelBytes(t, path, []byte(`{"asset":{"version":"2.0"},"extensionsRequired":["KHR_draco_mesh_compression"]}`))
 		}},
 		{"empty.obj", "no shapes to show", func(t *testing.T, path string) {
 			if err := os.WriteFile(path, []byte("# nothing here\n"), 0o600); err != nil {

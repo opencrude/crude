@@ -39,6 +39,7 @@ type paneFilePrepared struct {
 	imageTab    window.TabID
 	modelFile   bool
 	model       *scene3d.Scene
+	modelFiles  []string // the files that model refers to
 	modelTab    window.TabID
 	recovery    clientstate.EditorRecoveryRecord
 	recoveryErr error
@@ -160,10 +161,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 						file.path = filepath.Clean(abs)
 					}
 				}
-				readFiles, external := shellport.ClientFiles(nil), false
-				if remoteFiles {
-					readFiles, external = files, !clientPathWithinRoot(files.CanonicalClientPath(root), file.path)
-				}
+				readFiles, external := paneReadAuthority(files, remoteFiles, root, file.path)
 				switch {
 				case image:
 					file.imageTab = existingImages[file.path]
@@ -173,7 +171,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 				case model:
 					file.modelTab = existingModels[file.path]
 					if file.err == nil && file.modelTab == 0 {
-						file.model, file.err = preparePaneModel(ctx, readFiles, file.path, external, imageLane)
+						file.model, file.modelFiles, file.err = preparePaneModel(ctx, readFiles, file.path, external, imageLane)
 					}
 				}
 				msg.files = append(msg.files, file)
@@ -342,7 +340,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 				}
 				continue
 			}
-			if m.showPaneModel(file.path, msg.group, foreground, file.model) {
+			if m.showPaneModel(file.path, msg.group, foreground, file.model, file.modelFiles) {
 				opened = true
 			}
 			continue

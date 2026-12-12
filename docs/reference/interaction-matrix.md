@@ -108,7 +108,7 @@ on return or restart. Header telemetry follows the focused group.
 | Markdown or SVG file | File tree, Open File or a file link; icon toolbar, Alt+V or the palette's Markdown commands switch Preview / Side by side / Source | Preview keys scroll the rendered document (arrows, Page Up/Down, Space, Home/End), Ctrl+F finds in it, Ctrl+S saves and edit keys do nothing. Side by side keeps the keys in the editor; the preview follows the pointer and the wheel, and each side follows the other. |
 | Image file viewer | File tree or Open File in Pane; wheel or `+`/`-` zoom, `0` fits, arrows / drag pan, Shift+wheel pans sideways, Esc or Ctrl+W closes | Mouse zoom keeps the source point under the pointer where bounds permit. Read-only PNG, JPEG, GIF first frame, WebP and BMP tabs; SVG remains source. Independent pane views use Kitty or Sixel pixels when supported and a cell preview otherwise. Close and reopen to read external file changes. |
 
-| 3D model view | File tree, Go to File or Open File in Pane opens an OBJ, STL, PLY or OFF file; see [3D model view](#3d-model-view) | Read-only. Each pane view has its own camera. Kitty or Sixel pixels when supported, a cell preview otherwise. Close and reopen to read external file changes. |
+| 3D model view | File tree, Go to File or Open File in Pane opens an OBJ, STL, PLY, OFF, glTF or GLB file; see [3D model view](#3d-model-view) | Read-only. Each pane view has its own camera. Kitty or Sixel pixels when supported, a cell preview otherwise. A change to the file in the project folder reloads the model and keeps the camera; see [3D model files](main-view-panes.md#3d-model-files). |
 | Notebook view | File tree, Go to File or Open File in Pane opens an `.ipynb` file; see [Notebook view](#notebook-view) | An editor tab that shows cells. Alt+V shows the JSON source and again the cells. Cell changes are editor edits, so Undo and Save work as in every file. Kernels run in the core. |
 
 ### 3D model view
@@ -121,7 +121,7 @@ switching, palette, Ctrl+W, quit) work as in every tab.
 | Turn the view | Drag; arrows or H, J, K, L | One arrow step turns 15 degrees. A drag across the shorter side of the view turns half a circle |
 | Move the view | Right-drag, middle-drag or Shift+drag; Shift+arrows | A right press on the view opens no context menu; on the toolbar it keeps its menu. Host capture keeps any drag active outside the pane until release |
 | Zoom | Wheel at the pointer; `+`/`=` and `-`/`_`; toolbar Zoom in / Zoom out | The point under the pointer stays in place |
-| Reset the view | `0` or R; toolbar Reset view | Returns to the first view of the model |
+| Reset the view | `0` or R; toolbar Reset view | Returns to the first view of the model, or of the new model after a reload |
 | Change the style | W; toolbar Change style | Solid, solid with edges, wireframe |
 | Show or hide the axes | A | |
 | Toolbar | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |

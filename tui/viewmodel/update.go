@@ -393,7 +393,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.finishUserTreeReveal(msg)
 	case shellport.ClientFilesChangedMsg:
 		if msg.Owner == m.ws {
-			return m, m.applyCoreFileChanges(msg.Changes)
+			return m, tea.Batch(m.applyCoreFileChanges(msg.Changes), m.reloadCoreModelFiles(msg.Changes))
 		}
 		return m, nil
 	case clientProjectReplaceMsg:
@@ -529,6 +529,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.applyNotebookFrame(msg) {
 			m.applySceneFrame(msg)
 		}
+	case modelReloadDueMsg:
+		return m, m.startModelReload(msg)
+	case modelReloadedMsg:
+		m.applyModelReloaded(msg)
 	case picturesReadyMsg:
 		m.applyPicturesReady(msg)
 	case perfReportSavedMsg:
@@ -1232,6 +1236,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		m.git.expireRepositoryState(msg.FilePath)
 		if cmd := m.handleFileWatcherEvent(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+		if cmd := m.reloadLocalModelFiles(msg.FilePath); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 		if m.Tree != nil && m.Tree.Model != nil {
