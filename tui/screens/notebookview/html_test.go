@@ -127,7 +127,9 @@ func TestHTMLWideTableIsClipped(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("<table><tr>")
 	for i := range 12 {
-		b.WriteString("<th>column" + itoa(i) + "</th>")
+		b.WriteString("<th>column")
+		b.WriteString(itoa(i))
+		b.WriteString("</th>")
 	}
 	b.WriteString("</tr><tr>")
 	for range 12 {
@@ -148,11 +150,17 @@ func TestHTMLWideTableIsClipped(t *testing.T) {
 	}
 }
 
+func writeNumberRow(b *strings.Builder, n int) {
+	b.WriteString("<tr><td>")
+	b.WriteString(itoa(n))
+	b.WriteString("</td></tr>")
+}
+
 func TestHTMLLongTableIsCut(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("<table>")
 	for i := range maxTableRows + 20 {
-		b.WriteString("<tr><td>" + itoa(i) + "</td></tr>")
+		writeNumberRow(&b, i)
 	}
 	b.WriteString("</table>")
 	got := htmlText(t, b.String(), 40)
@@ -264,7 +272,7 @@ func TestLargeHTMLIsReadOnAWorker(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("<table><tr><th>n</th></tr>")
 	for i := 0; b.Len() <= htmlInlineBytes; i++ {
-		b.WriteString("<tr><td>" + itoa(i) + "</td></tr>")
+		writeNumberRow(&b, i)
 	}
 	b.WriteString("</table>")
 	hs := newHarness(t, 80, 24)

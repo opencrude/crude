@@ -158,6 +158,11 @@ func TestWithHintsMatchesLegacyResourceHints(t *testing.T) {
 		map[string]any{"python": map[string]any{"analysis": map[string]any{"autoSearchPaths": true, "diagnosticMode": "workspace"}}})
 	jsonEqual(t, "typescript init", server("typescript-language-server").WithHints(0, 2048).InitializationOptions,
 		map[string]any{"maxTsServerMemory": 2048, "tsserver": map[string]any{"useSyntaxServer": "never"}})
+	jsonServer := server("vscode-json-language-server")
+	jsonEqual(t, "JSON validation", jsonServer.WithHints(0, 0).Settings,
+		map[string]any{"json": map[string]any{"validate": map[string]any{"enable": true}}})
+	jsonServer.Settings = map[string]any{"json": map[string]any{"validate": map[string]any{"enable": false}}}
+	jsonEqual(t, "explicit JSON validation", jsonServer.WithHints(0, 0).Settings, jsonServer.Settings)
 
 	// The source entry is not changed by applying hints.
 	if s := server("gopls"); len(s.Environment) != 0 || len(s.Settings) != 0 {

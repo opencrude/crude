@@ -1424,7 +1424,7 @@ func TestDefaultNumWorkers(t *testing.T) {
 
 func BenchmarkSortModeString(b *testing.B) {
 	var s string
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		s = fastwalk.SortMode(10).String()
 	}
 	if b.Failed() {
@@ -1686,7 +1686,7 @@ func BenchmarkWalkComparison(b *testing.B) {
 	case "godirwalk":
 		b.Fatal("comparisons with godirwalk are no longer supported")
 	case "filepath":
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			err := filepath.WalkDir(*benchDir, func(_ string, _ fs.DirEntry, _ error) error {
 				return nil
 			})

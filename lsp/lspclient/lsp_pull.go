@@ -38,8 +38,7 @@ import (
 const (
 	pushPart = "push"
 	pullPart = "pull\x00"
-	// After this many unanswered pulls in a row a provider is treated as
-	// absent for the rest of the launch, and the server's pushes remain.
+	// Pause a silent provider after this many independent timeouts.
 	pullTimeoutLimit = 3
 )
 
@@ -98,6 +97,13 @@ func (l *LSPIntegration) PullDiskDiagnostics(ctx context.Context, path, language
 	}
 	l.mu.Lock()
 	valid := l.launch == launch && l.openFiles[path] == nil && ctx.Err() == nil
+	if valid {
+		for _, provider := range launch.pull.providers {
+			if slices.Contains(ids, provider.Identifier) && selectorMatches(provider.Selector, path, language) {
+				provider.silence.reset(launch.pull.issued)
+			}
+		}
+	}
 	l.mu.Unlock()
 	if !valid {
 		return insight.DiagnosticPublication{}, context.Canceled
@@ -124,6 +130,7 @@ type documentPull struct {
 	done     chan struct{}
 	version  int // version of the request in flight
 	inFlight bool
+	timedOut bool
 	again    bool // pull again for the current version when this one ends
 	// resultID and kept are the last full report, which an "unchanged"
 	// answer refers to.
@@ -135,20 +142,62 @@ type documentPull struct {
 // or one dynamic registration ID.
 type pullProvider struct {
 	lsp.DiagnosticSupport
-	timeouts int
-	disabled bool
+	silence pullSilence
+}
+
+// Several documents can wait on the same slow analysis. Only a request
+// started after the last timeout can establish another period of silence.
+// A response also fences off timeouts from requests already in flight.
+type pullSilence struct {
+	through uint64
+	count   int
+}
+
+func (s *pullSilence) timeout(request, issued uint64) {
+	if request > s.through {
+		s.through = issued
+		s.count++
+	}
+}
+
+func (s *pullSilence) reset(issued uint64) {
+	s.through, s.count = issued, 0
+}
+
+func (s *pullSilence) paused() bool { return s.count >= pullTimeoutLimit }
+
+// An empty push may cover fewer checks than a document request. Keep it
+// pending until the server answers, including a refusal for this file kind.
+// A timeout is not a refusal and cannot confirm the file is clean.
+func (s *openFileState) incompletePull(p *pullState, path string) bool {
+	for _, pull := range s.pulls {
+		if pull.inFlight || pull.timedOut && pull.version == s.version {
+			return true
+		}
+	}
+	if p != nil {
+		for _, provider := range p.providers {
+			if provider.silence.paused() && selectorMatches(provider.Selector, path, s.languageID) {
+				if _, answered := s.parts[pullPart+provider.Identifier]; !answered {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // pullState belongs to one launch. Its maps are guarded by LSPIntegration.mu;
 // work ends with the launch and wg joins its goroutines.
 type pullState struct {
-	work            context.Context
-	stopWork        context.CancelFunc
-	wg              sync.WaitGroup
-	providers       map[string]*pullProvider
-	command         *catalog.DiagnosticCommand
-	commandSlot     chan struct{}
-	commandTimeouts int
+	work           context.Context
+	stopWork       context.CancelFunc
+	wg             sync.WaitGroup
+	issued         uint64 // document request order within this launch
+	providers      map[string]*pullProvider
+	command        *catalog.DiagnosticCommand
+	commandSlot    chan struct{}
+	commandSilence pullSilence
 
 	// background queues documents of inter-file providers, by identifier.
 	background map[string][]string
@@ -253,7 +302,10 @@ func (l *LSPIntegration) registerCapabilities(launch *lspLaunch, params json.Raw
 		l.mu.Unlock()
 		return errors.New("language server launch ended")
 	}
-	maps.Copy(launch.pull.providers, diagnostics)
+	for id, provider := range diagnostics {
+		provider.silence.reset(launch.pull.issued)
+		launch.pull.providers[id] = provider
+	}
 	if len(completions) > 0 {
 		if launch.completions == nil {
 			launch.completions = make(map[string]registeredCompletion)
@@ -323,7 +375,7 @@ func (l *LSPIntegration) finishRegistrationLocked(launch *lspLaunch, diagnostics
 					removed = true
 				}
 			}
-			if removed {
+			if removed || state.pendingClear {
 				deliveries = append(deliveries, l.publishPartsLocked(launch, path, state))
 			}
 		}
@@ -347,7 +399,7 @@ func (p *pullState) documentIdentifiers(path, language string) []string {
 			ids = append(ids, provider.Identifier)
 		}
 	}
-	if len(ids) == 0 && p.command != nil && p.commandTimeouts < pullTimeoutLimit {
+	if len(ids) == 0 && p.command != nil && !p.commandSilence.paused() {
 		return []string{commandDiagnosticID}
 	}
 	return ids
@@ -367,17 +419,20 @@ func (l *LSPIntegration) RecheckByReopening(path string, observedSave bool) bool
 	return l.launch.pull == nil || len(l.launch.pull.documentIdentifiers(path, state.languageID)) == 0
 }
 
-// RefreshDiagnostics asks the running server for fresh results, as if it had
-// sent workspace/diagnostic/refresh: every open document is pulled again and
-// the workspace request starts over. A server that only pushes has no pull
-// provider, so nothing is sent to it.
+// RefreshDiagnostics lets Problems Refresh retry silent providers without
+// restarting the server. Server-initiated refreshes do not reset this limit.
 func (l *LSPIntegration) RefreshDiagnostics() {
 	l.mu.Lock()
-	launch := l.launch
-	l.mu.Unlock()
-	if launch != nil {
-		l.refreshDiagnostics(launch)
+	defer l.mu.Unlock()
+	if l.launch == nil || l.client == nil || l.launch.pull == nil {
+		return
 	}
+	p := l.launch.pull
+	for _, provider := range p.providers {
+		provider.silence.reset(p.issued)
+	}
+	p.commandSilence.reset(p.issued)
+	l.refreshDiagnosticsLocked(l.launch)
 }
 
 // refreshDiagnostics answers workspace/diagnostic/refresh: pull every open
@@ -388,6 +443,10 @@ func (l *LSPIntegration) refreshDiagnostics(launch *lspLaunch) {
 	if l.launch != launch || l.client == nil {
 		return
 	}
+	l.refreshDiagnosticsLocked(launch)
+}
+
+func (l *LSPIntegration) refreshDiagnosticsLocked(launch *lspLaunch) {
 	for path, state := range l.openFiles {
 		l.pullDocumentLocked(launch, path, state)
 	}
@@ -399,7 +458,7 @@ func (l *LSPIntegration) refreshDiagnostics(launch *lspLaunch) {
 // providerMatches reports whether a provider covers an open document. A
 // filter matches by language, file scheme and LSP glob pattern.
 func providerMatches(provider *pullProvider, path, languageID string) bool {
-	if provider.disabled {
+	if provider.silence.paused() {
 		return false
 	}
 	return selectorMatches(provider.Selector, path, languageID)
@@ -453,9 +512,10 @@ func (l *LSPIntegration) pullIdentifierLocked(launch *lspLaunch, path string, st
 	}
 	ctx, cancel := context.WithTimeout(launch.pull.work, pullTimeout)
 	pull.inFlight, pull.again, pull.version, pull.cancel, pull.done = true, false, state.version, cancel, make(chan struct{})
+	launch.pull.issued++
 	launch.pull.wg.Add(1)
 	go l.runDocumentPull(ctx, documentPullRequest{launch: launch, client: l.client, path: path, state: state,
-		identifier: identifier, pull: pull, done: pull.done, cancel: cancel, uri: state.uri, previous: pull.resultID})
+		identifier: identifier, ordinal: launch.pull.issued, pull: pull, done: pull.done, cancel: cancel, uri: state.uri, previous: pull.resultID})
 	return pull.done
 }
 
@@ -465,6 +525,7 @@ type documentPullRequest struct {
 	path          string
 	state         *openFileState
 	identifier    string
+	ordinal       uint64
 	pull          *documentPull
 	done          chan struct{}
 	cancel        context.CancelFunc
@@ -497,24 +558,7 @@ func (l *LSPIntegration) runDocumentPull(ctx context.Context, r documentPullRequ
 		l.mu.Unlock()
 		return
 	}
-	for _, provider := range r.launch.pull.providers {
-		if provider.Identifier != r.identifier || !providerMatches(provider, r.path, state.languageID) {
-			continue
-		}
-		if timedOut {
-			provider.timeouts++
-			provider.disabled = provider.timeouts >= pullTimeoutLimit
-		} else if err == nil {
-			provider.timeouts = 0
-		}
-	}
-	if command {
-		if timedOut && !errors.Is(err, errCommandAdmission) {
-			r.launch.pull.commandTimeouts++
-		} else if err == nil {
-			r.launch.pull.commandTimeouts = 0
-		}
-	}
+	r.pull.timedOut = timedOut
 	current := r.pull.version == state.version && ctx.Err() == nil && !r.pull.again
 	var deliver func()
 	answered := false
@@ -542,11 +586,30 @@ func (l *LSPIntegration) runDocumentPull(ctx context.Context, r documentPullRequ
 	case cancelled && retrigger:
 		r.pull.again = true
 	}
-	if r.pull.again && !timedOut && slices.Contains(r.launch.pull.documentIdentifiers(r.path, state.languageID), r.identifier) {
+	p := r.launch.pull
+	record := func(s *pullSilence) {
+		if answered {
+			s.reset(p.issued)
+		} else if timedOut && !r.pull.again && !errors.Is(err, errCommandAdmission) {
+			s.timeout(r.ordinal, p.issued)
+		}
+	}
+	if command {
+		record(&p.commandSilence)
+	} else {
+		for _, provider := range p.providers {
+			if provider.Identifier == r.identifier && selectorMatches(provider.Selector, r.path, state.languageID) {
+				record(&provider.silence)
+			}
+		}
+	}
+	if r.pull.again && !timedOut && slices.Contains(p.documentIdentifiers(r.path, state.languageID), r.identifier) {
 		l.pullIdentifierLocked(r.launch, r.path, state, r.identifier)
 	} else if answered && state.changed {
 		state.changed = false
 		l.queueInterFileLocked(r.launch, r.path, r.identifier)
+	} else if current && !answered && state.pendingClear {
+		deliver = l.publishPartsLocked(r.launch, r.path, state)
 	}
 	// A waiter for settled diagnostics counts a pull in flight as an
 	// answer still to come; wake it whatever this pull's outcome.
@@ -682,6 +745,12 @@ func (l *LSPIntegration) publishPartsLocked(launch *lspLaunch, path string, stat
 			raw = append(raw, original)
 		}
 	}
+	state.pendingClear = len(diags) == 0 && state.incompletePull(launch.pull, path)
+	if state.pendingClear {
+		state.actionDiagnostics = codeActionDiagnosticAdjunct{}
+		l.signalLocked()
+		return func() {}
+	}
 	publication := insight.DiagnosticPublication{
 		Boundary: cloneBoundary(state.boundary), WireVersion: state.version, Sequence: l.sequence + 1,
 	}
@@ -737,7 +806,7 @@ func (l *LSPIntegration) publishPartsLocked(launch *lspLaunch, path string, stat
 // change, one at a time, when the provider declares inter-file dependencies.
 func (l *LSPIntegration) queueInterFileLocked(launch *lspLaunch, changed, identifier string) {
 	for _, provider := range launch.pull.providers {
-		if provider.Identifier != identifier || !provider.InterFileDependencies || provider.disabled {
+		if provider.Identifier != identifier || !provider.InterFileDependencies || provider.silence.paused() {
 			continue
 		}
 		queue := launch.pull.background[identifier]
@@ -802,7 +871,7 @@ func (l *LSPIntegration) WorkspaceDiagnostics() bool {
 		return false
 	}
 	for _, provider := range l.launch.pull.providers {
-		if provider.WorkspaceDiagnostics && !provider.disabled {
+		if provider.WorkspaceDiagnostics && !provider.silence.paused() {
 			return true
 		}
 	}
@@ -823,7 +892,7 @@ func (l *LSPIntegration) PullWorkspaceDiagnostics(ctx context.Context) error {
 	}
 	var identifiers []string
 	for _, provider := range launch.pull.providers {
-		if provider.WorkspaceDiagnostics && !provider.disabled && !slices.Contains(identifiers, provider.Identifier) {
+		if provider.WorkspaceDiagnostics && !provider.silence.paused() && !slices.Contains(identifiers, provider.Identifier) {
 			identifiers = append(identifiers, provider.Identifier)
 		}
 	}

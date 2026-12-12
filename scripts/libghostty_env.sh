@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Source from Makefile/CI after bootstrap. Safe to source more than once.
 # Usage: . scripts/libghostty_env.sh
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

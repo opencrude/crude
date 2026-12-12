@@ -15,7 +15,7 @@ func BenchmarkTrueColorStyleDiff(b *testing.B) {
 	from := Style{Fg: NewColor(ansi.RGBColor{R: 1, G: 2, B: 3}), Bg: NewColor(ansi.RGBColor{R: 4, G: 5, B: 6})}
 	to := Style{Fg: NewColor(ansi.RGBColor{R: 17, G: 23, B: 251}), Bg: NewColor(ansi.RGBColor{R: 201, G: 99, B: 5}), Attrs: AttrBold}
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		benchmarkStyleString = StyleDiff(&from, &to)
 		from, to = to, from
 	}
@@ -26,7 +26,7 @@ func BenchmarkAppendTrueColorStyleDiff(b *testing.B) {
 	to := Style{Fg: RGBColor(17, 23, 251), Bg: RGBColor(201, 99, 5), Attrs: AttrBold}
 	buf := make([]byte, 0, 128)
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		buf = AppendStyleDiff(buf[:0], &from, &to)
 		from, to = to, from
 	}
