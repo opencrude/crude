@@ -7,6 +7,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
 	"crude/tui/rendering"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/usertext"
@@ -87,12 +88,12 @@ func (s *Screen) paintToolbar(buf *surface.CellBuffer, ox, oy int, bg cell.Color
 		role = ui.ColorError
 	}
 	text := s.status
-	mark := "●"
-	if s.kernel.id == "" {
-		mark = "○"
-	}
 	x := ox + t.X
-	if room >= 4 {
+	if room >= 4 && panelchrome.NerdFont(s.th) {
+		mark := "\uf111"
+		if s.kernel.id == "" {
+			mark = "\uf10c"
+		}
 		end := buf.WriteString(x, oy+t.Y, mark+" ", s.tokens.Color(role), bg, 0)
 		room -= end - x
 		x = end

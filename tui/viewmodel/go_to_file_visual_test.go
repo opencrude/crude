@@ -30,7 +30,7 @@ func TestGoToFileNativeCapture(t *testing.T) {
 	}
 	app.eventBus = eventbus.New()
 	wsOf(app).SetEventBus(app.eventBus)
-	v := &goToFileCapture{App: app}
+	v := &goToFileCapture{captureShell: captureShell{App: app}}
 	p := tea.NewProgram(v)
 	app.SetProgram(p)
 	defer app.SetProgram(nil)
@@ -46,7 +46,7 @@ func TestGoToFileNativeCapture(t *testing.T) {
 }
 
 type goToFileCapture struct {
-	*App
+	captureShell
 	previewed   bool
 	previewPath string
 }
@@ -56,10 +56,10 @@ func (v *goToFileCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		switch k.Code {
 		case tea.KeyF4:
-			s := v.find.inFiles
+			s := v.App.find.inFiles
 			if s != nil && s.Mode() == findinfiles.ModeFiles && s.Query() == "main.go" && s.DisplayRowCount() == 2 && s.SyntaxEditor() != nil {
 				v.previewed = true
-				v.previewPath = v.chatFilePath(s.SelectedFilePath())
+				v.previewPath = v.App.chatFilePath(s.SelectedFilePath())
 			}
 			return v, nil
 		case tea.KeyF9:

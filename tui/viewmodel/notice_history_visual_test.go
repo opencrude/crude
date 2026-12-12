@@ -24,7 +24,7 @@ func TestDenseNoticesVisualAcceptance(t *testing.T) {
 	for i := range 153 {
 		app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: fmt.Sprintf("Workspace notice %03d", i+1)})
 	}
-	model := &noticeHistoryVisual{App: app}
+	model := &noticeHistoryVisual{captureShell: captureShell{App: app}}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	_, err := p.Run()
@@ -35,7 +35,7 @@ func TestDenseNoticesVisualAcceptance(t *testing.T) {
 }
 
 type noticeHistoryVisual struct {
-	*App
+	captureShell
 	opened, reopened bool
 }
 
@@ -44,15 +44,15 @@ func (m *noticeHistoryVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2, tea.KeyF4:
-			m.toggleWorkspacePanel(termdock.PanelWorkspace)
+			m.App.toggleWorkspacePanel(termdock.PanelWorkspace)
 			return m, nil
 		case tea.KeyF3:
-			m.opened = strings.Contains(bufferPlain(m.mainSurf.Buffer()), "Workspace notice 153") && m.ws.Status().UnreadCount() == 0
-			m.toggleWorkspacePanel(termdock.PanelWorkspace)
-			m.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "New while hidden"})
+			m.opened = strings.Contains(bufferPlain(m.App.mainSurf.Buffer()), "Workspace notice 153") && m.App.ws.Status().UnreadCount() == 0
+			m.App.toggleWorkspacePanel(termdock.PanelWorkspace)
+			m.App.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "New while hidden"})
 			return m, nil
 		case tea.KeyF9:
-			m.reopened = strings.Contains(bufferPlain(m.mainSurf.Buffer()), "New while hidden") && m.ws.Status().UnreadCount() == 0
+			m.reopened = strings.Contains(bufferPlain(m.App.mainSurf.Buffer()), "New while hidden") && m.App.ws.Status().UnreadCount() == 0
 			return m, tea.Quit
 		}
 	}

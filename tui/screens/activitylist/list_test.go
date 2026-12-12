@@ -436,15 +436,15 @@ func TestLongListPaintsInsideListBounds(t *testing.T) {
 	}
 }
 
-func TestHeaderPaintsIconThenSearch(t *testing.T) {
+func TestHeaderLeavesRoomForSearchWithoutAnIcon(t *testing.T) {
 	_, host := newTestScreen(t, gitItems(3))
 	buf := paintFrame(host, testW, testH)
 	got := rowText(buf, 0)
 	if strings.Contains(got, "GIT") {
 		t.Fatalf("panel name must not paint, row=%q", got)
 	}
-	if !strings.Contains(got, "◈") {
-		t.Fatalf("header row=%q want panel icon", got)
+	if strings.Contains(got, "◈") {
+		t.Fatalf("header row=%q unexpected panel icon", got)
 	}
 	if !strings.Contains(strings.ToLower(got), "search") {
 		t.Fatalf("header row=%q want search field immediately after the icon", got)

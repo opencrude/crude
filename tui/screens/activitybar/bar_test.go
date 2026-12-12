@@ -457,3 +457,29 @@ func TestShortRailKeepsSettingsAndOverflow(t *testing.T) {
 		}
 	}
 }
+
+func TestRailSwitchesWithTheHostFont(t *testing.T) {
+	s := New(theme.DefaultDark())
+	h := mountRail(s, Width, 20)
+	for _, nerd := range []bool{false, true, false} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		h.SetTheme(th)
+		h.Layout()
+		buf := surface.NewCellBuffer(Width, 20)
+		h.Paint(buf)
+		for i, v := range Views() {
+			y := i*RowStride + iconRow
+			if v == ViewSettings {
+				y = s.settings.Bounds().Y + iconRow
+			}
+			want := rune("FAWRS"[i])
+			if nerd {
+				want = []rune(v.Icon(true))[0]
+			}
+			if got := buf.Get(iconCol, y).Char; got != want {
+				t.Fatalf("nerd=%t %s=%q want %q", nerd, v.Label(), got, want)
+			}
+		}
+	}
+}

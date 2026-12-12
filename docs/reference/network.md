@@ -41,6 +41,17 @@ and blocks new outbound clients locally until a valid explicit repair. Malformed
 application configuration also blocks outbound activity rather than silently
 using defaults. No direct fallback, reset, or trust widening occurs.
 
+## Notebook servers
+
+The workspace core uses the application HTTP client policy for both Jupyter
+REST calls and the WebSocket upgrade. Use HTTPS except for a loopback host.
+The masked URL accepts a Jupyter `token` query parameter or HTTP Basic user
+information, not both. The core removes credentials from the destination and
+uses the Authorization header. Redirects are refused. The picker shows the
+host, not the URL. No server error body is included in a status or log.
+Only explicit discovery or refresh contacts a server. Starting a cell on a
+selected server creates a kernel; restart and shutdown target only that ID.
+
 ## Connection policy
 
 ### Shell-to-core link health

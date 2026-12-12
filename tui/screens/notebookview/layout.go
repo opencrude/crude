@@ -96,7 +96,9 @@ const minStatusRoom = 20
 // layoutButtons places the toolbar buttons that fit beside the status, in
 // priority order, and hides the rest.
 func (s *Screen) layoutButtons(ctx ui.LayoutContext, pad, inner int) []ui.Component {
-	room := inner - minStatusRoom - 1
+	// Keep Commands reachable by touch even in a short, narrow split.
+	primary := s.buttons[runButton].Measure(ctx, ui.Loose(inner, 1)).W + 1 + s.buttons[commandsButton].Measure(ctx, ui.Loose(inner, 1)).W
+	room := max(inner-minStatusRoom-1, min(primary, inner))
 	shown := make([]bool, len(s.buttons))
 	used := 0
 	for _, i := range buttonPriority {

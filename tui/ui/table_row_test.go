@@ -9,17 +9,12 @@ import (
 	"crude/tui/theme"
 )
 
-func TestPlanCompactTableDistributesLeftoverWidth(t *testing.T) {
-	plan := planCompactTable(80, 11, 1, []int{16, 11, 24})
-	if plan.gapL < TableMinGap {
-		t.Fatalf("label gap=%d, want at least %d", plan.gapL, TableMinGap)
-	}
-	if plan.flex < 1 {
-		t.Fatal("wide rows must spend leftover width before the last column")
-	}
-	used := 11 + 16 + 11 + 24 + 2*rendering.VisibleWidth(TableSep) + 1 + plan.gapL + plan.flex
-	if used != 80 {
-		t.Fatalf("plan must consume the row: used=%d", used)
+func TestPlanCompactTableKeepsDataTogether(t *testing.T) {
+	for _, width := range []int{80, 160, 320} {
+		p := planCompactTable(width, 11, 1, []int{16, 11, 24})
+		if p.gapL != TableMinGap || p.colW[0] != 16 || p.colW[1] != 11 || p.colW[2] != 24 {
+			t.Fatalf("width %d stretched data: %+v", width, p)
+		}
 	}
 }
 
@@ -27,7 +22,7 @@ func TestPlanCompactTableAlignsSharedColumns(t *testing.T) {
 	cols := []int{16, 11, 24}
 	a := planCompactTable(80, 11, 1, cols)
 	b := planCompactTable(80, 11, 1, cols)
-	if a.gapL != b.gapL || a.flex != b.flex {
+	if a.gapL != b.gapL {
 		t.Fatalf("identical inputs must share a plan: %+v vs %+v", a, b)
 	}
 	if a.labelW+a.gapL != 11+a.gapL {

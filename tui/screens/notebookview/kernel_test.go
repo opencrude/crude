@@ -2,7 +2,6 @@ package notebookview
 
 import (
 	"math"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,21 +10,19 @@ import (
 	"crude/workspace/kernelruntime"
 )
 
-const testPath = "/tmp/notebookview-test/test.ipynb"
-
 // withKernels mounts a screen on the fake service. A running kernel of the
 // notebook is listed when running is true.
 func withKernels(t *testing.T, running bool) (*harness, *fakeKernels) {
 	t.Helper()
+	hs := newHarness(t, 80, 30)
 	fake := newFakeKernels()
 	if running {
 		fake.kernels = append(fake.kernels,
 			kernelruntime.Info{ID: "other", Notebook: "/elsewhere/x.ipynb", Spec: "python3", Generation: 1,
 				State: kernelruntime.KernelIdle},
-			kernelruntime.Info{ID: "k1", Notebook: filepath.Clean(testPath), Spec: "python3", DisplayName: "Python 3",
+			kernelruntime.Info{ID: "k1", Notebook: hs.path, Spec: "python3", DisplayName: "Python 3",
 				Language: "python", Generation: 1, State: kernelruntime.KernelIdle})
 	}
-	hs := newHarness(t, 80, 30)
 	hs.s.SetKernels(fake)
 	hs.open(notebook(
 		testCell{typ: "code", source: "name = input('Name: ')", id: "c0"},
@@ -72,7 +69,7 @@ func TestFirstRunStartsTheKernelLazily(t *testing.T) {
 		return len(executes) == 1 && len(hs.s.runs) == 1
 	})
 	executes, _, _, _ := fake.snapshot()
-	if starts := fake.startPaths(); starts[0] != filepath.Clean(testPath) {
+	if starts := fake.startPaths(); starts[0] != hs.path {
 		t.Fatalf("started for %q", starts[0])
 	}
 	req := executes[0]
@@ -235,5 +232,91 @@ func TestRunAfterKernelDiedStartsAnother(t *testing.T) {
 	executes, _, _, _ := fake.snapshot()
 	if len(fake.startPaths()) != 1 || executes[0].Kernel == "k1" {
 		t.Fatalf("the run went to the dead kernel: %+v", executes[0])
+	}
+}
+
+func TestKernelChoiceNeverInfersExternalOrUnrelatedLanguage(t *testing.T) {
+	hs, f := withKernels(t, false)
+	hs.pump(func() bool { return hs.s.k.discovered })
+	external := kernelruntime.Spec{Name: "python3", DisplayName: "On server", Language: "python", Source: kernelruntime.Source{ID: "abc", Remote: true, Label: "testhost"}}
+	f.mu.Lock()
+	f.specs = []kernelruntime.Spec{{Name: "ir", Language: "R"}, external}
+	f.mu.Unlock()
+	hs.s.refreshCatalog(kernelruntime.SourceRequest{})
+	hs.pump(func() bool { return !hs.s.k.refreshing })
+	hs.key("ctrl+enter")
+	if len(f.startPaths()) != 0 || len(hs.s.queue) > 0 || !strings.Contains(hs.s.message, "No match") {
+		t.Fatal("wrong-language kernel or unrequested server selected")
+	}
+	hs.s.chooseKernel(specItem(external))
+	if len(hs.texts) != 0 || !strings.Contains(hs.s.Status(), "testhost") {
+		t.Fatal("selecting a server wrote notebook metadata or hid the host")
+	}
+	f.mu.Lock()
+	f.specs = []kernelruntime.Spec{{Name: "python3", Language: "python"}}
+	f.mu.Unlock()
+	hs.s.refreshCatalog(kernelruntime.SourceRequest{})
+	hs.pump(func() bool { return !hs.s.k.refreshing })
+	if _, ok := hs.s.chooseSpec(); ok || len(f.startPaths()) != 0 {
+		t.Fatal("refresh fell back to local execution or replayed a cell")
+	}
+	hs.s.chooseKernel(specItemPrefix + "python3")
+	hs.key("ctrl+enter")
+	hs.pump(func() bool { runs, _, _, _ := f.snapshot(); return len(runs) > 0 })
+	runs, _, _, _ := f.snapshot()
+	if len(runs) != 1 {
+		t.Fatal("the failed run replayed")
+	}
+}
+
+func TestKernelChoiceReattachRequiresConsentToSend(t *testing.T) {
+	hs := newHarness(t, 44, 16)
+	f := newFakeKernels()
+	sp := f.specs[0]
+	sp.Source = kernelruntime.Source{ID: "remote", Label: "host", Remote: true}
+	f.specs = append(f.specs, sp)
+	f.kernels = []kernelruntime.Info{{ID: "k", Notebook: hs.path, Spec: sp.Name, Source: sp.Source, State: kernelruntime.KernelIdle, Generation: 1}}
+	hs.s.SetKernels(f)
+	hs.open(notebook(testCell{typ: "code", source: "private", id: "a"}))
+	hs.pump(func() bool { return hs.s.k.synced })
+	hs.key("ctrl+enter")
+	if hs.s.complete("private", 7) || len(hs.s.queue) > 0 || hs.s.inflight != nil {
+		t.Fatal("reopening authorized sending code")
+	}
+	hs.s.chooseKernel(specItem(sp))
+	hs.key("ctrl+enter")
+	hs.pump(func() bool { runs, _, _, _ := f.snapshot(); return len(runs) == 1 })
+}
+
+func TestKernelChoiceCanShutDownDisconnectedServerAfterReopen(t *testing.T) {
+	hs := newHarness(t, 54, 18)
+	f := newFakeKernels()
+	sp := f.specs[0]
+	sp.Source = kernelruntime.Source{ID: "server", Label: "host", Remote: true}
+	f.specs = append(f.specs, sp)
+	f.kernels = []kernelruntime.Info{{ID: "unconfirmed", Notebook: hs.path, Spec: sp.Name, Source: sp.Source, State: kernelruntime.KernelDead, Generation: 1}}
+	hs.s.SetKernels(f)
+	hs.open(notebook(testCell{typ: "code", source: "private", id: "a"}))
+	hs.pump(func() bool { return hs.s.k.discovered })
+	hs.s.HandleAction(hostContext(), uiAction(kernelAction))
+	hs.layout()
+	var stopped, shutdown bool
+	for _, item := range hs.s.chooser.Items() {
+		if item.ID == specItem(sp) && item.Detail == "Stopped" {
+			stopped = true
+		}
+		if item.ID == shutdownItem && item.Selectable() {
+			shutdown = true
+		}
+	}
+	if !stopped || !shutdown {
+		t.Fatal("a disconnected server kernel must remain available for shutdown")
+	}
+	hs.host.Focus(hs.s.chooser.ID())
+	hs.key("end", "enter")
+	hs.pump(func() bool { return hs.s.kernel.id == "" })
+	runs, _, controls, _ := f.snapshot()
+	if len(runs) != 0 || len(f.startPaths()) != 0 || !slices.Equal(controls, []string{"shutdown unconfirmed"}) {
+		t.Fatalf("wrong shutdown target or implicit execution: %v", controls)
 	}
 }

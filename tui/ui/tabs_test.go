@@ -114,6 +114,7 @@ func TestTabsHostFocusPaintsHeavyBaseline(t *testing.T) {
 
 func TestTabsContentSizedAndCloseAdjacentToLabel(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	tokens := NewTokenSet(th)
 	tabs := NewTabs("test/tabs", tokens)
 	tabs.SetChrome(TabsShell)
@@ -137,17 +138,17 @@ func TestTabsContentSizedAndCloseAdjacentToLabel(t *testing.T) {
 		}
 		found := false
 		for x := closeX; x < closeX+3 && x < 80; x++ {
-			if buf.Get(x, 0).Char == '×' {
+			if buf.Get(x, 0).Char == 'x' {
 				found = true
 				idx, hit := tabs.HitTest(x)
 				if idx != tabIdx || !hit {
-					t.Fatalf("painted × at %d: HitTest=(%d,%v) want (%d,true)", x, idx, hit, tabIdx)
+					t.Fatalf("painted x at %d: HitTest=(%d,%v) want (%d,true)", x, idx, hit, tabIdx)
 				}
 				break
 			}
 		}
 		if !found {
-			t.Fatalf("tab %d: no × near closeStart=%d; row=%q", tabIdx, closeX, stripRow(buf, 0, 80))
+			t.Fatalf("tab %d: no x near closeStart=%d; row=%q", tabIdx, closeX, stripRow(buf, 0, 80))
 		}
 	}
 	if strings.Contains(stripRow(buf, 0, 80), "Main Agent     ") {
@@ -261,7 +262,9 @@ func TestTabsAttentionAndCloseActions(t *testing.T) {
 // twice (once in the composed label, once in the width), which left the
 // filename looking detached from its close glyph.
 func TestTabsAttentionMarkerDoesNotPadTheLabel(t *testing.T) {
-	tokens := NewTokenSet(theme.DefaultDark())
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	tokens := NewTokenSet(th)
 	tabs := NewTabs("test/tabs", tokens)
 	tabs.SetItems([]TabItem{
 		{ID: "dirty", Label: "README.md", Closable: true, Attention: true},
@@ -279,10 +282,10 @@ func TestTabsAttentionMarkerDoesNotPadTheLabel(t *testing.T) {
 		t.Fatalf("dirty cell=%d clean cell=%d, want exactly the 2-column marker", dirtyW, cleanW)
 	}
 	row := stripRow(buf, 0, 40)
-	if !strings.Contains(row, "● README.md ×") {
+	if !strings.Contains(row, "● README.md x") {
 		t.Fatalf("close glyph is not adjacent to the label: %q", row)
 	}
-	if strings.Contains(row, "README.md  ×") {
+	if strings.Contains(row, "README.md  x") {
 		t.Fatalf("attention marker padded the label: %q", row)
 	}
 }

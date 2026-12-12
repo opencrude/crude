@@ -174,7 +174,11 @@ func (m *App) refreshActivityList() {
 			m.activity.bar.SetBadge(activityAgents, count)
 		}
 	}
-	nerd := panelchrome.NerdFont(m.Theme)
+	icon := ""
+	if panelchrome.NerdFont(m.Theme) {
+		icon = m.activity.view.Icon(true)
+	}
+	m.activity.list.SetIcon(icon)
 	m.activity.list.SetLoading(m.activityListLoading())
 	m.activity.list.SetFilterControl("Search "+strings.ToLower(m.activity.view.Label()), m.activity.view == activitySettings)
 	m.activity.list.SetActivateOnClick(m.activity.view == activityWorkspaces || m.activity.view == activityRemotes || m.activity.view == activitySettings)
@@ -183,24 +187,20 @@ func (m *App) refreshActivityList() {
 	case activitySettings:
 		m.activity.list.SetToolbar(m.settingsScopeSwitch())
 		m.activity.list.SetHeading("Settings")
-		m.activity.list.SetIcon(activitySettings.Icon(nerd))
 		m.activity.list.SetBadge("")
 		if m.activity.list.SetItems(m.settingsSidebarItems()) && m.rootHost != nil {
 			m.rootHost.MarkComponentPaint(m.activity.list.ID())
 		}
 	case activityRemotes:
 		m.activity.list.SetHeading("Remotes")
-		m.activity.list.SetIcon(activityRemotes.Icon(nerd))
 		m.activity.list.SetBadge("")
 		m.activity.list.SetItems(m.remoteSidebarItems())
 	case activityWorkspaces:
 		m.activity.list.SetHeading("Workspaces")
-		m.activity.list.SetIcon(activityWorkspaces.Icon(nerd))
 		m.activity.list.SetBadge(fmt.Sprint(len(m.workspaces.infos)))
 		m.activity.list.SetItems(m.workspaceSidebarItems())
 	case activityAgents:
 		m.activity.list.SetHeading("Agents")
-		m.activity.list.SetIcon(activitybar.ViewAgents.Icon(nerd))
 		sections := m.agentSections()
 		m.activity.list.SetBadge(sidebarCountBadge(sections[0].Items))
 		// The projection owns its damage, as the header does: a row, count or
@@ -210,7 +210,6 @@ func (m *App) refreshActivityList() {
 		}
 	default:
 		m.activity.list.SetHeading("Explorer")
-		m.activity.list.SetIcon(activitybar.ViewFiles.Icon(nerd))
 		m.activity.list.SetBadge("")
 	}
 }
@@ -245,18 +244,19 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 			}
 		}
 		detail := ""
-		icon, tone := "◇", ui.ColorAccent
+		nerd := panelchrome.NerdFont(m.Theme)
+		icon, tone := ui.ActionIcon{Nerd: "\ueb91"}.ForFont(nerd), ui.ColorAccent
 		if n.IsOrchestrator() {
-			icon = "◆"
+			icon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}.ForFont(nerd)
 		}
 		minimized := m.AgentView.IsMinimized(n)
 		switch {
 		case n.IsActive():
 			detail, icon, tone = "running", "●", ui.ColorSuccess
 		case n.IsCompleted():
-			icon = "✓"
+			icon = ui.SuccessIcon.ForFont(nerd)
 		case minimized:
-			icon, tone = "▪", ui.ColorMuted
+			icon, tone = ui.ActionIcon{Nerd: "\ueafc"}.ForFont(nerd), ui.ColorMuted
 		}
 		if minimized && detail == "" {
 			detail = "minimized"

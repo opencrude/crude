@@ -25,21 +25,27 @@ func writeSpec(t *testing.T, root, name, body string) string {
 func TestJupyterRootsOrder(t *testing.T) {
 	base := t.TempDir()
 	venv := filepath.Join(base, "venv")
+	platform, executable := "linux", "python3"
+	if runtime.GOOS == "windows" {
+		platform, executable = "windows", "python3.exe"
+	}
 	bin := filepath.Join(venv, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, executable), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	env := newEnvironment([]string{
 		"JUPYTER_PATH=" + filepath.Join(base, "jp1") + string(filepath.ListSeparator) + filepath.Join(base, "jp2"),
 		"HOME=" + filepath.Join(base, "home"),
+		"APPDATA=" + filepath.Join(base, "roaming"),
+		"PROGRAMDATA=" + filepath.Join(base, "system"),
 		"VIRTUAL_ENV=" + filepath.Join(base, "active"),
 		"CONDA_PREFIX=" + filepath.Join(base, "conda"),
 		"PATH=" + bin,
-	}, "linux")
-	got := jupyterRoots("linux", env, []string{filepath.Join(base, "extra")})
+	}, platform)
+	got := jupyterRoots(platform, env, []string{filepath.Join(base, "extra")})
 	want := []string{
 		filepath.Join(base, "extra"),
 		filepath.Join(base, "jp1"),
@@ -48,23 +54,27 @@ func TestJupyterRootsOrder(t *testing.T) {
 		filepath.Join(base, "active", "share", "jupyter"),
 		filepath.Join(base, "conda", "share", "jupyter"),
 		filepath.Join(venv, "share", "jupyter"),
-		"/usr/local/share/jupyter",
-		"/usr/share/jupyter",
+	}
+	if platform == "windows" {
+		want[3] = filepath.Join(base, "roaming", "jupyter")
+		want = append(want, filepath.Join(base, "system", "jupyter"))
+	} else {
+		want = append(want, "/usr/local/share/jupyter", "/usr/share/jupyter")
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("roots:\n got %q\nwant %q", got, want)
 	}
 
-	xdg := jupyterRoots("linux", newEnvironment([]string{"XDG_DATA_HOME=/x", "HOME=/h", "PATH="}, "linux"), nil)
-	if xdg[0] != "/x/jupyter" {
+	xdg := userDataDir("linux", newEnvironment([]string{"XDG_DATA_HOME=/x", "HOME=/h"}, "linux"))
+	if xdg != filepath.Join("/x", "jupyter") {
 		t.Fatalf("XDG_DATA_HOME ignored: %q", xdg)
 	}
-	data := jupyterRoots("linux", newEnvironment([]string{"JUPYTER_DATA_DIR=/d", "HOME=/h"}, "linux"), nil)
-	if data[0] != "/d" {
+	data := userDataDir("linux", newEnvironment([]string{"JUPYTER_DATA_DIR=/d", "HOME=/h"}, "linux"))
+	if data != "/d" {
 		t.Fatalf("JUPYTER_DATA_DIR ignored: %q", data)
 	}
-	mac := jupyterRoots("darwin", newEnvironment([]string{"HOME=/h"}, "darwin"), nil)
-	if mac[0] != "/h/Library/Jupyter" {
+	mac := userDataDir("darwin", newEnvironment([]string{"HOME=/h"}, "darwin"))
+	if mac != filepath.Join("/h", "Library", "Jupyter") {
 		t.Fatalf("macOS user dir: %q", mac)
 	}
 }

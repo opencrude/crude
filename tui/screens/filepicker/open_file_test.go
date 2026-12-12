@@ -257,3 +257,22 @@ func TestAttachModeStillTogglesMultipleFilesOnSingleClick(t *testing.T) {
 		t.Fatalf("attach multi-select changed: %#v", msg)
 	}
 }
+
+func TestBreadcrumbKeepsCurrentFolderThroughResize(t *testing.T) {
+	s := New(theme.DefaultDark())
+	b := s.breadcrumb
+	for _, dir := range []string{"a-very-long-folder-name", "a-second-long-folder-name"} {
+		path := filepath.Join(t.TempDir(), "parent", dir)
+		b.SetPath(path)
+		for _, w := range []int{120, 28, 12, 120} {
+			b.Layout(ui.LayoutContext{}, ui.Rect{W: w, H: 1})
+			if len(b.parts) == 0 {
+				t.Fatal("no folder")
+			}
+			current := b.parts[len(b.parts)-1]
+			if current.path != path || current.w == 0 || current.x+current.w > w || w == 120 && !strings.Contains(current.label, dir) {
+				t.Fatalf("width %d: %+v", w, b.parts)
+			}
+		}
+	}
+}

@@ -19,7 +19,12 @@ const (
 	NotebookKernelComplete  = "notebook.kernel_complete"
 )
 
-// NotebookKernelSpecsResult lists the installed Jupyter kernel specifications.
+// NotebookKernelSpecsRequest optionally connects or forgets a kernel location.
+type NotebookKernelSpecsRequest struct {
+	Source kernelruntime.SourceRequest
+}
+
+// NotebookKernelSpecsResult lists the available Jupyter kernel specifications.
 type NotebookKernelSpecsResult struct {
 	Specs []kernelruntime.Spec
 }
@@ -33,8 +38,9 @@ type NotebookKernelListResult struct {
 // a project path; the core resolves it and uses the notebook folder as the
 // kernel working folder.
 type NotebookKernelStartRequest struct {
-	Path string
-	Spec string
+	Path     string
+	Spec     string
+	SourceID string
 }
 
 // NotebookKernelInfoResult is the snapshot of one kernel.

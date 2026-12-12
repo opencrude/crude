@@ -44,7 +44,7 @@ func TestLargePasteVisualAcceptance(t *testing.T) {
 		writeText: func(string) error { return nil },
 	})
 	defer restore()
-	model := &largePasteVisualModel{App: app, content: content, t: t}
+	model := &largePasteVisualModel{captureShell: captureShell{App: app}, content: content, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	state := asyncIOStateFor(app)
@@ -62,7 +62,7 @@ func TestLargePasteVisualAcceptance(t *testing.T) {
 type largePasteVisualModel struct {
 	t     *testing.T
 	ready bool
-	*App
+	captureShell
 	content string
 }
 
@@ -78,8 +78,8 @@ func (m *largePasteVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, command := m.App.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
 			return m, command
 		case tea.KeyF4:
-			for _, ref := range m.RefStore().ListReferences() {
-				return m, m.openAttachment(ref.ID, false)
+			for _, ref := range m.App.RefStore().ListReferences() {
+				return m, m.App.openAttachment(ref.ID, false)
 			}
 			return m, nil
 		case tea.KeyF9:

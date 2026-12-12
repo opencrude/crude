@@ -48,9 +48,9 @@ func TestQuestionFlowVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, shell)
 	shell.app.composer.input.SetInput("Private composer draft stays intact")
-	model := &questionFlowVisualModel{App: shell.app, t: t, agentID: id, continuations: &continuations}
+	model := &questionFlowVisualModel{captureShell: captureShell{App: shell.app}, t: t, agentID: id, continuations: &continuations}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.SetProgram(program)
+	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() {
@@ -69,7 +69,7 @@ func TestQuestionFlowVisualAcceptance(t *testing.T) {
 }
 
 type questionFlowVisualModel struct {
-	*App
+	captureShell
 	t             *testing.T
 	agentID       string
 	continuations *atomic.Int32
@@ -86,11 +86,11 @@ func (m *questionFlowVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if key.Code == tea.KeyF3 {
 				goal = "Ask the extreme-length question fixture"
 			}
-			return m, m.submitInput(m.agentID, goal, nil)
+			return m, m.App.submitInput(m.agentID, goal, nil)
 		case tea.KeyF9:
 			text := "QUESTION_VISUAL_SUCCESS"
-			if m.continuations.Load() != 1 || len(m.agents.prompts) != 0 || m.composer.input.Value() != "Private composer draft stays intact" {
-				m.t.Errorf("question flow incomplete: continuations=%d pending=%d draft=%q", m.continuations.Load(), len(m.agents.prompts), m.composer.input.Value())
+			if m.continuations.Load() != 1 || len(m.App.agents.prompts) != 0 || m.App.composer.input.Value() != "Private composer draft stays intact" {
+				m.t.Errorf("question flow incomplete: continuations=%d pending=%d draft=%q", m.continuations.Load(), len(m.App.agents.prompts), m.App.composer.input.Value())
 				text = "QUESTION_VISUAL_FAILED"
 			}
 			if path := os.Getenv("CRUDE_QUESTION_VISUAL_PROOF"); path != "" {
@@ -102,11 +102,11 @@ func (m *questionFlowVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	_, command := m.App.Update(msg)
-	if !m.seededDraft && len(m.agents.prompts) > 0 {
+	if !m.seededDraft && len(m.App.agents.prompts) > 0 {
 		// Seed an unrelated unsubmitted draft after the fixture input's real
 		// admission consumed its initial composer. Question lifecycle must not
 		// own or rewrite this new draft.
-		m.composer.input.SetInput("Private composer draft stays intact")
+		m.App.composer.input.SetInput("Private composer draft stays intact")
 		m.seededDraft = true
 	}
 	return m, command

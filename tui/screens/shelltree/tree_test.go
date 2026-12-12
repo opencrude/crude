@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"crude/tui/cell"
 	"crude/tui/filetree"
 	"crude/tui/rendering"
 	"crude/tui/screens/shelltree"
@@ -56,13 +55,12 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 			t.Fatalf("workspace root should not paint as a tree row: %q", row)
 		}
 	}
-	wantAccent := ui.NewTokenSet(th).Color(ui.ColorAccent)
-	if !bufferHasFG(buf, wantAccent) {
-		t.Fatal("shell tree paint missing theme accent foreground")
+	if strings.Contains(plain, "●") || !strings.Contains(plain, "└─ main.go") {
+		t.Fatalf("file label has redundant decoration:\n%s", plain)
 	}
-
 	// Byte-identical regression: catches a shifted indent/divider or wrong
 	// git-status glyph that property checks cannot see.
+	t.Logf("Explorer preview:\n%s", plain)
 	uitest.CheckGolden(t, "shelltree_dark_40x8", buf)
 }
 
@@ -123,17 +121,6 @@ func countNonEmptyCells(buf *surface.CellBuffer) int {
 	return n
 }
 
-func bufferHasFG(buf *surface.CellBuffer, want cell.Color) bool {
-	for y := 0; y < buf.Height(); y++ {
-		for x := 0; x < buf.Width(); x++ {
-			if fg := buf.Get(x, y).FG; !fg.IsDefault() && fg.Equal(want) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func bufferPlain(buf *surface.CellBuffer) string {
 	var rows []string
 	for y := 0; y < buf.Height(); y++ {
@@ -177,7 +164,9 @@ func TestScreenAlignsGitAndDiagnosticsAsTrailingBlock(t *testing.T) {
 	model.SetDiagnostics(paths["diag.go"], 2, 0, 0)
 	model.SetDiagnostics(paths["both.go"], 3, 2, 0)
 
-	screen := shelltree.New(theme.DefaultDark(), model)
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	screen := shelltree.New(th, model)
 	const width = 42
 	buf := screen.PaintTestBuffer(width, 8)
 	rows := map[string]string{}
@@ -193,10 +182,10 @@ func TestScreenAlignsGitAndDiagnosticsAsTrailingBlock(t *testing.T) {
 	if !strings.HasSuffix(rows["git.go"], "M") {
 		t.Fatalf("git-only row has misplaced indicator: %q", rows["git.go"])
 	}
-	if !strings.HasSuffix(rows["diag.go"], "✕2") {
+	if !strings.HasSuffix(rows["diag.go"], "2E") {
 		t.Fatalf("diagnostic-only row has misplaced indicator: %q", rows["diag.go"])
 	}
-	if !strings.HasSuffix(rows["both.go"], "M ✕3 ⚠2") {
+	if !strings.HasSuffix(rows["both.go"], "M 3E 2W") {
 		t.Fatalf("combined row has wrong indicator order: %q", rows["both.go"])
 	}
 	wantRightEdge := rendering.VisibleWidth(rows["git.go"])
@@ -220,15 +209,17 @@ func TestSearchBadgeShowsWorkspaceGitAndDiagnostics(t *testing.T) {
 	model.Root.AggregateStatus = filetree.GitModified
 	model.SetDiagnostics(path, 2, 1, 0)
 
-	buf := shelltree.New(theme.DefaultDark(), model).PaintTestBuffer(40, 8)
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	buf := shelltree.New(th, model).PaintTestBuffer(40, 8)
 	header := shelltree.PlainRow(buf, 0, 39)
 	if !strings.Contains(header, "Search in") {
 		t.Fatalf("header %q missing search field", header)
 	}
-	if !strings.Contains(header, "M ✕2 ⚠1") {
+	if !strings.Contains(header, "M 2E 1W") {
 		t.Fatalf("header %q want trailing workspace git/diag chips", header)
 	}
-	if strings.Index(header, "Search") > strings.Index(header, "M ✕2") {
+	if strings.Index(header, "Search") > strings.Index(header, "M 2E") {
 		t.Fatalf("git/diag chips must trail the search field like the Agents count: %q", header)
 	}
 }

@@ -44,6 +44,7 @@ func TestStopWithPromotedRawThinkingKeepsOneThoughtAndNoNewPanes(t *testing.T) {
 	sequence := app.thinking.paneSequence
 
 	_, _ = app.dispatchChatKey(tea.KeyPressMsg{Code: tea.KeyEsc}, new([]tea.Cmd))
+	confirmStop(t, app, agent)
 	if !agent.Cancelling || agent.IsActive() {
 		t.Fatalf("Esc did not begin cancellation: cancelling=%v active=%v", agent.Cancelling, agent.IsActive())
 	}

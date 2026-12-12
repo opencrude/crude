@@ -4,6 +4,8 @@ package fileio
 
 import "os"
 
+func removeAtomicStage(path string, _ os.FileInfo) error { return os.Remove(path) }
+
 func replaceFile(from, to string, recheck func() error) error {
 	if err := checkAtomicPrecondition(recheck); err != nil {
 		return err

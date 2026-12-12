@@ -2,6 +2,7 @@ package nbformat
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -71,9 +72,9 @@ func freshBundle(n *node) Bundle {
 }
 
 func (b *Bundle) entry(mime string) *bundleEntry {
-	for i := len(b.entries) - 1; i >= 0; i-- {
-		if b.entries[i].mime == mime {
-			return b.entries[i]
+	for _, e := range slices.Backward(b.entries) {
+		if e.mime == mime {
+			return e
 		}
 	}
 	return nil

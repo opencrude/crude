@@ -13,7 +13,7 @@ import (
 // PlanActivityRows is the reading projection of the plan owner's immutable
 // snapshot. Like transcript cards it shares status markers and wrapping, but
 // it has no transcript gutter and never parses tool results or accesses storage.
-func PlanActivityRows(p *activity.Plan, width int) []PaintLine {
+func PlanActivityRows(p *activity.Plan, width int, nerd bool) []PaintLine {
 	if p == nil || width < 1 {
 		return nil
 	}
@@ -31,7 +31,7 @@ func PlanActivityRows(p *activity.Plan, width int) []PaintLine {
 	add(status, ui.ColorMuted, 0)
 	rows = append(rows, PaintLine{})
 	for _, step := range p.Steps {
-		marker, role := planStepMarker(step.Status)
+		marker, role := planStepMarker(step.Status, nerd)
 		prefix := fmt.Sprintf("%s %d. ", marker, step.Number)
 		// Even an extremely constrained reader reserves text space instead of
 		// painting only an over-wide marker/number on every wrapped row.

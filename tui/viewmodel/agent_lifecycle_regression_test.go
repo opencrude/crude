@@ -8,6 +8,7 @@ import (
 
 	"crude/agent/turnloop"
 	"crude/tui/chatprojection"
+	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/types/statuscenter"
 	"crude/workspace"
@@ -101,10 +102,10 @@ func TestCancelledAgentEnvelopeRetainsLateSemanticEvidenceWithoutReactivation(t 
 
 func TestSubAgentTerminalStatusIsNamedRoleAwareAndForcesCachedFooterFrame(t *testing.T) {
 	for _, tc := range []struct{ status, want string }{
-		{"completed", "✓ Samuel sub Rebecca · Researcher completed"},
-		{"cancelled", "○ Samuel sub Rebecca · Researcher cancelled"},
-		{"crashed", "✕ Samuel sub Rebecca · Researcher crashed"},
-		{"failed_policy", "✕ Samuel sub Rebecca · Researcher blocked by policy"},
+		{"completed", "Samuel sub Rebecca · Researcher completed"},
+		{"cancelled", "Samuel sub Rebecca · Researcher cancelled"},
+		{"crashed", "Samuel sub Rebecca · Researcher crashed"},
+		{"failed_policy", "Samuel sub Rebecca · Researcher blocked by policy"},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
 			app := newFullTestApp(t)
@@ -374,7 +375,7 @@ func TestCompletedSubAgentCanBeReopenedForReview(t *testing.T) {
 	app.toggleAgentFold("agent:root")
 	foundClosedReview := false
 	for _, item := range app.agentSidebarItems() {
-		if item.ID == "agent:child" && item.Icon == "✓" {
+		if item.ID == "agent:child" && item.Icon == ui.SuccessIcon.ForFont(app.rootHost.Tokens().NerdFont()) {
 			foundClosedReview = true
 		}
 	}

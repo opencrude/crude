@@ -256,12 +256,14 @@ type breadcrumbPart struct {
 
 type pickerBreadcrumb struct {
 	ui.Base
-	tokens  *ui.TokenSet
-	icons   *filetree.IconResolver
-	path    string
-	status  string
-	parts   []breadcrumbPart
-	actions ui.ActionSpans
+	tokens                 *ui.TokenSet
+	icons                  *filetree.IconResolver
+	path                   string
+	status                 string
+	parts                  []breadcrumbPart
+	partsWidth             int
+	partsPath, partsStatus string
+	actions                ui.ActionSpans
 }
 
 func New(th *theme.Theme) *Screen {
@@ -765,7 +767,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	x := ox + r.X + 1
 	y := oy + r.Y
 	if r.W > 2 && r.H > 0 {
-		x = buf.WriteString(x, y, rendering.TruncateVisual("◆ crude", r.W-2, "…"), accent, bg, cell.AttrBold)
+		x = buf.WriteString(x, y, rendering.TruncateVisual("Crude", r.W-2, "…"), accent, bg, cell.AttrBold)
 	}
 	label := "ATTACH FILES"
 	subtitle := "Choose files to add to this conversation · fuzzy-search as you type"
@@ -1749,6 +1751,7 @@ func pickerMouseMessage(evt ui.Event, y int) tea.Msg {
 }
 
 func (b *pickerBreadcrumb) SetTokens(tokens *ui.TokenSet) {
+	b.partsWidth = -1 // Folder icons and separators come from the theme.
 	b.tokens = tokens
 	if b.icons != nil && tokens != nil {
 		if th := tokens.Theme(); th != nil {
@@ -1758,7 +1761,7 @@ func (b *pickerBreadcrumb) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (b *pickerBreadcrumb) SetPath(path string) {
-	if b != nil {
+	if b != nil && b.path != path {
 		b.path = cleanAbs(path)
 	}
 }
@@ -1775,7 +1778,10 @@ func (b *pickerBreadcrumb) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Siz
 
 func (b *pickerBreadcrumb) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	b.SetBounds(r)
-	b.parts = b.visibleParts(r.W)
+	if b.partsWidth != r.W || b.partsPath != b.path || b.partsStatus != b.status {
+		b.parts = b.visibleParts(r.W)
+		b.partsWidth, b.partsPath, b.partsStatus = r.W, b.path, b.status
+	}
 	b.actions.Begin(b.ID(), b.tokens)
 	for i, part := range b.parts {
 		role := ui.ColorMuted
@@ -1845,16 +1851,23 @@ func (b *pickerBreadcrumb) visibleParts(width int) []breadcrumbPart {
 		}
 		return n
 	}
+	// Remove ancestors monotonically. If the root and ellipsis no longer
+	// fit, keep the current folder's navigation target even on a phone.
 	if measure(parts) > available && len(parts) > 2 {
-		collapsed := make([]breadcrumbPart, 0, len(parts))
-		collapsed = append(collapsed, parts[0])
-		lastStart := max(len(parts)-3, 1)
-		collapsed = append(collapsed, breadcrumbPart{path: parts[lastStart].path, label: "…"})
-		collapsed = append(collapsed, parts[lastStart+1:]...)
-		parts = collapsed
-		for measure(parts) > available && len(parts) > 3 {
-			parts = append(parts[:2], parts[len(parts)-1:]...)
+		last := len(parts) - 1
+		start := max(last-1, 2)
+		collapsed := []breadcrumbPart{parts[0], {path: parts[start-1].path, label: "…"}}
+		parts = append(collapsed, parts[start:]...)
+		if len(parts) > 3 && measure(parts) > available {
+			parts[1].path = parts[2].path
+			parts = append(parts[:2], parts[3:]...)
 		}
+	}
+	for len(parts) > 1 && measure(parts) > available {
+		parts = parts[1:]
+	}
+	if len(parts) == 1 && measure(parts) > available {
+		parts[0].label = rendering.TruncateLine(parts[0].label, available)
 	}
 	x := 0
 	for i := range parts {
@@ -1874,7 +1887,10 @@ func breadcrumbPathParts(path string, icons *filetree.IconResolver) ([]string, [
 	rest := strings.TrimPrefix(clean, volume)
 	segments := strings.FieldsFunc(rest, func(r rune) bool { return r == '/' || r == '\\' })
 	rootPath := volume + string(filepath.Separator)
-	rootLabel := "⌂ " + rootPath
+	rootLabel := rootPath
+	if icons != nil && icons.UseNerdFont {
+		rootLabel = "\uf015 " + rootPath
+	}
 	if volume == "" {
 		rootPath = string(filepath.Separator)
 	}
@@ -1909,6 +1925,9 @@ func toTreeEntries(entries []Entry) []filetree.DirectoryEntry {
 }
 
 func cleanAbs(path string) string {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
 	if path == "" {
 		path = "."
 	}

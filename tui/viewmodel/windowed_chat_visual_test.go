@@ -40,7 +40,7 @@ func TestWindowedChatAndConnectionsVisualAcceptance(t *testing.T) {
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleTool, ToolName: "update_plan", ToolStatus: conversation.ToolStatusCalling, ToolInput: `{"plan":[{"step":"Check chat padding","status":"in_progress"}]}`})
 	app.syncAgentMessages(state.ID, false)
 	app.openAgentInWindow(state.ID)
-	model := &windowedChatVisualModel{App: app}
+	model := &windowedChatVisualModel{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -62,7 +62,7 @@ func (manager *visualConnectionManager) Snapshot(ctx context.Context) (remotecon
 }
 
 type windowedChatVisualModel struct {
-	*App
+	captureShell
 	light bool
 }
 
@@ -77,14 +77,14 @@ func (model *windowedChatVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if model.light {
 				preset = "light"
 			}
-			model.ApplyThemePreset(preset)
+			model.App.ApplyThemePreset(preset)
 			return model, nil
 		case tea.KeyF3:
-			for _, group := range model.Win.FloatingGroupIDs() {
-				model.dockPaneWindow(group)
+			for _, group := range model.App.Win.FloatingGroupIDs() {
+				model.App.dockPaneWindow(group)
 			}
-			model.overlayHost.Close(ui.OverlayContextMenu)
-			return model, model.OpenRemotes()
+			model.App.overlayHost.Close(ui.OverlayContextMenu)
+			return model, model.App.OpenRemotes()
 		case tea.KeyF9:
 			return model, tea.Quit
 		}
@@ -93,10 +93,10 @@ func (model *windowedChatVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, resized := msg.(tea.WindowSizeMsg); resized {
 		// The fixture creates its window before the native terminal reports
 		// its size. Bound that initial test window to the captured grid.
-		for _, pane := range model.panes.layout.windows {
+		for _, pane := range model.App.panes.layout.windows {
 			w, h := pane.fw.Size()
-			pane.fw.SetSize(min(w, model.width-4), min(h, model.height-4))
-			wm.CenterOnScreen(pane.fw, model.width, model.height)
+			pane.fw.SetSize(min(w, model.App.width-4), min(h, model.App.height-4))
+			wm.CenterOnScreen(pane.fw, model.App.width, model.App.height)
 		}
 	}
 	return model, cmd

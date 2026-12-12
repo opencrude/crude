@@ -58,7 +58,7 @@ func TestChatFindVisualAcceptance(t *testing.T) {
 		state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: body})
 	}
 	app.syncAgentMessages(state.ID, false)
-	model := &chatFindVisualModel{App: app, owner: state.ID, buffer: buffer}
+	model := &chatFindVisualModel{captureShell: captureShell{App: app}, owner: state.ID, buffer: buffer}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -70,7 +70,7 @@ func TestChatFindVisualAcceptance(t *testing.T) {
 }
 
 type chatFindVisualModel struct {
-	*App
+	captureShell
 	owner  string
 	buffer string
 	n      int
@@ -85,16 +85,16 @@ func (m *chatFindVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key.Code {
 		case tea.KeyF2:
 			m.n++
-			state := m.ws.AgentMgr().Node(m.owner).State
+			state := m.App.ws.AgentMgr().Node(m.owner).State
 			state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: strings.Repeat("streamed viewport ", m.n)})
-			m.syncAgentMessages(m.owner, false)
+			m.App.syncAgentMessages(m.owner, false)
 			return m, nil
 		case tea.KeyF3:
 			// The same window over a buffer: one design, two search domains.
-			if _, err := m.openEditorTab(m.buffer); err != nil {
+			if _, err := m.App.openEditorTab(m.buffer); err != nil {
 				return m, tea.Quit
 			}
-			m.setFocusEditor()
+			m.App.setFocusEditor()
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

@@ -24,6 +24,7 @@ import (
 // in a window. The footer keeps editor hints only.
 func TestHeaderGitSegmentsSplitBranchFromChanges(t *testing.T) {
 	app := newFullTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
 	app.width, app.height = 120, 28
 	app.git.panel.SetSnapshot(gitrepo.Snapshot{
 		Branch: "main", Ahead: 1, Behind: 2,
@@ -43,15 +44,15 @@ func TestHeaderGitSegmentsSplitBranchFromChanges(t *testing.T) {
 	if !strings.Contains(branch.Text, "main") {
 		t.Fatalf("branch segment text=%q missing the branch", branch.Text)
 	}
-	for _, want := range []string{"✎ 2", "↑1 ↓2"} {
+	for _, want := range []string{"* 2", "↑1 ↓2"} {
 		if !strings.Contains(changes.Text, want) {
 			t.Fatalf("changes segment text=%q missing %q", changes.Text, want)
 		}
 	}
-	if strings.Contains(branch.Text, "✎") || strings.Contains(branch.Text, "↑") {
+	if strings.Contains(branch.Text, "*") || strings.Contains(branch.Text, "↑") {
 		t.Fatalf("branch segment must not carry working-tree counts: %q", branch.Text)
 	}
-	if strings.Count(branch.Text, "⑂")+strings.Count(branch.Text, "") != 1 {
+	if strings.Count(branch.Text, "@")+strings.Count(branch.Text, "") != 1 {
 		t.Fatalf("changed-count must not reuse the branch glyph: %q", branch.Text)
 	}
 	header, footer := rowText(app, 0), rowText(app, app.height-1)
@@ -404,6 +405,7 @@ func TestHeaderChangesClickOpensGitPanelWindow(t *testing.T) {
 // open the Git window: the header's hit map has to cover the split segment.
 func TestHeaderChangeGlyphClickOpensGitWindow(t *testing.T) {
 	app := newFullTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
 	wsOf(app).Logger = stubLogger{}
 	app.width, app.height = 120, 28
 	app.git.panel.SetSnapshot(gitrepo.Snapshot{
@@ -418,7 +420,7 @@ func TestHeaderChangeGlyphClickOpensGitWindow(t *testing.T) {
 	buf := app.mainSurf.Buffer()
 	x := -1
 	for col := 0; col < buf.Width(); col++ {
-		if buf.Get(col, headerRect.Y).Char == '✎' {
+		if buf.Get(col, headerRect.Y).Char == '*' {
 			x = col
 			break
 		}

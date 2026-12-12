@@ -134,7 +134,7 @@ func runCodeActionVisual(t *testing.T, headless bool, width, height int) {
 	shell := newRemoteJourneyShell(t, coreRuntime, root)
 	m := &codeActionVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root, path: path,
+			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: path,
 				ctx: t.Context(), completed: map[int]bool{}},
 			settled:    make(chan struct{}, 1),
 			resultPath: os.Getenv("CRUDE_CODE_ACTION_VISUAL_RESULT"),
@@ -147,8 +147,8 @@ func runCodeActionVisual(t *testing.T, headless bool, width, height int) {
 				t.Error(err)
 			}
 		}
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := coreRuntime.Close(); err != nil {
@@ -181,7 +181,7 @@ func runCodeActionVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, stopPump := context.WithCancel(t.Context())
 	var workers sync.WaitGroup
 	defer func() {
@@ -198,7 +198,7 @@ func runCodeActionVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			m.driveCodeActionVisual(pumpCtx)
@@ -313,7 +313,7 @@ func (m *codeActionVisualModel) recordCodeAction(line string) error {
 
 func (m *codeActionVisualModel) unchangedCodeAction() error {
 	if err := m.check(func(v *controlVisualModel) error {
-		if v.EditorState.Editor.Value() != codeActionVisualBefore || v.EditorState.Editor.Modified() {
+		if v.App.EditorState.Editor.Value() != codeActionVisualBefore || v.App.EditorState.Editor.Modified() {
 			return fmt.Errorf("non-applying action changed the canonical editor")
 		}
 		return nil
@@ -349,8 +349,8 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 			m.program.Send(key)
 		}
 		if err := m.await(func(v *controlVisualModel) error {
-			facts, ok := v.ws.LSPMgr().FileDiagnostics(m.path)
-			source, current := v.EditorState.Editor.CurrentInsightSource()
+			facts, ok := v.App.ws.LSPMgr().FileDiagnostics(m.path)
+			source, current := v.App.EditorState.Editor.CurrentInsightSource()
 			if !ok || !current || !facts.HasExactSource() || facts.Boundary.Source != source || len(facts.Diagnostics) == 0 {
 				return fmt.Errorf("unused import diagnostic not synchronized to real canonical source")
 			}
@@ -369,11 +369,11 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 		var set livedoc.CodeActionSet
 		displayRows := map[int]int{}
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.lsp.codeActions == nil || v.lsp.codeActions.set.ID == "" {
+			if v.App.lsp.codeActions == nil || v.App.lsp.codeActions.set.ID == "" {
 				return fmt.Errorf("real code-action chooser not mounted:\n%s", ansi.Strip(v.View().RenderContent()))
 			}
-			set = v.lsp.codeActions.set
-			for _, child := range v.lsp.codeActions.screen.Children() {
+			set = v.App.lsp.codeActions.set
+			for _, child := range v.App.lsp.codeActions.screen.Children() {
 				if list, ok := child.(*ui.List); ok {
 					for at, item := range list.Items() {
 						if original, ok := item.Payload.(int); ok {
@@ -423,7 +423,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	}
 	if phase == 2 || phase == 5 {
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.lsp.codeActions != nil || v.lsp.popup.EditPreview != nil {
+			if v.App.lsp.codeActions != nil || v.App.lsp.popup.EditPreview != nil {
 				return fmt.Errorf("default %s left an action overlay open", map[int]string{2: "Close", 5: "Cancel"}[phase])
 			}
 			return featureVisualPaint(v, `import "fmt"`)
@@ -434,7 +434,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 			return err
 		}
 		if phase == 5 {
-			if out, err := m.ws.(shellport.ReviewedEdits).InspectReviewedEdit(m.ctx, m.cancelled.ID, m.cancelled.Digest); err != nil || out.State != "pending" || out.SafetySnapshotID != "" {
+			if out, err := m.App.ws.(shellport.ReviewedEdits).InspectReviewedEdit(m.ctx, m.cancelled.ID, m.cancelled.Digest); err != nil || out.State != "pending" || out.SafetySnapshotID != "" {
 				return fmt.Errorf("cancelled preview invented an admitted mutation or safety: %+v %v", out, err)
 			}
 		}
@@ -442,7 +442,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	}
 	if phase == 4 || phase == 7 {
 		if err := m.await(func(v *controlVisualModel) error {
-			p := v.lsp.popup.EditPreview
+			p := v.App.lsp.popup.EditPreview
 			if p == nil || p.request.preview.ID == "" || len(p.request.preview.Files) != 1 {
 				return fmt.Errorf("real action review not mounted:\n%s", ansi.Strip(v.View().RenderContent()))
 			}
@@ -471,8 +471,8 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	if err := m.await(func(v *controlVisualModel) error {
 		out := m.lastResult
 		if out.ID != m.plan.ID || out.Digest != m.plan.Digest || out.State != "committed" ||
-			out.SafetySnapshotID == "" || out.SafetyReference != out.ID || v.lsp.popup.EditPreview != nil ||
-			v.EditorState.Editor.Value() != codeActionVisualAfter || v.EditorState.Editor.Modified() {
+			out.SafetySnapshotID == "" || out.SafetyReference != out.ID || v.App.lsp.popup.EditPreview != nil ||
+			v.App.EditorState.Editor.Value() != codeActionVisualAfter || v.App.EditorState.Editor.Modified() {
 			return fmt.Errorf("real action effect/safety/publication not confirmed: %+v", out)
 		}
 		if strings.Contains(ansi.Strip(v.View().RenderContent()), `import "fmt"`) {
@@ -486,7 +486,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	if err := m.check(func(*controlVisualModel) error { out = m.lastResult; return nil }); err != nil {
 		return err
 	}
-	observed, err := m.ws.(shellport.ReviewedEdits).InspectReviewedEdit(m.ctx, out.ID, out.Digest)
+	observed, err := m.App.ws.(shellport.ReviewedEdits).InspectReviewedEdit(m.ctx, out.ID, out.Digest)
 	if err != nil || observed != out {
 		return fmt.Errorf("original code-action receipt differs: %+v %v", observed, err)
 	}
@@ -495,7 +495,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 		retained.Entries["action.go"].Hash != fmt.Sprintf("%x", sha256.Sum256([]byte(codeActionVisualBefore))) {
 		return fmt.Errorf("retained code-action safety included other files or lost the exact preimage: %+v %v", retained, err)
 	}
-	plan, err := m.ws.LocalHistory().PlanRestore(m.ctx, out.SafetySnapshotID, localhistory.SnapshotOptions{})
+	plan, err := m.App.ws.LocalHistory().PlanRestore(m.ctx, out.SafetySnapshotID, localhistory.SnapshotOptions{})
 	if err != nil || len(plan.Changes) != 1 || plan.Changes[0].Path != "action.go" ||
 		plan.Changes[0].Target == nil || plan.Changes[0].Target.Hash != fmt.Sprintf("%x", sha256.Sum256([]byte(codeActionVisualBefore))) {
 		return fmt.Errorf("code-action safety is not the exact selected preimage: %+v %v", plan, err)

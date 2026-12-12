@@ -936,7 +936,7 @@ existing aggregate totals.
 ## Header and footer telemetry
 
 - The footer is static, low-profile aggregate text. Only required
-  user action (`⚠`) and failures (`✕`) receive attention signs.
+  user action (`!`) and failures (`x`) receive attention signs.
 - A settled sub-agent publishes one short owner-scoped footer transient with
   nickname, category and explicit outcome (completed, cancelled, crashed, timed
   out or failed). It enters through Update and forces the presentation deadline;
@@ -1037,9 +1037,9 @@ interrupted, execute none of that response's calls, discard unfinished protocol
 fragments, and ask for complete calls. These are `Not run`, not failed operations.
 Retry feedback starts on the first retry, occupies the fixed activity strip, states the
 reason/attempt/countdown, and remains immediately cancellable with Esc. A strip
-row about a problem leads with the transcript's sign in its color: **⚠** in the
+row about a problem leads with the transcript's sign in its color (Nerd Font equivalents when enabled): **!** in the
 warning color for a retry, recovery, needs-attention, interrupted or recovering
-compaction row, **✕** in the error color for a failed turn or compaction. The
+compaction row, **x** in the error color for a failed turn or compaction. The
 retry heading and countdown use the warning color; the provider's reason stays
 supporting text. Ordinary work, waits and a stop by the user carry no sign
 (`TestActivityStripMarksProblemStates`).

@@ -1007,6 +1007,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	perfCmd := tea.Batch(m.requestPerfSnapshot(false), m.pollWorkspaceHub())
 	m.tickAgentPrompts(now)
 	m.tickSessionDecision()
+	m.closeFinishedStopPrompt()
 	errandCmd := m.workspaceErrandTick(now)
 	activityCmd := m.workspaceActivityCmd(now)
 	var launcherCmd tea.Cmd

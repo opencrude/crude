@@ -82,6 +82,8 @@ func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
 	c := &agentCatalog{Base: ui.NewBase(owner.controlID(agentCatalogID)), owner: owner, model: owner.model, roleIndex: -1, page: "model"}
 	c.filter = &agentCatalogFilter{FilterField: ui.NewFilterField(owner.controlID("settings/agents/search"), t), owner: c}
 	c.filter.SetPlaceholder("Search agents and roles")
+	c.filter.SetPrompt(ui.SearchGlyphEnd(t))
+	c.filter.SetPromptPlacement(ui.PromptEnd)
 	c.toolFilter = ui.NewFilterField(owner.controlID("settings/agents/tool-search"), t)
 	c.toolFilter.SetPlaceholder("Search built-in tools, MCP and skills")
 	c.toolFilter.SetPrompt(ui.SearchGlyphEnd(t))
@@ -768,9 +770,9 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		c.filter.Layout(ctx, ui.Rect{Y: 0, W: w, H: 1})
 		// Keep names intact on phones. The focused agent's account and
 		// model stay available below the list and in the editor.
-		cols := []ui.TableColumn{{ID: "name", Label: "Agent", Track: ui.FractionGridTrack(1)}}
+		cols := []ui.TableColumn{{ID: "name", Label: "Agent"}}
 		if w >= 52 {
-			cols = []ui.TableColumn{{ID: "name", Label: "Agent", Track: ui.AutoGridTrack()}, {ID: "account", Label: "Account", Track: ui.AutoGridTrack()}, {ID: "model", Label: "Model", Track: ui.FractionGridTrack(1)}}
+			cols = []ui.TableColumn{{ID: "name", Label: "Agent"}, {ID: "account", Label: "Account"}, {ID: "model", Label: "Model"}}
 		}
 		if len(c.table.Columns()) != len(cols) {
 			c.table.SetColumns(cols)
@@ -779,7 +781,14 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		if c.stackActions {
 			firstAction--
 		}
-		c.table.Layout(ctx, ui.Rect{Y: 2, W: max(1, w-2), H: max(1, firstAction-4)})
+		// The table spans the search width unless it needs the scrollbar,
+		// like every other Settings collection.
+		tableH := max(1, firstAction-4)
+		tableW := w
+		if c.listScroll.NeededForViewport(tableH - 1) {
+			tableW = max(1, w-2)
+		}
+		c.table.Layout(ctx, ui.Rect{Y: 2, W: tableW, H: tableH})
 		c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: 3, W: ui.ScrollbarWidth, H: max(1, firstAction-5)})
 		if !c.listScroll.Needed() {
 			c.listScroll.Layout(ctx, ui.Rect{})

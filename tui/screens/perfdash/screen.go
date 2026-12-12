@@ -94,11 +94,11 @@ func (s *Screen) syncTabs() {
 			sev, _ := Verdict(s.findings)
 			switch sev {
 			case SeverityCrit:
-				label = "✕ " + label
+				label = ui.ErrorIcon.ForFont(s.tokens.NerdFont()) + " " + label
 			case SeverityUnknown:
 				label = "? " + label
 			default:
-				label = "⚠ " + label
+				label = ui.WarningIcon.ForFont(s.tokens.NerdFont()) + " " + label
 			}
 		}
 		if section.id == SectionEvents && s.hasData {

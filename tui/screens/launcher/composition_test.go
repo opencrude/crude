@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/theme"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 )
@@ -131,7 +132,7 @@ func TestLauncherWideRestoresFullWidthSessionAndLeftWorkspace(t *testing.T) {
 	if newSession != (ui.Rect{W: 118, H: 4}) || openWorkspace != (ui.Rect{Y: 5, W: 40, H: 4}) {
 		t.Fatalf("wide action geometry changed: new=%+v workspace=%+v", newSession, openWorkspace)
 	}
-	for _, label := range []string{"New Session", s.cwd, "📁", "New workspace", "Open a folder as a workspace", "enter ↵"} {
+	for _, label := range []string{"New Session", s.cwd, "New workspace", "Open a folder as a workspace", "Enter"} {
 		if !strings.Contains(bufferText(buf), label) {
 			t.Fatalf("original action content missing %q:\n%s", label, bufferText(buf))
 		}
@@ -171,6 +172,22 @@ func TestLauncherGuideStaysAtRightPaneBottom(t *testing.T) {
 		paneBottom := s.divider.Bounds().Y + s.divider.Bounds().H
 		if hints := s.hints.Bounds(); hints.H != 1 || hints.Y+hints.H != paneBottom {
 			t.Fatalf("workspace guide floated for %d resources: hints=%+v paneBottom=%d", count, hints, paneBottom)
+		}
+	}
+}
+
+func TestLauncherStaticActionUsesFontPreference(t *testing.T) {
+	_, h, buf := testScreen(t, 120, 32, nil)
+	for _, nerd := range []bool{false, true, false} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		h.SetTheme(th)
+		h.MarkLayout()
+		buf.Clear()
+		h.Paint(buf)
+		line := strings.Split(bufferText(buf), "\n")[6]
+		if !strings.Contains(line, "New workspace") || strings.Contains(line, "\uf07c") != nerd || strings.Contains(line, "📁") {
+			t.Fatal(line)
 		}
 	}
 }

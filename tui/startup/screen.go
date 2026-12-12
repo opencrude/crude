@@ -93,7 +93,7 @@ func newScreen(th *theme.Theme, picker *filepicker.Screen, initial coreprotocol.
 	items := make([]ui.ListItem, 0, len(initial.Workspaces))
 	for _, info := range initial.Workspaces {
 		if info.ProjectDir != "" {
-			items = append(items, ui.ListItem{ID: info.ProjectDir, Label: projectstore.DisplayName(info), Detail: info.ShortPath(), Trailing: launcher.WorkspaceBadges(info.Activity), Payload: info.ProjectDir})
+			items = append(items, ui.ListItem{ID: info.ProjectDir, Label: projectstore.DisplayName(info), Detail: info.ShortPath(), Trailing: launcher.WorkspaceBadges(info.Activity, tokens.NerdFont()), Payload: info.ProjectDir})
 		}
 	}
 	if len(items) == 0 {

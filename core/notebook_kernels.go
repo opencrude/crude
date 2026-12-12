@@ -8,6 +8,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
+	"crude/types/usertext"
 	"crude/workspace/kernelruntime"
 )
 
@@ -36,10 +37,24 @@ func (a *actor) prepareNotebookKernels(request coreprotocol.Request, root string
 			return rpccall.Fault(request, "unavailable", "Notebook kernels belong to the attached workspace.")
 		}, true
 	}
+	trusted := a.ws.EffectiveAnalysisSettings().Trusted()
+	const trustMessage = "Trust this folder before you connect or run a kernel."
+	switch request.Method {
+	case coreprotocol.NotebookKernelStart, coreprotocol.NotebookKernelExecute, coreprotocol.NotebookKernelRestart,
+		coreprotocol.NotebookKernelInput, coreprotocol.NotebookKernelComplete:
+		if !trusted {
+			return func(context.Context) coreprotocol.Response {
+				return rpccall.Fault(request, "restricted", trustMessage)
+			}, true
+		}
+	}
 	switch request.Method {
 	case coreprotocol.NotebookKernelSpecs:
-		return serviceCall(request, func(ctx context.Context, _ coreprotocol.Empty) (coreprotocol.NotebookKernelSpecsResult, error) {
-			specs, err := kernels.Specs(ctx)
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.NotebookKernelSpecsRequest) (coreprotocol.NotebookKernelSpecsResult, error) {
+			if !trusted && in.Source != (kernelruntime.SourceRequest{}) {
+				return coreprotocol.NotebookKernelSpecsResult{}, usertext.InputError(trustMessage)
+			}
+			specs, err := kernels.Catalog(ctx, in.Source)
 			return coreprotocol.NotebookKernelSpecsResult{Specs: specs}, err
 		})
 	case coreprotocol.NotebookKernelList:
@@ -53,7 +68,7 @@ func (a *actor) prepareNotebookKernels(request coreprotocol.Request, root string
 			if err != nil {
 				return coreprotocol.NotebookKernelInfoResult{}, err
 			}
-			info, err := kernels.Start(ctx, kernelruntime.StartRequest{Notebook: path, Spec: in.Spec})
+			info, err := kernels.Start(ctx, kernelruntime.StartRequest{Notebook: path, Spec: in.Spec, SourceID: in.SourceID})
 			return coreprotocol.NotebookKernelInfoResult{Info: info}, err
 		})
 	case coreprotocol.NotebookKernelExecute:

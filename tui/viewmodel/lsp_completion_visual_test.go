@@ -140,7 +140,7 @@ func runCompletionVisual(t *testing.T, headless bool, width, height int) {
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
 	m := &completionVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root,
+		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root,
 			path: filepath.Join(root, "source.go"), ctx: ctx, completed: map[int]bool{}},
 		settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_COMPLETION_VISUAL_RESULT"),
 	}, retained: retained, executable: executable, tracePath: tracePath}
@@ -155,8 +155,8 @@ func runCompletionVisual(t *testing.T, headless bool, width, height int) {
 		// Only after that exchange settles may the fixture cancel/join pumps.
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := coreRuntime.Close(); err != nil {
@@ -189,7 +189,7 @@ func runCompletionVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -200,7 +200,7 @@ func runCompletionVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() { ; m.driveCompletionVisual(ctx) })
 	}
@@ -210,7 +210,7 @@ func runCompletionVisual(t *testing.T, headless bool, width, height int) {
 	if m.failure != nil {
 		t.Fatal(m.failure)
 	}
-	if m.phase != 9 || m.rootHost.HasPointerCapture() {
+	if m.phase != 9 || m.App.rootHost.HasPointerCapture() {
 		t.Fatalf("completion journey incomplete/captured: phase=%d", m.phase)
 	}
 }
@@ -278,7 +278,7 @@ func (m *completionVisualModel) driveCompletionVisual(ctx context.Context) {
 	send(' ', tea.ModCtrl)
 	// Passive mount wait substitutes only for the outer driver's pacing.
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.lsp.completion == nil || v.lsp.completion.screen == nil || v.lsp.completion.pending != nil {
+		if v.App.lsp.completion == nil || v.App.lsp.completion.screen == nil || v.App.lsp.completion.pending != nil {
 			return fmt.Errorf("second native invocation not settled")
 		}
 		return nil
@@ -314,7 +314,7 @@ func (m *completionVisualModel) setupCompletion() error {
 	}
 	m.program.Send(tea.KeyPressMsg{Code: 'P', Text: completionVisualDraft})
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.composer.input.Value() != completionVisualDraft {
+		if v.App.composer.input.Value() != completionVisualDraft {
 			return fmt.Errorf("ordinary private composer input not retained")
 		}
 		return nil
@@ -328,16 +328,16 @@ func (m *completionVisualModel) setupCompletion() error {
 		return err
 	}
 	if err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		source, ready := ed.CurrentInsightSource()
-		if !ready || !v.ws.LSPMgr().ServerReady() || v.focusTarget() != FocusEditor ||
+		if !ready || !v.App.ws.LSPMgr().ServerReady() || v.App.focusTarget() != FocusEditor ||
 			ed.Value() != completionVisualSource || ed.Modified() || ed.HasSelection() ||
 			ed.DocumentState().PendingEdits != 0 || source.Kind != "canonical" || source.DocumentID == "" ||
-			source.Lifetime == "" || source.WorkspaceGeneration == "" || v.lsp.completion != nil {
+			source.Lifetime == "" || source.WorkspaceGeneration == "" || v.App.lsp.completion != nil {
 			return fmt.Errorf("setup source/provider/focus not ready")
 		}
 		m.initial, m.last = source, source
-		m.settings = setting.CloneLSP(v.ws.LSPMgr().Settings())
+		m.settings = setting.CloneLSP(v.App.ws.LSPMgr().Settings())
 		m.trust = m.retained.LoadAppSettings().Analysis
 		return featureVisualPaint(v, "var _ = Doc")
 	}); err != nil {
@@ -367,7 +367,7 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 	var set *insight.LSPCompletionSet
 	var row insight.LSPCompletionEntry
 	if err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		current, ready := ed.CurrentInsightSource()
 		ds := ed.DocumentState()
 		if !ready || current.Kind != "canonical" || current.Path != m.path ||
@@ -375,8 +375,8 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 			current.WorkspaceGeneration != m.initial.WorkspaceGeneration || ed.Value() != want ||
 			ed.SelectedText() != selected || ed.SnippetActive() != (phase == 6 || phase == 7) ||
 			ed.Modified() != (phase == 6 || phase == 7) || ds.Conflict != nil || ds.InFlight ||
-			ds.PendingEdits != 0 || ds.UndoPending || ds.HistoryQueued || v.composer.input.Value() != completionVisualDraft ||
-			len(v.EditorState.Tabs) != 1 || !reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings) ||
+			ds.PendingEdits != 0 || ds.UndoPending || ds.HistoryQueued || v.App.composer.input.Value() != completionVisualDraft ||
+			len(v.App.EditorState.Tabs) != 1 || !reflect.DeepEqual(v.App.ws.LSPMgr().Settings(), m.settings) ||
 			!reflect.DeepEqual(m.retained.LoadAppSettings().Analysis, m.trust) {
 			return fmt.Errorf("literal source/field/canonical/draft/settings mismatch: source=%+v text=%q selected=%q snippet=%t state=%+v",
 				current, ed.Value(), ed.SelectedText(), ed.SnippetActive(), ds)
@@ -387,8 +387,8 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 		paint = ansi.Strip(v.View().RenderContent())
 		shown := phase >= 2 && phase <= 4
 		if !shown {
-			if v.lsp.completion != nil || v.overlayHost.IsOpen(ui.OverlayCompletion) || v.focusedPopup() != nil ||
-				v.focusTarget() != FocusEditor || strings.Contains(paint, "Completions ·") {
+			if v.App.lsp.completion != nil || v.App.overlayHost.IsOpen(ui.OverlayCompletion) || v.App.focusedPopup() != nil ||
+				v.App.focusTarget() != FocusEditor || strings.Contains(paint, "Completions ·") {
 				return fmt.Errorf("completion chooser retained or editor focus lost:\n%s", paint)
 			}
 			if phase == 1 {
@@ -401,7 +401,7 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 				return fmt.Errorf("literal edited source absent from frame:\n%s", paint)
 			}
 		} else {
-			s := v.lsp.completion
+			s := v.App.lsp.completion
 			if phase == 2 && m.firstSet == nil && s != nil && s.set != nil {
 				m.firstSet = s.set
 				for _, original := range s.set.Entries {
@@ -409,13 +409,13 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 					m.initialEntries = append(m.initialEntries, original)
 				}
 			}
-			if s == nil || s.screen == nil || s.set == nil || s.pending != nil || !v.completionCurrent(s) || s.automatic {
-				return fmt.Errorf("ordinary Ctrl+Space native chooser/resolve not settled: state=%+v capabilities=%+v", s, v.ws.LSPMgr().AssistanceCapabilities(m.path))
+			if s == nil || s.screen == nil || s.set == nil || s.pending != nil || !v.App.completionCurrent(s) || s.automatic {
+				return fmt.Errorf("ordinary Ctrl+Space native chooser/resolve not settled: state=%+v capabilities=%+v", s, v.App.ws.LSPMgr().AssistanceCapabilities(m.path))
 			}
 			set = s.set
 			b := set.Boundary
-			owner, generation := v.ws.LSPMgr().ContextCursor(m.path)
-			enabled, feature := v.ws.LSPMgr().CompletionsState()
+			owner, generation := v.App.ws.LSPMgr().ContextCursor(m.path)
+			enabled, feature := v.App.ws.LSPMgr().CompletionsState()
 			if b.Source != current || owner != current.WorkspaceGeneration || generation != b.Context.Generation ||
 				b.Context.ID == "" || b.Context.Root != m.root || len(b.Context.UnknownInputs) == 0 ||
 				b.Producer.Provider != m.executable || b.Producer.InstanceID == "" ||
@@ -456,13 +456,13 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 					return fmt.Errorf("unexpected numeric mirrors/fields: %+v", plan)
 				}
 			}
-			fw := v.overlayHost.Window(ui.OverlayCompletion)
+			fw := v.App.overlayHost.Window(ui.OverlayCompletion)
 			if fw == nil {
 				return fmt.Errorf("native chooser frame absent")
 			}
 			frame, ok := fw.Content.(*ui.WindowFrameWidget)
 			// The chooser is passive: the editor keeps focus and its caret.
-			if !ok || frame.Body() != s.screen || v.focusedPopup() != nil || v.focusTarget() != FocusEditor {
+			if !ok || frame.Body() != s.screen || v.App.focusedPopup() != nil || v.App.focusTarget() != FocusEditor {
 				return fmt.Errorf("chooser not mounted passively through shared frame")
 			}
 			var body strings.Builder

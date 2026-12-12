@@ -40,7 +40,7 @@ func TestFastModeVisualAcceptance(t *testing.T) {
 		return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})
 	shell.app.setFocusInput()
-	model := &fastModeVisualModel{App: shell.app, t: t, id: id}
+	model := &fastModeVisualModel{captureShell: captureShell{App: shell.app}, t: t, id: id}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -52,7 +52,7 @@ func TestFastModeVisualAcceptance(t *testing.T) {
 }
 
 type fastModeVisualModel struct {
-	*App
+	captureShell
 	t       *testing.T
 	id      string
 	on, off bool
@@ -71,7 +71,7 @@ func (m *fastModeVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := m.App.Update(msg)
 	if result, ok := msg.(selectedSessionSettingsResult); ok && result.result.Err == nil {
-		if owner := m.ws.SessionForAgent(m.id); owner != nil && owner.Settings != nil {
+		if owner := m.App.ws.SessionForAgent(m.id); owner != nil && owner.Settings != nil {
 			if owner.Settings.Effective.Speed == (setting.Speed{Tier: "fast"}) {
 				m.on = true
 			} else if m.on && owner.Settings.Effective.Speed == (setting.Speed{}) {

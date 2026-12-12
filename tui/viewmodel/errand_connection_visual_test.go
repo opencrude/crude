@@ -38,7 +38,7 @@ func TestErrandPanelAndBuildsVisualAcceptance(t *testing.T) {
 		State: "connected", Carrier: "local", CoreBuildID: "c0dec0dec0dec0de"}}
 	app.composer.input.SetInput("This draft stays with the main agent.")
 	app.setActivity(activityAgents, true)
-	model := &errandPanelVisual{App: app}
+	model := &errandPanelVisual{captureShell: captureShell{App: app}}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	restore := installDetachedMessageSinkForTest(app, p.Send)
@@ -58,7 +58,7 @@ func TestErrandPanelAndBuildsVisualAcceptance(t *testing.T) {
 }
 
 type errandPanelVisual struct {
-	*App
+	captureShell
 	placed, opened, builds bool
 }
 
@@ -67,24 +67,24 @@ func (m *errandPanelVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.toggleWorkspacePanel(termdock.PanelWorkspace)
+			m.App.toggleWorkspacePanel(termdock.PanelWorkspace)
 			return m, nil
 		case tea.KeyF3:
 			m.View()
-			rect := m.headerActionRect(errandHeaderAction)
+			rect := m.App.headerActionRect(errandHeaderAction)
 			body := ansi.Strip(m.View().RenderContent())
 			m.placed = !rect.Empty() && !strings.Contains(body, "Open workspace Errand") && !strings.Contains(body, "Naveen")
 			return m, nil
 		case tea.KeyF4:
-			m.opened = m.AgentView.ActiveID() == "workspace-agent" && m.focusTarget() == FocusInput
+			m.opened = m.App.AgentView.ActiveID() == "workspace-agent" && m.App.focusTarget() == FocusInput
 			return m, nil
 		case tea.KeyF5:
-			m.restoreAgent("main")
-			m.setFocusInput()
+			m.App.restoreAgent("main")
+			m.App.setFocusInput()
 			return m, nil
 		case tea.KeyF6:
 			text := connectionPopoverText(m.App)
-			m.builds = len(m.tuiBuildID) == 16 && strings.Contains(text, "TUI build") && strings.Contains(text, m.tuiBuildID) &&
+			m.builds = len(m.App.tuiBuildID) == 16 && strings.Contains(text, "TUI build") && strings.Contains(text, m.App.tuiBuildID) &&
 				strings.Contains(text, "Core build") && strings.Contains(text, "c0dec0dec0dec0de")
 			return m, nil
 		case tea.KeyF9:

@@ -243,12 +243,6 @@ func (nb *Notebook) Marshal() []byte {
 	return nb.write(root)
 }
 
-// marshalFresh always serializes the model, even when nothing changed.
-func (nb *Notebook) marshalFresh() []byte {
-	root, _ := nb.toNode(nb.ctx())
-	return nb.write(root)
-}
-
 func (nb *Notebook) write(root *node) []byte {
 	w := writer{st: &nb.st, b: make([]byte, 0, len(nb.input)+len(nb.input)/8+1024)}
 	w.b = append(w.b, nb.st.prefix...)

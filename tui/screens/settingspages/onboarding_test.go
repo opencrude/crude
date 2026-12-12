@@ -71,7 +71,7 @@ func TestOnboardingAccountFailureRetainsAddDraft(t *testing.T) {
 	s := NewSurface(th, m)
 	m.SelectPage(PageAccounts)
 	s.ShowAccountSetup()
-	m.SetValueForTest(catAccounts, accountFieldSeed, "openai")
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: accountConnectPrefix + "openai"})
 	m.SetValueForTest(catAccounts, fieldAccountLabel, "My first account")
 	m.SetValueForTest(catAccounts, fieldAPIKey, "secret")
 	result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"})

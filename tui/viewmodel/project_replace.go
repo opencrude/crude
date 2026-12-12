@@ -151,7 +151,7 @@ func readProjectReplaceLocalFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > 2<<20 {
 		return nil, fmt.Errorf("replacement requires a regular file up to 2 MiB: %s", path)
 	}
-	f, err := os.Open(path)
+	f, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return nil, err
 	}

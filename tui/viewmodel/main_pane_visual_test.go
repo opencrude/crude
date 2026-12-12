@@ -40,7 +40,7 @@ func TestMainPaneVisualAcceptance(t *testing.T) {
 		}
 	}
 	openEditorTabs(t, app, "main.go", "notes.md")
-	model := &mainPaneVisualModel{App: app, t: t}
+	model := &mainPaneVisualModel{captureShell: captureShell{App: app}, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -49,7 +49,7 @@ func TestMainPaneVisualAcceptance(t *testing.T) {
 }
 
 type mainPaneVisualModel struct {
-	*App
+	captureShell
 	t     *testing.T
 	light bool
 }
@@ -64,13 +64,13 @@ func (m *mainPaneVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF9:
-			if m.rootHost.HasPointerCapture() {
+			if m.App.rootHost.HasPointerCapture() {
 				m.t.Error("capture left armed")
 			}
-			if m.FocusStack.Top() == FocusTabBar {
+			if m.App.FocusStack.Top() == FocusTabBar {
 				m.t.Error("tab operation retained strip focus")
 			}
 			return m, tea.Quit

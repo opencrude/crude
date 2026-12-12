@@ -499,7 +499,7 @@ func gitReviewDiskFileMode(ctx context.Context, root, rel string, metadataOnly, 
 	if metadataOnly || info.Size() > gitComparisonLimit {
 		return gitReviewFile{mode: mode, present: true, size: info.Size(), metadataOnly: true}, ctx.Err()
 	}
-	f, err := os.Open(abs)
+	f, err := fileio.OpenReadSharedDelete(abs)
 	if err != nil {
 		return gitReviewFile{}, err
 	}

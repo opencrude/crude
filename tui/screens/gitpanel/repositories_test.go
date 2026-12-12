@@ -98,11 +98,15 @@ func TestRepositoriesTabTargetsExactRootAndMarksOpenRepository(t *testing.T) {
 }
 
 // The Repositories tab owns its width only while it is shown, so Changes
-// keeps its list and diff preview side by side at dock widths.
+// for the current repository keeps its list and diff preview side by side.
 func TestRepositoriesLeaveChangesAndPreviewFullWidth(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(snapshot(working("src/main.go")))
 	panel.SetRepositories(repositoryRows(40), "")
+	if !panel.AllRepositoryChanges() {
+		t.Fatal("40 repositories did not open every repository's Changes")
+	}
+	panel.SetAllRepositoryChanges(false)
 	host, text := mount(t, panel, 102, 15)
 	if !strings.Contains(text, "Repositories 40") || !strings.Contains(text, "main.go") {
 		t.Fatalf("Changes tab or Repositories count missing:\n%s", text)
@@ -179,9 +183,12 @@ func TestRepositoryFilterFindsOneAmongTwoThousand(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(gitrepo.Snapshot{})
 	panel.SetRepositories(repositoryRows(2000), "")
-	if panel.Mode() != ModeRepositories {
-		t.Fatalf("a folder of repositories opened on %s, want Repositories", panel.Mode())
+	// A folder of repositories opens Changes for all of them; nobody has to
+	// pick a repository first. The Repositories tab is one click away.
+	if panel.Mode() != ModeChanges || !panel.AllRepositoryChanges() {
+		t.Fatalf("a folder of repositories opened on %s (all=%v), want every repository's Changes", panel.Mode(), panel.AllRepositoryChanges())
 	}
+	panel.SetMode(ModeRepositories)
 	host, text := mount(t, panel, 120, 14)
 	if !strings.Contains(text, "Repositories 2000") || !strings.Contains(text, "2000 repositories") {
 		t.Fatalf("count missing:\n%s", text)
@@ -210,8 +217,8 @@ func TestRepositoryFilterFindsOneAmongTwoThousand(t *testing.T) {
 		t.Fatal("a refresh moved the user off the tab they chose")
 	}
 	host.MarkLayout()
-	if text := repaint(host, 120, 14); !strings.Contains(text, "This folder is not a Git repository.") || !strings.Contains(text, "Repositories tab.") {
-		t.Fatalf("Changes does not explain how to choose a repository:\n%s", text)
+	if text := repaint(host, 120, 14); !strings.Contains(text, "Every repository is clean") || !strings.Contains(text, "Current repository") {
+		t.Fatalf("Changes does not show every repository:\n%s", text)
 	}
 }
 
@@ -219,6 +226,7 @@ func TestRepositoriesTabNarrowDockKeepsFilterAndNames(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(gitrepo.Snapshot{})
 	panel.SetRepositories(repositoryRows(5), "")
+	panel.SetMode(ModeRepositories)
 	host, text := mount(t, panel, 44, 9)
 	if !strings.Contains(text, "Find repository") || !strings.Contains(text, "Repository  Branch") || !strings.Contains(text, "site-0003") {
 		t.Fatalf("narrow dock lost the filter or the names:\n%s", text)

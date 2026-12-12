@@ -26,7 +26,7 @@ func TestDiagnosticPresentationVisualAcceptance(t *testing.T) {
 	shell, service := newDiagnosticPresentationShell(t)
 	app := shell.app
 	ed := app.EditorState.Editor
-	model := &diagnosticPresentationVisualModel{App: app, service: service}
+	model := &diagnosticPresentationVisualModel{captureShell: captureShell{App: app}, service: service}
 	model.publish(tea.KeyF2)
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -52,7 +52,7 @@ func TestDiagnosticPresentationVisualAcceptance(t *testing.T) {
 }
 
 type diagnosticPresentationVisualModel struct {
-	*App
+	captureShell
 	service  *diagnosticFixtureService
 	sawHover bool
 }
@@ -78,13 +78,13 @@ func (m *diagnosticPresentationVisualModel) publish(key rune) {
 			"Use a string for the final argument."
 	}
 	diags[0].Message = message
-	m.clearDiagHoverPopup()
-	m.closeDiagnosticDetail()
+	m.App.clearDiagHoverPopup()
+	m.App.closeDiagnosticDetail()
 	m.service.version++
-	facts := editorDiagnosticFacts(m.EditorState.Editor, diags)
+	facts := editorDiagnosticFacts(m.App.EditorState.Editor, diags)
 	facts.ID, facts.Sequence = fmt.Sprintf("visual-diagnostics-%d", m.service.version), m.service.version
-	m.service.facts[m.EditorState.Editor.FilePath()] = facts
-	m.drainLSPDiagnostics()
+	m.service.facts[m.App.EditorState.Editor.FilePath()] = facts
+	m.App.drainLSPDiagnostics()
 }
 
 func (m *diagnosticPresentationVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -98,6 +98,6 @@ func (m *diagnosticPresentationVisualModel) Update(msg tea.Msg) (tea.Model, tea.
 		}
 	}
 	_, cmd := m.App.Update(msg)
-	m.sawHover = m.sawHover || m.overlayHost.IsOpen(ui.OverlayDiagHover)
+	m.sawHover = m.sawHover || m.App.overlayHost.IsOpen(ui.OverlayDiagHover)
 	return m, cmd
 }

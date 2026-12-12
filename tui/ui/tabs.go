@@ -369,6 +369,9 @@ func (t *Tabs) Layout(_ LayoutContext, r Rect) {
 	t.ranges = t.computeRanges(r.W)
 }
 
+// Measure the gap and glyph without building a string for every tab on resize.
+func (t *Tabs) closeWidth() int { return 1 + rendering.VisibleWidth(t.tokens.Glyphs().Close) }
+
 // idealTabWidth is the content-sized width: ordinary strips never pad short
 // labels out to a fixed slot, so the active underline matches the label.
 // The caller passes the composed display label, which already carries the
@@ -377,7 +380,7 @@ func (t *Tabs) Layout(_ LayoutContext, r Rect) {
 func (t *Tabs) idealTabWidth(i int, displayLabel string) int {
 	w := rendering.VisibleWidth(displayLabel)
 	if t.items[i].Closable {
-		w += rendering.VisibleWidth(" ×")
+		w += t.closeWidth()
 	}
 	return max(1, w)
 }
@@ -476,8 +479,9 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 		}
 	}
 
-	widths := append([]int(nil), ideal...)
+	widths := ideal
 	if total > avail {
+		widths = make([]int, n)
 		// Shrink proportionally down to each tab's minimum.
 		available := max(1, avail-gaps*tabGap)
 		sumIdeal := 0
@@ -562,8 +566,7 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 		end := min(contentEnd, x+w)
 		closeStart := end
 		if t.items[i].Closable {
-			closeW := rendering.VisibleWidth(" ×")
-			closeStart = max(x, end-closeW)
+			closeStart = max(x, end-t.closeWidth())
 		}
 		ranges[i] = tabRange{start: x, end: end, closeStart: closeStart, labelStart: x}
 		x = end + tabGap
@@ -677,7 +680,7 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 
 		close := ""
 		if item.Closable {
-			close = " ×"
+			close = " " + t.tokens.Glyphs().Close
 		}
 		closeW := rendering.VisibleWidth(close)
 		label, detail := t.fitLabel(i, max(0, hit.end-hit.labelStart-closeW))

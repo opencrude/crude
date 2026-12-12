@@ -181,7 +181,7 @@ func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) 
 	m := &diagnosticDetailsVisualModel{
 		featureVisualModel: &featureVisualModel{
 			controlVisualModel: &controlVisualModel{
-				App: shell.app, runtime: coreRuntime, root: root, path: filepath.Join(root, "source.go"),
+				captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: filepath.Join(root, "source.go"),
 				ctx: ctx, completed: map[int]bool{},
 			},
 			resultPath: os.Getenv("CRUDE_DIAGNOSTIC_DETAILS_VISUAL_RESULT"),
@@ -202,8 +202,8 @@ func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) 
 		}
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := coreRuntime.Close(); err != nil {
@@ -242,7 +242,7 @@ func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) 
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -253,7 +253,7 @@ func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) 
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() { ; m.driveDiagnosticDetails(ctx) })
 	}
@@ -263,7 +263,7 @@ func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) 
 	if m.failure != nil {
 		t.Fatal(m.failure)
 	}
-	if m.phase != 12 || m.rootHost.HasPointerCapture() || !m.sawField || !m.sawTail {
+	if m.phase != 12 || m.App.rootHost.HasPointerCapture() || !m.sawField || !m.sawTail {
 		t.Fatalf("diagnostic journey incomplete/captured: phase=%d lastField=%t originalTail=%t", m.phase, m.sawField, m.sawTail)
 	}
 }
@@ -401,7 +401,7 @@ func (m *diagnosticDetailsVisualModel) setupDiagnosticDetails() error {
 	}
 	m.program.Send(tea.KeyPressMsg{Code: 'P', Text: diagnosticVisualDraft})
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.composer.input.Value() != diagnosticVisualDraft {
+		if v.App.composer.input.Value() != diagnosticVisualDraft {
 			return fmt.Errorf("ordinary private composer input not retained")
 		}
 		return nil
@@ -416,13 +416,13 @@ func (m *diagnosticDetailsVisualModel) setupDiagnosticDetails() error {
 		return err
 	}
 	if err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		source, ready := ed.CurrentInsightSource()
 		facts := ed.DiagnosticFacts()
 		if !ready || source.Kind != "canonical" || source.Path != m.path || source.DocumentID == "" ||
-			source.Lifetime == "" || source.WorkspaceGeneration == "" || !v.ws.LSPMgr().ServerReady() ||
+			source.Lifetime == "" || source.WorkspaceGeneration == "" || !v.App.ws.LSPMgr().ServerReady() ||
 			ed.Value() != diagnosticVisualSource || ed.Modified() || ed.HasSelection() ||
-			ed.DocumentState().PendingEdits != 0 || v.focusTarget() != FocusEditor ||
+			ed.DocumentState().PendingEdits != 0 || v.App.focusTarget() != FocusEditor ||
 			!facts.HasExactSource() || facts.Boundary.Source != source || len(facts.Diagnostics) != 1 ||
 			// gopls can publish once without a version before the versioned
 			// result replaces it. The later phases read-only compare facts, so
@@ -432,7 +432,7 @@ func (m *diagnosticDetailsVisualModel) setupDiagnosticDetails() error {
 		}
 		d := facts.Diagnostics[0]
 		b := facts.Boundary
-		owner, generation := v.ws.LSPMgr().ContextCursor("")
+		owner, generation := v.App.ws.LSPMgr().ContextCursor("")
 		if d.Line != 2 || d.Col != 25 || d.EndLine != 2 || d.EndCol != 26 ||
 			d.Severity != insight.DiagError || d.Source != "compiler" ||
 			!strings.HasPrefix(d.Message, "cannot use 1") || len(d.Message) < 2500 ||
@@ -445,7 +445,7 @@ func (m *diagnosticDetailsVisualModel) setupDiagnosticDetails() error {
 			return fmt.Errorf("original gopls long-message/source/provider/context contract differs: %+v", facts)
 		}
 		m.initial, m.facts = source, facts
-		m.settings = setting.CloneLSP(v.ws.LSPMgr().Settings())
+		m.settings = setting.CloneLSP(v.App.ws.LSPMgr().Settings())
 		return featureVisualPaint(v, "func trigger()", "consume(1)")
 	}); err != nil {
 		return err
@@ -469,8 +469,8 @@ func (m *diagnosticDetailsVisualModel) setupDiagnosticDetails() error {
 // Reader inspection uses public overlay/content contracts, not the private
 // diagnostic reader state or any helper which itself constructs the body.
 func diagnosticVisualReader(v *controlVisualModel, id ui.OverlayID, frame tea.View) (*richReader, ui.Rect, string, error) {
-	fw := v.overlayHost.Window(id)
-	if fw == nil || !v.overlayHost.IsOpen(id) {
+	fw := v.App.overlayHost.Window(id)
+	if fw == nil || !v.App.overlayHost.IsOpen(id) {
 		return nil, ui.Rect{}, "", fmt.Errorf("ordinary input has not mounted %s", id)
 	}
 	widget, ok := fw.Content.(*ui.WindowFrameWidget)
@@ -489,12 +489,12 @@ func diagnosticVisualReader(v *controlVisualModel, id ui.OverlayID, frame tea.Vi
 	x, y := fw.Position()
 	content := fw.ContentBounds()
 	rect := ui.Rect{X: x + content.X + local.X, Y: y + content.Y + local.Y, W: local.W, H: local.H}
-	if rect.X < 0 || rect.Y < 0 || rect.X+rect.W > v.width || rect.Y+rect.H > v.height {
+	if rect.X < 0 || rect.Y < 0 || rect.X+rect.W > v.App.width || rect.Y+rect.H > v.App.height {
 		return nil, ui.Rect{}, "", fmt.Errorf("%s body escapes shell: %+v", id, rect)
 	}
 	// Read the ACTUAL published product grid, cropped to the mounted body.
 	// This survives mid-token wraps without accepting offscreen Value() text.
-	grid := uv.NewScreenBuffer(v.width, v.height)
+	grid := uv.NewScreenBuffer(v.App.width, v.App.height)
 	frame.Surface.Draw(grid, grid.Bounds())
 	var pixels strings.Builder
 	for row := rect.Y; row < rect.Y+rect.H; row++ {
@@ -544,23 +544,23 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 	var area *richReader
 	var readerRect ui.Rect
 	if err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		current, ready := ed.CurrentInsightSource()
 		ds := ed.DocumentState()
 		line, col := ed.LSPCursorPosition()
 		if !ready || current != m.initial || ed.Value() != diagnosticVisualSource ||
 			ed.Modified() || ed.HasSelection() || line != 2 || col != 25 || !ed.IsOpen() ||
 			ds.PendingEdits != 0 || ds.InFlight || ds.Conflict != nil || ds.UndoPending || ds.HistoryQueued ||
-			v.composer.input.Value() != diagnosticVisualDraft || len(v.EditorState.Tabs) != 1 ||
+			v.App.composer.input.Value() != diagnosticVisualDraft || len(v.App.EditorState.Tabs) != 1 ||
 			!reflect.DeepEqual(ed.DiagnosticFacts(), m.facts) ||
-			!reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings) {
+			!reflect.DeepEqual(v.App.ws.LSPMgr().Settings(), m.settings) {
 			return fmt.Errorf("read-only source/caret/draft/fact/settings changed: source=%+v caret=%d:%d state=%+v text=%q draft=%q %s settingsChanged=%t",
-				current, line, col, ds, ed.Value(), v.composer.input.Value(), diagnosticFactsChange(ed.DiagnosticFacts(), m.facts),
-				!reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings))
+				current, line, col, ds, ed.Value(), v.App.composer.input.Value(), diagnosticFactsChange(ed.DiagnosticFacts(), m.facts),
+				!reflect.DeepEqual(v.App.ws.LSPMgr().Settings(), m.settings))
 		}
 		frame := v.View()
 		paint = ansi.Strip(frame.RenderContent())
-		sourceRect, mounted := v.rootHost.ScreenRect(v.editor.screen.ID())
+		sourceRect, mounted := v.App.rootHost.ScreenRect(v.App.editor.screen.ID())
 		if !mounted || sourceRect.Empty() {
 			return fmt.Errorf("source editor is not mounted at observation %d", phase)
 		}
@@ -571,7 +571,7 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 		if phase == 1 {
 			m.point = [2]int{caretX, caretY}
 			m.away = [2]int{sourceRect.X + 2, sourceRect.Y + 1}
-			if v.overlayHost.IsOpen(ui.OverlayDiagContext) || v.focusedPopup() != nil || v.focusTarget() != FocusEditor {
+			if v.App.overlayHost.IsOpen(ui.OverlayDiagContext) || v.App.focusedPopup() != nil || v.App.focusTarget() != FocusEditor {
 				return fmt.Errorf("caret positioning unexpectedly opened/focused explicit reader")
 			}
 			return nil
@@ -580,8 +580,8 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 			return fmt.Errorf("reader browsing moved painted source caret: %v -> %d,%d", m.point, caretX, caretY)
 		}
 		if phase == 2 || phase == 3 {
-			menu := v.LastContextMenu
-			if menu == nil || !v.overlayHost.IsOpen(ui.OverlayContextMenu) {
+			menu := v.App.LastContextMenu
+			if menu == nil || !v.App.overlayHost.IsOpen(ui.OverlayContextMenu) {
 				return fmt.Errorf("ordinary right-click has no editor context menu")
 			}
 			target := -1
@@ -599,14 +599,14 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 			} else if menu.Cursor != target || !strings.Contains(paint, "Show diagnostics") {
 				return fmt.Errorf("ordinary Down did not select/paint the diagnostic menu row: cursor=%d target=%d", menu.Cursor, target)
 			}
-			if v.overlayHost.IsOpen(ui.OverlayDiagContext) {
+			if v.App.overlayHost.IsOpen(ui.OverlayDiagContext) {
 				return fmt.Errorf("menu observation opened diagnostic reader before Enter")
 			}
 			return nil
 		}
 		if phase == 8 || phase == 11 {
-			if v.overlayHost.IsOpen(ui.OverlayDiagContext) || v.overlayHost.IsOpen(ui.OverlayDiagHover) ||
-				v.focusedPopup() != nil || v.focusTarget() != FocusEditor || v.rootHost.HasPointerCapture() ||
+			if v.App.overlayHost.IsOpen(ui.OverlayDiagContext) || v.App.overlayHost.IsOpen(ui.OverlayDiagHover) ||
+				v.App.focusedPopup() != nil || v.App.focusTarget() != FocusEditor || v.App.rootHost.HasPointerCapture() ||
 				!strings.Contains(paint, "consume(1)") {
 				return fmt.Errorf("ordinary Escape/move-away retained reader, lost source, focus or pointer:\n%s", paint)
 			}
@@ -623,19 +623,19 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 			return err
 		}
 		body, scroll, selected = area.Text(), area.ScrollModel().Offset(), area.HasActiveSelection()
-		if !strings.HasPrefix(body, "✕ "+strings.TrimSpace(m.facts.Diagnostics[0].Message)) {
+		if !strings.HasPrefix(body, diagnosticTestPrefix(v.App)+strings.TrimSpace(m.facts.Diagnostics[0].Message)) {
 			return fmt.Errorf("%s did not preserve the original provider message: %q", id, body)
 		}
-		fw := v.overlayHost.Window(id)
+		fw := v.App.overlayHost.Window(id)
 		x, y := fw.Position()
 		w, h := fw.Size()
-		if x < 0 || y < 0 || x+w > v.width || y+h > v.height || x > caretX || x+w <= caretX ||
+		if x < 0 || y < 0 || x+w > v.App.width || y+h > v.App.height || x > caretX || x+w <= caretX ||
 			(y != caretY+1 && y+h != caretY && y+h+1 != caretY) {
 			return fmt.Errorf("reader not anchored to first mounted source caret: caret=%d,%d window=%d,%d %dx%d",
 				caretX, caretY, x, y, w, h)
 		}
 		if passive {
-			if v.focusedPopup() != nil || v.focusTarget() != FocusEditor || selected {
+			if v.App.focusedPopup() != nil || v.App.focusTarget() != FocusEditor || selected {
 				return fmt.Errorf("ordinary pointer hover/wheel stole editor focus/selection")
 			}
 			if phase == 9 {
@@ -645,7 +645,7 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 				return fmt.Errorf("ordinary wheel did not scroll passive mounted diagnostic body")
 			}
 		} else {
-			if v.focusedPopup() != fw || v.overlayHost.IsOpen(ui.OverlayContextMenu) {
+			if v.App.focusedPopup() != fw || v.App.overlayHost.IsOpen(ui.OverlayContextMenu) {
 				return fmt.Errorf("ordinary Enter has not focused only the native diagnostic reader")
 			}
 			if phase == 4 {
@@ -657,7 +657,7 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 				return fmt.Errorf("browsing replaced or mutated original reader text")
 			}
 			if phase == 5 && selected {
-				if !m.sawField || !m.sawTail || area.SelectedText() == "" || v.rootHost.HasPointerCapture() {
+				if !m.sawField || !m.sawTail || area.SelectedText() == "" || v.App.rootHost.HasPointerCapture() {
 					return fmt.Errorf("Shift+Right selected before original provider tail was paged or captured pointer")
 				}
 				m.selected, m.selectedScroll = area.SelectedText(), scroll
@@ -708,7 +708,7 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 	}
 	if phase == 11 {
 		if err := m.recordDiagnostic(fmt.Sprintf("DIAGNOSTIC_NATIVE_DRIVER viewport=%dx%d SOURCE=%d,%d AWAY=%d,%d HOVER=%d,%d MENU_DOWN=%d PAGE_OBSERVATIONS=%d originalLastFieldPainted=%t originalTailPainted=%t",
-			m.width, m.height, m.point[0], m.point[1], m.away[0], m.away[1], m.hoverPoint[0], m.hoverPoint[1],
+			m.App.width, m.App.height, m.point[0], m.point[1], m.away[0], m.away[1], m.hoverPoint[0], m.hoverPoint[1],
 			m.menuDown, m.pageCount, m.sawField, m.sawTail)); err != nil {
 			return false, err
 		}

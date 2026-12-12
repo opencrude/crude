@@ -15,6 +15,7 @@ require (
 	github.com/charmbracelet/ultraviolet v0.0.0-20260416155717-489999b90468
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/charmbracelet/x/powernap v0.1.6
+	github.com/coder/websocket v1.8.16
 	github.com/conductor-oss/markitdown v0.0.1
 	github.com/creack/pty v1.1.24
 	github.com/epilande/go-devicons v0.0.0-20250505162540-0661cab71a28

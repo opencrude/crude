@@ -11,9 +11,6 @@ import (
 	devicons "github.com/epilande/go-devicons"
 )
 
-// Fallback is the plain-font file glyph used in the tree.
-const Fallback = "●"
-
 // NerdFont applies an explicit choice or uses the process-wide font probe.
 func NerdFont(choice *bool) bool {
 	if choice != nil {

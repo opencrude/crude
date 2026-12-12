@@ -42,12 +42,12 @@ func TestFastCommandShowsFeedbackAndPersistentIndicators(t *testing.T) {
 		return rowText(app, 0), rowText(app, app.height-1)
 	}
 	header, footer := paint()
-	if strings.Contains(header, " fast") || strings.Contains(footer, "⚡") {
+	if strings.Contains(header, " fast") || hasSpeedMarker(footer) {
 		t.Fatalf("fast indicator present before enabling: %q / %q", header, footer)
 	}
 	sendFast()
 	header, footer = paint()
-	if !strings.Contains(header, "test-model fast") || !strings.Contains(footer, "⚡") || !strings.Contains(footer, "Fast on") {
+	if !strings.Contains(header, "test-model fast") || !hasSpeedMarker(footer) || !strings.Contains(footer, "Fast on") {
 		t.Fatalf("enabled fast is not visible in header and feedback: %q / %q", header, footer)
 	}
 	for _, n := range app.ws.Status().Notifications(false) {
@@ -56,7 +56,7 @@ func TestFastCommandShowsFeedbackAndPersistentIndicators(t *testing.T) {
 		}
 	}
 	header, footer = paint()
-	if !strings.Contains(header, "test-model fast") || !strings.Contains(footer, "⚡") || !strings.Contains(footer, "Fast") || !strings.Contains(footer, "attach file") {
+	if !strings.Contains(header, "test-model fast") || !hasSpeedMarker(footer) || !strings.Contains(footer, "Fast") || !strings.Contains(footer, "attach file") {
 		t.Fatalf("fast did not remain beside the model and composer hints: %q / %q", header, footer)
 	}
 	sendFast()
@@ -112,7 +112,7 @@ func TestFastCommandConnectedShellsAndRequests(t *testing.T) {
 		if row := rowText(shell.app, 0); !strings.Contains(row, "test-model fast") {
 			t.Fatalf("connected header did not update: %q", row)
 		}
-		if row := rowText(shell.app, shell.app.height-1); !strings.Contains(row, "Fast") || !strings.Contains(row, "⚡") {
+		if row := rowText(shell.app, shell.app.height-1); !strings.Contains(row, "Fast") || !hasSpeedMarker(row) {
 			t.Fatalf("connected footer did not update: %q", row)
 		}
 	}
@@ -222,13 +222,13 @@ func TestFastIndicatorStaysWithItsRootSession(t *testing.T) {
 		app.switchToAgentView(agentID)
 		app.paintShellFrame()
 		header, footer := rowText(app, 0), rowText(app, app.height-1)
-		if strings.Contains(header, " fast") || strings.Contains(footer, "⚡") {
+		if strings.Contains(header, " fast") || hasSpeedMarker(footer) {
 			t.Fatalf("%s borrowed another agent's tier: %q / %q", agentID, header, footer)
 		}
 	}
 	app.switchToAgentView(first)
 	app.paintShellFrame()
-	if header, footer := rowText(app, 0), rowText(app, app.height-1); !strings.Contains(header, "test-model fast") || !strings.Contains(footer, "⚡") {
+	if header, footer := rowText(app, 0), rowText(app, app.height-1); !strings.Contains(header, "test-model fast") || !hasSpeedMarker(footer) {
 		t.Fatalf("returning to root lost fast: %q / %q", header, footer)
 	}
 }
@@ -301,11 +301,11 @@ func TestSpeedCommandsReplaceEachOtherAndReachTheRequest(t *testing.T) {
 
 	send("/ultrafast")
 	waitSpeed(setting.Speed{Tier: "ultrafast"})
-	if header, footer := paint(); !strings.Contains(header, "test-model ultrafast") || !strings.Contains(footer, "⚡") || !strings.Contains(footer, "Ultrafast on") {
+	if header, footer := paint(); !strings.Contains(header, "test-model ultrafast") || !hasSpeedMarker(footer) || !strings.Contains(footer, "Ultrafast on") {
 		t.Fatalf("ultrafast is not visible with its notice: %q / %q", header, footer)
 	}
 	dismiss()
-	if header, footer := paint(); !strings.Contains(header, "test-model ultrafast") || !strings.Contains(footer, "⚡") || !strings.Contains(footer, "Ultrafast") {
+	if header, footer := paint(); !strings.Contains(header, "test-model ultrafast") || !hasSpeedMarker(footer) || !strings.Contains(footer, "Ultrafast") {
 		t.Fatalf("ultrafast did not stay in the header and composer guidance: %q / %q", header, footer)
 	}
 	request("ultrafast request", "ultrafast")
@@ -316,7 +316,7 @@ func TestSpeedCommandsReplaceEachOtherAndReachTheRequest(t *testing.T) {
 		t.Fatalf("flex did not replace ultrafast: %q / %q", header, footer)
 	}
 	dismiss()
-	if _, footer := paint(); strings.Contains(footer, "⚡") || !strings.Contains(footer, "Flex · slower") {
+	if _, footer := paint(); hasSpeedMarker(footer) || !strings.Contains(footer, "Flex · slower") {
 		t.Fatalf("flex guidance claims a fast tier or is missing: %q", footer)
 	}
 	request("flex request", "flex")
@@ -408,7 +408,7 @@ func TestSpeedCommandsOnChatGPTAccountReachTheRequest(t *testing.T) {
 
 	send("/fast")
 	waitSpeed(setting.Speed{Tier: "fast"})
-	if header, footer := paint(); !strings.Contains(header, "test-model fast") || !strings.Contains(footer, "⚡") || strings.Contains(footer, "unsupported") {
+	if header, footer := paint(); !strings.Contains(header, "test-model fast") || !hasSpeedMarker(footer) || strings.Contains(footer, "unsupported") {
 		t.Fatalf("fast on a ChatGPT account is not shown: %q / %q", header, footer)
 	}
 	request("fast request", "priority")
@@ -430,4 +430,21 @@ func TestSpeedCommandsOnChatGPTAccountReachTheRequest(t *testing.T) {
 		t.Fatalf("flex on a ChatGPT account is misrepresented: %q / %q", header, footer)
 	}
 	request("flex request", "")
+}
+
+func hasSpeedMarker(text string) bool {
+	return strings.Contains(text, "Fast") || strings.Contains(text, "Ultrafast")
+}
+
+func TestSpeedMarkerUsesFontPreference(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		got, _ := speedIndicator(setting.Speed{Tier: "fast"}, nerd)
+		want := "Fast"
+		if nerd {
+			want = "\uf0e7 Fast"
+		}
+		if got != want {
+			t.Fatalf("speed marker %q, want %q", got, want)
+		}
+	}
 }

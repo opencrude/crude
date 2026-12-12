@@ -228,9 +228,9 @@ func newDemoTable(tokens *TokenSet, selectedIdx int) *Table {
 	table := NewTable(NewID(RootID, "table"), tokens)
 	table.SetShowHeader(true)
 	table.SetColumns([]TableColumn{
-		{ID: "name", Label: "File", Track: FixedGridTrack(12), Align: TableAlignLeft},
-		{ID: "status", Label: "Status", Track: FractionGridTrack(1)},
-		{ID: "lines", Label: "Lines", Track: FixedGridTrack(6), Align: TableAlignRight},
+		{ID: "name", Label: "File", Width: 12, Align: TableAlignLeft},
+		{ID: "status", Label: "Status"},
+		{ID: "lines", Label: "Lines", Width: 6, Align: TableAlignRight},
 	})
 	table.SetRows([]TableRow{
 		{ID: "main.go", Cells: []TableCell{{Text: "main.go"}, {Text: "modified"}, {Text: "128"}}},

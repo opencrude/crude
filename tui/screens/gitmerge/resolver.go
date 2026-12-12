@@ -156,7 +156,7 @@ func (r *Resolver) SetConflicts(operation string, paths []string) {
 		items = append(items, ui.ListItem{ID: path, Label: name, FilePath: path, Detail: strings.TrimSuffix(dir, "/"), Payload: path, Command: true})
 	}
 	if len(items) == 0 {
-		items = append(items, ui.ListItem{ID: "done", Label: "✓ All conflicts resolved", Disabled: true})
+		items = append(items, ui.ListItem{ID: "done", Label: "All conflicts resolved", Disabled: true})
 	}
 	r.files.SetItemsStable(items)
 	if r.file != nil && !containsPath(paths, r.file.Path) {
@@ -344,13 +344,13 @@ func (r *Resolver) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pai
 	role := ui.ColorFg
 	switch {
 	case r.errText != "":
-		summary, role = "✕ "+r.errText, ui.ColorError
+		summary, role = ui.ErrorIcon.ForFont(r.tokens.NerdFont())+" "+r.errText, ui.ColorError
 	case r.busy != "":
 		summary, role = r.busy+"…", ui.ColorAccent
 	case r.loading != "":
 		summary, role = "Reading "+r.loading+"…", ui.ColorMuted
 	case len(r.conflicts) == 0:
-		summary, role = "✓ Every conflict is resolved. "+finish+" to finish.", ui.ColorSuccess
+		summary, role = ui.SuccessIcon.Prefix(r.tokens.NerdFont(), "Every conflict is resolved. "+finish+" to finish."), ui.ColorSuccess
 	}
 	buf.WriteString(x, y, rendering.TruncateVisual(summary, bounds.W, "…"), tokens.Color(role), bg, cell.AttrBold)
 	if r.file == nil && r.loading == "" {

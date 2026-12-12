@@ -47,7 +47,7 @@ func TestThinkingPaneVisualAcceptance(t *testing.T) {
 	}
 	app.syncAgentMessages("open", false)
 	app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: "open", Data: conversation.TurnIdentity{Generation: 1, ModelID: "open-model"}})
-	model := &thinkingPaneVisualModel{App: app, text: markdownThinking(200_000), kind: reasoning.Provisional, pace: 16 * time.Millisecond, chunk: 400}
+	model := &thinkingPaneVisualModel{captureShell: captureShell{App: app}, text: markdownThinking(200_000), kind: reasoning.Provisional, pace: 16 * time.Millisecond, chunk: 400}
 	if mode == "burst" || mode == "restored" {
 		model.chunk, model.pace = 4096, 4*time.Millisecond
 	}
@@ -63,7 +63,7 @@ func TestThinkingPaneVisualAcceptance(t *testing.T) {
 }
 
 type thinkingPaneVisualModel struct {
-	*App
+	captureShell
 	text  string
 	sent  int
 	chunk int
@@ -92,14 +92,14 @@ func (m *thinkingPaneVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.kind == reasoning.Raw {
 			end = m.sent + strings.IndexByte(m.text[m.sent:], '\n') + 1
 		}
-		m.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "open", Data: reasoning.Delta{Text: m.text[m.sent:end], Kind: m.kind}})
+		m.App.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "open", Data: reasoning.Delta{Text: m.text[m.sent:end], Kind: m.kind}})
 		m.sent = end
 		return m, m.next()
 	case tea.KeyPressMsg:
 		switch msg.Code {
 		case tea.KeyF5:
 			m.sent = len(m.text)
-			m.handleAgentEvent(AgentEventMsg{Type: "done", AgentID: "open", Data: map[string]any{"content": "Done.", "reason": "completed"}})
+			m.App.handleAgentEvent(AgentEventMsg{Type: "done", AgentID: "open", Data: map[string]any{"content": "Done.", "reason": "completed"}})
 			return m, nil
 		case tea.KeyF6:
 			m.App.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl | tea.ModAlt})

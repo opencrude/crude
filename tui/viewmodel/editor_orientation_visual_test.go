@@ -65,7 +65,7 @@ func runOrientationVisual(t *testing.T, headless bool, width, height int) {
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &orientationVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_ORIENTATION_RESULT")}, source: source}
+	m := &orientationVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_ORIENTATION_RESULT")}, source: source}
 	var workers sync.WaitGroup
 	defer func() {
 		if m.client != nil {
@@ -75,8 +75,8 @@ func runOrientationVisual(t *testing.T, headless bool, width, height int) {
 		}
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := runtime.Close(); err != nil {
@@ -95,7 +95,7 @@ func runOrientationVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -106,7 +106,7 @@ func runOrientationVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			key := func(code rune, mod tea.KeyMod) {
@@ -232,7 +232,7 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 	}
 	var frame, hit string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil {
 			return fmt.Errorf("file not open")
 		}
@@ -244,7 +244,7 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 		if ed.Value() != want || state.InFlight || state.PendingEdits != 0 || state.UndoPending || state.HistoryQueued {
 			return fmt.Errorf("source/history not settled after %s", m.lastInput)
 		}
-		if v.composer.input.Value() != "Private orientation draft." {
+		if v.App.composer.input.Value() != "Private orientation draft." {
 			return fmt.Errorf("private draft changed")
 		}
 		if phase == 0 {
@@ -256,7 +256,7 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 		frame = ansi.Strip(v.View().RenderContent())
 		switch phase {
 		case 0, 1, 2:
-			body := v.activeSettingsPage()
+			body := v.App.activeSettingsPage()
 			if body == nil {
 				return fmt.Errorf("Settings closed before verification")
 			}
@@ -264,11 +264,11 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 			if phase == 1 && (!s.IndentGuides || !s.Minimap) {
 				return fmt.Errorf("native toggles changed wrong fields")
 			}
-			if phase == 2 && (body.Model().Saving() || len(body.Model().Edits()) != 0 || !v.editor.settings.Minimap || !v.editor.settings.IndentGuides) {
+			if phase == 2 && (body.Model().Saving() || len(body.Model().Edits()) != 0 || !v.App.editor.settings.Minimap || !v.App.editor.settings.IndentGuides) {
 				return fmt.Errorf("preferences not saved")
 			}
 		default:
-			if v.activeSettingsPage() != nil || v.focusTarget() != FocusEditor || m.rootHost.HasPointerCapture() {
+			if v.App.activeSettingsPage() != nil || v.App.focusTarget() != FocusEditor || m.App.rootHost.HasPointerCapture() {
 				return fmt.Errorf("lost editor focus or pointer capture")
 			}
 			guide, x := orientationInk(v.App, ed)
@@ -276,9 +276,9 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 				return fmt.Errorf("guide or minimap ink absent")
 			}
 			if phase == 3 {
-				r := v.editor.rect
+				r := v.App.editor.rect
 				m.x, m.y, m.endY = x, r.Y+r.H/2, r.Y+r.H-3
-				hit = fmt.Sprintf("ORIENTATION_POINTER size=%dx%d col=%d row=%d end=%d", v.width, v.height, m.x, m.y, m.endY)
+				hit = fmt.Sprintf("ORIENTATION_POINTER size=%dx%d col=%d row=%d end=%d", v.App.width, v.App.height, m.x, m.y, m.endY)
 			}
 			if phase == 4 && ed.ScrollModel().Offset() < 150 {
 				return fmt.Errorf("map click missed source: %s offset=%d", m.lastInput, ed.ScrollModel().Offset())

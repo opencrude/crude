@@ -14,6 +14,7 @@ import (
 
 func TestPaintGoldenCellBufferContract(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	screen := New(th)
 	screen.SetProjection([]TabProjection{
 		{ID: "1", Label: "Editor", Closable: true},

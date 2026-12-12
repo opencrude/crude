@@ -427,7 +427,7 @@ func (m *App) syncAgentWindowTabs() {
 			m.Win.FocusGroup(preserveGroup)
 		}
 		if tab := m.Win.TabByTitle(title); tab != nil {
-			newIcon := agentTabIcon(view.State)
+			newIcon := agentTabIcon(view.State, m.rootHost.Tokens().NerdFont())
 			if tab.Icon != newIcon {
 				m.Win.SetTabIconByIndex(m.Win.IndexOf(tab.ID), newIcon)
 			}
@@ -506,14 +506,14 @@ func (m *App) activeAgentTabID() string {
 }
 
 // Reuse the tab view already projected by this reconciliation.
-func agentTabIcon(status string) string {
+func agentTabIcon(status string, nerd bool) string {
 	switch {
 	case status == "" || status == "running":
 		return "●"
 	case status == "completed":
-		return "✓"
-	case len(status) > 6 && status[:6] == "failed":
-		return "✗"
+		return ui.SuccessIcon.ForFont(nerd)
+	case len(status) >= 6 && status[:6] == "failed":
+		return ui.ErrorIcon.ForFont(nerd)
 	case status == "cancelled":
 		return "!"
 	default:

@@ -53,7 +53,7 @@ func (m *App) statusHeaderNavSegments() []shellheader.Segment {
 }
 
 func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
-	segments := []shellheader.Segment{shellheader.Wordmark(shellheader.ConnectionReady)}
+	segments := []shellheader.Segment{shellheader.Wordmark(shellheader.ConnectionReady, panelchrome.NerdFont(m.Theme))}
 	if m.Win != nil {
 		if label := m.mainPaneSummary(); label != "" {
 			segments = append(segments, shellheader.Segment{Text: label, Role: ui.ColorMuted, Action: "panes", Priority: 1})
@@ -76,19 +76,13 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 				}
 			}
 			segments = append(segments, shellheader.Segment{Text: full, Short: text, Role: ui.ColorMuted, Action: "git-branch", Priority: 2})
-			if changes := headerGitChanges(gitChangesIcon(), snapshot); changes != "" {
+			if changes := headerGitChanges(ui.EditIcon.ForFont(panelchrome.NerdFont(m.Theme)), snapshot); changes != "" {
 				segments = append(segments, shellheader.Segment{Text: changes, Role: ui.ColorMuted, Action: "git-changes", Priority: 2})
 			}
 		}
 	}
 	return segments
 }
-
-// gitChangesIcon is the header's changed-file marker. It deliberately differs
-// from the branch glyph and matches the dirty-tab pencil, so the branch and
-// the change count never read as two branch icons. A BMP glyph keeps it
-// font-independent (already in the terminal-width probe corpus).
-func gitChangesIcon() string { return "✎" }
 
 // headerGitChanges renders the working-tree counts that used to share the
 // branch segment: changed files plus ahead/behind tracking. It is its own
@@ -308,12 +302,15 @@ func (m *App) speedForAgent(agentID string) setting.Speed {
 // premium tiers carry the lightning mark; Flex says that it is slower. A tier
 // the connection cannot send, or whose connection is unknown, says so instead
 // of claiming the speed.
-func speedIndicator(speed setting.Speed) (string, ui.SemanticColor) {
+func speedIndicator(speed setting.Speed, nerd bool) (string, ui.SemanticColor) {
 	if speed.Tier == "" || speed.Tier == "standard" {
 		return "", ui.ColorMuted
 	}
 	name := ui.SpeedLabel(speed.Tier)
-	mark := "⚡ "
+	mark := ""
+	if nerd {
+		mark = "\uf0e7 "
+	}
 	if speed.Tier == "flex" {
 		mark = ""
 	}
@@ -430,16 +427,9 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 		if ed.Modified() {
 			state = "● " + state
 		}
-		errors, warnings, _ := ed.DiagnosticCounts()
-		if errors+warnings > 0 {
-			parts := make([]string, 0, 3)
-			if errors > 0 {
-				parts = append(parts, fmt.Sprintf("✕%d", errors))
-			}
-			if warnings > 0 {
-				parts = append(parts, fmt.Sprintf("⚠%d", warnings))
-			}
-			return state, strings.Join(parts, " "), "editor:" + path
+		errors, warnings, info := ed.DiagnosticCounts()
+		if counts := ui.DiagnosticSummary(errors, warnings, info, panelchrome.NerdFont(m.Theme)); counts != "" {
+			return state, counts, "editor:" + path
 		}
 		return state, m.ws.LSPMgr().ProjectInsights().Language.Label, "editor:" + path
 	}
@@ -496,15 +486,9 @@ func (m *App) terminalHeaderContext(id string) (context, metrics, target string)
 func (m *App) footerStatusSegments() []shellfooter.Segment {
 	insights := m.ws.LSPMgr().ProjectInsights()
 	problemText := "Problems"
-	if m.problems.errors > 0 || m.problems.warnings > 0 {
-		parts := make([]string, 0, 2)
-		if m.problems.errors > 0 {
-			parts = append(parts, fmt.Sprintf("%d✕", m.problems.errors))
-		}
-		if m.problems.warnings > 0 {
-			parts = append(parts, fmt.Sprintf("%d⚠", m.problems.warnings))
-		}
-		problemText = strings.Join(parts, "") + " Problems"
+	nerd := panelchrome.NerdFont(m.Theme)
+	if counts := ui.DiagnosticSummary(m.problems.errors, m.problems.warnings, m.problems.info, nerd); counts != "" {
+		problemText = counts + " Problems"
 	}
 	problemRole := diagnosticRole(m.problems.errors, m.problems.warnings)
 	switch insights.Language.State {
@@ -540,10 +524,13 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 		problemRole = ui.ColorAccent2
 	}
 	working, needsInput := m.backgroundAgentCounts()
-	nerd := panelchrome.NerdFont(m.Theme)
-	problemIcon, terminalIcon, performanceIcon := "◎", "$", "◴"
+	var problemIcon, terminalIcon, performanceIcon, gitIcon, workspaceIcon string
 	if nerd {
-		problemIcon, terminalIcon, performanceIcon = "\uea6c", "\uea85", "\ueb31"
+		if m.problems.errors+m.problems.warnings+m.problems.info == 0 {
+			problemIcon = "\uea6c"
+		}
+		terminalIcon, performanceIcon = "\uea85", "\ueb31"
+		gitIcon, workspaceIcon = gitdiff.BranchIcon(true), activitybar.ViewWorkspaces.Icon(true)
 	}
 	workspaceHue := ui.ColorAccent
 	if needsInput > 0 {
@@ -556,12 +543,12 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	segments := append(make([]shellfooter.Segment, 0, 5), []shellfooter.Segment{
 		{Text: problemText, Icon: problemIcon, FillRole: problemRole, Attention: problemAttention, Pill: true, Active: active == termdock.PanelProblems, Action: "problems", Priority: 1},
 		{Text: terminalText, Icon: terminalIcon, FillRole: mapBool(terminalCount > 0, ui.ColorSuccess, ui.ColorDiffHunk), Attention: terminalCount > 0, Pill: true, Active: active == termdock.PanelTerminal, Action: "terminals", Priority: 1},
-		{Text: "Git", Icon: gitdiff.BranchIcon(nerd), FillRole: ui.ColorStatusGit, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
+		{Text: "Git", Icon: gitIcon, FillRole: ui.ColorStatusGit, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
 	}...)
 	performance := m.performanceFooterSegment(active)
 	performance.Icon = performanceIcon
 	segments = append(segments, performance)
-	return append(segments, shellfooter.Segment{Text: workspaceText, Icon: activitybar.ViewWorkspaces.Icon(nerd), FillRole: workspaceHue, Attention: unread > 0 || needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace", Priority: 0})
+	return append(segments, shellfooter.Segment{Text: workspaceText, Icon: workspaceIcon, FillRole: workspaceHue, Attention: unread > 0 || needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace", Priority: 0})
 }
 
 // footerHelpSegments is the footer's guidance group: unread Notices when
@@ -614,7 +601,7 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 			if m.ws.PlanModeForAgent(agentID) {
 				segments = append(segments, shellfooter.Segment{Text: "Plan · next turn", Role: ui.ColorAccent2, Priority: 0})
 			}
-			if text, role := speedIndicator(m.speedForAgent(agentID)); text != "" {
+			if text, role := speedIndicator(m.speedForAgent(agentID), panelchrome.NerdFont(m.Theme)); text != "" {
 				segments = append(segments, shellfooter.Segment{Text: text, Role: role, Priority: 0})
 			}
 		}

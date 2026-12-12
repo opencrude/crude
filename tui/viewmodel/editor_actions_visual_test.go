@@ -60,7 +60,7 @@ func runEditorActionsVisual(t *testing.T, headless bool, width, height int) {
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
 	m := &editorActionsVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}},
+		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}},
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_EDITOR_ACTIONS_RESULT"),
 	}}
 	var workers sync.WaitGroup
@@ -72,8 +72,8 @@ func runEditorActionsVisual(t *testing.T, headless bool, width, height int) {
 		}
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := runtime.Close(); err != nil {
@@ -93,7 +93,7 @@ func runEditorActionsVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -104,7 +104,7 @@ func runEditorActionsVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() { ; m.driveEditorActions(ctx) })
 	}
@@ -114,7 +114,7 @@ func runEditorActionsVisual(t *testing.T, headless bool, width, height int) {
 	if m.failure != nil {
 		t.Fatal(m.failure)
 	}
-	if m.phase != 10 || m.rootHost.HasPointerCapture() {
+	if m.phase != 10 || m.App.rootHost.HasPointerCapture() {
 		t.Fatal("editor journey incomplete", m.phase)
 	}
 }
@@ -180,7 +180,7 @@ func (m *editorActionsVisualModel) observeEditorActions(phase int) error {
 	}
 	var frame, lastInput string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil || !ed.IsOpen() {
 			return fmt.Errorf("editor not open")
 		}
@@ -196,7 +196,7 @@ func (m *editorActionsVisualModel) observeEditorActions(phase int) error {
 		if ed.Value() != want || state.PendingEdits != 0 || state.InFlight || state.UndoPending || state.HistoryQueued || state.Conflict != nil || syntax != insight.Current {
 			return fmt.Errorf("source not settled: %q %+v; %s", ed.Value(), state, m.lastInput)
 		}
-		if v.composer.input.Value() != "Private editor draft stays unsent." {
+		if v.App.composer.input.Value() != "Private editor draft stays unsent." {
 			return fmt.Errorf("private draft changed")
 		}
 		selected := ""
@@ -212,22 +212,22 @@ func (m *editorActionsVisualModel) observeEditorActions(phase int) error {
 		lastInput = m.lastInput
 		frame = ansi.Strip(v.View().RenderContent())
 		if phase == 3 {
-			if v.commandPaletteModel == nil || !strings.Contains(frame, "Editor actions") || !strings.Contains(frame, "Join lines") {
+			if v.App.commandPaletteModel == nil || !strings.Contains(frame, "Editor actions") || !strings.Contains(frame, "Join lines") {
 				return fmt.Errorf("searchable action picker absent: %s", frame)
 			}
-			model := v.commandPaletteModel
+			model := v.App.commandPaletteModel
 			if model.filterText() != "join lines" || len(model.filtered) != 1 || model.filtered[0].ID != "edit.joinLines" {
 				return fmt.Errorf("native filter %q did not select Join lines; %s", model.filterText(), m.lastInput)
 			}
-		} else if v.focusTarget() != FocusEditor || v.commandPaletteModel != nil {
-			return fmt.Errorf("editor lost focus: target=%v picker=%t frame=\n%s", v.focusTarget(), v.commandPaletteModel != nil, frame)
+		} else if v.App.focusTarget() != FocusEditor || v.App.commandPaletteModel != nil {
+			return fmt.Errorf("editor lost focus: target=%v picker=%t frame=\n%s", v.App.focusTarget(), v.App.commandPaletteModel != nil, frame)
 		}
 		if phase == 6 {
 			if ed.CursorLine() != 3 || ed.CursorCol() != 16 {
 				return fmt.Errorf("bracket jump missed: %d:%d", ed.CursorLine(), ed.CursorCol())
 			}
-			r := v.editor.rect
-			painted := v.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+8, r.Y+3)
+			r := v.App.editor.rect
+			painted := v.App.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+8, r.Y+3)
 			if !painted.Attr.Has(cell.AttrBold) {
 				return fmt.Errorf("matched opening bracket not painted: cell=%+v padding=%d frame=\n%s", painted, ed.PadL, frame)
 			}

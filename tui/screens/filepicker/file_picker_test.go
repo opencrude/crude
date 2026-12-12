@@ -117,7 +117,7 @@ func TestFolderPickerUsesFuzzySearchAndWorkspaceChrome(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 14)
 	host.Paint(buf)
 	painted := pickerBufferText(buf)
-	for _, want := range []string{"◆ crude", "OPEN WORKSPACE", "fuzzy-search", "Open Workspace", "src"} {
+	for _, want := range []string{"Crude", "OPEN WORKSPACE", "fuzzy-search", "Open Workspace", "src"} {
 		if !strings.Contains(painted, want) {
 			t.Fatalf("missing %q:\n%s", want, painted)
 		}

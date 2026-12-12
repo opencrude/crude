@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -42,7 +41,7 @@ func WalkProjectFiles(ctx context.Context, root string, limit int64, visit func(
 		if err != nil || info.Size() > limit {
 			return nil
 		}
-		data, err := os.ReadFile(path)
+		data, err := ReadFileSharedDelete(path)
 		if err != nil || len(data) > int(limit) || IsBinary(data) {
 			return nil
 		}

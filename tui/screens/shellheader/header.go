@@ -33,13 +33,14 @@ const (
 	ConnectionOffline
 )
 
-func Wordmark(state ConnectionState) Segment {
+// Wordmark links the Crude name and any connection warning to connection details.
+func Wordmark(state ConnectionState, nerd bool) Segment {
 	text := "Crude"
 	switch state {
 	case ConnectionReconnecting, ConnectionSlow:
-		text += " ⚠"
+		text += " " + ui.WarningIcon.ForFont(nerd)
 	case ConnectionOffline:
-		text += " ✕"
+		text += " " + ui.ErrorIcon.ForFont(nerd)
 	}
 	return Segment{Text: text, Role: ui.ColorAccent, Action: ConnectionAction}
 }
@@ -413,7 +414,7 @@ func (s *Screen) buildRuns(innerW int) (left, right []paintRun) {
 	appendRight := func(usageText string) []paintRun {
 		var parts [][]paintRun
 		if s.proj.YOLO {
-			parts = append(parts, []paintRun{{text: "⚠ YOLO", fg: errC, attr: cell.AttrBold}})
+			parts = append(parts, []paintRun{{text: ui.WarningIcon.ForFont(s.tokens.NerdFont()) + " YOLO", fg: errC, attr: cell.AttrBold}})
 		}
 		if usageText != "" {
 			parts = append(parts, []paintRun{{text: usageText, fg: muted}})

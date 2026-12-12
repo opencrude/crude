@@ -13,18 +13,20 @@ import (
 )
 
 func TestTreeRowIndicatorCombinations(t *testing.T) {
-	tokens := ui.NewTokenSet(theme.DefaultDark())
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	tokens := ui.NewTokenSet(th)
 	markers := []struct {
 		name   string
 		text   string
 		fg     cell.Color
 		enable func(*TreeNode)
 	}{
-		{"selected", "✓", tokens.Color(ui.ColorAccent), func(n *TreeNode) { n.Selected = true }},
+		{"selected", "*", tokens.Color(ui.ColorAccent), func(n *TreeNode) { n.Selected = true }},
 		{"loading", "…", tokens.Color(ui.ColorMuted), func(n *TreeNode) { n.Loading = true }},
 		{"git", "M", tokens.TreeGitModified(), func(n *TreeNode) { n.GitStatus = GitModified }},
-		{"errors", "✕12", tokens.TreeDiagError(), func(n *TreeNode) { n.DiagErrors = 12 }},
-		{"warnings", "⚠3", tokens.TreeDiagWarning(), func(n *TreeNode) { n.DiagWarnings = 3 }},
+		{"errors", "12E", tokens.TreeDiagError(), func(n *TreeNode) { n.DiagErrors = 12 }},
+		{"warnings", "3W", tokens.TreeDiagWarning(), func(n *TreeNode) { n.DiagWarnings = 3 }},
 	}
 	// Each new marker adds one table entry; all subsets are exercised, including
 	// both the four-marker warning overflow and the five-marker error overflow.
@@ -56,20 +58,37 @@ func TestTreeRowIndicatorCombinations(t *testing.T) {
 	}
 }
 
+func indicatorTokens(nerd bool) *ui.TokenSet {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = &nerd
+	return ui.NewTokenSet(th)
+}
+
+func TestTreeRowIndicatorFontSwitch(t *testing.T) {
+	tree := indicatorTree(allIndicatorNode("x"), indicatorTokens(false), PaintConfig{ShowGitStatus: true, ShowDiagnostics: true})
+	for _, tc := range []struct {
+		nerd bool
+		want string
+	}{{false, "* … M 12E 3W"}, {true, "\ueab2 … M \uea87 12 \uea6c 3"}, {false, "* … M 12E 3W"}} {
+		tree.SetTokens(indicatorTokens(tc.nerd))
+		assertIndicatorRow(t, paintIndicatorTree(t, tree, 80), 80, "x", tc.want)
+	}
+}
+
 func TestTreeRowIndicatorVisibility(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		git, diags  bool
 		wantMarkers string
 	}{
-		{"both", true, true, "✓ … M ✕12 ⚠3"},
-		{"git_only", true, false, "✓ … M"},
-		{"diagnostics_only", false, true, "✓ … ✕12 ⚠3"},
-		{"neither", false, false, "✓ …"},
+		{"both", true, true, "* … M 12E 3W"},
+		{"git_only", true, false, "* … M"},
+		{"diagnostics_only", false, true, "* … 12E 3W"},
+		{"neither", false, false, "* …"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node := allIndicatorNode("模块.py")
-			tree := indicatorTree(node, ui.NewTokenSet(theme.DefaultDark()), PaintConfig{
+			tree := indicatorTree(node, indicatorTokens(false), PaintConfig{
 				ShowGitStatus: tc.git, ShowDiagnostics: tc.diags,
 			})
 			assertIndicatorRow(t, paintIndicatorTree(t, tree, 80), 80, node.Name, tc.wantMarkers)
@@ -78,18 +97,18 @@ func TestTreeRowIndicatorVisibility(t *testing.T) {
 }
 
 func TestTreeRowIndicatorsSurviveResize(t *testing.T) {
-	tree := indicatorTree(allIndicatorNode("x"), ui.NewTokenSet(theme.DefaultDark()), PaintConfig{
+	tree := indicatorTree(allIndicatorNode("x"), indicatorTokens(false), PaintConfig{
 		ShowGitStatus: true, ShowDiagnostics: true,
 	})
 	for _, tc := range []struct {
 		width       int
 		wantMarkers string
 	}{
-		{80, "✓ … M ✕12 ⚠3"},
-		{18, "✓ … M ✕12 ⚠3"}, // Three guide cells, name, gap, 12 marker cells, trailing blank.
+		{80, "* … M 12E 3W"},
+		{18, "* … M 12E 3W"}, // Three guide cells, name, gap, 12 marker cells, trailing blank.
 		{17, ""},             // Keep the whole name; do not paint a partial marker group.
-		{18, "✓ … M ✕12 ⚠3"},
-		{80, "✓ … M ✕12 ⚠3"},
+		{18, "* … M 12E 3W"},
+		{80, "* … M 12E 3W"},
 	} {
 		assertIndicatorRow(t, paintIndicatorTree(t, tree, tc.width), tc.width, "x", tc.wantMarkers)
 	}
@@ -156,7 +175,7 @@ func BenchmarkTreeRowIndicators(b *testing.B) {
 			if count == 3 {
 				node.Selected, node.Loading = false, false
 			}
-			tree := indicatorTree(node, ui.NewTokenSet(theme.DefaultDark()), PaintConfig{
+			tree := indicatorTree(node, indicatorTokens(false), PaintConfig{
 				ShowGitStatus: true, ShowDiagnostics: true,
 			})
 			tree.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 1})

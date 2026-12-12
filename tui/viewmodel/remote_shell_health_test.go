@@ -20,6 +20,7 @@ import (
 	"crude/tui/screens/problems"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/termdock"
+	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/control"
 	"crude/types/insight"
@@ -47,7 +48,7 @@ func TestRemoteShellTreeProjectsGitBeforeAndAfterDirectoryLoad(t *testing.T) {
 			t.Fatal("connected tree has no Git aggregate before directory load")
 		}
 		paint := ansi.Strip(shell.app.View().RenderContent())
-		if !strings.Contains(strings.Split(paint, "\n")[0], gitChangesIcon()+" 1") {
+		if !strings.Contains(strings.Split(paint, "\n")[0], ui.EditIcon.ForFont(shell.app.rootHost.Tokens().NerdFont())+" 1") {
 			t.Fatalf("Git topic did not paint header change count: %s", paint)
 		}
 		shell.app.Tree.Model.SetDiagnostics(path, 1, 0, 0)
@@ -80,7 +81,7 @@ func TestRemoteShellTreeProjectsGitBeforeAndAfterDirectoryLoad(t *testing.T) {
 		if paint := ansi.Strip(shell.app.View().RenderContent()); strings.Contains(paint, "Changes 1") || !strings.Contains(paint, "Working tree clean") {
 			t.Fatalf("clean Git topic did not replace panel contents: %s", paint)
 		}
-		if header, _, _ := strings.Cut(ansi.Strip(shell.app.View().RenderContent()), "\n"); strings.Contains(header, gitChangesIcon()+" 1") {
+		if header, _, _ := strings.Cut(ansi.Strip(shell.app.View().RenderContent()), "\n"); strings.Contains(header, ui.EditIcon.ForFont(shell.app.rootHost.Tokens().NerdFont())+" 1") {
 			t.Fatalf("clean Git topic retained header change count: %s", header)
 		}
 	}

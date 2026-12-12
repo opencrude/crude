@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"crude/text/nbformat"
+	"crude/workspace/kernelruntime"
 )
 
 // cellCopy is a cell on the screen's cell clipboard. Its outputs are copies
@@ -39,6 +40,7 @@ func (s *Screen) SetDocument(path, text string, revision uint64) {
 	pathChanged := s.hasDoc && path != s.path
 	s.path, s.revision, s.hasDoc = path, revision, true
 	if pathChanged {
+		s.choice = kernelruntime.Spec{}
 		s.detach()
 	}
 	if s.nb != nil && text == s.lastText && !pathChanged {

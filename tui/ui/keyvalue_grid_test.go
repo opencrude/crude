@@ -191,7 +191,7 @@ func TestKeyValueGrid_PaintsTableLanguage(t *testing.T) {
 	buf = surface.NewCellBuffer(40, 3)
 	g.Paint(buf, 0, 0, PaintContext{Theme: theme.DefaultDark(), Focused: true})
 	out = gridText(buf)
-	if strings.Contains(out, "Add header") || strings.Contains(out, "✕") {
+	if strings.Contains(out, "Add header") || strings.Contains(out, "x") {
 		t.Fatalf("inherited table kept editing affordances:\n%s", out)
 	}
 	if !strings.Contains(out, "X-Tenant") {

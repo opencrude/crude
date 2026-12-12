@@ -59,7 +59,7 @@ func runIndentationVisual(t *testing.T, headless bool, width, height int) {
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &indentationVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_INDENTATION_RESULT")}}
+	m := &indentationVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_INDENTATION_RESULT")}}
 	var workers sync.WaitGroup
 	defer func() {
 		if m.client != nil {
@@ -69,8 +69,8 @@ func runIndentationVisual(t *testing.T, headless bool, width, height int) {
 		}
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := runtime.Close(); err != nil {
@@ -89,7 +89,7 @@ func runIndentationVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -100,7 +100,7 @@ func runIndentationVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			key := func(code rune, mod tea.KeyMod) { program.Send(tea.KeyPressMsg{Code: code, Mod: mod}) }
@@ -222,7 +222,7 @@ func (m *indentationVisualModel) observeIndentation(phase int) error {
 	}
 	var frame, hit string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil {
 			return fmt.Errorf("file not open")
 		}
@@ -238,7 +238,7 @@ func (m *indentationVisualModel) observeIndentation(phase int) error {
 		if phase >= 3 && phase < 6 {
 			size = 4
 		}
-		if ed.TabWidth() != 8 || ed.Indentation().Size != size || v.composer.input.Value() != "Private indentation draft." {
+		if ed.TabWidth() != 8 || ed.Indentation().Size != size || v.App.composer.input.Value() != "Private indentation draft." {
 			return fmt.Errorf("wrong policy or draft: %+v", ed.Indentation())
 		}
 		if phase == 0 {
@@ -257,15 +257,15 @@ func (m *indentationVisualModel) observeIndentation(phase int) error {
 		}
 		switch phase {
 		case 1:
-			if !v.overlayHost.IsOpen(ui.OverlayContextMenu) || !strings.Contains(frame, "EditorConfig") || !strings.Contains(frame, "Convert to spaces") {
+			if !v.App.overlayHost.IsOpen(ui.OverlayContextMenu) || !strings.Contains(frame, "EditorConfig") || !strings.Contains(frame, "Convert to spaces") {
 				return fmt.Errorf("status click did not open the policy menu")
 			}
 		case 2:
-			if !strings.Contains(frame, "Indent size") || !strings.Contains(frame, "Enter 1 to 32 columns.") || v.TextPrompt == nil || v.TextPrompt.ValueText() != "2" || !v.TextPrompt.Edit.HasSelection() {
+			if !strings.Contains(frame, "Indent size") || !strings.Contains(frame, "Enter 1 to 32 columns.") || v.App.TextPrompt == nil || v.App.TextPrompt.ValueText() != "2" || !v.App.TextPrompt.Edit.HasSelection() {
 				return fmt.Errorf("indent width chooser not usable")
 			}
 		default:
-			if v.overlayHost.IsOpen(ui.OverlayContextMenu) || v.TextPrompt != nil || v.commandPaletteModel != nil || v.focusTarget() != FocusEditor || ed.SelectedText() != "word" {
+			if v.App.overlayHost.IsOpen(ui.OverlayContextMenu) || v.App.TextPrompt != nil || v.App.commandPaletteModel != nil || v.App.focusTarget() != FocusEditor || ed.SelectedText() != "word" {
 				return fmt.Errorf("policy action lost selected source or editor focus")
 			}
 		}

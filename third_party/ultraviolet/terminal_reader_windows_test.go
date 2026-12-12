@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	xwindows "github.com/charmbracelet/x/windows"
@@ -138,4 +139,86 @@ func win32KeyInputRecord(virtualKey uint16, char rune, mods uint32) xwindows.Inp
 	binary.LittleEndian.PutUint16(record.Event[10:12], uint16(char))
 	binary.LittleEndian.PutUint32(record.Event[12:16], mods)
 	return record
+}
+
+type testConsole struct {
+	*bytes.Reader
+	held bool
+}
+
+func (c testConsole) windowsKeyHeld() bool { return c.held }
+
+func TestVTInputEscapeTimeoutOnlyForLoneConsoleEscape(t *testing.T) {
+	r := NewTerminalReader(testConsole{bytes.NewReader(nil), false}, "")
+	if d := r.pendingTimeout([]byte("\x1b")); d <= 0 || d > 10*time.Millisecond {
+		t.Fatalf("lone console Escape waits %s", d)
+	}
+	if r.pendingTimeout([]byte("\x1b[")) != DefaultEscTimeout {
+		t.Fatal("shortened a split CSI sequence")
+	}
+	r.eventScanner.paste = []byte{}
+	if r.pendingTimeout([]byte("\x1b")) != DefaultEscTimeout {
+		t.Fatal("shortened a split paste")
+	}
+	if NewTerminalReader(bytes.NewReader(nil), "").pendingTimeout([]byte("\x1b")) != DefaultEscTimeout {
+		t.Fatal("shortened the timeout on a non-console stream")
+	}
+}
+
+func TestVTInputEscape(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		vk    uint16
+		input string
+		flags uint32
+		held  bool
+		want  KeyMod
+	}{
+		{"native", xwindows.VK_ESCAPE, "\x1b", 0, false, 0},
+		{"native win", xwindows.VK_ESCAPE, "\x1b", 0, true, ModSuper},
+		{"native shift", xwindows.VK_ESCAPE, "\x1b", xwindows.SHIFT_PRESSED, false, ModShift},
+		{"task manager", xwindows.VK_ESCAPE, "\x1b", xwindows.LEFT_CTRL_PRESSED | xwindows.SHIFT_PRESSED, false, ModCtrl | ModShift},
+		{"kitty", 0, "\x1b[27;129u", 0, false, ModNumLock},
+		{"kitty win", 0, "\x1b[27;129u", 0, true, ModNumLock | ModSuper},
+		{"kitty shift win", 0, "\x1b[27;2u", 0, true, ModShift | ModSuper},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reader := NewTerminalReader(testConsole{bytes.NewReader(nil), test.held}, "")
+			reader.vtInput = true
+			events := make(chan Event, 32)
+			var encoded bytes.Buffer
+			for _, r := range test.input {
+				reader.serializeWin32InputRecords([]xwindows.InputRecord{win32KeyInputRecord(test.vk, r, test.flags)}, &encoded)
+				// Simulate a split after the ESC byte. It is not a key yet.
+				if test.vk == 0 && encoded.Len() == 1 && reader.sendEvents(events, encoded.Bytes(), false) != 0 {
+					t.Fatal("split VT prefix was consumed")
+				}
+			}
+			if n := reader.sendEvents(events, encoded.Bytes(), false); n != encoded.Len() || len(events) != 1 {
+				t.Fatalf("complete key required a timeout or emitted extra events: consumed %d/%d, events=%d", n, encoded.Len(), len(events))
+			}
+			if key, ok := (<-events).(KeyPressEvent); !ok || key.Code != KeyEscape || key.Mod != test.want {
+				t.Fatalf("got %+v, want Escape with modifiers %v", key, test.want)
+			}
+		})
+	}
+}
+
+func TestWindowsKeyDoesNotRewritePaste(t *testing.T) {
+	reader := NewTerminalReader(testConsole{bytes.NewReader(nil), true}, "")
+	reader.vtInput = true
+	const text = "left\x1b[27;129uright"
+	var encoded bytes.Buffer
+	for _, r := range "\x1b[200~" + text + "\x1b[201~" {
+		reader.serializeWin32InputRecords([]xwindows.InputRecord{win32KeyInputRecord(0, r, 0)}, &encoded)
+	}
+	events := make(chan Event, 32)
+	reader.sendEvents(events, encoded.Bytes(), false)
+	close(events)
+	for event := range events {
+		if paste, ok := event.(PasteEvent); ok && paste.Content == text {
+			return
+		}
+	}
+	t.Fatal("Windows key changed the pasted VT sequence")
 }

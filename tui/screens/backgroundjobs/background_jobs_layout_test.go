@@ -116,12 +116,12 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 			if !strings.HasPrefix(strings.TrimSpace(string(line[jobAt:])), name) {
 				t.Fatalf("%d: %q does not start under JOB: %s", width, name, string(line))
 			}
-			if status, want := line[statusAt], []rune{'●', '✗', '◜'}[row]; status != want {
+			if status, want := line[statusAt], []rune{'●', ui.FirstRune(ui.ErrorIcon.ForFont(s.tokens.NerdFont()), 'x'), '◜'}[row]; status != want {
 				t.Fatalf("%d: status of %q does not start under STATUS with %c: %s", width, name, want, string(line))
 			}
 		}
 		failed := lines[5]
-		if !strings.Contains(failed, "✗ Failed · Server exited") || strings.Contains(failed, "stderr") {
+		if !strings.Contains(failed, ui.ErrorIcon.ForFont(s.tokens.NerdFont())+" Failed · Server exited") || strings.Contains(failed, "stderr") {
 			t.Fatalf("%d: the failure summary is not its first line: %s", width, failed)
 		}
 		if width >= 134 && !strings.Contains(failed, "Server exited before it answered: Error: Missing command.") {

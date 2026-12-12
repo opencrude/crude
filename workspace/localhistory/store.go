@@ -319,7 +319,7 @@ func objectPath(root, kind, hash, suffix string) (string, error) {
 }
 
 func (s *Store) storeRegularFile(ctx context.Context, path string) (Entry, error) {
-	f, err := os.Open(path)
+	f, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return Entry{}, err
 	}

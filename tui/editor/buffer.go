@@ -10,6 +10,7 @@ import (
 
 	"crude/text/indentation"
 	"crude/workspace/document"
+	"crude/workspace/fileio"
 )
 
 type source int
@@ -102,7 +103,7 @@ func NewPieceTable() *PieceTable {
 }
 
 func (pt *PieceTable) Load(filePath string) error {
-	content, err := os.ReadFile(filePath)
+	content, err := fileio.ReadFileSharedDelete(filePath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			pt.filePath = filePath

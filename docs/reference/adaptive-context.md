@@ -947,6 +947,10 @@ account). Neither mode falls back to another model or endpoint.
   including stated user preferences
   (`TestMemoryMaintenanceNeverArchivesKnowledgeForCountOrAge`). The data update
   returns those records to recall.
+- **A report is not consent.** The curator distinguishes quoted reports and
+  observed outcomes from the user's decisions. A comparison of failing tests
+  does not establish that the user accepts a failure. The prompt requires
+  support for each clause; evidence identity checks alone cannot prove meaning.
 - **Every human message reaches memory.** Steering sent while a turn runs is
   stored with that turn's number, like the request that started it. The turn
   mirror keeps each human message of the turn as the human typed it, and each

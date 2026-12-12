@@ -60,7 +60,7 @@ func runEditorSmartIndentVisual(t *testing.T, headless bool, width, height int) 
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &smartIndentVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_SMART_INDENT_RESULT")}}
+	m := &smartIndentVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_SMART_INDENT_RESULT")}}
 	var workers sync.WaitGroup
 	defer func() {
 		if m.client != nil {
@@ -70,8 +70,8 @@ func runEditorSmartIndentVisual(t *testing.T, headless bool, width, height int) 
 		}
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := runtime.Close(); err != nil {
@@ -92,7 +92,7 @@ func runEditorSmartIndentVisual(t *testing.T, headless bool, width, height int) 
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -103,7 +103,7 @@ func runEditorSmartIndentVisual(t *testing.T, headless bool, width, height int) 
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			key := func(code rune, mod tea.KeyMod) { program.Send(tea.KeyPressMsg{Code: code, Mod: mod}) }
@@ -234,7 +234,7 @@ func (m *smartIndentVisualModel) observeSmartIndent(phase int) error {
 	wants := []string{"if ready:", "if ready:\n  ", "if ready:", "if (ready) {\n  work();\n  ", "if (ready) {\n  work();\n}", "if (ready) {\n  work();\n  ", "if (ready) {\n  work();\n}", "/** */", "/**\n * \n */", "/** */"}
 	var frame string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil || ed.FilePath() != m.path {
 			return fmt.Errorf("target file not open")
 		}
@@ -243,7 +243,7 @@ func (m *smartIndentVisualModel) observeSmartIndent(phase int) error {
 		if syntax != insight.Current || state.PendingEdits != 0 || state.InFlight || state.UndoPending || state.HistoryQueued {
 			return fmt.Errorf("source/analysis/history not settled")
 		}
-		if ed.Value() != wants[phase] || v.composer.input.Value() != "Private editor draft." || v.focusTarget() != FocusEditor {
+		if ed.Value() != wants[phase] || v.App.composer.input.Value() != "Private editor draft." || v.App.focusTarget() != FocusEditor {
 			return fmt.Errorf("native source/focus/draft differs: %q", ed.Value())
 		}
 		if ed.Indentation().Size != 2 {

@@ -37,7 +37,7 @@ func TestTreeRevealVisualAcceptance(t *testing.T) {
 	runAppCommand(t, app, app.openPaneFiles([]string{other}, app.Win.ActiveGroup()))
 	app.setActivity(activityAgents, false)
 	app.Tree.Visible = false
-	model := &treeRevealVisualModel{App: app, t: t, target: target, tab: tab.ID}
+	model := &treeRevealVisualModel{captureShell: captureShell{App: app}, t: t, target: target, tab: tab.ID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -49,7 +49,7 @@ func TestTreeRevealVisualAcceptance(t *testing.T) {
 }
 
 type treeRevealVisualModel struct {
-	*App
+	captureShell
 	t        *testing.T
 	target   string
 	tab      window.TabID
@@ -70,7 +70,7 @@ func (m *treeRevealVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		case tea.KeyF3:
 			_ = m.View()
-			node := m.Tree.Model.SelectedNode()
+			node := m.App.Tree.Model.SelectedNode()
 			if node == nil || node.Path != m.target {
 				m.failure = fmt.Errorf("target was not selected")
 				return m, nil
@@ -78,7 +78,7 @@ func (m *treeRevealVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.revealed = true
 			x, y := editorTreePoint(m.t, m.App, filepath.Base(m.target))
 			_, cmd := m.App.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
-			if _, found := contextMenuItem(m.LastContextMenu, "Reveal in tree"); found || m.LastContextMenu == nil {
+			if _, found := contextMenuItem(m.App.LastContextMenu, "Reveal in tree"); found || m.App.LastContextMenu == nil {
 				m.failure = fmt.Errorf("tree menu is missing or offers the redundant action")
 			} else {
 				m.treeMenu = true

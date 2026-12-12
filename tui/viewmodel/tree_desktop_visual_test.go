@@ -40,7 +40,7 @@ func TestTreeDesktopRevealVisualAcceptance(t *testing.T) {
 		}
 	}
 	app.setActivity(activityFiles, true)
-	model := &treeDesktopVisualModel{App: app, t: t, target: filepath.Join(root, "reveal.txt")}
+	model := &treeDesktopVisualModel{captureShell: captureShell{App: app}, t: t, target: filepath.Join(root, "reveal.txt")}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -54,7 +54,7 @@ func TestTreeDesktopRevealVisualAcceptance(t *testing.T) {
 }
 
 type treeDesktopVisualModel struct {
-	*App
+	captureShell
 	t       *testing.T
 	target  string
 	failure error
@@ -70,7 +70,7 @@ func (m *treeDesktopVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := m.App.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
 			return m, cmd
 		case tea.KeyF3:
-			tab := m.Win.TabByTitle(m.editorTabTitle(m.target))
+			tab := m.App.Win.TabByTitle(m.App.editorTabTitle(m.target))
 			if tab == nil {
 				m.t.Fatal("visual fixture file tab is missing")
 			}
@@ -78,16 +78,16 @@ func (m *treeDesktopVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := m.App.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
 			return m, cmd
 		case tea.KeyF4:
-			if r, ok := m.screenRectOf(m.editor.screen.ID()); ok && r.W > 8 && r.H > 1 {
-				m.EditorState.Editor.SetSelection(0, 0, 0, 9)
+			if r, ok := m.App.screenRectOf(m.App.editor.screen.ID()); ok && r.W > 8 && r.H > 1 {
+				m.App.EditorState.Editor.SetSelection(0, 0, 0, 9)
 				_, cmd := m.App.Update(tea.MouseClickMsg{X: r.X + min(12, r.W-1), Y: r.Y + 1, Button: tea.MouseRight})
-				if m.LastContextMenu != nil {
+				if m.App.LastContextMenu != nil {
 					return m, cmd
 				}
 			}
 			m.failure = fmt.Errorf("editor context menu did not open")
 		case tea.KeyF5:
-			if menu := m.LastContextMenu; menu != nil {
+			if menu := m.App.LastContextMenu; menu != nil {
 				for range menu.FlatItems {
 					if paneMenuLabel(menu) == "Language" {
 						return m, nil

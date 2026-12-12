@@ -38,8 +38,8 @@ func TestPerformanceFooterKeepsIdleAndAttentionEntry(t *testing.T) {
 		role     ui.SemanticColor
 	}{
 		{perfdash.SeverityOK, "Performance", ui.ColorMuted},
-		{perfdash.SeverityWarn, "⚠ Performance", ui.ColorWarning},
-		{perfdash.SeverityCrit, "✕ Performance", ui.ColorError},
+		{perfdash.SeverityWarn, "Performance", ui.ColorWarning},
+		{perfdash.SeverityCrit, "Performance", ui.ColorError},
 		{perfdash.SeverityOK, "Performance", ui.ColorMuted},
 	} {
 		app.perf.attention = test.severity

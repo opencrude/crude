@@ -462,7 +462,7 @@ func TestTermDockHeaderIconsFloatAndCloseViaMouse(t *testing.T) {
 	iconRow := lay.TermDockRect.Y + 1
 	floatX := -1
 	for column := lay.TermDockRect.X; column < lay.TermDockRect.X+lay.TermDockRect.W; column++ {
-		if app.mainSurf.Buffer().Get(column, iconRow).Char == '⇱' {
+		if app.mainSurf.Buffer().Get(column, iconRow).Char == []rune(termdock.MoveToWindow.ForFont(app.rootHost.Tokens().NerdFont()))[0] {
 			floatX = column
 			break
 		}
@@ -489,7 +489,7 @@ func TestTermDockHeaderIconsFloatAndCloseViaMouse(t *testing.T) {
 	iconRow = lay.TermDockRect.Y + 1
 	closeX := -1
 	for column := lay.TermDockRect.X; column < lay.TermDockRect.X+lay.TermDockRect.W; column++ {
-		if app.mainSurf.Buffer().Get(column, iconRow).Char == '' {
+		if app.mainSurf.Buffer().Get(column, iconRow).Char == []rune(termdock.KillTerminal.ForFont(app.rootHost.Tokens().NerdFont()))[0] {
 			closeX = column
 			break
 		}

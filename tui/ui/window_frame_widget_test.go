@@ -50,6 +50,7 @@ func (t *testFrameEventTarget) HandleEvent(msg tea.Msg) tea.Cmd {
 
 func TestWindowFrameWidgetPaintsOnlyUnifiedChrome(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	body := &testFrameBody{Base: NewBase("body")}
 	framed := NewWindowFrameWidget(
 		th,
@@ -72,7 +73,7 @@ func TestWindowFrameWidgetPaintsOnlyUnifiedChrome(t *testing.T) {
 	if got := buf.Get(19, 7).Char; got != '╯' {
 		t.Fatalf("bottom-right chrome=%q, want rounded WindowFrame", got)
 	}
-	if got := buf.Get(18, 0).Char; got != '✕' {
+	if got := buf.Get(18, 0).Char; got != 'x' {
 		t.Fatalf("close glyph=%q, want WindowFrame close", got)
 	}
 	if got := buf.Get(3, 1).Char; got != 'X' {

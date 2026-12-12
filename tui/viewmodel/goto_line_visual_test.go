@@ -36,7 +36,7 @@ func TestGoToLineVisualAcceptance(t *testing.T) {
 	app.setFocusEditor()
 	_ = app.View()
 
-	program := tea.NewProgram(&visualAcceptanceModel{App: app}, tea.WithWidthMethod(ansi.GraphemeWidth))
+	program := tea.NewProgram(&visualAcceptanceModel{captureShell: captureShell{App: app}}, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
 	defer restore()

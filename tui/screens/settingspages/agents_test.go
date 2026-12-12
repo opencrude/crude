@@ -334,10 +334,12 @@ func TestBuiltinInstructionsEditThroughHostAndScrollbarMatchesPopup(t *testing.T
 	}
 }
 
-// The breadcrumb parent is Back: it returns to the catalog like the Back
-// button and Esc. An existing agent has already applied its edits; an account
-// editor discards its uncommitted changes.
-func TestSettingsBreadcrumbIsBack(t *testing.T) {
+// The breadcrumb names the page and the item, never "Back". Each parent
+// returns to its level like the Back button and Esc. An existing agent has
+// already applied its edits; an account editor discards its uncommitted
+// changes.
+func TestSettingsBreadcrumbNamesItemAndGoesBack(t *testing.T) {
+	sep := " " + theme.DefaultDark().Glyphs.BreadcrumbSep + " "
 	for _, page := range []string{"agents", "accounts"} {
 		for _, dirty := range []bool{false, true} {
 			m := New(theme.DefaultDark(), accountSettingsFixture(), nil)
@@ -363,6 +365,13 @@ func TestSettingsBreadcrumbIsBack(t *testing.T) {
 			}
 			host.MarkLayout()
 			host.Layout()
+			buf := newTestBuffer(100, 32)
+			host.Paint(buf)
+			title := strings.Split(bufferPlain(buf), "\n")[s.topPad()]
+			want := map[string]string{"agents": "Agents" + sep + "Main Agent", "accounts": "Accounts" + sep + "Work"}[page]
+			if !strings.Contains(title, want) || strings.Contains(title, "Back") {
+				t.Fatalf("%s breadcrumb %q, want %q", page, strings.TrimSpace(title), want)
+			}
 			result := host.Handle(tea.MouseClickMsg{X: s.contentRect.X + 1, Y: s.topPad(), Button: tea.MouseLeft})
 			if !result.Handled {
 				t.Fatalf("%s breadcrumb did not handle its visible parent segment", page)
@@ -377,5 +386,26 @@ func TestSettingsBreadcrumbIsBack(t *testing.T) {
 				t.Fatal("account breadcrumb applied the discarded edit")
 			}
 		}
+	}
+	// Advanced is a third level: its first parent leaves the editor at once.
+	m := New(theme.DefaultDark(), accountSettingsFixture(), nil)
+	s := NewSurface(theme.DefaultDark(), m)
+	host := ui.NewHost(theme.DefaultDark(), s)
+	s.SetFocusHandler(func(id ui.ComponentID) { host.Focus(id) })
+	host.Resize(100, 32)
+	m.SelectCategory(catAccounts)
+	m.selectAccount("work")
+	s.openAccountEditor(false, "")
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.advanced"})
+	host.MarkLayout()
+	host.Layout()
+	buf := newTestBuffer(100, 32)
+	host.Paint(buf)
+	if title := strings.Split(bufferPlain(buf), "\n")[s.topPad()]; !strings.Contains(title, "Accounts"+sep+"Work"+sep+"Advanced") {
+		t.Fatalf("advanced breadcrumb %q", strings.TrimSpace(title))
+	}
+	host.Handle(tea.MouseClickMsg{X: s.contentRect.X + 1, Y: s.topPad(), Button: tea.MouseLeft})
+	if m.accountEditor != nil {
+		t.Fatal("the Accounts crumb did not leave Advanced and the editor")
 	}
 }

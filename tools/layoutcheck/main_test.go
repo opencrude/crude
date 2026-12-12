@@ -250,6 +250,28 @@ func TestDependencyDirectionIncludesInactivePlatformFiles(t *testing.T) {
 	}
 }
 
+func TestAppFixturesDoNotPromoteTheWholeShell(t *testing.T) {
+	c := newChecker(t.TempDir())
+	file := "tui/viewmodel/probe_windows_test.go"
+	c.files = []string{file}
+	path := filepath.Join(c.root, file)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`package viewmodel
+type wrapper struct{ *App }
+type value struct{ App }
+type view struct{ captureShell }
+type other struct { App *App }
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.checkAppFixtures()
+	if got := strings.Join(rules(c), "\n"); got != "LAYOUT-FIXTURE "+file+":2\nLAYOUT-FIXTURE "+file+":3" {
+		t.Fatal(got)
+	}
+}
+
 func TestNativePseudoConsoleHasOneOwner(t *testing.T) {
 	dir := t.TempDir()
 	src := `package p

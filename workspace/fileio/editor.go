@@ -635,7 +635,7 @@ func snapshotMutationState(path string) (MutationState, error) {
 	if fi.Size() > maxTrackedMutationBytes {
 		return MutationState{}, fmt.Errorf("%s exceeds the %d MiB tracked-mutation limit", path, maxTrackedMutationBytes>>20)
 	}
-	data, err := os.ReadFile(path)
+	data, err := ReadFileSharedDelete(path)
 	if err != nil {
 		return MutationState{}, err
 	}

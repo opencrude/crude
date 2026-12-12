@@ -113,7 +113,7 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 	app.Tree.Visible = false
 	m := &fileFlowVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{App: app, runtime: runtime, root: root, path: path, ctx: t.Context()},
+			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: app}, runtime: runtime, root: root, path: path, ctx: t.Context()},
 			settled:            make(chan struct{}, 1),
 		},
 		mode: mode,
@@ -200,7 +200,7 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 	if headless {
 		workers.Go(func() {
 			if err := m.await(func(v *controlVisualModel) error {
-				if v.width != width || v.height != height {
+				if v.App.width != width || v.App.height != height {
 					return fmt.Errorf("initial terminal size not applied")
 				}
 				return nil
@@ -288,11 +288,11 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 			case 0:
 				return require("Unsaved changes", "Save", "Discard", "Cancel")
 			case 1:
-				if v.editor.dirtyPromptPath != "" || !m.ed.Modified() || m.ed.Value() != "one!\n"+strings.TrimPrefix(fileFlowSource, "one\n") {
+				if v.App.editor.dirtyPromptPath != "" || !m.ed.Modified() || m.ed.Value() != "one!\n"+strings.TrimPrefix(fileFlowSource, "one\n") {
 					return fmt.Errorf("Cancel did not preserve the changed editor")
 				}
 			case 2:
-				if v.EditorState.Tabs[m.path] != nil || v.editor.dirtyPromptPath != "" {
+				if v.App.EditorState.Tabs[m.path] != nil || v.App.editor.dirtyPromptPath != "" {
 					return fmt.Errorf("Discard did not close the editor")
 				}
 			}
@@ -301,11 +301,11 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 			case 0:
 				return require("Changed on disk. Conflicts", "File changed on disk", "Overwrite", "Discard", "Compare", "Cancel")
 			case 1:
-				if v.editor.diskConflict != nil || !m.ed.Modified() {
+				if v.App.editor.diskConflict != nil || !m.ed.Modified() {
 					return fmt.Errorf("Cancel did not keep unsaved work")
 				}
 			case 2, 3:
-				view := v.activeLocalDiff()
+				view := v.App.activeLocalDiff()
 				if view == nil || len(view.screen.ComparisonReader().Choices()) != 2 {
 					return fmt.Errorf("Compare did not load both changes")
 				}
@@ -318,7 +318,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 				if strings.Contains(frame, "Refresh") || strings.Contains(frame, "Unified / Split") || strings.Contains(frame, m.path) {
 					return fmt.Errorf("the comparison repeats editor chrome")
 				}
-				if v.width >= 120 {
+				if v.App.width >= 120 {
 					return require("Keep on disk", "Keep your text", "Keep both", "Previous", "Next", "Save", "[x]", "[ ]")
 				}
 				return require("On disk", "Your text", "Both", "Save", "[x]", "[ ]")
@@ -329,7 +329,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 				}
 			}
 		case "git":
-			dialog := v.git.merge
+			dialog := v.App.git.merge
 			if dialog == nil {
 				return fmt.Errorf("Git resolver closed")
 			}
@@ -353,15 +353,15 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 			}
 			return require("Every conflict is resolved")
 		case "icons":
-			if len(v.Win.GroupIDs()) != 2 {
+			if len(v.App.Win.GroupIDs()) != 2 {
 				return fmt.Errorf("expected two split panes")
 			}
-			if m.phase == 1 && (v.Win.GroupOf(m.moving) != m.right || v.Win.GroupActiveTab(m.left).ID != m.first || v.Win.ActiveTab().ID != m.moving) {
+			if m.phase == 1 && (v.App.Win.GroupOf(m.moving) != m.right || v.App.Win.GroupActiveTab(m.left).ID != m.first || v.App.Win.ActiveTab().ID != m.moving) {
 				return fmt.Errorf("moving a tab did not restore the source pane's most recently selected file")
 			}
-			for _, tab := range v.Win.Tabs() {
+			for _, tab := range v.App.Win.Tabs() {
 				if tab.Resource.ID == m.path || strings.HasSuffix(tab.Resource.ID, "d.go") {
-					icon, _ := v.tabIcon(tab)
+					icon, _ := v.App.tabIcon(tab)
 					if icon == "" || !strings.Contains(frame, icon) {
 						return fmt.Errorf("file icon missing from mounted pane: %s", tab.Resource.ID)
 					}
@@ -369,7 +369,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 			}
 			return require("a.go", "d.go")
 		case "search":
-			search := v.find.inFiles
+			search := v.App.find.inFiles
 			if search == nil || search.Query() != "direction is" || len(search.Results()) != 2 {
 				return fmt.Errorf("project search did not settle to the exact match and the valid fuzzy suggestion")
 			}
@@ -382,9 +382,9 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 				return fmt.Errorf("exact result must paint before the earlier fuzzy line")
 			}
 		case "dense-search":
-			search := v.find.inFiles
+			search := v.App.find.inFiles
 			if m.phase == 5 {
-				ed := v.EditorState.Editor
+				ed := v.App.EditorState.Editor
 				if search != nil || ed == nil || !strings.HasSuffix(filepath.ToSlash(ed.FilePath()), "/part15/source511.txt") || ed.CursorLine() != 129 {
 					return fmt.Errorf("Open did not land on the current exact result")
 				}
@@ -478,10 +478,10 @@ func (m *fileFlowVisualModel) driveFileFlow(ctx context.Context) {
 		var fromX, fromY, toX, toY int
 		if err := m.check(func(v *controlVisualModel) error {
 			v.View()
-			group := v.panes.layout.groups[m.left]
-			r, _ := v.screenRectOf(group.tabs.TabsControl().ID())
+			group := v.App.panes.layout.groups[m.left]
+			r, _ := v.App.screenRectOf(group.tabs.TabsControl().ID())
 			index := -1
-			for i, tab := range v.Win.GroupTabs(m.left) {
+			for i, tab := range v.App.Win.GroupTabs(m.left) {
 				if tab.ID == m.moving {
 					index = i
 				}
@@ -489,7 +489,7 @@ func (m *fileFlowVisualModel) driveFileFlow(ctx context.Context) {
 			for x := 0; x < r.W; x++ {
 				if hit, closeHit := group.tabs.TabsControl().HitTest(x); hit == index && !closeHit {
 					fromX, fromY = r.X+x, r.Y
-					body := v.panes.layout.groups[m.right].body
+					body := v.App.panes.layout.groups[m.right].body
 					toX, toY = body.X+body.W/2, body.Y+body.H/2
 					return nil
 				}

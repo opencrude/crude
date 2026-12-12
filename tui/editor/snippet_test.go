@@ -221,6 +221,21 @@ func TestSnippetNumericOrderBacktabFinalAndOrdinaryTab(t *testing.T) {
 	require.Equal(t, "last first middle   ", e.Value())
 }
 
+func TestSnippetQuoteReplacesDefaultUsingOriginalSyntax(t *testing.T) {
+	e := opsEditor(t, "source.go", "")
+	require.NoError(t, e.ApplyCompletion(numericCompletion(t, `repeat(${1:prefix string}, ${2:count int}, $1)$0`)))
+	settleSyntax(t, e)
+	require.Equal(t, "prefix string", e.SelectedText())
+	snippetKey(e, '"', `"`, 0)
+	require.Equal(t, `repeat("", count int, "")`, e.Value())
+	require.Equal(t, Position{Col: 8}, e.cursor)
+	snippetKey(e, tea.KeyTab, "", 0)
+	require.Equal(t, "count int", e.SelectedText())
+	e.Undo()
+	require.Equal(t, "repeat(prefix string, count int, prefix string)", e.Value())
+	require.Equal(t, "prefix string", e.SelectedText())
+}
+
 func TestSnippetNestedTypingOuterReplacementAndPairDefaults(t *testing.T) {
 	e := opsEditor(t, "source.go", "")
 	require.NoError(t, e.ApplyCompletion(numericCompletion(t, "${1:outer ${2:inner}} / $1 / $2$0")))

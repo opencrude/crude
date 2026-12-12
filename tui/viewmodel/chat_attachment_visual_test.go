@@ -71,7 +71,7 @@ func TestChatAttachmentVisualAcceptance(t *testing.T) {
 	app.composer.input.InsertText(" and ")
 	app.composer.input.InsertReference(media)
 	app.composer.input.InsertText("\nPlain text: " + text.Label)
-	model := &attachmentVisualModel{App: app, t: t, text: text, image: media, historical: historical}
+	model := &attachmentVisualModel{captureShell: captureShell{App: app}, t: t, text: text, image: media, historical: historical}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -87,7 +87,7 @@ func TestChatAttachmentVisualAcceptance(t *testing.T) {
 }
 
 type attachmentVisualModel struct {
-	*App
+	captureShell
 	t                       *testing.T
 	text, image, historical sessiondb.Reference
 	trace                   strings.Builder
@@ -101,7 +101,7 @@ func (m *attachmentVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.(type) {
 		case tea.MouseMsg, tea.KeyPressMsg:
-			fmt.Fprintf(&m.trace, "%T %+v graphics=%+v", msg, msg, m.terminals.images)
+			fmt.Fprintf(&m.trace, "%T %+v graphics=%+v", msg, msg, m.App.terminals.images)
 			if mouse, ok := msg.(tea.MouseMsg); ok {
 				pointer := mouse.Mouse()
 				fmt.Fprintf(&m.trace, " pointer=%d,%d button=%d", pointer.X, pointer.Y, pointer.Button)
@@ -117,7 +117,7 @@ func (m *attachmentVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			return m, m.openAttachmentIn(m.text.ID, "crude")
+			return m, m.App.openAttachmentIn(m.text.ID, "crude")
 		case tea.KeyF3:
 			return m, m.click(m.text.Label)
 		case tea.KeyF4:
@@ -126,13 +126,13 @@ func (m *attachmentVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.click(m.historical.Label)
 		case tea.KeyF6:
 			setAttachmentDestination(m.t, m.App, setting.AttachmentOpenSystem)
-			return m, m.openAttachment(m.image.ID, false)
+			return m, m.App.openAttachment(m.image.ID, false)
 		case tea.KeyF7:
 			setAttachmentDestination(m.t, m.App, setting.AttachmentOpenFileManager)
-			return m, m.openAttachment(m.image.ID, false)
+			return m, m.App.openAttachment(m.image.ID, false)
 		case tea.KeyF8:
 			setAttachmentDestination(m.t, m.App, setting.AttachmentOpenSystem)
-			m.openApplicationSettings()
+			m.App.openApplicationSettings()
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

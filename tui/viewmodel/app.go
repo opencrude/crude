@@ -640,7 +640,7 @@ func (m *App) openFilePickerWindow() {
 		h,
 	)
 	if saveMode {
-		frame.Frame().SetIcon(ui.ConfirmPromptInfo.Icon())
+		frame.Frame().SetIcon(ui.ConfirmPromptInfo.Icon(m.rootHost.Tokens().NerdFont()))
 	}
 	m.FilePicker.SetFocusHandler(frame.Focus)
 	if saveMode {

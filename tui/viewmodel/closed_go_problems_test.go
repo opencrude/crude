@@ -113,7 +113,7 @@ func TestClosedGoProblemsNativeCapture(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	program := tea.NewProgram(&nativeLSPCapture{App: shell.app})
+	program := tea.NewProgram(&nativeLSPCapture{captureShell: captureShell{App: shell.app}})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -229,7 +229,7 @@ func closedGoProblems(t *testing.T) (remoteJourneyShell, string) {
 func goWarningOnProblemsButton(app *App) bool {
 	for _, part := range app.footerStatusSegments() {
 		if part.Action == "problems" {
-			return strings.HasPrefix(part.Text, "1⚠ ") && part.FillRole == ui.ColorWarning
+			return (strings.HasPrefix(part.Text, "1W ") || strings.HasPrefix(part.Text, "\uea6c 1 ")) && part.FillRole == ui.ColorWarning
 		}
 	}
 	return false

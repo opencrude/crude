@@ -34,7 +34,7 @@ func TestAgentInspectionVisualAcceptance(t *testing.T) {
 	}
 	state.ApplyEvent(agentstate.Event{Type: "done", Data: map[string]any{"reason": "completed"}})
 	app.syncAgentMessages(state.ID, false)
-	model := &agentInspectionVisualModel{App: app, owner: state.ID, t: t}
+	model := &agentInspectionVisualModel{captureShell: captureShell{App: app}, owner: state.ID, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -44,7 +44,7 @@ func TestAgentInspectionVisualAcceptance(t *testing.T) {
 }
 
 type agentInspectionVisualModel struct {
-	*App
+	captureShell
 	owner string
 	t     *testing.T
 }
@@ -60,15 +60,15 @@ func (m *agentInspectionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.subPaneProjections.Existing(m.owner).renderer.ToggleDisclosure("inspect")
+			m.App.subPaneProjections.Existing(m.owner).renderer.ToggleDisclosure("inspect")
 			return m, nil
 		case tea.KeyF3:
-			state := m.ws.AgentMgr().Node(m.owner).State
+			state := m.App.ws.AgentMgr().Node(m.owner).State
 			var rows []sessiondb.MessageWithMeta
 			for _, message := range state.Messages.Messages() {
 				rows = append(rows, sessiondb.MessageWithMeta{Msg: provider.ChatMessage{Role: message.Role}, Meta: sessiondb.DisplayMeta{SnapshotVersion: sessiondb.ConversationSnapshotVersion, Snapshots: []conversation.Message{message}}})
 			}
-			m.subPaneProjections.Existing(m.owner).renderer.SyncMessages(ChatMessagesFromViews(workspace.ConvertMessagesForDisplay(rows)), state.Messages.Version()+1, 0)
+			m.App.subPaneProjections.Existing(m.owner).renderer.SyncMessages(ChatMessagesFromViews(workspace.ConvertMessagesForDisplay(rows)), state.Messages.Version()+1, 0)
 			return m, nil
 		case tea.KeyF9:
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {

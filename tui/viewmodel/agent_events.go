@@ -468,9 +468,9 @@ func (m *App) handleAgentResultFeedback(msg agentResultFeedbackMsg) {
 		label = "Main Agent"
 	}
 	severity := statuscenter.SeverityInfo
-	message := "✓ " + label + " completed"
+	message := label + " completed"
 	if msg.reason != "completed" {
-		severity, message = statuscenter.SeverityError, "✕ "+label+" "+msg.reason
+		severity, message = statuscenter.SeverityError, label+" "+msg.reason
 	}
 	m.Feedback.NotifyAgentTransient(msg.agentID, message, severity)
 	if msg.reason == "completed" {
@@ -492,12 +492,12 @@ func (m *App) publishSubAgentTerminalStatus(agentID, name, category, status stri
 	if role := workspace.CategoryDisplayName(category); role != "" {
 		identity += " · " + role
 	}
-	marker, outcome, severity := "✕", "failed", statuscenter.SeverityError
+	outcome, severity := "failed", statuscenter.SeverityError
 	switch status {
 	case "completed":
-		marker, outcome, severity = "✓", "completed", statuscenter.SeverityInfo
+		outcome, severity = "completed", statuscenter.SeverityInfo
 	case "cancelled":
-		marker, outcome, severity = "○", "cancelled", statuscenter.SeverityInfo
+		outcome, severity = "cancelled", statuscenter.SeverityInfo
 	case "crashed":
 		outcome = "crashed"
 	case "failed_timeout":
@@ -507,7 +507,7 @@ func (m *App) publishSubAgentTerminalStatus(agentID, name, category, status stri
 	case "failed_policy":
 		outcome = "blocked by policy"
 	}
-	m.Feedback.NotifyAgentTransient(agentID, marker+" "+identity+" "+outcome, severity)
+	m.Feedback.NotifyAgentTransient(agentID, identity+" "+outcome, severity)
 	m.forceFrame()
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
@@ -62,7 +63,10 @@ func (a *launcherAction) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.Paint
 	}
 	buf.WriteString(x, y+3, bl+strings.Repeat(h, r.W-2)+br, border, cell.NoColor, 0)
 	innerW := r.W - 4
-	label, detail, hint := a.title, a.detail, "enter ↵"
+	label, detail, hint := a.title, a.detail, "Enter"
+	if a.kind == ItemOpenFolder && panelchrome.NerdFont(a.tokens.Theme()) {
+		label = "\uf07c  " + label
+	}
 	if a.kind == ItemNewSession {
 		label = sparkleFrame(a.owner.frame) + label
 		detail = a.owner.cwdDisplay

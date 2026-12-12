@@ -213,9 +213,9 @@ func (m *App) performanceFooterSegment(active string) shellfooter.Segment {
 		Active: active == termdock.PanelPerformance, Action: "performance", Priority: 0}
 	switch m.perf.attention {
 	case perfdash.SeverityCrit:
-		segment.Text, segment.FillRole, segment.Attention, segment.Priority = "✕ Performance", ui.ColorError, true, 1
+		segment.FillRole, segment.Attention, segment.Priority = ui.ColorError, true, 1
 	case perfdash.SeverityWarn:
-		segment.Text, segment.FillRole, segment.Attention, segment.Priority = "⚠ Performance", ui.ColorWarning, true, 1
+		segment.FillRole, segment.Attention, segment.Priority = ui.ColorWarning, true, 1
 	}
 	return segment
 }

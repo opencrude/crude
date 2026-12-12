@@ -205,10 +205,8 @@ func (s *ContextMenuState) columns() contextMenuColumns {
 	return contextMenuColumns{marks: s.hasChecks(), chevrons: s.HasSubmenus()}
 }
 
-// contextMenuMark and contextMenuChevron are the painted forms of a choice
-// and a submenu. Each column is the glyph plus one space.
+// The choice and submenu columns each hold a glyph and a space.
 const (
-	contextMenuMark     = "✓"
 	contextMenuChevron  = "›"
 	contextMenuMarkW    = 2
 	contextMenuChevronW = 2

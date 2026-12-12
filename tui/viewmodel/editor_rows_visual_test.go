@@ -59,7 +59,7 @@ func runEditorRowsVisual(t *testing.T, headless bool, width, height int) {
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &rowsVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_ROWS_RESULT")}}
+	m := &rowsVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_ROWS_RESULT")}}
 	var workers sync.WaitGroup
 	defer func() {
 		if m.client != nil {
@@ -69,8 +69,8 @@ func runEditorRowsVisual(t *testing.T, headless bool, width, height int) {
 		}
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := runtime.Close(); err != nil {
@@ -89,7 +89,7 @@ func runEditorRowsVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -100,7 +100,7 @@ func runEditorRowsVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			key := func(code rune, mod tea.KeyMod) { program.Send(tea.KeyPressMsg{Code: code, Mod: mod}) }
@@ -216,7 +216,7 @@ func (m *rowsVisualModel) observeRows(phase int) error {
 	var frame string
 	var hit string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil {
 			return fmt.Errorf("editor not open")
 		}
@@ -230,7 +230,7 @@ func (m *rowsVisualModel) observeRows(phase int) error {
 			line := strings.Split(expected, "\n")[3]
 			expected = strings.Replace(expected, line+"\n", line+"\n"+line+"\n", 1)
 		}
-		if ed.Value() != expected || v.composer.input.Value() != "Private row draft." || v.focusTarget() != FocusEditor {
+		if ed.Value() != expected || v.App.composer.input.Value() != "Private row draft." || v.App.focusTarget() != FocusEditor {
 			return fmt.Errorf("native input changed wrong source or focus")
 		}
 		if phase == 0 {
@@ -256,7 +256,7 @@ func (m *rowsVisualModel) observeRows(phase int) error {
 			}
 		}
 		if phase == 2 {
-			r := v.editor.rect
+			r := v.App.editor.rect
 			x, y, visible := ed.PositionScreenPosition(editor.Position{Line: 2}, r.X, r.Y)
 			if !visible {
 				return fmt.Errorf("inner fold header not visible")

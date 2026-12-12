@@ -539,9 +539,9 @@ func (p *page) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		mark, role, state := glyphs.SwitchOff, ui.ColorMuted, "waiting"
 		switch {
 		case store.Done+store.Failed == store.Files && store.Failed > 0:
-			mark, role, state = "!", ui.ColorWarning, fmt.Sprintf("%d updated, %d not updated", store.Done, store.Failed)
+			mark, role, state = ui.WarningIcon.ForFont(p.tokens.NerdFont()), ui.ColorWarning, fmt.Sprintf("%d updated, %d not updated", store.Done, store.Failed)
 		case store.Done+store.Failed == store.Files:
-			mark, role, state = "✓", ui.ColorSuccess, plural(store.Done, "file updated", "files updated")
+			mark, role, state = ui.SuccessIcon.ForFont(p.tokens.NerdFont()), ui.ColorSuccess, plural(store.Done, "file updated", "files updated")
 		case store.Name == p.status.Step:
 			mark, role, state = glyphs.SwitchOn, ui.ColorAccent, fmt.Sprintf("%d of %d", store.Done+store.Failed, store.Files)
 		}

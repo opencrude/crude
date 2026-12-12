@@ -19,21 +19,20 @@ const (
 	ConfirmPromptQuestion
 )
 
-func (s ConfirmPromptSeverity) icon() string {
+// Icon returns a font-aware attention mark. Text-only dialogs omit
+// redundant decoration; warnings and destructive choices retain a sign.
+func (s ConfirmPromptSeverity) Icon(nerd bool) string {
 	switch s {
 	case ConfirmPromptWarning:
-		return "⚠"
+		return WarningIcon.ForFont(nerd)
 	case ConfirmPromptDanger:
-		return "✕"
+		return ErrorIcon.ForFont(nerd)
 	case ConfirmPromptQuestion:
-		return "?"
+		return ActionIcon{Nerd: "\ueb32"}.ForFont(nerd)
 	default:
-		return "i"
+		return ActionIcon{Nerd: "\uea74"}.ForFont(nerd)
 	}
 }
-
-// Icon returns the shared title-bar glyph for this dialog severity.
-func (s ConfirmPromptSeverity) Icon() string { return s.icon() }
 
 // actionVariant resolves a button's variant from its action semantics so the
 // row reads like every ActionBar in the app: destructive actions are danger,
@@ -176,6 +175,8 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	hint := "←→ switch · enter confirm · esc cancel"
 	if spec.Option != nil {
 		hint = "Tab move · Space toggle · Enter confirm · Esc cancel"
+	} else if spec.Width < 48 {
+		hint = "←→ move · Enter OK · Esc back"
 	}
 	bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/hint", hint, ColorMuted, cell.AttrItalic))
 
@@ -195,7 +196,7 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 
 	frame := NewWindowFrame(NewID(RootID, "confirm"), FrameDialog, tokens)
 	frame.SetTitle(spec.Title)
-	frame.SetIcon(spec.Severity.icon())
+	frame.SetIcon(spec.Severity.Icon(tokens.NerdFont()))
 	frame.SetBorderAccent(accent)
 	frame.SetClosable(false)
 	frame.SetContent(body)

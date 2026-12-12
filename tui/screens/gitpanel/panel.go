@@ -147,12 +147,12 @@ type Panel struct {
 	unstageSelected  *ui.Button
 	reviewAll        *ui.Button
 	scope            *ui.Button
-	allList          *ui.List
-	allBar           *ui.ScrollbarControl
+	allList          *allChangesList
 	allChanges       bool
 	allChangesStatus string
+	commitLabel      string
 	repos            *repositoryTab
-	modeChosen       bool
+	scopeChosen      bool
 	pendingFocus     ui.ComponentID
 	logFilters       *ui.Button
 	logSearch        *historySearch
@@ -232,12 +232,7 @@ func New(th *theme.Theme) *Panel {
 	panel.reviewAll = ui.NewButton(ReviewID, "Review all", ActionReview)
 	panel.scope = ui.NewButton(ChangesScopeID, "All repositories", ActionToggleChangesScope)
 	panel.scope.SetVariant(ui.VariantSecondary)
-	panel.allList = ui.NewList(AllChangesID, tokens)
-	panel.allList.SetActivateAction(ActionOpenRepositoryChange)
-	panel.allList.SetDefaultRowBackground(ui.ColorBg)
-	panel.allList.SetRowPainter(paintLabelRow)
-	panel.allBar = ui.NewScrollbarControl(ui.NewID(AllChangesID, "scrollbar"), panel.allList.Scroll(), tokens)
-	panel.allBar.SetSurfaceBackground(ui.ColorBg)
+	panel.allList = newAllChangesList(panel)
 	panel.repos = newRepositoryTab(panel)
 	panel.logSearch = &historySearch{SearchField: ui.NewSearchField(HistorySearchID, tokens), panel: panel}
 	panel.logSearch.SetPlaceholder("Search commits")
@@ -335,8 +330,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.tabs.SetTokens(tokens)
 	panel.list.setTokens(tokens)
 	panel.repos.setTokens(tokens)
-	panel.allList.SetTokens(tokens)
-	panel.allBar.SetTokens(tokens)
+	panel.allList.setTokens(tokens)
 	panel.message.SetTokens(tokens)
 	panel.message.SetBackgroundColor(tokens.Color(ui.ColorPopupSubtleBg))
 	panel.commit.SetTokens(tokens)
@@ -355,6 +349,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.historyBar.SetTokens(tokens)
 	panel.commitDoc.SetTokens(tokens)
 	panel.branches.SetTokens(tokens)
+	panel.syncCommit()
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
@@ -428,17 +423,8 @@ func (panel *Panel) Mode() Mode { return panel.mode }
 
 func (panel *Panel) SetMode(mode Mode) {
 	if slices.Contains(modes, mode) {
-		panel.mode, panel.modeChosen = mode, true
+		panel.mode = mode
 		panel.sync()
-	}
-}
-
-// preferRepositories opens a folder that holds several repositories, but is
-// not one, on the Repositories tab until the user picks a tab. A folder with
-// one repository stays on Changes: the shell opens that repository.
-func (panel *Panel) preferRepositories() {
-	if !panel.modeChosen && panel.mode == ModeChanges && panel.haveSnapshot && panel.snapshot.RepositoryRoot == "" && len(panel.repos.rows) > 1 {
-		panel.mode = ModeRepositories
 	}
 }
 
@@ -498,7 +484,6 @@ func (panel *Panel) SetSnapshot(snapshot gitrepo.Snapshot) {
 	if rootChanged {
 		panel.repos.revealRoot(snapshot.RepositoryRoot)
 	}
-	panel.preferRepositories()
 	panel.loading = false
 	panel.errText = ""
 	panel.statusStale = false
@@ -530,7 +515,7 @@ func (panel *Panel) SetLoading(loading bool) {
 	if loading {
 		panel.errText = ""
 	}
-	panel.syncSelection()
+	panel.syncCommit()
 }
 
 // SetBusy labels a running mutation; empty clears it.
@@ -681,10 +666,12 @@ func (panel *Panel) changeCount() int {
 
 func (panel *Panel) syncTabs() {
 	label := "Changes"
-	if !panel.allChanges {
-		if changes := panel.changeCount(); changes > 0 {
-			label = fmt.Sprintf("Changes %d", changes)
-		}
+	changes := panel.changeCount()
+	if panel.allChanges {
+		changes = panel.allList.files
+	}
+	if changes > 0 {
+		label = fmt.Sprintf("Changes %d", changes)
 	}
 	repositories := "Repositories"
 	if count := len(panel.repos.rows); count > 1 {
@@ -836,11 +823,22 @@ func (panel *Panel) syncCommit() {
 	staged, changes := panel.stagedCount(), panel.changeCount()
 	label := "Commit"
 	switch {
+	case panel.allChanges:
+		// Every repository: commit what is staged in each one.
+		if files, repositories := panel.allList.stagedFiles, panel.allList.stagedRoots; repositories == 1 {
+			label = fmt.Sprintf("Commit %d", files)
+		} else if repositories > 1 {
+			label = fmt.Sprintf("Commit %d in %d repositories", files, repositories)
+		}
 	case staged > 0:
-		label = fmt.Sprintf("✓ Commit %d", staged)
+		label = fmt.Sprintf("Commit %d", staged)
 	case changes > 0:
-		label = fmt.Sprintf("✓ Commit all %d", changes)
+		label = fmt.Sprintf("Commit all %d", changes)
 	}
+	if label != "Commit" {
+		label = ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), label)
+	}
+	panel.commitLabel = label
 	panel.commit.SetLabel(label)
 	panel.commit.SetDisabled(!panel.canCommit())
 	if panel.writing {
@@ -859,6 +857,11 @@ func (panel *Panel) syncCommit() {
 
 func (panel *Panel) syncSelection() {
 	n, total := panel.list.stageSelection()
+	checkedStaged := len(panel.list.checked[sectionStaged])
+	if panel.allChanges {
+		n, total = panel.allList.stageSelection()
+		checkedStaged = panel.allList.checkedIndex
+	}
 	panel.selectAll.SetChecked(total > 0 && n == total)
 	if n > 0 && n < total {
 		panel.selectAll.SetMixed()
@@ -866,7 +869,7 @@ func (panel *Panel) syncSelection() {
 	blocked := panel.selectionBlocked()
 	panel.selectAll.SetDisabled(total == 0)
 	panel.stageSelected.SetDisabled(blocked || n == 0)
-	panel.unstageSelected.SetDisabled(blocked || len(panel.list.checked[sectionStaged]) == 0)
+	panel.unstageSelected.SetDisabled(blocked || checkedStaged == 0)
 }
 
 func (panel *Panel) selectionBlocked() bool {
@@ -922,7 +925,13 @@ func operationVerb(operation string, complete bool) string {
 }
 
 func (panel *Panel) canCommit() bool {
-	return panel.busy == "" && !panel.writing && strings.TrimSpace(panel.message.Value()) != "" && panel.changeCount() > 0 && !panel.hasConflicts()
+	if panel.busy != "" || panel.writing || strings.TrimSpace(panel.message.Value()) == "" {
+		return false
+	}
+	if panel.allChanges {
+		return panel.allList.stagedFiles > 0 && !panel.loading && panel.remoteBusy == ""
+	}
+	return panel.changeCount() > 0 && !panel.hasConflicts()
 }
 
 func (panel *Panel) hasConflicts() bool {
@@ -993,7 +1002,16 @@ func (panel *Panel) emptyChangesText() (string, ui.SemanticColor) {
 	case panel.snapshot.RepositoryRoot == "":
 		return "This workspace is not a Git repository.", ui.ColorMuted
 	}
-	return "✓ Working tree clean", ui.ColorSuccess
+	return ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), "Working tree clean"), ui.ColorSuccess
+}
+
+// emptyAllChangesText reports why every repository shows no change.
+func (panel *Panel) emptyAllChangesText() (string, ui.SemanticColor) {
+	switch panel.allChangesStatus {
+	case "", "No changes":
+		return ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), "Every repository is clean"), ui.ColorSuccess
+	}
+	return panel.allChangesStatus, ui.ColorMuted
 }
 
 func (panel *Panel) Children() []ui.Component {
@@ -1014,7 +1032,7 @@ func (panel *Panel) Children() []ui.Component {
 	switch panel.mode {
 	case ModeChanges:
 		if panel.allChanges {
-			add(panel.allList, panel.allBar)
+			add(panel.messageBox, panel.commit, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.allList)
 			break
 		}
 		add(panel.messageBox, panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.list)
@@ -1050,10 +1068,13 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	hide(panel.logSearch, panel.logFilters, panel.scope)
 	hide(panel.selectAll, panel.stageSelected, panel.unstageSelected)
 	if panel.mode != ModeChanges || !panel.allChanges {
-		hide(panel.allList, panel.allBar)
+		hide(panel.allList)
+	}
+	if panel.mode != ModeChanges {
+		hide(panel.messageBox)
 	}
 	if panel.mode != ModeChanges || panel.allChanges {
-		hide(panel.messageBox, panel.list)
+		hide(panel.list)
 	}
 	if panel.mode != ModeRepositories {
 		hide(panel.repos)
@@ -1094,7 +1115,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		end := panel.statusRow.X + panel.statusRow.W
 		minText := 12
 		if panel.remoteErr != "" {
-			minText = max(minText, rendering.VisibleWidth("✕ "+firstStatusSentence(panel.remoteErr)))
+			minText = max(minText, rendering.VisibleWidth(ui.ErrorIcon.ForFont(panel.tokens.NerdFont())+" "+firstStatusSentence(panel.remoteErr)))
 		}
 		buttons := panel.statusButtons()
 		// Reserve the scope switch first, even if a long sync error needs space.
@@ -1121,16 +1142,18 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	y := top + panel.statusRow.H
 	switch panel.mode {
 	case ModeChanges:
-		if panel.allChanges {
-			panel.layoutAllChanges(ctx, ui.Rect{Y: y, W: width, H: max(0, height-y)})
-			break
-		}
+		// Every repository uses the same message, buttons and selection
+		// bar as one repository; only the list and its actions differ.
 		inner := ui.Rect{X: contentX + 1, W: max(0, leftW-2)}
 		selection, selectionRows := panel.selectionLayout(ctx, leftW-1)
-		if bodyH >= 6+selectionRows && inner.W > 0 {
+		minimum := 6 + selectionRows
+		if panel.allChanges {
+			minimum = 4 + selectionRows // status, message, commit and one change
+		}
+		if bodyH >= minimum && inner.W > 0 {
 			// Leave room for the status, actions and at least three list
 			// rows. Grow the editor for actual text, not for unused space.
-			room := bodyH - 5 - selectionRows
+			room := max(1, bodyH-5-selectionRows)
 			ruleH := 0
 			if panel.writing && room > 1 {
 				ruleH = 1
@@ -1143,7 +1166,17 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				y += ruleH
 			}
 			x := inner.X
-			for _, button := range []*ui.Button{panel.commit, panel.generate, panel.edit, panel.reviewAll} {
+			buttons := []*ui.Button{panel.commit, panel.generate, panel.edit, panel.reviewAll}
+			if panel.allChanges {
+				// Generate, Edit and Review read the open repository only.
+				buttons = buttons[:1]
+				label := panel.commitLabel
+				if ui.ButtonWidth(label) > inner.W {
+					label = "Commit"
+				}
+				panel.commit.SetLabel(label)
+			}
+			for _, button := range buttons {
 				if button == panel.reviewAll && len(panel.snapshot.Changes) == 0 {
 					continue
 				}
@@ -1166,6 +1199,10 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				item.control.Layout(ctx, r)
 			}
 			y += selectionRows
+		}
+		if panel.allChanges {
+			panel.allList.Layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)})
+			break
 		}
 		panel.list.Layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)})
 		if panel.wide {
@@ -1254,15 +1291,15 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		return true
 	}
 	if panel.errText != "" {
-		write("✕ "+panel.errText, ui.ColorError, 0)
+		write(ui.ErrorIcon.ForFont(panel.tokens.NerdFont())+" "+panel.errText, ui.ColorError, 0)
 		return
 	}
 	if panel.remoteErr != "" {
 		// A cut sentence reads as broken text: show the whole failure when
 		// it fits, else its first sentence. The notification has the rest.
-		text := "✕ " + panel.remoteErr
+		text := ui.ErrorIcon.ForFont(panel.tokens.NerdFont()) + " " + panel.remoteErr
 		if rendering.VisibleWidth(text) > end-col {
-			text = "✕ " + firstStatusSentence(panel.remoteErr)
+			text = ui.ErrorIcon.ForFont(panel.tokens.NerdFont()) + " " + firstStatusSentence(panel.remoteErr)
 		}
 		write(text, ui.ColorError, 0)
 		return
@@ -1272,7 +1309,7 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		return
 	}
 	if panel.mode == ModeChanges && panel.prepareError != "" {
-		write("✕ "+panel.prepareError, ui.ColorError, 0)
+		write(ui.ErrorIcon.ForFont(panel.tokens.NerdFont())+" "+panel.prepareError, ui.ColorError, 0)
 		return
 	}
 	if panel.mode == ModeHistory && panel.logError != nil && len(panel.logEntries) > 0 {
@@ -1309,7 +1346,7 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 	case panel.mode == ModeHistory && panel.logLoading && len(panel.logEntries) > 0:
 		write("  · Loading older commits…", ui.ColorAccent, 0)
 	case panel.snapshot.Operation != "":
-		label := "  ⚠ " + operationVerb(panel.snapshot.Operation, false)
+		label := "  " + ui.WarningIcon.ForFont(panel.tokens.NerdFont()) + " " + operationVerb(panel.snapshot.Operation, false)
 		if detail := panel.snapshot.OperationDetail; detail != "" {
 			label += " · " + detail
 		}
@@ -1321,7 +1358,7 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		// The full description, else just the operation, else nothing: the
 		// buttons beside it already say what to do.
 		if !optional(label, ui.ColorWarning) {
-			optional("  ⚠ "+operationVerb(panel.snapshot.Operation, false), ui.ColorWarning)
+			optional("  "+ui.WarningIcon.ForFont(panel.tokens.NerdFont())+" "+operationVerb(panel.snapshot.Operation, false), ui.ColorWarning)
 		}
 	case panel.writing:
 		write("  · Errand is writing…", ui.ColorAccent, 0)
@@ -1447,7 +1484,7 @@ func (panel *Panel) cycleFocus(direction int) {
 	case ModeChanges:
 		add(panel.scope)
 		if panel.allChanges {
-			add(panel.allList)
+			add(panel.messageBox, panel.commit, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.allList)
 		} else {
 			add(panel.messageBox, panel.commit, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.list, panel.preview)
 		}
@@ -1502,14 +1539,28 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		panel.syncPreview()
 		return result
 	case actionToggleChecks:
-		if panel.mode == ModeChanges && !panel.allChanges {
+		switch {
+		case panel.mode == ModeChanges && panel.allChanges:
+			checked, total := panel.allList.stageSelection()
+			panel.allList.setStageSelection(checked != total)
+		case panel.mode == ModeChanges:
 			checked, total := panel.list.stageSelection()
 			panel.list.setStageSelection(checked != total)
 		}
 		result.Invalidate = ui.InvalidatePaint
 		return result
 	case actionStageChecked, actionUnstageChecked:
-		if panel.mode != ModeChanges || panel.allChanges || panel.selectionBlocked() {
+		if panel.mode != ModeChanges || panel.selectionBlocked() {
+			return result
+		}
+		if panel.allChanges {
+			id, keep := ActionStageRepositories, stageable
+			if action.ID == actionUnstageChecked {
+				id, keep = ActionUnstageRepositories, func(change gitrepo.Change) bool { return change.Area == gitrepo.AreaStaged }
+			}
+			if sets := panel.allList.checkedSets(keep); len(sets) != 0 {
+				result.Action = &ui.Action{ID: id, Payload: sets}
+			}
 			return result
 		}
 		id, sections := ActionStage, []section{sectionChanges, sectionUntracked}
@@ -1543,10 +1594,8 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		}
 		return result
 	case ActionOpenRepositoryChange:
-		if item, ok := action.Payload.(ui.ListItem); ok && panel.allChanges && panel.mode == ModeChanges {
-			if target, ok := item.Payload.(RepositoryChange); ok {
-				result.Action = &ui.Action{ID: action.ID, Payload: target}
-			}
+		if target, ok := action.Payload.(RepositoryChange); ok && panel.allChanges && panel.mode == ModeChanges {
+			result.Action = &ui.Action{ID: action.ID, Payload: target}
 		}
 		return result
 	case ActionToggleChangesScope:
@@ -1572,6 +1621,17 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		result.Action = &ui.Action{ID: ActionStopGenerate}
 		return result
 	case ActionCommit:
+		if panel.allChanges {
+			if !panel.canCommit() {
+				if strings.TrimSpace(panel.message.Value()) == "" {
+					panel.focusID(MessageID)
+					result.Invalidate |= ui.InvalidateFocus
+				}
+				return result
+			}
+			result.Action = &ui.Action{ID: ActionCommitRepositories, Payload: panel.message.Value()}
+			return result
+		}
 		request, ok := panel.commitRequest()
 		if !ok {
 			if strings.TrimSpace(panel.message.Value()) == "" {

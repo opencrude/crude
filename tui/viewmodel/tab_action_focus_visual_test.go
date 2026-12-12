@@ -28,7 +28,7 @@ func TestTabActionFocusVisualAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	model := &tabActionFocusVisualModel{App: app, t: t}
+	model := &tabActionFocusVisualModel{captureShell: captureShell{App: app}, t: t}
 	model.openTabs()
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -38,24 +38,24 @@ func TestTabActionFocusVisualAcceptance(t *testing.T) {
 }
 
 type tabActionFocusVisualModel struct {
-	*App
+	captureShell
 	t     *testing.T
 	light bool
 }
 
 func (m *tabActionFocusVisualModel) openTabs() {
 	for _, id := range []string{"Alpha", "Beta"} {
-		m.AddOrchestrator(id)
-		node := m.ws.AgentMgr().Node(id)
+		m.App.AddOrchestrator(id)
+		node := m.App.ws.AgentMgr().Node(id)
 		node.Label = id
 		if len(node.State.Messages.Messages()) == 0 {
 			node.State.Messages.AppendMessage(conversation.Message{
 				Role: conversation.RoleAssistant, Content: "Closing an agent tab minimizes it without stopping its work. The remaining content receives keyboard focus, not the tab strip.",
 			})
 		}
-		m.syncAgentMessages(id, false)
+		m.App.syncAgentMessages(id, false)
 	}
-	m.syncAgentWindowTabs()
+	m.App.syncAgentWindowTabs()
 	openEditorTabs(m.t, m.App, "main.go", "notes.txt")
 }
 
@@ -66,7 +66,7 @@ func (m *tabActionFocusVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key.Code {
 		case tea.KeyF2:
 			m.openTabs()
-			m.forceFrame()
+			m.App.forceFrame()
 			return m, nil
 		case tea.KeyF7:
 			m.light = !m.light
@@ -74,10 +74,10 @@ func (m *tabActionFocusVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF9:
-			if m.FocusStack.Top() == FocusTabBar {
+			if m.App.FocusStack.Top() == FocusTabBar {
 				m.t.Error("capture ended with stale tab-strip focus")
 			}
 			return m, tea.Quit

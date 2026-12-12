@@ -30,7 +30,7 @@ func TestStreamCompletionVisualAcceptance(t *testing.T) {
 		app.appendActiveMessage(message)
 	}
 	app.composer.input.SetInput("This next draft must stay unsent.")
-	m := &streamCompletionVisualModel{App: app, t: t}
+	m := &streamCompletionVisualModel{captureShell: captureShell{App: app}, t: t}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -44,7 +44,7 @@ func TestStreamCompletionVisualAcceptance(t *testing.T) {
 type streamCompletionVisualTick struct{}
 
 type streamCompletionVisualModel struct {
-	*App
+	captureShell
 	t                   *testing.T
 	status              recovery.Status
 	position            int
@@ -79,12 +79,12 @@ func (m *streamCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.emit("recovery", m.status)
 			cmd := m.emit("done", map[string]any{"reason": "completed", "content": streamParityAnswer})
 			var answers []string
-			for _, message := range m.ws.AgentMgr().Node("stream-owner").State.Messages.Messages() {
+			for _, message := range m.App.ws.AgentMgr().Node("stream-owner").State.Messages.Messages() {
 				if message.Role == conversation.RoleAssistant && message.TurnGeneration == 1 {
 					answers = append(answers, message.Content)
 				}
 			}
-			if len(answers) != 1 || answers[0] != streamParityAnswer || m.composer.input.Value() != "This next draft must stay unsent." {
+			if len(answers) != 1 || answers[0] != streamParityAnswer || m.App.composer.input.Value() != "This next draft must stay unsent." {
 				m.t.Fatalf("completion repeated response or consumed draft: %q", answers)
 			}
 			m.completed = true
@@ -93,7 +93,7 @@ func (m *streamCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.completed {
 				return m, nil
 			}
-			state := m.ws.AgentMgr().Node("stream-owner").State
+			state := m.App.ws.AgentMgr().Node("stream-owner").State
 			messages := state.Messages.Messages()
 			order := make([]string, len(messages))
 			for i := range messages {
@@ -102,8 +102,8 @@ func (m *streamCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err := state.Messages.InstallDelta(transcript.Delta{Reset: true, Revision: state.Messages.Version(), Order: order, Upserts: messages}); err != nil {
 				m.t.Fatal(err)
 			}
-			m.syncAgentMessages("stream-owner", true)
-			m.forceFrame()
+			m.App.syncAgentMessages("stream-owner", true)
+			m.App.forceFrame()
 			m.hydrated = true
 			return m, nil
 		case tea.KeyF9:

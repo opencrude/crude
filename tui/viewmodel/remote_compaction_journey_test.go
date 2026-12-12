@@ -123,6 +123,7 @@ func TestRemoteAppJourneyStopCompactionOverInterruptedRun(t *testing.T) {
 	// Esc takes the same Stop path as the menus, without touching peer drafts.
 	one.app.setFocusInput()
 	_, _ = one.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	confirmStop(t, one.app, nil)
 	select {
 	case msg := <-done:
 		_, cmd := one.app.Update(msg)

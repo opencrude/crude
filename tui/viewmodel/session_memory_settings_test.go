@@ -74,7 +74,7 @@ func TestSessionMemoryVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	remoteJourneyCreate(t, shell)
 	shell.app.openSessionSettings()
-	model := &sessionMemoryVisualModel{App: shell.app}
+	model := &sessionMemoryVisualModel{captureShell: captureShell{App: shell.app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -86,7 +86,7 @@ func TestSessionMemoryVisualAcceptance(t *testing.T) {
 }
 
 type sessionMemoryVisualModel struct {
-	*App
+	captureShell
 	off, painted bool
 }
 
@@ -94,12 +94,12 @@ func (m *sessionMemoryVisualModel) Init() tea.Cmd { return tickCmd() }
 
 func (m *sessionMemoryVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyF9 {
-		if screen := m.sessionSettings(); screen != nil {
+		if screen := m.App.sessionSettings(); screen != nil {
 			enabled := screen.ToSettings().SessionMemoryEnabled
 			m.off = enabled != nil && !*enabled
 		}
-		if m.mainSurf != nil {
-			for y := range m.mainSurf.Buffer().Height() {
+		if m.App.mainSurf != nil {
+			for y := range m.App.mainSurf.Buffer().Height() {
 				row := shellBufferRow(m.App, y)
 				if strings.Contains(row, "Memory") && strings.Contains(row, "‹ Off ›") {
 					m.painted = true

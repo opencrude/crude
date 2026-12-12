@@ -40,7 +40,7 @@ func TestErrorAndYoloNoticesShareReadableBoundedRows(t *testing.T) {
 							// the diagnostic stays readable in the ordinary ink.
 							mark := strings.TrimSpace(span.Text)
 							heading := mark != "" && strings.HasPrefix("Turn failed", strings.TrimSuffix(mark, "…"))
-							if span.Role == ui.ColorError && mark != "✕" && mark != "▎" && !heading {
+							if span.Role == ui.ColorError && mark != ui.ErrorIcon.ForFont(ctx.tokens.NerdFont()) && mark != "▎" && !heading {
 								t.Fatalf("error tinted its diagnostic: %+v", span)
 							}
 						}
@@ -79,10 +79,11 @@ func TestErrorAndYoloNoticesShareReadableBoundedRows(t *testing.T) {
 
 func TestFailedActivityStripDoesNotRepeatTheDiagnostic(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	var strip ActivityStrip
 	strip.Update(statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentFailed, Detail: "sync C:\\history: Access is denied."}}, 80, th, ui.NewTokenSet(th))
 	line := strip.Line(1000)
-	if line.PlainText() != "✕ Turn failed · details in transcript" || line.TextTide {
+	if line.PlainText() != "x Turn failed · details in transcript" || line.TextTide {
 		t.Fatalf("failure strip repeats/animates a diagnostic: %+v", line)
 	}
 }

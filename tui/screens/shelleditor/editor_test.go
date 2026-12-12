@@ -21,14 +21,15 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ed := editor.New(theme.DefaultDark())
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	ed := editor.New(th)
 	if err := ed.Open(path); err != nil {
 		t.Fatal(err)
 	}
 	defer ed.Close()
 	settleEditorSyntax(t, ed)
 
-	th := theme.DefaultDark()
 	screen := shelleditor.New(th)
 	screen.Bind(ed)
 	buf := screen.PaintTestBuffer(48, 10, true)
@@ -122,7 +123,7 @@ func TestScreenPaintsGutterDiagnosticsAndScrollbar(t *testing.T) {
 	}
 	// Diagnostic icon on error line (scrollY=0 → line index 3 is row 3).
 	diagRow := shelleditor.PlainRow(buf, 3, 40)
-	if !strings.Contains(diagRow, "✕") {
+	if !strings.HasPrefix(strings.TrimSpace(diagRow), "E ") && !strings.HasPrefix(strings.TrimSpace(diagRow), "\uea87 ") {
 		t.Fatalf("expected diagnostic gutter icon on error line, got %q", diagRow)
 	}
 	sbX := shelleditor.ScrollbarColumn(buf, 0)

@@ -19,10 +19,25 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 		return nil, 0
 	}
 	var controls []ui.Component
-	if _, total := panel.list.stageSelection(); total > 0 {
+	_, total := panel.list.stageSelection()
+	staged := len(panel.list.groups[sectionStaged])
+	if panel.allChanges {
+		_, total = panel.allList.stageSelection()
+		staged = panel.allList.stagedFiles
+	}
+	if panel.allChanges && width < 50 {
+		panel.selectAll.SetLabel("All")
+		panel.stageSelected.SetLabel("Stage")
+		panel.unstageSelected.SetLabel("Unstage")
+	} else {
+		panel.selectAll.SetLabel("Select all")
+		panel.stageSelected.SetLabel("Stage selected")
+		panel.unstageSelected.SetLabel("Unstage selected")
+	}
+	if total > 0 {
 		controls = append(controls, panel.selectAll, panel.stageSelected)
 	}
-	if len(panel.list.groups[sectionStaged]) > 0 {
+	if staged > 0 {
 		controls = append(controls, panel.unstageSelected)
 	}
 	positions := make([]selectionPlacement, 0, len(controls))
@@ -68,7 +83,7 @@ func (box *messageBox) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 				return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionStopGenerate}}
 			}
 			if box.area.Value() == "" {
-				box.owner.focusID(ListID)
+				box.owner.focusID(box.owner.PreferredFocus())
 				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 			}
 		}

@@ -37,6 +37,45 @@ workload. Tighten the allocation ceilings when all three have headroom. Use
 actual reference hardware for latency and dropped-frame claims; GOMAXPROCS=2
 on a faster processor is a useful contention test, not T470 certification.
 
+### Windows Escape and grouped Changes (2026-12-12)
+
+Three 32-press runs of `BenchmarkConsoleEscape` on Windows (i7-9850H)
+measured the private console input write to a decoded key. The native
+Escape p95 went from 60.33–60.58 ms to 8.67–8.70 ms. Encoded Escape went
+from 8.58–8.80 ms to below the benchmark clock's resolution. This measures
+input, not the physical display or OS shortcut execution.
+
+`BenchmarkGroupedChanges` uses 2,000 repositories, two changes each and a
+100×24 viewport. Three 100-iteration runs with `GOMAXPROCS=3` measured
+layout and paint at 56–100 µs and 38 allocations (previously 439–454 µs
+and 4,062). Checking one row took 0.38–0.84 µs and 2–6 allocations
+(previously 763–842 µs and over 8,000). Counts update with the snapshot
+and checkbox changes, not on each layout. Git discovery is not timed here.
+
+### Font-aware tabs during pane resize (2026-12-12)
+
+`BenchmarkMainPane/DividerMutation` on Windows amd64 (Go 1.27.4,
+`GOMAXPROCS=2`, three 500 ms runs) used 2,864 bytes and 57–58 allocations
+per motion. The allocation profile identified a temporary string for every
+close mark and a copy of every strip's widths even when all tabs fit.
+Measuring the gap and glyph separately and copying no widths in the common
+case reduced this to 2,776 bytes and 41–42 allocations. The gate remains
+54 allocations. The close hit area still includes its leading space.
+
+### Windows project scans and Open File (2026-12-12)
+
+Windows amd64, Go 1.27.4, i7-9850H, `GOMAXPROCS=2`, three 850 ms samples:
+`BenchmarkDependentScan` used 225,833–225,834 bytes and 2,054 allocations
+per 1,024 candidates (previous gate: 430,748 bytes and 4,103 allocations).
+Windows reads into the caller's buffer through a delete-sharing handle,
+without allocating an `os.File` for each candidate.
+
+`BenchmarkRankedOpenFileInteraction` at 250,000 matches and 80×24 used
+824–826 bytes and 25 allocations to install and paint (previously 3,875
+and 63), and 607–608 bytes and 22 allocations to move, hover and paint
+(previously 1,568 and 28). The picker reuses the unchanged breadcrumb
+projection. A new path, status, width or theme rebuilds it.
+
 ### Bundled editor automation (2026-12-11)
 
 Three native Windows trials per grid used two logical CPUs with processor

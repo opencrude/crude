@@ -53,7 +53,7 @@ func TestSubAgentPaneOpensAsTabOrWindow(t *testing.T) {
 		t.Fatal("a started sub-agent opened a tab by itself")
 	}
 
-	x, y, ok := findOnScreen(t, app, "⇱ window")
+	x, y, ok := findOnScreen(t, app, "Open window")
 	if !ok {
 		t.Fatalf("running sub-agent pane has no window control:\n%s", bufferPlain(capturePaintedShell(t, app)))
 	}
@@ -73,7 +73,7 @@ func TestSubAgentPaneOpensAsTabOrWindow(t *testing.T) {
 		"agent_id": "child", "agent_name": "Lily", "status": "completed",
 	}})
 	_ = app.View()
-	x, y, ok = findOnScreen(t, app, "⧉ tab")
+	x, y, ok = findOnScreen(t, app, "Open tab")
 	if !ok {
 		t.Fatalf("finished sub-agent summary has no tab control:\n%s", bufferPlain(capturePaintedShell(t, app)))
 	}

@@ -217,7 +217,7 @@ func readDocument(path string) ([]byte, os.FileMode, bool, error) {
 	if info.Mode().Perm()&0o222 == 0 {
 		return nil, 0, true, fmt.Errorf("save document: %w", os.ErrPermission)
 	}
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFileSharedDelete(path)
 	if err != nil {
 		return nil, 0, true, fmt.Errorf("save document: read: %w", err)
 	}

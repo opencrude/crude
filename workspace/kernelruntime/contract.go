@@ -47,8 +47,25 @@ var (
 	ErrNoInputRequest = errors.New("the kernel does not wait for this input")
 )
 
-// Spec is one installed Jupyter kernel specification (kernel.json).
+// Source identifies an explicit kernel location for the workspace lifetime.
+// The zero value means the installed kernels. Labels never contain credentials.
+type Source struct {
+	ID, Label string
+	Remote    bool
+}
+
+// SourceRequest changes one location before listing kernels. An empty
+// request reads the inventory without contacting any server.
+type SourceRequest struct {
+	Environment string
+	ServerURL   string
+	Refresh     string
+	Forget      string
+}
+
+// Spec describes a Jupyter kernel. Launch details are private to the core.
 type Spec struct {
+	Source Source
 	// Name is the lowercase folder name that identifies the kernel spec.
 	Name        string
 	DisplayName string
@@ -94,7 +111,8 @@ type RunInfo struct {
 // Info is a snapshot of one kernel. It never holds the connection key,
 // the ports or the connection file.
 type Info struct {
-	ID string
+	ID     string
+	Source Source
 	// Notebook is the absolute notebook path that leases the kernel.
 	Notebook     string
 	Spec         string
@@ -151,6 +169,7 @@ type EventsPage struct {
 
 // StartRequest opens a kernel for a notebook.
 type StartRequest struct {
+	SourceID string
 	// Notebook is the absolute notebook path; it is the kernel's lease owner.
 	Notebook string
 	// Spec is the kernel spec name.

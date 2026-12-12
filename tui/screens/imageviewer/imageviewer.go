@@ -75,9 +75,9 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	}
 	s := &Screen{Base: ui.NewBase(id), tokens: ui.NewTokenSet(th), graphics: tea.ImageNone, zoom: 1, centerX: .5, centerY: .5}
 	for i, spec := range []struct{ segment, label, shortcut, icon, fallback, action string }{
-		{"zoom-out", "Zoom out", "-", "\uf010", "−", zoomOut},
+		{"zoom-out", "Zoom out", "-", "\uf010", "-", zoomOut},
 		{"zoom-in", "Zoom in", "+", "\uf00e", "+", zoomIn},
-		{"fit", "Fit image", "0", "\uf065", "↔", fit},
+		{"fit", "Fit image", "0", "\uf065", "0", fit},
 	} {
 		b := &imageButton{ViewerButton: panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action,
 			spec.label, spec.shortcut, spec.icon, spec.fallback), owner: s}

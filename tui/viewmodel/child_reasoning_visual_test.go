@@ -86,7 +86,7 @@ func TestChildReasoningVisualAcceptance(t *testing.T) {
 		t.Fatal("replay altered the provider trace")
 	}
 	app.switchToAgentView("child")
-	model := &childReasoningVisualModel{App: app, display: display}
+	model := &childReasoningVisualModel{captureShell: captureShell{App: app}, display: display}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -95,7 +95,7 @@ func TestChildReasoningVisualAcceptance(t *testing.T) {
 }
 
 type childReasoningVisualModel struct {
-	*App
+	captureShell
 	display reasoning.Display
 }
 
@@ -105,16 +105,16 @@ func (m *childReasoningVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.switchToAgentView("parent")
+			m.App.switchToAgentView("parent")
 			return m, nil
 		case tea.KeyF3:
-			m.switchToAgentView("child")
+			m.App.switchToAgentView("child")
 			return m, nil
 		case tea.KeyF4:
-			m.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "thinking", Data: reasoning.Delta{Text: "\n\nLatest evidence continues in the same pane.", Kind: m.display.Kind, BlockID: m.display.BlockID}})
+			m.App.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "thinking", Data: reasoning.Delta{Text: "\n\nLatest evidence continues in the same pane.", Kind: m.display.Kind, BlockID: m.display.BlockID}})
 			return m, nil
 		case tea.KeyF5:
-			m.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "done", Data: map[string]any{"reason": "completed"}})
+			m.App.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "done", Data: map[string]any{"reason": "completed"}})
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

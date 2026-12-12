@@ -52,25 +52,25 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 	}, shell.app.composer.input.DraftRevision()))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
 	evidence := os.Getenv("CRUDE_CAPTURE_EVIDENCE")
-	live := &compactionVisualModel{App: shell.app, id: id, release: gate.Release, evidence: evidence}
+	live := &compactionVisualModel{captureShell: captureShell{App: shell.app}, id: id, release: gate.Release, evidence: evidence}
 	runCompactionVisualProgram(t, live)
-	if live.phase != "settled" || normal.Load() != 2 || extraction.Load() != 1 || live.composer.input.Value() != "Private draft remains" || live.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != "" {
-		t.Fatalf("live journey not settled: phase=%q normal=%d extraction=%d draft=%q", live.phase, normal.Load(), extraction.Load(), live.composer.input.Value())
+	if live.phase != "settled" || normal.Load() != 2 || extraction.Load() != 1 || live.App.composer.input.Value() != "Private draft remains" || live.App.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != "" {
+		t.Fatalf("live journey not settled: phase=%q normal=%d extraction=%d draft=%q", live.phase, normal.Load(), extraction.Load(), live.App.composer.input.Value())
 	}
 
 	resumed := coldResumeCompactionJourney(t, runtime, []remoteJourneyShell{shell}, root, endpoint)
 	resumed.app.Tree.Visible = false
-	revived := &compactionVisualModel{App: resumed.app, id: resumed.app.AgentView.ActiveID(), revived: true, evidence: evidence}
+	revived := &compactionVisualModel{captureShell: captureShell{App: resumed.app}, id: resumed.app.AgentView.ActiveID(), revived: true, evidence: evidence}
 	runCompactionVisualProgram(t, revived)
-	revived.StopAsyncIO()
-	if err := revived.CloseWorkspaceAttachment(); err != nil {
+	revived.App.StopAsyncIO()
+	if err := revived.App.CloseWorkspaceAttachment(); err != nil {
 		t.Fatal(err)
 	}
 	if revived.phase != "revived" || live.settledTitle != revived.settledTitle || normal.Load() != 2 || extraction.Load() != 1 {
 		t.Fatalf("cold resume changed the checkpoint or replayed work: live=%q revived=%q normal=%d extraction=%d", live.settledTitle, revived.settledTitle, normal.Load(), extraction.Load())
 	}
 	if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-		proof := fmt.Sprintf("PASS compaction native\nlive grid: %dx%d\nactive: %s\nsettled: %s\nrevived grid: %dx%d\nrevived: %s\n", live.width, live.height, live.activeTitle, live.settledTitle, revived.width, revived.height, revived.settledTitle)
+		proof := fmt.Sprintf("PASS compaction native\nlive grid: %dx%d\nactive: %s\nsettled: %s\nrevived grid: %dx%d\nrevived: %s\n", live.App.width, live.App.height, live.activeTitle, live.settledTitle, revived.App.width, revived.App.height, revived.settledTitle)
 		if err := os.WriteFile(path, []byte(proof), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -80,8 +80,8 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 func runCompactionVisualProgram(t *testing.T, model *compactionVisualModel) {
 	t.Helper()
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.SetProgram(program)
-	defer model.SetProgram(nil)
+	model.App.SetProgram(program)
+	defer model.App.SetProgram(nil)
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func runCompactionVisualProgram(t *testing.T, model *compactionVisualModel) {
 }
 
 type compactionVisualModel struct {
-	*App
+	captureShell
 	id, phase, evidence       string
 	activeTitle, settledTitle string
 	release                   func()
@@ -130,7 +130,7 @@ func (m *compactionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *compactionVisualModel) observePaint() tea.Cmd {
-	if !m.sawSize || m.mainSurf == nil || m.mainSurf.Width() != m.width || m.mainSurf.Height() != m.height || m.focusedPopup() != nil {
+	if !m.sawSize || m.App.mainSurf == nil || m.App.mainSurf.Width() != m.App.width || m.App.mainSurf.Height() != m.App.height || m.App.focusedPopup() != nil {
 		return nil
 	}
 	settled := paintedCompactionTitle(m.App, "Compacted context (Manual - Errand) ")
@@ -152,7 +152,7 @@ func (m *compactionVisualModel) observePaint() tea.Cmd {
 			return m.mark("active")
 		}
 	case "active":
-		if m.ws.AgentMgr().Node(m.id).State.Messages.PendingSteeringCount() == 1 && paintedCompactionChatContains(m.App, "Queue this after compaction") {
+		if m.App.ws.AgentMgr().Node(m.id).State.Messages.PendingSteeringCount() == 1 && paintedCompactionChatContains(m.App, "Queue this after compaction") {
 			return m.mark("queued")
 		}
 	case "queued":

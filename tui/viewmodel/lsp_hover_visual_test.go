@@ -29,7 +29,7 @@ func TestSymbolDocumentationVisualAcceptance(t *testing.T) {
 		Text: "Answer returns a value.\n\n![Baseline icon](data:image/svg+xml;base64," +
 			base64.StdEncoding.EncodeToString([]byte(icon)) + ") _Widely available across major browsers_\n\nSee the symbol documentation for examples.",
 	}
-	model := &symbolDocumentationVisual{App: app, blocks: os.Getenv("CRUDE_VISUAL_BLOCKS") == "1"}
+	model := &symbolDocumentationVisual{captureShell: captureShell{App: app}, blocks: os.Getenv("CRUDE_VISUAL_BLOCKS") == "1"}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	defer installDetachedMessageSinkForTest(app, program.Send)()
@@ -44,7 +44,7 @@ func TestSymbolDocumentationVisualAcceptance(t *testing.T) {
 }
 
 type symbolDocumentationVisual struct {
-	*App
+	captureShell
 	blocks, sawHover, sawPalette bool
 }
 
@@ -52,7 +52,7 @@ func (m *symbolDocumentationVisual) Init() tea.Cmd {
 	if m.blocks {
 		return tickCmd()
 	}
-	return tea.Batch(tickCmd(), m.probeTerminalImages())
+	return tea.Batch(tickCmd(), m.App.probeTerminalImages())
 }
 
 func (m *symbolDocumentationVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -60,7 +60,7 @@ func (m *symbolDocumentationVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	m.sawHover = m.sawHover || m.overlayHost.IsOpen(ui.OverlaySymbolHover)
-	m.sawPalette = m.sawPalette || m.overlayHost.IsOpen(ui.OverlayCommandPalette)
+	m.sawHover = m.sawHover || m.App.overlayHost.IsOpen(ui.OverlaySymbolHover)
+	m.sawPalette = m.sawPalette || m.App.overlayHost.IsOpen(ui.OverlayCommandPalette)
 	return m, cmd
 }

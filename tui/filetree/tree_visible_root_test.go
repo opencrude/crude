@@ -259,7 +259,9 @@ func TestHeaderMarksUseRootAggregates(t *testing.T) {
 		DiagErrors:      3,
 		DiagWarnings:    2,
 	}
-	tokens := ui.NewTokenSet(theme.DefaultDark())
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	tokens := ui.NewTokenSet(th)
 	marks := HeaderMarks(root, PaintConfig{ShowGitStatus: true, ShowDiagnostics: true}, tokens)
 	if len(marks) != 3 {
 		t.Fatalf("marks=%#v want git + errors + warnings", marks)
@@ -267,11 +269,11 @@ func TestHeaderMarksUseRootAggregates(t *testing.T) {
 	if marks[0].Text != "M" {
 		t.Fatalf("git mark=%q want M", marks[0].Text)
 	}
-	if marks[1].Text != "✕3" {
-		t.Fatalf("error mark=%q want ✕3", marks[1].Text)
+	if marks[1].Text != "3E" {
+		t.Fatalf("error mark=%q want 3E", marks[1].Text)
 	}
-	if marks[2].Text != "⚠2" {
-		t.Fatalf("warning mark=%q want ⚠2", marks[2].Text)
+	if marks[2].Text != "2W" {
+		t.Fatalf("warning mark=%q want 2W", marks[2].Text)
 	}
 	if HeaderMarks(root, PaintConfig{}, tokens) != nil {
 		t.Fatal("disabled git/diag config must omit header marks")

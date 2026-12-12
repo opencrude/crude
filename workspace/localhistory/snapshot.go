@@ -18,6 +18,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"crude/workspace/fileio"
 )
 
 func (s *Store) Snapshot(ctx context.Context, opts SnapshotOptions) (Manifest, error) {
@@ -605,7 +607,7 @@ func pathForcedIncluded(path string, included []string) bool {
 }
 
 func hashRegularFile(path string, mode os.FileMode) (Entry, error) {
-	f, err := os.Open(path)
+	f, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -823,9 +825,10 @@ func (s *Store) cachedEntry(rel string, info os.FileInfo, identity string, store
 	if !ok || cached.size != info.Size() || cached.modTime != info.ModTime().UnixNano() || cached.identity != identity || cached.change != changeKey(info) {
 		return Entry{}, false
 	}
-	// A write in the same timestamp granule as the observation is invisible
-	// to metadata; such entries are re-read until they age out.
-	if cached.scanned-cached.modTime < int64(racyWindow) {
+	// A writer can restore an old mtime in the same filesystem tick as the
+	// scan. Its ctime then also matches. Trust only a scan that ran after
+	// both timestamps settled, even if the entry was saved and reloaded.
+	if cached.scanned-max(cached.modTime, cached.change) < int64(racyWindow) {
 		return Entry{}, false
 	}
 	if !cached.stored {

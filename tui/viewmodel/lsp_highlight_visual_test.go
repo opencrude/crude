@@ -46,7 +46,7 @@ func runOccurrencesVisual(t *testing.T, headless bool, width, height int) {
 	m := &occurrenceVisualModel{declaration: strings.Index(source, "name string") - line, use: strings.LastIndex(source, "name") - line}
 	ctx, cancel := context.WithCancel(t.Context())
 	m.featureVisualModel = &featureVisualModel{
-		controlVisualModel: &controlVisualModel{App: f.shell.app, ctx: ctx, path: f.path},
+		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: f.shell.app}, ctx: ctx, path: f.path},
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_OCCURRENCE_VISUAL_RESULT"),
 	}
 	f.shell.app.setFocusEditor()
@@ -58,7 +58,7 @@ func runOccurrencesVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()
 	workers.Go(func() {
@@ -138,8 +138,8 @@ func (m *occurrenceVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *occurrenceVisualModel) observe() error {
 	var frame string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
-		if ed == nil || ed.Value() != installedSemanticSource || ed.Modified() || ed.HasSelection() || v.composer.input.Value() != "private occurrence draft" {
+		ed := v.App.EditorState.Editor
+		if ed == nil || ed.Value() != installedSemanticSource || ed.Modified() || ed.HasSelection() || v.App.composer.input.Value() != "private occurrence draft" {
 			return fmt.Errorf("occurrences changed source, selection or draft")
 		}
 		if ed.CursorLine() != 2 || ed.CursorCol() != m.declaration+1 {
@@ -149,10 +149,10 @@ func (m *occurrenceVisualModel) observe() error {
 		if !ed.OccurrencesCoverCaret() {
 			return fmt.Errorf("no occurrences yet")
 		}
-		r := v.editor.rect
+		r := v.App.editor.rect
 		x := r.X + ed.PadL + ed.GutterWidth()
-		tokens := ui.NewTokenSet(v.Theme)
-		buf := v.mainSurf.Buffer()
+		tokens := ui.NewTokenSet(v.App.Theme)
+		buf := v.App.mainSurf.Buffer()
 		// The declaration is visible at every size; the use only when the
 		// editor is wide enough to show the whole line.
 		columns := []int{m.declaration}
@@ -165,7 +165,7 @@ func (m *occurrenceVisualModel) observe() error {
 				return fmt.Errorf("occurrence at column %d is not painted", col)
 			}
 		}
-		if v.width >= 120 && len(columns) != 2 {
+		if v.App.width >= 120 && len(columns) != 2 {
 			return fmt.Errorf("the desktop frame did not show both occurrences")
 		}
 		return nil
@@ -174,5 +174,5 @@ func (m *occurrenceVisualModel) observe() error {
 		_ = m.evidence(fmt.Sprintf("OCCURRENCE_FAILED %v\n%s", err, frame))
 		return err
 	}
-	return m.evidence(fmt.Sprintf("OCCURRENCE_VERIFIED %dx%d\n%s", m.width, m.height, frame))
+	return m.evidence(fmt.Sprintf("OCCURRENCE_VERIFIED %dx%d\n%s", m.App.width, m.App.height, frame))
 }

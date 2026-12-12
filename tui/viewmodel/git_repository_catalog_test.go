@@ -39,11 +39,14 @@ func TestGitRepositoryCatalogShowsAndSelectsNestedWorktrees(t *testing.T) {
 		t.Fatal("visible Git panel did not request its catalog")
 	}
 	app.Update(scan())
+	// A folder of repositories opens Changes for all of them, so nobody has
+	// to pick a repository first. The Repositories tab lists each one.
+	if app.git.panel.Mode() != gitpanel.ModeChanges || !app.git.panel.AllRepositoryChanges() {
+		t.Fatalf("a folder of repositories opened on %s (all=%v), want Changes of every repository", app.git.panel.Mode(), app.git.panel.AllRepositoryChanges())
+	}
+	app.git.panel.SetMode(gitpanel.ModeRepositories)
 	app.paintShellFrame()
 	paint := bufferPlain(app.mainSurf.Buffer())
-	if app.git.panel.Mode() != gitpanel.ModeRepositories {
-		t.Fatalf("a folder of repositories opened on %s, want Repositories", app.git.panel.Mode())
-	}
 	for _, want := range []string{"Repositories 2", "services/api", "apps/api", "web-topic", "2 repositories"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("panel does not show %q:\n%s", want, paint)
@@ -60,8 +63,8 @@ func TestGitRepositoryCatalogShowsAndSelectsNestedWorktrees(t *testing.T) {
 	if got := app.git.panel.Snapshot().RepositoryRoot; got != web {
 		t.Fatalf("same-name row selected %q, want %q", got, web)
 	}
-	if app.git.panel.Mode() != gitpanel.ModeChanges {
-		t.Fatalf("opening a repository shows %s, want its changes", app.git.panel.Mode())
+	if app.git.panel.Mode() != gitpanel.ModeChanges || app.git.panel.AllRepositoryChanges() {
+		t.Fatalf("opening a repository shows %s (all=%v), want its own changes", app.git.panel.Mode(), app.git.panel.AllRepositoryChanges())
 	}
 	// Only the Git panel follows the choice: the workspace keeps its root.
 	if app.ws.RootPath() != root {
@@ -107,6 +110,18 @@ func TestConnectedGitRepositoryCatalogReadsCoreCatalog(t *testing.T) {
 	}
 }
 
+func TestGitRepositoryCatalogLeavesRoomForPhoneActions(t *testing.T) {
+	app := gitSyncApp(t, t.TempDir())
+	app.Update(tea.WindowSizeMsg{Width: 50, Height: 22})
+	app.Tree.Visible = true
+	width := app.Tree.Width
+	app.toggleWorkspacePanel(termdock.PanelGit)
+	app.paintShellFrame()
+	if app.git.panel.Bounds().W < 30 || app.Tree.Width != width {
+		t.Fatalf("phone Git width=%d tree width=%d, want at least 30 and saved width %d", app.git.panel.Bounds().W, app.Tree.Width, width)
+	}
+}
+
 func TestGitRepositoryForFileIsTheDeepestWorktree(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "sites")
 	shop := filepath.Join(root, "shop")
@@ -126,7 +141,7 @@ func TestGitRepositoryForFileIsTheDeepestWorktree(t *testing.T) {
 }
 
 // A folder that holds one repository opens it on Changes; a folder with
-// several waits on Repositories for the user's choice.
+// several shows grouped Changes without selecting one.
 func TestGitPanelOpensTheOnlyRepositoryOfAFolder(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

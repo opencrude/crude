@@ -197,7 +197,7 @@ func readSourceBytes(path string) ([]byte, os.FileInfo, error) {
 	if before.Size() > document.MaxBytes {
 		return nil, before, document.ErrLimit
 	}
-	file, err := os.Open(path)
+	file, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return nil, before, err
 	}

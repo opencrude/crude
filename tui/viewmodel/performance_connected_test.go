@@ -351,7 +351,7 @@ func TestPerformanceSaveReportNativeCapture(t *testing.T) {
 	app, _ := newRealShellApp(t)
 	app.AddOrchestrator("performance-capture")
 	metrics.Start("shell")
-	v := &performanceCapture{App: app}
+	v := &performanceCapture{captureShell: captureShell{App: app}}
 	p := tea.NewProgram(v, tea.WithObserver(perf.NewLoopObserver()), tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	defer app.SetProgram(nil)
@@ -380,7 +380,7 @@ func TestPerformanceSaveReportNativeCapture(t *testing.T) {
 }
 
 type performanceCapture struct {
-	*App
+	captureShell
 	saved   string
 	saveErr error
 }
@@ -405,7 +405,7 @@ func (v *performanceCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := v.App.Update(shellfooter.ActionMsg{Action: "performance"})
 			return v, cmd
 		case tea.KeyF8:
-			r, mounted := v.rootHost.ScreenRect(perfdash.SaveID)
+			r, mounted := v.App.rootHost.ScreenRect(perfdash.SaveID)
 			if !mounted || r.Empty() {
 				v.saveErr = fmt.Errorf("the Save report control did not mount")
 				return v, nil

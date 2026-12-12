@@ -28,6 +28,9 @@ func NewTabButton(id ComponentID, name, action string, tokens *TokenSet) *IconBu
 	return b
 }
 
+// SetGlyph updates the visible mark without replacing the button or its accessible name.
+func (b *IconButton) SetGlyph(glyph string) { b.glyph = glyph }
+
 func (b *IconButton) SetTokens(tokens *TokenSet) {
 	b.tokens = tokens
 	b.Button.SetTokens(tokens)
@@ -75,3 +78,17 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 func (b *IconButton) Tooltip() (string, Rect, bool) {
 	return b.name, Rect{W: b.Bounds().W, H: b.Bounds().H}, !b.Bounds().Empty()
 }
+
+// Attention marks stay distinguishable without color or a special font.
+var (
+	// SuccessIcon marks a completed item in a status column.
+	SuccessIcon = ActionIcon{Text: "+", Nerd: "\ueab2"}
+	// CheckIcon marks a selected or answered item.
+	CheckIcon = ActionIcon{Text: "*", Nerd: "\ueab2"}
+	// EditIcon identifies changes or an editable revision.
+	EditIcon = ActionIcon{Text: "*", Nerd: "\uea73"}
+	// WarningIcon marks a warning that needs attention.
+	WarningIcon = ActionIcon{Text: "!", Nerd: "\uea6c"}
+	// ErrorIcon marks a failed operation.
+	ErrorIcon = ActionIcon{Text: "x", Nerd: "\uea87"}
+)

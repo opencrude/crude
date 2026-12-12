@@ -69,7 +69,7 @@ func (m Model) paintRefChips(buf *surface.CellBuffer, ox, oy, width int) {
 		text = " " + text + strings.Repeat(" ", max(0, chip.Body.W-2-rendering.VisibleWidth(text))) + " "
 		buf.WriteString(ox+chip.Body.X, oy+chip.Body.Y, text, m.tokens.Color(ui.ColorAccent2), bg, cell.AttrUnderline)
 		if chip.ID != "" {
-			buf.WriteString(ox+chip.Remove.X, oy+chip.Remove.Y, " × ", m.tokens.Color(ui.ColorError), m.tokens.Color(ui.ColorHover), 0)
+			buf.WriteString(ox+chip.Remove.X, oy+chip.Remove.Y, " "+m.tokens.Glyphs().Close+" ", m.tokens.Color(ui.ColorError), m.tokens.Color(ui.ColorHover), 0)
 		}
 	}
 }

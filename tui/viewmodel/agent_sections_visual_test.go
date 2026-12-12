@@ -79,7 +79,7 @@ func TestAgentsAccordionNativeCapture(t *testing.T) {
 	app.eventBus = eventbus.New()
 	wsOf(app).SetEventBus(app.eventBus)
 	app.setActivity(activityAgents, true)
-	v := &agentsCapture{App: app}
+	v := &agentsCapture{captureShell: captureShell{App: app}}
 	p := tea.NewProgram(v)
 	app.SetProgram(p)
 	defer app.SetProgram(nil)
@@ -98,7 +98,7 @@ func TestAgentsAccordionNativeCapture(t *testing.T) {
 }
 
 type agentsCapture struct {
-	*App
+	captureShell
 	started                             bool
 	popup, popupScrolled, popupSearched bool
 }
@@ -110,14 +110,14 @@ func (v *agentsCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key.Code {
 		case tea.KeyF5:
 			v.started = true
-			v.ws.AgentMgr().AddOrchestrator("capture-run", &agentstate.State{Streaming: true})
-			v.forceFrame()
+			v.App.ws.AgentMgr().AddOrchestrator("capture-run", &agentstate.State{Streaming: true})
+			v.App.forceFrame()
 			return v, nil
 		case tea.KeyF6:
-			root := v.ws.RootPath()
-			v.workspaces.infos = []projectstore.Info{{ProjectDir: root, ProjectName: "Current project"}}
+			root := v.App.ws.RootPath()
+			v.App.workspaces.infos = []projectstore.Info{{ProjectDir: root, ProjectName: "Current project"}}
 			for i := 1; i <= 42; i++ {
-				v.workspaces.infos = append(v.workspaces.infos, projectstore.Info{
+				v.App.workspaces.infos = append(v.App.workspaces.infos, projectstore.Info{
 					ID: fmt.Sprint(i), ProjectName: fmt.Sprintf("Project %02d", i),
 					ProjectDir: filepath.Join("D:/repos", "workspace-projects", fmt.Sprintf("location-%02d", i)),
 				})
@@ -126,13 +126,13 @@ func (v *agentsCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := v.App.Update(shellheader.ActionMsg{Action: "workspace-path"})
 			return v, cmd
 		case tea.KeyF7:
-			return v, v.openWorkspaceHub(workspacehub.TabSessions)
+			return v, v.App.openWorkspaceHub(workspacehub.TabSessions)
 		case tea.KeyF9:
 			return v, tea.Quit
 		}
 	}
 	_, cmd := v.App.Update(msg)
-	if fw := v.overlayHost.Window(ui.OverlayContextMenu); v.popup && fw != nil {
+	if fw := v.App.overlayHost.Window(ui.OverlayContextMenu); v.popup && fw != nil {
 		if frame, ok := fw.Content.(*ui.ComponentWidget); ok {
 			list := ui.ContextMenuList(frame)
 			v.popupScrolled = v.popupScrolled || list.Scroll().Offset() > 0

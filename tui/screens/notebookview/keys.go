@@ -57,6 +57,8 @@ func (s *Screen) Apply(msg tea.Msg) bool {
 		return true
 	}
 	switch m := msg.(type) {
+	case catalogMsg:
+		s.applyCatalog(m)
 	case discoverMsg:
 		s.applyDiscover(m)
 	case startMsg:
@@ -82,6 +84,8 @@ func (s *Screen) Apply(msg tea.Msg) bool {
 // messageOwner returns the screen and attachment epoch of a worker result.
 func messageOwner(msg tea.Msg) (ui.ComponentID, uint64, bool) {
 	switch m := msg.(type) {
+	case catalogMsg:
+		return m.id, m.epoch, true
 	case discoverMsg:
 		return m.id, m.epoch, true
 	case startMsg:
@@ -497,9 +501,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return s.runCommand(item.ID)
 	case chooseKernelAction:
 		item, _ := action.Payload.(ui.ListItem)
-		s.closeChooser()
-		s.chooseKernel(item.ID)
-		return focusResult(s.ID())
+		return s.chooseKernel(item.ID)
 	case completionAction:
 		item, _ := action.Payload.(ui.ListItem)
 		s.acceptCompletion(item.Label)
@@ -512,90 +514,6 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return focusResult(s.ID())
 	}
 	return ui.EventResult{}
-}
-
-// Kernel list item IDs.
-const (
-	specItemPrefix = "spec:"
-	shutdownItem   = "shutdown"
-)
-
-// openChooser shows the installed kernels and Shut down kernel.
-func (s *Screen) openChooser() ui.EventResult {
-	if s.kernels == nil {
-		return ui.EventResult{Handled: true}
-	}
-	s.closeCommands()
-	var items []ui.ListItem
-	current := s.kernel.spec
-	if current == "" {
-		if spec, ok := s.chooseSpec(); ok {
-			current = spec.Name
-		}
-	}
-	for _, spec := range s.specs {
-		label := spec.DisplayName
-		if label == "" {
-			label = spec.Name
-		}
-		detail := ""
-		if spec.Name == current {
-			detail = "current"
-		}
-		items = append(items, ui.ListItem{ID: specItemPrefix + spec.Name, Label: label, Detail: detail})
-	}
-	if len(items) == 0 {
-		text := "No Jupyter kernel is installed"
-		if s.specsErr != nil {
-			text = "Cannot read the installed kernels"
-		}
-		items = append(items, ui.ListItem{ID: "none", Label: text, Disabled: true})
-	}
-	items = append(items, ui.ListItem{Separator: true},
-		ui.ListItem{ID: shutdownItem, Label: "Shut down kernel", Disabled: s.kernel.id == ""})
-	s.chooser.SetItems(items)
-	s.chooserOpen = true
-	s.dirty = true
-	return focusResult(s.chooser.ID())
-}
-
-func (s *Screen) closeChooser() {
-	if s.chooserOpen {
-		s.chooserOpen = false
-		s.dirty = true
-	}
-}
-
-// chooseKernel uses the chosen kernel spec, or shuts the kernel down.
-func (s *Screen) chooseKernel(id string) {
-	if id == shutdownItem {
-		s.control(controlShutdown)
-		return
-	}
-	name, ok := strings.CutPrefix(id, specItemPrefix)
-	if !ok || s.nb == nil {
-		return
-	}
-	var spec kernelruntime.Spec
-	for _, sp := range s.specs {
-		if sp.Name == name {
-			spec = sp
-		}
-	}
-	if spec.Name == "" {
-		return
-	}
-	if ks, ok := s.nb.Kernelspec(); !ok || ks.Name != spec.Name || ks.DisplayName != spec.DisplayName {
-		s.nb.SetKernelspec(spec.Name, spec.DisplayName, spec.Language)
-		s.edited()
-	}
-	if s.kernel.id != "" && s.kernel.spec != spec.Name {
-		// The running kernel is another language: stop it. The new kernel
-		// starts at the next run.
-		s.control(controlShutdown)
-		s.setMessage("The notebook uses "+name+" now. The new kernel starts when you run a cell.", false)
-	}
-	s.refreshStatus()
 }
 
 // IsMessage reports a worker result of some notebook screen. The shell uses

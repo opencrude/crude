@@ -33,7 +33,7 @@ func TestModelHandoffVisualAcceptance(t *testing.T) {
 	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "agent_name": "Reviewer", "category": "researcher", "model": "gpt-6.2-sol"}})
 	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "thinking", Data: reasoning.Delta{Text: "Checking the diff.", Kind: reasoning.Provisional}})
 	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "glm-5.3-flash:cloud"}})
-	model := &modelHandoffVisualModel{App: app}
+	model := &modelHandoffVisualModel{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -41,7 +41,7 @@ func TestModelHandoffVisualAcceptance(t *testing.T) {
 	}
 }
 
-type modelHandoffVisualModel struct{ *App }
+type modelHandoffVisualModel struct{ captureShell }
 
 func (*modelHandoffVisualModel) Init() tea.Cmd { return tickCmd() }
 
@@ -52,17 +52,17 @@ func (m *modelHandoffVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF5:
-			cmd := m.openWorkspaceTabs("agent:child")
-			m.forceFrame()
+			cmd := m.App.openWorkspaceTabs("agent:child")
+			m.App.forceFrame()
 			return m, cmd
 		case tea.KeyF3:
 			_, cmd := m.App.Update(AgentMsg{AgentID: "root", Type: "context_compaction_started", Data: data})
-			m.forceFrame()
+			m.App.forceFrame()
 			return m, cmd
 		case tea.KeyF4:
 			data["stage"], data["completed_stages"], data["after_tokens"] = 4, 4, 14000
 			_, cmd := m.App.Update(AgentMsg{AgentID: "root", Type: "context_compacted", Data: data})
-			m.forceFrame()
+			m.App.forceFrame()
 			return m, cmd
 		case tea.KeyF9:
 			return m, tea.Quit

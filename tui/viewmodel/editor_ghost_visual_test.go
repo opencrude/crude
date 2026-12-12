@@ -61,7 +61,7 @@ func TestGhostVisualObservationWaitsForAppliedDocumentTopic(t *testing.T) {
 	_, cmd = shell.app.Update(tea.KeyPressMsg{Code: 'v', Text: "val"})
 	receipt, topic := connectedGhostHold(t, shell, ed, cmd)
 
-	m := &ghostVisualModel{App: shell.app, ed: ed, phase: 1, settled: make(chan int, 1)}
+	m := &ghostVisualModel{captureShell: captureShell{App: shell.app}, ed: ed, phase: 1, settled: make(chan int, 1)}
 	_, cmd = m.Update(receipt)
 	runAppCommand(t, shell.app, cmd)
 	state := shell.app.editor.live[ed]
@@ -81,7 +81,7 @@ func TestGhostVisualObservationWaitsForAppliedDocumentTopic(t *testing.T) {
 }
 
 type ghostVisualModel struct {
-	*App
+	captureShell
 	ed           *editor.Editor
 	phase        int
 	checkPending bool
@@ -151,7 +151,7 @@ func (m *ghostVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.checkPending {
 		// Observation waits for actual ordered document installation. It neither
 		// fabricates an ACK nor repairs source, caret or candidate state.
-		state := m.editor.live[m.ed]
+		state := m.App.editor.live[m.ed]
 		_, current := m.ed.CurrentInsightSource()
 		if state != nil && current && state.topicReady && !state.busy && !state.sync {
 			if err := m.observe(); err != nil {
@@ -176,23 +176,23 @@ func (m *ghostVisualModel) observe() error {
 	want := ghostVisualExpected[m.phase]
 	anchor, rest, offered := m.ed.GhostText()
 	popupID := ""
-	if popup := m.focusedPopup(); popup != nil {
+	if popup := m.App.focusedPopup(); popup != nil {
 		popupID = popup.ID
 	}
-	if !m.ed.IsOpen() || m.EditorState.Editor != m.ed || m.ed.Value() != want.source ||
+	if !m.ed.IsOpen() || m.App.EditorState.Editor != m.ed || m.ed.Value() != want.source ||
 		rest != want.rest || offered != (want.rest != "") || offered && anchor != want.anchor {
 		return fmt.Errorf("phase %d: source=%q ghost=(%d,%q,%t), want source=%q ghost=(%d,%q), popup=%q",
 			m.phase, m.ed.Value(), anchor, rest, offered, want.source, want.anchor, want.rest, popupID)
 	}
-	if m.composer.input.Value() != "private ghost visual draft" || m.focusTarget() != FocusEditor || popupID != "" {
+	if m.App.composer.input.Value() != "private ghost visual draft" || m.App.focusTarget() != FocusEditor || popupID != "" {
 		return fmt.Errorf("phase %d consumed private input or changed native editor focus: draft=%q focus=%v popup=%q",
-			m.phase, m.composer.input.Value(), m.focusTarget(), popupID)
+			m.phase, m.App.composer.input.Value(), m.App.focusTarget(), popupID)
 	}
 	if paint := ansi.Strip(m.App.View().RenderContent()); !strings.Contains(paint, want.painted) {
 		return fmt.Errorf("phase %d: literal source/candidate was not painted: %q", m.phase, want.painted)
 	}
 	if offered {
-		buffer := m.mainSurf.Buffer()
+		buffer := m.App.mainSurf.Buffer()
 		found := false
 		for y := 0; y < buffer.Height(); y++ {
 			for x := 0; x+len(want.painted) <= buffer.Width(); x++ {
@@ -205,7 +205,7 @@ func (m *ghostVisualModel) observe() error {
 				}
 				for i, r := range want.rest {
 					c := buffer.Get(x+want.anchor+i, y)
-					if c.Char != r || c.FG != m.rootHost.Tokens().Color(ui.ColorMuted) {
+					if c.Char != r || c.FG != m.App.rootHost.Tokens().Color(ui.ColorMuted) {
 						return fmt.Errorf("phase %d: mounted candidate is not literal muted ink", m.phase)
 					}
 				}
@@ -243,13 +243,13 @@ func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
 	ed.SetCursorPosition(0, 8)
 	shell.app.setFocusEditor()
 	shell.app.composer.input.SetInput("private ghost visual draft")
-	m := &ghostVisualModel{App: shell.app, ed: ed, settled: make(chan int, len(ghostVisualExpected))}
+	m := &ghostVisualModel{captureShell: captureShell{App: shell.app}, ed: ed, settled: make(chan int, len(ghostVisualExpected))}
 	options := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
 	if headless {
 		options = append(options, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	}
 	program := tea.NewProgram(m, options...)
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, cancelPump := context.WithCancel(t.Context())
 	pumpDone := make(chan struct{})
 	go func() {
@@ -263,7 +263,7 @@ func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	}()
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	finished := make(chan struct{})
 	if headless {
 		go func() {
@@ -302,8 +302,8 @@ func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
 	close(finished)
 	cancelPump()
 	<-pumpDone
-	m.StopAsyncIO()
-	closeErr := m.CloseWorkspaceAttachment()
+	m.App.StopAsyncIO()
+	closeErr := m.App.CloseWorkspaceAttachment()
 	if runErr != nil || closeErr != nil || m.failure != nil || m.phase != len(ghostVisualExpected) {
 		t.Fatalf("ghost visual journey: run=%v close=%v failure=%v observations=%d", runErr, closeErr, m.failure, m.phase)
 	}

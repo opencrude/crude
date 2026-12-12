@@ -119,7 +119,7 @@ func runRangeVisual(t *testing.T, headless bool, width, height int) {
 	})
 	shell, _, runtime, path, executable := installedRangeFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	m = &rangeVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, ctx: ctx, path: path, runtime: runtime}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_RANGE_RESULT")}}
+	m = &rangeVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, ctx: ctx, path: path, runtime: runtime}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_RANGE_RESULT")}}
 	if err := m.evidence("RANGE_PROVIDER executable=" + executable); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func runRangeVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()
 	workers.Go(func() {
@@ -201,8 +201,8 @@ func runRangeVisual(t *testing.T, headless bool, width, height int) {
 	if m.phase != 6 {
 		t.Fatal("incomplete native formatting journey", m.phase)
 	}
-	m.StopAsyncIO()
-	if err := m.CloseWorkspaceAttachment(); err != nil {
+	m.App.StopAsyncIO()
+	if err := m.App.CloseWorkspaceAttachment(); err != nil {
 		t.Error(err)
 	}
 	if err := runtime.Close(); err != nil {
@@ -268,7 +268,7 @@ func (m *rangeVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *rangeVisualModel) observeRange(phase int) error {
 	var frame string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil {
 			return fmt.Errorf("editor closed")
 		}
@@ -277,7 +277,7 @@ func (m *rangeVisualModel) observeRange(phase int) error {
 		if phase == 2 || phase == 4 {
 			want = rangeVisualFormatted
 		}
-		if ed.Value() != want || state.PendingEdits != 0 || state.InFlight || state.UndoPending || state.HistoryQueued || v.editor.selectionFormat != nil {
+		if ed.Value() != want || state.PendingEdits != 0 || state.InFlight || state.UndoPending || state.HistoryQueued || v.App.editor.selectionFormat != nil {
 			return fmt.Errorf("format/history not settled: %q %+v", ed.Value(), state)
 		}
 		if phase > 0 {
@@ -289,7 +289,7 @@ func (m *rangeVisualModel) observeRange(phase int) error {
 				return fmt.Errorf("selection %q, want %q; inputs=%v", ed.SelectedText(), selection, m.inputs)
 			}
 		}
-		if v.composer.input.Value() != "private format draft" || v.focusTarget() != FocusEditor || v.commandPaletteModel != nil {
+		if v.App.composer.input.Value() != "private format draft" || v.App.focusTarget() != FocusEditor || v.App.commandPaletteModel != nil {
 			return fmt.Errorf("formatting lost focus or draft")
 		}
 		frame = ansi.Strip(v.View().RenderContent())

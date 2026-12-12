@@ -78,7 +78,7 @@ func TestFileChangesVisualAcceptance(t *testing.T) {
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.ApplyThemePreset("dark")
-	model := &fileChangesVisualModel{App: app, t: t, target: target, release: release}
+	model := &fileChangesVisualModel{captureShell: captureShell{App: app}, t: t, target: target, release: release}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -91,7 +91,7 @@ func TestFileChangesVisualAcceptance(t *testing.T) {
 }
 
 type fileChangesVisualModel struct {
-	*App
+	captureShell
 	t               *testing.T
 	target          string
 	checked         bool
@@ -112,7 +112,7 @@ func (m *fileChangesVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF4:
 			if m.release != nil {
-				row := rowText(m.App, m.height-1)
+				row := rowText(m.App, m.App.height-1)
 				if !strings.Contains(row, "Keeping safety copy of .claude") {
 					m.t.Errorf("running delete progress is absent: %q", row)
 				}
@@ -121,9 +121,9 @@ func (m *fileChangesVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.target != "" {
 				requireMissing(m.t, m.target)
-				assertTreeContainsPath(m.t, m.Tree.Model, m.target, false)
+				assertTreeContainsPath(m.t, m.App.Tree.Model, m.target, false)
 			} else {
-				rows, _, _ := m.subPaneProjections.Existing("file-changes").renderer.ExportMessageRows(m.width)
+				rows, _, _ := m.App.subPaneProjections.Existing("file-changes").renderer.ExportMessageRows(m.App.width)
 				var text strings.Builder
 				for _, row := range rows {
 					text.WriteString(strings.Join(row.Lines, "\n"))

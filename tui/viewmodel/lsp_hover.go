@@ -360,7 +360,7 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs []chatprojection.P
 	title, accent, factID := "Symbol documentation", ui.ColorBorder, ""
 	if len(diags) > 0 {
 		slices.SortStableFunc(diags, func(a, b insight.LSPDiagnostic) int { return cmp.Compare(a.Severity, b.Severity) })
-		problems, severity := diagnosticRows(diags, r.width)
+		problems, severity := diagnosticRows(diags, r.width, m.rootHost.Tokens().NerdFont())
 		rows = problems
 		if len(docs) > 0 {
 			rows = append(append(append([]chatprojection.PaintLine(nil), problems...), chatprojection.MarkdownBlockSeparator(r.width)), docs...)

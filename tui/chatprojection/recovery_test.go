@@ -252,7 +252,7 @@ func TestFailedTurnIsOneDistinctCard(t *testing.T) {
 			want := []struct {
 				text string
 				role ui.SemanticColor
-			}{{"✕ ", ui.ColorError}, {"Turn failed", ui.ColorError}}
+			}{{ui.ErrorIcon.ForFont(ctx.tokens.NerdFont()) + " ", ui.ColorError}, {"Turn failed", ui.ColorError}}
 			for i, w := range want {
 				span := header.Spans[i+1]
 				if span.Text != w.text || span.Role != w.role {
@@ -298,7 +298,7 @@ func TestFailedTurnIsOneDistinctCard(t *testing.T) {
 	attention.State, attention.Summary, attention.Action = recovery.NeedsAttention, "Run needs attention", "Resolve the issue, then Continue"
 	ctx := renderContext{th: theme.DefaultDark(), tokens: ui.NewTokenSet(theme.DefaultDark()), innerW: 100}
 	line = recoveryHeader(conversation.ChatMessage{Recovery: &attention}, ctx)
-	if line.Spans[1].Text != "⚠ " || line.Spans[1].Role != ui.ColorWarning || line.Spans[2].Role != ui.ColorWarning || line.Spans[2].BgSet {
+	if line.Spans[1].Text != ui.WarningIcon.ForFont(ctx.tokens.NerdFont())+" " || line.Spans[1].Role != ui.ColorWarning || line.Spans[2].Role != ui.ColorWarning || line.Spans[2].BgSet {
 		t.Fatalf("attention is a warning without the error band: %+v", line.Spans)
 	}
 }

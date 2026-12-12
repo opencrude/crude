@@ -62,7 +62,7 @@ func (panel *Panel) SetRepositories(rows []RepositoryRow, state string) {
 	tab.measure()
 	tab.setItems(true)
 	mode := panel.mode
-	panel.preferRepositories()
+	panel.preferAllRepositories()
 	if countChanged || mode != panel.mode {
 		panel.sync()
 	} else if panel.snapshot.RepositoryRoot == "" {
@@ -202,6 +202,7 @@ func newRepositoryTab(owner *Panel) *repositoryTab {
 func (tab *repositoryTab) setTokens(tokens *ui.TokenSet) {
 	tab.list.SetTokens(tokens)
 	tab.filter.SetTokens(tokens)
+	tab.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
 	tab.bar.SetTokens(tokens)
 }
 

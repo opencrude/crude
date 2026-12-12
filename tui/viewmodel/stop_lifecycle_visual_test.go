@@ -17,10 +17,11 @@ import (
 	"crude/types/statuscenter"
 )
 
-// Driven only through scripts/tuishot.sh in a dedicated terminal. The core,
+// Driven only through the capture scripts in a dedicated terminal. The core,
 // provider, history and session are isolated; no user session is modified.
 func TestStopLifecycleVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_STOP_LIFECYCLE") != "1" {
+	shortcuts := os.Getenv("CRUDE_VISUAL_STOP_LIFECYCLE") == "shortcuts"
+	if !shortcuts && os.Getenv("CRUDE_VISUAL_STOP_LIFECYCLE") != "1" {
 		t.Skip("dedicated terminal capture")
 	}
 	t.Setenv("HOME", t.TempDir())
@@ -73,25 +74,52 @@ func TestStopLifecycleVisualAcceptance(t *testing.T) {
 		Text: "Review the original evidence.\n" + strings.Repeat("accepted source evidence\n", 4_000), DisplayText: "Review the saved source evidence and preserve all completed work.",
 	}, shell.app.composer.input.DraftRevision()))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
-	model := &stopLifecycleVisualModel{App: shell.app, t: t, id: id, normal: &normal, extraction: &extraction, holdExtraction: &holdExtraction, release: func() { held.Swap(providersim.NewGate()).Release() }}
+	model := &stopLifecycleVisualModel{captureShell: captureShell{App: shell.app}, t: t, id: id, normal: &normal, extraction: &extraction, holdExtraction: &holdExtraction, release: func() { held.Swap(providersim.NewGate()).Release() }}
+	if shortcuts {
+		model.shortcuts = true
+		defer model.release()
+		runAppCommand(t, shell.app, shell.app.submitPreparedInput(id, provider.UserInput{Text: "Hold this run for the shortcut check."}, shell.app.composer.input.DraftRevision()))
+		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return normal.Load() == 2 })
+		shell.app.setFocusInput()
+	}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}
+	if shortcuts && (!model.sawStop || !model.kept || !model.stopped || model.stray) {
+		t.Fatalf("Stop shortcut: asked=%v kept=%v stopped=%v modified Escape changed the prompt=%v", model.sawStop, model.kept, model.stopped, model.stray)
+	}
 }
 
 type stopLifecycleVisualModel struct {
-	*App
-	t                  *testing.T
-	id                 string
-	normal, extraction *atomic.Int32
-	holdExtraction     *atomic.Bool
-	release            func()
+	captureShell
+	t                                        *testing.T
+	id                                       string
+	normal, extraction                       *atomic.Int32
+	holdExtraction                           *atomic.Bool
+	release                                  func()
+	shortcuts, sawStop, kept, stopped, stray bool
 }
 
 func (m *stopLifecycleVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
+		if m.shortcuts {
+			if key.Code == tea.KeyF9 {
+				return m, tea.Quit
+			}
+			before := m.App.overlayHost.IsOpen(stopAgentOverlay)
+			_, cmd := m.App.Update(msg)
+			after := m.App.overlayHost.IsOpen(stopAgentOverlay)
+			state := m.App.ws.AgentMgr().Node(m.id).State
+			if key.Code == tea.KeyEsc && key.String() != "esc" && before != after {
+				m.stray = true
+			}
+			m.sawStop = m.sawStop || after && state.CanStop()
+			m.kept = m.kept || before && !after && state.CanStop()
+			m.stopped = m.stopped || before && !after && state.Cancelling
+			return m, cmd
+		}
 		switch key.Code {
 		case tea.KeyF5:
 			m.holdExtraction.Store(true)
@@ -101,10 +129,10 @@ func (m *stopLifecycleVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.release()
 			return m, nil
 		case tea.KeyF9:
-			state := m.ws.AgentMgr().Node(m.id).State
+			state := m.App.ws.AgentMgr().Node(m.id).State
 			paint := ansi.Strip(m.View().RenderContent())
-			if m.normal.Load() < 6 || m.extraction.Load() < 1 || m.composer.input.Value() != "Private draft remains" || state.Cancelling || state.RecoveryStatus().CanRetry() || state.ActiveCompaction.Phase != "" || strings.Contains(paint, "<turn_context>") || strings.Contains(paint, "<workspace_event") {
-				m.t.Errorf("visual lifecycle not settled: normal=%d extraction=%d draft=%q cancelling=%v recovery=%+v compaction=%+v", m.normal.Load(), m.extraction.Load(), m.composer.input.Value(), state.Cancelling, state.RecoveryStatus(), state.ActiveCompaction)
+			if m.normal.Load() < 6 || m.extraction.Load() < 1 || m.App.composer.input.Value() != "Private draft remains" || state.Cancelling || state.RecoveryStatus().CanRetry() || state.ActiveCompaction.Phase != "" || strings.Contains(paint, "<turn_context>") || strings.Contains(paint, "<workspace_event") {
+				m.t.Errorf("visual lifecycle not settled: normal=%d extraction=%d draft=%q cancelling=%v recovery=%+v compaction=%+v", m.normal.Load(), m.extraction.Load(), m.App.composer.input.Value(), state.Cancelling, state.RecoveryStatus(), state.ActiveCompaction)
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
 				if err := os.WriteFile(path, fmt.Appendf(nil, "stop/steering/compaction visual acceptance; failed=%v normal=%d extraction=%d\n", m.t.Failed(), m.normal.Load(), m.extraction.Load()), 0600); err != nil {

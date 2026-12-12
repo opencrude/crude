@@ -38,9 +38,9 @@ func (b *NoticeBar) Set(message string, role SemanticColor, payload any, buttons
 func (b *NoticeBar) Message() string { return b.message }
 
 // SetMark replaces the leading "!" with a one-cell mark for a bar that states
-// a mode rather than a problem.
+// a mode rather than a problem. An empty mark leaves the whole row for text.
 func (b *NoticeBar) SetMark(mark string) {
-	if rendering.VisibleWidth(mark) == 1 {
+	if mark == "" || rendering.VisibleWidth(mark) == 1 {
 		b.mark = mark
 	}
 }
@@ -59,11 +59,18 @@ func (b *NoticeBar) Measure(_ LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: cs.MaxW, H: 1})
 }
 
+func (b *NoticeBar) leadingWidth() int {
+	if b.mark == "" {
+		return 0
+	}
+	return 2
+}
+
 // Layout gives the buttons their room first: a decision never disappears for
 // text. The message takes what is left and is cut with an ellipsis.
 func (b *NoticeBar) Layout(ctx LayoutContext, r Rect) {
 	b.SetBounds(r)
-	lead := 2 // mark and space
+	lead := b.leadingWidth()
 	buttons := b.actions.Measure(ctx, Constraints{MaxW: max(0, r.W-lead), MaxH: 1}).W
 	text := rendering.VisibleWidth(b.message)
 	b.textW = max(0, min(text, r.W-lead-buttons-2))
@@ -84,7 +91,7 @@ func (b *NoticeBar) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	buf.WriteString(x, y, b.mark, b.tokens.Color(b.role), bg, cell.AttrBold)
 	if b.textW > 0 {
-		buf.WriteString(x+2, y, rendering.TruncateVisual(b.message, b.textW, "…"), b.tokens.Color(ColorFg), bg, 0)
+		buf.WriteString(x+b.leadingWidth(), y, rendering.TruncateVisual(b.message, b.textW, "…"), b.tokens.Color(ColorFg), bg, 0)
 	}
 }
 

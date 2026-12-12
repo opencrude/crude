@@ -556,7 +556,8 @@ func planResetsValue(resets accounting.PlanResets, resetting bool, now time.Time
 }
 
 func (s *WorkspaceSettingsSurface) authBarShown() bool {
-	return s.accountsOpen() && s.model.accountEditor != nil && s.model.accountEditor.draft.Connection.AuthType == provider.AuthChatGPT
+	edit := s.model.accountEditor
+	return s.accountsOpen() && edit != nil && !edit.connecting && edit.draft.Connection.AuthType == provider.AuthChatGPT
 }
 
 func (s *WorkspaceSettingsSurface) syncPlanButtons(busy bool) {

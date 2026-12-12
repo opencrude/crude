@@ -147,8 +147,8 @@ func (m *App) planReviewChrome(v *mainPaneView, tab window.TabID, ed *editor.Edi
 	}
 	if v.planBar == nil {
 		v.planBar = ui.NewNoticeBar(ui.ComponentID(fmt.Sprintf("main-panes/view-%d/plan", tab)), m.rootHost.Tokens())
-		v.planBar.SetMark("✎")
 	}
+	v.planBar.SetMark(ui.ActionIcon{Nerd: ui.EditIcon.Nerd}.ForFont(m.rootHost.Tokens().NerdFont()))
 	revision := doc.revision
 	pending := revision.PendingComments()
 	extraWidth := 0

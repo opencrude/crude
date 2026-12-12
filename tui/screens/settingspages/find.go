@@ -96,14 +96,23 @@ func (f *pageFinder) search(query string) {
 	f.list.Scroll().ScrollTo(0)
 }
 
-func (f *pageFinder) layout(ctx ui.LayoutContext, r ui.Rect, tokens *ui.TokenSet) {
+// layout shows Back only on a phone. A keyboard closes Find with Esc, and
+// choosing a result closes it too.
+func (f *pageFinder) layout(ctx ui.LayoutContext, r ui.Rect, tokens *ui.TokenSet, phone bool) {
 	f.query.SetTokens(tokens)
+	f.query.SetPrompt(ui.SearchGlyphEnd(tokens))
 	f.list.SetTokens(tokens)
 	f.back.SetTokens(tokens)
 	f.scroll.SetTokens(tokens)
-	w := min(5, r.W)
-	f.back.Layout(ctx, ui.Rect{X: r.X, Y: r.Y, W: w, H: 1})
-	f.query.Layout(ctx, ui.Rect{X: r.X + w + 1, Y: r.Y, W: max(1, r.W-w-1), H: 1})
+	query := r
+	query.H = 1
+	f.back.Layout(ctx, ui.Rect{})
+	if phone {
+		w := min(5, r.W)
+		f.back.Layout(ctx, ui.Rect{X: r.X, Y: r.Y, W: w, H: 1})
+		query.X, query.W = r.X+w+1, max(1, r.W-w-1)
+	}
+	f.query.Layout(ctx, query)
 	results := ui.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: max(1, r.H-2)}
 	if f.scroll.NeededForViewport(results.H) {
 		results.W = max(1, results.W-ui.ScrollbarWidth-1)

@@ -351,7 +351,7 @@ func BranchIcon(nerdFont bool) string {
 	if nerdFont {
 		return "\uf418" // nf-oct-git_branch
 	}
-	return "⑂"
+	return "@"
 }
 
 // SplitPath separates a repository path into its name and parent directory.

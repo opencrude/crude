@@ -78,7 +78,7 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 	if err := os.WriteFile(path, []byte("FEATURE NEEDLE\n\nConnected file and project-search evidence.\nNo production files are changed.\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	m := &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}, phases: map[int]int{}, settled: make(chan struct{}, 1)}
+	m := &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}, phases: map[int]int{}, settled: make(chan struct{}, 1)}
 	if !headless {
 		m.resultPath = os.Getenv("CRUDE_FEATURE_VISUAL_RESULT")
 	}
@@ -95,7 +95,7 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, stopPump := context.WithCancel(t.Context())
 	defer stopPump()
 	go func() {
@@ -108,7 +108,7 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	}()
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		go func() {
 			for key := 2; key <= 8; key++ {
@@ -134,8 +134,8 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 		}
 		m.client = nil
 	}
-	m.StopAsyncIO()
-	if err := m.CloseWorkspaceAttachment(); err != nil {
+	m.App.StopAsyncIO()
+	if err := m.App.CloseWorkspaceAttachment(); err != nil {
 		t.Error(err)
 	}
 	if m.failure != nil {
@@ -147,7 +147,7 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 			t.Errorf("F%d completed %d/%d phases", key, m.phases[key], phases)
 		}
 	}
-	if m.rootHost.HasPointerCapture() {
+	if m.App.rootHost.HasPointerCapture() {
 		t.Error("pointer capture remained armed")
 	}
 	if !t.Failed() {
@@ -252,7 +252,7 @@ func featureVisualPaint(m *controlVisualModel, markers ...string) error {
 	paint := ansi.Strip(m.View().RenderContent())
 	for _, marker := range markers {
 		if !strings.Contains(paint, marker) {
-			return fmt.Errorf("%dx%d frame missing %q:\n%s", m.width, m.height, marker, paint)
+			return fmt.Errorf("%dx%d frame missing %q:\n%s", m.App.width, m.App.height, marker, paint)
 		}
 	}
 	return nil
@@ -303,10 +303,10 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 				return err
 			}
 			err = m.await(func(v *controlVisualModel) error {
-				if v.Tree.Model == nil || v.Tree.Model.NodeByPath(m.path) == nil {
+				if v.App.Tree.Model == nil || v.App.Tree.Model.NodeByPath(m.path) == nil {
 					return fmt.Errorf("real client file tree has no tracked file")
 				}
-				if v.EditorState.Editor == nil || !strings.HasPrefix(v.EditorState.Editor.Value(), "FEATURE NEEDLE\n") {
+				if v.App.EditorState.Editor == nil || !strings.HasPrefix(v.App.EditorState.Editor.Value(), "FEATURE NEEDLE\n") {
 					return fmt.Errorf("connected editor content is not the tracked file")
 				}
 				// At 60 columns the tree leaves a deliberately clipped editor line.
@@ -317,10 +317,10 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 			m.action(func(app *App) tea.Cmd { _, cmd := app.toggleFindInFiles(); return cmd })
 			m.action(func(app *App) tea.Cmd { _, cmd := app.Update(tea.PasteMsg{Content: "NEEDLE"}); return cmd })
 			err = m.await(func(v *controlVisualModel) error {
-				if v.find.inFiles == nil || len(v.find.inFiles.Results()) != 1 {
+				if v.App.find.inFiles == nil || len(v.App.find.inFiles.Results()) != 1 {
 					return fmt.Errorf("project search did not return one real file result")
 				}
-				if got := v.find.inFiles.Results()[0].Path; filepath.Clean(got) != filepath.Clean(m.path) {
+				if got := v.App.find.inFiles.Results()[0].Path; filepath.Clean(got) != filepath.Clean(m.path) {
 					return fmt.Errorf("project search returned %q, want %q", got, m.path)
 				}
 				return featureVisualPaint(v, "Find in Files", "1 match in 1 file", "FEATURE NEEDLE")
@@ -336,7 +336,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 			return err
 		}
 		err = m.await(func(v *controlVisualModel) error {
-			if (panel == "notices" || panel == "board") && !v.workspacePageShown(workspacehub.Tab(panel)) || panel != "notices" && panel != "board" && !v.panelShown(panel) {
+			if (panel == "notices" || panel == "board") && !v.App.workspacePageShown(workspacehub.Tab(panel)) || panel != "notices" && panel != "board" && !v.App.panelShown(panel) {
 				return fmt.Errorf("panel %s not mounted", panel)
 			}
 			if phase == 2 {
@@ -346,7 +346,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 				return featureVisualPaint(v, "Saved feature notice")
 			}
 			if phase == 4 {
-				if v.boardBrowser == nil {
+				if v.App.boardBrowser == nil {
 					return fmt.Errorf("Board missing")
 				}
 				return featureVisualPaint(v, "Board")
@@ -380,15 +380,15 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 			})
 		}
 		err = m.await(func(v *controlVisualModel) error {
-			if v.perf.screen == nil || v.perf.inFlight {
+			if v.App.perf.screen == nil || v.App.perf.inFlight {
 				return fmt.Errorf("waiting for the dashboard snapshot")
 			}
-			report := v.perf.screen.Report()
+			report := v.App.perf.screen.Report()
 			if !strings.Contains(report, fmt.Sprintf("Core process (pid %d)", os.Getpid())) {
 				return fmt.Errorf("framed core.metrics snapshot not installed")
 			}
-			if v.perf.screen.Section() != sections[phase-1] {
-				return fmt.Errorf("Performance pointer did not select %s (current=%s focus=%s):\n%s", sections[phase-1], v.perf.screen.Section(), v.rootHost.Focused(), ansi.Strip(v.View().RenderContent()))
+			if v.App.perf.screen.Section() != sections[phase-1] {
+				return fmt.Errorf("Performance pointer did not select %s (current=%s focus=%s):\n%s", sections[phase-1], v.App.perf.screen.Section(), v.App.rootHost.Focused(), ansi.Strip(v.View().RenderContent()))
 			}
 			if phase == 3 {
 				// Compare tree readings. The report also lists both individual
@@ -402,7 +402,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 				markers := []string{"Crude tree memory"}
 				if !merged {
 					markers = []string{"Shell tree memory"}
-					if v.width >= 160 {
+					if v.App.width >= 160 {
 						markers = append(markers, "Core tree memory")
 					}
 				}
@@ -412,7 +412,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 				paint := ansi.Strip(v.View().RenderContent())
 				if merged && (strings.Contains(paint, "Shell tree memory") || strings.Contains(paint, "Core tree memory")) ||
 					!merged && strings.Contains(paint, "Crude tree memory") {
-					return fmt.Errorf("%dx%d frame mixes resource owners:\n%s", v.width, v.height, paint)
+					return fmt.Errorf("%dx%d frame mixes resource owners:\n%s", v.App.width, v.App.height, paint)
 				}
 				return nil
 			}
@@ -420,7 +420,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 				if !strings.Contains(report, "\n| Shell memory |") || !strings.Contains(report, "\n| Core memory |") || strings.Contains(report, "\n| Crude memory |") {
 					return fmt.Errorf("overview report does not attribute memory to both processes:\n%s", report)
 				}
-				if v.width >= 160 {
+				if v.App.width >= 160 {
 					return featureVisualPaint(v, "Shell memory", "Core memory")
 				}
 				return featureVisualPaint(v, "Shell memory")
@@ -431,7 +431,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 		label = "Skills real capability snapshot; no activation"
 		m.action(func(app *App) tea.Cmd { app.hideWorkspacePanel(); return app.openCapabilityPicker() })
 		err = m.await(func(v *controlVisualModel) error {
-			if v.capabilities.picker == nil || v.capabilities.snapshot.Generation == 0 || v.capabilities.snapshot.Error != "" {
+			if v.App.capabilities.picker == nil || v.App.capabilities.snapshot.Generation == 0 || v.App.capabilities.snapshot.Error != "" {
 				return fmt.Errorf("real capability snapshot not installed")
 			}
 			return featureVisualPaint(v, "Skills")

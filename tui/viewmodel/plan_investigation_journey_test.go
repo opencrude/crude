@@ -209,9 +209,9 @@ func TestPlanInvestigationNativeCapture(t *testing.T) {
 	}
 	f := newInvestigationFixture(t)
 	f.app.setFocusInput()
-	m := &investigationCapture{App: f.app, t: t, f: f, seen: map[string]bool{}}
+	m := &investigationCapture{captureShell: captureShell{App: f.app}, t: t, f: f, seen: map[string]bool{}}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() {
@@ -230,7 +230,7 @@ func TestPlanInvestigationNativeCapture(t *testing.T) {
 }
 
 type investigationCapture struct {
-	*App
+	captureShell
 	t       *testing.T
 	f       investigationFixture
 	seen    map[string]bool
@@ -252,18 +252,18 @@ func (m *investigationCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // observe publishes each step once, after the shell shows it.
 func (m *investigationCapture) observe() {
 	id := m.f.id
-	if len(m.agents.prompts) > 0 && m.agents.prompts[0].request.operation == conversation.PlanInvestigationHostOperation {
+	if len(m.App.agents.prompts) > 0 && m.App.agents.prompts[0].request.operation == conversation.PlanInvestigationHostOperation {
 		m.consent = true
 		m.publish("consent")
 	}
-	rev, ok := m.latestPlanRevision(id)
+	rev, ok := m.App.latestPlanRevision(id)
 	if ok && len(rev.Evidence) == 2 && rev.Open() {
 		m.publish("proposed")
 	}
-	if screen := m.sessionTextOverlay(); screen != nil && screen.IsOpen() && screen.ReadOnly() && strings.Contains(screen.Value(), "expected five, got 3") {
+	if screen := m.App.sessionTextOverlay(); screen != nil && screen.IsOpen() && screen.ReadOnly() && strings.Contains(screen.Value(), "expected five, got 3") {
 		m.publish("evidence")
 	}
-	if ok && rev.Outcome == conversation.PlanOutcomeImplemented && !m.ws.PlanModeForAgent(id) && !m.ws.AgentTurnActive(id) {
+	if ok && rev.Outcome == conversation.PlanOutcomeImplemented && !m.App.ws.PlanModeForAgent(id) && !m.App.ws.AgentTurnActive(id) {
 		m.publish("implemented")
 	}
 }
@@ -286,7 +286,7 @@ func (m *investigationCapture) publish(step string) {
 }
 
 func (m *investigationCapture) finish() {
-	rev, _ := m.latestPlanRevision(m.f.id)
+	rev, _ := m.App.latestPlanRevision(m.f.id)
 	var statuses []conversation.PlanEvidenceStatus
 	for _, e := range rev.Evidence {
 		statuses = append(statuses, e.Status)
@@ -298,8 +298,8 @@ func (m *investigationCapture) finish() {
 		m.t.Errorf("evidence = %v, want failed then passed", statuses)
 	case !m.seen["evidence"]:
 		m.t.Error("the failing evidence was not opened")
-	case rev.Outcome != conversation.PlanOutcomeImplemented || m.ws.PlanModeForAgent(m.f.id):
-		m.t.Errorf("revision %d outcome %q; Plan mode %t", rev.Number, rev.Outcome, m.ws.PlanModeForAgent(m.f.id))
+	case rev.Outcome != conversation.PlanOutcomeImplemented || m.App.ws.PlanModeForAgent(m.f.id):
+		m.t.Errorf("revision %d outcome %q; Plan mode %t", rev.Number, rev.Outcome, m.App.ws.PlanModeForAgent(m.f.id))
 	}
 	if err := m.f.sourceUnchanged(); err != nil {
 		m.t.Error(err)

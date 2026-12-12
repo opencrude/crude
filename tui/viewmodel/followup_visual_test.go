@@ -38,7 +38,7 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.width, app.height = 160, 40
-	model := &followupVisualModel{App: app, mode: mode, proof: os.Getenv("CRUDE_FOLLOWUP_PROOF")}
+	model := &followupVisualModel{captureShell: captureShell{App: app}, mode: mode, proof: os.Getenv("CRUDE_FOLLOWUP_PROOF")}
 	switch mode {
 	case "questions":
 		app.switchToAgentView("beta")
@@ -116,7 +116,7 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 }
 
 type followupVisualModel struct {
-	*App
+	captureShell
 	mode, proof, copied string
 	observed            int
 	painted             strings.Builder
@@ -131,18 +131,18 @@ func (m *followupVisualModel) stream(text string) {
 	if m.mode == "thinking-raw" {
 		kind = reasoning.Raw
 	}
-	m.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "thinking", Data: reasoning.Delta{Text: text, Kind: kind}})
+	m.App.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "thinking", Data: reasoning.Delta{Text: text, Kind: kind}})
 }
 
 func (m *followupVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			if m.mode == "questions" && m.agents.prompt != nil {
-				state := m.agents.prompt
+			if m.mode == "questions" && m.App.agents.prompt != nil {
+				state := m.App.agents.prompt
 				composer := state.question.CurrentComposer()
 				composer.InsertText("An attachment arrived [Pasted IMG2]")
-				m.composerChanged(m.answerComposer(state, composer))
+				m.App.composerChanged(m.App.answerComposer(state, composer))
 				m.outside = true
 			}
 			return m, nil
@@ -153,7 +153,7 @@ func (m *followupVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	_, cmd := m.App.Update(msg)
-	if _, ok := msg.(tea.MouseMotionMsg); ok && strings.HasPrefix(m.mode, "thinking") && m.chat.screen.IsSelecting() && !m.streamed {
+	if _, ok := msg.(tea.MouseMotionMsg); ok && strings.HasPrefix(m.mode, "thinking") && m.App.chat.screen.IsSelecting() && !m.streamed {
 		m.stream(" and new evidence.\n\n" + strings.Repeat("More evidence arrives.\n\n", 12))
 		m.streamed = true
 	}
@@ -161,7 +161,7 @@ func (m *followupVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *followupVisualModel) observe() tea.Cmd {
-	src := m.compositor.CurrentSurface()
+	src := m.App.compositor.CurrentSurface()
 	grid := uv.NewScreenBuffer(src.Bounds().Dx(), src.Bounds().Dy())
 	src.Draw(grid, grid.Bounds())
 	var text strings.Builder

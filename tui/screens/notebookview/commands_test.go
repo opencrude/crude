@@ -1,7 +1,6 @@
 package notebookview
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,10 +14,10 @@ import (
 // on a running fake kernel.
 func fourCells(t *testing.T) (*harness, *fakeKernels) {
 	t.Helper()
-	fake := newFakeKernels()
-	fake.kernels = append(fake.kernels, kernelruntime.Info{ID: "k1", Notebook: filepath.Clean(testPath),
-		Spec: "python3", DisplayName: "Python 3", Language: "python", Generation: 1, State: kernelruntime.KernelIdle})
 	hs := newHarness(t, 80, 30)
+	fake := newFakeKernels()
+	fake.kernels = append(fake.kernels, kernelruntime.Info{ID: "k1", Notebook: hs.path,
+		Spec: "python3", DisplayName: "Python 3", Language: "python", Generation: 1, State: kernelruntime.KernelIdle})
 	hs.s.SetKernels(fake)
 	hs.open(notebook(
 		testCell{typ: "code", source: "a = 1", id: "c0"},

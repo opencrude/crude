@@ -28,7 +28,7 @@ func TestCheckpointStatusVisualAcceptance(t *testing.T) {
 	})
 	app.syncAgentMessages(node.ID, false)
 	ws.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "context_precompaction", Data: map[string]any{"phase": "started", "request_id": "visual-summary"}})
-	model := &checkpointStatusVisualModel{App: app}
+	model := &checkpointStatusVisualModel{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -36,7 +36,7 @@ func TestCheckpointStatusVisualAcceptance(t *testing.T) {
 	}
 }
 
-type checkpointStatusVisualModel struct{ *App }
+type checkpointStatusVisualModel struct{ captureShell }
 
 func (*checkpointStatusVisualModel) Init() tea.Cmd { return tickCmd() }
 
@@ -44,16 +44,16 @@ func (m *checkpointStatusVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF5:
-			cmd := m.openWorkspaceTabs("agent:root")
-			m.forceFrame()
+			cmd := m.App.openWorkspaceTabs("agent:root")
+			m.App.forceFrame()
 			return m, cmd
 		case tea.KeyF7:
-			m.ws.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": "ready", "request_id": "visual-summary"}})
-			m.forceFrame()
+			m.App.ws.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": "ready", "request_id": "visual-summary"}})
+			m.App.forceFrame()
 			return m, nil
 		case tea.KeyF8:
-			m.ws.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": "discarded", "request_id": "visual-summary"}})
-			m.forceFrame()
+			m.App.ws.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": "discarded", "request_id": "visual-summary"}})
+			m.App.forceFrame()
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

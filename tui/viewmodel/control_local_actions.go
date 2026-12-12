@@ -33,6 +33,10 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 		owner.window != nil && owner.window == m.overlayHost.Window(ui.OverlaySettingsPrompt) {
 		return control.Authority, true, nil
 	}
+	if owner.window != nil && (owner.window == m.overlayHost.Window(kernelSetupOverlay) ||
+		owner.window == m.overlayHost.Window(ui.OverlayTextPrompt) && m.TextPrompt != nil && m.TextPrompt.HumanOnly) {
+		return control.Write, true, nil
+	}
 	if request := m.projectTools.request; m.projectToolsCurrent(request) && owner.window != nil &&
 		owner.window == m.overlayHost.Window(projectToolsOverlay) {
 		// Selection and confirmation belong to the human who reviewed this exact

@@ -204,7 +204,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		if job.Status == "running" && cols.terminateW > 0 {
 			label := terminateLabel
 			if cols.terminateW < terminateButtonW {
-				label = string(ui.FirstRune(s.tokens.Glyphs().Close, '✕'))
+				label = string(ui.FirstRune(s.tokens.Glyphs().Close, 'x'))
 			}
 			place(controlTerminate, columnTerminate, index, job, ui.Rect{X: cols.terminateX, Y: y, W: cols.terminateW, H: 1}, label)
 		}
@@ -292,8 +292,8 @@ const (
 // column has one width and one position for the whole table. Output and Stop
 // stay right-aligned. Space goes, in order, to a recognizable job name and
 // each row's state, the elapsed time, some status detail, the handle, and
-// then to the job name and status up to their full text; spare width trails
-// the status column. PID and exit evidence belong to the expanded result.
+// then to the job name and status up to their full text; spare width precedes
+// the actions. PID and exit evidence belong to the expanded result.
 func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	gap := ui.TableMinGap
 	var c columnLayout
@@ -366,7 +366,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		c.commandW = min(jobNat, max(min(jobNat, 8), flex-leadMax))
 		c.statusW = max(0, flex-c.commandW)
 	case flex >= jobNat+statusNat:
-		c.commandW, c.statusW = jobNat, flex-jobNat
+		c.commandW, c.statusW = jobNat, statusNat
 	default:
 		widths, floors := [2]int{jobNat, statusNat}, [2]int{jobMin, leadMax}
 		ui.FitTableWidths(widths[:], floors[:], flex)
@@ -374,6 +374,15 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	}
 	c.commandW = min(c.commandW, max(0, flex))
 	c.statusX = c.commandX + c.commandW + gap
+	// Keep metadata beside the status. Only the actions hug the right edge.
+	next := c.statusX + c.statusW + gap
+	if c.handleW > 0 {
+		c.handleX = next
+		next += c.handleW + gap
+	}
+	if c.durationW > 0 {
+		c.durationX = next
+	}
 	if tasks && c.statusW >= taskLead+1+barMinWidth {
 		c.barX = c.statusX + taskLead + 1
 		c.barW = min(barWidth, c.statusW-taskLead-1)
@@ -471,11 +480,11 @@ func (s *Screen) statusGlyph(job Job, frame int) (string, cell.Color, cell.Attrs
 		}
 		return ui.ActivityDot(frame), s.tokens.Color(ui.ColorAccent2), cell.AttrBold
 	case "completed":
-		return "✓", s.tokens.Color(ui.ColorSuccess), cell.AttrBold
+		return ui.SuccessIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorSuccess), cell.AttrBold
 	case "failed":
-		return "✗", s.tokens.Color(ui.ColorError), cell.AttrBold
+		return ui.ErrorIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorError), cell.AttrBold
 	case "killed":
-		return "!", s.tokens.Color(ui.ColorWarning), cell.AttrBold
+		return ui.WarningIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorWarning), cell.AttrBold
 	default:
 		return "?", s.tokens.Color(ui.ColorMuted), 0
 	}

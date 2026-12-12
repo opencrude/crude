@@ -85,7 +85,7 @@ func (h connectionHealth) signal(nerdFont bool) shellheader.Segment {
 	default:
 		level, role = 3, ui.ColorSuccess
 	}
-	glyphs := [...]string{"···", "▂··", "▂▄·", "▂▄▆"}
+	glyphs := [...]string{"...", "|..", "||.", "|||"}
 	if nerdFont {
 		glyphs = [...]string{"\U000f08bf", "\U000f08bc", "\U000f08bd", "\U000f08be"}
 	}

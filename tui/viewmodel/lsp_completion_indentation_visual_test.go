@@ -63,14 +63,14 @@ func runCompletionIndentVisual(t *testing.T, headless bool, width, height int) {
 	provider.response = `[{"label":"print block","filterText":"printBlock","insertTextFormat":2,"insertTextMode":2,"textEdit":{"range":{"start":{"line":2,"character":1},"end":{"line":2,"character":4}},"newText":"if (${1:界}) {\n${2:    use($1);}\n}$0"},"additionalTextEdits":[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":0}},"newText":"import \"fmt\"\r\n"}]}]`
 	provider.base.mu.Unlock()
 	ctx, cancel := context.WithCancel(t.Context())
-	m = &completionIndentVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shells[0].app, ctx: ctx, path: path}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_COMPLETION_INDENT_RESULT")}, retained: retained}
+	m = &completionIndentVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shells[0].app}, ctx: ctx, path: path}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_COMPLETION_INDENT_RESULT")}, retained: retained}
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
 	if headless {
 		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()
 	workers.Go(func() {
@@ -192,22 +192,22 @@ func (m *completionIndentVisualModel) observeIndentCompletion(phase int) error {
 	var frame, documentID string
 	var revision uint64
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		state := ed.DocumentState()
 		documentID, revision = state.DocumentID, state.Revision
 		if ed.Value() != want || state.InFlight || state.PendingEdits != 0 || state.HistoryQueued || state.UndoPending || state.Conflict != nil {
 			return fmt.Errorf("source or history not settled: %q", ed.Value())
 		}
-		if v.composer.input.Value() != "private draft" || v.focusTarget() != FocusEditor || m.choices != 0 {
+		if v.App.composer.input.Value() != "private draft" || v.App.focusTarget() != FocusEditor || m.choices != 0 {
 			return fmt.Errorf("editor, draft or choice ownership changed")
 		}
 		frame = ansi.Strip(v.View().RenderContent())
 		if phase == 1 {
-			s := v.lsp.completion
+			s := v.App.lsp.completion
 			if s == nil || s.screen == nil || !s.automatic || s.screen.SelectedID() != "" || s.screen.SoleID() == "" || !strings.Contains(frame, "print block") {
 				return fmt.Errorf("adjusted suggestion not visible and passive")
 			}
-		} else if v.lsp.completion != nil {
+		} else if v.App.lsp.completion != nil {
 			return fmt.Errorf("completion stayed open after input")
 		}
 		if phase == 2 && (!ed.SnippetActive() || ed.SelectedText() != "界" || !strings.Contains(frame, "use(") || !strings.Contains(frame, "import")) {

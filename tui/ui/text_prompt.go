@@ -18,6 +18,8 @@ const (
 	TextPromptComment
 	// TextPromptAbbreviation asks how to wrap the current editor selection.
 	TextPromptAbbreviation
+	// TextPromptSecret masks a write-only credential throughout the dialog lifetime.
+	TextPromptSecret
 )
 
 // TextPromptState holds the data for a single text-input popup. The
@@ -27,6 +29,8 @@ const (
 // Editing is backed by TextEdit (shared rune-safe engine). The
 // Value/Cursor fields are derived accessors for render compatibility.
 type TextPromptState struct {
+	HumanOnly    bool           // semantic control cannot submit this prompt
+	SubmitLabel  string         // optional action row instead of the keyboard hint
 	Title        string         // popup window title (e.g. "New file")
 	Prompt       string         // short instruction, e.g. "Create new file in <dir>:"
 	Kind         TextPromptKind // drives the icon and the hint row
@@ -122,16 +126,16 @@ func TextPromptPopupHeight(st *TextPromptState) int {
 func kindIcon(k TextPromptKind) string {
 	switch k {
 	case TextPromptNewFile:
-		return "✎"
+		return "\uea7f"
 	case TextPromptNewFolder:
-		return "▤"
+		return "\uea80"
 	case TextPromptRename:
-		return "↪"
+		return "\uea73"
 	case TextPromptGoToLine:
-		return "↦"
+		return "\uea9c"
 	case TextPromptComment:
-		return "▎"
+		return "\uea6b"
 	default:
-		return "•"
+		return ""
 	}
 }

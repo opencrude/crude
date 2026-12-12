@@ -138,7 +138,7 @@ func TestTreeSettingsReachMountedRenderer(t *testing.T) {
 		}
 		bounds.H = 1
 		text := paneJourneyText(app, bounds)
-		if strings.Contains(text, " M") != git || strings.Contains(text, "✕9") != problems {
+		if strings.Contains(text, " M") != git || (strings.Contains(text, "9E") || strings.Contains(text, "\uea87 9")) != problems {
 			t.Fatalf("file-tree search row %q does not match Git status=%t and Problems=%t", text, git, problems)
 		}
 	}

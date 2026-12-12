@@ -63,7 +63,7 @@ func TestRunRecoveryVisualAcceptance(t *testing.T) {
 			t.Fatal("visual fixture failed to restore mixed attachments")
 		}
 	}
-	model := &runRecoveryVisualModel{App: app, status: recovery.Status{
+	model := &runRecoveryVisualModel{captureShell: captureShell{App: app}, status: recovery.Status{
 		ID: "visual-incident", AgentID: state.ID, Generation: 1,
 		StartedAt: time.Now(), UpdatedAt: time.Now(), Attempt: 7,
 	}}
@@ -80,7 +80,7 @@ func TestRunRecoveryVisualAcceptance(t *testing.T) {
 }
 
 type runRecoveryVisualModel struct {
-	*App
+	captureShell
 	status recovery.Status
 	light  bool
 }
@@ -109,23 +109,23 @@ func (model *runRecoveryVisualModel) setRecovery(state recovery.State) {
 		model.status.Detail = "The connection is healthy and the completed verification was saved."
 		model.status.Action = ""
 	}
-	_ = model.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: model.status.AgentID, Data: model.status})
+	_ = model.App.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: model.status.AgentID, Data: model.status})
 	if state == recovery.Recovered {
-		_ = model.handleAgentEvent(AgentEventMsg{Type: "done", AgentID: model.status.AgentID, Data: map[string]any{"reason": "completed", "content": "Verification passed."}})
+		_ = model.App.handleAgentEvent(AgentEventMsg{Type: "done", AgentID: model.status.AgentID, Data: map[string]any{"reason": "completed", "content": "Verification passed."}})
 	}
 }
 
 func (model *runRecoveryVisualModel) selectNetworkPage(label string) {
-	if body := model.activeSettingsPage(); body != nil {
+	if body := model.App.activeSettingsPage(); body != nil {
 		for _, item := range body.Model().CategoryItems() {
 			if item.Label == label {
 				body.Model().SelectCategory(item.Payload.(int))
 				body.SetModel(body.Model())
-				window := model.activeSettingsPage()
+				window := model.App.activeSettingsPage()
 				if frame := settingsHostForTest(model.App, window); frame != nil {
 					frame.MarkLayout()
 				}
-				model.markSettingsChanged(window)
+				model.App.markSettingsChanged(window)
 				return
 			}
 		}
@@ -136,7 +136,7 @@ func (model *runRecoveryVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd
 	if key, ok := message.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF1:
-			if renderer := model.activeMessageList(); renderer != nil {
+			if renderer := model.App.activeMessageList(); renderer != nil {
 				renderer.ToggleDisclosure(model.status.ID)
 			}
 			return model, nil
@@ -147,7 +147,7 @@ func (model *runRecoveryVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd
 			model.setRecovery(recovery.Recovered)
 			return model, nil
 		case tea.KeyF4:
-			model.openNetworkSettings()
+			model.App.openNetworkSettings()
 			return model, nil
 		case tea.KeyF5:
 			model.selectNetworkPage("Proxy")
@@ -161,7 +161,7 @@ func (model *runRecoveryVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd
 			if model.light {
 				preset = "light"
 			}
-			model.ApplyThemePreset(preset)
+			model.App.ApplyThemePreset(preset)
 			return model, nil
 		case tea.KeyF8:
 			closeSettingsForTest(model.App)
@@ -172,23 +172,23 @@ func (model *runRecoveryVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd
 			model.status.State = recovery.Recovering
 			model.status.RetryAt = time.Time{}
 			model.status.Summary, model.status.UpdatedAt = "Retrying unfinished run", time.Now()
-			_ = model.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: model.status.AgentID, Data: model.status})
-			_ = model.handleAgentEvent(AgentEventMsg{Type: "phase", AgentID: model.status.AgentID, Data: map[string]any{
+			_ = model.App.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: model.status.AgentID, Data: model.status})
+			_ = model.App.handleAgentEvent(AgentEventMsg{Type: "phase", AgentID: model.status.AgentID, Data: map[string]any{
 				"name": "waiting_provider", "provider": "Test Provider", "request_id": "resumed-request",
 			}})
 			return model, nil
 		case tea.KeyF11:
-			_ = model.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: model.status.AgentID, Data: reasoning.Delta{
+			_ = model.App.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: model.status.AgentID, Data: reasoning.Delta{
 				Text: "Checking the resumed work without replaying accepted changes", Kind: reasoning.Summary, BlockID: "resumed-thought",
 			}})
-			_ = model.handleAgentEvent(AgentEventMsg{Type: "tool_call", AgentID: model.status.AgentID, Data: map[string]any{
+			_ = model.App.handleAgentEvent(AgentEventMsg{Type: "tool_call", AgentID: model.status.AgentID, Data: map[string]any{
 				"name": "read_async_output", "tool_id": "resumed-read", "args": `{"handle":"recovery_repo_tests"}`,
 			}})
 			return model, nil
 		case tea.KeyF12:
-			width := max(1, model.composer.rect.W-2*model.Theme.Spacing.PadLR)
-			model.composer.input.SetInput(strings.Repeat("a", width) + " x")
-			model.composer.input.SetCursorFlat(width)
+			width := max(1, model.App.composer.rect.W-2*model.App.Theme.Spacing.PadLR)
+			model.App.composer.input.SetInput(strings.Repeat("a", width) + " x")
+			model.App.composer.input.SetCursorFlat(width)
 			return model, nil
 		}
 	}

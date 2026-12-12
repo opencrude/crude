@@ -21,8 +21,8 @@ func TestTextPromptPopupHeight(t *testing.T) {
 }
 
 func TestKindIcon(t *testing.T) {
-	assert.Equal(t, "✎", kindIcon(TextPromptNewFile))
-	assert.Equal(t, "▤", kindIcon(TextPromptNewFolder))
-	assert.Equal(t, "↪", kindIcon(TextPromptRename))
-	assert.Equal(t, "•", kindIcon(TextPromptGeneric))
+	assert.Equal(t, "\uea7f", kindIcon(TextPromptNewFile))
+	assert.Equal(t, "\uea80", kindIcon(TextPromptNewFolder))
+	assert.Equal(t, "\uea73", kindIcon(TextPromptRename))
+	assert.Equal(t, "", kindIcon(TextPromptGeneric))
 }

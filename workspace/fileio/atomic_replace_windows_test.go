@@ -7,9 +7,195 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"crude/agent/codexio"
 
 	"golang.org/x/sys/windows"
 )
+
+// Exercise the real apply_patch entry point. A reader can outlive a short
+// indexing burst. Publication may wait; the patch and receipt must not replay.
+func TestCheckedSaveApplyPatchWhileIndexed(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "example.go")
+	if err := os.WriteFile(path, []byte("package before\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	patch, err := codexio.Parse("*** Begin Patch\n*** Update File: example.go\n@@\n-package before\n+package after\n*** End Patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := newMutationEditor(t, "indexing")
+	prepared, completed := 0, 0
+	closed := make(chan error, 1)
+	changes, err := ed.ApplyCodexPatch(t.Context(), root, patch, codexio.PreserveLineEndings, func(r MutationReceipt) (MutationComplete, error) {
+		prepared++
+		reader, err := os.Open(path) // Windows Go readers deny delete sharing.
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(600*time.Millisecond, func() { closed <- reader.Close() })
+		return func(id string, committed bool) error {
+			completed++
+			if id != r.OperationID || !committed {
+				t.Error("the original patch was not committed")
+			}
+			return nil
+		}, nil
+	})
+	if prepared > 0 {
+		if err := <-closed; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if prepared != 1 || completed != 1 || len(changes) != 1 || err != nil {
+		t.Fatalf("one patch, one receipt: prepared=%d completed=%d changes=%d: %v", prepared, completed, len(changes), err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "package after\n" || string(changes[0].Before.Bytes) != "package before\n" {
+		t.Fatalf("wrong disk or undo image: %q, %v", got, err)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 {
+		t.Fatalf("patch leaked a stage: %v, %v", entries, err)
+	}
+}
+
+func TestCheckedSaveLockDoesNotHideConflicts(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note")
+	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	checks := 0
+	err = WriteAtomicChecked(path, []byte("after"), 0600, func() error {
+		checks++
+		return nil
+	})
+	if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) || WriteCommitted(err) || !strings.Contains(err.Error(), "Close it in other programs") || checks < 2 {
+		t.Fatalf("persistent reader: %v (%d checks)", err, checks)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A caller can refuse publication with the same error. Retrying that
+	// refusal would authorize an operation the caller explicitly rejected.
+	checks = 0
+	err = WriteAtomicChecked(path, []byte("after"), 0600, func() error {
+		checks++
+		return windows.ERROR_SHARING_VIOLATION
+	})
+	if checks != 1 || !errors.Is(err, windows.ERROR_SHARING_VIOLATION) || WriteCommitted(err) {
+		t.Fatalf("precondition: %v (%d checks)", err, checks)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "before" {
+		t.Fatalf("a refused edit reached disk: %q, %v", got, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("failed publication left stages: %v, %v", entries, err)
+	}
+}
+
+// Editors and indexers briefly read a just-created stage or its destination
+// without FILE_SHARE_DELETE. Use real handles to exercise both rename paths.
+func TestCheckedSaveWithTransientReader(t *testing.T) {
+	for _, block := range []string{"target", "stage", "rollback"} {
+		t.Run(block, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "note.txt")
+			if err := os.WriteFile(target, []byte("before"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			stale := errors.New("review expired")
+			checks := 0
+			released := make(chan error, 1)
+			err := WriteAtomicChecked(target, []byte("after"), 0600, func() error {
+				checks++
+				if checks == 1 {
+					path := target
+					if block != "target" {
+						entries, err := os.ReadDir(dir)
+						if err != nil || len(entries) != 2 {
+							t.Fatalf("stage: %v, %v", entries, err)
+						}
+						for _, entry := range entries {
+							if entry.Name() != filepath.Base(target) {
+								path = filepath.Join(dir, entry.Name())
+							}
+						}
+					}
+					reader, err := os.Open(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					time.AfterFunc(80*time.Millisecond, func() { released <- reader.Close() })
+				}
+				if block == "rollback" {
+					return stale
+				}
+				return nil
+			})
+			if checks == 0 {
+				t.Fatalf("did not reach publication: %v", err)
+			}
+			if closeErr := <-released; closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			want := "after"
+			if block == "rollback" {
+				want = "before"
+				if !errors.Is(err, stale) || checks != 1 {
+					t.Fatalf("failed precondition was retried or lost: %v (%d checks)", err, checks)
+				}
+			} else if err != nil || checks < 2 {
+				t.Fatalf("did not recheck and save after the reader closed: %v (%d checks)", err, checks)
+			}
+			if data, err := os.ReadFile(target); err != nil || string(data) != want {
+				t.Fatalf("target = %q, %v; want %q", data, err, want)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+				t.Fatalf("save leaked a temporary file: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestCheckedSavePreservesReplacementAtStageName(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(target, []byte("before"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stage string
+	err := WriteAtomicChecked(target, []byte("draft"), 0600, func() error {
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 2 {
+			t.Fatalf("stage: %v, %v", entries, err)
+		}
+		for _, entry := range entries {
+			if entry.Name() != filepath.Base(target) {
+				stage = filepath.Join(dir, entry.Name())
+			}
+		}
+		if err := os.Rename(stage, stage+".moved"); err != nil {
+			t.Fatal(err)
+		}
+		return os.WriteFile(stage, []byte("other work"), 0600)
+	})
+	if err == nil || WriteCommitted(err) {
+		t.Fatalf("published a different stage: %v", err)
+	}
+	for path, want := range map[string]string{target: "before", stage: "other work"} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Fatalf("%s: %q, %v", path, got, err)
+		}
+	}
+}
 
 func TestSharedReplacementRejectsChangedSourceOrTarget(t *testing.T) {
 	for _, changed := range []string{"stage", "target"} {

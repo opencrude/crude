@@ -13,6 +13,41 @@ import (
 	"crude/types/setting"
 )
 
+func TestErrandHeaderFollowsLiveFont(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
+	app.AddOrchestrator("active-agent")
+	seedNamedErrandPanel(t, app)
+	helper := app.ws.AgentMgr().Node("workspace-agent").State
+	for _, size := range [][2]int{{132, 40}, {50, 22}} {
+		app.width, app.height = size[0], size[1]
+		for _, tc := range []struct {
+			nerd          bool
+			idle, working string
+		}{{false, "E", "*"}, {true, "\uf0d0", "\uf085"}, {false, "E", "*"}} {
+			app.Theme.Tree.Config.UseNerdFont = &tc.nerd
+			app.rootHost.SetTheme(app.Theme)
+			for _, active := range []bool{false, true, false} {
+				helper.Running = active
+				app.SpinFrame = ui.ActivityBlinkPhaseMillis
+				app.paintShellFrame()
+				r := app.headerActionRect(errandHeaderAction)
+				want := tc.idle
+				if active {
+					want = tc.working
+				}
+				if got := strings.TrimSpace(paneJourneyText(app, r)); got != want {
+					t.Fatalf("width %d nerd %v active %v: Errand %q, want %q", app.width, tc.nerd, active, got, want)
+				}
+			}
+			menu := app.buildActivitySettingsContextMenu()
+			if (tc.nerd && !strings.HasPrefix(menu.Title, "\uf085 ")) || (!tc.nerd && menu.Title != "Settings") {
+				t.Fatalf("settings menu title %q", menu.Title)
+			}
+		}
+	}
+}
+
 func TestErrandHeaderChangesMenuWithVisibleSource(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).RootPath = t.TempDir()
@@ -114,6 +149,10 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).RootPath = t.TempDir()
 	wsOf(app).Logger = stubLogger{}
+	settings := app.ws.AppDefaults()
+	settings.UI.UseNerdFont = new(os.Getenv("CRUDE_VISUAL_NERD") == "1")
+	wsOf(app).SetAppDefaults(settings)
+	app.ApplyThemePreset("dark")
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.AddOrchestrator("capture-agent")
@@ -123,7 +162,7 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 	app.Win.SwitchTo(app.Win.IndexOf(chat))
 	app.handleTabSwitch()
 	app.errand.suggest.mode = setting.PredictionAsk
-	fixture := &errandHeaderVisual{App: app, chat: chat, source: source}
+	fixture := &errandHeaderVisual{captureShell: captureShell{App: app}, chat: chat, source: source}
 	program := tea.NewProgram(fixture)
 	app.SetProgram(program)
 	defer app.SetProgram(nil)
@@ -136,7 +175,7 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 }
 
 type errandHeaderVisual struct {
-	*App
+	captureShell
 	chat, source window.TabID
 	preset       int
 	menuOpened   bool
@@ -148,25 +187,25 @@ func (m *errandHeaderVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.closeContextMenu()
+			m.App.closeContextMenu()
 			tab := m.source
-			if m.Win.ActiveTab().ID == m.source {
+			if m.App.Win.ActiveTab().ID == m.source {
 				tab = m.chat
 			}
-			m.Win.SwitchTo(m.Win.IndexOf(tab))
-			m.handleTabSwitch()
+			m.App.Win.SwitchTo(m.App.Win.IndexOf(tab))
+			m.App.handleTabSwitch()
 			return m, nil
 		case tea.KeyF7:
 			presets := [...]string{"dark", "light", "warm", "midnight", "high-contrast"}
 			m.preset = (m.preset + 1) % len(presets)
-			m.ApplyThemePreset(presets[m.preset])
+			m.App.ApplyThemePreset(presets[m.preset])
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit
 		}
 	}
 	_, cmd := m.App.Update(msg)
-	if menu := m.overlayHost.Window(ui.OverlayContextMenu); menu != nil {
+	if menu := m.App.overlayHost.Window(ui.OverlayContextMenu); menu != nil {
 		m.menuOpened = true
 	}
 	return m, cmd

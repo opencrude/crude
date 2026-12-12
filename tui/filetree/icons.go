@@ -153,11 +153,11 @@ func (r *IconResolver) symlinkIcon() IconResult {
 		// nf-oct-file_symlink_file
 		return IconResult{Icon: "\uf481", Color: r.SymlinkColor}
 	}
-	return IconResult{Icon: "↗", Color: r.SymlinkColor}
+	return IconResult{Icon: "@", Color: r.SymlinkColor}
 }
 
 func (r *IconResolver) fileIcon(name string) IconResult {
-	glyph := fileicons.Fallback
+	glyph := ""
 	if r.UseNerdFont {
 		glyph = fileicons.Glyph(name)
 	}

@@ -39,7 +39,7 @@ func TestEditorSyntaxVisualAcceptance(t *testing.T) {
 	}
 	openEditorTabs(t, app, name)
 	ed := app.EditorState.Tabs[path].Editor
-	model := &syntaxVisualModel{App: app, editor: ed}
+	model := &syntaxVisualModel{captureShell: captureShell{App: app}, editor: ed}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -48,7 +48,7 @@ func TestEditorSyntaxVisualAcceptance(t *testing.T) {
 }
 
 type syntaxVisualModel struct {
-	*App
+	captureShell
 	editor *editor.Editor
 	light  bool
 }
@@ -71,7 +71,7 @@ func (m *syntaxVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

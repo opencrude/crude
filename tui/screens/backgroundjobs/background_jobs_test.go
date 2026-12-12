@@ -61,7 +61,7 @@ func TestBackgroundJobsPaintsStatusGlyphsAndErrors(t *testing.T) {
 	buf := surface.NewCellBuffer(120, 12)
 	host.Paint(buf)
 	painted := bufferText(buf)
-	for _, want := range []string{"✓ Completed", "✗ Failed · Exit status 1", "! Stopped"} {
+	for _, want := range []string{ui.SuccessIcon.ForFont(screen.tokens.NerdFont()) + " Completed", ui.ErrorIcon.ForFont(screen.tokens.NerdFont()) + " Failed · Exit status 1", ui.WarningIcon.ForFont(screen.tokens.NerdFont()) + " Stopped"} {
 		if !strings.Contains(painted, want) {
 			t.Fatalf("missing %q:\n%s", want, painted)
 		}
@@ -150,7 +150,7 @@ func TestActivationHasProgressAndExactControlsWithoutProcessTelemetry(t *testing
 		host.Paint(buf)
 		row := strings.Split(bufferText(buf), "\n")[4]
 		// Connecting never suggests measurable progress, even with room.
-		if strings.Contains(row, "──") || !strings.Contains(row, "◜ Connecting") || !strings.Contains(row, "Output") || (!strings.Contains(row, "Stop") && !strings.Contains(row, string(ui.FirstRune(screen.tokens.Glyphs().Close, '✕')))) {
+		if strings.Contains(row, "──") || !strings.Contains(row, "◜ Connecting") || !strings.Contains(row, "Output") || (!strings.Contains(row, "Stop") && !strings.Contains(row, string(ui.FirstRune(screen.tokens.Glyphs().Close, 'x')))) {
 			t.Fatalf("%d missing controls or progress: %s", width, row)
 		}
 		for _, control := range screen.controls {
@@ -215,7 +215,7 @@ func TestJobAnimationsFollowPhaseWithoutMovingLabels(t *testing.T) {
 			arc, dot rune
 		}{{0, '◜', '●'}, {160, '◝', '●'}, {320, '◞', '●'}, {400, '◞', '○'}, {480, '◟', '○'}, {800, '◝', '●'}} {
 			lines := paint(step.frame)
-			for y, want := range []rune{step.dot, step.arc, step.arc, step.arc, step.dot, step.dot, step.dot, '✓'} {
+			for y, want := range []rune{step.dot, step.arc, step.arc, step.arc, step.dot, step.dot, step.dot, []rune(ui.SuccessIcon.ForFont(screen.tokens.NerdFont()))[0]} {
 				y += 4
 				row, baseline := []rune(lines[y]), []rune(first[y])
 				if row[status] != want || string(row[status+1:]) != string(baseline[status+1:]) {

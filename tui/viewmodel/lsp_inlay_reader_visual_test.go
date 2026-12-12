@@ -56,7 +56,7 @@ func runInlayReaderLongVisual(t *testing.T, headless bool, width, height int) {
 	f := newInlayConnectedFixture(t, true, "["+item+"]")
 	ctx, cancel := context.WithCancel(t.Context())
 	m := &inlayReaderLongModel{fixture: f, featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{App: f.shells[0].app, ctx: ctx, path: f.engine.main},
+		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: f.shells[0].app}, ctx: ctx, path: f.engine.main},
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_INLAY_READER_RESULT"),
 	}}
 	t.Cleanup(func() {
@@ -70,7 +70,7 @@ func runInlayReaderLongVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()
 	workers.Go(func() {
@@ -187,15 +187,15 @@ func (m *inlayReaderLongModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *inlayReaderLongModel) observeReader(phase int) error {
 	var frame, hit string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
-		if ed == nil || ed.Value() != inlayConnectedSource || ed.Modified() || v.composer.input.Value() != "private first inlay draft" {
+		ed := v.App.EditorState.Editor
+		if ed == nil || ed.Value() != inlayConnectedSource || ed.Modified() || v.App.composer.input.Value() != "private first inlay draft" {
 			return fmt.Errorf("reader changed source or draft")
 		}
 		frame = ansi.Strip(v.View().RenderContent())
-		s := v.lsp.inlayInspector
+		s := v.App.lsp.inlayInspector
 		switch phase {
 		case 0, 6:
-			if s != nil || v.focusTarget() != FocusEditor || !ed.HasInlayProjection() {
+			if s != nil || v.App.focusTarget() != FocusEditor || !ed.HasInlayProjection() {
 				return fmt.Errorf("editor or hints are not restored")
 			}
 		case 1, 5:
@@ -215,7 +215,7 @@ func (m *inlayReaderLongModel) observeReader(phase int) error {
 			if !strings.Contains(text, "Useful hint line 01.") || !strings.Contains(text, "Final useful hint.") {
 				return fmt.Errorf("complete tooltip is missing")
 			}
-			fw := v.overlayHost.Window(ui.OverlayInlayHints)
+			fw := v.App.overlayHost.Window(ui.OverlayInlayHints)
 			if fw == nil {
 				return fmt.Errorf("reader window is missing")
 			}
@@ -230,14 +230,14 @@ func (m *inlayReaderLongModel) observeReader(phase int) error {
 			if phase == 2 {
 				x, y := fw.Position()
 				m.scrollX, m.scrollTop, m.scrollBottom = x+bar.X, y+bar.Y, y+bar.Y+bar.H-1
-				hit = fmt.Sprintf("INLAY_READER_SCROLL size=%dx%d from=%d,%d to=%d,%d", v.width, v.height, m.scrollX, m.scrollTop, m.scrollX, m.scrollBottom)
+				hit = fmt.Sprintf("INLAY_READER_SCROLL size=%dx%d from=%d,%d to=%d,%d", v.App.width, v.App.height, m.scrollX, m.scrollTop, m.scrollX, m.scrollBottom)
 				if !strings.Contains(frame, "Useful hint line 01.") {
 					return fmt.Errorf("first tooltip line is not painted")
 				}
 			} else if !strings.Contains(frame, "Final useful hint.") {
 				return fmt.Errorf("last tooltip line is not painted")
 			}
-			if m.rootHost.HasPointerCapture() || widget.Host().HasPointerCapture() {
+			if m.App.rootHost.HasPointerCapture() || widget.Host().HasPointerCapture() {
 				return fmt.Errorf("reader retained pointer capture")
 			}
 		}

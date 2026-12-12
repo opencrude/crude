@@ -14,10 +14,8 @@ keeps the text after it as the draft; `/plan`, `/goal`, `/loop`, `/skills` and
 `/mcps` read the rest of the line. A draft that is only an unknown `/name` is
 explained and kept for correction, never sent or cleared. The command palette
 (Ctrl+Alt+P) lists only global commands with their live shortcuts; there is no
-Help window and no `/model` (model choice lives in `/settings`). Each command
-has one icon in two sets (`ui.ActionIcon`): a Nerd Font glyph, or one
-printable ASCII character when the theme has no Nerd Font; a list never mixes
-them. Groups keep a deliberate order (`paletteOrder`) with common commands
+Help window and no `/model` (model choice lives in `/settings`). The palette adds Nerd Font icons when enabled. Otherwise it shows
+command names without extra icons. Groups keep a deliberate order (`paletteOrder`) with common commands
 first, and search ranks an exact label, then a prefix, then a word. A command
 that cannot act now is not listed: plan commands need a proposed plan, file
 commands an open editor, Markdown views a Markdown file, inlay commands a
@@ -115,9 +113,10 @@ OpenAI tier, Responses API only) and Flex (the slower, cheaper tier sometimes
 called slow mode). A speed command replaces another speed override, and
 repeating the same command clears it. A short footer notice confirms the save;
 while a tier is configured and supported, the composer's guidance row starts
-with **⚡ Fast**, **⚡ Ultrafast** or **Flex · slower**, and the focused
+with **Fast**, **Ultrafast** or **Flex · slower**, and the focused
 main-agent header appends the tier (**fast**, **ultrafast**, **flex**) to its
-model. Other sessions and child-agent headers do not borrow that indicator.
+model. Premium tiers use the Nerd Font bolt when enabled. Other sessions
+and child-agent headers do not borrow that indicator.
 Clearing the override returns to the inherited speed, which can itself still
 be a faster or slower tier; the notice names it rather than claiming the
 ordinary speed. **Speed** in the session's agent settings and in the
@@ -132,10 +131,10 @@ request uses, so a role or account choice of Priority is shown as Fast.
 These are requested settings, not proof of the tier the provider actually
 served; Fast and Ultrafast can bill at a premium rate. If the selected
 connection cannot send the tier (Ultrafast on Chat Completions, for example),
-the footer says **⚡ Ultrafast unsupported**, and the model is not labelled
+the footer says **Ultrafast unsupported**, and the model is not labelled
 with it. The retained choice is ignored by that connection until a supporting
 one is selected. If the connection is missing or invalid, the footer says
-**⚡ Fast unavailable** (or the chosen tier) instead of guessing its
+**Fast unavailable** (or the chosen tier) instead of guessing its
 capabilities. Providers also limit tiers by model: OpenAI offers Ultrafast only
 on some models and no Flex on GPT-6.2. Crude does not guess per-model support;
 the provider's refusal stops the request with its reason, and the user chooses

@@ -1,12 +1,19 @@
 package viewmodel
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 )
 
@@ -136,4 +143,108 @@ func (m *App) revealGitRepositoryChange(key string) tea.Cmd {
 		m.Feedback.NotifyError("This change is no longer listed. Refresh Changes and try again.")
 	}
 	return m.prepareGitChangesIfVisible()
+}
+
+// gitRepositoryListed reports whether root is the open repository or an exact
+// worktree in the repository list. Actions never run in any other folder.
+func (m *App) gitRepositoryListed(root string) bool {
+	if root == "" || m.git.panel == nil {
+		return false
+	}
+	return root == m.git.panel.Snapshot().RepositoryRoot || m.git.repositoryCatalog.paths[gitRepositoryPathKey(root)] == root
+}
+
+// stageGitRepositories stages or unstages the exact checked changes of each
+// worktree in one mutation, without opening any of them.
+func (m *App) stageGitRepositories(sets []gitpanel.RepositoryChangeSet, stage bool) tea.Cmd {
+	port, ok := m.ws.(shellport.GitRepositories)
+	if !ok || len(sets) == 0 {
+		return nil
+	}
+	files, roots := 0, make([]string, 0, len(sets))
+	current := m.git.panel.Snapshot().RepositoryRoot
+	for _, set := range sets {
+		if !m.gitRepositoryListed(set.Root) {
+			m.Feedback.NotifyError("A repository is no longer listed. Refresh Changes and try again.")
+			return nil
+		}
+		if stage {
+			if path := m.gitDirtyEditor(set.Changes); path != "" {
+				m.Feedback.NotifyError(path + " has unsaved edits · save it before staging")
+				return nil
+			}
+		}
+		files += len(set.Changes)
+		if set.Root != current {
+			roots = append(roots, set.Root)
+		}
+	}
+	verb := "Unstaged"
+	if stage {
+		verb = "Staged"
+	}
+	notice := verb + " " + gitCountNoun(files, "file")
+	if len(sets) > 1 {
+		notice += fmt.Sprintf(" in %d repositories", len(sets))
+	}
+	sets = append([]gitpanel.RepositoryChangeSet(nil), sets...)
+	cmd := m.sourceControlMutation(notice, nil, func(ctx context.Context, open shellport.GitService) error {
+		for _, set := range sets {
+			service := open
+			if set.Root != current {
+				var err error
+				if service, err = port.ResolveGitRepository(set.Root); err != nil {
+					return err
+				}
+				if service == nil {
+					return errors.New("Git repository is unavailable")
+				}
+			}
+			paths := gitChangePaths(set.Changes)
+			var err error
+			if stage {
+				err = service.Stage(ctx, paths...)
+			} else {
+				err = service.Unstage(ctx, paths...)
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", filepath.Base(set.Root), err)
+			}
+		}
+		return nil
+	})
+	if len(roots) == 0 {
+		return cmd
+	}
+	return withGitRepositories(cmd, roots...)
+}
+
+// commitGitRepositories commits what is staged in every listed repository with
+// one message. It reuses the reviewed group commit: each index is checked
+// before the first commit, and the user confirms the exact files.
+func (m *App) commitGitRepositories(message string) {
+	port, ok := m.ws.(shellport.GitRepositories)
+	message = strings.TrimSpace(message)
+	if !ok || message == "" || !m.showingGitAllChanges() {
+		return
+	}
+	var rows []gitGroupRow
+	for _, row := range m.git.panel.RepositoryChangeGroups() {
+		if row.Stale || !m.gitRepositoryListed(row.Root) {
+			continue
+		}
+		for _, change := range row.Changes {
+			if change.Area == gitrepo.AreaStaged {
+				rows = append(rows, gitGroupRow{root: row.Root, label: m.gitGroupRootLabel(row.Root)})
+				break
+			}
+		}
+	}
+	if len(rows) == 0 {
+		m.Feedback.NotifyError("Stage changes before you commit.")
+		return
+	}
+	m.git.groupGen++
+	target := gitGroupTarget{owner: m.workspaces.switchGen.Load(), generation: m.git.groupGen, repositoryGen: m.git.repositoryGen, kind: gitGroupCommit, port: port, message: message}
+	m.loadGitGroup(target, rows, false)
 }

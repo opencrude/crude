@@ -58,7 +58,7 @@ func runReviewSafetyVisual(t *testing.T, headless bool, width, height int) {
 	one := f.shells[0]
 	m := &reviewSafetyVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{App: one.app, runtime: f.runtime, root: one.app.ws.RootPath(), ctx: t.Context()},
+			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: one.app}, runtime: f.runtime, root: one.app.ws.RootPath(), ctx: t.Context()},
 			resultPath:         os.Getenv("CRUDE_REVIEW_SAFETY_VISUAL_RESULT"), settled: make(chan struct{}, 1),
 		},
 		original: original, path: f.engine.main, peerPath: f.engine.peer,
@@ -69,7 +69,7 @@ func runReviewSafetyVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, options...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, cancelPump := context.WithCancel(t.Context())
 	m.ctx = pumpCtx
 	pumpDone := make(chan struct{})
@@ -173,7 +173,7 @@ func runReviewSafetyVisual(t *testing.T, headless bool, width, height int) {
 
 func (m *reviewSafetyVisualModel) awaitHistoryTimeline() bool {
 	err := m.await(func(v *controlVisualModel) error {
-		if !v.workspaceHubShown() || v.hub.screen.Active() != workspacehub.TabHistory {
+		if !v.App.workspaceHubShown() || v.App.hub.screen.Active() != workspacehub.TabHistory {
 			return fmt.Errorf("the Local History tab is not shown")
 		}
 		if strings.Contains(ansi.Strip(v.View().RenderContent()), "Reading Local History") {
@@ -191,7 +191,7 @@ func (m *reviewSafetyVisualModel) awaitHistoryTimeline() bool {
 // check runs after the keys sent before it.
 func (m *reviewSafetyVisualModel) focusKept() bool {
 	focused := func(v *controlVisualModel) error {
-		if id := v.focusedHistoryControl(); id != historyscreen.KeptID {
+		if id := v.App.focusedHistoryControl(); id != historyscreen.KeptID {
 			return fmt.Errorf("focus is on %q, not Kept for review", id)
 		}
 		return nil
@@ -211,7 +211,7 @@ func (m *reviewSafetyVisualModel) clickSafety(action string) bool {
 	var x, y int
 	err := m.await(func(v *controlVisualModel) error {
 		v.View()
-		fw := v.overlayHost.Window(ui.OverlayLocalHistory)
+		fw := v.App.overlayHost.Window(ui.OverlayLocalHistory)
 		if fw == nil {
 			return fmt.Errorf("Local History is not visible")
 		}
@@ -220,10 +220,10 @@ func (m *reviewSafetyVisualModel) clickSafety(action string) bool {
 			return fmt.Errorf("Local History is not a native frame")
 		}
 		id := ui.NewID(ui.NewID(historyscreen.SafetyScreenID, "actions"), action)
-		node, err := frame.Host().InspectControl(id, v.ws.(shellport.ShellControl).ControlIdentity())
+		node, err := frame.Host().InspectControl(id, v.App.ws.(shellport.ShellControl).ControlIdentity())
 		if err != nil || !node.State.Enabled || node.Bounds == nil || node.Bounds.Width == 0 || node.Bounds.Height == 0 {
 			return fmt.Errorf("phase %d native safety action %s has no rendered bounds (reader=%t):\n%s",
-				m.phase, action, v.history.safety != nil, ansi.Strip(v.View().RenderContent()))
+				m.phase, action, v.App.history.safety != nil, ansi.Strip(v.View().RenderContent()))
 		}
 		left, top := fw.Position()
 		x, y = left+node.Bounds.X+1, top+node.Bounds.Y
@@ -271,8 +271,8 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 		if phase == 0 {
 			return featureVisualPaint(v, "var new = 1")
 		}
-		view := v.history.safety
-		if !v.historySafetyVisible(view) {
+		view := v.App.history.safety
+		if !v.App.historySafetyVisible(view) {
 			return fmt.Errorf("review safety reader not mounted")
 		}
 		if phase == 1 {
@@ -287,12 +287,12 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 		}
 		switch phase {
 		case 2, 4:
-			if !detail.Retained || !detail.CanRelease || view.confirm != nil || v.history.safetyOperation != nil || detail.Revision != 0 {
+			if !detail.Retained || !detail.CanRelease || view.confirm != nil || v.App.history.safetyOperation != nil || detail.Revision != 0 {
 				return fmt.Errorf("initial detail or cancelled consent lost protection")
 			}
 			return featureVisualPaint(v, "Protected review", "Release protection", "Back")
 		case 3:
-			fw := v.overlayHost.Window(historySafetyConfirmOverlay)
+			fw := v.App.overlayHost.Window(historySafetyConfirmOverlay)
 			if fw == nil || view.confirm == nil {
 				return fmt.Errorf("exact release confirmation is not mounted")
 			}
@@ -302,12 +302,12 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 			}
 			return featureVisualPaint(v, "Release safety protection", "Cancel")
 		case 5:
-			if detail.Retained || !detail.CanReprotect || detail.Revision != 1 || detail.LastEvent == nil || detail.LastEvent.Action != "release" || v.history.safetyOperation != nil {
+			if detail.Retained || !detail.CanReprotect || detail.Revision != 1 || detail.LastEvent == nil || detail.LastEvent.Action != "release" || v.App.history.safetyOperation != nil {
 				return fmt.Errorf("explicit release and its immutable event not settled")
 			}
 			return featureVisualPaint(v, "Keep protected again", "Restore preview")
 		case 6:
-			if !detail.Retained || !detail.CanRelease || detail.Revision != 2 || detail.LastEvent == nil || detail.LastEvent.Action != "reprotect" || v.history.safetyOperation != nil {
+			if !detail.Retained || !detail.CanRelease || detail.Revision != 2 || detail.LastEvent == nil || detail.LastEvent.Action != "reprotect" || v.App.history.safetyOperation != nil {
 				return fmt.Errorf("exact re-protection and audit not settled")
 			}
 			return featureVisualPaint(v, "Release protection", "Restore preview")
@@ -323,7 +323,7 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 			return fmt.Errorf("protection administration changed %s: %v", filepath.Base(path), readErr)
 		}
 	}
-	port := m.ws.(shellport.ReviewedEdits)
+	port := m.App.ws.(shellport.ReviewedEdits)
 	original, err := port.InspectReviewedEdit(m.ctx, m.original.ID, m.original.Digest)
 	if err != nil || original != m.original {
 		return fmt.Errorf("original operation receipt was rewritten: %v", err)

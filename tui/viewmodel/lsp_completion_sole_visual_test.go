@@ -61,7 +61,7 @@ func runSoleCompletionVisual(t *testing.T, headless bool, width, height int) {
 	engine.base.mu.Unlock()
 	ctx, cancel := context.WithCancel(t.Context())
 	m = &soleCompletionVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{App: shells[0].app, ctx: ctx, path: path},
+		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shells[0].app}, ctx: ctx, path: path},
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_SOLE_RESULT"),
 	}, retained: retained}
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
@@ -70,7 +70,7 @@ func runSoleCompletionVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()
 	workers.Go(func() {
@@ -186,22 +186,22 @@ func (m *soleCompletionVisualModel) observeSole(phase int) error {
 	var frame, documentID string
 	var revision uint64
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		state := ed.DocumentState()
 		documentID, revision = state.DocumentID, state.Revision
 		if ed.Value() != want || state.InFlight || state.PendingEdits != 0 || state.HistoryQueued || state.UndoPending || state.Conflict != nil {
 			return fmt.Errorf("phase %d source/history not settled: %q %+v", phase, ed.Value(), state)
 		}
-		if v.composer.input.Value() != "private draft" || v.focusTarget() != FocusEditor || m.choices != 0 {
+		if v.App.composer.input.Value() != "private draft" || v.App.focusTarget() != FocusEditor || m.choices != 0 {
 			return fmt.Errorf("editor/draft/choice ownership changed")
 		}
 		frame = ansi.Strip(v.View().RenderContent())
 		if phase == 1 {
-			s := v.lsp.completion
+			s := v.App.lsp.completion
 			if s == nil || s.screen == nil || !s.automatic || s.screen.SelectedID() != "" || s.screen.SoleID() == "" || !strings.Contains(frame, "printValue") {
 				return fmt.Errorf("sole passive row not painted")
 			}
-		} else if v.lsp.completion != nil {
+		} else if v.App.lsp.completion != nil {
 			return fmt.Errorf("completion retained after input")
 		}
 		if phase == 2 {

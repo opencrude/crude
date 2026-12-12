@@ -61,7 +61,7 @@ func TestConnectedGitExternalCommitRefreshAndEmptyGeneration(t *testing.T) {
 			}
 			paint := ansi.Strip(app.View().RenderContent())
 			if strings.Contains(paint, "generation_failed") || strings.Contains(paint, "there are no changes to describe") ||
-				strings.Contains(headerGitSegment(t, app), "✎") || modelRequests.Load() != 0 {
+				segmentWithAction(app.statusHeaderLeftSegments(), "git-changes") != nil || modelRequests.Load() != 0 {
 				t.Fatalf("clean repository still paints a failure/diff or called a model (%d):\n%s", modelRequests.Load(), paint)
 			}
 			current := app.git.panel.Snapshot()
@@ -121,7 +121,7 @@ func TestGitFreshReadBoundarySurvivesEquivalentAndLateSnapshots(t *testing.T) {
 	old.Sequence, old.Head = 11, "old"
 	old.Changes = []gitrepo.Change{{Path: "already-committed.txt", Area: gitrepo.AreaWorking, Code: "M"}}
 	if app.presentGitSnapshot(old) || app.git.panel.Snapshot().Sequence != 12 ||
-		strings.Contains(headerGitSegment(t, app), "✎") || app.git.panel.Message() != "retain this draft" {
+		segmentWithAction(app.statusHeaderLeftSegments(), "git-changes") != nil || app.git.panel.Message() != "retain this draft" {
 		t.Fatal("equivalent fresh read did not fence an older, visibly different snapshot")
 	}
 	restarted := first

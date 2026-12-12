@@ -99,7 +99,7 @@ func runRenameVisual(t *testing.T, headless bool, width, height int) {
 	})
 	shell := newRemoteJourneyShell(t, coreRuntime, root)
 	m := &renameVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root, path: path,
+		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: path,
 			ctx: t.Context(), completed: map[int]bool{}}, settled: make(chan struct{}, 1)}, executable: executable}
 	if !headless {
 		m.resultPath = os.Getenv("CRUDE_RENAME_VISUAL_RESULT")
@@ -110,8 +110,8 @@ func runRenameVisual(t *testing.T, headless bool, width, height int) {
 				t.Error(err)
 			}
 		}
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := coreRuntime.Close(); err != nil {
@@ -132,7 +132,7 @@ func runRenameVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, stopPump := context.WithCancel(t.Context())
 	defer stopPump()
 	go func() {
@@ -145,7 +145,7 @@ func runRenameVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	}()
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		go func() {
 			observe := func(code rune) bool {
@@ -256,8 +256,8 @@ func (m *renameVisualModel) observeRename(phase int) error {
 			return nil
 		})
 		err := m.await(func(v *controlVisualModel) error {
-			facts, ok := v.ws.LSPMgr().FileDiagnostics(m.path)
-			source, current := v.EditorState.Editor.CurrentInsightSource()
+			facts, ok := v.App.ws.LSPMgr().FileDiagnostics(m.path)
+			source, current := v.App.EditorState.Editor.CurrentInsightSource()
 			if !ok || !current || !facts.HasExactSource() || facts.Boundary.Source != source {
 				return fmt.Errorf("real rename source not yet synchronized")
 			}
@@ -277,7 +277,7 @@ func (m *renameVisualModel) observeRename(phase int) error {
 	}
 	if phase == 1 || phase == 3 {
 		err := m.await(func(v *controlVisualModel) error {
-			p := v.lsp.popup.EditPreview
+			p := v.App.lsp.popup.EditPreview
 			if p == nil || p.request.preview.ID == "" || len(p.request.preview.Files) != 1 {
 				return fmt.Errorf("real rename immutable preview not mounted")
 			}
@@ -299,7 +299,7 @@ func (m *renameVisualModel) observeRename(phase int) error {
 	}
 	if phase == 2 {
 		return m.await(func(v *controlVisualModel) error {
-			if v.lsp.popup.EditPreview != nil || v.EditorState.Editor.Value() != renameVisualBefore {
+			if v.App.lsp.popup.EditPreview != nil || v.App.EditorState.Editor.Value() != renameVisualBefore {
 				return fmt.Errorf("default Cancel did not leave the canonical preimage")
 			}
 			return featureVisualPaint(v, "var renameOld = 1")
@@ -308,8 +308,8 @@ func (m *renameVisualModel) observeRename(phase int) error {
 	err := m.await(func(v *controlVisualModel) error {
 		out := m.lastResult
 		if out.ID != m.plan.ID || out.Digest != m.plan.Digest || out.State != "committed" ||
-			out.SafetySnapshotID == "" || out.SafetyReference == "" || v.lsp.popup.EditPreview != nil ||
-			v.EditorState.Editor.Value() != renameVisualAfter || v.EditorState.Editor.Modified() {
+			out.SafetySnapshotID == "" || out.SafetyReference == "" || v.App.lsp.popup.EditPreview != nil ||
+			v.App.EditorState.Editor.Value() != renameVisualAfter || v.App.EditorState.Editor.Modified() {
 			return fmt.Errorf("real rename effect/safety/publication not confirmed: %+v", out)
 		}
 		return featureVisualPaint(v, "var renameNew = 1")
@@ -321,11 +321,11 @@ func (m *renameVisualModel) observeRename(phase int) error {
 	if err := m.check(func(*controlVisualModel) error { out = m.lastResult; return nil }); err != nil {
 		return err
 	}
-	observed, err := m.ws.(shellport.ReviewedEdits).InspectReviewedEdit(m.ctx, out.ID, out.Digest)
+	observed, err := m.App.ws.(shellport.ReviewedEdits).InspectReviewedEdit(m.ctx, out.ID, out.Digest)
 	if err != nil || observed != out {
 		return fmt.Errorf("original rename receipt differs: %+v %v", observed, err)
 	}
-	plan, err := m.ws.LocalHistory().PlanRestore(m.ctx, out.SafetySnapshotID, localhistory.SnapshotOptions{})
+	plan, err := m.App.ws.LocalHistory().PlanRestore(m.ctx, out.SafetySnapshotID, localhistory.SnapshotOptions{})
 	if err != nil || len(plan.Changes) != 1 || plan.Changes[0].Path != "rename.go" ||
 		plan.Changes[0].Target == nil || plan.Changes[0].Target.Hash != fmt.Sprintf("%x", sha256.Sum256([]byte(renameVisualBefore))) {
 		return fmt.Errorf("native rename recovery preimage is not exact selected source: %+v %v", plan, err)

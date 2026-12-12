@@ -43,7 +43,7 @@ func TestChatBackgroundVisualAcceptance(t *testing.T) {
 	app.handleAgentEvent(AgentEventMsg{AgentID: state.ID, Type: "thinking",
 		Data: reasoning.Delta{Kind: reasoning.Raw,
 			Text: strings.Repeat("Inspect the exact source and retained evidence before choosing the authoritative owner.\n", 40)}})
-	model := &chatBackgroundVisualModel{App: app, ownerID: state.ID}
+	model := &chatBackgroundVisualModel{captureShell: captureShell{App: app}, ownerID: state.ID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -52,7 +52,7 @@ func TestChatBackgroundVisualAcceptance(t *testing.T) {
 }
 
 type chatBackgroundVisualModel struct {
-	*App
+	captureShell
 	ownerID string
 	light   bool
 }
@@ -63,7 +63,7 @@ func (m *chatBackgroundVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.subPaneProjections.Existing(m.ownerID).renderer.ToggleDisclosure("board")
+			m.App.subPaneProjections.Existing(m.ownerID).renderer.ToggleDisclosure("board")
 			return m, nil
 		case tea.KeyF3:
 			m.light = !m.light
@@ -71,13 +71,13 @@ func (m *chatBackgroundVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF4:
-			m.handleAgentEvent(AgentEventMsg{AgentID: m.ownerID, Type: "done",
+			m.App.handleAgentEvent(AgentEventMsg{AgentID: m.ownerID, Type: "done",
 				Data: map[string]any{"reason": "completed"}})
-			renderer := m.subPaneProjections.Existing(m.ownerID).renderer
-			for _, message := range m.ws.AgentMgr().Node(m.ownerID).State.Messages.Messages() {
+			renderer := m.App.subPaneProjections.Existing(m.ownerID).renderer
+			for _, message := range m.App.ws.AgentMgr().Node(m.ownerID).State.Messages.Messages() {
 				if message.Role == conversation.RoleThinking {
 					renderer.ToggleDisclosure(message.InternalID)
 				}
@@ -106,7 +106,7 @@ func TestDesktopActivityVisualAcceptance(t *testing.T) {
 		state.Messages.AppendMessage(message)
 	}
 	app.syncAgentMessages(state.ID, false)
-	m := &desktopActivityCapture{App: app}
+	m := &desktopActivityCapture{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -118,7 +118,7 @@ func TestDesktopActivityVisualAcceptance(t *testing.T) {
 }
 
 type desktopActivityCapture struct {
-	*App
+	captureShell
 	seen bool
 }
 
@@ -128,8 +128,8 @@ func (m *desktopActivityCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	if !m.seen && m.mainSurf != nil {
-		screen := bufferPlain(m.mainSurf.Buffer())
+	if !m.seen && m.App.mainSurf != nil {
+		screen := bufferPlain(m.App.mainSurf.Buffer())
 		if strings.Contains(screen, "Used 2 MCP tools") && strings.Contains(screen, "MCP App") {
 			m.seen = true
 			return m, tea.Batch(cmd, func() tea.Msg { return os.WriteFile(os.Getenv("CRUDE_CAPTURE_EVIDENCE"), []byte("grouped\n"), 0600) })

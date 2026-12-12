@@ -85,10 +85,8 @@ func TestTemplateLookupUsesExactPrefixAndLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, row := range rows {
-		for _, prefix := range row.Prefix {
-			if prefix == "fo" {
-				return
-			}
+		if slices.Contains(row.Prefix, "fo") {
+			return
 		}
 	}
 	if len(rows) > 0 {

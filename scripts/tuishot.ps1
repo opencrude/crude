@@ -279,6 +279,8 @@ namespace CrudeShot {
             }
         }
 
+        // The console has no Windows-key flag. Hold Win across delivery
+        // so the reader can see it. Other chords stay atomic.
         public static void SendChord(ushort[] modifiers, ushort key) {
             var inputs = new List<INPUT>();
             foreach (ushort modifier in modifiers) {
@@ -286,9 +288,24 @@ namespace CrudeShot {
             }
             inputs.Add(KeyInput(key, 0, 0));
             inputs.Add(KeyInput(key, 0, KEYEVENTF_KEYUP));
+            var up = new List<INPUT>();
             for (int i = modifiers.Length - 1; i >= 0; i--) {
-                inputs.Add(KeyInput(modifiers[i], 0, KEYEVENTF_KEYUP));
+                up.Add(KeyInput(modifiers[i], 0, KEYEVENTF_KEYUP));
             }
+            if (Array.IndexOf(modifiers, (ushort)0x5B) >= 0) {
+                try {
+                    Send(inputs);
+                    System.Threading.Thread.Sleep(80);
+                } finally {
+                    Send(up);
+                }
+                return;
+            }
+            inputs.AddRange(up);
+            Send(inputs);
+        }
+
+        static void Send(List<INPUT> inputs) {
             INPUT[] array = inputs.ToArray();
             if (SendInput((uint)array.Length, array, Marshal.SizeOf(typeof(INPUT))) != array.Length) {
                 throw new InvalidOperationException("SendInput key chord failed");

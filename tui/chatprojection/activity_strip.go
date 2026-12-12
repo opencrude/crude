@@ -24,7 +24,7 @@ type ActivityStrip struct {
 	width                    int
 	theme                    *theme.Theme
 	tokens                   *ui.TokenSet
-	ready                    bool
+	ready, nerd              bool
 	pages                    []PaintLine
 	reasoningPreview         bool
 	md                       *rendering.MarkdownRenderer
@@ -53,7 +53,7 @@ func sameActivitySource(a, b statuscenter.AgentActivityView) bool {
 
 // Update rebuilds the strip when the activity, the width or the theme changed.
 func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int, th *theme.Theme, tokens *ui.TokenSet) {
-	if s.ready && sameActivitySource(s.source, source) && s.width == width && s.theme == th && s.tokens == tokens {
+	if s.ready && sameActivitySource(s.source, source) && s.width == width && s.theme == th && s.tokens == tokens && s.nerd == tokens.NerdFont() {
 		return
 	}
 	if s.width != width || s.theme != th || s.tokens != tokens {
@@ -66,6 +66,7 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 	if source.Active != s.source.Active {
 		s.resetCycle = true
 	}
+	s.nerd = tokens.NerdFont()
 	s.source, s.width, s.theme, s.tokens, s.ready = source, width, th, tokens, true
 	key := source.Status.Ref.ID + ":" + source.Status.RequestID + ":" + string(source.Status.Phase) + ":" + source.ThinkingDisplay.BlockID
 	if source.Plan != nil {
@@ -92,7 +93,7 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		case "compaction_cancelling":
 			label = "Stopping compaction"
 		case "compaction_retrying":
-			label, role, mark = "Recovering compaction", ui.ColorWarning, problemMark(ui.ColorWarning)
+			label, role, mark = "Recovering compaction", ui.ColorWarning, s.problemMark(ui.ColorWarning)
 		case "compaction_committing":
 			label = "Saving checkpoint"
 		case "compaction_completed":
@@ -100,9 +101,9 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		case "compaction_cancelled":
 			label = "Compaction cancelled"
 		case "compaction_failed":
-			label, role, mark = "Compaction failed · details in transcript", ui.ColorError, problemMark(ui.ColorError)
+			label, role, mark = "Compaction failed · details in transcript", ui.ColorError, s.problemMark(ui.ColorError)
 		case "compaction_interrupted":
-			label, role, mark = "Compaction interrupted · original context kept", ui.ColorWarning, problemMark(ui.ColorWarning)
+			label, role, mark = "Compaction interrupted · original context kept", ui.ColorWarning, s.problemMark(ui.ColorWarning)
 		}
 		s.add(markedLine(mark, RowSpan{Text: label, Role: role}))
 		return
@@ -141,9 +142,9 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		var mark PaintLine
 		switch status.Phase {
 		case statuscenter.AgentFailed:
-			mark = problemMark(ui.ColorError)
+			mark = s.problemMark(ui.ColorError)
 		case statuscenter.AgentNeedsAttention, statuscenter.AgentInterrupted, statuscenter.AgentRetrying, statuscenter.AgentRecovering:
-			mark = problemMark(ui.ColorWarning)
+			mark = s.problemMark(ui.ColorWarning)
 		}
 		if status.Phase == statuscenter.AgentRetrying || status.Phase == statuscenter.AgentRecovering {
 			label = "Retrying request"
@@ -240,10 +241,10 @@ func (s *ActivityStrip) addPendingModel(model string) {
 
 // problemMark is the sign that leads a strip row about a problem: the warning
 // sign the transcript's recovery rows use, or the failed turn's cross.
-func problemMark(role ui.SemanticColor) PaintLine {
-	glyph := "⚠"
+func (s *ActivityStrip) problemMark(role ui.SemanticColor) PaintLine {
+	glyph := ui.WarningIcon.ForFont(s.nerd)
 	if role == ui.ColorError {
-		glyph = "✕"
+		glyph = ui.ErrorIcon.ForFont(s.nerd)
 	}
 	return PaintLine{Spans: []RowSpan{{Text: glyph + " ", Role: role}}}
 }

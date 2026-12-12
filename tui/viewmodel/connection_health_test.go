@@ -39,7 +39,7 @@ func TestConnectionHealthLivesOnWordmarkNotTelemetry(t *testing.T) {
 		if !strings.Contains(line, "Crude") {
 			t.Fatalf("width %d lost wordmark: %q", width, line)
 		}
-		for _, unwanted := range []string{"Local", "connected", "local", " ms", "⚠", "✕"} {
+		for _, unwanted := range []string{"Local", "connected", "local", " ms", "Crude !", "Crude x"} {
 			if strings.Contains(line, unwanted) {
 				t.Fatalf("healthy header still spends space on %q: %q", unwanted, line)
 			}
@@ -88,25 +88,26 @@ func newConnectionHealthApp(t *testing.T) (*App, *connectionHealthWorkspace) {
 
 func TestConnectionHealthWordmarkStatesAndFastClock(t *testing.T) {
 	app, w := newConnectionHealthApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
 	for _, tc := range []struct {
 		state, marker string
 		rtt           time.Duration
 		fast          bool
 	}{
 		{"connected", "", 249 * time.Millisecond, false},
-		{"connected", "⚠", 250 * time.Millisecond, false},
+		{"connected", "Crude !", 250 * time.Millisecond, false},
 		{"connecting", "", 0, true},
-		{"reconnecting", "⚠", 0, true},
-		{"offline", "✕", 0, false},
+		{"reconnecting", "Crude !", 0, true},
+		{"offline", "Crude x", 0, false},
 		{"connected", "", 38 * time.Millisecond, false},
 	} {
 		w.status.State, w.status.RTT = tc.state, tc.rtt
 		app.paintShellFrame()
 		line := shellBufferRow(app, app.frameTopRow())
-		if tc.marker != "" && !strings.Contains(line, "Crude "+tc.marker) {
+		if tc.marker != "" && !strings.Contains(line, tc.marker) {
 			t.Fatalf("%s %s missing attention: %q", tc.state, tc.rtt, line)
 		}
-		if tc.marker == "" && (strings.Contains(line, "⚠") || strings.Contains(line, "✕")) {
+		if tc.marker == "" && (strings.Contains(line, "Crude !") || strings.Contains(line, "Crude x")) {
 			t.Fatalf("settled connection kept an obsolete marker: %q", line)
 		}
 		if app.wantsFastTick() != tc.fast || app.headerScreen.NeedsAnimation() != tc.fast {
@@ -377,8 +378,8 @@ func TestRemoteHeaderShowsSignalAndTintOnlyOnRemote(t *testing.T) {
 	app, w := newConnectionHealthApp(t)
 	for _, nerd := range []bool{true, false} {
 		app.Theme.Tree.Config.UseNerdFont = &nerd
-		mark := "⇄"
-		glyphs := []string{"···", "▂··", "▂▄·", "▂▄▆"}
+		mark := "Remote"
+		glyphs := []string{"...", "|..", "||.", "|||"}
 		if nerd {
 			mark, glyphs = "\ueb3a", []string{"\U000f08bf", "\U000f08bc", "\U000f08bd", "\U000f08be"}
 		}

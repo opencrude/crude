@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"crude/text/nbformat"
 	"crude/tui/surface"
+	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/workspace/kernelruntime"
 )
@@ -46,7 +48,7 @@ func newFakeKernels() *fakeKernels {
 	}
 }
 
-func (f *fakeKernels) KernelSpecs(context.Context) ([]kernelruntime.Spec, error) {
+func (f *fakeKernels) KernelSpecs(context.Context, kernelruntime.SourceRequest) ([]kernelruntime.Spec, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]kernelruntime.Spec(nil), f.specs...), nil
@@ -58,11 +60,11 @@ func (f *fakeKernels) ListKernels(context.Context) ([]kernelruntime.Info, error)
 	return append([]kernelruntime.Info(nil), f.kernels...), nil
 }
 
-func (f *fakeKernels) StartKernel(_ context.Context, path, spec string) (kernelruntime.Info, error) {
+func (f *fakeKernels) StartKernel(_ context.Context, path, sourceID, spec string) (kernelruntime.Info, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.starts = append(f.starts, path)
-	info := kernelruntime.Info{ID: "k" + itoa(len(f.kernels)+1), Notebook: path, Spec: spec, DisplayName: "Python 3",
+	info := kernelruntime.Info{ID: "k" + itoa(len(f.kernels)+1), Notebook: path, Spec: spec, Source: kernelruntime.Source{ID: sourceID}, DisplayName: "Python 3",
 		Language: "python", Generation: 1, State: kernelruntime.KernelIdle}
 	f.kernels = append(f.kernels, info)
 	return info, nil
@@ -198,6 +200,7 @@ func (f *fakeKernels) snapshot() (executes []kernelruntime.ExecuteRequest, answe
 // harness mounts a screen in a Host and collects what its workers post.
 type harness struct {
 	t     *testing.T
+	path  string
 	s     *Screen
 	host  *ui.Host
 	msgs  chan tea.Msg
@@ -208,12 +211,17 @@ type harness struct {
 func newHarness(t *testing.T, w, h int) *harness {
 	t.Helper()
 	hs := &harness{t: t, msgs: make(chan tea.Msg, 4096), w: w, h: h}
-	hs.s = New(nil, "pane/notebook", func(msg tea.Msg) { hs.msgs <- msg })
+	hs.path = filepath.Join(t.TempDir(), "test.ipynb")
+	// The toolbar snapshots specify the icon font, not the machine's
+	// auto-detected terminal preference.
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	hs.s = New(th, "pane/notebook", func(msg tea.Msg) { hs.msgs <- msg })
 	hs.s.SetChangeHandler(func(text string) {
 		hs.texts = append(hs.texts, text)
 	})
 	t.Cleanup(hs.s.Close)
-	hs.host = ui.NewHost(nil, hs.s)
+	hs.host = ui.NewHost(th, hs.s)
 	hs.host.Resize(w, h)
 	return hs
 }
@@ -221,7 +229,7 @@ func newHarness(t *testing.T, w, h int) *harness {
 // open sets a notebook and lays the screen out.
 func (hs *harness) open(text string) {
 	hs.t.Helper()
-	hs.s.SetDocument("/tmp/notebookview-test/test.ipynb", text, 1)
+	hs.s.SetDocument(hs.path, text, 1)
 	hs.layout()
 	hs.host.Focus(hs.s.ID())
 }

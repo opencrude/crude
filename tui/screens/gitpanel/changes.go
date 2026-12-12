@@ -253,6 +253,11 @@ func (list *changeList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 
 func (list *changeList) rowWidth() int { return list.Bounds().W - list.bar.Bounds().W }
 
+func (panel *Panel) discardButton(action string) ui.RowButton {
+	label := ui.ActionIcon{Text: "D", Nerd: "\uea7e"}.ForFont(panel.tokens.NerdFont())
+	return ui.RowButton{Action: action, Label: label, Variant: ui.VariantDanger}
+}
+
 func (list *changeList) rowAction(index int) ui.RowButton {
 	item := list.entries[index]
 	if item.header {
@@ -261,7 +266,7 @@ func (list *changeList) rowAction(index int) ui.RowButton {
 	var action ui.RowButton
 	switch item.section {
 	case sectionChanges:
-		action = ui.RowButton{Action: ActionDiscard, Label: "↶", Variant: ui.VariantDanger}
+		action = list.owner.discardButton(ActionDiscard)
 	case sectionConflicts:
 		action = ui.RowButton{Action: ActionStage, Label: "Mark resolved", Variant: ui.VariantSecondary}
 	default:

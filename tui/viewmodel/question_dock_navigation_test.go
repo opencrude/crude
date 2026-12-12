@@ -140,7 +140,7 @@ func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 	if !ok {
 		t.Fatal("workspace panel header is not mounted")
 	}
-	questionDockClickText(t, app, header, "⌄")
+	questionDockClickText(t, app, header, (ui.ActionIcon{Text: "_", Nerd: "\ueab4"}).ForFont(app.rootHost.Tokens().NerdFont()))
 	if app.termDockVisible() {
 		t.Fatal("workspace panel Hide was swallowed by the question dock")
 	}
@@ -160,7 +160,7 @@ func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 	}
 	questionDockClickText(t, app, footer, "Workspace")
 	header, _ = app.rootHost.ScreenRect(termdock.HeaderID)
-	questionDockClickText(t, app, header, "⌄")
+	questionDockClickText(t, app, header, (ui.ActionIcon{Text: "_", Nerd: "\ueab4"}).ForFont(app.rootHost.Tokens().NerdFont()))
 	if !prompt.question.Reviewing() || !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "release candidate retained") {
 		t.Fatal("workspace panel navigation discarded the review or its answer")
 	}
@@ -379,7 +379,7 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 				t.Fatal("pending session decision blocked terminal summon")
 			}
 			header, _ := app.rootHost.ScreenRect(termdock.HeaderID)
-			questionDockClickText(t, app, header, "⌄")
+			questionDockClickText(t, app, header, (ui.ActionIcon{Text: "_", Nerd: "\ueab4"}).ForFont(app.rootHost.Tokens().NerdFont()))
 			if app.termDockVisible() {
 				t.Fatal("pending session decision blocked the dock's own hide control")
 			}

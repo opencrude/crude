@@ -44,6 +44,7 @@ func (m *App) projectTreeDiagnostic(path string, facts insight.Diagnostics) {
 	}
 	m.problems.errors += projection.counts.Errors - previous.counts.Errors
 	m.problems.warnings += projection.counts.Warnings - previous.counts.Warnings
+	m.problems.info += projection.counts.Hints - previous.counts.Hints
 	if m.Tree == nil || m.Tree.Model == nil {
 		return
 	}

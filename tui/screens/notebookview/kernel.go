@@ -24,6 +24,7 @@ const (
 
 // kernelLink is the kernel the notebook uses, as the last answer described it.
 type kernelLink struct {
+	source      kernelruntime.Source
 	id          string
 	spec        string
 	displayName string
@@ -146,6 +147,7 @@ func (s *Screen) SetKernels(k shellport.NotebookKernels) {
 		return
 	}
 	s.kernels = k
+	s.choice = kernelruntime.Spec{}
 	s.detach()
 	s.specs, s.specsErr = nil, nil
 	s.discover()
@@ -182,7 +184,7 @@ func (s *Screen) discover() {
 		}
 		msg.abs = abs
 		msg.kernels, msg.kerr = service.ListKernels(k.ctx)
-		msg.specs, msg.serr = service.KernelSpecs(k.ctx)
+		msg.specs, msg.serr = service.KernelSpecs(k.ctx, kernelruntime.SourceRequest{})
 		post(msg)
 	}()
 }
@@ -191,15 +193,35 @@ func (s *Screen) applyDiscover(msg discoverMsg) {
 	k := s.k
 	k.discovering, k.discovered, k.abs = false, true, msg.abs
 	s.specs, s.specsErr = msg.specs, msg.serr
-	if msg.kerr != nil {
-		s.setFailure("Crude cannot read the running kernels", msg.kerr)
+	s.refreshStatus()
+	if s.chooserOpen {
+		defer s.updateChooser()
 	}
+	if msg.kerr != nil {
+		s.failQueue()
+		s.setFailure("Crude cannot read the running kernels", msg.kerr)
+		k.discovered = false
+		return
+	}
+	var disconnected *kernelruntime.Info
 	for i := len(msg.kernels) - 1; i >= 0; i-- {
-		info := msg.kernels[i]
-		if sameNotebook(info.Notebook, msg.abs) && info.State != kernelruntime.KernelDead {
-			s.attach(info)
+		info := &msg.kernels[i]
+		if !sameNotebook(info.Notebook, msg.abs) || s.choice.Name != "" && (s.choice.Source.ID != info.Source.ID || s.choice.Name != info.Spec) {
+			continue
+		}
+		if info.State != kernelruntime.KernelDead {
+			s.attach(*info)
 			return
 		}
+		// Closed channels do not mean the server stopped its process. Keep
+		// shutdown and restart reachable, but prefer a live attachment.
+		if info.Source.Remote && disconnected == nil {
+			disconnected = info
+		}
+	}
+	if disconnected != nil {
+		s.attach(*disconnected)
+		return
 	}
 	s.pump()
 }
@@ -212,7 +234,7 @@ func sameNotebook(a, b string) bool {
 // attach uses info's kernel: it adopts the kernel's queued and running runs
 // of this notebook and starts the poller at the newest event.
 func (s *Screen) attach(info kernelruntime.Info) {
-	s.kernel = kernelLink{id: info.ID, spec: info.Spec, displayName: info.DisplayName, language: info.Language,
+	s.kernel = kernelLink{source: info.Source, id: info.ID, spec: info.Spec, displayName: info.DisplayName, language: info.Language,
 		generation: info.Generation, state: info.State}
 	for _, run := range info.Runs {
 		if run.State != kernelruntime.RunQueued && run.State != kernelruntime.RunRunning {
@@ -233,39 +255,35 @@ func (s *Screen) attach(info kernelruntime.Info) {
 	s.dirty = true
 }
 
-// chooseSpec returns the kernel spec to start: the notebook's kernelspec when
-// it is installed, else a spec for the notebook's language, else python3,
-// else the first spec.
+// chooseSpec never infers an external location from a notebook. An explicit
+// choice that disappeared must not fall through to a different source.
 func (s *Screen) chooseSpec() (kernelruntime.Spec, bool) {
-	var want, language string
+	if s.choice.Name != "" {
+		for _, sp := range s.specs {
+			if sp.Source.ID == s.choice.Source.ID && sp.Name == s.choice.Name {
+				return sp, true
+			}
+		}
+		return kernelruntime.Spec{}, false
+	}
+	var name, language string
 	if s.nb != nil {
-		if ks, ok := s.nb.Kernelspec(); ok {
-			want = ks.Name
-		}
-		language = s.nb.Language()
+		ks, _ := s.nb.Kernelspec()
+		name, language = ks.Name, s.nb.Language()
 	}
-	for _, spec := range s.specs {
-		if want != "" && spec.Name == want {
-			return spec, true
+	var match kernelruntime.Spec
+	for _, sp := range s.specs {
+		if sp.Source.ID != "" || (language != "" && !strings.EqualFold(language, sp.Language)) {
+			continue
 		}
-	}
-	for _, spec := range s.specs {
-		if language != "" && strings.EqualFold(spec.Language, language) {
-			return spec, true
+		if name != "" && strings.EqualFold(name, sp.Name) {
+			return sp, true
 		}
-	}
-	for _, spec := range s.specs {
-		if spec.Name == "python3" {
-			return spec, true
+		if language != "" && match.Name == "" {
+			match = sp
 		}
 	}
-	if len(s.specs) > 0 {
-		return s.specs[0], true
-	}
-	if s.specsErr != nil && want != "" {
-		return kernelruntime.Spec{Name: want}, true
-	}
-	return kernelruntime.Spec{}, false
+	return match, match.Name != ""
 }
 
 // startKernel starts spec for the notebook on a worker.
@@ -275,11 +293,11 @@ func (s *Screen) startKernel(spec kernelruntime.Spec) {
 		return
 	}
 	k.starting = true
-	s.kernel = kernelLink{spec: spec.Name, displayName: spec.DisplayName, language: spec.Language,
+	s.kernel = kernelLink{source: spec.Source, spec: spec.Name, displayName: spec.DisplayName, language: spec.Language,
 		state: kernelruntime.KernelStarting}
 	service, abs, id, post := s.kernels, k.abs, s.ID(), s.post
 	go func() {
-		info, err := service.StartKernel(k.ctx, abs, spec.Name)
+		info, err := service.StartKernel(k.ctx, abs, spec.Source.ID, spec.Name)
 		post(startMsg{id: id, epoch: k.epoch, info: info, err: err})
 	}()
 	s.refreshStatus()
@@ -287,11 +305,21 @@ func (s *Screen) startKernel(spec kernelruntime.Spec) {
 
 func (s *Screen) applyStart(msg startMsg) {
 	s.k.starting = false
+	if s.chooserOpen {
+		defer s.updateChooser()
+	}
 	if msg.err != nil {
+		remote := s.kernel.source.Remote
 		s.kernel = kernelLink{}
 		s.failQueue()
 		s.setFailure("The kernel did not start", msg.err)
 		s.refreshStatus()
+		if remote {
+			// A failed start may still own a server kernel. Re-read the
+			// core's inventory, without reconnecting or retrying the cell.
+			s.k.discovered = false
+			s.discover()
+		}
 		return
 	}
 	s.attach(msg.info)
@@ -301,6 +329,12 @@ func (s *Screen) applyStart(msg startMsg) {
 func (s *Screen) failQueue() {
 	s.queue, s.inflight = nil, nil
 	s.dirty = true
+}
+
+// A second shell may observe a running server kernel without agreeing to
+// send its source or input to that server. Only a picker choice grants that.
+func (s *Screen) canSendToKernel() bool {
+	return !s.kernel.source.Remote || (s.choice.Source.ID == s.kernel.source.ID && s.choice.Name == s.kernel.spec)
 }
 
 // pump moves the run queue forward: it starts a kernel when the first run
@@ -314,7 +348,17 @@ func (s *Screen) pump() {
 		s.discover()
 		return
 	}
+	if !s.canSendToKernel() {
+		s.failQueue()
+		s.setMessage("Choose the server kernel before you send code.", true)
+		return
+	}
 	if s.kernel.id != "" && s.kernel.state == kernelruntime.KernelDead {
+		if s.kernel.source.ID != "" {
+			s.failQueue()
+			s.setMessage("The kernel stopped. Restart it or shut it down.", true)
+			return
+		}
 		// The kernel died: find or start another one for the waiting runs.
 		queue := s.queue
 		s.detach()
@@ -329,7 +373,7 @@ func (s *Screen) pump() {
 		spec, ok := s.chooseSpec()
 		if !ok {
 			s.failQueue()
-			s.setMessage("No Jupyter kernel is installed. Install a kernel, for example ipykernel, and try again.", true)
+			s.setMessage("No match. Choose a kernel or set one up.", true)
 			return
 		}
 		s.startKernel(spec)
@@ -469,6 +513,7 @@ func (s *Screen) updateInfo(info kernelruntime.Info) {
 	if info.Generation != s.kernel.generation {
 		s.newGeneration(info.Generation)
 	}
+	changed := s.kernel.state != info.State
 	s.kernel.state = info.State
 	if info.DisplayName != "" {
 		s.kernel.displayName = info.DisplayName
@@ -482,6 +527,9 @@ func (s *Screen) updateInfo(info kernelruntime.Info) {
 	}
 	s.syncWriters(info)
 	s.refreshStatus()
+	if changed && s.chooserOpen {
+		s.updateChooser()
+	}
 }
 
 // newGeneration drops the runs of an older kernel generation: a restart
@@ -498,7 +546,7 @@ func (s *Screen) newGeneration(gen uint64) {
 
 // setPending shows the stdin prompt of one of this screen's runs.
 func (s *Screen) setPending(p *kernelruntime.InputRequest) {
-	if p == nil {
+	if p == nil || !s.canSendToKernel() {
 		if s.input != nil {
 			s.input = nil
 			s.dirty = true
@@ -522,7 +570,7 @@ func (s *Screen) setPending(p *kernelruntime.InputRequest) {
 // answerInput sends the stdin answer on a worker.
 func (s *Screen) answerInput(value string) {
 	in := s.input
-	if in == nil || in.sending || s.kernels == nil {
+	if in == nil || in.sending || s.kernels == nil || !s.canSendToKernel() {
 		return
 	}
 	in.sending = true
@@ -638,7 +686,7 @@ func (s *Screen) cellRunState(key string) string {
 
 // complete asks the kernel for completions at the editor's caret.
 func (s *Screen) complete(code string, cursor int) bool {
-	if s.kernels == nil || s.kernel.id == "" {
+	if s.kernels == nil || s.kernel.id == "" || !s.canSendToKernel() {
 		return false
 	}
 	s.completeSeq++

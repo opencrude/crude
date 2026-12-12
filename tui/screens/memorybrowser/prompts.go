@@ -35,7 +35,7 @@ func newPromptTable(owner *Screen, tokens *ui.TokenSet) *promptTable {
 	t.SetShowHeader(true)
 	t.SetColumnGap(ui.TableMinGap)
 	t.SetColumns([]ui.TableColumn{
-		{ID: "prompt", Label: "Prompt", Track: ui.FractionGridTrack(1)},
+		{ID: "prompt", Label: "Prompt"},
 		{ID: "project", Label: "Project"},
 	})
 	return &promptTable{Table: t, owner: owner}

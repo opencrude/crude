@@ -296,7 +296,7 @@ func TestGitPushRejectedForMissingCommitsTellsTheUserToPull(t *testing.T) {
 	plain := bufferPlain(app.mainSurf.Buffer())
 	// The docked status row is narrow: it shows the whole first sentence, not
 	// a cut one; the notification below carries the reason and next step.
-	if !strings.Contains(plain, "✕ Push failed.") || strings.Contains(plain, "Push failed. Th…") {
+	if !strings.Contains(plain, ui.ErrorIcon.ForFont(app.rootHost.Tokens().NerdFont())+" Push failed.") || strings.Contains(plain, "Push failed. Th…") {
 		t.Fatalf("the status row does not show that Push failed:\n%s", plain)
 	}
 	if !strings.Contains(plain, "Pull ↓1") {

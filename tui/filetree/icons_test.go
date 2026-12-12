@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"crude/tui/fileicons"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -29,7 +28,7 @@ func TestFileIconsUseNerdFontFileTypes(t *testing.T) {
 				t.Fatalf("%s icon=%U, want %U with theme file color", name, []rune(got.Icon), []rune(want))
 			}
 			r.UseNerdFont = false
-			if fallback := r.ResolveIcon(name, false, false, false).Icon; fallback != fileicons.Fallback {
+			if fallback := r.ResolveIcon(name, false, false, false).Icon; fallback != "" {
 				t.Fatalf("disabled Nerd Font emitted %q", fallback)
 			}
 			r.UseNerdFont = true

@@ -294,6 +294,15 @@ and the click cells. Repeat with `CRUDE_GIT_CHANGES_VISUAL=stage`: click
 Capture the full, partial and staged states. `quit:F12` checks the real Git
 index after exit: `other.txt` joined `staged.txt`; the other files did not.
 
+For grouped Changes, run `TestGitAllChangesVisual` with
+`CRUDE_VISUAL_GIT_ALL_CHANGES=1` at 135×36 and 50×22. Wait for the three
+disposable repositories. Press Esc to stay in restricted mode if asked.
+Check the `api` group, tap its name to fold it, then check `docs`. Use
+**Stage selected** (**Stage** on a phone). The six files join the one
+already staged in `web`. The Commit button now shows seven files in three
+repositories. Quit with `quit:F9`. The connected test also checks the
+indexes, the reviewed discard, the commits and the unselected work.
+
 ## Clipboard-image acceptance
 
 Windows Terminal normally owns Ctrl+V and Ctrl+Shift+V as terminal paste
@@ -408,6 +417,18 @@ that a stacked field can be edited and saves without a Save button.
 
 `TestPhoneSettingsNavigatorReturnsToSamePageWithKeyboard` also checks that
 Tab from search reaches the scope switch and Esc returns to the same page.
+
+For the Add account wizard, set `CRUDE_VISUAL_SETTINGS=1` and run
+`TestSettingsJourneyVisual`. F2 opens Accounts and F3 starts the wizard.
+Down, Enter selects Custom. Check the address example and optional key.
+Esc returns to the connection choices. F5 opens Editor. Ctrl+F opens Find
+without a Back link on desktop; 50×22 retains Find and Back for touch.
+Quit with `quit:F9`. Do not enter real credentials in a capture.
+
+Use `CRUDE_VISUAL_NOTEBOOK_PICKER=1` with `TestNotebookPickerVisual` to
+open a disposable notebook at **Choose kernel**. Check **Jupyter server**,
+**Environment folder** and **Set up with Errand** at 135×36 and 50×22.
+Cancel without submitting a credential or setup request. Quit with `quit:F9`.
 
 ## Limits
 

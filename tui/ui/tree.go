@@ -6,6 +6,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
+	"crude/types/insight"
 )
 
 // TreeItem is one hierarchical row for the Tree control (payload-based painter path).
@@ -311,12 +312,13 @@ func (t *Tree) paintTreeRow(buf *surface.CellBuffer, x, y, width int, row TreeRo
 		cx += iw
 		remain -= iw
 	}
+	errors := DiagnosticCount(insight.DiagError, row.DiagErrors, t.tokens.NerdFont())
+	warnings := DiagnosticCount(insight.DiagWarning, row.DiagWarnings, t.tokens.NerdFont())
 	diagW := 0
-	if row.DiagErrors > 0 {
-		diagW += rendering.VisibleWidth("✕"+itoaSimple(row.DiagErrors)) + 1
-	}
-	if row.DiagWarnings > 0 {
-		diagW += rendering.VisibleWidth("⚠"+itoaSimple(row.DiagWarnings)) + 1
+	for _, badge := range [...]string{errors, warnings} {
+		if badge != "" {
+			diagW += rendering.VisibleWidth(badge) + 1
+		}
 	}
 	gitW := 0
 	if row.GitGlyph != "" {
@@ -336,8 +338,8 @@ func (t *Tree) paintTreeRow(buf *surface.CellBuffer, x, y, width int, row TreeRo
 		cx += 1 + rendering.VisibleWidth(row.GitGlyph)
 		remain = x + width - cx
 	}
-	if row.DiagErrors > 0 && remain > 0 {
-		s := "✕" + itoaSimple(row.DiagErrors)
+	if errors != "" && remain > rendering.VisibleWidth(errors) {
+		s := errors
 		errC := t.color(ColorError)
 		if t.tokens != nil {
 			errC = t.tokens.TreeDiagError()
@@ -346,36 +348,14 @@ func (t *Tree) paintTreeRow(buf *surface.CellBuffer, x, y, width int, row TreeRo
 		cx += 1 + rendering.VisibleWidth(s)
 		remain = x + width - cx
 	}
-	if row.DiagWarnings > 0 && remain > 0 {
-		s := "⚠" + itoaSimple(row.DiagWarnings)
+	if warnings != "" && remain > rendering.VisibleWidth(warnings) {
+		s := warnings
 		warnC := t.color(ColorWarning)
 		if t.tokens != nil {
 			warnC = t.tokens.TreeDiagWarning()
 		}
 		buf.WriteString(cx, y, " "+s, warnC, bg, 0)
 	}
-}
-
-func itoaSimple(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [12]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
 
 func (t *Tree) paintDefaultRow(buf *surface.CellBuffer, x, y, width int, item TreeItem, st TreeRowState) {

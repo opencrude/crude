@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -21,6 +19,7 @@ import (
 	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
+	"crude/workspace/fileio"
 )
 
 // The fallback covers the eligible files of a launch that cannot report its
@@ -192,13 +191,8 @@ func generatedFile(path string) bool {
 	if len(markers) == 0 {
 		return false
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
 	buf := make([]byte, 1024)
-	n, _ := io.ReadFull(f, buf)
+	n, _ := fileio.ReadPrefixSharedDelete(path, buf)
 	head := string(buf[:n])
 	for _, marker := range markers {
 		if strings.Contains(head, marker) {
@@ -1410,12 +1404,7 @@ func (sc dependentScan) users(buf []byte, generic bool) []string {
 		}
 	}
 	for c, candidate := range sc.candidates {
-		f, err := os.Open(candidate)
-		if err != nil {
-			continue
-		}
-		n, _ := io.ReadFull(f, buf)
-		f.Close()
+		n, _ := fileio.ReadPrefixSharedDelete(candidate, buf)
 		head := buf[:n]
 		for at := 0; at < len(head); {
 			if !wordByte(head[at]) {

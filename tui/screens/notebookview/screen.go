@@ -93,15 +93,17 @@ type Screen struct {
 	completeSeq uint64
 
 	// Kernel.
-	kernels  shellport.NotebookKernels
-	kernel   kernelLink
-	k        *kernelSession // the attachment generation; never nil
-	specs    []kernelruntime.Spec
-	specsErr error
-	queue    []*pendingRun // runs not yet accepted by the kernel service
-	inflight *pendingRun   // the ExecuteCell call in progress
-	runs     map[string]*runRecord
-	early    map[string][]kernelruntime.Event // events of a run before ExecuteCell returned
+	kernels   shellport.NotebookKernels
+	kernel    kernelLink
+	k         *kernelSession // the attachment generation; never nil
+	specs     []kernelruntime.Spec
+	specsErr  error
+	choice    kernelruntime.Spec // explicit choice for this tab, never read from notebook metadata
+	configure func(KernelAction)
+	queue     []*pendingRun // runs not yet accepted by the kernel service
+	inflight  *pendingRun   // the ExecuteCell call in progress
+	runs      map[string]*runRecord
+	early     map[string][]kernelruntime.Event // events of a run before ExecuteCell returned
 	// owner is this screen's client token for kernelruntime.RunInfo.Writer.
 	owner string
 	// rebuilt holds the finished runs whose outputs this screen read again
@@ -186,6 +188,7 @@ type kernelSession struct {
 	// discovered reports that ListKernels and KernelSpecs answered.
 	discovered  bool
 	discovering bool
+	refreshing  bool
 	abs         string // the notebook's absolute path
 	synced      bool   // the poller knows the newest event sequence
 	after       uint64

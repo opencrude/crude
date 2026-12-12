@@ -257,8 +257,9 @@ func TestEscLadderSelectionDraftThenTurn(t *testing.T) {
 		t.Fatal("esc cancelled the turn in the same press that cleared the draft")
 	}
 
-	// 3) With an empty composer Esc cancels the turn.
+	// 3) With an empty composer Esc asks to stop the turn.
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
+	confirmStop(t, app, node.State)
 	if !node.State.Cancelling {
 		t.Fatal("esc with an empty composer must cancel the running turn")
 	}

@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"crude/core/shellport"
-	"crude/tui/screens/panelchrome"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
@@ -71,7 +70,6 @@ func applyThemePreferences(th *theme.Theme, settings setting.App) {
 	th.Tree.Config.ShowGitStatus = settings.UI.ShowGitStatusOrDefault()
 	th.Tree.Config.ShowDiagnostics = settings.UI.ShowDiagnosticsOrDefault()
 	th.Tree.Config.UseNerdFont = settings.UI.UseNerdFont
-	th.Glyphs = theme.WithFontGlyphs(th.Glyphs, panelchrome.NerdFont(th))
 }
 
 // clampFramePad bounds a frame padding to a sane range: paddings are blank

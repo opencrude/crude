@@ -26,7 +26,7 @@ func runCompactResultVisual(t *testing.T, live, resumed [][]conversation.ChatMes
 	app.subPaneProjections.SetProjectRoot(root)
 	app.Tree.Visible = false
 	app.AddOrchestrator("result-visual")
-	model := &compactResultVisualModel{App: app, t: t, live: live, resumed: resumed}
+	model := &compactResultVisualModel{captureShell: captureShell{App: app}, t: t, live: live, resumed: resumed}
 	model.install(live[0], "Failed file operations")
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -37,7 +37,7 @@ func runCompactResultVisual(t *testing.T, live, resumed [][]conversation.ChatMes
 }
 
 type compactResultVisualModel struct {
-	*App
+	captureShell
 	t             *testing.T
 	live, resumed [][]conversation.ChatMessage
 	batch         int
@@ -46,14 +46,14 @@ type compactResultVisualModel struct {
 }
 
 func (m *compactResultVisualModel) install(messages []conversation.ChatMessage, title string) {
-	renderer := m.subPaneProjections.Existing("result-visual").renderer
-	rows, _, _ := renderer.ExportMessageRows(m.width)
+	renderer := m.App.subPaneProjections.Existing("result-visual").renderer
+	rows, _, _ := renderer.ExportMessageRows(m.App.width)
 	for _, row := range rows {
 		if row.ToggleAny {
 			renderer.ToggleDisclosure(row.ID)
 		}
 	}
-	state := m.ws.AgentMgr().Node("result-visual").State
+	state := m.App.ws.AgentMgr().Node("result-visual").State
 	snapshots := []conversation.Message{{InternalID: "visual-request", Role: conversation.RoleUser, Content: title}}
 	order := []string{"visual-request"}
 	for _, message := range messages {
@@ -63,10 +63,10 @@ func (m *compactResultVisualModel) install(messages []conversation.ChatMessage, 
 	if err := state.Messages.InstallDelta(transcript.Delta{Reset: true, Revision: state.Messages.Version() + 1, Upserts: snapshots, Order: order}); err != nil {
 		m.t.Fatal(err)
 	}
-	m.syncAgentMessages("result-visual", false)
+	m.App.syncAgentMessages("result-visual", false)
 	// These fixture keys replace source data outside App.Update. Publish the
 	// same immediate frame request that the real input path normally owns.
-	m.presentImmediateFrame()
+	m.App.presentImmediateFrame()
 }
 
 func (m *compactResultVisualModel) Init() tea.Cmd { return tickCmd() }
@@ -76,12 +76,12 @@ func (m *compactResultVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Fixture commands intercept App.Update, so they must publish the
 		// same input damage as the real key path. Frame urgency alone is not
 		// source damage and cannot update a retained Host surface.
-		defer m.invalidateMessageRegions(msg)
+		defer m.App.invalidateMessageRegions(msg)
 		switch key.Code {
 		case tea.KeyF2:
 			m.requirePainted([]string{"Edit File failed", "Read File failed"}, []string{"var Missing = true", "hint:"})
-			renderer := m.subPaneProjections.Existing("result-visual").renderer
-			rows, _, _ := renderer.ExportMessageRows(m.width)
+			renderer := m.App.subPaneProjections.Existing("result-visual").renderer
+			rows, _, _ := renderer.ExportMessageRows(m.App.width)
 			for _, row := range rows {
 				if row.Toggle {
 					renderer.ToggleDisclosure(row.ID)
@@ -89,7 +89,7 @@ func (m *compactResultVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			m.disclosures++
-			m.presentImmediateFrame()
+			m.App.presentImmediateFrame()
 			return m, nil
 		case tea.KeyF3:
 			m.requirePainted([]string{"var Missing = true"}, []string{"hint:", "copy full lines", "verify the exact content"})
@@ -125,10 +125,10 @@ func (m *compactResultVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF9:
-			if m.overlayHost.Top() != nil || m.overlayHost.IsOpen(ui.OverlayWorkspaceTrust) {
+			if m.App.overlayHost.Top() != nil || m.App.overlayHost.IsOpen(ui.OverlayWorkspaceTrust) {
 				m.t.Error("visual acceptance was obscured by a modal")
 			}
 			m.requirePainted([]string{"outcome unknown", "Write File denied"}, []string{"hint:"})
@@ -150,7 +150,7 @@ func (m *compactResultVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // Read the last presented shell surface. Do not call paintShellFrame or a
 // renderer here: a fresh projection could conceal a missed real repaint.
 func (m *compactResultVisualModel) requirePainted(present, absent []string) {
-	text := strings.ToLower(bufferPlain(m.mainSurf.Buffer()))
+	text := strings.ToLower(bufferPlain(m.App.mainSurf.Buffer()))
 	for _, want := range present {
 		if !strings.Contains(text, strings.ToLower(want)) {
 			m.t.Errorf("the presented screen is missing %q", want)

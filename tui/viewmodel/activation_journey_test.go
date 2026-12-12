@@ -132,7 +132,7 @@ func TestConnectedActivationJobControls(t *testing.T) {
 	}
 	if os.Getenv("CRUDE_VISUAL_ACTIVATION") == "1" {
 		app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaces.switchGen.Load()
-		model := &activationCapture{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
+		model := &activationCapture{captureShell: captureShell{App: app}, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
 		program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 		app.SetProgram(program)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -201,7 +201,7 @@ func TestConnectedActivationJobControls(t *testing.T) {
 }
 
 type activationCapture struct {
-	*App
+	captureShell
 	evidence string
 	phase    string
 	arc      int
@@ -221,7 +221,7 @@ func (m *activationCapture) motionReady() bool {
 	if phase == "" {
 		phase = "Connecting"
 	}
-	for _, g := range m.panes.layout.groups {
+	for _, g := range m.App.panes.layout.groups {
 		if g.view == nil || g.deck.Empty() || g.view.deck.surf == nil {
 			continue
 		}
@@ -262,8 +262,8 @@ func (m *activationCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	if !m.header && m.chat.reflowInnerW > 0 {
-		for _, row := range m.activeMessageList().ExportMessageRowsSnapshot(m.chat.reflowInnerW).Rows {
+	if !m.header && m.App.chat.reflowInnerW > 0 {
+		for _, row := range m.App.activeMessageList().ExportMessageRowsSnapshot(m.App.chat.reflowInnerW).Rows {
 			if len(row.Lines) >= 3 && strings.TrimSpace(row.Lines[2]) == "Keep the download visible." && len(row.Native) >= 3 {
 				m.header = row.Native[1].HeaderRule && strings.HasPrefix(row.Lines[1], "Tester ")
 				break
@@ -306,7 +306,7 @@ func TestMeasuredJobMotionVisualAcceptance(t *testing.T) {
 		{Handle: "auto-2", TaskID: "download", Command: "Review guide", Status: commandrun.AsyncRunning, StartedAt: now.Add(-2 * time.Second), Progress: command.Progress{Phase: "Downloading skill", Current: 42, Total: 100}},
 		{Handle: "auto-3", TaskID: "failed", Command: "Local server", Status: commandrun.AsyncFailed, StartedAt: now.Add(-time.Second), EndedAt: now, Error: "Missing command. Check the launch arguments."},
 	}, now)
-	model := &activationCapture{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE"), phase: "Downloading"}
+	model := &activationCapture{captureShell: captureShell{App: app}, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE"), phase: "Downloading"}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

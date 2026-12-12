@@ -401,7 +401,7 @@ func (m *App) openAgentPromptFrame(state *agentPromptState, screen ui.Component,
 	state.setFloating(true)
 	w, h := fitFloatingSize(m.width, m.height, 96, 24, 48, 12)
 	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, "agent-prompt-frame"), ui.FrameDialog, title+": "+m.promptOwnerLabel(state.request.agentID), screen, nil, false, w, h)
-	frame.Frame().SetIcon(severity.Icon())
+	frame.Frame().SetIcon(severity.Icon(m.rootHost.Tokens().NerdFont()))
 	switch severity {
 	case ui.ConfirmPromptDanger:
 		frame.Frame().SetBorderAccent(ui.ColorError)
@@ -513,8 +513,7 @@ func (m *App) cancelPromptConfirmation(target *confirmation.Screen) {
 	if state == nil {
 		return
 	}
-	m.cancelAgentTurn(state.request.agentID)
-	m.dismissAgentPromptFor(state.request.agentID)
+	m.requestStopAgent(state.request.agentID)
 }
 
 func (m *App) resolveAgentPromptConfirmation(req agentPromptRequest, choice string) {

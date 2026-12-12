@@ -168,7 +168,7 @@ func TestWorkspaceHubVisualAcceptance(t *testing.T) {
 	seedHubHistory(t, store, root, "main")
 	now := time.Now()
 	app.ws = &hubFixtureWorkspace{Workspace: app.ws, usage: hubFixtureUsage(now), storage: hubFixtureStorage(now)}
-	model := &hubVisual{App: app}
+	model := &hubVisual{captureShell: captureShell{App: app}}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	restore := installDetachedMessageSinkForTest(app, p.Send)
@@ -178,7 +178,7 @@ func TestWorkspaceHubVisualAcceptance(t *testing.T) {
 	}
 }
 
-type hubVisual struct{ *App }
+type hubVisual struct{ captureShell }
 
 func (*hubVisual) Init() tea.Cmd { return tickCmd() }
 
@@ -186,35 +186,35 @@ func (m *hubVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			return m, m.openWorkspaceHub(workspacehub.TabOverview)
+			return m, m.App.openWorkspaceHub(workspacehub.TabOverview)
 		case tea.KeyF3:
 			// The agent turn is selected when the timeline arrives.
-			cmd := m.openLocalHistory()
-			m.history.panel.SelectMessage("visual-session", "visual-message")
+			cmd := m.App.openLocalHistory()
+			m.App.history.panel.SelectMessage("visual-session", "visual-message")
 			return m, cmd
 		case tea.KeyF4:
-			return m, m.openWorkspaceHub(workspacehub.TabStorage)
+			return m, m.App.openWorkspaceHub(workspacehub.TabStorage)
 		case tea.KeyF5:
-			m.confirmWorkspaceCleanup(projectstore.StorageTemporary)
+			m.App.confirmWorkspaceCleanup(projectstore.StorageTemporary)
 			return m, nil
 		case tea.KeyF6:
-			if event, ok := m.history.panel.SelectedEvent(); ok {
-				return m, m.openRestorePreview(m.undoEventRequest(event))
+			if event, ok := m.App.history.panel.SelectedEvent(); ok {
+				return m, m.App.openRestorePreview(m.App.undoEventRequest(event))
 			}
 			return m, nil
 		case tea.KeyF7:
-			if tab := m.panelTab(termdock.PanelWorkspace); tab != nil && m.Win.IsFloating(tab.Group) {
-				m.dockPaneWindow(tab.Group)
+			if tab := m.App.panelTab(termdock.PanelWorkspace); tab != nil && m.App.Win.IsFloating(tab.Group) {
+				m.App.dockPaneWindow(tab.Group)
 			}
 			return m, nil
 		case tea.KeyF8:
 			next := workspacehub.Tabs[0]
 			for i, tab := range workspacehub.Tabs {
-				if tab == m.hub.screen.Active() && i+1 < len(workspacehub.Tabs) {
+				if tab == m.App.hub.screen.Active() && i+1 < len(workspacehub.Tabs) {
 					next = workspacehub.Tabs[i+1]
 				}
 			}
-			return m, m.openWorkspaceHub(next)
+			return m, m.App.openWorkspaceHub(next)
 		case tea.KeyF9:
 			return m, tea.Quit
 		}

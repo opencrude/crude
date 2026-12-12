@@ -87,7 +87,6 @@ func New(th *theme.Theme) *Screen {
 		th:      th,
 		tokens:  tokens,
 		heading: "Agents",
-		icon:    "◈",
 	}
 	s.filter = &activityFilterField{Base: ui.NewBase(FilterID), owner: s, field: ui.NewFilterField(FilterID, tokens)}
 	s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
@@ -133,6 +132,10 @@ func (f *activityFilterField) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.
 	f.field.Paint(buf, ox+f.Bounds().X, oy+f.Bounds().Y, ctx)
 }
 func (f *activityFilterField) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.Kind == ui.EventMouseWheel && f.owner != nil {
+		ctx.LocalY += f.Bounds().Y
+		return f.owner.Handle(ctx, evt)
+	}
 	if evt.IsKey() && f.owner != nil && f.owner.list != nil {
 		switch evt.Key.Code {
 		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd, tea.KeyEnter:

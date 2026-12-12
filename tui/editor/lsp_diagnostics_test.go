@@ -23,13 +23,15 @@ func TestDiagnosticGutterAndOverlapShowHighestSeverity(t *testing.T) {
 		role             ui.SemanticColor
 		underline        cell.Attrs
 	}{
-		{"error", DiagError, DiagWarning, '✕', ui.ColorError, cell.AttrUndercurl},
-		{"warning", DiagWarning, DiagInfo, '⚠', ui.ColorWarning, cell.AttrUnderlineDotted},
-		{"information", DiagInfo, DiagHint, 'i', ui.ColorAccent2, cell.AttrUnderline},
+		{"error", DiagError, DiagWarning, 'E', ui.ColorError, cell.AttrUndercurl},
+		{"warning", DiagWarning, DiagInfo, 'W', ui.ColorWarning, cell.AttrUnderlineDotted},
+		{"information", DiagInfo, DiagHint, 'I', ui.ColorAccent2, cell.AttrUnderline},
 	} {
 		for _, reversed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/reversed=%t", tc.name, reversed), func(t *testing.T) {
 				ed := loadEditorText(t, "severity.txt", "abcdefghij\n")
+				ed.th.Tree.Config.UseNerdFont = new(false)
+				ed.tokens.Rebuild(ed.th)
 				ed.SetCursorPosition(1, 0)
 				diags := []insight.LSPDiagnostic{
 					{Line: 0, Col: 0, EndCol: 6, Severity: tc.severity},

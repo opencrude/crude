@@ -146,7 +146,7 @@ func ConvertReader(r io.Reader, ext string) (string, *Meta, error) {
 }
 
 // Header builds a short annotation line describing the conversion.
-// Example: "📄 Converted from PDF (report.pdf, 340 KB)"
+// Example: "Converted from PDF (report.pdf, 340 KB)"
 func Header(path string, meta *Meta) string {
 	var size string
 	switch {
@@ -163,5 +163,5 @@ func Header(path string, meta *Meta) string {
 		label = "document"
 	}
 
-	return fmt.Sprintf("📄 Converted from %s (%s, %s)\n\n", label, filepath.Base(path), size)
+	return fmt.Sprintf("Converted from %s (%s, %s)\n\n", label, filepath.Base(path), size)
 }

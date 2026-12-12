@@ -131,7 +131,7 @@ func (m *App) showDocument(path string, group window.GroupID, activate bool) *Ed
 		}
 		return nil
 	}
-	tab.Icon, tab.DisplayTitle = "✎", ed.BaseTitle()
+	tab.DisplayTitle = ed.BaseTitle()
 	v := &EditorView{Tab: tab.ID, Path: path, Editor: ed}
 	m.EditorState.Views[tab.ID] = v
 	if activate {

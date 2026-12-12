@@ -20,8 +20,18 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
   attributes and scope. Equal timestamps alone do not prove equal file bytes.
   Unchecked replacement retries compare SHA-256 digests while holding write-denying
   read handles. Checked writes instead pin both files against in-place writers
-  before checking the precondition and through both rename attempts. They refuse
-  if an existing file cannot be pinned; an absent target is created without
+  before checking the precondition and through both rename paths. If a reader
+  briefly denies delete sharing, a checked publication waits at most 950 ms
+  in total backoff. Each attempt rechecks the original guards and the caller's
+  precondition. A failed check is never retried. Cleanup of a refused write
+  checks the stage identity and deletes by handle, with the same wait budget.
+  Project scans, Git reviews, editor reads and history capture open workspace
+  files with delete sharing. A reader can finish reading its original file
+  while a save publishes the new one. Readers that need a current path still
+  verify the file identity. A persistent sharing refusal reports the lock;
+  a permission failure or an active writer is not retried as a reader.
+  Checked writes refuse if an existing file cannot be pinned. Crude creates
+  an absent target without
   overwriting a file that appeared in the meantime. No digest scan is needed
   for pinned bytes or for a new target. Multi-file edits pass their reviewed
   destination, stage and backup checks into the shared publisher; a rollback
@@ -114,8 +124,9 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
   mtime, change key and file identity are unchanged, whose object still exists,
   and whose observation is older than the timestamp granule (a same-granule
   write is invisible to metadata, so such files are re-read). Paths the walk did
-  not visit leave the cache. Linux and macOS use the inode change time to
-  detect same-size writes that restore the original mtime. Restore planning
+  not visit leave the cache. On Linux and macOS the scan must be at least
+  two seconds after both mtime and inode change time. A same-size rewrite
+  can restore an old mtime within the same inode clock tick. Restore planning
   never uses the cache and reads every file.
 - A scan walks directories in order and gives the per-file metadata calls (type,
   ignore rule, identity, cached object) to at most eight workers, as Git's

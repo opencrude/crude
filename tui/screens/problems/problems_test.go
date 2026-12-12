@@ -83,8 +83,10 @@ func fixture() Model {
 
 func mount(t *testing.T, w, h int, model Model) (*Screen, *ui.Host) {
 	t.Helper()
-	screen := New(theme.DefaultDark())
-	host := ui.NewHost(theme.DefaultDark(), screen)
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	screen := New(th)
+	host := ui.NewHost(th, screen)
 	screen.SetFocusHandler(func(id ui.ComponentID) { host.Focus(id) })
 	screen.SetModel(model)
 	host.Resize(w, h)
@@ -128,7 +130,7 @@ func TestProblemsAreGroupedAndOrdered(t *testing.T) {
 			t.Fatalf("row %d = %q, want %q\n%s", i, lines[listTop+i], text, strings.Join(lines, "\n"))
 		}
 	}
-	if !strings.Contains(lines[listTop], "a") || !strings.Contains(lines[listTop], "✕ 2") || !strings.Contains(lines[listTop], "⚠ 1") {
+	if !strings.Contains(lines[listTop], "a") || !strings.Contains(lines[listTop], "2E") || !strings.Contains(lines[listTop], "1W") {
 		t.Fatalf("file row lacks folder or counts: %q", lines[listTop])
 	}
 	end := -1
@@ -150,7 +152,7 @@ func TestHeaderShowsCountsAndControlsWithoutStatus(t *testing.T) {
 	screen.SetDockHeaderInset(10)
 	host.MarkLayout()
 	header := paint(host, 140, 8)[0]
-	for _, text := range []string{"✕ 3 errors", "⚠ 2 warnings", "Language settings"} {
+	for _, text := range []string{"3 errors", "2 warnings", "Language settings"} {
 		if !strings.Contains(header, text) {
 			t.Fatalf("header %q lacks %q", header, text)
 		}
@@ -478,12 +480,12 @@ func TestOutOfDateProblemsAreListedApartAndNotCounted(t *testing.T) {
 	screen, host := mount(t, 140, 12, model)
 	lines := paint(host, 140, 12)
 	header := lines[0]
-	for _, text := range []string{"⚠ 1 warning", "2 files awaiting reports"} {
+	for _, text := range []string{"1 warning", "2 files awaiting reports"} {
 		if !strings.Contains(header, text) {
 			t.Fatalf("header %q lacks %q", header, text)
 		}
 	}
-	if strings.Contains(header, "✕") {
+	if strings.Contains(header, "1 error") {
 		t.Fatalf("out-of-date problems were counted as errors: %q", header)
 	}
 	order := []string{"edit.go", "old.go", "new.go", "current warning"}
@@ -522,7 +524,7 @@ func TestSetupProblemsAreListedApartAndNotCounted(t *testing.T) {
 	screen, host := mount(t, 140, 12, model)
 	lines := paint(host, 140, 12)
 	header := lines[0]
-	if !strings.Contains(header, "✕ 1 error") || !strings.Contains(header, "1 setup") || strings.Contains(header, "2 errors") {
+	if !strings.Contains(header, "1 error") || !strings.Contains(header, "1 setup") || strings.Contains(header, "2 errors") {
 		t.Fatalf("header = %q", header)
 	}
 	if !strings.Contains(lines[listTop], "main.go") || !strings.Contains(lines[listTop+2], "codec_impl.c") {
@@ -543,7 +545,7 @@ func TestNarrowProblemHeaderKeepsWarningCount(t *testing.T) {
 	model := Model{Checked: true, Refresh: true, Problems: []Problem{{Path: "/w/main.go", Severity: Warning, Message: "printf warning"}},
 		Status: Status{Text: "Project checks:", Servers: "1 server running, 1 stopped with an error", Progress: []string{"another server: Could not start"}}}
 	_, host := mount(t, 40, 12, model)
-	if got := paint(host, 40, 12)[0]; !strings.Contains(got, "⚠ 1") {
+	if got := paint(host, 40, 12)[0]; !strings.Contains(got, "1W") {
 		t.Fatalf("warning count disappeared: %q", got)
 	}
 }
@@ -552,7 +554,7 @@ func TestUnverifiedProblemsStayVisibleWithoutConfirmedCount(t *testing.T) {
 	screen, host := mount(t, 40, 12, Model{Checked: true, Problems: []Problem{{Path: "/w/main.ts", Severity: Error,
 		Message: "possibly an error", Freshness: insight.FreshUnverified, Note: "Not confirmed"}}})
 	lines := paint(host, 40, 12)
-	if !strings.Contains(lines[0], "1 not confirmed") || strings.Contains(lines[0], "✕") ||
+	if !strings.Contains(lines[0], "1 not confirmed") || strings.Contains(lines[0], "1 error") ||
 		!strings.Contains(strings.Join(lines, "\n"), "possibly an error") || screen.OpenSelected() != nil {
 		t.Fatalf("unverified finding was hidden or treated as confirmed:\n%s", strings.Join(lines, "\n"))
 	}

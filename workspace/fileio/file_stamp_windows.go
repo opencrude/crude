@@ -24,5 +24,7 @@ func statFileChangeTime(path string) (os.FileInfo, int64, error) {
 		return nil, 0, err
 	}
 	changed, err := fileChangeTime(file)
-	return info, changed, err
+	// Match Unix stamp units. FILETIME counts 100 ns ticks since 1601.
+	ft := windows.Filetime{LowDateTime: uint32(changed), HighDateTime: uint32(changed >> 32)}
+	return info, ft.Nanoseconds(), err
 }

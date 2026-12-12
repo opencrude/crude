@@ -21,6 +21,7 @@ func TestWindowFrameTitleTruncatesByGraphemeColumns(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			th := theme.DefaultDark()
+			th.Tree.Config.UseNerdFont = new(false)
 			frame := NewWindowFrame("unicode-title", FrameWindow, NewTokenSet(th))
 			frame.SetTitle(tc.title)
 			bounds := Rect{X: 4, Y: 2, W: 12, H: 4}
@@ -48,8 +49,8 @@ func TestWindowFrameTitleTruncatesByGraphemeColumns(t *testing.T) {
 			}
 
 			ox := originX + bounds.X
-			if gotClose := buf.Get(ox+bounds.W-2, titleY).Char; gotClose != '✕' {
-				t.Fatalf("close glyph=%q, want ✕ after truncated title", gotClose)
+			if gotClose := buf.Get(ox+bounds.W-2, titleY).Char; gotClose != 'x' {
+				t.Fatalf("close glyph=%q, want x after truncated title", gotClose)
 			}
 			if gotCorner := buf.Get(ox, titleY).Char; gotCorner != '╭' {
 				t.Fatalf("parent-local top-left=%q, want ╭", gotCorner)

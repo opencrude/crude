@@ -133,7 +133,7 @@ func TestChatFileLinksVisualAcceptance(t *testing.T) {
 		t.Skip("requires scripts/tuishot.sh")
 	}
 	app, path := fileLinkApp(t, 160, 40)
-	model := &fileLinkVisualModel{App: app, path: path}
+	model := &fileLinkVisualModel{captureShell: captureShell{App: app}, path: path}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -150,7 +150,7 @@ func TestChatFileLinksVisualAcceptance(t *testing.T) {
 }
 
 type fileLinkVisualModel struct {
-	*App
+	captureShell
 	path    string
 	phase   int
 	failure error
@@ -164,7 +164,7 @@ type fileLinkEvidenceMsg struct {
 func (m *fileLinkVisualModel) Init() tea.Cmd {
 	// This synthetic App does not use NewApp's settings bootstrap. Publish the
 	// same policy and host mode before native paint, especially in VTE.
-	m.applyTextDirectionSettings(m.ws.LoadAppSettings())
+	m.App.applyTextDirectionSettings(m.App.ws.LoadAppSettings())
 	return tickCmd()
 }
 

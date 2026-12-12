@@ -114,7 +114,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	group := tab.Group
 	app.paintShellFrame()
 	pw := app.panes.layout.windows[group]
-	if first, _, _ := strings.Cut(paneWindowText(t, app, group), "\n"); !strings.Contains(first, "⧉") || !strings.Contains(first, "⇲") {
+	if first, _, _ := strings.Cut(paneWindowText(t, app, group), "\n"); !strings.Contains(first, termdock.MoveToTab.ForFont(app.rootHost.Tokens().NerdFont())) || !strings.Contains(first, termdock.DockWindow.ForFont(app.rootHost.Tokens().NerdFont())) {
 		t.Fatalf("a surface window offers no move to the main tabs: %q", first)
 	}
 	x, y := pw.fw.Position()
@@ -148,8 +148,8 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	}
 }
 
-// Only a window that holds a workspace surface alone offers ⧉; a window of
-// files or agents already returns to the main tabs with ⇲.
+// A surface window offers Move to tab. Files and agents already return
+// to the main tabs with Dock, so they must not have a second button.
 func TestPaneWindowOffersMainTabsOnlyForSurfaces(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	defer ws.Close()
@@ -162,7 +162,7 @@ func TestPaneWindowOffersMainTabsOnlyForSurfaces(t *testing.T) {
 		t.Fatal("the file did not open in a window")
 	}
 	actions := app.paneWindowTitleActions(group)
-	if len(actions) != 2 || actions[0].Glyph != "⇲" || actions[0].Hint != "Move to the main tabs" {
+	if len(actions) != 2 || actions[0].Glyph != termdock.DockWindow.ForFont(app.rootHost.Tokens().NerdFont()) || actions[0].Hint != "Move to the main tabs" {
 		t.Fatalf("file window actions = %+v", actions)
 	}
 	for _, action := range actions {
@@ -180,7 +180,8 @@ func TestDockHeaderOffersPlacementControls(t *testing.T) {
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	app.paintShellFrame()
 	plain := bufferPlain(app.mainSurf.Buffer())
-	for _, want := range []string{"⧉", "⇱", "⌄"} {
+	nerd := app.rootHost.Tokens().NerdFont()
+	for _, want := range []string{termdock.MoveToTab.ForFont(nerd), termdock.MoveToWindow.ForFont(nerd), (ui.ActionIcon{Text: "_", Nerd: "\ueab4"}).ForFont(nerd)} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("dock header lacks %q", want)
 		}

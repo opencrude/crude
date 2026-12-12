@@ -219,7 +219,7 @@ func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
 				if st == StateFocused {
 					mark = fg // the accent fill would hide an accent mark
 				}
-				buf.WriteString(x+left, y, contextMenuMark, mark, bg, attr)
+				buf.WriteString(x+left, y, CheckIcon.ForFont(tokens.NerdFont()), mark, bg, attr)
 			}
 			left += contextMenuMarkW
 		}

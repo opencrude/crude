@@ -40,7 +40,7 @@ func TestUpdateVisualAcceptance(t *testing.T) {
 	cfg.Updates.Mode = setting.UpdatesNotify
 	ws.SetAppDefaults(cfg)
 	release := make(chan struct{})
-	model := &updateVisualModel{App: app, port: w, release: release, proof: os.Getenv("CRUDE_UPDATE_PROOF")}
+	model := &updateVisualModel{captureShell: captureShell{App: app}, port: w, release: release, proof: os.Getenv("CRUDE_UPDATE_PROOF")}
 	defer model.releaseSave()
 	ws.OnAppPreferencesCommit = func(edits []setting.Edit) (setting.App, error) {
 		<-release
@@ -68,7 +68,7 @@ func TestUpdateVisualAcceptance(t *testing.T) {
 }
 
 type updateVisualModel struct {
-	*App
+	captureShell
 	port     *updateTestWorkspace
 	release  chan struct{}
 	released bool
@@ -92,9 +92,9 @@ func (m *updateVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := m.App.Update(workspace.StatusCenterHydratedMsg{})
 			return m, cmd
 		case tea.KeyF3:
-			m.clearConnectionHover()
-			m.openApplicationSettings()
-			window := m.activeSettingsPage()
+			m.App.clearConnectionHover()
+			m.App.openApplicationSettings()
+			window := m.App.activeSettingsPage()
 			body := window
 			for i, c := range body.Model().Categories() {
 				if c.Name == "General" {
@@ -107,7 +107,7 @@ func (m *updateVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if frame := settingsHostForTest(m.App, window); frame != nil {
 				frame.MarkLayout()
 			}
-			m.markSettingsChanged(window)
+			m.App.markSettingsChanged(window)
 			return m, nil
 		case tea.KeyF4:
 			return m, m.observeUpdateFrame()
@@ -119,14 +119,14 @@ func (m *updateVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	_, cmd := m.App.Update(msg)
-	if _, ok := msg.(settingsAutoSaveMsg); ok && len(m.settings.saves) > 0 {
-		progress := shellport.PreferencesSaveProgressMsg{Owner: m.ws, SaveID: m.settings.saveGeneration, Text: "Waiting for an account change to finish"}
+	if _, ok := msg.(settingsAutoSaveMsg); ok && len(m.App.settings.saves) > 0 {
+		progress := shellport.PreferencesSaveProgressMsg{Owner: m.App.ws, SaveID: m.App.settings.saveGeneration, Text: "Waiting for an account change to finish"}
 		return m, tea.Batch(cmd, func() tea.Msg { return progress })
 	}
 	return m, cmd
 }
 func (m *updateVisualModel) observeUpdateFrame() tea.Cmd {
-	src := m.compositor.CurrentSurface()
+	src := m.App.compositor.CurrentSurface()
 	grid := uv.NewScreenBuffer(src.Bounds().Dx(), src.Bounds().Dy())
 	src.Draw(grid, grid.Bounds())
 	var text strings.Builder
@@ -152,7 +152,7 @@ func (m *updateVisualModel) observeUpdateFrame() tea.Cmd {
 				m.failures = append(m.failures, "General did not paint "+label)
 			}
 		}
-		for _, category := range m.activeSettingsPage().Model().Categories() {
+		for _, category := range m.App.activeSettingsPage().Model().Categories() {
 			if category.Name == "Updates" {
 				m.failures = append(m.failures, "the standalone Updates page remains")
 			}
@@ -164,8 +164,8 @@ func (m *updateVisualModel) observeUpdateFrame() tea.Cmd {
 		}
 	case 6:
 		want = "Off"
-		body := m.activeSettingsPage()
-		if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || strings.Contains(text.String(), "Unsaved") || m.ws.LoadAppSettings().Updates.ModeOrDefault() != setting.UpdatesOff {
+		body := m.App.activeSettingsPage()
+		if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || strings.Contains(text.String(), "Unsaved") || m.App.ws.LoadAppSettings().Updates.ModeOrDefault() != setting.UpdatesOff {
 			m.failures = append(m.failures, "the completed save did not publish Off")
 		}
 	}

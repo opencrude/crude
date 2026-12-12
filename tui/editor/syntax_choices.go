@@ -79,7 +79,7 @@ func buildSyntaxChoices() syntaxChoiceIndex {
 				}
 				name += " (" + variant + ")"
 			}
-			add(syntaxChoice{SyntaxChoice: SyntaxChoice{ID: language.ID, Name: name}, catalogID: language.ID, grammar: grammar},
+			add(syntaxChoice{ID: language.ID, Name: name, catalogID: language.ID, grammar: grammar},
 				append([]string{language.ID}, language.Linguist...), append(slices.Clone(language.Extensions), language.Filenames...))
 		}
 	}
@@ -120,7 +120,7 @@ func buildSyntaxChoices() syntaxChoiceIndex {
 			files = append(files, language.Filenames...)
 		}
 		if _, exists := index.byID[id]; !exists {
-			add(syntaxChoice{SyntaxChoice: SyntaxChoice{ID: id, Name: cfg.Name}, catalogID: language.ID, lexer: lexer}, labels, files)
+			add(syntaxChoice{ID: id, Name: cfg.Name, catalogID: language.ID, lexer: lexer}, labels, files)
 		}
 	}
 	slices.SortFunc(index.items, func(a, b SyntaxChoice) int {

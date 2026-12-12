@@ -45,11 +45,11 @@ func (m *App) applyWorkspaceListing(msg launcherWorkspacesMsg) {
 // state. Activity installation invalidates it. The per-frame sidebar bind
 // reuses rows instead of formatting every path, badge and tooltip again.
 type workspaceRowsCache struct {
-	first     *projectstore.Info
-	size      int
-	root, err string
-	loading   bool
-	items     []ui.ListItem
+	first         *projectstore.Info
+	size          int
+	root, err     string
+	loading, nerd bool
+	items         []ui.ListItem
 }
 
 func (m *App) workspaceRootMatches(path string) bool {
@@ -70,7 +70,7 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		first = &m.workspaces.infos[0]
 	}
 	if rows := state.rows; rows.items != nil && rows.first == first && rows.size == len(m.workspaces.infos) &&
-		rows.root == root && rows.err == m.workspaces.listError && rows.loading == m.workspaces.listLoading {
+		rows.nerd == m.rootHost.Tokens().NerdFont() && rows.root == root && rows.err == m.workspaces.listError && rows.loading == m.workspaces.listLoading {
 		return rows.items
 	}
 	items := make([]ui.ListItem, 1, len(m.workspaces.infos)+2)
@@ -87,7 +87,7 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		summary := state.counts[info.ID]
 		items = append(items, ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir,
 			Label: projectstore.DisplayName(info), Detail: detail, Subtitle: info.ShortPath(), Active: current,
-			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(summary), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, summary)})
+			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(summary, m.rootHost.Tokens().NerdFont()), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, summary)})
 	}
 	if m.workspaces.listError != "" {
 		items = append(items, ui.ListItem{ID: "workspace.error", Label: "Couldn’t refresh · " + m.workspaces.listError, Disabled: true})
@@ -95,7 +95,7 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		items = append(items, ui.ListItem{ID: "workspace.empty", Label: "No recent workspaces", Disabled: true})
 	}
 	state.rows = workspaceRowsCache{first: first, size: len(m.workspaces.infos), root: root, err: m.workspaces.listError,
-		loading: m.workspaces.listLoading, items: items}
+		loading: m.workspaces.listLoading, nerd: m.rootHost.Tokens().NerdFont(), items: items}
 	return items
 }
 
@@ -156,7 +156,7 @@ func (m *App) workspaceSwitcherItems() []ui.ContextMenuItem {
 		}
 		items = append(items, ui.ContextMenuItem{
 			ID: path, Label: projectstore.DisplayName(info), Detail: detail, Disabled: current && !m.fileOnly(),
-			SearchText: path, Trailing: launcher.WorkspaceBadges(m.workspaces.activity.counts[info.ID]),
+			SearchText: path, Trailing: launcher.WorkspaceBadges(m.workspaces.activity.counts[info.ID], m.rootHost.Tokens().NerdFont()),
 			Action: func() {
 				if m.ws == owner && m.workspaces.switchGen.Load() == generation {
 					m.runDetachedAsyncCmd(m.launcherOpenFolder(path))

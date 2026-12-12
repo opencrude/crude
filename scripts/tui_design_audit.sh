@@ -17,6 +17,24 @@ fail=0
 
 echo "== TUI design audit =="
 
+# Crude's own icons use the font preference, not emoji. Width calibration
+# must still measure arbitrary user content. Only the launcher animates emoji.
+emoji="$(rg -n '\p{Emoji_Presentation}|\x{fe0f}|\\U0001[fF]|\\u[fF][eE]0[fF]|[✓✗✕✦✧✎⌂⑂◆◇▧↶◐▪☐]' \
+  --glob '*.go' --glob '!**/*test.go' --glob '!tui/rendering/width.go' tui agent/docconv)" || {
+  status=$?
+  if [[ $status -ne 1 ]]; then exit "$status"; fi
+}
+while IFS= read -r line; do
+  [[ -n "$line" ]] || continue
+  [[ "$line" =~ :[0-9]+:[[:space:]]*// ]] && continue
+  case "${line//\\//}" in
+    tui/screens/launcher/action_card.go:*'frames := [...]string{'*) ;;
+    # These are symbols in a notebook's math, not controls.
+    tui/screens/notebookview/latex_tables.go:*'symOrd("✓")'*|tui/screens/notebookview/latex_tables.go:*'symOrd("◇")'*) ;;
+    *) echo "FAIL: use a Nerd Font icon with an ASCII or plain label fallback: $line"; fail=1 ;;
+  esac
+done <<< "$emoji"
+
 # A pane rule is a mounted resize control, not a feature-painted column.
 # The remaining strokes below are closed card outlines and a transient drop
 # outline, not boundaries between panes. Inline labels and tree guides are

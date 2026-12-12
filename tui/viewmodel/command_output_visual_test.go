@@ -58,7 +58,7 @@ func TestCommandOutputVisualAcceptance(t *testing.T) {
 		state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 	}
 	app.syncAgentMessages(state.ID, false)
-	model := &commandOutputVisualModel{App: app, owner: state.ID, t: t}
+	model := &commandOutputVisualModel{captureShell: captureShell{App: app}, owner: state.ID, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -68,7 +68,7 @@ func TestCommandOutputVisualAcceptance(t *testing.T) {
 }
 
 type commandOutputVisualModel struct {
-	*App
+	captureShell
 	owner string
 	t     *testing.T
 	light bool
@@ -80,16 +80,16 @@ func (m *commandOutputVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.subPaneProjections.Existing(m.owner).renderer.ToggleDisclosure("async")
+			m.App.subPaneProjections.Existing(m.owner).renderer.ToggleDisclosure("async")
 			return m, nil
 		case tea.KeyF3:
-			state := m.ws.AgentMgr().Node(m.owner).State
+			state := m.App.ws.AgentMgr().Node(m.owner).State
 			messages := state.Messages.Messages()
 			var records []sessiondb.MessageWithMeta
 			for _, message := range messages {
 				records = append(records, sessiondb.MessageWithMeta{Msg: provider.ChatMessage{Role: message.Role}, Meta: sessiondb.DisplayMeta{SnapshotVersion: sessiondb.ConversationSnapshotVersion, Snapshots: []conversation.Message{message}}})
 			}
-			m.subPaneProjections.Existing(m.owner).renderer.SyncMessages(ChatMessagesFromViews(workspace.ConvertMessagesForDisplay(records)), state.Messages.Version()+1, 0)
+			m.App.subPaneProjections.Existing(m.owner).renderer.SyncMessages(ChatMessagesFromViews(workspace.ConvertMessagesForDisplay(records)), state.Messages.Version()+1, 0)
 			return m, nil
 		case tea.KeyF4:
 			m.light = !m.light
@@ -97,7 +97,7 @@ func (m *commandOutputVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF9:
 			if proof := os.Getenv("CRUDE_VISUAL_PROOF"); proof != "" {

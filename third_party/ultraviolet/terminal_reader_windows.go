@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf16"
 
 	"github.com/charmbracelet/x/ansi"
@@ -29,26 +28,21 @@ func (d *TerminalReader) streamData(ctx context.Context, readc chan []byte) erro
 	d.vtInput = cc.newMode&windows.ENABLE_VIRTUAL_TERMINAL_INPUT != 0
 
 	var buf bytes.Buffer
-	var records []xwindows.InputRecord
-	var err error
+	records := make([]xwindows.InputRecord, readBufSize)
 	for {
-		for {
-			records, err = peekNConsoleInputs(cc.conin, readBufSize)
-			if cc.isCanceled() {
-				return cancelreader.ErrCanceled
-			}
-			if err != nil {
-				return err
-			}
-			if len(records) > 0 {
-				break
-			}
-
-			// Sleep for a bit to avoid busy waiting.
-			time.Sleep(10 * time.Millisecond)
+		// The console handle signals as soon as input is ready. The timeout
+		// bounds idle cancellation, not key latency. Do not sleep between reads.
+		ready, err := windows.WaitForSingleObject(cc.conin, 16)
+		if cc.isCanceled() || ctx.Err() != nil {
+			return cancelreader.ErrCanceled
 		}
-
-		records, err = readNConsoleInputs(cc.conin, uint32(len(records))) //nolint:gosec
+		if err != nil {
+			return err
+		}
+		if ready == uint32(windows.WAIT_TIMEOUT) {
+			continue
+		}
+		n, err := readConsoleInput(cc.conin, records)
 		if cc.isCanceled() {
 			return cancelreader.ErrCanceled
 		}
@@ -59,7 +53,10 @@ func (d *TerminalReader) streamData(ctx context.Context, readc chan []byte) erro
 		// We convert Windows Input Records to VT input sequences for easier
 		// processing especially when dealing with UTF-16 decoding and
 		// Win32-Input-Mode processing.
-		d.serializeWin32InputRecords(records, &buf)
+		d.serializeWin32InputRecords(records[:n], &buf)
+		if buf.Len() == 0 {
+			continue
+		}
 
 		select {
 		case <-ctx.Done():
@@ -185,6 +182,18 @@ func (d *TerminalReader) serializeWin32InputRecords(records []xwindows.InputReco
 	}
 }
 
+var getAsyncKeyState = windows.NewLazySystemDLL("user32.dll").NewProc("GetAsyncKeyState")
+
+// The console's control-key flags do not include either Windows key.
+func (*conInputReader) windowsKeyHeld() bool {
+	for _, key := range [...]uintptr{xwindows.VK_LWIN, xwindows.VK_RWIN} {
+		if state, _, _ := getAsyncKeyState.Call(key); state&0x8000 != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *TerminalReader) writeVTConsoleKey(buf *bytes.Buffer, event xwindows.KeyEventRecord) {
 	// VT text comes from key presses. An Alt-code commit is the exception:
 	// ConPTY represents unmappable UTF-16 units as a bare Alt press followed
@@ -215,7 +224,10 @@ func (d *TerminalReader) writeVTConsoleKey(buf *bytes.Buffer, event xwindows.Key
 		d.vtHighSurrogate = event.Char
 		return
 	}
-	if event.KeyDown && shouldEncodeWin32ControlChord(event) {
+	// A real VK_ESCAPE is already unambiguous. Preserve it as a complete
+	// key, including Shift and Alt. VK=0 records can be fragments of a VT
+	// sequence and must still go through normal stream disambiguation.
+	if event.KeyDown && (event.VirtualKeyCode == xwindows.VK_ESCAPE || shouldEncodeWin32ControlChord(event)) {
 		writeWin32InputKeyEvent(buf, event)
 		return
 	}
@@ -299,16 +311,6 @@ func highWord(data uint32) uint16 {
 	return uint16((data & 0xFFFF0000) >> 16) //nolint:gosec
 }
 
-func readNConsoleInputs(console windows.Handle, maxEvents uint32) ([]xwindows.InputRecord, error) {
-	if maxEvents == 0 {
-		return nil, fmt.Errorf("maxEvents cannot be zero")
-	}
-
-	records := make([]xwindows.InputRecord, maxEvents)
-	n, err := readConsoleInput(console, records)
-	return records[:n], err
-}
-
 func readConsoleInput(console windows.Handle, inputRecords []xwindows.InputRecord) (uint32, error) {
 	if len(inputRecords) == 0 {
 		return 0, fmt.Errorf("size of input record buffer cannot be zero")
@@ -319,28 +321,6 @@ func readConsoleInput(console windows.Handle, inputRecords []xwindows.InputRecor
 	err := xwindows.ReadConsoleInput(console, &inputRecords[0], uint32(len(inputRecords)), &read) //nolint:gosec
 
 	return read, err //nolint:wrapcheck
-}
-
-func peekConsoleInput(console windows.Handle, inputRecords []xwindows.InputRecord) (uint32, error) {
-	if len(inputRecords) == 0 {
-		return 0, fmt.Errorf("size of input record buffer cannot be zero")
-	}
-
-	var read uint32
-
-	err := xwindows.PeekConsoleInput(console, &inputRecords[0], uint32(len(inputRecords)), &read) //nolint:gosec
-
-	return read, err //nolint:wrapcheck
-}
-
-func peekNConsoleInputs(console windows.Handle, maxEvents uint32) ([]xwindows.InputRecord, error) {
-	if maxEvents == 0 {
-		return nil, fmt.Errorf("maxEvents cannot be zero")
-	}
-
-	records := make([]xwindows.InputRecord, maxEvents)
-	n, err := peekConsoleInput(console, records)
-	return records[:n], err
 }
 
 //nolint:unused

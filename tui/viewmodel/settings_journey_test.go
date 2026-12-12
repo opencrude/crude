@@ -56,11 +56,18 @@ func TestSettingsTouchFindAndRows(t *testing.T) {
 		body, _ = app.openSettingsPage("editor", "")
 		host = settingsHostForTest(app, body)
 		app.View()
+		// A phone page taps Find. A desktop page has no link: Ctrl+F opens it.
+		phone := body.Bounds().W <= 60
 		r, ok = host.ScreenRect(ui.NewID(body.ID(), "find"))
-		if !ok || r.Empty() {
-			t.Fatalf("%d no Find", w)
+		if shown := ok && !r.Empty(); shown != phone {
+			t.Fatalf("%d Find link shown=%v on a %d-column page", w, shown, body.Bounds().W)
 		}
-		rowJourneyClick(t, app, r.X+1, r.Y, tea.MouseLeft)
+		if phone {
+			rowJourneyClick(t, app, r.X+1, r.Y, tea.MouseLeft)
+		} else {
+			_, cmd := app.Update(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+			runAppCommand(t, app, cmd)
+		}
 		if host.Focused() != ui.NewID(body.ID(), "find-query") {
 			t.Fatalf("%d Find focus = %q", w, host.Focused())
 		}
@@ -84,39 +91,39 @@ func TestSettingsJourneyVisual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := &settingsJourneyVisual{App: settingsJourney(t, w, h)}
+	model := &settingsJourneyVisual{captureShell: captureShell{App: settingsJourney(t, w, h)}}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.SetProgram(p)
+	model.App.SetProgram(p)
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-type settingsJourneyVisual struct{ *App }
+type settingsJourneyVisual struct{ captureShell }
 
 func (v *settingsJourneyVisual) Init() tea.Cmd { return tickCmd() }
 func (v *settingsJourneyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			v.openSettingsPage(settingsui.PageAccounts, "")
+			v.App.openSettingsPage(settingsui.PageAccounts, "")
 		case tea.KeyF3:
-			v.activeSettingsPage().ShowAccountSetup()
-			v.markSettingsChanged(v.activeSettingsPage())
+			v.App.activeSettingsPage().ShowAccountSetup()
+			v.App.markSettingsChanged(v.App.activeSettingsPage())
 		case tea.KeyF4:
-			v.openSettingsPage(settingsui.PageAgents, "")
+			v.App.openSettingsPage(settingsui.PageAgents, "")
 		case tea.KeyF5:
-			v.openSettingsPage("editor", "")
+			v.App.openSettingsPage("editor", "")
 		case tea.KeyF6:
-			v.openSettingsPage("appearance", "")
+			v.App.openSettingsPage("appearance", "")
 		case tea.KeyF7:
-			v.openSettingsPage(settingsui.PageLanguageTools, "")
+			v.App.openSettingsPage(settingsui.PageLanguageTools, "")
 		case tea.KeyF8:
-			v.openSettingsRail()
+			v.App.openSettingsRail()
 		case tea.KeyF9:
 			return v, tea.Quit
 		case tea.KeyF10:
-			body, _ := v.openSettingsPage(settingsui.PageAccounts, "")
+			body, _ := v.App.openSettingsPage(settingsui.PageAccounts, "")
 			body.ShowAccounts()
 			body.Model().SelectAccountForTest("chatgpt")
 			open := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
@@ -131,7 +138,7 @@ func (v *settingsJourneyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					{ID: "second", Title: "Weekly reset", ExpiresAt: now.Add(96 * time.Hour)},
 				}},
 			}
-			return v, v.applyRemoteSettingsMessage(read.Target, settingsui.PlanUsageResultMsg{Target: read.Target, AccountID: read.AccountID, Generation: read.Generation, Usage: usage})
+			return v, v.App.applyRemoteSettingsMessage(read.Target, settingsui.PlanUsageResultMsg{Target: read.Target, AccountID: read.AccountID, Generation: read.Generation, Usage: usage})
 		default:
 			_, cmd := v.App.Update(msg)
 			return v, cmd

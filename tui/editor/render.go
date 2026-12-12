@@ -178,7 +178,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 			if x == gutter.diagX {
 				// Diagnostic icon column.
 				if lineSev > 0 {
-					cluster := ui.DiagnosticGlyph(lineSev)
+					cluster := ui.DiagnosticGlyph(lineSev, e.tokens.NerdFont())
 					iconColor := e.tokens.Color(ui.DiagnosticColor(lineSev))
 					buf.Set(x, bufY, cell.NewClusterCell(cluster, max(1, rendering.VisibleWidth(cluster)), iconColor, gutterBg, 0))
 				} else {
@@ -507,7 +507,12 @@ func (e *Editor) gutterGeometry() gutterGeometry {
 	}
 	// Fixed lanes prevent source movement while diagnostics/Git arrive:
 	// diagnostic, right-aligned number, change rail, deletion/source gap.
-	diagWidth := max(rendering.VisibleWidth("✕"), rendering.VisibleWidth("⚠"), rendering.VisibleWidth("ℹ"))
+	diagWidth := 1
+	if e.tokens.NerdFont() {
+		for _, sev := range [...]int{DiagError, DiagWarning, DiagInfo, DiagHint} {
+			diagWidth = max(diagWidth, rendering.VisibleWidth(ui.DiagnosticGlyph(sev, true)))
+		}
+	}
 	numberX := diagWidth + 1
 	railX := numberX + digits + 1
 	return gutterGeometry{diagX: 0, foldX: numberX - 1, numberX: numberX, numberW: digits, railX: railX, gapX: railX + 1, width: railX + 2}
@@ -530,18 +535,9 @@ func (e *Editor) renderStatusLine(w int) string {
 	if e.Modified() {
 		left += " ●"
 	}
-	if errs, warns, hints := e.DiagnosticCounts(); errs > 0 || warns > 0 || hints > 0 {
-		var parts []string
-		if errs > 0 {
-			parts = append(parts, "✕"+strconv.Itoa(errs))
-		}
-		if warns > 0 {
-			parts = append(parts, "⚠"+strconv.Itoa(warns))
-		}
-		if hints > 0 {
-			parts = append(parts, "ℹ"+strconv.Itoa(hints))
-		}
-		left += "  " + strings.Join(parts, " ")
+	errs, warns, hints := e.DiagnosticCounts()
+	if counts := ui.DiagnosticSummary(errs, warns, hints, e.tokens.NerdFont()); counts != "" {
+		left += "  " + counts
 	}
 	right := strconv.Itoa(e.cursor.Line+1) + ":" + strconv.Itoa(e.cursor.Col+1) + "  " + strconv.Itoa(lc) + "L"
 	padding := max(w-rendering.VisibleWidth(left)-rendering.VisibleWidth(right)-2, 1)

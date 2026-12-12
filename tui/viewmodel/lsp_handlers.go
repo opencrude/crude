@@ -82,7 +82,7 @@ func (m *App) wireLSPDiagnostics() {
 	m.lsp.cursor = insight.DiagnosticCursor{}
 	m.lsp.facts = nil
 	m.lsp.retired = nil
-	m.problems.errors, m.problems.warnings = 0, 0
+	m.problems.errors, m.problems.warnings, m.problems.info = 0, 0, 0
 	m.problems.reset()
 	m.lsp.treeProjection = nil
 }

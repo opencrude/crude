@@ -17,13 +17,12 @@ const (
 	TableAlignRight
 )
 
-// TableColumn is one column definition for a Table. Width sizing reuses the
-// Grid track rules: GridTrackFixed, GridTrackFraction, or GridTrackAuto
-// (widest cell / header label).
+// TableColumn fits its heading and values. A positive Width reserves a
+// specific span, for example for a control. Spare space follows the data.
 type TableColumn struct {
 	ID    string
 	Label string
-	Track GridTrack
+	Width int
 	Align TableColumnAlign
 }
 
@@ -75,7 +74,7 @@ func NewTable(id ComponentID, tokens *TokenSet) *Table {
 		sel:      NewSelectionModel(false),
 		scroll:   NewScrollModel(),
 		tokens:   tokens,
-		hoverIdx: -1,
+		hoverIdx: -1, columnGap: TableMinGap,
 		activate: "table.activate",
 	}
 }
@@ -99,8 +98,7 @@ func (t *Table) SetShowHeader(show bool) {
 	}
 }
 
-// SetColumnGap reserves unpainted cells between columns. The default is zero;
-// compact settings tables opt in so truncated names cannot touch status text.
+// SetColumnGap reserves unpainted cells between columns. The default is TableMinGap.
 func (t *Table) SetColumnGap(gap int) {
 	t.columnGap = max(0, gap)
 	t.recomputeWidths()
@@ -187,7 +185,7 @@ func (t *Table) Layout(_ LayoutContext, r Rect) {
 	t.recomputeWidths()
 }
 
-func (t *Table) measureAutoColumns() {
+func (t *Table) measureColumns() {
 	generation := rendering.WidthProfileGeneration()
 	if t.natural != nil && t.widthGen == generation {
 		return
@@ -196,7 +194,8 @@ func (t *Table) measureAutoColumns() {
 	t.natural = make([]int, len(t.cols))
 	t.headings = make([]int, len(t.cols))
 	for i, col := range t.cols {
-		if col.Track.Kind != GridTrackAuto {
+		if col.Width > 0 {
+			t.natural[i], t.headings[i] = col.Width, col.Width
 			continue
 		}
 		heading := 1
@@ -212,78 +211,24 @@ func (t *Table) measureAutoColumns() {
 	}
 }
 
-// recomputeWidths resolves column widths from GridTrack rules and the bounds.
+// recomputeWidths shares one content projection between header, cells and
+// hit testing. Selection and scrolling do not remeasure the rows.
 func (t *Table) recomputeWidths() {
-	availW := t.Bounds().W
-	if availW <= 0 {
-		availW = 80
-	}
-	availW -= t.actionWidth()
 	n := len(t.cols)
+	available := max(0, t.Bounds().W-t.actionWidth())
 	gap := t.columnGap
 	if n > 1 {
-		gap = min(gap, max(0, (availW-n)/(n-1)))
+		gap = min(gap, max(0, (available-n)/(n-1)))
 	}
-	availW = max(0, availW-gap*max(0, n-1))
-	t.measureAutoColumns()
-	widths := append([]int(nil), t.natural...)
-	colX := make([]int, n)
-	fixed, auto, autoCount, totalFrac, fracCount := 0, 0, 0, 0, 0
-	for i, c := range t.cols {
-		switch c.Track.Kind {
-		case GridTrackFixed:
-			fixed += max(1, c.Track.Size)
-		case GridTrackFraction:
-			totalFrac += max(1, c.Track.Size)
-			fracCount++
-		default:
-			auto += widths[i]
-			autoCount++
-		}
-	}
-	autoBudget := max(0, availW-fixed)
-	if totalFrac > 0 {
-		// In a mixed table, compact columns can use their natural width
-		// up to their share of the row. Long metadata cannot displace
-		// every flexible column at a narrow width.
-		autoBudget = autoBudget * autoCount / (autoCount + fracCount)
-	}
-	if auto > autoBudget {
-		FitTableWidths(widths, t.headings, autoBudget)
-		auto = sumInts(widths)
-	}
-	for i, c := range t.cols {
-		if c.Track.Kind == GridTrackFixed {
-			widths[i] = max(1, c.Track.Size)
-		}
-	}
-	if totalFrac > 0 {
-		remain := max(0, availW-fixed-auto)
-		assigned := 0
-		lastFrac := -1
-		for i, col := range t.cols {
-			if col.Track.Kind != GridTrackFraction {
-				continue
-			}
-			lastFrac = i
-			w := remain * max(1, col.Track.Size) / totalFrac
-			widths[i] = w
-			assigned += w
-		}
-		if lastFrac >= 0 && remain-assigned > 0 {
-			widths[lastFrac] += remain - assigned
-		}
-	}
+	t.measureColumns()
+	t.widths = append(t.widths[:0], t.natural...)
+	FitTableWidths(t.widths, t.headings, available-gap*max(0, n-1))
+	t.colX = t.colX[:0]
 	x := t.actionWidth() / 2
-	unspent := availW
-	for i := range widths {
-		colX[i] = x
-		widths[i] = min(widths[i], unspent)
-		unspent -= widths[i]
-		x += widths[i] + gap
+	for _, w := range t.widths {
+		t.colX = append(t.colX, x)
+		x += w + gap
 	}
-	t.widths = widths
-	t.colX = colX
 }
 
 // SetSurfaceBackground selects the fill the table sits on. A table in a

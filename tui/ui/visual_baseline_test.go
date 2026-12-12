@@ -235,9 +235,10 @@ func TestVisualBaseline_Gallery_RuntimeThemeSwitch(t *testing.T) {
 }
 
 // TestVisualBaseline_WindowFrame_CloseGlyph verifies that WindowFrame
-// renders a close glyph (✕) in the title bar when closable.
+// renders a close glyph (x) in the title bar when closable.
 func TestVisualBaseline_WindowFrame_CloseGlyph(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	tokens := NewTokenSet(th)
 	frame := NewWindowFrame(NewID(RootID, "test-close"), FrameDialog, tokens)
 	frame.SetTitle("Test")
@@ -249,17 +250,17 @@ func TestVisualBaseline_WindowFrame_CloseGlyph(t *testing.T) {
 	buf := surface.NewCellBuffer(30, 10)
 	frame.Paint(buf, 0, 0, PaintContext{Theme: th})
 
-	// Look for ✕ glyph in the first row (title bar).
+	// Look for x glyph in the first row (title bar).
 	found := false
 	for x := range 30 {
 		c := buf.Get(x, 0)
-		if c.Char == '✕' {
+		if c.Char == 'x' {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Fatal("WindowFrame did not render close glyph ✕ in title bar")
+		t.Fatal("WindowFrame did not render close glyph x in title bar")
 	}
 }
 

@@ -30,26 +30,26 @@ func TestActivityRailBorderStaysFixedBesideFiles(t *testing.T) {
 		j := newDividerJourney(t, "rail")
 		j.Update(size)
 		before, origin := railFixtureRows(t, j.App)
-		x, y := origin-1, j.shellTopRow()+3
-		stroke := j.mainSurf.Buffer().Get(x, y)
-		if stroke.Char != '│' || j.rootHost.HitTest(x, y) != activitybar.ScreenID {
+		x, y := origin-1, j.App.shellTopRow()+3
+		stroke := j.App.mainSurf.Buffer().Get(x, y)
+		if stroke.Char != '│' || j.App.rootHost.HitTest(x, y) != activitybar.ScreenID {
 			t.Fatalf("%d columns: missing fixed rail border at %d,%d", size.Width, x, y)
 		}
 		j.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 		j.Update(tea.MouseMotionMsg{X: x + 5, Y: y, Button: tea.MouseLeft})
-		if j.rootHost.HasPointerCapture() {
+		if j.App.rootHost.HasPointerCapture() {
 			t.Fatal("the fixed border captured the pointer")
 		}
 		j.Update(tea.MouseReleaseMsg{X: x + 5, Y: y, Button: tea.MouseLeft})
-		if rows, left := railFixtureRows(t, j.App); left != origin || !reflect.DeepEqual(before, rows) || j.mainSurf.Buffer().Get(x, y) != stroke {
+		if rows, left := railFixtureRows(t, j.App); left != origin || !reflect.DeepEqual(before, rows) || j.App.mainSurf.Buffer().Get(x, y) != stroke {
 			t.Fatal("dragging the toolbar border moved or repainted the divider or tree")
 		}
-		j.ToggleSidebar()
-		j.paintShellFrame()
-		if j.mainSurf.Buffer().Get(x, y) != stroke {
+		j.App.ToggleSidebar()
+		j.App.paintShellFrame()
+		if j.App.mainSurf.Buffer().Get(x, y) != stroke {
 			t.Fatal("the rail lost its border when Files closed")
 		}
-		j.ToggleSidebar()
+		j.App.ToggleSidebar()
 		if rows, left := railFixtureRows(t, j.App); left != origin || !reflect.DeepEqual(before, rows) {
 			t.Fatal("reopening Files did not restore its position and contents")
 		}
@@ -139,12 +139,12 @@ func TestPaneDividerVisualAcceptance(t *testing.T) {
 	journey := newDividerJourney(t, name)
 	journey.evidence = os.Getenv("CRUDE_CAPTURE_EVIDENCE")
 	program := tea.NewProgram(journey, tea.WithWidthMethod(ansi.GraphemeWidth))
-	journey.SetProgram(program)
+	journey.App.SetProgram(program)
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}
-	journey.SetProgram(nil)
-	journey.StopAsyncIO()
+	journey.App.SetProgram(nil)
+	journey.App.StopAsyncIO()
 	if journey.err != nil {
 		t.Fatal(journey.err)
 	}
@@ -155,7 +155,7 @@ func TestPaneDividerVisualAcceptance(t *testing.T) {
 }
 
 type dividerJourney struct {
-	*App
+	captureShell
 	setup    func()
 	id       ui.ComponentID
 	overlay  ui.OverlayID
@@ -169,7 +169,7 @@ type dividerJourney struct {
 func newDividerJourney(t *testing.T, name string) *dividerJourney {
 	t.Helper()
 	app, _ := setupSessionDeckApp(t)
-	j := &dividerJourney{App: app}
+	j := &dividerJourney{captureShell: captureShell{App: app}}
 	switch name {
 	case "rail":
 		j.id = shelltree.DividerID
@@ -279,9 +279,9 @@ func (j *dividerJourney) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 
 func (j *dividerJourney) handle() (ui.Rect, bool) {
 	j.View()
-	host, left, top := j.rootHost, 0, 0
+	host, left, top := j.App.rootHost, 0, 0
 	if j.overlay != "" {
-		win := j.overlayHost.Window(j.overlay)
+		win := j.App.overlayHost.Window(j.overlay)
 		if win == nil {
 			return ui.Rect{}, false
 		}

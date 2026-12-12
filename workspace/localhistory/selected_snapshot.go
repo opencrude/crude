@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	crudediff "crude/text/unidiff"
+
+	"crude/workspace/fileio"
 )
 
 const (
@@ -387,7 +389,7 @@ func readSelectedRegular(path string, info os.FileInfo, limit int64) ([]byte, er
 	if !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > limit {
 		return nil, errors.New("localhistory: selected file is nonregular or exceeds read bound")
 	}
-	file, err := os.Open(path)
+	file, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return nil, err
 	}

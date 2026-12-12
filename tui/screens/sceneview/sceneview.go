@@ -129,10 +129,10 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 	s := &Screen{Base: ui.NewBase(id), tokens: ui.NewTokenSet(th), worker: newFrameWorker(post),
 		now: time.Now, graphics: tea.ImageNone, axes: true}
 	for i, spec := range []struct{ segment, label, shortcut, icon, fallback, action string }{
-		{"reset", "Reset view", "0", "", "⟲", resetAction},
-		{"zoom-out", "Zoom out", "-", "", "−", zoomOutAction},
+		{"reset", "Reset view", "0", "", "0", resetAction},
+		{"zoom-out", "Zoom out", "-", "", "-", zoomOutAction},
 		{"zoom-in", "Zoom in", "+", "", "+", zoomInAction},
-		{"style", "Change style", "W", "", "◇", styleAction},
+		{"style", "Change style", "W", "", "W", styleAction},
 	} {
 		b := &sceneButton{ViewerButton: panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action,
 			spec.label, spec.shortcut, spec.icon, spec.fallback), owner: s}

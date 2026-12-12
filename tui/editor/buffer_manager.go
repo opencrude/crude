@@ -12,6 +12,7 @@ import (
 	"crude/text/textencoding"
 	"crude/types/insight"
 	"crude/workspace/document"
+	"crude/workspace/fileio"
 )
 
 // Buffer is the data model for a text file. It owns the PieceTable (the
@@ -179,7 +180,7 @@ func (b *Buffer) ApplyDisk(data []byte, encoding textencoding.Encoding, hash [sh
 }
 
 func loadBuffer(path string, existingOnly bool) (*Buffer, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := fileio.ReadFileSharedDelete(path)
 	exists := err == nil
 	if err != nil && (existingOnly || !os.IsNotExist(err)) {
 		return nil, err

@@ -169,6 +169,7 @@ func run(root, allow string) ([]finding, error) {
 	c.checkTree()
 	c.checkPackages()
 	c.checkNativeOwners()
+	c.checkAppFixtures()
 	c.checkThirdParty()
 	c.checkAllowUsed()
 	return c.findings, nil
@@ -438,6 +439,43 @@ func (c *checker) reach(from string) map[string]bool {
 }
 
 func belongsTo(pkg, dir string) bool { return pkg == dir || strings.HasPrefix(pkg, dir+"/") }
+
+// checkAppFixtures includes captures that only build on another platform.
+func (c *checker) checkAppFixtures() {
+	fset := token.NewFileSet()
+	for _, file := range c.files {
+		if path.Dir(file) != "tui/viewmodel" || !strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(c.root, file))
+		if err != nil || !bytes.Contains(src, []byte("App")) {
+			continue
+		}
+		f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		ast.Inspect(f, func(node ast.Node) bool {
+			st, ok := node.(*ast.StructType)
+			if !ok {
+				return true
+			}
+			for _, field := range st.Fields.List {
+				if len(field.Names) > 0 {
+					continue
+				}
+				typ := field.Type
+				if ptr, ok := typ.(*ast.StarExpr); ok {
+					typ = ptr.X
+				}
+				if id, ok := typ.(*ast.Ident); ok && id.Name == "App" {
+					c.add("LAYOUT-FIXTURE", fmt.Sprintf("%s:%d", file, fset.Position(field.Pos()).Line), "App", "embedding App generates wrappers for every shell method", "Use captureShell for a visual model or a named *App field.")
+				}
+			}
+			return true
+		})
+	}
+}
 
 // checkNativeOwners uses the repository file list: a Windows-only tool may
 // have no package in go list on Linux or macOS.
