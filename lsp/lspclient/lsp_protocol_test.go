@@ -276,7 +276,13 @@ func TestProtocolServerHelper(t *testing.T) {
 			uri := params["textDocument"].(map[string]any)["uri"].(string)
 			identifier, _ := params["identifier"].(string)
 			resultID := fmt.Sprintf("r%v", versions[uri])
-			if mode == "pull-silent" {
+			// A stalled batch of open documents must not prevent a later
+			// request for a closed file that the server can still check.
+			if mode == "pull-silent" && versions[uri] != 0 {
+				if strings.HasSuffix(uri, "/empty.s") && pulled[uri] {
+					write(map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"kind": "full", "items": []any{}}})
+				}
+				pulled[uri] = true
 				continue
 			}
 			if mode == "pull-refresh" && !pulled["retriggered"] {
@@ -340,6 +346,10 @@ func TestProtocolServerHelper(t *testing.T) {
 			if doc := msg["params"].(map[string]any)["textDocument"].(map[string]any); strings.HasPrefix(mode, "pull-") {
 				versions[doc["uri"].(string)] = doc["version"].(float64)
 				if mode == "pull-silent" {
+					if strings.HasSuffix(doc["uri"].(string), "/empty.s") {
+						write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": doc["uri"], "version": doc["version"], "diagnostics": []any{}}})
+						continue
+					}
 					write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": doc["uri"], "version": doc["version"], "diagnostics": []any{
 						map[string]any{"range": map[string]any{"start": map[string]any{"line": 0, "character": 0}, "end": map[string]any{"line": 0, "character": 1}}, "message": "pushed", "severity": 2}}}})
 				}

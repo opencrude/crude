@@ -1101,8 +1101,7 @@ func TestMinimalScreenFallbacks(t *testing.T) {
 
 func BenchmarkClear(b *testing.B) {
 	scr := uv.NewScreenBuffer(80, 24)
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		Clear(scr)
 	}
 }
@@ -1110,8 +1109,7 @@ func BenchmarkClear(b *testing.B) {
 func BenchmarkFill(b *testing.B) {
 	scr := uv.NewScreenBuffer(80, 24)
 	cell := &uv.Cell{Content: "X", Width: 1}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		Fill(scr, cell)
 	}
 }
@@ -1124,8 +1122,7 @@ func BenchmarkClone(b *testing.B) {
 			scr.SetCell(x, y, &uv.Cell{Content: "X", Width: 1})
 		}
 	}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		Clone(scr)
 	}
 }
@@ -1139,8 +1136,7 @@ func BenchmarkCloneArea(b *testing.B) {
 		}
 	}
 	area := uv.Rect(10, 5, 20, 10)
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		CloneArea(scr, area)
 	}
 }

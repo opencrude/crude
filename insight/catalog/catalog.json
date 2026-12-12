@@ -11663,7 +11663,16 @@
         "--stdio"
       ],
       "package": "json-lsp",
-      "note": "Earlier Crude launch.",
+      "hints": {
+        "settings": {
+          "json": {
+            "validate": {
+              "enable": true
+            }
+          }
+        }
+      },
+      "note": "vscode-langservers-extracted 4.10.0 rejects null settings in workspace/didChangeConfiguration. An empty object turns off validation. Supply the editor default unless explicitly overridden.",
       "sources": [
         "crude-authored",
         "helix"

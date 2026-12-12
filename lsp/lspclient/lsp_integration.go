@@ -157,9 +157,10 @@ type openFileState struct {
 	// publication is their union. pulls keep each provider's pull state
 	// across versions. changed marks a version from an edit, whose pull is
 	// followed by the other open documents of inter-file providers.
-	parts   map[string]diagnosticPart
-	pulls   map[string]*documentPull
-	changed bool
+	parts        map[string]diagnosticPart
+	pulls        map[string]*documentPull
+	changed      bool
+	pendingClear bool // empty parts still awaiting analysis
 	// This immutable adjunct is original protocol evidence at this publication,
 	// not a second diagnostic projection or shell-visible provider-data cache.
 	actionDiagnostics codeActionDiagnosticAdjunct
@@ -1017,6 +1018,7 @@ func diagnosticCode(code any) string {
 func (s *openFileState) resetVersion(version int) {
 	s.version, s.syncedAt = version, time.Now()
 	s.publishedAt, s.publication, s.parts = time.Time{}, insight.DiagnosticPublication{}, nil
+	s.pendingClear = false
 	s.actionDiagnostics = codeActionDiagnosticAdjunct{}
 }
 
@@ -1128,7 +1130,7 @@ func (l *LSPIntegration) AwaitDiagnostics(ctx context.Context, filePath string) 
 		}
 		published, synced, busy, changed := state.publishedAt, state.syncedAt, len(l.progress) > 0 || !l.readyForSaveLocked() || state.pullInFlight(), l.changed
 		publication := clonePublication(state.publication)
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || state.pendingClear && !busy {
 			l.mu.Unlock()
 			return publication, false
 		}

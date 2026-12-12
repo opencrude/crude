@@ -2159,6 +2159,9 @@ journeys show:
   when `workspace/configuration` answers null for their sections. The catalog
   gives them empty sections, as VS Code gives its defaults; errors then appear
   in about 60 ms.
+- vscode-json-language-server rejects null settings and stops validating with
+  an empty object. The catalog defaults `json.validate.enable` to `true`.
+  An explicit setting still wins.
 
 #### Project producers and unopened files
 
@@ -2233,9 +2236,14 @@ Code's language client (`vscode-languageserver-node`,
   exact for the version it was asked for, so code actions receive its original
   items. A push-only document keeps the server's own notification as code-action
   evidence.
-- **Silence.** A pull has a 20-second deadline. After three unanswered pulls in
-  a row the provider is left out for the rest of the launch, and the server's
-  pushes remain.
+- **Silence.** A pull has a 20-second deadline. Overlapping requests can time
+  out together during one slow analysis. They count as one timeout, not one
+  per file. A successful document or disk report resets the count for the
+  matching provider. Three consecutive independent timeouts pause its pulls;
+  pushes remain. Problems **Refresh** retries paused providers without restarting
+  the server. Server-initiated refreshes do not reset the limit.
+  An empty push cannot clear a finding while analysis is pending or timed out.
+  A server that declines a pull for that file can still clear it by push.
 - **Exact answers.** `AwaitDiagnostics` settles on a pull answer after the usual
   short quiet period. The project check and agent `lsp` checks of pull servers
   therefore get an answer for each file instead of "did not report in time".

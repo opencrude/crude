@@ -245,6 +245,56 @@ func TestPullDiagnosticsRetriggerAndRefresh(t *testing.T) {
 	}
 }
 
+// A batch of open documents can all time out during one slow analysis.
+// The same server can still supply the project's closed-file findings.
+func TestOverlappingPullTimeoutsKeepClosedFileDiagnostics(t *testing.T) {
+	previous := pullTimeout
+	pullTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { pullTimeout = previous })
+	l, _, ctx, root := startPullFixture(t, "pull-silent")
+	for round := range 3 {
+		var paths []string
+		for _, name := range []string{"a.s", "b.s", "c.s", "d.s"} {
+			path := filepath.Join(root, name)
+			openTestFile(t, l, ctx, path, "asm", "mov")
+			paths = append(paths, path)
+		}
+		for _, path := range paths {
+			if publication, settled := l.AwaitDiagnostics(ctx, path); !settled || len(publication.Diagnostics) != 1 {
+				t.Fatalf("batch %d lost pushed diagnostics for %s: %+v", round, path, publication)
+			}
+			l.CloseFile(ctx, path)
+		}
+		// Each successful disk answer breaks the streak before the next batch.
+		report, err := l.PullDiskDiagnostics(ctx, filepath.Join(root, "closed.s"), "asm")
+		if err != nil || len(report.Diagnostics) != 1 || !strings.Contains(report.Diagnostics[0].Message, "closed.s") {
+			t.Fatalf("batch %d blocked a closed-file finding: %v, %v", round, report.Diagnostics, err)
+		}
+	}
+}
+
+func TestEmptyPushCannotConfirmTimedOutAnalysis(t *testing.T) {
+	previous := pullTimeout
+	pullTimeout = 150 * time.Millisecond
+	t.Cleanup(func() { pullTimeout = previous })
+	l, recorder, ctx, root := startPullFixture(t, "pull-silent")
+	path := filepath.Join(root, "empty.s")
+	openTestFile(t, l, ctx, path, "asm", "mov")
+	if report, settled := l.AwaitDiagnostics(ctx, path); settled || ctx.Err() != nil {
+		t.Fatalf("want incomplete analysis as soon as the pull times out, got %+v settled=%v err=%v", report, settled, ctx.Err())
+	}
+	recorder.mu.Lock()
+	published := len(recorder.open[path])
+	recorder.mu.Unlock()
+	if published != 0 {
+		t.Fatal("an empty push could clear a closed-file warning before analysis finished")
+	}
+	l.RefreshDiagnostics()
+	if report, settled := l.AwaitDiagnostics(ctx, path); !settled || report.Sequence == 0 || len(report.Diagnostics) != 0 {
+		t.Fatalf("the later empty pull did not clear the warning: %+v settled=%v", report, settled)
+	}
+}
+
 // A server that offers pull but never answers keeps its pushed results, the
 // pushed document settles, and after repeated silence the provider is no
 // longer asked.
@@ -273,6 +323,11 @@ func TestPullWithoutAnswerKeepsPushedDiagnostics(t *testing.T) {
 	}
 	for _, name := range []string{"a.s", "d.s"} {
 		recorder.waitMessage(t, filepath.Join(root, name), "pushed")
+	}
+	l.RefreshDiagnostics()
+	report, err := l.PullDiskDiagnostics(ctx, filepath.Join(root, "closed.s"), "asm")
+	if err != nil || len(report.Diagnostics) != 1 {
+		t.Fatalf("Problems Refresh did not restore the provider: %v, %v", report.Diagnostics, err)
 	}
 }
 

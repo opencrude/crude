@@ -113,6 +113,13 @@ func TestPullOnlyServerAgainstRealJSONServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(map[string]bool{broken: false, clean: false})
+	for _, server := range m.ServerHealthSnapshots() {
+		for _, line := range server.Evidence {
+			if strings.Contains(line, "workspace/didChangeConfiguration") && strings.Contains(line, "failed") {
+				t.Fatalf("the server rejected its settings: %s", line)
+			}
+		}
+	}
 }
 
 // dockerfile-language-server-nodejs 0.15 registers for configuration changes

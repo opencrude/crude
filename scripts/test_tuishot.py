@@ -10,12 +10,17 @@ import unittest
 
 
 DRIVER = Path(__file__).with_name("tuishot.sh")
-# Use the shell on PATH. Windows CreateProcess otherwise tries the System32
-# WSL launcher before Git Bash and hands it Windows paths.
-BASH = shutil.which("bash")
 
 
 class CaptureCommandTests(unittest.TestCase):
+    def setUp(self):
+        # Windows CreateProcess otherwise tries the System32 WSL launcher
+        # before Git Bash and hands it Windows paths.
+        bash = shutil.which("bash")
+        if bash is None:
+            self.fail("Bash is required to test the capture driver. Add it to PATH.")
+        self.bash = bash
+
     def test_import_path_with_spaces_and_failure(self):
         # Run the production function, replacing only its desktop dependencies.
         match = re.search(r"(?ms)^shot\(\) \{.*?^\}", DRIVER.read_text())
@@ -36,7 +41,7 @@ class CaptureCommandTests(unittest.TestCase):
             for status in ("0", "7"):
                 with self.subTest(status=status):
                     result = subprocess.run(
-                        [BASH, "-c", script], env=dict(env, IMPORT_STATUS=status),
+                        [self.bash, "-c", script], env=dict(env, IMPORT_STATUS=status),
                         text=True, capture_output=True, check=False,
                     )
                     target = (root / "output shots" / "01-boot.png").as_posix()
@@ -57,7 +62,7 @@ class CaptureCommandTests(unittest.TestCase):
             env.pop("CRUDE_HOME", None)
             env.pop("CRUDE_CAPTURE_EVIDENCE", None)
             result = subprocess.run(
-                [BASH, DRIVER.as_posix(), f"{root}/shots"], env=env,
+                [self.bash, DRIVER.as_posix(), f"{root}/shots"], env=env,
                 text=True, capture_output=True, check=False,
             )
             self.assertEqual(result.returncode, 1)

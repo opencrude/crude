@@ -659,8 +659,7 @@ func TestLineRenderLine(t *testing.T) {
 func BenchmarkBufferSetCell(b *testing.B) {
 	buf := NewBuffer(80, 24)
 	cell := &Cell{Content: "A", Width: 1}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		x := i % 80
 		y := (i / 80) % 24
 		buf.SetCell(x, y, cell)
@@ -669,8 +668,7 @@ func BenchmarkBufferSetCell(b *testing.B) {
 
 func BenchmarkBufferResize(b *testing.B) {
 	buf := NewBuffer(80, 24)
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		width := 80 + (i % 20)
 		height := 24 + (i % 10)
 		buf.Resize(width, height)

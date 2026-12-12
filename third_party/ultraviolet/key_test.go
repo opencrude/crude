@@ -1362,7 +1362,7 @@ func FuzzParseSequence(f *testing.F) {
 func BenchmarkDetectSequenceMap(b *testing.B) {
 	var p EventDecoder
 	td := genRandomDataWithSeed(123, 10000)
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		for j, w := 0, 0; j < len(td.data); j += w {
 			w, _ = p.Decode(td.data[j:])
 		}
