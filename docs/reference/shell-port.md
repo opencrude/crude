@@ -40,6 +40,7 @@ implementation inventory for the connected (`core/` RPC) adapter and its explici
 | `capabilities.go` | `Capabilities` | skills / MCP / acquisition |
 | `code_tools.go` | optional `CodeTools` | shared code-tool inventory and native previewed removal |
 | `project_tools.go` | optional `ProjectTools` | native owner-bound project setup review and decision |
+| `notebook_kernels.go` | optional `NotebookKernels` | core-owned Jupyter kernels for notebook tabs: specs, start, run, events, input, interrupt, restart, shutdown, completion |
 | `collaboration.go` | `Collaboration` | agent Board |
 | `terminals.go` | `TerminalHost`, `TerminalService`, `TerminalManager` | PTY services |
 | `status.go` | `StatusHost`, `StatusService` | workspace status center |
@@ -245,6 +246,27 @@ audit and live setup authority are distinct. See
 Rail order, sidebar views, panel heights and the other presentation choices
 are not a port: each shell keeps them in its private client profile (see
 [client view memory](main-view-panes.md#client-view-memory)).
+
+### `NotebookKernels`
+
+An optional connected interface, discovered by type assertion. The notebook
+view calls it on workers, never on Update. The core runs the kernels of the
+attached workspace only; another root gets an "unavailable" fault. A
+relative notebook path is joined to the workspace root, and an empty path is
+refused because an unsaved notebook has no identity.
+
+| Interface member | coreprotocol | Contract |
+|---|---|---|
+| `KernelSpecs(ctx)` | `notebook.kernel_specs` | The kernel specs installed on the core machine. |
+| `ListKernels(ctx)` | `notebook.kernel_list` | The running kernels, with path, spec, generation and state. |
+| `StartKernel(ctx, path, spec)` | `notebook.kernel_start` | Return the notebook's kernel, starting it with the spec when none runs. |
+| `ExecuteCell(ctx, request)` | `notebook.kernel_execute` | Queue one cell's source; the reply names the run. `request.Owner` is the screen's client token. The reply's `Writer` names the one client that writes the run's outputs into the shared document. |
+| `KernelEvents(ctx, request)` | `notebook.kernel_events` | Long-poll the event ring after a sequence number. `After` above the newest event returns nothing, so a shell that attaches reads only new events. A poll with `request.Owner` keeps that client live for `RunInfo.Writer`; a client stays live for 3 seconds after its last poll ends. |
+| `AnswerKernelInput(ctx, kernel, run, value)` | `notebook.kernel_input` | Answer a pending stdin prompt of that run. |
+| `InterruptKernel(ctx, kernel)` | `notebook.kernel_interrupt` | Interrupt the running cell. |
+| `RestartKernel(ctx, kernel)` | `notebook.kernel_restart` | Start a new generation; replies of the old one are dropped. |
+| `ShutdownKernel(ctx, kernel)` | `notebook.kernel_shutdown` | Stop the kernel and its process. |
+| `CompleteCode(ctx, kernel, code, cursor)` | `notebook.kernel_complete` | The kernel's completions at the cursor. |
 
 ### `Files`
 

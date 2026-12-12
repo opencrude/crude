@@ -154,7 +154,7 @@ func TestImageFileDesktopRevealRejectsRetargetedTab(t *testing.T) {
 	calls := recordDesktopLauncher(t, app)
 	paneOpenTabMenu(t, app, tab)
 	action := menuItem(t, app.LastContextMenu, desktopRevealLabel()).Action
-	app.retargetImageTabs(path, filepath.Join(ws.RootPath, "after.png"), false)
+	app.retargetViewerTabs(path, filepath.Join(ws.RootPath, "after.png"), false)
 	action()
 	asyncIOStateFor(app).detachedCommands.Wait()
 	requireNoDesktopLaunch(t, calls)

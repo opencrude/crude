@@ -177,7 +177,7 @@ func (m *App) finishWorkspaceSwitch() {
 	m.AgentView = agentnav.New(m.ws.AgentMgr())
 	m.thinking.presentations = nil
 	m.resetImageResidency()
-	m.panes.closeMarkdownViews()
+	m.panes.closeRenderingViews()
 	m.panes.layout = nil
 	m.panes.filePicker = nil
 	if m.sessions.projections != nil {

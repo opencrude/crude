@@ -43,9 +43,11 @@ import (
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/navigation"
+	"crude/tui/screens/notebookview"
 	"crude/tui/screens/operationissue"
 	"crude/tui/screens/problems"
 	"crude/tui/screens/question"
+	"crude/tui/screens/sceneview"
 	"crude/tui/screens/sessionsettings"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellchat"
@@ -198,6 +200,11 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if notebookview.IsMessage(msg) {
+		// Kernel answers and events, pictures and figures of a notebook tab.
+		m.applyNotebookMessage(msg)
+		return m, nil
+	}
 	rawKey, _ := msg.(tea.KeyPressMsg)
 	msg = ui.NormalizeKeyMsg(msg)
 	if key, ok := msg.(tea.KeyPressMsg); ok {
@@ -386,7 +393,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.finishUserTreeReveal(msg)
 	case shellport.ClientFilesChangedMsg:
 		if msg.Owner == m.ws {
-			return m, m.applyCoreFileChanges(msg.Changes)
+			return m, tea.Batch(m.applyCoreFileChanges(msg.Changes), m.reloadCoreModelFiles(msg.Changes))
 		}
 		return m, nil
 	case clientProjectReplaceMsg:
@@ -518,6 +525,14 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPaneImageLoaded(msg)
 	case markdownview.RenderedMsg:
 		m.applyMarkdownRendered(msg)
+	case sceneview.FrameMsg:
+		if !m.applyNotebookFrame(msg) {
+			m.applySceneFrame(msg)
+		}
+	case modelReloadDueMsg:
+		return m, m.startModelReload(msg)
+	case modelReloadedMsg:
+		m.applyModelReloaded(msg)
 	case picturesReadyMsg:
 		m.applyPicturesReady(msg)
 	case perfReportSavedMsg:
@@ -1221,6 +1236,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		m.git.expireRepositoryState(msg.FilePath)
 		if cmd := m.handleFileWatcherEvent(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+		if cmd := m.reloadLocalModelFiles(msg.FilePath); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 		if m.Tree != nil && m.Tree.Model != nil {
@@ -2259,6 +2277,10 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 	}
 	if isImageTab(&tab) {
 		m.closeImageTab(tab.ID)
+		return nil
+	}
+	if isModelTab(&tab) {
+		m.closeModelTab(tab.ID)
 		return nil
 	}
 

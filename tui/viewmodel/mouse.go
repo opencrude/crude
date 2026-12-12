@@ -52,6 +52,11 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 		if g.view != nil && g.view.markdown != nil && g.screen(g.view.markdown.PreviewRect()).Contains(x, y) {
 			return regionEditor
 		}
+		if g.view != nil && g.view.notebook != nil && !g.view.notebookSource {
+			if rect, ok := m.screenRectOf(g.view.notebook.ID()); ok && rect.Contains(x, y) {
+				return regionEditor
+			}
+		}
 		if g.input.Contains(x, y) {
 			return regionInput
 		}
@@ -654,6 +659,11 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		if m.windowManager.IsDragging() {
 			return m, nil
 		}
+	}
+	if cmd, handled := m.sceneRightPress(msg); handled {
+		return m, cmd
+	}
+	if m.windowManager != nil {
 		if hitWin := m.windowManager.WindowAt(mouse.X, mouse.Y); hitWin != nil {
 			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(hitWin.ID)); ok {
 				m.openTerminalContextMenu(id, mouse)

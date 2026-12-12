@@ -34,9 +34,11 @@ func TestChordLabelsNameDeliverableKeys(t *testing.T) {
 	}{
 		{"tmux/legacy unix", KeyboardProfile{}, map[string]string{
 			CommitChord: "Alt+Enter", CodeActionsChord: "Alt+Enter", NewlineChord: "Alt+Enter", PreviousMatchChord: "Shift+F3", ReplaceAllChord: "Alt+Enter",
+			RunCellChord: "Alt+Enter",
 		}},
 		{"windows console", DetectKeyboardProfile("windows", func(string) string { return "" }), map[string]string{
 			CommitChord: "Ctrl+Enter", CodeActionsChord: "Ctrl+Enter", NewlineChord: "Shift+Enter", PreviousMatchChord: "Shift+Enter", ReplaceAllChord: "Ctrl+Alt+Enter",
+			RunCellChord: "Shift+Enter",
 		}},
 		{"kitty protocol", KeyboardProfile{ModifiedEnter: true}, map[string]string{
 			CommitChord: "Ctrl+Enter", CodeActionsChord: "Ctrl+Enter", NewlineChord: "Shift+Enter", PreviousMatchChord: "Shift+Enter", ReplaceAllChord: "Ctrl+Alt+Enter",
@@ -47,7 +49,7 @@ func TestChordLabelsNameDeliverableKeys(t *testing.T) {
 			}
 			return ""
 		}), map[string]string{
-			CodeActionsChord: "Ctrl+Enter", NewlineChord: "Ctrl+J",
+			CodeActionsChord: "Ctrl+Enter", NewlineChord: "Ctrl+J", RunCellChord: "Ctrl+J",
 		}},
 	}
 	keys := map[string]tea.KeyPressMsg{
@@ -71,6 +73,24 @@ func TestChordLabelsNameDeliverableKeys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Without modified Enter, Shift+Enter arrives as a plain Enter, so Alt+Enter
+// and Ctrl+J run a notebook cell instead. With it, only Shift+Enter does, and
+// Alt+Enter keeps Jupyter's run-and-insert meaning.
+func TestRunCellChordFollowsKeyboardProfile(t *testing.T) {
+	alt := tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt}
+	ctrlJ := tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}
+	shift := tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift}
+	plain := tea.KeyPressMsg{Code: tea.KeyEnter}
+	withKeyboardProfile(t, KeyboardProfile{})
+	if !IsRunCellChord(alt) || !IsRunCellChord(ctrlJ) || !IsRunCellChord(shift) || IsRunCellChord(plain) {
+		t.Fatal("legacy terminals must run a cell with Alt+Enter or Ctrl+J, never with plain Enter")
+	}
+	withKeyboardProfile(t, KeyboardProfile{ModifiedEnter: true})
+	if IsRunCellChord(alt) || IsRunCellChord(ctrlJ) || !IsRunCellChord(shift) {
+		t.Fatal("with modified Enter only Shift+Enter runs and selects the next cell")
 	}
 }
 

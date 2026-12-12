@@ -209,7 +209,7 @@ func (m *App) tabTooltip(id window.TabID) string {
 	// Every kind of tab says what it shows: the full name its label shortens
 	// and the state its marker only hints at.
 	switch {
-	case isImageTab(&tab):
+	case isViewerTab(&tab):
 		return tab.Resource.ID
 	case m.isEditorTabTitle(tab.Title):
 		return m.editorTabTooltip(id, tab)

@@ -61,3 +61,52 @@ a kernel installed on the shell device.
   [weak-machine budgets](stable-v1.md#gate-1-smooth-on-a-weak-machine) to a
   dense notebook with a busy kernel; neither output nor other editor actions
   may stall typing.
+
+## Checkpoint 2026-12-11
+
+Done in the native TUI, with tests:
+
+- `text/nbformat` reads and writes v4 notebooks with the file's own JSON
+  style and unknown keys; an unchanged notebook is not dirty on open.
+- `workspace/kernelruntime` runs real Jupyter kernels in the core: spec
+  discovery, a native ZeroMQ (ZMTP) transport with HMAC signing, queued
+  runs, stdin prompts, interrupt, restart generations, shutdown, heartbeat
+  failure and a bounded event ring. A real Python kernel and a real Bash
+  kernel pass the integration tests.
+- The `notebook.kernel_*` core methods and the remote shell port.
+  `TestNotebookKernelsRunThroughTheCore` runs a cell through the core with
+  two attached shells and checks that the second shell finds the kernel.
+- `.ipynb` editor tabs show the notebook view. Cell changes are minimal
+  editor edits, so Undo, Save and conflicts use the shared document owner.
+  Alt+V shows the JSON source. `TestNotebookRunsACellOnTheCoreKernel` runs a
+  cell from the tab and reads the output in the saved text.
+- Outputs: text, errors, pictures through the shared picture path, and
+  Plotly 3D figures as embedded interactive scenes with Kitty or Sixel.
+- HTML outputs as aligned tables and text blocks; LaTeX outputs and
+  Markdown math as Unicode text; Markdown cell attachments through the
+  picture path.
+- The Commands list: run above, run below, restart and run all, clear all
+  outputs, line numbers and hidden cell input.
+- One writer for each run. Each notebook screen sends a client token with
+  its runs and polls. The kernel service names one writer in
+  `RunInfo.Writer`: the owner while it polls, else the live client with the
+  smallest token. Other screens show the run but do not write its outputs.
+  A screen that becomes the writer reads the run's events again and writes
+  all of its outputs. `TestTwoScreensWriteEachOutputOnce` and
+  `TestWatcherTakesOverTheOutputsWhenTheOwnerCloses` use a real kernel.
+- glTF and GLB models in model tabs, and model tabs that read the file
+  again after an external change.
+
+Open for v1 acceptance:
+
+- The paired desktop and mobile Wasm shells, and the two-shell checks in
+  a real browser. These shells are the separate paired-shell gate in
+  [stable v1](stable-v1.md); they do not exist yet. `text/nbformat` and
+  `tui/scene3d` build for `js/wasm` now. The notebook screen does not:
+  `workspace/kernelruntime` and `core/shellport` hold native process and
+  storage code, so the kernel contract types must move to a package
+  without that code first.
+- A notebook whose JSON is formatted by hand takes the detected style on
+  the first edit, so the first save can reformat parts of it.
+- The weak-machine budgets with a dense notebook and a busy kernel.
+

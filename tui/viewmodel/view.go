@@ -349,6 +349,12 @@ func (m *App) syncRootFocus() {
 			id = m.panes.tabs.TabsControl().ID()
 		case FocusEditor:
 			id = m.editor.screen.ID()
+			if nb := m.activeNotebook(); nb != nil {
+				id = nb.ID()
+				if current := m.mainHost().Focused(); notebookOwnsFocus(nb, current) {
+					id = current
+				}
+			}
 			if md := m.activeMarkdown(); md != nil && !md.PreviewRect().Empty() {
 				if current := m.mainHost().Focused(); md.ToolbarOwnsFocus(current) {
 					if md.PreviewOwnsKeys() {
@@ -372,6 +378,12 @@ func (m *App) syncRootFocus() {
 			} else if image := m.activeImageView(); image != nil {
 				id = image.ID()
 				if current := m.mainHost().Focused(); strings.HasPrefix(string(current), string(image.ID())+"/") {
+					id = current
+				}
+			} else if scene := m.activeSceneView(); scene != nil {
+				// Keys turn the view; a focused toolbar button keeps focus.
+				id = scene.ID()
+				if current := m.mainHost().Focused(); strings.HasPrefix(string(current), string(scene.ID())+"/") {
 					id = current
 				}
 			} else if view := m.activeGitReview(); view != nil {
@@ -764,6 +776,9 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	}
 	if m.activeImageView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", imageViewerHelpSegments()
+	}
+	if m.activeSceneView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
+		return "", modelViewerHelpSegments()
 	}
 	switch m.focusTarget() {
 	case FocusTree:

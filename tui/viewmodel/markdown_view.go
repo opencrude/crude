@@ -115,16 +115,27 @@ func (m *App) followFileType(path string, ed *editor.Editor) {
 			changed = true
 		}
 	}
+	if m.followNotebookType(path) {
+		changed = true
+	}
 	if changed {
 		m.markdownModeChanged()
 	}
 }
 
-func (p *panesFeature) closeMarkdownViews() {
+// closeRenderingViews stops the render workers of Markdown previews and 3D
+// model tabs when the workspace or the shell closes.
+func (p *panesFeature) closeRenderingViews() {
 	if p.layout != nil {
 		for _, view := range p.layout.views {
 			if view.markdown != nil {
 				view.markdown.Close()
+			}
+			if view.scene != nil {
+				view.scene.Close()
+			}
+			if view.notebook != nil {
+				view.notebook.Close()
 			}
 		}
 	}
@@ -225,6 +236,9 @@ func (m *App) handleMarkdownCommand(id string) bool {
 	case "markdown.source":
 		m.setMarkdownMode(markdownview.Source)
 	case "markdown.cycle":
+		if m.toggleNotebookSource() {
+			return true
+		}
 		if md := m.activeMarkdown(); md != nil {
 			m.setMarkdownMode(md.Mode().Next())
 		}

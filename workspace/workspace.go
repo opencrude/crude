@@ -28,6 +28,7 @@ import (
 
 	"crude/workspace/gitrepo"
 
+	"crude/workspace/kernelruntime"
 	"crude/workspace/terminalruntime"
 
 	"crude/agent/capability"
@@ -151,6 +152,9 @@ type Workspace struct {
 	// Terminals owns the one parser/reply state for every PTY. Shells consume
 	// immutable projections; they never parse a second reply-capable byte stream.
 	Terminals *terminalruntime.Service
+	// Kernels owns the Jupyter kernels of notebooks. A kernel outlives the
+	// notebook tab that started it; it stops with the workspace.
+	Kernels *kernelruntime.Service
 	// Status retains typed workspace-scoped lifecycle, activity, issue, and
 	// notification projections. Resource managers remain authoritative.
 	Status             *workstatus.Center
@@ -358,6 +362,7 @@ func NewWorkspace(
 		FileOwnership:      turnloop.NewFileOwnership(),
 		Documents:          docsave.New(),
 		TermMgr:            terminalruntime.NewManager(rootPath),
+		Kernels:            newKernelService(lg),
 		Status:             workstatus.New(workspaceSQLDB(wsDB), lg),
 		registryCostWriter: newRegistryCostWriter(wsDB, lg),
 		Sessions:           make([]*Session, 0),
@@ -516,6 +521,9 @@ func (w *Workspace) Close() {
 		w.Terminals.CloseAll()
 	} else if w.TermMgr != nil {
 		w.TermMgr.CloseAll()
+	}
+	if w.Kernels != nil {
+		w.Kernels.Close()
 	}
 	if w.LSPMgr != nil {
 		w.LSPMgr.Close()
@@ -865,6 +873,10 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	w.LiveDocuments.SetEventBus(w.eventBus)
 	w.TermMgr = terminalruntime.NewManager(abs)
 	w.Terminals, _ = terminalruntime.NewService(w.TermMgr)
+	if w.Kernels != nil {
+		w.Kernels.Close()
+	}
+	w.Kernels = newKernelService(w.Logger)
 	if w.Terminals != nil && wsDir != "" {
 		w.Terminals.SetRevivalPath(filepath.Join(wsDir, "terminal-buffers.json"))
 	}

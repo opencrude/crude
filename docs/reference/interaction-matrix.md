@@ -104,9 +104,56 @@ on return or restart. Header telemetry follows the focused group.
 | Split/move/merge/open/new/resize/focus/close | Shortcuts above; tab context menu for split/move/merge | Registry-backed operations retain modal and terminal input ownership |
 | Too-small terminal | Automatic compact layout | Preserves the recursive tree and selection; shows focused group only, restores all groups on enlargement |
 | Close agent tab | Tab × / close action | Minimizes, never terminates; explicit Terminate is separate |
-| Close tabs in a pane | Right-click a tab or its agent in the Agents list, then use **Tabs** | Other/left/right/all includes agents and other closable tab types. **File → Close saved files** closes only unchanged named files and images. Relative actions use the clicked tab's position. Cancel stops the remaining closes |
+| Close tabs in a pane | Right-click a tab or its agent in the Agents list, then use **Tabs** | Other/left/right/all includes agents and other closable tab types. **File → Close saved files** closes only unchanged named files, images and 3D models. Relative actions use the clicked tab's position. Cancel stops the remaining closes |
 | Markdown or SVG file | File tree, Open File or a file link; icon toolbar, Alt+V or the palette's Markdown commands switch Preview / Side by side / Source | Preview keys scroll the rendered document (arrows, Page Up/Down, Space, Home/End), Ctrl+F finds in it, Ctrl+S saves and edit keys do nothing. Side by side keeps the keys in the editor; the preview follows the pointer and the wheel, and each side follows the other. |
 | Image file viewer | File tree or Open File in Pane; wheel or `+`/`-` zoom, `0` fits, arrows / drag pan, Shift+wheel pans sideways, Esc or Ctrl+W closes | Mouse zoom keeps the source point under the pointer where bounds permit. Read-only PNG, JPEG, GIF first frame, WebP and BMP tabs; SVG remains source. Independent pane views use Kitty or Sixel pixels when supported and a cell preview otherwise. Close and reopen to read external file changes. |
+
+| 3D model view | File tree, Go to File or Open File in Pane opens an OBJ, STL, PLY, OFF, glTF or GLB file; see [3D model view](#3d-model-view) | Read-only. Each pane view has its own camera. Kitty or Sixel pixels when supported, a cell preview otherwise. A change to the file in the project folder reloads the model and keeps the camera; see [3D model files](main-view-panes.md#3d-model-files). |
+| Notebook view | File tree, Go to File or Open File in Pane opens an `.ipynb` file; see [Notebook view](#notebook-view) | An editor tab that shows cells. Alt+V shows the JSON source and again the cells. Cell changes are editor edits, so Undo and Save work as in every file. Kernels run in the core. |
+
+### 3D model view
+
+The view takes the keys while its tab is focused. Shell chords (tab
+switching, palette, Ctrl+W, quit) work as in every tab.
+
+| Action | Binding / control | Notes |
+|--------|-------------------|-------|
+| Turn the view | Drag; arrows or H, J, K, L | One arrow step turns 15 degrees. A drag across the shorter side of the view turns half a circle |
+| Move the view | Right-drag, middle-drag or Shift+drag; Shift+arrows | A right press on the view opens no context menu; on the toolbar it keeps its menu. Host capture keeps any drag active outside the pane until release |
+| Zoom | Wheel at the pointer; `+`/`=` and `-`/`_`; toolbar Zoom in / Zoom out | The point under the pointer stays in place |
+| Reset the view | `0` or R; toolbar Reset view | Returns to the first view of the model, or of the new model after a reload |
+| Change the style | W; toolbar Change style | Solid, solid with edges, wireframe |
+| Show or hide the axes | A | |
+| Toolbar | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
+| Close | Esc or Ctrl+W | Closes the tab, as Esc closes an image tab |
+
+### Notebook view
+
+The view takes the keys while its tab shows the cells. Ctrl+S saves and
+Alt+V shows the JSON source in both modes; other shell chords work in
+command mode.
+
+| Action | Binding / control | Notes |
+|--------|-------------------|-------|
+| Select a cell | Up/Down or K/J; Home/End or G/Shift+G; PgUp/PgDn; click | Command mode |
+| Edit the cell | Enter; double-click | Edit mode uses the shared text area; Esc goes back to command mode |
+| Run | Shift+Enter runs and selects the next cell; Ctrl+Enter runs and stays; Alt+Enter runs and adds a cell below | Both modes. Shift+Enter on the last cell adds a code cell. The first run starts the kernel. Where the terminal sends Shift+Enter as a plain Enter (tmux, legacy terminals), Alt+Enter or Ctrl+J runs and selects the next cell (`ui.RunCellChord`) |
+| Complete code | Tab | Edit mode; the kernel gives the completions |
+| Split the cell | Ctrl+Shift+- | Edit mode, at the cursor |
+| Add a cell | A above; B below | |
+| Delete and undo delete | D D; Z | Z restores the last deleted cells, up to 64 |
+| Cut, copy, paste | X; C or Ctrl+C; V below, Shift+V above | |
+| Cell type | M Markdown; Y code; R raw | |
+| Move or merge | Shift+Up/Down or Shift+K/Shift+J; Shift+M merges with the cell below | |
+| Outputs | O shows or hides; Shift+O clears | Commands has Clear all outputs |
+| Cell input | Shift+H hides or shows the selected cell's input | Edit mode shows the input again |
+| Line numbers | L shows or hides the line numbers of all code cells | Also in the editor |
+| Commands | P or the toolbar Commands button opens the list; Enter or click runs a row; Esc closes | Run all cells, Run all cells above, Run selected and all below, Restart kernel and run all (after a confirmation), kernel and output commands |
+| Link in an output | Click | Opens the web page or file |
+| Kernel | I I interrupts; 0 0 restarts after a confirmation; toolbar Kernel picks the kernel | |
+| 3D figure | F focuses the selected cell's figure; Esc gives the keys back | The figure has the [3D model view](#3d-model-view) keys |
+| Input prompt | Type the answer and press Enter | A kernel `input()` waits in the cell |
+| Leave | Esc in command mode | Goes back as in every tab |
 
 Main chats retain independent projections, including per-main-agent inline
 subpane embedding. A session family has one composer/deck owner even with root

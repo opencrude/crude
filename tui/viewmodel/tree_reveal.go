@@ -157,7 +157,7 @@ func (m *App) beginUserTreeReveal(path string, owner paneMenuOwner) tea.Cmd {
 	sequence := state.treeControlSequence
 	state.mu.Unlock()
 	tabTitle := m.editorTabTitle(path)
-	if tab := m.Win.TabByID(owner.tab); tab != nil && isImageTab(tab) {
+	if tab := m.Win.TabByID(owner.tab); tab != nil && isViewerTab(tab) {
 		tabTitle = tab.Title
 	}
 	intent := &treeRevealIntent{treeRevealTraversal: traversal, workspace: m.ws, owner: owner, tabTitle: tabTitle,

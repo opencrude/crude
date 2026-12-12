@@ -17,6 +17,7 @@ the saved client view is separate from session persistence. Ordinary floating wi
 | `tui/viewmodel/main_pane_actions.go` | Input policy, group activation, split/move/merge/resize commands, open/move beside, drop targets and preview, owner-bound file picker |
 | `tui/viewmodel/editor_views.go`, `tui/editor/linked_view.go` | File views: one document per path, any number of tabs showing it, linked editors that share one buffer |
 | `tui/viewmodel/image_files.go`, `tui/viewmodel/image_residency.go`, `tui/screens/imageviewer/` | Read-only raster tabs, snapshot lifetimes, independent viewports and terminal placements |
+| `tui/viewmodel/model_files.go`, `tui/screens/sceneview/`, `tui/scene3d/` | Read-only 3D model tabs, their scenes, frame workers and terminal placements |
 | `tui/screens/markdownview/`, `tui/viewmodel/markdown_view.go` | Markdown and SVG previews in ordinary file tabs. The editor owns source and save; [rich content](./rich-content.md) owns rendering and links. |
 | `tui/placenav/`, `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places; App restores them in the appropriate pane |
 | `tui/viewstate/` | Private layout and pane record validation, with version-ordered writes |
@@ -150,6 +151,148 @@ image can be composed before its graphics layers are visible. Crude then sends
 one empty synchronized update pair after that frame. This makes the terminal
 prepare the unchanged screen again; it never simulates input and does not repeat
 for later images or placement changes.
+
+### 3D model files
+
+Opening an OBJ, STL, PLY, OFF, glTF (`.gltf`) or GLB file uses the normal
+file-tab and pane routes (tree, Go to File, Find in Files, links, Open to
+the side, Open in window, drag to a pane), but never creates a text document
+or sends the file to a language server. The catalog's `model3d` file preview
+selects these extensions; the tab title is `model:` and the file path, and
+the tab shows the file's icon and name. The tooltip shows the whole path. A
+`.gltf` file keeps the JSON language for diffs and search, but it opens in
+the model view.
+
+A glTF 2.0 model shows the meshes of its default scene with all node
+transforms (matrix, or translation, rotation and scale). Triangles,
+triangle strips and fans, lines and points are drawn, with 8-bit, 16-bit or
+32-bit indices, normals for smooth shading, the material's base color and
+the per-vertex `COLOR_0` colors. Textures, skins, morph targets and
+animations are not drawn; the shell header names them. A buffer comes from
+the GLB binary chunk, from a base64 `data:` URI, or from a file in the
+model's folder or a folder below it. Crude reads such a file with the same
+file authority and size limit as the model. It never reads a buffer from
+the network or from a path that leaves the model's folder. A model that
+needs a required extension (for example Draco or meshopt compression) or a
+sparse accessor opens no tab; the notice says that the model uses a feature
+that Crude cannot show.
+
+The model opens at a view that shows all of it, with axes. Drag turns the
+view around the model. Right-drag, middle-drag or Shift+drag moves it, and a
+right press on the view opens no context menu. The wheel zooms at the
+pointer. The keys are in the [interaction matrix](interaction-matrix.md#3d-model-view).
+The toolbar has Reset view, Zoom out, Zoom in and Change style (solid,
+solid with edges, wireframe). The shell header shows the model's name and
+its triangle, point or line count, the style and the parts that the file
+holds but Crude does not show. The shell footer shows the hints. Esc or
+Ctrl+W closes the tab; Tab switching, the palette and other shell commands
+work as in every tab.
+
+The read uses the same file authorities and the same single work slot as
+image files, off Update. A file is limited to 64 MiB, 16,777,216 vertices,
+8,388,608 triangles and 8,388,608 points; the buffer files of a glTF model
+are limited to 64 MiB together. A file that is too large, that has no shapes
+or that is not a valid model opens no tab; a notice says why.
+
+The tab keeps the parsed scene, not a copy of the file. When the project's
+file watcher reports a change to the model file or to one of its buffer
+files, the tab waits 250 ms for more changes, then reads and parses the
+model again off Update. The local file tree watcher and the core's file
+watcher both trigger this; a core resync reloads every model tab. The new
+model replaces the old one in the same view: the view keeps its camera, and
+Reset goes to the first view of the new model. If the new file does not
+open, the tab keeps the last model and a notice says why. Files outside the
+project folder are not watched: close and open the tab again to see their
+changes. An explicit file-tree rename retargets the tab; deleting the file
+through the tree closes it. Each view keeps its own camera; splitting a
+pane opens a separate view. Remembered panes reopen the model at its first
+view.
+
+Frames are drawn on the pane's worker, never on Update: Kitty or Sixel
+pixels with measured cell geometry, or the half-block cell preview without
+confirmed support. The pane follows the terminal's graphics as image tabs
+do. Closing the tab, the workspace or the shell stops the worker, and later
+frames are dropped. See [rich content](rich-content.md#pictures).
+
+### Notebook files
+
+A `.ipynb` file opens in an ordinary editor tab, by the same routes as every
+text file. The catalog's `notebook` file preview selects the extension. The
+editor owns the notebook text, its revision, Undo, Save and conflicts; the
+notebook view (`tui/screens/notebookview`) shows that text as cells. Every
+cell change becomes one small edit of the editor text: only the bytes that
+changed, so Undo goes back one change and an unchanged notebook stays clean.
+The view keeps the file's own JSON style (indent, key order and line ends).
+Alt+V (the Markdown view key) shows the JSON source in the editor, and again
+shows the cells. Save keeps its editor key in both views.
+
+The view has Jupyter's two modes. In command mode the keys move between
+cells and change them; Enter edits the selected cell and Esc goes back to
+command mode. The keys are in the
+[interaction matrix](interaction-matrix.md#notebook-view). Outside edit mode
+Esc and the shell chords work as in every tab. The shell footer shows the
+hints of the mode. The toolbar has Run, Run all, Interrupt, Restart, Clear
+outputs, Commands and Kernel (pick the kernel); the line under it shows the
+kernel and its state. Commands (P) opens a list of all notebook commands:
+Run all cells, Run all cells above (the selected cell does not run), Run
+selected and all below, Restart kernel and run all (after a confirmation),
+the kernel commands, Clear cell outputs, Clear all outputs, and the switches
+for outputs, cell input and line numbers. The run commands add the cells to
+the same run queue as Run all. L shows or hides the line numbers of all code
+cells, also in the editor. Shift+H hides the input of the selected cell: one
+muted line stays, and editing the cell shows the input again.
+
+The first run of a code cell starts the notebook's kernel in the core (see
+[Kernels](#notebook-kernels)). Outputs come back as events and change the
+editor text like any other edit, so they are saved with the notebook. A
+plain-text output shows its last 500 lines; a picture output (PNG, JPEG, GIF,
+SVG) uses the shared picture path; a Plotly figure with `mesh3d`, `surface`
+or `scatter3d` traces is an interactive 3D figure in the cell. F focuses
+the selected cell's figure, where the 3D view keys work, and Esc gives the
+keys back to the notebook. Other MIME types show their text form, and the
+view names the type that it does not draw. Saved HTML and JavaScript never
+run.
+
+An HTML output (`text/html`) shows as text when it has a table or other
+structure, for example a pandas data frame; a short HTML output with a
+`text/plain` form shows the plain form. The view reads the HTML and never
+runs scripts or gets files or web pages. A table is a grid of aligned
+columns with a line under its header rows. Numbers align at the right and
+`colspan` and `rowspan` cells cover their columns and rows. A table that is
+wider than the cell is cut at the right edge with a `›` mark, and a note
+gives the count of the cut columns. Style sheets and scripts are removed.
+Paragraphs, headings, lists, preformatted text, bold and slanted text also
+show. A web link opens on click. An `img` with a `data:` image uses the
+picture path; any other image shows its alternative text. A large HTML
+output is read on a worker; its plain form shows until the worker is done.
+
+A LaTeX output (`text/latex`), and math between `$…$` or `$$…$$` in a
+Markdown cell or output, shows as Unicode text: Greek letters, symbols,
+superscripts and subscripts, fractions, roots, sums and matrices. A
+`$$…$$` formula on its own lines shows on rows of its own, centered, with
+stacked fractions and limits. Math that the view cannot read keeps its
+source text. A `$` that is part of a price stays as text. A Markdown cell
+shows its attached images (`attachment:name.png`) through the picture
+path.
+
+#### Notebook kernels
+
+The core owns the kernels (`workspace/kernelruntime`), not the shell. It
+finds the Jupyter kernel specs that are installed on the core machine
+(`JUPYTER_PATH`, the user's and the system's Jupyter data folders) and starts
+a kernel only when a cell runs or when the user picks one. A kernel is bound
+to the notebook path. Closing the tab or losing the remote link leaves it
+running; a shell that opens the notebook again attaches to it and reads only
+the events that come after, so no cell runs again and no output shows twice.
+When two shells show one notebook on one kernel, one shell writes each run's
+outputs into the shared document: the shell that started the run, while it
+is connected. The other shell shows the run and reads the outputs from the
+document. When the first shell closes or loses its link, the other shell
+takes over within 3 seconds and writes all of the run's outputs again.
+`ii` interrupts the kernel and `00` restarts it after a confirmation. The
+workspace closes its kernels on teardown and on a project switch. The calls
+are the `notebook.kernel_*` methods of the
+[shell port](shell-port.md#notebookkernels).
 
 ### Settings pages
 
@@ -332,7 +475,7 @@ List's scrolling, keeping the final scope reachable in large layouts.
 The **Tabs** section is shared by all tab types and the Agents list for an
 agent with an open tab. Actions use that tab's position and close only
 matching tabs in that pane. **File → Close saved files** closes unchanged files
-and read-only images, not unnamed files, agents, comparisons or panels. Each
+and read-only images and 3D models, not unnamed files, agents, comparisons or panels. Each
 close uses the tab's normal resource policy: agents minimize, workspace
 surfaces return to the dock, and comparisons release their snapshots. A dirty
 file's last view asks **Save**, **Discard** or **Cancel** before any later tab

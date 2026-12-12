@@ -1,0 +1,239 @@
+package notebookview
+
+import (
+	"math"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"crude/workspace/kernelruntime"
+)
+
+const testPath = "/tmp/notebookview-test/test.ipynb"
+
+// withKernels mounts a screen on the fake service. A running kernel of the
+// notebook is listed when running is true.
+func withKernels(t *testing.T, running bool) (*harness, *fakeKernels) {
+	t.Helper()
+	fake := newFakeKernels()
+	if running {
+		fake.kernels = append(fake.kernels,
+			kernelruntime.Info{ID: "other", Notebook: "/elsewhere/x.ipynb", Spec: "python3", Generation: 1,
+				State: kernelruntime.KernelIdle},
+			kernelruntime.Info{ID: "k1", Notebook: filepath.Clean(testPath), Spec: "python3", DisplayName: "Python 3",
+				Language: "python", Generation: 1, State: kernelruntime.KernelIdle})
+	}
+	hs := newHarness(t, 80, 30)
+	hs.s.SetKernels(fake)
+	hs.open(notebook(
+		testCell{typ: "code", source: "name = input('Name: ')", id: "c0"},
+		testCell{typ: "code", source: "print(name)", id: "c1"},
+	))
+	return hs, fake
+}
+
+func TestAttachPicksTheNotebookKernel(t *testing.T) {
+	hs, fake := withKernels(t, true)
+	hs.pump(func() bool { return hs.s.kernel.id == "k1" && hs.s.k.synced })
+	executes, _, _, requests := fake.snapshot()
+	if len(executes) != 0 || len(fake.startPaths()) != 0 {
+		t.Fatal("attaching ran a cell or started a kernel")
+	}
+	if len(requests) == 0 || requests[0].After != math.MaxUint64 || requests[0].WaitMs != 0 {
+		t.Fatalf("the first poll does not learn the newest event: %+v", requests)
+	}
+	// Old events are not replayed into the document.
+	if len(hs.texts) != 0 {
+		t.Fatal("attaching changed the document")
+	}
+	if hs.s.Status() != "Python 3 · Idle" {
+		t.Fatalf("status = %q", hs.s.Status())
+	}
+	// Closing stops the poller but not the kernel.
+	hs.s.Close()
+	hs.drain(100 * time.Millisecond)
+	_, _, controls, _ := fake.snapshot()
+	if len(controls) != 0 {
+		t.Fatalf("closing the view changed the kernel: %q", controls)
+	}
+}
+
+func TestFirstRunStartsTheKernelLazily(t *testing.T) {
+	hs, fake := withKernels(t, false)
+	hs.pump(func() bool { return hs.s.k.discovered })
+	if len(fake.startPaths()) != 0 {
+		t.Fatal("the kernel started before a run")
+	}
+	hs.key("ctrl+enter")
+	hs.pump(func() bool {
+		executes, _, _, _ := fake.snapshot()
+		return len(executes) == 1 && len(hs.s.runs) == 1
+	})
+	executes, _, _, _ := fake.snapshot()
+	if starts := fake.startPaths(); starts[0] != filepath.Clean(testPath) {
+		t.Fatalf("started for %q", starts[0])
+	}
+	req := executes[0]
+	if req.CellID != "c0" || req.Code != "name = input('Name: ')" || !req.AllowStdin || req.SourceDigest == "" {
+		t.Fatalf("execute request = %+v", req)
+	}
+}
+
+func TestStdinPromptTakesTheAnswer(t *testing.T) {
+	hs, fake := withKernels(t, true)
+	hs.pump(func() bool { return hs.s.kernel.id == "k1" && hs.s.k.synced })
+	hs.key("shift+enter")
+	hs.pump(func() bool { return len(hs.s.runs) == 1 })
+	fake.emit(
+		event("run1", "c0", "status", map[string]any{"execution_state": "busy"}),
+		event("run1", "c0", "input_request", map[string]any{"prompt": "Password: ", "password": true}),
+	)
+	hs.pump(func() bool { return hs.s.input != nil })
+	hs.layout()
+	if !hs.s.childMounted(hs.s.field) {
+		t.Fatal("the stdin field is not shown")
+	}
+	hs.typeText("secret")
+	rows := hs.paint()
+	if !containsRow(rows, "Password:") {
+		t.Fatalf("the prompt is not shown:\n%s", joinRows(rows))
+	}
+	if containsRow(rows, "secret") {
+		t.Fatal("a password answer is shown")
+	}
+	hs.key("enter")
+	hs.pump(func() bool {
+		_, answers, _, _ := fake.snapshot()
+		return len(answers) == 1
+	})
+	_, answers, _, _ := fake.snapshot()
+	if answers[0] != "run1=secret" {
+		t.Fatalf("answer = %q", answers[0])
+	}
+	fake.emit(event("run1", "c0", kernelruntime.MsgInputReply, map[string]any{}))
+	hs.pump(func() bool { return hs.s.input == nil })
+}
+
+func TestPollerBacksOff(t *testing.T) {
+	steps := []time.Duration{}
+	d := time.Duration(0)
+	for range 6 {
+		d = nextBackoff(d)
+		steps = append(steps, d)
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 10 * time.Second, 10 * time.Second}
+	if !slices.Equal(steps, want) {
+		t.Fatalf("backoff = %v", steps)
+	}
+	hs, fake := withKernels(t, true)
+	fake.mu.Lock()
+	fake.eventErrs = []error{errBroken}
+	fake.mu.Unlock()
+	hs.pump(func() bool { return strings.Contains(hs.s.message, "Crude cannot read the kernel output") })
+	if hs.s.message != "Crude cannot read the kernel output. It tries again in 1 second." ||
+		hs.s.detail != errBroken.Error() {
+		t.Fatalf("message = %q, detail = %q", hs.s.message, hs.s.detail)
+	}
+	if !containsRow(hs.paint(), "It tries again in 1 second. connection r") {
+		t.Fatalf("the detail is not shown:\n%s", joinRows(hs.paint()))
+	}
+	start := time.Now()
+	hs.pump(func() bool { return hs.s.k.synced })
+	if waited := time.Since(start); waited < 900*time.Millisecond {
+		t.Fatalf("the poller tried again after %v", waited)
+	}
+	if hs.s.message != "" {
+		t.Fatalf("the error stayed: %q", hs.s.message)
+	}
+}
+
+func TestInterruptAndRestart(t *testing.T) {
+	hs, fake := withKernels(t, true)
+	hs.pump(func() bool { return hs.s.kernel.id == "k1" && hs.s.k.synced })
+	hs.key("i", "i")
+	hs.pump(func() bool { return hs.s.message == "The kernel got the interrupt." })
+	hs.key("0", "0")
+	if !hs.s.confirm || !containsRow(hs.paint(), "Restart the kernel?") {
+		t.Fatal("restart does not ask first")
+	}
+	hs.key("esc")
+	if hs.s.confirm {
+		t.Fatal("Esc did not cancel the restart")
+	}
+	hs.key("0", "0", "enter")
+	hs.pump(func() bool { return hs.s.message == "The kernel restarted. All variables are gone." })
+	_, _, controls, _ := fake.snapshot()
+	if !slices.Equal(controls, []string{"interrupt k1", "restart k1"}) {
+		t.Fatalf("controls = %q", controls)
+	}
+	if hs.s.kernel.generation != 2 {
+		t.Fatalf("generation = %d", hs.s.kernel.generation)
+	}
+}
+
+func TestTabAsksForCompletions(t *testing.T) {
+	hs, fake := withKernels(t, true)
+	fake.reply = kernelruntime.CompleteReply{Matches: []string{"print", "property"}, CursorStart: 0, CursorEnd: 2,
+		Status: "ok"}
+	hs.pump(func() bool { return hs.s.kernel.id == "k1" && hs.s.k.synced })
+	hs.key("b", "enter")
+	hs.typeText("pr")
+	hs.key("tab")
+	hs.pump(func() bool { return hs.s.completion != nil })
+	if !hs.s.childMounted(hs.s.completions) {
+		t.Fatal("the completion list is not shown")
+	}
+	hs.key("enter")
+	if got := hs.s.nb.Cells[1].Source(); got != "print" {
+		t.Fatalf("source = %q", got)
+	}
+	// Tab after a space indents.
+	hs.typeText(" ")
+	hs.key("tab")
+	if got := hs.s.nb.Cells[1].Source(); got != "print     " {
+		t.Fatalf("source = %q", got)
+	}
+}
+
+func TestChooseKernelWritesKernelspec(t *testing.T) {
+	hs, _ := withKernels(t, false)
+	hs.pump(func() bool { return hs.s.k.discovered })
+	hs.s.HandleAction(hostContext(), uiAction(kernelAction))
+	hs.layout()
+	if !hs.s.childMounted(hs.s.chooser) {
+		t.Fatal("the kernel list is not shown")
+	}
+	hs.s.chooseKernel(specItemPrefix + "ir")
+	ks, ok := hs.doc().Kernelspec()
+	if !ok || ks.Name != "ir" || ks.DisplayName != "R" {
+		t.Fatalf("kernelspec = %+v", ks)
+	}
+	if spec, _ := hs.s.chooseSpec(); spec.Name != "ir" {
+		t.Fatalf("default spec = %q", spec.Name)
+	}
+}
+
+func TestRunAfterKernelDiedStartsAnother(t *testing.T) {
+	hs, fake := withKernels(t, true)
+	hs.pump(func() bool { return hs.s.kernel.id == "k1" && hs.s.k.synced })
+	fake.mu.Lock()
+	fake.kernels[1].State = kernelruntime.KernelDead
+	fake.mu.Unlock()
+	fake.emit(kernelruntime.Event{Generation: 1, MsgType: kernelruntime.MsgKernelState,
+		Content: []byte(`{"state":"dead","generation":1}`)})
+	hs.pump(func() bool { return hs.s.kernel.state == kernelruntime.KernelDead })
+	if hs.s.Status() != "Python 3 · Stopped" {
+		t.Fatalf("status = %q", hs.s.Status())
+	}
+	hs.key("ctrl+enter")
+	hs.pump(func() bool {
+		executes, _, _, _ := fake.snapshot()
+		return len(executes) == 1
+	})
+	executes, _, _, _ := fake.snapshot()
+	if len(fake.startPaths()) != 1 || executes[0].Kernel == "k1" {
+		t.Fatalf("the run went to the dead kernel: %+v", executes[0])
+	}
+}

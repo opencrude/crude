@@ -170,7 +170,7 @@ func (m *App) relocateTreePath(path, newPath string) error {
 		}
 		m.retitleEditorWindowTab(item.oldPath, item.newPath, item.tab.Editor)
 	}
-	m.retargetImageTabs(path, newPath, msg.IsDir)
+	m.retargetViewerTabs(path, newPath, msg.IsDir)
 	if len(retargets) > 0 {
 		m.editor.markGitStaleNow()
 	}
@@ -564,7 +564,7 @@ func (m *App) applyTreeDeleteResult(done treeDeleteResultMsg) tea.Cmd {
 			m.closeEditorTabForce(tabPath)
 		}
 	}
-	m.closeImageTabsUnder(path)
+	m.closeViewerTabsUnder(path)
 	m.Feedback.NotifyInfo("Deleted " + filepath.Base(path))
 	return refresh
 }

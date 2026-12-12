@@ -1,3 +1,10 @@
 {
+  ".glb": "model3d",
+  ".gltf": "model3d",
+  ".ipynb": "notebook",
+  ".off": "model3d",
+  ".obj": "model3d",
+  ".ply": "model3d",
+  ".stl": "model3d",
   ".svg": "svg"
 }
