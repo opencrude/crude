@@ -136,7 +136,7 @@ func (m *App) inspectShell() shellInspection {
 				t.Path = ed.FilePath()
 				t.Dirty = ed.Modified()
 				t.Revision = ed.Revision()
-			} else if isImageTab(&tab) {
+			} else if isViewerTab(&tab) {
 				t.Path = tab.Resource.ID
 			}
 			s.Tabs = append(s.Tabs, t)
@@ -1299,6 +1299,8 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			tab := m.Win.GroupTabByTitle(completion.group, m.editorTabTitle(file.path))
 			if file.imageFile {
 				tab = m.Win.GroupTabByTitle(completion.group, imageTabTitle(file.path))
+			} else if file.modelFile {
+				tab = m.Win.GroupTabByTitle(completion.group, modelTabTitle(file.path))
 			}
 			if file.err != nil || tab == nil {
 				result.State = control.Failed

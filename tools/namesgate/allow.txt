@@ -80,3 +80,4 @@ agent/safety/command_knowledge.go	buck2	Safety rule: build tools that run projec
 agent/safety/command_knowledge.go	dart	Safety rule: build tools that run project code.
 agent/safety/command_knowledge.go	uv	Safety rule: package tools whose subcommands install or run code.
 agent/safety/command_knowledge.go	gopls	Safety rule: gopls subcommands that only read, or that change files with -w.
+tui/scene3d/load.go	.gltf	The 3D loader picks its glTF parser by the model format extension; glTF JSON is a 3D file format here, not a source language.

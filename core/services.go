@@ -44,6 +44,9 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 	if run, known := a.prepareCodeTools(request); known {
 		return run, true
 	}
+	if run, known := a.prepareNotebookKernels(request, root); known {
+		return run, true
+	}
 	ws, git := a.ws, a.ws.Git
 	if root != ws.RootPath {
 		git = gitrepo.New(root)

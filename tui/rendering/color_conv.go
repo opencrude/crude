@@ -140,3 +140,17 @@ func hexToUint8(s string) uint8 {
 	}
 	return result
 }
+
+// CellPixelColor returns the opaque pixel value of a theme cell color, for
+// screens that draw their own images. A palette color resolves to RGB; the
+// terminal default color has no known RGB, so it takes a dark neutral.
+func CellPixelColor(c cell.Color) color.RGBA {
+	if c.Type != cell.ColorTrueColor {
+		if c.IsDefault() {
+			return color.RGBA{R: 24, G: 24, B: 28, A: 255}
+		}
+		// Blending a color with itself resolves a palette index to RGB.
+		c = c.Blend(c, .5)
+	}
+	return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255}
+}

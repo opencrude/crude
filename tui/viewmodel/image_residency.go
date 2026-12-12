@@ -173,10 +173,17 @@ func (r *imageResidency) snapshotOwner() (*paneImageStore, chan struct{}) {
 	if r.store == nil {
 		r.store = &paneImageStore{paths: make(map[string]struct{})}
 	}
+	return r.store, r.workLane()
+}
+
+// workLane is the single slot for large viewer reads. Image snapshots,
+// image decodes and 3D model reads share it, so only one whole file of up
+// to 64 MiB is in memory for opening at a time.
+func (r *imageResidency) workLane() chan struct{} {
 	if r.lane == nil {
 		r.lane = make(chan struct{}, 1)
 	}
-	return r.store, r.lane
+	return r.lane
 }
 
 func claimPaneImageWork(ctx context.Context, lane chan struct{}) error {

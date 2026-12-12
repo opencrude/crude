@@ -70,6 +70,13 @@ var payloadRoots = []string{
 	"crude/workspace/terminalruntime.CreateOptions",
 	"crude/workspace/terminalruntime.Info",
 	"crude/workspace/projectstore.Deletion",
+	"crude/workspace/kernelruntime.Spec",
+	"crude/workspace/kernelruntime.Info",
+	"crude/workspace/kernelruntime.RunInfo",
+	"crude/workspace/kernelruntime.ExecuteRequest",
+	"crude/workspace/kernelruntime.EventsRequest",
+	"crude/workspace/kernelruntime.EventsPage",
+	"crude/workspace/kernelruntime.CompleteReply",
 }
 
 // shims carry opaque JSON documents as their own bytes.

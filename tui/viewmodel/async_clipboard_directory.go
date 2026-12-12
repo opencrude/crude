@@ -1018,7 +1018,7 @@ func (m *App) stopAsyncIO() {
 	m.editor.abbreviation.engine.Close()
 	m.images.stopResidency()
 	m.stopPictures()
-	m.panes.closeMarkdownViews()
+	m.panes.closeRenderingViews()
 	for _, cache := range caches {
 		_ = os.RemoveAll(cache)
 	}

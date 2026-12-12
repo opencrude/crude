@@ -22,6 +22,7 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Tool output in the chat | ANSI text | `shellchat.Screen` | OSC 8 links | No |
 | Markdown file preview | Markdown | `shellchat.Screen` in document mode | Relative to the file | Yes, beside the file too |
 | SVG file preview | SVG | `shellchat.Screen` in document mode | — | The whole drawing |
+| 3D model file (OBJ, STL, PLY, OFF, glTF, GLB) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
 | Parameter information | Signature, then Markdown or plain documentation | `viewmodel.richReader` | Yes | Yes |
 | Problem readers (hover and **Show diagnostics**) | Plain text | `viewmodel.richReader` | Yes | — |
@@ -97,6 +98,29 @@ budget, and it shows a trace, not a document.
   publishes its placements (`ui.ImagePlacer`); the shell collects them from
   its component tree, every window and the session deck with the frame that
   paints them.
+- **3D models.** A model file tab and other 3D content use `tui/scene3d`
+  to read the file and draw the view, and `tui/screens/sceneview` to show
+  it. The pane's own worker draws each frame off Update, at half pixel
+  density while the view moves and again at full detail when the input
+  stops. A frame is a `ui.Picture`: native Kitty or Sixel pixels when the
+  terminal draws images, half-block cells otherwise. Each frame carries the
+  screen's ID and a generation; the shell drops a frame of a closed tab, of
+  another screen or of an older view. Moving Sixel frames larger than
+  640,000 pixels use the cell preview until the input stops. A model with
+  normals (glTF) shades each triangle corner with its normal; other models
+  shade each triangle flat. A reloaded model replaces the scene in the
+  same screen and keeps its camera; the old frame stays until the first
+  frame of the new model arrives.
+- **Notebook outputs.** A notebook cell output uses the same pictures:
+  PNG, JPEG, GIF and SVG outputs go through `imagepreview`, and a Plotly
+  figure with 3D traces (`mesh3d`, `surface`, `scatter3d`) is read by
+  `scene3d` and shown as an embedded `sceneview` in the cell, with its own
+  worker and camera. A cell keeps at most 256 pictures and 64 figures; a
+  figure that is out of view stops its worker. An `img` with a `data:`
+  image in an HTML output, and an attached image of a Markdown cell
+  (`attachment:name.png`), go through the same pictures. HTML tables
+  show as aligned text, and LaTeX shows as Unicode text. See
+  [notebook files](main-view-panes.md#notebook-files).
 - **Chat.** A message that names images renders block by block. While a
   picture is prepared the message keeps the link; when it is ready only the
   messages that waited render again. Live and hydrated messages render the
@@ -134,6 +158,10 @@ documentation all use it, so they select, copy and scroll the same way.
 | Editor popover reader | `tui/viewmodel/rich_reader.go` |
 | Completion documentation | `tui/screens/completion/documentation.go` |
 | Markdown and SVG previews | `tui/screens/markdownview/` |
+| 3D scene files, camera and renderer | `tui/scene3d/` |
+| 3D scene pane and frame worker | `tui/screens/sceneview/` |
+| 3D model file tabs | `tui/viewmodel/model_files.go` |
+| 3D model reload after file changes | `tui/viewmodel/model_reload.go` |
 
 ## Tests
 
@@ -147,5 +175,11 @@ documentation all use it, so they select, copy and scroll the same way.
   `TestPictureLinksFollowTheDocument`,
   `TestTextRowsLinkPlainTextAndCopyItExactly` (`tui/chatprojection`).
 - Pipeline and cache tests in `tui/imagepreview`.
+- `TestNotebookTreeJourneyEditsCellsThroughTheEditor`,
+  `TestNotebookRunsACellOnTheCoreKernel` (`tui/viewmodel`),
+  `TestEventsBecomeOutputs` (`tui/screens/notebookview`).
 - Product journeys in `tui/viewmodel/rich_content_test.go` and
   `TestSymbolDocumentationShowsEmbeddedImages`.
+- Loader, camera and renderer tests in `tui/scene3d`; pane, input and frame
+  tests in `tui/screens/sceneview`; model tab journeys in
+  `tui/viewmodel/model_files_test.go` and `tui/viewmodel/model_reload_test.go`.

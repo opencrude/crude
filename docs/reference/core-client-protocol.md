@@ -551,6 +551,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Presence | `shell.presence` (one shell's present/notifies report); the election is published on `state.presence` ([desktop notifications](desktop-notifications.md)) |
 | Documents | `document.open`, `.read`, `.close`, `.edit`, `.undo`, `.redo`, `.save`, `.format`; per-open document topic; `.sync` only for explicit recovery/shutdown; separate `.snapshot_save` checked disk commit |
 | Bulk transfer | `StreamBulk` method-specific metadata, ordered chunks, final digest; no connection-private response tokens |
+| Notebook kernels | `notebook.kernel_specs`, `.kernel_list`, `.kernel_start`, `.kernel_execute`, `.kernel_events` (long poll), `.kernel_input`, `.kernel_interrupt`, `.kernel_restart`, `.kernel_shutdown`, `.kernel_complete`; see [shell port](shell-port.md#notebookkernels) |
 | Terminals | `terminal.list`, `.create`, `.rows`, `.control`, `.release`, `.close`; terminal grid topics and ordered lease input streams; explicit typed input/resize commands remain available |
 | Files | browse/catalog, chunked reads, create/folder/rename/delete/edit/search, canonical `files.replace_plan` and saved workspace listing |
 | Local History | timeline/file/stats, `history.events` (points with changed paths) and `.event_changes` (one point's file versions, paged), `.agent_receipts` (with exact recorded versions), operation/path/message/agent plans, apply/verify/prune/capture |

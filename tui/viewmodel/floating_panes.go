@@ -9,7 +9,6 @@ import (
 
 	"crude/core/shellport"
 
-	"crude/tui/imagepreview"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -132,7 +131,7 @@ func (m *App) openAgentInWindow(agentID string) {
 // openFileInWindow opens a file's editor tab in its own window. A live
 // (core-backed) document lands asynchronously and floats when it lands.
 func (m *App) openFileInWindow(path string) tea.Cmd {
-	if imagepreview.RasterPath(path) {
+	if viewerFilePath(path) {
 		cmd := m.openPaneFiles([]string{path}, m.Win.DockedGroup())
 		if cmd == nil {
 			return nil

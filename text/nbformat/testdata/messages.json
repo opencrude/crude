@@ -1,0 +1,110 @@
+{
+ "messages": [
+  {
+   "msg_type": "stream",
+   "content": {
+    "name": "stdout",
+    "text": "loading\ndone \u00e9\n"
+   }
+  },
+  {
+   "msg_type": "display_data",
+   "content": {
+    "data": {
+     "image/png": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAHUlEQVR4nGNg+N+AQBrXG+CIIWB9AxwxVLQ3wBEAanIX8U2NjWIAAAAASUVORK5CYII=\n",
+     "text/plain": "<Figure size 640x480 with 1 Axes>"
+    },
+    "metadata": {
+     "image/png": {
+      "width": 4,
+      "height": 4
+     }
+    },
+    "transient": {
+     "display_id": "disp-1"
+    }
+   }
+  },
+  {
+   "msg_type": "execute_result",
+   "content": {
+    "execution_count": 7,
+    "data": {
+     "text/plain": "{'b': 1.5,\n 'a': [1, 2.0]}",
+     "text/html": "<b>bold</b>\n<i>\u4e16\u754c</i>\n",
+     "application/json": {
+      "b": 1.5,
+      "a": [
+       1,
+       2.0
+      ],
+      "z": {
+       "nested": [
+        true,
+        null
+       ]
+      }
+     },
+     "application/vnd.plotly.v1+json": {
+      "data": [
+       {
+        "type": "scatter",
+        "x": [
+         1,
+         2,
+         3
+        ],
+        "y": [
+         1.5,
+         2.25,
+         3.0
+        ],
+        "name": "s\u00e9rie"
+       }
+      ],
+      "layout": {
+       "title": {
+        "text": "Plot \u00e9 \u4e16\u754c"
+       },
+       "height": 300,
+       "template": {
+        "layout": {
+         "font": {
+          "size": 12.5
+         }
+        }
+       }
+      },
+      "config": {
+       "responsive": true,
+       "scrollZoom": false,
+       "nothing": null
+      }
+     }
+    },
+    "metadata": {}
+   }
+  },
+  {
+   "msg_type": "stream",
+   "content": {
+    "name": "stderr",
+    "text": "warning: x\n"
+   }
+  },
+  {
+   "msg_type": "error",
+   "content": {
+    "ename": "ZeroDivisionError",
+    "evalue": "division by zero",
+    "traceback": [
+     "\u001b[0;31m---------------------------------------------------------------------------\u001b[0m",
+     "\u001b[0;31mZeroDivisionError\u001b[0m                         Traceback (most recent call last)",
+     "Cell \u001b[0;32mIn[3], line 1\u001b[0m\n\u001b[0;32m----> 1\u001b[0m \u001b[38;5;241m1\u001b[39m\u001b[38;5;241m/\u001b[39m\u001b[38;5;241m0\u001b[39m\n",
+     "\u001b[0;31mZeroDivisionError\u001b[0m: division by zero"
+    ]
+   }
+  }
+ ],
+ "edited_source": "first\nsecond\r\nthird\rfourth\u2028fifth\fsix\u001cseven\n\nlast \u00e9"
+}

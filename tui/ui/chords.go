@@ -38,7 +38,11 @@ const (
 	PreviousMatchChord = "chord:previous-match"
 	// ReplaceAllChord replaces every match from a find/replace popup.
 	// Accepts Ctrl+Alt+Enter and Alt+Enter (tmux drops Ctrl from the former).
-	ReplaceAllChord      = "chord:replace-all"
+	ReplaceAllChord = "chord:replace-all"
+	// RunCellChord runs a notebook cell and selects the next one, as
+	// Shift+Enter does in Jupyter. Accepts Shift+Enter; where the terminal
+	// sends a plain Enter for it, also Alt+Enter and Ctrl+J.
+	RunCellChord         = "chord:run-cell"
 	EditorLineBelowChord = "chord:editor-line-below"
 	EditorLineAboveChord = "chord:editor-line-above"
 )
@@ -255,6 +259,19 @@ func IsNewlineChord(m tea.KeyPressMsg) bool {
 	return m.Mod.Contains(tea.ModShift) || m.Mod.Contains(tea.ModAlt)
 }
 
+// IsRunCellChord reports whether a key runs a notebook cell and selects the
+// next one. Without modified Enter, Alt+Enter and Ctrl+J take the place of
+// Shift+Enter, which then arrives as a plain Enter.
+func IsRunCellChord(m tea.KeyPressMsg) bool {
+	switch m.String() {
+	case "shift+enter":
+		return true
+	case "alt+enter", "ctrl+j":
+		return !CurrentKeyboardProfile().ModifiedEnter
+	}
+	return false
+}
+
 // IsPreviousMatchChord reports whether a key steps to the previous match.
 func IsPreviousMatchChord(m tea.KeyPressMsg) bool {
 	switch m.String() {
@@ -294,6 +311,14 @@ func ChordLabel(token string) (label string, ok bool) {
 		}
 		return "Alt+Enter", true
 	case NewlineChord:
+		switch {
+		case profile.ModifiedEnter:
+			return "Shift+Enter", true
+		case profile.AltEnterReserved:
+			return "Ctrl+J", true
+		}
+		return "Alt+Enter", true
+	case RunCellChord:
 		switch {
 		case profile.ModifiedEnter:
 			return "Shift+Enter", true
@@ -357,6 +382,8 @@ func MatchesShortcut(m tea.KeyPressMsg, shortcut string) bool {
 		return IsPreviousMatchChord(m)
 	case ReplaceAllChord:
 		return IsReplaceAllChord(m)
+	case RunCellChord:
+		return IsRunCellChord(m)
 	}
 	return strings.EqualFold(m.String(), shortcut)
 }

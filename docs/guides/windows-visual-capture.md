@@ -375,6 +375,12 @@ placements, exits and writes `PASS image native`
 to `CRUDE_CAPTURE_EVIDENCE` only after the program returns and assertions pass.
 Use `quit:F9`. Fixtures never print test failures into a running TUI.
 
+`TestModelFileVisualAcceptance` with `CRUDE_VISUAL_MODEL_FILE=1` does the same
+for a 3D model tab. F2 opens a small cube through the real file open path. F9
+checks that the model tab is mounted and that it shows a picture with the
+expected protocol, then writes `PASS model native`. Use arrows, `+` and `W`
+between the shots to see the model turn, zoom and change style.
+
 Capture sequentially at 160×40 and 80×24. Check the synthetic image's small
 text, fine checker pattern, colour gradient, zoom/pan, window cover/uncover and
 close/reopen. Dithering reduces Sixel's colour bands; its 256-colour palette is

@@ -35,7 +35,7 @@ func (m *App) currentNavLocation() (placenav.Location, bool) {
 	if v := m.editorView(tab.ID); v != nil {
 		loc.Path = v.Path
 		loc.Caret, loc.ScrollY = v.Editor.Caret()
-	} else if isImageTab(tab) {
+	} else if isViewerTab(tab) {
 		loc.Path = tab.Resource.ID
 	}
 	return loc, true

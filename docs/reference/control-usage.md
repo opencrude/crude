@@ -219,7 +219,7 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
   stable when a terminal moves or another one closes. Cramped
   strips use `T 1`, `T 2`, … before shared overflow scrolling. The picker keeps
   the same numbers and names Docked/Tab/Floating placement instead of raw enum values.
-- **File tabs show their file icon.** A tab for a text or image file paints the
+- **File tabs show their file icon.** A tab for a text, image or 3D model file paints the
   file-type icon the file tree and Find in Files show, in its file ink, before
   the label (`ui.TabItem.Icon`, resolved once by the App for every pane and
   window strip). Other tabs, and terminals without Nerd Font icons, keep the
@@ -269,7 +269,7 @@ and agent-minimize semantics. Palette operations use the shared ActionRegistry.
 
 Compact header actions use `ui.IconButton`: native Button activation and
 focus, one hover fill (`ColorHover`), and the accessible label as the tooltip.
-Viewer toolbars (image and Markdown files) use `panelchrome.ViewerButton`, the
+Viewer toolbars (image, 3D model and Markdown files) use `panelchrome.ViewerButton`, the
 shared bracketed `ui.Button` with an icon label: `[ + ]`, with the icon in the
 middle. A Nerd Font icon keeps one blank cell after it, `[ icon  ]`, because
 terminals draw a symbol up to two cells wide when a blank cell follows it
