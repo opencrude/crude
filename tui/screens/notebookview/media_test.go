@@ -155,8 +155,7 @@ func TestMIMEFallbacks(t *testing.T) {
 			"application/vnd.jupyter.widget-view+json": map[string]any{"model_id": "m"}, "text/plain": "IntSlider(value=0)"}},
 	}}))
 	rows := hs.paint()
-	for _, want := range []string{"HTML output. The terminal shows its text only.", "a  b", "bold words",
-		`"key": [`, "LaTeX output. The terminal shows its source text.", "$x^2$",
+	for _, want := range []string{"a  b", "bold words", `"key": [`, "x²",
 		"Widget output is not supported in the terminal.", "IntSlider(value=0)"} {
 		if !containsRow(rows, want) {
 			t.Errorf("%q is missing:\n%s", want, joinRows(rows))

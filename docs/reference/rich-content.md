@@ -116,7 +116,10 @@ budget, and it shows a trace, not a document.
   figure with 3D traces (`mesh3d`, `surface`, `scatter3d`) is read by
   `scene3d` and shown as an embedded `sceneview` in the cell, with its own
   worker and camera. A cell keeps at most 256 pictures and 64 figures; a
-  figure that is out of view stops its worker. See
+  figure that is out of view stops its worker. An `img` with a `data:`
+  image in an HTML output, and an attached image of a Markdown cell
+  (`attachment:name.png`), go through the same pictures. HTML tables
+  show as aligned text, and LaTeX shows as Unicode text. See
   [notebook files](main-view-panes.md#notebook-files).
 - **Chat.** A message that names images renders block by block. While a
   picture is prepared the message keeps the link; when it is ready only the

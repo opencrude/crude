@@ -49,6 +49,9 @@ func (s *Screen) Apply(msg tea.Msg) bool {
 	case plotlyMsg:
 		s.applyPlotly(m)
 		return true
+	case htmlMsg:
+		s.applyHTML(m)
+		return true
 	}
 	if epoch != s.k.epoch {
 		return true
@@ -64,6 +67,7 @@ func (s *Screen) Apply(msg tea.Msg) bool {
 		s.applyExecute(m)
 	case controlMsg:
 		s.applyControl(m)
+		s.afterControl(m)
 	case answerMsg:
 		s.applyAnswer(m)
 	case completeMsg:
@@ -96,6 +100,8 @@ func messageOwner(msg tea.Msg) (ui.ComponentID, uint64, bool) {
 		return m.id, 0, true
 	case plotlyMsg:
 		return m.id, 0, true
+	case htmlMsg:
+		return m.id, 0, true
 	}
 	return "", 0, false
 }
@@ -119,7 +125,8 @@ func (s *Screen) Semantics() ui.Semantics {
 		Description: "Up and Down select a cell. Enter edits it and Esc stops editing. " +
 			ui.FormatShortcut(ui.RunCellChord) + " runs the cell. " +
 			"A and B add a cell above or below. D D deletes the cell and Z puts it back. " +
-			"M, Y and R make a Markdown, code or raw cell. I I interrupts and 0 0 restarts the kernel."}
+			"M, Y and R make a Markdown, code or raw cell. I I interrupts and 0 0 restarts the kernel. " +
+			"L shows line numbers, Shift+H hides the cell input and P opens the list of commands."}
 }
 
 // wheel scrolls the cells.
@@ -158,6 +165,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 // the source of the selected cell, edits it.
 func (s *Screen) click(x, y int) ui.EventResult {
 	s.closeChooser()
+	s.closeCommands()
 	for _, vc := range s.visible {
 		row := y - s.body.Y - vc.y
 		if row < 0 || row >= len(vc.render.rows) {
@@ -165,6 +173,11 @@ func (s *Screen) click(x, y int) ui.EventResult {
 		}
 		c := s.nb.Cells[vc.index]
 		key := c.Key()
+		if action := s.linkAt(vc, row, x); action != nil && (s.mode != editMode || key != s.editKey) {
+			s.selected = key
+			s.dirty = true
+			return ui.EventResult{Handled: true, Action: action}
+		}
 		now := s.now()
 		double := key == s.lastClickCell && now.Sub(s.lastClickAt) <= doubleClick
 		wasSelected := key == s.selected
@@ -194,9 +207,10 @@ func (s *Screen) click(x, y int) ui.EventResult {
 // I I, 0 0) wait for the second key.
 func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventResult {
 	k := key.String()
-	if s.chooserOpen {
+	if s.chooserOpen || s.commandsOpen {
 		if k == "esc" {
 			s.closeChooser()
+			s.closeCommands()
 			return focusResult(s.ID())
 		}
 		return ui.EventResult{Handled: true}
@@ -209,8 +223,9 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 		s.confirm = false
 		s.dirty = true
 		if k == "enter" || k == "y" {
-			s.control(controlRestart)
+			s.confirmed()
 		}
+		s.confirmRunAll = false
 		return layoutResult()
 	}
 	if s.input != nil && s.childMounted(s.field) && k != "esc" && !strings.HasPrefix(k, "ctrl+") &&
@@ -327,14 +342,18 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 	case "alt+enter":
 		return s.runSelected(false, true)
 	case "o":
-		if c, _ := s.selectedCell(); c != nil && c.Type == nbformat.CellCode {
-			s.collapsed[c.Key()] = !s.collapsed[c.Key()]
-			if !s.collapsed[c.Key()] {
-				delete(s.collapsed, c.Key())
-			}
-			s.dirty = true
-		}
+		c, _ := s.selectedCell()
+		s.toggleOutputs(c)
 		return layoutResult()
+	case "H":
+		c, _ := s.selectedCell()
+		s.toggleInput(c)
+		return layoutResult()
+	case "l":
+		s.toggleLineNumbers()
+		return layoutResult()
+	case "p":
+		return s.openCommands()
 	case "O":
 		c, _ := s.selectedCell()
 		s.clearOutputs(c)
@@ -467,6 +486,11 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return layoutResult()
 	case kernelAction:
 		return s.openChooser()
+	case commandsAction:
+		return s.openCommands()
+	case chooseCommandAction:
+		item, _ := action.Payload.(ui.ListItem)
+		return s.runCommand(item.ID)
 	case chooseKernelAction:
 		item, _ := action.Payload.(ui.ListItem)
 		s.closeChooser()
@@ -497,6 +521,7 @@ func (s *Screen) openChooser() ui.EventResult {
 	if s.kernels == nil {
 		return ui.EventResult{Handled: true}
 	}
+	s.closeCommands()
 	var items []ui.ListItem
 	current := s.kernel.spec
 	if current == "" {

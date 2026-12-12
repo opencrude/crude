@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"crude/text/nbformat"
+	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 )
@@ -84,7 +85,10 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 
 // buttonPriority is the order in which toolbar buttons get room.
-var buttonPriority = []int{0, 5, 2, 3, 1, 4}
+// Commands comes early: its list holds every command, so a narrow pane
+// still reaches them.
+var buttonPriority = []int{runButton, commandsButton, kernelButton, interruptButton, restartButton, runAllButton,
+	clearButton}
 
 // minStatusRoom is the room the kernel status keeps beside the toolbar.
 const minStatusRoom = 20
@@ -155,6 +159,9 @@ func (s *Screen) layoutGutter(pad, inner int) {
 
 // messageText is the line under the toolbar.
 func (s *Screen) messageText() string {
+	if s.confirm && s.confirmRunAll {
+		return "Restart the kernel and run all cells? All variables go away. Press Enter to continue or Esc to cancel."
+	}
 	if s.confirm {
 		return "Restart the kernel? All variables go away. Press Enter to restart or Esc to cancel."
 	}
@@ -165,7 +172,7 @@ func (s *Screen) messageText() string {
 // two rows.
 func (s *Screen) editorRows() int {
 	limit := max(1, s.body.H-2)
-	return max(1, min(limit, s.editor.VisualLineCount(s.srcWidth())))
+	return max(1, min(limit, s.editor.VisualLineCount(max(1, s.srcWidth()-s.editorNumberWidth()))))
 }
 
 // estimate returns a cell's height before it is rendered.
@@ -177,6 +184,8 @@ func (s *Screen) estimate(c *nbformat.Cell, m *cellMeta, key renderKey) int {
 	switch {
 	case key.editing:
 		h = key.editRows
+	case key.inputHidden:
+		h = 1
 	case c.Type == nbformat.CellMarkdown:
 		h = max(1, textRows(c.Source(), s.contentW)+strings.Count(c.Source(), "\n\n"))
 	default:
@@ -448,7 +457,8 @@ func (s *Screen) layoutControls() {
 		if s.mode == editMode && key == s.editKey {
 			editorPlaced = true
 			h := cr.srcRows
-			rect := ui.Rect{X: s.contentX + 1, Y: s.body.Y + vc.y, W: s.srcWidth(), H: h}
+			numW := s.editorNumberWidth()
+			rect := ui.Rect{X: s.contentX + 1 + numW, Y: s.body.Y + vc.y, W: max(1, s.srcWidth()-numW), H: h}
 			if vc.y < 0 || vc.y+h > s.body.H {
 				rect = ui.Rect{}
 			}
@@ -508,16 +518,32 @@ func (s *Screen) layoutPopups() {
 		s.children = append(s.children, s.completions)
 	}
 	if s.chooserOpen {
-		items := s.chooser.Items()
-		w := 12
-		for _, it := range items {
-			w = max(w, len([]rune(it.Label))+len([]rune(it.Detail))+4)
+		anchor := s.buttons[kernelButton].Bounds()
+		if anchor.Empty() {
+			anchor = s.buttons[commandsButton].Bounds()
 		}
-		w = min(w, r.W)
-		h := min(len(items), max(1, r.H-1))
-		anchor := s.buttons[len(s.buttons)-1].Bounds()
-		x := max(0, min(anchor.X+anchor.W-w, r.W-w))
-		s.chooser.Layout(ui.LayoutContext{}, ui.Rect{X: x, Y: min(1, r.H), W: w, H: h})
-		s.children = append(s.children, s.chooser)
+		s.layoutList(s.chooser, anchor)
 	}
+	if s.commandsOpen {
+		s.layoutList(s.commands, s.buttons[commandsButton].Bounds())
+	}
+}
+
+// layoutList places a popup list under its toolbar button, right-aligned
+// with it, inside the screen.
+func (s *Screen) layoutList(list *ui.List, anchor ui.Rect) {
+	r := s.Bounds()
+	items := list.Items()
+	w := 12
+	for _, it := range items {
+		w = max(w, rendering.VisibleWidth(it.Label)+rendering.VisibleWidth(it.Detail)+4)
+	}
+	w = min(w, r.W)
+	h := min(len(items), max(1, r.H-1))
+	x := max(0, min(anchor.X+anchor.W-w, r.W-w))
+	if anchor.Empty() {
+		x = max(0, r.W-w)
+	}
+	list.Layout(ui.LayoutContext{}, ui.Rect{X: x, Y: min(1, r.H), W: w, H: h})
+	s.children = append(s.children, list)
 }

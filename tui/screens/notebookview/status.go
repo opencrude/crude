@@ -13,17 +13,30 @@ import (
 // toolButton is a toolbar button.
 type toolButton = panelchrome.ViewerButton
 
+// Toolbar buttons, in their order from left to right.
+const (
+	runButton = iota
+	runAllButton
+	interruptButton
+	restartButton
+	clearButton
+	commandsButton
+	kernelButton
+	buttonCount
+)
+
 // newButtons makes the toolbar: Run, Run all, Interrupt, Restart, Clear
-// outputs and Kernel.
+// outputs, Commands and Kernel.
 func (s *Screen) newButtons() {
 	id := s.ID()
-	for i, spec := range []struct{ segment, name, shortcut, glyph, action string }{
-		{"run", "Run", ui.FormatShortcut(ui.RunCellChord), "▶", runAction},
-		{"run-all", "Run all", "", "⏩", runAllAction},
-		{"interrupt", "Interrupt", "I I", "■", interruptAction},
-		{"restart", "Restart", "0 0", "⟲", restartAction},
-		{"clear", "Clear outputs", "", "⌫", clearAction},
-		{"kernel", "Kernel", "", "⚙", kernelAction},
+	for i, spec := range [buttonCount]struct{ segment, name, shortcut, glyph, action string }{
+		runButton:       {"run", "Run", ui.FormatShortcut(ui.RunCellChord), "▶", runAction},
+		runAllButton:    {"run-all", "Run all", "", "⏩", runAllAction},
+		interruptButton: {"interrupt", "Interrupt", "I I", "■", interruptAction},
+		restartButton:   {"restart", "Restart", "0 0", "⟲", restartAction},
+		clearButton:     {"clear", "Clear outputs", "", "⌫", clearAction},
+		commandsButton:  {"commands", "Commands", "P", "⋯", commandsAction},
+		kernelButton:    {"kernel", "Kernel", "", "⚙", kernelAction},
 	} {
 		s.buttons[i] = panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action, spec.name,
 			spec.shortcut, spec.glyph, spec.glyph)
@@ -108,13 +121,13 @@ func (s *Screen) refreshStatus() {
 		}
 		disabled := false
 		switch i {
-		case 0, 1:
+		case runButton, runAllButton:
 			disabled = s.nb == nil || s.kernels == nil
-		case 2, 3:
+		case interruptButton, restartButton:
 			disabled = !hasKernel
-		case 4:
+		case clearButton, commandsButton:
 			disabled = s.nb == nil
-		case 5:
+		case kernelButton:
 			disabled = s.kernels == nil
 		}
 		b.SetDisabled(disabled)

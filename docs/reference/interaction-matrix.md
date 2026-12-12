@@ -145,7 +145,11 @@ command mode.
 | Cut, copy, paste | X; C or Ctrl+C; V below, Shift+V above | |
 | Cell type | M Markdown; Y code; R raw | |
 | Move or merge | Shift+Up/Down or Shift+K/Shift+J; Shift+M merges with the cell below | |
-| Outputs | O shows or hides; Shift+O clears | |
+| Outputs | O shows or hides; Shift+O clears | Commands has Clear all outputs |
+| Cell input | Shift+H hides or shows the selected cell's input | Edit mode shows the input again |
+| Line numbers | L shows or hides the line numbers of all code cells | Also in the editor |
+| Commands | P or the toolbar Commands button opens the list; Enter or click runs a row; Esc closes | Run all cells, Run all cells above, Run selected and all below, Restart kernel and run all (after a confirmation), kernel and output commands |
+| Link in an output | Click | Opens the web page or file |
 | Kernel | I I interrupts; 0 0 restarts after a confirmation; toolbar Kernel picks the kernel | |
 | 3D figure | F focuses the selected cell's figure; Esc gives the keys back | The figure has the [3D model view](#3d-model-view) keys |
 | Input prompt | Type the answer and press Enter | A kernel `input()` waits in the cell |
