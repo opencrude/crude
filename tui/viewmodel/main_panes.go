@@ -10,6 +10,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/imageviewer"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/notebookview"
 	"crude/tui/screens/sceneview"
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shelleditor"
@@ -71,6 +72,9 @@ type mainPaneView struct {
 	image                        *imageviewer.Screen
 	imageState                   paneImageViewState
 	markdown                     *markdownview.Screen // a Markdown file's editor tab
+	notebook                     *notebookview.Screen // a Jupyter notebook's editor tab
+	notebookSource               bool                 // the notebook tab shows its JSON text
+	notebookRevision             uint64               // the editor revision the notebook shows
 	scene                        *sceneview.Screen    // a 3D model tab
 	deck                         *deckMount
 	reflowContentW, reflowInnerW int
@@ -137,6 +141,7 @@ func (p *mainPaneLayout) view(tab *window.Tab) *mainPaneView {
 		}
 		v.editor.Bind(p.app.editorForTab(tab.ID))
 		v.markdown = p.markdownScreen(tab, false)
+		v.notebook = p.notebookScreen(tab)
 	}
 	p.views[tab.ID] = v
 	return v
@@ -331,6 +336,9 @@ func (p *mainPaneLayout) configure() {
 			if v.scene != nil {
 				v.scene.Close()
 			}
+			if v.notebook != nil {
+				v.notebook.Close()
+			}
 			delete(p.views, id)
 		}
 	}
@@ -421,6 +429,10 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 			bar.SetTokens(m.rootHost.Tokens())
 			g.add(bar, ui.Rect{Y: editorRect.Y, W: body.W, H: 1})
 			editorRect.Y, editorRect.H = editorRect.Y+1, editorRect.H-1
+		}
+		if g.view.notebook != nil && !g.view.notebookSource {
+			m.configureNotebook(g, g.view.notebook, ed, editorRect)
+			break
 		}
 		if g.view.markdown != nil {
 			m.configureMarkdown(g, g.view.markdown, ed, editorRect)
@@ -585,6 +597,10 @@ func (p *mainPaneLayout) SetTokens(t *ui.TokenSet) {
 		if v.markdown != nil {
 			v.markdown.SetTheme(p.app.Theme)
 			v.markdown.SetTokens(t)
+		}
+		if v.notebook != nil {
+			v.notebook.SetTheme(p.app.Theme)
+			v.notebook.SetTokens(t)
 		}
 	}
 	for _, v := range p.agentViews {

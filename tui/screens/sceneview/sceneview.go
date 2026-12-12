@@ -5,7 +5,6 @@
 package sceneview
 
 import (
-	"image/color"
 	"math"
 	"strconv"
 	"strings"
@@ -304,7 +303,7 @@ func (s *Screen) request(motion bool) {
 		id: s.ID(), generation: s.generation, scene: s.scene, camera: s.camera,
 		protocol: s.graphics, native: native, cols: s.viewport.W, rows: s.viewport.H, motion: motion,
 		previewWidth: s.viewport.W, previewHeight: s.viewport.H * 2,
-		options: scene3d.Options{Width: w, Height: h, MaxPixels: fullPixels, Background: toRGBA(s.background()),
+		options: scene3d.Options{Width: w, Height: h, MaxPixels: fullPixels, Background: rendering.CellPixelColor(s.background()),
 			Style: s.style, Axes: s.axes, Scale: math.Max(.5, float64(ch)/16)},
 	}
 	if native {
@@ -428,18 +427,6 @@ func count(n int, noun string) string {
 		noun += "s"
 	}
 	return b.String() + " " + noun
-}
-
-// toRGBA returns the RGB value of a theme color for drawing pixels.
-func toRGBA(c cell.Color) color.RGBA {
-	if c.Type != cell.ColorTrueColor {
-		if c.IsDefault() {
-			return color.RGBA{R: 24, G: 24, B: 28, A: 255}
-		}
-		// Blending a color with itself resolves a palette index to RGB.
-		c = c.Blend(c, .5)
-	}
-	return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255}
 }
 
 // changed returns the result of an input that moved the view.

@@ -61,3 +61,36 @@ a kernel installed on the shell device.
   [weak-machine budgets](stable-v1.md#gate-1-smooth-on-a-weak-machine) to a
   dense notebook with a busy kernel; neither output nor other editor actions
   may stall typing.
+
+## Checkpoint 2026-12-11
+
+Done in the native TUI, with tests:
+
+- `text/nbformat` reads and writes v4 notebooks with the file's own JSON
+  style and unknown keys; an unchanged notebook is not dirty on open.
+- `workspace/kernelruntime` runs real Jupyter kernels in the core: spec
+  discovery, a native ZeroMQ (ZMTP) transport with HMAC signing, queued
+  runs, stdin prompts, interrupt, restart generations, shutdown, heartbeat
+  failure and a bounded event ring. A real Python kernel and a real Bash
+  kernel pass the integration tests.
+- The `notebook.kernel_*` core methods and the remote shell port.
+  `TestNotebookKernelsRunThroughTheCore` runs a cell through the core with
+  two attached shells and checks that the second shell finds the kernel.
+- `.ipynb` editor tabs show the notebook view. Cell changes are minimal
+  editor edits, so Undo, Save and conflicts use the shared document owner.
+  Alt+V shows the JSON source. `TestNotebookRunsACellOnTheCoreKernel` runs a
+  cell from the tab and reads the output in the saved text.
+- Outputs: text, errors, pictures through the shared picture path, and
+  Plotly 3D figures as embedded interactive scenes with Kitty or Sixel.
+
+Open for v1 acceptance:
+
+- The paired desktop and mobile Wasm shells, and the two-shell checks in
+  a real browser. With two shells open on one kernel, each shell writes
+  the outputs that it receives into the shared document, so an output can
+  be written twice. One shell must own the output writes of a run.
+- Markdown cell attachments are kept in the file but not shown.
+- A notebook whose JSON is formatted by hand takes the detected style on
+  the first edit, so the first save can reformat parts of it.
+- The weak-machine budgets with a dense notebook and a busy kernel.
+

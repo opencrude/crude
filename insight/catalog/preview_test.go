@@ -20,6 +20,8 @@ func TestPreviewForPathSelectsFormatWithoutChangingLanguage(t *testing.T) {
 		"models/scan.ply":       PreviewModel3D,
 		"models/cube.off":       PreviewModel3D,
 		"models/scene.glb":      "",
+		"notes/analysis.ipynb":  PreviewNotebook,
+		"notes/analysis.IPYNB":  PreviewNotebook,
 	} {
 		if got := c.PreviewForPath(name); got != want {
 			t.Errorf("PreviewForPath(%q) = %q, want %q", name, got, want)
@@ -35,7 +37,7 @@ func TestPreviewForPathSelectsFormatWithoutChangingLanguage(t *testing.T) {
 	for ext, format := range previewsByExtension {
 		valid := validExtension(ext)
 		switch format {
-		case PreviewSVG:
+		case PreviewSVG, PreviewNotebook:
 			valid = valid && len(c.ExtensionOwners(ext)) > 0
 		case PreviewModel3D:
 			valid = valid && len(c.ExtensionOwners(ext)) == 0

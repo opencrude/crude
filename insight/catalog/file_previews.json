@@ -1,4 +1,5 @@
 {
+  ".ipynb": "notebook",
   ".off": "model3d",
   ".obj": "model3d",
   ".ply": "model3d",

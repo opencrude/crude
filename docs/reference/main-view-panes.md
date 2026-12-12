@@ -188,6 +188,52 @@ confirmed support. The pane follows the terminal's graphics as image tabs
 do. Closing the tab, the workspace or the shell stops the worker, and later
 frames are dropped. See [rich content](rich-content.md#pictures).
 
+### Notebook files
+
+A `.ipynb` file opens in an ordinary editor tab, by the same routes as every
+text file. The catalog's `notebook` file preview selects the extension. The
+editor owns the notebook text, its revision, Undo, Save and conflicts; the
+notebook view (`tui/screens/notebookview`) shows that text as cells. Every
+cell change becomes one small edit of the editor text: only the bytes that
+changed, so Undo goes back one change and an unchanged notebook stays clean.
+The view keeps the file's own JSON style (indent, key order and line ends).
+Alt+V (the Markdown view key) shows the JSON source in the editor, and again
+shows the cells. Save keeps its editor key in both views.
+
+The view has Jupyter's two modes. In command mode the keys move between
+cells and change them; Enter edits the selected cell and Esc goes back to
+command mode. The keys are in the
+[interaction matrix](interaction-matrix.md#notebook-view). Outside edit mode
+Esc and the shell chords work as in every tab. The shell footer shows the
+hints of the mode. The toolbar has Run, Run all, Interrupt, Restart, Clear
+outputs and Kernel (pick the kernel); the line under it shows the kernel and
+its state.
+
+The first run of a code cell starts the notebook's kernel in the core (see
+[Kernels](#notebook-kernels)). Outputs come back as events and change the
+editor text like any other edit, so they are saved with the notebook. A
+plain-text output shows its last 500 lines; a picture output (PNG, JPEG, GIF,
+SVG) uses the shared picture path; a Plotly figure with `mesh3d`, `surface`
+or `scatter3d` traces is an interactive 3D figure in the cell. F focuses
+the selected cell's figure, where the 3D view keys work, and Esc gives the
+keys back to the notebook. Other MIME types show their text form, and the
+view names the type that it does not draw. Saved HTML and JavaScript never
+run.
+
+#### Notebook kernels
+
+The core owns the kernels (`workspace/kernelruntime`), not the shell. It
+finds the Jupyter kernel specs that are installed on the core machine
+(`JUPYTER_PATH`, the user's and the system's Jupyter data folders) and starts
+a kernel only when a cell runs or when the user picks one. A kernel is bound
+to the notebook path. Closing the tab or losing the remote link leaves it
+running; a shell that opens the notebook again attaches to it and reads only
+the events that come after, so no cell runs again and no output shows twice.
+`ii` interrupts the kernel and `00` restarts it after a confirmation. The
+workspace closes its kernels on teardown and on a project switch. The calls
+are the `notebook.kernel_*` methods of the
+[shell port](shell-port.md#notebookkernels).
+
 ### Settings pages
 
 The Settings gear opens the same sidebar navigation used by other rail

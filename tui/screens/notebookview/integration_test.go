@@ -3,7 +3,6 @@ package notebookview
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -58,16 +57,10 @@ func (a serviceKernels) CompleteCode(ctx context.Context, kernel, code string, c
 }
 
 // TestRealKernelRunsACell runs print(1+1) in a real python3 kernel. It is
-// skipped when python3 or ipykernel is not installed.
+// skipped when no python3 Jupyter kernel spec is installed.
 func TestRealKernelRunsACell(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")
-	}
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 is not installed")
-	}
-	if err := exec.Command("python3", "-c", "import ipykernel").Run(); err != nil {
-		t.Skip("ipykernel is not installed")
 	}
 	service := kernelruntime.New(kernelruntime.Options{RuntimeDir: t.TempDir(), Logf: t.Logf})
 	t.Cleanup(service.Close)

@@ -231,3 +231,20 @@ func TestRunRetentionInInfo(t *testing.T) {
 		t.Fatalf("retained runs %d", len(k.runs))
 	}
 }
+
+// A caller learns the newest sequence by asking for events after the largest
+// value. That must answer with no events, not overflow the window index.
+func TestRingAfterPastNewestReturnsNothing(t *testing.T) {
+	r := newEventRing(8, 1<<20)
+	for i := range 3 {
+		r.add(Event{MsgType: "stream", Content: json.RawMessage(fmt.Sprintf(`{"i":%d}`, i))})
+	}
+	for _, after := range []uint64{3, 4, 1 << 40, ^uint64(0)} {
+		if events, truncated := r.after(after, 100); len(events) != 0 || truncated {
+			t.Fatalf("after %d: %+v %v", after, events, truncated)
+		}
+	}
+	if last := r.last(); last != 3 {
+		t.Fatalf("last = %d", last)
+	}
+}

@@ -108,6 +108,7 @@ on return or restart. Header telemetry follows the focused group.
 | Image file viewer | File tree or Open File in Pane; wheel or `+`/`-` zoom, `0` fits, arrows / drag pan, Shift+wheel pans sideways, Esc or Ctrl+W closes | Mouse zoom keeps the source point under the pointer where bounds permit. Read-only PNG, JPEG, GIF first frame, WebP and BMP tabs; SVG remains source. Independent pane views use Kitty or Sixel pixels when supported and a cell preview otherwise. Close and reopen to read external file changes. |
 
 | 3D model view | File tree, Go to File or Open File in Pane opens an OBJ, STL, PLY or OFF file; see [3D model view](#3d-model-view) | Read-only. Each pane view has its own camera. Kitty or Sixel pixels when supported, a cell preview otherwise. Close and reopen to read external file changes. |
+| Notebook view | File tree, Go to File or Open File in Pane opens an `.ipynb` file; see [Notebook view](#notebook-view) | An editor tab that shows cells. Alt+V shows the JSON source and again the cells. Cell changes are editor edits, so Undo and Save work as in every file. Kernels run in the core. |
 
 ### 3D model view
 
@@ -124,6 +125,30 @@ switching, palette, Ctrl+W, quit) work as in every tab.
 | Show or hide the axes | A | |
 | Toolbar | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
 | Close | Esc or Ctrl+W | Closes the tab, as Esc closes an image tab |
+
+### Notebook view
+
+The view takes the keys while its tab shows the cells. Ctrl+S saves and
+Alt+V shows the JSON source in both modes; other shell chords work in
+command mode.
+
+| Action | Binding / control | Notes |
+|--------|-------------------|-------|
+| Select a cell | Up/Down or K/J; Home/End or G/Shift+G; PgUp/PgDn; click | Command mode |
+| Edit the cell | Enter; double-click | Edit mode uses the shared text area; Esc goes back to command mode |
+| Run | Shift+Enter runs and selects the next cell; Ctrl+Enter runs and stays; Alt+Enter runs and adds a cell below | Both modes. Shift+Enter on the last cell adds a code cell. The first run starts the kernel. Where the terminal sends Shift+Enter as a plain Enter (tmux, legacy terminals), Alt+Enter or Ctrl+J runs and selects the next cell (`ui.RunCellChord`) |
+| Complete code | Tab | Edit mode; the kernel gives the completions |
+| Split the cell | Ctrl+Shift+- | Edit mode, at the cursor |
+| Add a cell | A above; B below | |
+| Delete and undo delete | D D; Z | Z restores the last deleted cells, up to 64 |
+| Cut, copy, paste | X; C or Ctrl+C; V below, Shift+V above | |
+| Cell type | M Markdown; Y code; R raw | |
+| Move or merge | Shift+Up/Down or Shift+K/Shift+J; Shift+M merges with the cell below | |
+| Outputs | O shows or hides; Shift+O clears | |
+| Kernel | I I interrupts; 0 0 restarts after a confirmation; toolbar Kernel picks the kernel | |
+| 3D figure | F focuses the selected cell's figure; Esc gives the keys back | The figure has the [3D model view](#3d-model-view) keys |
+| Input prompt | Type the answer and press Enter | A kernel `input()` waits in the cell |
+| Leave | Esc in command mode | Goes back as in every tab |
 
 Main chats retain independent projections, including per-main-agent inline
 subpane embedding. A session family has one composer/deck owner even with root

@@ -116,7 +116,8 @@ func (s *Screen) CancelPointerCapture() { s.lastClickCell = "" }
 // Semantics describes the notebook and its keys.
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Notebook", Value: s.status,
-		Description: "Up and Down select a cell. Enter edits it and Esc stops editing. Shift+Enter runs the cell. " +
+		Description: "Up and Down select a cell. Enter edits it and Esc stops editing. " +
+			ui.FormatShortcut(ui.RunCellChord) + " runs the cell. " +
 			"A and B add a cell above or below. D D deletes the cell and Z puts it back. " +
 			"M, Y and R make a Markdown, code or raw cell. I I interrupts and 0 0 restarts the kernel."}
 }
@@ -246,6 +247,9 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 			return layoutResult()
 		}
 	}
+	if ui.IsRunCellChord(key) {
+		return s.runSelected(true, false)
+	}
 	switch k {
 	case "up", "k":
 		return s.moveSelection(-1)
@@ -318,8 +322,6 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 	case "M":
 		s.mergeBelow()
 		return layoutResult()
-	case "shift+enter":
-		return s.runSelected(true, false)
 	case "ctrl+enter":
 		return s.runSelected(false, false)
 	case "alt+enter":
@@ -565,4 +567,11 @@ func (s *Screen) chooseKernel(id string) {
 		s.setMessage("The notebook uses "+name+" now. The new kernel starts when you run a cell.", false)
 	}
 	s.refreshStatus()
+}
+
+// IsMessage reports a worker result of some notebook screen. The shell uses
+// it to give such a result to its notebook screens and to nothing else.
+func IsMessage(msg tea.Msg) bool {
+	_, _, ok := messageOwner(msg)
+	return ok
 }

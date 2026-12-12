@@ -494,6 +494,9 @@ func (m *App) treeFilterBlocksEscPop() bool {
 
 func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.clearDiagHoverPopup()
+	if nb := m.activeNotebook(); nb != nil {
+		return m.dispatchNotebookKey(nb, msg)
+	}
 	if m.markdownPreviewOwnsKeys() {
 		return m.dispatchMarkdownPreviewKey(m.activeMarkdown(), msg)
 	}
@@ -1080,8 +1083,8 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 
 	switch m.focusTarget() {
 	case FocusEditor:
-		if m.markdownPreviewOwnsKeys() {
-			return m, nil // the rendered document is read-only
+		if m.markdownPreviewOwnsKeys() || m.notebookOwnsKeys() {
+			return m, nil // the rendered document is read-only; a notebook owns its keys
 		}
 		if m.EditorState.ActiveView != "" && m.EditorState.Editor.IsOpen() {
 			cmd := m.EditorState.Editor.HandleEvent(msg)

@@ -70,12 +70,14 @@ func (r *eventRing) after(after uint64, limit int) ([]Event, bool) {
 	truncated := r.dropped > after
 	live := r.events[r.head:]
 	// Sequences are contiguous within the retained window.
-	start := 0
-	if len(live) > 0 && after >= live[0].Seq {
-		start = int(after - live[0].Seq + 1)
-	}
-	if start >= len(live) {
+	if len(live) == 0 || after >= live[len(live)-1].Seq {
+		// Also covers an After far past the newest event, such as the
+		// maximum value a caller sends to learn the newest sequence.
 		return nil, truncated
+	}
+	start := 0
+	if after >= live[0].Seq {
+		start = int(after - live[0].Seq + 1)
 	}
 	end := min(len(live), start+limit)
 	return append([]Event(nil), live[start:end]...), truncated

@@ -18,7 +18,7 @@ type toolButton = panelchrome.ViewerButton
 func (s *Screen) newButtons() {
 	id := s.ID()
 	for i, spec := range []struct{ segment, name, shortcut, glyph, action string }{
-		{"run", "Run", "Shift+Enter", "▶", runAction},
+		{"run", "Run", ui.FormatShortcut(ui.RunCellChord), "▶", runAction},
 		{"run-all", "Run all", "", "⏩", runAllAction},
 		{"interrupt", "Interrupt", "I I", "■", interruptAction},
 		{"restart", "Restart", "0 0", "⟲", restartAction},

@@ -725,6 +725,9 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	case FocusLauncher:
 		return nil
 	case FocusEditor:
+		if nb := m.activeNotebook(); nb != nil {
+			return m.notebookHints(nb)
+		}
 		if m.markdownPreviewOwnsKeys() {
 			return []ui.HintSegment{ui.ActionSeg("markdown.cycle"), ui.ActionSeg("edit.find"), ui.ChordSeg("PgUp/PgDn", "scroll"), ui.ActionSeg("tabs.next")}
 		}

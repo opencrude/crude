@@ -18,6 +18,9 @@ const (
 	// PreviewModel3D opens a 3D model in a read-only view that the user can
 	// turn, move and zoom. The file never opens as text.
 	PreviewModel3D Preview = "model3d"
+	// PreviewNotebook opens a Jupyter notebook as cells that the user edits
+	// and runs. The file text stays one alternative view of the same tab.
+	PreviewNotebook Preview = "notebook"
 )
 
 //go:embed file_previews.json

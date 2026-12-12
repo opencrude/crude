@@ -25,6 +25,11 @@ import (
 )
 
 func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
+	if m.activeNotebook() != nil {
+		// The notebook shows cells; the editor's text menu would change the
+		// hidden JSON source.
+		return nil
+	}
 	if md := m.activeMarkdown(); md != nil {
 		preview := md.Preview()
 		if rect, ok := m.screenRectOf(preview.ID()); ok && rect.Contains(mouse.X, mouse.Y) {

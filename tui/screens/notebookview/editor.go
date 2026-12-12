@@ -72,12 +72,13 @@ func (s *Screen) editorKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.EventRe
 		}
 		s.closeCompletion()
 	}
+	if ui.IsRunCellChord(key) {
+		return s.runSelected(true, false), true
+	}
 	switch k {
 	case "esc":
 		s.leaveEdit()
 		return focusResult(s.ID()), true
-	case "shift+enter":
-		return s.runSelected(true, false), true
 	case "ctrl+enter":
 		return s.runSelected(false, false), true
 	case "alt+enter":

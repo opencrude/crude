@@ -52,6 +52,11 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 		if g.view != nil && g.view.markdown != nil && g.screen(g.view.markdown.PreviewRect()).Contains(x, y) {
 			return regionEditor
 		}
+		if g.view != nil && g.view.notebook != nil && !g.view.notebookSource {
+			if rect, ok := m.screenRectOf(g.view.notebook.ID()); ok && rect.Contains(x, y) {
+				return regionEditor
+			}
+		}
 		if g.input.Contains(x, y) {
 			return regionInput
 		}

@@ -43,6 +43,7 @@ import (
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/navigation"
+	"crude/tui/screens/notebookview"
 	"crude/tui/screens/operationissue"
 	"crude/tui/screens/problems"
 	"crude/tui/screens/question"
@@ -199,6 +200,11 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if notebookview.IsMessage(msg) {
+		// Kernel answers and events, pictures and figures of a notebook tab.
+		m.applyNotebookMessage(msg)
+		return m, nil
+	}
 	rawKey, _ := msg.(tea.KeyPressMsg)
 	msg = ui.NormalizeKeyMsg(msg)
 	if key, ok := msg.(tea.KeyPressMsg); ok {
@@ -520,7 +526,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case markdownview.RenderedMsg:
 		m.applyMarkdownRendered(msg)
 	case sceneview.FrameMsg:
-		m.applySceneFrame(msg)
+		if !m.applyNotebookFrame(msg) {
+			m.applySceneFrame(msg)
+		}
 	case picturesReadyMsg:
 		m.applyPicturesReady(msg)
 	case perfReportSavedMsg:

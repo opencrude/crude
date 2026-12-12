@@ -107,6 +107,13 @@ budget, and it shows a trace, not a document.
   screen's ID and a generation; the shell drops a frame of a closed tab, of
   another screen or of an older view. Moving Sixel frames larger than
   640,000 pixels use the cell preview until the input stops.
+- **Notebook outputs.** A notebook cell output uses the same pictures:
+  PNG, JPEG, GIF and SVG outputs go through `imagepreview`, and a Plotly
+  figure with 3D traces (`mesh3d`, `surface`, `scatter3d`) is read by
+  `scene3d` and shown as an embedded `sceneview` in the cell, with its own
+  worker and camera. A cell keeps at most 256 pictures and 64 figures; a
+  figure that is out of view stops its worker. See
+  [notebook files](main-view-panes.md#notebook-files).
 - **Chat.** A message that names images renders block by block. While a
   picture is prepared the message keeps the link; when it is ready only the
   messages that waited render again. Live and hydrated messages render the
@@ -160,6 +167,9 @@ documentation all use it, so they select, copy and scroll the same way.
   `TestPictureLinksFollowTheDocument`,
   `TestTextRowsLinkPlainTextAndCopyItExactly` (`tui/chatprojection`).
 - Pipeline and cache tests in `tui/imagepreview`.
+- `TestNotebookTreeJourneyEditsCellsThroughTheEditor`,
+  `TestNotebookRunsACellOnTheCoreKernel` (`tui/viewmodel`),
+  `TestEventsBecomeOutputs` (`tui/screens/notebookview`).
 - Product journeys in `tui/viewmodel/rich_content_test.go` and
   `TestSymbolDocumentationShowsEmbeddedImages`.
 - Loader, camera and renderer tests in `tui/scene3d`; pane, input and frame

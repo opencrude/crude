@@ -349,6 +349,12 @@ func (m *App) syncRootFocus() {
 			id = m.panes.tabs.TabsControl().ID()
 		case FocusEditor:
 			id = m.editor.screen.ID()
+			if nb := m.activeNotebook(); nb != nil {
+				id = nb.ID()
+				if current := m.mainHost().Focused(); notebookOwnsFocus(nb, current) {
+					id = current
+				}
+			}
 			if md := m.activeMarkdown(); md != nil && !md.PreviewRect().Empty() {
 				if current := m.mainHost().Focused(); md.ToolbarOwnsFocus(current) {
 					if md.PreviewOwnsKeys() {
