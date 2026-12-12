@@ -162,7 +162,7 @@ func runSymbolHoverConnected(t *testing.T, f symbolHoverFixture) {
 	t.Logf("%s: function, problem with documentation and unsaved edit", f.server)
 }
 
-type symbolHoverCapture struct{ *App }
+type symbolHoverCapture struct{ captureShell }
 
 func (m symbolHoverCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyF9 {
@@ -173,7 +173,7 @@ func (m symbolHoverCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func symbolHoverCaptureRun(t *testing.T, app *App, shell remoteJourneyShell) {
-	program := tea.NewProgram(symbolHoverCapture{app})
+	program := tea.NewProgram(symbolHoverCapture{captureShell{App: app}})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {

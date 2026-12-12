@@ -489,7 +489,10 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 					t.Fatalf("release allowed=%v fault=%v", allowed, response.Error)
 				}
 				if allowed {
+					// The control clock advances on a release as well, so the
+					// next grant's generation is one past it.
 					active = terminalruntime.Lease{}
+					generation++
 				}
 			case 4:
 				old, oldCarrier := p.welcome, p.carrier
@@ -499,7 +502,9 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 				}
 				oldCarrier.cut(t, ctx)
 				if active.Owner.ClientID == ids[i] {
+					// Replacing the holder's session detaches it: the clock advances.
 					active = terminalruntime.Lease{}
+					generation++
 				}
 				known = append(known, terminalruntime.Controller{ClientID: ids[i], Epoch: p.welcome.Owner.Epoch})
 				p.cursor, p.grid = 0, coreclient.TerminalGrid{}

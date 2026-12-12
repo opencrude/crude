@@ -511,11 +511,11 @@ func (m *App) configureHeaderScreen() {
 	// One transport observation owns both the wordmark and its animation state.
 	health := m.connectionHealth()
 	left := m.statusHeaderLeftSegments()
-	left[0] = shellheader.Wordmark(health.brand)
+	left[0] = shellheader.Wordmark(health.brand, panelchrome.NerdFont(m.Theme))
 	right := m.statusHeaderRightSegments()
 	if health.remote {
 		nerdFont := panelchrome.NerdFont(m.Theme)
-		icon := "⇄"
+		icon := "Remote"
 		if nerdFont {
 			icon = "\ueb3a"
 		}
@@ -837,15 +837,9 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 		if blame := ed.CursorBlameSummary(); blame != "" {
 			prefix += "  " + blame
 		}
-		if errs, warns, _ := ed.DiagnosticCounts(); errs > 0 || warns > 0 {
-			var parts []string
-			if errs > 0 {
-				parts = append(parts, fmt.Sprintf("✕%d", errs))
-			}
-			if warns > 0 {
-				parts = append(parts, fmt.Sprintf("⚠%d", warns))
-			}
-			prefix += "  " + strings.Join(parts, " ")
+		errs, warns, info := ed.DiagnosticCounts()
+		if counts := ui.DiagnosticSummary(errs, warns, info, panelchrome.NerdFont(m.Theme)); counts != "" {
+			prefix += "  " + counts
 		} else if label := m.ws.LSPMgr().ProjectInsights().Language.Label; label != "" {
 			prefix += "  " + label
 		}

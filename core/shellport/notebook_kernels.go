@@ -11,12 +11,12 @@ import (
 // its kernel running, and a shell finds it again with ListKernels. Call every
 // method from a worker, never from the UI update or paint path.
 type NotebookKernels interface {
-	// KernelSpecs lists the installed Jupyter kernel specifications.
-	KernelSpecs(ctx context.Context) ([]kernelruntime.Spec, error)
+	// KernelSpecs lists available specifications after an optional source change.
+	KernelSpecs(ctx context.Context, source kernelruntime.SourceRequest) ([]kernelruntime.Spec, error)
 	// ListKernels lists the running kernels, oldest first.
 	ListKernels(ctx context.Context) ([]kernelruntime.Info, error)
 	// StartKernel starts the kernel spec for the project notebook at path.
-	StartKernel(ctx context.Context, path, spec string) (kernelruntime.Info, error)
+	StartKernel(ctx context.Context, path, sourceID, spec string) (kernelruntime.Info, error)
 	// ExecuteCell queues the source of one cell.
 	ExecuteCell(ctx context.Context, req kernelruntime.ExecuteRequest) (kernelruntime.RunInfo, error)
 	// KernelEvents reads retained events after req.After and waits up to

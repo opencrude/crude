@@ -26,6 +26,9 @@ shared control, never to one popup.
   `ComponentWidget` hosts keep window pointer capture for the drag. Never mirror
   overlay text into a frame copy or hand-roll its keys (the removed
   `HandleTextEditKey` path lost clipboard, undo, selection and paste).
+- A `TextPromptSecret` binds its field in password mode on every frame rebuild.
+  Masked fields do not export their value through control semantics, copy or cut.
+  An optional submit label puts a touch action row in place of the keyboard hint.
 - TextArea cursor geometry and paint share one logical-to-wrapped-segment mapping.
   A cursor inside continuation whitespace omitted by WordWrap maps to the next
   segment's column zero without changing the draft or cursor offset; never slice

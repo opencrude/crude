@@ -274,11 +274,11 @@ func (g *KeyValueGrid) measureColumns() {
 	g.nameCols = width + 2
 }
 
-// nameWidth resolves the name column: two fifths of the table, wider for long
-// committed names, and capped at half so the value column never collapses.
+// nameWidth resolves the name column: room for a short new key or the widest
+// committed name, and capped at half so the value column never collapses.
 func (g *KeyValueGrid) nameWidth(w int) int {
 	avail := w - keyValueGutter
-	width := max(g.nameCols, avail*2/5)
+	width := max(g.nameCols, 12)
 	if half := avail / 2; half > 0 && width > half {
 		width = half
 	}
@@ -395,7 +395,7 @@ func (g *KeyValueGrid) paintRow(buf *surface.CellBuffer, x, gridY, rowY, w, idx 
 		g.paintEdge(buf, x+cellX-1, rowY, bg)
 	}
 	if !g.readOnly {
-		glyph := string(FirstRune(DefaultGlyphsFromTokens(g.tokens).Close, '✕'))
+		glyph := string(FirstRune(DefaultGlyphsFromTokens(g.tokens).Close, 'x'))
 		removeInk := muted
 		if idx == g.hover {
 			removeInk = g.color(ColorError)

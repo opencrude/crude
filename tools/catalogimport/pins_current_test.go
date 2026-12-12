@@ -174,8 +174,15 @@ func TestVSCodeLanguageConfigurationsAreCurrent(t *testing.T) {
 	if len(pins.VSCode.Files) == 0 {
 		t.Fatal("pins.json names no VS Code files")
 	}
+	// Each independent file can spend 15 seconds waiting for upstream.
+	// Bound concurrency even when the test host has many CPUs. Acquire
+	// after Parallel so queued subtests never hold a slot.
+	reads := make(chan struct{}, 4)
 	for path, want := range pins.VSCode.Files {
 		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			reads <- struct{}{}
+			defer func() { <-reads }()
 			body := fetchUpstream(t, "https://raw.githubusercontent.com/microsoft/vscode/main/"+path)
 			if got := sha256Hex(body); got != want {
 				t.Errorf("VS Code changed %s since commit %s. Compare it with that commit, copy the changed rules into the languages that cite it in %s, "+

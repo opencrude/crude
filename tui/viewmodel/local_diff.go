@@ -13,6 +13,7 @@ import (
 	"crude/text/textencoding"
 	"crude/workspace/docsave"
 	"crude/workspace/document"
+	"crude/workspace/fileio"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -254,7 +255,7 @@ func readLocalDiffDisk(ctx context.Context, path string) ([]byte, error) {
 	if info.Size() > localDiffLimit {
 		return nil, errors.New("disk version exceeds the 64 MiB comparison limit")
 	}
-	file, err := os.Open(path)
+	file, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return nil, err
 	}

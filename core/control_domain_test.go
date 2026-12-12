@@ -313,7 +313,7 @@ func TestControlTerminalRowsPagesOversizedUnicodeWithoutLosingBytes(t *testing.T
 	rows := terminalruntime.Projection{Grid: terminalvt.Projection{Start: 5, Total: 7, Cells: [][]terminalvt.Cell{{{Text: long, Width: 1}}, {{Text: "last", Width: 1}}}}}
 	var got []string
 	offset := 0
-	for step := 0; step < 40; step++ {
+	for range 40 {
 		page, err := projectTerminalText(rows, offset, false)
 		if err != nil {
 			t.Fatal(err)

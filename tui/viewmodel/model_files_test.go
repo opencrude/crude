@@ -577,7 +577,7 @@ func TestModelFileVisualAcceptance(t *testing.T) {
 	}
 	app, ws := newRealShellApp(t)
 	path := writeModelFixture(t, ws.RootPath, "cube.obj", cubeOBJ)
-	model := &modelFileVisualModel{App: app, path: path, t: t}
+	model := &modelFileVisualModel{captureShell: captureShell{App: app}, path: path, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -600,7 +600,7 @@ func TestModelFileVisualAcceptance(t *testing.T) {
 }
 
 type modelFileVisualModel struct {
-	*App
+	captureShell
 	t        *testing.T
 	ready    bool
 	path     string
@@ -611,11 +611,11 @@ type modelFileVisualModel struct {
 func (m *modelFileVisualModel) Init() tea.Cmd {
 	// newRealShellApp's synthetic size event starts a probe before a terminal
 	// writer exists. Probe again through this real Program's writer.
-	return tea.Batch(tickCmd(), m.probeTerminalImages())
+	return tea.Batch(tickCmd(), m.App.probeTerminalImages())
 }
 
 func (m *modelFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	for _, placement := range m.images.placements {
+	for _, placement := range m.App.images.placements {
 		m.sawSixel = m.sawSixel || placement.Protocol == tea.ImageSixel
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
@@ -624,13 +624,13 @@ func (m *modelFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := m.App.Update(filetree.FileSelectedMsg{Path: m.path})
 			return m, cmd
 		case tea.KeyF9:
-			if !isModelTab(m.Win.ActiveTab()) || m.activeSceneView() == nil {
+			if !isModelTab(m.App.Win.ActiveTab()) || m.App.activeSceneView() == nil {
 				m.errors = append(m.errors, "the 3D model view was not mounted")
 			}
-			if m.focusedPopup() != nil {
+			if m.App.focusedPopup() != nil {
 				m.errors = append(m.errors, "a modal still covers the 3D model view")
 			}
-			if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" && len(m.images.placements) == 0 {
+			if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" && len(m.App.images.placements) == 0 {
 				m.errors = append(m.errors, "native image graphics were not negotiated")
 			}
 			if os.Getenv("CRUDE_VISUAL_EXPECT_SIXEL") == "1" && !m.sawSixel {

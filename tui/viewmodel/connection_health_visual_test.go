@@ -32,7 +32,7 @@ func TestConnectionHealthVisualAcceptance(t *testing.T) {
 	app.ws = w
 	app.SetRemoteManager(&fakeRemoteManager{}, "development")
 	app.remotes.snapshot = remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "development", Name: "Development", Kind: "direct", Host: "dev.example"}}}
-	model := &connectionHealthVisualModel{App: app, link: w, t: t}
+	model := &connectionHealthVisualModel{captureShell: captureShell{App: app}, link: w, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -42,7 +42,7 @@ func TestConnectionHealthVisualAcceptance(t *testing.T) {
 }
 
 type connectionHealthVisualModel struct {
-	*App
+	captureShell
 	link                          *connectionHealthWorkspace
 	t                             *testing.T
 	light                         bool
@@ -71,9 +71,9 @@ func (m *connectionHealthVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 		case tea.KeyF9:
-			if m.composer.input.Value() != "This draft stays yours" || m.rootHost.HasPointerCapture() {
+			if m.App.composer.input.Value() != "This draft stays yours" || m.App.rootHost.HasPointerCapture() {
 				m.t.Error("capture lost the draft or left a gesture captured")
 			}
 			if !m.sawWordmark || !m.sawSignal {
@@ -89,13 +89,13 @@ func (m *connectionHealthVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			fixtureKey = false
 		}
 		if fixtureKey {
-			m.forceFrame()
+			m.App.forceFrame()
 			return m, nil
 		}
 	}
 	_, cmd := m.App.Update(msg)
 	markCaptureReady(m.t, m.App, &m.ready)
-	if hover := m.connectionHover; hover != nil {
+	if hover := m.App.connectionHover; hover != nil {
 		m.sawWordmark = m.sawWordmark || hover.action == shellheader.ConnectionAction
 		m.sawSignal = m.sawSignal || hover.action == shellheader.ConnectionSignalAction
 	}

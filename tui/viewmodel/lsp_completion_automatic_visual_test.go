@@ -18,9 +18,9 @@ func TestAutomaticCompletionVisualAcceptance(t *testing.T) {
 		t.Skip("requires a dedicated capture terminal")
 	}
 	shells, eds, _, _, _ := newTypingCompletionFixture(t, "pr")
-	model := &automaticCompletionVisualModel{App: shells[0].app}
+	model := &automaticCompletionVisualModel{captureShell: captureShell{App: shells[0].app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.SetProgram(program)
+	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	var worker sync.WaitGroup
 	worker.Go(func() {
@@ -37,13 +37,13 @@ func TestAutomaticCompletionVisualAcceptance(t *testing.T) {
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if !model.suggestionsSeen || eds[0].Value() != "privateValue" || model.composer.input.Value() != "private draft" {
+	if !model.suggestionsSeen || eds[0].Value() != "privateValue" || model.App.composer.input.Value() != "private draft" {
 		t.Fatal("native typing did not show and accept suggestions without changing the private draft")
 	}
 }
 
 type automaticCompletionVisualModel struct {
-	*App
+	captureShell
 	suggestionsSeen bool
 }
 
@@ -53,7 +53,7 @@ func (m *automaticCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	m.suggestionsSeen = m.suggestionsSeen || m.lsp.completion != nil && m.lsp.completion.screen != nil
+	m.suggestionsSeen = m.suggestionsSeen || m.App.lsp.completion != nil && m.App.lsp.completion.screen != nil
 	return m, cmd
 }
 
@@ -64,9 +64,9 @@ func TestCompletionSettingsVisualAcceptance(t *testing.T) {
 		t.Skip("requires a dedicated capture terminal")
 	}
 	shells, _, _, _, _ := newTypingCompletionFixture(t, "pr")
-	model := &completionSettingsVisualModel{App: shells[0].app}
+	model := &completionSettingsVisualModel{captureShell: captureShell{App: shells[0].app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.SetProgram(program)
+	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	var worker sync.WaitGroup
 	worker.Go(func() {
@@ -83,17 +83,17 @@ func TestCompletionSettingsVisualAcceptance(t *testing.T) {
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}
-	settings := model.ws.LSPMgr().Settings()
-	body := model.activeSettingsPage()
+	settings := model.App.ws.LSPMgr().Settings()
+	body := model.App.activeSettingsPage()
 	edits := -1
 	if body != nil {
 		edits = len(body.Model().Edits())
 	}
 	passed := edits == 0 && !settings.AutoComplete && settings.CompletionDelay() == 0 &&
-		settings.CompletionAcceptance() == "enter" && model.composer.input.Value() == "private draft"
+		settings.CompletionAcceptance() == "enter" && model.App.composer.input.Value() == "private draft"
 	result := fmt.Sprintf("COMPLETION_SETTINGS_VISUAL passed=%t auto=%t delay=%d accept=%s edits=%d draftPreserved=%t\n",
 		passed, settings.AutoComplete, settings.CompletionDelay(), settings.CompletionAcceptance(), edits,
-		model.composer.input.Value() == "private draft")
+		model.App.composer.input.Value() == "private draft")
 	if path := os.Getenv("CRUDE_COMPLETION_SETTINGS_VISUAL_RESULT"); path != "" {
 		if err := os.WriteFile(path, []byte(result), 0600); err != nil {
 			t.Fatal(err)
@@ -104,15 +104,15 @@ func TestCompletionSettingsVisualAcceptance(t *testing.T) {
 	}
 }
 
-type completionSettingsVisualModel struct{ *App }
+type completionSettingsVisualModel struct{ captureShell }
 
 func (m *completionSettingsVisualModel) Init() tea.Cmd { return tickCmd() }
 func (m *completionSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF6:
-			m.openWorkspaceSettings()
-			fw := m.activeSettingsPage()
+			m.App.openWorkspaceSettings()
+			fw := m.App.activeSettingsPage()
 			if body := fw; body != nil {
 				for i, category := range body.Model().Categories() {
 					if category.Name == "Code Intelligence" {
@@ -124,7 +124,7 @@ func (m *completionSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd)
 				if frame := settingsHostForTest(m.App, fw); frame != nil {
 					frame.MarkLayout()
 				}
-				m.markSettingsChanged(fw)
+				m.App.markSettingsChanged(fw)
 			}
 			return m, nil
 		case tea.KeyF9:

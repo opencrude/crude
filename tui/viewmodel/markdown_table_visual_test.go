@@ -116,9 +116,9 @@ func TestMixedTableNativeCapture(t *testing.T) {
 		t.Skip("native terminal capture")
 	}
 	shell, path := tableVisualShell(t)
-	m := &tableCapture{App: shell.app, t: t, path: path}
+	m := &tableCapture{captureShell: captureShell{App: shell.app}, t: t, path: path}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() {
@@ -141,7 +141,7 @@ func TestMixedTableNativeCapture(t *testing.T) {
 type markdownVisualCopied string
 
 type tableCapture struct {
-	*App
+	captureShell
 	t            *testing.T
 	path, copied string
 }
@@ -160,15 +160,15 @@ func (m *tableCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Error(err)
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				if err := os.WriteFile(path+".positions", fmt.Appendf(nil, "%dx%d drag:%d,%d,%d,%d click:%d,%d\n", m.width, m.height, p.wordX, p.wordY, p.wordX+19, p.wordY, p.linkX, p.linkY), 0600); err != nil {
+				if err := os.WriteFile(path+".positions", fmt.Appendf(nil, "%dx%d drag:%d,%d,%d,%d click:%d,%d\n", m.App.width, m.App.height, p.wordX, p.wordY, p.wordX+19, p.wordY, p.linkX, p.linkY), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}
 			return m, nil
 		case tea.KeyF9:
 			actual := ""
-			if m.EditorState.Editor != nil {
-				actual = m.EditorState.Editor.FilePath()
+			if m.App.EditorState.Editor != nil {
+				actual = m.App.EditorState.Editor.FilePath()
 			}
 			if m.copied != "active loop closure" || actual != m.path {
 				m.t.Errorf("native clipboard=%q; opened file=%q", m.copied, actual)

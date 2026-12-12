@@ -265,7 +265,7 @@ func TestDiagnosticDetailNativeMenuUsesClickedSourceWithoutConsumingSelection(t 
 		t.Fatalf("clicked diagnostic anchored at retained caret instead: clicked=%d:%d popup=%d:%d %dx%d", cx, cy, x, y, w, h)
 	}
 	text := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader).Text()
-	if text != "✕ CLICKED_SOURCE_DIAGNOSTIC  independent-source (independent-code)" {
+	if text != diagnosticTestPrefix(app)+"CLICKED_SOURCE_DIAGNOSTIC  independent-source (independent-code)" {
 		t.Fatalf("reader did not show the clicked problem: %q", text)
 	}
 	if !ed.HasSelection() || ed.SelectedText() != before || app.composer.input.Value() != "keep the private draft" {
@@ -313,7 +313,7 @@ func TestDiagnosticDetailsLargeMessageCanBeReadToItsEnd(t *testing.T) {
 	message := strings.Repeat("Original diagnostic.\n", 4000) + "The final explanation."
 	app, fw := diagnosticIndependentMenu(t, 80, 24, message)
 	area := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader)
-	if area.Text() != "✕ "+message {
+	if area.Text() != diagnosticTestPrefix(app)+message {
 		t.Fatal("reader did not preserve the full message")
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})

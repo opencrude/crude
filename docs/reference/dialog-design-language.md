@@ -41,9 +41,9 @@ the reader does not choose Allow, Always allow, or Deny. If the prompt has a
 - Every dialog is a `ui.WindowFrame` on the `FrameDialog` role, hosted in a
   `wm.FloatingWindow` via `ui.ComponentWidget`. No hand-drawn borders, no
   bespoke chrome, no popup-chrome escape hatch.
-- **One icon per dialog**: the severity glyph lives in the title bar
-  (`frame.SetIcon`). Content text never repeats it. Severity glyphs: danger
-  `✕`, warning `⚠`, question `?`, info `i` — sourced from the severity enum,
+- **At most one icon per dialog**: the severity glyph lives in the title bar
+  (`frame.SetIcon`). Content text never repeats it. Use Nerd Font severity glyphs or
+  `x` for danger and `!` for warning. Use the severity enum,
   never inline literals in product code.
 - Severity tints the border accent (`SetBorderAccent`): danger → `ColorError`,
   warning → `ColorWarning`, otherwise default popup chrome. The accent is a
@@ -138,6 +138,7 @@ only through `TokenSet` semantic roles — never raw theme hex.
 ## Hints
 
 - Standard hint row, muted italic: `←→ switch · enter confirm · esc cancel`.
+  Below 48 columns, use `←→ move · Enter OK · Esc back`.
 - Text prompts: `enter <verb> · esc cancel` with the kind-specific verb
   (create/rename/submit).
 

@@ -30,6 +30,14 @@ func TestSpecializedPromptBuildersKeepPolicyAndDataSeparate(t *testing.T) {
 	}
 }
 
+func TestMemoryCuratorSeparatesReportsFromUserDecisions(t *testing.T) {
+	for _, rule := range []string{"A report is not consent", "a test failing on both branches does not mean the user accepts the failure", "explicit correction as a preference"} {
+		if !strings.Contains(MemoryExtractionSystem(), rule) {
+			t.Errorf("missing extraction safeguard: %s", rule)
+		}
+	}
+}
+
 func TestCompactionPromptOwnsStagesAndCheckpointEnvelope(t *testing.T) {
 	stages := CompactionStages()
 	if len(stages) != 4 {

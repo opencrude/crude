@@ -14,13 +14,6 @@ const TableMinGap = 2
 // TableSep is the compact-table column separator. It is never used as filler.
 const TableSep = " · "
 
-// TableMaxLabelGapBonus caps how much leftover width planCompactTable may
-// spend between the label and the first value column. Beyond the bonus the
-// label stays close to its values (compact, scannable rows) and the rest of
-// the leftover moves in front of the trailing column, which keeps the
-// right-aligned meta column pinned to the row edge.
-const TableMaxLabelGapBonus = 6
-
 // FitTableWidths shrinks preferred widths to fit a row. It keeps short
 // columns whole before cutting longer ones, and retains the floors if they
 // fit. Use it after reserving gaps and controls. It never stretches a column.
@@ -30,7 +23,7 @@ func FitTableWidths(widths, floors []int, available int) {
 	if sumInts(widths) <= available {
 		return
 	}
-	useFloors := sumInts(floors) <= available
+	useFloors := len(floors) == len(widths) && sumInts(floors) <= available
 	size := func(i, cap int) int {
 		if useFloors {
 			cap = max(cap, floors[i])
@@ -66,40 +59,21 @@ type compactTablePlan struct {
 	labelW int
 	gapL   int
 	colW   []int
-	flex   int
 }
 
-// planCompactTable spends leftover row width as breathing room: a capped
-// bonus after the label, the rest before the last (usually inherited/meta)
-// column so it stays pinned to the row edge. Column widths stay
-// content-sized so values line up; extra space is never filler punctuation.
+// planCompactTable keeps adjacent values together. The final control stays
+// at the edge, but the space before it is not part of a data column.
 func planCompactTable(totalW, labelW, chevronW int, colMins []int) compactTablePlan {
-	if labelW < 1 {
-		labelW = 1
+	labelW = max(1, labelW)
+	gap := TableMinGap
+	sep := rendering.VisibleWidth(TableSep) * max(0, len(colMins)-1)
+	room := totalW - labelW - sep - max(0, chevronW)
+	if room < sumInts(colMins)+gap {
+		gap = 1
 	}
-	colW := append([]int(nil), colMins...)
-	n := len(colW)
-	sepW := rendering.VisibleWidth(TableSep)
-	seps := 0
-	if n > 1 {
-		seps = n - 1
-	}
-	used := labelW + sumInts(colW) + sepW*seps + max(0, chevronW)
-	extra := totalW - used
-	gapL := TableMinGap
-	flex := 0
-	switch {
-	case extra > TableMinGap:
-		leftover := extra - TableMinGap
-		bonus := min(leftover/2, TableMaxLabelGapBonus)
-		gapL += bonus
-		flex = leftover - bonus
-	case extra > 0:
-		gapL = extra
-	default:
-		gapL = 1
-	}
-	return compactTablePlan{labelW: labelW, gapL: gapL, colW: colW, flex: flex}
+	widths := append([]int(nil), colMins...)
+	FitTableWidths(widths, nil, room-gap)
+	return compactTablePlan{labelW: labelW, gapL: gap, colW: widths}
 }
 
 // TrailingGap is leftover columns between a left-hand cluster and a

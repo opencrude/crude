@@ -23,7 +23,7 @@ func TestSaveFileUsesNativeBrowserAndFilename(t *testing.T) {
 				t.Fatalf("width %d: missing %q:\n%s", width, want, text)
 			}
 		}
-		if !strings.Contains(text, "◆ crude") || !strings.Contains(text, "SAVE FILE") {
+		if !strings.Contains(text, "Crude") || !strings.Contains(text, "SAVE FILE") {
 			t.Fatalf("width %d: save window lacks the shared picker header:\n%s", width, text)
 		}
 		if !host.Focus(SaveFormID) {

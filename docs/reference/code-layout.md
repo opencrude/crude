@@ -141,6 +141,13 @@ configures its startup attribute. Terminals, agent commands, and developer
 tools share that implementation; each caller still owns its process lifetime.
 The gate reads native-only sources on every host.
 
+<a id="layout-fixture"></a>
+### LAYOUT-FIXTURE: keep the test shell small
+
+Use `captureShell` for visual fixtures in `tui/viewmodel` or a named `*App`
+field. Never embed `App` or `*App` directly. Each fixture would promote
+thousands of shell methods, multiplying compiler work even for focused tests.
+
 <a id="third-party"></a>
 ### THIRD-PARTY: one folder and one note per upstream project
 

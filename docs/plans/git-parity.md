@@ -31,6 +31,7 @@ look, its shared controls and its Git owners in `workspace/`. Do not copy code.
 | 2026-12-02 | Repositories is the fourth Git tab: one full-width row per repository (name, branch, location), a filter and **Open path…**. No permanent sidebar in the dock: it took the width of the diff preview. Controls are text, never icon-only. | User |
 | 2026-12-02 | Choosing a repository scopes only the Git panel (Changes, History, Branches, commit, fetch, pull, push). Files, terminals, sessions and agents keep the workspace root. **Open as workspace** moves everything, as an explicit action. | Agent, user asked |
 | 2026-12-02 | Discovery reads `.git` and `HEAD` files, follows `.gitmodules` at any depth and does not walk inside other repositories. Measured: 2001 repositories in 0.5 s (was 20 s). | Agent |
+| 2026-12-12 | A workspace with several repositories opens Changes on every repository, not the Repositories tab. Stage, Unstage, Discard and Commit work in the grouped list without opening a repository first. **Current repository** stays one keystroke away. | User |
 
 ## Matrix
 
@@ -42,7 +43,7 @@ row; **Missing** is not in Crude.
 | OpenIDEA | Crude | Status |
 |---|---|---|
 | Finds the project repository and nested repositories up to four levels; submodules show as nested repositories | Repositories tab; submodules at any depth; 2000 repositories measured | Done |
-| Status, commit, fetch and update cover all repositories together (changes grouped by repository) | Changes has an **All repositories** scope with worktree groups. Fetch all and group Commit, Update, Check out and Push use the included repositories. Group Commit reviews each selected index; Update defaults to fast-forward only. | Done for staged group commits; see sync options below |
+| Status, commit, fetch and update cover all repositories together (changes grouped by repository) | With several repositories Changes opens on all of them in collapsible groups. Checked files stage and unstage per worktree, Discard reviews in its own worktree, and one message commits every staged index after a reviewed confirmation. Fetch all and group Update, Check out and Push use the included repositories; Update defaults to fast-forward only. | Done; see sync options below |
 | Branches popup: common branches across repositories, a submenu per repository, roll back the others on failure | The header offers **Common branches…**. Group checkout reviews each local tip. If a later switch fails, earlier successful switches return to their original refs only if still clean and unchanged. | Done for local branches |
 | Status of a superproject with thousands of submodules | The parent lists its own file and pointer changes. Child changes appear in their own groups. The 2,000-submodule Windows fixture took 46.79–49.57 s with recursive status and 0.30–0.34 s through the parent snapshot. | Done for the tested dense layout; see Performance evidence |
 | Directory mappings: exclude a detected repository | Exclude or include a worktree from Repository actions. Workspace lists, grouped changes, common branches and new batch operations use the same mapping. Open drafts and files stay intact. | Done |
@@ -128,13 +129,16 @@ staging, stale review refusal, and the independent child file list.
 
 ## Current checkpoint
 
-1. **Done.** Repositories tab, discovery cost, folder-of-repositories start
-   on Repositories, the active file's or the only repository opens by
-   itself, status row and header name the open repository, one row style
-   and one column grid for every Git list.
+1. **Done.** Repositories tab, discovery cost, a folder of repositories
+   starts on every repository's Changes, the active file's or the only
+   repository opens by itself, status row and header name the open
+   repository, one row style and one column grid for every Git list.
 2. **Done.** Parent status, grouped Changes and reviewed staged commits in
    selected worktrees. `TestConnectedGitAllChangesRoutesExactWorktree` checks
    grouping, metadata refresh and exact worktree selection.
+   `TestConnectedGitAllChangesStageDiscardAndCommitAcrossRepositories` checks
+   staging two worktrees in one step, a reviewed Discard and one message that
+   commits both, without opening either repository.
    `TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork`
    checks that replacing staged bytes at the same path blocks every commit
    before a mutation. A fresh review commits only the chosen worktrees.

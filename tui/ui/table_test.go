@@ -27,8 +27,8 @@ func newTestTable(rows int) *Table {
 	ts := NewTokenSet(theme.DefaultDark())
 	tb := NewTable("t", ts)
 	tb.SetColumns([]TableColumn{
-		{ID: "name", Label: "Name", Track: FixedGridTrack(6)},
-		{ID: "state", Label: "State", Track: FractionGridTrack(1)},
+		{ID: "name", Label: "Name", Width: 6},
+		{ID: "state", Label: "State"},
 	})
 	tb.SetRows(makeTestRows(rows))
 	return tb
@@ -48,7 +48,7 @@ func makeTestRows(n int) []TableRow {
 func TestTableColumnGapKeepsTruncatedLabelsOffNextColumn(t *testing.T) {
 	tb := NewTable("t", NewTokenSet(theme.DefaultDark()))
 	tb.SetColumnGap(2)
-	tb.SetColumns([]TableColumn{{ID: "name", Label: "Account", Track: FractionGridTrack(3)}, {ID: "template", Label: "Template", Track: FractionGridTrack(2)}})
+	tb.SetColumns([]TableColumn{{ID: "name", Label: "Account"}, {ID: "template", Label: "Template"}})
 	tb.SetRows([]TableRow{{ID: "one", Cells: []TableCell{{Text: "a very long account label"}, {Text: "Codex"}}}})
 	tb.SetShowHeader(true)
 	tb.Layout(LayoutContext{}, Rect{W: 22, H: 3})
@@ -200,8 +200,8 @@ func TestTable_PaintHeaderAndCells(t *testing.T) {
 	ts := NewTokenSet(theme.DefaultDark())
 	tb := NewTable("t", ts)
 	tb.SetColumns([]TableColumn{
-		{ID: "name", Label: "Name", Track: FixedGridTrack(6)},
-		{ID: "state", Label: "State", Track: FixedGridTrack(5)},
+		{ID: "name", Label: "Name", Width: 6},
+		{ID: "state", Label: "State", Width: 5},
 	})
 	tb.SetShowHeader(true)
 	tb.SetRows([]TableRow{
@@ -214,13 +214,13 @@ func TestTable_PaintHeaderAndCells(t *testing.T) {
 	if got := tableRowText(buf, 0, 0, 4); got != "Name" {
 		t.Fatalf("header col0=%q", got)
 	}
-	if got := tableRowText(buf, 0, 6, 5); got != "State" {
+	if got := tableRowText(buf, 0, 8, 5); got != "State" {
 		t.Fatalf("header col1=%q", got)
 	}
 	if got := tableRowText(buf, 1, 0, 5); got != "alpha" {
 		t.Fatalf("row0 col0=%q", got)
 	}
-	if got := tableRowText(buf, 1, 6, 2); got != "ok" {
+	if got := tableRowText(buf, 1, 8, 2); got != "ok" {
 		t.Fatalf("row0 col1=%q", got)
 	}
 }
@@ -233,7 +233,7 @@ func TestTableHeaderIsNotPaintedLikeASelectedRow(t *testing.T) {
 	for _, th := range theme.AllPresets() {
 		ts := NewTokenSet(th)
 		tb := NewTable("t", ts)
-		tb.SetColumns([]TableColumn{{ID: "name", Label: "Name", Track: FractionGridTrack(1)}})
+		tb.SetColumns([]TableColumn{{ID: "name", Label: "Name"}})
 		tb.SetShowHeader(true)
 		tb.SetRows([]TableRow{{ID: "r1", Cells: []TableCell{{Text: "alpha"}}}})
 		tb.Layout(LayoutContext{}, Rect{W: 20, H: 3})
@@ -259,9 +259,9 @@ func TestTable_ColumnWidths(t *testing.T) {
 	ts := NewTokenSet(theme.DefaultDark())
 	tb := NewTable("t", ts)
 	tb.SetColumns([]TableColumn{
-		{ID: "id", Track: FixedGridTrack(5)},
-		{ID: "grow", Track: FractionGridTrack(1)},
-		{ID: "auto", Track: GridTrack{Kind: GridTrackAuto}},
+		{ID: "id", Width: 5},
+		{ID: "grow"},
+		{ID: "auto"},
 	})
 	tb.SetShowHeader(true)
 	tb.SetRows([]TableRow{
@@ -269,11 +269,11 @@ func TestTable_ColumnWidths(t *testing.T) {
 	})
 	tb.Layout(LayoutContext{}, Rect{W: 40, H: 5})
 	autoW := 11 // visible width of "wide column"
-	want := []int{5, 40 - 5 - autoW, autoW}
+	want := []int{5, 1, autoW}
 	if got := tb.widths; got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
 		t.Fatalf("widths=%v want %v", got, want)
 	}
-	if tb.colX[0] != 0 || tb.colX[1] != 5 || tb.colX[2] != 5+want[1] {
+	if tb.colX[0] != 0 || tb.colX[1] != 7 || tb.colX[2] != 10 {
 		t.Fatalf("colX=%v", tb.colX)
 	}
 }
@@ -283,7 +283,7 @@ func TestTableFitsContentWithoutDisplacingFlexibleText(t *testing.T) {
 	tb.SetShowHeader(true)
 	tb.SetColumnGap(TableMinGap)
 	tb.SetColumns([]TableColumn{
-		{ID: "preview", Label: "Prompt", Track: FractionGridTrack(1)},
+		{ID: "preview", Label: "Prompt"},
 		{ID: "project", Label: "Project"},
 	})
 	for _, sample := range []struct {
@@ -292,11 +292,11 @@ func TestTableFitsContentWithoutDisplacingFlexibleText(t *testing.T) {
 	}{
 		{"crude", 7},                  // The header fits even when the value is short.
 		{strings.Repeat("界", 5), 10},  // Fit terminal cells, not Unicode code points.
-		{strings.Repeat("x", 80), 19}, // A long project cannot crowd out the preview.
+		{strings.Repeat("x", 80), 21}, // A long project cannot crowd out the preview.
 	} {
 		tb.SetRows([]TableRow{{ID: "one", Cells: []TableCell{{Text: "A readable prompt"}, {Text: sample.project}}}})
 		tb.Layout(LayoutContext{}, Rect{W: 40, H: 3})
-		if got := tb.widths; got[0] != 40-TableMinGap-sample.want || got[1] != sample.want {
+		if got := tb.widths; got[0] != len("A readable prompt") || got[1] != sample.want {
 			t.Fatalf("widths %v for project %q", got, sample.project)
 		}
 	}

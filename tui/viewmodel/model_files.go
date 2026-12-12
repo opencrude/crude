@@ -182,7 +182,7 @@ func (m *App) showPaneModel(path string, group window.GroupID, activate bool, sc
 	if tab == nil {
 		return false
 	}
-	tab.Icon, tab.DisplayTitle = "◆", filepath.Base(path)
+	tab.DisplayTitle = filepath.Base(path)
 	p := m.ensureMainPanes()
 	screen := m.newSceneScreen(tab.ID)
 	m.configureSceneGraphics(screen)

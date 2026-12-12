@@ -52,14 +52,14 @@ func runSemanticVisual(t *testing.T, headless bool, width, height int) {
 	// types after the declaration and then undoes that exact source edit.
 	f.editor.SetCursorPosition(2, 15)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &semanticVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: f.shell.app, ctx: ctx, path: f.path}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_SEMANTIC_RESULT")}, fixture: f}
+	m := &semanticVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: f.shell.app}, ctx: ctx, path: f.path}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_SEMANTIC_RESULT")}, fixture: f}
 	started, err := lspVisualProcesses(f.root, f.executable)
 	if err != nil || len(started) == 0 {
 		t.Fatal("installed provider process was not observed", started, err)
 	}
 	defer func() {
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := f.runtime.Close(); err != nil {
@@ -83,7 +83,7 @@ func runSemanticVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()
 	workers.Go(func() {
@@ -183,7 +183,7 @@ func (m *semanticVisualModel) observeSemantic(phase int) error {
 	var frame, documentID string
 	var revision uint64
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil || !ed.IsOpen() {
 			return fmt.Errorf("editor is not open")
 		}
@@ -192,10 +192,10 @@ func (m *semanticVisualModel) observeSemantic(phase int) error {
 		if ed.Value() != want || state.InFlight || state.PendingEdits != 0 || state.HistoryQueued || state.UndoPending || state.Conflict != nil {
 			return fmt.Errorf("source or Undo is not settled")
 		}
-		if v.composer.input.Value() != "Private semantic draft." || v.focusTarget() != FocusEditor {
+		if v.App.composer.input.Value() != "Private semantic draft." || v.App.focusTarget() != FocusEditor {
 			return fmt.Errorf("editor or private draft lost focus")
 		}
-		view := v.lsp.semantics[ed]
+		view := v.App.lsp.semantics[ed]
 		if view == nil || view.request == nil || !view.request.installed || view.request.result == nil {
 			return fmt.Errorf("semantic result not installed")
 		}
@@ -214,9 +214,9 @@ func (m *semanticVisualModel) observeSemantic(phase int) error {
 			return fmt.Errorf("installed provider did not identify the parameter")
 		}
 		frame = ansi.Strip(v.View().RenderContent())
-		r := v.editor.rect
-		painted := v.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+11, r.Y+2)
-		color := theme.SyntaxPalette(v.Theme, v.editor.settings.SyntaxTheme).Colors.Code.Property
+		r := v.App.editor.rect
+		painted := v.App.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+11, r.Y+2)
+		color := theme.SyntaxPalette(v.App.Theme, v.App.editor.settings.SyntaxTheme).Colors.Code.Property
 		if painted.Char != 'n' || !painted.FG.Equal(rendering.ThemeColorToCell(color)) {
 			return fmt.Errorf("parameter token is not painted")
 		}

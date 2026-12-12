@@ -51,7 +51,7 @@ func TestRegressionRepairVisualAcceptance(t *testing.T) {
 			Message: strings.Repeat("The declaration is not valid. Remove this text or replace it with a declaration. ", 32) + "FINAL_SENTENCE.",
 		}},
 	})
-	model := &regressionRepairVisualModel{App: app}
+	model := &regressionRepairVisualModel{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -74,7 +74,7 @@ func TestRegressionRepairVisualAcceptance(t *testing.T) {
 const regressionRepairDraft = "Keep this draft after Escape.\nUndo restores the complete text."
 
 type regressionRepairVisualModel struct {
-	*App
+	captureShell
 	expanded, cleared, undone, scrolled bool
 	scrollBefore                        int
 }
@@ -84,21 +84,21 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.toggleWorkspacePanel(termdock.PanelProblems)
+			m.App.toggleWorkspacePanel(termdock.PanelProblems)
 			return m, nil
 		case tea.KeyF3:
-			if m.terminals.dock != nil && m.terminals.dock.IsOpen() {
-				m.toggleWorkspacePanel(termdock.PanelProblems)
+			if m.App.terminals.dock != nil && m.App.terminals.dock.IsOpen() {
+				m.App.toggleWorkspacePanel(termdock.PanelProblems)
 			}
-			m.composer.input.SetInput(regressionRepairDraft)
-			m.setFocusInput()
+			m.App.composer.input.SetInput(regressionRepairDraft)
+			m.App.setFocusInput()
 			return m, nil
 		case tea.KeyF4:
 			m.expanded = m.expanded || strings.Contains(ansi.Strip(m.View().RenderContent()), "FINAL_SENTENCE.")
 			return m, nil
 		case tea.KeyF5:
-			m.openWorkspaceSettings()
-			fw := m.activeSettingsPage()
+			m.App.openWorkspaceSettings()
+			fw := m.App.activeSettingsPage()
 			if body := fw; body != nil {
 				for i, category := range body.Model().Categories() {
 					if category.Name == "Language Tools" {
@@ -110,12 +110,12 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if frame := settingsHostForTest(m.App, fw); frame != nil {
 					frame.MarkLayout()
 				}
-				m.markSettingsChanged(fw)
+				m.App.markSettingsChanged(fw)
 			}
 			return m, nil
 		case tea.KeyF6:
 			m.View()
-			if fw := m.activeSettingsPage(); fw != nil {
+			if fw := m.App.activeSettingsPage(); fw != nil {
 				if frame := settingsHostForTest(m.App, fw); frame != nil {
 					if table, ok := frame.Component(fw.ControlID("settings/language-servers/table")).(*ui.Table); ok {
 						offset := table.Scroll().Offset()
@@ -133,10 +133,10 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := m.App.Update(msg)
 	if key, ok := msg.(tea.KeyPressMsg); ok {
-		if key.Code == tea.KeyEsc && m.composer.input.Value() == "" {
+		if key.Code == tea.KeyEsc && m.App.composer.input.Value() == "" {
 			m.cleared = true
 		}
-		if key.Code == 'z' && key.Mod.Contains(tea.ModCtrl) && m.cleared && m.composer.input.Value() == regressionRepairDraft {
+		if key.Code == 'z' && key.Mod.Contains(tea.ModCtrl) && m.cleared && m.App.composer.input.Value() == regressionRepairDraft {
 			m.undone = true
 		}
 	}

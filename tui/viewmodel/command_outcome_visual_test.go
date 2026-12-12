@@ -39,7 +39,7 @@ func TestCommandOutcomeVisualAcceptance(t *testing.T) {
 		}})
 	}
 	app.syncAgentMessages(state.ID, false)
-	model := &commandOutcomeVisualModel{App: app, ownerID: state.ID}
+	model := &commandOutcomeVisualModel{captureShell: captureShell{App: app}, ownerID: state.ID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -48,7 +48,7 @@ func TestCommandOutcomeVisualAcceptance(t *testing.T) {
 }
 
 type commandOutcomeVisualModel struct {
-	*App
+	captureShell
 	ownerID string
 }
 
@@ -58,7 +58,7 @@ func (m *commandOutcomeVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.subPaneProjections.Existing(m.ownerID).renderer.ToggleDisclosure("outcome-settings-repro-build")
+			m.App.subPaneProjections.Existing(m.ownerID).renderer.ToggleDisclosure("outcome-settings-repro-build")
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

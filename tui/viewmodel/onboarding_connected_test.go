@@ -71,6 +71,11 @@ func (o *onboardingJourneyOwner) preferences(edits []setting.Edit) (setting.App,
 }
 
 func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
+	t.Run("with key", func(t *testing.T) { runCustomOnboarding(t, "local-test-not-a-real-credential") })
+	t.Run("without key", func(t *testing.T) { runCustomOnboarding(t, "") })
+}
+
+func runCustomOnboarding(t *testing.T, apiKey string) {
 	server := providersim.New(t, providersim.WithModels(providersim.Chat, "startup-model"))
 	requests := func(method string) int {
 		count := 0
@@ -123,10 +128,18 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	}
 	model := body.Model()
 	category := model.SelectedCategory()
-	model.SetValueForTest(category, "account-seed", "custom")
+	body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: "connect/custom"})
 	model.SetValueForTest(category, "account-label", "Local setup test")
 	model.SetValueForTest(category, "account-endpoint", server.BaseURL(providersim.Chat))
-	model.SetValueForTest(category, "api-key", "local-test-not-a-real-credential")
+	if apiKey != "" {
+		model.SetValueForTest(category, "api-key", apiKey)
+	}
+	check := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.check"})
+	runAppCommand(t, app, check.Cmd)
+	checked, _ := owner.ReadStartupSettings(t.Context())
+	if len(checked.Accounts) != 0 || requests(http.MethodGet) == 0 || requests(http.MethodPost) != 0 {
+		t.Fatal("Check must read the draft's model list without saving or starting a turn")
+	}
 	submit := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"})
 	if submit.Cmd == nil {
 		t.Fatal("valid native Add Account form did not emit its commit")
@@ -141,6 +154,11 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	committed, _ := owner.ReadStartupSettings(t.Context())
 	if len(committed.Accounts) != 1 || committed.Agents.Categories["default"].Model != "" || app.ws.AgentMgr().Count() != 0 {
 		t.Fatal("account save applied a model or created a session")
+	}
+	for _, account := range committed.Accounts {
+		if account.ProviderID != "custom" || account.APIKey != apiKey || (account.Connection.AuthType == provider.AuthNone) != (apiKey == "") {
+			t.Fatal("the saved Custom account does not match the selected authentication")
+		}
 	}
 	// The native form owns the model draft, including the populated dropdown.
 	frame := settingsHostForTest(app, window)

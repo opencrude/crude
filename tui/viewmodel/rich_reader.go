@@ -159,9 +159,9 @@ func readerFrameWidth(title string, rows []chatprojection.PaintLine) int {
 	return min(symbolHoverMaxWidth, max(ui.TooltipFrameWidth(title, symbolHoverMaxWidth), rowsContentWidth(rows)+ui.TooltipChrome+ui.ScrollbarWidth))
 }
 
-// diagnosticRows lays out problems for a reader: each problem's severity mark
+// diagnosticRows lays out problems for a reader: each problem's severity label
 // in its color, its message with the links it names, and its source.
-func diagnosticRows(diags []insight.LSPDiagnostic, width int) ([]chatprojection.PaintLine, int) {
-	text, severity, colors := diagnosticReaderText(diags)
+func diagnosticRows(diags []insight.LSPDiagnostic, width int, nerd bool) ([]chatprojection.PaintLine, int) {
+	text, severity, colors := diagnosticReaderText(diags, nerd)
 	return chatprojection.TextRows(text, width, colors), severity
 }

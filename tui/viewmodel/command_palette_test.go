@@ -72,7 +72,9 @@ func TestCommandPaletteEmptyFilterShowsAll(t *testing.T) {
 
 func TestPaintGoldenCellBufferContract(t *testing.T) {
 	th := testTheme()
+	th.Tree.Config.UseNerdFont = new(true)
 	m := newCommandPaletteModel(th, nil, ui.DefaultRegistry())
+	m.showIn(true, nil)
 	cw := ui.BuildCommandPaletteFrame(th, ui.CommandPaletteSpec{
 		Items:    m.listItems(),
 		Selected: 0,
@@ -568,9 +570,7 @@ func (m *commandPaletteModel) setFilter(s string) {
 	m.filterEd.SetValue(s)
 }
 
-// Every palette command has one recognizable icon in both icon sets: one
-// printable ASCII character without a Nerd Font, one Nerd Font glyph with
-// it. The palette never mixes the sets and never leaves an icon slot blank.
+// The palette shows one distinct Nerd Font icon per command, or labels only.
 func TestPaletteIconsUseOneCompleteSetPerFontMode(t *testing.T) {
 	entries := paletteEntriesFromRegistry(ui.DefaultRegistry())
 	for _, nerd := range []bool{false, true} {
@@ -581,6 +581,12 @@ func TestPaletteIconsUseOneCompleteSetPerFontMode(t *testing.T) {
 		}
 		seen := map[string]string{}
 		for _, e := range m.items {
+			if !nerd {
+				if e.Icon != "" {
+					t.Fatalf("unexpected icon on %s", e.ID)
+				}
+				continue
+			}
 			runes := []rune(e.Icon)
 			if len(runes) != 1 {
 				t.Fatalf("nerd=%t: %q has icon %q, want one character", nerd, e.ID, e.Icon)
@@ -589,9 +595,7 @@ func TestPaletteIconsUseOneCompleteSetPerFontMode(t *testing.T) {
 			if nerd && (r < 0xe000 || r > 0xf8ff) {
 				t.Errorf("%q uses %U, not a Nerd Font glyph", e.ID, r)
 			}
-			if !nerd && (r < 0x21 || r > 0x7e) {
-				t.Errorf("%q uses %U without a Nerd Font, not printable ASCII", e.ID, r)
-			}
+
 			if other, ok := seen[e.Icon]; ok {
 				t.Errorf("nerd=%t: %q and %q share icon %q", nerd, other, e.ID, e.Icon)
 			}
@@ -638,8 +642,8 @@ func TestPaletteHidesCommandsThatCannotAct(t *testing.T) {
 		}
 		out := map[string]bool{}
 		for _, e := range app.commandPaletteModel.items {
-			if e.Icon == "" {
-				t.Fatalf("%q has no icon", e.ID)
+			if (e.Icon != "") != app.rootHost.Tokens().NerdFont() {
+				t.Fatalf("%q ignored the font mode", e.ID)
 			}
 			out[e.ID] = true
 		}

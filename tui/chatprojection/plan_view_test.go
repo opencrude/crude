@@ -17,7 +17,7 @@ func TestBuildPlanViewRows_RendersStepCard(t *testing.T) {
 		{"id":"verify","description":"Add tests","status":"in_progress","depends_on":["audit"]},
 		{"id":"migration","description":"Migrate","status":"skipped","reason":"not needed"}
 	]}`
-	rows := chatprojection.BuildPlanViewRows(raw, 80)
+	rows := chatprojection.BuildPlanViewRows(raw, 80, false)
 	if len(rows) < 4 {
 		t.Fatalf("expected >=4 rows, got %d", len(rows))
 	}
@@ -35,14 +35,14 @@ func TestBuildPlanViewRows_RendersStepCard(t *testing.T) {
 }
 
 func TestBuildPlanViewRows_RejectsNonPlanJSON(t *testing.T) {
-	if rows := chatprojection.BuildPlanViewRows("just plain box text", 80); rows != nil {
+	if rows := chatprojection.BuildPlanViewRows("just plain box text", 80, false); rows != nil {
 		t.Fatalf("expected nil for non-JSON, got %d rows", len(rows))
 	}
 }
 
 func TestBuildPlanViewRows_AcceptsHistoryEnvelope(t *testing.T) {
 	raw := `{"plan":{"id":"plan-123","revision":2,"objective":"Fix persistence","status":"active","steps":[{"id":"a","description":"Audit","status":"pending"}]},"events":[]}`
-	rows := chatprojection.BuildPlanViewRows(raw, 80)
+	rows := chatprojection.BuildPlanViewRows(raw, 80, false)
 	if len(rows) < 2 || !strings.Contains(rows[0].PlainText(), "Fix persistence") {
 		t.Fatalf("history envelope rows = %+v", rows)
 	}
@@ -74,7 +74,7 @@ func TestPlanProjectionCoalescesSamePlanAcrossTools(t *testing.T) {
 
 func TestPlanViewExpandedWrapsStepTextWholeWhileCompactElides(t *testing.T) {
 	raw := `{"id":"plan-123","revision":1,"objective":"A deliberately long plan objective","status":"active","explanation":"first explanation segment second explanation segment third explanation segment","steps":[{"id":"a","description":"first step segment second step segment third step segment","status":"in_progress"}]}`
-	rows := chatprojection.BuildPlanViewRows(raw, 28)
+	rows := chatprojection.BuildPlanViewRows(raw, 28, false)
 	plain := plainRows(rows)
 	for _, row := range rows {
 		if row.VisibleWidth() > 28 {
@@ -89,7 +89,7 @@ func TestPlanViewExpandedWrapsStepTextWholeWhileCompactElides(t *testing.T) {
 	if strings.Contains(plain, "…") {
 		t.Fatalf("expanded plan view truncated text:\n%s", plain)
 	}
-	if strings.Count(plain, "→") != 1 {
+	if strings.Count(plain, ">") != 1 {
 		t.Fatalf("step marker must lead exactly one row:\n%s", plain)
 	}
 	// Wrapped continuations hang under the step text, not under the marker.
@@ -97,8 +97,8 @@ func TestPlanViewExpandedWrapsStepTextWholeWhileCompactElides(t *testing.T) {
 		t.Fatalf("continuation row not indent-aligned:\n%s", plain)
 	}
 
-	compact := plainRows(chatprojection.BuildPlanViewRowsCollapsed(raw, 28))
-	if strings.Count(compact, "→") != 1 {
+	compact := plainRows(chatprojection.BuildPlanViewRowsCollapsed(raw, 28, false))
+	if strings.Count(compact, ">") != 1 {
 		t.Fatalf("compact card must keep one row per step:\n%s", compact)
 	}
 	if !strings.Contains(compact, "…") {
@@ -108,7 +108,7 @@ func TestPlanViewExpandedWrapsStepTextWholeWhileCompactElides(t *testing.T) {
 
 func TestPlanViewUsesSingleHierarchyMarker(t *testing.T) {
 	raw := `{"id":"plan-123","revision":1,"objective":"Search sessions","status":"active","steps":[{"id":"a","description":"Implement","status":"completed"}]}`
-	rows := chatprojection.BuildPlanViewRows(raw, 80)
+	rows := chatprojection.BuildPlanViewRows(raw, 80, false)
 	if len(rows) == 0 {
 		t.Fatal("missing plan rows")
 	}
@@ -123,7 +123,7 @@ func TestPlanViewStrikesThroughCompletedSteps(t *testing.T) {
 		{"id":"a","description":"Audit flow","status":"completed","result":"found bug"},
 		{"id":"b","description":"Fix bug","status":"in_progress"}
 	]}`
-	rows := chatprojection.BuildPlanViewRows(raw, 80)
+	rows := chatprojection.BuildPlanViewRows(raw, 80, false)
 	striked := false
 	for _, row := range rows {
 		text := row.PlainText()
@@ -159,7 +159,7 @@ func TestBuildPlanViewRowsCollapsedWindowsAroundLiveStep(t *testing.T) {
 		{"id":"seven","description":"Far future work","status":"pending"},
 		{"id":"eight","description":"Distant horizon","status":"pending"}
 	]}`
-	collapsed := chatprojection.BuildPlanViewRowsCollapsed(raw, 80)
+	collapsed := chatprojection.BuildPlanViewRowsCollapsed(raw, 80, false)
 	plain := make([]string, len(collapsed))
 	for i, row := range collapsed {
 		plain[i] = row.PlainText()
@@ -179,7 +179,7 @@ func TestBuildPlanViewRowsCollapsedWindowsAroundLiveStep(t *testing.T) {
 		}
 	}
 
-	full := chatprojection.BuildPlanViewRows(raw, 80)
+	full := chatprojection.BuildPlanViewRows(raw, 80, false)
 	var fullJoined strings.Builder
 	for _, row := range full {
 		fullJoined.WriteString(row.PlainText())
@@ -215,7 +215,7 @@ func TestPlanWindowShowsFiveStepsAtEveryPosition(t *testing.T) {
 			parts[i] = step(i, c.live)
 		}
 		raw := `{"id":"plan-123","revision":1,"objective":"Window","status":"active","steps":[` + strings.Join(parts, ",") + `]}`
-		rows := chatprojection.BuildPlanViewRowsCollapsed(raw, 80)
+		rows := chatprojection.BuildPlanViewRowsCollapsed(raw, 80, false)
 		shown := 0
 		for _, row := range rows {
 			if strings.Contains(row.PlainText(), "Step ") {
@@ -247,7 +247,7 @@ func TestBuildPlanViewHeaderShowsObjectiveInFull(t *testing.T) {
 	objective := "Remove the stale objective length limit and render every plan step as one compact banner line"
 	raw := fmt.Sprintf(`{"id":"plan-123","revision":1,"objective":%q,"status":"active","steps":[{"id":"a","description":"Audit","status":"pending"}]}`, objective)
 	for _, width := range []int{40, 80} {
-		rows := chatprojection.BuildPlanViewRows(raw, width)
+		rows := chatprojection.BuildPlanViewRows(raw, width, false)
 		var joined strings.Builder
 		for _, row := range rows {
 			if row.VisibleWidth() > width {
@@ -276,8 +276,8 @@ func TestPlanViewFlattensNotepadTextInBothForms(t *testing.T) {
 		name string
 		rows []chatprojection.PaintLine
 	}{
-		{name: "compact", rows: chatprojection.BuildPlanViewRowsCollapsed(raw, 80)},
-		{name: "expanded", rows: chatprojection.BuildPlanViewRows(raw, 80)},
+		{name: "compact", rows: chatprojection.BuildPlanViewRowsCollapsed(raw, 80, false)},
+		{name: "expanded", rows: chatprojection.BuildPlanViewRows(raw, 80, false)},
 	} {
 		if len(form.rows) != 2 {
 			t.Fatalf("%s card rows = %d (%+v)", form.name, len(form.rows), form.rows)
@@ -296,7 +296,7 @@ func TestPlanViewExpandedRevealsLongStepAndReasonWhole(t *testing.T) {
 	description := "Investigate the projection path and fix the truncation the user reported"
 	reason := "registry unreachable from the sandbox network"
 	raw := fmt.Sprintf(`{"id":"plan-123","revision":1,"objective":"Ship it","status":"active","steps":[{"id":"a","description":%q,"status":"failed","reason":%q}]}`, description, reason)
-	rows := chatprojection.BuildPlanViewRows(raw, 40)
+	rows := chatprojection.BuildPlanViewRows(raw, 40, false)
 	var sb strings.Builder
 	markerRows := 0
 	for _, row := range rows {
@@ -304,11 +304,11 @@ func TestPlanViewExpandedRevealsLongStepAndReasonWhole(t *testing.T) {
 			t.Fatalf("expanded row overflows width 40: %q", row.PlainText())
 		}
 		text := row.PlainText()
-		if strings.Contains(text, "✗") {
+		if strings.HasPrefix(text, "│   x ") {
 			markerRows++
 		}
 		line := strings.TrimPrefix(text, "│   ")
-		line = strings.TrimPrefix(line, "✗ ")
+		line = strings.TrimPrefix(line, "x ")
 		line = strings.TrimPrefix(line, "  ")
 		sb.WriteString(line)
 		sb.WriteString(" ")
@@ -327,7 +327,7 @@ func TestPlanViewExpandedRevealsLongStepAndReasonWhole(t *testing.T) {
 		t.Fatalf("step marker rows = %d, want 1", markerRows)
 	}
 
-	compact := plainRows(chatprojection.BuildPlanViewRowsCollapsed(raw, 40))
+	compact := plainRows(chatprojection.BuildPlanViewRowsCollapsed(raw, 40, false))
 	if !strings.Contains(compact, "…") {
 		t.Fatalf("compact card must elide the long step:\n%s", compact)
 	}
@@ -350,13 +350,13 @@ func TestPlanViewRendersDistinctLifecycleMarkersInCompactAndExpandedForms(t *tes
 		name string
 		rows []chatprojection.PaintLine
 	}{
-		{name: "compact", rows: chatprojection.BuildPlanViewRowsCollapsed(raw, 120)},
-		{name: "expanded", rows: chatprojection.BuildPlanViewRows(raw, 120)},
+		{name: "compact", rows: chatprojection.BuildPlanViewRowsCollapsed(raw, 120, false)},
+		{name: "expanded", rows: chatprojection.BuildPlanViewRows(raw, 120, false)},
 	} {
 		plain := plainRows(form.rows)
 		for _, want := range []string{
-			"✓ Completed work", "− Skipped work (not needed)", "× Cancelled work (deferred)",
-			"✗ Failed work (boom)", "! Blocked work (waiting)", "× Live work", "× Pending work",
+			"+ Completed work", "- Skipped work (not needed)", "/ Cancelled work (deferred)",
+			"x Failed work (boom)", "! Blocked work (waiting)", "/ Live work", "/ Pending work",
 			"(cancelled · 1/7)",
 		} {
 			if !strings.Contains(plain, want) {
@@ -386,11 +386,11 @@ func TestPlanHydrationEnvelopePreservesCancelledLifecycle(t *testing.T) {
 		{"id":"b","description":"Stopped work","status":"cancelled","reason":"deferred"}
 	]},"events":[]}`
 	for _, rows := range [][]chatprojection.PaintLine{
-		chatprojection.BuildPlanViewRowsCollapsed(raw, 80),
-		chatprojection.BuildPlanViewRows(raw, 80),
+		chatprojection.BuildPlanViewRowsCollapsed(raw, 80, false),
+		chatprojection.BuildPlanViewRows(raw, 80, false),
 	} {
 		plain := plainRows(rows)
-		for _, want := range []string{"Hydrate", "cancelled", "deferred", "✓ Already done", "× Stopped work (deferred)"} {
+		for _, want := range []string{"Hydrate", "cancelled", "deferred", "+ Already done", "/ Stopped work (deferred)"} {
 			if !strings.Contains(plain, want) {
 				t.Fatalf("hydrated plan missing %q:\n%s", want, plain)
 			}
@@ -406,16 +406,16 @@ func TestCancelledPlanProjectionRepairsOlderSnapshotsWithLiveSteps(t *testing.T)
 		{"id":"failed","description":"Failed","status":"failed","reason":"boom"}
 	]}`
 	for _, rows := range [][]chatprojection.PaintLine{
-		chatprojection.BuildPlanViewRowsCollapsed(raw, 80),
-		chatprojection.BuildPlanViewRows(raw, 80),
+		chatprojection.BuildPlanViewRowsCollapsed(raw, 80, false),
+		chatprojection.BuildPlanViewRows(raw, 80, false),
 	} {
 		plain := plainRows(rows)
-		for _, want := range []string{"✓ Done", "× Live (deferred)", "× Todo (deferred)", "✗ Failed (boom)"} {
+		for _, want := range []string{"+ Done", "/ Live (deferred)", "/ Todo (deferred)", "x Failed (boom)"} {
 			if !strings.Contains(plain, want) {
 				t.Fatalf("cancelled projection missing %q:\n%s", want, plain)
 			}
 		}
-		if strings.Contains(plain, "→ Live") || strings.Contains(plain, "☐ Todo") {
+		if strings.Contains(plain, "> Live") || strings.Contains(plain, ". Todo") {
 			t.Fatalf("cancelled plan leaked live markers:\n%s", plain)
 		}
 	}
@@ -427,13 +427,15 @@ func TestPlanRendererLiveAndHydratedMessagesMatch(t *testing.T) {
 		{"id":"b","description":"Stopped","status":"cancelled","reason":"deferred"}
 	]}`
 	message := conversation.ChatMessage{InternalID: "plan", Role: conversation.RoleTool, ToolName: "update_plan", ToolStatus: "success", ToolPreviewPhase: "done", Content: content}
-	live := chatprojection.NewRenderer(theme.DefaultDark())
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	live := chatprojection.NewRenderer(th)
 	live.SetSize(100, 30)
 	live.SetChatAreaBounds(0, 20)
 	live.AppendMessage(message)
 	liveRows, _, _ := live.ExportMessageRows(100)
 
-	hydrated := chatprojection.NewRenderer(theme.DefaultDark())
+	hydrated := chatprojection.NewRenderer(th)
 	hydrated.SetSize(100, 30)
 	hydrated.SetChatAreaBounds(0, 20)
 	hydrated.SyncMessages([]conversation.ChatMessage{message}, 1, 0)
@@ -442,7 +444,7 @@ func TestPlanRendererLiveAndHydratedMessagesMatch(t *testing.T) {
 	if fmt.Sprint(liveRows) != fmt.Sprint(hydratedRows) {
 		t.Fatalf("live/hydrated plan mismatch:\nlive=%+v\nhydrated=%+v", liveRows, hydratedRows)
 	}
-	if joined := strings.Join(hydratedRows[0].Lines, "\n"); !strings.Contains(joined, "× Stopped") {
+	if joined := strings.Join(hydratedRows[0].Lines, "\n"); !strings.Contains(joined, "/ Stopped") {
 		t.Fatalf("hydrated renderer lost cancelled marker: %s", joined)
 	}
 }
@@ -453,7 +455,7 @@ func TestBuildPlanViewRowsCollapsedShowsAllWhenPlanFinished(t *testing.T) {
 		{"id":"two","description":"Second done","status":"completed"},
 		{"id":"three","description":"Third done","status":"completed"}
 	]}`
-	rows := chatprojection.BuildPlanViewRowsCollapsed(raw, 80)
+	rows := chatprojection.BuildPlanViewRowsCollapsed(raw, 80, false)
 	var joined strings.Builder
 	for _, row := range rows {
 		joined.WriteString(row.PlainText())

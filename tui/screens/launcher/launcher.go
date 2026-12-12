@@ -74,6 +74,7 @@ type Screen struct {
 	loadError                 string
 	starting                  bool // a requested session is still opening
 	frame                     int
+	nerd                      bool
 	newSession, openWorkspace *launcherAction
 	divider                   *ui.SplitDivider
 	skills, mcp               *capabilityPanel
@@ -93,7 +94,7 @@ func New(th *theme.Theme) *Screen {
 	}
 	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ui.NewTokenSet(th), registry: ui.DefaultRegistry()}
 	s.newSession = newLauncherAction(s, NewSessionID, ItemNewSession, " New Session", "")
-	s.openWorkspace = newLauncherAction(s, NewWorkspaceID, ItemOpenFolder, "📁 New workspace", "Open a folder as a workspace")
+	s.openWorkspace = newLauncherAction(s, NewWorkspaceID, ItemOpenFolder, "New workspace", "Open a folder as a workspace")
 	split := ui.NewSplitModel(ui.Horizontal)
 	split.SetDividerSize(3)
 	split.SetMinSizes(24, 24)
@@ -127,9 +128,17 @@ func New(th *theme.Theme) *Screen {
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
+	if nerd := tokens.NerdFont(); nerd != s.nerd {
+		s.nerd = nerd
+		for i := range s.workspaces {
+			row := &s.workspaces[i]
+			row.badges = WorkspaceBadges(row.activity, nerd)
+		}
+	}
 	s.newSession.SetTokens(tokens)
 	s.openWorkspace.SetTokens(tokens)
 	s.search.SetTokens(tokens)
+	s.search.field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.list.list.SetTokens(tokens)
 	s.scrollbar.SetTokens(tokens)
 	s.rule.SetTokens(tokens)
@@ -244,7 +253,7 @@ func (s *Screen) SetWorkspaceActivity(activity map[string]projectstore.Activity)
 	for i := range s.workspaces {
 		row := &s.workspaces[i]
 		if summary := activity[row.ID]; row.activity != summary {
-			row.activity, row.badges = summary, WorkspaceBadges(summary)
+			row.activity, row.badges = summary, WorkspaceBadges(summary, s.tokens.NerdFont())
 			changed = true
 		}
 	}

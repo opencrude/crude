@@ -28,7 +28,7 @@ func TestAgentPromptFamilyVisualAcceptance(t *testing.T) {
 	restrictFixture(t, wsOf(app))
 	app.maybeHydrateComposerDraft()
 	app.composer.input.SetInput("Unfinished prompt: keep this text, cursor and undo history intact.\n  This second line must survive every permission outcome.")
-	model := &promptFamilyVisualModel{App: app, t: t, alpha: alpha, beta: beta}
+	model := &promptFamilyVisualModel{captureShell: captureShell{App: app}, t: t, alpha: alpha, beta: beta}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -37,7 +37,7 @@ func TestAgentPromptFamilyVisualAcceptance(t *testing.T) {
 }
 
 type promptFamilyVisualModel struct {
-	*App
+	captureShell
 	t           *testing.T
 	alpha, beta string
 	sequence    int
@@ -49,16 +49,16 @@ func (m *promptFamilyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			root := m.ws.AgentMgr().Node(m.alpha)
-			if pane := m.ws.PaneMgr().Get("child-a"); pane != nil {
+			root := m.App.ws.AgentMgr().Node(m.alpha)
+			if pane := m.App.ws.PaneMgr().Get("child-a"); pane != nil {
 				pane.Title = workspace.SubAgentActivityLabel("Samuel sub Rebecca", "researcher", "")
 			}
 			root.State.Messages.UpdateToolCall("visual-spawn", "visual-tool", "agent_start", "Researcher · Inspect renderer and report")
 			root.State.Messages.AttachSubPaneToTool("visual-spawn", "child-a", workspace.SubAgentActivityLabel("Samuel sub Rebecca", "researcher", "Inspect renderer and report"))
-			m.syncAgentMessages(m.alpha, false)
+			m.App.syncAgentMessages(m.alpha, false)
 			return m, nil
 		case tea.KeyF4:
-			m.handleSubAgentCompleted(agentstate.Event{Type: "sub_agent_completed", Data: map[string]string{
+			m.App.handleSubAgentCompleted(agentstate.Event{Type: "sub_agent_completed", Data: map[string]string{
 				"agent_id": "child-a", "agent_name": "Samuel sub Rebecca", "category": "researcher", "status": "completed",
 			}})
 			return m, nil
@@ -68,27 +68,27 @@ func (m *promptFamilyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			emitTestPermission(m.App, "child-b", fmt.Sprintf("b-%d", m.sequence))
 			return m, nil
 		case tea.KeyF6:
-			for _, node := range m.ws.AgentMgr().AllNodes() {
+			for _, node := range m.App.ws.AgentMgr().AllNodes() {
 				if node.Label == "child-a" {
-					m.cleanupAgent(node.ID)
+					m.App.cleanupAgent(node.ID)
 					break
 				}
 			}
-			m.openNextAgentPrompt()
+			m.App.openNextAgentPrompt()
 			return m, nil
 		case tea.KeyF7:
-			m.cleanupAgent(m.alpha)
-			m.syncAgentWindowTabs()
-			m.handleTabSwitch()
+			m.App.cleanupAgent(m.alpha)
+			m.App.syncAgentWindowTabs()
+			m.App.handleTabSwitch()
 			return m, nil
 		case tea.KeyF8:
 			m.sequence++
 			emitTestPermission(m.App, m.beta, fmt.Sprintf("beta-%d", m.sequence))
 			return m, nil
 		case tea.KeyF10:
-			m.switchToAgentView(m.alpha)
-			m.ws.AgentMgr().Node(m.alpha).State.Messages.UpdateToolCall("visual-deny", "visual-deny", "edit_file", "main.go")
-			m.handleAgentEvent(AgentEventMsg{AgentID: m.alpha, Type: "blocking", Data: map[string]string{
+			m.App.switchToAgentView(m.alpha)
+			m.App.ws.AgentMgr().Node(m.alpha).State.Messages.UpdateToolCall("visual-deny", "visual-deny", "edit_file", "main.go")
+			m.App.handleAgentEvent(AgentEventMsg{AgentID: m.alpha, Type: "blocking", Data: map[string]string{
 				"block_id": "visual-deny", "operation": "Update", "tool": "edit_file", "target": "main.go",
 				"question": "Allow this Update operation on main.go?", "reason": "The edit_file tool modifies files on disk",
 			}})
@@ -101,11 +101,11 @@ func (m *promptFamilyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				{Type: "tool_result", Data: map[string]any{"internal_id": "visual-deny", "tool_id": "visual-deny", "name": "edit_file", "result": "The user denied this edit. No file was changed.", "error": "true"}},
 				{Type: "phase", Data: map[string]any{"name": "waiting_provider", "provider": "Local fixture"}},
 			} {
-				m.handleAgentEvent(AgentEventMsg{AgentID: m.alpha, Type: event.Type, Data: event.Data})
+				m.App.handleAgentEvent(AgentEventMsg{AgentID: m.alpha, Type: event.Type, Data: event.Data})
 			}
 			return m, nil
 		case tea.KeyF3:
-			command, err := m.openEditorTab(filepath.Join(m.ws.RootPath(), "main.go"))
+			command, err := m.App.openEditorTab(filepath.Join(m.App.ws.RootPath(), "main.go"))
 			if err != nil {
 				m.t.Fatal(err)
 			}

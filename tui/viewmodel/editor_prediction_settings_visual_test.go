@@ -86,7 +86,7 @@ var predictionSettingsVisualPhases = []struct {
 type predictionSettingsVisualProbe struct{}
 
 type predictionSettingsVisualModel struct {
-	*App
+	captureShell
 	calls              *atomic.Int32
 	rootIdentity       string
 	connectionIdentity string
@@ -101,7 +101,7 @@ type predictionSettingsVisualModel struct {
 }
 
 func (m *predictionSettingsVisualModel) body() *settingsui.WorkspaceSettingsSurface {
-	return m.activeSettingsPage()
+	return m.App.activeSettingsPage()
 }
 
 func (m *predictionSettingsVisualModel) form() *ui.Form {
@@ -128,11 +128,11 @@ func (m *predictionSettingsVisualModel) focusMode() error {
 	// Fixture-only category/focus navigation bypasses an input EventResult.
 	// Invalidate its retained frame just as the normal navigation router does;
 	// observing or editing values never repairs presentation on the reader.
-	window := m.activeSettingsPage()
+	window := m.App.activeSettingsPage()
 	if frame := settingsHostForTest(m.App, window); frame != nil {
 		frame.MarkLayout()
 	}
-	m.markSettingsChanged(window)
+	m.App.markSettingsChanged(window)
 	return nil
 }
 
@@ -205,13 +205,13 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 	if m.calls.Load() != 0 {
 		return false, fmt.Errorf("preferences caused forbidden provider HTTP calls: %d", m.calls.Load())
 	}
-	if m.composer.input.Value() != predictionSettingsPrivateDraft {
+	if m.App.composer.input.Value() != predictionSettingsPrivateDraft {
 		return false, fmt.Errorf("native settings input consumed the private composer")
 	}
-	draft, saved := model.AppSettings(), m.ws.LoadAppSettings()
+	draft, saved := model.AppSettings(), m.App.ws.LoadAppSettings()
 	if draft.Analysis.Trust != setting.AnalysisUndecided || saved.Analysis.Trust != setting.AnalysisUndecided ||
-		m.ws.AppDefaults().Prediction.Mode != setting.PredictionOff ||
-		m.ws.AppDefaults().Prediction.HourlyTokenLimit != 0 {
+		m.App.ws.AppDefaults().Prediction.Mode != setting.PredictionOff ||
+		m.App.ws.AppDefaults().Prediction.HourlyTokenLimit != 0 {
 		return false, fmt.Errorf("prediction changed independent analysis Trust or application defaults")
 	}
 	if model.Saving() {
@@ -236,7 +236,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 		saved.Prediction != (setting.WorkspacePrediction{
 			Mode: want.savedMode, HourlyTokenLimit: want.savedCap,
 		}) || (len(model.Edits()) != 0) != want.dirty {
-		return false, fmt.Errorf("ordinary keys changed the wrong field: Enter=%d draft=%s/%d saved=%s/%d dirty=%t focused=%s", m.enters, draft.Prediction.Mode, draft.Prediction.HourlyTokenLimit, saved.Prediction.Mode, saved.Prediction.HourlyTokenLimit, len(model.Edits()) != 0, m.rootHost.Focused())
+		return false, fmt.Errorf("ordinary keys changed the wrong field: Enter=%d draft=%s/%d saved=%s/%d dirty=%t focused=%s", m.enters, draft.Prediction.Mode, draft.Prediction.HourlyTokenLimit, saved.Prediction.Mode, saved.Prediction.HourlyTokenLimit, len(model.Edits()) != 0, m.App.rootHost.Focused())
 	}
 	for _, leaf := range []struct{ id, value string }{
 		{"prediction.mode", string(want.draftMode)},
@@ -252,7 +252,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 			return false, fmt.Errorf("mounted editable field %s lost its exact native value", leaf.id)
 		}
 	}
-	overlay := m.ws.LoadWorkspaceOverrides()
+	overlay := m.App.ws.LoadWorkspaceOverrides()
 	rootBound := overlay.PredictionRootIdentity == m.rootIdentity
 	connectionBound := overlay.PredictionConnectionIdentity == m.connectionIdentity
 	grantPresent := strings.HasPrefix(overlay.PredictionGrantID, "prediction-") &&
@@ -322,7 +322,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 		return false, fmt.Errorf("invalid cap has no guidance")
 	}
 	line := fmt.Sprintf("F4 VERIFIED phase=%d name=%q grid=%dx%d draft=%s cap=%d committed=%s committed_cap=%d root_bound=%t connection_bound=%t grant_present=%t analysis=static_only defaults=off private_composer=preserved provider_HTTP=0\n",
-		m.phase, want.name, m.width, m.height, want.draftMode, want.draftCap, want.savedMode, want.savedCap,
+		m.phase, want.name, m.App.width, m.App.height, want.draftMode, want.draftCap, want.savedMode, want.savedCap,
 		rootBound, connectionBound, grantPresent)
 	m.observations = append(m.observations, line)
 	if _, err := fmt.Fprint(os.Stderr, line); err != nil {
@@ -368,7 +368,7 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 	}
 	shell.app.composer.input.SetInput(predictionSettingsPrivateDraft)
 	m := &predictionSettingsVisualModel{
-		App: shell.app, calls: &calls, rootIdentity: rootIdentity, connectionIdentity: connectionIdentity,
+		captureShell: captureShell{App: shell.app}, calls: &calls, rootIdentity: rootIdentity, connectionIdentity: connectionIdentity,
 		settled: make(chan int, len(predictionSettingsVisualPhases)),
 	}
 	if err := m.focusMode(); err != nil {
@@ -381,7 +381,7 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 			tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	}
 	program := tea.NewProgram(m, options...)
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, cancelPump := context.WithCancel(t.Context())
 	pumpDone := make(chan struct{})
 	go func() {
@@ -435,8 +435,8 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 	<-driverDone
 	cancelPump()
 	<-pumpDone
-	m.StopAsyncIO()
-	closeErr := m.CloseWorkspaceAttachment()
+	m.App.StopAsyncIO()
+	closeErr := m.App.CloseWorkspaceAttachment()
 	if runErr != nil || closeErr != nil || m.failure != nil ||
 		m.phase != len(predictionSettingsVisualPhases) || calls.Load() != 0 {
 		t.Fatalf("prediction preferences journey: run=%v close=%v failure=%v observations=%d/4 provider_HTTP=%d",

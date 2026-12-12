@@ -923,8 +923,21 @@ func TestHandleCancelConfirmationStopsTurnWithoutDenyingPermission(t *testing.T)
 	}
 	app.handleAppMessages(cmd())
 
+	if !app.overlayHost.IsOpen(stopAgentOverlay) || state.Cancelling || !projection.deck.IsOpen() {
+		t.Fatal("Esc must ask before stopping and retain the permission request")
+	}
+	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if state.Cancelling || !projection.deck.IsOpen() || state.PendingBlockID != "block-1" {
+		t.Fatal("the default choice must keep the original approval pending")
+	}
+	cmd = app.handleSessionDeckEvent(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if cmd == nil {
+		t.Fatal("the permission request no longer takes keys")
+	}
+	app.handleAppMessages(cmd())
+	confirmStop(t, app, state)
 	if !state.Cancelling {
-		t.Fatal("Escape did not transition the owning agent to cancelling")
+		t.Fatal("Stop did not cancel the owning agent")
 	}
 }
 

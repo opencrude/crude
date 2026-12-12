@@ -178,6 +178,7 @@ func (catalog *capabilityCatalog) SetTokens(tokens *ui.TokenSet) {
 	catalog.tokens = tokens
 	catalog.tabs.SetTokens(tokens)
 	catalog.filter.SetTokens(tokens)
+	catalog.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
 	catalog.store.SetTokens(tokens)
 	catalog.storeFilters.SetTokens(tokens)
 	catalog.installed.SetTokens(tokens)

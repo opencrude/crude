@@ -18,7 +18,7 @@ import (
 
 // WorkspaceBadges is the same compact presentation in each recent-workspace
 // collection. Unknown and zero counts have no badge.
-func WorkspaceBadges(summary projectstore.Activity) ui.RowBadges {
+func WorkspaceBadges(summary projectstore.Activity, nerd bool) ui.RowBadges {
 	var badges ui.RowBadges
 	for i, value := range [3]projectstore.ActivityCount{summary.Agents, summary.Terminals, summary.Unsaved} {
 		if value.Observed && value.Value > 0 {
@@ -26,7 +26,11 @@ func WorkspaceBadges(summary projectstore.Activity) ui.RowBadges {
 			if value.Value < 100 {
 				digits = strconv.Itoa(value.Value)
 			}
-			badges[i] = [...]string{"◈", ">_", "✎"}[i] + digits
+			if nerd {
+				badges[i] = [...]string{"\U000f06a9 ", "\uea85 ", "\uf040 "}[i] + digits
+			} else {
+				badges[i] = digits + [...]string{"A", "T", "U"}[i]
+			}
 		}
 	}
 	return badges

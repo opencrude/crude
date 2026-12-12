@@ -310,7 +310,7 @@ func (m *App) buildActivityRegionContextMenu(mouse tea.Mouse) *ui.ContextMenuSta
 }
 
 func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMenuState {
-	title := view.Glyph() + " " + view.Label()
+	title := view.Title(view.Label(), m.rootHost.Tokens().NerdFont())
 	visible := m.Tree != nil && m.Tree.Visible
 	active := m.activity.view == view
 	showLabel := "Show " + view.Label()
@@ -365,7 +365,7 @@ func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMen
 		actions := m.agentViewActions()
 		actions.Items = append(actions.Items, ui.ContextMenuItem{Label: "Stop current run", Disabled: activeNode == nil || !m.canCancelAgent(activeNode.ID), Action: func() {
 			if node := m.AgentView.ActiveNode(); node != nil {
-				m.cancelAgentTurn(node.ID)
+				m.requestStopAgent(node.ID)
 			}
 		}})
 		st.Sections = append(st.Sections, actions)
@@ -380,7 +380,7 @@ func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMen
 
 func (m *App) buildActivitySettingsContextMenu() *ui.ContextMenuState {
 	return &ui.ContextMenuState{
-		Title: activitybar.SettingsIcon(false) + " Settings",
+		Title: activitybar.ViewSettings.Title("Settings", m.rootHost.Tokens().NerdFont()),
 		Sections: []ui.ContextMenuSection{{
 			SectionLabel: "Settings",
 			Items: []ui.ContextMenuItem{
@@ -479,13 +479,13 @@ func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState
 		agentID = strings.TrimPrefix(item.ID, "agent:")
 	}
 	node := m.ws.AgentMgr().Node(agentID)
-	title := activitybar.ViewAgents.Glyph() + " Agents"
+	title := activitybar.ViewAgents.Title("Agents", m.rootHost.Tokens().NerdFont())
 	if node != nil {
 		label := m.agentLabel(node)
 		if label == "" {
 			label = item.Label
 		}
-		title = activitybar.ViewAgents.Glyph() + " " + label
+		title = activitybar.ViewAgents.Title(label, m.rootHost.Tokens().NerdFont())
 	}
 	st := &ui.ContextMenuState{Title: title}
 	if node != nil {
@@ -503,7 +503,7 @@ func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState
 				m.minimizeAgent(node.ID)
 			}},
 			{Label: "Stop current run", Disabled: !m.canCancelAgent(node.ID), Action: func() {
-				m.cancelAgentTurn(node.ID)
+				m.requestStopAgent(node.ID)
 			}},
 		}
 		if !errand {
@@ -764,7 +764,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				m.runDetachedAsyncCmd(m.retryAgentRecovery(agentID))
 			}},
 			{Label: "Stop current run", Disabled: !m.canCancelAgent(agentID), Action: func() {
-				m.cancelAgentTurn(agentID)
+				m.requestStopAgent(agentID)
 			}},
 		}
 		if !errand {

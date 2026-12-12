@@ -16,9 +16,9 @@ var _ shellport.NotebookKernels = (*Workspace)(nil)
 const kernelStartTimeout = 2 * time.Minute
 
 // KernelSpecs lists the installed Jupyter kernel specifications.
-func (w *Workspace) KernelSpecs(ctx context.Context) ([]kernelruntime.Spec, error) {
+func (w *Workspace) KernelSpecs(ctx context.Context, source kernelruntime.SourceRequest) ([]kernelruntime.Spec, error) {
 	var out coreprotocol.NotebookKernelSpecsResult
-	err := w.callCancellable(ctx, coreprotocol.NotebookKernelSpecs, &coreprotocol.Empty{}, &out)
+	err := w.callCancellable(ctx, coreprotocol.NotebookKernelSpecs, &coreprotocol.NotebookKernelSpecsRequest{Source: source}, &out)
 	return out.Specs, err
 }
 
@@ -30,14 +30,14 @@ func (w *Workspace) ListKernels(ctx context.Context) ([]kernelruntime.Info, erro
 }
 
 // StartKernel starts a kernel for the project notebook at path.
-func (w *Workspace) StartKernel(ctx context.Context, path, spec string) (kernelruntime.Info, error) {
+func (w *Workspace) StartKernel(ctx context.Context, path, sourceID, spec string) (kernelruntime.Info, error) {
 	if _, bounded := ctx.Deadline(); !bounded {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, kernelStartTimeout)
 		defer cancel()
 	}
 	var out coreprotocol.NotebookKernelInfoResult
-	err := w.callCancellable(ctx, coreprotocol.NotebookKernelStart, &coreprotocol.NotebookKernelStartRequest{Path: path, Spec: spec}, &out)
+	err := w.callCancellable(ctx, coreprotocol.NotebookKernelStart, &coreprotocol.NotebookKernelStartRequest{Path: path, Spec: spec, SourceID: sourceID}, &out)
 	return out.Info, err
 }
 

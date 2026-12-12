@@ -25,7 +25,7 @@ func TestNamedAgentSpeedVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	remoteJourneyCreate(t, shell)
 	shell.app.openSessionSettings()
-	model := &namedAgentSpeedVisualModel{App: shell.app, t: t}
+	model := &namedAgentSpeedVisualModel{captureShell: captureShell{App: shell.app}, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -37,7 +37,7 @@ func TestNamedAgentSpeedVisualAcceptance(t *testing.T) {
 }
 
 type namedAgentSpeedVisualModel struct {
-	*App
+	captureShell
 	t       *testing.T
 	applied bool
 }
@@ -46,7 +46,7 @@ func (m *namedAgentSpeedVisualModel) Init() tea.Cmd { return tickCmd() }
 
 func (m *namedAgentSpeedVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyF9 {
-		if screen := m.sessionSettings(); screen != nil {
+		if screen := m.App.sessionSettings(); screen != nil {
 			m.applied = screen.ToSettings().SessionOverrides["profile/reviewer"].ServiceTier == "fast"
 		}
 		return m, tea.Quit

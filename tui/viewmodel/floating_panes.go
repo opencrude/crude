@@ -9,6 +9,7 @@ import (
 
 	"crude/core/shellport"
 
+	"crude/tui/screens/termdock"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -264,17 +265,17 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 // first: Dock beside close, then + to open another tab in the window, which
 // has no tab strip while it holds a single tab. Dock returns the tabs to the
 // main area. A window that holds only a workspace surface docks it to the
-// bottom panel and also offers ⧉, the dock header's glyph for a main tab.
+// bottom panel and also offers Move to tab, the dock header's glyph for a main tab.
 func (m *App) paneWindowTitleActions(group window.GroupID) []ui.TitleAction {
 	newTab := ui.TitleAction{Glyph: "+", Hint: "New tab in this window", ID: paneWindowNewTab}
 	if _, ok := m.windowSurface(group); ok {
 		return []ui.TitleAction{
-			{Glyph: "⇲", Hint: "Dock to the bottom panel", ID: paneWindowDock},
-			{Glyph: "⧉", Hint: "Move to the main tabs", ID: paneWindowMainTabs},
+			{Glyph: termdock.DockWindow.ForFont(m.rootHost.Tokens().NerdFont()), Hint: "Dock to the bottom panel", ID: paneWindowDock},
+			{Glyph: termdock.MoveToTab.ForFont(m.rootHost.Tokens().NerdFont()), Hint: "Move to the main tabs", ID: paneWindowMainTabs},
 			newTab,
 		}
 	}
-	return []ui.TitleAction{{Glyph: "⇲", Hint: "Move to the main tabs", ID: paneWindowDock}, newTab}
+	return []ui.TitleAction{{Glyph: termdock.DockWindow.ForFont(m.rootHost.Tokens().NerdFont()), Hint: "Move to the main tabs", ID: paneWindowDock}, newTab}
 }
 
 // syncPaneWindowActions keeps a window's buttons right for what it holds now.

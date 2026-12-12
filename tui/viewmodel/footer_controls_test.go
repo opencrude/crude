@@ -57,6 +57,12 @@ func TestFooterDestinationsHaveDistinctIcons(t *testing.T) {
 		app.Theme.Tree.Config.UseNerdFont = &nerd
 		seen := map[string]bool{}
 		for _, segment := range app.footerStatusSegments() {
+			if !nerd {
+				if segment.Icon != "" {
+					t.Fatalf("label %q has redundant icon %q", segment.Text, segment.Icon)
+				}
+				continue
+			}
 			if segment.Icon == "" || seen[segment.Icon] {
 				t.Fatalf("nerd=%v: missing or repeated icon for %s: %q", nerd, segment.Action, segment.Icon)
 			}
@@ -229,4 +235,20 @@ func TestFooterWorkspaceOpensNoticesByDefault(t *testing.T) {
 		t.Fatal("a second Workspace click did not close the panel")
 	}
 	open()
+}
+
+func TestFooterDiagnosticCountsFollowFont(t *testing.T) {
+	app := newFullTestApp(t)
+	app.problems.errors, app.problems.warnings, app.problems.info = 2, 1, 1
+	for _, nerd := range []bool{false, true, false} {
+		app.Theme.Tree.Config.UseNerdFont = &nerd
+		seg := app.footerStatusSegments()[0]
+		want := "2E 1W 1I Problems"
+		if nerd {
+			want = "\uea87 2 \uea6c 1 \uea74 1 Problems"
+		}
+		if !strings.HasPrefix(seg.Text, want) || seg.Icon != "" || !seg.Attention {
+			t.Fatalf("nerd=%t: %+v", nerd, seg)
+		}
+	}
 }

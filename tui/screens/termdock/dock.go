@@ -51,11 +51,14 @@ const (
 	// the dock (payload: panel ID).
 	ActionOpenAsTab    = "workspace.panel.tab"
 	ActionOpenAsWindow = "workspace.panel.window"
+)
 
-	iconFloat = "⇱"
-	iconTab   = "⧉"
-	iconHide  = "⌄"
-	iconClose = ""
+// Placement icons are shared by the dock and floating window title bars.
+var (
+	MoveToWindow = ui.ActionIcon{Text: "W", Nerd: "\uea78"}
+	MoveToTab    = ui.ActionIcon{Text: "T", Nerd: "\ueb91"}
+	DockWindow   = ui.ActionIcon{Text: "D", Nerd: "\ueb02"}
+	KillTerminal = ui.ActionIcon{Text: "X", Nerd: "\uf1f8"}
 )
 
 type headerAction struct {
@@ -446,9 +449,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	s.divider.Layout(ctx, ui.Rect{X: 0, Y: 0, W: r.W, H: dividerH})
 	bodyY, bodyH := dividerH, max(0, r.H-dividerH)
+	nerd := s.tokens.NerdFont()
+	iconTab, iconFloat := MoveToTab.ForFont(nerd), MoveToWindow.ForFont(nerd)
+	iconHide := ui.ActionIcon{Text: "_", Nerd: "\ueab4"}.ForFont(nerd)
 
 	if s.TerminalActive() {
-		glyphs := []headerAction{{id: "terminal.picker", glyph: "≡"}, {id: ActionOpenAsTab, glyph: iconTab}, {id: shellterm.ActionPromote, glyph: iconFloat}, {id: shellterm.ActionClose, glyph: iconClose}, {id: ActionHide, glyph: iconHide}}
+		glyphs := []headerAction{{id: "terminal.picker", glyph: ui.ActionIcon{Text: "=", Nerd: "\ueb94"}.ForFont(nerd)}, {id: ActionOpenAsTab, glyph: iconTab}, {id: shellterm.ActionPromote, glyph: iconFloat}, {id: shellterm.ActionClose, glyph: KillTerminal.ForFont(nerd)}, {id: ActionHide, glyph: iconHide}}
 		s.layoutHeader(ctx, r.W, bodyY, glyphs)
 		s.tabs.SetRuleBleed(0, r.W)
 		available := max(0, r.W-s.header.Bounds().W-1)
@@ -469,7 +475,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if child := s.activeContent(); child != nil {
 		glyphs := []headerAction{{id: ActionOpenAsTab, glyph: iconTab}, {id: ActionOpenAsWindow, glyph: iconFloat}, {id: ActionHide, glyph: iconHide}}
 		if _, ok := child.(interface{ RequestClose() ui.EventResult }); ok {
-			glyphs = append(glyphs, headerAction{id: ActionClosePanel, glyph: "×"})
+			glyphs = append(glyphs, headerAction{id: ActionClosePanel, glyph: ui.ActionIcon{Text: "x", Nerd: "\uea76"}.ForFont(nerd)})
 		}
 		s.layoutHeader(ctx, r.W, bodyY, glyphs)
 		if panel, ok := child.(interface{ SetDockHeaderInset(int) }); ok {
@@ -505,6 +511,7 @@ func (s *Screen) layoutHeader(ctx ui.LayoutContext, width, top int, glyphs []hea
 			button = ui.NewIconButton(ui.NewID(HeaderID, id), glyphs[index].glyph, names[id], id, s.tokens)
 			s.header.buttons[id] = button
 		}
+		button.SetGlyph(glyphs[index].glyph)
 		button.Layout(ctx, glyphs[index].rect)
 	}
 	s.actions = append(s.actions[:0], glyphs...)

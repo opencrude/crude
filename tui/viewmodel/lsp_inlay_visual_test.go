@@ -163,7 +163,7 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 	remoteJourneyCreate(t, shell) // Retained session/composer through normal receipt.
 	m := &inlayVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root,
+			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root,
 				path: filepath.Join(root, "source.go"), ctx: t.Context(), completed: map[int]bool{}},
 			settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_INLAY_VISUAL_RESULT"),
 		},
@@ -183,8 +183,8 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 				t.Error(err)
 			}
 		}
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := coreRuntime.Close(); err != nil {
@@ -222,7 +222,7 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, stopPump := context.WithCancel(t.Context())
 	var workers sync.WaitGroup
 	defer func() {
@@ -239,7 +239,7 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			m.driveInlayVisual(pumpCtx)
@@ -383,16 +383,16 @@ func (m *inlayVisualModel) recordInlay(line string) error {
 
 func (m *inlayVisualModel) unchangedInlay() error {
 	if err := m.check(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		source, current := ed.CurrentInsightSource()
 		if !current || source != m.source || ed.Revision() != m.revision ||
 			ed.Value() != inlayVisualSource || ed.Modified() || ed.HasSelection() ||
 			ed.DocumentState().PendingEdits != 0 || ed.FilePath() != m.path ||
-			v.composer.input.Value() != inlayVisualDraft || len(v.EditorState.Tabs) != 1 {
+			v.App.composer.input.Value() != inlayVisualDraft || len(v.App.EditorState.Tabs) != 1 {
 			return fmt.Errorf("read-only hints changed source/revision/draft/open targets: source=%+v revision=%d modified=%t selected=%q pending=%d draft=%q tabs=%d",
-				source, ed.Revision(), ed.Modified(), ed.SelectedText(), ed.DocumentState().PendingEdits, v.composer.input.Value(), len(v.EditorState.Tabs))
+				source, ed.Revision(), ed.Modified(), ed.SelectedText(), ed.DocumentState().PendingEdits, v.App.composer.input.Value(), len(v.App.EditorState.Tabs))
 		}
-		if !reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings) ||
+		if !reflect.DeepEqual(v.App.ws.LSPMgr().Settings(), m.settings) ||
 			!reflect.DeepEqual(m.retained.LoadAppSettings().Analysis, m.trust) {
 			return fmt.Errorf("view-local feature action changed Trust or master/language settings")
 		}
@@ -410,7 +410,7 @@ func (m *inlayVisualModel) unchangedInlay() error {
 }
 
 func (m *inlayVisualModel) qualifiedInlay(v *controlVisualModel) (*insight.LSPInlaySet, error) {
-	view := v.lsp.inlays[v.EditorState.Editor]
+	view := v.App.lsp.inlays[v.App.EditorState.Editor]
 	if view == nil || view.hidden || view.request == nil {
 		return nil, fmt.Errorf("automatic visible-source request absent")
 	}
@@ -418,12 +418,12 @@ func (m *inlayVisualModel) qualifiedInlay(v *controlVisualModel) (*insight.LSPIn
 	if r.err != nil {
 		return nil, fmt.Errorf("real automatic inlay request: %w", r.err)
 	}
-	if !r.installed || r.result == nil || !v.EditorState.Editor.HasInlayProjection() {
+	if !r.installed || r.result == nil || !v.App.EditorState.Editor.HasInlayProjection() {
 		return nil, fmt.Errorf("automatic debounced request not installed: started=%t installed=%t", r.started, r.installed)
 	}
 	set := r.result
 	b := set.Boundary
-	owner, generation := v.ws.LSPMgr().ContextCursor("")
+	owner, generation := v.App.ws.LSPMgr().ContextCursor("")
 	if set.Answer != insight.LSPInlayHints || set.ID == "" || len(set.Digest) != 64 || set.WireVersion <= 0 ||
 		set.ViewID != view.id || set.Sequence != r.sequence || set.Range != r.span ||
 		set.Range.Start != (insight.LSPInlayPosition{}) || set.Range.End != (insight.LSPInlayPosition{Line: 8}) ||
@@ -545,8 +545,8 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 		}
 		m.program.Send(tea.KeyPressMsg{Code: 'P', Text: inlayVisualDraft})
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.composer.input.Value() != inlayVisualDraft {
-				return fmt.Errorf("ordinary typing did not seed private draft: %q", v.composer.input.Value())
+			if v.App.composer.input.Value() != inlayVisualDraft {
+				return fmt.Errorf("ordinary typing did not seed private draft: %q", v.App.composer.input.Value())
 			}
 			return nil
 		}); err != nil {
@@ -565,13 +565,13 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 			}
 		}
 		if err := m.await(func(v *controlVisualModel) error {
-			ed := v.EditorState.Editor
+			ed := v.App.EditorState.Editor
 			source, current := ed.CurrentInsightSource()
-			if !current || !v.ws.LSPMgr().ServerReady() || v.focusTarget() != FocusEditor {
+			if !current || !v.App.ws.LSPMgr().ServerReady() || v.App.focusTarget() != FocusEditor {
 				return fmt.Errorf("fixture has no acknowledged focused editor/ready real provider")
 			}
 			m.source, m.revision = source, ed.Revision()
-			m.settings = setting.CloneLSP(v.ws.LSPMgr().Settings())
+			m.settings = setting.CloneLSP(v.App.ws.LSPMgr().Settings())
 			m.trust = m.retained.LoadAppSettings().Analysis
 			set, err := m.qualifiedInlay(v)
 			if err != nil {
@@ -601,8 +601,8 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 	case 1, 4:
 		label = "NATIVE_LIST"
 		if err := m.await(func(v *controlVisualModel) error {
-			s := v.lsp.inlayInspector
-			if s == nil || !s.shown || !s.screen.InList() || s.reading || !v.overlayHost.IsOpen(ui.OverlayInlayHints) ||
+			s := v.App.lsp.inlayInspector
+			if s == nil || !s.shown || !s.screen.InList() || s.reading || !v.App.overlayHost.IsOpen(ui.OverlayInlayHints) ||
 				s.request.result == nil || !reflect.DeepEqual(*s.request.result, m.firstSet) {
 				return fmt.Errorf("actual Alt+j or detail Escape did not leave exact native list:\n%s", ansi.Strip(v.View().RenderContent()))
 			}
@@ -620,7 +620,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 			label = "EXPLICIT_RESOLVE_OR_UNSUPPORTED"
 		}
 		if err := m.await(func(v *controlVisualModel) error {
-			s := v.lsp.inlayInspector
+			s := v.App.lsp.inlayInspector
 			if s == nil || !s.screen.InDetail() || s.reading || m.inspectionErr != nil {
 				return fmt.Errorf("selected-row read-only detail not settled: err=%v", m.inspectionErr)
 			}
@@ -674,8 +674,8 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 	case 5:
 		label = "ESCAPE_CLOSE"
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.lsp.inlayInspector != nil || v.overlayHost.IsOpen(ui.OverlayInlayHints) ||
-				m.selectedReader.ctx.Err() == nil || v.focusTarget() != FocusEditor {
+			if v.App.lsp.inlayInspector != nil || v.App.overlayHost.IsOpen(ui.OverlayInlayHints) ||
+				m.selectedReader.ctx.Err() == nil || v.App.focusTarget() != FocusEditor {
 				return fmt.Errorf("second Escape did not close/cancel native inspector and restore editor")
 			}
 			return featureVisualPaint(v, inlayVisualPainted)
@@ -685,9 +685,9 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 	case 6:
 		label = "PALETTE_HIDE_VIEW_LOCAL"
 		if err := m.await(func(v *controlVisualModel) error {
-			view := v.lsp.inlays[v.EditorState.Editor]
-			if view == nil || !view.hidden || view.request != nil || v.EditorState.Editor.HasInlayProjection() ||
-				v.overlayHost.IsOpen(ui.OverlayCommandPalette) {
+			view := v.App.lsp.inlays[v.App.EditorState.Editor]
+			if view == nil || !view.hidden || view.request != nil || v.App.EditorState.Editor.HasInlayProjection() ||
+				v.App.overlayHost.IsOpen(ui.OverlayCommandPalette) {
 				return fmt.Errorf("ordinary palette Hide did not release just this view")
 			}
 			paint := ansi.Strip(v.View().RenderContent())
@@ -711,7 +711,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 			}
 			if set.ID == m.firstSet.ID || set.Sequence <= m.firstSet.Sequence ||
 				phase == 8 && (set.ID == m.shownSet.ID || set.Sequence <= m.shownSet.Sequence) ||
-				v.overlayHost.IsOpen(ui.OverlayCommandPalette) {
+				v.App.overlayHost.IsOpen(ui.OverlayCommandPalette) {
 				return fmt.Errorf("ordinary Show/Refresh did not obtain a fresh exact-source set")
 			}
 			observed = *set
@@ -732,7 +732,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 		}
 		var click [2]int
 		if err := m.await(func(v *controlVisualModel) error {
-			ed := v.EditorState.Editor
+			ed := v.App.EditorState.Editor
 			line, col := ed.LSPCursorPosition()
 			wantCol, sourceCol, paintCol := 16, 19, 33
 			if phase == 10 {
@@ -744,7 +744,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 			if err := featureVisualPaint(v, inlayVisualPainted); err != nil {
 				return err
 			}
-			rect, ok := v.rootHost.ScreenRect(v.editor.screen.ID())
+			rect, ok := v.App.rootHost.ScreenRect(v.App.editor.screen.ID())
 			if !ok || rect.Empty() || ed.ScrollY() != 0 {
 				return fmt.Errorf("fixture editor not mounted at original visible source")
 			}
@@ -765,7 +765,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 				return fmt.Errorf("literal count label click cell does not identify actual paint: x=%d row=%q", countX, row)
 			}
 			hintIndex, hit := ed.InlayHintAt(ed.GutterWidth()+42, 5)
-			view := v.lsp.inlays[ed]
+			view := v.App.lsp.inlays[ed]
 			if !hit || view == nil || view.request == nil || view.request.result == nil ||
 				hintIndex < 0 || hintIndex >= len(view.request.result.Hints) ||
 				view.request.result.Hints[hintIndex].Label != "count:" {
@@ -793,7 +793,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 		var evidence any = m.firstSet
 		if phase == 2 || phase == 3 {
 			evidence = m.inspection
-		} else if view := v.lsp.inlays[v.EditorState.Editor]; view != nil && view.request != nil && view.request.result != nil {
+		} else if view := v.App.lsp.inlays[v.App.EditorState.Editor]; view != nil && view.request != nil && view.request.result != nil {
 			evidence = view.request.result
 		}
 		raw, err := json.Marshal(evidence)

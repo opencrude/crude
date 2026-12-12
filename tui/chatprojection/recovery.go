@@ -47,9 +47,9 @@ func recoveryStyle(status recovery.Status, ctx renderContext) (turnErrorStyle, s
 	style, title := turnErrorStyle{marker: "■", role: ui.ColorError}, "Recovering"
 	switch status.State {
 	case recovery.NeedsAttention:
-		style, title = turnErrorStyle{marker: "⚠", role: ui.ColorWarning}, "Needs attention"
+		style, title = turnErrorStyle{marker: ui.WarningIcon.ForFont(ctx.tokens.NerdFont()), role: ui.ColorWarning}, "Needs attention"
 	case recovery.Recovered:
-		style, title = turnErrorStyle{marker: "✓", role: ui.ColorSuccess}, "Run recovered"
+		style, title = turnErrorStyle{marker: ui.SuccessIcon.ForFont(ctx.tokens.NerdFont()), role: ui.ColorSuccess}, "Run recovered"
 	case recovery.Interrupted:
 		style, title = turnErrorStyle{marker: "■", role: ui.ColorMuted}, "Run interrupted"
 	case recovery.Cancelled:
@@ -111,9 +111,12 @@ type turnErrorStyle struct {
 	band   bool
 }
 
-var failedTurnStyle = turnErrorStyle{marker: "✕", role: ui.ColorError, band: true}
+var failedTurnStyle = turnErrorStyle{role: ui.ColorError, band: true}
 
 func (s turnErrorStyle) header(ctx renderContext, title, meta string, metaRole ui.SemanticColor, action *RowSpan) PaintLine {
+	if s.band {
+		s.marker = ui.ErrorIcon.ForFont(ctx.tokens.NerdFont())
+	}
 	chevron := ctx.tokens.Glyphs().TreeCollapsed
 	if ctx.disclosure == DisclosureExpanded {
 		chevron = ctx.tokens.Glyphs().TreeExpanded

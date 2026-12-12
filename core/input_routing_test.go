@@ -21,7 +21,9 @@ func TestSubmitInputSteeringReceiptReplaysWithoutPublishingAnotherInput(t *testi
 	gate := providersim.NewGate()
 	server := providersim.New(t)
 	// Chat flushes an assistant-role event, then the first text delta.
-	server.Script(providersim.Text("accepted work").WithGateAfter(2, gate))
+	// Releasing the held stream can start the steered turn before cleanup
+	// closes the runtime. Script that one legitimate follow-up, not a replay.
+	server.Script(providersim.Text("accepted work").WithGateAfter(2, gate), providersim.Text("correction applied"))
 	var store *collaboration.Store
 	runtime, err := New(func(root string) (*workspace.Workspace, error) {
 		ws := workspace.NewWorkspace(root, "routing-model", "tester", setting.Settings{}, coreTestLogger{})

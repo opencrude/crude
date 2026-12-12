@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"crude/workspace/docsave"
+	"crude/workspace/fileio"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -283,7 +284,7 @@ func (m *App) resolveLocalDisk(ed *editor.Editor, keep, closeAfter bool) tea.Cmd
 	path := ed.FilePath()
 	msg := localDiskResolvedMsg{ed: ed, generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), keep: keep, closeAfter: closeAfter}
 	return func() tea.Msg {
-		raw, err := os.ReadFile(path)
+		raw, err := fileio.ReadFileSharedDelete(path)
 		msg.exists = err == nil
 		if errors.Is(err, os.ErrNotExist) {
 			err = nil

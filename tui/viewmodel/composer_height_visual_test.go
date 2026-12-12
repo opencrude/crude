@@ -31,7 +31,7 @@ func TestComposerSizingVisualAcceptance(t *testing.T) {
 		Content: "The conversation stays readable while the composer grows a little, then scrolls internally. Small notes and lists stay inline; a substantial diagnostic becomes an attachment.",
 	})
 	app.syncAgentMessages("draft-owner", false)
-	model := &composerSizingVisualModel{App: app}
+	model := &composerSizingVisualModel{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -42,7 +42,7 @@ func TestComposerSizingVisualAcceptance(t *testing.T) {
 }
 
 type composerSizingVisualModel struct {
-	*App
+	captureShell
 	light bool
 }
 
@@ -52,23 +52,23 @@ func (m *composerSizingVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.composer.input.ClearInput()
+			m.App.composer.input.ClearInput()
 			_, command := m.App.Update(tea.PasteMsg{Content: "A short note stays here.\nPlease check the context.\nThanks."})
 			return m, command
 		case tea.KeyF3:
-			m.composer.input.ClearInput()
+			m.App.composer.input.ClearInput()
 			_, command := m.App.Update(tea.PasteMsg{Content: strings.Repeat("- small item\n", 24)})
 			return m, command
 		case tea.KeyF4:
-			m.composer.input.SetInput(strings.Repeat("This is a complete draft line, kept editable inside a compact viewport.\n", 59) + "FINAL DRAFT LINE")
+			m.App.composer.input.SetInput(strings.Repeat("This is a complete draft line, kept editable inside a compact viewport.\n", 59) + "FINAL DRAFT LINE")
 			return m, nil
 		case tea.KeyF5:
-			m.composer.input.ClearInput()
+			m.App.composer.input.ClearInput()
 			_, command := m.App.Update(tea.PasteMsg{Content: strings.Repeat("A substantial diagnostic line with complete context for inspection.\n", 8)})
 			return m, command
 		case tea.KeyF6:
-			for _, ref := range m.RefStore().ListReferences() {
-				return m, m.openAttachment(ref.ID, false)
+			for _, ref := range m.App.RefStore().ListReferences() {
+				return m, m.App.openAttachment(ref.ID, false)
 			}
 			return m, nil
 		case tea.KeyF7:
@@ -77,15 +77,15 @@ func (m *composerSizingVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF8:
-			textWidth := m.composer.rect.W - 2*m.Theme.Spacing.PadLR
+			textWidth := m.App.composer.rect.W - 2*m.App.Theme.Spacing.PadLR
 			if textWidth > 15 {
 				draft := "A long draft " + strings.Repeat("x", textWidth-1)
-				m.composer.input.SetInput(draft)
-				m.composer.input.SetCursorFlat(len(draft))
-				m.setFocusInput()
+				m.App.composer.input.SetInput(draft)
+				m.App.composer.input.SetCursorFlat(len(draft))
+				m.App.setFocusInput()
 			}
 			return m, nil
 		case tea.KeyF9:

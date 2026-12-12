@@ -14,6 +14,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/filetree"
+	"crude/workspace"
 	"crude/workspace/kernelruntime"
 )
 
@@ -232,7 +233,7 @@ func TestNotebookRunsACellOnTheCoreKernel(t *testing.T) {
 		t.Skip("the kernel fixture is a Unix Python install")
 	}
 	t.Setenv("JUPYTER_PATH", notebookJupyterPath)
-	core := remoteJourneyRuntime(t, "http://127.0.0.1:9")
+	core := remoteJourneyRuntime(t, "http://127.0.0.1:9", func(w *workspace.Workspace) { grantSemanticFixture(t, w) })
 	root := t.TempDir()
 	path := writeNotebookFixture(t, root, "run.ipynb")
 	shell := newRemoteJourneyShell(t, core, root)
@@ -241,7 +242,7 @@ func TestNotebookRunsACellOnTheCoreKernel(t *testing.T) {
 	if !ok {
 		t.Fatal("the connected workspace has no kernel service")
 	}
-	specs, err := kernels.KernelSpecs(t.Context())
+	specs, err := kernels.KernelSpecs(t.Context(), kernelruntime.SourceRequest{})
 	if err != nil || !hasPythonSpec(specs) {
 		t.Skipf("no python3 Jupyter kernel is installed: %v %+v", err, specs)
 	}

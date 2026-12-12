@@ -221,7 +221,7 @@ func TestSessionCleanupVisualAcceptance(t *testing.T) {
 		store.RecordForSession(project, string(rune('a'+i)), text, time.Now())
 	}
 	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Background job failed: test-report", Detail: "Crude could not open the report output.", Severity: statuscenter.SeverityError, Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "archived-agent", SessionID: "unavailable-session"}})
-	model := &sessionCleanupVisual{App: app}
+	model := &sessionCleanupVisual{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	cancel := installDetachedMessageSinkForTest(app, program.Send)
@@ -231,29 +231,29 @@ func TestSessionCleanupVisualAcceptance(t *testing.T) {
 	}
 }
 
-type sessionCleanupVisual struct{ *App }
+type sessionCleanupVisual struct{ captureShell }
 
 func (m *sessionCleanupVisual) Init() tea.Cmd { return tickCmd() }
 func (m *sessionCleanupVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.toggleMemoryBrowser()
-			result := m.memoryBrowser.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: memorybrowser.ModePrompts})
+			m.App.toggleMemoryBrowser()
+			result := m.App.memoryBrowser.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: memorybrowser.ModePrompts})
 			return m, result.Cmd
 		case tea.KeyF3:
-			if r, ok := m.screenRectOf(memorybrowser.PromptTableID); ok {
+			if r, ok := m.App.screenRectOf(memorybrowser.PromptTableID); ok {
 				_, cmd := m.App.Update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 2, Button: tea.MouseRight})
 				return m, cmd
 			}
 		case tea.KeyF4:
-			m.toggleWorkspacePanel(termdock.PanelWorkspace)
+			m.App.toggleWorkspacePanel(termdock.PanelWorkspace)
 			return m, nil
 		case tea.KeyF5:
-			m.showSessionClearPreview(sessionClearPreviewMsg{owner: m.ws, generation: m.workspaces.switchGen.Load(), plan: coreprotocol.SessionClearPlan{SessionID: "visual", Label: "Atlas review"}})
+			m.App.showSessionClearPreview(sessionClearPreviewMsg{owner: m.App.ws, generation: m.App.workspaces.switchGen.Load(), plan: coreprotocol.SessionClearPlan{SessionID: "visual", Label: "Atlas review"}})
 			return m, nil
 		case tea.KeyF6:
-			m.openApplicationSettings()
+			m.App.openApplicationSettings()
 			return m, nil
 		case tea.KeyF7:
 			if x, y, ok := presentedTextAt(m.App, "General"); ok {
@@ -262,7 +262,7 @@ func (m *sessionCleanupVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(press, release)
 			}
 		case tea.KeyF8:
-			if win := m.activeSettingsPage(); win != nil {
+			if win := m.App.activeSettingsPage(); win != nil {
 				if frame := settingsHostForTest(m.App, win); frame != nil {
 					if r, mounted := frame.ScreenRect(win.ControlID(settingsui.WorkspaceSettingsFormID)); mounted {
 						x, y := 0, 0

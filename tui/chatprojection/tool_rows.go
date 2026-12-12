@@ -6,6 +6,7 @@ import (
 
 	toolargs "crude/agent/tools"
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/tools"
@@ -552,14 +553,15 @@ func buildPlainToolResultLine(text string) PaintLine {
 }
 
 func (ml *messageLines) appendRichToolBody(msg conversation.ChatMessage, resultContent string, th *theme.Theme, contentWidth, innerW int, expanded bool) {
-	_ = th
 	if tools.IsPlanTool(msg.ToolName) {
 		// Collapsed renders the windowed card around the live step; expanding
 		// is what reveals the full list, so the old first-N cut is gone.
-		planRows := BuildPlanViewRows(resultContent, contentWidth)
+		nerd := th != nil && fileicons.NerdFont(th.Tree.Config.UseNerdFont)
+		build := BuildPlanViewRows
 		if !expanded {
-			planRows = BuildPlanViewRowsCollapsed(resultContent, contentWidth)
+			build = BuildPlanViewRowsCollapsed
 		}
+		planRows := build(resultContent, contentWidth, nerd)
 		if len(planRows) == 0 {
 			invalid := buildToolPlainResultLine("│   ", "This plan cannot be shown.", true)
 			ml.lines = append(ml.lines, invalid.PlainText())

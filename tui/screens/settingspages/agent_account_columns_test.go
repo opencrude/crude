@@ -113,6 +113,15 @@ func TestAccountsListLeadsWithTheNameAndItsAgents(t *testing.T) {
 			t.Fatalf("the list lost the account name at %d columns:\n%s", width, painted)
 		}
 	}
+	// The first columns stay together at their measured widths, as in Agents.
+	for _, width := range []int{160, 54, 102, 220} {
+		paintAccountSurface(t, s, width, 24)
+		name, ok := s.accounts.table.CellBounds(0, 0)
+		connection, ok2 := s.accounts.table.CellBounds(0, 1)
+		if !ok || !ok2 || name.W != len("Example account") || connection.X != name.X+name.W+ui.TableMinGap {
+			t.Fatalf("width %d: account=%+v connection=%+v", width, name, connection)
+		}
+	}
 	if painted := bufferPlain(paintAccountSurface(t, s, 140, 24)); !strings.Contains(painted, "Used by") {
 		t.Fatalf("the wide list has no Used by column:\n%s", painted)
 	}

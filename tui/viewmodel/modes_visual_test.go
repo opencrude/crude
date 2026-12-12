@@ -22,7 +22,7 @@ func TestModesVisualAcceptance(t *testing.T) {
 	id := remoteJourneyCreate(t, shell)
 	shell.app.Tree.Visible = false
 	shell.app.setFocusInput()
-	model := &modesVisualModel{App: shell.app, t: t, id: id}
+	model := &modesVisualModel{captureShell: captureShell{App: shell.app}, t: t, id: id}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -34,7 +34,7 @@ func TestModesVisualAcceptance(t *testing.T) {
 }
 
 type modesVisualModel struct {
-	*App
+	captureShell
 	t                           *testing.T
 	id                          string
 	planOn, planOff, goal, loop bool
@@ -53,18 +53,18 @@ func (m *modesVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	if m.ws.PlanModeForAgent(m.id) {
+	if m.App.ws.PlanModeForAgent(m.id) {
 		m.planOn = true
 	} else if m.planOn {
 		m.planOff = true
 	}
-	if _, ok := m.ws.GoalForAgent(m.id); ok {
+	if _, ok := m.App.ws.GoalForAgent(m.id); ok {
 		m.goal = true
 	}
-	if len(m.ws.LoopsForAgent(m.id)) > 0 {
+	if len(m.App.ws.LoopsForAgent(m.id)) > 0 {
 		m.loop = true
 	}
-	if screen := m.sessionTextOverlay(); screen != nil && screen.IsOpen() {
+	if screen := m.App.sessionTextOverlay(); screen != nil && screen.IsOpen() {
 		m.goalView = m.goalView || screen.Title() == "Goal"
 		m.loopView = m.loopView || screen.Title() == "Scheduled loops"
 	}

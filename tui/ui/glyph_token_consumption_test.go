@@ -15,6 +15,31 @@ func themeWithGlyph(apply func(*theme.Glyphs)) *theme.Theme {
 	return th
 }
 
+func TestHostFontSwitchUpdatesChromeWithoutReplacingTheme(t *testing.T) {
+	th := theme.DefaultDark()
+	original := th.Glyphs
+	tabs := NewTabs("tabs", NewTokenSet(th))
+	tabs.SetItems([]TabItem{{ID: "main", Label: "Main", Closable: true}}, "main")
+	host := NewHost(th, tabs)
+	host.Resize(30, StripHeight)
+	for _, tc := range []struct {
+		nerd                   bool
+		close, errand, working string
+	}{{false, "x", "E", "*"}, {true, "\uea76", "\uf0d0", "\uf085"}, {false, "x", "E", "*"}} {
+		th.Tree.Config.UseNerdFont = &tc.nerd
+		host.SetTheme(th)
+		b := surface.NewCellBuffer(30, StripHeight)
+		host.Paint(b)
+		g := host.Tokens().Glyphs()
+		if g.Errand != tc.errand || g.ErrandWorking != tc.working || !strings.Contains(rowText(b, 0), "Main "+tc.close) {
+			t.Fatalf("font %v: tab %q, Errand %q/%q", tc.nerd, rowText(b, 0), g.Errand, g.ErrandWorking)
+		}
+		if th.Glyphs != original {
+			t.Fatal("host changed the source theme")
+		}
+	}
+}
+
 func TestPanelDeckDividerConsumesBorderHGlyph(t *testing.T) {
 	th := themeWithGlyph(func(g *theme.Glyphs) { g.BorderH = "=" })
 	deck := NewPanelDeck("deck", NewTokenSet(th))

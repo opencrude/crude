@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/sergi/go-diff/diffmatchpatch"
+
+	"crude/workspace/fileio"
 )
 
 type persistedOperationPath struct {
@@ -646,7 +648,7 @@ func (s *Store) inverseMergeEntry(ctx context.Context, path string, before, afte
 		if pathErr != nil {
 			return nil, false
 		}
-		currentData, err = os.ReadFile(workspacePath)
+		currentData, err = fileio.ReadFileSharedDelete(workspacePath)
 		if err != nil {
 			return nil, false
 		}

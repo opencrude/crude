@@ -53,7 +53,7 @@ func TestPlanChatVisualAcceptance(t *testing.T) {
 		p.Current, p.Next = p.Steps[:3], &p.Steps[3]
 	}
 	wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "visual-plan"}, Phase: statuscenter.AgentTool, Detail: "Working"})
-	model := &planChatVisualModel{App: app, t: t, plan: p}
+	model := &planChatVisualModel{captureShell: captureShell{App: app}, t: t, plan: p}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -63,7 +63,7 @@ func TestPlanChatVisualAcceptance(t *testing.T) {
 }
 
 type planChatVisualModel struct {
-	*App
+	captureShell
 	t                   *testing.T
 	plan                *activity.Plan
 	light               bool
@@ -73,32 +73,32 @@ type planChatVisualModel struct {
 func (*planChatVisualModel) Init() tea.Cmd { return tickCmd() }
 
 func (m *planChatVisualModel) View() tea.View {
-	m.compositor.BeginFrame()
-	m.compositor.Root().Buffer().Fill(cell.BlankCell(m.rootHost.Tokens().Color(ui.ColorBg)))
-	m.compositor.Root().AddChild(m.mainSurf)
-	m.renderCtx.SpinFrame = m.SpinFrame
-	m.syncRenderFocus()
+	m.App.compositor.BeginFrame()
+	m.App.compositor.Root().Buffer().Fill(cell.BlankCell(m.App.rootHost.Tokens().Color(ui.ColorBg)))
+	m.App.compositor.Root().AddChild(m.App.mainSurf)
+	m.App.renderCtx.SpinFrame = m.App.SpinFrame
+	m.App.syncRenderFocus()
 	paintHoverFixture(m.App, map[string]*activity.Plan{"visual-plan": m.plan})
-	m.sawLatest = m.sawLatest || bufferContainsPlain(m.mainSurf.Buffer(), "Latest")
-	m.sawHover = m.sawHover || m.plans.hover != nil
-	m.windowManager.Render(m.compositor.Root(), m.renderCtx)
-	m.compositor.Composite()
-	return m.newTerminalView(m.compositor.Present())
+	m.sawLatest = m.sawLatest || bufferContainsPlain(m.App.mainSurf.Buffer(), "Latest")
+	m.sawHover = m.sawHover || m.App.plans.hover != nil
+	m.App.windowManager.Render(m.App.compositor.Root(), m.App.renderCtx)
+	m.App.compositor.Composite()
+	return m.App.newTerminalView(m.App.compositor.Present())
 }
 
 func (m *planChatVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.clearPlanHover()
+			m.App.clearPlanHover()
 			s := recovery.Status{ID: "visual-recovery", AgentID: "visual-plan", Generation: 1, State: recovery.Recovering, Attempt: 1,
 				Summary: "Connection to the provider was interrupted", Detail: "stream error: stream disconnected before completion: stream closed before response.completed", Action: "Recovery continues automatically. Accepted output stays intact.", StartedAt: time.Now(), UpdatedAt: time.Now(), RetryAt: time.Now().Add(time.Minute)}
-			m.handleAgentEvent(AgentEventMsg{AgentID: "visual-plan", Type: "recovery", Data: s})
+			m.App.handleAgentEvent(AgentEventMsg{AgentID: "visual-plan", Type: "recovery", Data: s})
 			return m, nil
 		case tea.KeyF3:
-			m.cancelAgentTurn("visual-plan")
-			m.handleAgentEvent(AgentEventMsg{AgentID: "visual-plan", Type: "recovery", Data: recovery.Status{ID: "visual-recovery", AgentID: "visual-plan", Generation: 1, State: recovery.Cancelled, Summary: "Run cancelled", Detail: "retained original diagnostic", UpdatedAt: time.Now()}})
-			m.handleAgentEvent(AgentEventMsg{AgentID: "visual-plan", Type: "done", Data: map[string]any{"reason": "cancelled"}})
+			m.App.cancelAgentTurn("visual-plan")
+			m.App.handleAgentEvent(AgentEventMsg{AgentID: "visual-plan", Type: "recovery", Data: recovery.Status{ID: "visual-recovery", AgentID: "visual-plan", Generation: 1, State: recovery.Cancelled, Summary: "Run cancelled", Detail: "retained original diagnostic", UpdatedAt: time.Now()}})
+			m.App.handleAgentEvent(AgentEventMsg{AgentID: "visual-plan", Type: "done", Data: map[string]any{"reason": "cancelled"}})
 			return m, nil
 		case tea.KeyF7:
 			m.light = !m.light
@@ -106,18 +106,18 @@ func (m *planChatVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF8:
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				s := m.chat.screen.ScrollModel()
-				if err := os.WriteFile(path+".state", fmt.Appendf(nil, "scroll offset=%d max=%d content=%d viewport=%d auto=%v bounds=%+v\n%s", s.Offset(), s.MaxOffset(), s.Content(), s.Viewport(), s.AutoScroll(), m.chat.screen.Bounds(), paneJourneyText(m.App, m.chat.rect)), 0600); err != nil {
+				s := m.App.chat.screen.ScrollModel()
+				if err := os.WriteFile(path+".state", fmt.Appendf(nil, "scroll offset=%d max=%d content=%d viewport=%d auto=%v bounds=%+v\n%s", s.Offset(), s.MaxOffset(), s.Content(), s.Viewport(), s.AutoScroll(), m.App.chat.screen.Bounds(), paneJourneyText(m.App, m.App.chat.rect)), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}
 			return m, nil
 		case tea.KeyF9:
-			if m.composer.input.Value() != "Draft stays here" || m.rootHost.HasPointerCapture() {
+			if m.App.composer.input.Value() != "Draft stays here" || m.App.rootHost.HasPointerCapture() {
 				m.t.Error("visual journey lost draft or left pointer captured")
 			}
 			if text := chatAreaText(m.App); strings.Contains(text, "Stopped by you") || strings.Contains(text, "Recovery stopped") {

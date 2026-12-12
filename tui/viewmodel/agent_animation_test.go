@@ -94,6 +94,7 @@ func TestStoppedAgentPlanStripPaintRemainsStatic(t *testing.T) {
 				t.Fatal("active fixture must animate")
 			}
 			_ = app.handleCancel()
+			confirmStop(t, app, nil)
 			if app.ws.AgentActivity("agent").Active {
 				t.Fatal("cancellation left the activity view running")
 			}

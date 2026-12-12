@@ -9,10 +9,10 @@ type problemsFeature struct {
 	detail *diagnosticPopover
 	hover  *diagnosticPopover
 	// screen is the Problems pane; syncProblemsPanel feeds it.
-	screen           *problems.Screen
-	errors, warnings int
-	presented        bool
-	presentedVersion uint64
+	screen                 *problems.Screen
+	errors, warnings, info int
+	presented              bool
+	presentedVersion       uint64
 	// rows caches each file's rows. A changed result or an edit in the
 	// file's editor marks only that file for rebuilding.
 	rows  map[string][]problems.Problem

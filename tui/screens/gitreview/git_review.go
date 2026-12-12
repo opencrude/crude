@@ -121,6 +121,7 @@ func (screen *Screen) SetTokens(tokens *ui.TokenSet) {
 	screen.document.SetTokens(tokens)
 	screen.navigator.setTokens(tokens)
 	screen.find.field.SetTokens(tokens)
+	screen.find.field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	screen.divider.SetTokens(tokens)
 	for _, button := range []*ui.Button{screen.present, screen.refresh, screen.clear} {
 		button.SetTokens(tokens)
@@ -399,7 +400,7 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 func (screen *Screen) status() (string, ui.SemanticColor) {
 	switch {
 	case screen.errText != "":
-		return "✕ " + screen.errText, ui.ColorError
+		return ui.ErrorIcon.ForFont(screen.tokens.NerdFont()) + " " + screen.errText, ui.ColorError
 	case screen.loading:
 		return "Reading changes…", ui.ColorMuted
 	case screen.findOpen && screen.document.SearchStatus() != "":

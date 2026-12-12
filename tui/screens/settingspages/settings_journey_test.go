@@ -38,14 +38,24 @@ func TestEverySettingsPageHasNarrowNavigation(t *testing.T) {
 						t.Fatalf("%dx%d no categories on %s:\n%s", w, height, page, bufferPlain(buf))
 					}
 					if form := s.activeForm(); form != nil && len(form.FieldStates()) > 0 {
+						// A phone taps Find and Back. A desktop uses Ctrl+F and Esc,
+						// so neither link takes room from the page.
 						r := s.findLink.Bounds()
-						if r.Empty() {
-							t.Fatalf("missing Find: %s", bufferPlain(buf))
+						if phone := w <= 60; phone == r.Empty() {
+							t.Fatalf("%dx%d Find link shown=%v:\n%s", w, height, !r.Empty(), bufferPlain(buf))
 						}
-						h.Handle(tea.MouseClickMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
+						if r.Empty() {
+							h.Focus(form.ID())
+							h.Handle(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+						} else {
+							h.Handle(tea.MouseClickMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
+						}
 						h.Layout()
 						if s.finder == nil || h.Focused() != s.finder.query.ID() {
 							t.Fatalf("%dx%d Find did not take focus: %s", w, height, h.Focused())
+						}
+						if back := s.finder.back.Bounds(); (w <= 60) == back.Empty() {
+							t.Fatalf("%dx%d Find Back shown=%v", w, height, !back.Empty())
 						}
 						before := s.ControlEditGeneration()
 						h.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -60,29 +70,71 @@ func TestEverySettingsPageHasNarrowNavigation(t *testing.T) {
 	}
 }
 
-func TestAccountChoicesAndBrowserJourney(t *testing.T) {
+// Add account is a wizard. It asks how to connect first, then shows only
+// the fields that this connection needs. Back returns to the choice and
+// keeps the draft. Custom asks for an address and needs no key.
+func TestAccountWizardJourney(t *testing.T) {
 	m := newTestModel(t, accountSettingsFixture())
 	m.SelectPage(PageAccounts)
 	s := NewSurface(theme.DefaultDark(), m)
-	s.ShowAccountSetup()
-	draft := m.accountEditor
-	if draft == nil || draft.seedID != "chatgpt" || draft.draft.Label == "" || m.accountEditorDirty() {
-		t.Fatal("new draft needs a clean suggested name and browser setup")
-	}
-	opts := m.accountView().Field(accountFieldSeed).Options
-	want := []string{"chatgpt", "openrouter", "openai", "anthropic", "google", "deepseek", "mistral", "alibaba", "custom"}
-	if len(opts) != len(want) || opts[0].Detail != "Browser sign-in" || opts[len(opts)-1].Label != "Custom" {
-		t.Fatalf("connection methods: %+v", opts)
-	}
-	for i, opt := range opts {
-		if opt.ID != want[i] || i > 0 && i < len(want)-1 && !strings.HasSuffix(opt.Label, " API key") {
-			t.Fatalf("connection method %d: %+v", i, opt)
-		}
-	}
-	if s.form.Field(accountFieldHeaders) != nil || s.accountEditorBar.ActionEnabled("settings.account.commit") {
-		t.Fatal("advanced options or commit active before sign-in")
+	h := ui.NewHost(theme.DefaultDark(), s)
+	s.SetFocusHandler(func(id ui.ComponentID) { h.Focus(id) })
+	h.Resize(120, 40)
+	paint := func() string {
+		h.MarkLayout()
+		h.Layout()
+		buf := newTestBuffer(120, 40)
+		h.Paint(buf)
+		return bufferPlain(buf)
 	}
 	click := func(id string) ui.EventResult { return s.HandleAction(ui.EventContext{}, ui.Action{ID: id}) }
+	connect := func(id string) {
+		s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: accountConnectPrefix + id})
+		if m.accountEditor.connecting || m.accountEditor.seedID != id {
+			t.Fatalf("choosing %s did not open its fields", id)
+		}
+	}
+	sep := " " + theme.DefaultDark().Glyphs.BreadcrumbSep + " "
+
+	s.ShowAccountSetup()
+	draft := m.accountEditor
+	if draft == nil || !draft.connecting || draft.draft.Label == "" || m.accountEditorDirty() {
+		t.Fatal("Add account must open on the connection choice with a clean draft")
+	}
+	screen := paint()
+	for _, want := range []string{"Accounts" + sep + "Add account", "Step 1 of 2", "Sign in with your browser", "Use an API key", "Get a key at platform.openai.com/api-keys", "Enter your server address", "Custom"} {
+		if !strings.Contains(screen, want) {
+			t.Fatalf("choice step missing %q:\n%s", want, screen)
+		}
+	}
+	var choices []string
+	for _, field := range m.accountView().Fields() {
+		if id, ok := strings.CutPrefix(field.ID, accountConnectPrefix); ok {
+			choices = append(choices, id)
+		}
+	}
+	if got := strings.Join(choices, ","); got != "chatgpt,custom,openrouter,openai,anthropic,google,deepseek,mistral,alibaba" {
+		t.Fatalf("connection choices: %s", got)
+	}
+	if strings.Contains(screen, "Sign in with ChatGPT") || click("settings.chatgpt.signin").Cmd != nil {
+		t.Fatal("browser sign-in was available before choosing ChatGPT")
+	}
+	if labels := s.accountEditorBar.ButtonLabels(); len(labels) != 1 || !strings.Contains(labels[0], "Back") {
+		t.Fatalf("choice step buttons: %q", labels)
+	}
+	if s.form.Field(fieldAccountLabel) != nil || s.form.Field(fieldAPIKey) != nil || click("settings.account.commit").Cmd != nil {
+		t.Fatal("fields or Add appeared before a connection was chosen")
+	}
+
+	// ChatGPT signs in with the browser; Add waits for the sign-in.
+	connect("chatgpt")
+	screen = paint()
+	if !strings.Contains(screen, "Accounts"+sep+"Add account"+sep+"ChatGPT") || !strings.Contains(screen, "Step 2 of 2. Sign in") || s.form.Field(fieldAPIKey) != nil {
+		t.Fatalf("ChatGPT step:\n%s", screen)
+	}
+	if s.accountEditorBar.ActionEnabled("settings.account.commit") || h.Focused() != s.controlID(WorkspaceSettingsAuthBarID) {
+		t.Fatalf("ChatGPT step: Add active before sign-in or focus %q is not on Sign in", h.Focused())
+	}
 	pending := click("settings.chatgpt.signin")
 	id := draft.draft.ID
 	gen := m.authGeneration[id]
@@ -94,17 +146,46 @@ func TestAccountChoicesAndBrowserJourney(t *testing.T) {
 	if draft.draft.OAuth != nil || m.authWaitingID != "" {
 		t.Fatal("stopped sign-in applied")
 	}
+
+	// Back returns to the choice. Custom keeps the typed name.
 	m.SetValueForTest(catAccounts, fieldAccountLabel, "My account")
-	m.SetValueForTest(catAccounts, accountFieldSeed, "custom")
-	if m.accountView().Field(accountFieldEndpoint) == nil || m.accountView().Field(accountFieldProtocol) == nil || m.accountView().Field(accountFieldAuthType) == nil {
-		t.Fatal("Custom needs direct access to the connection")
+	s.cancelSettings()
+	if m.accountEditor != draft || !draft.connecting || !strings.Contains(paint(), "Step 1 of 2") {
+		t.Fatal("Back on step 2 did not return to the choice")
 	}
-	if draft.draft.ProviderID != "custom" || draft.draft.Label != "My account" || m.accountView().Field(fieldAPIKey) == nil {
-		t.Fatal("provider or label lost")
+	connect("custom")
+	view := m.accountView()
+	if view.Field(accountFieldEndpoint) == nil || view.Field(accountFieldProtocol) == nil || view.Field(fieldAPIKey) == nil || view.Field(accountFieldAuthType) != nil {
+		t.Fatal("Custom must ask for the address, API format and an optional key, and keep authentication under Advanced")
+	}
+	if draft.draft.ProviderID != "custom" || draft.draft.Label != "My account" || h.Focused() != s.form.ID() || s.form.HelpField().ID != accountFieldEndpoint {
+		t.Fatal("Custom lost the name or did not focus the address")
+	}
+	m.SetValueForTest(catAccounts, accountFieldEndpoint, "http://localhost:11434/v1")
+	if change, err := m.accountEditChange(); err != nil || change.After.Connection.AuthType != provider.AuthNone {
+		t.Fatalf("Custom without a key must save a keyless connection: %v", err)
+	}
+	if check := click("settings.account.check").Cmd().(FetchModelsMsg); check.Account.Connection.AuthType != provider.AuthNone {
+		t.Fatal("Check used a different authentication method from Add")
+	}
+	m.SetValueForTest(catAccounts, fieldAPIKey, "custom-test")
+	if change, err := m.accountEditChange(); err != nil || change.After.Connection.AuthType != provider.AuthProtocol || change.After.APIKey != "custom-test" {
+		t.Fatalf("Custom lost the key added after Check: %v", err)
+	}
+
+	// A lab keeps its address under Advanced and needs a key.
+	s.cancelSettings()
+	connect("openai")
+	view = m.accountView()
+	if view.Field(accountFieldEndpoint) != nil || !strings.Contains(view.Field(fieldAPIKey).Description, "platform.openai.com") || s.form.HelpField().ID != fieldAPIKey {
+		t.Fatal("a lab must show the key first and keep its address under Advanced")
+	}
+	if _, err := m.accountEditChange(); err == nil {
+		t.Fatal("a lab account was added without a key")
 	}
 	m.SetValueForTest(catAccounts, fieldAPIKey, "fixture-only")
-	m.SetValueForTest(catAccounts, accountFieldSeed, "chatgpt")
-	s.refreshForm()
+	s.cancelSettings()
+	connect("chatgpt")
 	if draft.draft.APIKey != "" {
 		t.Fatal("API key transferred between providers")
 	}
@@ -115,12 +196,96 @@ func TestAccountChoicesAndBrowserJourney(t *testing.T) {
 		t.Fatal("sign-in did not wait for explicit add")
 	}
 	click("settings.account.advanced")
-	click("settings.breadcrumb.back")
-	if m.accountEditor != draft || draft.advanced || draft.draft.OAuth == nil {
+	if got := s.paneTitleParts(); strings.Join(got, "/") != "Accounts/Add account/ChatGPT/Advanced" {
+		t.Fatalf("advanced breadcrumb: %q", got)
+	}
+	// The ChatGPT crumb leaves only Advanced. The draft and sign-in stay.
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.breadcrumb.back", Payload: 2})
+	if m.accountEditor != draft || draft.advanced || draft.connecting || draft.draft.OAuth == nil {
 		t.Fatal("advanced Back discarded the signed-in draft")
 	}
 	if click("settings.account.commit").Cmd == nil {
 		t.Fatalf("cannot add: %s", m.accountError)
+	}
+}
+
+func TestAccountWizardCustomFitsPhone(t *testing.T) {
+	m := newTestModel(t, accountSettingsFixture())
+	m.SelectPage(PageAccounts)
+	th := theme.DefaultDark()
+	s := NewSurface(th, m)
+	h := ui.NewHost(th, s)
+	s.SetFocusHandler(func(id ui.ComponentID) { h.Focus(id) })
+	h.Resize(38, 15)
+	s.ShowAccountSetup()
+	paint := func() string {
+		h.MarkLayout()
+		h.Layout()
+		buf := newTestBuffer(38, 15)
+		h.Paint(buf)
+		return bufferPlain(buf)
+	}
+	if text := paint(); !strings.Contains(text, "Custom") || strings.Contains(text, "Sign in with ChatGPT") {
+		t.Fatal(text)
+	}
+	s.FocusForm()
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	text := paint()
+	if !strings.Contains(text, "Add account "+th.Glyphs.BreadcrumbSep+" Custom") || !strings.Contains(text, "http://localhost:11434/v1") || !strings.Contains(text, "Optional") {
+		t.Fatal(text)
+	}
+	if m.value(catAccounts, accountFieldEndpoint) != "" {
+		t.Fatal("address example became an actual endpoint")
+	}
+}
+
+// Check connection lists the draft's models through the agents' request
+// path. A result for an older key is dropped, and a failure never blocks Add.
+func TestAccountWizardChecksTheDraftConnection(t *testing.T) {
+	m := newTestModel(t, accountSettingsFixture())
+	m.SelectPage(PageAccounts)
+	s := NewSurface(theme.DefaultDark(), m)
+	s.ShowAccountSetup()
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: accountConnectPrefix + "openai"})
+	m.SetValueForTest(catAccounts, fieldAPIKey, "fixture-only")
+	check := func() FetchModelsMsg {
+		t.Helper()
+		result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.check"})
+		if result.Cmd == nil {
+			t.Fatal("Check did not request the model list")
+		}
+		request, ok := result.Cmd().(FetchModelsMsg)
+		if !ok || request.AccountID != m.accountEditor.draft.ID || request.Account.APIKey != m.accountEditor.draft.APIKey {
+			t.Fatalf("check request: %+v", request)
+		}
+		return request
+	}
+	row := func() string { return strings.Join(s.form.Field(accountFieldCheck).FieldState().Columns, "") }
+	if row() != "Check now" {
+		t.Fatalf("new draft check row: %q", row())
+	}
+	first := check()
+	if first.Account.APIKey != "fixture-only" || row() != "Checking…" {
+		t.Fatalf("check did not start: %q", row())
+	}
+	m.SetValueForTest(catAccounts, fieldAPIKey, "other-key")
+	m.Update(ModelsMsg{Target: m, ProviderID: "openai", AccountID: first.AccountID, Generation: first.Generation, Models: []setting.ModelEntry{{ID: "a"}, {ID: "b"}}})
+	if row() != "Check now" {
+		t.Fatalf("a result for the old key was applied: %q", row())
+	}
+	second := check()
+	m.Update(ModelsErrorMsg{Target: m, ProviderID: "openai", AccountID: second.AccountID, Generation: second.Generation, Error: "The server rejected the key."})
+	if field := s.form.Field(accountFieldCheck).FieldState(); row() != "Check again" || len(field.Errors) != 1 || field.Errors[0] != "The server rejected the key." {
+		t.Fatalf("failed check: %q %q", row(), field.Errors)
+	}
+	if _, err := m.accountEditChange(); err != nil {
+		t.Fatalf("a failed check blocked Add: %v", err)
+	}
+	third := check()
+	m.Update(ModelsMsg{Target: m, ProviderID: "openai", AccountID: third.AccountID, Generation: third.Generation, Models: []setting.ModelEntry{{ID: "a"}, {ID: "b"}}})
+	if row() != "Connected · 2 models" {
+		t.Fatalf("successful check: %q", row())
 	}
 }
 

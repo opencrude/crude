@@ -36,7 +36,7 @@ func TestStreamSeparatorVisualAcceptance(t *testing.T) {
 			Content: fmt.Sprintf("Earlier reply %d keeps **its wrapping** steady while a thought streams below; this sentence is long enough to reach the right edge.", i)})
 	}
 	app.syncAgentMessages(state.ID, false)
-	model := &streamSeparatorVisualModel{App: app, owner: state.ID}
+	model := &streamSeparatorVisualModel{captureShell: captureShell{App: app}, owner: state.ID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -48,14 +48,14 @@ func TestStreamSeparatorVisualAcceptance(t *testing.T) {
 }
 
 type streamSeparatorVisualModel struct {
-	*App
+	captureShell
 	owner string
 }
 
 func (m *streamSeparatorVisualModel) Init() tea.Cmd { return tickCmd() }
 
 func (m *streamSeparatorVisualModel) event(typ string, data any) {
-	m.handleAgentEvent(AgentEventMsg{AgentID: m.owner, Type: typ, Data: data})
+	m.App.handleAgentEvent(AgentEventMsg{AgentID: m.owner, Type: typ, Data: data})
 }
 
 func (m *streamSeparatorVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -84,11 +84,11 @@ func (m *streamSeparatorVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for _, id := range ids {
 				m.event("tool_result", map[string]any{"tool_id": id, "internal_id": id, "name": "read_file", "result": "export default {}"})
 			}
-			state := m.ws.AgentMgr().Node(m.owner).State
+			state := m.App.ws.AgentMgr().Node(m.owner).State
 			for i := range 3 {
 				state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 			}
-			m.syncAgentMessages(m.owner, false)
+			m.App.syncAgentMessages(m.owner, false)
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

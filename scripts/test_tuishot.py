@@ -3,12 +3,16 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
 
 
 DRIVER = Path(__file__).with_name("tuishot.sh")
+# Use the shell on PATH. Windows CreateProcess otherwise tries the System32
+# WSL launcher before Git Bash and hands it Windows paths.
+BASH = shutil.which("bash")
 
 
 class CaptureCommandTests(unittest.TestCase):
@@ -22,20 +26,20 @@ class CaptureCommandTests(unittest.TestCase):
             root = Path(tmp)
             importer = root / "image tools" / "capture import"
             importer.parent.mkdir()
-            importer.write_text(
-                '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGV_LOG"\nexit "$IMPORT_STATUS"\n'
+            importer.write_bytes(
+                b'#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGV_LOG"\nexit "$IMPORT_STATUS"\n'
             )
             importer.chmod(0o700)
-            env = dict(os.environ, IMPORT=str(importer), WIN_ID="123",
-                       OUTDIR=str(root / "output shots"), ARGV_LOG=str(root / "args"))
+            env = dict(os.environ, IMPORT=importer.as_posix(), WIN_ID="123",
+                       OUTDIR=(root / "output shots").as_posix(), ARGV_LOG=(root / "args").as_posix())
             script = "assert_running() { :; }\nxdotool() { :; }\nN=0\n" + function + "\nshot boot\n"
             for status in ("0", "7"):
                 with self.subTest(status=status):
                     result = subprocess.run(
-                        ["bash", "-c", script], env=dict(env, IMPORT_STATUS=status),
+                        [BASH, "-c", script], env=dict(env, IMPORT_STATUS=status),
                         text=True, capture_output=True, check=False,
                     )
-                    target = str(root / "output shots" / "01-boot.png")
+                    target = (root / "output shots" / "01-boot.png").as_posix()
                     self.assertEqual((root / "args").read_text().splitlines(),
                                      ["-window", "123", target])
                     if status == "0":
@@ -48,11 +52,12 @@ class CaptureCommandTests(unittest.TestCase):
 
     def test_missing_import_fails_before_starting_a_terminal(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("CRUDE_TEMP_DIR")) as tmp:
-            env = dict(os.environ, CRUDE_TEMP_DIR=tmp, IMPORT_BIN=f"{tmp}/missing")
+            root = Path(tmp).as_posix()
+            env = dict(os.environ, CRUDE_TEMP_DIR=root, IMPORT_BIN=f"{root}/missing")
             env.pop("CRUDE_HOME", None)
             env.pop("CRUDE_CAPTURE_EVIDENCE", None)
             result = subprocess.run(
-                ["bash", str(DRIVER), f"{tmp}/shots"], env=env,
+                [BASH, DRIVER.as_posix(), f"{root}/shots"], env=env,
                 text=True, capture_output=True, check=False,
             )
             self.assertEqual(result.returncode, 1)

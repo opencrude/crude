@@ -295,7 +295,7 @@ func TestSixelAttachmentResizeAndCloseDuringMotion(t *testing.T) {
 type previewInk struct{ fg, bg uv.Color }
 
 type pacedSixelModel struct {
-	*App
+	captureShell
 	frame int
 	// Capture the intended first preview on the Update/View goroutine. Later
 	// frames must translate these same pixels by exactly the pointer movement.
@@ -318,11 +318,11 @@ func (m *pacedSixelModel) View() tea.View {
 	// The marker and the physical cell diff count as one writer flush.
 	v.WindowTitle = fmt.Sprintf("sixel-motion-frame-%d!", m.frame)
 	if m.frame == 2 && m.firstPreview != nil {
-		grid := uv.NewScreenBuffer(m.width, m.height)
+		grid := uv.NewScreenBuffer(m.App.width, m.App.height)
 		v.Surface.Draw(grid, grid.Bounds())
 		ink := make(map[image.Point]previewInk)
-		for y := range m.height {
-			for x := range m.width {
+		for y := range m.App.height {
+			for x := range m.App.width {
 				if c := grid.CellAt(x, y); c.Content == "▀" {
 					ink[image.Pt(x, y)] = previewInk{c.Style.Fg, c.Style.Bg}
 				}
@@ -382,7 +382,7 @@ func TestSixelAttachmentPacedDragThroughTerminalWriter(t *testing.T) {
 	}
 	defer terminal.Close()
 	firstPreview := make(chan map[image.Point]previewInk, 1)
-	program := tea.NewProgram(&pacedSixelModel{App: app, firstPreview: firstPreview}, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(sink),
+	program := tea.NewProgram(&pacedSixelModel{captureShell: captureShell{App: app}, firstPreview: firstPreview}, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(sink),
 		tea.WithWindowSize(app.width, app.height), tea.WithEnvironment([]string{"TERM=xterm-256color"}),
 		tea.WithColorProfile(colorprofile.TrueColor), tea.WithObserver(sink), tea.WithoutSignals())
 	done := make(chan error, 1)

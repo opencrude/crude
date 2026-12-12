@@ -14,7 +14,7 @@ func TestFocusedTableMarksStayVisible(t *testing.T) {
 	table := NewTable("rows", tokens)
 	table.SetRowActions("actions")
 	table.SetShowHeader(true)
-	table.SetColumns([]TableColumn{{Label: "Name", Track: FractionGridTrack(1)}})
+	table.SetColumns([]TableColumn{{Label: "Name"}})
 	table.SetRows([]TableRow{{ID: "one", Cells: []TableCell{{Text: "First"}}}})
 	table.Layout(LayoutContext{}, Rect{W: 32, H: 3})
 	buf := surface.NewCellBuffer(32, 3)
@@ -34,7 +34,7 @@ func TestTableGroupsByIdentity(t *testing.T) {
 	table := NewTable("rows", nil)
 	table.SetRowActions("actions")
 	table.SetShowHeader(true)
-	table.SetColumns([]TableColumn{{Label: "Name", Track: AutoGridTrack()}})
+	table.SetColumns([]TableColumn{{Label: "Name"}})
 	rows := []TableRow{{ID: "one"}, {ID: "two"}, {ID: "three"}, {ID: "four"}}
 	table.SetRows(rows)
 	table.Layout(LayoutContext{}, Rect{W: 32, H: 5})

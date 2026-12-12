@@ -430,7 +430,9 @@ func (m *App) openGitRepositoryOfActiveFile() tea.Cmd {
 	if root == "" {
 		return nil
 	}
-	return m.selectGitWorktreeIn(root, false, gitpanel.ModeChanges)
+	// Automatic discovery may update the active branch, but must not
+	// override the grouped view or the tab the user selected meanwhile.
+	return m.selectGitWorktree(root, false)
 }
 
 // gitRepositoryForFile is the deepest listed worktree that contains path.
@@ -473,7 +475,13 @@ func (m *App) projectGitRepositoryCatalog() {
 		}
 		rows = append(rows, gitpanel.RepositoryRow{Root: root, Name: filepath.Base(root), Path: filepath.ToSlash(path), Branch: active.Branch})
 	}
+	all := m.git.panel.AllRepositoryChanges()
 	m.git.panel.SetRepositories(rows, s.state)
+	if !all && m.git.panel.AllRepositoryChanges() {
+		// Several repositories open on every repository's Changes.
+		m.git.queueAllChanges(false)
+		m.projectGitAllChanges(true)
+	}
 	m.projectGitRepositoryStates()
 }
 

@@ -740,7 +740,7 @@ func (catalog *capabilityCatalog) syncDetailRows() {
 	}
 	stored := catalog.views[catalog.viewKey()]
 	if catalog.detailPage != webSearchPage {
-		catalog.browse.SetColumns([]ui.TableColumn{{ID: "name", Label: "Name", Track: ui.FractionGridTrack(2)}, {ID: "description", Label: "Description", Track: ui.FractionGridTrack(3)}, {ID: "access", Label: mapState(state.Cached, "Cached / unverified", "Access / type"), Track: ui.FractionGridTrack(2)}})
+		catalog.browse.SetColumns([]ui.TableColumn{{ID: "name", Label: "Name"}, {ID: "description", Label: "Description"}, {ID: "access", Label: mapState(state.Cached, "Cached / unverified", "Access / type")}})
 	}
 	catalog.browse.SetRows(rows)
 	for index, row := range rows {

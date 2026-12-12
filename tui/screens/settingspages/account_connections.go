@@ -1,10 +1,14 @@
 package settingspages
 
 import (
+	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
 	"crude/tui/ui"
@@ -13,28 +17,78 @@ import (
 )
 
 const (
-	accountFieldSeed       = "account-seed"
 	accountFieldEndpoint   = "account-endpoint"
 	accountFieldAuthType   = "account-auth-type"
 	accountFieldAuthHeader = "account-auth-header"
 	accountFieldHeaders    = "account-extra-headers"
 	accountFieldProtocol   = "account-wire-protocol"
+	accountFieldCheck      = "account-check"
+
+	// accountConnectPrefix starts the field ID of each connection choice.
+	accountConnectPrefix = "connect/"
 )
 
-// accountChoices separates subscription sign-in from API keys. Custom
-// opens the actual connection fields, not another list of providers.
-func accountChoices() []ui.FormOption {
-	choices := []ui.FormOption{{ID: "chatgpt", Label: "ChatGPT (Codex)", Detail: "Browser sign-in"}}
-	for _, id := range []string{"openrouter", "openai", "anthropic", "google", "deepseek", "mistral", "alibaba"} {
-		choices = append(choices, ui.FormOption{ID: id, Label: provider.LookupPreset(id).Name + " API key"})
+// accountKeyProviders are the major labs and OpenRouter that use an API key.
+// Every other server is Custom.
+var accountKeyProviders = []string{"openrouter", "openai", "anthropic", "google", "deepseek", "mistral", "alibaba"}
+
+// accountChoiceName names a connection choice in the wizard and breadcrumb.
+func accountChoiceName(id string) string {
+	switch id {
+	case "chatgpt":
+		return "ChatGPT"
+	case "custom":
+		return "Custom"
 	}
-	return append(choices, ui.FormOption{ID: "custom", Label: "Custom"})
+	if preset := provider.LookupPreset(id); preset != nil {
+		return preset.Name
+	}
+	return id
+}
+
+// accountKeySite is where a lab issues its API keys, for example
+// "platform.openai.com/api-keys".
+func accountKeySite(id string) string {
+	if preset := provider.LookupPreset(id); preset != nil {
+		if site, ok := strings.CutPrefix(preset.HelpText, "API keys: "); ok {
+			return site
+		}
+	}
+	return ""
+}
+
+// accountChoiceForm is the first wizard step: one row for each way to
+// connect, grouped by what the user has. Choosing a row opens only the
+// fields that this connection needs.
+func accountChoiceForm() *ui.FormModel {
+	choice := func(id, detail, help string) *ui.FieldState {
+		return &ui.FieldState{ID: accountConnectPrefix + id, Type: ui.FieldNav, Target: "settings.account.connect", Label: accountChoiceName(id), Columns: []string{detail}, Description: help}
+	}
+	fields := []*ui.FieldState{
+		choice("chatgpt", "Sign in with your browser", "Use your ChatGPT plan with Codex. You do not need an API key."),
+		choice("custom", "Enter your server address", "Use any compatible server, on this computer or online."),
+		ui.SeparatorFieldState("connect-key", "Use an API key"),
+	}
+	for _, id := range accountKeyProviders {
+		detail, help := "Paste your API key", "Paste an API key from "+accountChoiceName(id)+"."
+		if site := accountKeySite(id); site != "" {
+			detail, help = "Get a key at "+site, "Get an API key at "+site+". Then paste it here."
+		}
+		fields = append(fields, choice(id, detail, help))
+	}
+	return formModel(fields...)
 }
 
 // accountView shares its fields with the complete, validated account draft.
 // Changing the view must not parse, save or discard any unfinished edits.
 func (m *Model) accountView() *ui.FormModel {
 	edit, full := m.accountEditor, m.categories[catAccounts].Form
+	if edit != nil && edit.connecting {
+		if edit.choose == nil {
+			edit.choose = accountChoiceForm()
+		}
+		return edit.choose
+	}
 	if edit == nil || edit.advanced {
 		return full
 	}
@@ -71,7 +125,13 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 		}
 		return nil
 	}
-	endpoint := ui.TextFieldState(accountFieldEndpoint, "Endpoint", connection.ProviderURL, "Enter the server address, including https:// or http://.")
+	custom := account.ProviderID == "custom"
+	endpoint := ui.TextFieldState(accountFieldEndpoint, "Server address", connection.ProviderURL, "Enter the address with http:// or https://, for example http://localhost:11434/v1.")
+	if custom {
+		endpoint.Placeholder = "http://localhost:11434/v1"
+	} else if connection.AuthType != provider.AuthNone {
+		endpoint.Description = "Change it only to use a proxy. To use another server, add a Custom account."
+	}
 	endpoint.Validator = func(value ui.FieldValue) []string {
 		if err := provider.ValidateProviderURL(strings.TrimSpace(value.String())); err != nil {
 			return []string{usertext.Reason(err)}
@@ -90,19 +150,16 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 		}
 		return headerProblems(value.String(), authType, authHeader)
 	}
-	var fields []*ui.FieldState
-	if edit.isNew && !edit.clone {
-		fields = append(fields, ui.SelectFieldState(accountFieldSeed, "Connect with", edit.seedID, accountChoices(), "Choose ChatGPT to sign in without an API key."))
-	}
-	fields = append(fields, label)
-	custom := account.ProviderID == "custom"
-	showEndpoint := custom || connection.AuthType == provider.AuthNone || edit.original != nil && connection.AuthType != provider.AuthChatGPT || edit.clone
+	// A lab's address stays under Advanced: changing it is how users broke
+	// working accounts. Custom and keyless servers show it at once.
+	fields := []*ui.FieldState{label}
+	showEndpoint := custom || connection.AuthType == provider.AuthNone || edit.clone
 	if showEndpoint {
 		fields = append(fields, endpoint)
 	}
-	protocol := ui.SelectFieldState(accountFieldProtocol, "Protocol", providerStandard(account.ProviderID, connection), standardOptions(nil), "Choose the format that your server accepts.")
+	protocol := ui.SelectFieldState(accountFieldProtocol, "API format", providerStandard(account.ProviderID, connection), standardOptions(nil), "Choose the API that your server accepts.")
 	if custom {
-		fields = append(fields, protocol, auth)
+		fields = append(fields, protocol)
 	}
 	if connection.AuthType == provider.AuthCustomHeader {
 		header := ui.TextFieldState(accountFieldAuthHeader, "Credential header", connection.AuthHeader, "Header populated from this account's API key.")
@@ -115,16 +172,27 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	case provider.AuthNone:
 		fields = append(fields, &ui.FieldState{ID: "account-auth-none", Label: "Credential", Type: ui.FieldText, Value: ui.StringValue("Not required"), ReadOnly: true})
 	default:
-		fields = append(fields, ui.PasswordFieldState(fieldAPIKey, "API key", account.APIKey, "Paste the key from your provider. Crude hides it after you save the account."))
+		help := "Paste the key from your provider. Crude hides it after you save the account."
+		switch site := accountKeySite(account.ProviderID); {
+		case custom && connection.AuthType == provider.AuthProtocol:
+			help = "Leave it empty if your server does not need a key."
+		case site != "":
+			help = "Get a key at " + site + "."
+		}
+		key := ui.PasswordFieldState(fieldAPIKey, "API key", account.APIKey, help)
+		if custom && connection.AuthType == provider.AuthProtocol {
+			key.Placeholder = "Optional"
+		}
+		fields = append(fields, key)
+	}
+	if connection.AuthType != provider.AuthChatGPT {
+		fields = append(fields, m.accountCheckField())
 	}
 	fields = append(fields, ui.SeparatorFieldState("account-advanced", "Advanced connection"))
 	if !showEndpoint {
 		fields = append(fields, endpoint)
 	}
-	if !custom {
-		fields = append(fields, auth)
-	}
-	fields = append(fields, headers, ui.SeparatorFieldState("account-protocol", "Request settings"))
+	fields = append(fields, auth, headers, ui.SeparatorFieldState("account-protocol", "Request settings"))
 	if !custom {
 		fields = append(fields, protocol)
 	}
@@ -146,6 +214,43 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 		}
 	}
 	return formModel(fields...)
+}
+
+// accountCheckField lists the models that the draft can reach. A failed
+// check shows the server's reason but never blocks Add: a server can be
+// offline for a moment.
+func (m *Model) accountCheckField() *ui.FieldState {
+	field := &ui.FieldState{ID: accountFieldCheck, Type: ui.FieldNav, Target: "settings.account.check", Label: "Connection",
+		Description: "Check the address and key. Crude lists the models that it finds."}
+	describeAccountCheck(field, m.accountEditor.check)
+	return field
+}
+
+func describeAccountCheck(field *ui.FieldState, check accountCheck) {
+	field.Errors = nil
+	switch {
+	case check.running:
+		field.Columns = []string{"Checking…"}
+	case check.err != "":
+		field.Columns, field.Errors = []string{"Check again"}, []string{check.err}
+	case check.done && check.models == 1:
+		field.Columns = []string{"Connected · 1 model"}
+	case check.done:
+		field.Columns = []string{fmt.Sprintf("Connected · %d models", check.models)}
+	default:
+		field.Columns = []string{"Check now"}
+	}
+}
+
+// syncAccountCheckField repaints the check row in place, without rebuilding
+// the form or moving focus.
+func (m *Model) syncAccountCheckField() {
+	if m.accountEditor == nil || m.categories[catAccounts].Form == nil {
+		return
+	}
+	if field := m.categories[catAccounts].Form.Field(accountFieldCheck); field != nil {
+		describeAccountCheck(field, m.accountEditor.check)
+	}
 }
 
 func (m *Model) protocolFieldsFor(providerID string, cfg provider.Template, prefix string) []*ui.FieldState {
@@ -219,6 +324,7 @@ func (m *Model) storeAccountEditorForm() {
 	connection.Dialer = dialerFromForm(m.value(catAccounts, fieldDialTimeout), m.value(catAccounts, fieldDialConnect), m.value(catAccounts, fieldDialAttempts), m.value(catAccounts, fieldDialBackoff), m.value(catAccounts, fieldDialProgressStartup), m.value(catAccounts, fieldDialProgressFloor), m.value(catAccounts, fieldDialProgressCeiling))
 	connection.ExtraBody = extraBodyFromForm(m.value(catAccounts, fieldExtraBody))
 	draft.Connection = connection
+	before := m.accountEditor.draft
 	if oldAuth != connection.AuthType || (oldAuth == provider.AuthChatGPT && oldEndpoint != connection.ProviderURL) {
 		m.stopSignIn()
 		m.accountEditor.disconnect = false
@@ -237,7 +343,71 @@ func (m *Model) storeAccountEditorForm() {
 		}
 		draft.OAuth = nil
 	}
+	// A result describes the address and key that were checked, not new ones.
+	if before.APIKey != draft.APIKey || before.Connection.ProviderURL != connection.ProviderURL || before.Connection.APIStandard != connection.APIStandard ||
+		before.Connection.AuthType != connection.AuthType || before.Connection.AuthHeader != connection.AuthHeader || !maps.Equal(before.Connection.Headers, connection.Headers) {
+		m.accountEditor.check = accountCheck{}
+		m.syncAccountCheckField()
+	}
 	m.accountEditor.draft = draft
+}
+
+// chooseAccountConnection finishes the first wizard step. Choosing the same
+// connection again keeps the draft, including a finished sign-in.
+func (m *Model) chooseAccountConnection(id string) bool {
+	edit := m.accountEditor
+	seed, valid := provider.DefaultTemplates()[id]
+	if edit == nil || !edit.isNew || edit.clone || !edit.connecting || !valid || m.accountBusy {
+		return false
+	}
+	edit.connecting = false
+	if id == edit.seedID {
+		m.rebuildAccountsForm()
+		return true
+	}
+	m.stopSignIn()
+	m.resetPlanUsage()
+	m.accountError = ""
+	if edit.draft.Label == edit.suggestedLabel || edit.draft.Label == "" {
+		edit.suggestedLabel = m.suggestAccountName(seed.Name)
+		edit.draft.Label = edit.suggestedLabel
+	}
+	edit.advanced, edit.check = false, accountCheck{}
+	edit.seedID = id
+	edit.draft.ProviderID = id
+	edit.draft.Connection = provider.CloneTemplate(seed)
+	edit.draft.APIKey, edit.draft.OAuth = "", nil
+	m.rebuildAccountsForm()
+	return true
+}
+
+// checkAccountConnection lists the draft's models through the same request
+// path that agents use.
+func (m *Model) checkAccountConnection() tea.Cmd {
+	edit := m.accountEditor
+	if edit == nil || edit.connecting || m.accountBusy || edit.draft.Connection.AuthType == provider.AuthChatGPT {
+		return nil
+	}
+	m.storeAccountForm()
+	draft := edit.draft
+	cmd := m.fetchModelsForAccountCmd(draft.ProviderID, draft.ID)
+	if cmd == nil {
+		return nil
+	}
+	edit.check = accountCheck{running: true, generation: m.fetchGeneration[accountModelKey(draft.ProviderID, draft.ID)]}
+	m.syncAccountCheckField()
+	return cmd
+}
+
+// settleAccountCheck records a model list for the open draft. A result for
+// an older address or key is dropped.
+func (m *Model) settleAccountCheck(providerID, accountID string, generation uint64, models int, failure string) {
+	edit := m.accountEditor
+	if edit == nil || !edit.check.running || edit.check.generation != generation || edit.draft.ID != accountID || edit.draft.ProviderID != providerID {
+		return
+	}
+	edit.check = accountCheck{done: true, models: models, err: failure}
+	m.syncAccountCheckField()
 }
 
 func authTypeOptions() []ui.FormOption {

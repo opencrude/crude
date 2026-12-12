@@ -29,17 +29,17 @@ const (
 // outputs, Commands and Kernel.
 func (s *Screen) newButtons() {
 	id := s.ID()
-	for i, spec := range [buttonCount]struct{ segment, name, shortcut, glyph, action string }{
-		runButton:       {"run", "Run", ui.FormatShortcut(ui.RunCellChord), "▶", runAction},
-		runAllButton:    {"run-all", "Run all", "", "⏩", runAllAction},
-		interruptButton: {"interrupt", "Interrupt", "I I", "■", interruptAction},
-		restartButton:   {"restart", "Restart", "0 0", "⟲", restartAction},
-		clearButton:     {"clear", "Clear outputs", "", "⌫", clearAction},
-		commandsButton:  {"commands", "Commands", "P", "⋯", commandsAction},
-		kernelButton:    {"kernel", "Kernel", "", "⚙", kernelAction},
+	for i, spec := range [buttonCount]struct{ segment, name, shortcut, nerd, plain, action string }{
+		runButton:       {"run", "Run", ui.FormatShortcut(ui.RunCellChord), "\uf04b", ">", runAction},
+		runAllButton:    {"run-all", "Run all", "", "\uf050", ">>", runAllAction},
+		interruptButton: {"interrupt", "Interrupt", "I I", "\uf04d", "Stop", interruptAction},
+		restartButton:   {"restart", "Restart", "0 0", "\uf021", "Restart", restartAction},
+		clearButton:     {"clear", "Clear outputs", "", "\uf12d", "Clear", clearAction},
+		commandsButton:  {"commands", "Commands", "P", "\uf141", "...", commandsAction},
+		kernelButton:    {"kernel", "Kernel", "", "\uf085", "Kernel", kernelAction},
 	} {
 		s.buttons[i] = panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action, spec.name,
-			spec.shortcut, spec.glyph, spec.glyph)
+			spec.shortcut, spec.nerd, spec.plain)
 	}
 }
 
@@ -145,6 +145,13 @@ func (s *Screen) refreshStatus() {
 		state = "No kernel"
 	}
 	if name := s.kernelName(); name != "" {
+		source := s.kernel.source
+		if s.kernel.spec == "" {
+			source = s.choice.Source
+		}
+		if source.ID != "" {
+			name = source.Label + " · " + name
+		}
 		s.status = name + " · " + state
 		return
 	}

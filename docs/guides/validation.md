@@ -41,6 +41,11 @@ open with just file headers and that keyboard and pointer bulk controls reveal
 or hide hunks. Local History also checks that a new point starts folded.
 The connected Changes journey verifies that checking does not change the Git
 index and that Stage selected and Unstage selected affect only checked files.
+Windows Conventions also runs the multi-worktree Changes, Add account,
+Settings Find, Stop, Windows console decoder, checked file replacement and
+notebook regressions. Use `go -C third_party/ultraviolet test -run '^$'
+-bench BenchmarkConsoleEscape -benchtime=32x -count=3 .` on Windows to
+measure input latency in a private console.
 The connected reply journey checks plain text and progress replies on OpenAI
 Chat and Anthropic Messages. The reply must paint once while the later
 collaboration wait is live, before any follow-up input or provider request.
@@ -542,7 +547,27 @@ change.
   watchers exhaust inotify and make unrelated later tests fail with EMFILE;
   never hide that with retries, sleeps or raised OS limits.
 
+## Connected notebook kernels
+
+Activate an isolated environment with `jupyter-server` and `ipykernel`. Set
+`CRUDE_TEST_JUPYTER_ENV` to its absolute path and `JUPYTER_PATH` to its
+`share/jupyter` folder. Run `go test -p 1 -count=1 -timeout=5m -run
+'^TestNotebook(KernelsRunThroughTheCore|KernelPrompts|KernelSetupInstallsAndRuns|KernelSetupReachesWorkspaceErrand|AuthenticatedServer)$'
+./core/shellport/remote ./tui/viewmodel`. The Verify workflow runs this check.
+Only the model is simulated: Errand installs a kernel specification in a
+temporary project. The shell refreshes the list, selects it, runs one cell
+and shuts it down. Other cases exercise two shells, an environment folder
+and a private server on an ephemeral port. The test passes a random credential
+over stdin. Never pass a real URL or token to the test.
+
 ## Test helper ownership
+
+- Use `captureShell` for a new viewmodel visual harness. It forwards Init
+  and View. Each harness owns Update and calls its named App explicitly.
+  Direct App embedding across 90 visual models generated over half a million
+  functions in the test package on Go 1.27.4. The Windows build exceeded
+  16 GiB. With the smaller method set it compiled and linked in 29 s with
+  `GOMEMLIMIT=6GiB` and three workers. `LAYOUT-FIXTURE` guards this boundary.
 
 - Go `_test.go` files in one package share package scope. A helper defined in a
   feature-specific test file may silently serve unrelated tests.
@@ -821,7 +846,8 @@ The TUI hash is the actual test image; the core hash is controlled fixture data.
 from a real core handshake through the remote port into the painted reader.
 
 `TestErrandHeaderNativeCapture` (`CRUDE_VISUAL_ERRAND_HEADER=1`) opens the
-workspace menu with a real header click. In chat it shows only **Open workspace
+workspace menu with a real header click. Set `CRUDE_VISUAL_NERD=1` for the
+wand or `0` for the plain `E`. In chat it shows only **Open workspace
 Errand**. F2 selects the source pane; the next click must also show the
 suggestion controls. F7 cycles through the four alternate themes without
 changing the current file or menu. Capture at desktop and constrained sizes,
@@ -1348,11 +1374,18 @@ opens. Check that Ctrl+Shift+Esc leaves both tabs open and Esc alone closes the
 active tab. Alacritty is a negative control for non-Latin shortcuts: its encoder
 does not supply the alternate key.
 
-On Windows, use the native capture workflow with a disposable running turn.
-Ctrl+Shift+Esc may open Task Manager, but must not stop the turn. Return to
-Crude and check that Esc alone stops it. The portable test decodes the Win32
-and Kitty sequences with the production decoder; it does not replace the
-native Task Manager check.
+On Windows, use the native capture workflow with a disposable running turn
+(`CRUDE_VISUAL_STOP_LIFECYCLE=shortcuts`, `TestStopLifecycleVisualAcceptance`).
+If the test folder asks for trust, press Esc to stay in restricted mode.
+Ctrl+Shift+Esc may open Task Manager, and Win+Esc may close Magnifier. Neither
+may stop the turn or ask **Stop agent?**. Return to Crude and check that Esc
+alone asks. Esc keeps the turn running. Ask again and use Left, Enter to
+choose Stop, then `quit:F9`. The Windows console can send Win+Esc as
+the same bytes as Esc, so the input reader checks the physical Windows key when
+an Esc arrives. `scripts/tuishot.ps1` holds Win across key delivery, as a
+person does, so `key:win+Escape` exercises that check. The portable tests
+decode the Win32 and Kitty sequences with the production decoder; they do not
+replace the native check.
 
 ## Native selection formatting
 

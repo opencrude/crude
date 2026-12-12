@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
+
+	"crude/workspace/fileio"
 )
 
 var defaultIgnoredDirectories = []string{
@@ -106,7 +108,7 @@ func newIgnoreMatcher(root string, opts SnapshotOptions) (*ignoreMatcher, error)
 	for _, pattern := range opts.ExtraIgnorePatterns {
 		overrides = append(overrides, gitignore.ParsePattern(pattern, nil))
 	}
-	if file, err := os.Open(filepath.Join(root, ".crudehistoryignore")); err == nil {
+	if file, err := fileio.OpenReadSharedDelete(filepath.Join(root, ".crudehistoryignore")); err == nil {
 		scanner := bufio.NewScanner(file)
 		for scanner.Scan() {
 			overrides = append(overrides, gitignore.ParsePattern(scanner.Text(), nil))
@@ -179,7 +181,7 @@ var repositoryIgnoreFiles = []string{filepath.Join(".git", "info", "exclude"), "
 // gitignore.ReadPatterns, which reads a whole tree and cannot read one file.
 // As there, a file that cannot be read adds no patterns.
 func readIgnoreFile(path string, domain []string) []gitignore.Pattern {
-	file, err := os.Open(path)
+	file, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return nil
 	}

@@ -766,17 +766,10 @@ func (s *Screen) headerTitle() panelchrome.Title {
 }
 
 func (s *Screen) explorerIcon() string {
-	model := s.model
-	if s.icons != nil && model != nil && model.Root != nil {
-		icon := s.icons.ResolveIcon(model.Root.Name, true, false, true).Icon
-		if icon != "" {
-			return icon
-		}
-	}
 	if panelchrome.NerdFont(s.th) {
 		return "\uf07b"
 	}
-	return "▤"
+	return ""
 }
 
 func (s *Screen) PaintTestBuffer(w, h int) *surface.CellBuffer {

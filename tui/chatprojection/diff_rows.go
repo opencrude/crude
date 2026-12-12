@@ -617,12 +617,12 @@ type PlanStepView struct {
 // It replaces the formatted-box parser for update_plan tool messages: each step
 // becomes a single row with a semantic status marker, and the header carries
 // the objective + status. Returns nil when the payload is not a valid plan.
-func BuildPlanViewRows(raw string, contentWidth int) []PaintLine {
+func BuildPlanViewRows(raw string, contentWidth int, nerd bool) []PaintLine {
 	view, ok := parsePlanView(raw)
 	if !ok {
 		return nil
 	}
-	return buildPlanViewBody(view, max(1, contentWidth), false)
+	return buildPlanViewBody(view, max(1, contentWidth), false, nerd)
 }
 
 // BuildPlanViewRowsCollapsed renders the collapsed ("unopened") plan card: a
@@ -630,15 +630,15 @@ func BuildPlanViewRows(raw string, contentWidth int) []PaintLine {
 // the next pending one) plus its immediate neighbours; because what is
 // happening now matters more to a reader than steps finished hours ago. Rows
 // hidden on either side are summarized by count.
-func BuildPlanViewRowsCollapsed(raw string, contentWidth int) []PaintLine {
+func BuildPlanViewRowsCollapsed(raw string, contentWidth int, nerd bool) []PaintLine {
 	view, ok := parsePlanView(raw)
 	if !ok {
 		return nil
 	}
-	return buildPlanViewBody(view, max(1, contentWidth), true)
+	return buildPlanViewBody(view, max(1, contentWidth), true, nerd)
 }
 
-func buildPlanViewBody(view *PlanViewData, contentWidth int, collapsed bool) []PaintLine {
+func buildPlanViewBody(view *PlanViewData, contentWidth int, collapsed, nerd bool) []PaintLine {
 	var out []PaintLine
 	// Header rows: "│   Plan: <objective> (<status> · n/m)". The objective is
 	// the banner a reader scans first, so it wraps instead of truncating.
@@ -661,14 +661,14 @@ func buildPlanViewBody(view *PlanViewData, contentWidth int, collapsed bool) []P
 			steps = steps[lo:hi]
 		}
 		for _, step := range steps {
-			out = append(out, buildPlanViewStep(step, contentWidth, true)...)
+			out = append(out, buildPlanViewStep(step, contentWidth, true, nerd)...)
 		}
 		if windowed && hi < len(view.Steps) {
 			out = append(out, planWindowSummaryLine(len(view.Steps)-hi, "remaining"))
 		}
 	} else {
 		for _, step := range steps {
-			out = append(out, buildPlanViewStep(step, contentWidth, collapsed)...)
+			out = append(out, buildPlanViewStep(step, contentWidth, collapsed, nerd)...)
 		}
 	}
 	if len(out) == 0 {
@@ -869,8 +869,8 @@ func planTextChunks(word string, width int) []string {
 // full text (description plus any result or reason) wraps across rows with a
 // hanging indent aligned under the text, so nothing a step carries stays
 // hidden behind an ellipsis.
-func buildPlanViewStep(step PlanStepView, contentWidth int, collapsed bool) []PaintLine {
-	marker, role := planStepMarker(step.Status)
+func buildPlanViewStep(step PlanStepView, contentWidth int, collapsed, nerd bool) []PaintLine {
+	marker, role := planStepMarker(step.Status, nerd)
 	settled := step.Status == "completed" || step.Status == "skipped" || step.Status == "cancelled"
 	textRole, textAttr := ui.ColorFg, cell.Attrs(0)
 	if settled {
@@ -957,21 +957,21 @@ func planStatusRole(status string) ui.SemanticColor {
 	}
 }
 
-func planStepMarker(status string) (string, ui.SemanticColor) {
+func planStepMarker(status string, nerd bool) (string, ui.SemanticColor) {
 	switch status {
 	case "completed":
-		return "✓", ui.ColorSuccess
+		return ui.SuccessIcon.ForFont(nerd), ui.ColorSuccess
 	case "in_progress":
-		return "→", ui.ColorAccent2
+		return ui.ActionIcon{Text: ">", Nerd: "\uea9c"}.ForFont(nerd), ui.ColorAccent2
 	case "blocked":
-		return "!", ui.ColorWarning
+		return ui.WarningIcon.ForFont(nerd), ui.ColorWarning
 	case "failed":
-		return "✗", ui.ColorError
+		return ui.ErrorIcon.ForFont(nerd), ui.ColorError
 	case "skipped":
-		return "−", ui.ColorMuted
+		return ui.ActionIcon{Text: "-", Nerd: "\uea81"}.ForFont(nerd), ui.ColorMuted
 	case "cancelled":
-		return "×", ui.ColorError
+		return ui.ActionIcon{Text: "/", Nerd: "\uead9"}.ForFont(nerd), ui.ColorError
 	default:
-		return "☐", ui.ColorMuted
+		return ui.ActionIcon{Text: ".", Nerd: "\ueabc"}.ForFont(nerd), ui.ColorMuted
 	}
 }

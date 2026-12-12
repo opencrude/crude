@@ -15,20 +15,23 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
 
 The Settings gear opens the shared category navigator. Each category has one
 normal tab, with its own icon when Nerd Font icons are enabled. The tab names
-the page; the page does not repeat the title. A detail starts with **Back** and
-the item name. The bottom panel names the page in its content because it has no
-tab strip. Every placement uses the main content background.
+the page; the page does not repeat the title. A detail starts with a breadcrumb:
+the page, then the item (**Accounts ▸ Personal ▸ Advanced**). Each parent goes
+back to its level, one Esc per level. Never put **Back** in the breadcrumb. The
+bottom panel names the page in its content because it has no tab strip. Every
+placement uses the main content background.
 
 - **Scope:** one Application / Workspace switch below Settings search. It
   changes all open pages in place. Accounts always belong to the application.
-  Workspace pages name the workspace. In Application, ◇ marks a page with
-  workspace choices.
+  Workspace pages name the workspace. In Application, a workspace icon or `W`
+  marks a page with workspace choices.
 - **Page:** a short description and a quiet reset link. **Restore defaults**
   removes the page's application choices. **Use Application settings** removes
   the page's workspace choices. Show the latter only when there is a choice to
-  remove. Reset owns only that page's fields. **Find** (Ctrl+F) searches the
-  active form's sections, labels and help, not its input values. Enter or a tap
-  reveals the field. Esc or Back returns without changing the draft.
+  remove. Reset owns only that page's fields. **Find** (Ctrl+F, or Find on page
+  in the field menu) searches the active form's sections, labels and help, not
+  its input values. Enter, a click or a tap reveals the field. Esc returns
+  without changing the draft. A desktop page shows no Find or Back link.
 - **Form:** align controls in a value column when there is space. Stack the
   controls below their labels in narrow panes. Use the shell's single
   bottom-left guidance area for the compact field hint, not a second hint.
@@ -43,7 +46,9 @@ tab strip. Every placement uses the main content background.
   the shared tab, window, or deck. Do not add a page-wide Save or dirty footer.
 - **Phone widths:** at 60 usable columns or less, show the navigator or the
   selected page in the content column, not both. **Categories** and the gear
-  return to the navigator. Keep the short **Reset** label in the header.
+  return to the navigator. Keep the short **Reset** label in the header. A
+  **Find** link opens Find, and Find shows **Back** before its field, because a
+  touch screen has no Ctrl+F or Esc.
   Keep navigation and actions usable by touch and keyboard at narrow and short
   sizes without changing the owner or losing edits.
 
@@ -151,6 +156,11 @@ destructive last). Opening an item replaces only the right pane and adds a
 breadcrumb; Esc, the breadcrumb parent and `[ Back … ]` return with selection,
 query and scroll retained.
 
+Use the Agents table layout for all collections. Measure the headings and
+values together. Keep adjacent columns two cells apart when space permits.
+Leave spare space after the last column. The full row retains its themed
+selection and hover fill, with the menu at the far edge.
+
 Keep the checkbox on the left, before the name. The trailing **…** opens the
 same menu as right-click or Shift+F10. Checked rows form a group independent of
 the browsing cursor. **Actions for N** and **Clear** replace the description;
@@ -159,8 +169,10 @@ credentials. Named agents and language configurations can be enabled or
 disabled together. Keep removal separate and subject to review.
 
 Narrow Agents tables keep the name and show the focused account and model
-below the table. Account setup separates browser sign-in, API keys and
-**Custom**. **Advanced** shares the draft. On saved ChatGPT accounts, usage
+below the table. Account setup puts ChatGPT and **Custom** above the API-key
+list, so both fit on a phone. Show sign-in only after the user chooses
+ChatGPT. A short breadcrumb keeps the current page and nearest parent first.
+**Advanced** shares the draft. On saved ChatGPT accounts, usage
 bars show the allowance left. The reset picker precedes confirmation of one
 offer. See [ChatGPT accounts](settings.md#chatgpt-accounts).
 

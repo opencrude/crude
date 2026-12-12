@@ -59,13 +59,27 @@ func TestNewSessionWithoutAccountOpensAddAccountDirectly(t *testing.T) {
 	buf := surface.NewCellBuffer(w, h)
 	cw.Paint(buf)
 	painted := bufferPlain(buf)
-	for _, want := range []string{"Add account", "Account name", "Accounts"} {
+	for _, want := range []string{"Accounts", "Add account", "ChatGPT", "Custom", "Enter your server address", "Use an API key"} {
 		if !strings.Contains(painted, want) {
-			t.Fatalf("missing painted warning %q:\n%s", want, painted)
+			t.Fatalf("account wizard did not show %q:\n%s", want, painted)
 		}
+	}
+	if strings.Contains(painted, "Account name") {
+		t.Fatal("the wizard skipped the connection choice")
 	}
 	if strings.Contains(painted, "provider standard:") || strings.Contains(painted, "is unavailable") {
 		t.Fatalf("setup exposed an internal error:\n%s", painted)
+	}
+	for _, key := range []rune{tea.KeyDown, tea.KeyEnter} {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: key})
+		runAppCommand(t, app, cmd)
+	}
+	app.paintShellFrame()
+	painted = bufferPlain(app.mainSurf.Buffer())
+	for _, want := range []string{"Account name", "Server address", "API format"} {
+		if !strings.Contains(painted, want) {
+			t.Fatalf("Custom did not open its connection fields, missing %q:\n%s", want, painted)
+		}
 	}
 	settingsWindow := app.activeSettingsPage()
 	settingsWidget := settingsWindow

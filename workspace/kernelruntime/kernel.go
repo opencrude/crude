@@ -26,6 +26,8 @@ type kernel struct {
 	id        string
 	notebook  string
 	spec      Spec
+	location  *location
+	remoteID  string // server-owned kernel identity under lifeMu
 	dir       string
 	startedAt int64
 
@@ -184,6 +186,7 @@ func (k *kernel) pruneRunsLocked() {
 func (k *kernel) infoLocked() Info {
 	info := Info{
 		ID:           k.id,
+		Source:       k.spec.Source,
 		Notebook:     k.notebook,
 		Spec:         k.spec.Name,
 		DisplayName:  k.spec.DisplayName,
@@ -315,14 +318,18 @@ func (k *kernel) readLoop(p *process, channel string, sock *zsocket) {
 			k.svc.logf("kernelruntime: drop %s message from kernel %s: %v", channel, k.id, err)
 			continue
 		}
-		if channel == "iopub" {
-			p.iopubOnce.Do(func() { close(p.iopubSeen) })
-		}
-		if (channel == "shell" || channel == "control") && p.deliver(m) {
-			continue
-		}
-		k.handle(p, channel, m)
+		k.receive(p, channel, m)
 	}
+}
+
+func (k *kernel) receive(p *process, channel string, m message) {
+	if channel == "iopub" {
+		p.iopubOnce.Do(func() { close(p.iopubSeen) })
+	}
+	if (channel == "shell" || channel == "control") && p.deliver(m) {
+		return
+	}
+	k.handle(p, channel, m)
 }
 
 // handle applies one message of the current generation. Messages from a
@@ -464,7 +471,9 @@ func (k *kernel) processExited(p *process) {
 		return
 	}
 	detail := "the kernel process ended"
-	if p.exitErr != nil {
+	if p.channels != nil {
+		detail = errChannels.Error()
+	} else if p.exitErr != nil {
 		detail = fmt.Sprintf("the kernel process ended: %v", p.exitErr)
 	}
 	k.markDeadLocked(p, "died", detail)
@@ -577,7 +586,7 @@ func (r kernelInfoReply) languageInfo() LanguageInfo {
 
 // boot launches generation gen and waits until it is ready.
 func (k *kernel) boot(ctx context.Context, gen uint64, reason string) error {
-	p, err := k.launch(gen)
+	p, err := k.launch(ctx, gen)
 	if err != nil {
 		return err
 	}
@@ -585,6 +594,9 @@ func (k *kernel) boot(ctx context.Context, gen uint64, reason string) error {
 	k.proc = p
 	k.mu.Unlock()
 	reply, err := k.awaitReady(ctx, p)
+	if err == nil && p.hasExited() {
+		err = ErrKernelDead
+	}
 	if err != nil {
 		k.retire(context.Background(), p, false, false)
 		k.mu.Lock()
@@ -604,7 +616,7 @@ func (k *kernel) awaitReady(ctx context.Context, p *process) (kernelInfoReply, e
 	ctx, cancel := context.WithTimeout(ctx, k.svc.startTimeout)
 	defer cancel()
 	var info kernelInfoReply
-	m, err := p.request(ctx, p.shell, "kernel_info_request", map[string]any{})
+	m, err := p.request(ctx, "shell", "kernel_info_request", map[string]any{})
 	if err != nil {
 		return info, err
 	}
@@ -622,7 +634,7 @@ func (k *kernel) awaitReady(ctx context.Context, p *process) (kernelInfoReply, e
 		case <-time.After(250 * time.Millisecond):
 			// The kernel publishes a status for each request; repeat one
 			// until the subscription is live.
-			if _, err := p.send(ctx, p.shell, "kernel_info_request", "", map[string]any{}, nil, nil); err != nil {
+			if _, err := p.send(ctx, "shell", "kernel_info_request", "", map[string]any{}, nil, nil); err != nil {
 				return info, err
 			}
 		}
@@ -678,7 +690,7 @@ func (k *kernel) sendExecute(ctx context.Context, p *process, r *run) error {
 	if r.info.CellID != "" {
 		metadata = map[string]any{"cellId": r.info.CellID}
 	}
-	_, err := p.send(ctx, p.shell, "execute_request", r.info.RunID, content, metadata, nil)
+	_, err := p.send(ctx, "shell", "execute_request", r.info.RunID, content, metadata, nil)
 	if err != nil {
 		k.mu.Lock()
 		k.finishRunLocked(r, RunFailed)

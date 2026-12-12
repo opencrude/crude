@@ -60,7 +60,7 @@ func runMultipleVisual(t *testing.T, headless bool, width, height int) {
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &multipleVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_MULTIPLE_RESULT")}}
+	m := &multipleVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_MULTIPLE_RESULT")}}
 	var workers sync.WaitGroup
 	defer func() {
 		if m.client != nil {
@@ -70,8 +70,8 @@ func runMultipleVisual(t *testing.T, headless bool, width, height int) {
 		}
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := runtime.Close(); err != nil {
@@ -90,7 +90,7 @@ func runMultipleVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -101,7 +101,7 @@ func runMultipleVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			key := func(code rune, mod tea.KeyMod) { program.Send(tea.KeyPressMsg{Code: code, Mod: mod}) }
@@ -187,7 +187,7 @@ func runMultipleVisual(t *testing.T, headless bool, width, height int) {
 	if m.failure != nil {
 		t.Fatal(m.failure)
 	}
-	if m.phase != 14 || m.rootHost.HasPointerCapture() {
+	if m.phase != 14 || m.App.rootHost.HasPointerCapture() {
 		t.Fatal("native multi-selection journey incomplete", m.phase)
 	}
 }
@@ -251,7 +251,7 @@ func (m *multipleVisualModel) observeMultiple(phase int) error {
 	}
 	var frame, hit string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil || !ed.IsOpen() {
 			return fmt.Errorf("file closed")
 		}
@@ -272,7 +272,7 @@ func (m *multipleVisualModel) observeMultiple(phase int) error {
 				want = strings.Replace(want, "word "+letter, "word Z", 1)
 			}
 		}
-		if ed.Value() != want || v.composer.input.Value() != "Private multiple draft." || v.focusTarget() != FocusEditor {
+		if ed.Value() != want || v.App.composer.input.Value() != "Private multiple draft." || v.App.focusTarget() != FocusEditor {
 			return fmt.Errorf("native input changed wrong source/focus: %s %q", m.lastInput, ed.Value())
 		}
 		count := 3
@@ -302,7 +302,7 @@ func (m *multipleVisualModel) observeMultiple(phase int) error {
 		if count > 1 && !strings.Contains(frame, fmt.Sprintf("%d carets", count)) {
 			return fmt.Errorf("header does not identify multiple carets")
 		}
-		r := v.editor.rect
+		r := v.App.editor.rect
 		x, y := r.X+ed.PadL+ed.GutterWidth(), r.Y
 		if phase == 0 {
 			m.x, m.y = x+5, y
@@ -310,14 +310,14 @@ func (m *multipleVisualModel) observeMultiple(phase int) error {
 		}
 		if phase == 1 || phase == 3 || phase == 5 {
 			for line := range 3 {
-				selected := v.mainSurf.Buffer().Get(x+1, y+line)
-				outside := v.mainSurf.Buffer().Get(x+5, y+line)
+				selected := v.App.mainSurf.Buffer().Get(x+1, y+line)
+				outside := v.App.mainSurf.Buffer().Get(x+5, y+line)
 				if selected.BG.Equal(outside.BG) {
 					return fmt.Errorf("selection %d did not paint", line)
 				}
 			}
 		}
-		if v.overlayHost.IsOpen(ui.OverlayContextMenu) || m.rootHost.HasPointerCapture() {
+		if v.App.overlayHost.IsOpen(ui.OverlayContextMenu) || m.App.rootHost.HasPointerCapture() {
 			return fmt.Errorf("stale popup or capture")
 		}
 		return nil

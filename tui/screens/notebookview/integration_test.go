@@ -16,16 +16,16 @@ import (
 // shell's adapter does.
 type serviceKernels struct{ s *kernelruntime.Service }
 
-func (a serviceKernels) KernelSpecs(ctx context.Context) ([]kernelruntime.Spec, error) {
-	return a.s.Specs(ctx)
+func (a serviceKernels) KernelSpecs(ctx context.Context, req kernelruntime.SourceRequest) ([]kernelruntime.Spec, error) {
+	return a.s.Catalog(ctx, req)
 }
 
 func (a serviceKernels) ListKernels(context.Context) ([]kernelruntime.Info, error) {
 	return a.s.List(), nil
 }
 
-func (a serviceKernels) StartKernel(ctx context.Context, path, spec string) (kernelruntime.Info, error) {
-	return a.s.Start(ctx, kernelruntime.StartRequest{Notebook: path, Spec: spec})
+func (a serviceKernels) StartKernel(ctx context.Context, path, sourceID, spec string) (kernelruntime.Info, error) {
+	return a.s.Start(ctx, kernelruntime.StartRequest{Notebook: path, Spec: spec, SourceID: sourceID})
 }
 
 func (a serviceKernels) ExecuteCell(ctx context.Context, req kernelruntime.ExecuteRequest) (kernelruntime.RunInfo, error) {

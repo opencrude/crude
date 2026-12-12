@@ -78,8 +78,10 @@ Keep the existing workspace diagnostics read for agents without a shell.
 Extend installed-provider acceptance to large mixed projects on the supported
 native platforms. Include nested repositories, distinct build roots and an
 inventory that reaches the scan limit. Compare workspace and closed-file
-results without opening their files. Preserve existing foreground admission,
-process and system-load budgets when measuring broader coverage.
+results without opening their files. Include watcher gaps on coarse clocks,
+where a same-size rewrite can restore the old mtime in one tick. Preserve
+existing foreground admission, process and system-load budgets when measuring
+broader coverage.
 
 ## Integration and exit checks
 

@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
@@ -63,11 +64,11 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 		app.paintShellFrame()
 	}
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
-	activate(gitpanel.ChangesScopeID, enter)
-	list, ok := app.rootHost.Component(gitpanel.AllChangesID).(*ui.List)
-	if !ok || !app.git.panel.AllRepositoryChanges() {
-		t.Fatal("All repositories did not mount the grouped Changes list")
+	// Three worktrees open on every repository's Changes without a click.
+	if !app.git.panel.AllRepositoryChanges() || app.rootHost.Component(gitpanel.AllChangesID) == nil {
+		t.Fatal("several repositories did not open the grouped Changes list")
 	}
+	runAppCommand(t, app, app.tickGitRepositoryStates(time.Now()))
 	for _, grid := range [][2]int{{80, 24}, {160, 40}} {
 		app.Update(tea.WindowSizeMsg{Width: grid[0], Height: grid[1]})
 		app.paintShellFrame()
@@ -81,8 +82,8 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 			}
 		}
 	}
-	if app.git.panel.Snapshot().RepositoryRoot != root || app.ws.RootPath() != root || app.rootHost.Component(gitpanel.CommitID) != nil {
-		t.Fatal("All repositories changed ownership or exposed an unqualified Commit")
+	if app.git.panel.Snapshot().RepositoryRoot != root || app.ws.RootPath() != root {
+		t.Fatal("All repositories changed ownership")
 	}
 
 	// Absorbed submodule index events occur under the *parent* .git folder.
@@ -101,11 +102,11 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 		t.Fatalf("the child index invalidated these worktrees: %v", checked)
 	}
 	found := false
-	for i, item := range list.Items() {
-		target, ok := item.Payload.(gitpanel.RepositoryChange)
-		if ok && target.Root == child && strings.HasPrefix(item.Detail, "Staged") {
-			found = list.SelectIndex(i)
-			break
+	for _, group := range app.git.panel.RepositoryChangeGroups() {
+		for _, change := range group.Changes {
+			if group.Root == child && change.Area == gitrepo.AreaStaged {
+				found = app.git.panel.SelectRepositoryChange(gitpanel.RepositoryChange{Root: child, Key: gitdiff.ChangeKey(change)})
+			}
 		}
 	}
 	if !found {
@@ -122,6 +123,183 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 	}
 	if snapshot := gitGroupFixtureSnapshot(t, root); len(snapshot.Changes) != 1 || snapshot.Changes[0].Path != "same.txt" {
 		t.Fatalf("Unstage affected the parent: %+v", snapshot.Changes)
+	}
+}
+
+// A folder of repositories opens Changes for every repository. Checks in two
+// worktrees are staged together, a working change is discarded after its
+// review, and one message commits each staged index. No step opens a
+// repository first, and an unchecked file stays as it was.
+func TestConnectedGitAllChangesStageDiscardAndCommitAcrossRepositories(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	alpha, beta := gitGroupFixtureRepo(t, base, "alpha"), gitGroupFixtureRepo(t, base, "beta")
+	for _, repo := range []string{alpha, beta} {
+		syncGit(t, repo, "config", "user.name", "Fixture")
+		syncGit(t, repo, "config", "user.email", "fixture@example.test")
+		write(filepath.Join(repo, "tracked.txt"), "one\n")
+		syncGit(t, repo, "add", "--", "tracked.txt")
+		syncGit(t, repo, "commit", "-qm", "tracked")
+		write(filepath.Join(repo, "tracked.txt"), "two\n")
+		write(filepath.Join(repo, "new.txt"), "new\n")
+	}
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), base)
+	app := shell.app
+	// Detached Git results reach Update through the shell's own queue, in
+	// the order the core finishes them.
+	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { shell.fifo <- msg }))
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	app.toggleWorkspacePanel(termdock.PanelGit)
+	app.setTermDockHeight(20)
+	runAppCommand(t, app, app.refreshSourceControl())
+	// settle runs the panel's own timers until the user can see done.
+	settle := func(what string, done func() bool) {
+		t.Helper()
+		t.Log("waiting until " + what)
+		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+			runAppCommand(t, app, app.tickGitRepositoryCatalog(time.Now()))
+			runAppCommand(t, app, app.tickGitRepositoryStates(time.Now()))
+			app.paintShellFrame()
+			return done()
+		})
+	}
+	listed := func(root, path string, area gitrepo.ChangeArea) (gitpanel.RepositoryChange, bool) {
+		for _, group := range app.git.panel.RepositoryChangeGroups() {
+			for _, change := range group.Changes {
+				if group.Root == root && change.Path == path && change.Area == area {
+					return gitpanel.RepositoryChange{Root: root, Key: gitdiff.ChangeKey(change)}, true
+				}
+			}
+		}
+		return gitpanel.RepositoryChange{}, false
+	}
+	settle("both repositories list their changes", func() bool {
+		_, a := listed(alpha, "new.txt", gitrepo.AreaUntracked)
+		_, b := listed(beta, "tracked.txt", gitrepo.AreaWorking)
+		return a && b
+	})
+	if !app.git.panel.AllRepositoryChanges() || app.git.panel.Mode() != gitpanel.ModeChanges {
+		t.Fatal("a folder of repositories did not open every repository's Changes")
+	}
+	paint := bufferPlain(app.mainSurf.Buffer())
+	for _, want := range []string{"alpha  2", "beta  2", "tracked.txt", "new.txt", "Changes 4", "Current repository"} {
+		if !strings.Contains(paint, want) {
+			t.Fatalf("missing %q:\n%s", want, paint)
+		}
+	}
+	key := func(root, path string, area gitrepo.ChangeArea) gitpanel.RepositoryChange {
+		t.Helper()
+		target, ok := listed(root, path, area)
+		if !ok {
+			t.Fatalf("%s %s (%v) is not listed", root, path, area)
+		}
+		return target
+	}
+	press := func(focus ui.ComponentID, msg tea.KeyPressMsg) {
+		t.Helper()
+		result := app.rootHandleFocus(focus, msg)
+		if result.Action != nil {
+			cmd, _ := app.handleGitPanelAction(*result.Action)
+			runAppCommand(t, app, cmd)
+		}
+		app.paintShellFrame()
+	}
+	space := tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	// Space on alpha's group checks both of its files; beta keeps new.txt.
+	press(gitpanel.AllChangesID, tea.KeyPressMsg{Code: tea.KeyHome})
+	press(gitpanel.AllChangesID, space)
+	app.git.panel.SelectRepositoryChange(key(beta, "tracked.txt", gitrepo.AreaWorking))
+	press(gitpanel.AllChangesID, space)
+	press(gitpanel.StageSelectedID, tea.KeyPressMsg{Code: tea.KeyEnter})
+	settle("both repositories show what was staged", func() bool {
+		_, a := listed(alpha, "tracked.txt", gitrepo.AreaStaged)
+		_, b := listed(beta, "tracked.txt", gitrepo.AreaStaged)
+		return a && b
+	})
+	if got := gitGroupFixtureSnapshot(t, alpha).StagedPaths(); strings.Join(got, ",") != "new.txt,tracked.txt" {
+		t.Fatalf("alpha staged %v", got)
+	}
+	if snapshot := gitGroupFixtureSnapshot(t, beta); strings.Join(snapshot.StagedPaths(), ",") != "tracked.txt" {
+		t.Fatalf("beta staged %v", snapshot.StagedPaths())
+	}
+
+	// Discard reviews the working bytes of alpha before it restores the index.
+	write(filepath.Join(alpha, "tracked.txt"), "three\n")
+	runAppCommand(t, app, app.refreshGitRepositoryRows([]string{alpha}))
+	settle("alpha lists its new working change", func() bool {
+		_, ok := listed(alpha, "tracked.txt", gitrepo.AreaWorking)
+		return ok
+	})
+	app.git.panel.SelectRepositoryChange(key(alpha, "tracked.txt", gitrepo.AreaWorking))
+	press(gitpanel.AllChangesID, tea.KeyPressMsg{Code: 'd', Text: "d"})
+	settle("Discard shows its review", func() bool { return app.git.discardPreview != nil })
+	if got := app.git.discardPreview.Comparison.RepositoryRoot; got != alpha {
+		t.Fatalf("Discard reviewed %q, want alpha", got)
+	}
+	app.confirmTreeDelete()
+	settle("alpha no longer lists the discarded change", func() bool {
+		_, ok := listed(alpha, "tracked.txt", gitrepo.AreaWorking)
+		return !ok
+	})
+	if got := read(filepath.Join(alpha, "tracked.txt")); got != "two\n" {
+		t.Fatalf("Discard left %q", got)
+	}
+
+	// One message commits what each repository has staged.
+	app.git.panel.SetMessage("Commit two repositories")
+	app.paintShellFrame()
+	if paint := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(paint, "Commit 3 in 2 repositories") {
+		t.Fatalf("Commit does not name the staged files and repositories:\n%s", paint)
+	}
+	press(gitpanel.CommitID, tea.KeyPressMsg{Code: tea.KeyEnter})
+	settle("Commit lists the staged repositories", func() bool {
+		if menu := app.LastContextMenu; menu != nil {
+			for _, section := range menu.Sections {
+				for _, item := range section.Items {
+					if item.Label == "Commit selected repositories…" {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	})
+	item := findGitRefMenuItem(t, app, "Commit selected repositories…")
+	app.closeContextMenu()
+	item.Action()
+	app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if result := gitGroupFixtureResult(t, app, cmd); len(result.outcomes) != 2 || result.outcomes[0].state != "Committed" || result.outcomes[1].state != "Committed" {
+		t.Fatalf("commits did not complete: %+v", result.outcomes)
+	}
+	for repo, left := range map[string]string{alpha: "", beta: "new.txt"} {
+		snapshot := gitGroupFixtureSnapshot(t, repo)
+		var paths []string
+		for _, change := range snapshot.Changes {
+			paths = append(paths, change.Path)
+		}
+		if snapshot.RecentCommits[0].Subject != "Commit two repositories" || strings.Join(paths, ",") != left {
+			t.Fatalf("%s after commit: %+v", filepath.Base(repo), snapshot)
+		}
+	}
+	if app.git.panel.Message() != "" {
+		t.Fatalf("the committed message stayed: %q", app.git.panel.Message())
 	}
 }
 

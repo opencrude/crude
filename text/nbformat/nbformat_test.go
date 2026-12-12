@@ -13,6 +13,12 @@ import (
 	"testing"
 )
 
+// marshalFresh always serializes the model, even when nothing changed.
+func (nb *Notebook) marshalFresh() []byte {
+	root, _ := nb.toNode(nb.ctx())
+	return nb.write(root)
+}
+
 func readFixture(t testing.TB, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))

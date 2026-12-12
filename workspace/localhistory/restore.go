@@ -16,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	crudediff "crude/text/unidiff"
+
+	"crude/workspace/fileio"
 )
 
 func (s *Store) PlanRestore(ctx context.Context, targetSnapshotID string, opts SnapshotOptions) (RestorePlan, error) {
@@ -243,7 +245,7 @@ func (s *Store) changeDiff(path string, target, current *Entry) string {
 		if err != nil {
 			return ""
 		}
-		before, err = os.ReadFile(p)
+		before, err = fileio.ReadFileSharedDelete(p)
 		if err != nil || len(before) > maxPreview {
 			return "Binary or large file change"
 		}

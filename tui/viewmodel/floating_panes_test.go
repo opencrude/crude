@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/screens/termdock"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -454,8 +455,8 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 	}
 
 	text := paneWindowText(t, app, group)
-	if first, _, _ := strings.Cut(text, "\n"); !strings.Contains(first, "+") || !strings.Contains(first, "⇲") {
-		t.Fatalf("title bar lacks + and ⇲: %q", first)
+	if first, _, _ := strings.Cut(text, "\n"); !strings.Contains(first, "+") || !strings.Contains(first, termdock.DockWindow.ForFont(app.rootHost.Tokens().NerdFont())) {
+		t.Fatalf("title bar lacks New tab and Dock: %q", first)
 	}
 	x, y := pw.fw.Position()
 	plusX := x + w - 3 - 2*ui.TitleActionWidth + 1

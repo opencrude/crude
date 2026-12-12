@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"crude/workspace/docsave"
+	"crude/workspace/fileio"
 	"crude/workspace/livedoc"
 
 	tea "charm.land/bubbletea/v2"
@@ -230,7 +231,7 @@ type editorDiskResultMsg struct {
 func (m *App) refreshEditorDiskCmd(ed *editor.Editor) tea.Cmd {
 	path, revision, generation, diskGeneration := ed.FilePath(), ed.Revision(), m.workspaces.switchGen.Load(), ed.DiskGeneration()
 	return func() tea.Msg {
-		data, err := os.ReadFile(path)
+		data, err := fileio.ReadFileSharedDelete(path)
 		missing := errors.Is(err, os.ErrNotExist)
 		if missing {
 			err = nil

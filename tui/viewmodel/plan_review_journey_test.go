@@ -77,7 +77,7 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 	}
 	app.setFocusEditor()
 	app.paintShellFrame()
-	if frame := frameText(app); !strings.Contains(frame, "✎ Revision 1  [ Implement ]") || !strings.Contains(frame, "Implement and test addition") {
+	if frame := frameText(app); !strings.Contains(frame, "Revision 1  [ Implement ]") || !strings.Contains(frame, "Implement and test addition") {
 		t.Fatalf("plan editor lacks its review bar:\n%s", frame)
 	}
 

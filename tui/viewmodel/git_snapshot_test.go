@@ -172,6 +172,7 @@ func TestRepositoryEventReconcilesHeaderWithoutOpeningPanel(t *testing.T) {
 // changed-file count both come from the reconciled snapshot.
 func TestHeaderGitIdentityFollowsRepository(t *testing.T) {
 	app := newTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
 	root := newGitRepoFixture(t)
 	wsOf(app).RootPath = root
 	wsOf(app).Git = gitrepo.New(root)
@@ -183,7 +184,7 @@ func TestHeaderGitIdentityFollowsRepository(t *testing.T) {
 	if len(snapshot.Changes) != 1 {
 		t.Fatalf("changes = %#v, want the uncommitted modification", snapshot.Changes)
 	}
-	if segment := headerGitSegment(t, app); !strings.Contains(segment, "work") || !strings.Contains(segment, "✎ 1") {
+	if segment := headerGitSegment(t, app); !strings.Contains(segment, "work") || !strings.Contains(segment, "* 1") {
 		t.Fatalf("header Git segment = %q, want the branch and one changed file", segment)
 	}
 
@@ -196,7 +197,7 @@ func TestHeaderGitIdentityFollowsRepository(t *testing.T) {
 	if snapshot.Branch != "other" || len(snapshot.Changes) != 0 {
 		t.Fatalf("reconciled snapshot = %+v, want branch other with a clean tree", snapshot)
 	}
-	if segment := headerGitSegment(t, app); strings.Contains(segment, "✎") {
+	if segment := headerGitSegment(t, app); strings.Contains(segment, "*") {
 		t.Fatalf("header Git segment = %q, want the change count dropped after the commit", segment)
 	}
 	identity := headerGitSegment(t, app)

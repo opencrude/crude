@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"crude/tui/cell"
-	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -103,8 +102,7 @@ func (v View) Label() string {
 }
 
 // Icon returns the rail glyph for the view. Nerd-font codepoints come from
-// the same coverage the file tree already relies on; the fallbacks are BMP
-// symbols with neutral east-asian width so column math is unaffected.
+// the same coverage the file tree already relies on; the fallbacks are ASCII initials.
 func (v View) Icon(nerdFont bool) string {
 	if v == ViewSettings {
 		return SettingsIcon(nerdFont)
@@ -126,19 +124,21 @@ func (v View) Icon(nerdFont bool) string {
 	}
 	switch v {
 	case ViewAgents:
-		return "◈"
+		return "A"
 	case ViewWorkspaces:
-		return "▦"
+		return "W"
 	case ViewRemotes:
-		return "↔"
+		return "R"
 	default:
-		return "▤"
+		return "F"
 	}
 }
 
-// Glyph is the non-nerd-font rail symbol. Kept for callers that only need a
-// stable single-cell identity for a view.
-func (v View) Glyph() string { return v.Icon(false) }
+// Title adds a view icon only when the font supports it. The plain
+// initial belongs to the bare rail, not a menu with a full label.
+func (v View) Title(label string, nerd bool) string {
+	return ui.ActionIcon{Nerd: v.Icon(true)}.Prefix(nerd, label)
+}
 
 // SettingsIcon is the manage control pinned to the bottom of the rail.
 // nf-fa-cogs is the denser two-cog glyph the Agents entry used to carry;
@@ -147,7 +147,7 @@ func SettingsIcon(nerdFont bool) string {
 	if nerdFont {
 		return "\uf085" // nf-fa-cogs
 	}
-	return "⚙"
+	return "S"
 }
 
 var views = []View{ViewFiles, ViewAgents, ViewWorkspaces, ViewRemotes}
@@ -192,7 +192,6 @@ func New(th *theme.Theme) *Screen {
 	s.border = ui.NewSplitDivider(ui.NewID(ScreenID, "border"), nil)
 	s.border.SetResizable(false)
 	s.SetTokens(s.tokens)
-	s.applyTheme(th)
 	return s
 }
 
@@ -262,6 +261,8 @@ func (s *Screen) SetBadge(v View, n int) {
 // SetTokens applies the rail and its border's theme.
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
+	s.th = tokens.Theme()
+	s.nerdFont = tokens.NerdFont()
 	s.border.SetTokens(tokens)
 	s.border.SetForeground(tokens.TreeBorderFg())
 }
@@ -270,13 +271,7 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 	if th == nil {
 		return
 	}
-	s.th = th
 	s.SetTokens(ui.NewTokenSet(th))
-	s.applyTheme(th)
-}
-
-func (s *Screen) applyTheme(th *theme.Theme) {
-	s.nerdFont = panelchrome.NerdFont(th)
 }
 
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {

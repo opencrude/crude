@@ -46,7 +46,7 @@ func TestTerminalUsabilityVisualAcceptance(t *testing.T) {
 	output := "\x1b[2J\x1b[H" + strings.ReplaceAll(fixture.Output, "\n", "\r\n") + "QR_READY\r\n"
 	command, args := testterminal.Command(t, "emit-after-key", output)
 	model := &terminalUsabilityVisualModel{
-		App: app, command: command, args: args,
+		captureShell: captureShell{App: app}, command: command, args: args,
 	}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -72,7 +72,7 @@ func TestTerminalUsabilityVisualAcceptance(t *testing.T) {
 }
 
 type terminalUsabilityVisualModel struct {
-	*App
+	captureShell
 	command          string
 	args             []string
 	terminal         string
@@ -89,8 +89,8 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			service, generation, controller := m.terminalService(), m.workspaces.switchGen.Load(), m.terminals.controller()
-			return m, m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+			service, generation, controller := m.App.terminalService(), m.App.workspaces.switchGen.Load(), m.App.terminals.controller()
+			return m, m.App.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 				info, err := service.Create(terminalruntime.CreateOptions{Command: m.command, Args: m.args, Cols: 80, Rows: 24})
 				if barrier, ok := service.(shellport.TerminalInventoryBarrier); err == nil && ok {
 					err = barrier.AwaitInventory(ctx)
@@ -102,8 +102,8 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 				return result
 			})
 		case tea.KeyF3:
-			m.terminals.dockHeight = 22
-			m.forceFrame()
+			m.App.terminals.dockHeight = 22
+			m.App.forceFrame()
 			return m, nil
 		case tea.KeyF4:
 			// Print only after the native child is raw/ready and the real
@@ -113,32 +113,32 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 				m.failures = append(m.failures, "native child or resized terminal was not ready for QR output")
 				return m, nil
 			}
-			if screen := m.terminals.screens[m.terminal]; screen != nil {
-				return m, m.terminalCommand(shellterm.Command{ID: m.terminal, Kind: shellterm.CommandKey, Key: terminalvt.Key{Code: 'q', Text: "q"}})
+			if screen := m.App.terminals.screens[m.terminal]; screen != nil {
+				return m, m.App.terminalCommand(shellterm.Command{ID: m.terminal, Kind: shellterm.CommandKey, Key: terminalvt.Key{Code: 'q', Text: "q"}})
 			}
 			m.failures = append(m.failures, "terminal screen is absent")
 			return m, nil
 		case tea.KeyF5:
 			// Keep both the progress rule and native terminal visible, with
 			// input still in the terminal. Only the product clock drives paint.
-			m.terminals.dockHeight = 8
-			m.launcher.screen.BeginLoad(m.ws.RootPath())
+			m.App.terminals.dockHeight = 8
+			m.App.launcher.screen.BeginLoad(m.App.ws.RootPath())
 			m.sampleAnimation, m.animationChanges, m.animationCells = true, 0, nil
-			m.forceFrame()
+			m.App.forceFrame()
 			return m, nil
 		case tea.KeyF6:
 			m.sampleAnimation = false
-			if m.animationChanges < 30 || !m.terminalOwnsKeys() {
+			if m.animationChanges < 30 || !m.App.terminalOwnsKeys() {
 				m.failures = append(m.failures, fmt.Sprintf("independent animation did not advance with terminal focus: %d frames", m.animationChanges))
 			}
-			m.launcher.screen.FinishLoad(m.ws.RootPath(), nil, nil)
-			m.forceFrame()
+			m.App.launcher.screen.FinishLoad(m.App.ws.RootPath(), nil, nil)
+			m.App.forceFrame()
 			return m, nil
 		case tea.KeyF8:
 			// View commits incremental terminal output. Calling it from an
 			// assertion consumes a frame that Bubble Tea will never present.
 			// Observe the last painted cells without running the renderer.
-			plain := bufferPlain(m.mainSurf.Buffer())
+			plain := bufferPlain(m.App.mainSurf.Buffer())
 			if !strings.Contains(plain, "QR_READY") || !strings.Contains(plain, "▄▄▄▄▄▄▄▄") || !strings.Contains(plain, "Terminal 1") {
 				m.failures = append(m.failures, "native PTY QR, output marker, or stable terminal name did not paint")
 			}
@@ -164,7 +164,7 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 func (m *terminalUsabilityVisualModel) View() tea.View {
 	view := m.App.View()
 	if m.sampleAnimation {
-		if rect, ok := m.rootHost.ScreenRect("launcher/rule"); ok && !rect.Empty() {
+		if rect, ok := m.App.rootHost.ScreenRect("launcher/rule"); ok && !rect.Empty() {
 			cells := clockRegion(m.App, rect)
 			if len(m.animationCells) == len(cells) && !slices.Equal(m.animationCells, cells) {
 				m.animationChanges++
@@ -176,7 +176,7 @@ func (m *terminalUsabilityVisualModel) View() tea.View {
 }
 
 func TestTerminalVisualFailureIsRetainedUntilTheRendererStops(t *testing.T) {
-	model := &terminalUsabilityVisualModel{App: newFullTestApp(t)}
+	model := &terminalUsabilityVisualModel{captureShell: captureShell{App: newFullTestApp(t)}}
 	// This deliberately fails a visual check. It must retain the finding, not
 	// fail testing.T (which would write over the live TUI) or write a sentinel.
 	model.Update(tea.KeyPressMsg{Code: tea.KeyF8})

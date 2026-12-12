@@ -6,6 +6,7 @@ import (
 	"crude/workspace/gitrepo"
 
 	"crude/core/shellport"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
@@ -28,10 +29,8 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 			local = append(local, branch)
 		}
 	}
-	st := &ui.ContextMenuState{Title: "⑂ " + snapshot.Branch, SearchPlaceholder: "Find a branch"}
-	if snapshot.Branch == "" {
-		st.Title = "⑂ Branches"
-	}
+	title := firstNonempty(snapshot.Branch, "Branches")
+	st := &ui.ContextMenuState{Title: ui.ActionIcon{Nerd: gitdiff.BranchIcon(true)}.Prefix(m.rootHost.Tokens().NerdFont(), title), SearchPlaceholder: "Find a branch"}
 	if len(local) > 0 {
 		st.Sections = append(st.Sections, ui.ContextMenuSection{
 			SectionLabel: "Local",

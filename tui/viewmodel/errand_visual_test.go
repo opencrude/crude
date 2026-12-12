@@ -51,9 +51,9 @@ func TestErrandAndTabTooltipVisualAcceptance(t *testing.T) {
 	app.activateAgentWindowTab(main)
 	app.composer.input.SetInput("Main session draft stays here.")
 	runAppCommand(t, app, app.taskWorkspaceErrand("<tool_setup_task>Set up YAML</tool_setup_task>", "Set up 1 code intelligence tool: yaml-language-server."))
-	model := &errandVisualModel{App: app, release: gate.Release, file: file}
+	model := &errandVisualModel{captureShell: captureShell{App: app}, release: gate.Release, file: file}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.SetProgram(program)
+	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	var pump sync.WaitGroup
 	pump.Go(func() {
@@ -87,7 +87,7 @@ func TestErrandAndTabTooltipVisualAcceptance(t *testing.T) {
 }
 
 type errandVisualModel struct {
-	*App
+	captureShell
 	release func()
 	file    string
 	phase   int
@@ -105,32 +105,32 @@ func (m *errandVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF5:
 			// Show Workspace without a pointer path the capture
 			// cannot know in advance.
-			m.toggleWorkspacePanel(termdock.PanelWorkspace)
-			m.forceFrame()
+			m.App.toggleWorkspacePanel(termdock.PanelWorkspace)
+			m.App.forceFrame()
 			return m, nil
 		case tea.KeyF4:
 			ok := false
-			draft := m.composer.input.Value() == "Main session draft stays here."
+			draft := m.App.composer.input.Value() == "Main session draft stays here."
 			// Errand never takes the user's tab: it stays minimized and its
 			// tab is not selected.
-			errand := m.workspaceErrandAgent()
-			kept := m.AgentView.IsHidden(errand) && m.Win.ActiveTab() != nil && m.Win.ActiveTab().Title != m.agentTabTitle(errand)
+			errand := m.App.workspaceErrandAgent()
+			kept := m.App.AgentView.IsHidden(errand) && m.App.Win.ActiveTab() != nil && m.App.Win.ActiveTab().Title != m.App.agentTabTitle(errand)
 			switch m.phase {
 			case 0:
 				// The painted tooltip, not only its state, must show the path.
-				ok = m.overlayHost.IsOpen(ui.OverlayTooltip) && strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(tooltipText(m.App), "│", "")), ""), m.file)
+				ok = m.App.overlayHost.IsOpen(ui.OverlayTooltip) && strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(tooltipText(m.App), "│", "")), ""), m.file)
 			case 1:
-				ok = m.overlayHost.IsOpen(ui.OverlayAgentPrompt) && len(m.agents.prompts) == 1 && !m.agents.prompts[0].inline &&
+				ok = m.App.overlayHost.IsOpen(ui.OverlayAgentPrompt) && len(m.App.agents.prompts) == 1 && !m.App.agents.prompts[0].inline &&
 					kept && draft
 			case 2:
-				ok = len(m.agents.prompts) == 0 && !m.overlayHost.IsOpen(ui.OverlayAgentPrompt) && kept && draft
+				ok = len(m.App.agents.prompts) == 0 && !m.App.overlayHost.IsOpen(ui.OverlayAgentPrompt) && kept && draft
 			case 3:
-				ok = m.AgentView.ActiveID() == errand && m.ActiveSession == m.ws.SessionsByAgent()[errand] &&
+				ok = m.App.AgentView.ActiveID() == errand && m.App.ActiveSession == m.App.ws.SessionsByAgent()[errand] &&
 					!strings.Contains(ansi.Strip(m.View().RenderContent()), "Give Errand a task")
 			}
 			if !ok {
 				m.failure = fmt.Errorf("phase %d: required state was not reached (prompt=%v prompts=%d active=%q kept=%v draft=%q)",
-					m.phase, m.overlayHost.IsOpen(ui.OverlayAgentPrompt), len(m.agents.prompts), m.AgentView.ActiveID(), kept, m.composer.input.Value())
+					m.phase, m.App.overlayHost.IsOpen(ui.OverlayAgentPrompt), len(m.App.agents.prompts), m.App.AgentView.ActiveID(), kept, m.App.composer.input.Value())
 			} else {
 				m.phase++
 			}

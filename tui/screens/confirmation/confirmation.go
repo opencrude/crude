@@ -124,8 +124,8 @@ type ResultMsg struct {
 	Remember bool
 }
 
-// CancelMsg is distinct from ResultMsg: Escape stops the active turn without
-// representing the stop as an explicit permission denial.
+// CancelMsg asks the shell to confirm Stop. Keep the permission pending
+// until the user actually chooses to stop.
 type CancelMsg struct{ Target *Screen }
 
 type Screen struct {
@@ -434,7 +434,7 @@ func (s *Screen) cancel() ui.EventResult {
 	if s.remember != nil {
 		return s.result(conversation.ModelSwitchCancel)
 	}
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "panel.close"}, Cmd: func() tea.Msg {
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg {
 		return CancelMsg{Target: s}
 	}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }

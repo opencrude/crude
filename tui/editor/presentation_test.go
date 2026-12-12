@@ -82,7 +82,7 @@ func TestPresentationKeepsInlaysLiteralAndDiagnosticLaneVisible(t *testing.T) {
 	e.SetPresentation(setting.Editor{LineNumbers: false, RenderWhitespace: "all"})
 	b := renderTestInlays(e, 80, 8, false)
 	x := e.GutterWidth()
-	if e.gutterGeometry().numberW != 0 || b.Get(0, 0).Content != ui.DiagnosticGlyph(DiagError) {
+	if e.gutterGeometry().numberW != 0 || b.Get(0, 0).Content != ui.DiagnosticGlyph(DiagError, e.tokens.NerdFont()) {
 		t.Fatal("line-number setting hid the diagnostic lane")
 	}
 	for col, want := range map[int]rune{0: '→', 4: 'h', 8: ' ', 13: ' ', 14: 'f', 17: '·'} {

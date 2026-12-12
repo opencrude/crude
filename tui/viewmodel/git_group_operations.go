@@ -15,6 +15,7 @@ import (
 	"crude/core/coreclient"
 	"crude/core/shellport"
 	"crude/tui/rendering"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 )
@@ -65,6 +66,9 @@ type gitGroupOutcome struct {
 type gitGroupResultMsg struct {
 	remote   sourceControlResultMsg
 	outcomes []gitGroupOutcome
+	rows     []gitGroupRow
+	kind     gitGroupKind
+	message  string
 }
 
 func (m *App) gitGroupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
@@ -520,7 +524,8 @@ func (m *App) openGitGroupReview(target gitGroupTarget, rows []gitGroupRow) {
 	}
 	if ready {
 		sections = append(sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: string(target.kind) + " selected repositories…", Action: func() {
-			if target.kind == gitGroupCommit {
+			// Changes for every repository already has the message.
+			if target.kind == gitGroupCommit && target.message == "" {
 				m.promptGitGroupCommit(target, rows)
 			} else {
 				m.confirmGitGroup(target, rows)
@@ -626,7 +631,7 @@ func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
 	}
 	return func() tea.Msg {
 		msg := run().(sourceControlResultMsg)
-		return gitGroupResultMsg{remote: msg, outcomes: outcomes}
+		return gitGroupResultMsg{remote: msg, outcomes: outcomes, rows: rows, kind: target.kind, message: target.message}
 	}
 }
 
@@ -828,6 +833,16 @@ func (m *App) applyGitGroupResult(msg gitGroupResultMsg) tea.Cmd {
 		return nil
 	}
 	cmd := m.applySourceControlResult(msg.remote)
+	// Every repository in the group can have changed: read their rows again,
+	// and clear the shared commit message after a complete commit.
+	roots := make([]string, 0, len(msg.rows))
+	for _, row := range msg.rows {
+		roots = append(roots, row.root)
+	}
+	cmd = tea.Batch(cmd, m.refreshGitRepositoryRows(roots))
+	if msg.kind == gitGroupCommit && msg.remote.err == nil && msg.message != "" {
+		m.git.panel.CompleteCommit(gitpanel.CommitRequest{Message: msg.message})
+	}
 	sections := []ui.ContextMenuSection{{SectionLabel: msg.remote.remoteLabel + " results", Items: []ui.ContextMenuItem{{Label: "Close"}}}}
 	var detail []string
 	for _, row := range msg.outcomes {

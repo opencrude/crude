@@ -157,7 +157,7 @@ func TestGitDailyVisual(t *testing.T) {
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	openRepoActionsForTest(t, app)
 	app.closeContextMenu()
-	model := &gitDailyVisual{App: app, child: child, branch: branch}
+	model := &gitDailyVisual{captureShell: captureShell{App: app}, child: child, branch: branch}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -203,7 +203,7 @@ func TestGitStashPickerKeepsWindowAndSelectedFile(t *testing.T) {
 }
 
 type gitDailyVisual struct {
-	*App
+	captureShell
 	child  string
 	branch gitrepo.BranchSummary
 	marked string
@@ -237,7 +237,7 @@ func TestGitReviewDecisionsVisual(t *testing.T) {
 	if app.LastContextMenu == nil || app.LastContextMenu.Title != "Review rebase plan" {
 		t.Fatal("review did not open")
 	}
-	model := &gitDailyVisual{App: app}
+	model := &gitDailyVisual{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -255,9 +255,9 @@ func (m *gitDailyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			for _, c := range m.git.panel.Snapshot().Changes {
+			for _, c := range m.App.git.panel.Snapshot().Changes {
 				if c.Path == "invoice-export.csv" {
-					if it, ok := m.gitIgnoreItem(c); ok {
+					if it, ok := m.App.gitIgnoreItem(c); ok {
 						it.Action()
 						break
 					}
@@ -265,16 +265,16 @@ func (m *gitDailyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case tea.KeyF3:
-			target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: m.git.panel.Snapshot().RepositoryRoot, port: m.ws.(shellport.GitRepositories)}
-			m.chooseGitStashFiles(target)
+			target := gitRefTarget{owner: m.App.workspaces.switchGen.Load(), repositoryGen: m.App.git.repositoryGen, root: m.App.git.panel.Snapshot().RepositoryRoot, port: m.App.ws.(shellport.GitRepositories)}
+			m.App.chooseGitStashFiles(target)
 			return m, nil
 		case tea.KeyF4:
-			return m, m.openGitRepositoryActions(m.child)
+			return m, m.App.openGitRepositoryActions(m.child)
 		case tea.KeyF6:
-			m.closeContextMenu()
-			return m, m.readGitPushMode("origin", "billing", false, true)
+			m.App.closeContextMenu()
+			return m, m.App.readGitPushMode("origin", "billing", false, true)
 		case tea.KeyF8:
-			return m, m.compareGitBranches(m.git.panel.Snapshot(), m.branch)
+			return m, m.App.compareGitBranches(m.App.git.panel.Snapshot(), m.branch)
 		case tea.KeyF9:
 			return m, tea.Quit
 		}
@@ -283,9 +283,9 @@ func (m *gitDailyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if path := os.Getenv("CRUDE_CAPTURE_EVIDENCE"); path != "" {
 		mark := ""
 		switch {
-		case m.LastContextMenu != nil && m.LastContextMenu.Title == "Review force-with-lease":
+		case m.App.LastContextMenu != nil && m.App.LastContextMenu.Title == "Review force-with-lease":
 			mark = "lease"
-		case m.LastContextMenu != nil && m.LastContextMenu.Title == "Review rebase plan":
+		case m.App.LastContextMenu != nil && m.App.LastContextMenu.Title == "Review rebase plan":
 			mark = "plan"
 		case m.child != "" && m.marked == "":
 			mark = "repositories"

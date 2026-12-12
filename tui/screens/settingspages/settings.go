@@ -23,6 +23,7 @@ import (
 	"crude/text/textencoding"
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/capability"
@@ -255,9 +256,14 @@ type Model struct {
 }
 
 type accountEdit struct {
-	basic            *ui.FormModel
-	advanced, clone  bool
-	disconnect       bool
+	basic           *ui.FormModel
+	advanced, clone bool
+	disconnect      bool
+	// connecting is the first wizard step of a new account: the user picks
+	// how to connect before seeing any field.
+	connecting       bool
+	choose           *ui.FormModel
+	check            accountCheck
 	cancelSignIn     context.CancelFunc
 	suggestedLabel   string
 	forgetCompaction bool
@@ -265,6 +271,14 @@ type accountEdit struct {
 	draft            provider.Account
 	seedID           string
 	isNew            bool
+}
+
+// accountCheck is the last connection check of an account draft.
+type accountCheck struct {
+	generation    uint64
+	running, done bool
+	models        int
+	err           string
 }
 
 const (
@@ -768,7 +782,7 @@ func (m *Model) beginAccountEdit(create bool, providerID string) error {
 	if m.accountBusy {
 		return nil
 	}
-	edit := &accountEdit{isNew: create}
+	edit := &accountEdit{isNew: create, connecting: create && providerID == ""}
 	if create {
 		id, err := provider.NewAccountID()
 		if err != nil {
@@ -840,6 +854,17 @@ func (e *accountEdit) signingOut() bool {
 	return e.disconnect && (setting.AccountChange{Before: e.original, After: &e.draft}).DisconnectsChatGPT()
 }
 
+// effectiveAccount gives Check and Add the same connection. Keep the optional
+// key field editable in the draft; a saved keyless connection must explicitly
+// say that it needs no credentials.
+func (e *accountEdit) effectiveAccount() provider.Account {
+	a := provider.CloneAccount(e.draft)
+	if a.ProviderID == "custom" && a.Connection.AuthType == provider.AuthProtocol && a.APIKey == "" {
+		a.Connection.AuthType = provider.AuthNone
+	}
+	return a
+}
+
 func (m *Model) accountEditChange() (setting.AccountChange, error) {
 	if m.accountEditor == nil {
 		return setting.AccountChange{}, fmt.Errorf("no account editor is open")
@@ -851,7 +876,7 @@ func (m *Model) accountEditChange() (setting.AccountChange, error) {
 		return setting.AccountChange{}, fmt.Errorf("correct the highlighted fields")
 	}
 	edit := m.accountEditor
-	a := edit.draft
+	a := edit.effectiveAccount()
 	if a.ProviderID == "" || a.ID == "" {
 		return setting.AccountChange{}, fmt.Errorf("choose a starting connection")
 	}
@@ -876,7 +901,6 @@ func (m *Model) accountEditChange() (setting.AccountChange, error) {
 		}
 		return setting.AccountChange{}, fmt.Errorf("configure this account's credentials")
 	}
-	a = provider.CloneAccount(a)
 	change := setting.AccountChange{ID: a.ID, ProviderID: a.ProviderID, Before: edit.original, After: &a, ForgetCompaction: edit.forgetCompaction}
 	return change, nil
 }
@@ -1952,28 +1976,6 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 			}
 			return
 		}
-		if fieldID == accountFieldSeed && m.accountEditor.isNew && !m.accountEditor.clone {
-			id := m.value(catAccounts, fieldID)
-			seed, valid := provider.DefaultTemplates()[id]
-			if !valid {
-				return
-			}
-			m.stopSignIn()
-			m.resetPlanUsage()
-			m.accountError = ""
-			edit := m.accountEditor
-			if edit.draft.Label == edit.suggestedLabel || edit.draft.Label == "" {
-				edit.suggestedLabel = m.suggestAccountName(seed.Name)
-				edit.draft.Label = edit.suggestedLabel
-			}
-			edit.advanced = false
-			m.accountEditor.seedID = id
-			m.accountEditor.draft.ProviderID = id
-			m.accountEditor.draft.Connection = provider.CloneTemplate(seed)
-			m.accountEditor.draft.APIKey, m.accountEditor.draft.OAuth = "", nil
-			m.rebuildAccountsForm()
-			return
-		}
 		m.accountError = ""
 		m.storeAccountForm()
 		if fieldID == accountFieldAuthType || fieldID == accountFieldProtocol {
@@ -2165,10 +2167,12 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.applyAccountChange(msg)
 		}
 	case ModelsMsg:
+		m.settleAccountCheck(msg.ProviderID, msg.AccountID, msg.Generation, len(msg.Models), "")
 		if account, ok := m.accounts[msg.AccountID]; ok && account.ProviderID == msg.ProviderID && msg.Generation > 0 && m.fetchGeneration[accountModelKey(msg.ProviderID, msg.AccountID)] == msg.Generation {
 			m.setModelsForAccount(msg.ProviderID, msg.AccountID, msg.Models)
 		}
 	case ModelsErrorMsg:
+		m.settleAccountCheck(msg.ProviderID, msg.AccountID, msg.Generation, 0, msg.Error)
 		if account, ok := m.accounts[msg.AccountID]; ok && account.ProviderID == msg.ProviderID && msg.Generation > 0 && m.fetchGeneration[accountModelKey(msg.ProviderID, msg.AccountID)] == msg.Generation {
 			m.setModelsErrorForAccount(msg.ProviderID, msg.AccountID, msg.Error)
 		}
@@ -2273,7 +2277,7 @@ func (m *Model) fetchModelsForAccountCmd(providerID, accountID string) tea.Cmd {
 	account, ok := cloneAccounts(m.accounts)[accountID]
 	if m.accountEditor != nil && m.accountEditor.draft.ID == accountID {
 		m.storeAccountForm()
-		account = cloneAccounts(map[string]provider.Account{accountID: m.accountEditor.draft})[accountID]
+		account = m.accountEditor.effectiveAccount()
 		ok = true
 	}
 	if !ok || account.ProviderID != providerID {
@@ -2500,7 +2504,7 @@ func (m *Model) CategoryItems() []ui.ListItem {
 		}
 		item := ui.ListItem{ID: fmt.Sprintf("settings/category/%d", index), Label: category.Name, Payload: index}
 		if m.Scope() == setting.ScopeApplication && m.workspaceOverridesPage(index) {
-			item.Detail = railWorkspaceMarker
+			item.Detail = railWorkspaceMarker.ForFont(panelchrome.NerdFont(m.th))
 			item.Tooltip = "This workspace changes values on this page."
 		}
 		items = append(items, item)
@@ -2509,7 +2513,7 @@ func (m *Model) CategoryItems() []ui.ListItem {
 }
 
 // railWorkspaceMarker tags a page whose values this workspace changes.
-const railWorkspaceMarker = "◇"
+var railWorkspaceMarker = ui.ActionIcon{Text: "W", Nerd: "\ueaf7"}
 
 func (m *Model) workspaceOverridesPage(index int) bool {
 	switch index {

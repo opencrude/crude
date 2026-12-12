@@ -21,7 +21,7 @@ func TestEditorPopoverVisualAcceptance(t *testing.T) {
 	}
 	fixture, _ := newActionConnectedFixture(t, actionConnectedRaw)
 	shell := fixture.shells[0]
-	model := &editorPopoverVisualModel{App: shell.app}
+	model := &editorPopoverVisualModel{captureShell: captureShell{App: shell.app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -47,7 +47,7 @@ func TestEditorPopoverVisualAcceptance(t *testing.T) {
 }
 
 type editorPopoverVisualModel struct {
-	*App
+	captureShell
 	renameSeen, actionsSeen bool
 }
 
@@ -57,7 +57,7 @@ func (m *editorPopoverVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	m.renameSeen = m.renameSeen || m.overlayHost.IsOpen(ui.OverlayTextPrompt)
-	m.actionsSeen = m.actionsSeen || m.overlayHost.IsOpen(codeActionsOverlay)
+	m.renameSeen = m.renameSeen || m.App.overlayHost.IsOpen(ui.OverlayTextPrompt)
+	m.actionsSeen = m.actionsSeen || m.App.overlayHost.IsOpen(codeActionsOverlay)
 	return m, cmd
 }

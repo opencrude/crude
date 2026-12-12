@@ -48,6 +48,9 @@ type sourceControlResultMsg struct {
 	// refresh may supersede evidence, never whether an accepted action worked.
 	mutation  bool
 	completed bool
+	// repositories are other worktrees that the mutation changed. Their rows
+	// in every repository's Changes are read again when it settles.
+	repositories []string
 	// silent marks a watcher-driven reconciliation. Nobody asked for it, so it
 	// never sets the panel's loading state, records a status operation, notifies
 	// a failure, or touches the commit field.
@@ -137,6 +140,7 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 	if msg.gen == 0 || msg.gen <= m.git.readsBoundary || m.git.panel == nil {
 		return nil
 	}
+	refresh := m.refreshGitRepositoryRows(msg.repositories)
 	if !msg.mutation && msg.gen != m.git.refreshGen.Load() {
 		if m.git.readsInFlight == 0 && m.git.prepareDirty {
 			return m.prepareGitChangesIfVisible()
@@ -147,7 +151,7 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 	if msg.err != nil {
 		if msg.completed {
 			m.finishGitWithStatusError(msg)
-			return nil
+			return refresh
 		}
 		if msg.silent {
 			// Unrequested reads never report: a workspace without a repository,
@@ -168,7 +172,7 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 		if m.Feedback != nil {
 			m.Feedback.NotifyErrorDetail(usertext.ReasonOr(msg.err, "Git could not finish the operation"), usertext.Detail(msg.err))
 		}
-		return nil
+		return refresh
 	}
 	if msg.silent {
 		// File bytes can change while every status code stays the same, so a
@@ -187,7 +191,7 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 	if msg.notice != "" && m.Feedback != nil {
 		m.Feedback.NotifyInfo(msg.notice)
 	}
-	cmds := []tea.Cmd{m.prepareGitChangesIfVisible()}
+	cmds := []tea.Cmd{m.prepareGitChangesIfVisible(), refresh}
 	if msg.pushAfterCommit && msg.gen == m.git.refreshGen.Load() && msg.snapshot.RepositoryRoot == m.git.panel.Snapshot().RepositoryRoot && msg.snapshot.Head == m.git.panel.Snapshot().Head {
 		cmds = append(cmds, m.openGitSyncRemotes("Push"))
 	}
@@ -256,10 +260,17 @@ func (m *App) finishGitOperation(generation uint64, state statuscenter.Operation
 	m.ws.Status().FinishOperation(fmt.Sprintf("git:%d", generation), state, errorText)
 }
 
+// discardGitChange discards in the repository that the user reviewed: the
+// preview names it, and the core refuses a preview from another repository.
 func (m *App) discardGitChange(preview gitrepo.DiscardPreview) tea.Cmd {
 	owner := m.ws
-	root := m.git.repository
-	return m.sourceControlMutation(
+	root, other := preview.Comparison.RepositoryRoot, ""
+	if root == "" {
+		root = m.git.repository
+	} else if root != m.git.panel.Snapshot().RepositoryRoot {
+		other = root
+	}
+	cmd := m.sourceControlMutation(
 		"Discarded "+filepath.Base(preview.Comparison.Path)+" · recover through Local History", nil,
 		func(ctx context.Context, _ shellport.GitService) error {
 			if root != "" {
@@ -270,9 +281,43 @@ func (m *App) discardGitChange(preview gitrepo.DiscardPreview) tea.Cmd {
 			return err
 		},
 	)
+	if other == "" {
+		return cmd
+	}
+	return withGitRepositories(cmd, other)
+}
+
+// withGitRepositories names the other worktrees that a mutation changes, so
+// their rows are read again when it settles.
+func withGitRepositories(cmd tea.Cmd, roots ...string) tea.Cmd {
+	return func() tea.Msg {
+		msg := cmd()
+		if result, ok := msg.(sourceControlResultMsg); ok {
+			result.repositories = roots
+			return result
+		}
+		return msg
+	}
+}
+
+// refreshGitRepositoryRows reads the rows of changed worktrees again.
+func (m *App) refreshGitRepositoryRows(roots []string) tea.Cmd {
+	if len(roots) == 0 {
+		return nil
+	}
+	for _, root := range roots {
+		m.git.invalidateRepositoryState(root)
+	}
+	return m.tickGitRepositoryStates(time.Now())
 }
 
 func (m *App) startDiscardGitChange(change gitrepo.Change) {
+	m.startDiscardGitChangeAt("", change)
+}
+
+// startDiscardGitChangeAt reviews a working change of root, or of the open
+// repository when root is empty, before it can be discarded.
+func (m *App) startDiscardGitChangeAt(root string, change gitrepo.Change) {
 	if change.Area == gitrepo.AreaUntracked {
 		m.Feedback.NotifyError("Discard never deletes untracked files")
 		return
@@ -282,7 +327,9 @@ func (m *App) startDiscardGitChange(change gitrepo.Change) {
 	m.git.discardPreview = nil
 	m.git.discardSequence++
 	sequence, generation, owner := m.git.discardSequence, m.workspaces.switchGen.Load(), m.ws
-	root := m.git.repository
+	if root == "" {
+		root = m.git.repository
+	}
 	m.startSourceControlMutation(func() tea.Msg {
 		ctx, cancel := m.git.sourceControlContext()
 		defer cancel()
@@ -860,6 +907,18 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 	case gitpanel.ActionOpenRepositoryChange:
 		target, _ := action.Payload.(gitpanel.RepositoryChange)
 		return m.openGitRepositoryChange(target), true
+	case gitpanel.ActionStageRepositories, gitpanel.ActionUnstageRepositories:
+		sets, _ := action.Payload.([]gitpanel.RepositoryChangeSet)
+		return m.stageGitRepositories(sets, action.ID == gitpanel.ActionStageRepositories), true
+	case gitpanel.ActionDiscardRepositoryChange:
+		if set, ok := action.Payload.(gitpanel.RepositoryChangeSet); ok && len(set.Changes) == 1 && m.gitRepositoryListed(set.Root) {
+			m.startDiscardGitChangeAt(set.Root, set.Changes[0])
+		}
+		return nil, true
+	case gitpanel.ActionCommitRepositories:
+		message, _ := action.Payload.(string)
+		m.commitGitRepositories(message)
+		return nil, true
 	case gitpanel.ActionRefresh:
 		m.git.repositoryCatalog.next = time.Time{}
 		if m.showingGitAllChanges() {

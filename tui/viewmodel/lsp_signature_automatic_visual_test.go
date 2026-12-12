@@ -146,7 +146,7 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 	m := &automaticSignatureVisualModel{
 		featureVisualModel: &featureVisualModel{
 			controlVisualModel: &controlVisualModel{
-				App: shell.app, runtime: coreRuntime, root: root, path: filepath.Join(root, "source.go"),
+				captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: filepath.Join(root, "source.go"),
 				ctx: t.Context(), completed: map[int]bool{},
 			},
 			settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_AUTOMATIC_SIGNATURE_VISUAL_RESULT"),
@@ -164,8 +164,8 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 				t.Error(err)
 			}
 		}
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := coreRuntime.Close(); err != nil {
@@ -208,7 +208,7 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, stopPump := context.WithCancel(t.Context())
 	var workers sync.WaitGroup
 	defer func() {
@@ -225,7 +225,7 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			m.driveAutomaticSignatureVisual(pumpCtx)
@@ -243,7 +243,7 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 	if m.phase != 11 {
 		t.Fatalf("automatic parameter observations incomplete: %d/11", m.phase)
 	}
-	if m.rootHost.HasPointerCapture() {
+	if m.App.rootHost.HasPointerCapture() {
 		t.Error("automatic parameter journey left pointer capture armed")
 	}
 }
@@ -354,8 +354,8 @@ func (m *automaticSignatureVisualModel) setupAutomaticSignature() error {
 	}
 	m.program.Send(tea.KeyPressMsg{Code: 'P', Text: automaticSignatureVisualDraft})
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.composer.input.Value() != automaticSignatureVisualDraft {
-			return fmt.Errorf("ordinary fixture draft input not retained: %q", v.composer.input.Value())
+		if v.App.composer.input.Value() != automaticSignatureVisualDraft {
+			return fmt.Errorf("ordinary fixture draft input not retained: %q", v.App.composer.input.Value())
 		}
 		return nil
 	}); err != nil {
@@ -373,19 +373,19 @@ func (m *automaticSignatureVisualModel) setupAutomaticSignature() error {
 		}
 	}
 	if err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		source, ready := ed.CurrentInsightSource()
-		if !ready || !v.ws.LSPMgr().ServerReady() || v.focusTarget() != FocusEditor ||
+		if !ready || !v.App.ws.LSPMgr().ServerReady() || v.App.focusTarget() != FocusEditor ||
 			ed.Value() != automaticSignatureVisualSource || ed.Modified() || ed.HasSelection() ||
 			ed.DocumentState().PendingEdits != 0 || source.Kind != "canonical" || source.Path != m.path ||
 			source.DocumentID == "" || source.Lifetime == "" || source.WorkspaceGeneration == "" {
 			return fmt.Errorf("fixture lacks focused, acknowledged literal source and ready installed provider")
 		}
-		if v.lsp.signature != nil || v.overlayHost.IsOpen(signatureHelpID) {
+		if v.App.lsp.signature != nil || v.App.overlayHost.IsOpen(signatureHelpID) {
 			return fmt.Errorf("opening a source file fabricated parameter help")
 		}
 		m.initial, m.last = source, source
-		m.settings = setting.CloneLSP(v.ws.LSPMgr().Settings())
+		m.settings = setting.CloneLSP(v.App.ws.LSPMgr().Settings())
 		m.trust = m.retained.LoadAppSettings().Analysis
 		return featureVisualPaint(v, "var _ = join")
 	}); err != nil {
@@ -425,7 +425,7 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 	var paint string
 	var caretX, caretY, cardX, cardY, cardW, cardH int
 	if err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		source, ready := ed.CurrentInsightSource()
 		line, col := ed.LSPCursorPosition()
 		if !ready || source.Kind != "canonical" || source.Path != m.path ||
@@ -433,26 +433,26 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 			source.WorkspaceGeneration != m.initial.WorkspaceGeneration ||
 			ed.Value() != wantText || ed.Modified() != (phase >= 2) ||
 			ed.DocumentState().PendingEdits != 0 || ed.HasSelection() || line != 2 || col != wantCol ||
-			v.composer.input.Value() != automaticSignatureVisualDraft || len(v.EditorState.Tabs) != 1 || !ed.IsOpen() {
+			v.App.composer.input.Value() != automaticSignatureVisualDraft || len(v.App.EditorState.Tabs) != 1 || !ed.IsOpen() {
 			return fmt.Errorf("native source/caret/draft/tab mismatch: ready=%t source=%+v revision=%d text=%q modified=%t pending=%d caret=%d:%d draft=%q tabs=%d",
 				ready, source, ed.Revision(), ed.Value(), ed.Modified(), ed.DocumentState().PendingEdits,
-				line, col, v.composer.input.Value(), len(v.EditorState.Tabs))
+				line, col, v.App.composer.input.Value(), len(v.App.EditorState.Tabs))
 		}
 		mutated := phase == 2 || phase == 3 || phase == 6
 		if mutated && source.Revision <= m.last.Revision || !mutated && source != m.last {
 			return fmt.Errorf("native source revision failed to advance only for literal edits: previous=%+v now=%+v", m.last, source)
 		}
-		if !reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings) ||
+		if !reflect.DeepEqual(v.App.ws.LSPMgr().Settings(), m.settings) ||
 			!reflect.DeepEqual(m.retained.LoadAppSettings().Analysis, m.trust) {
 			return fmt.Errorf("native feature journey changed trust/master/provider settings")
 		}
 		paint = ansi.Strip(v.View().RenderContent())
 		automatic := phase >= 2 && phase <= 6
 		shown := automatic || phase == 8 || phase == 9
-		state := v.lsp.signature
+		state := v.App.lsp.signature
 		if !shown {
-			if state != nil || v.lsp.signatureIntent != nil || v.overlayHost.IsOpen(signatureHelpID) ||
-				v.focusedPopup() != nil || v.focusTarget() != FocusEditor ||
+			if state != nil || v.App.lsp.signatureIntent != nil || v.App.overlayHost.IsOpen(signatureHelpID) ||
+				v.App.focusedPopup() != nil || v.App.focusTarget() != FocusEditor ||
 				strings.Contains(paint, "Parameter information") || strings.Contains(paint, "Alt+I details") {
 				return fmt.Errorf("ordinary input/Escape retained help or stole editor focus:\n%s", paint)
 			}
@@ -463,26 +463,26 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 			if state == nil || !state.shown || state.result == nil || state.result.err != nil ||
 				state.automatic != automatic || state.source != source || state.editor != ed ||
 				state.path != m.path || state.revision != ed.Revision() || state.line != 2 || state.col != wantCol ||
-				!v.overlayHost.IsOpen(signatureHelpID) {
-				caps := v.ws.LSPMgr().AssistanceCapabilities(m.path)
-				contextOwner, contextGeneration := v.ws.LSPMgr().ContextCursor(m.path)
+				!v.App.overlayHost.IsOpen(signatureHelpID) {
+				caps := v.App.ws.LSPMgr().AssistanceCapabilities(m.path)
+				contextOwner, contextGeneration := v.App.ws.LSPMgr().ContextCursor(m.path)
 				detail := "no request state"
 				if state != nil {
 					detail = fmt.Sprintf("shown=%t automatic=%t sameSource=%t caret=%d:%d revision=%d/%d open=%t",
 						state.shown, state.automatic, state.source == source, state.line, state.col, state.revision, ed.Revision(),
-						v.overlayHost.IsOpen(signatureHelpID))
+						v.App.overlayHost.IsOpen(signatureHelpID))
 					if state.result != nil && state.result.err != nil {
 						detail += " error=" + state.result.err.Error()
 					}
 				}
 				return fmt.Errorf("native delimiter/Alt+I has no exact-source installed reader: %s; intent=%t "+
 					"fileSignatureHelp=%t triggers=%q producer=%q fileContext=%s/%d synchronized=%t",
-					detail, v.lsp.signatureIntent != nil, caps.SignatureHelp, caps.SignatureTriggers, caps.Producer.InstanceID,
+					detail, v.App.lsp.signatureIntent != nil, caps.SignatureHelp, caps.SignatureTriggers, caps.Producer.InstanceID,
 					contextOwner, contextGeneration, caps.MatchesSynchronizedSource(source, contextGeneration))
 			}
 			help = state.result.help
 			b := help.Boundary
-			owner, generation := v.ws.LSPMgr().ContextCursor("")
+			owner, generation := v.App.ws.LSPMgr().ContextCursor("")
 			if b.Source != source || b.Source.WorkspaceGeneration != owner ||
 				b.Context.Generation != generation || b.Context.ID == "" || b.Context.Root != m.root ||
 				b.Producer.Provider != m.executable || b.Producer.InstanceID == "" ||
@@ -501,7 +501,7 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 				len(sig.Parameters) != 2 || sig.Parameters[0].Label != "first string" || sig.Parameters[1].Label != "count int" {
 				return fmt.Errorf("literal real-gopls signature/first/second parameter mismatch: %+v", sig)
 			}
-			fw := v.overlayHost.Window(signatureHelpID)
+			fw := v.App.overlayHost.Window(signatureHelpID)
 			frame, ok := fw.Content.(*ui.WindowFrameWidget)
 			if !ok {
 				return fmt.Errorf("parameter reader is not a shared WindowFrame")
@@ -521,7 +521,7 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 					return fmt.Errorf("native frame lacks %q:\n%s", marker, paint)
 				}
 			}
-			rect, mounted := v.rootHost.ScreenRect(v.editor.screen.ID())
+			rect, mounted := v.App.rootHost.ScreenRect(v.App.editor.screen.ID())
 			if !mounted || rect.Empty() {
 				return fmt.Errorf("reader source editor is not mounted")
 			}
@@ -530,16 +530,16 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 			cardW, cardH = fw.Size()
 			if cardX > caretX || cardX+cardW <= caretX ||
 				(phase != 4 && cardY != caretY+1 && cardY+cardH != caretY && cardY+cardH+1 != caretY) ||
-				cardX < 0 || cardY < 0 || cardX+cardW > v.width || cardY+cardH > v.height {
+				cardX < 0 || cardY < 0 || cardX+cardW > v.App.width || cardY+cardH > v.App.height {
 				return fmt.Errorf("reader detached from painted source caret: caret=%d,%d card=%d,%d %dx%d shell=%dx%d",
-					caretX, caretY, cardX, cardY, cardW, cardH, v.width, v.height)
+					caretX, caretY, cardX, cardY, cardW, cardH, v.App.width, v.App.height)
 			}
 			if automatic {
-				if v.focusedPopup() != nil || v.focusTarget() != FocusEditor || area.HasActiveSelection() {
+				if v.App.focusedPopup() != nil || v.App.focusTarget() != FocusEditor || area.HasActiveSelection() {
 					return fmt.Errorf("automatic card captured input instead of remaining passive")
 				}
 			} else {
-				if v.focusedPopup() != fw || !strings.Contains(area.Text(), "AUTOMATIC_SIGNATURE_NATIVE_SENTINEL") {
+				if v.App.focusedPopup() != fw || !strings.Contains(area.Text(), "AUTOMATIC_SIGNATURE_NATIVE_SENTINEL") {
 					return fmt.Errorf("Alt+I did not focus full qualified provider reader")
 				}
 				if phase == 8 {
@@ -550,8 +550,8 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 			}
 		}
 		if phase == 4 {
-			suggestions := v.overlayHost.Window(ui.OverlayCompletion)
-			if v.lsp.completion == nil || !v.lsp.completion.shown || suggestions == nil || !strings.Contains(paint, "xray") {
+			suggestions := v.App.overlayHost.Window(ui.OverlayCompletion)
+			if v.App.lsp.completion == nil || !v.App.lsp.completion.shown || suggestions == nil || !strings.Contains(paint, "xray") {
 				return fmt.Errorf("native Ctrl+Space did not show real argument suggestions beside parameter help:\n%s", paint)
 			}
 			x, y := suggestions.Position()
@@ -560,7 +560,7 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 				return fmt.Errorf("native suggestions cover parameter information: completion=%d,%d %dx%d signature=%d,%d %dx%d",
 					x, y, w, h, cardX, cardY, cardW, cardH)
 			}
-		} else if v.lsp.completion != nil || v.overlayHost.IsOpen(ui.OverlayCompletion) {
+		} else if v.App.lsp.completion != nil || v.App.overlayHost.IsOpen(ui.OverlayCompletion) {
 			return fmt.Errorf("completion survived its own native Escape")
 		}
 		observed, editorRevision = source, ed.Revision()

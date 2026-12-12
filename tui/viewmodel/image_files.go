@@ -161,7 +161,7 @@ func (m *App) showPaneImage(path string, group window.GroupID, activate bool, sn
 		m.discardPaneImageSnapshot(snapshot)
 		return false
 	}
-	tab.Icon, tab.DisplayTitle = "▧", filepath.Base(path)
+	tab.DisplayTitle = filepath.Base(path)
 	p := m.ensureMainPanes()
 	screen := imageviewer.NewWithID(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/image-%d", tab.ID)))
 	screen.SetImageResidency(nil, nil, paneImageLoading)

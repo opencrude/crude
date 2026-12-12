@@ -139,7 +139,7 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 	remoteJourneyCreate(t, shell)
 	m := &navigationVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root,
+			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root,
 				path: filepath.Join(root, "caller.go"), ctx: t.Context(), completed: map[int]bool{}},
 			settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_NAVIGATION_VISUAL_RESULT"),
 		},
@@ -151,8 +151,8 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 				t.Error(err)
 			}
 		}
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := coreRuntime.Close(); err != nil {
@@ -193,7 +193,7 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	pumpCtx, stopPump := context.WithCancel(t.Context())
 	var workers sync.WaitGroup
 	defer func() {
@@ -210,7 +210,7 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			m.driveNavigationVisual(pumpCtx)
@@ -264,7 +264,7 @@ func (m *navigationVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Read-only invocation capture on the same Update lane, before the REAL
 		// registry sees the key. No requestNavigationCmd calls or fake messages.
 		if v.Mod == tea.ModAlt && strings.ContainsRune(".tm;", v.Code) {
-			if ed := m.EditorState.Editor; ed != nil {
+			if ed := m.App.EditorState.Editor; ed != nil {
 				m.invocation, _ = ed.CurrentInsightSource()
 				m.invokeLine, m.invokeCol = ed.LSPCursorPosition()
 				m.lastResult, m.lastResultErr = insight.LSPNavigation{}, nil
@@ -275,8 +275,8 @@ func (m *navigationVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := m.App.Update(msg)
 	// Observe the original pushed-context barrier while it is still current,
 	// before target opening can legitimately advance the manager context.
-	if s := m.lsp.navigation; s != nil && s.shown && s.result != nil && !s.landing {
-		owner, generation := m.ws.LSPMgr().ContextCursor("")
+	if s := m.App.lsp.navigation; s != nil && s.shown && s.result != nil && !s.landing {
+		owner, generation := m.App.ws.LSPMgr().ContextCursor("")
 		if s.result.Boundary.Source.WorkspaceGeneration == owner && s.result.Boundary.Context.Generation == generation {
 			m.barrierBoundary = s.result.Boundary
 		}
@@ -348,10 +348,10 @@ func (m *navigationVisualModel) recordNavigation(line string) error {
 
 func (m *navigationVisualModel) navigationUnchanged() error {
 	if err := m.check(func(v *controlVisualModel) error {
-		if v.composer.input.Value() != navigationVisualDraft {
-			return fmt.Errorf("navigation changed private draft: %q", v.composer.input.Value())
+		if v.App.composer.input.Value() != navigationVisualDraft {
+			return fmt.Errorf("navigation changed private draft: %q", v.App.composer.input.Value())
 		}
-		for path, tab := range v.EditorState.Tabs {
+		for path, tab := range v.App.EditorState.Tabs {
 			ed := tab.Editor
 			want, known := navigationVisualSources[filepath.Base(path)]
 			if !known || ed.Value() != want || ed.Modified() || ed.HasSelection() {
@@ -374,15 +374,15 @@ func (m *navigationVisualModel) navigationUnchanged() error {
 
 func (m *navigationVisualModel) navigationLanding(name string, line, col int) error {
 	return m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
+		ed := v.App.EditorState.Editor
 		if ed == nil {
 			return fmt.Errorf("strict nonediting %s landing has no active editor", name)
 		}
-		if v.lsp.navigation != nil || v.overlayHost.IsOpen(navigationOverlay) ||
+		if v.App.lsp.navigation != nil || v.App.overlayHost.IsOpen(navigationOverlay) ||
 			ed.FilePath() != filepath.Join(m.root, name) || ed.CursorLine() != line || ed.CursorCol() != col ||
-			ed.HasSelection() || ed.Value() != navigationVisualSources[name] || v.focusTarget() != FocusEditor {
+			ed.HasSelection() || ed.Value() != navigationVisualSources[name] || v.App.focusTarget() != FocusEditor {
 			return fmt.Errorf("strict nonediting %s landing not visible: navigation=%t path=%s caret=%d:%d selected=%q\n%s",
-				name, v.lsp.navigation != nil, ed.FilePath(), ed.CursorLine(), ed.CursorCol(), ed.SelectedText(), ansi.Strip(v.View().RenderContent()))
+				name, v.App.lsp.navigation != nil, ed.FilePath(), ed.CursorLine(), ed.CursorCol(), ed.SelectedText(), ansi.Strip(v.View().RenderContent()))
 		}
 		if _, current := ed.CurrentInsightSource(); !current {
 			return fmt.Errorf("landing not canonically synchronized")
@@ -390,7 +390,7 @@ func (m *navigationVisualModel) navigationLanding(name string, line, col int) er
 		// Opening the target and publishing its active-file LSP state use
 		// different asynchronous owners. A painted, synchronized document alone
 		// is not readiness for the driver's next language-server command.
-		if v.ws.LSPMgr() == nil || !v.ws.LSPMgr().ServerReady() {
+		if v.App.ws.LSPMgr() == nil || !v.App.ws.LSPMgr().ServerReady() {
 			return fmt.Errorf("landed file's language server state is not ready")
 		}
 		return featureVisualPaint(v, strings.TrimSpace(strings.Split(navigationVisualSources[name], "\n")[line]))
@@ -401,14 +401,14 @@ func (m *navigationVisualModel) navigationQualification(kind, sourceName string,
 	return m.check(func(v *controlVisualModel) error {
 		r := m.lastResult
 		b := r.Boundary
-		owner, generation := v.ws.LSPMgr().ContextCursor("")
+		owner, generation := v.App.ws.LSPMgr().ContextCursor("")
 		if m.lastResultErr != nil || r.Kind != kind || r.Answer != insight.LSPNavigationTargets ||
 			r.Line != line || r.Col != col || m.invokeLine != line || m.invokeCol != col ||
 			r.IncludeDeclaration != (kind == insight.LSPNavigationReferences) || r.WireVersion <= 0 ||
 			b.Source != m.invocation || b.Source.Kind != "canonical" || b.Source.DocumentID == "" || b.Source.Lifetime == "" ||
 			b.Source.Path != filepath.Join(m.root, sourceName) || b.Source.WorkspaceGeneration != owner ||
 			b.Context.Root != m.root || b.Context.ID == "" || b.Context.Generation > generation ||
-			!reflect.DeepEqual(b, m.barrierBoundary) || v.lsp.navigation != nil && b.Context.Generation != generation ||
+			!reflect.DeepEqual(b, m.barrierBoundary) || v.App.lsp.navigation != nil && b.Context.Generation != generation ||
 			b.Producer.Provider != m.executable || b.Producer.InstanceID == "" || b.Producer.ToolIdentity != "launch-config:"+b.Context.ID ||
 			len(b.Context.UnknownInputs) == 0 {
 			return fmt.Errorf("actual navigation lost exact source/provider/context/root: result=%+v invocation=%+v cursor=%s/%d error=%v",
@@ -543,8 +543,8 @@ func (m *navigationVisualModel) observeNavigation(phase int) error {
 		// No editor/composer fields are patched by this acceptance harness.
 		m.program.Send(tea.KeyPressMsg{Code: 'P', Text: navigationVisualDraft})
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.composer.input.Value() != navigationVisualDraft {
-				return fmt.Errorf("fixture ordinary typing did not seed private draft: %q", v.composer.input.Value())
+			if v.App.composer.input.Value() != navigationVisualDraft {
+				return fmt.Errorf("fixture ordinary typing did not seed private draft: %q", v.App.composer.input.Value())
 			}
 			return nil
 		}); err != nil {
@@ -565,9 +565,9 @@ func (m *navigationVisualModel) observeNavigation(phase int) error {
 			}
 		}
 		if err := m.await(func(v *controlVisualModel) error {
-			ed := v.EditorState.Editor
-			if _, current := ed.CurrentInsightSource(); !current || !v.ws.LSPMgr().ServerReady() ||
-				ed.CursorLine() != 5 || ed.CursorCol() != 11 || v.focusTarget() != FocusEditor {
+			ed := v.App.EditorState.Editor
+			if _, current := ed.CurrentInsightSource(); !current || !v.App.ws.LSPMgr().ServerReady() ||
+				ed.CursorLine() != 5 || ed.CursorCol() != 11 || v.App.focusTarget() != FocusEditor {
 				return fmt.Errorf("fixture caller not ready for actual Alt+t")
 			}
 			return featureVisualPaint(v, "Selected.Speak()")
@@ -604,12 +604,12 @@ func (m *navigationVisualModel) observeNavigation(phase int) error {
 		}
 		label = strings.ToUpper(kind) + "_LIST"
 		if err := m.await(func(v *controlVisualModel) error {
-			s := v.lsp.navigation
-			if s == nil || !s.shown || s.result == nil || !s.screen.InList() || !v.overlayHost.IsOpen(navigationOverlay) {
+			s := v.App.lsp.navigation
+			if s == nil || !s.shown || s.result == nil || !s.screen.InList() || !v.App.overlayHost.IsOpen(navigationOverlay) {
 				return fmt.Errorf("native %s chooser not visible: state=%+v result=%+v error=%v invocation=%+v status=%q\n%s",
 					kind, s, m.lastResult, m.lastResultErr, m.invocation, testStatusText(v.App), ansi.Strip(v.View().RenderContent()))
 			}
-			if v.EditorState.Editor.FilePath() != filepath.Join(m.root, sourceName) {
+			if v.App.EditorState.Editor.FilePath() != filepath.Join(m.root, sourceName) {
 				return fmt.Errorf("listing silently chose/opened a target")
 			}
 			paint := ansi.Strip(v.View().RenderContent())

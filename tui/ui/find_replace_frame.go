@@ -130,7 +130,7 @@ func BuildFindReplaceFrame(th *theme.Theme, spec FindReplaceFrameSpec) *Componen
 	find.SetBackgroundColor(FilterSurface(tokens))
 	find.SetPlaceholder("Find")
 	find.SetValue(spec.FindValue)
-	find.SetPrompt(SearchGlyphEnd(tokens))
+	find.SetPrompt(" " + SearchIcon(tokens))
 	find.SetPromptPlacement(PromptEnd)
 
 	caseToggle := NewToggleButton(FRToggleCase, "Aa", "find.toggle-case", tokens)
@@ -187,7 +187,9 @@ func BuildFindReplaceFrame(th *theme.Theme, spec FindReplaceFrameSpec) *Componen
 		title = "Find"
 	}
 	frame.SetTitle(title)
-	frame.SetIcon("⌕")
+	if tokens.NerdFont() {
+		frame.SetIcon(SearchIcon(tokens))
+	}
 	frame.SetClosable(true)
 	frame.SetContent(stack)
 

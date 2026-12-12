@@ -58,7 +58,7 @@ type cmdEntry struct {
 	Label    string
 	Shortcut string
 	Category string
-	// Icon is the shown icon: Icons.Text, or Icons.Nerd with a Nerd Font.
+	// Icon is the optional Nerd Font glyph alongside the command name.
 	Icon  string
 	Icons ui.ActionIcon
 }
@@ -109,14 +109,14 @@ func paletteEntriesFromRegistry(registry *ui.ActionRegistry) []cmdEntry {
 }
 
 // showIn keeps only the commands that can act now and shows one icon set:
-// Nerd Font glyphs when the font has them, otherwise ASCII.
+// Nerd Font glyphs when enabled. The command name is sufficient otherwise.
 func (m *commandPaletteModel) showIn(nerdFont bool, available func(id string) bool) {
 	shown := m.items[:0]
 	for _, entry := range m.items {
 		if available != nil && !available(entry.ID) {
 			continue
 		}
-		entry.Icon = entry.Icons.Text
+		entry.Icon = ""
 		if nerdFont {
 			entry.Icon = entry.Icons.Nerd
 		}

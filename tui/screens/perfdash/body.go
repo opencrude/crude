@@ -409,13 +409,13 @@ func (p *painter) sevColor(sev perfdata.Severity) cell.Color {
 func (p *painter) sevGlyph(sev perfdata.Severity) string {
 	switch sev {
 	case SeverityCrit:
-		return "✕"
+		return ui.ErrorIcon.ForFont(p.tokens.NerdFont())
 	case SeverityUnknown:
 		return "?"
 	case SeverityWarn:
-		return "⚠"
+		return ui.WarningIcon.ForFont(p.tokens.NerdFont())
 	}
-	return "✓"
+	return ui.SuccessIcon.ForFont(p.tokens.NerdFont())
 }
 
 func (b *body) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {

@@ -569,7 +569,7 @@ func (s *Service) ConflictFile(ctx context.Context, path string) (ConflictFile, 
 		return ConflictFile{}, fmt.Errorf("%s is not conflicted", clean[0])
 	}
 	absolute := filepath.Join(root, filepath.FromSlash(clean[0]))
-	data, err := os.ReadFile(absolute)
+	data, err := fileio.ReadFileSharedDelete(absolute)
 	if err != nil {
 		return ConflictFile{}, err
 	}
@@ -615,7 +615,7 @@ func (s *Service) ResolveConflict(ctx context.Context, store *localhistory.Store
 	}
 	defer s.unlock()
 	verify := func() error {
-		data, err := os.ReadFile(file.AbsolutePath)
+		data, err := fileio.ReadFileSharedDelete(file.AbsolutePath)
 		if err != nil {
 			return err
 		}

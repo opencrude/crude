@@ -38,9 +38,9 @@ func TestUntitledVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://unused.invalid"), root)
 	liveTestOpen(t, shell.app, existing)
 	shell.app.applyEditorSettings(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, AutoSaveDelay: 250})
-	model := &untitledVisualModel{App: shell.app}
+	model := &untitledVisualModel{captureShell: captureShell{App: shell.app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.SetProgram(program)
+	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	var worker sync.WaitGroup
 	worker.Go(func() {
@@ -74,7 +74,7 @@ func TestUntitledVisualAcceptance(t *testing.T) {
 }
 
 type untitledVisualModel struct {
-	*App
+	captureShell
 	sawUntitled, sawSave, sawReview, sawCancel bool
 	sawComparison                              bool
 	savedPath                                  string
@@ -86,18 +86,18 @@ func (m *untitledVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	if ed := m.EditorState.Editor; ed != nil && ed.IsOpen() && document.IsUntitledID(ed.DocumentState().DocumentID) {
+	if ed := m.App.EditorState.Editor; ed != nil && ed.IsOpen() && document.IsUntitledID(ed.DocumentState().DocumentID) {
 		if ed.FilePath() == "" {
 			m.sawUntitled = true
 		} else {
 			m.savedPath = ed.FilePath()
 		}
 	}
-	m.sawSave = m.sawSave || m.overlayHost.IsOpen(ui.OverlayFilePicker)
-	m.sawComparison = m.sawComparison || m.activeLocalDiff() != nil
-	if m.overlayHost.IsOpen(untitledOverwriteOverlay) {
+	m.sawSave = m.sawSave || m.App.overlayHost.IsOpen(ui.OverlayFilePicker)
+	m.sawComparison = m.sawComparison || m.App.activeLocalDiff() != nil
+	if m.App.overlayHost.IsOpen(untitledOverwriteOverlay) {
 		m.sawReview = true
-	} else if m.sawReview && m.editor.untitledSave != nil && m.editor.untitledSave.editor.FilePath() == "" {
+	} else if m.sawReview && m.App.editor.untitledSave != nil && m.App.editor.untitledSave.editor.FilePath() == "" {
 		m.sawCancel = true
 	}
 	return m, cmd

@@ -7,17 +7,17 @@ func PermTagSuffix(tag string) string {
 	}
 	switch tag {
 	case "allowed":
-		return "  ✓"
+		return "  Allowed"
 	case "always":
-		return "  ✓ always"
+		return "  Always allowed"
 	case "auto":
-		return "  ✓ auto"
+		return "  Auto-approved"
 	case "denied":
-		return "  ✗"
+		return "  Denied"
 	case "reviewer-allowed":
-		return "  ✓ reviewer"
+		return "  Reviewer approved"
 	case "reviewer-denied":
-		return "  ✗ reviewer"
+		return "  Reviewer denied"
 	default:
 		return "  " + tag
 	}

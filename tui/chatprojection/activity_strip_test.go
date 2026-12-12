@@ -209,6 +209,7 @@ func TestActivityStripStoppedPlansStayStill(t *testing.T) {
 
 func TestCompactionActivityOwnsStripUntilNextTurn(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	tokens := ui.NewTokenSet(th)
 	var strip ActivityStrip
 	view := statuscenter.AgentActivityView{
@@ -223,13 +224,13 @@ func TestCompactionActivityOwnsStripUntilNextTurn(t *testing.T) {
 	}{
 		{"compaction_preparing", "Compacting context", true},
 		{"compaction_extracting", "Compacting context", true},
-		{"compaction_retrying", "⚠ Recovering compaction", true},
+		{"compaction_retrying", "! Recovering compaction", true},
 		{"compaction_committing", "Saving checkpoint", true},
 		{"compaction_cancelling", "Stopping compaction", false},
 		{"compaction_completed", "Context compacted · Ready to continue", false},
 		{"compaction_cancelled", "Compaction cancelled", false},
-		{"compaction_failed", "✕ Compaction failed · details in transcript", false},
-		{"compaction_interrupted", "⚠ Compaction interrupted · original context kept", false},
+		{"compaction_failed", "x Compaction failed · details in transcript", false},
+		{"compaction_interrupted", "! Compaction interrupted · original context kept", false},
 	} {
 		view.Active, view.CompactionPhase = phase.active, phase.name
 		strip.Update(view, 100, th, tokens)
@@ -381,13 +382,14 @@ func TestPausedPlanDoesNotOwnLaterRunStatus(t *testing.T) {
 
 func TestAttentionAndInterruptionOutrankPlanEvenWithStaleActiveFlag(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	for _, active := range []bool{false, true} {
 		for _, tc := range []struct {
 			phase statuscenter.AgentPhase
 			label string
 		}{
-			{statuscenter.AgentNeedsAttention, "⚠ Needs attention · /retry to continue"},
-			{statuscenter.AgentInterrupted, "⚠ Interrupted · /retry to continue"},
+			{statuscenter.AgentNeedsAttention, "! Needs attention · /retry to continue"},
+			{statuscenter.AgentInterrupted, "! Interrupted · /retry to continue"},
 			{statuscenter.AgentCancelled, "Stopped"},
 		} {
 			var strip ActivityStrip
@@ -403,12 +405,31 @@ func TestAttentionAndInterruptionOutrankPlanEvenWithStaleActiveFlag(t *testing.T
 	}
 }
 
+func TestActivityStripFollowsFontOnRetainedTokens(t *testing.T) {
+	th := theme.DefaultLight()
+	tokens := ui.NewTokenSet(th)
+	var strip ActivityStrip
+	view := statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentFailed}}
+	for _, tc := range []struct {
+		nerd bool
+		want string
+	}{{false, "x "}, {true, "\uea87 "}, {false, "x "}} {
+		th.Tree.Config.UseNerdFont = &tc.nerd
+		tokens.Rebuild(th)
+		strip.Update(view, 80, th, tokens)
+		if got := strip.Line(0).PlainText(); got != tc.want+"Turn failed · details in transcript" {
+			t.Fatalf("font %v: %q", tc.nerd, got)
+		}
+	}
+}
+
 // A provider retry waited in the same quiet ink as ordinary work, so a rate
 // limit read as "all is well". Problem rows lead with the transcript's sign
 // in its color; the retry heading and countdown are in the warning color and
 // the provider's reason stays supporting text, on every countdown frame.
 func TestActivityStripMarksProblemStates(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	retryAt := time.UnixMilli(70_000)
 	for _, tc := range []struct {
 		name  string
@@ -420,13 +441,13 @@ func TestActivityStripMarksProblemStates(t *testing.T) {
 	}{
 		{"rate limit retry", statuscenter.AgentActivityView{Active: true, RetryAttempt: 2, RetryLimit: 6, RetryReason: "Provider rate limit reached",
 			Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentRetrying, RetryAt: retryAt}},
-			"⚠ ", ui.ColorWarning, "⚠ Retrying request · attempt 2/6 · in 65s · Provider rate limit reached", 5_000},
+			"! ", ui.ColorWarning, "! Retrying request · attempt 2/6 · in 65s · Provider rate limit reached", 5_000},
 		{"recovering", statuscenter.AgentActivityView{Active: true, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentRecovering}},
-			"⚠ ", ui.ColorWarning, "⚠ Recovering", 0},
+			"! ", ui.ColorWarning, "! Recovering", 0},
 		{"needs attention", statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentNeedsAttention}},
-			"⚠ ", ui.ColorWarning, "⚠ Needs attention · /retry to continue", 0},
+			"! ", ui.ColorWarning, "! Needs attention · /retry to continue", 0},
 		{"failed", statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentFailed}},
-			"✕ ", ui.ColorError, "✕ Turn failed · details in transcript", 0},
+			"x ", ui.ColorError, "x Turn failed · details in transcript", 0},
 	} {
 		var strip ActivityStrip
 		strip.Update(tc.view, 120, th, ui.NewTokenSet(th))
@@ -447,7 +468,7 @@ func TestActivityStripMarksProblemStates(t *testing.T) {
 	for _, phase := range []statuscenter.AgentPhase{statuscenter.AgentTool, statuscenter.AgentCancelled, statuscenter.AgentWaiting} {
 		var strip ActivityStrip
 		strip.Update(statuscenter.AgentActivityView{Active: phase != statuscenter.AgentCancelled, Status: statuscenter.AgentStatusSnapshot{Phase: phase, Detail: "Working"}}, 120, th, ui.NewTokenSet(th))
-		if text := strip.Line(0).PlainText(); strings.HasPrefix(text, "⚠") || strings.HasPrefix(text, "✕") {
+		if text := strip.Line(0).PlainText(); strings.HasPrefix(text, "!") || strings.HasPrefix(text, "x") {
 			t.Fatalf("phase %s shows a problem sign: %q", phase, text)
 		}
 	}

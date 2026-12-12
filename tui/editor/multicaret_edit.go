@@ -296,20 +296,28 @@ func (e *Editor) typedCaretEdit(s SourceSelection, text string) caretEdit {
 		return p
 	}
 	p.stop = e.simpleTypingStop(text) // also AutoClosingOvertypeOperation
-	if closer, surround := e.surroundPair(r); surround && a != b {
+	if closer, surround := e.surroundPair(r); surround && a != b && !e.SnippetActive() {
 		p.Text = string(r) + string(e.buf.cachedBytes[a:b]) + closer
 		p.anchor = len(string(r))
 		p.cursor = len(p.Text) - len(closer)
 		p.stop = atomicUndoStop // SurroundSelectionOperation
 		return p
 	}
-	if a == b {
+	// A selected snippet default is replaced, not surrounded. Plan against
+	// the original revision: deleting it first invalidates the syntax needed
+	// by context-sensitive pairs. The next character is after the field.
+	if a == b || e.SnippetActive() {
 		old := e.cursor
 		e.cursor = e.buf.positionAtOffset(a)
-		if isPairCloser(r) && e.runeAtCursor() == r {
+		after := e.cursor
+		if a != b {
+			after = e.buf.positionAtOffset(b)
+		}
+		next := e.runeAtPosition(after)
+		if a == b && isPairCloser(r) && next == r {
 			p = replacement(a, a+len(string(r)), string(r))
 			p.stop = e.simpleTypingStop(text)
-		} else if closer, ok := e.closingPair(r, a); ok {
+		} else if closer, ok := e.closingPair(r, a, next); ok {
 			p.Text = string(r) + closer
 			p.anchor, p.cursor = len(string(r)), len(string(r))
 			p.stop = undoStop{op: editTypingOther, before: true} // AutoClosingOpenCharTypeOperation

@@ -30,7 +30,7 @@ func TestProblemsLeaveOutFilesOutsideTheWorkspace(t *testing.T) {
 	})
 	app.toggleWorkspacePanel(termdock.PanelProblems)
 	paint := ansi.Strip(app.View().RenderContent())
-	if !strings.Contains(paint, "undefined: helper") || !strings.Contains(paint, "✕ 1 error") {
+	if !strings.Contains(paint, "undefined: helper") || !strings.Contains(paint, "1 error") {
 		t.Fatalf("Problems lost the project error:\n%s", paint)
 	}
 	if strings.Contains(paint, "library internal error") || strings.Contains(paint, "api.py") {

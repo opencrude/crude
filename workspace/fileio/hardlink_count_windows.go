@@ -9,7 +9,7 @@ import (
 )
 
 func hasMultipleHardlinks(path string, _ os.FileInfo) (bool, error) {
-	file, err := os.Open(path)
+	file, err := OpenReadSharedDelete(path)
 	if err != nil {
 		return false, err
 	}

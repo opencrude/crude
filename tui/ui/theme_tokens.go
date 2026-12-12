@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"strings"
-
 	"crude/tui/cell"
 	"crude/tui/fileicons"
 	"crude/tui/rendering"
@@ -133,11 +131,14 @@ func (ts *TokenSet) Rebuild(th *theme.Theme) {
 		return
 	}
 	font := th.Tree.Config.UseNerdFont
-	fontSet, nerdFont := font != nil, font != nil && *font
-	showFileIcons := th.Tree.Config.ShowIcons && fileicons.NerdFont(font)
-	metricsChanged := th.Metrics != ts.lastMetrics || th.Spacing != ts.lastSpacing || th.Glyphs != ts.lastGlyphs ||
+	fontSet, nerdFont := font != nil, fileicons.NerdFont(font)
+	showFileIcons := th.Tree.Config.ShowIcons && nerdFont
+	// Resolve once for every host, including a font change on the same
+	// theme pointer. Never mutate the shared preset to select an icon set.
+	glyphs := theme.WithFontGlyphs(th.Glyphs, nerdFont)
+	metricsChanged := th.Metrics != ts.lastMetrics || th.Spacing != ts.lastSpacing || glyphs != ts.lastGlyphs ||
 		fontSet != ts.lastFontSet || nerdFont != ts.lastNerdFont || showFileIcons != ts.showFileIcons
-	ts.lastMetrics, ts.lastSpacing, ts.lastGlyphs = th.Metrics, th.Spacing, th.Glyphs
+	ts.lastMetrics, ts.lastSpacing, ts.lastGlyphs = th.Metrics, th.Spacing, glyphs
 	ts.lastFontSet, ts.lastNerdFont = fontSet, nerdFont
 	ts.showFileIcons = showFileIcons
 	ts.fileIconInk = rendering.ThemeColorToCell(th.Tree.Colors.IconFile)
@@ -207,23 +208,28 @@ func (ts *TokenSet) Theme() *theme.Theme {
 	return ts.theme
 }
 
-// SearchGlyph returns the themed monochrome magnifying-glass glyph with a
-// trailing space ("⌕ ") for prefix placement. Prefer SearchGlyphEnd for
-// search/filter fields so the glyph sits at the end of the input.
+// SearchIcon identifies an unlabeled query, even without the icon font.
+func SearchIcon(ts *TokenSet) string {
+	return ActionIcon{Text: "/", Nerd: DefaultGlyphsFromTokens(ts).Search}.ForFont(ts.NerdFont())
+}
+
+// SearchGlyph identifies a bare query at the start of a field.
 func SearchGlyph(ts *TokenSet) string {
-	return DefaultGlyphsFromTokens(ts).Search + " "
+	return SearchIcon(ts) + " "
 }
 
-// SearchGlyphEnd returns a leading-space magnifying glass for trailing
-// placement (" ⌕"). The glyph is ordinary Unicode (U+2315), never emoji.
+// SearchGlyphEnd decorates a labelled search field without taking a spare
+// column when the icon font is off.
 func SearchGlyphEnd(ts *TokenSet) string {
-	return " " + strings.TrimSpace(DefaultGlyphsFromTokens(ts).Search)
+	if ts.NerdFont() {
+		return " " + SearchIcon(ts)
+	}
+	return ""
 }
 
-// ReplaceGlyphEnd returns a leading-space replace glyph for trailing
-// placement (" ⇄"). The glyph is ordinary Unicode (U+21C4), never emoji.
+// ReplaceGlyphEnd disambiguates the unlabeled second field in Find.
 func ReplaceGlyphEnd(ts *TokenSet) string {
-	return " " + strings.TrimSpace(DefaultGlyphsFromTokens(ts).Replace)
+	return " " + ActionIcon{Text: "->", Nerd: DefaultGlyphsFromTokens(ts).Replace}.ForFont(ts.NerdFont())
 }
 
 // Spacing helpers from the active theme.
@@ -277,7 +283,11 @@ func (ts *TokenSet) Glyphs() theme.Glyphs {
 	if ts == nil || ts.theme == nil {
 		return theme.DefaultGlyphs()
 	}
+	// Most glyphs are live theme overrides. Read only the font-dependent
+	// controls from the set resolved by Rebuild.
 	g, def := ts.theme.Glyphs, theme.DefaultGlyphs()
+	g.Close, g.Errand, g.ErrandWorking = ts.lastGlyphs.Close, ts.lastGlyphs.Errand, ts.lastGlyphs.ErrandWorking
+	g.FoldExpanded, g.FoldCollapsed = ts.lastGlyphs.FoldExpanded, ts.lastGlyphs.FoldCollapsed
 	// Control markers are newer than some theme tables; a blank marker would
 	// silently erase a switch's state, so missing ones use the reference set.
 	// Keep this value lookup allocation-free. Taking field addresses in a
@@ -299,9 +309,6 @@ func (ts *TokenSet) Glyphs() theme.Glyphs {
 	}
 	if g.FocusEdge == "" {
 		g.FocusEdge = def.FocusEdge
-	}
-	if g.FoldExpanded == "" || g.FoldCollapsed == "" {
-		g.FoldExpanded, g.FoldCollapsed = def.FoldExpanded, def.FoldCollapsed
 	}
 	return g
 }
@@ -477,3 +484,6 @@ func (ts *TokenSet) TextSelectionColors(fg cell.Color) (cell.Color, cell.Color) 
 	}
 	return ink, bg
 }
+
+// NerdFont reports the resolved font mode, independent of file icon visibility.
+func (ts *TokenSet) NerdFont() bool { return ts != nil && ts.lastNerdFont }

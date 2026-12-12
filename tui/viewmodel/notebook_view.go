@@ -44,6 +44,7 @@ func (p *mainPaneLayout) notebookScreen(tab *window.Tab) *notebookview.Screen {
 	})
 	if kernels, ok := m.ws.(shellport.NotebookKernels); ok {
 		screen.SetKernels(kernels)
+		screen.SetKernelActionHandler(func(action notebookview.KernelAction) { m.configureKernel(screen, action) })
 	}
 	id := tab.ID
 	screen.SetChangeHandler(func(text string) { m.applyNotebookEdit(id, text) })

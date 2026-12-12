@@ -241,7 +241,7 @@ func (s *Screen) inputHiddenFor(c *nbformat.Cell) bool {
 // hiddenInputRows is the one row of a hidden cell source.
 func (s *Screen) hiddenInputRows(src string, width int) []paintRow {
 	n := strings.Count(src, "\n") + 1
-	text := "⋯ The input is hidden (" + count(n, "line") + "). Press Shift+H to show it."
+	text := "The input is hidden (" + count(n, "line") + "). Press Shift+H to show it."
 	return []paintRow{{line: textLine(truncate(text, width), ui.ColorMuted), x: 1, bg: ui.ColorSubPaneBg, bgSet: true}}
 }
 

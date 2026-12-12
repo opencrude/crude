@@ -20,6 +20,13 @@ import (
 	"crude/workspace"
 )
 
+func diagnosticTestPrefix(app *App) string {
+	if app.rootHost.Tokens().NerdFont() {
+		return "\uea87 "
+	}
+	return ""
+}
+
 func newDiagnosticPresentationShell(t *testing.T) (remoteJourneyShell, *diagnosticFixtureService) {
 	t.Helper()
 	root := t.TempDir()
@@ -29,6 +36,7 @@ func newDiagnosticPresentationShell(t *testing.T) (remoteJourneyShell, *diagnost
 	}
 	core := remoteJourneyRuntime(t, "http://127.0.0.1:9", func(w *workspace.Workspace) {
 		settings := w.AppDefaults()
+		settings.UI.UseNerdFont = new(false)
 		settings.LSP = setting.DefaultLSP()
 		settings.LSP.Enabled, settings.LSP.AutoDetect = false, false
 		w.SetAppDefaults(settings)
@@ -98,10 +106,10 @@ func TestDiagnosticPresentationShortMessagesFitAtEverySeverity(t *testing.T) {
 			icon     rune
 			role     ui.SemanticColor
 		}{
-			{editor.DiagError, "Error", `"scsc" is not defined`, '✕', ui.ColorError},
-			{editor.DiagWarning, "Warning", "Expression value is unused", '⚠', ui.ColorWarning},
-			{editor.DiagInfo, "Information", "Use a named constant", 'i', ui.ColorAccent2},
-			{editor.DiagHint, "Hint", "Remove the unused import", '·', ui.ColorMuted},
+			{editor.DiagError, "Error", `"scsc" is not defined`, 'E', ui.ColorError},
+			{editor.DiagWarning, "Warning", "Expression value is unused", 'W', ui.ColorWarning},
+			{editor.DiagInfo, "Information", "Use a named constant", 'I', ui.ColorAccent2},
+			{editor.DiagHint, "Hint", "Remove the unused import", 'H', ui.ColorMuted},
 		} {
 			t.Run(fmt.Sprintf("%dx%d/%s", size[0], size[1], tc.title), func(t *testing.T) {
 				app, x, y := diagnosticPresentationApp(t, size[0], size[1], []insight.LSPDiagnostic{{
@@ -115,7 +123,7 @@ func TestDiagnosticPresentationShortMessagesFitAtEverySeverity(t *testing.T) {
 					t.Fatal("hover did not open")
 				}
 				paint := diagnosticPresentationPaint(app, fw)
-				if !strings.Contains(paint, tc.title) || !strings.Contains(paint, string(tc.icon)+" "+tc.message) {
+				if !strings.Contains(paint, tc.title) || !strings.Contains(paint, tc.message) || strings.Contains(paint, string(tc.icon)+" "+tc.message) {
 					t.Fatalf("first painted card hides severity or problem:\n%s", paint)
 				}
 				w, h := fw.Size()
@@ -125,11 +133,11 @@ func TestDiagnosticPresentationShortMessagesFitAtEverySeverity(t *testing.T) {
 				for y := range h {
 					for x := range w {
 						c := buf.Get(x, y)
-						found = found || c.Char == tc.icon && c.FG.Equal(ink) && c.Attr&cell.AttrReverse == 0
+						found = found || c.FG.Equal(ink) && c.Attr&cell.AttrReverse == 0
 					}
 				}
 				if !found {
-					t.Fatalf("message has no %s-colored severity icon", tc.title)
+					t.Fatalf("frame has no %s-colored accent", tc.title)
 				}
 				if h > 5 || w > size[0]-4 {
 					t.Fatalf("one-line problem has an oversized card: %dx%d", w, h)
@@ -168,10 +176,13 @@ func TestDiagnosticPresentationOverlappingMessagesVisibleTogether(t *testing.T) 
 				t.Fatal("diagnostics did not open")
 			}
 			paint := diagnosticPresentationPaint(app, fw)
-			for _, want := range []string{`✕ Error: "scsc" is not defined`, "⚠ Warning: Expression value is unused"} {
+			for _, want := range []string{`Error: "scsc" is not defined`, "Warning: Expression value is unused"} {
 				if !strings.Contains(paint, want) {
 					t.Fatalf("first paint must show both problems without scrolling, missing %q:\n%s", want, paint)
 				}
+			}
+			if strings.Contains(paint, "E Error:") || strings.Contains(paint, "W Warning:") {
+				t.Fatalf("redundant severity in plain mode:\n%s", paint)
 			}
 			if _, h := fw.Size(); h > 6 {
 				t.Fatalf("two short problems use %d rows", h)
@@ -231,7 +242,7 @@ func TestDiagnosticPresentationGrowsThenScrollsToCompleteMessage(t *testing.T) {
 			if !strings.Contains(paint, "Use a string for the final argument.") {
 				t.Fatalf("dragging the scrollbar did not expose the complete final line:\n%s", paint)
 			}
-			if area.Text() != "✕ "+message.String() || app.EditorState.Editor.Value() != "scsc" {
+			if area.Text() != message.String() || app.EditorState.Editor.Value() != "scsc" {
 				t.Fatal("reading changed the message or source")
 			}
 		})

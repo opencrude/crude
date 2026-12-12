@@ -139,7 +139,7 @@ func TestIconToolbarAlignmentSemanticsAndTooltips(t *testing.T) {
 				host.Layout()
 				s.SetImage(image.NewNRGBA(image.Rect(0, 0, 20, 20)), nil)
 				buf := paint(host, width, 8)
-				wantIcons := []string{"−", "+", "↔"}
+				wantIcons := []string{"-", "+", "0"}
 				if nerd {
 					wantIcons = []string{"\uf010", "\uf00e", "\uf065"}
 				}
@@ -281,7 +281,7 @@ func TestToolbarFontPreferenceChangesWithoutChangingImageGeometry(t *testing.T) 
 		th.Tree.Config.UseNerdFont = preference
 		host.SetTheme(th)
 		buf := paint(host, 80, 24)
-		icon := "−"
+		icon := "-"
 		if panelchrome.NerdFont(th) {
 			icon = "\uf010"
 		}

@@ -71,6 +71,7 @@ var payloadRoots = []string{
 	"crude/workspace/terminalruntime.Info",
 	"crude/workspace/projectstore.Deletion",
 	"crude/workspace/kernelruntime.Spec",
+	"crude/workspace/kernelruntime.SourceRequest",
 	"crude/workspace/kernelruntime.Info",
 	"crude/workspace/kernelruntime.RunInfo",
 	"crude/workspace/kernelruntime.ExecuteRequest",

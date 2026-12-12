@@ -32,7 +32,7 @@ func TestProblemsPaneJourney(t *testing.T) {
 	})
 	app.toggleWorkspacePanel(termdock.PanelProblems)
 	paint := ansi.Strip(app.View().RenderContent())
-	for _, want := range []string{"main.go", "cmd", "undefined: helper", "unused value", "✕ 1 error", "⚠ 1 warning"} {
+	for _, want := range []string{"main.go", "cmd", "undefined: helper", "unused value", "1 error", "1 warning"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("Problems pane lacks %q:\n%s", want, paint)
 		}

@@ -130,7 +130,7 @@ func runEditorPresentationVisual(t *testing.T, headless bool, width, height int)
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &presentationVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_PRESENTATION_RESULT")}}
+	m := &presentationVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_PRESENTATION_RESULT")}}
 	var workers sync.WaitGroup
 	defer func() {
 		if m.client != nil {
@@ -140,8 +140,8 @@ func runEditorPresentationVisual(t *testing.T, headless bool, width, height int)
 		}
 		cancel()
 		workers.Wait()
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 		if err := runtime.Close(); err != nil {
@@ -160,7 +160,7 @@ func runEditorPresentationVisual(t *testing.T, headless bool, width, height int)
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	workers.Go(func() {
 		for {
 			select {
@@ -171,7 +171,7 @@ func runEditorPresentationVisual(t *testing.T, headless bool, width, height int)
 			}
 		}
 	})
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		workers.Go(func() {
 			send := func(code rune, text string) { program.Send(tea.KeyPressMsg{Code: code, Text: text}) }
@@ -280,8 +280,8 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 	}
 	var frame string
 	err := m.await(func(v *controlVisualModel) error {
-		ed := v.EditorState.Editor
-		if ed == nil || ed.Value() != presentationVisualSource || ed.Modified() || v.composer.input.Value() != "Private display draft." {
+		ed := v.App.EditorState.Editor
+		if ed == nil || ed.Value() != presentationVisualSource || ed.Modified() || v.App.composer.input.Value() != "Private display draft." {
 			return fmt.Errorf("source or draft changed")
 		}
 		state, _ := ed.InsightStatus()
@@ -292,12 +292,12 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			ed.SetCursorPosition(3, 8)
 			ed.SetSelection(3, 4, 3, 8)
 			v.View()
-			r := v.editor.rect
+			r := v.App.editor.rect
 			m.originalWidth = ed.GutterWidth()
 			m.originalRevision = ed.Revision()
-			m.originalInk = v.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+1, r.Y).FG
-			v.openWorkspaceSettings()
-			body := v.activeSettingsPage()
+			m.originalInk = v.App.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+1, r.Y).FG
+			v.App.openWorkspaceSettings()
+			body := v.App.activeSettingsPage()
 			for index, category := range body.Model().Categories() {
 				if category.Name == "Editor" {
 					body.Model().SelectCategory(index)
@@ -318,7 +318,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			if !strings.Contains(frame, "columns") {
 				return fmt.Errorf("tab unit is clipped")
 			}
-			body := v.activeSettingsPage()
+			body := v.App.activeSettingsPage()
 			if body == nil {
 				return fmt.Errorf("preferences closed before Save")
 			}
@@ -329,8 +329,8 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 
 		}
 		if phase == 2 {
-			body := v.activeSettingsPage()
-			if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || v.editor.settings.WordWrapColumn != 40 || v.editor.settings.LineNumbers || v.editor.settings.SyntaxTheme != "dracula" || v.editor.settings.RenderWhitespace != "all" {
+			body := v.App.activeSettingsPage()
+			if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || v.App.editor.settings.WordWrapColumn != 40 || v.App.editor.settings.LineNumbers || v.App.editor.settings.SyntaxTheme != "dracula" || v.App.editor.settings.RenderWhitespace != "all" {
 				return fmt.Errorf("preference Save has not settled")
 			}
 		}
@@ -338,12 +338,12 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			if ed.TabWidth() != 8 || ed.SelectedText() != "call" || ed.CursorCol() != 12 {
 				return fmt.Errorf("tab width moved source selection: %d %q %d", ed.TabWidth(), ed.SelectedText(), ed.CursorCol())
 			}
-			if v.activeSettingsPage() != nil || v.focusTarget() != FocusEditor || ed.Revision() != m.originalRevision || ed.GutterWidth() >= m.originalWidth {
+			if v.App.activeSettingsPage() != nil || v.App.focusTarget() != FocusEditor || ed.Revision() != m.originalRevision || ed.GutterWidth() >= m.originalWidth {
 				return fmt.Errorf("saved settings/focus not applied")
 			}
-			r := v.editor.rect
+			r := v.App.editor.rect
 			x := r.X + ed.PadL + ed.GutterWidth()
-			if v.mainSurf.Buffer().Get(x, r.Y+3).Char != '→' || v.mainSurf.Buffer().Get(x+1, r.Y).FG.Equal(m.originalInk) || !strings.Contains(frame, "call") {
+			if v.App.mainSurf.Buffer().Get(x, r.Y+3).Char != '→' || v.App.mainSurf.Buffer().Get(x+1, r.Y).FG.Equal(m.originalInk) || !strings.Contains(frame, "call") {
 				return fmt.Errorf("source palette or whitespace not painted")
 			}
 			if first := shellBufferRow(v.App, r.Y+6); !strings.Contains(first, "at·the·chosen") ||

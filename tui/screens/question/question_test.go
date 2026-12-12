@@ -332,7 +332,7 @@ func TestScreenRailShowsAnswerStateAndSelectsQuestions(t *testing.T) {
 		t.Fatalf("after option commit index=%d answer=%q", screen.Current(), screen.Answer(0))
 	}
 	railItems := screen.railRows.Items()
-	if len(railItems) != 3 || railItems[0].Icon != "✓" || railItems[2].Icon != "○" {
+	if len(railItems) != 3 || railItems[0].Icon != ui.CheckIcon.ForFont(screen.tokens.NerdFont()) || railItems[2].Icon != (ui.ActionIcon{Text: "-", Nerd: "\uf10c"}).ForFont(screen.tokens.NerdFont()) {
 		t.Fatalf("rail icons after answering: %+v", railItems)
 	}
 	// The rail indexes questions only; review is reached through the actions,

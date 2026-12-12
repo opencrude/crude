@@ -37,9 +37,9 @@ var modes = []struct {
 	mode                  Mode
 	label, nerd, fallback string
 }{
-	{Preview, "Preview", "\uf06e", "◧"},
-	{Split, "Side by side", "\uf009", "◫"},
-	{Source, "Source", "\uf121", "¶"},
+	{Preview, "Preview", "\uf06e", "P"},
+	{Split, "Side by side", "\uf009", "|"},
+	{Source, "Source", "\uf121", "S"},
 }
 
 // Next returns the mode after m in toolbar order, wrapping around.

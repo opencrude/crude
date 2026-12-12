@@ -73,14 +73,14 @@ func TestTranscriptReopenNativeVisualAcceptance(t *testing.T) {
 	shell.app.onboarding.trust.askedOwner = shell.app.ws
 	shell.app.onboarding.trust.askedGen = shell.app.workspaces.switchGen.Load()
 	shell.app.setFocusInput()
-	model := &transcriptVisual{App: shell.app, id: id, live: phase == "live", markers: markers}
+	model := &transcriptVisual{captureShell: captureShell{App: shell.app}, id: id, live: phase == "live", markers: markers}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.SetProgram(program)
+	model.App.SetProgram(program)
 	_, runErr := program.Run()
-	model.SetProgram(nil)
-	model.StopAsyncIO()
+	model.App.SetProgram(nil)
+	model.App.StopAsyncIO()
 	close(markers)
-	if err := errors.Join(runErr, <-written, model.CloseWorkspaceAttachment(), runtime.Close()); err != nil {
+	if err := errors.Join(runErr, <-written, model.App.CloseWorkspaceAttachment(), runtime.Close()); err != nil {
 		t.Fatal(err)
 	}
 	if !model.ordered {
@@ -90,7 +90,7 @@ func TestTranscriptReopenNativeVisualAcceptance(t *testing.T) {
 		if !model.waiting || requests.Load() != 2 {
 			t.Fatalf("live fixture did not show a reply during the wait and settle: requests=%d", requests.Load())
 		}
-		if err := os.WriteFile(filepath.Join(dir, "session"), []byte(model.ActiveSession.SessionID), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "session"), []byte(model.App.ActiveSession.SessionID), 0600); err != nil {
 			t.Fatal(err)
 		}
 	} else if requests.Load() != 0 {
@@ -99,7 +99,7 @@ func TestTranscriptReopenNativeVisualAcceptance(t *testing.T) {
 }
 
 type transcriptVisual struct {
-	*App
+	captureShell
 	id, observed     string
 	live             bool
 	ready, typed     bool
@@ -121,12 +121,12 @@ func (v *transcriptVisual) View() tea.View {
 		return frame
 	}
 	v.observed = transcriptFrame(frame)
-	if v.live && !v.ready && v.ActiveSession != nil && v.composer.hydratedFor == v.ActiveSession &&
-		!v.composer.draftOwner(v.ActiveSession).loading && v.focusTarget() == FocusInput && v.width > 0 && v.height > 0 {
+	if v.live && !v.ready && v.App.ActiveSession != nil && v.App.composer.hydratedFor == v.App.ActiveSession &&
+		!v.App.composer.draftOwner(v.App.ActiveSession).loading && v.App.focusTarget() == FocusInput && v.App.width > 0 && v.App.height > 0 {
 		v.ready = true
 		v.markers <- "composer-ready"
 	}
-	if v.ready && !v.typed && v.composer.input.Value() == orderingPrompt {
+	if v.ready && !v.typed && v.App.composer.input.Value() == orderingPrompt {
 		v.typed = true
 		v.markers <- "first-prompt-typed"
 	}
@@ -134,7 +134,7 @@ func (v *transcriptVisual) View() tea.View {
 		v.waiting = true
 		v.markers <- "reply-before-note"
 	}
-	if (!v.live || v.ws.AgentActivity(v.id).Status.Phase == statuscenter.AgentCompleted) &&
+	if (!v.live || v.App.ws.AgentActivity(v.id).Status.Phase == statuscenter.AgentCompleted) &&
 		transcriptOrder(v.observed, []string{orderingPrompt, orderingReply, orderingNote, orderingAnswer}) == nil {
 		v.ordered = true
 		v.markers <- "transcript-in-order"

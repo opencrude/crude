@@ -56,7 +56,7 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 	if err := os.WriteFile(path, []byte("LATER EXACT BYTES\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	m := &historySafetyVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: r, root: root, path: path, ctx: t.Context(), completed: map[int]bool{}}, settled: make(chan struct{}, 1)}, target: target.ID}
+	m := &historySafetyVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: r, root: root, path: path, ctx: t.Context(), completed: map[int]bool{}}, settled: make(chan struct{}, 1)}, target: target.ID}
 	if !headless {
 		m.resultPath = os.Getenv("CRUDE_HISTORY_SAFETY_RESULT")
 	}
@@ -66,8 +66,8 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 				t.Error(err)
 			}
 		}
-		m.StopAsyncIO()
-		if err := m.CloseWorkspaceAttachment(); err != nil {
+		m.App.StopAsyncIO()
+		if err := m.App.CloseWorkspaceAttachment(); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -77,7 +77,7 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 	}
 	p := tea.NewProgram(m, opts...)
 	m.program = p
-	m.SetProgram(p)
+	m.App.SetProgram(p)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() {
@@ -90,7 +90,7 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	}()
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		go func() {
 			for key := tea.KeyF2; key <= tea.KeyF7; key++ {
@@ -118,7 +118,7 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 	if err != nil || string(data) != "LATER EXACT BYTES\n" {
 		t.Fatalf("inverse lost original bytes: %q %v", data, err)
 	}
-	if m.rootHost.HasPointerCapture() {
+	if m.App.rootHost.HasPointerCapture() {
 		t.Fatal("history left pointer capture armed")
 	}
 	if err := m.evidence("HISTORY_SAFETY_SUCCESS preview/confirm/restore/safety/inverse/undo; exact disk bytes; local framed core"); err != nil {
@@ -226,7 +226,7 @@ func (m *historySafetyVisualModel) journeySafety(phase int) error {
 		want = "BEFORE RESTORE\n"
 	}
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.history.screen == nil || !v.overlayHost.IsOpen(ui.OverlayLocalHistory) {
+		if v.App.history.screen == nil || !v.App.overlayHost.IsOpen(ui.OverlayLocalHistory) {
 			return fmt.Errorf("usable history surface disappeared")
 		}
 		switch phase {
@@ -234,14 +234,14 @@ func (m *historySafetyVisualModel) journeySafety(phase int) error {
 			// The plan is reviewable: its file and Restore button are shown.
 			return featureVisualPaint(v, "Restore preview", "safety.txt", "Restore 1 file")
 		case 2, 5:
-			if restoreDialogFocus(v.App) != historyscreen.ActionsID || !v.history.screen.Restoring() {
-				return fmt.Errorf("the Restore button does not have keyboard focus (%q, %q)", restoreDialogFocus(v.App), v.history.screen.FocusedAction())
+			if restoreDialogFocus(v.App) != historyscreen.ActionsID || !v.App.history.screen.Restoring() {
+				return fmt.Errorf("the Restore button does not have keyboard focus (%q, %q)", restoreDialogFocus(v.App), v.App.history.screen.FocusedAction())
 			}
 			return featureVisualPaint(v, "Restore 1 file", "Cancel")
 		case 3, 6:
 			// The heading of an inverse preview also says "Undo this
 			// restore": wait for the outcome itself.
-			if v.history.operation != nil {
+			if v.App.history.operation != nil {
 				return fmt.Errorf("the restore is still running")
 			}
 			if data, err := os.ReadFile(m.path); err != nil || string(data) != want {
@@ -258,7 +258,7 @@ func (m *historySafetyVisualModel) journeySafety(phase int) error {
 		return fmt.Errorf("phase %d disk=%q want=%q err=%v", phase, data, want, err)
 	}
 	if phase == 3 {
-		records, err := m.ws.LocalHistory().Timeline(100)
+		records, err := m.App.ws.LocalHistory().Timeline(100)
 		if err != nil {
 			return err
 		}

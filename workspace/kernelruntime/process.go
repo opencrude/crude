@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"crude/workspace/commandrun"
 )
 
@@ -52,6 +54,8 @@ type process struct {
 	output   *tailBuffer
 
 	shell, control, stdin, iopub, hb *zsocket
+	channels                         *websocket.Conn
+	serverID                         string
 
 	exited  chan struct{}
 	exitErr error // written before exited closes
@@ -72,10 +76,27 @@ type process struct {
 	retireOnce sync.Once
 }
 
+func newProcess(gen uint64) *process {
+	return &process{
+		gen:       gen,
+		session:   newUUID(),
+		output:    &tailBuffer{limit: outputTailBytes},
+		exited:    make(chan struct{}),
+		iopubSeen: make(chan struct{}),
+		ready:     make(chan struct{}),
+		hbStop:    make(chan struct{}),
+		hbReplies: make(chan struct{}, 1),
+		waiters:   map[string]chan message{},
+	}
+}
+
 // launch writes a connection file and starts the kernel program of
 // generation gen. The program runs in its own process group (Unix) or job
 // (Windows) so its whole tree can be ended.
-func (k *kernel) launch(gen uint64) (*process, error) {
+func (k *kernel) launch(ctx context.Context, gen uint64) (*process, error) {
+	if k.location != nil && k.location.server != nil {
+		return k.openChannels(ctx, gen)
+	}
 	s := k.svc
 	dir, err := s.ensureRuntimeDir()
 	if err != nil {
@@ -86,19 +107,9 @@ func (k *kernel) launch(gen uint64) (*process, error) {
 		return nil, fmt.Errorf("reserve kernel ports: %w", err)
 	}
 	key := randomHex(32)
-	p := &process{
-		gen:       gen,
-		session:   newUUID(),
-		key:       []byte(key),
-		connFile:  filepath.Join(dir, fmt.Sprintf("kernel-%s-%d.json", k.id, gen)),
-		output:    &tailBuffer{limit: outputTailBytes},
-		exited:    make(chan struct{}),
-		iopubSeen: make(chan struct{}),
-		ready:     make(chan struct{}),
-		hbStop:    make(chan struct{}),
-		hbReplies: make(chan struct{}, 1),
-		waiters:   map[string]chan message{},
-	}
+	p := newProcess(gen)
+	p.key = []byte(key)
+	p.connFile = filepath.Join(dir, fmt.Sprintf("kernel-%s-%d.json", k.id, gen))
 	conn := connectionInfo{
 		ShellPort: ports[0], IOPubPort: ports[1], StdinPort: ports[2], ControlPort: ports[3], HBPort: ports[4],
 		IP: "127.0.0.1", Key: key, Transport: "tcp", SignatureScheme: "hmac-sha256", KernelName: k.spec.Name,
@@ -108,6 +119,10 @@ func (k *kernel) launch(gen uint64) (*process, error) {
 	}
 	argv := substituteArgv(k.spec.Argv, map[string]string{"connection_file": p.connFile, "resource_dir": k.spec.ResourceDir})
 	base := newEnvironment(s.environ, runtime.GOOS)
+	if k.location != nil && k.location.dir != "" {
+		bin := filepath.Dir(argv[0])
+		base = newEnvironment(base.merge(map[string]string{"PATH": bin + string(filepath.ListSeparator) + "$PATH"}), runtime.GOOS)
+	}
 	overrides := map[string]string{}
 	for key, value := range k.spec.Env {
 		overrides[key] = value
@@ -235,7 +250,7 @@ func (p *process) isRetiring() bool {
 func (p *process) markReady() { p.readyOnce.Do(func() { close(p.ready) }) }
 
 // send signs and sends one message. An empty msgID gets a new UUID.
-func (p *process) send(ctx context.Context, sock *zsocket, msgType, msgID string, content any, metadata any, parent json.RawMessage) (header, error) {
+func (p *process) send(ctx context.Context, channel string, msgType, msgID string, content any, metadata any, parent json.RawMessage) (header, error) {
 	h := newHeader(p.session, msgID, msgType)
 	encodedContent, err := json.Marshal(content)
 	if err != nil {
@@ -247,6 +262,16 @@ func (p *process) send(ctx context.Context, sock *zsocket, msgType, msgID string
 			return h, err
 		}
 	}
+	if p.channels != nil {
+		return h, p.sendEnvelope(ctx, channel, m)
+	}
+	sock := p.shell
+	switch channel {
+	case "control":
+		sock = p.control
+	case "stdin":
+		sock = p.stdin
+	}
 	frames, err := encodeMessage(p.key, m)
 	if err != nil {
 		return h, err
@@ -255,7 +280,7 @@ func (p *process) send(ctx context.Context, sock *zsocket, msgType, msgID string
 }
 
 // request sends a message and waits for the reply whose parent is it.
-func (p *process) request(ctx context.Context, sock *zsocket, msgType string, content any) (message, error) {
+func (p *process) request(ctx context.Context, channel string, msgType string, content any) (message, error) {
 	msgID := newUUID()
 	reply := make(chan message, 1)
 	p.mu.Lock()
@@ -266,7 +291,7 @@ func (p *process) request(ctx context.Context, sock *zsocket, msgType string, co
 		delete(p.waiters, msgID)
 		p.mu.Unlock()
 	}()
-	if _, err := p.send(ctx, sock, msgType, msgID, content, nil, nil); err != nil {
+	if _, err := p.send(ctx, channel, msgType, msgID, content, nil, nil); err != nil {
 		return message{}, err
 	}
 	select {
@@ -326,12 +351,17 @@ func (k *kernel) retire(ctx context.Context, p *process, graceful, restart bool)
 		p.mu.Lock()
 		p.retiring = true
 		p.mu.Unlock()
+		if p.channels != nil {
+			_ = p.channels.CloseNow()
+			p.wg.Wait()
+			return
+		}
 		if graceful && !p.hasExited() {
 			// As jupyter_client: ask the kernel, then terminate the group,
 			// each for half of the shutdown wait, then kill the tree.
 			half := k.svc.shutdownWait / 2
 			wait, cancel := context.WithTimeout(ctx, half)
-			if _, err := p.request(wait, p.control, "shutdown_request", map[string]any{"restart": restart}); err == nil {
+			if _, err := p.request(wait, "control", "shutdown_request", map[string]any{"restart": restart}); err == nil {
 				select {
 				case <-p.exited:
 				case <-wait.Done():

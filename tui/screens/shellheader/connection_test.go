@@ -13,7 +13,7 @@ import (
 func TestWordmarkTideChangesOnlyConnectingInk(t *testing.T) {
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
 		s := New(th)
-		s.SetProjection(Projection{LeftSegments: []Segment{Wordmark(ConnectionConnecting)}, Connection: ConnectionConnecting})
+		s.SetProjection(Projection{LeftSegments: []Segment{Wordmark(ConnectionConnecting, false)}, Connection: ConnectionConnecting})
 		host := ui.NewHost(th, s)
 		host.Resize(60, 2)
 		host.Layout()
@@ -41,7 +41,7 @@ func TestWordmarkTideChangesOnlyConnectingInk(t *testing.T) {
 		if changed == 0 {
 			t.Fatal("connecting wordmark did not animate")
 		}
-		s.SetProjection(Projection{LeftSegments: []Segment{Wordmark(ConnectionReady)}})
+		s.SetProjection(Projection{LeftSegments: []Segment{Wordmark(ConnectionReady, false)}})
 		host.MarkLayout()
 		a, b = surface.NewCellBuffer(60, 2), surface.NewCellBuffer(60, 2)
 		host.Paint(a)
@@ -59,7 +59,7 @@ func TestWordmarkAttentionUsesSemanticInkAndFitsTinyHeaders(t *testing.T) {
 	for _, state := range []ConnectionState{ConnectionReady, ConnectionConnecting, ConnectionReconnecting, ConnectionSlow, ConnectionOffline} {
 		for width := 1; width <= 60; width++ {
 			s := New(theme.DefaultDark())
-			s.SetProjection(Projection{LeftSegments: []Segment{Wordmark(state)}, Connection: state, RightSegments: []Segment{{Text: "model"}}})
+			s.SetProjection(Projection{LeftSegments: []Segment{Wordmark(state, false)}, Connection: state, RightSegments: []Segment{{Text: "model"}}})
 			host := ui.NewHost(theme.DefaultDark(), s)
 			host.Resize(width, 2)
 			buf := surface.NewCellBuffer(width+12, 3)
@@ -74,12 +74,12 @@ func TestWordmarkAttentionUsesSemanticInkAndFitsTinyHeaders(t *testing.T) {
 			}
 			r := s.ActionBounds(ConnectionAction)
 			line := readRow(buf, 0, width)
-			role, mark := ui.ColorWarning, "⚠"
+			role, mark := ui.ColorWarning, "!"
 			if state == ConnectionOffline {
-				role, mark = ui.ColorError, "✕"
+				role, mark = ui.ColorError, "x"
 			}
 			if state == ConnectionReady || state == ConnectionConnecting {
-				if strings.Contains(line, "⚠") || strings.Contains(line, "✕") {
+				if strings.Contains(line, "!") || strings.Contains(line, "x") {
 					t.Fatal("healthy/connecting wordmark got an issue mark")
 				}
 				continue

@@ -24,7 +24,7 @@ func TestEditorPolishNative(t *testing.T) {
 	}
 	app.setFocusEditor()
 	app.EditorState.Editor.SetCursorPosition(1, 2)
-	m := &polishCapture{App: app}
+	m := &polishCapture{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(m)
 	app.SetProgram(program)
 	_, err := program.Run()
@@ -43,13 +43,13 @@ func TestEditorPolishNative(t *testing.T) {
 }
 
 type polishCapture struct {
-	*App
+	captureShell
 	checked bool
 }
 
 func (m *polishCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyF9 {
-		m.checked = m.EditorState.Editor.Value() == "<section>\n    <!-- <p>hello</p> -->\n</section>\n" && bufferContainsPlain(m.mainSurf.Buffer(), "<!-- <p>hello</p> -->")
+		m.checked = m.App.EditorState.Editor.Value() == "<section>\n    <!-- <p>hello</p> -->\n</section>\n" && bufferContainsPlain(m.App.mainSurf.Buffer(), "<!-- <p>hello</p> -->")
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)

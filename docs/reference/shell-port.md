@@ -257,9 +257,9 @@ refused because an unsaved notebook has no identity.
 
 | Interface member | coreprotocol | Contract |
 |---|---|---|
-| `KernelSpecs(ctx)` | `notebook.kernel_specs` | The kernel specs installed on the core machine. |
+| `KernelSpecs(ctx, source)` | `notebook.kernel_specs` | Empty source reads installed and cached specs offline. Add an environment or a write-only server URL, refresh or forget by source ID. Returns only names, languages and public source identities. |
 | `ListKernels(ctx)` | `notebook.kernel_list` | The running kernels, with path, spec, generation and state. |
-| `StartKernel(ctx, path, spec)` | `notebook.kernel_start` | Return the notebook's kernel, starting it with the spec when none runs. |
+| `StartKernel(ctx, path, sourceID, spec)` | `notebook.kernel_start` | Start the chosen kernel on the core or server. The empty ID selects installed specs only. An unknown ID never falls back to another source. |
 | `ExecuteCell(ctx, request)` | `notebook.kernel_execute` | Queue one cell's source; the reply names the run. `request.Owner` is the screen's client token. The reply's `Writer` names the one client that writes the run's outputs into the shared document. |
 | `KernelEvents(ctx, request)` | `notebook.kernel_events` | Long-poll the event ring after a sequence number. `After` above the newest event returns nothing, so a shell that attaches reads only new events. A poll with `request.Owner` keeps that client live for `RunInfo.Writer`; a client stays live for 3 seconds after its last poll ends. |
 | `AnswerKernelInput(ctx, kernel, run, value)` | `notebook.kernel_input` | Answer a pending stdin prompt of that run. |

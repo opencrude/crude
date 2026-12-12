@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestSharedDirectoryOpenDoesNotChangeRegularFileOpen(t *testing.T) {
@@ -80,5 +82,28 @@ func TestReadFileSharedDeleteNeverBlocksRenamingTheReadFile(t *testing.T) {
 	<-done
 	if failures != 0 {
 		t.Fatalf("%d of 300 renames failed while the file was read; first: %v", failures, first)
+	}
+}
+
+// A scanner opening a file during rename must neither block publication nor
+// silently skip the file because the publisher already holds DELETE access.
+func TestProjectWalkReadsDuringRename(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.go")
+	if err := os.WriteFile(path, []byte("package note\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	publisher, err := openRenameFile(path, windows.DELETE|windows.FILE_READ_ATTRIBUTES, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publisher.Close()
+	var got string
+	err = WalkProjectFiles(t.Context(), dir, 1024, func(_ string, data []byte) error {
+		got = string(data)
+		return nil
+	})
+	if err != nil || got != "package note\n" {
+		t.Fatalf("scan lost the file during rename: %q, %v", got, err)
 	}
 }

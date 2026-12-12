@@ -1508,9 +1508,6 @@ func (ff *FormField) paintTableCells(buf *surface.CellBuffer, x, y, width int, p
 	last := len(cells) - 1
 	for i, text := range cells {
 		if i > 0 {
-			if i == last {
-				col += plan.flex
-			}
 			if col+sepW > width {
 				return
 			}
@@ -1779,12 +1776,8 @@ func (ff *FormField) cycleSpan(width int) (int, int) {
 	target := len(ff.field.Columns)
 	sepW := rendering.VisibleWidth(TableSep)
 	col := plan.labelW + plan.gapL
-	last := len(cells) - 1
 	for i := range cells {
 		if i > 0 {
-			if i == last {
-				col += plan.flex
-			}
 			col += sepW
 		}
 		if i == target {

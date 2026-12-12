@@ -17,4 +17,5 @@ type agentsFeature struct {
 	foldRevision         uint64
 	pendingOrchestrators map[string]bool
 	previousRows         previousAgentRows
+	stopping             stopTarget
 }

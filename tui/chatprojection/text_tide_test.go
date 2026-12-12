@@ -49,7 +49,7 @@ func TestSummaryMarkdownFollowsThemeAndInvalidatesCachedPalette(t *testing.T) {
 func TestTextTidePreservesGraphemesGeometryAndSelection(t *testing.T) {
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
 		tokens := ui.NewTokenSet(th)
-		pl := ActivityLine{TextTide: true, PaintLine: PaintLine{Spans: []RowSpan{{Text: "Inspecting e\u0301 🧑‍💻 界 files", Role: ui.ColorActivityText}}}}
+		pl := ActivityLine{TextTide: true, Spans: []RowSpan{{Text: "Inspecting e\u0301 🧑‍💻 界 files", Role: ui.ColorActivityText}}}
 		var motion ui.TextTideMotion
 		var previous *surface.CellBuffer
 		changed := false
@@ -80,7 +80,7 @@ func TestTextTidePreservesGraphemesGeometryAndSelection(t *testing.T) {
 func BenchmarkTextTidePaint(b *testing.B) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	buf := surface.NewCellBuffer(120, 1)
-	pl := ActivityLine{TextTide: true, PaintLine: PaintLine{Spans: []RowSpan{{Text: "Thinking ▸ Inspecting the provider lifecycle and preserving every summary block", Role: ui.ColorMuted}}}}
+	pl := ActivityLine{TextTide: true, Spans: []RowSpan{{Text: "Thinking ▸ Inspecting the provider lifecycle and preserving every summary block", Role: ui.ColorMuted}}}
 	var motion ui.TextTideMotion
 	width := pl.VisibleWidth()
 	b.ReportAllocs()

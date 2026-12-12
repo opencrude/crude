@@ -11,12 +11,15 @@ func moveFileNoReplace(from, to string, check func() error) error {
 			return err
 		}
 		defer id.release()
-		if err := checkAtomicPrecondition(check); err != nil {
-			return err
-		}
-		if err := sameRenameFile(path, id.guard, id); err != nil {
-			return err
-		}
+		return retrySharing(func() error {
+			if err := checkAtomicPrecondition(check); err != nil {
+				return err
+			}
+			if err := sameRenameFile(path, id.guard, id); err != nil {
+				return err
+			}
+			return moveDirectoryNoReplace(from, to)
+		})
 	}
 
 	return moveDirectoryNoReplace(from, to)

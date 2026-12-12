@@ -52,6 +52,8 @@ func observedActivity(agents, terminals, files int) projectstore.Activity {
 
 func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *testing.T) {
 	app := newFullTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
+	app.rootHost.SetTheme(app.Theme)
 	const root = "/srv/user/deep/project"
 	const peer = "/srv/user/deep/Project"
 	port := &workspaceActivityTestPort{Workspace: app.ws, root: root, namespace: "ssh:dev",
@@ -97,10 +99,10 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 		}
 		return strings.TrimRight(b.String(), " \x00")
 	}
-	if got := line(side, 1); !strings.HasSuffix(got, "◈2 >_1 ✎3") {
+	if got := line(side, 1); !strings.HasSuffix(got, "2A 1T 3U") {
 		t.Fatalf("sidebar did not right-align exact positive counts: %q", got)
 	}
-	if home.Empty() || !strings.HasSuffix(line(home, 0), "◈2 >_1 ✎3") {
+	if home.Empty() || !strings.HasSuffix(line(home, 0), "2A 1T 3U") {
 		t.Fatalf("Home did not paint the same activity: %+v %q", home, line(home, 0))
 	}
 	if got := line(side, 2); !strings.Contains(got, "~/deep/Project") || strings.Contains(got, "/srv/user") {
@@ -110,7 +112,7 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 	if items[1].Active || !items[2].Active || items[1].ID != sidebarItemWorkspacePrefix+peer {
 		t.Fatalf("local path rules or browse state changed attached identity: %+v", items)
 	}
-	if strings.Contains(line(side, 5), "0") || strings.Contains(line(side, 5), "◈") {
+	if strings.Contains(line(side, 5), "0") || strings.Contains(line(side, 5), "0A") {
 		t.Fatalf("unobserved cold workspace claimed zero or activity: %q", line(side, 5))
 	}
 	app.Update(tea.MouseMotionMsg{X: side.X + 3, Y: side.Y + 2})
@@ -126,7 +128,7 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 	fw := app.overlayHost.Window(ui.OverlayContextMenu)
 	list := ui.ContextMenuList(fw.Content.(*ui.ComponentWidget))
 	selected := list.SelectedIndex()
-	if entry, _ := list.Selected(); entry.Label != "Project" || entry.Trailing[2] != "✎3" {
+	if entry, _ := list.Selected(); entry.Label != "Project" || entry.Trailing[2] != "3U" {
 		t.Fatalf("header did not share the retained snapshot: %+v", entry)
 	}
 	port.read = map[string]projectstore.Activity{"mine": observedActivity(0, 0, 0), "peer": observedActivity(0, 0, 0)}
@@ -140,13 +142,15 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 	}
 	app.overlayHost.Close(ui.OverlayContextMenu)
 	app.paintShellFrame()
-	if strings.Contains(line(side, 1), "✎3") || strings.Contains(line(home, 0), ">_1") {
+	if strings.Contains(line(side, 1), "3U") || strings.Contains(line(home, 0), "1T") {
 		t.Fatalf("finished work stayed visible after the updated read: %q / %q", line(side, 1), line(home, 0))
 	}
 }
 
 func TestWorkspaceActivityFencesSwitchesAndDoesNotReadWhileHidden(t *testing.T) {
 	app := newFullTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
+	app.rootHost.SetTheme(app.Theme)
 	const samePath = "/srv/user/repo"
 	const stableID = "shared-id"
 	local := &workspaceActivityTestPort{Workspace: app.ws, root: samePath, namespace: "",
@@ -187,7 +191,7 @@ func TestWorkspaceActivityFencesSwitchesAndDoesNotReadWhileHidden(t *testing.T) 
 	}
 	app.Update(read())
 	seen := app.workspaceSidebarItems()[1]
-	if seen.Trailing[0] != "◈1" || seen.Trailing[1] != "" || seen.Trailing[2] != "" || !seen.Active {
+	if seen.Trailing[0] != "1A" || seen.Trailing[1] != "" || seen.Trailing[2] != "" || !seen.Active {
 		t.Fatalf("new owner did not establish its own current row and counts: %+v", seen)
 	}
 }
@@ -197,6 +201,8 @@ func TestWorkspaceActivityFencesSwitchesAndDoesNotReadWhileHidden(t *testing.T) 
 // the next completed read.
 func TestWorkspaceActivityKeepsBadgesWhenAReadFails(t *testing.T) {
 	app := newFullTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
+	app.rootHost.SetTheme(app.Theme)
 	const root = "/srv/user/repo"
 	port := &workspaceActivityTestPort{Workspace: app.ws, root: root,
 		read: map[string]projectstore.Activity{"repo": observedActivity(2, 1, 0)}}
@@ -206,7 +212,7 @@ func TestWorkspaceActivityKeepsBadgesWhenAReadFails(t *testing.T) {
 	app.setActivity(activityWorkspaces, true)
 	now := time.Now()
 	app.Update(app.workspaceActivityCmd(now)())
-	if seen := app.workspaceSidebarItems()[1]; seen.Trailing[0] != "◈2" || seen.Trailing[1] != ">_1" {
+	if seen := app.workspaceSidebarItems()[1]; seen.Trailing[0] != "2A" || seen.Trailing[1] != "1T" {
 		t.Fatalf("first read did not paint the badges: %+v", seen)
 	}
 	port.readErr = context.DeadlineExceeded
@@ -215,7 +221,7 @@ func TestWorkspaceActivityKeepsBadgesWhenAReadFails(t *testing.T) {
 		t.Fatal("the next poll was not scheduled")
 	}
 	app.Update(read())
-	if seen := app.workspaceSidebarItems()[1]; seen.Trailing[0] != "◈2" || seen.Trailing[1] != ">_1" {
+	if seen := app.workspaceSidebarItems()[1]; seen.Trailing[0] != "2A" || seen.Trailing[1] != "1T" {
 		t.Fatalf("a failed read erased the badges: %+v", seen)
 	}
 	if app.workspaces.activity.cancel != nil {

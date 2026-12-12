@@ -1031,24 +1031,21 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 }
 
-// columns returns the table columns. The tool name keeps its natural width,
-// so the languages get the rest of the row instead of a fixed share.
+// columns keeps room for project state and priority as the table narrows.
 func (c *lspCatalog) columns(compact bool) []ui.TableColumn {
-	columns := []ui.TableColumn{{ID: "tool", Label: "Tool", Track: ui.AutoGridTrack()}}
-	if compact {
-		columns[0].Track = ui.FractionGridTrack(1)
-	} else {
+	columns := []ui.TableColumn{{ID: "tool", Label: "Tool"}}
+	if !compact {
 		columns = append(columns,
-			ui.TableColumn{ID: "languages", Label: "Languages", Track: ui.FractionGridTrack(1)},
-			ui.TableColumn{ID: "installed", Label: "Installed by", Track: ui.FixedGridTrack(13)})
+			ui.TableColumn{ID: "languages", Label: "Languages"},
+			ui.TableColumn{ID: "installed", Label: "Installed by", Width: 13})
 	}
-	columns = append(columns, ui.TableColumn{ID: "project", Label: "This project", Track: ui.FixedGridTrack(13)})
+	columns = append(columns, ui.TableColumn{ID: "project", Label: "This project", Width: 13})
 	if c.model().Scope() == setting.ScopeWorkspace {
 		label, width := "Start priority", 14
 		if compact {
 			label, width = "Priority", 8
 		}
-		columns = append(columns, ui.TableColumn{ID: "priority", Label: label, Track: ui.FixedGridTrack(width)})
+		columns = append(columns, ui.TableColumn{ID: "priority", Label: label, Width: width})
 	}
 	return columns
 }

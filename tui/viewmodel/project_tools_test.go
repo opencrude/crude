@@ -22,7 +22,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The title ✕ closes the setup window with the pointer: it neither drags the
+// The title close button closes the setup window: it neither drags the
 // window nor installs anything, and the original shell gets input back.
 func TestProjectToolsCloseButtonClosesWithoutDeciding(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
@@ -36,8 +36,8 @@ func TestProjectToolsCloseButtonClosesWithoutDeciding(t *testing.T) {
 			x, y := -1, -1
 			for row, line := range strings.Split(ansi.Strip(app.View().RenderContent()), "\n") {
 				if col := strings.Index(line, "Set up servers with Errand"); col >= 0 {
-					if at := strings.Index(line, "✕"); at > col {
-						x, y = len([]rune(line[:at])), row
+					if at := strings.Index(line[col:], app.rootHost.Tokens().Glyphs().Close); at > 0 {
+						x, y = len([]rune(line[:col+at])), row
 					}
 				}
 			}
@@ -424,7 +424,7 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 			app.forceFrame()
 			paint := ansi.Strip(app.View().RenderContent())
 			line := strings.Split(paint, "\n")[3]
-			at := strings.Index(line, "✕")
+			at := strings.Index(line, app.rootHost.Tokens().Glyphs().Close)
 			if at < 0 {
 				t.Fatalf("setup has no close button: %q", line)
 			}

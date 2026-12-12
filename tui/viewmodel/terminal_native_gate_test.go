@@ -210,7 +210,7 @@ func TestTerminalGateWriterExcludesIdleAndDuplicateOutput(t *testing.T) {
 }
 
 type terminalGateModel struct {
-	*App
+	captureShell
 	ready        chan terminalruntime.Info
 	id           string
 	once         bool
@@ -229,9 +229,9 @@ func (m *terminalGateModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := m.App.Update(msg)
 	if _, ok := msg.(tea.WindowSizeMsg); ok && !m.once {
 		m.once = true
-		m.Tree.Visible = false
-		m.terminals.dockHeight = 50 + 1 + ui.StripHeight
-		cmd = tea.Batch(cmd, m.openNewTerminal())
+		m.App.Tree.Visible = false
+		m.App.terminals.dockHeight = 50 + 1 + ui.StripHeight
+		cmd = tea.Batch(cmd, m.App.openNewTerminal())
 	}
 	if created, ok := msg.(terminalCreatedMsg); ok && created.err == nil {
 		m.id = created.info.ID
@@ -239,15 +239,15 @@ func (m *terminalGateModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if frame, ok := msg.(shellport.TerminalFrameMsg); ok && frame.ID == m.id && frame.Err == nil {
 		// Fit the actual terminal body, not assumed chrome dimensions. Layout
 		// remains the production owner and sends the acknowledged PTY resize.
-		if screen := m.terminals.screens[m.id]; screen != nil && screen.Bounds().W > 0 && screen.Bounds().W != 200 {
-			width := m.width + 200 - screen.Bounds().W
+		if screen := m.App.terminals.screens[m.id]; screen != nil && screen.Bounds().W > 0 && screen.Bounds().W != 200 {
+			width := m.App.width + 200 - screen.Bounds().W
 			return m, tea.Batch(cmd, func() tea.Msg {
 				return tea.WindowSizeMsg{Width: width, Height: 65}
 			})
 		}
 		p := frame.Projection
 		if p.Grid.Cols == 200 && p.Grid.GridRows == 50 && p.Info.Alive && p.Generation > 0 {
-			b, ok := m.rootHost.ScreenRect(m.terminals.screens[m.id].ID())
+			b, ok := m.App.rootHost.ScreenRect(m.App.terminals.screens[m.id].ID())
 			if !ok {
 				return m, cmd
 			}
@@ -352,7 +352,7 @@ func TestTerminalNativeGate(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	model := &terminalGateModel{App: app, ready: make(chan terminalruntime.Info, 1)}
+	model := &terminalGateModel{captureShell: captureShell{App: app}, ready: make(chan terminalruntime.Info, 1)}
 	output := io.Writer(io.Discard)
 	var programOptions []tea.ProgramOption
 	native := os.Getenv("CRUDE_TERMINAL_GATE_NATIVE_OUTPUT") == "1"

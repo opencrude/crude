@@ -34,7 +34,7 @@ func TestIDEQualityVisualAcceptance(t *testing.T) {
 	}
 	openEditorTabs(t, app, "notes.md", "sample.go")
 	app.EditorState.Editor.ReplaceDocument(strings.ReplaceAll(short, "landing_target", "landing_target refined"))
-	model := &ideQualityVisualModel{App: app, t: t, before: short, source: path}
+	model := &ideQualityVisualModel{captureShell: captureShell{App: app}, t: t, before: short, source: path}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	if _, err := p.Run(); err != nil {
@@ -44,7 +44,7 @@ func TestIDEQualityVisualAcceptance(t *testing.T) {
 }
 
 type ideQualityVisualModel struct {
-	*App
+	captureShell
 	t              *testing.T
 	before, source string
 	light          bool
@@ -55,13 +55,13 @@ func (m *ideQualityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF5:
-			m.activateEditorTab(m.source)
-			m.FocusStack.Clear()
+			m.App.activateEditorTab(m.source)
+			m.App.FocusStack.Clear()
 			return m, nil
 		case tea.KeyF6:
-			m.openGitReview("", "")
-			m.activeGitReview().screen.ShowChanges(gitdiff.PrepareComparisons([]gitrepo.Comparison{{Path: "sample.go", BaseLabel: "HEAD", TargetLabel: "Index", Before: []byte(m.before), After: []byte("package sample\n\n// Reviewed source version\nfunc Greet() string {\n\treturn \"git_target\"\n}\n"), Fingerprint: "visual-read-only", Historical: true, BeforePresent: true, AfterPresent: true}}), "main")
-			m.activeGitReview().screen.SetPresentation(gitdiff.Split)
+			m.App.openGitReview("", "")
+			m.App.activeGitReview().screen.ShowChanges(gitdiff.PrepareComparisons([]gitrepo.Comparison{{Path: "sample.go", BaseLabel: "HEAD", TargetLabel: "Index", Before: []byte(m.before), After: []byte("package sample\n\n// Reviewed source version\nfunc Greet() string {\n\treturn \"git_target\"\n}\n"), Fingerprint: "visual-read-only", Historical: true, BeforePresent: true, AfterPresent: true}}), "main")
+			m.App.activeGitReview().screen.SetPresentation(gitdiff.Split)
 			return m, nil
 		case tea.KeyF7:
 			m.light = !m.light
@@ -69,17 +69,17 @@ func (m *ideQualityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.light {
 				preset = "light"
 			}
-			m.ApplyThemePreset(preset)
+			m.App.ApplyThemePreset(preset)
 			return m, nil
 		case tea.KeyF9:
-			if m.rootHost.HasPointerCapture() {
+			if m.App.rootHost.HasPointerCapture() {
 				m.t.Error("capture left armed")
 			}
-			if ed := m.EditorState.Tabs[m.source].Editor; !ed.Modified() || !strings.Contains(ed.Value(), "refined") {
+			if ed := m.App.EditorState.Tabs[m.source].Editor; !ed.Modified() || !strings.Contains(ed.Value(), "refined") {
 				m.t.Error("read-only review destroyed dirty source")
 			}
 			if out := os.Getenv("CRUDE_VISUAL_PROOF"); out != "" {
-				if err := os.WriteFile(out, fmt.Appendf(nil, "completed tabs=%d local-comparisons=%d\n", m.Win.TabCount(), len(m.comparison.localDiffs)), 0o600); err != nil {
+				if err := os.WriteFile(out, fmt.Appendf(nil, "completed tabs=%d local-comparisons=%d\n", m.App.Win.TabCount(), len(m.App.comparison.localDiffs)), 0o600); err != nil {
 					m.t.Error(err)
 				}
 			}

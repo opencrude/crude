@@ -22,6 +22,7 @@ import (
 
 func TestDockUsesNumberedTerminalTabsAndFullWidthBody(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	dock := New(th)
 	first := shellterm.New(th, "one", "Terminal 1")
 	second := shellterm.New(th, "two", "Terminal 2")
@@ -46,7 +47,7 @@ func TestDockUsesNumberedTerminalTabsAndFullWidthBody(t *testing.T) {
 		t.Fatalf("terminal body width=%d want full dock width", second.Bounds().W)
 	}
 	painted := readCellsRange(buf, dividerH, 0, 80)
-	for _, want := range []string{"Terminal 1", "Terminal 2", "≡", "+", "⧉", "⇱", "", "⌄"} {
+	for _, want := range []string{"Terminal 1", "Terminal 2", "=", "+", "T", "W", "X", "_"} {
 		if !strings.Contains(painted, want) {
 			t.Fatalf("terminal tab/action row missing %q: %q", want, painted)
 		}
@@ -76,6 +77,7 @@ func TestDockSearchSharesHeaderWithPanelActions(t *testing.T) {
 	for _, panelID := range []string{PanelWorkspace, PanelProblems} {
 		t.Run(string(panelID), func(t *testing.T) {
 			th := theme.DefaultDark()
+			th.Tree.Config.UseNerdFont = new(false)
 			dock := New(th)
 			panel := statusoverview.NewDocked(th, statusoverview.Projection{Active: statusoverview.ViewTabs})
 			dock.SetPanel(panelID, panel)
@@ -98,7 +100,7 @@ func TestDockSearchSharesHeaderWithPanelActions(t *testing.T) {
 				buf := surface.NewCellBuffer(width, 12)
 				host.Paint(buf)
 				row := readCellsRange(buf, search.Y, 0, width)
-				for _, want := range []string{"Search agents", "⧉", "⇱", "⌄"} {
+				for _, want := range []string{"Search agents", "T", "W", "_"} {
 					if !strings.Contains(row, want) {
 						t.Fatalf("dock header missing %q: %q", want, row)
 					}
@@ -120,6 +122,7 @@ func TestDockSearchSharesHeaderWithPanelActions(t *testing.T) {
 
 func TestDockCompactTabsSelectAndRetainTerminals(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	dock := New(th)
 	for index := range 12 {
 		id := fmt.Sprintf("t%d", index+1)
@@ -179,6 +182,7 @@ func TestDockCompactTabsSelectAndRetainTerminals(t *testing.T) {
 
 func TestDockDenseTerminalWheelKeepsSelectionAndCompactNumbers(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	dock := New(th)
 	for number := 1; number <= 16; number++ {
 		id := fmt.Sprint(number)
@@ -219,6 +223,7 @@ func TestDockDenseTerminalWheelKeepsSelectionAndCompactNumbers(t *testing.T) {
 
 func TestDockHeaderAndTabsStayInsideNarrowSlots(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	dock := New(th)
 	terminal := shellterm.New(th, "t1", "Terminal")
 	t.Cleanup(terminal.Close)
@@ -256,6 +261,7 @@ func TestDockRetainedPanelsShareTabsAndHostControls(t *testing.T) {
 	for _, panelID := range []workspacehub.Tab{workspacehub.TabMemory, workspacehub.TabBoard} {
 		t.Run(string(panelID), func(t *testing.T) {
 			th := theme.DefaultDark()
+			th.Tree.Config.UseNerdFont = new(false)
 			dock := New(th)
 			var panel ui.Component
 			tabID, searchID := memorybrowser.TabsID, memorybrowser.SearchID
@@ -284,7 +290,7 @@ func TestDockRetainedPanelsShareTabsAndHostControls(t *testing.T) {
 			buffer := surface.NewCellBuffer(120, 20)
 			host.Paint(buffer)
 			row := readCellsRange(buffer, header.Y, 0, 120)
-			if !strings.Contains(row, "⧉") || !strings.Contains(row, "⇱") || !strings.Contains(row, "⌄") {
+			if !strings.Contains(row, "T") || !strings.Contains(row, "W") || !strings.Contains(row, "_") {
 				t.Fatalf("panel children erased shared host controls: %q", row)
 			}
 			host.Focus(tabID)

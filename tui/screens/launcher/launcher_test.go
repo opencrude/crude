@@ -15,13 +15,16 @@ import (
 
 func testScreen(t *testing.T, width, height int, workspaces []projectstore.Info) (*Screen, *ui.Host, *surface.CellBuffer) {
 	t.Helper()
-	s := New(theme.DefaultDark())
+	// Goldens must not depend on the terminal detected on the test host.
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	s := New(th)
 	current := "/projects/current"
 	if runtime.GOOS == "windows" {
 		current = `C:\projects\current`
 	}
 	s.SetData(current, workspaces)
-	h := ui.NewHost(theme.DefaultDark(), s)
+	h := ui.NewHost(th, s)
 	s.SetFocusHandler(h.Focus)
 	h.Resize(width, height)
 	h.Layout()
@@ -83,7 +86,10 @@ func TestLauncherCompositionKeepsOriginalActionsAndRightPane(t *testing.T) {
 	}
 }
 func TestSetDataExcludesCurrentWorkspaceFromRecent(t *testing.T) {
-	s := New(theme.DefaultDark())
+	// Goldens must not depend on the terminal detected on the test host.
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	s := New(th)
 	current := filepath.FromSlash("/projects/current")
 	s.SetData(current, []projectstore.Info{{ID: projectstore.ID(current), ProjectDir: current}, {ID: "other", ProjectDir: "/projects/other"}})
 	if len(s.workspaces) != 1 || s.workspaces[0].Name != "other" {

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/theme"
 )
 
 func sampleNotebook() string {
@@ -29,7 +31,7 @@ func TestPaintSnapshotWide(t *testing.T) {
 	hs := newHarness(t, 64, 22)
 	hs.open(sampleNotebook())
 	want := []string{
-		" ○ No kernel service         [ ▶  ] [ ■  ] [ ⟲  ] [ ⋯  ] [ ⚙  ]",
+		" \uf10c No kernel service  [ \uf04b  ] [ \uf050  ] [ \uf04d  ] [ \uf021  ] [ \uf141  ] [ \uf085  ]",
 		" ▌           Title",
 		" ▌",
 		" ▌          Some text here.",
@@ -60,7 +62,7 @@ func TestPaintSnapshotNarrow(t *testing.T) {
 	hs.open(sampleNotebook())
 	hs.key("j")
 	want := []string{
-		" ○ No kernel service  [ ▶  ] [ ⋯  ]",
+		" \uf10c No kernel service  [ \uf04b  ] [ \uf141  ]",
 		"        Title                      ┃",
 		"                                   ┃",
 		"       Some text here.             ┃",
@@ -154,6 +156,33 @@ func TestSelectionStaysInViewAfterHeightsBecomeExact(t *testing.T) {
 		}
 		if !visible {
 			t.Fatalf("cell %d is selected but not in view", sel)
+		}
+	}
+}
+
+func TestNotebookToolbarUsesFontPreference(t *testing.T) {
+	hs := newHarness(t, 135, 22)
+	hs.open(sampleNotebook())
+	for _, nerd := range []bool{false, true, false} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		hs.host.SetTheme(th)
+		hs.layout()
+		row := hs.paint()[0]
+		want := []string{">", ">>", "Stop", "Restart", "Clear", "...", "Kernel"}
+		if nerd {
+			want = []string{"\uf04b ", "\uf050 ", "\uf04d ", "\uf021 ", "\uf12d ", "\uf141 ", "\uf085 "}
+		} else {
+			for _, r := range row {
+				if r > 127 {
+					t.Fatalf("non-ASCII fallback in %q", row)
+				}
+			}
+		}
+		for _, label := range want {
+			if !strings.Contains(row, "[ "+label+" ]") {
+				t.Fatalf("missing %q in %q", label, row)
+			}
 		}
 	}
 }

@@ -67,12 +67,27 @@ type ActionDef struct {
 	Contextual bool
 }
 
-// ActionIcon is a command icon in both icon sets. Text is one printable ASCII
-// character; Nerd is one Nerd Font glyph from the codicon or Font Awesome
-// sets. The palette shows one set on every row, never a mix, so a palette
-// command has both.
+// ActionIcon pairs a plain label or ASCII mark with a Nerd Font glyph.
+// Palette commands always supply both, with a single character for Text.
 type ActionIcon struct {
 	Text, Nerd string
+}
+
+// Prefix adds an optional glyph to an already descriptive label.
+func (icon ActionIcon) Prefix(nerd bool, label string) string {
+	if nerd && icon.Nerd != "" {
+		return icon.Nerd + " " + label
+	}
+	return label
+}
+
+// ForFont selects the Nerd Font glyph or the plain alternative. Leave Text
+// empty for an icon next to a label that already names the action.
+func (icon ActionIcon) ForFont(nerd bool) string {
+	if nerd {
+		return icon.Nerd
+	}
+	return icon.Text
 }
 
 // ActionRegistry holds the set of registered actions. It is the

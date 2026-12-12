@@ -401,7 +401,7 @@ func ExecuteWithJSONOptions(tool string, params map[string]any, exec fileio.Exec
 				break
 			}
 			unlock := fileio.LockTreeMutation()
-			in, err := os.Open(source)
+			in, err := fileio.OpenReadSharedDelete(source)
 			if err != nil {
 				unlock()
 				result = ToolResult{Content: "Error: " + err.Error()}

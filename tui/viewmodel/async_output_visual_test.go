@@ -34,7 +34,7 @@ func TestAsyncOutputWindowVisualAcceptance(t *testing.T) {
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.ApplyThemePreset("dark")
-	model := &asyncOutputWindowVisualModel{App: app, process: process, agentID: agentID}
+	model := &asyncOutputWindowVisualModel{captureShell: captureShell{App: app}, process: process, agentID: agentID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -59,7 +59,7 @@ func TestAsyncOutputWindowVisualAcceptance(t *testing.T) {
 }
 
 type asyncOutputWindowVisualModel struct {
-	*App
+	captureShell
 	process              net.Conn
 	agentID              string
 	sawOutput, sawReveal bool
@@ -80,9 +80,9 @@ func (m *asyncOutputWindowVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 		}
 	}
 	_, cmd := m.App.Update(msg)
-	m.sawOutput = m.sawOutput || len(m.commandOutputs) != 0
-	projection := m.subPaneProjections.Existing(m.agentID)
-	for _, msg := range m.ws.AgentMgr().Node(m.agentID).State.Messages.Messages() {
+	m.sawOutput = m.sawOutput || len(m.App.commandOutputs) != 0
+	projection := m.App.subPaneProjections.Existing(m.agentID)
+	for _, msg := range m.App.ws.AgentMgr().Node(m.agentID).State.Messages.Messages() {
 		if msg.ToolName == "async_execute_command" && projection != nil && projection.renderer.DisclosureExpanded(msg.InternalID) {
 			m.sawReveal = true
 		}

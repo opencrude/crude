@@ -563,7 +563,7 @@ func renderLifecycleMessage(msg conversation.ChatMessage, ctx renderContext) mes
 	case "compaction_failed":
 		label = "Compaction failed · original context kept"
 		role = ui.ColorError
-		marker = "✕"
+		marker = ui.ErrorIcon.ForFont(ctx.tokens.NerdFont())
 		active = false
 	case "cancelling":
 		marker = ui.ActivityDot(ctx.spinFrame)
@@ -624,7 +624,7 @@ func renderHistoryRestoreMessage(msg conversation.ChatMessage, ctx renderContext
 	rows := []PaintLine{
 		{},
 		header,
-		lifecycleBoundaryLine(ctx.innerW, "✓ "+files, undo, ui.ColorSuccess),
+		lifecycleBoundaryLine(ctx.innerW, ui.SuccessIcon.Prefix(ctx.tokens.NerdFont(), files), undo, ui.ColorSuccess),
 		lifecycleBoundaryLine(ctx.innerW, "Snapshot "+shortHistoryID(msg.HistoryTargetSnapshot), "Restore "+shortHistoryID(msg.LifecycleOperationID), ui.ColorMuted),
 	}
 	if msg.HistorySafetySnapshot != "" {

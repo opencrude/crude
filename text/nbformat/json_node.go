@@ -2,6 +2,7 @@ package nbformat
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -74,9 +75,9 @@ func (n *node) lookup(key string) *node {
 	if n == nil {
 		return nil
 	}
-	for i := len(n.pairs) - 1; i >= 0; i-- {
-		if n.pairs[i].key == key {
-			return n.pairs[i].val
+	for _, p := range slices.Backward(n.pairs) {
+		if p.key == key {
+			return p.val
 		}
 	}
 	return nil
@@ -580,7 +581,7 @@ func (p *parser) checkSegment(seg string, offset int) error {
 
 func hex4(s string) (rune, bool) {
 	var r rune
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		c := s[i]
 		switch {
 		case c >= '0' && c <= '9':

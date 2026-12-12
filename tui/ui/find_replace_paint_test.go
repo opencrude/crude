@@ -17,6 +17,7 @@ import (
 // the new value on the next frame.
 func TestFindReplaceFramePaintsValueViaNativeTextField(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	cw := BuildFindReplaceFrame(th, FindReplaceFrameSpec{
 		FindValue:    "needle",
 		ReplaceValue: "hay",
@@ -62,6 +63,7 @@ func TestFindReplaceFramePaintsValueViaNativeTextField(t *testing.T) {
 // the action bar.
 func TestFindReplaceFramePaintsVSCodeLayout(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	cw := BuildFindReplaceFrame(th, FindReplaceFrameSpec{
 		FindValue:    "trimmed",
 		ReplaceValue: "re",
@@ -81,7 +83,7 @@ func TestFindReplaceFramePaintsVSCodeLayout(t *testing.T) {
 			t.Fatalf("VSCode layout must not paint %q:\n%s", banned, got)
 		}
 	}
-	for _, want := range []string{"trimmed", "re", "Aa", "ab", ".*", "2 of 7", "[ Replace ]", "[ Replace All ]", "[ ↑ ]", "[ ↓ ]", "⌕", "⇄"} {
+	for _, want := range []string{"trimmed", "re", "Aa", "ab", ".*", "2 of 7", "[ Replace ]", "[ Replace All ]", "[ ↑ ]", "[ ↓ ]", "/", "->"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("VSCode layout missing %q:\n%s", want, got)
 		}
@@ -152,6 +154,7 @@ func TestFindReplaceFramePaintsVSCodeLayout(t *testing.T) {
 // height, never clip the button row or leave blank rows.
 func TestFindReplaceFrameMeasuresHeightPerMode(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	find := BuildFindReplaceFrame(th, FindReplaceFrameSpec{
 		FindValue: "x", MatchCount: 1, CurrentIdx: 0, Width: 60,
 	})

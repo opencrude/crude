@@ -121,7 +121,7 @@ func TestLiveReplyNativeVisualAcceptance(t *testing.T) {
 			recorded <- errors.New("no reply was painted while the wait was live")
 		}
 	}()
-	model := &liveReplyVisual{App: app, agent: id, evidence: shown}
+	model := &liveReplyVisual{captureShell: captureShell{App: app}, agent: id, evidence: shown}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	_, err := program.Run()
@@ -137,7 +137,7 @@ func TestLiveReplyNativeVisualAcceptance(t *testing.T) {
 }
 
 type liveReplyVisual struct {
-	*App
+	captureShell
 	agent    string
 	evidence chan<- struct{}
 	shown    bool

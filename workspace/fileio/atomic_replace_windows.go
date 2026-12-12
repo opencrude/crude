@@ -3,6 +3,7 @@
 package fileio
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -10,10 +11,34 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
+
+	"crude/internal/retry"
+	"crude/types/usertext"
 
 	"golang.org/x/sys/windows"
 )
+
+// Only retry a direct sharing refusal from the filesystem. In particular,
+// never replay a failed precondition, even if it wraps the same errno. A
+// scanner can keep a file open for more than half a second. Allow 950 ms
+// of total backoff, with no delay at all on an uncontended publication.
+func retrySharing(attempt func() error) error {
+	const maxAttempts = 13
+	for n := 1; ; n++ {
+		err := attempt()
+		if err != windows.ERROR_SHARING_VIOLATION {
+			return err
+		}
+		if n == maxAttempts {
+			return fmt.Errorf("%w: %w", usertext.InputError("Windows still has the file open. Close it in other programs and try again."), err)
+		}
+		if err := retry.Wait(context.Background(), retry.Exponential(n, 10*time.Millisecond, 100*time.Millisecond)); err != nil {
+			return err
+		}
+	}
+}
 
 func replaceFile(from, to string, recheck func() error) error {
 	sourcePath, err := windowsFullPath(from)
@@ -55,27 +80,60 @@ func replaceFile(from, to string, recheck func() error) error {
 			return sourceErr
 		}
 	}
-	if err := checkAtomicPrecondition(recheck); err != nil {
-		return err
-	}
-	if checked {
-		if err := sameRenameFile(sourcePath, sourceInfo.guard, sourceInfo); err != nil {
+	publish := func() error {
+		if err := checkAtomicPrecondition(recheck); err != nil {
 			return err
 		}
-		if targetInfo.guard != nil {
-			if err := sameRenameFile(targetPath, targetInfo.guard, targetInfo); err != nil {
+		if checked {
+			if err := sameRenameFile(sourcePath, sourceInfo.guard, sourceInfo); err != nil {
 				return err
 			}
+			if targetInfo.guard != nil {
+				if err := sameRenameFile(targetPath, targetInfo.guard, targetInfo); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	err = windows.MoveFileEx(source, target, flags)
-	if err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) || sourceErr != nil || targetErr != nil {
-		return err
-	}
-	if sharedErr := replaceSharedFile(sourcePath, targetPath, sourceInfo, targetInfo, recheck); sharedErr != nil {
+		err := windows.MoveFileEx(source, target, flags)
+		if err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) || sourceErr != nil || targetErr != nil {
+			return err
+		}
+		sharedErr := replaceSharedFile(sourcePath, targetPath, sourceInfo, targetInfo, recheck)
+		if sharedErr == nil || sharedErr == windows.ERROR_SHARING_VIOLATION {
+			return sharedErr
+		}
 		return fmt.Errorf("%w; shared replacement: %w", err, sharedErr)
 	}
-	return nil
+	if !checked {
+		return publish()
+	}
+	// Keep the original write guards across waits. Never recapture a later
+	// version as the target of an already reviewed edit.
+	return retrySharing(publish)
+}
+
+func removeAtomicStage(path string, stage os.FileInfo) error {
+	full, err := windowsFullPath(path)
+	if err != nil {
+		return err
+	}
+	return retrySharing(func() error {
+		file, err := openRenameFile(full, windows.DELETE|windows.FILE_READ_ATTRIBUTES, 0)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		current, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(stage, current) {
+			return errors.New("temporary file was replaced")
+		}
+		// Delete by handle so a name reused during a wait cannot be removed.
+		remove := byte(1)
+		return windows.SetFileInformationByHandle(windows.Handle(file.Fd()), windows.FileDispositionInfo, &remove, 1)
+	})
 }
 
 // replaceSharedFile uses POSIX replacement only after MoveFileEx has refused

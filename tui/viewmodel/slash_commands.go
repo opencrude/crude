@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/conversation"
@@ -219,9 +220,10 @@ func (m *App) toggleSessionSpeed(tier string) tea.Cmd {
 		return nil
 	}
 	generation := m.workspaces.switchGen.Load()
+	nerd := panelchrome.NerdFont(m.Theme)
 	return func() tea.Msg {
 		result := operation.Run()
-		label := speedToggleNotice(tier, enable, result.Snapshot.Effective.Speed)
+		label := speedToggleNotice(tier, enable, result.Snapshot.Effective.Speed, nerd)
 		return selectedSessionSettingsResult{workspace: runtime, generation: generation, owner: owner, result: result, label: label}
 	}
 }
@@ -229,16 +231,16 @@ func (m *App) toggleSessionSpeed(tier string) tea.Cmd {
 // speedToggleNotice confirms a speed command from the saved projection, not
 // from the request: an inherited tier can remain in effect after the
 // override is cleared, and a connection can be unable to send the tier.
-func speedToggleNotice(tier string, enabled bool, saved setting.Speed) string {
+func speedToggleNotice(tier string, enabled bool, saved setting.Speed, nerd bool) string {
 	name := ui.SpeedLabel(tier)
-	indicator, _ := speedIndicator(saved)
+	indicator, _ := speedIndicator(saved, nerd)
 	switch {
 	case saved.State != setting.SpeedSupported:
 		return indicator
 	case enabled && tier == "flex":
 		return "Flex on · next request (slower, cheaper)"
 	case enabled:
-		requested, _ := speedIndicator(setting.Speed{Tier: tier})
+		requested, _ := speedIndicator(setting.Speed{Tier: tier}, nerd)
 		return requested + " on · next request (premium)"
 	case saved.Tier == tier:
 		return indicator + " still on · inherited speed"

@@ -280,7 +280,27 @@ path.
 The core owns the kernels (`workspace/kernelruntime`), not the shell. It
 finds the Jupyter kernel specs that are installed on the core machine
 (`JUPYTER_PATH`, the user's and the system's Jupyter data folders) and starts
-a kernel only when a cell runs or when the user picks one. A kernel is bound
+a kernel only when a cell runs. **Commands → Choose kernel** also offers:
+
+- **Environment folder**: enter the full path of a virtual environment on
+  the core. Crude reads its `share/jupyter/kernels` folder. A bare program
+  name must resolve in that environment, not elsewhere on PATH.
+- **Jupyter server**: paste the URL in the masked field. Choose a kernel under
+  the server name. Crude sends code to that server only after the choice.
+  The kernel runs in the server's environment, not in the local project folder.
+  Crude does not upload project files. Use **Refresh** to check that location
+  again or **Forget location** after shutting down its kernels. Connections
+  live only in the workspace core's memory, not in the notebook or preferences.
+  If the connection closes before the server confirms shutdown, the picker
+  keeps **Shut down kernel** available after you reopen the notebook.
+- **Set up with Errand**: confirm to ask the workspace agent to find, install
+  if needed and test a local kernel. Use **Refresh kernels** after setup.
+  A refresh never runs waiting cells. Start the cell again yourself.
+
+Changing locations and executing code require folder trust. Automatic selection
+matches only an installed spec for the notebook's kernel or language. It never
+substitutes an unrelated language or infers a server from a file. Shut down
+the running kernel before switching. A kernel is bound
 to the notebook path. Closing the tab or losing the remote link leaves it
 running; a shell that opens the notebook again attaches to it and reads only
 the events that come after, so no cell runs again and no output shows twice.
@@ -530,10 +550,10 @@ composer path.
   launcher screen if surfacing an agent into a window dropped it, and a click
   on the main area gives it keys (`launcherHostVisible`).
 - Window chrome: the title row names the active tab; the tab strip appears only
-  when the window holds more than one tab. Title buttons, right to left: **✕**,
-  **⇲** (move to the main tabs), **+** (a New Session / Open File… menu whose
+  when the window holds more than one tab. Title buttons, right to left: **x**,
+  **D** (move to the main tabs), **+** (a New Session / Open File… menu whose
   result lands in that window). A window that holds only a workspace surface
-  shows **✕**, **⇲** (dock to the bottom panel), **⧉** (move to the main tabs,
+  shows **x**, **D** (dock to the bottom panel), **T** (move to the main tabs,
   the dock header's glyph for a main tab) and **+**; the buttons follow what
   the window holds (`paneWindowTitleActions`). The frame fills with the shell
   background (`WindowFrame.SetFill`), not popup chrome, so every element paints
@@ -566,18 +586,18 @@ composer path.
   (edge, center or strip, as for docked drags); a drop inside any window is
   not a target. Window hosts report pointer geometry in window coordinates;
   `windowScreenAction` converts it before the shared drop logic runs.
-- The title bar's **⇲** returns the tabs to the main area; a window holding only
-  a workspace surface returns it to the bottom dock, and its **⧉** merges it into
+- The title bar's **D** returns the tabs to the main area; a window holding only
+  a workspace surface returns it to the bottom dock, and its **T** merges it into
   the main tab strip as an ordinary main tab (`moveWindowToMainTabs`). The tab
-  menu's **Move to main area** moves one tab (`moveTabToMainTabs`). The window **✕** closes
+  menu's **Move to main area** moves one tab (`moveTabToMainTabs`). The window **x** closes
   its tabs, each under its own close policy (`closePaneWindowTabs`): an agent tab
   minimizes, a workspace surface hides, and a file with unsaved edits still asks
   first; the window disappears with its last tab. Esc is never a window close
   for pane windows; it belongs to the editor or composer.
 - Entry points: tab context menu **Open in window** (in a window: **Move to Main
   Area**), file tree **Open in window**, Agents panel **Open in window**, the
-  **⇱ window** control on a sub-agent's transcript pane and the dock header
-  **⇱**. Back to the main tabs: the window's **⇲**, a surface window's **⧉** and
+  **Open window** control on a sub-agent's transcript pane and the dock header
+  **W**. Back to the main tabs: the window's **D**, a surface window's **T** and
   the tab menu's **Move to main area**. A core-backed document opens
   asynchronously; the window intent travels with the open request and the
   landed tab floats.
@@ -745,8 +765,8 @@ reads or changes them, so concurrent users do not disturb each other.
 ## New agents surface a tab immediately
 
 Sub-agents start without a tab: a child never opens a tab on its own. Its pane
-in the parent transcript carries explicit right-aligned **⧉ tab** (main tab) and
-**⇱ window** (pane window) controls on its header, live and on the collapsed
+in the parent transcript carries explicit right-aligned **Open tab** (main tab) and
+**Open window** (pane window) controls on its header, live and on the collapsed
 summary after it finishes (`agentPaneControls`; dropped only when the row is too
 narrow to keep a readable title), and the Agents panel lists it with Open / Open
 in window actions. The rest of this section concerns root agents and explicit opens.
@@ -1019,17 +1039,27 @@ workspace database, so its cost grows with the number of saved workspaces.
   geometry pass for its restored readers. Source bytes, diff hunks and syntax
   spans are not regenerated by width calibration.
 - **Repositories** is the fourth Git tab. It lists every discovered worktree on one full-width row (name, branch, location) with a filter, **Open path…** and **Repository actions**. Enter opens the selected worktree on Changes; the status row then names it on every tab. When the workspace folder is not a repository, the panel opens the repository of the active editor's file or the folder's only repository; it never replaces a repository the user opened. The choice scopes only the Git panel; **Open as workspace** is the explicit way to move Files, terminals and agents. Discovery reads `.git` and `HEAD` files, follows `.gitmodules` at any depth and does not walk inside other repositories. Each row also shows its status (changes, commits to push and pull, an operation in progress) and last commit under aligned column titles; Crude reads these only for the rows on screen, four at a time off the UI, and again after a minute or when a file in that repository changes.
-- With several worktrees, **All repositories** in Changes shows file changes
-  under their owning repository. **Current repository** returns to the
-  single-worktree list. Enter or double-click a grouped file to open its
-  worktree at that change. Changes appear in batches. File and Git metadata
-  events queue the affected worktree again; **Ctrl+R** checks all worktrees.
-  The grouped scope does not change the workspace or its commit draft. Stage,
-  Unstage, Discard and Commit keep the exact worktree shown for review.
-  **Commit staged changes in repositories…** in Repository actions reviews
-  the staged paths per selected worktree and uses one message. It checks all
-  reviewed indexes before committing, then checks each again at use. It stops
-  on failure without undoing completed commits or staging other files.
+- With several worktrees, Changes opens on every repository: one collapsible
+  group per worktree with changes, until the user picks a scope.
+  Opening the Git dock folds the sidebar if it would leave fewer than 30
+  columns. The rail can reopen it. Narrow controls read **All**, **Stage**
+  and **Unstage**. A failed read retains the rows for reference, not for
+  staging, discarding or committing.
+  **Current repository** (or `Alt+A`) returns to the single-worktree list;
+  **All repositories** comes back. Each group and file has a left checkbox;
+  Space checks a row, a group's checkbox checks its files, Ctrl+A checks every
+  unstaged file. **Stage selected** and **Unstage selected** act on the exact
+  checked files of each worktree in one action. D (or `d`) on a working change
+  opens the same reviewed Discard for its own worktree. The commit message and
+  **Commit N in K repositories** commit what each worktree has staged: Crude
+  reads every staged index, shows the files per repository, asks once, checks
+  each index again at use, and stops on failure without undoing completed
+  commits. Enter or double-click a file to open its worktree at that change.
+  Left folds a group or goes from a file to its group. Rows arrive in batches;
+  file and Git metadata events and every finished action re-read only the
+  affected worktrees; **Ctrl+R** checks all of them. The scope never changes
+  the workspace. Repository actions keeps **Commit staged changes in
+  repositories…** for choosing worktrees by hand.
 - Status reads do not inspect files inside submodules. They still show staged
   and unstaged submodule commit pointers. In large superprojects, Crude checks
   unchanged pointers off the UI and uses a private copy of the index to skip
@@ -1085,9 +1115,9 @@ workspace database, so its cost grows with the number of saved workspaces.
   (Save / Commit / Cancel) and the repository's commit conventions.
 - The Changes/History split collapses either side with the divider's ◂ ▸
   controls or `[` / `]`; collapse is shared `ui.SplitModel` state.
-- Workspace surfaces live in the bottom dock by default. The dock header's **⧉**
+- Workspace surfaces live in the bottom dock by default. The dock header's **T**
   promotes the visible surface to an ordinary main tab (split, moved and closed
-  like a file; closing returns it to the dock) and **⇱** opens it in a pane
+  like a file; closing returns it to the dock) and **W** opens it in a pane
   window; **⌄** hides the dock. The footer pill reveals the surface wherever it
   is placed instead of opening a second copy. The Workspace pill opens the
   Notices page unless an action names another page. Its unread count is visible on the Workspace pill. Board and Memory are pages of the same movable panel. A surface is mounted in

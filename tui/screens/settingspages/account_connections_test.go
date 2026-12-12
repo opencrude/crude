@@ -26,7 +26,7 @@ func TestAccountsReplaceProvidersAndOwnCompleteConnection(t *testing.T) {
 			t.Fatalf("unified account editor omitted %s", id)
 		}
 	}
-	if form.Field(accountFieldSeed) != nil || form.Field(fieldModel) != nil {
+	if form.Field(accountConnectPrefix+"openai") != nil || form.Field(fieldModel) != nil {
 		t.Fatal("existing account has preset/model selector")
 	}
 	for _, field := range form.Fields() {
@@ -61,7 +61,7 @@ func TestNewAccountPresetIsCopyNotInheritance(t *testing.T) {
 	if m.accountEditor == nil || len(m.accounts) != 0 {
 		t.Fatal("new account modified saved catalog")
 	}
-	m.SetValueForTest(catAccounts, accountFieldSeed, "deepseek")
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: accountConnectPrefix + "deepseek"})
 	if got := m.value(catAccounts, accountFieldEndpoint); got != "https://api.deepseek.com/v1" {
 		t.Fatalf("preset endpoint=%s", got)
 	}

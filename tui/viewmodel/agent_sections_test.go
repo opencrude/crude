@@ -19,6 +19,8 @@ import (
 func newAgentsViewApp(t *testing.T, prompts ...string) *App {
 	t.Helper()
 	app := newTransitionApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
+	app.rootHost.Tokens().Rebuild(app.Theme)
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	for index, prompt := range prompts {
 		id := "saved-" + string(rune('a'+index))
@@ -93,7 +95,7 @@ func TestAgentsViewShowsCurrentAndPreviousAgents(t *testing.T) {
 	if titled <= previous || unnamed <= previous || titled-unnamed != 1 && unnamed-titled != 1 || panelRow(rows, "Original request") >= 0 {
 		t.Fatalf("saved agents are not listed under Previous agents:\n%s", strings.Join(rows, "\n"))
 	}
-	if !strings.Contains(rows[titled], "Ada · Fix compiler") || !strings.HasSuffix(rows[previous], "2") || !strings.HasSuffix(rows[titled], "now") || !strings.Contains(rows[titled], "✓") {
+	if !strings.Contains(rows[titled], "Ada · Fix compiler") || !strings.HasSuffix(rows[previous], "2") || !strings.HasSuffix(rows[titled], "now") || !strings.Contains(rows[titled], "+") {
 		t.Fatalf("header count or age missing:\n%s", strings.Join(rows, "\n"))
 	}
 	// A registry change reaches the open view without a new attachment.
@@ -336,16 +338,16 @@ func TestPreviousAgentsShowSavedTreeAndFindFoldedDescendants(t *testing.T) {
 	if y := panelRow(rows, "Mira"); y < 0 || !strings.Contains(rows[y], "+3") || panelRow(rows, "Review API") >= 0 {
 		t.Fatalf("saved family must start folded with its count: %v", rows)
 	}
-	clickAgentsPanel(t, app, rows, "▸ ✓ Mira")
+	clickAgentsPanel(t, app, rows, "▸ + Mira")
 	rows = agentsPanel(t, app)
-	clickAgentsPanel(t, app, rows, "▸ ○ Review API")
+	clickAgentsPanel(t, app, rows, "▸ - Review API")
 	rows = agentsPanel(t, app)
 	root, child, grandchild := panelRow(rows, "Mira"), panelRow(rows, "Review API"), panelRow(rows, "Find broken links")
 	if root < 0 || child != root+1 || grandchild != child+1 || panelRow(rows, "Review copy") != grandchild+1 ||
 		!strings.Contains(rows[child], "├─") || !strings.Contains(rows[grandchild], "│  └─") {
 		t.Fatalf("saved tree is missing or out of order: %v", rows)
 	}
-	clickAgentsPanel(t, app, rows, "▾ ✓ Mira")
+	clickAgentsPanel(t, app, rows, "▾ + Mira")
 	rows = agentsPanel(t, app)
 	if panelRow(rows, "Review API") >= 0 || panelRow(rows, "Review copy") >= 0 {
 		t.Fatalf("fold left saved descendants visible: %v", rows)
@@ -383,7 +385,7 @@ func TestPreviousAgentsShowSavedTreeAndFindFoldedDescendants(t *testing.T) {
 		runAppCommand(t, app, cmd)
 	}
 	rows = agentsPanel(t, app)
-	clickAgentsPanel(t, app, rows, "▸ ✓ Mira")
+	clickAgentsPanel(t, app, rows, "▸ + Mira")
 	rows = agentsPanel(t, app)
 	clickAgentsPanel(t, app, rows, "Find broken links")
 	if app.ActiveSession != nil && app.ActiveSession.SessionID == "saved-a" {

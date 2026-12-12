@@ -102,6 +102,11 @@ func (m *App) toggleWorkspacePanel(panelID string) {
 	m.setSessionDeckFocused(false)
 	m.setTermDockFocused(opened)
 	if opened {
+		// A phone cannot fit the file tree and the Git controls side by side.
+		// The rail still opens the sidebar on demand, at its saved width.
+		if panelID == termdock.PanelGit && m.width > 0 && m.sidebarHostVisible() && m.mainPaneBounds().W < 30 {
+			m.ToggleSidebar()
+		}
 		m.FocusStack.Clear()
 	}
 	m.hub.lastSecond = 0

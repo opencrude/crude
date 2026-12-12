@@ -444,7 +444,7 @@ func (w *Window) Hint() string {
 	}
 	if tab := w.ActiveTab(); tab != nil {
 		if tab.Closable {
-			return "[ ← → switch tabs · click × or esc to close ]"
+			return "[ ← → switch tabs · esc to close ]"
 		}
 	}
 	return ""

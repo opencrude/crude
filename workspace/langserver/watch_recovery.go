@@ -125,11 +125,11 @@ func (m *Manager) reconcileFiles(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			now, err := fileio.ReadFileStamp(path)
+			same, err := old.MatchesFile(path)
 			switch {
 			case os.IsNotExist(err):
 				changes = append(changes, change{path, lspFileDeleted})
-			case err == nil && !now.SameObservation(old):
+			case err == nil && !same:
 				changes = append(changes, change{path, lspFileChanged})
 			}
 		}

@@ -149,7 +149,7 @@ func TestSessionStartNativeCapture(t *testing.T) {
 	app.sessions.lifecyclePending = true
 	app.sessions.lifecycleSequence++
 	app.sessions.noteSessionRequested()
-	v := &sessionStartCapture{App: app}
+	v := &sessionStartCapture{captureShell: captureShell{App: app}}
 	p := tea.NewProgram(v)
 	app.SetProgram(p)
 	defer app.SetProgram(nil)
@@ -166,7 +166,7 @@ func TestSessionStartNativeCapture(t *testing.T) {
 }
 
 type sessionStartCapture struct {
-	*App
+	captureShell
 	launcher, caret bool
 }
 
@@ -175,17 +175,17 @@ func (v *sessionStartCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		switch k.Code {
 		case tea.KeyF4:
-			text := bufferPlain(v.mainSurf.Buffer())
+			text := bufferPlain(v.App.mainSurf.Buffer())
 			v.launcher = strings.Contains(text, "Starting session") && strings.Contains(text, "Please wait")
 			return v, nil
 		case tea.KeyF5:
-			v.sessions.lifecyclePending = false
-			v.AddOrchestrator("capture")
-			v.ws.AgentMgr().Node("capture").State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Why did the agent button freeze?"})
-			v.handleAgentEvent(AgentEventMsg{AgentID: "capture", Type: "stream_token", Data: "Local History retention held its only database connection, so the workspace waited. I will set it aside.\n\n"})
+			v.App.sessions.lifecyclePending = false
+			v.App.AddOrchestrator("capture")
+			v.App.ws.AgentMgr().Node("capture").State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Why did the agent button freeze?"})
+			v.App.handleAgentEvent(AgentEventMsg{AgentID: "capture", Type: "stream_token", Data: "Local History retention held its only database connection, so the workspace waited. I will set it aside.\n\n"})
 			return v, nil
 		case tea.KeyF6:
-			v.caret = strings.Contains(bufferPlain(v.mainSurf.Buffer()), "set it aside.\u2588")
+			v.caret = strings.Contains(bufferPlain(v.App.mainSurf.Buffer()), "set it aside.\u2588")
 			return v, nil
 		case tea.KeyF9:
 			return v, tea.Quit

@@ -164,9 +164,9 @@ func (s *Screen) updateRows() {
 	switch s.page {
 	case "agents":
 		s.table.SetColumns([]ui.TableColumn{
-			{ID: "name", Label: "Agent", Track: ui.FractionGridTrack(3)},
-			{ID: "state", Label: "State", Track: ui.FractionGridTrack(2)},
-			{ID: "run", Label: "Current work", Track: ui.FractionGridTrack(3)},
+			{ID: "name", Label: "Agent"},
+			{ID: "state", Label: "State"},
+			{ID: "run", Label: "Current work"},
 		})
 		for _, participant := range s.snapshot.Participants {
 			state := string(participant.State) + " · " + string(participant.Presence)
@@ -185,9 +185,9 @@ func (s *Screen) updateRows() {
 		}
 	case "reports":
 		s.table.SetColumns([]ui.TableColumn{
-			{ID: "route", Label: "Author → Recipients", Track: ui.FractionGridTrack(3)},
-			{ID: "kind", Label: "Type", Track: ui.FractionGridTrack(1)},
-			{ID: "body", Label: "Report", Track: ui.FractionGridTrack(5)},
+			{ID: "route", Label: "Author → Recipients"},
+			{ID: "kind", Label: "Type"},
+			{ID: "body", Label: "Report"},
 		})
 		for _, event := range s.snapshot.Page.Events {
 			if event.Kind != collaboration.EventReportPublished {
@@ -197,9 +197,9 @@ func (s *Screen) updateRows() {
 		}
 	default:
 		s.table.SetColumns([]ui.TableColumn{
-			{ID: "route", Label: "From → To", Track: ui.FractionGridTrack(3)},
-			{ID: "kind", Label: "Type", Track: ui.FractionGridTrack(2)},
-			{ID: "body", Label: "Message", Track: ui.FractionGridTrack(5)},
+			{ID: "route", Label: "From → To"},
+			{ID: "kind", Label: "Type"},
+			{ID: "body", Label: "Message"},
 		})
 		seen := make(map[string]bool)
 		for _, event := range s.snapshot.Page.Events {

@@ -1902,7 +1902,10 @@ editor or changing accepted bytes.
 
 Defaults use the normal source selection. Typing, paste, Enter and deletion use
 the ordinary editor commands, including replacing a selected default when typing
-a pair opener. A passive notification in the one PieceTable mutation dispatcher
+a pair opener. Pair rules use the original syntax at the start of the field
+and the character after its end. Replacement and pairing are one edit, not
+a deletion followed by an insertion against invalidated syntax.
+A passive notification in the one PieceTable mutation dispatcher
 only transforms anchors. The outer transaction finalizer then derives disjoint
 mirrored splices and records them in the same logical edit group before the
 canonical group and content notification close. The same PieceTable batch owner
@@ -2015,6 +2018,11 @@ If a changed closed file still has stale findings after a native server's normal
 report, the existing closed-file scheduler can verify that file without scanning
 its clean neighbors. A skipped open-file workspace report is not a result-ID
 base for the next pull.
+
+Compact counts share `ui.DiagnosticCount`. Plain labels put the severity after
+the number (`2E 1W 1I`); Nerd Fonts put the icon before the number. Aggregate
+counts group hints with information. Problems can show hints separately (`H`).
+Zero counts disappear. The gutter uses the severity glyph or a single letter.
 
 Editor, shared Buffer, Problems/tree/footer and agent diagnostics use the same
 opaque batch ID. Editor projection requires actual canonical source identity,
@@ -2474,6 +2482,10 @@ joins the observer. Lost or replaced roots remain fenced.
 
 After a gap on a still-observed root, Crude compares tracked files with their
 last known stamps and lists the project again when the watcher recovers.
+An observation within two seconds of the filesystem change time also keeps
+a content digest. Compare it on recovery even if the change clock has since
+advanced: a same-tick rewrite can preserve file size, identity and mtime.
+Older observations use metadata only.
 Topology changes found by the comparison queue a discovery refresh for the
 current root and settings. The refresh survives the comparison worker's exit.
 
@@ -2578,8 +2590,8 @@ anchor. Resizing retains the original TextArea, text and selection.
 
 The card leads with the complete diagnostic message. A single problem uses the
 severity in the frame title; overlapping problems have a severity label beside
-each message, with errors first. Each message begins with the same colored severity
-glyph as Problems. Gutter and overlapping underline severity use the same
+each message, with errors first. Color the severity label. Add the Problems icon only
+with Nerd Fonts. Gutter and overlapping underline severity use the same
 highest-priority reduction, independent of server order: error, warning,
 information, then hint. Reported source and rule code remain as compact
 attribution after the message, following

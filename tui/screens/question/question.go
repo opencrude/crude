@@ -277,10 +277,11 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 	s.railScroll.SetTokens(tokens)
 	s.divider.SetTokens(tokens)
+	s.syncRail()
 }
 
 // syncRail rebuilds the question rail rows. Each question paints as
-// "○ N. Title" (unanswered) or "✓ N. Title" (answered); divider rules
+// a numbered title with an open or checked marker. Divider rules
 // separate entries; the active question is indicated by background and text
 // color only (the shared List selection row), never a marker glyph. The rail
 // indexes questions only: review is a step of the pinned actions, so it never
@@ -292,9 +293,9 @@ func (s *Screen) syncRail() {
 	}
 	items := make([]ui.ListItem, 0, max(0, s.Count()*2-1))
 	for i := range s.items {
-		icon := "○"
+		icon := ui.ActionIcon{Text: "-", Nerd: "\uf10c"}.ForFont(s.tokens.NerdFont())
 		if i < len(s.answers) && strings.TrimSpace(s.answers[i]) != "" {
-			icon = "✓"
+			icon = ui.CheckIcon.ForFont(s.tokens.NerdFont())
 		}
 		items = append(items, ui.ListItem{
 			ID:      fmt.Sprintf("rail/%d", i),

@@ -24,7 +24,9 @@ func BuildTextPromptFrame(th *theme.Theme, st *TextPromptState) *ComponentWidget
 	body := TextPromptBody(th, st)
 	frame := NewWindowFrame(NewID(RootID, "text-prompt"), FrameDialog, tokens)
 	frame.SetTitle(st.Title)
-	frame.SetIcon(kindIcon(st.Kind))
+	if tokens.NerdFont() {
+		frame.SetIcon(kindIcon(st.Kind))
+	}
 	frame.SetClosable(false)
 	frame.SetContent(body)
 	cw := NewComponentWidget(th, frame, w, h)
@@ -61,9 +63,12 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 		placeholder = "comment"
 	case TextPromptAbbreviation:
 		placeholder = "p"
+	case TextPromptSecret:
+		placeholder = "Server URL"
 	}
 
 	field := NewTextField(ComponentID(TextPromptFieldID), tokens)
+	field.SetPassword(st.Kind == TextPromptSecret)
 	field.SetPrompt("")
 	field.SetPlaceholder(placeholder)
 	field.SetSubmitAction("") // Enter handled by viewmodel
@@ -94,8 +99,14 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 	fieldPad := NewInset(NewID(RootID, "text-prompt/field-pad"),
 		theme.Insets{Top: 0, Right: 0, Bottom: 1, Left: 0}, field)
 
+	var footer Component = hint
+	if st.SubmitLabel != "" {
+		footer = NewActionBar("text-prompt/actions", tokens,
+			ActionBarButton{Label: st.SubmitLabel, Action: ConfirmActionYes, Enabled: true},
+			ActionBarButton{Label: "Cancel", Action: ConfirmActionCancel, Enabled: true})
+	}
 	return NewStack(NewID(RootID, "text-prompt/body"), Vertical, 0,
-		promptLabel, fieldPad, hint,
+		promptLabel, fieldPad, footer,
 	)
 }
 

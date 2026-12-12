@@ -23,6 +23,7 @@ type Screen struct {
 	list      *ui.VirtualList
 	scrollbar *ui.ScrollbarControl
 	width     int
+	nerd      bool
 	rows      []chatprojection.PaintLine
 	selection textSelection
 }
@@ -65,7 +66,7 @@ func (t textSelection) columns(line int) (start, end int) {
 
 func New(th *theme.Theme, plan *activity.Plan) *Screen {
 	tokens := ui.NewTokenSet(th)
-	s := &Screen{Base: ui.NewBase(ScreenID), plan: plan, width: -1}
+	s := &Screen{Base: ui.NewBase(ScreenID), plan: plan, width: -1, nerd: tokens.NerdFont()}
 	s.list = ui.NewVirtualList(ui.NewID(ScreenID, "rows"), tokens)
 	s.list.SetOpaqueRowFill(false)
 	s.list.SetSelectionAnchorsScroll(false)
@@ -79,6 +80,16 @@ func New(th *theme.Theme, plan *activity.Plan) *Screen {
 	s.scrollbar.SetPointerTargetSize(1)
 	s.scrollbar.SetSurfaceBackground(ui.ColorPopupBg)
 	return s
+}
+
+// SetTokens refreshes retained rows if the status alphabet changes.
+func (s *Screen) SetTokens(tokens *ui.TokenSet) {
+	if nerd := tokens.NerdFont(); s.nerd != nerd {
+		s.nerd = nerd
+		s.width = -1
+	}
+	s.list.SetTokens(tokens)
+	s.scrollbar.SetTokens(tokens)
 }
 
 // SetPlan adopts a newer plan revision. An equal revision (a fresh copy from
@@ -102,7 +113,7 @@ func (s *Screen) PreferredSize(maxW, maxH int) ui.Size {
 		w = min(w, max(32, preferred+8))
 	}
 	w = max(0, w)
-	rows := chatprojection.PlanActivityRows(s.plan, max(1, w-8))
+	rows := chatprojection.PlanActivityRows(s.plan, max(1, w-8), s.nerd)
 	return ui.Size{W: w, H: min(maxH, len(rows)+2)}
 }
 
@@ -123,7 +134,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	w := max(0, r.W-2)
 	if s.width != w {
 		s.width = w
-		s.rows = chatprojection.PlanActivityRows(s.plan, w)
+		s.rows = chatprojection.PlanActivityRows(s.plan, w, s.nerd)
 		items := make([]ui.VirtItem, len(s.rows))
 		for i, row := range s.rows {
 			items[i] = ui.VirtItem{ID: fmt.Sprint(i), Height: 1, Payload: planRow{index: i, line: row}}
@@ -240,7 +251,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				return ui.EventResult{Handled: true, Cmd: ctx.CopyText(s.selectedText())}
 			}
 			var lines []string
-			for _, line := range chatprojection.PlanActivityRows(s.plan, 10000) {
+			for _, line := range chatprojection.PlanActivityRows(s.plan, 10000, false) {
 				lines = append(lines, line.PlainText())
 			}
 			return ui.EventResult{Handled: true, Cmd: ctx.CopyText(strings.Join(lines, "\n"))}

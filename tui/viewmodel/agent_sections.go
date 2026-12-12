@@ -51,7 +51,7 @@ type agentSectionState struct {
 // their ages changes, so the per-frame publication is a slice identity check.
 type previousAgentRows struct {
 	registry, open, folds uint64
-	searching             bool
+	searching, nerd       bool
 	minute                int64
 	items                 []ui.ListItem
 }
@@ -158,6 +158,7 @@ func (m *App) showPreviousAgents() {
 // agent that never received a prompt has nothing to reopen and is left out.
 func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 	rows := &m.agents.previousRows
+	nerd := m.rootHost.Tokens().NerdFont()
 	if !m.sidebarContentVisible() {
 		return rows.items, previousAgentsEmpty
 	}
@@ -173,22 +174,22 @@ func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 	for id := range open {
 		signature += maphash.String(openSessionSeed, id)
 	}
-	if rows.items != nil && rows.registry == cache.revision && rows.open == signature && rows.folds == m.agents.accordion.treeRevision && rows.searching == searching && rows.minute == now.Unix()/60 {
+	if rows.items != nil && rows.registry == cache.revision && rows.open == signature && rows.folds == m.agents.accordion.treeRevision && rows.searching == searching && rows.nerd == nerd && rows.minute == now.Unix()/60 {
 		return rows.items, previousAgentsEmpty
 	}
 	items := make([]ui.ListItem, 0, len(cache.sessions))
 	for _, meta := range cache.sessions {
 		if open[meta.ID] == nil && (meta.TurnCount > 0 || meta.MessageCount > 0 || strings.TrimSpace(meta.FirstPrompt.String) != "") {
-			items = m.agents.appendPreviousFamily(items, meta, now, searching)
+			items = m.agents.appendPreviousFamily(items, meta, now, searching, nerd)
 		}
 	}
-	*rows = previousAgentRows{registry: cache.revision, open: signature, folds: m.agents.accordion.treeRevision, searching: searching, minute: now.Unix() / 60, items: items}
+	*rows = previousAgentRows{registry: cache.revision, open: signature, folds: m.agents.accordion.treeRevision, searching: searching, nerd: nerd, minute: now.Unix() / 60, items: items}
 	return items, previousAgentsEmpty
 }
 
 // previousAgentItem is one saved agent. Its title and outcome come from the
 // committed history summary. Prompts are preview and copy evidence, not titles.
-func previousAgentItem(meta sessiondb.SessionMeta, now time.Time) ui.ListItem {
+func previousAgentItem(meta sessiondb.SessionMeta, now time.Time, nerd bool) ui.ListItem {
 	name := agentLine(meta.AgentName.String)
 	title := agentLine(meta.HistoryTitle)
 	label := firstNonempty(name, title, "Untitled agent")
@@ -196,7 +197,7 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time) ui.ListItem {
 	if label == title {
 		suffix = ""
 	}
-	icon, tone, outcome := previousAgentOutcome(meta.HistoryOutcome)
+	icon, tone, outcome := previousAgentOutcome(meta.HistoryOutcome, nerd)
 	summary := strings.TrimSpace(rendering.SanitizeForTerminal(meta.HistorySummary))
 	item := ui.ListItem{
 		ID: sidebarItemPreviousPrefix + meta.ID, Label: label, LabelSuffix: suffix, Prose: true, Icon: icon, IconTone: tone,
@@ -249,8 +250,8 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time) ui.ListItem {
 
 // appendPreviousFamily projects only the saved registry. Opening a root moves
 // its family to the live inventory; merely browsing does not hydrate any logs.
-func (a *agentsFeature) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMeta, now time.Time, searching bool) []ui.ListItem {
-	root := previousAgentItem(meta, now)
+func (a *agentsFeature) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMeta, now time.Time, searching, nerd bool) []ui.ListItem {
+	root := previousAgentItem(meta, now, nerd)
 	root.Foldable = len(meta.HistoryChildren) > 0 && !searching
 	root.Folded = root.Foldable && !a.accordion.expandedFamilies[root.ID]
 	if count := len(meta.HistoryChildren); count > 0 {
@@ -268,7 +269,7 @@ func (a *agentsFeature) appendPreviousFamily(items []ui.ListItem, meta sessiondb
 	appendBranch = func(parent string, depth int) {
 		children := byParent[parent]
 		for i, child := range children {
-			item := previousChildItem(meta.ID, child, now)
+			item := previousChildItem(meta.ID, child, now, nerd)
 			item.Depth, item.TreeLast = depth, i == len(children)-1
 			item.Foldable = len(byParent[child.ID]) > 0 && !searching
 			item.Folded = item.Foldable && !a.accordion.expandedFamilies[item.ID]
@@ -286,18 +287,18 @@ func (a *agentsFeature) appendPreviousFamily(items []ui.ListItem, meta sessiondb
 // resumable session; the same row always opens its owning root conversation.
 type previousChildTarget struct{ rootSession string }
 
-func previousChildItem(rootSession string, child sessiondb.SavedSubagent, now time.Time) ui.ListItem {
+func previousChildItem(rootSession string, child sessiondb.SavedSubagent, now time.Time, nerd bool) ui.ListItem {
 	name := firstNonempty(agentLine(child.Name), "Subagent")
-	icon, tone, outcome := "○", ui.ColorMuted, ""
+	icon, tone, outcome := ui.ActionIcon{Text: "-", Nerd: "\uf10c"}.ForFont(nerd), ui.ColorMuted, ""
 	switch child.RunState {
 	case "succeeded":
-		icon, tone, outcome = previousAgentOutcome("completed")
+		icon, tone, outcome = previousAgentOutcome("completed", nerd)
 	case "failed":
-		icon, tone, outcome = "!", ui.ColorError, "Failed"
+		icon, tone, outcome = ui.ErrorIcon.ForFont(nerd), ui.ColorError, "Failed"
 	case "cancelled":
 		outcome = "Cancelled"
 	case "interrupted":
-		icon, tone, outcome = "!", ui.ColorWarning, "Interrupted"
+		icon, tone, outcome = ui.WarningIcon.ForFont(nerd), ui.ColorWarning, "Interrupted"
 	}
 	item := ui.ListItem{
 		ID: sidebarItemSavedChildPrefix + child.ID, Label: name, Prose: true, Icon: icon, IconTone: tone,
@@ -316,16 +317,16 @@ func previousChildItem(rootSession string, child sessiondb.SavedSubagent, now ti
 	return item
 }
 
-func previousAgentOutcome(outcome string) (string, ui.SemanticColor, string) {
+func previousAgentOutcome(outcome string, nerd bool) (string, ui.SemanticColor, string) {
 	switch strings.ToLower(strings.TrimSpace(outcome)) {
 	case "completed":
-		return "✓", ui.ColorSuccess, "Completed"
+		return ui.SuccessIcon.ForFont(nerd), ui.ColorSuccess, "Completed"
 	case "blocked":
-		return "!", ui.ColorWarning, "Blocked"
+		return ui.WarningIcon.ForFont(nerd), ui.ColorWarning, "Blocked"
 	case "in-progress":
-		return "◐", ui.ColorAccent, "In progress"
+		return ui.ActionIcon{Text: ">", Nerd: "\uf04b"}.ForFont(nerd), ui.ColorAccent, "In progress"
 	default:
-		return "○", ui.ColorMuted, ""
+		return ui.ActionIcon{Text: "-", Nerd: "\uf10c"}.ForFont(nerd), ui.ColorMuted, ""
 	}
 }
 
@@ -366,7 +367,7 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 	name := agentLine(meta.AgentName.String)
 	title := firstNonempty(agentLine(meta.HistoryTitle), item.Label)
 	return &ui.ContextMenuState{
-		Title: activitybar.ViewAgents.Glyph() + " " + item.Label,
+		Title: activitybar.ViewAgents.Title(item.Label, m.rootHost.Tokens().NerdFont()),
 		Sections: []ui.ContextMenuSection{
 			{SectionLabel: "Agent", Items: []ui.ContextMenuItem{
 				{Label: "Open agent", Action: func() {
@@ -390,7 +391,7 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 
 func (m *App) previousChildMenu(item ui.ListItem, target previousChildTarget) *ui.ContextMenuState {
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
-	return &ui.ContextMenuState{Title: activitybar.ViewAgents.Glyph() + " " + item.Label, Sections: []ui.ContextMenuSection{
+	return &ui.ContextMenuState{Title: activitybar.ViewAgents.Title(item.Label, m.rootHost.Tokens().NerdFont()), Sections: []ui.ContextMenuSection{
 		{SectionLabel: "Subagent", Items: []ui.ContextMenuItem{
 			{Label: "Open parent agent", Action: func() {
 				if m.ws == owner && m.workspaces.switchGen.Load() == generation {

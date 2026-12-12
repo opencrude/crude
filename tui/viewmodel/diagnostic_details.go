@@ -84,15 +84,9 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 	// DiagnosticsAt returns a detached projection; order overlapping messages by
 	// severity without changing the provider's retained result.
 	slices.SortStableFunc(diags, func(a, b insight.LSPDiagnostic) int { return cmp.Compare(a.Severity, b.Severity) })
-	rows, severity := diagnosticRows(diags, m.readerWidth())
+	rows, severity := diagnosticRows(diags, m.readerWidth(), m.rootHost.Tokens().NerdFont())
 	reader := m.newRichReader(ui.ComponentID(string(id)+"/reader"), rows)
-	label, accent := diagnosticSeverityLabel(severity), ui.ColorMuted
-	switch severity {
-	case editor.DiagError:
-		accent = ui.ColorError
-	case editor.DiagWarning:
-		accent = ui.ColorWarning
-	}
+	label, accent := diagnosticSeverityLabel(severity), ui.DiagnosticColor(severity)
 	if len(diags) > 1 {
 		label = "Diagnostics"
 	}
@@ -125,7 +119,7 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 
 // The fact store already bounds retained diagnostics. Show the complete message;
 // provider controls are literal escapes, not terminal effects.
-func diagnosticReaderText(diags []insight.LSPDiagnostic) (string, int, map[int]ui.SemanticColor) {
+func diagnosticReaderText(diags []insight.LSPDiagnostic, nerd bool) (string, int, map[int]ui.SemanticColor) {
 	severity := 0
 	for _, d := range diags {
 		severity = insight.HighestDiagnosticSeverity(severity, d.Severity)
@@ -138,14 +132,21 @@ func diagnosticReaderText(diags []insight.LSPDiagnostic) (string, int, map[int]u
 			b.WriteString("\n\n")
 			offset += 2
 		}
-		colors[offset] = ui.DiagnosticColor(d.Severity)
-		icon := ui.DiagnosticGlyph(d.Severity) + " "
-		b.WriteString(icon)
-		offset += len([]rune(icon))
+		// The frame names a single problem. For overlapping problems, color
+		// the label itself rather than repeating its initial as a fallback.
+		label := ""
 		if len(diags) > 1 {
-			label := diagnosticSeverityLabel(d.Severity) + ": "
-			b.WriteString(label)
-			offset += len([]rune(label))
+			label = diagnosticSeverityLabel(d.Severity) + ": "
+		}
+		if nerd {
+			label = ui.DiagnosticGlyph(d.Severity, true) + " " + label
+		}
+		for _, r := range label {
+			if r != ' ' {
+				colors[offset] = ui.DiagnosticColor(d.Severity)
+			}
+			b.WriteRune(r)
+			offset++
 		}
 		message := strings.Trim(d.Message, "\r\n")
 		if strings.TrimSpace(message) == "" {

@@ -18,7 +18,7 @@ func TestTesterSettingsNativeCapture(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
-	fixture := &testerSettingsVisual{App: app, target: filepath.Join(t.TempDir(), "other-workspace")}
+	fixture := &testerSettingsVisual{captureShell: captureShell{App: app}, target: filepath.Join(t.TempDir(), "other-workspace")}
 	if err := os.Mkdir(fixture.target, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestTesterSettingsNativeCapture(t *testing.T) {
 }
 
 type testerSettingsVisual struct {
-	*App
+	captureShell
 	target string
 }
 
@@ -41,9 +41,9 @@ func (v *testerSettingsVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			return v, v.requestWorkspaceOpen(v.target, "")
+			return v, v.App.requestWorkspaceOpen(v.target, "")
 		case tea.KeyF5:
-			return v, v.openApplicationAgentPage("role/auto-review", "tools")
+			return v, v.App.openApplicationAgentPage("role/auto-review", "tools")
 		case tea.KeyF9:
 			return v, tea.Quit
 		}

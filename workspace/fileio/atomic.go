@@ -89,7 +89,7 @@ func checkAtomicPrecondition(check func() error) error {
 	return nil
 }
 
-func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger, precommit func() error, createParents, newOnly bool) error {
+func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger, precommit func() error, createParents, newOnly bool) (resultErr error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("atomic write: resolve path: %w", err)
@@ -115,16 +115,25 @@ func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger
 		lg.Debug("ATOMIC", "temp_created", "path", abs, "tmp", tmpName, "data_len", len(data))
 	}
 
-	ok := false
+	var stage os.FileInfo
+	published := false
 	defer func() {
-		if !ok {
-			tmp.Close()
-			os.Remove(tmpName)
-			if lg != nil {
-				lg.Debug("ATOMIC", "temp_rolled_back", "tmp", tmpName, "path", abs)
-			}
+		if published || WriteCommitted(resultErr) {
+			return
+		}
+		_ = tmp.Close()
+		if err := removeAtomicStage(tmpName, stage); err != nil && !errors.Is(err, os.ErrNotExist) {
+			resultErr = errors.Join(resultErr, fmt.Errorf("remove temporary file %s: %w", tmpName, err))
+		} else if lg != nil {
+			lg.Debug("ATOMIC", "temp_rolled_back", "tmp", tmpName, "path", abs)
 		}
 	}()
+	if runtime.GOOS == "windows" {
+		stage, err = tmp.Stat()
+		if err != nil {
+			return fmt.Errorf("atomic write: identify stage: %w", err)
+		}
+	}
 
 	if _, err := tmp.Write(data); err != nil {
 		return fmt.Errorf("atomic write: write data: %w", err)
@@ -157,7 +166,7 @@ func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger
 		return err
 	}
 
-	ok = true
+	published = true
 	if lg != nil {
 		lg.Debug("ATOMIC", "committed", "path", abs, "data_len", len(data))
 	}

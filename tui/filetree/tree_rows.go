@@ -9,6 +9,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/insight"
 )
 
 // PaintConfig holds tree paint options from the active theme.
@@ -182,7 +183,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		}
 		indicators := make([]indicatorSegment, 0, 5)
 		if node.Selected {
-			indicators = append(indicators, indicatorSegment{text: "✓", fg: tokens.Color(ui.ColorAccent)})
+			indicators = append(indicators, indicatorSegment{text: ui.CheckIcon.ForFont(tokens.NerdFont()), fg: tokens.Color(ui.ColorAccent)})
 		}
 		if node.Loading {
 			indicators = append(indicators, indicatorSegment{text: "…", fg: tokens.Color(ui.ColorMuted)})
@@ -194,10 +195,13 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		}
 		if cfg.ShowDiagnostics && node.DiagnosticCount > 0 {
 			if node.DiagErrors > 0 {
-				indicators = append(indicators, indicatorSegment{text: "✕" + itoa(node.DiagErrors), fg: tokens.TreeDiagError()})
+				indicators = append(indicators, indicatorSegment{text: ui.DiagnosticCount(insight.DiagError, node.DiagErrors, tokens.NerdFont()), fg: tokens.TreeDiagError()})
 			}
 			if node.DiagWarnings > 0 {
-				indicators = append(indicators, indicatorSegment{text: "⚠" + itoa(node.DiagWarnings), fg: tokens.TreeDiagWarning()})
+				indicators = append(indicators, indicatorSegment{text: ui.DiagnosticCount(insight.DiagWarning, node.DiagWarnings, tokens.NerdFont()), fg: tokens.TreeDiagWarning()})
+			}
+			if node.DiagHints > 0 {
+				indicators = append(indicators, indicatorSegment{text: ui.DiagnosticCount(insight.DiagInfo, node.DiagHints, tokens.NerdFont()), fg: tokens.Color(ui.ColorAccent2)})
 			}
 		}
 		indicatorW := 0
@@ -358,10 +362,13 @@ func HeaderMarks(root *TreeNode, cfg PaintConfig, tokens *ui.TokenSet) []HeaderM
 	}
 	if cfg.ShowDiagnostics && root.DiagnosticCount > 0 {
 		if root.DiagErrors > 0 {
-			marks = append(marks, HeaderMark{Text: "✕" + itoa(root.DiagErrors), FG: tokens.TreeDiagError()})
+			marks = append(marks, HeaderMark{Text: ui.DiagnosticCount(insight.DiagError, root.DiagErrors, tokens.NerdFont()), FG: tokens.TreeDiagError()})
 		}
 		if root.DiagWarnings > 0 {
-			marks = append(marks, HeaderMark{Text: "⚠" + itoa(root.DiagWarnings), FG: tokens.TreeDiagWarning()})
+			marks = append(marks, HeaderMark{Text: ui.DiagnosticCount(insight.DiagWarning, root.DiagWarnings, tokens.NerdFont()), FG: tokens.TreeDiagWarning()})
+		}
+		if root.DiagHints > 0 {
+			marks = append(marks, HeaderMark{Text: ui.DiagnosticCount(insight.DiagInfo, root.DiagHints, tokens.NerdFont()), FG: tokens.Color(ui.ColorAccent2)})
 		}
 	}
 	return marks
@@ -504,16 +511,4 @@ func continuesAncestorGuide(node *TreeNode, depth int) bool {
 		ancestor = ancestor.Parent
 	}
 	return ancestor != nil && ancestor.Depth == depth && ancestor.hasVisibleSiblingAfter
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	s := ""
-	for n > 0 {
-		s = string(rune('0'+n%10)) + s
-		n /= 10
-	}
-	return s
 }

@@ -165,7 +165,8 @@ func TestSettingsHeaderTablePaintsInPane(t *testing.T) {
 	buf := newTestBuffer(120, 46)
 	h.host.Paint(buf)
 	painted := bufferPlain(buf)
-	for _, want := range []string{"Edit account", "Extra headers", "Header", "Value", "X-Tenant", "acme", "X-Trace", "enabled", "Add header"} {
+	crumb := "Accounts " + theme.DefaultDark().Glyphs.BreadcrumbSep + " Home"
+	for _, want := range []string{crumb, "Extra headers", "Header", "Value", "X-Tenant", "acme", "X-Trace", "enabled", "Add header"} {
 		if !strings.Contains(painted, want) {
 			t.Fatalf("painted editor missing %q:\n%s", want, painted)
 		}

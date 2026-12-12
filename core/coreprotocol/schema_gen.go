@@ -4,4 +4,4 @@ package coreprotocol
 
 // Schema identifies the exact wire layout of every protocol type. Peers
 // compare it at session start; any difference is a different protocol.
-const Schema = "6d9e1b7cb7e58cef"
+const Schema = "1a7eb2c92818fcc0"

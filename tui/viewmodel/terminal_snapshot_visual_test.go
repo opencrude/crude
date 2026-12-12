@@ -36,7 +36,7 @@ func TestTerminalSnapshotVisualAcceptance(t *testing.T) {
 	t.Setenv("PS1", "snapshot-shell$ ")
 	t.Setenv("CRUDE_TERMINFO_DIR", filepath.Join(t.TempDir(), "terminfo"))
 	app.Tree.Visible = false
-	model := &terminalSnapshotVisualModel{App: app}
+	model := &terminalSnapshotVisualModel{captureShell: captureShell{App: app}}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	_, runErr := program.Run()
@@ -51,7 +51,7 @@ func TestTerminalSnapshotVisualAcceptance(t *testing.T) {
 		t.Error("capture exited without completing terminal acceptance")
 	}
 	if !t.Failed() {
-		body := fmt.Sprintf("PASS grid=%dx%d terminal=%s generation=%d rows=%d->%d marker=SNAPSHOT_READY clipboard=SNAPSHOT_CLIPBOARD retained=unchanged\n", model.width, model.height, model.latest.Info.ID, model.latest.Generation, model.retained.Grid.GridRows, model.latest.Grid.GridRows)
+		body := fmt.Sprintf("PASS grid=%dx%d terminal=%s generation=%d rows=%d->%d marker=SNAPSHOT_READY clipboard=SNAPSHOT_CLIPBOARD retained=unchanged\n", model.App.width, model.App.height, model.latest.Info.ID, model.latest.Generation, model.retained.Grid.GridRows, model.latest.Grid.GridRows)
 		if err := os.WriteFile(artifact, []byte(body), 0600); err != nil {
 			t.Error(err)
 		}
@@ -59,7 +59,7 @@ func TestTerminalSnapshotVisualAcceptance(t *testing.T) {
 }
 
 type terminalSnapshotVisualModel struct {
-	*App
+	captureShell
 	failures                                     []string
 	latest, retained                             terminalruntime.Projection
 	retainedText                                 string
@@ -81,7 +81,7 @@ func terminalVisualText(p terminalruntime.Projection) string {
 
 func (m *terminalSnapshotVisualModel) checkOutput() bool {
 	text := terminalVisualText(m.latest)
-	paint := bufferPlain(m.mainSurf.Buffer())
+	paint := bufferPlain(m.App.mainSurf.Buffer())
 	if !strings.Contains(text, "SNAPSHOT_READY") || !strings.Contains(paint, "SNAPSHOT_READY") {
 		m.failures = append(m.failures, "real PTY output marker missing from snapshot or painted App")
 		return false
@@ -100,22 +100,22 @@ func (m *terminalSnapshotVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.checkpoint = m.checkOutput()
 			m.retained = m.latest
 			m.retainedText = terminalVisualText(m.retained)
-			if !m.terminalDockOwnsKeys() {
+			if !m.App.terminalDockOwnsKeys() {
 				m.failures = append(m.failures, "new terminal did not own keyboard focus")
 			}
-			if m.terminals.clipboard[m.latest.Info.ID] != "SNAPSHOT_CLIPBOARD" {
+			if m.App.terminals.clipboard[m.latest.Info.ID] != "SNAPSHOT_CLIPBOARD" {
 				m.failures = append(m.failures, "OSC 52 offer did not reach the explicit-copy policy")
 			}
 			return m, nil
 		case tea.KeyF4:
-			m.handleTerminalAction(ui.Action{ID: shellterm.ActionTakeControl, Payload: m.latest.Info.ID})
+			m.App.handleTerminalAction(ui.Action{ID: shellterm.ActionTakeControl, Payload: m.latest.Info.ID})
 			// Opening is checked from the menu's authoritative state. The
 			// capture reviews the following presented frame; never call View
 			// here and consume its incremental output before Bubble Tea.
-			m.menu = m.LastContextMenu != nil && m.overlayHost.IsOpen(ui.OverlayContextMenu)
+			m.menu = m.App.LastContextMenu != nil && m.App.overlayHost.IsOpen(ui.OverlayContextMenu)
 			if m.menu {
 				labels := make(map[string]bool)
-				for _, section := range m.LastContextMenu.Sections {
+				for _, section := range m.App.LastContextMenu.Sections {
 					for _, item := range section.Items {
 						labels[item.Label] = true
 					}
@@ -137,7 +137,7 @@ func (m *terminalSnapshotVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF9:
 			m.checkOutput()
-			if !m.created || !m.checkpoint || !m.menu || !m.resized || !m.terminalDockOwnsKeys() {
+			if !m.created || !m.checkpoint || !m.menu || !m.resized || !m.App.terminalDockOwnsKeys() {
 				m.failures = append(m.failures, "terminal journey incomplete or terminal focus not restored")
 			}
 			m.finished = true

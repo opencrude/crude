@@ -171,7 +171,7 @@ func (catalog *capabilityCatalog) syncWebSearchRows(add func(id, name, descripti
 		}
 		add(route.ID, catalog.webRouteAccountLabel(route), model, catalog.webRouteStatus(route), route)
 	}
-	catalog.browse.SetColumns([]ui.TableColumn{{ID: "account", Label: "Account", Track: ui.FractionGridTrack(2)}, {ID: "model", Label: "Model", Track: ui.FractionGridTrack(3)}, {ID: "status", Label: "Status", Track: ui.FractionGridTrack(2)}})
+	catalog.browse.SetColumns([]ui.TableColumn{{ID: "account", Label: "Account"}, {ID: "model", Label: "Model"}, {ID: "status", Label: "Status"}})
 }
 
 // refreshWebSearchDetail follows the table selection in the read-only body.

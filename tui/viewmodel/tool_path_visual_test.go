@@ -46,7 +46,7 @@ func TestToolPathVisualAcceptance(t *testing.T) {
 		state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 	}
 	app.syncAgentMessages(state.ID, false)
-	program := tea.NewProgram(&toolPathVisualModel{App: app, owner: state.ID}, tea.WithWidthMethod(ansi.GraphemeWidth))
+	program := tea.NewProgram(&toolPathVisualModel{captureShell: captureShell{App: app}, owner: state.ID}, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestToolPathVisualAcceptance(t *testing.T) {
 }
 
 type toolPathVisualModel struct {
-	*App
+	captureShell
 	owner string
 }
 
@@ -64,7 +64,7 @@ func (m *toolPathVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.subPaneProjections.Existing(m.owner).renderer.ToggleDisclosure("read")
+			m.App.subPaneProjections.Existing(m.owner).renderer.ToggleDisclosure("read")
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

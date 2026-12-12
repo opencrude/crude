@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -73,6 +74,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	kernels   map[string]*kernel
+	sources   map[string]*location
 	closed    bool
 	closeOnce sync.Once
 	dirMu     sync.Mutex
@@ -95,6 +97,7 @@ func New(opts Options) *Service {
 		hbInterval:   defaultHBInterval,
 		hbMaxMisses:  defaultHBMaxMisses,
 		kernels:      map[string]*kernel{},
+		sources:      map[string]*location{},
 	}
 }
 
@@ -175,7 +178,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Info, error) {
 	if strings.TrimSpace(req.Spec) == "" {
 		return Info{}, errors.New("choose a kernel")
 	}
-	spec, err := s.lookupSpec(ctx, req.Spec)
+	spec, loc, err := s.resolveSpec(ctx, req.SourceID, req.Spec)
 	if err != nil {
 		return Info{}, err
 	}
@@ -194,6 +197,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Info, error) {
 		id:         randomHex(8),
 		notebook:   filepath.Clean(req.Notebook),
 		spec:       spec,
+		location:   loc,
 		dir:        dir,
 		startedAt:  time.Now().UnixMilli(),
 		generation: 1,
@@ -210,6 +214,10 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Info, error) {
 		s.mu.Unlock()
 		return Info{}, ErrClosed
 	}
+	if loc != nil && s.sources[req.SourceID] != loc {
+		s.mu.Unlock()
+		return Info{}, errSourceChanged
+	}
 	s.kernels[k.id] = k
 	s.mu.Unlock()
 	k.mu.Lock()
@@ -223,6 +231,9 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Info, error) {
 		k.endRunsLocked(k.generation, RunFailed)
 		k.emitKernelStateLocked("start_failed", err.Error())
 		k.mu.Unlock()
+		if cleanup := k.deleteRemote(); cleanup != nil {
+			return Info{}, errors.Join(err, cleanup)
+		}
 		s.remove(k)
 		return Info{}, err
 	}
@@ -383,7 +394,7 @@ func (s *Service) InputReply(ctx context.Context, kernelID, runID, value string)
 	k.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	_, err = p.send(ctx, p.stdin, "input_reply", "", map[string]any{"value": value}, nil, pending.parent)
+	_, err = p.send(ctx, "stdin", "input_reply", "", map[string]any{"value": value}, nil, pending.parent)
 	return err
 }
 
@@ -404,10 +415,15 @@ func (s *Service) Interrupt(ctx context.Context, kernelID string) error {
 	if !ready || p == nil {
 		return ErrKernelNotReady
 	}
+	if p.channels != nil {
+		ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
+		return k.location.server.call(ctx, http.MethodPost, "kernels/"+p.serverID+"/interrupt", nil, nil)
+	}
 	if k.spec.InterruptMode == "message" || !signalInterruptSupported {
 		ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 		defer cancel()
-		_, err := p.request(ctx, p.control, "interrupt_request", map[string]any{})
+		_, err := p.request(ctx, "control", "interrupt_request", map[string]any{})
 		return err
 	}
 	return interruptProcessGroup(p.pid)
@@ -466,11 +482,10 @@ func (s *Service) Shutdown(ctx context.Context, kernelID string) error {
 	if err != nil {
 		return err
 	}
-	k.shutdown(ctx)
-	return nil
+	return k.shutdown(ctx)
 }
 
-func (k *kernel) shutdown(ctx context.Context) {
+func (k *kernel) shutdown(ctx context.Context) error {
 	k.lifeMu.Lock()
 	defer k.lifeMu.Unlock()
 	k.execMu.Lock()
@@ -478,7 +493,7 @@ func (k *kernel) shutdown(ctx context.Context) {
 	if k.removed {
 		k.mu.Unlock()
 		k.execMu.Unlock()
-		return
+		return nil
 	}
 	p := k.proc
 	k.proc, k.ready = nil, false
@@ -491,7 +506,11 @@ func (k *kernel) shutdown(ctx context.Context) {
 	if p != nil {
 		k.retire(ctx, p, true, false)
 	}
+	if err := k.deleteRemote(); err != nil {
+		return err
+	}
 	k.svc.remove(k)
+	return nil
 }
 
 // Complete asks the kernel for completions at cursor, counted in Unicode
@@ -512,7 +531,7 @@ func (s *Service) Complete(ctx context.Context, kernelID, code string, cursor in
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	m, err := p.request(ctx, p.shell, "complete_request", map[string]any{"code": code, "cursor_pos": cursor})
+	m, err := p.request(ctx, "shell", "complete_request", map[string]any{"code": code, "cursor_pos": cursor})
 	if err != nil {
 		return CompleteReply{}, err
 	}
@@ -534,6 +553,7 @@ func (s *Service) Close() {
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
 		s.closed = true
+		clear(s.sources)
 		kernels := make([]*kernel, 0, len(s.kernels))
 		for _, k := range s.kernels {
 			kernels = append(kernels, k)
@@ -542,7 +562,11 @@ func (s *Service) Close() {
 		s.cancel()
 		var wg sync.WaitGroup
 		for _, k := range kernels {
-			wg.Go(func() { k.shutdown(context.Background()) })
+			wg.Go(func() {
+				if err := k.shutdown(context.Background()); err != nil {
+					s.logf("kernelruntime: %v", err)
+				}
+			})
 		}
 		wg.Wait()
 	})

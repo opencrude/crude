@@ -24,6 +24,10 @@ jobs:
         run: make workflow-check
       - name: UI state and frame regressions
         run: make test-ui-state
+      - name: Font switching, account setup and snippet editing
+        run: |
+          . scripts/libghostty_env.sh
+          go test -count=1 -timeout=90s -run '^Test(ErrandHeaderFollowsLiveFont|ActivityStripFollowsFont|TreeRowIndicatorFontSwitch|AccountsListLeadsWith|RailSwitches|FooterDiagnosticCounts|NotebookToolbarUsesFont|NewSessionWithoutAccount|SnippetQuoteReplacesDefault)' ./tui/viewmodel ./tui/chatprojection ./tui/filetree ./tui/screens/settingspages ./tui/screens/activitybar ./tui/screens/notebookview ./tui/editor
       - name: Core startup and ownership regressions
         run: make test-core-startup test-runtime-owners
       - name: Request prefix and restart regressions
@@ -69,6 +73,14 @@ jobs:
         if: runner.os == 'Windows'
       - name: Native directory identity
         run: go test -count=1 -timeout=90s -run '^TestDirectoryIdentity' ./workspace/fileio
+      - name: Windows console input and checked saves
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          go -C third_party/ultraviolet test -count=1 -timeout=90s -run '^Test(VTInput|WindowsKey)' .
+          if ($LASTEXITCODE -ne 0) { throw 'Windows input regressions failed' }
+          go test -count=1 -timeout=90s -run '^Test(CheckedSave|SharedReplacement|AtomicNew|ProjectWalkReadsDuringRename|ReadFileSharedDelete)' ./workspace/fileio
+          if ($LASTEXITCODE -ne 0) { throw 'Windows file replacement regressions failed' }
       - name: Windows core reopen and file watching
         if: runner.os == 'Windows'
         shell: pwsh
@@ -94,3 +106,5 @@ jobs:
           . ./scripts/libghostty_env.ps1
           go test -p 1 -count=1 -timeout=90s -run '^Test(AgentCommandsRunInTheConfiguredShellEndToEnd|AgentShellAutoPrefersGitBashOnWindows|AgentAutoDoesNotChangeNewTerminalShell|WindowsCommandExamplesFollowTheUserNotTheToolShell|WindowsLaunchEvidenceDoesNotGuessFromInstalledShells|InvokingWindowsShellProcess|InvokingUnixShellProcess|LinuxPlatformDistinguishesTermuxAndGuests|WSLCustomKernelUsesInteropEvidence|UserCommandShellEvidenceAppendsWithoutRebasing|InstallerGitBashIsDetected|MainAgentChoosesTheAgentCommandShell|ConnectedGitChangesCheckboxJourney|ConnectedReplyIsVisibleBeforeWaitFinishes|ConnectedPromptAppearsWhenContinuingParkedRun|ConnectedTranscriptKeepsLiveOrderAfterColdReopen|RestoredTranscriptKeepsAddressedDeliveryOrder|DisplayEvidenceSurvivesOlderBuildUpgrades|ControlGatewayReadRevisionAndBoundedMutationReceipt|GitWorktreeApplyRejectsADocumentOpenedAfterReview|GitNativePatchPreservesAcceptedUnsavedText|GitShelfLeavesDiskAloneWhenDocumentCheckFails)$' ./agent/session ./agent/sessiondb ./agent/prompt ./agent/hostshell ./types/setting ./tui/screens/settingspages ./tui/viewmodel ./core ./workspace
           if ($LASTEXITCODE -ne 0) { throw 'Native connected regressions failed' }
+          go test -p 1 -count=1 -timeout=2m -run '^Test(OnlyPlainEscape|StopConsent|EscStops|HandleCancelConfirmation|ConnectedGitAllChanges|AccountWizard|SettingsTouchFind|Jupyter|KernelChoice|NotebookKernel|NotebookToolbar|PaintSnapshot|RunAbove|RunBelow|FirstRunStarts|AttachPicks)' ./tui/viewmodel ./tui/screens/settingspages ./tui/screens/notebookview ./workspace/kernelruntime
+          if ($LASTEXITCODE -ne 0) { throw 'Windows interactive regressions failed' }

@@ -319,7 +319,7 @@ func (s *Service) CopyPath(oldPath, newPath string) ResultMsg {
 }
 
 func copyRegularFile(source, target string, mode os.FileMode) error {
-	in, err := os.Open(source)
+	in, err := fileio.OpenReadSharedDelete(source)
 	if err != nil {
 		return err
 	}
@@ -670,7 +670,7 @@ func ReadPreimage(path string, limit int64) (Preimage, error) {
 	if info.Size() > limit {
 		return p, fmt.Errorf("workspace edit file exceeds size limit: %s", path)
 	}
-	f, err := os.Open(path)
+	f, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return p, err
 	}

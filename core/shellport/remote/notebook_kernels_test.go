@@ -38,6 +38,13 @@ func TestNotebookKernelsRunThroughTheCore(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")
 	}
+	t.Run("installed", func(t *testing.T) { exerciseKernel(t, "") })
+	if dir := os.Getenv("CRUDE_TEST_JUPYTER_ENV"); dir != "" {
+		t.Run("environment", func(t *testing.T) { exerciseKernel(t, dir) })
+	}
+}
+
+func exerciseKernel(t *testing.T, dir string) {
 	t.Setenv("CRUDE_HOME", t.TempDir())
 	t.Setenv("JUPYTER_PATH", realJupyterPath)
 	r, err := core.New(func(root string) (*workspace.Workspace, error) {
@@ -63,9 +70,30 @@ func TestNotebookKernelsRunThroughTheCore(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
-	specs, err := first.KernelSpecs(ctx)
+	if _, err := first.StartKernel(ctx, "nb.ipynb", "", "python3"); err == nil || !strings.Contains(err.Error(), "Trust") {
+		t.Fatal("kernel start did not check trust", err)
+	}
+	if _, err := first.KernelSpecs(ctx, kernelruntime.SourceRequest{ServerURL: "invalid"}); err == nil || !strings.Contains(err.Error(), "Trust") {
+		t.Fatal("source change did not check trust", err)
+	}
+	grant := first.PreparePreferencesSave(setting.ScopeWorkspace, []setting.Edit{{Path: []string{"analysis", "trust"}, After: json.RawMessage(`"trusted"`)}})()
+	if grant.Err != nil {
+		t.Fatal(grant.Err)
+	}
+	specs, err := first.KernelSpecs(ctx, kernelruntime.SourceRequest{Environment: dir})
 	if err != nil {
 		t.Fatal(err)
+	}
+	var source string
+	if dir != "" {
+		for _, sp := range specs {
+			if sp.Source.ID != "" && sp.Name == "python3" {
+				source = sp.Source.ID
+			}
+		}
+		if source == "" {
+			t.Fatal("no environment kernel")
+		}
 	}
 	if !slices.ContainsFunc(specs, func(s kernelruntime.Spec) bool { return s.Name == "python3" }) {
 		t.Skipf("the python3 Jupyter kernel is not installed: %+v", specs)
@@ -73,10 +101,10 @@ func TestNotebookKernelsRunThroughTheCore(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "nb.ipynb"), []byte(`{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.StartKernel(ctx, "", "python3"); err == nil {
+	if _, err := first.StartKernel(ctx, "", source, "python3"); err == nil {
 		t.Fatal("a notebook without a path started a kernel")
 	}
-	info, err := first.StartKernel(ctx, "nb.ipynb", "python3")
+	info, err := first.StartKernel(ctx, "nb.ipynb", source, "python3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +166,10 @@ func TestNotebookKernelsRunThroughTheCore(t *testing.T) {
 	}
 	if err := first.InterruptKernel(ctx, info.ID); err != nil {
 		t.Fatal(err)
+	}
+	restarted, err := first.RestartKernel(ctx, info.ID)
+	if err != nil || restarted.Generation != info.Generation+1 || restarted.Source.ID != source {
+		t.Fatal("restart", err)
 	}
 	if err := first.ShutdownKernel(ctx, info.ID); err != nil {
 		t.Fatal(err)

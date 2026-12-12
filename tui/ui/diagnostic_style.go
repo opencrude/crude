@@ -1,22 +1,62 @@
 package ui
 
 import (
+	"strconv"
+	"strings"
+
 	"crude/types/insight"
 )
 
-// DiagnosticGlyph and DiagnosticColor give editor markers and readers the
-// same severity language as the Problems panel.
-func DiagnosticGlyph(severity int) string {
+// DiagnosticGlyph is the compact severity marker used by the gutter and readers.
+func DiagnosticGlyph(severity int, nerd bool) string {
+	if nerd {
+		switch severity {
+		case insight.DiagError:
+			return ErrorIcon.Nerd
+		case insight.DiagWarning:
+			return WarningIcon.Nerd
+		case insight.DiagInfo:
+			return "\uea74"
+		default:
+			return "\uea61"
+		}
+	}
 	switch severity {
 	case insight.DiagError:
-		return "✕"
+		return "E"
 	case insight.DiagWarning:
-		return "⚠"
+		return "W"
 	case insight.DiagInfo:
-		return "i"
+		return "I"
 	default:
-		return "·"
+		return "H"
 	}
+}
+
+// DiagnosticCount keeps the number and severity together in compact displays.
+func DiagnosticCount(severity, n int, nerd bool) string {
+	if n <= 0 {
+		return ""
+	}
+	glyph := DiagnosticGlyph(severity, nerd)
+	if nerd {
+		return glyph + " " + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n) + glyph
+}
+
+// DiagnosticSummary formats the aggregate editor, tree and workspace counts.
+// These projections count hints and information together.
+func DiagnosticSummary(errs, warnings, info int, nerd bool) string {
+	var parts [3]string
+	n := 0
+	for i, count := range [...]int{errs, warnings, info} {
+		if count > 0 {
+			parts[n] = DiagnosticCount(i+1, count, nerd)
+			n++
+		}
+	}
+	return strings.Join(parts[:n], " ")
 }
 
 func DiagnosticColor(severity int) SemanticColor {

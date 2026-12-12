@@ -57,6 +57,15 @@ jobs:
         run: make build
       - name: Full test suite
         run: . scripts/libghostty_env.sh && python scripts/test_go.py
+      - name: Connected notebook kernels
+        run: |
+          . scripts/libghostty_env.sh
+          export CRUDE_TEST_JUPYTER_ENV="$RUNNER_TEMP/notebook-env"
+          python -m venv "$CRUDE_TEST_JUPYTER_ENV"
+          . "$CRUDE_TEST_JUPYTER_ENV/bin/activate"
+          python -m pip install jupyter-server==2.21.2 ipykernel==7.4.0
+          export JUPYTER_PATH="$CRUDE_TEST_JUPYTER_ENV/share/jupyter"
+          go test -p 1 -count=1 -timeout=5m -run '^TestNotebook(KernelsRunThroughTheCore|KernelPrompts|KernelSetupInstallsAndRuns|KernelSetupReachesWorkspaceErrand|AuthenticatedServer)$' ./core/shellport/remote ./tui/viewmodel
       - name: Native syntax and binding ownership
         run: make test-syntax
       - name: Neutral contracts and LSP process ownership

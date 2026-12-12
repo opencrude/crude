@@ -219,7 +219,7 @@ func TestUnknownCoverageIsNotPaintedAsHealthy(t *testing.T) {
 	buf := surface.NewCellBuffer(100, 30)
 	host.Paint(buf)
 	text := paintedText(buf)
-	if !strings.Contains(text, "? Unknown") || strings.Contains(text, "✓ Responsive") {
+	if !strings.Contains(text, "? Unknown") || strings.Contains(text, "Responsive") {
 		t.Fatalf("unknown evidence shown healthy:\n%s", text)
 	}
 }

@@ -25,6 +25,19 @@ func agedFile(t testing.TB, root, rel, content string, age time.Duration) {
 	}
 }
 
+// Chtimes ages the mtime, but the OS sets ctime to now. A test of a warm
+// cache needs its first scan after the last file's actual change window.
+func waitForStableMetadata(t testing.TB, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed := changeKey(info); changed != 0 {
+		time.Sleep(min(racyWindow, time.Until(time.Unix(0, changed).Add(racyWindow))))
+	}
+}
+
 func snapshotEntry(t *testing.T, store *Store, rel string) Entry {
 	t.Helper()
 	manifest, _, err := store.SnapshotIfChanged(context.Background(), SnapshotOptions{})
@@ -65,6 +78,13 @@ func TestStatCacheObservesEveryContentChange(t *testing.T) {
 		info, err := os.Stat(filepath.Join(workspace, "b.txt"))
 		if err != nil {
 			t.Fatal(err)
+		}
+		// Exercise the exact collision also on hosts where the real rewrite
+		// below happens to straddle two timestamp ticks.
+		identity, _ := fileIdentityKey(filepath.Join(workspace, "b.txt"), info)
+		store.rememberEntry("b.txt", info, identity, true, before, changeKey(info))
+		if _, cached := store.cachedEntry("b.txt", info, identity, true); cached {
+			t.Fatal("an old mtime hid a same-tick inode change")
 		}
 		if err := os.WriteFile(filepath.Join(workspace, "b.txt"), []byte("two"), 0o644); err != nil {
 			t.Fatal(err)
@@ -108,6 +128,7 @@ func BenchmarkSnapshotIfChangedUnchangedTree(b *testing.B) {
 	for i := range 2000 {
 		agedFile(b, workspace, fmt.Sprintf("src/%02d/%04d.go", i%40, i), fmt.Sprintf("package p\n// %d %s\n", i, string(make([]byte, 4096))), time.Hour)
 	}
+	waitForStableMetadata(b, filepath.Join(workspace, "src", "39", "1999.go"))
 	if _, _, err := store.SnapshotIfChanged(context.Background(), SnapshotOptions{}); err != nil {
 		b.Fatal(err)
 	}
@@ -130,6 +151,7 @@ func TestStatCacheSurvivesReopenWithoutHidingChanges(t *testing.T) {
 	}
 	agedFile(t, workspace, "same.txt", "unchanged", time.Hour)
 	agedFile(t, workspace, "edit.txt", "before", time.Hour)
+	waitForStableMetadata(t, filepath.Join(workspace, "edit.txt"))
 	first := snapshotEntry(t, store, "edit.txt")
 	if err := store.Close(); err != nil {
 		t.Fatal(err)

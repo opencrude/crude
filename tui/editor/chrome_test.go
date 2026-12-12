@@ -253,6 +253,8 @@ func TestRenderDiagnosticsAndSearchChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ed.Close()
+	ed.th.Tree.Config.UseNerdFont = new(false)
+	ed.tokens.Rebuild(ed.th)
 	setTestDiagnostics(ed, []insight.LSPDiagnostic{{
 		Line: 0, Col: 0, EndLine: 0, EndCol: 5, Severity: DiagError, Message: "err",
 	}})
@@ -265,8 +267,8 @@ func TestRenderDiagnosticsAndSearchChrome(t *testing.T) {
 	// The diagnostic lane stays independent from line numbers and Git state.
 	sw := ed.gutterWidth()
 	icon := buf.Get(0, 0)
-	if icon.Char != '✕' {
-		t.Fatalf("diag icon = %q, want ✕", icon.Char)
+	if icon.Char != 'E' {
+		t.Fatalf("diag icon = %q, want E", icon.Char)
 	}
 
 	// Search highlight: current match uses Accent2 bg.
@@ -595,6 +597,8 @@ func TestRenderGitGutterBesideDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ed.Close()
+	ed.th.Tree.Config.UseNerdFont = new(false)
+	ed.tokens.Rebuild(ed.th)
 	setTestDiagnostics(ed, []insight.LSPDiagnostic{{
 		Line: 0, Col: 0, EndLine: 0, EndCol: 5, Severity: DiagError, Message: "err",
 	}})
@@ -604,8 +608,8 @@ func TestRenderGitGutterBesideDiagnostics(t *testing.T) {
 	ed.Render(surf, ui.PaintContext{Theme: ed.th, Focused: true})
 	buf := surf.Buffer()
 	sw := ed.gutterWidth()
-	if got := buf.Get(0, 0).Char; got != '✕' {
-		t.Fatalf("diag col = %q, want ✕", got)
+	if got := buf.Get(0, 0).Char; got != 'E' {
+		t.Fatalf("diag col = %q, want E", got)
 	}
 	if got := buf.Get(sw-2, 0).Char; got != '▌' {
 		t.Fatalf("git added col = %q, want rail", got)

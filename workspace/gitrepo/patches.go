@@ -357,7 +357,7 @@ func readGitPatchFile(path string) ([]byte, os.FileMode, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, 0, ErrReviewStale
 	}
-	f, err := os.Open(path)
+	f, err := fileio.OpenReadSharedDelete(path)
 	if err != nil {
 		return nil, 0, err
 	}

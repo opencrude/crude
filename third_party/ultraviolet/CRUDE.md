@@ -15,6 +15,14 @@ The root `go.mod` replaces the module with this folder.
   carry committed UTF-16 units. Textless Alt-code keypad digits do not
   interrupt a pending pair. `terminal_reader_windows_test.go` exercises
   both Alt-release shapes, ordinary key events and bracketed paste.
+- The Windows reader waits on the console handle instead of sleeping between
+  peeks. It preserves native `VK_ESCAPE` records and limits the wait for one
+  anonymous ESC byte to 8 ms on this console only. Paste and longer sequences
+  keep the normal timeout. Windows Terminal can send Esc and Win+Esc as the
+  same bytes, so the reader checks the Windows keys only for decoded Escape
+  presses and adds Super while held. It never rewrites the byte stream.
+  `TestVTInputEscape`, `TestWindowsKeyDoesNotRewritePaste` and
+  `BenchmarkConsoleEscape` cover the parser and the native console.
 - `terminal_renderer.go` can shift a row suffix only when it matches on
   whole-cell boundaries. Otherwise it overwrites the changed span. Its
   regression checks the displayed terminal cells, not just the renderer's

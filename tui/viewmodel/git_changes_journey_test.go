@@ -100,7 +100,7 @@ func TestGitChangesCheckboxVisualAcceptance(t *testing.T) {
 		t.Skip("drive with the dedicated tuishot terminal")
 	}
 	root, app := openGitChangesJourney(t)
-	model := &gitChangesVisual{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
+	model := &gitChangesVisual{captureShell: captureShell{App: app}, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -121,7 +121,7 @@ func TestGitChangesCheckboxVisualAcceptance(t *testing.T) {
 }
 
 type gitChangesVisual struct {
-	*App
+	captureShell
 	evidence string
 	err      error
 }
@@ -134,10 +134,10 @@ func (m *gitChangesVisual) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := m.App.Update(message)
 	if _, ok := message.(tea.WindowSizeMsg); ok && m.evidence != "" {
-		m.paintShellFrame()
-		list, _ := m.screenRectOf(gitpanel.ListID)
-		all, _ := m.screenRectOf(gitpanel.SelectAllID)
-		stage, _ := m.screenRectOf(gitpanel.StageSelectedID)
+		m.App.paintShellFrame()
+		list, _ := m.App.screenRectOf(gitpanel.ListID)
+		all, _ := m.App.screenRectOf(gitpanel.SelectAllID)
+		stage, _ := m.App.screenRectOf(gitpanel.StageSelectedID)
 		if !list.Empty() && !all.Empty() && !stage.Empty() {
 			text := fmt.Sprintf("changes-ready\nlist %d,%d %dx%d\nother %d,%d\nselect-all %d,%d\nstage %d,%d\n",
 				list.X, list.Y, list.W, list.H, list.X+2, list.Y+3, all.X+2, all.Y, stage.X+2, stage.Y)

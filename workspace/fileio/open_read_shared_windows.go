@@ -82,3 +82,29 @@ func openSharedDeleteHandle(path string, access, flags uint32) (windows.Handle, 
 	}
 	return handle, nil
 }
+
+// ReadPrefixSharedDelete fills buf up to EOF without blocking a rename. A
+// bounded sequential scan does not need an os.File or a runtime poller.
+func ReadPrefixSharedDelete(path string, buf []byte) (n int, err error) {
+	h, err := openSharedDeleteHandle(path, windows.GENERIC_READ, windows.FILE_ATTRIBUTE_NORMAL)
+	if err != nil {
+		return 0, err
+	}
+	defer func() {
+		if closeErr := windows.CloseHandle(h); closeErr != nil && err == nil {
+			err = &os.PathError{Op: "close", Path: path, Err: closeErr}
+		}
+	}()
+	for n < len(buf) {
+		var read uint32
+		err := windows.ReadFile(h, buf[n:], &read, nil)
+		n += int(read)
+		if err != nil && err != windows.ERROR_HANDLE_EOF {
+			return n, &os.PathError{Op: "read", Path: path, Err: err}
+		}
+		if read == 0 {
+			break
+		}
+	}
+	return n, nil
+}

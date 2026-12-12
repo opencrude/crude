@@ -252,11 +252,19 @@ func (m *App) openTextPrompt(kind ui.TextPromptKind, title, prompt, initial stri
 	return st
 }
 
+func (m *App) textPromptWidth(st *ui.TextPromptState) int {
+	width := ui.TextPromptPopupWidth(st)
+	if m.width > 0 {
+		width = min(width, max(1, m.width-4))
+	}
+	return width
+}
+
 func (m *App) mountTextPrompt(st *ui.TextPromptState) {
 	// First product surface on unified WindowFrame chrome.
 	frame := ui.BuildTextPromptFrame(m.Theme, st)
 	fw := wm.NewFloatingWindow(string(ui.OverlayTextPrompt), "", frame,
-		ui.TextPromptPopupWidth(st),
+		m.textPromptWidth(st),
 		ui.TextPromptPopupHeight(st),
 		wm.WithDecoration(false),
 		wm.WithMovable(true), // drag by frame title row
@@ -376,7 +384,7 @@ func (m *App) refreshTextPrompt() {
 	}
 	frame := ui.BuildTextPromptFrame(m.Theme, m.TextPrompt)
 	fw.SetContent(frame)
-	fw.SetSize(ui.TextPromptPopupWidth(m.TextPrompt), ui.TextPromptPopupHeight(m.TextPrompt))
+	fw.SetSize(m.textPromptWidth(m.TextPrompt), ui.TextPromptPopupHeight(m.TextPrompt))
 	fw.MarkContentDirty()
 	w, h := fw.Size()
 	// A longer message can widen the dialog past the screen edge it was

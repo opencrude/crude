@@ -424,7 +424,7 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 			closeGlyph = g.Close
 		}
 		if closeGlyph == "" {
-			closeGlyph = "✕"
+			closeGlyph = "x"
 		}
 		buf.WriteString(cx, oy, " "+closeGlyph+" ", titleFG, bg, 0)
 	}

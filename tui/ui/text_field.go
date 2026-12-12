@@ -765,10 +765,14 @@ func (t *TextField) handleKey(ctx EventContext, m tea.KeyPressMsg) EventResult {
 }
 
 func (t *TextField) Semantics() Semantics {
+	var value string
+	if !t.password {
+		value = t.edit.Value()
+	}
 	return Semantics{
 		Role:     RoleTextInput,
 		Label:    t.placeholder,
-		Value:    t.edit.Value(),
+		Value:    value,
 		Disabled: t.disabled,
 	}
 }

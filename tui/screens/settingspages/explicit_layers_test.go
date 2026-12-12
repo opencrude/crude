@@ -40,14 +40,14 @@ func TestApplicationWorkspaceMarkerIsQuietAndDoesNotChangeValue(t *testing.T) {
 			h.Layout()
 			buf := surface.NewCellBuffer(size[0], size[1])
 			h.Paint(buf)
-			if !strings.Contains(bufferPlain(buf), "◇ This workspace") {
+			if !strings.Contains(bufferPlain(buf), "This workspace") {
 				t.Fatal(bufferPlain(buf))
 			}
 			if m.AppSettings().Editor.TabSize != 4 || len(m.Edits()) != 0 {
 				t.Fatal("marker replaced Application values or dirtied draft")
 			}
 			for _, item := range m.CategoryItems() {
-				if item.Label == "Editor" && item.Detail != railWorkspaceMarker {
+				if item.Label == "Editor" && item.Detail != railWorkspaceMarker.ForFont(s.tokens.NerdFont()) {
 					t.Fatal("missing quiet rail marker")
 				}
 			}
@@ -58,7 +58,7 @@ func TestApplicationWorkspaceMarkerIsQuietAndDoesNotChangeValue(t *testing.T) {
 				}
 				clean := NewScoped(theme.DefaultDark(), base, nil, scope, base, stored)
 				for _, item := range clean.CategoryItems() {
-					if item.Detail == railWorkspaceMarker {
+					if item.Detail == railWorkspaceMarker.ForFont(s.tokens.NerdFont()) {
 						t.Fatal("marker on unoverridden Application or Workspace view")
 					}
 				}

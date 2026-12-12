@@ -617,10 +617,12 @@ func (s *Screen) countParts(compact bool) []countPart {
 	for severity, count := range counts {
 		if count > 0 {
 			label := plural(count, severityNoun(Severity(severity)))
-			if compact {
-				label = strconv.Itoa(count)
+			if compact || s.Bounds().W <= 60 {
+				label = ui.DiagnosticCount(severity+1, count, s.tokens.NerdFont())
+			} else if s.tokens.NerdFont() {
+				label = ui.DiagnosticGlyph(severity+1, true) + " " + label
 			}
-			parts = append(parts, countPart{severityGlyph(Severity(severity)) + " " + label, severityRole(Severity(severity))})
+			parts = append(parts, countPart{label, severityRole(Severity(severity))})
 		}
 	}
 	if len(parts) == 0 {
@@ -665,10 +667,6 @@ func plural(n int, noun string) string {
 
 func severityNoun(s Severity) string {
 	return [...]string{"error", "warning", "information", "hint"}[min(int(s), 3)]
-}
-
-func severityGlyph(s Severity) string {
-	return ui.DiagnosticGlyph(int(s) + 1) // Problems is zero-based; LSP starts at one.
 }
 
 func severityRole(s Severity) ui.SemanticColor {
@@ -1212,7 +1210,7 @@ func (l *list) paintFile(buf *surface.CellBuffer, x, y, width int, g group, bg c
 	}
 	for severity, count := range g.counts {
 		if count > 0 {
-			text := severityGlyph(Severity(severity)) + " " + strconv.Itoa(count)
+			text := ui.DiagnosticCount(severity+1, count, t.NerdFont())
 			counts = append(counts, countPart{text, severityRole(Severity(severity))})
 			countsW += rendering.VisibleWidth(text) + 2
 		}
@@ -1264,7 +1262,7 @@ func (l *list) paintProblem(buf *surface.CellBuffer, x, y, width int, p Problem,
 		if waiting(p) {
 			glyphRole = ui.ColorMuted
 		}
-		buf.WriteString(glyphX, y, severityGlyph(p.Severity), t.Color(glyphRole), bg, 0)
+		buf.WriteString(glyphX, y, ui.DiagnosticGlyph(int(p.Severity)+1, t.NerdFont()), t.Color(glyphRole), bg, 0)
 	}
 	posX := x + width - cols.position
 	pos := position(p)

@@ -169,7 +169,7 @@ func TestLanguageToolRowVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	app, j := newLanguageToolRowsJourney(t, w, h)
-	model := &languageToolRowVisual{App: app, journey: j}
+	model := &languageToolRowVisual{captureShell: captureShell{App: app}, journey: j}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -181,7 +181,7 @@ func TestLanguageToolRowVisualAcceptance(t *testing.T) {
 }
 
 type languageToolRowVisual struct {
-	*App
+	captureShell
 	journey *languageToolRowsJourney
 	frame   tea.View
 	phase   int

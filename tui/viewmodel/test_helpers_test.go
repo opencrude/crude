@@ -603,3 +603,21 @@ func (m *App) tabBarLocalX(screenX int) int {
 	}
 	return x
 }
+
+// captureShell exposes only the Bubble Tea lifecycle to visual fixtures.
+// Embedding *App itself generates wrappers for every App method twice per
+// fixture. Each fixture supplies its own Update and uses App explicitly.
+type captureShell struct{ App *App }
+
+func (s captureShell) Init() tea.Cmd  { return s.App.Init() }
+func (s captureShell) View() tea.View { return s.App.View() }
+
+type quitOnF9 struct{ captureShell }
+
+func (v *quitOnF9) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyF9 {
+		return v, tea.Quit
+	}
+	_, cmd := v.App.Update(msg)
+	return v, cmd
+}

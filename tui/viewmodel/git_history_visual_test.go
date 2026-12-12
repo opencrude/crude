@@ -67,7 +67,7 @@ func TestGitHistoryVisualAcceptance(t *testing.T) {
 		app.git.log.query.Ref = "refs/heads/topic"
 		runAppCommand(t, app, app.refreshGitLog())
 	}
-	model := &gitHistoryVisual{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
+	model := &gitHistoryVisual{captureShell: captureShell{App: app}, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -148,7 +148,7 @@ func visualGitRead(t *testing.T, root string, args ...string) string {
 }
 
 type gitHistoryVisual struct {
-	*App
+	captureShell
 	evidence                           string
 	paged, searched, combined, cleared bool
 	err                                error
@@ -162,18 +162,18 @@ func (m *gitHistoryVisual) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := m.App.Update(message)
 	if _, ok := message.(tea.WindowSizeMsg); ok && m.evidence != "" {
-		m.paintShellFrame()
-		r, _ := m.screenRectOf(gitpanel.HistoryID)
-		search, _ := m.screenRectOf(gitpanel.HistorySearchID)
-		btn, _ := m.screenRectOf(gitpanel.HistoryFiltersID)
+		m.App.paintShellFrame()
+		r, _ := m.App.screenRectOf(gitpanel.HistoryID)
+		search, _ := m.App.screenRectOf(gitpanel.HistorySearchID)
+		btn, _ := m.App.screenRectOf(gitpanel.HistoryFiltersID)
 		text := fmt.Sprintf("history-ready\nrow %d,%d %dx%d\nsearch %d,%d\nfilters %d,%d\n", r.X+3, r.Y, r.W, r.H, search.X+2, search.Y, btn.X+2, btn.Y)
 		m.err = os.WriteFile(m.evidence, []byte(text), 0o600)
 	}
-	if len(m.git.log.entries) > gitLogPageSize {
+	if len(m.App.git.log.entries) > gitLogPageSize {
 		m.paged = true
 	}
-	if len(m.git.log.entries) == 1 && m.git.log.entries[0].Subject == "Reconnect workspace" {
-		if query := m.git.log.query; query.Search == "reconnct" {
+	if len(m.App.git.log.entries) == 1 && m.App.git.log.entries[0].Subject == "Reconnect workspace" {
+		if query := m.App.git.log.query; query.Search == "reconnct" {
 			m.searched = true
 			m.combined = m.combined || (query.Author == "Crude Test" && query.Path == "tracked.txt")
 			m.cleared = m.cleared || (m.combined && query.Author == "" && query.Path == "")

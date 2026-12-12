@@ -62,7 +62,7 @@ func runControlVisual(t *testing.T, headless bool, width, height int) {
 		t.Fatal(err)
 	}
 	shell := newRemoteJourneyShell(t, runtime, root)
-	m := &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}
+	m := &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}
 	t.Cleanup(func() {
 		if m.client != nil {
 			if err := m.client.Close(); err != nil {
@@ -77,7 +77,7 @@ func runControlVisual(t *testing.T, headless bool, width, height int) {
 	}
 	program := tea.NewProgram(m, opts...)
 	m.program = program
-	m.SetProgram(program)
+	m.App.SetProgram(program)
 	// Preserve any already queued replica messages; all installation now goes
 	// through the running Program, never the synchronous test update helper.
 	pumpCtx, stopPump := context.WithCancel(t.Context())
@@ -92,7 +92,7 @@ func runControlVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	}()
-	m.ws.(shellport.ShellControl).StartShellControl()
+	m.App.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
 		go func() {
 			for _, key := range []rune{tea.KeyF2, tea.KeyF3, tea.KeyF5, tea.KeyF4} {
@@ -118,7 +118,7 @@ func runControlVisual(t *testing.T, headless bool, width, height int) {
 			t.Errorf("F%d milestone not completed", key)
 		}
 	}
-	if m.rootHost.HasPointerCapture() {
+	if m.App.rootHost.HasPointerCapture() {
 		t.Error("pointer capture remained armed")
 	}
 	if m.client != nil {
@@ -128,8 +128,8 @@ func runControlVisual(t *testing.T, headless bool, width, height int) {
 	}
 	// Match the product's UI teardown before closing the retained runtime (the
 	// shared fixture registers an idempotent backup cleanup).
-	m.StopAsyncIO()
-	if err := m.CloseWorkspaceAttachment(); err != nil {
+	m.App.StopAsyncIO()
+	if err := m.App.CloseWorkspaceAttachment(); err != nil {
 		t.Error(err)
 	}
 	if !t.Failed() {
@@ -150,7 +150,7 @@ type controlVisualCheck struct {
 	reply chan error
 }
 type controlVisualModel struct {
-	*App
+	captureShell
 	runtime              *core.Runtime
 	program              *tea.Program
 	client               *coreclient.Client
@@ -238,7 +238,7 @@ func (m *controlVisualModel) connect() error {
 	}
 	var target control.Target
 	if err := m.check(func(m *controlVisualModel) error {
-		target = m.ws.(shellport.ShellControl).ControlIdentity()
+		target = m.App.ws.(shellport.ShellControl).ControlIdentity()
 		return nil
 	}); err != nil {
 		return err
@@ -266,7 +266,7 @@ func (m *controlVisualModel) connect() error {
 func (m *controlVisualModel) execute(id string, input any, adjust func(*control.Request)) (control.Result, error) {
 	var target control.Target
 	if err := m.check(func(m *controlVisualModel) error {
-		target = m.ws.(shellport.ShellControl).ControlIdentity()
+		target = m.App.ws.(shellport.ShellControl).ControlIdentity()
 		m.View()
 		return nil
 	}); err != nil {
@@ -377,8 +377,8 @@ func (m *controlVisualModel) journey(key int) error {
 		}
 		if err := m.check(func(m *controlVisualModel) error {
 			m.View()
-			if r := m.ensureMainPanes().group(m.Win.ActiveGroup()).Bounds(); r.W < 49 {
-				return fmt.Errorf("split prerequisite: shell %dx%d group %+v", m.width, m.height, r)
+			if r := m.App.ensureMainPanes().group(m.App.Win.ActiveGroup()).Bounds(); r.W < 49 {
+				return fmt.Errorf("split prerequisite: shell %dx%d group %+v", m.App.width, m.App.height, r)
 			}
 			return nil
 		}); err != nil {
@@ -396,8 +396,8 @@ func (m *controlVisualModel) journey(key int) error {
 		}
 		return m.check(func(m *controlVisualModel) error {
 			paint := ansi.Strip(m.View().RenderContent())
-			if m.Tree.Visible || len(m.Win.GroupIDs()) != 2 || m.EditorState.Editor == nil || m.EditorState.Editor.FilePath() != m.path || !strings.Contains(paint, "CONTROL READY") {
-				return fmt.Errorf("editor/tree/split did not mount and paint; tree=%t groups=%d editor=%t frame=%dx%d:\n%s", m.Tree.Visible, len(m.Win.GroupIDs()), m.EditorState.Editor != nil, m.width, m.height, paint)
+			if m.App.Tree.Visible || len(m.App.Win.GroupIDs()) != 2 || m.App.EditorState.Editor == nil || m.App.EditorState.Editor.FilePath() != m.path || !strings.Contains(paint, "CONTROL READY") {
+				return fmt.Errorf("editor/tree/split did not mount and paint; tree=%t groups=%d editor=%t frame=%dx%d:\n%s", m.App.Tree.Visible, len(m.App.Win.GroupIDs()), m.App.EditorState.Editor != nil, m.App.width, m.App.height, paint)
 			}
 			return nil
 		})
@@ -418,7 +418,7 @@ func (m *controlVisualModel) journey(key int) error {
 		}
 		if err := m.check(func(m *controlVisualModel) error {
 			m.View()
-			if m.terminals.dock.IsOpen() {
+			if m.App.terminals.dock.IsOpen() {
 				return fmt.Errorf("hidden terminal still mounted")
 			}
 			return nil
@@ -430,7 +430,7 @@ func (m *controlVisualModel) journey(key int) error {
 		}
 		return m.check(func(m *controlVisualModel) error {
 			paint := ansi.Strip(m.View().RenderContent())
-			if len(m.termMgr().List()) != 1 || m.terminals.screens[m.terminal] == nil || !m.termDockVisible() || !strings.Contains(paint, "Terminal") {
+			if len(m.App.termMgr().List()) != 1 || m.App.terminals.screens[m.terminal] == nil || !m.App.termDockVisible() || !strings.Contains(paint, "Terminal") {
 				return fmt.Errorf("one usable terminal did not mount/paint")
 			}
 			return nil
@@ -448,7 +448,7 @@ func (m *controlVisualModel) journey(key int) error {
 			closed := false
 			if err := m.check(func(m *controlVisualModel) error {
 				m.View()
-				closed = len(m.termMgr().List()) == 0 && m.terminals.screens[m.terminal] == nil && !m.termDockVisible()
+				closed = len(m.App.termMgr().List()) == 0 && m.App.terminals.screens[m.terminal] == nil && !m.App.termDockVisible()
 				return nil
 			}); err != nil {
 				return err
@@ -480,7 +480,7 @@ func (m *controlVisualModel) journey(key int) error {
 		if err := m.check(func(m *controlVisualModel) error {
 			paint := ansi.Strip(m.View().RenderContent())
 			if !strings.Contains(paint, "Tab size") || !strings.Contains(paint, "8") {
-				return fmt.Errorf("edited tab size did not paint at %dx%d (category=%s, draft=%d):\n%s", m.width, m.height, m.activeSettingsPage().Model().Page(), m.activeSettingsPage().Model().AppSettings().Editor.TabSize, paint)
+				return fmt.Errorf("edited tab size did not paint at %dx%d (category=%s, draft=%d):\n%s", m.App.width, m.App.height, m.App.activeSettingsPage().Model().Page(), m.App.activeSettingsPage().Model().AppSettings().Editor.TabSize, paint)
 			}
 			return nil
 		}); err != nil {
@@ -490,7 +490,7 @@ func (m *controlVisualModel) journey(key int) error {
 		for {
 			applied := false
 			if err := m.check(func(m *controlVisualModel) error {
-				applied = m.ws.LoadAppSettings().Editor.TabSize == 8 && len(m.settings.saves) == 0
+				applied = m.App.ws.LoadAppSettings().Editor.TabSize == 8 && len(m.App.settings.saves) == 0
 				return nil
 			}); err != nil {
 				return err
@@ -516,7 +516,7 @@ func (m *controlVisualModel) journey(key int) error {
 		}
 		// Save keeps Settings open; Close (clean, so agent-permitted) leaves.
 		var tabID window.TabID
-		if err := m.check(func(m *controlVisualModel) error { tabID = m.Win.ActiveTab().ID; return nil }); err != nil {
+		if err := m.check(func(m *controlVisualModel) error { tabID = m.App.Win.ActiveTab().ID; return nil }); err != nil {
 			return err
 		}
 		if err := do("tab.close", map[string]any{"tab_id": tabID}); err != nil {

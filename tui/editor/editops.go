@@ -149,8 +149,12 @@ func (e *Editor) clampCursorToLine() {
 }
 
 func (e *Editor) runeAtCursor() rune {
-	line := e.LineText(e.cursor.Line)
-	off := VisualColToByteOffset(line, e.cursor.Col, e.TabWidth())
+	return e.runeAtPosition(e.cursor)
+}
+
+func (e *Editor) runeAtPosition(pos Position) rune {
+	line := e.LineText(pos.Line)
+	off := VisualColToByteOffset(line, pos.Col, e.TabWidth())
 	if off >= len(line) {
 		return 0
 	}
@@ -199,8 +203,8 @@ func (e *Editor) typeRune(r rune) {
 // closing pair. Pairs open only before EOL, whitespace, or punctuation
 // that commonly follows an insertion point; quotes additionally refuse
 // to pair right after a word character or the same quote.
-func (e *Editor) shouldAutoClose(r rune) bool {
-	switch next := e.runeAtCursor(); next {
+func (e *Editor) shouldAutoClose(r, next rune) bool {
+	switch next {
 	case 0, ' ', '\t', ')', ']', '}', ';', ':', ',', '.', '=', '>':
 	default:
 		return false
@@ -296,13 +300,12 @@ func (e *Editor) surroundPair(r rune) (string, bool) {
 	return "", false
 }
 
-func (e *Editor) closingPair(r rune, offset int) (string, bool) {
+func (e *Editor) closingPair(r rune, offset int, next rune) (string, bool) {
 	profile := e.editingLanguage().pairProfile
 	if profile == nil {
 		close, ok := autoClosePairs[r]
-		return string(close), ok && e.shouldAutoClose(r)
+		return string(close), ok && e.shouldAutoClose(r, next)
 	}
-	next := e.runeAtCursor()
 	if next != 0 {
 		before := profile.Before
 		if before == "" {

@@ -92,9 +92,9 @@ func agentPaneControls(header subpane.HeaderView, width int) []RowSpan {
 	}
 	controls := []RowSpan{
 		{Text: "  "},
-		{Text: "⧉ tab", Role: ui.ColorAccent, Action: &ui.Action{ID: ChatAgentOpenActionID, Payload: ChatAgentOpenPayload{AgentID: header.ID}}},
+		{Text: "Open tab", Role: ui.ColorAccent, Action: &ui.Action{ID: ChatAgentOpenActionID, Payload: ChatAgentOpenPayload{AgentID: header.ID}}},
 		{Text: "  "},
-		{Text: "⇱ window", Role: ui.ColorAccent, Action: &ui.Action{ID: ChatAgentOpenActionID, Payload: ChatAgentOpenPayload{AgentID: header.ID, Window: true}}},
+		{Text: "Open window", Role: ui.ColorAccent, Action: &ui.Action{ID: ChatAgentOpenActionID, Payload: ChatAgentOpenPayload{AgentID: header.ID, Window: true}}},
 		{Text: " "},
 	}
 	if width-spansWidth(controls) < 24 {

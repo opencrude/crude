@@ -132,6 +132,19 @@ func (d *TerminalReader) sendBytes(ctx context.Context, readc chan []byte) error
 	}
 }
 
+// A local Windows console can translate even a physical VK_ESCAPE into
+// one anonymous VT byte. Allow a split prefix to complete, but do not use
+// the network-sized timeout for that one byte. Longer sequences, paste and
+// non-console readers retain the configured timeout.
+func (d *TerminalReader) pendingTimeout(buf []byte) time.Duration {
+	if len(buf) == 1 && buf[0] == ansi.ESC && d.eventScanner.paste == nil {
+		if _, ok := d.r.(interface{ windowsKeyHeld() bool }); ok {
+			return min(d.EscTimeout, 8*time.Millisecond)
+		}
+	}
+	return d.EscTimeout
+}
+
 // StreamEvents sends events to the provided channel. It stops when the context
 // is closed or when an error occurs.
 func (d *TerminalReader) StreamEvents(ctx context.Context, eventc chan<- Event) error {
@@ -197,7 +210,6 @@ func (d *TerminalReader) StreamEvents(ctx context.Context, eventc chan<- Event) 
 		case read := <-readc:
 			d.logf("input: %q", read)
 			buf.Write(read)
-			ttimeout = time.Now().Add(d.EscTimeout)
 			n := d.sendEvents(eventc, buf.Bytes(), false)
 			if !timeout.Stop() {
 				// drain the channel if it was already running
@@ -214,7 +226,9 @@ func (d *TerminalReader) StreamEvents(ctx context.Context, eventc chan<- Event) 
 
 			if buf.Len() > 0 {
 				d.logf("resetting timeout for remaining buffer after parse")
-				timeout.Reset(d.EscTimeout)
+				delay := d.pendingTimeout(buf.Bytes())
+				ttimeout = time.Now().Add(delay)
+				timeout.Reset(delay)
 			}
 		}
 	}
@@ -229,6 +243,14 @@ func (d *TerminalReader) SetLogger(logger Logger) {
 func (d *TerminalReader) sendEvents(eventc chan<- Event, buf []byte, expired bool) int {
 	n, events := d.eventScanner.scanEvents(buf, expired)
 	for _, event := range events {
+		// Windows Terminal can send Win+Esc and Esc as identical keys.
+		// Only inspect a decoded key, never a partial sequence or a paste.
+		if key, ok := event.(KeyPressEvent); ok && key.Code == KeyEscape {
+			if console, ok := d.r.(interface{ windowsKeyHeld() bool }); ok && console.windowsKeyHeld() {
+				key.Mod |= ModSuper
+				event = key
+			}
+		}
 		eventc <- event
 	}
 	return n

@@ -137,11 +137,17 @@ account has a stable ID, display name, complete `connection`, and its API key or
 OAuth credentials. Provider attribution is retained for produced requests and
 history; it does not resolve another configuration owner.
 
-In **New account**, use **Connect with**. Choose **ChatGPT (Codex)** for browser
-sign-in, or an API key for OpenRouter, OpenAI, Anthropic, Google, DeepSeek,
-Mistral or Alibaba. Choose **Custom** to set the endpoint, protocol and
-authentication directly. Each choice starts an independent draft. Switching
-providers does not carry credentials to the new provider.
+**Add account** is a two-step wizard. Step 1 offers **ChatGPT** (browser
+sign-in) and **Custom** (your own server address) before the **Use an API key**
+list (OpenRouter, OpenAI, Anthropic, Google Gemini, DeepSeek, Mistral, Alibaba,
+each with the site that issues its keys). No sign-in action appears in step 1.
+Step 2 shows only what that choice needs: Sign in for ChatGPT, the key for a
+lab, or the server address, API format and an optional key for Custom. A lab's
+address stays under **Advanced**; to use another server, add a Custom account.
+**Connection → Check now** lists the models that the draft reaches; a failed
+check shows the reason and does not block Add. Back and Esc return to step 1
+and keep the draft. Choosing another connection starts a new draft and never
+carries credentials to it.
 
 **Advanced** opens the connection settings, including headers, protocol options,
 timeouts and extra JSON request fields. Back keeps your draft. Set models and
@@ -648,7 +654,7 @@ them. A missing count does not mean that no tokens came from cache.
 
 ### ChatGPT accounts
 
-Choose **ChatGPT (Codex)**, then **Sign in with ChatGPT**. Finish in your
+Choose **ChatGPT**, then **Sign in with ChatGPT**. Finish in your
 browser. Return to Crude and choose **Add account**. You do not need an API key.
 **Stop sign-in** cancels the pending request. To change the sign-in, edit the
 account and choose **Reconnect** or **Disconnect**, then **Update account**.
@@ -1237,7 +1243,7 @@ Agents in Application scope, Skills, MCP, Sources, Language Servers) and Network
 have no page reset; their items are reset or removed individually. A reset
 clears the page's staged model, so a reverted value cannot be saved back.
 
-Editors have **Save** and **Back**. Back, Esc, ✕ and Close discard unsaved
+Editors have **Save** and **Back**. Back, Esc, x and Close discard unsaved
 editor changes without a prompt; navigating to another page from an unsaved
 editor still asks. Save keeps the window open, and an agent's settings control
 cannot close the window over unsaved edits.
@@ -1530,7 +1536,8 @@ Visual contracts for this window:
 - Accounts is one searchable compact table with Add account/Edit/Clone/Remove.
   Errors/progress occupy its reserved status row, not the action row. Its editor
   replaces only the right pane; the frame title remains Application Settings or
-  Workspace Settings, and the pane owns `Accounts ▸ Add account/Edit account`.
+  Workspace Settings, and the pane owns `Accounts ▸ Add account ▸ OpenAI` or
+  `Accounts ▸ Personal` (the account's name).
 - Remove, dirty editor Back/Esc, and dirty Settings close use separate stacked
   modal WindowFrames. They retain the exact parent/draft and immutable selected
   preimage; no optimistic removal or persistence before acknowledgement.
@@ -1725,7 +1732,7 @@ Intelligence:
   200,000 tokens when first turning on; the offered value alone does not store
   a choice while Off. Enabled modes require a positive limit.
 
-To turn suggestions on, open an editor and select the **Errand** icon (✦) in the header and
+To turn suggestions on, open an editor and select **Errand** (the wand or `E`) in the header and
 choose **When I ask**
 or **As I type**. If suggestions are off, Crude opens the shared confirmation
 dialog: “Turn on suggestions in this workspace?” The dialog says where the
@@ -1950,8 +1957,8 @@ UI remains a limitation, not a promised automatic host selection.
   recall limits stay on the Memory page.
 - **Accounts own complete connections.** There is no Providers page or persisted
   provider-template map. `provider.Account.Connection` owns endpoint, auth,
-  headers, wire protocol/options, dialer and extra body directly. **Connect with**
-  copies an embedded preset into a new draft only; Clone creates a new ID with
+  headers, wire protocol/options, dialer and extra body directly. The Add
+  account wizard copies an embedded preset into a new draft only; Clone creates a new ID with
   detached connection bytes and no credentials. Never reintroduce override
   toggles or live template inheritance. Account IDs, model pins and provenance
   survive explicit development-data alignment outside product code.
