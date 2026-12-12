@@ -312,6 +312,8 @@ type ModelInfo struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
 	ContextWindow int    `json:"context_window"`
+	// MaxContextWindow is an advertised upper bound, not a requested window.
+	MaxContextWindow int `json:"max_context_window,omitempty"`
 	// MaxOutput is the listing's output token limit, or 0 when unpublished.
 	MaxOutput int `json:"max_output,omitempty"`
 	// Decision is true when the listing marks a typed decision model.

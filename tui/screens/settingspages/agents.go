@@ -95,6 +95,7 @@ func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
 	c.table = ui.NewTable(owner.controlID("settings/agents/table"), t)
 	c.table.SetActivateAction("agents.edit")
 	c.table.SetShowHeader(true)
+	c.table.SetRowActions(rowMenuAction)
 	c.table.SetColumnGap(2)
 	c.tabs = ui.NewTabs(owner.controlID("settings/agents/tabs"), t)
 	c.tabs.SetItems([]ui.TabItem{{ID: "model", Label: "Model"}, {ID: "instructions", Label: "Instructions"}, {ID: "tools", Label: "Tool Access"}}, "model")
@@ -182,6 +183,7 @@ func (c *agentCatalog) rebuildBar() {
 			buttons = []ui.ActionBarButton{{Label: "Add agent", Action: "agents.add.confirm", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Cancel", Action: "agents.back", Enabled: true}}
 		} else {
 			row, ok := c.table.Selected()
+			ok = ok && c.table.Marks().Count() == 0
 			buttons = []ui.ActionBarButton{{Label: "Add", Action: "agents.add", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Edit", Action: "agents.edit", Enabled: ok}, {Label: "Clone", Action: "agents.duplicate", Enabled: ok}, {Label: "Remove", Action: "agents.remove", Variant: ui.VariantDanger, Enabled: ok && strings.HasPrefix(row.ID, "profile/")}}
 		}
 	}
@@ -764,7 +766,15 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		c.form.Layout(ctx, ui.Rect{})
 		c.formScroll.Layout(ctx, ui.Rect{})
 		c.filter.Layout(ctx, ui.Rect{Y: 0, W: w, H: 1})
-		c.table.SetColumns([]ui.TableColumn{{ID: "name", Label: "Agent", Track: ui.FractionGridTrack(2)}, {ID: "account", Label: "Account", Track: ui.FractionGridTrack(2)}, {ID: "model", Label: "Model", Track: ui.FractionGridTrack(3)}})
+		// Keep names intact on phones. The focused agent's account and
+		// model stay available below the list and in the editor.
+		cols := []ui.TableColumn{{ID: "name", Label: "Agent", Track: ui.FractionGridTrack(1)}}
+		if w >= 52 {
+			cols = []ui.TableColumn{{ID: "name", Label: "Agent", Track: ui.AutoGridTrack()}, {ID: "account", Label: "Account", Track: ui.AutoGridTrack()}, {ID: "model", Label: "Model", Track: ui.FractionGridTrack(1)}}
+		}
+		if len(c.table.Columns()) != len(cols) {
+			c.table.SetColumns(cols)
+		}
 		firstAction := h - 1
 		if c.stackActions {
 			firstAction--
@@ -786,6 +796,15 @@ func (c *agentCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintCont
 	r := c.Bounds()
 	if r.Empty() {
 		return
+	}
+	if c.draft == nil && c.notice == "" && len(c.table.Columns()) == 1 {
+		if row, ok := c.table.Selected(); ok && len(row.Cells) >= 3 {
+			detail := row.Cells[1].Text + " · " + row.Cells[2].Text
+			if row.Cells[1].Text == "Not chosen" {
+				detail = "Choose an account in Edit."
+			}
+			buf.WriteString(ox+r.X, oy+r.Y+c.table.Bounds().Y+c.table.Bounds().H, rendering.TruncateVisual(detail, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(pageSurface), 0)
+		}
 	}
 	if c.notice != "" && c.draft == nil {
 		row := r.H - 2
@@ -815,6 +834,11 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	row, _ := c.table.Selected()
 	switch action.ID {
+	case rowMenuAction:
+		if row, ok := action.Payload.(ui.TableRow); ok {
+			return c.owner.requestRowMenu(row.ID)
+		}
+		return ui.EventResult{Handled: true}
 	case "agents.tool-search.enter":
 		c.owner.focusID(c.form.ID())
 		c.form.FocusFirst()

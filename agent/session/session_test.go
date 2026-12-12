@@ -154,13 +154,13 @@ func TestCanonicalAssistantAndThinkingSnapshotsShareTurnIdentity(t *testing.T) {
 	message.ReasoningContent = "reasoning"
 	meta := canonicalizeDisplayMeta(message, sessiondb.DisplayMeta{
 		DisplayRole: "assistant", TurnGeneration: 9,
-		ProviderID: "commandcode", ModelID: "z-ai/glm-5.3-flash",
+		ProviderID: "openrouter", ModelID: "z-ai/glm-5.3-flash",
 	}, "", 0, time.Now())
 	if len(meta.Snapshots) != 2 {
 		t.Fatalf("assistant snapshots = %#v", meta.Snapshots)
 	}
 	for _, snapshot := range meta.Snapshots {
-		if snapshot.TurnGeneration != 9 || snapshot.ProviderID != "commandcode" || snapshot.ModelID != "z-ai/glm-5.3-flash" {
+		if snapshot.TurnGeneration != 9 || snapshot.ProviderID != "openrouter" || snapshot.ModelID != "z-ai/glm-5.3-flash" {
 			t.Fatalf("snapshot attribution = %#v", snapshot)
 		}
 	}

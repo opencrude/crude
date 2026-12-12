@@ -260,15 +260,6 @@ func SpeedOptions(inherit FormOption, choices []string, current, currentSends st
 	return options
 }
 
-// ProviderOptions converts provider presets into select options.
-func ProviderOptions(presets []setting.ProviderPreset) []FormOption {
-	options := make([]FormOption, 0, len(presets))
-	for _, preset := range presets {
-		options = append(options, FormOption{ID: preset.ID, Label: preset.Name, Detail: preset.HelpText})
-	}
-	return options
-}
-
 // ModelOptions converts fetched model entries into select options, showing the
 // context window as the option detail when known.
 func ModelOptions(models []setting.ModelEntry) []FormOption {
@@ -282,7 +273,9 @@ func ModelOptions(models []setting.ModelEntry) []FormOption {
 		if model.Decision {
 			details = append(details, "decision model")
 		}
-		if model.ContextWindow > 0 {
+		if model.ContextWindow > 0 && model.MaxContextWindow > model.ContextWindow {
+			details = append(details, rendering.FormatTokens(model.ContextWindow)+" default", rendering.FormatTokens(model.MaxContextWindow)+" max")
+		} else if model.ContextWindow > 0 {
 			details = append(details, rendering.FormatTokens(model.ContextWindow)+" ctx")
 		}
 		if model.InputPrice > 0 || model.OutputPrice > 0 {

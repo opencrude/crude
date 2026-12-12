@@ -25,12 +25,15 @@ func newTextAreaForm(t *testing.T) (*Form, *FormField) {
 
 func TestTextAreaFieldHeightSpansRows(t *testing.T) {
 	_, field := newTextAreaForm(t)
-	// 4 editor rows starting on the label row, then the description row.
-	if got := field.height(); got != 5 {
+	// Four editor rows plus the full description, even when it wraps.
+	if got := field.Bounds().H; got != 6 {
+		t.Fatalf("narrow height = %d, want 6", got)
+	}
+	if got := field.heightAt(80); got != 5 {
 		t.Fatalf("height = %d, want 5", got)
 	}
 	field.field.Rows = 6
-	if got := field.height(); got != 7 {
+	if got := field.heightAt(80); got != 7 {
 		t.Fatalf("height with Rows=6 = %d, want 7", got)
 	}
 }

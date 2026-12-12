@@ -16,7 +16,7 @@ func TestAgentAccountSwitchUsesNewTemplateWithoutStaleTransport(t *testing.T) {
 	merged := mergeCategoryConfig(base, override)
 	cfg := &Config{
 		Accounts: map[string]provider.Account{
-			"opencode": {ID: "opencode", ProviderID: "opencode-go", APIKey: "opencode-secret", Connection: provider.DefaultTemplates()["opencode-go"]},
+			"opencode": {ID: "opencode", ProviderID: "deepseek", APIKey: "opencode-secret", Connection: provider.DefaultTemplates()["deepseek"]},
 			"codex":    {ID: "codex", ProviderID: "chatgpt", OAuth: &provider.OAuthCredentials{AccessToken: "codex-secret"}, Connection: provider.DefaultTemplates()["chatgpt"]},
 		},
 	}

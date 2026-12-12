@@ -65,7 +65,7 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 		app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 		screen = paint()
 	}
-	for _, want := range []string{"Plus · read at", "5-hour limit", "42% used · resets ", "Weekly limit", "10% used · resets on", "12.5", "2 available · next expires on", "Refresh usage", "Use usage reset"} {
+	for _, want := range []string{"Plus · read at", "5-hour limit", "58% left · resets ", "Weekly limit", "90% left · resets on", "12.5", "2 available · next expires on", "Refresh usage", "Use usage reset"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("plan usage does not show %q:\n%s", want, screen)
 		}
@@ -106,7 +106,7 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 	}
 	screen = paint()
 	// The footer announces the result; the editor keeps it as Last reset.
-	for _, want := range []string{"The usage reset is used. 2 limits are free again.", "0% used", "1 available"} {
+	for _, want := range []string{"The usage reset is used. 2 limits are free again.", "100% left", "1 available"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("the reset result does not show %q:\n%s", want, screen)
 		}

@@ -9,8 +9,8 @@ import (
 )
 
 func TestEmbeddedTemplatesSupplyPresetAdaptersAndProtocolDefaults(t *testing.T) {
-	if len(DefaultTemplates()) != 20 {
-		t.Fatalf("default template count = %d, want 20", len(DefaultTemplates()))
+	if len(DefaultTemplates()) != 12 {
+		t.Fatalf("default template count = %d, want 12", len(DefaultTemplates()))
 	}
 	if name := DefaultTemplates()["chatgpt"].Name; name != "Codex" {
 		t.Fatalf("subscription template name = %q, want Codex", name)

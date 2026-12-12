@@ -637,6 +637,7 @@ func (m *App) bindSettingsServices(body *settingsui.WorkspaceSettingsSurface) {
 }
 func (m *App) cancelRemoteSettings() {
 	for _, body := range m.settings.pages {
+		body.CancelSignIn()
 		body.CancelCodeTools()
 		body.CancelRemoteAccess()
 	}

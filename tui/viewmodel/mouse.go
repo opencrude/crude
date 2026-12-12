@@ -667,7 +667,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 			}
 		}
 	}
-	if st := m.languageToolMenuAt(m.rootHost, mouse.X, mouse.Y); st != nil {
+	if st := m.settingsMenuAt(m.rootHost, mouse.X, mouse.Y); st != nil {
 		return m, m.openContextMenuState(mouse, st)
 	}
 	m.activatePaneAt(mouse.X, mouse.Y)

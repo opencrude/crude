@@ -145,7 +145,7 @@ func (s *WorkspaceSettingsSurface) ControlMetadata(id ui.ComponentID, action str
 			return control.Authority, true, nil
 		}
 		return control.Write, false, nil
-	case "settings.lsp.servers", "agents.edit", "tabs.activate", "lsp.edit":
+	case "settings.find", "settings.find.jump", "settings.find.back", "settings.categories", "settings.lsp.servers", "agents.edit", "tabs.activate", "lsp.edit":
 		return control.Write, false, nil
 	case "agents.add.confirm", "lsp.add.confirm":
 		return control.Authority, true, nil
