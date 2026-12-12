@@ -1105,6 +1105,9 @@ authenticate a network caller. See [remote access](network.md#remote-core-access
 
 Unsolicited workspace snapshots exclude credentials. Explicit settings reads
 redact account/connection secrets and return presence/precondition data.
+Disconnecting a saved ChatGPT sign-in requires the account revision. The
+core rejects a changed sign-in. The write clears OAuth on that account only;
+it does not remove the account or clear references to it.
 Application and effective settings report connection field presence separately.
 Capability snapshot, runtime and action replies carry presence from the exact
 snapshot they return. A shell never needs to join two reads to show **Stored**.

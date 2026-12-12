@@ -26,18 +26,24 @@ tab strip. Every placement uses the main content background.
 - **Page:** a short description and a quiet reset link. **Restore defaults**
   removes the page's application choices. **Use Application settings** removes
   the page's workspace choices. Show the latter only when there is a choice to
-  remove. Reset owns only that page's fields.
+  remove. Reset owns only that page's fields. **Find** (Ctrl+F) searches the
+  active form's sections, labels and help, not its input values. Enter or a tap
+  reveals the field. Esc or Back returns without changing the draft.
 - **Form:** align controls in a value column when there is space. Stack the
   controls below their labels in narrow panes. Use the shell's single
   bottom-left guidance area for the compact field hint, not a second hint.
   Use a complete sentence when it fits. When it cannot fit, show **F1 Help** instead of cutting it short. Tap the hint or press F1 to read the full description. Esc returns to the field.
+  Wrap important descriptions and validation at the actual value width. Fit
+  plan values to their full text. When space is tight, put the meter beside
+  the label or above the value so the reset time stays visible.
   Do not reserve a help row on the page. Put validation beside the field and
   keep operation notices on their page.
 - **Actions:** collections and item editors place actions at the bottom left.
   Keep Back, creation, and choices with independent effects. Close belongs to
   the shared tab, window, or deck. Do not add a page-wide Save or dirty footer.
 - **Phone widths:** at 60 usable columns or less, show the navigator or the
-  selected page in the content column, not both. The gear returns to categories.
+  selected page in the content column, not both. **Categories** and the gear
+  return to the navigator. Keep the short **Reset** label in the header.
   Keep navigation and actions usable by touch and keyboard at narrow and short
   sizes without changing the owner or losing edits.
 
@@ -145,6 +151,19 @@ destructive last). Opening an item replaces only the right pane and adds a
 breadcrumb; Esc, the breadcrumb parent and `[ Back … ]` return with selection,
 query and scroll retained.
 
+Keep the checkbox on the left, before the name. The trailing **…** opens the
+same menu as right-click or Shift+F10. Checked rows form a group independent of
+the browsing cursor. **Actions for N** and **Clear** replace the description;
+do not show page reset beside group actions. Copy only displayed cells, not
+credentials. Named agents and language configurations can be enabled or
+disabled together. Keep removal separate and subject to review.
+
+Narrow Agents tables keep the name and show the focused account and model
+below the table. Account setup separates browser sign-in, API keys and
+**Custom**. **Advanced** shares the draft. On saved ChatGPT accounts, usage
+bars show the allowance left. The reset picker precedes confirmation of one
+offer. See [ChatGPT accounts](settings.md#chatgpt-accounts).
+
 Collection pages do not reserve form-help rows: Accounts, Agents, Skills,
 MCP, Language Tools and Sources anchor their last action row immediately
 above the bottom inset. Status stays above the actions, never below
@@ -176,6 +195,9 @@ Loading and errors retain the page; stale reads cannot replace a newer reader.
 
 ## Skills and MCP store
 
+- **Connection editor:** show the selected transport's fields and only the
+  authentication options that apply. Preserve inactive input in the draft
+  but exclude it from tests and saves.
 - **Live search.** Typing arms a 350 ms quiet period (`capabilitySearchInput`,
   `CapabilitySearchTickMsg`); only the newest generation for the exact settings
   model may search. A newer live search supersedes an in-flight one

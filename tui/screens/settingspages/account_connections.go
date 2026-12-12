@@ -21,15 +21,36 @@ const (
 	accountFieldProtocol   = "account-wire-protocol"
 )
 
-func (m *Model) presetOptions() []ui.FormOption {
-	templates := provider.DefaultTemplates()
-	options := make([]ui.FormOption, 0, len(templates))
-	for _, id := range provider.PresetIDs() {
-		if template, ok := templates[id]; ok {
-			options = append(options, ui.FormOption{ID: id, Label: template.Name})
-		}
+// accountChoices separates subscription sign-in from API keys. Custom
+// opens the actual connection fields, not another list of providers.
+func accountChoices() []ui.FormOption {
+	choices := []ui.FormOption{{ID: "chatgpt", Label: "ChatGPT (Codex)", Detail: "Browser sign-in"}}
+	for _, id := range []string{"openrouter", "openai", "anthropic", "google", "deepseek", "mistral", "alibaba"} {
+		choices = append(choices, ui.FormOption{ID: id, Label: provider.LookupPreset(id).Name + " API key"})
 	}
-	return options
+	return append(choices, ui.FormOption{ID: "custom", Label: "Custom"})
+}
+
+// accountView shares its fields with the complete, validated account draft.
+// Changing the view must not parse, save or discard any unfinished edits.
+func (m *Model) accountView() *ui.FormModel {
+	edit, full := m.accountEditor, m.categories[catAccounts].Form
+	if edit == nil || edit.advanced {
+		return full
+	}
+	if edit.basic != nil {
+		return edit.basic
+	}
+	var fields []*ui.FieldState
+	for _, f := range full.Fields() {
+		if f.ID == "account-advanced" {
+			break
+		}
+		fields = append(fields, f)
+	}
+	fields = append(fields, &ui.FieldState{ID: "account-options", Type: ui.FieldNav, Target: "settings.account.advanced", Label: "Advanced", Columns: []string{"Connection options"}, Description: "Change the address, authentication, headers, protocol and timeouts."})
+	edit.basic = full.View(fields...)
+	return edit.basic
 }
 
 func (m *Model) buildAccountEditorForm() *ui.FormModel {
@@ -38,7 +59,7 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	}
 	edit, account := m.accountEditor, provider.CloneAccount(m.accountEditor.draft)
 	connection := provider.CloneTemplate(account.Connection)
-	label := ui.TextFieldState(fieldAccountLabel, "Account name", account.Label, "Unique name shown in agent and account pickers.")
+	label := ui.TextFieldState(fieldAccountLabel, "Account name", account.Label, "Use this name when you choose an account.")
 	label.Validator = func(value ui.FieldValue) []string {
 		if strings.TrimSpace(value.String()) == "" {
 			return []string{"Enter a name for this account."}
@@ -50,14 +71,14 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 		}
 		return nil
 	}
-	endpoint := ui.TextFieldState(accountFieldEndpoint, "Endpoint", connection.ProviderURL, "HTTP(S) endpoint for model and chat requests.")
+	endpoint := ui.TextFieldState(accountFieldEndpoint, "Endpoint", connection.ProviderURL, "Enter the server address, including https:// or http://.")
 	endpoint.Validator = func(value ui.FieldValue) []string {
 		if err := provider.ValidateProviderURL(strings.TrimSpace(value.String())); err != nil {
 			return []string{usertext.Reason(err)}
 		}
 		return nil
 	}
-	auth := ui.SelectFieldState(accountFieldAuthType, "Authentication", connection.AuthType, authTypeOptions(), "Credential transport for this account.")
+	auth := ui.SelectFieldState(accountFieldAuthType, "Authentication", connection.AuthType, authTypeOptions(), "Choose how to sign in or send the API key.")
 	headers := ui.KeyValuesFieldState(accountFieldHeaders, "Extra headers", formatHeaders(connection.Headers), "Sent with every request made through this account.")
 	headers.Placeholder, headers.Columns = "Add header", []string{"Header", "Value"}
 	// A connected shell receives header names only; values stay in the core.
@@ -69,11 +90,20 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 		}
 		return headerProblems(value.String(), authType, authHeader)
 	}
-	fields := []*ui.FieldState{ui.SeparatorFieldState("account-identity", "Account")}
-	if edit.isNew {
-		fields = append(fields, ui.SelectFieldState(accountFieldSeed, "Start from", edit.seedID, m.presetOptions(), "Copy an embedded preset into this independent account."))
+	var fields []*ui.FieldState
+	if edit.isNew && !edit.clone {
+		fields = append(fields, ui.SelectFieldState(accountFieldSeed, "Connect with", edit.seedID, accountChoices(), "Choose ChatGPT to sign in without an API key."))
 	}
-	fields = append(fields, label, endpoint, ui.SeparatorFieldState("account-authentication", "Authentication"), auth)
+	fields = append(fields, label)
+	custom := account.ProviderID == "custom"
+	showEndpoint := custom || connection.AuthType == provider.AuthNone || edit.original != nil && connection.AuthType != provider.AuthChatGPT || edit.clone
+	if showEndpoint {
+		fields = append(fields, endpoint)
+	}
+	protocol := ui.SelectFieldState(accountFieldProtocol, "Protocol", providerStandard(account.ProviderID, connection), standardOptions(nil), "Choose the format that your server accepts.")
+	if custom {
+		fields = append(fields, protocol, auth)
+	}
 	if connection.AuthType == provider.AuthCustomHeader {
 		header := ui.TextFieldState(accountFieldAuthHeader, "Credential header", connection.AuthHeader, "Header populated from this account's API key.")
 		header.Validator = requiredHeaderNameValidator
@@ -85,9 +115,19 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	case provider.AuthNone:
 		fields = append(fields, &ui.FieldState{ID: "account-auth-none", Label: "Credential", Type: ui.FieldText, Value: ui.StringValue("Not required"), ReadOnly: true})
 	default:
-		fields = append(fields, ui.PasswordFieldState(fieldAPIKey, "API key", account.APIKey, "Credential stored only on this application account."))
+		fields = append(fields, ui.PasswordFieldState(fieldAPIKey, "API key", account.APIKey, "Paste the key from your provider. Crude hides it after you save the account."))
 	}
-	fields = append(fields, headers, ui.SeparatorFieldState("account-protocol", "Wire protocol"), ui.SelectFieldState(accountFieldProtocol, "Protocol", providerStandard(account.ProviderID, connection), standardOptions(nil), "Request and response wire format."))
+	fields = append(fields, ui.SeparatorFieldState("account-advanced", "Advanced connection"))
+	if !showEndpoint {
+		fields = append(fields, endpoint)
+	}
+	if !custom {
+		fields = append(fields, auth)
+	}
+	fields = append(fields, headers, ui.SeparatorFieldState("account-protocol", "Request settings"))
+	if !custom {
+		fields = append(fields, protocol)
+	}
 	fields = append(fields, m.protocolFieldsFor(account.ProviderID, connection, "")...)
 	if !edit.isNew && m.hasCompactionCheck(account.ID) {
 		fields = append(fields, ui.BoolFieldState("forget-compaction", "Forget compaction checks", edit.forgetCompaction, "Save to check again at next use. Conversations stay unchanged."))
@@ -95,7 +135,7 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	fields = append(fields, dialerFields(connection.Dialer)...)
 	fields = append(fields, ui.SeparatorFieldState("account-request-options", "Request options"))
 	request := m.extraBodyField(connection)
-	request.ID, request.Label, request.Description = fieldExtraBody, "Extra JSON body", "Object merged into each request body. Blank means no extra fields."
+	request.ID, request.Label, request.Description = fieldExtraBody, "Extra JSON body", "Enter a JSON object to add fields to each request."
 	fields = append(fields, request)
 	if m.accountError != "" {
 		fields = append(fields, &ui.FieldState{ID: "account-error", Label: "Status", Type: ui.FieldText, Value: ui.StringValue(m.accountError), ReadOnly: true, Errors: []string{m.accountError}})
@@ -180,6 +220,9 @@ func (m *Model) storeAccountEditorForm() {
 	connection.ExtraBody = extraBodyFromForm(m.value(catAccounts, fieldExtraBody))
 	draft.Connection = connection
 	if oldAuth != connection.AuthType || (oldAuth == provider.AuthChatGPT && oldEndpoint != connection.ProviderURL) {
+		m.stopSignIn()
+		m.accountEditor.disconnect = false
+		m.resetPlanUsage()
 		draft.APIKey = ""
 		draft.OAuth = nil
 	}

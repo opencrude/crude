@@ -53,7 +53,7 @@ func TestCompactionWorkStageRecoversReasoningOutputExhaustion(t *testing.T) {
 		}
 		return providersim.Text("- parser.go: no-delete constraint; work and evidence retained")
 	})
-	connection := provider.FromPreset("commandcode", "key", server.BaseURL(providersim.Chat))
+	connection := provider.FromPreset("custom", "key", server.BaseURL(providersim.Chat))
 	connection.Model = "cmd/deepseek/deepseek-v4-flash"
 	connection.SetContextWindow(128_000)
 	connection.SetThinkingEffort("high")
@@ -127,7 +127,7 @@ func TestCompactionKeepsConfiguredReasoningForExtractionAndOrdinaryRequests(t *t
 		bodies = append(bodies, body)
 		return providersim.Text("- work state preserved")
 	})
-	connection := provider.FromPreset("commandcode", "key", server.BaseURL(providersim.Chat))
+	connection := provider.FromPreset("custom", "key", server.BaseURL(providersim.Chat))
 	connection.Model = "cmd/deepseek/deepseek-v4-flash"
 	connection.SetContextWindow(128_000)
 	connection.SetThinkingEffort("high")
@@ -222,7 +222,7 @@ func TestCompactionWithVeryLargeRealRequestKeepsContextWithinWindow(t *testing.T
 		})
 		return providersim.Text("- work and constraints preserved")
 	})
-	connection := provider.FromPreset("commandcode", "key", server.BaseURL(providersim.Chat))
+	connection := provider.FromPreset("custom", "key", server.BaseURL(providersim.Chat))
 	connection.Model = "cmd/deepseek/deepseek-v4-flash"
 	connection.SetContextWindow(1_050_000)
 	connection.SetThinkingEffort("high")
@@ -287,7 +287,7 @@ func TestCompactionUsesFullRemainingGenerationCapacityWithReasoning(t *testing.T
 		}
 		return providersim.Text("- preserved facts")
 	})
-	connection := provider.FromPreset("commandcode", "key", server.BaseURL(providersim.Chat))
+	connection := provider.FromPreset("custom", "key", server.BaseURL(providersim.Chat))
 	connection.Model = "cmd/deepseek/deepseek-v4-flash"
 	connection.SetContextWindow(128_000)
 	connection.SetThinkingEffort("high")
@@ -393,7 +393,7 @@ func TestCompactionLearnsProviderOutputCeilingAcrossSessions(t *testing.T) {
 		return providersim.Text("- original evidence and human corrections retained")
 	})
 	makeAgent := func() *Agent {
-		connection := provider.FromPreset("commandcode", "key", server.BaseURL(providersim.Chat))
+		connection := provider.FromPreset("custom", "key", server.BaseURL(providersim.Chat))
 		connection.Model = "cmd/deepseek/deepseek-v4-flash"
 		connection.AccountID = "test-account"
 		connection.SetContextWindow(1_050_000)

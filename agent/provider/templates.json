@@ -7,7 +7,9 @@
       "provider_url": "https://openrouter.ai/api/v1",
       "api_standard": "openai",
       "auth_type": "protocol",
-      "extra_body": {"include_reasoning": true}
+      "extra_body": {
+        "include_reasoning": true
+      }
     }
   },
   {
@@ -47,26 +49,6 @@
       "help_text": "API keys: aistudio.google.com/apikey",
       "provider_url": "https://generativelanguage.googleapis.com/v1beta",
       "api_standard": "gemini",
-      "auth_type": "protocol"
-    }
-  },
-  {
-    "id": "groq",
-    "template": {
-      "name": "Groq",
-      "help_text": "API keys: console.groq.com/keys",
-      "provider_url": "https://api.groq.com/openai/v1",
-      "api_standard": "openai",
-      "auth_type": "protocol"
-    }
-  },
-  {
-    "id": "together",
-    "template": {
-      "name": "Together AI",
-      "help_text": "API keys: api.together.ai/settings/api-keys",
-      "provider_url": "https://api.together.xyz/v1",
-      "api_standard": "openai",
       "auth_type": "protocol"
     }
   },
@@ -111,72 +93,12 @@
     }
   },
   {
-    "id": "opencode-zen",
-    "template": {
-      "name": "OpenCode Zen",
-      "help_text": "API keys: opencode.ai/zen",
-      "provider_url": "https://opencode.ai/zen/v1",
-      "api_standard": "openai",
-      "auth_type": "protocol"
-    }
-  },
-  {
-    "id": "opencode-go",
-    "template": {
-      "name": "OpenCode Go",
-      "help_text": "Subscription models. opencode.ai/go",
-      "provider_url": "https://opencode.ai/zen/go/v1",
-      "api_standard": "openai",
-      "auth_type": "protocol"
-    }
-  },
-  {
-    "id": "wafer",
-    "template": {
-      "name": "Wafer AI",
-      "help_text": "API keys: wafer.ai/pass",
-      "provider_url": "https://pass.wafer.ai/v1",
-      "api_standard": "openai",
-      "auth_type": "protocol"
-    }
-  },
-  {
-    "id": "crof",
-    "template": {
-      "name": "Crof AI",
-      "help_text": "API keys: crof.ai",
-      "provider_url": "https://crof.ai/v1",
-      "api_standard": "openai",
-      "auth_type": "protocol"
-    }
-  },
-  {
     "id": "ollama-cloud",
     "template": {
       "name": "Ollama Cloud",
       "help_text": "Hosted Ollama models. API keys: ollama.com/settings/keys",
       "provider_url": "https://ollama.com/api",
       "api_standard": "ollama",
-      "auth_type": "protocol"
-    }
-  },
-  {
-    "id": "synthetic",
-    "template": {
-      "name": "Synthetic",
-      "help_text": "API keys: synthetic.new",
-      "provider_url": "https://api.synthetic.new/openai/v1",
-      "api_standard": "openai",
-      "auth_type": "protocol"
-    }
-  },
-  {
-    "id": "commandcode",
-    "template": {
-      "name": "Command Code",
-      "help_text": "API keys: Studio > API keys at commandcode.ai",
-      "provider_url": "https://api.commandcode.ai/provider/v1",
-      "api_standard": "openai",
       "auth_type": "protocol"
     }
   },

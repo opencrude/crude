@@ -64,7 +64,7 @@ func TestConfigWithSessionOverridesUsesWorkspaceThenSession(t *testing.T) {
 }
 
 func TestCategoryModelKeepsVendorPrefix(t *testing.T) {
-	// Gateway catalogs (Command Code, OpenRouter) require the full vendored
+	// Gateway catalogs (such as OpenRouter) require the full vendored
 	// model id on the wire: "z-ai/glm-5.3-flash". Neither the settings
 	// round-trip nor category resolution may reduce it to the bare name.
 	const vendored = "z-ai/glm-5.3-flash"
@@ -84,7 +84,7 @@ func TestCategoryModelKeepsVendorPrefix(t *testing.T) {
 
 	base := &Config{
 
-		Accounts: map[string]provider.Account{"command-account": {ID: "command-account", ProviderID: "commandcode", Connection: provider.DefaultTemplates()["commandcode"]}},
+		Accounts: map[string]provider.Account{"command-account": {ID: "command-account", ProviderID: "deepseek", Connection: provider.DefaultTemplates()["deepseek"]}},
 		Agents: AgentsConfig{
 			ActiveProfile: "default",
 			Profiles: map[string]ProfileConfig{
@@ -114,7 +114,7 @@ func TestCategoryAccountRequiresMainAgentSelection(t *testing.T) {
 func TestWorkspaceAgentDefaultStoresAccountNotSecret(t *testing.T) {
 	cfg := &Config{Agents: DefaultAgentsConfig()}
 	ApplyWorkspaceAgentDefaults(cfg, setting.Agents{Categories: map[string]setting.Category{
-		CategoryDefault: {Provider: "opencode-go", AccountID: "account", APIKey: "discarded", Model: "m"},
+		CategoryDefault: {Provider: "deepseek", AccountID: "account", APIKey: "discarded", Model: "m"},
 	}})
 	stored := cfg.Agents.Profiles["default"].Categories[CategoryDefault]
 	if stored.AccountID != "account" || stored.Model != "m" {

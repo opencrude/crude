@@ -199,6 +199,9 @@ type FieldState struct {
 	// the start of the value box; the value then says what it measures
 	// ("63% used"). Nil paints the value alone.
 	Progress *FieldProgress
+	// FitValue gives a read-only text area the exact height of its wrapped
+	// content. The parent form, not a nested viewport, owns scrolling.
+	FitValue bool
 }
 
 // FieldProgress is the measurement a read-only field shows as a bar.
@@ -215,6 +218,9 @@ const (
 	StyleSwitch
 	StyleSegmented
 )
+
+// CanFocus reports whether keyboard navigation can visit this field.
+func (f *FieldState) CanFocus() bool { return !f.skipFocus() }
 
 func (f *FieldState) HasErrors() bool { return len(f.Errors) > 0 }
 
@@ -280,6 +286,22 @@ func (m *FormModel) OnChanged(fn func(fieldID string)) { m.onChanged = fn }
 func (m *FormModel) AddField(f *FieldState) {
 	m.fields = append(m.fields, f)
 	m.fieldByID[f.ID] = f
+}
+
+// View binds a subset of this form to the same draft and change owner. The
+// view can include navigation links; only the owner stores editable values.
+func (m *FormModel) View(fields ...*FieldState) *FormModel {
+	view := NewFormModel()
+	for _, f := range fields {
+		view.AddField(f)
+	}
+	view.OnChanged(func(id string) {
+		m.editGeneration++
+		if m.onChanged != nil {
+			m.onChanged(id)
+		}
+	})
+	return view
 }
 
 func (m *FormModel) Field(id string) *FieldState { return m.fieldByID[id] }

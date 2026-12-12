@@ -137,11 +137,17 @@ account has a stable ID, display name, complete `connection`, and its API key or
 OAuth credentials. Provider attribution is retained for produced requests and
 history; it does not resolve another configuration owner.
 
-New account offers **Start from** to copy an immutable embedded preset into the
-draft. The copy is independent immediately. Existing account edits expose endpoint,
-authentication/key header, additional headers, wire protocol and options,
-connection tuning, and extra JSON request fields together. Models and capability
-limits stay on Agents. **Clone** copies the selected connection into a fresh ID,
+In **New account**, use **Connect with**. Choose **ChatGPT (Codex)** for browser
+sign-in, or an API key for OpenRouter, OpenAI, Anthropic, Google, DeepSeek,
+Mistral or Alibaba. Choose **Custom** to set the endpoint, protocol and
+authentication directly. Each choice starts an independent draft. Switching
+providers does not carry credentials to the new provider.
+
+**Advanced** opens the connection settings, including headers, protocol options,
+timeouts and extra JSON request fields. Back keeps your draft. Set models and
+limits in Agents. When a model reports both a default context window and a
+maximum, the picker shows both. A warning about a higher value does not change
+your override. **Clone** copies the selected connection into a fresh ID,
 never copying API-key or OAuth credentials. Account Save writes that identity's
 explicit changes; unrelated preferences never replay the account map. Ordinary
 account edits do not require a configuration revision. Credential rotation still
@@ -642,27 +648,33 @@ them. A missing count does not mean that no tokens came from cache.
 
 ### ChatGPT accounts
 
-The **Codex** template signs in with ChatGPT and uses
-the Codex protocol (`codex`) on `https://chatgpt.com/backend-api/codex`. The
-sign-in belongs to the account and stays in the core; Settings sees only that
-it is stored.
+Choose **ChatGPT (Codex)**, then **Sign in with ChatGPT**. Finish in your
+browser. Return to Crude and choose **Add account**. You do not need an API key.
+**Stop sign-in** cancels the pending request. To change the sign-in, edit the
+account and choose **Reconnect** or **Disconnect**, then **Update account**.
+Disconnect clears the saved sign-in without deleting the account or changing
+which agents use it. Sign in again before you run those agents. The core holds the sign-in
+and uses the Codex protocol (`codex`) on `https://chatgpt.com/backend-api/codex`.
 
 **Speed.** The signed-in account’s model list determines which speeds a model offers. Business accounts use their own listing; the plan name alone does not grant a tier. Fast sends `priority`, Flex sends `flex`, and Ultrafast sends `ultrafast`. **Standard** sends `default`; **Model default** sends no tier and can therefore run Fast. If a listing gives no tier information, Crude uses the protocol choices. A listed model with no additional tiers offers only explicit Standard.
 
-**Plan usage.** The account editor of a saved, signed-in ChatGPT account has a
-**Plan usage** section below Authentication. It reads the plan when the editor
-opens and shows the plan name and when it was read, each usage window
-(**5-hour limit**, **Weekly limit**, ...) with the shared progress bar, the
-percent used and its reset time, further named limits, purchased credits and the number of **Usage
-resets** the account can redeem, with the next expiry. A new sign-in or another
-endpoint in the editor is not read until Save; the row says so. A failed read
-keeps the last usage and states the problem on the Plan row.
+**Plan usage.** Open a saved, signed-in account to see the plan and the time
+of the last read. Crude distinguishes Pro 100, Pro 200, Pro 500, Business,
+Enterprise and other Codex plans. Each bar and percentage show how much is
+**left** in that window. Check the reset time beside the 5-hour, weekly or
+model-specific limit. When the account reports them, you can also see credits,
+the monthly spending limit, the amount left and any workspace restriction.
+**Extra usage → Manage in ChatGPT** asks before opening ChatGPT in your browser.
 
-The account's action row below the form is **Reconnect/Sign in**,
-**Disconnect**, **Refresh usage** and **Use usage reset**; Tab reaches it after
-the last field and before Save changes. **Use usage reset** asks first with the
-shared confirmation (Cancel is the default) and names the reset it spends: the
-one that expires first. Each confirmation sends one request with a new request
+**Refresh usage** reads the saved account again. Save a new sign-in or
+endpoint before you refresh. A failed read keeps the last values and shows
+the problem on the Plan row.
+
+**Usage resets** shows how many are available. **Reset to use** lists the
+offers by expiry and selects the first one. You can choose another. **Use
+usage reset** asks you to confirm that specific reset. Cancel is the default.
+Changing the selection or refreshing invalidates an earlier confirmation.
+Each confirmation sends one request with a new request
 ID, which the backend uses so a repeated request spends nothing. The result is
 shown as **Last reset** below the reset count and in a footer notice (also when
 Settings was closed meanwhile), and the usage is read again. A usage read or reset does
@@ -1938,7 +1950,7 @@ UI remains a limitation, not a promised automatic host selection.
   recall limits stay on the Memory page.
 - **Accounts own complete connections.** There is no Providers page or persisted
   provider-template map. `provider.Account.Connection` owns endpoint, auth,
-  headers, wire protocol/options, dialer and extra body directly. Start from
+  headers, wire protocol/options, dialer and extra body directly. **Connect with**
   copies an embedded preset into a new draft only; Clone creates a new ID with
   detached connection bytes and no credentials. Never reintroduce override
   toggles or live template inheritance. Account IDs, model pins and provenance

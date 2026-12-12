@@ -394,7 +394,7 @@ func TestDockedFormIsSingleLineRows(t *testing.T) {
 		Options:     []FormOption{{ID: "on", Label: "on"}, {ID: "off", Label: "off"}},
 	})
 	model.AddField(&FieldState{
-		ID: "default", Label: "Main Agent", Description: "opencode-go  ·  deepseek",
+		ID: "default", Label: "Main Agent", Description: "deepseek  ·  deepseek",
 		Type: FieldNav, Inherited: true, InheritedFrom: "workspace",
 	})
 	form := NewDockedForm("form", model, "Session AI Settings", "", tokens)
@@ -420,7 +420,7 @@ func TestDockedFormIsSingleLineRows(t *testing.T) {
 	if strings.Contains(strings.Join(rows, "\n"), "Allow this session") {
 		t.Fatal("compact dock painted the multi-agent description as its own row")
 	}
-	if !strings.Contains(rows[3], "Main Agent") || !strings.Contains(rows[3], "opencode-go") || !strings.Contains(rows[3], "inherited from workspace") {
+	if !strings.Contains(rows[3], "Main Agent") || !strings.Contains(rows[3], "deepseek") || !strings.Contains(rows[3], "inherited from workspace") {
 		t.Fatalf("nav row must keep label, detail, and inheritance on one line: %q", rows[3])
 	}
 }
@@ -487,12 +487,12 @@ func TestCompactTableUsesSharedInkAndDynamicGaps(t *testing.T) {
 	model := NewFormModel()
 	model.AddField(&FieldState{
 		ID: "default", Label: "Main Agent", Type: FieldNav,
-		Columns:   []string{"deepseek-v4-flash", "opencode-go"},
+		Columns:   []string{"deepseek-v4-flash", "deepseek"},
 		Inherited: true, InheritedFrom: "workspace",
 	})
 	model.AddField(&FieldState{
 		ID: "crafter", Label: "Crafter", Type: FieldNav,
-		Columns:   []string{"glm-5.1-precision", "crof"},
+		Columns:   []string{"glm-5.1-precision", "mistral"},
 		Inherited: true, InheritedFrom: "workspace",
 	})
 	form := NewDockedForm("form", model, "Session Settings", "", tokens)

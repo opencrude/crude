@@ -61,21 +61,21 @@ func TestNewAccountPresetIsCopyNotInheritance(t *testing.T) {
 	if m.accountEditor == nil || len(m.accounts) != 0 {
 		t.Fatal("new account modified saved catalog")
 	}
-	m.SetValueForTest(catAccounts, accountFieldSeed, "groq")
-	if got := m.value(catAccounts, accountFieldEndpoint); got != "https://api.groq.com/openai/v1" {
+	m.SetValueForTest(catAccounts, accountFieldSeed, "deepseek")
+	if got := m.value(catAccounts, accountFieldEndpoint); got != "https://api.deepseek.com/v1" {
 		t.Fatalf("preset endpoint=%s", got)
 	}
-	m.SetValueForTest(catAccounts, fieldAccountLabel, "My Groq")
+	m.SetValueForTest(catAccounts, fieldAccountLabel, "My DeepSeek")
 	m.SetValueForTest(catAccounts, fieldAPIKey, "test-key")
 	change, err := m.accountEditChange()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if change.Before != nil || change.After == nil || change.After.Label != "My Groq" || change.After.Connection.ProviderURL != "https://api.groq.com/openai/v1" {
+	if change.Before != nil || change.After == nil || change.After.Label != "My DeepSeek" || change.After.Connection.ProviderURL != "https://api.deepseek.com/v1" {
 		t.Fatal("new account did not own preset copy")
 	}
 	change.After.Connection.ProviderURL = "https://edited.example/v1"
-	if provider.DefaultTemplates()["groq"].ProviderURL == change.After.Connection.ProviderURL {
+	if provider.DefaultTemplates()["deepseek"].ProviderURL == change.After.Connection.ProviderURL {
 		t.Fatal("editing account changed immutable seed")
 	}
 }

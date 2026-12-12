@@ -3,6 +3,7 @@ package settingspages
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image/color"
@@ -254,6 +255,11 @@ type Model struct {
 }
 
 type accountEdit struct {
+	basic            *ui.FormModel
+	advanced, clone  bool
+	disconnect       bool
+	cancelSignIn     context.CancelFunc
+	suggestedLabel   string
 	forgetCompaction bool
 	original         *provider.Account
 	draft            provider.Account
@@ -367,20 +373,20 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		m.accountID = accountIDs[0]
 	}
 	m.categories = []Category{
-		{Name: "Accounts", Group: "AI", Description: "Named account credentials and complete connection settings.", Form: m.buildAccountsForm()},
+		{Name: "Accounts", Group: "AI", Description: "Connect a plan, API key or local server.", Form: m.buildAccountsForm()},
 		{Name: "Main Agent", Group: "AI", Description: "Workspace defaults for planning and delegation.", Form: m.buildAgentForm(current.Agents.Categories["default"], true)},
 		{Name: "Researcher", Group: "AI", Description: "Workspace defaults for research and context gathering.", Form: m.buildAgentForm(current.Agents.Categories["researcher"], false)},
 		{Name: "Crafter", Group: "AI", Description: "Workspace defaults for implementation work.", Form: m.buildAgentForm(current.Agents.Categories["crafter"], false)},
 		{Name: "Errand", Group: "AI", Description: "Workspace defaults for mechanical tasks.", Form: m.buildAgentForm(current.Agents.Categories["errand"], false)},
-		{Name: "Memory", Group: "AI", Description: "Durable workspace memory: recall, extraction, consolidation.", Form: m.buildMemoryForm(current.Memory)},
-		{Name: "Connection", Group: "Network", Description: "Application-wide connection timeouts, pooling, keep-alive, and HTTP protocol behavior.", Form: m.buildNetworkConnectionForm(current.Network)},
-		{Name: "Proxy", Group: "Network", Description: "Environment, direct, or custom HTTP and SOCKS proxy routing with explicit DNS behavior.", Form: m.buildNetworkProxyForm(current.Network)},
-		{Name: "Certificates", Group: "Network", Description: "System trust, custom certificate authorities, exact-host certificate exceptions, and mTLS identity.", Form: m.buildNetworkCertificatesForm(current.Network)},
-		{Name: "Remote access", Group: "Network", Description: "Opt in to direct QUIC/UDP and TLS connections, pair devices, and retain disconnected sessions.", Form: m.buildRemoteAccessForm(current.Network)},
-		{Name: "Command Safety", Group: "Security", Description: "Command severity, confirmation, and dangerous-action attention.", Form: m.buildSafetyForm(current.Safety)},
-		{Name: "Auto Review Policy", Group: "Security", Description: "The current limits of the Auto Review Agent.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
-		{Name: "Appearance", Group: "IDE", Description: "Theme, file tree, layout, and text.", Form: appearanceForm(current.Theme, current.UI)},
-		{Name: "Editor", Group: "IDE", Description: "Editing, wrapping, syntax, and save behavior.", Form: formModel(
+		{Name: "Memory", Group: "AI", Description: "Choose what agents remember and recall.", Form: m.buildMemoryForm(current.Memory)},
+		{Name: "Connection", Group: "Network", Description: "Set time limits for network requests.", Form: m.buildNetworkConnectionForm(current.Network)},
+		{Name: "Proxy", Group: "Network", Description: "Choose how Crude reaches the network.", Form: m.buildNetworkProxyForm(current.Network)},
+		{Name: "Certificates", Group: "Network", Description: "Choose which certificates to trust.", Form: m.buildNetworkCertificatesForm(current.Network)},
+		{Name: "Remote access", Group: "Network", Description: "Pair devices and manage remote access.", Form: m.buildRemoteAccessForm(current.Network)},
+		{Name: "Command Safety", Group: "Security", Description: "Choose which commands need approval.", Form: m.buildSafetyForm(current.Safety)},
+		{Name: "Auto Review Policy", Group: "Security", Description: "Set limits for automatic reviews.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
+		{Name: "Appearance", Group: "IDE", Description: "Choose colors, text and layout.", Form: appearanceForm(current.Theme, current.UI)},
+		{Name: "Editor", Group: "IDE", Description: "Set editing and save preferences.", Form: formModel(
 			ui.SeparatorFieldState("editing", "Editing"),
 			tabSizeField(editor.TabSize),
 			ui.BoolFieldState("word-wrap", "Word wrap", editor.WordWrap, "Wrap long lines inside the editor instead of scrolling sideways."),
@@ -401,22 +407,22 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			autoSaveDelayField(editor.AutoSaveDelay),
 			ui.BoolFieldState("format-on-save", "Format on manual save", editor.FormatOnSave, "Format explicit saves only. Automatic saves always preserve the exact text you typed."),
 		)},
-		{Name: "Code Intelligence", Group: "IDE", Description: "Completions, navigation and diagnostics from language servers, and how much they may use.", Form: m.buildLSPForm(lsp)},
-		{Name: "General", Group: "IDE", Description: "Updates, confirmations, and attachments.", Form: m.buildGeneralForm(current.UI, current.Updates)},
-		{Name: "Local History", Group: "IDE", Description: "Automatic project snapshots, retention, and safe restore policy.", Form: m.buildHistoryForm(current.LocalHistory)},
+		{Name: "Code Intelligence", Group: "IDE", Description: "Set up suggestions and code checks.", Form: m.buildLSPForm(lsp)},
+		{Name: "General", Group: "IDE", Description: "Manage updates, prompts and attachments.", Form: m.buildGeneralForm(current.UI, current.Updates)},
+		{Name: "Local History", Group: "IDE", Description: "Choose how long to keep file versions.", Form: m.buildHistoryForm(current.LocalHistory)},
 	}
-	m.categories = append(m.categories, Category{Name: "Agents", Group: "AI", Description: "Built-in roles and reusable named agents.", Form: formModel()})
+	m.categories = append(m.categories, Category{Name: "Agents", Group: "AI", Description: "Choose models, instructions and tools.", Form: formModel()})
 	m.lspPriorities = lsp.ServerPriorities
 	m.lspLanguages = cloneLSPLanguages(setting.NormalizeLSP(lsp).Languages)
 	m.lspLanguagesBase = cloneLSPLanguages(m.lspLanguages)
 	m.categories = append(m.categories,
-		Category{Name: "Skills", Group: "AI", Description: "Reusable expertise your agents can load. Search every source and install in one step.", Form: formModel()},
-		Category{Name: "MCP", Group: "AI", Description: "Tools and services your agents can call. Search registries or add your own server.", Form: formModel()},
-		Category{Name: "Sources", Group: "AI", Description: "Where Skills and MCP search: built-in registries plus your own repositories and folders.", Form: formModel()},
-		Category{Name: "Acquisition", Group: "AI", Description: "When agents may pick or install capabilities on their own, and the limits they work within.", Form: m.buildAcquisitionForm()},
+		Category{Name: "Skills", Group: "AI", Description: "Find skills or add your own.", Form: formModel()},
+		Category{Name: "MCP", Group: "AI", Description: "Connect tools and services.", Form: formModel()},
+		Category{Name: "Sources", Group: "AI", Description: "Choose where to find skills and tools.", Form: formModel()},
+		Category{Name: "Acquisition", Group: "AI", Description: "Choose what agents can install.", Form: m.buildAcquisitionForm()},
 		Category{Name: "Language Tools", Group: "IDE", Description: "Manage project language servers.", Form: formModel()},
-		Category{Name: "Terminal", Group: "IDE", Description: "The shell integrated terminals start, its environment, and where new terminals open.", Form: m.buildTerminalForm(current.Terminal)},
-		Category{Name: "Notifications", Group: "IDE", Description: "Desktop messages when an agent needs you. To check them, run Test Desktop Notification.", Form: m.buildNotificationsForm(current.UI.DesktopNotifications)},
+		Category{Name: "Terminal", Group: "IDE", Description: "Choose a shell and where it opens.", Form: m.buildTerminalForm(current.Terminal)},
+		Category{Name: "Notifications", Group: "IDE", Description: "Choose when to get desktop alerts.", Form: m.buildNotificationsForm(current.UI.DesktopNotifications)},
 	)
 	for index := range m.categories {
 		m.bindForm(index)
@@ -520,7 +526,7 @@ func (m *Model) accountEditorDirty() bool {
 	m.storeAccountForm()
 	edit := m.accountEditor
 	if edit.isNew {
-		return m.categories[catAccounts].Form.AnyDirty() || edit.draft.Label != "" || edit.draft.APIKey != "" || edit.draft.OAuth != nil
+		return m.categories[catAccounts].Form.AnyDirty() || edit.draft.Label != edit.suggestedLabel || edit.draft.APIKey != "" || edit.draft.OAuth != nil
 	}
 	return edit.forgetCompaction || edit.original != nil && !reflect.DeepEqual(*edit.original, edit.draft)
 }
@@ -734,6 +740,30 @@ func accountConnectionLabel(account provider.Account) string {
 	}
 	return account.ProviderID
 }
+func (m *Model) suggestAccountName(name string) string {
+	used := make(map[string]bool, len(m.accounts))
+	for _, a := range m.accounts {
+		used[strings.ToLower(strings.TrimSpace(a.Label))] = true
+	}
+	label := name
+	for i := 2; used[strings.ToLower(label)]; i++ {
+		label = fmt.Sprintf("%s %d", name, i)
+	}
+	return label
+}
+
+func (m *Model) stopSignIn() {
+	if e := m.accountEditor; e != nil {
+		if e.cancelSignIn != nil {
+			e.cancelSignIn()
+			e.cancelSignIn = nil
+		}
+		m.authGeneration[e.draft.ID] = nextAccountRequest.Add(1)
+		delete(m.authErrors, e.draft.ID)
+		m.authWaitingID = ""
+	}
+}
+
 func (m *Model) beginAccountEdit(create bool, providerID string) error {
 	if m.accountBusy {
 		return nil
@@ -744,12 +774,14 @@ func (m *Model) beginAccountEdit(create bool, providerID string) error {
 		if err != nil {
 			return err
 		}
-		if providerID == "" && len(provider.PresetIDs()) > 0 {
-			providerID = provider.PresetIDs()[0]
+		if providerID == "" {
+			providerID = "chatgpt"
 		}
 		seed := provider.DefaultTemplates()[providerID]
 		edit.draft = provider.Account{ID: id, ProviderID: providerID, Connection: provider.CloneTemplate(seed)}
 		edit.seedID = providerID
+		edit.suggestedLabel = m.suggestAccountName(seed.Name)
+		edit.draft.Label = edit.suggestedLabel
 	} else {
 		a, ok := m.accounts[m.accountID]
 		if !ok {
@@ -779,7 +811,7 @@ func (m *Model) beginAccountClone() error {
 		return err
 	}
 	m.accountEditor = &accountEdit{
-		isNew:  true,
+		isNew: true, clone: true,
 		seedID: source.ProviderID,
 		draft: provider.Account{
 			ID:         id,
@@ -797,17 +829,15 @@ func (m *Model) cancelAccountEdit() {
 	if m.accountBusy {
 		return
 	}
-	if m.accountEditor != nil {
-		m.authGeneration[m.accountEditor.draft.ID] = nextAccountRequest.Add(1)
-		delete(m.authErrors, m.accountEditor.draft.ID)
-		if m.authWaitingID == m.accountEditor.draft.ID {
-			m.authWaitingID = ""
-		}
-	}
+	m.stopSignIn()
 	m.accountEditor = nil
 	m.resetPlanUsage()
 	m.accountError = ""
 	m.rebuildAccountsForm()
+}
+
+func (e *accountEdit) signingOut() bool {
+	return e.disconnect && (setting.AccountChange{Before: e.original, After: &e.draft}).DisconnectsChatGPT()
 }
 
 func (m *Model) accountEditChange() (setting.AccountChange, error) {
@@ -837,7 +867,7 @@ func (m *Model) accountEditChange() (setting.AccountChange, error) {
 		}
 	}
 	if a.Connection.AuthType == provider.AuthChatGPT {
-		if a.OAuth == nil || a.OAuth.AccessToken == "" && a.OAuth.RefreshToken == "" {
+		if !edit.signingOut() && (a.OAuth == nil || a.OAuth.AccessToken == "" && a.OAuth.RefreshToken == "") {
 			return setting.AccountChange{}, fmt.Errorf("sign in with ChatGPT before adding this account")
 		}
 	} else if a.Connection.AuthType != provider.AuthNone && a.APIKey == "" {
@@ -874,9 +904,7 @@ func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 		return
 	}
 	m.accountError = ""
-	if m.accountEditor != nil {
-		m.authGeneration[m.accountEditor.draft.ID] = nextAccountRequest.Add(1)
-	}
+	m.stopSignIn()
 	m.accountEditor = nil
 	m.resetPlanUsage()
 	if result.Change.Before != nil {
@@ -1274,7 +1302,7 @@ func dialerFromForm(timeout, connect, attempts, backoff, startup, floor, ceiling
 // chatgptAuthFields builds the OAuth status + sign-in/sign-out rows shown in
 // place of the API-key field for the ChatGPT subscription provider.
 func (m *Model) chatgptAuthFields(account provider.Account) []*ui.FieldState {
-	signedIn := account.OAuth != nil && account.OAuth.AccessToken != ""
+	signedIn := account.OAuth != nil && (account.OAuth.AccessToken != "" || account.OAuth.RefreshToken != "")
 	status := "Not signed in"
 	if signedIn {
 		status = "Sign-in stored"
@@ -1282,16 +1310,39 @@ func (m *Model) chatgptAuthFields(account provider.Account) []*ui.FieldState {
 	if m.authWaitingID == account.ID {
 		status = "Waiting for browser sign-in"
 	}
-	statusField := ui.TextFieldState("chatgpt-status", "Status", status, "OAuth credentials belong only to this account.")
+	hint := "No API key needed."
+	if signedIn {
+		hint = "Choose Reconnect to use a different ChatGPT account."
+	}
+	if m.authWaitingID == account.ID {
+		hint = "Finish sign-in in your browser. Then return to Crude."
+	} else if m.accountEditor.signingOut() {
+		status = "Ready to disconnect"
+		hint = "Choose Update account to sign out. Your agents keep this account."
+	} else if signedIn && !m.planUsageReadable() {
+		status = "Signed in"
+		hint = "Choose Update account to keep this sign-in."
+		if m.accountEditor.isNew {
+			hint = "Choose Add account to keep this sign-in."
+		}
+	}
+	statusField := ui.TextFieldState("chatgpt-status", "ChatGPT", status, hint)
+	statusField.DescriptionImportant = !m.planUsageReadable() || m.authWaitingID == account.ID
 	statusField.ReadOnly = true
 	if message := m.authErrors[account.ID]; message != "" {
 		statusField.Errors = []string{message}
 	}
 	fields := []*ui.FieldState{statusField}
+	if m.accountEditor.isNew || !signedIn {
+		return fields
+	}
 	return append(fields, m.planUsageFields(time.Now())...)
 }
 
 func (m *Model) rebuildAccountsForm() {
+	if m.accountEditor != nil {
+		m.accountEditor.basic = nil
+	}
 	form := m.buildAccountsForm()
 	m.categories[catAccounts].Form = form
 	m.bindForm(catAccounts)
@@ -1376,14 +1427,15 @@ func thinkingSegments(current string) *ui.FieldState {
 		"Reasoning effort; Default lets the provider choose. Higher costs more.")
 }
 
+const contextHelp = "Clear the field to use the model setting. The value is in tokens."
+
 // capabilityFields builds the Model capabilities section: window limits and
 // modality toggles for the agent's model. Values left blank inherit whatever
 // the model registry reports at use time, so they never freeze stale numbers.
 func (m *Model) capabilityFields(cfg setting.Category) []*ui.FieldState {
 	fields := []*ui.FieldState{
 		ui.SeparatorFieldState("capabilities", "Model capabilities"),
-		numericField(fieldCtxWindow, "Context window", cfg.ModelContextWindow,
-			"Input tokens the model accepts. Leave blank to use what the model reports."),
+		numericField(fieldCtxWindow, "Context window", cfg.ModelContextWindow, contextHelp),
 		numericField(fieldMaxOutput, "Max output", cfg.ModelMaxOutput,
 			"Output tokens per response. Leave blank to use what the model reports."),
 	}
@@ -1890,15 +1942,39 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 		return
 	}
 	if category == catAccounts && m.accountEditor != nil {
-		if fieldID == accountFieldSeed && m.accountEditor.isNew {
-			id := m.value(catAccounts, accountFieldSeed)
+		if fieldID == fieldPlanOffer {
+			// A choice of reset is local to this read, never an account edit.
+			if usage := m.planUsage.usage; usage != nil && m.planUsageReadable() {
+				field := m.categories[catAccounts].Form.Field(fieldPlanOffer)
+				m.planUsage.offerID = field.Value.String()
+				describeOffer(field, usage.Resets.Offers)
+				field.Initial, field.Dirty = field.Value, false
+			}
+			return
+		}
+		if fieldID == accountFieldSeed && m.accountEditor.isNew && !m.accountEditor.clone {
+			id := m.value(catAccounts, fieldID)
+			seed, valid := provider.DefaultTemplates()[id]
+			if !valid {
+				return
+			}
+			m.stopSignIn()
+			m.resetPlanUsage()
+			m.accountError = ""
+			edit := m.accountEditor
+			if edit.draft.Label == edit.suggestedLabel || edit.draft.Label == "" {
+				edit.suggestedLabel = m.suggestAccountName(seed.Name)
+				edit.draft.Label = edit.suggestedLabel
+			}
+			edit.advanced = false
 			m.accountEditor.seedID = id
 			m.accountEditor.draft.ProviderID = id
-			m.accountEditor.draft.Connection = provider.CloneTemplate(provider.DefaultTemplates()[id])
+			m.accountEditor.draft.Connection = provider.CloneTemplate(seed)
 			m.accountEditor.draft.APIKey, m.accountEditor.draft.OAuth = "", nil
 			m.rebuildAccountsForm()
 			return
 		}
+		m.accountError = ""
 		m.storeAccountForm()
 		if fieldID == accountFieldAuthType || fieldID == accountFieldProtocol {
 			m.rebuildAccountsForm()
@@ -1915,6 +1991,7 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 			field.Errors = nil
 		}
 		m.syncAgentConnection(category)
+		m.autofillCapabilities(category)
 		return
 	}
 	if m.isAgentCategory(category) && fieldID == fieldModel {
@@ -1936,8 +2013,37 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 	if m.isAgentCategory(category) && (fieldID == fieldCtxWindow || fieldID == fieldMaxOutput) {
 		field := m.categories[category].Form.Field(fieldID)
 		field.Inherited = field.Value.IsEmpty()
+		if fieldID == fieldCtxWindow {
+			describeContext(field, m.modelEntry(category))
+		}
 		return
 	}
+}
+
+func describeContext(field *ui.FieldState, entry setting.ModelEntry) {
+	field.Description, field.DescriptionImportant = contextHelp, false
+	if entry.MaxContextWindow <= 0 {
+		return
+	}
+	limits := fmt.Sprintf("Maximum: %d tokens.", entry.MaxContextWindow)
+	if entry.ContextWindow > 0 && entry.ContextWindow < entry.MaxContextWindow {
+		limits = fmt.Sprintf("Default: %d. ", entry.ContextWindow) + limits
+	}
+	if !field.Inherited && parsePositiveInt(field.Value.String()) > entry.MaxContextWindow {
+		limits += " Your value exceeds this limit."
+	}
+	field.Description, field.DescriptionImportant = limits+" "+contextHelp, true
+}
+
+func (m *Model) modelEntry(category int) setting.ModelEntry {
+	accountID, modelID := m.effectiveConnection(category)
+	providerID := m.accounts[accountID].ProviderID
+	for _, entry := range m.models[accountModelKey(providerID, accountID)] {
+		if entry.ID == modelID {
+			return entry
+		}
+	}
+	return setting.ModelEntriesFromInfos([]provider.ModelInfo{{ID: modelID}})[0]
 }
 
 // autofillCapabilities pre-fills an agent form's capability and sampling rows
@@ -1948,19 +2054,9 @@ func (m *Model) autofillCapabilities(category int) {
 	if form == nil {
 		return
 	}
-	modelID := m.value(category, fieldModel)
-	accountID := m.value(category, fieldConnection)
-	providerID := m.accounts[accountID].ProviderID
-	var entry setting.ModelEntry
-	var found bool
-	for _, model := range m.models[accountModelKey(providerID, accountID)] {
-		if model.ID == modelID {
-			entry, found = model, true
-			break
-		}
-	}
-	if !found {
-		entry = setting.ModelEntriesFromInfos([]provider.ModelInfo{{ID: modelID}})[0]
+	entry := m.modelEntry(category)
+	if field := form.Field(fieldCtxWindow); field != nil {
+		describeContext(field, entry)
 	}
 	if field := form.Field(fieldCtxWindow); field != nil && field.Inherited {
 		value := ""
@@ -2078,8 +2174,8 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 	case ChatGPTSignInResultMsg:
 		if m.accountEditor != nil && m.accountEditor.draft.ID == msg.AccountID && m.accountEditor.draft.Connection.AuthType == provider.AuthChatGPT && msg.Generation > 0 && m.authGeneration[msg.AccountID] == msg.Generation {
-			m.authWaitingID = ""
-			if msg.Err == nil && msg.Creds != nil {
+			m.stopSignIn()
+			if msg.Err == nil && msg.Creds != nil && msg.Creds.AccessToken != "" {
 				m.setChatGPTAuth(msg.AccountID, msg.Creds, "")
 			} else {
 				text := "Sign-in failed"
@@ -2108,6 +2204,8 @@ func (m *Model) setChatGPTAuth(id string, creds *provider.OAuthCredentials, errM
 		return
 	}
 	a := m.accountEditor.draft
+	m.accountEditor.disconnect = creds == nil
+	m.resetPlanUsage()
 	if creds != nil {
 		copy := *creds
 		a.OAuth = &copy

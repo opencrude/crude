@@ -12,7 +12,7 @@ import (
 )
 
 // OpenAIStandard implements Protocol for the OpenAI Chat Completions API
-// format. This covers OpenAI, OpenRouter, Groq, Together, DeepSeek, Mistral,
+// format. This covers OpenAI, OpenRouter, DeepSeek, Mistral,
 // Ollama, and any other provider offering an OpenAI-compatible endpoint.
 type OpenAIStandard struct{}
 
@@ -618,7 +618,7 @@ func (s *OpenAIStandard) ModelsURL(base *url.URL, cursor string) *url.URL {
 }
 
 // DecodeModelsPage implements ModelLister for the OpenAI {"data":[...]}
-// envelope. Gateways like Command Code and OpenRouter add a non-standard
+// envelope. Gateways like OpenRouter and other gateways add a non-standard
 // context_length per entry (the enforced context window); it is captured
 // when present so wire data beats the models.dev fallback.
 func (s *OpenAIStandard) DecodeModelsPage(body []byte) (ModelPage, error) {

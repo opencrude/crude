@@ -123,6 +123,7 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	}
 	model := body.Model()
 	category := model.SelectedCategory()
+	model.SetValueForTest(category, "account-seed", "custom")
 	model.SetValueForTest(category, "account-label", "Local setup test")
 	model.SetValueForTest(category, "account-endpoint", server.BaseURL(providersim.Chat))
 	model.SetValueForTest(category, "api-key", "local-test-not-a-real-credential")

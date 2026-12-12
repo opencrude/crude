@@ -22,6 +22,7 @@ func TestSettingsScrollbarReachesBottomAcrossResize(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewSurface(th, model)
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.advanced"})
 	host := ui.NewHost(th, s)
 	paint := func() string {
 		host.Layout()

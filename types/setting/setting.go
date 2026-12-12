@@ -966,13 +966,14 @@ func (s UI) AttachmentOpenOrDefault() string {
 }
 
 type ModelEntry struct {
-	Tiers          *provider.ListedTiers
-	ID             string
-	Name           string
-	ContextWindow  int
-	InputPrice     float64
-	OutputPrice    float64
-	CacheReadPrice float64
+	Tiers            *provider.ListedTiers
+	ID               string
+	Name             string
+	ContextWindow    int
+	MaxContextWindow int
+	InputPrice       float64
+	OutputPrice      float64
+	CacheReadPrice   float64
 	// Modalities lists accepted input types beyond text.
 	Modalities            []string
 	SupportsTools         bool
@@ -1017,7 +1018,8 @@ func ModelEntriesFromInfos(models []provider.ModelInfo) []ModelEntry {
 	for _, model := range models {
 		entry := ModelEntry{
 			ID: model.ID, Name: model.Name, ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput,
-			Decision: model.Decision,
+			MaxContextWindow: model.MaxContextWindow,
+			Decision:         model.Decision,
 		}
 		if model.TiersListed {
 			entry.Tiers = &provider.ListedTiers{Offered: model.ServiceTiers, Default: model.DefaultServiceTier}

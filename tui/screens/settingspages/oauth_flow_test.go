@@ -51,24 +51,24 @@ func TestOAuthResultReachesModelThroughFrameDispatch(t *testing.T) {
 		t.Fatalf("unexpected cmd from dispatch: %v", res.Cmd)
 	}
 
-	if status := model.value(catAccounts, "chatgpt-status"); status != "Sign-in stored" {
-		t.Errorf("status after dispatch = %q, want stored sign-in", status)
+	if status := model.value(catAccounts, "chatgpt-status"); status != "Signed in" {
+		t.Errorf("status after dispatch = %q, want staged sign-in", status)
 	}
 	if buttons := ws.surface.accountAuthBar.ButtonLabelsForTest(); !slices.Contains(buttons, "Disconnect") {
 		t.Errorf("disconnect button should appear after sign-in: %v", buttons)
 	}
 }
 
-// TestFetchModelsAfterSwitchFromOpenCodeGo simulates the reported bug: another
-// connection used OpenCode Go, but fetching from the selected ChatGPT account
+// TestFetchModelsAfterSwitchFromDeepSeek simulates the reported bug: another
+// connection used DeepSeek, but fetching from the selected ChatGPT account
 // must use that account's own transport.
-func TestFetchModelsAfterSwitchFromOpenCodeGo(t *testing.T) {
+func TestFetchModelsAfterSwitchFromDeepSeek(t *testing.T) {
 	th := theme.DefaultDark()
 	model := New(th, setting.App{
 
 		Accounts: map[string]provider.Account{"cg": {ID: "cg", ProviderID: "chatgpt", Label: "Personal", Connection: provider.DefaultTemplates()["chatgpt"]}},
 	}, []setting.ProviderPreset{
-		{ID: "opencode-go", Name: "OpenCode Go", StandardID: "openai"},
+		{ID: "deepseek", Name: "DeepSeek", StandardID: "openai"},
 		chatgptPreset(),
 	})
 
