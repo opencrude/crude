@@ -87,13 +87,25 @@ Done in the native TUI, with tests:
   picture path.
 - The Commands list: run above, run below, restart and run all, clear all
   outputs, line numbers and hidden cell input.
+- One writer for each run. Each notebook screen sends a client token with
+  its runs and polls. The kernel service names one writer in
+  `RunInfo.Writer`: the owner while it polls, else the live client with the
+  smallest token. Other screens show the run but do not write its outputs.
+  A screen that becomes the writer reads the run's events again and writes
+  all of its outputs. `TestTwoScreensWriteEachOutputOnce` and
+  `TestWatcherTakesOverTheOutputsWhenTheOwnerCloses` use a real kernel.
+- glTF and GLB models in model tabs, and model tabs that read the file
+  again after an external change.
 
 Open for v1 acceptance:
 
 - The paired desktop and mobile Wasm shells, and the two-shell checks in
-  a real browser. With two shells open on one kernel, each shell writes
-  the outputs that it receives into the shared document, so an output can
-  be written twice. One shell must own the output writes of a run.
+  a real browser. These shells are the separate paired-shell gate in
+  [stable v1](stable-v1.md); they do not exist yet. `text/nbformat` and
+  `tui/scene3d` build for `js/wasm` now. The notebook screen does not:
+  `workspace/kernelruntime` and `core/shellport` hold native process and
+  storage code, so the kernel contract types must move to a package
+  without that code first.
 - A notebook whose JSON is formatted by hand takes the detected style on
   the first edit, so the first save can reformat parts of it.
 - The weak-machine budgets with a dense notebook and a busy kernel.

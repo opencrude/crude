@@ -284,6 +284,11 @@ a kernel only when a cell runs or when the user picks one. A kernel is bound
 to the notebook path. Closing the tab or losing the remote link leaves it
 running; a shell that opens the notebook again attaches to it and reads only
 the events that come after, so no cell runs again and no output shows twice.
+When two shells show one notebook on one kernel, one shell writes each run's
+outputs into the shared document: the shell that started the run, while it
+is connected. The other shell shows the run and reads the outputs from the
+document. When the first shell closes or loses its link, the other shell
+takes over within 3 seconds and writes all of the run's outputs again.
 `ii` interrupts the kernel and `00` restarts it after a confirmation. The
 workspace closes its kernels on teardown and on a project switch. The calls
 are the `notebook.kernel_*` methods of the

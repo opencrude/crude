@@ -19,8 +19,9 @@ type flushMsg struct {
 	seq uint64
 }
 
-// applyEvent applies one kernel event. Events of runs that this screen did
-// not start, and events of an older kernel generation, change nothing.
+// applyEvent applies one kernel event. Events of unknown runs and of an older
+// kernel generation change nothing. A run that this screen does not write
+// (runRecord.writes) changes only the screen's run state, never the document.
 func (s *Screen) applyEvent(ev kernelruntime.Event) {
 	switch ev.MsgType {
 	case kernelruntime.MsgKernelState:
@@ -57,11 +58,23 @@ func (s *Screen) applyEvent(ev kernelruntime.Event) {
 	if ev.Generation != 0 && ev.Generation != run.generation {
 		return
 	}
+	if run.rebuilding {
+		if len(run.held) < earlyLimit {
+			run.held = append(run.held, ev)
+		}
+		return
+	}
 	if s.nb == nil {
 		return
 	}
 	c, _ := s.cellByKey(run.cellKey)
 	if c == nil {
+		return
+	}
+	if !run.writes && writesDocument(ev.MsgType) {
+		if ev.MsgType != "update_display_data" {
+			s.startRun(run, c)
+		}
 		return
 	}
 	switch ev.MsgType {
@@ -185,7 +198,7 @@ func (s *Screen) finishRun(id string, run *runRecord, state string) {
 	if s.input != nil && s.input.runID == id {
 		s.input = nil
 	}
-	if s.nb != nil && run.started && !run.cleared && state != kernelruntime.RunAborted {
+	if s.nb != nil && run.writes && run.started && !run.cleared && state != kernelruntime.RunAborted {
 		if c, _ := s.cellByKey(run.cellKey); c != nil {
 			c.ClearOutputs()
 			s.outputsChanged(c)
@@ -200,6 +213,17 @@ func (s *Screen) finishRun(id string, run *runRecord, state string) {
 	}
 	s.dirty = true
 	s.flushOutputs()
+}
+
+// writesDocument reports a kernel message type that changes cell outputs or
+// execution counts in the document.
+func writesDocument(msgType string) bool {
+	switch msgType {
+	case "execute_input", "stream", "display_data", "execute_result", "error",
+		"update_display_data", "clear_output", "execute_reply":
+		return true
+	}
+	return false
 }
 
 // setCount sets a cell's execution count from content, or from the event's

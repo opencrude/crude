@@ -18,7 +18,7 @@ func runningCell(t *testing.T, run string) *harness {
 	hs.s.kernel = kernelLink{id: "k1", generation: 1, state: kernelruntime.KernelIdle}
 	hs.s.k.synced = true
 	hs.s.runs[run] = &runRecord{cellKey: "c0", digest: nbformat.SourceDigest("work()"), generation: 1,
-		state: kernelruntime.RunQueued}
+		state: kernelruntime.RunQueued, own: true, writes: true}
 	return hs
 }
 

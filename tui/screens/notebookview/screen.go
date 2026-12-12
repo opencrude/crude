@@ -102,6 +102,11 @@ type Screen struct {
 	inflight *pendingRun   // the ExecuteCell call in progress
 	runs     map[string]*runRecord
 	early    map[string][]kernelruntime.Event // events of a run before ExecuteCell returned
+	// owner is this screen's client token for kernelruntime.RunInfo.Writer.
+	owner string
+	// rebuilt holds the finished runs whose outputs this screen read again
+	// after it became their writer.
+	rebuilt  map[string]bool
 	localSeq uint64
 	input    *inputPrompt
 	field    *ui.TextField
@@ -210,6 +215,7 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 		collapsed: map[string]bool{}, stale: map[string]bool{}, runs: map[string]*runRecord{},
 		inputHidden: map[string]bool{}, htmlDocs: map[uint64]*htmlState{},
 		early: map[string][]kernelruntime.Event{}, touched: map[string]bool{},
+		owner: newOwnerToken(), rebuilt: map[string]bool{},
 		meta: map[*nbformat.Cell]*cellMeta{}, outVer: map[*nbformat.Output]uint64{},
 		picCache: map[pictureKey]*pictureState{}, picSlots: make(chan struct{}, 2),
 		plotly: map[uint64]*plotlyState{}, scenes: map[sceneKey]*sceneSlotView{},

@@ -260,8 +260,8 @@ refused because an unsaved notebook has no identity.
 | `KernelSpecs(ctx)` | `notebook.kernel_specs` | The kernel specs installed on the core machine. |
 | `ListKernels(ctx)` | `notebook.kernel_list` | The running kernels, with path, spec, generation and state. |
 | `StartKernel(ctx, path, spec)` | `notebook.kernel_start` | Return the notebook's kernel, starting it with the spec when none runs. |
-| `ExecuteCell(ctx, request)` | `notebook.kernel_execute` | Queue one cell's source; the reply names the run. |
-| `KernelEvents(ctx, request)` | `notebook.kernel_events` | Long-poll the event ring after a sequence number. `After` above the newest event returns nothing, so a shell that attaches reads only new events. |
+| `ExecuteCell(ctx, request)` | `notebook.kernel_execute` | Queue one cell's source; the reply names the run. `request.Owner` is the screen's client token. The reply's `Writer` names the one client that writes the run's outputs into the shared document. |
+| `KernelEvents(ctx, request)` | `notebook.kernel_events` | Long-poll the event ring after a sequence number. `After` above the newest event returns nothing, so a shell that attaches reads only new events. A poll with `request.Owner` keeps that client live for `RunInfo.Writer`; a client stays live for 3 seconds after its last poll ends. |
 | `AnswerKernelInput(ctx, kernel, run, value)` | `notebook.kernel_input` | Answer a pending stdin prompt of that run. |
 | `InterruptKernel(ctx, kernel)` | `notebook.kernel_interrupt` | Interrupt the running cell. |
 | `RestartKernel(ctx, kernel)` | `notebook.kernel_restart` | Start a new generation; replies of the old one are dropped. |

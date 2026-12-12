@@ -12,7 +12,13 @@ import (
 const (
 	maxRetainedRuns = 256
 	maxInfoFinished = 16
+	// pollerForget drops the record of a client that stopped polling.
+	pollerForget = 10 * time.Minute
 )
+
+// pollerGrace is how long a client stays live after its last poll ends. It
+// covers the gap between two polls of one client. Tests make it shorter.
+var pollerGrace = 3 * time.Second
 
 // kernel is one notebook kernel across its generations.
 type kernel struct {
@@ -43,6 +49,15 @@ type kernel struct {
 	notify     chan struct{}
 	gone       chan struct{}
 	removed    bool
+	// pollers records the clients that send an Owner token, for
+	// RunInfo.Writer.
+	pollers map[string]*poller
+}
+
+// poller is the poll activity of one client token.
+type poller struct {
+	active int
+	last   time.Time
 }
 
 type run struct {
@@ -123,6 +138,7 @@ func (k *kernel) finishRunLocked(r *run, state string) {
 		return
 	}
 	r.final = true
+	r.info.Writer = k.writerLocked(r)
 	if k.pending != nil && k.pending.req.RunID == r.info.RunID {
 		k.pending = nil
 	}
@@ -193,13 +209,91 @@ func (k *kernel) infoLocked() Info {
 			skip--
 			continue
 		}
-		info.Runs = append(info.Runs, r.info)
+		ri := r.info
+		if !r.final {
+			ri.Writer = k.writerLocked(r)
+		}
+		info.Runs = append(info.Runs, ri)
 	}
 	if k.pending != nil {
 		pending := k.pending.req
 		info.Pending = &pending
 	}
 	return info
+}
+
+// pollBeginLocked records that the client owner started a poll.
+func (k *kernel) pollBeginLocked(owner string) {
+	if owner == "" {
+		return
+	}
+	if k.pollers == nil {
+		k.pollers = map[string]*poller{}
+	}
+	p := k.pollers[owner]
+	if p == nil {
+		p = &poller{}
+		k.pollers[owner] = p
+	}
+	p.active++
+	p.last = time.Now()
+}
+
+// pollEndLocked records that a poll of owner ended and forgets clients that
+// stopped polling long ago.
+func (k *kernel) pollEndLocked(owner string) {
+	if owner == "" {
+		return
+	}
+	now := time.Now()
+	if p := k.pollers[owner]; p != nil {
+		p.active = max(0, p.active-1)
+		p.last = now
+	}
+	for token, p := range k.pollers {
+		if p.active == 0 && now.Sub(p.last) > pollerForget {
+			delete(k.pollers, token)
+		}
+	}
+}
+
+// seenLocked records activity of owner without a poll, for example a run
+// that it started.
+func (k *kernel) seenLocked(owner string) {
+	if owner == "" {
+		return
+	}
+	k.pollBeginLocked(owner)
+	k.pollEndLocked(owner)
+}
+
+// liveLocked reports whether owner polls now or polled a moment ago.
+func (k *kernel) liveLocked(owner string, now time.Time) bool {
+	p := k.pollers[owner]
+	return p != nil && (p.active > 0 || now.Sub(p.last) <= pollerGrace)
+}
+
+// writerLocked returns the client that writes r's outputs: the owner while
+// it is live, else the live client with the smallest token, else the owner.
+func (k *kernel) writerLocked(r *run) string {
+	owner := r.info.Owner
+	if owner == "" {
+		return ""
+	}
+	now := time.Now()
+	if k.liveLocked(owner, now) {
+		return owner
+	}
+	best := ""
+	for token := range k.pollers {
+		if k.liveLocked(token, now) && (best == "" || token < best) {
+			best = token
+		}
+	}
+	if best == "" {
+		return owner
+	}
+	return best
 }
 
 func (k *kernel) info() Info {

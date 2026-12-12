@@ -65,6 +65,8 @@ func (s *Screen) Apply(msg tea.Msg) bool {
 		s.applyEvents(m)
 	case executeMsg:
 		s.applyExecute(m)
+	case rebuildMsg:
+		s.applyRebuild(m)
 	case controlMsg:
 		s.applyControl(m)
 		s.afterControl(m)
@@ -87,6 +89,8 @@ func messageOwner(msg tea.Msg) (ui.ComponentID, uint64, bool) {
 	case eventsMsg:
 		return m.id, m.epoch, true
 	case executeMsg:
+		return m.id, m.epoch, true
+	case rebuildMsg:
 		return m.id, m.epoch, true
 	case controlMsg:
 		return m.id, m.epoch, true

@@ -274,11 +274,13 @@ func (s *Service) Execute(ctx context.Context, req ExecuteRequest) (RunInfo, err
 			CellID:       req.CellID,
 			SourceDigest: req.SourceDigest,
 			Generation:   k.generation,
+			Owner:        req.Owner,
 		},
 		code:         req.Code,
 		allowStdin:   req.AllowStdin,
 		storeHistory: req.StoreHistory,
 	}
+	k.seenLocked(req.Owner)
 	k.addRunLocked(r)
 	p := k.proc
 	send := k.ready && p != nil
@@ -295,7 +297,11 @@ func (s *Service) Execute(ctx context.Context, req ExecuteRequest) (RunInfo, err
 func (k *kernel) runInfo(r *run) RunInfo {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return r.info
+	info := r.info
+	if !r.final {
+		info.Writer = k.writerLocked(r)
+	}
+	return info
 }
 
 // Events returns retained events with Seq > req.After. When none follows
@@ -317,6 +323,14 @@ func (s *Service) Events(ctx context.Context, req EventsRequest) (EventsPage, er
 		defer t.Stop()
 		timer = t.C
 	}
+	k.mu.Lock()
+	k.pollBeginLocked(req.Owner)
+	k.mu.Unlock()
+	defer func() {
+		k.mu.Lock()
+		k.pollEndLocked(req.Owner)
+		k.mu.Unlock()
+	}()
 	for {
 		k.mu.Lock()
 		events, truncated := k.ring.after(req.After, limit)

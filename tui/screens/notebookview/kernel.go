@@ -51,9 +51,20 @@ type runRecord struct {
 	started bool
 	// cleared reports that the old outputs were removed for this run.
 	cleared bool
-	// adopted is a run that started before this screen attached: it keeps
-	// the outputs the cell already has.
-	adopted bool
+	// own reports that this screen started the run.
+	own bool
+	// writes reports that this screen writes the run's outputs into the
+	// document. Exactly one client writes them: kernelruntime.RunInfo.Writer.
+	// Another screen on the same kernel shows the run and reads the outputs
+	// from the shared document.
+	writes bool
+	// firstSeq is the sequence number of the run's first event, where a
+	// rebuild of its outputs starts.
+	firstSeq uint64
+	// rebuilding reports that the run's outputs are read again from the
+	// kernel; held keeps the run's newer events until the rebuild ends.
+	rebuilding bool
+	held       []kernelruntime.Event
 }
 
 // inputPrompt is a stdin request of one of this screen's runs.
@@ -149,6 +160,7 @@ func (s *Screen) detach() {
 	s.queue, s.inflight = nil, nil
 	clear(s.runs)
 	clear(s.early)
+	clear(s.rebuilt)
 	s.input = nil
 	s.dirty = true
 }
@@ -210,7 +222,7 @@ func (s *Screen) attach(info kernelruntime.Info) {
 			continue
 		}
 		s.runs[run.RunID] = &runRecord{cellKey: run.CellID, digest: run.SourceDigest, generation: run.Generation,
-			state: run.State, started: run.State == kernelruntime.RunRunning, cleared: true, adopted: true}
+			state: run.State, started: run.State == kernelruntime.RunRunning, cleared: true, firstSeq: run.FirstSeq}
 	}
 	if info.Pending != nil {
 		s.setPending(info.Pending)
@@ -331,7 +343,7 @@ func (s *Screen) pump() {
 	s.inflight = run
 	service, kernel, id, post := s.kernels, s.kernel.id, s.ID(), s.post
 	req := kernelruntime.ExecuteRequest{Kernel: kernel, CellID: run.cellKey, Code: run.code, SourceDigest: run.digest,
-		AllowStdin: true, StoreHistory: true}
+		AllowStdin: true, StoreHistory: true, Owner: s.owner}
 	go func() {
 		info, err := service.ExecuteCell(k.ctx, req)
 		post(executeMsg{id: id, epoch: k.epoch, local: run.local, run: info, err: err})
@@ -356,7 +368,8 @@ func (s *Screen) applyExecute(msg executeMsg) {
 		clear(s.early)
 		return
 	}
-	rec := &runRecord{cellKey: run.cellKey, digest: run.digest, generation: msg.run.Generation, state: msg.run.State}
+	rec := &runRecord{cellKey: run.cellKey, digest: run.digest, generation: msg.run.Generation, state: msg.run.State,
+		own: true, writes: msg.run.Writer == "" || msg.run.Writer == s.owner, firstSeq: msg.run.FirstSeq}
 	s.runs[msg.run.RunID] = rec
 	early := s.early[msg.run.RunID]
 	clear(s.early)
@@ -376,7 +389,7 @@ func (s *Screen) poll(delay time.Duration) {
 		return
 	}
 	k.polling = true
-	service, kernel, id, post := s.kernels, s.kernel.id, s.ID(), s.post
+	service, kernel, id, post, owner := s.kernels, s.kernel.id, s.ID(), s.post, s.owner
 	sync, after := !k.synced, k.after
 	go func() {
 		if delay > 0 {
@@ -388,7 +401,7 @@ func (s *Screen) poll(delay time.Duration) {
 			case <-timer.C:
 			}
 		}
-		req := kernelruntime.EventsRequest{Kernel: kernel, After: after, WaitMs: pollWaitMs}
+		req := kernelruntime.EventsRequest{Kernel: kernel, After: after, WaitMs: pollWaitMs, Owner: owner}
 		if sync {
 			req.After, req.WaitMs = math.MaxUint64, 0
 		}
@@ -467,6 +480,7 @@ func (s *Screen) updateInfo(info kernelruntime.Info) {
 	if info.Pending != nil {
 		s.setPending(info.Pending)
 	}
+	s.syncWriters(info)
 	s.refreshStatus()
 }
 

@@ -79,6 +79,16 @@ type RunInfo struct {
 	ExecutionCount int
 	// FirstSeq is the sequence number of the run's first event.
 	FirstSeq uint64
+	// Owner is the ExecuteRequest.Owner token of the client that started
+	// the run.
+	Owner string
+	// Writer is the token of the one client that writes the run's outputs
+	// into the shared notebook document. It is the owner while the owner
+	// polls for events, else the live poller with the smallest token, else
+	// the owner. It is fixed when the run finishes. Clients that are not the
+	// writer show the run but do not write its outputs, so two shells on one
+	// kernel do not write each output twice.
+	Writer string
 }
 
 // Info is a snapshot of one kernel. It never holds the connection key,
@@ -154,6 +164,9 @@ type ExecuteRequest struct {
 	Kernel, CellID, Code, SourceDigest string
 	AllowStdin                         bool
 	StoreHistory                       bool
+	// Owner is an opaque token of the client that starts the run. The same
+	// client sends it in EventsRequest.Owner. See RunInfo.Writer.
+	Owner string
 }
 
 // EventsRequest reads retained events after a sequence number.
@@ -165,6 +178,9 @@ type EventsRequest struct {
 	WaitMs int
 	// Limit bounds the number of returned events (default 256, at most 4096).
 	Limit int
+	// Owner is the client's ExecuteRequest.Owner token. A client that sends
+	// it counts as live while it polls; see RunInfo.Writer.
+	Owner string
 }
 
 // CompleteReply is a complete_reply. Cursor positions count Unicode code
