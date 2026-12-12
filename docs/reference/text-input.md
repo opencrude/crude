@@ -354,10 +354,11 @@ selectors.
   Flush inactive queued drafts, and never let a stale paste completion consume
   another session's numeric paste ID or release its Send barrier.
 - Permission, question and tool-projection lifecycle events never own the chat
-  composer. Opening or completing a blocking deck/overlay may move focus but
-  must preserve the exact draft text, attachment references, cursor, selection,
-  undo state and history position. Only explicit send/clear/cut actions consume
-  those values; `blocking_complete` must never reset the input model.
+  composer. An automatic deck never moves focus; a floating modal may do so.
+  Opening or completing either must preserve the exact draft text, attachment
+  references, cursor, selection, undo state and history position. Only explicit
+  send/clear/cut actions consume those values; `blocking_complete` must never
+  reset the input model.
   Docked agent questions/confirmations are pending continuation, not global shell
   modality. Deliberate composer focus may edit a future draft, but plain Enter
   cannot send or steer while that prompt remains unresolved; it keeps the draft

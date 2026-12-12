@@ -583,9 +583,9 @@ ownership are all retained. A stray click must never destroy work in flight.
 - Errand's questions and confirmations always use the modal agent prompt
   (`OverlayAgentPrompt`), also while its own tab is visible: it works in the
   background, so the modal is its channel to the user. Other agents keep the
-  in-tab deck when their tab is visible. New prompts from any agent wait for
-  the shell-wide input pause described in the
-  [interaction matrix](interaction-matrix.md).
+  in-tab deck when their tab is visible. A visible family's deck appears
+  without taking focus; floating prompts wait for the shell-wide input pause
+  described in the [interaction matrix](interaction-matrix.md).
 
 #### Crude asks Errand for help
 

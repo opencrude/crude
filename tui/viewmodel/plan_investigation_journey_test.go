@@ -142,7 +142,7 @@ func TestPlanInvestigationThroughConnectedShell(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
 		t.Fatal("test file reached source before approval")
 	}
-	pressKeys(t, app, tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	pressKeys(t, app, tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: 'y', Text: "y"})
 	var rev conversation.PlanRevision
 	remoteJourneyUntilWithin(t, shells, 90*time.Second, func() bool {
 		letPromptAppear(app)
