@@ -1,4 +1,4 @@
-package main
+package browsersession
 
 import (
 	"bytes"
@@ -15,25 +15,25 @@ import (
 type recorder struct {
 	text    []byte
 	replies []string
-	changes []graphicsChange
+	changes []GraphicsChange
 	copies  []string
 	// order lists what arrived: "t" for terminal bytes, "r", "g" and "c".
 	order []string
 }
 
-func (r *recorder) terminal(p []byte) {
+func (r *recorder) Terminal(p []byte) {
 	r.text = append(r.text, p...)
 	r.order = append(r.order, "t:"+string(p))
 }
-func (r *recorder) reply(p []byte) {
+func (r *recorder) Reply(p []byte) {
 	r.replies = append(r.replies, string(p))
 	r.order = append(r.order, "r")
 }
-func (r *recorder) graphics(c graphicsChange) {
+func (r *recorder) Graphics(c GraphicsChange) {
 	r.changes = append(r.changes, c)
 	r.order = append(r.order, "g")
 }
-func (r *recorder) clipboard(text string) {
+func (r *recorder) Clipboard(text string) {
 	r.copies = append(r.copies, text)
 	r.order = append(r.order, "c")
 }
@@ -111,14 +111,14 @@ func TestFilterShowsKittyImagesInOrder(t *testing.T) {
 		if string(r.text) != "beforeafter" {
 			t.Fatalf("%s: terminal got %q", name, r.text)
 		}
-		if len(r.changes) != 2 || r.changes[0].kind != changeImage || r.changes[1].kind != changePlace {
+		if len(r.changes) != 2 || r.changes[0].Kind != ChangeImage || r.changes[1].Kind != ChangePlace {
 			t.Fatalf("%s: changes %+v", name, r.changes)
 		}
 		image, place := r.changes[0], r.changes[1]
-		if image.id != 7 || image.format != "png" || image.width != 20 || image.height != 10 {
+		if image.ID != 7 || image.Format != "png" || image.Width != 20 || image.Height != 10 {
 			t.Fatalf("%s: image %+v", name, image)
 		}
-		if place.id != 7 || place.cols != 4 || place.rows != 2 {
+		if place.ID != 7 || place.Cols != 4 || place.Rows != 2 {
 			t.Fatalf("%s: placement %+v", name, place)
 		}
 		if !reflect.DeepEqual(r.replies, []string{"\x1b_Gi=7;OK\x1b\\"}) {
@@ -145,7 +145,7 @@ func TestFilterJoinsChunkedImage(t *testing.T) {
 		"\x1b_Gm=1;" + data[8:20] + "\x1b\\" +
 		"\x1b_Gm=0;" + data[20:] + "\x1b\\"
 	r := feed(input, everyByte(input), geometry{})
-	if string(r.text) != "between" || len(r.changes) != 1 || r.changes[0].width != 3 || r.changes[0].height != 4 {
+	if string(r.text) != "between" || len(r.changes) != 1 || r.changes[0].Width != 3 || r.changes[0].Height != 4 {
 		t.Fatalf("text %q, changes %+v", r.text, r.changes)
 	}
 	if !reflect.DeepEqual(r.replies, []string{"\x1b_Gi=9;OK\x1b\\"}) {
@@ -206,8 +206,8 @@ func TestFilterEscapeCancelsControlSequence(t *testing.T) {
 	if string(r.text) != "\x1b[1\x1b]2;tx" {
 		t.Fatalf("terminal got %q", r.text)
 	}
-	if len(r.changes) != 2 || r.changes[0].kind != changeDelete || r.changes[0].keepImage ||
-		!r.changes[1].keepImage {
+	if len(r.changes) != 2 || r.changes[0].Kind != ChangeDelete || r.changes[0].KeepImage ||
+		!r.changes[1].KeepImage {
 		t.Fatalf("changes %+v", r.changes)
 	}
 }
@@ -220,7 +220,7 @@ func TestFilterUnfinishedStringIsLostAtNextEscape(t *testing.T) {
 	}
 }
 
-func run1(d *imageDecoder, command string) ([]graphicsChange, string) {
+func run1(d *imageDecoder, command string) ([]GraphicsChange, string) {
 	changes, reply := d.run([]byte(command))
 	return changes, string(reply)
 }
@@ -229,7 +229,7 @@ func TestGraphicsFormats(t *testing.T) {
 	d := newImageDecoder()
 	rgb := []byte{1, 2, 3, 4, 5, 6}
 	changes, reply := run1(&d, "a=t,f=24,s=2,v=1,i=1;"+base64.StdEncoding.EncodeToString(rgb))
-	if reply != "\x1b_Gi=1;OK\x1b\\" || len(changes) != 1 || !bytes.Equal(changes[0].data, []byte{1, 2, 3, 255, 4, 5, 6, 255}) {
+	if reply != "\x1b_Gi=1;OK\x1b\\" || len(changes) != 1 || !bytes.Equal(changes[0].Data, []byte{1, 2, 3, 255, 4, 5, 6, 255}) {
 		t.Fatalf("rgb: %+v %q", changes, reply)
 	}
 	var z bytes.Buffer
@@ -237,7 +237,7 @@ func TestGraphicsFormats(t *testing.T) {
 	_, _ = zw.Write(bytes.Repeat([]byte{9, 8, 7, 6}, 4))
 	_ = zw.Close()
 	changes, reply = run1(&d, "a=t,f=32,o=z,s=2,v=2,i=2;"+base64.StdEncoding.EncodeToString(z.Bytes()))
-	if reply != "\x1b_Gi=2;OK\x1b\\" || len(changes) != 1 || changes[0].format != "rgba" || len(changes[0].data) != 16 {
+	if reply != "\x1b_Gi=2;OK\x1b\\" || len(changes) != 1 || changes[0].Format != "rgba" || len(changes[0].Data) != 16 {
 		t.Fatalf("zlib rgba: %+v %q", changes, reply)
 	}
 	// Some programs leave out the base64 padding.
@@ -278,13 +278,13 @@ func TestGraphicsNumbersPlacementsAndDeletes(t *testing.T) {
 	if len(changes) != 1 {
 		t.Fatalf("numbered image: %+v", changes)
 	}
-	id := changes[0].id
+	id := changes[0].ID
 	if id == 0 || reply != fmt.Sprintf("\x1b_Gi=%d,I=42;OK\x1b\\", id) {
 		t.Fatalf("numbered reply %q for id %d", reply, id)
 	}
 	// Placing by number reaches the image that the terminal chose an id for.
 	changes, reply = run1(&d, "a=p,I=42,U=1,c=3,r=2,p=5")
-	if len(changes) != 1 || changes[0].id != id || changes[0].placement != 5 || reply != "\x1b_GI=42,p=5;OK\x1b\\" {
+	if len(changes) != 1 || changes[0].ID != id || changes[0].Placement != 5 || reply != "\x1b_GI=42,p=5;OK\x1b\\" {
 		t.Fatalf("place by number: %+v %q", changes, reply)
 	}
 	if _, reply = run1(&d, "a=p,I=42,c=3,r=2"); !strings.Contains(reply, "ENOTSUPPORTED") {
@@ -315,11 +315,11 @@ func TestGraphicsNumbersPlacementsAndDeletes(t *testing.T) {
 	}
 
 	changes, _ = run1(&d, "a=d,d=n,I=42")
-	if len(changes) != 1 || changes[0].id != id || !changes[0].keepImage {
+	if len(changes) != 1 || changes[0].ID != id || !changes[0].KeepImage {
 		t.Fatalf("delete placements by number: %+v", changes)
 	}
 	changes, _ = run1(&d, "a=d,d=I,i="+fmt.Sprint(id))
-	if len(changes) != 1 || changes[0].keepImage {
+	if len(changes) != 1 || changes[0].KeepImage {
 		t.Fatalf("delete image: %+v", changes)
 	}
 	if _, reply = run1(&d, "a=p,I=42,U=1"); !strings.Contains(reply, "ENOENT") {
@@ -328,7 +328,7 @@ func TestGraphicsNumbersPlacementsAndDeletes(t *testing.T) {
 	if changes, _ = run1(&d, "a=d,d=x,x=1,y=1"); len(changes) != 0 {
 		t.Fatalf("delete by cell touched virtual placements: %+v", changes)
 	}
-	if changes, _ = run1(&d, "a=d"); len(changes) != 1 || !changes[0].keepImage || changes[0].id != 0 {
+	if changes, _ = run1(&d, "a=d"); len(changes) != 1 || !changes[0].KeepImage || changes[0].ID != 0 {
 		t.Fatalf("delete all placements: %+v", changes)
 	}
 }

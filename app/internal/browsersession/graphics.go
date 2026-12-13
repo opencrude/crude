@@ -1,4 +1,4 @@
-package main
+package browsersession
 
 import (
 	"bytes"
@@ -16,32 +16,32 @@ import (
 // show. Crude's own renderer uses exactly this part. The page draws the
 // placeholder cells over the terminal; see crude.js.
 
-type changeKind uint8
+type ChangeKind uint8
 
 const (
-	changeImage  changeKind = iota + 1 // an image's pixels arrived
-	changePlace                        // a virtual placement was set
-	changeDelete                       // placements, or images, were removed
+	ChangeImage  ChangeKind = iota + 1 // an image's pixels arrived
+	ChangePlace                        // a virtual placement was set
+	ChangeDelete                       // placements, or images, were removed
 )
 
-// graphicsChange is one update for the page's image layer.
-type graphicsChange struct {
-	kind changeKind
-	id   uint32
+// GraphicsChange is one update for the page's image layer.
+type GraphicsChange struct {
+	Kind ChangeKind
+	ID   uint32
 	// changeImage. format is "png" (data is the file) or "rgba" (data is
 	// width*height*4 bytes).
-	format        string
-	width, height int
-	data          []byte
+	Format        string
+	Width, Height int
+	Data          []byte
 	// changePlace: the box in cells and the source rectangle in pixels;
 	// zero means the default.
-	placement                 uint32
-	cols, rows                int
-	sourceX, sourceY          int
-	sourceWidth, sourceHeight int
+	Placement                 uint32
+	Cols, Rows                int
+	SourceX, SourceY          int
+	SourceWidth, SourceHeight int
 	// changeDelete: all images (id zero) or one; keepImage removes only the
 	// placements.
-	keepImage bool
+	KeepImage bool
 }
 
 const (
@@ -109,7 +109,7 @@ func (k graphicsKeys) number(key byte) (int, bool) {
 
 // run handles one command (the bytes between ESC _ G and ESC \). It returns
 // the page's updates and the terminal's response, if any.
-func (d *imageDecoder) run(command []byte) ([]graphicsChange, []byte) {
+func (d *imageDecoder) run(command []byte) ([]GraphicsChange, []byte) {
 	control, payload, _ := bytes.Cut(command, []byte(";"))
 	keys, ok := parseGraphicsKeys(control)
 	if !ok {
@@ -138,7 +138,7 @@ func (d *imageDecoder) run(command []byte) ([]graphicsChange, []byte) {
 	}
 }
 
-func (d *imageDecoder) transmit(action string, keys graphicsKeys, payload []byte) ([]graphicsChange, []byte) {
+func (d *imageDecoder) transmit(action string, keys graphicsKeys, payload []byte) ([]GraphicsChange, []byte) {
 	u := &upload{keys: keys, query: action == "q", place: action == "T"}
 	id, ok1 := keys.number('i')
 	number, ok2 := keys.number('I')
@@ -167,7 +167,7 @@ func (d *imageDecoder) transmit(action string, keys graphicsKeys, payload []byte
 	return d.chunk(keys, payload)
 }
 
-func (d *imageDecoder) chunk(keys graphicsKeys, payload []byte) ([]graphicsChange, []byte) {
+func (d *imageDecoder) chunk(keys graphicsKeys, payload []byte) ([]GraphicsChange, []byte) {
 	u := d.pending
 	if q, ok := keys.number('q'); ok && q > u.quiet {
 		u.quiet = q
@@ -186,7 +186,7 @@ func (d *imageDecoder) chunk(keys graphicsKeys, payload []byte) ([]graphicsChang
 	return d.finish(u)
 }
 
-func (d *imageDecoder) finish(u *upload) ([]graphicsChange, []byte) {
+func (d *imageDecoder) finish(u *upload) ([]GraphicsChange, []byte) {
 	if u.failed == "" && u.id == 0 && u.number == 0 && !u.query {
 		// An image with neither id nor number is still shown; the
 		// terminal chooses its id, and nobody hears a response.
@@ -196,7 +196,7 @@ func (d *imageDecoder) finish(u *upload) ([]graphicsChange, []byte) {
 		u.id = d.newID()
 		d.numbers[u.number] = u.id
 	}
-	var image graphicsChange
+	var image GraphicsChange
 	if u.failed == "" {
 		var err error
 		image, err = decodeImage(u)
@@ -210,8 +210,8 @@ func (d *imageDecoder) finish(u *upload) ([]graphicsChange, []byte) {
 	if _, known := d.images[u.id]; !known && len(d.images) >= maxImages {
 		return nil, response(u.id, u.number, u.keys['p'], u.quiet, "ENOSPC:too many images")
 	}
-	d.images[u.id] = imageInfo{image.width, image.height}
-	changes := []graphicsChange{image}
+	d.images[u.id] = imageInfo{image.Width, image.Height}
+	changes := []GraphicsChange{image}
 	if u.place {
 		place, failed := d.placement(u.id, u.keys)
 		if failed != "" {
@@ -234,7 +234,7 @@ func (d *imageDecoder) newID() uint32 {
 	}
 }
 
-func (d *imageDecoder) put(keys graphicsKeys) ([]graphicsChange, []byte) {
+func (d *imageDecoder) put(keys graphicsKeys) ([]GraphicsChange, []byte) {
 	id, ok1 := keys.number('i')
 	number, ok2 := keys.number('I')
 	quiet, _ := keys.number('q')
@@ -252,29 +252,29 @@ func (d *imageDecoder) put(keys graphicsKeys) ([]graphicsChange, []byte) {
 	if failed != "" {
 		return nil, response(uint32(id), uint32(number), keys['p'], quiet, failed)
 	}
-	return []graphicsChange{place}, response(uint32(id), uint32(number), keys['p'], quiet, "")
+	return []GraphicsChange{place}, response(uint32(id), uint32(number), keys['p'], quiet, "")
 }
 
-func (d *imageDecoder) placement(id uint32, keys graphicsKeys) (graphicsChange, string) {
+func (d *imageDecoder) placement(id uint32, keys graphicsKeys) (GraphicsChange, string) {
 	if keys['U'] != "1" {
-		return graphicsChange{}, "ENOTSUPPORTED:this terminal shows images only in Unicode placeholder cells"
+		return GraphicsChange{}, "ENOTSUPPORTED:this terminal shows images only in Unicode placeholder cells"
 	}
 	values := map[byte]int{}
 	for _, key := range []byte("pcrxywh") {
 		n, ok := keys.number(key)
 		if !ok || n < 0 || n > maxImageSide {
-			return graphicsChange{}, "EINVAL:bad placement"
+			return GraphicsChange{}, "EINVAL:bad placement"
 		}
 		values[key] = n
 	}
-	return graphicsChange{
-		kind: changePlace, id: id, placement: uint32(values['p']),
-		cols: values['c'], rows: values['r'],
-		sourceX: values['x'], sourceY: values['y'], sourceWidth: values['w'], sourceHeight: values['h'],
+	return GraphicsChange{
+		Kind: ChangePlace, ID: id, Placement: uint32(values['p']),
+		Cols: values['c'], Rows: values['r'],
+		SourceX: values['x'], SourceY: values['y'], SourceWidth: values['w'], SourceHeight: values['h'],
 	}, ""
 }
 
-func (d *imageDecoder) remove(keys graphicsKeys) []graphicsChange {
+func (d *imageDecoder) remove(keys graphicsKeys) []GraphicsChange {
 	what := keys['d']
 	if what == "" {
 		what = "a"
@@ -286,7 +286,7 @@ func (d *imageDecoder) remove(keys graphicsKeys) []graphicsChange {
 			clear(d.images)
 			clear(d.numbers)
 		}
-		return []graphicsChange{{kind: changeDelete, keepImage: keep}}
+		return []GraphicsChange{{Kind: ChangeDelete, KeepImage: keep}}
 	case "i", "I", "n", "N":
 		var id uint32
 		if what == "i" || what == "I" {
@@ -308,7 +308,7 @@ func (d *imageDecoder) remove(keys graphicsKeys) []graphicsChange {
 		if !keep {
 			delete(d.images, id)
 		}
-		return []graphicsChange{{kind: changeDelete, id: id, keepImage: keep}}
+		return []GraphicsChange{{Kind: ChangeDelete, ID: id, KeepImage: keep}}
 	}
 	// Deletes by cell position or z-index name placements that sit in
 	// cells; virtual placements are not there.
@@ -347,7 +347,7 @@ func response(id, number uint32, placement string, quiet int, failure string) []
 
 var errImageData = errors.New("ENODATA:image data does not match its format")
 
-func decodeImage(u *upload) (graphicsChange, error) {
+func decodeImage(u *upload) (GraphicsChange, error) {
 	raw := make([]byte, base64.StdEncoding.DecodedLen(len(u.data)))
 	n, err := base64.StdEncoding.Decode(raw, u.data)
 	if err != nil {
@@ -356,38 +356,38 @@ func decodeImage(u *upload) (graphicsChange, error) {
 		raw = make([]byte, base64.RawStdEncoding.DecodedLen(len(trimmed)))
 		n, err = base64.RawStdEncoding.Decode(raw, trimmed)
 		if err != nil {
-			return graphicsChange{}, errors.New("EINVAL:bad base64")
+			return GraphicsChange{}, errors.New("EINVAL:bad base64")
 		}
 	}
 	raw = raw[:n]
 	if u.compressed {
 		zr, err := zlib.NewReader(bytes.NewReader(raw))
 		if err != nil {
-			return graphicsChange{}, errors.New("EINVAL:bad zlib data")
+			return GraphicsChange{}, errors.New("EINVAL:bad zlib data")
 		}
 		raw, err = io.ReadAll(io.LimitReader(zr, maxImageBytes+1))
 		if err != nil {
-			return graphicsChange{}, errors.New("EINVAL:bad zlib data")
+			return GraphicsChange{}, errors.New("EINVAL:bad zlib data")
 		}
 	}
 	if len(raw) > maxImageBytes {
-		return graphicsChange{}, errors.New("EFBIG:image is too large")
+		return GraphicsChange{}, errors.New("EFBIG:image is too large")
 	}
-	change := graphicsChange{kind: changeImage, id: u.id}
+	change := GraphicsChange{Kind: ChangeImage, ID: u.id}
 	switch u.format {
 	case 100:
 		width, height, ok := pngSize(raw)
 		if !ok {
-			return graphicsChange{}, errImageData
+			return GraphicsChange{}, errImageData
 		}
-		change.format, change.width, change.height, change.data = "png", width, height, raw
+		change.Format, change.Width, change.Height, change.Data = "png", width, height, raw
 	case 24, 32:
 		if u.width <= 0 || u.height <= 0 || u.width > maxImageSide || u.height > maxImageSide {
-			return graphicsChange{}, errors.New("EINVAL:bad image size")
+			return GraphicsChange{}, errors.New("EINVAL:bad image size")
 		}
 		depth := u.format / 8
 		if len(raw) != u.width*u.height*depth {
-			return graphicsChange{}, errImageData
+			return GraphicsChange{}, errImageData
 		}
 		rgba := raw
 		if depth == 3 {
@@ -396,7 +396,7 @@ func decodeImage(u *upload) (graphicsChange, error) {
 				rgba = append(rgba, raw[i], raw[i+1], raw[i+2], 0xff)
 			}
 		}
-		change.format, change.width, change.height, change.data = "rgba", u.width, u.height, rgba
+		change.Format, change.Width, change.Height, change.Data = "rgba", u.width, u.height, rgba
 	}
 	return change, nil
 }

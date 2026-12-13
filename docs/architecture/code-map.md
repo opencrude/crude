@@ -42,7 +42,7 @@ them, are in [code layout](../reference/code-layout.md).
 | Folder | Members |
 |---|---|
 | `main.go` | The `crude` command (`go run .`). |
-| `app/` | CLI, application config, core spawning. Private owners: `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/releaseupdate/`, `app/internal/sshclient/`, `app/internal/webclient/`, `app/internal/webpage/`. |
+| `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/releaseupdate/`, `app/internal/sshclient/`, `app/internal/webclient/`, `app/internal/webpage/`. |
 | `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
 | `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
 | `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `cranemcp/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
@@ -59,12 +59,13 @@ them, are in [code layout](../reference/code-layout.md).
 | Package | Owns |
 |---|---|
 | `main.go`, `app/` | CLI parsing, application config, core spawning and handover, MCP control entry. |
+| `app/internal/browsersession/` | The browser client's connection without browser code: device identity, pairing, the encrypted link and the terminal stream, with Kitty picture, size report and clipboard handling for the page. |
 | `app/internal/configfile/` | Sidecar lock, atomic configuration replacement and joined file-change watch. The app decodes and publishes committed settings. |
 | `app/internal/corefiles/` | Private core image paths, full-digest checks, immutable staging, and owner-file permissions. |
 | `app/internal/dataupdate/` | Runtime-independent traversal and startup migration of saved data. The app supplies the known stores and gates core admission after the update. |
 | `app/internal/releaseupdate/` | Release check, installer download and dispatch. The app owns restart choices. |
 | `app/internal/sshclient/` | SSH admission and exact-image installation review; app selects the connection. |
-| `app/internal/webclient/` | Go Wasm browser client: device identity, pairing, the encrypted link and the terminal stream, with Kitty picture, size report and clipboard handling for the page ([browser shell](../reference/browser-shell.md)). |
+| `app/internal/webclient/` | Go Wasm browser client: binds the browser session to the page ([browser shell](../reference/browser-shell.md)). |
 | `app/internal/webpage/` | The embedded browser page (Ghostty Wasm, touch, notifications, service worker) and its handler. `tools/webbuild` makes its bundle. |
 | `internal/buildinfo/` | Build identity and `buildinfo.Home`, the single Crude data root (`CRUDE_HOME`). |
 | `internal/crashlog/` | Process-local synchronous fatal output and recovered TUI panic reports; no event-loop or normal-log dependency. |

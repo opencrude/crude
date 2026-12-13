@@ -7,6 +7,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"crude/app/internal/browsersession"
 	"crude/core/remotelink"
 	"crude/internal/termstream"
 )
@@ -53,28 +54,28 @@ func bytesFromJS(v js.Value) []byte {
 	return b
 }
 
-func (p pageEvents) terminal(b []byte) { p.send("output", bytesToJS(b)) }
+func (p pageEvents) Terminal(b []byte) { p.send("output", bytesToJS(b)) }
 
-// reply is never called: the session sends replies itself.
-func (p pageEvents) reply([]byte) {}
+// Reply is never called: the session sends replies itself.
+func (p pageEvents) Reply([]byte) {}
 
-func (p pageEvents) graphics(c graphicsChange) {
-	switch c.kind {
-	case changeImage:
-		p.send("image", map[string]any{"id": c.id, "format": c.format, "width": c.width, "height": c.height, "data": bytesToJS(c.data)})
-	case changePlace:
+func (p pageEvents) Graphics(c browsersession.GraphicsChange) {
+	switch c.Kind {
+	case browsersession.ChangeImage:
+		p.send("image", map[string]any{"id": c.ID, "format": c.Format, "width": c.Width, "height": c.Height, "data": bytesToJS(c.Data)})
+	case browsersession.ChangePlace:
 		p.send("place", map[string]any{
-			"id": c.id, "placement": c.placement, "cols": c.cols, "rows": c.rows,
-			"x": c.sourceX, "y": c.sourceY, "width": c.sourceWidth, "height": c.sourceHeight,
+			"id": c.ID, "placement": c.Placement, "cols": c.Cols, "rows": c.Rows,
+			"x": c.SourceX, "y": c.SourceY, "width": c.SourceWidth, "height": c.SourceHeight,
 		})
-	case changeDelete:
-		p.send("delete", map[string]any{"id": c.id, "keepImage": c.keepImage})
+	case browsersession.ChangeDelete:
+		p.send("delete", map[string]any{"id": c.ID, "keepImage": c.KeepImage})
 	}
 }
 
-func (p pageEvents) clipboard(text string) { p.send("clipboard", text) }
+func (p pageEvents) Clipboard(text string) { p.send("clipboard", text) }
 
-func (p pageEvents) pairing(sas remotelink.SAS) {
+func (p pageEvents) Pairing(sas remotelink.SAS) {
 	symbols, names := make([]any, len(sas)), make([]any, len(sas))
 	for i, e := range sas {
 		symbols[i], names[i] = e.Symbol, e.Name
@@ -82,17 +83,17 @@ func (p pageEvents) pairing(sas remotelink.SAS) {
 	p.send("pairing", map[string]any{"symbols": symbols, "names": names})
 }
 
-func (p pageEvents) paired(seed []byte, core, device string) {
+func (p pageEvents) Paired(seed []byte, core, device string) {
 	p.send("paired", map[string]any{"seed": bytesToJS(seed), "core": core, "device": device})
 }
 
-func (p pageEvents) connected() { p.send("connected", js.Null()) }
+func (p pageEvents) Connected() { p.send("connected", js.Null()) }
 
-func (p pageEvents) notify(n termstream.Notification) {
+func (p pageEvents) Notify(n termstream.Notification) {
 	p.send("notify", map[string]any{"key": n.Key, "title": n.Title, "body": n.Body, "quiet": n.Quiet, "silent": n.Silent})
 }
 
-func (p pageEvents) withdraw(key string) { p.send("withdraw", key) }
+func (p pageEvents) Withdraw(key string) { p.send("withdraw", key) }
 
 func sizeFromJS(o js.Value) termstream.Size {
 	number := func(name string) int {
@@ -110,7 +111,7 @@ func connectFromPage(options js.Value) js.Value {
 	if events.on.Type() != js.TypeFunction {
 		panic("crudeClient.connect needs an on(type, data) callback")
 	}
-	config := sessionConfig{
+	config := browsersession.Config{
 		Pair: options.Get("pair").Truthy(),
 		Size: sizeFromJS(options),
 	}
@@ -124,7 +125,7 @@ func connectFromPage(options js.Value) js.Value {
 		config.DeviceName = name.String()
 	}
 	url := options.Get("url").String()
-	s := newSession(config, events)
+	s := browsersession.New(config, events)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	go func() {
@@ -132,7 +133,7 @@ func connectFromPage(options js.Value) js.Value {
 		socket, _, err := websocket.Dial(ctx, url, nil)
 		var end termstream.Close
 		if err == nil {
-			end, err = s.run(ctx, remotelink.WebSocket(socket))
+			end, err = s.Run(ctx, remotelink.WebSocket(socket))
 		}
 		events.send("closed", closeToJS(end, err))
 	}()
@@ -149,22 +150,22 @@ func connectFromPage(options js.Value) js.Value {
 	}
 	method("input", func(args []js.Value) {
 		if len(args) == 1 {
-			s.input(bytesFromJS(args[0]))
+			s.Input(bytesFromJS(args[0]))
 		}
 	})
 	method("resize", func(args []js.Value) {
 		if len(args) == 1 {
-			s.resize(sizeFromJS(args[0]))
+			s.Resize(sizeFromJS(args[0]))
 		}
 	})
 	method("event", func(args []js.Value) {
 		if len(args) == 2 {
-			s.event(termstream.Event{Kind: args[0].String(), Key: args[1].String()})
+			s.Event(termstream.Event{Kind: args[0].String(), Key: args[1].String()})
 		}
 	})
 	method("answer", func(args []js.Value) {
 		if len(args) == 1 {
-			s.answer(args[0].Truthy())
+			s.Answer(args[0].Truthy())
 		}
 	})
 	// The page calls close once it is done with the handle, also after a
@@ -172,7 +173,7 @@ func connectFromPage(options js.Value) js.Value {
 	// do-nothing function in their place, because a late button press that
 	// calls a released function would stop the whole client.
 	method("close", func([]js.Value) {
-		s.close()
+		s.Close()
 		cancel()
 		noop := js.Global().Get("Function").New()
 		for _, name := range []string{"input", "resize", "event", "answer", "close"} {

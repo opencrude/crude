@@ -568,7 +568,7 @@ func (c *checker) checkImports(fset *token.FileSet, f *ast.File, file, rel strin
 			case rel == "core/internal/gitservice" && dep == "workspace/gitrepo",
 				rel == "core/internal/rpccall" && dep == "core/corewire",
 				rel == "app/internal/sshclient" && (dep == "core/corewire" || dep == "core/coreclient" || dep == "core/remoteconn"),
-				rel == "app/internal/webclient" && dep == "core/remotelink":
+				(rel == "app/internal/webclient" || rel == "app/internal/browsersession") && dep == "core/remotelink":
 				continue
 			case belongsTo(dep, layer+"/internal"):
 				continue

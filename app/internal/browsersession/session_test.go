@@ -1,4 +1,4 @@
-package main
+package browsersession
 
 import (
 	"bytes"
@@ -108,26 +108,26 @@ func newPageLog() *pageLog {
 	return &pageLog{sas: make(chan remotelink.SAS, 1), pairedTo: make(chan string, 1), isOpen: make(chan struct{}, 1)}
 }
 
-func (p *pageLog) terminal(b []byte) { p.mu.Lock(); p.recorder.terminal(b); p.mu.Unlock() }
-func (p *pageLog) graphics(c graphicsChange) {
+func (p *pageLog) Terminal(b []byte) { p.mu.Lock(); p.recorder.Terminal(b); p.mu.Unlock() }
+func (p *pageLog) Graphics(c GraphicsChange) {
 	p.mu.Lock()
-	p.recorder.graphics(c)
+	p.recorder.Graphics(c)
 	p.mu.Unlock()
 }
-func (p *pageLog) clipboard(s string)         { p.mu.Lock(); p.recorder.clipboard(s); p.mu.Unlock() }
-func (p *pageLog) pairing(sas remotelink.SAS) { p.sas <- sas }
-func (p *pageLog) connected()                 { p.isOpen <- struct{}{} }
-func (p *pageLog) withdraw(key string) {
+func (p *pageLog) Clipboard(s string)         { p.mu.Lock(); p.recorder.Clipboard(s); p.mu.Unlock() }
+func (p *pageLog) Pairing(sas remotelink.SAS) { p.sas <- sas }
+func (p *pageLog) Connected()                 { p.isOpen <- struct{}{} }
+func (p *pageLog) Withdraw(key string) {
 	p.mu.Lock()
 	p.withdrawn = append(p.withdrawn, key)
 	p.mu.Unlock()
 }
-func (p *pageLog) notify(n termstream.Notification) {
+func (p *pageLog) Notify(n termstream.Notification) {
 	p.mu.Lock()
 	p.notices = append(p.notices, n)
 	p.mu.Unlock()
 }
-func (p *pageLog) paired(seed []byte, core, device string) {
+func (p *pageLog) Paired(seed []byte, core, device string) {
 	p.mu.Lock()
 	p.seed = seed
 	p.mu.Unlock()
@@ -173,10 +173,10 @@ type runResult struct {
 	err error
 }
 
-func startSession(ctx context.Context, s *session, carrier remotelink.Carrier) <-chan runResult {
+func startSession(ctx context.Context, s *Session, carrier remotelink.Carrier) <-chan runResult {
 	done := make(chan runResult, 1)
 	go func() {
-		end, err := s.run(ctx, carrier)
+		end, err := s.Run(ctx, carrier)
 		done <- runResult{end, err}
 	}()
 	return done
@@ -202,7 +202,7 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 	host := &coreHost{devices: map[string]string{}, asked: make(chan remotelink.PairRequest, 1)}
 	page := newPageLog()
 	size := termstream.Size{Cols: 50, Rows: 20, Width: 500, Height: 400}
-	s := newSession(sessionConfig{Pair: true, DeviceName: "Phone", CoreFingerprint: coreIdentity.Public().Fingerprint(), Size: size}, page)
+	s := New(Config{Pair: true, DeviceName: "Phone", CoreFingerprint: coreIdentity.Public().Fingerprint(), Size: size}, page)
 
 	browser, coreSide := memPair()
 	ends := startCore(t, ctx, coreSide, coreIdentity, host)
@@ -213,7 +213,7 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 	if shown != request.SAS || request.Name != "Phone" {
 		t.Fatalf("page shows %v, core shows %v for %q", shown.Symbols(), request.SAS.Symbols(), request.Name)
 	}
-	s.answer(true)
+	s.Answer(true)
 	pairedTo := wait(t, page.pairedTo, "paired event")
 	page.mu.Lock()
 	kept, err := remotelink.IdentityFromSeed(page.seed)
@@ -235,10 +235,10 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 	if frame, err := shell.r.Read(); err != nil || frame.Kind != termstream.KindInput || string(frame.Data) != "\x1b[8;20;50t" {
 		t.Fatalf("size answer %v %q: %v", frame.Kind, frame.Data, err)
 	}
-	s.input([]byte("typed"))
-	s.resize(termstream.Size{Cols: 60, Rows: 30})
-	s.resize(termstream.Size{}) // not a size: never sent
-	s.event(termstream.Event{Kind: termstream.EventActivated, Key: "build"})
+	s.Input([]byte("typed"))
+	s.Resize(termstream.Size{Cols: 60, Rows: 30})
+	s.Resize(termstream.Size{}) // not a size: never sent
+	s.Event(termstream.Event{Kind: termstream.EventActivated, Key: "build"})
 	want := []termstream.Frame{
 		{Kind: termstream.KindInput, Data: []byte("typed")},
 		{Kind: termstream.KindResize, Data: termstream.EncodeSize(termstream.Size{Cols: 60, Rows: 30}, nil)},
@@ -266,7 +266,7 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 	}
 
 	// The kept seed connects again without pairing.
-	again := newSession(sessionConfig{Seed: page.seed, CoreFingerprint: coreIdentity.Public().Fingerprint(), Size: size}, newPageLog())
+	again := New(Config{Seed: page.seed, CoreFingerprint: coreIdentity.Public().Fingerprint(), Size: size}, newPageLog())
 	browser, coreSide = memPair()
 	ends = startCore(t, ctx, coreSide, coreIdentity, host)
 	done = startSession(ctx, again, browser)
@@ -279,7 +279,7 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 
 // connectedSession runs a session that is already paired and returns the
 // shell's end of it.
-func connectedSession(t *testing.T, ctx context.Context) (*session, shellEnd, <-chan runResult) {
+func connectedSession(t *testing.T, ctx context.Context) (*Session, shellEnd, <-chan runResult) {
 	t.Helper()
 	coreIdentity, err := remotelink.NewIdentity()
 	if err != nil {
@@ -290,7 +290,7 @@ func connectedSession(t *testing.T, ctx context.Context) (*session, shellEnd, <-
 		t.Fatal(err)
 	}
 	host := &coreHost{devices: map[string]string{device.Public().Fingerprint(): "phone"}}
-	s := newSession(sessionConfig{Seed: device.Seed(), CoreFingerprint: coreIdentity.Public().Fingerprint(), Size: termstream.Size{Cols: 80, Rows: 24}}, newPageLog())
+	s := New(Config{Seed: device.Seed(), CoreFingerprint: coreIdentity.Public().Fingerprint(), Size: termstream.Size{Cols: 80, Rows: 24}}, newPageLog())
 	browser, coreSide := memPair()
 	ends := startCore(t, ctx, coreSide, coreIdentity, host)
 	done := startSession(ctx, s, browser)
@@ -302,7 +302,7 @@ func connectedSession(t *testing.T, ctx context.Context) (*session, shellEnd, <-
 func TestSessionCloseEndsQuietStream(t *testing.T) {
 	ctx := t.Context()
 	s, shell, done := connectedSession(t, ctx)
-	s.close()
+	s.Close()
 	result := wait(t, done, "end after close")
 	if !errors.Is(result.err, context.Canceled) {
 		t.Fatalf("closed session ended with %v", result.err)
@@ -311,7 +311,7 @@ func TestSessionCloseEndsQuietStream(t *testing.T) {
 		t.Fatalf("shell read after the page closed: %v", err)
 	}
 	// A closed session does not start again.
-	if _, err := s.run(ctx, &memCarrier{done: make(chan struct{})}); !errors.Is(err, context.Canceled) {
+	if _, err := s.Run(ctx, &memCarrier{done: make(chan struct{})}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("run after close: %v", err)
 	}
 }
@@ -323,7 +323,7 @@ func TestSessionInputOverflowEndsSession(t *testing.T) {
 	s, _, done := connectedSession(t, ctx)
 	chunk := make([]byte, 1<<20)
 	for range 64 {
-		s.input(chunk)
+		s.Input(chunk)
 	}
 	result := wait(t, done, "end after overflow")
 	if result.err == nil || result.err.Error() != "the shell is not taking input" {
@@ -354,8 +354,8 @@ func TestSessionEndsWithoutCloseFrame(t *testing.T) {
 
 func TestSessionRefusesToConnectUnpaired(t *testing.T) {
 	carrier := &memCarrier{done: make(chan struct{})}
-	s := newSession(sessionConfig{Size: termstream.Size{Cols: 1, Rows: 1}}, newPageLog())
-	if _, err := s.run(context.Background(), carrier); err == nil {
+	s := New(Config{Size: termstream.Size{Cols: 1, Rows: 1}}, newPageLog())
+	if _, err := s.Run(context.Background(), carrier); err == nil {
 		t.Fatal("an unpaired browser connected without pairing")
 	}
 	select {
@@ -373,12 +373,12 @@ func TestPairingMismatchIsRefused(t *testing.T) {
 	}
 	host := &coreHost{devices: map[string]string{}, asked: make(chan remotelink.PairRequest, 1)}
 	page := newPageLog()
-	s := newSession(sessionConfig{Pair: true, DeviceName: "Phone", CoreFingerprint: coreIdentity.Public().Fingerprint(), Size: termstream.Size{Cols: 1, Rows: 1}}, page)
+	s := New(Config{Pair: true, DeviceName: "Phone", CoreFingerprint: coreIdentity.Public().Fingerprint(), Size: termstream.Size{Cols: 1, Rows: 1}}, page)
 	browser, coreSide := memPair()
 	startCore(t, ctx, coreSide, coreIdentity, host)
 	done := startSession(ctx, s, browser)
 	wait(t, page.sas, "emoji")
-	s.answer(false)
+	s.Answer(false)
 	if result := wait(t, done, "end after mismatch"); !errors.Is(result.err, remotelink.ErrPairingMismatch) {
 		t.Fatalf("mismatch ended with %v", result.err)
 	}

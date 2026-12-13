@@ -39,7 +39,7 @@ inventory=(
   './core/remoteaccess:FuzzCoreRemoteAuthority=64 FuzzCoreRemoteRegistry=256'
   './core/remotelink:FuzzAccept=4096 FuzzRecord'
   './internal/termstream:FuzzFrames'
-  './app/internal/webclient:FuzzOutputFilter'
+  './app/internal/browsersession:FuzzOutputFilter'
   './tui/viewmodel:FuzzAppFrameState=64'
   './tui/compositor:FuzzDirectSurfaceResize'
   './third_party/bubbletea:FuzzDirectRendererResizeAndConflation FuzzDirectSurfaceTerminalOutput'

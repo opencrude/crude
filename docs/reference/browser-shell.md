@@ -24,7 +24,8 @@ ciphertext.
 | Admission | `core/remoteaccess` | Core identity, paired devices, the pairing window, revocation |
 | Hosted shell | `app/web_terminal.go`, `app/web_shell.go` | One `crude -web-shell` process for each connected browser device |
 | Terminal stream | `internal/termstream` | Frames between the browser and its hosted shell |
-| Browser client | `app/internal/webclient` | Go program built for `GOOS=js`: link, stream, Kitty graphics, clipboard |
+| Browser client | `app/internal/webclient` | Go program built for `GOOS=js`: binds the session to the page |
+| Browser session | `app/internal/browsersession` | Link, stream, Kitty graphics, clipboard; no browser code, so it builds and is tested on every platform |
 | Page | `app/internal/webpage` | `index.html`, `crude.js`, `pairing.js`, `crude.css`, service worker, embedded bundle |
 | Terminal | `third_party/ghostty-web` | Vendored ghostty-web 0.4.0 |
 
@@ -233,7 +234,7 @@ sessions or pair a device without the owner's approval on the computer.
 | `core/remotelink` tests, `FuzzAccept`, `FuzzRecord` | Handshake, refusals, pinning, ratchet, close |
 | `core/remoteaccess` tests, `FuzzCoreRemoteAuthority`, `FuzzCoreRemoteRegistry` | Window, decisions, revocation, registry files |
 | `app/web_terminal_test.go` | One shell for each device, takeover, grace, revoke, refusals |
-| `app/internal/webclient` tests, `FuzzOutputFilter` | Session, pairing, Kitty graphics, OSC 52, size answers |
+| `app/internal/browsersession` tests, `FuzzOutputFilter` | Session, pairing, Kitty graphics, OSC 52, size answers |
 | `internal/termstream` tests, `FuzzFrames` | Frame bounds and payloads |
 | `app/internal/webpage` tests | Missing bundle, gzip, validators, security headers, placeholder table |
 | `scripts/protocol_netem.sh` | The web carrier under loss and delay |

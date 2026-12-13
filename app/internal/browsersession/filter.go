@@ -1,4 +1,4 @@
-package main
+package browsersession
 
 import (
 	"bytes"
@@ -16,14 +16,14 @@ import (
 
 // display receives what the filter takes out of the output.
 type display interface {
-	// terminal writes bytes to the terminal emulator.
-	terminal(p []byte)
-	// reply sends bytes back to the shell, as a terminal answers a query.
-	reply(p []byte)
-	// graphics carries one Kitty graphics change.
-	graphics(change graphicsChange)
-	// clipboard copies text that the shell set with OSC 52.
-	clipboard(text string)
+	// Terminal writes bytes to the terminal emulator.
+	Terminal(p []byte)
+	// Reply sends bytes back to the shell, as a terminal answers a query.
+	Reply(p []byte)
+	// Graphics carries one Kitty graphics change.
+	Graphics(change GraphicsChange)
+	// Clipboard copies text that the shell set with OSC 52.
+	Clipboard(text string)
 }
 
 type filterState uint8
@@ -91,7 +91,7 @@ func (f *outputFilter) write(p []byte) {
 
 func (f *outputFilter) flush() {
 	if len(f.out) > 0 {
-		f.display.terminal(f.out)
+		f.display.Terminal(f.out)
 		f.out = f.out[:0]
 	}
 	if cap(f.out) > 64<<10 {
@@ -260,7 +260,7 @@ func (f *outputFilter) answerWindowQuery(seq []byte) bool {
 		return false
 	}
 	f.flush()
-	f.display.reply([]byte("\x1b[" + code + ";" + strconv.Itoa(a) + ";" + strconv.Itoa(b) + "t"))
+	f.display.Reply([]byte("\x1b[" + code + ";" + strconv.Itoa(a) + ";" + strconv.Itoa(b) + "t"))
 	return true
 }
 
@@ -276,15 +276,15 @@ func (f *outputFilter) copyToClipboard(body []byte) {
 		return
 	}
 	f.flush()
-	f.display.clipboard(string(text))
+	f.display.Clipboard(string(text))
 }
 
 func (f *outputFilter) runGraphics(command []byte) {
 	changes, response := f.images.run(command)
 	for _, change := range changes {
-		f.display.graphics(change)
+		f.display.Graphics(change)
 	}
 	if response != nil {
-		f.display.reply(response)
+		f.display.Reply(response)
 	}
 }

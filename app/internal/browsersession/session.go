@@ -1,4 +1,4 @@
-package main
+package browsersession
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 	"crude/internal/termstream"
 )
 
-// sessionConfig describes one connection from this browser to a core.
-type sessionConfig struct {
+// Config describes one connection from this browser to a core.
+type Config struct {
 	// Seed is this browser's device identity, or nil before it pairs.
 	Seed []byte
 	// CoreFingerprint pins the core: the paired core, or the one that a
@@ -23,19 +23,19 @@ type sessionConfig struct {
 	Size            termstream.Size
 }
 
-// sessionEvents receives what a session learns. Calls come from the
+// Events receives what a session learns. Calls come from the
 // session's goroutine, in order.
-type sessionEvents interface {
+type Events interface {
 	display
-	// pairing shows the emoji. The person answers with session.confirm.
-	pairing(sas remotelink.SAS)
-	// paired reports a new pairing: the identity to keep and the core
+	// Pairing shows the emoji. The person answers with Session.Answer.
+	Pairing(sas remotelink.SAS)
+	// Paired reports a new pairing: the identity to keep and the core
 	// to pin from now on.
-	paired(seed []byte, core, device string)
-	// connected reports that the shell's stream is open.
-	connected()
-	notify(n termstream.Notification)
-	withdraw(key string)
+	Paired(seed []byte, core, device string)
+	// Connected reports that the shell's stream is open.
+	Connected()
+	Notify(n termstream.Notification)
+	Withdraw(key string)
 }
 
 // maxQueuedInput bounds input that the link has not yet taken. A paste
@@ -47,9 +47,11 @@ type queuedFrame struct {
 	payload []byte
 }
 
-type session struct {
-	config  sessionConfig
-	events  sessionEvents
+// Session is one connection from this browser to a core: the device
+// link and the shell's terminal stream over it.
+type Session struct {
+	config  Config
+	events  Events
 	filter  *outputFilter
 	confirm chan bool
 
@@ -63,8 +65,9 @@ type session struct {
 	failure error
 }
 
-func newSession(config sessionConfig, events sessionEvents) *session {
-	s := &session{config: config, events: events, confirm: make(chan bool, 1), wake: make(chan struct{}, 1), size: config.Size}
+// New prepares a session; Run connects it.
+func New(config Config, events Events) *Session {
+	s := &Session{config: config, events: events, confirm: make(chan bool, 1), wake: make(chan struct{}, 1), size: config.Size}
 	s.filter = newOutputFilter(sessionDisplay{s})
 	s.filter.setGeometry(geometryOf(config.Size))
 	return s
@@ -79,16 +82,16 @@ func geometryOf(size termstream.Size) geometry {
 }
 
 // sessionDisplay sends the filter's replies back through the session.
-type sessionDisplay struct{ s *session }
+type sessionDisplay struct{ s *Session }
 
-func (d sessionDisplay) terminal(p []byte)              { d.s.events.terminal(p) }
-func (d sessionDisplay) reply(p []byte)                 { d.s.input(p) }
-func (d sessionDisplay) graphics(change graphicsChange) { d.s.events.graphics(change) }
-func (d sessionDisplay) clipboard(text string)          { d.s.events.clipboard(text) }
+func (d sessionDisplay) Terminal(p []byte)              { d.s.events.Terminal(p) }
+func (d sessionDisplay) Reply(p []byte)                 { d.s.Input(p) }
+func (d sessionDisplay) Graphics(change GraphicsChange) { d.s.events.Graphics(change) }
+func (d sessionDisplay) Clipboard(text string)          { d.s.events.Clipboard(text) }
 
-// run connects over carrier and serves the stream until it ends. It returns
+// Run connects over carrier and serves the stream until it ends. It returns
 // the shell's Close frame, or the error that ended the link.
-func (s *session) run(parent context.Context, carrier remotelink.Carrier) (termstream.Close, error) {
+func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (termstream.Close, error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	s.mu.Lock()
@@ -129,7 +132,7 @@ func (s *session) run(parent context.Context, carrier remotelink.Carrier) (terms
 	stop := context.AfterFunc(ctx, func() { _ = link.Close() })
 	defer stop()
 	if result.Paired {
-		s.events.paired(identity.Seed(), result.Core.Fingerprint(), result.DeviceID)
+		s.events.Paired(identity.Seed(), result.Core.Fingerprint(), result.DeviceID)
 	}
 	stream := termstream.NewWriter(link)
 	s.mu.Lock()
@@ -138,7 +141,7 @@ func (s *session) run(parent context.Context, carrier remotelink.Carrier) (terms
 	if err := stream.Write(termstream.KindHello, termstream.EncodeHello(termstream.Hello{Version: termstream.Version, Size: size})); err != nil {
 		return termstream.Close{}, err
 	}
-	s.events.connected()
+	s.events.Connected()
 
 	writeErr := make(chan error, 1)
 	go func() {
@@ -163,9 +166,9 @@ func (s *session) run(parent context.Context, carrier remotelink.Carrier) (terms
 			if err != nil {
 				return termstream.Close{}, err
 			}
-			s.events.notify(n)
+			s.events.Notify(n)
 		case termstream.KindWithdraw:
-			s.events.withdraw(string(frame.Data))
+			s.events.Withdraw(string(frame.Data))
 		case termstream.KindClose:
 			c, err := termstream.DecodeClose(frame.Data)
 			if err != nil {
@@ -181,7 +184,7 @@ func (s *session) run(parent context.Context, carrier remotelink.Carrier) (terms
 // endCause names why a running stream ended: the page closed it, the input
 // queue overflowed, the link failed in either direction, or the shell went
 // away without its Close frame.
-func (s *session) endCause(parent context.Context, readErr, writeErr error) error {
+func (s *Session) endCause(parent context.Context, readErr, writeErr error) error {
 	s.mu.Lock()
 	failure, closed := s.failure, s.closed
 	s.mu.Unlock()
@@ -201,8 +204,8 @@ func (s *session) endCause(parent context.Context, readErr, writeErr error) erro
 }
 
 // ask shows the emoji and waits for the person.
-func (s *session) ask(ctx context.Context, sas remotelink.SAS) (bool, error) {
-	s.events.pairing(sas)
+func (s *Session) ask(ctx context.Context, sas remotelink.SAS) (bool, error) {
+	s.events.Pairing(sas)
 	select {
 	case ok := <-s.confirm:
 		return ok, nil
@@ -211,8 +214,8 @@ func (s *session) ask(ctx context.Context, sas remotelink.SAS) (bool, error) {
 	}
 }
 
-// answer delivers the person's answer to the emoji question.
-func (s *session) answer(match bool) {
+// Answer delivers the person's answer to the emoji question.
+func (s *Session) Answer(match bool) {
 	select {
 	case s.confirm <- match:
 	default:
@@ -221,7 +224,7 @@ func (s *session) answer(match bool) {
 
 // pump writes queued frames to the link, in order, on one goroutine, so a
 // caller on the page's event loop never waits for the network.
-func (s *session) pump(ctx context.Context, stream *termstream.Writer) error {
+func (s *Session) pump(ctx context.Context, stream *termstream.Writer) error {
 	for {
 		s.mu.Lock()
 		frames := s.queue
@@ -244,7 +247,7 @@ func (s *session) pump(ctx context.Context, stream *termstream.Writer) error {
 	}
 }
 
-func (s *session) enqueue(kind termstream.Kind, payload []byte) {
+func (s *Session) enqueue(kind termstream.Kind, payload []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.failure != nil {
@@ -265,8 +268,8 @@ func (s *session) enqueue(kind termstream.Kind, payload []byte) {
 	}
 }
 
-// input sends keyboard, mouse and paste bytes to the shell.
-func (s *session) input(p []byte) {
+// Input sends keyboard, mouse and paste bytes to the shell.
+func (s *Session) Input(p []byte) {
 	for len(p) > 0 {
 		n := min(len(p), termstream.MaxPayload)
 		s.enqueue(termstream.KindInput, append([]byte(nil), p[:n]...))
@@ -274,8 +277,8 @@ func (s *session) input(p []byte) {
 	}
 }
 
-// resize reports the page's new size.
-func (s *session) resize(size termstream.Size) {
+// Resize reports the page's new size.
+func (s *Session) Resize(size termstream.Size) {
 	if !size.Valid() {
 		return
 	}
@@ -286,13 +289,13 @@ func (s *session) resize(size termstream.Size) {
 	s.enqueue(termstream.KindResize, termstream.EncodeSize(size, nil))
 }
 
-// event reports a page event, such as a click on a notification.
-func (s *session) event(e termstream.Event) {
+// Event reports a page event, such as a click on a notification.
+func (s *Session) Event(e termstream.Event) {
 	s.enqueue(termstream.KindEvent, termstream.EncodeEvent(e))
 }
 
-// close ends the session.
-func (s *session) close() {
+// Close ends the session.
+func (s *Session) Close() {
 	s.mu.Lock()
 	s.closed = true
 	cancel := s.cancel
