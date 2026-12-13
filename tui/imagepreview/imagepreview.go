@@ -130,10 +130,11 @@ func prepareSVG(ctx context.Context, data []byte, protocol tea.ImageProtocol) (D
 	if err := ctx.Err(); err != nil {
 		return Decoded{}, err
 	}
-	doc, err := readSVG(data, false, nil, false)
+	doc, err := readSVG(ctx, data, false, nil, false)
 	if err != nil {
 		return Decoded{}, err
 	}
+	defer doc.close()
 	long := math.Max(doc.width, doc.height)
 	scale := math.Max(svgViewerMin, math.Min(long, svgViewerMax)) / long
 	w, h := max(1, int(math.Round(doc.width*scale))), max(1, int(math.Round(doc.height*scale)))
@@ -141,7 +142,9 @@ func prepareSVG(ctx context.Context, data []byte, protocol tea.ImageProtocol) (D
 		return Decoded{}, errors.New("image dimensions exceed the preview limit; open a smaller image")
 	}
 	canvas := image.NewNRGBA(image.Rect(0, 0, w, h))
-	doc.draw(canvas, 0, 0, float64(w), float64(h))
+	if err := doc.draw(canvas, w, h); err != nil {
+		return Decoded{}, err
+	}
 	if err := ctx.Err(); err != nil {
 		return Decoded{}, err
 	}

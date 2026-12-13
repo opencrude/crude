@@ -102,14 +102,15 @@ func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
 	if maxCols <= 0 || maxRows <= 0 {
 		return Fitted{}, errors.New("there is no room for the image")
 	}
-	var svg svgDocument
+	var svg *svgDocument
 	var raster image.Image
 	var naturalW, naturalH float64
 	if isSVG(data) {
-		doc, err := readSVG(data, options.Dark, options.Ink, options.Partial)
+		doc, err := readSVG(ctx, data, options.Dark, options.Ink, options.Partial)
 		if err != nil {
 			return Fitted{}, err
 		}
+		defer doc.close()
 		svg, naturalW, naturalH = doc, doc.width, doc.height
 	} else {
 		pixels, err := decodeBounded(ctx, data, MaxFitPixels)
@@ -137,8 +138,12 @@ func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
 	canvas := image.NewNRGBA(image.Rect(0, 0, cols*cellW, rows*cellH))
 	x := (float64(canvas.Rect.Dx()) - targetW) / 2
 	y := (float64(canvas.Rect.Dy()) - targetH) / 2
-	if svg.icon != nil {
-		svg.draw(canvas, x, y, targetW, targetH)
+	var missing []string
+	if svg != nil {
+		missing = svg.missing
+		if err := svg.draw(canvas, int(math.Round(targetW)), int(math.Round(targetH))); err != nil {
+			return Fitted{}, err
+		}
 	} else {
 		dst := image.Rect(int(math.Round(x)), int(math.Round(y)), int(math.Round(x+targetW)), int(math.Round(y+targetH)))
 		xdraw.CatmullRom.Scale(canvas, dst, raster, raster.Bounds(), xdraw.Over, nil)
@@ -146,7 +151,7 @@ func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
 	if err := ctx.Err(); err != nil {
 		return Fitted{}, err
 	}
-	out := Fitted{Cols: cols, Rows: rows, Pixels: canvas, Width: int(math.Round(naturalW)), Height: int(math.Round(naturalH)), Missing: svg.missing}
+	out := Fitted{Cols: cols, Rows: rows, Pixels: canvas, Width: int(math.Round(naturalW)), Height: int(math.Round(naturalH)), Missing: missing}
 	out.Resource, out.encoded = terminalResource(canvas, options.Protocol)
 	return out, nil
 }

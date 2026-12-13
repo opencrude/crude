@@ -385,9 +385,9 @@ func (s *Screen) Configure(resizing bool) {
 	}
 	pad, innerW := ui.ContentInset(p.W, s.tokens.PadLR())
 	wrap := innerW
-	// Start with space for a track so a long file needs only one layout.
-	// Reclaim both the track and separator when the document fits.
-	if s.doc == nil || s.doc.Height > p.H {
+	// Reserve the track on the first Markdown layout. An SVG already fits
+	// its viewport: starting narrower would rasterize it twice on open.
+	if s.doc == nil && s.kind != SVG || s.doc != nil && s.doc.Height > p.H {
 		wrap -= ui.ScrollbarFootprint(ui.ScrollbarWidth)
 	}
 	wrap = max(1, wrap)

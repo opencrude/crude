@@ -44,6 +44,21 @@ workload. Tighten the allocation ceilings when all three have headroom. Use
 actual reference hardware for latency and dropped-frame claims; GOMAXPROCS=2
 on a faster processor is a useful contention test, not T470 certification.
 
+### SVG diagram preview (2026-12-13)
+
+`BenchmarkSVGDiagramDesktop` in `tui/viewmodel` draws a labeled diagram
+with a grid pattern, gradient, clipping, marker and filtered shadows at
+1,056 × 528 pixels. It measures worker time on a picture cache miss after
+the WebAssembly compiler starts, not frame paint or first use. A size-optimized
+codec timed out at five seconds on Windows. The speed-optimized SIMD build
+keeps per-loop cancellation enabled. On an i7-9850H, three two-iteration
+runs took 370–390 ms and allocated 89.5 MB per drawing, mostly in repeated
+linear memory growth. With cleared scratch reuse the same runs took
+313–372 ms and allocated 2.76–2.77 MB per drawing. The scratch pool is
+reclaimable; neither a pool hit nor a warm compiler is required for correctness.
+The native file capture starts cold. An SVG starts at full content width
+so it need not render twice just to reclaim an unused scrollbar.
+
 ### Refreshing recent workspaces (2026-12-12)
 
 `BenchmarkCatalogMissingFolders` refreshes 128 saved databases after the

@@ -18,6 +18,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/tui/filetree"
+	"crude/tui/screens/markdownview"
 	"crude/tui/ui"
 )
 
@@ -443,8 +444,13 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 		t.Skip("requires the repository terminal capture workflow")
 	}
 	app, ws := newRealShellApp(t)
-	path := writeImageDetailFixture(t, ws.RootPath)
-	if photo := os.Getenv("CRUDE_VISUAL_SIXEL_PHOTO"); photo != "" {
+	var path string
+	if os.Getenv("CRUDE_VISUAL_SVG") == "1" {
+		path = filepath.Join(ws.RootPath, "diagram.svg")
+		if err := os.WriteFile(path, []byte(svgDiagram), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	} else if photo := os.Getenv("CRUDE_VISUAL_SIXEL_PHOTO"); photo != "" {
 		data, err := os.ReadFile(photo)
 		if err != nil {
 			t.Fatal(err)
@@ -453,6 +459,8 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	} else {
+		path = writeImageDetailFixture(t, ws.RootPath)
 	}
 	model := &imageFileVisualModel{App: app, path: path}
 	runImageVisualAcceptance(t, model)
@@ -592,7 +600,11 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := m.App.Update(filetree.FileSelectedMsg{Path: m.path})
 			return m, cmd
 		case tea.KeyF9:
-			if m.reference == nil && (!isImageTab(m.App.Win.ActiveTab()) || m.App.activeImageView() == nil) {
+			if filepath.Ext(m.path) == ".svg" {
+				if md := m.App.activeMarkdown(); md == nil || md.Kind() != markdownview.SVG || pictureRows(md.Document()) == 0 {
+					m.errors = append(m.errors, "the SVG preview has no drawing")
+				}
+			} else if m.reference == nil && (!isImageTab(m.App.Win.ActiveTab()) || m.App.activeImageView() == nil) {
 				m.errors = append(m.errors, "the file image viewer was not mounted")
 			}
 			if m.reference == nil && m.App.focusedPopup() != nil {

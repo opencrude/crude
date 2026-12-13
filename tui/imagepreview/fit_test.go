@@ -158,9 +158,8 @@ func TestFitFillGrowsToTheRoom(t *testing.T) {
 	}
 }
 
-// Shapes inside a clip path or a mask are not content: oksvg would draw them
-// as ordinary shapes. A document keeps such an image as a link; a file
-// preview draws the rest and names what is missing.
+// HTML is not SVG. A document keeps the image as a link; a file preview
+// draws the rest without leaking the contents of foreignObject.
 func TestSVGWithUnsupportedFeaturesIsNamedNotDrawnWrongly(t *testing.T) {
 	svg := `<?xml version="1.0"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
@@ -169,25 +168,77 @@ func TestSVGWithUnsupportedFeaturesIsNamedNotDrawnWrongly(t *testing.T) {
   <inkscape:grid/>
   <clipPath id="c"><rect width="20" height="20" fill="#ff0000"/></clipPath>
   <rect width="20" height="20" fill="#0000ff"/>
-  <text x="2" y="10">Label</text>
+  <foreignObject><rect width="20" height="20" fill="red"/></foreignObject>
 </svg>`
 	options := FitOptions{MaxCols: 10, MaxRows: 5, CellWidth: 8, CellHeight: 16, Protocol: tea.ImageNone, Fill: true}
 	var feature *SVGFeatureError
 	if _, err := Fit(context.Background(), []byte(svg), options); !errors.As(err, &feature) ||
-		strings.Join(feature.Missing, ",") != "clipping,text" {
-		t.Fatalf("a document image with clipping and text: %v", err)
+		strings.Join(feature.Missing, ",") != "embedded content" {
+		t.Fatalf("a document image with embedded content: %v", err)
 	}
 	options.Partial = true
 	fitted, err := Fit(context.Background(), []byte(svg), options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(fitted.Missing, ",") != "clipping,text" {
+	if strings.Join(fitted.Missing, ",") != "embedded content" {
 		t.Fatalf("missing features %v", fitted.Missing)
 	}
 	if got := center(fitted); got != (color.NRGBA{0, 0, 0xff, 0xff}) {
 		t.Fatalf("the clip path's red shape was drawn over the blue one: %v", got)
 	}
+}
+
+func TestSVGDiagramInDocumentsAndViewer(t *testing.T) {
+	const diagram = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 80">
+	<style>g text { font-size: 24px; fill: red }</style>
+	<defs>
+	  <clipPath id="crop"><circle cx="40" cy="60" r="15"/></clipPath>
+	  <mask id="half"><rect x="80" y="40" width="40" height="40" fill="white"/></mask>
+	  <symbol id="tile" viewBox="0 0 10 10"><path fill="blue" d="M0 0H10V10H0Z"/></symbol>
+	</defs>
+	<g transform="translate(80 30)"><text text-anchor="middle" font-family="Missing Font">A<tspan fill="blue">B</tspan></text></g>
+	<rect width="80" height="80" fill="red" clip-path="url(#crop)"/>
+	<g mask="url(#half)"><use href="#tile" x="80" y="40" width="80" height="40"/></g>
+	</svg>`
+	check := func(t *testing.T, img image.Image) {
+		t.Helper()
+		w, h := img.Bounds().Dx(), img.Bounds().Dy()
+		at := func(x, y int) color.NRGBA {
+			return color.NRGBAModel.Convert(img.At(x*w/160, y*h/80)).(color.NRGBA)
+		}
+		var red, blue int
+		for y := 5; y < 31; y++ {
+			for x := 60; x < 100; x++ {
+				c := at(x, y)
+				if c.A > 128 && c.R > 200 && x < 80 {
+					red++
+				}
+				if c.A > 128 && c.B > 200 && x >= 80 {
+					blue++
+				}
+			}
+		}
+		if red < 25 || blue < 25 {
+			t.Errorf("missing or misplaced text: A=%d B=%d", red, blue)
+		}
+		if at(40, 60).R != 255 || at(10, 60).A != 0 || at(110, 60).B != 255 || at(130, 60).A != 0 {
+			t.Error("clip path, mask or reused symbol was lost")
+		}
+	}
+	for _, partial := range []bool{false, true} {
+		f, err := Fit(t.Context(), []byte(diagram), FitOptions{MaxCols: 20, MaxRows: 5, Partial: partial, Protocol: tea.ImageSixel})
+		if err != nil || len(f.Missing) != 0 || !f.Resource.Supports(tea.ImageSixel) {
+			t.Errorf("partial=%v: missing=%v err=%v", partial, f.Missing, err)
+			continue
+		}
+		check(t, f.Pixels)
+	}
+	d, err := Prepare(t.Context(), []byte(diagram), tea.ImageKitty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, d.Pixels)
 }
 
 func TestSVGDrawsCurrentColorWithTheInkAndRejectsReferences(t *testing.T) {
@@ -206,6 +257,71 @@ func TestSVGDrawsCurrentColorWithTheInkAndRejectsReferences(t *testing.T) {
 	}
 	if _, err := Fit(context.Background(), []byte(`<html><svg/></html>`), FitOptions{MaxCols: 4, MaxRows: 2}); err == nil {
 		t.Fatal("an HTML page was read as an SVG image")
+	}
+}
+
+func TestSVGTextPathAndThemeStaySeparate(t *testing.T) {
+	const svg = `<svg viewBox="0 0 160 48"><defs><path id="line" d="M4 35L156 30"/></defs>
+	<text fill="currentColor" font-size="18"><textPath href="#line">currentColor</textPath></text></svg>`
+	for _, dark := range []bool{false, true} {
+		t.Run(map[bool]string{true: "dark", false: "light"}[dark], func(t *testing.T) {
+			t.Parallel()
+			f, err := Fit(t.Context(), []byte(svg), FitOptions{MaxCols: 20, MaxRows: 3, Dark: dark, Protocol: tea.ImageNone})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ink := 0
+			for y := range 48 {
+				for x := range 160 {
+					c := f.Pixels.NRGBAAt(x, y)
+					if c.A > 128 {
+						if (c.R > 128) != dark {
+							t.Fatal("wrong inherited color")
+						}
+						ink++
+					}
+				}
+			}
+			if ink < 250 {
+				t.Fatalf("the text-only drawing has only %d ink pixels", ink)
+			}
+		})
+	}
+}
+
+func TestSVGIsolatedRenderAndLimits(t *testing.T) {
+	engine, err := loadSVGEngine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(engine.code.ImportedFunctions()) != 0 || len(engine.code.ImportedMemories()) != 0 {
+		t.Fatal("SVG renderer has host imports")
+	}
+	opts := FitOptions{MaxCols: 16, MaxRows: 8, Protocol: tea.ImageNone}
+	for _, body := range []string{
+		`<image href="file:///not-an-image.png"/>`,
+		`<image href="https://example.org/image.png"/>`,
+		`<defs><use href="another.svg#part"/></defs>`,
+		strings.Repeat("<g>", maxSVGDepth) + strings.Repeat("</g>", maxSVGDepth),
+		strings.Repeat("<path/>", maxSVGElements),
+	} {
+		if _, err := Fit(t.Context(), []byte(`<svg width="8" height="8">`+body+`</svg>`), opts); err == nil {
+			t.Fatalf("accepted external or oversized content: %.60s", body)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	doc, err := readSVG(ctx, []byte(baselineIcon), false, nil, false)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	defer doc.close()
+	cancel()
+	if err := doc.draw(image.NewNRGBA(image.Rect(0, 0, 18, 10)), 18, 10); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled drawing: %v", err)
+	}
+	if _, err := Fit(t.Context(), []byte(baselineIcon), opts); err != nil {
+		t.Fatalf("a cancelled instance broke the next render: %v", err)
 	}
 }
 

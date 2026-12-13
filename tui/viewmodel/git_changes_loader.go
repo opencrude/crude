@@ -101,9 +101,8 @@ func (l *gitChangesLoader) cancelBatch() {
 	}
 }
 
-// sync adopts a new snapshot's change list. Prepared files stay; a file whose
-// Revision changed keeps showing until its replacement loads, and loads first
-// when in view.
+// sync keeps only comparisons of unchanged revisions. A pending replacement
+// must not offer actions on old bytes, even if the new comparison fails.
 func (l *gitChangesLoader) sync(snapshot gitrepo.Snapshot) {
 	l.source, l.sequence = snapshot.SourceID, snapshot.Sequence
 	if slices.Equal(l.order, snapshot.Changes) {
@@ -115,7 +114,7 @@ func (l *gitChangesLoader) sync(snapshot gitrepo.Snapshot) {
 		l.index[gitdiff.ChangeKey(change)] = position
 	}
 	for key, entry := range l.entries {
-		if _, listed := l.index[key]; !listed {
+		if !l.current(key) {
 			l.retained -= entry.file.Bytes()
 			delete(l.entries, key)
 		}
@@ -190,11 +189,14 @@ func (l *gitChangesLoader) pick(inView []string, selected bool) ([]gitrepo.Chang
 	if l.size == 0 {
 		l.size = 4
 	}
-	for l.cursor < len(l.order) && len(picked) < l.size && l.retained < gitChangesBudget*3/4 {
-		change := l.order[l.cursor]
-		l.cursor++
+	// Advance only past completed work. If the read fails or is cancelled,
+	// resume at its first missing file without rescanning the entire list.
+	for i := l.cursor; i < len(l.order) && len(picked) < l.size && l.retained < gitChangesBudget*3/4; i++ {
+		change := l.order[i]
 		if !l.current(gitdiff.ChangeKey(change)) {
 			picked = append(picked, change)
+		} else if len(picked) == 0 {
+			l.cursor = i + 1
 		}
 	}
 	return picked, false

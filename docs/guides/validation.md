@@ -147,6 +147,13 @@ safety deadline; race groups keep
 300 seconds. No failed group is retried and no individual assertion, workload,
 opt-in skip or performance ceiling changes between the two modes.
 
+`make test-ui-state` also checks the SVG pipeline and file tab, Git change
+loading and performance inspection paging. Timed SVG tab and hover journeys
+initialize the shared WebAssembly compiler before starting the event pump
+in both modes. Compilation alone can take over 20 seconds under `-race`.
+The image tests and the [native capture](windows-visual-capture.md#native-image-acceptance)
+start cold. No drawing or picture cache is reused by the journeys.
+
 The ungrouped `go test ./... -timeout=180s` repeatedly exhausted the viewmodel
 package's shared timer after more than 1,400 passing cases, including in a quiet
 run. That is an aggregate limit, not evidence of a hung case. Grouping prevents

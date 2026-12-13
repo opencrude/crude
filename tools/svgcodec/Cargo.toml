@@ -1,0 +1,19 @@
+[package]
+name = "svgcodec"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+resvg = { version = "=0.51.0", default-features = false, features = ["fontdb", "raster-images"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

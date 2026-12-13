@@ -29,3 +29,7 @@ from DejaVu Sans Mono and DejaVu Sans 2.37 and Vazir Code Hack Without Latin
 assets/fonts/LICENSE-DejaVu and assets/fonts/LICENSE-Vazir-Code. DejaVu
 changes and Saber Rastikerdar's Vazir Code changes are in the public domain.
 The font is renamed as the licenses require.
+SVG rendering uses resvg 0.51.0 compiled for WebAssembly. Source, pinned
+versions and notices: tools/svgcodec/ (licenses/SVG-CODEC-NOTICES in releases).
+DejaVu fonts supplied by github.com/go-fonts/dejavu retain the notices in
+assets/fonts/LICENSE-DejaVu.

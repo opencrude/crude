@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/chatprojection"
+	"crude/tui/imagepreview"
 	"crude/tui/screens/markdownview"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -251,19 +252,70 @@ func TestMarkdownPreviewShowsImagesBesideTheFile(t *testing.T) {
 	}
 }
 
+const svgDiagram = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">
+<defs>
+  <linearGradient id="sky" x2="0" y2="100%"><stop stop-color="#113261"/><stop offset="1" stop-color="#285382"/></linearGradient>
+  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" stroke="#abd8ff" opacity=".3" fill="none"/></pattern>
+  <marker id="tip" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#ffcc66"/></marker>
+  <clipPath id="frame"><rect width="640" height="320" rx="28"/></clipPath>
+  <filter id="shadow"><feDropShadow dx="0" dy="5" stdDeviation="3" flood-opacity=".5"/></filter>
+</defs>
+<g clip-path="url(#frame)">
+  <rect width="640" height="320" fill="url(#sky)"/>
+  <rect width="640" height="320" fill="url(#grid)"/>
+  <path d="M186 211C310 211 320 147 445 147" stroke="#ffcc66" stroke-width="6" fill="none" marker-end="url(#tip)"/>
+  <g fill="#e1f8ff" filter="url(#shadow)"><circle cx="123" cy="211" r="63"/><rect x="454" y="103" width="156" height="88" rx="20"/></g>
+  <g text-anchor="middle" font-family="Arial, sans-serif" font-weight="bold">
+    <text x="320" y="65" font-size="46" fill="white">Build <tspan fill="#ffcc66">pipeline</tspan></text>
+    <g fill="#113261" font-size="31"><text x="123" y="222">Test</text><text x="532" y="158">Ship</text></g>
+  </g>
+</g></svg>`
+
+// Initialize the process-wide compiler before starting a timed UI journey.
+// Under -race compilation alone can exceed the event pump's deadline. No
+// picture, workspace cache or view is shared with the journey. The native
+// file capture and the decoder suite also exercise a cold start.
+func initTestSVGRenderer(t *testing.T) {
+	t.Helper()
+	_, err := imagepreview.Fit(t.Context(), []byte(`<svg width="1" height="1"/>`),
+		imagepreview.FitOptions{MaxCols: 1, MaxRows: 1, Protocol: tea.ImageNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// BenchmarkSVGDiagramDesktop measures the drawing work on a cache miss at
+// the native desktop capture size, including text, pattern and shadow.
+func BenchmarkSVGDiagramDesktop(b *testing.B) {
+	opts := imagepreview.FitOptions{MaxCols: 88, MaxRows: 25, CellWidth: 12, CellHeight: 26, Fill: true, Protocol: tea.ImageSixel}
+	data := []byte(svgDiagram)
+	if _, err := imagepreview.Fit(b.Context(), data, opts); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := imagepreview.Fit(b.Context(), data, opts); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // An SVG file opens like a Markdown file: its drawing in the preview, and
 // the editor for its source.
 func TestSVGFileOpensWithItsDrawing(t *testing.T) {
+	initTestSVGRenderer(t)
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 120, 32)
-	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#08a"/></svg>`
-	md, sink := openMarkdownFile(t, app, ws.RootPath, "logo.svg", svg)
+	md, sink := openMarkdownFile(t, app, ws.RootPath, "logo.svg", svgDiagram)
 	if md.Kind() != markdownview.SVG {
 		t.Fatal("the SVG file did not open its drawing")
 	}
 	pumpMarkdown(t, app, sink, func() bool { return pictureRows(md.Document()) > 0 })
-	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "40 × 20 pixels") {
-		t.Fatalf("the preview does not state the image's size:\n%s", text)
+	if _, width := ui.ContentInset(md.PreviewRect().W, app.Theme.Spacing.PadLR); md.Document().Width != width {
+		t.Fatalf("the first SVG render used %d of %d columns", md.Document().Width, width)
+	}
+	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "640 × 320 pixels") || strings.Contains(text, "does not show") {
+		t.Fatalf("the preview lost its size or part of the drawing:\n%s", text)
 	}
 	if !app.setMarkdownMode(markdownview.Source) {
 		t.Fatal("the SVG tab has no Source view")

@@ -73,12 +73,18 @@ budget, and it shows a trace, not a document.
   text; `Prepare` keeps one for the zoomable viewer (image files and captured
   image attachments). Both run on workers and bound input bytes, decoded
   pixels and canvas size.
-- **SVG.** Crude draws shapes, paths, gradients, styles and reused shapes.
-  A dark theme selects the image's dark color scheme, and `currentColor` is
-  the theme's text color. Text, embedded images, clipping, masks, filters,
-  patterns, markers and symbols are not drawn: in a document such an image
-  stays a link; the SVG file preview draws what it can and names what it
-  leaves out. An SVG never reads another file.
+- **SVG.** The same resvg engine draws text, paths, gradients, patterns,
+  clips, masks, markers, symbols, filters and embedded images for both readers.
+  It uses packaged DejaVu fonts, not the terminal font. Unknown families fall
+  back to a bundled face. Glyph coverage depends on those fonts. A dark theme
+  selects dark media rules. `currentColor` inherits the surrounding text color
+  unless the drawing sets its own. Scripts do not run. External images and
+  HTML in `foreignObject` stay unsupported: inline images stay links and a
+  file preview names the omissions. An SVG never opens a file or the network.
+  The codec in `tools/svgcodec` is compiled once on demand. Each image gets a
+  separate, cancellable WebAssembly instance with no host imports. Rebuild
+  the checked-in module and its notices with `python tools/svgcodec/build.py`
+  only when changing the codec. Normal builds do not need Rust.
 - **Cache.** One `imagepreview.Cache` per workspace keeps at most 64 MiB of
   prepared pictures, prepares at most two at a time, prepares each image once
   for the same source bytes and fit options, and remembers failures. Chat

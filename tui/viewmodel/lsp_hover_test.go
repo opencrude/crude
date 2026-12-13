@@ -411,6 +411,7 @@ const hoverBaselineIcon = `<svg width="18" height="10" viewBox="0 0 540 300" fil
 // description, never as its data address: as colored cells in any terminal,
 // and as native graphics where the terminal draws images.
 func TestSymbolDocumentationShowsEmbeddedImages(t *testing.T) {
+	initTestSVGRenderer(t)
 	icon := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(hoverBaselineIcon))
 	docs := "The title element.\n\n![Baseline icon](" + icon + ") _Widely available across major browsers_"
 	for _, protocol := range []tea.ImageProtocol{tea.ImageNone, tea.ImageKitty, tea.ImageSixel} {

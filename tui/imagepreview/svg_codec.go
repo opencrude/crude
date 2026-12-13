@@ -1,0 +1,217 @@
+package imagepreview
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	_ "embed"
+	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"io"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/go-fonts/dejavu/dejavusans"
+	"github.com/go-fonts/dejavu/dejavusansbold"
+	"github.com/go-fonts/dejavu/dejavusansboldoblique"
+	"github.com/go-fonts/dejavu/dejavusansmono"
+	"github.com/go-fonts/dejavu/dejavusansoblique"
+	"github.com/go-fonts/dejavu/dejavuserif"
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
+)
+
+// Built from tools/svgcodec with no host imports. There is no filesystem,
+// network, clock or script engine available to a drawing.
+//
+//go:embed svgcodec.wasm.gz
+var svgCodec []byte
+
+type svgEngine struct {
+	runtime wazero.Runtime
+	code    wazero.CompiledModule
+}
+
+// Reuse only cleared backing storage, never an instance, parsed document or
+// font database. A filtered drawing grows the heap many times. Doubling avoids
+// copying all its earlier surfaces on each growth; the GC can reclaim idle
+// buffers, and unusually large images leave no buffer in the pool.
+type svgMemory struct {
+	data []byte
+	max  uint64
+}
+
+var svgBuffers sync.Pool
+
+func allocateSVGMemory(_, limit uint64) experimental.LinearMemory {
+	mem, _ := svgBuffers.Get().(*svgMemory)
+	if mem == nil {
+		mem = &svgMemory{}
+	}
+	mem.max = limit
+	return mem
+}
+
+func (m *svgMemory) Reallocate(size uint64) []byte {
+	if size > m.max {
+		return nil
+	}
+	if size > uint64(cap(m.data)) {
+		next := make([]byte, size, min(m.max, max(size, 2*uint64(cap(m.data)))))
+		copy(next, m.data)
+		m.data = next
+	}
+	m.data = m.data[:size]
+	return m.data
+}
+
+func (m *svgMemory) Free() {
+	if cap(m.data) <= 32<<20 {
+		clear(m.data)
+		m.data = m.data[:0]
+		svgBuffers.Put(m)
+	}
+}
+
+// Only code is shared. Each drawing owns its tree, fonts and temporary
+// surfaces, including those created by patterns, filters and nested images.
+var loadSVGEngine = sync.OnceValues(func() (svgEngine, error) {
+	r, err := gzip.NewReader(bytes.NewReader(svgCodec))
+	if err != nil {
+		return svgEngine{}, err
+	}
+	defer r.Close()
+	code, err := io.ReadAll(r)
+	if err != nil {
+		return svgEngine{}, err
+	}
+	ctx := context.Background()
+	const pages = (192 << 20) / (64 << 10) // 64 KiB per WebAssembly page
+	config := wazero.NewRuntimeConfig().WithMemoryLimitPages(pages).WithCloseOnContextDone(true)
+	rt := wazero.NewRuntimeWithConfig(ctx, config)
+	module, err := rt.CompileModule(ctx, code)
+	if err != nil {
+		_ = rt.Close(ctx)
+		return svgEngine{}, err
+	}
+	return svgEngine{rt, module}, nil
+})
+
+type svgDocument struct {
+	ctx           context.Context
+	cancel        context.CancelFunc
+	module        api.Module
+	width, height float64
+	missing       []string
+}
+
+func (d *svgDocument) close() {
+	d.cancel()
+	_ = d.module.Close(context.Background())
+}
+
+func readSVG(ctx context.Context, data []byte, dark bool, ink color.Color, partial bool) (*svgDocument, error) {
+	clean, text, missing, err := checkSVG(ctx, data, dark, ink)
+	if err != nil {
+		return nil, err
+	}
+	if !partial && len(missing) != 0 {
+		return nil, &SVGFeatureError{Missing: missing}
+	}
+	engine, err := loadSVGEngine()
+	if err != nil {
+		return nil, errors.New("cannot start the SVG renderer")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	instanceCtx := experimental.WithMemoryAllocator(ctx, experimental.MemoryAllocatorFunc(allocateSVGMemory))
+	module, err := engine.runtime.InstantiateModule(instanceCtx, engine.code, wazero.NewModuleConfig().WithName(""))
+	if err != nil {
+		return nil, errors.New("cannot open the SVG image")
+	}
+	// A drawing that exhausts its own budget is a cacheable failure, not a
+	// cancelled request that the picture cache should immediately try again.
+	work, cancel := context.WithTimeoutCause(ctx, 5*time.Second, errors.New("the SVG image took too long to draw"))
+	doc := &svgDocument{ctx: work, cancel: cancel, module: module, missing: missing}
+	if err := doc.parse(clean, text); err != nil {
+		doc.close()
+		return nil, err
+	}
+	return doc, nil
+}
+
+// call uses the fixed ABI in tools/svgcodec/src/lib.rs. Never show a guest
+// trap or stack trace as part of the document.
+func (d *svgDocument) call(name string, args ...uint64) (uint64, error) {
+	results, err := d.module.ExportedFunction(name).Call(d.ctx, args...)
+	if err != nil {
+		if cause := context.Cause(d.ctx); cause != nil {
+			return 0, cause
+		}
+		return 0, errors.New("the SVG image is too complex to draw")
+	}
+	if len(results) == 0 {
+		return 0, nil
+	}
+	return results[0], nil
+}
+
+func (d *svgDocument) input(data []byte) error {
+	ptr, err := d.call("input", uint64(len(data)))
+	if err != nil {
+		return err
+	}
+	if !d.module.Memory().Write(uint32(ptr), data) {
+		return errors.New("cannot load the SVG image")
+	}
+	return nil
+}
+
+func (d *svgDocument) parse(data []byte, text bool) error {
+	if text {
+		for _, font := range [][]byte{dejavusans.TTF, dejavusansbold.TTF, dejavusansoblique.TTF,
+			dejavusansboldoblique.TTF, dejavusansmono.TTF, dejavuserif.TTF} {
+			if err := d.input(font); err != nil {
+				return err
+			}
+			if _, err := d.call("font"); err != nil {
+				return err
+			}
+		}
+	}
+	if err := d.input(data); err != nil {
+		return err
+	}
+	size, err := d.call("parse")
+	if err != nil {
+		return err
+	}
+	d.width = float64(math.Float32frombits(uint32(size >> 32)))
+	d.height = float64(math.Float32frombits(uint32(size)))
+	if d.width <= 0 || d.height <= 0 || math.IsNaN(d.width+d.height) || math.IsInf(d.width+d.height, 0) {
+		return errors.New("cannot read the SVG image or its size")
+	}
+	return nil
+}
+
+func (d *svgDocument) draw(canvas *image.NRGBA, w, h int) error {
+	ptr, err := d.call("render", uint64(w), uint64(h))
+	if err != nil {
+		return err
+	}
+	pixels, ok := d.module.Memory().Read(uint32(ptr), uint32(w*h*4))
+	if !ok {
+		return errors.New("cannot draw the SVG image")
+	}
+	// tiny-skia returns premultiplied RGBA. Copy out of guest memory and
+	// unpremultiply once, keeping the cell padding transparent.
+	src := &image.RGBA{Pix: pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+	offset := image.Pt((canvas.Rect.Dx()-w)/2, (canvas.Rect.Dy()-h)/2)
+	draw.Draw(canvas, src.Rect.Add(offset), src, image.Point{}, draw.Src)
+	return context.Cause(d.ctx)
+}

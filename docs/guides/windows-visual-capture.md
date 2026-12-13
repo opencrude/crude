@@ -391,6 +391,12 @@ placements, exits and writes `PASS image native`
 to `CRUDE_CAPTURE_EVIDENCE` only after the program returns and assertions pass.
 Use `quit:F9`. Fixtures never print test failures into a running TUI.
 
+For an SVG, also set `CRUDE_VISUAL_SVG=1` in the file fixture. After F2,
+wait for the diagram. Check the two-color **Build pipeline** heading, **Test**
+and **Ship**, the curved arrow, the grid and the shadows at desktop and narrow
+sizes. Close the sidebar for a wider preview on a phone. F9 requires a
+drawing in the SVG tab, not a raster image tab.
+
 `TestModelFileVisualAcceptance` with `CRUDE_VISUAL_MODEL_FILE=1` does the same
 for a 3D model tab. F2 opens a small cube through the real file open path. F9
 checks that the model tab is mounted and that it shows a picture with the

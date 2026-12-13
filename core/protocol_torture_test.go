@@ -18,7 +18,7 @@ import (
 	"reflect"
 	"runtime"
 	"runtime/metrics"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -118,8 +118,7 @@ func newTortureClient(t *testing.T, r *Runtime, id string) *tortureClient {
 	w := &tortureClient{}
 	dial := func(ctx context.Context) (corewire.Conn, error) {
 		a, b := net.Pipe()
-		w.servers.Add(1)
-		go func() { defer w.servers.Done(); _ = ServeConnection(t.Context(), r, b) }()
+		w.servers.Go(func() { _ = ServeConnection(t.Context(), r, b) })
 		conn := &tortureCarrier{Conn: corewire.NewMux(a, corewire.CarrierLocal, true)}
 		w.mu.Lock()
 		w.latest = conn
@@ -453,7 +452,7 @@ func TestProtocolTortureMPVPTYResponse(t *testing.T) {
 	metrics.Read(samples)
 	gc := samples[0].Value.Float64() - baseline[0]
 	busy := samples[1].Value.Float64() - baseline[1] - (samples[2].Value.Float64() - baseline[2])
-	sort.Slice(latencies, func(i, j int) bool { return latencies[i] < latencies[j] })
+	slices.Sort(latencies)
 	if len(latencies) != 100 {
 		t.Errorf("only %d/100 app-side PTY responses", len(latencies))
 	}

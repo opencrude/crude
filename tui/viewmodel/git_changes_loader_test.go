@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -179,6 +180,50 @@ func TestGitChangesReloadOnlyChangedRevision(t *testing.T) {
 	file, _ := app.git.panel.PreparedFile(gitdiff.ChangeKey(snapshot.Changes[17]))
 	if file.Change.Revision != "r2" || string(file.Comparison.After) != snapshot.Changes[17].Path+" r2\n" {
 		t.Fatalf("the edited file shows %q", file.Comparison.After)
+	}
+}
+
+func TestGitChangesRetireOldBytesBeforeRefresh(t *testing.T) {
+	app, _ := loaderApp(t, 2)
+	pumpGitChanges(t, app)
+	snapshot := app.git.panel.Snapshot()
+	snapshot.Changes = slices.Clone(snapshot.Changes)
+	snapshot.Changes[0].Revision = "new"
+	snapshot.Sequence++
+	app.git.panel.SetSnapshot(snapshot)
+	app.git.readsInFlight = 1 // The new comparison must wait for the status read.
+	app.drainGitChanges()
+	app.paintShellFrame()
+	files := app.git.panel.PreparedList()
+	if !files[0].Pending() || files[0].Change != snapshot.Changes[0] || len(files[0].Comparison.After) != 0 ||
+		files[1].Pending() || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Loading changes") {
+		t.Fatal("the pending preview still offers the old revision or lost an unchanged file")
+	}
+}
+
+func TestGitChangesResumeCancelledPrefetch(t *testing.T) {
+	app, _ := loaderApp(t, 80)
+	for {
+		cmd := app.drainGitChanges()
+		if cmd == nil {
+			t.Fatal("no background batch")
+		}
+		if !app.git.changes.batch.visible {
+			app.toggleWorkspacePanel(termdock.PanelGit)
+			app.drainGitChanges()
+			app.applyGitChangesLoaded(cmd().(gitChangesLoadedMsg))
+			break
+		}
+		app.applyGitChangesLoaded(cmd().(gitChangesLoadedMsg))
+	}
+	app.toggleWorkspacePanel(termdock.PanelGit)
+	app.git.readsInFlight = 0
+	app.paintShellFrame()
+	pumpGitChanges(t, app)
+	for _, file := range app.git.panel.PreparedList() {
+		if file.Pending() {
+			t.Fatalf("reopening skipped %s in the cancelled batch", file.Path())
+		}
 	}
 }
 

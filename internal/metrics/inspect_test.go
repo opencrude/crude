@@ -154,7 +154,7 @@ func TestInspectStrictSelectorsAndContinuationBinding(t *testing.T) {
 	_ = fixedClock(t, time.Unix(11_000_000, 0))
 	NewCounter(Meta{Name: "inspect.binding"}).Inc()
 	var store inspect.Store
-	for _, query := range []InspectQuery{{Seconds: -1}, {Seconds: 301}, {Points: -1}, {Points: 61}, {Page: inspect.Request{View: "bogus"}}, {Page: inspect.Request{View: "history"}}, {Page: inspect.Request{Offset: 1}}, {Page: inspect.Request{Limit: 65}}} {
+	for _, query := range []InspectQuery{{Seconds: -1}, {Seconds: 301}, {Points: -1}, {Points: 61}, {Page: inspect.Request{View: "bogus"}}, {Page: inspect.Request{View: "history"}}, {Page: inspect.Request{Offset: -1}}, {Page: inspect.Request{Limit: 65}}} {
 		if _, err := Inspect(t.Context(), &store, "owner", query); err == nil {
 			t.Fatalf("invalid query accepted: %+v", query)
 		}
@@ -162,6 +162,11 @@ func TestInspectStrictSelectorsAndContinuationBinding(t *testing.T) {
 	page, err := Inspect(t.Context(), &store, "owner", InspectQuery{Page: inspect.Request{View: "history", Filter: "inspect.binding", Limit: 1}, Seconds: 10, Points: 2})
 	if err != nil || page.Next == nil {
 		t.Fatal(page, err)
+	}
+	fresh, err := Inspect(t.Context(), &store, "owner", InspectQuery{Page: inspect.Request{View: "history", Filter: "inspect.binding", Offset: 1}, Seconds: 10, Points: 2})
+	if err != nil || fresh.SnapshotID == page.SnapshotID || len(fresh.Records) == 0 || fresh.Records[0].ID != "inspect.binding/0" ||
+		!strings.Contains(strings.Join(fresh.Notes, " "), "new observation") {
+		t.Fatalf("fresh history read did not start at the requested offset: %+v %v", fresh, err)
 	}
 	for _, query := range []InspectQuery{{Page: *page.Next, Seconds: 20}, {Page: *page.Next, Points: 3}} {
 		if _, err := Inspect(t.Context(), &store, "owner", query); err == nil {
