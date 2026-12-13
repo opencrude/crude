@@ -74,8 +74,8 @@ func TestEnsureErrandSessionIsOneAndReopens(t *testing.T) {
 	if !SessionIsErrand(w.SessionsByID[first.SessionID]) {
 		t.Fatalf("ensure did not root the session in Errand: %+v", w.SessionsByID[first.SessionID])
 	}
-	if !w.YoloForAgent(first.OrchID) {
-		t.Fatal("the workspace Errand did not start in automatic approval mode")
+	if w.YoloForAgent(first.OrchID) || w.BackendSession(first.SessionID).YoloEnabled() {
+		t.Fatal("creating Errand bypassed the configured approval policy")
 	}
 	if got := w.WorkspaceDB.Setting(workspaceErrandSessionKey); got != first.SessionID {
 		t.Fatalf("remembered Errand = %q, want %q", got, first.SessionID)
@@ -109,8 +109,8 @@ func TestEnsureErrandSessionIsOneAndReopens(t *testing.T) {
 	}
 	// An idle workspace agent is still a saved identity. Do not add a fake
 	// transcript row to keep it alive: it must survive before its first task.
-	w.SetYoloForAgent(first.OrchID, false)
-	if again := w.EnsureErrandSession(); again.Error != "" || w.YoloForAgent(first.OrchID) {
+	w.SetYoloForAgent(first.OrchID, true)
+	if again := w.EnsureErrandSession(); again.Error != "" || !w.YoloForAgent(first.OrchID) {
 		t.Fatal("ensuring a live Errand replaced the user's permission mode")
 	}
 	w.CloseAllSessions()
@@ -129,7 +129,7 @@ func TestEnsureErrandSessionIsOneAndReopens(t *testing.T) {
 		t.Fatal("reopened session lost its Errand role")
 	}
 	if w.YoloForAgent(resumed.OrchID) {
-		t.Fatal("reopening Errand replaced the saved permission mode")
+		t.Fatal("reopening Errand revived a previous live YOLO override")
 	}
 	if other := w.EnsureErrandSession(); other.SessionID != resumed.SessionID {
 		t.Fatalf("reopened workspace made a second Errand: %+v", other)

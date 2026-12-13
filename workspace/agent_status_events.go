@@ -179,7 +179,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 		}
 		if operation == "question" || operation == "questions" {
 			snapshot.Phase, snapshot.Detail, snapshot.NeedsAction = statuscenter.AgentQuestion, "Needs answer", true
-		} else if operation == conversation.PlanInvestigationHostOperation || !w.YoloForAgent(evt.AgentID) {
+		} else if conversation.RequiresHumanConsent(operation) || !w.YoloForAgent(evt.AgentID) {
 			snapshot.Phase, snapshot.Detail, snapshot.NeedsAction = statuscenter.AgentApproval, "Needs approval", true
 		} else {
 			snapshot.Phase, snapshot.Detail, snapshot.NeedsAction = statuscenter.AgentTool, "Working", false

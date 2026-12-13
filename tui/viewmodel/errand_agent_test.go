@@ -13,6 +13,7 @@ import (
 	"crude/agent/session"
 	"crude/internal/providersim"
 	"crude/tui/ui"
+	"crude/types/setting"
 )
 
 func errandToolReply(name string, arguments any, round int) providersim.Turn {
@@ -35,10 +36,17 @@ func TestErrandOpensAsAgentTabAndRunsTools(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			root := t.TempDir()
 			commandPath := filepath.Join(root, "fixture-language-server")
-			var calls atomic.Int32
+			var calls, reviews atomic.Int32
 			var sawContract atomic.Bool
 			server := providersim.New(t)
 			server.Respond(func(r providersim.Request) providersim.Turn {
+				if r.Model == "review-model" {
+					reviews.Add(1)
+					if len(r.Messages) != 1 || !strings.Contains(simulatedText(r.Messages[0].Parts), `"workspace_agent":true`) {
+						t.Error("reviewer did not receive the workspace role")
+					}
+					return providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"Requested fixture configuration."}`)
+				}
 				round := int(calls.Add(1))
 				if strings.Contains(simulatedText(r.System), "<workspace_agent>") {
 					sawContract.Store(true)
@@ -66,6 +74,7 @@ func TestErrandOpensAsAgentTabAndRunsTools(t *testing.T) {
 				}
 			})
 			runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), func(cfg *session.Config) {
+				cfg.Safety.AutoPermission = setting.AutoPermission{Enabled: "on", AccountID: "test", Model: "review-model", ModelType: "chat"}
 				profile := cfg.Agents.Profiles["default"]
 				role := session.DefaultAgentsConfig().Profiles["default"].Categories[session.CategoryErrand]
 				role.AccountID, role.Model, role.ModelSupportsTools = "test", "test-model", true
@@ -85,6 +94,9 @@ func TestErrandOpensAsAgentTabAndRunsTools(t *testing.T) {
 			}
 
 			openErrandHeader(t, app)
+			if app.ws.YoloForAgent(errand) {
+				t.Fatal("opening Errand enabled YOLO")
+			}
 			if app.AgentView.ActiveID() != errand || app.Win.ActiveTab() == nil || app.Win.ActiveTab().Title != app.agentTabTitle(errand) {
 				t.Fatal("opening Errand did not select its agent tab")
 			}
@@ -115,6 +127,9 @@ func TestErrandOpensAsAgentTabAndRunsTools(t *testing.T) {
 			}
 			if !sawContract.Load() {
 				t.Fatal("Errand's system prompt has no workspace-agent contract")
+			}
+			if reviews.Load() == 0 {
+				t.Fatal("Errand changed settings without review")
 			}
 			if calls.Load() != 3 {
 				t.Fatalf("the task was submitted more than once: %d requests", calls.Load())

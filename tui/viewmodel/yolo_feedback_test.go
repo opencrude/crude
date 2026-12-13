@@ -23,11 +23,11 @@ func TestYoloTransitionsUseOnePathAndDoNotImpersonateAssistant(t *testing.T) {
 	app.executeSlashCommand("/yolo")
 	projection := app.activeSessionProjection()
 	app.resolveSessionDecision(decision.ResultMsg{Target: projection.decision, Purpose: "yolo", Confirmed: true})
-	if !app.ws.YoloForAgent(id) || !app.OverlayState.IsYolo() {
-		t.Fatal("confirmed policy did not reach backend and header")
+	if !app.ws.YoloForAgent(id) {
+		t.Fatal("confirmed policy did not reach backend")
 	}
 	app.executeSlashCommand("/yolo")
-	if app.ws.YoloForAgent(id) || app.OverlayState.IsYolo() {
+	if app.ws.YoloForAgent(id) {
 		t.Fatal("/yolo did not restore the owning session's approval policy")
 	}
 	messages := state.Messages.Messages()

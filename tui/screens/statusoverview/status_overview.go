@@ -925,11 +925,6 @@ func (s *searchControl) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size
 }
 func (s *searchControl) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	prompt := ui.SearchGlyphEnd(s.owner.tokens)
-	if rendering.VisibleWidth(prompt) > r.W {
-		prompt = ""
-	}
-	s.field.SetPrompt(prompt)
 	s.field.Layout(ctx, ui.Rect{W: r.W, H: r.H})
 }
 func (s *searchControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {

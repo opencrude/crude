@@ -171,7 +171,7 @@ func (s *Screen) detach() {
 // once per attachment generation, after the document path is known.
 func (s *Screen) discover() {
 	k := s.k
-	if s.closed || s.kernels == nil || !s.hasDoc || k.discovered || k.discovering {
+	if s.closed || s.kernels == nil || !s.hasDoc || s.path == "" || k.discovered || k.discovering {
 		return
 	}
 	k.discovering = true
@@ -644,6 +644,10 @@ func (s *Screen) applyControl(msg controlMsg) {
 // queueRun adds the run of one code cell to the queue.
 func (s *Screen) queueRun(c *nbformat.Cell) {
 	if c == nil || c.Type != nbformat.CellCode {
+		return
+	}
+	if s.path == "" {
+		s.setMessage("Save the notebook before you run cells.", true)
 		return
 	}
 	if s.kernels == nil {

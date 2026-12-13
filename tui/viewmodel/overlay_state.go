@@ -2,7 +2,7 @@ package viewmodel
 
 import "crude/workspace"
 
-// OverlayState tracks floating-window input modes and durable safety state.
+// OverlayState tracks floating-window input modes.
 //
 // This is DISPLAY state: it tracks which UI mode is visible right now
 // (chat, text overlay, and file picker). Session settings and blocking prompts
@@ -11,7 +11,6 @@ import "crude/workspace"
 type OverlayState struct {
 	Mode             workspace.Mode
 	Blocking         bool
-	Yolo             bool
 	BlockedSessionID string
 	SettingsCategory string
 }
@@ -31,7 +30,5 @@ func (o *OverlayState) IsOverlay() bool                { return o.Mode != worksp
 func (o *OverlayState) Name() string                   { return workspace.ModeName(o.Mode) }
 func (o *OverlayState) SetBlocking(v bool)             { o.Blocking = v }
 func (o *OverlayState) IsBlocking() bool               { return o.Blocking }
-func (o *OverlayState) SetYolo(v bool)                 { o.Yolo = v }
-func (o *OverlayState) IsYolo() bool                   { return o.Yolo }
 func (o *OverlayState) SetBlockedSessionID(id string)  { o.BlockedSessionID = id }
 func (o *OverlayState) SetSettingsCategory(cat string) { o.SettingsCategory = cat }

@@ -81,14 +81,18 @@ func (b *IconButton) Tooltip() (string, Rect, bool) {
 
 // Attention marks stay distinguishable without color or a special font.
 var (
+	// IncognitoIcon identifies a private session (nf-fa-mask).
+	IncognitoIcon = ActionIcon{Text: "Incognito ·", Nerd: "\uef07"}
 	// SuccessIcon marks a completed item in a status column.
 	SuccessIcon = ActionIcon{Text: "+", Nerd: "\ueab2"}
 	// CheckIcon marks a selected or answered item.
 	CheckIcon = ActionIcon{Text: "*", Nerd: "\ueab2"}
 	// EditIcon identifies changes or an editable revision.
 	EditIcon = ActionIcon{Text: "*", Nerd: "\uea73"}
+	// InfoIcon marks information without a surrounding circle (nf-fa-info).
+	InfoIcon = ActionIcon{Nerd: "\uf129"}
 	// WarningIcon marks a warning that needs attention.
 	WarningIcon = ActionIcon{Text: "!", Nerd: "\uea6c"}
 	// ErrorIcon marks a failed operation.
-	ErrorIcon = ActionIcon{Text: "x", Nerd: "\uea87"}
+	ErrorIcon = ActionIcon{Text: "x", Nerd: "\uf00d"}
 )

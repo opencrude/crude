@@ -109,7 +109,7 @@ func TestStopKeepsTheRequestedCompaction(t *testing.T) {
 	}
 	// The shell's Stop: cancel any exclusive compaction, then the turn.
 	j.CancelCompaction(j.owner.ID)
-	j.CancelOrchestrator(j.owner.ID)
+	j.CancelOrchestrator(j.owner.ID, 0)
 	j.waitEvent(t, "the compaction after Stop", true, compactedEvent)
 	records := j.CompactionRecords(j.owner.ID)
 	if len(records) != 1 || records[0].OperationID != result.OperationID || records[0].State != sessiondb.CompactionCompleted {

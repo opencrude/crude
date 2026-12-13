@@ -819,6 +819,10 @@ func (s *Session) settleParkedRecovery(agentID, recoveryID string, generation ui
 	} else if err := sessiondb.SaveRecoveryCheckpoint(s.db, s.sessionID, parentCheckpoint); err != nil {
 		return fmt.Errorf("publish the cancelled incident: %w", err)
 	}
+	if !continued && cancelledChild == nil && currentOrchestrator != nil {
+		// The parked incident still excludes new turns until the cut is set.
+		currentOrchestrator.fenceStoppedInbox(generation)
+	}
 	s.recoveryMu.Lock()
 	if current, exists := s.pendingRecoveries[agentID]; exists &&
 		current.Status.ID == recoveryID && current.Status.Generation == generation {

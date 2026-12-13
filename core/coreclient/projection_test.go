@@ -43,6 +43,38 @@ func newProjection(t *testing.T, snapshot coreprotocol.WorkspaceSnapshot) *Works
 	return v
 }
 
+func TestWorkspaceViewYoloFollowsRootAcrossPartialUpdates(t *testing.T) {
+	snapshot := projectionFixture()
+	snapshot.Agents = append(snapshot.Agents,
+		agentstate.Snapshot{ID: "grandchild", ParentID: "child", SessionID: "s"},
+		agentstate.Snapshot{ID: "unrelated"})
+	view := newProjection(t, snapshot)
+	check := func(want bool) {
+		t.Helper()
+		for _, id := range []string{"root", "child", "grandchild"} {
+			if view.YoloForAgent(id) != want || view.YoloForAgent("unrelated") {
+				t.Fatalf("YOLO for %s must follow only its own root (%v)", id, want)
+			}
+		}
+	}
+	check(true)
+	apply := func(revision uint64, state agentstate.Snapshot, enabled bool) {
+		t.Helper()
+		state.Yolo, state.Messages = enabled, nil
+		if _, err := view.ApplyChanges(coreprotocol.AgentChangesResult{Revision: revision, Agents: []coreprotocol.AgentDelta{{
+			State: state, Conversation: transcript.Delta{BaseRevision: 1, Revision: 1},
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(2, snapshot.Agents[1], false)
+	check(false)
+	apply(3, snapshot.Agents[0], true)
+	check(false)
+	apply(4, snapshot.Agents[1], true)
+	check(true)
+}
+
 func TestWorkspaceViewIndependentStreamStablePointers(t *testing.T) {
 	snapshot := projectionFixture()
 	a, b := newProjection(t, snapshot), newProjection(t, snapshot)

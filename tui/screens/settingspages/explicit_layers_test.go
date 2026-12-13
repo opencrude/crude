@@ -32,22 +32,24 @@ func TestApplicationWorkspaceMarkerIsQuietAndDoesNotChangeValue(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			base := setting.App{Editor: setting.Editor{TabSize: 4}}
 			overrides := setting.WorkspaceOverrides{Editor: json.RawMessage(`{"tab_size":8}`)}
-			m := NewScoped(theme.DefaultDark(), base, nil, setting.ScopeApplication, base, overrides)
+			th := theme.DefaultDark()
+			th.Tree.Config.UseNerdFont = new(true)
+			m := NewScoped(th, base, nil, setting.ScopeApplication, base, overrides)
 			m.SelectCategory(catEditor)
-			s := NewSurface(theme.DefaultDark(), m)
-			h := ui.NewHost(theme.DefaultDark(), s)
+			s := NewSurface(th, m)
+			h := ui.NewHost(th, s)
 			h.Resize(size[0], size[1])
 			h.Layout()
 			buf := surface.NewCellBuffer(size[0], size[1])
 			h.Paint(buf)
-			if !strings.Contains(bufferPlain(buf), "This workspace") {
+			if !strings.Contains(bufferPlain(buf), "\uea73 This workspace") {
 				t.Fatal(bufferPlain(buf))
 			}
 			if m.AppSettings().Editor.TabSize != 4 || len(m.Edits()) != 0 {
 				t.Fatal("marker replaced Application values or dirtied draft")
 			}
 			for _, item := range m.CategoryItems() {
-				if item.Label == "Editor" && item.Detail != railWorkspaceMarker.ForFont(s.tokens.NerdFont()) {
+				if item.Label == "Editor" && item.Detail != "\uea73" {
 					t.Fatal("missing quiet rail marker")
 				}
 			}
@@ -56,9 +58,9 @@ func TestApplicationWorkspaceMarkerIsQuietAndDoesNotChangeValue(t *testing.T) {
 				if scope == setting.ScopeWorkspace {
 					stored = overrides
 				}
-				clean := NewScoped(theme.DefaultDark(), base, nil, scope, base, stored)
+				clean := NewScoped(th, base, nil, scope, base, stored)
 				for _, item := range clean.CategoryItems() {
-					if item.Detail == railWorkspaceMarker.ForFont(s.tokens.NerdFont()) {
+					if item.Detail != "" {
 						t.Fatal("marker on unoverridden Application or Workspace view")
 					}
 				}

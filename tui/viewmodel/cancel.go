@@ -1,13 +1,26 @@
 package viewmodel
 
 import (
+	"encoding/json"
+
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/decision"
 	"crude/tui/ui"
+	"crude/tui/wm"
 )
 
 // stopAgentOverlay asks before a run stops.
 const stopAgentOverlay ui.OverlayID = "stop-agent-confirm"
+
+// Each question owns a fresh screen, so a delayed answer cannot settle a
+// replacement question or displace another session decision.
+type stopPrompt struct {
+	target     stopTarget
+	projection *sessionProjection // nil when the agent has no visible deck
+}
+
+func (p stopPrompt) panelID() string { return "stop-agent/" + p.target.agent }
 
 // stopTarget binds consent to one run, not to whatever work the agent
 // happens to own when the user answers.
@@ -60,49 +73,129 @@ func (m *App) handleCancel() tea.Cmd {
 	return nil
 }
 
-// requestStopAgent asks before it stops a run. Esc and every Stop current run
-// item use it. Esc and the default choice both leave the work alone.
+// Esc and every Stop current run item share this exact-run decision.
 func (m *App) requestStopAgent(agentID string) {
 	target := m.currentStopTarget(agentID)
-	if target.agent == "" || m.overlayHost == nil || m.overlayHost.IsOpen(stopAgentOverlay) {
+	if target.agent == "" {
+		return
+	}
+	m.closeFinishedStopPrompt()
+	prompt := stopPrompt{target: target}
+	if m.agentPromptInlineEligible(agentID) && !m.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+		_, prompt.projection = m.sessionProjectionForAgent(agentID)
+	}
+	for screen, previous := range m.agents.stopping {
+		if previous.target != target {
+			continue
+		}
+		if previous.projection != prompt.projection {
+			// A repeated request can come from another tab. Retire the
+			// hidden question and its result before presenting a new one.
+			m.closeStopPrompt(screen, previous)
+			break
+		}
+		if prompt.projection != nil && prompt.projection.deck.Activate(prompt.panelID()) {
+			m.focusStopPrompt(prompt.projection, screen)
+		}
+		return
+	}
+	if m.ws.AppDefaults().UI.SkipAgentStopConfirmation {
+		m.stopAgentRun(target)
 		return
 	}
 	keep := "Keep running"
 	if target.incident != "" {
 		keep = "Keep for retry"
 	}
-	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title:        "Stop agent",
-		Question:     "Stop " + m.promptOwnerLabel(agentID) + "?",
-		Detail:       "This ends the run. You can still read the conversation and send a new message.",
-		Severity:     ui.ConfirmPromptWarning,
-		Width:        min(60, max(36, m.width-4)),
-		FocusedIndex: 1,
-		Buttons:      []ui.ConfirmButtonSpec{{Label: "Stop", ActionID: ui.ConfirmActionYes}, {Label: keep, ActionID: ui.ConfirmActionCancel}},
+	screen := decision.New(m.Theme)
+	screen.Show(decision.Spec{
+		Purpose: "stop-agent", Title: "Stop " + m.promptOwnerLabel(agentID) + "?",
+		Hint:    "This ends the run. You can still read the conversation and send a new message.",
+		Confirm: decision.Answer{Label: "Stop"}, Cancel: decision.Answer{Label: keep},
+		RememberLabel: "Stop and do not ask again", ConfirmDanger: true, ReadingLayout: true,
+		SemanticsLabel: "Stop agent",
 	})
-	m.agents.stopping = target
-	m.openOneShotConfirm(stopAgentOverlay, frame, func(index int) tea.Cmd {
-		m.agents.stopping = stopTarget{}
-		if index == 0 && target == m.currentStopTarget(agentID) && m.cancelAgentTurn(agentID) {
-			m.dismissAgentPromptFor(agentID)
+	if m.agents.stopping == nil {
+		m.agents.stopping = make(map[*decision.Screen]stopPrompt)
+	}
+	m.agents.stopping[screen] = prompt
+	if projection := prompt.projection; projection != nil {
+		panel := sessionDecisionPanel(screen, "Stop agent")
+		panel.ID, panel.OwnerID, panel.FocusID = prompt.panelID(), agentID, screen.InitialFocus()
+		if active := projection.deck.Active(); active != nil && active.Policy == ui.PanelBlocking {
+			// Esc on a permission request must preserve the unanswered request.
+			panel.Policy, panel.BlockingGroup = active.Policy, active.BlockingGroup
 		}
-		return nil
+		projection.deck.Open(panel)
+		projection.deck.Activate(panel.ID)
+		m.focusStopPrompt(projection, screen)
+		return
+	}
+
+	screen.SetSurfaceBackground(ui.PlacementSurface(true))
+	w, h := fitFloatingSize(m.width, m.height, 68, 12, 32, 8)
+	frame := ui.NewWindowFrameWidget(m.Theme, "stop-agent/frame", ui.FrameDialog, "Stop agent", screen, nil, false, w, h)
+	frame.Frame().SetIcon(ui.ConfirmPromptWarning.Icon(m.rootHost.Tokens().NerdFont()))
+	frame.Frame().SetBorderAccent(ui.ColorWarning)
+	frame.Host().Focus(screen.InitialFocus())
+	fw := wm.NewFloatingWindow(string(stopAgentOverlay), "Stop agent", frame, w, h,
+		wm.WithDecoration(true), wm.WithMovable(true), wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
+	wm.CenterOnScreen(fw, m.width, m.height)
+	m.overlayHost.RegisterContentHandler(stopAgentOverlay, func(_ *ui.OverlayHost, window *wm.FloatingWindow, _, _ int, msg tea.Msg) tea.Cmd {
+		return m.forwardEventToWindowContent(window, msg)
 	})
+	m.overlayHost.Open(stopAgentOverlay, fw, ui.ModalDialogPolicy(), func() { delete(m.agents.stopping, screen) })
+	m.forceFrame()
+}
+
+func (m *App) focusStopPrompt(projection *sessionProjection, screen *decision.Screen) {
+	if projection == m.activeSessionDeck() {
+		m.setTermDockFocused(false)
+		m.FocusStack.Clear()
+		projection.deckFocused, projection.deckFocus = true, screen.InitialFocus()
+	}
+	projection.deckHost.MarkLayout()
+	m.forceFrame()
+}
+
+func (m *App) closeStopPrompt(screen *decision.Screen, prompt stopPrompt) {
+	delete(m.agents.stopping, screen)
+	if prompt.projection != nil {
+		m.closeProjectionPanel(prompt.projection, prompt.panelID())
+	} else {
+		m.overlayHost.Close(stopAgentOverlay)
+	}
+	m.forceFrame()
+}
+
+func (m *App) resolveStopAgent(msg decision.ResultMsg) tea.Cmd {
+	prompt, ok := m.agents.stopping[msg.Target]
+	if !ok {
+		return nil
+	}
+	m.closeStopPrompt(msg.Target, prompt)
+	if !msg.Confirmed || !m.stopAgentRun(prompt.target) || !msg.Remember {
+		return nil
+	}
+	// Stop immediately. Saving the preference must neither delay nor replay it.
+	return m.saveRememberedChoice("skip_agent_stop_confirmation", json.RawMessage("true"),
+		func() bool { return !m.asyncIOStopped.Load() }, func() tea.Cmd { return nil }, func() {})
+}
+
+func (m *App) stopAgentRun(target stopTarget) bool {
+	if target != m.currentStopTarget(target.agent) || !m.cancelAgentTurn(target.agent) {
+		return false
+	}
+	m.dismissAgentPromptFor(target.agent)
+	return true
 }
 
 // closeFinishedStopPrompt removes the question when the run ended by itself.
 func (m *App) closeFinishedStopPrompt() {
-	target := m.agents.stopping
-	if target.agent == "" || m.overlayHost == nil {
-		return
-	}
-	if !m.overlayHost.IsOpen(stopAgentOverlay) {
-		m.agents.stopping = stopTarget{}
-		return
-	}
-	if target != m.currentStopTarget(target.agent) {
-		m.agents.stopping = stopTarget{}
-		m.overlayHost.Close(stopAgentOverlay)
+	for screen, prompt := range m.agents.stopping {
+		if prompt.target != m.currentStopTarget(prompt.target.agent) {
+			m.closeStopPrompt(screen, prompt)
+		}
 	}
 }
 

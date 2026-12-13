@@ -155,6 +155,9 @@ func (s *Session) SetYolo(enabled bool) {
 	if s.yolo.Swap(enabled) == enabled {
 		return
 	}
+	if enabled {
+		s.wakePermissionWaiters()
+	}
 	if s.logger != nil {
 		s.logger.Info("SAFETY", "yolo", "enabled", enabled)
 	}
@@ -176,6 +179,10 @@ func (s *Session) HandleSettingsSave(tuiSettings setting.Settings) error {
 
 // saveSettingsLocked requires settingsOperationMu, delegationMu and mu.
 func (s *Session) saveSettingsLocked(tuiSettings setting.Settings) error {
+	if s.incognito {
+		tuiSettings.SessionMemoryEnabled = s.memoryOverride
+		tuiSettings.SessionTurnLogs = s.turnLogsOverride
+	}
 	l := s.logger
 
 	oldDelegation := s.cfg.IsMultiAgentEnabled()
@@ -256,15 +263,12 @@ func (s *Session) saveSettingsLocked(tuiSettings setting.Settings) error {
 	s.provider = configuredProvider
 	provider.MergeModelCap(mainCat.Model, slices.Contains(mainCat.ModelModalities, provider.ModalityImage), mainCat.ModelSupportsTools)
 	provider.MergeModelModalities(mainCat.Model, mainCat.ModelModalities)
-	if s.turnLogsOverride != nil {
-		s.cfg.TurnLogsEnabled = *s.turnLogsOverride
-	}
+	s.applyTurnLogsLocked()
 	// Publish the saved config after setting all of its fields. A route change
 	// can wake a live retry as soon as the runtime profile sees it.
 	if s.runtimeProfile != nil {
 		s.runtimeProfile.UpdateBase(s.cfg)
 	}
-	s.logger.SetTurnEnabled(s.cfg.TurnLogsEnabled)
 
 	if connectionChanged {
 		l.Info("CONFIG", "account_switch", "from", oldMain.AccountID, "to", mainCat.AccountID,
@@ -446,6 +450,10 @@ func (s *Session) settingsSnapshotLocked() setting.Settings {
 			settings.TurnLogsEnabled = "on"
 		}
 	}
+	if s.incognito {
+		settings.SessionMemoryEnabled, settings.SessionTurnLogs = new(false), new(false)
+		settings.TurnLogsEnabled = "off"
+	}
 	settings.SessionDisabledCapabilities = s.DisabledCapabilities()
 	if s.multiAgentOverride != nil {
 		settings.Agents.Enabled = *s.multiAgentOverride
@@ -557,10 +565,7 @@ func (s *Session) rebuildEffectiveConfigLocked() {
 	if s.multiAgentOverride != nil {
 		applySessionMultiAgent(s.cfg, *s.multiAgentOverride)
 	}
-	if s.turnLogsOverride != nil {
-		s.cfg.TurnLogsEnabled = *s.turnLogsOverride
-	}
-	s.logger.SetTurnEnabled(s.cfg.TurnLogsEnabled)
+	s.applyTurnLogsLocked()
 	s.applySubAgentLimitLocked()
 	if s.runtimeProfile != nil {
 		s.runtimeProfile.UpdateBase(s.cfg)

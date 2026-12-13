@@ -12,6 +12,8 @@ import (
 // reference family.
 func (v *WorkspaceView) installSession(s *workspace.Session, snapshot coreprotocol.SessionSnapshot, base setting.Settings) {
 	s.AgentID, s.CreatedAt = snapshot.AgentID, snapshot.CreatedAt
+	s.Incognito = snapshot.Incognito
+	s.CanIncognito = v.Client != nil && snapshot.Creator.Epoch != 0 && snapshot.Creator == v.Client.Owner()
 	effective := base
 	settings := snapshot.Settings
 	effective.SessionMainAgent, effective.Model = settings.MainAgent, settings.Model

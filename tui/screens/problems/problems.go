@@ -620,7 +620,7 @@ func (s *Screen) countParts(compact bool) []countPart {
 			if compact || s.Bounds().W <= 60 {
 				label = ui.DiagnosticCount(severity+1, count, s.tokens.NerdFont())
 			} else if s.tokens.NerdFont() {
-				label = ui.DiagnosticGlyph(severity+1, true) + " " + label
+				label = ui.DiagnosticGlyph(severity+1, true) + label
 			}
 			parts = append(parts, countPart{label, severityRole(Severity(severity))})
 		}

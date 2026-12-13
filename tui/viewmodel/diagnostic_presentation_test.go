@@ -22,7 +22,7 @@ import (
 
 func diagnosticTestPrefix(app *App) string {
 	if app.rootHost.Tokens().NerdFont() {
-		return "\uea87 "
+		return "\uf00d "
 	}
 	return ""
 }

@@ -123,7 +123,7 @@ func TestScreenPaintsGutterDiagnosticsAndScrollbar(t *testing.T) {
 	}
 	// Diagnostic icon on error line (scrollY=0 → line index 3 is row 3).
 	diagRow := shelleditor.PlainRow(buf, 3, 40)
-	if !strings.HasPrefix(strings.TrimSpace(diagRow), "E ") && !strings.HasPrefix(strings.TrimSpace(diagRow), "\uea87 ") {
+	if !strings.HasPrefix(strings.TrimSpace(diagRow), "E ") && !strings.HasPrefix(strings.TrimSpace(diagRow), "\uf00d ") {
 		t.Fatalf("expected diagnostic gutter icon on error line, got %q", diagRow)
 	}
 	sbX := shelleditor.ScrollbarColumn(buf, 0)

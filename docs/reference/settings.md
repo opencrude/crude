@@ -122,7 +122,8 @@ logger; no workspace log flag is written.
 
 **Memory** in `/settings` controls workspace memory for that session. It is
 on by default. Off stops automatic recall and learning, memory-backed history
-search and memory tools, including feedback. It does not erase existing memory
+search and memory tools, including feedback. It also stops copying new prompts
+and their attachments into application history, including queued input and steering. It does not erase existing memory
 or stop the ordinary conversation transcript. It applies at the next session
 turn and cancels that session's outstanding memory jobs then. Other sessions
 and the user's workspace Memory browser are not switched off. On restores
@@ -241,6 +242,13 @@ the minimap uses the same scroll model and hides in narrow panes. Reset removes
 only explicit choices and restores live inheritance. See
 [orientation](editor.md#indentation-guides-and-minimap) for sampling and geometry
 bounds. The remaining semantic work is tracked in [Complete editor experience](../plans/editor-parity.md).
+
+### Stop confirmation
+
+**Application settings → General → Conversations → Confirm stopping agents**
+is on by default. Esc in an empty composer and **Stop current run** ask before
+stopping the agent. **Stop and do not ask again** stops that run and turns off
+confirmation across workspaces. Turn the setting on to restore the question.
 
 ### Session clear defaults
 
@@ -792,9 +800,9 @@ Errand is the workspace helper. Its role name is its only display name;
 its role ID is `errand`. It has the Main
 Agent's full tool set: it can research,
 install and configure workspace tools. It has no shipped allow-list, deny-list
-or read-only policy. Explicit user tool choices still apply. Its workspace
-session starts with automatic approval once, at creation; reopening it preserves
-the saved permission mode.
+or read-only policy. Explicit user tool choices still apply. Errand uses
+the configured Auto Review or manual policy, not implicit YOLO. A live
+`/yolo` override ends when the session closes.
 
 **Instructions extend policy; they do not replace it.** `agent/prompt/` owns the
 canonical model-neutral root/child policy and specialized background-job
@@ -1048,6 +1056,11 @@ agent reviews eligible operations only when
 a permission prompt would otherwise be required and YOLO is off. Children keep
 their existing capability policies; this setting does not loosen those policies.
 
+The session identifies the workspace Errand to the reviewer by role, never by
+its display name or tool arguments. A background investigation need not have
+a recent human message. Tool discovery, version checks and non-secret setup
+probes are ordinary work. An automatic notice does not authorize a fix.
+
 The reviewer sees the exact action and arguments, the command checker's
 finding, the OS, shell and workspace path, the user's latest requests (up to
 64 and 24 KB in total, so short replies such as "ok" do not push an earlier
@@ -1154,7 +1167,7 @@ of named system directories such as `/etc` and `/usr`. An absolute path under
 `/tmp` or a user's project is not a system path merely because it begins with
 `/`; normal command classification and approval rules still apply.
 
-Defaults: human handling for denied and unresolved reviews, low thinking effort,
+Defaults: tell the agent about denied and unresolved reviews, low thinking effort,
 automatic response format, 15 seconds per
 attempt, 256 initial output tokens, three total attempts, 4x retry growth, a
 1,024-token retry ceiling and a 64 KiB complete-argument default (configurable
@@ -1732,9 +1745,8 @@ Intelligence:
   200,000 tokens when first turning on; the offered value alone does not store
   a choice while Off. Enabled modes require a positive limit.
 
-To turn suggestions on, open an editor and select **Errand** (the wand or `E`) in the header and
-choose **When I ask**
-or **As I type**. If suggestions are off, Crude opens the shared confirmation
+To turn suggestions on, open an editor and select the **Errand** star in the header.
+Choose **When I ask** or **As I type**. If suggestions are off, Crude opens the shared confirmation
 dialog: “Turn on suggestions in this workspace?” The dialog says where the
 code goes and that requests count toward the hourly limit. **Cancel** has
 focus. Choose **Turn on** to save the mode or **Cancel** to leave it off.

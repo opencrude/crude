@@ -190,6 +190,9 @@ func (w *Workspace) prepareSessionLifecycle(id string, cfg *session.Config, home
 // session like any other. The source keeps running unchanged.
 func (w *Workspace) PrepareForkSession(sourceID string) (*SessionLifecycleOperation, error) {
 	source := w.SessionsByID[sourceID]
+	if source != nil && source.Incognito {
+		return nil, errors.New("you cannot fork an Incognito session")
+	}
 	if source == nil || source.backend == nil {
 		return nil, errors.New("only an open session can be forked")
 	}
@@ -310,13 +313,9 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 			}
 		}
 		if op.rememberErrand {
-			// The saved workspace identity survives even if startup fails.
+			// Retain the identity, not a permission override. Errand uses
+			// the same configured review policy as any other session.
 			backend.Retain()
-			// Apply the workspace default once. Resume preserves the user's
-			// permission mode, just like ensuring an already-live session.
-			if created {
-				backend.SetYolo(true)
-			}
 		}
 		backend.SetWorkDir(op.root)
 		backend.SetMemoryStore(op.database.Memory)
@@ -351,6 +350,7 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		}
 		owner = NewSession(backend.SessionID(), backend.SessionDir(), backend.DB(), op.logger)
 		owner.attachBackend(backend)
+		owner.CanIncognito = created && !op.rememberErrand && op.fork == nil
 		owner.installSettings(backend.SettingsSnapshots())
 		result.cold = true
 		result.registryErr = op.database.RegisterSession(owner.SessionID, op.root, filepath.Base(op.root), backend.ModelName(), backend.SettingsSnapshot().ProviderID)

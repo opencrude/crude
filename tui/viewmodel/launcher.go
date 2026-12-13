@@ -234,7 +234,13 @@ func (m *App) refreshLauncherAsync(cwd string) {
 		return
 	}
 	files, remote := m.ws.(shellport.ClientFiles)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The first inventory can include thousands of saved folders. Give it
+	// the same budget as the detached startup chooser, not every refresh.
+	budget := 10 * time.Second
+	if len(m.workspaces.infos) == 0 {
+		budget = 20 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	m.workspaces.listCancel = cancel
 	m.runDetachedAsyncCmd(func() tea.Msg {
 		defer cancel()

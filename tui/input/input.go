@@ -97,13 +97,14 @@ var availableCmds = []CmdInfo{
 	{Name: "history", Label: "history", Desc: "Search and reuse prompts with their attachments"},
 	{Name: "loop", Label: "loop", Desc: "Schedule and manage recurring session prompts in the core", Args: true},
 	{Name: "memory", Label: "memory", Desc: "Browse durable workspace memory"},
+	{Name: "incognito", Label: "incognito", Desc: "Turn Incognito on or off before the first message"},
 	{Name: "skills", Label: "skills", Desc: "Search and activate or deactivate skills", Args: true},
 	{Name: "mcps", Label: "mcps", Desc: "Search and activate or deactivate MCPs", Args: true},
 	{Name: "settings", Label: "settings", Desc: "Open session AI settings (models and multi-agent)"},
 	{Name: "fast", Label: "fast", Desc: "Toggle the provider's fast tier for this session's main agent"},
 	{Name: "ultrafast", Label: "ultrafast", Desc: "Toggle the provider's fastest tier for this session's main agent"},
 	{Name: "flex", Label: "flex", Desc: "Toggle the slower, cheaper flex tier (slow mode) for this session's main agent"},
-	{Name: "yolo", Label: "yolo", Desc: "Disable ALL safety checks (DANGEROUS)"},
+	{Name: "yolo", Label: "yolo", Desc: "Skip approval prompts for permitted actions. Blocked actions stay blocked."},
 }
 
 // hiddenCmds are commands the shell runs but does not list.

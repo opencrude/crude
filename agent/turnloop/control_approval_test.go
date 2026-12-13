@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/agent/provider"
 	"crude/agent/safety"
@@ -50,10 +51,14 @@ func TestCrudeControlApprovalPromptsHumanThroughBatchExecutor(t *testing.T) {
 
 func TestCrudeControlResolvedApprovalMatrix(t *testing.T) {
 	for _, effect := range []control.Effect{control.Write, control.Delete, control.Execute} {
-		for _, mode := range []string{"manual", "deny", "cancel", "reviewer", "yolo"} {
+		for _, mode := range []string{"manual", "deny", "cancel", "reviewer", "yolo", "child-toggle"} {
 			t.Run(string(effect)+"/"+mode, func(t *testing.T) {
 				a := newPermissionLifecycleAgent(t)
 				a.Yolo = mode == "yolo"
+				if mode == "child-toggle" {
+					a.Depth = 1
+					a.YoloMode = func() bool { return a.Yolo }
+				}
 				request := control.Request{ID: "exact", CommandID: "terminal.operation", Input: json.RawMessage(`{"id":"terminal-1"}`)}
 				approval := control.NewApproval(request, control.Descriptor{ID: request.CommandID, Scope: control.Domain, Effect: effect})
 				calls, effects, blocks := 0, 0, 0
@@ -80,8 +85,11 @@ func TestCrudeControlResolvedApprovalMatrix(t *testing.T) {
 						return tools.ToolResult{}, approval
 					}
 					want := mode
-					if mode == "manual" {
+					switch mode {
+					case "manual":
 						want = "human"
+					case "child-toggle":
+						want = "yolo"
 					}
 					if origin != want {
 						t.Errorf("authorization origin %q want %q", origin, want)
@@ -89,7 +97,7 @@ func TestCrudeControlResolvedApprovalMatrix(t *testing.T) {
 					effects++
 					return tools.ToolResult{Content: `{"request_id":"exact","state":"committed"}`}, nil
 				}
-				ctx, cancel := context.WithCancel(t.Context())
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 				defer cancel()
 				responses := make(chan conversation.BlockResponse, 1)
 				call := provider.ToolCall{ID: "call", InternalID: "internal", Function: provider.FunctionCall{Name: "crude_control", Arguments: `{"command":"terminal.operation","arguments":{"id":"terminal-1"}}`}}
@@ -98,6 +106,10 @@ func TestCrudeControlResolvedApprovalMatrix(t *testing.T) {
 						return
 					}
 					blocks++
+					if mode == "child-toggle" {
+						a.Yolo = true
+						return
+					}
 					data := event.Data.(map[string]string)
 					if data["operation"] == "Read" || data["risk"] != wantRisk.String() {
 						t.Errorf("wrong prompt: %v", data)
@@ -119,6 +131,9 @@ func TestCrudeControlResolvedApprovalMatrix(t *testing.T) {
 				}
 				if (mode == "yolo" || mode == "reviewer") && blocks != 0 {
 					t.Fatal("unnecessary human prompt")
+				}
+				if mode == "child-toggle" && blocks != 1 {
+					t.Fatal("expected one pending request before the mode changed")
 				}
 			})
 		}

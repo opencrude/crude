@@ -39,6 +39,7 @@ type WindowFrame struct {
 	// an open dialog.
 	borderAccent, titleAccent       SemanticColor
 	hasBorderAccent, hasTitleAccent bool
+	tabStatus                       TabStatus
 	// Optional title-bar buttons left of close, rightmost first (JetBrains
 	// tool-window style). A click emits "window.titleaction" with the
 	// button's ID as payload.
@@ -91,6 +92,9 @@ func (f *WindowFrame) SetContent(c Component) { f.content = c }
 
 // Content returns the body component, or nil.
 func (f *WindowFrame) Content() Component { return f.content }
+
+// SetTabStatus decorates the title when it replaces a single tab.
+func (f *WindowFrame) SetTabStatus(status TabStatus) { f.tabStatus = status }
 
 // SetClosable toggles the close button.
 func (f *WindowFrame) SetClosable(v bool) { f.closable = v }
@@ -392,7 +396,9 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 	}
 	// Title in top border
 	title := f.title
-	if f.icon != "" {
+	if prefix := f.tabStatus.prefix(f.tokens); prefix != "" {
+		title = prefix + title
+	} else if f.icon != "" {
 		title = f.icon + " " + title
 	}
 	if title != "" {
@@ -414,6 +420,7 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 			// complete CJK/emoji grapheme clusters and the close/action regions.
 			title = rendering.TruncateVisual(title, avail, "…")
 			buf.WriteString(ox+tx, oy, " "+title+" ", titleFG, bg, cell.AttrBold)
+			f.tabStatus.paint(buf, ox+tx+1, oy, title, bg, cell.AttrBold, f.tokens, ctx.Frame)
 		}
 	}
 	// Close button

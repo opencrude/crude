@@ -80,6 +80,22 @@ func (e *Editor) languageChanged() {
 	e.eachView(func(view *Editor) { view.initChroma() })
 }
 
+// DocumentPreview resolves the same explicit choice and document name as
+// highlighting, including named buffers which do not yet have a file path.
+func (e *Editor) DocumentPreview() catalog.Preview {
+	choice := e.LanguageChoice()
+	if choice == "" {
+		return catalog.Current().PreviewForPath(e.languagePath())
+	}
+	if format := syntaxChoices().byID[choice].preview; format != "" {
+		return format
+	}
+	if language, ok := e.catalogLanguage(); ok && language.MarkdownPreview {
+		return catalog.PreviewMarkdown
+	}
+	return ""
+}
+
 // LanguageName is the display name of the language that highlights the
 // document now.
 func (e *Editor) LanguageName() string {

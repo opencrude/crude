@@ -60,11 +60,13 @@ func (r *sessionProjectionRegistry) Get(session *workspace.Session) *sessionProj
 		return nil
 	}
 	if projection := r.items[session]; projection != nil {
+		projection.settings.SetIncognito(session.Incognito)
 		return projection
 	}
 
 	var effective, base = sessionSettingsSnapshot(session)
 	settings := sessionsettings.New(r.theme, effective, base, sessionSettingsOverrides(session))
+	settings.SetIncognito(session.Incognito)
 	deck := ui.NewPanelDeck("session-deck", ui.NewTokenSet(r.theme))
 	projection := &sessionProjection{
 		backgroundJobs: backgroundjobs.New(r.theme),

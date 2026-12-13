@@ -454,6 +454,9 @@ func (m *App) recordInputPrompt(input provider.UserInput) tea.Cmd {
 }
 
 func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Reference, targets ...attachment.Target) tea.Cmd {
+	if owner := m.ws.SessionsByID()[sessionID]; owner != nil && !owner.RetainPrompts() {
+		return nil
+	}
 	if cmd, handled := m.recordRemoteSessionPrompt(sessionID, text, refs, targets...); handled {
 		return cmd
 	}

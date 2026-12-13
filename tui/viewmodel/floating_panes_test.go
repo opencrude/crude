@@ -13,6 +13,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/window"
+	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -184,6 +185,45 @@ func TestPaneWindowTabMenu(t *testing.T) {
 	_ = app.View()
 	if app.Win.IsFloating(app.Win.GroupOf(tab)) || len(app.panes.layout.windows) != 0 {
 		t.Fatal("Move to Main Area did not dock the tab")
+	}
+}
+
+func TestAgentTabStatusFollowsSplitAndWindow(t *testing.T) {
+	app := newFullTestApp(t)
+	ws := wsOf(app)
+	ws.Logger = stubLogger{}
+	app.Theme.Tree.Config.UseNerdFont = new(true)
+	app.rootHost.SetTheme(app.Theme)
+	app.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
+	for _, id := range []string{"Lee", "Ali", "Sam"} {
+		app.AddOrchestrator(id)
+		n := ws.AgentMgr.Node(id)
+		n.Label, n.State.Running = id, true
+		ws.Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: id}, Phase: statuscenter.AgentTool})
+	}
+	app.syncAgentWindowTabs()
+	right := app.Win.SplitGroup(app.Win.ActiveGroup(), ui.Horizontal, false)
+	lee := app.Win.TabByTitle(app.agentTabTitle("Lee")).ID
+	app.Win.MoveTabToGroup(lee, right, 0)
+	app.focusMainGroup(right)
+	app.paintShellFrame()
+	g := app.panes.layout.groups[right]
+	head := activityAgents.Icon(true) + " "
+	if text := paneJourneyText(app, g.screen(g.tabs.Bounds())); !strings.Contains(text, head+"Lee") {
+		t.Fatalf("split strip: %q", text)
+	}
+	app.openTabInWindow(lee)
+	app.paintShellFrame()
+	group := app.Win.GroupOf(lee)
+	if text := paneWindowText(t, app, group); !strings.Contains(text, head+"Lee") {
+		t.Fatal("missing single-tab title status")
+	}
+	if !app.Win.MoveTabToGroup(app.Win.TabByTitle(app.agentTabTitle("Ali")).ID, group, 0) {
+		t.Fatal("could not move Ali into the window")
+	}
+	app.paintShellFrame()
+	if text := paneWindowText(t, app, group); !strings.Contains(text, head+"Lee") || !strings.Contains(text, head+"Ali") {
+		t.Fatalf("missing floating tab status: %.300q", text)
 	}
 }
 

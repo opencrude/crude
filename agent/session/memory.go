@@ -28,7 +28,7 @@ const (
 // Changing it in Settings does not interrupt the currently admitted turn.
 func (s *Session) applyMemoryForTurn() {
 	s.mu.Lock()
-	enabled := s.memoryOverride == nil || *s.memoryOverride
+	enabled := s.memoryEnabledLocked()
 	changed := s.memoryJobs.apply(enabled)
 	s.mu.Unlock()
 	if changed && enabled {

@@ -245,7 +245,7 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 		}
 		detail := ""
 		nerd := panelchrome.NerdFont(m.Theme)
-		icon, tone := ui.ActionIcon{Nerd: "\ueb91"}.ForFont(nerd), ui.ColorAccent
+		icon, tone := ui.ActionIcon{Nerd: "\ueb08"}.ForFont(nerd), ui.ColorAccent // cod-hubot
 		if n.IsOrchestrator() {
 			icon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}.ForFont(nerd)
 		}
@@ -256,7 +256,7 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 		case n.IsCompleted():
 			icon = ui.SuccessIcon.ForFont(nerd)
 		case minimized:
-			icon, tone = ui.ActionIcon{Nerd: "\ueafc"}.ForFont(nerd), ui.ColorMuted
+			icon, tone = ui.ActionIcon{Nerd: "\ueaba"}.ForFont(nerd), ui.ColorMuted // cod-chrome_minimize
 		}
 		if minimized && detail == "" {
 			detail = "minimized"
@@ -269,6 +269,12 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 			folded = m.agents.branchFolded(n.ID, working)
 		}
 		tooltip := label
+		if nerd && m.incognitoAgent(n.ID) {
+			tooltip += "\nIncognito"
+			if !n.IsActive() && !n.IsCompleted() && !minimized && (!folded || !working) {
+				icon, label = ui.IncognitoIcon.Nerd, workspace.AgentDisplayLabel(n)
+			}
+		}
 		if folded {
 			// Reserve running status before the count. A child still working
 			// always has a marker, even when its branch is closed.
@@ -630,6 +636,9 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return nil
 		}
 		return m.retryAgentRecovery(payload.AgentID)
+	case "shellchat.incognito":
+		id, _ := action.Payload.(string)
+		return m.toggleIncognito(id)
 	case chatprojection.ChatToggleActionID:
 		payload, ok := action.Payload.(chatprojection.ChatTogglePayload)
 		if !ok {

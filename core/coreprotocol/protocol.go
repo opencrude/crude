@@ -27,7 +27,9 @@ const (
 	Snapshot     = "workspace.snapshot"
 	AgentChanges = "agent.changes"
 	NewSession   = "session.create"
-	OpenSession  = "session.open"
+	// SessionIncognito changes privacy only for a new empty session.
+	SessionIncognito = "session.incognito"
+	OpenSession      = "session.open"
 	// ForkSession copies an open session (SessionID) into a new one and opens it.
 	ForkSession = "session.fork"
 	// EnsureSession returns the workspace's one Errand session, reopening the
@@ -199,6 +201,8 @@ type AttachResult struct {
 }
 
 type SessionSnapshot struct {
+	Incognito  bool                  `json:"incognito,omitempty"`
+	Creator    Owner                 `json:"creator,omitzero"`
 	ID         string                `json:"id"`
 	AgentID    string                `json:"agent_id"`
 	CreatedAt  time.Time             `json:"created_at"`
@@ -289,6 +293,12 @@ type SessionClearPlan struct {
 	Label     string               `json:"label"`
 	Token     string               `json:"token"`
 	Keep      setting.SessionClear `json:"keep"`
+}
+
+// IncognitoRequest sets an explicit state so stale input cannot invert it.
+type IncognitoRequest struct {
+	SessionID string `json:"session_id"`
+	Enabled   bool   `json:"enabled"`
 }
 
 type SessionRequest struct {

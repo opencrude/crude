@@ -21,7 +21,10 @@ type Orchestrator struct {
 	RuntimeEpoch   uint64
 	RunID          string
 	RunVersion     uint64
-	passiveThrough int64
+	// The idle loop drains this journal prefix without starting another run.
+	// A negative value fences wake-ups until a failed boundary read succeeds.
+	passiveThrough  atomic.Int64
+	stoppedChildren map[string]string // child run -> agent, guarded by turnMu
 
 	turnMu         sync.Mutex
 	turnGeneration uint64
@@ -61,7 +64,7 @@ func (o *Orchestrator) reserveTurn(input provider.UserInput, deliveries []collab
 	ctx, cancel := context.WithCancel(context.Background())
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
-	if o.closing.Load() || o.turnCancel != nil {
+	if o.closing.Load() || o.turnCancel != nil || len(deliveries) != 0 && o.passiveThrough.Load() != 0 {
 		cancel()
 		return turnRequest{}, false
 	}
@@ -193,6 +196,17 @@ func (o *Orchestrator) endTurn(generation uint64) []string {
 		o.turnMu.Unlock()
 		return nil
 	}
+	if o.turnCancelling && !o.closing.Load() && o.RuntimeEpoch != 0 {
+		// Keep the turn slot until the journal cut is installed, but don't
+		// hold the admission lock across storage or delay context cancellation.
+		o.turnMu.Unlock()
+		o.fenceStoppedInbox(generation)
+		o.turnMu.Lock()
+		if generation != o.turnGeneration {
+			o.turnMu.Unlock()
+			return nil
+		}
+	}
 	cancel := o.turnCancel
 	o.turnCancel = nil
 	o.turnCancelling = false
@@ -210,24 +224,25 @@ func (o *Orchestrator) endTurn(generation uint64) []string {
 
 // CancelTurn synchronously marks the current generation as cancelling before
 // invoking its context cancel function. A later turn can never observe it.
-func (o *Orchestrator) CancelTurn() (bool, []string) {
+func (o *Orchestrator) CancelTurn() (bool, collaboration.Run) {
 	return o.cancelTurnForGeneration(0)
 }
 
 // Zero selects the current turn for an ordinary immediate Stop. Recovery
 // actions supply their captured generation so a replaced context is never hit.
-func (o *Orchestrator) cancelTurnForGeneration(expected uint64) (bool, []string) {
+func (o *Orchestrator) cancelTurnForGeneration(expected uint64) (bool, collaboration.Run) {
 	if o == nil {
-		return false, nil
+		return false, collaboration.Run{}
 	}
 	o.turnMu.Lock()
 	if o.turnCancel == nil || expected != 0 && o.turnGeneration != expected {
 		o.turnMu.Unlock()
-		return false, nil
+		return false, collaboration.Run{}
 	}
+	run := collaboration.Run{ID: o.RunID, AgentID: o.ID, RuntimeEpoch: o.RuntimeEpoch, Version: o.RunVersion}
 	if o.turnCancelling {
 		o.turnMu.Unlock()
-		return true, nil
+		return true, run
 	}
 	o.turnCancelling = true
 	cancel := o.turnCancel
@@ -237,7 +252,7 @@ func (o *Orchestrator) cancelTurnForGeneration(expected uint64) (bool, []string)
 	if runner := o.subAgentRunner(); runner != nil {
 		runner.CancelActiveForTurn(generation)
 	}
-	return true, nil
+	return true, run
 }
 
 func (o *Orchestrator) cancelCollaborationRun(runID string, expectedVersion, appliedVersion uint64) error {

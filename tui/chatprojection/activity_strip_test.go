@@ -413,7 +413,7 @@ func TestActivityStripFollowsFontOnRetainedTokens(t *testing.T) {
 	for _, tc := range []struct {
 		nerd bool
 		want string
-	}{{false, "x "}, {true, "\uea87 "}, {false, "x "}} {
+	}{{false, "x "}, {true, "\uf00d "}, {false, "x "}} {
 		th.Tree.Config.UseNerdFont = &tc.nerd
 		tokens.Rebuild(th)
 		strip.Update(view, 80, th, tokens)

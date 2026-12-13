@@ -41,14 +41,12 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 	l := s.logger
 	l.Info("SESSION", "run_start", "orchestrator_id", o.ID)
 	s.sender = sender
-	s.observeCommandOutcomes(s.asyncMgr, o.ID)
+	s.observeCommandOutcomes(s.asyncMgr, o.ID, "")
 	defer s.detachCollaborator(context.Background(), o.ID)
 	s.reconcileCollaborationAdmissions(s.db, o.ID)
 	const collaborationPollInterval = 500 * time.Millisecond
-	passiveReady := true
 	var passiveRetryAt time.Time
 	if err := s.admitPassiveCollaboration(o, sender); err != nil {
-		passiveReady = false
 		passiveRetryAt = time.Now().Add(collaborationPollInterval)
 		l.Warn("COLLAB", "passive_recovery_deferred", "agent_id", o.ID, "error", err.Error())
 	}
@@ -68,20 +66,23 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 			return false
 		}
 		defer release()
-		if o.RuntimeEpoch == 0 || o.TurnActive() || o.closing.Load() || s.closing.Load() != 0 {
+		if o.RuntimeEpoch == 0 || o.TurnActive() || o.closing.Load() || s.closing.Load() != 0 || s.compactionActive(o.ID) {
 			return false
 		}
-		if !passiveReady {
+		s.recoveryMu.Lock()
+		_, parked := s.pendingRecoveries[o.ID]
+		s.recoveryMu.Unlock()
+		if parked || time.Now().Before(passiveRetryAt) {
+			return false
+		}
+		if o.passiveThrough.Load() != 0 {
 			// Reservation release also notifies this loop; failed storage must not
 			// turn its own notifications into an unbounded retry/wake cycle.
-			if time.Now().Before(passiveRetryAt) {
-				return false
-			}
 			if err := s.admitPassiveCollaboration(o, sender); err != nil {
 				passiveRetryAt = time.Now().Add(collaborationPollInterval)
 				return false
 			}
-			passiveReady = true
+			passiveRetryAt = time.Time{}
 		}
 		deliveries, err := s.reserveCollaboration(context.Background(), o.ID, o.RuntimeEpoch, 1)
 		if err != nil {
@@ -91,6 +92,19 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 			return false
 		}
 		if len(deliveries) == 0 {
+			return false
+		}
+		passive, err := o.stoppedOutcome(deliveries[0].Event)
+		if err != nil {
+			s.releaseCollaborationReservations(o.ID, o.RuntimeEpoch, deliveries, "outcome owner unavailable")
+			l.Warn("COLLAB", "outcome_owner_unavailable", "agent_id", o.ID, "error", err.Error())
+			passiveRetryAt = time.Now().Add(collaborationPollInterval)
+			return false
+		}
+		if passive {
+			if err := s.commitPassiveDeliveries(o, sender, deliveries); err != nil {
+				passiveRetryAt = time.Now().Add(collaborationPollInterval)
+			}
 			return false
 		}
 		if !o.SubmitCollaboration(collaborationInput(deliveries[0]), deliveries) {
@@ -653,6 +667,8 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		}
 		collaborationRun = started
 		o.setCollaborationRun(started)
+		s.observeCommandOutcomes(s.asyncMgr, o.ID, started.ID)
+		defer s.observeCommandOutcomes(s.asyncMgr, o.ID, "")
 	}
 
 	if userInput.ControlTarget != nil && userInput.ControlTarget.ExecutionID != "" {

@@ -75,7 +75,7 @@ func (v *WorkspaceView) SearchProject(ctx context.Context, query string, opts fi
 // ListSavedWorkspaces returns the workspaces that the core has saved.
 func (v *WorkspaceView) ListSavedWorkspaces(ctx context.Context) ([]projectstore.Info, error) {
 	var out coreprotocol.WorkspaceInfos
-	err := v.Client.Call(ctx, v.ID, coreprotocol.SavedWorkspaces, &coreprotocol.Empty{}, &out)
+	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.SavedWorkspaces, &coreprotocol.Empty{}, &out)
 	return out, err
 }
 

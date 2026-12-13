@@ -30,6 +30,21 @@ func TestSpecializedPromptBuildersKeepPolicyAndDataSeparate(t *testing.T) {
 	}
 }
 
+func TestReviewPolicyLeavesRoomForRestrictions(t *testing.T) {
+	extra := strings.Repeat("Do not publish. ", 64)
+	question, _ := PermissionDecisionQuestion(extra)
+	if len(question) > 4096 || !strings.Contains(question, extra) {
+		t.Fatal("a full length restriction must fit the typed decision protocol")
+	}
+	for _, policy := range []string{question, PermissionReviewSystem(extra)} {
+		for _, required := range []string{"user_requests", "user_decisions", "environment.workspace_agent", "not authorization", "only narrow approval"} {
+			if !strings.Contains(policy, required) {
+				t.Errorf("missing reviewer boundary: %s", required)
+			}
+		}
+	}
+}
+
 func TestMemoryCuratorSeparatesReportsFromUserDecisions(t *testing.T) {
 	for _, rule := range []string{"A report is not consent", "a test failing on both branches does not mean the user accepts the failure", "explicit correction as a preference"} {
 		if !strings.Contains(MemoryExtractionSystem(), rule) {

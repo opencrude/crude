@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -52,6 +53,55 @@ func tabDetailText(folder string) string {
 	return tabDetailOpen + strings.TrimSuffix(folder, "/") + tabDetailClose
 }
 
+// TabStatus decorates a name without changing its identity or hit area.
+// A Nerd glyph takes the status ink; otherwise the name does.
+type TabStatus struct {
+	NerdIcon string
+	Color    SemanticColor
+	Pulse    bool
+}
+
+func (s TabStatus) icon(tokens *TokenSet) string {
+	if tokens.NerdFont() {
+		return s.NerdIcon
+	}
+	return ""
+}
+
+// Keep the name at the same column when a terminal measures the agent
+// head as two cells but a check or question mark as one.
+func (s TabStatus) prefix(tokens *TokenSet) string {
+	icon := s.icon(tokens)
+	if icon != "" && rendering.VisibleWidth(icon) == 1 {
+		return icon + " "
+	}
+	return icon
+}
+
+// Change only ink, never the glyph, label width, or selection underline.
+func (s TabStatus) paint(buf *surface.CellBuffer, x, y int, label string, bg cell.Color, attr cell.Attrs, tokens *TokenSet, frame int) {
+	if s.NerdIcon == "" || tokens == nil {
+		return
+	}
+	ink := tokens.Color(s.Color)
+	if s.Pulse {
+		const period = 2800
+		weight := float32(0.5 - 0.5*math.Cos(2*math.Pi*float64(frame%period)/period))
+		ink = ink.Blend(tokens.Color(ColorFg), 0.55*weight)
+	}
+	if icon := s.icon(tokens); icon != "" {
+		if !strings.HasPrefix(label, icon) {
+			return
+		}
+		label, attr = icon, 0
+	} else if s.Color == ColorMuted {
+		return
+	} else if s.Color == ColorWarning || s.Color == ColorError {
+		attr |= cell.AttrUnderline
+	}
+	buf.WriteString(x, y, label, ink, bg, attr)
+}
+
 // TabItem is one entry in a Tabs control. Icon is optional: a file tab carries
 // the file-type icon the file tree and Find in Files show for that file, in
 // IconColor. Tabs without an icon paint their label only.
@@ -64,6 +114,7 @@ type TabItem struct {
 	Attention    bool
 	Icon         string
 	IconColor    cell.Color
+	Status       TabStatus
 }
 
 // TabDrag identifies a dragged tab and the current screen-coordinate pointer.
@@ -397,10 +448,12 @@ func (t *Tabs) fitLabel(i, width int) (label, detail string) {
 		label = item.CompactLabel
 	}
 	prefix := ""
-	if item.Attention {
+	if item.Attention && item.Status.NerdIcon == "" {
 		prefix = "● "
 	}
-	if item.Icon != "" {
+	if status := item.Status.prefix(t.tokens); status != "" {
+		prefix = status
+	} else if item.Icon != "" {
 		prefix = item.Icon + " " + prefix
 	}
 	if item.Detail == "" {
@@ -699,7 +752,9 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			detailX := x + rendering.VisibleWidth(label)
 			buf.WriteString(detailX, y, rendering.TruncateVisual(detail, x+hit.end-hit.labelStart-closeW-detailX, ""), muted, itemBG, 0)
 		}
-		if item.Icon != "" && item.IconColor != cell.NoColor && strings.HasPrefix(label, item.Icon) {
+		if item.Status.NerdIcon != "" {
+			item.Status.paint(buf, x, y, label, itemBG, attr, t.tokens, ctx.Frame)
+		} else if item.Icon != "" && item.IconColor != cell.NoColor && strings.HasPrefix(label, item.Icon) {
 			// The icon keeps its file-type ink on every tab state.
 			buf.WriteString(x, y, item.Icon, item.IconColor, itemBG, 0)
 		}

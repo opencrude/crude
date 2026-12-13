@@ -106,7 +106,8 @@ func (info *Info) finishOutcome(ctxErr, waitErr error) {
 const detachedOutputNote = "\n[crude: a process started by this command detached and kept its output open; its later output is not captured]\n"
 
 // SetSettleObserver installs the owner's notification for tracked background
-// commands, so agents learn that work finished instead of polling. It runs
+// commands. Launch captures the observer: a later turn must not inherit
+// completion of an earlier turn’s process, even on late promotion. It runs
 // once per tracked command after its terminal state is final, including one
 // that settled while being promoted. A command that finished inside a blocking
 // call was already reported by that call and is never tracked or reported.
@@ -123,7 +124,7 @@ func (m *Manager) notifySettled(state *asyncCmdState) {
 		return
 	}
 	m.mu.Lock()
-	observe, closing := m.settleObserver, m.closing
+	observe, closing := state.settleObserver, m.closing
 	state.mu.Lock()
 	handle := state.info.Handle
 	state.mu.Unlock()

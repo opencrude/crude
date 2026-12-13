@@ -245,7 +245,9 @@ func renderBlock(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc render
 func (p *Projector) renderDrawing(r Request, width int) *Document {
 	var status []chatprojection.PaintLine
 	var picture *ui.Picture
-	if r.Pictures == nil {
+	if strings.TrimSpace(r.Text) == "" {
+		p.last = lastDrawing{}
+	} else if r.Pictures == nil {
 		status = statusRows("Drawing the image…", width, ui.ColorMuted)
 	} else {
 		drawn, err := r.Pictures.Draw([]byte(r.Text), width, max(1, r.Height-2))

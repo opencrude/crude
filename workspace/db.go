@@ -405,9 +405,10 @@ func ReadSessionRegistry(ctx context.Context, db *sql.DB) ([]sessiondb.SessionMe
 		LEFT JOIN memory_session_summaries h ON h.session_id = s.session_id
 		LEFT JOIN workspace_metadata o ON o.key = ? || s.session_id
 		WHERE s.db_missing = 0
+		  AND NOT EXISTS (SELECT 1 FROM workspace_metadata WHERE key = ? || s.session_id)
 		  AND s.session_id != COALESCE((SELECT value FROM workspace_metadata WHERE key = ?), '')
 		ORDER BY last_used_at DESC, s.created_at DESC, s.session_id
-	`, sessionOpenedPrefix, workspaceErrandSessionKey)
+	`, sessionOpenedPrefix, incognitoPrefix, workspaceErrandSessionKey)
 	if err != nil {
 		return nil, err
 	}

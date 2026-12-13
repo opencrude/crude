@@ -30,7 +30,7 @@ func (s ConfirmPromptSeverity) Icon(nerd bool) string {
 	case ConfirmPromptQuestion:
 		return ActionIcon{Nerd: "\ueb32"}.ForFont(nerd)
 	default:
-		return ActionIcon{Nerd: "\uea74"}.ForFont(nerd)
+		return InfoIcon.ForFont(nerd)
 	}
 }
 

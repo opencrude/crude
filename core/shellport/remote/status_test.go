@@ -60,6 +60,22 @@ func TestDenseNoticeFooterReads(t *testing.T) {
 	}
 }
 
+func BenchmarkAgentTabStatus(b *testing.B) {
+	s := newStatusReplica(nil)
+	snapshot := statusSnapshot{Version: 1}
+	for i := range 512 {
+		snapshot.Agents = append(snapshot.Agents, statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: fmt.Sprint(i)}})
+	}
+	s.install(snapshot)
+	for b.Loop() {
+		for i := range 32 {
+			if _, ok := s.Agent(snapshot.Agents[511-i].Ref.ID); !ok {
+				b.Fatal("missing agent")
+			}
+		}
+	}
+}
+
 func TestStatusReplicaRejectsOlderSnapshotWithoutLosingNotices(t *testing.T) {
 	s := newStatusReplica(nil)
 	s.install(statusSnapshot{Version: 4, Notifications: []statuscenter.NotificationRecord{{ID: "current", Summary: "Current evidence"}}})

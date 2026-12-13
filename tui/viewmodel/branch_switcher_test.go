@@ -374,6 +374,18 @@ func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
 	}
 }
 
+func TestHeaderGitPencilHasRoomBeforeCount(t *testing.T) {
+	app := newFullTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(true)
+	app.rootHost.SetTheme(app.Theme)
+	app.width, app.height = 81, 24
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "master", Changes: make([]gitrepo.Change, 71)})
+	app.paintShellFrame()
+	if header := rowText(app, 0); !strings.Contains(header, "\uea73 71") {
+		t.Fatalf("the Git pencil needs a blank cell before the count: %q", header)
+	}
+}
+
 // The change count opens the Git dock panel as its own movable window; the
 // branch segment keeps the branch picker.
 func TestHeaderChangesClickOpensGitPanelWindow(t *testing.T) {

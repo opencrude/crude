@@ -1141,11 +1141,6 @@ func (f *searchField) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 }
 func (f *searchField) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	f.SetBounds(r)
-	prompt := ui.SearchGlyphEnd(f.field.Tokens())
-	if rendering.VisibleWidth(prompt) > r.W {
-		prompt = ""
-	}
-	f.field.SetPrompt(prompt)
 	f.field.Layout(ctx, ui.Rect{W: r.W, H: r.H})
 }
 func (f *searchField) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {

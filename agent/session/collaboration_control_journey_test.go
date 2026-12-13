@@ -103,7 +103,7 @@ func TestStoppedRootControlSurvivesFollowingTurnsAndResume(t *testing.T) {
 			var control collaboration.Event
 			if timing == "before-stop" {
 				control = publishStop()
-			} else if cancelled, _ := s.CancelOrchestrator(o.ID); !cancelled {
+			} else if cancelled, _ := s.CancelOrchestrator(o.ID, 0); !cancelled {
 				t.Fatal("immediate Stop was rejected")
 			}
 			waitControlJourneyTurn(t, sender, o, "cancelled")

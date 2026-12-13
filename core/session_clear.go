@@ -101,3 +101,53 @@ func (a *actor) prepareClearControl(in control.Request) (func(context.Context) c
 			return result
 		}, true
 }
+
+func (a *actor) endPrivateSessions(client *Connection) {
+	for id, owner := range a.creators {
+		if owner == client.Owner {
+			client.forgetPrivate(id)
+			delete(a.creators, id)
+			a.retireIncognito(id)
+		}
+	}
+}
+
+// Cancel immediately, even when a concurrent lifecycle job owns publication.
+// Joining the backend and removing its data run off the workspace actor.
+func (a *actor) retireIncognito(id string) {
+	owner := a.ws.SessionsByID[id]
+	if owner == nil || !owner.Incognito {
+		return
+	}
+	a.ws.CancelAgent(owner.AgentID)
+	a.privateClosing = append(a.privateClosing, id)
+	a.drainIncognito()
+}
+
+func (a *actor) drainIncognito() {
+	for len(a.privateClosing) > 0 && !a.lifecycle && !a.clearingSession {
+		id := a.privateClosing[0]
+		a.privateClosing = a.privateClosing[1:]
+		owner := a.ws.SessionsByID[id]
+		if owner == nil || !owner.Incognito {
+			continue
+		}
+		agent := owner.AgentID
+		op := a.ws.PrepareAgentClose(agent)
+		if op == nil {
+			continue
+		}
+		a.lifecycle = true
+		a.inFlight++
+		go func() {
+			op.Run()
+			a.jobs <- actorJobResult{admitted: true, lifecycle: true, command: actorCommand{result: make(chan coreprotocol.Response, 1)}, apply: func() coreprotocol.Response {
+				if a.ws.ApplyAgentClose(op) {
+					a.ws.ForgetAgentInventory(agent)
+					a.broadcast(coreprotocol.Change{Agents: []string{agent}, Sessions: true})
+				}
+				return coreprotocol.Response{}
+			}}
+		}()
+	}
+}

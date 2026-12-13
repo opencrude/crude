@@ -55,7 +55,7 @@ func (m *Manager) StartTask(parent context.Context, key, label, cwd string, run 
 	}
 	ctx, stop := context.WithCancelCause(context.WithoutCancel(parent))
 	cancel := func() { stop(command.ErrStopped) }
-	st := &asyncCmdState{cancel: cancel, done: make(chan struct{}), info: Info{
+	st := &asyncCmdState{settleObserver: m.settleObserver, cancel: cancel, done: make(chan struct{}), info: Info{
 		TaskID: rand.Text(), Handle: m.nextAutoHandleLocked(), Command: label, CWD: cwd, StartedAt: time.Now(), Status: AsyncRunning,
 	}}
 	if m.tasks == nil {

@@ -16,7 +16,7 @@ func DiagnosticGlyph(severity int, nerd bool) string {
 		case insight.DiagWarning:
 			return WarningIcon.Nerd
 		case insight.DiagInfo:
-			return "\uea74"
+			return InfoIcon.Nerd
 		default:
 			return "\uea61"
 		}
@@ -40,7 +40,7 @@ func DiagnosticCount(severity, n int, nerd bool) string {
 	}
 	glyph := DiagnosticGlyph(severity, nerd)
 	if nerd {
-		return glyph + " " + strconv.Itoa(n)
+		return glyph + strconv.Itoa(n)
 	}
 	return strconv.Itoa(n) + glyph
 }

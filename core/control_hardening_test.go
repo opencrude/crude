@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/types/control"
+	"crude/types/inspect"
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
@@ -41,7 +43,7 @@ func TestControlGatewayReadRevisionAndBoundedMutationReceipt(t *testing.T) {
 	}
 	a := r.actors()[0]
 	// Attaching starts independent observations. Join the initial watch
-	// traversal, then wait for the actor to reduce its file and LSP evidence
+	// traversal, then wait for the actor to reduce its file, LSP and status evidence
 	// before measuring the revision of the passive control requests.
 	startup, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -56,7 +58,8 @@ func TestControlGatewayReadRevisionAndBoundedMutationReceipt(t *testing.T) {
 	for {
 		settled := false
 		if err := a.inspect(startup, func() {
-			settled = len(a.serviceEvents) == 0 && a.lspVersion == a.ws.LSPMgr.Version()
+			settled = len(a.serviceEvents) == 0 && a.lspVersion == a.ws.LSPMgr.Version() &&
+				a.statusVersion == a.ws.Status.Version()
 		}); err != nil {
 			t.Fatal("actor did not reduce startup observations:", err)
 		}
@@ -100,8 +103,40 @@ func TestControlGatewayReadRevisionAndBoundedMutationReceipt(t *testing.T) {
 	// Opening a document acquires an actual view and may publish LSP state; it
 	// is not the pure inspection fixture above. Its oversized data must still
 	// settle explicitly and preserve the exact opened resource.
-	if opened.State != control.Failed || opened.Fault == nil || len(opened.Output) != 0 || len(opened.ResourceIDs) != 1 {
-		t.Fatalf("large read falsely successful or lost resource: %+v", opened)
+	// A page is not a complete document. Collect all pages through read-only
+	// continuation calls and check the original document bytes.
+	collect := func(result control.Result) string {
+		t.Helper()
+		var full strings.Builder
+		for i := 0; i < 256; i++ {
+			var page inspect.Page
+			if result.Fault != nil || result.State != control.Committed || json.Unmarshal(result.Output, &page) != nil || page.View != control.DomainOutput || page.Returned == 0 {
+				t.Fatalf("invalid operation page %d: %s %v", i, result.State, result.Fault)
+			}
+			for _, record := range page.Records {
+				var text string
+				if err := json.Unmarshal(record.Value, &text); err != nil {
+					t.Fatal(err)
+				}
+				full.WriteString(text)
+			}
+			if page.Complete {
+				if !json.Valid([]byte(full.String())) {
+					t.Fatal("incomplete JSON")
+				}
+				return full.String()
+			}
+			result = execute(fmt.Sprintf("%s-page-%d", page.SnapshotID, i), control.DomainOutput, control.Target{}, map[string]any{"page": page.Next})
+		}
+		t.Fatal("output did not terminate")
+		return ""
+	}
+	if len(opened.ResourceIDs) != 1 {
+		t.Fatal("lost opened resource")
+	}
+	var retained document.Snapshot
+	if err := json.Unmarshal([]byte(collect(opened)), &retained); err != nil || string(retained.Text) != strings.Repeat("a", control.MaxValueBytes) {
+		t.Fatal("opened document bytes were not recoverable", err)
 	}
 	id := opened.ResourceIDs[0]
 	snap, err := a.ws.LiveDocuments.Snapshot(id)
@@ -116,7 +151,7 @@ func TestControlGatewayReadRevisionAndBoundedMutationReceipt(t *testing.T) {
 	}
 	save := coreprotocol.DocumentRevisionRequest{ID: id, Revision: snap.Revision + 1}
 	changed := execute("large-save", "document.save", target, save)
-	if changed.State != control.Partial || changed.Fault == nil || len(changed.Output) != 0 || len(changed.ResourceIDs) != 1 || changed.ResourceIDs[0] != id {
+	if changed.State != control.Committed || changed.Fault != nil || len(collect(changed)) <= control.MaxValueBytes || len(changed.ResourceIDs) != 1 || changed.ResourceIDs[0] != id {
 		t.Fatalf("committed mutation evidence lost: %+v", changed)
 	}
 	after, err := a.ws.LiveDocuments.Snapshot(id)

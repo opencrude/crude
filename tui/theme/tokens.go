@@ -69,8 +69,8 @@ func DefaultGlyphs() Glyphs {
 		Search:           "\uf002",
 		Replace:          "\ueb3d",
 		Close:            "x",
-		Errand:           "E",
-		ErrandWorking:    "*",
+		Errand:           "✦",
+		ErrandWorking:    "✧",
 		CornerTL:         "╭",
 		CornerTR:         "╮",
 		CornerBL:         "╰",
@@ -104,14 +104,15 @@ const (
 )
 
 // WithFontGlyphs returns g with the glyphs that depend on the terminal font.
-// Nerd Fonts use codicon close and fold controls. Errand alternates
-// the Font Awesome magic wand and gears while the assistant is working.
+// Nerd Fonts use codicon close and fold controls.
 func WithFontGlyphs(g Glyphs, nerdFont bool) Glyphs {
 	def := DefaultGlyphs()
 	g.Close, g.Errand, g.ErrandWorking = def.Close, def.Errand, def.ErrandWorking
 	g.FoldExpanded, g.FoldCollapsed = def.FoldExpanded, def.FoldCollapsed
 	if nerdFont {
-		g.Close, g.Errand, g.ErrandWorking = "\uea76", "\uf0d0", "\uf085"
+		g.Close = "\uea76"
+		// nf-md-star_four_points and its outline occupy the same header slot.
+		g.Errand, g.ErrandWorking = "\U000f0ae2", "\U000f0ae3"
 		g.FoldExpanded, g.FoldCollapsed = nerdFoldExpanded, nerdFoldCollapsed
 	}
 	return g

@@ -34,10 +34,6 @@ func TestYoloHeaderFollowsDisplayedAgentNotLastSession(t *testing.T) {
 			check(true)
 			app.AddOrchestrator(second)
 			check(false)
-			// A cached overlay bit from a previously viewed session is not
-			// authority for either a newly focused root or a background update.
-			app.OverlayState.SetYolo(true)
-			check(false)
 			app.setAgentYolo(second, true)
 			check(true)
 			app.setAgentYolo(second, false)

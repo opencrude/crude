@@ -12,6 +12,7 @@ import (
 	"crude/core/internal/rpccall"
 	"crude/internal/terminalvt"
 	"crude/types/control"
+	"crude/types/inspect"
 	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/document"
@@ -22,6 +23,18 @@ import (
 // and authorized the actual descriptor. owner is trusted gateway attribution;
 // it is never derived from request input or a claimed shell ID.
 func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
+	if in.CommandID == control.DomainOutput {
+		var args struct {
+			Page inspect.Request `json:"page"`
+		}
+		if err := controlDecode(in.Input, &args); err != nil {
+			return controlFailure(in, control.Invalid, err.Error())
+		}
+		key := control.OutputOwner(in, control.ShellOwner(owner))
+		return func(ctx context.Context) control.Result {
+			return control.ContinueOutput(ctx, &a.runtime.inspections, key, in, args.Page)
+		}, nil, true
+	}
 	if run, apply, handled := a.prepareControlDiagnostics(in, owner); handled {
 		return run, apply, true
 	}

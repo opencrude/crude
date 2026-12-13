@@ -5,8 +5,109 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
+	"crude/tui/surface"
+	"crude/tui/ui"
 	"crude/types/statuscenter"
 )
+
+func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
+	app := newFullTestApp(t)
+	app.width, app.height = 81, 24
+	app.AddOrchestrator("alpha")
+	app.AddOrchestrator("beta")
+	node := app.ws.AgentMgr().Node("alpha")
+	node.Label = "Alpha"
+	app.syncAgentWindowTabs()
+	app.paintShellFrame()
+	for _, style := range []struct {
+		preset string
+		nerd   bool
+	}{{"dark", false}, {"dark", true}, {"light", true}, {"light", false}} {
+		nerd := style.nerd
+		settings := app.ws.AppDefaults()
+		settings.UI.UseNerdFont = &nerd
+		wsOf(app).SetAppDefaults(settings)
+		app.ApplyThemePreset(style.preset)
+		app.paintShellFrame()
+		tabs := app.panes.tabs.TabsControl()
+		tabs.SetTokens(app.rootHost.Tokens())
+		closeX := -1
+		head := activityAgents.Icon(true)
+		for _, tc := range []struct {
+			phase  statuscenter.AgentPhase
+			icon   string
+			moving bool
+		}{
+			{statuscenter.AgentIdle, "\ueacc", false}, {statuscenter.AgentPreparing, head, true},
+			{statuscenter.AgentThinking, head, true}, {statuscenter.AgentTool, head, true},
+			{statuscenter.AgentResponding, head, true}, {statuscenter.AgentWaiting, head, true},
+			{statuscenter.AgentChildren, head, true}, {statuscenter.AgentRetrying, head, true},
+			{statuscenter.AgentRecovering, head, true}, {statuscenter.AgentQuestion, "\uf128", false},
+			{statuscenter.AgentApproval, "\uea6c", false}, {statuscenter.AgentFailed, "\uf00d", false},
+			{statuscenter.AgentCompleted, "\ueab2", false}, {statuscenter.AgentCancelled, "\uf04d", false},
+		} {
+			wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "alpha"}, Phase: tc.phase})
+			text := paintedTabStrip(t, app, 81)
+			want := "Alpha"
+			if nerd {
+				want = tc.icon + " " + want
+			}
+			if !strings.HasPrefix(strings.TrimSpace(text), want) {
+				t.Fatalf("nerd %v %s: %q, want %q", nerd, tc.phase, text, want)
+			}
+			if closeX < 0 {
+				closeX = tabs.CloseLocalX(0)
+			}
+			if idx, close := tabs.HitTest(closeX); !close || idx != 0 || tabs.CloseLocalX(0) != closeX {
+				t.Fatal("status moved the close target")
+			}
+			buf := surface.NewCellBuffer(81, 2)
+			tabs.Paint(buf, 0, 0, ui.PaintContext{})
+			x := tabs.LabelInset()
+			first := buf.Get(x, 0).FG
+			if tc.moving && !first.Equal(app.rootHost.Tokens().Color(ui.ColorAccent)) {
+				t.Fatalf("%s nerd %v %s: working ink does not match the theme accent", style.preset, nerd, tc.phase)
+			}
+			tabs.Paint(buf, 0, 0, ui.PaintContext{Frame: 1400})
+			if first.Equal(buf.Get(x, 0).FG) == tc.moving {
+				t.Fatalf("nerd %v %s pulse=%v", nerd, tc.phase, !first.Equal(buf.Get(x, 0).FG))
+			}
+			if tc.phase == statuscenter.AgentQuestion && !first.Equal(app.rootHost.Tokens().Color(ui.ColorWarning)) {
+				t.Fatal("question lost its warning ink")
+			}
+		}
+	}
+}
+
+func TestWideAgentHeadKeepsNameAndCloseTargetInPlace(t *testing.T) {
+	head := activityAgents.Icon(true)
+	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{head: 2}})
+	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })
+	app := newFullTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(true)
+	app.rootHost.SetTheme(app.Theme)
+	app.AddOrchestrator("alpha")
+	app.ws.AgentMgr().Node("alpha").Label = "Alpha"
+	app.syncAgentWindowTabs()
+	app.paintShellFrame()
+	tabs := app.panes.tabs.TabsControl()
+	closeX := -1
+	for _, phase := range []statuscenter.AgentPhase{statuscenter.AgentIdle, statuscenter.AgentPreparing, statuscenter.AgentCompleted} {
+		wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "alpha"}, Phase: phase})
+		text := paintedTabStrip(t, app, 40)
+		if phase == statuscenter.AgentPreparing && !strings.Contains(text, head) {
+			t.Fatalf("missing wide agent icon: %q", text)
+		}
+		if closeX < 0 {
+			closeX = tabs.CloseLocalX(0)
+		}
+		if !strings.HasPrefix(string([]rune(text)[tabs.LabelInset()+2:]), "Alpha") || tabs.CloseLocalX(0) != closeX {
+			t.Fatalf("%s moved the name or close button: %q", phase, text)
+		}
+	}
+}
 
 func TestAgentStatusAutoAllowedTagsNeverRequestApproval(t *testing.T) {
 	app := newFullTestApp(t)
@@ -79,7 +180,6 @@ func TestAgentStatusUsesOwningSessionsYoloPolicy(t *testing.T) {
 		t.Fatal("could not enable backend YOLO")
 	}
 	app.AddOrchestrator("foreground")
-	app.OverlayState.SetYolo(false)
 	state := app.ws.AgentMgr().Node(id).State
 	state.Running, state.PendingBlockID = true, "background-block"
 	app.syncAgentStatusEvent(AgentEventMsg{AgentID: id, Type: "blocking"})

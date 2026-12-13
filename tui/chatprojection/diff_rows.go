@@ -968,9 +968,9 @@ func planStepMarker(status string, nerd bool) (string, ui.SemanticColor) {
 	case "failed":
 		return ui.ErrorIcon.ForFont(nerd), ui.ColorError
 	case "skipped":
-		return ui.ActionIcon{Text: "-", Nerd: "\uea81"}.ForFont(nerd), ui.ColorMuted
+		return ui.ActionIcon{Text: "-", Nerd: "\ueacc"}.ForFont(nerd), ui.ColorMuted // cod-dash
 	case "cancelled":
-		return ui.ActionIcon{Text: "/", Nerd: "\uead9"}.ForFont(nerd), ui.ColorError
+		return ui.ActionIcon{Text: "/", Nerd: "\ueabd"}.ForFont(nerd), ui.ColorError // cod-circle_slash
 	default:
 		return ui.ActionIcon{Text: ".", Nerd: "\ueabc"}.ForFont(nerd), ui.ColorMuted
 	}

@@ -234,7 +234,7 @@ func TestLoopStopCancelsTheRealTurnAndPausesSchedule(t *testing.T) {
 	if err := gate.Wait(ctx); err != nil {
 		t.Fatalf("loop did not start: %v", err)
 	}
-	if cancelled, _ := s.CancelOrchestrator(o.ID); !cancelled {
+	if cancelled, _ := s.CancelOrchestrator(o.ID, 0); !cancelled {
 		t.Fatal("Stop did not cancel the running scheduled turn")
 	}
 	waitTurnDone(t, sender, o.ID)

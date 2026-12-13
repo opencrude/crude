@@ -204,6 +204,23 @@ func TestTextField_PromptEndPaintsGlyphAfterValue(t *testing.T) {
 	}
 }
 
+func TestNarrowSearchFieldKeepsValueAndAdjacentBadge(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	ts := NewTokenSet(th)
+	f := NewTextField("query", ts)
+	f.SetPrompt(SearchGlyphEnd(ts))
+	f.SetPromptPlacement(PromptEnd)
+	f.SetValue("a")
+	f.Layout(LayoutContext{}, Rect{W: 2, H: 1})
+	buf := surface.NewCellBuffer(4, 1)
+	buf.WriteString(2, 0, "22", cell.NoColor, cell.NoColor, 0)
+	f.Paint(buf, 0, 0, PaintContext{Theme: th})
+	if got := rowText(buf, 0); got != "a 22" {
+		t.Fatalf("query or adjacent badge obscured: %q", got)
+	}
+}
+
 func TestTextField_ReadOnlyDisabled(t *testing.T) {
 	f := NewTextField("q", nil)
 	f.SetValue("x")

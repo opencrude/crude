@@ -566,7 +566,13 @@ func (w *Workspace) CloseAllSessions() {
 		if fs != nil && fs.SessionID != "" {
 			// Close joined finalization and closed the borrowed session handle.
 			// Read the final on-disk metadata, including shutdown-preserved input.
-			persistSessionRegistry(w.WorkspaceDB, w.RootPath, fs, nil, w.noteRegistryErr)
+			if fs.Incognito {
+				if err := w.incognitoClear(fs.SessionID).eraseIncognito(context.Background()); err != nil {
+					w.noteRegistryErr("incognito_cleanup_failed", err)
+				}
+			} else {
+				persistSessionRegistry(w.WorkspaceDB, w.RootPath, fs, nil, w.noteRegistryErr)
+			}
 		}
 	}
 	w.Sessions = w.Sessions[:0]

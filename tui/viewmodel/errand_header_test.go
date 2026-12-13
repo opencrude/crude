@@ -24,7 +24,7 @@ func TestErrandHeaderFollowsLiveFont(t *testing.T) {
 		for _, tc := range []struct {
 			nerd          bool
 			idle, working string
-		}{{false, "E", "*"}, {true, "\uf0d0", "\uf085"}, {false, "E", "*"}} {
+		}{{false, "✦", "✧"}, {true, "\U000f0ae2", "\U000f0ae3"}, {false, "✦", "✧"}} {
 			app.Theme.Tree.Config.UseNerdFont = &tc.nerd
 			app.rootHost.SetTheme(app.Theme)
 			for _, active := range []bool{false, true, false} {

@@ -163,6 +163,8 @@ func (m *App) finishWorkspaceSwitch() {
 	m.settings.lspHealth = nil
 	m.FocusStack = NewFocusStack()
 	m.ActiveSession = nil
+	m.agents.stopping = nil
+	m.agents.privacyPending = ""
 	for len(m.agents.prompts) > 0 {
 		m.removeAgentPrompt(m.agents.prompts[0])
 	}

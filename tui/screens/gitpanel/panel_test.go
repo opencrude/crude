@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/rendering"
 	"crude/tui/screens/gitdiff"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -74,6 +75,24 @@ func repaint(host *ui.Host, width, height int) string {
 }
 
 func key(code rune, text string) tea.KeyPressMsg { return tea.KeyPressMsg{Code: code, Text: text} }
+
+func TestDiscardIconTargetsWorkingFile(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	panel := New(th)
+	panel.SetSnapshot(snapshot(working("changed.go"), working("kept.go")))
+	host, text := mount(t, panel, 140, 20)
+	for y, row := range strings.Split(text, "\n") {
+		if i := strings.Index(row, "\uf0e2"); i >= 0 && strings.Contains(row, "changed.go") {
+			result := changeClick(host, rendering.VisibleWidth(row[:i]), y)
+			if result.Action == nil || result.Action.ID != ActionDiscard || result.Action.Payload.(gitrepo.Change).Path != "changed.go" {
+				t.Fatalf("undo arrow sent %+v", result.Action)
+			}
+			return
+		}
+	}
+	t.Fatalf("no undo arrow on the working file:\n%s", text)
+}
 
 func TestPanelGroupsChangesAndPreviewsSelection(t *testing.T) {
 	panel := New(theme.DefaultDark())

@@ -336,6 +336,10 @@ selectors.
   destination. The paste joins the ordered paste queue, holds Send, lands at
   the caret, and cleans up copies if its draft owner changed. Plain copies
   clear the record, so unrelated text never gains attachments.
+- Memory Off excludes new prompts and attachments from application history.
+  The submitting shell checks the session at submission and acceptance. The core
+  checks the session again before recording, including requests from stale shells.
+  Existing entries and the conversation are unchanged.
 - Prompt history entries retain exact chip spans and immutable attachment
   snapshots, not session-local labels alone. `history.Store` is the sole recall
   source; input emits owner/generation-keyed recall events, and

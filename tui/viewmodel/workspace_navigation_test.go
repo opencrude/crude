@@ -2,10 +2,12 @@ package viewmodel
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"crude/workspace"
 	"crude/workspace/projectstore"
 
 	"crude/tui/screens/activitybar"
@@ -15,6 +17,48 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 )
+
+func TestWorkspaceRailRefreshFindsRestoredProjectThroughCore(t *testing.T) {
+	t.Setenv("CRUDE_HOME", t.TempDir())
+	base := t.TempDir()
+	current, other := filepath.Join(base, "current-project"), filepath.Join(base, "restored-project")
+	if err := os.Mkdir(current, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := workspace.OpenWorkspaceDB(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), current)
+	app := shell.app
+	check := func(restored bool) {
+		t.Helper()
+		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return !app.workspaces.listLoading })
+		app.paintShellFrame()
+		paint := bufferPlain(app.mainSurf.Buffer())
+		if app.workspaces.listError != "" || !strings.Contains(paint, "current-project") ||
+			strings.Contains(paint, "restored-project") != restored || strings.Contains(paint, "Couldn’t refresh") {
+			t.Fatalf("restored=%v, error=%q:\n%s", restored, app.workspaces.listError, paint)
+		}
+	}
+	app.toggleActivity(activityWorkspaces)
+	check(false)
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// A second refresh supersedes the first without losing the restored row.
+	app.refreshLauncherAsync(current)
+	app.refreshLauncherAsync(current)
+	check(true)
+	if err := os.Remove(other); err != nil {
+		t.Fatal(err)
+	}
+	app.refreshLauncherAsync(current)
+	check(false)
+}
 
 func TestWorkspaceRailAvailableDuringNestedWorkflow(t *testing.T) {
 	app := newFullTestApp(t)

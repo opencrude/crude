@@ -82,6 +82,8 @@ func TestPatchAndDynamicPolicyRefusalsPublishDeniedWithoutRunning(t *testing.T) 
 	} {
 		t.Run(test.tool, func(t *testing.T) {
 			a := newPermissionLifecycleAgent(t)
+			a.Depth = 1
+			a.YoloMode = func() bool { return true }
 			a.Policy = safety.ReadOnlyPolicy()
 			a.FilteredTools = []tools.ToolDef{test.def}
 			a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {

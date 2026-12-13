@@ -27,6 +27,7 @@ type asyncCmdState struct {
 	// settle notice. It is not a read cursor; read_async_output never moves it.
 	noticeBytes    int
 	tree           *ownedCommandTree
+	settleObserver func(Info)
 	settleOnce     sync.Once
 	processSettled bool
 }

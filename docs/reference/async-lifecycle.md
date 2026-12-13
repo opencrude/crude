@@ -319,7 +319,7 @@ not keep writing caller-owned result memory after the caller has returned.
   it never re-registers a deleted DB. The legacy file journal is removed: undo
   is Local History operation receipts only.
 - **Launcher workspace scans are bounded and leak nothing.**
-  `readWorkspaceMetaBounded` cancels queries and joins their actual SQL handles
+  `projectstore.ReadInfo` cancels queries and joins their actual SQL handles
   before returning or making the metadata-only retry. There is no abandoned
   opener creating WAL files after teardown. Two concurrent readers load SQLite schemas
   without a CPU-bound open storm; one statement reads identity, recency and
@@ -330,6 +330,13 @@ not keep writing caller-owned result memory after the caller has returned.
   can wait on rows held by the same single-connection pool. Read-only SQLite catalog
   handles use the shared escaped file URI; literal `#`, `%` and query delimiters
   in the profile path are filesystem content, never URI options or fragments.
+  One catalog scan runs at a time. The first listing without retained rows
+  has 20 seconds, like the startup chooser. Refresh keeps its 10-second limit.
+  Superseding a connected listing cancels and joins its exact core job.
+  In memory, the catalog remembers missing project paths only when their
+  hashes match the saved IDs. Each scan checks the path again. A restored
+  folder, changed database stamp, nonempty WAL or uncertain observation goes
+  through SQL again. Live projects always use fresh recency and session counts.
 
 - **Saved workspace deletion belongs to the retained core.** It refuses actual
   view/activity owners, fences idle-session admission, fully joins an unused

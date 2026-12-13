@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/types/setting"
 	"crude/workspace/agentstate"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,16 +15,120 @@ import (
 // the stop did not ask first, or when the agent stopped before the answer.
 func confirmStop(t *testing.T, app *App, agent *agentstate.State) {
 	t.Helper()
-	if app.overlayHost == nil || !app.overlayHost.IsOpen(stopAgentOverlay) {
+	if len(app.agents.stopping) == 0 {
 		t.Fatal("stopping the agent did not ask first")
 	}
 	if agent != nil && agent.Cancelling {
 		t.Fatal("the agent stopped before the user answered")
 	}
-	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.overlayHost.IsOpen(stopAgentOverlay) {
+	app.paintShellFrame()
+	for _, code := range []rune{tea.KeyLeft, tea.KeyEnter} {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: code})
+		runAppCommand(t, app, cmd)
+	}
+	if len(app.agents.stopping) != 0 {
 		t.Fatal("Enter did not answer Stop agent?")
+	}
+}
+
+func TestStopDecisionInFocusedSessionDeck(t *testing.T) {
+	app, projection := setupSessionDeckApp(t)
+	state := app.ws.AgentMgr().Node("agent").State
+	state.Running = true
+	app.setFocusInput()
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if app.overlayHost.IsOpen(stopAgentOverlay) || !app.sessionDeckFocused() || !app.sessionDecisionPending() || app.sessionDeckBlocking() {
+		t.Fatal("Stop must be an interactive session decision, not a blocking window")
+	}
+	for _, label := range []string{"Stop", "Keep running", "Stop and do not ask again"} {
+		questionDockTextPoint(t, app, app.sessions.deckRect, label)
+	}
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if state.Cancelling || projection.deck.IsOpen() || app.ws.AppDefaults().UI.SkipAgentStopConfirmation {
+		t.Fatal("default answer must leave the run and confirmation setting alone")
+	}
+	app.requestStopAgent("agent")
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if state.Cancelling || projection.deck.IsOpen() {
+		t.Fatal("Escape did not dismiss only the stop decision")
+	}
+	app.requestStopAgent("agent")
+	confirmStop(t, app, state)
+	if !state.Cancelling || app.ws.AppDefaults().UI.SkipAgentStopConfirmation {
+		t.Fatal("one-time Stop must not suppress the next question")
+	}
+}
+
+func TestStopRememberIsExplicitInBothPlacements(t *testing.T) {
+	for _, mode := range []string{"deck", "window"} {
+		t.Run(mode, func(t *testing.T) {
+			app, _ := setupSessionDeckApp(t)
+			app.width, app.height = 80, 24
+			state := app.ws.AgentMgr().Node("agent").State
+			state.Running = true
+			if mode == "window" {
+				app.openSettings(setting.ScopeApplication)
+			}
+			app.requestStopAgent("agent")
+			if app.overlayHost.IsOpen(stopAgentOverlay) != (mode == "window") {
+				t.Fatal("Stop did not follow its agent's visibility")
+			}
+			clickPresentedPromptText(t, app, "Stop and do not ask again")
+			if !state.Cancelling || !app.ws.AppDefaults().UI.SkipAgentStopConfirmation {
+				t.Fatal("explicit stop did not stop and save the application choice")
+			}
+			state.Cancelling, state.Running = false, true
+			state.TurnIdentity.Generation++
+			app.requestStopAgent("agent")
+			if !state.Cancelling || len(app.agents.stopping) != 0 {
+				t.Fatal("a later stop did not respect the saved choice")
+			}
+		})
+	}
+}
+
+func TestStopDecisionFollowsRepeatedRequestWhenDeckIsHidden(t *testing.T) {
+	app, projection := setupSessionDeckApp(t)
+	state := app.ws.AgentMgr().Node("agent").State
+	state.Running = true
+	app.requestStopAgent("agent")
+	if !projection.deck.IsOpen() {
+		t.Fatal("focused agent did not show Stop in its deck")
+	}
+	app.openSettings(setting.ScopeApplication)
+	app.requestStopAgent("agent")
+	if !app.overlayHost.IsOpen(stopAgentOverlay) || projection.deck.IsOpen() {
+		t.Fatal("Stop from another tab must not leave the question in a hidden deck")
+	}
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(app.agents.stopping) != 0 || state.Cancelling || app.ws.AppDefaults().UI.SkipAgentStopConfirmation {
+		t.Fatal("Enter in the window must keep running without saving a choice")
+	}
+}
+
+func TestStopDecisionPreservesAnotherOfferAndRejectsLateAnswer(t *testing.T) {
+	app, projection := setupSessionDeckApp(t)
+	state := app.ws.AgentMgr().Node("agent").State
+	state.Running = true
+	app.openSessionYoloPanel()
+	app.requestStopAgent("agent")
+	app.paintShellFrame()
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	runAppCommand(t, app, cmd)
+	_, late := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if late == nil {
+		t.Fatal("no stop decision result")
+	}
+	state.TurnIdentity.Generation++
+	app.closeFinishedStopPrompt()
+	app.requestStopAgent("agent")
+	runAppCommand(t, app, late)
+	if state.Cancelling || app.ws.AppDefaults().UI.SkipAgentStopConfirmation || len(app.agents.stopping) != 1 {
+		t.Fatal("stale answer affected the new turn or settings")
+	}
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if panel := projection.deck.Active(); panel == nil || panel.Content != projection.decision || projection.decision.Purpose() != "yolo" {
+		t.Fatal("Stop lost the previous decision")
 	}
 }
 
@@ -41,7 +146,7 @@ func TestStopConsentDoesNotFollowTheAgentIntoAnotherRun(t *testing.T) {
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	state.Running = false
 	app.handleTick()
-	if app.overlayHost.IsOpen(stopAgentOverlay) {
+	if len(app.agents.stopping) != 0 {
 		t.Fatal("Stop stayed open after the run finished")
 	}
 }
@@ -126,7 +231,7 @@ func TestOnlyPlainEscapeStopsRunningAgent(t *testing.T) {
 		"\x1b[27;9u",           // Win+Esc without the kitty protocol, as the reader marks it
 	} {
 		press(sequence)
-		if node.State.Cancelling || app.overlayHost.IsOpen(stopAgentOverlay) {
+		if node.State.Cancelling || len(app.agents.stopping) != 0 {
 			t.Fatalf("modified Escape stopped or asked to stop the running agent: %q", sequence)
 		}
 	}
@@ -158,17 +263,18 @@ func TestEscStopsOnlyTheFocusedAgent(t *testing.T) {
 	focused.State.Running, other.State.Running = true, true
 	app.switchToAgentView("agent")
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if !app.overlayHost.IsOpen(stopAgentOverlay) {
+	if len(app.agents.stopping) == 0 {
 		t.Fatal("Esc did not ask before stopping")
 	}
-	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if focused.State.Cancelling || app.overlayHost.IsOpen(stopAgentOverlay) {
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	runAppCommand(t, app, cmd)
+	if focused.State.Cancelling || len(app.agents.stopping) != 0 {
 		t.Fatal("Esc on Stop agent? did not keep the agent running")
 	}
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
 	confirmStop(t, app, focused.State)
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.overlayHost.IsOpen(stopAgentOverlay) {
+	if len(app.agents.stopping) != 0 {
 		t.Fatal("Esc asked again while the agent was stopping")
 	}
 	if !focused.State.Cancelling {

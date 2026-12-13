@@ -265,12 +265,12 @@ func TestOrchestratorTurnAdmissionAndCancellation(t *testing.T) {
 	if !orch.SubmitInput(provider.PlainInput("test")) {
 		t.Fatal("initial turn was rejected")
 	}
-	cancelled, cleared := orch.CancelTurn()
+	cancelled, run := orch.CancelTurn()
 	if !cancelled {
 		t.Fatal("active turn was not cancelled")
 	}
-	if len(cleared) != 0 {
-		t.Fatalf("orchestrator unexpectedly owned collaboration deliveries: %v", cleared)
+	if run.ID != "" || run.Version != 0 {
+		t.Fatalf("unstarted turn invented a collaboration run: %v", run)
 	}
 	request := <-orch.inputCh
 	select {

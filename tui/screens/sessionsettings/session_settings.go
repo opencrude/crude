@@ -89,6 +89,7 @@ var agentRoles = []struct {
 // system. Durable settings data is supplied by the workspace boundary; this
 // screen owns only retained interaction state.
 type Screen struct {
+	incognito bool
 	ui.Base
 	tokens    *ui.TokenSet
 	page      page
@@ -580,8 +581,12 @@ func (s *Screen) openRoot() {
 		multi.InheritedFrom = "workspace"
 	}
 	model.AddField(multi)
-	model.AddField(ui.BoolFieldState(fieldMemory, "Memory", s.memoryEnabled(),
-		"Use and save workspace memory. A change starts with the next turn."))
+	memory := ui.BoolFieldState(fieldMemory, "Memory", s.memoryEnabled(), "Use workspace memory and save prompts to history. Off keeps the conversation only.")
+	if s.incognito {
+		memory.Disabled = true
+		memory.Description = "Incognito keeps memory and saved prompts off."
+	}
+	model.AddField(memory)
 	code := ui.BoolFieldState(fieldCodeIntelligence, "Code Intelligence", s.codeIntelligenceEnabled(),
 		"Let agents ask language servers for diagnostics, definitions and references.")
 	if s.effective.SessionCodeIntelligence == nil {
@@ -1692,7 +1697,27 @@ func (s *Screen) codeIntelligenceEnabled() bool {
 	return s.workspaceCodeIntel
 }
 
+// SetIncognito keeps the session privacy floor visible through resets.
+func (s *Screen) SetIncognito(enabled bool) {
+	if s.incognito == enabled {
+		return
+	}
+	s.incognito = enabled
+	if !enabled {
+		s.openRoot()
+		return
+	}
+	if f := s.formModel.Field(fieldMemory); f != nil {
+		f.Disabled = true
+		f.Value = ui.BoolValue(false)
+		f.Description = "Incognito keeps memory and saved prompts off."
+	}
+}
+
 func (s *Screen) memoryEnabled() bool {
+	if s.incognito {
+		return false
+	}
 	return s.effective.SessionMemoryEnabled == nil || *s.effective.SessionMemoryEnabled
 }
 

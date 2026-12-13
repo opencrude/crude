@@ -923,11 +923,11 @@ func TestHandleCancelConfirmationStopsTurnWithoutDenyingPermission(t *testing.T)
 	}
 	app.handleAppMessages(cmd())
 
-	if !app.overlayHost.IsOpen(stopAgentOverlay) || state.Cancelling || !projection.deck.IsOpen() {
+	if app.overlayHost.IsOpen(stopAgentOverlay) || state.Cancelling || projection.deck.Count() != 2 {
 		t.Fatal("Esc must ask before stopping and retain the permission request")
 	}
-	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if state.Cancelling || !projection.deck.IsOpen() || state.PendingBlockID != "block-1" {
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if state.Cancelling || projection.deck.Count() != 1 || state.PendingBlockID != "block-1" {
 		t.Fatal("the default choice must keep the original approval pending")
 	}
 	cmd = app.handleSessionDeckEvent(tea.KeyPressMsg{Code: tea.KeyEsc})

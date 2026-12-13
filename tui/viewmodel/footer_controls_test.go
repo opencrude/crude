@@ -245,7 +245,7 @@ func TestFooterDiagnosticCountsFollowFont(t *testing.T) {
 		seg := app.footerStatusSegments()[0]
 		want := "2E 1W 1I Problems"
 		if nerd {
-			want = "\uea87 2 \uea6c 1 \uea74 1 Problems"
+			want = "\uf00d2 \uea6c1 \uf1291 Problems"
 		}
 		if !strings.HasPrefix(seg.Text, want) || seg.Icon != "" || !seg.Attention {
 			t.Fatalf("nerd=%t: %+v", nerd, seg)

@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"crude/agent/collaboration"
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -408,6 +409,24 @@ func TestRemoteAppJourneyPeerRootFocusAndWorkspaceSwitch(t *testing.T) {
 	assertAgentIsPaintedView(t, one.app, id)
 }
 
+func TestRemoteYoloWaitsForCoreAndReachesBothShells(t *testing.T) {
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	root := t.TempDir()
+	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
+	shells := []remoteJourneyShell{one, two}
+	id := remoteJourneyCreate(t, one)
+	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
+	for _, enabled := range []bool{true, false} {
+		if !one.app.ws.SetYoloForAgent(id, enabled) {
+			t.Fatal("could not submit policy change")
+		}
+		if one.app.ws.YoloForAgent(id) == enabled {
+			t.Fatal("queued request changed policy before core confirmation")
+		}
+		remoteJourneyUntil(t, shells, func() bool { return one.app.ws.YoloForAgent(id) == enabled && two.app.ws.YoloForAgent(id) == enabled })
+	}
+}
+
 func TestRemoteWorkspaceErrandIsEnsuredAndKeptOutOfAgentList(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
@@ -471,6 +490,79 @@ func TestRemoteAppJourneyQuestionResolvedFromPeerOnce(t *testing.T) {
 	})
 	if calls.Load() != 2 {
 		t.Fatalf("expected exactly one question request and one continuation, got %d", calls.Load())
+	}
+}
+
+func TestRemoteQuestionStopDoesNotWakeOnPendingResults(t *testing.T) {
+	server := providersim.New(t)
+	server.Respond(func(r providersim.Request) providersim.Turn {
+		if r.Index == 1 {
+			return simulatedCalls(providersim.ToolCall{ID: "choice", Name: "question", Arguments: `{"questions":[{"header":"Choice","question":"Which file?"}]}`})
+		}
+		return simulatedAnswer("FOLLOW-UP RECEIVED")
+	})
+	var board *collaboration.Store
+	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat), func(w *workspace.Workspace) {
+		board = w.Collaboration
+	})
+	root := t.TempDir()
+	one := newRemoteJourneyShell(t, runtime, root)
+	id := remoteJourneyCreate(t, one)
+	two := newRemoteJourneyShell(t, runtime, root)
+	shells := []remoteJourneyShell{one, two}
+	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
+	send := func(text string) {
+		one.app.setFocusInput()
+		one.app.composer.input.SetInput(text)
+		_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		runAppCommand(t, one.app, cmd)
+	}
+	send("Ask a question")
+	remoteJourneyUntil(t, shells, func() bool { return len(one.app.agents.prompts) == 1 && len(two.app.agents.prompts) == 1 })
+	generation := one.app.ws.AgentMgr().Node(id).State.TurnIdentity.Generation
+	for _, key := range []string{"test", "capture"} {
+		if _, err := board.Publish(t.Context(), collaboration.PublishRequest{
+			SenderID: id, RecipientIDs: []string{id}, IdempotencyKey: key,
+			Origin: collaboration.OriginRuntime, Kind: collaboration.EventCommandOutcome, Body: key + " completed",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !two.app.cancelAgentTurn(id) {
+		t.Fatal("second shell could not stop the question")
+	}
+	remoteJourneyUntil(t, shells, func() bool {
+		for _, shell := range shells {
+			state := shell.app.ws.AgentMgr().Node(id).State
+			results, stops := 0, 0
+			for _, m := range state.Messages.Messages() {
+				if m.Collaboration != nil {
+					switch collaboration.EventKind(m.Collaboration.Kind) {
+					case collaboration.EventCommandOutcome:
+						results++
+					case collaboration.EventLifecycleControl:
+						stops++
+					}
+				}
+			}
+			if results != 2 || stops != 1 || state.IsActive() || state.Cancelling || len(shell.app.agents.prompts) != 0 {
+				return false
+			}
+			if state.TurnIdentity.Generation != generation {
+				t.Fatal("queued results started another turn")
+			}
+		}
+		return true
+	})
+	if len(server.Requests()) != 1 {
+		t.Fatal("Stop sent another provider request")
+	}
+	send("Now continue")
+	remoteJourneyUntil(t, shells, func() bool {
+		return strings.Contains(ansi.Strip(two.app.View().RenderContent()), "FOLLOW-UP RECEIVED")
+	})
+	if len(server.Requests()) != 2 {
+		t.Fatal("follow-up was replayed")
 	}
 }
 

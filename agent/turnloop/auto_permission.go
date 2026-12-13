@@ -28,9 +28,11 @@ type PermissionReview struct {
 // PermissionRequest is one operation that Auto Review checks, with the
 // evidence it needs to judge whether the user would allow it.
 type PermissionRequest struct {
-	Call   provider.ToolCall
-	Params map[string]any
-	Risk   safety.CommandRisk
+	// WorkspaceAgent is set by the session, never by the tool or its caller.
+	WorkspaceAgent bool
+	Call           provider.ToolCall
+	Params         map[string]any
+	Risk           safety.CommandRisk
 	// Reason says what the operation does, from the command checker.
 	Reason string
 	// Shell is the language of the shell that runs a command.
@@ -265,10 +267,9 @@ type permissionWait struct {
 	response conversation.BlockResponse
 	// answered reports a human answer in response.
 	answered bool
-	// reviewed reports that Auto Review decided after a policy change; the
-	// request runs unless denied holds the reviewer's denial.
-	reviewed bool
-	denied   *execResult
+	// automatic is the policy that decided, never a human approval or grant.
+	automatic string
+	denied    *execResult
 }
 
 // awaitPermission waits for the answer to a permission prompt. When the
@@ -284,6 +285,25 @@ func (a *Agent) awaitPermission(ctx context.Context, responses <-chan conversati
 		if a.PermissionPolicyChanged != nil {
 			changed = a.PermissionPolicyChanged()
 		}
+		// Subscribe before checking: YOLO may have changed while the blocking
+		// event was being delivered, or while another child was waiting.
+		if ctx.Err() != nil {
+			return permissionWait{}
+		}
+		if a.yoloEnabled() {
+			select {
+			case response, ok := <-responses:
+				if !ok {
+					return permissionWait{}
+				}
+				if response.RequestID == blockID {
+					return permissionWait{response: response, answered: true}
+				}
+				continue
+			default:
+				return permissionWait{automatic: "yolo"}
+			}
+		}
 		select {
 		case response, ok := <-responses:
 			if !ok {
@@ -295,6 +315,9 @@ func (a *Agent) awaitPermission(ctx context.Context, responses <-chan conversati
 		case <-ctx.Done():
 			return permissionWait{}
 		case <-changed:
+			if review == nil || a.yoloEnabled() {
+				continue
+			}
 			allowed, denied := review()
 			if ctx.Err() != nil {
 				return permissionWait{}
@@ -303,7 +326,7 @@ func (a *Agent) awaitPermission(ctx context.Context, responses <-chan conversati
 				return permissionWait{response: response, answered: true}
 			}
 			if allowed || denied != nil {
-				return permissionWait{reviewed: true, denied: denied}
+				return permissionWait{automatic: "reviewer", denied: denied}
 			}
 		}
 	}

@@ -300,16 +300,15 @@ func (s *Session) executeCommandAutoPromote(ctx context.Context, params map[stri
 		return tools.ToolResult{}, fmt.Errorf("execute_command: missing 'command'")
 	}
 
-	if !s.YoloEnabled() {
-		sr := safety.CheckCommandSafetyWithPolicy(cmd, s.logger, s.commandPolicy("execute_command", params))
-		if sr.Risk.IsAlwaysBlocked() {
-			errMsg := fmt.Sprintf("Error: [SAFETY] %s\nSuggestion: %s", sr.Reason, sr.Suggestion)
-			s.logger.Warn("SAFETY", "blocked", "command", cmd, "reason", sr.Reason)
-			return tools.ToolResult{Content: errMsg}, fmt.Errorf("%s", errMsg)
-		}
-		if sr.NeedsConfirmation() {
-			s.logger.Info("SAFETY", "risky", "command", cmd, "risk", sr.Risk.String())
-		}
+	// YOLO skips the prompt, never a dispatch-time safety check.
+	sr := safety.CheckCommandSafetyWithPolicy(cmd, s.logger, s.commandPolicy("execute_command", params))
+	if sr.Risk.IsAlwaysBlocked() {
+		errMsg := fmt.Sprintf("Error: [SAFETY] %s\nSuggestion: %s", sr.Reason, sr.Suggestion)
+		s.logger.Warn("SAFETY", "blocked", "command", cmd, "reason", sr.Reason)
+		return tools.ToolResult{Content: errMsg}, fmt.Errorf("%s", errMsg)
+	}
+	if sr.NeedsConfirmation() {
+		s.logger.Info("SAFETY", "risky", "command", cmd, "risk", sr.Risk.String())
 	}
 
 	cwd := getStrParam(params, "cwd")

@@ -96,7 +96,7 @@ func TestFileTreeMarkersMatchProblemsPanel(t *testing.T) {
 	found := false
 	for _, seg := range app.footerStatusSegments() {
 		if seg.Action == "problems" {
-			found = strings.Contains(seg.Text, "1E 1W") || strings.Contains(seg.Text, "\uea87 1 \uea6c 1")
+			found = strings.Contains(seg.Text, "1E 1W") || strings.Contains(seg.Text, "\uf00d1 \uea6c1")
 		}
 	}
 	if !found {

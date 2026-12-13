@@ -520,6 +520,8 @@ changing the selected pane or taking composer focus. Moving into it keeps it ope
 wheel/scrollbar expose long plans. Click enables keyboard navigation and Ctrl+C
 copies the plan. Leave, outside click, Esc, owner unmount, modal takeover or plan
 completion dismiss it. Revisions refresh the existing reader without storage I/O.
+The reader and transcript cards share the same step markers. With Nerd Fonts,
+a dash marks a skipped step and a slashed circle marks a cancelled step.
 
 When browsing older messages, a centered native `↓ Latest` button occupies the
 already-reserved gap above the status line. It adds no transcript height and

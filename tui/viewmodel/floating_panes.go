@@ -348,6 +348,11 @@ func (m *App) syncPaneWindows() {
 		m.syncPaneWindowActions(group, pw)
 		if pw.frame.Frame() != nil {
 			pw.frame.Frame().SetTitle(title)
+			var status ui.TabStatus
+			if tab := m.Win.GroupActiveTab(group); tab != nil && m.Win.GroupTabCount(group) == 1 {
+				status = m.tabStatus(*tab)
+			}
+			pw.frame.Frame().SetTabStatus(status)
 			pw.frame.Frame().SetTokens(m.rootHost.Tokens())
 		}
 		host := pw.frame.Host()

@@ -403,7 +403,7 @@ func (w *Workspace) SetPlanModeForAgent(agentID string, enabled bool) error {
 func (w *Workspace) SetYoloForAgent(agentID string, enabled bool) bool {
 	if sess := w.sessionForAgent(agentID); sess != nil && sess.backend != nil {
 		sess.backend.SetYolo(enabled)
-		return true
+		return sess.backend.YoloEnabled() == enabled
 	}
 	return false
 }
@@ -452,7 +452,7 @@ func (w *Workspace) CancelAgent(agentID string) {
 	if frontend := w.SessionsByAgent[agentID]; frontend != nil && frontend.backend != nil {
 		frontend.backend.CancelCompaction(agentID)
 	}
-	w.cancelAgentTurn(agentID)
+	w.cancelAgentTurn(agentID, 0)
 }
 
 // CancelAgentWork routes a Stop from the current workspace state. An exclusive
@@ -468,28 +468,34 @@ func (w *Workspace) CancelAgentWork(agentID string) bool {
 		owner := w.SessionsByAgent[agentID]
 		return owner != nil && owner.backend != nil && owner.backend.CancelCompactionOperation(agentID, active.OperationID)
 	}
-	w.cancelAgentTurn(agentID)
-	return true
+	return w.cancelAgentTurn(agentID, node.State.TurnIdentity.Generation)
 }
 
-func (w *Workspace) cancelAgentTurn(agentID string) {
-	// Stop the backend first, including its prepared-before-collaboration
-	// window; collaboration records the attributed control for an owned run.
-	if frontend := w.SessionsByAgent[agentID]; frontend != nil && frontend.backend != nil {
-		frontend.backend.CancelOrchestrator(agentID)
+func (w *Workspace) cancelAgentTurn(agentID string, generation uint64) bool {
+	// Never look up a root's current run after cancellation. That slot can
+	// already belong to a replacement when the audit event is published.
+	var run collaboration.Run
+	stopped := false
+	if frontend := w.SessionsByAgent[agentID]; frontend != nil && frontend.backend != nil && frontend.AgentID == agentID {
+		stopped, run = frontend.backend.CancelOrchestrator(agentID, generation)
+		if !stopped || run.ID == "" || w.Collaboration == nil {
+			return stopped
+		}
+	} else {
+		// Children receive the versioned journal control on their own runtime.
+		if w.Collaboration == nil {
+			return false
+		}
+		participant, err := w.Collaboration.Agent(context.Background(), agentID)
+		if err != nil || participant.ParentID == "" || participant.CurrentRunID == "" {
+			return false
+		}
+		run, err = w.Collaboration.Run(context.Background(), participant.CurrentRunID)
+		if err != nil || run.AgentID != agentID || run.State.Terminal() {
+			return false
+		}
 	}
-	if w.Collaboration == nil {
-		return
-	}
-	participant, err := w.Collaboration.Agent(context.Background(), agentID)
-	if err != nil || participant.CurrentRunID == "" {
-		return
-	}
-	run, err := w.Collaboration.Run(context.Background(), participant.CurrentRunID)
-	if err != nil || run.AgentID != agentID || run.State.Terminal() {
-		return
-	}
-	_, _ = w.Collaboration.Publish(context.Background(), collaboration.PublishRequest{
+	_, err := w.Collaboration.Publish(context.Background(), collaboration.PublishRequest{
 		SenderID:       "human",
 		SenderName:     w.humanName(),
 		IdempotencyKey: fmt.Sprintf("human-control:%s:cancel:%d", run.ID, run.Version),
@@ -502,6 +508,10 @@ func (w *Workspace) cancelAgentTurn(agentID string) {
 			Kind: "control", ID: "cancel", Revision: int(run.Version),
 		}},
 	})
+	if err != nil && w.Logger != nil {
+		w.Logger.Warn("WORKSPACE", "stop_control_publish_failed", "agent_id", agentID, "run_id", run.ID, "error", err.Error())
+	}
+	return stopped || err == nil
 }
 
 // SubmitAgentInput registers a cancellable turn with the owning backend before
@@ -656,6 +666,7 @@ func (w *Workspace) CloseAgent(agentID string) {
 // AgentCloseOperation captures the exact runtime and registry for a close.
 // Closing a root joins the session before publishing its saved history.
 type AgentCloseOperation struct {
+	private     *SessionClear
 	agentID     string
 	owner       *Session
 	database    *DB
@@ -677,6 +688,9 @@ func (w *Workspace) PrepareAgentClose(agentID string) *AgentCloseOperation {
 		return op
 	}
 	op.owner = w.sessionForAgent(agentID)
+	if op.owner != nil && op.owner.Incognito {
+		op.private = w.incognitoClear(op.owner.SessionID)
+	}
 	w.CancelAgent(agentID)
 	return op
 }
@@ -691,6 +705,11 @@ func (op *AgentCloseOperation) Run() {
 	if backend := op.owner.backend; backend != nil {
 		backend.Close()
 		openDB = nil
+	}
+	if op.private != nil {
+		op.registryOp = "incognito_cleanup_failed"
+		op.registryErr = op.private.eraseIncognito(context.Background())
+		return
 	}
 	persistSessionRegistry(op.database, op.root, op.owner, openDB, func(operation string, err error) {
 		if err != nil {

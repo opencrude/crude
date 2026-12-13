@@ -26,13 +26,16 @@ const (
 // only on an explicit choice; Enter on the default focus, Esc and the cancel
 // shortcut all decline.
 type Spec struct {
-	Purpose        string
-	Title, Hint    string
-	Facts          []Fact
-	Confirm        Answer
-	Alternates     []Answer
-	Cancel         Answer
-	ConfirmDanger  bool
+	Purpose       string
+	Title, Hint   string
+	Facts         []Fact
+	Confirm       Answer
+	Alternates    []Answer
+	Cancel        Answer
+	ConfirmDanger bool
+	// RememberLabel adds an explicit, shortcut-free way to confirm and
+	// remember. The ordinary confirm and cancel buttons never remember.
+	RememberLabel  string
 	ReadingLayout  bool
 	SemanticsLabel string
 	// ReviewFirst requires focus on the actions before a key can choose one.
@@ -56,6 +59,7 @@ type ResultMsg struct {
 	Target    *Screen
 	Purpose   string
 	Confirmed bool
+	Remember  bool
 	Choice    string
 	Stay      bool
 }
@@ -113,9 +117,12 @@ func (s *Screen) Show(spec Spec) {
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "alternate-"+alternate.ID), Label: alternate.Label, Action: alternateAction + alternate.ID, Shortcut: alternate.Shortcut, Variant: ui.VariantSecondary, Enabled: true})
 	}
 	buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: spec.Cancel.Label, Action: "decision.cancel", Shortcut: spec.Cancel.Shortcut, Variant: ui.VariantSecondary, Enabled: true})
+	if spec.RememberLabel != "" {
+		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "remember"), Label: spec.RememberLabel, Action: "decision.remember", Variant: variant, Enabled: true})
+	}
 	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
 	s.actions.SetCancelAction("decision.cancel")
-	s.actions.FocusLast()
+	s.focusCancel()
 	if spec.ReadingLayout {
 		s.actions.SetWrap(true)
 		if !spec.ReviewFirst {
@@ -126,6 +133,10 @@ func (s *Screen) Show(spec Spec) {
 			}
 		}
 	}
+}
+
+func (s *Screen) focusCancel() {
+	s.actions.FocusButton(1 + len(s.spec.Alternates))
 }
 
 // InitialFocus starts automatic offers in the reader, without arming a choice.
@@ -148,6 +159,9 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
 	if s.form != nil {
 		s.form.SetSurfaceBackground(role)
+	}
+	if s.actions != nil {
+		s.actions.SetSurfaceBackground(role)
 	}
 }
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -202,10 +216,14 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	switch action.ID {
 	case "decision.confirm":
 		return s.result(true)
+	case "decision.remember":
+		if s.spec.RememberLabel != "" {
+			return s.answer(ResultMsg{Target: s, Purpose: s.spec.Purpose, Confirmed: true, Remember: true})
+		}
 	case "decision.cancel", "form.cancel":
 		return s.result(false)
 	case "form.exit.forward", "form.exit.backward":
-		s.actions.FocusLast()
+		s.focusCancel()
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: ActionsID}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "actionbar.exit.forward", "actionbar.exit.backward":
 		if action.ID == "actionbar.exit.backward" {

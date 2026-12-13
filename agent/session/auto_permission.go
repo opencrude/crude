@@ -23,7 +23,6 @@ func (s *Session) bindAgentPermissionPolicy(a *turnloop.Agent) {
 	if s == nil || a == nil {
 		return
 	}
-	a.Yolo = s.YoloEnabled()
 	a.YoloMode = s.YoloEnabled
 	a.PermissionReviewer = s.permissionReviewer(a)
 	a.CommandApprovals = s.permStore
@@ -31,9 +30,8 @@ func (s *Session) bindAgentPermissionPolicy(a *turnloop.Agent) {
 	a.PermissionPolicyChanged = s.permissionPolicyChanged
 }
 
-// permissionPolicyChanged returns a channel that closes at the next change of
-// the Auto Review settings. Waiting permission requests are then reviewed
-// again, so turning Auto Review on answers them.
+// permissionPolicyChanged wakes the entire session tree when YOLO is enabled
+// or Auto Review changes. Each waiting tool rechecks its own permission.
 func (s *Session) permissionPolicyChanged() <-chan struct{} {
 	s.permissionPolicyMu.Lock()
 	defer s.permissionPolicyMu.Unlock()
@@ -49,6 +47,10 @@ func (s *Session) publishPermissionPolicyLocked(before setting.AutoPermission) {
 	if s.cfg == nil || s.permissionReviewSettingsLocked() == before {
 		return
 	}
+	s.wakePermissionWaiters()
+}
+
+func (s *Session) wakePermissionWaiters() {
 	s.permissionPolicyMu.Lock()
 	defer s.permissionPolicyMu.Unlock()
 	if s.permissionPolicyChange != nil {
@@ -64,6 +66,7 @@ func (s *Session) permissionReviewer(a *turnloop.Agent) turnloop.PermissionRevie
 		ask := turnloop.PermissionReview{Decision: "ask"}
 		s.mu.Lock()
 		cfg := copyConfig(s.cfg)
+		request.WorkspaceAgent = s.selectedMainAgent == CategoryErrand && a.Depth == 0
 		settings := s.permissionReviewSettingsLocked()
 		revision := s.permissionReviewRevision.Load()
 		s.mu.Unlock()
@@ -107,25 +110,16 @@ func (s *Session) permissionReviewer(a *turnloop.Agent) turnloop.PermissionRevie
 		} else {
 			review, ok = runPermissionReviewAttempts(ctx, cfg, settings, rootprompt.PermissionReviewSystem(settings.Instructions), payload, a, emit)
 		}
-		if !ok {
-			if ctx.Err() != nil {
-				return ask
-			}
-			s.mu.Lock()
-			current := s.permissionReviewSettingsLocked()
-			stillCurrent := s.permissionReviewRevision.Load() == revision && current == settings
-			s.mu.Unlock()
-			if !stillCurrent {
-				return ask
-			}
-			return unresolved("Auto Review did not give a valid answer. Check its model and account in Settings.")
-		}
 		s.mu.Lock()
 		current := s.permissionReviewSettingsLocked()
-		stillCurrent := s.permissionReviewRevision.Load() == revision && current == settings
+		stillCurrent := s.permissionReviewRevision.Load() == revision && current == settings &&
+			request.WorkspaceAgent == (s.selectedMainAgent == CategoryErrand && a.Depth == 0)
 		s.mu.Unlock()
 		if !stillCurrent || ctx.Err() != nil {
 			return ask
+		}
+		if !ok {
+			return unresolved("Auto Review did not give a valid answer. Check its model and account in Settings.")
 		}
 		// The answer is for the exact bytes the reviewer saw. If the request
 		// that would run is no longer the same, the answer does not apply.
@@ -330,9 +324,10 @@ type permissionReviewInput struct {
 		Says string `json:"says,omitempty"`
 	} `json:"checker"`
 	Environment struct {
-		OS            string `json:"os"`
-		Shell         string `json:"shell,omitempty"`
-		WorkspaceRoot string `json:"workspace_root,omitempty"`
+		WorkspaceAgent bool   `json:"workspace_agent,omitempty"`
+		OS             string `json:"os"`
+		Shell          string `json:"shell,omitempty"`
+		WorkspaceRoot  string `json:"workspace_root,omitempty"`
 	} `json:"environment"`
 	UserRequests  []string `json:"user_requests,omitempty"`
 	UserDecisions []string `json:"user_decisions,omitempty"`
@@ -371,6 +366,7 @@ func permissionReviewPayload(root string, request turnloop.PermissionRequest, li
 	input.Checker.Risk = request.Risk.String()
 	input.Checker.Says = request.Reason
 	input.Environment.OS = runtime.GOOS
+	input.Environment.WorkspaceAgent = request.WorkspaceAgent
 	input.Environment.Shell = request.Shell
 	input.Environment.WorkspaceRoot = root
 	input.UserRequests = redact(request.Requests)

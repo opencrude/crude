@@ -639,6 +639,10 @@ ownership are all retained. A stray click must never destroy work in flight.
   the Agents rail badge. The footer remains a quiet system-level utility rail;
   provider waits and tool-specific lifecycle detail live in the active header
   and chat timeline.
+- Main, split and floating agent tabs use the same phase indicator. A
+  single-tab window shows it in the title instead. The shell projects it
+  from the status snapshot, not an icon saved at tab creation. See
+  [shared tab controls](control-usage.md).
 - Restoring: the Agents panel marks tabs the user minimized. A running marker
   takes priority over that label; hover shows the tab state. Activating a row
   calls `restoreAgent`. `switchToAgentView` unhides
@@ -658,8 +662,8 @@ ownership are all retained. A stray click must never destroy work in flight.
   If the core has not returned the agent yet, the action opens the tab when it
   arrives; a failed start opens Errand's settings. Errand is permanent, so it has
   no Terminate action. Reopening the workspace resumes the saved identity even
-  before its first task. The core supplies automatic approval only when it
-  creates the session; attaching and resuming do not change a saved mode.
+  before its first task. Creation and resume use the configured permission
+  policy. Attaching again does not change a live session's mode.
 - Errand's questions and confirmations always use the modal agent prompt
   (`OverlayAgentPrompt`), also while its own tab is visible: it works in the
   background, so the modal is its channel to the user. Other agents keep the

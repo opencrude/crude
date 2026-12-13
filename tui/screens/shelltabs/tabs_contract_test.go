@@ -13,7 +13,7 @@ import (
 // mouse activate/close behavior for the shell tab bar.
 func TestShellTabsInteractionContractTable(t *testing.T) {
 	th := theme.DefaultDark()
-	baseItems := []TabProjection{
+	baseItems := []ui.TabItem{
 		{ID: "1", Label: "Editor", Closable: true},
 		{ID: "2", Label: "Chat", Closable: true},
 	}

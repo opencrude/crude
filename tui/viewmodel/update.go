@@ -438,6 +438,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case lastChatTextMsg:
 		m.applyLastChatText(msg)
 		return m, nil
+	case incognitoMsg:
+		m.applyIncognito(msg)
+		return m, nil
 	case sessionClearPreviewMsg:
 		m.showSessionClearPreview(msg)
 		return m, nil
@@ -2412,7 +2415,6 @@ func (m *App) handleTabSwitch() {
 		m.AgentView.SetActive(agentID)
 		m.ActivateSessionByAgent(agentID)
 		m.maybeHydrateComposerDraft()
-		m.OverlayState.SetYolo(m.ws.YoloForAgent(agentID))
 		// Projection caches are source-version owned. Focus changes never make
 		// retained message pixels stale; SyncFromWorkspace invalidates only rows
 		// whose canonical conversation version changed.

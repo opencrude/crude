@@ -19,6 +19,13 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## Agent tab status
+
+`BenchmarkAgentTabStatus` in `core/shellport/remote` reads the last 32
+agent phases in a 512-agent snapshot. Linear scans took 71–75 µs per strip.
+Indexing the snapshot once at installation took 0.67–0.75 µs per strip,
+with zero allocations on the read path. These are lookup times, not frame times.
+
 ## Smoothness targets and acceptance
 
 Use a ThinkPad T470-class dual-core/four-thread mobile CPU, 8 GiB RAM, an SSD
@@ -36,6 +43,17 @@ For each improvement, record three runs before and after at the same size and
 workload. Tighten the allocation ceilings when all three have headroom. Use
 actual reference hardware for latency and dropped-frame claims; GOMAXPROCS=2
 on a faster processor is a useful contention test, not T470 certification.
+
+### Refreshing recent workspaces (2026-12-12)
+
+`BenchmarkCatalogMissingFolders` refreshes 128 saved databases after the
+project folders disappear. Three five-iteration Linux runs on the i7-10750H
+with `GOMAXPROCS=4` took 30.8–31.4 ms before and 0.49–0.96 ms after rechecking
+missing paths instead of reopening unchanged databases. On a profile with
+4,478 databases and two existing projects, `projectstore.List` took 6.2–6.3 s
+per scan before. The first scan still took 6.7 s; three subsequent refreshes
+took 29–33 ms and returned both projects. These are catalog times, not
+shell startup or frame latency.
 
 ### Windows Escape and grouped Changes (2026-12-12)
 

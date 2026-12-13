@@ -3,6 +3,7 @@ package workspace
 import (
 	"time"
 
+	"crude/types/conversation"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
 )
@@ -35,7 +36,7 @@ func (w *Workspace) SyncAgentStatusInventory() {
 		blocked := state.PendingBlockID != "" && state.PendingPermTag == ""
 		prompt := w.agentPrompts[node.ID]
 		question := blocked && (prompt.IsQuestion || status.Phase == statuscenter.AgentQuestion)
-		approval := blocked && !question && !w.YoloForAgent(node.ID)
+		approval := blocked && !question && (conversation.RequiresHumanConsent(prompt.Operation) || !w.YoloForAgent(node.ID))
 		status.NeedsAction = question || approval
 		incident, actionable := state.ActionableRecovery()
 		switch {

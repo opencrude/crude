@@ -85,6 +85,31 @@ func TestTypeToFilterOpensFilterRowAtHostLevel(t *testing.T) {
 	_ = paths
 }
 
+func TestSearchKeepsMagnifierInsideFieldBeforeFileMarks(t *testing.T) {
+	model, paths := treeFixture(t)
+	for _, node := range []*filetree.TreeNode{model.Root, model.NodeByPath(paths.main)} {
+		node.GitStatus = filetree.GitModified
+		node.DiagnosticCount, node.DiagHints = 22, 22
+	}
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	screen := New(th, model)
+	for _, w := range []int{40, 26} {
+		buf := screen.PaintTestBuffer(w, 10)
+		field := screen.filter.Bounds()
+		end := field.X + field.W
+		if buf.Get(end-2, 0).Char != '\uf002' || buf.Get(end-1, 0).Char != ' ' ||
+			buf.Get(end-1, 0).BG != buf.Get(field.X, 0).BG {
+			t.Errorf("width %d: magnifier needs a blank cell inside %v: %q", w, field, PlainRow(buf, 0, w))
+		}
+		for _, y := range []int{0, findRowContaining(t, buf, "main.go")} {
+			if row := PlainRow(buf, y, w); !strings.Contains(row, "M \uf12922") {
+				t.Errorf("width %d: missing Git and information count: %q", w, row)
+			}
+		}
+	}
+}
+
 func TestClickPersistentSearchOwnsTyping(t *testing.T) {
 	model, _ := treeFixture(t)
 	host := setupTreeHost(t, model)

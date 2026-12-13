@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"crude/agent/provider"
 	"crude/agent/safety"
@@ -172,6 +173,37 @@ func TestHumanPermissionResponsesAlwaysReleaseExactBlock(t *testing.T) {
 	}
 }
 
+func TestChildPermissionRechecksYoloBeforeWaiting(t *testing.T) {
+	for _, deny := range []bool{false, true} {
+		agent := newPermissionLifecycleAgent(t)
+		agent.Depth = 2
+		yolo, ran, completed := false, false, false
+		agent.YoloMode = func() bool { return yolo }
+		agent.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+			ran = true
+			return tools.ToolResult{}, nil
+		}
+		call := editPermissionCall()
+		responses := make(chan conversation.BlockResponse, 1)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		result := agent.executeOneToolCall(ctx, call, func(evt AgentEvent) {
+			switch evt.Type {
+			case "blocking":
+				yolo = true // The session switched between emitting the request and subscribing.
+				if deny {
+					responses <- conversation.BlockResponse{RequestID: call.InternalID, Outcome: conversation.BlockAnswered, Value: "deny"}
+				}
+			case "blocking_complete":
+				completed = true
+			}
+		}, responses)
+		cancel()
+		if !completed || ran == deny || result.toolError != deny {
+			t.Fatalf("deny=%v ran=%v completed=%v result=%+v", deny, ran, completed, result)
+		}
+	}
+}
+
 func TestLiveYoloPolicyAppliesToAlreadyConstructedAgent(t *testing.T) {
 	agent := newPermissionLifecycleAgent(t)
 	var yolo atomic.Bool
@@ -198,6 +230,26 @@ func TestLiveYoloPolicyAppliesToAlreadyConstructedAgent(t *testing.T) {
 	}
 	if blocking {
 		t.Fatal("live YOLO still opened a permission prompt")
+	}
+}
+
+func TestChildYoloCannotAnswerQuestions(t *testing.T) {
+	agent := newPermissionLifecycleAgent(t)
+	agent.Depth = 2
+	agent.YoloMode = func() bool { return true }
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	responses := make(chan conversation.BlockResponse, 1)
+	call := provider.ToolCall{ID: "q", InternalID: "question-1", Function: provider.FunctionCall{
+		Name: "question", Arguments: `{"questions":[{"header":"Build","question":"Which target?"}]}`,
+	}}
+	result := agent.executeOneToolCall(ctx, call, func(evt AgentEvent) {
+		if evt.Type == "blocking" {
+			responses <- conversation.BlockResponse{RequestID: call.InternalID, Outcome: conversation.BlockAnswered, Value: "desktop"}
+		}
+	}, responses)
+	if result.toolError || result.result.Content != "desktop" {
+		t.Fatalf("question did not use the human answer: %+v", result)
 	}
 }
 
@@ -276,6 +328,8 @@ func TestLocalScriptUsesConfigurableConfirmationInsteadOfBlindBlock(t *testing.T
 
 func TestHardBlockedCommandEmitsPersistentSafetyAlert(t *testing.T) {
 	agent := newPermissionLifecycleAgent(t)
+	agent.Depth = 1
+	agent.YoloMode = func() bool { return true }
 	agent.CommandPolicy = safety.DefaultCommandPolicy()
 	alerted := false
 	result := agent.executeOneToolCall(context.Background(), commandPermissionCall("rm -rf /"), func(event AgentEvent) {

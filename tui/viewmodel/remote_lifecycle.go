@@ -450,6 +450,9 @@ func (m *App) prepareRemoteDraftFlush() (func() error, error) {
 		m.composer.draftOwner(current)
 	}
 	for id, owner := range m.composer.draftOwners {
+		if owner.private {
+			continue
+		}
 		model := m.draftModel(id)
 		if model == nil || owner.loading && model.DraftRevision() == owner.loadRevision {
 			continue

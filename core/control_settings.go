@@ -44,6 +44,9 @@ func (a *actor) errandOwnsSetting(caller control.Caller, scope, path string) boo
 }
 
 func (a *actor) prepareControlSettings(in control.Request, owner coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
+	if in.CommandID == "settings.get" {
+		return a.prepareSettingsRead(in)
+	}
 	var input controlSettingsInput
 	if err := controlDecode(in.Input, &input); err != nil {
 		return controlFailure(in, control.Invalid, err.Error())
@@ -64,25 +67,19 @@ func (a *actor) prepareControlSettings(in control.Request, owner coreprotocol.Ow
 		if apply != nil {
 			publish = func(result coreprotocol.Response) error { apply(result); return nil }
 		}
-		return wrapControlOperation(in, run, publish)
-	}
-	if input.Scope == "" && in.CommandID == "settings.get" {
-		input.Scope = "workspace"
+		// The actor still publishes the complete typed response. A mutation
+		// receipt reports only the changed field, never an oversized settings dump.
+		work, finish, ok := wrapControlOperation(in, run, publish)
+		return func(ctx context.Context) control.Result {
+			out := work(ctx)
+			if out.Fault == nil {
+				out.Output = controlJSON(map[string]string{"scope": input.Scope, "path": input.Path})
+			}
+			return out
+		}, finish, ok
 	}
 	if input.Scope != "application" && input.Scope != "workspace" && input.Scope != "session" {
 		return controlFailure(in, control.Invalid, "scope must be application, workspace or session")
-	}
-	if in.CommandID == "settings.get" {
-		if input.Path != "" || len(input.Value) != 0 {
-			return controlFailure(in, control.Invalid, "settings.get accepts scope only")
-		}
-		if input.Scope == "session" {
-			if in.Target.SessionID == "" {
-				return controlFailure(in, control.Invalid, "session target is required")
-			}
-			return prepare(coreprotocol.SessionSettingsRead, coreprotocol.SessionSettingsRequest{SessionID: in.Target.SessionID})
-		}
-		return prepare(coreprotocol.SettingsFetch, struct{}{})
 	}
 	if input.Path == "" {
 		return controlFailure(in, control.Invalid, "exact field path is required")
@@ -100,6 +97,9 @@ func (a *actor) prepareControlSettings(in control.Request, owner coreprotocol.Ow
 	if input.Scope == "session" {
 		if in.Target.SessionID == "" {
 			return controlFailure(in, control.Invalid, "exact session target is required")
+		}
+		if session := a.ws.SessionsByID[in.Target.SessionID]; session != nil && session.Incognito && (input.Path == "memory_enabled" || input.Path == "turn_logs" || input.Path == "value.TurnLogsEnabled") {
+			return controlFailure(in, control.Denied, "Incognito keeps memory and turn logs off.")
 		}
 		backend := a.ws.BackendSession(in.Target.SessionID)
 		if backend == nil {

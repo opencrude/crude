@@ -254,6 +254,29 @@ func TestWorkspaceSwitchConfirmationIsOneApplicationChoice(t *testing.T) {
 	}
 }
 
+func TestAgentStopConfirmationIsAnApplicationChoice(t *testing.T) {
+	app := setting.App{}
+	for _, next := range []string{"off", "on"} {
+		m := NewScoped(theme.DefaultDark(), app, nil, setting.ScopeApplication, app, setting.WorkspaceOverrides{})
+		m.SelectCategory(catUI)
+		if m.ValueForTest(catUI, fieldAgentStopConfirm) == next || len(m.Edits()) != 0 {
+			t.Fatal("opening General changed the stop preference")
+		}
+		m.SetValueForTest(catUI, fieldAgentStopConfirm, next)
+		edits := m.Edits()
+		if len(edits) != 1 || strings.Join(edits[0].Path, ".") != "ui.skip_agent_stop_confirmation" {
+			t.Fatalf("unexpected edits: %+v", edits)
+		}
+		if err := setting.ApplyEdits(&app, edits); err != nil || app.UI.SkipAgentStopConfirmation != (next == "off") {
+			t.Fatalf("failed to set confirmation %s: %v", next, err)
+		}
+		m.SetScope(setting.ScopeWorkspace)
+		if f := m.fieldAt(catUI, fieldAgentStopConfirm); f == nil || !f.ReadOnly {
+			t.Fatal("workspace must not change the stop preference")
+		}
+	}
+}
+
 func TestModelSwitchContextCanBeResetInGeneral(t *testing.T) {
 	app := setting.App{}
 	m := NewScoped(theme.DefaultDark(), app, nil, setting.ScopeApplication, app, setting.WorkspaceOverrides{})

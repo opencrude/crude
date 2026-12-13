@@ -48,7 +48,7 @@ new human message or a replacement for permission policy.
 | Tool panic (uncertain effects) | Tool error result telling the model to inspect affected state; later serial siblings of that batch are skipped; the run continues |
 | Agent or child runtime panic | Preserve safe boundaries and pause for reconciliation; keep the root input service usable |
 | Child stopped for any attention reason | Parent is notified with the exact incident, sees it via `agent_inspect`/`agent_list`/`agent_wait`, and can `agent_control` `continue` or `cancel` it without a human |
-| Explicit user or parent cancellation | Stop promptly, preserve completed effects/text and record the explicit stop boundary |
+| Explicit user or parent cancellation | Stop promptly, preserve completed effects/text and record the explicit stop boundary. [Pending evidence must not restart the stopped work](workspace-collaboration.md#stop-and-idle-delivery). |
 
 Provider request attempts, compaction extraction attempts, permission reviews and
 background memory jobs retain their own bounded budgets. Spending one budget

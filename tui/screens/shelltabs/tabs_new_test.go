@@ -84,7 +84,7 @@ func TestNewSessionButtonPointerHoverStaysInsideItsHitTarget(t *testing.T) {
 	for width := 1; width <= 80; width++ {
 		s := New(nil)
 		s.SetNewButton(true)
-		s.SetProjection([]TabProjection{{ID: "1", Label: "Editor", Closable: true}}, "1", -1, false)
+		s.SetProjection([]ui.TabItem{{ID: "1", Label: "Editor", Closable: true}}, "1", -1, false)
 		h := ui.NewHost(theme.DefaultDark(), s)
 		h.Resize(width, ui.StripHeight)
 		h.Layout()
@@ -135,7 +135,7 @@ func TestNewSessionButtonIdleLeavesBaselineUntouched(t *testing.T) {
 	for width := 1; width <= 80; width++ {
 		s := New(nil)
 		s.SetNewButton(true)
-		s.SetProjection([]TabProjection{{ID: "1", Label: "Editor", Closable: true}}, "1", -1, false)
+		s.SetProjection([]ui.TabItem{{ID: "1", Label: "Editor", Closable: true}}, "1", -1, false)
 		h := ui.NewHost(theme.DefaultDark(), s)
 		h.Resize(width, ui.StripHeight)
 		h.Layout()
@@ -153,7 +153,7 @@ func TestNewSessionButtonIdleLeavesBaselineUntouched(t *testing.T) {
 
 func TestNewSessionButtonFitsFocusThemeAndKeyboard(t *testing.T) {
 	s := New(nil)
-	s.SetProjection([]TabProjection{{ID: "1", Label: "Editor", Closable: true}}, "1", -1, false)
+	s.SetProjection([]ui.TabItem{{ID: "1", Label: "Editor", Closable: true}}, "1", -1, false)
 	h := ui.NewHost(theme.DefaultDark(), s)
 	h.Resize(80, 2)
 	h.Layout()
@@ -171,7 +171,7 @@ func TestNewSessionButtonFitsFocusThemeAndKeyboard(t *testing.T) {
 	if res := h.Handle(tea.KeyPressMsg{Code: 'n', Text: "n"}); res.Action != nil {
 		t.Fatal("passive tab focus must not invoke new session")
 	}
-	s.SetProjection([]TabProjection{{ID: "1", Label: "Editor", Closable: true}}, "1", -1, true)
+	s.SetProjection([]ui.TabItem{{ID: "1", Label: "Editor", Closable: true}}, "1", -1, true)
 	for _, key := range []string{"n", "+"} {
 		res := h.Handle(tea.KeyPressMsg{Code: rune(key[0]), Text: key})
 		if res.Action == nil || res.Action.ID != "tabs.new" {

@@ -5,7 +5,13 @@
 Normal `crude` startup uses `app.ConnectCore` and `core/shellport/remote.Attach`.
 The per-user core owns runtime workspaces/sessions, configuration/accounts,
 catalogs and prompt history; independently rendered shells detach without stopping
-peer execution. `--core [--server] [--core-grace d]`, `--core-status`,
+peer execution. The explicit exception is [Incognito](session-commands.md#incognito-incognito):
+`session.incognito` checks the creating client and epoch, reserves the empty
+root and registers cleanup before publishing the flag. Only the loss of the
+current carrier ends these sessions immediately, not a delayed close of a
+superseded carrier. The reconnect grace still protects ordinary sessions.
+
+`--core [--server] [--core-grace d]`, `--core-status`,
 `--core-stop [--force]` and `--core-stdio` are implemented. There is no direct
 in-process interactive CLI fallback. Connected startup is not universal resource migration or proof of uninterrupted
 work after a core crash. Validation and release evidence live in the active plans,

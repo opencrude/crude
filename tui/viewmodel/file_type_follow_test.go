@@ -14,6 +14,51 @@ import (
 	"crude/tui/ui"
 )
 
+func TestUntitledLanguageSwitchesViewerWithoutReopening(t *testing.T) {
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), t.TempDir())
+	app := shell.app
+	paneJourneySize(app, 81, 24)
+	runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
+	ed := app.EditorState.Editor
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
+	choose := func(label string) {
+		t.Helper()
+		menu := app.fileLanguageMenu(ed)
+		menu.Prepare(menu)
+		for _, item := range menu.Sections[0].Items {
+			if strings.EqualFold(item.Label, label) {
+				item.Action()
+				_ = app.View()
+				return
+			}
+		}
+		t.Fatalf("no %q in Language menu", label)
+	}
+	for _, entry := range []struct {
+		name string
+		kind markdownview.Kind
+	}{{"Markdown", markdownview.Markdown}, {"SVG", markdownview.SVG}} {
+		choose(entry.name)
+		md := app.activeMarkdown()
+		if md == nil || md.Kind() != entry.kind || md.SourceRect().Empty() || md.PreviewRect().Empty() {
+			t.Fatalf("no source and preview after selecting %s", entry.name)
+		}
+	}
+	choose("Jupyter Notebook")
+	if app.activeNotebook() == nil || app.activeMarkdown() != nil || ed.Modified() {
+		t.Fatal("switching to notebook did not preserve the empty document")
+	}
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: 'b', Text: "b"})
+	if !strings.Contains(ed.Value(), `"cell_type"`) {
+		t.Fatal("could not insert a cell into a new notebook")
+	}
+	text := ed.Value()
+	choose("Automatic")
+	if app.activeNotebook() != nil || app.activeMarkdown() != nil || ed.Value() != text || ed.FilePath() != "" {
+		t.Fatal("Automatic lost the draft or kept the previous renderer")
+	}
+}
+
 // typeInto sends text to the focused editor as real key presses.
 func typeInto(t *testing.T, app *App, text string) {
 	t.Helper()
