@@ -73,11 +73,13 @@ type RemoteAccessView struct {
 	ListenError string `json:"listen_error"`
 }
 
+// RemotePairingDecision is the owner's answer to one pairing request.
 type RemotePairingDecision struct {
 	RequestID string `json:"request_id"`
 	Accept    bool   `json:"accept"`
 }
 
+// RemoteRevokeRequest names the paired device to remove.
 type RemoteRevokeRequest struct {
 	DeviceID string `json:"device_id"`
 }

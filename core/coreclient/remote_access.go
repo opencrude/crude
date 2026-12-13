@@ -75,8 +75,10 @@ func LinkCarrier(address string, identity *remotelink.Identity, fingerprint stri
 	}
 }
 
-// These host operations do not require an attached workspace. The core
-// enforces local-host authority: a paired device cannot administer admission.
+// RemoteAccess reads the core's remote access view: the web endpoint,
+// the pairing window and the paired devices. These host operations do not
+// require an attached workspace. The core enforces local-host authority: a
+// paired device cannot administer admission.
 func (c *Client) RemoteAccess(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
 	var out coreprotocol.RemoteAccessView
 	err := c.Call(ctx, "", coreprotocol.RemoteAccessRead, &coreprotocol.Empty{}, &out)
@@ -90,22 +92,27 @@ func (c *Client) WatchRemoteAccess(ctx context.Context, revision uint64) (corepr
 	return out, err
 }
 
+// OpenRemotePairing opens the pairing window for one new device.
 func (c *Client) OpenRemotePairing(ctx context.Context) (coreprotocol.RemotePairing, error) {
 	var out coreprotocol.RemotePairing
 	err := c.Call(ctx, "", coreprotocol.RemotePairingOpen, &coreprotocol.Empty{}, &out)
 	return out, err
 }
 
+// CloseRemotePairing closes the pairing window and refuses its request.
 func (c *Client) CloseRemotePairing(ctx context.Context) error {
 	var out coreprotocol.Empty
 	return c.Call(ctx, "", coreprotocol.RemotePairingClose, &coreprotocol.Empty{}, &out)
 }
 
+// DecideRemotePairing accepts or refuses the pairing request id, after
+// the owner compares the emoji on both screens.
 func (c *Client) DecideRemotePairing(ctx context.Context, id string, accept bool) error {
 	var out coreprotocol.Empty
 	return c.Call(ctx, "", coreprotocol.RemotePairingDecide, &coreprotocol.RemotePairingDecision{RequestID: id, Accept: accept}, &out)
 }
 
+// RevokeRemoteDevice removes the paired device id and ends its links.
 func (c *Client) RevokeRemoteDevice(ctx context.Context, id string) error {
 	var out coreprotocol.Empty
 	return c.Call(ctx, "", coreprotocol.RemoteDeviceRevoke, &coreprotocol.RemoteRevokeRequest{DeviceID: id}, &out)

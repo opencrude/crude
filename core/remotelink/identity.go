@@ -85,7 +85,10 @@ func (id *Identity) sign(message []byte) ([]byte, error) {
 	return append(out, ml...), nil
 }
 
-func (id *Identity) String() string   { return "[remote identity redacted]" }
+// String hides the private keys from logs and %v output.
+func (id *Identity) String() string { return "[remote identity redacted]" }
+
+// GoString hides the private keys from %#v output.
 func (id *Identity) GoString() string { return id.String() }
 
 // PublicIdentity is the comparable public form of an Identity.

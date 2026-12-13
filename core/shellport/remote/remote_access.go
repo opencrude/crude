@@ -33,20 +33,25 @@ func adminCall[T any](ctx context.Context, w *Workspace, bounded bool, call func
 	return call(client, ctx)
 }
 
+// RemoteAccess reads the core's remote access view.
 func (w *Workspace) RemoteAccess(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
 	return adminCall(ctx, w, true, (*coreclient.Client).RemoteAccess)
 }
 
+// WatchRemoteAccess returns the view once its revision differs from
+// revision.
 func (w *Workspace) WatchRemoteAccess(ctx context.Context, revision uint64) (coreprotocol.RemoteAccessView, error) {
 	return adminCall(ctx, w, false, func(c *coreclient.Client, ctx context.Context) (coreprotocol.RemoteAccessView, error) {
 		return c.WatchRemoteAccess(ctx, revision)
 	})
 }
 
+// OpenRemotePairing opens the pairing window for one new device.
 func (w *Workspace) OpenRemotePairing(ctx context.Context) (coreprotocol.RemotePairing, error) {
 	return adminCall(ctx, w, true, (*coreclient.Client).OpenRemotePairing)
 }
 
+// CloseRemotePairing closes the pairing window.
 func (w *Workspace) CloseRemotePairing(ctx context.Context) error {
 	_, err := adminCall(ctx, w, true, func(c *coreclient.Client, ctx context.Context) (struct{}, error) {
 		return struct{}{}, c.CloseRemotePairing(ctx)
@@ -54,6 +59,7 @@ func (w *Workspace) CloseRemotePairing(ctx context.Context) error {
 	return err
 }
 
+// DecideRemotePairing accepts or refuses one pairing request.
 func (w *Workspace) DecideRemotePairing(ctx context.Context, id string, accept bool) error {
 	_, err := adminCall(ctx, w, true, func(c *coreclient.Client, ctx context.Context) (struct{}, error) {
 		return struct{}{}, c.DecideRemotePairing(ctx, id, accept)
@@ -61,6 +67,7 @@ func (w *Workspace) DecideRemotePairing(ctx context.Context, id string, accept b
 	return err
 }
 
+// RevokeRemoteDevice removes one paired device.
 func (w *Workspace) RevokeRemoteDevice(ctx context.Context, id string) error {
 	_, err := adminCall(ctx, w, true, func(c *coreclient.Client, ctx context.Context) (struct{}, error) {
 		return struct{}{}, c.RevokeRemoteDevice(ctx, id)

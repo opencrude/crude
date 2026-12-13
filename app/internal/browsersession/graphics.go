@@ -16,8 +16,10 @@ import (
 // show. Crude's own renderer uses exactly this part. The page draws the
 // placeholder cells over the terminal; see crude.js.
 
+// ChangeKind says which part of a GraphicsChange is set.
 type ChangeKind uint8
 
+// The kinds of change the page's image layer receives.
 const (
 	ChangeImage  ChangeKind = iota + 1 // an image's pixels arrived
 	ChangePlace                        // a virtual placement was set

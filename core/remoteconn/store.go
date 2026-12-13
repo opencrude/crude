@@ -59,6 +59,7 @@ func (c Connection) Destination() string {
 	return host
 }
 
+// The kinds of remote entry: an SSH host, or a core's web endpoint.
 const (
 	KindSSH = "ssh"
 	KindWeb = "web"

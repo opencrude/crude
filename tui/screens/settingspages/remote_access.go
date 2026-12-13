@@ -72,7 +72,10 @@ type RemoteAccessWatchMsg struct {
 	Err        error
 }
 
-func (RemoteAccessWatchMsg) String() string     { return "[remote access view redacted]" }
+// String hides the device list from logs and %v output.
+func (RemoteAccessWatchMsg) String() string { return "[remote access view redacted]" }
+
+// GoString hides the device list from %#v output.
 func (v RemoteAccessWatchMsg) GoString() string { return v.String() }
 
 func remoteInfo(id, label, text, help string) *ui.FieldState {

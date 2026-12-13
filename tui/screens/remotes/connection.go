@@ -161,6 +161,8 @@ func (s *ConnectionEditor) relayout() {
 	s.buttons()
 }
 
+// SetSSHHosts offers hosts from the SSH configuration as choices for a
+// new SSH entry. An editor that opens an entry ignores them.
 func (s *ConnectionEditor) SetSSHHosts(hosts []string) {
 	if len(hosts) == 0 || s.open {
 		return
