@@ -15,6 +15,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/filetree"
 	"crude/workspace"
+	"crude/workspace/document"
 	"crude/workspace/kernelruntime"
 )
 
@@ -120,7 +121,7 @@ func TestNotebookTextEditKeepsTheChangeSmall(t *testing.T) {
 		{"aaa", "aaaa"},
 	}
 	for _, tc := range cases {
-		edit := notebookTextEdit(tc.old, tc.text)
+		edit := document.MinimalEdit(tc.old, tc.text)
 		got := tc.old[:edit.Start] + edit.Text + tc.old[edit.End:]
 		if got != tc.text {
 			t.Fatalf("%q -> %q: edit %+v gives %q", tc.old, tc.text, edit, got)
@@ -132,7 +133,7 @@ func TestNotebookTextEditKeepsTheChangeSmall(t *testing.T) {
 			t.Fatalf("equal text gave a change: %+v", edit)
 		}
 	}
-	if edit := notebookTextEdit("print(1)", "print(12)"); edit.Start != 7 || edit.End != 7 || edit.Text != "2" {
+	if edit := document.MinimalEdit("print(1)", "print(12)"); edit.Start != 7 || edit.End != 7 || edit.Text != "2" {
 		t.Fatalf("one typed key changed more than one character: %+v", edit)
 	}
 }
@@ -223,6 +224,51 @@ func TestNotebookTreeJourneyEditsCellsThroughTheEditor(t *testing.T) {
 	if app.activeNotebook() != nil {
 		t.Fatal("the closed notebook is still active")
 	}
+}
+
+func TestNotebookAskCrudeUsesCellNotJSON(t *testing.T) {
+	for _, editing := range []bool{false, true} {
+		app, ws := newRealShellApp(t)
+		paneJourneySize(app, 160, 40)
+		path := writeNotebookFixture(t, ws.RootPath, "analysis.ipynb")
+		openNotebookFromTree(t, app, path)
+		want := "print(40 + 2)"
+		if editing {
+			pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+			app.activeNotebook().Editor().SyntaxEditor().SetSelection(0, 6, 0, 12)
+			want = "40 + 2"
+		}
+		pressAskCrude(t, app)
+		ref := askComposerRef(t, app)
+		if ref.SourcePath != path || ref.Content != want || ref.NotebookCell() != "first" || !strings.Contains(ref.Title, "cell 1") {
+			t.Fatalf("wrong cell reference: %q, %q", ref.Title, ref.Content)
+		}
+		runAppCommand(t, app, app.openAttachment(ref.ID, false))
+		_ = app.View()
+		if nb := app.activeNotebook(); nb == nil || nb.SelectedCell() != "first" {
+			t.Fatal("the chip did not open its cell")
+		}
+	}
+}
+
+func TestNotebookGraphicsAfterFirstPaint(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 120, 32)
+	sink := make(sceneSink, 256)
+	app.eventBus.SetSink(sink)
+	path := filepath.Join(ws.RootPath, "image.ipynb")
+	output := `"outputs": [{"output_type":"display_data","metadata":{},"data":{"image/png":"` + strings.TrimPrefix(testPNGData(t), "data:image/png;base64,") + `"}}]`
+	if err := os.WriteFile(path, []byte(strings.Replace(oneCellNotebook, `"outputs": []`, output, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openNotebookFromTree(t, app, path)
+	pumpScene(t, app, sink, func() bool { return strings.ContainsRune(app.View().RenderContent(), '▀') })
+	app.terminals.images = terminalImageState{sixel: true, cellWidth: 8, cellHeight: 16}
+	app.refreshPaneImageGraphics()
+	pumpScene(t, app, sink, func() bool {
+		v := app.View()
+		return len(v.Images) == 1 && v.Images[0].Protocol == tea.ImageSixel
+	})
 }
 
 func TestNotebookRunsACellOnTheCoreKernel(t *testing.T) {

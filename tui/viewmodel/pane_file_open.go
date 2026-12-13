@@ -303,6 +303,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if len(msg.files) == 1 && msg.files[0].err == nil && msg.files[0].path != "" {
 			if tab := m.attachmentTab(msg.files[0].path, msg.group); tab != 0 {
 				m.focusAttachmentTab(tab, msg.filePosition)
+				m.revealCellReference(msg.attachment.ref)
 				return releasePaneDocuments(msg)
 			}
 		}
@@ -473,6 +474,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 	m.handleTabSwitch()
 	if msg.attachment != nil {
 		m.revealAttachmentWindow()
+		m.revealCellReference(msg.attachment.ref)
 	}
 	if msg.navigation != nil {
 		m.applyNavigationLanding(msg)

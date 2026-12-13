@@ -410,7 +410,12 @@ func (s *Screen) wrapMessage(message string, room int) []string {
 	return lines
 }
 
+// End-aligned counts and source locations need one clear cell at the
+// edge. Do not inset the row background, pointer target, filter or track.
+func metadataWidth(width int) int { return max(0, width-1) }
+
 func (s *Screen) buildRows(width int) {
+	width = metadataWidth(width)
 	s.columns = columns{}
 	s.counts, s.outOfDate, s.setup, s.unverified = [4]int{}, 0, 0, 0
 	tagWidths := make(map[string]int)
@@ -1171,10 +1176,10 @@ func (l *list) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		row := l.owner.rows[index]
 		g := l.owner.groups[row.group]
 		if row.problem < 0 {
-			l.paintFile(buf, x0, y, r.W, g, rowBg, attr)
+			l.paintFile(buf, x0, y, metadataWidth(r.W), g, rowBg, attr)
 			continue
 		}
-		l.paintProblem(buf, x0, y, r.W, g.problems[row.problem], row, cols, rowBg, attr)
+		l.paintProblem(buf, x0, y, metadataWidth(r.W), g.problems[row.problem], row, cols, rowBg, attr)
 	}
 }
 

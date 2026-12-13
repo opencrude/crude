@@ -84,6 +84,14 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
+			if os.Getenv("CRUDE_VISUAL_PROBLEMS_EDGE") == "1" {
+				for i, file := range []string{"control.go", "page.go"} {
+					m.App.applyLSPDiagnostics(filepath.Join(m.App.ws.RootPath(), file), insight.Diagnostics{
+						ID: "edge-" + file, State: insight.Current, Freshness: insight.FreshCurrent,
+						Diagnostics: []insight.LSPDiagnostic{{Line: 58 + 80*i, Col: 22, Severity: insight.DiagWarning, Source: "checker", Message: "Check the text at the end of this row."}},
+					})
+				}
+			}
 			m.App.toggleWorkspacePanel(termdock.PanelProblems)
 			return m, nil
 		case tea.KeyF3:
@@ -141,4 +149,23 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, cmd
+}
+
+// TestProblemsEdgeVisual opens a dock with right-aligned counts and source
+// positions. It does not depend on a language server being installed.
+func TestProblemsEdgeVisual(t *testing.T) {
+	if os.Getenv("CRUDE_VISUAL_PROBLEMS_EDGE") != "1" {
+		t.Skip("dedicated terminal capture")
+	}
+	app, _ := newRealShellApp(t)
+	paneJourneySize(app, 114, 32)
+	openEditorTabs(t, app, "menu.go")
+	program := tea.NewProgram(&regressionRepairVisualModel{App: app}, tea.WithWidthMethod(ansi.GraphemeWidth))
+	app.SetProgram(program)
+	if _, err := program.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ansi.Strip(app.View().RenderContent()), "control.go") {
+		t.Fatal("problem rows not mounted")
+	}
 }

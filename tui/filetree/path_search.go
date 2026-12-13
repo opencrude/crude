@@ -52,19 +52,11 @@ func RankPathEntries(entries []fastwalk.Entry, query string) []PathMatch {
 	return result
 }
 
-// NewPickerSearchModel builds a tree-shaped projection from ranked results and
-// their necessary ancestors. It performs no filesystem I/O. The input should
-// contain only paths that matched the current query; ancestor directories are
-// synthesized so the result still looks like the normal file tree.
-func NewPickerSearchModel(rootPath string, directoriesOnly bool, matches []PathMatch) *Model {
-	return NewSearchModel(rootPath, ModelOptions{DirectoriesOnly: directoriesOnly}, matches)
-}
-
-// NewOpenFileSearchModel presents matching paths from shallowest to deepest,
+// NewPickerSearchModel presents matching paths from shallowest to deepest,
 // keeping fuzzy rank within each depth. Actual results, not their ancestors,
 // are rows, so both painting and keyboard navigation follow that order.
-func NewOpenFileSearchModel(rootPath string, matches []PathMatch) *Model {
-	m := NewFileTreeModelWithOptions(rootPath, ModelOptions{NoLocalIO: true})
+func NewPickerSearchModel(rootPath string, directoriesOnly bool, matches []PathMatch) *Model {
+	m := NewFileTreeModelWithOptions(rootPath, ModelOptions{NoLocalIO: true, DirectoriesOnly: directoriesOnly})
 	root := m.Root
 	if root == nil {
 		return m
@@ -73,6 +65,9 @@ func NewOpenFileSearchModel(rootPath string, matches []PathMatch) *Model {
 	m.filterMatchPos = make(map[string][]int)
 	var levels [][]*TreeNode
 	for _, match := range matches {
+		if directoriesOnly && !match.Entry.IsDir {
+			continue
+		}
 		path := filepath.Clean(match.Entry.Path)
 		rel, err := filepath.Rel(root.Path, path)
 		if err != nil || rel == "." || !filepath.IsLocal(rel) || m.nodes[path] != nil {
@@ -106,7 +101,7 @@ func NewOpenFileSearchModel(rootPath string, matches []PathMatch) *Model {
 
 // NewSearchModel builds a no-I/O tree projection from ranked path matches.
 // Callers may enable the normal tree services when the projection belongs to a
-// persistent workspace tree; picker callers use the service-free defaults.
+// persistent workspace tree. Pickers use NewPickerSearchModel instead.
 func NewSearchModel(rootPath string, options ModelOptions, matches []PathMatch) *Model {
 	options.InitialLoad = false
 	options.NoLocalIO = true

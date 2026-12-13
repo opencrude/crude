@@ -164,7 +164,7 @@ func TestFolderPickerEscapeLadderAndQueuedSearchClear(t *testing.T) {
 	screen, host := pickerHost(t, ModeFolder)
 	search := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 's', Text: "s"}))
 	screen.BeginPathSearch(search.Query)
-	screen.ApplyPathSearch(search.Query, []filetree.PathMatch{{Entry: fastwalk.Entry{Name: "src", Path: pickerPath("src"), IsDir: true}}})
+	applyFolderMatches(screen, search.Query, []filetree.PathMatch{{Entry: fastwalk.Entry{Name: "src", Path: pickerPath("src"), IsDir: true}}})
 	clear := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc}))
 	if clear.Query != "" || search.ValidFor(screen) || !clear.ValidFor(screen) {
 		t.Fatalf("search Escape fences wrong: search=%#v clear=%#v", search, clear)
@@ -195,7 +195,7 @@ func TestFolderPickerRootFailureAndCancelRestoreSelectedProjection(t *testing.T)
 		screen, host := pickerHost(t, ModeFolder)
 		search := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 's', Text: "s"}))
 		screen.BeginPathSearch(search.Query)
-		screen.ApplyPathSearch(search.Query, []filetree.PathMatch{{Entry: fastwalk.Entry{Name: "src", Path: pickerPath("src"), IsDir: true}}})
+		applyFolderMatches(screen, search.Query, []filetree.PathMatch{{Entry: fastwalk.Entry{Name: "src", Path: pickerPath("src"), IsDir: true}}})
 		nav := commandMessage[NavigateMsg](t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
 		if !screen.BeginAsyncDirectoryLoadFor(nav.Path, nav.Intent()) {
 			t.Fatal("navigation not admitted")
@@ -264,7 +264,7 @@ func TestFolderPickerHiddenPolicyAndSearchMatchingSurviveNavigation(t *testing.T
 	}
 	search := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 'n', Text: "n"}))
 	screen.BeginPathSearch(search.Query)
-	screen.ApplyPathSearch(search.Query, []filetree.PathMatch{{Entry: fastwalk.Entry{Name: ".nested", Path: pickerPath("src/.nested"), IsDir: true}}})
+	applyFolderMatches(screen, search.Query, []filetree.PathMatch{{Entry: fastwalk.Entry{Name: ".nested", Path: pickerPath("src/.nested"), IsDir: true}}})
 	if screen.FocusedPath() != pickerPath("src/.nested") {
 		t.Fatal("search did not select matching hidden folder")
 	}
@@ -341,4 +341,32 @@ func TestPickerWheelBrowsesWithoutChangingTheConfirmationTarget(t *testing.T) {
 	if selected := commandMessage[SelectMsg](t, s.ConfirmSelection()); selected.Path != pickerPath("") {
 		t.Fatal("scrolling silently changed Open Workspace")
 	}
+}
+
+func TestFolderPickerNearMatchIsFirstVisibleAndActionable(t *testing.T) {
+	screen, host := pickerHost(t, ModeFolder)
+	query := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 'd', Text: "download"}))
+	screen.BeginPathSearch(query.Query)
+	var matches []filetree.PathMatch
+	for _, path := range []string{".abdm/config/download_db", "AppData/Local/DownloadManager", ".rustup/downloads", "Downloads"} {
+		matches = append(matches, filetree.PathMatch{Entry: fastwalk.Entry{Path: pickerPath(path), IsDir: true}})
+	}
+	applyFolderMatches(screen, query.Query, matches)
+	paths := screen.VisiblePaths()
+	if len(paths) != 4 || paths[0] != pickerPath("Downloads") || paths[1] != pickerPath(".rustup/downloads") {
+		t.Fatalf("unexpected result rows: %v", paths)
+	}
+	if screen.FocusedPath() != paths[0] {
+		t.Fatalf("selected %q", screen.FocusedPath())
+	}
+	nav := commandMessage[NavigateMsg](t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if nav.Path != paths[0] {
+		t.Fatalf("Enter opened %q", nav.Path)
+	}
+}
+
+func applyFolderMatches(screen *Screen, query string, matches []filetree.PathMatch) {
+	model := filetree.NewPickerSearchModel(screen.Current(), true, matches)
+	model.SetShowHidden(screen.ShowHidden())
+	screen.ApplyPathSearch(query, model, filetree.TreeItems(model), false)
 }

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/workspace/kernelruntime"
 )
 
@@ -179,17 +181,17 @@ func TestTabAsksForCompletions(t *testing.T) {
 	hs.typeText("pr")
 	hs.key("tab")
 	hs.pump(func() bool { return hs.s.completion != nil })
-	if !hs.s.childMounted(hs.s.completions) {
+	if hs.host.Component(hs.s.completions.ID()) != hs.s.completions {
 		t.Fatal("the completion list is not shown")
 	}
 	hs.key("enter")
 	if got := hs.s.nb.Cells[1].Source(); got != "print" {
 		t.Fatalf("source = %q", got)
 	}
-	// Tab after a space indents.
+	// Tab after a space uses the editor tab stop (column 6 to column 8).
 	hs.typeText(" ")
 	hs.key("tab")
-	if got := hs.s.nb.Cells[1].Source(); got != "print     " {
+	if got := hs.s.nb.Cells[1].Source(); got != "print   " {
 		t.Fatalf("source = %q", got)
 	}
 }
@@ -199,10 +201,14 @@ func TestChooseKernelWritesKernelspec(t *testing.T) {
 	hs.pump(func() bool { return hs.s.k.discovered })
 	hs.s.HandleAction(hostContext(), uiAction(kernelAction))
 	hs.layout()
-	if !hs.s.childMounted(hs.s.chooser) {
+	if hs.host.Component(hs.s.chooser.ID()) != hs.s.chooser {
 		t.Fatal("the kernel list is not shown")
 	}
 	hs.s.chooseKernel(specItemPrefix + "ir")
+	hs.layout()
+	if hs.s.sources["c0"].doc.LanguageName() != "R" {
+		t.Fatal("syntax did not follow the selected kernel")
+	}
 	ks, ok := hs.doc().Kernelspec()
 	if !ok || ks.Name != "ir" || ks.DisplayName != "R" {
 		t.Fatalf("kernelspec = %+v", ks)
@@ -318,5 +324,96 @@ func TestKernelChoiceCanShutDownDisconnectedServerAfterReopen(t *testing.T) {
 	runs, _, controls, _ := f.snapshot()
 	if len(runs) != 0 || len(f.startPaths()) != 0 || !slices.Equal(controls, []string{"shutdown unconfirmed"}) {
 		t.Fatalf("wrong shutdown target or implicit execution: %v", controls)
+	}
+}
+
+func TestStdinAfterTallOutputIsReachableByTouch(t *testing.T) {
+	hs, fake := withKernels(t, true)
+	hs.pump(func() bool { return hs.s.kernel.id == "k1" && hs.s.k.synced })
+	hs.w, hs.h = 34, 12
+	hs.host.Resize(hs.w, hs.h)
+	hs.layout()
+	hs.key("shift+enter")
+	hs.pump(func() bool { return len(hs.s.runs) == 1 })
+	fake.emit(event("run1", "c0", "stream", map[string]any{"name": "stdout", "text": strings.Repeat("before\n", 70)}), event("run1", "c0", "input_request", map[string]any{"prompt": "Which result should the notebook use?"}))
+	hs.pump(func() bool { return hs.s.input != nil })
+	hs.layout()
+	if !containsRow(hs.paint(), "Which result") || !containsRow(hs.paint(), "Send") {
+		t.Fatalf("hidden input:\n%s", joinRows(hs.paint()))
+	}
+	hs.typeText("second")
+	box := hs.s.send.Bounds()
+	hs.host.Handle(tea.MouseClickMsg{X: box.X + 2, Y: box.Y, Button: tea.MouseLeft})
+	hs.host.Handle(tea.MouseReleaseMsg{X: box.X + 2, Y: box.Y, Button: tea.MouseLeft})
+	hs.pump(func() bool { _, a, _, _ := fake.snapshot(); return len(a) > 0 })
+	_, answers, _, _ := fake.snapshot()
+	if !slices.Equal(answers, []string{"run1=second"}) {
+		t.Fatalf("answers: %v", answers)
+	}
+}
+
+func TestNotebookControlQueuesExactCellAndProtectsInput(t *testing.T) {
+	hs, fake := withKernels(t, true)
+	hs.pump(func() bool { return hs.s.kernel.id == "k1" && hs.s.k.synced })
+	hs.key("down")
+	if err := hs.s.Control("notebook.run", "c0", nil); err != nil {
+		t.Fatal(err)
+	}
+	hs.pump(func() bool { return len(hs.s.runs) == 1 })
+	if got := executedCells(hs, fake, 1); !slices.Equal(got, []string{"c0"}) || hs.s.SelectedCell() != "c1" {
+		t.Fatal("run followed or moved selection", got)
+	}
+	if err := hs.s.Control("notebook.run", "c0", nil); err == nil {
+		t.Fatal("queued same cell twice")
+	}
+	fake.emit(event("run1", "c0", "input_request", map[string]any{"prompt": "Secret prompt", "password": true}))
+	hs.pump(func() bool { return hs.s.input != nil })
+	value := "answer"
+	if status := hs.s.RunStatus("ed"); status.Prompt != "" || !status.Waiting || hs.s.Control("notebook.input", "", &value) == nil {
+		t.Fatal("agent reached password prompt")
+	}
+}
+
+func TestStdinLateAnswerCannotCloseNextPrompt(t *testing.T) {
+	hs := runningCell(t, "run1")
+	ask := func(prompt string) { hs.s.setPending(&kernelruntime.InputRequest{RunID: "run1", Prompt: prompt}) }
+	ask("First")
+	old := hs.s.input
+	hs.s.setPending(nil)
+	ask("Second")
+	hs.s.field.SetValue("draft")
+	hs.s.applyAnswer(answerMsg{prompt: old})
+	if hs.s.input == nil || hs.s.input.prompt != "Second" || hs.s.field.Value() != "draft" {
+		t.Fatal("a delayed answer removed the user's next prompt")
+	}
+}
+
+func TestNotebookKernelPickerPreservesLiveKernelWithoutSpec(t *testing.T) {
+	hs, f := withKernels(t, true)
+	hs.pump(func() bool { return hs.s.k.synced })
+	f.mu.Lock()
+	f.specs = nil
+	f.mu.Unlock()
+	hs.s.openChooser()
+	hs.s.refreshCatalog(kernelruntime.SourceRequest{})
+	hs.pump(func() bool { return !hs.s.k.refreshing && !hs.s.k.discovering })
+	hs.layout()
+	rows := joinRows(hs.paint())
+	if !strings.Contains(rows, "Running") || strings.Contains(rows, "No installed kernels") || hs.s.Status() != "Python 3 · Idle" {
+		t.Fatalf("live kernel missing: %s", rows)
+	}
+}
+
+func TestNotebookKernelRefreshAttachesAnotherShell(t *testing.T) {
+	hs, f := withKernels(t, false)
+	hs.pump(func() bool { return hs.s.k.discovered })
+	f.mu.Lock()
+	f.kernels = []kernelruntime.Info{{ID: "k2", Notebook: hs.path, Spec: "ir", DisplayName: "R", Language: "R", Generation: 1, State: kernelruntime.KernelBusy}}
+	f.mu.Unlock()
+	hs.s.openChooser()
+	hs.s.refreshCatalog(kernelruntime.SourceRequest{})
+	hs.pump(func() bool { return !hs.s.k.refreshing && !hs.s.k.discovering })
+	if hs.s.Status() != "R · Busy" || hs.s.kernel.id != "k2" {
+		t.Fatalf("did not find active kernel: %s", hs.s.Status())
 	}
 }

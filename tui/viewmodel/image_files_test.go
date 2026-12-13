@@ -455,7 +455,7 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		path = filepath.Join(ws.RootPath, "photo.jpg")
+		path = filepath.Join(ws.RootPath, "photo"+filepath.Ext(photo))
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}

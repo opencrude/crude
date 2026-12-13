@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -35,6 +34,12 @@ func (p *mainPaneLayout) notebookScreen(tab *window.Tab) *notebookview.Screen {
 		screen.SetKernelActionHandler(func(action notebookview.KernelAction) { m.configureKernel(screen, action) })
 	}
 	id := tab.ID
+	screen.SetAskHandler(func() {
+		if screen == m.activeNotebook() {
+			m.runAskCrude(askAttach, false, "")
+		}
+	})
+	screen.SetEditorClipboard(m.bindEditorClipboard)
 	screen.SetChangeHandler(func(text string) { m.applyNotebookEdit(id, text) })
 	m.configureNotebookGraphics(screen)
 	return screen
@@ -65,49 +70,19 @@ func writeNotebookText(ed *editor.Editor, text string) {
 	if old == text {
 		return
 	}
-	edit := notebookTextEdit(old, text)
+	edit := document.MinimalEdit(old, text)
 	if err := ed.ApplySourceEdits(ed.Revision(), []document.Edit{edit}); err != nil {
 		ed.ReplaceDocument(text)
 	}
-}
-
-// notebookTextEdit returns the one edit that turns old into text: the bytes
-// between their common prefix and common suffix. Both ends fall on UTF-8
-// character starts.
-func notebookTextEdit(old, text string) document.Edit {
-	prefix := 0
-	for prefix < len(old) && prefix < len(text) && old[prefix] == text[prefix] {
-		prefix++
-	}
-	for prefix > 0 && prefix < len(old) && !utf8.RuneStart(old[prefix]) {
-		prefix--
-	}
-	suffix := 0
-	for suffix < len(old)-prefix && suffix < len(text)-prefix && old[len(old)-1-suffix] == text[len(text)-1-suffix] {
-		suffix++
-	}
-	for suffix > 0 && !utf8.RuneStart(old[len(old)-suffix]) {
-		suffix--
-	}
-	return document.Edit{Start: prefix, End: len(old) - suffix, Text: text[prefix : len(text)-suffix]}
 }
 
 // configureNotebook gives a notebook view its document and geometry. The
 // editor text is copied only when its revision changed, so a large notebook
 // costs nothing on an ordinary layout.
 func (m *App) configureNotebook(g *mainPaneGroup, nb *notebookview.Screen, ed *editor.Editor, body ui.Rect) {
+	nb.SetEditorSettings(m.editor.settings)
+	m.syncNotebookDocument(g.view, ed)
 	if ed != nil {
-		if revision := ed.Revision(); !nb.HasDocument() || revision != g.view.notebookRevision || nb.Path() != ed.FilePath() {
-			g.view.notebookRevision = revision
-			nb.SetDocument(ed.FilePath(), ed.Value(), revision)
-			if ed.FilePath() != "" {
-				if kernels, ok := m.ws.(shellport.NotebookKernels); ok {
-					nb.SetKernels(kernels)
-				}
-			} else {
-				nb.SetKernels(nil)
-			}
-		}
 		nb.SetPictures(m.previewPictures(ed.FilePath()))
 	}
 	nb.SetTokens(m.rootHost.Tokens())
@@ -166,21 +141,17 @@ func (m *App) toggleNotebookSource() bool {
 // Save and the view switch keep their editor bindings; every other key goes
 // to the notebook, which runs Jupyter's command and edit modes.
 func (m *App) dispatchNotebookKey(nb *notebookview.Screen, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.actionRegistry != nil && nb.Mode() != "edit" {
+	if m.actionRegistry != nil {
 		if match := m.actionRegistry.MatchContext("editor", msg); match != nil {
 			switch match.ID {
 			case "file.save":
 				return m, m.requestActiveEditorSave(docsave.Manual)
+			case "ai.ask":
+				return m, tea.Batch(m.askCrude(askAttach, false, "")...)
 			case "markdown.cycle":
 				m.toggleNotebookSource()
 				return m, nil
 			}
-		}
-	} else if m.actionRegistry != nil {
-		// While a cell is edited, only Save leaves the notebook: every other
-		// chord edits the cell text.
-		if match := m.actionRegistry.MatchContext("editor", msg); match != nil && match.ID == "file.save" {
-			return m, m.requestActiveEditorSave(docsave.Manual)
 		}
 	}
 	host := m.mainHost()
@@ -254,7 +225,25 @@ func (m *App) applyNotebookFrame(msg sceneview.FrameMsg) bool {
 // notebookHints are the footer hints of a notebook tab.
 func (m *App) notebookHints(nb *notebookview.Screen) []ui.HintSegment {
 	if nb.Mode() == "edit" {
-		return []ui.HintSegment{ui.ChordSeg(ui.FormatShortcut(ui.RunCellChord), "run"), ui.ChordSeg("Esc", "cells"), ui.ActionSeg("file.save")}
+		return []ui.HintSegment{ui.ChordSeg(ui.FormatShortcut(ui.RunCellChord), "run"), ui.ChordSeg("Esc", "cells"), ui.ActionSeg("ai.ask"), ui.ActionSeg("file.save")}
 	}
-	return []ui.HintSegment{ui.ChordSeg("Enter", "edit"), ui.ChordSeg(ui.FormatShortcut(ui.RunCellChord), "run"), ui.ChordSeg("a/b", "add"), ui.ActionSeg("markdown.cycle"), ui.ActionSeg("tabs.next")}
+	return []ui.HintSegment{ui.ChordSeg("Enter", "edit"), ui.ChordSeg(ui.FormatShortcut(ui.RunCellChord), "run"), ui.ChordSeg("a/b", "add"), ui.ActionSeg("ai.ask"), ui.ActionSeg("markdown.cycle"), ui.ActionSeg("tabs.next")}
+}
+
+// syncNotebookDocument also runs before landing on a cell in a reopened tab.
+func (m *App) syncNotebookDocument(view *mainPaneView, ed *editor.Editor) {
+	nb := view.notebook
+	if ed != nil {
+		if revision := ed.Revision(); !nb.HasDocument() || revision != view.notebookRevision || nb.Path() != ed.FilePath() {
+			view.notebookRevision = revision
+			nb.SetDocument(ed.FilePath(), ed.Value(), revision)
+			if ed.FilePath() != "" {
+				if kernels, ok := m.ws.(shellport.NotebookKernels); ok {
+					nb.SetKernels(kernels)
+				}
+			} else {
+				nb.SetKernels(nil)
+			}
+		}
+	}
 }

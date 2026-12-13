@@ -140,8 +140,15 @@ func (s *OpenAIResponsesStandard) EncodeRequest(req *ChatRequest) ([]byte, error
 	if previous != "" {
 		wire["previous_response_id"] = previous
 	}
-	if len(req.Tools) > 0 {
-		wire["tools"] = encodeResponsesTools(req.Tools)
+	tools := encodeResponsesTools(req.Tools)
+	if hasVideo(req.Messages) {
+		tools = append(tools, map[string]string{"type": "video_read", "execution": "client"})
+		if previous == "" {
+			wire["include"] = []string{"reasoning.encrypted_content"}
+		}
+	}
+	if len(tools) > 0 {
+		wire["tools"] = tools
 	}
 	if req.ToolChoice != nil {
 		wire["tool_choice"] = encodeResponsesToolChoice(req.ToolChoice)
@@ -167,9 +174,13 @@ func (s *OpenAIResponsesStandard) EncodeRequest(req *ChatRequest) ([]byte, error
 
 func encodeResponsesInput(messages []ChatMessage, start int) ([]any, error) {
 	input := make([]any, 0, len(messages))
+	videoCalls := map[string]ToolCall{}
 	customCalls := map[string]bool{}
 	for _, message := range messages {
 		for _, call := range message.ToolCalls {
+			if call.IsVideoRead() {
+				videoCalls[call.ID] = call
+			}
 			if call.Type == "custom" {
 				customCalls[call.ID] = true
 			}
@@ -187,7 +198,12 @@ func encodeResponsesInput(messages []ChatMessage, start int) ([]any, error) {
 		}
 	}
 	systemPrefix := 0
+	var evidence []any
 	for _, msg := range messages[start:] {
+		if msg.Role != "tool" && len(evidence) > 0 {
+			input = append(input, evidence...)
+			evidence = nil
+		}
 		if item := nativeItem(msg, "openai-responses"); item != nil {
 			var window []json.RawMessage
 			if err := json.Unmarshal(item.Data, &window); err != nil {
@@ -225,7 +241,7 @@ func encodeResponsesInput(messages []ChatMessage, start int) ([]any, error) {
 					}
 				case "message":
 					preservedMessage = true
-				case "function_call", "custom_tool_call":
+				case "function_call", "custom_tool_call", "video_read_call", "video_metadata_call":
 					preservedCalls[descriptor.CallID] = true
 					if descriptor.Type == "custom_tool_call" {
 						customCalls[descriptor.CallID] = true
@@ -237,13 +253,26 @@ func encodeResponsesInput(messages []ChatMessage, start int) ([]any, error) {
 
 		switch msg.Role {
 		case "tool":
+			if call, ok := videoCalls[msg.ToolCallID]; ok {
+				input = append(input, videoOutput(call, msg))
+				continue
+			}
 			output := any(msg.ContentString())
 			if !msg.Content.IsText() {
 				content, err := encodeResponsesContent(msg)
 				if err != nil {
 					return nil, err
 				}
-				output = content
+				if hasTimeMedia(msg) {
+					// Audio and video references are user input, not valid function outputs.
+					// Acknowledge every sibling before the attributed evidence message.
+					label := fmt.Sprintf("Tool output for call %q, not human input:", msg.ToolCallID)
+					content = append([]any{map[string]string{"type": "input_text", "text": label}}, content...)
+					evidence = append(evidence, map[string]any{"role": "user", "content": content})
+					output = "The media evidence follows the tool outputs."
+				} else {
+					output = content
+				}
 			}
 			outputType := "function_call_output"
 			if customCalls[msg.ToolCallID] {
@@ -297,6 +326,10 @@ func encodeResponsesInput(messages []ChatMessage, start int) ([]any, error) {
 				if preservedCalls[call.ID] {
 					continue
 				}
+				if call.IsVideoRead() {
+					input = append(input, json.RawMessage(call.Function.Arguments))
+					continue
+				}
 				if call.Type == "custom" {
 					input = append(input, map[string]any{"type": "custom_tool_call", "call_id": call.ID, "name": call.Function.Name, "input": call.Function.Arguments})
 					continue
@@ -311,7 +344,7 @@ func encodeResponsesInput(messages []ChatMessage, start int) ([]any, error) {
 			}
 		}
 	}
-	return input, nil
+	return append(input, evidence...), nil
 }
 
 func encodeResponsesContent(msg ChatMessage) ([]any, error) {
@@ -346,6 +379,16 @@ func encodeResponsesContent(msg ChatMessage) ([]any, error) {
 				image["detail"] = detail
 			}
 			content = append(content, image)
+		case "video":
+			if len(part.Data) == 0 || !ProtocolSupportsMedia("openai-responses", ModalityVideo, part.MimeType) {
+				return nil, fmt.Errorf("invalid Responses video %q", part.MimeType)
+			}
+			content = append(content, map[string]string{"type": "input_video_reference", "execution": "client", "video_id": VideoID(part.Data)})
+		case "audio":
+			if len(part.Data) == 0 || !ProtocolSupportsMedia("openai-responses", ModalityAudio, part.MimeType) || base64.StdEncoding.EncodedLen(len(part.Data))+len(part.MimeType)+13 > 50<<20 {
+				return nil, fmt.Errorf("invalid or oversized Responses audio %q", part.MimeType)
+			}
+			content = append(content, map[string]string{"type": "input_audio", "audio_url": mediaDataURL(part)})
 		case "document":
 			if len(part.Data) == 0 {
 				return nil, fmt.Errorf("OpenAI file content is empty")
@@ -529,6 +572,7 @@ type openAIIncompleteDetails struct {
 }
 
 type openAIOutputItem struct {
+	Execution string `json:"execution"`
 	ID        string `json:"id"`
 	Type      string `json:"type"`
 	Role      string `json:"role"`
@@ -593,8 +637,8 @@ func (r *openAIResponse) toChatResponse() (*ChatResponse, error) {
 					text.WriteString(firstNonEmpty(part.Refusal, part.Text))
 				}
 			}
-		case "function_call", "custom_tool_call":
-			if responseOutputItemComplete(item.Status) {
+		case "function_call", "custom_tool_call", "video_read_call", "video_metadata_call":
+			if item.prepareCall(raw) && responseOutputItemComplete(item.Status) {
 				arguments, callType := item.toolInput()
 				msg.ToolCalls = append(msg.ToolCalls, ToolCall{
 					Index: index,
@@ -832,7 +876,10 @@ func (d *openAIResponsesStreamDecoder) decodeOutputItem(index int, raw json.RawM
 	}
 
 	switch item.Type {
-	case "function_call", "custom_tool_call":
+	case "function_call", "custom_tool_call", "video_read_call", "video_metadata_call":
+		if !item.prepareCall(raw) || (item.Execution == "client" && !done) {
+			return update, nil
+		}
 		if done && !responseOutputItemComplete(item.Status) {
 			if item.Type == "custom_tool_call" {
 				return update, fmt.Errorf("incomplete custom tool call %s", item.CallID)
@@ -945,11 +992,11 @@ func (d *openAIResponsesStreamDecoder) decodeTerminalResponse(response *openAIRe
 					terminalContent.WriteString(firstNonEmpty(part.Refusal, part.Text))
 				}
 			}
-		case "function_call", "custom_tool_call":
+		case "function_call", "custom_tool_call", "video_read_call", "video_metadata_call":
 			if item.Type == "custom_tool_call" && !responseOutputItemComplete(item.Status) && !incomplete {
 				return StreamUpdate{}, fmt.Errorf("terminal response contains incomplete custom tool call %s", item.CallID)
 			}
-			if responseOutputItemComplete(item.Status) {
+			if item.prepareCall(raw) && responseOutputItemComplete(item.Status) {
 				if !incomplete {
 					update.FinishReason = "tool_calls"
 				}
@@ -1067,6 +1114,9 @@ func firstNonEmpty(values ...string) string {
 }
 
 func (item openAIOutputItem) toolInput() (string, string) {
+	if item.Type == "video_read_call" || item.Type == "video_metadata_call" {
+		return item.Arguments, item.Type
+	}
 	if item.Type == "custom_tool_call" {
 		return item.Input, "custom"
 	}

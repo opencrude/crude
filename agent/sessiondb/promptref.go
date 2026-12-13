@@ -2,6 +2,7 @@ package sessiondb
 
 import (
 	"fmt"
+	"mime"
 	"strconv"
 	"strings"
 )
@@ -47,6 +48,21 @@ func NamedReferenceLabel(title string) string {
 		return ""
 	}
 	return "[" + strings.NewReplacer("[", "(", "]", ")").Replace(title) + "]"
+}
+
+// CellMediaType distinguishes cell-local positions from raw JSON positions.
+func CellMediaType(key string) string {
+	return mime.FormatMediaType("text/x-crude-notebook-cell", map[string]string{"key": key})
+}
+
+// NotebookCell returns the cell identity of a notebook source reference.
+func (r Reference) NotebookCell() string {
+	if r.Kind == KindCodeSelection && strings.HasPrefix(r.Mime, "text/x-crude-notebook-cell") {
+		if typ, params, err := mime.ParseMediaType(r.Mime); err == nil && typ == "text/x-crude-notebook-cell" {
+			return params["key"]
+		}
+	}
+	return ""
 }
 
 // CodeLines returns the 1-based line range of a code selection.
@@ -154,6 +170,13 @@ func (r Reference) AgentText() string {
 	case KindSelectedFile:
 		return fmt.Sprintf("Reference %s (%s): selected file at %s\n%s", name, r.ID, r.FilePath, r.Content)
 	case KindCodeSelection:
+		if key := r.NotebookCell(); key != "" {
+			location := fmt.Sprintf("Reference %s (%s): notebook %s, cell key %q, starting at cell line %d, column %d", name, r.ID, r.SourcePath, key, r.SourceLine, r.SourceColumn)
+			if r.Content == "" {
+				return location + ". No source text attached."
+			}
+			return location + ":\n" + r.Content
+		}
 		lines := "the selected lines"
 		if start, end, ok := r.CodeLines(); ok && end > start {
 			lines = fmt.Sprintf("lines %d-%d", start, end)

@@ -9,7 +9,13 @@ func ImageMimeFromExt(ext string) (string, bool) {
 	switch strings.ToLower(ext) {
 	case ".png":
 		return "image/png", true
-	case ".jpg", ".jpeg":
+	case ".avif":
+		return "image/avif", true
+	case ".heif":
+		return "image/heif", true
+	case ".heic":
+		return "image/heic", true
+	case ".jpg", ".jpeg", ".jpe", ".jfif":
 		return "image/jpeg", true
 	case ".gif":
 		return "image/gif", true
@@ -29,6 +35,8 @@ func ImageMimeFromExt(ext string) (string, bool) {
 func ImageExtFromMime(mime string) string {
 	lower := strings.ToLower(mime)
 	switch {
+	case lower == "image/heic", lower == "image/heif", lower == "image/avif":
+		return "." + strings.TrimPrefix(lower, "image/")
 	case strings.Contains(lower, "jpeg") || strings.Contains(lower, "jpg"):
 		return ".jpg"
 	case strings.Contains(lower, "png"):

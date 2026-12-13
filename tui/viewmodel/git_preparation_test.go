@@ -151,13 +151,16 @@ func TestGitPreparationTimeoutRetryAndCleanTransition(t *testing.T) {
 		strings.Contains(text, "deadline exceeded") || strings.Contains(text, "Preparing diff") {
 		t.Fatalf("timeout not settled:\n%s", text)
 	}
-	// The retry waits instead of spinning; when it is due, the next update
-	// reads the file again and replaces the failure.
+	// Passive status reads must not spin. An explicit refresh retries now,
+	// even when all revisions are unchanged.
 	if attempts.Load() != 1 || app.drainGitChanges() != nil {
 		t.Fatalf("failed comparison retried at once: %d attempts", attempts.Load())
 	}
-	app.git.changes.retryAt = time.Time{}
-	pumpGit(t, app, app.drainGitChanges())
+	cmd, handled := app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionRefresh})
+	if !handled {
+		t.Fatal("Refresh was not handled")
+	}
+	pumpGit(t, app, cmd)
 	app.paintShellFrame()
 	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "fresh marker") || strings.Contains(text, "timed out") {
 		t.Fatalf("retry not installed:\n%s", text)

@@ -579,18 +579,9 @@ func (s *Screen) BeginPathSearch(query string) bool {
 	return true
 }
 
-// ApplyPathSearch replaces the displayed projection with the path results.
-// The browse model remains untouched for restoration.
-func (s *Screen) ApplyPathSearch(query string, matches []filetree.PathMatch) bool {
-	if s == nil || !s.active || strings.TrimSpace(query) == "" {
-		return false
-	}
-	return s.applyPathSearch(query, filetree.NewPickerSearchModel(s.current, s.mode == ModeFolder, matches))
-}
-
-// ApplyOpenFileSearch takes the result model and rows prepared by the worker.
-func (s *Screen) ApplyOpenFileSearch(query string, model *filetree.Model, items []ui.TreeItem, limited bool) bool {
-	if s == nil || !s.active || s.mode != ModeOpenFile || model == nil ||
+// ApplyPathSearch takes the result model and rows prepared by the worker.
+func (s *Screen) ApplyPathSearch(query string, model *filetree.Model, items []ui.TreeItem, limited bool) bool {
+	if s == nil || !s.active || model == nil ||
 		model.RootPath() != s.current || strings.TrimSpace(query) == "" {
 		return false
 	}
@@ -599,21 +590,6 @@ func (s *Screen) ApplyOpenFileSearch(query string, model *filetree.Model, items 
 	s.rankedRows, s.searchLimited = items, limited
 	s.configureModel()
 	s.rebuildTree()
-	s.sync()
-	return true
-}
-
-func (s *Screen) applyPathSearch(query string, model *filetree.Model) bool {
-	if s == nil || !s.active || strings.TrimSpace(query) == "" {
-		return false
-	}
-	s.searchActive = true
-	s.searchQuery = query
-	s.errText = ""
-	s.model = model
-	s.configureModel()
-	s.rebuildTree()
-	s.rebuildActions()
 	s.sync()
 	return true
 }
@@ -951,7 +927,7 @@ func (s *Screen) rebuildActions() {
 	case ModeSaveFile:
 		primary = "Save"
 	}
-	s.newFolder.SetDisabled(s.creating || !s.active || s.AsyncDirectoryLoading())
+	s.newFolder.SetDisabled(s.creating || !s.active || s.AsyncDirectoryLoading() || !s.fileResultsCurrent())
 	if s.creating {
 		if s.actionConfig != "create" {
 			s.actions.SetButtons(
@@ -965,7 +941,10 @@ func (s *Screen) rebuildActions() {
 		s.actions.SetEnabled("filepicker.create.cancel", !s.createPending)
 		return
 	}
-	enabled := s.mode == ModeFolder || len(s.SelectedPaths()) > 0
+	enabled := len(s.SelectedPaths()) > 0
+	if s.mode == ModeFolder {
+		enabled = s.folderTargetReady()
+	}
 	if s.mode == ModeOpenFile {
 		entry, ok := s.Selected()
 		enabled = ok && !entry.IsDir
@@ -1072,18 +1051,22 @@ func (s *Screen) configureModel() {
 	}
 	model := s.model
 	model.SetShowHidden(s.showHidden)
-	if !s.rankedFileResults() {
+	if !s.rankedResults() {
 		model.SetDirectoryLoader(func(_ context.Context, path string) tea.Cmd { return s.requestChildLoad(path) })
 	}
 	model.SetFileSelectedHandler(func(path string) tea.Cmd { return s.requestFileActivation(path) })
 }
 
-func (s *Screen) rankedFileResults() bool {
-	return s.mode == ModeOpenFile && s.model != s.browseModel
+func (s *Screen) rankedResults() bool {
+	return s.model != s.browseModel && s.searchActive
+}
+
+func (s *Screen) folderTargetReady() bool {
+	return s.fileResultsCurrent() && (!s.rankedResults() || s.VisibleCount() > 0)
 }
 
 func (s *Screen) fileResultsCurrent() bool {
-	return s.mode != ModeOpenFile || s.filter == nil ||
+	return (s.mode != ModeOpenFile && !s.searchActive) || s.filter == nil ||
 		strings.TrimSpace(s.filter.field.Value()) == strings.TrimSpace(s.searchQuery)
 }
 
@@ -1218,7 +1201,7 @@ func (s *Screen) navigate(path string) ui.EventResult {
 }
 
 func (s *Screen) beginCreateFolder() ui.EventResult {
-	if s == nil || !s.active || s.mode != ModeFolder || s.creating || s.AsyncDirectoryLoading() {
+	if s == nil || !s.active || s.mode != ModeFolder || s.creating || s.AsyncDirectoryLoading() || !s.fileResultsCurrent() {
 		return ui.EventResult{Handled: true}
 	}
 	parent := s.FocusedPath()
@@ -1328,6 +1311,9 @@ func (s *Screen) confirm() ui.EventResult {
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return message }, Invalidate: ui.InvalidatePaint}
 	}
 	if s.mode == ModeFolder {
+		if !s.folderTargetReady() {
+			return ui.EventResult{Handled: true}
+		}
 		if entry, ok := s.Selected(); ok && entry.IsDir {
 			return s.selectPath(entry.Path, nil, true)
 		}
@@ -1532,7 +1518,7 @@ func (s *Screen) confirmFiltered() ui.EventResult {
 		return ui.EventResult{Handled: true}
 	}
 	if node := s.model.SelectedNode(); node != nil {
-		if s.rankedFileResults() && node == s.model.Root {
+		if s.rankedResults() && node == s.model.Root {
 			return ui.EventResult{Handled: true}
 		}
 		if node.IsDir {
@@ -1567,7 +1553,7 @@ func (p *pickerTree) sync() {
 		p.tree.SetPreparedItems(nil)
 		return
 	}
-	if p.owner.rankedFileResults() {
+	if p.owner.rankedResults() && !p.owner.creating && p.owner.mode != ModeFile {
 		p.tree.SetPreparedItems(p.owner.rankedRows)
 	} else {
 		if p.owner.mode == ModeFile {
@@ -1648,10 +1634,10 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		if key.String() == "ctrl+o" && p.owner.mode == ModeFolder {
 			return p.owner.ConfirmSelection()
 		}
-		if key.Code == tea.KeyEnter && !ui.IsCommitChord(key) || p.owner.rankedFileResults() && key.Code == tea.KeyRight {
+		if key.Code == tea.KeyEnter && !ui.IsCommitChord(key) || p.owner.rankedResults() && key.Code == tea.KeyRight {
 			if entry, ok := p.owner.Selected(); ok && entry.IsDir {
 				return p.owner.navigate(entry.Path)
-			} else if !ok && p.owner.rankedFileResults() {
+			} else if !ok && p.owner.rankedResults() {
 				return ui.EventResult{Handled: true}
 			}
 		}
@@ -1733,7 +1719,7 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			}
 			return ui.EventResult{Handled: true, Cmd: p.owner.requestFileActivation(node.Path), Invalidate: ui.InvalidatePaint}
 		}
-		if node != nil && (p.owner.rankedFileResults() || !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile)) {
+		if node != nil && (p.owner.rankedResults() && node.IsDir || !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile)) {
 			p.owner.nextIntent()
 			p.owner.model.Select(node.Path)
 			p.owner.sync()

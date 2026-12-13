@@ -166,6 +166,11 @@ func (m *App) refreshPaneImageGraphics() {
 			changed = true
 		}
 		if view.notebook != nil && m.configureNotebookGraphics(view.notebook) {
+			// Notebook placements and picture sources are chosen by layout, not
+			// paint. A late capability reply must replace any cell-only preview.
+			if m.rootHost != nil {
+				m.rootHost.MarkLayout()
+			}
 			changed = true
 		}
 	}

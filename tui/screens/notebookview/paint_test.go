@@ -31,7 +31,7 @@ func TestPaintSnapshotWide(t *testing.T) {
 	hs := newHarness(t, 64, 22)
 	hs.open(sampleNotebook())
 	want := []string{
-		" \uf10c No kernel service  [ \uf04b  ] [ \uf050  ] [ \uf04d  ] [ \uf021  ] [ \uf141  ] [ \uf085  ]",
+		" \uf10c No kernel service  [ \uf04b  ] [ \ueb9e  ] [ \uf04d  ] [ \U000f0709  ] [ \uf141  ] [ \uf1e6  ]",
 		" ▌           Title",
 		" ▌",
 		" ▌          Some text here.",
@@ -169,9 +169,9 @@ func TestNotebookToolbarUsesFontPreference(t *testing.T) {
 		hs.host.SetTheme(th)
 		hs.layout()
 		row := hs.paint()[0]
-		want := []string{">", ">>", "Stop", "Restart", "Clear", "...", "Kernel"}
+		want := []string{"Run", "Run all", "Stop", "Restart", "Clear", "...", "Kernel"}
 		if nerd {
-			want = []string{"\uf04b ", "\uf050 ", "\uf04d ", "\uf021 ", "\uf12d ", "\uf141 ", "\uf085 "}
+			want = []string{"\uf04b ", "\ueb9e ", "\uf04d ", "\U000f0709 ", "\uf12d ", "\uf141 ", "\uf1e6 "}
 		} else {
 			for _, r := range row {
 				if r > 127 {
@@ -183,6 +183,16 @@ func TestNotebookToolbarUsesFontPreference(t *testing.T) {
 			if !strings.Contains(row, "[ "+label+" ]") {
 				t.Fatalf("missing %q in %q", label, row)
 			}
+		}
+	}
+}
+
+func TestNotebookToolbarShortcuts(t *testing.T) {
+	hs := newHarness(t, 135, 22)
+	hs.open(sampleNotebook())
+	for index, want := range map[int]string{interruptButton: "Interrupt kernel (Press I twice)", restartButton: "Restart kernel (Press 0 twice)", runAllButton: "Run all cells"} {
+		if tip, _, ok := hs.s.buttons[index].Tooltip(); !ok || tip != want {
+			t.Errorf("button %d: %s", index, tip)
 		}
 	}
 }

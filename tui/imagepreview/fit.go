@@ -11,7 +11,6 @@ import (
 	"math"
 
 	tea "charm.land/bubbletea/v2"
-	xdraw "golang.org/x/image/draw"
 )
 
 const (
@@ -81,7 +80,7 @@ func (f Fitted) Bytes() int64 {
 	return n + int64(f.encoded)
 }
 
-// Fit decodes an image by its content (PNG, JPEG, GIF, WebP, BMP or SVG) and
+// Fit decodes an image by its content and
 // fits it to the options. Run it on a worker, never on Update.
 func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
 	if err := ctx.Err(); err != nil {
@@ -113,7 +112,7 @@ func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
 		defer doc.close()
 		svg, naturalW, naturalH = doc, doc.width, doc.height
 	} else {
-		pixels, err := decodeBounded(ctx, data, MaxFitPixels)
+		pixels, _, err := decodeRaster(ctx, data, MaxFitPixels)
 		if err != nil {
 			return Fitted{}, err
 		}
@@ -146,7 +145,7 @@ func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
 		}
 	} else {
 		dst := image.Rect(int(math.Round(x)), int(math.Round(y)), int(math.Round(x+targetW)), int(math.Round(y+targetH)))
-		xdraw.CatmullRom.Scale(canvas, dst, raster, raster.Bounds(), xdraw.Over, nil)
+		scaleRaster(ctx, canvas, dst, raster)
 	}
 	if err := ctx.Err(); err != nil {
 		return Fitted{}, err
@@ -162,7 +161,7 @@ func terminalResource(canvas *image.NRGBA, protocol tea.ImageProtocol) (*tea.Ter
 	switch protocol {
 	case tea.ImageKitty:
 		var encoded bytes.Buffer
-		if err := png.Encode(&encoded, canvas); err == nil {
+		if err := fastPNG.Encode(&encoded, canvas); err == nil {
 			return tea.NewTerminalImage(encoded.Bytes(), canvas), encoded.Len()
 		}
 	case tea.ImageSixel:
@@ -171,26 +170,4 @@ func terminalResource(canvas *image.NRGBA, protocol tea.ImageProtocol) (*tea.Ter
 	return nil, 0
 }
 
-// decodeBounded decodes a raster image after its header shows that it has at
-// most maxPixels pixels.
-func decodeBounded(ctx context.Context, data []byte, maxPixels int) (image.Image, error) {
-	format, err := imageFormat(ctx, data)
-	if err != nil {
-		return nil, err
-	}
-	config, _, err := image.DecodeConfig(contextReader{ctx, bytes.NewReader(data)})
-	if err != nil {
-		return nil, fmt.Errorf("cannot read the %s image: %w", format, err)
-	}
-	if config.Width > maxPixels/config.Height {
-		return nil, errors.New("the image has too many pixels to show here; open it on its own")
-	}
-	pixels, _, err := image.Decode(contextReader{ctx, bytes.NewReader(data)})
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		return nil, fmt.Errorf("cannot decode the %s image: %w", format, err)
-	}
-	return pixels, nil
-}
+var fastPNG = png.Encoder{CompressionLevel: png.BestSpeed}

@@ -1,6 +1,7 @@
 package notebookview
 
 import (
+	"slices"
 	"strings"
 
 	"crude/tui/ui"
@@ -38,6 +39,16 @@ type catalogMsg struct {
 func (s *Screen) refreshCatalog(req kernelruntime.SourceRequest) {
 	k, service, id, post := s.k, s.kernels, s.ID(), s.post
 	if k.refreshing || k.discovering || service == nil || s.closed {
+		return
+	}
+	// An idle view may predate a kernel started by another shell. A plain
+	// refresh must read the live inventory as well as installable specs.
+	if req == (kernelruntime.SourceRequest{}) && s.kernel.id == "" && !k.starting && s.path != "" {
+		k.refreshing = true
+		k.discovered = false
+		s.discover()
+		s.refreshStatus()
+		s.updateChooser()
 		return
 	}
 	k.refreshing = true
@@ -109,6 +120,9 @@ func (s *Screen) openChooser() ui.EventResult {
 	s.closeCommands()
 	s.leaveEdit()
 	s.chooserOpen = true
+	if s.kernel.id == "" && s.k.discovered && !s.k.starting && !s.k.refreshing {
+		s.refreshCatalog(kernelruntime.SourceRequest{})
+	}
 	s.updateChooser()
 	s.dirty = true
 	return focusResult(s.chooser.ID())
@@ -123,9 +137,25 @@ func (s *Screen) updateChooser() {
 	} else if s.specsErr != nil {
 		items[0].Label = "Cannot list kernels"
 	} else if len(s.specs) == 0 || s.specs[0].Source.ID != "" {
-		items[0].Label = "No installed kernels"
+		items = nil
 	}
-	if !matched && !busy && s.configure != nil {
+	attached := s.kernel.id != ""
+	activeSpec := func(sp kernelruntime.Spec) bool {
+		return attached && s.kernel.source.ID == sp.Source.ID && s.kernel.spec == sp.Name
+	}
+	activeDetail := "Running"
+	if s.kernel.state == kernelruntime.KernelDead {
+		activeDetail = "Stopped"
+	}
+	if attached && !slices.ContainsFunc(s.specs, activeSpec) {
+		detail := activeDetail
+		name := s.kernelName()
+		if s.kernel.source.Label != "" {
+			name += " · " + s.kernel.source.Label
+		}
+		items = append([]ui.ListItem{{Label: "Current kernel", Header: true}, {ID: "current", Label: name, Detail: detail, Disabled: true}}, items...)
+	}
+	if !matched && !attached && !busy && s.configure != nil {
 		items = append(items, ui.ListItem{ID: setupItem, Label: "Set up with Errand…"})
 	}
 	var last kernelruntime.Source
@@ -149,12 +179,9 @@ func (s *Screen) updateChooser() {
 		if label == "" {
 			label = sp.Name
 		}
-		if s.kernel.id != "" && s.kernel.source.ID == sp.Source.ID && s.kernel.spec == sp.Name {
-			detail = "Running"
-			if s.kernel.state == kernelruntime.KernelDead {
-				detail = "Stopped"
-			}
-		} else if matched && specItem(current) == specItem(sp) {
+		if activeSpec(sp) {
+			detail = activeDetail
+		} else if !attached && matched && specItem(current) == specItem(sp) {
 			detail = "Selected"
 		}
 		items = append(items, ui.ListItem{ID: specItem(sp), Label: label, Detail: detail, Disabled: busy})
@@ -163,7 +190,7 @@ func (s *Screen) updateChooser() {
 	items = append(items, ui.ListItem{Separator: true})
 	if s.configure != nil {
 		items = append(items, ui.ListItem{ID: environmentItem, Label: "Environment folder…", Disabled: busy}, ui.ListItem{ID: serverItem, Label: "Jupyter server…", Disabled: busy})
-		if matched {
+		if matched || attached {
 			items = append(items, ui.ListItem{ID: setupItem, Label: "Set up with Errand…", Disabled: busy})
 		}
 	}
@@ -176,7 +203,7 @@ func (s *Screen) updateChooser() {
 			items[i].Label = " " + items[i].Label
 		}
 	}
-	s.chooser.SetItems(items)
+	s.chooser.SetItemsStable(items)
 	s.dirty = true
 }
 

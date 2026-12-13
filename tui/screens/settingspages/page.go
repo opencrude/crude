@@ -136,7 +136,8 @@ func (m *Model) NavigationItems() []ui.ListItem {
 			text.WriteString(m.categorySearchText(index, m.categories[index]))
 			if index == catAgents {
 				for _, role := range []int{catMain, catResearcher, catCrafter, catErrand} {
-					text.WriteString(" " + m.categorySearchText(role, m.categories[role]))
+					text.WriteByte(' ')
+					text.WriteString(m.categorySearchText(role, m.categories[role]))
 				}
 			}
 			m.categorySearch[index] = text.String()

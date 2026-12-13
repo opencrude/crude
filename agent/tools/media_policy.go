@@ -2,10 +2,10 @@ package tools
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"mime"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -29,25 +29,14 @@ func (p *MediaReadPolicy) AdmitBytes(name, declared string, data []byte) (provid
 	if err != nil {
 		return provider.ContentPart{}, fmt.Errorf("invalid media MIME: %w", err)
 	}
-	actual := http.DetectContentType(data)
-	// ISO base media files expose their major brand in the initial ftyp box.
-	if actual == "application/octet-stream" && len(data) >= 12 && string(data[4:8]) == "ftyp" {
-		switch string(data[8:12]) {
-		case "isom", "iso2", "mp41", "mp42", "avc1":
-			actual = "video/mp4"
-		case "qt  ":
-			actual = "video/quicktime"
-		}
-	}
-	// Normalize WAV sniffing aliases to the provider contract's audio/wav.
-	if actual == "audio/x-wav" || actual == "audio/wave" {
-		actual = "audio/wav"
-	}
-	if declared == "audio/x-wav" {
+	actual := provider.MediaMIME(data)
+	switch declared {
+	case "audio/x-wav", "audio/wave":
 		declared = "audio/wav"
-	}
-	if actual == "application/octet-stream" && bytes.HasPrefix(data, []byte{0xff, 0xfb}) {
-		actual = "audio/mpeg"
+	case "audio/x-m4a":
+		declared = "audio/mp4"
+	case "audio/mp3":
+		declared = "audio/mpeg"
 	}
 	if actual != declared {
 		return provider.ContentPart{}, fmt.Errorf("media MIME %q does not match bytes (%q)", declared, actual)
@@ -84,17 +73,27 @@ func (p *MediaReadPolicy) Admits(modality, mime string) error {
 	if p == nil {
 		return fmt.Errorf("media input is disabled: no active model policy")
 	}
-	supported := slices.Contains(p.Modalities, modality)
-	if p.Modalities == nil {
-		supported, _ = provider.ModalityCapability(p.Model, modality)
-	}
-	if !supported {
+	if !p.enabled(modality) {
 		return fmt.Errorf("%s input is disabled for model %q", modality, p.Model)
 	}
 	if !provider.ProtocolSupportsMedia(p.Standard, modality, mime) {
 		return fmt.Errorf("protocol %q cannot carry %s MIME %q", p.Standard, modality, mime)
 	}
 	return nil
+}
+
+// NeedsPreview chooses a local sample only when a native clip cannot be
+// delivered and the active route explicitly accepts images.
+func (p *MediaReadPolicy) NeedsPreview(modality, mime string) bool {
+	return (modality == provider.ModalityVideo || modality == provider.ModalityAudio) && p.Admits(modality, mime) != nil && p.Admits(provider.ModalityImage, "image/png") == nil
+}
+
+func (p *MediaReadPolicy) enabled(modality string) bool {
+	if p.Modalities != nil {
+		return slices.Contains(p.Modalities, modality)
+	}
+	ok, _ := provider.ModalityCapability(p.Model, modality)
+	return ok
 }
 
 // MediaReadPolicy carries the model capability snapshot read_file needs to
@@ -134,7 +133,7 @@ func (p *MediaReadPolicy) mediaRefusal(path, modality, mime string, size int64) 
 //     explicitly refused); read_file must not fall through to generic
 //     binary handling.
 //   - result: the user-visible tool result text.
-func (p *MediaReadPolicy) tryMediaAttachment(path string, lg *logger.Logger) (handled bool, result string, attachments []provider.ContentPart) {
+func (p *MediaReadPolicy) tryMediaAttachment(ctx context.Context, path string, lg *logger.Logger, preview bool, start int) (handled bool, result string, attachments []provider.ContentPart) {
 	modality, mime, ok := provider.MediaModalityFromPath(path)
 	if !ok {
 		return false, "", nil
@@ -142,9 +141,19 @@ func (p *MediaReadPolicy) tryMediaAttachment(path string, lg *logger.Logger) (ha
 	if p == nil {
 		return true, fmt.Sprintf("Error: binary file detected: %s — cannot read binary files, use execute_command instead", path), nil
 	}
-	supported := slices.Contains(p.Modalities, modality)
-	if p.Modalities == nil {
-		supported, _ = provider.ModalityCapability(p.Model, modality)
+	supported := p.enabled(modality)
+	if modality == provider.ModalityVideo || modality == provider.ModalityAudio {
+		if preview || p.NeedsPreview(modality, mime) {
+			data, err := readMediaBounded(path, provider.MaxImageFileSizeFor(p.Model))
+			if err != nil {
+				return true, fmt.Sprintf("Error: reading %s: %v", path, err), nil
+			}
+			summary, parts, err := p.Preview(ctx, mime, data, start)
+			if err != nil {
+				return true, fmt.Sprintf("Error: previewing %s: %v", path, err), nil
+			}
+			return true, path + ": " + summary, parts
+		}
 	}
 	if !supported {
 		if lg != nil {

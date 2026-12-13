@@ -69,7 +69,10 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 		"document.reload":      coreprotocol.DocumentReload,
 		"code_tools.inventory": coreprotocol.ReadCodeToolInventory,
 		"session.list":         coreprotocol.ListSessions,
-		"document.open":        coreprotocol.DocumentOpen, "document.read": coreprotocol.DocumentRead,
+		"notebook.events":      coreprotocol.DocumentRead,
+		"notebook.inspect":     coreprotocol.DocumentRead, "notebook.read": coreprotocol.DocumentRead,
+		"notebook.edit": coreprotocol.DocumentEdit,
+		"document.open": coreprotocol.DocumentOpen, "document.read": coreprotocol.DocumentRead,
 		"document.new": coreprotocol.DocumentCreateUntitled, "document.open_untitled": coreprotocol.DocumentOpenUntitled,
 		"document.save_untitled": coreprotocol.DocumentSaveUntitled,
 		"document.edit":          coreprotocol.DocumentEdit, "document.save": coreprotocol.DocumentSave,
@@ -153,7 +156,11 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	var run func(context.Context) coreprotocol.Response
 	var handled bool
 	var apply func(coreprotocol.Response) error
-	if run, handled = a.prepareResource(request); handled {
+	if in.CommandID == "notebook.events" {
+		run, handled = a.prepareNotebookEvents(request), true
+	} else if strings.HasPrefix(in.CommandID, "notebook.") {
+		run, handled = a.prepareNotebookControl(request, in.CommandID), true
+	} else if run, handled = a.prepareResource(request); handled {
 		apply = func(result coreprotocol.Response) error { a.applyResource(request, result); return nil }
 	} else {
 		if run, handled = a.prepareFilesAtRoot(request, root, in.Target.ExecutionID); !handled {
@@ -254,6 +261,8 @@ func wrapControlOperation(in control.Request, run func(context.Context) coreprot
 		if receipt.Error != nil {
 			code := control.OperationFailed
 			switch receipt.Error.Code {
+			case "stale_revision":
+				code = control.Stale
 			case "ownership_blocked":
 				code = control.Denied
 			case "invalid_request":

@@ -102,7 +102,7 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	s.width = r.W
 	s.height = r.H
 	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
-	if inner < 10 {
+	if inner < 10 || s.ed != nil && s.ed.Inline() {
 		pad = 0 // Keep the editor's minimum usable width before taking padding.
 	}
 	s.padLR = pad
@@ -115,7 +115,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	}
 	innerW := b.W - 2*s.padLR
 	h := b.H
-	if h < 4 {
+	if h < 4 && !s.ed.Inline() {
 		return
 	}
 

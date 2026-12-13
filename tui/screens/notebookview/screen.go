@@ -5,15 +5,16 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/alecthomas/chroma/v2"
 
 	"crude/core/shellport"
 	"crude/text/nbformat"
-	"crude/tui/chatprojection"
+	"crude/tui/editor"
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/shelleditor"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/setting"
 	"crude/workspace/kernelruntime"
 )
 
@@ -60,6 +61,7 @@ type Screen struct {
 	parseErr error
 	// lastText is the text the editor holds: the last text set or emitted.
 	lastText string
+	ask      func()
 	onChange func(string)
 	keyIndex map[string]int // cell key → index; nil when stale
 
@@ -78,6 +80,7 @@ type Screen struct {
 	runAfterRestart bool
 	lineNumbers     bool            // code cells show line numbers
 	inputHidden     map[string]bool // cells whose source shows as one line
+	popup           *ui.WindowFrame
 	commands        *ui.List
 	commandsOpen    bool
 	message         string // the status line under the toolbar
@@ -108,11 +111,14 @@ type Screen struct {
 	owner string
 	// rebuilt holds the finished runs whose outputs this screen read again
 	// after it became their writer.
-	rebuilt  map[string]bool
-	localSeq uint64
-	input    *inputPrompt
-	field    *ui.TextField
-	chooser  *ui.List
+	rebuilt     map[string]bool
+	localSeq    uint64
+	controlSeq  uint64
+	input       *inputPrompt
+	field       *ui.TextField
+	send        *ui.Button
+	revealInput bool
+	chooser     *ui.List
 	// chooserOpen reports that the kernel list is shown.
 	chooserOpen bool
 
@@ -123,33 +129,31 @@ type Screen struct {
 	flushSeq     uint64
 
 	// Rendering.
-	meta      map[*nbformat.Cell]*cellMeta
-	outVer    map[*nbformat.Output]uint64
-	themeGen  uint64
-	picGen    uint64
-	md        *rendering.MarkdownRenderer
-	mdWidth   int
-	pictures  markdownview.Pictures
-	picCache  map[pictureKey]*pictureState
-	picSlots  chan struct{}
-	plotly    map[uint64]*plotlyState
-	htmlDocs  map[uint64]*htmlState
-	scenes    map[sceneKey]*sceneSlotView
-	sceneSeq  uint64
-	lastSlot  *sceneSlotView // the figure the last bundleRows call made
-	placed    []*ui.Picture  // pictures in view that the terminal draws
-	native    map[*ui.Picture]bool
-	layoutSeq uint64
-	clickAt   *clickPoint // a click to place the editor caret at
-	revealSel bool        // scroll the selected cell into view
-	graphics  ui.ImageGraphics
-	mediaGen  uint64 // counts finished pictures and 3D figures
-	lexerName string
-	lex       chroma.Lexer
-	style     *chroma.Style
-	styleGen  uint64
-	// tokenStyle caches the span of each token type for style.
-	tokenStyle map[chroma.TokenType]chatprojection.RowSpan
+	meta                  map[*nbformat.Cell]*cellMeta
+	outVer                map[*nbformat.Output]uint64
+	themeGen              uint64
+	picGen                uint64
+	md                    *rendering.MarkdownRenderer
+	mdWidth               int
+	pictures              markdownview.Pictures
+	picCache              map[pictureKey]*pictureState
+	picSlots              chan struct{}
+	plotly                map[uint64]*plotlyState
+	htmlDocs              map[uint64]*htmlState
+	scenes                map[sceneKey]*sceneSlotView
+	sceneSeq              uint64
+	lastSlot              *sceneSlotView // the figure the last bundleRows call made
+	placed                []*ui.Picture  // pictures in view that the terminal draws
+	native                map[*ui.Picture]bool
+	layoutSeq             uint64
+	clickAt               *clickPoint // a click to place the editor caret at
+	revealSel             bool        // scroll the selected cell into view
+	graphics              ui.ImageGraphics
+	mediaGen              uint64 // counts finished pictures and 3D figures
+	languageKey, language string
+	sources               map[string]*cellEditor
+	settings              setting.Editor
+	clipboardEditor       func(*editor.Editor)
 
 	// Geometry, parent-local.
 	toolbarRow  ui.Rect
@@ -223,12 +227,13 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 		picCache: map[pictureKey]*pictureState{}, picSlots: make(chan struct{}, 2),
 		plotly: map[uint64]*plotlyState{}, scenes: map[sceneKey]*sceneSlotView{},
 		scroll: ui.NewScrollModel(), dirty: true, native: map[*ui.Picture]bool{},
-		tokenStyle: map[chroma.TokenType]chatprojection.RowSpan{},
+		sources: map[string]*cellEditor{},
 	}
 	s.k = s.newSession(0)
 	s.scrollbar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), s.scroll, s.tokens)
 	s.scrollbar.OnScroll(func(_, offset int) { s.scrollToOffset(offset) })
-	s.editor = newCellEditor(s)
+
+	s.popup = ui.NewWindowFrame(ui.NewID(id, "choices"), ui.FrameWindow, s.tokens)
 	s.completions = ui.NewList(ui.NewID(id, "completions"), s.tokens)
 	s.completions.SetActivateAction(completionAction)
 	s.completions.SetActivateOnClick(true)
@@ -241,6 +246,11 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 	s.commands.SetActivateAction(chooseCommandAction)
 	s.commands.SetActivateOnClick(true)
 	s.commands.SetDefaultRowBackground(ui.ColorPopupBg)
+	for _, list := range []*ui.List{s.completions, s.commands, s.chooser} {
+		list.SetFollowPointer(true)
+		list.SetWrap(true)
+	}
+	s.send = ui.NewButton(ui.NewID(id, "send"), "Send", inputSubmitAction)
 	s.field = ui.NewTextField(ui.NewID(id, "input"), s.tokens)
 	s.field.SetSubmitAction(inputSubmitAction)
 	s.newButtons()
@@ -259,6 +269,9 @@ func (s *Screen) newSession(epoch uint64) *kernelSession {
 // the UI goroutine. The owner writes the text into the editor and then calls
 // SetDocument with the new revision.
 func (s *Screen) SetChangeHandler(fn func(text string)) { s.onChange = fn }
+
+// SetAskHandler connects the Commands menu to the shell Ask Crude action.
+func (s *Screen) SetAskHandler(fn func()) { s.ask = fn }
 
 // SetPictures sets how image outputs are drawn. The owner replaces it when
 // the terminal graphics or the theme change; a new value draws the pictures
@@ -308,12 +321,19 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		b.SetTokens(tokens)
 	}
 	s.scrollbar.SetTokens(tokens)
-	s.editor.SetTokens(tokens)
-	s.editor.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
+	for _, src := range s.sources {
+		if !same {
+			src.doc.SetTheme(s.th)
+		}
+		src.SetTokens(tokens)
+	}
 	s.completions.SetTokens(tokens)
 	s.chooser.SetTokens(tokens)
 	s.commands.SetTokens(tokens)
+	s.popup.SetTokens(tokens)
+	s.send.SetTokens(tokens)
 	s.field.SetTokens(tokens)
+	s.field.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
 	for _, slot := range s.scenes {
 		slot.SetTokens(tokens)
 	}
@@ -354,9 +374,13 @@ func (s *Screen) Mode() string {
 // has no cells.
 func (s *Screen) SelectedCell() string { return s.selected }
 
-// Editor returns the text area of edit mode. It has keyboard focus while the
-// screen is in edit mode.
-func (s *Screen) Editor() *ui.TextArea { return s.editor.TextArea }
+// Editor returns the focused document surface in edit mode, or nil.
+func (s *Screen) Editor() *shelleditor.Screen {
+	if s.mode != editMode || s.editor == nil {
+		return nil
+	}
+	return s.editor.Screen
+}
 
 // NeedsLayout reports that the cell geometry changed outside an input event
 // (kernel output, a picture or a worker result). The owner then lays out its
@@ -372,6 +396,7 @@ func (s *Screen) Close() {
 	}
 	s.flushOutputs()
 	s.closed = true
+	s.closeSources()
 	s.retireSession()
 	for key, slot := range s.scenes {
 		slot.close()

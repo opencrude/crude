@@ -3,9 +3,6 @@ package notebookview
 import (
 	"strings"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
-
 	"crude/text/nbformat"
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
@@ -18,8 +15,6 @@ import (
 const (
 	maxOutputLines = 500
 	maxOutputRows  = 1000
-	// maxHighlight is the largest cell source that gets syntax colors.
-	maxHighlight = 256 << 10
 )
 
 // paintRow is one painted row of a cell. x is a column of the content area.
@@ -36,6 +31,7 @@ type paintRow struct {
 // renderKey is what a cell's rows depend on.
 type renderKey struct {
 	srcVer, outVer   uint64
+	editorRev        uint64
 	width            int
 	editRows         int
 	sceneRows        int
@@ -100,14 +96,16 @@ func (r *outRender) live() bool { return r.slot == nil || !r.slot.closed }
 
 // srcRender is the source rows of a cell.
 type srcRender struct {
-	srcVer   uint64
-	width    int
-	themeGen uint64
-	typ      nbformat.CellType
-	markdown bool
-	numbers  bool
-	hidden   bool
-	rows     []paintRow
+	editorRev uint64
+	editing   bool
+	srcVer    uint64
+	width     int
+	themeGen  uint64
+	typ       nbformat.CellType
+	markdown  bool
+	numbers   bool
+	hidden    bool
+	rows      []paintRow
 	// pending reports a picture that a worker still draws; mediaGen is the
 	// count of finished pictures when the rows were made.
 	pending  bool
@@ -181,6 +179,7 @@ func (s *Screen) keyFor(c *nbformat.Cell, m *cellMeta) renderKey {
 	ckey := c.Key()
 	if s.mode == editMode && ckey == s.editKey {
 		key.editing = true
+		key.editorRev = s.editor.doc.Revision()
 		key.editRows = s.editorRows()
 	} else {
 		key.inputHidden = s.inputHidden[ckey]
@@ -211,13 +210,10 @@ func (s *Screen) renderCell(c *nbformat.Cell) *cellRender {
 	}
 	r := &cellRender{key: key, outLabel: -1, inputRow: -1, mediaGen: s.mediaGen}
 	if c.Type == nbformat.CellMarkdown && !key.editing && !key.inputHidden {
-		r.rows = append(r.rows, s.sourceRows(c, m, true)...)
+		r.rows = append(r.rows, s.sourceRows(c, m, true, key)...)
 		r.pending = m.src.pending
 	} else {
-		src := s.sourceRows(c, m, false)
-		if key.editing {
-			src = fitRows(src, key.editRows)
-		}
+		src := s.sourceRows(c, m, false, key)
 		r.srcRows = len(src)
 		r.rows = append(r.rows, src...)
 	}
@@ -226,17 +222,6 @@ func (s *Screen) renderCell(c *nbformat.Cell) *cellRender {
 	}
 	m.render = r
 	return r
-}
-
-// fitRows pads or cuts source rows to n rows.
-func fitRows(rows []paintRow, n int) []paintRow {
-	if len(rows) > n {
-		return rows[:n]
-	}
-	for len(rows) < n {
-		rows = append(rows, paintRow{line: blankLine(), x: 1, bg: ui.ColorSubPaneBg, bgSet: true})
-	}
-	return rows
 }
 
 func blankLine() chatprojection.PaintLine {
@@ -286,6 +271,11 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 		m.outs = outs
 	}
 	if r.key.inputSet {
+		label := strings.Join(strings.Fields(r.key.input), " ")
+		if label == "" {
+			label = "Kernel input"
+		}
+		r.rows = append(r.rows, paintRow{line: textLine(rendering.TruncateVisual(label, w, "…"), ui.ColorAccent)})
 		r.inputRow = len(r.rows)
 		r.rows = append(r.rows, paintRow{line: blankLine()})
 	}
@@ -433,7 +423,7 @@ func expandTabs(line string) string {
 
 // sourceRows returns the source rows of a cell: rendered Markdown, or the
 // source text in its box.
-func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool) []paintRow {
+func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool, key renderKey) []paintRow {
 	w := s.srcWidth()
 	if markdown {
 		w = max(1, s.contentW)
@@ -441,7 +431,7 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool) []pain
 	numbers := !markdown && s.lineNumbers && c.Type == nbformat.CellCode
 	hidden := !markdown && s.inputHiddenFor(c)
 	if sr := m.src; sr != nil && sr.srcVer == m.srcVer && sr.width == w && sr.themeGen == s.themeGen &&
-		sr.typ == c.Type && sr.markdown == markdown && sr.numbers == numbers && sr.hidden == hidden &&
+		sr.editing == key.editing && sr.editorRev == key.editorRev && sr.typ == c.Type && sr.markdown == markdown && sr.numbers == numbers && sr.hidden == hidden &&
 		(!sr.pending || sr.mediaGen == s.mediaGen) {
 		return sr.rows
 	}
@@ -460,9 +450,17 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool) []pain
 			pending = pics.pending
 		}
 	default:
-		rows = s.codeRows(src, c.Type, w, numbers)
+		view := s.sourceFor(c)
+		n := view.doc.InlineRows(w, s.body.H)
+		if key.editing {
+			n = key.editRows
+		}
+		rows = make([]paintRow, n)
+		for i := range rows {
+			rows[i].bg, rows[i].bgSet = ui.ColorSubPaneBg, true
+		}
 	}
-	m.src = &srcRender{srcVer: m.srcVer, width: w, themeGen: s.themeGen, typ: c.Type, markdown: markdown,
+	m.src = &srcRender{editing: key.editing, editorRev: key.editorRev, srcVer: m.srcVer, width: w, themeGen: s.themeGen, typ: c.Type, markdown: markdown,
 		numbers: numbers, hidden: hidden, rows: rows, pending: pending, mediaGen: s.mediaGen}
 	return rows
 }
@@ -475,160 +473,6 @@ func (s *Screen) markdown(width int) *rendering.MarkdownRenderer {
 	return s.md
 }
 
-// codeRows wraps source text in its box, with syntax colors for code and
-// Markdown cells. numbers puts the line number before each source line.
-func (s *Screen) codeRows(src string, typ nbformat.CellType, width int, numbers bool) []paintRow {
-	lines := strings.Split(src, "\n")
-	var spans [][]chatprojection.RowSpan
-	if len(src) <= maxHighlight {
-		switch typ {
-		case nbformat.CellCode:
-			spans = s.highlight(s.lexer(), src, len(lines))
-		case nbformat.CellMarkdown:
-			spans = s.highlight(lexers.Get("markdown"), src, len(lines))
-		}
-	}
-	numW := 0
-	if numbers {
-		numW = numberWidth(len(lines))
-	}
-	textW := max(1, width-numW)
-	rows := make([]paintRow, 0, len(lines))
-	for i, line := range lines {
-		if strings.IndexByte(line, '\t') >= 0 {
-			line = strings.ReplaceAll(line, "\t", "    ")
-		}
-		var lineSpans []chatprojection.RowSpan
-		if spans != nil && i < len(spans) && spansText(spans[i]) == line {
-			lineSpans = spans[i]
-		} else {
-			role := ui.ColorFg
-			if typ == nbformat.CellRaw {
-				role = ui.ColorMuted
-			}
-			lineSpans = []chatprojection.RowSpan{{Text: line, Role: role}}
-		}
-		parts := rendering.WrapCode(line, textW)
-		for k, part := range splitSpans(lineSpans, parts) {
-			if numW > 0 {
-				part = append([]chatprojection.RowSpan{{Text: lineNumber(i+1, k == 0, numW), Role: ui.ColorMuted}}, part...)
-			}
-			rows = append(rows, paintRow{line: chatprojection.PaintLine{Spans: part}, x: 1,
-				bg: ui.ColorSubPaneBg, bgSet: true})
-		}
-	}
-	return rows
-}
-
-func spansText(spans []chatprojection.RowSpan) string {
-	if len(spans) == 1 {
-		return spans[0].Text
-	}
-	var b strings.Builder
-	for _, sp := range spans {
-		b.WriteString(sp.Text)
-	}
-	return b.String()
-}
-
-// splitSpans cuts a line's spans into the rows that WrapCode made of its
-// text.
-func splitSpans(spans []chatprojection.RowSpan, parts []string) [][]chatprojection.RowSpan {
-	if len(parts) <= 1 {
-		if len(spans) == 0 {
-			spans = []chatprojection.RowSpan{{Text: "", Role: ui.ColorFg}}
-		}
-		return [][]chatprojection.RowSpan{spans}
-	}
-	out := make([][]chatprojection.RowSpan, 0, len(parts))
-	si, off := 0, 0
-	for _, part := range parts {
-		need := len(part)
-		var row []chatprojection.RowSpan
-		for need > 0 && si < len(spans) {
-			sp := spans[si]
-			rest := len(sp.Text) - off
-			take := min(rest, need)
-			piece := sp
-			piece.Text = sp.Text[off : off+take]
-			row = append(row, piece)
-			need -= take
-			off += take
-			if off >= len(sp.Text) {
-				si, off = si+1, 0
-			}
-		}
-		if len(row) == 0 {
-			row = []chatprojection.RowSpan{{Text: "", Role: ui.ColorFg}}
-		}
-		out = append(out, row)
-	}
-	return out
-}
-
-// lexer returns the lexer of the notebook's language.
-func (s *Screen) lexer() chroma.Lexer {
-	language := s.kernel.language
-	if language == "" && s.nb != nil {
-		language = s.nb.Language()
-	}
-	if language == "" {
-		language = "python"
-	}
-	if s.lexerName != language || s.lex == nil {
-		s.lexerName = language
-		s.lex = lexers.Get(language)
-		if s.lex == nil {
-			s.lex = lexers.Fallback
-		}
-	}
-	return s.lex
-}
-
-// highlight colors src line by line.
-func (s *Screen) highlight(lexer chroma.Lexer, src string, n int) [][]chatprojection.RowSpan {
-	if lexer == nil {
-		return nil
-	}
-	iterator, err := chroma.Coalesce(lexer).Tokenise(nil, src)
-	if err != nil {
-		return nil
-	}
-	style := s.chromaStyle()
-	out := make([][]chatprojection.RowSpan, n)
-	line := 0
-	for token := iterator(); token != chroma.EOF; token = iterator() {
-		template, ok := s.tokenStyle[token.Type]
-		if !ok {
-			template = chatprojection.RowSpan{Role: ui.ColorFg}
-			if entry := style.Get(token.Type); entry.Colour.IsSet() {
-				template.FGColor = rendering.LipglossColorToCell(entry.Colour.String())
-				template.FGSet = !template.FGColor.IsDefault()
-			}
-			s.tokenStyle[token.Type] = template
-		}
-		for value := token.Value; ; {
-			part, rest, broke := strings.Cut(value, "\n")
-			if part != "" && line < n {
-				span := template
-				span.Text = strings.ReplaceAll(part, "\t", "    ")
-				out[line] = append(out[line], span)
-			}
-			if !broke {
-				break
-			}
-			line++
-			value = rest
-		}
-	}
-	return out
-}
-
-// chromaStyle returns the syntax colors of the theme.
-func (s *Screen) chromaStyle() *chroma.Style {
-	if s.style == nil || s.styleGen != s.themeGen {
-		s.style, s.styleGen = rendering.SourceStyle(s.th), s.themeGen
-		s.tokenStyle = map[chroma.TokenType]chatprojection.RowSpan{}
-	}
-	return s.style
+func truncate(text string, width int) string {
+	return rendering.TruncateVisual(text, max(1, width), "…")
 }

@@ -24,7 +24,7 @@ func BenchmarkRankedOpenFileInteraction(b *testing.B) {
 		name := fmt.Sprintf("down-%06d.go", i)
 		matches[i].Entry = fastwalk.Entry{Name: name, Path: filepath.Join(root, "sub", name)}
 	}
-	model := filetree.NewOpenFileSearchModel(root, matches)
+	model := filetree.NewPickerSearchModel(root, false, matches)
 	items := filetree.TreeItems(model)
 	screen := New(theme.DefaultDark())
 	screen.Open(root, ModeOpenFile, nil)
@@ -37,13 +37,13 @@ func BenchmarkRankedOpenFileInteraction(b *testing.B) {
 	b.Run("install-and-paint", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			screen.ApplyOpenFileSearch("down", model, items, false)
+			screen.ApplyPathSearch("down", model, items, false)
 			host.MarkLayout()
 			host.Paint(buf)
 		}
 	})
 	b.Run("down-hover-and-paint", func(b *testing.B) {
-		screen.ApplyOpenFileSearch("down", model, items, false)
+		screen.ApplyPathSearch("down", model, items, false)
 		host.Layout()
 		host.Focus(ListID)
 		r, _ := host.ScreenRect(ListID)
@@ -74,8 +74,8 @@ func TestOpenFileKeyboardSelectsDocumentWithoutAttach(t *testing.T) {
 			screen, host := pickerHost(t, ModeOpenFile)
 			query := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 'b', Text: "b"}))
 			matches := []filetree.PathMatch{{Entry: fastwalk.Entry{Name: "b.txt", Path: pickerPath("b.txt")}}}
-			model := filetree.NewOpenFileSearchModel(screen.Current(), matches)
-			if !screen.ApplyOpenFileSearch(query.Query, model, filetree.TreeItems(model), false) {
+			model := filetree.NewPickerSearchModel(screen.Current(), false, matches)
+			if !screen.ApplyPathSearch(query.Query, model, filetree.TreeItems(model), false) {
 				t.Fatal("document search did not install its result")
 			}
 			if !host.Focus(focus) {
@@ -175,8 +175,8 @@ func TestOpenFileSearchAndDirectoryIntentsRetainOwnerFences(t *testing.T) {
 		t.Fatal("search lost exact owner")
 	}
 	matches := []filetree.PathMatch{{Entry: fastwalk.Entry{Path: pickerPath("nested/b.txt"), Name: "b.txt", Relative: "nested/b.txt"}}}
-	model := filetree.NewOpenFileSearchModel(screen.Current(), matches)
-	if !screen.ApplyOpenFileSearch(search.Query, model, filetree.TreeItems(model), false) {
+	model := filetree.NewPickerSearchModel(screen.Current(), false, matches)
+	if !screen.ApplyPathSearch(search.Query, model, filetree.TreeItems(model), false) {
 		t.Fatal("search result not applied")
 	}
 	selected := assertDocumentSelection(t, screen, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}), pickerPath("nested/b.txt"))
@@ -211,8 +211,8 @@ func TestOpenFileFailedNavigationKeepsSearchRows(t *testing.T) {
 		{Entry: fastwalk.Entry{Name: "branch", Path: pickerPath("branch"), IsDir: true}},
 		{Entry: fastwalk.Entry{Name: "branch.txt", Path: pickerPath("near/branch.txt"), Relative: "near/branch.txt"}},
 	}
-	model := filetree.NewOpenFileSearchModel(screen.Current(), matches)
-	if !screen.ApplyOpenFileSearch(query.Query, model, filetree.TreeItems(model), true) {
+	model := filetree.NewPickerSearchModel(screen.Current(), false, matches)
+	if !screen.ApplyPathSearch(query.Query, model, filetree.TreeItems(model), true) {
 		t.Fatal("document search did not install its result")
 	}
 	buf := surface.NewCellBuffer(80, 24)

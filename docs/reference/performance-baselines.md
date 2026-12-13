@@ -1590,6 +1590,16 @@ in a graphics frame. Frame conflation keeps image descriptors paired with the
 completed cell publication, not the newest unpainted screen state. Existing
 bench-gate ceilings are unchanged.
 
+### Windows Sixel orbit workload
+
+`BenchmarkSixelOrbit` in `tui/screens/sceneview` submits 40 camera updates
+8 ms apart at 960 × 576, then releases. On Windows amd64, i7-9850H, two
+iterations produced 41 terminal image identities and 27.4 MB per orbit
+before coalescing, 7 and 8.4 MB afterwards. This measures the scene worker,
+not terminal presentation FPS. The worker allows 110 ns per destination
+pixel (at least 16 ms) between native Sixel motion images. The final image
+and all camera mutations are independent of this encoder allowance.
+
 ### Windows Sixel images (2026-11-21)
 
 `TestSixelRendererWarmFramesAndUnrelatedTextReuseRaster` requires zero
@@ -2971,3 +2981,12 @@ when measured time moves materially:
 - The remaining steady editor-path allocations (~633-1,144/op) are per-cell
   `cell.NewCell` construction and per-line `PieceTable.Line` buffers; further
   reduction wants a retained line-paint model, not micro-fixes.
+
+## Inline photograph fitting
+
+`BenchmarkFitPhotograph` fits a 1920 × 1080 JPEG in 90 × 24 cells. Three
+Windows runs of two iterations on an i7-9850H gave median cold preparation
+of 138 to 55 ms for Sixel and 180 to 73 ms for Kitty. Allocations fell from
+31.4 to 4.8 MB and 33.3 to 6.6 MB, respectively. These are worker costs,
+not terminal frame times. `TestPhotoMatchesReference` compares the streaming
+Catmull-Rom filter with x/image/draw within one channel level.

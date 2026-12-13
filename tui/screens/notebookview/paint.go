@@ -185,7 +185,9 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 			s.paintLabel(buf, ox+pad, oy+y, label, ui.ColorAccent2, bg)
 		}
 	}
-	editorShown := s.mode == editMode && key == s.editKey && !s.editor.Bounds().Empty()
+	source := s.sources[key]
+	editorShown := source != nil && !cr.key.inputHidden && cr.srcRows > 0 && !source.Bounds().Empty()
+
 	for row, pr := range cr.rows {
 		y := bodyTop + vc.y + row
 		if y < bodyTop {
@@ -203,10 +205,6 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 			continue
 		}
 		if pr.scene != nil {
-			if pr.sceneRow == cr.key.sceneRows/2 && !pr.scene.mounted {
-				text := rendering.TruncateVisual("3D figure. Scroll it fully into view to turn it.", s.contentW, "…")
-				buf.WriteString(ox+s.contentX, oy+y, text, s.tokens.Color(ui.ColorMuted), rowBg, 0)
-			}
 			continue
 		}
 		if row == cr.inputRow {
@@ -223,8 +221,8 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 			p.PaintRow(buf, ox+x+px, oy+y, prow, max(0, w-px), s.native[p], rowBg)
 		}
 	}
-	if editorShown {
-		s.paintEditorNumbers(buf, ox, oy)
+	if editorShown && !cr.key.editing {
+		source.Paint(buf, ox, oy, ui.PaintContext{Theme: s.th, Frame: ctx.Frame})
 	}
 }
 

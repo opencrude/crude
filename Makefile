@@ -40,7 +40,9 @@ test-tui: ensure-libghostty protocol-check
 
 # Fast pre-merge coverage: components, frame-state seeds and reviewed actions.
 test-ui-state: ensure-libghostty
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/imagepreview
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ResponsesVideo|MediaPreview|MediaSignatures|MediaByteAdmission|ProtocolMediaSupport|E2EProtocolMediaEncoding|ReadFile.*Multimodal)' ./agent/tools ./agent/provider ./agent/session ./agent/turnloop
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ImageOutputDrawsOnAWorker|NotebookKernelPickerPreserves|NotebookKernelRefreshAttaches|NotebookToolbar|NotebookSyntax|NotebookControl|NotebookAskCrude|NotebookGraphics|NotebookPlotly|NotebookPopup|NativePictureKeeps|PlotlyPartial|StdinAfterTall|StdinLateAnswer|SixelMotion|TallInlineImage)' ./core ./tui/viewmodel ./tui/screens/notebookview ./tui/screens/sceneview ./tui/screens/shellchat
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/imagepreview ./tui/screens/panelchrome
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(SVGFileOpensWithItsDrawing|GitChanges|GitPreparation|InspectStrictSelectorsAndContinuationBinding)' ./tui/viewmodel ./internal/metrics
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/agentnav ./tui/filetree ./tui/ui ./tui/compositor ./tui/screens/backgroundjobs ./tui/screens/memorybrowser
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/screens/activitybar ./tui/screens/activitylist ./tui/screens/capabilitypicker ./tui/screens/diffview ./tui/screens/filepicker ./tui/screens/gitdiff ./tui/screens/gitpanel ./tui/screens/launcher ./tui/screens/perfdash ./tui/screens/problems ./tui/screens/sessionsettings ./tui/screens/shellchat ./tui/screens/shellfooter ./tui/screens/shellheader ./tui/screens/shelltabs ./tui/screens/shelltree ./tui/screens/statusoverview

@@ -28,12 +28,15 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 	}
 	e.viewW = w
 	e.viewH = h
-	if w < 10 || h < 4 {
+	if (w < 10 || h < 4) && !e.inline || w < 1 || h < 1 {
 		return
 	}
 
 	e.refreshFolds()
 	bgColor := e.cellColor(e.th.Colors.Bg)
+	if e.inline {
+		bgColor = e.tokens.Color(ui.ColorSubPaneBg)
+	}
 	selFgColor, selBgColor := e.tokens.TextSelectionColors(e.cellColor(e.th.Colors.Fg))
 	blankCell := cell.NewCell(' ', bgColor, bgColor, 0)
 	gutterBg := bgColor
@@ -498,6 +501,14 @@ func (e *Editor) gutterGeometry() gutterGeometry {
 	digits := 1
 	for n := lineCount; n >= 10; n /= 10 {
 		digits++
+	}
+	if e.inline {
+		g := gutterGeometry{diagX: -1, foldX: -1, railX: -1, gapX: -1}
+		if !e.hideLineNumbers && e.viewW > digits+2 {
+			g.numberW = digits
+			g.width = digits + 1
+		}
+		return g
 	}
 	if digits < 2 {
 		digits = 2

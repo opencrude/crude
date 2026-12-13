@@ -16,6 +16,10 @@ import (
 const (
 	commandsAction       = "notebookview.commands"
 	chooseCommandAction  = "notebookview.choose-command"
+	cmdRunCell           = "run-cell"
+	cmdAddCode           = "add-code"
+	cmdAddMarkdown       = "add-markdown"
+	cmdAsk               = "ask"
 	cmdRunAll            = "run-all"
 	cmdRunAbove          = "run-above"
 	cmdRunBelow          = "run-below"
@@ -51,13 +55,16 @@ func (s *Screen) commandItems() []ui.ListItem {
 		outputLabel = "Show cell outputs"
 	}
 	return []ui.ListItem{
+		{ID: cmdRunCell, Label: "Run cell and stay", Disabled: !isCode || noKernelService},
+		{ID: cmdAsk, Label: "Ask Crude", Detail: ui.FormatShortcut(ui.AskCrudeKey), Disabled: noCell || s.ask == nil || s.input != nil},
+		{Separator: true},
 		{ID: cmdRunAll, Label: "Run all cells", Disabled: s.nb == nil || noKernelService},
 		{ID: cmdRunAbove, Label: "Run all cells above", Disabled: noCell || i == 0 || noKernelService},
 		{ID: cmdRunBelow, Label: "Run selected and all below", Disabled: noCell || noKernelService},
 		{ID: cmdRestartRunAll, Label: "Restart kernel and run all", Disabled: s.nb == nil || noKernelService},
 		{Separator: true},
-		{ID: cmdInterrupt, Label: "Interrupt kernel", Detail: "I I", Disabled: noKernel},
-		{ID: cmdRestart, Label: "Restart kernel", Detail: "0 0", Disabled: noKernel},
+		{ID: cmdInterrupt, Label: "Interrupt kernel", Detail: interruptHint, Disabled: noKernel},
+		{ID: cmdRestart, Label: "Restart kernel", Detail: restartHint, Disabled: noKernel},
 		{ID: cmdKernel, Label: "Choose kernel…", Disabled: noKernelService},
 		{Separator: true},
 		{ID: cmdClearCell, Label: "Clear cell outputs", Detail: "Shift+O", Disabled: !isCode},
@@ -65,6 +72,9 @@ func (s *Screen) commandItems() []ui.ListItem {
 		{ID: cmdToggleOutputs, Label: outputLabel, Detail: "O", Disabled: !isCode},
 		{ID: cmdToggleInput, Label: inputLabel, Detail: "Shift+H", Disabled: noCell},
 		{ID: cmdToggleLineNumbers, Label: lineLabel, Detail: "L", Disabled: s.nb == nil},
+		{Separator: true},
+		{ID: cmdAddCode, Label: "Add code cell below", Detail: "B"},
+		{ID: cmdAddMarkdown, Label: "Add Markdown cell below"},
 	}
 }
 
@@ -94,6 +104,21 @@ func (s *Screen) runCommand(id string) ui.EventResult {
 	s.closeCommands()
 	c, _ := s.selectedCell()
 	switch id {
+	case cmdRunCell:
+		return s.runSelected(false, false)
+	case cmdAddCode, cmdAddMarkdown:
+		_, index := s.selectedCell()
+		kind := nbformat.CellCode
+		if id == cmdAddMarkdown {
+			kind = nbformat.CellMarkdown
+		}
+		if s.insertCell(index+1, kind) != nil {
+			return s.enterEdit(nil)
+		}
+	case cmdAsk:
+		if s.ask != nil {
+			s.ask()
+		}
 	case cmdRunAll:
 		s.runAll()
 	case cmdRunAbove:

@@ -136,12 +136,12 @@ command mode.
 | Action | Binding / control | Notes |
 |--------|-------------------|-------|
 | Select a cell | Up/Down or K/J; Home/End or G/Shift+G; PgUp/PgDn; click | Command mode |
-| Edit the cell | Enter; double-click | Edit mode uses the shared text area; Esc goes back to command mode |
+| Edit the cell | Enter; double-click | Edit mode uses the file editor inline. Esc goes back to command mode |
 | Run | Shift+Enter runs and selects the next cell; Ctrl+Enter runs and stays; Alt+Enter runs and adds a cell below | Both modes. Shift+Enter on the last cell adds a code cell. The first run starts the kernel. Where the terminal sends Shift+Enter as a plain Enter (tmux, legacy terminals), Alt+Enter or Ctrl+J runs and selects the next cell (`ui.RunCellChord`) |
-| Complete code | Tab | Edit mode; the kernel gives the completions |
+| Complete code | Tab | After a word the kernel gives completions. Otherwise Tab uses the editor indentation settings |
 | Split the cell | Ctrl+Shift+- | Edit mode, at the cursor |
-| Add a cell | A above; B below | |
-| Delete and undo delete | D D; Z | Z restores the last deleted cells, up to 64 |
+| Add a cell | A above; B below | Commands also adds a code or Markdown cell below |
+| Delete and undo delete | Press D twice; Z | Z restores the last deleted cells, up to 64 |
 | Cut, copy, paste | X; C or Ctrl+C; V below, Shift+V above | |
 | Cell type | M Markdown; Y code; R raw | |
 | Move or merge | Shift+Up/Down or Shift+K/Shift+J; Shift+M merges with the cell below | |
@@ -150,9 +150,10 @@ command mode.
 | Line numbers | L shows or hides the line numbers of all code cells | Also in the editor |
 | Commands | P or the toolbar Commands button opens the list; Enter or click runs a row; Esc closes | Run all cells, Run all cells above, Run selected and all below, Restart kernel and run all (after a confirmation), kernel and output commands |
 | Link in an output | Click | Opens the web page or file |
-| Kernel | I I interrupts; 0 0 restarts after a confirmation; toolbar Kernel or P → Choose kernel opens the picker | Installed kernels, environment folder, masked Jupyter server URL, setup with Errand, refresh and shutdown |
+| Kernel | Press I twice to interrupt. Press 0 twice to restart after confirmation; toolbar Kernel or P → Choose kernel opens the picker | Installed kernels, environment folder, masked Jupyter server URL, setup with Errand, refresh and shutdown |
 | 3D figure | F focuses the selected cell's figure; Esc gives the keys back | The figure has the [3D model view](#3d-model-view) keys |
-| Input prompt | Type the answer and press Enter | A kernel `input()` waits in the cell |
+| Ask Crude | Ctrl+K or Commands → Ask Crude | Attach the cell or selected source text, not the JSON |
+| Input prompt | Type the answer and press Enter or Send | A new prompt scrolls into view, even after long output. Passwords stay masked. |
 | Leave | Esc in command mode | Goes back as in every tab |
 
 Main chats retain independent projections, including per-main-agent inline
@@ -540,6 +541,11 @@ tab attention until the panel is activated or closed.
 ### Shared folder-picker movement
 
 Startup and in-project workspace selection use the same native picker and movement owner.
+Recursive picker searches show matches, not extra ancestor rows. The closest
+matches come first, then deeper paths, with fuzzy relevance within each depth.
+The parent path disambiguates names. The first result is selected. In results,
+click to select a folder, or use Right, Enter or a double click to browse it.
+Clear the query to return to the expandable tree. The table describes browsing.
 The location list shows Start and available drives or the filesystem root. Start returns to the original folder. One click or Enter browses a location. The path above the tree links to its ancestors.
 
 Detached startup is fully keyboard navigable. Enter/Space activates **Let's go!**.

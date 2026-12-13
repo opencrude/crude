@@ -409,7 +409,7 @@ func (m *App) handleGitReviewScreenAction(action ui.Action) (tea.Cmd, bool) {
 			return m.inspectGitCommitInto(gitrepo.CommitSummary{Hash: view.commit, ShortHash: shortHash(view.commit)}, view), true
 		}
 		if m.git.reviewFollowsPanel(view) {
-			return m.refreshSourceControl(), true
+			return m.refreshGitComparisons(), true
 		}
 		return m.loadGitWorkingReview(view, false), true
 	}

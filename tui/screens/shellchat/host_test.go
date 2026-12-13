@@ -1,14 +1,32 @@
 package shellchat
 
 import (
+	"image"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/chatprojection"
+	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
+
+func TestTallInlineImageKeepsNativeRows(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 32, 128))
+	p := ui.NewPicture(4, 8, img, tea.NewTerminalImage(nil, img))
+	row := chatprojection.MessageRow{ID: "tall", Lines: make([]string, 8), Native: chatprojection.PictureRows(p, "", nil, 0, 42)}
+	s, host := newShellChatHost(t, []chatprojection.MessageRow{row}, ComposeParams{InnerW: 42}, 3)
+	host.SetImageGraphics(ui.ImageGraphics{Protocol: tea.ImageSixel, CellWidth: 8, CellHeight: 16})
+	for _, off := range []int{0, 2, 5} {
+		s.ScrollModel().ScrollTo(off)
+		buf := surface.NewCellBuffer(48, 3)
+		host.Paint(buf)
+		if got := host.AppendImagePlacements(nil); len(got) != 1 || got[0].Image != p.Resource || got[0].Rows != 8 {
+			t.Fatalf("offset %d: missing native rows: %+v", off, got)
+		}
+	}
+}
 
 func newShellChatHost(t *testing.T, rows []chatprojection.MessageRow, compose ComposeParams, viewportH int) (*Screen, *ui.Host) {
 	t.Helper()

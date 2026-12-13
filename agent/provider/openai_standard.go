@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"path/filepath"
 	"strings"
 )
 
@@ -245,10 +244,7 @@ func encodeOpenAIChatContent(content MessageContent) (any, error) {
 				},
 			})
 		case "audio":
-			format := strings.TrimPrefix(strings.ToLower(filepath.Ext(part.Filename)), ".")
-			if format == "" {
-				format = audioFormatFromMIME(part.MimeType)
-			}
+			format := audioFormatFromMIME(part.MimeType)
 			wire = append(wire, map[string]any{
 				"type": "input_audio",
 				"input_audio": map[string]any{

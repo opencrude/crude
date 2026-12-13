@@ -17,6 +17,8 @@
 #   hwheel:<col>,<row>,<n>     positive=right, negative=left
 #   sleep:<seconds>
 #   mark:<label>               append "<label><TAB><unix ms>" to <outdir>/marks.tsv
+#   video:start ... video:stop   record intervening steps to native-window.mp4
+#   record:<seconds>            timed MP4 recording (1-120 seconds)
 #   shot[:label]
 #
 # Environment:
@@ -243,6 +245,82 @@ namespace CrudeShot {
             };
         }
 
+        // A per-window GDI DC is black for DirectComposition (Windows
+        // Terminal). Read only the visible client rectangle. Verify it on
+        // both sides of each copy before any bytes enter the encoder.
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT rect);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, int[] header, uint use, out IntPtr pixels, IntPtr section, uint offset);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr bitmap);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr target, int x, int y, int w, int h, IntPtr source, int left, int top, uint op);
+        [DllImport("gdi32.dll")] static extern bool GdiFlush();
+
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder text, int length);
+        static void VerifyVideoWindow(IntPtr window, uint pid, RECT bounds) {
+            if (GetForegroundWindow() != window || WindowProcessId(window) != pid || !ClientScreenRect(window).Equals(bounds))
+                throw new InvalidOperationException("Video window moved, resized or lost focus");
+            bool reached = false;
+            var blocker = new System.Text.StringBuilder(128);
+            EnumWindows((other, _) => {
+                if (other == window) { reached = true; return false; }
+                RECT r;
+                int cloaked;
+                if (!IsWindowVisible(other) || IsIconic(other) || (DwmGetWindowAttribute(other,14,out cloaked,4)==0 && cloaked!=0)) return true;
+                if (GetWindowRect(other, out r) && (r.Right <= bounds.Left || r.Left >= bounds.Right ||
+                    r.Bottom <= bounds.Top || r.Top >= bounds.Bottom || r.Right <= r.Left || r.Bottom <= r.Top)) return true;
+                GetClassName(other, blocker, blocker.Capacity);
+                return false;
+            }, IntPtr.Zero);
+            if (!reached) throw new InvalidOperationException("Another window covers the recording: " + blocker);
+        }
+
+        public static System.Threading.Tasks.Task Record(IntPtr window, RECT bounds, System.IO.Stream pipe, System.Threading.CancellationToken stop) {
+            uint pid = WindowProcessId(window);
+            return System.Threading.Tasks.Task.Run(() => {
+                var dpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
+                int w = bounds.Right - bounds.Left, h = bounds.Bottom - bounds.Top;
+                var frame = new byte[checked(w * h * 4)];
+                var screen = GetDC(IntPtr.Zero);
+                var target = CreateCompatibleDC(screen);
+                IntPtr pixels;
+                var bitmap = CreateDIBSection(screen, new int[] {40,w,-h,(32 << 16) | 1,0,0,0,0,0,0},0,out pixels,IntPtr.Zero,0);
+                var old = SelectObject(target,bitmap);
+                try {
+                    if (screen == IntPtr.Zero || target == IntPtr.Zero || old == IntPtr.Zero || pixels == IntPtr.Zero)
+                        throw new InvalidOperationException("Could not create the video buffer");
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    for (int i = 0; !stop.IsCancellationRequested; i++) {
+                        VerifyVideoWindow(window, pid, bounds);
+                        if (!BitBlt(target,0,0,w,h,screen,bounds.Left,bounds.Top,0x00CC0020) || !GdiFlush())
+                            throw new InvalidOperationException("Could not capture video pixels");
+                        VerifyVideoWindow(window, pid, bounds);
+                        Marshal.Copy(pixels, frame, 0, frame.Length);
+                        if (i == 0) {
+                            bool visible = false;
+                            for (int p = 0; p < frame.Length; p += 4) {
+                                if (frame[p] > 80 || frame[p+1] > 80 || frame[p+2] > 80) { visible = true; break; }
+                            }
+                            if (!visible) throw new InvalidOperationException("No visible terminal content");
+                        }
+                        pipe.Write(frame,0,frame.Length);
+                        long now = clock.ElapsedMilliseconds;
+                        if (now > 120000) throw new TimeoutException("Recording exceeded 120 seconds");
+                        long next = (now * 60 / 1000 + 1) * 1000 / 60;
+                        stop.WaitHandle.WaitOne((int)Math.Max(1,next-now));
+                    }
+                } finally {
+                    SelectObject(target,old); DeleteObject(bitmap); DeleteDC(target); ReleaseDC(IntPtr.Zero,screen);
+                    SetThreadDpiAwarenessContext(dpi);
+                }
+            });
+        }
+
         private static INPUT KeyInput(ushort vk, ushort scan, uint flags) {
             return new INPUT {
                 type = INPUT_KEYBOARD,
@@ -375,7 +453,21 @@ function Test-CaptureSteps {
         (Get-Item -LiteralPath $env:CRUDE_CAPTURE_EVIDENCE).Length -gt 0) {
         throw "use an empty or new CRUDE_CAPTURE_EVIDENCE file for this capture"
     }
+    $started = $false
+    $seen = $false
     for ($i = 0; $i -lt $CaptureSteps.Count; $i++) {
+        $step = $CaptureSteps[$i]
+        if ($step -eq 'video:start' -or $step -match '^record:') {
+            if ($seen) { throw 'only one recording per capture' }
+            $seen = $true
+            $started = $step -eq 'video:start'
+            if (-not $started -and $step -notmatch '^record:([1-9]|[1-9][0-9]|1[01][0-9]|120)$') {
+                throw 'record duration must be 1-120 seconds'
+            }
+        } elseif ($step -eq 'video:stop') {
+            if (-not $started) { throw 'video:stop requires video:start' }
+            $started = $false
+        }
         if ($CaptureSteps[$i] -match '^quit:' -and $i -ne $CaptureSteps.Count - 1) {
             throw "quit must be the final capture step"
         }
@@ -383,6 +475,7 @@ function Test-CaptureSteps {
             throw "await requires CRUDE_CAPTURE_EVIDENCE"
         }
     }
+    if ($started) { throw "missing video:stop" }
 }
 
 function Assert-CaptureRunning {
@@ -450,6 +543,64 @@ function Convert-ToSlug {
         return "shot"
     }
     return $slug.Substring(0, [Math]::Min(22, $slug.Length))
+}
+
+# Pipe only verified frames. Use wall time so slow frames stay visible.
+$VideoProcess = $null
+$VideoTask = $null
+$VideoCancel = $null
+$VideoProgress = Join-Path $Work "video-$Token.progress"
+$VideoFile = Join-Path $OutDir "native-window.mp4"
+function Start-CaptureVideo {
+    if ($script:VideoProcess -or (Test-Path -LiteralPath $VideoFile)) {
+        throw "refusing to overwrite native video evidence"
+    }
+    Switch-CaptureWindow
+    $bounds = [CrudeShot.Native]::ClientScreenRect($CaptureHwnd)
+    $resolution = "{0}x{1}" -f ($bounds.Right-$bounds.Left), ($bounds.Bottom-$bounds.Top)
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = Find-Executable $env:FFMPEG_BIN "ffmpeg.exe"
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardError = $true
+    foreach ($arg in @('-hide_banner','-loglevel','error','-n','-stats_period','0.1','-progress',$VideoProgress,
+        '-f','rawvideo','-pixel_format','bgra','-video_size',$resolution,'-framerate','60','-use_wallclock_as_timestamps','1','-i','pipe:0',
+        '-an','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2','-c:v','libx264','-preset','ultrafast',
+        '-crf','15','-threads','2','-pix_fmt','yuv420p','-fps_mode','vfr','-movflags','+faststart',$VideoFile)) {
+        $info.ArgumentList.Add($arg)
+    }
+    $script:VideoProcess = [Diagnostics.Process]::Start($info)
+    $script:VideoErrors = $VideoProcess.StandardError.ReadToEndAsync()
+    $script:VideoCancel = [Threading.CancellationTokenSource]::new()
+    $script:VideoClock = [Diagnostics.Stopwatch]::StartNew()
+    $script:VideoTask = [CrudeShot.Native]::Record($CaptureHwnd, $bounds, $VideoProcess.StandardInput.BaseStream, $VideoCancel.Token)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.ElapsedMilliseconds -lt 10000) {
+        if ($VideoTask.IsFaulted) { throw $VideoTask.Exception.GetBaseException() }
+        if ($VideoProcess.HasExited) { throw "video startup failed: $($VideoErrors.Result)" }
+        Assert-CaptureRunning -WindowHandle $CaptureHwnd -LogPath $Log
+        if ((Test-Path -LiteralPath $VideoProgress) -and
+            (Select-String -LiteralPath $VideoProgress -Pattern '^frame=[1-9]' -Quiet)) { return }
+        Start-Sleep -Milliseconds 50
+    }
+    throw "no frame from the dedicated window in 10 seconds"
+}
+
+function Stop-CaptureVideo {
+    if (-not $script:VideoProcess) { throw "video:stop requires video:start" }
+    if ($VideoProcess.HasExited) { throw "recorder exited before video:stop: $($VideoErrors.Result)" }
+    $VideoCancel.Cancel()
+    if (-not $VideoTask.Wait(5000)) { throw "video capture did not stop" }
+    $VideoCancel.Dispose()
+    $script:VideoCancel = $null
+    $VideoProcess.StandardInput.Close()
+    if (-not $VideoProcess.WaitForExit(10000)) { throw "video finalization timed out" }
+    if ($VideoProcess.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $VideoFile) -or
+        (Get-Item -LiteralPath $VideoFile).Length -eq 0) { throw "recording failed: $($VideoErrors.Result)" }
+    $VideoProcess.Dispose()
+    $script:VideoProcess = $null
+    Write-Host "saved $VideoFile"
 }
 
 $ShotNumber = 0
@@ -804,7 +955,17 @@ ping -n 900 127.0.0.1 >nul
 
     foreach ($step in $Steps) {
         Assert-CaptureRunning -WindowHandle $CaptureHwnd -LogPath $Log
-        if ($step -match "^await:(.*)$") {
+        if ($VideoProcess -and $VideoTask.IsFaulted) { throw $VideoTask.Exception.GetBaseException() }
+        if ($step -eq 'video:start') {
+            Start-CaptureVideo
+        } elseif ($step -eq 'video:stop') {
+            Stop-CaptureVideo
+        } elseif ($step -match '^record:([0-9]+)$') {
+            $seconds = [int]$Matches[1]
+            Start-CaptureVideo
+            Wait-Seconds ([Math]::Max(0.0, $seconds - $VideoClock.Elapsed.TotalSeconds))
+            Stop-CaptureVideo
+        } elseif ($step -match "^await:(.*)$") {
             $marker = $Matches[1]
             Wait-CaptureBoundary -WindowHandle $CaptureHwnd -LogPath $Log -Marker $marker
             Wait-Seconds $StepWait
@@ -897,6 +1058,16 @@ ping -n 900 127.0.0.1 >nul
         Get-Content $Log -Tail 30
     }
 } finally {
+    if ($script:VideoProcess) {
+        try {
+            if ($VideoCancel) { $VideoCancel.Cancel() }
+            if (-not $VideoProcess.HasExited) { $VideoProcess.Kill(); [void]$VideoProcess.WaitForExit(5000) }
+            $VideoProcess.Dispose()
+            if ($VideoTask) { [void][Threading.Tasks.Task]::WaitAny(@($VideoTask), 5000) }
+            if ($VideoCancel) { $VideoCancel.Dispose() }
+        } catch { Write-Warning "Could not stop the dedicated recorder: $_" }
+    }
+    Remove-Item -LiteralPath $VideoProgress -Force -ErrorAction SilentlyContinue
     if ($CaptureHwnd -ne [IntPtr]::Zero -and -not $KeepOpen) {
         [CrudeShot.Native]::PostMessage(
             $CaptureHwnd,

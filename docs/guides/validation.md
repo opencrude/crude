@@ -561,6 +561,13 @@ change.
   watchers exhaust inotify and make unrelated later tests fail with EMFILE;
   never hide that with retries, sleeps or raised OS limits.
 
+`test-ui-state` covers notebook syntax in command and edit modes, nearest-first
+picker results, provider media shapes and a local Responses video round trip.
+Install FFmpeg and ffprobe for real clips and extended raster fixtures.
+It also covers partial native notebook and reader images, clipped
+Plotly input, the prompt below tall output, menu dismissal, Ask Crude, exact
+notebook control targets and two-client document edits with author Undo.
+
 ## Connected notebook kernels
 
 Activate an isolated environment with `jupyter-server` and `ipykernel`. Set
@@ -1308,6 +1315,13 @@ and actual application rows before relying on pointer cell coordinates. A final
 `quit:F9` (or the journey's real exit chord) waits for a verified exit code zero
 without taking a post-exit screenshot; `key:F9` still requires the product to
 remain running and therefore deliberately rejects an unexpected exit.
+
+For a video of the interaction, put `video:start` and `video:stop` around
+steps, before quitting. Both drivers create one silent H.264
+`native-window.mp4` per fresh directory, with FFmpeg and libx264. Keep
+it under 120 seconds. On Linux, FFmpeg records only the dedicated X11
+window ID; `video:stop` asks it to finalize the file and waits for exit.
+`python scripts/test_tuishot.py` tests the recorder handoff and cleanup.
 
 Autonomous terminal journeys may finish with `await-exit` instead of an exit
 chord. `record:8` records eight seconds of this exact dedicated window at a 60 Hz

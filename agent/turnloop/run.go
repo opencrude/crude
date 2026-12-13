@@ -1548,6 +1548,25 @@ steps:
 				runIndex = append(runIndex, i)
 			}
 		}
+		// A native media read projects bytes already attached to this request.
+		// Serialize the decoders and checkpoint each result like a tool sibling.
+		ordinary := runIndex[:0]
+		for _, i := range runIndex {
+			call := toolCalls[i]
+			if !call.IsVideoRead() || a.Provider.ProtocolID() != "openai-responses" {
+				ordinary = append(ordinary, i)
+				continue
+			}
+			requestEmit(AgentEvent{Type: "tool_call", Data: map[string]any{"internal_id": call.InternalID, "tool_id": call.ID, "name": call.Function.Name, "args": call.Function.Arguments}})
+			started := time.Now()
+			result, readErr := a.MediaReadPolicy.ReadVideo(ctx, call, msgs)
+			if readErr != nil {
+				result = tools.ToolResult{Content: readErr.Error()}
+			}
+			acceptResult(a.publishToolResult(call, execResult{index: i, result: result, toolError: readErr != nil, duration: time.Since(started)}, requestEmit))
+			checkpointResults()
+		}
+		runIndex = ordinary
 		if len(runIndex) > 0 {
 			runCalls := make([]provider.ToolCall, len(runIndex))
 			for position, index := range runIndex {

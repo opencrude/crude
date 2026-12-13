@@ -25,18 +25,23 @@ const (
 	buttonCount
 )
 
+const (
+	interruptHint = "Press I twice"
+	restartHint   = "Press 0 twice"
+)
+
 // newButtons makes the toolbar: Run, Run all, Interrupt, Restart, Clear
 // outputs, Commands and Kernel.
 func (s *Screen) newButtons() {
 	id := s.ID()
 	for i, spec := range [buttonCount]struct{ segment, name, shortcut, nerd, plain, action string }{
-		runButton:       {"run", "Run", ui.FormatShortcut(ui.RunCellChord), "\uf04b", ">", runAction},
-		runAllButton:    {"run-all", "Run all", "", "\uf050", ">>", runAllAction},
-		interruptButton: {"interrupt", "Interrupt", "I I", "\uf04d", "Stop", interruptAction},
-		restartButton:   {"restart", "Restart", "0 0", "\uf021", "Restart", restartAction},
+		runButton:       {"run", "Run", ui.FormatShortcut(ui.RunCellChord), "\uf04b", "Run", runAction},
+		runAllButton:    {"run-all", "Run all cells", "", "\ueb9e", "Run all", runAllAction},
+		interruptButton: {"interrupt", "Interrupt kernel", interruptHint, "\uf04d", "Stop", interruptAction},
+		restartButton:   {"restart", "Restart kernel", restartHint, "\U000f0709", "Restart", restartAction},
 		clearButton:     {"clear", "Clear outputs", "", "\uf12d", "Clear", clearAction},
 		commandsButton:  {"commands", "Commands", "P", "\uf141", "...", commandsAction},
-		kernelButton:    {"kernel", "Kernel", "", "\uf085", "Kernel", kernelAction},
+		kernelButton:    {"kernel", "Choose kernel", "", "\uf1e6", "Kernel", kernelAction},
 	} {
 		s.buttons[i] = panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action, spec.name,
 			spec.shortcut, spec.nerd, spec.plain)
@@ -144,8 +149,17 @@ func (s *Screen) refreshStatus() {
 		return
 	}
 	state := stateLabel(s.kernel.state)
-	if s.kernel.id == "" && !s.k.starting {
-		state = "No kernel"
+	switch {
+	case s.kernel.id != "" && s.kernel.state == "":
+		state = "Connected"
+	case s.kernel.id == "" && s.k.discovering:
+		state = "Checking kernels…"
+	case s.kernel.id == "" && !s.k.starting:
+		if _, matched := s.chooseSpec(); matched {
+			state = "Not started"
+		} else {
+			state = "Choose kernel"
+		}
 	}
 	if name := s.kernelName(); name != "" {
 		source := s.kernel.source

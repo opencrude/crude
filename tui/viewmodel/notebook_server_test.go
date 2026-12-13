@@ -144,6 +144,14 @@ func kernelShellAt(t *testing.T, w, h int, endpoint string) remoteJourneyShell {
 func kernelProjectShell(t *testing.T, w, h int, endpoint, root string) remoteJourneyShell {
 	t.Helper()
 	path := writeNotebookFixture(t, root, "run.ipynb")
+	if t.Name() == "TestNotebookPickerVisual" && os.Getenv("CRUDE_VISUAL_NOTEBOOK_SYNTAX") == "1" {
+		fixture := strings.ReplaceAll(oneCellNotebook, `"python"`, `"C++"`)
+		fixture = strings.ReplaceAll(strings.ReplaceAll(fixture, "Python 3", "C++"), "python3", "cpp")
+		fixture = strings.Replace(fixture, `"print(40 + 2)"`, `"// A sample cell\n", "int count = 42;\n", "auto label = \"hello\";"`, 1)
+		if err := os.WriteFile(path, []byte(fixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	core := remoteJourneyRuntimeConfig(t, endpoint, func(cfg *session.Config) {
 		profile := cfg.Agents.Profiles["default"]
 		role := profile.Categories[session.CategoryErrand]
@@ -262,9 +270,10 @@ func TestNotebookKernelSetupInstallsAndRuns(t *testing.T) {
 	data := filepath.Join(root, "kernel-env", "share", "jupyter")
 	t.Setenv("JUPYTER_PATH", data)
 	t.Setenv("PATH", filepath.Dir(python)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const install = "python -I -m ipykernel install --prefix=kernel-env --name=crude-fixture --display-name=FixturePython"
 	server := simulatedChat(t,
 		errandToolReply("execute_command", map[string]any{
-			"command": "python -I -m ipykernel install --prefix=kernel-env --name=crude-fixture --display-name=FixturePython",
+			"command": install,
 		}, 1),
 		simulatedAnswer("Select Refresh kernels. Choose FixturePython."))
 	sh := kernelProjectShell(t, 100, 30, server.BaseURL(providersim.Chat), root)
@@ -273,7 +282,23 @@ func TestNotebookKernelSetupInstallsAndRuns(t *testing.T) {
 	pickNotebookItem(t, sh, "kernels", "Set up with Errand…")
 	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyLeft})
 	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	// Setup consent is not tool approval. Exercise the ordinary one-shot
+	// confirmation for this isolated fixture's exact simulated command.
+	allowed := false
 	remoteJourneyUntilWithin(t, []remoteJourneyShell{sh}, time.Minute, func() bool {
+		if !allowed && len(app.agents.prompts) != 0 {
+			app.tickAgentPrompts(time.Now())
+			_ = app.View()
+		}
+		if prompt := app.agents.prompt; !allowed && prompt != nil {
+			req := prompt.request
+			if req.kind != agentPromptConfirmation || req.agentID != app.workspaceErrandAgent() || req.tool != "execute_command" || req.target != install {
+				t.Fatalf("unexpected setup request: %q %q", req.tool, req.target)
+			}
+			allowed = true
+			pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyTab})
+			pressNotebookKey(t, app, tea.KeyPressMsg{Code: 'y', Text: "y"})
+		}
 		id := app.workspaceErrandAgent()
 		return id != "" && app.agentStatus(id) == "finished"
 	})
@@ -298,7 +323,7 @@ func TestNotebookKernelSetupInstallsAndRuns(t *testing.T) {
 	openKernelPicker(t, sh)
 	pickNotebookItem(t, sh, "kernels", "Shut down kernel")
 	remoteJourneyUntil(t, []remoteJourneyShell{sh}, func() bool {
-		return strings.Contains(app.activeNotebook().Status(), "No kernel")
+		return app.activeNotebook().RunStatus("").KernelID == ""
 	})
 	if running, err := port.ListKernels(t.Context()); err != nil || len(running) != 0 {
 		t.Fatal("the local kernel did not shut down")

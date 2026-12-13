@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	"crude/text/nbformat"
@@ -42,7 +43,7 @@ func (s *Screen) markdownRows(src string, width int, pics chatprojection.Picture
 
 // Image MIME types of a cell attachment, in the order the screen prefers
 // them.
-var attachmentImages = []string{mimePNG, mimeJPEG, mimeGIF, mimeSVG}
+var attachmentImages = []string{mimePNG, mimeJPEG, mimeGIF, mimeSVG, "image/webp", "image/bmp", "image/tiff", "image/avif", "image/heic", "image/heif", "image/jxl", "image/jp2", "image/x-icon", "image/vnd.microsoft.icon", "image/qoi", "image/vnd.adobe.photoshop", "image/x-exr", "image/x-portable-pixmap", "image/x-portable-graymap", "image/x-portable-bitmap", "image/x-portable-anymap"}
 
 // notebookPictures draws the images of a Markdown cell or output through
 // the screen's picture workers: attachment:name images from the cell's
@@ -114,7 +115,7 @@ func attachmentImage(c *nbformat.Cell, name string) (data, mime string, ok bool)
 	return "", "", false
 }
 
-// dataImage reads a data: address of a PNG, JPEG, GIF or SVG image.
+// dataImage reads a data: address of a supported image.
 func dataImage(dest string) (data, mime string, ok bool) {
 	if len(dest) < 5 || !strings.EqualFold(dest[:5], "data:") {
 		return "", "", false
@@ -131,13 +132,13 @@ func dataImage(dest string) (data, mime string, ok bool) {
 			encoded = true
 		}
 	}
-	switch mime {
-	case mimePNG, mimeJPEG, mimeGIF:
+	switch {
+	case mime != mimeSVG && slices.Contains(attachmentImages, mime):
 		if !encoded {
 			return "", "", false
 		}
 		return body, mime, true
-	case mimeSVG:
+	case mime == mimeSVG:
 		if encoded {
 			raw, err := decodeBase64(body)
 			if err != nil {

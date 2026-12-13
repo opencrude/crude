@@ -8,13 +8,6 @@ import (
 	"crude/tui/ui"
 )
 
-// cellEditor is the text area of edit mode. It runs the cell keys of edit
-// mode before the text area gets a key.
-type cellEditor struct {
-	*ui.TextArea
-	owner *Screen
-}
-
 // completionState is an open completion list: the source it was asked for
 // and the range of code points that a match replaces.
 type completionState struct {
@@ -22,39 +15,53 @@ type completionState struct {
 	start, end int
 }
 
-func newCellEditor(s *Screen) *cellEditor {
-	ta := ui.NewTextArea(ui.NewID(s.ID(), "editor"), s.tokens, true)
-	return &cellEditor{TextArea: ta, owner: s}
-}
-
-// Handle runs the keys of edit mode and gives the rest to the text area.
+// Handle reserves notebook commands, then delegates to the file editor.
 func (e *cellEditor) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	s := e.owner
+	if !e.PasteActive() {
+		return ui.EventResult{}
+	}
+	before := e.doc.Revision()
+	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	switch evt.Kind {
 	case ui.EventKey:
-		if result, ok := s.editorKey(ctx, evt.Key); ok {
+		if r, ok := s.editorKey(ctx, evt.Key); ok {
+			return r
+		}
+		if ui.IsPasteChord(evt.Key) {
+			result.Action = &ui.Action{ID: ui.ActionTextPaste, Payload: e}
 			return result
 		}
-	case ui.EventMouseWheel:
-		if e.ScrollOffset() == 0 && e.Scroll().MaxOffset() == 0 {
+		result.Cmd = e.doc.HandleEvent(evt.Key)
+	case ui.EventCustom:
+		if paste, ok := evt.Custom.(tea.PasteMsg); ok {
+			result.Cmd = e.doc.HandleEvent(paste)
+		} else {
+			return e.Screen.Handle(ctx, evt)
+		}
+	default:
+		if evt.Kind == ui.EventMouseWheel && e.doc.ScrollModel().MaxOffset() == 0 {
 			return s.wheel(evt.MouseWheel)
 		}
+		result = e.Screen.Handle(ctx, evt)
 	}
-	before := e.Value()
-	result := e.TextArea.Handle(ctx, evt)
-	if evt.Kind == ui.EventKey && !result.Handled && evt.Key.String() == "ctrl+c" {
-		// Ctrl+C copies the selection; with no selection it does nothing.
-		return ui.EventResult{Handled: true}
-	}
-	if e.Value() != before {
+	if before != e.doc.Revision() {
 		s.editorChanged()
 		result.Invalidate |= ui.InvalidateLayout
 	}
 	return result
 }
+func (e *cellEditor) PasteActive() bool {
+	return !e.owner.closed && e.owner.mode == editMode && e.owner.editor == e && e.doc.IsOpen()
+}
+func (e *cellEditor) PasteText(text string) {
+	if e.PasteActive() {
+		e.doc.HandleEvent(tea.PasteMsg{Content: text})
+		e.owner.editorChanged()
+	}
+}
 
-// editorKey runs a key of edit mode. It reports false for keys of the text
-// area.
+// editorKey handles Jupyter shortcuts before the editor action registry.
 func (s *Screen) editorKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.EventResult, bool) {
 	k := key.String()
 	if s.completion != nil {
@@ -87,14 +94,12 @@ func (s *Screen) editorKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.EventRe
 		return s.splitEditor(), true
 	case "tab":
 		if s.wordBeforeCaret() {
-			if !s.complete(s.editor.Value(), s.editor.CursorFlat()) {
+			if !s.complete(s.editor.doc.Value(), s.editor.doc.CursorRunes()) {
 				s.setMessage("Completions need a running kernel. Run a cell to start the kernel.", false)
 			}
 			return layoutResult(), true
 		}
-		s.editor.InsertString("    ")
-		s.editorChanged()
-		return layoutResult(), true
+		return ui.EventResult{}, false
 	}
 	return ui.EventResult{}, false
 }
@@ -102,11 +107,11 @@ func (s *Screen) editorKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.EventRe
 // wordBeforeCaret reports that the caret follows a letter, digit, "_" or
 // ".", so Tab asks for completions.
 func (s *Screen) wordBeforeCaret() bool {
-	pos := s.editor.CursorFlat()
+	pos := s.editor.doc.CursorRunes()
 	if pos <= 0 {
 		return false
 	}
-	runes := []rune(s.editor.Value())
+	runes := []rune(s.editor.doc.Value())
 	if pos > len(runes) {
 		return false
 	}
@@ -120,10 +125,12 @@ func (s *Screen) editorChanged() {
 	if c == nil {
 		return
 	}
-	v := s.editor.Value()
+	v := s.editor.doc.Value()
 	if v == c.Source() {
 		return
 	}
+	s.editor.source = v
+	s.completeSeq++
 	c.SetSource(v)
 	s.metaFor(c).srcVer++
 	s.reveal = true
@@ -138,10 +145,11 @@ func (s *Screen) enterEdit(click *clickPoint) ui.EventResult {
 	}
 	s.pending, s.confirm = "", false
 	s.mode, s.editKey = editMode, c.Key()
-	s.editor.SetValue(c.Source())
-	s.editor.ClearSelection()
+	s.syncLanguage()
+	s.editor = s.sourceFor(c)
+	s.editor.doc.ClearSelection()
 	if click == nil {
-		s.editor.SetCursorFlat(0)
+		s.editor.doc.SetCursorRunes(0)
 	}
 	s.clickAt = click
 	s.reveal = true
@@ -155,6 +163,9 @@ func (s *Screen) leaveEdit() {
 		return
 	}
 	s.closeCompletion()
+	s.completeSeq++
+	s.editor.doc.ClearSelection()
+	s.editor.CancelPointerCapture()
 	s.mode, s.editKey = commandMode, ""
 	s.clickAt = nil
 	s.dirty = true
@@ -164,14 +175,14 @@ func (s *Screen) leaveEdit() {
 // half.
 func (s *Screen) splitEditor() ui.EventResult {
 	key := s.editKey
-	cursor := s.editor.CursorFlat()
+	cursor := s.editor.doc.CursorRunes()
 	second := s.splitAt(key, cursor)
 	if second == nil {
 		return ui.EventResult{Handled: true}
 	}
 	s.editKey = second.Key()
-	s.editor.SetValue(second.Source())
-	s.editor.SetCursorFlat(0)
+	s.editor = s.sourceFor(second)
+	s.editor.doc.SetCursorRunes(0)
 	s.reveal = true
 	return layoutResult()
 }
@@ -185,7 +196,7 @@ func (s *Screen) applyComplete(msg completeMsg) {
 		s.setFailure("The kernel did not give completions", msg.err)
 		return
 	}
-	code := s.editor.Value()
+	code := s.editor.doc.Value()
 	reply := msg.reply
 	if len(reply.Matches) == 0 {
 		s.setMessage("The kernel has no completions here.", false)
@@ -217,7 +228,7 @@ func (s *Screen) applyComplete(msg completeMsg) {
 func (s *Screen) acceptCompletion(match string) {
 	st := s.completion
 	s.closeCompletion()
-	if st == nil || s.editor.Value() != st.code {
+	if st == nil || s.editor.doc.Value() != st.code {
 		return
 	}
 	runes := []rune(st.code)
@@ -225,8 +236,8 @@ func (s *Screen) acceptCompletion(match string) {
 	out = append(out, runes[:st.start]...)
 	out = append(out, []rune(match)...)
 	out = append(out, runes[st.end:]...)
-	s.editor.SetValue(string(out))
-	s.editor.SetCursorFlat(st.start + len([]rune(match)))
+	s.editor.doc.ReplaceDocument(string(out))
+	s.editor.doc.SetCursorRunes(st.start + len([]rune(match)))
 	s.editorChanged()
 }
 

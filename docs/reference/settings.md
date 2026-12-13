@@ -984,10 +984,25 @@ When a supported binary is read, its bytes are attached to that tool result in
 the same agent turn; success never means "queued for a later prompt." The wire
 encoder maps the neutral attachment to the resolved protocol: OpenAI-compatible
 `image_url`, `file`, `input_audio`, or `video_url`; Responses/Codex
-`input_image` or `input_file`; Anthropic `image` or `document`; Gemini
+`input_image` or `input_file`; Responses `input_audio` with a data URL for
+WAV, MP3, M4A, Ogg and WebM, and `input_video_reference` with client-side
+[`video_read`](https://developers.openai.com/api/docs/guides/tools-video-understanding); Anthropic `image` or `document`; Gemini
 `inlineData` parts (inside `functionResponse.parts` for tool results);
 Gemini Interactions `image`, `audio`, `video` or `document` content; and Ollama
-`images`. Unsupported model, protocol, MIME, symlink, and size combinations fail
+`images`. Responses tool attachments that require user content follow all sibling
+outputs as attributed evidence. Client reads use only bytes in the active
+request, identified by SHA-256, never model-provided paths. Install FFmpeg and
+ffprobe on the core host for metadata, cropped frames and soundtrack intervals.
+Each read is limited to 120 seconds, 120 frames, 24 megapixels and 24 MiB of
+encoded frames. The original video is not uploaded to the Files API.
+For audio and video without a native route, Crude can generate
+an explicitly labeled six-second preview with FFmpeg on the core host.
+Image-capable routes receive a contact sheet or waveform; `read_file` with
+`media_preview: true` also works for text-only routes and reports measurements,
+not speech or a description of a scene. `start_ms` selects the interval.
+The decoder receives bounded input through a pipe, with no network or file
+protocol and no shell command. Raw media from MCP stays native-only.
+Unsupported combinations, symlinks and oversize inputs fail
 before a provider request with an explicit reason. Binary edit/write operations
 remain forbidden regardless of read capability.
 

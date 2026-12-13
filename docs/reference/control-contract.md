@@ -118,6 +118,31 @@ the workspace preference owner and is not in the editable settings schema.
 Notebook setup confirmation and kernel location prompts are human-only.
 Inspection of a masked text field must not expose its value.
 
+## Notebook commands
+
+- `notebook.inspect` takes a shared document ID from `document.open` or
+  `notebook.list`. Use `next` as the zero-based offset and echo the revision.
+  `notebook.read` reads one cell or one output at that revision. Output format
+  names let the caller request a specific MIME value. Text pages end on UTF-8
+  boundaries; their offsets are bytes. Saved HTML and scripts are data.
+- `notebook.events` reads or waits once for retained kernel state changes.
+  Supply the document ID, kernel ID, generation and sequence from status.
+  Continue with `next`; `truncated` reports a gap. This observer never joins
+  writer election or exports raw kernel messages, stdin or credentials.
+- `notebook.edit` replaces source, inserts, moves, deletes, changes type or
+  clears outputs in one shared-document edit. The caller must supply the
+  revision and cell key. Keys generated for cells without IDs are local to
+  that revision. The normal checkout, file claims, author Undo, document
+  conflict and save owners apply. Editing neither saves nor runs a cell.
+- `notebook.list` and `notebook.status` locate a tab in the original shell.
+  `notebook.select`, `notebook.run`, `notebook.interrupt` and `notebook.input`
+  need the document as target resource, tab ID, document revision, view token
+  and shell inspection fences. They never select a different tab. Execution
+  uses the trusted workspace, existing kernel choice, queue and output writer.
+  A password request or a draft answer cannot be answered through control.
+  Admission is not completion. Read status and then the new document revision.
+  These actions do not install kernels or authorize sending code to a server.
+
 ## Exact identity and admission
 
 Targets retain logical workspace, optional execution/session/resource identities

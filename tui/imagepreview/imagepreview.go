@@ -1,5 +1,5 @@
 // Package imagepreview is Crude's one image pipeline. It decodes images by
-// their content, never by their name: PNG, JPEG, GIF, WebP, BMP and SVG.
+// their content, never by their name: built-in rasters, SVG and optional FFmpeg codecs.
 // Prepare keeps an image for the zoomable viewer; Fit draws one into a grid of
 // terminal cells for text that shows it. Call both on an owned worker, never
 // on the UI Update goroutine.
@@ -13,13 +13,13 @@ import (
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
-	"image/png"
 	"math"
 	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 )
 
@@ -39,7 +39,9 @@ var errPNGTooLarge = errors.New("prepared PNG exceeds the native preview limit")
 // the image viewer. It does not read the path.
 func RasterPath(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".jfif", ".jpe", ".tif", ".tiff",
+		".avif", ".heif", ".heic", ".ico", ".jxl", ".jp2", ".j2k", ".qoi", ".psd", ".dds", ".hdr", ".exr",
+		".ppm", ".pgm", ".pbm", ".pnm", ".pam", ".pfm":
 		return true
 	default:
 		return false
@@ -64,11 +66,11 @@ func CheckHeader(ctx context.Context, data []byte) error {
 		}
 		return ctx.Err()
 	}
-	_, err := imageFormat(ctx, data)
+	_, _, err := imageFormat(ctx, data)
 	return err
 }
 
-// Decode validates dimensions before decoding PNG, JPEG, GIF, WebP or BMP bytes.
+// Decode validates dimensions before decoding raster or SVG bytes.
 // Animated GIFs intentionally use only their first frame. A successful decode
 // returns pixels even when the optional terminal resource cannot be prepared.
 //
@@ -92,16 +94,9 @@ func Prepare(ctx context.Context, data []byte, protocol tea.ImageProtocol) (Deco
 	if isSVG(data) {
 		return prepareSVG(ctx, data, protocol)
 	}
-	format, err := imageFormat(ctx, data)
+	img, format, err := decodeRaster(ctx, data, MaxPixels)
 	if err != nil {
 		return Decoded{}, err
-	}
-	img, _, err := image.Decode(contextReader{ctx, bytes.NewReader(data)})
-	if ctx.Err() != nil {
-		return Decoded{}, ctx.Err()
-	}
-	if err != nil {
-		return Decoded{}, fmt.Errorf("cannot decode image: %w", err)
 	}
 	decoded := Decoded{Pixels: img, Bytes: pixelBytes(img)}
 	var pngData []byte
@@ -159,30 +154,39 @@ func prepareSVG(ctx context.Context, data []byte, protocol tea.ImageProtocol) (D
 	return decoded, ctx.Err()
 }
 
-func imageFormat(ctx context.Context, data []byte) (string, error) {
+func imageFormat(ctx context.Context, data []byte) (image.Config, string, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return image.Config{}, "", err
 	}
 	if len(data) > MaxInputBytes {
-		return "", fmt.Errorf("image exceeds the 64 MiB preview limit; open a smaller image")
+		return image.Config{}, "", fmt.Errorf("image exceeds the 64 MiB preview limit; open a smaller image")
 	}
-	config, format, err := image.DecodeConfig(contextReader{ctx, bytes.NewReader(data)})
+	var config image.Config
+	var err error
+	format := extraFormat(data)
+	if format != "" {
+		config, err = extraHeader(ctx, data, format)
+	} else {
+		config, format, err = image.DecodeConfig(contextReader{ctx, bytes.NewReader(data)})
+		if err == nil {
+			switch format {
+			case "jpeg", "png", "bmp", "gif", "webp", "tiff":
+			default:
+				err = fmt.Errorf("unsupported image format %q", format)
+			}
+		}
+	}
 	if ctx.Err() != nil {
-		return "", ctx.Err()
+		return image.Config{}, "", ctx.Err()
 	}
 	if err != nil {
-		return "", fmt.Errorf("cannot read image header: %w", err)
-	}
-	switch format {
-	case "png", "jpeg", "gif", "webp", "bmp":
-	default:
-		return "", fmt.Errorf("unsupported image format %q", format)
+		return image.Config{}, "", fmt.Errorf("cannot read image header: %w", err)
 	}
 	// Divide before comparing to avoid overflow, including on 32-bit systems.
 	if config.Width <= 0 || config.Height <= 0 || config.Width > MaxPixels/config.Height {
-		return "", fmt.Errorf("image dimensions exceed the preview limit; open a smaller image")
+		return image.Config{}, "", fmt.Errorf("image dimensions exceed the preview limit; open a smaller image")
 	}
-	return format, nil
+	return config, format, nil
 }
 
 func pixelBytes(img image.Image) int64 {
@@ -224,7 +228,7 @@ func preparePNG(ctx context.Context, img image.Image, format string, data []byte
 		return data, nil
 	}
 	writer := pngBuffer{ctx: ctx, remaining: MaxInputBytes}
-	if err := png.Encode(&writer, img); err != nil {
+	if err := fastPNG.Encode(&writer, img); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {

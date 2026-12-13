@@ -476,9 +476,21 @@ func (a *actor) executeShellControl(ctx context.Context, owner coreprotocol.Owne
 			return uncertainControl(in.ID)
 		}
 	}
-	result, err := a.runtime.RequestShellControl(ctx, a.id, *in.Target.Shell, coreprotocol.ControlEnvelope{Request: in, Descriptor: descriptor})
-	if err != nil && result.RequestID == "" {
-		result = failedControl(in, control.OperationFailed, err.Error())
+	var result control.Result
+	if descriptor.Effect == control.Execute && strings.HasPrefix(in.CommandID, "notebook.") {
+		release, fault := a.checkNotebookExecution(ctx, in)
+		if fault != nil {
+			result = failedControl(in, fault.Code, fault.Message)
+		} else {
+			defer release()
+		}
+	}
+	if result.Fault == nil {
+		var err error
+		result, err = a.runtime.RequestShellControl(ctx, a.id, *in.Target.Shell, coreprotocol.ControlEnvelope{Request: in, Descriptor: descriptor})
+		if err != nil && result.RequestID == "" {
+			result = failedControl(in, control.OperationFailed, err.Error())
+		}
 	}
 	result = coreprotocol.BoundControlResult(in, result, journal)
 	if journal {
@@ -676,7 +688,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 				a.settingsBusy = false
 			}
 		}
-	} else if strings.HasPrefix(in.CommandID, "document.") || strings.HasPrefix(in.CommandID, "files.") {
+	} else if strings.HasPrefix(in.CommandID, "document.") || strings.HasPrefix(in.CommandID, "notebook.") && in.CommandID != "notebook.events" || strings.HasPrefix(in.CommandID, "files.") {
 		if !a.resourceLane.Submit(func(context.Context) { work() }) {
 			command.result <- failedControl(in, control.Unavailable, "resource owner closing")
 			a.inFlight--

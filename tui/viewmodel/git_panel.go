@@ -71,6 +71,13 @@ func (g *gitFeature) sourceControlContext() (context.Context, context.CancelFunc
 	return context.WithTimeout(context.Background(), timeout)
 }
 
+// refreshGitComparisons is an explicit user retry. Passive status updates
+// with unchanged revisions must still respect the failed-read backoff.
+func (m *App) refreshGitComparisons() tea.Cmd {
+	m.git.changes.retryAt = time.Time{}
+	return m.refreshSourceControl()
+}
+
 func (m *App) refreshSourceControl() tea.Cmd {
 	if m.git.panel == nil {
 		return nil
@@ -810,7 +817,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 			m.projectGitAllChanges(false)
 			return tea.Batch(m.refreshSourceControl(), m.tickGitRepositoryCatalog(time.Now()), m.tickGitRepositoryStates(time.Now())), true
 		}
-		return tea.Batch(m.refreshSourceControl(), m.refreshGitLog()), true
+		return tea.Batch(m.refreshGitComparisons(), m.refreshGitLog()), true
 	case gitpanel.ActionStage:
 		changes, _ := action.Payload.([]gitrepo.Change)
 		return m.stageGitChanges(changes), true

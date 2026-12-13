@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"crude/text/nbformat"
-	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 )
@@ -78,9 +77,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.layoutPopups()
 		return
 	}
+	s.syncLanguage()
+	s.dirty = false
 	s.pruneMeta()
 	s.layoutCells()
 	s.layoutControls()
+	s.pruneSources()
 	s.layoutPopups()
 	s.pruneScenes(func(o *nbformat.Output) bool { return s.outVerKnown(o) })
 }
@@ -173,7 +175,7 @@ func (s *Screen) messageText() string {
 // two rows.
 func (s *Screen) editorRows() int {
 	limit := max(1, s.body.H-2)
-	return max(1, min(limit, s.editor.VisualLineCount(max(1, s.srcWidth()-s.editorNumberWidth()))))
+	return max(1, min(limit, s.editor.doc.InlineRows(s.srcWidth(), limit)))
 }
 
 // estimate returns a cell's height before it is rendered.
@@ -204,7 +206,7 @@ func (s *Screen) estimate(c *nbformat.Cell, m *cellMeta, key renderKey) int {
 			}
 		}
 		if key.inputSet {
-			h++
+			h += 2
 		}
 	}
 	m.est, m.estKey, m.estOK = h, key, true
@@ -220,10 +222,10 @@ func (s *Screen) estimateOutput(o *nbformat.Output, sceneRows int) int {
 	}
 	types := o.MIMETypes()
 	for _, mime := range types {
-		switch mime {
-		case "application/vnd.plotly.v1+json":
+		switch {
+		case mime == "application/vnd.plotly.v1+json":
 			return sceneRows
-		case mimePNG, mimeJPEG, mimeGIF, mimeSVG:
+		case slices.Contains(attachmentImages, mime):
 			return 12
 		}
 	}
@@ -348,6 +350,18 @@ func (s *Screen) layoutCells() {
 		return
 	}
 	sel := s.cellIndex(s.selected)
+	if s.revealInput && s.input != nil {
+		if i := s.cellIndex(s.input.cellKey); i >= 0 {
+			rendered := s.renderCell(cells[i])
+			s.measureBoxes()
+			b := s.boxes[i]
+			if bottom := b.top + rendered.inputRow + 1; bottom > s.scroll.Offset()+s.body.H || bottom-2 < s.scroll.Offset() {
+				s.setOffset(max(0, bottom-s.body.H))
+			}
+			s.revealSel, s.reveal = false, false
+		}
+	}
+	s.revealInput = false
 	reveal := (s.revealSel || s.reveal) && sel >= 0
 	if reveal {
 		s.renderCell(cells[sel])
@@ -436,47 +450,55 @@ func (s *Screen) layoutControls() {
 	editorPlaced := false
 	for _, vc := range s.visible {
 		cr := vc.render
-		key := s.nb.Cells[vc.index].Key()
 		for row, pr := range cr.rows {
 			y := vc.y + row
 			if p, prow, _ := pr.line.Picture(); p != nil && prow == 0 {
-				if y >= 0 && y+p.Rows <= s.body.H && p.Cols <= s.contentW && s.graphics.Native(p) && !s.native[p] {
+				if y < s.body.H && y+p.Rows > 0 && !s.native[p] && s.graphics.Native(p) {
 					s.native[p] = true
 					s.placed = append(s.placed, p)
 				}
 			}
 			if pr.scene != nil && pr.sceneRow == 0 {
 				h := cr.key.sceneRows
-				if y >= 0 && y+h <= s.body.H {
+				if start, end := max(y, 0), min(y+h, s.body.H); start < end {
 					pr.scene.mounted = true
 					pr.scene.lastUse = s.layoutSeq
-					pr.scene.Layout(ui.LayoutContext{}, ui.Rect{X: s.contentX, Y: s.body.Y + y, W: s.contentW, H: h})
+					pr.scene.LayoutSlice(ui.LayoutContext{}, ui.Rect{X: s.contentX, Y: s.body.Y + start, W: s.contentW, H: end - start}, start-y, h)
 					s.children = append(s.children, pr.scene)
 				}
 			}
 		}
-		if s.mode == editMode && key == s.editKey {
-			editorPlaced = true
-			h := cr.srcRows
-			numW := s.editorNumberWidth()
-			rect := ui.Rect{X: s.contentX + 1 + numW, Y: s.body.Y + vc.y, W: max(1, s.srcWidth()-numW), H: h}
-			if vc.y < 0 || vc.y+h > s.body.H {
-				rect = ui.Rect{}
-			}
-			s.editor.Layout(ui.LayoutContext{}, rect)
-			if s.clickAt != nil && !rect.Empty() {
-				pos := s.editor.MouseToFlatPos(s.clickAt.x-rect.X, s.clickAt.y-rect.Y)
-				if pos >= 0 {
-					s.editor.SetCursorFlat(pos)
+		if cr.srcRows > 0 && !cr.key.inputHidden {
+			view := s.sourceFor(s.nb.Cells[vc.index])
+			first, end := max(0, -vc.y), min(cr.srcRows, s.body.H-vc.y)
+			rect := ui.Rect{X: s.contentX + 1, Y: s.body.Y + vc.y + first, W: s.srcWidth(), H: max(0, end-first)}
+			view.Layout(ui.LayoutContext{}, rect)
+			view.doc.InlineRows(rect.W, rect.H)
+			if cr.key.editing {
+				editorPlaced = true
+				if s.clickAt != nil && !rect.Empty() {
+					if pos, ok := view.doc.PositionAt(s.clickAt.x-rect.X, s.clickAt.y-rect.Y); ok {
+						view.doc.SetCursorPosition(pos.Line, pos.Col)
+					}
+					s.clickAt = nil
 				}
+			} else {
+				view.doc.SetInlineSlice(first)
 			}
-			s.clickAt = nil
-			s.editor.EnsureCursorVisible()
 		}
 		if cr.inputRow >= 0 {
 			y := vc.y + cr.inputRow
 			if y >= 0 && y < s.body.H {
-				s.field.Layout(ui.LayoutContext{}, ui.Rect{X: s.contentX, Y: s.body.Y + y, W: s.contentW, H: 1})
+				width := s.contentW
+				button := s.send.Measure(ui.LayoutContext{}, ui.Loose(width, 1)).W
+				if width >= button+5 {
+					width -= button + 1
+					s.send.SetDisabled(s.input.sending)
+					s.send.Layout(ui.LayoutContext{}, ui.Rect{X: s.contentX + width + 1, Y: s.body.Y + y, W: button, H: 1})
+					s.children = append(s.children, s.send)
+				}
+				s.field.SetReadOnly(s.input.sending)
+				s.field.Layout(ui.LayoutContext{}, ui.Rect{X: s.contentX, Y: s.body.Y + y, W: width, H: 1})
 				s.children = append(s.children, s.field)
 			}
 		}
@@ -489,62 +511,62 @@ func (s *Screen) layoutControls() {
 	}
 }
 
-// layoutPopups places the completion list under the caret and the kernel
-// list under the Kernel button.
+// layoutPopups uses the same framed, scrollable list for all three menus.
+// A completion follows the wrapped caret and never covers its row.
 func (s *Screen) layoutPopups() {
 	r := s.Bounds()
-	if s.completion != nil && s.mode == editMode {
+	if r.H < 2 || r.W == 0 {
+		return
+	}
+	var list *ui.List
+	var title string
+	anchor := s.buttons[commandsButton].Bounds()
+	limit := r.H - 1
+	switch {
+	case s.chooserOpen:
+		list, title = s.chooser, "Choose kernel"
+		if kernel := s.buttons[kernelButton].Bounds(); !kernel.Empty() {
+			anchor = kernel
+		}
+	case s.commandsOpen:
+		list, title = s.commands, "Notebook commands"
+	case s.completion != nil && s.mode == editMode:
 		ed := s.editor.Bounds()
-		items := s.completions.Items()
-		w := 8
-		for _, it := range items {
-			w = max(w, len([]rune(it.Label))+2)
+		if ed.Empty() {
+			return
 		}
-		w = min(w, max(8, r.W-2), 48)
-		h := min(popupRows, len(items))
-		x, y := ed.X, ed.Y+1
-		if !ed.Empty() {
-			line := s.editor.CursorVisualLine() - s.editor.ScrollOffset()
-			col := s.editor.CurCol()
-			if ed.W > 0 {
-				col %= ed.W
-			}
-			x, y = ed.X+col, ed.Y+line+1
-		}
+		list, title = s.completions, "Completions"
+		col, line := s.editor.doc.CursorScreenPosition(0, 0)
+		anchor = ui.Rect{X: ed.X + col, Y: ed.Y + line, W: 1, H: 1}
+		limit = min(popupRows+2, max(anchor.Y, r.H-anchor.Y-1))
+	default:
+		return
+	}
+	border := 2
+	if limit < 3 || r.W < 12 {
+		border = 0
+	}
+	size := list.ContentSize(ui.Loose(r.W-border, limit-border), limit-border)
+	w, h := size.W+border, size.H+border
+	if h <= border {
+		return
+	}
+	x, y := anchor.X+anchor.W-w, 1
+	if list == s.completions {
+		x, y = anchor.X-border/2, anchor.Y+1
 		if y+h > r.H {
-			y = max(0, y-h-1)
+			y = anchor.Y - h
 		}
-		x = max(0, min(x, r.W-w))
-		s.completions.Layout(ui.LayoutContext{}, ui.Rect{X: x, Y: y, W: w, H: h})
-		s.children = append(s.children, s.completions)
+	} else if anchor.Empty() {
+		x = r.W - w
 	}
-	if s.chooserOpen {
-		anchor := s.buttons[kernelButton].Bounds()
-		if anchor.Empty() {
-			anchor = s.buttons[commandsButton].Bounds()
-		}
-		s.layoutList(s.chooser, anchor)
+	rect := ui.Rect{X: max(0, min(x, r.W-w)), Y: max(0, min(y, r.H-h)), W: w, H: h}
+	var popup ui.Component = list
+	if border > 0 {
+		s.popup.SetTitle(title)
+		s.popup.SetContent(list)
+		popup = s.popup
 	}
-	if s.commandsOpen {
-		s.layoutList(s.commands, s.buttons[commandsButton].Bounds())
-	}
-}
-
-// layoutList places a popup list under its toolbar button, right-aligned
-// with it, inside the screen.
-func (s *Screen) layoutList(list *ui.List, anchor ui.Rect) {
-	r := s.Bounds()
-	items := list.Items()
-	w := 12
-	for _, it := range items {
-		w = max(w, rendering.VisibleWidth(it.Label)+rendering.VisibleWidth(it.Detail)+4)
-	}
-	w = min(w, r.W)
-	h := min(len(items), max(1, r.H-1))
-	x := max(0, min(anchor.X+anchor.W-w, r.W-w))
-	if anchor.Empty() {
-		x = max(0, r.W-w)
-	}
-	list.Layout(ui.LayoutContext{}, ui.Rect{X: x, Y: min(1, r.H), W: w, H: h})
-	s.children = append(s.children, list)
+	popup.Layout(ui.LayoutContext{}, rect)
+	s.children = append(s.children, popup)
 }

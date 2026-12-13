@@ -202,7 +202,7 @@ func (p *editorRows) setReviewRows(next *reviewLayout) {
 // scrollY remains the top source line. wrapOffset is its local visual row, so
 // peer edits and retained navigation keep using the existing source-line anchor.
 func (e *Editor) usesRows() bool {
-	if !e.open || e.rowsStopped || e.viewW < 10 || e.viewH < 4 {
+	if !e.open || e.rowsStopped || !e.inline && (e.viewW < 10 || e.viewH < 4) {
 		return false
 	}
 	var review *reviewLayout

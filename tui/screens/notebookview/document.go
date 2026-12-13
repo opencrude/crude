@@ -43,6 +43,8 @@ func (s *Screen) SetDocument(path, text string, revision uint64) {
 	pathChanged := s.hasDoc && path != s.path
 	s.path, s.revision, s.hasDoc = path, revision, true
 	if pathChanged {
+		s.leaveEdit()
+		s.closeSources()
 		s.choice = kernelruntime.Spec{}
 		s.detach()
 	}
@@ -147,10 +149,12 @@ func (s *Screen) adopt(old, nb *nbformat.Notebook) {
 			s.leaveEdit()
 		} else {
 			s.editKey = key
-			if s.editor.Value() != c.Source() {
-				cursor := s.editor.CursorFlat()
-				s.editor.SetValue(c.Source())
-				s.editor.SetCursorFlat(min(cursor, s.editor.Len()))
+			if s.editor.source != c.Source() || s.sources[key] != s.editor {
+				cursor := s.editor.doc.CursorRunes()
+				s.completeSeq++
+				s.closeCompletion()
+				s.editor = s.sourceFor(c)
+				s.editor.doc.SetCursorRunes(cursor)
 			}
 		}
 	}

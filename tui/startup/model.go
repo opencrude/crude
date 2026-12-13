@@ -84,13 +84,14 @@ type browseResult struct {
 	err    error
 }
 type searchResult struct {
-	target  *filepicker.Screen
-	intent  filepicker.IntentToken
-	gen     uint64
-	query   string
-	matches []filetree.PathMatch
-	notice  string
-	err     error
+	target *filepicker.Screen
+	intent filepicker.IntentToken
+	gen    uint64
+	query  string
+	model  *filetree.Model
+	items  []ui.TreeItem
+	notice string
+	err    error
 }
 type inspectResult struct {
 	gen      uint64
@@ -417,7 +418,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.err != nil {
 			m.picker.SetError(errors.New(usertext.Failure("Could not search the folders", v.err)))
 		} else {
-			m.picker.ApplyPathSearch(v.query, v.matches)
+			m.picker.ApplyPathSearch(v.query, v.model, v.items, false)
 			m.root.pickerNotice = v.notice
 		}
 		m.layout()
@@ -708,9 +709,12 @@ func (m *Model) search(v filepicker.SearchMsg) tea.Cmd {
 	ctx, gen := m.request()
 	return m.owner.command(ctx, func(ctx context.Context) tea.Msg {
 		cat, err := m.service.Catalog(ctx, root, hidden)
-		var matches []filetree.PathMatch
+		var model *filetree.Model
+		var items []ui.TreeItem
 		if err == nil {
-			matches = filetree.RankPathEntries(cat.Entries, v.Query)
+			model = filetree.NewPickerSearchModel(root, true, filetree.RankPathEntries(cat.Entries, v.Query))
+			model.SetShowHidden(hidden)
+			items = filetree.TreeItems(model)
 		}
 		notice := ""
 		if cat.Truncated {
@@ -719,7 +723,7 @@ func (m *Model) search(v filepicker.SearchMsg) tea.Cmd {
 		if cat.Errors > 0 {
 			notice = fmt.Sprintf("Search skipped %d unreadable folders. %s", cat.Errors, notice)
 		}
-		return searchResult{target: v.Target, intent: v.Intent(), gen: gen, query: v.Query, matches: matches, notice: notice, err: err}
+		return searchResult{target: v.Target, intent: v.Intent(), gen: gen, query: v.Query, model: model, items: items, notice: notice, err: err}
 	})
 }
 func (m *Model) inspect(path string, target *filepicker.Screen, intent filepicker.IntentToken) tea.Cmd {

@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,6 +53,7 @@ type askRequest struct {
 	generation   uint64
 	group        window.GroupID // the editor's pane when the user asked
 	path, name   string
+	cellKey      string
 	start, end   int    // one-based source lines
 	line, column int    // exact position within the captured source, one-based
 	text         string // the lines as the editor showed them; "" when too large
@@ -100,19 +102,30 @@ func (m *App) askCrude(kind askKind, newChat bool, problem string) []tea.Cmd {
 		m.Feedback.NotifyInfo("Save this file first. Then ask Crude about it.")
 		return nil
 	}
-	start, end := askLines(ed)
-	line, column := ed.CursorLine(), ed.CursorCol()
-	if ed.HasSelection() {
-		line, column, _, _ = ed.SelectionRange()
-	}
-	sourceLine := ed.LineText(line)
-	offset := editor.VisualColToByteOffset(sourceLine, column, ed.TabWidth())
-	req := &askRequest{
-		generation: m.workspaces.switchGen.Load(), group: m.Win.ActiveGroup(),
-		path: ed.FilePath(), name: filepath.Base(ed.FilePath()),
-		start: start + 1, end: end + 1, text: askText(ed, start, end),
-		line: line + 1, column: utf8.RuneCountInString(sourceLine[:offset]) + 1,
-		kind: kind, newChat: newChat, problem: problem,
+	req := &askRequest{generation: m.workspaces.switchGen.Load(), group: m.Win.ActiveGroup(), path: ed.FilePath(), name: filepath.Base(ed.FilePath()), kind: kind, newChat: newChat, problem: problem}
+	if nb := m.activeNotebook(); nb != nil {
+		sel, ok := nb.AskSelection()
+		if !ok {
+			m.Feedback.NotifyInfo("Select a notebook cell first.")
+			return nil
+		}
+		req.cellKey, req.text = sel.Key, sel.Text
+		req.name = fmt.Sprintf("%s · cell %d", req.name, sel.Number)
+		req.line, req.column = sel.Line, sel.Column
+		req.start, req.end = sel.Line, sel.Line+strings.Count(sel.Text, "\n")
+		if len(req.text) > sessiondb.CodeSelectionMaxBytes {
+			req.text = ""
+		}
+	} else {
+		start, end := askLines(ed)
+		line, column := ed.CursorLine(), ed.CursorCol()
+		if ed.HasSelection() {
+			line, column, _, _ = ed.SelectionRange()
+		}
+		sourceLine := ed.LineText(line)
+		offset := editor.VisualColToByteOffset(sourceLine, column, ed.TabWidth())
+		req.start, req.end, req.text = start+1, end+1, askText(ed, start, end)
+		req.line, req.column = line+1, utf8.RuneCountInString(sourceLine[:offset])+1
 	}
 	// Agent tools read the saved file. The chip keeps the exact text either way.
 	cmds := m.askSave(ed, req)
@@ -498,10 +511,13 @@ func (m *App) askAttachTo(agentID string, req *askRequest) tea.Cmd {
 		Title: sessiondb.CodeSelectionTitle(req.name, req.start, req.end),
 		Mime:  "text/plain", Content: req.text, SourcePath: req.path, SourceLine: req.line, SourceColumn: req.column,
 	}
+	if req.cellKey != "" {
+		create.Mime = sessiondb.CellMediaType(req.cellKey)
+	}
 	return func() tea.Msg {
 		// Asking twice about the same unchanged lines reuses one chip.
 		for _, ref := range store.ListReferences() {
-			if ref.Active() && ref.Kind == create.Kind && ref.Title == create.Title &&
+			if ref.Active() && ref.Kind == create.Kind && ref.Title == create.Title && ref.Mime == create.Mime &&
 				ref.SourcePath == create.SourcePath && ref.SourceLine == create.SourceLine &&
 				ref.SourceColumn == create.SourceColumn && ref.Content == create.Content {
 				return askReferenceMsg{request: req, session: sess, agentID: agentID, ref: ref}

@@ -226,6 +226,11 @@ The view keeps the file's own JSON style (indent, key order and line ends).
 Alt+V (the Markdown view key) shows the JSON source in the editor, and again
 shows the cells. Save keeps its editor key in both views.
 
+Ctrl+K attaches the selected cell source, or selected text inside the cell,
+through Ask Crude. Commands also offers Ask Crude. The chip names the cell
+number and cell-local lines. It opens the referenced cell by key, not the
+same line of JSON. It never includes a kernel input draft.
+
 The view has Jupyter's two modes. In command mode the keys move between
 cells and change them; Enter edits the selected cell and Esc goes back to
 command mode. The keys are in the
@@ -239,14 +244,26 @@ selected and all below, Restart kernel and run all (after a confirmation),
 the kernel commands, Clear cell outputs, Clear all outputs, and the switches
 for outputs, cell input and line numbers. The run commands add the cells to
 the same run queue as Run all. L shows or hides the line numbers of all code
-cells, also in the editor. Shift+H hides the input of the selected cell: one
+cells, also in the editor. Both modes use the same pathless `tui/editor` projection and
+`shelleditor` viewport for each visible source. The editor owns typing,
+selection, wrapping, indentation, syntax jobs and line operations. Notebook
+commands and kernel completions take precedence. Only the active cell takes
+input; inactive cells paint a clipped slice. Offscreen editors retire while
+the notebook keeps the cell bytes. The parent JSON document alone owns the
+file, save, conflict handling and shared history. No cell opens a second file
+or starts a language server. The connected or selected kernel takes precedence.
+Otherwise Crude resolves the notebook language, Pygments lexer and file
+extension through the editor language choices. Syntax needs no installed
+kernel. Execution needs a matching installed or selected Jupyter kernel.
+The picker refreshes the running inventory on an unattached view. A connected
+kernel remains visible even if its installation entry disappears.
+Shift+H hides the input of the selected cell: one
 muted line stays, and editing the cell shows the input again.
 
 The first run of a code cell starts the notebook's kernel in the core (see
 [Kernels](#notebook-kernels)). Outputs come back as events and change the
 editor text like any other edit, so they are saved with the notebook. A
-plain-text output shows its last 500 lines; a picture output (PNG, JPEG, GIF,
-SVG) uses the shared picture path; a Plotly figure with `mesh3d`, `surface`
+plain-text output shows its last 500 lines; a picture output uses the [shared image codecs](rich-content.md#pictures); a Plotly figure with `mesh3d`, `surface`
 or `scatter3d` traces is an interactive 3D figure in the cell. F focuses
 the selected cell's figure, where the 3D view keys work, and Esc gives the
 keys back to the notebook. Other MIME types show their text form, and the
@@ -1034,7 +1051,8 @@ workspace database, so its cost grows with the number of saved workspaces.
   preview, reviews and Local History.
   Failures settle the dock preview and every working review with a retry hint
   on the files still loading, and retry after two seconds or at the next status
-  read; empty results settle as clean, never as an outstanding calculation.
+  read that changes a revision. Explicit Refresh retries immediately even
+  with unchanged files; empty results settle as clean, never as an outstanding calculation.
   History previews and commit tabs fence their own requests independently.
   Shutdown cancels and joins owned comparison and search work; workspace
   switches invalidate it. Working-tree reads and writes share a cancellable
