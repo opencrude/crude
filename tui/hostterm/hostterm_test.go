@@ -2,7 +2,6 @@ package hostterm
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
 	"strings"
@@ -171,8 +170,7 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 // in-band resizes from it, and draws again for a new viewer.
 func TestProgramOnHostedTerminal(t *testing.T) {
 	out := &lockedBuffer{wrote: make(chan struct{}, 1)}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	terminal := &Terminal{Input: NewInput(), Output: out, Env: []string{"TERM=xterm-ghostty"}, Cols: 40, Rows: 10, Context: ctx}
 	terminal.Redraw() // no program yet: nothing to do
 	p := probe{sizes: make(chan tea.WindowSizeMsg, 8), keys: make(chan string, 8)}

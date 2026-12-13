@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -30,9 +31,7 @@ func injectGoServerProgram(t testing.TB, w *workspace.Workspace) {
 	language := s.LSP.Languages["go"]
 	language.Enabled, language.Command = true, executable
 	languages := make(map[string]setting.LSPLanguage, len(s.LSP.Languages)+1)
-	for id, l := range s.LSP.Languages {
-		languages[id] = l
-	}
+	maps.Copy(languages, s.LSP.Languages)
 	languages["go"] = language
 	s.LSP.Languages = languages
 	w.SetAppDefaults(s)

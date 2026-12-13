@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -161,9 +162,7 @@ func TestBrowserClientEndToEnd(t *testing.T) {
 	}
 	size := map[string]any{"cols": 44, "rows": 22, "width": 440, "height": 440}
 	options := map[string]any{"url": "ws" + strings.TrimPrefix(address, "http") + "terminal", "pair": true, "core": h.access.Fingerprint(), "name": "Test phone"}
-	for k, v := range size {
-		options[k] = v
-	}
+	maps.Copy(options, size)
 	client.send(t, map[string]any{"op": "connect", "options": options})
 
 	// The person compares the emoji on the phone with those in Crude.

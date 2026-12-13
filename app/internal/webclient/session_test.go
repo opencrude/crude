@@ -194,8 +194,7 @@ func wait[T any](t *testing.T, ch <-chan T, what string) T {
 }
 
 func TestSessionPairsThenCarriesTheShell(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	coreIdentity, err := remotelink.NewIdentity()
 	if err != nil {
 		t.Fatal(err)
@@ -301,8 +300,7 @@ func connectedSession(t *testing.T, ctx context.Context) (*session, shellEnd, <-
 // Closing the page's session ends it while the shell is quiet; a link read
 // alone would wait for the shell forever.
 func TestSessionCloseEndsQuietStream(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	s, shell, done := connectedSession(t, ctx)
 	s.close()
 	result := wait(t, done, "end after close")
@@ -321,8 +319,7 @@ func TestSessionCloseEndsQuietStream(t *testing.T) {
 // A shell that takes no input ends the session once the queue is full,
 // instead of letting the page grow without limit.
 func TestSessionInputOverflowEndsSession(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	s, _, done := connectedSession(t, ctx)
 	chunk := make([]byte, 1<<20)
 	for range 64 {
@@ -335,8 +332,7 @@ func TestSessionInputOverflowEndsSession(t *testing.T) {
 }
 
 func TestSessionEndsWithoutCloseFrame(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	_, shell, done := connectedSession(t, ctx)
 	_ = shell.link.Close()
 	if result := wait(t, done, "end after link close"); !errors.Is(result.err, io.ErrUnexpectedEOF) {
@@ -370,8 +366,7 @@ func TestSessionRefusesToConnectUnpaired(t *testing.T) {
 }
 
 func TestPairingMismatchIsRefused(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	coreIdentity, err := remotelink.NewIdentity()
 	if err != nil {
 		t.Fatal(err)

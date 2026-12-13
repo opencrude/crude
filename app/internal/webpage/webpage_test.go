@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -47,9 +48,7 @@ func testSite(t *testing.T, withBundle bool) siteFiles {
 func get(s siteFiles, method, target string, header http.Header) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, target, nil)
 	r.Host = "phone.example.ts.net"
-	for k, v := range header {
-		r.Header[k] = v
-	}
+	maps.Copy(r.Header, header)
 	w := httptest.NewRecorder()
 	s.serve(w, r, r.URL.Path)
 	return w
@@ -231,7 +230,7 @@ func TestPagePlaceholderDiacriticsMatchRenderer(t *testing.T) {
 		t.Fatal("crude.js has no DIACRITICS table")
 	}
 	var table []rune
-	for _, field := range strings.Split(text[start+len("const DIACRITICS = ["):start+end], ",") {
+	for field := range strings.SplitSeq(text[start+len("const DIACRITICS = ["):start+end], ",") {
 		field = strings.TrimSpace(field)
 		if field == "" {
 			continue

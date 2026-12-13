@@ -34,6 +34,7 @@ func remotesText(buf *surface.CellBuffer, w, h int) string {
 	}
 	return text.String()
 }
+
 const remotesTestPin = "abcdefghijklmnopqrstuvwxyz234567"
 
 func TestRemotesNativeFormPaintAndKeyboardAtBothSizes(t *testing.T) {

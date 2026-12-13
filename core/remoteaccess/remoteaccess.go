@@ -86,8 +86,7 @@ const registryVersion = 2
 type request struct {
 	view coreprotocol.RemotePairingRequest
 	// answer is nil for approval, or why the request ended.
-	answer  chan error
-	expires time.Time
+	answer chan error
 }
 
 // Authority is host-owned admission, not a listener or a config owner. Call

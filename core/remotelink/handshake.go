@@ -580,8 +580,7 @@ func acceptPairing(ctx context.Context, link *Link, host Host, request PairReque
 				// too many requests, reaches the device as it is; any other
 				// answer reads as the owner's refusal.
 				refused := &RefusedError{Code: CodePairingRefused, Message: "the core owner did not approve this device"}
-				var typed *RefusedError
-				if errors.As(a.err, &typed) {
+				if typed, ok := errors.AsType[*RefusedError](a.err); ok {
 					refused = typed
 				}
 				_ = link.writeRecord(ctx, innerPairResult, append([]byte{pairResultRejected}, refusal(refused.Code, refused.Message)...))

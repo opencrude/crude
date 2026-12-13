@@ -136,9 +136,7 @@ func TestConcurrentWritesStayWhole(t *testing.T) {
 	const writers, each = 8, 50
 	var wg sync.WaitGroup
 	for i := range writers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			payload := bytes.Repeat([]byte{byte('a' + i)}, 1000+i*997)
 			for range each {
 				if err := w.Write(KindOutput, payload); err != nil {
@@ -146,7 +144,7 @@ func TestConcurrentWritesStayWhole(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	go func() { wg.Wait(); pw.Close() }()
 	r := NewReader(pr)

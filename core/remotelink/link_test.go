@@ -120,7 +120,7 @@ type acceptResult struct {
 	err       error
 }
 
-func run(t *testing.T, core *Identity, host Host, config ClientConfig, wrap func(device, coreSide *pipeCarrier)) (*Link, ClientResult, error, acceptResult) {
+func run(t *testing.T, core *Identity, host Host, config ClientConfig, wrap func(device, coreSide *pipeCarrier)) (*Link, ClientResult, acceptResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
@@ -134,7 +134,8 @@ func run(t *testing.T, core *Identity, host Host, config ClientConfig, wrap func
 		done <- acceptResult{link, principal, err}
 	}()
 	link, result, err := Connect(ctx, device, config)
-	return link, result, err, <-done
+	server := <-done
+	return link, result, server, err
 }
 
 func TestPairThenConnect(t *testing.T) {
@@ -142,7 +143,7 @@ func TestPairThenConnect(t *testing.T) {
 	host := newTestHost()
 	host.open, host.approve = true, true
 	var shown SAS
-	link, result, err, server := run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "Phone", CoreFingerprint: core.Public().Fingerprint(), Confirm: func(_ context.Context, s SAS) (bool, error) {
+	link, result, server, err := run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "Phone", CoreFingerprint: core.Public().Fingerprint(), Confirm: func(_ context.Context, s SAS) (bool, error) {
 		shown = s
 		return true, nil
 	}}, nil)
@@ -158,7 +159,7 @@ func TestPairThenConnect(t *testing.T) {
 	exchange(t, link, server.link)
 
 	host.open = false
-	link, _, err, server = run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, nil)
+	link, _, server, err = run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, nil)
 	if err != nil || server.err != nil || server.principal.DeviceID != device.Public().DeviceID() || server.principal.Paired {
 		t.Fatalf("connect: %v / %v %+v", err, server.err, server.principal)
 	}
@@ -187,16 +188,16 @@ func TestRefusals(t *testing.T) {
 	core, device := mustIdentity(t), mustIdentity(t)
 	host := newTestHost()
 	var refused *RefusedError
-	_, _, err, _ := run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, nil)
+	_, _, _, err := run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, nil)
 	if !errors.As(err, &refused) || refused.Code != CodeUnknownDevice {
 		t.Fatalf("unknown device: %v", err)
 	}
-	_, _, err, _ = run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, nil)
+	_, _, _, err = run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, nil)
 	if !errors.As(err, &refused) || refused.Code != CodePairingClosed {
 		t.Fatalf("closed window: %v", err)
 	}
 	host.open = true
-	_, _, err, server := run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, nil)
+	_, _, server, err := run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, nil)
 	if !errors.As(err, &refused) || refused.Code != CodePairingRefused || server.err == nil {
 		t.Fatalf("owner said no: %v / %v", err, server.err)
 	}
@@ -204,22 +205,22 @@ func TestRefusals(t *testing.T) {
 	// long message is cut at a character boundary, not inside one.
 	long := strings.Repeat("é", 400)
 	host.pairErr = &RefusedError{Code: CodeBusy, Message: long}
-	_, _, err, server = run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, nil)
+	_, _, server, err = run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, nil)
 	if !errors.As(err, &refused) || refused.Code != CodeBusy || !utf8.ValidString(refused.Message) || !strings.HasPrefix(long, refused.Message) || len(refused.Message) != 512 || server.err == nil {
 		t.Fatalf("typed refusal: %v / %v", err, server.err)
 	}
 	host.pairErr = nil
 	host.approve = true
-	_, _, err, server = run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return false, nil }}, nil)
+	_, _, server, err = run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return false, nil }}, nil)
 	if !errors.Is(err, ErrPairingMismatch) || server.err == nil || len(host.devices) != 0 {
 		t.Fatalf("device said no: %v / %v %v", err, server.err, host.devices)
 	}
 	other := mustIdentity(t)
-	_, _, err, _ = run(t, core, host, ClientConfig{Identity: device, Core: other.Public()}, nil)
+	_, _, _, err = run(t, core, host, ClientConfig{Identity: device, Core: other.Public()}, nil)
 	if !errors.Is(err, ErrCoreIdentity) {
 		t.Fatalf("pinned identity: %v", err)
 	}
-	_, _, err, _ = run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", CoreFingerprint: other.Public().Fingerprint(), Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, nil)
+	_, _, _, err = run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", CoreFingerprint: other.Public().Fingerprint(), Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, nil)
 	if !errors.Is(err, ErrCoreIdentity) {
 		t.Fatalf("QR fingerprint: %v", err)
 	}
@@ -232,7 +233,7 @@ func TestTamperedRecord(t *testing.T) {
 	host.devices[device.Public()] = "d"
 	var armed bool
 	var mu sync.Mutex
-	link, _, err, server := run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, func(d, _ *pipeCarrier) {
+	link, _, server, err := run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, func(d, _ *pipeCarrier) {
 		d.tamper = func(b []byte) []byte {
 			mu.Lock()
 			defer mu.Unlock()
@@ -259,7 +260,7 @@ func TestRekey(t *testing.T) {
 	core, device := mustIdentity(t), mustIdentity(t)
 	host := newTestHost()
 	host.devices[device.Public()] = "d"
-	link, _, err, server := run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, nil)
+	link, _, server, err := run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, nil)
 	if err != nil || server.err != nil {
 		t.Fatal(err, server.err)
 	}
@@ -288,7 +289,7 @@ func TestRelayCannotSwapIdentity(t *testing.T) {
 	core, device, attacker := mustIdentity(t), mustIdentity(t), mustIdentity(t)
 	host := newTestHost()
 	host.open, host.approve = true, true
-	_, _, err, server := run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, func(d, _ *pipeCarrier) {
+	_, _, server, err := run(t, core, host, ClientConfig{Identity: device, Pair: true, DeviceName: "x", Confirm: func(context.Context, SAS) (bool, error) { return true, nil }}, func(d, _ *pipeCarrier) {
 		d.tamper = func(b []byte) []byte {
 			if len(b) > 0 && b[0] == msgDevice {
 				copy(b[1+x25519Size:], attacker.Public().Bytes())
@@ -340,7 +341,7 @@ func TestCloseDoesNotWaitForStuckWrite(t *testing.T) {
 	core, device := mustIdentity(t), mustIdentity(t)
 	host := newTestHost()
 	host.devices[device.Public()] = "d"
-	link, _, err, server := run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, nil)
+	link, _, server, err := run(t, core, host, ClientConfig{Identity: device, Core: core.Public()}, nil)
 	if err != nil || server.err != nil {
 		t.Fatal(err, server.err)
 	}
@@ -359,7 +360,10 @@ func TestCloseDoesNotWaitForStuckWrite(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { closed <- link.Close() }()
 	select {
-	case <-closed:
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close waited for a write that cannot finish")
 	}
@@ -387,7 +391,7 @@ func TestRegisterKeepsDeviceID(t *testing.T) {
 	core, device := mustIdentity(t), mustIdentity(t)
 	host := newTestHost()
 	host.open, host.approve = true, true
-	_, _, err, server := run(t, core, renamingHost{host}, ClientConfig{
+	_, _, server, err := run(t, core, renamingHost{host}, ClientConfig{
 		Identity: device, Core: core.Public(), Pair: true, DeviceName: "x",
 		Confirm: func(context.Context, SAS) (bool, error) { return true, nil },
 	}, nil)

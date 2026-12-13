@@ -116,7 +116,10 @@ func TestRelaySSHMarksTheHello(t *testing.T) {
 	}
 	_ = client.Close()
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("relay ended with its peer: %v", err)
+		}
 	case <-ctx.Done():
 		t.Fatal("relay did not end with its peer")
 	}
