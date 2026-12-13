@@ -59,6 +59,9 @@ function Test-LibOk {
 }
 
 function Initialize-GhosttySource {
+    # A missing pin and a rejected shallow fetch are expected. Check each Git
+    # exit code here instead of letting the caller's native error mode abort.
+    $PSNativeCommandUseErrorActionPreference = $false
     $srcParent = Split-Path $Src
     if (-not (Test-Path $srcParent)) {
         New-Item -ItemType Directory -Force -Path $srcParent | Out-Null
@@ -67,10 +70,13 @@ function Initialize-GhosttySource {
         git clone --filter=blob:none https://github.com/ghostty-org/ghostty.git $Src
         if ($LASTEXITCODE -ne 0) { throw 'Ghostty clone failed' }
     }
-    git -C $Src fetch --depth 1 origin $GHOSTTY_COMMIT 2>$null
+    git -C $Src cat-file -e "$GHOSTTY_COMMIT^{commit}" 2>$null
     if ($LASTEXITCODE -ne 0) {
-        git -C $Src fetch origin $GHOSTTY_COMMIT
-        if ($LASTEXITCODE -ne 0) { throw 'Ghostty fetch failed' }
+        git -C $Src fetch --depth 1 origin $GHOSTTY_COMMIT 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            git -C $Src fetch origin $GHOSTTY_COMMIT
+            if ($LASTEXITCODE -ne 0) { throw 'Ghostty fetch failed' }
+        }
     }
     git -C $Src checkout --detach $GHOSTTY_COMMIT
     if ($LASTEXITCODE -ne 0) { throw 'Ghostty checkout failed' }
