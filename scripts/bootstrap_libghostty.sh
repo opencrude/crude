@@ -79,7 +79,12 @@ ensure_src() {
   if [ ! -d "${SRC}/.git" ]; then
     git clone --filter=blob:none https://github.com/ghostty-org/ghostty.git "${SRC}"
   fi
-  git -C "${SRC}" fetch --depth 1 origin "${GHOSTTY_COMMIT}" 2>/dev/null || git -C "${SRC}" fetch origin "${GHOSTTY_COMMIT}"
+  # A local checkout may already hold the pinned commit while its origin is
+  # unreachable (offline, or a stale clone path). Fetch only when the commit is
+  # missing so a prepared source tree can still bootstrap.
+  if ! git -C "${SRC}" cat-file -e "${GHOSTTY_COMMIT}^{commit}" 2>/dev/null; then
+    git -C "${SRC}" fetch --depth 1 origin "${GHOSTTY_COMMIT}" 2>/dev/null || git -C "${SRC}" fetch origin "${GHOSTTY_COMMIT}"
+  fi
   git -C "${SRC}" checkout --detach "${GHOSTTY_COMMIT}"
   got="$(git -C "${SRC}" rev-parse HEAD)"
   if [ "${got}" != "${GHOSTTY_COMMIT}" ]; then
