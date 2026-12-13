@@ -19,6 +19,7 @@ import (
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/control"
+	"crude/types/inspect"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -269,5 +270,62 @@ func TestConnectedShellControlDescribeAndExecuteButton(t *testing.T) {
 	})
 	if result.State != control.Failed {
 		t.Fatal("unmounted control preimage accepted", result)
+	}
+}
+
+func TestConnectedShellControlContinuesTabInventory(t *testing.T) {
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	one := newRemoteJourneyShell(t, runtime, t.TempDir())
+	for i := range 145 {
+		one.app.Win.OpenTabInactive(fmt.Sprintf("tab-%d", i), "", true)
+	}
+	var args any = map[string]any{}
+	count := 0
+	for range 4 {
+		out := requestShellForTest(t, runtime, []remoteJourneyShell{one}, one, "shell.inspect", args, nil)
+		var page shellInspection
+		if out.Fault != nil || json.Unmarshal(out.Output, &page) != nil {
+			t.Fatalf("bad page: %v", out.Fault)
+		}
+		for _, tab := range page.Tabs {
+			want, ok := one.app.Win.TabAt(count)
+			if !ok || want.ID != tab.ID {
+				t.Fatal("tabs skipped or duplicated")
+			}
+			count++
+		}
+		if page.Next == nil {
+			break
+		}
+		args = page.Next
+	}
+	if count != one.app.Win.TabCount() || count < 145 {
+		t.Fatalf("read only %d tabs", count)
+	}
+}
+
+func TestConnectedShellControlOutputStaysInOriginatingWindow(t *testing.T) {
+	runtime := remoteJourneyRuntime(t, "")
+	root := t.TempDir()
+	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
+	shells := []remoteJourneyShell{one, two}
+	port := one.app.ws.(shellport.ShellControl)
+	d, _ := ShellCommandDescriptor("shell.inspect")
+	var first control.Result
+	msg := shellport.ControlRequestMsg{Owner: port, Envelope: coreprotocol.ControlEnvelope{Descriptor: d, Request: control.Request{ID: "shell-large", CommandID: d.ID, Target: port.ControlIdentity(), Caller: control.Caller{Kind: control.ExternalCaller, ClientID: "test-controller"}}}, Reply: func(_ context.Context, r control.Result) error { first = r; return nil }}
+	payload, _ := json.Marshal(strings.Repeat("sample", 15000))
+	one.app.replyShellControl(msg, control.Result{State: control.Applied, Output: payload})()
+	var page inspect.Page
+	if first.State != control.Applied || json.Unmarshal(first.Output, &page) != nil || page.Next == nil || page.View != control.ShellOutput {
+		t.Fatal("no usable shell continuation")
+	}
+	args := map[string]any{"page": page.Next}
+	if wrong := requestShellForTest(t, runtime, shells, two, control.ShellOutput, args, nil); wrong.Fault == nil || len(wrong.Output) > 0 {
+		t.Fatal("peer read private output")
+	}
+	next := requestShellForTest(t, runtime, shells, one, control.ShellOutput, args, nil)
+	var second inspect.Page
+	if next.Fault != nil || json.Unmarshal(next.Output, &second) != nil || second.Offset != page.Returned || second.SnapshotID != page.SnapshotID {
+		t.Fatalf("bad continuation: %v", next.Fault)
 	}
 }

@@ -29,6 +29,7 @@ type sessionState struct {
 	secret string
 
 	carrierMu     sync.Mutex
+	incognito     map[string]*actor // only sessions enrolled on this carrier
 	carrier       corewire.Conn
 	control       corewire.Stream
 	grace         *time.Timer
@@ -147,17 +148,50 @@ func (c *Connection) bind(conn corewire.Conn, control corewire.Stream) {
 // unbind starts the grace period when conn was the current carrier.
 func (c *Connection) unbind(conn corewire.Conn) {
 	c.carrierMu.Lock()
-	defer c.carrierMu.Unlock()
-	if c.carrier != conn {
+	if c.carrier != conn || c.closing {
+		c.carrierMu.Unlock()
 		return
 	}
 	c.carrier, c.control = nil, nil
-	if c.closing {
-		return
-	}
 	grace := c.runtime.sessionGrace()
 	c.graceDeadline = time.Now().Add(grace)
 	c.grace = time.AfterFunc(grace, c.Close)
+	private := c.incognito
+	c.incognito = nil
+	c.carrierMu.Unlock()
+	// Only the private sessions present at this exact carrier loss expire.
+	// Ordinary attachments and a new enrollment on a resumed carrier survive.
+	for id, a := range private {
+		select {
+		case a.commands <- actorCommand{inspect: func() {
+			if a.creators[id] == c.Owner {
+				delete(a.creators, id)
+				a.retireIncognito(id)
+			}
+		}}:
+		case <-a.stop:
+		case <-c.done:
+		}
+	}
+}
+
+func (c *Connection) enrollPrivate(a *actor, id string) bool {
+	c.carrierMu.Lock()
+	defer c.carrierMu.Unlock()
+	if c.closing || !c.graceDeadline.IsZero() {
+		return false
+	}
+	if c.incognito == nil {
+		c.incognito = make(map[string]*actor)
+	}
+	c.incognito[id] = a
+	return true
+}
+
+func (c *Connection) forgetPrivate(id string) {
+	c.carrierMu.Lock()
+	delete(c.incognito, id)
+	c.carrierMu.Unlock()
 }
 
 // ownerAway reports a session that no longer exists, or that lost its carrier

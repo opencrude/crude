@@ -3,7 +3,7 @@
 > Status: Current reference — Plan mode, verified goals, scheduled loops, session fork, and where commands live.
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
-`/fork`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
+`/fork`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
 `/skills`, `/mcps`, `/settings`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
 anywhere in a draft: `/` at the start of a word opens the list for the name at
 the caret, and choosing a command (click, Enter or Tab) removes only its name
@@ -26,6 +26,30 @@ goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 There is no `/sessions`: earlier agents are listed under **Previous agents** in
 the Agents view (palette **Previous Agents**, Ctrl+Alt+S); see
 [Agents panel](interaction-matrix.md#agents-panel).
+
+## Incognito (`/incognito`)
+
+In the window that created a new agent, use `/incognito` or select
+**Incognito** beside **Idle** before the first message. Changing settings or
+using `/yolo` does not start a conversation. A child, a fork, Workspace Errand
+or a resumed session cannot opt in. Use the same switch or command to turn
+Incognito off before the first message. This restores the session's previous
+memory and logging choices. After input, the conversation stays private.
+A mask marks the tab, Agents list and chat strip with Nerd Fonts; otherwise
+these surfaces use text.
+
+Incognito is a **retention policy**, not a separate security account. Other
+shells attached to this workspace still see live work. Memory and turn logging
+stay off, prompts do not go to application history, and drafts are not saved.
+Minimizing the tab does not end the conversation. Terminating the root or
+losing its creating connection stops the family and removes its session storage,
+references, notices, Board records and session history links. Normal Clear
+preferences do not keep private history. Incognito sessions cannot be forked.
+
+The core uses working storage during the session. A cleanup marker allows an
+interrupted removal to finish when the workspace next opens. This is not
+secure disk erasure. It does not undo project edits or remove shared file
+history, operational receipts, copies already made elsewhere, or provider data.
 
 ## Clear a session (`/clear`)
 
@@ -115,8 +139,9 @@ repeating the same command clears it. A short footer notice confirms the save;
 while a tier is configured and supported, the composer's guidance row starts
 with **Fast**, **Ultrafast** or **Flex · slower**, and the focused
 main-agent header appends the tier (**fast**, **ultrafast**, **flex**) to its
-model. Premium tiers use the Nerd Font bolt when enabled. Other sessions
-and child-agent headers do not borrow that indicator.
+model. The Nerd Font bolt marks supported Fast and Ultrafast choices only.
+It never indicates ordinary agent activity or an unavailable speed. Other
+sessions and child-agent headers do not borrow that indicator.
 Clearing the override returns to the inherited speed, which can itself still
 be a faster or slower tier; the notice names it rather than claiming the
 ordinary speed. **Speed** in the session's agent settings and in the

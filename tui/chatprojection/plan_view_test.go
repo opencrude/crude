@@ -380,6 +380,22 @@ func TestPlanViewRendersDistinctLifecycleMarkersInCompactAndExpandedForms(t *tes
 	}
 }
 
+func TestPlanNerdFontMarksSkippedAndCancelledSteps(t *testing.T) {
+	raw := `{"plan":{"id":"plan-1","revision":2,"objective":"Review","status":"cancelled","steps":[
+		{"id":"a","description":"Optional","status":"skipped"},
+		{"id":"b","description":"Stopped","status":"cancelled"}
+	]}}`
+	for _, rows := range [][]chatprojection.PaintLine{
+		chatprojection.BuildPlanViewRows(raw, 80, true),
+		chatprojection.BuildPlanViewRowsCollapsed(raw, 80, true),
+	} {
+		text := plainRows(rows)
+		if !strings.Contains(text, "\ueacc Optional") || !strings.Contains(text, "\ueabd Stopped") {
+			t.Fatalf("want a dash for skipped work and a slashed circle for cancellation:\n%s", text)
+		}
+	}
+}
+
 func TestPlanHydrationEnvelopePreservesCancelledLifecycle(t *testing.T) {
 	raw := `{"plan":{"id":"plan-123","revision":3,"objective":"Hydrate","status":"cancelled","explanation":"deferred","steps":[
 		{"id":"a","description":"Already done","status":"completed"},

@@ -37,7 +37,7 @@ func manyWorkspaces(n int) []projectstore.Info {
 
 func TestLauncherAnimationPublishesOnlyChangedInk(t *testing.T) {
 	s, _ := launcherContractHost(t, 100, 24, nil)
-	if s.SetAnimation(16, 0) || s.SetAnimation(500, 0) {
+	if s.SetAnimation(16, 0) || s.SetAnimation(500, 0) || s.SetAnimation(9999, 0) {
 		t.Fatal("settled action ink requested a repaint without a glyph change")
 	}
 	if !s.SetAnimation(10000, 0) || s.SetAnimation(10016, 0) {

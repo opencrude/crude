@@ -87,6 +87,8 @@ func TestOnlyPromotedUntrackedCommandsNotify(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-late.Done()
+	// A new turn can install a different observer before promotion.
+	next := settleObserver(t, manager)
 	if _, err := manager.Promote(late, "late"); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +96,7 @@ func TestOnlyPromotedUntrackedCommandsNotify(t *testing.T) {
 		t.Fatalf("promoted command settled during promotion was lost: %+v", info)
 	}
 	expectNoFurtherSettle(t, settled)
+	expectNoFurtherSettle(t, next)
 }
 
 // Retaining a finished command's large output must not report an outcome the

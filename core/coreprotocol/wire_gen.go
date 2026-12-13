@@ -16210,6 +16210,52 @@ func (z HistoryVerifyRequest) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z IncognitoRequest) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.SessionID)
+	o = msgp.AppendBool(o, z.Enabled)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *IncognitoRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.SessionID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SessionID")
+		return
+	}
+	z.Enabled, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Enabled")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z IncognitoRequest) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.SessionID) + msgp.BoolSize
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z *InlayHintsRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 4
@@ -24280,8 +24326,13 @@ func (z *SessionSettingsResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *SessionSnapshot) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 8
-	o = append(o, 0x98)
+	// array header, size 10
+	o = append(o, 0x9a)
+	o = msgp.AppendBool(o, z.Incognito)
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.Creator.ClientID)
+	o = msgp.AppendUint64(o, z.Creator.Epoch)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.AgentID)
 	o = msgp.AppendTime(o, z.CreatedAt)
@@ -24336,8 +24387,37 @@ func (z *SessionSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 8 {
-		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+	if zb0001 != 10 {
+		err = msgp.ArrayError{Wanted: 10, Got: zb0001}
+		return
+	}
+	z.Incognito, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Incognito")
+		return
+	}
+	var zb0002 uint32
+	zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Creator")
+		return
+	}
+	if uint64(zb0002)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0002 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0002}
+		return
+	}
+	z.Creator.ClientID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Creator", "ClientID")
+		return
+	}
+	z.Creator.Epoch, bts, err = msgp.ReadUint64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Creator", "Epoch")
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -24364,20 +24444,20 @@ func (z *SessionSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		bts = bts[1:]
 		z.References = nil
 	} else {
-		var zb0002 uint32
-		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		var zb0003 uint32
+		zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "References")
 			return
 		}
-		if uint64(zb0002)*1 > uint64(len(bts)) {
+		if uint64(zb0003)*1 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
-		if z.References != nil && cap(z.References) >= int(zb0002) {
-			z.References = (z.References)[:zb0002]
+		if z.References != nil && cap(z.References) >= int(zb0003) {
+			z.References = (z.References)[:zb0003]
 		} else {
-			z.References = make([]sessiondb.Reference, zb0002)
+			z.References = make([]sessiondb.Reference, zb0003)
 		}
 		for za0001 := range z.References {
 			bts, err = z.References[za0001].UnmarshalMsg(bts)
@@ -24430,7 +24510,7 @@ func (z *SessionSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *SessionSnapshot) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.AgentID) + msgp.TimeSize + z.Settings.Msgsize() + msgp.ArrayHeaderSize
+	s = 1 + msgp.BoolSize + 1 + msgp.StringPrefixSize + len(z.Creator.ClientID) + msgp.Uint64Size + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.AgentID) + msgp.TimeSize + z.Settings.Msgsize() + msgp.ArrayHeaderSize
 	for za0001 := range z.References {
 		s += z.References[za0001].Msgsize()
 	}

@@ -28,18 +28,6 @@ const (
 // misaligned with it.
 const RailInset = 1
 
-// TabProjection is one tab row for the shell tab bar. Icon is the file-type
-// icon of a file tab; other tabs have none and paint their label only.
-type TabProjection struct {
-	ID        string
-	Label     string
-	Detail    string
-	Closable  bool
-	Attention bool
-	Icon      string
-	IconColor cell.Color
-}
-
 // Screen hosts the main tab strip. The strip owns its own baseline row and
 // fills the whole content column handed to it, so the first label, the active
 // underline, and the baseline all start on the same rail column.
@@ -55,6 +43,7 @@ type Screen struct {
 	emptyClick time.Time
 	emptyX     int
 	icon       func(window.Tab) (string, cell.Color)
+	status     func(window.Tab) ui.TabStatus
 }
 
 // New creates a shell tab bar screen.
@@ -123,14 +112,20 @@ func (s *Screen) SetTooltipFunc(fn func(window.TabID) string) {
 // every strip, so a file shows the same icon in each pane and window.
 func (s *Screen) SetIconFunc(fn func(window.Tab) (string, cell.Color)) { s.icon = fn }
 
-func (s *Screen) projectTab(tab window.Tab) TabProjection {
+// SetStatusFunc supplies live status for tabs that represent running work.
+func (s *Screen) SetStatusFunc(fn func(window.Tab) ui.TabStatus) { s.status = fn }
+
+func (s *Screen) projectTab(tab window.Tab) ui.TabItem {
 	label := tab.DisplayTitle
 	if label == "" {
 		label = tab.Title
 	}
-	item := TabProjection{ID: TabIDString(tab.ID), Label: label, Detail: tab.LabelDetail, Closable: tab.Closable, Attention: tabAttention(tab)}
+	item := ui.TabItem{ID: TabIDString(tab.ID), Label: label, Detail: tab.LabelDetail, Closable: tab.Closable, Attention: tabAttention(tab)}
 	if s.icon != nil {
 		item.Icon, item.IconColor = s.icon(tab)
+	}
+	if s.status != nil {
+		item.Status = s.status(tab)
 	}
 	return item
 }
@@ -147,28 +142,16 @@ func (s *Screen) NewButtonBounds() ui.Rect {
 }
 
 // SetProjection updates tab items for the next paint.
-func (s *Screen) SetProjection(items []TabProjection, activeID string, hoverIndex int, barFocused bool) {
+func (s *Screen) SetProjection(items []ui.TabItem, activeID string, hoverIndex int, barFocused bool) {
 	s.barFocused = barFocused
-	tabItems := make([]ui.TabItem, len(items))
-	for i, item := range items {
-		tabItems[i] = ui.TabItem{
-			ID:        item.ID,
-			Label:     item.Label,
-			Detail:    item.Detail,
-			Closable:  item.Closable,
-			Attention: item.Attention,
-			Icon:      item.Icon,
-			IconColor: item.IconColor,
-		}
-	}
-	s.tabs.SetItems(tabItems, activeID)
+	s.tabs.SetItems(items, activeID)
 	s.tabs.SyncHover(hoverIndex)
 	s.tabs.SetBarFocused(barFocused)
 }
 
 // SetProjectionFromTabs projects a main-view group's independently selected tabs.
 func (s *Screen) SetProjectionFromTabs(tabs []window.Tab, active window.TabID, focused bool) {
-	items := make([]TabProjection, len(tabs))
+	items := make([]ui.TabItem, len(tabs))
 	for i, tab := range tabs {
 		items[i] = s.projectTab(tab)
 	}
@@ -182,7 +165,7 @@ func (s *Screen) SetProjectionFromWindow(w *window.Window, hoverIndex int, barFo
 		return
 	}
 	tabs := w.Tabs()
-	items := make([]TabProjection, len(tabs))
+	items := make([]ui.TabItem, len(tabs))
 	activeID := ""
 	for i, tab := range tabs {
 		items[i] = s.projectTab(tab)

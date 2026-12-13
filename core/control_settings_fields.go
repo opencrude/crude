@@ -300,7 +300,7 @@ func (a *actor) prepareControlSettingsFields(in control.Request) (func(context.C
 		// their values; metadata remains discoverable without secret inference.
 		if !human {
 			raw, _ := json.Marshal(v.Interface())
-			if len(raw) <= control.MaxValueBytes {
+			if len(raw) <= control.MaxValueBytes-4096 {
 				field.Value = raw
 			} else {
 				field.ReadOnly = true

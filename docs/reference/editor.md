@@ -737,7 +737,7 @@ The status bar shows the language of the focused document. Select it, use
 **Language** in the tab or editor menu, or run **Change Language** from the
 palette to open the language list. In Files, right-click a file and select
 **Language** to set its choice without opening it. The list includes
-**Automatic**, **Plain text**, and every bundled syntax highlighter. Search
+**Automatic**, **Plain text**, **SVG**, **Jupyter Notebook**, and every bundled syntax highlighter. Search
 matches names, aliases, extensions, and file names. The current choice is
 checked and selected. Automatic shows the detected language. For an open file,
 it can use source evidence to resolve a shared extension. An unopened file
@@ -749,6 +749,10 @@ document keeps its choice while it is open and gives it to the file that its
 first save creates. If the highlighter is not available, the file name
 decides again. The choice selects highlighting and the associated
 [catalog](code-intelligence-catalog.md) editing facts, when available.
+The same choice changes the viewer immediately in all linked tabs, including
+unnamed buffers. Markdown and SVG keep the source editable beside the preview
+unless Source was requested. A blank notebook accepts a first cell without
+changing the draft on selection. Automatic returns to the name-based viewer.
 Language servers still follow the file name.
 
 A choice with a linked [Tree-sitter grammar](native-syntax.md) uses it. The
@@ -2020,8 +2024,10 @@ its clean neighbors. A skipped open-file workspace report is not a result-ID
 base for the next pull.
 
 Compact counts share `ui.DiagnosticCount`. Plain labels put the severity after
-the number (`2E 1W 1I`); Nerd Fonts put the icon before the number. Aggregate
-counts group hints with information. Problems can show hints separately (`H`).
+the number (`2E 1W 1I`); Nerd Fonts put the icon directly before the number,
+without a space. Aggregate
+counts group hints with information under the `i` icon. Problems can show
+hints separately with a lightbulb (`H`).
 Zero counts disappear. The gutter uses the severity glyph or a single letter.
 
 Editor, shared Buffer, Problems/tree/footer and agent diagnostics use the same

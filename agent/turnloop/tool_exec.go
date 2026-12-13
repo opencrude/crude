@@ -428,10 +428,10 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			})
 			emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
 			switch {
-			case wait.reviewed && wait.denied != nil:
+			case wait.denied != nil:
 				return *wait.denied
-			case wait.reviewed:
-				a.logger.Info("BLOCK", "reviewed", "operation", sr.Risk.String(), "tool", tc.Function.Name)
+			case wait.automatic != "":
+				a.logger.Info("BLOCK", "resolved", "policy", wait.automatic, "operation", sr.Risk.String(), "tool", tc.Function.Name)
 			case !wait.answered:
 				return execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: "Permission request interrupted because the active turn was cancelled.", Outcome: toolresult.Outcome{State: toolresult.Cancelled}}, toolError: true}
 			default:
@@ -552,21 +552,21 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			return allowed, denied
 		})
 		emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
-		if wait.reviewed && wait.denied != nil {
+		if wait.denied != nil {
 			return *wait.denied
 		}
-		if !wait.reviewed && !wait.answered {
+		if wait.automatic == "" && !wait.answered {
 			return execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: "Permission request interrupted because the active turn was cancelled.", Outcome: toolresult.Outcome{State: toolresult.Cancelled}}, toolError: true}
 		}
 		resp := wait.response.Value
-		if wait.reviewed {
-			resp = "reviewed"
+		if wait.automatic != "" {
+			resp = wait.automatic
 		} else {
 			a.reviewBlocks.answered()
 			a.recordPermissionAnswer(tc, resp)
 			emitPermissionDecision(emit, tc, resp)
 		}
-		if resp != "allow" && resp != "always" && resp != "reviewed" {
+		if wait.automatic == "" && resp != "allow" && resp != "always" {
 			errMsg := fmt.Sprintf("%s operation denied by the user.\nTarget: %s", operation, target)
 			a.logger.Warn("SAFETY", "denied", "tool", tc.Function.Name, "target", fileTarget, "op", operation)
 			return execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: errMsg, AgentHint: prompt.HintDenied, Outcome: toolresult.Outcome{State: toolresult.Denied}}, toolError: true}
@@ -738,13 +738,23 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		if !authorized {
 			drainStaleBlockResponses(blockResolveCh)
 			emit(AgentEvent{Type: "blocking", Data: approvalBlockingData(blockID, tc.Function.Name, id, reason, toolErr)})
-			response, answered := waitForBlockResponse(ctx, blockResolveCh, blockID)
+			var response conversation.BlockResponse
+			var answered bool
+			if automatic != nil {
+				wait := a.awaitPermission(ctx, blockResolveCh, blockID, nil)
+				response, answered = wait.response, wait.answered
+				if wait.automatic == "yolo" {
+					origin, authorized = "yolo", true
+				}
+			} else {
+				response, answered = waitForBlockResponse(ctx, blockResolveCh, blockID)
+			}
 			emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
 			if answered {
 				a.reviewBlocks.answered()
 				a.recordPermissionAnswer(tc, response.Value)
 			}
-			authorized = answered && (response.Value == "allow" || response.Value == "always")
+			authorized = authorized || answered && (response.Value == "allow" || response.Value == "always")
 		}
 		if authorized {
 			if origin == "human" {

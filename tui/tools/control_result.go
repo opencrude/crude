@@ -15,7 +15,10 @@ import (
 // exact schemas and owner output remain in expanded details, never the title.
 func buildControlResult(name, content, input string) StructuredResult {
 	if name == "crude_commands" {
-		var descriptors []control.Descriptor
+		var descriptors []struct {
+			control.Descriptor
+			Next json.RawMessage `json:"next"`
+		}
 		if json.Unmarshal([]byte(content), &descriptors) != nil {
 			return BuildReadableResult(content)
 		}
@@ -25,7 +28,12 @@ func buildControlResult(name, content, input string) StructuredResult {
 			return result
 		}
 		for _, descriptor := range descriptors {
-			result.Sections = append(result.Sections, controlDescriptorSection(descriptor))
+			section := controlDescriptorSection(descriptor.Descriptor)
+			if len(descriptor.Next) > 0 {
+				result.Summary += " · more available"
+			}
+			section.DetailOnly = len(result.Sections) >= 5
+			result.Sections = append(result.Sections, section)
 		}
 		return result
 	}
@@ -65,12 +73,28 @@ func buildControlResult(name, content, input string) StructuredResult {
 	}
 	result.Sections = append(result.Sections, section)
 	if len(receipt.Output) > 0 && string(receipt.Output) != "null" {
+		var chunks inspect.Page
+		if json.Unmarshal(receipt.Output, &chunks) == nil && (chunks.View == control.DomainOutput || chunks.View == control.ShellOutput) && chunks.SnapshotID != "" {
+			result.Summary += fmt.Sprintf(" · output %d–%d of %d", chunks.Offset+1, chunks.Offset+chunks.Returned, chunks.Total)
+			var text strings.Builder
+			for _, record := range chunks.Records {
+				var chunk string
+				_ = json.Unmarshal(record.Value, &chunk)
+				text.WriteString(chunk)
+			}
+			result.Sections = append(result.Sections, ResultSection{Title: "Output", Body: text.String(), DetailOnly: true})
+			return result
+		}
 		if appendDiagnosticResult(&result, command, receipt.Output) {
 			return result
 		}
 		output := BuildReadableResult(string(receipt.Output))
 		for _, part := range output.Sections {
-			part.Title = joinResultPath("Output", part.Title)
+			if strings.HasPrefix(command, "settings.") {
+				part.DetailOnly = len(result.Sections) > 3 || strings.Contains(strings.ToLower(part.Title), "revision")
+			} else {
+				part.Title = joinResultPath("Output", part.Title)
+			}
 			result.Sections = append(result.Sections, part)
 		}
 	}
@@ -155,7 +179,7 @@ func controlDescriptorSection(descriptor control.Descriptor) ResultSection {
 	if descriptor.HumanOnly {
 		metadata = append(metadata, "human only")
 	}
-	if !descriptor.Availability.Available {
+	if !descriptor.Availability.Available && descriptor.Availability.Reason != "" {
 		metadata = append(metadata, "unavailable")
 	}
 	section := ResultSection{Title: descriptor.ID, Metadata: strings.Join(metadata, " · "), Body: schema.Description}

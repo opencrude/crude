@@ -38,6 +38,44 @@ func (s *Session) BeginIdleLease(ctx context.Context) (func(), error) {
 	return s.beginIdleLease(ctx, false)
 }
 
+// BeginIncognito reserves an empty conversation until its cleanup marker and
+// privacy settings have been installed. A settings change is not a turn.
+func (s *Session) BeginIncognito(ctx context.Context) (func(), error) {
+	release, err := s.beginIdleLease(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	if s.HasMessages() {
+		release()
+		return nil, errors.New("start a new session before you turn on Incognito")
+	}
+	return release, nil
+}
+
+// SetIncognito applies a temporary privacy floor under the empty-session lease.
+// Never replace saved choices: switching off must resume live inheritance.
+func (s *Session) SetIncognito(enabled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.incognito = enabled
+	s.memoryJobs.apply(s.memoryEnabledLocked())
+	s.applyTurnLogsLocked()
+	s.settingsRevision++
+}
+
+func (s *Session) memoryEnabledLocked() bool {
+	return !s.incognito && (s.memoryOverride == nil || *s.memoryOverride)
+}
+
+func (s *Session) applyTurnLogsLocked() {
+	enabled := s.workspaceCfg.TurnLogsEnabled
+	if s.turnLogsOverride != nil {
+		enabled = *s.turnLogsOverride
+	}
+	s.cfg.TurnLogsEnabled = !s.incognito && enabled
+	s.logger.SetTurnEnabled(s.cfg.TurnLogsEnabled)
+}
+
 // An explicit close can cancel and join optional memory workers. Idle core
 // handover must leave them alone, so it still waits for them to finish.
 func (s *Session) beginIdleLease(ctx context.Context, closeMemory bool) (func(), error) {

@@ -27,6 +27,7 @@ type statusSnapshot = coreprotocol.StatusSnapshot
 type statusReplica struct {
 	w             *Workspace
 	core          statusSnapshot
+	agentIndex    map[string]int
 	transient     []statuscenter.NotificationRecord
 	version       uint64
 	footerVersion uint64
@@ -60,6 +61,15 @@ func (s *statusReplica) install(snapshot statusSnapshot) bool {
 		return true
 	}
 	s.core = snapshot
+	// All visible tabs consult the current snapshot. Index it once rather
+	// than scanning the entire agent inventory for each label on each frame.
+	if s.agentIndex == nil && len(snapshot.Agents) > 0 {
+		s.agentIndex = make(map[string]int, len(snapshot.Agents))
+	}
+	clear(s.agentIndex)
+	for i := range snapshot.Agents {
+		s.agentIndex[snapshot.Agents[i].Ref.ID] = i
+	}
 	s.version++
 	return true
 }
@@ -77,10 +87,8 @@ func (s *statusReplica) send(mutation coreprotocol.StatusMutation) {
 }
 
 func (s *statusReplica) Agent(id string) (statuscenter.AgentStatusSnapshot, bool) {
-	for _, agent := range s.core.Agents {
-		if agent.Ref.ID == id {
-			return agent, true
-		}
+	if i, ok := s.agentIndex[id]; ok {
+		return s.core.Agents[i], true
 	}
 	return statuscenter.AgentStatusSnapshot{}, false
 }

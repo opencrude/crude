@@ -66,6 +66,7 @@ type PanelEntry struct {
 	ID              string
 	Title           string
 	OwnerID         string
+	TabStatus       TabStatus
 	Content         Component
 	Closable        bool
 	Attention       bool
@@ -428,7 +429,7 @@ func (d *PanelDeck) syncTabs() {
 	items := make([]TabItem, len(d.panels))
 	activeID := ""
 	for i, panel := range d.panels {
-		items[i] = TabItem{ID: panel.ID, Label: panel.Title, Closable: panel.Closable, Attention: panel.Attention}
+		items[i] = TabItem{ID: panel.ID, Label: panel.Title, Closable: panel.Closable, Attention: panel.Attention, Status: panel.TabStatus}
 		if i == d.active {
 			activeID = panel.ID
 		}

@@ -16,7 +16,7 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 	th := theme.DefaultDark()
 	th.Tree.Config.UseNerdFont = new(false)
 	screen := New(th)
-	screen.SetProjection([]TabProjection{
+	screen.SetProjection([]ui.TabItem{
 		{ID: "1", Label: "Editor", Closable: true},
 		{ID: "2", Label: "Chat", Closable: true},
 	}, "1", -1, true)
@@ -99,7 +99,7 @@ func TestSetProjectionFromWindow(t *testing.T) {
 func TestScreenPaintsTabsAndSeparator(t *testing.T) {
 	th := theme.DefaultDark()
 	screen := New(th)
-	screen.SetProjection([]TabProjection{
+	screen.SetProjection([]ui.TabItem{
 		{ID: "1", Label: "Editor", Closable: true},
 	}, "1", -1, true)
 
@@ -123,7 +123,7 @@ func TestMainBarInsetsLabelContentNotItsUnderline(t *testing.T) {
 	th := theme.DefaultDark()
 	tokens := ui.NewTokenSet(th)
 	screen := New(th)
-	screen.SetProjection([]TabProjection{
+	screen.SetProjection([]ui.TabItem{
 		{ID: "1", Label: "Editor", Closable: true},
 		{ID: "2", Label: "Chat", Closable: true},
 	}, "1", -1, false)

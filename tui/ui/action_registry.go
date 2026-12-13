@@ -763,7 +763,7 @@ var defaultActions = []*ActionDef{
 	{ID: "update.check", Label: "Check for Updates", Icon: ActionIcon{Text: "U", Nerd: "\uea77"}, Description: "look for a newer Crude release now", Category: "App"},
 	{ID: "update.restart", Label: "Restart to Update", Icon: ActionIcon{Text: "R", Nerd: "\ueb44"}, Description: "restart Crude into the installed update when agents finish", Category: "App"},
 	{ID: "diagnostics.report", Label: "Save Diagnostics Report", Icon: ActionIcon{Text: "d", Nerd: "\ueb42"}, Description: "save one zip of logs, crash reports and state to send with a bug report", Category: "App"},
-	{ID: "history.snapshot", Label: "Snapshot Workspace", Icon: ActionIcon{Text: "o", Nerd: "\ueada"}, Description: "capture the current workspace state now", Category: "File"},
+	{ID: "history.snapshot", Label: "Snapshot Workspace", Icon: ActionIcon{Text: "o", Nerd: "\ueb4b"}, Description: "capture the current workspace state now", Category: "File"},
 	{
 		ID:          "app.toggleTheme",
 		Label:       "Next Theme",

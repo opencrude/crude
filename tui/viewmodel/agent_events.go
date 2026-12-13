@@ -66,11 +66,12 @@ type inputAdmissionMsg struct {
 	draftEditor     *ui.TextArea
 	draftState      ui.TextAreaState
 	submitted       time.Time
+	skipHistory     bool
 }
 
 func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, draftRevision uint64) tea.Cmd {
 	owner := m.ws
-	if owner == nil {
+	if owner == nil || m.agents.privacyPending == sessionID && sessionID != "" {
 		return nil
 	}
 	n := owner.AgentMgr().Node(sessionID)
@@ -95,6 +96,7 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 		return nil
 	}
 	frontend := owner.SessionsByAgent()[sessionID]
+	skipHistory := !frontend.RetainPrompts()
 	labels := m.referenceLabels(input.ReferenceIDs)
 	var references []sessiondb.Reference
 	if frontend != nil && frontend.RefStore != nil {
@@ -118,7 +120,7 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 		result := owner.CommitAgentInputAdmission(context.Background(), intent)
 		return inputAdmissionMsg{workspace: owner, workspaceGen: workspaceGen, session: frontend, intent: intent,
 			agentID: sessionID, draftRevision: intent.DraftRevision, draftEpoch: draftEpoch,
-			input: input, referenceLabels: labels, references: references, result: result, submitted: submitted}
+			input: input, referenceLabels: labels, references: references, result: result, submitted: submitted, skipHistory: skipHistory}
 	}
 }
 
@@ -224,7 +226,10 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 				m.overlayHost.Close(ui.OverlayComposer)
 			}
 		}
-		historyCmd := m.recordSessionPrompt(msg.session.SessionID, msg.input.Text, msg.references, msg.input.AttachmentSpans...)
+		var historyCmd tea.Cmd
+		if !msg.skipHistory && msg.session.RetainPrompts() {
+			historyCmd = m.recordSessionPrompt(msg.session.SessionID, msg.input.Text, msg.references, msg.input.AttachmentSpans...)
+		}
 		if msg.result.Status == workspace.InputAdmissionPreservationPending && m.Feedback != nil {
 			m.Feedback.NotifyInfo("Message saved to the conversation. The agent did not run.")
 		}

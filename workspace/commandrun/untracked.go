@@ -44,7 +44,7 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 		return nil, errors.New("async command manager is closing")
 	}
 	m.startWg.Add(1)
-	tempDir, resolve := m.tempDir, m.shell
+	tempDir, resolve, observe := m.tempDir, m.shell, m.settleObserver
 	m.mu.Unlock()
 	defer m.startWg.Done()
 	if interactive != nil && interactive.Shell.Path != "" {
@@ -77,10 +77,11 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 	}()
 
 	state := &asyncCmdState{
-		cmd:     c,
-		cancel:  cancel,
-		done:    make(chan struct{}),
-		cleanup: cleanup,
+		settleObserver: observe,
+		cmd:            c,
+		cancel:         cancel,
+		done:           make(chan struct{}),
+		cleanup:        cleanup,
 		info: Info{
 			Command:   command,
 			CWD:       c.Dir,

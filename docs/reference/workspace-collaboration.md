@@ -359,6 +359,35 @@ Resume/reopen require an exact runtime epoch and no active run, restoring
 availability—not a frozen execution stack or an automatic child relaunch.
 Controls for unattached history fail explicitly.
 
+### Stop and idle delivery
+
+**Stop ends the targeted attempt. Its inbox is not permission to start
+another one.** Capture the root run ID and version under the same lock as
+the generation check and cancellation. Never look up a replacement to
+attribute a delayed Stop. A stale Stop changes neither run nor inbox.
+
+Before releasing a stopped root's turn slot (or settling its parked incident),
+take a committed journal sequence boundary. Only that recipient is affected.
+
+| Input | After Stop |
+|---|---|
+| Ordinary deliveries through the boundary, including notes, replies, work requests and revisions, dispositions, reports, outcomes and question or permission notifications | Admit every page as attributed evidence, with the usual durable context and receipts. No provider request, tool execution, acceptance of work or implicit answer. |
+| Lifecycle controls and human steering | Keep their separate, exact-target admission paths. Never replay them as fresh work. |
+| Later command outcome from a cancelled or interrupted attempt, or report or outcome from a child attempt stopped with it | Keep the result. It cannot wake the idle root. A reused command handle or new child attempt does not inherit the stop. |
+| New human input or independent peer or job event after the boundary | Apply normal admission rules. Stop is not a permanent mute or a suspension. |
+
+Failed passive admission must not fall through to active delivery. Retry the
+same prefix without a notification spin. If the boundary could not be read,
+keep wake-up closed until a committed boundary can be captured. Restart uses
+the passive attachment boundary below. Neither case discards evidence.
+
+Stop does not run queued prompts, stop unrelated agents or kill independently
+managed processes. A stopped goal or loop iteration follows its own pause
+rules. An already accepted manual compaction can finish without admitting
+the queue. Dismissing a question without stopping the turn is not Stop.
+
+### Control receipts
+
 Control submission and its authoritative applied/rejected outcome are separate
 durable events. Human-origin outcomes are audit-only Board facts, not fake
 deliveries to a “human” agent and not fresh model turns.

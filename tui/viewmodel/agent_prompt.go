@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"crude/core/shellport"
 	"crude/types/conversation"
+	"crude/types/statuscenter"
 	"fmt"
 	"time"
 
@@ -66,7 +67,7 @@ func (s *agentPromptState) panelID() string {
 }
 
 func (m *App) enqueueAgentConfirmation(req agentPromptRequest) {
-	if req.operation != conversation.PlanInvestigationHostOperation && req.operation != conversation.ModelSwitchOperation && m.agentYoloEnabled(req.agentID) {
+	if !conversation.RequiresHumanConsent(req.operation) && m.ws.YoloForAgent(req.agentID) {
 		return
 	}
 	m.enqueueAgentPrompt(req)
@@ -124,7 +125,7 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 	if state == nil || state.confirmation == nil {
 		return false
 	}
-	offer := state.request.operation != conversation.PlanInvestigationHostOperation && state.request.operation != conversation.ModelSwitchOperation && m.autoReviewSetupAvailable(state.request.risk)
+	offer := !conversation.RequiresHumanConsent(state.request.operation) && m.autoReviewSetupAvailable(state.request.risk)
 	if !force && offer == state.offerAutoReview {
 		return false
 	}
@@ -145,13 +146,6 @@ func (m *App) autoReviewSetupAvailable(risk string) bool {
 	return confirmation.OffersAutoReview(m.ws.LoadAppSettings().Safety.AutoPermission.Enabled == "on", risk)
 }
 
-func (m *App) agentYoloEnabled(agentID string) bool {
-	if m.ws.YoloForAgent(agentID) {
-		return true
-	}
-	return m.ws.AgentMgr() != nil && m.AgentView.ActiveID() == agentID && m.OverlayState != nil && m.OverlayState.IsYolo()
-}
-
 func (m *App) openNextAgentPrompt() {
 	if len(m.agents.prompts) == 0 {
 		m.syncAgentPromptBlocking()
@@ -170,8 +164,8 @@ func (m *App) openNextAgentPrompt() {
 			m.removeAgentPrompt(state)
 			continue
 		}
-		if state.request.kind == agentPromptConfirmation && state.request.operation != conversation.PlanInvestigationHostOperation && state.request.operation != conversation.ModelSwitchOperation && m.agentYoloEnabled(state.request.agentID) {
-			m.ws.ResolveConfirmation(state.request.agentID, state.request.blockID, "allow")
+		if state.request.kind == agentPromptConfirmation && !conversation.RequiresHumanConsent(state.request.operation) && m.ws.YoloForAgent(state.request.agentID) {
+			// The session wakes its own waiters. Never send YOLO as a human answer.
 			m.removeAgentPrompt(state)
 			continue
 		}
@@ -296,10 +290,12 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState, takeFocus bool) {
 	var content ui.Component = state.confirmation
 	var focus ui.ComponentID
 	label := "Confirmation"
+	phase := statuscenter.AgentApproval
 	if state.request.operation == conversation.ModelSwitchOperation {
 		label = "Model switch"
 	}
 	if state.question != nil {
+		phase = statuscenter.AgentQuestion
 		content, focus, label = state.question, state.question.InitialFocus(), "Questions"
 	} else {
 		focus = state.confirmation.InitialFocus()
@@ -310,7 +306,7 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState, takeFocus bool) {
 		name = node.Label
 	}
 	m.openProjectionPanel(projection, ui.PanelEntry{
-		ID: state.panelID(), Title: name + ": " + label, OwnerID: state.request.agentID,
+		ID: state.panelID(), Title: name + ": " + label, OwnerID: state.request.agentID, TabStatus: agentTabStatus(phase),
 		Content: content, Closable: true, Policy: ui.PanelBlocking, BlockingGroup: "agent-prompts",
 		CloseAction: "agent-prompt.close", PreferredHeight: 12,
 		FocusID: focus,

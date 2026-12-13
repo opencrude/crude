@@ -13,6 +13,9 @@ func BoundResult(request Request, result Result, mutation bool) Result {
 	}
 	out := Result{RequestID: request.ID, OperationID: request.ID, State: Failed,
 		Fault: &Fault{Code: OperationFailed, Field: fault.Field, Message: "Control result rejected: " + fault.Message + "; inspect the original operation receipt and use a smaller bounded read where available. Do not repeat a mutation to recover output."}}
+	if !mutation {
+		out.Fault.Message = "Could not read the result: " + fault.Message + ". Check the command arguments and narrow the selection."
+	}
 	if id("operation_id", result.OperationID, true) == nil {
 		out.OperationID = result.OperationID
 	}

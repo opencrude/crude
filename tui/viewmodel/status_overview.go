@@ -91,6 +91,7 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 func headerGitChanges(changesIcon string, snapshot gitrepo.Snapshot) string {
 	var parts []string
 	if count := len(snapshot.Changes); count > 0 {
+		// Ghostty scales the Nerd Font pencil down if a digit occupies the next cell.
 		parts = append(parts, fmt.Sprintf("%s %d", changesIcon, count))
 	}
 	if snapshot.Ahead > 0 {
@@ -307,23 +308,19 @@ func speedIndicator(speed setting.Speed, nerd bool) (string, ui.SemanticColor) {
 		return "", ui.ColorMuted
 	}
 	name := ui.SpeedLabel(speed.Tier)
-	mark := ""
-	if nerd {
-		mark = "\uf0e7 "
-	}
-	if speed.Tier == "flex" {
-		mark = ""
-	}
 	switch speed.State {
 	case setting.SpeedUnsupported:
-		return mark + name + " unsupported", ui.ColorWarning
+		return name + " unsupported", ui.ColorWarning
 	case setting.SpeedUnavailable:
-		return mark + name + " unavailable", ui.ColorWarning
+		return name + " unavailable", ui.ColorWarning
 	}
 	if speed.Tier == "flex" {
 		return "Flex · slower", ui.ColorAccent2
 	}
-	return mark + name, ui.ColorAccent2
+	if nerd && (speed.Tier == "fast" || speed.Tier == "ultrafast") {
+		name = "\uf0e7 " + name
+	}
+	return name, ui.ColorAccent2
 }
 
 func agentHeaderUsageSegments(usage statuscenter.UsageSummary, target string) []shellheader.Segment {
@@ -789,10 +786,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		if m.isErrandAgent(node.ID) {
 			continue
 		}
-		label := node.Label
-		if label == "" {
-			label = "Main Agent"
-		}
+		label := m.agentLabel(node)
 		state, found := m.ws.Status().Agent(node.ID)
 		if !found {
 			state = statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentIdle, Detail: "Idle", ModelID: node.Model}

@@ -90,6 +90,9 @@ func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Contex
 	var store promptrefs.SessionStore
 	for _, owner := range a.ws.Sessions {
 		if owner.SessionID == in.SessionID {
+			if request.Method == coreprotocol.HistoryRecord && !owner.RetainPrompts() {
+				return func(context.Context) coreprotocol.Response { return rpccall.Respond(request, coreprotocol.Empty{}) }
+			}
 			store = owner.RefStore
 			break
 		}

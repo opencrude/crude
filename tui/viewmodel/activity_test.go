@@ -109,6 +109,7 @@ func TestTerminalOverlayIDsAreDynamicKeepRoute(t *testing.T) {
 
 func TestAgentSidebarProjectsAgentForest(t *testing.T) {
 	app := newFullTestApp(t)
+	app.Theme.Tree.Config.UseNerdFont = new(true)
 	root := app.ws.AgentMgr().AddOrchestrator("root", agentstate.New("root", nil, nil))
 	root.Category = "default"
 	child := app.ws.AgentMgr().AddSubAgent("child-a", "root", "Research", "model-a", "researcher", agentstate.New("child-a", nil, nil))
@@ -128,8 +129,12 @@ func TestAgentSidebarProjectsAgentForest(t *testing.T) {
 	if row := findSidebarAgent(t, app, "child-a"); row.Depth != 1 || row.TreeLast || row.Label != "Research" {
 		t.Fatalf("first child row=%#v", row)
 	}
-	if row := findSidebarAgent(t, app, "child-b"); row.Depth != 1 || !row.TreeLast || row.Label != "Build" {
+	if row := findSidebarAgent(t, app, "child-b"); row.Depth != 1 || !row.TreeLast || row.Label != "Build" || row.Icon != "\ueb08" {
 		t.Fatalf("last child row=%#v", row)
+	}
+	app.AgentView.Minimize("child-b", false)
+	if row := findSidebarAgent(t, app, "child-b"); row.Detail != "minimized" || row.Icon != "\ueaba" {
+		t.Fatalf("minimized child row=%#v", row)
 	}
 	child.State.Running = false
 	if row := findSidebarAgent(t, app, "root"); !row.Folded || len(app.agentSidebarItems()) != 2 {

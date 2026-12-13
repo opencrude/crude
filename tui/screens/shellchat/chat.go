@@ -39,6 +39,8 @@ type Screen struct {
 	list              *ui.VirtualList
 	scrollbar         *chatScrollbar
 	jumpLatest        *latestButton
+	privacy           *privacyButton
+	showPrivacy       bool
 	selection         textSelection
 	wheel             ui.WheelAccelState
 	wheelGesture      ui.WheelGesture
@@ -120,6 +122,41 @@ func (s *Screen) SetDocument(document bool) {
 	s.list.Scroll().SetAutoScroll(!document)
 }
 
+// IncognitoAction is a human-only request addressed to the clicked chat.
+const IncognitoAction = "shellchat.incognito"
+
+type privacyButton struct {
+	*ui.ToggleButton
+	screen *Screen
+}
+
+func (b *privacyButton) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	result := b.ToggleButton.Handle(ctx, evt)
+	if result.Action != nil {
+		result.Action.Payload = b.screen.agentID
+	}
+	return result
+}
+
+func (b *privacyButton) Tooltip() (string, ui.Rect, bool) {
+	text := "Clear this chat when you disconnect or terminate the agent."
+	if b.Checked() {
+		text = "Turn off Incognito before the first message."
+		if b.Semantics().Disabled {
+			text = "Incognito is locked after the first message. This chat clears on disconnect."
+		}
+	}
+	return text, ui.Rect{W: b.Bounds().W, H: b.Bounds().H}, !b.Bounds().Empty()
+}
+
+// SetPrivacy keeps the switch beside Idle, then shows the confirmed state.
+func (s *Screen) SetPrivacy(available, enabled, busy bool) {
+	s.showPrivacy = available || enabled || busy
+	s.privacy.SetChecked(enabled)
+	s.privacy.SetBusy(busy)
+	s.privacy.SetDisabled(!available || busy)
+}
+
 // SetActivity stores the activity view that the chat screen shows.
 func (s *Screen) SetActivity(activity statuscenter.AgentActivityView, frame int) {
 	s.activity = activity
@@ -166,6 +203,8 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 		list:    list,
 		surface: ui.ColorBg,
 	}
+	s.privacy = &privacyButton{ToggleButton: ui.NewToggleButton(ui.NewID(id, "incognito"), "Incognito", IncognitoAction, tokens), screen: s}
+	s.privacy.SetChip(true)
 	s.jumpLatest = &latestButton{Button: ui.NewButton(ui.NewID(id, "latest"), "↓ Latest", "shellchat.latest"), screen: s}
 	s.jumpLatest.SetVariant(ui.VariantSecondary)
 	s.jumpLatest.SetTokens(tokens)
@@ -317,6 +356,9 @@ func (s *Screen) Children() []ui.Component {
 	if s.latestVisible() {
 		children = append(children, s.jumpLatest)
 	}
+	if !s.privacy.Bounds().Empty() {
+		children = append(children, s.privacy)
+	}
 	if !s.reasoning.Bounds().Empty() {
 		children = append(children, s.reasoning)
 	}
@@ -408,8 +450,25 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.jumpLatest.Layout(ui.LayoutContext{}, ui.Rect{})
 	}
 	s.reasoning.Layout(ctx, ui.Rect{})
+	s.privacy.Layout(ctx, ui.Rect{})
 	if s.activitySet && ActivityRows(r.H) > 0 {
 		width := max(0, r.W-2*s.layout.padLR)
+		if s.showPrivacy && width >= 20 {
+			s.privacy.SetTokens(s.tokens)
+			s.privacy.SetSurfaceBackground(s.surface)
+			label := "Incognito"
+			if s.tokens.NerdFont() {
+				label = ui.IncognitoIcon.Prefix(true, label)
+			} else if s.privacy.Checked() {
+				label = "Incognito on"
+			} else {
+				label = "Incognito off"
+			}
+			s.privacy.SetLabel(label)
+			size := s.privacy.Measure(ctx, ui.Constraints{MaxW: width - 6, MaxH: 1})
+			s.privacy.Layout(ctx, ui.Rect{X: r.W - s.layout.padLR - size.W, Y: r.H - 1, W: size.W, H: 1})
+			width -= size.W + 1
+		}
 		s.activityStrip.Update(s.activity, width, s.th, s.tokens)
 		line, interactive := s.activityStrip.Presentation(s.activityFrame)
 		s.activityLine = line
@@ -427,6 +486,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	}
 	r := s.Bounds()
 	width := max(0, r.W-2*s.layout.padLR)
+	if rect := s.privacy.Bounds(); !rect.Empty() {
+		width -= rect.W + 1
+	}
 	s.activityLine.Paint(buf, ox+r.X+s.layout.padLR, oy+r.Y+r.H-1, width, s.tokens, nil, cell.NoColor)
 }
 

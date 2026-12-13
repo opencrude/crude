@@ -97,22 +97,91 @@ func (s *Session) recoverChildCollaborators(ctx context.Context, parentID string
 	return nil
 }
 
+func (o *Orchestrator) fenceStoppedInbox(generation uint64) {
+	// Children publish before leaving the active set. Snapshot before taking
+	// the journal cut: an outcome racing Stop must land on at least one side.
+	// Bound the set to still-live attempts, not the lifetime of the session.
+	if runner := o.subAgentRunner(); runner != nil {
+		active := runner.Manager().ActiveHandles()
+		o.turnMu.Lock()
+		stopped := make(map[string]string)
+		for _, child := range active {
+			runID, _ := child.RunIdentity()
+			id := string(child.Spec.ID)
+			if runID != "" && string(child.Spec.ParentID) == o.ID &&
+				(child.Spec.ParentTurn == generation || o.stoppedChildren[runID] == id) {
+				stopped[runID] = id
+			}
+		}
+		o.stoppedChildren = stopped
+		o.turnMu.Unlock()
+	}
+	if store := o.session.CollaborationStore(); store != nil {
+		sequence, err := store.LatestSequence(context.Background())
+		if err != nil {
+			o.passiveThrough.Store(-1)
+			if o.session.logger != nil {
+				o.session.logger.Warn("COLLAB", "stop_boundary_deferred", "agent_id", o.ID, "error", err.Error())
+			}
+			return
+		}
+		o.passiveThrough.Store(sequence)
+	}
+}
+
+// stoppedOutcome recognizes only work owned by a stopped attempt. A later
+// command can reuse the same handle, and a child can start another run.
+func (o *Orchestrator) stoppedOutcome(event collaboration.Event) (bool, error) {
+	if event.RunID == "" {
+		return false, nil
+	}
+	switch event.Kind {
+	case collaboration.EventCommandOutcome:
+		if event.SenderID == o.ID && event.Origin == collaboration.OriginRuntime {
+			run, err := o.session.CollaborationStore().Run(context.Background(), event.RunID)
+			// A parked attempt remains interrupted even after its incident is
+			// stopped. An unknown owner is evidence, not a reason to run or
+			// to retry a missing identity ahead of all later input forever.
+			if errors.Is(err, collaboration.ErrNotFound) {
+				return true, nil
+			}
+			return run.AgentID != o.ID || run.State == collaboration.RunCancelled || run.State == collaboration.RunInterrupted, err
+		}
+	case collaboration.EventRunOutcome, collaboration.EventReportPublished:
+		o.turnMu.Lock()
+		defer o.turnMu.Unlock()
+		return o.stoppedChildren[event.RunID] == event.SenderID, nil
+	}
+	return false, nil
+}
+
 func (s *Session) admitPassiveCollaboration(o *Orchestrator, sender EventSender) error {
 	release, available := s.beginIdleWork()
 	if !available {
 		return errors.New("session is reserved for core shutdown")
 	}
 	defer release()
-	if o.passiveThrough == 0 {
+	through := o.passiveThrough.Load()
+	if through == 0 {
 		return nil
 	}
 	store := s.CollaborationStore()
 	if store == nil {
 		return errors.New("passive collaboration runtime is unavailable")
 	}
+	if through < 0 {
+		sequence, err := store.LatestSequence(context.Background())
+		if err != nil {
+			return err
+		}
+		if !o.passiveThrough.CompareAndSwap(through, sequence) || sequence == 0 {
+			return nil
+		}
+		through = sequence
+	}
 	for {
 		deliveries, err := store.ReservePending(context.Background(), collaboration.ReserveRequest{
-			RecipientID: o.ID, RuntimeEpoch: o.RuntimeEpoch, ThroughSequence: o.passiveThrough,
+			RecipientID: o.ID, RuntimeEpoch: o.RuntimeEpoch, ThroughSequence: through,
 			Limit: 20, ExcludeKinds: []collaboration.EventKind{collaboration.EventLifecycleControl, collaboration.EventHumanSteering},
 		})
 		if errors.Is(err, collaboration.ErrUnavailable) {
@@ -122,23 +191,31 @@ func (s *Session) admitPassiveCollaboration(o *Orchestrator, sender EventSender)
 			return err
 		}
 		if len(deliveries) == 0 {
+			o.passiveThrough.CompareAndSwap(through, 0)
 			return nil
 		}
-		s.msgsMu.Lock()
-		revision := s.contextRevision
-		s.msgsMu.Unlock()
-		// Only this admission suffix belongs here. Including current context lets
-		// an audit history reference select an unrelated immutable human message.
-		messages := make([]provider.ChatMessage, 0, len(deliveries))
-		for _, delivery := range deliveries {
-			messages = append(messages, collaborationMessage(delivery))
-		}
-		if _, err := s.commitCollaborationAdmissions(s.db, s.sessionID, s.sessionID, o.ID, "", o.RuntimeEpoch, revision, collaborationDeltas(deliveries, messages, o.ID), deliveries); err != nil {
-			s.releaseCollaborationReservations(o.ID, o.RuntimeEpoch, deliveries, "passive resume admission failed")
+		if err := s.commitPassiveDeliveries(o, sender, deliveries); err != nil {
 			return err
 		}
-		for _, delivery := range deliveries {
-			sender.SendAgentEventWithID("collaboration_message", delivery.Event, o.ID)
-		}
 	}
+}
+
+func (s *Session) commitPassiveDeliveries(o *Orchestrator, sender EventSender, deliveries []collaboration.PendingDelivery) error {
+	s.msgsMu.Lock()
+	revision := s.contextRevision
+	s.msgsMu.Unlock()
+	// Only this admission suffix belongs here. Including current context lets
+	// an audit history reference select an unrelated immutable human message.
+	messages := make([]provider.ChatMessage, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		messages = append(messages, collaborationMessage(delivery))
+	}
+	if _, err := s.commitCollaborationAdmissions(s.db, s.sessionID, s.sessionID, o.ID, "", o.RuntimeEpoch, revision, collaborationDeltas(deliveries, messages, o.ID), deliveries); err != nil {
+		s.releaseCollaborationReservations(o.ID, o.RuntimeEpoch, deliveries, "passive admission failed")
+		return err
+	}
+	for _, delivery := range deliveries {
+		sender.SendAgentEventWithID("collaboration_message", delivery.Event, o.ID)
+	}
+	return nil
 }

@@ -2513,7 +2513,7 @@ func (m *Model) CategoryItems() []ui.ListItem {
 }
 
 // railWorkspaceMarker tags a page whose values this workspace changes.
-var railWorkspaceMarker = ui.ActionIcon{Text: "W", Nerd: "\ueaf7"}
+var railWorkspaceMarker = ui.ActionIcon{Text: "W", Nerd: "\uea73"} // cod-edit
 
 func (m *Model) workspaceOverridesPage(index int) bool {
 	switch index {
@@ -2969,6 +2969,7 @@ func (m *Model) collectUI(cfg *setting.UI) {
 		cfg.SessionClear = setting.SessionClear{KeepPrompts: m.value(catUI, "clear-keep-prompts") == "on", KeepMemory: m.value(catUI, "clear-keep-memory") == "on", KeepBoard: m.value(catUI, "clear-keep-board") == "on"}
 		cfg.ModelSwitchContext = setting.ModelSwitchMode(explicitChoice(m.value(catUI, fieldModelSwitchContext), string(setting.ModelSwitchAsk)))
 		cfg.SkipLFSTrackConfirmation = m.value(catUI, fieldLFSConfirm) == "off"
+		cfg.SkipAgentStopConfirmation = m.value(catUI, fieldAgentStopConfirm) == "off"
 		cfg.SkipWorkspaceSwitchConfirmation = m.value(catUI, fieldWorkspaceSwitchConfirm) == "off"
 	}
 	m.collectDesktopNotifications(&cfg.DesktopNotifications)

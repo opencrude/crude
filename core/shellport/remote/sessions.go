@@ -13,6 +13,12 @@ import (
 	"crude/workspace"
 )
 
+// SetIncognito requests a privacy change for a new conversation. Only a core
+// snapshot changes the visible state.
+func (w *Workspace) SetIncognito(ctx context.Context, id string, enabled bool) error {
+	return w.call(ctx, coreprotocol.SessionIncognito, &coreprotocol.IncognitoRequest{SessionID: id, Enabled: enabled}, &coreprotocol.Empty{})
+}
+
 func (w *Workspace) Sessions() []*workspace.Session { return w.view.Sessions }
 func (w *Workspace) SessionsByID() map[string]*workspace.Session {
 	return w.view.SessionsByID

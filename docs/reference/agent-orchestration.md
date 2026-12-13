@@ -104,8 +104,13 @@ per-turn budget. They share only the persisted reviewer policy and connection.
 Each agent also counts its own reviewer blocks: they go back to that agent,
 and its third block in a row asks the user (see
 [settings](settings.md#agents-catalog)).
-The owning session's live YOLO state bypasses reviewer and confirmation for the
-root plus its complete descendant tree; another root/session remains isolated.
+The owning session's live YOLO state skips ordinary review and confirmation
+for already permitted actions throughout that root's descendant tree. Enabling
+it wakes pending permission checks; a queued human answer wins. The shell
+never records an automatic decision as human consent. Another root is isolated.
+YOLO cannot grant tools, expand claims or write scope, waive hard blocks,
+change a read-only or Plan policy, bypass capability limits, answer questions
+or consent to host access or model handoff.
 When confirmation is still required, the currently painted agent chat uses its
 session dock, while background sessions/agents and editor views use the global
 owner-correlated modal without switching the user's active view.

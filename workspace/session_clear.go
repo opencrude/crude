@@ -22,12 +22,76 @@ import (
 	"crude/agent/worktree"
 	"crude/internal/fileuri"
 	"crude/internal/retry"
+	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
 )
 
 const clearPendingPrefix = "session_clear:"
+const incognitoPrefix = "incognito:"
+
+// PrepareIncognito captures the exact open session. Only a new root can opt in.
+func (w *Workspace) PrepareIncognito(id string, enabled bool) (func(context.Context) error, error) {
+	owner := w.SessionsByID[id]
+	if !validClearID(id) || owner == nil || !owner.CanIncognito || owner.Incognito == enabled || owner.backend == nil || SessionIsErrand(owner) || w.WorkspaceDB == nil || w.WorkspaceDir == "" {
+		return nil, errors.New("start a new empty session to use Incognito")
+	}
+	backend, db := owner.backend, w.WorkspaceDB.DB
+	return func(ctx context.Context) error {
+		// New roots can still be registering when the user clicks the switch.
+		// Retry only a transient reservation, never an occupied conversation.
+		deadline, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		release, err := backend.BeginIncognito(deadline)
+		for attempt := 1; errors.Is(err, conversation.ErrIdleSettling); attempt++ {
+			if retry.Wait(deadline, retry.Exponential(attempt, 5*time.Millisecond, 100*time.Millisecond)) != nil {
+				return errors.New("the session is still starting. Try Incognito again")
+			}
+			release, err = backend.BeginIncognito(deadline)
+		}
+		if err != nil {
+			return err
+		}
+		defer release()
+		if enabled {
+			if _, err = db.ExecContext(ctx, `INSERT INTO workspace_metadata(key,value) VALUES(?,?)`, incognitoPrefix+id, id); err != nil {
+				return err
+			}
+		} else {
+			result, err := db.ExecContext(ctx, `DELETE FROM workspace_metadata WHERE key=? AND value=?`, incognitoPrefix+id, id)
+			if err != nil {
+				return err
+			}
+			if n, err := result.RowsAffected(); err != nil || n != 1 {
+				return errors.New("the Incognito session marker changed")
+			}
+		}
+		backend.SetIncognito(enabled)
+		return nil
+	}, nil
+}
+
+// ApplyIncognito publishes privacy only after the backend has accepted it.
+func (w *Workspace) ApplyIncognito(id string, enabled bool) {
+	owner := w.SessionsByID[id]
+	owner.Incognito = enabled
+	owner.installSettings(owner.backend.SettingsSnapshots())
+	w.agentRevision++
+}
+
+func (w *Workspace) incognitoClear(id string) *SessionClear {
+	return &SessionClear{db: w.WorkspaceDB, history: w.LocalHistory, status: w.Status, root: w.RootPath, dir: filepath.Join(w.WorkspaceDir, "sessions"), id: id, incognito: true}
+}
+
+// The marker survives a crash or a failed removal. Transfer it atomically to
+// the normal pending-clear journal after the owner has joined.
+func (op *SessionClear) eraseIncognito(ctx context.Context) error {
+	if err := op.commit(ctx); err != nil {
+		return err
+	}
+	return op.finish(ctx, nil)
+}
 
 type sessionClearRetention struct {
 	Keep     setting.SessionClear
@@ -47,6 +111,7 @@ type SessionClear struct {
 	keep                 setting.SessionClear
 	sessionIDs           []string
 	closed               bool
+	incognito            bool
 }
 
 func validClearID(id string) bool {
@@ -73,6 +138,9 @@ func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 		op.execution = w.Executions.Service
 	}
 	if owner := w.SessionsByID[id]; owner != nil {
+		if owner.Incognito {
+			return nil, errors.New("terminate the Incognito agent to remove its conversation")
+		}
 		if SessionIsErrand(owner) {
 			return nil, errors.New("you cannot clear Workspace Errand")
 		}
@@ -265,7 +333,19 @@ func (op *SessionClear) commit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Equal(sessions, op.sessionIDs) {
+	if op.incognito {
+		// Private prompts never enter application history. Do not touch unrelated
+		// historical entries or require the optional global history service.
+		op.keep = setting.SessionClear{KeepPrompts: true}
+		op.sessionIDs = sessions
+		result, err := tx.ExecContext(ctx, `DELETE FROM workspace_metadata WHERE key=? AND value=?`, incognitoPrefix+op.id, op.id)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return errors.New("the Incognito session marker changed")
+		}
+	} else if !slices.Equal(sessions, op.sessionIDs) {
 		return errors.New("the session’s agents changed. Review Clear session again")
 	}
 	if err := collaboration.ClearSession(ctx, tx, op.id, op.keep.KeepBoard); err != nil {
@@ -358,7 +438,7 @@ func (w *Workspace) FinishPendingSessionClears(ctx context.Context, clearPrompts
 	if w.WorkspaceDB == nil {
 		return nil
 	}
-	rows, err := w.WorkspaceDB.DB.QueryContext(ctx, `SELECT key,value FROM workspace_metadata WHERE substr(key,1,?)=?`, len(clearPendingPrefix), clearPendingPrefix)
+	rows, err := w.WorkspaceDB.DB.QueryContext(ctx, `SELECT key,value FROM workspace_metadata WHERE substr(key,1,?)=? OR substr(key,1,?)=?`, len(clearPendingPrefix), clearPendingPrefix, len(incognitoPrefix), incognitoPrefix)
 	if err != nil {
 		return err
 	}
@@ -368,6 +448,14 @@ func (w *Workspace) FinishPendingSessionClears(ctx context.Context, clearPrompts
 		if err := rows.Scan(&name, &raw); err != nil {
 			_ = rows.Close()
 			return err
+		}
+		if id, ok := strings.CutPrefix(name, incognitoPrefix); ok {
+			if !validClearID(id) || raw != id || w.SessionsByID[id] != nil {
+				_ = rows.Close()
+				return errors.New("invalid or active Incognito session marker")
+			}
+			pending = append(pending, *w.incognitoClear(id))
+			continue
 		}
 		id := strings.TrimPrefix(name, clearPendingPrefix)
 		var saved sessionClearRetention
@@ -391,7 +479,11 @@ func (w *Workspace) FinishPendingSessionClears(ctx context.Context, clearPrompts
 		return err
 	}
 	for i := range pending {
-		err = errors.Join(err, pending[i].finish(ctx, clearPrompts))
+		if pending[i].incognito {
+			err = errors.Join(err, pending[i].eraseIncognito(ctx))
+		} else {
+			err = errors.Join(err, pending[i].finish(ctx, clearPrompts))
+		}
 	}
 	return err
 }

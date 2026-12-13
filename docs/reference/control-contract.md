@@ -36,7 +36,29 @@ in force.
 
 Discovery matches by words: commands containing every word of the query are
 returned (words in the command ID rank first); when none contains them all,
-commands are ranked by how many they contain. Simple plurals match.
+commands are ranked by how many they contain. Simple plurals match. Native `crude_commands` returns at most 16 matches per
+page. A broad search gives summaries; pass the last item's `next` back to
+`crude_commands` for more, or query the exact ID for its input schema. The
+full typed catalog remains the authority for admission and MCP.
+
+`settings.get` returns an overview and section names, not the shell bootstrap
+payload. Use `scope` (`workspace` by default, `application`, or `session`),
+`path` for one section or leaf, or `query` for keywords such as `auto review`.
+The workspace result distinguishes effective values and explicit overrides.
+Pass `next` as the entire arguments object; changed settings invalidate its
+cursor. `settings.fields` is the detailed field schema and editability read.
+A setting's visibility never grants write authority. A successful write names
+the scope and field instead of replaying the complete settings snapshot.
+
+`shell.inspect` reports the viewer and Incognito state without the draft. Pass
+`next` to inspect later tabs. For valid JSON results too large for the 64 KiB
+value ceiling, domain and shell workers can return a bounded first page.
+Use `operation.output` or `shell.output` as indicated by `view`, with `next`
+as `arguments.page`. Join the JSON string records in order. This does not
+execute the original command. The existing inspection retention limits apply
+(two minutes, four snapshots per owner, 4 MiB per encoded observation). If
+retention fails or expires, narrow the read or inspect the original mutation
+receipt. Never reissue a mutation to retrieve its result.
 
 MCP connections and their secrets are agent-manageable for the user through
 `capabilities.inspect` (read), `capabilities.set_secret` (write),

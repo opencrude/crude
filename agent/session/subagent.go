@@ -682,7 +682,6 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	a.AsyncMgr = commandrun.NewWithLogger(r.session.logger)
 	a.AsyncMgr.SetShell(r.session.agentShell)
 	a.CommandShell = r.session.agentShell
-	r.session.observeCommandOutcomes(a.AsyncMgr, string(spec.ID))
 	if err := a.AsyncMgr.SetTempDir(childTempDir); err != nil {
 		if subDB != nil {
 			_ = sessiondb.CloseSession(subDB, subSessionID)
@@ -760,6 +759,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		}
 		handle.SetRunIdentity(run.ID, run.Version)
 		a.RunID = run.ID
+		r.session.observeCommandOutcomes(a.AsyncMgr, string(spec.ID), run.ID)
 		if err := r.prepareChildExecution(ctx, &spec, run.ID); err != nil {
 			return nil, fmt.Errorf("prepare child execution: %w", err)
 		}
@@ -1182,7 +1182,6 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	live.AsyncMgr = commandrun.NewWithLogger(r.session.logger)
 	live.AsyncMgr.SetShell(r.session.agentShell)
 	live.CommandShell = r.session.agentShell
-	r.session.observeCommandOutcomes(live.AsyncMgr, string(spec.ID))
 	recoveryAsync = live.AsyncMgr
 	if err := live.AsyncMgr.SetTempDir(childTempDir); err != nil {
 		return parkResume(turnloop.RecoveryFailureStorage, err)
@@ -1224,6 +1223,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		}
 		handle.SetRunIdentity(run.ID, run.Version)
 		live.RunID = run.ID
+		r.session.observeCommandOutcomes(live.AsyncMgr, string(spec.ID), run.ID)
 		if spec.ExecutionID != "" {
 			service, err := r.session.executionService()
 			if err != nil {
@@ -2880,20 +2880,19 @@ func (r *SubAgentRunner) executeSubAgentCommandAutoPromote(ctx context.Context, 
 	}
 
 	isReadOnlyExec := a.Policy.AllowedCapabilities[safety.CanExecuteReadOnly] && !a.Policy.AllowedCapabilities[safety.CanExecute]
-	if !r.session.YoloEnabled() {
-		sr := safety.CheckCommandSafetyWithPolicy(cmd, r.session.logger, a.CommandPolicyFor("execute_command", params))
-		if sr.Risk.IsAlwaysBlocked() {
-			errMsg := fmt.Sprintf("Command blocked: %s\nSuggestion: %s", sr.Reason, sr.Suggestion)
-			r.session.logger.Warn("SAFETY", "blocked", "command", cmd, "reason", sr.Reason)
-			return tools.ToolResult{Content: errMsg, AgentHint: rootprompt.HintDenied, Outcome: toolresult.Outcome{State: toolresult.Denied}}, fmt.Errorf("%s", errMsg)
-		}
-		if sr.NeedsConfirmation() {
-			r.session.logger.Info("SAFETY", "risky", "command", cmd, "risk", sr.Risk.String())
-		}
-		if isReadOnlyExec && sr.Risk != safety.RiskSafe {
-			return tools.ToolResult{AgentHint: rootprompt.HintDenied, Outcome: toolresult.Outcome{State: toolresult.Denied}},
-				fmt.Errorf("read-only execution does not allow this command (risk: %s): %s", sr.Risk, sr.Reason)
-		}
+	// YOLO skips the prompt, never a dispatch-time safety check.
+	sr := safety.CheckCommandSafetyWithPolicy(cmd, r.session.logger, a.CommandPolicyFor("execute_command", params))
+	if sr.Risk.IsAlwaysBlocked() {
+		errMsg := fmt.Sprintf("Command blocked: %s\nSuggestion: %s", sr.Reason, sr.Suggestion)
+		r.session.logger.Warn("SAFETY", "blocked", "command", cmd, "reason", sr.Reason)
+		return tools.ToolResult{Content: errMsg, AgentHint: rootprompt.HintDenied, Outcome: toolresult.Outcome{State: toolresult.Denied}}, fmt.Errorf("%s", errMsg)
+	}
+	if sr.NeedsConfirmation() {
+		r.session.logger.Info("SAFETY", "risky", "command", cmd, "risk", sr.Risk.String())
+	}
+	if isReadOnlyExec && sr.Risk != safety.RiskSafe {
+		return tools.ToolResult{AgentHint: rootprompt.HintDenied, Outcome: toolresult.Outcome{State: toolresult.Denied}},
+			fmt.Errorf("read-only execution does not allow this command (risk: %s): %s", sr.Risk, sr.Reason)
 	}
 
 	cwd := getStrParam(params, "cwd")

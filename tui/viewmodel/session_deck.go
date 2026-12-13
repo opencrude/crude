@@ -248,7 +248,15 @@ func (m *App) sessionDecisionPending() bool {
 		return true
 	}
 	projection := m.activeSessionDeck()
-	return projection != nil && projection.decisionAgentID != "" && projection.deck.IsOpen()
+	if projection == nil {
+		return false
+	}
+	for _, prompt := range m.agents.stopping {
+		if prompt.projection == projection {
+			return true
+		}
+	}
+	return projection.decisionAgentID != "" && projection.deck.IsOpen()
 }
 
 // sessionDeckCapturesInput reports explicit deck focus. A docked panel is
@@ -342,6 +350,9 @@ func (m *App) applyPendingSessionDeckFocus(projection *sessionProjection) {
 }
 
 func (m *App) resolveSessionDecision(msg decision.ResultMsg) tea.Cmd {
+	if msg.Purpose == "stop-agent" {
+		return m.resolveStopAgent(msg)
+	}
 	_, projection := m.sessions.projections.projectionForDecision(msg.Target)
 	if projection == nil || projection.decisionAgentID == "" {
 		return nil
@@ -377,10 +388,5 @@ func (m *App) resolveSessionDecision(msg decision.ResultMsg) tea.Cmd {
 func (m *App) setAgentYolo(agentID string, enabled bool) {
 	if !m.ws.SetYoloForAgent(agentID, enabled) {
 		m.notifyStatus(statuscenter.SeverityError, "safety", "YOLO mode was not changed", "The owning session is no longer available.", statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: agentID})
-		return
-	}
-	node := m.ws.AgentMgr().OrchestratorFor(agentID)
-	if node != nil && m.ws.SessionsByAgent()[node.ID] == m.ActiveSession {
-		m.OverlayState.SetYolo(m.ws.YoloForAgent(agentID))
 	}
 }

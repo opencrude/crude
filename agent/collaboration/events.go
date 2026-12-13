@@ -219,6 +219,15 @@ func (store *Store) publishTx(ctx context.Context, tx *sql.Tx, request PublishRe
 	return PublishResult{Event: event, Deliveries: deliveries}, nil
 }
 
+// LatestSequence captures the committed journal boundary without loading bodies.
+func (store *Store) LatestSequence(ctx context.Context) (int64, error) {
+	var sequence int64
+	err := store.readTransaction(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT last_sequence FROM collaboration_state WHERE singleton=1`).Scan(&sequence)
+	})
+	return sequence, err
+}
+
 func (store *Store) ReservePending(ctx context.Context, request ReserveRequest) ([]PendingDelivery, error) {
 	if err := validateIdentity("recipient_id", request.RecipientID, 256); err != nil {
 		return nil, err

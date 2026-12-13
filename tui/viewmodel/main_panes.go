@@ -111,6 +111,7 @@ func (p *mainPaneLayout) group(id window.GroupID) *mainPaneGroup {
 	tabs.SetDraggable(true)
 	tabs.SetTooltipFunc(p.app.tabTooltip)
 	tabs.SetIconFunc(p.app.tabIcon)
+	tabs.SetStatusFunc(p.app.tabStatus)
 	g := &mainPaneGroup{Base: ui.NewBase(base), id: id, tabs: tabs, empty: newEmptyMainPane(ui.NewID(base, "empty"), id)}
 	p.groups[id] = g
 	return g
@@ -142,8 +143,7 @@ func (p *mainPaneLayout) view(tab *window.Tab) *mainPaneView {
 			v.editor = shelleditor.NewWithID(p.app.Theme, ui.NewID(base, "editor"))
 		}
 		v.editor.Bind(p.app.editorForTab(tab.ID))
-		v.markdown = p.markdownScreen(tab, false)
-		v.notebook = p.notebookScreen(tab)
+		p.syncDocumentPreview(tab, v, p.app.editorForTab(tab.ID), false)
 	}
 	p.views[tab.ID] = v
 	return v

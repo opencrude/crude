@@ -386,7 +386,7 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 			if panel := projection.deck.Active(); panel == nil || panel.ID != sessionDecisionPanelID || projection.decisionAgentID == "" {
 				t.Fatal("using the dock answered or discarded the pending decision")
 			}
-			if app.OverlayState.IsYolo() {
+			if app.ws.YoloForAgent(app.AgentView.ActiveID()) {
 				t.Fatal("navigation enabled YOLO without an explicit answer")
 			}
 			// Non-modal for the human is not permission for automation: a

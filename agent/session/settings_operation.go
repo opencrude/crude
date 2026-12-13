@@ -193,12 +193,12 @@ func (s *Session) resetSessionSettingsLocked() error {
 	s.memoryOverride = nil
 	s.maxSubAgentsOverride = nil
 	s.turnLogsOverride = nil
+	s.applyTurnLogsLocked()
 	s.applySubAgentLimitLocked()
 	if s.runtimeProfile != nil {
 		s.runtimeProfile.UpdateBase(s.cfg)
 	}
 	s.provider = configuredProvider
-	s.logger.SetTurnEnabled(s.cfg.TurnLogsEnabled)
 	s.recordDelegationChange(oldDelegation, s.cfg.IsMultiAgentEnabled())
 	s.wakeAllRecoveries()
 	return nil

@@ -142,7 +142,7 @@ func (w *Workspace) ReadExternalClientFile(ctx context.Context, value string) ([
 // ListSavedWorkspaces returns the workspaces that the core has saved.
 func (w *Workspace) ListSavedWorkspaces(ctx context.Context) ([]projectstore.Info, error) {
 	var out coreprotocol.WorkspaceInfos
-	err := w.call(ctx, coreprotocol.SavedWorkspaces, &coreprotocol.Empty{}, &out)
+	err := w.callCancellable(ctx, coreprotocol.SavedWorkspaces, &coreprotocol.Empty{}, &out)
 	return out, err
 }
 

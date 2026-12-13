@@ -66,7 +66,13 @@ func StructSchema(t reflect.Type) map[string]any {
 // when any exist (terms in the command ID rank first); otherwise commands are
 // ranked by how many words they contain, so a natural phrase still finds the
 // right command instead of requiring one exact substring.
-func Catalog(query string) []Descriptor {
+func Catalog(query string) []Descriptor { return catalogMatches(query, MaxPageLimit) }
+
+// CatalogMatches returns all matching descriptors for a paginated consumer.
+// Filter permissions before applying the delivery limit.
+func CatalogMatches(query string) []Descriptor { return catalogMatches(query, len(commandCatalog)) }
+
+func catalogMatches(query string, limit int) []Descriptor {
 	terms := catalogTerms(query)
 	type ranked struct {
 		descriptor Descriptor
@@ -104,8 +110,8 @@ func Catalog(query string) []Descriptor {
 		}
 		return matches[i].score > matches[j].score
 	})
-	out := make([]Descriptor, 0, min(len(matches), MaxPageLimit))
-	for _, match := range matches[:min(len(matches), MaxPageLimit)] {
+	out := make([]Descriptor, 0, min(len(matches), limit))
+	for _, match := range matches[:min(len(matches), limit)] {
 		out = append(out, match.descriptor.Clone())
 	}
 	return out
@@ -192,9 +198,15 @@ var commandCatalog = func() []Descriptor {
 	add := func(id string, scope Scope, effect Effect, description, properties string, required ...string) {
 		out = append(out, catalogCommand(id, scope, effect, description, properties, required...))
 	}
+	for _, entry := range []struct {
+		id    string
+		scope Scope
+	}{{DomainOutput, Domain}, {ShellOutput, Shell}} {
+		add(entry.id, entry.scope, Read, "Continue a large JSON output without repeating the action. Pass the returned next object as page.", `{"page":{"type":"object","properties":{"snapshot_id":{"type":"string"},"view":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"max_bytes":{"type":"integer"}},"required":["snapshot_id"],"additionalProperties":false}}`, "page")
+	}
 	add("lsp.recheck", Domain, Execute, "Ask the running language servers for fresh results without restarting them, as Problems Refresh does: open files are sent again, pull servers report again, files with problems are named to their server and Crude checks closed files again. Only failed servers restart. Results show freshness rechecking until replaced; read diagnostics.workspace again for them.", `{}`)
 	add("lsp.restart", Domain, Execute, "Restart one language server by its exact ID from diagnostics.workspace page.view=lsp, or use all to restart every server. Use it for a failed server or one that keeps a wrong result after lsp.recheck; a restart discards the server's index. Commits the restart request, not successful initialization. Read diagnostics.workspace again for results. Does not change launch settings or workspace trust.", `{"server":{"type":"string","description":"Exact server ID from the lsp view, or all."}}`, "server")
-	add("settings.get", Domain, Read, "Read redacted settings and exact revisions. Session scope requires target.session_id.", `{"scope":{"type":"string","enum":["application","workspace","session"],"description":"Defaults to workspace."}}`)
+	add("settings.get", Domain, Read, "Inspect settings. No arguments: overview and sections. Use path (editor, agents.Categories, safety.auto_permission) or query (auto review, model, tab size). Pass next as arguments for more. Session uses target.session_id.", `{"scope":{"type":"string","enum":["application","workspace","session"],"description":"Defaults to effective workspace settings."},"path":{"type":"string"},"query":{"type":"string"},"cursor":{"type":"string"}}`)
 	add("settings.fields", Domain, Read, "Discover exact ordinary JSON field paths, redacted values, schemas, ownership and revisions. Echo cursor for the next bounded page.", `{"scope":{"type":"string","enum":["application","workspace","session"]},"prefix":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":128},"cursor":{"type":"string"}}`, "scope", "limit")
 	add("capabilities.inspect", Domain, Read, "List MCP connections, available and disabled tools, skills and stored secret names. Supply a connection id to see its tool names, saved effect rules and switches, including while disconnected. No secret values.", `{"id":{"type":"string"}}`)
 	add("capabilities.set_secret", Domain, Write, "Store a credential in Crude's secret store for the user, e.g. a search API key they gave you (EXA_API_KEY, BRAVE_SEARCH_API_KEY, TAVILY_API_KEY, SEARXNG_URL, JINA_API_KEY for the built-in web tools). Connections reference it as secret:NAME and reconnect to use it. Never echo the value back.", `{"name":{"type":"string","description":"Secret name, e.g. EXA_API_KEY"},"secret":{"type":"string","description":"The credential value (write-only)"}}`, "name", "secret")
@@ -329,7 +341,7 @@ var commandCatalog = func() []Descriptor {
 		id, desc, props string
 		required        []string
 	}{
-		{"shell.inspect", "Inspect open editor tabs of the exact originating shell without private drafts. Include document diagnostics to see which open revisions have reported problems. Missing or out-of-date checks do not mean the file is clean.", `{"include_diagnostics":{"type":"boolean"}}`, nil},
+		{"shell.inspect", "Inspect tabs of the originating shell without private drafts. Pass next as arguments for later tabs. Include document diagnostics to see which open revisions have reported problems. Missing or out-of-date checks do not mean the file is clean.", `{"include_diagnostics":{"type":"boolean"},"tab_offset":{"type":"integer","minimum":0},"revision":{"type":"integer","minimum":1}}`, nil},
 		{"shell.controls", "Inspect bounded semantic control nodes.", `{"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":128}}`, []string{"limit"}},
 		{"tree.set_visible", "Set this shell's tree visibility.", `{"visible":{"type":"boolean"}}`, []string{"visible"}},
 		{"tree.set_width", "Set tree width in terminal columns.", `{"columns":{"type":"integer","minimum":8}}`, []string{"columns"}},

@@ -68,7 +68,10 @@ root before calling the readers.
   implementation fills the same replica types (`coreclient.WorkspaceView` already
   mirrors `AgentMgr`, `PaneMgr`, `Sessions*`, `SessionForAgent`, `AgentActivity`,
   `AgentModelIdentity`, `AgentTurnActive`, `YoloForAgent`, `UsageSummary`,
-  `LoadAppSettings`, `AppDefaults`).
+  `LoadAppSettings`, `AppDefaults`). `YoloForAgent` reads the owning
+  root's confirmed snapshot. Queueing a mode change does not change the
+  replica or answer a prompt. A root delta updates the whole family without
+  rewriting child snapshots.
 - **Lazy construction is explicit.** The shell used to create missing services by
   assigning promoted fields (`m.Git = workspace.NewGitService(...)`). That is now
   `EnsureGit()`, `EnsureDocuments(bus)` and `EnsureTerminals()`. Remote

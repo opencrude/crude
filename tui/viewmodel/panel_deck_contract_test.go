@@ -210,7 +210,7 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if projection.deck.IsOpen() {
 			t.Fatal("YOLO Esc should close panel")
 		}
-		if app.OverlayState.IsYolo() {
+		if app.ws.YoloForAgent(app.AgentView.ActiveID()) {
 			t.Fatal("YOLO Esc must resolve disabled")
 		}
 		if app.composer.input.Value() != "must-not-leak" {

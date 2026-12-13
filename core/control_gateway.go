@@ -74,7 +74,7 @@ func (r *actorControlRuntime) Describe(ctx context.Context, caller control.Calle
 	if _, err := r.actor.controlCallerContext(ctx, caller, target); err != nil {
 		return nil, err
 	}
-	return control.Catalog(query), nil
+	return control.CatalogMatches(query), nil
 }
 
 func (r *actorControlRuntime) Resolve(ctx context.Context, request control.Request) (control.Descriptor, error) {
@@ -625,6 +625,9 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 				result = control.Result{RequestID: in.ID, OperationID: in.ID, State: control.Committed}
 			} else {
 				result = run(command.ctx)
+				if len(result.Output) > control.MaxValueBytes {
+					result = control.PageOutput(command.ctx, &a.runtime.inspections, control.OutputOwner(in, control.ShellOwner(owner)), control.DomainOutput, in, result)
+				}
 			}
 		}()
 		completion := make(chan coreprotocol.Response, 1)

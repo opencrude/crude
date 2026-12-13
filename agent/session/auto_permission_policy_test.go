@@ -162,8 +162,14 @@ func TestYoloPolicyIsInheritedByOneSessionTreeOnly(t *testing.T) {
 			t.Fatalf("%s did not inherit second session policy", name)
 		}
 	}
+	waiting := secondChild.PermissionPolicyChanged()
 	first.SetYolo(false)
 	second.SetYolo(true)
+	select {
+	case <-waiting:
+	default:
+		t.Fatal("enabling YOLO did not wake the child's pending permission request")
+	}
 	if firstRoot.YoloMode() || firstChild.YoloMode() || !secondRoot.YoloMode() || !secondChild.YoloMode() {
 		t.Fatal("live session-scoped YOLO toggle leaked across independent trees")
 	}

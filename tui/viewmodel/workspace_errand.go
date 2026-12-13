@@ -8,6 +8,8 @@ import (
 
 	"crude/agent/provider"
 	"crude/internal/retry"
+	"crude/tui/screens/panelchrome"
+	"crude/tui/ui"
 	"crude/types/statuscenter"
 	"crude/workspace"
 	"crude/workspace/agentstate"
@@ -50,7 +52,11 @@ func (m *App) agentLabel(node *agentstate.Node) string {
 	if node != nil && node.IsOrchestrator() && workspace.SessionIsErrand(m.ws.SessionsByAgent()[node.ID]) {
 		return "Errand"
 	}
-	return workspace.AgentDisplayLabel(node)
+	label := workspace.AgentDisplayLabel(node)
+	if node != nil && m.incognitoAgent(node.ID) {
+		return ui.IncognitoIcon.ForFont(panelchrome.NerdFont(m.Theme)) + " " + label
+	}
+	return label
 }
 
 // agentStatus is the short user text of an agent's state for tab tooltips.

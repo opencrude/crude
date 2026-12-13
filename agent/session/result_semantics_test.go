@@ -23,6 +23,7 @@ func TestChildPolicyRefusalsKeepHintsPrivateAndCannotPerformEffects(t *testing.T
 		t.Fatal(err)
 	}
 	defer s.Close()
+	s.SetYolo(true)
 	root := t.TempDir()
 	s.SetWorkDir(root)
 	path := filepath.Join(root, "victim")
@@ -38,6 +39,7 @@ func TestChildPolicyRefusalsKeepHintsPrivateAndCannotPerformEffects(t *testing.T
 	})
 	policy := safety.ReadOnlyPolicy()
 	live := turnloop.NewAgent(nil, "policy-test", s.logger)
+	s.bindAgentPermissionPolicy(live)
 	live.Policy = policy
 	handle := &turnloop.SubAgentHandle{Agent: live}
 	fn := runner.buildProxiedToolFn(turnloop.SubAgentSpec{ID: "child", PolicyName: "read-only", Policy: policy}, handle)

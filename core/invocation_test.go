@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -13,7 +14,8 @@ import (
 	"crude/workspace"
 )
 
-func TestInvocationTypedCoreJourney(t *testing.T) {
+func newInvocationRuntime(t *testing.T) *Runtime {
+	t.Helper()
 	setCoreTestHome(t, t.TempDir())
 	r, err := New(func(root string) (*workspace.Workspace, error) {
 		w := workspace.NewWorkspace(root, "saved-model", "tester", setting.Settings{}, coreTestLogger{})
@@ -28,6 +30,11 @@ func TestInvocationTypedCoreJourney(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return r
+}
+
+func TestInvocationTypedCoreJourney(t *testing.T) {
+	r := newInvocationRuntime(t)
 	defer r.Close()
 	c, err := r.Connect("invocation-client")
 	if err != nil {
@@ -82,5 +89,60 @@ func TestInvocationTypedCoreJourney(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestIncognitoCarrierLossSkipsReconnectGrace(t *testing.T) {
+	r := newInvocationRuntime(t)
+	t.Cleanup(func() { _ = r.Close() })
+	r.SetSessionGrace(time.Minute)
+	client := deliveryClient(t, r, func(coreprotocol.Open, bool) bool { return false })
+	ctx := t.Context()
+	var attached coreprotocol.AttachResult
+	if err := client.Call(ctx, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: t.TempDir()}, &attached); err != nil {
+		t.Fatal(err)
+	}
+	create := func() string {
+		var session workspace.NewSessionResult
+		if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{}, &session); err != nil || session.SessionID == "" {
+			t.Fatal(err, session.Error)
+		}
+		return session.SessionID
+	}
+	normal, private := create(), create()
+	if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.SessionIncognito, &coreprotocol.IncognitoRequest{SessionID: private, Enabled: true}, &coreprotocol.Empty{}); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	conn := r.clients[client.Owner().ClientID]
+	a := r.workspaces[attached.WorkspaceID]
+	r.mu.Unlock()
+	conn.carrierMu.Lock()
+	carrier := conn.carrier
+	conn.carrierMu.Unlock()
+	if err := carrier.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var gone, retained bool
+		if err := a.inspect(ctx, func() { gone = a.ws.SessionsByID[private] == nil; retained = a.ws.SessionsByID[normal] != nil }); err != nil {
+			t.Fatal(err)
+		}
+		if !retained {
+			t.Fatal("ordinary session lost")
+		}
+		if gone {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("private session waited for reconnect grace")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case <-conn.Done():
+		t.Fatal("connection closed instead of retaining ordinary work")
+	default:
 	}
 }

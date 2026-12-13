@@ -602,6 +602,9 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		activity.ThinkingExpanded = row.SubPaneID != ""
 	}
 	screen.SetActivity(activity, m.SpinFrame)
+	owner := m.ws.SessionForAgent(agentID)
+	available := owner != nil && owner.AgentID == agentID && owner.CanIncognito && !activity.Active && activity.Status.TurnGeneration == 0
+	screen.SetPrivacy(available, owner != nil && owner.Incognito, m.agents.privacyPending == agentID)
 	chatH := rect.H - shellchat.ActivityRows(rect.H)
 
 	var activeAgent *agentstate.State

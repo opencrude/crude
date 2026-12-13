@@ -340,6 +340,7 @@ var wireTypes = []any{
 	new(p5.HistorySafetyListRequest),
 	new(p5.HistorySafetyReply),
 	new(p5.HistoryVerifyRequest),
+	new(p5.IncognitoRequest),
 	new(p5.InlayHintsRequest),
 	new(p5.InlayInspectRequest),
 	new(p5.InlayReleaseRequest),

@@ -159,8 +159,15 @@ func TestApplyAgentStatusEventPermissionsUseFamilyPolicy(t *testing.T) {
 	w.AgentMgr.AddOrchestrator("foreground", agentstate.New("foreground", nil, nil))
 	apply("confirmation", map[string]any{"operation": "execute"})
 	requireAgentStatusPhase(t, w, child.ID, statuscenter.AgentTool, "Working", false)
-	apply("blocking", map[string]string{"operation": conversation.PlanInvestigationHostOperation})
-	requireAgentStatusPhase(t, w, child.ID, statuscenter.AgentApproval, "Needs approval", true)
+	for _, operation := range []string{conversation.PlanInvestigationHostOperation, conversation.ModelSwitchOperation} {
+		child.State.PendingBlockID = "consent"
+		w.agentPrompts = map[string]agentstate.Prompt{child.ID: {BlockID: "consent", Operation: operation}}
+		apply("blocking", map[string]string{"operation": operation})
+		requireAgentStatusPhase(t, w, child.ID, statuscenter.AgentApproval, "Needs approval", true)
+		w.SyncAgentStatusInventory()
+		requireAgentStatusPhase(t, w, child.ID, statuscenter.AgentApproval, "Needs approval", true)
+		child.State.PendingBlockID = ""
+	}
 	apply("blocking", map[string]any{"operation": "questions"})
 	requireAgentStatusPhase(t, w, child.ID, statuscenter.AgentQuestion, "Needs answer", true)
 	apply("blocking_complete", nil)

@@ -28,6 +28,9 @@ type deletedCell struct {
 // maxDeleted bounds the cells that z can restore.
 const maxDeleted = 64
 
+// HasDocument distinguishes an empty unnamed revision zero from an unbound view.
+func (s *Screen) HasDocument() bool { return s.hasDoc }
+
 // SetDocument shows the notebook text of an editor revision. The same
 // revision changes nothing. A new revision parses the text again, unless it
 // is the text this screen gave the change handler, and keeps the selected
@@ -47,7 +50,14 @@ func (s *Screen) SetDocument(path, text string, revision uint64) {
 		return
 	}
 	s.lastText = text
-	nb, err := nbformat.Parse([]byte(text))
+	var nb *nbformat.Notebook
+	var err error
+	if text == "" {
+		// Do not change the editor bytes until the first cell edit.
+		nb = nbformat.New()
+	} else {
+		nb, err = nbformat.Parse([]byte(text))
+	}
 	if err != nil {
 		s.parseErr = err
 		s.leaveEdit()

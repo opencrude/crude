@@ -20,13 +20,13 @@ func TestSettledBackgroundCommandIsDeliveredToItsOwner(t *testing.T) {
 	code := 254
 	output := &command.Result{Command: "npm exec --yes --package=pkg@1.0.0 --call 'exit 0'", PID: 41, WallTimeSeconds: 47, ExitCode: &code,
 		Output: "\x1b[31mFAILED\x1b[0m\r\n    retained stderr\n", OutputDescriptor: command.OutputDescriptor{Handle: "mcp_prepare", Status: command.Failed, TotalBytes: 120}}
-	s.publishCommandOutcome(nil, child.ID, commandrun.Info{
+	s.publishCommandOutcome(nil, child.ID, "", commandrun.Info{
 		Handle: "mcp_prepare", Command: "npm exec --yes --package=pkg@1.0.0 --call 'exit 0'", PID: 41,
 		Status: commandrun.AsyncFailed, ExitCode: 254, OutputBytes: 120, StartedAt: started,
 		EndedAt: started.Add(47 * time.Second), Duration: 47 * time.Second,
 		SettledOutput: output,
 	})
-	s.publishCommandOutcome(nil, child.ID, commandrun.Info{
+	s.publishCommandOutcome(nil, child.ID, "", commandrun.Info{
 		Handle: "dev_server", Command: "npm run dev", PID: 42, Status: commandrun.AsyncKilled, Error: "killed", StartedAt: started,
 	})
 	pending, err := store.ReservePending(t.Context(), collaboration.ReserveRequest{RecipientID: child.ID, RuntimeEpoch: child.RuntimeEpoch})
@@ -60,7 +60,7 @@ func TestSettledBackgroundCommandIsDeliveredToItsOwner(t *testing.T) {
 		t.Fatal("command evidence aliases its producer or another observer")
 	}
 	// A duplicate settle observation is idempotent, never a second wake.
-	s.publishCommandOutcome(nil, child.ID, commandrun.Info{
+	s.publishCommandOutcome(nil, child.ID, "", commandrun.Info{
 		Handle: "mcp_prepare", Command: "npm exec --yes --package=pkg@1.0.0 --call 'exit 0'", PID: 41,
 		Status: commandrun.AsyncFailed, ExitCode: 254, OutputBytes: 120, StartedAt: started,
 		EndedAt: started.Add(47 * time.Second), Duration: 47 * time.Second,
@@ -82,7 +82,7 @@ func TestControlHeavyCommandOutputFitsDurableOutcome(t *testing.T) {
 	raw := strings.Repeat("\x00", commandrun.DefaultOutputChunkBytes)
 	output := &command.Result{Command: "control producer", Output: raw,
 		OutputDescriptor: command.OutputDescriptor{Handle: "binary", Status: command.Completed, TotalBytes: len(raw)}}
-	s.publishCommandOutcome(nil, child.ID, commandrun.Info{Handle: "binary", Command: "binary producer", PID: 43, Status: commandrun.AsyncCompleted, OutputBytes: len(raw), SettledOutput: output})
+	s.publishCommandOutcome(nil, child.ID, "", commandrun.Info{Handle: "binary", Command: "binary producer", PID: 43, Status: commandrun.AsyncCompleted, OutputBytes: len(raw), SettledOutput: output})
 	page, err := store.Page(t.Context(), collaboration.PageQuery{RecipientID: child.ID})
 	if err != nil || len(page.Events) != 1 || page.Events[0].Command == nil || page.Events[0].Command.Output == nil {
 		t.Fatalf("control-heavy completion output was not journalled: events=%d error=%v", len(page.Events), err)
@@ -100,7 +100,7 @@ func TestBackgroundDeliveryUsesStopFactsNotDiagnosticWords(t *testing.T) {
 		{Handle: "deadline", PID: 45, Status: commandrun.AsyncKilled, TimedOut: true, Error: "killed", StartedAt: started},
 		{Handle: "unverified", PID: 46, Status: commandrun.AsyncFailed, Uncertain: true, Error: "cancelled", StartedAt: started},
 	} {
-		s.publishCommandOutcome(nil, child.ID, info)
+		s.publishCommandOutcome(nil, child.ID, "", info)
 	}
 	page, err := store.Page(t.Context(), collaboration.PageQuery{RecipientID: child.ID})
 	if err != nil || len(page.Events) != 2 {
@@ -120,7 +120,7 @@ func TestLongCommandOutcomeKeepsTheReadCursor(t *testing.T) {
 		{Output: strings.Repeat("line of test output\n", 2000), OutputDescriptor: command.OutputDescriptor{Handle: "long", Status: command.Completed, TotalBytes: 40000}},
 		{Output: "head ... tail", OutputDescriptor: command.OutputDescriptor{Handle: "partial", Status: command.Completed, TotalBytes: 90000, OmittedBytes: 80000}},
 	} {
-		s.publishCommandOutcome(nil, child.ID, commandrun.Info{Handle: output.OutputDescriptor.Handle, PID: 50 + i,
+		s.publishCommandOutcome(nil, child.ID, "", commandrun.Info{Handle: output.OutputDescriptor.Handle, PID: 50 + i,
 			Status: commandrun.AsyncCompleted, OutputBytes: output.OutputDescriptor.TotalBytes, StartedAt: time.Now(), SettledOutput: output})
 	}
 	page, err := store.Page(t.Context(), collaboration.PageQuery{RecipientID: child.ID})
@@ -143,7 +143,7 @@ func TestLongCommandOutcomeKeepsTheReadCursor(t *testing.T) {
 func TestSettleNoticeWithCompleteOutputIsReportedInContinuity(t *testing.T) {
 	s, _, owner, _ := collaborationContractFixture(t)
 	manager, _ := promotionTestManager(t)
-	s.observeCommandOutcomes(manager, owner.ID)
+	s.observeCommandOutcomes(manager, owner.ID, "")
 	if _, err := manager.Start("short", "echo DONE", t.TempDir(), 10); err != nil {
 		t.Fatal(err)
 	}

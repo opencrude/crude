@@ -229,7 +229,7 @@ func closedGoProblems(t *testing.T) (remoteJourneyShell, string) {
 func goWarningOnProblemsButton(app *App) bool {
 	for _, part := range app.footerStatusSegments() {
 		if part.Action == "problems" {
-			return (strings.HasPrefix(part.Text, "1W ") || strings.HasPrefix(part.Text, "\uea6c 1 ")) && part.FillRole == ui.ColorWarning
+			return (strings.HasPrefix(part.Text, "1W ") || strings.HasPrefix(part.Text, "\uea6c1 ")) && part.FillRole == ui.ColorWarning
 		}
 	}
 	return false

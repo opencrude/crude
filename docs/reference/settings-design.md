@@ -23,7 +23,7 @@ placement uses the main content background.
 
 - **Scope:** one Application / Workspace switch below Settings search. It
   changes all open pages in place. Accounts always belong to the application.
-  Workspace pages name the workspace. In Application, a workspace icon or `W`
+  Workspace pages name the workspace. In Application, a pencil or `W`
   marks a page with workspace choices.
 - **Page:** a short description and a quiet reset link. **Restore defaults**
   removes the page's application choices. **Use Application settings** removes

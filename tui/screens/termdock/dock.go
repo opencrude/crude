@@ -55,10 +55,10 @@ const (
 
 // Placement icons are shared by the dock and floating window title bars.
 var (
-	MoveToWindow = ui.ActionIcon{Text: "W", Nerd: "\uea78"}
-	MoveToTab    = ui.ActionIcon{Text: "T", Nerd: "\ueb91"}
-	DockWindow   = ui.ActionIcon{Text: "D", Nerd: "\ueb02"}
-	KillTerminal = ui.ActionIcon{Text: "X", Nerd: "\uf1f8"}
+	MoveToWindow = ui.ActionIcon{Text: "W", Nerd: "\U000f03cc"} // md-open_in_new
+	MoveToTab    = ui.ActionIcon{Text: "T", Nerd: "\U000f04e9"} // md-tab
+	DockWindow   = ui.ActionIcon{Text: "D", Nerd: "\U000f10a9"} // md-dock_bottom
+	KillTerminal = ui.ActionIcon{Text: "X", Nerd: "\uf014"}     // fa-trash_can
 )
 
 type headerAction struct {

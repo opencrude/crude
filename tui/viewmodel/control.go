@@ -30,6 +30,7 @@ import (
 	"crude/tui/window"
 	"crude/types/control"
 	"crude/types/insight"
+	"crude/types/inspect"
 	"crude/types/setting"
 )
 
@@ -37,7 +38,7 @@ import (
 // discovery. Registration does not authorize any of these operations.
 func ShellCommandDescriptor(id string) (control.Descriptor, bool) {
 	switch id {
-	case "core.restart", "core.restart.inspect", "core.restart.cancel", "shell.inspect", "shell.controls", "shell.describe_control", "performance.shell", "performance.archive.shell", "connection.inspect", "diagnostics.problems", "tree.set_visible", "tree.set_width", "tree.reveal", "tree.filter", "pane.split", "pane.merge", "pane.focus", "pane.resize", "tab.select", "tab.close", "file.open", "editor.navigate", "editor.select", "terminal.open", "terminal.show", "terminal.hide", "terminal.resize_dock", "panel.show", "panel.hide", "settings.open":
+	case control.ShellOutput, "core.restart", "core.restart.inspect", "core.restart.cancel", "shell.inspect", "shell.controls", "shell.describe_control", "performance.shell", "performance.archive.shell", "connection.inspect", "diagnostics.problems", "tree.set_visible", "tree.set_width", "tree.reveal", "tree.filter", "pane.split", "pane.merge", "pane.focus", "pane.resize", "tab.select", "tab.close", "file.open", "editor.navigate", "editor.select", "terminal.open", "terminal.show", "terminal.hide", "terminal.resize_dock", "panel.show", "panel.hide", "settings.open":
 		return control.Lookup(id)
 	default:
 		return productDescriptor(id)
@@ -83,29 +84,38 @@ type shellControlReplyMsg struct{ err error }
 
 // shellInspection deliberately omits composer values, transcript, credentials,
 // arbitrary component values and all peer private state.
+type shellInspectionRequest struct {
+	IncludeDiagnostics bool   `json:"include_diagnostics,omitempty"`
+	TabOffset          int    `json:"tab_offset,omitempty"`
+	Revision           uint64 `json:"revision,omitempty"`
+}
+
 type shellInspection struct {
-	TreeVisible bool                 `json:"tree_visible"`
-	TreeWidth   int                  `json:"tree_width"`
-	DockOpen    bool                 `json:"dock_open"`
-	DockPanel   string               `json:"dock_panel"`
-	DockRows    int                  `json:"dock_rows"`
-	ActiveGroup window.GroupID       `json:"active_group"`
-	Groups      []window.GroupID     `json:"groups"`
-	Tabs        []shellTabInspection `json:"tabs"`
-	TabsOmitted int                  `json:"tabs_omitted,omitempty"`
-	Width       int                  `json:"width"`
-	Height      int                  `json:"height"`
-	Revision    uint64               `json:"revision"`
-	OpenEpoch   uint64               `json:"open_epoch"`
-	CoreRestart control.Availability `json:"core_restart"`
+	Next        *shellInspectionRequest `json:"next,omitempty"`
+	TreeVisible bool                    `json:"tree_visible"`
+	TreeWidth   int                     `json:"tree_width"`
+	DockOpen    bool                    `json:"dock_open"`
+	DockPanel   string                  `json:"dock_panel"`
+	DockRows    int                     `json:"dock_rows"`
+	ActiveGroup window.GroupID          `json:"active_group"`
+	Groups      []window.GroupID        `json:"groups"`
+	Tabs        []shellTabInspection    `json:"tabs"`
+	TabsOmitted int                     `json:"tabs_omitted,omitempty"`
+	Width       int                     `json:"width"`
+	Height      int                     `json:"height"`
+	Revision    uint64                  `json:"revision"`
+	OpenEpoch   uint64                  `json:"open_epoch"`
+	CoreRestart control.Availability    `json:"core_restart"`
 }
 type shellTabInspection struct {
-	ID       window.TabID   `json:"id"`
-	Group    window.GroupID `json:"group_id"`
-	Selected bool           `json:"selected"`
-	Path     string         `json:"path,omitempty"`
-	Dirty    bool           `json:"dirty,omitempty"`
-	Revision uint64         `json:"revision,omitempty"`
+	Viewer    string         `json:"viewer,omitempty"`
+	Incognito bool           `json:"incognito,omitempty"`
+	ID        window.TabID   `json:"id"`
+	Group     window.GroupID `json:"group_id"`
+	Selected  bool           `json:"selected"`
+	Path      string         `json:"path,omitempty"`
+	Dirty     bool           `json:"dirty,omitempty"`
+	Revision  uint64         `json:"revision,omitempty"`
 }
 
 func (m *App) inspectShell() shellInspection {
@@ -122,25 +132,7 @@ func (m *App) inspectShell() shellInspection {
 	if m.Win != nil {
 		s.ActiveGroup = m.Win.ActiveGroup()
 		s.Groups = m.Win.GroupIDs()
-		tabs := m.Win.Tabs()
-		s.TabsOmitted = max(0, len(tabs)-control.MaxPageLimit)
-		for _, tab := range tabs {
-			if len(s.Tabs) >= control.MaxPageLimit {
-				break
-			}
-			t := shellTabInspection{ID: tab.ID, Group: tab.Group}
-			if active := m.Win.GroupActiveTab(tab.Group); active != nil {
-				t.Selected = active.ID == tab.ID
-			}
-			if ed := m.editorForTab(tab.ID); ed != nil {
-				t.Path = ed.FilePath()
-				t.Dirty = ed.Modified()
-				t.Revision = ed.Revision()
-			} else if isViewerTab(&tab) {
-				t.Path = tab.Resource.ID
-			}
-			s.Tabs = append(s.Tabs, t)
-		}
+		m.inspectTabs(&s, 0)
 	}
 	raw, _ := json.Marshal(s)
 	stamp := sha256.Sum256(raw)
@@ -152,15 +144,69 @@ func (m *App) inspectShell() shellInspection {
 	return s
 }
 
+func (m *App) inspectTabs(s *shellInspection, offset int) {
+	count := m.Win.TabCount()
+	end := min(count, offset+control.MaxPageLimit)
+	s.Tabs = nil
+	s.TabsOmitted = count - end
+	for i := offset; i < end; i++ {
+		tab, _ := m.Win.TabAt(i)
+		t := shellTabInspection{ID: tab.ID, Group: tab.Group}
+		if active := m.Win.GroupActiveTab(tab.Group); active != nil {
+			t.Selected = active.ID == tab.ID
+		}
+		if ed := m.editorForTab(tab.ID); ed != nil {
+			t.Path = ed.FilePath()
+			t.Dirty = ed.Modified()
+			t.Revision = ed.Revision()
+		} else if isViewerTab(&tab) {
+			t.Path = tab.Resource.ID
+		}
+		if m.isAgentTabTitle(tab.Title) {
+			t.Viewer = "agent"
+			t.Incognito = m.incognitoAgent(m.agentIDFromTabTitle(tab.Title))
+		} else if m.panes.layout != nil {
+			if v := m.panes.layout.views[tab.ID]; v != nil {
+				switch {
+				case v.markdown != nil:
+					t.Viewer = string(v.markdown.Mode())
+				case v.notebook != nil && !v.notebookSource:
+					t.Viewer = "notebook"
+				case v.editor != nil:
+					t.Viewer = "source"
+				}
+			}
+		}
+		s.Tabs = append(s.Tabs, t)
+	}
+}
 func (m *App) replyShellControl(msg shellport.ControlRequestMsg, result control.Result) tea.Cmd {
 	result.RequestID = msg.Envelope.Request.ID
 	if result.OperationID == "" {
 		result.OperationID = result.RequestID
 	}
-	result = coreprotocol.BoundControlResult(msg.Envelope.Request, result, msg.Envelope.Descriptor.Effect != control.Read)
+	store := &m.control.diagnosticReads
+	request := msg.Envelope.Request
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		if request.Target.Shell != nil {
+			key := control.OutputOwner(request, *request.Target.Shell)
+			if request.CommandID == control.ShellOutput && result.Fault == nil {
+				var args struct {
+					Page inspect.Request `json:"page"`
+				}
+				if err := decodeShellInput(request.Input, &args); err != nil {
+					result.State = control.Failed
+					result.Fault = &control.Fault{Code: control.Invalid, Message: err.Error()}
+				} else {
+					result = control.ContinueOutput(ctx, store, key, request, args.Page)
+				}
+			} else if len(result.Output) > control.MaxValueBytes {
+				result = control.PageOutput(ctx, store, key, control.ShellOutput, request, result)
+			}
+		}
+		result = coreprotocol.BoundControlResult(request, result, msg.Envelope.Descriptor.Effect != control.Read)
 		if msg.Reply != nil {
 			return shellControlReplyMsg{err: msg.Reply(ctx, result)}
 		}
@@ -341,12 +387,23 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		// navigation. Unknown async owner effects never enter this allowlist.
 		m.forceFrame()
 		return tea.Batch(cmd, m.replyShellControl(msg, result))
+	case control.ShellOutput:
+	// Read the retained page in the reply worker, never on Update.
 	case "shell.inspect":
-		var in struct {
-			IncludeDiagnostics bool `json:"include_diagnostics"`
-		}
+		var in shellInspectionRequest
 		if err := decodeShellInput(r.Input, &in); err != nil {
 			return invalid(err)
+		}
+		if in.TabOffset < 0 || in.TabOffset > 0 && (m.Win == nil || in.TabOffset >= m.Win.TabCount() || in.Revision != s.Revision) {
+			return m.failShellControl(msg, control.Stale, "Tabs changed or the offset is invalid. Start shell.inspect again.")
+		}
+		if in.TabOffset > 0 {
+			m.inspectTabs(&s, in.TabOffset)
+		}
+		if s.TabsOmitted > 0 {
+			in.Revision = s.Revision
+			in.TabOffset += len(s.Tabs)
+			s.Next = &in
 		}
 		if in.IncludeDiagnostics {
 			result.Output, _ = json.Marshal(m.inspectOpenFiles(s))

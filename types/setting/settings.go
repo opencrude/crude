@@ -370,6 +370,7 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 	}
 	applySparse(&out.UI, ws.UI)
 	out.UI.ModelSwitchContext = app.UI.ModelSwitchContext
+	out.UI.SkipAgentStopConfirmation = app.UI.SkipAgentStopConfirmation
 	out.UI.SessionClear = app.UI.SessionClear
 	applySparse(&out.Agents, ws.Agents)
 	applySparse(&out.Memory, ws.Memory)

@@ -32,12 +32,14 @@ type composerDraftClient struct {
 }
 
 type composerDraftRecord struct {
-	mu        sync.Mutex
-	key       clientstate.Key
-	known     bool
-	forgotten bool
-	revision  uint64
-	pending   *clientstate.Put
+	// A new ordinary save cannot overtake the preceding privacy cleanup.
+	clearPrevious func() error
+	mu            sync.Mutex
+	key           clientstate.Key
+	known         bool
+	forgotten     bool
+	revision      uint64
+	pending       *clientstate.Put
 }
 
 func (c *composerDraftClient) record(sessionID string) *composerDraftRecord {
@@ -52,6 +54,21 @@ func (c *composerDraftClient) record(sessionID string) *composerDraftRecord {
 	r := &composerDraftRecord{key: clientstate.Key{ClientID: c.attachment.ClientID, WorkspaceID: c.workspaceID, SessionID: sessionID}}
 	c.records[sessionID] = r
 	return r
+}
+
+// privateBoundary publishes a fresh writer without waiting for an old disk
+// operation on Update. Even if the switch is reversed before cleanup runs,
+// the first save joins that same cleanup and old commands stay retired.
+func (c *composerDraftClient) privateBoundary(old *composerDraftRecord) *composerDraftRecord {
+	next := &composerDraftRecord{key: old.key, clearPrevious: sync.OnceValue(func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), composerDraftIOTimeout)
+		defer cancel()
+		return old.forget(c, ctx)
+	})}
+	c.recordsMu.Lock()
+	c.records[old.key.SessionID] = next
+	c.recordsMu.Unlock()
+	return next
 }
 
 // ConfigureComposerDrafts installs an explicitly acquired private profile. It
@@ -117,6 +134,11 @@ func (r *composerDraftRecord) save(c *composerDraftClient, raw []byte) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.clearPrevious != nil {
+		if err := r.clearPrevious(); err != nil {
+			return err
+		}
+	}
 	if r.forgotten {
 		return nil
 	}
@@ -158,6 +180,9 @@ func (r *composerDraftRecord) save(c *composerDraftClient, raw []byte) error {
 func (r *composerDraftRecord) forget(c *composerDraftClient, ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.clearPrevious != nil {
+		_ = r.clearPrevious()
+	}
 	r.forgotten = true
 	r.pending = nil
 	return c.store.ForgetDraft(ctx, c.attachment.ClientID, c.attachment.Epoch, r.key)

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"crude/agent/prompt"
 	"crude/agent/provider"
@@ -119,12 +120,18 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 			bound = live.ControlTarget.Clone()
 		}
 		if name == "crude_commands" {
-			for key := range params {
-				if key != "query" {
-					return tools.ToolResult{}, fmt.Errorf("unknown command discovery field %q", key)
-				}
+			var search struct {
+				Query  string `json:"query"`
+				Offset int    `json:"offset"`
 			}
-			descriptors, err := runtime.Describe(callCtx, caller, bound, getStrParam(params, "query"))
+			encoded, err := json.Marshal(params)
+			if err != nil {
+				return tools.ToolResult{}, err
+			}
+			if err := strictControlJSON(encoded, &search); err != nil {
+				return tools.ToolResult{}, err
+			}
+			descriptors, err := runtime.Describe(callCtx, caller, bound, search.Query)
 			if err != nil {
 				return tools.ToolResult{}, err
 			}
@@ -134,7 +141,7 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 					allowed = append(allowed, descriptor)
 				}
 			}
-			raw, err := json.Marshal(allowed)
+			raw, err := discoveryJSON(allowed, search.Query, search.Offset)
 			return tools.ToolResult{Content: string(raw)}, err
 		}
 		raw, err := json.Marshal(params)
@@ -259,4 +266,51 @@ func strictControlJSON(raw []byte, dst any) error {
 		return errors.New("control input must contain exactly one JSON value")
 	}
 	return nil
+}
+
+// Keep broad discovery small. An exact ID always returns its full argument
+// schema; response schemas and transport IDs are not call arguments.
+func discoveryJSON(descriptors []control.Descriptor, query string, offset int) ([]byte, error) {
+	if offset < 0 || offset > len(descriptors) {
+		return nil, fmt.Errorf("invalid command offset; start at 0 or use next")
+	}
+	type continuation struct {
+		Query  string `json:"query"`
+		Offset int    `json:"offset"`
+	}
+	type entry struct {
+		Next   *continuation  `json:"next,omitempty"`
+		ID     string         `json:"id"`
+		Scope  control.Scope  `json:"scope"`
+		Effect control.Effect `json:"effect"`
+		Input  struct {
+			Document json.RawMessage `json:"document"`
+		} `json:"input"`
+		Requires     control.Requirements `json:"requires,omitzero"`
+		Availability control.Availability `json:"availability"`
+	}
+	const pageSize = 16
+	end := min(len(descriptors), offset+pageSize)
+	out := make([]entry, 0, end-offset)
+	for _, d := range descriptors[offset:end] {
+		e := entry{ID: d.ID, Scope: d.Scope, Effect: d.Effect, Requires: d.Requires}
+		e.Availability = d.Availability
+		e.Input.Document = d.Input.Document
+		if query == d.ID {
+			return json.Marshal([]entry{e})
+		}
+		if len(descriptors) > 6 {
+			var desc struct {
+				Description string `json:"description"`
+			}
+			_ = json.Unmarshal(d.Input.Document, &desc)
+			desc.Description, _, _ = strings.Cut(desc.Description, ". ")
+			e.Input.Document, _ = json.Marshal(desc)
+		}
+		out = append(out, e)
+	}
+	if end < len(descriptors) {
+		out[len(out)-1].Next = &continuation{query, end}
+	}
+	return json.Marshal(out)
 }

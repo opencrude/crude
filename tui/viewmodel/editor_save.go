@@ -542,7 +542,11 @@ func (m *App) applyEditorSettings(settings setting.Editor) {
 			continue
 		}
 		ed := tab.Editor
+		choice := ed.LanguageChoice()
 		ed.SetPresentation(settings)
+		if choice != ed.LanguageChoice() {
+			m.followDocumentPreview(ed)
+		}
 		if m.ws.Documents() == nil {
 			continue
 		}

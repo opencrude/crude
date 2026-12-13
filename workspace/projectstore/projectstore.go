@@ -19,7 +19,9 @@ import (
 
 	"crude/internal/buildinfo"
 	"crude/internal/retry"
+	"crude/workspace/fileio"
 
+	"golang.org/x/sync/semaphore"
 	"modernc.org/sqlite"
 )
 
@@ -189,36 +191,79 @@ func ListWorkspaces() ([]string, error) {
 	return ids, nil
 }
 
-// ListRecent enumerates workspaces with display metadata for the
-// launcher. Best-effort: missing/corrupt/locked DBs still produce an entry
-// and never block the UI for long. Display names are always human-readable
-// (path basename or "unnamed workspace"), never the raw hash id.
+// ListRecent enumerates available workspaces with display metadata.
 func ListRecent() ([]Info, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return List(ctx)
 }
 
+// Only one scan borrows the two SQL workers at a time. A superseding read
+// can reuse verified misses even if the previous caller cancelled mid-scan.
+var catalogScan = semaphore.NewWeighted(1)
+
+// missingFolders is protected by catalogScan and scoped to the last inventory
+// of absolute database paths. Never cache visible rows, counts or recency.
+var missingFolders map[string]missingFolder
+
+type missingFolder struct {
+	project string
+	db      os.FileInfo
+}
+
+func (m missingFolder) stillMissing(path string) bool {
+	if _, err := os.Stat(m.project); !os.IsNotExist(err) {
+		return false
+	}
+	db, err := os.Stat(path)
+	if err != nil || !fileio.SameFileStamp(m.db, db) {
+		return false
+	}
+	// Committed changes can be in the WAL without touching the main file.
+	wal, err := os.Stat(path + "-wal")
+	return os.IsNotExist(err) || err == nil && wal.Size() == 0
+}
+
 // List is the cancelable catalog read shared by shell
 // home, workspace navigation and the core resource lane.
 func List(ctx context.Context) ([]Info, error) {
-	if err := ctx.Err(); err != nil {
+	if err := catalogScan.Acquire(ctx, 1); err != nil {
 		return nil, err
 	}
+	defer catalogScan.Release(1)
 	ids, err := ListWorkspaces()
 	if err != nil {
 		return nil, err
 	}
 	if len(ids) == 0 {
+		missingFolders = nil
 		return nil, nil
 	}
 	root, err := Root()
 	if err != nil {
 		return nil, err
 	}
+	// Recheck the actual project path on every refresh. A restored folder
+	// goes through the normal SQL reader immediately, as does a replaced DB.
+	next := make(map[string]missingFolder, min(len(ids), len(missingFolders)))
+	pending := ids[:0]
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		path := filepath.Join(root, id, "workspace.db")
+		if hint, ok := missingFolders[path]; ok && hint.stillMissing(path) {
+			next[path] = hint
+			continue
+		}
+		pending = append(pending, id)
+	}
+	missingFolders = next
+	ids = pending
 	type workspaceResult struct {
 		id   string
 		info *Info
+		db   os.FileInfo
 	}
 	jobs := make(chan string)
 	results := make(chan workspaceResult, len(ids))
@@ -236,9 +281,10 @@ func List(ctx context.Context) ([]Info, error) {
 					return
 				}
 				dbPath := filepath.Join(root, id, "workspace.db")
+				before, _ := os.Stat(dbPath)
 				info := ReadInfo(ctx, dbPath, 150*time.Millisecond)
 				select {
-				case results <- workspaceResult{id: id, info: info}:
+				case results <- workspaceResult{id: id, info: info, db: before}:
 				case <-ctx.Done():
 					return
 				}
@@ -275,6 +321,9 @@ func List(ctx context.Context) ([]Info, error) {
 		if statErr != nil || !stat.IsDir() {
 			// Recent workspaces are actionable resources, not tombstones. Keep
 			// their DBs on disk for recovery but omit paths that no longer exist.
+			if os.IsNotExist(statErr) && result.db != nil && ID(projectDir) == result.id {
+				missingFolders[filepath.Join(root, result.id, "workspace.db")] = missingFolder{projectDir, result.db}
+			}
 			continue
 		}
 		info.ProjectDir = projectDir

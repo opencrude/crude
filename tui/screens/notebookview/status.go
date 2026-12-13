@@ -136,6 +136,9 @@ func (s *Screen) refreshStatus() {
 	case s.parseErr != nil:
 		s.status = "The notebook is not valid"
 		return
+	case s.hasDoc && s.path == "":
+		s.status = "Save to run cells"
+		return
 	case s.kernels == nil:
 		s.status = "No kernel service"
 		return

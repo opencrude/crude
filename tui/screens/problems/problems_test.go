@@ -146,6 +146,18 @@ func TestProblemsAreGroupedAndOrdered(t *testing.T) {
 	}
 }
 
+func TestSeverityIconsTouchCounts(t *testing.T) {
+	_, host := mount(t, 140, 8, fixture())
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	host.SetTheme(th)
+	lines := paint(host, 140, 8)
+	if !strings.Contains(lines[0], "\uf00d3 errors") || !strings.Contains(lines[0], "\uea6c2 warnings") ||
+		!strings.Contains(lines[listTop], "\uf00d2") || !strings.Contains(lines[listTop], "\uea6c1") {
+		t.Fatalf("severity and number must stay together:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
 // Only findings and controls belong in the header.
 func TestHeaderShowsCountsAndControlsWithoutStatus(t *testing.T) {
 	screen, host := mount(t, 140, 8, fixture())

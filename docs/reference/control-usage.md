@@ -180,6 +180,18 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
   characters; consumers mark a state with it instead of editing label text. The
   main bar uses it for an editor tab with unsaved changes (`window.TabModified`,
   synced per frame from the live editor by `viewmodel.syncEditorTabPresentation`).
+- **Agent status** uses `ui.TabStatus` on the name, including inline
+  question and approval tabs. With Nerd Fonts, the Agents rail robot stays
+  in place through all work phases. A one-cell glyph gets a space after it;
+  a two-cell glyph fills the same slot. Without Nerd Fonts, only the name
+  changes color. The theme's primary accent blends toward the foreground
+  and back every 2.8 seconds on the shared clock. Waiting for input, failure,
+  completion and stop stay steady. Neither the name nor the close button
+  moves when the phase changes. The selection rule is independent.
+  Incognito uses the same mask on the Agents list, tab and chat activity
+  switch. The switch is reversible in the creating window until first input.
+  It rests on the chat background. Use muted ink for off and bold accent
+  ink for on, including when locked. Only hover or focus adds a fill.
 - **Sizing** is content-sized. Short labels are never padded into fixed slots, so
   the active underline matches the label. The cell is exactly `label + close
   affordance`, marker included: `idealTabWidth` measures the composed label the
@@ -273,11 +285,18 @@ Use Nerd Font icons when enabled and ASCII or plain labels otherwise. Only
 the launcher animation uses emoji. This restriction applies to Crude's own
 controls, not user content, documents or terminal width probes. A text label
 needs no fallback icon. A bare rail uses `F A W R S`. `TokenSet.Rebuild`
-resolves font-specific glyphs for every host. With Nerd Fonts, Errand uses
-a wand and flashes gears while working. Without them it uses `E` and `*`.
+resolves font-specific glyphs for every host. Errand uses the filled Nerd Font
+four-point star and alternates with its outline while working. Without Nerd
+Fonts it uses `✦` and `✧`. With Nerd Fonts, information uses an uncircled `i` and
+errors use an uncircled `×`. Severity icons touch their counts. Git Discard
+uses the undo arrow. The Git header reserves one blank cell after its pencil
+so Ghostty can draw it at full size. Snapshot Workspace uses the save icon.
 Window and tab close actions share the close icon or `x`. Recent-workspace
-badges use counts with `A` (agents), `T` (terminals) and `U` (unsaved).
+badges put the agent, terminal or pencil icon directly before each count.
+Without Nerd Fonts, append `A` (agents), `T` (terminals) or `U` (unsaved).
 Filter placeholders stand alone; a bare query can use `/` and replacement `->`.
+Trailing search and replace icons reserve one blank cell inside the field for
+Nerd Font ink. A prompt yields to the value if both cannot fit.
 Viewer toolbars (notebook, image, 3D model and Markdown files) use `panelchrome.ViewerButton`, the
 shared bracketed `ui.Button` with an icon label: `[ + ]`, with the icon in the
 middle. A Nerd Font icon keeps one blank cell after it, `[ icon  ]`, because
@@ -289,8 +308,9 @@ is too short drops the gaps first, as `ui.ActionBar` does, then the ink cell,
 before it drops an icon. The default content inset is one cell on each side; the
 scrollbar and its separator are separate from that inset. Pointer activation returns keyboard focus to the owning pane;
 keyboard traversal can still focus and activate individual actions.
-Dock actions use Nerd Font glyphs or `T` (tab), `W` (window) and `_` (hide).
-Terminal termination uses a bin or `X`, distinct from hiding a pane. The shell and terminal tab rails
+Dock actions use a tab, an outward arrow, a bottom panel and a down chevron
+or `T` (tab), `W` (window), `D` (dock) and `_` (hide).
+Terminal termination uses an outlined bin or `X`, distinct from hiding a pane. The shell and terminal tab rails
 share `ui.NewTabButton`: accent bold **+**, five columns, content-adjacent
 until overflow pins it to the trailing edge. Neither rail paints a second
 plus or handles its pointer input separately.

@@ -318,7 +318,7 @@ type ReserveRequest struct {
 	Limit        int
 	OnlyKinds    []EventKind
 	ExcludeKinds []EventKind
-	// ThroughSequence bounds passive startup admission to already-published
+	// ThroughSequence bounds passive resume or Stop admission to already-published
 	// evidence. Zero means the current unbounded pending tail.
 	ThroughSequence int64
 }

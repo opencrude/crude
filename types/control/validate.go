@@ -25,8 +25,11 @@ func jsonValue(field string, value json.RawMessage, limit int, optional bool) *F
 	if len(value) == 0 && optional {
 		return nil
 	}
-	if len(value) > limit || !json.Valid(value) {
-		return invalid(field, "JSON is missing, invalid or oversized")
+	if len(value) > limit {
+		return invalid(field, "JSON exceeds the size limit")
+	}
+	if !json.Valid(value) {
+		return invalid(field, "JSON is missing or invalid")
 	}
 	return nil
 }

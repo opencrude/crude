@@ -9,6 +9,11 @@ import (
 	"crude/workspace"
 )
 
+// IncognitoSessions enrolls an unused root for removal on connection loss.
+type IncognitoSessions interface {
+	SetIncognito(context.Context, string, bool) error
+}
+
 // Sessions is the session registry, lifecycle and per-session settings surface.
 type Sessions interface {
 	// Sessions is the canonical list of frontend sessions.

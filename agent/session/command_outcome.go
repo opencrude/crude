@@ -14,19 +14,19 @@ import (
 // observeCommandOutcomes routes a background command manager's settled commands
 // to the agent that owns it, so agents are told work finished instead of
 // polling check_async_command or blocking on wait.
-func (s *Session) observeCommandOutcomes(manager *commandrun.Manager, agentID string) {
+func (s *Session) observeCommandOutcomes(manager *commandrun.Manager, agentID, runID string) {
 	if manager == nil || agentID == "" {
 		return
 	}
-	manager.SetSettleObserver(func(info commandrun.Info) { s.publishCommandOutcome(manager, agentID, info) })
+	manager.SetSettleObserver(func(info commandrun.Info) { s.publishCommandOutcome(manager, agentID, runID, info) })
 }
 
 // publishCommandOutcome delivers one settled background command through the
 // durable collaboration journal: a running turn admits it at its next safe
-// boundary and an idle agent is woken by it. An explicit kill is not reported;
+// boundary. Only a live wake source may start a new turn. An explicit kill is not reported;
 // whoever stopped the command already knows, and a human Terminate must not
 // restart autonomous work. Completion, failure and timeout are reported.
-func (s *Session) publishCommandOutcome(manager *commandrun.Manager, agentID string, info commandrun.Info) {
+func (s *Session) publishCommandOutcome(manager *commandrun.Manager, agentID, runID string, info commandrun.Info) {
 	if info.Status == commandrun.AsyncRunning || info.Status == commandrun.AsyncKilled && !info.TimedOut && !info.Uncertain {
 		return
 	}
@@ -43,7 +43,7 @@ func (s *Session) publishCommandOutcome(manager *commandrun.Manager, agentID str
 		sender = "Background job " + info.Handle
 	}
 	_, err := store.Publish(context.Background(), collaboration.PublishRequest{
-		SenderID: agentID, SenderName: sender,
+		SenderID: agentID, SenderName: sender, RunID: runID,
 		IdempotencyKey: fmt.Sprintf("command-outcome:%s:%s:%d:%d", agentID, info.Handle, info.PID, info.StartedAt.UnixNano()),
 		RecipientIDs:   []string{agentID},
 		Origin:         collaboration.OriginRuntime, Kind: collaboration.EventCommandOutcome,

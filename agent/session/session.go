@@ -225,6 +225,7 @@ type Session struct {
 	// codeIntelOverride is the explicit session code-intelligence flag; nil
 	// follows the workspace's LSP switch.
 	codeIntelOverride *bool
+	incognito         bool  // guarded by mu; a live privacy floor, never a saved preference
 	memoryOverride    *bool // saved choice; memoryJobs applies it at turn admission
 	codeIntel         CodeIntelligence
 	// maxSubAgentsOverride caps this session's running children; nil
@@ -992,12 +993,11 @@ func (s *Session) HardCancel() {
 	)
 }
 
-// CancelOrchestrator cancels only the active turn owned by id. The
-// orchestrator's generation-bound context prevents the request from leaking
-// into a later turn.
-func (s *Session) CancelOrchestrator(id string) (bool, []string) {
+// CancelOrchestrator stops one generation and returns its journal identity
+// from the same critical section. Zero targets the current turn.
+func (s *Session) CancelOrchestrator(id string, generation uint64) (bool, collaboration.Run) {
 	if s == nil || id == "" {
-		return false, nil
+		return false, collaboration.Run{}
 	}
 	s.orchMu.Lock()
 	orchestrator := s.orchestrators[id]
@@ -1006,13 +1006,13 @@ func (s *Session) CancelOrchestrator(id string) (bool, []string) {
 		if s.logger != nil {
 			s.logger.Warn("AGENT", "cancel_unrouted", "orchestrator_id", id)
 		}
-		return false, nil
+		return false, collaboration.Run{}
 	}
-	cancelled, ids := orchestrator.CancelTurn()
+	cancelled, run := orchestrator.cancelTurnForGeneration(generation)
 	if s.logger != nil {
-		s.logger.Info("AGENT", "cancel_requested", "orchestrator_id", id, "cancelled", cancelled, "turns", len(ids))
+		s.logger.Info("AGENT", "cancel_requested", "orchestrator_id", id, "cancelled", cancelled, "run_id", run.ID)
 	}
-	return cancelled, ids
+	return cancelled, run
 }
 
 // SubmitInput registers a cancellable turn before handing it to the session
@@ -1174,13 +1174,13 @@ func (s *Session) NewOrchestrator(sender EventSender) (*Orchestrator, error) {
 			return nil, fmt.Errorf("recover workspace children: %w", err)
 		}
 		if store := s.CollaborationStore(); store != nil {
-			page, err := store.Page(context.Background(), collaboration.PageQuery{Limit: 1})
+			sequence, err := store.LatestSequence(context.Background())
 			if err != nil {
 				s.orchMu.Unlock()
 				s.detachCollaborator(context.Background(), o.ID)
 				return nil, fmt.Errorf("capture passive resume boundary: %w", err)
 			}
-			o.passiveThrough = page.Snapshot
+			o.passiveThrough.Store(sequence)
 		}
 		if !hasRecovery {
 			s.primeRecoveryArchive(o.ID)

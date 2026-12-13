@@ -43,6 +43,8 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 	agentID := m.AgentView.ActiveID()
 
 	switch cmdName {
+	case "/incognito":
+		return m.toggleIncognito(agentID)
 	case "/retry":
 		return m.retryAgentRecovery(agentID)
 	case "/clear":

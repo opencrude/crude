@@ -438,13 +438,25 @@ func hasSpeedMarker(text string) bool {
 
 func TestSpeedMarkerUsesFontPreference(t *testing.T) {
 	for _, nerd := range []bool{false, true} {
-		got, _ := speedIndicator(setting.Speed{Tier: "fast"}, nerd)
-		want := "Fast"
-		if nerd {
-			want = "\uf0e7 Fast"
-		}
-		if got != want {
-			t.Fatalf("speed marker %q, want %q", got, want)
+		for _, tc := range []struct {
+			speed setting.Speed
+			label string
+			bolt  bool
+		}{
+			{setting.Speed{Tier: "fast"}, "Fast", true},
+			{setting.Speed{Tier: "ultrafast"}, "Ultrafast", true},
+			{setting.Speed{Tier: "flex"}, "Flex · slower", false},
+			{setting.Speed{Tier: "standard"}, "", false},
+			{setting.Speed{Tier: "fast", State: setting.SpeedUnavailable}, "Fast unavailable", false},
+			{setting.Speed{Tier: "ultrafast", State: setting.SpeedUnsupported}, "Ultrafast unsupported", false},
+		} {
+			want := tc.label
+			if nerd && tc.bolt {
+				want = "\uf0e7 " + want
+			}
+			if got, _ := speedIndicator(tc.speed, nerd); got != want {
+				t.Errorf("speed marker %q, want %q", got, want)
+			}
 		}
 	}
 }

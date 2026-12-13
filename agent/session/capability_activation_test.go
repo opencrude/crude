@@ -137,7 +137,7 @@ func TestActivationOutcomeInterruptsBothWaitsWithoutConsumingDelivery(t *testing
 	s, store, owner, other := collaborationContractFixture(t)
 	manager, _ := promotionTestManager(t)
 	live := &turnloop.Agent{AsyncMgr: manager, WorkDir: t.TempDir()}
-	s.observeCommandOutcomes(manager, owner.ID)
+	s.observeCommandOutcomes(manager, owner.ID, "")
 	release := make(chan struct{})
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	defer cancel()

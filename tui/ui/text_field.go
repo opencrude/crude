@@ -230,7 +230,11 @@ func (t *TextField) Layout(_ LayoutContext, r Rect) {
 }
 
 func (t *TextField) promptWidth() int {
-	return rendering.VisibleWidth(t.prompt)
+	w := rendering.VisibleWidth(t.prompt)
+	if w >= t.Bounds().W {
+		return 0 // Keep space for the value and caret before showing a prompt.
+	}
+	return w
 }
 
 func (t *TextField) contentX() int {
@@ -309,11 +313,11 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 	y := originY + r.Y
 	promptW := t.promptWidth()
 	contentX := x
-	if t.prompt != "" && !t.promptAtEnd {
+	if !t.promptAtEnd {
 		contentX = x + promptW
 	}
 
-	if t.prompt != "" {
+	if promptW > 0 {
 		pf := fg
 		if t.promptFGSet {
 			pf = t.promptFG
@@ -322,7 +326,7 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 		}
 		px := x
 		if t.promptAtEnd {
-			px = x + max(0, r.W-promptW)
+			px = x + r.W - promptW
 		}
 		buf.WriteString(px, y, t.prompt, pf, bg, 0)
 	}

@@ -2,6 +2,8 @@ package workspace
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -51,5 +53,68 @@ func TestCloseAllSessionsSyncsFinalMetadataWithoutReadingClosedDB(t *testing.T) 
 	metas, err := w.WorkspaceDB.ListSessions()
 	if err != nil || len(metas) != 1 || !strings.Contains(metas[0].FirstPrompt.String, "saved input during shutdown") || metas[0].MessageCount == 0 {
 		t.Fatalf("final registry missed preserved input: %+v err=%v", metas, err)
+	}
+}
+
+func TestIncognitoShutdownAfterSettingsDoesNotPreserveInput(t *testing.T) {
+	setTestHome(t)
+	w := NewWorkspace(t.TempDir(), "history-model", "tester", setting.Settings{}, testLogger{})
+	t.Cleanup(w.Close)
+	w.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}, UI: setting.UI{SessionClear: setting.SessionClear{KeepMemory: true, KeepBoard: true, KeepPrompts: true}}})
+	w.SetBackendConfig(historyE2EConfig("http://127.0.0.1:1"), t.TempDir())
+	w.SetEventSender(&historyE2ESender{events: make(chan historyE2EEvent, 1024)})
+	created := w.NewAgentSession()
+	if created.Error != "" {
+		t.Fatal(created.Error)
+	}
+	session := w.SessionsByID[created.SessionID]
+	backend := session.backend
+	settings := backend.SettingsSnapshot()
+	settings.SessionTurnLogs = new(true)
+	if err := backend.HandleSettingsSave(settings); err != nil {
+		t.Fatal(err)
+	}
+	enable, err := w.PrepareIncognito(created.SessionID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := enable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.ApplyIncognito(created.SessionID, true)
+	disable, err := w.PrepareIncognito(created.SessionID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = disable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.ApplyIncognito(created.SessionID, false)
+	if after := backend.SettingsSnapshot(); after.SessionTurnLogs == nil || !*after.SessionTurnLogs || after.SessionMemoryEnabled != nil {
+		t.Fatal("privacy switch lost the original preferences")
+	}
+	if err = enable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.ApplyIncognito(created.SessionID, true)
+	if _, err := backend.ResetSettingsSnapshot(); err != nil {
+		t.Fatal(err)
+	}
+	prefs := backend.SettingsSnapshot()
+	if prefs.SessionTurnLogs == nil || *prefs.SessionTurnLogs || prefs.SessionMemoryEnabled == nil || *prefs.SessionMemoryEnabled {
+		t.Fatal("reset loosened privacy")
+	}
+	if _, err := w.PrepareAgentInputAdmission(created.OrchID, provider.PlainInput("private shutdown input"), 1); err != nil {
+		t.Fatal(err)
+	}
+	w.CloseAllSessions()
+	if err := w.LastRegistryError(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(w.WorkspaceDir, "sessions", created.SessionID+".db")); !os.IsNotExist(err) {
+		t.Fatal("private session persisted", err)
+	}
+	if rows, err := w.WorkspaceDB.ListSessions(); err != nil || len(rows) != 0 {
+		t.Fatal("private session in registry", err)
 	}
 }

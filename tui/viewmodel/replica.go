@@ -97,6 +97,28 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	if m.ActiveSession != nil && m.ws.SessionsByID()[m.ActiveSession.SessionID] != m.ActiveSession {
 		m.ActiveSession = nil
 	}
+	if applied.SessionsChanged {
+		for id, draft := range m.composer.draftOwners {
+			session := m.ws.SessionsByID()[id]
+			if session == nil && draft.private {
+				delete(m.composer.draftOwners, id)
+				continue
+			}
+			if session != nil && session.Incognito != draft.private {
+				draft.private = session.Incognito
+				draft.epoch++
+				draft.persisted = nil
+				draft.inFlight = nil
+				draft.queued = nil
+				draft.loading = false
+				m.agents.foldRevision++ // the old persisted tab choice must disappear
+				if draft.private && draft.record != nil && m.composer.draftClient != nil {
+					draft.record = m.composer.draftClient.privateBoundary(draft.record)
+					commands = append(commands, m.forgetPrivateDraft(draft.record))
+				}
+			}
+		}
+	}
 	if applied.RegistryChanged {
 		m.workspaces.sessions.stale = true
 	}

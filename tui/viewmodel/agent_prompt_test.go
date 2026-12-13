@@ -1,8 +1,10 @@
 package viewmodel
 
 import (
+	"strings"
 	"testing"
 
+	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/workspace"
 	"crude/workspace/agentstate"
@@ -18,7 +20,12 @@ func TestAgentConfirmationUsesGlobalModalAndRespectsYolo(t *testing.T) {
 		t.Fatal("confirmation did not open as the app-level modal")
 	}
 	app.finishAgentPrompt()
-	app.OverlayState.SetYolo(true)
+	id := addBackendTestOrchestrator(t, app)
+	t.Cleanup(wsOf(app).CloseAllSessions)
+	if !app.ws.SetYoloForAgent(id, true) {
+		t.Fatal("could not enable session YOLO")
+	}
+	req.agentID = id
 	app.enqueueAgentConfirmation(req)
 	if app.agents.prompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("YOLO confirmation was incorrectly presented")
@@ -63,6 +70,26 @@ func TestSubAgentConfirmationRoutesThroughOwningSession(t *testing.T) {
 	}
 	if !app.agents.prompts[0].inline {
 		t.Fatal("visible child prompt was not rendered inline")
+	}
+	app.enqueueAgentConfirmation(agentPromptRequest{kind: agentPromptConfirmation, agentID: "root", blockID: "root-block", question: "Allow root write?"})
+	deck := projection.deck
+	if deck.Count() != 2 {
+		t.Fatalf("expected two inline prompts, got %d", deck.Count())
+	}
+	for _, nerd := range []bool{false, true} {
+		app.Theme.Tree.Config.UseNerdFont = &nerd
+		app.rootHost.SetTheme(app.Theme)
+		deck.SetTokens(app.rootHost.Tokens())
+		deck.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 12})
+		buf := surface.NewCellBuffer(80, 12)
+		deck.Children()[0].Paint(buf, 0, 0, ui.PaintContext{})
+		var row strings.Builder
+		for x := range 80 {
+			row.WriteRune(buf.Get(x, 1).Char)
+		}
+		if !strings.Contains(row.String(), "Child: Confirmation") || strings.Contains(row.String(), "●") || strings.Contains(row.String(), "\uea6c Child:") != nerd || !buf.Get(0, 1).FG.Equal(app.rootHost.Tokens().Color(ui.ColorWarning)) {
+			t.Fatalf("nerd %v prompt strip: %q", nerd, row.String())
+		}
 	}
 }
 

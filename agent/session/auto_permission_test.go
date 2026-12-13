@@ -57,6 +57,40 @@ func TestPermissionReviewerTransportHasNoLifetimeCallCap(t *testing.T) {
 	}
 }
 
+func TestErrandReviewSeparatesBackgroundWorkFromUserConsent(t *testing.T) {
+	server := providersim.New(t)
+	var calls atomic.Int32
+	server.Respond(func(wire providersim.Request) providersim.Turn {
+		messages := simRawRequest(wire)["messages"].([]any)
+		system := messages[0].(map[string]any)["content"].(string)
+		payload := messages[1].(map[string]any)["content"].(string)
+		var input struct {
+			Environment struct {
+				WorkspaceAgent bool `json:"workspace_agent"`
+			} `json:"environment"`
+			UserRequests []string `json:"user_requests"`
+		}
+		wantErrand := calls.Add(1) == 1
+		if err := json.Unmarshal([]byte(payload), &input); err != nil || input.Environment.WorkspaceAgent != wantErrand ||
+			len(input.UserRequests) != 0 || !strings.Contains(system, "workspace_agent") || !strings.Contains(payload, "probe --version") {
+			t.Errorf("review lost role, exact action, or provenance: %+v, %v", input, err)
+		}
+		return providersim.Text(`{"risk_level":"low","user_authorization":"unknown","outcome":"allow","rationale":"Reads the installed version."}`)
+	})
+	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
+	s.selectedMainAgent = CategoryErrand
+	req := reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command"}}, map[string]any{"command": "probe --version"}, safety.RiskUnknown)
+	for _, actor := range []*turnloop.Agent{a, {Depth: 1, AgentID: "Errand"}} {
+		s.bindAgentPermissionPolicy(actor)
+		if actor.YoloMode() || actor.PermissionReviewer(t.Context(), req, func(turnloop.AgentEvent) {}).Decision != "allow" {
+			t.Fatal("expected a reviewed probe without YOLO")
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal("reviewer was bypassed")
+	}
+}
+
 func TestPermissionReviewerSendsConfiguredFastTier(t *testing.T) {
 	tiers := make(chan string, 1)
 	server := providersim.New(t)
@@ -179,7 +213,7 @@ func TestPermissionReviewerFailsToHuman(t *testing.T) {
 }
 
 func TestPermissionReviewerDropsStaleAndTimedOutDecisions(t *testing.T) {
-	for _, mode := range []string{"disable-reenable", "timeout", "cancel"} {
+	for _, mode := range []string{"disable-reenable", "role-change", "timeout", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			gate := providersim.NewGate()
 			server := providersim.New(t)
@@ -199,6 +233,11 @@ func TestPermissionReviewerDropsStaleAndTimedOutDecisions(t *testing.T) {
 				t.Fatalf("review request not started: %v", err)
 			}
 			switch mode {
+			case "role-change":
+				s.mu.Lock()
+				s.selectedMainAgent = CategoryErrand
+				s.mu.Unlock()
+				gate.Release()
 			case "disable-reenable":
 				settings := ConfigToSettings(s.cfg)
 				app := setting.App{Agents: settings.Agents, Safety: s.cfg.Safety}
@@ -440,7 +479,7 @@ func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 						Questions    map[string]provider.DecisionQuestion
 					}
 					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Model != "judge" || !strings.Contains(request.State, `"edit_file"`) || request.Questions["decision"].Type != "choice" ||
-						len(request.Questions["decision"].Criteria) != 2 || request.Questions["decision"].Criteria["allow"] == "" || request.Questions["decision"].Criteria["block"] == "" {
+						!strings.Contains(request.Questions["decision"].Instructions, "workspace_agent") || len(request.Questions["decision"].Criteria) != 2 || request.Questions["decision"].Criteria["allow"] == "" || request.Questions["decision"].Criteria["block"] == "" {
 						t.Errorf("wrong decision request: %+v %v", request, err)
 					}
 					if tc.reply == "" {

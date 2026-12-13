@@ -167,8 +167,14 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	if memory.SelectedAgent == "" {
 		memory.SelectedAgent = m.savedViews.agent
 	}
+	memory.MinimizedAgents = slices.DeleteFunc(memory.MinimizedAgents, m.incognitoAgent)
+	memory.MinimizedAgentTabs = slices.DeleteFunc(memory.MinimizedAgentTabs, m.incognitoAgent)
+	memory.OpenedAgents = slices.DeleteFunc(memory.OpenedAgents, m.incognitoAgent)
+	if m.incognitoAgent(memory.SelectedAgent) {
+		memory.SelectedAgent = ""
+	}
 	for id, folded := range m.agents.folded {
-		if folded {
+		if folded && !m.incognitoAgent(id) {
 			memory.FoldedAgents = append(memory.FoldedAgents, id)
 		}
 	}

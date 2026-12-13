@@ -107,6 +107,7 @@ func (m *App) setFileLanguage(ed *editor.Editor, name string) {
 	path := ed.FilePath()
 	if path == "" {
 		ed.SetPathlessLanguage(name)
+		m.followDocumentPreview(ed)
 		m.forceFrame()
 		return
 	}
@@ -167,7 +168,11 @@ func (m *App) showFileLanguages(choices map[string]string) {
 	if m.EditorState != nil {
 		for _, tab := range m.EditorState.Tabs {
 			if tab != nil && tab.Editor != nil {
+				before := tab.Editor.LanguageChoice()
 				tab.Editor.SetLanguageChoices(choices)
+				if before != tab.Editor.LanguageChoice() {
+					m.followDocumentPreview(tab.Editor)
+				}
 			}
 		}
 	}

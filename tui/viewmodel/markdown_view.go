@@ -26,8 +26,8 @@ import (
 // Editor › Markdown and SVG files setting.
 
 // previewKind maps the catalog's file preview to the tab's renderer.
-func previewKind(file string) (markdownview.Kind, bool) {
-	switch catalog.Current().PreviewForPath(file) {
+func previewKind(format catalog.Preview) (markdownview.Kind, bool) {
+	switch format {
 	case catalog.PreviewSVG:
 		return markdownview.SVG, true
 	case catalog.PreviewMarkdown:
@@ -47,13 +47,9 @@ func markdownLinks(file string) rendering.MarkdownLinks {
 // or SVG file, or returns nil. writing marks text the user is writing: a tab
 // that just became such a file. It and a file that does not exist yet keep
 // the source on screen, so a Preview setting shows side by side.
-func (p *mainPaneLayout) markdownScreen(tab *window.Tab, writing bool) *markdownview.Screen {
+func (p *mainPaneLayout) markdownScreen(tab *window.Tab, kind markdownview.Kind, writing bool) *markdownview.Screen {
 	m := p.app
 	file := m.editorPathFromTabTitle(tab.Title)
-	kind, ok := previewKind(file)
-	if !ok {
-		return nil
-	}
 	mode := markdownview.Preview
 	if m.ws != nil {
 		mode = markdownview.ModeFromSetting(m.ws.LoadAppSettings().Editor)
@@ -94,33 +90,56 @@ func (m *App) followFileType(path string, ed *editor.Editor) {
 		ed.SetDiagnosticsVisible(lsp.ShowDiagnosticsInEditor())
 		ed.SetDiagnostics(facts)
 	}
+	m.followDocumentPreview(ed)
+}
+
+func (m *App) followDocumentPreview(ed *editor.Editor) {
 	p := m.panes.layout
 	if p == nil {
 		return
 	}
-	kind, rendered := previewKind(path)
 	changed := false
-	for _, view := range m.documentViews(path) {
-		tab, v := m.Win.TabByID(view.Tab), p.views[view.Tab]
-		if tab == nil || v == nil || v.editor == nil {
-			continue // a view made later reads the new name itself
+	for _, view := range m.documentViews(editorDocumentKey(ed)) {
+		if v := p.views[view.Tab]; v != nil && v.editor != nil {
+			if p.syncDocumentPreview(m.Win.TabByID(view.Tab), v, view.Editor, true) {
+				changed = true
+			}
 		}
-		if v.markdown != nil && (!rendered || v.markdown.Kind() != kind) {
-			v.markdown.Close()
-			v.markdown = nil
-			changed = true
-		}
-		if rendered && v.markdown == nil {
-			v.markdown = p.markdownScreen(tab, true)
-			changed = true
-		}
-	}
-	if m.followNotebookType(path) {
-		changed = true
 	}
 	if changed {
 		m.markdownModeChanged()
 	}
+}
+
+// A viewer belongs to a tab, not a filename. Preserve its mode, worker and
+// scroll position when a rename or a settings refresh keeps the same format.
+func (p *mainPaneLayout) syncDocumentPreview(tab *window.Tab, v *mainPaneView, ed *editor.Editor, writing bool) bool {
+	if ed == nil || tab == nil {
+		return false
+	}
+	format := ed.DocumentPreview()
+	kind, rendered := previewKind(format)
+	notebook := format == catalog.PreviewNotebook
+	changed := false
+	if v.markdown != nil && (!rendered || v.markdown.Kind() != kind) {
+		v.markdown.Close()
+		v.markdown = nil
+		changed = true
+	}
+	if v.notebook != nil && !notebook {
+		v.notebook.Close()
+		v.notebook, v.notebookSource, v.notebookRevision = nil, false, 0
+		changed = true
+	}
+	if rendered && v.markdown == nil {
+		v.markdown = p.markdownScreen(tab, kind, writing || ed.FilePath() == "")
+		changed = true
+	}
+	if notebook && v.notebook == nil {
+		v.notebook = p.notebookScreen(tab)
+		changed = true
+	}
+	return changed
 }
 
 // closeRenderingViews stops the render workers of Markdown previews and 3D

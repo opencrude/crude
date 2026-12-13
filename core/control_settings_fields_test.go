@@ -243,3 +243,59 @@ func TestControlFieldEnumsAndMapAssignment(t *testing.T) {
 		t.Fatal("ordinary/policy classification drift")
 	}
 }
+
+func TestSettingsGetLargeProfileIsSearchableAndBounded(t *testing.T) {
+	ws := workspace.NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, coreTestLogger{})
+	t.Cleanup(ws.Close)
+	app := setting.App{}
+	setting.ApplyAppDefaults(&app)
+	app.Safety.AutoPermission = setting.AutoPermission{Enabled: "on", Model: "review-small", DenyMode: "ask", Instructions: "secret-rule"}
+	app.Network.ProxyURL = "https://me:private-token@example.invalid"
+	app.Accounts = map[string]provider.Account{"test": {ID: "test", Label: "review account", ProviderID: "test-provider", APIKey: "private-token"}}
+	app.Agents.AgentProfiles = map[string]setting.AgentProfile{}
+	for i := range 160 {
+		app.Agents.AgentProfiles[fmt.Sprintf("helper-%03d", i)] = setting.AgentProfile{Model: fmt.Sprintf("choice-%03d", i), Instructions: strings.Repeat("long", 512)}
+	}
+	ws.SetAppDefaults(app)
+	a := &actor{ws: ws}
+	read := func(args string) string {
+		t.Helper()
+		in := control.Request{ID: "get", CommandID: "settings.get", Input: json.RawMessage(args)}
+		run, _, _ := a.prepareControlDomain(in, coreprotocol.Owner{ClientID: "test", Epoch: 1})
+		out := control.BoundResult(in, run(t.Context()), false)
+		if out.Fault != nil || len(out.Output) > 12<<10 || strings.Contains(string(out.Output), "private-token") || strings.Contains(string(out.Output), "secret-rule") {
+			t.Fatalf("invalid or unsafe settings read (%d bytes): %v", len(out.Output), out.Fault)
+		}
+		return string(out.Output)
+	}
+	if s := read(`{"path":"accounts"}`); !strings.Contains(s, "review account") || !strings.Contains(s, `"api_key_present":true`) {
+		t.Fatal("account identity or credential presence missing")
+	}
+	if s := read(`{}`); !strings.Contains(s, "safety") {
+		t.Error("overview did not identify safety settings")
+	}
+	for _, args := range []string{`{"scope":"application","path":"safety.auto_permission"}`, `{"query":"auto review"}`} {
+		if s := read(args); !strings.Contains(s, "review-small") || !strings.Contains(s, "deny_mode") {
+			t.Fatalf("review not found: %.300s", s)
+		}
+	}
+	args := `{"path":"agents.agent_profiles","query":"model"}`
+	seen := 0
+	for range 64 {
+		s := read(args)
+		seen += strings.Count(s, "choice-")
+		var p struct {
+			Next json.RawMessage `json:"next"`
+		}
+		if err := json.Unmarshal([]byte(s), &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Next == nil {
+			break
+		}
+		args = string(p.Next)
+	}
+	if seen != 160 {
+		t.Fatalf("paged %d of 160 model choices", seen)
+	}
+}

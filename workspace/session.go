@@ -27,7 +27,9 @@ import (
 type Session struct {
 	// SessionID is the unique identifier for this session's backend
 	// (session.Session). Used for SQLite persistence and session resume.
-	SessionID string
+	SessionID    string
+	Incognito    bool
+	CanIncognito bool // only the creating shell of an unused root
 
 	// AgentID is the orchestrator agent ID for this session. Empty until
 	// an orchestrator is started for the session.
@@ -127,6 +129,19 @@ func (s *Session) attachBackend(backend *session.Session) {
 	if backend == nil {
 		return
 	}
+}
+
+// RetainPrompts reports whether the application history can copy new prompts
+// and their attachments out of this conversation.
+func (s *Session) RetainPrompts() bool {
+	if s == nil || s.Incognito {
+		return false
+	}
+	if s.Settings == nil {
+		return true
+	}
+	enabled := s.Settings.Effective.SessionMemoryEnabled
+	return enabled == nil || *enabled
 }
 
 // SessionSettingsState is presentation-neutral settings state for one

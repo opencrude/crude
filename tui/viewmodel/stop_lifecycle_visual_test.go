@@ -103,23 +103,25 @@ type stopLifecycleVisualModel struct {
 }
 
 func (m *stopLifecycleVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		if m.shortcuts {
-			if key.Code == tea.KeyF9 {
-				return m, tea.Quit
-			}
-			before := m.App.overlayHost.IsOpen(stopAgentOverlay)
-			_, cmd := m.App.Update(msg)
-			after := m.App.overlayHost.IsOpen(stopAgentOverlay)
-			state := m.App.ws.AgentMgr().Node(m.id).State
-			if key.Code == tea.KeyEsc && key.String() != "esc" && before != after {
-				m.stray = true
-			}
-			m.sawStop = m.sawStop || after && state.CanStop()
-			m.kept = m.kept || before && !after && state.CanStop()
-			m.stopped = m.stopped || before && !after && state.Cancelling
-			return m, cmd
+	if m.shortcuts {
+		key, _ := msg.(tea.KeyPressMsg)
+		if key.Code == tea.KeyF9 {
+			return m, tea.Quit
 		}
+		// The deck emits its decision as a message after the key or click.
+		before := len(m.App.agents.stopping) > 0
+		_, cmd := m.App.Update(msg)
+		after := len(m.App.agents.stopping) > 0
+		state := m.App.ws.AgentMgr().Node(m.id).State
+		if key.Code == tea.KeyEsc && key.String() != "esc" && before != after {
+			m.stray = true
+		}
+		m.sawStop = m.sawStop || after && state.CanStop() && !m.App.overlayHost.IsOpen(stopAgentOverlay)
+		m.kept = m.kept || before && !after && state.CanStop()
+		m.stopped = m.stopped || before && !after && state.Cancelling
+		return m, cmd
+	}
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF5:
 			m.holdExtraction.Store(true)

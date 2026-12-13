@@ -60,7 +60,9 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 		}
 		ok := a.ws.SetYoloForAgent(in.AgentID, in.Enabled)
 		if ok {
-			a.changed([]string{in.AgentID})
+			if root := a.ws.AgentMgr.OrchestratorFor(in.AgentID); root != nil {
+				a.changed([]string{root.ID})
+			}
 		}
 		return rpccall.Respond(request, coreprotocol.BoolResult{OK: ok}), true
 	case coreprotocol.AgentAppendMessages:

@@ -32,6 +32,7 @@ func (e *composerDraftIOError) Error() string { return e.err.Error() }
 func (e *composerDraftIOError) Unwrap() error { return e.err }
 
 type composerDraftOwner struct {
+	private      bool
 	record       *composerDraftRecord
 	epoch        uint64
 	loadRevision uint64
@@ -112,7 +113,7 @@ func (m *App) hydrateComposerDraftCmd() tea.Cmd {
 			m.composer.input.SetReferenceStore(store)
 		}
 	}
-	if m.composer.draftClient == nil {
+	if m.composer.draftClient == nil || sess.Incognito {
 		return nil
 	}
 	if owner.epoch == 0 {
@@ -131,7 +132,7 @@ func (c *composerFeature) draftOwner(sess *workspace.Session) *composerDraftOwne
 	}
 	owner := c.draftOwners[sess.SessionID]
 	if owner == nil {
-		owner = &composerDraftOwner{}
+		owner = &composerDraftOwner{private: sess.Incognito}
 		if c.draftClient != nil {
 			owner.record = c.draftClient.record(sess.SessionID)
 		}
@@ -189,7 +190,7 @@ func loadComposerDraft(client *composerDraftClient, record *composerDraftRecord,
 // applyComposerDraft restores a loaded draft for the unchanged active owner.
 // Missing references retain their exact IDs; no label-based repair is inferred.
 func (m *App) applyComposerDraft(msg composerDraftLoadedMsg) {
-	if msg.binding != m.composer.draftClient || msg.session == nil || m.ActiveSession != msg.session || msg.epoch != m.composer.draftEpoch {
+	if msg.binding != m.composer.draftClient || msg.session == nil || msg.session.Incognito || m.ActiveSession != msg.session || msg.epoch != m.composer.draftEpoch {
 		return
 	}
 	owner := m.composer.draftOwner(msg.session)
@@ -240,7 +241,7 @@ func (m *App) persistComposerDraftIfChanged() {
 }
 
 func (m *App) persistComposerDraftFor(sess *workspace.Session) {
-	if sess == nil || m.composer.draftClient == nil {
+	if sess == nil || sess.Incognito || m.composer.draftClient == nil {
 		return
 	}
 	// Save the session's own composer, never another session's text.
@@ -290,7 +291,7 @@ func saveComposerDraft(client *composerDraftClient, record *composerDraftRecord,
 }
 
 func (m *App) onComposerDraftSaved(msg composerDraftSavedMsg) {
-	if msg.session == nil {
+	if msg.session == nil || msg.session.Incognito {
 		return
 	}
 	owner := m.composer.draftOwners[msg.session.SessionID]
@@ -327,6 +328,9 @@ func (m *App) flushComposerDraft() {
 		m.composer.draftOwner(current)
 	}
 	for id, owner := range m.composer.draftOwners {
+		if owner.private {
+			continue
+		}
 		model := m.draftModel(id)
 		if m.composer.draftClient == nil || model == nil || owner.loading && model.DraftRevision() == owner.loadRevision {
 			continue

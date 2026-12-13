@@ -97,7 +97,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 	}
 	m.reserved[handle] = true
 	m.startWg.Add(1)
-	tempDir, resolve := m.tempDir, m.shell
+	tempDir, resolve, observe := m.tempDir, m.shell, m.settleObserver
 	m.mu.Unlock()
 	defer m.startWg.Done()
 	shell := resolveShell(resolve)
@@ -154,11 +154,12 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 		c.Env = append(c.Environ(), "CRUDE_JOB_LOG_DIR="+logs.dir)
 	}
 	state := &asyncCmdState{
-		cmd:     c,
-		logs:    logs,
-		cancel:  cancel,
-		done:    make(chan struct{}),
-		cleanup: cleanup,
+		settleObserver: observe,
+		cmd:            c,
+		logs:           logs,
+		cancel:         cancel,
+		done:           make(chan struct{}),
+		cleanup:        cleanup,
 		info: Info{
 			Handle:    handle,
 			Command:   command,

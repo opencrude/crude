@@ -22,6 +22,7 @@ type SyntaxChoice struct {
 
 type syntaxChoice struct {
 	SyntaxChoice
+	preview   catalog.Preview
 	catalogID string
 	grammar   syntaxdata.LanguageID
 	lexer     chroma.Lexer
@@ -122,6 +123,26 @@ func buildSyntaxChoices() syntaxChoiceIndex {
 		if _, exists := index.byID[id]; !exists {
 			add(syntaxChoice{ID: id, Name: cfg.Name, catalogID: language.ID, lexer: lexer}, labels, files)
 		}
+	}
+	// Editable formats share a highlighter with ordinary source files. Keep
+	// the format choice separate so selecting JSON or XML never guesses a viewer.
+	for ext, format := range catalog.FilePreviews() {
+		var name string
+		switch format {
+		case catalog.PreviewSVG:
+			name = "SVG"
+		case catalog.PreviewNotebook:
+			name = "Jupyter Notebook"
+		default:
+			continue
+		}
+		lang, ok := catalog.Current().LanguageForPath("file"+ext, nil)
+		if !ok {
+			continue
+		}
+		choice := index.byID[lang.ID]
+		choice.ID, choice.Name, choice.catalogID, choice.preview = "format:"+string(format), name, lang.ID, format
+		add(choice, []string{string(format), lang.Name}, []string{ext})
 	}
 	slices.SortFunc(index.items, func(a, b SyntaxChoice) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))

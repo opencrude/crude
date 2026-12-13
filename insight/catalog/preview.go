@@ -3,6 +3,7 @@ package catalog
 import (
 	_ "embed"
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"strings"
 )
@@ -47,3 +48,6 @@ func (c *Catalog) PreviewForPath(path string) Preview {
 	}
 	return ""
 }
+
+// FilePreviews returns the explicit format rules, independently of syntax.
+func FilePreviews() map[string]Preview { return maps.Clone(previewsByExtension) }

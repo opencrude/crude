@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"crude/core/shellport"
 	"crude/internal/providersim"
 	"crude/tui/ui"
 	"crude/types/control"
@@ -57,6 +58,16 @@ func TestConnectedSessionMemorySettingsJourney(t *testing.T) {
 		}
 		return true
 	})
+	sessionID := one.app.ws.SessionForAgent(id).SessionID
+	if cmd := one.app.recordSessionPrompt(sessionID, "do not retain", nil); cmd != nil {
+		t.Fatal("the composer submitted a prompt to history with Memory off")
+	}
+	// A stale shell cannot make the owner retain a prompt.
+	history := two.app.ws.(shellport.PromptHistory)
+	entries, err := history.RecordPromptHistory(t.Context(), sessionID, "stale shell", nil)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("Memory off retained a prompt: %d entries, %v", len(entries), err)
+	}
 	one.app.openSessionSettings()
 	if frame := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(frame, "Memory") || !strings.Contains(frame, "‹ Off ›") {
 		t.Fatalf("reopened settings did not paint the stored Off state:\n%s", frame)

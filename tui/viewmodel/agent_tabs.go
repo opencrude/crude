@@ -13,6 +13,7 @@ import (
 	"crude/tui/chatprojection"
 	"crude/tui/ui"
 	"crude/tui/window"
+	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -300,7 +301,6 @@ func (m *App) switchToAgentView(agentID string) {
 			m.AgentView.SetActive(agentID)
 		}
 		m.ActivateSessionByAgent(agentID)
-		m.OverlayState.SetYolo(m.ws.YoloForAgent(agentID))
 	}
 
 	curr := m.AgentView.ActiveID()
@@ -427,10 +427,6 @@ func (m *App) syncAgentWindowTabs() {
 			m.Win.FocusGroup(preserveGroup)
 		}
 		if tab := m.Win.TabByTitle(title); tab != nil {
-			newIcon := agentTabIcon(view.State, m.rootHost.Tokens().NerdFont())
-			if tab.Icon != newIcon {
-				m.Win.SetTabIconByIndex(m.Win.IndexOf(tab.ID), newIcon)
-			}
 			displayLabel := view.DisplayTitle
 			if tab.DisplayTitle != displayLabel {
 				m.Win.SetTabDisplayTitleByIndex(m.Win.IndexOf(tab.ID), displayLabel)
@@ -505,20 +501,42 @@ func (m *App) activeAgentTabID() string {
 	return ""
 }
 
-// Reuse the tab view already projected by this reconciliation.
-func agentTabIcon(status string, nerd bool) string {
-	switch {
-	case status == "" || status == "running":
-		return "●"
-	case status == "completed":
-		return ui.SuccessIcon.ForFont(nerd)
-	case len(status) >= 6 && status[:6] == "failed":
-		return ui.ErrorIcon.ForFont(nerd)
-	case status == "cancelled":
-		return "!"
-	default:
-		return "■"
+// Resolve status at projection time, not when the agent tab was opened.
+func (m *App) tabStatus(tab window.Tab) ui.TabStatus {
+	id := m.agentIDFromTabTitle(tab.Title)
+	if id == "" {
+		return ui.TabStatus{}
 	}
+	status, _ := m.ws.Status().Agent(id)
+	node := m.ws.AgentMgr().Node(id)
+	if node != nil && node.State != nil {
+		if node.State.Cancelling {
+			status.Phase = statuscenter.AgentCancelling
+		} else if node.IsActive() && (status.Phase == "" || status.Phase == statuscenter.AgentIdle) {
+			status.Phase = statuscenter.AgentPreparing
+		}
+	}
+	return agentTabStatus(status.Phase)
+}
+
+func agentTabStatus(phase statuscenter.AgentPhase) ui.TabStatus {
+	switch phase {
+	case "", statuscenter.AgentIdle, statuscenter.AgentCompactionResult:
+		return ui.TabStatus{NerdIcon: "\ueacc", Color: ui.ColorMuted} // dash
+	case statuscenter.AgentQuestion:
+		return ui.TabStatus{NerdIcon: "\uf128", Color: ui.ColorWarning}
+	case statuscenter.AgentApproval, statuscenter.AgentNeedsAttention, statuscenter.AgentInterrupted:
+		return ui.TabStatus{NerdIcon: ui.WarningIcon.Nerd, Color: ui.ColorWarning}
+	case statuscenter.AgentFailed:
+		return ui.TabStatus{NerdIcon: ui.ErrorIcon.Nerd, Color: ui.ColorError}
+	case statuscenter.AgentCompleted:
+		return ui.TabStatus{NerdIcon: ui.SuccessIcon.Nerd, Color: ui.ColorSuccess}
+	case statuscenter.AgentCancelled, statuscenter.AgentCancelling:
+		return ui.TabStatus{NerdIcon: "\uf04d", Color: ui.ColorWarning} // stop
+	}
+	// Keep the Agents rail identity stable across work phases. The bolt
+	// belongs to speed guidance, not to the activity of a turn.
+	return ui.TabStatus{NerdIcon: activityAgents.Icon(true), Color: ui.ColorAccent, Pulse: true}
 }
 
 // purgeAgentTabs closes all agent window tabs in a single pass.

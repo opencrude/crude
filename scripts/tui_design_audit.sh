@@ -29,6 +29,8 @@ while IFS= read -r line; do
   [[ "$line" =~ :[0-9]+:[[:space:]]*// ]] && continue
   case "${line//\\//}" in
     tui/screens/launcher/action_card.go:*'frames := [...]string{'*) ;;
+    # Unicode fallback for Errand's filled and outlined Nerd Font stars.
+    tui/theme/tokens.go:*'Errand:'*'"✦",'|tui/theme/tokens.go:*'ErrandWorking:'*'"✧",') ;;
     # These are symbols in a notebook's math, not controls.
     tui/screens/notebookview/latex_tables.go:*'symOrd("✓")'*|tui/screens/notebookview/latex_tables.go:*'symOrd("◇")'*) ;;
     *) echo "FAIL: use a Nerd Font icon with an ASCII or plain label fallback: $line"; fail=1 ;;

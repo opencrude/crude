@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/shellterm"
+	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
@@ -40,6 +41,7 @@ func TestDockAttentionSetAndClearedOnActivate(t *testing.T) {
 
 func TestDockHeaderActionsEmitPanelCommands(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
 	dock := New(th)
 	a := shellterm.New(th, "t1", "one")
 	t.Cleanup(a.Close)
@@ -51,9 +53,16 @@ func TestDockHeaderActionsEmitPanelCommands(t *testing.T) {
 	if len(dock.actions) != 5 {
 		t.Fatalf("header actions=%d want 5 (picker, tab, float, kill, hide)", len(dock.actions))
 	}
+	buf := surface.NewCellBuffer(80, 12)
+	host.Paint(buf)
+	header := dock.header.Bounds()
+	for i, want := range []rune{'\ueb94', '\U000f04e9', '\U000f03cc', '\uf014', '\ueab4'} {
+		if got := buf.Get(header.X+dock.actions[i].rect.X+1, header.Y).Char; got != want {
+			t.Errorf("%s: got %U, want %U", dock.actions[i].id, got, want)
+		}
+	}
 	click := func(i int) ui.EventResult {
 		r := dock.actions[i].rect
-		header := dock.header.Bounds()
 		result := host.Handle(tea.MouseClickMsg{Button: tea.MouseLeft, X: header.X + r.X + 1, Y: header.Y})
 		host.Handle(tea.MouseReleaseMsg{Button: tea.MouseLeft, X: header.X + r.X + 1, Y: header.Y})
 		return result

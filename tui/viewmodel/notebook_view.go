@@ -8,7 +8,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
-	"crude/insight/catalog"
 	"crude/tui/editor"
 	"crude/tui/screens/notebookview"
 	"crude/tui/screens/sceneview"
@@ -24,26 +23,15 @@ import (
 // runs cells in a kernel that the workspace core owns. Alt+V switches the
 // tab between the notebook and the JSON source.
 
-// notebookFile reports a file that opens as a notebook.
-func notebookFile(file string) bool {
-	return catalog.Current().PreviewForPath(file) == catalog.PreviewNotebook
-}
-
-// notebookScreen creates the notebook view of an editor tab, or returns nil
-// when the tab's file is not a notebook.
 func (p *mainPaneLayout) notebookScreen(tab *window.Tab) *notebookview.Screen {
 	m := p.app
-	if !notebookFile(m.editorPathFromTabTitle(tab.Title)) {
-		return nil
-	}
 	bus := m.eventBus
 	screen := notebookview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/notebook-%d", tab.ID)), func(msg tea.Msg) {
 		if bus != nil {
 			bus.Send(msg)
 		}
 	})
-	if kernels, ok := m.ws.(shellport.NotebookKernels); ok {
-		screen.SetKernels(kernels)
+	if _, ok := m.ws.(shellport.NotebookKernels); ok {
 		screen.SetKernelActionHandler(func(action notebookview.KernelAction) { m.configureKernel(screen, action) })
 	}
 	id := tab.ID
@@ -109,9 +97,16 @@ func notebookTextEdit(old, text string) document.Edit {
 // costs nothing on an ordinary layout.
 func (m *App) configureNotebook(g *mainPaneGroup, nb *notebookview.Screen, ed *editor.Editor, body ui.Rect) {
 	if ed != nil {
-		if revision := ed.Revision(); revision != g.view.notebookRevision || nb.Path() != ed.FilePath() {
+		if revision := ed.Revision(); !nb.HasDocument() || revision != g.view.notebookRevision || nb.Path() != ed.FilePath() {
 			g.view.notebookRevision = revision
 			nb.SetDocument(ed.FilePath(), ed.Value(), revision)
+			if ed.FilePath() != "" {
+				if kernels, ok := m.ws.(shellport.NotebookKernels); ok {
+					nb.SetKernels(kernels)
+				}
+			} else {
+				nb.SetKernels(nil)
+			}
 		}
 		nb.SetPictures(m.previewPictures(ed.FilePath()))
 	}
@@ -254,34 +249,6 @@ func (m *App) applyNotebookFrame(msg sceneview.FrameMsg) bool {
 		}
 	}
 	return false
-}
-
-// followNotebookType keeps a file's tabs in step with its file type after it
-// gets a new name: a file saved as .ipynb shows its cells, and a notebook
-// renamed to another type shows its text.
-func (m *App) followNotebookType(path string) bool {
-	p := m.panes.layout
-	if p == nil {
-		return false
-	}
-	notebook := notebookFile(path)
-	changed := false
-	for _, view := range m.documentViews(path) {
-		tab, v := m.Win.TabByID(view.Tab), p.views[view.Tab]
-		if tab == nil || v == nil || v.editor == nil {
-			continue
-		}
-		if v.notebook != nil && !notebook {
-			v.notebook.Close()
-			v.notebook, v.notebookSource, v.notebookRevision = nil, false, 0
-			changed = true
-		}
-		if notebook && v.notebook == nil {
-			v.notebook = p.notebookScreen(tab)
-			changed = true
-		}
-	}
-	return changed
 }
 
 // notebookHints are the footer hints of a notebook tab.

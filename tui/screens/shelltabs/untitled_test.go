@@ -11,7 +11,7 @@ import (
 func TestEmptyRailDoubleClickDoesNotChangeExistingTabActions(t *testing.T) {
 	s := New(nil)
 	s.SetNewButton(true)
-	s.SetProjection([]TabProjection{{ID: "1", Label: "File", Closable: true}}, "1", -1, false)
+	s.SetProjection([]ui.TabItem{{ID: "1", Label: "File", Closable: true}}, "1", -1, false)
 	h := ui.NewHost(theme.DefaultDark(), s)
 	h.Resize(80, 2)
 	h.Layout()

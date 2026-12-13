@@ -675,6 +675,9 @@ func (r *Runtime) workspaceForEntry(ctx context.Context, id, root string, fileOn
 }
 
 type actor struct {
+	// Session creators are exact transport epochs, never the focused shell.
+	creators       map[string]coreprotocol.Owner
+	privateClosing []string
 	// activity is the last activity this actor's goroutine sampled for the
 	// workspace overview. A read that finds the actor busy reports it instead
 	// of dropping the workspace, so badges do not blink off during long steps.
@@ -1151,6 +1154,7 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 	if command.detach != nil {
 		a.fileWatch.Detach(command.detach.Owner)
 		delete(a.subscribers, command.detach)
+		a.endPrivateSessions(command.detach)
 		a.forgetPresence(command.detach.Owner)
 		a.evaluateAttention(time.Now())
 		if a.ws.Terminals != nil {
@@ -1527,6 +1531,10 @@ func (a *actor) sessionSnapshots() []coreprotocol.SessionSnapshot {
 	var out []coreprotocol.SessionSnapshot
 	for _, owner := range a.ws.Sessions {
 		s := coreprotocol.SessionSnapshot{ID: owner.SessionID, AgentID: owner.AgentID, CreatedAt: owner.CreatedAt, HistoryBefore: owner.HistoryBefore}
+		s.Incognito = owner.Incognito
+		if owner.CanIncognito && owner.AgentState != nil && owner.AgentState.TurnIdentity.Generation == 0 {
+			s.Creator = a.creators[owner.SessionID]
+		}
 		if owner.Settings != nil {
 			effective := owner.Settings.Effective
 			s.Settings = coreprotocol.SessionSettings{MainAgent: effective.SessionMainAgent, Model: effective.Model, ProviderID: effective.ProviderID, AccountID: effective.AccountID, ThinkingEffort: effective.ThinkingEffort, MultiAgent: effective.SessionMultiAgent}
@@ -1612,7 +1620,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		command.result <- rpccall.Fault(request, "restore_busy", "history restore owns admission; input and work are retained")
 		return true
 	}
-	lifecycle := request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
+	lifecycle := request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
 	input := request.Method == coreprotocol.SubmitInput
 	service, serviceKnown := a.prepareService(request)
 	resource, resourceKnown := a.prepareResource(request)
@@ -1740,6 +1748,40 @@ func (a *actor) startJob(command actorCommand) bool {
 				return result
 			}
 		}
+	} else if request.Method == coreprotocol.SessionIncognito {
+		var input coreprotocol.IncognitoRequest
+		if err := rpccall.DecodeRequest(request, &input); err != nil || request.Owner.Epoch == 0 || a.creators[input.SessionID] != request.Owner {
+			return fail(rpccall.Fault(request, "incognito_unavailable", "Use a new empty agent in this window."))
+		}
+		id := input.SessionID
+		change, err := a.ws.PrepareIncognito(id, input.Enabled)
+		if err != nil {
+			return fail(rpccall.Fault(request, "incognito_unavailable", err.Error()))
+		}
+		if input.Enabled && !command.client.enrollPrivate(a, id) {
+			return fail(rpccall.Fault(request, "detached", "This window disconnected. Start a new session."))
+		}
+		a.lifecycle = true
+		run = func() func() coreprotocol.Response {
+			err := change(jobCtx)
+			return func() coreprotocol.Response {
+				if err != nil {
+					if input.Enabled {
+						command.client.forgetPrivate(id)
+					}
+					return rpccall.Fault(request, "incognito_unavailable", err.Error())
+				}
+				if !input.Enabled {
+					command.client.forgetPrivate(id)
+				}
+				a.ws.ApplyIncognito(id, input.Enabled)
+				a.broadcast(coreprotocol.Change{Sessions: true, Agents: []string{a.ws.SessionsByID[id].AgentID}})
+				if a.creators[id] != request.Owner {
+					a.retireIncognito(id)
+				}
+				return rpccall.Respond(request, coreprotocol.Empty{})
+			}
+		}
 	} else if request.Method == coreprotocol.TerminateAgent {
 		var input coreprotocol.AgentRequest
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
@@ -1751,6 +1793,18 @@ func (a *actor) startJob(command actorCommand) bool {
 		}
 		if workspace.SessionIsErrand(a.ws.SessionForAgent(input.AgentID)) {
 			return fail(rpccall.Fault(request, "agent_permanent", "Workspace Errand cannot be terminated"))
+		}
+		if node.Parent == nil {
+			if owner := a.ws.SessionForAgent(input.AgentID); owner != nil {
+				if owner.Incognito {
+					for c := range a.subscribers {
+						if c.Owner == a.creators[owner.SessionID] {
+							c.forgetPrivate(owner.SessionID)
+						}
+					}
+				}
+				delete(a.creators, owner.SessionID)
+			}
 		}
 		op := a.ws.PrepareAgentClose(input.AgentID)
 		a.lifecycle = true
@@ -1786,6 +1840,12 @@ func (a *actor) startJob(command actorCommand) bool {
 						return rpccall.Fault(request, "model_required", out.Error)
 					}
 					return rpccall.Fault(request, "session_failed", out.Error)
+				}
+				if request.Method == coreprotocol.NewSession && a.validClient(command.client) {
+					if a.creators == nil {
+						a.creators = make(map[string]coreprotocol.Owner)
+					}
+					a.creators[out.SessionID] = request.Owner
 				}
 				a.publishOpenedFamily(out.OrchID)
 				return rpccall.Respond(request, *out)
@@ -1832,6 +1892,10 @@ func (a *actor) startJob(command actorCommand) bool {
 			result := backend.CommitInputAdmission(a.ctx, intent)
 			return func() coreprotocol.Response {
 				if a.ws.ApplyAgentInputAdmission(intent, result, value, labels) {
+					if !owner.Incognito {
+						owner.CanIncognito = false
+						delete(a.creators, owner.SessionID)
+					}
 					a.changed([]string{input.AgentID})
 				}
 				out := coreprotocol.InputResult{Status: result.Status, Receipt: result.Receipt}
@@ -1889,6 +1953,7 @@ func (a *actor) startJob(command actorCommand) bool {
 }
 
 func (a *actor) finishJob(job actorJobResult) {
+	defer a.drainIncognito()
 	if job.finish != nil {
 		defer job.finish()
 	}

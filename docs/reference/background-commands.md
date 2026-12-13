@@ -206,7 +206,10 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
 - Tracked background commands notify their owning agent when they complete,
   fail or time out on their own (`AsyncCommandManager.SetSettleObserver` →
   durable `command_outcome` collaboration event, admitted at a safe boundary or
-  waking the idle agent). Never make agents poll or `wait` for completion.
+  waking the idle agent). Bind the observer at launch, including before
+  promotion. A result queued at Stop or delivered later from the cancelled
+  run is [passive evidence](workspace-collaboration.md#stop-and-idle-delivery),
+  not a request to resume. Never make agents poll or `wait` for completion.
   Explicit kills, exits already returned inline or by an exec-session call, and
   `RetainSettled` output retention are not reported again.
 - Initial results and later settlements carry the same process lifetime ID

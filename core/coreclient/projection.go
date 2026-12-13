@@ -398,7 +398,13 @@ func (v *WorkspaceView) AgentTurnActive(id string) bool {
 	node := v.AgentMgr.Node(id)
 	return node != nil && node.IsActive()
 }
-func (v *WorkspaceView) YoloForAgent(id string) bool { return v.agents[id].Yolo }
+
+// YoloForAgent reads the session root even when a child's last delta predates
+// a change of policy in another shell.
+func (v *WorkspaceView) YoloForAgent(id string) bool {
+	root := v.AgentMgr.OrchestratorFor(id)
+	return root != nil && v.agents[root.ID].Yolo
+}
 
 func (v *WorkspaceView) AcceptsConfirmation(agentID, blockID, choice string) bool {
 	prompt := v.agents[agentID].Prompt
@@ -433,25 +439,6 @@ func (v *WorkspaceView) LoopsForAgent(id string) []conversation.Loop {
 	return slices.Clone(v.agents[id].Loops)
 }
 
-// SetYolo reflects a requested YOLO change across the owning root's subtree
-// until the core's next delta confirms or replaces it.
-func (v *WorkspaceView) SetYolo(id string, enabled bool) {
-	root := v.AgentMgr.OrchestratorFor(id)
-	if root == nil {
-		return
-	}
-	var visit func(*agentstate.Node)
-	visit = func(node *agentstate.Node) {
-		if snapshot, ok := v.agents[node.ID]; ok {
-			snapshot.Yolo = enabled
-			v.agents[node.ID] = snapshot
-		}
-		for _, child := range node.Children {
-			visit(child)
-		}
-	}
-	visit(root)
-}
 func (v *WorkspaceView) AgentNameFor(id string) string { return v.agents[id].Label }
 
 // UsageSummary rolls up disjoint agent summaries. Context and model selection

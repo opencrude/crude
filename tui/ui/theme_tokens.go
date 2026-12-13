@@ -222,14 +222,23 @@ func SearchGlyph(ts *TokenSet) string {
 // column when the icon font is off.
 func SearchGlyphEnd(ts *TokenSet) string {
 	if ts.NerdFont() {
-		return " " + SearchIcon(ts)
+		return trailingPrompt(SearchIcon(ts), true)
 	}
 	return ""
 }
 
 // ReplaceGlyphEnd disambiguates the unlabeled second field in Find.
 func ReplaceGlyphEnd(ts *TokenSet) string {
-	return " " + ActionIcon{Text: "->", Nerd: DefaultGlyphsFromTokens(ts).Replace}.ForFont(ts.NerdFont())
+	icon := ActionIcon{Text: "->", Nerd: DefaultGlyphsFromTokens(ts).Replace}
+	return trailingPrompt(icon.ForFont(ts.NerdFont()), ts.NerdFont())
+}
+
+// Non-Mono Nerd Fonts can draw into the next cell. Keep it inside the field.
+func trailingPrompt(icon string, nerd bool) string {
+	if nerd {
+		return " " + icon + " "
+	}
+	return " " + icon
 }
 
 // Spacing helpers from the active theme.

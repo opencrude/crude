@@ -27,7 +27,7 @@ func WorkspaceBadges(summary projectstore.Activity, nerd bool) ui.RowBadges {
 				digits = strconv.Itoa(value.Value)
 			}
 			if nerd {
-				badges[i] = [...]string{"\U000f06a9 ", "\uea85 ", "\uf040 "}[i] + digits
+				badges[i] = [...]string{"\U000f06a9", "\uea85", "\uf040"}[i] + digits
 			} else {
 				badges[i] = digits + [...]string{"A", "T", "U"}[i]
 			}

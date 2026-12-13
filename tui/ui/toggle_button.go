@@ -49,7 +49,8 @@ func NewRememberChoiceToggle(id ComponentID, action string, tokens *TokenSet) *T
 	return toggle
 }
 
-// SetSurfaceBackground sets the resting fill of a quiet toggle.
+// SetSurfaceBackground sets the resting fill of a quiet toggle. Inline chips
+// indicate selection with bold accent ink instead of a separate background.
 func (b *ToggleButton) SetSurfaceBackground(role SemanticColor) {
 	b.surfaceRole, b.surfaceSet = role, true
 }
@@ -228,6 +229,9 @@ func (b *ToggleButton) paintChip(buf *surface.CellBuffer, originX, originY int, 
 	if b.checked {
 		fg, bg, attr = b.tokens.Color(ColorAccent), b.tokens.Color(ColorSelection), cell.AttrBold
 	}
+	if b.surfaceSet {
+		bg = b.tokens.Color(b.surfaceRole)
+	}
 	switch st {
 	case StateFocused, StateHovered:
 		bg = b.tokens.Color(ColorHover)
@@ -235,7 +239,9 @@ func (b *ToggleButton) paintChip(buf *surface.CellBuffer, originX, originY int, 
 			fg = b.tokens.Color(ColorFg)
 		}
 	case StateDisabled:
-		fg = b.tokens.Color(ColorMuted)
+		if !b.surfaceSet || !b.checked || b.busy {
+			fg = b.tokens.Color(ColorMuted)
+		}
 	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	buf.WriteString(originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.label, max(0, r.W-2), "…"), fg, bg, attr)

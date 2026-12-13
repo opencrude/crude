@@ -167,7 +167,8 @@ func (w *Workspace) SetYoloForAgent(agentID string, enabled bool) bool {
 	if w.view.AgentMgr.OrchestratorFor(agentID) == nil {
 		return false
 	}
-	w.view.SetYolo(agentID, enabled)
+	// A queued request is not an approval. Only the core delta changes
+	// the displayed policy or suppresses an ordinary permission prompt.
 	w.commands.push(func(ctx context.Context) {
 		var out coreprotocol.BoolResult
 		if err := w.call(ctx, coreprotocol.AgentYolo, coreprotocol.AgentYoloRequest{AgentID: agentID, Enabled: enabled}, &out); err != nil || !out.OK {

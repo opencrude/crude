@@ -141,13 +141,14 @@ func TestLauncherWideRestoresFullWidthSessionAndLeftWorkspace(t *testing.T) {
 		t.Fatal("rejected wide choice label still paints")
 	}
 	firstBorder := buf.Get(newSession.X, newSession.Y)
-	for i, icon := range []string{"✨", "🌟", "✨", "💫", "✨", "⭐"} {
-		s.SetAnimation(i*10000, 0)
-		h.MarkLayout()
-		buf.Clear()
+	for i, icon := range []string{"✨", "🌟", "✨", "💫", "✨", "⭐", "✨"} {
+		if s.SetAnimation(i*10000, 0) {
+			h.MarkComponentPaint(s.ID())
+		}
 		h.Paint(buf)
-		if !strings.Contains(strings.Split(bufferText(buf), "\n")[1], icon) || buf.Get(newSession.X, newSession.Y) != firstBorder {
-			t.Fatalf("icon cycle %d changed shape or missed %s", i, icon)
+		got := buf.Get(newSession.X+2, newSession.Y+1)
+		if got.Content != icon || buf.Get(newSession.X, newSession.Y) != firstBorder {
+			t.Fatalf("frame %d: want emoji %s and stable border, got %+v", i, icon, got)
 		}
 	}
 }
