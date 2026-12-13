@@ -3,13 +3,13 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"crude/core/shellport"
 	remotesscreen "crude/tui/screens/remotes"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/usertext"
 )
 
 const remoteInstallOverlay ui.OverlayID = "remote-install-consent"
@@ -27,12 +27,10 @@ type remoteInstallConsent struct {
 	offer      shellport.RemoteInstallOffer
 }
 
-func remoteSafeError(err error, draft shellport.RemoteConnectionDraft) string {
-	text := err.Error()
-	if draft.PairCode != "" {
-		text = strings.ReplaceAll(text, draft.PairCode, "[redacted]")
-	}
-	return text
+// remoteSafeError is the text of a connection failure. No connection
+// result carries a secret: device identities stay in the manager.
+func remoteSafeError(err error) string {
+	return usertext.ReasonOr(err, "The connection failed")
 }
 
 func (m *App) offerRemoteInstall(r remoteManagerResult) bool {
@@ -137,7 +135,7 @@ func (m *App) finishRemoteInstall(r remoteManagerResult) tea.Cmd {
 	}
 	if r.err != nil {
 		p.SetBusy(false)
-		p.SetStatus("Could not install Crude. " + remoteSafeError(r.err, r.draft))
+		p.SetStatus("Could not install Crude. " + remoteSafeError(r.err))
 		m.dirtyRemoteEditor()
 		return nil
 	}

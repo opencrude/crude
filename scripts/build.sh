@@ -8,4 +8,6 @@ cd "$ROOT"
 # shellcheck source=libghostty_env.sh
 . scripts/libghostty_env.sh
 go run ./tools/wiregen -check
+# Embed the browser client (app/internal/webpage/dist).
+go run ./tools/webbuild
 exec go build "$@" .

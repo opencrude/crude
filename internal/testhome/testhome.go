@@ -86,6 +86,17 @@ func isolate() error {
 			return err
 		}
 	}
+	// A core that a test starts refreshes the public model catalogs. Tests
+	// must not depend on, or reach, the internet: point each source at a
+	// closed loopback port unless the run already chose an endpoint.
+	for _, key := range []string{"OPENROUTER_MODELS_URL", "MODELS_DEV_URL", "LITELLM_MODELS_URL"} {
+		if os.Getenv(key) != "" {
+			continue
+		}
+		if err := os.Setenv(key, "http://127.0.0.1:9/model-catalog-unreachable"); err != nil {
+			return err
+		}
+	}
 	// A developer's dev profile must not leak in, and per-test HOME overrides
 	// must keep deciding where crude data lives.
 	return os.Unsetenv("CRUDE_HOME")

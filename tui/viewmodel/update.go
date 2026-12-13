@@ -1073,8 +1073,8 @@ func (m *App) wantsFastTick() bool {
 	if m.anyAgentAnimating() {
 		return true
 	}
-	// Dragged and settling tabs move at frame rate.
-	if m.panes.layout.tabsAnimating() {
+	// Dragged and settling tabs move, and status glyphs pulse, at frame rate.
+	if m.panes.layout.tabsAnimating() || m.panes.layout.tabsPulsing() {
 		return true
 	}
 	// Long transcripts settle offscreen history a few milliseconds per frame.
@@ -1801,7 +1801,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if body := m.settingsOwner(msg.Target); body != nil && body.ProjectToolsRequestRelevant(msg) {
 			cmds = append(cmds, m.requestProjectTools(msg.Selection, &msg))
 		}
-	case settingsui.RemotePairingExpiredMsg:
+	case settingsui.RemoteAccessWatchMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.CategoriesMsg:
 		if body := m.settingsOwner(msg.Target); body != nil && (m.activeSettingsPage() == body || m.settingsDeckOwnsFocus(body)) {

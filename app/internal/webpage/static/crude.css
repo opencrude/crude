@@ -1,0 +1,218 @@
+/* Crude's browser client. Dark, quiet, and out of the terminal's way. */
+
+:root {
+  --bg: #0f141c;
+  --panel: #161c27;
+  --panel-edge: #2a3343;
+  --text: #e8e6e3;
+  --muted: #a3a9b5;
+  --accent: #f7a25a;
+  --accent-deep: #e5692a;
+  --bad: #ff8a8a;
+  --app-height: 100dvh;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+body { position: fixed; inset: 0; overflow: hidden; }
+
+#app {
+  height: var(--app-height);
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+.screen {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.terminal { position: absolute; inset: 0; outline: none; }
+.terminal:focus-visible { outline: none; }
+.terminal textarea { caret-color: transparent; }
+
+.images {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+/* The key bar shows on touch screens, where Esc, Tab and arrows are missing. */
+.keys {
+  display: none;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  background: var(--panel);
+  border-top: 1px solid var(--panel-edge);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.keys::-webkit-scrollbar { display: none; }
+@media (pointer: coarse) { .keys { display: flex; } }
+body.has-card .keys { visibility: hidden; }
+
+.keys button {
+  flex: 1 0 auto;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  background: #1d2431;
+  color: var(--text);
+  font: 600 15px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  touch-action: manipulation;
+}
+.keys button:active, .keys button.on { background: var(--accent-deep); border-color: var(--accent); color: #12161d; }
+
+.status, .warning {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+.status { background: #3a2a14; color: var(--accent); }
+.warning { background: #3b1a1a; color: var(--bad); }
+
+.notify {
+  position: absolute;
+  right: 12px;
+  top: calc(12px + env(safe-area-inset-top));
+  z-index: 5;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-edge);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: min(90vw, 420px);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #262e3d;
+  color: var(--text);
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(1200px 600px at 50% -10%, rgb(247 162 90 / 14%), transparent 60%),
+    rgb(9 12 17 / 94%);
+  overflow-y: auto;
+}
+.overlay[hidden] { display: none; }
+
+.card {
+  width: min(100%, 440px);
+  padding: 28px 24px 22px;
+  border-radius: 20px;
+  border: 1px solid var(--panel-edge);
+  background: linear-gradient(180deg, #1a2130, var(--panel));
+  box-shadow: 0 24px 60px rgb(0 0 0 / 55%);
+  text-align: center;
+}
+.card.bad { border-color: #5a2a2a; }
+.card .logo { display: block; margin: 0 auto 14px; border-radius: 14px; }
+.card h1 { margin: 0 0 8px; font-size: 21px; font-weight: 650; letter-spacing: -0.01em; }
+.card.bad h1 { color: var(--bad); }
+.card p { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
+.card code { color: var(--text); font-size: 13px; }
+
+.emoji {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 10px;
+  font: 40px/1.15 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+.emoji span {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 58px;
+  border-radius: 12px;
+  background: #0f141c;
+  border: 1px solid var(--panel-edge);
+}
+.names { font-size: 13px !important; }
+
+.field {
+  display: block;
+  margin: 0 0 18px;
+  text-align: left;
+  color: var(--muted);
+  font-size: 13px;
+}
+.field input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-edge);
+  background: #0f141c;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.actions { display: flex; flex-direction: column; gap: 10px; }
+.actions button {
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-edge);
+  background: #232b3a;
+  color: var(--text);
+  font: 600 16px/1 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+.actions button.primary {
+  border-color: transparent;
+  background: linear-gradient(180deg, var(--accent), var(--accent-deep));
+  color: #14100c;
+}
+.actions button.danger { color: var(--bad); }
+.actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.offscreen { position: fixed; left: -9999px; top: 0; opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .card { animation: rise 180ms ease-out; }
+  @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+}

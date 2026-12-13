@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := libghostty
 
-.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-runtime-owners test-request-prefix test-race-tui test-syntax test-lsp design-audit layout-check workflow-check editor-assets-check lint lint-new conventions hooks bench-gate docs-check site-serve
+.PHONY: web-client libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-runtime-owners test-request-prefix test-race-tui test-syntax test-lsp test-browser design-audit layout-check workflow-check editor-assets-check lint lint-new conventions hooks bench-gate docs-check site-serve
 
 # Regenerate explicitly after production-source edits. Checks never mutate files.
 protocol-generate: ensure-libghostty
@@ -27,7 +27,12 @@ endif
 editor-assets-check:
 	go test ./text/emmet ./text/snippet
 
-build: ensure-libghostty protocol-check editor-assets-check
+# The browser client bundle is generated into app/internal/webpage/dist and
+# embedded in the binary; a build without it serves a page that says so.
+web-client:
+	go run ./tools/webbuild
+
+build: ensure-libghostty protocol-check editor-assets-check web-client
 	. scripts/libghostty_env.sh && go build ./... && go build -o crude .
 
 # Full repository coverage, with exhaustive groups for the largest packages.
@@ -82,6 +87,11 @@ test-race-tui: ensure-libghostty protocol-check
 test-syntax:
 	go test ./insight/syntax -count=1 -timeout=120s
 	cd third_party/go-tree-sitter && go test . -count=1 -timeout=180s
+
+# The browser client, built for the web, run in Node against a real core
+# endpoint with the vendored ghostty-web terminal. Needs Node 22 or later.
+test-browser: ensure-libghostty
+	. scripts/libghostty_env.sh && CRUDE_BROWSER_E2E=1 go test ./app -count=1 -timeout=5m -run '^TestBrowser'
 
 # Neutral data/transport must not acquire a native-parser dependency. The nested
 # process/transport owner is a replacement module, excluded by the root glob.

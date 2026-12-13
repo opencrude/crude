@@ -1,0 +1,415 @@
+package main
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"io"
+	"strconv"
+)
+
+// This file decodes the part of the Kitty graphics protocol that a browser
+// can show: images sent directly in the stream (PNG, RGB or RGBA, optionally
+// zlib-compressed) and virtual placements that Unicode placeholder cells
+// show. Crude's own renderer uses exactly this part. The page draws the
+// placeholder cells over the terminal; see crude.js.
+
+type changeKind uint8
+
+const (
+	changeImage  changeKind = iota + 1 // an image's pixels arrived
+	changePlace                        // a virtual placement was set
+	changeDelete                       // placements, or images, were removed
+)
+
+// graphicsChange is one update for the page's image layer.
+type graphicsChange struct {
+	kind changeKind
+	id   uint32
+	// changeImage. format is "png" (data is the file) or "rgba" (data is
+	// width*height*4 bytes).
+	format        string
+	width, height int
+	data          []byte
+	// changePlace: the box in cells and the source rectangle in pixels;
+	// zero means the default.
+	placement                 uint32
+	cols, rows                int
+	sourceX, sourceY          int
+	sourceWidth, sourceHeight int
+	// changeDelete: all images (id zero) or one; keepImage removes only the
+	// placements.
+	keepImage bool
+}
+
+const (
+	maxImageBytes  = 32 << 20 // decoded, per image
+	maxImageSide   = 10000
+	maxImages      = 1024
+	maxUploadBytes = 48 << 20 // base64 of one image across its chunks
+)
+
+type imageInfo struct{ width, height int }
+
+type upload struct {
+	id, number uint32
+	quiet      int
+	format     int
+	width      int
+	height     int
+	compressed bool
+	query      bool
+	place      bool
+	keys       graphicsKeys
+	data       []byte // base64 text of the chunks so far
+	failed     string // first error, reported at the last chunk
+}
+
+type imageDecoder struct {
+	images  map[uint32]imageInfo
+	numbers map[uint32]uint32 // image number to the id this terminal chose
+	nextID  uint32
+	pending *upload
+}
+
+func newImageDecoder() imageDecoder {
+	return imageDecoder{images: map[uint32]imageInfo{}, numbers: map[uint32]uint32{}, nextID: 1 << 31}
+}
+
+// graphicsKeys holds a command's control data, as key=value pairs.
+type graphicsKeys map[byte]string
+
+func parseGraphicsKeys(control []byte) (graphicsKeys, bool) {
+	keys := graphicsKeys{}
+	if len(control) == 0 {
+		return keys, true
+	}
+	for field := range bytes.SplitSeq(control, []byte(",")) {
+		if len(field) < 3 || field[1] != '=' {
+			return nil, false
+		}
+		keys[field[0]] = string(field[2:])
+	}
+	return keys, true
+}
+
+func (k graphicsKeys) number(key byte) (int, bool) {
+	v, ok := k[key]
+	if !ok {
+		return 0, true
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 || n > 1<<32-1 {
+		return 0, false
+	}
+	return int(n), true
+}
+
+// run handles one command (the bytes between ESC _ G and ESC \). It returns
+// the page's updates and the terminal's response, if any.
+func (d *imageDecoder) run(command []byte) ([]graphicsChange, []byte) {
+	control, payload, _ := bytes.Cut(command, []byte(";"))
+	keys, ok := parseGraphicsKeys(control)
+	if !ok {
+		return nil, nil // no id to answer to
+	}
+	action := keys['a']
+	if action == "" {
+		action = "t"
+	}
+	if d.pending != nil && keys['a'] == "" && keys['i'] == "" && keys['I'] == "" {
+		return d.chunk(keys, payload)
+	}
+	d.pending = nil
+	switch action {
+	case "t", "T", "q":
+		return d.transmit(action, keys, payload)
+	case "p":
+		return d.put(keys)
+	case "d":
+		return d.remove(keys), nil
+	default:
+		id, _ := keys.number('i')
+		number, _ := keys.number('I')
+		quiet, _ := keys.number('q')
+		return nil, response(uint32(id), uint32(number), keys['p'], quiet, "EINVAL:unsupported action")
+	}
+}
+
+func (d *imageDecoder) transmit(action string, keys graphicsKeys, payload []byte) ([]graphicsChange, []byte) {
+	u := &upload{keys: keys, query: action == "q", place: action == "T"}
+	id, ok1 := keys.number('i')
+	number, ok2 := keys.number('I')
+	quiet, ok3 := keys.number('q')
+	format, ok4 := keys.number('f')
+	width, ok5 := keys.number('s')
+	height, ok6 := keys.number('v')
+	u.id, u.number, u.quiet, u.format, u.width, u.height = uint32(id), uint32(number), quiet, format, width, height
+	if u.format == 0 {
+		u.format = 32
+	}
+	switch {
+	case !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6:
+		u.failed = "EINVAL:bad number"
+	case id != 0 && number != 0:
+		u.failed = "EINVAL:both id and number"
+	case keys['t'] != "" && keys['t'] != "d":
+		u.failed = "EINVAL:only direct transmission is supported"
+	case keys['o'] != "" && keys['o'] != "z":
+		u.failed = "EINVAL:unknown compression"
+	case u.format != 24 && u.format != 32 && u.format != 100:
+		u.failed = "EINVAL:unknown format"
+	}
+	u.compressed = keys['o'] == "z"
+	d.pending = u
+	return d.chunk(keys, payload)
+}
+
+func (d *imageDecoder) chunk(keys graphicsKeys, payload []byte) ([]graphicsChange, []byte) {
+	u := d.pending
+	if q, ok := keys.number('q'); ok && q > u.quiet {
+		u.quiet = q
+	}
+	if u.failed == "" {
+		if len(u.data)+len(payload) > maxUploadBytes {
+			u.failed, u.data = "EFBIG:image is too large", nil
+		} else {
+			u.data = append(u.data, payload...)
+		}
+	}
+	if keys['m'] == "1" {
+		return nil, nil
+	}
+	d.pending = nil
+	return d.finish(u)
+}
+
+func (d *imageDecoder) finish(u *upload) ([]graphicsChange, []byte) {
+	if u.failed == "" && u.id == 0 && u.number == 0 && !u.query {
+		// An image with neither id nor number is still shown; the
+		// terminal chooses its id, and nobody hears a response.
+		u.id = d.newID()
+	}
+	if u.failed == "" && u.number != 0 && !u.query {
+		u.id = d.newID()
+		d.numbers[u.number] = u.id
+	}
+	var image graphicsChange
+	if u.failed == "" {
+		var err error
+		image, err = decodeImage(u)
+		if err != nil {
+			u.failed = err.Error()
+		}
+	}
+	if u.failed != "" || u.query {
+		return nil, response(u.id, u.number, u.keys['p'], u.quiet, u.failed)
+	}
+	if _, known := d.images[u.id]; !known && len(d.images) >= maxImages {
+		return nil, response(u.id, u.number, u.keys['p'], u.quiet, "ENOSPC:too many images")
+	}
+	d.images[u.id] = imageInfo{image.width, image.height}
+	changes := []graphicsChange{image}
+	if u.place {
+		place, failed := d.placement(u.id, u.keys)
+		if failed != "" {
+			return changes, response(u.id, u.number, u.keys['p'], u.quiet, failed)
+		}
+		changes = append(changes, place)
+	}
+	return changes, response(u.id, u.number, u.keys['p'], u.quiet, "")
+}
+
+func (d *imageDecoder) newID() uint32 {
+	for {
+		d.nextID++
+		if d.nextID == 0 {
+			d.nextID = 1 << 31
+		}
+		if _, used := d.images[d.nextID]; !used {
+			return d.nextID
+		}
+	}
+}
+
+func (d *imageDecoder) put(keys graphicsKeys) ([]graphicsChange, []byte) {
+	id, ok1 := keys.number('i')
+	number, ok2 := keys.number('I')
+	quiet, _ := keys.number('q')
+	if !ok1 || !ok2 {
+		return nil, nil
+	}
+	target := uint32(id)
+	if target == 0 && number != 0 {
+		target = d.numbers[uint32(number)]
+	}
+	if _, ok := d.images[target]; !ok || target == 0 {
+		return nil, response(uint32(id), uint32(number), keys['p'], quiet, "ENOENT:no such image")
+	}
+	place, failed := d.placement(target, keys)
+	if failed != "" {
+		return nil, response(uint32(id), uint32(number), keys['p'], quiet, failed)
+	}
+	return []graphicsChange{place}, response(uint32(id), uint32(number), keys['p'], quiet, "")
+}
+
+func (d *imageDecoder) placement(id uint32, keys graphicsKeys) (graphicsChange, string) {
+	if keys['U'] != "1" {
+		return graphicsChange{}, "ENOTSUPPORTED:this terminal shows images only in Unicode placeholder cells"
+	}
+	values := map[byte]int{}
+	for _, key := range []byte("pcrxywh") {
+		n, ok := keys.number(key)
+		if !ok || n < 0 || n > maxImageSide {
+			return graphicsChange{}, "EINVAL:bad placement"
+		}
+		values[key] = n
+	}
+	return graphicsChange{
+		kind: changePlace, id: id, placement: uint32(values['p']),
+		cols: values['c'], rows: values['r'],
+		sourceX: values['x'], sourceY: values['y'], sourceWidth: values['w'], sourceHeight: values['h'],
+	}, ""
+}
+
+func (d *imageDecoder) remove(keys graphicsKeys) []graphicsChange {
+	what := keys['d']
+	if what == "" {
+		what = "a"
+	}
+	keep := what[0] >= 'a' && what[0] <= 'z'
+	switch what {
+	case "a", "A":
+		if !keep {
+			clear(d.images)
+			clear(d.numbers)
+		}
+		return []graphicsChange{{kind: changeDelete, keepImage: keep}}
+	case "i", "I", "n", "N":
+		var id uint32
+		if what == "i" || what == "I" {
+			n, ok := keys.number('i')
+			if !ok {
+				return nil
+			}
+			id = uint32(n)
+		} else {
+			n, ok := keys.number('I')
+			if !ok {
+				return nil
+			}
+			id = d.numbers[uint32(n)]
+		}
+		if id == 0 {
+			return nil
+		}
+		if !keep {
+			delete(d.images, id)
+		}
+		return []graphicsChange{{kind: changeDelete, id: id, keepImage: keep}}
+	}
+	// Deletes by cell position or z-index name placements that sit in
+	// cells; virtual placements are not there.
+	return nil
+}
+
+// response formats the terminal's answer. A command with neither id nor
+// number gets none; quiet 1 drops OK answers and quiet 2 drops all.
+func response(id, number uint32, placement string, quiet int, failure string) []byte {
+	if id == 0 && number == 0 || quiet >= 2 || failure == "" && quiet >= 1 {
+		return nil
+	}
+	b := []byte("\x1b_G")
+	if id != 0 {
+		b = append(b, "i="...)
+		b = strconv.AppendUint(b, uint64(id), 10)
+	}
+	if number != 0 {
+		if id != 0 {
+			b = append(b, ',')
+		}
+		b = append(b, "I="...)
+		b = strconv.AppendUint(b, uint64(number), 10)
+	}
+	if n, err := strconv.ParseUint(placement, 10, 32); err == nil && n != 0 {
+		b = append(b, ",p="...)
+		b = strconv.AppendUint(b, n, 10)
+	}
+	b = append(b, ';')
+	if failure == "" {
+		failure = "OK"
+	}
+	b = append(b, failure...)
+	return append(b, "\x1b\\"...)
+}
+
+var errImageData = errors.New("ENODATA:image data does not match its format")
+
+func decodeImage(u *upload) (graphicsChange, error) {
+	raw := make([]byte, base64.StdEncoding.DecodedLen(len(u.data)))
+	n, err := base64.StdEncoding.Decode(raw, u.data)
+	if err != nil {
+		// Some programs leave out the padding of the last chunk.
+		trimmed := bytes.TrimRight(u.data, "=")
+		raw = make([]byte, base64.RawStdEncoding.DecodedLen(len(trimmed)))
+		n, err = base64.RawStdEncoding.Decode(raw, trimmed)
+		if err != nil {
+			return graphicsChange{}, errors.New("EINVAL:bad base64")
+		}
+	}
+	raw = raw[:n]
+	if u.compressed {
+		zr, err := zlib.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return graphicsChange{}, errors.New("EINVAL:bad zlib data")
+		}
+		raw, err = io.ReadAll(io.LimitReader(zr, maxImageBytes+1))
+		if err != nil {
+			return graphicsChange{}, errors.New("EINVAL:bad zlib data")
+		}
+	}
+	if len(raw) > maxImageBytes {
+		return graphicsChange{}, errors.New("EFBIG:image is too large")
+	}
+	change := graphicsChange{kind: changeImage, id: u.id}
+	switch u.format {
+	case 100:
+		width, height, ok := pngSize(raw)
+		if !ok {
+			return graphicsChange{}, errImageData
+		}
+		change.format, change.width, change.height, change.data = "png", width, height, raw
+	case 24, 32:
+		if u.width <= 0 || u.height <= 0 || u.width > maxImageSide || u.height > maxImageSide {
+			return graphicsChange{}, errors.New("EINVAL:bad image size")
+		}
+		depth := u.format / 8
+		if len(raw) != u.width*u.height*depth {
+			return graphicsChange{}, errImageData
+		}
+		rgba := raw
+		if depth == 3 {
+			rgba = make([]byte, 0, u.width*u.height*4)
+			for i := 0; i < len(raw); i += 3 {
+				rgba = append(rgba, raw[i], raw[i+1], raw[i+2], 0xff)
+			}
+		}
+		change.format, change.width, change.height, change.data = "rgba", u.width, u.height, rgba
+	}
+	return change, nil
+}
+
+// pngSize reads the size from a PNG header.
+func pngSize(data []byte) (width, height int, ok bool) {
+	const signature = "\x89PNG\r\n\x1a\n"
+	if len(data) < 24 || string(data[:8]) != signature || string(data[12:16]) != "IHDR" {
+		return 0, 0, false
+	}
+	w, h := binary.BigEndian.Uint32(data[16:20]), binary.BigEndian.Uint32(data[20:24])
+	if w == 0 || h == 0 || w > maxImageSide || h > maxImageSide {
+		return 0, 0, false
+	}
+	return int(w), int(h), true
+}

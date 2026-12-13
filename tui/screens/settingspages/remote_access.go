@@ -13,42 +13,50 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/internal/network"
+	"crude/internal/qrcode"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/types/usertext"
 )
 
 const (
-	fieldRemoteEnabled = "remote-access-enabled"
-	fieldRemoteQUIC    = "remote-quic-address"
-	fieldRemoteTLS     = "remote-tls-address"
-	fieldRemoteGrace   = "remote-session-grace"
-	fieldRemoteStatus  = "remote-access-status"
-	fieldRemoteCode    = "remote-pairing-code"
-	remoteRevokePrefix = "settings.remote.revoke/"
+	fieldRemoteEnabled     = "remote-access-enabled"
+	fieldRemoteListen      = "remote-listen-address"
+	fieldRemotePublicURL   = "remote-public-url"
+	fieldRemoteCertificate = "remote-certificate-file"
+	fieldRemoteKey         = "remote-key-file"
+	fieldRemoteGrace       = "remote-session-grace"
+	fieldRemoteStatus      = "remote-access-status"
+	remoteRevokePrefix     = "settings.remote.revoke/"
+	remoteAcceptPrefix     = "settings.remote.accept/"
+	remoteRefusePrefix     = "settings.remote.refuse/"
 )
 
+// remoteAccessState is the host's live view of remote access. A long poll
+// keeps it current: a device asking to pair appears without a refresh.
 type remoteAccessState struct {
 	admin      shellport.RemoteAccessAdmin
 	localHost  bool
 	generation uint64
 	cancel     context.CancelFunc
+	watching   context.CancelFunc
 	busy       bool
 	loaded     bool
 	notice     string
 	view       coreprotocol.RemoteAccessView
-	pairing    coreprotocol.RemotePairingCode
-	pending    *PromptMsg
+	// latest is the newest view that the long poll returned, also while an
+	// operation was running and the form could not show it. The next poll
+	// waits for a change after it, so a busy form does not ask in a loop.
+	latest  coreprotocol.RemoteAccessView
+	pending *PromptMsg
 }
 
-// RemoteAccessResultMsg is private administrative evidence for one exact form.
-// Never format the contained pairing code into logs or ordinary status text.
+// RemoteAccessResultMsg is the result of one administrative operation.
 type RemoteAccessResultMsg struct {
 	Target       *Model
 	Generation   uint64
 	Operation    string
 	View         coreprotocol.RemoteAccessView
-	Pairing      coreprotocol.RemotePairingCode
 	Err          error
 	RefreshError error
 }
@@ -56,10 +64,16 @@ type RemoteAccessResultMsg struct {
 func (RemoteAccessResultMsg) String() string     { return "[remote access result redacted]" }
 func (v RemoteAccessResultMsg) GoString() string { return v.String() }
 
-type RemotePairingExpiredMsg struct {
+// RemoteAccessWatchMsg carries a view that changed on the host.
+type RemoteAccessWatchMsg struct {
 	Target     *Model
 	Generation uint64
+	View       coreprotocol.RemoteAccessView
+	Err        error
 }
+
+func (RemoteAccessWatchMsg) String() string     { return "[remote access view redacted]" }
+func (v RemoteAccessWatchMsg) GoString() string { return v.String() }
 
 func remoteInfo(id, label, text, help string) *ui.FieldState {
 	// A non-editable nav presentation has no text editor or clipboard endpoint.
@@ -73,12 +87,15 @@ func remoteOperation(id, label, text, help string, disabled bool) *ui.FieldState
 func (m *Model) buildRemoteAccessForm(settings network.Settings) *ui.FormModel {
 	settings = m.networkDisplaySettings(settings)
 	fields := []*ui.FieldState{
-		ui.SeparatorFieldState("remote-listeners", "Direct connections"),
-		ui.BoolFieldState(fieldRemoteEnabled, "Allow remote access", settings.RemoteAccessEnabled, "Opt in to paired-device connections; Save applies listener changes on this host."),
-		ui.TextFieldState(fieldRemoteQUIC, "QUIC listen address", settings.RemoteQUICAddress, "UDP host:port; loopback is the safe default. Use a reachable interface for other devices."),
-		ui.TextFieldState(fieldRemoteTLS, "TLS listen address", settings.RemoteTLSAddress, "TCP host:port for explicit TLS fallback, using the same pinned host identity."),
+		ui.SeparatorFieldState("remote-listeners", "Web access"),
+		ui.BoolFieldState(fieldRemoteEnabled, "Allow remote access", settings.RemoteAccessEnabled, "Serve the browser client and end-to-end links to paired devices; Save applies listener changes on this host."),
+		ui.TextFieldState(fieldRemoteListen, "Listen address", settings.RemoteListenAddress, "TCP host:port. Keep 127.0.0.1 behind Tailscale serve or nginx, or listen on another interface with a certificate."),
+		ui.TextFieldState(fieldRemotePublicURL, "Public address", settings.RemotePublicURL, "The https address devices open, for example https://laptop.example.ts.net. Required behind a proxy."),
+		ui.TextFieldState(fieldRemoteCertificate, "Certificate file", settings.RemoteCertificateFile, "Optional PEM certificate. With a key file, Crude serves HTTPS itself."),
+		ui.TextFieldState(fieldRemoteKey, "Key file", settings.RemoteKeyFile, "Optional PEM private key for the certificate file."),
 		networkPositiveIntField(fieldRemoteGrace, "Session grace", "seconds", settings.SessionGraceSeconds, "Keep disconnected sessions resumable for this long; default 900 seconds (15 minutes)."),
 	}
+	fields[3].Placeholder = "https://laptop.example.ts.net"
 	if !m.remoteAccess.localHost {
 		for _, field := range fields {
 			if field.Type != ui.FieldSeparator {
@@ -91,6 +108,7 @@ func (m *Model) buildRemoteAccessForm(settings network.Settings) *ui.FormModel {
 
 func (m *Model) remoteAccessForm(fields []*ui.FieldState) *ui.FormModel {
 	r := &m.remoteAccess
+	v := r.view
 	status := r.notice
 	if status == "" {
 		switch {
@@ -100,40 +118,84 @@ func (m *Model) remoteAccessForm(fields []*ui.FieldState) *ui.FormModel {
 			status = "Unavailable: remote access administration requires the local host"
 		case r.admin == nil:
 			status = "Unavailable: this core has no remote access administrator"
-		case r.busy:
+		case !r.loaded && r.busy:
 			status = "Loading remote access…"
 		case !r.loaded:
 			status = "Refresh to load paired devices"
+		case !v.Config.Enabled:
+			status = "Off · turn on Allow remote access and save"
+		case v.ListenError != "":
+			status = "Not listening · " + v.ListenError
+		case v.URL == "":
+			status = "Starting the listener…"
 		default:
-			status = fmt.Sprintf("%d paired devices", len(r.view.Devices))
+			status = fmt.Sprintf("Listening · %d paired devices", activeDevices(v.Devices))
 		}
 	}
-	fields = append(fields, ui.SeparatorFieldState("remote-devices", "Paired devices"), remoteInfo(fieldRemoteStatus, "Status", status, "Only the local host can generate codes or revoke paired devices."))
+	fields = append(fields, ui.SeparatorFieldState("remote-devices", "Devices"), remoteInfo(fieldRemoteStatus, "Status", status, "Only the local host can pair or remove devices."))
 	unavailable := m.Scope() != setting.ScopeApplication || !r.localHost || r.admin == nil || r.busy
-	if r.view.Fingerprint != "" {
-		fields = append(fields, remoteInfo("remote-fingerprint", "Host fingerprint", r.view.Fingerprint, "Verify this fingerprint on the device before pairing."))
+	if v.Fingerprint != "" {
+		fields = append(fields, remoteInfo("remote-fingerprint", "Host identity", spacedFingerprint(v.Fingerprint), "Devices pin this identity when they pair; it is part of the pairing address."))
 	}
-	fields = append(fields,
-		remoteOperation("settings.remote.refresh", "Refresh devices", "Refresh", "Show paired devices and who can connect.", unavailable),
-		remoteOperation("settings.remote.pair", "Generate pairing code", "Generate code", "Create a short-lived single-use secret; share it only with the device you intend to pair.", unavailable || !r.loaded || !r.view.Config.Enabled),
-	)
-	if r.pairing.Code != "" && time.Now().Before(r.pairing.ExpiresAt) {
-		fields = append(fields, remoteInfo(fieldRemoteCode, "Pairing code", r.pairing.Code, "Sensitive, single-use code; no automatic clipboard copy."), remoteInfo("remote-code-expiry", "Code expires", r.pairing.ExpiresAt.Local().Format(time.DateTime), "Generate a new code if this one expires."), remoteOperation("settings.remote.hide-code", "Hide pairing code", "Hide", "Remove this secret from the current screen.", false))
+	listening := r.loaded && v.Config.Enabled && v.URL != "" && v.ListenError == ""
+	if listening {
+		fields = append(fields, remoteInfo("remote-url", "Pairing address", v.URL, "Open this address in a browser on the device, or paste it in Connections on another computer."))
 	}
-	if r.loaded && len(r.view.Devices) == 0 {
-		fields = append(fields, remoteInfo("remote-no-devices", "Devices", "No paired devices", "Generate a pairing code to enroll a device."))
+	fields = append(fields, remoteOperation("settings.remote.refresh", "Refresh devices", "Refresh", "Show paired devices and who can connect.", unavailable))
+	switch {
+	case v.Pairing.Open:
+		fields = append(fields, remoteOperation("settings.remote.stop-pairing", "Pairing window", "Stop pairing", "Open until "+v.Pairing.ExpiresAt.Local().Format(time.TimeOnly)+". One device can pair in this window.", unavailable))
+		if code, err := qrcode.Encode(v.URL); err == nil && v.URL != "" {
+			fields = append(fields, &ui.FieldState{ID: "remote-qr", Label: "Scan on the device", Type: ui.FieldTextArea, ReadOnly: true, Rows: (code.Size() + 5) / 2, Value: ui.StringValue(code.String(2)), Initial: ui.StringValue(code.String(2)), Description: "Scan with the device's camera to open the pairing address."})
+		}
+		if len(v.Pairing.Requests) == 0 {
+			fields = append(fields, remoteInfo("remote-waiting", "Waiting", "Open the pairing address on the device", "The device then shows seven emoji. They appear here too, to compare."))
+		}
+		for _, request := range v.Pairing.Requests {
+			name := request.Name
+			fields = append(fields,
+				remoteInfo("remote-request/"+request.ID, "Device asking", name, "Compare the emoji with the device's screen. Accept only if all seven match in the same order."),
+				remoteInfo("remote-emoji/"+request.ID, "Emoji", strings.Join(request.Emoji, "  "), strings.Join(request.EmojiNames, " · ")),
+				remoteOperation(remoteAcceptPrefix+request.ID, "Accept "+name, "They match", "Admit this device. It can then open workspaces on this computer until you remove it.", unavailable),
+				remoteOperation(remoteRefusePrefix+request.ID, "Refuse "+name, "They don't match", "Refuse this device. A different set of emoji means someone may be in between.", unavailable),
+			)
+		}
+	default:
+		fields = append(fields, remoteOperation("settings.remote.pair", "Pair a device", "Pair a device", "Open a five-minute window in which one device can ask to pair.", unavailable || !listening))
 	}
-	for _, device := range r.view.Devices {
+	if r.loaded && len(v.Devices) == 0 {
+		fields = append(fields, remoteInfo("remote-no-devices", "Paired devices", "None", "Choose Pair a device to add one."))
+	}
+	for _, device := range v.Devices {
 		seen := "Never connected"
 		if !device.LastSeen.IsZero() {
 			seen = "Last seen " + device.LastSeen.Local().Format(time.DateTime)
 		}
 		if !device.RevokedAt.IsZero() {
-			seen += " · Revoked"
+			seen += " · Removed"
 		}
-		fields = append(fields, remoteOperation(remoteRevokePrefix+device.ID, "Revoke "+device.Name, seen, "Revoke this device after confirmation; it will need a new pairing code to reconnect.", unavailable || !r.loaded || !device.RevokedAt.IsZero()))
+		fields = append(fields, remoteOperation(remoteRevokePrefix+device.ID, "Remove "+device.Name, seen, "Remove this device after confirmation; its sessions end and it must pair again to reconnect.", unavailable || !r.loaded || !device.RevokedAt.IsZero()))
 	}
 	return m.networkForm("remote-access", fields...)
+}
+
+func activeDevices(devices []coreprotocol.RemoteDevice) int {
+	n := 0
+	for _, d := range devices {
+		if d.RevokedAt.IsZero() {
+			n++
+		}
+	}
+	return n
+}
+
+// spacedFingerprint groups a fingerprint in fours for reading aloud.
+func spacedFingerprint(s string) string {
+	var parts []string
+	for len(s) > 4 {
+		parts, s = append(parts, s[:4]), s[4:]
+	}
+	return strings.Join(append(parts, s), " ")
 }
 
 // rebuildRemoteAccessStatus preserves scalar draft fields and their initial
@@ -168,7 +230,7 @@ func (s *WorkspaceSettingsSurface) SetRemoteAccessAdmin(admin shellport.RemoteAc
 	}
 	m.cancelRemoteAccess()
 	m.remoteAccess.admin, m.remoteAccess.localHost = admin, localHost
-	for _, id := range []string{fieldRemoteEnabled, fieldRemoteQUIC, fieldRemoteTLS, fieldRemoteGrace} {
+	for _, id := range []string{fieldRemoteEnabled, fieldRemoteListen, fieldRemotePublicURL, fieldRemoteCertificate, fieldRemoteKey, fieldRemoteGrace} {
 		if field := m.fieldAt(catNetworkRemoteAccess, id); field != nil {
 			field.ReadOnly = !localHost || m.Scope() != setting.ScopeApplication
 		}
@@ -183,8 +245,9 @@ func (s *WorkspaceSettingsSurface) SetRemoteAccessAdmin(admin shellport.RemoteAc
 	return cmd
 }
 
-// CancelRemoteAccess cancels the retained form's requests and removes secrets.
-// The overlay host calls it when Settings closes or its workspace is replaced.
+// CancelRemoteAccess cancels the retained form's requests. The overlay host
+// calls it when Settings closes or its workspace is replaced. An open pairing
+// window stays open on the host until it expires or someone stops it.
 func (s *WorkspaceSettingsSurface) CancelRemoteAccess() {
 	if s.model != nil {
 		s.model.cancelRemoteAccess()
@@ -198,11 +261,15 @@ func (m *Model) cancelRemoteAccess() {
 		r.cancel()
 		r.cancel = nil
 	}
+	if r.watching != nil {
+		r.watching()
+		r.watching = nil
+	}
 	r.generation++
 	r.busy = false
 	r.notice = ""
-	r.pairing = coreprotocol.RemotePairingCode{}
 	r.pending = nil
+	r.latest = coreprotocol.RemoteAccessView{}
 }
 
 func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
@@ -210,13 +277,23 @@ func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
 	if r.busy || r.admin == nil || !r.localHost || m.Scope() != setting.ScopeApplication {
 		return nil
 	}
-	m.cancelRemoteAccess()
-	r.busy, r.notice = true, "Loading remote access…"
-	if operation == "pair" {
-		r.notice = "Generating pairing code…"
+	if r.cancel != nil {
+		r.cancel()
 	}
-	if operation == "revoke" {
-		r.notice = "Revoking device…"
+	r.busy = true
+	switch operation {
+	case "pair":
+		r.notice = "Opening the pairing window…"
+	case "stop-pairing":
+		r.notice = "Closing the pairing window…"
+	case "accept":
+		r.notice = "Admitting the device…"
+	case "refuse":
+		r.notice = "Refusing the device…"
+	case "revoke":
+		r.notice = "Removing the device…"
+	default:
+		r.notice = ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	r.cancel = cancel
@@ -231,7 +308,11 @@ func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
 		}
 		switch operation {
 		case "pair":
-			result.Pairing, result.Err = admin.CreateRemotePairing(ctx)
+			_, result.Err = admin.OpenRemotePairing(ctx)
+		case "stop-pairing":
+			result.Err = admin.CloseRemotePairing(ctx)
+		case "accept", "refuse":
+			result.Err = admin.DecideRemotePairing(ctx, id, operation == "accept")
 		case "revoke":
 			result.Err = admin.RevokeRemoteDevice(ctx, id)
 		}
@@ -243,6 +324,49 @@ func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
 		}
 		return result
 	}
+}
+
+// watchRemoteAccess waits for the next change after the shown revision.
+func (m *Model) watchRemoteAccess() tea.Cmd {
+	r := &m.remoteAccess
+	if r.watching != nil || r.admin == nil || !r.loaded || !r.localHost || m.Scope() != setting.ScopeApplication {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.watching = cancel
+	admin, generation, revision := r.admin, r.generation, max(r.view.Revision, r.latest.Revision)
+	return func() tea.Msg {
+		defer cancel()
+		view, err := admin.WatchRemoteAccess(ctx, revision)
+		return RemoteAccessWatchMsg{Target: m, Generation: generation, View: view, Err: err}
+	}
+}
+
+func (m *Model) applyRemoteAccessWatch(msg RemoteAccessWatchMsg) tea.Cmd {
+	r := &m.remoteAccess
+	if msg.Target != m || msg.Generation != r.generation || m.Scope() != setting.ScopeApplication {
+		return nil
+	}
+	r.watching = nil
+	if msg.Err != nil {
+		// The core ended the watch, for example when it restarted. The next
+		// Refresh starts it again.
+		if !errors.Is(msg.Err, context.Canceled) {
+			r.loaded = false
+			r.notice = "Crude stopped receiving updates. Select Refresh."
+			m.rebuildRemoteAccessStatus()
+		}
+		return nil
+	}
+	if msg.View.Revision > r.latest.Revision {
+		r.latest = msg.View
+	}
+	if !r.busy && msg.View.Revision >= r.view.Revision {
+		r.view = msg.View
+		r.view.Devices = slices.Clone(msg.View.Devices)
+		m.rebuildRemoteAccessStatus()
+	}
+	return m.watchRemoteAccess()
 }
 
 func (m *Model) applyRemoteAccessResult(result RemoteAccessResultMsg) tea.Cmd {
@@ -260,36 +384,42 @@ func (m *Model) applyRemoteAccessResult(result RemoteAccessResultMsg) tea.Cmd {
 		what := "Could not read the remote device list"
 		switch result.Operation {
 		case "pair":
-			what = "Could not create a pairing code"
+			what = "Could not open the pairing window"
+		case "stop-pairing":
+			what = "Could not close the pairing window"
+		case "accept", "refuse":
+			what = "Could not answer the device"
 		case "revoke":
-			what = "Could not remove the device's access"
+			what = "Could not remove the device"
 		}
 		r.notice = usertext.Failure(what, result.Err)
 		if fault, ok := errors.AsType[*coreprotocol.Fault](result.Err); ok && fault.Code == "forbidden" {
 			r.notice = usertext.Join(what, "Open Remote access on the host computer")
 		}
-		r.loaded = false
+		if result.Operation == "refresh" {
+			r.loaded = false
+		}
+	} else if result.RefreshError == nil {
+		r.loaded = true
+		r.view = result.View
+		if r.latest.Revision > r.view.Revision {
+			// The long poll saw a newer view while the operation ran.
+			r.view = r.latest
+		}
+		r.view.Devices = slices.Clone(r.view.Devices)
+		switch result.Operation {
+		case "revoke":
+			r.notice = "Device removed"
+		case "accept":
+			r.notice = "Device paired"
+		case "refuse":
+			r.notice = "Device refused"
+		}
 	} else {
-		if result.RefreshError == nil {
-			r.loaded = true
-			r.view = result.View
-			r.view.Devices = slices.Clone(result.View.Devices)
-		} else {
-			r.notice = "Crude could not reload the device list. Select Refresh."
-		}
-		if result.Operation == "pair" {
-			r.pairing = result.Pairing
-		}
-		if result.Operation == "revoke" && result.RefreshError == nil {
-			r.notice = "Device revoked"
-		}
+		r.notice = "Crude could not reload the device list. Select Refresh."
 	}
 	m.rebuildRemoteAccessStatus()
-	if r.pairing.Code != "" {
-		generation := r.generation
-		return tea.Tick(max(0, time.Until(r.pairing.ExpiresAt)), func(time.Time) tea.Msg { return RemotePairingExpiredMsg{m, generation} })
-	}
-	return nil
+	return m.watchRemoteAccess()
 }
 
 func (s *WorkspaceSettingsSurface) handleRemoteAccessAction(action ui.Action) ui.EventResult {
@@ -299,40 +429,56 @@ func (s *WorkspaceSettingsSurface) handleRemoteAccessAction(action ui.Action) ui
 		return result
 	}
 	r := &m.remoteAccess
-	if action.ID == "settings.remote.hide-code" {
-		r.pairing = coreprotocol.RemotePairingCode{}
-		m.rebuildRemoteAccessStatus()
-		s.refreshForm()
-		return result
-	}
 	if !r.localHost || r.admin == nil || r.busy {
 		return result
 	}
+	id := string(action.ID)
 	switch {
-	case action.ID == "settings.remote.refresh":
+	case id == "settings.remote.refresh":
+		if r.watching != nil {
+			r.watching()
+			r.watching = nil
+		}
+		// A refresh trusts the host's answer, also after the core restarted
+		// and began its revisions again.
+		r.latest = coreprotocol.RemoteAccessView{}
 		result.Cmd = m.beginRemoteAccess("refresh", "")
-	case action.ID == "settings.remote.pair":
-		if r.loaded && r.view.Config.Enabled {
+	case id == "settings.remote.pair":
+		if r.loaded && r.view.Config.Enabled && !r.view.Pairing.Open {
 			result.Cmd = m.beginRemoteAccess("pair", "")
 		}
-	case strings.HasPrefix(string(action.ID), remoteRevokePrefix):
+	case id == "settings.remote.stop-pairing":
+		if r.loaded && r.view.Pairing.Open {
+			result.Cmd = m.beginRemoteAccess("stop-pairing", "")
+		}
+	case strings.HasPrefix(id, remoteAcceptPrefix), strings.HasPrefix(id, remoteRefusePrefix):
+		accept := strings.HasPrefix(id, remoteAcceptPrefix)
+		request := strings.TrimPrefix(strings.TrimPrefix(id, remoteAcceptPrefix), remoteRefusePrefix)
+		if r.loaded && slices.ContainsFunc(r.view.Pairing.Requests, func(p coreprotocol.RemotePairingRequest) bool { return p.ID == request }) {
+			operation := "refuse"
+			if accept {
+				operation = "accept"
+			}
+			result.Cmd = m.beginRemoteAccess(operation, request)
+		}
+	case strings.HasPrefix(id, remoteRevokePrefix):
 		if !r.loaded {
 			return result
 		}
-		id := strings.TrimPrefix(string(action.ID), remoteRevokePrefix)
-		for _, device := range r.view.Devices {
-			if device.ID == id && device.RevokedAt.IsZero() {
-				copy := device
-				prompt := PromptMsg{Target: m, Kind: PromptRevokeRemoteDevice, ID: id, Label: device.Name, remoteDevice: &copy, remoteGeneration: r.generation}
+		device := strings.TrimPrefix(id, remoteRevokePrefix)
+		for _, d := range r.view.Devices {
+			if d.ID == device && d.RevokedAt.IsZero() {
+				copy := d
+				prompt := PromptMsg{Target: m, Kind: PromptRevokeRemoteDevice, ID: device, Label: d.Name, remoteDevice: &copy, remoteGeneration: r.generation}
 				r.pending = &prompt
 				result.Cmd = func() tea.Msg { return prompt }
 				break
 			}
 		}
-	case action.ID == "settings.remote.confirm-revoke":
-		id, _ := action.Payload.(string)
-		if r.pending != nil && r.pending.ID == id && s.remoteRevokeRelevant(*r.pending) {
-			result.Cmd = m.beginRemoteAccess("revoke", id)
+	case id == "settings.remote.confirm-revoke":
+		device, _ := action.Payload.(string)
+		if r.pending != nil && r.pending.ID == device && s.remoteRevokeRelevant(*r.pending) {
+			result.Cmd = m.beginRemoteAccess("revoke", device)
 		}
 	}
 	s.refreshForm()
@@ -344,5 +490,10 @@ func (s *WorkspaceSettingsSurface) remoteRevokeRelevant(prompt PromptMsg) bool {
 	if m == nil || prompt.Target != m || m.selected != catNetworkRemoteAccess || m.Scope() != setting.ScopeApplication || !m.remoteAccess.localHost || m.remoteAccess.busy || prompt.remoteDevice == nil || prompt.remoteGeneration != m.remoteAccess.generation {
 		return false
 	}
-	return slices.Contains(m.remoteAccess.view.Devices, *prompt.remoteDevice) && prompt.remoteDevice.RevokedAt.IsZero()
+	// The question stays valid while the device on screen is the one that
+	// it named. Pairing it again makes another record, even with the same key.
+	asked := prompt.remoteDevice
+	return slices.ContainsFunc(m.remoteAccess.view.Devices, func(d coreprotocol.RemoteDevice) bool {
+		return d.ID == asked.ID && d.Name == asked.Name && d.Fingerprint == asked.Fingerprint && d.CreatedAt.Equal(asked.CreatedAt) && d.RevokedAt.IsZero()
+	}) && asked.RevokedAt.IsZero()
 }

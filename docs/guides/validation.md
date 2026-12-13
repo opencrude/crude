@@ -468,7 +468,7 @@ Runtime-backed fuzzers retain real durable owners and cost more per execution
 than pure decoders. Report each target's actual counts; wiring and a local smoke
 campaign do not establish a hosted run or complete semantic certification.
 
-Run the network-impaired QUIC gate on Linux with sudo:
+Run the network-impaired web carrier gate on Linux with sudo:
 
 ```sh
 CRUDE_TEMP_DIR=/path/to/evidence bash scripts/protocol_netem.sh
@@ -486,7 +486,7 @@ physically separate-host result.
 
 For the full shell and real OpenSSH/core journey, run the
 [remote network lab](remote-network-lab.md). It checks recovery and user-visible
-state over a separate routed container link. It complements the focused QUIC
+state over a separate routed container link. It complements the focused web carrier
 echo gate above; it does not replace its latency or terminal-input checks.
 
 ### Startup process acceptance
@@ -554,8 +554,10 @@ change.
   directory safety without treating short-name expansion as a symlink.
 - `CRUDE_HOME` selects an isolated profile (own core, config, workspaces,
   sessions) for developing Crude inside Crude.
-- `MODELS_DEV_URL` overrides the models.dev catalog endpoint for tests and
-  air-gapped runs.
+- `MODELS_DEV_URL`, `OPENROUTER_MODELS_URL` and `LITELLM_MODELS_URL` override
+  the public model catalog endpoints for tests and air-gapped runs. Test
+  binaries that use `internal/testhome` point all three at a closed loopback
+  port, so a core started by a test never reaches the internet.
 - Real-shell fixtures must run the same UI teardown (`App.StopAsyncIO`) as the
   product, and standalone editor fixtures register `Editor.Close`. Leaked
   watchers exhaust inotify and make unrelated later tests fail with EMFILE;
@@ -1233,8 +1235,8 @@ before exactly one Enter; a fixed delay is not paste persistence evidence.
 Distinct-host runs require explicit `CRUDE_DIAGNOSTICS_REMOTE`,
 `CRUDE_DIAGNOSTICS_REMOTE_USER`, `CRUDE_DIAGNOSTICS_REMOTE_IDENTITY`,
 `CRUDE_DIAGNOSTICS_REMOTE_HOME`, `CRUDE_DIAGNOSTICS_REMOTE_IMAGE`,
-`CRUDE_DIAGNOSTICS_REMOTE_TEST_IMAGE`, `CRUDE_DIAGNOSTICS_REMOTE_QUIC` and
-`CRUDE_DIAGNOSTICS_REMOTE_TLS`. Provision a disposable **non-root** SSH user/home
+`CRUDE_DIAGNOSTICS_REMOTE_TEST_IMAGE` and `CRUDE_DIAGNOSTICS_REMOTE_WEB` (the
+`host:port` where the disposable core listens for the paired web link). Provision a disposable **non-root** SSH user/home
 whose basename begins `crdiag`, marker `.diagnostics-test-owned` containing
 `crude-diagnostics-2026-10-26`, digest-verified matching production/test images and
 0600 `input.json` first. The harness does not install keys, bypass host verification,
@@ -1243,7 +1245,7 @@ exact process image/PID and server mode; its parent must remove the temporary us
 key and credential copies after exact-process shutdown. Network access is explicit
 test setup, not an agent grant.
 
-`TestLiveDiagnosticsRemoteCarriers` verifies SSH/QUIC/TLS switching and retained
+`TestLiveDiagnosticsRemoteCarriers` verifies SSH and paired web switching and retained
 owner provenance without inference. `TestLiveDiagnosticsRemoteInspectExisting`
 uses offered commands to diagnose an already-running harness without restarting
 it. Remote transcript assertions use a bounded compressed SQLite backup (including

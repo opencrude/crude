@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 
+	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 )
@@ -14,40 +15,55 @@ func (w *Workspace) LocalHost() bool {
 	return client != nil && client.LocalHost()
 }
 
-func (w *Workspace) RemoteAccess(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
-	var out coreprotocol.RemoteAccessView
+// adminCall runs one host operation with the workspace's lifetime. bounded
+// adds the ordinary call timeout; a watch waits until its caller cancels.
+func adminCall[T any](ctx context.Context, w *Workspace, bounded bool, call func(*coreclient.Client, context.Context) (T, error)) (T, error) {
+	var zero T
 	client, _ := w.conn()
 	if client == nil {
-		return out, errDisconnected
+		return zero, errDisconnected
 	}
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := context.WithCancel(ctx)
+	if bounded {
+		ctx, cancel = context.WithTimeout(ctx, callTimeout)
+	}
 	defer cancel()
 	stop := context.AfterFunc(w.ctx, cancel)
 	defer stop()
-	return client.RemoteAccess(ctx)
+	return call(client, ctx)
 }
 
-func (w *Workspace) CreateRemotePairing(ctx context.Context) (coreprotocol.RemotePairingCode, error) {
-	var out coreprotocol.RemotePairingCode
-	client, _ := w.conn()
-	if client == nil {
-		return out, errDisconnected
-	}
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-	stop := context.AfterFunc(w.ctx, cancel)
-	defer stop()
-	return client.CreateRemotePairing(ctx)
+func (w *Workspace) RemoteAccess(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
+	return adminCall(ctx, w, true, (*coreclient.Client).RemoteAccess)
+}
+
+func (w *Workspace) WatchRemoteAccess(ctx context.Context, revision uint64) (coreprotocol.RemoteAccessView, error) {
+	return adminCall(ctx, w, false, func(c *coreclient.Client, ctx context.Context) (coreprotocol.RemoteAccessView, error) {
+		return c.WatchRemoteAccess(ctx, revision)
+	})
+}
+
+func (w *Workspace) OpenRemotePairing(ctx context.Context) (coreprotocol.RemotePairing, error) {
+	return adminCall(ctx, w, true, (*coreclient.Client).OpenRemotePairing)
+}
+
+func (w *Workspace) CloseRemotePairing(ctx context.Context) error {
+	_, err := adminCall(ctx, w, true, func(c *coreclient.Client, ctx context.Context) (struct{}, error) {
+		return struct{}{}, c.CloseRemotePairing(ctx)
+	})
+	return err
+}
+
+func (w *Workspace) DecideRemotePairing(ctx context.Context, id string, accept bool) error {
+	_, err := adminCall(ctx, w, true, func(c *coreclient.Client, ctx context.Context) (struct{}, error) {
+		return struct{}{}, c.DecideRemotePairing(ctx, id, accept)
+	})
+	return err
 }
 
 func (w *Workspace) RevokeRemoteDevice(ctx context.Context, id string) error {
-	client, _ := w.conn()
-	if client == nil {
-		return errDisconnected
-	}
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-	stop := context.AfterFunc(w.ctx, cancel)
-	defer stop()
-	return client.RevokeRemoteDevice(ctx, id)
+	_, err := adminCall(ctx, w, true, func(c *coreclient.Client, ctx context.Context) (struct{}, error) {
+		return struct{}{}, c.RevokeRemoteDevice(ctx, id)
+	})
+	return err
 }

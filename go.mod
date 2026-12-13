@@ -25,6 +25,7 @@ require (
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/mattn/go-shellwords v1.0.13
 	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/muesli/cancelreader v0.2.2
 	github.com/restic/chunker v0.5.0
 	github.com/shirou/gopsutil/v4 v4.26.8
 	github.com/stretchr/testify v1.12.1
@@ -81,8 +82,6 @@ require (
 	golang.org/x/oauth2 v0.35.0
 	golang.org/x/text v0.43.0
 )
-
-require github.com/quic-go/quic-go v0.61.0
 
 require github.com/klauspost/compress v1.20.3
 
@@ -157,7 +156,6 @@ require (
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/mohae/deepcopy v0.0.0-20170929034955-c48cc78d4826 // indirect
-	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/pjbgf/sha1cd v0.6.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
@@ -182,7 +180,7 @@ require (
 	github.com/yuin/goldmark-emoji v1.0.6 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	golang.design/x/x11 v0.2.0 // indirect
-	golang.org/x/crypto v0.57.0 // indirect
+	golang.org/x/crypto v0.57.0
 	golang.org/x/exp/shiny v0.0.0-20250606033433-dcc06ee1d476 // indirect
 	golang.org/x/mobile v0.0.0-20250606033058-a2a15c67f36f // indirect
 	golang.org/x/net v0.59.0
@@ -204,8 +202,6 @@ replace github.com/charmbracelet/ultraviolet => ./third_party/ultraviolet
 replace github.com/charmbracelet/x/powernap => ./third_party/powernap
 
 replace github.com/sourcegraph/jsonrpc2 => ./third_party/jsonrpc2
-
-replace github.com/quic-go/quic-go => ./third_party/quic-go
 
 replace github.com/tinylib/msgp => ./third_party/msgp
 

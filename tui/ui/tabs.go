@@ -102,6 +102,17 @@ func (s TabStatus) paint(buf *surface.CellBuffer, x, y int, label string, bg cel
 	buf.WriteString(x, y, label, ink, bg, attr)
 }
 
+// Pulsing reports a status glyph whose ink follows the frame. Only the
+// strip's own cells change, so its owner can repaint the strip alone.
+func (t *Tabs) Pulsing() bool {
+	for _, item := range t.items {
+		if item.Status.Pulse && item.Status.icon(t.tokens) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // TabItem is one entry in a Tabs control. Icon is optional: a file tab carries
 // the file-type icon the file tree and Find in Files show for that file, in
 // IconColor. Tabs without an icon paint their label only.

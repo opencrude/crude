@@ -20,8 +20,8 @@ import (
 )
 
 // Re-execute the test image as the fixed remote stdio command so this journey
-// crosses owned process pipes, SSH compression, the real local socket and both
-// authenticated direct carriers. It does not require an external SSH account.
+// crosses owned process pipes, SSH compression and the real local socket. It
+// does not require an external SSH account.
 func TestRemoteSSHRelayProcess(t *testing.T) {
 	if os.Getenv("CRUDE_TEST_SSH_RELAY") != "1" {
 		return
@@ -34,7 +34,7 @@ func TestRemoteSSHRelayProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-func TestRemoteSSHDialerUpgradeAndResumeFallback(t *testing.T) {
+func TestRemoteSSHDialerJourney(t *testing.T) {
 	testssh.UseLocalRelay(t)
 	o := corewire.SSHOptions{Host: "test-host", User: "test-user", Port: 2222}
 	image, err := os.Executable()
@@ -59,7 +59,7 @@ func TestRemoteSSHDialerUpgradeAndResumeFallback(t *testing.T) {
 	if err := os.MkdirAll(DataDir(home), 0700); err != nil {
 		t.Fatal(err)
 	}
-	h, r := remoteHostFixture(t, remoteHostSettings(t))
+	r := remoteHostRuntime(t)
 	// A native peer's image hash may differ (for example across platforms) while
 	// the source cohort is identical. Image status must not reject that session.
 	r.SetBuildID("different-native-executable")
@@ -85,31 +85,17 @@ func TestRemoteSSHDialerUpgradeAndResumeFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	owner := client.Owner()
-	// The session is usable on SSH at once; the direct upgrade follows in the
-	// background and resumes the same owner.
-	remoteHostStatus(t, client)
-	for carrier, _ := client.Carrier(); carrier != corewire.CarrierQUIC; carrier, _ = client.Carrier() {
-		select {
-		case <-dialCtx.Done():
-			t.Fatalf("SSH did not upgrade: %s", carrier)
-		case <-time.After(10 * time.Millisecond):
-		}
+	// SSH is the session's carrier: it stays on SSH, with no second socket
+	// and no network listener on the host.
+	if err := remoteHostStatus(t, client); err != nil {
+		t.Fatal(err)
 	}
-	if client.Owner() != owner {
-		t.Fatal("background upgrade replaced the session owner")
+	if carrier, _ := client.Carrier(); carrier != corewire.CarrierSSH {
+		t.Fatalf("SSH session carrier: %s", carrier)
 	}
-	remoteHostStatus(t, client)
 	var status coreprotocol.CoreStatus
 	if err := client.Call(dialCtx, "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &status); err != nil || status.BuildID != "different-native-executable" {
 		t.Fatalf("native image status must not be protocol identity: %+v %v", status, err)
-	}
-	if err := h.Close(); err != nil {
-		t.Fatal(err)
-	}
-	remoteHostStatus(t, client)
-	if carrier, _ := client.Carrier(); carrier != corewire.CarrierSSH || client.Owner() != owner {
-		t.Fatalf("resume lost owner or fallback: carrier=%s owner=%+v want=%+v", carrier, client.Owner(), owner)
 	}
 	if _, err := os.Stat(filepath.Join(DataDir(home), "remote-bin")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("matching PATH peer triggered installation")

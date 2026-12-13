@@ -51,14 +51,15 @@ BASE_SHA256 = "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"
 PREFIX = "crude-netlab"
 LABEL = "crude.netlab.run"
 PROVIDER_PORT = 8080
-DIRECT_PORT = 7340
 ROUTER_HOST = 2
 ENDPOINT_HOST = 10
 TMUX = "/tmp/netlab-tmux.sock"
 PROJECT = "/home/crude/project"
 QUEUE = "limit 4096"  # packets; sized for delay x rate with headroom (netem default is 1000)
 VIEWPORT = (160, 48)
-TRANSPORT = {"ssh": "SSH · encrypted relay", "quic": "QUIC · TLS 1.3", "tls": "TCP · TLS 1.3"}
+# The web link pairs with emoji on both screens and has its own gate,
+# scripts/protocol_netem.sh. This lab drives the SSH carrier.
+TRANSPORT = {"ssh": "SSH · encrypted relay"}
 STOP = threading.Event()
 
 
@@ -156,8 +157,6 @@ LEVELS = {s.name: s for s in [
     Scenario("L12", "60 s of 29% loss each way, typed input, then recovery", B, B,
              events=((0, "shape", (B + " loss random 29%", B + " loss random 29%")), (5, "type", TYPED), (7, "enter", None),
                        (60, "shape", (B, B))), stream=(30, 500), recovery=70),
-    Scenario("L13", "established QUIC falls back to pinned TCP/TLS with UDP blocked", B, B,
-               events=((3, "deny_udp", None),), recovery=70),
     Scenario("L14", "45 s outage with a draft kept through reconnection", B, B,
                events=((3, "drop", "both"), (6, "type", TYPED), (9, "watch_loss", None), (48, "restore", None)), recovery=70),
     Scenario("L15", "cold SSH attach at 750 ms RTT, jitter, 3.5% loss, 1 Mbit/s", GEO, GEO,
@@ -394,8 +393,7 @@ class Lab:
         for c in self.clients:
             i = self.ifaces[c]
             net = self.nets[c]
-            for chain in ("LAB_UDP", "LAB_FAULT"):
-                self.docker.sh(self.router(c), f"iptables -w -N {chain} && iptables -w -I FORWARD 1 -j {chain}")
+            self.docker.sh(self.router(c), "iptables -w -N LAB_FAULT && iptables -w -I FORWARD 1 -j LAB_FAULT")
             # Docker's internal bridges can reject off-subnet IP packets at
             # the host bridge even when the next-hop MAC is on the bridge.
             # Keep both legs on-subnet. Only the router namespace translates
@@ -414,8 +412,6 @@ class Lab:
             else:
                 self.seed_supported = True
             self.shape(c, "", "")
-            if self.carrier == "tls":
-                self.act("deny_udp", None, c)
         self.provision_ssh()
         if len(self.clients) > 1:
             self.write("server", "/usr/local/bin/marksman", '#!/bin/sh\nexport DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1\nexec /opt/crude/marksman "$@"\n', mode="755")
@@ -469,9 +465,6 @@ class Lab:
     def provision_core(self):
         endpoint = f"http://provider:{PROVIDER_PORT}"
         network = {"session_grace_seconds": self.grace}
-        if self.carrier != "ssh":
-            network.update(remote_access_enabled=True, remote_quic_address=f"0.0.0.0:{DIRECT_PORT}",
-                           remote_tls_address=f"0.0.0.0:{DIRECT_PORT}")
         config = {"accounts": {"fixture": {"id": "fixture", "provider_id": "openai", "label": "Fixture", "api_key": "fixture",
                                            "connection": {"name": "Fixture", "provider_url": endpoint, "api_standard": "openai",
                                                           "auth_type": "protocol"}}},
@@ -540,7 +533,7 @@ class Lab:
 
     @staticmethod
     def transport_match(carrier):
-        proto, port = ("udp" if carrier == "quic" else "tcp"), (22 if carrier == "ssh" else DIRECT_PORT)
+        proto, port = "tcp", 22
         return f"-p {proto} --dport {port}"
 
     def tuples(self, client="a", carrier=None):
@@ -560,9 +553,6 @@ class Lab:
             before = self.counters("LAB_FAULT", client)
             self.docker.sh(router, "iptables -w -F LAB_FAULT")
             return before
-        elif action == "deny_udp":
-            self.rules("LAB_UDP", "both", "-p udp", client)
-            return self.counters("LAB_UDP", client)
         elif action == "rebind":
             self.rebinds += 1
             low = 20000 + 1000 * (self.rebinds % 20)
@@ -1101,7 +1091,7 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         result["anchors"] = {"mono": time.monotonic(), "unix": time.time()}
         result["path"] = lab.prove_path()
         lab.shape_before_attach("a")
-        result["before_launch"] = {"tc": lab.link_stats(), "udp_drop": lab.counters("LAB_UDP")}
+        result["before_launch"] = {"tc": lab.link_stats()}
         if lane == "startup":
             phase = "startup"
             startup_lane(lab, result, native)
@@ -1174,8 +1164,6 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         result["identity_before"] = lab.identity()
         result["shell_before"] = lab.shell_identity(shell)
         assert len(result["identity_before"]["root_agents"]) == 1, "Expected one root agent and session"
-        if carrier == "tls":
-            assert lab.counters("LAB_UDP").get("up", {}).get("packets", 0) > 0, "No QUIC attempt hit the pre-attach UDP block"
         if scenario.warm_shape:
             result["warm_shape"] = lab.shape_after_attach("a")
         if not cold_slow:
@@ -1229,9 +1217,6 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
                 if typed:
                     wait("draft_during_loss_s", lambda s: draft_visible(s, typed), 4)
             else:
-                if action == "deny_udp":
-                    event["quic_before"] = lab.tuples(carrier="quic")
-                    assert event["quic_before"], "No QUIC tuple before the UDP block"
                 if scenario.name == "L9" and action == "restore" and active_drop == "up":
                     assert not any(e["tag"] == "P3" for e in lab.provider_requests()), "The draft bypassed the uplink block"
                 event["evidence"] = lab.act(action, argument)
@@ -1259,11 +1244,7 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         phase = "recovery"
         restored = time.monotonic()
         recovery_deadline = restored + scenario.recovery
-        allowed = {"tls"} if scenario.name == "L13" else {carrier}
-        if scenario.name in {"L9", "L11", "L12", "L14"} and carrier != "ssh":
-            # A sustained fault may exhaust the direct dial budget. Resuming
-            # on the verified SSH path is product behavior, not data loss.
-            allowed |= {"ssh", "tls"}
+        allowed = {carrier}
         result["allowed_recovery_carriers"] = sorted(allowed)
         if typed and not sent_offline:
             connected("reconnected_with_draft_s", allowed, scenario.recovery)
@@ -1290,7 +1271,7 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         result["p2_finish"] = finish
         for event in result["events"]:
             # The L9 flaps deliberately continue after the original stream.
-            early_fault = event["action"] in {"drop", "pause", "rebind", "deny_udp", "shape"} and event["planned_s"] < 38
+            early_fault = event["action"] in {"drop", "pause", "rebind", "shape"} and event["planned_s"] < 38
             if early_fault:
                 assert t0 <= t0 + event["start_s"] < finish["mono"], ("Fault missed provider stream", event)
         if scenario.name == "L11":
@@ -1314,12 +1295,6 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         result["checks"].append("Each expected stream is exact on the shell and executed once at the provider")
         if typed:
             result["checks"].append("The local draft appeared in the composer and was delivered without retyping")
-        if carrier == "tls" or scenario.name == "L13":
-            result["udp_drop_final"] = lab.counters("LAB_UDP")
-            assert result["udp_drop_final"].get("up", {}).get("packets", 0) > 0, "No traffic hit the UDP block"
-        if final["Transport"] == TRANSPORT["tls"]:
-            result["tls_tuple"] = lab.tuples(carrier="tls")
-            assert result["tls_tuple"], "No TCP/TLS tuple after recovery"
         if scenario.name == "L10":
             rebind = result["events"][0]["evidence"]
             rebind["after"] = lab.tuples()
@@ -1361,7 +1336,7 @@ def main():
     parser.add_argument("--observer", required=True, help="prebuilt typed observer from the same source build")
     parser.add_argument("--image", default=default_image(), help="existing local lab image; never pulled")
     parser.add_argument("--levels", default="all", help="comma-separated levels, for example L0,L8")
-    parser.add_argument("--carriers", help="comma-separated carriers (default: ssh,quic,tls; startup: ssh)")
+    parser.add_argument("--carriers", help="comma-separated carriers (default: ssh)")
     parser.add_argument("--parallel", type=int, default=1, choices=range(1, 13), metavar="1..12", help="concurrent scenarios")
     parser.add_argument("--grace", type=int, default=900, help="core session grace seconds")
     parser.add_argument("--seed", type=int, default=68170, help="netem RNG seed when the router supports it")
@@ -1382,7 +1357,7 @@ def main():
     steady = [name for name, level in LEVELS.items() if not level.events]
     default_levels = ["L0"] if args.lane == "startup" else (steady if args.lane != "stream" else list(LEVELS))
     levels = default_levels if args.levels == "all" else list(dict.fromkeys(args.levels.split(",")))
-    default_carriers = "ssh" if args.lane == "startup" else "ssh,quic,tls"
+    default_carriers = "ssh"
     carriers = list(dict.fromkeys((args.carriers or default_carriers).split(",")))
     if set(levels) - LEVELS.keys() or set(carriers) - TRANSPORT.keys():
         parser.error("Use known levels and carriers: " + ", ".join(TRANSPORT))
@@ -1394,11 +1369,11 @@ def main():
         parser.error("Choose a profile applied before startup. Use L15 for a GEO-like startup.")
     if not 1 <= args.seed < 2**32 - 2 - 100 * args.repeat or not 180 <= args.grace <= 3600:
         parser.error("Use a seed between 1 and 4294967294 minus 100 for each repeat, and grace between 180 and 3600 seconds")
-    specialized = {"L13": "quic", **dict.fromkeys(COLD_SLOW, "ssh")}
+    specialized = dict.fromkeys(COLD_SLOW, "ssh")
     jobs = [(LEVELS[level], carrier, attempt) for attempt in range(args.repeat) for level in levels for carrier in carriers
             if specialized.get(level, carrier) == carrier]
     if not jobs:
-        parser.error("No matching cases. L13 requires QUIC. L15 and L16 require SSH.")
+        parser.error("No matching cases. L15 and L16 require SSH.")
     # A lost control session (SIGHUP) stops the run like Ctrl+C, so its exact
     # resources are still removed. Start unattended runs detached instead.
     for stop_signal in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):

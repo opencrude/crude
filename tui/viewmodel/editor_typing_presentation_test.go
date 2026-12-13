@@ -32,6 +32,7 @@ func TestConnectedEditorTypingKeepsUnchangedPresentation(t *testing.T) {
 				// source-current tree counters (covered by the three-shell test).
 				settings.LSP.DiagInTree = false
 				w.SetAppDefaults(settings)
+				injectGoServerProgram(t, w)
 				grantSemanticFixture(t, w)
 			})
 			root := t.TempDir()

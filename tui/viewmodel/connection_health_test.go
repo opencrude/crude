@@ -78,7 +78,7 @@ func newConnectionHealthApp(t *testing.T) (*App, *connectionHealthWorkspace) {
 	app.AddOrchestrator("owner")
 	original := app.ws
 	t.Cleanup(func() { app.ws = original })
-	w := &connectionHealthWorkspace{Workspace: original, status: shellport.RemoteStatus{State: "connected", Carrier: "quic", RTT: 38 * time.Millisecond}}
+	w := &connectionHealthWorkspace{Workspace: original, status: shellport.RemoteStatus{State: "connected", Carrier: "web", RTT: 38 * time.Millisecond}}
 	app.ws = w
 	app.width, app.height = 120, 36
 	app.composer.input.SetInput("retained draft")
@@ -133,7 +133,7 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	if app.windowManager.Focused() != nil || app.rootHost.Focused() != focus || app.AgentView.ActiveID() != agent || app.Win.ActiveGroup() != group {
 		t.Fatal("hover stole focus or changed the active view")
 	}
-	for _, label := range []string{"Connection to core", "State        Connected", "Development", "QUIC", "Round trip   [Normal] 38 ms", "Connections", "Close"} {
+	for _, label := range []string{"Connection to core", "State        Connected", "Development", "Web link · end-to-end, post-quantum", "Round trip   [Normal] 38 ms", "Connections", "Close"} {
 		if text := connectionPopoverText(app); !strings.Contains(text, label) {
 			t.Fatalf("detail omitted %q: %s", label, text)
 		}
@@ -411,7 +411,7 @@ func TestRemoteHeaderShowsSignalAndTintOnlyOnRemote(t *testing.T) {
 
 func TestRemoteHeaderTintStaysCloseToTheThemeBackground(t *testing.T) {
 	app, w := newConnectionHealthApp(t)
-	w.status.Carrier = "quic"
+	w.status.Carrier = "web"
 	for _, preset := range []string{"dark", "light"} {
 		app.ApplyThemePreset(preset)
 		app.paintShellFrame()

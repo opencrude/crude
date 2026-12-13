@@ -56,6 +56,7 @@ Each gate and each additional requirement below must pass before v1.
 | 2026-12-10 | The six existing gates keep their names and order. Native Jupyter notebooks and paired remote shells are additional v1 requirements. | They have separate acceptance criteria and neither replaces an existing gate. |
 | 2026-12-10 | Public plugins use WebAssembly through wazero. | One host with explicit imports and per-guest limits fits the plugin lifecycle. The spike verifies budgets and the host boundary before the API freezes. |
 | 2026-12-10 | One paired HTTPS URL serves native desktop and mobile Wasm shells. Local sockets remain; raw SSH and QUIC remote attachment are retired at cutover. | The person controls how the core is reachable. Both clients use the same pairing, wire and session owners. |
+| 2026-12-13 | The browser runs Ghostty Wasm and a Go Wasm link client; the core hosts one TUI for each paired device and streams it. Pairing compares seven emoji instead of entering a code. | The TUI depends on cgo, SQLite and native files. One TUI codebase serves desktop and phone, and the emoji check needs no secret in the URL. |
 
 ## Gate 1: smooth on a weak machine
 
@@ -543,4 +544,4 @@ nor the existing SSH/QUIC transport tests pass this requirement.
 | Additional release requirement | Status |
 |---|---|
 | Native Jupyter notebooks | Open |
-| Paired HTTPS/WebSocket, native and browser phone-size acceptance, and removal of raw SSH and QUIC remote attachment | Open |
+| Paired HTTPS/WebSocket, native and browser phone-size acceptance, and removal of raw SSH and QUIC remote attachment | In progress: paired web link, browser shell and emoji pairing built, QUIC removed; real phones, distinct hosts and SSH removal open |

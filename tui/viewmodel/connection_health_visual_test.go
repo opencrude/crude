@@ -26,7 +26,7 @@ func TestConnectionHealthVisualAcceptance(t *testing.T) {
 	app.AddOrchestrator("connection-preview")
 	app.composer.input.SetInput("This draft stays yours")
 	w := &connectionHealthWorkspace{Workspace: app.ws, status: shellport.RemoteStatus{
-		State: "connected", Carrier: "quic", RTT: 38 * time.Millisecond,
+		State: "connected", Carrier: "web", RTT: 38 * time.Millisecond,
 		CoreVersion: "v0.8.0-rc.1", CoreBuildID: "c0dec0dec0dec0de",
 	}}
 	app.ws = w
@@ -58,13 +58,13 @@ func (m *connectionHealthVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF2:
 			m.link.status = shellport.RemoteStatus{State: "connecting"}
 		case tea.KeyF3:
-			m.link.status = shellport.RemoteStatus{State: "connected", Carrier: "quic", RTT: 520 * time.Millisecond}
+			m.link.status = shellport.RemoteStatus{State: "connected", Carrier: "web", RTT: 520 * time.Millisecond}
 		case tea.KeyF4:
 			m.link.status = shellport.RemoteStatus{State: "reconnecting", Notice: "The previous link stopped responding. Restoring the connection automatically."}
 		case tea.KeyF5:
 			m.link.status = shellport.RemoteStatus{State: "offline", Notice: "The selected core is unavailable."}
 		case tea.KeyF6:
-			m.link.status = shellport.RemoteStatus{State: "connected", Carrier: "quic", RTT: 38 * time.Millisecond}
+			m.link.status = shellport.RemoteStatus{State: "connected", Carrier: "web", RTT: 38 * time.Millisecond}
 		case tea.KeyF7:
 			m.light = !m.light
 			preset := "dark"

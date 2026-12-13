@@ -105,7 +105,9 @@ terminal parsing. They never import `app`, `core`, `agent`, `workspace` or
   operations. `core/internal/gitservice` uses `workspace/gitrepo` for typed
   repository calls, and `core/internal/rpccall` uses the Core Wire message limit.
   `app/internal/sshclient` uses the Core Wire, core client and remote credentials
-  contracts, not the shell port. Private packages do not import actor, shell,
+  contracts, not the shell port. `app/internal/webclient` uses the
+  `core/remotelink` handshake and records, so the browser and the core run one
+  link implementation. Private packages do not import actor, shell,
   workspace, or agent composition.
 - `workspace/gitrepo` owns Git commands and reviews. `workspace/docsave` owns
   deadlines and checked byte commits. `workspace/projectstore`,

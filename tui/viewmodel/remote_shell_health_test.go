@@ -233,6 +233,7 @@ func TestRemoteShellLSPDiagnosticsReachBothTreesBeforeBrowse(t *testing.T) {
 	lsp := &immediateTreeDiagRuntime{filePath: path, diags: []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "Connected diagnostic evidence"}}}
 	runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
 		w.LSPMgr.SetRuntime(lsp)
+		injectGoServerProgram(t, w)
 		grantSemanticFixture(t, w)
 	})
 	one := newRemoteJourneyShell(t, runtime, root)

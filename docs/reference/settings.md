@@ -724,14 +724,16 @@ Certificate validation and preferences persistence run off the UI thread; failed
 saves retain the exact busy/draft owner.
 
 Remote access is separate host admission, not outbound HTTP trust. Only an
-immutable authenticated LocalHost attachment may edit listener opt-in, QUIC/TLS
-addresses or retained-session grace, create a private expiring pairing code, or
-confirm device revocation. Workspace scope and SSH/direct attachments remain
+immutable authenticated LocalHost attachment may edit the web endpoint opt-in,
+listen address, public URL, certificate files or retained-session grace, open a
+pairing window, decide a pairing request, or confirm device revocation. Workspace scope and SSH/direct attachments remain
 read-only even if named Local. A valid preference change prepares listeners before config persistence
 and publishes admission only after durability. Administrative result generations
-preserve scalar drafts and fence replacement/closed forms; codes are not logged,
-automatically copied or admitted as session credentials. Paired devices store
-hashes on the host and revocation closes active device sessions. The Remotes rail
+preserve scalar drafts and fence replacement/closed forms. A pairing window
+admits one device, and only after both screens show the same seven emoji and
+the host accepts. Paired devices are stored by public identity on the host and
+revocation closes active device sessions. See
+[browser shell](browser-shell.md#pairing). The Remotes rail
 owns shell-local connection metadata and credential storage, not this form. See
 [remote access](network.md#remote-core-access).
 

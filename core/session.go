@@ -17,7 +17,7 @@ import (
 )
 
 // DefaultSessionGrace is how long a session outlives its last carrier. Within
-// it, any carrier (QUIC after a roam, SSH when UDP disappears) resumes the
+// it, any carrier (the web link after a phone changes networks, SSH) resumes the
 // session with its attachments, leases, subscriptions and in-flight commands.
 const DefaultSessionGrace = 15 * time.Minute
 

@@ -82,3 +82,8 @@ agent/safety/command_knowledge.go	dart	Safety rule: build tools that run project
 agent/safety/command_knowledge.go	uv	Safety rule: package tools whose subcommands install or run code.
 agent/safety/command_knowledge.go	gopls	Safety rule: gopls subcommands that only read, or that change files with -w.
 tui/scene3d/load.go	.gltf	The 3D loader picks its glTF parser by the model format extension; glTF JSON is a 3D file format here, not a source language.
+app/internal/webpage/webpage.go	.html	Content type of an embedded browser page file the endpoint serves, not language detection.
+app/internal/webpage/webpage.go	.css	Content type of an embedded browser page file the endpoint serves, not language detection.
+app/internal/webpage/webpage.go	.js	Content type of an embedded browser page file the endpoint serves, not language detection.
+app/internal/webpage/webpage.go	.svg	Content type of an embedded browser page file the endpoint serves, not language detection.
+app/internal/webpage/webpage.go	.webmanifest	Content type of an embedded browser page file the endpoint serves, not language detection.

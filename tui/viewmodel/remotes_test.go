@@ -22,7 +22,36 @@ type fakeRemoteManager struct {
 	err             error
 	saves, attaches int
 	attach          func(context.Context, string, string) (shellport.Workspace, error)
+	pairing         *fakeRemotePairing
+	pairs           int
 }
+
+// fakeRemotePairing is a pairing that both screens show. Finish records the
+// person's answer; a match saves the connection as the real manager does.
+type fakeRemotePairing struct {
+	manager  *fakeRemoteManager
+	draft    shellport.RemoteConnectionDraft
+	answers  []bool
+	canceled int
+}
+
+func (p *fakeRemotePairing) Emoji() []string {
+	return []string{"🐶", "🔑", "🌵", "🎸", "🚲", "🍋", "⚓"}
+}
+func (p *fakeRemotePairing) EmojiNames() []string {
+	return []string{"dog", "key", "cactus", "guitar", "bicycle", "lemon", "anchor"}
+}
+func (p *fakeRemotePairing) Finish(_ context.Context, match bool) (shellport.RemoteStatus, error) {
+	p.answers = append(p.answers, match)
+	if !match {
+		return shellport.RemoteStatus{}, errors.New("the emoji did not match; nothing was saved")
+	}
+	c := p.draft.Connection
+	c.Fingerprint = p.draft.Pin
+	p.manager.snapshot.Connections = append(p.manager.snapshot.Connections, c)
+	return shellport.RemoteStatus{State: "connected", Carrier: "web"}, nil
+}
+func (p *fakeRemotePairing) Cancel() { p.canceled++ }
 
 func (f *fakeRemoteManager) Snapshot(context.Context) (remoteconn.Snapshot, error) {
 	return f.snapshot, f.snapshotErr
@@ -46,6 +75,94 @@ func (f *fakeRemoteManager) Attach(ctx context.Context, id, root string) (shellp
 	return nil, f.err
 }
 func (f *fakeRemoteManager) RecordUse(context.Context, string, string) error { return nil }
+func (f *fakeRemoteManager) Pair(_ context.Context, d shellport.RemoteConnectionDraft) (shellport.RemotePairing, error) {
+	f.pairs++
+	if f.err != nil {
+		return nil, f.err
+	}
+	f.pairing = &fakeRemotePairing{manager: f, draft: d}
+	return f.pairing, nil
+}
+
+// TestRemotesWebPairingJourney pairs a web connection from the editor: the
+// emoji question, a refusal that saves nothing, then a match that saves.
+func TestRemotesWebPairingJourney(t *testing.T) {
+	app := newTestApp(t)
+	const pin = "abcdefghijklmnopqrstuvwxyz234567"
+	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "tv", Name: "Hallway", Kind: remoteconn.KindWeb, URL: "https://laptop.example.ts.net"}}}}
+	app.SetRemoteManager(manager, "local")
+	runAppCommand(t, app, app.OpenRemotes())
+	remoteClickItem(t, app, "remote:tv")
+	shown := false
+	for _, item := range app.remoteSidebarItems() {
+		shown = shown || (item.ID == "remote:tv" && item.Subtitle == "web · https://laptop.example.ts.net" && item.Detail == "offline")
+	}
+	if !shown {
+		t.Fatalf("web connection does not show its address: %+v", app.remoteSidebarItems())
+	}
+	remoteClickItem(t, app, "remote:tv:edit:")
+	editor := app.remotes.editor
+	if editor == nil {
+		t.Fatal("Edit / Pair did not open the editor")
+	}
+	// A connection with no paired core cannot be tested before it pairs.
+	remoteAct(t, app, editor, "test")
+	if manager.pairs != 0 || editor.Pairing() {
+		t.Fatal("Test started a pairing")
+	}
+	editor.Model.SetValue("url", ui.StringValue("https://laptop.example.ts.net/#pair="+pin))
+	remoteAct(t, app, editor, "save")
+	if manager.pairs != 1 || !editor.Pairing() || manager.pairing.draft.Pin != pin {
+		t.Fatal("Pair & save did not show the emoji question with the pinned core")
+	}
+	pairing := manager.pairing
+	remoteAct(t, app, editor, "mismatch")
+	if len(pairing.answers) != 1 || pairing.answers[0] || editor.Pairing() || app.remotes.editor != editor || len(manager.snapshot.Connections) != 1 || manager.snapshot.Connections[0].Fingerprint != "" {
+		t.Fatal("a mismatch saved the connection or closed the editor")
+	}
+	// The answer goes to the pairing that asked, once.
+	remoteAct(t, app, editor, "match")
+	if len(pairing.answers) != 1 {
+		t.Fatal("an answer reached a finished pairing")
+	}
+	remoteAct(t, app, editor, "save")
+	second := manager.pairing
+	if second == pairing || !editor.Pairing() {
+		t.Fatal("pairing did not start again")
+	}
+	remoteAct(t, app, editor, "match")
+	if len(second.answers) != 1 || !second.answers[0] || app.remotes.editor != nil {
+		t.Fatal("a match did not finish and close the editor")
+	}
+	saved := manager.snapshot.Connections[len(manager.snapshot.Connections)-1]
+	if saved.Fingerprint != pin || saved.URL != "https://laptop.example.ts.net" {
+		t.Fatalf("paired connection saved as %+v", saved)
+	}
+	if pairing.canceled != 0 || second.canceled != 0 {
+		t.Fatal("an answered pairing was cancelled")
+	}
+	app.StopRemotes()
+}
+
+// TestRemotesPairingNobodyShowsIsCancelled ends a pairing whose editor closed
+// before the emoji arrived, so the host's window does not wait for nobody.
+func TestRemotesPairingNobodyShowsIsCancelled(t *testing.T) {
+	app := newTestApp(t)
+	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "tv", Name: "Hallway", Kind: remoteconn.KindWeb, URL: "https://laptop.example.ts.net"}}}}
+	app.SetRemoteManager(manager, "local")
+	runAppCommand(t, app, app.OpenRemotes())
+	remoteClickItem(t, app, "remote:tv")
+	remoteClickItem(t, app, "remote:tv:edit:")
+	editor := app.remotes.editor
+	_, cmd := app.HandleRemoteMessage(remotesscreen.ActionMsg{Target: editor, Action: "save"})
+	job := cmd()
+	remoteAct(t, app, editor, "cancel")
+	runAppCommand(t, app, func() tea.Msg { return job })
+	if manager.pairs != 1 || manager.pairing.canceled != 1 {
+		t.Fatalf("pairing nobody shows was not cancelled: pairs=%d", manager.pairs)
+	}
+	app.StopRemotes()
+}
 
 func remoteClickItem(t *testing.T, app *App, id string) {
 	t.Helper()

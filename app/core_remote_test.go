@@ -2,39 +2,53 @@ package app
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"crude/core/remoteaccess"
+	"github.com/coder/websocket"
 
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
-	"crude/core/corewire"
+	"crude/core/remoteaccess"
+	"crude/core/remotelink"
 	"crude/internal/network"
 	"crude/workspace"
 )
 
-func remoteHostSettings(t *testing.T) network.Settings {
+// remoteFreeAddress returns a loopback address that was free a moment ago.
+func remoteFreeAddress(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := l.Addr().String()
+	_ = l.Close()
+	return address
+}
+
+func remoteHostSettings(t *testing.T, enabled bool) network.Settings {
 	t.Helper()
 	s := network.DefaultSettings()
-	// Reserve together so the two probes cannot receive the same port.
-	tcp, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		_ = tcp.Close()
-		t.Fatal(err)
-	}
-	s.RemoteTLSAddress, s.RemoteQUICAddress = tcp.Addr().String(), udp.LocalAddr().String()
-	_ = tcp.Close()
-	_ = udp.Close()
+	s.RemoteAccessEnabled = enabled
+	s.RemoteListenAddress = remoteFreeAddress(t)
 	return s
 }
 
@@ -59,11 +73,88 @@ func remoteHostFixture(t *testing.T, settings network.Settings) (*coreRemote, *c
 	return h, r
 }
 
-func remoteHostDial(t *testing.T, dial coreclient.Dialer, credential string) *coreclient.Client {
+func remoteHostApply(t *testing.T, h *coreRemote, settings network.Settings) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	change, err := h.Prepare(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := change.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func remoteHostAddress(h *coreRemote) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return "http://" + h.web.address + "/"
+}
+
+// remotePairDevice pairs a new device through the endpoint the way a phone
+// does: the owner opens the window, compares the emoji and accepts.
+func remotePairDevice(t *testing.T, h *coreRemote, address, name string) *remotelink.Identity {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	c, err := coreclient.DialWithOptions(ctx, dial, core.NewClientID(), coreclient.DialOptions{Credential: credential})
+	identity, err := remotelink.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairing, err := h.access.OpenPairing(ctx)
+	if err != nil || !pairing.Open {
+		t.Fatalf("open pairing: %+v %v", pairing, err)
+	}
+	shown := make(chan remotelink.SAS, 1)
+	type outcome struct {
+		result remotelink.ClientResult
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		link, result, err := coreclient.DialLink(ctx, address, remotelink.ClientConfig{
+			Identity: identity, CoreFingerprint: h.access.Fingerprint(), Pair: true, DeviceName: name,
+			Confirm: func(_ context.Context, sas remotelink.SAS) (bool, error) { shown <- sas; return true, nil },
+		})
+		if link != nil {
+			_ = link.Close()
+		}
+		done <- outcome{result, err}
+	}()
+	var request coreprotocol.RemotePairingRequest
+	for revision := uint64(0); request.ID == ""; {
+		view, err := h.access.Watch(ctx, revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		revision = view.Revision
+		if len(view.Pairing.Requests) > 0 {
+			request = view.Pairing.Requests[0]
+		}
+	}
+	var device remotelink.SAS
+	select {
+	case device = <-shown:
+	case <-ctx.Done():
+		t.Fatal("device never showed the emoji")
+	}
+	if strings.Join(request.Emoji, " ") != device.Symbols() || request.Name != name || request.Fingerprint != identity.Public().Fingerprint() {
+		t.Fatalf("owner and device see different requests: %+v %q", request, device.Symbols())
+	}
+	if err := h.access.Decide(ctx, request.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.err != nil || !got.result.Paired || got.result.DeviceID == "" {
+		t.Fatalf("pairing: %+v %v", got.result, got.err)
+	}
+	return identity
+}
+
+func remoteHostSession(t *testing.T, h *coreRemote, address string, identity *remotelink.Identity) *coreclient.Client {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	c, err := coreclient.Dial(ctx, coreclient.LinkCarrier(address, identity, h.access.Fingerprint()), core.NewClientID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,796 +162,273 @@ func remoteHostDial(t *testing.T, dial coreclient.Dialer, credential string) *co
 	return c
 }
 
-func remoteHostStatus(t *testing.T, client *coreclient.Client) {
+func remoteHostStatus(t *testing.T, client *coreclient.Client) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var out coreprotocol.CoreStatus
-	if err := client.Call(ctx, "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &out); err != nil {
-		t.Fatal(err)
-	}
+	return client.Call(ctx, "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &out)
 }
 
-func TestCoreRemoteDisabledProfilesIgnoreOccupiedRequestedPorts(t *testing.T) {
-	s := network.DefaultSettings()
-	// Own both occupied ports for the whole test instead of assuming Windows
-	// allows this process to bind the defaults or another listener owns them.
-	tcp, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tcp.Close() }()
-	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = udp.Close() }()
-	s.RemoteTLSAddress, s.RemoteQUICAddress = tcp.Addr().String(), udp.LocalAddr().String()
-	first, _ := remoteHostFixture(t, s)
-	second, _ := remoteHostFixture(t, s)
-	for _, h := range []*coreRemote{first, second} {
-		if h.Err() != nil {
-			t.Fatal(h.Err())
-		}
-		boot, err := h.access.BootstrapSSH(t.Context(), "private SSH")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, endpoint := range []struct{ advertised, occupied string }{
-			{boot.QUICAddress, s.RemoteQUICAddress},
-			{boot.TLSAddress, s.RemoteTLSAddress},
-		} {
-			host, port, err := net.SplitHostPort(endpoint.advertised)
-			if err != nil || host != "127.0.0.1" || port == "0" || port == "" || endpoint.advertised == endpoint.occupied {
-				t.Fatalf("disabled profile advertised non-private endpoint %q: %v", endpoint.advertised, err)
-			}
-		}
-		view, err := h.access.View(t.Context())
-		if err != nil || view.Config.QUICAddress != s.RemoteQUICAddress || view.Config.TLSAddress != s.RemoteTLSAddress || view.Config.Enabled {
-			t.Fatalf("requested settings changed: %+v %v", view, err)
-		}
-	}
-	if first.quic.address == second.quic.address || first.tls.address == second.tls.address {
-		t.Fatal("independent profiles share listener addresses")
-	}
-}
-
-func TestCoreRemoteDisabledAddressIntentAndEnableConflict(t *testing.T) {
-	s := network.DefaultSettings()
-	s.RemoteQUICAddress, s.RemoteTLSAddress = "0.0.0.0:7340", "[::]:7340"
-	h, _ := remoteHostFixture(t, s)
-	oldQUIC, oldTLS := h.quic, h.tls
-	for _, endpoint := range []*remoteEndpoint{oldQUIC, oldTLS} {
-		host, port, err := net.SplitHostPort(endpoint.address)
-		if err != nil || host != "127.0.0.1" || port == "0" || endpoint.bindAddress != "127.0.0.1:0" {
-			t.Fatalf("cold disabled wildcard bound %q (key %q): %v", endpoint.address, endpoint.bindAddress, err)
-		}
-	}
-	blocked, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = blocked.Close() }()
-	next := remoteHostSettings(t)
-	next.RemoteTLSAddress = blocked.Addr().String()
-	for _, settings := range []network.Settings{s, next} {
-		change, err := h.Prepare(settings)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if change.newQUIC || change.newTLS {
-			t.Fatal("disabled settings rebound healthy private listeners")
-		}
-		if err := change.Commit(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if h.quic != oldQUIC || h.tls != oldTLS {
-		t.Fatal("disabled edit changed endpoint identity")
-	}
-	view, err := h.access.View(t.Context())
-	if err != nil || view.Config.TLSAddress != next.RemoteTLSAddress || view.Config.QUICAddress != next.RemoteQUICAddress || view.Config.Enabled {
-		t.Fatalf("disabled intent not published: %+v %v", view, err)
-	}
-	next.RemoteAccessEnabled = true
-	if _, err := h.Prepare(next); err == nil {
-		t.Fatal("enable accepted occupied configured TCP port")
-	}
-	view, err = h.access.View(t.Context())
-	if err != nil || view.Config.Enabled || h.quic != oldQUIC || h.tls != oldTLS {
-		t.Fatalf("failed enable replaced disabled state: %+v %v", view, err)
-	}
-	boot, err := h.access.BootstrapSSH(t.Context(), "old remains usable")
-	if err != nil || boot.QUICAddress != oldQUIC.address || boot.TLSAddress != oldTLS.address {
-		t.Fatalf("failed enable lost private endpoints: %+v %v", boot, err)
-	}
-	client := remoteHostDial(t, func(ctx context.Context) (corewire.Conn, error) {
-		return corewire.DialTLS(ctx, boot.TLSAddress, boot.Credential.Fingerprint)
-	}, boot.Credential.Bearer())
-	remoteHostStatus(t, client)
-	udp, err := net.ListenPacket("udp", next.RemoteQUICAddress)
-	if err != nil {
-		t.Fatalf("failed enable leaked new UDP reservation: %v", err)
-	}
-	_ = udp.Close()
-}
-
-func TestCoreRemoteEnableActualPrivateAddressCommitsReuseKey(t *testing.T) {
-	h, _ := remoteHostFixture(t, network.DefaultSettings())
-	oldQUIC, oldTLS := h.quic, h.tls
-	next := network.DefaultSettings()
-	next.RemoteAccessEnabled = true
-	next.RemoteQUICAddress, next.RemoteTLSAddress = oldQUIC.address, oldTLS.address
-	change, err := h.Prepare(next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if change.newQUIC || change.newTLS || oldQUIC.bindAddress != "127.0.0.1:0" || oldTLS.bindAddress != "127.0.0.1:0" {
-		t.Fatal("Prepare rebound or mutated live endpoint reuse keys")
-	}
-	change.Abort()
-	if oldQUIC.bindAddress != "127.0.0.1:0" || oldTLS.bindAddress != "127.0.0.1:0" {
-		t.Fatal("abort changed live endpoint keys")
-	}
-	change, err = h.Prepare(next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := change.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if h.quic != oldQUIC || h.tls != oldTLS || oldQUIC.bindAddress != next.RemoteQUICAddress || oldTLS.bindAddress != next.RemoteTLSAddress {
-		t.Fatal("commit did not adopt actual addresses without rebinding")
-	}
-}
-
-func TestCoreRemoteToggleRetainsLiveSSHAndConfiguredListeners(t *testing.T) {
-	for _, carrier := range []string{"tls", "quic"} {
-		t.Run(carrier, func(t *testing.T) {
-			s := remoteHostSettings(t)
-			s.RemoteAccessEnabled = true
-			h, _ := remoteHostFixture(t, s)
-			oldQUIC, oldTLS := h.quic, h.tls
-			boot, err := h.access.BootstrapSSH(t.Context(), "live SSH")
-			if err != nil {
-				t.Fatal(err)
-			}
-			links := make(chan corewire.Conn, 4)
-			client := remoteHostDial(t, func(ctx context.Context) (corewire.Conn, error) {
-				var conn corewire.Conn
-				var err error
-				if carrier == "quic" {
-					conn, err = corewire.DialQUIC(ctx, boot.QUICAddress, boot.Credential.Fingerprint)
-				} else {
-					conn, err = corewire.DialTLS(ctx, boot.TLSAddress, boot.Credential.Fingerprint)
-				}
-				if err == nil {
-					links <- conn
-				}
-				return conn, err
-			}, boot.Credential.Bearer())
-			conn := <-links
-			owner := client.Owner()
-			for _, enabled := range []bool{false, true, false, true} {
-				s.RemoteAccessEnabled = enabled
-				change, err := h.Prepare(s)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if change.newQUIC || change.newTLS {
-					t.Fatal("toggle rebound configured listeners")
-				}
-				if err := change.Commit(); err != nil {
-					t.Fatal(err)
-				}
-				remoteHostStatus(t, client)
-				if h.quic != oldQUIC || h.tls != oldTLS || client.Owner() != owner {
-					t.Fatal("toggle replaced listener or SSH ownership")
-				}
-				select {
-				case <-conn.Done():
-					t.Fatal("toggle terminated established SSH carrier")
-				case <-links:
-					t.Fatal("toggle forced SSH reconnect")
-				default:
-				}
-			}
-		})
-	}
-}
-
-func TestCoreRemoteFailedAcceptWithdrawsEndpointsAndRetainsError(t *testing.T) {
-	s := network.DefaultSettings()
-	h, _ := remoteHostFixture(t, s)
-	change, err := h.Prepare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = h.quic.listener.Close()
-	_ = h.tls.listener.Close()
-	h.workers.Wait() // No clients: both real accept loops have now reported failure.
-	if h.Err() == nil {
-		t.Fatal("unexpected accept exit was hidden")
-	}
-	if _, err := h.access.BootstrapSSH(t.Context(), "unavailable"); err == nil {
-		t.Fatal("failed accept loop advertised a stale endpoint")
-	}
-	if err := change.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if h.Err() == nil {
-		t.Fatal("commit of a prepared but failed listener cleared its error")
-	}
-	if _, err := h.access.BootstrapSSH(t.Context(), "still unavailable"); err == nil {
-		t.Fatal("prepared listener failure was republished by commit")
-	}
-	change, err = h.Prepare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := change.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if h.Err() != nil {
-		t.Fatal("repair retained old listener error")
-	}
-	if _, err := h.access.BootstrapSSH(t.Context(), "repaired"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestCoreRemoteDefaultsAndBootstrapAdmission(t *testing.T) {
+func TestCoreRemoteDefaults(t *testing.T) {
 	config, err := remoteListenerConfig(network.Settings{})
-	if err != nil || config.Enabled || config.QUICAddress != "127.0.0.1:7340" || config.TLSAddress != "127.0.0.1:7340" || config.GracePeriod != 15*time.Minute {
+	if err != nil || config.Enabled || config.ListenAddress != "127.0.0.1:7340" || config.GracePeriod != 15*time.Minute {
 		t.Fatalf("default config=%+v err=%v", config, err)
 	}
-	s := remoteHostSettings(t)
-	h, _ := remoteHostFixture(t, s)
-	if _, err := h.access.CreatePairing(t.Context()); !errors.Is(err, remoteaccess.ErrDisabled) {
-		t.Fatalf("disabled pairing: %v", err)
+	name, err := os.Hostname()
+	if err != nil || name == "" {
+		name = "0.0.0.0"
 	}
-	for _, carrier := range []string{"tls", "quic"} {
-		t.Run(carrier, func(t *testing.T) {
-			boot, err := h.access.BootstrapSSH(t.Context(), "SSH device")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if boot.QUICAddress != h.quic.address || boot.TLSAddress != h.tls.address {
-				t.Fatal("bootstrap advertised uncommitted endpoints")
-			}
-			dial := func(ctx context.Context) (corewire.Conn, error) {
-				if carrier == "quic" {
-					return corewire.DialQUIC(ctx, boot.QUICAddress, boot.Credential.Fingerprint)
-				}
-				return corewire.DialTLS(ctx, boot.TLSAddress, boot.Credential.Fingerprint)
-			}
-			client := remoteHostDial(t, dial, boot.Credential.Bearer())
-			remoteHostStatus(t, client)
-			if _, err := coreclient.DialWithOptions(t.Context(), dial, core.NewClientID(), coreclient.DialOptions{Credential: boot.Credential.Bearer()}); err == nil {
-				t.Fatal("one-use SSH credential replayed")
-			}
-			// Enable/disable is admission policy, not an SSH session shutdown.
-			for _, enabled := range []bool{true, false} {
-				s.RemoteAccessEnabled = enabled
-				change, err := h.Prepare(s)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := change.Commit(); err != nil {
-					t.Fatal(err)
-				}
-				remoteHostStatus(t, client)
-			}
-		})
+	for _, c := range []struct {
+		config  coreprotocol.RemoteAccessConfig
+		address string
+		want    string
+	}{
+		{coreprotocol.RemoteAccessConfig{}, "127.0.0.1:7340", "http://127.0.0.1:7340/"},
+		{coreprotocol.RemoteAccessConfig{CertificateFile: "c", KeyFile: "k"}, "[::1]:7340", "https://[::1]:7340/"},
+		{coreprotocol.RemoteAccessConfig{}, "0.0.0.0:7340", "http://" + net.JoinHostPort(name, "7340") + "/"},
+		{coreprotocol.RemoteAccessConfig{PublicURL: "https://box.example.ts.net/crude/"}, "127.0.0.1:7340", "https://box.example.ts.net/crude/"},
+	} {
+		if got := publicAddress(c.config, c.address); got != c.want {
+			t.Errorf("publicAddress(%+v, %q) = %q, want %q", c.config, c.address, got, c.want)
+		}
 	}
 }
 
-func TestCoreRemotePrepareAbortConflictAndNoop(t *testing.T) {
-	s := remoteHostSettings(t)
-	s.RemoteAccessEnabled = true
-	h, _ := remoteHostFixture(t, s)
-	oldQUIC, oldTLS := h.quic, h.tls
-	change, err := h.Prepare(s)
+func TestCoreRemoteDisabledHoldsNoSocket(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if change.newQUIC || change.newTLS {
-		t.Fatal("unchanged addresses rebound")
+	defer func() { _ = occupied.Close() }()
+	s := network.DefaultSettings()
+	s.RemoteListenAddress = occupied.Addr().String()
+	// Two disabled profiles that name the same busy port both start.
+	for range 2 {
+		h, _ := remoteHostFixture(t, s)
+		if h.Err() != nil || h.web != nil {
+			t.Fatalf("disabled profile: err=%v endpoint=%v", h.Err(), h.web)
+		}
+		view, err := h.access.View(t.Context())
+		if err != nil || view.Config.Enabled || view.Config.ListenAddress != s.RemoteListenAddress || view.URL != "" {
+			t.Fatalf("disabled view: %+v %v", view, err)
+		}
+		if _, err := h.access.OpenPairing(t.Context()); !errors.Is(err, remoteaccess.ErrDisabled) {
+			t.Fatalf("disabled pairing: %v", err)
+		}
 	}
-	if err := change.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if err := change.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	change.Abort()
-	if h.quic != oldQUIC || h.tls != oldTLS {
-		t.Fatal("no-op changed listener identity")
-	}
-	blocked, err := net.Listen("tcp", "127.0.0.1:0")
+}
+
+func TestCoreRemoteEnableOnBusyPortKeepsState(t *testing.T) {
+	h, _ := remoteHostFixture(t, network.DefaultSettings())
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = blocked.Close() }()
-	next := remoteHostSettings(t)
-	next.RemoteAccessEnabled = true
-	next.RemoteTLSAddress = blocked.Addr().String()
-	if _, err := h.Prepare(next); err == nil {
-		t.Fatal("conflicting endpoint accepted before persistence")
+	defer func() { _ = occupied.Close() }()
+	busy := network.DefaultSettings()
+	busy.RemoteAccessEnabled, busy.RemoteListenAddress = true, occupied.Addr().String()
+	if _, err := h.Prepare(busy); err == nil {
+		t.Fatal("enable accepted a busy port")
 	}
 	if h.Err() == nil {
-		t.Fatal("bind failure not observable")
+		t.Fatal("bind failure is not visible")
+	}
+	if view, err := h.access.View(t.Context()); err != nil || view.Config.Enabled {
+		t.Fatalf("failed enable published: %+v %v", view, err)
+	}
+	free := remoteHostSettings(t, true)
+	remoteHostApply(t, h, free)
+	if h.Err() != nil {
+		t.Fatal("successful enable kept the old error")
 	}
 	view, err := h.access.View(t.Context())
-	if err != nil || view.Config.QUICAddress != s.RemoteQUICAddress || h.quic != oldQUIC || h.tls != oldTLS {
-		t.Fatalf("failed prepare published config: %+v %v", view, err)
+	if err != nil || !strings.HasPrefix(view.URL, "http://"+free.RemoteListenAddress+"/#pair=") || !strings.HasSuffix(view.URL, view.Fingerprint) {
+		t.Fatalf("enabled view: %+v %v", view, err)
 	}
-	// QUIC reservation made before the TLS bind failed must be released.
-	u, err := net.ListenPacket("udp", next.RemoteQUICAddress)
-	if err != nil {
-		t.Fatalf("failed transaction leaked UDP socket: %v", err)
-	}
-	_ = u.Close()
-	next = remoteHostSettings(t)
-	next.RemoteAccessEnabled = true
-	change, err = h.Prepare(next)
+}
+
+func TestCoreRemotePairServeAndDisable(t *testing.T) {
+	s := remoteHostSettings(t, true)
+	h, _ := remoteHostFixture(t, s)
+	address := remoteHostAddress(h)
+
+	response, err := http.Get(address)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Prepare(s); err == nil {
-		t.Fatal("overlapping transaction admitted")
+	_ = response.Body.Close()
+	if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") || !strings.Contains(response.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Fatalf("page: %d %v", response.StatusCode, response.Header)
 	}
-	change.Abort()
-	change.Abort()
-	if err := change.Commit(); err == nil {
-		t.Fatal("aborted transaction committed")
-	}
-	l, err := net.Listen("tcp", next.RemoteTLSAddress)
-	if err != nil {
-		t.Fatalf("abort leaked TCP socket: %v", err)
-	}
-	_ = l.Close()
-	u, err = net.ListenPacket("udp", next.RemoteQUICAddress)
-	if err != nil {
-		t.Fatalf("abort leaked UDP socket: %v", err)
-	}
-	_ = u.Close()
-}
 
-func TestCoreRemoteAddressChangeKeepsClientsAndResumes(t *testing.T) {
-	for _, carrier := range []string{"tls", "quic"} {
-		t.Run(carrier, func(t *testing.T) {
-			s := remoteHostSettings(t)
-			s.RemoteAccessEnabled = true
-			h, _ := remoteHostFixture(t, s)
-			code, err := h.access.CreatePairing(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			address := s.RemoteTLSAddress
-			if carrier == "quic" {
-				address = s.RemoteQUICAddress
-			}
-			credential, err := coreclient.PairRemote(t.Context(), address, code.Fingerprint, carrier, core.NewClientID(), coreprotocol.RemotePairRequest{Code: code.Code, DeviceName: "Paired"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var mu sync.Mutex
-			var latest corewire.Conn
-			links := make(chan struct{}, 4)
-			dial := func(ctx context.Context) (corewire.Conn, error) {
-				mu.Lock()
-				target := address
-				mu.Unlock()
-				var conn corewire.Conn
-				var err error
-				if carrier == "quic" {
-					conn, err = corewire.DialQUIC(ctx, target, code.Fingerprint)
-				} else {
-					conn, err = corewire.DialTLS(ctx, target, code.Fingerprint)
-				}
-				if err == nil {
-					mu.Lock()
-					latest = conn
-					mu.Unlock()
-					links <- struct{}{}
-				}
-				return conn, err
-			}
-			client := remoteHostDial(t, dial, credential.Bearer())
-			<-links
-			owner := client.Owner()
-			next := remoteHostSettings(t)
-			next.RemoteAccessEnabled, next.SessionGraceSeconds = true, 60
-			change, err := h.Prepare(next)
-			if err != nil {
-				t.Fatal(err)
-			}
-			view, err := h.access.View(t.Context())
-			if err != nil || view.Config.TLSAddress != s.RemoteTLSAddress {
-				t.Fatal("Prepare published before durability")
-			}
-			mu.Lock()
-			original := latest
-			address = next.RemoteTLSAddress
-			if carrier == "quic" {
-				address = next.RemoteQUICAddress
-			}
-			mu.Unlock()
-			if err := change.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			select {
-			case <-original.Done():
-				t.Fatal("address change killed valid established carrier")
-			default:
-			}
-			remoteHostStatus(t, client)
-			select {
-			case <-links:
-				t.Fatal("address change forced a reconnect")
-			default:
-			}
-			_ = original.Close()
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
-			select {
-			case <-links:
-			case <-ctx.Done():
-				t.Fatal("session did not resume on committed endpoint")
-			}
-			remoteHostStatus(t, client)
-			if client.Owner() != owner {
-				t.Fatal("endpoint switch replaced session ownership")
-			}
-			view, err = h.access.View(t.Context())
-			if err != nil || view.Config.GracePeriod != time.Minute {
-				t.Fatalf("grace=%v err=%v", view.Config.GracePeriod, err)
-			}
-			next.RemoteAccessEnabled = false
-			change, err = h.Prepare(next)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := change.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			if err := client.Call(ctx, "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &coreprotocol.CoreStatus{}); err == nil {
-				t.Fatal("disabled paired session retained command access")
-			}
+	identity := remotePairDevice(t, h, address, "Phone")
+	client := remoteHostSession(t, h, address, identity)
+	if err := remoteHostStatus(t, client); err != nil {
+		t.Fatal(err)
+	}
+	view, err := h.access.View(t.Context())
+	if err != nil || len(view.Devices) != 1 || view.Devices[0].Name != "Phone" || view.Pairing.Open {
+		t.Fatalf("after pairing: %+v %v", view, err)
+	}
+
+	// One window admits one device; an unknown device cannot open a session.
+	stranger, err := remotelink.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		pair bool
+		code string
+	}{{false, "unknown_device"}, {true, "pairing_closed"}} {
+		_, _, err := coreclient.DialLink(t.Context(), address, remotelink.ClientConfig{
+			Identity: stranger, CoreFingerprint: h.access.Fingerprint(), Pair: c.pair, DeviceName: "Stranger",
+			Confirm: func(context.Context, remotelink.SAS) (bool, error) { return true, nil },
 		})
+		var refused *remotelink.RefusedError
+		if !errors.As(err, &refused) || refused.Code != c.code {
+			t.Fatalf("pair=%v: %v, want %s", c.pair, err, c.code)
+		}
+	}
+
+	// A device that pins another core's identity stops before it sends anything.
+	other, err := remotelink.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := coreclient.DialLink(t.Context(), address, remotelink.ClientConfig{Identity: identity, CoreFingerprint: other.Public().Fingerprint()}); !errors.Is(err, remotelink.ErrCoreIdentity) {
+		t.Fatalf("wrong pin: %v", err)
+	}
+
+	s.RemoteAccessEnabled = false
+	remoteHostApply(t, h, s)
+	if err := remoteHostStatus(t, client); err == nil {
+		t.Fatal("disabled remote access kept a paired session")
+	}
+	if _, err := net.Dial("tcp", s.RemoteListenAddress); err == nil {
+		t.Fatal("disabled remote access kept its socket")
 	}
 }
 
-func TestCoreRemoteAddressReturnPreservesCarriersAndRollback(t *testing.T) {
-	a := remoteHostSettings(t)
-	a.RemoteAccessEnabled = true
+func TestCoreRemoteAddressChangeKeepsLinks(t *testing.T) {
+	a := remoteHostSettings(t, true)
+	a.SessionGraceSeconds = 60
 	h, _ := remoteHostFixture(t, a)
-	b := remoteHostSettings(t)
-	b.RemoteAccessEnabled = true
-	type retainedClient struct {
-		client *coreclient.Client
-		conn   corewire.Conn
-		links  <-chan corewire.Conn
-		owner  coreprotocol.Owner
-	}
-	var clients []retainedClient
-	connect := func() {
-		for _, carrier := range []string{"tls", "quic"} {
-			boot, err := h.access.BootstrapSSH(t.Context(), "retained SSH "+carrier)
-			if err != nil {
-				t.Fatal(err)
-			}
-			links := make(chan corewire.Conn, 8)
-			client := remoteHostDial(t, func(ctx context.Context) (corewire.Conn, error) {
-				var conn corewire.Conn
-				var err error
-				if carrier == "quic" {
-					conn, err = corewire.DialQUIC(ctx, boot.QUICAddress, boot.Credential.Fingerprint)
-				} else {
-					conn, err = corewire.DialTLS(ctx, boot.TLSAddress, boot.Credential.Fingerprint)
-				}
-				if err == nil {
-					links <- conn
-				}
-				return conn, err
-			}, boot.Credential.Bearer())
-			clients = append(clients, retainedClient{client, <-links, links, client.Owner()})
-		}
-	}
-	check := func() {
-		for _, client := range clients {
-			remoteHostStatus(t, client.client)
-			if client.client.Owner() != client.owner {
-				t.Fatal("return replaced retained session owner")
-			}
-			select {
-			case <-client.conn.Done():
-				t.Fatal("return killed an established carrier")
-			case <-client.links:
-				t.Fatal("return forced carrier reconnection")
-			default:
-			}
-		}
-	}
-	connect()
-	original := h.quic
+	oldAddress := remoteHostAddress(h)
+	identity := remotePairDevice(t, h, oldAddress, "Laptop")
+	client := remoteHostSession(t, h, oldAddress, identity)
+	owner := client.Owner()
+
+	b := remoteHostSettings(t, true)
+	b.SessionGraceSeconds = 60
 	change, err := h.Prepare(b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := change.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	connect()
-	// Failure after reserving the old transport must roll back only acceptance,
-	// not the transport or any established carrier on the returned address.
-	blocked, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = blocked.Close() })
-	conflict := a
-	conflict.RemoteTLSAddress = blocked.Addr().String()
-	if _, err := h.Prepare(conflict); err == nil {
-		t.Fatal("retained return ignored occupied TLS port")
-	}
-	check()
-	for round := range 3 {
-		// Keep actual RPC streams in flight while both listener generations move.
-		var finish []func()
-		for _, client := range clients {
-			finish = append(finish, remoteHostPendingStatus(t, client.conn))
-		}
-		activeB := h.quic
-		change, err := h.Prepare(a)
-		if err != nil {
-			t.Fatalf("prepare return round %d to %s: %v", round, a.RemoteQUICAddress, err)
-		}
-		if h.quic != activeB || change.quic == original || change.quic.listener == original.listener {
-			t.Fatal("Prepare published or reused mutable accept generation")
-		}
-		view, err := h.access.View(t.Context())
-		if err != nil || view.Config.QUICAddress != b.RemoteQUICAddress {
-			t.Fatalf("Prepare published returned endpoint: %+v %v", view, err)
-		}
-		boot, err := h.access.BootstrapSSH(t.Context(), "prepared return")
-		if err != nil || boot.QUICAddress != b.RemoteQUICAddress {
-			t.Fatalf("Prepare replaced bootstrap: %+v %v", boot, err)
-		}
-		// A prepared transport may handshake, but must not consume credentials
-		// or run a command before durable Commit. On Abort its queue is closed.
-		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-		_, err = coreclient.DialWithOptions(ctx, func(ctx context.Context) (corewire.Conn, error) {
-			return corewire.DialQUIC(ctx, a.RemoteQUICAddress, boot.Credential.Fingerprint)
-		}, core.NewClientID(), coreclient.DialOptions{Credential: boot.Credential.Bearer()})
-		deadlineErr := ctx.Err()
-		cancel()
-		if err == nil || !errors.Is(deadlineErr, context.DeadlineExceeded) {
-			t.Fatalf("prepared endpoint admitted application traffic: %v", err)
-		}
-		queued, err := corewire.DialQUIC(t.Context(), a.RemoteQUICAddress, boot.Credential.Fingerprint)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = queued.Close() })
-		change.Abort()
-		select {
-		case <-queued.Done():
-		case <-time.After(5 * time.Second):
-			t.Fatal("Abort left unaccepted prepared carrier alive")
-		}
-		if h.quic != activeB || h.pending != nil {
-			t.Fatal("Abort did not preserve B ownership")
-		}
-		check()
-		change, err = h.Prepare(a)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := change.Commit(); err != nil {
-			t.Fatal(err)
-		}
-		// The timed-out prepared handshake must not have spent its credential.
-		fresh := remoteHostDial(t, func(ctx context.Context) (corewire.Conn, error) {
-			return corewire.DialQUIC(ctx, a.RemoteQUICAddress, boot.Credential.Fingerprint)
-		}, boot.Credential.Bearer())
-		remoteHostStatus(t, fresh)
-		_ = fresh.Close()
-		for _, complete := range finish {
-			complete()
-		}
-		check()
-		change, err = h.Prepare(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := change.Commit(); err != nil {
-			t.Fatal(err)
-		}
-		check()
-		if len(h.retired) != 1 || h.Err() != nil {
-			t.Fatalf("retained resources accumulated or stale worker failed replacement: %d %v", len(h.retired), h.Err())
-		}
-	}
-	// Close while a returned generation is prepared must release both resources,
-	// join all carriers and prevent the pending transaction from being committed.
-	pending, err := h.Prepare(a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := pending.Commit(); !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("closed prepared return committed: %v", err)
-	}
-	for _, client := range clients {
-		select {
-		case <-client.conn.Done():
-		case <-time.After(5 * time.Second):
-			t.Fatal("Close left a retired carrier alive")
-		}
-	}
-	for _, settings := range []network.Settings{a, b} {
-		udp, err := net.ListenPacket("udp", settings.RemoteQUICAddress)
-		if err != nil {
-			t.Fatalf("Close retained UDP: %v", err)
-		}
-		_ = udp.Close()
-		tcp, err := net.Listen("tcp", settings.RemoteTLSAddress)
-		if err != nil {
-			t.Fatalf("Close retained TCP: %v", err)
-		}
-		_ = tcp.Close()
-	}
-}
-
-// Leave a real framed RPC incomplete across listener retirement/reactivation.
-// Finishing it must produce its reply on that same stream and carrier.
-func remoteHostPendingStatus(t *testing.T, conn corewire.Conn) func() {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	stream, err := conn.OpenStream(ctx, corewire.ClassInteractive)
-	if err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
-	t.Cleanup(func() { stop(); cancel(); _ = stream.Close() })
-	m := corewire.NewMessage()
-	defer m.Release()
-	m.B, err = (&coreprotocol.Open{Kind: coreprotocol.StreamCommand, ID: core.NewClientID(), Method: coreprotocol.CoreStatusMethod}).MarshalMsg(m.B)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.B, err = (&coreprotocol.Empty{}).MarshalMsg(m.B)
-	if err != nil {
-		t.Fatal(err)
-	}
-	framed, err := m.Framed()
-	if err != nil {
-		t.Fatal(err)
-	}
-	last := framed[len(framed)-1]
-	if _, err := stream.Write(framed[:len(framed)-1]); err != nil {
-		t.Fatal(err)
-	}
-	return func() {
-		t.Helper()
-		defer cancel()
-		defer stream.Close()
-		if _, err := stream.Write([]byte{last}); err != nil {
-			t.Fatal(err)
-		}
-		reader := corewire.NewReader(stream, corewire.MaxMessage)
-		var reply coreprotocol.Reply
-		var rest []byte
-		for {
-			body, err := reader.Next()
-			if err != nil {
-				t.Fatal(err)
-			}
-			rest, err = reply.UnmarshalMsg(body)
-			if err != nil || reply.Fault != nil {
-				t.Fatalf("retained streaming RPC: %+v %v", reply, err)
-			}
-			if reply.Final {
-				break
-			}
-		}
-		var status coreprotocol.CoreStatus
-		if rest, err = status.UnmarshalMsg(rest); err != nil || len(rest) != 0 {
-			t.Fatalf("retained streaming RPC result: %v trailing=%d", err, len(rest))
-		}
-		ack, err := coreprotocol.Marshal(&coreprotocol.TopicAck{Seq: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := corewire.WriteMessage(stream, ack); err != nil {
-			t.Fatal(err)
-		}
-		_ = stream.CloseWrite()
-		_, _ = reader.Next()
-	}
-}
-
-func TestCoreRemoteFailedStartupKeepsLocalCoreAndCanRepair(t *testing.T) {
-	r := remoteHostRuntime(t)
-	s := remoteHostSettings(t)
-	s.RemoteAccessEnabled = true
-	blocked, err := net.Listen("tcp", s.RemoteTLSAddress)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = blocked.Close() }()
-	h, err := newCoreRemote(t.Context(), r, filepath.Join(t.TempDir(), "remote"), s, nil)
-	if err == nil || h == nil {
-		t.Fatalf("host=%v err=%v", h, err)
-	}
-	t.Cleanup(func() { _ = h.Close() })
-	if _, err := h.access.BootstrapSSH(t.Context(), "SSH"); err == nil {
-		t.Fatal("failed startup advertised unavailable endpoint")
-	}
-	server, peer := net.Pipe()
-	done := make(chan struct{})
-	go func() { defer close(done); _ = core.ServeConnection(t.Context(), r, server) }()
-	client := remoteHostDial(t, func(context.Context) (corewire.Conn, error) {
-		return corewire.NewMux(peer, corewire.CarrierLocal, true), nil
-	}, "")
-	remoteHostStatus(t, client)
-	change, err := h.Prepare(remoteHostSettings(t))
-	if err != nil {
-		t.Fatal(err)
+	if view, err := h.access.View(t.Context()); err != nil || view.Config.ListenAddress != a.RemoteListenAddress {
+		t.Fatalf("Prepare published before durability: %+v %v", view, err)
 	}
 	if err := change.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if h.Err() != nil {
-		t.Fatal("successful repair kept stale error")
+	// The established link survives the move.
+	if err := remoteHostStatus(t, client); err != nil || client.Owner() != owner {
+		t.Fatalf("established link after move: %v", err)
 	}
-	remoteHostStatus(t, client)
-	_ = client.Close()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("local server did not stop")
+	if _, err := net.Dial("tcp", a.RemoteListenAddress); err == nil {
+		t.Fatal("old address still accepts")
+	}
+	fresh := remoteHostSession(t, h, remoteHostAddress(h), identity)
+	if err := remoteHostStatus(t, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := h.access.View(t.Context()); err != nil || view.Config.GracePeriod != time.Minute || !strings.HasPrefix(view.URL, "http://"+b.RemoteListenAddress+"/") {
+		t.Fatalf("moved view: %+v %v", view, err)
 	}
 }
 
-func TestCoreRemoteCloseJoinsRetiredAndPreparedResources(t *testing.T) {
-	s := remoteHostSettings(t)
-	s.RemoteAccessEnabled = true
+func TestCoreRemotePrepareAbortAndOverlap(t *testing.T) {
+	s := remoteHostSettings(t, true)
 	h, _ := remoteHostFixture(t, s)
-	boot, err := h.access.BootstrapSSH(t.Context(), "SSH")
+	old := h.web
+	same, err := h.Prepare(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	carriers := make(chan corewire.Conn, 1)
-	client := remoteHostDial(t, func(ctx context.Context) (corewire.Conn, error) {
-		conn, err := corewire.DialTLS(ctx, boot.TLSAddress, boot.Credential.Fingerprint)
-		if err == nil {
-			select {
-			case carriers <- conn:
-			default:
-			}
-		}
-		return conn, err
-	}, boot.Credential.Bearer())
-	conn := <-carriers // Assert the accepted carrier, never a racing replacement.
-	remoteHostStatus(t, client)
-	next := remoteHostSettings(t)
-	next.RemoteAccessEnabled = true
+	if same.newEndpoint {
+		t.Fatal("unchanged address rebound")
+	}
+	if _, err := h.Prepare(s); err == nil {
+		t.Fatal("overlapping change admitted")
+	}
+	if err := same.Commit(); err != nil || h.web != old {
+		t.Fatalf("no-op commit replaced the endpoint: %v", err)
+	}
+	if err := same.Commit(); err != nil {
+		t.Fatal("second commit of a finished change failed")
+	}
+	same.Abort()
+
+	next := remoteHostSettings(t, true)
 	change, err := h.Prepare(next)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := change.Commit(); err != nil {
+	change.Abort()
+	change.Abort()
+	if err := change.Commit(); err == nil {
+		t.Fatal("aborted change committed")
+	}
+	l, err := net.Listen("tcp", next.RemoteListenAddress)
+	if err != nil {
+		t.Fatalf("abort kept the reserved socket: %v", err)
+	}
+	_ = l.Close()
+	if h.web != old {
+		t.Fatal("abort changed the live endpoint")
+	}
+}
+
+func TestCoreRemoteServeFailureAndRepair(t *testing.T) {
+	s := remoteHostSettings(t, true)
+	h, _ := remoteHostFixture(t, s)
+	view, err := h.access.View(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	uncommitted := remoteHostSettings(t)
-	uncommitted.RemoteAccessEnabled = true
-	pending, err := h.Prepare(uncommitted)
+	_ = h.web.listener.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for view.ListenError == "" {
+		if view, err = h.access.Watch(ctx, view.Revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.Err() == nil || view.URL != "" {
+		t.Fatalf("failed endpoint still published: %+v %v", view, h.Err())
+	}
+	remoteHostApply(t, h, s)
+	if h.Err() != nil {
+		t.Fatal("repair kept the old error")
+	}
+	response, err := http.Get(remoteHostAddress(h))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+}
+
+func TestCoreRemoteCloseJoinsSockets(t *testing.T) {
+	s := remoteHostSettings(t, true)
+	h, _ := remoteHostFixture(t, s)
+	address := remoteHostAddress(h)
+	identity := remotePairDevice(t, h, address, "Phone")
+	client := remoteHostSession(t, h, address, identity)
+	if err := remoteHostStatus(t, client); err != nil {
+		t.Fatal(err)
+	}
+	next := remoteHostSettings(t, true)
+	pending, err := h.Prepare(next)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -868,16 +436,8 @@ func TestCoreRemoteCloseJoinsRetiredAndPreparedResources(t *testing.T) {
 	go func() { _ = h.Close(); close(closed) }()
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Close failed to join live retired carrier")
-	}
-	if _, err := h.access.BootstrapSSH(t.Context(), "closed"); err == nil {
-		t.Fatal("closed host advertised endpoints")
-	}
-	select {
-	case <-conn.Done():
-	case <-time.After(5 * time.Second):
-		t.Fatal("Close left accepted carrier alive")
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close did not join the live device link")
 	}
 	if err := pending.Commit(); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("pending commit after Close: %v", err)
@@ -885,17 +445,182 @@ func TestCoreRemoteCloseJoinsRetiredAndPreparedResources(t *testing.T) {
 	if _, err := h.Prepare(s); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("prepare after Close: %v", err)
 	}
-	l, err := net.Listen("tcp", uncommitted.RemoteTLSAddress)
-	if err != nil {
-		t.Fatal(err)
+	if _, _, err := coreclient.DialLink(t.Context(), address, remotelink.ClientConfig{Identity: identity, CoreFingerprint: h.access.Fingerprint()}); err == nil {
+		t.Fatal("closed endpoint accepted a link")
 	}
-	_ = l.Close()
-	u, err := net.ListenPacket("udp", uncommitted.RemoteQUICAddress)
-	if err != nil {
-		t.Fatal(err)
+	for _, address := range []string{s.RemoteListenAddress, next.RemoteListenAddress} {
+		l, err := net.Listen("tcp", address)
+		if err != nil {
+			t.Fatalf("Close kept %s: %v", address, err)
+		}
+		_ = l.Close()
 	}
-	_ = u.Close()
 	if err := h.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCoreRemotePublicAddressPolicy(t *testing.T) {
+	s := remoteHostSettings(t, true)
+	s.RemotePublicURL = "https://box.example.ts.net/crude"
+	h, _ := remoteHostFixture(t, s)
+	view, err := h.access.View(t.Context())
+	if err != nil || !strings.HasPrefix(view.URL, "https://box.example.ts.net/crude/#pair=") {
+		t.Fatalf("public view: %+v %v", view, err)
+	}
+	for _, c := range []struct {
+		host, path string
+		status     int
+		location   string
+	}{
+		{"evil.example", "/crude/", http.StatusMisdirectedRequest, ""},
+		{"box.example.ts.net", "/crude", http.StatusMovedPermanently, "/crude/"},
+		{"box.example.ts.net", "/crude/missing-file", http.StatusNotFound, ""},
+		{"localhost:7340", "/link", http.StatusUpgradeRequired, ""},
+		{"box.example.ts.net", "/crude/terminal", http.StatusUpgradeRequired, ""},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "http://"+c.host+c.path, nil)
+		recorder := httptest.NewRecorder()
+		h.ServeHTTP(recorder, request)
+		if recorder.Code != c.status || recorder.Header().Get("Location") != c.location {
+			t.Errorf("%s%s: %d %q, want %d %q", c.host, c.path, recorder.Code, recorder.Header().Get("Location"), c.status, c.location)
+		}
+	}
+	// A socket from another site's page is refused: the origin must be the
+	// public address or the endpoint itself.
+	header := http.Header{"Origin": {"https://evil.example"}}
+	if _, _, err := websocket.Dial(t.Context(), "ws://"+s.RemoteListenAddress+"/link", &websocket.DialOptions{HTTPHeader: header}); err == nil {
+		t.Fatal("cross-origin socket accepted")
+	}
+	header.Set("Origin", "https://box.example.ts.net")
+	socket, _, err := websocket.Dial(t.Context(), "ws://"+s.RemoteListenAddress+"/link", &websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		t.Fatalf("public origin refused: %v", err)
+	}
+	_ = socket.CloseNow()
+}
+
+func remoteWriteCertificate(t *testing.T, dir, name string) (certFile, keyFile string, serial *big.Int) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err = rand.Int(rand.Reader, big.NewInt(1<<62))
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: serial, Subject: pkix.Name{CommonName: name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certFile, keyFile = filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return certFile, keyFile, serial
+}
+
+func TestCoreRemoteCertificate(t *testing.T) {
+	dir := t.TempDir()
+	certFile, keyFile, serial := remoteWriteCertificate(t, dir, "first")
+	s := remoteHostSettings(t, true)
+	s.RemoteCertificateFile, s.RemoteKeyFile = certFile, keyFile
+	h, _ := remoteHostFixture(t, s)
+	view, err := h.access.View(t.Context())
+	if err != nil || !strings.HasPrefix(view.URL, "https://"+s.RemoteListenAddress+"/") {
+		t.Fatalf("https view: %+v %v", view, err)
+	}
+	served := func() *big.Int {
+		t.Helper()
+		conn, err := tls.Dial("tcp", s.RemoteListenAddress, &tls.Config{InsecureSkipVerify: true}) //nolint:gosec // the test reads the served certificate
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		return conn.ConnectionState().PeerCertificates[0].SerialNumber
+	}
+	if got := served(); got.Cmp(serial) != 0 {
+		t.Fatalf("served certificate %v, want %v", got, serial)
+	}
+
+	// A renewed certificate is served without a restart; a broken renewal
+	// keeps the last good certificate.
+	_, _, renewed := remoteWriteCertificate(t, dir, "second")
+	source := h.policy.Load().certificate
+	source.mu.Lock()
+	source.checked = time.Time{}
+	source.mu.Unlock()
+	if got := served(); got.Cmp(renewed) != 0 {
+		t.Fatalf("renewed certificate %v, want %v", got, renewed)
+	}
+	if err := os.WriteFile(keyFile, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source.mu.Lock()
+	source.checked = time.Time{}
+	source.mu.Unlock()
+	if got := served(); got.Cmp(renewed) != 0 {
+		t.Fatalf("broken renewal served %v, want %v", got, renewed)
+	}
+
+	// A client that trusts the certificate reaches the page.
+	if source.current().Leaf == nil {
+		t.Fatal("certificate has no parsed leaf")
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(source.current().Leaf)
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
+	response, err := (&http.Client{Transport: transport}).Get("https://" + s.RemoteListenAddress + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	transport.CloseIdleConnections()
+}
+
+func TestCoreRemoteKeepAliveDropsSilentPeer(t *testing.T) {
+	ended := make(chan error, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		socket, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			ended <- err
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		var pinger sync.WaitGroup
+		pinger.Go(func() { keepAlive(ctx, socket, 10*time.Millisecond, 100*time.Millisecond) })
+		_, _, err = socket.Read(ctx)
+		cancel()
+		pinger.Wait()
+		ended <- err
+	}))
+	defer server.Close()
+	// The peer never reads, so it never answers a ping.
+	socket, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = socket.CloseNow() }()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("silent peer read returned a message")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("silent peer kept its socket")
 	}
 }

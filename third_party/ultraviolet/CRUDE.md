@@ -23,6 +23,11 @@ The root `go.mod` replaces the module with this folder.
   presses and adds Super while held. It never rewrites the byte stream.
   `TestVTInputEscape`, `TestWindowsKeyDoesNotRewritePaste` and
   `BenchmarkConsoleEscape` cover the parser and the native console.
+- `NewCancelReader` asks a `CancelReaderSource` for a new cancelable view.
+  A program that is not on a terminal, such as the shell a core hosts for a
+  browser, gives each Bubble Tea input reader its own view of one input
+  stream; the fallback reader would drop the bytes of a read that a cancel
+  ends. `cancelreader_test.go` covers it.
 - `terminal_renderer.go` can shift a row suffix only when it matches on
   whole-cell boundaries. Otherwise it overwrites the changed span. Its
   regression checks the displayed terminal cells, not just the renderer's

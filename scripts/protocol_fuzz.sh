@@ -28,7 +28,7 @@ echo "Evidence: $out"
 # FUZZ_TARGETS is an optional space-separated exact-name subset for local work.
 inventory=(
   './core/coreprotocol:FuzzEveryWireDecoder FuzzWireTimestampMessage'
-  './core/corewire:FuzzMessageReader FuzzMessageFragmentation FuzzReaderLimitTransitions FuzzCompressedStream FuzzMuxFrames FuzzMuxStateMachine FuzzQUICStreamClass'
+  './core/corewire:FuzzMessageReader FuzzMessageFragmentation FuzzReaderLimitTransitions FuzzCompressedStream FuzzMuxFrames FuzzMuxStateMachine'
   './core/coreclient:FuzzBulkReceiver FuzzTerminalInputAdmissionOrdering FuzzWorkspaceTopicReplicaState'
   './core/shellport/remote:FuzzRemoteStateTopicFences=64'
   './workspace/transcript:FuzzConversationStreamReaders FuzzConversationMalformedTextOffset'
@@ -36,7 +36,10 @@ inventory=(
   './tui/editor:FuzzDocumentUpdateAtomicBoundary'
   './internal/terminalvt:FuzzPackedRow FuzzPackedDictionaryRow'
   './core:FuzzTerminalGridAuthorityStream=4096 FuzzCoreFeatureDocuments=64 FuzzCoreFeatureFilesHistory=64 FuzzCoreFeatureSettings=64 FuzzCoreFeatureDraftCAS=64 FuzzCoreSessionOwnership=64 FuzzCoreSessionTerminalLifecycle=64 FuzzCoreInputAdmissionReceipts=64 FuzzCoreSessionSettingsReset=64 FuzzCoreGitReviewedMutations=64 FuzzCoreLSPRequests=64 FuzzCoreCapabilities=64 FuzzCoreStartupWorkspaces=64 FuzzCoreBulkLifecycle=64 FuzzCoreMetricsRequests=64'
-  './core/remoteaccess:FuzzCoreRemoteAuthentication=64'
+  './core/remoteaccess:FuzzCoreRemoteAuthority=64 FuzzCoreRemoteRegistry=256'
+  './core/remotelink:FuzzAccept=4096 FuzzRecord'
+  './internal/termstream:FuzzFrames'
+  './app/internal/webclient:FuzzOutputFilter'
   './tui/viewmodel:FuzzAppFrameState=64'
   './tui/compositor:FuzzDirectSurfaceResize'
   './third_party/bubbletea:FuzzDirectRendererResizeAndConflation FuzzDirectSurfaceTerminalOutput'

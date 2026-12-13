@@ -19,11 +19,11 @@ func TestTerminalPredictionImmutableAndUnsafeModes(t *testing.T) {
 		active     bool
 		show, flag bool
 	}{
-		{corewire.CarrierQUIC, 50 * time.Millisecond, false, false, false},
-		{corewire.CarrierQUIC, 61 * time.Millisecond, false, true, false},
-		{corewire.CarrierQUIC, 45 * time.Millisecond, false, true, false},
-		{corewire.CarrierQUIC, 30 * time.Millisecond, true, true, false},
-		{corewire.CarrierQUIC, 30 * time.Millisecond, false, false, false},
+		{corewire.CarrierWeb, 50 * time.Millisecond, false, false, false},
+		{corewire.CarrierWeb, 61 * time.Millisecond, false, true, false},
+		{corewire.CarrierWeb, 45 * time.Millisecond, false, true, false},
+		{corewire.CarrierWeb, 30 * time.Millisecond, true, true, false},
+		{corewire.CarrierWeb, 30 * time.Millisecond, false, false, false},
 		{corewire.CarrierSSH, 170 * time.Millisecond, false, true, true},
 		{corewire.CarrierSSH, 120 * time.Millisecond, false, true, true},
 		{corewire.CarrierSSH, 100 * time.Millisecond, false, true, false},

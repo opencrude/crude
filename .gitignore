@@ -71,3 +71,7 @@ __pycache__/
 # Agent-tool local state
 .commandcode/
 .claude/
+
+# Browser client bundle written by go run ./tools/webbuild
+/app/internal/webpage/dist/*
+!/app/internal/webpage/dist/.gitkeep

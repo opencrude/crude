@@ -37,6 +37,10 @@ type ConnectionEditor struct {
 	helpRect           ui.Rect
 	statusText         string
 	connection         remoteconn.Connection
+	values             map[string]string
+	fallback           bool
+	sshHosts           []string
+	pairing            []string
 	open, busy, remove bool
 }
 
@@ -46,30 +50,21 @@ func NewConnection(th *theme.Theme, c remoteconn.Connection, open bool) *Connect
 	}
 	tokens := ui.NewTokenSet(th)
 	s := &ConnectionEditor{Base: ui.NewBase("remotes/editor"), Model: ui.NewFormModel(), connection: c, open: open, tokens: tokens}
-	add := func(id, label, value, description string, kind ui.FieldType) {
-		s.Model.AddField(&ui.FieldState{ID: id, Label: label, Description: description, Type: kind, Value: ui.StringValue(value), Initial: ui.StringValue(value)})
+	if c.Kind == "" {
+		c.Kind = remoteconn.KindSSH
 	}
-	if !open {
-		add("name", "Name", c.Name, "Choose a name for this connection on this client.", ui.FieldText)
-		s.Model.AddField(ui.SegmentedFieldState("kind", "Connection type", []ui.FormOption{{ID: "ssh", Label: "SSH"}, {ID: "direct", Label: "Direct"}}, c.Kind, "SSH uses your system SSH configuration; Direct connects to the host's remote listener."))
-		add("host", "Host or alias", c.Host, "Enter a host name, IP address or SSH alias; SSH verifies known hosts strictly.", ui.FieldText)
-		s.Model.Field("host").Placeholder = "example.com"
-		port := ""
-		if c.Port != 0 {
-			port = strconv.Itoa(c.Port)
-		}
-		add("port", "Port", port, "Leave blank to use your SSH configuration; Direct requires the listener's port.", ui.FieldText)
-		s.Model.Field("port").Numeric = true
-		add("user", "SSH user", c.User, "Leave blank to use your SSH configuration; leave empty for Direct.", ui.FieldText)
-		add("identity", "SSH identity file", c.IdentityFile, "Optional private-key path for SSH; leave empty for Direct. No password is stored.", ui.FieldText)
-		s.Model.AddField(&ui.FieldState{ID: "security", Label: "Trust & pairing", Type: ui.FieldSeparator})
-		add("carrier", "Transport", c.Carrier, "Automatic chooses an available transport; the SSH transport is only valid for SSH connections.", ui.FieldSelect)
-		s.Model.Field("carrier").Options = []ui.FormOption{{ID: "auto", Label: "Automatic"}, {ID: "ssh", Label: "SSH"}, {ID: "quic", Label: "QUIC"}, {ID: "tls", Label: "TLS"}}
-		add("fingerprint", "Certificate pin", c.Fingerprint, "Verify the host's 64 lowercase SHA-256 hex digits through a trusted channel; required for Direct.", ui.FieldText)
-		add("code", "Pairing code", "", "Enter the host's one-time code, then use Test & save to pair this device.", ui.FieldPassword)
-		s.Model.AddField(ui.BoolFieldState("fallback", "Credential file", false, "Allow a private 0600 credential file only if the system keychain is unavailable."))
+	port := ""
+	if c.Port != 0 {
+		port = strconv.Itoa(c.Port)
+	}
+	s.values = map[string]string{"name": c.Name, "kind": c.Kind, "host": c.Host, "port": port, "user": c.User, "identity": c.IdentityFile, "url": c.URL}
+	if c.Kind == remoteconn.KindWeb && c.URL != "" && c.Fingerprint != "" {
+		s.values["url"] = c.URL + "#pair=" + c.Fingerprint
+	}
+	if open {
+		s.Model.AddField(&ui.FieldState{ID: "root", Label: "Workspace path", Description: "Enter the full workspace path on the remote computer.", Type: ui.FieldText, Value: ui.StringValue(""), Initial: ui.StringValue("")})
 	} else {
-		add("root", "Workspace path", "", "Enter the full workspace path on the remote computer.", ui.FieldText)
+		s.Model = s.fields()
 	}
 	s.Form = ui.NewForm(FormID, s.Model, "", "", tokens)
 	s.Form.SetFieldGap(1)
@@ -83,6 +78,8 @@ func NewConnection(th *theme.Theme, c remoteconn.Connection, open bool) *Connect
 	s.status.SetLinks(true)
 	if open {
 		s.SetStatus("Enter the folder path on the remote computer.")
+	} else if c.NeedsPairing() {
+		s.SetStatus("Pair this device again: paste the address from the host's Remote access settings, then choose Pair & save.")
 	}
 	s.Actions = ui.NewActionBar(ActionsID, tokens)
 	s.Actions.SetShowRule(true)
@@ -91,36 +88,86 @@ func NewConnection(th *theme.Theme, c remoteconn.Connection, open bool) *Connect
 	return s
 }
 
-func (s *ConnectionEditor) SetSSHHosts(hosts []string) {
-	if len(hosts) == 0 || s.open {
-		return
-	}
-	f := &ui.FieldState{ID: "ssh-config", Label: "Saved SSH host", Description: "Choose an alias from your system SSH configuration, or enter the host manually.", Type: ui.FieldSelect, Value: ui.StringValue(""), Options: []ui.FormOption{{ID: "", Label: "Enter host manually"}}}
-	for _, host := range hosts {
-		f.Options = append(f.Options, ui.FormOption{ID: host, Label: host})
-	}
-	// Keep discovered aliases beside the host, not after the security controls.
+// fields builds the form for the selected connection type. Values typed
+// for the other type are kept, so switching back restores them.
+func (s *ConnectionEditor) fields() *ui.FormModel {
 	model := ui.NewFormModel()
-	for _, field := range s.Model.Fields() {
-		if field.ID == "ssh-config" {
-			continue
-		}
-		model.AddField(field)
-		if field.ID == "kind" {
+	add := func(id, label, description string, kind ui.FieldType) *ui.FieldState {
+		value := s.values[id]
+		initial := value
+		f := &ui.FieldState{ID: id, Label: label, Description: description, Type: kind, Value: ui.StringValue(value), Initial: ui.StringValue(initial)}
+		model.AddField(f)
+		return f
+	}
+	add("name", "Name", "Choose a name for this connection on this client.", ui.FieldText)
+	model.AddField(ui.SegmentedFieldState("kind", "Connection type", []ui.FormOption{{ID: remoteconn.KindSSH, Label: "SSH"}, {ID: remoteconn.KindWeb, Label: "Web"}}, s.values["kind"], "SSH uses your system SSH configuration; Web connects to the host's HTTPS address with an end-to-end encrypted link."))
+	if s.values["kind"] == remoteconn.KindWeb {
+		url := add("url", "Web address", "Paste the address from the host's Remote access settings. Its #pair part pins the host's identity.", ui.FieldText)
+		url.Placeholder = "https://laptop.example.ts.net"
+		model.AddField(&ui.FieldState{ID: "security", Label: "Device identity", Type: ui.FieldSeparator})
+		model.AddField(ui.BoolFieldState("fallback", "Identity file", s.fallback, "Allow a private 0600 file for this device's identity only if the system keychain is unavailable."))
+	} else {
+		if len(s.sshHosts) > 0 {
+			f := &ui.FieldState{ID: "ssh-config", Label: "Saved SSH host", Description: "Choose an alias from your system SSH configuration, or enter the host manually.", Type: ui.FieldSelect, Value: ui.StringValue(""), Options: []ui.FormOption{{ID: "", Label: "Enter host manually"}}}
+			for _, host := range s.sshHosts {
+				f.Options = append(f.Options, ui.FormOption{ID: host, Label: host})
+			}
 			model.AddField(f)
 		}
+		add("host", "Host or alias", "Enter a host name, IP address or SSH alias; SSH verifies known hosts strictly.", ui.FieldText).Placeholder = "example.com"
+		add("port", "Port", "Leave blank to use your SSH configuration.", ui.FieldText).Numeric = true
+		add("user", "SSH user", "Leave blank to use your SSH configuration.", ui.FieldText)
+		add("identity", "SSH identity file", "Optional private-key path for SSH. No password is stored.", ui.FieldText)
 	}
-	s.Model = model
-	s.Model.OnChanged(func(id string) {
-		if id == "ssh-config" {
-			if host := s.Model.Field(id).Value.String(); host != "" {
+	model.OnChanged(func(id string) {
+		s.capture()
+		switch id {
+		case "kind":
+			s.relayout()
+		case "ssh-config":
+			if host := s.values["ssh-config"]; host != "" {
+				s.values["host"] = host
 				s.Model.SetValue("host", ui.StringValue(host))
-				s.Model.SetValue("kind", ui.StringValue("ssh"))
 				s.Form.SetForm(s.Model, "", "")
 			}
 		}
 	})
+	return model
+}
+
+// capture copies the form's values, so a rebuilt form keeps them.
+func (s *ConnectionEditor) capture() {
+	for _, f := range s.Model.Fields() {
+		switch f.ID {
+		case "fallback":
+			s.fallback = ui.BoolFieldValue(f)
+		case "security", "root":
+		default:
+			s.values[f.ID] = f.Value.String()
+		}
+	}
+}
+
+func (s *ConnectionEditor) relayout() {
+	focused := ""
+	if f := s.Form.HelpField(); f != nil {
+		focused = f.ID
+	}
+	s.Model = s.fields()
 	s.Form.SetForm(s.Model, "", "")
+	if focused != "" {
+		s.Form.FocusField(focused)
+	}
+	s.buttons()
+}
+
+func (s *ConnectionEditor) SetSSHHosts(hosts []string) {
+	if len(hosts) == 0 || s.open {
+		return
+	}
+	s.capture()
+	s.sshHosts = hosts
+	s.relayout()
 }
 
 func (s *ConnectionEditor) buttons() {
@@ -134,6 +181,14 @@ func (s *ConnectionEditor) buttons() {
 		s.Actions.SetButtons(ui.ActionBarButton{Label: "Remove from this client", Action: "remove", Enabled: !s.busy, Variant: ui.VariantDanger}, ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 		s.Actions.FocusLast()
 		return
+	}
+	if s.pairing != nil {
+		s.Actions.SetButtons(ui.ActionBarButton{Label: "They match", Action: "match", Enabled: !s.busy, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "They don't match", Action: "mismatch", Enabled: !s.busy, Variant: ui.VariantDanger}, ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
+		s.Actions.FocusLast()
+		return
+	}
+	if !s.open && s.values["kind"] == remoteconn.KindWeb && s.needsPairing() {
+		primary, action = "Pair & save", "pair"
 	}
 	buttons := []ui.ActionBarButton{{Label: primary, Action: action, Enabled: !s.busy, Variant: ui.VariantPrimary}}
 	if !s.open {
@@ -150,7 +205,7 @@ func (s *ConnectionEditor) ConfirmRemove() {
 func (s *ConnectionEditor) SetBusy(b bool) {
 	s.busy = b
 	for _, f := range s.Model.Fields() {
-		f.Disabled = b
+		f.Disabled = b || s.pairing != nil
 	}
 	s.Form.SetForm(s.Model, "", "")
 	s.buttons()
@@ -164,29 +219,66 @@ func (s *ConnectionEditor) SetRoot(root string) {
 	s.Model.SetValue("root", ui.StringValue(root))
 	s.Form.SetForm(s.Model, "", "")
 }
+
+// needsPairing reports whether Save must pair: the saved connection has no
+// paired core, or the address or its pin now names another core.
+func (s *ConnectionEditor) needsPairing() bool {
+	address, pin, err := remoteconn.ParseWebAddress(s.values["url"])
+	saved := s.connection
+	return err != nil || saved.Kind != remoteconn.KindWeb || saved.NeedsPairing() || saved.URL != address || (pin != "" && pin != saved.Fingerprint)
+}
+
+// Draft is the connection as entered. A web connection keeps its paired core
+// only while the address still names that core; otherwise its fingerprint is
+// empty and Save must pair.
 func (s *ConnectionEditor) Draft() (shellport.RemoteConnectionDraft, error) {
+	s.capture()
 	c := s.connection
-	v := func(id string) string { return s.Model.Field(id).Value.String() }
-	c.Name, c.Kind, c.Host, c.User, c.IdentityFile, c.Fingerprint, c.Carrier = v("name"), v("kind"), v("host"), v("user"), v("identity"), v("fingerprint"), v("carrier")
-	c.Port = 0
-	if port := v("port"); port != "" {
-		n, err := strconv.Atoi(port)
+	v := func(id string) string { return strings.TrimSpace(s.values[id]) }
+	c.Name, c.Kind = v("name"), v("kind")
+	c.Host, c.User, c.IdentityFile, c.Port, c.URL, c.Fingerprint = "", "", "", 0, "", ""
+	pin := ""
+	if c.Kind == remoteconn.KindWeb {
+		address, fingerprint, err := remoteconn.ParseWebAddress(v("url"))
 		if err != nil {
-			return shellport.RemoteConnectionDraft{}, usertext.InputError("Enter a port number from 1 to 65535.")
+			return shellport.RemoteConnectionDraft{}, err
 		}
-		c.Port = n
+		c.URL, pin = address, fingerprint
+		if !s.needsPairing() {
+			c.Fingerprint = s.connection.Fingerprint
+		}
+	} else {
+		c.Host, c.User, c.IdentityFile = v("host"), v("user"), v("identity")
+		if port := v("port"); port != "" {
+			n, err := strconv.Atoi(port)
+			if err != nil {
+				return shellport.RemoteConnectionDraft{}, usertext.InputError("Enter a port number from 1 to 65535.")
+			}
+			c.Port = n
+		}
 	}
 	if err := c.Validate(); err != nil {
 		return shellport.RemoteConnectionDraft{}, err
 	}
-	return shellport.RemoteConnectionDraft{Connection: c, PairCode: v("code"), AllowFileFallback: ui.BoolFieldValue(s.Model.Field("fallback"))}, nil
+	return shellport.RemoteConnectionDraft{Connection: c, Pin: pin, AllowFileFallback: s.fallback}, nil
 }
-func (s *ConnectionEditor) ClearPairCode() {
-	if f := s.Model.Field("code"); f != nil {
-		s.Model.SetValue("code", ui.StringValue(""))
-		s.Form.SetForm(s.Model, "", "")
-	}
+
+// ShowPairing asks the person to compare the emoji with the host's screen.
+func (s *ConnectionEditor) ShowPairing(emoji, names []string) {
+	s.pairing = emoji
+	s.SetStatus("Check that the host shows these emoji in this order:\n" + strings.Join(emoji, "  ") + "\n" + strings.Join(names, " · "))
+	s.SetBusy(false)
 }
+
+// EndPairing returns to the form after a pairing ends.
+func (s *ConnectionEditor) EndPairing() {
+	s.pairing = nil
+	s.SetBusy(s.busy)
+}
+
+// Pairing reports whether the emoji question is on screen.
+func (s *ConnectionEditor) Pairing() bool { return s.pairing != nil }
+
 func (s *ConnectionEditor) Children() []ui.Component {
 	children := []ui.Component{s.status, s.Actions}
 	if !s.remove {
@@ -237,6 +329,9 @@ func (s *ConnectionEditor) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Paint
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	x, y := ox+r.X, oy+r.Y
 	title, subtitle := "Connection details", "Save tests this exact connection before storing it on this client."
+	if s.pairing != nil {
+		title, subtitle = "Compare the emoji", "Accept only if the host shows the same emoji. A different set means someone may be in between."
+	}
 	if s.open {
 		title, subtitle = "Workspace destination", "Open a workspace on the selected computer."
 	}
@@ -288,9 +383,11 @@ func (s *ConnectionEditor) HandleAction(_ ui.EventContext, a ui.Action) ui.Event
 	case "form.cancel":
 		a.ID = "cancel"
 	case "form.changed":
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+		s.capture()
+		s.buttons()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateLayout}
 	}
-	if a.ID == "cancel" || (!s.busy && (a.ID == "save" || a.ID == "test" || a.ID == "open" || a.ID == "remove")) {
+	if a.ID == "cancel" || (!s.busy && (a.ID == "save" || a.ID == "pair" || a.ID == "test" || a.ID == "open" || a.ID == "remove" || a.ID == "match" || a.ID == "mismatch")) {
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Target: s, Action: a.ID} }}
 	}
 	return ui.EventResult{}

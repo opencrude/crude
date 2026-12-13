@@ -105,12 +105,14 @@ func setupServiceFixture(t *testing.T) (*Workspace, *ProjectToolSetupOwner, *set
 			Name: name, Licenses: []string{"MIT"},
 			Source: catalog.PackageSourceRecord{ID: "pkg:github/fixture/" + name + "@v1",
 				Assets: []catalog.AssetRecord{{Targets: catalog.CurrentTargets(), File: "server.zip", Bin: setupFixtureBin()}}},
-			Bin: map[string]string{"serve": "{{source.asset.bin}}"},
+			Bin: map[string]string{"crude-fixture-lsp": "{{source.asset.bin}}"},
 		})
 	}
+	// The command name must not exist on a real PATH: an installed program
+	// with a generic name (an npm "serve") would make the tool look present.
 	for index, id := range []string{"a", "b"} {
 		doc.Languages = append(doc.Languages, catalog.LanguageRecord{ID: id, Name: id, LSPLanguageID: id, Extensions: []string{".setup-" + id}, Servers: []string{id}})
-		doc.Servers = append(doc.Servers, catalog.ServerRecord{ID: id, Command: "serve",
+		doc.Servers = append(doc.Servers, catalog.ServerRecord{ID: id, Command: "crude-fixture-lsp",
 			Package: []string{"setup-alpha", "setup-beta"}[index],
 			Args:    []string{"-test.run=^TestFixtureLanguageServerHelper$"}, Environment: map[string]string{"CRUDE_FIXTURE_LS": "1"}})
 	}
@@ -126,9 +128,9 @@ func setupServiceFixture(t *testing.T) (*Workspace, *ProjectToolSetupOwner, *set
 	trustAnalysis(t, w.LSPMgr, w.RootPath)
 	w.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
 		plan.Languages = []insight.AssemblyLanguage{
-			{ID: "a", ServerID: "a", Sample: filepath.Join(w.RootPath, "main.setup-a"), Status: insight.ToolMissing, Package: "setup-alpha", Command: "serve"},
-			{ID: "b", ServerID: "b", Sample: filepath.Join(w.RootPath, "main.setup-b"), Status: insight.ToolMissing, Package: "setup-beta", Command: "serve"},
-			{ID: "c", ServerID: "c", Status: insight.ToolMissing, Package: "setup-unknown", Command: "serve"},
+			{ID: "a", ServerID: "a", Sample: filepath.Join(w.RootPath, "main.setup-a"), Status: insight.ToolMissing, Package: "setup-alpha", Command: "crude-fixture-lsp"},
+			{ID: "b", ServerID: "b", Sample: filepath.Join(w.RootPath, "main.setup-b"), Status: insight.ToolMissing, Package: "setup-beta", Command: "crude-fixture-lsp"},
+			{ID: "c", ServerID: "c", Status: insight.ToolMissing, Package: "setup-unknown", Command: "crude-fixture-lsp"},
 		}
 	})
 	s := &setupStoreFake{}
@@ -836,7 +838,7 @@ func TestProjectToolSetupRealCatalogInstallAndSharedStoreReopen(t *testing.T) {
 	w2, _ := decisionFixture(t)
 	w2.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
 		plan.Languages = []insight.AssemblyLanguage{
-			{ID: "other", ServerID: "other", Status: insight.ToolMissing, Package: "setup-alpha", Command: "serve"},
+			{ID: "other", ServerID: "other", Status: insight.ToolMissing, Package: "setup-alpha", Command: "crude-fixture-lsp"},
 		}
 	})
 	o2 := NewProjectToolSetupOwner(w2, reopened)

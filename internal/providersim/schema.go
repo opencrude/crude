@@ -185,11 +185,31 @@ func (b *bundle) validate(component string, value any) error {
 	return root.Validate(instance)
 }
 
+// schemaText is a long JSON string presented to the validator. Its kind is
+// still string, so type, length, pattern and enum checks see the same value.
+// jsonschema-go formats the whole instance into the error of every rejected
+// anyOf or oneOf branch, even when another branch accepts it; a multi-megabyte
+// data URL would be copied into each discarded message. Printing a bounded
+// summary keeps those messages small without changing what validates.
+type schemaText string
+
+const schemaTextPreview = 64
+
+// Format implements fmt.Formatter for every verb, %q and %v included.
+func (s schemaText) Format(f fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(f, "%q… (%d bytes)", string(s[:schemaTextPreview]), len(s))
+}
+
 // jsonschema-go v0.4.3 classifies json.Number as a string. Give it Go
 // numeric values while retaining the exact JSON numbers for the journal and
-// prefix rendering. Copy only containers whose contents need conversion.
+// prefix rendering. Long strings become schemaText. Copy only containers whose
+// contents need conversion.
 func schemaNumbers(value any) (any, bool, error) {
 	switch v := value.(type) {
+	case string:
+		if len(v) > 4*schemaTextPreview {
+			return schemaText(v), true, nil
+		}
 	case json.Number:
 		if i, err := v.Int64(); err == nil {
 			return i, true, nil

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"strings"
 	"testing"
 	"time"
 
@@ -81,48 +80,45 @@ func TestRelaySSHPreservesBufferedControlRemainder(t *testing.T) {
 
 // Exercise the relay with two independent mux links; copying the carrier bytes
 // instead of decoded streams would fail because only one link uses compression.
-func TestRelaySSHRejectsCredentialAndPairingEscalation(t *testing.T) {
-	for _, mode := range []string{"credential", "pairing"} {
-		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			a, b := net.Pipe()
-			x, y := net.Pipe()
-			client := corewire.NewMux(a, corewire.CarrierSSH, true)
-			incoming := corewire.NewMux(b, corewire.CarrierSSH, false)
-			local := corewire.NewMux(x, corewire.CarrierLocal, true)
-			upstream := corewire.NewMux(y, corewire.CarrierLocal, false)
-			defer client.Close()
-			defer upstream.Close()
-			done := make(chan error, 1)
-			go func() { done <- RelaySSH(ctx, incoming, local) }()
-			s, err := client.OpenStream(ctx, corewire.ClassControl)
-			if err != nil {
-				t.Fatal(err)
-			}
-			hello := coreprotocol.Hello{Schema: coreprotocol.Schema, ClientID: "relay-escalation"}
-			if mode == "credential" {
-				hello.Credential = "device:token"
-			} else {
-				hello.Pair = &coreprotocol.RemotePairRequest{Code: "secret", DeviceName: "attacker"}
-			}
-			if err := sendValues(s, &hello); err != nil {
-				t.Fatal(err)
-			}
-			select {
-			case err := <-done:
-				if err == nil || !strings.Contains(err.Error(), "does not accept") {
-					t.Fatalf("relay admitted %s: %v", mode, err)
-				}
-			case <-ctx.Done():
-				t.Fatal("relay did not reject forbidden authentication")
-			}
-			// No upstream Hello may be published before rejection.
-			if s, err := upstream.AcceptStream(ctx); err == nil {
-				_ = s.Close()
-				t.Fatal("forbidden Hello reached local core")
-			}
-		})
+// A peer cannot pass itself off as the host owner: whatever its Hello says, the
+// relayed Hello is marked as SSH, which the core never treats as local.
+func TestRelaySSHMarksTheHello(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	a, b := net.Pipe()
+	x, y := net.Pipe()
+	client := corewire.NewMux(a, corewire.CarrierSSH, true)
+	incoming := corewire.NewMux(b, corewire.CarrierSSH, false)
+	local := corewire.NewMux(x, corewire.CarrierLocal, true)
+	upstream := corewire.NewMux(y, corewire.CarrierLocal, false)
+	defer client.Close()
+	defer upstream.Close()
+	done := make(chan error, 1)
+	go func() { done <- RelaySSH(ctx, incoming, local) }()
+	s, err := client.OpenStream(ctx, corewire.ClassControl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sendValues(s, &coreprotocol.Hello{Schema: coreprotocol.Schema, ClientID: "relay-owner-claim", SSHRelay: false}); err != nil {
+		t.Fatal(err)
+	}
+	relayed, err := upstream.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := corewire.NewReader(relayed, 64<<10).Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hello coreprotocol.Hello
+	if err := coreprotocol.Decode(body, &hello); err != nil || !hello.SSHRelay || hello.ClientID != "relay-owner-claim" {
+		t.Fatalf("relayed Hello: %+v %v", hello, err)
+	}
+	_ = client.Close()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("relay did not end with its peer")
 	}
 }
 

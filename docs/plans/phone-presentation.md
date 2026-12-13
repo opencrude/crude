@@ -130,6 +130,13 @@ shells, not second cores.
 
 ## Browser shell
 
+Status (2026-12-13): built differently from the first two points below. The
+core hosts one TUI for each paired device and streams it to Ghostty Wasm in
+the page; the Go code in the browser is the link and terminal stream client,
+not the TUI. See [browser shell](../reference/browser-shell.md) and the
+[transport status](core-protocol-v2.md#remote-transport-replacement).
+Real-phone acceptance below is open.
+
 - The core serves a small HTML/JS bootstrap, the build-matched **Crude TUI
   Wasm** and **Ghostty Wasm** at the same HTTPS URL used by the native remote
   client. The person exposes the URL through their chosen network or tunnel

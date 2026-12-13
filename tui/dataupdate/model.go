@@ -72,9 +72,10 @@ type Model struct {
 }
 
 // Run shows the page until the update finishes or the user quits.
-func Run(ctx context.Context, first coreprotocol.DataUpdate, feed <-chan Status, retry func()) (Result, error) {
+// Options run the page on a terminal other than this process's console.
+func Run(ctx context.Context, first coreprotocol.DataUpdate, feed <-chan Status, retry func(), options ...tea.ProgramOption) (Result, error) {
 	m := NewModel(ctx, first, feed, retry)
-	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithWidthMethod(ansi.GraphemeWidth)).Run()
+	_, err := tea.NewProgram(m, append(options, tea.WithContext(ctx), tea.WithWidthMethod(ansi.GraphemeWidth))...).Run()
 	return m.result, err
 }
 

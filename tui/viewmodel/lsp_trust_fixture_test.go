@@ -1,6 +1,9 @@
 package viewmodel
 
 import (
+	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"testing"
 
 	"crude/insight/governor"
@@ -9,6 +12,31 @@ import (
 	"crude/workspace/fileio"
 	"crude/workspace/langserver"
 )
+
+// injectGoServerProgram makes Go's language server command an absolute path
+// to a placeholder, so assembly finds a program without a real gopls on PATH.
+// The injected runtime answers every request; nothing runs this file.
+func injectGoServerProgram(t testing.TB, w *workspace.Workspace) {
+	t.Helper()
+	program := "gopls"
+	if goruntime.GOOS == "windows" {
+		program += ".exe"
+	}
+	executable := filepath.Join(t.TempDir(), program)
+	if err := os.WriteFile(executable, []byte("test provider is injected\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := w.AppDefaults()
+	language := s.LSP.Languages["go"]
+	language.Enabled, language.Command = true, executable
+	languages := make(map[string]setting.LSPLanguage, len(s.LSP.Languages)+1)
+	for id, l := range s.LSP.Languages {
+		languages[id] = l
+	}
+	languages["go"] = language
+	s.LSP.Languages = languages
+	w.SetAppDefaults(s)
+}
 
 // grantSemanticFixture is an explicit human-owned, durable workspace grant.
 // Only fixtures whose assertions require live semantic providers call it; shared

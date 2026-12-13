@@ -235,6 +235,8 @@ def build(args):
             options = ["-overlay", str(windows_overlay(stage, windows_pins()))]
             subprocess.run(["go", "test", *options, "-count=1", "-run", "^TestPackagedSetup$",
                             "./app/internal/releaseupdate"], cwd=ROOT, check=True)
+        # The browser client is embedded; a release never ships without it.
+        subprocess.run(["go", "run", "./tools/webbuild"], cwd=ROOT, check=True)
         subprocess.run(["go", "build", *options, "-trimpath", "-buildvcs=true", "-ldflags", ldflags, "-o", str(executable), "."], cwd=ROOT, check=True)
         expected = f"crude {version} ({commit}; {date}; {target}/amd64)"
         actual = run(str(executable), "--version")

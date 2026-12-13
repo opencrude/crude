@@ -12,11 +12,13 @@ import (
 
 func TestRemoteAccessScalarDefaultsAndRoundTrip(t *testing.T) {
 	defaults := Normalize(Settings{})
-	if defaults.RemoteAccessEnabled || defaults.RemoteQUICAddress != "127.0.0.1:7340" || defaults.RemoteTLSAddress != "127.0.0.1:7340" || defaults.SessionGraceSeconds != 900 {
+	if defaults.RemoteAccessEnabled || defaults.RemoteListenAddress != "127.0.0.1:7340" || defaults.RemotePublicURL != "" || defaults.RemoteCertificateFile != "" || defaults.SessionGraceSeconds != 900 {
 		t.Fatalf("unsafe remote defaults: %+v", defaults)
 	}
 	want := defaults
-	want.RemoteAccessEnabled, want.RemoteQUICAddress, want.RemoteTLSAddress, want.SessionGraceSeconds = true, "[::]:7341", "host.invalid:7342", 1800
+	want.RemoteAccessEnabled, want.RemoteListenAddress, want.SessionGraceSeconds = true, "[::]:7341", 1800
+	want.RemotePublicURL = "https://laptop.tailnet.invalid/crude"
+	want.RemoteCertificateFile, want.RemoteKeyFile = "/etc/crude/cert.pem", "/etc/crude/key.pem"
 	raw, err := json.Marshal(want)
 	if err != nil {
 		t.Fatal(err)
@@ -32,11 +34,25 @@ func TestRemoteAccessScalarDefaultsAndRoundTrip(t *testing.T) {
 	if err := got.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	// Settings written by older builds keep loading; their QUIC and TLS
+	// listener keys have no meaning now and are dropped.
+	var old Settings
+	if err := json.Unmarshal([]byte(`{"remote_access_enabled":true,"remote_quic_address":"[::]:7340","remote_tls_address":"0.0.0.0:7340"}`), &old); err != nil || !old.RemoteAccessEnabled || Normalize(old).RemoteListenAddress != "127.0.0.1:7340" {
+		t.Fatalf("old settings = %+v, %v", old, err)
+	}
 	for _, mutate := range []func(*Settings){
-		func(s *Settings) { s.RemoteQUICAddress = "https://host:7340" },
-		func(s *Settings) { s.RemoteTLSAddress = "host:0" },
-		func(s *Settings) { s.RemoteTLSAddress = "host:65536" },
-		func(s *Settings) { s.RemoteQUICAddress = "bad host:7340" },
+		func(s *Settings) { s.RemoteListenAddress = "https://host:7340" },
+		func(s *Settings) { s.RemoteListenAddress = "host:0" },
+		func(s *Settings) { s.RemoteListenAddress = "host:65536" },
+		func(s *Settings) { s.RemoteListenAddress = "bad host:7340" },
+		func(s *Settings) { s.RemotePublicURL = "ftp://host" },
+		func(s *Settings) { s.RemotePublicURL = "https://user:pass@host" },
+		func(s *Settings) { s.RemotePublicURL = "https://host/?a=b" },
+		func(s *Settings) { s.RemotePublicURL = "https://host/#x" },
+		func(s *Settings) { s.RemotePublicURL = "host" },
+		func(s *Settings) { s.RemoteCertificateFile = "/cert.pem" },
+		func(s *Settings) { s.RemoteKeyFile = "/key.pem" },
+		func(s *Settings) { s.RemoteCertificateFile, s.RemoteKeyFile = "a\nb", "k" },
 		func(s *Settings) { s.SessionGraceSeconds = -1 },
 		func(s *Settings) { s.SessionGraceSeconds = 86401 },
 	} {

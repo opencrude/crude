@@ -1,0 +1,205 @@
+// Package hostterm runs the shell's Bubble Tea programs on a terminal that is
+// not this process's console: the browser terminal of a shell that the core
+// hosts for a paired device. Its bytes arrive and leave through a stream, so
+// the programs get an explicit input, output, size and color profile, and
+// never open the controlling terminal of the process that started them.
+package hostterm
+
+import (
+	"context"
+	"io"
+	"sync"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/cancelreader"
+)
+
+// Terminal is one hosted terminal. Programs run on it one after another (the
+// startup chooser, then the workspace shell); each gets its own view of the
+// shared input, so no byte typed between two programs is lost.
+type Terminal struct {
+	Input  *Input
+	Output io.Writer
+	// Env is the terminal's environment: TERM and COLORTERM of the viewer.
+	Env []string
+	// Cols and Rows are the viewer's size when the first program starts.
+	// Later sizes arrive in the input as in-band resize reports.
+	Cols, Rows int
+	// Context ends when the viewer is gone for good. Programs stop with it.
+	Context context.Context
+
+	mu      sync.Mutex
+	program *tea.Program // the newest program on this terminal
+}
+
+// ProgramOptions runs a Bubble Tea program on the terminal. The viewer is a
+// truecolor terminal, so no profile detection runs on a stream.
+func (t *Terminal) ProgramOptions() []tea.ProgramOption {
+	options := []tea.ProgramOption{
+		tea.WithInput(t.Input),
+		tea.WithOutput(t.Output),
+		tea.WithEnvironment(t.Env),
+		tea.WithColorProfile(colorprofile.TrueColor),
+		tea.WithWindowSize(t.Cols, t.Rows),
+		func(p *tea.Program) {
+			t.mu.Lock()
+			t.program = p
+			t.mu.Unlock()
+		},
+	}
+	if t.Context != nil {
+		options = append(options, tea.WithContext(t.Context))
+	}
+	return options
+}
+
+// Redraw draws the whole screen again for a new viewer: the newest program
+// releases the terminal and restores it, which sets every terminal mode
+// again, then clears and repaints the screen and uploads its images again.
+// A viewer's size arrives separately, as an in-band resize report.
+func (t *Terminal) Redraw() {
+	t.mu.Lock()
+	p := t.program
+	t.mu.Unlock()
+	if p == nil {
+		return
+	}
+	// Exec releases and restores the terminal inside the program's own event
+	// loop. Send returns at once when the program has finished.
+	go func() {
+		p.Send(tea.Exec(redrawCommand{}, nil)())
+		p.Send(tea.ClearScreen())
+	}()
+}
+
+// redrawCommand is an Exec command that runs nothing: Exec's release and
+// restore of the terminal is the whole point.
+type redrawCommand struct{}
+
+func (redrawCommand) Run() error          { return nil }
+func (redrawCommand) SetStdin(io.Reader)  {}
+func (redrawCommand) SetStdout(io.Writer) {}
+func (redrawCommand) SetStderr(io.Writer) {}
+
+// ResizeReport is the in-band resize report a terminal sends when its size
+// changes (mode 2048): rows, columns and pixel height and width.
+func ResizeReport(cols, rows, width, height int) []byte {
+	return []byte(ansi.InBandResize(rows, cols, height, width))
+}
+
+// Input is the input stream of a hosted terminal. A writer appends bytes;
+// the newest reader takes them. A reader that is canceled or replaced takes
+// nothing more, so the bytes stay for the next program.
+type Input struct {
+	mu      sync.Mutex
+	changed *sync.Cond
+	buf     []byte
+	current *reader
+	err     error // set once the stream ends
+}
+
+// maxPending bounds input that no program reads yet. A viewer that types
+// faster than any program reads loses only the newest bytes past the bound.
+const maxPending = 1 << 20
+
+// NewInput returns an empty input stream.
+func NewInput() *Input {
+	in := &Input{}
+	in.changed = sync.NewCond(&in.mu)
+	return in
+}
+
+// Write appends input bytes. It never blocks on a reader.
+func (in *Input) Write(p []byte) (int, error) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.err != nil {
+		return 0, in.err
+	}
+	room := maxPending - len(in.buf)
+	in.buf = append(in.buf, p[:min(len(p), max(room, 0))]...)
+	in.changed.Broadcast()
+	return len(p), nil
+}
+
+// CloseWithError ends the stream. Readers return err after the buffered
+// bytes, or io.EOF when err is nil.
+func (in *Input) CloseWithError(err error) {
+	if err == nil {
+		err = io.EOF
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.err == nil {
+		in.err = err
+	}
+	in.changed.Broadcast()
+}
+
+// CancelReader returns a new view that takes the input from now on. Any
+// earlier view takes nothing more. Bubble Tea asks for one each time it
+// starts reading input.
+func (in *Input) CancelReader() (cancelreader.CancelReader, error) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	r := &reader{in: in}
+	in.current = r
+	in.changed.Broadcast()
+	return r, nil
+}
+
+// Read reads through a new view. Bubble Tea never calls it: it reads
+// through views from CancelReader.
+func (in *Input) Read(p []byte) (int, error) {
+	r, _ := in.CancelReader()
+	return r.Read(p)
+}
+
+// reader is one input reader's view of the stream.
+type reader struct {
+	in       *Input
+	canceled bool
+}
+
+var (
+	_ cancelreader.CancelReader = (*reader)(nil)
+	_ uv.CancelReaderSource     = (*Input)(nil)
+)
+
+func (r *reader) Read(p []byte) (int, error) {
+	in := r.in
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	for !r.canceled && in.current == r && len(in.buf) == 0 && in.err == nil {
+		in.changed.Wait()
+	}
+	if r.canceled || in.current != r {
+		return 0, cancelreader.ErrCanceled
+	}
+	if len(in.buf) == 0 {
+		return 0, in.err
+	}
+	n := copy(p, in.buf)
+	in.buf = in.buf[n:]
+	if len(in.buf) == 0 {
+		in.buf = nil
+	}
+	return n, nil
+}
+
+// Cancel ends this view's reads at once without taking any byte.
+func (r *reader) Cancel() bool {
+	r.in.mu.Lock()
+	defer r.in.mu.Unlock()
+	r.canceled = true
+	r.in.changed.Broadcast()
+	return true
+}
+
+func (r *reader) Close() error {
+	r.Cancel()
+	return nil
+}

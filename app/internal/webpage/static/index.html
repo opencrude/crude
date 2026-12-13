@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f141c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Crude">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="referrer" content="no-referrer">
+<title>Crude</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-512.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="crude.css">
+<script src="wasm_exec.js"></script>
+<script type="module" src="crude.js"></script>
+</head>
+<body>
+<main id="app">
+  <div id="status" class="status" role="status" hidden></div>
+  <div id="warning" class="warning" hidden>
+    This page is not on HTTPS. The browser keeps the pairing key unencrypted and turns off notifications.
+    Serve Crude through Tailscale Serve or a TLS proxy.
+  </div>
+  <div id="screen" class="screen">
+    <div id="terminal" class="terminal"></div>
+    <canvas id="images" class="images" aria-hidden="true"></canvas>
+  </div>
+  <nav id="keys" class="keys" aria-label="Terminal keys">
+    <button type="button" data-key="esc">Esc</button>
+    <button type="button" data-key="tab">Tab</button>
+    <button type="button" data-key="ctrl" aria-pressed="false">Ctrl</button>
+    <button type="button" data-key="alt" aria-pressed="false">Alt</button>
+    <button type="button" data-key="left" aria-label="Left">←</button>
+    <button type="button" data-key="down" aria-label="Down">↓</button>
+    <button type="button" data-key="up" aria-label="Up">↑</button>
+    <button type="button" data-key="right" aria-label="Right">→</button>
+    <button type="button" data-key="paste">Paste</button>
+    <button type="button" data-key="keyboard" aria-label="Show or hide the keyboard">⌨</button>
+  </nav>
+  <button type="button" id="notify-button" class="notify" hidden>Turn on notifications</button>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <div id="overlay" class="overlay">
+    <section id="card" class="card" role="dialog" aria-modal="true" aria-labelledby="card-title">
+      <img class="logo" src="icon.svg" alt="" width="56" height="56">
+      <h1 id="card-title">Starting Crude…</h1>
+      <p id="card-text">Loading the secure client.</p>
+      <div id="card-emoji" class="emoji" hidden></div>
+      <p id="card-names" class="names" hidden></p>
+      <label id="card-field-label" class="field" hidden>Name for this device<input id="card-field" type="text" maxlength="64" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
+      <div id="card-actions" class="actions"></div>
+    </section>
+  </div>
+</main>
+<noscript>Crude needs JavaScript and WebAssembly.</noscript>
+</body>
+</html>

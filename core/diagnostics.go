@@ -284,9 +284,9 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 			appendRecord("listeners", "listeners", map[string]any{"available": false, "reason": "remote admission owner not installed"})
 		} else {
 			// Configuration is not a listening socket. The admission owner already
-			// receives exact live endpoints from the listener lifecycle owner.
-			config, endpoints := r.remote.ListenerState()
-			appendRecord("listeners", "listeners", map[string]any{"available": true, "enabled": config.Enabled, "configured_quic": config.QUICAddress, "configured_tls": config.TLSAddress, "live_quic": endpoints.QUICAddress, "live_tls": endpoints.TLSAddress, "session_grace_seconds": config.GracePeriod.Seconds()})
+			// receives the exact live address from the listener lifecycle owner.
+			config, address, listenErr := r.remote.ListenerState()
+			appendRecord("listeners", "listeners", map[string]any{"available": true, "enabled": config.Enabled, "configured_address": config.ListenAddress, "public_url": config.PublicURL, "direct_tls": config.CertificateFile != "", "live_url": address, "listen_error": listenErr, "session_grace_seconds": config.GracePeriod.Seconds()})
 		}
 	case "summary":
 		for _, c := range clients {

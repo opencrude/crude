@@ -68,6 +68,10 @@ type CLIFlags struct {
 	// DiagnosticsReport saves one zip of logs, crash reports and the running
 	// core's state for a bug report.
 	DiagnosticsReport bool
+	// WebShell runs the shell that the core hosts for one paired browser
+	// device. Only the core starts it.
+	WebShell string
+	webShell *webShellHost // the hosted terminal of a web shell
 }
 
 // ParseFlags parses os.Args flags into CLIFlags.
@@ -107,6 +111,7 @@ func ParseFlags() CLIFlags {
 	mcpShellEpochFlag := flag.Uint64("mcp-shell-epoch", 0, "With --mcp-shell: exact registered shell epoch")
 	performanceReportFlag := flag.Bool("performance-report", false, "Save a performance report from this computer's saved history, print its path and exit")
 	diagnosticsReportFlag := flag.Bool("diagnostics-report", false, "Save a diagnostics report for a bug report: logs, crash reports and the running core's state. Print its path and exit")
+	webShellFlag := flag.String("web-shell", "", "Internal: run the shell the core hosts for one paired browser device (the core starts it)")
 	flag.Parse()
 	if f := flag.Lookup("install"); f != nil && f.Value.String() == "true" {
 		fmt.Fprintln(os.Stderr, "Use crude.exe --install [--yes] by itself.")
@@ -148,6 +153,7 @@ func ParseFlags() CLIFlags {
 		MCPShellEpoch:        *mcpShellEpochFlag,
 		PerformanceReport:    *performanceReportFlag,
 		DiagnosticsReport:    *diagnosticsReportFlag,
+		WebShell:             *webShellFlag,
 	}
 }
 
@@ -474,6 +480,12 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 				return 0, true
 			}
 			reportCLIFailure(stderr, "Could not start Crude", err)
+			return 1, true
+		}
+		return 0, true
+	case flags.WebShell != "":
+		if err := RunWebShell(home, flags.WebShell); err != nil {
+			reportCLIFailure(stderr, "The web shell stopped", err)
 			return 1, true
 		}
 		return 0, true
