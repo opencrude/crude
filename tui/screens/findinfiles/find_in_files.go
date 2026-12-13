@@ -76,7 +76,11 @@ type CloseMsg struct {
 	Screen *Screen
 }
 
+// MenuMsg captures a menu target without changing the open preview.
+type MenuMsg struct{ OpenMsg }
+
 type ReplaceMsg struct {
+	Matches     []fileio.ProjectSearchMatch
 	Screen      *Screen
 	Generation  int
 	Match       fileio.ProjectSearchMatch
@@ -176,6 +180,7 @@ func New(th *theme.Theme) *Screen {
 
 	list := ui.NewVirtualList(ListID, tokens)
 	list.SetActivateAction("find.open")
+	list.SetRowActions("find.row-menu")
 	list.SetRowPainter(s.paintResultRow)
 	s.list = &findList{Base: ui.NewBase(ListID), list: list, owner: s, lastClick: -1}
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, list.Scroll(), tokens)
@@ -377,6 +382,7 @@ func (s *Screen) ApplySearchResults(generation int, results []fileio.ProjectSear
 		return
 	}
 	s.errText = ""
+	s.list.list.Marks().Clear()
 	s.setResults(results)
 	s.list.lastClick = -1
 	s.list.lastClickTime = time.Time{}
@@ -498,11 +504,11 @@ func (s *Screen) syncList() {
 	}
 	s.listGeneration = s.rowsGeneration
 	items := make([]ui.VirtItem, 0, len(s.rows))
-	for i, row := range s.rows {
+	for _, row := range s.rows {
 		if row.kind == rowHeader {
 			g := s.groups[row.group]
 			items = append(items, ui.VirtItem{
-				ID:      fmt.Sprintf("hdr:%s", g.path),
+				ID: fmt.Sprintf("hdr:%s", g.path), Command: true,
 				Height:  1,
 				Label:   g.rel,
 				Detail:  fmt.Sprintf("%d", len(g.rows)),
@@ -516,7 +522,7 @@ func (s *Screen) syncList() {
 			label += fmt.Sprintf(":%d", result.Line)
 		}
 		items = append(items, ui.VirtItem{
-			ID:      fmt.Sprintf("match:%s-%d", result.Path, i),
+			ID:      matchID(result),
 			Height:  1,
 			Label:   label,
 			Detail:  strings.TrimRight(result.LineText, "\r\n"),
@@ -1057,6 +1063,18 @@ func (l *findList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if l.owner == nil {
 		return l.list.Handle(ctx, evt)
 	}
+	if result, ok := l.list.HandleGroup(ctx, evt); ok {
+		if result.Action != nil {
+			item := result.Action.Payload.(ui.VirtItem)
+			row := item.Payload.(displayRow)
+			msg := MenuMsg{OpenMsg{Screen: l.owner, Generation: l.owner.generation, Match: l.owner.results[row.result]}}
+			result.Action = nil
+			result.Cmd = func() tea.Msg { return msg }
+		} else if evt.Kind == ui.EventMouseClick {
+			l.owner.selectRow(l.list.SelectedIndex())
+		}
+		return result
+	}
 	if evt.IsKey() {
 		key := evt.Key
 		if result, handled := l.owner.handleSearchKey(ctx, key); handled {
@@ -1285,3 +1303,26 @@ func (p *previewPane) Semantics() ui.Semantics {
 var _ ui.Component = (*Screen)(nil)
 var _ ui.Parent = (*Screen)(nil)
 var _ ui.ActionHandler = (*Screen)(nil)
+
+func matchID(r fileio.ProjectSearchMatch) string {
+	return fmt.Sprintf("match:%s:%d:%d:%d:%d", r.Path, r.Line, r.Column, r.EndLine, r.EndColumn)
+}
+
+// MatchAtRow checks the exact result identity in viewport coordinates.
+func (s *Screen) MatchAtRow(match fileio.ProjectSearchMatch, y int) bool {
+	item, ok := s.list.list.ItemAtViewportRow(y)
+	return ok && item.ID == matchID(match)
+}
+
+// ActionMatches returns exact targets within the displayed search generation.
+func (s *Screen) ActionMatches(open OpenMsg) ([]fileio.ProjectSearchMatch, []ui.ContextMenuItem) {
+	if !s.AcceptsSearch(open.Screen, open.Generation) || s.loading {
+		return nil, nil
+	}
+	id := matchID(open.Match)
+	var matches []fileio.ProjectSearchMatch
+	for _, row := range s.list.list.ActionRows(id) {
+		matches = append(matches, s.results[row.Payload.(displayRow).result])
+	}
+	return matches, s.list.list.SelectionItems(id)
+}

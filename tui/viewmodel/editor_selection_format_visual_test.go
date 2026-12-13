@@ -119,7 +119,7 @@ func runRangeVisual(t *testing.T, headless bool, width, height int) {
 	})
 	shell, _, runtime, path, executable := installedRangeFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	m = &rangeVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, ctx: ctx, path: path, runtime: runtime}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_RANGE_RESULT")}}
+	m = &rangeVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, ctx: ctx, path: path, runtime: runtime}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_RANGE_RESULT")}}
 	if err := m.evidence("RANGE_PROVIDER executable=" + executable); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"maps"
 	"regexp"
 	"strings"
 	"testing"
@@ -30,9 +31,7 @@ func TestPaneMenusShowShortcutsNotDescriptions(t *testing.T) {
 			for _, item := range section.Items {
 				if item.Submenu != nil {
 					if item.Label != "Language" {
-						for label, shortcut := range check(where+" / "+item.Label, item.Submenu.Sections) {
-							rows[label] = shortcut
-						}
+						maps.Copy(rows, check(where+" / "+item.Label, item.Submenu.Sections))
 					}
 					continue // Language shows the active choice instead of a shortcut.
 				}

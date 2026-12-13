@@ -454,7 +454,7 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	model := &imageFileVisualModel{captureShell: captureShell{App: app}, path: path}
+	model := &imageFileVisualModel{App: app, path: path}
 	runImageVisualAcceptance(t, model)
 }
 
@@ -481,7 +481,7 @@ func TestSixelAttachmentVisualAcceptance(t *testing.T) {
 		draft = ref.Label + " " + draft
 		app.composer.input.SetInput(draft)
 	}
-	runImageVisualAcceptance(t, &imageFileVisualModel{captureShell: captureShell{App: app}, reference: &ref, draft: draft})
+	runImageVisualAcceptance(t, &imageFileVisualModel{App: app, reference: &ref, draft: draft})
 }
 
 func runImageVisualAcceptance(t *testing.T, model *imageFileVisualModel) {

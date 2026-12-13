@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
+	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/input"
 	"crude/workspace"
@@ -59,7 +60,7 @@ func TestRecordPromptFoldsRepeats(t *testing.T) {
 	app.composer.historyPath = filepath.Join(t.TempDir(), "history.json")
 
 	for range 3 {
-		if cmd := app.recordPrompt("hello"); cmd != nil {
+		if cmd := app.recordInputPrompt(provider.InputWithRefs("hello", nil)); cmd != nil {
 			cmd()
 		}
 	}
@@ -77,7 +78,7 @@ func TestRecordPromptSkipsBlank(t *testing.T) {
 	app.SetPromptHistory(prompthistory.New())
 	app.composer.historyPath = filepath.Join(t.TempDir(), "history.json")
 
-	if cmd := app.recordPrompt("   \n\t "); cmd != nil {
+	if cmd := app.recordInputPrompt(provider.InputWithRefs("   \n\t ", nil)); cmd != nil {
 		t.Fatal("blank prompt must not schedule persistence")
 	}
 	if app.composer.history.Len() != 0 {
@@ -265,7 +266,7 @@ func TestPromptHistoryRecallMixedReferencesThroughEditAndResubmit(t *testing.T) 
 				}
 			}
 			// Capture from precisely the selected IDs, never every session label.
-			cmd = app.recordPrompt(text, ids...)
+			cmd = app.recordInputPrompt(provider.InputWithRefs(text, ids))
 			if cmd == nil {
 				t.Fatal("missing save command")
 			}

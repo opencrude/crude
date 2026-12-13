@@ -46,12 +46,14 @@ type TableRow struct {
 // region when ShowHeader is enabled.
 type Table struct {
 	Base
+	compact    bool
 	cols       []TableColumn
 	rows       []TableRow
 	sel        *SelectionModel
 	scroll     *ScrollModel
 	tokens     *TokenSet
 	showHeader bool
+	markStyle  RowMarkStyle
 	// surface is the fill the table sits on; popups keep ColorPopupBg.
 	surface    SemanticColor
 	surfaceSet bool
@@ -162,6 +164,9 @@ func (t *Table) Selected() (TableRow, bool) {
 // SetActivateAction sets the action ID emitted on activation.
 func (t *Table) SetActivateAction(id string) { t.activate = id }
 
+// SetMarkStyle sets how the collection displays an explicit selection.
+func (t *Table) SetMarkStyle(style RowMarkStyle) { t.markStyle = style; t.recomputeWidths() }
+
 // Selection returns the shared selection model.
 func (t *Table) Selection() *SelectionModel { return t.sel }
 
@@ -172,7 +177,9 @@ func (t *Table) Measure(_ LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-func (t *Table) Layout(_ LayoutContext, r Rect) {
+// Layout fits columns and sets the viewport below the optional header.
+func (t *Table) Layout(ctx LayoutContext, r Rect) {
+	t.compact = ctx.Compact
 	t.SetBounds(r)
 	vp := r.H
 	if t.showHeader && vp > 0 {
@@ -224,7 +231,7 @@ func (t *Table) recomputeWidths() {
 	t.widths = append(t.widths[:0], t.natural...)
 	FitTableWidths(t.widths, t.headings, available-gap*max(0, n-1))
 	t.colX = t.colX[:0]
-	x := t.actionWidth() / 2
+	x := t.gutters().Left
 	for _, w := range t.widths {
 		t.colX = append(t.colX, x)
 		x += w + gap
@@ -254,7 +261,7 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 	contentY := 0
 	if t.showHeader {
 		t.paintHeader(buf, originX+r.X, y, bg)
-		t.paintMarks(buf, originX+r.X, y, t.marks.Count() == len(t.rows), true, StateDefault, bg)
+		t.paintMarks(buf, originX+r.X, y, t.marks.Count() == len(t.rows), true, false, bg)
 		contentY = 1
 	}
 
@@ -281,6 +288,9 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 		fg, rowBG := cell.NoColor, cell.NoColor
 		if t.tokens != nil {
 			fg, rowBG = t.tokens.ListRowColors(st)
+			if st == StateDefault {
+				rowBG = bg
+			}
 		}
 		if !rowBG.IsDefault() {
 			FillRect(buf, 0, 0, Rect{X: originX + r.X, Y: rowY, W: r.W, H: 1}, cell.BlankCell(rowBG))
@@ -293,7 +303,7 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 		// cell in the row's own ink, so secondary columns stay readable.
 		strong := st == StateFocused || st == StateSelected
 		t.paintRowCells(buf, originX+r.X, rowY, fg, rowBG, attr, t.rows[idx], strong)
-		t.paintMarks(buf, originX+r.X, rowY, t.marks.Has(t.rows[idx].ID), false, st, rowBG)
+		t.paintMarks(buf, originX+r.X, rowY, t.marks.Has(t.rows[idx].ID), false, idx == menuRow(ctx, t.sel.Index(), t.hoverIdx), rowBG)
 	}
 }
 
@@ -366,10 +376,6 @@ func (t *Table) Handle(ctx EventContext, evt Event) EventResult {
 		}
 		before := t.sel.Index()
 		switch evt.Key.Code {
-		case tea.KeyF10:
-			if row, ok := t.Selected(); ok && t.context != "" && evt.Key.Mod == tea.ModShift {
-				return EventResult{Handled: true, Action: &Action{ID: t.context, Payload: row}}
-			}
 		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd:
 			switch evt.Key.Code {
 			case tea.KeyUp:

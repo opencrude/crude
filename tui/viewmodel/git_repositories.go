@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 
 	"crude/workspace/gitrepo"
 
@@ -71,6 +72,25 @@ func (m *App) openGitRepositoryActions(root string) tea.Cmd {
 // Another row can only be opened, located or copied: an action never runs
 // in a repository the panel does not show.
 func (m *App) gitRepositoryRowMenu(root string) *ui.ContextMenuState {
+	list := m.git.panel.RepositoryRows()
+	rows := list.ActionRows(root)
+	var menu *ui.ContextMenuState
+	if len(rows) > 1 {
+		var paths, names []string
+		for _, r := range rows {
+			paths = append(paths, r.ID)
+			names = append(names, filepath.Base(r.ID))
+		}
+		menu = ui.QuickMenu("Selected repositories", ui.ContextMenuItem{Label: "Copy paths", Action: func() { m.copyToClipboard(strings.Join(paths, "\n")) }}, ui.ContextMenuItem{Label: "Copy names", Action: func() { m.copyToClipboard(strings.Join(names, "\n")) }})
+	} else {
+		menu = m.singleRepositoryMenu(root)
+	}
+	if menu != nil && len(rows) > 0 {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: list.SelectionItems(root)})
+	}
+	return menu
+}
+func (m *App) singleRepositoryMenu(root string) *ui.ContextMenuState {
 	if root == "" || root == m.git.panel.Snapshot().RepositoryRoot {
 		return m.repositoryActionMenu()
 	}
@@ -352,7 +372,7 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 	if msg.mode == gitpanel.ModeChanges {
 		m.git.panel.SetAllRepositoryChanges(false)
 	}
-	return tea.Batch(m.prepareGitChangesIfVisible(), m.showGitPanelMode(msg.mode))
+	return m.showGitPanelMode(msg.mode)
 }
 
 func (m *App) notifyGitRepositoryBusy() {

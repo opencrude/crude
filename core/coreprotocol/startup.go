@@ -48,6 +48,7 @@ type StartupBrowseRequest struct {
 }
 
 type StartupBrowseResult struct {
+	Drives     []string               `json:"drives,omitempty"`
 	Path       string                 `json:"path"`
 	Entries    []ClientDirectoryEntry `json:"entries"`
 	NextOffset int                    `json:"next_offset"`

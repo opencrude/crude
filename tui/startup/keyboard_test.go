@@ -83,18 +83,13 @@ func TestPickerKeyboardCycleSkipsDisabledMoreAndReachesCancel(t *testing.T) {
 	send(t, m, key(tea.KeyEnter))
 	assertStartupFocus(t, m, filepicker.FilterID)
 	send(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	assertStartupFocus(t, m, filepicker.DrivesID)
+	send(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	assertStartupFocus(t, m, pathGoID)
-	send(t, m, key(tea.KeyTab))
-	assertStartupFocus(t, m, filepicker.FilterID)
-	send(t, m, key(tea.KeyTab))
-	assertStartupFocus(t, m, filepicker.ListID)
-	send(t, m, key(tea.KeyTab))
-	assertStartupFocus(t, m, filepicker.ActionsID)
-	// The action bar owns all three decisions; Tab visits New Folder then Cancel.
-	send(t, m, key(tea.KeyTab))
-	assertStartupFocus(t, m, filepicker.ActionsID)
-	send(t, m, key(tea.KeyTab))
-	assertStartupFocus(t, m, filepicker.ActionsID)
+	for _, id := range []ui.ComponentID{filepicker.DrivesID, filepicker.FilterID, filepicker.NewFolderID, filepicker.ListID, filepicker.ActionsID, filepicker.ActionsID} {
+		send(t, m, key(tea.KeyTab))
+		assertStartupFocus(t, m, id)
+	}
 	send(t, m, key(tea.KeyEnter))
 	if m.root.mode != selection || m.closed {
 		t.Fatal("keyboard Cancel did not return to the chooser")
@@ -133,11 +128,11 @@ func TestPickerReverseTabVisitsBothActionButtons(t *testing.T) {
 	back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 	send(t, m, back)
 	assertStartupFocus(t, m, filepicker.ActionsID)
-	// Entering backwards lands on Cancel, then New Folder and Open.
-	send(t, m, back)
-	assertStartupFocus(t, m, filepicker.ActionsID)
+	// Entering backwards lands on Cancel, then Open, the tree and New Folder.
 	send(t, m, back)
 	assertStartupFocus(t, m, filepicker.ActionsID)
 	send(t, m, back)
 	assertStartupFocus(t, m, filepicker.ListID)
+	send(t, m, back)
+	assertStartupFocus(t, m, filepicker.NewFolderID)
 }

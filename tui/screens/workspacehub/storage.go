@@ -63,19 +63,21 @@ type Storage struct {
 	measure *ui.Button
 	clean   map[string]*ui.Button
 	scroll  pageScroll
-	rows    map[string]int // content row of each category
+	rows    map[string]categoryRows
 	now     func() time.Time
 }
 
 // NewStorage builds an empty Storage tab that shows that it is measuring.
 func NewStorage(tokens *ui.TokenSet) *Storage {
-	s := &Storage{Base: ui.NewBase(StorageID), tokens: tokens, data: StorageData{Loading: true}, clean: map[string]*ui.Button{}, rows: map[string]int{}, now: time.Now}
+	s := &Storage{Base: ui.NewBase(StorageID), tokens: tokens, data: StorageData{Loading: true}, clean: map[string]*ui.Button{}, rows: map[string]categoryRows{}, now: time.Now}
 	s.measure = ui.NewButton(storageMeasureID, "Measure again", ActionMeasure)
 	s.measure.SetVariant(ui.VariantSecondary)
+	s.measure.SetWheelTarget(StorageID)
 	for id, c := range categories {
 		if c.cleanup != "" {
 			button := ui.NewButton(ui.NewID(StorageID, "clean-"+id), c.cleanup, ActionCleanup+":"+id)
 			button.SetVariant(ui.VariantSecondary)
+			button.SetWheelTarget(StorageID)
 			s.clean[id] = button
 		}
 	}
@@ -120,11 +122,6 @@ func (s *Storage) SetData(data StorageData) {
 			enabled = enabled && c.Reclaimable > 0
 		}
 		button.SetDisabled(!enabled)
-		label := categories[id].cleanup
-		if data.Busy == id {
-			label = "Working…"
-		}
-		button.SetLabel(label)
 	}
 }
 
@@ -173,27 +170,44 @@ func (s *Storage) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.Siz
 	return constraints.ClampSize(ui.Size{W: constraints.MaxW, H: constraints.MaxH})
 }
 
-// storageRowsTop is the first category row: the heading is row 1 and the
-// stacked bar is row 3.
-const storageRowsTop = 5
+// The heading sits directly under the tab strip. Leave one row between
+// the heading, the stacked bar and the first category.
+const (
+	storageBarRow  = 2
+	storageRowsTop = storageBarRow + 2
+	storageSizeEnd = 29
+)
 
-func (s *Storage) contentHeight() int {
+type categoryRows struct {
+	title, action int
+	detail        []string
+}
+
+// Keep sizes in one column. When actions do not fit beside them, put
+// each action below its detail and include that row in the scroll range.
+func (s *Storage) layoutRows(width int) int {
+	clear(s.rows)
 	if len(s.data.Report.Categories) == 0 {
-		return 4
+		return 1
 	}
-	return storageRowsTop + 2*len(s.data.Report.Categories) + 3
+	height, now := storageRowsTop, s.now()
+	for _, c := range s.data.Report.Categories {
+		rows := categoryRows{title: height, action: height}
+		rows.detail = rendering.WordWrap(s.detail(c, now), max(1, width-2))
+		height += 1 + len(rows.detail)
+		if label := categories[c.ID].cleanup; label != "" && width < storageSizeEnd+1+ui.ButtonWidth(label) {
+			rows.action = height
+			height++
+		}
+		s.rows[c.ID] = rows
+	}
+	if s.data.Notice != "" {
+		height += 2
+	}
+	return height
 }
 
-func (s *Storage) innerWidth(width int) int {
-	inner := width - 2
-	if s.scroll.bar.NeededForViewport(s.Bounds().H) {
-		inner -= ui.ScrollbarWidth
-	}
-	return max(0, inner)
-}
-
-// Layout places Measure again in the heading row and each cleanup button at
-// the end of its category's row, when those rows are on screen.
+// Layout aligns Measure again and the visible cleanup actions on the right.
 func (s *Storage) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	s.SetBounds(bounds)
 	for _, button := range s.buttons() {
@@ -203,24 +217,20 @@ func (s *Storage) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if bounds.Empty() {
 		return
 	}
-	s.scroll.model.SetViewport(bounds.H)
-	s.scroll.model.SetContent(s.contentHeight())
-	if s.scroll.bar.NeededForViewport(bounds.H) {
-		s.scroll.bar.Layout(ctx, ui.Rect{X: bounds.W - ui.ScrollbarWidth, W: ui.ScrollbarWidth, H: bounds.H})
+	s.scroll.layout(ctx, bounds, s.layoutRows)
+	if !s.data.Loading || len(s.rows) != 0 {
+		s.scroll.placeAction(ctx, s.measure, 0, rendering.VisibleWidth(rendering.FormatBytes(s.data.Report.Bytes))+1)
 	}
-	width, offset := s.innerWidth(bounds.W), s.scroll.model.Offset()
-	place := func(button *ui.Button, row int) {
-		w := button.Measure(ctx, ui.Loose(24, 1)).W
-		if y := row - offset; y >= 0 && y < bounds.H && width > w+40 {
-			button.Layout(ctx, ui.Rect{X: 1 + width - w, Y: y, W: w, H: 1})
-		}
-	}
-	place(s.measure, 1)
-	s.rows = map[string]int{}
-	for index, c := range s.data.Report.Categories {
-		s.rows[c.ID] = storageRowsTop + 2*index
-		if button := s.clean[c.ID]; button != nil {
-			place(button, s.rows[c.ID])
+	for _, id := range cleanupOrder {
+		if rows, ok := s.rows[id]; ok {
+			label := categories[id].cleanup
+			if s.data.Busy == id {
+				label = "Working…"
+			} else if ui.ButtonWidth(label) > s.scroll.width {
+				label = "Clean up…"
+			}
+			s.clean[id].SetLabel(label)
+			s.scroll.placeAction(ctx, s.clean[id], rows.action, 0)
 		}
 	}
 }
@@ -230,24 +240,32 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 	bounds := s.Bounds()
 	bg := s.tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, originX, originY, bounds, cell.BlankCell(bg))
-	p := pen{buf: buf, tokens: s.tokens, bg: bg, x: originX + bounds.X + 1, y: originY + bounds.Y, offset: s.scroll.model.Offset(), viewport: bounds.H}
-	width, now := s.innerWidth(bounds.W), s.now()
+	p := s.scroll.pen(buf, s.tokens, originX+bounds.X, originY+bounds.Y)
+	width, now := p.width, s.now()
 	report := s.data.Report
+	headingW := width
+	if button := s.measure.Bounds(); !button.Empty() && button.Y == 0 {
+		headingW = max(0, button.X-1)
+	}
 	switch {
 	case s.data.Loading && len(report.Categories) == 0:
-		p.text(0, 1, width, "Measuring the saved data of this workspace…", ui.ColorMuted, 0)
+		p.text(0, 0, headingW, "Measuring the saved data of this workspace…", ui.ColorMuted, 0)
 		return
 	case s.data.Problem != "" && len(report.Categories) == 0:
-		p.text(0, 1, width, s.data.Problem, ui.ColorError, 0)
+		p.text(0, 0, headingW, s.data.Problem, ui.ColorError, 0)
 		return
 	}
-	end := p.text(0, 1, width, "Crude keeps "+rendering.FormatBytes(report.Bytes)+" for this workspace", ui.ColorFg, cell.AttrBold)
+	size := rendering.FormatBytes(report.Bytes)
+	title := fitting([]string{"Crude keeps " + size + " for this workspace", size + " in use", size}, headingW)
+	end := p.text(0, 0, headingW, title, ui.ColorFg, cell.AttrBold)
 	if !s.data.Read.IsZero() {
 		state := "measured " + ui.RelativeAge(s.data.Read, now)
 		if s.data.Loading {
 			state = "measuring…"
 		}
-		p.text(end+1, 1, max(0, width-end-20), "· "+state, ui.ColorMuted, 0)
+		if room := headingW - end - 1; rendering.VisibleWidth("· "+state) <= room {
+			p.text(end+1, 0, room, "· "+state, ui.ColorMuted, 0)
+		}
 	}
 	// One bar shows every category's share, in the colors of the rows below.
 	x, last := 0, -1
@@ -267,30 +285,34 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 		cells = max(1, cells)
 		for i := range cells {
 			if x+i < width {
-				p.glyph(x+i, 3, '█', categories[c.ID].role)
+				p.glyph(x+i, storageBarRow, '█', categories[c.ID].role)
 			}
 		}
 		x += cells
 	}
 	for ; x < width; x++ {
-		p.glyph(x, 3, '·', ui.ColorBorder)
+		p.glyph(x, storageBarRow, '·', ui.ColorBorder)
 	}
 	shareW := min(20, max(0, width-70))
 	for _, c := range report.Categories {
-		row := s.rows[c.ID]
+		rows := s.rows[c.ID]
+		row := rows.title
 		info := categories[c.ID]
 		p.glyph(0, row, '■', info.role)
-		p.text(2, row, 18, info.label, ui.ColorFg, 0)
-		p.right(20, row, 9, rendering.FormatBytes(c.Bytes), ui.ColorFg, cell.AttrBold)
+		sizeX := max(2, min(storageSizeEnd, width)-9)
+		p.text(2, row, sizeX-2, info.label, ui.ColorFg, 0)
+		p.right(sizeX, row, 9, rendering.FormatBytes(c.Bytes), ui.ColorFg, cell.AttrBold)
 		if shareW > 0 && report.Bytes > 0 {
 			share := float64(c.Bytes) / float64(report.Bytes)
 			p.bar(31, row, shareW, share, info.role)
 			p.right(31+shareW, row, 5, fmt.Sprintf("%.0f%%", share*100), ui.ColorMuted, 0)
 		}
-		p.text(2, row+1, max(0, width-2), s.detail(c, now), ui.ColorMuted, 0)
+		for i, line := range rows.detail {
+			p.text(2, row+1+i, width-2, line, ui.ColorMuted, 0)
+		}
 	}
 	if notice := s.data.Notice; notice != "" {
-		row := storageRowsTop + 2*len(report.Categories) + 1
+		row := s.scroll.model.Content() - 1
 		role := s.data.NoticeRole
 		if role == 0 {
 			role = ui.ColorMuted
@@ -299,7 +321,7 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 	}
 }
 
-// detail is the second line of a category: what it holds and when.
+// detail describes what the category holds and when.
 func (s *Storage) detail(c projectstore.StorageCategory, now time.Time) string {
 	dates := DateRange(c.Oldest, c.Newest, now)
 	switch c.ID {

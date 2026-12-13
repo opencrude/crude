@@ -46,7 +46,7 @@ func TestToolPathVisualAcceptance(t *testing.T) {
 		state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 	}
 	app.syncAgentMessages(state.ID, false)
-	program := tea.NewProgram(&toolPathVisualModel{captureShell: captureShell{App: app}, owner: state.ID}, tea.WithWidthMethod(ansi.GraphemeWidth))
+	program := tea.NewProgram(&toolPathVisualModel{App: app, owner: state.ID}, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)

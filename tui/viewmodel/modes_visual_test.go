@@ -22,7 +22,7 @@ func TestModesVisualAcceptance(t *testing.T) {
 	id := remoteJourneyCreate(t, shell)
 	shell.app.Tree.Visible = false
 	shell.app.setFocusInput()
-	model := &modesVisualModel{captureShell: captureShell{App: shell.app}, t: t, id: id}
+	model := &modesVisualModel{App: shell.app, t: t, id: id}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

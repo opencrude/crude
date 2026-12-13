@@ -40,7 +40,7 @@ func TestWindowedChatAndConnectionsVisualAcceptance(t *testing.T) {
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleTool, ToolName: "update_plan", ToolStatus: conversation.ToolStatusCalling, ToolInput: `{"plan":[{"step":"Check chat padding","status":"in_progress"}]}`})
 	app.syncAgentMessages(state.ID, false)
 	app.openAgentInWindow(state.ID)
-	model := &windowedChatVisualModel{captureShell: captureShell{App: app}}
+	model := &windowedChatVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

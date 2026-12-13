@@ -115,8 +115,15 @@ func TestContentProjectionBoundsAndMalformed(t *testing.T) {
 		})
 	}
 	projection := newContentProjection(manager, captypes.ConnectionConfig{ID: "fixture"})
-	//nolint:staticcheck // Negative fixture deliberately exercises a deprecated optional content type without advertising its feature.
-	if err := projection.appendContent(&mcp.ToolResultContent{Content: []mcp.Content{&mcp.ImageContent{Data: []byte("hidden payload")}}}); err != nil {
+	// A server can still send content of the deprecated sampling feature,
+	// which Crude does not advertise. Decode it from the wire, as a server
+	// sends it, and require that it is reported without its payload.
+	var wire mcp.CallToolResult
+	payload := base64.StdEncoding.EncodeToString([]byte("hidden payload"))
+	if err := json.Unmarshal([]byte(`{"content":[{"type":"tool_result","toolUseId":"call","content":[{"type":"image","mimeType":"image/png","data":"`+payload+`"}]}]}`), &wire); err != nil || len(wire.Content) != 1 {
+		t.Fatalf("wire content: %v %d", err, len(wire.Content))
+	}
+	if err := projection.appendContent(wire.Content[0]); err != nil {
 		t.Fatal(err)
 	}
 	if projection.result.Content[0].Type != "unsupported" || strings.Contains(projection.result.Content[0].Text, "payload") || projection.result.Content[0].Data != "" {

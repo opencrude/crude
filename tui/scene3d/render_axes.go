@@ -62,8 +62,8 @@ func overlayLine(f *frame, x0, y0, x1, y1, width float64, col [4]uint8) {
 	for s := 0; s <= steps; s++ {
 		t := float64(s) / float64(steps)
 		x, y := int(math.Floor(x0+(x1-x0)*t)), int(math.Floor(y0+(y1-y0)*t))
-		for ox := 0; ox < span; ox++ {
-			for oy := 0; oy < span; oy++ {
+		for ox := range span {
+			for oy := range span {
 				overlayPixel(f, x+ox, y+oy, col)
 			}
 		}
@@ -72,12 +72,12 @@ func overlayLine(f *frame, x0, y0, x1, y1, width float64, col [4]uint8) {
 
 func overlayGlyph(f *frame, x, y, scale int, glyph [5]uint8, col [4]uint8) {
 	for row, bits := range glyph {
-		for c := 0; c < 3; c++ {
+		for c := range 3 {
 			if bits&(1<<(2-c)) == 0 {
 				continue
 			}
-			for oy := 0; oy < scale; oy++ {
-				for ox := 0; ox < scale; ox++ {
+			for oy := range scale {
+				for ox := range scale {
 					overlayPixel(f, x+c*scale+ox, y+row*scale+oy, col)
 				}
 			}

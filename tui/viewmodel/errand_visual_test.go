@@ -51,7 +51,7 @@ func TestErrandAndTabTooltipVisualAcceptance(t *testing.T) {
 	app.activateAgentWindowTab(main)
 	app.composer.input.SetInput("Main session draft stays here.")
 	runAppCommand(t, app, app.taskWorkspaceErrand("<tool_setup_task>Set up YAML</tool_setup_task>", "Set up 1 code intelligence tool: yaml-language-server."))
-	model := &errandVisualModel{captureShell: captureShell{App: app}, release: gate.Release, file: file}
+	model := &errandVisualModel{App: app, release: gate.Release, file: file}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())

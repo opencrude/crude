@@ -26,7 +26,7 @@ func TestDiagnosticPresentationVisualAcceptance(t *testing.T) {
 	shell, service := newDiagnosticPresentationShell(t)
 	app := shell.app
 	ed := app.EditorState.Editor
-	model := &diagnosticPresentationVisualModel{captureShell: captureShell{App: app}, service: service}
+	model := &diagnosticPresentationVisualModel{App: app, service: service}
 	model.publish(tea.KeyF2)
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

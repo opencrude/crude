@@ -187,10 +187,9 @@ type Panel struct {
 	logLoading       bool
 	logHasMore       bool
 	logError         error
-	files            map[string]gitdiff.File
 	ordered          []gitdiff.File
+	index            map[string]int
 	preparedOnce     bool
-	preparing        bool
 	prepareError     string
 	evidence         gitrepo.CommitEvidence
 	evidenceLoading  string
@@ -210,7 +209,7 @@ func New(th *theme.Theme) *Panel {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
-	panel := &Panel{Base: ui.NewBase(ScreenID), th: th, tokens: tokens, mode: ModeChanges, files: make(map[string]gitdiff.File)}
+	panel := &Panel{Base: ui.NewBase(ScreenID), th: th, tokens: tokens, mode: ModeChanges}
 	panel.tabs = ui.NewTabs(TabsID, tokens)
 	panel.tabs.SetChrome(ui.TabsShell)
 	panel.tabs.SetRuleFullBleed(true)
@@ -270,6 +269,8 @@ func New(th *theme.Theme) *Panel {
 	panel.preview.SetEmptyText("Select a change to preview it")
 	panel.history = ui.NewList(HistoryID, tokens)
 	panel.history.SetActivateAction(ActionOpenCommit)
+	panel.history.SetMarkStyle(ui.RowChecksOnSelection)
+	panel.history.SetRowActions(ActionCommitMenu)
 	panel.history.SetDefaultRowBackground(ui.ColorBg)
 	panel.history.SetRowPainter(panel.paintHistoryRow)
 	panel.historyBox = &selectList{list: panel.history, onBrowse: panel.requestHistoryPage, onMove: func() *ui.Action {
@@ -290,6 +291,8 @@ func New(th *theme.Theme) *Panel {
 	panel.commitDoc.SetEmptyText("Select a commit to see its changes")
 	panel.branches = ui.NewList(BranchesID, tokens)
 	panel.branches.SetActivateAction(ActionBranchMenu)
+	panel.branches.SetMarkStyle(ui.RowChecksOnSelection)
+	panel.branches.SetRowActions(ActionBranchMenu)
 	panel.branches.SetDefaultRowBackground(ui.ColorBg)
 	panel.branches.SetRowPainter(paintLabelRow)
 	panel.branchesBox = &selectList{list: panel.branches, onMove: func() *ui.Action { return &ui.Action{ID: actionBranchSelect} }}
@@ -473,6 +476,8 @@ func (panel *Panel) SetStatusStale(stale bool) {
 func (panel *Panel) SetSnapshot(snapshot gitrepo.Snapshot) {
 	rootChanged := panel.snapshot.RepositoryRoot != snapshot.RepositoryRoot
 	if rootChanged {
+		panel.history.Marks().Clear()
+		panel.branches.Marks().Clear()
 		panel.list.folded = [sectionCount]bool{}
 		clear(panel.list.checked[:])
 	}
@@ -556,41 +561,66 @@ func (panel *Panel) CompleteCommit(request CommitRequest) {
 
 // SetPrepared installs the prepared comparison of every listed change.
 func (panel *Panel) SetPrepared(files []gitdiff.File) {
-	panel.ordered = files
-	panel.files = make(map[string]gitdiff.File, len(files))
-	for _, file := range files {
-		panel.files[file.Key] = file
+	index := make(map[string]int, len(files))
+	for position, file := range files {
+		index[file.Key] = position
 	}
-	panel.preparedOnce, panel.preparing, panel.prepareError = true, false, ""
+	panel.SetPreparedIndex(files, index)
+}
+
+// SetPreparedIndex installs files with the caller's key-to-position index.
+// The panel only reads both; the owner may update files in place and
+// publishes again, so a large list costs nothing per update.
+func (panel *Panel) SetPreparedIndex(files []gitdiff.File, index map[string]int) {
+	panel.ordered, panel.index = files, index
+	panel.preparedOnce, panel.prepareError = true, ""
 	panel.syncPreview()
 }
 
-// BeginPreparation and SetPreparationError settle the diff independently of
-// repository status and mutations. Retained evidence stays readable on failure.
-func (panel *Panel) BeginPreparation() {
-	panel.preparing, panel.prepareError = true, ""
-	panel.syncPreview()
+// AppendVisibleChangeKeys appends the keys of the change rows on screen, top
+// to bottom, so the owner prepares what the user can see first.
+func (panel *Panel) AppendVisibleChangeKeys(keys []string) []string {
+	list := panel.list
+	if list.Bounds().Empty() || panel.mode != ModeChanges {
+		return keys
+	}
+	start := min(list.scroll.Offset(), len(list.entries))
+	end := min(len(list.entries), start+list.scroll.Viewport())
+	for _, item := range list.entries[start:end] {
+		if !item.header {
+			keys = append(keys, gitdiff.ChangeKey(item.change))
+		}
+	}
+	return keys
 }
 
+// SetPreparationError settles the diff independently of repository status
+// and mutations. Retained evidence stays readable on failure.
 func (panel *Panel) SetPreparationError(err error) {
-	panel.preparedOnce, panel.preparing, panel.prepareError = true, false, ""
+	panel.preparedOnce, panel.prepareError = true, ""
 	if err != nil {
 		panel.prepareError = usertext.Join("Could not read the file changes", usertext.Reason(err), "Press Ctrl+R to refresh")
 	}
 	panel.syncPreview()
 }
 
-func (panel *Panel) PreparationPending() bool { return panel.preparing }
 func (panel *Panel) PreparationError() string { return panel.prepareError }
 
 func (panel *Panel) ComparisonDocuments() []*gitdiff.Document {
 	return []*gitdiff.Document{panel.preview, panel.commitDoc}
 }
 
-// PreparedFiles returns the prepared set keyed by change identity.
-func (panel *Panel) PreparedFiles() map[string]gitdiff.File { return panel.files }
+// PreparedFile returns the prepared file of a listed change.
+func (panel *Panel) PreparedFile(key string) (gitdiff.File, bool) {
+	position, ok := panel.index[key]
+	if !ok || position >= len(panel.ordered) || panel.ordered[position].Key != key {
+		return gitdiff.File{}, false
+	}
+	return panel.ordered[position], true
+}
 
-// PreparedList returns the prepared set in display order.
+// PreparedList returns the prepared set in display order. Read it without
+// keeping it: the owner updates it in place.
 func (panel *Panel) PreparedList() []gitdiff.File { return panel.ordered }
 
 // SelectChange selects the change with this key, if it is listed.
@@ -614,6 +644,15 @@ func (panel *Panel) SetCommitEvidence(evidence gitrepo.CommitEvidence, files []g
 	panel.commitDoc.SetEmptyText("This commit changes no files")
 	panel.commitDoc.SetFiles(files)
 }
+
+// ActionCommitMenu opens a commit or group menu at the addressed row.
+const ActionCommitMenu = "gitpanel.commit-menu"
+
+// HistoryRows owns checked commits for pointer and keyboard menus.
+func (panel *Panel) HistoryRows() *ui.List { return panel.history }
+
+// BranchRows owns checked refs independently of the current branch.
+func (panel *Panel) BranchRows() *ui.List { return panel.branches }
 
 // SelectedCommit is the highlighted History row.
 func (panel *Panel) SelectedCommit() (gitrepo.CommitSummary, bool) {
@@ -973,10 +1012,10 @@ func (panel *Panel) syncPreview() {
 		panel.preview.SetFiles(nil)
 		return
 	}
-	file, ok := panel.files[gitdiff.ChangeKey(change)]
+	file, ok := panel.PreparedFile(gitdiff.ChangeKey(change))
 	if !ok {
 		empty := "Press Ctrl+R to load the file changes."
-		if panel.preparing || !panel.preparedOnce {
+		if !panel.preparedOnce {
 			empty = "Preparing diff…"
 		}
 		if panel.prepareError != "" {
@@ -1226,7 +1265,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		if panel.historyBar.NeededForViewport(listH) {
 			barW = ui.ScrollbarWidth
 		}
-		panel.historyBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: listW, H: listH})
+		panel.historyBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: max(0, leftW-barW), H: listH})
 		panel.historyBar.Layout(ctx, ui.Rect{X: contentX + leftW - barW, Y: y, W: barW, H: listH})
 		if panel.wide {
 			docY := right.Y + 2
@@ -1605,6 +1644,9 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: action.ID}}
 	case ActionRepositoryActions:
 		root, _ := panel.SelectedRepository()
+		if _, ok := action.Payload.(ui.ListItem); ok {
+			return ui.EventResult{Handled: true, Action: &action}
+		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: action.ID, Payload: root}}
 	case ui.ActionSplitResize:
 		if resize, ok := action.Payload.(ui.SplitResize); ok && resize.ID == DividerID {
@@ -1658,8 +1700,12 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		return result
 	}
 	if action.ID == ActionCheckout || action.ID == ActionBranchMenu {
-		if row, ok := panel.branches.Selected(); ok {
-			if branch, ok := row.Payload.(gitrepo.BranchSummary); ok && !branch.Current {
+		row, ok := action.Payload.(ui.ListItem)
+		if !ok {
+			row, ok = panel.branches.Selected()
+		}
+		if ok {
+			if branch, ok := row.Payload.(gitrepo.BranchSummary); ok && (action.ID == ActionBranchMenu || !branch.Current) {
 				result.Action = &ui.Action{ID: action.ID, Payload: branch}
 			}
 		}

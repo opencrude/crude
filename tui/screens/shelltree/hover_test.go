@@ -3,6 +3,7 @@ package shelltree_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,6 +26,7 @@ func TestHoverPaintUsesModelHoverIndex(t *testing.T) {
 	model := filetree.NewFileTreeModel(dir)
 	screen := shelltree.New(th, model)
 	host := ui.NewHost(th, screen)
+	host.SetViewportWidth(128)
 	host.Resize(36, 8)
 	host.Layout()
 
@@ -47,7 +49,13 @@ func TestHoverPaintUsesModelHoverIndex(t *testing.T) {
 
 	buf := surface.NewCellBuffer(36, 8)
 	host.Paint(buf)
+	if text := bufferPlain(buf); strings.Contains(text, "…") {
+		t.Fatalf("hover must not add menu dots:\n%s", text)
+	}
 	hoverBG := ui.NewTokenSet(th).TreeHoverBg()
+	if !buf.Get(34, 2).BG.Equal(hoverBG) {
+		t.Fatalf("hover ends before the divider: %s", bufferPlain(buf))
+	}
 	found := false
 	for y := 0; y < buf.Height(); y++ {
 		for x := 0; x < buf.Width(); x++ {

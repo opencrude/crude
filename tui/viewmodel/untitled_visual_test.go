@@ -38,7 +38,7 @@ func TestUntitledVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://unused.invalid"), root)
 	liveTestOpen(t, shell.app, existing)
 	shell.app.applyEditorSettings(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, AutoSaveDelay: 250})
-	model := &untitledVisualModel{captureShell: captureShell{App: shell.app}}
+	model := &untitledVisualModel{App: shell.app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())

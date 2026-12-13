@@ -399,12 +399,21 @@ func (s *Store) Save(path string) error {
 	return errors.Join(captureErr, pruneAssets(path, retained))
 }
 
-// Delete removes one exact entry and any assets not used by another entry.
-func (s *Store) Delete(path, id string) error {
-	if id == "" {
+// DeleteEntries resolves every requested identity under the same lock as
+// publication. Cleanup sees only server-owned origins. If it fails the history
+// entries stay available for a retry, never an apparent successful removal.
+func (s *Store) DeleteEntries(path string, ids []string, cleanup func([]Entry) error) error {
+	if len(ids) == 0 {
 		return errors.New("select a prompt to remove")
 	}
-	return s.deleteWhere(path, func(entry Entry) bool { return entry.ID == id }, true)
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id == "" || set[id] {
+			return errors.New("select distinct prompts to remove")
+		}
+		set[id] = true
+	}
+	return s.deleteWhere(path, func(entry Entry) bool { return set[entry.ID] }, len(ids), cleanup)
 }
 
 // DeleteSession removes only history with the exact recorded session origin.
@@ -414,25 +423,32 @@ func (s *Store) DeleteSession(path, project, sessionID string) error {
 	}
 	return s.deleteWhere(path, func(entry Entry) bool {
 		return entry.Project == project && entry.SessionID == sessionID
-	}, false)
+	}, 0, nil)
 }
 
-func (s *Store) deleteWhere(path string, match func(Entry) bool, requireMatch bool) error {
+func (s *Store) deleteWhere(path string, match func(Entry) bool, expected int, cleanup func([]Entry) error) error {
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	kept := make([]Entry, 0, len(s.entries))
+	var removed []Entry
 	for _, entry := range s.entries {
-		if !match(entry) {
+		if match(entry) {
+			removed = append(removed, entry.Clone())
+		} else {
 			kept = append(kept, entry)
 		}
 	}
-	if len(kept) == len(s.entries) {
-		if requireMatch {
-			return errors.New("this prompt is no longer in history")
+	if expected != 0 && len(removed) != expected {
+		return errors.New("prompt history changed. Refresh the list and check the prompts again")
+	}
+	if len(removed) > 0 {
+		if cleanup != nil {
+			if err := cleanup(removed); err != nil {
+				return err
+			}
 		}
-	} else {
 		if err := writeEntries(path, kept); err != nil {
 			return err
 		}

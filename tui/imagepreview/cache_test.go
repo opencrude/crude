@@ -10,7 +10,7 @@ import (
 )
 
 func TestCachePreparesEachKeyOnceAndRemembersFailures(t *testing.T) {
-	cache := NewCache[int](1<<20, func(int) int64 { return 1 })
+	cache := NewCache(1<<20, func(int) int64 { return 1 })
 	defer cache.Close()
 	var calls atomic.Int32
 	release := make(chan struct{})
@@ -43,7 +43,7 @@ func TestCachePreparesEachKeyOnceAndRemembersFailures(t *testing.T) {
 }
 
 func TestCacheStartReportsOnceReadyAndCancelledWorkIsNotRemembered(t *testing.T) {
-	cache := NewCache[int](1<<20, func(int) int64 { return 1 })
+	cache := NewCache(1<<20, func(int) int64 { return 1 })
 	defer cache.Close()
 	done := make(chan struct{})
 	cache.Start("a", func(context.Context) (int, error) { return 3, nil }, func() { close(done) })
@@ -62,7 +62,7 @@ func TestCacheStartReportsOnceReadyAndCancelledWorkIsNotRemembered(t *testing.T)
 }
 
 func TestCacheEvictsTheLeastRecentlyUsedOverItsLimit(t *testing.T) {
-	cache := NewCache[int](2, func(int) int64 { return 1 })
+	cache := NewCache(2, func(int) int64 { return 1 })
 	defer cache.Close()
 	for _, key := range []string{"a", "b"} {
 		_, _ = cache.Load(context.Background(), key, func(context.Context) (int, error) { return 1, nil })

@@ -85,8 +85,12 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 			t.Fatalf("No Show changes control for %s: %+v", path, section.Items)
 		}
 		section.Items[0].Action()
-		_, cmd := app.Update(receive())
-		if !complete(cmd) {
+		resolved := receive()
+		_, cmd := app.Update(resolved)
+		if resolved.root == app.git.panel.Snapshot().RepositoryRoot {
+			// The panel's repository: the changes loader fills the review.
+			pumpGit(t, app, cmd)
+		} else if !complete(cmd) {
 			t.Fatal("No review load was scheduled")
 		}
 		return app.activeGitReview()

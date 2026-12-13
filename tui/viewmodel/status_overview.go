@@ -1211,8 +1211,134 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 	return nil
 }
 
-func (m *App) openStatusOverviewMore(item statusoverview.Item) {
-	m.openContextMenuState(tea.Mouse{X: m.width / 2, Y: m.height / 2}, m.statusItemMenu(item))
+func (m *App) statusGroupMenu(screen *statusoverview.Surface, item statusoverview.Item) *ui.ContextMenuState {
+	if screen == nil || screen != m.hub.notices && screen != m.hub.sessions && screen != m.hub.tabs {
+		return m.statusItemMenu(item)
+	}
+	rows, selection := screen.ActionItems(item.ID)
+	if len(rows) == 0 {
+		return nil
+	}
+	menu := m.statusItemMenu(rows[0])
+	if len(rows) > 1 {
+		menu = m.statusSelectionMenu(screen, rows, false)
+	}
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+	return menu
+}
+
+// The header and the row menu resolve the same exact, checked resources.
+func (m *App) handleStatusSelection(selection statusoverview.Selection) tea.Cmd {
+	screen := selection.Target
+	if screen == nil || !m.workspaceHubShown() || m.hub.screen.Page(m.hub.screen.Active()) != screen {
+		return nil
+	}
+	rows := screen.MarkedItems()
+	if len(rows) == 0 {
+		return nil
+	}
+	if selection.Action == ui.SelectionMore {
+		bar, mounted := m.screenRectOf(statusoverview.UtilityActionsID)
+		button, ok := screen.SelectionButtonBounds(ui.SelectionMore)
+		if !mounted || bar.Empty() || !ok || button.Empty() {
+			return nil
+		}
+		button.X += bar.X
+		button.Y += bar.Y
+		return m.openMenuFor(button, m.statusSelectionMenu(screen, rows, true))
+	}
+	return m.applyStatusSelection(screen, rows, selection.Action)
+}
+
+func (m *App) statusSelectionMenu(screen *statusoverview.Surface, rows []statusoverview.Item, overflow bool) *ui.ContextMenuState {
+	owner, gen := m.ws, m.workspaces.switchGen.Load()
+	var items []ui.ContextMenuItem
+	for _, button := range screen.SelectionButtons() {
+		if overflow {
+			if r, ok := screen.SelectionButtonBounds(button.Action); ok && !r.Empty() {
+				continue
+			}
+		} else if button.Action == ui.SelectionClear {
+			continue
+		}
+		label := button.Label
+		switch button.Action {
+		case statusoverview.CopySummaries:
+			label = "Copy summaries"
+		case statusoverview.ClearSessions:
+			label = "Clear sessions…"
+			if len(rows) == 1 {
+				label = "Clear session…"
+			}
+		case statusoverview.Dismiss:
+			label = "Dismiss"
+		case ui.SelectionClear:
+			label = "Clear selection"
+		}
+		items = append(items, ui.ContextMenuItem{ID: button.Action, Label: label, Action: func() {
+			if owner != m.ws || gen != m.workspaces.switchGen.Load() || !m.workspaceHubShown() || m.hub.screen.Page(m.hub.screen.Active()) != screen {
+				return
+			}
+			if !slices.EqualFunc(rows, screen.MarkedItems(), func(a, b statusoverview.Item) bool { return a.ID == b.ID }) {
+				return
+			}
+			m.runDetachedAsyncCmd(m.applyStatusSelection(screen, rows, button.Action))
+		}})
+	}
+	return ui.QuickMenu(fmt.Sprintf("%d selected", len(rows)), items...)
+}
+
+func (m *App) applyStatusSelection(screen *statusoverview.Surface, rows []statusoverview.Item, action string) tea.Cmd {
+	switch action {
+	case ui.SelectionClear:
+		screen.ClearSelection()
+		screen.FocusList()
+		m.forceFrame()
+	case statusoverview.CopySummaries, statusoverview.CopyPaths:
+		texts := make([]string, 0, len(rows))
+		sep := "\n\n"
+		for _, row := range rows {
+			if action == statusoverview.CopyPaths {
+				if row.FilePath == "" {
+					return nil
+				}
+				sep = "\n"
+				texts = append(texts, row.FilePath)
+			} else {
+				texts = append(texts, statusSummaryText(row))
+			}
+		}
+		m.copyToClipboard(strings.Join(texts, sep))
+	case statusoverview.ShowDetails, statusoverview.HideDetails:
+		screen.SetExpanded(rows, action == statusoverview.ShowDetails)
+		m.forceFrame()
+	case statusoverview.ClearSessions:
+		if screen != m.hub.sessions {
+			return nil
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			id, ok := strings.CutPrefix(row.ID, "session:")
+			if !ok || id == "" || !slices.ContainsFunc(row.Actions, func(a statuscenter.Action) bool { return a.Enabled && a.ID == "session:clear:"+id }) {
+				return nil
+			}
+			ids = append(ids, id)
+		}
+		return m.previewSessionClear(ids...)
+	case statusoverview.MarkRead, statusoverview.MarkUnread, statusoverview.Dismiss:
+		if screen != m.hub.notices || m.ws == nil {
+			return nil
+		}
+		for _, row := range rows {
+			if action == statusoverview.Dismiss {
+				m.ws.Status().Dismiss(row.NotificationID)
+			} else {
+				m.ws.Status().MarkRead(row.NotificationID, action == statusoverview.MarkRead)
+			}
+		}
+		m.syncStatusOverview()
+	}
+	return nil
 }
 
 func (m *App) statusItemMenu(item statusoverview.Item) *ui.ContextMenuState {
@@ -1290,7 +1416,7 @@ func (m *App) statusRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 		list := screen.ListBounds()
 		if list.Contains(mouse.X-rect.X, mouse.Y-rect.Y) {
 			if item, ok := screen.ItemAtRow(mouse.Y - rect.Y - list.Y); ok {
-				return m.statusItemMenu(item)
+				return m.statusGroupMenu(screen, item)
 			}
 		}
 	}

@@ -33,7 +33,7 @@ func TestModelHandoffVisualAcceptance(t *testing.T) {
 	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "agent_name": "Reviewer", "category": "researcher", "model": "gpt-6.2-sol"}})
 	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "thinking", Data: reasoning.Delta{Text: "Checking the diff.", Kind: reasoning.Provisional}})
 	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "glm-5.3-flash:cloud"}})
-	model := &modelHandoffVisualModel{captureShell: captureShell{App: app}}
+	model := &modelHandoffVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

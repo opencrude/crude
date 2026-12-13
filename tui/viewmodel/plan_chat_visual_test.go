@@ -53,7 +53,7 @@ func TestPlanChatVisualAcceptance(t *testing.T) {
 		p.Current, p.Next = p.Steps[:3], &p.Steps[3]
 	}
 	wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "visual-plan"}, Phase: statuscenter.AgentTool, Detail: "Working"})
-	model := &planChatVisualModel{captureShell: captureShell{App: app}, t: t, plan: p}
+	model := &planChatVisualModel{App: app, t: t, plan: p}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

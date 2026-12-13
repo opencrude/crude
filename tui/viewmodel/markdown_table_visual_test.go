@@ -116,7 +116,7 @@ func TestMixedTableNativeCapture(t *testing.T) {
 		t.Skip("native terminal capture")
 	}
 	shell, path := tableVisualShell(t)
-	m := &tableCapture{captureShell: captureShell{App: shell.app}, t: t, path: path}
+	m := &tableCapture{App: shell.app, t: t, path: path}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
 	m.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())

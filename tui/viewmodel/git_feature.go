@@ -14,17 +14,17 @@ import (
 // gitFeature is the shell's Git feature state: the panel, open reviews, repository
 // selection, snapshot reads and the generations that fence their results.
 type gitFeature struct {
-	discardPending         *gitrepo.Change
-	discardPreview         *gitrepo.DiscardPreview
-	discardSequence        uint64
-	panel                  *gitpanel.Panel
-	reviews                map[window.TabID]*gitReviewView
-	explorerReviewGen      uint64
-	explorerReviewCancel   context.CancelFunc
-	prepareGen             uint64
-	prepareInFlight        bool
-	prepareDirty           bool
-	prepareCancel          context.CancelFunc
+	discardPending       *gitrepo.Change
+	discardPreview       *gitrepo.DiscardPreview
+	discardSequence      uint64
+	panel                *gitpanel.Panel
+	reviews              map[window.TabID]*gitReviewView
+	explorerReviewGen    uint64
+	explorerReviewCancel context.CancelFunc
+	// changes prepares the Changes comparisons in view first
+	// (git_changes_loader.go); syntaxBusy owns the one lexing job.
+	changes                gitChangesLoader
+	syntaxBusy             bool
 	evidenceCancel         map[window.TabID]context.CancelFunc
 	evidenceSequence       uint64
 	previewSequence        uint64

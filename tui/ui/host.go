@@ -13,13 +13,14 @@ import (
 // geometry. Product screens (shellchat, shelltree, launcher, shelleditor, …)
 // mount under viewmodel-owned Host instances.
 type Host struct {
-	theme   *theme.Theme
-	tokens  *TokenSet
-	root    Component
-	width   int
-	height  int
-	focused ComponentID
-	hovered ComponentID
+	theme         *theme.Theme
+	tokens        *TokenSet
+	root          Component
+	width         int
+	height        int
+	viewportWidth int
+	focused       ComponentID
+	hovered       ComponentID
 	// inactive suppresses focus paint while a parent window or terminal owns
 	// input elsewhere. The remembered focus remains available on return.
 	inactive bool
@@ -142,6 +143,15 @@ func (h *Host) SetRoot(root Component) {
 
 // Root returns the root component.
 func (h *Host) Root() Component { return h.root }
+
+// SetViewportWidth gives embedded and floating hosts the shell's usable
+// width. A standalone host uses its own grid until given an outer viewport.
+func (h *Host) SetViewportWidth(width int) {
+	if h.viewportWidth != width {
+		h.viewportWidth = width
+		h.MarkLayout()
+	}
+}
 
 // Resize updates host viewport size.
 func (h *Host) Resize(w, hgt int) {
@@ -322,7 +332,11 @@ func (h *Host) Layout() {
 	if capturedID != RootID {
 		capturedComp = h.registry[capturedID]
 	}
-	lctx := LayoutContext{Theme: h.theme}
+	width := h.viewportWidth
+	if width <= 0 {
+		width = h.width
+	}
+	lctx := LayoutContext{Theme: h.theme, Compact: CompactWidth(width)}
 	cs := Tight(h.width, h.height)
 	_ = h.root.Measure(lctx, cs)
 	h.root.Layout(lctx, Rect{X: 0, Y: 0, W: h.width, H: h.height})

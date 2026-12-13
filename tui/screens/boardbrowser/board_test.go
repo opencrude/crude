@@ -2,10 +2,12 @@ package boardbrowser
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/collaboration"
 	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -95,5 +97,117 @@ func TestDockLayoutAndInteraction(t *testing.T) {
 	screen.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: "agents"})
 	if screen.page != "agents" {
 		t.Fatal("workspace agent tab did not activate")
+	}
+}
+
+func TestBoardBrowsingUsesDockSurfaceWithoutCheckboxColumn(t *testing.T) {
+	th := theme.DefaultDark()
+	s := New(th)
+	h := ui.NewHost(th, s)
+	s.table.SetColumns([]ui.TableColumn{{Label: "From"}})
+	s.table.SetRows([]ui.TableRow{{ID: "first", Cells: []ui.TableCell{{Text: "One"}}}, {ID: "second", Cells: []ui.TableCell{{Text: "Two"}}}})
+	for _, width := range []int{40, 110} {
+		h.Resize(width, 12)
+		h.Layout()
+		buf := surface.NewCellBuffer(width, 12)
+		h.Paint(buf)
+		r := s.table.Bounds()
+		for _, y := range []int{r.Y, r.Y + 2} {
+			if ch := buf.Get(r.X, y).Char; ch != 'F' && ch != 'T' {
+				t.Fatalf("unexpected leading control at %d: %q", y, ch)
+			}
+			for x := r.X; x < r.X+r.W; x++ {
+				c := buf.Get(x, y)
+				if !c.BG.Equal(s.tokens.Color(ui.ColorBg)) || c.Char == '…' {
+					t.Fatalf("idle board row at %d,%d: %+v", x, y, c)
+				}
+			}
+		}
+	}
+}
+
+func TestBoardTrackStartsBelowHeaderAndOnlyOnOverflow(t *testing.T) {
+	s := New(theme.DefaultDark())
+	h := ui.NewHost(theme.DefaultDark(), s)
+	h.Resize(100, 12)
+	h.Layout()
+	table := s.table.Bounds()
+	rows := make([]ui.TableRow, table.H)
+	for i := range rows {
+		rows[i].ID = fmt.Sprint(i)
+	}
+	for _, n := range []int{len(rows) - 1, len(rows), len(rows) - 1} {
+		s.table.SetRows(rows[:n])
+		h.MarkLayout()
+		h.Layout()
+		list, bar := s.table.Bounds(), s.scroll.Bounds()
+		if n == table.H {
+			if bar != (ui.Rect{X: 99, Y: table.Y + 1, W: 1, H: table.H - 1}) || list.W != 99 || h.HitTest(98, bar.Y) != s.table.ID() {
+				t.Fatalf("one extra record: table %v track %v", list, bar)
+			}
+		} else if !bar.Empty() || list.W != 100 {
+			t.Fatalf("exact fit: table %v track %v", list, bar)
+		}
+	}
+}
+
+func TestBoardSelectionReplacesActionsOnlyWhileMarked(t *testing.T) {
+	s := New(theme.DefaultDark())
+	h := ui.NewHost(theme.DefaultDark(), s)
+	var copied string
+	h.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	s.table.SetColumns([]ui.TableColumn{{Label: "From"}})
+	s.table.SetRows([]ui.TableRow{{ID: "one", Cells: []ui.TableCell{{Text: "One"}}}, {ID: "two", Cells: []ui.TableCell{{Text: "Two"}}}})
+	for _, w := range []int{120, 40} {
+		h.Resize(w, 10)
+		h.Layout()
+		h.Focus(s.table.ID())
+		h.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+		h.Layout()
+		buf := surface.NewCellBuffer(w, 10)
+		h.Paint(buf)
+		line := func(y int) string {
+			var b strings.Builder
+			for x := range w {
+				b.WriteRune(buf.Get(x, y).Char)
+			}
+			return b.String()
+		}
+		header, y := line(s.filter.Bounds().Y), s.table.Bounds().Y
+		if !strings.Contains(header, "[ Copy 2 ]") || !strings.Contains(header, "[ Clear ]") || !strings.HasPrefix(line(y+1), "[x]One") {
+			t.Fatalf("selected board at %d: %q, %q", w, header, line(y+1))
+		}
+		copied = ""
+		x := strings.Index(header, "[ Copy 2 ]") + 2
+		h.Handle(tea.MouseClickMsg{X: x, Y: s.filter.Bounds().Y, Button: tea.MouseLeft})
+		h.Handle(tea.MouseReleaseMsg{X: x, Y: s.filter.Bounds().Y, Button: tea.MouseLeft})
+		if copied != "One\nTwo" {
+			t.Fatalf("copied %q instead of the two checked messages", copied)
+		}
+		h.Handle(tea.MouseClickMsg{X: 1, Y: y, Button: tea.MouseLeft})
+		h.Handle(tea.MouseReleaseMsg{X: 1, Y: y, Button: tea.MouseLeft})
+		h.Layout()
+		h.Paint(buf)
+		if !strings.HasPrefix(line(y+1), "One") || strings.Contains(line(s.filter.Bounds().Y), "Clear") {
+			t.Fatal("header did not restore browsing")
+		}
+	}
+}
+
+func TestBoardCompactStatusFitsWithoutZeroCounters(t *testing.T) {
+	s := New(theme.DefaultDark())
+	h := ui.NewHost(theme.DefaultDark(), s)
+	h.Resize(40, 10)
+	h.Layout()
+	s.snapshot.Page.Events = []collaboration.Event{{ID: "one", ThreadID: "test"}}
+	s.snapshot.Unread = 1
+	buf := surface.NewCellBuffer(40, 10)
+	h.Paint(buf)
+	var line strings.Builder
+	for x := range 40 {
+		line.WriteRune(buf.Get(x, s.statusY).Char)
+	}
+	if got := line.String(); !strings.HasPrefix(got, "1 unread") || strings.Contains(got, "0 workspace") || strings.Contains(got, "…") {
+		t.Fatalf("compact Board footer: %q", got)
 	}
 }

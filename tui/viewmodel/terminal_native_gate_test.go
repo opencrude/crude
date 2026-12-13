@@ -352,7 +352,7 @@ func TestTerminalNativeGate(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	model := &terminalGateModel{captureShell: captureShell{App: app}, ready: make(chan terminalruntime.Info, 1)}
+	model := &terminalGateModel{App: app, ready: make(chan terminalruntime.Info, 1)}
 	output := io.Writer(io.Discard)
 	var programOptions []tea.ProgramOption
 	native := os.Getenv("CRUDE_TERMINAL_GATE_NATIVE_OUTPUT") == "1"

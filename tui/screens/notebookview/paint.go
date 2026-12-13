@@ -1,6 +1,7 @@
 package notebookview
 
 import (
+	"slices"
 	"strings"
 
 	"crude/text/nbformat"
@@ -239,10 +240,5 @@ func (s *Screen) paintLabel(buf *surface.CellBuffer, x, y int, label string, rol
 
 // childMounted reports that c is in the children of the last layout.
 func (s *Screen) childMounted(c ui.Component) bool {
-	for _, ch := range s.children {
-		if ch == c {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.children, c)
 }

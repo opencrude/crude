@@ -132,7 +132,7 @@ func TestConnectedActivationJobControls(t *testing.T) {
 	}
 	if os.Getenv("CRUDE_VISUAL_ACTIVATION") == "1" {
 		app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaces.switchGen.Load()
-		model := &activationCapture{captureShell: captureShell{App: app}, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
+		model := &activationCapture{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
 		program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 		app.SetProgram(program)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -306,7 +306,7 @@ func TestMeasuredJobMotionVisualAcceptance(t *testing.T) {
 		{Handle: "auto-2", TaskID: "download", Command: "Review guide", Status: commandrun.AsyncRunning, StartedAt: now.Add(-2 * time.Second), Progress: command.Progress{Phase: "Downloading skill", Current: 42, Total: 100}},
 		{Handle: "auto-3", TaskID: "failed", Command: "Local server", Status: commandrun.AsyncFailed, StartedAt: now.Add(-time.Second), EndedAt: now, Error: "Missing command. Check the launch arguments."},
 	}, now)
-	model := &activationCapture{captureShell: captureShell{App: app}, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE"), phase: "Downloading"}
+	model := &activationCapture{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE"), phase: "Downloading"}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

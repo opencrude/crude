@@ -15,7 +15,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/setting"
-	"crude/types/statuscenter"
 )
 
 func onboardingTestApp(t *testing.T) *App {
@@ -139,7 +138,7 @@ func TestOnboardingReminderDefersAndRejectsStaleReads(t *testing.T) {
 		t.Fatal("reminder opened before shell geometry")
 	}
 	m.width = 100
-	m.issues.pending = []operationIssuePrompt{{OperationIssue: statuscenter.OperationIssue{Title: "Startup repair"}}}
+	m.issues.pending = []operationIssuePrompt{{Title: "Startup repair"}}
 	m.maybeShowAISetupReminder()
 	if m.onboarding.shown {
 		t.Fatal("reminder displaced startup repair")

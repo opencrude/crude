@@ -67,7 +67,7 @@ func TestGitHistoryVisualAcceptance(t *testing.T) {
 		app.git.log.query.Ref = "refs/heads/topic"
 		runAppCommand(t, app, app.refreshGitLog())
 	}
-	model := &gitHistoryVisual{captureShell: captureShell{App: app}, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
+	model := &gitHistoryVisual{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

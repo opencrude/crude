@@ -465,6 +465,7 @@ type treeDeleteOperation struct {
 	path       string
 	phase      string
 	progress   chan string
+	remaining  []string
 }
 
 // Progress is presentation-only and coalesced. Only Update installs its latest
@@ -528,8 +529,12 @@ func (m *App) confirmTreeDelete() tea.Cmd {
 	if path == "" {
 		return nil
 	}
+	return m.deleteTreePaths([]string{path})
+}
+func (m *App) deleteTreePaths(paths []string) tea.Cmd {
+	path := paths[0]
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
-	op := &treeDeleteOperation{owner: owner, generation: generation, path: path, phase: "Preparing to delete", progress: make(chan string, 1)}
+	op := &treeDeleteOperation{remaining: paths[1:], owner: owner, generation: generation, path: path, phase: "Preparing to delete", progress: make(chan string, 1)}
 	m.tree.deletes = append(m.tree.deletes, op)
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		// A large safety copy can legitimately take minutes. The shell's I/O
@@ -574,6 +579,9 @@ func (m *App) applyTreeDeleteResult(done treeDeleteResultMsg) tea.Cmd {
 	}
 	m.closeViewerTabsUnder(path)
 	m.Feedback.NotifyInfo("Deleted " + filepath.Base(path))
+	if op := done.operation; op != nil && len(op.remaining) > 0 {
+		return tea.Batch(refresh, m.deleteTreePaths(op.remaining))
+	}
 	return refresh
 }
 

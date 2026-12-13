@@ -73,7 +73,7 @@ func TestTranscriptReopenNativeVisualAcceptance(t *testing.T) {
 	shell.app.onboarding.trust.askedOwner = shell.app.ws
 	shell.app.onboarding.trust.askedGen = shell.app.workspaces.switchGen.Load()
 	shell.app.setFocusInput()
-	model := &transcriptVisual{captureShell: captureShell{App: shell.app}, id: id, live: phase == "live", markers: markers}
+	model := &transcriptVisual{App: shell.app, id: id, live: phase == "live", markers: markers}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.App.SetProgram(program)
 	_, runErr := program.Run()

@@ -112,7 +112,7 @@ func (m *App) applyCommitMessageWritten(msg gitCommitWrittenMsg) tea.Cmd {
 		// The selected changes were committed elsewhere. This is a clean state,
 		// not a failed generation: retain the restored draft without an error.
 		m.git.panel.SetError(nil)
-		return m.prepareGitChangesIfVisible()
+		return nil
 	}
 	if msg.err == nil && m.Feedback != nil {
 		m.Feedback.NotifyInfo("Errand drafted the commit message · review it, then Commit")

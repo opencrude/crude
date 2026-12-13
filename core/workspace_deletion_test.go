@@ -97,6 +97,32 @@ func assertDeletionFile(t *testing.T, path, want string) {
 	}
 }
 
+func TestWorkspaceDeletionKeepsOnePreviewPerSelectedProject(t *testing.T) {
+	r, root := sharedDocumentRuntime(t)
+	c, ws := resourceConnection(t, r, root, "review-group")
+	projects := []string{t.TempDir(), t.TempDir()}
+	for _, project := range projects {
+		db, err := workspace.OpenWorkspaceDB(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := deletionPreview(t, c, ws, projects[0])
+	plans := []projectstore.Deletion{deletionPreview(t, c, ws, projects[0]), deletionPreview(t, c, ws, projects[1])}
+	deletionFault(t, c, "stale-group", ws, coreprotocol.WorkspaceDelete, coreprotocol.WorkspaceDeleteRequest{Token: stale.Token}, "preview_expired")
+	for _, plan := range plans {
+		var result coreprotocol.WorkspaceDeletionResult
+		decodeResource(t, callCore(t, c, "delete-"+plan.ID, ws, coreprotocol.WorkspaceDelete, coreprotocol.WorkspaceDeleteRequest{Token: plan.Token}), &result)
+		if result.Deleted.ProjectDir != plan.ProjectDir || result.Deleted.RecoveryPath == "" {
+			t.Fatalf("wrong recovery: %+v", result.Deleted)
+		}
+		deletionFault(t, c, "replay-"+plan.ID, ws, coreprotocol.WorkspaceDelete, coreprotocol.WorkspaceDeleteRequest{Token: plan.Token}, "preview_expired")
+	}
+}
+
 func TestWorkspaceDeletionRetiresDetachedActorAndUndoRestoresAuthorHistory(t *testing.T) {
 	r, root := sharedDocumentRuntime(t)
 	path := filepath.Join(root, "shared.txt")

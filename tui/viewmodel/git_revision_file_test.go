@@ -157,7 +157,7 @@ func TestGitDailyVisual(t *testing.T) {
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	openRepoActionsForTest(t, app)
 	app.closeContextMenu()
-	model := &gitDailyVisual{captureShell: captureShell{App: app}, child: child, branch: branch}
+	model := &gitDailyVisual{App: app, child: child, branch: branch}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -237,7 +237,7 @@ func TestGitReviewDecisionsVisual(t *testing.T) {
 	if app.LastContextMenu == nil || app.LastContextMenu.Title != "Review rebase plan" {
 		t.Fatal("review did not open")
 	}
-	model := &gitDailyVisual{captureShell: captureShell{App: app}}
+	model := &gitDailyVisual{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

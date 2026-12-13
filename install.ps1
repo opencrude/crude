@@ -65,7 +65,7 @@ function Get-CrudeSmartAppControl {
 function Get-CrudeBlockedText {
     # The cause and the next step when Windows does not let crude.exe run.
     if ((Get-CrudeSmartAppControl) -eq 'On') {
-        return "Smart App Control is on. It blocks programs that are not signed by a known publisher, and Crude is not signed yet. To install Crude, turn it off in Windows Security > App & browser control > Smart App Control settings. Then run the install command again."
+        return "Smart App Control is on. It blocks programs that are not signed by a known publisher, and Crude is not signed yet. Use a signed release or ask your administrator about approved software."
     }
     return 'An App Control policy limits programs and PowerShell on this computer. Ask the administrator of this computer to allow Crude, then run the install command again.'
 }
@@ -77,6 +77,8 @@ function Get-CrudeStartFailure([Exception] $Exception) {
     $inner = $Exception
     while ($inner -and $inner -isnot [ComponentModel.Win32Exception]) { $inner = $inner.InnerException }
     $code = if ($inner) { $inner.NativeErrorCode } else { 0 }
+    if ($code -eq 206) { return 'The installation path is too long. Choose a shorter folder with -InstallDir.' }
+    if ($code -eq 5) { return 'Windows denied access to the new crude.exe. Check the folder permissions or choose another folder with -InstallDir.' }
     if ($code -eq 1260 -or ($code -ge 4550 -and $code -le 4599)) {
         return "Windows did not let the new crude.exe start ($reason). $(Get-CrudeBlockedText)"
     }
@@ -160,6 +162,17 @@ function Get-CrudeArchitecture {
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITEW6432 }
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
     return $architecture
+}
+
+function Assert-CrudeUserSession {
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+        if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'Open PowerShell without Run as administrator. Run the install command there. Nothing was installed.'
+        }
+    } finally { $identity.Dispose() }
 }
 
 function Assert-CrudePlatform {
@@ -424,9 +437,26 @@ function Expand-CrudeArchive([string] $Archive, [string] $Destination) {
     } finally { $zip.Dispose() }
 }
 
+# GDI and ProcessStartInfo still limit file names even with an extended path.
+# Keep the full name for file operations and permanent font registrations.
+function Get-CrudeNativePath([string] $Path) {
+    if ($Path.Length -ge 260 -and $Path -match '^[A-Za-z]:\\') {
+        if (-not ('CrudeShortPath' -as [type])) {
+            Add-Type -Name CrudeShortPath -Namespace '' -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern uint GetShortPathNameW(string path, System.Text.StringBuilder result, uint length);
+'@
+        }
+        $short = New-Object Text.StringBuilder 260
+        $count = [CrudeShortPath]::GetShortPathNameW(('\\?\' + $Path), $short, 260)
+        if ($count -eq 0 -or $count -ge 260) { throw 'The installation path is too long. Choose a shorter folder with -InstallDir.' }
+        $Path = $short.ToString()
+    }
+    return $Path
+}
+
 function Get-CrudeCandidateVersion([string] $Executable) {
     $start = New-Object Diagnostics.ProcessStartInfo
-    $start.FileName = $Executable
+    $start.FileName = Get-CrudeNativePath $Executable
     $start.Arguments = '--version'
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
@@ -691,7 +721,7 @@ function Get-CrudeGitPaths {
     return [pscustomobject] @{
         Home = $crudeHome
         Root = $root
-        Version = '2.56.0.4'
+        ReleaseUrl = 'https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.4'
         Asset = 'PortableGit-2.56.0.4-64-bit.7z.exe'
         # The API asset path is tried first because resolving a Crude release has
         # already proved that api.github.com answers. The pinned checksum still
@@ -791,7 +821,7 @@ function Install-CrudeGitShell([string] $WorkDir) {
         # public path can fail while the API asset path still works.
         $failure = $null
         $downloaded = $false
-        foreach ($source in @($paths.AssetApi, "https://github.com/git-for-windows/git/releases/download/v$($paths.Version)/$($paths.Asset)")) {
+        foreach ($source in @($paths.AssetApi, "$($paths.ReleaseUrl)/$($paths.Asset)")) {
             try {
                 Get-CrudeDownload $source $setup 268435456 600
                 $downloaded = $true
@@ -844,8 +874,10 @@ function Get-CrudeWindowPaths {
         }
         UserFontFolder = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
         # The families the window asks for, in this order.
-        FontFamilies = @('JetBrainsMono Nerd Font', 'JetBrainsMono NF')
+        FontFamilies = @('JetBrainsMono NF', 'JetBrainsMono Nerd Font')
         FontFaces = 'JetBrainsMonoNerdFont-*.ttf'
+        ProfileFace = 'JetBrainsMono NF, Crude RTL'
+        ProfileSize = 12
         RtlFamily = 'Crude RTL'
         Icon = Join-Path $windowHome 'crude.ico'
         Link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Crude.lnk'
@@ -896,32 +928,29 @@ function Get-CrudeFontFamily([string[]] $Families) {
 function Test-CrudeFontAvailable($Paths) {
     $lookup = Get-CrudeFontFamily $Paths.FontFamilies
     if ($lookup.Name) { return $true }
-    # Without a font list, the two standard font folders still answer the same
-    # question, and a face that is there is never copied over.
-    $folders = @()
-    if ($env:WINDIR) { $folders += Join-Path $env:WINDIR 'Fonts' }
-    $folders += $Paths.UserFontFolder
-    foreach ($folder in $folders) {
-        if (@(Get-ChildItem -LiteralPath $folder -Filter $Paths.FontFaces -File -ErrorAction SilentlyContinue).Count) { return $true }
-    }
-    # No answer is no evidence that the font is missing, so nothing is written.
-    if (-not $lookup.Known) { return $true }
+    # A single file (often a bold face) is not an installed family. The
+    # publisher never overwrites an existing file or another registration.
     return $false
 }
 
 function Get-CrudeWindowFont($Paths) {
-    # The face to name in the profile, and nothing when Windows cannot list it,
-    # so the terminal keeps its own font instead of guessing.
     $lookup = Get-CrudeFontFamily $Paths.FontFamilies
     if ($lookup.Name) { return $lookup.Name }
+    # GDI can cache the old list until the next sign-in. The pinned regular
+    # face and its exact per-user registration are independent evidence.
+    $name = 'JetBrainsMonoNerdFont-Regular.ttf'
+    $file = Join-Path $Paths.UserFontFolder $name
+    if (-not [IO.File]::Exists($file) -or (Get-CrudeHash $file) -cne $Paths.FontSHA256[$name]) { return $null }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($script:CrudeFontKey)
+    if (-not $key) { return $null }
+    try {
+        if ($key.GetValue('JetBrainsMonoNerdFont-Regular (TrueType)') -ieq $file) { return 'JetBrainsMono NF' }
+    } finally { $key.Dispose() }
     return $null
 }
 
 function Add-CrudeFontRegistration([string] $Folder, [string[]] $Names = $null) {
-    # One per-user value per face, pointing at the file in the folder that
-    # belongs to Crude. No file is copied into the user's font folder, no
-    # existing value is overwritten, and the whole footprint is inside Crude's
-    # own folder, so removing it removes only what this window installed.
+    # Register only these verified faces. Leave other registrations intact.
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($script:CrudeFontKey)
     if (-not $key) { throw 'the per-user font list could not be opened' }
     $registered = 0
@@ -962,13 +991,13 @@ function Add-CrudeFontResource([string] $Path) {
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr window, uint message, System.UIntPtr wParam, System.IntPtr lParam, uint flags, uint timeout, out System.UIntPtr result);
 '@
         }
-        return [CrudeFontNative]::AddFontResourceW($Path) -gt 0
+        return [CrudeFontNative]::AddFontResourceW((Get-CrudeNativePath $Path)) -gt 0
     } catch { return $false }
 }
 
 function Remove-CrudeFontResource([string] $Path) {
     try {
-        if ('CrudeFontNative' -as [type]) { [void] [CrudeFontNative]::RemoveFontResourceW($Path) }
+        if ('CrudeFontNative' -as [type]) { [void] [CrudeFontNative]::RemoveFontResourceW((Get-CrudeNativePath $Path)) }
     } catch { }
 }
 
@@ -986,6 +1015,7 @@ function Publish-CrudeFontChange {
 
 function Install-CrudeWindowFonts($Paths, [string] $WorkDir) {
     if (Test-CrudeFontAvailable $Paths) { return }
+    if (Get-CrudeWindowFont $Paths) { return }
     # Older Windows tar builds cannot read XZ. Verify the individual files
     # before writing to the user's font folder. Never replace an existing face.
     $stage = Join-Path $WorkDir 'window-fonts'
@@ -1003,6 +1033,7 @@ function Install-CrudeWindowFonts($Paths, [string] $WorkDir) {
             $targetName = if ($name -ceq 'OFL.txt') { 'JetBrainsMonoNerdFont-OFL.txt' } else { $name }
             $target = Join-Path $fonts $targetName
             if ([IO.File]::Exists($target) -and (Get-CrudeHash $target) -ceq $Paths.FontSHA256[$name]) { continue }
+            Assert-CrudeNotReparsePoint $target
             [IO.File]::Move((Join-Path $stage $name), $target)
             $moved[$target] = $Paths.FontSHA256[$name]
         }
@@ -1180,24 +1211,22 @@ function Install-CrudeRtlFont($Paths, [string] $InstallDir) {
     return $true
 }
 
-function Write-CrudeWindowProfile($Paths, [string] $InstallDir, [bool] $RtlFont = $false) {
+function Write-CrudeWindowProfile($Paths, [string] $InstallDir) {
     # One JSON fragment in the user's Fragments folder: Windows Terminal reads
     # it at start, so the profile appears without editing the user's settings.
-    $profile = [ordered] @{
+    $terminalProfile = [ordered] @{
         guid = $Paths.Guid
         name = 'Crude'
-        commandline = (Join-Path $InstallDir 'crude.exe')
+        commandline = ('"' + (Join-Path $InstallDir 'crude.exe') + '"')
+        elevate = $false
         startingDirectory = '%USERPROFILE%'
         # Keep the pane when Crude fails, so the message stays readable.
         closeOnExit = 'graceful'
     }
-    if ([IO.File]::Exists($Paths.Icon)) { $profile.icon = $Paths.Icon }
-    $face = Get-CrudeWindowFont $Paths
-    # Windows Terminal draws a character the first font lacks with the next
-    # font in the list; Crude RTL carries the right-to-left scripts.
-    if ($face -and $RtlFont) { $face = "$face, $($Paths.RtlFamily)" }
-    if ($face) { $profile.font = [ordered] @{ face = $face; size = 12 } }
-    $fragment = [ordered] @{ profiles = @($profile) }
+    if ([IO.File]::Exists($Paths.Icon)) { $terminalProfile.icon = $Paths.Icon }
+    # Keep the configured order even before the terminal refreshes its font list.
+    $terminalProfile.font = [ordered] @{ face = $Paths.ProfileFace; size = $Paths.ProfileSize }
+    $fragment = [ordered] @{ profiles = @($terminalProfile) }
 
     [void] [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Paths.Fragment))
     $pending = $Paths.Fragment + '.new'
@@ -1231,7 +1260,7 @@ function Write-CrudeWindowLink($Paths, [string] $Terminal, [string] $InstallDir)
     try {
         $link = $shell.CreateShortcut($Paths.Link)
         $link.TargetPath = $Terminal
-        $link.Arguments = '-w -1 new-tab -p "Crude" --maximized -- "' + $program + '"'
+        $link.Arguments = '-w -1 --maximized new-tab -p "' + $Paths.Guid + '" -- "' + $program + '"'
         $link.WorkingDirectory = $HOME
         $link.Description = 'Editor, terminals and AI agents in one window'
         if ([IO.File]::Exists($Paths.Icon)) { $link.IconLocation = "$($Paths.Icon),0" }
@@ -1241,7 +1270,7 @@ function Write-CrudeWindowLink($Paths, [string] $Terminal, [string] $InstallDir)
     }
 }
 
-function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $WorkDir, [string] $Plan, [bool] $RtlFont = $false) {
+function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $WorkDir, [string] $Plan) {
     $paths = Get-CrudeWindowPaths
     if ($Plan -ne 'install') {
         if ([IO.File]::Exists($paths.Link)) {
@@ -1267,8 +1296,7 @@ function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $
         $iconSource = Join-Path $Payload 'crude-icon.ico'
         if ([IO.File]::Exists($iconSource)) { Copy-Item -LiteralPath $iconSource -Destination $paths.Icon -Force }
         Install-CrudeWindowFonts $paths $WorkDir
-        $rtlAvailable = $RtlFont -or [bool] (Get-CrudeFontFamily @($paths.RtlFamily)).Name
-        Write-CrudeWindowProfile $paths $InstallDir $rtlAvailable
+        Write-CrudeWindowProfile $paths $InstallDir
         Write-CrudeWindowLink $paths $terminal $InstallDir
         Write-CrudeStep (Mark 'check') 'Window' 'Crude is in the Start menu and in Windows Terminal'
         if (Get-Process -Name 'WindowsTerminal' -ErrorAction SilentlyContinue) {
@@ -1302,6 +1330,7 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
     # strictest mode also turns a misspelled name into a clear failure.
     Set-StrictMode -Version Latest
     Assert-CrudePlatform
+    Assert-CrudeUserSession
     Confirm-CrudeWarning -Accepted:$Yes
     if ($Repository -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$') { throw 'Repository must be a public GitHub owner/repository name.' }
     if ($Version) { Assert-CrudeVersion $Version }
@@ -1390,7 +1419,7 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
         } else {
             Write-CrudeStep (Mark 'warn') 'Font' 'Crude RTL did not load. Right-to-left text may look wrong.'
         }
-        Install-CrudeWindow -InstallDir $InstallDir -Payload $InstallDir -WorkDir $work -Plan $windowPlan -RtlFont $rtlFont
+        Install-CrudeWindow -InstallDir $InstallDir -Payload $InstallDir -WorkDir $work -Plan $windowPlan
         Write-Host ''
         Write-Host "Crude $($release.Tag) is ready."
         if ($NoPath) {

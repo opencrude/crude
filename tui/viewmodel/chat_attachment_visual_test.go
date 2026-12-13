@@ -71,7 +71,7 @@ func TestChatAttachmentVisualAcceptance(t *testing.T) {
 	app.composer.input.InsertText(" and ")
 	app.composer.input.InsertReference(media)
 	app.composer.input.InsertText("\nPlain text: " + text.Label)
-	model := &attachmentVisualModel{captureShell: captureShell{App: app}, t: t, text: text, image: media, historical: historical}
+	model := &attachmentVisualModel{App: app, t: t, text: text, image: media, historical: historical}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

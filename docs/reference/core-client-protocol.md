@@ -78,6 +78,10 @@ requires `entry.explicit`; a plain working-directory attach receives
 and a positional path are explicit. Invalid directories remain errors. Optional
 personal-folder metadata failures do not block unrelated folders. A different
 choice cancels an original startup resume. SSH uses the selected host's paths.
+`startup.browse` and `client_files.browse_external` carry the selected host's
+assigned drive roots with its directory entries. The picker offers them without
+probing every drive. **New Folder** inserts the name field under the selected
+parent. Cancel returns to the same selection and ranked search.
 
 For `crude PATH`, `startup.inspect` also accepts a regular file or a missing leaf
 under an existing parent. It returns the canonical parent and the selected file.
@@ -229,8 +233,12 @@ Attachment preparation, including factories which outlive a cancelled request,
 and delete/Undo share the saved-storage identity boundary. Catalog metadata
 readers retain a read lease until their actual SQL handles close, including
 timeout unwinding; directory review/move excludes them. Preview tokens are exact
-connection-owned, single-use, ten-minute reviews; commit rechecks use and directory
-preimages. `workspace.delete_saved` moves the complete saved directory to recovery
+connection-owned, single-use, ten-minute reviews. A new review replaces only
+that project's earlier token on this connection. The group holds one reviewed
+preimage per project. Commit rechecks use and directory preimages. **Delete all**
+requires a complete actionable preview. **Review each** can skip a blocked item.
+After review, deletes run in order; an error stops the group. Undo restores
+confirmed moves in reverse order. `workspace.delete_saved` moves the complete saved directory to recovery
 without touching project files. `workspace.restore_deleted` never closes or
 overwrites a replacement workspace. Both mutations have durable receipts; lost
 acknowledgements expose **Check result**, which observes the original receipt

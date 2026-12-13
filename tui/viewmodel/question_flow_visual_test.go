@@ -48,7 +48,7 @@ func TestQuestionFlowVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, shell)
 	shell.app.composer.input.SetInput("Private composer draft stays intact")
-	model := &questionFlowVisualModel{captureShell: captureShell{App: shell.app}, t: t, agentID: id, continuations: &continuations}
+	model := &questionFlowVisualModel{App: shell.app, t: t, agentID: id, continuations: &continuations}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())

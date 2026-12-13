@@ -409,6 +409,60 @@ func TestRemoteAppJourneyPeerRootFocusAndWorkspaceSwitch(t *testing.T) {
 	assertAgentIsPaintedView(t, one.app, id)
 }
 
+func TestRemoteYoloFromDeckResumesPendingToolOnce(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	server := providersim.New(t)
+	var calls atomic.Int32
+	server.Respond(func(r providersim.Request) providersim.Turn {
+		if calls.Add(1) == 1 {
+			return simulatedCalls(providersim.ToolCall{ID: "waiting-command", Name: "execute_command", Arguments: `{"command":"bash check.sh"}`})
+		}
+		return simulatedAnswer("COMMAND CONTINUED")
+	})
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo approved >> run-count.txt\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
+	one := newRemoteJourneyShell(t, runtime, root)
+	id := remoteJourneyCreate(t, one)
+	two := newRemoteJourneyShell(t, runtime, root)
+	both := []remoteJourneyShell{one, two}
+	remoteJourneyUntil(t, both, func() bool { return two.app.AgentView.ActiveID() == id })
+	app := one.app
+	app.setFocusInput()
+	app.composer.input.SetInput("Run the test command once")
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	remoteJourneyUntil(t, both, func() bool { return len(app.agents.prompts) == 1 && len(two.app.agents.prompts) == 1 })
+	app.setFocusInput()
+	app.composer.input.SetInput("/yolo")
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	deck := app.activeSessionDeck()
+	if deck.deck.Active() == nil || deck.deck.Active().ID != sessionDecisionPanelID || !strings.Contains(shellText(app), "Enable YOLO") {
+		t.Fatalf("/yolo did not show its decision: %s", paneJourneyText(app, app.sessions.deckRect))
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Confirmation")
+	if !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "Allow this command?") {
+		t.Fatal("could not inspect the original command")
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "YOLO")
+	if !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "Enable YOLO") || !app.sessionDecisionPending() {
+		t.Fatal("wrong body or lost pending permission")
+	}
+	path := filepath.Join(root, "run-count.txt")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("navigation ran the command")
+	}
+	questionDockSend(t, app, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	remoteJourneyUntil(t, both, func() bool {
+		return app.ws.YoloForAgent(id) && two.app.ws.YoloForAgent(id) && len(app.agents.prompts) == 0 && len(two.app.agents.prompts) == 0 && strings.Contains(ansi.Strip(app.View().RenderContent()), "COMMAND CONTINUED")
+	})
+	data, err := os.ReadFile(path)
+	if err != nil || strings.TrimSpace(string(data)) != "approved" || calls.Load() != 2 {
+		t.Fatalf("expected one execution and continuation: %q, err=%v, requests=%d", data, err, calls.Load())
+	}
+}
+
 func TestRemoteYoloWaitsForCoreAndReachesBothShells(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
 	root := t.TempDir()

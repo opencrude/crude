@@ -113,6 +113,7 @@ func New(th *theme.Theme) *Screen {
 	field.SetSubmitAction("")
 	s.search = &searchWrapper{Base: ui.NewBase(SearchID), owner: s, field: field}
 	list := ui.NewVirtualList(WorkspaceListID, s.tokens)
+	list.SetRowActions("launcher.row-menu")
 	list.SetSelectionAnchorsScroll(false)
 	list.SetOpaqueRowFill(false)
 	s.list = &workspaceList{Base: ui.NewBase(WorkspaceListID), owner: s, list: list, hovered: -1}
@@ -536,6 +537,10 @@ func (s *Screen) Handle(_ ui.EventContext, event ui.Event) ui.EventResult {
 	return ui.EventResult{}
 }
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	if action.ID == "launcher.row-menu" {
+		row, _ := action.Payload.(ui.VirtItem)
+		return s.command(action.ID, row.ID)
+	}
 	if action.ID == "launcher.retry" {
 		s.focused = RetryID
 		return s.command(action.ID, "")
@@ -547,4 +552,13 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 }
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Workspace home"}
+}
+
+// ActionRows resolves checked workspaces by path against the current catalog.
+func (s *Screen) ActionRows(path string) ([]WorkspaceEntry, []ui.ContextMenuItem) {
+	var entries []WorkspaceEntry
+	for _, row := range s.list.list.ActionRows(path) {
+		entries = append(entries, s.workspaces[row.Payload.(int)])
+	}
+	return entries, s.list.list.SelectionItems(path)
 }

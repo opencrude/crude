@@ -46,7 +46,7 @@ func runOccurrencesVisual(t *testing.T, headless bool, width, height int) {
 	m := &occurrenceVisualModel{declaration: strings.Index(source, "name string") - line, use: strings.LastIndex(source, "name") - line}
 	ctx, cancel := context.WithCancel(t.Context())
 	m.featureVisualModel = &featureVisualModel{
-		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: f.shell.app}, ctx: ctx, path: f.path},
+		controlVisualModel: &controlVisualModel{App: f.shell.app, ctx: ctx, path: f.path},
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_OCCURRENCE_VISUAL_RESULT"),
 	}
 	f.shell.app.setFocusEditor()

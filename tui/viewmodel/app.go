@@ -429,14 +429,11 @@ func (m *App) SetPromptHistory(store *prompthistory.Store) {
 	m.composer.syncPromptRecall()
 }
 
-// recordPrompt folds a submitted prompt into the global history and returns a
-// command that persists the store to disk off the UI thread. The in-memory
-// fold is synchronous so ↑ recalls the prompt immediately; the file write is
-// deferred. Merged repeats still save, because they change count/lastSeen/text.
-func (m *App) recordPrompt(text string, referenceIDs ...string) tea.Cmd {
-	return m.recordInputPrompt(provider.InputWithRefs(text, referenceIDs))
-}
-
+// recordInputPrompt folds a submitted prompt into the global history and
+// returns a command that persists the store to disk off the UI thread. The
+// in-memory fold is synchronous so ↑ recalls the prompt immediately; the file
+// write is deferred. Merged repeats still save, because they change
+// count/lastSeen/text.
 func (m *App) recordInputPrompt(input provider.UserInput) tea.Cmd {
 	var refs []sessiondb.Reference
 	if store := m.RefStore(); store != nil {

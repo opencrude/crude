@@ -61,7 +61,7 @@ func TestGhostVisualObservationWaitsForAppliedDocumentTopic(t *testing.T) {
 	_, cmd = shell.app.Update(tea.KeyPressMsg{Code: 'v', Text: "val"})
 	receipt, topic := connectedGhostHold(t, shell, ed, cmd)
 
-	m := &ghostVisualModel{captureShell: captureShell{App: shell.app}, ed: ed, phase: 1, settled: make(chan int, 1)}
+	m := &ghostVisualModel{App: shell.app, ed: ed, phase: 1, settled: make(chan int, 1)}
 	_, cmd = m.Update(receipt)
 	runAppCommand(t, shell.app, cmd)
 	state := shell.app.editor.live[ed]
@@ -243,7 +243,7 @@ func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
 	ed.SetCursorPosition(0, 8)
 	shell.app.setFocusEditor()
 	shell.app.composer.input.SetInput("private ghost visual draft")
-	m := &ghostVisualModel{captureShell: captureShell{App: shell.app}, ed: ed, settled: make(chan int, len(ghostVisualExpected))}
+	m := &ghostVisualModel{App: shell.app, ed: ed, settled: make(chan int, len(ghostVisualExpected))}
 	options := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
 	if headless {
 		options = append(options, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))

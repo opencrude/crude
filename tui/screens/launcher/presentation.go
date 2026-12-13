@@ -26,11 +26,12 @@ func WorkspaceBadges(summary projectstore.Activity, nerd bool) ui.RowBadges {
 			if value.Value < 100 {
 				digits = strconv.Itoa(value.Value)
 			}
-			if nerd {
-				badges[i] = [...]string{"\U000f06a9", "\uea85", "\uf040"}[i] + digits
-			} else {
-				badges[i] = digits + [...]string{"A", "T", "U"}[i]
-			}
+			icon := [...]ui.ActionIcon{
+				{Text: "A", Nerd: "\U000f06a9"},
+				{Text: "T", Nerd: "\uea85"},
+				{Text: "U", Nerd: "\uf040"},
+			}[i]
+			badges[i] = icon.Count(nerd, digits)
 		}
 	}
 	return badges

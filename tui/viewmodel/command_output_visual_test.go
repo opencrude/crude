@@ -58,7 +58,7 @@ func TestCommandOutputVisualAcceptance(t *testing.T) {
 		state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 	}
 	app.syncAgentMessages(state.ID, false)
-	model := &commandOutputVisualModel{captureShell: captureShell{App: app}, owner: state.ID, t: t}
+	model := &commandOutputVisualModel{App: app, owner: state.ID, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

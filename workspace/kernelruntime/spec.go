@@ -254,7 +254,7 @@ func lookPath(goos, name, pathList, pathExt string) string {
 		if filepath.Ext(name) != "" {
 			exts = append(exts, "")
 		}
-		for _, ext := range strings.Split(pathExt, ";") {
+		for ext := range strings.SplitSeq(pathExt, ";") {
 			if ext != "" {
 				exts = append(exts, strings.ToLower(ext))
 			}

@@ -277,7 +277,7 @@ archives. The upstream licenses are `assets/fonts/LICENSE-DejaVu` and
 
 | Window | How Crude RTL is used |
 |---|---|
-| Windows (`install.ps1`) | Copied into `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registered there for the user, with or without the GUI window. An update registers a new file instead of overwriting a face an open terminal is using. The Crude profile names `JetBrainsMono NF, Crude RTL` when Windows loads the faces or lists the family. |
+| Windows (native setup or `install.ps1`) | Copied into `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registered there for the user, with or without the GUI window. An update registers a new file instead of overwriting a face an open terminal is using. The Crude profile always uses `JetBrainsMono NF, Crude RTL` at 12 pt. The first face supplies Latin and icons. Crude RTL supplies missing right-to-left glyphs. |
 | Linux (`install.sh --gui`) | Copied to `~/.local/share/fonts/CrudeRTL`; the private Ghostty profile maps Arabic and Hebrew code points to it before the normal fallback |
 | Another terminal | Install the font from the release's `fonts/` folder and add it as the fallback after your font |
 

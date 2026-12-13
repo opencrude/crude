@@ -28,7 +28,7 @@ func TestConnectedWorkspacePickerCreatesFolderOutsideCurrentProject(t *testing.T
 	frame.Host().Resize(w, h)
 	frame.Host().MarkLayout()
 	frame.Host().Layout()
-	frame.Host().Focus(filepicker.ActionsID)
+	frame.Host().Focus(filepicker.FilterID)
 	run := func(msg tea.Msg) { _, cmd := app.Update(msg); runAppCommand(t, app, cmd); app.View() }
 	run(tea.KeyPressMsg{Code: tea.KeyTab})
 	run(tea.KeyPressMsg{Code: tea.KeyEnter})

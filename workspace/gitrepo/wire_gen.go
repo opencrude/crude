@@ -598,13 +598,14 @@ func (z *BranchSwitch) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Change) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 5
-	o = append(o, 0x95)
+	// array header, size 6
+	o = append(o, 0x96)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendString(o, z.AbsolutePath)
 	o = msgp.AppendUint8(o, uint8(z.Area))
 	o = msgp.AppendString(o, z.Code)
 	o = msgp.AppendString(o, z.Description)
+	o = msgp.AppendString(o, z.Revision)
 	return
 }
 
@@ -620,8 +621,8 @@ func (z *Change) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 5 {
-		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
+	if zb0001 != 6 {
+		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
 		return
 	}
 	z.Path, bts, err = msgp.ReadStringBytes(bts)
@@ -653,13 +654,18 @@ func (z *Change) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Description")
 		return
 	}
+	z.Revision, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Revision")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Change) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.AbsolutePath) + msgp.Uint8Size + msgp.StringPrefixSize + len(z.Code) + msgp.StringPrefixSize + len(z.Description)
+	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.AbsolutePath) + msgp.Uint8Size + msgp.StringPrefixSize + len(z.Code) + msgp.StringPrefixSize + len(z.Description) + msgp.StringPrefixSize + len(z.Revision)
 	return
 }
 

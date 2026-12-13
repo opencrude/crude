@@ -79,7 +79,7 @@ func TestAgentsAccordionNativeCapture(t *testing.T) {
 	app.eventBus = eventbus.New()
 	wsOf(app).SetEventBus(app.eventBus)
 	app.setActivity(activityAgents, true)
-	v := &agentsCapture{captureShell: captureShell{App: app}}
+	v := &agentsCapture{App: app}
 	p := tea.NewProgram(v)
 	app.SetProgram(p)
 	defer app.SetProgram(nil)

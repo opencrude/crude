@@ -37,7 +37,7 @@ func TestTreeRevealVisualAcceptance(t *testing.T) {
 	runAppCommand(t, app, app.openPaneFiles([]string{other}, app.Win.ActiveGroup()))
 	app.setActivity(activityAgents, false)
 	app.Tree.Visible = false
-	model := &treeRevealVisualModel{captureShell: captureShell{App: app}, t: t, target: target, tab: tab.ID}
+	model := &treeRevealVisualModel{App: app, t: t, target: target, tab: tab.ID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

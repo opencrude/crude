@@ -82,8 +82,8 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 				m.git.panel.SetStatusStale(true)
 				m.projectGitAllChanges(true)
 			}
-			if !change.Stale && m.presentGitSnapshot(change.Snapshot) {
-				commands = append(commands, m.prepareGitChangesIfVisible())
+			if !change.Stale {
+				m.presentGitSnapshot(change.Snapshot)
 			}
 		case shellport.BoardSnapshotFreshnessMsg:
 			if change.Owner == m.ws && (change.Stale || m.boardBrowser != nil) {

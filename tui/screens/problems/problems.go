@@ -35,8 +35,6 @@ const (
 	statusID     ui.ComponentID = "problems/action/status"
 	statusAction                = "problems:status"
 
-	// margin is the left and right inset every docked surface uses.
-	margin = 2
 	// listTop is the first list row: the header row, then its rule.
 	listTop = 2
 )
@@ -161,7 +159,6 @@ type Screen struct {
 	collapsed map[string]bool
 	expanded  map[string]bool
 	columns   columns
-	listWidth int
 	// counts holds the shown problems by severity, and the out-of-date and
 	// setup ones, derived once per rebuild for the header.
 	counts           [4]int
@@ -360,21 +357,20 @@ func matchesQuery(query string, g group, p Problem) bool {
 
 func (s *Screen) rebuild() {
 	key, selected := s.list.cursorKey()
-	width := max(0, s.Bounds().W-2*margin)
+	width := max(0, s.Bounds().W)
 	viewport := max(0, s.Bounds().H-listTop)
 	// Every shown problem takes at least one row. When they already exceed
 	// the viewport, lay out once beside the scrollbar.
-	if width > 2 && s.minimumRows() > viewport {
-		width -= 2
+	if width > ui.ScrollbarWidth && s.minimumRows() > viewport {
+		width -= ui.ScrollbarWidth
 		s.buildRows(width)
 	} else {
 		s.buildRows(width)
-		if len(s.rows) > viewport && width > 2 {
-			width -= 2
+		if len(s.rows) > viewport && width > ui.ScrollbarWidth {
+			width -= ui.ScrollbarWidth
 			s.buildRows(width)
 		}
 	}
-	s.listWidth = width
 	s.list.clamp()
 	if selected {
 		s.list.selectKey(key)
@@ -493,7 +489,7 @@ func (s *Screen) buildRows(width int) {
 }
 
 func (s *Screen) headerSpan(width int) (left, right int) {
-	return margin + filterWidth(width) + 2, width - max(margin, s.inset+1)
+	return filterWidth(width) + 2, width - s.inset - 1
 }
 
 func countPartsWidth(parts []countPart) int {
@@ -539,7 +535,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 // filterWidth leaves the rest of the header row to the counts and status.
 func filterWidth(width int) int {
-	return min(max(10, width/3), 48, max(0, width-2*margin))
+	return min(max(10, width/3), 48, max(0, width))
 }
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
@@ -548,16 +544,10 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if changed {
 		s.rebuild()
 	}
-	s.filter.Layout(ctx, ui.Rect{X: margin, W: filterWidth(r.W), H: min(1, r.H)})
+	s.filter.Layout(ctx, ui.Rect{W: filterWidth(r.W), H: min(1, r.H)})
 	listH := max(0, r.H-listTop)
-	listW := s.listWidth
-	s.list.scroll.SetViewport(max(0, listH))
-	if s.scrollbar.Needed() && r.W-2*margin > 2 {
-		s.scrollbar.Layout(ctx, ui.Rect{X: margin + listW, Y: listTop, W: 2, H: max(0, listH)})
-	} else {
-		s.scrollbar.Layout(ctx, ui.Rect{})
-	}
-	s.list.Layout(ctx, ui.Rect{X: margin, Y: listTop, W: listW, H: listH})
+	s.list.scroll.SetViewport(listH)
+	s.list.Layout(ctx, s.scrollbar.LayoutRight(ctx, ui.Rect{Y: min(listTop, r.H), W: r.W, H: listH}, 0))
 	s.layoutActions(ctx)
 	s.list.scroll.Clamp()
 }
@@ -572,7 +562,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	if r.H > 1 {
 		rule := ui.FirstRune(t.Glyphs().BorderH, '-')
-		for x := margin; x < r.W-margin; x++ {
+		for x := 0; x < r.W; x++ {
 			buf.Set(ox+r.X+x, oy+r.Y+1, cell.NewCell(rule, t.Color(ui.ColorBorder), bg, 0))
 		}
 	}
@@ -620,7 +610,7 @@ func (s *Screen) countParts(compact bool) []countPart {
 			if compact || s.Bounds().W <= 60 {
 				label = ui.DiagnosticCount(severity+1, count, s.tokens.NerdFont())
 			} else if s.tokens.NerdFont() {
-				label = ui.DiagnosticGlyph(severity+1, true) + label
+				label = ui.ActionIcon{Nerd: ui.DiagnosticGlyph(severity+1, true)}.Prefix(true, label)
 			}
 			parts = append(parts, countPart{label, severityRole(Severity(severity))})
 		}

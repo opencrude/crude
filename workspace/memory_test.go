@@ -67,7 +67,7 @@ func TestWorkspaceMemoryBrowserServiceCASAndAudit(t *testing.T) {
 	if err := ws.PinMemory(ctx, first.ID, first.Revision, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := ws.DeleteMemory(ctx, first.ID, first.Revision); !errors.Is(err, memory.ErrRevisionConflict) {
+	if err := ws.DeleteMemory(ctx, []memory.RevisionRef{{ID: first.ID, Revision: first.Revision}}); !errors.Is(err, memory.ErrRevisionConflict) {
 		t.Fatalf("delete should reject a stale preview: %v", err)
 	}
 	first.Content = "Stale correction"
@@ -78,7 +78,7 @@ func TestWorkspaceMemoryBrowserServiceCASAndAudit(t *testing.T) {
 	if err != nil || detail.Record.Revision != 2 || !detail.Record.Pinned || len(detail.Revisions) != 2 || detail.Revisions[0].Content != "Initial content" {
 		t.Fatalf("audit: %#v %v", detail, err)
 	}
-	if err := ws.DeleteMemory(ctx, first.ID, detail.Record.Revision); err != nil {
+	if err := ws.DeleteMemory(ctx, []memory.RevisionRef{{ID: first.ID, Revision: detail.Record.Revision}}); err != nil {
 		t.Fatal(err)
 	}
 	records, err := ws.SearchMemories(ctx, memory.ListQuery{Status: "all"})

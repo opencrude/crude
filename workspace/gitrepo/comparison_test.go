@@ -103,26 +103,36 @@ func TestGitComparisonSeparatesHeadIndexAndDisk(t *testing.T) {
 func TestGitComparisonStagingRejectsStaleDiskIndexAndHead(t *testing.T) {
 	for _, mutation := range []string{"disk", "index", "head", "preview"} {
 		t.Run(mutation, func(t *testing.T) {
-			repo, wt, service, root := reviewRepository(t, true)
+			_, wt, service, root := reviewRepository(t, true)
 			reviewWrite(t, root, "file.txt", "Reviewed\n")
 			comparison := reviewCompare(t, service, "file.txt", AreaWorking)
+			if mutation == "head" {
+				// HEAD is the base of a staged comparison.
+				if _, err := wt.Add("file.txt"); err != nil {
+					t.Fatal(err)
+				}
+				comparison = reviewCompare(t, service, "file.txt", AreaStaged)
+			}
 			switch mutation {
 			case "disk":
 				reviewWrite(t, root, "file.txt", "Later\n")
 			case "index":
-				reviewWrite(t, root, "other.txt", "unseen staged file")
-				if _, err := wt.Add("other.txt"); err != nil {
+				// Stage another version of the reviewed path behind the review.
+				reviewWrite(t, root, "file.txt", "Staged elsewhere\n")
+				if _, err := wt.Add("file.txt"); err != nil {
 					t.Fatal(err)
 				}
+				reviewWrite(t, root, "file.txt", "Reviewed\n")
 			case "head":
-				head, err := repo.Head()
-				if err != nil {
+				reviewWrite(t, root, "file.txt", "Committed elsewhere\n")
+				if _, err := wt.Add("file.txt"); err != nil {
 					t.Fatal(err)
 				}
-				if err := repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName("same-tree"), head.Hash())); err != nil {
+				if _, err := wt.Commit("elsewhere", &git.CommitOptions{Author: &object.Signature{Name: "t", Email: "t@example.com", When: time.Now()}}); err != nil {
 					t.Fatal(err)
 				}
-				if err := repo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName("same-tree"))); err != nil {
+				reviewWrite(t, root, "file.txt", "Reviewed\n")
+				if _, err := wt.Add("file.txt"); err != nil {
 					t.Fatal(err)
 				}
 			case "preview":
@@ -132,7 +142,11 @@ func TestGitComparisonStagingRejectsStaleDiskIndexAndHead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := service.StageReviewed(context.Background(), comparison); !errors.Is(err, ErrReviewStale) {
+			mutate := service.StageReviewed
+			if comparison.Area == AreaStaged {
+				mutate = service.UnstageReviewed
+			}
+			if err := mutate(context.Background(), comparison); !errors.Is(err, ErrReviewStale) {
 				t.Fatalf("stale stage error=%v", err)
 			}
 			after, err := os.ReadFile(filepath.Join(root, ".git", "index"))
@@ -146,6 +160,39 @@ func TestGitComparisonStagingRejectsStaleDiskIndexAndHead(t *testing.T) {
 				t.Fatalf("owned lock was not released: %v", err)
 			}
 		})
+	}
+}
+
+// A review binds the versions of its own path. Staging another file or moving
+// HEAD to the same tree must not make it stale: the Changes panel keeps
+// prepared comparisons across such reads instead of reloading every file.
+func TestGitComparisonStagingIgnoresOtherPaths(t *testing.T) {
+	repo, wt, service, root := reviewRepository(t, true)
+	reviewWrite(t, root, "file.txt", "Reviewed\n")
+	comparison := reviewCompare(t, service, "file.txt", AreaWorking)
+	reviewWrite(t, root, "other.txt", "unseen staged file")
+	if _, err := wt.Add("other.txt"); err != nil {
+		t.Fatal(err)
+	}
+	head, err := repo.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName("same-tree"), head.Hash())); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName("same-tree"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.StageReviewed(context.Background(), comparison); err != nil {
+		t.Fatalf("unrelated index and HEAD changes made the review stale: %v", err)
+	}
+	staged := reviewCompare(t, service, "file.txt", AreaStaged)
+	if string(staged.After) != "Reviewed\n" {
+		t.Fatalf("staged bytes = %q", staged.After)
+	}
+	if other := reviewCompare(t, service, "other.txt", AreaStaged); string(other.After) != "unseen staged file" {
+		t.Fatalf("the other staged file changed: %q", other.After)
 	}
 }
 

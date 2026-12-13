@@ -288,14 +288,19 @@ func TestFilePickerDoubleClickFolderAdvancesBreadcrumb(t *testing.T) {
 	if !host.Focus(filepickerscreen.ListID) {
 		t.Fatal("could not focus picker tree")
 	}
-	first := host.Handle(tea.MouseClickMsg{X: 3, Y: 7, Button: tea.MouseLeft})
+	row, ok := host.ScreenRect(filepickerscreen.ListID)
+	if !ok || row.Empty() {
+		t.Fatal("folder tree not mounted")
+	}
+	click := tea.MouseClickMsg{X: row.X + 2, Y: row.Y, Button: tea.MouseLeft}
+	first := host.Handle(click)
 	if first.Cmd == nil {
 		t.Fatal("first folder click did not start child loading")
 	}
 	if _, ok := first.Cmd().(filepickerscreen.LoadMsg); !ok {
 		t.Fatalf("first folder click command=%T", first.Cmd())
 	}
-	second := host.Handle(tea.MouseClickMsg{X: 3, Y: 7, Button: tea.MouseLeft})
+	second := host.Handle(click)
 	if second.Cmd == nil {
 		t.Fatal("double-click did not emit navigation")
 	}

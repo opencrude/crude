@@ -272,8 +272,8 @@ func TestSettingsPageAndGutterUseTheContentBackground(t *testing.T) {
 	}
 	buf := surface.NewCellBuffer(w, h)
 	host.Paint(buf)
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			if bg := buf.Get(x, y).BG; bg.Equal(popupBG) {
 				t.Fatalf("cell (%d,%d) uses the popup fill:\n%s", x, y, bufferPlain(buf))
 			}

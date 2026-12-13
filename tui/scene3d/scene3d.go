@@ -12,6 +12,7 @@ import (
 	"errors"
 	"image/color"
 	"math"
+	"slices"
 )
 
 // Input bounds shared by every loader.
@@ -284,10 +285,8 @@ func (s *Scene) UpAxis() Vec3 {
 }
 
 func (s *Scene) addUnsupported(kind string) {
-	for _, k := range s.Unsupported {
-		if k == kind {
-			return
-		}
+	if slices.Contains(s.Unsupported, kind) {
+		return
 	}
 	s.Unsupported = append(s.Unsupported, kind)
 }

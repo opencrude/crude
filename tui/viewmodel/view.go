@@ -13,7 +13,6 @@ import (
 
 	"crude/internal/buildinfo"
 	"crude/tui/cell"
-	"crude/tui/filetree"
 	"crude/tui/rendering"
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/launcher"
@@ -34,6 +33,7 @@ func (m *App) View() tea.View {
 	if m.shouldDeferFrame() {
 		return m.newSurfaceTerminalView()
 	}
+	m.renderCtx.ViewportWidth = m.usableWidth()
 	m.renderCtx.SpinFrame = m.SpinFrame
 	m.renderCtx.TerminalBlurred = m.terminals.blurred
 	m.syncRenderFocus()
@@ -175,7 +175,7 @@ type contentLayout struct {
 
 // computeContentLayout computes the shell geometry for one frame. It keeps
 // every side effect the legacy buildMainView produced (window width, input
-// shell height, chat/editor/input/deck rects, tree height messages, message
+// shell height, chat/editor/input/deck rects, tree position, message
 // list bounds) but produces no ANSI: the root tree paints the shell.
 func (m *App) computeContentLayout() contentLayout {
 	bounds := m.mainPaneBounds()
@@ -193,7 +193,6 @@ func (m *App) computeContentLayout() contentLayout {
 	m.terminals.dockRect = lay.TermDockRect
 	if m.Tree != nil && m.Tree.Visible && m.Tree.Model != nil {
 		m.Tree.YOffset = m.shellTopRow()
-		m.Tree.Model.Update(filetree.TreeHeightMsg{Height: max(0, m.height-m.chromeBottomRows()-m.shellTopRow())})
 	}
 	// Derive focused-view geometry using the same pane layout as painting.
 	p.configure()
@@ -289,6 +288,7 @@ func (m *App) prepareShellSurface() {
 	m.mainSurf.SetVisible(true)
 	m.shell.ClearDirty()
 	m.rootHost.SetFrame(m.SpinFrame)
+	m.rootHost.SetViewportWidth(m.usableWidth())
 	m.rootHost.Resize(m.width, m.height)
 	m.rootHost.RefreshLayout()
 	// Structural tab operations can mount a different content screen. Resolve

@@ -6,10 +6,11 @@ const ScrollbarWidth = 1
 
 // ScrollModel tracks viewport offset for a 1-line-per-item collection.
 type ScrollModel struct {
-	offset     int
-	viewport   int  // visible rows
-	content    int  // total rows
-	autoScroll bool // stick-to-bottom when content grows (chat gravity)
+	trailingControl bool // the content owns pointer hits up to the track
+	offset          int
+	viewport        int  // visible rows
+	content         int  // total rows
+	autoScroll      bool // stick-to-bottom when content grows (chat gravity)
 }
 
 // NewScrollModel creates a scroll model. Auto-scroll is off by default;

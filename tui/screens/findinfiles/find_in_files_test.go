@@ -635,3 +635,28 @@ func mountPreview(t testing.TB, s *Screen, text string) {
 	}
 	s.SetFilePreview(preview, 0, 0, "")
 }
+
+func TestResultGroupsUseExactVisibleLocations(t *testing.T) {
+	s, h := searchHost(t)
+	s.SetQuery("word")
+	s.ScheduleSearch()
+	results := []fileio.ProjectSearchMatch{{Path: "a", RelativePath: "a", Line: 1, EndColumn: 4, LineText: "word"}, {Path: "a", RelativePath: "a", Line: 2, EndColumn: 4, LineText: "word"}, {Path: "b", RelativePath: "b", Line: 1, EndColumn: 4, LineText: "word"}}
+	s.ApplySearchResults(s.generation, results, nil, 0)
+	h.MarkLayout()
+	h.Layout()
+	h.Focus(ListID)
+	h.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	open := OpenMsg{Screen: s, Generation: s.Generation(), Match: results[2]}
+	if got, _ := s.ActionMatches(open); len(got) != 3 {
+		t.Fatalf("select all included headers or missed results: %v", got)
+	}
+	s.toggleGroup(0)
+	if got, _ := s.ActionMatches(open); len(got) != 1 || got[0].Path != "b" {
+		t.Fatalf("hidden target survived: %v", got)
+	}
+	s.SetQuery("later")
+	s.ScheduleSearch()
+	if got, _ := s.ActionMatches(open); len(got) > 0 {
+		t.Fatal("stale results still actionable")
+	}
+}

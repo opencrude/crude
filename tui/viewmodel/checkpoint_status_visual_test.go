@@ -28,7 +28,7 @@ func TestCheckpointStatusVisualAcceptance(t *testing.T) {
 	})
 	app.syncAgentMessages(node.ID, false)
 	ws.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "context_precompaction", Data: map[string]any{"phase": "started", "request_id": "visual-summary"}})
-	model := &checkpointStatusVisualModel{captureShell: captureShell{App: app}}
+	model := &checkpointStatusVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

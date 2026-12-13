@@ -31,6 +31,10 @@ func (st *Store) RecordTurn(ctx context.Context, turn TurnRecord) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var removed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM memory_meta WHERE key=?)`, erasedTurn(turn.SessionID, turn.Turn)).Scan(&removed); err != nil || removed {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO memory_history_turns
 			(session_id, turn, user_text, assistant_text, tool_names, files, norm, created_at)

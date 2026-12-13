@@ -238,8 +238,8 @@ func (m *App) finishWorkspaceSwitch() {
 		m.git.panel.SetRemoteBusy("")
 		m.git.panel.SetRemoteError("")
 	}
-	m.git.prepareInFlight, m.git.prepareDirty = false, false
-	m.git.prepareGen++
+	m.git.changes.reset("")
+	m.git.syntaxBusy = false
 	m.git.stopCommitMessageWriter()
 	m.git.commitWriteSequence++
 	m.git.evidenceSequence++

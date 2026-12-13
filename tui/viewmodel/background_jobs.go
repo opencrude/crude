@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -80,6 +81,36 @@ func (m *App) jobsRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	if !ok {
 		return nil
 	}
+	return m.jobMenu(screen, job)
+}
+func (m *App) jobMenu(screen *backgroundjobs.Screen, job backgroundjobs.Job) *ui.ContextMenuState {
+	jobs, selection := screen.ActionJobs(job)
+	if len(jobs) == 0 {
+		return nil
+	}
+	if len(jobs) > 1 {
+		var running []backgroundjobs.Job
+		var commands []string
+		for _, j := range jobs {
+			commands = append(commands, j.Command)
+			if j.Status == "running" {
+				running = append(running, j)
+			}
+		}
+		items := []ui.ContextMenuItem{{Label: "Copy commands", Action: func() { m.copyToClipboard(strings.Join(commands, "\n")) }}, {Label: "Stop running jobs…", Disabled: len(running) == 0, Action: func() {
+			if m.activePanelTabContent() != screen {
+				return
+			}
+			reviewBatch(m, "stop-selected-jobs", "Stop", "job", "Each selected command and its child processes will stop.", running, func(j backgroundjobs.Job) string { return j.Handle + "\n" + j.Command }, func(rows []backgroundjobs.Job) tea.Cmd {
+				var cmds []tea.Cmd
+				for _, j := range rows {
+					cmds = append(cmds, m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: j}))
+				}
+				return tea.Sequence(cmds...)
+			})
+		}}}
+		return &ui.ContextMenuState{Title: fmt.Sprintf("%d jobs", len(jobs)), Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
+	}
 	return &ui.ContextMenuState{Title: job.Handle, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		{Label: "Open output", Action: func() {
 			m.runDetachedAsyncCmd(m.openCommandOutput(backgroundjobs.OutputRequest{Target: screen, Job: job}))
@@ -88,5 +119,5 @@ func (m *App) jobsRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 		{Label: "Stop job", Disabled: job.Status != "running", Action: func() {
 			m.runDetachedAsyncCmd(m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: job}))
 		}},
-	}}}}
+	}}, {Items: selection}}}
 }

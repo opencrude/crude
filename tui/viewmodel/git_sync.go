@@ -170,7 +170,7 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 			m.Feedback.NotifyInfo(msg.notice)
 		}
 	}
-	cmds := []tea.Cmd{m.prepareGitChangesIfVisible()}
+	var cmds []tea.Cmd
 	if m.Tree != nil && m.Tree.Model != nil {
 		cmds = append(cmds, m.Tree.Model.RefreshGitStatus())
 	}
@@ -255,23 +255,63 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// openGitBranchMenu offers what a branch row can do: switch to it, or merge
-// it into the current branch.
-func (m *App) openGitBranchMenu(branch gitrepo.BranchSummary) {
-	snapshot := m.git.panel.Snapshot()
-	items := []ui.ContextMenuItem{
-		{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }},
+func (m *App) gitBranchMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
+	if !m.gitPanelOpen() || m.git.panel.Mode() != gitpanel.ModeBranches {
+		return nil
 	}
-	if snapshot.Operation == "" && !strings.HasPrefix(snapshot.Branch, "detached@") {
-		if _, ok := m.gitPanelService().(shellport.GitHistory); ok {
-			items = append(items, ui.ContextMenuItem{Label: "Compare with " + snapshot.Branch, Action: func() {
-				m.runDetachedAsyncCmd(m.compareGitBranches(snapshot, branch))
+	rect, ok := m.screenRectOf(gitpanel.BranchesID)
+	if !ok || !rect.Contains(mouse.X, mouse.Y) {
+		return nil
+	}
+	item, ok := m.git.panel.BranchRows().ItemAtRow(mouse.Y - rect.Y)
+	branch, isBranch := item.Payload.(gitrepo.BranchSummary)
+	if !ok || !isBranch {
+		return nil
+	}
+	return m.gitBranchMenu(branch)
+}
+
+func (m *App) openGitBranchMenu(branch gitrepo.BranchSummary) {
+	m.openListRowMenu(m.git.panel.BranchRows(), "branch:"+branch.Name, m.gitBranchMenu(branch))
+}
+
+func (m *App) gitBranchMenu(branch gitrepo.BranchSummary) *ui.ContextMenuState {
+	snapshot := m.git.panel.Snapshot()
+	list := m.git.panel.BranchRows()
+	rows := list.ActionRows("branch:" + branch.Name)
+	title := branch.Name
+	var items []ui.ContextMenuItem
+	if len(rows) > 1 {
+		var names []string
+		for _, row := range rows {
+			names = append(names, strings.TrimPrefix(row.ID, "branch:"))
+		}
+		title = "Selected branches"
+		items = append(items, ui.ContextMenuItem{Label: "Copy branch names", Action: func() { m.copyToClipboard(strings.Join(names, "\n")) }})
+		if _, ok := m.gitPanelService().(shellport.GitHistory); ok && len(names) == 2 {
+			gen, repo := m.workspaces.switchGen.Load(), m.git.repositoryGen
+			items = append(items, ui.ContextMenuItem{Label: "Compare selected branches", Action: func() {
+				if gen == m.workspaces.switchGen.Load() && repo == m.git.repositoryGen {
+					m.runDetachedAsyncCmd(m.readGitComparison(snapshot, gitrepo.BranchCompareQuery{Base: names[0], Target: names[1]}, names[0], names[1]))
+				}
 			}})
 		}
-		items = append(items, ui.ContextMenuItem{Label: "Merge into " + snapshot.Branch + "…", Action: func() { m.openGitMergeOptions(snapshot, branch) }})
+	} else if branch.Current {
+		items = append(items, ui.ContextMenuItem{Label: "Copy branch name", Action: func() { m.copyToClipboard(branch.Name) }})
+	} else {
+		items = []ui.ContextMenuItem{
+			{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }},
+		}
+		if snapshot.Operation == "" && !strings.HasPrefix(snapshot.Branch, "detached@") {
+			if _, ok := m.gitPanelService().(shellport.GitHistory); ok {
+				items = append(items, ui.ContextMenuItem{Label: "Compare with " + snapshot.Branch, Action: func() {
+					m.runDetachedAsyncCmd(m.compareGitBranches(snapshot, branch))
+				}})
+			}
+			items = append(items, ui.ContextMenuItem{Label: "Merge into " + snapshot.Branch + "…", Action: func() { m.openGitMergeOptions(snapshot, branch) }})
+		}
 	}
-	items = append(items, ui.ContextMenuItem{Label: "Cancel"})
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{Title: branch.Name, Sections: []ui.ContextMenuSection{{Items: items}}})
+	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, {Items: list.SelectionItems("branch:" + branch.Name)}}}
 }
 
 // confirmAbortGitOperation asks before abandoning the merge: resolutions
@@ -570,7 +610,6 @@ func (m *App) applyGitConflictSaved(msg gitConflictSavedMsg) tea.Cmd {
 	// result's command; presenting the snapshot then finds it already loading.
 	cmds := []tea.Cmd{m.syncGitMergeDialog(msg.snapshot)}
 	m.presentGitSnapshot(msg.snapshot)
-	cmds = append(cmds, m.prepareGitChangesIfVisible())
 	if m.Tree != nil && m.Tree.Model != nil {
 		cmds = append(cmds, m.Tree.Model.RefreshGitStatus())
 	}

@@ -58,6 +58,12 @@ method. Automatic checks are restricted to installer-managed releases.
 
 ## Owners and installation
 
+Windows releases include a [native user installer](../guides/releases.md#install-and-update).
+`crude-setup.exe` and the archived `crude.exe` are the same image. Both native
+setup and `install.ps1` use the same per-user install location and exclusive
+lock. A portable WinGet copy has no installer marker. It stays managed by
+WinGet. The update service below is separate from first-run setup.
+
 `app/internal/dataupdate` inspects saved data and runs the required format
 steps before the core opens its stores. `app/data_formats.go` supplies the
 database paths and each owner's format. The app keeps listener handoff and

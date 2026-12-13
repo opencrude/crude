@@ -40,7 +40,7 @@ func TestUpdateVisualAcceptance(t *testing.T) {
 	cfg.Updates.Mode = setting.UpdatesNotify
 	ws.SetAppDefaults(cfg)
 	release := make(chan struct{})
-	model := &updateVisualModel{captureShell: captureShell{App: app}, port: w, release: release, proof: os.Getenv("CRUDE_UPDATE_PROOF")}
+	model := &updateVisualModel{App: app, port: w, release: release, proof: os.Getenv("CRUDE_UPDATE_PROOF")}
 	defer model.releaseSave()
 	ws.OnAppPreferencesCommit = func(edits []setting.Edit) (setting.App, error) {
 		<-release

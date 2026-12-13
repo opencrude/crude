@@ -46,7 +46,7 @@ func TestPromptTableUsesSpaceLeftByShortProjects(t *testing.T) {
 	}, nil) {
 		t.Fatal("the current prompt rows were not installed")
 	}
-	for _, width := range []int{120, 88, 120} {
+	for _, width := range []int{120, 96, 120} {
 		var header, latest, earlier string
 		for line := range strings.SplitSeq(bufferText(paintHost(host, width, 16)), "\n") {
 			switch {
@@ -508,6 +508,9 @@ func TestBrowserDockHeaderAndSharedActions(t *testing.T) {
 		t.Fatalf("browse body lost width or overlaps search: %#v", got)
 	}
 	buf := paintHost(host, 100, 18)
+	if row := screen.list.Bounds(); buf.Get(0, row.Y).Char != '*' || buf.Get(0, row.Y+1).Char != 'm' {
+		t.Fatal("knowledge rows have a blank column before the pin or title")
+	}
 	for x := 91; x < 100; x++ {
 		if got := buf.Get(x, 0).Char; got != 0 && got != ' ' {
 			t.Fatalf("reserved top row painted at %d: %q", x, got)
@@ -632,5 +635,104 @@ func TestBrowserEditorUsesPanelWidthAndCompactEvidence(t *testing.T) {
 	}
 	if !strings.Contains(text, "1. user statement · unmeasured · session s1") || !strings.Contains(text, "Owner said so") {
 		t.Fatalf("evidence lost its facts:\n%s", text)
+	}
+}
+
+func TestCheckedRowsShareOneReview(t *testing.T) {
+	for _, mode := range []string{ModeKnowledge, ModeEpisodes, ModePrompts} {
+		t.Run(mode, func(t *testing.T) {
+			s, host := browserHost(t, testRecords())
+			labels := []string{"Validation gate", "moveWordLeft"}
+			if mode != ModeKnowledge {
+				req := commandMessage[SearchMsg](t, s.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: mode}))
+				labels = []string{"alpha", "bravo"}
+				if mode == ModeEpisodes {
+					s.ApplySearch(req, nil, []memory.Episode{{ID: "a", Method: "alpha"}, {ID: "b", Method: "bravo"}}, nil)
+				} else {
+					s.ApplyPrompts(req, []prompthistory.Entry{{ID: "a", Text: "alpha"}, {ID: "b", Text: "bravo"}}, nil)
+				}
+			}
+			paintHost(host, 68, 16)
+			s.FocusList()
+			host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+			if text := bufferText(paintHost(host, 68, 16)); strings.Count(text, "[x]") < 2 {
+				t.Fatalf("rows not checked:\n%s", text)
+			}
+			host.Handle(tea.KeyPressMsg{Code: tea.KeyDelete})
+			host.MarkLayout()
+			text := bufferText(paintHost(host, 68, 18))
+			if !strings.Contains(text, labels[0]) || !strings.Contains(text, labels[1]) || s.page != pageDelete {
+				t.Fatalf("review:\n%s", text)
+			}
+			if r := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); r.Cmd != nil || s.page != pageBrowse {
+				t.Fatal("default action did not cancel")
+			}
+		})
+	}
+}
+
+func TestIndividualReviewSkipsWithoutRetargeting(t *testing.T) {
+	s, host := browserHost(t, testRecords())
+	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDelete})
+	act := func(action string) ui.EventResult {
+		return s.HandleAction(ui.EventContext{}, ui.Action{ID: "memorybrowser." + action})
+	}
+	act("review")
+	if r := act("skip"); r.Cmd != nil {
+		t.Fatal("skip executed work before the last item")
+	}
+	if text := bufferText(paintHost(host, 60, 14)); !strings.Contains(text, "2 of 2") || !strings.Contains(text, "moveWordLeft") {
+		t.Fatal(text)
+	}
+	msg := commandMessage[MutationMsg](t, act("confirm-delete"))
+	if len(msg.Targets) != 1 || msg.ID != "mem-2" || msg.Targets[0].Revision != 2 {
+		t.Fatalf("wrong targets: %+v", msg)
+	}
+}
+
+func TestMemoryMenuAndScrollbarHaveSeparateTargets(t *testing.T) {
+	records := testRecords()
+	for i := range 24 {
+		r := records[0]
+		r.ID = string(rune('a' + i))
+		records = append(records, r)
+	}
+	for _, width := range []int{32, 96} {
+		screen, host := browserHost(t, records)
+		buf := paintHost(host, width, 14)
+		list, ok := host.ScreenRect(ListID)
+		if !ok {
+			t.Fatal("missing list")
+		}
+		bar, ok := host.ScreenRect(ScrollbarID)
+		if !ok || bar.Empty() {
+			t.Fatal("missing scrollbar")
+		}
+		x := list.X + list.W - 1
+		if width == 96 {
+			if buf.Get(x-1, list.Y).Char == '…' || host.HitTest(x, list.Y) != ListID {
+				t.Fatal("desktop lost the row edge")
+			}
+			continue
+		}
+		for x >= list.X && buf.Get(x, list.Y).Char != '…' {
+			x--
+		}
+		if x < list.X {
+			t.Fatal("focused menu missing")
+		}
+		if host.HitTest(x, list.Y) != ListID || host.HitTest(bar.X, bar.Y) != ScrollbarID {
+			t.Fatalf("width %d: menu at %d belongs to %s, bar %v", width, x, host.HitTest(x, list.Y), bar)
+		}
+		got := host.Handle(tea.MouseClickMsg{X: x, Y: list.Y, Button: tea.MouseLeft})
+		release := host.Handle(tea.MouseReleaseMsg{X: x, Y: list.Y, Button: tea.MouseLeft})
+		if got.Cmd == nil {
+			got = release
+		}
+		menu := commandMessage[RowMenuMsg](t, got)
+		if menu.ID != "mem-1" || screen.list.list.Scroll().Offset() != 0 {
+			t.Fatal("menu scrolled or changed target")
+		}
 	}
 }

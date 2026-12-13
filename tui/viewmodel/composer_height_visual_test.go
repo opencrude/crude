@@ -31,7 +31,7 @@ func TestComposerSizingVisualAcceptance(t *testing.T) {
 		Content: "The conversation stays readable while the composer grows a little, then scrolls internally. Small notes and lists stay inline; a substantial diagnostic becomes an attachment.",
 	})
 	app.syncAgentMessages("draft-owner", false)
-	model := &composerSizingVisualModel{captureShell: captureShell{App: app}}
+	model := &composerSizingVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

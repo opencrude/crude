@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"crude/workspace"
 	"crude/workspace/promptrefs"
 
 	"crude/agent/prompthistory"
@@ -50,7 +51,7 @@ func (c *Connection) dispatchApplicationHistory(ctx context.Context, request cor
 				return
 			}
 		}
-		value, err := runHistoryCommand(r.history, r.historyPath, "", nil, request.Method, input)
+		value, err := runHistoryCommand(ctx, r.history, r.historyPath, "", nil, request.Method, input)
 		var result coreprotocol.Response
 		if err != nil {
 			result = rpccall.Fault(request, "history_failed", err.Error())
@@ -103,7 +104,7 @@ func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Contex
 		if err := ctx.Err(); err != nil {
 			return rpccall.Fault(request, "cancelled", err.Error())
 		}
-		value, err := runHistoryCommand(h, path, project, store, request.Method, in)
+		value, err := runHistoryCommand(ctx, h, path, project, store, request.Method, in)
 		if err != nil {
 			return rpccall.Fault(request, "history_failed", err.Error())
 		}
@@ -111,7 +112,7 @@ func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Contex
 	}
 }
 
-func runHistoryCommand(h *prompthistory.Store, path, project string, store promptrefs.SessionStore, method string, in coreprotocol.HistoryCommand) (coreprotocol.Value, error) {
+func runHistoryCommand(ctx context.Context, h *prompthistory.Store, path, project string, store promptrefs.SessionStore, method string, in coreprotocol.HistoryCommand) (coreprotocol.Value, error) {
 	referenceCommandMu.Lock()
 	defer referenceCommandMu.Unlock()
 	list := func() coreprotocol.HistoryListResult {
@@ -121,14 +122,11 @@ func runHistoryCommand(h *prompthistory.Store, path, project string, store promp
 		}
 		return out
 	}
+	if method == coreprotocol.HistoryDelete {
+		return wire(coreprotocol.Empty{}), workspace.DeletePrompts(ctx, h, path, in.EntryIDs)
+	}
 	if method == coreprotocol.HistoryList {
 		return wire(list()), nil
-	}
-	if method == coreprotocol.HistoryDelete {
-		if err := h.Delete(path, in.EntryID); err != nil {
-			return nil, err
-		}
-		return wire(coreprotocol.Empty{}), nil
 	}
 	if method == coreprotocol.HistoryRecord {
 		if store == nil || in.SessionID == "" {
@@ -244,7 +242,7 @@ func (a *actor) prepareSavedPromptControl(in control.Request) (func(context.Cont
 		}
 		out := control.Result{RequestID: in.ID, OperationID: in.ID, State: control.Committed}
 		if in.CommandID == "history.remove_saved_prompt" {
-			if _, err := runHistoryCommand(h, path, "", nil, coreprotocol.HistoryDelete, coreprotocol.HistoryCommand{EntryID: input.ID}); err != nil {
+			if _, err := runHistoryCommand(ctx, h, path, "", nil, coreprotocol.HistoryDelete, coreprotocol.HistoryCommand{EntryIDs: []string{input.ID}}); err != nil {
 				return failedControl(in, control.OperationFailed, err.Error())
 			}
 			return out

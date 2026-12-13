@@ -368,7 +368,7 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 	}
 	shell.app.composer.input.SetInput(predictionSettingsPrivateDraft)
 	m := &predictionSettingsVisualModel{
-		captureShell: captureShell{App: shell.app}, calls: &calls, rootIdentity: rootIdentity, connectionIdentity: connectionIdentity,
+		App: shell.app, calls: &calls, rootIdentity: rootIdentity, connectionIdentity: connectionIdentity,
 		settled: make(chan int, len(predictionSettingsVisualPhases)),
 	}
 	if err := m.focusMode(); err != nil {

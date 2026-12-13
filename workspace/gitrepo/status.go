@@ -39,6 +39,14 @@ func ReadStatus(ctx context.Context, root string) (git.Status, error) {
 // Porcelain v2 returns branch metadata and all pathname records in one Git
 // process. A plain status read does not request the upstream graph walk.
 func readGitStatus(ctx context.Context, root string, branch *Snapshot) (git.Status, error) {
+	status, _, err := readGitStatusEvidence(ctx, root, branch, false)
+	return status, err
+}
+
+// readGitStatusEvidence also returns the object names and modes Git reported
+// for each path when evidence is set; projectGitChanges turns them into each
+// change's Revision.
+func readGitStatusEvidence(ctx context.Context, root string, branch *Snapshot, evidence bool) (git.Status, gitStatusEvidence, error) {
 	args := []string{"--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty"}
 	if branch != nil {
 		args = append(args, "--branch", "--ahead-behind")
@@ -48,15 +56,21 @@ func readGitStatus(ctx context.Context, root string, branch *Snapshot) (git.Stat
 		var err error
 		out, err = gitStdout(ctx, root, nil, args...)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return parseGitStatusZ(out, branch)
+	var objects gitStatusEvidence
+	if evidence {
+		objects = make(gitStatusEvidence)
+	}
+	status, err := parseGitStatusZ(out, branch, objects)
+	return status, objects, err
 }
 
 // Paths may contain spaces, line breaks, and invalid UTF-8. Split only the
-// documented metadata fields, never split the name on whitespace.
-func parseGitStatusZ(out []byte, branch *Snapshot) (git.Status, error) {
+// documented metadata fields, never split the name on whitespace. A non-nil
+// objects map receives each tracked path's reported modes and object names.
+func parseGitStatusZ(out []byte, branch *Snapshot, objects gitStatusEvidence) (git.Status, error) {
 	status := make(git.Status)
 	for len(out) > 0 {
 		var row []byte
@@ -121,7 +135,11 @@ func parseGitStatusZ(out []byte, branch *Snapshot) (git.Status, error) {
 			}
 			file.Extra = string(source)
 		}
-		status[string(parts[fields-1])] = file
+		name := string(parts[fields-1])
+		status[name] = file
+		if objects != nil {
+			objects.record(row[0], parts, file.Extra, name)
+		}
 	}
 	if branch != nil {
 		if branch.Head == "" {

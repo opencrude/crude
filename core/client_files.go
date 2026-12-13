@@ -116,7 +116,13 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 					return rpccall.Fault(request, "files_failed", err.Error())
 				}
 			}
-			value, err = wiredList[coreprotocol.ClientDirectoryEntries](browseClientDirectory(ctx, root, in.Path, request.Method == coreprotocol.ClientFilesBrowseExternal))
+			external := request.Method == coreprotocol.ClientFilesBrowseExternal
+			entries, readErr := browseClientDirectory(ctx, root, in.Path, external)
+			if external {
+				value, err = wired(coreprotocol.ExternalDirectory{Entries: entries, Drives: pathbrowse.Drives()}, readErr)
+			} else {
+				value, err = wiredList[coreprotocol.ClientDirectoryEntries](entries, readErr)
+			}
 		}
 		if err != nil {
 			return rpccall.Fault(request, "files_failed", err.Error())

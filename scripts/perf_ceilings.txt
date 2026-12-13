@@ -226,3 +226,6 @@ BenchmarkSemanticEditingDense/semanticfalse/stable_paint 248000 357
 BenchmarkSemanticEditingDense/semantictrue/mutation 1930000 237
 BenchmarkSemanticEditingDense/semantictrue/paint 725000 335
 BenchmarkSemanticEditingDense/semantictrue/stable_paint 246000 314
+# One 64-file batch arriving for 20,000 listed Git changes: apply and panel
+# publication touch the batch, never the whole list (measured 37,660 B / 67).
+BenchmarkGitChangesPublish20000 46000 82

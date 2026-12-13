@@ -218,8 +218,8 @@ func (m *App) refreshSessionSettingsProjection(session *workspace.Session) {
 	effective, base := sessionSettingsSnapshot(session)
 	projection.settings.ConfigureAccounts(m.ws.AllAccounts())
 	projection.settings.SetInheritance(effective, base, sessionSettingsOverrides(session))
-	if projection.deck != nil && projection.deck.Activate(sessionSettingsPanelID) {
-		projection.deck.Open(sessionSettingsPanel(projection.settings))
+	// Refreshing retained settings must not select their tab over a decision.
+	if projection.deck != nil && projection.deck.Active() != nil && projection.deck.Active().ID == sessionSettingsPanelID {
 		projection.deckHost.MarkLayout()
 	}
 	m.refreshCapabilityPickerSession(session)

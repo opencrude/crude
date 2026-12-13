@@ -46,7 +46,7 @@ func TestTerminalUsabilityVisualAcceptance(t *testing.T) {
 	output := "\x1b[2J\x1b[H" + strings.ReplaceAll(fixture.Output, "\n", "\r\n") + "QR_READY\r\n"
 	command, args := testterminal.Command(t, "emit-after-key", output)
 	model := &terminalUsabilityVisualModel{
-		captureShell: captureShell{App: app}, command: command, args: args,
+		App: app, command: command, args: args,
 	}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -176,7 +176,7 @@ func (m *terminalUsabilityVisualModel) View() tea.View {
 }
 
 func TestTerminalVisualFailureIsRetainedUntilTheRendererStops(t *testing.T) {
-	model := &terminalUsabilityVisualModel{captureShell: captureShell{App: newFullTestApp(t)}}
+	model := &terminalUsabilityVisualModel{App: newFullTestApp(t)}
 	// This deliberately fails a visual check. It must retain the finding, not
 	// fail testing.T (which would write over the live TUI) or write a sentinel.
 	model.Update(tea.KeyPressMsg{Code: tea.KeyF8})

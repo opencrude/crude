@@ -49,11 +49,10 @@ type Title struct {
 	BadgeParts []BadgePart
 }
 
-// BodyWidth is the row width left of the scrollbar track (gap column +
-// thumb). Header fields must use this so they share a right edge with
-// list/tree rows instead of running into the scrollbar column.
-func BodyWidth(innerW int) int {
-	return min(max(0, innerW), filetree.SidebarContentWidth(innerW))
+// BodyWidth keeps headers and rows on the same edge. An idle scrollbar
+// occupies no columns; the row painter owns its single cell of padding.
+func BodyWidth(innerW int, scrolling bool) int {
+	return filetree.SidebarContentWidth(innerW, scrolling)
 }
 
 // RowColors is the sidebar collection dialect shared by resource and command
@@ -103,7 +102,7 @@ func (t Title) badgeCols() int {
 	if w == 0 {
 		return 0
 	}
-	return w + 1
+	return w + 2 // gap after search, plus the same end inset as list rows
 }
 
 func (t Title) badgeWidth() int {

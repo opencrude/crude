@@ -35,7 +35,7 @@ jobs:
           python -m unittest discover -s scripts -p test_tuishot.py -v
           python -m unittest discover -s scripts -p protocol_fuzz_test.py -v
       - name: Lint (full repo)
-        run: . scripts/libghostty_env.sh && golangci-lint run ./...
+        run: . scripts/libghostty_env.sh && golangci-lint run ./... && golangci-lint run --tests=false --enable-only=unused ./...
       - name: Design, documentation and performance gates
         run: make design-audit docs-check bench-gate
         env:

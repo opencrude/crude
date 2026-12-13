@@ -25,6 +25,8 @@ const (
 	ProgressID  ui.ComponentID = "activitylist/progress"
 
 	ActionActivate = "sidebar.activate"
+	// ActionRowMenu opens the resource menu for the addressed sidebar item.
+	ActionRowMenu = "sidebar.row-menu"
 	// ActionToggleFold carries the foldable ListItem whose subtree the user
 	// asked to hide or show. The owner of the items decides and re-publishes.
 	ActionToggleFold = "sidebar.toggle-fold"
@@ -39,9 +41,9 @@ func treePrefixWidth(item ui.ListItem, width, iconWidth int) int {
 	return min(3*item.Depth, max(0, width-4-iconWidth))
 }
 
-func foldControl(item ui.ListItem, width, iconWidth int) ui.DisclosureMark {
+func (l *sidebarList) foldSlot(item ui.ListItem, width, iconWidth int) ui.DisclosureMark {
 	prefix := treePrefixWidth(item, width, iconWidth)
-	if !item.Foldable || width-2-prefix <= ui.DisclosureMarkWidth+iconWidth+2 {
+	if !l.foldDepths[item.Depth] || item.Command || width-2-prefix <= ui.DisclosureMarkWidth+iconWidth+2 {
 		return ui.DisclosureMark{}
 	}
 	return ui.DisclosureMark{X: 1 + prefix, W: ui.DisclosureMarkWidth, H: 1, Expanded: !item.Folded}
@@ -303,6 +305,7 @@ func (s *Screen) applyFilter() {
 			sec.closedInSearch = false
 		}
 	}
+	clear(s.list.foldDepths)
 	for _, sec := range s.list.sections {
 		items := sec.source
 		if !query.Empty() {
@@ -318,6 +321,9 @@ func (s *Screen) applyFilter() {
 		}
 		sec.count = 0
 		for _, item := range items {
+			if item.Foldable {
+				s.list.foldDepths[item.Depth] = true
+			}
 			if item.Selectable() && !item.Command && (!sec.countRoots || item.Depth == 0) {
 				sec.count++
 			}
@@ -357,7 +363,7 @@ func applyVisibleItems(inner *ui.VirtualList, items []ui.ListItem) {
 		if item.Subtitle != "" {
 			height = 2
 		}
-		rows[i] = ui.VirtItem{ID: item.ID, Label: item.Label, Height: height, Disabled: !item.Selectable(), Payload: item}
+		rows[i] = ui.VirtItem{ID: item.ID, Label: item.Label, Height: height, Disabled: !item.Selectable(), Command: item.Command, Payload: item}
 		if item.Selectable() && (selected < 0 || item.ID == prevID) {
 			selected = i
 		}
@@ -489,10 +495,14 @@ func (s *Screen) contentWidth(r ui.Rect) int {
 	return r.W
 }
 
-// listWidth mirrors the file tree's row width: one gap column between rows
-// and the scrollbar (filetree.SidebarContentWidth convention).
+// All open sections share one edge, including the header and command rows.
 func (s *Screen) listWidth(r ui.Rect) int {
-	return panelchrome.BodyWidth(s.contentWidth(r))
+	for _, sec := range s.list.sections {
+		if sec.open && sec.bodyH > 0 && sec.scrollbar.NeededForViewport(sec.bodyH) {
+			return panelchrome.BodyWidth(s.contentWidth(r), true)
+		}
+	}
+	return s.contentWidth(r)
 }
 
 func (s *Screen) listTopRow(r ui.Rect) int {
@@ -503,30 +513,33 @@ func (s *Screen) listTopRow(r ui.Rect) int {
 	return min(top, max(0, r.H))
 }
 
-func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
+// Layout aligns the header and open sections with their shared content edge.
+func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	contentW := s.contentWidth(r)
-	if s.filter != nil {
-		s.filter.Layout(ui.LayoutContext{}, s.headerTitle().FieldRect(s.listWidth(r)))
-	}
-	s.progress.Layout(ui.LayoutContext{}, ui.Rect{Y: panelchrome.HeaderRows, W: s.listWidth(r), H: min(1, max(0, r.H-panelchrome.HeaderRows))})
-	if s.toolbar != nil {
-		width := max(0, s.listWidth(r)-panelchrome.PadLeft)
-		s.toolbar.Layout(ui.LayoutContext{}, ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))})
-	}
 	listY := s.listTopRow(r)
 	listH := max(0, r.H-listY)
+	s.list.place(listH)
+	listW := s.listWidth(r)
+	if s.filter != nil {
+		s.filter.Layout(ctx, s.headerTitle().FieldRect(listW))
+	}
+	s.progress.Layout(ctx, ui.Rect{Y: panelchrome.HeaderRows, W: listW, H: min(1, max(0, r.H-panelchrome.HeaderRows))})
+	if s.toolbar != nil {
+		width := max(0, listW-panelchrome.PadLeft)
+		s.toolbar.Layout(ctx, ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))})
+	}
 	if s.list != nil {
 		s.list.loading = s.progress.NeedsFrame()
-		s.list.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: listY, W: s.listWidth(r), H: listH})
+		s.list.Layout(ctx, ui.Rect{X: 0, Y: listY, W: listW, H: listH})
 		// Each open body has its own scrollbar beside it.
 		for _, sec := range s.list.sections {
-			if !sec.open || sec.bodyH <= 0 || contentW < 1 {
-				sec.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{})
+			if !sec.open || sec.bodyH <= 0 || contentW < 1 || !sec.scrollbar.NeededForViewport(sec.bodyH) {
+				sec.scrollbar.Layout(ctx, ui.Rect{})
 				continue
 			}
-			barW := min(ui.ScrollbarWidth+1, contentW)
-			sec.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{X: contentW - barW, Y: listY + sec.bodyY, W: barW, H: sec.bodyH})
+			barW := contentW - listW
+			sec.scrollbar.Layout(ctx, ui.Rect{X: contentW - barW, Y: listY + sec.bodyY, W: barW, H: sec.bodyH})
 		}
 	}
 	if s.divider != nil && r.W > 0 {
@@ -534,7 +547,7 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 			s.split.SetFirstSize(r.W - 1)
 		}
 		s.divider.SetCurrentFirst(r.W - 1)
-		s.divider.Layout(ui.LayoutContext{}, ui.Rect{X: r.W - 1, Y: 0, W: 1, H: r.H})
+		s.divider.Layout(ctx, ui.Rect{X: r.W - 1, Y: 0, W: 1, H: r.H})
 	}
 }
 
@@ -548,7 +561,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		bg = s.tokens.Color(ui.ColorBg)
 	}
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	body := ui.Rect{X: r.X, Y: r.Y, W: s.listWidth(r), H: r.H}
+	body := ui.Rect{X: r.X, Y: r.Y, W: s.list.Bounds().W, H: r.H}
 	panelchrome.PaintTitle(buf, ox, oy, body, s.tokens, s.headerTitle())
 }
 
@@ -626,4 +639,31 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: s.heading}
+}
+
+// EnableRowActions distinguishes managed resources from a page navigator.
+func (s *Screen) EnableRowActions(enabled bool) {
+	action := ""
+	if enabled {
+		action = ActionRowMenu
+	}
+	for _, sec := range s.list.sections {
+		sec.list.SetRowActions(action)
+	}
+}
+
+// ActionRows resolves the exact source section, never another accordion.
+func (s *Screen) ActionRows(id string) ([]ui.ListItem, []ui.ContextMenuItem) {
+	for _, sec := range s.list.sections {
+		rows := sec.list.ActionRows(id)
+		if len(rows) == 0 {
+			continue
+		}
+		items := make([]ui.ListItem, 0, len(rows))
+		for _, row := range rows {
+			items = append(items, row.Payload.(ui.ListItem))
+		}
+		return items, sec.list.SelectionItems(id)
+	}
+	return nil, nil
 }

@@ -62,7 +62,7 @@ func runControlVisual(t *testing.T, headless bool, width, height int) {
 		t.Fatal(err)
 	}
 	shell := newRemoteJourneyShell(t, runtime, root)
-	m := &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}
+	m := &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}
 	t.Cleanup(func() {
 		if m.client != nil {
 			if err := m.client.Close(); err != nil {

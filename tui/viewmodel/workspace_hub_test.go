@@ -1,12 +1,16 @@
 package viewmodel
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
+	"crude/core/shellport"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
@@ -14,6 +18,137 @@ import (
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 )
+
+type sessionSelectionWorkspace struct {
+	shellport.Workspace
+	previewed, cleared []string
+}
+
+func (w *sessionSelectionWorkspace) PreviewSessionClear(_ context.Context, id string) (coreprotocol.SessionClearPlan, error) {
+	w.previewed = append(w.previewed, id)
+	return coreprotocol.SessionClearPlan{SessionID: id, Label: id}, nil
+}
+
+func (w *sessionSelectionWorkspace) ClearSession(_ context.Context, request coreprotocol.SessionClearRequest) error {
+	w.cleared = append(w.cleared, request.SessionID)
+	return nil
+}
+
+func TestWorkspaceSessionSelectionToolbar(t *testing.T) {
+	app := newTransitionApp(t)
+	for _, name := range []string{"Amber", "Blue", "Coral"} {
+		seedWorkspaceSession(t, app, name, "Project "+name)
+	}
+	owner := &sessionSelectionWorkspace{Workspace: app.ws}
+	app.ws = owner
+	app.registerOverlayHandlers()
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 36})
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
+	clickHubTab(t, app, "Sessions")
+	for _, name := range []string{"Amber", "Coral"} {
+		x, y, ok := presentedTextAt(app, "Project "+name)
+		if !ok {
+			t.Fatalf("no saved session %s", name)
+		}
+		questionDockSend(t, app, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
+		questionDockSend(t, app, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
+	}
+	for _, label := range []string{"2 selected", "[ Clear 2 sessions… ]", "[ Deselect all ]", "[x]", "[ ]"} {
+		if _, _, ok := presentedTextAt(app, label); !ok {
+			t.Fatalf("no %q in selected Sessions:\n%s", label, bufferPlain(app.mainSurf.Buffer()))
+		}
+	}
+	// Browsing a different row must not retarget a group operation.
+	app.hub.sessions.Select("session:Blue")
+	clickPresentedPromptText(t, app, "[ Show details ]")
+	if !app.hub.sessions.IsExpanded("session:Amber") || !app.hub.sessions.IsExpanded("session:Coral") || app.hub.sessions.IsExpanded("session:Blue") {
+		t.Fatal("Show details used the cursor instead of the two checked sessions")
+	}
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 86, Height: 26})
+	hub, ok := app.screenRectOf(workspacehub.HubID)
+	if !ok || !strings.Contains(paneJourneyText(app, hub), "2 selected") || !strings.Contains(paneJourneyText(app, hub), "[ Actions 2 ]") {
+		t.Fatalf("compact selection lost its count or actions in %v:\n%s", hub, paneJourneyText(app, hub))
+	}
+	// Size the actual panel, not the terminal that also holds the sidebar.
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: app.width - hub.W + 78, Height: 26})
+	if _, _, ok := presentedTextAt(app, "[ Clear 2 sessions… ]"); !ok {
+		hub, _ := app.screenRectOf(workspacehub.HubID)
+		t.Fatalf("the primary group action disappeared in %v:\n%s", hub, paneJourneyText(app, hub))
+	}
+	clickPresentedPromptText(t, app, "[ More ]")
+	paneChooseMenu(t, app, "Hide details", true)
+	if app.hub.sessions.IsExpanded("session:Amber") || app.hub.sessions.IsExpanded("session:Coral") {
+		t.Fatal("the overflow action missed a checked session")
+	}
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 36})
+	clickPresentedPromptText(t, app, "[ Clear 2 sessions… ]")
+	slices.Sort(owner.previewed)
+	if !slices.Equal(owner.previewed, []string{"Amber", "Coral"}) || !app.overlayHost.IsOpen(sessionClearOverlay) || len(owner.cleared) != 0 {
+		t.Fatalf("previewed %v, cleared %v", owner.previewed, owner.cleared)
+	}
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	clickPresentedPromptText(t, app, "[ Deselect all ]")
+	if len(owner.cleared) != 0 || len(owner.previewed) != 2 || app.rootHost.Focused() != statusoverview.ListID {
+		t.Fatalf("Deselect changed data or lost focus: %v, %v, %s", owner.cleared, owner.previewed, app.rootHost.Focused())
+	}
+	if _, _, ok := presentedTextAt(app, "[x]"); ok {
+		t.Fatal("deselection left a check column")
+	}
+	x, y, ok := presentedTextAt(app, "Project Blue")
+	if !ok {
+		t.Fatal("deselect hid the session")
+	}
+	questionDockSend(t, app, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
+	paneChooseMenu(t, app, "Select", true)
+	if _, _, ok := presentedTextAt(app, "[ Clear 1 session… ]"); !ok {
+		t.Fatal("Select in the row menu did not show the selection bar")
+	}
+	list, _ := app.screenRectOf(statusoverview.ListID)
+	questionDockClick(t, app, list.X+1, y)
+	if len(app.hub.sessions.MarkedItems()) != 0 || app.hub.sessions.IsExpanded("session:Blue") {
+		t.Fatal("last checkbox did not return to browsing")
+	}
+}
+
+func TestWorkspaceNoticeSelectionAcrossResize(t *testing.T) {
+	app := newFullTestApp(t)
+	app.registerOverlayHandlers()
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 140, Height: 34})
+	for _, title := range []string{"First update", "Keep this update", "Last update"} {
+		app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: title})
+	}
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
+	questionDockPaint(app)
+	app.hub.notices.FocusList()
+	questionDockSend(t, app, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	x, y, ok := presentedTextAt(app, "Keep this update")
+	if !ok {
+		t.Fatal("notification missing")
+	}
+	list, ok := app.screenRectOf(statusoverview.ListID)
+	if !ok || x <= list.X {
+		t.Fatal("missing notices list")
+	}
+	questionDockClick(t, app, list.X+1, y)
+	clickPresentedPromptText(t, app, "[ Mark unread ]")
+	if got := app.ws.Status().UnreadCount(); got != 2 {
+		t.Fatalf("Mark unread affected %d notices", got)
+	}
+	clickPresentedPromptText(t, app, "[ Mark read ]")
+	if got := app.ws.Status().UnreadCount(); got != 0 {
+		t.Fatalf("%d notices remain unread", got)
+	}
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 52, Height: 21})
+	clickPresentedPromptText(t, app, "[ Actions 2 ]")
+	paneChooseMenu(t, app, "Dismiss", true)
+	remaining := app.ws.Status().Notifications(false)
+	if len(remaining) != 1 || remaining[0].Summary != "Keep this update" {
+		t.Fatalf("wrong notices after compact dismissal: %+v", remaining)
+	}
+	if _, _, ok := presentedTextAt(app, "[x]"); ok || len(app.hub.notices.MarkedItems()) != 0 {
+		t.Fatal("dismissed notices still contribute to the selection")
+	}
+}
 
 // clickHubTab clicks the painted label of one Workspace panel tab, as a
 // user does.
@@ -33,6 +168,47 @@ func clickHubTab(t *testing.T, app *App, label string) {
 	_, cmd := app.Update(tea.MouseClickMsg{X: x + 1, Y: strip.Y, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
 	app.paintShellFrame()
+}
+
+func TestWorkspacePagesUseTheEntireStripWidth(t *testing.T) {
+	for _, size := range [][2]int{{148, 36}, {52, 21}, {44, 28}, {32, 20}} {
+		app := newFullTestApp(t)
+		app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		app.toggleWorkspacePanel(termdock.PanelWorkspace)
+		for _, tab := range workspacehub.Tabs {
+			app.hub.screen.SetActive(tab)
+			app.syncWorkspacePanels()
+			app.paintShellFrame()
+			hub, ok := app.screenRectOf(workspacehub.HubID)
+			if !ok || hub.Empty() {
+				t.Fatal("missing hub")
+			}
+			body := app.hub.screen.Page(tab).Bounds()
+			if body.X != 0 || body.Y != ui.StripHeight || body.W != hub.W || body.Y+body.H != hub.H {
+				t.Errorf("%s: extra page padding: %v in %v", tab, body, hub)
+			}
+			var id ui.ComponentID
+			switch tab {
+			case workspacehub.TabNotices, workspacehub.TabTabs, workspacehub.TabSessions:
+				id = statusoverview.SearchID
+			case workspacehub.TabBoard:
+				id = "boardbrowser/tabs"
+			case workspacehub.TabMemory:
+				id = "memorybrowser/tabs"
+			case workspacehub.TabHistory:
+				id = historyscreen.FilterID
+			case workspacehub.TabStorage, workspacehub.TabOverview:
+				if c := app.mainSurf.Buffer().Get(hub.X, hub.Y+ui.StripHeight); c.Char == 0 || c.Char == ' ' {
+					t.Errorf("%s starts with blank space: %q", tab, paneJourneyText(app, hub))
+				}
+				continue
+			}
+			r, ok := app.screenRectOf(id)
+			if !ok || r.Empty() || r.X != hub.X || r.Y != hub.Y+ui.StripHeight || id != historyscreen.FilterID && r.W != hub.W {
+				t.Errorf("%s: %s %v not aligned with %v", tab, id, r, hub)
+			}
+		}
+	}
 }
 
 func TestWorkspacePagesReturnKeyboardToStrip(t *testing.T) {

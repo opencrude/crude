@@ -36,7 +36,7 @@ func TestStreamSeparatorVisualAcceptance(t *testing.T) {
 			Content: fmt.Sprintf("Earlier reply %d keeps **its wrapping** steady while a thought streams below; this sentence is long enough to reach the right edge.", i)})
 	}
 	app.syncAgentMessages(state.ID, false)
-	model := &streamSeparatorVisualModel{captureShell: captureShell{App: app}, owner: state.ID}
+	model := &streamSeparatorVisualModel{App: app, owner: state.ID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

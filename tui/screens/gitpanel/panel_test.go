@@ -83,8 +83,8 @@ func TestDiscardIconTargetsWorkingFile(t *testing.T) {
 	panel.SetSnapshot(snapshot(working("changed.go"), working("kept.go")))
 	host, text := mount(t, panel, 140, 20)
 	for y, row := range strings.Split(text, "\n") {
-		if i := strings.Index(row, "\uf0e2"); i >= 0 && strings.Contains(row, "changed.go") {
-			result := changeClick(host, rendering.VisibleWidth(row[:i]), y)
+		if before, _, ok := strings.Cut(row, "\uf0e2"); ok && strings.Contains(row, "changed.go") {
+			result := changeClick(host, rendering.VisibleWidth(before), y)
 			if result.Action == nil || result.Action.ID != ActionDiscard || result.Action.Payload.(gitrepo.Change).Path != "changed.go" {
 				t.Fatalf("undo arrow sent %+v", result.Action)
 			}
@@ -406,7 +406,6 @@ func TestSplitSidesCollapseAndRestore(t *testing.T) {
 func TestPreparationAndHistoryFailureNeverLeaveLoadingText(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(snapshot(working("a.txt")))
-	panel.BeginPreparation()
 	panel.SetPreparationError(context.DeadlineExceeded)
 	h, text := mount(t, panel, 140, 20)
 	if strings.Contains(text, "Preparing diff") || strings.Contains(text, "deadline exceeded") ||

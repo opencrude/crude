@@ -67,6 +67,7 @@ func New(th *theme.Theme) *Screen {
 	s := &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, section: SectionOverview, windowIndex: 1}
 	s.tabs = ui.NewTabs(TabsID, tokens)
 	s.tabs.SetChrome(ui.TabsShell)
+	s.tabs.SetRuleFullBleed(true)
 	s.syncTabs()
 	s.body = newBody(s)
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, s.body.scroll, tokens)
@@ -193,22 +194,22 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	width, height := max(0, r.W), max(0, r.H)
-	pad := min(s.tokens.PadLR(), width/8)
+	s.tabs.SetRuleBleed(0, width)
 	stripW := max(0, width-s.dockHeaderInset)
 	s.tabs.Layout(ctx, ui.Rect{X: 0, Y: 0, W: stripW, H: min(ui.StripHeight, height)})
 	// Buttons sit after the tab labels when they fit, else on their own row.
 	buttons := []*ui.Button{s.window, s.pause, s.save}
-	buttonsW := 0
+	buttonsW := len(buttons) - 1
 	for _, button := range buttons {
-		buttonsW += button.Measure(ctx, ui.Loose(width, 1)).W + 1
+		buttonsW += button.Measure(ctx, ui.Loose(width, 1)).W
 	}
 	top := min(ui.StripHeight, height)
 	labelsEnd := s.tabs.LabelRowEnd()
 	s.buttonsOnStrip = labelsEnd+2+buttonsW <= stripW
 	bx, by := stripW-buttonsW, 0
 	if !s.buttonsOnStrip {
-		bx, by = pad, top
-		if height-top < 4 || buttonsW > width-pad {
+		bx, by = 0, top
+		if height-top < 4 || buttonsW > width {
 			bx = -1 // too small: the keyboard shortcuts remain
 		} else {
 			top++
@@ -224,9 +225,13 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		bx += w + 1
 	}
 	bodyH := max(0, height-top)
-	contentW := max(0, width-2*pad-1)
-	s.body.Layout(ctx, ui.Rect{X: pad, Y: top, W: contentW, H: bodyH})
-	s.scrollbar.Layout(ctx, ui.Rect{X: max(0, width-1), Y: top, W: 1, H: bodyH})
+	area := ui.Rect{Y: top, W: width, H: bodyH}
+	// When the grid changes, measure the full row before deciding on a track.
+	// Do not reflow twice on every frame of a scrolling dashboard.
+	if old := s.body.Bounds(); old.W+s.scrollbar.Bounds().W != width || old.H != bodyH {
+		s.body.Layout(ctx, area)
+	}
+	s.body.Layout(ctx, s.scrollbar.LayoutRight(ctx, area, 0))
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {

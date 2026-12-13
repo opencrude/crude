@@ -2,6 +2,8 @@
 """Release names, redistribution material and exact two-platform manifests."""
 
 import argparse
+import base64
+import io
 import hashlib
 import json
 import os
@@ -78,8 +80,8 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(archive.read(f"licenses/{name}"), (release.ROOT / source).read_bytes())
         release.combine(self.args)
         lines = (self.output / "SHA256SUMS").read_text().splitlines()
-        self.assertEqual(len(lines), 2)
-        self.assertEqual([line[66:] for line in lines], [linux.name, windows.name])
+        self.assertEqual(len(lines), 3)
+        self.assertEqual([line[66:] for line in lines], [linux.name, windows.name, release.WINDOWS_SETUP])
         with self.assertRaises(ValueError):
             release.package(self.stage, self.output, "v0.1.0", "linux")
 
@@ -96,6 +98,28 @@ class ReleaseTests(unittest.TestCase):
         windows.write_text("corrupted in transit")
         with self.assertRaises(ValueError):
             release.combine(self.args)
+
+    def test_standalone_setup_must_be_the_archived_program(self):
+        for target in ("linux", "windows"):
+            release.package(self.stage, self.output, self.args.version, target)
+        setup = self.output / release.WINDOWS_SETUP
+        setup.write_bytes(b"other image")
+        (self.output / (setup.name + ".sha256")).write_text(f"{release.sha256(setup)}  {setup.name}\n", encoding="ascii")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            release.combine(self.args)
+
+    def test_native_payload_carries_release_material_not_scripts(self):
+        pins = {"ProfileFace": "JetBrainsMono NF, Crude RTL", "ProfileSize": 12}
+        overlay = release.windows_overlay(self.stage, pins)
+        source, replacement = next(iter(json.loads(overlay.read_text())["Replace"].items()))
+        self.assertEqual(Path(source).name, "payload_windows.go")
+        encoded = Path(replacement).read_text().split('"')[1]
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(encoded))) as archive:
+            self.assertEqual(json.loads(archive.read("setup.json")), pins)
+            self.assertEqual(archive.read("fonts/CrudeRTL-Regular.ttf"), b"CrudeRTL-Regular.ttf")
+            self.assertIn("licenses/dependency/LICENSE", archive.namelist())
+            self.assertNotIn("crude.exe", archive.namelist())
+            self.assertNotIn("install.ps1", archive.namelist())
 
     def test_missing_notices_fail_closed(self):
         (self.stage / "LICENSE-APACHE").unlink()

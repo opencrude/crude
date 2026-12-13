@@ -15,6 +15,7 @@ type VirtItem struct {
 	Label    string
 	Detail   string
 	Icon     string
+	Command  bool // an action or disclosure, not a batch target
 	Disabled bool // painted but never selected or activated
 	Payload  any
 }
@@ -28,7 +29,11 @@ type RowPainter func(buf *surface.CellBuffer, x, y, width int, item VirtItem, lo
 // Height is measured in rows; scroll offset is in rows (not item indices).
 type VirtualList struct {
 	Base
+	compact                bool
 	items                  []VirtItem
+	marks                  RowMarks
+	context                string
+	insetActions           bool
 	sel                    *SelectionModel
 	scroll                 *ScrollModel // content = total rows
 	tokens                 *TokenSet
@@ -68,6 +73,7 @@ func (v *VirtualList) SetTokens(ts *TokenSet) { v.tokens = ts }
 // When stick-to-bottom is armed, the viewport stays pinned after the rebuild.
 func (v *VirtualList) SetItems(items []VirtItem) {
 	v.items = items
+	v.marks.Retain(len(items), v.rowID)
 	v.rebuildPrefix()
 	v.sel.SetCount(len(items))
 	if i := v.sel.Index(); i < 0 || i >= len(items) || items[i].Disabled {
@@ -81,8 +87,12 @@ func (v *VirtualList) UpdateItem(index int, item VirtItem) bool {
 	if index < 0 || index >= len(v.items) {
 		return false
 	}
+	oldKey := v.rowID(index)
 	oldHeight := max(1, v.items[index].Height)
 	v.items[index] = item
+	if oldKey != v.rowID(index) {
+		v.marks.Retain(len(v.items), v.rowID)
+	}
 	if item.Disabled && v.sel.Index() == index {
 		v.selectFrom(index, 1)
 		v.revealSelection = v.selectionAnchorsScroll
@@ -335,7 +345,9 @@ func (v *VirtualList) Measure(_ LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-func (v *VirtualList) Layout(_ LayoutContext, r Rect) {
+// Layout resizes the viewport and applies the list's scroll anchor.
+func (v *VirtualList) Layout(ctx LayoutContext, r Rect) {
+	v.compact = ctx.Compact
 	v.SetBounds(r)
 	v.scroll.SetViewport(r.H)
 	if v.selectionAnchorsScroll && v.revealSelection {
@@ -348,6 +360,21 @@ func (v *VirtualList) Layout(_ LayoutContext, r Rect) {
 }
 
 func (v *VirtualList) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
+	v.paintRows(buf, originX, originY, ctx, v.hoverIdx)
+}
+
+// PaintWithHover uses the enclosing control's hit test for multi-line rows.
+func (v *VirtualList) PaintWithHover(buf *surface.CellBuffer, originX, originY int, ctx PaintContext, y int) {
+	hover := -1
+	if ctx.Hovered {
+		if absolute, ok := v.ContentRowAt(y); ok {
+			hover = v.itemAtRow(absolute)
+		}
+	}
+	v.paintRows(buf, originX, originY, ctx, hover)
+}
+
+func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, ctx PaintContext, hover int) {
 	r := v.Bounds()
 	if r.Empty() || len(v.items) == 0 {
 		return
@@ -374,7 +401,7 @@ func (v *VirtualList) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 			} else {
 				st = StateSelected
 			}
-		} else if idx == v.hoverIdx {
+		} else if idx == hover {
 			st = StateHovered
 		}
 		fg, bg := cell.NoColor, cell.NoColor
@@ -386,8 +413,23 @@ func (v *VirtualList) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 		if v.opaqueRowFill && !bg.IsDefault() {
 			FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
 		}
+		width := r.W
+		if !v.insetActions && v.context != "" && v.rowID(idx) != "" {
+			g := ResourceGutters(r.W, true, &v.marks, v.compact)
+			width -= g.Left + g.Right
+			if localRow == 0 {
+				if !v.opaqueRowFill && v.tokens != nil {
+					bg = v.tokens.Color(ColorBg)
+				}
+				g.Paint(buf, v.tokens, x, y, r.W, v.marks.Has(item.ID), false, false, idx == menuRow(ctx, v.sel.Index(), hover), bg)
+			}
+			x += g.Left
+		}
 		if v.rowPainter != nil {
-			v.rowPainter(buf, x, y, r.W, item, localRow, st, ctx, v.tokens)
+			v.rowPainter(buf, x, y, width, item, localRow, st, ctx, v.tokens)
+			if v.insetActions && localRow == 0 && v.context != "" {
+				v.marks.PaintInset(buf, v.tokens, x+width-1, y, v.rowID(idx), v.compact && idx == menuRow(ctx, v.sel.Index(), hover))
+			}
 			continue
 		}
 		// Default paint: label on first row only; continuation rows keep selection bg.
@@ -405,11 +447,80 @@ func (v *VirtualList) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 		if prefix != "" {
 			buf.WriteString(x, y, prefix, fg, bg, attr)
 		}
-		paintMenuDetail(buf, x+rendering.VisibleWidth(prefix), y, r.W-rendering.VisibleWidth(prefix), item.Label, item.Detail, fg, muted, bg, attr)
+		paintMenuDetail(buf, x+rendering.VisibleWidth(prefix), y, width-rendering.VisibleWidth(prefix), item.Label, item.Detail, fg, muted, bg, attr)
 	}
 }
 
+// SetRowActionInset lets a custom painter supply its own trailing padding
+// instead of reserving menu and checkbox columns.
+func (v *VirtualList) SetRowActionInset(inset bool) { v.insetActions = inset }
+
+// SetRowActions enables group operations for stable, variable-height resources.
+func (v *VirtualList) SetRowActions(action string) {
+	if action != v.context {
+		v.marks.Clear()
+		v.context = action
+		v.scroll.trailingControl = action != ""
+	}
+}
+func (v *VirtualList) rowID(i int) string {
+	if v.items[i].Disabled || v.items[i].Command {
+		return ""
+	}
+	return v.items[i].ID
+}
+
+// Marks returns the explicit selection, not the browsing cursor.
+func (v *VirtualList) Marks() *RowMarks { return &v.marks }
+
+// ActionRows resolves the addressed row or its exact checked group.
+func (v *VirtualList) ActionRows(id string) []VirtItem {
+	return actionRows(v.items, &v.marks, id, v.rowID)
+}
+
+// SelectionItems returns touch commands for the current result set.
+func (v *VirtualList) SelectionItems(id string) []ContextMenuItem {
+	return v.marks.Menu(id, func() { v.marks.SelectAll(len(v.items), v.rowID) })
+}
+
+// HandleGroup lets a custom navigation owner process checks before activation.
+func (v *VirtualList) HandleGroup(ctx EventContext, evt Event) (EventResult, bool) {
+	at := func(y int) int {
+		abs, ok := v.ContentRowAt(y)
+		if !ok {
+			return -1
+		}
+		return v.itemAtRow(abs)
+	}
+	g := ResourceGutters(v.Bounds().W, true, &v.marks, v.compact)
+	if v.insetActions {
+		g = InsetActions(v.compact)
+	}
+	return RowGroup[VirtItem]{Marks: &v.marks, Rows: v.items, Key: v.rowID, At: at, Select: v.SelectIndex, Index: v.sel.Index(), Action: v.context, Width: v.Bounds().W, Gutters: g}.Handle(ctx, evt)
+}
+
+// ExtendGroup applies Shift navigation to the current resource cursor.
+func (v *VirtualList) ExtendGroup(before int) {
+	if v.context != "" {
+		v.marks.Extend(len(v.items), before, v.sel.Index(), v.rowID)
+	}
+}
 func (v *VirtualList) Handle(ctx EventContext, evt Event) EventResult {
+	if v.context == "" {
+		return v.handleRow(ctx, evt)
+	}
+	if result, ok := v.HandleGroup(ctx, evt); ok {
+		return result
+	}
+	before := v.sel.Index()
+	result := v.handleRow(ctx, evt)
+	if evt.IsKey() && evt.Key.Mod.Contains(tea.ModShift) && before != v.sel.Index() {
+		v.ExtendGroup(before)
+		result.Invalidate |= InvalidateLayout
+	}
+	return result
+}
+func (v *VirtualList) handleRow(ctx EventContext, evt Event) EventResult {
 	switch evt.Kind {
 	case EventKey:
 		switch evt.Key.Code {

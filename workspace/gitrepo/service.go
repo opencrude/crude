@@ -41,6 +41,12 @@ type Change struct {
 	Area         ChangeArea
 	Code         string
 	Description  string
+	// Revision identifies the bytes a comparison of this change shows: the
+	// modes and objects Git reported and the working file's size and time.
+	// Equal revisions mean equal comparisons, so a reader reuses what it
+	// prepared. A file still being written never repeats its revision. Empty
+	// when the read did not ask for it.
+	Revision string
 }
 
 // CommitSummary is compact history data for the source-control sidebar.
@@ -106,6 +112,8 @@ type Service struct {
 	// autoFetchPaused stops background fetches after a credential failure
 	// until a remote operation the user started succeeds.
 	autoFetchPaused atomic.Bool
+	// reviewIndex reuses the decoded index while its file is unchanged.
+	reviewIndex gitReviewIndex
 }
 
 // New creates a repository service rooted at a workspace path.
@@ -165,12 +173,13 @@ func (s *Service) SnapshotWithReadTimeout(ctx context.Context, readTimeout time.
 	}
 	defer closeGitRepository(repo)
 	snapshot := Snapshot{RepositoryRoot: root}
-	status, err := readGitStatus(ctx, root, &snapshot)
+	status, evidence, err := readGitStatusEvidence(ctx, root, &snapshot, true)
 	if err != nil {
 		return Snapshot{}, err
 	}
 
 	snapshot.Changes = projectGitChanges(root, status)
+	stampGitChanges(root, snapshot.Changes, evidence)
 	if shallow, err := repo.Storer.Shallow(); err == nil {
 		snapshot.Shallow = len(shallow) > 0
 		if !slices.Equal(s.historyShallow, shallow) {

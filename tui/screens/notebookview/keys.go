@@ -1,6 +1,7 @@
 package notebookview
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -387,10 +388,8 @@ func (s *Screen) sceneOfSelected(slot *sceneSlotView) bool {
 		if sl != slot {
 			continue
 		}
-		for _, o := range c.Outputs {
-			if o == key.out {
-				return true
-			}
+		if slices.Contains(c.Outputs, key.out) {
+			return true
 		}
 	}
 	return false

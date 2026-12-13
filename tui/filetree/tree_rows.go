@@ -14,6 +14,7 @@ import (
 
 // PaintConfig holds tree paint options from the active theme.
 type PaintConfig struct {
+	PlainRoot       bool // omit the branch to a hidden root in a folder picker
 	IndentWidth     int
 	IndentBaseDepth int // offscreen common ancestry already named by the breadcrumb
 	ShowIcons       bool
@@ -104,7 +105,11 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			remainingHOff = model.HScrollOffset()
 			indentWidth = adaptiveIndentWidth(width, max(0, model.MaxVisibleDepth()-cfg.IndentBaseDepth), cfg.IndentWidth)
 		}
-		for d := cfg.IndentBaseDepth; d < node.Depth; d++ {
+		base := cfg.IndentBaseDepth
+		if cfg.PlainRoot {
+			base = max(1, base)
+		}
+		for d := base; d < node.Depth; d++ {
 			colW := 1 + indentWidth
 			if remainingHOff >= colW {
 				remainingHOff -= colW
@@ -124,7 +129,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		// Depth 0 is a child of the hidden workspace root. Those rows still
 		// get the first branch rail (├/└) so top-level folders look like
 		// they did under the old root row.
-		if node.Depth >= 0 && remainingHOff < 4 {
+		if node.Depth >= 0 && (!cfg.PlainRoot || node.Depth > 0) && remainingHOff < 4 {
 			if node.hasVisibleSiblingAfter {
 				buf.Set(x, y, cell.NewCell('├', indentFG, bg, 0))
 			} else {
@@ -211,13 +216,14 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			}
 			indicatorW += rendering.VisibleWidth(indicator.text)
 		}
-		indicatorX := ox + width
-		nameMax := width - (x - ox)
+		// Keep the same end inset with or without status indicators.
+		indicatorX := ox + width - 1
+		nameMax := indicatorX - x
 		if indicatorW > 0 {
 			indicatorX = ox + width - indicatorW - 1
 			if indicatorX-x < 2 {
 				indicators = nil
-				indicatorX = ox + width
+				indicatorX = ox + width - 1
 			} else {
 				nameMax = indicatorX - x - 1
 			}
@@ -494,13 +500,12 @@ func ApplyScrollToModel(model *Model, scroll *ui.ScrollModel) {
 	model.SetScrollOffset(scroll.Offset())
 }
 
-// SidebarContentWidth returns row width excluding gutter and scrollbar columns.
-func SidebarContentWidth(totalWidth int) int {
-	w := totalWidth - 2
-	if w < 1 {
-		return 1
+// SidebarContentWidth leaves only the painted scrollbar outside the row.
+func SidebarContentWidth(totalWidth int, scrolling bool) int {
+	if scrolling {
+		totalWidth -= ui.ScrollbarWidth
 	}
-	return w
+	return max(0, totalWidth)
 }
 
 // The rail at this depth joins the ancestor to its next sibling, not the

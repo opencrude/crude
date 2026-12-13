@@ -136,7 +136,10 @@ func (m *Model) Update(msg TreeMsg) tea.Cmd {
 		return nil
 
 	case TreeHeightMsg:
+		m.mu.Lock()
 		m.visibleHeight = msg.Height
+		m.clampScrollRangeLocked(m.visibleHeight)
+		m.mu.Unlock()
 		return nil
 
 	case TreeFilterMsg:
@@ -378,38 +381,21 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 	}
 }
 
-// handleMouseWheel processes a mouse wheel / scroll event.
+// The wheel browses the viewport, not the selection. The cursor may be
+// offscreen after a drag, and in a picker it is the confirmation target.
 func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
-	scrollLines := 3
+	delta := 3
 	switch msg.Button {
 	case tea.MouseWheelUp:
-		m.mu.Lock()
-		if m.scrollOffset > 0 {
-			m.scrollOffset -= scrollLines
-			if m.scrollOffset < 0 {
-				m.scrollOffset = 0
-			}
-		}
-		m.mu.Unlock()
-		for range scrollLines {
-			m.MoveUp()
-		}
-
+		delta = -delta
 	case tea.MouseWheelDown:
-		m.mu.Lock()
-		maxOffset := max(len(m.visibleNodes)-m.visibleHeight, 0)
-		if m.scrollOffset < maxOffset {
-			m.scrollOffset += scrollLines
-			if m.scrollOffset > maxOffset {
-				m.scrollOffset = maxOffset
-			}
-		}
-		m.mu.Unlock()
-		for range scrollLines {
-			m.MoveDown()
-		}
+	default:
+		return nil
 	}
-
+	m.mu.Lock()
+	m.scrollOffset += delta
+	m.clampScrollRangeLocked(m.visibleHeight)
+	m.mu.Unlock()
 	return nil
 }
 

@@ -26,7 +26,7 @@ func runCompactResultVisual(t *testing.T, live, resumed [][]conversation.ChatMes
 	app.subPaneProjections.SetProjectRoot(root)
 	app.Tree.Visible = false
 	app.AddOrchestrator("result-visual")
-	model := &compactResultVisualModel{captureShell: captureShell{App: app}, t: t, live: live, resumed: resumed}
+	model := &compactResultVisualModel{App: app, t: t, live: live, resumed: resumed}
 	model.install(live[0], "Failed file operations")
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

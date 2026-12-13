@@ -56,7 +56,7 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 	if err := os.WriteFile(path, []byte("LATER EXACT BYTES\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	m := &historySafetyVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: r, root: root, path: path, ctx: t.Context(), completed: map[int]bool{}}, settled: make(chan struct{}, 1)}, target: target.ID}
+	m := &historySafetyVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: r, root: root, path: path, ctx: t.Context(), completed: map[int]bool{}}, settled: make(chan struct{}, 1)}, target: target.ID}
 	if !headless {
 		m.resultPath = os.Getenv("CRUDE_HISTORY_SAFETY_RESULT")
 	}

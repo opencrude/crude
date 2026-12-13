@@ -436,7 +436,7 @@ func TestNotebookPickerVisual(t *testing.T) {
 	sh.app.Theme.Tree.Config.UseNerdFont = &nerd
 	sh.app.rootHost.SetTheme(sh.app.Theme)
 	openKernelPicker(t, sh)
-	program := tea.NewProgram(&quitOnF9{captureShell: captureShell{App: sh.app}}, tea.WithWidthMethod(ansi.GraphemeWidth))
+	program := tea.NewProgram(&quitOnF9{App: sh.app}, tea.WithWidthMethod(ansi.GraphemeWidth))
 	sh.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)

@@ -197,14 +197,10 @@ func (m *App) applyChatFileResolved(msg chatFileResolvedMsg) tea.Cmd {
 	return cmd
 }
 
-// openSourceLocation opens a file at a one-based line and column (zero means
-// none) in the pane that asked, through the shared pane-file owner.
-func (m *App) openSourceLocation(path string, line, column int) tea.Cmd {
-	return m.openSourceLocationChecked(path, line, column, false)
-}
-
-// openSourceLocationChecked with existing set opens only an open named buffer
-// or an existing file; a missing file reports a problem and creates nothing.
+// openSourceLocationChecked opens a file at a one-based line and column (zero
+// means none) in the pane that asked, through the shared pane-file owner.
+// With existing set it opens only an open named buffer or an existing file; a
+// missing file reports a problem and creates nothing.
 func (m *App) openSourceLocationChecked(path string, line, column int, existing bool) tea.Cmd {
 	if m.ws == nil || m.Win == nil || path == "" {
 		return nil

@@ -86,7 +86,7 @@ func TestChildReasoningVisualAcceptance(t *testing.T) {
 		t.Fatal("replay altered the provider trace")
 	}
 	app.switchToAgentView("child")
-	model := &childReasoningVisualModel{captureShell: captureShell{App: app}, display: display}
+	model := &childReasoningVisualModel{App: app, display: display}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

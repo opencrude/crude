@@ -1,6 +1,7 @@
 package gitdiff
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ func TestGitDiffDragKeepsReadableSyntax(t *testing.T) {
 		comparisonItem("example.go", "", source, gitrepo.AreaWorking),
 	}))
 	document.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 12})
+	lexInView(t, document)
 	buf := surface.NewCellBuffer(80, 12)
 	document.Paint(buf, 0, 0, ui.PaintContext{})
 	x, y := -1, -1
@@ -50,6 +52,63 @@ func TestGitDiffDragKeepsReadableSyntax(t *testing.T) {
 	}
 	if got := document.SelectedText(); got != strings.TrimSuffix(source, "\n") {
 		t.Fatalf("drag selected %q", got)
+	}
+}
+
+// lexInView runs the syntax jobs a shown document queues, as its owner does.
+func lexInView(t *testing.T, document *Document) {
+	t.Helper()
+	for _, result := range Highlight(t.Context(), document.SyntaxJobs(64)) {
+		result.Apply()
+	}
+}
+
+// Preparing a change set lexes nothing: the diff shows at once, and only the
+// files in view are queued for colours, each once.
+func TestDocumentLexesOnlyFilesInView(t *testing.T) {
+	const source = "var greeting = \"hello\"\n"
+	var items []gitrepo.ChangeComparison
+	for i := range 40 {
+		items = append(items, comparisonItem(fmt.Sprintf("f%02d.go", i), "", source, gitrepo.AreaWorking))
+	}
+	files := PrepareChanges(items)
+	for _, file := range files {
+		if file.spans(false) != nil || !file.needsSyntax() {
+			t.Fatalf("%s was lexed during preparation", file.Path())
+		}
+	}
+	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
+	document.SetFiles(files)
+	if jobs := document.SyntaxJobs(64); len(jobs) != 0 {
+		t.Fatal("a document that is not laid out queued syntax work")
+	}
+	// Folded files show only their headers and need no colours.
+	document.SetAllCollapsed(false)
+	document.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 12})
+	jobs := document.SyntaxJobs(64)
+	first, last := document.VisibleFileRange(document.scroll.Viewport())
+	if len(jobs) == 0 || len(jobs) != last-first+1 || len(jobs) >= len(files) {
+		t.Fatalf("queued %d jobs for files %d..%d of %d", len(jobs), first, last, len(files))
+	}
+	if again := document.SyntaxJobs(64); len(again) != 0 {
+		t.Fatal("queued files were queued again")
+	}
+	for _, result := range Highlight(t.Context(), jobs) {
+		result.Apply()
+	}
+	if document.files[0].spans(false) == nil || document.files[len(files)-1].spans(false) != nil {
+		t.Fatal("colours did not follow the files in view")
+	}
+	// A cancelled job releases its file for a later pass.
+	document.scroll.ScrollTo(document.headerRows[len(files)-1])
+	late := document.SyntaxJobs(64)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, result := range Highlight(ctx, late) {
+		result.Apply()
+	}
+	if len(late) == 0 || len(document.SyntaxJobs(64)) != len(late) {
+		t.Fatal("a cancelled job kept its files queued")
 	}
 }
 

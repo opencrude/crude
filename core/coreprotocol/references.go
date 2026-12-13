@@ -88,6 +88,7 @@ type HistoryEntry struct {
 	LastSeen    int64               `json:"last_seen"`
 }
 type HistoryCommand struct {
+	EntryIDs        []string            `json:"entry_ids,omitempty"`
 	SessionID       string              `json:"session_id"`
 	EntryID         string              `json:"entry_id,omitempty"`
 	Text            string              `json:"text,omitempty"`

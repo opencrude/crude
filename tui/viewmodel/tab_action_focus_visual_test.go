@@ -28,7 +28,7 @@ func TestTabActionFocusVisualAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	model := &tabActionFocusVisualModel{captureShell: captureShell{App: app}, t: t}
+	model := &tabActionFocusVisualModel{App: app, t: t}
 	model.openTabs()
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

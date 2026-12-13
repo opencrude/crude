@@ -79,13 +79,13 @@ type svgDocument struct {
 // isSVG reports bytes that start like an SVG document.
 func isSVG(data []byte) bool {
 	head := bytes.ToLower(data[:min(len(data), 4096)])
-	at := bytes.Index(head, []byte("<svg"))
-	if at < 0 {
+	before0, _, ok := bytes.Cut(head, []byte("<svg"))
+	if !ok {
 		return false
 	}
 	// Only a declaration, comments, a document type or white space may
 	// come before the root element.
-	before := bytes.TrimSpace(head[:at])
+	before := bytes.TrimSpace(before0)
 	return len(before) == 0 || before[0] == '<' || bytes.HasPrefix(before, []byte("\xef\xbb\xbf"))
 }
 
@@ -290,8 +290,8 @@ func svgLength(value string) (float64, bool) {
 		suffix string
 		pixels float64
 	}{{"px", 1}, {"pt", 4.0 / 3}, {"pc", 16}, {"mm", 96 / 25.4}, {"cm", 96 / 2.54}, {"in", 96}, {"em", 16}} {
-		if strings.HasSuffix(value, unit.suffix) {
-			value, scale = strings.TrimSuffix(value, unit.suffix), unit.pixels
+		if before, ok := strings.CutSuffix(value, unit.suffix); ok {
+			value, scale = before, unit.pixels
 			break
 		}
 	}

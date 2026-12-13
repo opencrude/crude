@@ -879,7 +879,7 @@ func (m *App) clampShellPopupPosition(mx, my, w, h int) (int, int) {
 }
 
 func (m *App) panelRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
-	for _, menu := range []func(tea.Mouse) *ui.ContextMenuState{m.gitRepositoryMenuAt, m.gitCommitMenuAt, m.problemsMenuAt, m.statusRowMenuAt, m.memoryRowMenuAt, m.boardRowMenuAt, m.jobsRowMenuAt, m.historyRowMenuAt} {
+	for _, menu := range []func(tea.Mouse) *ui.ContextMenuState{m.gitRepositoryMenuAt, m.gitCommitMenuAt, m.gitBranchMenuAt, m.problemsMenuAt, m.statusRowMenuAt, m.memoryRowMenuAt, m.boardRowMenuAt, m.jobsRowMenuAt, m.historyRowMenuAt} {
 		if state := menu(mouse); state != nil {
 			return state
 		}

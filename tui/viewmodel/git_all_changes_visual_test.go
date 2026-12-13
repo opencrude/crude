@@ -56,7 +56,7 @@ func TestGitAllChangesVisual(t *testing.T) {
 	app.toggleWorkspacePanel(termdock.PanelGit)
 	app.setTermDockHeight(max(12, h*3/5))
 	runAppCommand(t, app, app.refreshSourceControl())
-	program := tea.NewProgram(&quitOnF9{captureShell: captureShell{App: app}}, tea.WithWidthMethod(ansi.GraphemeWidth))
+	program := tea.NewProgram(&quitOnF9{App: app}, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)

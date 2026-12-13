@@ -27,11 +27,11 @@ func ValidatePath(path string, directory bool) error {
 	}
 	owner, _, err := sd.Owner()
 	if err != nil || owner == nil || !windows.EqualSid(owner, user.User.Sid) {
-		return errors.New("core owner path belongs to another Windows identity: " + path)
+		return &os.PathError{Op: "another Windows account owns this item", Path: path, Err: os.ErrPermission}
 	}
 	dacl, _, err := sd.DACL()
 	if err != nil || dacl == nil {
-		return errors.New("core owner path requires a private DACL: " + path)
+		return &os.PathError{Op: "Windows permissions do not protect this item", Path: path, Err: os.ErrPermission}
 	}
 	for i := uint16(0); i < dacl.AceCount; i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
@@ -46,7 +46,7 @@ func ValidatePath(path string, directory bool) error {
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
 		if ace.Mask != 0 && !sid.IsWellKnown(windows.WinCreatorOwnerRightsSid) && !windows.EqualSid(sid, user.User.Sid) && !sid.IsWellKnown(windows.WinLocalSystemSid) && !sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
-			return errors.New("core owner path grants another Windows identity access: " + path)
+			return &os.PathError{Op: "another Windows account has access to this item", Path: path, Err: os.ErrPermission}
 		}
 	}
 	return nil
@@ -84,7 +84,7 @@ func SecurePath(path string, directory bool) error {
 		return errors.New("core owner path requires a private DACL")
 	}
 	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, owner, nil, dacl, nil); err != nil {
-		return err
+		return &os.PathError{Op: "protect", Path: path, Err: err}
 	}
 	return ValidatePath(path, directory)
 }

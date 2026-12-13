@@ -80,10 +80,28 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 			action()
 		}
 	}
+	list := m.git.panel.HistoryRows()
+	rows := list.ActionRows(commit.Hash)
+	if len(rows) > 1 {
+		var hashes, subjects []string
+		for _, r := range rows {
+			hashes = append(hashes, r.ID)
+			subjects = append(subjects, r.Label)
+		}
+		menu := ui.QuickMenu(fmt.Sprintf("%d commits", len(rows)), ui.ContextMenuItem{Label: "Copy commit hashes", Action: run(func() { m.copyToClipboard(strings.Join(hashes, "\n")) })}, ui.ContextMenuItem{Label: "Copy subjects", Action: run(func() { m.copyToClipboard(strings.Join(subjects, "\n")) })})
+		if _, ok := m.gitPanelService().(shellport.GitHistory); ok && len(rows) == 2 {
+			menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: "Compare selected commits", Action: run(func() {
+				m.runDetachedAsyncCmd(m.readGitComparison(snapshot, gitrepo.BranchCompareQuery{Base: hashes[1], Target: hashes[0]}, gitRefCommitDetail(hashes[1]), gitRefCommitDetail(hashes[0])))
+			})})
+		}
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: list.SelectionItems(commit.Hash)})
+		return menu
+	}
 	menu := ui.QuickMenu("Commit "+gitRefCommitDetail(commit.Hash),
 		ui.ContextMenuItem{Label: "Open commit", Action: run(func() { m.runDetachedAsyncCmd(m.openGitCommitReview(commit)) })},
 		ui.ContextMenuItem{Label: "Copy commit hash", Action: run(func() { m.copyToClipboard(commit.Hash) })},
 	)
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: list.SelectionItems(commit.Hash)})
 	menu.Sections[0].SectionLabel = gitRefCommitDetail(commit.Hash) + "  " + gitRefStashSubject(commit.Subject)
 	if !canResolve {
 		return menu

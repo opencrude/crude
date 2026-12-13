@@ -229,11 +229,13 @@ image, audio, embedded-resource and resource-link
 results, progress, timeouts and cancellation. Declared output schemas participate
 in fingerprints and structured-output validation; external schema references are
 not fetched. Encoded projected content has a 1 MiB budget; oversized content fails
-explicitly. Model modality and wire support still govern media admission. Roots
-use official file-URI roots/list behavior for the resolved execution directory;
-roots are context, not a filesystem sandbox. Composer resource/prompt previews
-are text-only. Sampling, URL elicitation, task extensions, rich MCP apps and optional
-remote UI channels are unsupported and not advertised. Resume starts no connection,
+explicitly. Model modality and wire support still govern media admission. A
+stdio server starts in the resolved execution directory; that directory is
+context, not a filesystem sandbox. Composer resource/prompt previews are
+text-only. Roots, sampling and logging (deprecated in protocol 2026-07-28,
+SEP-2577), URL elicitation, task extensions, rich MCP apps and optional remote
+UI channels are unsupported and not advertised. Pass other paths through tool
+parameters or the connection configuration. Resume starts no connection,
 download, update or tool replay.
 
 ### Search methods for web search

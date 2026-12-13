@@ -234,9 +234,7 @@ func (r *Renderer) parallel(n int, fn func(int)) {
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				i := int(next.Add(1)) - 1
 				if i >= n {
@@ -244,7 +242,7 @@ func (r *Renderer) parallel(n int, fn func(int)) {
 				}
 				fn(i)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

@@ -149,7 +149,7 @@ func TestSessionStartNativeCapture(t *testing.T) {
 	app.sessions.lifecyclePending = true
 	app.sessions.lifecycleSequence++
 	app.sessions.noteSessionRequested()
-	v := &sessionStartCapture{captureShell: captureShell{App: app}}
+	v := &sessionStartCapture{App: app}
 	p := tea.NewProgram(v)
 	app.SetProgram(p)
 	defer app.SetProgram(nil)

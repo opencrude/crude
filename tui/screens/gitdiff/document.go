@@ -3,6 +3,7 @@ package gitdiff
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -262,18 +263,69 @@ func (document *Document) sourceGeometryStatus() string {
 	return ""
 }
 
+// sameFiles compares identities, not bytes: a fingerprint binds a
+// comparison's exact bytes, modes and objects, and a progressive load
+// republishes thousands of files many times.
 func sameFiles(a, b []File) bool {
 	if len(a) != len(b) || len(a) == 0 {
 		return false
 	}
 	for index := range a {
 		x, y := &a[index], &b[index]
-		if x.Key != y.Key || x.Note != y.Note || x.Comparison.Fingerprint != y.Comparison.Fingerprint ||
-			!bytes.Equal(x.Comparison.Before, y.Comparison.Before) || !bytes.Equal(x.Comparison.After, y.Comparison.After) {
+		if x.Key != y.Key || x.Note != y.Note || x.pending != y.pending || x.Change.Revision != y.Change.Revision ||
+			x.Comparison.Fingerprint != y.Comparison.Fingerprint || len(x.blocks) != len(y.blocks) ||
+			len(x.Comparison.Before) != len(y.Comparison.Before) || len(x.Comparison.After) != len(y.Comparison.After) ||
+			x.Comparison.Fingerprint == "" && (!bytes.Equal(x.Comparison.Before, y.Comparison.Before) || !bytes.Equal(x.Comparison.After, y.Comparison.After)) {
 			return false
 		}
 	}
 	return true
+}
+
+// SyntaxJobs queues lexing for the files in view and one screen either side,
+// at most limit files. Hidden or empty documents queue nothing.
+func (document *Document) SyntaxJobs(limit int) []SyntaxJob {
+	if document.Bounds().Empty() || len(document.files) == 0 || limit <= 0 {
+		return nil
+	}
+	first, last := document.VisibleFileRange(document.scroll.Viewport())
+	var jobs []SyntaxJob
+	for index := first; index <= last && len(jobs) < limit; index++ {
+		file := &document.files[index]
+		if !file.needsSyntax() || document.fileCollapsed(index) {
+			continue
+		}
+		file.syntax.queued = true
+		jobs = append(jobs, SyntaxJob{slot: file.syntax, path: file.Comparison.Path, comparison: file.Comparison})
+	}
+	return jobs
+}
+
+// VisibleFileRange is the first and last file index whose rows intersect the
+// viewport widened by margin rows on each side. An empty document reports
+// first > last.
+func (document *Document) VisibleFileRange(margin int) (first, last int) {
+	if len(document.headerRows) == 0 {
+		return 0, -1
+	}
+	top := max(0, document.scroll.Offset()-margin)
+	bottom := document.scroll.Offset() + document.scroll.Viewport() + margin
+	first = max(0, sort.SearchInts(document.headerRows, top+1)-1)
+	last = max(first, sort.SearchInts(document.headerRows, bottom)-1)
+	return first, min(last, len(document.files)-1)
+}
+
+// AppendVisibleKeys appends the keys of the files VisibleFileRange reports.
+// A hidden document appends nothing.
+func (document *Document) AppendVisibleKeys(keys []string, margin int) []string {
+	if document.Bounds().Empty() {
+		return keys
+	}
+	first, last := document.VisibleFileRange(margin)
+	for index := first; index <= last; index++ {
+		keys = append(keys, document.files[index].Key)
+	}
+	return keys
 }
 
 func (document *Document) SetPresentation(presentation Presentation) {
@@ -648,7 +700,7 @@ func layoutTrailingActions(actions []headerAction, width, leading int) ([]header
 }
 
 func (document *Document) statsText(file *File) string {
-	if file.Note != "" {
+	if file.Note != "" || file.pending {
 		return ""
 	}
 	return fmt.Sprintf("+%d −%d", file.Added, file.Removed)
@@ -825,10 +877,10 @@ func (document *Document) paintUnifiedLine(buf *surface.CellBuffer, x, y, index 
 	muted := document.tokens.Color(ui.ColorMuted)
 	buf.WriteString(x, y, fmt.Sprintf("%*s %*s ", document.numberW, old, document.numberW, next), muted, fill, 0)
 	buf.WriteString(x+2*document.numberW+2, y, mark, document.tokens.Color(markRole), fill, cell.AttrBold)
-	text, spans, source := file.after, file.afterSyntax, file.afterSource
+	text, spans, source := file.after, file.spans(false), file.afterSource
 	number := r.new
 	if r.lk == lineDeleted {
-		text, spans, source, number = file.before, file.beforeSyntax, file.beforeSource, r.old
+		text, spans, source, number = file.before, file.spans(true), file.beforeSource, r.old
 	}
 	body := document.sourceRect(sideUnified)
 	document.paintSource(buf, x+body.X, y, body.W, text, source, spans, number, fill, index, sideUnified)
@@ -858,8 +910,8 @@ func (document *Document) paintSplitLine(buf *surface.CellBuffer, x, y, index in
 	if r.lk != lineContext {
 		oldKind, newKind = lineDeleted, lineAdded
 	}
-	side(document.oldPane, r.old, file.before, file.beforeSource, file.beforeSyntax, oldKind, sideOld)
-	side(document.newPane, r.new, file.after, file.afterSource, file.afterSyntax, newKind, sideNew)
+	side(document.oldPane, r.old, file.before, file.beforeSource, file.spans(true), oldKind, sideOld)
+	side(document.newPane, r.new, file.after, file.afterSource, file.spans(false), newKind, sideNew)
 }
 
 func (document *Document) paintSource(buf *surface.CellBuffer, x, y, width int, lines []string, source diffview.SourceLines, syntax [][]diffview.SyntaxSpan, number int, fill cell.Color, rowIndex, side int) {

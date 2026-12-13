@@ -40,7 +40,7 @@ func TestMainPaneVisualAcceptance(t *testing.T) {
 		}
 	}
 	openEditorTabs(t, app, "main.go", "notes.md")
-	model := &mainPaneVisualModel{captureShell: captureShell{App: app}, t: t}
+	model := &mainPaneVisualModel{App: app, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

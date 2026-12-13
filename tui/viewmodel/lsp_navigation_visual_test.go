@@ -139,7 +139,7 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 	remoteJourneyCreate(t, shell)
 	m := &navigationVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root,
+			controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root,
 				path: filepath.Join(root, "caller.go"), ctx: t.Context(), completed: map[int]bool{}},
 			settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_NAVIGATION_VISUAL_RESULT"),
 		},

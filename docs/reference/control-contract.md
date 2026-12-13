@@ -56,7 +56,7 @@ value ceiling, domain and shell workers can return a bounded first page.
 Use `operation.output` or `shell.output` as indicated by `view`, with `next`
 as `arguments.page`. Join the JSON string records in order. This does not
 execute the original command. The existing inspection retention limits apply
-(two minutes, four snapshots per owner, 4 MiB per encoded observation). If
+(ten minutes, four snapshots per owner, 4 MiB per encoded observation). If
 retention fails or expires, narrow the read or inspect the original mutation
 receipt. Never reissue a mutation to retrieve its result.
 
@@ -416,8 +416,12 @@ same native/MCP gateway and immutable external launch grants.
 panel's filter and display order. Each problem appears once, including diagnostics
 under collapsed file groups, with 1-based positions, severity, code, source, and
 evidence state. `group_collapsed` marks rows not expanded on screen. A file
-with a superseded report is a `file_status` record, without old messages or
-positions. Workspace problem inspection also omits those details.
+with a superseded report has one `file_status` record. Its last report follows
+as `previous_diagnostic` records: the panel paints only fresh evidence, but a
+reader keeps what the file had before the edit. Their positions can have moved
+and the findings can already be fixed. `page.view=summary` returns one `group`
+record per severity, tool and code with a count and up to three examples, then
+one `file` record per path, so a dense panel is triaged in one page.
 `page.view=analysis` pages the panel's project check status. `page.filter`
 narrows a read without changing the user filter. Continue with the exact `next`
 page from the same observation. `model_at` is when the shell installed its model,
@@ -439,10 +443,14 @@ Read dense output like a large file:
 
 1. Start with a small summary or a narrow view/filter.
 2. Pass the returned `next` object as `arguments.page`, omitting seconds/points.
-3. Continue using that immutable `snapshot_id`; offsets count records. Do not mix
-   pages from fresh samples. A fresh read omits snapshot_id and starts at zero.
-4. Invalid ranges, changed selectors and expired/foreign snapshots fail with
-   recovery guidance. Empty/end pages are valid; past-end offsets are not.
+3. Continue using that immutable `snapshot_id`; offsets count records. A fresh
+   read omits snapshot_id and may start at any offset; its notes say that it is
+   a new observation.
+4. An expired `snapshot_id` echoed with its `next` selectors is collected again
+   at the requested offset. The notes name the expired snapshot, because rows
+   can differ from the pages already read. Invalid ranges, changed selectors and
+   foreign snapshots fail with recovery guidance. Empty/end pages are valid;
+   past-end offsets are not.
    A too-small byte budget names the first unreturned record and supplies an
    exact same-snapshot retry request with the maximum budget. It never silently
    skips that record or forces a fresh sample to recover readable evidence.
@@ -451,7 +459,7 @@ Read dense output like a large file:
 |---|---|
 | Default page | 12 records / 16 KiB actual encoded JSON |
 | Maximum page | 64 records / 48 KiB, below the 64 KiB control-value ceiling |
-| Observation retention | 2 minutes, 16 observations / 16 MiB encoded evidence per Store, at most 4 per exact owner |
+| Observation retention | 10 minutes, 16 observations / 16 MiB encoded evidence per Store, at most 4 per exact owner |
 | Single retained observation | 4 MiB encoded evidence; narrower selectors required above it |
 | Concurrent fresh collection | 4 per Store; no background polling or persistent diagnostic cache |
 | Runtime inventory | At most 2,048 records, explicit source partial flag when omitted |
@@ -459,7 +467,7 @@ Read dense output like a large file:
 
 These are delivery/encoded-retention limits, **not a hard process-heap ceiling**:
 owner snapshot construction and detached Go objects also consume memory/work.
-Expired evidence is rejected and reclaimed on fresh collection; no eviction timer
+Expired evidence is reclaimed on the next collection; no eviction timer
 runs during ordinary work. A restart loses live observation IDs, not journalled
 tool-result evidence. A complete page stream covers its selected record set, not
 all historical telemetry or all OS permissions. Missing, unobserved, folded,

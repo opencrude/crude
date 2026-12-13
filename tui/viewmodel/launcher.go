@@ -68,6 +68,12 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 		return nil
 	}
 	switch msg.Action {
+	case "launcher.row-menu":
+		rect, _ := m.screenRectOf(launcher.WorkspaceListID)
+		return m.openRowMenu(rect, func(y int) bool {
+			entry := msg.Screen.WorkspaceItemAt(0, y)
+			return entry != nil && entry.Path == msg.TargetID
+		}, m.launcherWorkspaceMenu(msg.TargetID))
 	case "launcher.retry":
 		m.refreshLauncherAsync(m.ws.RootPath())
 	case "skills.manage":

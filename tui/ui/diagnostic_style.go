@@ -38,11 +38,8 @@ func DiagnosticCount(severity, n int, nerd bool) string {
 	if n <= 0 {
 		return ""
 	}
-	glyph := DiagnosticGlyph(severity, nerd)
-	if nerd {
-		return glyph + strconv.Itoa(n)
-	}
-	return strconv.Itoa(n) + glyph
+	icon := ActionIcon{Text: DiagnosticGlyph(severity, false), Nerd: DiagnosticGlyph(severity, true)}
+	return icon.Count(nerd, strconv.Itoa(n))
 }
 
 // DiagnosticSummary formats the aggregate editor, tree and workspace counts.

@@ -15,8 +15,7 @@ func TestCreateFolderPickerKeyboardValidationAndLifecycle(t *testing.T) {
 	screen, host := pickerHost(t, ModeFolder)
 	host.Focus(ListID)
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown}) // selected folder is the parent
-	host.Focus(ActionsID)
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	host.Layout()
 	if result.Cmd != nil || !screen.CreatingFolder() || host.Focused() != FolderNameID {
@@ -25,7 +24,10 @@ func TestCreateFolderPickerKeyboardValidationAndLifecycle(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 14)
 	host.Paint(buf)
 	text := pickerBufferText(buf)
-	for _, want := range []string{"NEW FOLDER", "Create in", "src", "Folder name", "Create", "Cancel"} {
+	if screen.actions.Bounds().Y != screen.folderName.Bounds().Y || screen.tree.Bounds().Empty() || screen.folderName.Bounds().Y != screen.tree.Bounds().Y+1 || strings.Contains(text, "NEW FOLDER") {
+		t.Fatal("name field did not follow its parent in the tree:\n" + text)
+	}
+	for _, want := range []string{"Search folders", "src", "Folder name", "Create", "Cancel"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("creation screen missing %q:\n%s", want, text)
 		}
@@ -97,11 +99,11 @@ func TestNewFolderOnlyInWorkspacePickerAndBounded(t *testing.T) {
 
 func TestNewFolderMouseAndUnknownOutcomeDoesNotReplay(t *testing.T) {
 	screen, host := pickerHost(t, ModeFolder)
-	b, ok := screen.actions.ButtonBounds("filepicker.new-folder")
-	if !ok {
+	b := screen.newFolder.Bounds()
+	if b.Empty() {
 		t.Fatal("New Folder button is missing")
 	}
-	host.Handle(tea.MouseClickMsg{X: b.X + 1, Y: screen.actions.Bounds().Y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseClickMsg{X: b.X + 1, Y: b.Y, Button: tea.MouseLeft})
 	host.Layout()
 	if !screen.CreatingFolder() || host.Focused() != FolderNameID {
 		t.Fatal("pointer did not enter the folder name field")
@@ -131,5 +133,100 @@ func TestNewFolderReverseTabReachesCancel(t *testing.T) {
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if screen.CreatingFolder() {
 		t.Fatal("reverse Tab did not focus Cancel")
+	}
+}
+
+func TestDrivesNavigateAndCancelKeepsFilteredParent(t *testing.T) {
+	s, h := pickerHost(t, ModeFolder)
+	s.SetDrives([]string{`C:\`, `D:\`})
+	h.Resize(38, 12)
+	h.Layout()
+	buf := surface.NewCellBuffer(38, 12)
+	h.Paint(buf)
+	places := s.drives.Bounds()
+	if places.Empty() || places.X+places.W >= s.tree.Bounds().X || places.Y != s.tree.Bounds().Y || strings.Contains(pickerBufferText(buf), "[ C: ]") {
+		t.Fatalf("locations must be beside the folders:\n%s", pickerBufferText(buf))
+	}
+	row := -1
+	for y := range places.H {
+		if strings.Contains(strings.Split(pickerBufferText(buf), "\n")[places.Y+y], "D:") {
+			row = y
+			break
+		}
+	}
+	if row < 0 {
+		t.Fatal("D: is not in the location list")
+	}
+	result := h.Handle(tea.MouseClickMsg{X: places.X + 2, Y: places.Y + row, Button: tea.MouseLeft})
+	nav := commandMessage[NavigateMsg](t, result)
+	if nav.Path != `D:\` || !nav.ValidFor(s) {
+		t.Fatal(nav)
+	}
+	s.FocusFilter()
+	h.Handle(tea.KeyPressMsg{Code: 's', Text: "s"})
+	h.Handle(tea.KeyPressMsg{Code: 'c', Text: "c"})
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	before := s.FocusedPath()
+	button := s.newFolder.Bounds()
+	if button.Empty() {
+		t.Fatal("New Folder is not reachable")
+	}
+	h.Handle(tea.MouseClickMsg{X: button.X + 1, Y: button.Y, Button: tea.MouseLeft})
+	h.Layout()
+	if s.tree.Bounds().Empty() || !s.tree.Bounds().Contains(s.folderName.Bounds().X, s.folderName.Bounds().Y) {
+		t.Fatalf("New Folder: tree=%v field=%v focus=%s", s.tree.Bounds(), s.folderName.Bounds(), h.Focused())
+	}
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if s.filter.field.Value() != "sc" || s.FocusedPath() != before {
+		t.Fatal("cancel lost the search or selected parent")
+	}
+}
+
+func TestWorkspacePickerLocationsAndDraftSurviveResize(t *testing.T) {
+	s, h := pickerHost(t, ModeFolder)
+	var roots []string
+	for letter := 'A'; letter <= 'Z'; letter++ {
+		roots = append(roots, string(letter)+`:\`)
+	}
+	s.SetDrives(roots)
+	for _, width := range []int{90, 38, 30} {
+		h.Resize(width, 10)
+		h.Layout()
+		if s.tree.Bounds().H < 4 || s.drives.Bounds().H != s.tree.Bounds().H {
+			t.Fatalf("drives displaced the folders at %d: %v", width, s.tree.Bounds())
+		}
+	}
+	h.Focus(FilterID)
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if h.Focused() != DrivesID {
+		t.Fatal("cannot focus locations")
+	}
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyEnd})
+	nav := commandMessage[NavigateMsg](t, h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if nav.Path != `Z:\` {
+		t.Fatal(nav.Path)
+	}
+	h.Focus(ListID)
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "filepicker.new-folder"})
+	h.Handle(tea.PasteMsg{Content: "Draft"})
+	for _, w := range []int{90, 44, 32, 90} {
+		h.Resize(w, 12)
+		h.Layout()
+		b := surface.NewCellBuffer(w, 12)
+		h.Paint(b)
+		text := pickerBufferText(b)
+		f := s.folderName.Bounds()
+		if !s.tree.Bounds().Contains(f.X, f.Y) || f.Y != s.tree.Bounds().Y+1 || !strings.Contains(text, "Draft") || !strings.Contains(text, "Create") || !strings.Contains(text, "Cancel") {
+			t.Fatalf("draft at %d: %v\n%s", w, f, text)
+		}
+	}
+	cancel, ok := s.actions.ButtonBounds("filepicker.create.cancel")
+	if !ok {
+		t.Fatal("missing inline cancel")
+	}
+	h.Handle(tea.MouseClickMsg{Button: tea.MouseLeft, X: s.actions.Bounds().X + cancel.X + 1, Y: s.actions.Bounds().Y + cancel.Y})
+	if s.CreatingFolder() || s.FocusedPath() != pickerPath("src") {
+		t.Fatal("inline Cancel lost the parent")
 	}
 }

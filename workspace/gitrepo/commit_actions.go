@@ -99,7 +99,7 @@ func (s *Service) previewCommitAction(ctx context.Context, selection CommitSelec
 	if err != nil {
 		return CommitActionPreview{}, err
 	}
-	files, err := parseGitStatusZ(out, &status)
+	files, err := parseGitStatusZ(out, &status, nil)
 	if err != nil {
 		return CommitActionPreview{}, err
 	}

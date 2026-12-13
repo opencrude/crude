@@ -78,7 +78,7 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 	if err := os.WriteFile(path, []byte("FEATURE NEEDLE\n\nConnected file and project-search evidence.\nNo production files are changed.\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	m := &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}, phases: map[int]int{}, settled: make(chan struct{}, 1)}
+	m := &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}, phases: map[int]int{}, settled: make(chan struct{}, 1)}
 	if !headless {
 		m.resultPath = os.Getenv("CRUDE_FEATURE_VISUAL_RESULT")
 	}

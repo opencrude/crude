@@ -24,8 +24,8 @@ func (f *fakeClientFiles) RootPath() string { return f.root }
 func (f *fakeClientFiles) BrowseDirectory(context.Context, string) ([]coreprotocol.ClientDirectoryEntry, error) {
 	return f.entries, nil
 }
-func (f *fakeClientFiles) BrowseExternalDirectory(ctx context.Context, path string) ([]coreprotocol.ClientDirectoryEntry, error) {
-	return f.BrowseDirectory(ctx, path)
+func (f *fakeClientFiles) BrowseExternalDirectory(ctx context.Context, path string) (coreprotocol.ExternalDirectory, error) {
+	return coreprotocol.ExternalDirectory{Entries: f.entries}, nil
 }
 func (f *fakeClientFiles) CatalogFiles(context.Context, bool) (pathbrowse.Catalog, error) {
 	return pathbrowse.Catalog{}, nil

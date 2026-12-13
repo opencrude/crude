@@ -232,7 +232,7 @@ func TestPreviousAgentMenu(t *testing.T) {
 		}
 	}
 	got := strings.Join(labels, ",")
-	if got != "Open agent,Clear session…,Copy title,Copy agent name,Copy first prompt,New agent,Show previous agents" || open == nil || !clearAvailable {
+	if got != "Open agent,Clear session…,Copy title,Copy agent name,Copy first prompt,New agent,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
 		t.Fatalf("menu=%s open=%v clear=%v", got, open != nil, clearAvailable)
 	}
 	open()

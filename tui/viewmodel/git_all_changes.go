@@ -112,7 +112,7 @@ func (m *App) toggleGitChangesScope() tea.Cmd {
 	m.git.panel.SetAllRepositoryChanges(all)
 	m.focusGitPanelControl(m.git.panel.PreferredFocus())
 	if !all {
-		return m.prepareGitChangesIfVisible()
+		return nil
 	}
 	m.git.queueAllChanges(false)
 	m.projectGitAllChanges(true)
@@ -142,7 +142,7 @@ func (m *App) revealGitRepositoryChange(key string) tea.Cmd {
 	if !m.git.panel.SelectChange(key) {
 		m.Feedback.NotifyError("This change is no longer listed. Refresh Changes and try again.")
 	}
-	return m.prepareGitChangesIfVisible()
+	return nil
 }
 
 // gitRepositoryListed reports whether root is the open repository or an exact

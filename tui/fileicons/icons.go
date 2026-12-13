@@ -11,6 +11,12 @@ import (
 	devicons "github.com/epilande/go-devicons"
 )
 
+// Folder and OpenFolder are the paired directory glyphs in the shipped font.
+const (
+	Folder     = "\uf07b"
+	OpenFolder = "\uf07c"
+)
+
 // NerdFont applies an explicit choice or uses the process-wide font probe.
 func NerdFont(choice *bool) bool {
 	if choice != nil {

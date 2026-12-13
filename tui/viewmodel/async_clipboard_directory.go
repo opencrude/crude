@@ -102,6 +102,7 @@ type directoryAsyncResultMsg struct {
 	generation uint64
 	intent     filepickerscreen.IntentToken
 	listing    pathbrowse.DirectoryListing
+	drives     []string
 	expand     bool
 	err        error
 }
@@ -711,11 +712,13 @@ func (m *App) beginDirectoryAsyncLoadInternal(
 			}
 		}
 		type browseResult struct {
+			drives  []string
 			listing pathbrowse.DirectoryListing
 			err     error
 		}
 		done := make(chan browseResult, 1)
 		go func() {
+			var drives []string
 			var listing pathbrowse.DirectoryListing
 			var err error
 			if remote {
@@ -729,11 +732,13 @@ func (m *App) beginDirectoryAsyncLoadInternal(
 					}
 				}()
 				entries, readErr := files.BrowseExternalDirectory(ctx, path)
-				listing, err = clientDirectoryListing(files.CanonicalClientPath(path), entries), readErr
+				listing, err = clientDirectoryListing(files.CanonicalClientPath(path), entries.Entries), readErr
+				drives = entries.Drives
 			} else {
 				listing, err = browse(path)
+				drives = pathbrowse.Drives()
 			}
-			done <- browseResult{listing: listing, err: err}
+			done <- browseResult{listing: listing, drives: drives, err: err}
 		}()
 		timer := time.NewTimer(directoryAsyncTimeout)
 		defer timer.Stop()
@@ -741,7 +746,7 @@ func (m *App) beginDirectoryAsyncLoadInternal(
 		case result := <-done:
 			return directoryAsyncResultMsg{
 				target: target, generation: generation, intent: intent,
-				expand: expand, listing: result.listing, err: result.err,
+				expand: expand, listing: result.listing, drives: result.drives, err: result.err,
 			}
 		case <-cancel:
 			return directoryAsyncResultMsg{target: target, generation: generation, intent: intent, expand: expand}
@@ -784,11 +789,13 @@ func (m *App) applyDirectoryAsyncResult(result directoryAsyncResultMsg) {
 		}
 		return
 	}
-	result.target.CompleteAsyncDirectoryLoadFor(
+	if result.target.CompleteAsyncDirectoryLoadFor(
 		result.intent,
 		result.listing.Path,
 		pickerEntries(result.listing.Entries),
-	)
+	) && !result.expand {
+		result.target.SetDrives(result.drives)
+	}
 	m.markFilePickerDirty()
 }
 

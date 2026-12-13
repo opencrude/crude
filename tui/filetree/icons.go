@@ -136,10 +136,10 @@ func (r *IconResolver) dirIcon(expanded bool) IconResult {
 	if r.UseNerdFont {
 		if expanded {
 			// nf-fa-folder_open
-			return IconResult{Icon: "\uf07c", Color: r.DirColor}
+			return IconResult{Icon: fileicons.OpenFolder, Color: r.DirColor}
 		}
 		// nf-fa-folder
-		return IconResult{Icon: "\uf07b", Color: r.DirColor}
+		return IconResult{Icon: fileicons.Folder, Color: r.DirColor}
 	}
 	if expanded {
 		return IconResult{Icon: r.expandedGlyph(true), Color: r.DirColor}

@@ -60,7 +60,7 @@ func runEditorActionsVisual(t *testing.T, headless bool, width, height int) {
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
 	m := &editorActionsVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}},
+		controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}},
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_EDITOR_ACTIONS_RESULT"),
 	}}
 	var workers sync.WaitGroup

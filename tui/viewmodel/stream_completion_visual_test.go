@@ -30,7 +30,7 @@ func TestStreamCompletionVisualAcceptance(t *testing.T) {
 		app.appendActiveMessage(message)
 	}
 	app.composer.input.SetInput("This next draft must stay unsent.")
-	m := &streamCompletionVisualModel{captureShell: captureShell{App: app}, t: t}
+	m := &streamCompletionVisualModel{App: app, t: t}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

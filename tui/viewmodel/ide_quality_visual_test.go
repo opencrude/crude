@@ -34,7 +34,7 @@ func TestIDEQualityVisualAcceptance(t *testing.T) {
 	}
 	openEditorTabs(t, app, "notes.md", "sample.go")
 	app.EditorState.Editor.ReplaceDocument(strings.ReplaceAll(short, "landing_target", "landing_target refined"))
-	model := &ideQualityVisualModel{captureShell: captureShell{App: app}, t: t, before: short, source: path}
+	model := &ideQualityVisualModel{App: app, t: t, before: short, source: path}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	if _, err := p.Run(); err != nil {

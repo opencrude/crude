@@ -1,5 +1,6 @@
 # Binaries and compiled artifacts
 crude
+!scripts/winget/manifests/o/OpenCrude/Crude/
 *.exe
 *.exe~
 *.dll

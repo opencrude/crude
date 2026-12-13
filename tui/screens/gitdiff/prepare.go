@@ -59,9 +59,112 @@ type File struct {
 	Removed    int
 
 	before, after             []string
-	beforeSyntax, afterSyntax [][]diffview.SyntaxSpan
 	beforeSource, afterSource diffview.SourceLines
 	blocks                    []block
+	// syntax is lexed after the file is shown (see SyntaxJob). Copies of a
+	// File share it, so every document showing the file gains colours at
+	// once. Nil when the file has no lexable text.
+	syntax *fileSyntax
+	// pending marks a placeholder for a change whose comparison is still
+	// loading (PendingFile).
+	pending bool
+}
+
+// fileSyntax holds both sides' syntax spans once lexed. Only the update
+// goroutine writes it: workers return SyntaxResults that Apply installs.
+type fileSyntax struct {
+	before, after [][]diffview.SyntaxSpan
+	ready, queued bool
+}
+
+// PendingFile is a placeholder for a listed change whose comparison has not
+// loaded yet. Documents show its header and a loading note.
+func PendingFile(change gitrepo.Change) File {
+	return File{Key: ChangeKey(change), Change: change, Note: "Loading changes…", pending: true}
+}
+
+// Pending reports a PendingFile placeholder.
+func (file *File) Pending() bool { return file.pending }
+
+// Bytes is the size of the retained comparison, for memory budgets.
+func (file *File) Bytes() int {
+	return len(file.Comparison.Before) + len(file.Comparison.After)
+}
+
+func (file *File) spans(before bool) [][]diffview.SyntaxSpan {
+	if file.syntax == nil || !file.syntax.ready {
+		return nil
+	}
+	if before {
+		return file.syntax.before
+	}
+	return file.syntax.after
+}
+
+// needsSyntax reports a file whose colours are neither lexed nor queued.
+func (file *File) needsSyntax() bool {
+	return file.syntax != nil && !file.syntax.ready && !file.syntax.queued
+}
+
+// SyntaxJob lexes one shown file off the update goroutine. Documents queue
+// jobs for the files in view, so a large change set never lexes files nobody
+// looks at.
+type SyntaxJob struct {
+	slot       *fileSyntax
+	path       string
+	comparison gitrepo.Comparison
+}
+
+// SyntaxResult is one lexed file. Apply it on the update goroutine.
+type SyntaxResult struct {
+	slot          *fileSyntax
+	before, after [][]diffview.SyntaxSpan
+	done          bool
+}
+
+// Apply installs the spans. An unfinished result (cancelled or failed) only
+// releases the file so a later pass can queue it again.
+func (result SyntaxResult) Apply() {
+	result.slot.queued = false
+	if result.done {
+		result.slot.before, result.slot.after, result.slot.ready = result.before, result.after, true
+	}
+}
+
+// Highlight lexes jobs in order until ctx ends. It shares the comparison
+// preparation workers, so lexing never competes with more than one other
+// source-sized job. Every job has a result, finished or not.
+func Highlight(ctx context.Context, jobs []SyntaxJob) []SyntaxResult {
+	results := make([]SyntaxResult, len(jobs))
+	for i, job := range jobs {
+		results[i].slot = job.slot
+	}
+	release, err := diffview.AcquirePreparation(ctx)
+	if err != nil {
+		return results
+	}
+	defer release()
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logger.RecoveredPanic("git diff syntax", recovered)
+		}
+	}()
+	for i, job := range jobs {
+		before, after, _, _, err := job.comparison.TextVersions()
+		if err != nil || ctx.Err() != nil {
+			// Undecodable text stays plain; it never asks for lexing again.
+			results[i].done = err != nil && ctx.Err() == nil
+			continue
+		}
+		if results[i].before, err = diffview.PrepareSyntaxContext(ctx, job.path, before); err != nil {
+			continue
+		}
+		if results[i].after, err = diffview.PrepareSyntaxContext(ctx, job.path, after); err != nil {
+			continue
+		}
+		results[i].done = true
+	}
+	return results
 }
 
 // Path is the repository-relative path shown for the file.
@@ -253,15 +356,10 @@ func prepareBody(ctx context.Context, file *File) error {
 	if file.afterSource, err = diffview.PrepareSourceLinesContext(ctx, file.after); err != nil {
 		return err
 	}
-	if len(before)+len(after) <= syntaxByteLimit {
-		name := comparison.Path
-		var err error
-		if file.beforeSyntax, err = diffview.PrepareSyntaxContext(ctx, name, before); err != nil {
-			return err
-		}
-		if file.afterSyntax, err = diffview.PrepareSyntaxContext(ctx, name, after); err != nil {
-			return err
-		}
+	// Lexing whole files was nine tenths of the preparation cost. Show the
+	// diff now; documents lex the files in view (SyntaxJob).
+	if len(before)+len(after) <= syntaxByteLimit && diffview.SyntaxAvailable(comparison.Path) {
+		file.syntax = &fileSyntax{}
 	}
 	file.blocks = buildBlocks(textdiff.ReviewHunks(before, after), len(file.before), len(file.after))
 	for _, block := range file.blocks {

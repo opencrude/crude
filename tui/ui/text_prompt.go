@@ -128,7 +128,7 @@ func kindIcon(k TextPromptKind) string {
 	case TextPromptNewFile:
 		return "\uea7f"
 	case TextPromptNewFolder:
-		return "\uea80"
+		return NewFolderIcon.Nerd
 	case TextPromptRename:
 		return "\uea73"
 	case TextPromptGoToLine:

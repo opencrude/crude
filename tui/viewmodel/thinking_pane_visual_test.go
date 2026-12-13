@@ -47,7 +47,7 @@ func TestThinkingPaneVisualAcceptance(t *testing.T) {
 	}
 	app.syncAgentMessages("open", false)
 	app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: "open", Data: conversation.TurnIdentity{Generation: 1, ModelID: "open-model"}})
-	model := &thinkingPaneVisualModel{captureShell: captureShell{App: app}, text: markdownThinking(200_000), kind: reasoning.Provisional, pace: 16 * time.Millisecond, chunk: 400}
+	model := &thinkingPaneVisualModel{App: app, text: markdownThinking(200_000), kind: reasoning.Provisional, pace: 16 * time.Millisecond, chunk: 400}
 	if mode == "burst" || mode == "restored" {
 		model.chunk, model.pace = 4096, 4*time.Millisecond
 	}

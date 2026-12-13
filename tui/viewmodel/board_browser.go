@@ -98,7 +98,13 @@ func (m *App) boardRowMenu(row boardbrowser.RowMenuMsg) *ui.ContextMenuState {
 	if row.Target != m.boardBrowser || !m.workspacePageShown(workspacehub.TabBoard) {
 		return nil
 	}
-	return &ui.ContextMenuState{Title: "Board", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{Label: "Open details", Detail: "Enter", Action: func() {
+	table := row.Target.RowTable()
+	rows := table.ActionRows(row.ID)
+	if len(rows) == 0 {
+		return nil
+	}
+	text := boardbrowser.CopyRows(rows)
+	items := []ui.ContextMenuItem{{Label: "Open details", Detail: "Enter", Action: func() {
 		if row.Target != m.boardBrowser || !m.workspacePageShown(workspacehub.TabBoard) {
 			return
 		}
@@ -108,5 +114,10 @@ func (m *App) boardRowMenu(row boardbrowser.RowMenuMsg) *ui.ContextMenuState {
 			m.runDetachedAsyncCmd(cmd)
 		}
 		m.forceFrame()
-	}}}}}}
+	}}}
+	if len(rows) > 1 {
+		items = nil
+	}
+	items = append(items, ui.ContextMenuItem{Label: "Copy", Action: func() { m.copyToClipboard(text) }})
+	return &ui.ContextMenuState{Title: "Board", Sections: []ui.ContextMenuSection{{Items: items}, {Items: table.SelectionItems(row.ID)}}}
 }

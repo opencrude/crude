@@ -1013,16 +1013,40 @@ workspace database, so its cost grows with the number of saved workspaces.
   of bypassing it. Discard requires exact preview + mandatory Local History
   safety recovery and never deletes untracked data.
 - Diff preparation has a separate pending/success/error lifecycle from repository
-  status. Failures settle the dock preview and every working review with a retry
-  hint while retaining prior evidence; empty results settle as clean, never as an
-  outstanding calculation. One current preparation plus a coalesced replacement
-  prevents overlapping change-set scans. History previews and commit tabs fence
-  their own requests independently. Shutdown cancels and joins owned comparison
-  and search work; workspace switches invalidate it. Working-tree reads and
-  writes share a cancellable repository lane. A pushed Git status refresh waits for
-  that lane, then starts its read timeout.
-  A batched review loads up to 400 files and 64 MiB in total and returns an explicit
-  per-file reason for every omitted path. Commit review has the same byte bound.
+  status. The changes loader (`tui/viewmodel/git_changes_loader.go`) prepares
+  the Changes list progressively: the selected file alone first, then the files
+  on screen in the list and in reviews that follow the panel, then the rest in
+  display order in batches that grow while they stay under 150 ms. Files not yet
+  read show their header and **Loading changes…**. One batch runs at a time;
+  scrolling or selecting only changes what the next batch picks, and a batch
+  whose revisions are all outdated, or that nobody shows any more, is
+  cancelled. Each `gitrepo.Change` carries a `Revision` from Git's reported
+  modes and objects and the working file's size and time (a file written in the
+  last two seconds never repeats its revision), so a status read reloads only
+  the files whose bytes can differ and never keeps an outdated diff. Retained
+  comparison bytes are bounded at 64 MiB; files out of view leave first and load
+  again when shown. A batch updates the published list in place, so its cost on
+  Update does not grow with the list (`BenchmarkGitChangesPublish20000`).
+  Reviews get their own copy, at once for files in view and at most every
+  500 ms for background batches of lists above 2,000 files.
+  Syntax colours are lexed only for files in view, after the diff shows
+  (`gitdiff.SyntaxJob`), for every Git diff document: panel preview, commit
+  preview, reviews and Local History.
+  Failures settle the dock preview and every working review with a retry hint
+  on the files still loading, and retry after two seconds or at the next status
+  read; empty results settle as clean, never as an outstanding calculation.
+  History previews and commit tabs fence their own requests independently.
+  Shutdown cancels and joins owned comparison and search work; workspace
+  switches invalidate it. Working-tree reads and writes share a cancellable
+  repository lane; an explicit action cancels the running batch and batches
+  wait for its status read. A pushed Git status refresh waits for that lane,
+  then starts its read timeout.
+  One comparison request reads the index once (reused while the index file is
+  unchanged) and converts every blob through one `git cat-file --batch
+  --filters` process. A single request loads up to 400 files and 64 MiB in total
+  and returns an explicit per-file reason for every omitted path. Commit review
+  has the same byte bound. A reviewed comparison binds the exact versions of
+  its own path: staging another file does not make it stale.
   Paint streams visible graphemes without materializing entire minified lines;
   Git presentation indexes hunk/gap spans rather than copying every source row
   on install, fold or split. Source evidence and exact-byte mutation checks remain

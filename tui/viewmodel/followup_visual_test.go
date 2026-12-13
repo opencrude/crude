@@ -38,7 +38,7 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.width, app.height = 160, 40
-	model := &followupVisualModel{captureShell: captureShell{App: app}, mode: mode, proof: os.Getenv("CRUDE_FOLLOWUP_PROOF")}
+	model := &followupVisualModel{App: app, mode: mode, proof: os.Getenv("CRUDE_FOLLOWUP_PROOF")}
 	switch mode {
 	case "questions":
 		app.switchToAgentView("beta")

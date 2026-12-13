@@ -247,8 +247,8 @@ func TestTreeViewScreenRect_BelowFilterRow(t *testing.T) {
 	if treeRect.Y != 2 {
 		t.Fatalf("tree view screen rect Y=%d, want 2 (slot.Y=1 + treeY=1)", treeRect.Y)
 	}
-	if treeRect.X != 1 || treeRect.W != 26 {
-		t.Fatalf("tree view screen rect X/W=%d/%d, want 1/26 (left inset + sidebar content)", treeRect.X, treeRect.W)
+	if treeRect.X != 1 || treeRect.W != 28 {
+		t.Fatalf("tree view screen rect X/W=%d/%d, want 1/28 (left inset to divider, no scrollbar)", treeRect.X, treeRect.W)
 	}
 }
 
@@ -433,7 +433,9 @@ func TestScrolledTreeRebasesOnlySharedOffscreenAncestry(t *testing.T) {
 	if next := paint(); next != immediate {
 		t.Fatalf("focus changed the shared breadcrumb or row indentation:\n%s\n%s", immediate, next)
 	}
-	model.SetScrollOffset(len(model.VisibleNodes()) - 6) // Includes root-level z.go.
+	// Five files fit below the filter and the sticky path. Include z.go
+	// in the painted rows, not just in the row after the viewport.
+	model.SetScrollOffset(model.VisibleNodeCount() - model.VisibleHeight())
 	host.MarkLayout()
 	host.Layout()
 	if crumb := screen.TreeControl().Breadcrumb(); !strings.Contains(crumb, "a") || !strings.Contains(crumb, "c") {
@@ -461,5 +463,64 @@ func TestScrolledTreeRebasesOnlySharedOffscreenAncestry(t *testing.T) {
 	host.Handle(tea.MouseClickMsg{X: parentX, Y: crumbRect.Y, Button: tea.MouseLeft})
 	if selected := model.SelectedNode(); selected == nil || selected.Path != deep {
 		t.Fatalf("normal breadcrumb lost its parent click target: %+v", selected)
+	}
+}
+
+func TestNestedScrollbarCanReachFinalFile(t *testing.T) {
+	var names []string
+	for i := range 24 {
+		names = append(names, string(rune('a'+i))+".go")
+	}
+	model := nestedScrollFixture(t, names...)
+	h := treeMouseHost(t, model)
+	for range 14 {
+		h.Handle(tea.MouseWheelMsg{X: 8, Y: 5, Button: tea.MouseWheelDown})
+		h.Layout()
+	}
+	b := surface.NewCellBuffer(40, 10)
+	h.Paint(b)
+	if !strings.Contains(shelltree.PlainRow(b, 9, 40), "x.go") || model.ScrollOffset()+model.VisibleHeight() != model.VisibleNodeCount() {
+		t.Fatalf("sticky path lost the last file: offset=%d height=%d rows=%d\n%s", model.ScrollOffset(), model.VisibleHeight(), model.VisibleNodeCount(), bufferPlain(b))
+	}
+	if model.CursorIndex() != 0 {
+		t.Fatal("wheel selected a file")
+	}
+	h.Handle(tea.MouseWheelMsg{X: 8, Y: 1, Button: tea.MouseWheelUp})
+	h.Layout()
+	if model.ScrollOffset() != 14 {
+		t.Fatal("wheel over the sticky path did not scroll three rows")
+	}
+	h.Handle(tea.MouseWheelMsg{X: 2, Y: 1, Button: tea.MouseWheelUp})
+	h.Layout()
+	if model.ScrollOffset() != 11 || model.CursorIndex() != 0 {
+		t.Fatal("wheel over a path link did not scroll the tree")
+	}
+	h.Resize(40, 26)
+	h.Layout()
+	if model.ScrollOffset() != 0 || model.VisibleHeight() != 25 {
+		t.Fatal("fitting the whole tree did not release the sticky path row")
+	}
+	h.Resize(40, 10)
+	h.Layout()
+	bar, ok := h.ScreenRect(shelltree.ScrollbarID)
+	if !ok || bar.W != 1 {
+		t.Fatalf("no scrollbar after resize: %v", bar)
+	}
+	// A single drag from the top introduces the path and must still
+	// reach the end, even if motion and release arrive in one frame.
+	h.Handle(tea.MouseClickMsg{X: bar.X, Y: bar.Y, Button: tea.MouseLeft})
+	h.Handle(tea.MouseMotionMsg{X: bar.X, Y: 9, Button: tea.MouseLeft})
+	h.Handle(tea.MouseReleaseMsg{X: bar.X, Y: 9, Button: tea.MouseLeft})
+	h.Layout()
+	h.Paint(b)
+	if !strings.Contains(shelltree.PlainRow(b, 9, 40), "x.go") || model.CursorIndex() != 0 {
+		t.Fatalf("drag to end: cursor=%d\n%s", model.CursorIndex(), bufferPlain(b))
+	}
+	h.Focus(shelltree.TreeID)
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	h.Layout()
+	h.Paint(b)
+	if cursorBase(model) != "a.go" || !strings.Contains(bufferPlain(b), "a.go") {
+		t.Fatalf("keyboard did not reveal the selected file:\n%s", bufferPlain(b))
 	}
 }

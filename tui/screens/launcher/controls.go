@@ -100,7 +100,8 @@ func (l *workspaceList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	l.list.Layout(ctx, ui.Rect{W: r.W, H: r.H})
 }
 func (l *workspaceList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	l.list.Paint(buf, ox+l.Bounds().X, oy+l.Bounds().Y, ctx)
+	ctx.Hovered = ctx.Hovered && l.hovered >= 0 && l.indexAt(0, l.hoverY) == l.hovered
+	l.list.PaintWithHover(buf, ox+l.Bounds().X, oy+l.Bounds().Y, ctx, l.hoverY)
 }
 func (l *workspaceList) indexAt(x, y int) int {
 	b := l.Bounds()
@@ -115,9 +116,21 @@ func (l *workspaceList) indexAt(x, y int) int {
 	return l.owner.filtered[row]
 }
 func (l *workspaceList) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	if event.IsKey() || event.Kind == ui.EventMouseClick && l.indexAt(ctx.LocalX, ctx.LocalY) >= 0 {
+		if result, ok := l.list.HandleGroup(ctx, event); ok {
+			if event.Kind == ui.EventMouseClick && result.Action == nil {
+				l.owner.selectFlat(l.indexAt(ctx.LocalX, ctx.LocalY) + 2)
+			}
+			return result
+		}
+	}
 	if event.IsKey() {
 		l.owner.focused = WorkspaceListID
+		before := l.list.SelectedIndex()
 		result := l.owner.handleKey(event.Key)
+		if event.Key.Mod.Contains(tea.ModShift) && event.Key.Code != tea.KeyTab && before != l.list.SelectedIndex() {
+			l.list.ExtendGroup(before)
+		}
 		if result.Handled || !l.owner.filterOn {
 			return result
 		}

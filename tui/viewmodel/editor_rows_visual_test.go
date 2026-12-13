@@ -59,7 +59,7 @@ func runEditorRowsVisual(t *testing.T, headless bool, width, height int) {
 	shell := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &rowsVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_ROWS_RESULT")}}
+	m := &rowsVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, ctx: ctx, completed: map[int]bool{}}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_ROWS_RESULT")}}
 	var workers sync.WaitGroup
 	defer func() {
 		if m.client != nil {

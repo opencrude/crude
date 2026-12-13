@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"crude/text/textencoding"
 	"crude/workspace/fileio"
@@ -92,6 +93,9 @@ type gitReviewState struct {
 	fingerprint string
 	status      git.Status // lazily read once per state for rename sources
 	lfsPaths    map[string]bool
+	// checkout converts index blobs to working-tree form for every file this
+	// state compares, through one Git process instead of one per file.
+	checkout *gitCheckoutBatch
 }
 
 type gitReviewFile struct {
@@ -124,7 +128,10 @@ func (s *Service) Compare(ctx context.Context, change Change) (Comparison, error
 	return state.compare(ctx, change)
 }
 
-func (state *gitReviewState) close() { closeGitRepository(state.repo) }
+func (state *gitReviewState) close() {
+	state.checkout.close()
+	closeGitRepository(state.repo)
+}
 
 func (s *Service) readReviewState(ctx context.Context) (_ *gitReviewState, err error) {
 	if err := ctx.Err(); err != nil {
@@ -139,7 +146,7 @@ func (s *Service) readReviewState(ctx context.Context) (_ *gitReviewState, err e
 			closeGitRepository(repo)
 		}
 	}()
-	idx, err := repo.Storer.Index()
+	idx, indexDigest, err := s.readReviewIndex(repo)
 	if err != nil {
 		return nil, fmt.Errorf("read Git index: %w", err)
 	}
@@ -154,25 +161,99 @@ func (s *Service) readReviewState(ctx context.Context) (_ *gitReviewState, err e
 	}
 	if err == nil {
 		state.head = head
-		commit, err := repo.CommitObject(head.Hash())
-		if err != nil {
-			return nil, fmt.Errorf("read HEAD commit: %w", err)
-		}
-		state.headTree, err = commit.Tree()
-		if err != nil {
-			return nil, fmt.Errorf("read HEAD tree: %w", err)
-		}
-	}
-	var encoded bytes.Buffer
-	if err := index.NewEncoder(&encoded).Encode(idx); err != nil {
-		return nil, fmt.Errorf("encode Git index: %w", err)
 	}
 	headIdentity := raw.String()
 	if head != nil {
 		headIdentity += "\n" + head.String()
 	}
-	state.fingerprint = gitReviewDigest(root, headIdentity, encoded.String())
+	state.fingerprint = gitReviewDigest(root, headIdentity, indexDigest)
 	return state, ctx.Err()
+}
+
+// gitReviewIndex is the last decoded index, keyed by the SHA-256 of its file.
+// Decoding and encoding a large index cost more than the comparisons of a
+// small batch; an unchanged file reuses both. Nothing modifies the cached
+// index: mutations copy it first.
+type gitReviewIndex struct {
+	mu          sync.Mutex
+	file        string // SHA-256 of the index file bytes
+	fingerprint string // SHA-256 of the encoded index, the review identity
+	idx         *index.Index
+}
+
+// readReviewIndex returns the decoded index and the digest of its encoding,
+// the identity reviews bind.
+func (s *Service) readReviewIndex(repo *git.Repository) (*index.Index, string, error) {
+	storage, ok := repo.Storer.(*filesystem.Storage)
+	if !ok {
+		idx, err := repo.Storer.Index()
+		if err != nil {
+			return nil, "", err
+		}
+		fingerprint, err := gitIndexFingerprint(idx)
+		return idx, fingerprint, err
+	}
+	var raw []byte
+	file, err := fileio.OpenReadSharedDelete(filepath.Join(storage.Filesystem().Root(), "index"))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		// A repository without an index file has an empty index, as in go-git.
+	case err != nil:
+		return nil, "", err
+	default:
+		raw, err = io.ReadAll(io.LimitReader(file, gitComparisonLimit+1))
+		_ = file.Close()
+		if err != nil {
+			return nil, "", err
+		}
+		if int64(len(raw)) > gitComparisonLimit {
+			return nil, "", errors.New("the Git index exceeds the 64 MiB review limit")
+		}
+	}
+	sum := sha256.Sum256(raw)
+	key := hex.EncodeToString(sum[:])
+	cache := &s.reviewIndex
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.idx != nil && cache.file == key {
+		return cache.idx, cache.fingerprint, nil
+	}
+	idx := &index.Index{Version: 2}
+	if len(raw) > 0 {
+		if err := index.NewDecoder(bytes.NewReader(raw)).Decode(idx); err != nil {
+			return nil, "", err
+		}
+	}
+	fingerprint, err := gitIndexFingerprint(idx)
+	if err != nil {
+		return nil, "", err
+	}
+	cache.file, cache.fingerprint, cache.idx = key, fingerprint, idx
+	return idx, fingerprint, nil
+}
+
+func gitIndexFingerprint(idx *index.Index) (string, error) {
+	var encoded bytes.Buffer
+	if err := index.NewEncoder(&encoded).Encode(idx); err != nil {
+		return "", fmt.Errorf("encode Git index: %w", err)
+	}
+	return gitReviewDigest(encoded.String()), nil
+}
+
+// tree is HEAD's tree, read on first use: working-tree comparisons never
+// need it. It is nil before the first commit.
+func (state *gitReviewState) tree() (*object.Tree, error) {
+	if state.head == nil || state.headTree != nil {
+		return state.headTree, nil
+	}
+	commit, err := state.repo.CommitObject(state.head.Hash())
+	if err != nil {
+		return nil, fmt.Errorf("read HEAD commit: %w", err)
+	}
+	if state.headTree, err = commit.Tree(); err != nil {
+		return nil, fmt.Errorf("read HEAD tree: %w", err)
+	}
+	return state.headTree, nil
 }
 
 func gitReviewDigest(parts ...string) string {
@@ -221,7 +302,10 @@ func (state *gitReviewState) compare(ctx context.Context, change Change) (Compar
 	baseLabel, targetLabel := "Index", "Working tree (disk)"
 	switch change.Area {
 	case AreaStaged:
-		before, err = state.treeFile(ctx, state.headTree, beforePath)
+		var tree *object.Tree
+		if tree, err = state.tree(); err == nil {
+			before, err = state.treeFile(ctx, tree, beforePath)
+		}
 		if err == nil {
 			after, err = state.indexFile(ctx, rel)
 		}
@@ -259,7 +343,11 @@ func (state *gitReviewState) compare(ctx context.Context, change Change) (Compar
 		comparison.OriginalPath = beforePath
 	}
 	if !comparison.MetadataOnly {
-		comparison.Fingerprint = gitReviewDigest(state.fingerprint, gitComparisonIdentity(comparison))
+		// Bind the exact bytes, modes and objects of this path, not the whole
+		// index: staging another file must not make this review stale, and a
+		// reader may keep it across reads while its Revision is unchanged.
+		// Every mutation still compares this identity with a fresh read.
+		comparison.Fingerprint = gitComparisonIdentity(comparison)
 	}
 	return comparison, ctx.Err()
 }
@@ -418,7 +506,7 @@ func (state *gitReviewState) indexCheckoutFile(ctx context.Context, rel string) 
 			return raw, err
 		}
 	}
-	text, err := gitCheckoutText(ctx, state.root, rel, found.Hash.String())
+	text, err := state.checkoutText(ctx, rel, found.Hash.String())
 	if err != nil {
 		return gitReviewFile{}, err
 	}
@@ -577,7 +665,9 @@ func (s *Service) mutateReviewed(ctx context.Context, comparison Comparison, sta
 	if err := verify(); err != nil {
 		return err
 	}
-	idx := state.idx
+	// The state's index may be the shared cached value: change a copy.
+	copied := *state.idx
+	idx := &copied
 	entries := make([]*index.Entry, 0, len(idx.Entries)+1)
 	for _, entry := range idx.Entries {
 		if entry.Name != comparison.Path {
@@ -676,8 +766,12 @@ func (state *gitReviewState) commitReview(ctx context.Context) (CommitReview, er
 		}
 	}
 	var changed []change
-	if state.headTree != nil {
-		walker := object.NewTreeWalker(state.headTree, true, nil)
+	tree, err := state.tree()
+	if err != nil {
+		return CommitReview{}, err
+	}
+	if tree != nil {
+		walker := object.NewTreeWalker(tree, true, nil)
 		defer walker.Close()
 		for {
 			if err := ctx.Err(); err != nil {

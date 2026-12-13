@@ -24,6 +24,7 @@ import (
 type treeClipboard struct {
 	owner shellport.Workspace
 	path  string
+	paths []string
 	cut   bool
 }
 
@@ -64,7 +65,24 @@ func (m *App) handleTreeAction(a *ui.Action) (tea.Cmd, bool) {
 		}
 		return nil, true
 	}
+	if a.ID == shelltree.ActionRowMenu {
+		node, _ := a.Payload.(*filetree.TreeNode)
+		if node == nil {
+			return nil, true
+		}
+		if m.tree.screen == nil {
+			return nil, true
+		}
+		rect, _ := m.mountedRowRect(m.tree.screen)
+		return m.openRowMenu(rect, func(y int) bool { return m.tree.screen.NodeAtLocalY(y) == node }, m.treeResourceMenu(node)), true
+	}
 	path, _ := a.Payload.(string)
+	if m.tree.screen != nil {
+		paths, _ := m.tree.screen.ActionPaths(path)
+		if len(paths) > 1 && (a.ID == shelltree.ActionCopy || a.ID == shelltree.ActionDuplicate || a.ID == shelltree.ActionDelete) {
+			return m.treeGroupAction(a.ID, paths), true
+		}
+	}
 	switch a.ID {
 	case shelltree.ActionRename:
 		m.startRenameInTree(path)
@@ -208,6 +226,17 @@ func (m *App) pasteTreeEntry(dir string) tea.Cmd {
 		return nil
 	}
 	clip := *m.tree.clip
+	if len(clip.paths) > 0 {
+		var cmds []tea.Cmd
+		for _, p := range clip.paths {
+			if !shelltree.ValidMoveTarget(p, dir) {
+				m.Feedback.NotifyError("Cannot copy a folder into itself.")
+				return nil
+			}
+			cmds = append(cmds, m.copyTreeEntry(p, dir, "Pasted"))
+		}
+		return tea.Sequence(cmds...)
+	}
 	if clip.cut {
 		if filepath.Dir(clip.path) == dir {
 			return nil
@@ -274,4 +303,67 @@ func (m *App) freeTreeName(dir, name string) string {
 			return candidate
 		}
 	}
+}
+
+func (m *App) treeGroupMenu(paths []string, selection []ui.ContextMenuItem, guard func(func()) func()) *ui.ContextMenuState {
+	var files, relative []string
+	for _, path := range paths {
+		relative = append(relative, m.treeRel(path))
+		if !m.Tree.Model.IsDir(path) {
+			files = append(files, path)
+		}
+	}
+	action := func(id string) func() { return guard(func() { m.runDetachedAsyncCmd(m.treeGroupAction(id, paths)) }) }
+	menu := ui.QuickMenu(fmt.Sprintf("%d selected", len(paths)),
+		ui.ContextMenuItem{Label: "Open files", Disabled: len(files) == 0, Action: guard(func() { m.runDetachedAsyncCmd(m.openPaneFiles(files, m.Win.ActiveGroup())) })},
+		ui.ContextMenuItem{Label: "Copy", Detail: "Ctrl+C", Action: action(shelltree.ActionCopy)},
+		ui.ContextMenuItem{Label: "Duplicate", Detail: "Ctrl+D", Action: action(shelltree.ActionDuplicate)},
+		ui.ContextMenuItem{Label: "Delete…", Detail: "Del", Action: action(shelltree.ActionDelete)},
+		ui.ContextMenuItem{Label: "Copy paths", Action: guard(func() { m.copyToClipboard(strings.Join(paths, "\n")) })},
+		ui.ContextMenuItem{Label: "Copy relative paths", Action: guard(func() { m.copyToClipboard(strings.Join(relative, "\n")) })})
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+	return menu
+}
+
+func (m *App) treeGroupAction(id string, paths []string) tea.Cmd {
+	// A checked parent already includes every nested selection. Never perform
+	// the same operation twice, or offer to skip a child covered by its parent.
+	selected := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		selected[p] = true
+	}
+	var roots []string
+	for _, path := range paths {
+		covered := false
+		for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+			if selected[dir] {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			roots = append(roots, path)
+		}
+	}
+	if len(roots) == 0 {
+		return nil
+	}
+	switch id {
+	case shelltree.ActionCopy:
+		m.tree.clip = &treeClipboard{owner: m.ws, path: roots[0], paths: roots}
+		m.Feedback.NotifyInfo(fmt.Sprintf("Copied %d items. Select a folder and press Ctrl+V.", len(roots)))
+	case shelltree.ActionDuplicate:
+		var cmds []tea.Cmd
+		for _, path := range roots {
+			cmds = append(cmds, m.copyTreeEntry(path, filepath.Dir(path), "Duplicated"))
+		}
+		return tea.Sequence(cmds...)
+	case shelltree.ActionDelete:
+		detail := "Deleting a folder also deletes its contents. Unsaved changes can be lost. Crude stops at the first error."
+		if m.ws.LoadAppSettings().LocalHistory.EnabledValue() {
+			detail += " Local History keeps a copy."
+		}
+		reviewBatch(m, "tree-batch-delete", "Delete", "item", detail, roots, func(path string) string { return path }, m.deleteTreePaths)
+	}
+	return nil
 }

@@ -35,11 +35,10 @@ func TestStartupCreateFolderThenExplicitlyOpen(t *testing.T) {
 	t.Cleanup(m.Close)
 	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	send(t, m, key(tea.KeyEnter))
-	m.host.Focus(filepicker.ActionsID)
-	send(t, m, key(tea.KeyTab))
+	m.host.Focus(filepicker.NewFolderID)
 	send(t, m, key(tea.KeyEnter))
 	assertStartupFocus(t, m, filepicker.FolderNameID)
-	if !strings.Contains(paintText(m), "NEW FOLDER") {
+	if !strings.Contains(paintText(m), "Folder name") {
 		t.Fatal("create form was not painted")
 	}
 	send(t, m, tea.PasteMsg{Content: "My project"})
@@ -70,8 +69,7 @@ func TestStartupCreateFolderErrorKeepsDraftAndDoesNotOpen(t *testing.T) {
 	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: parent, FolderKind: "home"})
 	t.Cleanup(m.Close)
 	send(t, m, key(tea.KeyEnter))
-	m.host.Focus(filepicker.ActionsID)
-	send(t, m, key(tea.KeyTab))
+	m.host.Focus(filepicker.NewFolderID)
 	send(t, m, key(tea.KeyEnter))
 	send(t, m, tea.PasteMsg{Content: "my project"})
 	send(t, m, key(tea.KeyEnter))
@@ -100,8 +98,7 @@ func TestStartupCreateFolderFailedBrowseDoesNotClaimNewFolderIsSelected(t *testi
 	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: parent, FolderKind: "home"})
 	t.Cleanup(m.Close)
 	send(t, m, key(tea.KeyEnter))
-	m.host.Focus(filepicker.ActionsID)
-	send(t, m, key(tea.KeyTab))
+	m.host.Focus(filepicker.NewFolderID)
 	send(t, m, key(tea.KeyEnter))
 	send(t, m, tea.PasteMsg{Content: "project"})
 	send(t, m, key(tea.KeyEnter))

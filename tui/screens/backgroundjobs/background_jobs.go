@@ -22,6 +22,7 @@ import (
 
 const (
 	ScreenID        ui.ComponentID = "session-background-jobs"
+	ActionRowMenu   string         = "backgroundjobs.row-menu"
 	ActionTerminate string         = "backgroundjobs.terminate"
 	ActionBlur      string         = "backgroundjobs.blur"
 	// ActionReveal shows the command's originating call in the conversation.
@@ -66,6 +67,7 @@ type Screen struct {
 	ui.Base
 	tokens     *ui.TokenSet
 	jobs       []Job
+	marks      ui.RowMarks
 	visible    int
 	attention  bool
 	lastNow    time.Time
@@ -151,6 +153,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	for _, job := range jobs {
 		s.statuses = append(s.statuses, describeStatus(job))
 	}
+	s.marks.Retain(len(jobs), func(i int) string { return jobKey(jobs[i]) })
 	s.columns = s.columnWidths(rect.W, jobs)
 	s.children = s.children[:0]
 	s.buttonJobs = make(map[ui.ComponentID]Job)
@@ -164,6 +167,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		if control == nil {
 			control = newRowControl(id, kind)
 		}
+		control.owner = s
 		control.row, control.column, control.job = row, column, job
 		control.setLabel(label)
 		control.setTokens(s.tokens)
@@ -261,6 +265,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 	for i, status := range s.statuses {
 		job := s.rows[i]
 		s.paintRow(buf, x, headerY+2+i, cols, job, status.text, ctx.Frame)
+		s.jobGutters(r.W).Paint(buf, s.tokens, x, headerY+2+i, r.W, s.marks.Has(jobKey(job)), false, false, false, bg)
 		if hasBar(job) {
 			if bar := s.rules[job.TaskID]; bar != nil {
 				bar.Paint(buf, x, y, ctx)
@@ -297,6 +302,7 @@ const (
 func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	gap := ui.TableMinGap
 	var c columnLayout
+	g := s.jobGutters(total)
 	right := total
 	reserve := func(w int) (int, int) {
 		w = min(max(0, right), w)
@@ -345,7 +351,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	if right >= outputButtonW || !stop {
 		c.outputX, c.outputW = reserve(outputButtonW)
 	}
-	c.commandX = min(1, max(0, right))
+	c.commandX = min(1+g.Left, max(0, right))
 	// right is now the end of the free region. JOB and STATUS share it once
 	// the gap between them is paid.
 	flex := right - c.commandX - gap
@@ -608,7 +614,20 @@ func abs(v int) int {
 	return v
 }
 
-func (s *Screen) Handle(_ ui.EventContext, event ui.Event) ui.EventResult {
+// Handle routes selection and job actions without opening output on a mark.
+func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	if event.Kind == ui.EventMouseClick {
+		if res, ok := s.jobGroup(-1).Handle(ctx, event); ok {
+			return res
+		}
+		// Command, Output and Stop own their own hits. Tapping the status
+		// opens actions without adding a fourth control next to Stop.
+		if event.MouseClick.Button == tea.MouseLeft && ctx.LocalX >= s.columns.statusX && ctx.LocalX < s.columns.statusX+s.columns.statusW {
+			if job, ok := s.JobAtRow(ctx.LocalY); ok {
+				return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRowMenu, Payload: job}}
+			}
+		}
+	}
 	if !event.IsKey() {
 		return ui.EventResult{}
 	}
@@ -708,6 +727,7 @@ func controlName(kind int) string {
 // Terminate. It adds grid navigation and the row's command identity to the
 // shared Button/ActionLink behavior.
 type rowControl struct {
+	owner *Screen
 	ui.Component
 	kind   int
 	row    int
@@ -749,6 +769,14 @@ func (c *rowControl) setTokens(tokens *ui.TokenSet) {
 }
 
 func (c *rowControl) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	if c.owner != nil && (event.IsKey() || event.Kind == ui.EventMouseClick && event.MouseClick.Mod != 0) {
+		local := ctx
+		local.LocalY = c.row + 4
+		local.LocalX += c.Bounds().X
+		if res, ok := c.owner.jobGroup(c.row).Handle(local, event); ok {
+			return res
+		}
+	}
 	if event.IsKey() {
 		kind, ok := moveKind(0), true
 		switch event.Key.Code {
@@ -812,4 +840,40 @@ func (s *Screen) JobAtRow(y int) (Job, bool) {
 		return Job{}, false
 	}
 	return s.rows[i], true
+}
+
+func jobKey(job Job) string {
+	return fmt.Sprintf("%s/%s/%s/%d/%d", job.OwnerID, job.TaskID, job.Handle, job.PID, job.StartedAt.UnixNano())
+}
+func (s *Screen) jobGutters(width int) ui.RowGutters {
+	return ui.ResourceGutters(width, true, &s.marks, false)
+}
+
+// MenuAnchor locates the original job, not a later process with its handle.
+func (s *Screen) MenuAnchor(job Job) ui.Rect {
+	for i, current := range s.jobGroup(-1).Rows {
+		if jobKey(job) == jobKey(current) {
+			return ui.Rect{X: s.columns.statusX, Y: 4 + i, W: 1, H: 1}
+		}
+	}
+	return ui.Rect{}
+}
+
+func (s *Screen) jobGroup(index int) ui.RowGroup[Job] {
+	rows := s.rows[:min(len(s.rows), len(s.statuses))]
+	w := s.Bounds().W
+	return ui.RowGroup[Job]{Marks: &s.marks, Rows: rows, Key: func(i int) string { return jobKey(rows[i]) }, Index: index, Width: w, Gutters: s.jobGutters(w), At: func(y int) int { return y - 4 }, Select: func(int) bool { return false }, Action: ActionRowMenu}
+}
+
+// ActionJobs resolves the original command identities, including start time.
+func (s *Screen) ActionJobs(job Job) ([]Job, []ui.ContextMenuItem) {
+	id := jobKey(job)
+	g := s.jobGroup(-1)
+	var jobs []Job
+	for i, j := range g.Rows {
+		if g.Key(i) == id || s.marks.Has(id) && s.marks.Has(g.Key(i)) {
+			jobs = append(jobs, j)
+		}
+	}
+	return jobs, s.marks.Menu(id, func() { group := s.jobGroup(-1); s.marks.SelectAll(len(group.Rows), group.Key) })
 }

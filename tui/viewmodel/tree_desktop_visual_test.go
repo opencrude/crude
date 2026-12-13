@@ -40,7 +40,7 @@ func TestTreeDesktopRevealVisualAcceptance(t *testing.T) {
 		}
 	}
 	app.setActivity(activityFiles, true)
-	model := &treeDesktopVisualModel{captureShell: captureShell{App: app}, t: t, target: filepath.Join(root, "reveal.txt")}
+	model := &treeDesktopVisualModel{App: app, t: t, target: filepath.Join(root, "reveal.txt")}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

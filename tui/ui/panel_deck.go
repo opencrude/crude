@@ -73,8 +73,6 @@ type PanelEntry struct {
 	Policy          PanelPolicy
 	PreferredHeight int
 	Width           PanelWidth
-	// Peers in a nonempty group can be selected without bypassing a blocker.
-	BlockingGroup string
 	// User close goes to the owner instead of discarding an unresolved request.
 	CloseAction string
 	FocusID     ComponentID
@@ -203,11 +201,13 @@ func (d *PanelDeck) CloseActive() bool {
 	return false
 }
 
+// Activate is an explicit choice, unlike an arriving panel in Open. A pending
+// request blocks its owner's continuation, not navigation between tabs.
 func (d *PanelDeck) Activate(id string) bool {
 	for i := range d.panels {
 		if d.panels[i].ID == id {
-			if !d.canActivate(i) {
-				return false
+			if old := d.Active(); old != nil && old.ID != id && old.Policy == PanelBlocking {
+				old.Attention = true
 			}
 			d.active = i
 			d.panels[i].Attention = false
@@ -216,15 +216,6 @@ func (d *PanelDeck) Activate(id string) bool {
 		}
 	}
 	return false
-}
-
-func (d *PanelDeck) canActivate(index int) bool {
-	active := d.Active()
-	if active == nil || active.Policy != PanelBlocking || active.ID == d.panels[index].ID {
-		return true
-	}
-	peer := &d.panels[index]
-	return active.BlockingGroup != "" && peer.Policy == PanelBlocking && peer.BlockingGroup == active.BlockingGroup
 }
 
 func (d *PanelDeck) activeFocusID() ComponentID {
@@ -384,7 +375,8 @@ func (d *PanelDeck) HandleAction(_ EventContext, action Action) EventResult {
 		if d.Activate(id) {
 			return EventResult{Handled: true, Action: &Action{ID: "ui.focus", Payload: d.activeFocusID()}, Invalidate: InvalidateLayout | InvalidateFocus | InvalidatePaint}
 		}
-		return EventResult{Handled: true}
+		d.syncTabs() // Discard an obsolete tab intent.
+		return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
 	case "tabs.enter":
 		if panel := d.Active(); panel != nil {
 			return EventResult{Handled: true, Action: &Action{ID: "ui.focus", Payload: d.activeFocusID()}, Invalidate: InvalidateFocus | InvalidatePaint}
@@ -396,7 +388,7 @@ func (d *PanelDeck) HandleAction(_ EventContext, action Action) EventResult {
 			if panel.ID != id {
 				continue
 			}
-			if !panel.Closable || !d.canActivate(i) {
+			if !panel.Closable {
 				return EventResult{Handled: true}
 			}
 			if panel.CloseAction != "" {

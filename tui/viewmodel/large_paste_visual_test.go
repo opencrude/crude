@@ -44,7 +44,7 @@ func TestLargePasteVisualAcceptance(t *testing.T) {
 		writeText: func(string) error { return nil },
 	})
 	defer restore()
-	model := &largePasteVisualModel{captureShell: captureShell{App: app}, content: content, t: t}
+	model := &largePasteVisualModel{App: app, content: content, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	state := asyncIOStateFor(app)

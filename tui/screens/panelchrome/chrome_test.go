@@ -80,14 +80,14 @@ func TestPaintTitleOmitsPanelName(t *testing.T) {
 }
 
 func TestBodyWidthLeavesScrollbarTrack(t *testing.T) {
-	if got := BodyWidth(20); got != 18 {
-		t.Fatalf("BodyWidth(20)=%d want 18", got)
+	if got := BodyWidth(20, true); got != 19 {
+		t.Fatalf("BodyWidth(20,true)=%d want 19", got)
 	}
 }
 
 func TestNarrowChromeNeverFabricatesWidth(t *testing.T) {
 	for w := range 20 {
-		body := BodyWidth(w)
+		body := BodyWidth(w, true)
 		r := (Title{Icon: "▦", Badge: "100"}).FieldRect(body)
 		if body < 0 || body > w || r.X < 0 || r.W < 0 || r.X+r.W > body {
 			t.Fatalf("width %d: body=%d field=%+v", w, body, r)

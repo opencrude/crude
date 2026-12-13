@@ -43,7 +43,7 @@ func TestChatBackgroundVisualAcceptance(t *testing.T) {
 	app.handleAgentEvent(AgentEventMsg{AgentID: state.ID, Type: "thinking",
 		Data: reasoning.Delta{Kind: reasoning.Raw,
 			Text: strings.Repeat("Inspect the exact source and retained evidence before choosing the authoritative owner.\n", 40)}})
-	model := &chatBackgroundVisualModel{captureShell: captureShell{App: app}, ownerID: state.ID}
+	model := &chatBackgroundVisualModel{App: app, ownerID: state.ID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -106,7 +106,7 @@ func TestDesktopActivityVisualAcceptance(t *testing.T) {
 		state.Messages.AppendMessage(message)
 	}
 	app.syncAgentMessages(state.ID, false)
-	m := &desktopActivityCapture{captureShell: captureShell{App: app}}
+	m := &desktopActivityCapture{App: app}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -35,6 +36,40 @@ func (m *App) searchRowMenuAt(window *wm.FloatingWindow, mouse tea.Mouse) *ui.Co
 	if !ok {
 		return nil
 	}
+	return m.searchResultMenu(open)
+}
+func (m *App) openSearchRowMenu(open findinfiles.OpenMsg, menu *ui.ContextMenuState) tea.Cmd {
+	s := m.find.inFiles
+	if s == nil || open.Screen != s {
+		return nil
+	}
+	window := m.overlayHost.Window(overlayForProjectSearch(s.Mode()))
+	if window == nil {
+		return nil
+	}
+	frame, ok := window.Content.(*ui.WindowFrameWidget)
+	if !ok || frame.Body() != s {
+		return nil
+	}
+	rect, ok := frame.Host().ScreenRect(findinfiles.ListID)
+	if !ok {
+		return nil
+	}
+	x, y := window.Position()
+	rect.X += x
+	rect.Y += y
+	return m.openRowMenu(rect, func(y int) bool { return s.MatchAtRow(open.Match, y) }, menu)
+}
+
+func (m *App) searchResultMenu(open findinfiles.OpenMsg) *ui.ContextMenuState {
+	search := m.find.inFiles
+	if search == nil {
+		return nil
+	}
+	matches, selection := search.ActionMatches(open)
+	if len(matches) == 0 {
+		return nil
+	}
 	current := func() bool {
 		return m.find.inFiles == search && search.AcceptsSearch(open.Screen, open.Generation)
 	}
@@ -50,7 +85,55 @@ func (m *App) searchRowMenuAt(window *wm.FloatingWindow, mouse tea.Mouse) *ui.Co
 			}
 		}},
 	}
-	return &ui.ContextMenuState{Title: "Search result", Sections: []ui.ContextMenuSection{{Items: items}}}
+	if len(matches) > 1 {
+		var paths, lines []string
+		seen := map[string]bool{}
+		replaceable := false
+		for _, match := range matches {
+			if !seen[match.Path] {
+				paths = append(paths, match.Path)
+				seen[match.Path] = true
+			}
+			if match.LineText != "" {
+				lines = append(lines, strings.TrimRight(match.LineText, "\r\n"))
+			}
+			replaceable = replaceable || fileio.ReplaceableMatch(match)
+		}
+		items = []ui.ContextMenuItem{{Label: "Open files", Action: func() {
+			if current() {
+				m.runDetachedAsyncCmd(m.openPaneFiles(paths, m.Win.ActiveGroup()))
+			}
+		}}, {Label: "Copy paths", Action: func() {
+			if current() {
+				m.copyToClipboard(strings.Join(paths, "\n"))
+			}
+		}}}
+		if len(lines) > 0 {
+			items = append(items, ui.ContextMenuItem{Label: "Copy matching lines", Action: func() {
+				if current() {
+					m.copyToClipboard(strings.Join(lines, "\n"))
+				}
+			}})
+		}
+		if search.Mode() == findinfiles.ModeReplace && replaceable {
+			req := findinfiles.ReplaceMsg{Screen: search, Generation: open.Generation, Matches: matches, Query: search.Query(), Replacement: search.Replacement(), Options: search.Options()}
+			items = append(items, ui.ContextMenuItem{Label: "Replace selected…", Action: func() {
+				if current() {
+					m.runDetachedAsyncCmd(m.applyProjectReplace(req))
+				}
+			}})
+		}
+	}
+	for i := range selection {
+		act := selection[i].Action
+		selection[i].Action = func() {
+			if current() {
+				act()
+				m.markProjectSearchDirty()
+			}
+		}
+	}
+	return &ui.ContextMenuState{Title: "Search result", Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
 }
 
 func overlayForProjectSearch(mode findinfiles.Mode) ui.OverlayID {

@@ -105,6 +105,20 @@ func TestPromptHistoryMenuTargetsClickedRowNotSelection(t *testing.T) {
 	if _, _, ok := presentedTextAt(app, "first-project"); !ok {
 		t.Fatal("project column does not show the first workspace")
 	}
+	// A desktop context click must target the row under the pointer.
+	x, y = target.X+target.W-2, target.Y+2
+	questionDockSend(t, app, tea.MouseMotionMsg{X: x, Y: y})
+	questionDockSend(t, app, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
+	popup := app.overlayHost.Window(ui.OverlayContextMenu)
+	if popup == nil {
+		t.Fatal("row menu did not open on right-click")
+	}
+	mx, my := popup.Position()
+	mw, mh := popup.Size()
+	if x < mx || x >= mx+mw || y < my-1 || y > my+mh {
+		t.Fatalf("menu %d,%d %dx%d detached from row at %d,%d", mx, my, mw, mh, x, y)
+	}
+	app.overlayHost.Close(ui.OverlayContextMenu)
 	app.Update(tea.MouseClickMsg{X: target.X + 1, Y: target.Y + 2, Button: tea.MouseRight})
 	if app.LastContextMenu == nil || app.LastContextMenu.Title != "Prompt" {
 		t.Fatal("right click did not open row menu")
@@ -221,7 +235,7 @@ func TestSessionCleanupVisualAcceptance(t *testing.T) {
 		store.RecordForSession(project, string(rune('a'+i)), text, time.Now())
 	}
 	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Background job failed: test-report", Detail: "Crude could not open the report output.", Severity: statuscenter.SeverityError, Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "archived-agent", SessionID: "unavailable-session"}})
-	model := &sessionCleanupVisual{captureShell: captureShell{App: app}}
+	model := &sessionCleanupVisual{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	cancel := installDetachedMessageSinkForTest(app, program.Send)
@@ -250,7 +264,7 @@ func (m *sessionCleanupVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.App.toggleWorkspacePanel(termdock.PanelWorkspace)
 			return m, nil
 		case tea.KeyF5:
-			m.App.showSessionClearPreview(sessionClearPreviewMsg{owner: m.App.ws, generation: m.App.workspaces.switchGen.Load(), plan: coreprotocol.SessionClearPlan{SessionID: "visual", Label: "Atlas review"}})
+			m.App.showSessionClearPreview(sessionClearPreviewMsg{owner: m.App.ws, generation: m.App.workspaces.switchGen.Load(), plans: []coreprotocol.SessionClearPlan{{SessionID: "visual", Label: "Atlas review"}}})
 			return m, nil
 		case tea.KeyF6:
 			m.App.openApplicationSettings()

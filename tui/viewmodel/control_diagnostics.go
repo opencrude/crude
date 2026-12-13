@@ -94,8 +94,8 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 		if query.Page.View == "" && query.Page.SnapshotID == "" {
 			query.Page.View = "problems"
 		}
-		if query.Page.View != "" && query.Page.View != "problems" && query.Page.View != "analysis" {
-			return fail(control.Invalid, "select the problems or analysis view")
+		if query.Page.View != "" && query.Page.View != "problems" && query.Page.View != "summary" && query.Page.View != "analysis" {
+			return fail(control.Invalid, "select the problems, summary or analysis view")
 		}
 		pageRequest = &query.Page
 	default:
@@ -109,7 +109,9 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 	if m.control.pending >= 16 {
 		return fail(control.Unavailable, "shell diagnostic capacity occupied")
 	}
-	if r.CommandID == "diagnostics.problems" && pageRequest.SnapshotID == "" {
+	if r.CommandID == "diagnostics.problems" {
+		// Capture for continuations too: an expired snapshot is collected
+		// again from the current panel instead of failing the reader.
 		if m.problems.screen == nil || m.workspaces.attachPending {
 			return fail(control.Unavailable, "Problems panel is not available in this shell")
 		}

@@ -21,7 +21,7 @@ func TestEditorPopoverVisualAcceptance(t *testing.T) {
 	}
 	fixture, _ := newActionConnectedFixture(t, actionConnectedRaw)
 	shell := fixture.shells[0]
-	model := &editorPopoverVisualModel{captureShell: captureShell{App: shell.app}}
+	model := &editorPopoverVisualModel{App: shell.app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())

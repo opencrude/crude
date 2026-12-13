@@ -63,7 +63,7 @@ func runCompletionIndentVisual(t *testing.T, headless bool, width, height int) {
 	provider.response = `[{"label":"print block","filterText":"printBlock","insertTextFormat":2,"insertTextMode":2,"textEdit":{"range":{"start":{"line":2,"character":1},"end":{"line":2,"character":4}},"newText":"if (${1:界}) {\n${2:    use($1);}\n}$0"},"additionalTextEdits":[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":0}},"newText":"import \"fmt\"\r\n"}]}]`
 	provider.base.mu.Unlock()
 	ctx, cancel := context.WithCancel(t.Context())
-	m = &completionIndentVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shells[0].app}, ctx: ctx, path: path}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_COMPLETION_INDENT_RESULT")}, retained: retained}
+	m = &completionIndentVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shells[0].app, ctx: ctx, path: path}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_COMPLETION_INDENT_RESULT")}, retained: retained}
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
 	if headless {
 		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))

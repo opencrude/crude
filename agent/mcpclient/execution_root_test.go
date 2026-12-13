@@ -2,7 +2,6 @@ package mcpclient
 
 import (
 	"context"
-	"crude/internal/fileuri"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -22,12 +21,7 @@ func TestExecutionRootStdioHelper(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		//nolint:staticcheck // Fixture explicitly negotiates 2025-11-25 to verify the still-supported roots contract, not the newer protocol.
-		roots, err := request.Session.ListRoots(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
-		encoded, err := json.Marshal(map[string]any{"pwd": pwd, "roots": roots.Roots})
+		encoded, err := json.Marshal(map[string]any{"pwd": pwd})
 		if err != nil {
 			return nil, err
 		}
@@ -39,7 +33,9 @@ func TestExecutionRootStdioHelper(t *testing.T) {
 	os.Exit(0)
 }
 
-func TestOfficialSDKBindsCwdAndRootsWithoutRebasingAbsoluteDirectory(t *testing.T) {
+// MCP roots are deprecated (protocol 2026-07-28, SEP-2577) and Crude does not
+// offer them. A stdio server learns the workspace from its working directory.
+func TestOfficialSDKBindsCwdWithoutRebasingAbsoluteDirectory(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -65,10 +61,7 @@ func TestOfficialSDKBindsCwdAndRootsWithoutRebasingAbsoluteDirectory(t *testing.
 				t.Fatal(err)
 			}
 			var evidence struct {
-				Pwd   string `json:"pwd"`
-				Roots []struct {
-					URI string `json:"uri"`
-				} `json:"roots"`
+				Pwd string `json:"pwd"`
 			}
 			if err := json.Unmarshal([]byte(result.Content[0].Text), &evidence); err != nil {
 				t.Fatal(err)
@@ -80,7 +73,7 @@ func TestOfficialSDKBindsCwdAndRootsWithoutRebasingAbsoluteDirectory(t *testing.
 			if directory == absolute {
 				expected = absolute
 			}
-			if evidence.Pwd != expected || len(evidence.Roots) != 1 || evidence.Roots[0].URI != fileuri.FromPath(root) {
+			if evidence.Pwd != expected {
 				t.Fatalf("root=%s directory=%s evidence=%+v", root, directory, evidence)
 			}
 		}

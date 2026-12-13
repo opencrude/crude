@@ -66,24 +66,18 @@ func windowsVolume(s string) string {
 	return s[:start+len(server)+1+len(share)]
 }
 
-func (w *Workspace) browseClientDirectory(ctx context.Context, value string, external bool) ([]coreprotocol.ClientDirectoryEntry, error) {
-	method := coreprotocol.ClientFilesBrowse
-	if external {
-		method = coreprotocol.ClientFilesBrowseExternal
-	}
+// BrowseDirectory lists the folders under a path in the current workspace.
+func (w *Workspace) BrowseDirectory(ctx context.Context, value string) ([]coreprotocol.ClientDirectoryEntry, error) {
 	var out coreprotocol.ClientDirectoryEntries
-	err := w.call(ctx, method, coreprotocol.FilePathRequest{Path: w.CanonicalClientPath(value)}, &out)
+	err := w.call(ctx, coreprotocol.ClientFilesBrowse, coreprotocol.FilePathRequest{Path: w.CanonicalClientPath(value)}, &out)
 	return out, err
 }
 
-// BrowseDirectory lists the folders under a path for the client file browser.
-func (w *Workspace) BrowseDirectory(ctx context.Context, value string) ([]coreprotocol.ClientDirectoryEntry, error) {
-	return w.browseClientDirectory(ctx, value, false)
-}
-
-// BrowseExternalDirectory lists folders outside the workspace for the client file browser.
-func (w *Workspace) BrowseExternalDirectory(ctx context.Context, value string) ([]coreprotocol.ClientDirectoryEntry, error) {
-	return w.browseClientDirectory(ctx, value, true)
+// BrowseExternalDirectory includes drive roots belonging to the selected core.
+func (w *Workspace) BrowseExternalDirectory(ctx context.Context, value string) (coreprotocol.ExternalDirectory, error) {
+	var out coreprotocol.ExternalDirectory
+	err := w.call(ctx, coreprotocol.ClientFilesBrowseExternal, coreprotocol.FilePathRequest{Path: w.CanonicalClientPath(value)}, &out)
+	return out, err
 }
 
 // CatalogFiles lists paths in the logical workspace checkout.

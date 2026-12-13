@@ -24,7 +24,7 @@ func TestDenseNoticesVisualAcceptance(t *testing.T) {
 	for i := range 153 {
 		app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: fmt.Sprintf("Workspace notice %03d", i+1)})
 	}
-	model := &noticeHistoryVisual{captureShell: captureShell{App: app}}
+	model := &noticeHistoryVisual{App: app}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	_, err := p.Run()

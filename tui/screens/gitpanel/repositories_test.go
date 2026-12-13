@@ -65,8 +65,8 @@ func TestRepositoriesTabTargetsExactRootAndMarksOpenRepository(t *testing.T) {
 	// Names start in the column of the filter text; the open repository is
 	// named in the accent ink, with no marker that would shift the text.
 	filter, _ := host.ScreenRect(RepositoryFilterID)
-	if name := buf.Get(list.X+1, list.Y); name.Char != 'p' || list.X+1 != filter.X || name.FG != panel.tokens.Color(ui.ColorAccent) {
-		t.Fatalf("open repository name = %q at column %d in %v, want accent at the filter column %d", name.Char, list.X+1, name.FG, filter.X)
+	if name := buf.Get(list.X, list.Y); name.Char != 'p' || list.X != filter.X || name.FG != panel.tokens.Color(ui.ColorAccent) {
+		t.Fatalf("open repository name = %q at column %d in %v, want accent at the filter column %d", name.Char, list.X, name.FG, filter.X)
 	}
 	if !host.Focus(RepositoryListID) {
 		t.Fatal("the repository list is not focusable")

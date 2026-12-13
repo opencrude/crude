@@ -140,7 +140,7 @@ func runCompletionVisual(t *testing.T, headless bool, width, height int) {
 	remoteJourneyCreate(t, shell)
 	ctx, cancel := context.WithCancel(t.Context())
 	m := &completionVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root,
+		controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root,
 			path: filepath.Join(root, "source.go"), ctx: ctx, completed: map[int]bool{}},
 		settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_COMPLETION_VISUAL_RESULT"),
 	}, retained: retained, executable: executable, tracePath: tracePath}

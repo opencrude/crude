@@ -115,34 +115,32 @@ func TestPanelDeckSinglePanelHasNoStrip(t *testing.T) {
 	}
 }
 
-func TestPanelDeckBlockingPanelCannotBeBackgrounded(t *testing.T) {
-	deck := NewPanelDeck("deck", NewTokenSet(theme.DefaultDark()))
-	first := NewLabel("deck/first", "First", theme.DefaultDark())
-	blocking := NewLabel("deck/blocking", "Blocking", theme.DefaultDark())
-	deck.Open(PanelEntry{ID: "first", Title: "First", Content: first, Closable: true, Policy: PanelInteractive})
-	deck.Open(PanelEntry{ID: "blocking", Title: "Blocking", Content: blocking, Policy: PanelBlocking})
-
-	result := deck.HandleAction(EventContext{}, Action{ID: "tabs.activate", Payload: "first"})
-	if !result.Handled || deck.Active().ID != "blocking" {
-		t.Fatalf("blocking panel was backgrounded: result=%#v active=%q", result, deck.Active().ID)
+func TestPanelDeckExplicitSwitchKeepsPendingRequestAndBodyInSync(t *testing.T) {
+	th := theme.DefaultDark()
+	deck := NewPanelDeck("deck", NewTokenSet(th))
+	prompt := NewButton("deck/request", "Allow this command?", "answer")
+	next := NewButton("deck/yolo", "Enable YOLO", "enable")
+	deck.Open(PanelEntry{ID: "request", Title: "Confirmation", Content: prompt, Policy: PanelBlocking, Closable: true, CloseAction: "request.deny"})
+	deck.Open(PanelEntry{ID: "policy", Title: "YOLO", Content: next, Policy: PanelInteractive})
+	if deck.Active().ID != "request" || !deck.panels[1].Attention {
+		t.Fatal("passive arrival displaced the pending prompt")
 	}
-	result = deck.HandleAction(EventContext{}, Action{ID: "tabs.close", Payload: "first"})
-	if !result.Handled || deck.Count() != 2 {
-		t.Fatalf("blocking panel allowed tab close: result=%#v count=%d", result, deck.Count())
+	h := NewHost(th, deck)
+	h.Resize(66, 10)
+	h.Layout()
+	h.Focus(deck.tabs.ID())
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyRight})
+	h.Layout()
+	if deck.Active().ID != "policy" || deck.tabs.ActiveID() != "policy" || h.Focused() != next.ID() || h.Component(prompt.ID()) != nil || h.Component(next.ID()) != next {
+		t.Fatalf("tab %s, body %s, focus %s", deck.tabs.ActiveID(), deck.Active().ID, h.Focused())
 	}
-	if deck.Activate("first") {
-		t.Fatal("blocking panel was programmatically backgrounded")
+	if deck.Count() != 2 || !deck.panels[0].Attention {
+		t.Fatal("the unanswered request must remain marked for attention")
 	}
-	deck.Open(PanelEntry{ID: "third", Title: "Third", Content: NewLabel("deck/third", "Third", theme.DefaultDark()), Policy: PanelInteractive})
-	if deck.Active().ID != "blocking" {
-		t.Fatalf("opening another panel backgrounded blocking panel: active=%q", deck.Active().ID)
-	}
-	if !deck.panels[2].Attention {
-		t.Fatal("panel queued behind a blocking panel did not request attention")
-	}
-	deck.Close("blocking")
-	if deck.Active().ID != "third" || deck.Active().Attention {
-		t.Fatalf("queued panel activation did not clear attention: active=%#v", deck.Active())
+	h.Handle(tea.MouseClickMsg{X: 3, Y: 1, Button: tea.MouseLeft})
+	h.Handle(tea.MouseReleaseMsg{X: 3, Y: 1, Button: tea.MouseLeft})
+	if deck.Active().ID != "request" || deck.tabs.ActiveID() != "request" || h.Focused() != prompt.ID() {
+		t.Fatalf("cannot return to prompt: tab %s, body %s, focus %s", deck.tabs.ActiveID(), deck.Active().ID, h.Focused())
 	}
 }
 
@@ -259,15 +257,15 @@ func TestPanelDeckCloseEmitsEmptyAction(t *testing.T) {
 	}
 }
 
-func TestPanelDeckPeerBlockingTabsDelegateCloseAndNeverExposeOrdinaryPanels(t *testing.T) {
+func TestPanelDeckPendingTabsDelegateCloseAndPrioritizeUnansweredPeers(t *testing.T) {
 	deck := NewPanelDeck("deck", NewTokenSet(theme.DefaultDark()))
 	for _, id := range []string{"one", "two"} {
 		deck.Open(PanelEntry{ID: id, Title: id, Content: NewLabel(ComponentID(id), id, theme.DefaultDark()),
-			Policy: PanelBlocking, BlockingGroup: "requests", Closable: true, CloseAction: "request.deny"})
+			Policy: PanelBlocking, Closable: true, CloseAction: "request.deny"})
 	}
 	deck.Open(PanelEntry{ID: "settings", Title: "Settings", Content: NewLabel("settings", "Settings", theme.DefaultDark()), Policy: PanelInteractive, Closable: true})
-	if !deck.Activate("two") || deck.Activate("settings") {
-		t.Fatal("peer request selection bypassed the blocking group")
+	if !deck.Activate("two") || deck.Active().ID != "two" {
+		t.Fatal("could not select the second pending request")
 	}
 	result := deck.HandleAction(EventContext{}, Action{ID: "tabs.close", Payload: "one"})
 	if !result.Handled || result.Action == nil || result.Action.ID != "request.deny" || result.Action.Payload != "one" || deck.Count() != 3 {

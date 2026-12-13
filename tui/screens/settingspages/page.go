@@ -132,13 +132,14 @@ func (m *Model) NavigationItems() []ui.ListItem {
 			m.categorySearch = make(map[int]string)
 		}
 		if _, ok := m.categorySearch[index]; !ok {
-			text := m.categorySearchText(index, m.categories[index])
+			var text strings.Builder
+			text.WriteString(m.categorySearchText(index, m.categories[index]))
 			if index == catAgents {
 				for _, role := range []int{catMain, catResearcher, catCrafter, catErrand} {
-					text += " " + m.categorySearchText(role, m.categories[role])
+					text.WriteString(" " + m.categorySearchText(role, m.categories[role]))
 				}
 			}
-			m.categorySearch[index] = text
+			m.categorySearch[index] = text.String()
 		}
 		item.SearchText = m.categorySearch[index]
 		item.Active = m.Page() == pages[index]

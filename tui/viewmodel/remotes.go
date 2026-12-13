@@ -190,7 +190,7 @@ func remoteStatusText(s shellport.RemoteStatus) string {
 	if s.Carrier != "" {
 		text += " · " + s.Carrier
 	}
-	if s.RTT > 0 {
+	if s.RTT.Milliseconds() > 0 {
 		text += fmt.Sprintf(" · %d ms", s.RTT.Milliseconds())
 	}
 	return text
@@ -203,7 +203,8 @@ func (m *App) remoteSidebarItems() []ui.ListItem {
 	if s == nil {
 		return []ui.ListItem{{ID: "remote.unavailable", Label: "Connection manager unavailable", Disabled: true}}
 	}
-	items := []ui.ListItem{{ID: "remote.add", Label: "Add connection", Icon: "+", Command: true, Payload: remoteSidebarAction{action: "add"}}}
+	nerd := m.rootHost.Tokens().NerdFont()
+	items := []ui.ListItem{{ID: "remote.add", Label: "Add connection", Icon: ui.AddIcon.ForFont(nerd), Command: true, Payload: remoteSidebarAction{action: "add"}}}
 	if s.notice != "" {
 		items = append(items, ui.ListItem{ID: "remote.notice", Label: s.notice, Disabled: true})
 	}
@@ -214,11 +215,31 @@ func (m *App) remoteSidebarItems() []ui.ListItem {
 				status = link.BackendStatus()
 			}
 		}
-		detail := remoteStatusText(status)
-		if reason := s.errors[id]; reason != "" {
-			detail += " · " + reason
+		detail := status.State
+		if detail == "" {
+			detail = "offline"
 		}
-		items = append(items, ui.ListItem{ID: "remote:" + id, Label: name, Subtitle: host + " · " + detail, Active: id == s.current, Payload: remoteSidebarAction{action: "expand", id: id}})
+		if id == s.current && (status.State == "connected" || status.State == "") {
+			detail = "Current"
+		}
+		if id != remoteconn.Local {
+			if status.Carrier != "" && !strings.HasPrefix(host, status.Carrier+" · ") {
+				host += " · " + status.Carrier
+			}
+			if ms := status.RTT.Milliseconds(); ms > 0 {
+				host += fmt.Sprintf(" · %d ms", ms)
+			}
+		} else if id != s.current && status.State == "" {
+			detail = ""
+		}
+		if reason := s.errors[id]; reason != "" {
+			host += " · " + reason
+		}
+		icon := ui.ActionIcon{Nerd: "\uf233"} // server
+		if id == remoteconn.Local {
+			icon.Nerd = "\uf108" // desktop
+		}
+		items = append(items, ui.ListItem{ID: "remote:" + id, Icon: icon.ForFont(nerd), Label: name, Detail: detail, Subtitle: host, Tooltip: host, Active: id == s.current, Payload: remoteSidebarAction{action: "expand", id: id}})
 		if !s.expanded[id] {
 			return
 		}
@@ -238,7 +259,7 @@ func (m *App) remoteSidebarItems() []ui.ListItem {
 			command("remove", "Remove…", "")
 		}
 	}
-	appendConnection(remoteconn.Local, "Local", "This client machine")
+	appendConnection(remoteconn.Local, "Local", "This computer")
 	for _, c := range s.snapshot.Connections {
 		appendConnection(c.ID, c.Name, c.Kind+" · "+c.Host)
 	}
@@ -275,8 +296,14 @@ func (m *App) remoteNavigationActions() ui.ContextMenuSection {
 }
 
 func (m *App) buildRemoteSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
-	menu := &ui.ContextMenuState{Title: "Remotes"}
 	if item, hit := m.activityItemAtMouse(mouse); hit {
+		return m.sidebarItemMenu(item)
+	}
+	return m.remoteItemMenu(ui.ListItem{})
+}
+func (m *App) remoteItemMenu(item ui.ListItem) *ui.ContextMenuState {
+	menu := &ui.ContextMenuState{Title: "Remotes"}
+	if item.ID != "" {
 		if a, ok := item.Payload.(remoteSidebarAction); ok && a.id != "" {
 			connection, saved := m.remoteConnection(a.id)
 			if saved || a.id == remoteconn.Local {

@@ -2,7 +2,6 @@ package mcpclient
 
 import (
 	"context"
-	"crude/internal/fileuri"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -425,10 +424,6 @@ func (manager *Manager) connect(ctx context.Context, id string, interactive bool
 			manager.log(id, epoch, fmt.Sprintf("Progress: %v", request.Params.Progress))
 		},
 	})
-	if manager.root != "" {
-		//nolint:staticcheck // Roots remain interoperable for negotiated pre-2026-07-28 servers during the official SDK deprecation window; newer protocols do not use this callback.
-		client.AddRoots(&mcp.Root{URI: fileuri.FromPath(manager.root), Name: filepath.Base(manager.root)})
-	}
 	transport, cleanup, err := manager.transport(connectCtx, config, lifetime, epoch, interactive, challenge)
 	if err != nil {
 		cancel()

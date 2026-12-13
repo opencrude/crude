@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
@@ -64,30 +65,33 @@ func (m *App) workspaceRootMatches(path string) bool {
 
 func (m *App) workspaceSidebarItems() []ui.ListItem {
 	state := &m.workspaces.activity
+	nerd := m.rootHost.Tokens().NerdFont()
 	root := m.ws.RootPath()
 	var first *projectstore.Info
 	if len(m.workspaces.infos) != 0 {
 		first = &m.workspaces.infos[0]
 	}
 	if rows := state.rows; rows.items != nil && rows.first == first && rows.size == len(m.workspaces.infos) &&
-		rows.nerd == m.rootHost.Tokens().NerdFont() && rows.root == root && rows.err == m.workspaces.listError && rows.loading == m.workspaces.listLoading {
+		rows.nerd == nerd && rows.root == root && rows.err == m.workspaces.listError && rows.loading == m.workspaces.listLoading {
 		return rows.items
 	}
 	items := make([]ui.ListItem, 1, len(m.workspaces.infos)+2)
-	items[0] = ui.ListItem{ID: sidebarItemNewWorkspace, Icon: "+", Label: "New workspace", Command: true}
+	items[0] = ui.ListItem{ID: sidebarItemNewWorkspace, Icon: ui.NewFolderIcon.ForFont(nerd), Label: "New workspace", Command: true}
 	for _, info := range m.workspaces.infos {
 		if info.ProjectDir == "" {
 			continue
 		}
 		current := m.workspaceRootMatches(info.ProjectDir)
 		detail := ""
+		icon := ui.ActionIcon{Nerd: fileicons.Folder}
 		if current {
 			detail = "Current"
+			icon.Nerd = fileicons.OpenFolder
 		}
 		summary := state.counts[info.ID]
 		items = append(items, ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir,
-			Label: projectstore.DisplayName(info), Detail: detail, Subtitle: info.ShortPath(), Active: current,
-			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(summary, m.rootHost.Tokens().NerdFont()), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, summary)})
+			Icon: icon.ForFont(nerd), Label: projectstore.DisplayName(info), Detail: detail, Subtitle: info.ShortPath(), Active: current,
+			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(summary, nerd), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, summary)})
 	}
 	if m.workspaces.listError != "" {
 		items = append(items, ui.ListItem{ID: "workspace.error", Label: "Couldn’t refresh · " + m.workspaces.listError, Disabled: true})
@@ -95,7 +99,7 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		items = append(items, ui.ListItem{ID: "workspace.empty", Label: "No recent workspaces", Disabled: true})
 	}
 	state.rows = workspaceRowsCache{first: first, size: len(m.workspaces.infos), root: root, err: m.workspaces.listError,
-		loading: m.workspaces.listLoading, nerd: m.rootHost.Tokens().NerdFont(), items: items}
+		loading: m.workspaces.listLoading, nerd: nerd, items: items}
 	return items
 }
 
@@ -215,12 +219,7 @@ func (m *App) fitWorkspaceSwitcher() {
 func (m *App) buildWorkspaceSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: "Recent Workspaces"}
 	if item, hit := m.activityItemAtMouse(mouse); hit {
-		for _, info := range m.workspaces.infos {
-			if item.ID == sidebarItemWorkspacePrefix+info.ProjectDir {
-				entry := launcher.WorkspaceEntry{ID: info.ID, Name: projectstore.DisplayName(info), Path: info.ProjectDir, SessionCount: info.SessionCount}
-				return m.workspaceResourceMenu(entry)
-			}
-		}
+		return m.sidebarItemMenu(item)
 	}
 	menu.Sections = append(menu.Sections, m.workspaceNavigationActions())
 	return menu

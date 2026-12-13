@@ -294,6 +294,13 @@ and the click cells. Repeat with `CRUDE_GIT_CHANGES_VISUAL=stage`: click
 Capture the full, partial and staged states. `quit:F12` checks the real Git
 index after exit: `other.txt` joined `staged.txt`; the other files did not.
 
+For progressive loading, run `TestGitChangesVisualAcceptance` with
+`CRUDE_GIT_CHANGES_VISUAL=load` at 156×39 and 52×21. The fixture changes 600
+files in a disposable repository and opens Changes. It writes `preview-ready`
+when the selected file's diff shows and `all-ready` when every file has
+loaded; `preview-ready` must come first, within two seconds. Capture after
+each line, scroll the list while files load, then `quit:F12`.
+
 For grouped Changes, run `TestGitAllChangesVisual` with
 `CRUDE_VISUAL_GIT_ALL_CHANGES=1` at 135×36 and 50×22. Wait for the three
 disposable repositories. Press Esc to stay in restricted mode if asked.

@@ -382,7 +382,7 @@ func TestSixelAttachmentPacedDragThroughTerminalWriter(t *testing.T) {
 	}
 	defer terminal.Close()
 	firstPreview := make(chan map[image.Point]previewInk, 1)
-	program := tea.NewProgram(&pacedSixelModel{captureShell: captureShell{App: app}, firstPreview: firstPreview}, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(sink),
+	program := tea.NewProgram(&pacedSixelModel{App: app, firstPreview: firstPreview}, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(sink),
 		tea.WithWindowSize(app.width, app.height), tea.WithEnvironment([]string{"TERM=xterm-256color"}),
 		tea.WithColorProfile(colorprofile.TrueColor), tea.WithObserver(sink), tea.WithoutSignals())
 	done := make(chan error, 1)

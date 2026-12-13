@@ -15,8 +15,8 @@ type MemoryStore interface {
 	PinMemory(ctx context.Context, id string, expectedRevision int64, pinned bool) error
 	// DeleteMemory and DeleteMemoryEpisode are the user's complete removal:
 	// the memory, its history and its search entries are gone.
-	DeleteMemory(ctx context.Context, id string, expectedRevision int64) error
-	DeleteMemoryEpisode(ctx context.Context, id string) error
+	DeleteMemory(ctx context.Context, targets []memory.RevisionRef) error
+	DeleteMemoryEpisode(ctx context.Context, ids []string) error
 	CorrectMemory(ctx context.Context, replacement memory.Record) (memory.Record, error)
 }
 

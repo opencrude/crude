@@ -12,6 +12,32 @@ import (
 	"crude/tui/ui"
 )
 
+func TestGitBranchContextClickDoesNotSwitchOrMoveTheCursor(t *testing.T) {
+	root := newGitRepoFixture(t)
+	runGitFixture(t, root, "branch", "review-topic")
+	app := gitSyncApp(t, root)
+	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeBranches))
+	_ = app.View()
+	r, ok := app.screenRectOf(gitpanel.BranchesID)
+	if !ok {
+		t.Fatal("missing branches")
+	}
+	list := app.git.panel.BranchRows()
+	before := list.SelectedIndex()
+	for y := range r.H {
+		row, ok := list.ItemAtRow(y)
+		if !ok || row.ID != "branch:review-topic" {
+			continue
+		}
+		app.Update(tea.MouseClickMsg{X: r.X + 3, Y: r.Y + y, Button: tea.MouseRight})
+		if app.LastContextMenu == nil || app.LastContextMenu.Title != "review-topic" || list.SelectedIndex() != before {
+			t.Fatal("wrong branch menu or changed selection")
+		}
+		return
+	}
+	t.Fatal("fixture did not render the second branch")
+}
+
 func TestGitHistoryMenuTargetsPaintedRowAcrossPlacements(t *testing.T) {
 	root := newGitRepoFixture(t)
 	runGitFixture(t, root, "commit", "-am", "second commit")

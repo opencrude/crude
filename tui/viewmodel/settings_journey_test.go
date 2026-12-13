@@ -48,7 +48,13 @@ func TestSettingsTouchFindAndRows(t *testing.T) {
 		}
 		rowJourneyClick(t, app, r.X+1, r.Y+1, tea.MouseLeft)
 		rowJourneyClick(t, app, r.X+1, r.Y+2, tea.MouseLeft)
-		rowJourneyClick(t, app, r.X+r.W-2, r.Y+1, tea.MouseLeft)
+		// A phone row has a touch action at its end. A desktop row has none:
+		// right-click opens its menu.
+		if ui.CompactWidth(w) {
+			rowJourneyClick(t, app, r.X+r.W-2, r.Y+1, tea.MouseLeft)
+		} else {
+			rowJourneyClick(t, app, r.X+1, r.Y+1, tea.MouseRight)
+		}
 		if app.LastContextMenu == nil || app.LastContextMenu.Title != "2 selected" {
 			t.Fatalf("%d group: %s", w, ansi.Strip(app.View().RenderContent()))
 		}
@@ -91,7 +97,7 @@ func TestSettingsJourneyVisual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := &settingsJourneyVisual{captureShell: captureShell{App: settingsJourney(t, w, h)}}
+	model := &settingsJourneyVisual{App: settingsJourney(t, w, h)}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.App.SetProgram(p)
 	if _, err := p.Run(); err != nil {

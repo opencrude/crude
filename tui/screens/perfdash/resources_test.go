@@ -77,6 +77,25 @@ func TestLowDiskIsAFinding(t *testing.T) {
 	}
 }
 
+func TestDashboardUsesTheTabEdges(t *testing.T) {
+	for _, width := range []int{44, 140} {
+		s := New(theme.DefaultDark())
+		h := ui.NewHost(theme.DefaultDark(), s)
+		h.Resize(width, 12)
+		h.Layout()
+		if b := s.body.Bounds(); b.X != 0 || b.W != width || !s.scrollbar.Bounds().Empty() {
+			t.Fatalf("idle body %v track %v at %d", b, s.scrollbar.Bounds(), width)
+		}
+		s.SetData(resourceData())
+		s.SetSection(SectionResources)
+		h.MarkLayout()
+		h.Layout()
+		if b, bar := s.body.Bounds(), s.scrollbar.Bounds(); b.X != 0 || b.W+bar.W != width || bar.X != b.W {
+			t.Fatalf("body %v does not meet track %v at %d", b, bar, width)
+		}
+	}
+}
+
 func TestResourcesTabPaintsAtWideAndNarrowWidths(t *testing.T) {
 	for _, width := range []int{120, 44} {
 		screen := New(theme.DefaultDark())

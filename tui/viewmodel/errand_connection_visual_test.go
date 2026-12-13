@@ -38,7 +38,7 @@ func TestErrandPanelAndBuildsVisualAcceptance(t *testing.T) {
 		State: "connected", Carrier: "local", CoreBuildID: "c0dec0dec0dec0de"}}
 	app.composer.input.SetInput("This draft stays with the main agent.")
 	app.setActivity(activityAgents, true)
-	model := &errandPanelVisual{captureShell: captureShell{App: app}}
+	model := &errandPanelVisual{App: app}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	restore := installDetachedMessageSinkForTest(app, p.Send)

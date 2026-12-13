@@ -140,9 +140,9 @@ func TestWorkspaceDeleteFeedbackAndNarrowResize(t *testing.T) {
 	}
 	frame := app.overlayHost.Window(ui.OverlayWorkspaceDelete).Content.(*ui.WindowFrameWidget)
 	p := frame.Body().(*workspaceDeletePrompt)
-	app.applyWorkspaceDeletePreview(workspaceDeletePreviewMsg{target: p, plan: projectstore.Deletion{Issue: &statuscenter.OperationIssue{
+	app.applyWorkspaceDeletePreview(workspaceDeletePreviewMsg{target: p, rows: []workspaceReviewItem{{plan: projectstore.Deletion{Issue: &statuscenter.OperationIssue{
 		Title: "Workspace is in use", Summary: "This workspace is open in 2 views.", Detail: "Deleting it would disconnect those views.", Guidance: "Switch those views to another workspace or close them.",
-	}}})
+	}}}}})
 	frame.Host().Resize(78, 16)
 	frame.Host().Layout()
 	buf := surface.NewCellBuffer(78, 16)

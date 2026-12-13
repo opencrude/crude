@@ -133,7 +133,7 @@ func TestChatFileLinksVisualAcceptance(t *testing.T) {
 		t.Skip("requires scripts/tuishot.sh")
 	}
 	app, path := fileLinkApp(t, 160, 40)
-	model := &fileLinkVisualModel{captureShell: captureShell{App: app}, path: path}
+	model := &fileLinkVisualModel{App: app, path: path}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)
@@ -267,7 +267,7 @@ func TestChatFileAmbiguousReferenceOpensGoToFileWithoutChangingTheWorkspace(t *t
 			t.Fatal(err)
 		}
 	}
-	runAppCommand(t, app, app.openSourceLocation(path, 1, 1))
+	runAppCommand(t, app, app.openSourceLocationChecked(path, 1, 1, false))
 	dirty := app.EditorState.Editor
 	dirty.InsertRune('!')
 	app.Win.SwitchTo(0)

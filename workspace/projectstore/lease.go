@@ -32,3 +32,7 @@ func lockWorkspaceStorage(ctx context.Context, move bool) (func(), error) {
 	}
 	return func() { workspaceStorage.Release(weight) }, nil
 }
+
+// BorrowStorage prevents a cold workspace move while an application service
+// accesses an existing database without starting a workspace actor.
+func BorrowStorage(ctx context.Context) (func(), error) { return lockWorkspaceStorage(ctx, false) }

@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -299,8 +300,8 @@ func (l *gltfLoader) walk(roots []int) error {
 	}
 	seen := make([]bool, len(l.doc.Nodes))
 	stack := make([]item, 0, len(roots))
-	for i := len(roots) - 1; i >= 0; i-- {
-		stack = append(stack, item{roots[i], identity()})
+	for _, root := range slices.Backward(roots) {
+		stack = append(stack, item{root, identity()})
 	}
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
@@ -326,8 +327,8 @@ func (l *gltfLoader) walk(roots []int) error {
 				return fmt.Errorf("node %d: %w", it.node, err)
 			}
 		}
-		for i := len(n.Children) - 1; i >= 0; i-- {
-			stack = append(stack, item{n.Children[i], world})
+		for _, v := range slices.Backward(n.Children) {
+			stack = append(stack, item{v, world})
 		}
 	}
 	return nil
@@ -500,12 +501,7 @@ func (l *gltfLoader) accessor(i int, types ...string) (*gltfView, error) {
 }
 
 func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 // float returns component c of element i, mapped to -1..1 or 0..1 when the

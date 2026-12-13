@@ -42,7 +42,9 @@ type Screen struct {
 	breadcrumb        string
 	viewportContext   filetree.TreeViewportContext
 
-	press *treePress
+	press   *treePress
+	marks   ui.RowMarks
+	compact bool
 
 	filter    *treeFilterField
 	tree      *fileTreeView
@@ -65,7 +67,9 @@ type fileTreeView struct {
 }
 
 func newFileTreeView(owner *Screen, tree *ui.Tree) *fileTreeView {
-	return &fileTreeView{Base: ui.NewBase(TreeID), owner: owner, tree: tree, breadcrumb: ui.NewBreadcrumbs(ui.NewID(TreeID, "breadcrumb"))}
+	trail := ui.NewBreadcrumbs(ui.NewID(TreeID, "breadcrumb"))
+	trail.SetWheelTarget(TreeID)
+	return &fileTreeView{Base: ui.NewBase(TreeID), owner: owner, tree: tree, breadcrumb: trail}
 }
 
 func (s *Screen) displayModel() *filetree.Model {
@@ -183,13 +187,19 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 	// breadcrumb is mounted inside the tree view's own rect (as its
 	// first row), so that one offset translates Host-local row into the
 	// filetree model's item-row space.
-	if v.owner.breadcrumb != "" && evt.IsMouse() {
+	if v.owner.breadcrumb != "" && evt.IsMouse() && evt.Kind != ui.EventMouseWheel {
 		if localY == 0 {
 			v.owner.clearHover()
 
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
 		localY--
+	}
+	if !model.FilterActive() || evt.IsMouse() {
+		if res, ok := v.owner.rowGroup(model).Handle(ctx, evt); ok {
+			v.owner.syncFromModel()
+			return res
+		}
 	}
 	if evt.Kind == ui.EventMouseClick {
 		if res, ok := v.handlePointer(ctx, evt, localY); ok {
@@ -228,9 +238,18 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 			return res
 		}
 		filterWas := model.FilterActive()
+		before := model.CursorIndex()
+		offset := model.ScrollOffset()
 		cmd := model.Update(filetree.TreeKeyPressMsg{Key: evt.Key})
+		if !filterWas && evt.Key.Mod.Contains(tea.ModShift) && before != model.CursorIndex() {
+			g := v.owner.rowGroup(model)
+			g.Marks.Extend(len(g.Rows), before, model.CursorIndex(), g.Key)
+		}
 		v.owner.syncFromModel()
 		inv := ui.InvalidatePaint
+		if model.ScrollOffset() != offset {
+			inv |= ui.InvalidateLayout
+		}
 		var action *ui.Action
 		if !filterWas && model.FilterActive() {
 			action = &ui.Action{ID: "ui.focus", Payload: FilterID}
@@ -239,8 +258,13 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		return ui.EventResult{Handled: true, Cmd: cmd, Action: action, Invalidate: inv}
 	default:
 		cmd := model.Update(filetree.TreeMouseMsg{Mouse: translateMouseY(evt, localY)})
+		inv := ui.InvalidatePaint
+		if evt.Kind == ui.EventMouseWheel {
+			v.owner.clearHover()
+			inv |= ui.InvalidateLayout
+		}
 		v.owner.syncFromModel()
-		return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidatePaint}
+		return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: inv}
 	}
 }
 
@@ -400,11 +424,21 @@ func (s *Screen) applyConfig() {
 	}
 }
 
+func (s *Screen) rowPainter() ui.TreeRowPainter {
+	paint := filetree.NewTreeRowPainter(s.displayModel(), s.icons, s.cfg)
+	return func(buf *surface.CellBuffer, x, y, row, w int, item ui.TreeItem, state ui.TreeRowState, tokens *ui.TokenSet) {
+		paint(buf, x, y, row, w, item, state, tokens)
+		showMenu := s.compact && (state.Hovered || state.Cursor && s.tree.tree.HoverIndex() < 0)
+		s.marks.PaintInset(buf, tokens, x+w-1, y+row, item.ID, showMenu)
+	}
+}
+
 func (s *Screen) rebuildTree() {
 	tree := ui.NewTree(TreeID+"/list", s.tokens)
-	tree.SetRowPainter(filetree.NewTreeRowPainter(s.displayModel(), s.icons, s.cfg))
+	tree.SetRowPainter(s.rowPainter())
 	s.tree = newFileTreeView(s, tree)
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, tree.Scroll(), s.tokens)
+	s.scrollbar.SetPointerTargetSize(ui.ScrollbarWidth)
 	s.scrollbar.OnScroll(func(_, _ int) {
 		model := s.displayModel()
 		if model == nil || s.tree == nil || s.tree.tree == nil {
@@ -416,6 +450,7 @@ func (s *Screen) rebuildTree() {
 
 // SetModel rebinds the file tree model.
 func (s *Screen) SetModel(model *filetree.Model) {
+	s.marks.Clear()
 	s.model = model
 	s.searchModel = nil
 	s.searchActive = false
@@ -431,7 +466,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	if s.tree != nil && s.tree.tree != nil {
 		s.tree.tree.SetTokens(tokens)
-		s.tree.tree.SetRowPainter(filetree.NewTreeRowPainter(s.displayModel(), s.icons, s.cfg))
+		s.tree.tree.SetRowPainter(s.rowPainter())
 	}
 	if s.scrollbar != nil {
 		s.scrollbar.SetTokens(tokens)
@@ -511,7 +546,9 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
+// Layout fits the filter, sticky path and visible files beside the divider.
+func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	s.compact = ctx.Compact
 	s.SetBounds(r)
 	if r.W > 1 {
 		s.width = r.W - 1
@@ -523,29 +560,43 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	}
 	if model := s.displayModel(); model != nil {
 		rows := max(1, r.H-panelchrome.HeaderRows)
-		model.Update(filetree.TreeHeightMsg{Height: rows})
-		model.SetScrollOffset(model.ScrollOffset())
-		contentW := filetree.SidebarContentWidth(s.width)
-		context := filetree.ViewportContext(model, rows, contentW, s.icons)
-		if context.Breadcrumb != "" && rows > 1 {
-			rows--
-			model.Update(filetree.TreeHeightMsg{Height: rows})
-			if context.BaseDepth > 0 {
-				context = filetree.ViewportContext(model, rows, contentW, s.icons)
-			}
-		}
+		context := s.layoutViewport(model, rows)
 		s.viewportContext = context
 		s.breadcrumb = context.Breadcrumb
 		if s.tree != nil && s.tree.tree != nil {
 			if s.cfg.IndentBaseDepth != context.BaseDepth {
 				s.cfg.IndentBaseDepth = context.BaseDepth
-				s.tree.tree.SetRowPainter(filetree.NewTreeRowPainter(model, s.icons, s.cfg))
+				s.tree.tree.SetRowPainter(s.rowPainter())
 			}
 			s.tree.tree.SetBreadcrumb(s.breadcrumb, true)
 		}
 	}
 	s.layoutChildren(r)
 	s.syncFromModel()
+}
+
+// Choose the file row count before clamping. Clamping to the full height
+// first would discard the last offset whenever a path takes the top row.
+func (s *Screen) layoutViewport(model *filetree.Model, rows int) filetree.TreeViewportContext {
+	count, offset := model.VisibleNodeCount(), model.ScrollOffset()
+	if rows > 1 && count > rows && offset > 0 {
+		// If a drag or End reached the bottom before the path appeared,
+		// keep the last file visible when the path takes its row.
+		if offset == count-rows && model.VisibleHeight() == rows {
+			offset++
+		}
+		first := model.VisibleNodeAt(min(offset, count-rows+1))
+		if first != nil && first.Parent != nil && first.Parent != model.Root {
+			rows--
+			model.Update(filetree.TreeHeightMsg{Height: rows})
+			if offset != model.ScrollOffset() {
+				model.SetScrollOffset(offset)
+			}
+			return filetree.ViewportContext(model, rows, panelchrome.BodyWidth(s.width, true), s.icons)
+		}
+	}
+	model.Update(filetree.TreeHeightMsg{Height: rows})
+	return filetree.TreeViewportContext{}
 }
 
 func (s *Screen) headerRows() int {
@@ -575,7 +626,6 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 	if r.W > 1 {
 		treePanelW = r.W - 1
 	}
-	treeW := max(filetree.SidebarContentWidth(treePanelW), 1)
 	treeH := r.H
 	if panelchrome.HeaderRows > 0 && treeH > 0 {
 		if panelchrome.HeaderRows >= treeH {
@@ -585,9 +635,10 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 		}
 	}
 	barW := 0
-	if s.scrollbar != nil && s.scrollbar.NeededForViewport(treeH) {
+	if model := s.displayModel(); model != nil && model.VisibleNodeCount() > s.viewportHeight() {
 		barW = min(ui.ScrollbarWidth, treePanelW)
 	}
+	treeW := panelchrome.BodyWidth(treePanelW, barW > 0)
 	treeX := panelchrome.PadLeft
 	if treeX >= treeW {
 		treeX = 0
@@ -621,6 +672,10 @@ func (s *Screen) syncFromModel() {
 		return
 	}
 	s.tree.tree.SetItems(filetree.TreeItems(model))
+	if s.marks.Count() > 0 {
+		group := s.rowGroup(model)
+		s.marks.Retain(len(group.Rows), group.Key)
+	}
 	cursor := model.CursorIndex()
 	if cursor >= 0 {
 		s.tree.tree.SelectIndex(cursor)
@@ -682,11 +737,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		ui.FillRect(buf, ox, oy, b, cell.BlankCell(bg))
 	}
 	s.syncFromModel()
-	innerW := b.W
-	if innerW > 1 {
-		innerW--
-	}
-	panelchrome.PaintTitle(buf, ox, oy, ui.Rect{X: b.X, Y: b.Y, W: panelchrome.BodyWidth(innerW), H: b.H}, s.tokens, s.headerTitle())
+	panelchrome.PaintTitle(buf, ox, oy, ui.Rect{X: b.X, Y: b.Y, W: s.ContentWidth(), H: b.H}, s.tokens, s.headerTitle())
 	// Children (tree, scrollbar, divider) are painted by Host.paintNode.
 }
 
@@ -705,7 +756,7 @@ func (s *Screen) Semantics() ui.Semantics {
 }
 
 func (s *Screen) ContentWidth() int {
-	return filetree.SidebarContentWidth(s.width)
+	return panelchrome.BodyWidth(s.width, s.scrollbar != nil && s.scrollbar.Bounds().W > 0)
 }
 
 // NodeAtLocalY resolves a screen-local row in the displayed tree or search.
@@ -901,4 +952,54 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// ActionRowMenu requests the same file actions as right-click.
+const ActionRowMenu = "tree.row-menu"
+
+func (s *Screen) rowGroup(model *filetree.Model) ui.RowGroup[*filetree.TreeNode] {
+	nodes := model.VisibleNodes()
+	width := s.tree.Bounds().W
+	return ui.RowGroup[*filetree.TreeNode]{Marks: &s.marks, Rows: nodes, Action: ActionRowMenu, Width: width, Index: model.CursorIndex(), Gutters: ui.InsetActions(s.compact),
+		Key: func(i int) string {
+			if nodes[i] == nil || nodes[i] == model.Root {
+				return ""
+			}
+			return nodes[i].Path
+		},
+		At: func(y int) int {
+			if s.breadcrumb != "" {
+				y--
+			}
+			if y < 0 {
+				return -1
+			}
+			return model.ScrollOffset() + y
+		},
+		Select: func(i int) bool { model.SetCursorIndex(i); return true }}
+}
+
+// ActionPaths resolves the displayed paths, never the unfiltered backing tree.
+func (s *Screen) ActionPaths(path string) ([]string, []ui.ContextMenuItem) {
+	model := s.displayModel()
+	if model == nil || path == "" {
+		return nil, nil
+	}
+	group := s.rowGroup(model)
+	var paths []string
+	if s.marks.Has(path) {
+		for i := range group.Rows {
+			if id := group.Key(i); s.marks.Has(id) {
+				paths = append(paths, id)
+			}
+		}
+	} else {
+		paths = []string{path}
+	}
+	return paths, s.marks.Menu(path, func() {
+		if s.displayModel() == model {
+			current := s.rowGroup(model)
+			s.marks.SelectAll(len(current.Rows), current.Key)
+		}
+	})
 }

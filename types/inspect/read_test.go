@@ -57,7 +57,7 @@ func TestReadExpiryEvictionAndBoundedRetention(t *testing.T) {
 	collect := func(context.Context) (Observation, error) {
 		return Observation{Records: []Record{{ID: "first", Value: json.RawMessage(`1`)}, {ID: "second", Value: json.RawMessage(`2`)}}}, nil
 	}
-	page, err := s.Read(t.Context(), "one", Request{Limit: 1}, collect)
+	page, err := s.Read(t.Context(), "one", Request{View: "rows", Limit: 1}, collect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +69,32 @@ func TestReadExpiryEvictionAndBoundedRetention(t *testing.T) {
 	if _, err := s.Read(t.Context(), "one", *page.Next, nil); err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatal("expired evidence admitted", err)
 	}
+	if _, err := s.Read(t.Context(), "other", *page.Next, collect); err == nil || !strings.Contains(err.Error(), "another owner") {
+		t.Fatal("foreign owner read another owner's expired snapshot", err)
+	}
+	// An expired continuation collects the echoed selectors again, from the
+	// requested offset, and names the expired snapshot instead of failing.
+	again, err := s.Read(t.Context(), "one", *page.Next, collect)
+	if err != nil || again.SnapshotID == page.SnapshotID || again.View != "rows" || again.Offset != 1 || len(again.Records) != 1 || again.Records[0].ID != "second" {
+		t.Fatalf("expired continuation not collected again: %+v %v", again, err)
+	}
+	if len(again.Notes) == 0 || !strings.Contains(again.Notes[0], page.SnapshotID) || !strings.Contains(again.Notes[0], "new observation") {
+		t.Fatal("expired continuation hid that its rows are new", again.Notes)
+	}
+	viewless := *page.Next
+	viewless.View = ""
+	if _, err := s.Read(t.Context(), "one", viewless, collect); err == nil || !strings.Contains(err.Error(), "view") {
+		t.Fatal("expired continuation guessed a view", err)
+	}
+	// A fresh read may start past the first page and says it is new evidence.
+	fresh, err := s.Read(t.Context(), "one", Request{View: "rows", Offset: 1}, collect)
+	if err != nil || fresh.Offset != 1 || fresh.Records[0].ID != "second" || len(fresh.Notes) == 0 || !strings.Contains(fresh.Notes[0], "offset 1") {
+		t.Fatalf("fresh read at an offset: %+v %v", fresh, err)
+	}
+	s.mu.Lock()
+	clear(s.items)
+	s.bytes = 0
+	s.mu.Unlock()
 	for range maxOwnerSnapshots + 2 {
 		if _, err := s.Read(t.Context(), "one", Request{}, collect); err != nil {
 			t.Fatal(err)
@@ -88,7 +114,7 @@ func TestReadExpiryEvictionAndBoundedRetention(t *testing.T) {
 
 func TestReadRejectsOversizeAndBadRanges(t *testing.T) {
 	var s Store
-	for _, req := range []Request{{Offset: -1}, {Offset: 1}, {Limit: 65}, {MaxBytes: 999}, {MaxBytes: MaxBytes + 1}} {
+	for _, req := range []Request{{Offset: -1}, {Limit: 65}, {MaxBytes: 999}, {MaxBytes: MaxBytes + 1}} {
 		if _, err := s.Read(t.Context(), "one", req, nil); err == nil {
 			t.Fatalf("accepted %+v", req)
 		}

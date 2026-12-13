@@ -18,6 +18,7 @@ type ViewID string
 
 const (
 	ViewTabs          ViewID = "tabs"
+	ViewSessions      ViewID = "sessions"
 	ViewWorkspace     ViewID = "workspace"
 	ViewNotifications ViewID = "notifications"
 )
@@ -84,7 +85,12 @@ type NavigateMsg struct {
 }
 
 type CopySummaryMsg struct{ Item Item }
-type MoreMsg struct{ Item Item }
+
+// MoreMsg identifies the resource and the surface that owns its selection.
+type MoreMsg struct {
+	Item   Item
+	Target *Surface
+}
 type ViewChangedMsg struct{ View ViewID }
 type MarkReadMsg struct{ ID string }
 type DismissMsg struct{ ID string }
@@ -132,7 +138,7 @@ func New(th *theme.Theme, projection Projection) *Surface {
 
 // NewDocked creates the single-view status surface used by the workspace dock.
 // The footer owns panel switching; the surface contains search, expandable
-// statistics, and optional command rows, without a separate action bar.
+// statistics and commands for the checked rows.
 func NewDocked(th *theme.Theme, projection Projection) *Surface {
 	return newSurface(th, projection, true, false)
 }
@@ -176,6 +182,9 @@ func newSurface(th *theme.Theme, projection Projection, docked, stats bool) *Sur
 	s.list = &listControl{Base: ui.NewBase(ListID), owner: s, list: ui.NewList(ListID, tokens)}
 	if docked {
 		s.list.list.SetDefaultRowBackground(ui.ColorBg)
+		s.list.list.SetMarkStyle(ui.RowChecksOnSelection)
+		s.list.list.SetRowActions("status.row-menu")
+		s.list.list.SetFlatRows(true)
 	}
 	s.list.list.SetActivateAction("status.item.toggle")
 	s.list.list.SetActivateOnClick(true)
@@ -186,9 +195,14 @@ func newSurface(th *theme.Theme, projection Projection, docked, stats bool) *Sur
 	} else {
 		s.listScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	}
-	s.utilityActions = ui.NewActionBar(UtilityActionsID, tokens)
-	s.utilityActions.SetAlignEnd(false)
-	s.utilityActions.SetExitActions("status.focus.primary", "status.focus.list")
+	if docked {
+		s.utilityActions = ui.NewSelectionBar(UtilityActionsID, tokens)
+		s.utilityActions.SetExitActions("status.focus.list", "status.focus.search")
+	} else {
+		s.utilityActions = ui.NewActionBar(UtilityActionsID, tokens)
+		s.utilityActions.SetAlignEnd(false)
+		s.utilityActions.SetExitActions("status.focus.primary", "status.focus.list")
+	}
 	s.primaryActions = ui.NewActionBar(PrimaryActionsID, tokens)
 	s.primaryActions.SetExitActions("status.focus.views", "status.focus.utility")
 	s.SetProjection(projection)
@@ -209,6 +223,9 @@ func (s *Surface) Children() []ui.Component {
 		children = append(children, s.views)
 	}
 	children = append(children, s.search)
+	if s.docked && !s.utilityActions.Bounds().Empty() {
+		children = append(children, s.utilityActions)
+	}
 	children = append(children, s.list)
 	if s.listScroll.Needed() {
 		children = append(children, s.listScroll)
@@ -244,8 +261,13 @@ func (s *Surface) SetDockHeaderInset(width int)            { s.dockHeaderInset =
 // with Tab, as a page of the Workspace panel does.
 func (s *Surface) SetFocusRing(parent bool) { s.ring = parent }
 
-// FocusOrder is the search field, then the list.
-func (s *Surface) FocusOrder() []ui.ComponentID { return []ui.ComponentID{SearchID, ListID} }
+// FocusOrder includes the selection commands only while they are mounted.
+func (s *Surface) FocusOrder() []ui.ComponentID {
+	if s.docked && !s.utilityActions.Bounds().Empty() {
+		return []ui.ComponentID{SearchID, UtilityActionsID, ListID}
+	}
+	return []ui.ComponentID{SearchID, ListID}
+}
 
 // FocusList gives keyboard focus to the list.
 func (s *Surface) FocusList() { s.focusID(ListID) }
@@ -359,6 +381,16 @@ func (s *Surface) itemForRow(row ui.ListItem) (Item, bool) {
 	return item, ok
 }
 
+// SetExpanded shows or hides all selected resources without activating them.
+func (s *Surface) SetExpanded(items []Item, expanded bool) {
+	for _, item := range items {
+		if current, ok := s.items[item.ID]; ok && current.ActivateAction == "" {
+			s.expanded[item.ID] = expanded
+		}
+	}
+	s.syncItems(true)
+}
+
 func (s *Surface) IsExpanded(id string) bool { return s.expanded[id] }
 func (s *Surface) ListBounds() ui.Rect       { return s.list.Bounds() }
 
@@ -377,7 +409,7 @@ func (s *Surface) syncItems(stable bool) {
 			continue
 		}
 		s.items[item.ID] = item
-		rows = append(rows, ui.ListItem{ID: item.ID, Label: item.Label, Detail: item.Summary, Icon: item.Icon, Payload: statusRow{ItemID: item.ID}})
+		rows = append(rows, ui.ListItem{ID: item.ID, Label: item.Label, Detail: item.Summary, Icon: item.Icon, Command: item.ActivateAction != "", Payload: statusRow{ItemID: item.ID}})
 		if item.ActivateAction == "" && s.expanded[item.ID] {
 			rows = s.appendExpandedRows(rows, item)
 		}
@@ -421,7 +453,7 @@ func searchText(item Item) string {
 }
 
 func (s *Surface) appendExpandedRows(rows []ui.ListItem, item Item) []ui.ListItem {
-	// Docked surfaces have no action bar: every command an item offers is a
+	// Single-item commands belong in expanded rows. Each command is a
 	// row of its own, so nothing is reachable only through a context menu.
 	if s.docked || s.stats {
 		if item.PrimaryAction != "" && item.PrimaryEnabled {
@@ -434,7 +466,7 @@ func (s *Surface) appendExpandedRows(rows []ui.ListItem, item Item) []ui.ListIte
 		}
 	}
 	lines := make([]DetailLine, 0, len(item.Lines)+8)
-	if item.NotificationID != "" && rendering.VisibleWidth(item.Label) > s.headlineLayout(item, s.listWidth).labelW {
+	if item.NotificationID != "" && rendering.VisibleWidth(item.Label) > s.headlineLayout(item, s.list.list.RowContentWidth(s.listWidth)).labelW {
 		lines = append(lines, DetailLine{Value: item.Label, Role: ui.ColorFg})
 	}
 	if item.Subtitle != "" {
@@ -496,11 +528,29 @@ func (s *Surface) appendExpandedRows(rows []ui.ListItem, item Item) []ui.ListIte
 	return rows
 }
 
+// ActionItems resolves only resource rows, never their expanded commands.
+func (s *Surface) ActionItems(id string) ([]Item, []ui.ContextMenuItem) {
+	var items []Item
+	for _, row := range s.list.list.ActionRows(id) {
+		if item, ok := s.itemForRow(row); ok {
+			items = append(items, item)
+		}
+	}
+	return items, s.list.list.SelectionItems(id)
+}
 func (s *Surface) selectedItemText() string {
 	item, ok := s.Selected()
 	if !ok {
 		return ""
 	}
+	items, _ := s.ActionItems(item.ID)
+	var lines []string
+	for _, it := range items {
+		lines = append(lines, itemText(it))
+	}
+	return strings.Join(lines, "\n\n")
+}
+func itemText(item Item) string {
 	var b strings.Builder
 	b.WriteString(item.Label)
 	if item.Summary != "" {
@@ -558,6 +608,9 @@ func (s *Surface) toggleSelected(expandOnly, collapseOnly bool) (bool, tea.Cmd) 
 }
 
 func (s *Surface) rebuildActions() {
+	if s.docked || s.stats {
+		return
+	}
 	item, ok := s.Selected()
 	utility := make([]ui.ActionBarButton, 0, 2)
 	if ok {
@@ -582,7 +635,10 @@ func (s *Surface) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Surface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	innerX := min(2, max(0, r.W/2))
+	innerX := 0
+	if !s.docked {
+		innerX = min(2, max(0, r.W/2))
+	}
 	innerW := max(0, r.W-2*innerX)
 	topY := 0
 	ruleY := r.H
@@ -605,23 +661,26 @@ func (s *Surface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.docked && s.dockHeaderInset > 0 {
 		searchW = min(innerW, max(0, r.W-s.dockHeaderInset-innerX-1))
 	}
+	if s.docked {
+		n := s.list.list.Marks().Count()
+		s.list.list.SetFlatRows(n == 0)
+		searchW = s.utilityActions.LayoutSelection(ctx, ui.Rect{W: searchW, H: min(1, contentH)}, 12, n, s.SelectionButtons()...)
+	}
 	s.search.Layout(ctx, ui.Rect{X: innerX, Y: topY, W: searchW, H: min(1, contentH)})
-	listW := innerW
-	showScroll := s.listScroll.NeededForViewport(listH)
-	if showScroll && listW > 2 {
-		listW -= 2
-	}
-	if listW != s.listWidth {
-		s.listWidth = listW
+	area := ui.Rect{X: innerX, Y: topY + min(listOffset, contentH), W: innerW, H: listH}
+	list := s.listScroll.LayoutRight(ctx, area, 0)
+	s.list.Layout(ctx, list)
+	if list.W != s.listWidth {
+		s.listWidth = list.W
 		s.syncItems(true)
+		// Reflow can introduce or remove the scrollbar on the same resize.
+		if next := s.listScroll.LayoutRight(ctx, area, 0); next.W != list.W {
+			s.listWidth = next.W
+			s.list.Layout(ctx, next)
+			s.syncItems(true)
+		}
 	}
-	s.list.Layout(ctx, ui.Rect{X: innerX, Y: topY + listOffset, W: listW, H: listH})
 	s.revealDetails()
-	if showScroll && innerW > 2 {
-		s.listScroll.Layout(ctx, ui.Rect{X: innerX + innerW - 2, Y: topY + listOffset, W: 2, H: listH})
-	} else {
-		s.listScroll.Layout(ctx, ui.Rect{})
-	}
 }
 
 func (s *Surface) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
@@ -640,7 +699,14 @@ func (s *Surface) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) 
 			buf.Set(x, oy+r.Y+ruleY, cell.NewCell(ui.FirstRune(s.tokens.Glyphs().BorderH, '-'), divider, bg, 0))
 		}
 	}
+	if s.search.Bounds().Y+1 >= r.H {
+		return
+	}
 	y := oy + r.Y + s.search.Bounds().Y + 1
+	if n := s.list.list.Marks().Count(); s.docked && n > 0 {
+		buf.WriteString(ox+r.X, y, rendering.TruncateLine(strconv.Itoa(n)+" selected", r.W), s.tokens.Color(ui.ColorMuted), bg, 0)
+		return
+	}
 	for x := ox + r.X + s.search.Bounds().X; x < ox+r.X+r.W-s.search.Bounds().X; x++ {
 		buf.Set(x, y, cell.NewCell(ui.FirstRune(s.tokens.Glyphs().BorderH, '-'), divider, bg, 0))
 	}
@@ -653,7 +719,7 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 	}
 	fg, bg := tokens.ListRowColors(state)
 	fg, muted := tokens.MenuInk(state, fg)
-	if s.docked {
+	if s.docked && s.list.list.Marks().Count() == 0 {
 		// Docked rows share the panel surface, including text and details.
 		// Emphasize focus with ink/bold rather than a filled selection slab.
 		bg = tokens.Color(ui.ColorBg)
@@ -700,7 +766,7 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 	contentX := x + width - layout.contentW - layout.fileIconW
 	if layout.fileIconW > 0 {
 		iconInk := cell.NoColor
-		if !s.docked && state == ui.StateFocused {
+		if state == ui.StateFocused && (!s.docked || s.list.list.Marks().Count() > 0) {
 			iconInk = fg
 		}
 		contentX += tokens.PaintFileIcon(buf, contentX, y, layout.contentW+layout.fileIconW, entry.FilePath, iconInk, bg)
@@ -738,7 +804,10 @@ type headlineLayout struct {
 // Disclosure and paint use the same column budget, including the glyphs and
 // trailing state. A notice needs its full text only if this label is clipped.
 func (s *Surface) headlineLayout(item Item, width int) headlineLayout {
-	layout := headlineLayout{prefix: strings.Repeat(" ", max(0, s.tokens.FormIndent())), metadata: item.Context}
+	layout := headlineLayout{metadata: item.Context}
+	if !s.docked {
+		layout.prefix = strings.Repeat(" ", max(0, s.tokens.FormIndent()))
+	}
 	if item.ActivateAction == "" {
 		chevron := ui.FirstRune(s.tokens.Glyphs().TreeCollapsed, '▸')
 		if s.expanded[item.ID] {
@@ -787,6 +856,9 @@ func (s *Surface) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	switch evt.Key.Code {
 	case tea.KeyEsc:
 		if s.docked {
+			if marks := s.list.list.Marks(); marks.Count() > 0 {
+				return marks.ClearSelection(ListID)
+			}
 			return ui.EventResult{}
 		}
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CloseMsg{} }}
@@ -819,6 +891,19 @@ func (s *Surface) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResu
 	case "tabs.enter":
 		s.FocusSearch()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	case ui.SelectionMore, CopySummaries, CopyPaths, ShowDetails, HideDetails, ClearSessions, MarkRead, MarkUnread, Dismiss:
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionSelection, Payload: Selection{Target: s, Action: action.ID}}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+	case ui.SelectionClear:
+		return s.list.list.Marks().ClearSelection(ListID)
+	case "status.focus.search":
+		s.FocusSearch()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	case "status.row-menu":
+		row, _ := action.Payload.(ui.ListItem)
+		if item, ok := s.itemForRow(row); ok {
+			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return MoreMsg{Item: item, Target: s} }}
+		}
+		return ui.EventResult{Handled: true}
 	case "status.item.toggle":
 		changed, cmd := s.toggleSelected(false, false)
 		invalidate := ui.InvalidatePaint
@@ -839,7 +924,7 @@ func (s *Surface) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResu
 	case "status.more":
 		if item, ok := s.Selected(); ok {
 			item = s.copyItem(item)
-			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return MoreMsg{Item: item} }}
+			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return MoreMsg{Item: item, Target: s} }}
 		}
 	case "status.notice.read":
 		if item, ok := s.Selected(); ok && item.NotificationID != "" {
@@ -933,7 +1018,7 @@ func (s *searchControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintC
 func (s *searchControl) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	result := s.field.Handle(ctx, evt)
 	if evt.IsKey() && evt.Key.Code == tea.KeyTab {
-		if s.owner.ring && evt.Key.Mod.Contains(tea.ModShift) {
+		if s.owner.ring {
 			// The parent orders focus before the search field.
 			return ui.EventResult{}
 		}
@@ -977,8 +1062,7 @@ func (l *listControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 	l.list.Paint(buf, ox+l.Bounds().X, oy+l.Bounds().Y, ctx)
 }
 
-// handleDockedCopy copies the selected row text. Docked panels (Notices,
-// Workspace) have no action bar, so Ctrl+C is their copy path.
+// handleDockedCopy copies the selected row text. It does not activate the row.
 func (l *listControl) handleDockedCopy(ctx ui.EventContext, evt ui.Event) (ui.EventResult, bool) {
 	owner := l.owner
 	if !owner.docked || !evt.IsKey() {
@@ -1001,7 +1085,7 @@ func (l *listControl) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.IsKey() {
 		if evt.Key.Code == tea.KeyF10 && evt.Key.Mod.Contains(tea.ModShift) {
 			if item, ok := l.owner.Selected(); ok {
-				return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return MoreMsg{Item: item} }}
+				return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return MoreMsg{Item: item, Target: l.owner} }}
 			}
 		}
 		switch evt.Key.Code {
@@ -1014,6 +1098,9 @@ func (l *listControl) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 			}
 		case tea.KeySpace:
+			if item, ok := l.owner.Selected(); l.owner.docked && ok && item.ActivateAction == "" {
+				break
+			}
 			changed, cmd := l.owner.toggleSelected(false, false)
 			if changed {
 				return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
@@ -1027,7 +1114,7 @@ func (l *listControl) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		result.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
 	}
 	if evt.IsKey() && evt.Key.Code == tea.KeyTab {
-		if l.owner.ring && !evt.Key.Mod.Contains(tea.ModShift) {
+		if l.owner.ring {
 			// The parent orders focus after the list.
 			return ui.EventResult{}
 		} else if l.owner.docked || l.owner.stats || evt.Key.Mod.Contains(tea.ModShift) {

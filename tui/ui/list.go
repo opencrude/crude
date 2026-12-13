@@ -75,7 +75,10 @@ type ListRowPainter func(buf *surface.CellBuffer, x, y, width int, item ListItem
 // List is a uniform-height selectable list with shared Selection + Scroll models.
 type List struct {
 	Base
+	compact          bool
 	items            []ListItem
+	marks            RowMarks
+	context          string
 	sel              *SelectionModel
 	scroll           *ScrollModel
 	pinnedBottomRows int // trailing rows stay visible when the viewport can fit them
@@ -87,6 +90,9 @@ type List struct {
 	itemsPublication uint64
 	noTextSelection  bool
 	rowPainter       ListRowPainter
+	flatRows         bool
+	flushRows        bool
+	markStyle        RowMarkStyle
 	defaultBgRole    SemanticColor
 	defaultBgSet     bool
 	contentWidth     int
@@ -138,8 +144,7 @@ func (l *List) SetDefaultRowBackground(role SemanticColor) {
 }
 
 // SetSelectionMarker is retained for callers. Lists never paint a prompt
-// glyph; selection is background + bold only. Rows still indent by FormIndent
-// so they sit under section titles.
+// glyph; selection is background + bold only.
 func (l *List) SetSelectionMarker(_ bool) {}
 
 // SetItems replaces items and selects the first selectable row if needed.
@@ -206,6 +211,7 @@ func (l *List) replaceItems(items []ListItem) {
 	l.measured = false
 	l.itemsPublication++
 	l.items = items
+	l.marks.Retain(len(items), l.rowID)
 	l.sel.SetCount(len(items))
 	if l.pinnedBottomRows > 0 {
 		l.syncScrollGeometry()
@@ -302,6 +308,20 @@ func (l *List) Selected() (ListItem, bool) {
 // SetActivateAction sets the action ID for activation.
 func (l *List) SetActivateAction(id string) { l.activate = id }
 
+// SetMarkStyle sets how the collection displays an explicit selection.
+func (l *List) SetMarkStyle(style RowMarkStyle) { l.markStyle = style }
+
+// SetFlatRows keeps selection ink on the default surface for custom row painters.
+func (l *List) SetFlatRows(flat bool) { l.flatRows = flat }
+
+// SetFlushRows aligns item labels with the list edge instead of indenting
+// them below a form section title.
+func (l *List) SetFlushRows(flush bool) {
+	if l.flushRows != flush {
+		l.flushRows, l.measured = flush, false
+	}
+}
+
 // SetRowPainter replaces the default label/detail painter for selectable rows.
 func (l *List) SetRowPainter(fn ListRowPainter) { l.rowPainter = fn }
 
@@ -318,6 +338,9 @@ func (l *List) rowBg() cell.Color {
 }
 
 func (l *List) itemIndent() int {
+	if l.flushRows {
+		return 0
+	}
 	if l.tokens == nil {
 		return 1
 	}
@@ -380,7 +403,9 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 	return cs.ClampSize(Size{W: max(32, width), H: height})
 }
 
-func (l *List) Layout(_ LayoutContext, r Rect) {
+// Layout sets the scrollable row count and reserves room for pinned actions.
+func (l *List) Layout(ctx LayoutContext, r Rect) {
+	l.compact = ctx.Compact
 	l.SetBounds(r)
 	if l.pinnedBottomRows > 0 {
 		l.syncScrollGeometry()
@@ -489,6 +514,8 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			} else {
 				st = StateSelected
 			}
+		} else if l.marks.Has(item.ID) {
+			st = StateSelected
 		} else if idx == l.hoverIdx {
 			st = StateHovered
 		}
@@ -496,20 +523,30 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		muted := cell.NoColor
 		if l.tokens != nil {
 			fg, bg = l.tokens.ListRowColors(st)
-			if st == StateDefault || st == StateDisabled {
+			if l.flatRows && !l.marks.Has(item.ID) || st == StateDefault || st == StateDisabled {
 				bg = l.rowBg()
+			}
+			if l.flatRows && l.marks.Has(item.ID) {
+				bg = l.tokens.Color(ColorSelection)
 			}
 			fg, muted = l.tokens.MenuInk(st, fg)
 		}
 		if !bg.IsDefault() {
 			FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
 		}
+		width := l.RowContentWidth(r.W)
+		if width != r.W && l.rowID(idx) != "" {
+			g := l.RowGutters(r.W)
+			g.Paint(buf, l.tokens, x, y, r.W, l.marks.Has(item.ID), false, false, idx == menuRow(ctx, l.sel.Index(), l.hoverIdx), bg)
+			x += g.Left
+		} else {
+			width = r.W
+		}
 		if l.rowPainter != nil {
-			l.rowPainter(buf, x, y, r.W, item, st, ctx, l.tokens)
+			l.rowPainter(buf, x, y, width, item, st, ctx, l.tokens)
 			continue
 		}
-		// Subsection rows sit one column in from section titles. Selection
-		// is background + bold only, never a prompt glyph or leading marker.
+		// Only form subsections indent. A docked list can align with its header.
 		prefix := strings.Repeat(" ", l.itemIndent())
 		if item.Icon != "" {
 			prefix += item.Icon + " "
@@ -527,12 +564,12 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			if st == StateFocused || st == StateDisabled {
 				ink = fg
 			}
-			prefixW += l.tokens.PaintFileIcon(buf, x+prefixW, y, r.W-prefixW, item.FilePath, ink, bg)
+			prefixW += l.tokens.PaintFileIcon(buf, x+prefixW, y, width-prefixW, item.FilePath, ink, bg)
 		}
-		available := r.W - prefixW
+		available := width - prefixW
 		const minLabel = 5
 		if badges, badgeW := item.Trailing.Fit(available - minLabel - TableMinGap); badgeW > 0 {
-			buf.WriteString(x+r.W-badgeW, y, badges, muted, bg, 0)
+			buf.WriteString(x+width-badgeW, y, badges, muted, bg, 0)
 			available -= badgeW + TableMinGap
 		}
 		paintMenuDetail(buf, x+prefixW, y, available, item.Label, item.Detail, fg, muted, bg, attr)
@@ -540,6 +577,22 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 }
 
 func (l *List) Handle(ctx EventContext, evt Event) EventResult {
+	if l.context == "" {
+		return l.handleRow(ctx, evt)
+	}
+	before := l.sel.Index()
+	group := RowGroup[ListItem]{Marks: &l.marks, Action: l.context, Width: l.Bounds().W, Gutters: l.RowGutters(l.Bounds().W), Index: before, Rows: l.items, Key: l.rowID, At: l.indexAtRow, Select: l.SelectIndex}
+	if result, ok := group.Handle(ctx, evt); ok {
+		return result
+	}
+	result := l.handleRow(ctx, evt)
+	if evt.IsKey() && evt.Key.Mod.Contains(tea.ModShift) && before != l.sel.Index() {
+		l.marks.Extend(len(l.items), before, l.sel.Index(), l.rowID)
+		result.Invalidate |= InvalidateLayout
+	}
+	return result
+}
+func (l *List) handleRow(ctx EventContext, evt Event) EventResult {
 	switch evt.Kind {
 	case EventKey:
 		switch evt.Key.Code {

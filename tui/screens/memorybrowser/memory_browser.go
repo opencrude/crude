@@ -60,6 +60,7 @@ type Screen struct {
 	detail           DetailData
 	draft            *memory.Record
 	deletePreview    *DetailData
+	deleteReview     *ui.BatchReview[deleteItem]
 	returnPage       string
 	discardArmed     bool
 	notice           string
@@ -106,7 +107,10 @@ func New(th *theme.Theme) *Screen {
 
 	list := ui.NewList(ui.NewID(ListID, "control"), tokens)
 	list.SetActivateAction("memorybrowser.activate")
+	list.SetMarkStyle(ui.RowChecksOnSelection)
+	list.SetRowActions("memorybrowser.row-menu")
 	list.SetDefaultRowBackground(ui.ColorBg)
+	list.SetFlushRows(true)
 	s.list = &browserList{Base: ui.NewBase(ListID), list: list, owner: s}
 	s.prompts = newPromptTable(s, tokens)
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, list.Scroll(), tokens)
@@ -125,6 +129,7 @@ func New(th *theme.Theme) *Screen {
 	s.actions.SetBubbleTab(true)
 	s.actions.SetCancelAction("memorybrowser.back")
 	s.actionList = ui.NewList(ActionListID, tokens)
+	s.actionList.SetFlushRows(true)
 	s.actionList.SetDefaultRowBackground(ui.ColorBg)
 	s.actionList.SetActivateAction("memorybrowser.action")
 	s.actionList.SetActivateOnClick(true)
@@ -148,6 +153,7 @@ func (s *Screen) Close() {
 	if s.mutating {
 		s.mutationError = errors.New("panel hidden while saving; reload the revision before retrying")
 	}
+	s.marks().Clear()
 	s.open = false
 	s.epoch++
 	s.loading, s.detailLoading, s.mutating = false, false, false
@@ -224,7 +230,7 @@ func (s *Screen) ApplyDetail(msg DetailMsg, detail DetailData, err error) bool {
 
 func (s *Screen) OwnsMutation(msg MutationMsg) bool {
 	intent := s.mutationIntent
-	return s.open && s.mutating && msg.Target == s && msg.Epoch == s.epoch && msg.Sequence == s.mutationSequence && msg.ID == intent.ID && msg.Kind == intent.Kind && msg.ExpectedRevision == intent.ExpectedRevision && msg.Pinned == intent.Pinned
+	return s.open && s.mutating && msg.Target == s && msg.Epoch == s.epoch && msg.Sequence == s.mutationSequence && msg.ID == intent.ID && msg.Kind == intent.Kind && msg.ExpectedRevision == intent.ExpectedRevision && msg.Pinned == intent.Pinned && slices.Equal(msg.Targets, intent.Targets)
 }
 
 func (s *Screen) ApplyMutation(msg MutationMsg, record memory.Record, err error) bool {
@@ -237,9 +243,11 @@ func (s *Screen) ApplyMutation(msg MutationMsg, record memory.Record, err error)
 		switch msg.Kind {
 		case MutationDelete, MutationDeleteEpisode, MutationDeletePrompt:
 			if msg.Kind == MutationDeletePrompt {
-				rows := slices.DeleteFunc(slices.Clone(s.prompts.Rows()), func(row ui.TableRow) bool { return row.ID == msg.ID })
+				rows := slices.DeleteFunc(slices.Clone(s.prompts.Rows()), func(row ui.TableRow) bool { return msg.Removes(row.ID) })
 				s.prompts.SetRows(rows)
 			}
+			s.marks().Clear()
+			s.deleteReview = nil
 			s.notice = "Deleted."
 			s.detail, s.draft, s.deletePreview = DetailData{}, nil, nil
 			s.showPage(pageBrowse)
@@ -328,6 +336,8 @@ func (s *Screen) syncStatus() {
 		text, role = "Save failed: "+s.mutationError.Error(), ui.ColorError
 	case s.discardArmed:
 		text, role = "You have unsaved changes. Press Esc again to discard them, or Ctrl+S to save.", ui.ColorWarning
+	case s.page == pageBrowse && s.marks().Count() > 0 && !s.loading && s.searchError == nil:
+		text = fmt.Sprintf("%d selected", s.marks().Count())
 	case s.notice != "":
 		text = s.notice
 	case s.page == pageDetail && s.detailError != nil:
@@ -339,7 +349,12 @@ func (s *Screen) syncStatus() {
 	case s.loading:
 		text = "Loading…"
 	case s.page == pageDelete:
-		text = "Check the item below, then choose Delete or Cancel."
+		text = "Check the selection below."
+		if s.deleteReview != nil {
+			if pos, n := s.deleteReview.Position(); pos > 0 && pos <= n {
+				text = "Crude applies your choices after the last item."
+			}
+		}
 	case s.page == pageEdit:
 		record := s.detail.Record
 		text = fmt.Sprintf("%s · revision %d · updated %s · Ctrl+S save · Esc back", record.Kind, record.Revision, memoryDay(record.UpdatedAt))
@@ -496,25 +511,19 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		layoutRow(s.status, ui.StripHeight+1, 1)
 		bodyY := min(ui.StripHeight+2, footerY)
 		bodyH := max(0, footerY-bodyY)
-		barW := 0
-		viewport := bodyH
+		header := 0
 		if s.mode == ModePrompts {
 			s.scrollbar.SetScroll(s.prompts.Scroll())
-			viewport = max(0, bodyH-1)
+			header = 1
 		} else {
 			s.scrollbar.SetScroll(s.list.list.Scroll())
 		}
-		if s.scrollbar.NeededForViewport(viewport) {
-			barW = min(ui.ScrollbarWidth, width)
-		}
-		collection := ui.Rect{Y: bodyY, W: max(0, width-barW), H: bodyH}
+		collection := s.scrollbar.LayoutRight(ctx, ui.Rect{Y: bodyY, W: width, H: bodyH}, header)
 		if s.mode == ModePrompts {
 			s.prompts.Layout(ctx, collection)
-			bodyY += bodyH - viewport
 		} else {
 			s.list.Layout(ctx, collection)
 		}
-		s.scrollbar.Layout(ctx, ui.Rect{X: width - barW, Y: bodyY, W: barW, H: viewport})
 		s.empty.Layout(ctx, ui.Rect{Y: bodyY, W: width, H: bodyH})
 		return
 	}
@@ -598,6 +607,26 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return ui.EventResult{Handled: true}
 	case "tabs.enter":
 		return s.focusResult(SearchID)
+	case "memorybrowser.row-menu":
+		item, ok := action.Payload.(ui.ListItem)
+		if !ok {
+			row, _ := action.Payload.(ui.TableRow)
+			item = promptListItem(row)
+		}
+		msg := s.rowMenu(item)
+		return s.commandResult(func() tea.Msg { return msg })
+	case "memorybrowser.all":
+		if s.mode == ModePrompts {
+			s.prompts.MarkAll()
+		} else {
+			s.list.list.MarkAll()
+		}
+		s.showPage(pageBrowse)
+		return s.focusResult(s.collectionID())
+	case "memorybrowser.clear":
+		s.marks().Clear()
+		s.showPage(pageBrowse)
+		return s.focusResult(s.collectionID())
 	case "memorybrowser.prompt":
 		row, _ := action.Payload.(ui.TableRow)
 		return s.openRow(row.ID, false)
@@ -638,23 +667,17 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		record := cloneRecord(s.detail.Record)
 		return s.mutation(MutationPin, record, !record.Pinned)
 	case "memorybrowser.delete":
+		if s.page == pageBrowseActions {
+			s.showPage(pageBrowse)
+		}
 		if s.page == pageBrowse {
 			return s.deleteSelected()
 		}
 		return s.beginDelete()
 	case "memorybrowser.save":
 		return s.saveCorrection()
-	case "memorybrowser.confirm-delete":
-		if preview := s.deletePreview; preview != nil {
-			if preview.Prompt.ID != "" {
-				return s.mutation(MutationDeletePrompt, memory.Record{ID: preview.Prompt.ID}, false)
-			}
-			if preview.Record.ID == "" {
-				return s.mutation(MutationDeleteEpisode, memory.Record{ID: preview.Episode.ID}, false)
-			}
-			return s.mutation(MutationDelete, preview.Record, false)
-		}
-		return ui.EventResult{Handled: true}
+	case "memorybrowser.review", "memorybrowser.skip", "memorybrowser.confirm-delete":
+		return s.reviewDecision(action.ID)
 	case "form.exit.forward", "form.exit.backward":
 		return s.focusResult(s.actionFocus())
 	case "actionbar.exit.forward", "actionbar.exit.backward":
@@ -826,13 +849,118 @@ func (s *Screen) saveCorrection() ui.EventResult {
 }
 
 // deleteSelected asks to delete the selected list row without opening it.
+func rowText(item ui.ListItem) string {
+	switch v := item.Payload.(type) {
+	case memory.ScoredRecord:
+		return v.Title + "\n" + v.Content
+	case memory.Episode:
+		return v.Method + "\n" + v.Outcome
+	case prompthistory.Entry:
+		return promptDetail(v)
+	}
+	return item.Label
+}
+
 func (s *Screen) deleteSelected() ui.EventResult {
 	item, ok := s.selectedItem()
-	if !ok || s.mutating {
+	if !ok || s.mutating || s.loading || s.searchError != nil {
 		return ui.EventResult{Handled: true}
 	}
-	s.selectItem(item)
-	return s.beginDelete()
+	if s.marks().Count() > 0 {
+		if s.mode == ModePrompts {
+			for _, row := range s.prompts.Rows() {
+				if s.marks().Has(row.ID) {
+					return s.reviewRows(s.actionRows(row.ID))
+				}
+			}
+		} else {
+			for _, row := range s.list.list.Items() {
+				if s.marks().Has(row.ID) {
+					return s.reviewRows(s.actionRows(row.ID))
+				}
+			}
+		}
+		return ui.EventResult{Handled: true}
+	}
+	return s.reviewRows([]ui.ListItem{item})
+}
+
+type deleteItem struct {
+	ref  memory.RevisionRef
+	text string
+}
+
+func (s *Screen) reviewRows(rows []ui.ListItem) ui.EventResult {
+	if len(rows) == 0 || s.loading || s.searchError != nil || s.mutating {
+		return ui.EventResult{Handled: true}
+	}
+	s.selectItem(rows[0])
+	result := s.beginDelete()
+	if len(rows) == 1 {
+		return result
+	}
+	items := make([]deleteItem, len(rows))
+	var b strings.Builder
+	fmt.Fprintf(&b, "Delete %d items permanently?\n", len(rows))
+	if s.mode == ModePrompts {
+		b.WriteString(promptWarning)
+	} else {
+		b.WriteString("You cannot undo this.")
+	}
+	for i, item := range rows {
+		ref := memory.RevisionRef{ID: item.ID}
+		if record, ok := item.Payload.(memory.ScoredRecord); ok {
+			ref.Revision = record.Revision
+		}
+		items[i] = deleteItem{ref: ref, text: rowText(item)}
+		fmt.Fprintf(&b, "\n\n%d. %s", i+1, items[i].text)
+	}
+	s.deleteReview = ui.NewBatchReview(items)
+	s.setReader(b.String())
+	return s.resetReviewFocus()
+}
+func (s *Screen) resetReviewFocus() ui.EventResult {
+	s.syncActions()
+	s.actions.FocusFirst()
+	s.actionList.SelectIndex(0)
+	return s.focusResult(s.actionFocus())
+}
+func (s *Screen) reviewDecision(action string) ui.EventResult {
+	r := s.deleteReview
+	if s.mutating || s.page != pageDelete || r == nil {
+		return ui.EventResult{Handled: true}
+	}
+	pos, n := r.Position()
+	switch {
+	case action == "memorybrowser.review" && pos == 0 && n > 1:
+		r.Start()
+	case pos > 0 && pos <= n && (action == "memorybrowser.skip" || action == "memorybrowser.confirm-delete"):
+		r.Decide(action == "memorybrowser.confirm-delete")
+	case action != "memorybrowser.confirm-delete":
+		return ui.EventResult{Handled: true}
+	}
+	pos, n = r.Position()
+	if pos > 0 && pos <= n {
+		s.detailSequence++
+		warning := "You cannot undo this."
+		if s.mode == ModePrompts {
+			warning = promptWarning
+		}
+		s.setReader(fmt.Sprintf("Delete item %d of %d?\n%s\n\n%s", pos, n, warning, r.Current().text))
+		return s.resetReviewFocus()
+	}
+	items := r.Approved()
+	if len(items) == 0 {
+		return s.back()
+	}
+	kind := MutationDelete
+	switch s.mode {
+	case ModeEpisodes:
+		kind = MutationDeleteEpisode
+	case ModePrompts:
+		kind = MutationDeletePrompt
+	}
+	return s.mutation(kind, memory.Record{ID: items[0].ref.ID, Revision: items[0].ref.Revision}, false)
 }
 
 func (s *Screen) beginDelete() ui.EventResult {
@@ -843,6 +971,7 @@ func (s *Screen) beginDelete() ui.EventResult {
 		s.page = s.returnPage
 	}
 	preview := s.detail
+	s.deleteReview = ui.NewBatchReview([]deleteItem{{ref: memory.RevisionRef{ID: preview.ID(), Revision: preview.Record.Revision}}})
 	s.deletePreview, s.returnPage = &preview, s.page
 	s.mutationError, s.notice, s.discardArmed = nil, "", false
 	s.showPage(pageDelete)
@@ -852,9 +981,11 @@ func (s *Screen) beginDelete() ui.EventResult {
 	return s.focusResult(s.actionFocus())
 }
 
+const promptWarning = "This also deletes memories learned from the prompt. The original conversation stays. You cannot undo this."
+
 func deleteText(detail DetailData) string {
 	if detail.Prompt.ID != "" {
-		return "Remove this prompt from history?\n\nThis does not change the original conversation.\n\n" + promptDetail(detail.Prompt)
+		return "Remove this prompt from history?\n\n" + promptWarning + "\n\n" + promptDetail(detail.Prompt)
 	}
 	if detail.Record.ID == "" {
 		episode := detail.Episode
@@ -882,7 +1013,13 @@ func (s *Screen) mutation(kind string, record memory.Record, pinned bool) ui.Eve
 	s.mutating, s.mutationError, s.notice = true, nil, ""
 	s.freezeCorrection(true)
 	msg := MutationMsg{Target: s, Epoch: s.epoch, Sequence: s.mutationSequence, Kind: kind, ID: record.ID, ExpectedRevision: record.Revision, Pinned: pinned, Replacement: cloneRecord(record)}
+	if s.page == pageDelete {
+		for _, item := range s.deleteReview.Approved() {
+			msg.Targets = append(msg.Targets, item.ref)
+		}
+	}
 	s.mutationIntent = msg
+	s.mutationIntent.Targets = slices.Clone(msg.Targets)
 	s.syncActions()
 	s.syncStatus()
 	return s.commandResult(func() tea.Msg { return msg })
@@ -905,6 +1042,12 @@ func (s *Screen) back() ui.EventResult {
 	s.notice = ""
 	switch s.page {
 	case pageBrowse:
+		if s.marks().Count() != 0 {
+			s.marks().Clear()
+			s.syncActions()
+			s.syncStatus()
+			return s.focusResult(s.collectionID())
+		}
 		msg := CancelMsg{Target: s, Epoch: s.epoch}
 		return s.commandResult(func() tea.Msg { return msg })
 	case pageBrowseActions:
@@ -918,6 +1061,7 @@ func (s *Screen) back() ui.EventResult {
 		}
 		return s.closeRecord()
 	case pageDelete:
+		s.deleteReview = nil
 		s.deletePreview, s.mutationError = nil, nil
 		if s.returnPage == pageBrowse {
 			return s.closeRecord()
@@ -971,7 +1115,11 @@ func (s *Screen) syncActions() {
 	case pageBrowse, pageBrowseActions:
 		ready := s.hasRows() && !s.loading && s.searchError == nil && !s.mutating
 		s.actionSpecs = []ui.ActionBarButton{button("Open", "inspect", ready), button("Delete", "delete", ready), button("Retry", "retry", true), button("Hide", "hide", true)}
+		if n := s.marks().Count(); n > 0 {
+			s.actionSpecs = []ui.ActionBarButton{button(fmt.Sprintf("Delete %d", n), "delete", ready), button("Clear", "clear", true), button("Hide", "hide", true)}
+		}
 		if s.page == pageBrowseActions {
+			s.actionSpecs = append(s.actionSpecs, button("Select all", "all", ready))
 			s.actionSpecs = append(s.actionSpecs, button("Back", "back", true))
 		}
 	case pageEdit:
@@ -981,6 +1129,19 @@ func (s *Screen) syncActions() {
 	case pageDelete:
 		s.actionSpecs = []ui.ActionBarButton{button("Cancel", "back", !s.mutating), button("Delete", "confirm-delete", !s.mutating)}
 		s.actionSpecs[1].Variant = ui.VariantDanger
+		if s.deleteReview != nil {
+			pos, n := s.deleteReview.Position()
+			if n > 1 {
+				if pos == 0 {
+					s.actionSpecs[1].Label = "Delete all"
+					s.actionSpecs = append(s.actionSpecs, button("Review one by one", "review", !s.mutating))
+				} else if pos <= n {
+					s.actionSpecs = append(s.actionSpecs, button("Skip", "skip", !s.mutating))
+				} else {
+					s.actionSpecs[1].Label = fmt.Sprintf("Delete %d", len(s.deleteReview.Approved()))
+				}
+			}
+		}
 	case pageMenu:
 		pin := "Pin"
 		if s.detail.Record.Pinned {
@@ -1123,7 +1284,7 @@ func (p *browserList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return p.list.Handle(ctx, ui.KeyEvent(tea.KeyPressMsg{Code: tea.KeyDown}))
 		}
 	}
-	result := p.list.Handle(ctx, evt)
+	result := p.owner.afterRowEvent(p.list.Handle(ctx, evt))
 	result.Invalidate |= ui.InvalidatePaint
 	return result
 }

@@ -15,6 +15,9 @@ import (
 )
 
 func main() {
+	if code, handled := app.PrepareProcess(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	if code, ok := clipboard.RunHelper(os.Args[1:]); ok {
 		os.Exit(code)
 	}

@@ -224,6 +224,85 @@ func TestConnectedWorkspaceDeleteLostAcknowledgementChecksOriginalReceipt(t *tes
 	}
 }
 
+func TestConnectedWorkspaceDeleteGroupAndUndo(t *testing.T) {
+	t.Setenv("CRUDE_HOME", t.TempDir())
+	r, err := core.New(func(root string) (*workspace.Workspace, error) {
+		return workspace.NewWorkspace(root, "", "tester", setting.Settings{}, noopLogger{}), nil
+	}, filepath.Join(t.TempDir(), "receipts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	current := newRemoteJourneyShell(t, r, t.TempDir())
+	app := current.app
+	app.width, app.height = 52, 21
+	var entries []launcher.WorkspaceEntry
+	var saved []string
+	for range 2 {
+		path := t.TempDir()
+		db, err := workspace.OpenWorkspaceDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved = append(saved, filepath.Join(db.Dir, "workspace.db"))
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, launcher.WorkspaceEntry{Path: path, ID: projectstore.ID(path)})
+	}
+	for _, individual := range []bool{false, true} {
+		menu := app.workspaceSelectionMenu(entries, nil)
+		for _, section := range menu.Sections {
+			for _, item := range section.Items {
+				if strings.HasPrefix(item.Label, "Review deletion") {
+					item.Action()
+				}
+			}
+		}
+		w := app.overlayHost.Window(ui.OverlayWorkspaceDelete)
+		if w == nil {
+			t.Fatal("group review did not open")
+		}
+		p := w.Content.(*ui.WindowFrameWidget).Body().(*workspaceDeletePrompt)
+		wait := func(done func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{current}, done) }
+		wait(func() bool { return p.actions.ActionEnabled("each") })
+		act := func(action string) {
+			t.Helper()
+			if !p.actions.ActionEnabled(action) {
+				t.Fatalf("%s unavailable: %s %s", action, p.title.Text(), p.detail.Value())
+			}
+			runAppCommand(t, app, app.handleWorkspaceDeleteIntent(workspaceDeleteIntent{target: p, action: action}))
+		}
+		if individual {
+			act("each")
+			act("skip")
+			if !strings.Contains(p.detail.Value(), entries[1].Path) {
+				t.Fatal("skip retargeted the group")
+			}
+		}
+		act("delete")
+		wait(func() bool { return p.actions.ActionEnabled("undo") && !p.busy })
+		for i, name := range saved {
+			_, err := os.Stat(name)
+			if individual && i == 0 {
+				if err != nil {
+					t.Fatal("skipped workspace changed")
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("workspace %d still present: %v", i, err)
+			}
+		}
+		act("undo")
+		wait(func() bool { return !p.busy && len(p.completed) == 0 })
+		for _, name := range saved {
+			if _, err := os.Stat(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		act("cancel")
+	}
+}
+
 func TestConnectedWorkspaceDeletePeerBlockerAndExplicitReview(t *testing.T) {
 	r, err := core.New(func(root string) (*workspace.Workspace, error) {
 		return workspace.NewWorkspace(root, "", "tester", setting.Settings{}, noopLogger{}), nil

@@ -68,7 +68,7 @@ func TestShellHealthVisualAcceptance(t *testing.T) {
 	runAppCommand(t, shell.app, shell.app.refreshSourceControl())
 	runAppCommand(t, shell.app, shell.app.capabilitySnapshotCmd())
 	shell.app.Tree.Model.SetDiagnostics(path, 1, 0, 0)
-	model := &shellHealthVisualModel{captureShell: captureShell{App: shell.app}, t: t, path: path}
+	model := &shellHealthVisualModel{App: shell.app, t: t, path: path}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

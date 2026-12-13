@@ -33,7 +33,7 @@ func TestCapabilityMentionVisualAcceptance(t *testing.T) {
 	app.launcher.capabilityAt = time.Now().Add(time.Hour) // Keep the fixture catalog deterministic.
 	app.composer.input.SetReferenceDraft("Use ", nil)
 	app.setFocusInput()
-	model := &mentionVisualModel{captureShell: captureShell{App: app}}
+	model := &mentionVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

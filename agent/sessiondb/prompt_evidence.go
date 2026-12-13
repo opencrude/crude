@@ -3,11 +3,14 @@ package sessiondb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"crude/types/accounting"
+	"crude/types/attachment"
 )
 
 // HistoricalPrompt carries public authored text, not the provider's enriched
@@ -153,4 +156,35 @@ func InspectHistoricalPrompt(ctx context.Context, db *sql.DB, sessionID, agentID
 		prompt.Models = append(prompt.Models, m)
 	}
 	return &prompt, rows.Err()
+}
+
+// VisitPromptOrigins reads authored snapshots only, without hydrating tools,
+// assistant content or provider context. Reference identities distinguish two
+// unrelated attachments with the same display label.
+func VisitPromptOrigins(ctx context.Context, db *sql.DB, visit func(string, int, string, []string)) error {
+	rows, err := db.QueryContext(ctx, `SELECT internal_id,turn_number,json_extract(display_meta,'$.snapshots[0].content'),
+ COALESCE(json_extract(display_meta,'$.snapshots[0].attachments'),'[]') FROM messages
+ WHERE role='user' AND origin IN ('human','human_steering') AND visibility='conversation' AND internal_id!=''
+ AND COALESCE(json_extract(display_meta,'$.context_only'),0)=0 AND json_extract(display_meta,'$.snapshots[0].content') IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, text, raw string
+		var turn int
+		if err := rows.Scan(&id, &turn, &text, &raw); err != nil {
+			return err
+		}
+		var targets []attachment.Target
+		if err := json.Unmarshal([]byte(raw), &targets); err != nil {
+			return err
+		}
+		var ids []string
+		for _, target := range targets {
+			ids = append(ids, target.ReferenceID)
+		}
+		visit(id, turn, strings.TrimSpace(text), ids)
+	}
+	return rows.Err()
 }

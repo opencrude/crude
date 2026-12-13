@@ -92,11 +92,13 @@ type pen struct {
 	x, y     int // page origin in the buffer
 	offset   int // first content row shown
 	viewport int
+	width    int
 }
 
 func (p pen) visible(row int) bool { return row >= p.offset && row < p.offset+p.viewport }
 
 func (p pen) text(col, row, width int, text string, role ui.SemanticColor, attr cell.Attrs) int {
+	width = min(width, max(0, p.width-col))
 	if width <= 0 || !p.visible(row) {
 		return col + min(width, rendering.VisibleWidth(text))
 	}
@@ -118,7 +120,7 @@ func (p pen) right(col, row, width int, text string, role ui.SemanticColor, attr
 }
 
 func (p pen) glyph(col, row int, glyph rune, role ui.SemanticColor) {
-	if p.visible(row) {
+	if col >= 0 && col < p.width && p.visible(row) {
 		p.buf.Set(p.x+col, p.y+row-p.offset, cell.NewCell(glyph, p.tokens.Color(role), p.bg, 0))
 	}
 }
@@ -138,11 +140,42 @@ func (p pen) bar(col, row, width int, share float64, role ui.SemanticColor) {
 type pageScroll struct {
 	model *ui.ScrollModel
 	bar   *ui.ScrollbarControl
+	width int
 }
 
 func newPageScroll(id ui.ComponentID, tokens *ui.TokenSet) pageScroll {
 	model := ui.NewScrollModel()
 	return pageScroll{model: model, bar: ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), model, tokens)}
+}
+
+// layout measures at full width first. Only overflowing pages give a column
+// to the scrollbar. Painting and button placement share the final width.
+func (s *pageScroll) layout(ctx ui.LayoutContext, bounds ui.Rect, height func(int) int) {
+	offset := s.model.Offset()
+	ui.SyncScrollModel(s.model, height(bounds.W), bounds.H, offset)
+	body := s.bar.LayoutRight(ctx, ui.Rect{W: bounds.W, H: bounds.H}, 0)
+	s.width = body.W
+	if body.W != bounds.W {
+		// The narrower page can wrap to more rows. Do not lose the old
+		// offset to the temporary clamp at the wider measurement.
+		ui.SyncScrollModel(s.model, height(body.W), bounds.H, offset)
+	}
+}
+
+func (s pageScroll) pen(buf *surface.CellBuffer, tokens *ui.TokenSet, x, y int) pen {
+	return pen{buf: buf, tokens: tokens, bg: tokens.Color(ui.ColorBg), x: x, y: y, offset: s.model.Offset(), viewport: s.model.Viewport(), width: s.width}
+}
+
+// placeAction aligns an action with the page edge. A heading can give its
+// following gap to the button instead of losing the title on a small grid.
+func (s pageScroll) placeAction(ctx ui.LayoutContext, button *ui.Button, row, keep int) {
+	w := button.Measure(ctx, ui.Loose(s.width, 1)).W
+	if w+keep > s.width {
+		row++
+	}
+	if y := row - s.model.Offset(); y >= 0 && y < s.model.Viewport() {
+		button.Layout(ctx, ui.Rect{X: s.width - w, Y: y, W: w, H: 1})
+	}
 }
 
 // handle scrolls with the wheel and the paging keys.

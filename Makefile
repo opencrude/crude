@@ -100,8 +100,10 @@ design-audit: layout-check
 layout-check:
 	go test -count=1 ./tools/layoutcheck
 
+# The second run ignores tests: a function only tests call is dead code that
+# gopls reports as unused, and tests would hide it.
 lint: ensure-libghostty
-	. scripts/libghostty_env.sh && golangci-lint run ./...
+	. scripts/libghostty_env.sh && golangci-lint run ./... && golangci-lint run --tests=false --enable-only=unused ./...
 
 # Exported names added since DOC_BASE need doc comments. Locally the base is
 # the branch's upstream (origin/master when there is none); CI passes the

@@ -420,6 +420,9 @@ func (st *Store) Feedback(ctx context.Context, items []Feedback) error {
 		if err := validateEvidence(item.Evidence); err != nil {
 			return fmt.Errorf("items[%d]: %w", index, err)
 		}
+		if err := checkRemovedEvidence(ctx, tx, item.Evidence); err != nil {
+			return err
+		}
 		if err := revisionExistsTx(ctx, tx, item.RevisionRef); err != nil {
 			return err
 		}

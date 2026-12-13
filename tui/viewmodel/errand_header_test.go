@@ -162,7 +162,7 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 	app.Win.SwitchTo(app.Win.IndexOf(chat))
 	app.handleTabSwitch()
 	app.errand.suggest.mode = setting.PredictionAsk
-	fixture := &errandHeaderVisual{captureShell: captureShell{App: app}, chat: chat, source: source}
+	fixture := &errandHeaderVisual{App: app, chat: chat, source: source}
 	program := tea.NewProgram(fixture)
 	app.SetProgram(program)
 	defer app.SetProgram(nil)

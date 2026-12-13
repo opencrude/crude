@@ -175,7 +175,7 @@ func spanRows(spans []htmlSpan, width, indent, hang int, marker string, attr cel
 	var rows []paintRow
 	first := true
 	lineStart := 0
-	for _, line := range strings.Split(full, "\n") {
+	for line := range strings.SplitSeq(full, "\n") {
 		for _, r := range rendering.WordWrapRanges(line, avail) {
 			start, end := lineStart+r.Start, lineStart+r.End
 			var out []chatprojection.RowSpan

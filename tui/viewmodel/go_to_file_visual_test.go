@@ -30,7 +30,7 @@ func TestGoToFileNativeCapture(t *testing.T) {
 	}
 	app.eventBus = eventbus.New()
 	wsOf(app).SetEventBus(app.eventBus)
-	v := &goToFileCapture{captureShell: captureShell{App: app}}
+	v := &goToFileCapture{App: app}
 	p := tea.NewProgram(v)
 	app.SetProgram(p)
 	defer app.SetProgram(nil)

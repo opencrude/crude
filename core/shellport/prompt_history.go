@@ -18,7 +18,7 @@ type PromptHistory interface {
 // PromptHistoryRemoval removes entries from the same application-owned store.
 type PromptHistoryRemoval interface {
 	PromptHistory
-	DeletePromptHistory(context.Context, string) error
+	DeletePromptHistory(context.Context, []string) error
 }
 
 // PromptHistoryAttachments imports one exact immutable history item on the core,

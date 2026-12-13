@@ -18,7 +18,7 @@ func TestAutomaticCompletionVisualAcceptance(t *testing.T) {
 		t.Skip("requires a dedicated capture terminal")
 	}
 	shells, eds, _, _, _ := newTypingCompletionFixture(t, "pr")
-	model := &automaticCompletionVisualModel{captureShell: captureShell{App: shells[0].app}}
+	model := &automaticCompletionVisualModel{App: shells[0].app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -64,7 +64,7 @@ func TestCompletionSettingsVisualAcceptance(t *testing.T) {
 		t.Skip("requires a dedicated capture terminal")
 	}
 	shells, _, _, _, _ := newTypingCompletionFixture(t, "pr")
-	model := &completionSettingsVisualModel{captureShell: captureShell{App: shells[0].app}}
+	model := &completionSettingsVisualModel{App: shells[0].app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())

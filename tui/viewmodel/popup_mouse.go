@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
@@ -26,8 +28,8 @@ func (m *App) handlePopupClickOutside(msg tea.MouseClickMsg) bool {
 	if m.overlayHost != nil {
 		return m.overlayHost.HandleClickOutside(mouse.X, mouse.Y)
 	}
-	for i := len(m.windowManager.Windows()) - 1; i >= 0; i-- {
-		fw := m.windowManager.Windows()[i]
+	for _, fw := range slices.Backward(m.windowManager.Windows()) {
+
 		if !fw.Visible() || !fw.Focusable() {
 			continue
 		}

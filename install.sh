@@ -562,16 +562,12 @@ LAUNCH
 
     # ---- Release ------------------------------------------------------------
     local work='' stage='' locked=0 lock=''
-    # Invoked by the EXIT trap inside this installation subshell.
-    # shellcheck disable=SC2317
-    cleanup() {
+    trap '
         [[ -z "$window_work" ]] || rm -rf -- "$window_work"
         [[ -z "$stage" ]] || rm -rf -- "$stage"
         [[ -z "$work" ]] || rm -rf -- "$work"
-        ((locked == 0)) || rm -rf -- "$lock"
-        return 0
-    }
-    trap cleanup EXIT
+        [[ "$locked" == 0 ]] || rm -rf -- "$lock"
+    ' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     work=$(mktemp -d "${TMPDIR:-/tmp}/crude-install.XXXXXXXX")

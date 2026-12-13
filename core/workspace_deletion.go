@@ -309,7 +309,9 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 			r.deletionPreviews = make(map[string]workspaceDeletionPreview)
 		}
 		for token, prior := range r.deletionPreviews {
-			if prior.owner == c.Owner || time.Now().After(prior.expires) {
+			// Reviewing a different workspace must not invalidate earlier
+			// members of the group. Re-review replaces only this preimage.
+			if prior.owner == c.Owner && prior.plan.ID == plan.ID || time.Now().After(prior.expires) {
 				delete(r.deletionPreviews, token)
 			}
 		}

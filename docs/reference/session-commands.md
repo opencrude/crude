@@ -68,6 +68,13 @@ cite this session in their immutable evidence; use **Keep learning**
 if you want to keep those records. Prompts saved before Crude recorded their
 origin can be removed individually in **Memory → Prompts**.
 
+Check saved sessions and choose **Clear N sessions…** in the header or
+**Clear sessions…** in the actions menu to review them as a group.
+**Deselect all** only removes the checks. **Review each** lets you clear
+or skip each one. Cancel discards
+all decisions before the last one. Every session has its own preview token.
+Clearing stops on the first failure and reports completed sessions.
+
 Stop active work and settle stopped runs or managed worktrees first. The core
 refuses Workspace Errand. An agent uses `session.clear_preview`, then
 `session.clear` with the exact returned token and its normal tool permissions.

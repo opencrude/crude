@@ -74,8 +74,12 @@ func (m *App) compactSettings() bool {
 	if m.activity.view != activitySettings || m.width <= 0 {
 		return false
 	}
+	return ui.CompactWidth(m.usableWidth())
+}
+
+func (m *App) usableWidth() int {
 	frame := m.frameInsets()
-	return m.width-frame.Left-frame.Right <= 60
+	return max(1, m.width-frame.Left-frame.Right)
 }
 
 func (m *App) sidebarWidthLimit() int {
@@ -197,8 +201,9 @@ func (m *App) refreshActivityList() {
 		m.activity.list.SetItems(m.remoteSidebarItems())
 	case activityWorkspaces:
 		m.activity.list.SetHeading("Workspaces")
-		m.activity.list.SetBadge(fmt.Sprint(len(m.workspaces.infos)))
-		m.activity.list.SetItems(m.workspaceSidebarItems())
+		items := m.workspaceSidebarItems()
+		m.activity.list.SetBadge(sidebarCountBadge(items))
+		m.activity.list.SetItems(items)
 	case activityAgents:
 		m.activity.list.SetHeading("Agents")
 		sections := m.agentSections()
@@ -212,6 +217,7 @@ func (m *App) refreshActivityList() {
 		m.activity.list.SetHeading("Explorer")
 		m.activity.list.SetBadge("")
 	}
+	m.activity.list.EnableRowActions(m.activity.view == activityAgents || m.activity.view == activityRemotes || m.activity.view == activityWorkspaces)
 }
 
 func (a *activityFeature) searchingAgents() bool {
@@ -219,10 +225,11 @@ func (a *activityFeature) searchingAgents() bool {
 }
 
 func (m *App) agentSidebarItems() []ui.ListItem {
+	nerd := panelchrome.NerdFont(m.Theme)
 	items := []ui.ListItem{{
 		ID:      sidebarItemNewAgent,
 		Label:   "New Agent",
-		Icon:    "+",
+		Icon:    ui.AddIcon.ForFont(nerd),
 		Command: true,
 	}}
 	if m.ws.AgentMgr() == nil {
@@ -244,7 +251,6 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 			}
 		}
 		detail := ""
-		nerd := panelchrome.NerdFont(m.Theme)
 		icon, tone := ui.ActionIcon{Nerd: "\ueb08"}.ForFont(nerd), ui.ColorAccent // cod-hubot
 		if n.IsOrchestrator() {
 			icon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}.ForFont(nerd)
@@ -504,6 +510,20 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case backgroundjobs.ActionBlur:
 		m.setSessionDeckFocused(false)
 		return nil
+	case backgroundjobs.ActionRowMenu:
+		screen, ok := m.activePanelTabContent().(*backgroundjobs.Screen)
+		job, valid := action.Payload.(backgroundjobs.Job)
+		if ok && valid {
+			rect, visible := m.mountedRowRect(screen)
+			anchor := screen.MenuAnchor(job)
+			if !visible || anchor.Empty() {
+				return nil
+			}
+			anchor.X += rect.X
+			anchor.Y += rect.Y
+			return m.openMenuFor(anchor, m.jobMenu(screen, job))
+		}
+		return nil
 	case backgroundjobs.ActionTerminate:
 		request, ok := action.Payload.(backgroundjobs.TerminateRequest)
 		if ok {
@@ -590,6 +610,15 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	case activitybar.ActionOverflow:
 		m.openNavigationMenu()
+		return nil
+	case activitylist.ActionRowMenu:
+		if item, ok := action.Payload.(ui.ListItem); ok {
+			if m.activity.list == nil {
+				return nil
+			}
+			rect, _ := m.mountedRowRect(m.activity.list)
+			return m.openRowMenu(rect, func(y int) bool { row, ok := m.activity.list.ItemAtLocalY(y); return ok && row.ID == item.ID }, m.sidebarItemMenu(item))
+		}
 		return nil
 	case activitylist.ActionActivate:
 		item, ok := action.Payload.(ui.ListItem)

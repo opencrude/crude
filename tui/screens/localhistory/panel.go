@@ -50,6 +50,7 @@ type Panel struct {
 	receiptsLoading bool
 	receiptsErr     string
 	filter          *ui.Button
+	selection       *ui.ActionBar
 	undoAgent       *ui.Button
 	activity        []float64 // changes per day, oldest first
 	pendingMessage  [2]string // session and message to select when they arrive
@@ -141,23 +142,35 @@ type EventRestore struct {
 
 const panelWideWidth = 96
 
+// ActionRowMenu opens the menu for an exact timeline or receipt row.
+const ActionRowMenu = "historypanel.row-menu"
+
 // NewPanel builds the Local History tab showing the timeline.
 func NewPanel(tokens *ui.TokenSet) *Panel {
 	p := &Panel{Base: ui.NewBase(PanelID), tokens: tokens, mode: ModeTimeline, names: map[string]string{}}
 	p.events = ui.NewList(EventsID, tokens)
+	p.events.SetMarkStyle(ui.RowChecksOnSelection)
+	p.events.SetRowActions(ActionRowMenu)
 	p.events.SetActivateAction(actionOpenPreview)
 	p.events.SetDefaultRowBackground(ui.ColorBg)
+	p.events.SetFlushRows(true)
 	p.eventsBox = &selectList{list: p.events, onMove: func() *ui.Action { return &ui.Action{ID: actionEventMoved} }}
 	p.eventsBar = ui.NewScrollbarControl(ui.NewID(EventsID, "scrollbar"), p.events.Scroll(), tokens)
+	p.eventsBar.SetSurfaceBackground(ui.ColorBg)
 	p.receipts = ui.NewList(ReceiptsID, tokens)
+	p.receipts.SetMarkStyle(ui.RowChecksOnSelection)
+	p.receipts.SetRowActions(ActionRowMenu)
 	p.receipts.SetActivateAction(actionOpenPreview)
 	p.receipts.SetDefaultRowBackground(ui.ColorBg)
+	p.receipts.SetFlushRows(true)
 	p.receiptsBox = &selectList{list: p.receipts, onMove: func() *ui.Action { return &ui.Action{ID: actionReceiptMoved} }}
 	p.receiptsBar = ui.NewScrollbarControl(ui.NewID(ReceiptsID, "scrollbar"), p.receipts.Scroll(), tokens)
+	p.receiptsBar.SetSurfaceBackground(ui.ColorBg)
 	p.undo = ui.NewButton(UndoButtonID, "Undo changes…", ActionUndoEvent)
 	p.restore = ui.NewButton(RestoreButtonID, "Restore to here…", ActionRestoreEvent)
 	p.showAll = ui.NewButton(ShowAllID, "Show all files", ActionShowAll)
 	p.kept = ui.NewButton(KeptID, "Kept for review", ActionKept)
+	p.selection = ui.NewSelectionBar(ui.NewID(PanelID, "selection"), tokens)
 	p.filter = ui.NewButton(FilterID, "All changes ▾", ActionFilter)
 	p.undoAgent = ui.NewButton(UndoAgentID, "Undo latest changes…", ActionUndoAgent)
 	p.more = ui.NewButton(MoreFilesID, "More files", ActionSelectEvent)
@@ -191,6 +204,7 @@ func (p *Panel) SetTokens(tokens *ui.TokenSet) {
 	}
 	p.tokens = tokens
 	p.events.SetTokens(tokens)
+	p.selection.SetTokens(tokens)
 	p.eventsBar.SetTokens(tokens)
 	p.receipts.SetTokens(tokens)
 	p.receiptsBar.SetTokens(tokens)
@@ -247,6 +261,9 @@ func (p *Panel) FocusOrder() []ui.ComponentID {
 	}
 	add(p.filter)
 	add(p.viewButtons()...)
+	if !p.selection.Bounds().Empty() {
+		order = append(order, p.selection.ID())
+	}
 	if !p.actionRow.Empty() {
 		add(p.rowButtons()...)
 	}
@@ -287,6 +304,7 @@ func (p *Panel) SetAgentNames(names map[string]string) {
 func (p *Panel) BeginTimeline(path string) {
 	if path != p.path {
 		p.timeline, p.previewKey = nil, ""
+		p.events.SetItems(nil)
 		p.preview.SetFiles(nil)
 	}
 	p.path, p.loading, p.loadErr = path, true, ""
@@ -398,6 +416,10 @@ func (p *Panel) SetPreview(key string, files []gitdiff.File, after string, empty
 
 // PreviewFiles are the files the preview shows, in order.
 func (p *Panel) PreviewFiles() []gitdiff.File { return p.preview.Files() }
+
+// PreviewDocument is the shared Git diff document of the preview, so the
+// owner can colour the files in view.
+func (p *Panel) PreviewDocument() *gitdiff.Document { return p.preview }
 
 // SetPreviewError explains why the preview could not be read.
 func (p *Panel) SetPreviewError(key, problem string) {
@@ -594,12 +616,20 @@ func (p *Panel) rowButtons() []*ui.Button {
 	return []*ui.Button{p.undo, p.restore}
 }
 
+func buttonRowWidth(ctx ui.LayoutContext, buttons []*ui.Button) int {
+	width := max(0, len(buttons)-1)
+	for _, button := range buttons {
+		width += button.Measure(ctx, ui.Loose(30, 1)).W
+	}
+	return width
+}
+
 // placeEnd lays buttons out from the right end of row and returns the width
 // left for text. A button that does not fit stays hidden.
 func placeEnd(ctx ui.LayoutContext, row ui.Rect, buttons []*ui.Button, keep int) int {
 	end := row.X + row.W
 	for _, button := range slices.Backward(buttons) {
-		w := button.Measure(ctx, ui.Loose(30, 1)).W
+		w := button.Measure(ctx, ui.Loose(min(row.W, 30), 1)).W
 		if end-w < row.X+keep {
 			break
 		}
@@ -616,6 +646,18 @@ func (p *Panel) activeList() (*selectList, *ui.ScrollbarControl) {
 	}
 	return p.eventsBox, p.eventsBar
 }
+
+// CopyRows formats a timeline or agent selection in display order.
+func CopyRows(rows []ui.ListItem) string {
+	var lines []string
+	for _, row := range rows {
+		lines = append(lines, strings.TrimSpace(row.Label+"  "+row.Detail))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// RowList returns the mounted collection for reviewed row actions.
+func (p *Panel) RowList() *ui.List { box, _ := p.activeList(); return box.list }
 
 // RowAt returns the history row under the pointer without changing selection.
 func (p *Panel) RowAt(x, y int) (ui.ListItem, bool) {
@@ -649,7 +691,7 @@ func (p *Panel) Children() []ui.Component {
 		return nil
 	}
 	var children []ui.Component
-	for _, child := range []ui.Component{p.eventsBox, p.eventsBar, p.receiptsBox, p.receiptsBar, p.splitter, p.preview} {
+	for _, child := range []ui.Component{p.eventsBox, p.eventsBar, p.receiptsBox, p.receiptsBar, p.splitter, p.preview, p.selection} {
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
@@ -672,7 +714,7 @@ func (p *Panel) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.Size 
 func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	p.SetBounds(bounds)
 	width, height := bounds.W, bounds.H
-	for _, child := range []ui.Component{p.eventsBox, p.eventsBar, p.receiptsBox, p.receiptsBar, p.splitter, p.preview} {
+	for _, child := range []ui.Component{p.eventsBox, p.eventsBar, p.receiptsBox, p.receiptsBar, p.splitter, p.preview, p.selection} {
 		child.Layout(ctx, ui.Rect{})
 	}
 	for _, button := range p.buttons() {
@@ -682,14 +724,30 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	// activity chart and the list-wide action.
 	p.statusRow, p.headerRow, p.actionRow = ui.Rect{}, ui.Rect{}, ui.Rect{}
 	top := min(1, height)
-	if top > 0 {
-		x := 1
-		if w := p.filter.Measure(ctx, ui.Loose(30, 1)).W; w < width-12 {
-			p.filter.Layout(ctx, ui.Rect{X: 1, W: w, H: 1})
-			x += w + 1
+	marked := p.RowList().Marks().Count()
+	if top > 0 && marked > 0 && !p.previewOnly && (width >= panelWideWidth || height < 4) {
+		row := ui.Rect{W: width, H: 1}
+		left := p.selection.LayoutSelection(ctx, row, 0, marked)
+		if w := p.filter.Measure(ctx, ui.Loose(30, 1)).W; w+12 <= left {
+			p.filter.Layout(ctx, ui.Rect{W: w, H: 1})
+			p.statusRow = ui.Rect{X: w + 1, W: left - w - 1, H: 1}
+		} else if left >= 10 {
+			p.statusRow = ui.Rect{W: left, H: 1}
 		}
-		p.statusRow = ui.Rect{X: x, W: max(0, width-x-1), H: 1}
-		p.statusRow.W = placeEnd(ctx, p.statusRow, p.viewButtons(), 12)
+	} else if top > 0 {
+		w := p.filter.Measure(ctx, ui.Loose(min(width, 30), 1)).W
+		p.filter.Layout(ctx, ui.Rect{W: w, H: 1})
+		x := min(width, w+1)
+		view := p.viewButtons()
+		if height >= 5 && width-x < max(12, buttonRowWidth(ctx, view)) {
+			x, top = 0, 2
+		}
+		p.statusRow = ui.Rect{X: x, Y: top - 1, W: width - x, H: 1}
+		p.statusRow.W = placeEnd(ctx, p.statusRow, view, 0)
+		if p.statusRow.W < 12 && height-top >= 5 {
+			p.statusRow = ui.Rect{Y: top, W: width, H: 1}
+			top++
+		}
 	}
 	bodyH := max(0, height-top)
 	p.wide = width >= panelWideWidth && bodyH >= 4
@@ -703,29 +761,38 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		leftW = 0
 	}
 	y := top
-	if leftW > 0 && !p.wide && bodyH > 2 {
-		// Without the preview beside the list, the row actions get a row.
-		p.actionRow = ui.Rect{X: 1, Y: y, W: max(0, leftW-2), H: 1}
-		placeEnd(ctx, p.actionRow, p.rowButtons(), 0)
+	if marked > 0 && leftW > 0 && !p.wide && p.selection.Bounds().Empty() && bodyH > 1 {
+		// Reuse the narrow action row. Keep the filter and the first checked
+		// item in place rather than jumping up to replace the header.
+		p.selection.LayoutSelection(ctx, ui.Rect{Y: y, W: leftW, H: 1}, 0, marked)
 		y++
+	} else if marked == 0 && leftW > 0 && !p.wide && bodyH > 2 {
+		// Wrap whole actions instead of dropping Undo on a narrow panel.
+		p.actionRow = ui.Rect{Y: y, W: leftW, H: 1}
+		buttons := p.rowButtons()
+		if len(buttons) > 1 && bodyH >= 4 && buttonRowWidth(ctx, buttons) > leftW {
+			placeEnd(ctx, p.actionRow, buttons[:1], 0)
+			p.actionRow.Y++
+			buttons = buttons[1:]
+		}
+		placeEnd(ctx, p.actionRow, buttons, 0)
+		y = p.actionRow.Y + 1
 	}
 	if leftW > 0 {
 		list, bar := p.activeList()
 		listH := max(0, height-y)
-		barW := 0
-		if bar.NeededForViewport(listH) {
-			barW = ui.ScrollbarWidth
-		}
-		list.Layout(ctx, ui.Rect{X: 0, Y: y, W: max(0, leftW-barW), H: listH})
-		bar.Layout(ctx, ui.Rect{X: leftW - barW, Y: y, W: barW, H: listH})
+		list.Layout(ctx, bar.LayoutRight(ctx, ui.Rect{Y: y, W: leftW, H: listH}, 0))
 	}
 	if (p.wide || p.previewOnly) && right.W > 2 && right.H > 2 {
 		// The preview heading: the selected row's title with its actions,
 		// then when it happened and More files for a long change.
-		p.headerRow = ui.Rect{X: right.X + 1, Y: right.Y, W: right.W - 2, H: 2}
+		p.headerRow = ui.Rect{X: right.X, Y: right.Y, W: right.W, H: 2}
 		titleRow, metaRow := p.headerRow, p.headerRow
 		titleRow.H, metaRow.Y, metaRow.H = 1, p.headerRow.Y+1, 1
 		buttons := p.rowButtons()
+		if marked > 0 {
+			buttons = nil
+		}
 		p.titleW = placeEnd(ctx, titleRow, buttons, 16)
 		p.metaW = p.headerRow.W
 		if p.mode == ModeTimeline && p.previewAfter != "" {
@@ -733,10 +800,7 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		} else if title := p.headerTitle(); rendering.VisibleWidth(title) > p.titleW {
 			// A long title keeps its row: the actions move beside the time
 			// when they fit there.
-			need := 0
-			for _, button := range buttons {
-				need += button.Measure(ctx, ui.Loose(30, 1)).W + 1
-			}
+			need := buttonRowWidth(ctx, buttons) + 1
 			if meta := rendering.VisibleWidth(p.headerMeta()); len(buttons) > 0 && meta+need <= metaRow.W {
 				p.metaW = placeEnd(ctx, metaRow, buttons, meta)
 				p.titleW = titleRow.W
@@ -754,8 +818,11 @@ func (p *Panel) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintC
 	x, y := originX+bounds.X, originY+bounds.Y
 	if row := p.statusRow; row.W > 0 && row.H > 0 {
 		text, role := p.statusText()
+		if !p.selection.Bounds().Empty() {
+			text, role = fmt.Sprintf("%d selected", p.RowList().Marks().Count()), ui.ColorMuted
+		}
 		textW := row.W
-		if spark := len(p.activity); p.mode == ModeTimeline && p.path == "" && spark > 0 && row.W >= rendering.VisibleWidth(text)+spark+4 {
+		if spark := len(p.activity); p.selection.Bounds().Empty() && p.mode == ModeTimeline && p.path == "" && spark > 0 && row.W >= rendering.VisibleWidth(text)+spark+4 {
 			textW = row.W - spark - 2
 			p.paintActivity(buf, x+row.X+row.W-spark, y+row.Y, bg)
 		}
@@ -842,6 +909,9 @@ func (p *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	case "ctrl+r":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRefresh}}
 	case "esc":
+		if !p.selection.Bounds().Empty() {
+			return p.RowList().Marks().ClearSelection(p.PreferredFocus())
+		}
 		if p.previewOnly {
 			p.previewOnly = false
 			p.focusID(p.PreferredFocus())
@@ -892,9 +962,13 @@ func (p *Panel) selectionAction() *ui.Action {
 }
 
 // HandleAction turns child actions into panel intents.
-func (p *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+func (p *Panel) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
 	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	switch action.ID {
+	case ui.SelectionClear:
+		return p.RowList().Marks().ClearSelection(p.PreferredFocus())
+	case ui.SelectionCopy:
+		return ui.EventResult{Handled: true, Cmd: ctx.CopyText(CopyRows(p.RowList().MarkedRows()))}
 	case actionEventMoved, actionReceiptMoved:
 		p.sync()
 		result.Action = p.selectionAction()

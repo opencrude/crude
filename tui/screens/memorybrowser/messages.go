@@ -48,6 +48,7 @@ type MutationMsg struct {
 	ExpectedRevision int64
 	Pinned           bool
 	Replacement      memory.Record
+	Targets          []memory.RevisionRef
 }
 
 type CancelMsg struct {
@@ -82,4 +83,14 @@ func cloneRecord(record memory.Record) memory.Record {
 		record.Evidence = append([]memory.Evidence{}, record.Evidence...)
 	}
 	return record
+}
+
+// Removes reports whether the reviewed deletion includes id.
+func (m MutationMsg) Removes(id string) bool {
+	for _, ref := range m.Targets {
+		if ref.ID == id {
+			return true
+		}
+	}
+	return false
 }

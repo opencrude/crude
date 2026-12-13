@@ -98,7 +98,7 @@ func sessionSettingsPanel(screen *sessionsettings.Screen) ui.PanelEntry {
 // resume, plan implementation, YOLO) stays retained while every other IDE
 // surface, the composer included, remains usable.
 func sessionDecisionPanel(screen *decision.Screen, title string) ui.PanelEntry {
-	return ui.PanelEntry{ID: sessionDecisionPanelID, Title: title, Content: screen, Closable: false, Policy: ui.PanelInteractive, PreferredHeight: 12}
+	return ui.PanelEntry{ID: sessionDecisionPanelID, Title: title, Content: screen, FocusID: screen.InitialFocus(), Closable: false, Policy: ui.PanelInteractive, PreferredHeight: 12}
 }
 
 // openProjectionPanel retains an actively used panel when a new one arrives
@@ -109,6 +109,9 @@ func (m *App) openProjectionPanel(projection *sessionProjection, panel ui.PanelE
 		return
 	}
 	projection.deck.Open(panel)
+	if focus {
+		projection.deck.Activate(panel.ID)
+	}
 }
 
 // openSessionDecision asks the active session one docked yes/no question
@@ -163,7 +166,7 @@ func (m *App) openSessionYoloPanel() {
 	m.openSessionDecision(m.AgentView.ActiveID(), "YOLO", decision.Spec{
 		Purpose: "yolo", Title: "Enable YOLO for this session?", Hint: "Use /yolo to restore approvals.",
 		Facts: []decision.Fact{
-			{Label: "Approval prompts", Value: "Skipped"},
+			{Label: "Approval prompts", Value: "Allow pending and future requests"},
 			{Label: "Commands / edits", Value: "No confirmation"},
 			{Label: "Hard blocks", Value: "Enforced"},
 			{Label: "Restore safeguards", Value: "Enforced"},
@@ -190,7 +193,7 @@ func (m *App) openSessionSettingsPanel() {
 	if projection == nil || projection.settings == nil {
 		return
 	}
-	projection.deck.Open(sessionSettingsPanel(projection.settings))
+	m.openProjectionPanel(projection, sessionSettingsPanel(projection.settings), true)
 	if panel := projection.deck.Active(); panel == nil || panel.ID != sessionSettingsPanelID {
 		return
 	}
@@ -216,7 +219,7 @@ func (m *App) closeProjectionPanel(projection *sessionProjection, id string) {
 		return
 	}
 	projection.deckHost.MarkLayout()
-	if panel := projection.deck.Active(); panel != nil && panel.BlockingGroup == "agent-prompts" {
+	if panel := projection.deck.Active(); panel != nil && panel.Policy == ui.PanelBlocking {
 		// A remaining request changes the deck's local focus, not the user's
 		// deliberate shell focus (for example an editor or workspace panel).
 		projection.deckFocus = panel.FocusID

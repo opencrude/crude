@@ -577,7 +577,7 @@ func TestModelFileVisualAcceptance(t *testing.T) {
 	}
 	app, ws := newRealShellApp(t)
 	path := writeModelFixture(t, ws.RootPath, "cube.obj", cubeOBJ)
-	model := &modelFileVisualModel{captureShell: captureShell{App: app}, path: path, t: t}
+	model := &modelFileVisualModel{App: app, path: path, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

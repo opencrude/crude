@@ -1,6 +1,7 @@
 package notebookview
 
 import (
+	"slices"
 	"strings"
 
 	"crude/text/nbformat"
@@ -129,10 +130,8 @@ func (s *Screen) layoutButtons(ctx ui.LayoutContext, pad, inner int) []ui.Compon
 // outVerKnown reports that o is still an output of the notebook.
 func (s *Screen) outVerKnown(o *nbformat.Output) bool {
 	for _, c := range s.nb.Cells {
-		for _, out := range c.Outputs {
-			if out == o {
-				return true
-			}
+		if slices.Contains(c.Outputs, o) {
+			return true
 		}
 	}
 	return false

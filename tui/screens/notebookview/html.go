@@ -134,16 +134,6 @@ func (d *htmlDoc) structured() bool {
 	return false
 }
 
-// hasTable reports a table in the document.
-func (d *htmlDoc) hasTable() bool {
-	for _, b := range d.blocks {
-		if b.kind == blockTable {
-			return true
-		}
-	}
-	return false
-}
-
 // htmlStyle is the inline style that the elements around a text give it.
 type htmlStyle struct {
 	bold, italic, code, strike bool

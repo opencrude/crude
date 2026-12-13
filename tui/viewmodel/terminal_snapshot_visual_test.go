@@ -36,7 +36,7 @@ func TestTerminalSnapshotVisualAcceptance(t *testing.T) {
 	t.Setenv("PS1", "snapshot-shell$ ")
 	t.Setenv("CRUDE_TERMINFO_DIR", filepath.Join(t.TempDir(), "terminfo"))
 	app.Tree.Visible = false
-	model := &terminalSnapshotVisualModel{captureShell: captureShell{App: app}}
+	model := &terminalSnapshotVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	_, runErr := program.Run()

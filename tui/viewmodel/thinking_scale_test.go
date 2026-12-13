@@ -321,7 +321,7 @@ func TestBurstMarkdownThinkingRendersOnTheShellWorkLane(t *testing.T) {
 	blocked = nil
 	// Each frame may hand the lane one more piece of the burst. Wait for that
 	// work to finish before the next frame, so the loop counts work, not time.
-	for frame := 0; frame < 2000; frame++ {
+	for range 2000 {
 		begin := time.Now()
 		app.paintShellFrame()
 		frameTimes = append(frameTimes, time.Since(begin))

@@ -169,7 +169,7 @@ type dividerJourney struct {
 func newDividerJourney(t *testing.T, name string) *dividerJourney {
 	t.Helper()
 	app, _ := setupSessionDeckApp(t)
-	j := &dividerJourney{captureShell: captureShell{App: app}}
+	j := &dividerJourney{App: app}
 	switch name {
 	case "rail":
 		j.id = shelltree.DividerID

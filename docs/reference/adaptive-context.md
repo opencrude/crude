@@ -938,6 +938,14 @@ Decision checks have a two-second deadline. Chat allows eight seconds for text
 generation, which also bounds an Automatic model-list lookup (cached per
 account). Neither mode falls back to another model or endpoint.
 
+- **Prompt removal** resolves the original project and session. The core
+  removes records citing the matching human message or its turn’s tool calls,
+  including citations in earlier revisions. It drops the derived turn mirror,
+  observations, episodes and rolling summary, invalidates old extraction
+  work and fences replays of that turn. Opaque origin markers reject late
+  memory or feedback writes citing the erased evidence. Both the UI and
+  `history.remove_saved_prompt` use this path. The conversation stays intact.
+  Unknown history origins cannot authorize deletion by text across projects.
 - **Knowledge never leaves recall for its age or the size of the store.** Only
   an explicit forget, a merge or a supersession that has contradicting
   feedback retires a record. Recall itself ranks recency and relevance. Until

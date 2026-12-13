@@ -97,22 +97,24 @@ func (w *Workspace) PinMemory(ctx context.Context, id string, expectedRevision i
 	return w.WorkspaceDB.Memory.SetPinned(ctx, id, expectedRevision, pinned, memory.ActorUser)
 }
 
-func (w *Workspace) DeleteMemory(ctx context.Context, id string, expectedRevision int64) error {
+// DeleteMemory removes the reviewed revisions as one transaction in the workspace store.
+func (w *Workspace) DeleteMemory(ctx context.Context, targets []memory.RevisionRef) error {
 	if !w.MemoryAvailable() {
 		return ErrMemoryUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, memoryServiceTimeout)
 	defer cancel()
-	return w.WorkspaceDB.Memory.Delete(ctx, id, expectedRevision)
+	return w.WorkspaceDB.Memory.DeleteRecords(ctx, targets)
 }
 
-func (w *Workspace) DeleteMemoryEpisode(ctx context.Context, id string) error {
+// DeleteMemoryEpisode removes the selected episode IDs from the workspace store.
+func (w *Workspace) DeleteMemoryEpisode(ctx context.Context, ids []string) error {
 	if !w.MemoryAvailable() {
 		return ErrMemoryUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, memoryServiceTimeout)
 	defer cancel()
-	return w.WorkspaceDB.Memory.DeleteEpisode(ctx, id)
+	return w.WorkspaceDB.Memory.DeleteEpisodes(ctx, ids)
 }
 
 func (w *Workspace) CorrectMemory(ctx context.Context, replacement memory.Record) (memory.Record, error) {

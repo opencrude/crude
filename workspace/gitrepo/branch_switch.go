@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -71,7 +70,7 @@ func (s *Service) switchChangesToken(ctx context.Context, expected []Change) (st
 		return "", err
 	}
 	changes := projectGitChanges(state.root, status)
-	if expected != nil && !slices.Equal(changes, expected) {
+	if expected != nil && !SameChangeList(changes, expected) {
 		return "", ErrReviewStale
 	}
 	paths := make([]string, 0, len(changes))

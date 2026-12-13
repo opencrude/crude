@@ -96,7 +96,9 @@ func (m *App) applyProjectReplace(request findinfiles.ReplaceMsg) tea.Cmd {
 		return nil
 	}
 	matches := append([]fileio.ProjectSearchMatch(nil), s.Results()...)
-	if !request.All {
+	if len(request.Matches) > 0 {
+		matches = request.Matches
+	} else if !request.All {
 		matches = []fileio.ProjectSearchMatch{request.Match}
 	}
 	// Capture immutable values on Update; all reads/planning run in the command.

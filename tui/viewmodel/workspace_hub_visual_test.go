@@ -168,7 +168,7 @@ func TestWorkspaceHubVisualAcceptance(t *testing.T) {
 	seedHubHistory(t, store, root, "main")
 	now := time.Now()
 	app.ws = &hubFixtureWorkspace{Workspace: app.ws, usage: hubFixtureUsage(now), storage: hubFixtureStorage(now)}
-	model := &hubVisual{captureShell: captureShell{App: app}}
+	model := &hubVisual{App: app}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	restore := installDetachedMessageSinkForTest(app, p.Send)

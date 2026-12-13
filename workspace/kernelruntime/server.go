@@ -63,8 +63,8 @@ func parseServer(raw string) (*server, error) {
 	// Browser launch URLs commonly end in /lab or /tree. Preserve Hub prefixes.
 	path := strings.TrimRight(u.EscapedPath(), "/")
 	for _, suffix := range []string{"/lab", "/tree"} {
-		if strings.HasSuffix(path, suffix) {
-			path = strings.TrimSuffix(path, suffix)
+		if before, ok := strings.CutSuffix(path, suffix); ok {
+			path = before
 			break
 		}
 	}

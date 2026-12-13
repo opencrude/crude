@@ -100,7 +100,7 @@ func TestGitChangesCheckboxVisualAcceptance(t *testing.T) {
 		t.Skip("drive with the dedicated tuishot terminal")
 	}
 	root, app := openGitChangesJourney(t)
-	model := &gitChangesVisual{captureShell: captureShell{App: app}, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
+	model := &gitChangesVisual{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

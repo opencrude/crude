@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
+	"crude/tui/filetree"
 	"crude/tui/input"
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
@@ -434,8 +435,7 @@ func (m *App) buildLauncherContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	}
 	// Capture by value: the screen rebuilds its item slice freely, so the
 	// closures below must not alias the live list.
-	entry := *ws
-	return m.workspaceResourceMenu(entry)
+	return m.launcherWorkspaceMenu(ws.Path)
 }
 
 // Home and the sidebar expose the same resource operations and lifetime fence.
@@ -468,6 +468,12 @@ func (m *App) workspaceResourceMenu(entry launcher.WorkspaceEntry) *ui.ContextMe
 
 func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	item, hit := m.activityItemAtMouse(mouse)
+	if hit {
+		return m.sidebarItemMenu(item)
+	}
+	return m.agentItemMenu(item, false)
+}
+func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 	if target, ok := item.Payload.(previousChildTarget); hit && ok {
 		return m.previousChildMenu(item, target)
 	}
@@ -538,7 +544,9 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		return nil
 	}
 
-	node := m.treeNodeUnderMouse(mouse)
+	return m.treeResourceMenu(m.treeNodeUnderMouse(mouse))
+}
+func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 	path := ""
 	isDir := node != nil && node.IsDir
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
@@ -554,6 +562,14 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if node != nil {
 		path = node.Path
 		st.Title = node.Name
+	}
+	var selection []ui.ContextMenuItem
+	if path != "" && m.tree.screen != nil {
+		paths, commands := m.tree.screen.ActionPaths(path)
+		selection = commands
+		if len(paths) > 1 {
+			return m.treeGroupMenu(paths, selection, guard)
+		}
 	}
 	add := func(label string, items ...ui.ContextMenuItem) {
 		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: label, Items: items})
@@ -657,6 +673,9 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		}
 	}
 	if path != "" {
+		if len(selection) > 0 {
+			add("", selection...)
+		}
 		return st
 	}
 

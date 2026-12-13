@@ -31,7 +31,7 @@ func TestSidebarControlsVisualAcceptance(t *testing.T) {
 	app.Tree.Width = 36
 	app.setActivity(activityWorkspaces, true)
 	app.setFocusTree()
-	model := &sidebarControlsVisualModel{captureShell: captureShell{App: app}}
+	model := &sidebarControlsVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)

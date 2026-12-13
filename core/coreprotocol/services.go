@@ -306,14 +306,13 @@ type PinMemoryResult struct {
 }
 
 type DeleteMemoryRequest struct {
-	ID               string `json:"id"`
-	ExpectedRevision int64  `json:"expected_revision"`
+	Targets []memory.RevisionRef `json:"targets"`
 }
 type DeleteMemoryResult struct {
 }
 
 type DeleteMemoryEpisodeRequest struct {
-	ID string `json:"id"`
+	IDs []string `json:"ids"`
 }
 type DeleteMemoryEpisodeResult struct {
 }

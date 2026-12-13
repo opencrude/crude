@@ -142,9 +142,6 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 	}
 	refresh := m.refreshGitRepositoryRows(msg.repositories)
 	if !msg.mutation && msg.gen != m.git.refreshGen.Load() {
-		if m.git.readsInFlight == 0 && m.git.prepareDirty {
-			return m.prepareGitChangesIfVisible()
-		}
 		return nil
 	}
 	m.git.snapshotAt = time.Now()
@@ -175,12 +172,10 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 		return refresh
 	}
 	if msg.silent {
-		// File bytes can change while every status code stays the same, so a
-		// visible diff re-reads even when the snapshot itself is unchanged.
-		if !m.presentGitSnapshot(msg.snapshot) {
-			return nil
-		}
-		return m.prepareGitChangesIfVisible()
+		// Each change's Revision follows its bytes, so the changes loader
+		// reloads exactly the files whose content changed.
+		m.presentGitSnapshot(msg.snapshot)
+		return nil
 	}
 	m.finishGitOperation(msg.gen, statuscenter.OperationSucceeded, "")
 	m.ws.Status().ResolveIssue("git")
@@ -191,7 +186,7 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 	if msg.notice != "" && m.Feedback != nil {
 		m.Feedback.NotifyInfo(msg.notice)
 	}
-	cmds := []tea.Cmd{m.prepareGitChangesIfVisible(), refresh}
+	cmds := []tea.Cmd{refresh}
 	if msg.pushAfterCommit && msg.gen == m.git.refreshGen.Load() && msg.snapshot.RepositoryRoot == m.git.panel.Snapshot().RepositoryRoot && msg.snapshot.Head == m.git.panel.Snapshot().Head {
 		cmds = append(cmds, m.openGitSyncRemotes("Push"))
 	}
@@ -391,16 +386,6 @@ func (m *App) buildGitDiscardFrame(change gitrepo.Change) *ui.ComponentWidget {
 	})
 }
 
-// gitChangesPreparedMsg carries one batched comparison of every listed change,
-// prepared (diffed and lexed) off the update goroutine.
-type gitChangesPreparedMsg struct {
-	widthGen   uint64
-	workspace  uint64
-	generation uint64
-	files      []gitdiff.File
-	err        error
-}
-
 // gitEvidenceMsg carries one inspected commit for the panel preview or the
 // main review.
 type gitEvidenceMsg struct {
@@ -470,91 +455,6 @@ func (m *App) gitPanelOpen() bool {
 	return m.terminals.dock != nil && m.git.panel != nil && m.panelShown(termdock.PanelGit)
 }
 
-// prepareGitChangesIfVisible re-derives every listed diff while a surface
-// shows them; hidden Git views cost nothing.
-func (m *App) prepareGitChangesIfVisible() tea.Cmd {
-	if (!m.gitPanelOpen() || m.showingGitAllChanges()) && !m.gitChangeReviewOpen() {
-		return nil
-	}
-	return m.prepareGitChanges()
-}
-
-// prepareGitChanges compares and prepares the painted change list. One run is
-// in flight at a time; a request during a run reruns once it settles, so the
-// latest snapshot always wins without stacking reads.
-func (m *App) prepareGitChanges() tea.Cmd {
-	if m.git.panel == nil {
-		return nil
-	}
-	if m.git.readsInFlight > 0 {
-		// Topic delivery may update status while an explicit action owns the
-		// lane. Coalesce derivation until that action's status read settles.
-		m.git.prepareDirty = true
-		return nil
-	}
-	if m.git.prepareInFlight {
-		m.git.prepareDirty = true
-		if m.git.prepareCancel != nil {
-			m.git.prepareCancel()
-		}
-		return nil
-	}
-	m.git.prepareDirty = false
-	m.ws.EnsureGit()
-	changes := append([]gitrepo.Change(nil), m.git.panel.Snapshot().Changes...)
-	if len(changes) == 0 {
-		m.git.panel.SetPrepared(nil)
-		m.showPreparedGitChanges(nil, m.git.panel.Snapshot().Branch)
-		return nil
-	}
-	m.git.prepareInFlight = true
-	m.git.panel.BeginPreparation()
-	for _, view := range m.git.reviews {
-		if m.git.reviewFollowsPanel(view) {
-			view.screen.SetLoading(true)
-		}
-	}
-	m.git.prepareGen++
-	generation, owner, service := m.git.prepareGen, m.workspaces.switchGen.Load(), m.gitPanelService()
-	widthGen := m.comparison.widthGen
-	ctx, cancel := m.git.sourceControlContext()
-	m.git.prepareCancel = cancel
-	return m.comparison.command(cancel, func() tea.Msg {
-		defer cancel()
-		items, err := service.CompareChanges(ctx, changes)
-		if err != nil {
-			return gitChangesPreparedMsg{workspace: owner, generation: generation, err: err}
-		}
-		files, err := gitdiff.PrepareChangesContext(ctx, items)
-		return gitChangesPreparedMsg{workspace: owner, generation: generation, widthGen: widthGen, files: files, err: err}
-	})
-}
-
-func (m *App) applyGitChangesPrepared(msg gitChangesPreparedMsg) tea.Cmd {
-	if msg.workspace != m.workspaces.switchGen.Load() || msg.generation != m.git.prepareGen || m.git.panel == nil {
-		return nil
-	}
-	m.git.prepareInFlight = false
-	m.git.prepareCancel = nil
-	if m.git.prepareDirty {
-		m.git.prepareDirty = false
-		return m.prepareGitChangesIfVisible()
-	}
-	if msg.err != nil {
-		m.git.setChangesError(msg.err)
-		if m.ws.Logger() != nil {
-			m.ws.Logger().Debug("GIT", "prepare_changes_failed", "error", msg.err.Error())
-		}
-	} else {
-		m.git.panel.SetPrepared(msg.files)
-		m.showPreparedGitChanges(msg.files, m.git.panel.Snapshot().Branch)
-		if msg.widthGen != m.comparison.widthGen {
-			m.comparison.reflow = true
-		}
-	}
-	return nil
-}
-
 func (g *gitFeature) setChangesError(err error) {
 	g.panel.SetPreparationError(err)
 	for _, view := range g.reviews {
@@ -562,25 +462,6 @@ func (g *gitFeature) setChangesError(err error) {
 			view.screen.SetError(errors.New(g.panel.PreparationError()))
 		}
 	}
-}
-
-// An explicit action cannot queue behind a derived diff of the state it is
-// replacing. Cancel and fence only working comparisons, not immutable history.
-func (g *gitFeature) cancelChangesPreparation() {
-	if g.prepareCancel != nil {
-		g.prepareCancel()
-		g.prepareCancel = nil
-	}
-	g.prepareGen++
-	g.prepareInFlight, g.prepareDirty = false, false
-}
-
-func (g *gitFeature) cancelPreparation() {
-	g.cancelChangesPreparation()
-	for _, cancel := range g.evidenceCancel {
-		cancel()
-	}
-	clear(g.evidenceCancel)
 }
 
 // gitDirtyEditor names the first change whose open editor holds unsaved bytes.
@@ -892,6 +773,9 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 	}
 	switch action.ID {
 	case gitpanel.ActionRepositoryActions:
+		if row, ok := action.Payload.(ui.ListItem); ok {
+			return m.openListRowMenu(m.git.panel.RepositoryRows(), row.ID, m.gitRepositoryRowMenu(row.ID)), true
+		}
 		root, _ := action.Payload.(string)
 		return m.openGitRepositoryActions(root), true
 	case gitpanel.ActionSelectRepository:
@@ -942,7 +826,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		if change, ok := action.Payload.(gitrepo.Change); ok && change.AbsolutePath != "" {
 			key := gitdiff.ChangeKey(change)
 			line := 1
-			if file, ok := m.git.panel.PreparedFiles()[key]; ok {
+			if file, ok := m.git.panel.PreparedFile(key); ok {
 				line = file.FirstChangedLine()
 			}
 			m.openFileAtLine(change.AbsolutePath, line)
@@ -970,6 +854,13 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 	case gitpanel.ActionInspect:
 		if commit, ok := action.Payload.(gitrepo.CommitSummary); ok {
 			return m.inspectGitCommit(commit), true
+		}
+		return nil, true
+	case gitpanel.ActionCommitMenu:
+		if row, ok := action.Payload.(ui.ListItem); ok {
+			if commit, ok := row.Payload.(gitrepo.CommitSummary); ok {
+				return m.openListRowMenu(m.git.panel.HistoryRows(), row.ID, m.gitCommitMenu(commit)), true
+			}
 		}
 		return nil, true
 	case gitpanel.ActionOpenCommit:

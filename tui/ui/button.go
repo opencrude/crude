@@ -12,15 +12,16 @@ import (
 // Button is a focusable, clickable control that emits an Action on activate.
 type Button struct {
 	Base
-	label      string
-	actionID   string
-	disabled   bool
-	selected   bool
-	tokens     *TokenSet
-	variant    ButtonVariant
-	variantSet bool
-	surface    cell.Color
-	surfaceSet bool
+	label       string
+	actionID    string
+	disabled    bool
+	selected    bool
+	tokens      *TokenSet
+	variant     ButtonVariant
+	variantSet  bool
+	surface     cell.Color
+	surfaceSet  bool
+	wheelTarget ComponentID
 }
 
 // NewButton creates a button.
@@ -40,6 +41,13 @@ func (b *Button) SetDisabled(d bool) { b.disabled = d }
 
 // SetSelected marks the current choice in a group of buttons.
 func (b *Button) SetSelected(v bool) { b.selected = v }
+
+// SetWheelTarget passes wheel events to a scrolling ancestor without
+// changing the button's click or focus behavior.
+func (b *Button) SetWheelTarget(id ComponentID) { b.wheelTarget = id }
+
+// WheelTarget returns the scroll owner for this button.
+func (b *Button) WheelTarget() ComponentID { return b.wheelTarget }
 
 // SetVariant selects the semantic treatment used by ActionBar buttons.
 func (b *Button) SetVariant(v ButtonVariant) { b.variant, b.variantSet = v, true }

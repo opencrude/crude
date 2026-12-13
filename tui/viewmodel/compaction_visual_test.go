@@ -52,7 +52,7 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 	}, shell.app.composer.input.DraftRevision()))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
 	evidence := os.Getenv("CRUDE_CAPTURE_EVIDENCE")
-	live := &compactionVisualModel{captureShell: captureShell{App: shell.app}, id: id, release: gate.Release, evidence: evidence}
+	live := &compactionVisualModel{App: shell.app, id: id, release: gate.Release, evidence: evidence}
 	runCompactionVisualProgram(t, live)
 	if live.phase != "settled" || normal.Load() != 2 || extraction.Load() != 1 || live.App.composer.input.Value() != "Private draft remains" || live.App.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != "" {
 		t.Fatalf("live journey not settled: phase=%q normal=%d extraction=%d draft=%q", live.phase, normal.Load(), extraction.Load(), live.App.composer.input.Value())
@@ -60,7 +60,7 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 
 	resumed := coldResumeCompactionJourney(t, runtime, []remoteJourneyShell{shell}, root, endpoint)
 	resumed.app.Tree.Visible = false
-	revived := &compactionVisualModel{captureShell: captureShell{App: resumed.app}, id: resumed.app.AgentView.ActiveID(), revived: true, evidence: evidence}
+	revived := &compactionVisualModel{App: resumed.app, id: resumed.app.AgentView.ActiveID(), revived: true, evidence: evidence}
 	runCompactionVisualProgram(t, revived)
 	revived.App.StopAsyncIO()
 	if err := revived.App.CloseWorkspaceAttachment(); err != nil {

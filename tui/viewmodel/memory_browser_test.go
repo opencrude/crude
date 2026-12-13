@@ -341,7 +341,7 @@ func TestMemoryBrowserListSelectsBeforeOpeningRecord(t *testing.T) {
 	if !ok {
 		t.Fatal("memory inventory has no selection")
 	}
-	rowJourneyClick(t, app, r.X+1, r.Y+1, tea.MouseLeft)
+	rowJourneyClick(t, app, r.X+6, r.Y+1, tea.MouseLeft)
 	selected, ok := app.memoryBrowser.Selected()
 	if !ok || selected.ID == before.ID || app.rootHost.Focused() != memorybrowser.ListID {
 		t.Fatal("the first click did not select and focus the second record")
@@ -349,7 +349,7 @@ func TestMemoryBrowserListSelectsBeforeOpeningRecord(t *testing.T) {
 	if _, editing := app.memoryBrowser.Draft(); editing {
 		t.Fatal("the first click opened the record editor")
 	}
-	rowJourneyClick(t, app, r.X+1, r.Y+1, tea.MouseLeft)
+	rowJourneyClick(t, app, r.X+6, r.Y+1, tea.MouseLeft)
 	if draft, editing := app.memoryBrowser.Draft(); !editing || draft.ID != selected.ID {
 		t.Fatal("the second click did not open the selected record")
 	}

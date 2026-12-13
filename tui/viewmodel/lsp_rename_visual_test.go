@@ -99,7 +99,7 @@ func runRenameVisual(t *testing.T, headless bool, width, height int) {
 	})
 	shell := newRemoteJourneyShell(t, coreRuntime, root)
 	m := &renameVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: path,
+		controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root, path: path,
 			ctx: t.Context(), completed: map[int]bool{}}, settled: make(chan struct{}, 1)}, executable: executable}
 	if !headless {
 		m.resultPath = os.Getenv("CRUDE_RENAME_VISUAL_RESULT")

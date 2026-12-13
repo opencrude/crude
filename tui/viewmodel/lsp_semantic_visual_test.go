@@ -52,7 +52,7 @@ func runSemanticVisual(t *testing.T, headless bool, width, height int) {
 	// types after the declaration and then undoes that exact source edit.
 	f.editor.SetCursorPosition(2, 15)
 	ctx, cancel := context.WithCancel(t.Context())
-	m := &semanticVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{captureShell: captureShell{App: f.shell.app}, ctx: ctx, path: f.path}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_SEMANTIC_RESULT")}, fixture: f}
+	m := &semanticVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: f.shell.app, ctx: ctx, path: f.path}, settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_SEMANTIC_RESULT")}, fixture: f}
 	started, err := lspVisualProcesses(f.root, f.executable)
 	if err != nil || len(started) == 0 {
 		t.Fatal("installed provider process was not observed", started, err)

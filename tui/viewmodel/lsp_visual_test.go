@@ -115,7 +115,7 @@ func runLSPVisual(t *testing.T, headless bool, width, height int) {
 	})
 	shell := newRemoteJourneyShell(t, coreRuntime, root)
 	m := &lspVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: filepath.Join(root, "main.go"), ctx: t.Context(), completed: map[int]bool{}},
+		controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root, path: filepath.Join(root, "main.go"), ctx: t.Context(), completed: map[int]bool{}},
 		settled:            make(chan struct{}, 1),
 	}, executable: gopls, headless: headless}
 	if !headless {
@@ -645,7 +645,7 @@ func TestLSPSettingsVisualAcceptance(t *testing.T) {
 		t.Skip("dedicated-terminal settings-only visual acceptance")
 	}
 	app, _ := newRealShellApp(t)
-	model := &lspSettingsVisualModel{captureShell: captureShell{App: app}}
+	model := &lspSettingsVisualModel{App: app}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	if _, err := p.Run(); err != nil {

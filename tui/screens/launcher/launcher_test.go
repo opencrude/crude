@@ -86,7 +86,7 @@ func TestLauncherCompositionKeepsOriginalActionsAndRightPane(t *testing.T) {
 	}
 }
 
-func TestWorkspaceActivityIconsTouchCounts(t *testing.T) {
+func TestWorkspaceActivityCountsKeepGlyphsAfterDigits(t *testing.T) {
 	s, host, buf := testScreen(t, 120, 32, []projectstore.Info{{ID: "peer", ProjectName: "Peer", ProjectDir: "/projects/peer"}})
 	s.SetWorkspaceActivity(map[string]projectstore.Activity{
 		"peer": {
@@ -98,7 +98,7 @@ func TestWorkspaceActivityIconsTouchCounts(t *testing.T) {
 	for _, step := range []struct {
 		nerd bool
 		want string
-	}{{true, "\U000f06a912 \uea853 \uf04099+"}, {false, "12A 3T 99+U"}} {
+	}{{true, "12\U000f06a9 3\uea85 99+\uf040"}, {false, "12A 3T 99+U"}} {
 		th := theme.DefaultDark()
 		th.Tree.Config.UseNerdFont = &step.nerd
 		host.SetTheme(th)

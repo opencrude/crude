@@ -113,7 +113,7 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 	app.Tree.Visible = false
 	m := &fileFlowVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: app}, runtime: runtime, root: root, path: path, ctx: t.Context()},
+			controlVisualModel: &controlVisualModel{App: app, runtime: runtime, root: root, path: path, ctx: t.Context()},
 			settled:            make(chan struct{}, 1),
 		},
 		mode: mode,

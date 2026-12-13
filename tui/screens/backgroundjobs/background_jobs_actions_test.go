@@ -168,3 +168,24 @@ func TestBackgroundJobsClipsToActualViewport(t *testing.T) {
 		}
 	}
 }
+
+func TestJobUsesStatusForActionsWithoutTrailingMenu(t *testing.T) {
+	now := time.Now()
+	th := theme.DefaultDark()
+	s := New(th)
+	s.SetJobs([]Job{{TaskID: "test", Command: "go test", Status: "running", Handle: "tests", StartedAt: now}}, now)
+	host := ui.NewHost(th, s)
+	host.Resize(110, 8)
+	host.Layout()
+	buf := surface.NewCellBuffer(110, 8)
+	host.Handle(tea.MouseMotionMsg{X: 109, Y: 4})
+	host.Paint(buf)
+	if strings.Contains(bufferText(buf), "…") {
+		t.Fatal("unexpected extra row menu:", bufferText(buf))
+	}
+	a := s.MenuAnchor(s.rows[0])
+	r := host.Handle(tea.MouseClickMsg{X: a.X, Y: a.Y, Button: tea.MouseLeft})
+	if r.Action == nil || r.Action.ID != ActionRowMenu || r.Action.Payload.(Job).TaskID != "test" {
+		t.Fatalf("tap did not address this status: %+v", r)
+	}
+}

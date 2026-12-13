@@ -32,7 +32,10 @@ type promptTable struct {
 func newPromptTable(owner *Screen, tokens *ui.TokenSet) *promptTable {
 	t := ui.NewTable(PromptTableID, tokens)
 	t.SetActivateAction("memorybrowser.prompt")
+	t.SetSurfaceBackground(ui.ColorBg)
+	t.SetMarkStyle(ui.RowChecksOnSelection)
 	t.SetShowHeader(true)
+	t.SetRowActions("memorybrowser.row-menu")
 	t.SetColumnGap(ui.TableMinGap)
 	t.SetColumns([]ui.TableColumn{
 		{ID: "prompt", Label: "Prompt"},
@@ -54,7 +57,8 @@ func (t *promptTable) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return t.owner.focusResult(SearchID)
 		}
 	}
-	return t.Table.Handle(ctx, evt)
+	result := t.Table.Handle(ctx, evt)
+	return t.owner.afterRowEvent(result)
 }
 
 // ApplyPrompts updates only the current application-history browse request.
@@ -191,7 +195,49 @@ func (s *Screen) openRow(id string, remove bool) ui.EventResult {
 		return ui.EventResult{Handled: true}
 	}
 	if remove {
-		return s.deleteSelected()
+		return s.reviewRows(s.actionRows(id))
 	}
 	return s.inspectSelected()
+}
+
+func (s *Screen) marks() *ui.RowMarks {
+	if s.mode == ModePrompts {
+		return s.prompts.Marks()
+	}
+	return s.list.list.Marks()
+}
+func (s *Screen) afterRowEvent(result ui.EventResult) ui.EventResult {
+	if result.Invalidate&ui.InvalidateLayout != 0 {
+		s.syncActions()
+		s.syncStatus()
+	}
+	return result
+}
+func (s *Screen) actionRows(id string) []ui.ListItem {
+	if s.mode != ModePrompts {
+		return s.list.list.ActionRows(id)
+	}
+	var out []ui.ListItem
+	for _, row := range s.prompts.ActionRows(id) {
+		out = append(out, promptListItem(row))
+	}
+	return out
+}
+
+// RowActions returns the checked count, copy text and touch selection commands.
+func (s *Screen) RowActions(id string) (int, string, []ui.ContextMenuItem) {
+	rows := s.actionRows(id)
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, rowText(row))
+	}
+	items := s.list.list.SelectionItems(id)
+	if s.mode == ModePrompts {
+		items = s.prompts.SelectionItems(id)
+	}
+	for i := range items {
+		act := items[i].Action
+		items[i].Action = func() { act(); s.syncActions(); s.syncStatus() }
+	}
+	return len(rows), strings.Join(texts, "\n\n"), items
 }

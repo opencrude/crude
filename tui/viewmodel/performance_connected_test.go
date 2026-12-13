@@ -351,7 +351,7 @@ func TestPerformanceSaveReportNativeCapture(t *testing.T) {
 	app, _ := newRealShellApp(t)
 	app.AddOrchestrator("performance-capture")
 	metrics.Start("shell")
-	v := &performanceCapture{captureShell: captureShell{App: app}}
+	v := &performanceCapture{App: app}
 	p := tea.NewProgram(v, tea.WithObserver(perf.NewLoopObserver()), tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(p)
 	defer app.SetProgram(nil)

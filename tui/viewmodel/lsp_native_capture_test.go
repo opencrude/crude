@@ -76,7 +76,7 @@ func TestLSPInteractionNativeCapture(t *testing.T) {
 	}
 	shell.app.setFocusEditor()
 	shell.app.composer.input.SetInput("keep this private draft")
-	model := &nativeLSPCapture{captureShell: captureShell{App: shell.app}, kind: kind}
+	model := &nativeLSPCapture{App: shell.app, kind: kind}
 	if path := os.Getenv("CRUDE_CAPTURE_LSP_RESULT"); path != "" {
 		t.Cleanup(func() {
 			result := fmt.Sprintf("passed=%t kind=%s phases=%d failure=%v\n%s",

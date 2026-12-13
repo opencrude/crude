@@ -85,7 +85,7 @@ func (m *App) resetPictures() {
 	if p.cancel != nil {
 		p.cancel()
 	}
-	p.cache = imagepreview.NewCache[cachedPicture](pictureCacheBytes, cachedPictureBytes)
+	p.cache = imagepreview.NewCache(pictureCacheBytes, cachedPictureBytes)
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.drawn = pictureLook{}
 	m.refreshPictures()
@@ -120,7 +120,7 @@ func (m *App) refreshPictures() {
 	p.generation++
 	p.previews = nil
 	generation, bus := p.generation, m.eventBus
-	p.chat = &chatPictures{cache: p.cache, requests: imagepreview.NewCache[string](512<<10, func(key string) int64 { return int64(len(key)) }),
+	p.chat = &chatPictures{cache: p.cache, requests: imagepreview.NewCache(512<<10, func(key string) int64 { return int64(len(key)) }),
 		options: m.pictureOptions(chatPictureRows), files: m.pictureFiles("", false),
 		ready: func() {
 			if bus != nil {
@@ -271,8 +271,9 @@ func fitPicture(ctx context.Context, data []byte, options imagepreview.FitOption
 	}
 	// The cell preview keeps two colors per cell; placeholders one string.
 	derived := int64(fitted.Cols*fitted.Rows) * 64
-	return cachedPicture{Drawing: markdownview.Drawing{Picture: ui.NewPicture(fitted.Cols, fitted.Rows, fitted.Pixels, fitted.Resource),
-		Width: fitted.Width, Height: fitted.Height, Missing: fitted.Missing}, bytes: fitted.Bytes() + derived}, nil
+	drawing := markdownview.Drawing{Picture: ui.NewPicture(fitted.Cols, fitted.Rows, fitted.Pixels, fitted.Resource),
+		Width: fitted.Width, Height: fitted.Height, Missing: fitted.Missing}
+	return cachedPicture{Drawing: drawing, bytes: fitted.Bytes() + derived}, nil
 }
 
 // loadPicture prepares the rendering keyed on decoded source identity and

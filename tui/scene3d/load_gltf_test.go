@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image/color"
+	"maps"
 	"math"
 	"strings"
 	"testing"
@@ -29,9 +30,7 @@ func (b *gltfBuilder) add(data []byte, kind int, typ string, count int, extra ma
 	b.views = append(b.views, map[string]any{"buffer": 0, "byteOffset": len(b.bin), "byteLength": len(data)})
 	b.bin = append(b.bin, data...)
 	a := map[string]any{"bufferView": len(b.views) - 1, "componentType": kind, "type": typ, "count": count}
-	for k, v := range extra {
-		a[k] = v
-	}
+	maps.Copy(a, extra)
 	b.accessors = append(b.accessors, a)
 	return len(b.accessors) - 1
 }
@@ -48,9 +47,7 @@ func (b *gltfBuilder) doc(uri string, rest map[string]any) []byte {
 	}
 	doc := map[string]any{"asset": map[string]any{"version": "2.0"}, "buffers": []any{buffer},
 		"bufferViews": b.views, "accessors": b.accessors}
-	for k, v := range rest {
-		doc[k] = v
-	}
+	maps.Copy(doc, rest)
 	out, err := json.Marshal(doc)
 	if err != nil {
 		panic(err)

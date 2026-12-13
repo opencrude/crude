@@ -246,7 +246,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			}
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			return out, store.Delete(ctx, in.ID, in.ExpectedRevision)
+			return out, store.DeleteRecords(ctx, in.Targets)
 		})
 	case coreprotocol.DeleteMemoryEpisode:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.DeleteMemoryEpisodeRequest) (coreprotocol.DeleteMemoryEpisodeResult, error) {
@@ -256,7 +256,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			}
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			return out, store.DeleteEpisode(ctx, in.ID)
+			return out, store.DeleteEpisodes(ctx, in.IDs)
 		})
 	case coreprotocol.CorrectMemory:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.CorrectMemoryRequest) (coreprotocol.CorrectMemoryResult, error) {

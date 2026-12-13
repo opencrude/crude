@@ -40,7 +40,7 @@ func TestFastModeVisualAcceptance(t *testing.T) {
 		return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})
 	shell.app.setFocusInput()
-	model := &fastModeVisualModel{captureShell: captureShell{App: shell.app}, t: t, id: id}
+	model := &fastModeVisualModel{App: shell.app, t: t, id: id}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

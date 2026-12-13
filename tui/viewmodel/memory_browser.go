@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
+	"crude/workspace"
 )
 
 const memoryBrowserTimeout = 5 * time.Second
@@ -269,13 +271,17 @@ func (m *App) handleMemoryBrowserMutation(msg memorybrowser.MutationMsg) tea.Cmd
 	return func() tea.Msg {
 		defer cancel()
 		result := memoryBrowserMutationResultMsg{Request: msg, Owner: owner, WorkspaceGeneration: generation}
+		ids := make([]string, len(msg.Targets))
+		for i, ref := range msg.Targets {
+			ids[i] = ref.ID
+		}
 		switch msg.Kind {
 		case memorybrowser.MutationDeletePrompt:
 			switch {
 			case history != nil:
-				result.Err = history.DeletePromptHistory(ctx, msg.ID)
+				result.Err = history.DeletePromptHistory(ctx, ids)
 			case !connected && prompts != nil:
-				result.Err = prompts.Delete(path, msg.ID)
+				result.Err = workspace.DeletePrompts(ctx, prompts, path, ids)
 			default:
 				result.Err = errors.New("prompt history is not available")
 			}
@@ -285,9 +291,9 @@ func (m *App) handleMemoryBrowserMutation(msg memorybrowser.MutationMsg) tea.Cmd
 			result.Record.Pinned = msg.Pinned
 			result.Record.Revision++
 		case memorybrowser.MutationDelete:
-			result.Err = service.DeleteMemory(ctx, msg.ID, msg.ExpectedRevision)
+			result.Err = service.DeleteMemory(ctx, msg.Targets)
 		case memorybrowser.MutationDeleteEpisode:
-			result.Err = service.DeleteMemoryEpisode(ctx, msg.ID)
+			result.Err = service.DeleteMemoryEpisode(ctx, ids)
 		case memorybrowser.MutationCorrect:
 			replacement := msg.Replacement
 			replacement.ID, replacement.Revision = msg.ID, msg.ExpectedRevision
@@ -301,7 +307,7 @@ func (m *App) handleMemoryBrowserMutation(msg memorybrowser.MutationMsg) tea.Cmd
 
 func (m *App) applyMemoryBrowserMutation(msg memoryBrowserMutationResultMsg) tea.Cmd {
 	if msg.Request.Kind == memorybrowser.MutationDeletePrompt && msg.Err == nil && msg.Owner == m.ws && msg.WorkspaceGeneration == m.workspaces.switchGen.Load() {
-		m.forgetPromptReplica(func(entry prompthistory.Entry) bool { return entry.ID == msg.Request.ID })
+		m.forgetPromptReplica(func(entry prompthistory.Entry) bool { return msg.Request.Removes(entry.ID) })
 	}
 	if !m.ownsMemoryBrowserResult(msg.Owner, msg.WorkspaceGeneration, msg.Request.Target) {
 		return nil
@@ -352,10 +358,19 @@ func (m *App) memoryRowMenu(row memorybrowser.RowMenuMsg) *ui.ContextMenuState {
 			}
 		}
 	}
-	return &ui.ContextMenuState{Title: row.Label, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
-		{Label: "Open", Detail: "Enter", Action: act(false)},
-		{Label: "Delete…", Detail: "Del", Action: act(true)},
-	}}}}
+	count, text, selection := row.Target.RowActions(row.ID)
+	if count == 0 || row.Mode != row.Target.Mode() {
+		return nil
+	}
+	title := row.Label
+	var items []ui.ContextMenuItem
+	if count == 1 {
+		items = append(items, ui.ContextMenuItem{Label: "Open", Detail: "Enter", Action: act(false)})
+	} else {
+		title = fmt.Sprintf("%d selected", count)
+	}
+	items = append(items, ui.ContextMenuItem{Label: "Delete…", Detail: "Del", Action: act(true)}, ui.ContextMenuItem{Label: "Copy", Action: func() { m.copyToClipboard(text) }})
+	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
 }
 
 func (m *App) handleMemoryBrowserCancel(msg memorybrowser.CancelMsg) {

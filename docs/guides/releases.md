@@ -32,6 +32,10 @@ intact. `LICENSE-MIT` is not a dual-license offer for Crude.
 Archive names are crude_&lt;tag&gt;_linux_amd64.tar.gz and
 crude_&lt;tag&gt;_windows_amd64.zip, with root crude/crude.exe. The `combine` command
 rejects missing/extra/corrupted platform artifacts and writes one SHA256SUMS.
+The Windows build also emits `crude-setup.exe`. It must be byte-for-byte
+identical to `crude.exe` in the ZIP. Both carry the same notices, icons, RTL
+faces and installation pins. The build reads the pins from `install.ps1`;
+the executable does not download or invoke PowerShell to install itself.
 Checksums detect corruption; fetching both over GitHub HTTPS does not provide an
 independent signature or protect against a compromised release publisher.
 
@@ -72,6 +76,23 @@ A new pinned source needs a test of the same kind in the same change.
 
 ## Install and update
 
+On Windows x64, open `crude-setup.exe` from a release that includes it, or run
+`crude.exe --install` from that release. Confirm the per-user installation.
+Use `--install --yes` for unattended setup. Source builds cannot install
+themselves. Setup checks the staged program, replaces the files under the
+installer lock, and updates the user PATH. It leaves running copies alone.
+Windows Terminal and Git Bash setup failures do not remove the working IDE.
+The script options below remain available for custom installation directories.
+
+Use a normal terminal. Before opening the profile or starting the core, an
+elevated executable tries to restart under the same account's standard token.
+Without that token it stops with instructions. The PowerShell installers refuse
+an elevated window before downloading or changing files. On denied local access,
+interactive startup and setup offer Windows Properties and a separate Retry.
+Windows handles any consent. Crude never grants another user access or relaxes
+its ownership checks. Neither an administrator prompt nor signing overrides a
+machine policy.
+
 Installer-managed releases also update themselves quietly. Application Settings →
 General → Updates controls automatic installation, Ask first or Off. Source builds never
 check for releases. Installation does not force a restart; the Connection popover
@@ -100,14 +121,13 @@ sentence instead of a network or script error:
 - **The PowerShell window.** Smart App Control and App Control policies run
   PowerShell in Constrained Language mode, which blocks the .NET calls the
   installer needs. Both `windows.ps1` and `install.ps1` check the language mode
-  first. They say what is in the way and change nothing: Smart App Control
-  (read from `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy`) gets the
-  Windows Security path to turn it off, any other policy gets "ask the
-  administrator".
+  first. They identify the block and suggest a signed release or help from
+  the administrator. They do not ask users to turn off protection.
 - **The new crude.exe.** The installer starts the downloaded program once to
   check its version. When Windows refuses to start it, the Win32 error code
   names the cause: 1260 and 4550–4599 are an App Control or Smart App Control
-  block, 225 and 226 are antivirus. Anything else is a damaged download.
+  block, 225 and 226 are antivirus. Access denied and an overlong path have
+  separate recovery instructions.
 
 An installer error that is not one of its own sentences is a defect. The
 message then names `%TEMP%\crude-install-error.log`, which holds the
@@ -191,14 +211,16 @@ installed.
   user. Windows loads a per-user font only from that folder: a face kept in a
   folder of ours is never loaded, however it is registered. An update registers
   new font files without overwriting the files open terminals already use.
+  GDI rejects long names even with an extended path prefix. For long paths,
+  both installers pass the short Windows name to GDI and keep the original
+  full path in the registry.
 - Only the faces Crude ships are registered. Another font of the user in that
   folder keeps its own entries.
-- The profile names `Crude RTL` when Windows loads the packaged faces or lists
-  the installed family. The family list can lag a successful load. A failure
+- The profile always specifies `JetBrainsMono NF, Crude RTL`, size 12, even
+  before Windows refreshes its installed font list. A registration failure
   prints one short notice and the program install still completes.
 
-The Nerd Font for patched icons is separate: it is added only when the machine
-cannot already draw the family. The installer verifies the four JetBrainsMono
+The Nerd Font for patched icons is separate. Setup checks the four JetBrainsMono
 Nerd Font faces and their license before copying them to the per-user font
 folder. This does not depend on XZ support in Windows tar, and it does not
 replace existing faces.
@@ -246,7 +268,8 @@ already installed.
   `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\Crude`, which Windows
   Terminal reads at start, so a `Crude` profile appears and the user's own
   `settings.json` is never edited. The fragment names the installed program, the
-  user folder, the Crude icon and the Nerd Font when the machine can draw it. It
+  user folder, the Crude icon and the ordered font pair. It sets `elevate` to
+  false. It
   keeps the pane open when Crude fails, so the message stays readable. A
   terminal that is already running keeps the profiles it read when it started,
   so the installer says to run Reload settings before the profile is listed.
@@ -277,14 +300,11 @@ already installed.
   remove its old menu entry and private WezTerm files. It does not remove
   files from a live old window; the next update after it closes removes them.
   System and user-installed WezTerm copies and settings stay unchanged.
-- It adds JetBrainsMono Nerd Font only when the machine cannot draw that family
-  already: `~/.local/share/fonts/JetBrainsMonoNerdFont` on Linux, per-user values
-  under `HKCU` that point at `%LOCALAPPDATA%\Crude\window\fonts` on Windows. A
-  font that is already installed is used as it is and is never copied over,
-  re-registered or removed, so the window cannot change how the rest of the
-  machine draws text. Windows reads per-user fonts from
-  `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts`; the installer
-  also announces a new font, so a running Windows Terminal can use it.
+- The Linux window installs missing JetBrainsMono Nerd Font faces in
+  `~/.local/share/fonts/JetBrainsMonoNerdFont`. Windows registers verified
+  per-user faces in `%LOCALAPPDATA%\Microsoft\Windows\Fonts` through
+  `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts`. Existing
+  unrelated files and registrations stay unchanged.
 - Each release carries Crude RTL in `fonts/`, the right-to-left fallback font
   ([bidi](../reference/bidi.md#fonts)). The Windows installer registers it in
   `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. The Linux window installs it into
@@ -325,19 +345,19 @@ native Windows registry, shortcut, executable-lock or ConPTY acceptance.
 
 ## Code signing
 
-Crude releases are not signed. Smart App Control allows a program only when it
-is signed with a certificate from a provider in the Microsoft Trusted Root
-Program, so on a computer with Smart App Control on, Windows refuses to start
-`crude.exe` and the installer says so. SmartScreen also warns about an unsigned
-download.
+The current release is unsigned. SmartScreen can warn about a download and
+Smart App Control or organization policy can prevent it from running. WinGet
+checks manifests and installer hashes; it does **not** Authenticode-sign the
+publisher's executable. Contributor agreements also do not sign binaries.
+When publisher signing is available, sign the executable **before** packaging
+and computing checksums. Do not claim a signing provider until verified.
 
-SignPath Foundation, the free signing path for open-source projects, declined
-Crude because the project did not yet have enough public history. The website,
-the README and the release notes therefore have no code signing policy. Do not
-add one until a signing provider has approved Crude. Paid alternatives are
-Microsoft Artifact Signing and certificates bought from a CA. When signing is
-added, checksums must be computed after signing, so the installer and the
-updater verify the signed bytes.
+The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/505168)
+uses the published 0.9.16 ZIP as a portable package, not the new native setup.
+WinGet owns the `crude` alias and updates for that package. For a new version,
+update the three manifests under `scripts/winget/manifests/o/OpenCrude/Crude/`
+with the published URL and verified SHA-256. Run `winget validate --manifest`
+on that version folder before submitting it for independent review.
 
 ## Release modes
 

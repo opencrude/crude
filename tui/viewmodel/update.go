@@ -153,6 +153,8 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	command = tea.Batch(command, m.drainLiveEditorCommands())
 	command = tea.Batch(command, m.drainEditorSyntaxCommands())
 	command = tea.Batch(command, m.drainComparisonGeometry())
+	command = tea.Batch(command, m.drainGitChanges())
+	command = tea.Batch(command, m.drainGitSyntax())
 	command = tea.Batch(command, m.drainComparisonSearch())
 	command = tea.Batch(command, m.drainCoreRestartStartup())
 	command = tea.Batch(command, m.syncLocalDiffFreshness())
@@ -580,12 +582,29 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.copyToClipboard(statusSummaryText(msg.Item))
 		return m, nil
 	case statusoverview.MoreMsg:
-		m.openStatusOverviewMore(msg.Item)
-		return m, nil
+		if msg.Target == nil {
+			return m, nil
+		}
+		base, ok := m.mountedRowRect(msg.Target)
+		if !ok {
+			return m, nil
+		}
+		rect := msg.Target.ListBounds()
+		rect.X += base.X
+		rect.Y += base.Y
+		return m, m.openRowMenu(rect, func(y int) bool { row, ok := msg.Target.ItemAtRow(y); return ok && row.ID == msg.Item.ID }, m.statusGroupMenu(msg.Target, msg.Item))
 	case boardbrowser.RowMenuMsg:
-		return m, m.openContextMenuState(tea.Mouse{X: m.width / 2, Y: m.height / 2}, m.boardRowMenu(msg))
+		if msg.Target == nil || msg.Target != m.boardBrowser {
+			return m, nil
+		}
+		rect, _ := m.mountedRowRect(msg.Target.RowTable())
+		return m, m.openRowMenu(rect, func(y int) bool { row, ok := msg.Target.RowMenuAt(y); return ok && row.ID == msg.ID }, m.boardRowMenu(msg))
 	case memorybrowser.RowMenuMsg:
-		return m, m.openContextMenuState(tea.Mouse{X: m.width / 2, Y: m.height / 2}, m.memoryRowMenu(msg))
+		if msg.Target == nil || msg.Target != m.memoryBrowser {
+			return m, nil
+		}
+		rect, _ := m.screenRectOf(msg.Target.CollectionID())
+		return m, m.openRowMenu(rect, func(y int) bool { row, ok := msg.Target.RowMenuAt(y); return ok && row.ID == msg.ID }, m.memoryRowMenu(msg))
 	case statusoverview.ViewChangedMsg:
 		m.syncWorkspacePanels()
 		return m, nil
@@ -1300,6 +1319,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if info, ok := m.terminalInfo(msg.ID); ok {
 			m.applyTerminalTitle(msg.ID, info.DisplayName())
 		}
+	case findinfiles.MenuMsg:
+		if menu := m.searchResultMenu(msg.OpenMsg); menu != nil {
+			cmds = append(cmds, m.openSearchRowMenu(msg.OpenMsg, menu))
+		}
 	case findinfiles.OpenMsg:
 		if m.find.inFiles == nil || !m.find.inFiles.AcceptsSearch(msg.Screen, msg.Generation) {
 			break
@@ -1638,8 +1661,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyCapabilityResult(msg.result))
 	case boardResultMsg:
 		m.applyBoardResult(msg)
-	case gitChangesPreparedMsg:
-		cmds = append(cmds, m.applyGitChangesPrepared(msg))
+	case gitChangesLoadedMsg:
+		cmds = append(cmds, m.applyGitChangesLoaded(msg))
+	case gitSyntaxMsg:
+		m.applyGitSyntax(msg)
 	case gitReviewLoadedMsg:
 		cmds = append(cmds, m.applyGitReviewLoaded(msg))
 	case gitEvidenceMsg:

@@ -124,7 +124,7 @@ func (m *App) requestStopAgent(agentID string) {
 		panel.ID, panel.OwnerID, panel.FocusID = prompt.panelID(), agentID, screen.InitialFocus()
 		if active := projection.deck.Active(); active != nil && active.Policy == ui.PanelBlocking {
 			// Esc on a permission request must preserve the unanswered request.
-			panel.Policy, panel.BlockingGroup = active.Policy, active.BlockingGroup
+			panel.Policy = active.Policy
 		}
 		projection.deck.Open(panel)
 		projection.deck.Activate(panel.ID)

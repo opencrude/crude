@@ -39,13 +39,16 @@ func paintRowFrame(buf *surface.CellBuffer, x, y, width int, tokens *ui.TokenSet
 // right-aligned in the muted ink.
 func paintLabelRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
 	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
-	col, end := x+1, x+width-1
+	col, end, gap := x+1, x+width-1, repositoryColumnGap
+	if width < 36 {
+		col, end, gap = x, x+width, 1
+	}
 	if end <= col {
 		return
 	}
-	if detailW := rendering.VisibleWidth(item.Detail); item.Detail != "" && detailW+repositoryColumnGap+8 <= end-col {
+	if detailW := rendering.VisibleWidth(item.Detail); item.Detail != "" && detailW+gap+8 <= end-col {
 		buf.WriteString(end-detailW, y, item.Detail, muted, fill, 0)
-		end -= detailW + repositoryColumnGap
+		end -= detailW + gap
 	}
 	buf.WriteString(col, y, rendering.TruncateVisual(item.Label, end-col, "…"), ink, fill, 0)
 }

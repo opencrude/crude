@@ -56,7 +56,7 @@ func runInlayReaderLongVisual(t *testing.T, headless bool, width, height int) {
 	f := newInlayConnectedFixture(t, true, "["+item+"]")
 	ctx, cancel := context.WithCancel(t.Context())
 	m := &inlayReaderLongModel{fixture: f, featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: f.shells[0].app}, ctx: ctx, path: f.engine.main},
+		controlVisualModel: &controlVisualModel{App: f.shells[0].app, ctx: ctx, path: f.engine.main},
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_INLAY_READER_RESULT"),
 	}}
 	t.Cleanup(func() {

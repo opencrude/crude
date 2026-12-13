@@ -169,7 +169,7 @@ func TestNativePaintThemesAndSizes(t *testing.T) {
 				}
 				send(t, m, key(tea.KeyEnter))
 				text = paintText(m)
-				for _, label := range []string{"OPEN WORKSPACE", "Search folders", "More folders", "Choose a project folder"} {
+				for _, label := range []string{"New workspace", "Search folders", "Open Workspace", "New Folder"} {
 					if !strings.Contains(text, label) {
 						t.Fatalf("missing picker %q\n%s", label, text)
 					}
@@ -728,9 +728,9 @@ func TestLongStartupIssueScrollKeepsActionsAndPreviousRows(t *testing.T) {
 	// The same reader remains bounded inside the native folder picker.
 	send(t, m, key(tea.KeyTab))
 	send(t, m, key(tea.KeyEnter))
-	// Filter -> tree -> Open Workspace -> Cancel -> issue reader. The
+	// Filter -> New Folder -> tree -> Open Workspace -> Cancel -> issue reader. The
 	// action bar must retain both keyboard-accessible decisions.
-	for range 4 {
+	for range 5 {
 		send(t, m, key(tea.KeyTab))
 	}
 	if m.host.Focused() != issuesID {
@@ -738,7 +738,7 @@ func TestLongStartupIssueScrollKeepsActionsAndPreviousRows(t *testing.T) {
 	}
 	send(t, m, tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})
 	text = paintText(m)
-	for _, label := range []string{"END OF ERROR", "project", "OPEN WORKSPACE", "More folders"} {
+	for _, label := range []string{"END OF ERROR", "project", "Open Workspace", "New Folder"} {
 		if !strings.Contains(text, label) {
 			t.Fatalf("long issue obscured picker navigation %q\n%s", label, text)
 		}

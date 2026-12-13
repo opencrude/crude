@@ -51,7 +51,7 @@ func TestRegressionRepairVisualAcceptance(t *testing.T) {
 			Message: strings.Repeat("The declaration is not valid. Remove this text or replace it with a declaration. ", 32) + "FINAL_SENTENCE.",
 		}},
 	})
-	model := &regressionRepairVisualModel{captureShell: captureShell{App: app}}
+	model := &regressionRepairVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

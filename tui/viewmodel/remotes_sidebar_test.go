@@ -207,3 +207,19 @@ func TestConnectionsRailMenuHasOnlyEffectiveNavigation(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionRowsSeparateStateFromAddress(t *testing.T) {
+	app, _ := remoteSidebarFixture(t, 120, 28)
+	for _, item := range app.remoteSidebarItems() {
+		switch item.ID {
+		case "remote:local":
+			if item.Detail != "Current" || item.Subtitle != "This computer" {
+				t.Fatalf("local row: %+v", item)
+			}
+		case "remote:alpha":
+			if item.Detail != "offline" || item.Subtitle != "ssh · alpha.example" {
+				t.Fatalf("saved row: %+v", item)
+			}
+		}
+	}
+}

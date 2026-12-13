@@ -181,7 +181,7 @@ func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) 
 	m := &diagnosticDetailsVisualModel{
 		featureVisualModel: &featureVisualModel{
 			controlVisualModel: &controlVisualModel{
-				captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: filepath.Join(root, "source.go"),
+				App: shell.app, runtime: coreRuntime, root: root, path: filepath.Join(root, "source.go"),
 				ctx: ctx, completed: map[int]bool{},
 			},
 			resultPath: os.Getenv("CRUDE_DIAGNOSTIC_DETAILS_VISUAL_RESULT"),

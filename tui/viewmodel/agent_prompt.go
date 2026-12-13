@@ -307,7 +307,7 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState, takeFocus bool) {
 	}
 	m.openProjectionPanel(projection, ui.PanelEntry{
 		ID: state.panelID(), Title: name + ": " + label, OwnerID: state.request.agentID, TabStatus: agentTabStatus(phase),
-		Content: content, Closable: true, Policy: ui.PanelBlocking, BlockingGroup: "agent-prompts",
+		Content: content, Closable: true, Policy: ui.PanelBlocking,
 		CloseAction: "agent-prompt.close", PreferredHeight: 12,
 		FocusID: focus,
 	}, takeFocus)

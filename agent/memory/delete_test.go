@@ -54,6 +54,33 @@ func TestDeleteRemovesTheMemoryWithItsHistoryAndSearchEntries(t *testing.T) {
 	}
 }
 
+func TestDeleteRecordsRollsBackOnStaleMember(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	var refs []RevisionRef
+	for _, title := range []string{"First", "Second"} {
+		record, err := st.Remember(ctx, Record{Kind: KindFact, Title: title, Content: "Text for " + title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, RevisionRef{ID: record.ID, Revision: record.Revision})
+	}
+	refs[1].Revision++
+	if err := st.DeleteRecords(ctx, refs); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatal(err)
+	}
+	if _, err := st.Get(ctx, refs[0].ID); err != nil {
+		t.Fatal("first row was lost", err)
+	}
+	refs[1].Revision--
+	if err := st.DeleteRecords(ctx, refs); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := st.List(ctx, ListQuery{Status: "all"}); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}
+
 func TestDeleteEpisodeRemovesItCompletely(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()

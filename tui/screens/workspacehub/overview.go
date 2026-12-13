@@ -53,6 +53,7 @@ func NewOverview(tokens *ui.TokenSet) *Overview {
 	o := &Overview{Base: ui.NewBase(OverviewID), tokens: tokens, data: OverviewData{Loading: true}, now: time.Now}
 	o.refresh = ui.NewButton(overviewRefreshID, "Refresh", ActionRefreshUsage)
 	o.refresh.SetVariant(ui.VariantSecondary)
+	o.refresh.SetWheelTarget(OverviewID)
 	o.scroll = newPageScroll(OverviewID, tokens)
 	o.SetTokens(tokens)
 	return o
@@ -101,7 +102,7 @@ func (o *Overview) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.Si
 	return constraints.ClampSize(ui.Size{W: constraints.MaxW, H: constraints.MaxH})
 }
 
-// Layout places Refresh on the first row and the scrollbar at the right edge.
+// Layout places Refresh with the heading and the scrollbar at the right edge.
 func (o *Overview) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	o.SetBounds(bounds)
 	o.refresh.Layout(ctx, ui.Rect{})
@@ -109,23 +110,8 @@ func (o *Overview) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if bounds.Empty() {
 		return
 	}
-	o.scroll.model.SetViewport(bounds.H)
-	o.scroll.model.SetContent(o.contentHeight(o.innerWidth(bounds.W)))
-	if o.scroll.bar.NeededForViewport(bounds.H) {
-		o.scroll.bar.Layout(ctx, ui.Rect{X: bounds.W - ui.ScrollbarWidth, W: ui.ScrollbarWidth, H: bounds.H})
-	}
-	w := o.refresh.Measure(ctx, ui.Loose(20, 1)).W
-	if o.scroll.model.Offset() == 0 && bounds.W > w+30 {
-		o.refresh.Layout(ctx, ui.Rect{X: 1 + o.innerWidth(bounds.W) - w, Y: 1, W: w, H: 1})
-	}
-}
-
-func (o *Overview) innerWidth(width int) int {
-	inner := width - 2
-	if o.scroll.bar.NeededForViewport(o.Bounds().H) {
-		inner -= ui.ScrollbarWidth
-	}
-	return max(0, inner)
+	o.scroll.layout(ctx, bounds, o.contentHeight)
+	o.scroll.placeAction(ctx, o.refresh, 0, rendering.VisibleWidth("Cost and use")+1)
 }
 
 // tile is one headline number. Its detail is the first of details that fits
@@ -210,10 +196,12 @@ func tileColumns(width int) int {
 	if width >= 4*18+3*2 {
 		return 4
 	}
+	if width < 2*16+2 {
+		return 1
+	}
 	return 2
 }
 
-// contentHeight is how many rows the page paints at width.
 // waiting reports that the page shows only a short message: no totals were
 // read yet. A refresh keeps the previous totals on screen, and its height,
 // so the page never jumps back to its top while the core reads.
@@ -223,16 +211,19 @@ func (o *Overview) waiting() bool {
 
 func (o *Overview) contentHeight(width int) int {
 	if o.waiting() {
-		return 4
+		return 3
 	}
-	rows := 1 + 2 // heading and gap
+	rows := 2 // heading and gap
 	rows += (4/tileColumns(width))*4 + 1
-	rows += 2 + chartRows + 2 // chart heading, bars, axis and gap
-	rows += 2 + max(1, len(o.data.Report.Models))
-	if o.data.Report.UnknownCost > 0 || o.data.Report.Unreadable > 0 {
-		rows += 2
+	rows += 2 + chartRows + 2             // chart heading, bars, axis and gap
+	rows += 3 + len(o.data.Report.Models) // heading, gap, column titles, rows
+	if len(o.data.Report.Models) != 0 && (o.data.Report.UnknownCost > 0 || o.data.Report.Unreadable > 0) {
+		rows += 2 // gap and first note
+		if o.data.Report.UnknownCost > 0 && o.data.Report.Unreadable > 0 {
+			rows++
+		}
 	}
-	return rows + 1
+	return rows
 }
 
 // Paint draws the whole page, skipping rows outside the viewport.
@@ -240,17 +231,18 @@ func (o *Overview) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pai
 	bounds := o.Bounds()
 	bg := o.tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, originX, originY, bounds, cell.BlankCell(bg))
-	p := pen{buf: buf, tokens: o.tokens, bg: bg, x: originX + bounds.X + 1, y: originY + bounds.Y, offset: o.scroll.model.Offset(), viewport: bounds.H}
-	width := o.innerWidth(bounds.W)
-	now := o.now()
-	row := 1
+	p := o.scroll.pen(buf, o.tokens, originX+bounds.X, originY+bounds.Y)
+	width, now := p.width, o.now()
+	row := 0
 	p.text(0, row, width, "Cost and use", ui.ColorFg, cell.AttrBold)
 	if !o.data.Read.IsZero() {
 		state := "updated " + ui.RelativeAge(o.data.Read, now)
 		if o.data.Loading {
 			state = "updating…"
 		}
-		p.text(13, row, max(0, width-24), "· "+state, ui.ColorMuted, 0)
+		if room := width - o.refresh.Bounds().W - 14; rendering.VisibleWidth("· "+state) <= room {
+			p.text(13, row, room, "· "+state, ui.ColorMuted, 0)
+		}
 	}
 	row += 2
 	if o.waiting() {

@@ -23,3 +23,9 @@ type ClientDirectoryEntry struct {
 	IsSymlink bool      `json:"is_symlink"`
 	ModTime   time.Time `json:"mod_time"`
 }
+
+// ExternalDirectory describes the selected core's directory and drive roots.
+type ExternalDirectory struct {
+	Entries []ClientDirectoryEntry `json:"entries"`
+	Drives  []string               `json:"drives,omitempty"`
+}

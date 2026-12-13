@@ -146,7 +146,7 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 	m := &automaticSignatureVisualModel{
 		featureVisualModel: &featureVisualModel{
 			controlVisualModel: &controlVisualModel{
-				captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: filepath.Join(root, "source.go"),
+				App: shell.app, runtime: coreRuntime, root: root, path: filepath.Join(root, "source.go"),
 				ctx: t.Context(), completed: map[int]bool{},
 			},
 			settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_AUTOMATIC_SIGNATURE_VISUAL_RESULT"),

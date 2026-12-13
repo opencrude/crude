@@ -106,7 +106,7 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 	m.hub.tabs.SetSearchPlaceholder("Search agents, files and terminals")
 	m.hub.tabs.SetFocusHandler(focus)
 	m.hub.tabs.SetFocusRing(true)
-	m.hub.sessions = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewTabs})
+	m.hub.sessions = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewSessions})
 	m.hub.sessions.SetSearchPlaceholder("Search previous sessions")
 	m.hub.sessions.SetFocusHandler(focus)
 	m.hub.sessions.SetFocusRing(true)
@@ -236,7 +236,7 @@ func (m *App) syncHubPages() {
 		m.hub.tabs.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.statusTabItems()}})
 	}
 	if tab == workspacehub.TabSessions {
-		m.hub.sessions.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.workspaceSessionItems()}})
+		m.hub.sessions.SetProjection(statusoverview.Projection{Active: statusoverview.ViewSessions, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewSessions: m.workspaceSessionItems()}})
 	}
 	if tab == workspacehub.TabHistory {
 		m.history.panel.SetAgentNames(m.historyAgentNames())
@@ -535,6 +535,9 @@ func (m *App) pollWorkspaceHub() tea.Cmd {
 // handleWorkspaceHubAction routes the hub's and its pages' intents.
 func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 	switch action.ID {
+	case statusoverview.ActionSelection:
+		selection, _ := action.Payload.(statusoverview.Selection)
+		return m.handleStatusSelection(selection), true
 	case workspacehub.ActionTab:
 		m.hub.lastSecond = 0
 		m.syncWorkspacePanels()
@@ -805,6 +808,9 @@ func (m *App) handleHistoryPanelAction(action *ui.Action) (tea.Cmd, bool) {
 		return nil, false
 	}
 	switch action.ID {
+	case historyscreen.ActionRowMenu:
+		row, _ := action.Payload.(ui.ListItem)
+		return m.openListRowMenu(panel.RowList(), row.ID, m.historyResourceMenu(panel, row)), true
 	case historyscreen.ActionSelectEvent:
 		if q, ok := action.Payload.(localhistory.EventQuery); ok {
 			return m.readHistoryPreview(q), true
@@ -871,6 +877,9 @@ func (m *App) historyRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	if !ok {
 		return nil
 	}
+	return m.historyResourceMenu(panel, row)
+}
+func (m *App) historyResourceMenu(panel *historyscreen.Panel, row ui.ListItem) *ui.ContextMenuState {
 	owner, gen, mode, path, agent := m.ws, m.workspaces.switchGen.Load(), panel.Mode(), panel.Path(), panel.Agent()
 	action := func(id string) func() {
 		return func() {
@@ -898,7 +907,19 @@ func (m *App) historyRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 			ui.ContextMenuItem{Label: "Review restore", Action: action(historyscreen.ActionRestoreEvent)},
 		)
 	}
-	return &ui.ContextMenuState{Title: row.Label, Sections: []ui.ContextMenuSection{{Items: items}}}
+	list := panel.RowList()
+	rows := list.ActionRows(row.ID)
+	if len(rows) == 0 {
+		return nil
+	}
+	text := historyscreen.CopyRows(rows)
+	title := row.Label
+	if len(rows) > 1 {
+		items = nil
+		title = fmt.Sprintf("%d selected", len(rows))
+	}
+	items = append(items, ui.ContextMenuItem{Label: "Copy", Action: func() { m.copyToClipboard(text) }})
+	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, {Items: list.SelectionItems(row.ID)}}}
 }
 
 // focusedHistoryControl is the focused control of the host that mounts the

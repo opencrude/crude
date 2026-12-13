@@ -58,7 +58,7 @@ func TestChatFindVisualAcceptance(t *testing.T) {
 		state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: body})
 	}
 	app.syncAgentMessages(state.ID, false)
-	model := &chatFindVisualModel{captureShell: captureShell{App: app}, owner: state.ID, buffer: buffer}
+	model := &chatFindVisualModel{App: app, owner: state.ID, buffer: buffer}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

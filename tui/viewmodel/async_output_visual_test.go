@@ -34,7 +34,7 @@ func TestAsyncOutputWindowVisualAcceptance(t *testing.T) {
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.ApplyThemePreset("dark")
-	model := &asyncOutputWindowVisualModel{captureShell: captureShell{App: app}, process: process, agentID: agentID}
+	model := &asyncOutputWindowVisualModel{App: app, process: process, agentID: agentID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())

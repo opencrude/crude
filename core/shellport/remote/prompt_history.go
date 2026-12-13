@@ -30,9 +30,9 @@ func historyEntries(result coreprotocol.HistoryListResult) []prompthistory.Entry
 	return entries
 }
 
-// DeletePromptHistory removes one prompt by its exact history identity.
-func (w *Workspace) DeletePromptHistory(ctx context.Context, id string) error {
-	return w.callApplicationHistory(ctx, coreprotocol.HistoryDelete, &coreprotocol.HistoryCommand{EntryID: id}, &coreprotocol.Empty{})
+// DeletePromptHistory removes the reviewed history entries.
+func (w *Workspace) DeletePromptHistory(ctx context.Context, ids []string) error {
+	return w.callApplicationHistory(ctx, coreprotocol.HistoryDelete, &coreprotocol.HistoryCommand{EntryIDs: ids}, &coreprotocol.Empty{})
 }
 
 // ListPromptHistory returns the application history, regardless of session.

@@ -15,6 +15,7 @@ import (
 	"crude/agent/hostshell"
 	"crude/agent/prompt"
 	"crude/app/internal/sshclient"
+	"crude/app/internal/winaccess"
 
 	"github.com/gofrs/flock"
 
@@ -262,11 +263,17 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		}
 	}
 	drafts, err := openShellDraftProfile(home, profile)
+	for winaccess.Retry(DataDir(home), err) {
+		drafts, err = openShellDraftProfile(home, profile)
+	}
 	if err != nil {
 		return fmt.Errorf("open private composer profile: %w", err)
 	}
 	defer func() { result = errors.Join(result, drafts.Close()) }()
 	lg, err := openShellLog(home)
+	for winaccess.Retry(DataDir(home), err) {
+		lg, err = openShellLog(home)
+	}
 	if err != nil {
 		return fmt.Errorf("open the shell log in %s: %w", LogDir(home), err)
 	}
@@ -299,6 +306,9 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			// Local connection owns separate dial, owner-release and launch
 			// deadlines. Do not cut the owner wait off at the remote deadline.
 			navigation, err = remote.ConnectStartup(ctx, opts)
+			if winaccess.Retry(DataDir(home), err) {
+				continue
+			}
 		} else {
 			connectCtx, connectCancel := context.WithTimeout(ctx, 30*time.Second)
 			navigation, err = remote.ConnectStartup(connectCtx, opts)

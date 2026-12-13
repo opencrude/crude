@@ -163,7 +163,7 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 	remoteJourneyCreate(t, shell) // Retained session/composer through normal receipt.
 	m := &inlayVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root,
+			controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root,
 				path: filepath.Join(root, "source.go"), ctx: t.Context(), completed: map[int]bool{}},
 			settled: make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_INLAY_VISUAL_RESULT"),
 		},

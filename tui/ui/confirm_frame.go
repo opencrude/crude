@@ -168,7 +168,17 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 		btn.SetVariant(actionVariant(b.ActionID, spec.Severity))
 		btns = append(btns, btn)
 	}
-	btnRow := NewStack(NewID(RootID, "confirm/buttons"), Horizontal, 2, btns...)
+	direction, gap, extra := Horizontal, 2, 0
+	// Keep every decision visible at phone widths. The same buttons and focus
+	// order are used in both layouts.
+	needed := 2 * max(0, len(spec.Buttons)-1)
+	for _, button := range spec.Buttons {
+		needed += ButtonWidth(button.Label)
+	}
+	if len(btns) > 2 && needed > spec.Width-confirmDetailWrapWidth {
+		direction, gap, extra = Vertical, 0, len(btns)-1
+	}
+	btnRow := NewStack(NewID(RootID, "confirm/buttons"), direction, gap, btns...)
 	bodyChildren = append(bodyChildren, btnRow)
 
 	// Standard hint: navigation is uniform across every dialog in the app.
@@ -183,7 +193,7 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	body := NewStack(NewID(RootID, "confirm/body"), Vertical, 0, bodyChildren...)
 
 	// Content height: question + (spacer + detail) + spacer + buttons + hint.
-	contentH := 1 + 1 + 1 + 1 // q + spacer + buttons + hint
+	contentH := 1 + 1 + 1 + 1 + extra // q + spacer + buttons + hint
 	if len(detailLines) > 0 {
 		contentH += 1 + len(detailLines) // spacer before detail + detail rows
 	}

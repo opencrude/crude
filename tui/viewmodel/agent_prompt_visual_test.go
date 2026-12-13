@@ -28,7 +28,7 @@ func TestAgentPromptFamilyVisualAcceptance(t *testing.T) {
 	restrictFixture(t, wsOf(app))
 	app.maybeHydrateComposerDraft()
 	app.composer.input.SetInput("Unfinished prompt: keep this text, cursor and undo history intact.\n  This second line must survive every permission outcome.")
-	model := &promptFamilyVisualModel{captureShell: captureShell{App: app}, t: t, alpha: alpha, beta: beta}
+	model := &promptFamilyVisualModel{App: app, t: t, alpha: alpha, beta: beta}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

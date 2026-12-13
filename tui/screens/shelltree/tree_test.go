@@ -174,7 +174,10 @@ func TestScreenAlignsGitAndDiagnosticsAsTrailingBlock(t *testing.T) {
 		row := shelltree.PlainRow(buf, y, width-1)
 		for name := range paths {
 			if strings.Contains(row, name) {
-				rows[name] = row
+				if strings.HasSuffix(row, "…") {
+					t.Errorf("idle menu crowds status: %q", row)
+				}
+				rows[name] = strings.TrimSpace(row)
 			}
 		}
 	}

@@ -243,7 +243,9 @@ Rules:
   panels, the bottom workspace dock, editors, terminals and tab minimize usable.
   A blocking agent prompt still holds its agent and its composer Send; a session
   decision changes nothing until it is explicitly answered and stays retained
-  while the user works elsewhere.
+  while the user works elsewhere. An explicit tab switch selects the body
+  and its focus target together. Mark an unanswered prompt for attention,
+  but do not prevent the user from switching to settings or another decision.
 - **Deck and tab-bar slots span the FULL content column** (`SidebarW..width`, no
   `PadLR` inset in their slot rects) so separator rules run edge to edge, same as
   the chat and terminal dock. The `PadLR` model lives inside the components:

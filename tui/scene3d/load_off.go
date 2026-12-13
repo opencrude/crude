@@ -75,7 +75,7 @@ func LoadOFF(data []byte) (*Scene, error) {
 	}
 	m := &Mesh{Positions: make([]Vec3, 0, nv)}
 	var values []float64
-	for i := 0; i < nv; i++ {
+	for i := range nv {
 		f, ok := lines.next()
 		if !ok {
 			return nil, fmt.Errorf("%w: the OFF file has %d of %d vertices", ErrFormat, i, nv)
@@ -112,7 +112,7 @@ func LoadOFF(data []byte) (*Scene, error) {
 	var corners []uint32
 	var faceColors []color.RGBA
 	anyFaceColor := false
-	for i := 0; i < nf; i++ {
+	for i := range nf {
 		f, ok := lines.next()
 		if !ok {
 			return nil, fmt.Errorf("%w: the OFF file has %d of %d faces", ErrFormat, i, nf)

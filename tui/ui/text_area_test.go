@@ -662,7 +662,7 @@ func TestTextAreaCaretHasARowAfterExactWidthGraphemes(t *testing.T) {
 			buf := surface.NewCellBuffer(4, 2)
 			ta.Paint(buf, 0, 0, PaintContext{Focused: true})
 			blocks := 0
-			for x := 0; x < 4; x++ {
+			for x := range 4 {
 				if got := buf.Get(x, 1); got.Char == ' ' && got.Attr.Has(cell.AttrReverse) {
 					blocks++
 				}

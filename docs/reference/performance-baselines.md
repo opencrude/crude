@@ -179,6 +179,18 @@ frames render through the last row. In three native Windows measurements
 5.0–5.6 MB. Full rendering took about 1.8 s with either window in this
 workload. These are projection timings, not terminal frame timings.
 
+## Git Changes with hundreds of files (2026-12-13)
+
+On the Crude checkout with 217 changed files, opening Changes compared every
+file (6.1 s, one `git cat-file` process per file) and then prepared every diff
+(12.9 s, nine tenths lexing whole files) before the preview showed anything,
+and every status read started over. Batched conversion now compares 379 files
+in 0.74 s and prepares them in 0.37 s; colours are lexed only for files in view.
+The changes loader shows the selected file first and reloads only files whose
+revision changed. Applying one 64-file batch to a 20,000-file list costs
+21–39 µs and 37.7 KB on Update (`BenchmarkGitChangesPublish20000`); the previous
+full republication cost 15.5 ms and 22 MB.
+
 ## Parent Git status with 2,000 submodules (2026-12-02)
 
 Windows Git spent 46.79–49.57 s reading recursive status on the isolated

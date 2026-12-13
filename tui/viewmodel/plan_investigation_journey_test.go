@@ -209,7 +209,7 @@ func TestPlanInvestigationNativeCapture(t *testing.T) {
 	}
 	f := newInvestigationFixture(t)
 	f.app.setFocusInput()
-	m := &investigationCapture{captureShell: captureShell{App: f.app}, t: t, f: f, seen: map[string]bool{}}
+	m := &investigationCapture{App: f.app, t: t, f: f, seen: map[string]bool{}}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
 	m.App.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())

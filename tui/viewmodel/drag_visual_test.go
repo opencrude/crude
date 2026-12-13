@@ -37,7 +37,7 @@ func TestDragVisualAcceptance(t *testing.T) {
 	openEditorTabs(t, app, "alpha.go", "beta.go", "gamma.go")
 	app.setActivity(activityFiles, true)
 	runAppCommand(t, app, app.Tree.Model.RefreshFromDisk())
-	model := &visualAcceptanceModel{captureShell: captureShell{App: app}}
+	model := &visualAcceptanceModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	restore := installDetachedMessageSinkForTest(app, program.Send)

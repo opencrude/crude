@@ -39,7 +39,7 @@ func TestEditorSyntaxVisualAcceptance(t *testing.T) {
 	}
 	openEditorTabs(t, app, name)
 	ed := app.EditorState.Tabs[path].Editor
-	model := &syntaxVisualModel{captureShell: captureShell{App: app}, editor: ed}
+	model := &syntaxVisualModel{App: app, editor: ed}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

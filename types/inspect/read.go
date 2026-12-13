@@ -21,10 +21,13 @@ const (
 	maxRetainedBytes    = 16 << 20
 	maxSnapshots        = 16
 	maxOwnerSnapshots   = 4
-	retention           = 2 * time.Minute
+	// Agents read pages between other work. A short window turned ordinary
+	// paging into repeated full re-reads.
+	retention = 10 * time.Minute
 )
 
-// Request starts a read at offset zero, or continues an owner-bound observation.
+// Request starts a read, or continues an owner-bound observation. A read
+// without snapshot_id collects a new observation and may start at any offset.
 // View and Filter may be omitted on continuation; if supplied they must match.
 type Request struct {
 	View       string `json:"view,omitempty"`
@@ -41,9 +44,6 @@ func (r Request) Normalize() (Request, error) {
 	}
 	if len(r.View) > 64 || len(r.Filter) > 256 || len(r.SnapshotID) > 64 || strings.ContainsAny(r.View+r.Filter+r.SnapshotID, "\x00\r\n") {
 		return r, errors.New("inspection selectors exceed their bounds or contain control characters")
-	}
-	if r.SnapshotID == "" && r.Offset != 0 {
-		return r, errors.New("start at offset 0 without snapshot_id; echo the returned next request for subsequent pages")
 	}
 	if r.Limit == 0 {
 		r.Limit = DefaultLimit
@@ -114,19 +114,37 @@ func (s *Store) Read(ctx context.Context, owner string, request Request, collect
 		return Page{}, err
 	}
 	var value saved
+	var notes []string
 	id := r.SnapshotID
 	if id != "" {
 		s.mu.Lock()
 		var ok bool
 		value, ok = s.items[id]
 		s.mu.Unlock()
-		if !ok || value.owner != owner || time.Since(value.at) >= retention {
-			return Page{}, errors.New("inspection snapshot expired or belongs to another owner; start a fresh read at offset 0 without snapshot_id")
+		if ok && value.owner != owner {
+			return Page{}, errors.New("inspection snapshot belongs to another owner; start a fresh read without snapshot_id")
 		}
-		if r.View != "" && r.View != value.request.View || r.Filter != "" && r.Filter != value.request.Filter {
+		if ok && time.Since(value.at) < retention && (r.View != "" && r.View != value.request.View || r.Filter != "" && r.Filter != value.request.Filter) {
 			return Page{}, fmt.Errorf("snapshot_id %s contains view=%q filter=%q, not the requested view/filter. To change views or filters send a NEW read with snapshot_id omitted and offset 0. To continue this observation echo its next object unchanged", id, value.request.View, value.request.Filter)
 		}
-	} else {
+		if !ok || time.Since(value.at) >= retention {
+			// The evidence is gone, not forbidden. Collect a new observation
+			// with the echoed selectors instead of forcing the reader to walk
+			// every earlier page again, and say plainly that it is new.
+			if collect == nil {
+				return Page{}, errors.New("inspection snapshot expired; start a fresh read without snapshot_id")
+			}
+			if r.View == "" {
+				return Page{}, errors.New("inspection snapshot expired; echo the complete next object, including view, to collect it again, or start a fresh read without snapshot_id")
+			}
+			notes = append(notes, fmt.Sprintf("Snapshot %s expired. This page comes from a new observation collected now, so rows before offset %d can differ from the pages you already read. Read from offset 0 for one consistent set.", id, r.Offset))
+			r.SnapshotID, id = "", ""
+		}
+	}
+	if id == "" {
+		if r.Offset > 0 && len(notes) == 0 {
+			notes = append(notes, fmt.Sprintf("This is a new observation that starts at offset %d. Read from offset 0 for one consistent set.", r.Offset))
+		}
 		if collect == nil {
 			return Page{}, errors.New("inspection collector unavailable")
 		}
@@ -205,10 +223,10 @@ func (s *Store) Read(ctx context.Context, owner string, request Request, collect
 		s.mu.Unlock()
 	}
 	if r.Offset > len(value.observation.Records) {
-		return Page{}, fmt.Errorf("offset %d exceeds %d records; valid offsets are 0–%d for this snapshot", r.Offset, len(value.observation.Records), len(value.observation.Records))
+		return Page{}, fmt.Errorf("offset %d exceeds %d records; valid offsets are 0–%d for snapshot_id %s", r.Offset, len(value.observation.Records), len(value.observation.Records), id)
 	}
-	p := Page{SnapshotID: id, View: value.request.View, Source: value.observation.Source, CollectedAt: value.at, ExpiresAt: value.at.Add(retention), Offset: r.Offset, Total: len(value.observation.Records), Records: []Record{}, Notes: value.observation.Notes,
-		Guidance: "Echo next as arguments.page to continue this immutable observation; omit snapshot_id and use offset 0 for a fresh read. Complete covers this record set, not all source retention or OS permissions; check source and notes for partial/warmup/omission. Expired snapshots require a fresh read, not guessed offsets."}
+	p := Page{SnapshotID: id, View: value.request.View, Source: value.observation.Source, CollectedAt: value.at, ExpiresAt: value.at.Add(retention), Offset: r.Offset, Total: len(value.observation.Records), Records: []Record{}, Notes: append(notes, value.observation.Notes...),
+		Guidance: "Echo next as arguments.page to continue this immutable observation; omit snapshot_id for a new observation. Complete covers this record set, not all source retention or OS permissions; check source and notes for partial/warmup/omission. An expired snapshot_id is collected again and the notes say so."}
 	setNext := func() {
 		p.Returned = len(p.Records)
 		p.Complete = p.Offset+p.Returned == p.Total

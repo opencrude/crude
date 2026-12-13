@@ -278,3 +278,95 @@ func bufferText(buf *surface.CellBuffer, width, height int) string {
 	}
 	return out.String()
 }
+
+func TestNoticesBrowseBeforeSelecting(t *testing.T) {
+	th := theme.DefaultDark()
+	screen := NewDocked(th, Projection{Active: ViewNotifications, Views: map[ViewID][]Item{ViewNotifications: {{ID: "first", Label: "One", NotificationID: "one"}, {ID: "second", Label: "Two", NotificationID: "two"}}}})
+	host := ui.NewHost(th, screen)
+	host.Resize(70, 10)
+	host.Layout()
+	host.Focus(ListID)
+	paint := func() string {
+		host.Layout()
+		buf := surface.NewCellBuffer(70, 10)
+		host.Paint(buf)
+		return bufferText(buf, 70, 10)
+	}
+	if text := paint(); strings.Contains(text, "[ ]") || strings.Contains(text, "[x]") || strings.Count(text, "…") > 1 || !strings.Contains(text, "Two") {
+		t.Fatalf("notices look like a checklist:\n%s", text)
+	}
+	_, actions := screen.ActionItems("second")
+	for _, a := range actions {
+		if a.Label == "Select" {
+			a.Action()
+		}
+	}
+	host.MarkLayout()
+	if text := paint(); !strings.Contains(text, "[x]") || !strings.Contains(text, "[ ]") || !strings.Contains(text, "1 selected") || !strings.Contains(text, "Dismiss") || !screen.list.list.Marks().Has("second") {
+		t.Fatalf("touch selection did not mark the addressed notice:\n%s", text)
+	}
+	buf := surface.NewCellBuffer(70, 10)
+	host.Paint(buf)
+	r := screen.list.Bounds()
+	if got := buf.Get(r.X, r.Y+1).BG; !got.Equal(screen.tokens.Color(ui.ColorSelection)) {
+		t.Fatalf("selection has no highlight: %v", got)
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if text := paint(); screen.list.list.Marks().Count() != 0 || strings.Contains(text, "[ ]") || strings.Contains(text, "[x]") {
+		t.Fatalf("escape did not restore browsing:\n%s", text)
+	}
+}
+
+func TestDockedGroupActionsFollowMarksNotCursor(t *testing.T) {
+	s := NewDocked(theme.DefaultDark(), testProjection())
+	h := ui.NewHost(theme.DefaultDark(), s)
+	h.Resize(116, 12)
+	h.Layout()
+	h.Focus(ListID)
+	paint := func() string {
+		h.Layout()
+		b := surface.NewCellBuffer(116, 12)
+		h.Paint(b)
+		return bufferText(b, 116, 12)
+	}
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyRight})
+	h.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	text := paint()
+	if strings.Count(text, "[x]") != 2 || !strings.Contains(text, "2 selected") || !strings.Contains(text, "[ Show details ]") || !strings.Contains(text, "[ Clear ]") {
+		t.Fatalf("group counted headings, commands or details, or has no actions:\n%s", text)
+	}
+	r := s.ListBounds()
+	h.Handle(tea.MouseClickMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseLeft})
+	h.Handle(tea.MouseReleaseMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseLeft})
+	if text = paint(); !strings.Contains(text, "1 selected") || !strings.Contains(text, "[ ]▾ One") || !strings.Contains(text, "[x]▸ Two") {
+		t.Fatalf("unchecking the first row changed disclosure or lost the second mark:\n%s", text)
+	}
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if text = paint(); strings.Contains(text, " selected") || strings.Contains(text, "[x]") || strings.Contains(text, "[ ]") || s.search.Bounds().W != 116 {
+		t.Fatalf("did not return to full-width browsing:\n%s", text)
+	}
+}
+
+func TestSelectionFollowsFilterAndRefresh(t *testing.T) {
+	s := NewDocked(theme.DefaultDark(), testProjection())
+	h := ui.NewHost(theme.DefaultDark(), s)
+	h.Resize(116, 10)
+	h.Layout()
+	h.Focus(ListID)
+	h.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	h.Layout()
+	h.Focus(SearchID)
+	for _, r := range "two" {
+		h.Handle(tea.KeyPressMsg{Code: r, Text: string(r)})
+		h.Layout()
+	}
+	if rows := s.MarkedItems(); len(rows) != 1 || rows[0].ID != "agent:two" {
+		t.Fatalf("filter left hidden targets: %v", rows)
+	}
+	s.SetProjection(Projection{Active: ViewTabs})
+	h.MarkLayout()
+	h.Layout()
+	if len(s.MarkedItems()) != 0 || !s.utilityActions.Bounds().Empty() || s.search.Bounds().W != 116 {
+		t.Fatal("empty refresh retained stale selection controls")
+	}
+}

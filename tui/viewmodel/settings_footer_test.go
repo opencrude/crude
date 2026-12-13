@@ -67,7 +67,7 @@ func TestGeneralSettingsShowsOnlyOneBottomLeftHint(t *testing.T) {
 	if strings.Contains(row, "Tab next") || strings.Contains(row, "Ctrl+W close") {
 		t.Fatalf("field guidance did not replace the generic shortcuts: %q", row)
 	}
-	for y := 0; y < footerY; y++ {
+	for y := range footerY {
 		if strings.Contains(shellBufferRow(app, y), hint) {
 			t.Fatalf("workspace-switch hint was repeated on row %d", y)
 		}

@@ -2,6 +2,7 @@ package notebookview
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 
@@ -84,7 +85,7 @@ func TestHTMLPandasTable(t *testing.T) {
 		t.Fatal("the style sheet is shown")
 	}
 	doc := parseHTML(pandasHTML)
-	if !doc.structured() || !doc.hasTable() {
+	if !doc.structured() || !slices.ContainsFunc(doc.blocks, func(b htmlBlock) bool { return b.kind == blockTable }) {
 		t.Fatal("a table is not structured")
 	}
 }

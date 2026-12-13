@@ -58,7 +58,7 @@ func runReviewSafetyVisual(t *testing.T, headless bool, width, height int) {
 	one := f.shells[0]
 	m := &reviewSafetyVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: one.app}, runtime: f.runtime, root: one.app.ws.RootPath(), ctx: t.Context()},
+			controlVisualModel: &controlVisualModel{App: one.app, runtime: f.runtime, root: one.app.ws.RootPath(), ctx: t.Context()},
 			resultPath:         os.Getenv("CRUDE_REVIEW_SAFETY_VISUAL_RESULT"), settled: make(chan struct{}, 1),
 		},
 		original: original, path: f.engine.main, peerPath: f.engine.peer,

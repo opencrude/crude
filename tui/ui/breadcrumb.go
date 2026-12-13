@@ -52,18 +52,19 @@ func BreadcrumbIndex(parts []string, separator string, x, width int) int {
 // page and separators are labels, not controls.
 type Breadcrumbs struct {
 	Base
-	actions ActionSpans
-	tokens  *TokenSet
-	parts   []string
-	sep     string
-	action  string
-	parents int
-	skip    int
-	bg      SemanticColor
-	ink     SemanticColor
-	muted   bool
-	labels  []breadcrumbLabel
-	width   int
+	actions     ActionSpans
+	tokens      *TokenSet
+	parts       []string
+	sep         string
+	action      string
+	parents     int
+	skip        int
+	bg          SemanticColor
+	ink         SemanticColor
+	muted       bool
+	labels      []breadcrumbLabel
+	width       int
+	wheelTarget ComponentID
 }
 
 type breadcrumbLabel struct {
@@ -83,6 +84,12 @@ func (b *Breadcrumbs) SetTrail(parts []string, separator, action string, parents
 
 // SkipParents leaves the leading labels passive, for example an elision mark.
 func (b *Breadcrumbs) SkipParents(n int) { b.skip = n }
+
+// SetWheelTarget lets a sticky trail scroll the same content as its rows.
+func (b *Breadcrumbs) SetWheelTarget(id ComponentID) { b.wheelTarget = id }
+
+// WheelTarget applies to the background and separators between actions.
+func (b *Breadcrumbs) WheelTarget() ComponentID { return b.wheelTarget }
 
 // SetAppearance sets the background and title color. Quiet parents use muted
 // ink and the ordinary title keeps its color and weight.
@@ -135,6 +142,9 @@ func (b *Breadcrumbs) Layout(ctx LayoutContext, r Rect) {
 		if text != part {
 			break
 		}
+	}
+	for _, control := range b.actions.all {
+		control.SetWheelTarget(b.wheelTarget)
 	}
 }
 

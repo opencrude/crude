@@ -22,7 +22,7 @@ func TestWindowsComposerEmojiVisual(t *testing.T) {
 	app.AddOrchestrator("emoji-input")
 	app.setFocusInput()
 	app.composer.input.SetInput("prefix ")
-	model := &windowsComposerEmojiModel{captureShell: captureShell{App: app}}
+	model := &windowsComposerEmojiModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

@@ -665,7 +665,7 @@ func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGrou
 		return service, nil // CommitReviewed revalidates the index and HEAD at use.
 	}
 	if target.kind == gitGroupCheckout {
-		if snapshot.Operation != "" || !slices.Equal(row.snapshot.Changes, snapshot.Changes) {
+		if snapshot.Operation != "" || !gitrepo.SameChangeList(row.snapshot.Changes, snapshot.Changes) {
 			return nil, gitrepo.ErrReviewStale
 		}
 		if row.switchToken != "" {
@@ -688,7 +688,7 @@ func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGrou
 		return service, nil
 	}
 	if target.updateMethod.AutoStash() {
-		if snapshot.Operation != "" || !slices.Equal(row.snapshot.Changes, snapshot.Changes) {
+		if snapshot.Operation != "" || !gitrepo.SameChangeList(row.snapshot.Changes, snapshot.Changes) {
 			return nil, gitrepo.ErrReviewStale
 		}
 		if len(snapshot.Changes) != 0 {

@@ -48,8 +48,8 @@ func TestProblemPreviewExpandsInPlaceAndKeepsFullCopy(t *testing.T) {
 				t.Fatal("Left did not restore the three-line preview")
 			}
 			// The visible disclosure uses the same expansion path.
-			host.Handle(tea.MouseClickMsg{X: margin, Y: listTop + 1, Button: tea.MouseLeft})
-			result := host.Handle(tea.MouseReleaseMsg{X: margin, Y: listTop + 1, Button: tea.MouseLeft})
+			host.Handle(tea.MouseClickMsg{X: s.list.Bounds().X, Y: listTop + 1, Button: tea.MouseLeft})
+			result := host.Handle(tea.MouseReleaseMsg{X: s.list.Bounds().X, Y: listTop + 1, Button: tea.MouseLeft})
 			if result.Cmd != nil || len(s.rows) <= 4 {
 				t.Fatal("disclosure opened the file or failed to expand in place")
 			}
@@ -146,14 +146,14 @@ func TestProblemsAreGroupedAndOrdered(t *testing.T) {
 	}
 }
 
-func TestSeverityIconsTouchCounts(t *testing.T) {
+func TestSeverityCountsKeepGlyphsAfterDigits(t *testing.T) {
 	_, host := mount(t, 140, 8, fixture())
 	th := theme.DefaultDark()
 	th.Tree.Config.UseNerdFont = new(true)
 	host.SetTheme(th)
 	lines := paint(host, 140, 8)
-	if !strings.Contains(lines[0], "\uf00d3 errors") || !strings.Contains(lines[0], "\uea6c2 warnings") ||
-		!strings.Contains(lines[listTop], "\uf00d2") || !strings.Contains(lines[listTop], "\uea6c1") {
+	if !strings.Contains(lines[0], "\uf00d 3 errors") || !strings.Contains(lines[0], "\uea6c 2 warnings") ||
+		!strings.Contains(lines[listTop], "2\uf00d") || !strings.Contains(lines[listTop], "1\uea6c") {
 		t.Fatalf("severity and number must stay together:\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -610,5 +610,16 @@ func TestWaitingFileRowIsGrey(t *testing.T) {
 	}
 	if !found["stale.go"] || !found["live.go"] {
 		t.Fatalf("rows missing: %v", found)
+	}
+}
+
+func TestProblemsFilterAndRowsUseFullPanel(t *testing.T) {
+	for _, w := range []int{42, 141} {
+		s, h := mount(t, w, 5, fixture())
+		paint(h, w, 5)
+		filter, list, bar := s.filter.Bounds(), s.list.Bounds(), s.scrollbar.Bounds()
+		if filter.X != 0 || list.X != 0 || list.W != w-1 || bar.X != list.W || bar.W != 1 || h.HitTest(w-2, listTop) != ListID {
+			t.Fatalf("width %d: filter %v list %v track %v", w, filter, list, bar)
+		}
 	}
 }

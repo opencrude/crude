@@ -22,8 +22,8 @@ func sphereMesh(rings, segments int, colored bool) *Mesh {
 		}
 	}
 	stride := uint32(segments + 1)
-	for r := 0; r < rings; r++ {
-		for s := 0; s < segments; s++ {
+	for r := range rings {
+		for s := range segments {
 			a := uint32(r)*stride + uint32(s)
 			b, c, d := a+1, a+stride, a+stride+1
 			m.Triangles = append(m.Triangles, [3]uint32{a, c, b}, [3]uint32{b, c, d})

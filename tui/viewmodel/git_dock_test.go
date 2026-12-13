@@ -133,18 +133,18 @@ func TestPreparedChangesReachPanelAndReview(t *testing.T) {
 	if view == nil || view.reveal == "" {
 		t.Fatal("reveal was consumed before the file was prepared")
 	}
-	app.git.prepareGen++
-	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{Path: "a.go", Before: []byte("a\n"), After: []byte("b\n"), BeforePresent: true, AfterPresent: true}}})
-	app.applyGitChangesPrepared(gitChangesPreparedMsg{workspace: app.workspaces.switchGen.Load(), generation: app.git.prepareGen, files: files})
-	if len(app.git.panel.PreparedList()) != 1 || view.screen.Source() != gitreview.SourceChanges {
+	listed := app.git.panel.Snapshot().Changes[0]
+	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: listed, Comparison: gitrepo.Comparison{Path: "a.go", Before: []byte("a\n"), After: []byte("b\n"), BeforePresent: true, AfterPresent: true}}})
+	publishPreparedGitChanges(t, app, files)
+	if list := app.git.panel.PreparedList(); len(list) != 1 || list[0].Pending() || view.screen.Source() != gitreview.SourceChanges {
 		t.Fatal("prepared set did not reach the panel")
 	}
 	if total, _, _ := view.screen.Document().Stats(); total != 1 || view.reveal != "" {
 		t.Fatalf("review files=%d pending reveal=%q", total, view.reveal)
 	}
-	stale := gitChangesPreparedMsg{workspace: app.workspaces.switchGen.Load(), generation: app.git.prepareGen - 1}
-	app.applyGitChangesPrepared(stale)
-	if len(app.git.panel.PreparedList()) != 1 {
+	stale := gitChangesLoadedMsg{workspace: app.workspaces.switchGen.Load(), generation: app.git.changes.generation + 7, root: app.git.changes.root}
+	app.applyGitChangesLoaded(stale)
+	if list := app.git.panel.PreparedList(); len(list) != 1 || list[0].Pending() {
 		t.Fatal("a stale preparation replaced the current one")
 	}
 }
@@ -213,12 +213,12 @@ func TestGitReviewsAreIndependentTabs(t *testing.T) {
 	if app.activeGitReview() != first || len(app.git.reviews) != 4 {
 		t.Fatal("reopening a file review created a duplicate tab")
 	}
-	app.git.prepareGen++
+	listed := app.git.panel.Snapshot().Changes
 	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{
-		{Change: a, Comparison: gitrepo.Comparison{Path: "src/a.go", Before: []byte("x\n"), After: []byte("y\n"), BeforePresent: true, AfterPresent: true}},
-		{Change: b, Comparison: gitrepo.Comparison{Path: "src/b.go", Before: []byte("x\n"), After: []byte("z\n"), BeforePresent: true, AfterPresent: true}},
+		{Change: listed[0], Comparison: gitrepo.Comparison{Path: "src/a.go", Before: []byte("x\n"), After: []byte("y\n"), BeforePresent: true, AfterPresent: true}},
+		{Change: listed[1], Comparison: gitrepo.Comparison{Path: "src/b.go", Before: []byte("x\n"), After: []byte("z\n"), BeforePresent: true, AfterPresent: true}},
 	})
-	app.applyGitChangesPrepared(gitChangesPreparedMsg{workspace: app.workspaces.switchGen.Load(), generation: app.git.prepareGen, files: files})
+	publishPreparedGitChanges(t, app, files)
 	for name, view := range map[string]*gitReviewView{"a": first, "b": second, "all": all} {
 		want := 1
 		if name == "all" {

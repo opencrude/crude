@@ -194,6 +194,8 @@ func (catalog *capabilityCatalog) sourceFilterLabel(sourceID string) string {
 }
 
 func (catalog *capabilityCatalog) layoutStore(ctx ui.LayoutContext, rect ui.Rect) {
+	catalog.store.compact = ctx.Compact
+	catalog.storeScroll.SetPointerTargetSize(ui.ScrollbarWidth)
 	barWidth, stroke := 0, 0
 	if catalog.storeScroll.NeededForViewport(rect.H) {
 		barWidth = min(ui.ScrollbarWidth+1, rect.W)
@@ -242,7 +244,7 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 	}
 	if localRow == 0 {
 		if width >= 18 {
-			box := ui.RowCheckbox{Rect: ui.Rect{X: 2, W: ui.CheckboxWidth, H: 1}, Checked: catalog.store.marks.Has(entry.ID)}
+			box := ui.RowCheckbox{X: 2, W: ui.CheckboxWidth, H: 1, Checked: catalog.store.marks.Has(entry.ID)}
 			role := ui.ColorMuted
 			if box.Checked {
 				role = ui.ColorAccent
@@ -261,7 +263,7 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 		buffer.WriteString(left, y, rendering.TruncateVisual(entry.Name, nameWidth, "…"), fg, bg, cell.AttrBold)
 		return
 	}
-	if localRow == 1 && width >= 18 {
+	if catalog.store.compact && localRow == 1 && width >= 18 {
 		available -= 3
 		buffer.WriteString(x+width-3, y, "…", tokens.Color(ui.ColorAccent), bg, cell.AttrBold)
 	}
@@ -301,7 +303,8 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 // capabilityStoreView retains VirtualList's selection/scroll authority while
 // composing native row actions. Only the owning card can install its identity.
 type capabilityStoreView struct {
-	marks ui.RowMarks
+	compact bool
+	marks   ui.RowMarks
 	*ui.VirtualList
 	owner              *capabilityCatalog
 	actionFocus        bool
@@ -441,7 +444,7 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 			return ui.EventResult{Handled: true}
 		}
 		hit := localRow == 0 && view.Bounds().W >= 18 && ctx.LocalX >= 2 && ctx.LocalX < 2+ui.CheckboxWidth
-		if localRow == 1 && view.Bounds().W >= 18 && ctx.LocalX >= view.Bounds().W-4 {
+		if view.compact && localRow == 1 && view.Bounds().W >= 18 && ctx.LocalX >= view.Bounds().W-4 {
 			return view.owner.owner.requestRowMenu(item.ID)
 		}
 		if event.MouseClick.Mod.Contains(tea.ModShift) {

@@ -34,7 +34,7 @@ func TestAgentInspectionVisualAcceptance(t *testing.T) {
 	}
 	state.ApplyEvent(agentstate.Event{Type: "done", Data: map[string]any{"reason": "completed"}})
 	app.syncAgentMessages(state.ID, false)
-	model := &agentInspectionVisualModel{captureShell: captureShell{App: app}, owner: state.ID, t: t}
+	model := &agentInspectionVisualModel{App: app, owner: state.ID, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

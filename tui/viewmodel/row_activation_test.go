@@ -146,7 +146,7 @@ func checkLanguageToolWorkspaceControls(frame string) error {
 		(!strings.Contains(frame, "Priority") && !strings.Contains(frame, "Start priority")) {
 		return fmt.Errorf("start priority is not visible in the list")
 	}
-	for _, line := range strings.Split(frame, "\n") {
+	for line := range strings.SplitSeq(frame, "\n") {
 		if !strings.Contains(line, "[ Server limit:") {
 			continue
 		}
@@ -169,7 +169,7 @@ func TestLanguageToolRowVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	app, j := newLanguageToolRowsJourney(t, w, h)
-	model := &languageToolRowVisual{captureShell: captureShell{App: app}, journey: j}
+	model := &languageToolRowVisual{App: app, journey: j}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

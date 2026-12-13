@@ -392,6 +392,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.picker.CompleteAsyncDirectoryLoadFor(v.intent, v.path, entries)
 		}
+		if !v.expand {
+			m.picker.SetDrives(v.page.Drives)
+		}
 		m.retained += len(entries) - previousPageSize
 		m.pagePath = v.path
 		m.pageEntries = entries
@@ -583,7 +586,7 @@ func (m *Model) cycleFocus(back bool) {
 	case selection:
 		ids = []ui.ComponentID{openID, previousID, quitID}
 	case picking:
-		ids = []ui.ComponentID{pathID, pathGoID, moreID, filepicker.FilterID, filepicker.ListID, filepicker.ActionsID}
+		ids = []ui.ComponentID{pathID, pathGoID, moreID, filepicker.DrivesID, filepicker.FilterID, filepicker.NewFolderID, filepicker.ListID, filepicker.ActionsID}
 	}
 	if len(m.issues) > 0 {
 		ids = append(ids, issuesID)

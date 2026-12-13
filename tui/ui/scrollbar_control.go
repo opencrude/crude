@@ -81,6 +81,11 @@ func (s *ScrollbarControl) OnScroll(fn func(oldOffset, newOffset int)) { s.onScr
 // lowers the target with SetPointerTargetSize so a neighbouring control's
 // click cannot land on the bar. Remains parent-clipped.
 func (s *ScrollbarControl) PointerHitBounds(r Rect) Rect {
+	// Do not extend over a collection's action column. Check the bound
+	// model here because a bar can be rebound when the page changes.
+	if s.direction == Vertical && s.scroll != nil && s.scroll.trailingControl {
+		return r
+	}
 	target := max(1, s.pointerTargetSize)
 	if s.direction == Horizontal {
 		if extra := target - r.H; extra > 0 {
@@ -113,6 +118,21 @@ func (s *ScrollbarControl) Layout(_ LayoutContext, r Rect) {
 	s.SetBounds(r)
 	_ = s.scroll
 	_ = r.H // viewport height is owned by the list; track uses Layout bounds
+}
+
+// LayoutRight fits a vertical scrollbar against the right edge of a panel
+// and returns the space for its content. Fixed headings stay above the track.
+// A flush layout has no gutter to borrow for a wider pointer target.
+func (s *ScrollbarControl) LayoutRight(ctx LayoutContext, area Rect, headerRows int) Rect {
+	header := min(max(0, headerRows), max(0, area.H))
+	track := Rect{}
+	if area.W > ScrollbarWidth && area.H > header && s.NeededForViewport(area.H-header) {
+		area.W -= ScrollbarWidth
+		track = Rect{X: area.X + area.W, Y: area.Y + header, W: ScrollbarWidth, H: area.H - header}
+	}
+	s.SetPointerTargetSize(ScrollbarWidth)
+	s.Layout(ctx, track)
+	return area
 }
 
 // Paint draws track and thumb.

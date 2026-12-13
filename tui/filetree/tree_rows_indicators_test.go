@@ -69,7 +69,7 @@ func TestTreeRowIndicatorFontSwitch(t *testing.T) {
 	for _, tc := range []struct {
 		nerd bool
 		want string
-	}{{false, "* … M 12E 3W"}, {true, "\ueab2 … M \uf00d12 \uea6c3"}, {false, "* … M 12E 3W"}} {
+	}{{false, "* … M 12E 3W"}, {true, "\ueab2 … M 12\uf00d 3\uea6c"}, {false, "* … M 12E 3W"}} {
 		tree.SetTokens(indicatorTokens(tc.nerd))
 		assertIndicatorRow(t, paintIndicatorTree(t, tree, 80), 80, "x", tc.want)
 	}

@@ -12,7 +12,7 @@ import (
 func ClearSession(ctx context.Context, tx *sql.Tx, id string) error {
 	const records = `SELECT id FROM workspace_memories WHERE source_session_id=?
  UNION SELECT memory_id FROM memory_revisions WHERE session_id=?
- UNION SELECT r.memory_id FROM memory_revisions r, json_each(r.record,'$.evidence') e WHERE json_extract(e.value,'$.session_id')=?`
+ UNION SELECT r.memory_id FROM memory_revisions r, json_each(r.record,'$.Evidence') e WHERE json_extract(e.value,'$.session_id')=?`
 	rows, err := tx.QueryContext(ctx, records, id, id, id)
 	if err != nil {
 		return err
@@ -47,6 +47,8 @@ func ClearSession(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM memory_session_summaries WHERE session_id=?`,
 		`DELETE FROM memory_journal WHERE session_id=?`,
 		`DELETE FROM memory_meta WHERE key='extract:' || ?`,
+		`DELETE FROM memory_meta WHERE key GLOB 'erased-turn:' || ? || ':*'`,
+		`DELETE FROM memory_meta WHERE key GLOB 'erased-origin:' || ? || ':*'`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, id); err != nil {
 			return err

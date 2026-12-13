@@ -39,7 +39,7 @@ func TestCommandOutcomeVisualAcceptance(t *testing.T) {
 		}})
 	}
 	app.syncAgentMessages(state.ID, false)
-	model := &commandOutcomeVisualModel{captureShell: captureShell{App: app}, ownerID: state.ID}
+	model := &commandOutcomeVisualModel{App: app, ownerID: state.ID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

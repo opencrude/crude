@@ -70,6 +70,9 @@ func (panel *Panel) SetRepositories(rows []RepositoryRow, state string) {
 	}
 }
 
+// RepositoryRows resolves marked worktrees by their exact roots.
+func (panel *Panel) RepositoryRows() *ui.List { return panel.repos.list }
+
 // SelectedRepository is the exact root of the highlighted Repositories row.
 func (panel *Panel) SelectedRepository() (string, bool) {
 	item, ok := panel.repos.list.Selected()
@@ -180,6 +183,8 @@ func newRepositoryTab(owner *Panel) *repositoryTab {
 	tab := &repositoryTab{Base: ui.NewBase("gitpanel/repository-tab"), owner: owner}
 	tab.list = ui.NewList(RepositoryListID, owner.tokens)
 	tab.list.SetActivateAction(actionRepositoryActivate)
+	tab.list.SetRowActions(ActionRepositoryActions)
+	tab.list.SetMarkStyle(ui.RowChecksOnSelection)
 	tab.list.SetActivateOnClick(true)
 	tab.list.SetDefaultRowBackground(ui.ColorBg)
 	tab.list.SetRowPainter(tab.paintRow)
@@ -385,8 +390,8 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	tab.summary = ui.Rect{}
 	top := 0
-	if bounds.H >= 2 && bounds.W >= repositoryFilterMin+2 {
-		avail := bounds.W - 2
+	if bounds.H >= 2 && bounds.W >= repositoryFilterMin {
+		avail := bounds.W
 		buttons := []*ui.Button{tab.open, tab.actions}
 		widths := []int{tab.open.Measure(ctx, ui.Loose(avail, 1)).W, tab.actions.Measure(ctx, ui.Loose(avail, 1)).W}
 		used := func(n int) int {
@@ -408,14 +413,14 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			}
 		}
 		// Child rectangles are local to the tab.
-		tab.filter.Layout(ctx, ui.Rect{X: 1, W: filterW, H: 1})
-		x := 1 + filterW
+		tab.filter.Layout(ctx, ui.Rect{W: filterW, H: 1})
+		x := filterW
 		for i := range count {
 			x++
 			buttons[i].Layout(ctx, ui.Rect{X: x, W: widths[i], H: 1})
 			x += widths[i]
 		}
-		if rest := bounds.W - 1 - x - repositoryColumnGap; rest > 0 {
+		if rest := bounds.W - x - repositoryColumnGap; rest > 0 {
 			tab.summary = ui.Rect{X: x + repositoryColumnGap, W: rest, H: 1}
 		}
 		top = 1
@@ -424,19 +429,14 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	// least two rows.
 	tab.header = ui.Rect{}
 	if top > 0 && bounds.H-top >= 3 {
-		tab.header = ui.Rect{Y: top, W: max(0, bounds.W-ui.ScrollbarWidth), H: 1}
+		tab.header = ui.Rect{Y: top, H: 1}
 		top++
 	}
-	// The scrollbar column is always reserved: rows keep their right edge,
-	// aligned with the count, whether or not the list overflows.
-	listH := max(0, bounds.H-top)
-	listW := max(0, bounds.W-ui.ScrollbarWidth)
-	tab.list.Layout(ctx, ui.Rect{Y: top, W: listW, H: listH})
-	bar := ui.Rect{}
-	if tab.bar.NeededForViewport(listH) {
-		bar = ui.Rect{X: listW, Y: top, W: ui.ScrollbarWidth, H: listH}
+	list := tab.bar.LayoutRight(ctx, ui.Rect{Y: top, W: bounds.W, H: max(0, bounds.H-top)}, 0)
+	tab.list.Layout(ctx, list)
+	if tab.header.H > 0 {
+		tab.header.W = list.W
 	}
-	tab.bar.Layout(ctx, bar)
 }
 
 func (tab *repositoryTab) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
@@ -444,7 +444,9 @@ func (tab *repositoryTab) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintC
 	bounds := tab.Bounds()
 	bg, muted := tokens.Color(ui.ColorBg), tokens.Color(ui.ColorMuted)
 	if row := tab.header; !row.Empty() && tab.shown > 0 {
-		cols := tab.columns(row.W)
+		g := tab.list.RowGutters(row.W)
+		row.X += g.Left
+		cols := tab.columns(row.W - g.Left - g.Right)
 		y := oy + bounds.Y + row.Y
 		for _, title := range []struct {
 			span repositorySpan
@@ -479,7 +481,7 @@ type repositoryColumns struct {
 func (tab *repositoryTab) columns(width int) repositoryColumns {
 	const gap = repositoryColumnGap
 	var cols repositoryColumns
-	x, end := 1, width
+	x, end := 0, width
 	if end-x <= 0 {
 		return cols
 	}
@@ -522,7 +524,7 @@ func (tab *repositoryTab) paintRow(buf *surface.CellBuffer, x, y, width int, ite
 	bg, fg, muted := paintRowFrame(buf, x, y, width, tokens, state)
 	row, ok := item.Payload.(RepositoryRow)
 	if !ok {
-		buf.WriteString(x+1, y, rendering.TruncateVisual(item.Label, max(0, width-1), "…"), fg, bg, 0)
+		buf.WriteString(x, y, rendering.TruncateVisual(item.Label, width, "…"), fg, bg, 0)
 		return
 	}
 	nameInk, attr := fg, cell.Attrs(0)

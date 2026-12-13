@@ -41,3 +41,24 @@ func TestDockedRowsNeverReintroduceTextBackgrounds(t *testing.T) {
 		})
 	}
 }
+
+func TestDockedSearchAndRowsMeetPanelEdges(t *testing.T) {
+	s := NewDocked(theme.DefaultDark(), testProjection())
+	h := ui.NewHost(theme.DefaultDark(), s)
+	for _, size := range []ui.Size{{W: 100, H: 10}, {W: 42, H: 4}, {W: 80, H: 8}} {
+		h.Resize(size.W, size.H)
+		h.Layout()
+		buf := surface.NewCellBuffer(size.W, size.H)
+		h.Paint(buf)
+		search, list, bar := s.search.Bounds(), s.list.Bounds(), s.listScroll.Bounds()
+		if got := buf.Get(0, list.Y+1).Char; got != ui.FirstRune(s.tokens.Glyphs().TreeCollapsed, '▸') {
+			t.Fatalf("the disclosure did not start at the search column: %q", got)
+		}
+		if search.X != 0 || search.W != size.W || list.X != 0 || list.W+bar.W != size.W || buf.Get(0, 1).Char != '─' || buf.Get(size.W-1, 1).Char != '─' {
+			t.Fatalf("grid %v search %v list %v track %v", size, search, list, bar)
+		}
+		if size.H == 4 && (bar.W != 1 || bar.X != size.W-1 || h.HitTest(size.W-2, 2) != ListID) {
+			t.Fatalf("track owns more than the final column: %v", bar)
+		}
+	}
+}

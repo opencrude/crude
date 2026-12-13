@@ -63,7 +63,7 @@ func TestRunRecoveryVisualAcceptance(t *testing.T) {
 			t.Fatal("visual fixture failed to restore mixed attachments")
 		}
 	}
-	model := &runRecoveryVisualModel{captureShell: captureShell{App: app}, status: recovery.Status{
+	model := &runRecoveryVisualModel{App: app, status: recovery.Status{
 		ID: "visual-incident", AgentID: state.ID, Generation: 1,
 		StartedAt: time.Now(), UpdatedAt: time.Now(), Attempt: 7,
 	}}

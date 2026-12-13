@@ -2,6 +2,8 @@
 """Build/package native release binaries; combine exact matrix artifacts safely."""
 
 import argparse
+import base64
+import io
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -93,6 +95,39 @@ def save_go_notices(stage):
         path.write_bytes(data)
 
 
+WINDOWS_SETUP = "crude-setup.exe"
+
+
+def windows_overlay(stage, pins):
+    """Compile the release material into the same PE that runs the IDE."""
+    payload = io.BytesIO()
+    with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(stage.rglob("*")):
+            if path.is_file() and path.name != "crude.exe":
+                archive.write(path, path.relative_to(stage).as_posix())
+        archive.writestr("setup.json", json.dumps(pins))
+    source = ROOT / "app/internal/releaseupdate/payload_windows.go"
+    embedded = stage / "payload_windows.go"
+    encoded = base64.b64encode(payload.getvalue()).decode("ascii")
+    embedded.write_text(f'package releaseupdate\nconst setupPayload = "{encoded}"\n', encoding="ascii")
+    overlay = stage / "overlay.json"
+    overlay.write_text(json.dumps({"Replace": {str(source): str(embedded)}}), encoding="ascii")
+    return overlay
+
+
+def windows_pins():
+    # The PowerShell distribution and the native setup share one source of
+    # pinned asset URLs and checksums. No installer is run during packaging.
+    return json.loads(run("pwsh", "-NoProfile", "-NonInteractive", "-Command", """
+        $ErrorActionPreference = 'Stop'
+        . ./install.ps1
+        $window = Get-CrudeWindowPaths
+        $git = Get-CrudeGitPaths
+        @{ FontSource=$window.FontSource; FontSHA256=$window.FontSHA256; GUID=$window.Guid; ProfileFace=$window.ProfileFace; ProfileSize=$window.ProfileSize;
+           GitAsset=$git.Asset; GitReleaseURL=$git.ReleaseUrl; GitSHA256=$git.Sha256 } | ConvertTo-Json -Compress
+    """))
+
+
 def package(stage, output, version, target):
     """Package only the staged executable and its redistribution material."""
     name = asset_name(version, target)
@@ -124,6 +159,12 @@ def package(stage, output, version, target):
                     for member in sorted(path.rglob("*")):
                         archive.write(member, member.relative_to(stage).as_posix())
     (output / f"{name}.sha256").write_text(f"{sha256(destination)}  {name}\n", encoding="ascii")
+    if target == "windows":
+        setup = output / WINDOWS_SETUP
+        if setup.exists():
+            raise ValueError(f"refusing to overwrite existing artifact: {setup}")
+        shutil.copyfile(stage / executable, setup)
+        (output / (WINDOWS_SETUP + ".sha256")).write_text(f"{sha256(setup)}  {WINDOWS_SETUP}\n", encoding="ascii")
     return destination
 
 
@@ -164,11 +205,6 @@ def build(args):
         stage = Path(temp)
         executable = stage / ("crude.exe" if target == "windows" else "crude")
         ldflags = f"-s -w -X crude/internal/buildinfo.Version={version} -X crude/internal/buildinfo.Commit={commit} -X crude/internal/buildinfo.Date={date}"
-        subprocess.run(["go", "build", "-trimpath", "-buildvcs=true", "-ldflags", ldflags, "-o", str(executable), "."], cwd=ROOT, check=True)
-        expected = f"crude {version} ({commit}; {date}; {target}/amd64)"
-        actual = run(str(executable), "--version")
-        if actual != expected:
-            raise ValueError(f"release smoke failed: {actual!r} != {expected!r}")
         for name in ("LICENSE-MIT", "LICENSE-APACHE", "README.md"):
             shutil.copyfile(ROOT / name, stage / name)
         # The installer uses these for the desktop window icon and the Start
@@ -193,6 +229,16 @@ def build(args):
         shutil.copyfile(ROOT / "third_party/fastwalk/GO-LICENSE", stage / "licenses/FASTWALK-GO-LICENSE")
         shutil.copyfile(Path(run("go", "env", "GOROOT")) / "LICENSE", stage / "licenses/GO-LICENSE")
         (stage / "licenses/BUILD.txt").write_text(f"Crude {version}\nCommit {commit}\nDate {date}\n{run('go', 'version')}\nGhostty {pin}\n", encoding="utf-8")
+        options = []
+        if target == "windows":
+            options = ["-overlay", str(windows_overlay(stage, windows_pins()))]
+            subprocess.run(["go", "test", *options, "-count=1", "-run", "^TestPackagedSetup$",
+                            "./app/internal/releaseupdate"], cwd=ROOT, check=True)
+        subprocess.run(["go", "build", *options, "-trimpath", "-buildvcs=true", "-ldflags", ldflags, "-o", str(executable), "."], cwd=ROOT, check=True)
+        expected = f"crude {version} ({commit}; {date}; {target}/amd64)"
+        actual = run(str(executable), "--version")
+        if actual != expected:
+            raise ValueError(f"release smoke failed: {actual!r} != {expected!r}")
         destination = package(stage, output, version, target)
         print(f"Built and smoke-tested {destination}")
 
@@ -200,7 +246,7 @@ def build(args):
 def combine(args):
     """Reject missing, extra, renamed or corrupt assets before draft upload."""
     directory = Path(args.directory)
-    expected = sorted(asset_name(args.version, target) for target in TARGETS)
+    expected = sorted(asset_name(args.version, target) for target in TARGETS) + [WINDOWS_SETUP]
     actual = sorted(path.name for path in directory.iterdir() if path.name != "SHA256SUMS")
     if actual != sorted(expected + [name + ".sha256" for name in expected]):
         raise ValueError(f"unexpected release inventory: {actual}")
@@ -210,6 +256,13 @@ def combine(args):
         if (directory / (name + ".sha256")).read_text(encoding="ascii") != line:
             raise ValueError(f"artifact checksum mismatch: {name}")
         lines.append(line)
+    with zipfile.ZipFile(directory / asset_name(args.version, "windows")) as archive:
+        with archive.open("crude.exe") as program:
+            digest = hashlib.sha256()
+            while block := program.read(1024 * 1024):
+                digest.update(block)
+            if digest.hexdigest() != sha256(directory / WINDOWS_SETUP):
+                raise ValueError("Windows setup differs from the packaged executable")
     (directory / "SHA256SUMS").write_text("".join(lines), encoding="ascii")
     print("Verified exact Linux/Windows release inventory and wrote SHA256SUMS")
 

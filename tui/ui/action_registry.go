@@ -73,6 +73,12 @@ type ActionIcon struct {
 	Text, Nerd string
 }
 
+// Count places the number before the glyph. Its right overhang goes into
+// the gap between badges instead of colliding with the first digit.
+func (icon ActionIcon) Count(nerd bool, digits string) string {
+	return digits + icon.ForFont(nerd && icon.Nerd != "")
+}
+
 // Prefix adds an optional glyph to an already descriptive label.
 func (icon ActionIcon) Prefix(nerd bool, label string) string {
 	if nerd && icon.Nerd != "" {

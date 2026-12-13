@@ -172,6 +172,7 @@ function Invoke-InstallFixture($Fixture, [scriptblock] $Action) {
         Terminal = $null
     }
     $install = Join-Path $Fixture.Directory 'install with spaces'
+    Assert-True (-not (Test-Path -LiteralPath $install)) 'Each fixture needs an unused install folder'
     $fixtureState.Terminal = Join-Path $Fixture.Directory 'WindowsApps\wt.exe'
     [void] [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($fixtureState.Terminal))
     [IO.File]::WriteAllText($fixtureState.Terminal, 'terminal')
@@ -185,6 +186,7 @@ function Invoke-InstallFixture($Fixture, [scriptblock] $Action) {
     $env:LOCALAPPDATA = Join-Path $Fixture.Directory 'profile'
     $env:APPDATA = Join-Path $Fixture.Directory 'appdata'
     function Assert-CrudePlatform { }
+    function Assert-CrudeUserSession { }
     function Get-CrudeSetupStatus { return [pscustomobject] @{ WindowsTerminal = $false; FontPresent = $false; FontsKnown = $false } }
     function Invoke-CrudeDownloadAttempt([Uri] $Uri, [string] $Destination, [long] $MaximumBytes, [int] $TimeoutSeconds = 120) {
         $fixtureState.Attempts++
@@ -245,7 +247,6 @@ function Invoke-InstallFixture($Fixture, [scriptblock] $Action) {
     # The window opens in the terminal Windows already provides. The fixture
     # stands in for its installed path and for the face Windows can draw.
     function Get-CrudeWindowsTerminal { return $fixtureState.Terminal }
-    function Get-CrudeWindowFont($Paths) { return 'JetBrainsMono NF' }
     function Assert-CrudeGitShell([string] $Bash) {
         Assert-True ([IO.File]::Exists($Bash)) 'A verified Git Shell must hold bin\bash.exe'
     }
@@ -257,6 +258,7 @@ function Invoke-InstallFixture($Fixture, [scriptblock] $Action) {
     # A font this machine already has needs no file, no value and no download.
     function Test-CrudeFontAvailable($Paths) { return $fixtureState.FontPresent }
     function Get-CrudeFontFamily([string[]] $Families) {
+        if ($fixtureState.FontPresent -and $Families -contains 'JetBrainsMono NF') { return [pscustomobject] @{ Known = $true; Name = 'JetBrainsMono NF' } }
         if ($fixtureState.FontRtlPresent -and $Families -contains 'Crude RTL') {
             return [pscustomobject] @{ Known = $true; Name = 'Crude RTL' }
         }
@@ -391,10 +393,44 @@ try {
         Assert-True (-not (Test-Path -LiteralPath (Join-Path (Split-Path $installer -Parent) 'install.bat'))) 'The installer is one script; no batch wrapper is shipped'
     }
 
-    # The website command, irm https://opencrude.github.io/windows.ps1 | iex,
-    # runs site/windows.ps1. Only its HTTP client is replaced here.
+    # Hosted Windows runners can be elevated. Exercise the real check first,
+    # then model both token states for the offline user-only fixtures. Only
+    # the OS role query is substituted; the refusal and the download stay real.
     $siteCommand = Join-Path (Split-Path $PSScriptRoot -Parent) 'site/windows.ps1'
     $latestInstaller = 'https://github.com/opencrude/crude/releases/latest/download/install.ps1'
+    if ($nativeWindows) {
+        $roleQuery = '$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'
+        $elevated = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        Test-Case 'the installer checks the current Windows token' {
+            . $installer
+            if ($elevated) { Assert-Fails { Assert-CrudeUserSession } 'without Run as administrator' }
+            else { Assert-CrudeUserSession }
+        }
+        Test-Case 'an administrator window stops before download or installation' {
+            $reason = 'without Run as administrator'
+            function Invoke-WebRequest { throw 'Unexpected installer download' }
+            foreach ($source in @($siteCommand, $installer)) {
+                $scriptText = [IO.File]::ReadAllText($source)
+                Assert-True ($scriptText.Contains($roleQuery)) 'The Windows user check is missing'
+                $admin = [scriptblock]::Create($scriptText.Replace($roleQuery, '$true'))
+                if ($source -eq $siteCommand) {
+                    $result = & $admin 6>&1 | Out-String
+                    Assert-True ($result -match $reason -and $LASTEXITCODE -eq 1) 'The site command must refuse elevation'
+                } else {
+                    . $admin
+                    Assert-Fails { Install-Crude -Yes -NoGui -InstallDir (Join-Path $root 'admin') } $reason
+                    Assert-True (-not (Test-Path -LiteralPath (Join-Path $root 'admin'))) 'An elevated run created installer state'
+                }
+            }
+        }
+        if ($elevated) {
+            foreach ($source in @($siteCommand, $installer)) {
+                $fixturePath = Join-Path $root ([IO.Path]::GetFileName($source))
+                [IO.File]::WriteAllText($fixturePath, [IO.File]::ReadAllText($source).Replace($roleQuery, '$false'))
+                if ($source -eq $siteCommand) { $siteCommand = $fixturePath } else { $installer = $fixturePath }
+            }
+        }
+    }
 
     Test-Case 'the site command runs the complete latest installer with its options' {
         $stub = [IO.File]::ReadAllText($siteCommand)
@@ -756,17 +792,18 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
                 Assert-Equal ([IO.File]::ReadAllText($paths.Icon)) 'icon' 'A first GUI install must use the published package icon'
 
                 Assert-True ([IO.File]::Exists($paths.Fragment)) 'The window must add a Windows Terminal profile'
-                $profile = @(([IO.File]::ReadAllText($paths.Fragment) | ConvertFrom-Json).profiles)[0]
-                Assert-Equal $profile.name 'Crude' 'The profile must be named Crude'
-                Assert-Equal $profile.commandline (Join-Path $install 'crude.exe') 'The profile must start the installed program'
-                Assert-Equal $profile.guid $paths.Guid 'The profile must keep one identity across updates'
-                Assert-Equal $profile.font.face 'JetBrainsMono NF, Crude RTL' 'The profile must use the Nerd Font Windows can draw, then Crude RTL for right-to-left scripts'
-                Assert-Equal $profile.icon (Join-Path $env:LOCALAPPDATA 'Crude/crude.ico') 'The profile must carry the Crude icon'
-                Assert-Equal $profile.startingDirectory '%USERPROFILE%' 'The profile must start in the user folder'
+                $terminalProfile = @(([IO.File]::ReadAllText($paths.Fragment) | ConvertFrom-Json).profiles)[0]
+                Assert-Equal $terminalProfile.name 'Crude' 'The profile must be named Crude'
+                Assert-Equal $terminalProfile.elevate $false 'The profile must run as the user'
+                Assert-Equal $terminalProfile.commandline ('"' + (Join-Path $install 'crude.exe') + '"') 'The profile must start the installed program'
+                Assert-Equal $terminalProfile.guid $paths.Guid 'The profile must keep one identity across updates'
+                Assert-Equal $terminalProfile.font.face 'JetBrainsMono NF, Crude RTL' 'The profile must use the Nerd Font Windows can draw, then Crude RTL for right-to-left scripts'
+                Assert-Equal $terminalProfile.icon (Join-Path $env:LOCALAPPDATA 'Crude/crude.ico') 'The profile must carry the Crude icon'
+                Assert-Equal $terminalProfile.startingDirectory '%USERPROFILE%' 'The profile must start in the user folder'
 
                 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($paths.Link)
                 Assert-Equal $shortcut.TargetPath $fixtureState.Terminal 'The Start menu must open Windows Terminal'
-                Assert-Equal $shortcut.Arguments ('-w -1 new-tab -p "Crude" --maximized -- "' + (Join-Path $install 'crude.exe') + '"') 'The Start menu must open one maximized Crude window, even before the profile is read'
+                Assert-Equal $shortcut.Arguments ('-w -1 --maximized new-tab -p "' + $paths.Guid + '" -- "' + (Join-Path $install 'crude.exe') + '"') 'The Start menu must open one maximized Crude window, even before the profile is read'
                 Assert-Equal $shortcut.IconLocation ((Join-Path $env:LOCALAPPDATA 'Crude/crude.ico') + ',0') 'The Start menu entry must use the Crude icon'
                 Assert-Equal $fixtureState.Attempts 3 'A window that runs in Windows Terminal downloads only release metadata, checksum and archive'
             } finally {
@@ -818,7 +855,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
         }
     }
 
-    Test-Case 'a release without Crude RTL keeps the single window font' {
+    Test-Case 'the profile keeps both families before the fallback is available' {
         Invoke-InstallFixture (New-Fixture) {
             $savedLocalAppData = $env:LOCALAPPDATA
             $savedAppData = $env:APPDATA
@@ -829,8 +866,9 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
                 [void] [IO.Directory]::CreateDirectory($payload)
                 $paths = Get-CrudeWindowPaths
                 Install-CrudeWindow -InstallDir $install -Payload $payload -WorkDir $fixtureState.Fixture.Directory -Plan 'install'
-                $profile = @(([IO.File]::ReadAllText($paths.Fragment) | ConvertFrom-Json).profiles)[0]
-                Assert-Equal $profile.font.face 'JetBrainsMono NF' 'A face Windows cannot draw must never be named'
+                $terminalProfile = @(([IO.File]::ReadAllText($paths.Fragment) | ConvertFrom-Json).profiles)[0]
+                Assert-Equal $terminalProfile.font.face 'JetBrainsMono NF, Crude RTL' 'The fallback stays configured while Windows refreshes its list'
+                Assert-Equal $terminalProfile.font.size 12 'Crude must use its own font size'
                 Assert-Equal $fixtureState.FontRegistrations 0 'Nothing is registered without a font file'
             } finally {
                 $env:LOCALAPPDATA = $savedLocalAppData
@@ -881,6 +919,11 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
             }
             Assert-True ([IO.File]::Exists((Join-Path $fonts 'JetBrainsMonoNerdFont-OFL.txt'))) 'The font license must be retained'
 
+            $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($script:CrudeFontKey)
+            try { $key.SetValue('JetBrainsMonoNerdFont-Regular (TrueType)', (Join-Path $fonts $faces[0])) } finally { $key.Dispose() }
+            Write-CrudeWindowProfile $paths $install
+            $terminalProfile = @(([IO.File]::ReadAllText($paths.Fragment) | ConvertFrom-Json).profiles)[0]
+            Assert-Equal $terminalProfile.font.face 'JetBrainsMono NF, Crude RTL' 'Fresh registration must survive a stale font cache'
             $fixtureState.FontPresent = $true
             Install-CrudeWindowFonts $paths $work
             Assert-Equal $fixtureState.Attempts (2 * $names.Count) 'An existing Nerd Font needs no new download'

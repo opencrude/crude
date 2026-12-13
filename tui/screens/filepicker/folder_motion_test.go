@@ -27,7 +27,7 @@ func assertNoPickerRow(t *testing.T, screen *Screen, host *ui.Host) {
 		if screen.FocusedPath() != screen.Current() {
 			t.Fatalf("unselected confirmation target=%q root=%q", screen.FocusedPath(), screen.Current())
 		}
-		if got := buf.Get(10, 7).BG; got == screen.tokens.TreeCursorBg() {
+		if got := buf.Get(screen.tree.Bounds().X+3, screen.tree.Bounds().Y).BG; got == screen.tokens.TreeCursorBg() {
 			t.Fatal("deselected first row still paints cursor background")
 		}
 	}
@@ -36,7 +36,7 @@ func assertNoPickerRow(t *testing.T, screen *Screen, host *ui.Host) {
 func TestFolderPickerRootHasNoImplicitChildSelection(t *testing.T) {
 	screen, host := pickerHost(t, ModeFolder)
 	assertNoPickerRow(t, screen, host)
-	host.Handle(tea.MouseMotionMsg{X: 4, Y: 7})
+	host.Handle(tea.MouseMotionMsg{X: screen.tree.Bounds().X + 3, Y: screen.tree.Bounds().Y})
 	assertNoPickerRow(t, screen, host)
 	selected := commandMessage[SelectMsg](t, screen.ConfirmSelection())
 	if selected.Path != pickerPath("") || !selected.Folder || !selected.ValidFor(screen) {
@@ -88,7 +88,7 @@ func TestFolderPickerArrowDisclosureAndClickKeepRoot(t *testing.T) {
 	if screen.VisibleCount() != 1 || screen.model.NodeByPath(pickerPath("src")).IsExpanded {
 		t.Fatal("Left did not collapse")
 	}
-	host.Handle(tea.MouseClickMsg{X: 4, Y: 7, Button: tea.MouseLeft})
+	host.Handle(tea.MouseClickMsg{X: screen.tree.Bounds().X + 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft})
 	if screen.VisibleCount() != 2 || screen.Current() != pickerPath("") {
 		t.Fatal("single click stopped expanding inline")
 	}
@@ -135,7 +135,7 @@ func TestFolderPickerConfirmationUsesVisibleSelectionAcrossFocus(t *testing.T) {
 			host.Focus(ActionsID)
 			buf := surface.NewCellBuffer(80, 14)
 			host.Paint(buf)
-			if buf.Get(10, 7).BG != screen.tokens.TreeCursorBg() {
+			if buf.Get(screen.tree.Bounds().X+3, screen.tree.Bounds().Y).BG != screen.tokens.TreeCursorBg() {
 				t.Fatal("selected row disappeared when action controls took focus")
 			}
 			var result ui.EventResult
@@ -144,7 +144,7 @@ func TestFolderPickerConfirmationUsesVisibleSelectionAcrossFocus(t *testing.T) {
 				result = screen.ConfirmSelection()
 			case "button":
 				b, _ := screen.actions.ButtonBounds("filepicker.select")
-				result = host.Handle(tea.MouseClickMsg{X: b.X + 1, Y: screen.actions.Bounds().Y, Button: tea.MouseLeft})
+				result = host.Handle(tea.MouseClickMsg{X: screen.actions.Bounds().X + b.X + 1, Y: screen.actions.Bounds().Y + b.Y, Button: tea.MouseLeft})
 			case "actions-enter":
 				result = host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 			default:
@@ -320,4 +320,25 @@ func TestFolderPickerEscapeLadderFromActions(t *testing.T) {
 	}
 	assertNoPickerRow(t, screen, host)
 	commandMessage[CancelMsg](t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc}))
+}
+
+func TestPickerWheelBrowsesWithoutChangingTheConfirmationTarget(t *testing.T) {
+	s, h := pickerHost(t, ModeFolder)
+	var entries []Entry
+	for i := range 24 {
+		n := string(rune('a' + i))
+		entries = append(entries, Entry{Name: n, Path: pickerPath(n), IsDir: true})
+	}
+	s.SetDirectory(pickerPath(""), entries)
+	h.MarkLayout()
+	h.Layout()
+	tree := s.tree.Bounds()
+	h.Handle(tea.MouseWheelMsg{X: tree.X + 2, Y: tree.Y + 1, Button: tea.MouseWheelDown})
+	h.Layout()
+	if s.model.ScrollOffset() != 3 || s.FocusedPath() != s.Current() {
+		t.Fatalf("wheel changed folder or position: target=%q offset=%d", s.FocusedPath(), s.model.ScrollOffset())
+	}
+	if selected := commandMessage[SelectMsg](t, s.ConfirmSelection()); selected.Path != pickerPath("") {
+		t.Fatal("scrolling silently changed Open Workspace")
+	}
 }

@@ -29,7 +29,11 @@ type workspaceDeletePrompt struct {
 	plan           projectstore.Deletion
 	deleted        projectstore.Deleted
 	busy           bool
-	entry          launcher.WorkspaceEntry
+	entries        []launcher.WorkspaceEntry
+	review         *ui.BatchReview[workspaceReviewItem]
+	pending        []workspaceReviewItem
+	completed      []projectstore.Deleted
+	undoAll        bool
 	cancel         context.CancelFunc
 	deleteReady    bool
 	receiptID      string
@@ -42,10 +46,13 @@ type workspaceDeleteIntent struct {
 	target *workspaceDeletePrompt
 	action string
 }
+type workspaceReviewItem struct {
+	plan projectstore.Deletion
+	err  error
+}
 type workspaceDeletePreviewMsg struct {
+	rows   []workspaceReviewItem
 	target *workspaceDeletePrompt
-	plan   projectstore.Deletion
-	err    error
 }
 type workspaceDeleteResultMsg struct {
 	target   *workspaceDeletePrompt
@@ -59,6 +66,7 @@ func newWorkspaceDeletePrompt(th *theme.Theme, screen *launcher.Screen, generati
 	p.title = ui.NewLabel("workspace-delete/title", "", th)
 	p.actions = ui.NewActionBar("workspace-delete/actions", ui.NewTokenSet(th))
 	p.actions.SetAlignEnd(false)
+	p.actions.SetWrap(true)
 	p.detail = ui.NewTextArea("workspace-delete/detail", ui.NewTokenSet(th), true)
 	p.detail.SetReadOnly(true)
 	p.actions.SetCancelAction("cancel")
@@ -92,10 +100,11 @@ func (p *workspaceDeletePrompt) Children() []ui.Component {
 func (p *workspaceDeletePrompt) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
 	p.title.Layout(ctx, ui.Rect{W: r.W, H: min(1, r.H)})
-	p.detail.Layout(ctx, ui.Rect{Y: min(2, r.H), W: r.W, H: max(0, r.H-4)})
+	h := min(r.H, p.actions.PreferredHeightAtWidth(r.W))
+	p.detail.Layout(ctx, ui.Rect{Y: min(2, r.H), W: r.W, H: max(0, r.H-3-h)})
 	// A destructive action must not be reachable when its label cannot fit.
 	p.actions.SetEnabled("delete", p.deleteReady && !p.busy && r.W >= rendering.VisibleWidth("[ Delete workspace ]  [ Cancel ]"))
-	p.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: min(1, r.H)})
+	p.actions.Layout(ctx, ui.Rect{Y: r.H - h, W: r.W, H: h})
 }
 func (p *workspaceDeletePrompt) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	if event.IsKey() {
@@ -113,7 +122,7 @@ func (p *workspaceDeletePrompt) HandleAction(_ ui.EventContext, action ui.Action
 		return ui.EventResult{Handled: true}
 	}
 	switch action.ID {
-	case "delete", "undo", "review", "check", "cancel":
+	case "delete", "undo", "review", "check", "cancel", "each", "skip":
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return workspaceDeleteIntent{target: p, action: action.ID} }}
 	}
 	return ui.EventResult{Handled: true}
@@ -129,9 +138,9 @@ func workspaceDeleteErrorText(err error) string {
 	return err.Error()
 }
 
-func (m *App) openWorkspaceDelete(entry launcher.WorkspaceEntry) {
+func (m *App) openWorkspaceDelete(entry launcher.WorkspaceEntry, remaining ...launcher.WorkspaceEntry) {
 	p := newWorkspaceDeletePrompt(m.Theme, m.launcher.screen, m.workspaces.switchGen.Load())
-	p.entry = entry
+	p.entries = append([]launcher.WorkspaceEntry{entry}, remaining...)
 	w, h := min(80, max(24, m.width-4)), min(18, max(5, m.height-4))
 	frame := ui.NewWindowFrameWidget(m.Theme, "workspace-delete/frame", ui.FrameDialog, "Delete workspace", p, nil, false, w, h)
 	frame.Frame().SetBorderAccent(ui.ColorError)
@@ -156,12 +165,24 @@ func (m *App) prepareWorkspaceDelete(p *workspaceDeletePrompt) {
 	owner := m.ws
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	p.cancel = cancel
+	p.review = nil
+	entries := p.entries
 	p.set("Checking workspace use…", "Preparing a preview.", "Your project files will not be deleted.")
 	p.buttons(ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 	m.runDetachedAsyncCmd(func() tea.Msg {
 		defer cancel()
-		plan, err := owner.PreviewWorkspaceDeletion(ctx, p.entry.ID, p.entry.Path)
-		return workspaceDeletePreviewMsg{target: p, plan: plan, err: err}
+		result := workspaceDeletePreviewMsg{target: p}
+		for _, entry := range entries {
+			plan, err := owner.PreviewWorkspaceDeletion(ctx, entry.ID, entry.Path)
+			if err == nil && (plan.ID != entry.ID || plan.ProjectDir != entry.Path) {
+				err = errors.New("the workspace changed. Review it again")
+			}
+			if err != nil {
+				plan = projectstore.Deletion{ID: entry.ID, ProjectDir: entry.Path, Name: entry.Name}
+			}
+			result.rows = append(result.rows, workspaceReviewItem{plan, err})
+		}
+		return result
 	})
 }
 func (m *App) workspaceDeleteWindow(p *workspaceDeletePrompt) *ui.WindowFrameWidget {
@@ -190,27 +211,91 @@ func (m *App) applyWorkspaceDeletePreview(msg workspaceDeletePreviewMsg) {
 	if m.workspaceDeleteWindow(p) == nil {
 		return
 	}
-	if msg.err != nil {
-		p.set("Workspace could not be reviewed", workspaceDeleteErrorText(msg.err), "No saved data was deleted. Project files are unchanged.")
-		p.buttons(ui.ActionBarButton{Label: "Review again", Action: "review", Enabled: true, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
-		m.refreshWorkspaceDelete(p)
+	if len(msg.rows) == 0 {
 		return
 	}
-	if issue := msg.plan.Issue; issue != nil {
-		p.set(issue.Title, issue.Summary, issue.Detail, issue.Guidance, "No saved data was deleted. Project files are unchanged.")
-		p.buttons(ui.ActionBarButton{Label: "Review again", Action: "review", Enabled: true, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
-		m.refreshWorkspaceDelete(p)
-		return
-	}
-	p.plan = msg.plan
-	p.set("Delete "+msg.plan.Name+"?", msg.plan.ProjectDir, fmt.Sprintf("%d saved sessions, workspace settings, memory and history.", msg.plan.SessionCount), "Project files will not be changed.", "Saved data moves to recovery storage; Undo is available.")
-	p.buttons(ui.ActionBarButton{Label: "Delete workspace", Action: "delete", Enabled: true, Variant: ui.VariantDanger}, ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
-	m.refreshWorkspaceDelete(p)
+	p.review = ui.NewBatchReview(msg.rows)
+	m.showWorkspaceReview(p)
 }
+
+func (m *App) showWorkspaceReview(p *workspaceDeletePrompt) {
+	defer m.refreshWorkspaceDelete(p)
+	pos, n := p.review.Position()
+	back := ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary}
+	remove := ui.ActionBarButton{Label: "Delete workspace", Action: "delete", Enabled: true, Variant: ui.VariantDanger}
+	if pos == 0 && n > 1 {
+		lines := []string{fmt.Sprintf("Delete %d saved workspaces?", n), "Move sessions, settings, memories and history to recovery. Project files stay. You can undo this."}
+		remove.Label = "Delete all"
+		for _, row := range p.review.Approved() {
+			text := fmt.Sprintf("%s (%d sessions)", row.plan.ProjectDir, row.plan.SessionCount)
+			if row.err != nil || row.plan.Issue != nil {
+				remove.Enabled = false
+				text = row.plan.ProjectDir + " (unavailable)"
+			}
+			lines = append(lines, text)
+		}
+		if !remove.Enabled {
+			lines = append(lines, "Review each workspace. Skip the ones you cannot delete.")
+		}
+		p.set(lines...)
+		p.buttons(remove, ui.ActionBarButton{Label: "Review each", Action: "each", Enabled: true}, back)
+		return
+	}
+	item := p.review.Current()
+	p.plan = item.plan
+	buttons := []ui.ActionBarButton{remove}
+	title := "Delete " + item.plan.Name + "?"
+	lines := []string{item.plan.ProjectDir, fmt.Sprintf("%d saved sessions, workspace settings, memory and history.", item.plan.SessionCount), "Project files will not be changed.", "Saved data moves to recovery storage; Undo is available."}
+	if item.err != nil || item.plan.Issue != nil {
+		title = "Workspace could not be reviewed"
+		lines = []string{item.plan.ProjectDir}
+		if issue := item.plan.Issue; issue != nil {
+			title = issue.Title
+			lines = append(lines, issue.Summary, issue.Detail, issue.Guidance)
+		} else {
+			lines = append(lines, workspaceDeleteErrorText(item.err))
+		}
+		lines = append(lines, "No saved data was deleted. Project files are unchanged.")
+		buttons = []ui.ActionBarButton{{Label: "Review again", Action: "review", Enabled: true, Variant: ui.VariantPrimary}}
+	}
+	if n > 1 {
+		title = fmt.Sprintf("%d of %d: %s", pos, n, title)
+		lines = append(lines, "Crude applies your choices after the last workspace.")
+		buttons = append(buttons, ui.ActionBarButton{Label: "Skip", Action: "skip", Enabled: true})
+	}
+	p.set(append([]string{title}, lines...)...)
+	p.buttons(append(buttons, back)...)
+}
+
 func (m *App) handleWorkspaceDeleteIntent(msg workspaceDeleteIntent) tea.Cmd {
 	p := msg.target
 	if m.workspaceDeleteWindow(p) == nil || p.busy {
 		return nil
+	}
+	if msg.action == "each" && p.actions.ActionEnabled("each") {
+		p.review.Start()
+		m.showWorkspaceReview(p)
+		return nil
+	}
+	if msg.action == "delete" || msg.action == "skip" {
+		if p.review == nil || !p.actions.ActionEnabled(msg.action) {
+			return nil
+		}
+		if pos, _ := p.review.Position(); pos > 0 && !p.review.Decide(msg.action == "delete") {
+			m.showWorkspaceReview(p)
+			return nil
+		}
+		p.pending = p.review.Approved()
+		if len(p.pending) == 0 {
+			m.overlayHost.Close(ui.OverlayWorkspaceDelete)
+			return nil
+		}
+		for _, item := range p.pending {
+			if item.err != nil || item.plan.Issue != nil {
+				return nil
+			}
+		}
+		return m.runWorkspaceChange(p, false)
 	}
 	if msg.action == "cancel" {
 		m.overlayHost.Close(ui.OverlayWorkspaceDelete)
@@ -258,18 +343,28 @@ func (m *App) handleWorkspaceDeleteIntent(msg workspaceDeleteIntent) tea.Cmd {
 			return workspaceDeleteResultMsg{target: p, restored: restored, deleted: out.Deleted, err: err}
 		}
 	}
-	if msg.action != "delete" && msg.action != "undo" {
+	if msg.action != "undo" || !p.actions.ActionEnabled("undo") || len(p.completed) == 0 {
 		return nil
 	}
-	if !p.actions.ActionEnabled(msg.action) {
-		return nil
+	p.undoAll = true
+	return m.runWorkspaceChange(p, true)
+}
+
+func (m *App) runWorkspaceChange(p *workspaceDeletePrompt, restore bool) tea.Cmd {
+	if restore {
+		p.deleted = p.completed[len(p.completed)-1]
+	} else {
+		p.plan = p.pending[0].plan
+		p.pending = p.pending[1:]
 	}
 	p.busy = true
 	p.actions.SetEnabled("delete", false)
 	p.actions.SetEnabled("undo", false)
 	p.actions.SetEnabled("cancel", false)
+	p.actions.SetEnabled("skip", false)
+	p.actions.SetEnabled("each", false)
 	p.title.SetText("Moving saved data to recovery…")
-	if msg.action == "undo" {
+	if restore {
 		p.title.SetText("Restoring workspace…")
 	}
 	m.refreshWorkspaceDelete(p)
@@ -277,7 +372,7 @@ func (m *App) handleWorkspaceDeleteIntent(msg workspaceDeleteIntent) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if msg.action == "undo" {
+		if restore {
 			return workspaceDeleteResultMsg{target: p, deleted: deleted, restored: true, err: owner.RestoreDeletedWorkspace(ctx, deleted)}
 		}
 		result, err := owner.DeleteSavedWorkspace(ctx, plan)
@@ -291,6 +386,8 @@ func (m *App) applyWorkspaceDeleteResult(msg workspaceDeleteResultMsg) {
 	}
 	p.busy = false
 	if msg.err != nil && !fileio.WriteCommitted(msg.err) {
+		p.pending = nil
+		p.undoAll = false
 		var uncertain *coreclient.UncertainError
 		var fault *coreprotocol.Fault
 		unknown := errors.As(msg.err, &uncertain) || errors.As(msg.err, &fault) && strings.HasPrefix(fault.Code, "outcome_")
@@ -301,6 +398,9 @@ func (m *App) applyWorkspaceDeleteResult(msg workspaceDeleteResultMsg) {
 			}
 			_, canObserve := m.ws.(shellport.SavedWorkspaceDeletionReceipts)
 			p.buttons(ui.ActionBarButton{Label: "Check result", Action: "check", Enabled: canObserve && p.receiptID != "", Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Close", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
+		} else if len(p.completed) > 0 && !msg.restored {
+			p.set("Workspace deletion stopped", workspaceDeleteErrorText(msg.err), fmt.Sprintf("Crude moved %d workspaces to recovery.", len(p.completed)))
+			p.buttons(ui.ActionBarButton{Label: "Undo changes", Action: "undo", Enabled: true}, ui.ActionBarButton{Label: "Close", Action: "cancel", Enabled: true})
 		} else if msg.restored {
 			p.set("Workspace could not be restored", workspaceDeleteErrorText(msg.err), "Recovery data was kept at:", msg.deleted.RecoveryPath, "Project files are unchanged.")
 			p.buttons(ui.ActionBarButton{Label: "Close", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
@@ -309,10 +409,21 @@ func (m *App) applyWorkspaceDeleteResult(msg workspaceDeleteResultMsg) {
 			p.buttons(ui.ActionBarButton{Label: "Review again", Action: "review", Enabled: true, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Close", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 		}
 	} else if msg.restored {
+		if len(p.completed) > 0 {
+			p.completed = p.completed[:len(p.completed)-1]
+		}
+		if p.undoAll && len(p.completed) > 0 && msg.err == nil {
+			m.runDetachedAsyncCmd(m.runWorkspaceChange(p, true))
+			return
+		}
 		p.set("Workspace restored", msg.deleted.ProjectDir)
+		if len(p.entries) > 1 {
+			p.set("Restored saved workspaces", "Project files are unchanged.")
+		}
 		p.buttons(ui.ActionBarButton{Label: "Done", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 	} else {
 		p.deleted = msg.deleted
+		p.completed = append(p.completed, msg.deleted)
 		// The App owns the recent-workspace catalog. Remove the committed
 		// resource there as well as in Home so an unmounted Home cannot leave
 		// a deleted entry in the sidebar while the asynchronous refresh runs.
@@ -325,9 +436,24 @@ func (m *App) applyWorkspaceDeleteResult(msg workspaceDeleteResultMsg) {
 		if p.screen != nil && p.screen == m.launcher.screen {
 			p.screen.RemoveWorkspace(msg.deleted.ID)
 		}
+		if len(p.pending) > 0 && msg.err == nil {
+			m.runDetachedAsyncCmd(m.runWorkspaceChange(p, false))
+			return
+		}
 		p.set("Workspace deleted", msg.deleted.Name, "Project files are unchanged. Saved data can be restored.", "Recovery location:", msg.deleted.RecoveryPath)
-		p.buttons(ui.ActionBarButton{Label: "Undo", Action: "undo", Enabled: true, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Done", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
-		m.Feedback.NotifyInfo("Workspace removed. Backup: " + msg.deleted.RecoveryPath)
+		undo := "Undo"
+		if len(p.completed) > 1 {
+			undo = "Undo all"
+			lines := []string{fmt.Sprintf("Deleted %d saved workspaces", len(p.completed)), "Project files are unchanged. Recovery locations:"}
+			for _, d := range p.completed {
+				lines = append(lines, d.ProjectDir+" : "+d.RecoveryPath)
+			}
+			p.set(lines...)
+		}
+		p.buttons(ui.ActionBarButton{Label: undo, Action: "undo", Enabled: true, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Done", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
+		if len(p.completed) == 1 {
+			m.Feedback.NotifyInfo("Workspace removed. Backup: " + msg.deleted.RecoveryPath)
+		}
 	}
 	if fileio.WriteCommitted(msg.err) {
 		m.Feedback.NotifyErrorDetail("Workspace change applied. Crude could not confirm the save.", msg.err.Error())

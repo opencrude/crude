@@ -61,7 +61,7 @@ func runSoleCompletionVisual(t *testing.T, headless bool, width, height int) {
 	engine.base.mu.Unlock()
 	ctx, cancel := context.WithCancel(t.Context())
 	m = &soleCompletionVisualModel{featureVisualModel: &featureVisualModel{
-		controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shells[0].app}, ctx: ctx, path: path},
+		controlVisualModel: &controlVisualModel{App: shells[0].app, ctx: ctx, path: path},
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_SOLE_RESULT"),
 	}, retained: retained}
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}

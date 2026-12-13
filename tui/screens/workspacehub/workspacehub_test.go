@@ -122,12 +122,17 @@ func TestOverviewRefreshKeepsTotalsAndScroll(t *testing.T) {
 	host.Resize(100, 12)
 	host.MarkLayout()
 	host.Layout()
-	for range 2 {
-		host.Deliver(OverviewID, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
+	refresh := overview.refresh.Bounds()
+	if refresh.Empty() || refresh.X+refresh.W != 99 || host.HitTest(98, 0) != overviewRefreshID {
+		t.Fatalf("Refresh does not meet the track: %v", refresh)
+	}
+	for _, point := range [][2]int{{98, 0}, {10, 5}} {
+		host.Handle(tea.MouseWheelMsg{X: point[0], Y: point[1], Button: tea.MouseWheelDown})
+		host.Layout()
 	}
 	scrolled := overview.scroll.model.Offset()
-	if scrolled == 0 {
-		t.Fatal("the Overview did not scroll")
+	if scrolled != 6 || !overview.refresh.Bounds().Empty() {
+		t.Fatalf("wheel over Refresh and the page: offset=%d button=%v", scrolled, overview.refresh.Bounds())
 	}
 	data.Loading = true
 	overview.SetData(data)
@@ -205,7 +210,7 @@ func TestStorageShowsCategoriesAndCleanups(t *testing.T) {
 			t.Fatalf("Storage is missing %q:\n%s", want, screen)
 		}
 	}
-	if bar := strings.Split(screen, "\n")[3]; !strings.Contains(bar, "█") || strings.Contains(bar, "·") {
+	if bar := strings.Split(screen, "\n")[2]; bar != strings.Repeat("█", 140) {
 		t.Fatalf("the size bar does not fill its row:\n%s", screen)
 	}
 	result := storage.HandleAction(ui.EventContext{}, ui.Action{ID: ActionCleanup + ":" + projectstore.StorageTemporary})
@@ -218,6 +223,86 @@ func TestStorageShowsCategoriesAndCleanups(t *testing.T) {
 	storage.SetData(data)
 	if !strings.Contains(paint(t, storage, 140, 30), "Working…") {
 		t.Fatal("a running cleanup is not shown")
+	}
+}
+
+func TestCompactReportsKeepActionsBesideTheTrack(t *testing.T) {
+	tokens := ui.NewTokenSet(theme.DefaultDark())
+	o := NewOverview(tokens)
+	now := time.Now()
+	o.SetData(OverviewData{Report: usageReport(now), Read: now})
+	s := NewStorage(tokens)
+	s.SetData(StorageData{Read: now, Report: projectstore.StorageReport{Bytes: 3 << 30, Categories: []projectstore.StorageCategory{
+		{ID: projectstore.StorageTemporary, Bytes: 1 << 30, Reclaimable: 1 << 30},
+		{ID: projectstore.StorageHistory, Bytes: 1 << 30},
+		{ID: projectstore.StorageWorktrees, Bytes: 1 << 30},
+	}}})
+	narrow := strings.Join(strings.Fields(paint(t, s, 40, 24)), " ")
+	if !strings.Contains(narrow, "Open sessions keep theirs.") {
+		t.Fatalf("the compact cleanup explanation is clipped: %s", narrow)
+	}
+	for _, w := range []int{20, 32, 40, 52, 94} {
+		header := strings.Split(paint(t, o, w, 7), "\n")[:2]
+		if !strings.HasPrefix(header[0], "Cost and use") || !strings.Contains(strings.Join(header, "\n"), "[ Refresh ]") {
+			t.Errorf("overview heading at %d: %v", w, header)
+		}
+		h := ui.NewHost(theme.DefaultDark(), s)
+		h.Resize(w, 7)
+		h.Layout()
+		s.scroll.model.ScrollTo(0)
+		h.MarkLayout()
+		h.Layout()
+		seen := map[*ui.Button]bool{}
+		for {
+			buf := surface.NewCellBuffer(w, 7)
+			h.Paint(buf)
+			for _, b := range s.buttons() {
+				r := b.Bounds()
+				if r.Empty() {
+					continue
+				}
+				if r.X+r.W != w-1 || h.HitTest(w-2, r.Y) != b.ID() || buf.Get(w-2, r.Y).Char != ']' {
+					t.Fatalf("%s does not meet the track at %d: %v", b.ID(), w, r)
+				}
+				seen[b] = true
+			}
+			if s.scroll.model.Offset() == s.scroll.model.MaxOffset() {
+				break
+			}
+			before := s.scroll.model.Offset()
+			h.Handle(tea.MouseWheelMsg{X: 1, Y: 4, Button: tea.MouseWheelDown})
+			h.Layout()
+			if s.scroll.model.Offset() <= before {
+				t.Fatal("scrolling did not advance")
+			}
+		}
+		if len(seen) != 4 {
+			t.Errorf("only %d of 4 Storage actions reachable at width %d", len(seen), w)
+		}
+	}
+}
+
+func TestOverviewEndSurvivesScrollbarReflow(t *testing.T) {
+	now := time.Now()
+	o := NewOverview(ui.NewTokenSet(theme.DefaultDark()))
+	report := usageReport(now)
+	report.Unreadable = 1
+	o.SetData(OverviewData{Report: report, Read: now})
+	h := ui.NewHost(theme.DefaultDark(), o)
+	// The track changes the tile grid from four columns to two.
+	h.Resize(78, 10)
+	h.Layout()
+	h.Focus(OverviewID)
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyEnd})
+	h.Layout()
+	buf := surface.NewCellBuffer(78, 10)
+	h.Paint(buf)
+	var last strings.Builder
+	for x := range 77 {
+		last.WriteRune(buf.Get(x, 9).Char)
+	}
+	if !strings.Contains(last.String(), "Crude could not read") {
+		t.Fatalf("the last note is unreachable: %q", last.String())
 	}
 }
 

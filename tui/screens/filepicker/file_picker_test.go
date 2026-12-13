@@ -56,7 +56,7 @@ func TestFilePickerFilterNeverUsesStaleTextSelectionAfterMouseEdit(t *testing.T)
 		}
 	}()
 	host.Handle(tea.KeyPressMsg{Code: 'a', Text: "a"})
-	host.Handle(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
+	host.Handle(tea.MouseClickMsg{X: 2, Y: 0, Button: tea.MouseLeft})
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	host.Handle(tea.KeyPressMsg{Code: 'p', Text: "p"})
 	if screen == nil {
@@ -79,12 +79,12 @@ func TestFilePickerDirectoryNavigationAndDoubleClick(t *testing.T) {
 	if !host.Focus(ListID) {
 		t.Fatal("could not focus tree")
 	}
-	first := host.Handle(tea.MouseClickMsg{X: 2, Y: 7, Button: tea.MouseLeft})
+	first := host.Handle(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
 	load := commandMessage[LoadMsg](t, first)
 	if load.Path != pickerPath("src") {
 		t.Fatalf("first click load=%#v", load)
 	}
-	second := host.Handle(tea.MouseClickMsg{X: 2, Y: 7, Button: tea.MouseLeft})
+	second := host.Handle(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
 	navigate := commandMessage[NavigateMsg](t, second)
 	if navigate.Path != pickerPath("src") {
 		t.Fatalf("double-click navigate=%#v", navigate)
@@ -117,7 +117,10 @@ func TestFolderPickerUsesFuzzySearchAndWorkspaceChrome(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 14)
 	host.Paint(buf)
 	painted := pickerBufferText(buf)
-	for _, want := range []string{"Crude", "OPEN WORKSPACE", "fuzzy-search", "Open Workspace", "src"} {
+	if strings.Contains(painted, "OPEN WORKSPACE") || strings.Contains(painted, "fuzzy-search") {
+		t.Fatal(painted)
+	}
+	for _, want := range []string{"Open Workspace", "New Folder", "src"} {
 		if !strings.Contains(painted, want) {
 			t.Fatalf("missing %q:\n%s", want, painted)
 		}
@@ -339,4 +342,36 @@ func pickerBufferText(buf *surface.CellBuffer) string {
 		result.WriteByte('\n')
 	}
 	return result.String()
+}
+
+func TestPickerFollowsLiveIconPreferenceWithoutResettingNavigation(t *testing.T) {
+	s, h := pickerHost(t, ModeFolder)
+	s.SetDrives([]string{`C:\`, `D:\`})
+	h.Focus(ListID)
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	for _, width := range []int{90, 40} {
+		h.Resize(width, 14)
+		for _, enabled := range []bool{false, true, false} {
+			th := theme.DefaultDark()
+			th.Tree.Config.UseNerdFont = &enabled
+			h.SetTheme(th)
+			h.Layout()
+			b := surface.NewCellBuffer(width, 14)
+			h.Paint(b)
+			cancel, ok := s.actions.ButtonBounds("filepicker.cancel")
+			create := s.newFolder.Bounds()
+			if !ok || create.X+create.W != s.actions.Bounds().X+cancel.X+cancel.W {
+				t.Fatalf("New Folder and Cancel edges differ: %v, %v in %v", create, cancel, s.actions.Bounds())
+			}
+			text := pickerBufferText(b)
+			for _, glyph := range []string{"\uf07c", "\uf0a0", "\uf07b", "\ueec7"} {
+				if strings.Contains(text, glyph) != enabled {
+					t.Fatalf("font %v glyph %q:\n%s", enabled, glyph, text)
+				}
+			}
+			if !strings.Contains(text, "New Folder") || !strings.Contains(text, "D:") || s.FocusedPath() != pickerPath("src") {
+				t.Fatalf("width %d: changed location or lost controls:\n%s", width, text)
+			}
+		}
+	}
 }

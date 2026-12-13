@@ -85,7 +85,7 @@ func TestSessionMemoryVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	remoteJourneyCreate(t, shell)
 	shell.app.openSessionSettings()
-	model := &sessionMemoryVisualModel{captureShell: captureShell{App: shell.app}}
+	model := &sessionMemoryVisualModel{App: shell.app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	shell.app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

@@ -500,6 +500,9 @@ func deriveEntities(record *Record) {
 }
 
 func writeRecordTx(ctx context.Context, tx *sql.Tx, record Record, expected int64, op, sessionID string) error {
+	if err := checkRemovedEvidence(ctx, tx, record.Evidence); err != nil {
+		return err
+	}
 	if (op == "remember" || op == "update") && (record.Kind == KindLesson || record.Source == SourceAuto) {
 		observations, err := groundedEvidenceTx(ctx, tx, record.Evidence)
 		if err != nil {
@@ -658,25 +661,36 @@ func (st *Store) Supersede(ctx context.Context, id string, expectedRevision int6
 // history. expectedRevision fences a change the user has not seen. A memory
 // that no longer exists is already removed.
 func (st *Store) Delete(ctx context.Context, id string, expectedRevision int64) error {
-	if expectedRevision <= 0 {
-		return fmt.Errorf("%w: expected_revision is required", ErrRevisionConflict)
+	return st.DeleteRecords(ctx, []RevisionRef{{ID: id, Revision: expectedRevision}})
+}
+
+// DeleteRecords commits the reviewed group together. A stale member rolls
+// back the entire group, including the search index and revision history.
+func (st *Store) DeleteRecords(ctx context.Context, refs []RevisionRef) error {
+	if len(refs) == 0 {
+		return errors.New("select a memory to delete")
 	}
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var revision int64
-	switch err := tx.QueryRowContext(ctx, `SELECT revision FROM workspace_memories WHERE id=?`, id).Scan(&revision); {
-	case errors.Is(err, sql.ErrNoRows):
-		return nil
-	case err != nil:
-		return err
-	case revision != expectedRevision:
-		return fmt.Errorf("%w: %s expected %d current %d", ErrRevisionConflict, id, expectedRevision, revision)
-	}
-	if err := deleteRecord(ctx, tx, id); err != nil {
-		return err
+	for _, ref := range refs {
+		if ref.ID == "" || ref.Revision <= 0 {
+			return fmt.Errorf("%w: expected_revision is required", ErrRevisionConflict)
+		}
+		var revision int64
+		switch err := tx.QueryRowContext(ctx, `SELECT revision FROM workspace_memories WHERE id=?`, ref.ID).Scan(&revision); {
+		case errors.Is(err, sql.ErrNoRows):
+			continue
+		case err != nil:
+			return err
+		case revision != ref.Revision:
+			return fmt.Errorf("%w: %s expected %d current %d", ErrRevisionConflict, ref.ID, ref.Revision, revision)
+		}
+		if err := deleteRecord(ctx, tx, ref.ID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -698,7 +712,19 @@ func deleteRecord(ctx context.Context, tx *sql.Tx, id string) error {
 
 // DeleteEpisode permanently removes one episode at the user's request.
 func (st *Store) DeleteEpisode(ctx context.Context, id string) error {
-	_, err := st.db.ExecContext(ctx, `DELETE FROM memory_episodes WHERE id=?`, id)
+	return st.DeleteEpisodes(ctx, []string{id})
+}
+
+// DeleteEpisodes removes a reviewed set in one statement.
+func (st *Store) DeleteEpisodes(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return errors.New("select an episode to delete")
+	}
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	_, err = st.db.ExecContext(ctx, `DELETE FROM memory_episodes WHERE id IN (SELECT value FROM json_each(?))`, string(data))
 	return err
 }
 

@@ -386,11 +386,11 @@ func (m memoryStore) InspectMemory(ctx context.Context, id string) (workspace.Me
 func (m memoryStore) PinMemory(ctx context.Context, id string, expectedRevision int64, pinned bool) error {
 	return m.w.rpc().PinMemory(ctx, id, expectedRevision, pinned)
 }
-func (m memoryStore) DeleteMemory(ctx context.Context, id string, expectedRevision int64) error {
-	return m.w.rpc().DeleteMemory(ctx, id, expectedRevision)
+func (m memoryStore) DeleteMemory(ctx context.Context, targets []memory.RevisionRef) error {
+	return m.w.rpc().DeleteMemory(ctx, targets)
 }
-func (m memoryStore) DeleteMemoryEpisode(ctx context.Context, id string) error {
-	return m.w.rpc().DeleteMemoryEpisode(ctx, id)
+func (m memoryStore) DeleteMemoryEpisode(ctx context.Context, ids []string) error {
+	return m.w.rpc().DeleteMemoryEpisode(ctx, ids)
 }
 func (m memoryStore) CorrectMemory(ctx context.Context, replacement memory.Record) (memory.Record, error) {
 	return m.w.rpc().CorrectMemory(ctx, replacement)
@@ -408,11 +408,15 @@ func (w *Workspace) InspectMemory(ctx context.Context, id string) (workspace.Mem
 func (w *Workspace) PinMemory(ctx context.Context, id string, expectedRevision int64, pinned bool) error {
 	return memoryStore{w: w}.PinMemory(ctx, id, expectedRevision, pinned)
 }
-func (w *Workspace) DeleteMemory(ctx context.Context, id string, expectedRevision int64) error {
-	return memoryStore{w: w}.DeleteMemory(ctx, id, expectedRevision)
+
+// DeleteMemory removes the reviewed revisions as one transaction in this attachment.
+func (w *Workspace) DeleteMemory(ctx context.Context, targets []memory.RevisionRef) error {
+	return memoryStore{w: w}.DeleteMemory(ctx, targets)
 }
-func (w *Workspace) DeleteMemoryEpisode(ctx context.Context, id string) error {
-	return memoryStore{w: w}.DeleteMemoryEpisode(ctx, id)
+
+// DeleteMemoryEpisode removes the selected episode IDs from this attachment.
+func (w *Workspace) DeleteMemoryEpisode(ctx context.Context, ids []string) error {
+	return memoryStore{w: w}.DeleteMemoryEpisode(ctx, ids)
 }
 func (w *Workspace) CorrectMemory(ctx context.Context, replacement memory.Record) (memory.Record, error) {
 	return memoryStore{w: w}.CorrectMemory(ctx, replacement)

@@ -33,7 +33,7 @@ func TestComposerChipVisualAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := &composerChipVisualModel{captureShell: captureShell{App: app}, t: t, ref: ref}
+	model := &composerChipVisualModel{App: app, t: t, ref: ref}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -97,7 +97,7 @@ func TestAISetupReminderVisualAcceptance(t *testing.T) {
 	})
 	ws.LSPMgr.SetRuntime(noopLSPRuntime{})
 	loadOnboarding(t, app)
-	model := &aiSetupVisualModel{captureShell: captureShell{App: app}}
+	model := &aiSetupVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {

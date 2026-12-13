@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -124,9 +125,7 @@ func (k *kernel) launch(ctx context.Context, gen uint64) (*process, error) {
 		base = newEnvironment(base.merge(map[string]string{"PATH": bin + string(filepath.ListSeparator) + "$PATH"}), runtime.GOOS)
 	}
 	overrides := map[string]string{}
-	for key, value := range k.spec.Env {
-		overrides[key] = value
-	}
+	maps.Copy(overrides, k.spec.Env)
 	// jupyter_server names the notebook, and ipykernel ends itself when the
 	// parent process (this core) is gone.
 	overrides["JPY_SESSION_NAME"] = k.notebook

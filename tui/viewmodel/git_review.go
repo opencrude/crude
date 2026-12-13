@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"crude/workspace/gitrepo"
@@ -155,10 +156,12 @@ func (m *App) openGitReviewAt(service shellport.GitService, root, scope, reveal 
 	view.screen.SetScope(scope)
 	view.reveal = reveal
 	m.activateGitReviewTab(view)
-	if exact {
+	if exact && (m.git.panel == nil || root != m.git.panel.Snapshot().RepositoryRoot) {
 		m.showGitReviewChanges(view, nil, "")
 		return m.loadGitWorkingReview(view, revealFile)
 	}
+	// The panel's repository: the changes loader fills this review with the
+	// files in view first, like the panel itself.
 	return m.loadGitPanelReview(view)
 }
 
@@ -166,16 +169,19 @@ func (m *App) loadGitPanelReview(view *gitReviewView) tea.Cmd {
 	var files []gitdiff.File
 	branch := ""
 	if m.git.panel != nil {
-		files = m.git.panel.PreparedList()
+		// A copy: the changes loader updates its list in place.
+		files = slices.Clone(m.git.panel.PreparedList())
 		branch = m.git.panel.Snapshot().Branch
 	}
 	m.showGitReviewChanges(view, files, branch)
 	if m.git.panel != nil {
-		view.screen.SetLoading(m.git.panel.PreparationPending())
+		// Before the first publication the list is still being read.
+		view.screen.SetLoading(len(files) == 0 && len(m.git.panel.Snapshot().Changes) > 0)
 		if err := m.git.panel.PreparationError(); err != "" {
 			view.screen.SetError(errors.New(err))
 		}
 	}
+	m.git.changes.dirty = true
 	return m.refreshSourceControl()
 }
 

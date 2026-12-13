@@ -13,6 +13,9 @@ import (
 // and ClipStack were dead in the WM path (the compositor owns clip/z-order and
 // nothing consumes per-window opacity).
 type RenderContext struct {
+	// ViewportWidth is the usable shell width, independent of the window size.
+	ViewportWidth int
+
 	// Theme provides the current color scheme and styles.
 	Theme *theme.Theme
 

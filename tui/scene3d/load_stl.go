@@ -59,7 +59,7 @@ func loadBinarySTL(data []byte) (*Mesh, error) {
 	}
 	m := &Mesh{Positions: make([]Vec3, 0, 3*n), Triangles: make([][3]uint32, 0, n)}
 	f32 := func(b []byte) float64 { return float64(math.Float32frombits(binary.LittleEndian.Uint32(b))) }
-	for i := uint64(0); i < n; i++ {
+	for i := range n {
 		rec := data[84+50*i : 84+50*i+50]
 		base := uint32(len(m.Positions))
 		for k := range 3 {

@@ -208,6 +208,9 @@ func TestPanelTimelineUsesUserLanguageAndFilter(t *testing.T) {
 		{ID: "e1", CreatedAt: now.AddDate(0, 0, -1).UnixNano(), Kind: "baseline"},
 	}, "3 changes recorded since Nov 26 · 3.0 MB on disk", "")
 	screen := paint(t, host, 120, 14)
+	if line := strings.Split(screen, "\n")[p.eventsBox.Bounds().Y]; !strings.HasPrefix(line, "Bisi changed") {
+		t.Fatalf("timeline starts after the filter column: %q", line)
+	}
 	for _, want := range []string{"All changes ▾", "Bisi changed 2 files", "Changed outside agents · 1 file", "History started", "3 changes recorded", "Undo changes…", "Restore to here…"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("timeline is missing %q:\n%s", want, screen)
@@ -217,6 +220,35 @@ func TestPanelTimelineUsesUserLanguageAndFilter(t *testing.T) {
 		if strings.Contains(screen, internal) {
 			t.Fatalf("timeline shows internal text %q:\n%s", internal, screen)
 		}
+	}
+	host.Focus(EventsID)
+	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	screen = paint(t, host, 120, 14)
+	if strings.Count(screen, "[x]") != 3 || !strings.Contains(screen, "[ Copy 3 ]") || !strings.Contains(screen, "[ Clear ]") || strings.Contains(screen, "Undo changes…") || strings.Contains(screen, "Restore to here…") {
+		t.Fatalf("timeline group must offer Copy and Clear, not a single restore:\n%s", screen)
+	}
+	for _, w := range []int{24, 40} {
+		narrow := paint(t, host, w, 7)
+		if !strings.HasPrefix(narrow, "[ All changes") || !strings.Contains(narrow, "3 selected") ||
+			!strings.Contains(narrow, "[ Copy 3 ]  [ Clear ]") || !strings.Contains(narrow, "[x]") {
+			t.Fatalf("selection controls or rows lost at %d:\n%s", w, narrow)
+		}
+	}
+	paint(t, host, 120, 14)
+	var copied string
+	host.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	for _, action := range []string{ui.SelectionCopy, ui.SelectionClear} {
+		button, ok := p.selection.ButtonBounds(action)
+		if !ok || button.Empty() {
+			t.Fatalf("missing selection action %s", action)
+		}
+		x := p.selection.Bounds().X + button.X + 2
+		host.Handle(tea.MouseClickMsg{X: x, Y: 0, Button: tea.MouseLeft})
+		host.Handle(tea.MouseReleaseMsg{X: x, Y: 0, Button: tea.MouseLeft})
+		host.Layout()
+	}
+	if strings.Count(copied, "\n") != 2 || !strings.Contains(copied, "Bisi changed") || !strings.Contains(copied, "History started") || p.events.Marks().Count() != 0 || p.restore.Bounds().Empty() {
+		t.Fatalf("copy or deselect failed: %q", copied)
 	}
 	p.SetMode(ModeAgent)
 	p.SetAgent(AgentRef{SessionID: "s", AgentID: "a1", Name: "Bisi"})
@@ -243,10 +275,15 @@ func TestPanelFocusOrderReachesEveryAction(t *testing.T) {
 	if got := p.FocusOrder(); strings.Join(ids(got), " ") != strings.Join(ids(want), " ") {
 		t.Fatalf("wide focus order = %v, want %v", got, want)
 	}
-	paint(t, host, 80, 20)
 	want = []ui.ComponentID{FilterID, KeptID, UndoButtonID, RestoreButtonID, EventsID}
-	if got := p.FocusOrder(); strings.Join(ids(got), " ") != strings.Join(ids(want), " ") {
-		t.Fatalf("narrow focus order = %v, want %v", got, want)
+	for _, w := range []int{20, 32, 80} {
+		screen := paint(t, host, w, 7)
+		if got := p.FocusOrder(); strings.Join(ids(got), " ") != strings.Join(ids(want), " ") {
+			t.Fatalf("narrow focus order = %v, want %v\n%s", got, want, screen)
+		}
+		if !strings.HasPrefix(screen, "[ All changes") || p.eventsBox.Bounds().H < 2 {
+			t.Fatalf("narrow history lost the filter or list:\n%s", screen)
+		}
 	}
 	// The baseline has nothing earlier to undo.
 	p.SelectEvent("e1")
@@ -340,6 +377,9 @@ func TestPanelHeadingKeepsALongTitleWhole(t *testing.T) {
 	restore, okRestore := host.ScreenRect(RestoreButtonID)
 	if !okUndo || !okRestore || undo.Y != restore.Y || undo.Empty() {
 		t.Fatalf("row actions are not on one row: %v %v", undo, restore)
+	}
+	if preview := p.preview.Bounds(); p.headerRow.X != preview.X || restore.X+restore.W != preview.X+preview.W {
+		t.Fatalf("heading and actions must meet the preview edges: %v %v over %v", p.headerRow, restore, preview)
 	}
 }
 

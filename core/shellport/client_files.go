@@ -16,7 +16,7 @@ import (
 // external methods explicitly invoke trusted same-user read authority.
 type ClientFiles interface {
 	BrowseDirectory(context.Context, string) ([]coreprotocol.ClientDirectoryEntry, error)
-	BrowseExternalDirectory(context.Context, string) ([]coreprotocol.ClientDirectoryEntry, error)
+	BrowseExternalDirectory(context.Context, string) (coreprotocol.ExternalDirectory, error)
 	CatalogFiles(context.Context, bool) (pathbrowse.Catalog, error)
 	ReadClientFile(context.Context, string) ([]byte, error)
 	ReadExternalClientFile(context.Context, string) ([]byte, error)

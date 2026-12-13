@@ -133,38 +133,50 @@ func gitLinkAtOID(root, rel, oid string) bool {
 	if !gitLogHash(oid) {
 		return false
 	}
+	head, ok := gitLinkHead(root, rel)
+	return ok && head == oid
+}
+
+// gitLinkHead reads the commit a submodule worktree has checked out from a
+// detached HEAD or a loose branch ref. Packed refs, linked worktrees and
+// reftable need Git's resolver and report false.
+func gitLinkHead(root, rel string) (string, bool) {
 	path := root
 	for segment := range strings.SplitSeq(rel, "/") {
 		path = filepath.Join(path, segment)
 		info, err := os.Lstat(path)
 		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return false
+			return "", false
 		}
 	}
 	dir, ok := gitWorktreeDir(path)
 	if !ok {
-		return false
+		return "", false
 	}
 	head, err := os.ReadFile(filepath.Join(dir, "HEAD"))
 	if err != nil {
-		return false
+		return "", false
 	}
 	value := strings.TrimSpace(string(head))
 	ref, symbolic := strings.CutPrefix(value, "ref:")
 	if !symbolic {
-		return value == oid
+		return value, gitLogHash(value)
 	}
 	ref = strings.TrimSpace(ref)
 	if !strings.HasPrefix(ref, "refs/heads/") || plumbing.ReferenceName(ref).Validate() != nil {
-		return false
+		return "", false
 	}
 	// Linked worktrees and reftable installations need Git's ref resolver.
 	if _, err := os.Lstat(filepath.Join(dir, "commondir")); !os.IsNotExist(err) {
-		return false
+		return "", false
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "reftable")); !os.IsNotExist(err) {
-		return false
+		return "", false
 	}
 	loose, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(ref)))
-	return err == nil && strings.TrimSpace(string(loose)) == oid
+	if err != nil {
+		return "", false
+	}
+	oid := strings.TrimSpace(string(loose))
+	return oid, gitLogHash(oid)
 }

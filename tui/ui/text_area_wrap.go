@@ -59,7 +59,7 @@ func (e *textAreaEngine) wrapped(width int) *textAreaWrap {
 			// A full final row has no cell for its following insertion
 			// boundary. The extra row is geometry, not a source newline.
 			end := len(line)
-			rows = append(rows, rendering.RuneWrapRow{RuneRange: rendering.RuneRange{Start: end, End: end}})
+			rows = append(rows, rendering.RuneWrapRow{Start: end, End: end})
 		}
 		w.lines[i] = wrappedTextLine{flat: flat, first: w.count, rows: rows}
 		w.count += len(rows)

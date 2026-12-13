@@ -94,7 +94,7 @@ func desktopTargetName(source string) string {
 func cacheDesktopTarget(ctx context.Context, files shellport.ClientFiles, source, cache string, directory bool) (string, error) {
 	local := filepath.Join(cache, desktopTargetName(source))
 	if directory {
-		entries, err := files.BrowseExternalDirectory(ctx, source)
+		listingPage, err := files.BrowseExternalDirectory(ctx, source)
 		if err != nil {
 			return "", err
 		}
@@ -106,7 +106,7 @@ func cacheDesktopTarget(ctx context.Context, files shellport.ClientFiles, source
 		}
 		var listing strings.Builder
 		fmt.Fprintf(&listing, "Client-local preview of core folder:\n%s\n\nNo project folder was copied. Open individual files in Crude to download them.\n\n", source)
-		for _, entry := range entries {
+		for _, entry := range listingPage.Entries {
 			if listing.Len() >= 64<<10 {
 				listing.WriteString("\nListing clipped. Browse the complete folder in Crude.\n")
 				break

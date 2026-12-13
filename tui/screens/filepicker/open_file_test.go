@@ -91,7 +91,7 @@ func TestOpenFileKeyboardSelectsDocumentWithoutAttach(t *testing.T) {
 
 func TestOpenFileMouseArmsThenOpensExactFile(t *testing.T) {
 	screen, host := pickerHost(t, ModeOpenFile)
-	click := tea.MouseClickMsg{X: 3, Y: 9, Button: tea.MouseLeft}
+	click := tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y + 2, Button: tea.MouseLeft}
 	first := host.Handle(click)
 	if first.Cmd != nil || !first.Handled || screen.FocusedPath() != pickerPath("a.txt") {
 		t.Fatalf("first click must only select file: %#v path=%q", first, screen.FocusedPath())
@@ -125,11 +125,11 @@ func TestOpenFileDirectoriesAndEmptyStateCannotConfirm(t *testing.T) {
 	if result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); result.Cmd != nil {
 		t.Fatalf("folder enabled Open File: %#v", result)
 	}
-	load := commandMessage[LoadMsg](t, host.Handle(tea.MouseClickMsg{X: 3, Y: 7, Button: tea.MouseLeft}))
+	load := commandMessage[LoadMsg](t, host.Handle(tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft}))
 	if load.Path != pickerPath("src") {
 		t.Fatalf("folder click did not expand: %#v", load)
 	}
-	nav := commandMessage[NavigateMsg](t, host.Handle(tea.MouseClickMsg{X: 3, Y: 7, Button: tea.MouseLeft}))
+	nav := commandMessage[NavigateMsg](t, host.Handle(tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft}))
 	if !nav.ValidFor(screen) || nav.Path != pickerPath("src") {
 		t.Fatalf("folder double click did not navigate: %#v", nav)
 	}
@@ -151,15 +151,12 @@ func TestOpenFilePaintAndSemanticsDescribeDocumentIntent(t *testing.T) {
 			buf := surface.NewCellBuffer(width, 18)
 			host.Paint(buf)
 			text := pickerBufferText(buf)
-			for _, want := range []string{"OPEN FILE", "Choose a file to open in this pane", "Open File", "Cancel", "a.txt"} {
+			for _, want := range []string{"Search files and folders", "Open File", "Cancel", "a.txt"} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("width=%d missing %q:\n%s", width, want, text)
 				}
 			}
-			if width == 100 && !strings.Contains(text, "Choose a file to open in this pane · fuzzy-search as you type") {
-				t.Fatalf("missing complete subtitle:\n%s", text)
-			}
-			for _, unwanted := range []string{"ATTACH", "Attach", "conversation", "selected"} {
+			for _, unwanted := range []string{"fuzzy-search", "OPEN FILE", "ATTACH", "Attach", "conversation", "selected"} {
 				if strings.Contains(text, unwanted) {
 					t.Fatalf("document chrome contains %q:\n%s", unwanted, text)
 				}
@@ -197,7 +194,7 @@ func TestOpenFileSearchAndDirectoryIntentsRetainOwnerFences(t *testing.T) {
 	if !screen.BeginAsyncDirectoryExpandFor(load.Path, load.Intent()) {
 		t.Fatal("current expansion did not start")
 	}
-	if result := host.Handle(tea.MouseClickMsg{X: 3, Y: 8, Button: tea.MouseLeft}); result.Cmd != nil {
+	if result := host.Handle(tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y + 1, Button: tea.MouseLeft}); result.Cmd != nil {
 		t.Fatalf("file activated during directory load: %#v", result)
 	}
 	screen.Close()
@@ -245,7 +242,7 @@ func TestOpenFileFailedNavigationKeepsSearchRows(t *testing.T) {
 
 func TestAttachModeStillTogglesMultipleFilesOnSingleClick(t *testing.T) {
 	screen, host := pickerHost(t, ModeFile)
-	for _, click := range []tea.MouseClickMsg{{X: 3, Y: 9, Button: tea.MouseLeft}, {X: 3, Y: 10, Button: tea.MouseLeft}} {
+	for _, click := range []tea.MouseClickMsg{{X: 3, Y: screen.tree.Bounds().Y + 2, Button: tea.MouseLeft}, {X: 3, Y: screen.tree.Bounds().Y + 3, Button: tea.MouseLeft}} {
 		toggle := commandMessage[ToggleMsg](t, host.Handle(click))
 		if !toggle.ValidFor(screen) || !screen.TogglePath(toggle.Path) {
 			t.Fatal("attach click failed to toggle")

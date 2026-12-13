@@ -37,6 +37,7 @@ type Screen struct {
 	table           *ui.Table
 	detail          *ui.TextArea
 	bar             *ui.ActionBar
+	selection       *ui.ActionBar
 	scroll          *ui.ScrollbarControl
 	snapshot        workspace.BoardSnapshot
 	page            string
@@ -71,22 +72,31 @@ func New(th *theme.Theme) *Screen {
 		{ID: "reports", Label: "Reports"},
 	}, "threads")
 	screen.filter = ui.NewFilterField("boardbrowser/filter", tokens)
-	screen.filter.SetPlaceholder("Search workspace communication")
+	screen.filter.SetPlaceholder("Search board")
+	screen.filter.SetPromptPlacement(ui.PromptEnd)
 	screen.table = ui.NewTable("boardbrowser/table", tokens)
+	screen.table.SetSurfaceBackground(ui.ColorBg)
 	screen.table.SetShowHeader(true)
+	screen.table.SetMarkStyle(ui.RowChecksOnSelection)
+	screen.table.SetRowActions("board.row-menu")
 	screen.table.SetActivateAction("board.inspect")
 	screen.detail = ui.NewTextArea("boardbrowser/detail", tokens, true)
 	screen.detail.SetReadOnly(true)
 	screen.detail.SetLinks(true)
+	screen.selection = ui.NewSelectionBar("boardbrowser/selection", tokens)
 	screen.bar = ui.NewActionBar("boardbrowser/actions", tokens)
+	screen.bar.SetSurfaceBackground(ui.ColorBg)
 	screen.bar.SetAlignEnd(false)
 	screen.bar.SetBubbleTab(true)
 	screen.narrowActions = ui.NewList("boardbrowser/action-list", tokens)
+	screen.narrowActions.SetDefaultRowBackground(ui.ColorBg)
+	screen.narrowActions.SetFlushRows(true)
 	screen.narrowActions.SetActivateAction("board.action")
 	screen.narrowActions.SetActivateOnClick(true)
 	screen.overflowActions = ui.NewButton("boardbrowser/more", "More", "board.menu")
 	screen.overflowActions.SetVariant(ui.VariantSecondary)
 	screen.scroll = ui.NewScrollbarControl("boardbrowser/scroll", screen.table.Scroll(), tokens)
+	screen.scroll.SetSurfaceBackground(ui.ColorBg)
 	screen.SetTokens(tokens)
 	screen.updateRows()
 	return screen
@@ -97,9 +107,12 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.tabs.SetTokens(tokens)
 	s.filter.SetTokens(tokens)
+	s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
+	s.filter.SetPromptColor(tokens.Color(ui.ColorAccent))
 	s.table.SetTokens(tokens)
 	s.detail.SetTokens(tokens)
 	s.bar.SetTokens(tokens)
+	s.selection.SetTokens(tokens)
 	s.narrowActions.SetTokens(tokens)
 	s.overflowActions.SetTokens(tokens)
 	s.overflowActions.SetSurfaceBackground(tokens.Color(ui.ColorBg))
@@ -247,6 +260,9 @@ func (s *Screen) updateRows() {
 	if s.snapshot.Page.Snapshot > s.snapshot.Page.HumanReadThrough {
 		buttons = append(buttons, ui.ActionBarButton{Label: "Mark viewed read", Action: "board.mark-read", Enabled: true})
 	}
+	for i := range buttons {
+		buttons[i].Variant = ui.VariantSecondary
+	}
 	s.bar.SetButtons(buttons...)
 	s.actionSpecs = buttons
 	items := make([]ui.ListItem, 0, len(buttons)+1)
@@ -359,6 +375,10 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	s.SetBounds(rect)
 	width, height := max(0, rect.W), max(0, rect.H)
 	headerW := max(0, width-s.dockHeaderInset)
+	marked := s.table.Marks().Count()
+	if s.thread != "" || s.actionsMenu {
+		marked = 0
+	}
 	barWidth := s.bar.Measure(ctx, ui.Loose(1000, 1)).W
 	canShare := height > ui.StripHeight+2
 	fullActions := canShare && width >= barWidth+14
@@ -370,7 +390,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	}
 	s.compactActions = !shared && barWidth > width
 	barH := 0
-	if !shared {
+	if !shared && marked == 0 {
 		barH = 1
 		if s.compactActions {
 			barH = len(s.actionSpecs)
@@ -380,7 +400,15 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	footerY := height - barH
 	s.statusY = max(0, footerY-1)
 	filterY := min(ui.StripHeight, s.statusY)
-	if shared {
+	s.selection.Layout(ctx, ui.Rect{})
+	if marked > 0 {
+		s.bar.Layout(ctx, ui.Rect{})
+		s.overflowActions.Layout(ctx, ui.Rect{})
+		s.narrowActions.Layout(ctx, ui.Rect{})
+		row := ui.Rect{Y: filterY, W: width, H: min(1, height-filterY)}
+		row.W = s.selection.LayoutSelection(ctx, row, 0, marked)
+		s.filter.Layout(ctx, row)
+	} else if shared {
 		filterW := max(0, width-barWidth-2)
 		s.bar.SetAlignEnd(false)
 		actions := ui.Rect{X: filterW + 2, Y: filterY, W: barWidth, H: min(1, height-filterY)}
@@ -404,12 +432,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	bodyY := min(filterY+1, s.statusY)
 	body := ui.Rect{Y: bodyY, W: width, H: max(0, s.statusY-bodyY)}
 	s.detail.Layout(ctx, body)
-	barW := 0
-	if s.scroll.NeededForViewport(body.H) {
-		barW = min(ui.ScrollbarWidth, width)
-	}
-	s.table.Layout(ctx, ui.Rect{Y: body.Y, W: max(0, width-barW), H: body.H})
-	s.scroll.Layout(ctx, ui.Rect{X: max(0, width-barW), Y: body.Y, W: barW, H: body.H})
+	s.table.Layout(ctx, s.scroll.LayoutRight(ctx, body, 1))
 	if s.actionsMenu {
 		s.narrowActions.Layout(ctx, ui.Rect{
 			Y: min(ui.StripHeight, height), W: width,
@@ -418,12 +441,36 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	}
 }
 
+// summary keeps complete counts and omits the hint if it does not fit.
+func (s *Screen) summary(width int) string {
+	var parts []string
+	if n := s.snapshot.Unread; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d unread", n))
+	}
+	if n := len(s.snapshot.Participants); n == 1 {
+		parts = append(parts, "1 agent")
+	} else if n > 1 {
+		parts = append(parts, fmt.Sprintf("%d agents", n))
+	}
+	const hint = "Agents receive messages automatically."
+	if len(parts) == 0 {
+		return hint
+	}
+	text := strings.Join(parts, " · ")
+	if full := text + " · " + hint; rendering.VisibleWidth(full) <= width {
+		return full
+	}
+	return text
+}
+
 // Paint fills the screen background and draws its status line.
 func (s *Screen) Paint(buffer *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
 	rect := s.Bounds()
 	ui.FillRect(buffer, originX, originY, rect, cell.BlankCell(s.tokens.Color(ui.ColorBg)))
-	text := fmt.Sprintf("%d unread · %d workspace agents · directed delivery is automatic",
-		s.snapshot.Unread, len(s.snapshot.Participants))
+	text := s.summary(rect.W)
+	if n := s.table.Marks().Count(); n > 0 && !s.selection.Bounds().Empty() {
+		text = fmt.Sprintf("%d selected", n)
+	}
 	role := ui.ColorMuted
 	if s.loading {
 		text = "Loading workspace communication…"
@@ -435,6 +482,9 @@ func (s *Screen) Paint(buffer *surface.CellBuffer, originX, originY int, _ ui.Pa
 	if len(s.snapshot.Participants) == 0 && len(s.snapshot.Page.Events) == 0 &&
 		!s.loading && s.errorText == "" {
 		text = "No workspace agents or communication yet."
+		if rendering.VisibleWidth(text) > rect.W {
+			text = "No agents or messages yet."
+		}
 	}
 	if s.statusStale && s.errorText == "" {
 		text = "Board is not up to date. Crude checks it again when it changes."
@@ -455,6 +505,9 @@ func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 		}
 	}
 
+	if event.IsKey() && event.Key.Code == tea.KeyEsc && !s.selection.Bounds().Empty() {
+		return s.table.Marks().ClearSelection(s.table.ID())
+	}
 	if event.IsKey() && event.Key.Code == tea.KeyEsc && s.actionsMenu {
 		return s.HandleAction(ui.EventContext{}, ui.Action{ID: "board.close-menu"})
 	}
@@ -467,8 +520,15 @@ func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 }
 
 // HandleAction opens the action menu, switches tabs and moves focus.
-func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
+	case ui.SelectionClear:
+		return s.table.Marks().ClearSelection(s.table.ID())
+	case ui.SelectionCopy:
+		return ui.EventResult{Handled: true, Cmd: ctx.CopyText(CopyRows(s.table.MarkedRows()))}
+	case "board.row-menu":
+		row, _ := action.Payload.(ui.TableRow)
+		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return RowMenuMsg{Target: s, ID: row.ID} }}
 	case "board.menu":
 		s.actionsMenu = true
 		s.updateRows()
@@ -483,6 +543,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		mode, _ := action.Payload.(string)
 		if mode == "threads" || mode == "agents" || mode == "reports" {
 			s.actionsMenu = false
+			s.table.Marks().Clear()
 			s.page = mode
 			s.thread = ""
 			s.tabs.SetItems([]ui.TabItem{
@@ -528,6 +589,9 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 }
 
 func (s *Screen) actionComponent() ui.Component {
+	if !s.selection.Bounds().Empty() {
+		return s.selection
+	}
 	if s.moreActions {
 		return s.overflowActions
 	}
@@ -555,6 +619,19 @@ func (s *Screen) RowMenuAt(y int) (RowMenuMsg, bool) {
 	}
 	row, ok := s.table.ItemAtRow(y)
 	return RowMenuMsg{Target: s, ID: row.ID}, ok
+}
+
+// CopyRows formats the same cells for the selection bar and the row menu.
+func CopyRows(rows []ui.TableRow) string {
+	var lines []string
+	for _, row := range rows {
+		var cells []string
+		for _, cell := range row.Cells {
+			cells = append(cells, cell.Text)
+		}
+		lines = append(lines, strings.Join(cells, "\t"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // RowTable returns the mounted collection used to locate visible row menus.

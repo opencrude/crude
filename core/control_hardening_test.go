@@ -108,7 +108,7 @@ func TestControlGatewayReadRevisionAndBoundedMutationReceipt(t *testing.T) {
 	collect := func(result control.Result) string {
 		t.Helper()
 		var full strings.Builder
-		for i := 0; i < 256; i++ {
+		for i := range 256 {
 			var page inspect.Page
 			if result.Fault != nil || result.State != control.Committed || json.Unmarshal(result.Output, &page) != nil || page.View != control.DomainOutput || page.Returned == 0 {
 				t.Fatalf("invalid operation page %d: %s %v", i, result.State, result.Fault)

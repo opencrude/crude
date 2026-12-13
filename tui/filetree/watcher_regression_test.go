@@ -33,7 +33,7 @@ func TestTreeScrollbarHasContentGutter(t *testing.T) {
 	scroll := ui.NewScrollbarControl("sb", tree.Scroll(), tokens)
 
 	panelW := 30
-	contentW := SidebarContentWidth(panelW)
+	contentW := SidebarContentWidth(panelW, true)
 	tree.Layout(ui.LayoutContext{}, ui.Rect{W: contentW, H: 4})
 	scroll.Layout(ui.LayoutContext{}, ui.Rect{X: panelW - 1, Y: 0, W: 1, H: 4})
 
@@ -42,13 +42,13 @@ func TestTreeScrollbarHasContentGutter(t *testing.T) {
 	scroll.Paint(buf, 0, 0, ui.PaintContext{})
 
 	for y := range 4 {
-		gutter := buf.Get(contentW, y)
+		gutter := buf.Get(contentW-1, y)
 		if gutter.Char != ' ' && gutter.Char != 0 {
 			t.Fatalf("row %d gutter col=%q, want blank", y, string(gutter.Char))
 		}
-		sb := buf.Get(contentW+1, y)
+		sb := buf.Get(contentW, y)
 		if sb.Char == ' ' || sb.Char == 0 {
-			t.Fatalf("row %d expected scrollbar glyph at col %d", y, contentW+1)
+			t.Fatalf("row %d expected scrollbar glyph at col %d", y, contentW)
 		}
 	}
 }

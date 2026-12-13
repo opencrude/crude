@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"crude/agent/provider"
@@ -71,6 +72,9 @@ type CLIFlags struct {
 
 // ParseFlags parses os.Args flags into CLIFlags.
 func ParseFlags() CLIFlags {
+	if runtime.GOOS == "windows" {
+		flag.Bool("install", false, "Install this release for the current Windows user. Use --install [--yes] by itself.")
+	}
 	versionFlag := flag.Bool("version", false, "Print version and exit (no core or profile access)")
 	apiKeyFlag := flag.String("key", "", "API key for the selected provider account")
 	accountFlag := flag.String("account", "", "Explicit account ID for the selected provider")
@@ -104,6 +108,10 @@ func ParseFlags() CLIFlags {
 	performanceReportFlag := flag.Bool("performance-report", false, "Save a performance report from this computer's saved history, print its path and exit")
 	diagnosticsReportFlag := flag.Bool("diagnostics-report", false, "Save a diagnostics report for a bug report: logs, crash reports and the running core's state. Print its path and exit")
 	flag.Parse()
+	if f := flag.Lookup("install"); f != nil && f.Value.String() == "true" {
+		fmt.Fprintln(os.Stderr, "Use crude.exe --install [--yes] by itself.")
+		os.Exit(2)
+	}
 
 	return CLIFlags{
 		Version:              *versionFlag,

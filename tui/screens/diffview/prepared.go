@@ -75,6 +75,13 @@ func AcquirePreparation(ctx context.Context) (func(), error) {
 	}
 }
 
+// SyntaxAvailable reports whether path has a lexer, so a caller can skip
+// queuing syntax work for plain text.
+func SyntaxAvailable(path string) bool {
+	l := rendering.MatchLexer(path)
+	return l != nil && l.Config().Name != "fallback"
+}
+
 func prepareSyntax(ctx context.Context, path, source string) ([][]syntaxSpan, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

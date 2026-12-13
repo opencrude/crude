@@ -24,7 +24,7 @@ func TestEditorPolishNative(t *testing.T) {
 	}
 	app.setFocusEditor()
 	app.EditorState.Editor.SetCursorPosition(1, 2)
-	m := &polishCapture{captureShell: captureShell{App: app}}
+	m := &polishCapture{App: app}
 	program := tea.NewProgram(m)
 	app.SetProgram(program)
 	_, err := program.Run()

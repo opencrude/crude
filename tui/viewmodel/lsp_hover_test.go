@@ -148,8 +148,8 @@ func TestRestingPointerShowsRenderedSymbolDocumentation(t *testing.T) {
 	}
 	bold := false
 	for y, row := range strings.Split(paint, "\n") {
-		if x := strings.Index(row, "HOVER_SENTINEL"); x >= 0 {
-			bold = buf.Get(len([]rune(row[:x])), y).Attr&cell.AttrBold != 0
+		if before, _, ok := strings.Cut(row, "HOVER_SENTINEL"); ok {
+			bold = buf.Get(len([]rune(before)), y).Attr&cell.AttrBold != 0
 		}
 	}
 	if !bold {

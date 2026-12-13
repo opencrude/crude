@@ -117,10 +117,10 @@ func TestWheelOverHeadingAndGapColumnScrolls(t *testing.T) {
 	if got := s.list.inner.Scroll().Offset(); got != 3 {
 		t.Fatalf("wheel over icon column offset=%d want 3", got)
 	}
-	gapX := s.listWidth(ui.Rect{W: testW, H: testH})
-	host.Handle(tea.MouseWheelMsg{X: gapX, Y: 5, Button: tea.MouseWheelDown})
+	barX := s.listWidth(ui.Rect{W: testW, H: testH})
+	host.Handle(tea.MouseWheelMsg{X: barX, Y: 5, Button: tea.MouseWheelDown})
 	if got := s.list.inner.Scroll().Offset(); got != 6 {
-		t.Fatalf("wheel over gap column offset=%d want 6", got)
+		t.Fatalf("wheel over scrollbar offset=%d want 6", got)
 	}
 }
 
@@ -712,5 +712,46 @@ func TestResourcePathScrollAndClippedViewportUseOneHeightIndex(t *testing.T) {
 	buf = paintFrame(host, testW, testH)
 	if s.list.inner.Scroll().Offset() != 5 || !strings.Contains(rowText(buf, listTop), "Project 02") {
 		t.Fatal("wheel scrolling did not use terminal rows")
+	}
+}
+
+func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
+	for _, width := range []int{26, 54} {
+		items := []ui.ListItem{
+			{ID: "new", Icon: "+", Label: "New", Command: true},
+			{ID: "one", Label: "One", Icon: "+", Foldable: true, Folded: true, Detail: "now", Trailing: ui.RowBadges{"+3"}},
+			{ID: "two", Label: "Two", Icon: "+", Detail: "now", Subtitle: "/src"},
+		}
+		s, h := newTestScreen(t, items)
+		s.SetBadge("2")
+		h.SetViewportWidth(128)
+		s.EnableRowActions(true)
+		h.Resize(width, testH)
+		h.Layout()
+		h.Focus(ListID)
+		h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+		edge := width - 3 // divider and the row’s own padding
+		for _, marked := range []bool{false, true} {
+			if marked {
+				h.Handle(tea.KeyPressMsg{Code: tea.KeySpace})
+			}
+			h.Handle(tea.MouseMotionMsg{X: 7, Y: listTop + 2})
+			b := paintFrame(h, width, testH)
+			a, z := rowText(b, listTop+1), rowText(b, listTop+2)
+			if strings.Contains(a+z, "…") || b.Get(5, listTop+1).Char != 'O' || b.Get(5, listTop+2).Char != 'T' || b.Get(edge, 0).Char != '2' || b.Get(edge, listTop+1).Char != 'w' || b.Get(edge, listTop+2).Char != 'w' {
+				t.Fatalf("width %d marked %v: header, names or ages misaligned:\n%s", width, marked, strings.Join(paintedRows(b), "\n"))
+			}
+			for _, y := range []int{listTop, listTop + 1, listTop + 2, listTop + 3} {
+				if !b.Get(0, y).BG.Equal(b.Get(edge+1, y).BG) {
+					t.Fatalf("uneven row fill %d: %s", y, rowText(b, y))
+				}
+			}
+		}
+		h.SetViewportWidth(52)
+		h.Layout()
+		res := h.Handle(tea.MouseClickMsg{X: edge + 1, Y: listTop + 3, Button: tea.MouseLeft})
+		if res.Action == nil || res.Action.ID != ActionRowMenu || res.Action.Payload.(ui.ListItem).ID != "two" {
+			t.Fatalf("tap on path inset: %+v", res.Action)
+		}
 	}
 }

@@ -134,7 +134,7 @@ func runCodeActionVisual(t *testing.T, headless bool, width, height int) {
 	shell := newRemoteJourneyShell(t, coreRuntime, root)
 	m := &codeActionVisualModel{
 		featureVisualModel: &featureVisualModel{
-			controlVisualModel: &controlVisualModel{captureShell: captureShell{App: shell.app}, runtime: coreRuntime, root: root, path: path,
+			controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root, path: path,
 				ctx: t.Context(), completed: map[int]bool{}},
 			settled:    make(chan struct{}, 1),
 			resultPath: os.Getenv("CRUDE_CODE_ACTION_VISUAL_RESULT"),

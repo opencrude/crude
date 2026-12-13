@@ -81,6 +81,10 @@ func (b *IconButton) Tooltip() (string, Rect, bool) {
 
 // Attention marks stay distinguishable without color or a special font.
 var (
+	// NewFolderIcon identifies folder creation in tree and picker controls.
+	NewFolderIcon = ActionIcon{Text: "+", Nerd: "\ueec7"}
+	// AddIcon adds a resource to a collection.
+	AddIcon = ActionIcon{Text: "+", Nerd: "\uf067"}
 	// IncognitoIcon identifies a private session (nf-fa-mask).
 	IncognitoIcon = ActionIcon{Text: "Incognito ·", Nerd: "\uef07"}
 	// SuccessIcon marks a completed item in a status column.

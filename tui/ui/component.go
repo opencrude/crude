@@ -181,9 +181,13 @@ type Semantics struct {
 	Value       string
 }
 
+// CompactWidth identifies the phone presentation from usable terminal cells.
+func CompactWidth(width int) bool { return width > 0 && width <= 60 }
+
 // LayoutContext is passed to Measure/Layout.
 type LayoutContext struct {
-	Theme *theme.Theme
+	Theme   *theme.Theme
+	Compact bool // derived from the shell viewport, never a pane or list width
 }
 
 // PaintContext is passed to Paint.

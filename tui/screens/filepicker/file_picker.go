@@ -5,6 +5,7 @@ import (
 	"crude/text/textencoding"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ var ErrFolderCreationUnknown = errors.New("creation outcome unknown")
 
 const (
 	ScreenID     ui.ComponentID = "filepicker"
+	NewFolderID  ui.ComponentID = "filepicker/new-folder"
+	DrivesID     ui.ComponentID = "filepicker/drives"
 	FilterID     ui.ComponentID = "filepicker/filter"
 	BreadcrumbID ui.ComponentID = "filepicker/breadcrumb"
 	// ListID is retained as the public focus target name for callers and tests;
@@ -212,25 +215,30 @@ type Screen struct {
 	savePending      bool
 	saveUnknown      bool
 
-	model         *filetree.Model
-	browseModel   *filetree.Model
-	searchActive  bool
-	searchQuery   string
-	rankedRows    []ui.TreeItem
-	searchLimited bool
-	showHidden    bool
-	filter        *pickerFilter
-	folderName    *ui.TextField
-	saveModel     *ui.FormModel
-	saveForm      *ui.Form
-	saveStatus    *ui.Label
-	breadcrumb    *pickerBreadcrumb
-	tree          *pickerTree
-	scrollbar     *ui.ScrollbarControl
-	actions       *ui.ActionBar
-	actionConfig  string
-	focus         func(ui.ComponentID)
-	selected      map[string]bool
+	model           *filetree.Model
+	browseModel     *filetree.Model
+	searchActive    bool
+	searchQuery     string
+	rankedRows      []ui.TreeItem
+	searchLimited   bool
+	showHidden      bool
+	filter          *pickerFilter
+	folderName      *ui.TextField
+	drives          *locations
+	driveScroll     *ui.ScrollbarControl
+	locationDivider *ui.SplitDivider
+	newFolder       *ui.Button
+	createRow       int
+	saveModel       *ui.FormModel
+	saveForm        *ui.Form
+	saveStatus      *ui.Label
+	breadcrumb      *pickerBreadcrumb
+	tree            *pickerTree
+	scrollbar       *ui.ScrollbarControl
+	actions         *ui.ActionBar
+	actionConfig    string
+	focus           func(ui.ComponentID)
+	selected        map[string]bool
 }
 
 type pickerFilter struct {
@@ -257,7 +265,6 @@ type breadcrumbPart struct {
 type pickerBreadcrumb struct {
 	ui.Base
 	tokens                 *ui.TokenSet
-	icons                  *filetree.IconResolver
 	path                   string
 	status                 string
 	parts                  []breadcrumbPart
@@ -291,16 +298,30 @@ func New(th *theme.Theme) *Screen {
 		}
 		s.sync()
 	})
+	s.drives = &locations{List: ui.NewList(DrivesID, tokens), owner: s}
+	s.drives.SetActivateAction("filepicker.place")
+	s.drives.SetActivateOnClick(true)
+	s.drives.SetPointerTextSelectable(false)
+	s.driveScroll = ui.NewScrollbarControl(ui.NewID(DrivesID, "scroll"), s.drives.Scroll(), tokens)
+	s.driveScroll.SetSurfaceBackground(ui.ColorPopupBg)
+	s.driveScroll.SetPointerTargetSize(ui.ScrollbarWidth)
+	s.locationDivider = ui.NewSplitDivider(ui.NewID(DrivesID, "divider"), nil)
+	s.locationDivider.SetResizable(false)
+	s.locationDivider.SetColorRole(ui.ColorPopupDivider)
+	s.locationDivider.SetSurfaceBackground(ui.ColorPopupBg)
+	s.locationDivider.SetTokens(tokens)
+	s.newFolder = ui.NewButton(NewFolderID, ui.NewFolderIcon.Prefix(tokens.NerdFont(), "New Folder"), "filepicker.new-folder")
+	s.newFolder.SetTokens(tokens)
+	s.newFolder.SetVariant(ui.VariantSecondary)
 	s.folderName = ui.NewTextField(FolderNameID, tokens)
 	s.folderName.SetPlaceholder("Folder name")
+	s.folderName.SetBackgroundColor(ui.FilterSurface(tokens))
 	s.folderName.SetSubmitAction("filepicker.create.submit")
 	s.initSaveForm()
 	s.breadcrumb = &pickerBreadcrumb{
 		Base:   ui.NewBase(BreadcrumbID),
 		tokens: tokens,
-		icons:  filetree.NewIconResolver(),
 	}
-	s.breadcrumb.icons.ApplyTheme(th)
 	s.actions = ui.NewActionBar(ActionsID, tokens)
 	s.rebuildTree()
 	s.rebuildActions()
@@ -315,10 +336,11 @@ func (s *Screen) Open(root string, mode Mode, entries []Entry) {
 	s.discardAsyncDirectoryLoad()
 	s.openEpoch++
 	s.mode = mode
+	s.actions.SetWrap(true)
 	s.actions.SetAlignEnd(true)
-	s.actions.SetShowRule(mode == ModeSaveFile)
 	s.root = cleanAbs(root)
 	s.current = s.root
+	s.SetDrives(nil)
 	s.active = true
 	s.errText = ""
 	s.creating = false
@@ -662,7 +684,7 @@ func (s *Screen) IsCurrentIntent(epoch, sequence uint64) bool {
 func (s *Screen) Children() []ui.Component {
 	// The save form paints after the tree: its open encoding dropdown covers
 	// the rows above it.
-	return []ui.Component{s.filter, s.folderName, s.breadcrumb, s.tree, s.scrollbar, s.saveStatus, s.actions, s.saveForm}
+	return []ui.Component{s.drives, s.driveScroll, s.locationDivider, s.filter, s.newFolder, s.breadcrumb, s.tree, s.scrollbar, s.folderName, s.saveStatus, s.actions, s.saveForm}
 }
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
@@ -673,12 +695,19 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	if th := tokens.Theme(); th != nil {
 		s.th = th
 	}
+	s.drives.SetTokens(tokens)
+	s.driveScroll.SetTokens(tokens)
+	s.locationDivider.SetTokens(tokens)
+	s.drives.refreshIcons()
+	s.newFolder.SetLabel(ui.NewFolderIcon.Prefix(tokens.NerdFont(), "New Folder"))
+	s.newFolder.SetTokens(tokens)
 	s.filter.SetTokens(tokens)
 	s.folderName.SetTokens(tokens)
+	s.folderName.SetBackgroundColor(ui.FilterSurface(tokens))
 	s.saveForm.SetTokens(tokens)
 	s.saveStatus.SetTokens(tokens)
 	s.breadcrumb.SetTokens(tokens)
-	s.tree.SetTokens(tokens)
+	s.rebuildTree()
 	s.scrollbar.SetTokens(tokens)
 	s.actions.SetTokens(tokens)
 	s.filter.field.SetPrompt(ui.SearchGlyphEnd(tokens))
@@ -694,29 +723,28 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.saveStatus.Layout(ctx, ui.Rect{})
-	content := ui.Rect{W: r.W, H: maxInt(0, r.H-1)}
-	if s.creating {
-		s.saveForm.Layout(ctx, ui.Rect{})
-		s.filter.Layout(ctx, ui.Rect{})
-		s.tree.Layout(ctx, ui.Rect{})
-		s.scrollbar.Layout(ctx, ui.Rect{})
-		s.breadcrumb.Layout(ctx, pickerRect(content, 1, 4, r.W-2, 1))
-		s.folderName.Layout(ctx, pickerRect(content, 1, 6, r.W-2, 1))
-		s.actions.Layout(ctx, pickerRect(r, 0, r.H-1, r.W, 1))
-		s.sync()
-		return
+	s.actions.SetShowRule(s.mode == ModeSaveFile || s.mode == ModeFolder && !s.creating && r.H >= 7)
+	inset := 0
+	if s.mode == ModeFolder && r.W >= 32 {
+		inset = 1
 	}
+	actionW := max(0, r.W-2*inset)
+	s.actions.SetRuleFullBleed(inset > 0)
+	s.actions.SetRuleBleed(inset, r.W)
+	actionH := min(r.H, s.actions.PreferredHeightAtWidth(actionW))
+	content := ui.Rect{W: r.W, H: max(0, r.H-actionH)}
 	s.folderName.Layout(ctx, ui.Rect{})
 	s.saveForm.Layout(ctx, ui.Rect{})
-	const headerRows = 3
-	filterY, breadcrumbY, treeY := headerRows, headerRows+2, headerRows+4
-	s.filter.Layout(ctx, pickerRect(content, 1, filterY, r.W-2, 1))
-	s.breadcrumb.Layout(ctx, pickerRect(content, 1, breadcrumbY, r.W-2, 1))
+	treeY := s.layoutNavigation(ctx, content)
 	reserved := 0
+	if s.creating && (s.createPending || s.errText != "") {
+		reserved = 1
+		s.saveStatus.Layout(ctx, pickerRect(content, 1, content.H-1, r.W-2, 1))
+	}
 	if s.mode == ModeSaveFile {
 		// Bottom up: rule and decisions, a status row, then the form, with
 		// one breathing row between the tree and the form.
-		statusY := r.H - 3
+		statusY := content.H - 1
 		formY := statusY - saveFormRows
 		reserved = saveFormRows + 2
 		form := pickerRect(content, 1, formY, r.W-2, saveFormRows)
@@ -726,7 +754,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.saveForm.Layout(ctx, form)
 		s.saveStatus.Layout(ctx, pickerRect(content, 1, statusY, r.W-2, 1))
 	}
-	treeH := maxInt(0, r.H-treeY-2-reserved)
+	treeH := max(0, content.H-treeY-reserved)
 	if s.model != nil {
 		s.model.Update(filetree.TreeHeightMsg{Height: treeH})
 	}
@@ -734,17 +762,16 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.tree.sync()
 	}
 	barW := 0
-	if s.scrollbar.NeededForViewport(treeH) {
+	if !s.creating && s.scrollbar.NeededForViewport(treeH) {
 		barW = minInt(ui.ScrollbarWidth, maxInt(0, r.W-1))
 	}
-	s.tree.Layout(ctx, pickerRect(content, 1, treeY, r.W-1-barW, treeH))
+	treeX := s.layoutLocations(ctx, content, treeY, treeH)
+	s.tree.Layout(ctx, pickerRect(content, treeX, treeY, r.W-treeX-barW, treeH))
 	s.scrollbar.Layout(ctx, pickerRect(content, r.W-barW, treeY, barW, treeH))
-	actionH := 1
-	if s.mode == ModeSaveFile {
-		actionH = min(2, r.H)
+	s.actions.Layout(ctx, pickerRect(r, inset, r.H-actionH, actionW, actionH))
+	if s.creating && treeH > 0 {
+		s.layoutFolderDraft(ctx, content)
 	}
-	s.actions.Layout(ctx, pickerRect(r, 0, r.H-actionH, r.W, actionH))
-	s.sync()
 }
 
 // pickerRect clamps child geometry to the picker's actual parent-local bounds.
@@ -760,63 +787,17 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	}
 	r := s.Bounds()
 	bg := s.tokens.Color(ui.ColorPopupBg)
-	fg := s.tokens.Color(ui.ColorFg)
-	accent := s.tokens.Color(ui.ColorAccent)
-	muted := s.tokens.Color(ui.ColorMuted)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	x := ox + r.X + 1
-	y := oy + r.Y
-	if r.W > 2 && r.H > 0 {
-		x = buf.WriteString(x, y, rendering.TruncateVisual("Crude", r.W-2, "…"), accent, bg, cell.AttrBold)
-	}
-	label := "ATTACH FILES"
-	subtitle := "Choose files to add to this conversation · fuzzy-search as you type"
-	switch s.mode {
-	case ModeFolder:
-		label = "OPEN WORKSPACE"
-		subtitle = "Choose a project folder · fuzzy-search as you type"
-	case ModeOpenFile:
-		label = "OPEN FILE"
-		subtitle = "Choose a file to open in this pane · fuzzy-search as you type"
-	case ModeSaveFile:
-		label = "SAVE FILE"
-		subtitle = "Choose a folder, file name, and encoding."
-	}
-	if s.creating {
-		label = "NEW FOLDER"
-		subtitle = "Create a folder inside the chosen location"
-	}
-	if r.H > 0 && x < ox+r.X+r.W-1 {
-		label = "  " + label
-		buf.WriteString(x, y, rendering.TruncateVisual(label, ox+r.X+r.W-1-x, "…"), fg, bg, cell.AttrBold)
-	}
-	if r.H > 1 && r.W > 2 {
-		buf.WriteString(ox+r.X+1, y+1, rendering.TruncateVisual(subtitle, r.W-2, "…"), muted, bg, 0)
-	}
-	if r.H > 2 {
-		line := strings.Repeat(string(ui.FirstRune(s.tokens.Glyphs().BorderH, '─')), maxInt(0, r.W))
-		buf.WriteString(ox+r.X, y+2, line, s.tokens.Color(ui.ColorPopupDivider), bg, 0)
-	}
-	if s.creating {
-		write := func(row int, text string, color ui.SemanticColor) {
-			if row >= 0 && row < r.H-1 && r.W > 2 {
-				buf.WriteString(ox+r.X+1, y+row, rendering.TruncateVisual(text, r.W-2, "…"), s.tokens.Color(color), bg, 0)
-			}
+	s.paintNavigation(buf, ox+r.X, oy+r.Y)
+	if s.mode == ModeFolder && !s.creating && !s.AsyncDirectoryLoading() && s.errText == "" && s.VisibleCount() == 0 && s.tree.Bounds().H > 0 {
+		label := "Empty folder"
+		if s.filter.field.Value() != "" {
+			label = "No matching folders"
 		}
-		write(3, "Create in", ui.ColorMuted)
-		write(5, "Folder name", ui.ColorFg)
-		if s.createPending {
-			write(8, "Creating folder…", ui.ColorMuted)
-		} else if s.errText != "" {
-			lines := rendering.WordWrap(s.errText, maxInt(1, r.W-2))
-			for i, line := range lines {
-				if 8+i >= r.H-1 {
-					break
-				}
-				write(8+i, line, ui.ColorError)
-			}
-		}
+		tree := s.tree.Bounds()
+		buf.WriteString(ox+r.X+tree.X, oy+r.Y+tree.Y, rendering.TruncateLine(label, max(0, tree.W-1)), s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
+
 }
 
 func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
@@ -842,6 +823,14 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 			return ui.EventResult{}
 		}
 		switch {
+		case evt.Key.Code == tea.KeyTab && s.mode == ModeFolder:
+			// New Folder is the only toolbar button; lists and fields own their Tab.
+			if evt.Key.Mod.Contains(tea.ModShift) {
+				s.FocusFilter()
+			} else {
+				s.FocusTree()
+			}
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		case evt.Key.Code == tea.KeyBackspace:
 			return s.navigateParent()
 		case evt.Key.Code == tea.KeyEsc:
@@ -855,6 +844,13 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
+	case "filepicker.place":
+		item, ok := action.Payload.(ui.ListItem)
+		if ok && !s.creating && !s.savePending && slices.ContainsFunc(s.drives.Items(), func(it ui.ListItem) bool { return it.ID == item.ID }) {
+			s.FocusFilter()
+			return s.navigate(item.ID)
+		}
+		return ui.EventResult{Handled: true}
 	case "form.cancel":
 		return s.cancel()
 	case "form.exit.backward":
@@ -922,7 +918,11 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 			s.focusID(FolderNameID)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		}
-		s.FocusFilter()
+		if !s.drives.Bounds().Empty() {
+			s.focusID(DrivesID)
+		} else {
+			s.FocusFilter()
+		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
 	return ui.EventResult{Action: &action}
@@ -951,6 +951,7 @@ func (s *Screen) rebuildActions() {
 	case ModeSaveFile:
 		primary = "Save"
 	}
+	s.newFolder.SetDisabled(s.creating || !s.active || s.AsyncDirectoryLoading())
 	if s.creating {
 		if s.actionConfig != "create" {
 			s.actions.SetButtons(
@@ -977,9 +978,6 @@ func (s *Screen) rebuildActions() {
 		buttons := []ui.ActionBarButton{
 			{ID: ui.NewID(ActionsID, "select"), Label: primary, Action: "filepicker.select", Variant: ui.VariantPrimary, Enabled: true},
 		}
-		if s.mode == ModeFolder {
-			buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "new-folder"), Label: "New Folder", Action: "filepicker.new-folder", Variant: ui.VariantSecondary, Enabled: true})
-		}
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "filepicker.cancel", Variant: ui.VariantSecondary, Enabled: true})
 		s.actions.SetButtons(buttons...)
 		s.actions.SetCancelAction("filepicker.cancel")
@@ -987,7 +985,6 @@ func (s *Screen) rebuildActions() {
 	}
 	s.actions.SetEnabled("filepicker.select", s.active && !s.AsyncDirectoryLoading() && enabled)
 	s.actions.SetEnabled("filepicker.cancel", !s.savePending)
-	s.actions.SetEnabled("filepicker.new-folder", s.active && !s.AsyncDirectoryLoading())
 }
 
 func (s *Screen) sync() {
@@ -1003,6 +1000,7 @@ func (s *Screen) sync() {
 			path = s.createParent
 		}
 		s.breadcrumb.SetPath(path)
+		s.drives.syncCurrent(s.current)
 		status := s.statusText()
 		if s.creating || s.mode == ModeSaveFile && s.errText != "" {
 			status = ""
@@ -1015,7 +1013,10 @@ func (s *Screen) sync() {
 	if s.saveStatus != nil {
 		s.saveStatus.SetText(s.errText)
 		s.saveStatus.SetColorRole(ui.ColorError)
-		if s.savePending {
+		if s.createPending {
+			s.saveStatus.SetText("Creating folder…")
+		}
+		if s.savePending || s.createPending {
 			s.saveStatus.SetColorRole(ui.ColorMuted)
 		}
 	}
@@ -1036,7 +1037,7 @@ func (s *Screen) statusText() string {
 	}
 	count := s.VisibleCount()
 	if s.mode == ModeFolder {
-		return plural(count, "folder", "folders")
+		return ""
 	}
 	selected := len(s.SelectedPaths())
 	if selected > 0 {
@@ -1093,7 +1094,8 @@ func (s *Screen) rebuildTree() {
 	} else {
 		s.tree.owner = s
 	}
-	cfg := filetree.PaintConfigFromTheme(nil)
+	cfg := filetree.PaintConfigFromTheme(s.th)
+	cfg.PlainRoot = s.mode == ModeFolder
 	cfg.ShowGitStatus = false
 	cfg.ShowDiagnostics = false
 	cfg.Background = s.tokens.Color(ui.ColorPopupBg)
@@ -1112,6 +1114,10 @@ func (s *Screen) rebuildTree() {
 	s.tree.tree.SetSurfaceBackground(ui.ColorPopupBg)
 	painter := filetree.NewTreeRowPainter(s.model, icons, cfg)
 	s.tree.tree.SetRowPainter(func(buf *surface.CellBuffer, ox, oy, rowY, width int, item ui.TreeItem, st ui.TreeRowState, tokens *ui.TokenSet) {
+		if item.ID == string(FolderNameID) {
+			s.paintFolderDraft(buf, ox, oy+rowY)
+			return
+		}
 		// A picker selection remains the confirmation target even when actions
 		// own keyboard focus. Reuse the existing row treatment, not new chrome.
 		if entry, ok := s.Selected(); ok && item.ID == entry.Path {
@@ -1240,8 +1246,9 @@ func (s *Screen) submitCreateFolder() ui.EventResult {
 	name := s.folderName.Value()
 	if err := projectpath.ValidateFolderName(name); err != nil {
 		s.errText = err.Error()
+		s.sync()
 		s.focusID(FolderNameID)
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	}
 	intent, ok := s.nextIntent()
 	if !ok {
@@ -1252,7 +1259,7 @@ func (s *Screen) submitCreateFolder() ui.EventResult {
 	s.folderName.SetReadOnly(true)
 	s.sync()
 	message := CreateFolderMsg{Target: s, Parent: s.createParent, Name: name, Epoch: intent.Epoch, Sequence: intent.Sequence}
-	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return message }, Invalidate: ui.InvalidatePaint}
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return message }, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }
 
 func (s *Screen) cancelCreateFolder() ui.EventResult {
@@ -1462,6 +1469,10 @@ func (p *pickerFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 	if p.owner == nil {
 		return p.field.Handle(ctx, evt)
 	}
+	if p.owner.creating {
+		p.owner.focusID(FolderNameID)
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus}
+	}
 	if p.owner.savePending {
 		return ui.EventResult{Handled: true}
 	}
@@ -1492,7 +1503,13 @@ func (p *pickerFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 			return p.owner.tree.Handle(ui.EventContext{Focused: true}, evt)
 		case key.Code == tea.KeyTab:
 			if !key.Mod.Contains(tea.ModShift) {
-				p.owner.FocusTree()
+				if p.owner.mode == ModeFolder {
+					p.owner.focusID(NewFolderID)
+				} else {
+					p.owner.FocusTree()
+				}
+			} else if !p.owner.drives.Bounds().Empty() {
+				p.owner.focusID(DrivesID)
 			} else {
 				p.owner.focusID(ActionsID)
 			}
@@ -1556,7 +1573,16 @@ func (p *pickerTree) sync() {
 		if p.owner.mode == ModeFile {
 			model.SetSelectionMarks(p.owner.selected)
 		}
-		p.tree.SetItems(filetree.TreeItems(model))
+		items := filetree.TreeItems(model)
+		if p.owner.creating {
+			insert := 0
+			if _, ok := p.owner.Selected(); ok {
+				insert = min(len(items), max(0, model.CursorIndex()+1))
+			}
+			p.owner.createRow = insert
+			items = slices.Insert(items, insert, ui.TreeItem{ID: string(FolderNameID)})
+		}
+		p.tree.SetItems(items)
 	}
 	if _, ok := p.owner.Selected(); ok && model.CursorIndex() >= 0 {
 		p.tree.SelectIndex(model.CursorIndex())
@@ -1565,6 +1591,10 @@ func (p *pickerTree) sync() {
 	}
 	p.tree.SyncHover(model.Hover.Index)
 	filetree.SyncScrollModel(model, p.tree.Scroll(), p.Bounds().H)
+	if p.owner.creating {
+		p.tree.Scroll().SetContent(len(p.tree.Items()))
+		p.tree.Scroll().EnsureVisible(p.owner.createRow)
+	}
 	if p.owner.scrollbar != nil {
 		p.owner.scrollbar.SetScroll(p.tree.Scroll())
 	}
@@ -1580,12 +1610,19 @@ func (p *pickerTree) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 
 func (p *pickerTree) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	if p.owner.mode == ModeFolder && !p.owner.creating && p.owner.VisibleCount() == 0 {
+		return
+	}
 	p.tree.Paint(buf, ox+p.Bounds().X, oy+p.Bounds().Y, ctx)
 }
 
 func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if p.owner == nil || p.owner.model == nil {
 		return ui.EventResult{}
+	}
+	if p.owner.creating {
+		p.owner.focusID(FolderNameID)
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus}
 	}
 	if p.owner.savePending {
 		return ui.EventResult{Handled: true}
@@ -1620,7 +1657,11 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		if key.Code == tea.KeyTab {
 			if key.Mod.Contains(tea.ModShift) {
-				p.owner.FocusFilter()
+				if p.owner.mode == ModeFolder {
+					p.owner.focusID(NewFolderID)
+				} else {
+					p.owner.FocusFilter()
+				}
 			} else if p.owner.mode == ModeSaveFile {
 				p.owner.FocusSaveName()
 			} else {
@@ -1751,13 +1792,8 @@ func pickerMouseMessage(evt ui.Event, y int) tea.Msg {
 }
 
 func (b *pickerBreadcrumb) SetTokens(tokens *ui.TokenSet) {
-	b.partsWidth = -1 // Folder icons and separators come from the theme.
+	b.partsWidth = -1 // Separators come from the theme.
 	b.tokens = tokens
-	if b.icons != nil && tokens != nil {
-		if th := tokens.Theme(); th != nil {
-			b.icons.ApplyTheme(th)
-		}
-	}
 }
 
 func (b *pickerBreadcrumb) SetPath(path string) {
@@ -1813,9 +1849,9 @@ func (b *pickerBreadcrumb) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Paint
 
 	}
 	if b.status != "" {
-		statusW := rendering.VisibleWidth(b.status)
+		statusW := min(r.W, rendering.VisibleWidth(b.status))
 		x := ox + r.X + maxInt(0, r.W-statusW)
-		buf.WriteString(x, oy+r.Y, rendering.TruncateLine(b.status, maxInt(1, statusW)), b.tokens.Color(ui.ColorMuted), bg, 0)
+		buf.WriteString(x, oy+r.Y, rendering.TruncateLine(b.status, statusW), b.tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }
 
@@ -1827,15 +1863,18 @@ func (b *pickerBreadcrumb) visibleParts(width int) []breadcrumbPart {
 	if b == nil || b.path == "" || width <= 0 {
 		return nil
 	}
-	paths, labels := breadcrumbPathParts(b.path, b.icons)
+	paths, labels := breadcrumbPathParts(b.path)
 	if len(paths) == 0 {
 		return nil
 	}
 	sep := " " + string(ui.FirstRune(b.tokens.Glyphs().BreadcrumbSep, '›')) + " "
 	statusW := rendering.VisibleWidth(b.status)
-	available := width - statusW - 2
-	if available < 1 {
-		available = width
+	available := width
+	if statusW > 0 {
+		available -= statusW + 2
+		if available < 1 {
+			return nil
+		}
 	}
 	parts := make([]breadcrumbPart, 0, len(paths))
 	for i := range paths {
@@ -1881,16 +1920,13 @@ func (b *pickerBreadcrumb) visibleParts(width int) []breadcrumbPart {
 	return parts
 }
 
-func breadcrumbPathParts(path string, icons *filetree.IconResolver) ([]string, []string) {
+func breadcrumbPathParts(path string) ([]string, []string) {
 	clean := filepath.Clean(path)
 	volume := filepath.VolumeName(clean)
 	rest := strings.TrimPrefix(clean, volume)
 	segments := strings.FieldsFunc(rest, func(r rune) bool { return r == '/' || r == '\\' })
 	rootPath := volume + string(filepath.Separator)
 	rootLabel := rootPath
-	if icons != nil && icons.UseNerdFont {
-		rootLabel = "\uf015 " + rootPath
-	}
 	if volume == "" {
 		rootPath = string(filepath.Separator)
 	}
@@ -1899,14 +1935,8 @@ func breadcrumbPathParts(path string, icons *filetree.IconResolver) ([]string, [
 	current := rootPath
 	for _, segment := range segments {
 		current = filepath.Join(current, segment)
-		label := segment
-		if icons != nil {
-			if icon := icons.ResolveIcon(segment, true, false, true).Icon; icon != "" {
-				label = icon + " " + segment
-			}
-		}
 		paths = append(paths, current)
-		labels = append(labels, label)
+		labels = append(labels, segment)
 	}
 	return paths, labels
 }
@@ -1925,6 +1955,9 @@ func toTreeEntries(entries []Entry) []filetree.DirectoryEntry {
 }
 
 func cleanAbs(path string) string {
+	if len(path) >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/') && filepath.VolumeName(path) == "" {
+		return path
+	}
 	if filepath.IsAbs(path) {
 		return filepath.Clean(path)
 	}

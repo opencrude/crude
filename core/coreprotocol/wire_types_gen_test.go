@@ -203,6 +203,7 @@ var wireTypes = []any{
 	new(p5.EditorSuggestStatusRequest),
 	new(p5.Empty),
 	new(p5.EntryIntent),
+	new(p5.ExternalDirectory),
 	new(p5.Fault),
 	new(p5.FileCatalogRequest),
 	new(p5.FileChange),

@@ -459,12 +459,12 @@ func (u *Service) latest(ctx context.Context) (updateRelease, error) {
 	return out, nil
 }
 
-func (u *Service) open(ctx context.Context, url string) (io.ReadCloser, error) {
+func openDownload(ctx context.Context, url, accept string) (io.ReadCloser, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("Accept", accept)
 	request.Header.Set("User-Agent", "crude/"+buildinfo.Version)
 	response, err := network.NewClient(0).Do(request)
 	if err != nil {
@@ -478,7 +478,7 @@ func (u *Service) open(ctx context.Context, url string) (io.ReadCloser, error) {
 }
 
 func (u *Service) get(ctx context.Context, url string, limit int64) ([]byte, error) {
-	body, err := u.open(ctx, url)
+	body, err := openDownload(ctx, url, "application/vnd.github+json")
 	if err != nil {
 		return nil, err
 	}
@@ -495,8 +495,8 @@ func (u *Service) get(ctx context.Context, url string, limit int64) ([]byte, err
 
 // fetch saves url as path and returns the SHA-256 of what it saved. It
 // streams to disk, so the core never holds a release archive in memory.
-func (u *Service) fetch(ctx context.Context, url, path string, limit int64) (string, error) {
-	body, err := u.open(ctx, url)
+func fetch(ctx context.Context, url, path string, limit int64) (string, error) {
+	body, err := openDownload(ctx, url, "application/octet-stream")
 	if err != nil {
 		return "", err
 	}
@@ -535,7 +535,7 @@ func (u *Service) download(ctx context.Context, release updateRelease, stage str
 		if name == release.Archive {
 			limit = updateArchiveLimit
 		}
-		sum, err := u.fetch(ctx, url, filepath.Join(stage, name), limit)
+		sum, err := fetch(ctx, url, filepath.Join(stage, name), limit)
 		if err != nil {
 			return fmt.Errorf("download %s: %w", name, err)
 		}

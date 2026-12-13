@@ -29,7 +29,7 @@ func TestSymbolDocumentationVisualAcceptance(t *testing.T) {
 		Text: "Answer returns a value.\n\n![Baseline icon](data:image/svg+xml;base64," +
 			base64.StdEncoding.EncodeToString([]byte(icon)) + ") _Widely available across major browsers_\n\nSee the symbol documentation for examples.",
 	}
-	model := &symbolDocumentationVisual{captureShell: captureShell{App: app}, blocks: os.Getenv("CRUDE_VISUAL_BLOCKS") == "1"}
+	model := &symbolDocumentationVisual{App: app, blocks: os.Getenv("CRUDE_VISUAL_BLOCKS") == "1"}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	defer installDetachedMessageSinkForTest(app, program.Send)()

@@ -13,12 +13,23 @@
         # Only cmdlets and property reads work in this mode.
         $policy = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name 'VerifiedAndReputablePolicyState' -ErrorAction SilentlyContinue
         if ($null -ne $policy -and $policy.VerifiedAndReputablePolicyState -eq 1) {
-            Write-Information 'Crude cannot be installed from this PowerShell window. Smart App Control is on. It blocks programs that are not signed by a known publisher, and Crude is not signed yet. To install Crude, turn it off in Windows Security > App & browser control > Smart App Control settings. Then run the install command again.' -InformationAction Continue
+            Write-Information 'Crude cannot be installed from this PowerShell window. Smart App Control is on. It blocks programs that are not signed by a known publisher, and Crude is not signed yet. Use a signed release or ask your administrator about approved software.' -InformationAction Continue
         } else {
             Write-Information 'Crude cannot be installed from this PowerShell window. An App Control policy limits programs and PowerShell on this computer. Ask the administrator of this computer to allow Crude, then run the install command again.' -InformationAction Continue
         }
         $global:LASTEXITCODE = 1
         return
+    }
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+        try {
+            $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+            if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+                Write-Information 'Open PowerShell without Run as administrator. Run the install command there.' -InformationAction Continue
+                $global:LASTEXITCODE = 1
+                return
+            }
+        } finally { $identity.Dispose() }
     }
     $url = 'https://github.com/opencrude/crude/releases/latest/download/install.ps1'
     $installer = ''

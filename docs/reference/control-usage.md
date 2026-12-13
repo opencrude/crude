@@ -62,6 +62,15 @@ servers** and **Server limit**. At a smaller width they wrap separately.
 
 ## Collections
 
+Use `SetRowActions` on `List` and `Table` for resource collections with
+joined operations. Checkbox, Ctrl+click and Space toggle independent marks.
+Shift extends the range. Ctrl+A selects filtered resources, not subcommands,
+headings or disabled rows. Escape clears marks. The trailing menu, right-click
+and Shift+F10 act on a checked group only when the addressed row belongs to it.
+Memory reviews checked deletions together. Notices can mark or dismiss a group.
+Tabs, Sessions, Board and Local History can copy a group. Open, restore and
+other single-destination operations never fan out across checked resources.
+
 In Notices, Workspace lists, Local History, Memory, Board, Background jobs
 and project search, a context click uses the resource on the painted row, not
 the keyboard selection. The row menu uses the shared Git-style menu and calls
@@ -288,11 +297,13 @@ needs no fallback icon. A bare rail uses `F A W R S`. `TokenSet.Rebuild`
 resolves font-specific glyphs for every host. Errand uses the filled Nerd Font
 four-point star and alternates with its outline while working. Without Nerd
 Fonts it uses `✦` and `✧`. With Nerd Fonts, information uses an uncircled `i` and
-errors use an uncircled `×`. Severity icons touch their counts. Git Discard
+errors use an uncircled `×`. `ui.ActionIcon.Count` puts digits directly before
+the glyph. Its ink can extend into the gap between badges. Measure and fit
+the whole badge. Do not change terminal width profiles for ink. Git Discard
 uses the undo arrow. The Git header reserves one blank cell after its pencil
 so Ghostty can draw it at full size. Snapshot Workspace uses the save icon.
 Window and tab close actions share the close icon or `x`. Recent-workspace
-badges put the agent, terminal or pencil icon directly before each count.
+badges use the same spacing for the agent, terminal and pencil counts.
 Without Nerd Fonts, append `A` (agents), `T` (terminals) or `U` (unsaved).
 Filter placeholders stand alone; a bare query can use `/` and replacement `->`.
 Trailing search and replace icons reserve one blank cell inside the field for
@@ -538,13 +549,34 @@ double-click deadline. This is the default in Language Tools and other detail
 collections. Hover does not select. Headers, separators, and disabled rows
 do not activate. Right-click actions use the hit row without opening it.
 
-Use `Table.SetRowActions` for grouped operations. The leading `RowCheckbox`
-marks a row. The header checkbox marks or clears all filtered results.
+Use `SetRowActions` on `List`, `Table` and `VirtualList` for grouped
+operations. Custom rows reuse `RowGroup` and `RowGutters`. Desktop row menus use right-click or Shift+F10. Do not allocate a menu
+column, hidden click target or hover glyph. On compact grids only, show a
+touch action for the hovered row or keyboard cursor. Use the shell viewport,
+not the width of a sidebar, split or floating window. Sidebar rows extend to
+the divider or visible scrollbar. Their existing end padding carries the
+selection mark or compact action; it does not shorten the row fill.
+Keep the trailing tap target separate from the scrollbar. A bound row-action
+collection owns its last content cell; the scrollbar must not extend over it.
+Anchor the menu to the addressed visible row, never to the screen center.
+Jobs already have Output and Stop. Tap the status for other actions.
+
+Notices, Tabs, Sessions, Board, Memory, Local History and Git history use
+`RowChecksOnSelection`. Browsing has no checkbox gutter. The first explicit
+mark shows checks on the selectable rows. Workspace lists also show a count,
+the applicable group commands and a way to deselect. Remove those controls
+with the last mark. Keep single-row restore and undo out of group actions.
+Keep permanent checkboxes for explicit selection tasks such as Git Changes
+and Settings. Docked tables use the same background as the panel for headings,
+idle rows and empty space.
 `RowMarks` tracks IDs, not positions, and drops hidden targets. The store's
 virtual cards use the same marks. Space toggles; Shift extends the range;
 Ctrl+A marks every result. Enter on a marked row, **…**, right-click and
 Shift+F10 open the applicable menu. An unmarked row never inherits the group.
-Esc or **Clear** releases the group before navigating back.
+Esc or **Clear selection** releases the group before navigating back.
+`BatchReview` freezes the targets for one decision or a sequence of individual
+choices. Skip omits an item. Cancel discards all pending choices. The resource
+owner rechecks each approved target, including revision and preview tokens.
 
 The Host records focus before moving it on press. If it defers a press to
 distinguish a click from a text drag, release must still hit the same mounted
@@ -575,7 +607,14 @@ theme and middle truncation at the pane width, without extra separator rows.
 
 ## Workspace panel rows
 
+- Align each page with its tab strip. Start the first control or heading
+  directly below the rule, with no outer padding. Search fields, rows and
+  rules use the whole width. `ScrollbarControl.LayoutRight` gives just the
+  last column to an overflowing collection, below any fixed table heading.
+  The adjacent cell belongs to the row or its action, not the scrollbar.
+  A floating window supplies its own frame; do not inset the page again.
 - The Tabs and Sessions pages' collapsed resource rows occupy exactly one line.
   Keep explicit Workspace section headings even for a single group. Click,
-  Enter/Space, and Left/Right own disclosure; Open/Resume is an explicit action
+  Enter and Left/Right own disclosure; Space checks or unchecks the row.
+  Open/Resume is an explicit action
   inside expanded details, not an ambiguous first click.

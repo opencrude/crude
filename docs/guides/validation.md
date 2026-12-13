@@ -127,7 +127,7 @@ go test ./<affected packages>/...     # focused first
 make test-syntax                     # includes the nested native binding suite
 make test-lsp                        # pure data/transport and nested LSP ownership
 make test                            # exhaustive repository suite
-golangci-lint run ./...               # zero issues, whole repo
+make lint                             # zero issues, whole repo, plus dead code tests hide
 make design-audit                     # layer boundary, raw SGR, hard-coded hex
 make docs-check                       # documentation acceptance gate
 make bench-gate                       # allocation ceilings and work budgets
@@ -360,8 +360,15 @@ a race-only one.
 ### Gate details
 
 - **Lint** (`.golangci.yml`, golangci-lint v2) enables `govet`, `ineffassign`,
-  `misspell`, `staticcheck`, `unused` and `errcheck` plus `gofmt`, with zero
-  issues allowed. Do not reintroduce dead code or unchecked errors.
+  `misspell`, `staticcheck` (including deprecated API use), `unused`,
+  `errcheck`, `revive` and `modernize` plus `gofmt`, with zero issues allowed.
+  `modernize` covers the hints gopls shows (range over int, `slices`/`maps`
+  helpers, `strings.Cut`, embedded literals); `go fix ./...` applies them.
+  `make lint` and CI run `unused` a second time without tests: a function only
+  tests call is dead code, which gopls reports and tests would hide. Language
+  servers report hints only for files they checked, so the gate, not the
+  Problems panel, proves the whole repository clean. Do not reintroduce dead
+  code, deprecated calls or unchecked errors.
   The linter must understand the active Go toolchain's export format. Go 1.27
   needs a current linter; v2.4.0 cannot decode its export data. CI builds v2.15.0
   with Go 1.27.4. Local validation uses v2.15.0 built with a compatible Go 1.27

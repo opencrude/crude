@@ -11,7 +11,15 @@ linters:
     - unused
     - errcheck
     - revive
+    # The modernizers gopls reports as hints (range over int, slices and maps
+    # helpers, strings.Cut, embedded literals...). `go fix ./...` applies them.
+    - modernize
   settings:
+    modernize:
+      disable:
+        # omitempty on a struct field is not a defect, and omitzero changes
+        # which fields JSON omits.
+        - omitzero
     staticcheck:
       # The default checks plus ST1003 (MixedCaps and initialisms) and ST1016
       # (one receiver name per type), see docs/reference/code-layout.md.
@@ -33,6 +41,7 @@ linters:
       - std-error-handling
     paths:
       - third_party$
+      - third_party[\\/]
       - builtin$
       - examples$
 issues:
