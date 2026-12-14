@@ -7,7 +7,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const terminalWidthProbeTimeout = 750 * time.Millisecond
+const (
+	terminalWidthProbeTimeout = 750 * time.Millisecond
+	// CPR has no request ID. Limit outstanding replies and fence each
+	// batch with a cursor position outside the range of measured widths.
+	widthProbeBatch = 32
+	widthProbeFence = 17 // zero-based column
+)
 
 // TerminalWidthProfileMsg reports completion of asynchronous terminal-grid
 // calibration. Applications normally only need it as a redraw signal.
@@ -21,7 +27,10 @@ type TerminalWidthProfileMsg struct {
 
 type startTerminalWidthProbeMsg struct{}
 
-type terminalWidthProbeTimeoutMsg struct{ generation uint64 }
+type terminalWidthProbeTimeoutMsg struct {
+	generation uint64
+	start      int
+}
 
 type terminalWidthProbe struct {
 	generation   uint64
@@ -29,6 +38,8 @@ type terminalWidthProbe struct {
 	clusters     []string
 	measurements map[string]int
 	next         int
+	start        int
+	timer        *time.Timer
 }
 
 func (p *Program) handleTerminalWidthProbeMessage(msg Msg) (Msg, bool) {
@@ -37,26 +48,41 @@ func (p *Program) handleTerminalWidthProbeMessage(msg Msg) (Msg, bool) {
 		p.startTerminalWidthProbe()
 		return nil, true
 	case CursorPositionMsg:
-		if p.widthProbe == nil {
+		probe := p.widthProbe
+		if probe == nil || typed.Y != probe.row-1 {
 			return msg, false
 		}
-		consumed, complete := p.widthProbe.accept(typed)
-		if !consumed {
-			return msg, false
-		}
-		if !complete {
+		if typed.X == widthProbeFence {
+			if probe.next != probe.end() || len(probe.measurements) != probe.next {
+				return p.cancelWidthProbe(), false
+			}
+			if probe.next == len(probe.clusters) {
+				return p.finishTerminalWidthProbe(), false
+			}
+			p.sendWidthProbeBatch()
 			return nil, true
 		}
-		return p.finishTerminalWidthProbe(), false
+		if probe.next >= probe.end() || typed.X < 0 || typed.X > widthProbeFence {
+			return p.cancelWidthProbe(), false
+		}
+		probe.accept(typed)
+		return nil, true
 	case terminalWidthProbeTimeoutMsg:
-		if p.widthProbe == nil || typed.generation != p.widthProbe.generation {
+		if p.widthProbe == nil || typed.generation != p.widthProbe.generation || typed.start != p.widthProbe.start {
 			return nil, true
 		}
-		return p.finishTerminalWidthProbe(), false
+		return p.cancelWidthProbe(), false
+	case WindowSizeMsg:
+		if probe := p.widthProbe; probe != nil && (typed.Height != probe.row || typed.Width <= widthProbeFence) {
+			p.cancelWidthProbe()
+		}
+		return msg, false
 	default:
 		return msg, false
 	}
 }
+
+func (p *terminalWidthProbe) end() int { return min(p.start+widthProbeBatch, len(p.clusters)) }
 
 func newTerminalWidthProbe(generation uint64, row int, additional []string) *terminalWidthProbe {
 	corpus := append([]string{}, defaultTerminalWidthProbeCorpus...)
@@ -86,21 +112,19 @@ func newTerminalWidthProbe(generation uint64, row int, additional []string) *ter
 
 func (p *terminalWidthProbe) sequence() string {
 	var sequence strings.Builder
-	// Synchronized output keeps the probe invisible on supporting terminals.
-	// Save/restore plus a final erase makes the same sequence harmless elsewhere.
-	sequence.WriteString(ansi.SetModeSynchronizedOutput)
+	// The renderer brackets the probe AND the restored row in one frame.
 	sequence.WriteString(ansi.SaveCursor)
 	sequence.WriteString(ansi.SetModeUnicodeCore)
-	for _, cluster := range p.clusters {
+	for _, cluster := range p.clusters[p.start:p.end()] {
 		sequence.WriteString(ansi.CursorPosition(1, p.row))
 		sequence.WriteString(ansi.EraseEntireLine)
 		sequence.WriteString(cluster)
 		sequence.WriteString(ansi.RequestCursorPositionReport)
 	}
-	sequence.WriteString(ansi.CursorPosition(1, p.row))
+	sequence.WriteString(ansi.CursorPosition(widthProbeFence+1, p.row))
+	sequence.WriteString(ansi.RequestCursorPositionReport)
 	sequence.WriteString(ansi.EraseEntireLine)
 	sequence.WriteString(ansi.RestoreCursor)
-	sequence.WriteString(ansi.ResetModeSynchronizedOutput)
 	return sequence.String()
 }
 
@@ -118,7 +142,7 @@ func (p *terminalWidthProbe) accept(position CursorPositionMsg) (consumed, compl
 }
 
 func (p *terminalWidthProbe) profile() (ansi.TerminalWidthProfile, bool) {
-	if p == nil || p.measurements["x"] != 1 {
+	if p == nil || len(p.measurements) != len(p.clusters) || p.measurements["x"] != 1 {
 		return ansi.TerminalWidthProfile{}, false
 	}
 	profile := ansi.TerminalWidthProfile{Exact: make(map[string]int, len(p.measurements))}
@@ -161,7 +185,8 @@ var defaultTerminalWidthProbeCorpus = []string{
 }
 
 func (p *Program) startTerminalWidthProbe() {
-	if p.widthProbe != nil || p.height < 1 {
+	// Row 1 CPRs can also be interpreted as modified F3 keys.
+	if p.widthProbe != nil || p.height < 2 || p.width <= widthProbeFence {
 		return
 	}
 	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{})
@@ -171,17 +196,29 @@ func (p *Program) startTerminalWidthProbe() {
 		return
 	}
 	p.widthProbe = probe
-	p.execute(probe.sequence())
-	// The raw probe temporarily erases its scratch row. Mark the retained view
-	// for a full repaint so the same renderer tick restores it immediately.
-	p.renderer.resize(p.width, p.height)
-	go func(generation uint64) {
-		select {
-		case <-time.After(terminalWidthProbeTimeout):
-			p.Send(terminalWidthProbeTimeoutMsg{generation: generation})
-		case <-p.ctx.Done():
-		}
-	}(probe.generation)
+	p.sendWidthProbeBatch()
+}
+
+func (p *Program) sendWidthProbeBatch() {
+	probe := p.widthProbe
+	if probe.timer != nil {
+		probe.timer.Stop()
+	}
+	probe.start = probe.next
+	row, seq := probe.row, probe.sequence()
+	p.queueRendererCommand(func(r renderer) { r.probeWidths(row, seq) })
+	timeout := terminalWidthProbeTimeoutMsg{probe.generation, probe.start}
+	probe.timer = time.AfterFunc(terminalWidthProbeTimeout, func() { p.Send(timeout) })
+}
+
+// Never publish a partial prefix. A lost reply can be anywhere in the
+// stream, so even plausible widths could belong to different glyphs.
+func (p *Program) cancelWidthProbe() TerminalWidthProfileMsg {
+	if probe := p.widthProbe; probe != nil && probe.timer != nil {
+		probe.timer.Stop()
+	}
+	p.widthProbe = nil
+	return TerminalWidthProfileMsg{}
 }
 
 func (p *Program) finishTerminalWidthProbe() TerminalWidthProfileMsg {
@@ -189,7 +226,7 @@ func (p *Program) finishTerminalWidthProbe() TerminalWidthProfileMsg {
 	if probe == nil {
 		return TerminalWidthProfileMsg{}
 	}
-	p.widthProbe = nil
+	p.cancelWidthProbe()
 	profile, changed := probe.profile()
 	ansi.SetTerminalWidthProfile(profile)
 	if changed {

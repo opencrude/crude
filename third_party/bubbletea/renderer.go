@@ -43,6 +43,9 @@ type renderer interface {
 	// resize notify the renderer of a terminal resize.
 	resize(int, int)
 
+	// probeWidths measures graphemes and restores the scratch row in one flush.
+	probeWidths(int, string)
+
 	// setColorProfile sets the color profile.
 	setColorProfile(colorprofile.Profile)
 
