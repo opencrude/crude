@@ -102,11 +102,11 @@ func (s TabStatus) paint(buf *surface.CellBuffer, x, y int, label string, bg cel
 	buf.WriteString(x, y, label, ink, bg, attr)
 }
 
-// Pulsing reports a status glyph whose ink follows the frame. Only the
+// Pulsing reports a status glyph or label whose ink follows the frame. Only the
 // strip's own cells change, so its owner can repaint the strip alone.
 func (t *Tabs) Pulsing() bool {
 	for _, item := range t.items {
-		if item.Status.Pulse && item.Status.icon(t.tokens) != "" {
+		if item.Status.Pulse && item.Status.NerdIcon != "" && (t.tokens.NerdFont() || item.Status.Color != ColorMuted) {
 			return true
 		}
 	}

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/internal/terminalvt"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/muesli/cancelreader"
 )
@@ -153,7 +155,11 @@ func (p probe) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return p, nil
 }
-func (p probe) View() tea.View { return tea.NewView("hosted") }
+func (p probe) View() tea.View {
+	v := tea.NewView("hosted\nsecond\nthird")
+	v.AltScreen = true
+	return v
+}
 
 func receive[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
@@ -181,7 +187,27 @@ func TestProgramOnHostedTerminal(t *testing.T) {
 	if size := receive(t, p.sizes, "first size"); size.Width != 40 || size.Height != 10 {
 		t.Fatalf("first size %+v", size)
 	}
-	_, _ = terminal.Input.Write(ResizeReport(60, 20, 600, 400))
+	// The browser receives a raw stream, not a PTY that maps LF to CRLF.
+	out.waitFor(t, 0, "first frame", func(s string) bool { return strings.Contains(s, "third") })
+	engine, err := terminalvt.New(terminalvt.Options{Cols: 40, Rows: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	engine.Feed([]byte(out.String()))
+	grid, err := engine.Rows(terminalvt.RowRequest{Start: -1, Count: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y, want := range []string{"hosted", "second", "third"} {
+		for x, ch := range want {
+			if got := grid.Cells[y][x].Text; got != string(ch) {
+				t.Errorf("row %d col %d = %q; want %q at the start of the row", y, x, got, want)
+				break
+			}
+		}
+	}
+	terminal.Resize(60, 20, 600, 400)
 	for {
 		size := receive(t, p.sizes, "resize")
 		if size.Width == 60 && size.Height == 20 {
@@ -207,6 +233,15 @@ func TestProgramOnHostedTerminal(t *testing.T) {
 	_, _ = terminal.Input.Write([]byte("q"))
 	receive(t, p.keys, "quit key")
 	if err := receive(t, done, "program end"); err != nil {
+		t.Fatal(err)
+	}
+	next := tea.NewProgram(p, terminal.ProgramOptions()...)
+	go func() { _, err := next.Run(); done <- err }()
+	if size := receive(t, p.sizes, "workspace size"); size.Width != 60 || size.Height != 20 {
+		t.Errorf("workspace reverted to the original size: %+v", size)
+	}
+	next.Quit()
+	if err := receive(t, done, "workspace end"); err != nil {
 		t.Fatal(err)
 	}
 }

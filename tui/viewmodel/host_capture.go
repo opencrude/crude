@@ -15,6 +15,11 @@ func (m *App) sidebarContentVisible() bool {
 	if m.Tree == nil || !m.Tree.Visible {
 		return false
 	}
+	// A compact navigator owns the whole content column only while selected.
+	// Do not save an automatic collapse as a desktop sidebar preference.
+	if m.compactShell() && (m.FocusStack == nil || m.FocusStack.Top() != FocusTree) {
+		return false
+	}
 	if m.activity.view == activityFiles {
 		return m.Tree.Model != nil && m.tree.screen != nil
 	}
@@ -24,6 +29,9 @@ func (m *App) sidebarContentVisible() bool {
 // launcherHostVisible matches the shellLauncherSlot condition including
 // minimum inner width and chat-area height.
 func (m *App) launcherHostVisible() bool {
+	if m.compactShell() && m.sidebarHostVisible() {
+		return false
+	}
 	if m.Win != nil && (!m.mainAreaEmpty() || m.Win.IsFloating(m.Win.ActiveGroup())) {
 		return false
 	}

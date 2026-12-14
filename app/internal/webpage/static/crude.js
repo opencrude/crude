@@ -4,6 +4,7 @@
 // mouse, keyboard helpers, Kitty images, notifications, the clipboard and the
 // pairing screens.
 
+import { softKey } from './input.js';
 import { init, Terminal, FitAddon } from './ghostty-web.js';
 import { pairingFingerprint, socketURL } from './pairing.js';
 
@@ -41,7 +42,7 @@ const DIACRITICS = [
 const diacriticIndex = new Map(DIACRITICS.map((code, index) => [code, index]));
 
 const $ = (id) => document.getElementById(id);
-const secure = window.isSecureContext && !!(crypto && crypto.subtle);
+const touch = matchMedia('(pointer: coarse)');
 
 // ---------------------------------------------------------------------------
 // Device storage: one record per origin in IndexedDB. In a secure context the
@@ -75,10 +76,7 @@ const store = {
     try {
       const record = await this.run('readonly', (s) => s.get('this'));
       if (!record) return null;
-      let seed = record.seed;
-      if (record.key) {
-        seed = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: record.iv }, record.key, record.wrapped));
-      }
+      const seed = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: record.iv }, record.key, record.wrapped);
       return { seed: new Uint8Array(seed), core: record.core, device: record.device, name: record.name };
     } catch (error) {
       console.warn('crude: cannot read the saved pairing', error);
@@ -87,13 +85,9 @@ const store = {
   },
   async save(device) {
     const record = { core: device.core, device: device.device, name: device.name };
-    if (secure) {
-      record.key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-      record.iv = crypto.getRandomValues(new Uint8Array(12));
-      record.wrapped = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: record.iv }, record.key, device.seed);
-    } else {
-      record.seed = device.seed;
-    }
+    record.key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    record.iv = crypto.getRandomValues(new Uint8Array(12));
+    record.wrapped = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: record.iv }, record.key, device.seed);
     await this.run('readwrite', (s) => s.put(record, 'this'));
   },
   async forget() {
@@ -155,12 +149,14 @@ const panel = {
       button.addEventListener('click', () => action.run(input.value.trim()));
       row.append(button);
     }
+    $('screen').inert = true;
     $('overlay').hidden = false;
     document.body.classList.add('has-card');
-    const first = field ? input : row.querySelector('button.primary') || row.querySelector('button');
+    const first = field && !touch.matches ? input : row.querySelector('button.primary') || row.querySelector('button');
     first?.focus({ preventScroll: true });
   },
   hide() {
+    $('screen').inert = false;
     $('overlay').hidden = true;
     document.body.classList.remove('has-card');
   },
@@ -208,7 +204,7 @@ class TerminalView {
     this.onResize = () => {};
     this.ctrl = false;
     this.alt = false;
-    this.fontSize = Number(localStorage.getItem('crude.fontSize')) || (matchMedia('(pointer: coarse)').matches ? 13 : 15);
+    this.fontSize = Number(localStorage.getItem('crude.fontSize')) || (touch.matches ? 14 : 15);
     this.term = new Terminal({
       fontSize: this.fontSize,
       fontFamily: '"JetBrains Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace',
@@ -222,7 +218,21 @@ class TerminalView {
     });
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
+    // Ghostty focuses its editable host on open. Do not summon a keyboard
+    // over the first tap on a phone, including after a page reload.
+    this.wrapper.inert = true;
     this.term.open(this.element);
+    // Android sends keyCode 229 and a beforeinput edit instead of a key.
+    // Ghostty cancels that edit on its contenteditable host. Read it first.
+    this.element.setAttribute('autocapitalize', 'off');
+    this.element.setAttribute('autocorrect', 'off');
+    this.element.spellcheck = false;
+    this.element.addEventListener('beforeinput', (event) => {
+      const data = softKey(event);
+      if (!data) return;
+      event.preventDefault();
+      this.onInput(this.applyModifiers(data));
+    }, true);
     this.images = new ImageLayer(this);
     this.term.onData((data) => this.onInput(this.applyModifiers(data)));
     this.term.onResize(() => this.reportSize());
@@ -296,8 +306,8 @@ class TerminalView {
   }
 
   toggleKeyboard() {
-    if (document.activeElement === this.term.textarea) this.term.textarea.blur();
-    else this.term.focus();
+    if (this.element.contains(document.activeElement)) document.activeElement.blur();
+    else this.focusKeyboard();
   }
 
   // Sticky Ctrl and Alt from the key bar apply to the next typed key.
@@ -317,7 +327,7 @@ class TerminalView {
 
   setModifier(name, on) {
     this[name] = on;
-    document.querySelector(`#keys [data-key="${name}"]`)?.classList.toggle('on', on);
+    document.querySelector(`#keys [data-key="${name}"]`)?.setAttribute('aria-pressed', String(on));
   }
 
   key(name) {
@@ -760,11 +770,12 @@ class App {
     this.view = new TerminalView(this);
     this.handle = null;
     this.device = null;
-    this.pairCore = '';
+    this.pairCore = pairingFingerprint(location.hash);
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
     this.retry = 0;
     this.retryTimer = 0;
     this.connected = false;
-    this.view.onInput = (data) => this.handle?.input(data);
+    this.view.onInput = (data) => { if (this.connected) this.handle?.input(data); };
     this.view.onResize = (size) => { if (this.connected) this.handle?.resize(size); };
     this.installKeys();
     this.installPage();
@@ -772,12 +783,6 @@ class App {
   }
 
   async start() {
-    const fingerprint = pairingFingerprint(location.hash);
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-    if (fingerprint) this.pairCore = fingerprint;
-    if (!secure) {
-      $('warning').hidden = false;
-    }
     this.device = await store.load();
     if (this.device && this.pairCore && this.pairCore !== this.device.core) {
       this.askRepair();
@@ -834,12 +839,17 @@ class App {
     this.pairing = !!options.pair;
     const size = this.view.size();
     const url = socketURL('terminal', location.href);
-    const handle = this.client.connect({ ...options, ...size, url, on: (type, data) => this.event(handle, type, data) });
+    // Dispatch after connect returns, even if the browser refuses the
+    // socket synchronously. A stale event cannot reach a newer handle.
+    const handle = this.client.connect({ ...options, ...size, url,
+      on: (type, data) => queueMicrotask(() => this.event(handle, type, data)),
+    });
     this.handle = handle;
   }
 
   stop() {
     clearTimeout(this.retryTimer);
+    this.retryTimer = 0;
     this.connected = false;
     const handle = this.handle;
     this.handle = null;
@@ -857,7 +867,7 @@ class App {
           names: data.names.join(', '),
           actions: [
             { label: 'They match', primary: true, run: () => { handle.answer(true); panel.show({ title: 'Waiting for the computer…', text: 'Confirm the same emoji on the computer that runs Crude.' }); } },
-            { label: 'They don’t match', danger: true, run: () => handle.answer(false) },
+            { label: 'They do not match', danger: true, run: () => handle.answer(false) },
           ],
         });
         break;
@@ -879,7 +889,7 @@ class App {
         handle.resize(this.view.size());
         if (notifications.state()) handle.event(notifications.state(), '');
         $('notify-button').hidden = !notifications.supported || Notification.permission !== 'default';
-        this.view.focusKeyboard();
+        if (!touch.matches) this.view.focusKeyboard();
         break;
       case 'output':
         this.view.write(data);
@@ -932,7 +942,7 @@ class App {
         if (end.code === 'unknown_device') {
           store.forget();
           this.device = null;
-          this.askPair('This browser is not paired with this computer any more.');
+          this.askPair('This browser is no longer paired.');
         } else if (end.code === 'version') {
           panel.show({ title: 'Crude was updated', text: 'Reload the page to get the new version.', actions: [{ label: 'Reload', primary: true, run: () => location.reload() }] });
         } else if (end.code === 'pairing_closed') {
@@ -991,7 +1001,10 @@ class App {
       const button = event.target.closest('button');
       if (!button) return;
       const key = button.dataset.key;
-      if (key === 'ctrl' || key === 'alt') this.view.setModifier(key, !this.view[key]);
+      if (key === 'more') {
+        $('more-keys').hidden = !$('more-keys').hidden;
+        button.setAttribute('aria-expanded', String(!$('more-keys').hidden));
+      } else if (key === 'ctrl' || key === 'alt') this.view.setModifier(key, !this.view[key]);
       else if (key === 'keyboard') this.view.toggleKeyboard();
       else if (key === 'paste') this.paste();
       else this.view.key(key);
@@ -1004,9 +1017,10 @@ class App {
   }
 
   async paste() {
+    const handle = this.handle;
     try {
       const text = await navigator.clipboard.readText();
-      if (text) this.view.term.paste(text);
+      if (text && this.connected && this.handle === handle) this.view.term.paste(text);
     } catch {
       toast('The browser blocked reading the clipboard. Long-press in the terminal and choose Paste.');
     }
@@ -1014,9 +1028,11 @@ class App {
 
   installPage() {
     // Back goes to Crude as Esc instead of leaving the page.
-    history.pushState({ crude: true }, '');
+    if (!history.state?.crude) history.pushState({ crude: true }, '');
     window.addEventListener('popstate', () => {
-      if (this.connected) this.view.onInput('\x1b');
+      if (!this.connected) return;
+      if (!$('more-keys').hidden) $('keys').querySelector('[data-key="more"]').click();
+      else this.view.onInput('\x1b');
       history.pushState({ crude: true }, '');
     });
     const focus = (on) => {
@@ -1038,6 +1054,10 @@ class App {
 
 async function main() {
   try {
+    if (!window.isSecureContext || !globalThis.crypto?.subtle) {
+      fail('Use the HTTPS address of this computer to pair this browser.');
+      return;
+    }
     const [client] = await Promise.all([loadClient(), init()]);
     const app = new App(client);
     await app.start();

@@ -25,8 +25,7 @@ type Terminal struct {
 	Output io.Writer
 	// Env is the terminal's environment: TERM and COLORTERM of the viewer.
 	Env []string
-	// Cols and Rows are the viewer's size when the first program starts.
-	// Later sizes arrive in the input as in-band resize reports.
+	// Cols and Rows are the viewer's size. After startup, use Resize.
 	Cols, Rows int
 	// Context ends when the viewer is gone for good. Programs stop with it.
 	Context context.Context
@@ -41,11 +40,12 @@ func (t *Terminal) ProgramOptions() []tea.ProgramOption {
 	options := []tea.ProgramOption{
 		tea.WithInput(t.Input),
 		tea.WithOutput(t.Output),
+		tea.WithRawOutput(),
 		tea.WithEnvironment(t.Env),
 		tea.WithColorProfile(colorprofile.TrueColor),
-		tea.WithWindowSize(t.Cols, t.Rows),
 		func(p *tea.Program) {
 			t.mu.Lock()
+			tea.WithWindowSize(t.Cols, t.Rows)(p)
 			t.program = p
 			t.mu.Unlock()
 		},
@@ -54,6 +54,16 @@ func (t *Terminal) ProgramOptions() []tea.ProgramOption {
 		options = append(options, tea.WithContext(t.Context))
 	}
 	return options
+}
+
+// Resize updates the starting grid for subsequent programs as well as the
+// active program. The chooser may already have consumed the in-band report
+// when the workspace starts.
+func (t *Terminal) Resize(cols, rows, width, height int) {
+	t.mu.Lock()
+	t.Cols, t.Rows = cols, rows
+	t.mu.Unlock()
+	_, _ = t.Input.Write(ResizeReport(cols, rows, width, height))
 }
 
 // Redraw draws the whole screen again for a new viewer: the newest program

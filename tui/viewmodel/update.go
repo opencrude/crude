@@ -635,6 +635,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleConnectionHealthAction(msg)
 	case shellheader.ActionMsg:
 		switch msg.Action {
+		case "navigation.open":
+			m.openNavigationMenu()
+		case "navigation.back":
+			m.leaveCompactNavigator()
 		case errandHeaderAction:
 			return m, m.openErrandMenu()
 		case shellheader.ConnectionAction, shellheader.ConnectionSignalAction:
@@ -689,6 +693,15 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellfooter.ActionMsg:
 		switch msg.Action {
+		case "phone.files":
+			return m, m.toggleActivity(activityFiles)
+		case "phone.agents":
+			return m, m.toggleActivity(activityAgents)
+		case "phone.tabs":
+			m.leaveCompactNavigator()
+			return m, m.openWorkspaceTabs("")
+		case "phone.edit", "phone.save", "phone.send", "phone.stop":
+			return m, m.runCompactAction(msg)
 		case settingsFieldHelpAction:
 			if page := m.settingsInputPage(); page != nil && string(page.ID()) == msg.TargetID {
 				m.openSettingsFieldHelp(msg.Detail)
@@ -719,13 +732,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if logger := m.ws.Logger(); logger != nil {
 			logger.Debug("UI", "resize", "width", msg.Width, "height", msg.Height)
 		}
-		wasCompact := m.compactSettings()
 		m.width = msg.Width
 		m.height = msg.Height
-		if !wasCompact && m.compactSettings() && m.Tree != nil && m.activeSettingsPage() != nil && m.FocusStack.Top() != FocusTree {
-			// Keep the focused page visible instead of covering it with its navigator.
-			m.Tree.Visible = false
-		}
 		if m.compositor != nil {
 			m.compositor.Resize(msg.Width, msg.Height)
 		}
@@ -2125,6 +2133,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 
 func (m *App) ToggleSidebar() {
 	if m.Tree.Model == nil {
+		return
+	}
+	if m.compactShell() {
+		m.toggleFocusTree()
 		return
 	}
 	m.Tree.Visible = !m.Tree.Visible

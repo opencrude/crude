@@ -453,7 +453,6 @@ func (m *App) dispatchTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.FocusStack.Pop()
 		}
 		if m.compactSettings() {
-			m.Tree.Visible = false
 			m.layoutSettingsFocus()
 		}
 		return m, nil

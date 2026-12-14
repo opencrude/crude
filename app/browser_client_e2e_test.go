@@ -102,7 +102,7 @@ func startNodeClient(t *testing.T) *nodeClient {
 	}
 	loader := filepath.Join(strings.TrimSpace(string(goroot)), "lib", "wasm", "wasm_exec.js")
 	ghosttyWeb := filepath.Join("..", "third_party", "ghostty-web", "ghostty-web.js")
-	cmd := exec.Command(node, filepath.Join("testdata", "webclient_node.mjs"), loader, wasm, ghosttyWeb)
+	cmd := exec.Command(node, "--disallow-code-generation-from-strings", filepath.Join("testdata", "webclient_node.mjs"), loader, wasm, ghosttyWeb)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -307,7 +307,7 @@ func TestBrowserPageScripts(t *testing.T) {
 	}
 	static := filepath.Join("internal", "webpage", "static")
 	dir := t.TempDir()
-	for _, name := range []string{"crude.js", "pairing.js", "sw.js"} {
+	for _, name := range []string{"crude.js", "input.js", "pairing.js", "sw.js"} {
 		source, err := os.ReadFile(filepath.Join(static, name))
 		if err != nil {
 			t.Fatal(err)
@@ -319,6 +319,21 @@ func TestBrowserPageScripts(t *testing.T) {
 		if out, err := exec.Command(node, "--check", module).CombinedOutput(); err != nil {
 			t.Errorf("%s does not parse: %v\n%s", name, err, out)
 		}
+	}
+
+	keys := `import assert from 'node:assert/strict';
+const {softKey} = await import(process.argv[1]);
+const edits = [
+  {inputType:'insertText', data:'a'}, {inputType:'insertText', data:'s'},
+  {inputType:'deleteContentBackward'}, {inputType:'insertText', data:'سلام'},
+  {inputType:'insertCompositionText', data:'中', isComposing:true},
+  {inputType:'insertText', data:'中', isComposing:true},
+  {inputType:'insertFromPaste', data:'paste'}, {inputType:'insertText', data:'a', defaultPrevented:true},
+  {inputType:'insertParagraph'}, {inputType:'deleteContentForward'}, {inputType:'insertLineBreak'},
+];
+assert.equal(edits.map(softKey).join(''), 'as\x7fسلام\r\x1b[3~\r');`
+	if out, err := exec.Command(node, "--input-type=module", "-e", keys, filepath.Join(dir, "input.mjs")).CombinedOutput(); err != nil {
+		t.Fatalf("input.js: %v\n%s", err, out)
 	}
 
 	identity, err := remotelink.NewIdentity()

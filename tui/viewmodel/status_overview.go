@@ -140,6 +140,10 @@ func (m *App) configureFooterScreen() {
 		return
 	}
 	left, right := m.footerHelpSegments(), m.footerStatusSegments()
+	if m.compactShell() {
+		left = slices.DeleteFunc(left, func(s shellfooter.Segment) bool { return s.Priority >= 3 && s.Action == "" })
+		right = m.compactFooter(right)
+	}
 	progress := false
 	if label := m.treeDeleteProgress(); label != "" {
 		left = []shellfooter.Segment{{Text: label, Role: ui.ColorAccent}}

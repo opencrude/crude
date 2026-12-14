@@ -66,6 +66,11 @@ func TestPhoneSettingsNavigatorReturnsToSamePageWithKeyboard(t *testing.T) {
 	if app.sidebarHostVisible() || app.activeSettingsPage() != editor {
 		t.Fatal("Back did not return to the same Settings tab")
 	}
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	app.View()
+	if !app.sidebarHostVisible() || app.activeSettingsPage() != editor {
+		t.Fatal("widening lost the Settings sidebar or the selected page")
+	}
 }
 
 func TestSettingsScopeClickWaitsForWriteWithoutLosingLatestValue(t *testing.T) {

@@ -175,7 +175,10 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	for _, button := range spec.Buttons {
 		needed += ButtonWidth(button.Label)
 	}
-	if len(btns) > 2 && needed > spec.Width-confirmDetailWrapWidth {
+	if len(btns) > 1 && needed > spec.Width-confirmDetailWrapWidth {
+		for i, button := range btns {
+			btns[i] = NewStack(NewID(RootID, "confirm/row-"+itoa(i)), Horizontal, 0, button)
+		}
 		direction, gap, extra = Vertical, 0, len(btns)-1
 	}
 	btnRow := NewStack(NewID(RootID, "confirm/buttons"), direction, gap, btns...)

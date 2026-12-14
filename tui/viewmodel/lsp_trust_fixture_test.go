@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -14,10 +13,10 @@ import (
 	"crude/workspace/langserver"
 )
 
-// injectGoServerProgram makes Go's language server command an absolute path
-// to a placeholder, so assembly finds a program without a real gopls on PATH.
-// The injected runtime answers every request; nothing runs this file.
-func injectGoServerProgram(t testing.TB, w *workspace.Workspace) {
+// injectGoServerProgram puts one placeholder on PATH for all file types
+// served by the injected runtime. A command override on just one language
+// creates a second provider when the real program is also installed.
+func injectGoServerProgram(t testing.TB) {
 	t.Helper()
 	program := "gopls"
 	if goruntime.GOOS == "windows" {
@@ -27,14 +26,7 @@ func injectGoServerProgram(t testing.TB, w *workspace.Workspace) {
 	if err := os.WriteFile(executable, []byte("test provider is injected\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	s := w.AppDefaults()
-	language := s.LSP.Languages["go"]
-	language.Enabled, language.Command = true, executable
-	languages := make(map[string]setting.LSPLanguage, len(s.LSP.Languages)+1)
-	maps.Copy(languages, s.LSP.Languages)
-	languages["go"] = language
-	s.LSP.Languages = languages
-	w.SetAppDefaults(s)
+	t.Setenv("PATH", filepath.Dir(executable)+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // grantSemanticFixture is an explicit human-owned, durable workspace grant.

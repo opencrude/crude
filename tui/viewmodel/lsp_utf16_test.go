@@ -142,9 +142,9 @@ func TestLiveDiagnosticsUTF16PublicationCachedOpenThreeShells(t *testing.T) {
 	}
 	server := &immediateTreeDiagRuntime{filePath: path, diags: wire}
 	authority := make(chan *langserver.Manager, 1)
+	injectGoServerProgram(t)
 	runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
 		w.LSPMgr.SetRuntime(server)
-		injectGoServerProgram(t, w)
 		grantSemanticFixture(t, w)
 		authority <- w.LSPMgr
 	})

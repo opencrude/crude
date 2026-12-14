@@ -12,6 +12,10 @@ import (
 	"crude/internal/termstream"
 )
 
+// All closed handles share one inert function for the lifetime of the page.
+// A Function constructor would require unsafe-eval under the page policy.
+var closedMethod = js.FuncOf(func(js.Value, []js.Value) any { return nil })
+
 // run publishes the client on globalThis.crudeClient and waits; the page
 // drives it from crude.js.
 func run() {
@@ -175,9 +179,8 @@ func connectFromPage(options js.Value) js.Value {
 	method("close", func([]js.Value) {
 		s.Close()
 		cancel()
-		noop := js.Global().Get("Function").New()
 		for _, name := range []string{"input", "resize", "event", "answer", "close"} {
-			handle.Set(name, noop)
+			handle.Set(name, closedMethod)
 		}
 		for _, f := range funcs {
 			f.Release()

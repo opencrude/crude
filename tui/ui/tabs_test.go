@@ -398,7 +398,7 @@ func TestTabsPulsingStatus(t *testing.T) {
 	noNerd.Tree.Config.UseNerdFont = new(false)
 	plain := NewTabs("test/plain", NewTokenSet(noNerd))
 	plain.SetItems([]TabItem{{ID: "a", Label: "Agent", Status: TabStatus{NerdIcon: "\U000f06a9", Color: ColorAccent, Pulse: true}}}, "a")
-	if plain.Pulsing() {
-		t.Fatal("without a Nerd font no glyph pulses, so no frames are needed")
+	if !plain.Pulsing() {
+		t.Fatal("without a Nerd font the label pulses instead of the icon")
 	}
 }

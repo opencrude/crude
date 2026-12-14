@@ -124,7 +124,7 @@ func pumpWebShellInput(frames *termstream.Reader, terminal *hostterm.Terminal, n
 			if frame.Kind == termstream.KindAttach {
 				terminal.Redraw()
 			}
-			_, _ = terminal.Input.Write(hostterm.ResizeReport(size.Cols, size.Rows, size.Width, size.Height))
+			terminal.Resize(size.Cols, size.Rows, size.Width, size.Height)
 		case termstream.KindEvent:
 			event, err := termstream.DecodeEvent(frame.Data)
 			if err != nil {

@@ -171,7 +171,9 @@ func (s *screen) setIssues(issues []statuscenter.OperationIssue) {
 }
 func (s *screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	w := min(76, max(0, r.W-8))
+	// Reduce the margins before clipping the wordmark on a phone.
+	margin := min(4, max(0, (r.W-rendering.VisibleWidth(ui.BannerText()[0]))/2))
+	w := min(76, max(0, r.W-2*margin))
 	h := min(24, max(0, r.H-2))
 	s.content = ui.Rect{X: max(0, (r.W-w)/2), Y: max(0, (r.H-h)/2), W: w, H: h}
 	c := s.content
@@ -230,13 +232,17 @@ func (s *screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		write(7, "Welcome to Crude", ui.ColorFg, true)
 		features := []string{"Edit project files.", "Compare changes with Git.", "Run commands in built-in terminals.", "Use AI agents, skills, and MCP tools."}
 		stride := 2
-		if s.issues.Value() != "" {
+		if s.issues.Value() != "" || c.H < 19 {
 			stride = 1
 		}
 		for i, feature := range features {
 			write(9+i*stride, feature, ui.ColorFg, false)
 		}
-		write(min(21, max(0, c.H-1)), "Select a project folder next. You can edit files without an account.", ui.ColorMuted, false)
+		hint := "Select a project folder next. You can edit files without an account."
+		if c.W < rendering.VisibleWidth(hint) {
+			hint = "Select a project folder next."
+		}
+		write(min(21, max(0, c.H-1)), hint, ui.ColorMuted, false)
 		return
 	}
 	write(titleRow, "Choose a project workspace", ui.ColorFg, true)
@@ -257,7 +263,11 @@ func (s *screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	if s.issues.Value() != "" {
 		write(s.issues.Bounds().Y-c.Y-1, "Startup issues · Tab to read · Arrow keys to scroll", ui.ColorWarning, true)
 	}
-	write(max(0, c.H-1), "↑↓ / Tab to navigate · Enter to open · Esc to quit", ui.ColorMuted, false)
+	hint := "↑↓ / Tab to navigate · Enter to open · Esc to quit"
+	if ui.CompactWidth(c.W) {
+		hint = "Select a workspace to open it."
+	}
+	write(max(0, c.H-1), hint, ui.ColorMuted, false)
 }
 func selectionReason(v coreprotocol.StartupSnapshot) string {
 	if v.PathError != "" {

@@ -174,9 +174,6 @@ func (m *App) showSettingsPage(page *settingsui.WorkspaceSettingsSurface) {
 	if m.activity.view != activitySettings || m.Tree == nil || !m.Tree.Visible {
 		m.setActivity(activitySettings, true)
 	}
-	if m.compactSettings() && m.Tree != nil {
-		m.Tree.Visible = false
-	}
 	if m.revealSettingsDeck(page) {
 		return
 	}
@@ -297,10 +294,8 @@ func (m *App) focusSettingsNavigation() {
 	if m.compactSettings() {
 		m.setActivity(activitySettings, true)
 	}
-	if m.rootHost != nil && m.sidebarHostVisible() {
-		m.FocusStack.Clear()
-		m.FocusStack.Push(FocusTree)
-		m.setTermDockFocused(false)
+	if m.rootHost != nil && m.activity.view == activitySettings && m.Tree != nil && m.Tree.Visible {
+		m.setFocusTree()
 		m.layoutSettingsFocus()
 		m.rootHost.Focus(activitylist.FilterID)
 	}

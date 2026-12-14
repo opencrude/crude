@@ -201,7 +201,7 @@ func TestEmbeddedPageReferencesExist(t *testing.T) {
 	if !ok {
 		t.Fatal("index.html is not embedded")
 	}
-	for _, name := range []string{"crude.js", "pairing.js", "crude.css", "manifest.webmanifest", "missing.html", "sw.js", "icon.svg", "icon-512.png"} {
+	for _, name := range []string{"crude.js", "input.js", "pairing.js", "crude.css", "manifest.webmanifest", "missing.html", "sw.js", "icon.svg", "icon-512.png"} {
 		if _, ok := site.files[name]; !ok {
 			t.Errorf("%s is not served", name)
 		}

@@ -24,6 +24,7 @@ func TestConnectedEditorTypingKeepsUnchangedPresentation(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			server := &immediateTreeDiagRuntime{diags: []insight.LSPDiagnostic{{Line: 4, Col: 3, EndLine: 4, EndCol: 12, Severity: editor.DiagError, Message: "retained diagnostic"}}}
+			injectGoServerProgram(t)
 			runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
 				w.LSPMgr.SetRuntime(server)
 				settings := w.AppDefaults()
@@ -32,7 +33,6 @@ func TestConnectedEditorTypingKeepsUnchangedPresentation(t *testing.T) {
 				// source-current tree counters (covered by the three-shell test).
 				settings.LSP.DiagInTree = false
 				w.SetAppDefaults(settings)
-				injectGoServerProgram(t, w)
 				grantSemanticFixture(t, w)
 			})
 			root := t.TempDir()

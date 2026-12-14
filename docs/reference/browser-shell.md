@@ -142,10 +142,10 @@ the production carrier, and the link trusts nothing about it.
 
 ## Device identities
 
-- **Browser:** IndexedDB, one record per origin. In a secure context the seed
-  is wrapped with a non-extractable AES-GCM key, so the seed never sits in
-  storage in the clear. Plain HTTP (only sensible on a private network such
-  as a tailnet) stores it unwrapped and the page shows a warning.
+- **Browser:** IndexedDB, one record per origin. The page requires a secure
+  context (HTTPS or browser-trusted loopback) and Web Crypto. It wraps the
+  seed with a non-extractable AES-GCM key before storing it. The HTTP
+  listener behind an HTTPS proxy does not require a separate certificate.
 - **Native client:** the system keychain, with an optional private file when
   the person allows it.
 - **Core:** `link-identity.json` and `devices.json` in its private remote
@@ -210,13 +210,19 @@ The client takes out of the output what a canvas terminal cannot do itself:
 - **OSC 52**: copies to the browser clipboard (reads are refused).
 - **XTWINOPS 14t, 16t, 18t**: answered from the real cell and pixel size.
 
-The page (`crude.js`) adds what a phone needs: a key bar (Esc, Tab, sticky
-Ctrl and Alt, arrows, Page Up and Down, paste, keyboard), touch scrolling,
-tap to click, long press for a right click, pinch to change the text size,
-mouse reports in SGR or the old encoding, focus reports, a viewport that
-follows the on-screen keyboard, Back as Esc, notifications through a service
-worker that caches nothing, and reconnection with growing pauses that retries
-at once when the network or the page comes back.
+The hosted TUI uses raw output. No PTY driver converts line feeds to CRLF.
+The current grid follows the device from the startup chooser to the workspace.
+The browser sends pixel and cell sizes again when the keyboard or orientation
+changes. It does not have a second layout for the IDE.
+
+On touch screens, tap to click, hold for a context menu, drag to scroll and
+pinch to change the font size. The keyboard button toggles text entry. **•••**
+opens Alt, Home, End, page keys, Paste and the notification permission action.
+The latter never covers a terminal cell. Hardware keys and IME commits go
+through Ghostty. `input.js` maps unconsumed `beforeinput` edits, such as
+Android text, deletion and line breaks. Back closes the extra keys first,
+then acts as Esc while connected. The page retries when the network returns.
+Closing a handle uses no dynamic JavaScript, including after a dropped link.
 
 ## What the page trusts
 
