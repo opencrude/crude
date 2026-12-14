@@ -28,15 +28,12 @@
 </p>
 
 <p align="center">
-  <img src="assets/crude-demo.gif" width="880" alt="Two Crude agents finish a rate limiter, then stage the diff review.">
+  <img src="assets/screenshot-split-notebook.png" width="100%" alt="Go source code and a Python notebook with a 3D wave plot open side by side in Crude.">
 </p>
 
 <p align="center">
-  <img src="assets/screenshot-notebook.png" width="49%" alt="A 3D surface plot rendered inside a Jupyter notebook in Crude.">
-  <img src="assets/screenshot-agent-chat.png" width="49%" alt="An agent answering in the Crude chat beside the editor.">
-  <br>
-  <img src="assets/screenshot-model-picker.png" width="49%" alt="Choosing a model for one session in Crude.">
-  <img src="assets/screenshot-settings-accounts.png" width="49%" alt="Adding an Ollama account in Crude settings.">
+  <a href="assets/screenshot-agent-plan.png"><img src="assets/detail-agent-plan.png" width="49%" alt="An agent completes a five-step plan. Open the full report."></a>
+  <a href="assets/screenshot-editor-docs.png"><img src="assets/detail-editor-docs.png" width="49%" alt="Inline documentation for the HTML meta element. Open the full editor view."></a>
 </p>
 
 > [!WARNING]
@@ -92,10 +89,16 @@ A remote machine needs the same Crude build, key-based SSH and a verified host k
 |---|---|
 | **Agents** | Parallel agents and subagents, each with an optional isolated Git worktree. Plan mode, goals, session forks and reports with evidence. Risky commands wait for your approval. The **Board** shows what agents send each other. |
 | **Editor** | Completion, hover, rename, code actions, inlay hints, semantic highlighting and project-wide problems from language servers. |
+| **Notebooks and images** | Run Jupyter cells, explore 3D plots inline and preview images beside your code. |
 | **Terminals** | Embedded terminals built on the Ghostty terminal engine. |
 | **Git and history** | Stage or discard files and hunks, and commit. Restore earlier versions of files from Local History. |
 | **Context and memory** | Compaction keeps the whole history. Workspace memory keeps decisions, conventions and lessons, and you can search past sessions. |
 | **Models and tools** | Any hosted or local model for each agent role. Search for Agent Skills and MCP servers and install them from Settings. |
+
+<p align="center">
+  <img src="assets/screenshot-image-preview.png" width="49%" alt="Crude previews a PNG beside its Go source editor.">
+  <img src="assets/screenshot-notebook.png" width="49%" alt="A Python cell and its 3D Plotly surface in a Jupyter notebook.">
+</p>
 
 ## Right-to-left text
 
