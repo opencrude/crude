@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: OpenCrude.Crude
-PackageVersion: 0.9.16
+PackageVersion: 0.9.18
 PackageLocale: en-US
 Publisher: OpenCrude
 PublisherUrl: https://github.com/opencrude
@@ -20,6 +20,6 @@ Tags:
 - git
 - ide
 - terminal
-ReleaseNotesUrl: https://github.com/opencrude/crude/releases/tag/v0.9.16
+ReleaseNotesUrl: https://github.com/opencrude/crude/releases/tag/v0.9.18
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0

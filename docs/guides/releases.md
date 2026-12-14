@@ -354,12 +354,19 @@ publisher's executable. Contributor agreements also do not sign binaries.
 When publisher signing is available, sign the executable **before** packaging
 and computing checksums. Do not claim a signing provider until verified.
 
-The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/505168)
-uses the published 0.9.16 ZIP as a portable package, not the new native setup.
+The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/506115)
+uses the published 0.9.18 ZIP as a portable package, not the native setup.
 WinGet owns the `crude` alias and updates for that package. For a new version,
-update the three manifests under `scripts/winget/manifests/o/OpenCrude/Crude/`
+add the three manifests under `scripts/winget/manifests/o/OpenCrude/Crude/`
 with the published URL and verified SHA-256. Run `winget validate --manifest`
 on that version folder before submitting it for independent review.
+
+An unapproved first submission is retargeted by replacing its version folder
+in one commit. The policy bot closes a pull request that briefly has no file
+changes, so delete the old manifests and add the new ones together. Community
+moderators are volunteers, and the first-package queue can run for weeks: the
+`Validation-Completed` and `Azure-Pipeline-Passed` labels say the submission
+passed its checks, not that a person has read it.
 
 ## Release modes
 
