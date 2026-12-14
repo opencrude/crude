@@ -27,14 +27,28 @@
   <a href="https://opencrude.github.io/">Website</a>
 </p>
 
-<p align="center">
-  <img src="assets/screenshot-split-notebook.png" width="100%" alt="Go source code and a Python notebook with a 3D wave plot open side by side in Crude.">
-</p>
+![A Python cell and its interactive 3D wave plot in Crude’s notebook editor.](assets/screenshot-waves.png)
 
-<p align="center">
-  <a href="assets/screenshot-agent-plan.png"><img src="assets/detail-agent-plan.png" width="49%" alt="An agent completes a five-step plan. Open the full report."></a>
-  <a href="assets/screenshot-editor-docs.png"><img src="assets/detail-editor-docs.png" width="49%" alt="Inline documentation for the HTML meta element. Open the full editor view."></a>
-</p>
+<details>
+<summary><strong>More screenshots</strong></summary>
+
+**Agent sessions** · Follow an agent’s plan and review its changes.
+
+![An agent reports what changed after completing a five-step plan.](assets/screenshot-agent-plan.png)
+
+**Inline documentation** · Look up a symbol without leaving the editor.
+
+![The HTML editor shows browser support and an MDN link for the meta element.](assets/screenshot-editor-docs.png)
+
+**Split panes** · Keep a notebook open beside your code.
+
+![Go source and a Jupyter notebook in adjacent panes.](assets/screenshot-split-notebook.png)
+
+**Image preview** · Inspect a project image at different zoom levels.
+
+![A PNG open in the preview pane beside a Go file.](assets/screenshot-image-preview.png)
+
+</details>
 
 > [!WARNING]
 > **Crude is beta software.** Crude and its agents change files and run commands with your user permissions. Crude is not a security sandbox. Commit your work, keep backups and review what agents do.
@@ -89,16 +103,11 @@ A remote machine needs the same Crude build, key-based SSH and a verified host k
 |---|---|
 | **Agents** | Parallel agents and subagents, each with an optional isolated Git worktree. Plan mode, goals, session forks and reports with evidence. Risky commands wait for your approval. The **Board** shows what agents send each other. |
 | **Editor** | Completion, hover, rename, code actions, inlay hints, semantic highlighting and project-wide problems from language servers. |
-| **Notebooks and images** | Run Jupyter cells, explore 3D plots inline and preview images beside your code. |
+| **Notebooks and images** | Run Jupyter cells, explore [3D plots inline](assets/screenshot-notebook.png) and preview images beside your code. |
 | **Terminals** | Embedded terminals built on the Ghostty terminal engine. |
 | **Git and history** | Stage or discard files and hunks, and commit. Restore earlier versions of files from Local History. |
 | **Context and memory** | Compaction keeps the whole history. Workspace memory keeps decisions, conventions and lessons, and you can search past sessions. |
 | **Models and tools** | Any hosted or local model for each agent role. Search for Agent Skills and MCP servers and install them from Settings. |
-
-<p align="center">
-  <img src="assets/screenshot-image-preview.png" width="49%" alt="Crude previews a PNG beside its Go source editor.">
-  <img src="assets/screenshot-notebook.png" width="49%" alt="A Python cell and its 3D Plotly surface in a Jupyter notebook.">
-</p>
 
 ## Right-to-left text
 
