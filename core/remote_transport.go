@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
-
-	"crude/core/remoteaccess"
+	"time"
 
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/core/internal/rpccall"
+	"crude/core/remoteaccess"
+	"crude/core/remotelink"
 )
+
+// linkHandshakeTimeout bounds a device link's handshake. A pairing waits for
+// two people, so it may take most of the owner's pairing window.
+const linkHandshakeTimeout = 5 * time.Minute
 
 func remotePreference(path []string) bool {
 	if len(path) == 0 {
@@ -24,21 +28,21 @@ func remotePreference(path []string) bool {
 		return true
 	}
 	switch strings.ToLower(path[1]) {
-	case "remote_access_enabled", "remote_quic_address", "remote_tls_address", "session_grace_seconds":
+	case "remote_access_enabled", "remote_listen_address", "remote_public_url", "remote_certificate_file", "remote_key_file", "session_grace_seconds":
 		return true
 	}
 	return false
 }
 
 // ConfigureRemoteAccess publishes committed application choices. The host owns
-// prepared listener resources; this boundary serializes admission/revocation.
-func (r *Runtime) ConfigureRemoteAccess(config coreprotocol.RemoteAccessConfig, endpoints remoteaccess.Endpoints) error {
+// the listener; this boundary serializes admission and revocation.
+func (r *Runtime) ConfigureRemoteAccess(config coreprotocol.RemoteAccessConfig) error {
 	r.remoteMu.Lock()
 	defer r.remoteMu.Unlock()
 	if r.remote == nil {
 		return errors.New("remote admission is not installed")
 	}
-	if err := r.remote.Configure(config, endpoints); err != nil {
+	if err := r.remote.Configure(config); err != nil {
 		return err
 	}
 	r.mu.Lock()
@@ -77,21 +81,34 @@ func (r *Runtime) SetRemoteAccess(access *remoteaccess.Authority) error {
 	return nil
 }
 
-// RemoteAuthenticator admits a new network session, not a carrier resume.
-// A resumed session is authenticated by its independent secret and its retained
-// device is rechecked under the runtime's revocation/admission boundary.
-func (r *Runtime) RemoteAuthenticator() Authenticator {
-	return func(ctx context.Context, hello coreprotocol.Hello) (remoteaccess.Principal, error) {
-		if r.remote == nil || hello.SSHRelay {
-			return remoteaccess.Principal{}, remoteaccess.ErrCredential
-		}
-		return r.remote.AuthenticateCredential(ctx, hello.Credential)
+// ServeLink runs one device link: the end-to-end handshake, which pairs a new
+// device or authenticates a paired one, then the session protocol over the
+// link's sealed records. The link authenticates the device; the session
+// handshake rechecks it under the revocation boundary.
+func ServeLink(ctx context.Context, runtime *Runtime, carrier remotelink.Carrier) error {
+	access := runtime.remote
+	if access == nil {
+		_ = carrier.Close()
+		return errors.New("remote admission is not installed")
 	}
+	handshake, cancel := context.WithTimeout(ctx, linkHandshakeTimeout)
+	link, device, err := remotelink.Accept(handshake, carrier, access.Identity(), access)
+	cancel()
+	if err != nil {
+		return err
+	}
+	conn := corewire.NewMux(link, corewire.CarrierWeb, false)
+	return ServeCarrier(ctx, runtime, conn, func(ctx context.Context, _ coreprotocol.Hello) (remoteaccess.Principal, error) {
+		if err := access.CheckDevice(ctx, device.DeviceID); err != nil {
+			return remoteaccess.Principal{}, err
+		}
+		return remoteaccess.Principal{DeviceID: device.DeviceID}, nil
+	})
 }
 
 func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Request) (coreprotocol.Response, bool) {
 	switch request.Method {
-	case coreprotocol.RemoteAccessRead, coreprotocol.RemotePairingCreate, coreprotocol.RemoteDeviceRevoke, coreprotocol.RemoteSSHBootstrap:
+	case coreprotocol.RemoteAccessRead, coreprotocol.RemoteAccessWatch, coreprotocol.RemotePairingOpen, coreprotocol.RemotePairingClose, coreprotocol.RemotePairingDecide, coreprotocol.RemoteDeviceRevoke:
 	default:
 		return coreprotocol.Response{}, false
 	}
@@ -100,9 +117,9 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 		return rpccall.Fault(request, "remote_unavailable", "remote access is not configured on this core"), true
 	}
 	c.mu.Lock()
-	local, ssh := c.localHost, c.principal.SSHBootstrap
+	local := c.localHost
 	c.mu.Unlock()
-	if !local && (request.Method != coreprotocol.RemoteSSHBootstrap || !ssh) {
+	if !local {
 		return rpccall.Fault(request, "forbidden", "this operation requires an authenticated local host session"), true
 	}
 	var value coreprotocol.Value
@@ -112,47 +129,32 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 		var out coreprotocol.RemoteAccessView
 		out, err = service.View(ctx)
 		value = &out
-	case coreprotocol.RemotePairingCreate:
-		var in coreprotocol.Empty
+	case coreprotocol.RemoteAccessWatch:
+		var in coreprotocol.RemoteAccessWatchRequest
 		if err = rpccall.DecodeRequest(request, &in); err == nil {
-			var out coreprotocol.RemotePairingCode
-			out, err = service.CreatePairing(ctx)
+			var out coreprotocol.RemoteAccessView
+			out, err = service.Watch(ctx, in.Revision)
 			value = &out
 		}
+	case coreprotocol.RemotePairingOpen:
+		var out coreprotocol.RemotePairing
+		out, err = service.OpenPairing(ctx)
+		value = &out
+	case coreprotocol.RemotePairingClose:
+		service.ClosePairing()
+		value = &coreprotocol.Empty{}
+	case coreprotocol.RemotePairingDecide:
+		var in coreprotocol.RemotePairingDecision
+		if err = rpccall.DecodeRequest(request, &in); err == nil {
+			err = service.Decide(ctx, in.RequestID, in.Accept)
+		}
+		value = &coreprotocol.Empty{}
 	case coreprotocol.RemoteDeviceRevoke:
 		var in coreprotocol.RemoteRevokeRequest
 		if err = rpccall.DecodeRequest(request, &in); err == nil {
-			c.runtime.remoteMu.Lock()
-			err = service.Revoke(ctx, in.DeviceID)
-			if err == nil {
-				c.runtime.mu.Lock()
-				var revoked []*Connection
-				for _, peer := range c.runtime.sessions {
-					peer.mu.Lock()
-					matches := peer.principal.DeviceID == in.DeviceID
-					peer.mu.Unlock()
-					if matches {
-						revoked = append(revoked, peer)
-					}
-				}
-				c.runtime.mu.Unlock()
-				for _, peer := range revoked {
-					peer.Close()
-				}
-			}
-			c.runtime.remoteMu.Unlock()
+			err = c.runtime.revokeDevice(ctx, in.DeviceID)
 		}
 		value = &coreprotocol.Empty{}
-	case coreprotocol.RemoteSSHBootstrap:
-		if !ssh {
-			return rpccall.Fault(request, "forbidden", "SSH upgrade requires an authenticated SSH session"), true
-		}
-		var in coreprotocol.RemoteSSHBootstrapRequest
-		if err = rpccall.DecodeRequest(request, &in); err == nil {
-			var out coreprotocol.RemoteSSHBootstrapResult
-			out, err = service.BootstrapSSH(ctx, in.DeviceName)
-			value = &out
-		}
 	}
 	if err != nil {
 		return rpccall.Fault(request, "remote_failed", err.Error()), true
@@ -160,25 +162,27 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 	return rpccall.RespondValue(request, value), true
 }
 
-func ServeTLS(ctx context.Context, runtime *Runtime, listener *corewire.TLSListener, auth Authenticator) error {
-	if auth == nil {
-		return errors.New("TLS listener requires remote authentication")
+// revokeDevice revokes a device and closes its sessions under the admission
+// boundary, so that no handshake admits the device between the two steps.
+func (r *Runtime) revokeDevice(ctx context.Context, id string) error {
+	r.remoteMu.Lock()
+	defer r.remoteMu.Unlock()
+	if err := r.remote.Revoke(ctx, id); err != nil {
+		return err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	var workers sync.WaitGroup
-	defer workers.Wait()
-	defer cancel()
-	defer listener.Close()
-	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
-	defer stop()
-	for {
-		conn, err := listener.Accept(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
+	r.mu.Lock()
+	var revoked []*Connection
+	for _, peer := range r.sessions {
+		peer.mu.Lock()
+		matches := peer.principal.DeviceID == id
+		peer.mu.Unlock()
+		if matches {
+			revoked = append(revoked, peer)
 		}
-		workers.Go(func() { ; _ = ServeCarrier(ctx, runtime, conn, auth) })
 	}
+	r.mu.Unlock()
+	for _, peer := range revoked {
+		peer.Close()
+	}
+	return nil
 }

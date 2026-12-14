@@ -17,12 +17,30 @@ type RemoteManager interface {
 	Remove(context.Context, string) error
 	Attach(context.Context, string, string) (Workspace, error)
 	RecordUse(context.Context, string, string) error
+	// Pair starts to pair a web connection with its core. It returns when
+	// both screens show the emoji; the pairing then waits for Finish.
+	Pair(context.Context, RemoteConnectionDraft) (RemotePairing, error)
 }
 
+// RemoteConnectionDraft is a connection the person entered. Pin is the core
+// fingerprint from the #pair= part of a web address, empty when they typed
+// the address without it.
 type RemoteConnectionDraft struct {
 	Connection        remoteconn.Connection
-	PairCode          string
+	Pin               string
 	AllowFileFallback bool
+}
+
+// RemotePairing is a pairing that waits for the person to compare emoji.
+// The core's owner compares the same emoji on the host. Finish with match
+// false, or Cancel, ends the pairing on both sides.
+type RemotePairing interface {
+	Emoji() []string
+	EmojiNames() []string
+	// Finish reports the person's answer and, on a match, waits for the
+	// owner, tests the paired connection and saves it.
+	Finish(ctx context.Context, match bool) (RemoteStatus, error)
+	Cancel()
 }
 
 func (RemoteConnectionDraft) String() string     { return "[remote connection draft]" }

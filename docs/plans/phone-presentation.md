@@ -1,7 +1,7 @@
 # Phone-size presentation
 
-> Status: IN PROGRESS — shared compact layout and browser delivery decided.
-> Implementation, native terminal acceptance and physical-phone acceptance are open.
+> Status: IN PROGRESS — compact navigation and browser delivery are implemented.
+> Complete the journeys below on native terminals, Android and iOS.
 
 ## Goal
 
@@ -19,18 +19,11 @@ shells, not second cores.
 
 ## Layout and navigation
 
-- Choose Compact automatically from the usable terminal width in cells, not
-  from the device, transport or user agent. Start testing near 60 columns;
-  tune entry and exit widths from real captures. A short viewport, including
-  one with a soft keyboard open, reduces chrome and composer height without
-  switching layouts on a height-only change.
-- Give one primary surface the full width. Replace the persistent rail and
-  sidebar with a hamburger button that opens a full-width navigator. Make
-  chats, workspace switching, Files, Open Tabs, Terminal, Git and Settings
-  reachable there. The chat title can switch conversations directly. Keep
-  workspace Errand in the header and make urgent notices reachable without
-  a permanent desktop footer. Use explicit Back and action controls; do not
-  require hover, right-click, drag or a hardware keyboard on touch.
+- Verify the [compact shell](../architecture/shell-host.md) at the 60-column
+  boundary with short grids and a soft keyboard. Keep important actions
+  reachable without hover, right-click, drag or a hardware keyboard. Verify
+  switching conversations directly from the chat title and opening urgent
+  notices while a draft is visible.
 - Use the existing [pane and tab identities](../reference/main-view-panes.md)
   to open exact tabs, including tabs in hidden split groups and floating panes.
   On entry show the current view; do not send a person editing a file back
@@ -42,7 +35,7 @@ shells, not second cores.
   tab fills the screen. Stack labels and controls where needed. Keep scope,
   validation, automatic preference apply, item actions, and Back reachable.
   Moving between the list and page preserves the same owner and pending write.
-  Do not keep the old Settings modal.
+  Test both the Tabs and Window preferences.
 - Follow the [capability mention contract](../reference/capabilities.md#composer-mentions).
   Do not bring back Skills or MCP as navigator destinations. Keep management
   in Settings, the session commands and palette actions, and the shared `@`
@@ -130,30 +123,10 @@ shells, not second cores.
 
 ## Browser shell
 
-- The core serves a small HTML/JS bootstrap, the build-matched **Crude TUI
-  Wasm** and **Ghostty Wasm** at the same HTTPS URL used by the native remote
-  client. The person exposes the URL through their chosen network or tunnel
-  and pairs the phone by QR code.
-- Build a browser target for the existing Go TUI and connect it through
-  [`shellport.Workspace`](../reference/shell-port.md). Keep the shared
-  components, views, layout, editing, controls and command routing. Adapt
-  renderer output and browser input at the shell boundary; don't rebuild the
-  IDE as HTML forms or keep domain state in JavaScript.
-- The HTML/JS bootstrap loads versioned assets and bridges browser resize,
-  keys, touch, scroll, soft keyboard and clipboard gestures. Evaluate
-  [Ghostty Web](https://github.com/coder/ghostty-web) for the outer terminal
-  surface. Run its Wasm renderer on the browser side, not a headless Ghostty
-  process on the server. Validate the required Ghostty build and cell,
-  width, cursor and input behavior before pinning assets.
-- Embedded PTYs and their terminal parser remain on the core. The browser
-  shell paints the same retained terminal grid and accepts input through the
-  same lease as desktop. Ghostty Wasm presents the outer shell; it must not
-  replay PTY output into a second authority for scrollback, cursor or screen
-  state. Handle terminal media through the shared presentation boundary.
-- Compile and test the browser client without pulling native filesystem,
-  process, socket or shell administration owners into it. Serve a matching
-  asset set from the core. Pairing, offline, reconnect and version failures
-  remain navigable; a browser refresh or device rotation does not stop work.
+The [browser shell](../reference/browser-shell.md) runs the shared TUI on
+its host. Test the Go Wasm link and Ghostty Wasm terminal together. Verify
+real input, media, clipboard, offline recovery and version transitions on
+both mobile platforms, including a user-managed HTTPS endpoint.
 
 ## Open decisions
 

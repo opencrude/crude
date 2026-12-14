@@ -33,7 +33,7 @@ import (
 // F6: real capabilities snapshot (no activation); F7 x2: history/restore preview;
 // F8: saved workspace settings; quit:F9 verifies every phase and exits cleanly.
 // CRUDE_FEATURE_VISUAL_RESULT receives per-phase proof and a final success line.
-// This local framed-core fixture is not SSH/QUIC, Windows or full-matrix evidence.
+// This local framed-core fixture is not SSH or web link, Windows or full-matrix evidence.
 func TestFeatureVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_FEATURE_VISUAL") != "1" {
 		t.Skip("dedicated sequential connected feature capture")

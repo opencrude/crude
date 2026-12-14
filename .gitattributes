@@ -81,3 +81,6 @@ assets/fonts/LICENSE-Vazir-Code -text whitespace=-blank-at-eol
 third_party/libghostty-vt/GHOSTTY_PIN text eol=lf
 # Context lines in this upstream Git patch contain their required leading space.
 third_party/libghostty-vt/GHOSTTY_PIN.resize.patch -text whitespace=-blank-at-eol
+
+# The vendored browser terminal bundle is generated upstream; keep its bytes.
+third_party/ghostty-web/*.js -text -diff linguist-vendored

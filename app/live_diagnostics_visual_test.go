@@ -61,12 +61,11 @@ func startLiveDiagnosticShell(t *testing.T, ctx context.Context, home, project, 
 	}
 	metrics.Start("shell")
 	if os.Getenv("CRUDE_VISUAL_DIAGNOSTICS") == "1" {
-		terminal, err := tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, func(a *viewmodel.App) error {
-			if orchID != "" {
-				a.AddOrchestrator(orchID)
-			}
-			return nil
-		})
+		var options []tui.StartOption
+		if orchID != "" {
+			options = append(options, tui.WithOrchestrator(orchID))
+		}
+		terminal, err := tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, options...)
 		if err != nil {
 			_ = port.Close()
 			t.Fatal(err)

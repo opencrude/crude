@@ -12,7 +12,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
-	"crude/tui/screens/activitybar"
 	"crude/tui/screens/launcher"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellfooter"
@@ -343,15 +342,6 @@ func (m *App) applyCapabilitySearchTick(message settingsui.CapabilitySearchTickM
 	command := body.CapabilitySearchTick(message)
 	m.markSettingsChanged(body)
 	return command
-}
-
-func (m *App) openNavigationMenu() {
-	items := make([]ui.ContextMenuItem, 0, 5)
-	for _, view := range activitybar.Views() {
-		selected := view
-		items = append(items, ui.ContextMenuItem{Label: view.Label(), Action: func() { m.startSourceControlMutation(m.toggleActivity(selected)) }})
-	}
-	m.openContextMenuState(tea.Mouse{X: m.frameLeftCol() + activitybar.Width, Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Navigation", Sections: []ui.ContextMenuSection{{Items: items}}})
 }
 
 func (m *App) openFooterMenu() {

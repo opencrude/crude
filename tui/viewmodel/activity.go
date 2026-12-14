@@ -38,8 +38,13 @@ const (
 	sidebarItemNewAgent = "agent.new"
 )
 
+// compactShell selects one surface at a time without rewriting the desktop layout.
+func (m *App) compactShell() bool {
+	return m.width > 0 && ui.CompactWidth(m.usableWidth())
+}
+
 func (m *App) activityChromeWidth() int {
-	if m == nil || m.activity.bar == nil {
+	if m == nil || m.activity.bar == nil || m.width <= 0 || m.compactShell() {
 		return 0
 	}
 	return activitybar.Width
@@ -57,7 +62,7 @@ func (m *App) sidebarPanelWidth() int {
 	if m == nil || m.Tree == nil {
 		return 0
 	}
-	if m.compactSettings() {
+	if m.compactShell() {
 		frame := m.frameInsets()
 		return max(0, m.width-frame.Left-frame.Right-m.activityChromeWidth()-1)
 	}
@@ -71,10 +76,7 @@ func (m *App) sidebarPanelWidth() int {
 // compactSettings lets the shared Settings navigator or its selected page
 // use the content column, instead of squeezing both into a phone-size grid.
 func (m *App) compactSettings() bool {
-	if m.activity.view != activitySettings || m.width <= 0 {
-		return false
-	}
-	return ui.CompactWidth(m.usableWidth())
+	return m.activity.view == activitySettings && m.compactShell()
 }
 
 func (m *App) usableWidth() int {
@@ -131,7 +133,9 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 		return nil
 	}
 	if m.activity.view == view && m.Tree != nil && m.Tree.Visible && m.focusTarget() == FocusTree {
-		m.Tree.Visible = false
+		if !m.compactShell() {
+			m.Tree.Visible = false
+		}
 		if m.FocusStack != nil && m.FocusStack.Top() == FocusTree {
 			m.FocusStack.Pop()
 		}

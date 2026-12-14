@@ -64,6 +64,8 @@ documents to read before changing each area.
   operation-scoped agent undo and precondition-checked restore.
 - [Codex tool adapters](reference/codex-tools.md) — native patch, command,
   permission, wire and history contracts.
+- [Browser shell](reference/browser-shell.md) — the HTTPS endpoint, emoji pairing,
+  the post-quantum link, the hosted shell and the Ghostty Wasm page.
 - [Network transport](reference/network.md) — routing, proxy, TLS trust, client
   identity, timeouts and stalled-connection recovery.
 - [Tool store](reference/tool-store.md): read-only folders for acquired
@@ -192,8 +194,8 @@ documents to read before changing each area.
 - [Agentic control, MCP capabilities, and worktree execution](plans/agentic-control-and-capabilities.md)
   — remaining integrated and native-platform acceptance.
 - [Core protocol v2](plans/core-protocol-v2.md) — implemented wire refactor
-  and measured local gates; paired HTTPS/WebSocket replacement for raw SSH
-  and QUIC, with distinct-host/network and per-feature acceptance open.
+  and measured local gates; paired HTTPS/WebSocket link replaces QUIC,
+  with distinct-host/network and per-feature acceptance open.
 - [Core and shell separation](plans/core-shell-separation.md) — remaining native
   Windows, distinct-host and resource-baseline acceptance.
 - [Autonomous code intelligence](plans/autonomous-code-intelligence.md) —

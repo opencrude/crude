@@ -136,7 +136,7 @@ Crude is beta and ships often. Version 1 needs the six gates below and two addit
 | Additional v1 requirement | What it means | Status |
 |---|---|---|
 | **Native Jupyter notebooks** | Open, edit, run and save `.ipynb` notebooks in Crude. Use kernels on the core and see the same cells and outputs on desktop and phone. | Open |
-| **Mobile Wasm TUI and paired desktop** | Expose one HTTPS URL for your core using Tailscale, a tunnel or your own proxy. Scan a QR code to load and pair the Crude TUI and Ghostty Wasm in your browser. Pair a native desktop at the same URL. This replaces raw SSH and QUIC remote attachment; native local sockets and pipes stay. | Open |
+| **Mobile Wasm TUI and paired desktop** | Expose one HTTPS URL for your core using Tailscale, a tunnel or your own proxy. Scan a QR code to load the Crude page, with Ghostty Wasm and the Go Wasm client, and pair your browser. Compare the same seven emoji on both screens. Pair a native desktop at the same URL. QUIC is gone; native local sockets, pipes and SSH stay. See [browser shell](docs/reference/browser-shell.md). | Built; real-browser and distinct-host acceptance open |
 
 ## Build from source
 

@@ -44,9 +44,10 @@ type Selection struct {
 
 // Run returns a freshly inspected project root, or an empty root on Quit.
 // Every accepted read is cancelled and joined before the caller attaches.
-func Run(ctx context.Context, service shellport.Startup, initial coreprotocol.StartupSnapshot) (Selection, error) {
+// Options run the page on a terminal other than this process's console.
+func Run(ctx context.Context, service shellport.Startup, initial coreprotocol.StartupSnapshot, options ...tea.ProgramOption) (Selection, error) {
 	m := NewModel(ctx, service, initial)
-	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithWidthMethod(ansi.GraphemeWidth)).Run()
+	_, err := tea.NewProgram(m, append(options, tea.WithContext(ctx), tea.WithWidthMethod(ansi.GraphemeWidth))...).Run()
 	return m.finish(), err
 }
 

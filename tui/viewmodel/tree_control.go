@@ -78,7 +78,7 @@ func (m *App) beginTreeControl(msg shellport.ControlRequestMsg) tea.Cmd {
 	state.treeControlSequence++
 	c.sequence = state.treeControlSequence
 	state.mu.Unlock()
-	if !m.Tree.Visible {
+	if !m.Tree.Visible || m.compactShell() && !m.sidebarHostVisible() {
 		return m.failShellControl(msg, control.Unavailable, "show tree before revealing or filtering")
 	}
 	if c.filter {

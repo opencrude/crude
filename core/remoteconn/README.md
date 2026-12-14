@@ -11,10 +11,14 @@ or reset. No format migration, legacy reader, or corrupt-file fallback exists.
 1. Open metadata with `Open(path)` and secrets with
    `OpenSecrets(filepath.Dir(path), SecretOptions{...})`, off the UI goroutine.
 2. Generate a stable, client-local connection ID. Save only `Connection` metadata.
-   Direct connections require an explicitly confirmed, lowercase SHA256 leaf
-   fingerprint and explicit port. SSH aliases retain system SSH configuration;
-   a zero SSH port means inherit. SSH passwords are not part of this API.
-3. Save `RemoteCredential.Bearer()` separately with `Secrets.Set`. OS keychain
+   A web connection is its `http` or `https` address plus the paired core's
+   32-character link fingerprint; `ParseWebAddress` reads the `#pair=` pin from
+   the address the core shows. A web connection without a fingerprint
+   (`NeedsPairing`) must pair before it is used. SSH aliases retain system SSH
+   configuration; a zero SSH port means inherit. SSH passwords are not part of
+   this API.
+3. Save the device's link identity seed (`remotelink.Identity.Seed`) separately
+   with `Secrets.Set`, only after pairing succeeded. OS keychain
    entries are scoped by the absolute client-profile directory. File fallback
    requires both explicit `AllowFileFallback` and a `Notice` callback that shows
    a persistent notice. Get also shows that notice. A temporarily inaccessible
@@ -43,37 +47,14 @@ and ACL behavior requires platform acceptance beyond package tests.
 
 ## Core authentication integration
 
-`core.OpenRemoteAccess` uses `corewire.LoadIdentity` and a separate private
-`devices.json` registry. App settings remain the sole configuration persistence
-owner: pass `RemoteAccessConfig` on construction/`SetConfig`, restart listeners
-under the application owner's lifecycle, and pass `GracePeriod()` into sessions.
-Zero grace means fifteen minutes. Direct access is off unless explicitly enabled.
+The core side lives in `core/remoteaccess` and `core/remotelink`; this package
+holds no core state. See [the browser shell reference](../../docs/reference/browser-shell.md)
+for the endpoint, the pairing protocol and the cryptography.
 
-Administrative RPCs (`remote.pairing.create`, `remote.device.revoke`) require
-host-local authority; `remote.ssh.bootstrap` requires a verified SSH carrier.
-Neither a durable remote credential nor SSH bootstrap grants host-local admin.
-The service deliberately owns no session or RPC authority decisions. The runtime
-must enforce these checks rather than trusting a client-supplied carrier label.
-
-Pairing code is crypto/rand 128-bit base64url text, five-minute expiry, one use,
-five failed attempts per code, and five global attempts per minute. Restart
-invalidates outstanding codes. SHA256-only device credentials persist; successful
-authentication updates last seen. `View` excludes hashes/codes/tokens. Revocation
-is durable across service handles. `CheckDevice` lets the runtime fence connected
-sessions; runtime must close revoked carriers and reject resumed sessions too.
-
-Use `coreclient.PairRemote` for the pre-session `Hello.Pair`/`Welcome.Paired`
-exchange after fingerprint confirmation. It dials pinned QUIC or TLS1.3 and
-returns no usable session; it never automatically replays enrollment. The core
-must close this path after pairing, before installing sessions/leases/topics.
-Authenticate normal network `Hello.Credential` with `AuthenticateCredential`.
-Raw credential is `deviceID.token`, with exact canonical base64url lengths.
-
-`BootstrapSSH` yields an in-memory, one-use, sixty-second credential plus endpoint
-and pin over the existing authenticated typed command stream. Its accepted
-principal has `SSHBootstrap=true`, not a durable device ID. The runtime must bind
-that provenance to the resumable session; carrier replacement uses session resume
-authority without reusing the spent bootstrap. SSH remains the fallback carrier
-when UDP upgrade fails. Never interpolate these values into a remote shell
-command. TLS transport and pin verification are owned by `corewire`, not this
-package.
+A client pairs with `coreclient.DialLink` and `remotelink.ClientConfig{Pair: true}`
+pinned to the fingerprint from the address. Both screens show the same seven
+emoji; the person confirms on the device and the host's owner accepts on the
+core. Only then does the client save the identity seed and the fingerprint. A
+changed address or a changed core never reuses a saved identity. Removing a
+connection here deletes its secret first; it does not revoke the device on the
+core. The host's owner removes the device in Remote access settings.

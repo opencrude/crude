@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -30,11 +31,16 @@ const (
 // Settings contains the process-wide network transport policy. All fields are
 // scalar so callers can persist and atomically publish a complete snapshot.
 type Settings struct {
-	// Remote admission is application-owned; workspaces cannot enable listeners.
-	RemoteAccessEnabled bool   `json:"remote_access_enabled,omitempty"`
-	RemoteQUICAddress   string `json:"remote_quic_address,omitempty"`
-	RemoteTLSAddress    string `json:"remote_tls_address,omitempty"`
-	SessionGraceSeconds int    `json:"session_grace_seconds,omitempty"`
+	// Remote admission is application-owned; workspaces cannot enable the
+	// listener. The listener serves the browser client and the end-to-end
+	// link. Plain HTTP is for a proxy in front (Tailscale serve, nginx); a
+	// certificate and key make the listener serve HTTPS itself.
+	RemoteAccessEnabled   bool   `json:"remote_access_enabled,omitempty"`
+	RemoteListenAddress   string `json:"remote_listen_address,omitempty"`
+	RemotePublicURL       string `json:"remote_public_url,omitempty"`
+	RemoteCertificateFile string `json:"remote_certificate_file,omitempty"`
+	RemoteKeyFile         string `json:"remote_key_file,omitempty"`
+	SessionGraceSeconds   int    `json:"session_grace_seconds,omitempty"`
 
 	ProxyMode string `json:"proxy_mode,omitempty"`
 	ProxyURL  string `json:"proxy_url,omitempty"`
@@ -70,8 +76,7 @@ type Settings struct {
 // DefaultSettings returns the secure application defaults.
 func DefaultSettings() Settings {
 	return Settings{
-		RemoteQUICAddress:          "127.0.0.1:7340",
-		RemoteTLSAddress:           "127.0.0.1:7340",
+		RemoteListenAddress:        "127.0.0.1:7340",
 		SessionGraceSeconds:        900,
 		ProxyMode:                  ProxyModeEnvironment,
 		ConnectTimeoutSeconds:      30,
@@ -91,14 +96,13 @@ func DefaultSettings() Settings {
 // values. It performs no filesystem or network I/O.
 func Normalize(s Settings) Settings {
 	defaults := DefaultSettings()
-	s.RemoteQUICAddress = strings.TrimSpace(s.RemoteQUICAddress)
-	if s.RemoteQUICAddress == "" {
-		s.RemoteQUICAddress = defaults.RemoteQUICAddress
+	s.RemoteListenAddress = strings.TrimSpace(s.RemoteListenAddress)
+	if s.RemoteListenAddress == "" {
+		s.RemoteListenAddress = defaults.RemoteListenAddress
 	}
-	s.RemoteTLSAddress = strings.TrimSpace(s.RemoteTLSAddress)
-	if s.RemoteTLSAddress == "" {
-		s.RemoteTLSAddress = defaults.RemoteTLSAddress
-	}
+	s.RemotePublicURL = strings.TrimSpace(s.RemotePublicURL)
+	s.RemoteCertificateFile = strings.TrimSpace(s.RemoteCertificateFile)
+	s.RemoteKeyFile = strings.TrimSpace(s.RemoteKeyFile)
 	if s.SessionGraceSeconds == 0 {
 		s.SessionGraceSeconds = defaults.SessionGraceSeconds
 	}
@@ -155,21 +159,30 @@ func Normalize(s Settings) Settings {
 // DNS, environment, or other external I/O.
 func (s Settings) Validate() error {
 	s = Normalize(s)
-	for _, listener := range []struct{ name, address string }{
-		{"remote_quic_address", s.RemoteQUICAddress},
-		{"remote_tls_address", s.RemoteTLSAddress},
-	} {
-		host, port, err := net.SplitHostPort(listener.address)
-		if err != nil || strings.ContainsAny(host, "\x00\r\n /@") || len(host) > 253 {
-			return fmt.Errorf("%s must be a listen host:port", listener.name)
+	host, port, err := net.SplitHostPort(s.RemoteListenAddress)
+	if err != nil || strings.ContainsAny(host, "\x00\r\n /@") || len(host) > 253 {
+		return errors.New("remote_listen_address must be a listen host:port")
+	}
+	if host != "" {
+		if _, err := canonicalHost(host); err != nil {
+			return errors.New("remote_listen_address must contain a valid listen host")
 		}
-		if host != "" {
-			if _, err := canonicalHost(host); err != nil {
-				return fmt.Errorf("%s must contain a valid listen host", listener.name)
-			}
+	}
+	if _, err := parsePort(port); err != nil {
+		return errors.New("remote_listen_address must contain a port between 1 and 65535")
+	}
+	if s.RemotePublicURL != "" {
+		u, err := url.Parse(s.RemotePublicURL)
+		if err != nil || len(s.RemotePublicURL) > maxProxyURLBytes || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+			return errors.New("remote_public_url must be an http or https URL without credentials, query or fragment")
 		}
-		if _, err := parsePort(port); err != nil {
-			return fmt.Errorf("%s must contain a port between 1 and 65535", listener.name)
+	}
+	if (s.RemoteCertificateFile == "") != (s.RemoteKeyFile == "") {
+		return errors.New("remote_certificate_file and remote_key_file must be set together")
+	}
+	for _, path := range []struct{ name, value string }{{"remote_certificate_file", s.RemoteCertificateFile}, {"remote_key_file", s.RemoteKeyFile}} {
+		if len(path.value) > maxPathBytes || strings.ContainsAny(path.value, "\x00\r\n") {
+			return fmt.Errorf("%s must be a file path", path.name)
 		}
 	}
 	if err := validateBoundedInt("session_grace_seconds", s.SessionGraceSeconds, 1, 86400); err != nil {

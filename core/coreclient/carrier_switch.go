@@ -42,7 +42,7 @@ func (c *Client) SwitchCarrier(ctx context.Context, attempt, reconnect Dialer) e
 		return err
 	}
 	resume := c.resume
-	welcome, control, err := handshake(ctx, conn, coreprotocol.Hello{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, ClientID: c.clientID, Resume: &resume})
+	welcome, control, err := handshake(ctx, conn, coreprotocol.Hello{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, ClientID: c.clientID, Resume: &resume, Device: c.device})
 	if err != nil {
 		_ = conn.Close()
 		return err
@@ -73,28 +73,4 @@ func (c *Client) SwitchCarrier(ctx context.Context, attempt, reconnect Dialer) e
 	}
 	linkResumes.Inc()
 	return nil
-}
-
-// UpgradeInBackground moves the session to another carrier without delaying
-// its caller. prepare learns the replacement (for example over the current
-// carrier) and returns the one-shot attempt and the later reconnect policy for
-// SwitchCarrier. The work belongs to the session: it stops when the session
-// ends, Close joins it, and any failure leaves the current carrier in use.
-func (c *Client) UpgradeInBackground(prepare func(context.Context) (attempt, reconnect Dialer, err error)) {
-	c.mu.Lock()
-	if c.err != nil {
-		c.mu.Unlock()
-		return
-	}
-	c.wg.Add(1)
-	c.mu.Unlock()
-	go func() {
-		defer c.wg.Done()
-		ctx, cancel := context.WithTimeout(c.lifetime, carrierAttemptTimeout)
-		attempt, reconnect, err := prepare(ctx)
-		cancel()
-		if err == nil {
-			_ = c.SwitchCarrier(c.lifetime, attempt, reconnect)
-		}
-	}()
 }

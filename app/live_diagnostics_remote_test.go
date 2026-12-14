@@ -7,9 +7,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,12 +21,14 @@ import (
 	"testing"
 	"time"
 
-	"crude/app/internal/sshclient"
+	"github.com/coder/websocket"
 
 	"crude/agent/sessiondb"
+	"crude/app/internal/sshclient"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/core/remotelink"
 	"crude/core/shellport/remote"
 	"crude/internal/buildinfo"
 	"crude/types/control"
@@ -33,6 +38,9 @@ import (
 type liveDiagnosticRemote struct {
 	options             corewire.SSHOptions
 	home, image, helper string
+	// device is the disposable paired device of the web carrier.
+	device      *remotelink.Identity
+	fingerprint string
 }
 
 // An independent observer can diagnose a stalled acceptance harness through the
@@ -116,7 +124,7 @@ func startLiveDiagnosticRemoteCore(t *testing.T, ctx context.Context, live bool)
 test "$(cat "$1/.diagnostics-test-owned")" = crude-diagnostics-2026-10-26
 test ! -S "$1/.crude/corewire/core.sock"
 test -x "$2" && test -x "$3" && test -r "$1/input.json"
-env CRUDE_APP_TEST_MAIN=0 CRUDE_DIAGNOSTICS_HELPER=1 CRUDE_DIAGNOSTICS_HELPER_LIVE="$4" CRUDE_DIAGNOSTICS_HELPER_REMOTE=1 CRUDE_DIAGNOSTICS_HOME="$1" CRUDE_DIAGNOSTICS_CONFIG="$1/input.json" CRUDE_DIAGNOSTICS_REMOTE_QUIC="$5" CRUDE_DIAGNOSTICS_REMOTE_TLS="$6" nohup "$3" -test.run='^TestLiveDiagnosticsCoreHelper$' -test.timeout=25m >"$1/helper.log" 2>&1 < /dev/null &
+env CRUDE_APP_TEST_MAIN=0 CRUDE_DIAGNOSTICS_HELPER=1 CRUDE_DIAGNOSTICS_HELPER_LIVE="$4" CRUDE_DIAGNOSTICS_HELPER_REMOTE=1 CRUDE_DIAGNOSTICS_HOME="$1" CRUDE_DIAGNOSTICS_CONFIG="$1/input.json" CRUDE_DIAGNOSTICS_REMOTE_DEVICE="$5" CRUDE_DIAGNOSTICS_REMOTE_WEB="$6" nohup "$3" -test.run='^TestLiveDiagnosticsCoreHelper$' -test.timeout=25m >"$1/helper.log" 2>&1 < /dev/null &
 pid=$!
 python3 -c 'import os,sys,time; p=int(sys.argv[1]); sock=sys.argv[2]; deadline=time.monotonic()+30
 while time.monotonic()<deadline:
@@ -125,7 +133,11 @@ while time.monotonic()<deadline:
  time.sleep(.05)
 else: raise SystemExit("owned helper socket timeout")' "$pid" "$1/.crude/corewire/core.sock"
 `
-	cmd := r.command(ctx, start, r.home, r.image, r.helper, strconv.Itoa(boolIntDiagnostic(live)), os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_QUIC"), os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_TLS"))
+	device, err := remotelink.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := r.command(ctx, start, r.home, r.image, r.helper, strconv.Itoa(boolIntDiagnostic(live)), base64.StdEncoding.EncodeToString(device.Public().Bytes()), os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_WEB"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("start disposable remote helper: %v: %.2048s", err, out)
@@ -134,6 +146,11 @@ else: raise SystemExit("owned helper socket timeout")' "$pid" "$1/.crude/corewir
 	if err != nil || pid <= 1 {
 		t.Fatal("invalid owned remote helper pid", err)
 	}
+	fingerprint, err := r.command(ctx, `cat "$1/diagnostics-core-fingerprint"`, r.home).Output()
+	if err != nil {
+		t.Fatal("cannot read private core fingerprint", err)
+	}
+	r.device, r.fingerprint = device, strings.TrimSpace(string(fingerprint))
 	server := &liveDiagnosticCore{home: r.home, pid: pid, remote: &r}
 	t.Cleanup(func() { server.stop(t) })
 	client, err := diagnosticDialer("")(ctx, "diagnostics-remote-readiness")
@@ -221,7 +238,7 @@ func (b *diagnosticBoundedBuffer) Write(p []byte) (int, error) {
 	return b.buffer.Write(p)
 }
 
-// This uses all three real carriers against one retained server owner. It is
+// This uses both real carriers against one retained server owner. It is
 // independent of the model journey, so a prose report cannot fake transport use.
 func TestLiveDiagnosticsRemoteCarriers(t *testing.T) {
 	if os.Getenv("CRUDE_LIVE_DIAGNOSTICS") != "1" || os.Getenv("CRUDE_DIAGNOSTICS_REMOTE") == "" {
@@ -244,28 +261,29 @@ func TestLiveDiagnosticsRemoteCarriers(t *testing.T) {
 	}
 	defer func() { _ = c.Close() }()
 	owner := c.Owner()
-	bootstrap, err := c.BootstrapRemoteSSH(ctx, "disposable diagnostics")
+	_, port, err := net.SplitHostPort(os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_WEB"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("invalid remote web address", err)
 	}
-	quic, err := sshclient.DirectAddress(bootstrap.QUICAddress, r.options.Host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tls, err := sshclient.DirectAddress(bootstrap.TLSAddress, r.options.Host)
-	if err != nil {
-		t.Fatal(err)
+	// The disposable test network is plain HTTP; the device link seals every
+	// record end to end, which is what this run checks.
+	socket := (&url.URL{Scheme: "ws", Host: net.JoinHostPort(r.options.Host, port), Path: coreclient.LinkPath}).String()
+	web := func(ctx context.Context) (corewire.Conn, error) {
+		conn, _, err := websocket.Dial(ctx, socket, nil)
+		if err != nil {
+			return nil, err
+		}
+		link, _, err := remotelink.Connect(ctx, remotelink.WebSocket(conn), remotelink.ClientConfig{Identity: r.device, CoreFingerprint: r.fingerprint})
+		if err != nil {
+			return nil, err
+		}
+		return corewire.NewMux(link, corewire.CarrierWeb, true), nil
 	}
 	for _, next := range []struct {
 		carrier corewire.Carrier
 		dial    coreclient.Dialer
 	}{
-		{corewire.CarrierQUIC, func(ctx context.Context) (corewire.Conn, error) {
-			return corewire.DialQUIC(ctx, quic, bootstrap.Credential.Fingerprint)
-		}},
-		{corewire.CarrierTCP, func(ctx context.Context) (corewire.Conn, error) {
-			return corewire.DialTLS(ctx, tls, bootstrap.Credential.Fingerprint)
-		}},
+		{corewire.CarrierWeb, web},
 		{corewire.CarrierSSH, ssh},
 	} {
 		if err := c.SwitchCarrier(ctx, next.dial, next.dial); err != nil {

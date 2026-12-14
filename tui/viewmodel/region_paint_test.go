@@ -96,7 +96,7 @@ func assertRegionFrame(t *testing.T, app *App, view tea.View) {
 	for y := range h {
 		for x := range w {
 			if !got.CellAt(x, y).Equal(want.CellAt(x, y)) {
-				t.Fatalf("frame cell (%d,%d): got %+v want %+v (paint %+v)", x, y, got.CellAt(x, y), want.CellAt(x, y), app.rootHost.LastPaintStats())
+				t.Fatalf("frame cell (%d,%d): got %q %+v want %q %+v (paint %+v)", x, y, got.CellAt(x, y).Content, got.CellAt(x, y).Style, want.CellAt(x, y).Content, want.CellAt(x, y).Style, app.rootHost.LastPaintStats())
 			}
 		}
 	}

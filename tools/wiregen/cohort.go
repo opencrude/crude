@@ -238,6 +238,12 @@ func addEmbeds(root, source string, add func(string) error) error {
 				if !fs.ValidPath(pattern) {
 					return fmt.Errorf("%s: invalid embed pattern %q", source, pattern)
 				}
+				// Build output that a package embeds (a browser bundle in
+				// dist/) is made from source the cohort already holds, and it
+				// is absent from a fresh checkout, so it is not an input.
+				if first, _, _ := strings.Cut(pattern, "/"); skipCohortDir(first) {
+					continue
+				}
 				matches, err := fs.Glob(os.DirFS(filepath.Join(root, filepath.FromSlash(base))), pattern)
 				if err != nil {
 					return err

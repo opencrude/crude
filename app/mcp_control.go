@@ -28,7 +28,7 @@ func NeedsInteractiveConsole(args []string) bool {
 		}
 		name, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 		switch name {
-		case "version", "help", "h", "mcp", "core", "core-stdio", "core-status", "core-stop", "core-handover-identity":
+		case "version", "help", "h", "mcp", "core", "core-stdio", "core-status", "core-stop", "core-handover-identity", "web-shell":
 			if !hasValue {
 				return false
 			}

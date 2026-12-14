@@ -12,18 +12,21 @@ import (
 // ModelSource is a public dataset, independent of configured provider accounts.
 type ModelSource struct{ ID, URL, Format string }
 
-func modelsDevEndpoint() string {
-	if endpoint := strings.TrimSpace(os.Getenv("MODELS_DEV_URL")); endpoint != "" {
+// sourceEndpoint lets tests and air-gapped runs replace one public dataset
+// URL. Every source has its own override, so a hermetic run can point all of
+// them away from the internet.
+func sourceEndpoint(env, fallback string) string {
+	if endpoint := strings.TrimSpace(os.Getenv(env)); endpoint != "" {
 		return endpoint
 	}
-	return "https://models.dev/api.json"
+	return fallback
 }
 
 func DefaultModelSources() []ModelSource {
 	return []ModelSource{
-		{ID: "openrouter", URL: "https://openrouter.ai/api/v1/models", Format: "openrouter"},
-		{ID: "models.dev", URL: modelsDevEndpoint(), Format: "models.dev"},
-		{ID: "litellm", URL: "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json", Format: "litellm"},
+		{ID: "openrouter", URL: sourceEndpoint("OPENROUTER_MODELS_URL", "https://openrouter.ai/api/v1/models"), Format: "openrouter"},
+		{ID: "models.dev", URL: sourceEndpoint("MODELS_DEV_URL", "https://models.dev/api.json"), Format: "models.dev"},
+		{ID: "litellm", URL: sourceEndpoint("LITELLM_MODELS_URL", "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"), Format: "litellm"},
 	}
 }
 

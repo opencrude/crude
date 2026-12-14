@@ -8,3 +8,9 @@ import _ "embed"
 //
 //go:embed crude-icon-512.png
 var IconPNG []byte
+
+// IconSVG is the application icon as a scalable picture. The browser client
+// uses it as the page icon.
+//
+//go:embed crude-icon.svg
+var IconSVG []byte

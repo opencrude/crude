@@ -28,7 +28,6 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport/remote"
 	"crude/tui"
-	"crude/tui/viewmodel"
 	recoverytypes "crude/types/recovery"
 	"crude/workspace"
 )
@@ -193,7 +192,7 @@ func TestLiveExecutionHygieneAutonomy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		terminal, err = tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, func(a *viewmodel.App) error { a.AddOrchestrator(created.OrchID); return nil })
+		terminal, err = tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, tui.WithOrchestrator(created.OrchID))
 		if err != nil {
 			t.Fatal(err)
 		}

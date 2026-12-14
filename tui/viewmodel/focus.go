@@ -127,6 +127,11 @@ func (m *App) setFocusInput() {
 // to the previous region (launcher / editor / input) when the tree already
 // owns focus. Bound to Ctrl+1 (view.focus.sidebar).
 func (m *App) toggleFocusTree() {
+	if m.compactShell() && !m.sidebarHostVisible() && m.Tree != nil {
+		m.Tree.Visible = true
+		m.setFocusTree()
+		return
+	}
 	if !m.sidebarHostVisible() {
 		return
 	}

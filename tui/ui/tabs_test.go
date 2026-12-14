@@ -381,3 +381,24 @@ func TestTabsLabelInsetKeepsUnderlineOnTheRowEdge(t *testing.T) {
 		t.Fatal("the active tab's own cell must carry the underline")
 	}
 }
+
+func TestTabsPulsingStatus(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	tabs := NewTabs("test/tabs", NewTokenSet(th))
+	tabs.SetItems([]TabItem{{ID: "a", Label: "\U000f06a9 Agent", Status: TabStatus{NerdIcon: "\U000f06a9", Color: ColorAccent}}}, "a")
+	if tabs.Pulsing() {
+		t.Fatal("a still status glyph asked for frames")
+	}
+	tabs.SetItems([]TabItem{{ID: "a", Label: "\U000f06a9 Agent", Status: TabStatus{NerdIcon: "\U000f06a9", Color: ColorAccent, Pulse: true}}}, "a")
+	if !tabs.Pulsing() {
+		t.Fatal("a pulsing status glyph did not ask for frames; its ink would go stale")
+	}
+	noNerd := theme.DefaultDark()
+	noNerd.Tree.Config.UseNerdFont = new(false)
+	plain := NewTabs("test/plain", NewTokenSet(noNerd))
+	plain.SetItems([]TabItem{{ID: "a", Label: "Agent", Status: TabStatus{NerdIcon: "\U000f06a9", Color: ColorAccent, Pulse: true}}}, "a")
+	if !plain.Pulsing() {
+		t.Fatal("without a Nerd font the label pulses instead of the icon")
+	}
+}

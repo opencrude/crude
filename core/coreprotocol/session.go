@@ -25,18 +25,17 @@ type Hello struct {
 	ClientID string `json:"client_id"`
 	// Resume continues an existing session; nil starts a new one.
 	Resume *SessionResume `json:"resume,omitempty"`
-	// Credential authenticates network carriers (device or bootstrap
-	// credential). Local and SSH carriers are authenticated by the OS.
-	Credential string `json:"credential,omitempty"`
-	// Pair is the restricted enrollment handshake, never a session admission.
-	// The peer must verify the certificate fingerprint before sending its code.
-	Pair *RemotePairRequest `json:"pair,omitempty"`
 	// SSHRelay can only narrow an OS-authenticated local connection to SSH
 	// authority. A network carrier can never use this to authenticate itself.
 	SSHRelay bool `json:"ssh_relay,omitempty"`
 	// DataUpdate asks only for the progress of the core's data update. It
 	// never starts a session.
 	DataUpdate *DataUpdateRequest `json:"data_update,omitempty"`
+	// Device can only narrow an OS-authenticated local connection to the
+	// authority of one paired device: the browser shell that the core hosts
+	// for that device. The core checks the device and refuses it on any other
+	// carrier.
+	Device string `json:"device,omitempty"`
 }
 
 type SessionResume struct {
@@ -50,15 +49,14 @@ type Welcome struct {
 	Build  string `json:"build"`
 	// Owner is the session identity. It stays the same across resumes, so
 	// leases and attachments survive carrier loss within the grace period.
-	Owner     Owner             `json:"owner"`
-	SessionID string            `json:"session_id"`
-	Secret    string            `json:"secret"`
-	Resumed   bool              `json:"resumed"`
-	Grace     time.Duration     `json:"grace"`
-	Fault     *Fault            `json:"fault,omitempty"`
-	Paired    *RemoteCredential `json:"paired,omitempty"`
+	Owner     Owner         `json:"owner"`
+	SessionID string        `json:"session_id"`
+	Secret    string        `json:"secret"`
+	Resumed   bool          `json:"resumed"`
+	Grace     time.Duration `json:"grace"`
+	Fault     *Fault        `json:"fault,omitempty"`
 	// LocalHost is immutable admission provenance, not a carrier guess. SSH and
-	// direct sessions never gain local host administration when they resume.
+	// paired-device sessions never gain local host administration when they resume.
 	LocalHost bool `json:"local_host"`
 	// CoreBuildID is the actual native core image, not the source cohort
 	// agreed above and not an assumption about the attaching shell image.

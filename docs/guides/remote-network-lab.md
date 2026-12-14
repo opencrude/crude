@@ -7,7 +7,7 @@ OpenSSH and a real Crude core in a separate container. The core uses a fixture
 provider on its own side. A lost shell link does not stop the provider or hide
 loss behind a local mock of the Crude protocol.
 
-Run this gate in addition to [the focused QUIC gate](validation.md#protocol-generation-and-v2-acceptance).
+Run this gate in addition to [the focused web carrier gate](validation.md#protocol-generation-and-v2-acceptance).
 Run it on a separate Docker host as well as the development box to check another
 host's kernel and scheduling. Within either run, all containers share that
 host's kernel. This is not evidence from two physical endpoints, a public
@@ -49,7 +49,7 @@ docker import /path/to/verified/ubuntu-base-24.04.5-base-amd64.tar.gz crude-netl
 docker build --build-arg BASE=crude-netlab-base:24.04 -t crude-netlab:local - < scripts/netlab/Dockerfile
 python3 -B scripts/netlab/netlab.py --image crude-netlab:local \
   --binary "$lab/crude" --observer "$lab/observer" --out "$lab/evidence" \
-  --levels L0,L3,L8,L10,L13 --carriers ssh,quic,tls --parallel 3
+  --levels L0,L3,L8,L10 --carriers ssh --parallel 3
 ```
 
 For a separate Docker host, copy `scripts/netlab/`, `scripts/core_shell_acceptance.py`
@@ -90,15 +90,17 @@ otherwise fall entirely between the shell's heartbeats after the turn ends.
 | L8–L9 | 5-second outage, then a separate 30-second uplink cut and flaps | Recovery and queued input |
 | L10–L11 | NAT port change; separate 120-second pause with link down | Path change and wake-up recovery |
 | L12 | 29% loss each way for 60 seconds, then restoration | Exact delivery after severe loss |
-| L13 | UDP blocked after the QUIC session starts | Resume over pinned TCP/TLS |
 | L14 | 45-second outage with an unsent draft | Hold the draft through reconnect and submit it without retyping |
 | L15 | Cold SSH with GEO-like delay, jitter and loss already present | System SSH authentication and full launcher/session startup on the slow link |
 | L16 | Cold SSH at 1200 ms RTT without random loss | A late startup cleanup receipt must not discard an already attached workspace |
 
-Each SSH, QUIC and TCP/TLS lane starts through strict SSH authentication.
-The runner verifies the actual carrier in **Connection Details**. The TCP/TLS
-lane blocks UDP before attach; L13 instead forces a live QUIC connection to
-fall back. L15 and L16 are SSH-only. Friendly names do not assert what carried the run.
+Each lane starts through strict SSH authentication, and the runner verifies
+the actual carrier in **Connection Details**. Friendly names do not assert what
+carried the run. The lab drives the SSH carrier only. The paired web link needs
+emoji on both screens and a host decision, so it has its own gate in
+[validation](validation.md#protocol-generation-and-v2-acceptance). The former
+QUIC and TCP/TLS lanes and their L13 fallback case were removed with QUIC; the
+results below that name them are historical.
 
 Parameter anchors include [QUIC Interop Runner](https://github.com/quic-interop/quic-interop-runner),
 [Lighthouse network throttling](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md#the-mobile-network-throttling-preset),

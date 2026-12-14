@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Opt-in network-impaired QUIC gate: core and client run in two private network
+# Opt-in network-impaired web carrier gate: core and client run in two private network
 # namespaces joined by one veth pair, netem on both ends (each profile's delay
 # and loss apply per direction). Requires sudo for the namespaces only; both
 # roles run as the invoking user. No host interface, route or qdisc is changed.
@@ -65,4 +65,4 @@ for profile in $PROFILES; do
 done
 echo "Evidence: $out"
 if ((failed)); then echo 'FAIL: see the netem gate output above'; exit 1; fi
-echo 'PASS: netem QUIC gate (two private namespaces; not physically separate hosts)'
+echo 'PASS: netem web carrier gate (two private namespaces; not physically separate hosts)'

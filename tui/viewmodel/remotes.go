@@ -20,6 +20,9 @@ import (
 
 const remoteEditorOverlay ui.OverlayID = "remote-connection"
 
+// remotePairingLimit covers the host's five-minute pairing window.
+const remotePairingLimit = 5 * time.Minute
+
 type remoteManagerState struct {
 	manager   shellport.RemoteManager
 	current   string
@@ -35,10 +38,12 @@ type remoteManagerState struct {
 	jobs      map[*remoteManagerJob]struct{}
 	editor    *remotesscreen.ConnectionEditor
 	editorID  string
-	cancel    context.CancelFunc
-	stopped   bool
-	notice    string
-	install   *remoteInstallConsent
+	// pairing waits for the person to compare emoji in editor.
+	pairing shellport.RemotePairing
+	cancel  context.CancelFunc
+	stopped bool
+	notice  string
+	install *remoteInstallConsent
 }
 type remoteManagerJob struct {
 	cancel context.CancelFunc
@@ -60,6 +65,7 @@ type remoteManagerResult struct {
 	status     shellport.RemoteStatus
 	err        error
 	draft      shellport.RemoteConnectionDraft
+	pairing    shellport.RemotePairing
 }
 
 func (remoteManagerResult) String() string     { return "[remote manager result redacted]" }
@@ -108,11 +114,17 @@ func (m *App) StopRemotes() {
 	}
 }
 func (m *App) remoteJob(action, id string, p *remotesscreen.ConnectionEditor, work func(context.Context, *remoteManagerResult)) tea.Cmd {
+	return m.remoteJobFor(action, id, p, 40*time.Second, work)
+}
+
+// remoteJobFor runs work with its own limit. Finishing a pairing waits for
+// the host owner's answer, which can take the whole pairing window.
+func (m *App) remoteJobFor(action, id string, p *remotesscreen.ConnectionEditor, limit time.Duration, work func(context.Context, *remoteManagerResult)) tea.Cmd {
 	s := m.remotes
 	if s == nil || s.stopped {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	job := &remoteManagerJob{cancel: cancel, done: make(chan struct{}), editor: p, action: action}
 	s.jobs[job] = struct{}{}
 	s.sequence++
@@ -261,7 +273,7 @@ func (m *App) remoteSidebarItems() []ui.ListItem {
 	}
 	appendConnection(remoteconn.Local, "Local", "This computer")
 	for _, c := range s.snapshot.Connections {
-		appendConnection(c.ID, c.Name, c.Kind+" · "+c.Host)
+		appendConnection(c.ID, c.Name, c.Kind+" · "+c.Destination())
 	}
 	if s.loadError != "" {
 		items = append(items, ui.ListItem{ID: "remote.error", Label: "Couldn’t refresh · " + s.loadError, Disabled: true})
@@ -357,7 +369,7 @@ func (m *App) handleRemoteSidebar(item ui.ListItem) tea.Cmd {
 	case "refresh":
 		return m.refreshRemotes()
 	case "add":
-		m.openRemoteEditor(remoteconn.Connection{ID: fmt.Sprintf("connection-%d", time.Now().UnixNano()), Kind: "ssh", Carrier: "auto"}, false, "Add connection", "")
+		m.openRemoteEditor(remoteconn.Connection{ID: fmt.Sprintf("connection-%d", time.Now().UnixNano()), Kind: remoteconn.KindSSH}, false, "Add connection", "")
 	case "edit", "remove":
 		if c, ok := m.remoteConnection(a.id); ok {
 			m.openRemoteEditor(c, false, "Edit connection · "+c.Name, "")
@@ -422,7 +434,10 @@ func (m *App) openRemoteEditor(c remoteconn.Connection, open bool, title, root s
 		if s.editor == p {
 			m.overlayHost.Close(remoteInstallOverlay)
 			s.editor = nil
-			p.ClearPairCode()
+			if s.pairing != nil {
+				s.pairing.Cancel()
+				s.pairing = nil
+			}
 		}
 		for job := range s.jobs {
 			if job.editor == p {
@@ -490,30 +505,66 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 			m.dirtyRemoteEditor()
 			return true, m.remoteJob("remove", id, p, func(ctx context.Context, r *remoteManagerResult) { r.err = manager.Remove(ctx, id) })
 		}
+		if r.Action == "match" || r.Action == "mismatch" {
+			pairing := s.pairing
+			if pairing == nil || !p.Pairing() {
+				return true, nil
+			}
+			s.pairing = nil
+			match := r.Action == "match"
+			p.SetBusy(true)
+			p.SetStatus("Waiting for the host owner to accept this device…")
+			if !match {
+				p.SetStatus("Stopping the pairing…")
+			}
+			m.dirtyRemoteEditor()
+			draft, _ := p.Draft()
+			return true, m.remoteJobFor("finish", id, p, remotePairingLimit, func(ctx context.Context, r *remoteManagerResult) {
+				r.draft = draft
+				r.status, r.err = pairing.Finish(ctx, match)
+			})
+		}
 		draft, err := p.Draft()
 		if err != nil {
 			p.SetStatus(usertext.ReasonOr(err, "Could not check the connection settings"))
 			m.dirtyRemoteEditor()
 			return true, nil
 		}
-		if r.Action == "test" && draft.PairCode != "" {
-			p.SetStatus("Choose Test & save to use this pairing code.")
-			m.dirtyRemoteEditor()
-			return true, nil
+		action := r.Action
+		if draft.Connection.Kind == remoteconn.KindWeb && draft.Connection.Fingerprint == "" {
+			if action == "test" {
+				p.SetStatus("Choose Pair & save to pair this device with the host first.")
+				m.dirtyRemoteEditor()
+				return true, nil
+			}
+			action = "pair"
 		}
 		p.SetBusy(true)
 		p.SetStatus("Testing connection…")
+		if action == "pair" {
+			p.SetStatus("Asking the host to pair… On the host, Remote access must show Pair a device as open.")
+		}
 		m.dirtyRemoteEditor()
-		action := r.Action
 		return true, m.remoteJob(action, id, p, func(ctx context.Context, r *remoteManagerResult) {
 			r.draft = draft
-			if action == "save" {
+			switch action {
+			case "save":
 				r.status, r.err = manager.Save(ctx, draft)
-			} else {
+			case "pair":
+				r.pairing, r.err = manager.Pair(ctx, draft)
+			default:
 				r.status, r.err = manager.Test(ctx, draft.Connection)
 			}
 		})
 	case remoteManagerResult:
+		// A pairing that no editor shows must end, so the host's pairing
+		// window does not wait for an answer nobody can give.
+		adopted := false
+		defer func() {
+			if r.pairing != nil && !adopted {
+				r.pairing.Cancel()
+			}
+		}()
 		if r.state != nil {
 			delete(r.state.jobs, r.job)
 			if s != nil {
@@ -548,6 +599,22 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 			m.refreshActivityList()
 			return true, nil
 		}
+		if r.action == "pair" {
+			if r.editor != nil && s.editor == r.editor {
+				r.editor.SetBusy(false)
+				if r.err != nil {
+					r.editor.SetStatus("Not paired. " + remoteSafeError(r.err))
+				} else {
+					s.pairing, adopted = r.pairing, true
+					r.editor.ShowPairing(r.pairing.Emoji(), r.pairing.EmojiNames())
+				}
+				m.dirtyRemoteEditor()
+			}
+			return true, nil
+		}
+		if r.action == "finish" && r.editor != nil {
+			r.editor.EndPairing()
+		}
 		if handled := m.offerRemoteInstall(r); handled {
 			return true, nil
 		}
@@ -558,7 +625,7 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 			s.notice = r.status.Notice
 		}
 		if r.err != nil {
-			s.errors[r.id] = remoteSafeError(r.err, r.draft)
+			s.errors[r.id] = remoteSafeError(r.err)
 			s.status[r.id] = shellport.RemoteStatus{State: "offline"}
 		} else {
 			delete(s.errors, r.id)
@@ -566,21 +633,18 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		if r.editor != nil && s.editor == r.editor {
 			r.editor.SetBusy(false)
-			if r.action == "save" && r.err == nil {
-				r.editor.ClearPairCode()
-			}
 			if r.err != nil {
-				r.editor.SetStatus("Connection not saved. " + remoteSafeError(r.err, r.draft))
+				r.editor.SetStatus("Connection not saved. " + remoteSafeError(r.err))
 			} else {
 				r.editor.SetStatus("Connection test succeeded · " + remoteStatusText(r.status))
-				if r.action == "save" || r.action == "remove" {
+				if r.action == "save" || r.action == "finish" || r.action == "remove" {
 					m.overlayHost.Close(remoteEditorOverlay)
 				}
 			}
 			m.dirtyRemoteEditor()
 		}
 		m.refreshActivityList()
-		if r.err == nil && (r.action == "save" || r.action == "remove") {
+		if r.err == nil && (r.action == "save" || r.action == "finish" || r.action == "remove") {
 			// A pre-mutation catalog may still be in flight. Cancel its exact
 			// owner and supersede it before observing the just-saved inventory.
 			for job := range s.jobs {

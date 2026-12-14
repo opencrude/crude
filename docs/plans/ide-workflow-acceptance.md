@@ -32,8 +32,8 @@ not the first test and is not itself an acceptance result.
   a small text fixture with LSP and Local History disabled; it is not semantic
   or refactoring acceptance.
 - Reuse the [remote network lab](../guides/remote-network-lab.md) for routed
-  link profiles, fault schedules and scoped cleanup. Its current SSH, QUIC
-  and TLS fixtures are baseline evidence. V1 acceptance requires the
+  link profiles, fault schedules and scoped cleanup. Its SSH fixtures and
+  the earlier QUIC and TLS results are baseline evidence. V1 acceptance requires the
   [paired HTTPS replacement](core-protocol-v2.md#remote-transport-replacement).
   A sampled transcript is not a native frame trace or a substitute for the
   D0–D8 device gates.

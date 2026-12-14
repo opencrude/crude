@@ -3,94 +3,117 @@ package coreclient
 import (
 	"context"
 	"errors"
-	"time"
+	"net"
+	"net/url"
+	"strings"
+
+	"github.com/coder/websocket"
 
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
-	"crude/core/remoteconn"
-	"crude/internal/buildinfo"
+	"crude/core/remotelink"
 )
 
-// PairRemote enrolls exactly one device over pinned TLS/QUIC without creating a
-// session. The caller must first display and obtain explicit confirmation of the
-// fingerprint through the pairing UX; this function never silently trusts a
-// certificate it discovers. No unpinned dialer is accepted and pairing is never
-// retried automatically (a lost response needs a new host-generated code).
-// carrier must be quic or tls; the pin and code are used identically on both.
-func PairRemote(ctx context.Context, address, fingerprint, carrier, clientID string, request coreprotocol.RemotePairRequest) (coreprotocol.RemoteCredential, error) {
-	var none coreprotocol.RemoteCredential
-	if !remoteconn.ValidFingerprint(fingerprint) {
-		return none, errors.New("core client: pairing requires a confirmed fingerprint")
+// LinkPath is the WebSocket path of device links below a core's address.
+const LinkPath = "/link"
+
+// LinkSocketURL turns a core's http or https address into its link socket.
+// A plain http address is refused unless its host is a loopback address:
+// remote links are reached only through HTTPS.
+func LinkSocketURL(address string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" {
+		return "", errors.New("enter the core's address, for example https://host.example.ts.net")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	var conn corewire.Conn
-	var err error
-	switch carrier {
-	case "quic":
-		conn, err = corewire.DialQUIC(ctx, address, fingerprint)
-	case "tls":
-		conn, err = corewire.DialTLS(ctx, address, fingerprint)
+	switch u.Scheme {
+	case "https":
+		u.Scheme = "wss"
+	case "http":
+		if !loopbackHost(u.Hostname()) {
+			return "", errors.New("use the core's https address; plain http works only on this computer")
+		}
+		u.Scheme = "ws"
 	default:
-		return none, errors.New("core client: pairing requires quic or tls")
+		return "", errors.New("enter an http or https address")
 	}
-	if err != nil {
-		return none, err
-	}
-	defer func() { _ = conn.Close() }()
-	control, err := conn.OpenStream(ctx, corewire.ClassControl)
-	if err != nil {
-		return none, err
-	}
-	stop := context.AfterFunc(ctx, func() { _ = control.Close() })
-	defer stop()
-	defer func() { _ = control.Close() }()
-	hello := coreprotocol.Hello{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, ClientID: clientID, Pair: &request}
-	if err = sendValues(control, &hello); err != nil {
-		return none, err
-	}
-	body, err := corewire.NewReader(control, 64<<10).Next()
-	if err != nil {
-		return none, err
-	}
-	var welcome coreprotocol.Welcome
-	if err = coreprotocol.Decode(body, &welcome); err != nil {
-		return none, err
-	}
-	if welcome.Fault != nil {
-		return none, welcome.Fault
-	}
-	if welcome.Schema != coreprotocol.Schema || welcome.Build != buildinfo.ProtocolBuild || welcome.Paired == nil || welcome.Paired.Fingerprint != fingerprint || welcome.SessionID != "" || welcome.Secret != "" || welcome.Owner.Epoch != 0 {
-		return none, errors.New("core client: invalid pairing response")
-	}
-	if _, _, ok := coreprotocol.SplitRemoteBearer(welcome.Paired.Bearer()); !ok {
-		return none, errors.New("core client: invalid device credential")
-	}
-	if err := control.CloseWrite(); err != nil {
-		return none, err
-	}
-	return *welcome.Paired, nil
+	u.Path = strings.TrimSuffix(u.Path, "/") + LinkPath
+	u.RawQuery, u.Fragment = "", ""
+	return u.String(), nil
 }
 
-// These host operations do not require an attached workspace. The core transport
-// must enforce local-host authority for pairing/revocation and verified SSH for
-// bootstrap; an ordinary remote device cannot administer its own admission.
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// DialLink opens an end-to-end link to the core at address. A device that is
+// not paired sets config.Pair and asks the core owner to admit it.
+func DialLink(ctx context.Context, address string, config remotelink.ClientConfig) (*remotelink.Link, remotelink.ClientResult, error) {
+	socket, err := LinkSocketURL(address)
+	if err != nil {
+		return nil, remotelink.ClientResult{}, err
+	}
+	conn, _, err := websocket.Dial(ctx, socket, nil)
+	if err != nil {
+		return nil, remotelink.ClientResult{}, err
+	}
+	return remotelink.Connect(ctx, remotelink.WebSocket(conn), config)
+}
+
+// LinkCarrier dials a paired core: each carrier is a new link to the core
+// pinned by fingerprint, so a session resumes over it after a network change.
+func LinkCarrier(address string, identity *remotelink.Identity, fingerprint string) Dialer {
+	return func(ctx context.Context) (corewire.Conn, error) {
+		link, _, err := DialLink(ctx, address, remotelink.ClientConfig{Identity: identity, CoreFingerprint: fingerprint})
+		if err != nil {
+			return nil, err
+		}
+		return corewire.NewMux(link, corewire.CarrierWeb, true), nil
+	}
+}
+
+// RemoteAccess reads the core's remote access view: the web endpoint,
+// the pairing window and the paired devices. These host operations do not
+// require an attached workspace. The core enforces local-host authority: a
+// paired device cannot administer admission.
 func (c *Client) RemoteAccess(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
 	var out coreprotocol.RemoteAccessView
 	err := c.Call(ctx, "", coreprotocol.RemoteAccessRead, &coreprotocol.Empty{}, &out)
 	return out, err
 }
-func (c *Client) CreateRemotePairing(ctx context.Context) (coreprotocol.RemotePairingCode, error) {
-	var out coreprotocol.RemotePairingCode
-	err := c.Call(ctx, "", coreprotocol.RemotePairingCreate, &coreprotocol.Empty{}, &out)
+
+// WatchRemoteAccess returns the view once its revision differs from revision.
+func (c *Client) WatchRemoteAccess(ctx context.Context, revision uint64) (coreprotocol.RemoteAccessView, error) {
+	var out coreprotocol.RemoteAccessView
+	err := c.Call(ctx, "", coreprotocol.RemoteAccessWatch, &coreprotocol.RemoteAccessWatchRequest{Revision: revision}, &out)
 	return out, err
 }
+
+// OpenRemotePairing opens the pairing window for one new device.
+func (c *Client) OpenRemotePairing(ctx context.Context) (coreprotocol.RemotePairing, error) {
+	var out coreprotocol.RemotePairing
+	err := c.Call(ctx, "", coreprotocol.RemotePairingOpen, &coreprotocol.Empty{}, &out)
+	return out, err
+}
+
+// CloseRemotePairing closes the pairing window and refuses its request.
+func (c *Client) CloseRemotePairing(ctx context.Context) error {
+	var out coreprotocol.Empty
+	return c.Call(ctx, "", coreprotocol.RemotePairingClose, &coreprotocol.Empty{}, &out)
+}
+
+// DecideRemotePairing accepts or refuses the pairing request id, after
+// the owner compares the emoji on both screens.
+func (c *Client) DecideRemotePairing(ctx context.Context, id string, accept bool) error {
+	var out coreprotocol.Empty
+	return c.Call(ctx, "", coreprotocol.RemotePairingDecide, &coreprotocol.RemotePairingDecision{RequestID: id, Accept: accept}, &out)
+}
+
+// RevokeRemoteDevice removes the paired device id and ends its links.
 func (c *Client) RevokeRemoteDevice(ctx context.Context, id string) error {
 	var out coreprotocol.Empty
 	return c.Call(ctx, "", coreprotocol.RemoteDeviceRevoke, &coreprotocol.RemoteRevokeRequest{DeviceID: id}, &out)
-}
-func (c *Client) BootstrapRemoteSSH(ctx context.Context, name string) (coreprotocol.RemoteSSHBootstrapResult, error) {
-	var out coreprotocol.RemoteSSHBootstrapResult
-	err := c.Call(ctx, "", coreprotocol.RemoteSSHBootstrap, &coreprotocol.RemoteSSHBootstrapRequest{DeviceName: name}, &out)
-	return out, err
 }

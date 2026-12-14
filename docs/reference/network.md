@@ -12,7 +12,7 @@ the AI, Security, and IDE groups:
 | Connection | TCP connect timeout, TLS handshake timeout, TCP keep-alive idle/interval/probes, idle-pool lifetime, idle connections per host, HTTP/2 compatibility and health checks |
 | Proxy | Environment / Direct / Custom URL, credential-masked proxy URL, proxy bypass |
 | Certificates | Minimum TLS version, additive custom CA file, exact leaf-certificate exception, exact-host mTLS identity |
-| Remote access | Host-local direct-access opt-in, QUIC/TLS listen addresses, retained-session grace, fingerprint, pairing and device revocation |
+| Remote access | Host-local opt-in, web listen address, public address, optional certificate, retained-session grace, core fingerprint, pairing window and device revocation |
 
 The palette's **Network Settings** opens Connection directly. Workspace Settings
 shows the application values read-only; it cannot introduce proxy credentials,
@@ -84,10 +84,9 @@ that every replica update is applied. Carrier heartbeat/resume remains the only
 transport-health owner; the UI adds no probe or retry loop. The Workspace adapter
 continues to report reconnecting while its fresh-attachment owner retries after
 SDK resume expires, and closed attachments cannot report live telemetry.
-The SSH and TLS byte-stream mux samples its latest heartbeat probe only after
+The SSH and web byte-stream mux samples its latest heartbeat probe only after
 the peer responds. Setup time and superseded echoes do not become measured RTT.
-A fresh sample replaces the previous observation after a stall. QUIC uses its
-own transport RTT estimate.
+A fresh sample replaces the previous observation after a stall.
 
 Hover is passive, keeps the draft and active pane, and stays open while the pointer
 enters the adjacent popover. Read-only text remains complete and scrollable on
@@ -112,8 +111,9 @@ existing Remotes rail/palette navigation remain available.
 | HTTP/2 health check timeout | 15 seconds |
 | Minimum TLS | TLS 1.2 |
 
-For outbound HTTP, TLS 1.3 is an explicit stricter minimum; core QUIC/TLS
-carriers always require TLS 1.3 regardless of this HTTP minimum. Disabling HTTP/2 is a compatibility
+For outbound HTTP, TLS 1.3 is an explicit stricter minimum. Remote core
+links do not depend on TLS: the end-to-end link seals every byte whatever
+carries it. Disabling HTTP/2 is a compatibility
 control, not the default. Connection establishment is distinct from model
 response waiting; the provider progress watchdog remains the sole owner of
 header/stream silence. An explicit provider/account Connect timeout overrides
@@ -253,94 +253,71 @@ changed. Unexpected listener failure is surfaced, not silently treated as saved
 and healthy.
 
 **Network → Remote access** is application-owned and administrable only from the
-selected core's authenticated host-local session. It exposes direct-access opt-in,
-QUIC UDP and TLS TCP listen addresses, session grace (default 900 seconds), host
-fingerprint, paired-device status, explicit refresh, Generate pairing code, Hide
-code and confirmed Revoke. Workspace scope and SSH/direct attachments are
-read-only. Codes are private, non-clipboard administrative evidence for the exact
-retained form; expiry, close, replacement and workspace generations remove/fence
-it. Pairing and revocation are explicit operations, not background form polling.
+selected core's authenticated host-local session. It exposes the opt-in, the web
+listen address (default `127.0.0.1:7340`), an optional public address and
+certificate/key files, session grace (default 900 seconds), the core fingerprint,
+the pairing window with its link and QR code, pending requests with their emoji,
+paired devices and confirmed Revoke. Workspace scope and SSH/web attachments are
+read-only. The page watches the core's remote-access revision; pairing decisions
+and revocation are explicit operations.
 
-QUIC and TLS/TCP require TLS 1.3 and an exact SHA-256 leaf-certificate fingerprint
-learned through trusted host-local review or authenticated SSH. The certificate
-pin is mandatory on every handshake; no system-CA, hostname exception or insecure
-retry bypasses a mismatch. Device/session authentication remains separate from
-server-certificate identity. Direct Auto can try QUIC and then pinned TLS to the
-same saved authority; this never falls back to an unauthenticated connection.
-Local IPC retains OS same-user security. SSH retains strict system host-key
-verification, fixed helpers, no forwarding and no shell interpolation of project
-paths.
+The listener is one HTTP endpoint, plain HTTP by default for Tailscale Serve or a
+reverse proxy in front, HTTPS when a certificate is set. It serves the browser
+client, `/link` for native clients and `/terminal` for browser shells; see
+[browser shell](browser-shell.md) for paths, proxy setup, the page and the hosted
+shell. TLS on the way is never what authenticates a device or the core:
+`core/remotelink` runs a hybrid post-quantum handshake (X25519 with ML-KEM-768,
+Ed25519 with ML-DSA-65) inside the WebSocket and seals every record with
+ratcheting ChaCha20-Poly1305 keys, so a proxy that ends TLS sees only ciphertext.
+Native clients refuse plain `http://` to a host that is not loopback.
 
-`Hello.Pair` is a restricted enrollment handshake, answered by
-`Welcome.Paired` and then closed. The client verifies the host pin before sending
-the code; the pairing code is never a normal session credential or resume secret.
-Codes are random, single-use, expire after five minutes and have bounded online
-attempts. The host stores device-secret hashes, not reusable plaintext credentials,
-in its private current-format registry. Revocation commits durably and immediately
-closes that device's active sessions; a resume rechecks the retained device under
-the same admission boundary. Disabling direct access revokes active paired-device
-sessions; the host may retain transport endpoints for authenticated one-use SSH
-bootstrap without enabling public enrollment.
+A device joins only while the owner holds a five-minute pairing window open, and
+only after both people compare the same seven emoji (42 bits, fixed by a
+commitment before either side sees the other's values). The core accepts one
+device per window. It stores the device's public identity, never a reusable
+secret. A paired device pins the core identity; a changed identity stops the
+client with a warning. Revocation commits durably and immediately closes that
+device's links, sessions and hosted shell; a resume rechecks the device under the
+same admission boundary. Turning remote access off closes the window and ends
+every paired-device session.
 
-Requested direct listen addresses remain user configuration, not a claim that a
-socket is bound. A cold disabled core reserves independent ephemeral loopback
-UDP/TCP listeners for authenticated SSH bootstrap; separate private profiles do
-not contend for the configured default port. The host publishes actual live
-endpoints atomically with admission policy, and bootstrap advertises those facts,
-never requested addresses or port zero. Disabled address edits preserve healthy
-listener identity and set future direct-access intent. Disabling after an enabled
-host retains its healthy endpoints (including a prior nonloopback listener) while
-revoking paired admission; it is not a listener-closure isolation promise.
-Accept failure or shutdown withdraws matching actual endpoints without rewriting
-configuration. An SSH shell starts using its verified SSH session as soon as
-Hello/Welcome completes. It probes pinned direct carriers in the background
-under that same session owner. If no direct carrier answers, the session keeps
-its existing SSH connection; it does not open another SSH connection just to
-try the upgrade. Only a successful resume installs the direct-first reconnect
-policy with SSH fallback. Closing the session cancels and joins the upgrade.
-Loopback-only bootstrap can be unreachable from another host. It must not add
-a failed direct dial to the shell's startup path.
+Requested listen addresses remain user configuration, not a claim that a socket
+is bound. The application prepares and validates the new socket and certificate
+before committing configuration, publishes the policy only after durable Save,
+and aborts only the newly reserved socket on failure. Established device links on
+an old socket stay open when the address changes; a certificate or public address
+change applies to the next connection. A listener failure is surfaced in Remote
+access, not treated as saved and healthy. Shutdown cancels and joins every
+socket, hosted shell and serve loop.
 
 A new SDK connection follows its caller's establishment deadline, including SSH
 authentication and remote core startup before Hello/Welcome. Startup negotiates the
 proposed root’s profile identity once. Selecting that root transfers the live
-session to the workspace, including any carrier upgrade already in progress.
-Selecting another root negotiates its own identity. A resumed connection gets the
-same establishment budget (at least the default), capped by the remaining
-negotiated grace. A slow SSH handshake must not be cut short on every retry. With no caller
-deadline it keeps the default ten-second bound. After a workspace is attached,
-the shell requests its independent initial snapshots in parallel and publishes
-them together. They share the attachment deadline and cannot publish after a
-failed attachment. Once a workspace is ready, an unconfirmed close of the
-detached startup-navigation session is a notice, not an attachment failure.
-The SDK gives live close one second plus two measured round trips, up to five
-seconds. It does not claim cleanup without the core's receipt. The
-[remote network lab](../guides/remote-network-lab.md) exercises these boundaries.
-
-QUIC retirement stops only its immutable accept generation, retaining the one
-transport/socket for established carriers. Returning A→B→A prepares a new accept
-generation on that retained transport instead of attempting another bind at A.
-No application handshake or command is served before settings commit. Abort
-stops that staged generation and drains unaccepted handshakes without closing
-old carriers; a stale old accept worker cannot withdraw the new endpoint. Host
-shutdown still closes each shared resource and joins its workers. Accepted
-connections across all generations receive a QUIC `CONNECTION_CLOSE` while the
-UDP socket is still writable; only then does shutdown release the transport.
-Abruptly closing a transport cannot notify a peer and would make SSH fallback
-wait for the liveness timeout. Acceptance and completed-connection cleanup are
-joined before the resource close returns.
+session to the workspace. Selecting another root negotiates its own identity. A
+resumed connection gets the same establishment budget (at least the default),
+capped by the remaining negotiated grace. A slow SSH handshake must not be cut
+short on every retry. With no caller deadline it keeps the default ten-second
+bound. After a workspace is attached, the shell requests its independent initial
+snapshots in parallel and publishes them together. They share the attachment
+deadline and cannot publish after a failed attachment. Once a workspace is ready,
+an unconfirmed close of the detached startup-navigation session is a notice, not
+an attachment failure. The SDK gives live close one second plus two measured
+round trips, up to five seconds. It does not claim cleanup without the core's
+receipt. The [remote network lab](../guides/remote-network-lab.md) exercises these
+boundaries.
 
 `Welcome.LocalHost` records immutable authenticated admission provenance. It is not
 inferred from a Local label, loopback address or the latest carrier: replacing an
 SSH/direct carrier with a local one cannot grant host administration.
-`Hello.SSHRelay` only narrows an OS-authenticated local bridge to SSH authority;
-a network peer cannot use it to authenticate or gain local rights. SSH bootstrap
-credentials are short-lived, single-use and scoped to their reviewed purpose.
+`Hello.SSHRelay` only narrows an OS-authenticated local bridge to SSH authority,
+and `Hello.Device` only narrows one to a paired device (the browser shell that
+the core hosts for it). A network peer can use neither to authenticate or gain
+local rights.
 
 ### Client connection manager
 
 The **Remotes** activity rail is the shell-host connection manager, independent of
-the selected core's settings. It retains Local and saved SSH/direct connections,
+the selected core's settings. It retains Local and saved SSH and web connections,
 connection state/carrier/RTT, errors, explicit Test/Connect/Disconnect and remote
 workspace browsing. Add/Edit uses shared native forms. SSH config aliases may be
 listed as suggestions; this does not import SSH passwords or disable host checks.
@@ -358,13 +335,14 @@ pending-command and private-draft safeguards before replacing the old attachment
 Failure leaves the old backend usable; no peer work is stopped. Late results are
 fenced by exact backend/form generation.
 
-Connection metadata (host/user/port/identity path, carrier, pin, recent workspace
+Connection metadata (host/user/port/identity path or web address, carrier, core
+fingerprint, recent workspace
 facts) lives in the shell client's private `remotes/connections.json`, not the
-selected remote host's config. Device credentials use the OS keychain when
-available. Writing an unencrypted private 0600 credential file requires explicit
+selected remote host's config. A web connection's device identity seed uses the OS
+keychain when available. Writing an unencrypted private 0600 credential file requires explicit
 fallback consent and a persistent visible notice; owner-only permissions are not
-encryption. Connection tests refuse to send a saved credential to changed
-host/port/fingerprint authority merely because a display ID matches. Changed authority requires new
+encryption. Connection tests never use a saved device identity for a changed
+address or core fingerprint merely because a display ID matches. Changed authority requires new
 pairing. Pairing is never automatically retried. Removing a client entry removes
 its client credential, not a substitute for host-side device revocation.
 
@@ -373,8 +351,8 @@ before application traffic. Different native images of that same cohort are
 admitted; image hashes are installation identities, not authentication. See the
 [identity and generation contract](core-client-protocol.md#wire-format-and-bounded-delivery).
 
-`app/internal/sshclient` owns SSH admission, pinned direct-carrier upgrade and
-matching-image review. The shell selects a connection; it does not implement
+`app/internal/sshclient` owns SSH admission and matching-image review. An SSH
+connection stays on SSH; a web connection is its own saved entry. The shell selects a connection; it does not implement
 its transport. A mismatched/missing SSH image uses a fixed user-consented exact-image helper,
 with expiring host/image review, digest recheck and safe staging. A running older
 core is not killed or replaced to make the new connection succeed. Unsupported

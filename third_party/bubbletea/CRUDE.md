@@ -6,6 +6,10 @@ Base version: v2.0.6 (the version required in Crude's `go.mod`). The root
 
 ## Local changes
 
+- `WithRawOutput` in `options.go` and `tea.go`: the hosted browser shell
+  uses a stream without a PTY. Its renderer must not assume a line feed also
+  returns the cursor to column one. Keep the console defaults unchanged.
+
 - `width_probe.go`: probes the terminal's grapheme width behavior and shares
   one width profile with `xansi` and `ultraviolet`, so every layer measures
   text the same way ([terminal width](../../docs/reference/terminal-width.md)).

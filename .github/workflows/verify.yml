@@ -57,6 +57,8 @@ jobs:
         run: make build
       - name: Full test suite
         run: . scripts/libghostty_env.sh && python scripts/test_go.py
+      - name: Browser client end to end
+        run: make test-browser
       - name: Connected notebook kernels
         run: |
           . scripts/libghostty_env.sh

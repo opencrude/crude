@@ -11,7 +11,12 @@ import (
 // The core must independently enforce local-host authority for every operation.
 type RemoteAccessAdmin interface {
 	RemoteAccess(context.Context) (coreprotocol.RemoteAccessView, error)
-	CreateRemotePairing(context.Context) (coreprotocol.RemotePairingCode, error)
+	// WatchRemoteAccess returns the view once its revision differs from the
+	// given one. It waits without a time limit until ctx ends.
+	WatchRemoteAccess(context.Context, uint64) (coreprotocol.RemoteAccessView, error)
+	OpenRemotePairing(context.Context) (coreprotocol.RemotePairing, error)
+	CloseRemotePairing(context.Context) error
+	DecideRemotePairing(ctx context.Context, requestID string, accept bool) error
 	RevokeRemoteDevice(context.Context, string) error
 }
 

@@ -282,6 +282,24 @@ func TestCohortEmbedsAndFailures(t *testing.T) {
 			}
 		}
 	})
+	t.Run("embedded build output", func(t *testing.T) {
+		root := cohortFixture(t, false)
+		putCohortFile(t, root, "data/page.go", "package data\nimport _ \"embed\"\n//go:embed all:dist assets\nvar page embed.FS\n")
+		putCohortFile(t, root, "data/assets/index.html", "page")
+		putCohortFile(t, root, "data/dist/.gitkeep", "")
+		before := mustCohort(t, root)
+		putCohortFile(t, root, "data/dist/client.wasm.gz", "built on this machine")
+		if mustCohort(t, root) != before {
+			t.Fatal("generated bundle changed cohort")
+		}
+		names, err := cohortFiles(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(names, "data/assets/index.html") || slices.Contains(names, "data/dist/client.wasm.gz") {
+			t.Fatalf("embedded inputs = %v", names)
+		}
+	})
 	t.Run("missing embed", func(t *testing.T) {
 		root := cohortFixture(t, false)
 		putCohortFile(t, root, "data/missing.go", "package data\nimport _ \"embed\"\n//go:embed missing.json\nvar missing string\n")

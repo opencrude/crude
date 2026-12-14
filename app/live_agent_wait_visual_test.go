@@ -12,7 +12,6 @@ import (
 	"crude/core/coreclient"
 	"crude/core/shellport/remote"
 	"crude/tui"
-	"crude/tui/viewmodel"
 )
 
 // Only the caller drives screenshots, through scripts/tuishot.sh (never
@@ -28,10 +27,7 @@ func startLiveWaitVisual(t *testing.T, ctx context.Context, project, parent stri
 		t.Fatal("cannot connect visual shell to private wait core")
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	terminal, err := tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, func(a *viewmodel.App) error {
-		a.AddOrchestrator(parent)
-		return nil
-	})
+	terminal, err := tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, tui.WithOrchestrator(parent))
 	if err != nil {
 		t.Fatal("cannot start private wait visual shell")
 	}

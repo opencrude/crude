@@ -3,7 +3,9 @@ package viewmodel
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,31 +20,119 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// integrationRemoteHost is a local host whose remote access administrator
+// keeps a small model of the core: one pairing window, requests, devices.
 type integrationRemoteHost struct {
 	shellport.Workspace
-	local                 bool
-	reads, pairs, revokes int
-	view                  coreprotocol.RemoteAccessView
-	requestContext        context.Context
+	local bool
+
+	mu                                       sync.Mutex
+	reads, opens, closes, decisions, revokes int
+	view                                     coreprotocol.RemoteAccessView
+}
+
+const integrationRemoteURL = "http://127.0.0.1:7340/#abcdefghijklmnopqrstuvwxyz234567"
+
+func integrationListeningView(devices ...coreprotocol.RemoteDevice) coreprotocol.RemoteAccessView {
+	return coreprotocol.RemoteAccessView{
+		Revision:    1,
+		Config:      coreprotocol.RemoteAccessConfig{Enabled: true, ListenAddress: "127.0.0.1:7340"},
+		URL:         integrationRemoteURL,
+		Fingerprint: "abcdefghijklmnopqrstuvwxyz234567",
+		Devices:     devices,
+	}
 }
 
 func (h *integrationRemoteHost) LocalHost() bool { return h.local }
 func (h *integrationRemoteHost) BackendStatus() shellport.RemoteStatus {
-	return shellport.RemoteStatus{State: "connected", Carrier: "quic", RTT: 12 * time.Millisecond}
+	return shellport.RemoteStatus{State: "connected", Carrier: "web", RTT: 12 * time.Millisecond}
 }
-func (h *integrationRemoteHost) RemoteAccess(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
+func (h *integrationRemoteHost) snapshot() coreprotocol.RemoteAccessView {
+	v := h.view
+	v.Devices = slices.Clone(v.Devices)
+	v.Pairing.Requests = slices.Clone(v.Pairing.Requests)
+	return v
+}
+func (h *integrationRemoteHost) RemoteAccess(context.Context) (coreprotocol.RemoteAccessView, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.reads++
-	h.requestContext = ctx
-	return h.view, nil
+	return h.snapshot(), nil
 }
-func (h *integrationRemoteHost) CreateRemotePairing(context.Context) (coreprotocol.RemotePairingCode, error) {
-	h.pairs++
-	return coreprotocol.RemotePairingCode{Code: "secret-integration-code", ExpiresAt: time.Now().Add(100 * time.Millisecond)}, nil
+
+// WatchRemoteAccess answers at once with a newer view. With no change it ends
+// as a cancelled watch would, so a test's command journey settles.
+func (h *integrationRemoteHost) WatchRemoteAccess(_ context.Context, revision uint64) (coreprotocol.RemoteAccessView, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.view.Revision == revision {
+		return coreprotocol.RemoteAccessView{}, context.Canceled
+	}
+	return h.snapshot(), nil
+}
+func (h *integrationRemoteHost) OpenRemotePairing(context.Context) (coreprotocol.RemotePairing, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.opens++
+	h.view.Revision++
+	h.view.Pairing = coreprotocol.RemotePairing{Open: true, ExpiresAt: time.Now().Add(5 * time.Minute)}
+	return h.view.Pairing, nil
+}
+func (h *integrationRemoteHost) CloseRemotePairing(context.Context) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closes++
+	h.view.Revision++
+	h.view.Pairing = coreprotocol.RemotePairing{}
+	return nil
+}
+
+// ask is a device that opened the pairing address and waits for the owner.
+func (h *integrationRemoteHost) ask(id, name string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.view.Revision++
+	h.view.Pairing.Requests = append(h.view.Pairing.Requests, coreprotocol.RemotePairingRequest{
+		ID: id, Name: name, Fingerprint: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		Emoji: []string{"🐶", "🔑", "🌵", "🎸", "🚲", "🍋", "⚓"}, EmojiNames: []string{"dog", "key", "cactus", "guitar", "bicycle", "lemon", "anchor"},
+		ExpiresAt: h.view.Pairing.ExpiresAt,
+	})
+}
+func (h *integrationRemoteHost) DecideRemotePairing(_ context.Context, id string, accept bool) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.decisions++
+	i := slices.IndexFunc(h.view.Pairing.Requests, func(r coreprotocol.RemotePairingRequest) bool { return r.ID == id })
+	if i < 0 {
+		return fmt.Errorf("no pairing request %s", id)
+	}
+	request := h.view.Pairing.Requests[i]
+	h.view.Revision++
+	if !accept {
+		// A refused device does not close the window.
+		h.view.Pairing.Requests = slices.Delete(h.view.Pairing.Requests, i, i+1)
+		return nil
+	}
+	h.view.Devices = append(h.view.Devices, coreprotocol.RemoteDevice{ID: "device-" + id, Name: request.Name, Fingerprint: request.Fingerprint, CreatedAt: time.Now()})
+	h.view.Pairing = coreprotocol.RemotePairing{}
+	return nil
 }
 func (h *integrationRemoteHost) RevokeRemoteDevice(_ context.Context, id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.revokes++
-	h.view.Devices[0].RevokedAt = time.Now()
+	h.view.Revision++
+	for i := range h.view.Devices {
+		if h.view.Devices[i].ID == id {
+			h.view.Devices[i].RevokedAt = time.Now()
+		}
+	}
 	return nil
+}
+func (h *integrationRemoteHost) counts() (reads, opens, closes, decisions, revokes int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.reads, h.opens, h.closes, h.decisions, h.revokes
 }
 func integrationRemoteSettings(t *testing.T, app *App) (*settingsui.WorkspaceSettingsSurface, int) {
 	t.Helper()
@@ -62,6 +152,14 @@ func integrationSettingsField(body *settingsui.WorkspaceSettingsSurface, index i
 	return body.Model().Categories()[index].Form.Field(id)
 }
 
+// integrationRemoteAct runs one Remote access action through the App, as a
+// click does, and settles every command that follows from it.
+func integrationRemoteAct(t *testing.T, app *App, body *settingsui.WorkspaceSettingsSurface, id string) {
+	t.Helper()
+	result := body.HandleAction(ui.EventContext{}, ui.Action{ID: id})
+	runAppCommand(t, app, result.Cmd)
+}
+
 func TestRemoteUIWordmarkDetailsAndPaletteUseRetainedRemotes(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {60, 20}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
@@ -74,12 +172,12 @@ func TestRemoteUIWordmarkDetailsAndPaletteUseRetainedRemotes(t *testing.T) {
 			app.paintShellFrame()
 			r, _ := app.rootHost.ScreenRect(shellheader.ScreenID)
 			row := rowText(app, r.Y)
-			if !strings.Contains(row, "Crude") || strings.Contains(row, "Local") || strings.Contains(row, "quic") || strings.Contains(row, "12 ms") {
+			if !strings.Contains(row, "Crude") || strings.Contains(row, "Local") || strings.Contains(row, "Web link") || strings.Contains(row, "12 ms") {
 				t.Fatalf("header did not move link telemetry to the wordmark: %q", row)
 			}
 			anchor := app.headerActionRect(shellheader.ConnectionAction)
 			app.Update(tea.MouseMotionMsg{X: anchor.X + 2, Y: r.Y})
-			if text := connectionPopoverText(app); !strings.Contains(text, "Local") || !strings.Contains(text, "QUIC") || !strings.Contains(text, "12 ms") {
+			if text := connectionPopoverText(app); !strings.Contains(text, "Local") || !strings.Contains(text, "Web link") || !strings.Contains(text, "12 ms") {
 				t.Fatalf("wordmark details lost live telemetry: %q", text)
 			}
 			fw := app.overlayHost.Window(ui.OverlayConnectionHealth)
@@ -120,49 +218,76 @@ func TestRemoteUIWordmarkDetailsAndPaletteUseRetainedRemotes(t *testing.T) {
 	}
 }
 
+// TestRemoteUISettingsAuthorityAndResultLifecycle walks the owner's whole
+// journey through the App: load, open the window, see the device's emoji,
+// refuse one device, admit another, and remove a device after confirmation.
 func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
-	host := &integrationRemoteHost{Workspace: app.ws, local: true, view: coreprotocol.RemoteAccessView{Config: coreprotocol.RemoteAccessConfig{Enabled: true}, Devices: []coreprotocol.RemoteDevice{{ID: "device-1", Name: "Laptop"}}}}
+	host := &integrationRemoteHost{Workspace: app.ws, local: true, view: integrationListeningView(coreprotocol.RemoteDevice{ID: "device-1", Name: "Laptop"})}
 	app.ws = host
 	app.openApplicationSettings()
 	body, index := integrationRemoteSettings(t, app)
-	if host.reads != 0 {
+	if reads, _, _, _, _ := host.counts(); reads != 0 {
 		t.Fatal("opening Settings performed I/O")
 	}
 	_, cmd := app.Update(struct{}{})
 	runAppCommand(t, app, cmd)
-	if host.reads != 1 || !strings.Contains(integrationSettingsField(body, index, "remote-access-status").Columns[0], "1 paired") {
+	if reads, _, _, _, _ := host.counts(); reads != 1 || !strings.Contains(integrationSettingsField(body, index, "remote-access-status").Columns[0], "1 paired") {
 		t.Fatal("initial load not forwarded to mounted model")
 	}
-	result := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"})
-	message := result.Cmd().(settingsui.RemoteAccessResultMsg)
-	_, expiry := app.Update(message)
-	if expiry == nil || integrationSettingsField(body, index, "remote-pairing-code") == nil {
-		t.Fatal("pair code or expiry command was lost")
+	if field := integrationSettingsField(body, index, "remote-url"); field == nil || field.Columns[0] != integrationRemoteURL {
+		t.Fatal("pairing address is not shown while listening")
 	}
-	runAppCommand(t, app, expiry)
-	if integrationSettingsField(body, index, "remote-pairing-code") != nil {
-		t.Fatal("expired pairing code remains visible")
+
+	integrationRemoteAct(t, app, body, "settings.remote.pair")
+	if _, opens, _, _, _ := host.counts(); opens != 1 || integrationSettingsField(body, index, "settings.remote.stop-pairing") == nil || integrationSettingsField(body, index, "remote-qr") == nil || integrationSettingsField(body, index, "remote-waiting") == nil {
+		t.Fatal("open pairing window not shown with its address code")
 	}
-	result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.revoke/device-1"})
-	runAppCommand(t, app, result.Cmd)
-	if app.settings.prompt == nil || host.revokes != 0 {
+
+	// Two devices ask. The emoji appear for each so the owner can compare.
+	host.ask("r1", "Hallway TV")
+	host.ask("r2", "Phone")
+	integrationRemoteAct(t, app, body, "settings.remote.refresh")
+	for _, id := range []string{"r1", "r2"} {
+		emoji := integrationSettingsField(body, index, "remote-emoji/"+id)
+		if integrationSettingsField(body, index, "remote-request/"+id) == nil || emoji == nil || !strings.Contains(emoji.Columns[0], "🐶") || !strings.Contains(emoji.Description, "anchor") {
+			t.Fatalf("pairing request %s not shown with its emoji", id)
+		}
+	}
+	if integrationSettingsField(body, index, "remote-waiting") != nil {
+		t.Fatal("waiting row remains beside requests")
+	}
+	integrationRemoteAct(t, app, body, "settings.remote.refuse/r1")
+	if integrationSettingsField(body, index, "remote-request/r1") != nil || integrationSettingsField(body, index, "remote-request/r2") == nil || integrationSettingsField(body, index, "settings.remote.stop-pairing") == nil {
+		t.Fatal("refusing one device changed more than that request")
+	}
+	integrationRemoteAct(t, app, body, "settings.remote.accept/r2")
+	if _, _, _, decisions, _ := host.counts(); decisions != 2 || integrationSettingsField(body, index, "settings.remote.pair") == nil || integrationSettingsField(body, index, "settings.remote.revoke/device-r2") == nil || integrationSettingsField(body, index, "remote-access-status").Columns[0] != "Device paired" {
+		t.Fatal("admitted device did not close the window and join the device list")
+	}
+	// A decision for a request that is no longer on screen does nothing.
+	integrationRemoteAct(t, app, body, "settings.remote.accept/r2")
+	if _, _, _, decisions, _ := host.counts(); decisions != 2 {
+		t.Fatal("stale decision reached the core")
+	}
+
+	integrationRemoteAct(t, app, body, "settings.remote.revoke/device-1")
+	if _, _, _, _, revokes := host.counts(); app.settings.prompt == nil || revokes != 0 {
 		t.Fatal("revoke bypassed confirmation")
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
-	if host.revokes != 0 {
+	if _, _, _, _, revokes := host.counts(); revokes != 0 {
 		t.Fatal("Cancel default revoked device")
 	}
-	result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.revoke/device-1"})
-	runAppCommand(t, app, result.Cmd)
+	integrationRemoteAct(t, app, body, "settings.remote.revoke/device-1")
 	runAppCommand(t, app, app.activateSettingsPrompt(0))
-	if host.revokes != 1 {
+	if _, _, _, _, revokes := host.counts(); revokes != 1 || !integrationSettingsField(body, index, "settings.remote.revoke/device-1").Disabled || integrationSettingsField(body, index, "remote-access-status").Columns[0] != "Device removed" {
 		t.Fatal("confirmed revoke not forwarded")
 	}
 	// Close fences a result even though it retains the same model pointer.
-	result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"})
+	result := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"})
 	late := result.Cmd()
 	closeSettingsForTest(app)
 	app.openApplicationSettings()
@@ -177,6 +302,10 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 	readonly, ri := integrationRemoteSettings(t, app)
 	if !integrationSettingsField(readonly, ri, "remote-access-enabled").ReadOnly {
 		t.Fatal("remote attachment gained host authority from local backend label")
+	}
+	runAppCommand(t, app, app.settings.drainSurfaceCommands())
+	if integrationSettingsField(readonly, ri, "settings.remote.pair") == nil || !integrationSettingsField(readonly, ri, "settings.remote.pair").Disabled {
+		t.Fatal("a remote attachment can open a pairing window")
 	}
 	app.cancelRemoteSettings()
 }
@@ -206,10 +335,11 @@ func TestRemoteUISettingsSaveAndResetRebindExactReplacement(t *testing.T) {
 				t.Fatal("save/reset did not replace model")
 			}
 			runAppCommand(t, app, app.settings.drainSurfaceCommands())
-			if host.reads != 2 {
-				t.Fatalf("replacement admin was not rebound: reads=%d", host.reads)
+			if reads, _, _, _, _ := host.counts(); reads != 2 {
+				t.Fatalf("replacement admin was not rebound: reads=%d", reads)
 			}
 			app.Update(settingsui.RemoteAccessResultMsg{Target: old, Generation: 1, View: coreprotocol.RemoteAccessView{Devices: []coreprotocol.RemoteDevice{{ID: "stale"}}}})
+			app.Update(settingsui.RemoteAccessWatchMsg{Target: old, Generation: 1, View: coreprotocol.RemoteAccessView{Revision: 9, Devices: []coreprotocol.RemoteDevice{{ID: "stale"}}}})
 			if strings.Contains(integrationSettingsField(body, index, "remote-access-status").Columns[0], "1 paired") {
 				t.Fatal("stale old-model result changed replacement")
 			}
@@ -222,7 +352,7 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			app := newFullTestApp(t)
 			wsOf(app).Logger = stubLogger{}
-			host := &integrationRemoteHost{Workspace: app.ws, local: true, view: coreprotocol.RemoteAccessView{Config: coreprotocol.RemoteAccessConfig{Enabled: true}, Devices: []coreprotocol.RemoteDevice{{ID: "device-1", Name: "Laptop"}}}}
+			host := &integrationRemoteHost{Workspace: app.ws, local: true, view: integrationListeningView(coreprotocol.RemoteDevice{ID: "device-1", Name: "Laptop"})}
 			app.ws = host
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			app.openApplicationSettings()
@@ -236,21 +366,25 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 			late := result.Cmd().(settingsui.RemoteAccessResultMsg)
 			app.cancelRemoteSettings()
 			app.Update(late)
-			if integrationSettingsField(body, index, "remote-pairing-code") != nil {
-				t.Fatal("cancelled pairing result republished a secret")
+			if integrationSettingsField(body, index, "settings.remote.stop-pairing") != nil {
+				t.Fatal("cancelled pairing result changed the form")
 			}
 			closeSettingsForTest(app)
 			app.openApplicationSettings()
 			replacement, replacementIndex := integrationRemoteSettings(t, app)
 			runAppCommand(t, app, app.settings.drainSurfaceCommands())
-			result = replacement.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"})
-			fresh := result.Cmd().(settingsui.RemoteAccessResultMsg)
-			_, expiry := app.Update(fresh)
-			app.Update(settingsui.RemotePairingExpiredMsg{Target: body.Model(), Generation: fresh.Generation})
-			if integrationSettingsField(replacement, replacementIndex, "remote-pairing-code") == nil {
-				t.Fatal("stale old-form expiry hid the replacement's fresh pairing code")
+			if integrationSettingsField(replacement, replacementIndex, "settings.remote.stop-pairing") == nil {
+				t.Fatal("reopened form does not show the window the core holds open")
 			}
-			runAppCommand(t, app, expiry)
+			// A late view for the closed form cannot close the replacement's window.
+			app.Update(settingsui.RemoteAccessWatchMsg{Target: body.Model(), Generation: late.Generation, View: integrationListeningView()})
+			if integrationSettingsField(replacement, replacementIndex, "settings.remote.stop-pairing") == nil {
+				t.Fatal("stale old-form view hid the replacement's open window")
+			}
+			integrationRemoteAct(t, app, replacement, "settings.remote.stop-pairing")
+			if _, _, closes, _, _ := host.counts(); closes != 1 || integrationSettingsField(replacement, replacementIndex, "settings.remote.pair") == nil {
+				t.Fatal("Stop pairing did not close the window")
+			}
 		})
 	}
 }
@@ -413,7 +547,7 @@ func TestRemoteUISavedTestInstallOnlyRetestsSavedTarget(t *testing.T) {
 	app := newFullTestApp(t)
 	offer := &integrationInstallOffer{}
 	manager := &integrationInstallManager{offer: offer}
-	manager.snapshot.Connections = []remoteconn.Connection{{ID: "saved", Name: "Saved host", Kind: "ssh", Host: "build.example", Carrier: "auto"}}
+	manager.snapshot.Connections = []remoteconn.Connection{{ID: "saved", Name: "Saved host", Kind: "ssh", Host: "build.example"}}
 	app.SetRemoteManager(manager, "local")
 	runAppCommand(t, app, app.OpenRemotes())
 	remoteClickItem(t, app, "remote:saved")
@@ -429,22 +563,22 @@ func TestRemoteUISavedTestInstallOnlyRetestsSavedTarget(t *testing.T) {
 
 func TestRemoteUIFailedAddPreservesDraftAndRedactsSecret(t *testing.T) {
 	app := newFullTestApp(t)
-	manager := &fakeRemoteManager{err: fmt.Errorf("pairing secret %s rejected", "private-code")}
+	manager := &fakeRemoteManager{err: fmt.Errorf("ssh: key %s rejected", "private-key-material")}
 	app.SetRemoteManager(manager, "local")
 	app.setActivity(activityRemotes, true)
 	remoteClickItem(t, app, "remote.add")
 	p := app.remotes.editor
 	p.Model.SetValue("name", ui.StringValue("Keep draft"))
 	p.Model.SetValue("host", ui.StringValue("build.example"))
-	p.Model.SetValue("code", ui.StringValue("private-code"))
+	p.Model.SetValue("identity", ui.StringValue("~/.ssh/build"))
 	remoteAct(t, app, p, "save")
-	if p.Model.Field("code").Value.String() != "private-code" {
+	if p.Model.Field("identity").Value.String() != "~/.ssh/build" || p.Model.Field("name").Value.String() != "Keep draft" {
 		t.Fatal("failed add discarded unsaved draft")
 	}
-	if strings.Contains(app.remotes.errors[app.remotes.editorID], "private-code") {
+	if strings.Contains(app.remotes.errors[app.remotes.editorID], "private-key-material") {
 		t.Fatal("secret leaked into ordinary remote status")
 	}
-	if paint := ansi.Strip(app.View().RenderContent()); strings.Contains(paint, "private-code") {
+	if paint := ansi.Strip(app.View().RenderContent()); strings.Contains(paint, "private-key-material") {
 		t.Fatal("secret leaked into rendered error")
 	}
 }

@@ -1,0 +1,306 @@
+package browsersession
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+
+	"crude/core/remotelink"
+	"crude/internal/termstream"
+)
+
+// Config describes one connection from this browser to a core.
+type Config struct {
+	// Seed is this browser's device identity, or nil before it pairs.
+	Seed []byte
+	// CoreFingerprint pins the core: the paired core, or the one that a
+	// pairing link names. Empty only for pairing without a link.
+	CoreFingerprint string
+	Pair            bool
+	DeviceName      string
+	Size            termstream.Size
+}
+
+// Events receives what a session learns. Calls come from the
+// session's goroutine, in order.
+type Events interface {
+	display
+	// Pairing shows the emoji. The person answers with Session.Answer.
+	Pairing(sas remotelink.SAS)
+	// Paired reports a new pairing: the identity to keep and the core
+	// to pin from now on.
+	Paired(seed []byte, core, device string)
+	// Connected reports that the shell's stream is open.
+	Connected()
+	Notify(n termstream.Notification)
+	Withdraw(key string)
+}
+
+// maxQueuedInput bounds input that the link has not yet taken. A paste
+// larger than this ends the session instead of growing without limit.
+const maxQueuedInput = 8 << 20
+
+type queuedFrame struct {
+	kind    termstream.Kind
+	payload []byte
+}
+
+// Session is one connection from this browser to a core: the device
+// link and the shell's terminal stream over it.
+type Session struct {
+	config  Config
+	events  Events
+	filter  *outputFilter
+	confirm chan bool
+
+	mu      sync.Mutex
+	queue   []queuedFrame
+	queued  int
+	wake    chan struct{}
+	closed  bool
+	size    termstream.Size
+	cancel  context.CancelFunc
+	failure error
+}
+
+// New prepares a session; Run connects it.
+func New(config Config, events Events) *Session {
+	s := &Session{config: config, events: events, confirm: make(chan bool, 1), wake: make(chan struct{}, 1), size: config.Size}
+	s.filter = newOutputFilter(sessionDisplay{s})
+	s.filter.setGeometry(geometryOf(config.Size))
+	return s
+}
+
+func geometryOf(size termstream.Size) geometry {
+	g := geometry{cols: size.Cols, rows: size.Rows}
+	if size.Cols > 0 && size.Rows > 0 {
+		g.cellWidth, g.cellHeight = size.Width/size.Cols, size.Height/size.Rows
+	}
+	return g
+}
+
+// sessionDisplay sends the filter's replies back through the session.
+type sessionDisplay struct{ s *Session }
+
+func (d sessionDisplay) Terminal(p []byte)              { d.s.events.Terminal(p) }
+func (d sessionDisplay) Reply(p []byte)                 { d.s.Input(p) }
+func (d sessionDisplay) Graphics(change GraphicsChange) { d.s.events.Graphics(change) }
+func (d sessionDisplay) Clipboard(text string)          { d.s.events.Clipboard(text) }
+
+// Run connects over carrier and serves the stream until it ends. It returns
+// the shell's Close frame, or the error that ended the link.
+func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (termstream.Close, error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = carrier.Close()
+		return termstream.Close{}, context.Canceled
+	}
+	s.cancel = cancel
+	s.mu.Unlock()
+
+	var identity *remotelink.Identity
+	var err error
+	if s.config.Seed != nil {
+		identity, err = remotelink.IdentityFromSeed(s.config.Seed)
+	} else if s.config.Pair {
+		identity, err = remotelink.NewIdentity()
+	} else {
+		err = errors.New("this browser is not paired")
+	}
+	if err != nil {
+		_ = carrier.Close()
+		return termstream.Close{}, err
+	}
+	link, result, err := remotelink.Connect(ctx, carrier, remotelink.ClientConfig{
+		Identity:        identity,
+		CoreFingerprint: s.config.CoreFingerprint,
+		Pair:            s.config.Pair,
+		DeviceName:      s.config.DeviceName,
+		Confirm:         s.ask,
+	})
+	if err != nil {
+		return termstream.Close{}, err
+	}
+	defer link.Close()
+	// A link read waits for the network alone. Closing the link is what
+	// ends it when the page closes the session or the input queue fails.
+	stop := context.AfterFunc(ctx, func() { _ = link.Close() })
+	defer stop()
+	if result.Paired {
+		s.events.Paired(identity.Seed(), result.Core.Fingerprint(), result.DeviceID)
+	}
+	stream := termstream.NewWriter(link)
+	s.mu.Lock()
+	size := s.size
+	s.mu.Unlock()
+	if err := stream.Write(termstream.KindHello, termstream.EncodeHello(termstream.Hello{Version: termstream.Version, Size: size})); err != nil {
+		return termstream.Close{}, err
+	}
+	s.events.Connected()
+
+	writeErr := make(chan error, 1)
+	go func() {
+		err := s.pump(ctx, stream)
+		if err != nil {
+			cancel()
+		}
+		writeErr <- err
+	}()
+	reader := termstream.NewReader(link)
+	for {
+		frame, err := reader.Read()
+		if err != nil {
+			cancel()
+			return termstream.Close{}, s.endCause(parent, err, <-writeErr)
+		}
+		switch frame.Kind {
+		case termstream.KindOutput:
+			s.filter.write(frame.Data)
+		case termstream.KindNotify:
+			n, err := termstream.DecodeNotification(frame.Data)
+			if err != nil {
+				return termstream.Close{}, err
+			}
+			s.events.Notify(n)
+		case termstream.KindWithdraw:
+			s.events.Withdraw(string(frame.Data))
+		case termstream.KindClose:
+			c, err := termstream.DecodeClose(frame.Data)
+			if err != nil {
+				return termstream.Close{}, err
+			}
+			return c, nil
+		default:
+			return termstream.Close{}, fmt.Errorf("%w: unexpected frame %d from the shell", termstream.ErrFrame, frame.Kind)
+		}
+	}
+}
+
+// endCause names why a running stream ended: the page closed it, the input
+// queue overflowed, the link failed in either direction, or the shell went
+// away without its Close frame.
+func (s *Session) endCause(parent context.Context, readErr, writeErr error) error {
+	s.mu.Lock()
+	failure, closed := s.failure, s.closed
+	s.mu.Unlock()
+	switch {
+	case failure != nil:
+		return failure
+	case closed:
+		return context.Canceled
+	case parent.Err() != nil:
+		return parent.Err()
+	case writeErr != nil:
+		return writeErr
+	case errors.Is(readErr, io.EOF):
+		return io.ErrUnexpectedEOF // a shell ends with a Close frame
+	}
+	return readErr
+}
+
+// ask shows the emoji and waits for the person.
+func (s *Session) ask(ctx context.Context, sas remotelink.SAS) (bool, error) {
+	s.events.Pairing(sas)
+	select {
+	case ok := <-s.confirm:
+		return ok, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
+// Answer delivers the person's answer to the emoji question.
+func (s *Session) Answer(match bool) {
+	select {
+	case s.confirm <- match:
+	default:
+	}
+}
+
+// pump writes queued frames to the link, in order, on one goroutine, so a
+// caller on the page's event loop never waits for the network.
+func (s *Session) pump(ctx context.Context, stream *termstream.Writer) error {
+	for {
+		s.mu.Lock()
+		frames := s.queue
+		s.queue, s.queued = nil, 0
+		failure := s.failure
+		s.mu.Unlock()
+		if failure != nil {
+			return failure
+		}
+		for _, f := range frames {
+			if err := stream.Write(f.kind, f.payload); err != nil {
+				return err
+			}
+		}
+		select {
+		case <-s.wake:
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+func (s *Session) enqueue(kind termstream.Kind, payload []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.failure != nil {
+		return
+	}
+	if s.queued+len(payload) > maxQueuedInput {
+		s.failure = errors.New("the shell is not taking input")
+		if s.cancel != nil {
+			s.cancel()
+		}
+		return
+	}
+	s.queue = append(s.queue, queuedFrame{kind, payload})
+	s.queued += len(payload)
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Input sends keyboard, mouse and paste bytes to the shell.
+func (s *Session) Input(p []byte) {
+	for len(p) > 0 {
+		n := min(len(p), termstream.MaxPayload)
+		s.enqueue(termstream.KindInput, append([]byte(nil), p[:n]...))
+		p = p[n:]
+	}
+}
+
+// Resize reports the page's new size.
+func (s *Session) Resize(size termstream.Size) {
+	if !size.Valid() {
+		return
+	}
+	s.mu.Lock()
+	s.size = size
+	s.mu.Unlock()
+	s.filter.setGeometry(geometryOf(size))
+	s.enqueue(termstream.KindResize, termstream.EncodeSize(size, nil))
+}
+
+// Event reports a page event, such as a click on a notification.
+func (s *Session) Event(e termstream.Event) {
+	s.enqueue(termstream.KindEvent, termstream.EncodeEvent(e))
+}
+
+// Close ends the session.
+func (s *Session) Close() {
+	s.mu.Lock()
+	s.closed = true
+	cancel := s.cancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}

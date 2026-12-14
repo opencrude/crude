@@ -68,6 +68,7 @@ type Dialer func(ctx context.Context) (corewire.Conn, error)
 type Client struct {
 	dial          Dialer
 	clientID      string
+	device        string // a paired device that narrows this local session
 	owner         coreprotocol.Owner
 	resume        coreprotocol.SessionResume
 	grace         time.Duration
@@ -244,22 +245,26 @@ func (c *Client) sendReleases(chunk []coreprotocol.CommandIdentity) error {
 	}
 }
 
+const carrierAttemptTimeout = 10 * time.Second
+
 // Dial starts a session over a carrier from dial. ctx bounds only the
 // establishment; the session lives until Close or until it cannot be resumed.
 // Without a caller deadline, establishment has the default attempt bound.
 func Dial(ctx context.Context, dial Dialer, clientID string) (*Client, error) {
-	return DialWithOptions(ctx, dial, clientID, DialOptions{})
+	return dialSession(ctx, dial, clientID, "")
 }
 
-// DialOptions carries the device credential only for initial network admission;
-// resumed sessions use their independent resume secret and retained provenance.
-type DialOptions struct {
-	Credential string
+// DialDevice starts a local session narrowed to one paired device: the shell
+// that the core hosts for that device's browser. Every resume keeps the
+// narrowing, and the core closes the session when the device is revoked.
+func DialDevice(ctx context.Context, dial Dialer, clientID, device string) (*Client, error) {
+	if device == "" {
+		return nil, errors.New("a device session needs a device ID")
+	}
+	return dialSession(ctx, dial, clientID, device)
 }
 
-const carrierAttemptTimeout = 10 * time.Second
-
-func DialWithOptions(ctx context.Context, dial Dialer, clientID string, options DialOptions) (*Client, error) {
+func dialSession(ctx context.Context, dial Dialer, clientID, device string) (*Client, error) {
 	// A caller with an establishment deadline owns the whole dial. In
 	// particular, OpenSSH authenticates and may start a remote core before
 	// the first protocol frame arrives. Do not silently cut its budget short.
@@ -277,13 +282,13 @@ func DialWithOptions(ctx context.Context, dial Dialer, clientID string, options 
 	if err != nil {
 		return nil, err
 	}
-	welcome, control, err := handshake(ctx, conn, coreprotocol.Hello{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, ClientID: clientID, Credential: options.Credential})
+	welcome, control, err := handshake(ctx, conn, coreprotocol.Hello{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, ClientID: clientID, Device: device})
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
 	lifetime, lifetimeCancel := context.WithCancel(context.Background())
-	c := &Client{dial: dial, lifetime: lifetime, cancel: lifetimeCancel, clientID: clientID, carrierChange: make(chan struct{}, 1), owner: welcome.Owner, resume: coreprotocol.SessionResume{SessionID: welcome.SessionID, Secret: welcome.Secret}, grace: welcome.Grace, resumeAttempt: attempt, localHost: welcome.LocalHost,
+	c := &Client{dial: dial, lifetime: lifetime, cancel: lifetimeCancel, clientID: clientID, device: device, carrierChange: make(chan struct{}, 1), owner: welcome.Owner, resume: coreprotocol.SessionResume{SessionID: welcome.SessionID, Secret: welcome.Secret}, grace: welcome.Grace, resumeAttempt: attempt, localHost: welcome.LocalHost,
 		coreBuildID: welcome.CoreBuildID, coreVersion: welcome.CoreVersion, coreStarted: welcome.CoreStartedAt,
 		carrier: conn, control: control, ready: make(chan struct{}), done: make(chan struct{}), stopped: make(chan struct{}), controlEnded: make(chan struct{}, 1),
 		privateEffects: make(chan PrivateEffect), privateWake: make(chan struct{}, 1), controls: make(chan coreprotocol.ControlEnvelope, coreprotocol.ControlMaxOutstanding),
@@ -330,7 +335,7 @@ func handshake(ctx context.Context, conn corewire.Conn, hello coreprotocol.Hello
 		_ = control.CloseWrite()
 		return welcome, nil, welcome.Fault
 	}
-	if welcome.Schema != coreprotocol.Schema || welcome.Build != hello.Build || welcome.Paired != nil {
+	if welcome.Schema != coreprotocol.Schema || welcome.Build != hello.Build {
 		return welcome, nil, errors.New("invalid negotiated protocol or build")
 	}
 	if welcome.Owner.ClientID != hello.ClientID || welcome.Owner.Epoch == 0 || welcome.SessionID == "" {
@@ -438,7 +443,7 @@ func (c *Client) fail(err error) {
 		}
 		// FIN requests session cleanup. Keep this carrier (never a replacement)
 		// alive until its reader consumes the core's cleanup receipt. CloseWrite
-		// only queues FIN on both mux and QUIC; it is not a delivery guarantee.
+		// only queues FIN on the mux; it is not a delivery guarantee.
 		timeout := make(chan struct{})
 		timer := time.AfterFunc(coreprotocol.SessionDrainTimeout(carrier.RTT()), func() {
 			close(timeout)
@@ -618,7 +623,7 @@ func (c *Client) reconnect() (corewire.Conn, corewire.Stream, error) {
 			resume := c.resume
 			var welcome coreprotocol.Welcome
 			var control corewire.Stream
-			welcome, control, err = handshake(ctx, conn, coreprotocol.Hello{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, ClientID: c.clientID, Resume: &resume})
+			welcome, control, err = handshake(ctx, conn, coreprotocol.Hello{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, ClientID: c.clientID, Resume: &resume, Device: c.device})
 			cancel()
 			if err == nil && c.sameSession(welcome) {
 				return conn, control, nil

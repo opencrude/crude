@@ -199,7 +199,16 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentFill(
 		if item.Subtitle != path {
 			t.Fatal("workspace row discarded its path")
 		}
-		if ink := app.mainSurf.Buffer().Get(list.X+1, list.Y+row).FG; ink != ui.NewTokenSet(app.Theme).Color(ui.ColorMuted) {
+		// The path is indented under the row's icon; check its first drawn cell.
+		x := list.X
+		for x < list.X+list.W && strings.TrimSpace(app.mainSurf.Buffer().Get(x, list.Y+row).Content) == "" {
+			x++
+		}
+		cell := app.mainSurf.Buffer().Get(x, list.Y+row)
+		if cell.Content != path[:1] {
+			t.Fatalf("row %d does not draw its path: first cell %q", row, cell.Content)
+		}
+		if cell.FG != ui.NewTokenSet(app.Theme).Color(ui.ColorMuted) {
 			t.Fatal("rendered path did not use theme-adaptable muted text")
 		}
 	}

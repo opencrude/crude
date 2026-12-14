@@ -5,12 +5,15 @@ package remote
 // Opt-in network-impaired acceptance. scripts/protocol_netem.sh runs the core
 // role and the client role in two network namespaces joined by a veth pair with
 // netem on both ends; nothing here touches host interfaces. The client is the
-// real shell port: QUIC carrier, pinned pairing, terminal replica and prediction.
+// real shell port: the web carrier, a real emoji pairing, the terminal replica
+// and prediction.
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +21,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"crude/workspace/eventbus"
 	"crude/workspace/terminalruntime"
@@ -27,6 +32,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/core/remoteaccess"
+	"crude/core/remotelink"
 	"crude/core/shellport"
 	"crude/internal/terminalvt"
 	"crude/types/setting"
@@ -36,7 +42,6 @@ import (
 type netemRendezvous struct {
 	Address     string `json:"address"`
 	Fingerprint string `json:"fingerprint"`
-	Code        string `json:"code"`
 	Root        string `json:"root"`
 	Bulk        string `json:"bulk"`
 }
@@ -69,7 +74,7 @@ func TestNetemCoreRole(t *testing.T) {
 	if err := os.Chmod(private, 0700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := coreprotocol.RemoteAccessConfig{Enabled: true, QUICAddress: listen, TLSAddress: listen}
+	cfg := coreprotocol.RemoteAccessConfig{Enabled: true, ListenAddress: listen}
 	access, err := remoteaccess.Open(private, remoteaccess.Options{Config: cfg})
 	if err != nil {
 		t.Fatal(err)
@@ -77,19 +82,32 @@ func TestNetemCoreRole(t *testing.T) {
 	if err := server.SetRemoteAccess(access); err != nil {
 		t.Fatal(err)
 	}
-	l, err := corewire.ListenQUIC(listen, access.Identity())
+	l, err := net.Listen("tcp", listen)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := server.ConfigureRemoteAccess(cfg, remoteaccess.Endpoints{QUICAddress: l.Addr().String()}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
+	var links sync.WaitGroup
+	web := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != coreclient.LinkPath {
+			http.NotFound(w, r)
+			return
+		}
+		socket, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		links.Add(1)
+		defer links.Done()
+		_ = core.ServeLink(ctx, server, remotelink.WebSocket(socket))
+		_ = socket.CloseNow()
+	})}
 	served := make(chan struct{})
-	go func() { defer close(served); _ = core.ServeQUIC(ctx, server, l, server.RemoteAuthenticator()) }()
-	defer func() { cancel(); _ = l.Close(); <-served }()
-	code, err := access.CreatePairing(ctx)
-	if err != nil {
+	go func() { defer close(served); _ = web.Serve(l) }()
+	defer func() { cancel(); _ = web.Close(); <-served; links.Wait() }()
+	address := "http://" + l.Addr().String()
+	access.Publish(address, nil)
+	if _, err := access.OpenPairing(ctx); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
@@ -102,14 +120,17 @@ func TestNetemCoreRole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "bulk.bin"), bulk, 0600); err != nil {
 		t.Fatal(err)
 	}
-	encoded, _ := json.Marshal(netemRendezvous{Address: l.Addr().String(), Fingerprint: access.Identity().Fingerprint, Code: code.Code, Root: root, Bulk: "bulk.bin"})
+	encoded, _ := json.Marshal(netemRendezvous{Address: address, Fingerprint: access.Fingerprint(), Root: root, Bulk: "bulk.bin"})
 	if err := os.WriteFile(filepath.Join(dir, "rendezvous.tmp"), encoded, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(filepath.Join(dir, "rendezvous.tmp"), filepath.Join(dir, "rendezvous.json")); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("core listening quic=%s", l.Addr())
+	t.Logf("core listening %s", address)
+	// The owner approves the request only when its emoji equal the ones that
+	// the device shows, exactly as a person compares two screens.
+	go netemApprove(ctx, t, access, dir)
 	deadline := time.Now().Add(4 * time.Minute)
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "client.done")); err == nil {
@@ -119,6 +140,29 @@ func TestNetemCoreRole(t *testing.T) {
 			t.Fatal("client role never finished")
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func netemApprove(ctx context.Context, t *testing.T, access *remoteaccess.Authority, dir string) {
+	var revision uint64
+	for ctx.Err() == nil {
+		v, err := access.Watch(ctx, revision)
+		if err != nil {
+			return
+		}
+		revision = v.Revision
+		for _, request := range v.Pairing.Requests {
+			for ctx.Err() == nil {
+				shown, err := os.ReadFile(filepath.Join(dir, "device-emoji.txt"))
+				if err == nil {
+					if err := access.Decide(ctx, request.ID, string(shown) == strings.Join(request.Emoji, " ")); err != nil {
+						t.Error(err)
+					}
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
 	}
 }
 
@@ -216,15 +260,27 @@ func TestNetemClientRole(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	credential, err := coreclient.PairRemote(ctx, rv.Address, rv.Fingerprint, "quic", "netem-pair", coreprotocol.RemotePairRequest{Code: rv.Code, DeviceName: "netem client"})
+	identity, err := remotelink.NewIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	quic := func(ctx context.Context) (corewire.Conn, error) {
-		return corewire.DialQUIC(ctx, rv.Address, rv.Fingerprint)
+	link, _, err := coreclient.DialLink(ctx, rv.Address, remotelink.ClientConfig{
+		Identity: identity, CoreFingerprint: rv.Fingerprint, Pair: true, DeviceName: "netem client",
+		Confirm: func(_ context.Context, sas remotelink.SAS) (bool, error) {
+			// The device shows its emoji; the owner compares them on the core.
+			if err := os.WriteFile(filepath.Join(dir, "device-emoji.tmp"), []byte(sas.Symbols()), 0600); err != nil {
+				return false, err
+			}
+			return true, os.Rename(filepath.Join(dir, "device-emoji.tmp"), filepath.Join(dir, "device-emoji.txt"))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	_ = link.Close()
+	web := coreclient.LinkCarrier(rv.Address, identity, rv.Fingerprint)
 	port, err := Attach(ctx, Options{Root: rv.Root, Dial: func(ctx context.Context, id string) (*coreclient.Client, error) {
-		return coreclient.DialWithOptions(ctx, quic, id, coreclient.DialOptions{Credential: credential.Bearer()})
+		return coreclient.Dial(ctx, web, id)
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -242,8 +298,8 @@ func TestNetemClientRole(t *testing.T) {
 
 	client, wsID := port.conn()
 	carrier, _ := client.Carrier()
-	if carrier != corewire.CarrierQUIC {
-		t.Fatalf("carrier %q, want quic", carrier)
+	if carrier != corewire.CarrierWeb {
+		t.Fatalf("carrier %q, want web", carrier)
 	}
 	openEcho := func(label string) (terminalruntime.Info, terminalruntime.Lease) {
 		info, err := port.terminals.Create(terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; exec cat"}, Cols: 200, Rows: 50})

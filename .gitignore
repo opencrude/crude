@@ -71,3 +71,11 @@ __pycache__/
 # Agent-tool local state
 .commandcode/
 .claude/
+
+# Browser client bundle written by go run ./tools/webbuild. The general
+# dist/ rule above ignores the directory itself, and Git cannot re-include a
+# file under an ignored directory, so re-include the directory first: the
+# tracked .gitkeep keeps the embed pattern valid in a fresh checkout.
+!/app/internal/webpage/dist/
+/app/internal/webpage/dist/*
+!/app/internal/webpage/dist/.gitkeep

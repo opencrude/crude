@@ -15,7 +15,6 @@ func TestNarrowContentLayoutNeverFabricatesInnerColumns(t *testing.T) {
 	app.Win.OpenTab("narrow", "", true)
 
 	requestedPad := max(0, app.Theme.Spacing.PadLR)
-	activityW := app.activityChromeWidth()
 	contentWidths := make([]int, 0, 2*requestedPad+3)
 	for contentW := 0; contentW <= 2*requestedPad; contentW++ {
 		contentWidths = append(contentWidths, contentW)
@@ -23,7 +22,8 @@ func TestNarrowContentLayoutNeverFabricatesInnerColumns(t *testing.T) {
 	contentWidths = append(contentWidths, 2*requestedPad+1, 2*requestedPad+19)
 
 	for _, wantContent := range contentWidths {
-		terminalW := activityW + wantContent
+		// No persistent activity rail consumes cells on a narrow grid.
+		terminalW := wantContent
 		app.width = terminalW
 		layout := app.computeContentLayout()
 		// ui.ContentInset gives up the inset before it squeezes out the

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -27,6 +28,8 @@ import (
 	"crude/agent/sessiondb"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
+	"crude/core/remoteaccess"
+	"crude/core/remotelink"
 	"crude/core/shellport/remote"
 	"crude/internal/metrics"
 	"crude/internal/network"
@@ -91,12 +94,31 @@ func TestLiveDiagnosticsCoreHelper(t *testing.T) {
 	if os.Getenv("CRUDE_DIAGNOSTICS_HELPER_REMOTE") == "1" {
 		policy := network.DefaultSettings()
 		policy.RemoteAccessEnabled = true
-		policy.RemoteQUICAddress = os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_QUIC")
-		policy.RemoteTLSAddress = os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_TLS")
+		policy.RemoteListenAddress = os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_WEB")
 		if err := policy.Validate(); err != nil {
 			t.Fatal("invalid private remote listener policy", err)
 		}
 		fc.Network = &policy
+		// The parent's disposable device is admitted the way an accepted
+		// pairing admits one, so a run needs no person to compare emoji.
+		raw, err := base64.StdEncoding.DecodeString(os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_DEVICE"))
+		if err != nil {
+			t.Fatal("invalid disposable device identity", err)
+		}
+		device, err := remotelink.ParsePublicIdentity(raw)
+		if err != nil {
+			t.Fatal("invalid disposable device identity", err)
+		}
+		access, err := remoteaccess.Open(filepath.Join(DataDir(home), "remote-access"), remoteaccess.Options{Config: coreprotocol.RemoteAccessConfig{Enabled: true, ListenAddress: policy.RemoteListenAddress}})
+		if err != nil {
+			t.Fatal("cannot open private remote identity", err)
+		}
+		if _, err := access.Register(t.Context(), device, "diagnostics"); err != nil {
+			t.Fatal("cannot admit disposable device", err)
+		}
+		if err := os.WriteFile(filepath.Join(home, "diagnostics-core-fingerprint"), []byte(access.Fingerprint()), 0600); err != nil {
+			t.Fatal("cannot publish private core fingerprint", err)
+		}
 	}
 	if err := SaveFileConfig(fc); err != nil {
 		t.Fatal("cannot write private helper configuration")

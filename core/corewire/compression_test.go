@@ -143,7 +143,7 @@ func TestCompressionRandomWritesAndMessages(t *testing.T) {
 	// Exercise the actual message entry point, rather than only direct adapter
 	// writes. Its length prefix must not accidentally select identity first.
 	raw := &memoryCompressionStream{class: ClassInteractive}
-	s := networkStream(raw, CarrierTCP)
+	s := networkStream(raw, CarrierWeb)
 	defer s.Close()
 	body := bytes.Repeat([]byte("topic update"), 1000)
 	if err := WriteMessage(s, body); err != nil {
@@ -174,14 +174,9 @@ func networkMuxPair(t testing.TB, carrier Carrier) (*Mux, *Mux) {
 }
 
 func TestCompressionActualCarriersFlushAndHalfClose(t *testing.T) {
-	for _, carrier := range []Carrier{CarrierLocal, CarrierSSH, CarrierTCP, CarrierQUIC} {
+	for _, carrier := range []Carrier{CarrierLocal, CarrierSSH, CarrierWeb} {
 		t.Run(string(carrier), func(t *testing.T) {
-			var client, server Conn
-			if carrier == CarrierQUIC {
-				client, server = quicPair(t)
-			} else {
-				client, server = networkMuxPair(t, carrier)
-			}
+			client, server := networkMuxPair(t, carrier)
 			s, err := client.OpenStream(context.Background(), ClassInteractive)
 			if err != nil {
 				t.Fatal(err)
@@ -315,7 +310,7 @@ func FuzzCompressedStream(f *testing.F) {
 			t.Skip()
 		}
 		raw := &memoryCompressionStream{Reader: &fragmentReader{b: data, step: 1 + int(fragment)}}
-		s := networkStream(raw, CarrierTCP)
+		s := networkStream(raw, CarrierWeb)
 		defer s.Close()
 		buf := make([]byte, 4096)
 		for range 4096 {

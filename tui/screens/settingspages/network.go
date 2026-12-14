@@ -199,8 +199,10 @@ func (m *Model) networkSettingsFromForms() network.Settings {
 	defaults := network.DefaultSettings()
 	return network.Settings{
 		RemoteAccessEnabled:        m.value(catNetworkRemoteAccess, fieldRemoteEnabled) == "on",
-		RemoteQUICAddress:          strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteQUIC)),
-		RemoteTLSAddress:           strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteTLS)),
+		RemoteListenAddress:        strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteListen)),
+		RemotePublicURL:            strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemotePublicURL)),
+		RemoteCertificateFile:      strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteCertificate)),
+		RemoteKeyFile:              strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteKey)),
 		SessionGraceSeconds:        networkIntValue(m.value(catNetworkRemoteAccess, fieldRemoteGrace), defaults.SessionGraceSeconds),
 		ProxyMode:                  defaultString(strings.TrimSpace(m.value(catNetworkProxy, fieldNetworkProxyMode)), defaults.ProxyMode),
 		ProxyURL:                   strings.TrimSpace(m.value(catNetworkProxy, fieldNetworkProxyURL)),
@@ -300,10 +302,14 @@ func (m *Model) validateNetworkSettings() (int, string, bool) {
 func networkValidationTarget(message string) (int, string) {
 	lower := strings.ToLower(message)
 	switch {
-	case strings.Contains(lower, "remote_quic"):
-		return catNetworkRemoteAccess, fieldRemoteQUIC
-	case strings.Contains(lower, "remote_tls"):
-		return catNetworkRemoteAccess, fieldRemoteTLS
+	case strings.Contains(lower, "remote_listen"):
+		return catNetworkRemoteAccess, fieldRemoteListen
+	case strings.Contains(lower, "remote_public"):
+		return catNetworkRemoteAccess, fieldRemotePublicURL
+	case strings.Contains(lower, "remote_certificate"):
+		return catNetworkRemoteAccess, fieldRemoteCertificate
+	case strings.Contains(lower, "remote_key"):
+		return catNetworkRemoteAccess, fieldRemoteKey
 	case strings.Contains(lower, "session_grace"):
 		return catNetworkRemoteAccess, fieldRemoteGrace
 	case strings.Contains(lower, "no_proxy"), strings.Contains(lower, "no proxy"):

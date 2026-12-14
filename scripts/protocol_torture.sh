@@ -37,7 +37,7 @@ if [[ -f "$out/flood.cpu" ]]; then
   go tool pprof -top -nodecount=25 "$out/core-profile.test" "$out/flood.cpu" > "$out/cpu-top.txt"
   go tool pprof -top -alloc_space -nodecount=25 "$out/core-profile.test" "$out/flood.heap" > "$out/alloc-top.txt"
 fi
-echo 'UNVERIFIED: actual outer presented FPS; shell-only GC CPU; key-to-PTY-write p99; distinct-host SSH/QUIC (netem: scripts/protocol_netem.sh). No host interfaces modified.'
+echo 'UNVERIFIED: actual outer presented FPS; shell-only GC CPU; key-to-PTY-write p99; distinct-host SSH and web (netem: scripts/protocol_netem.sh). No host interfaces modified.'
 echo "Evidence: $out"
 if ((failed)); then echo 'FAIL: see measured gates above'; exit 1; fi
 echo 'PASS: implemented gates only; UNVERIFIED rows remain open.'

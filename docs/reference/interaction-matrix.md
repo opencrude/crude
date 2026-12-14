@@ -29,14 +29,22 @@ Crude.
 
 ## Global
 
+At 60 usable columns or fewer, **☰ Menu** replaces the rail. Files, Agents,
+Recent Workspaces, Remotes and Settings take the content width. **Back**
+returns to the current tab. The same menu opens the tab list, Terminal, Git,
+the Command Palette and, for split groups, Panes. **More** opens the normal
+workspace panels. In the editor, **Edit** opens editor actions and **Save**
+uses manual save. In chat, the rightmost action follows the current draft
+and run. Use **Stop current run** in the menu to keep a draft while stopping.
+
 | Action | Binding (current) | Notes |
 |--------|-------------------|-------|
 | Command palette | Ctrl+Alt+P | Not Ctrl+P; tmux Shift issue. The single discovery surface for global commands and their shortcuts; there is no Help window. |
 | Find in Files | Ctrl+Alt+F | Not Ctrl+Shift+F under tmux 3.4 |
 | Go to File | Ctrl+Alt+Y | Find project files by name. Matches of the same kind are ordered from shallowest to deepest. Enter a full path to open an existing file on the core host, including outside the project. Not Ctrl+Shift+N (new window in Windows Terminal). |
 | Replace in Files | Ctrl+Alt+H | Sibling of Find in Files; not Ctrl+Shift+H under tmux |
-| Toggle sidebar | Ctrl+B | Hides or shows the sidebar body. The activity rail and its fixed border stay visible. Drag the sidebar's outer edge to resize the pane, not its icon rail. |
-| Files / Agents / Terminals / Git | Ctrl+Shift+E / A / U, Ctrl+Alt+G | Files and Agents are rail destinations; Terminals and Git are bottom-dock destinations (footer pills). Rail and panel bodies expose destination-aware context menus |
+| Toggle sidebar | Ctrl+B | Hides or shows the sidebar body. On desktop, the activity rail and its fixed border stay visible. Drag the sidebar's outer edge to resize the pane, not its icon rail. |
+| Files / Agents / Terminals / Git | Ctrl+Shift+E / A, Ctrl+Alt+U / G | Files and Agents are rail destinations; Terminals and Git are bottom-dock destinations (footer pills). Rail and panel bodies expose destination-aware context menus |
 | Recent Workspaces | Rail below Agents; palette **Switch Workspace** | Shared sidebar icon/search/count chrome and a New workspace command row, with no Refresh row. Most recently accessed first (successful core attachment, not session creation or background activity). Single click on a name or path, or Enter, requests opening; every different-workspace route (home, rail/context menu, folder picker, cross-workspace session resume) previews the exact destination with Open workspace / Cancel and Cancel focused. Approval proceeds through dirty-file/draft safety; Esc or outside clicks never silently switch. Opening Current promotes a file-only shell in place; otherwise it is a no-op. New workspace opens the folder picker; context-menu Refresh retains usable rows on failure. Short rails keep it reachable through More and the palette. |
 | Workspace switcher | Click the workspace path in the header | **Search workspaces** starts focused. Search full paths and names with the same fuzzy match as Home and the rail. Use Up/Down, Page Up/Down, the wheel or the scrollbar to browse. Click or Enter previews the selected workspace. Esc clears the search first, then closes the popup. **New workspace** and **Refresh recent workspaces** stay below the list while it scrolls. At very short heights, scroll to the commands. The popup does not cover the shell footer. |
 | Application Settings | activity-bar gear | Bottom rail gear opens Application Settings (VS Code manage control); right-click also offers Workspace Settings |

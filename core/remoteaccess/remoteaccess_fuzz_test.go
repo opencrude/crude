@@ -1,480 +1,246 @@
 package remoteaccess
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"crude/core/coreprotocol"
+	"crude/core/remotelink"
 )
 
-// This model intentionally never reads RemoteAccess fields or uses its registry
-// decoder, name validators, challenge structs, or lifetime constants. Random
-// output is retained only as an opaque handle; admission and durable state are
-// predicted from the submitted actions, not from the owner's response or View.
-type remoteAuthFuzzDevice struct {
-	credential coreprotocol.RemoteCredential
-	view       coreprotocol.RemoteDevice
+// remoteFuzzIdentities are fixed devices; making an ML-DSA key per input
+// would leave the fuzzer little time for anything else.
+var remoteFuzzIdentities = sync.OnceValue(func() []remotelink.PublicIdentity {
+	out := make([]remotelink.PublicIdentity, 3)
+	for i := range out {
+		seed := make([]byte, remotelink.SeedSize)
+		seed[0] = byte(i + 1)
+		id, err := remotelink.IdentityFromSeed(seed)
+		if err != nil {
+			panic(err)
+		}
+		out[i] = id.Public()
+	}
+	return out
+})
+
+// remoteFuzzDevice is the model's own record. The model predicts every answer
+// from the actions alone and never reads the authority's registry.
+type remoteFuzzDevice struct {
+	name    string
+	revoked bool
 }
 
-type remoteAuthFuzzChallenge struct {
-	code       string
-	expires    time.Time
-	generation int
-	failures   int
-	spent      bool
-}
-
-type remoteAuthFuzzBootstrap struct {
-	credential coreprotocol.RemoteCredential
-	expires    time.Time
-	generation int
-	spent      bool
-}
-
-type remoteAuthFuzzAudit struct {
-	At       time.Time `json:"at"`
-	Kind     string    `json:"kind"`
-	DeviceID string    `json:"device_id,omitempty"`
-}
-
-func FuzzCoreRemoteAuthentication(f *testing.F) {
-	// Bytes select one of 28 actions; the quotient selects an older handle.
+// FuzzCoreRemoteAuthority runs random sequences of owner, device and restart
+// actions and checks each answer and the stored state against a model.
+func FuzzCoreRemoteAuthority(f *testing.F) {
 	for _, seed := range [][]byte{
 		{},
-		{0, 1, 1, 9, 10, 11, 19, 12, 13, 9, 19}, // one use, revoke, reopen
-		{0, 0, 2, 1, 13, 9},                     // replacement fences old code
-		{0, 13, 1},                              // restart forgets challenge
-		{0, 21, 1},                              // exact five-minute boundary
-		{0, 3, 4, 5, 1, 9},                      // wrong/invalid/cancelled
-		{0, 20, 1, 7, 1, 0, 1},                  // explicit rate limit/exhaustion
-		{0, 1, 0, 14, 1, 9, 19, 15, 1, 9},       // disable invalidates challenge
-		{14, 16, 18, 17, 17, 19},                // SSH while direct disabled
-		{16, 22, 17, 16, 17, 17},                // SSH exact expiry/replay
-		{16, 13, 17, 16, 17},                    // restart forgets bootstrap
-		{0, 1, 0, 1, 12, 13, 9, 37, 40, 13, 9},  // older device remains distinct
-		{24, 25, 0, 26, 1, 16, 27, 17, 23},      // cancellation cannot consume
+		{4, 0, 8, 1, 2, 0, 3, 0, 1, 0, 2, 0, 7, 2, 0},                         // pair, use, revoke, restart
+		{4, 6, 30, 8, 1, 6, 31, 9, 1},                                         // window expiry and refusal
+		{5, 4, 2, 0, 5, 3, 0, 4, 0, 1},                                        // disabled access
+		{4, 9, 0, 9, 1, 9, 2, 9, 0, 9, 1, 9, 2, 9, 0, 9, 1, 9, 2, 6, 6, 9, 0}, // rate limit
+		{4, 8, 0, 8, 1, 7, 8, 1, 2, 1},                                        // one window admits one device
 	} {
 		f.Add(seed)
 	}
+	identities := remoteFuzzIdentities()
 	f.Fuzz(func(t *testing.T, actions []byte) {
-		if len(actions) > 48 {
-			actions = actions[:48]
+		if len(actions) > 96 {
+			actions = actions[:96]
 		}
-		ctx := t.Context()
-		cancelled, cancel := context.WithCancel(ctx)
-		cancel()
-		dir := remotePrivateTestDir(t)
-		now := time.Unix(1800000000, 0).UTC()
-		cfg := remoteTestConfig()
-		endpoints := Endpoints{QUICAddress: "127.0.0.1:17340", TLSAddress: "127.0.0.1:17341"}
-		var owner *Authority
-		var fingerprint string
-		generation := 0
-		open := func() {
-			t.Helper()
-			var err error
-			owner, err = Open(dir, Options{Config: cfg, Now: func() time.Time { return now }})
+		dir := t.TempDir()
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		clock := newRemoteClock()
+		config := remoteTestConfig()
+		open := func() *Authority {
+			s, err := Open(dir, Options{Config: config, Now: clock.Now})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fingerprint != "" && owner.Identity().Fingerprint != fingerprint {
-				t.Fatal("reopen changed host identity")
-			}
-			fingerprint = owner.Identity().Fingerprint
-			if fingerprint == "" {
-				t.Fatal("missing host identity")
-			}
-			// These are inert published facts: no listener or external network is
-			// created. Reopening the app republishes its existing live endpoints.
-			if err := owner.Configure(cfg, endpoints); err != nil {
-				t.Fatal(err)
-			}
-			generation++
+			s.Publish(remoteTestURL, nil)
+			return s
 		}
-		open()
-		var devices []remoteAuthFuzzDevice
-		var challenges []remoteAuthFuzzChallenge
-		var bootstraps []remoteAuthFuzzBootstrap
-		var audits []remoteAuthFuzzAudit
-		var secrets []string
-		var window time.Time
+		s := open()
+		fingerprint := s.Fingerprint()
+
+		devices := map[int]*remoteFuzzDevice{}
+		var windowEnd time.Time
 		var attempts []time.Time
-		persisted := false
-		step := -1
-		assertError := func(label string, got, want error) {
-			t.Helper()
-			if !errors.Is(got, want) {
-				t.Fatalf("step %d %s: error %v, want %v", step, label, got, want)
+		windowOpen := func() bool { return config.Enabled && !windowEnd.IsZero() && clock.Now().Before(windowEnd) }
+		admitted := func(k int) bool { d := devices[k]; return config.Enabled && d != nil && !d.revoked }
+
+		next := func(i *int) int {
+			if *i >= len(actions) {
+				return 0
 			}
+			v := int(actions[*i])
+			*i++
+			return v
 		}
-		selectDevice := func(selector int) *remoteAuthFuzzDevice {
-			if len(devices) == 0 {
-				return nil
-			}
-			return &devices[len(devices)-1-selector%len(devices)]
-		}
-		selectBootstrap := func(selector int) *remoteAuthFuzzBootstrap {
-			if len(bootstraps) == 0 {
-				return nil
-			}
-			return &bootstraps[len(bootstraps)-1-selector%len(bootstraps)]
-		}
-		create := func(callCtx context.Context) {
-			t.Helper()
-			var want error
-			if callCtx.Err() != nil {
-				want = context.Canceled
-			} else if !cfg.Enabled {
-				want = ErrDisabled
-			}
-			code, err := owner.CreatePairing(callCtx)
-			assertError("create", err, want)
-			if want != nil {
-				if code != (coreprotocol.RemotePairingCode{}) {
-					t.Fatal("rejected create returned private evidence")
-				}
-				return
-			}
-			if code.Code == "" || code.Fingerprint != fingerprint || !code.ExpiresAt.Equal(now.Add(5*time.Minute)) {
-				t.Fatal("pairing lifetime/identity mismatch")
-			}
-			challenges = append(challenges, remoteAuthFuzzChallenge{code: code.Code, expires: now.Add(5 * time.Minute), generation: generation})
-			secrets = append(secrets, code.Code)
-		}
-		pair := func(callCtx context.Context, code, name string, validName bool) {
-			t.Helper()
-			var want error
-			var current *remoteAuthFuzzChallenge
-			if len(challenges) != 0 {
-				current = &challenges[len(challenges)-1]
-			}
-			if callCtx.Err() != nil {
-				want = context.Canceled
-			} else if !cfg.Enabled {
-				want = ErrDisabled
-			} else {
-				if window.IsZero() || !now.Before(window.Add(time.Minute)) {
-					window, attempts = now, nil
-				}
-				if len(attempts) == 5 {
-					want = ErrPairingLimited
-				} else {
-					attempts = append(attempts, now)
-					if current == nil || current.generation != generation || current.spent || code != current.code || !now.Before(current.expires) || current.failures >= 5 || !validName {
-						want = ErrCredential
-						if current != nil {
-							current.failures++
-						}
-					}
-				}
-			}
-			credential, err := owner.Pair(callCtx, coreprotocol.RemotePairRequest{Code: code, DeviceName: name})
-			assertError("pair (including rate-limit outcome)", err, want)
-			if want != nil && credential != (coreprotocol.RemoteCredential{}) {
-				t.Fatal("rejected pairing returned credential")
-			}
-			switch want {
-			case nil:
-				if credential.DeviceID == "" || credential.Token == "" || credential.Fingerprint != fingerprint {
-					t.Fatal("successful pairing lacks device credential")
-				}
-				for _, d := range devices {
-					if d.credential.DeviceID == credential.DeviceID || d.credential.Token == credential.Token {
-						t.Fatal("pairing reused device identity or secret")
-					}
-				}
-				current.spent = true
-				devices = append(devices, remoteAuthFuzzDevice{credential: credential, view: coreprotocol.RemoteDevice{ID: credential.DeviceID, Name: name, CreatedAt: now}})
-				secrets = append(secrets, credential.Token)
-				audits = append(audits, remoteAuthFuzzAudit{At: now, Kind: "device_paired", DeviceID: credential.DeviceID})
-				persisted = true
-			case ErrCredential:
-				audits = append(audits, remoteAuthFuzzAudit{At: now, Kind: "pairing_rejected"})
-				persisted = true
-			}
-		}
-		authDevice := func(callCtx context.Context, d *remoteAuthFuzzDevice, wrong bool, bearer bool) {
-			t.Helper()
-			id, token := "unknown-device", "wrong-token"
-			want := error(ErrCredential)
-			if d != nil {
-				id, token = d.credential.DeviceID, d.credential.Token
-				if !wrong && cfg.Enabled && d.view.RevokedAt.IsZero() {
-					want = nil
-				}
-			}
-			if wrong {
-				token += "x"
-			}
-			if callCtx.Err() != nil {
-				want = context.Canceled
-			}
-			var p Principal
-			var err error
-			if bearer {
-				p, err = owner.AuthenticateCredential(callCtx, id+"."+token)
-			} else {
-				p, err = owner.Authenticate(callCtx, id, token)
-			}
-			assertError("device authentication", err, want)
-			if want == nil {
-				if p.DeviceID != id || p.SSHBootstrap {
-					t.Fatal("paired device gained SSH authority")
-				}
-				d.view.LastSeen = now
-			} else if p != (Principal{}) {
-				t.Fatal("rejected token returned authority")
-			}
-		}
-		authBootstrap := func(callCtx context.Context, b *remoteAuthFuzzBootstrap, wrong bool) {
-			t.Helper()
-			id, token := "unknown-bootstrap", "wrong-token"
-			want := error(ErrCredential)
-			if b != nil {
-				id, token = b.credential.DeviceID, b.credential.Token
-				if !wrong && !b.spent && b.generation == generation && now.Before(b.expires) {
-					want = nil
-				}
-			}
-			if wrong {
-				token += "x"
-			}
-			if callCtx.Err() != nil {
-				want = context.Canceled
-			}
-			p, err := owner.Authenticate(callCtx, id, token)
-			assertError("SSH authentication", err, want)
-			if want == nil {
-				b.spent = true
-				if !p.SSHBootstrap || p.DeviceID != "" {
-					t.Fatal("bootstrap became durable paired-device authority")
-				}
-			} else if p != (Principal{}) {
-				t.Fatal("rejected bootstrap returned authority")
-			}
-		}
-		check := func() {
-			t.Helper()
-			view, err := owner.View(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if view.Config != cfg || view.Fingerprint != fingerprint || len(view.Devices) != len(devices) {
-				t.Fatalf("step %d: public configuration/device inventory diverged", step)
-			}
-			for i, d := range devices {
-				if view.Devices[i] != d.view {
-					t.Fatalf("step %d device %d: public state diverged from submitted actions", step, i)
-				}
-				// Every transition rechecks existing identities, especially after
-				// stale pairing/authentication inputs, disable, and reopen.
-				want := error(nil)
-				if !cfg.Enabled {
-					want = ErrDisabled
-				} else if !d.view.RevokedAt.IsZero() {
-					want = ErrCredential
-				}
-				assertError("check retained device", owner.CheckDevice(ctx, d.view.ID), want)
-			}
-			public, err := json.Marshal(view)
-			if err != nil {
-				t.Fatal(err)
-			}
-			raw, err := os.ReadFile(filepath.Join(dir, "devices.json"))
-			if err != nil && (!errors.Is(err, os.ErrNotExist) || persisted) {
-				t.Fatal(err)
-			}
-			for _, secret := range secrets {
-				if bytes.Contains(raw, []byte(secret)) || bytes.Contains(public, []byte(secret)) {
-					t.Fatalf("step %d: plaintext pairing/device/bootstrap secret leaked", step)
-				}
-			}
-			if bytes.Contains(public, []byte("hash")) || bytes.Contains(public, []byte("token")) {
-				t.Fatal("public device view exposed credential fields")
-			}
-			if len(raw) == 0 {
-				return
-			}
-			// Independently decode disk, never decodeRemoteRegistry. This
-			// catches ghost enrollments and revoked-device resurrection even
-			// if the public View implementation hides either defect.
-			var disk struct {
-				Version int `json:"version"`
-				Devices []struct {
-					View coreprotocol.RemoteDevice `json:"view"`
-					Hash string                    `json:"hash"`
-				} `json:"devices"`
-				Audit []remoteAuthFuzzAudit `json:"audit"`
-			}
-			if err := json.Unmarshal(raw, &disk); err != nil {
-				t.Fatal(err)
-			}
-			if disk.Version != 1 || len(disk.Devices) != len(devices) {
-				t.Fatalf("step %d: durable device inventory diverged", step)
-			}
-			for i, d := range devices {
-				digest := sha256.Sum256([]byte(d.credential.Token))
-				if disk.Devices[i].View != d.view || disk.Devices[i].Hash != hex.EncodeToString(digest[:]) {
-					t.Fatalf("step %d: durable device %d differs from model", step, i)
-				}
-			}
-			wantAudit := audits
-			if len(wantAudit) > 256 {
-				wantAudit = wantAudit[len(wantAudit)-256:]
-			}
-			if !reflect.DeepEqual(disk.Audit, wantAudit) {
-				t.Fatalf("step %d: durable audit diverged (got %d events, want %d)", step, len(disk.Audit), len(wantAudit))
-			}
-		}
-		check()
-		for i, action := range actions {
-			step = i
-			op, selector := int(action)%28, int(action)/28
-			latestCode := ""
-			if len(challenges) != 0 {
-				latestCode = challenges[len(challenges)-1].code
-			}
+		for i := 0; i < len(actions); {
+			op := next(&i) % 10
 			switch op {
-			case 0:
-				create(ctx)
-			case 1, 2, 3, 4, 5:
-				code, name, valid, callCtx := latestCode, "fuzz-device", true, ctx
-				switch op {
-				case 2:
-					code = "no-stale-challenge"
-					if len(challenges) > 1 {
-						code = challenges[len(challenges)-2-selector%(len(challenges)-1)].code
-					}
-				case 3:
-					code += "!"
-				case 4:
-					name, valid = []string{"", " ", "bad\nname", strings.Repeat("x", 257), "\xff"}[selector%5], false
-				case 5:
-					callCtx = cancelled
-				}
-				pair(callCtx, code, name, valid)
-			case 6, 7, 8:
-				now = now.Add([]time.Duration{time.Second, time.Minute, 5 * time.Minute}[op-6])
-			case 9, 10, 11, 26:
-				d, callCtx := selectDevice(selector), ctx
-				switch op {
-				case 11:
-					d = nil
-				case 26:
-					callCtx = cancelled
-				}
-				authDevice(callCtx, d, op == 10, op == 9)
-			case 12:
-				d := selectDevice(selector)
-				id, want := "unknown-device", error(ErrCredential)
-				if d != nil {
-					id, want = d.view.ID, nil
-				}
-				assertError("revoke", owner.Revoke(ctx, id), want)
-				if d != nil && d.view.RevokedAt.IsZero() {
-					d.view.RevokedAt = now
-					audits = append(audits, remoteAuthFuzzAudit{At: now, Kind: "device_revoked", DeviceID: id})
-				}
-			case 13:
-				open()
-				window, attempts = time.Time{}, nil
-			case 14, 15:
-				cfg.Enabled = op == 15
-				if err := owner.Configure(cfg, endpoints); err != nil {
+			case 0: // the handshake stores a device that both people approved
+				k := next(&i) % len(identities)
+				if _, err := s.Register(t.Context(), identities[k], "device"); err != nil {
 					t.Fatal(err)
 				}
-				if !cfg.Enabled && len(challenges) != 0 {
-					challenges[len(challenges)-1].spent = true
-				}
-			case 16, 25:
-				callCtx, want := ctx, error(nil)
-				if op == 25 {
-					callCtx, want = cancelled, context.Canceled
-				}
-				b, err := owner.BootstrapSSH(callCtx, "verified-SSH-device")
-				assertError("SSH bootstrap", err, want)
-				if want == nil {
-					if b.Credential.DeviceID == "" || b.Credential.Token == "" || b.Credential.Fingerprint != fingerprint || b.QUICAddress != endpoints.QUICAddress || b.TLSAddress != endpoints.TLSAddress || !b.ExpiresAt.Equal(now.Add(time.Minute)) {
-						t.Fatal("SSH bootstrap identity/endpoint/lifetime mismatch")
+				devices[k] = &remoteFuzzDevice{name: "device"}
+				windowEnd = time.Time{}
+			case 1: // the owner removes a device
+				k := next(&i) % len(identities)
+				err := s.Revoke(t.Context(), identities[k].DeviceID())
+				if d := devices[k]; d != nil {
+					if err != nil {
+						t.Fatalf("revoke: %v", err)
 					}
-					bootstraps = append(bootstraps, remoteAuthFuzzBootstrap{credential: b.Credential, expires: now.Add(time.Minute), generation: generation})
-					secrets = append(secrets, b.Credential.Token)
-				} else if b != (coreprotocol.RemoteSSHBootstrapResult{}) {
-					t.Fatal("cancelled bootstrap returned private evidence")
+					d.revoked = true
+				} else if !errors.Is(err, ErrCredential) {
+					t.Fatalf("revoked an unknown device: %v", err)
 				}
-			case 17, 18, 27:
-				callCtx := ctx
-				if op == 27 {
-					callCtx = cancelled
+			case 2: // a device connects
+				k := next(&i) % len(identities)
+				id, err := s.Device(t.Context(), identities[k])
+				if admitted(k) != (err == nil) || (err == nil && id != identities[k].DeviceID()) {
+					t.Fatalf("device %d admitted=%v err=%v", k, admitted(k), err)
 				}
-				authBootstrap(callCtx, selectBootstrap(selector), op == 18)
-			case 19:
-				id, want := "unknown-device", error(ErrCredential)
-				if d := selectDevice(selector); d != nil {
-					id = d.view.ID
-					if d.view.RevokedAt.IsZero() {
-						want = nil
+			case 3: // a retained session is checked again
+				k := next(&i) % len(identities)
+				err := s.CheckDevice(t.Context(), identities[k].DeviceID())
+				if admitted(k) != (err == nil) {
+					t.Fatalf("check %d admitted=%v err=%v", k, admitted(k), err)
+				}
+			case 4: // the owner opens or extends the window
+				_, err := s.OpenPairing(t.Context())
+				if config.Enabled != (err == nil) {
+					t.Fatalf("open pairing enabled=%v err=%v", config.Enabled, err)
+				}
+				if err == nil {
+					windowEnd = clock.Now().Add(pairingLifetime)
+				}
+			case 5: // the owner turns access off or on
+				config.Enabled = !config.Enabled
+				if err := s.Configure(config); err != nil {
+					t.Fatal(err)
+				}
+				if !config.Enabled {
+					windowEnd = time.Time{}
+				}
+			case 6: // time passes
+				clock.Advance(time.Duration(next(&i)) * 10 * time.Second)
+			case 7: // the core restarts; the window does not survive
+				s = open()
+				windowEnd = time.Time{}
+				if s.Fingerprint() != fingerprint {
+					t.Fatal("restart changed the core identity")
+				}
+			case 8, 9: // a device asks to pair and the owner answers
+				k := next(&i) % len(identities)
+				accept := op == 8
+				now := clock.Now()
+				attempts = slices.DeleteFunc(attempts, func(at time.Time) bool { return now.Sub(at) >= time.Minute })
+				if !windowOpen() {
+					if _, err := s.Pair(t.Context(), remotelink.PairRequest{Identity: identities[k], Name: "device"}); !errors.Is(err, ErrPairingClosed) {
+						t.Fatalf("closed window answered %v", err)
 					}
+					break
 				}
-				if !cfg.Enabled {
-					want = ErrDisabled
+				if len(attempts) >= attemptsPerMinute {
+					if _, err := s.Pair(t.Context(), remotelink.PairRequest{Identity: identities[k], Name: "device"}); !errors.Is(err, ErrPairingLimit) {
+						t.Fatalf("limit answered %v", err)
+					}
+					break
 				}
-				assertError("explicit device check", owner.CheckDevice(ctx, id), want)
-			case 20:
-				for range 6 {
-					pair(ctx, "wrong-code", "rate-limit-probe", true)
+				attempts = append(attempts, now)
+				id, done := remotePairAsync(t, t.Context(), s, identities[k], "device")
+				if err := s.Decide(t.Context(), id, accept); err != nil {
+					t.Fatal(err)
 				}
-			case 21:
-				if len(challenges) != 0 && now.Before(challenges[len(challenges)-1].expires) {
-					now = challenges[len(challenges)-1].expires
-				} else {
-					now = now.Add(5 * time.Minute)
+				if r := remoteAwait(t, done); r.ok != accept || r.err != nil {
+					t.Fatalf("decision %v answered %v %v", accept, r.ok, r.err)
 				}
-			case 22:
-				if b := selectBootstrap(selector); b != nil && now.Before(b.expires) {
-					now = b.expires
-				} else {
-					now = now.Add(time.Minute)
-				}
-			case 23:
-				p, err := owner.AuthenticateCredential(ctx, []string{"", "a.b", ".", strings.Repeat("x", 129), "a.b.c"}[selector%5])
-				assertError("malformed bearer", err, ErrCredential)
-				if p != (Principal{}) {
-					t.Fatal("malformed bearer returned authority")
-				}
-			case 24:
-				create(cancelled)
 			}
-			check()
+			remoteFuzzCheck(t, s, identities, devices, windowOpen())
 		}
-		// The final owner is genuinely reopened even for sequences with no
-		// explicit restart. Recheck every persisted credential after reopen,
-		// including revoked and temporarily disabled paired devices.
-		step = len(actions)
-		open()
-		for i := range devices {
-			authDevice(ctx, &devices[i], false, true)
+		// The stored state survives a restart unchanged.
+		s = open()
+		remoteFuzzCheck(t, s, identities, devices, false)
+	})
+}
+
+func remoteFuzzCheck(t *testing.T, s *Authority, identities []remotelink.PublicIdentity, devices map[int]*remoteFuzzDevice, windowOpen bool) {
+	t.Helper()
+	if s.PairingOpen() != windowOpen {
+		t.Fatalf("window open=%v, model %v", s.PairingOpen(), windowOpen)
+	}
+	v, err := s.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Pairing.Open != windowOpen || len(v.Pairing.Requests) != 0 {
+		t.Fatalf("view pairing %+v, model open %v", v.Pairing, windowOpen)
+	}
+	if len(v.Devices) != len(devices) {
+		t.Fatalf("view has %d devices, model %d", len(v.Devices), len(devices))
+	}
+	for k, d := range devices {
+		i := slices.IndexFunc(v.Devices, func(r coreprotocol.RemoteDevice) bool { return r.ID == identities[k].DeviceID() })
+		if i < 0 {
+			t.Fatalf("device %d missing", k)
 		}
-		for i := range bootstraps {
-			authBootstrap(ctx, &bootstraps[i], false)
+		got := v.Devices[i]
+		if got.Name != d.name || got.Fingerprint != identities[k].Fingerprint() || got.RevokedAt.IsZero() == d.revoked {
+			t.Fatalf("device %d is %+v, model %+v", k, got, *d)
 		}
-		check()
-		// String formatting is a separate public projection from JSON View.
-		for _, d := range devices {
-			if strings.Contains(fmt.Sprintf("%v %#v", d.credential, d.credential), d.credential.Token) {
-				t.Fatal("credential formatting leaked token")
+	}
+}
+
+// FuzzCoreRemoteRegistry opens arbitrary registry bytes. Open either refuses
+// them or yields an authority whose answers stay consistent.
+func FuzzCoreRemoteRegistry(f *testing.F) {
+	f.Add([]byte(`{"version":2,"devices":[],"audit":[]}`))
+	f.Add([]byte(`{"version":1,"devices":[{"view":{"id":"a"}}],"audit":[]}`))
+	f.Add([]byte(`{"version":2,"devices":[{"view":{"id":"x","name":"n","fingerprint":"f"},"identity":"AAAA"}],"audit":[]}`))
+	f.Add([]byte(`null`))
+	f.Add([]byte(`{"version":2,"devices":null,"audit":[{"at":"bad"}]}`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		dir := t.TempDir()
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "devices.json"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Open(dir, Options{Config: remoteTestConfig()})
+		if err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		v, err := s.View(ctx)
+		if err != nil {
+			t.Fatalf("opened registry cannot be read: %v", err)
+		}
+		for _, d := range v.Devices {
+			if d.ID == "" || d.Fingerprint == "" {
+				t.Fatalf("device without identity: %+v", d)
 			}
+		}
+		device := remoteFuzzIdentities()[0]
+		if _, err := s.Register(ctx, device, "fuzz"); err != nil && len(v.Devices) < maxDevices {
+			t.Fatalf("opened registry refused a device: %v", err)
+		}
+		if _, err := Open(dir, Options{Config: remoteTestConfig()}); err != nil {
+			t.Fatalf("written registry does not open again: %v", err)
 		}
 	})
 }

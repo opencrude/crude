@@ -593,6 +593,7 @@ type Program struct {
 
 	// whether to use hard tabs to optimize cursor movements
 	useHardTabs bool
+	rawOutput   bool
 
 	// observer receives one LoopSample per processed message and one
 	// FlushSample per terminal write (Crude: performance metrics).
@@ -1196,7 +1197,7 @@ func (p *Program) Run() (returnModel Model, returnErr error) {
 			// allocate a real PTY, the terminal settings (Termios and WinCon)
 			// don't change and the we end up working in cooked mode instead of
 			// raw mode. See issue #1572.
-			mapNl := runtime.GOOS != "windows" && p.ttyInput == nil
+			mapNl := !p.rawOutput && runtime.GOOS != "windows" && p.ttyInput == nil
 			r.setOptimizations(p.useHardTabs, p.useBackspace, mapNl)
 			if p.widthMethod != nil {
 				r.setWidthMethod(*p.widthMethod)

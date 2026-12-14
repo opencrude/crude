@@ -1,16 +1,17 @@
-// Package remoteaccess owns host credentials, pairing and SSH bootstrap admission.
+// Package remoteaccess owns the core's link identity, its paired devices and
+// the owner's pairing window. It is the remotelink.Host of the core.
 package remoteaccess
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
+	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,22 +21,37 @@ import (
 	"unicode/utf8"
 
 	"crude/core/coreprotocol"
-	"crude/core/corewire"
 	"crude/core/remoteconn"
+	"crude/core/remotelink"
 	"crude/workspace/fileio"
 )
 
-// Admission errors distinguish a disabled host, an invalid device credential and a limited pairing attempt.
+// Admission errors.
 var (
-	ErrDisabled       = errors.New("core: direct remote access is disabled")
-	ErrCredential     = errors.New("core: invalid or expired remote credential")
-	ErrPairingLimited = errors.New("core: pairing attempts temporarily limited")
+	ErrDisabled   = errors.New("core: remote access is disabled")
+	ErrCredential = errors.New("core: unknown or revoked device")
+	// ErrPairingClosed and ErrPairingLimit reach the device as typed
+	// refusals, so it can say why pairing stopped.
+	ErrPairingClosed = &remotelink.RefusedError{Code: remotelink.CodePairingClosed, Message: "the pairing window closed; open it again on the core"}
+	ErrPairingLimit  = &remotelink.RefusedError{Code: remotelink.CodeBusy, Message: "too many pairing requests; wait a minute"}
+	ErrDeviceName    = errors.New("core: the device name must be 1 to 64 bytes of text")
+	ErrNoRequest     = errors.New("core: the pairing request ended")
 )
+
+// errRefused is the owner's "no"; Pair reports it as a plain refusal.
+var errRefused = errors.New("core: the owner refused the device")
 
 // DefaultGrace is the retained network-session lifetime after losing a carrier.
 const DefaultGrace = 15 * time.Minute
-const pairingLifetime = 5 * time.Minute
-const bootstrapLifetime = time.Minute
+
+const (
+	// pairingLifetime is how long one opened window accepts requests.
+	pairingLifetime = 5 * time.Minute
+	maxDevices      = 256
+	maxRequests     = 4
+	// attemptsPerMinute bounds requests that a person must read and refuse.
+	attemptsPerMinute = 10
+)
 
 // Options supplies admission settings, clock and redacted audit delivery.
 type Options struct {
@@ -46,72 +62,62 @@ type Options struct {
 	Audit func(AuditEvent)
 }
 
-// Endpoints are live listener facts published by the host, not saved
-// user choices. An empty address means that carrier is currently unavailable.
-type Endpoints struct {
-	QUICAddress string
-	TLSAddress  string
-}
-
-// AuditEvent describes a durable credential change or rejected pairing without secrets.
+// AuditEvent describes a durable device change without key material.
 type AuditEvent struct {
 	At       time.Time `json:"at"`
 	Kind     string    `json:"kind"`
 	DeviceID string    `json:"device_id,omitempty"`
 }
-type remoteStoredDevice struct {
+
+type storedDevice struct {
 	View coreprotocol.RemoteDevice `json:"view"`
-	Hash string                    `json:"hash"`
-}
-type remoteRegistry struct {
-	Version int                  `json:"version"`
-	Devices []remoteStoredDevice `json:"devices"`
-	Audit   []AuditEvent         `json:"audit"`
-}
-type remoteChallenge struct {
-	hash     [32]byte
-	expires  time.Time
-	failures int
-}
-type remoteBootstrap struct {
-	hash    [32]byte
-	expires time.Time
+	// Identity is the device's public link identity, base64.
+	Identity string `json:"identity"`
 }
 
-// Authority is host-owned authentication, not a listener or a config owner.
-// Call administrative methods only from host-local authenticated commands, and
-// BootstrapSSH only over a verified SSH stream. Pair may be exposed before auth
-// but its transport must never admit other core methods. Authenticate runs before
-// session admission (including resume); CheckDevice fences subsequent commands
-// and lets the runtime close already-connected revoked devices immediately.
+type registry struct {
+	Version int            `json:"version"`
+	Devices []storedDevice `json:"devices"`
+	Audit   []AuditEvent   `json:"audit"`
+}
+
+const registryVersion = 2
+
+type request struct {
+	view coreprotocol.RemotePairingRequest
+	// answer is nil for approval, or why the request ended.
+	answer chan error
+}
+
+// Authority is host-owned admission, not a listener or a config owner. Call
+// its administrative methods only from host-local authenticated commands.
 type Authority struct {
-	mu           sync.Mutex
-	file         *remoteconn.PrivateFile
-	identity     corewire.Identity
-	config       coreprotocol.RemoteAccessConfig
-	endpoints    Endpoints
-	now          func() time.Time
-	audit        func(AuditEvent)
-	pairing      remoteChallenge
-	attemptStart time.Time
-	attempts     int
-	bootstraps   map[string]remoteBootstrap
+	mu        sync.Mutex
+	file      *remoteconn.PrivateFile
+	identity  *remotelink.Identity
+	config    coreprotocol.RemoteAccessConfig
+	url       string
+	listenErr string
+	now       func() time.Time
+	audit     func(AuditEvent)
+
+	windowEnd time.Time
+	timer     *time.Timer
+	requests  []*request
+	attempts  []time.Time
+
+	revision uint64
+	changed  chan struct{}
 }
 
-// ValidateConfig is shared with the existing application settings
-// owner. Endpoint changes require restarting listeners by that owner.
+// ValidateConfig is shared with the application settings owner. Address
+// changes require restarting the listener by that owner.
 func ValidateConfig(c coreprotocol.RemoteAccessConfig) error {
 	if c.GracePeriod < 0 || c.GracePeriod > 24*time.Hour {
 		return errors.New("core: remote grace must be between zero and 24 hours")
 	}
-	if c.Enabled && (c.QUICAddress == "" || c.TLSAddress == "") {
-		return errors.New("core: direct access requires QUIC and TLS listen addresses")
-	}
-	for _, address := range []string{c.QUICAddress, c.TLSAddress} {
-		if address == "" {
-			continue
-		}
-		_, port, err := net.SplitHostPort(address)
+	if c.ListenAddress != "" {
+		_, port, err := net.SplitHostPort(c.ListenAddress)
 		if err != nil || port == "" {
 			return errors.New("core: invalid remote listen address")
 		}
@@ -119,20 +125,41 @@ func ValidateConfig(c coreprotocol.RemoteAccessConfig) error {
 		if _, err = net.LookupPort("tcp", port); err != nil {
 			return errors.New("core: invalid remote listen port")
 		}
+	} else if c.Enabled {
+		return errors.New("core: remote access requires a listen address")
+	}
+	if c.PublicURL != "" {
+		if _, err := ParsePublicURL(c.PublicURL); err != nil {
+			return err
+		}
+	}
+	if (c.CertificateFile == "") != (c.KeyFile == "") {
+		return errors.New("core: set both the certificate file and the key file, or neither")
 	}
 	return nil
 }
 
-// Open opens the host identity and its private device registry.
+// ParsePublicURL accepts an absolute http or https origin with an optional
+// path prefix. Credentials, queries and fragments are refused.
+func ParsePublicURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return nil, errors.New("core: the public address must be an http or https URL without a query")
+	}
+	u.Path = strings.TrimSuffix(u.Path, "/")
+	return u, nil
+}
+
+// Open opens the core's link identity and its private device registry.
 func Open(dir string, opts Options) (*Authority, error) {
 	if err := ValidateConfig(opts.Config); err != nil {
 		return nil, err
 	}
-	f, err := remoteconn.OpenPrivateFile(filepath.Join(dir, "devices.json"))
+	identity, err := loadIdentity(filepath.Join(dir, "link-identity.json"))
 	if err != nil {
 		return nil, err
 	}
-	id, err := corewire.LoadIdentity(dir)
+	f, err := remoteconn.OpenPrivateFile(filepath.Join(dir, "devices.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -140,44 +167,138 @@ func Open(dir string, opts Options) (*Authority, error) {
 	if now == nil {
 		now = time.Now
 	}
-	s := &Authority{file: f, identity: id, config: opts.Config, now: now, audit: opts.Audit, bootstraps: map[string]remoteBootstrap{}}
-	err = s.file.Update(context.Background(), func(raw []byte) ([]byte, error) { _, e := decodeRemoteRegistry(raw); return nil, e })
-	if err != nil {
+	s := &Authority{file: f, identity: identity, config: opts.Config, now: now, audit: opts.Audit, changed: make(chan struct{})}
+	if err := s.updateFormat(dir); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-// Identity returns the host certificate identity used by the listener owner.
-func (s *Authority) Identity() corewire.Identity { return s.identity }
+// updateFormat moves a registry of bearer-token devices to the link format.
+// Those devices hold no link identity, so each must pair again. The old file
+// is kept beside the new one as the required backup, and the retired
+// certificate identity of the old carriers is removed.
+func (s *Authority) updateFormat(dir string) error {
+	var event AuditEvent
+	err := s.file.Update(context.Background(), func(raw []byte) ([]byte, error) {
+		if raw == nil {
+			return nil, nil
+		}
+		var head struct {
+			Version int `json:"version"`
+		}
+		if json.Unmarshal(raw, &head) != nil {
+			return nil, errors.New("core: invalid device registry")
+		}
+		if head.Version == registryVersion {
+			_, err := decodeRegistry(raw)
+			return nil, err
+		}
+		if head.Version != 1 {
+			return nil, errors.New("core: device registry from a newer Crude")
+		}
+		var old struct {
+			Audit []AuditEvent `json:"audit"`
+		}
+		if json.Unmarshal(raw, &old) != nil {
+			return nil, errors.New("core: invalid device registry")
+		}
+		if err := fileio.WriteAtomicChecked(filepath.Join(dir, "devices.v1.json"), raw, 0600, nil); err != nil {
+			return nil, err
+		}
+		next := registry{Version: registryVersion, Audit: old.Audit}
+		event = AuditEvent{At: s.now(), Kind: "devices_need_pairing"}
+		appendAudit(&next, event)
+		return json.Marshal(next)
+	})
+	if err != nil {
+		return err
+	}
+	if event.Kind != "" {
+		for _, name := range []string{"core-cert.pem", "core-key.pem", "core-identity.lock"} {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+		s.emit(event)
+	}
+	return nil
+}
 
-// Configure atomically publishes committed policy and its live SSH endpoints.
-// Initial options configure policy only; no listener is inferred from settings.
-func (s *Authority) Configure(c coreprotocol.RemoteAccessConfig, endpoints Endpoints) error {
+type identityDocument struct {
+	Version int    `json:"version"`
+	Seed    string `json:"seed"`
+}
+
+// loadIdentity reads the core's link identity, creating it on first use under
+// the file lock so that concurrent first starts agree on one identity.
+func loadIdentity(path string) (*remotelink.Identity, error) {
+	f, err := remoteconn.OpenPrivateFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var identity *remotelink.Identity
+	err = f.Update(context.Background(), func(raw []byte) ([]byte, error) {
+		if raw != nil {
+			var doc identityDocument
+			if err := remoteconn.DecodeDocument(raw, &doc); err != nil || doc.Version != 1 {
+				return nil, errors.New("core: invalid link identity")
+			}
+			seed, err := base64.StdEncoding.Strict().DecodeString(doc.Seed)
+			if err != nil {
+				return nil, errors.New("core: invalid link identity")
+			}
+			identity, err = remotelink.IdentityFromSeed(seed)
+			return nil, err
+		}
+		created, err := remotelink.NewIdentity()
+		if err != nil {
+			return nil, err
+		}
+		identity = created
+		return json.Marshal(identityDocument{Version: 1, Seed: base64.StdEncoding.EncodeToString(created.Seed())})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return identity, nil
+}
+
+// Identity is the core's private link identity, for remotelink.Accept.
+func (s *Authority) Identity() *remotelink.Identity { return s.identity }
+
+// Fingerprint identifies the core's public link identity.
+func (s *Authority) Fingerprint() string { return s.identity.Public().Fingerprint() }
+
+// Configure publishes committed policy. Disabling access closes the window.
+func (s *Authority) Configure(c coreprotocol.RemoteAccessConfig) error {
 	if err := ValidateConfig(c); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.config = c
-	s.endpoints = endpoints
 	if !c.Enabled {
-		s.pairing = remoteChallenge{}
+		s.closeWindowLocked()
 	}
+	s.bumpLocked()
 	return nil
 }
 
-// WithdrawSSHUpgradeEndpoints removes only matching live facts. A delayed failed
-// listener cannot withdraw a replacement, and shutdown never rewrites settings.
-func (s *Authority) WithdrawSSHUpgradeEndpoints(expected Endpoints) {
+// Publish records the live listener: the address that devices open, or the
+// reason that the service does not listen. An empty address withdraws it.
+func (s *Authority) Publish(address string, listenErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if expected.QUICAddress != "" && s.endpoints.QUICAddress == expected.QUICAddress {
-		s.endpoints.QUICAddress = ""
+	s.url = address
+	s.listenErr = ""
+	if listenErr != nil {
+		s.listenErr = listenErr.Error()
 	}
-	if expected.TLSAddress != "" && s.endpoints.TLSAddress == expected.TLSAddress {
-		s.endpoints.TLSAddress = ""
+	if address == "" {
+		s.closeWindowLocked()
 	}
+	s.bumpLocked()
 }
 
 // GracePeriod reports the configured session grace or its product default.
@@ -189,62 +310,82 @@ func (s *Authority) GracePeriod() time.Duration {
 	}
 	return s.config.GracePeriod
 }
-func decodeRemoteRegistry(raw []byte) (remoteRegistry, error) {
+
+func (s *Authority) bumpLocked() {
+	s.revision++
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func decodeRegistry(raw []byte) (registry, error) {
 	if raw == nil {
-		return remoteRegistry{Version: 1}, nil
+		return registry{Version: registryVersion}, nil
 	}
-	var r remoteRegistry
+	var r registry
 	if err := remoteconn.DecodeDocument(raw, &r); err != nil {
 		return r, err
 	}
-	if r.Version != 1 || len(r.Devices) > 1024 || len(r.Audit) > 256 {
-		return r, errors.New("core: invalid current-format device registry")
+	if r.Version != registryVersion || len(r.Devices) > maxDevices || len(r.Audit) > 256 {
+		return r, errors.New("core: invalid device registry")
 	}
 	seen := map[string]bool{}
 	for _, d := range r.Devices {
-		hash, err := hex.DecodeString(d.Hash)
-		if !validRemoteName(d.View.Name) || !validRemoteID(d.View.ID) || seen[d.View.ID] || err != nil || len(hash) != 32 {
+		public, err := storedIdentity(d)
+		if err != nil || !validName(d.View.Name) || d.View.ID != public.DeviceID() || d.View.Fingerprint != public.Fingerprint() || seen[d.View.ID] {
 			return r, errors.New("core: invalid device registry")
 		}
 		seen[d.View.ID] = true
 	}
 	return r, nil
 }
-func validRemoteName(name string) bool {
+
+func storedIdentity(d storedDevice) (remotelink.PublicIdentity, error) {
+	raw, err := base64.StdEncoding.Strict().DecodeString(d.Identity)
+	if err != nil {
+		return remotelink.PublicIdentity{}, err
+	}
+	return remotelink.ParsePublicIdentity(raw)
+}
+
+func validName(name string) bool {
 	return len(name) > 0 && len(name) <= 256 && utf8.ValidString(name) && strings.TrimSpace(name) != "" && !strings.ContainsFunc(name, unicode.IsControl)
 }
-func validRemoteID(id string) bool {
-	b, e := base64.RawURLEncoding.DecodeString(id)
-	return e == nil && len(b) == 18
-}
-func remoteRandom(n int) (string, error) {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-func appendRemoteAudit(r *remoteRegistry, event AuditEvent) {
+
+func appendAudit(r *registry, event AuditEvent) {
 	r.Audit = append(r.Audit, event)
 	if len(r.Audit) > 256 {
 		r.Audit = r.Audit[len(r.Audit)-256:]
 	}
 }
+
 func (s *Authority) emit(event AuditEvent) {
 	if s.audit != nil {
 		s.audit(event)
 	}
 }
 
-// View returns current pairing and device facts without credentials.
+// View returns current pairing and device facts without key material.
 func (s *Authority) View(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := coreprotocol.RemoteAccessView{Config: s.config, Fingerprint: s.identity.Fingerprint}
+	return s.viewLocked(ctx)
+}
+
+func (s *Authority) viewLocked(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
+	v := coreprotocol.RemoteAccessView{Revision: s.revision, Config: s.config, Fingerprint: s.Fingerprint(), ListenError: s.listenErr}
+	if s.url != "" {
+		v.URL = s.url + "#pair=" + v.Fingerprint
+	}
+	if s.windowOpenLocked() {
+		v.Pairing = coreprotocol.RemotePairing{Open: true, ExpiresAt: s.windowEnd}
+		for _, r := range s.requests {
+			v.Pairing.Requests = append(v.Pairing.Requests, r.view)
+		}
+	}
 	err := s.file.Update(ctx, func(raw []byte) ([]byte, error) {
-		r, e := decodeRemoteRegistry(raw)
-		if e != nil {
-			return nil, e
+		r, err := decodeRegistry(raw)
+		if err != nil {
+			return nil, err
 		}
 		for _, d := range r.Devices {
 			v.Devices = append(v.Devices, d.View)
@@ -254,170 +395,229 @@ func (s *Authority) View(ctx context.Context) (coreprotocol.RemoteAccessView, er
 	return v, err
 }
 
-// CreatePairing replaces the previous code. Its 128 bits of entropy are generated
-// by crypto/rand; unlike a six-digit PIN it cannot be brute-forced offline. Only
-// its SHA256 is retained, in memory, and it expires after five minutes.
-func (s *Authority) CreatePairing(ctx context.Context) (coreprotocol.RemotePairingCode, error) {
+// Watch returns the view once its revision differs from revision, or when
+// ctx ends.
+func (s *Authority) Watch(ctx context.Context, revision uint64) (coreprotocol.RemoteAccessView, error) {
+	for {
+		s.mu.Lock()
+		if s.revision != revision {
+			defer s.mu.Unlock()
+			return s.viewLocked(ctx)
+		}
+		changed := s.changed
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return coreprotocol.RemoteAccessView{}, ctx.Err()
+		}
+	}
+}
+
+func (s *Authority) windowOpenLocked() bool {
+	return !s.windowEnd.IsZero() && s.now().Before(s.windowEnd)
+}
+
+// OpenPairing opens the window for five minutes, or extends an open one.
+// One window admits at most one device.
+func (s *Authority) OpenPairing(ctx context.Context) (coreprotocol.RemotePairing, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return coreprotocol.RemotePairingCode{}, err
+		return coreprotocol.RemotePairing{}, err
 	}
 	if !s.config.Enabled {
-		return coreprotocol.RemotePairingCode{}, ErrDisabled
+		return coreprotocol.RemotePairing{}, ErrDisabled
 	}
-	code, err := remoteRandom(16)
-	if err != nil {
-		return coreprotocol.RemotePairingCode{}, err
+	if s.url == "" {
+		return coreprotocol.RemotePairing{}, errors.New("core: the remote access service is not listening")
 	}
-	expires := s.now().Add(pairingLifetime)
-	s.pairing = remoteChallenge{hash: sha256.Sum256([]byte(code)), expires: expires}
-	return coreprotocol.RemotePairingCode{Code: code, ExpiresAt: expires, Fingerprint: s.identity.Fingerprint}, nil
+	s.windowEnd = s.now().Add(pairingLifetime)
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+	end := s.windowEnd
+	s.timer = time.AfterFunc(pairingLifetime, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.windowEnd.Equal(end) {
+			s.closeWindowLocked()
+			s.bumpLocked()
+		}
+	})
+	s.bumpLocked()
+	pairing := coreprotocol.RemotePairing{Open: true, ExpiresAt: s.windowEnd}
+	for _, r := range s.requests {
+		pairing.Requests = append(pairing.Requests, r.view)
+	}
+	return pairing, nil
 }
 
-// Pair consumes a valid enrollment challenge and publishes the committed device credential.
-func (s *Authority) Pair(ctx context.Context, req coreprotocol.RemotePairRequest) (coreprotocol.RemoteCredential, error) {
+// ClosePairing closes the window and refuses every waiting request.
+func (s *Authority) ClosePairing() {
 	s.mu.Lock()
-	credential, event, err := s.pairLocked(ctx, req)
-	s.mu.Unlock()
-	if event.Kind != "" {
-		s.emit(event)
-	}
-	return credential, err
+	defer s.mu.Unlock()
+	s.closeWindowLocked()
+	s.bumpLocked()
 }
-func (s *Authority) pairLocked(ctx context.Context, req coreprotocol.RemotePairRequest) (coreprotocol.RemoteCredential, AuditEvent, error) {
-	var none coreprotocol.RemoteCredential
-	if err := ctx.Err(); err != nil {
-		return none, AuditEvent{}, err
+
+func (s *Authority) closeWindowLocked() {
+	s.windowEnd = time.Time{}
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
 	}
-	if !s.config.Enabled {
-		return none, AuditEvent{}, ErrDisabled
+	for _, r := range s.requests {
+		r.answer <- ErrPairingClosed
+	}
+	s.requests = nil
+}
+
+// Decide gives the owner's answer to one waiting request.
+func (s *Authority) Decide(ctx context.Context, id string, accept bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(s.requests, func(r *request) bool { return r.view.ID == id })
+	if i < 0 {
+		return ErrNoRequest
+	}
+	var answer error
+	if !accept {
+		answer = errRefused
+	}
+	s.requests[i].answer <- answer
+	s.requests = slices.Delete(s.requests, i, i+1)
+	s.bumpLocked()
+	return nil
+}
+
+// PairingOpen implements remotelink.Host.
+func (s *Authority) PairingOpen() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.config.Enabled && s.windowOpenLocked()
+}
+
+// Pair implements remotelink.Host: it shows the request to the owner and
+// waits for their answer, the window's end or ctx.
+func (s *Authority) Pair(ctx context.Context, req remotelink.PairRequest) (bool, error) {
+	s.mu.Lock()
+	if !s.config.Enabled || !s.windowOpenLocked() {
+		s.mu.Unlock()
+		return false, ErrPairingClosed
 	}
 	now := s.now()
-	if s.attemptStart.IsZero() || now.Sub(s.attemptStart) >= time.Minute {
-		s.attemptStart = now
-		s.attempts = 0
+	s.attempts = slices.DeleteFunc(s.attempts, func(at time.Time) bool { return now.Sub(at) >= time.Minute })
+	if !remotelink.ValidDeviceName(req.Name) || !validName(req.Name) {
+		s.mu.Unlock()
+		return false, ErrDeviceName
 	}
-	if s.attempts >= 5 {
-		return none, AuditEvent{}, ErrPairingLimited
+	if len(s.attempts) >= attemptsPerMinute || len(s.requests) >= maxRequests {
+		s.mu.Unlock()
+		return false, ErrPairingLimit
 	}
-	s.attempts++
-	hash := sha256.Sum256([]byte(req.Code))
-	valid := subtle.ConstantTimeCompare(hash[:], s.pairing.hash[:]) == 1 && len(req.Code) <= 128 && now.Before(s.pairing.expires) && s.pairing.failures < 5 && validRemoteName(req.DeviceName)
-	event := AuditEvent{At: now, Kind: "pairing_rejected"}
-	var credential coreprotocol.RemoteCredential
-	var device remoteStoredDevice
-	if valid {
-		id, err := remoteRandom(18)
-		if err != nil {
-			return none, AuditEvent{}, err
+	s.attempts = append(s.attempts, now)
+	var id [9]byte
+	_, _ = rand.Read(id[:])
+	sas := req.SAS
+	r := &request{answer: make(chan error, 1), view: coreprotocol.RemotePairingRequest{
+		ID: base64.RawURLEncoding.EncodeToString(id[:]), Name: req.Name, Fingerprint: req.Identity.Fingerprint(), ExpiresAt: s.windowEnd,
+	}}
+	for _, e := range sas {
+		r.view.Emoji = append(r.view.Emoji, e.Symbol)
+		r.view.EmojiNames = append(r.view.EmojiNames, e.Name)
+	}
+	s.requests = append(s.requests, r)
+	s.bumpLocked()
+	s.mu.Unlock()
+	select {
+	case err := <-r.answer:
+		if err == errRefused {
+			return false, nil
 		}
-		token, err := remoteRandom(32)
-		if err != nil {
-			return none, AuditEvent{}, err
+		return err == nil, err
+	case <-ctx.Done():
+		s.mu.Lock()
+		if i := slices.Index(s.requests, r); i >= 0 {
+			s.requests = slices.Delete(s.requests, i, i+1)
+			s.bumpLocked()
 		}
-		digest := sha256.Sum256([]byte(token))
-		device = remoteStoredDevice{View: coreprotocol.RemoteDevice{ID: id, Name: req.DeviceName, CreatedAt: now}, Hash: hex.EncodeToString(digest[:])}
-		credential = coreprotocol.RemoteCredential{DeviceID: id, Token: token, Fingerprint: s.identity.Fingerprint}
-		event.Kind = "device_paired"
-		event.DeviceID = id
-	} else {
-		s.pairing.failures++
+		s.mu.Unlock()
+		return false, ctx.Err()
 	}
+}
+
+// Register implements remotelink.Host. It stores an approved device and
+// closes the window: one window admits one device.
+func (s *Authority) Register(ctx context.Context, identity remotelink.PublicIdentity, name string) (string, error) {
+	s.mu.Lock()
+	now := s.now()
+	id := identity.DeviceID()
+	event := AuditEvent{At: now, Kind: "device_paired", DeviceID: id}
 	err := s.file.Update(ctx, func(raw []byte) ([]byte, error) {
-		r, err := decodeRemoteRegistry(raw)
+		r, err := decodeRegistry(raw)
 		if err != nil {
 			return nil, err
 		}
-		if valid {
-			if len(r.Devices) >= 1024 {
-				return nil, errors.New("core: device limit reached")
-			}
-			r.Devices = append(r.Devices, device)
+		r.Devices = slices.DeleteFunc(r.Devices, func(d storedDevice) bool { return d.View.ID == id })
+		if len(r.Devices) >= maxDevices {
+			return nil, errors.New("core: device limit reached; revoke a device first")
 		}
-		appendRemoteAudit(&r, event)
+		r.Devices = append(r.Devices, storedDevice{
+			View:     coreprotocol.RemoteDevice{ID: id, Name: name, Fingerprint: identity.Fingerprint(), CreatedAt: now},
+			Identity: base64.StdEncoding.EncodeToString(identity.Bytes()),
+		})
+		appendAudit(&r, event)
 		return json.Marshal(r)
 	})
-	// Replacement can have committed before directory-sync failed. The code
-	// must still be spent: never enroll a second device by replaying it.
-	if valid && (err == nil || fileio.WriteCommitted(err)) {
-		s.pairing = remoteChallenge{}
+	if err == nil || fileio.WriteCommitted(err) {
+		s.closeWindowLocked()
+		s.bumpLocked()
 	}
+	s.mu.Unlock()
 	if err != nil {
-		return none, AuditEvent{}, err
+		return "", err
 	}
-	if !valid {
-		return none, event, ErrCredential
-	}
-	return credential, event, nil
+	s.emit(event)
+	return id, nil
 }
 
-// Principal identifies the exact admission route for an authenticated network connection.
-type Principal struct {
-	DeviceID string
-	// SSHBootstrap identifies a one-time credential delivered via verified SSH.
-	// Its resulting session retains SSH authority, not a durable paired device.
-	SSHBootstrap bool
-}
-
-// AuthenticateCredential adapts the typed credential to Hello.Credential.
-func (s *Authority) AuthenticateCredential(ctx context.Context, bearer string) (Principal, error) {
-	id, token, ok := coreprotocol.SplitRemoteBearer(bearer)
-	if !ok {
-		return Principal{}, ErrCredential
-	}
-	return s.Authenticate(ctx, id, token)
-}
-
-// Authenticate always hashes the presented token and compares fixed-size digests
-// using crypto/subtle, including for an unknown/revoked device. Random 256-bit
-// bearer tokens need no password KDF; only their SHA256 digests reach disk.
-func (s *Authority) Authenticate(ctx context.Context, id, token string) (Principal, error) {
+// Device implements remotelink.Host: it admits a registered, unrevoked device
+// while remote access is enabled, and records when it was last seen.
+func (s *Authority) Device(ctx context.Context, identity remotelink.PublicIdentity) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return Principal{}, err
+	if !s.config.Enabled {
+		return "", ErrDisabled
 	}
-	now := s.now()
-	presented := sha256.Sum256([]byte(token))
-	if b, ok := s.bootstraps[id]; ok {
-		valid := subtle.ConstantTimeCompare(presented[:], b.hash[:]) == 1 && now.Before(b.expires)
-		if !valid {
-			return Principal{}, ErrCredential
-		}
-		delete(s.bootstraps, id)
-		return Principal{SSHBootstrap: true}, nil
-	}
-	var match bool
+	id := identity.DeviceID()
 	err := s.file.Update(ctx, func(raw []byte) ([]byte, error) {
-		r, err := decodeRemoteRegistry(raw)
+		r, err := decodeRegistry(raw)
 		if err != nil {
 			return nil, err
 		}
-		var expected [32]byte
-		index := -1
-		for i, d := range r.Devices {
-			if d.View.ID == id {
-				decoded, _ := hex.DecodeString(d.Hash)
-				copy(expected[:], decoded)
-				index = i
-			}
-		}
-		valid := subtle.ConstantTimeCompare(presented[:], expected[:]) == 1
-		match = valid && len(token) <= 128 && index >= 0 && r.Devices[index].View.RevokedAt.IsZero() && s.config.Enabled
-		if !match {
+		i := slices.IndexFunc(r.Devices, func(d storedDevice) bool { return d.View.ID == id })
+		if i < 0 || !r.Devices[i].View.RevokedAt.IsZero() {
 			return nil, ErrCredential
 		}
-		r.Devices[index].View.LastSeen = now
+		stored, err := storedIdentity(r.Devices[i])
+		if err != nil || !bytes.Equal(stored.Bytes(), identity.Bytes()) {
+			return nil, ErrCredential
+		}
+		r.Devices[i].View.LastSeen = s.now()
 		return json.Marshal(r)
 	})
 	if err != nil {
-		return Principal{}, err
+		return "", err
 	}
-	return Principal{DeviceID: id}, nil
+	s.bumpLocked()
+	return id, nil
 }
 
-// CheckDevice revalidates the retained device without admitting a new connection.
+// CheckDevice revalidates a retained device without admitting a new link.
 func (s *Authority) CheckDevice(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -425,7 +625,7 @@ func (s *Authority) CheckDevice(ctx context.Context, id string) error {
 		return ErrDisabled
 	}
 	return s.file.Update(ctx, func(raw []byte) ([]byte, error) {
-		r, err := decodeRemoteRegistry(raw)
+		r, err := decodeRegistry(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -442,12 +642,13 @@ func (s *Authority) CheckDevice(ctx context.Context, id string) error {
 func (s *Authority) Revoke(ctx context.Context, id string) error {
 	s.mu.Lock()
 	event := AuditEvent{At: s.now(), Kind: "device_revoked", DeviceID: id}
+	changed := false
 	err := s.file.Update(ctx, func(raw []byte) ([]byte, error) {
-		r, err := decodeRemoteRegistry(raw)
+		r, err := decodeRegistry(raw)
 		if err != nil {
 			return nil, err
 		}
-		i := slices.IndexFunc(r.Devices, func(d remoteStoredDevice) bool { return d.View.ID == id })
+		i := slices.IndexFunc(r.Devices, func(d storedDevice) bool { return d.View.ID == id })
 		if i < 0 {
 			return nil, ErrCredential
 		}
@@ -455,51 +656,37 @@ func (s *Authority) Revoke(ctx context.Context, id string) error {
 			return nil, nil
 		}
 		r.Devices[i].View.RevokedAt = event.At
-		appendRemoteAudit(&r, event)
+		appendAudit(&r, event)
+		changed = true
 		return json.Marshal(r)
 	})
+	if err == nil && changed {
+		s.bumpLocked()
+	}
 	s.mu.Unlock()
-	if err == nil {
+	if err == nil && changed {
 		s.emit(event)
 	}
 	return err
 }
 
-// BootstrapSSH issues a short-lived single-use credential over an already verified SSH route.
-func (s *Authority) BootstrapSSH(ctx context.Context, name string) (coreprotocol.RemoteSSHBootstrapResult, error) {
+// Config returns the committed policy.
+func (s *Authority) Config() coreprotocol.RemoteAccessConfig {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return coreprotocol.RemoteSSHBootstrapResult{}, err
-	}
-	if !validRemoteName(name) || (s.endpoints.QUICAddress == "" && s.endpoints.TLSAddress == "") {
-		return coreprotocol.RemoteSSHBootstrapResult{}, errors.New("core: SSH upgrade endpoint unavailable")
-	}
-	now := s.now()
-	for id, b := range s.bootstraps {
-		if !now.Before(b.expires) {
-			delete(s.bootstraps, id)
-		}
-	}
-	if len(s.bootstraps) >= 256 {
-		return coreprotocol.RemoteSSHBootstrapResult{}, errors.New("core: too many SSH upgrades")
-	}
-	id, err := remoteRandom(18)
-	if err != nil {
-		return coreprotocol.RemoteSSHBootstrapResult{}, err
-	}
-	token, err := remoteRandom(32)
-	if err != nil {
-		return coreprotocol.RemoteSSHBootstrapResult{}, err
-	}
-	expires := now.Add(bootstrapLifetime)
-	s.bootstraps[id] = remoteBootstrap{hash: sha256.Sum256([]byte(token)), expires: expires}
-	return coreprotocol.RemoteSSHBootstrapResult{Credential: coreprotocol.RemoteCredential{DeviceID: id, Token: token, Fingerprint: s.identity.Fingerprint}, QUICAddress: s.endpoints.QUICAddress, TLSAddress: s.endpoints.TLSAddress, ExpiresAt: expires}, nil
+	return s.config
 }
 
-// ListenerState returns separate requested configuration and exact live endpoints.
-func (s *Authority) ListenerState() (coreprotocol.RemoteAccessConfig, Endpoints) {
+var _ remotelink.Host = (*Authority)(nil)
+
+// Principal identifies the paired device of an authenticated link.
+type Principal struct {
+	DeviceID string
+}
+
+// ListenerState returns the committed policy and the live listener facts.
+func (s *Authority) ListenerState() (config coreprotocol.RemoteAccessConfig, address, listenErr string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.config, s.endpoints
+	return s.config, s.url, s.listenErr
 }

@@ -2147,11 +2147,9 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	case RemoteAccessResultMsg:
 		cmd := m.applyRemoteAccessResult(msg)
 		return *m, cmd
-	case RemotePairingExpiredMsg:
-		if msg.Target == m && msg.Generation == m.remoteAccess.generation {
-			m.remoteAccess.pairing = coreprotocol.RemotePairingCode{}
-			m.rebuildRemoteAccessStatus()
-		}
+	case RemoteAccessWatchMsg:
+		cmd := m.applyRemoteAccessWatch(msg)
+		return *m, cmd
 	case CapabilityResultMsg:
 		m.applyCapabilityResult(msg)
 	case setting.ModelCatalogUpdatedMsg:

@@ -529,6 +529,22 @@ func (m *App) configureHeaderScreen() {
 	if errand, ok := m.errandHeaderSegment(); ok {
 		right = append(right, errand)
 	}
+	nav := m.statusHeaderNavSegments()
+	if m.compactShell() {
+		nav = left[:1]
+		if m.sidebarHostVisible() {
+			nav = []shellheader.Segment{{Text: "← Back", Role: ui.ColorFg, Action: "navigation.back"}}
+			right = slices.DeleteFunc(right, func(s shellheader.Segment) bool {
+				return s.Action != errandHeaderAction && s.Action != shellheader.ConnectionSignalAction
+			})
+			name := m.activity.view.Label()
+			if m.activity.view == activityFiles {
+				name = "Files"
+			}
+			right = append([]shellheader.Segment{{Text: name, Role: ui.ColorFg}}, right...)
+		}
+		left = []shellheader.Segment{{Text: "☰ Menu", Short: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}}
+	}
 	if m.headerScreen.SetProjection(shellheader.Projection{
 		ModelName: m.sessions.modelName,
 		StartTime: m.ws.StartTime(),
@@ -536,7 +552,7 @@ func (m *App) configureHeaderScreen() {
 		// the header stays on app + model only.
 		Width:         m.width - frame.Left - frame.Right,
 		LeftSegments:  left,
-		NavSegments:   m.statusHeaderNavSegments(),
+		NavSegments:   nav,
 		RightSegments: right,
 		Connection:    health.brand,
 		Remote:        health.remote,

@@ -46,9 +46,6 @@ func RelaySSH(parent context.Context, incoming, local corewire.Conn) (result err
 	if err = coreprotocol.Decode(body, &hello); err != nil {
 		return err
 	}
-	if hello.Pair != nil || hello.Credential != "" {
-		return errors.New("SSH relay does not accept pairing or device credentials")
-	}
 	hello.SSHRelay = true
 	upstream, err := local.OpenStream(ctx, corewire.ClassControl)
 	if err != nil {

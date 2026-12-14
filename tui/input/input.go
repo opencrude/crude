@@ -636,6 +636,10 @@ func (m *Model) SetCursorFlat(pos int) {
 	m.input.SetCursorFlat(pos)
 }
 
+// HasDraftText reports whether the draft contains text or attachment chips
+// without materializing the draft on each frame.
+func (m Model) HasDraftText() bool { return m.input.Len() != 0 }
+
 func (m Model) Value() string {
 	return m.input.Value()
 }

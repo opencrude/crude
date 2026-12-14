@@ -814,7 +814,22 @@ func (p *mainPaneLayout) tabsAnimating() bool {
 	return false
 }
 
-// repaintAnimatingTabs damages only the strips whose tabs are in motion.
+// tabsPulsing reports a pulsing status glyph in any strip.
+func (p *mainPaneLayout) tabsPulsing() bool {
+	if p == nil {
+		return false
+	}
+	for _, g := range p.groups {
+		if g.tabs.TabsControl().Pulsing() {
+			return true
+		}
+	}
+	return false
+}
+
+// repaintAnimatingTabs damages only the strips whose tabs are in motion or
+// whose status glyph pulses. A pulse changes the strip's own cells only, so
+// it repaints the strip alone, not the pane region around it.
 func (m *App) repaintAnimatingTabs() {
 	p := m.panes.layout
 	if p == nil {
@@ -822,13 +837,16 @@ func (m *App) repaintAnimatingTabs() {
 	}
 	for id, g := range p.groups {
 		control := g.tabs.TabsControl()
-		if !control.NeedsAnimation() {
+		moving, pulsing := control.NeedsAnimation(), control.Pulsing()
+		if !moving && !pulsing {
 			continue
 		}
 		if pw := p.windows[id]; pw != nil {
 			pw.frame.MarkContentDirty()
-		} else if m.rootHost != nil {
+		} else if m.rootHost != nil && moving {
 			m.rootHost.MarkComponentPaint(control.ID())
+		} else if m.rootHost != nil {
+			m.rootHost.MarkSubtreePaint(control.ID())
 		}
 	}
 }

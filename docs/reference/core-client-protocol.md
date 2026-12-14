@@ -413,9 +413,9 @@ the exact local executable for staging and status only. Native images from the
 same source cohort may differ and are admitted without replacing their core.
 
 `corewire.Conn` supplies ordered, flow-controlled streams over the local
-socket/named-pipe mux, strict SSH stdio, TLS 1.3 TCP mux or QUIC. The pinned
-quic-go fork and byte-stream mux both schedule control/input/interactive/bulk
-classes with bounded weighted service **8:4:2:1**. This is local scheduling, not a
+socket/named-pipe mux, strict SSH stdio, or the end-to-end device link inside a
+WebSocket ([browser shell](browser-shell.md#link)). The byte-stream mux schedules
+control/input/interactive/bulk classes with bounded weighted service **8:4:2:1**. This is local scheduling, not a
 peer-negotiated priority protocol or a guarantee against physical network delay.
 Every network carrier uses the same per-direction compression wrapper: control,
 input and a first write below 256 bytes select identity; eligible directions keep
@@ -576,7 +576,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Memory/Board | search/episodes/inspect, revision-fenced pin/forget/correct; Board snapshot/read acknowledgement |
 | Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models, application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |
 | Capabilities | runtime/snapshot/action, acquisition preview and exact skill-input preparation |
-| Remote host administration | `remote.access.read`, `remote.pairing.create`, `remote.device.revoke` (authenticated local host only); `remote.ssh.bootstrap` (authenticated SSH authority only) |
+| Remote host administration | `remote.access.read`, `remote.access.watch`, `remote.pairing.open`, `remote.pairing.close`, `remote.pairing.decide`, `remote.device.revoke` (authenticated local host only) |
 
 Connected adapters use these families; method existence is not proof that the real settings form, composer, Git review,
 history preview or capability approval journey uses it. Existing domain rules
@@ -1114,15 +1114,16 @@ adapter or unverified executable download. CLI selection is
 and `--ssh-identity`. SSH uses noninteractive public-key/system configuration.
 Owned process/stderr shutdown preserves bounded actionable host-key diagnostics.
 
-Direct QUIC/TLS sessions authenticate before admission, with TLS 1.3 and an exact
-host certificate fingerprint. Restricted `Hello.Pair` / `Welcome.Paired`
-enrollment verifies the pin before transmitting a single-use pairing code and
-never creates a normal session. Host-local authenticated settings own pairing,
+Web sessions authenticate before admission: the end-to-end link proves the
+device's paired identity and the pinned core identity before the first session
+message, and a device that the core does not know can only pair, never open a
+session. Host-local authenticated settings own the pairing window, decisions,
 device revocation and listener policy. `Welcome.LocalHost` is immutable admission
-provenance, not inferred from carrier or UI labels; resuming an SSH/direct session
+provenance, not inferred from carrier or UI labels; resuming an SSH or web session
 on a local carrier cannot grant host administration. `Hello.SSHRelay` can only
-narrow an already OS-authenticated local admission to SSH authority, never
-authenticate a network caller. See [remote access](network.md#remote-core-access).
+narrow an already OS-authenticated local admission to SSH authority, and
+`Hello.Device` only to one paired device for its hosted browser shell; neither
+authenticates a network caller. See [remote access](network.md#remote-core-access).
 
 Unsolicited workspace snapshots exclude credentials. Explicit settings reads
 redact account/connection secrets and return presence/precondition data.

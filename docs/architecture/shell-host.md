@@ -88,7 +88,7 @@ rootHost
 └── shellRoot ("shell")
     ├── header     shellheader.Screen   — always; rect (0, 1, W, 2)
     ├── footer     shellfooter.Screen   — always; rect (0, H-2, W, 2)
-    ├── sidebar    shelltree.Screen     — active when Tree.Visible
+    ├── sidebar    shelltree.Screen or activitylist.Screen — sidebarHostVisible()
     ├── termDock   retained workspace bottom panel
     └── panes.layout  recursive Window-owned tab groups + SplitDividers
         └── group  own shelltabs strip + selected retained view
@@ -96,6 +96,14 @@ rootHost
             ├── input  exact session-family composer (one mounted owner)
             └── deck   exact session-family deckMount → retained deckHost
 ```
+
+`ui.CompactWidth` uses available cells, not the carrier. At 60 columns or
+fewer the header owns the navigation action. The activity rail takes no
+cells. A focused navigator occupies the content column instead of shrinking
+the docked panes. Leaving it reveals the same focused group. A resize alone
+does not write a desktop sidebar preference. The shared footer fits actions
+for the active surface; Settings hints and active panel controls retain their
+normal layout.
 
 Rules:
 

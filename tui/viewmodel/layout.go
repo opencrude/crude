@@ -123,7 +123,7 @@ func (m *App) chromeBottomRows() int { return 2 + m.frameBottomRow() }
 func (m *App) computeLayout() LayoutInfo {
 	frame := m.frameInsets()
 	sidebarW := frame.Left + m.activityChromeWidth()
-	if m.Tree != nil && m.Tree.Visible && m.Tree.Model != nil && m.tree.screen != nil {
+	if m.sidebarHostVisible() {
 		sidebarW += m.sidebarPanelWidth() + 1
 	}
 

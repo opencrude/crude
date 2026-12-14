@@ -1,6 +1,9 @@
 package viewmodel
 
 import (
+	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"testing"
 
 	"crude/insight/governor"
@@ -9,6 +12,22 @@ import (
 	"crude/workspace/fileio"
 	"crude/workspace/langserver"
 )
+
+// injectGoServerProgram puts one placeholder on PATH for all file types
+// served by the injected runtime. A command override on just one language
+// creates a second provider when the real program is also installed.
+func injectGoServerProgram(t testing.TB) {
+	t.Helper()
+	program := "gopls"
+	if goruntime.GOOS == "windows" {
+		program += ".exe"
+	}
+	executable := filepath.Join(t.TempDir(), program)
+	if err := os.WriteFile(executable, []byte("test provider is injected\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(executable)+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
 
 // grantSemanticFixture is an explicit human-owned, durable workspace grant.
 // Only fixtures whose assertions require live semantic providers call it; shared

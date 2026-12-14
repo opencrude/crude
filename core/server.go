@@ -19,7 +19,8 @@ import (
 
 const handshakeTimeout = 10 * time.Second
 
-// Authenticator admits a network carrier's Hello. Local and SSH carriers are
+// Authenticator admits a network carrier's session. A device link returns the
+// device that its handshake authenticated. Local and SSH carriers are
 // authenticated by the operating system and pass nil.
 type Authenticator func(context.Context, coreprotocol.Hello) (remoteaccess.Principal, error)
 
@@ -52,29 +53,6 @@ func Serve(ctx context.Context, runtime *Runtime, listener net.Listener) error {
 // ServeConnection serves one byte-stream carrier (a socket, pipe or stdio).
 func ServeConnection(ctx context.Context, runtime *Runtime, rwc io.ReadWriteCloser) error {
 	return ServeCarrier(ctx, runtime, corewire.NewMux(rwc, corewire.CarrierLocal, false), nil)
-}
-
-// ServeQUIC accepts network carriers; every Hello must pass auth.
-func ServeQUIC(ctx context.Context, runtime *Runtime, listener *corewire.QUICListener, auth Authenticator) error {
-	if auth == nil {
-		return errors.New("network carriers require an authenticator")
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
-	defer stop()
-	for {
-		conn, err := listener.Accept(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-		wg.Go(func() { ; _ = ServeCarrier(ctx, runtime, conn, auth) })
-	}
 }
 
 // ServeCarrier runs one carrier: the session handshake on its first stream,
@@ -200,36 +178,24 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 	if auth != nil && hello.SSHRelay {
 		return refuse("unauthorized", "a network carrier cannot claim SSH authentication")
 	}
-	if hello.Pair != nil {
-		if auth == nil || hello.Resume != nil || hello.Credential != "" || hello.SSHRelay || runtime.remote == nil {
-			return refuse("invalid_pairing", "pairing is available only on the restricted direct enrollment endpoint")
-		}
-		credential, err := runtime.remote.Pair(ctx, *hello.Pair)
-		if err != nil {
-			return refuse("pairing_refused", err.Error())
-		}
-		welcome.Paired = &credential
-		if err := send(control, &welcome); err != nil {
-			return nil, nil, err
-		}
-		_ = control.CloseWrite()
-		// A clean client FIN proves the pairing reply was consumed before the
-		// carrier is closed. Never close immediately after enqueueing the reply.
-		_, err = reader.Next()
-		if !errors.Is(err, io.EOF) {
-			return nil, nil, err
-		}
-		return nil, nil, nil
+	if hello.Device != "" && (auth != nil || hello.SSHRelay || conn.Carrier() != corewire.CarrierLocal) {
+		return refuse("unauthorized", "only a local connection can narrow itself to a paired device")
 	}
 	runtime.remoteMu.Lock()
 	var principal remoteaccess.Principal
-	if hello.Resume == nil && auth != nil {
+	if auth != nil {
 		var err error
 		principal, err = auth(ctx, hello)
-		if err != nil || principal.DeviceID == "" && !principal.SSHBootstrap {
+		if err != nil || principal.DeviceID == "" {
 			runtime.remoteMu.Unlock()
-			return refuse("unauthorized", "remote credential is invalid, expired or revoked")
+			return refuse("unauthorized", "this device is unknown, revoked or remote access is off")
 		}
+	} else if hello.Device != "" {
+		if runtime.remote == nil || runtime.remote.CheckDevice(ctx, hello.Device) != nil {
+			runtime.remoteMu.Unlock()
+			return refuse("unauthorized", "this device is unknown, revoked or remote access is off")
+		}
+		principal.DeviceID = hello.Device
 	}
 	c, resumed, err := runtime.openSession(hello)
 	if err != nil {
@@ -248,6 +214,10 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 			runtime.remoteMu.Unlock()
 			return refuse("unauthorized", "a local-host session cannot resume over a network carrier")
 		}
+		if deviceID != principal.DeviceID {
+			runtime.remoteMu.Unlock()
+			return refuse("unauthorized", "a session can resume only on the device that started it")
+		}
 		if deviceID != "" && (runtime.remote == nil || runtime.remote.CheckDevice(ctx, deviceID) != nil) {
 			runtime.remoteMu.Unlock()
 			c.Close()
@@ -256,10 +226,7 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 	} else {
 		c.mu.Lock()
 		c.principal = principal
-		c.localHost = auth == nil && conn.Carrier() == corewire.CarrierLocal && !hello.SSHRelay
-		if auth == nil && (conn.Carrier() == corewire.CarrierSSH || hello.SSHRelay) {
-			c.principal.SSHBootstrap = true
-		}
+		c.localHost = auth == nil && conn.Carrier() == corewire.CarrierLocal && !hello.SSHRelay && hello.Device == ""
 		c.mu.Unlock()
 	}
 	runtime.remoteMu.Unlock()
@@ -451,7 +418,7 @@ func sendCommandResult(s corewire.Stream, response coreprotocol.Response) error 
 }
 
 // Even a refused command has a final-result boundary. Closing both directions
-// immediately after queueing FIN can reset unread reply bytes (also on QUIC).
+// immediately after queueing FIN can reset unread reply bytes on any carrier.
 // Await the same applied ACK as admitted commands, but do not retain a journal
 // entry for malformed input or let an uncooperative peer retain a worker forever.
 // A nil refusal is an unretained success (a command release).

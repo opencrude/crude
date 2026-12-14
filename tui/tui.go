@@ -18,6 +18,7 @@ import (
 	"crude/agent/prompthistory"
 
 	"crude/agent/sessiondb"
+	"crude/tui/hostterm"
 	"crude/tui/perf"
 	"crude/tui/rendering"
 	"crude/tui/viewmodel"
@@ -258,59 +259,89 @@ func (t *TUI) AddOrchestrator(orchID string) {
 }
 
 // StartOption configures shell-local state before the program's first frame.
-type StartOption func(*viewmodel.App) error
+type StartOption func(*startConfig) error
+
+// startConfig is what options configure: the shell state and the program.
+type startConfig struct {
+	app     *viewmodel.App
+	program []tea.ProgramOption
+	// stopped is closed when a hosted terminal's viewer is gone for good.
+	stopped <-chan struct{}
+}
+
+// appOption adapts a shell-state option.
+func appOption(apply func(*viewmodel.App) error) StartOption {
+	return func(c *startConfig) error { return apply(c.app) }
+}
+
+// WithTerminal runs the shell on a hosted terminal instead of this process's
+// console. The shell quits like Quit when the terminal's context ends.
+func WithTerminal(terminal *hostterm.Terminal) StartOption {
+	return func(c *startConfig) error {
+		c.program = append(c.program, terminal.ProgramOptions()...)
+		if terminal.Context != nil {
+			c.stopped = terminal.Context.Done()
+		}
+		return nil
+	}
+}
+
+// WithOrchestrator shows an orchestrator that exists before the first frame.
+func WithOrchestrator(orchID string) StartOption {
+	return appOption(func(a *viewmodel.App) error { a.AddOrchestrator(orchID); return nil })
+}
 
 // WithWorkspaceEntry selects an explicit file before restoring this shell's panes.
 func WithWorkspaceEntry(file string, missing bool) StartOption {
-	return func(a *viewmodel.App) error { a.SetLaunchFile(file, missing); return nil }
+	return appOption(func(a *viewmodel.App) error { a.SetLaunchFile(file, missing); return nil })
 }
 
 // WithComposerDrafts binds the already exclusively acquired private profile.
 // The caller retains the store and attachment until Wait completes.
 func WithComposerDrafts(store *clientstate.Store, attachment clientstate.Attachment, workspaceID string) StartOption {
-	return func(a *viewmodel.App) error {
+	return appOption(func(a *viewmodel.App) error {
 		return a.ConfigureComposerDrafts(store, attachment, workspaceID)
-	}
+	})
 }
 
 // WithCommandExampleContext captures the local user shell evidence before
 // Update starts. It accompanies new human input, not provider replay.
 func WithCommandExampleContext(context string) StartOption {
-	return func(a *viewmodel.App) error { a.SetCommandExampleContext(context); return nil }
+	return appOption(func(a *viewmodel.App) error { a.SetCommandExampleContext(context); return nil })
 }
 
 // WithCoreRestart binds the original terminal's application-owned handover host.
 // Configuration happens before Update starts and performs no restart itself.
 func WithCoreRestart(host shellport.CoreRestartHost) StartOption {
-	return func(a *viewmodel.App) error { return a.ConfigureCoreRestart(host) }
+	return appOption(func(a *viewmodel.App) error { return a.ConfigureCoreRestart(host) })
 }
 
 // WithUpdateRelaunch lets the window reopen the installed program when the
 // core restarts into an update. Only a window on the core's computer can.
 func WithUpdateRelaunch(enabled bool) StartOption {
-	return func(a *viewmodel.App) error { a.ConfigureUpdateRelaunch(enabled); return nil }
+	return appOption(func(a *viewmodel.App) error { a.ConfigureUpdateRelaunch(enabled); return nil })
 }
 
 // WithDiagnosticsReport installs the command that saves a diagnostics report.
 func WithDiagnosticsReport(save func(context.Context) (string, error)) StartOption {
-	return func(a *viewmodel.App) error { a.ConfigureDiagnosticsReport(save); return nil }
+	return appOption(func(a *viewmodel.App) error { a.ConfigureDiagnosticsReport(save); return nil })
 }
 
 // WithDesktopNotifications binds the process's desktop notifier. The caller
 // closes it after Wait; closing withdraws every notification it showed.
 func WithDesktopNotifications(notifier viewmodel.DesktopNotifier) StartOption {
-	return func(a *viewmodel.App) error {
+	return appOption(func(a *viewmodel.App) error {
 		a.ConfigureDesktopNotifications(notifier)
 		return nil
-	}
+	})
 }
 
 // WithRemoteManager binds this client's saved connections before the first frame.
 func WithRemoteManager(manager shellport.RemoteManager, initialBackend string) StartOption {
-	return func(a *viewmodel.App) error {
+	return appOption(func(a *viewmodel.App) error {
 		a.SetRemoteManager(manager, initialBackend)
 		return nil
-	}
+	})
 }
 
 // Start creates and starts the terminal UI for the given workspace.
@@ -330,8 +361,9 @@ func Start(ws shellport.Workspace, presets []setting.ProviderPreset, prompts *pr
 
 	a := viewmodel.NewApp(ws, presets)
 	a.SetPromptHistory(prompts)
+	config := startConfig{app: a}
 	for _, option := range options {
-		if err := option(a); err != nil {
+		if err := option(&config); err != nil {
 			a.StopAsyncIO()
 			return nil, err
 		}
@@ -340,14 +372,13 @@ func Start(ws shellport.Workspace, presets []setting.ProviderPreset, prompts *pr
 	// surface packing. See ../../docs/reference/terminal-width.md.
 	observer := perf.NewLoopObserver()
 	a.SetDisplayCadence(observer)
-	program := tea.NewProgram(
-		a,
+	program := tea.NewProgram(a, append([]tea.ProgramOption{
 		tea.WithWidthMethod(ansi.GraphemeWidth),
 		tea.WithWidthProbe(rendering.TerminalWidthProbeCorpus()...),
 		tea.WithObserver(observer),
 		tea.WithFilter(a.FilterTerminalClipboard),
 		tea.WithPanicHandler(crashlog.Recovered),
-	)
+	}, config.program...)...)
 	t.app = a
 	t.Program = program
 	t.outbound = newProgramMessagePump(program.Send)
@@ -356,6 +387,15 @@ func Start(ws shellport.Workspace, presets []setting.ProviderPreset, prompts *pr
 	// never race shell startup into a falsely unavailable session transport.
 	ws.SetEventSender(t)
 	t.stopOnHangup()
+	if config.stopped != nil {
+		go func() {
+			select {
+			case <-config.stopped:
+				t.Stop()
+			case <-t.doneCh:
+			}
+		}()
+	}
 
 	go func() {
 		_, runErr := program.Run()

@@ -41,6 +41,12 @@ func WithOutput(output io.Writer) ProgramOption {
 	}
 }
 
+// WithRawOutput tells the renderer that the output stream does not translate
+// line feeds to CRLF, even if the program has no local TTY.
+func WithRawOutput() ProgramOption {
+	return func(p *Program) { p.rawOutput = true }
+}
+
 // WithInput sets the input which, by default, is stdin. In most cases you
 // won't need to use this. To disable input entirely pass nil.
 //

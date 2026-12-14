@@ -716,7 +716,7 @@ These signatures are local port contracts, not wire payloads. The connected adap
 ## Connected ownership and remaining boundaries
 
 Protocol v2 uses generated bounded MessagePack tuples on independent command,
-topic, input and bulk streams. The local/SSH/TLS mux and QUIC carrier share one
+topic, input and bulk streams. The local, SSH and paired web carriers share one
 retained-session contract; no port object, callback or database handle is a wire
 value. See [wire and delivery](core-client-protocol.md#wire-format-and-bounded-delivery).
 

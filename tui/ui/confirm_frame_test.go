@@ -93,6 +93,20 @@ func TestConfirmButtonRowStaysLabelSized(t *testing.T) {
 	}
 }
 
+func TestConfirmTwoLongChoicesFitPhone(t *testing.T) {
+	labels := []string{"Trust folder", "Open in restricted mode"}
+	frame := BuildConfirmFrame(theme.DefaultDark(), ConfirmFrameSpec{Width: 43, Buttons: []ConfirmButtonSpec{{Label: labels[0], ActionID: ConfirmActionYes}, {Label: labels[1], ActionID: ConfirmActionNo}}})
+	w, h := frame.Measure(47, 24)
+	frame.Host().Resize(w, h)
+	frame.Host().Layout()
+	for i, label := range labels {
+		r, ok := frame.Host().ScreenRect(ConfirmButtonID(i))
+		if !ok || r.W != ButtonWidth(label) || r.X+r.W > w || r.Y >= h {
+			t.Fatalf("choice %q not fully visible: %+v in %dx%d", label, r, w, h)
+		}
+	}
+}
+
 // The tool confirmation's four-button row (with Auto Review) fits inside its
 // 70-column dialog: every button keeps its full label and no button leaves the
 // frame, so the last choice is never clipped.

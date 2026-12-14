@@ -17,6 +17,7 @@ import (
 	"crude/app/internal/sshclient"
 	"crude/app/internal/winaccess"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/gofrs/flock"
 
 	"crude/assets"
@@ -34,6 +35,7 @@ import (
 	"crude/tui/desktopnotify"
 	"crude/tui/fileicons"
 	startuptui "crude/tui/startup"
+	"crude/tui/viewmodel"
 	"crude/types/usertext"
 	"crude/workspace"
 )
@@ -293,7 +295,16 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	ctx := context.Background()
 	namespace := draftNamespace(flags, "")
 	dial := shellDialer(home, flags)
-	localStartup := flags.SSHHost == "" && flags.CoreHandover == "" && !isFallbackShell()
+	localStartup := flags.SSHHost == "" && flags.CoreHandover == "" && !isFallbackShell() && flags.webShell == nil
+	// A shell hosted for a browser runs its pages on the browser's terminal.
+	var pageOptions []tea.ProgramOption
+	if hosted := flags.webShell; hosted != nil {
+		ctx = hosted.terminal.Context
+		pageOptions = hosted.terminal.ProgramOptions()
+		dial = func(ctx context.Context, id string) (*coreclient.Client, error) {
+			return coreclient.DialDevice(ctx, localCarrier(DataDir(home)), id, hosted.device)
+		}
+	}
 	var reportCoreWait atomic.Bool
 	if localStartup {
 		reportCoreWait.Store(true)
@@ -399,7 +410,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		return fmt.Errorf("inspect launch folder: %w", err)
 	}
 	if selection.DataUpdate != nil && !updateShown {
-		choice, err := dataupdate.Run(ctx, *selection.DataUpdate, nil, nil)
+		choice, err := dataupdate.Run(ctx, *selection.DataUpdate, nil, nil, pageOptions...)
 		if err != nil {
 			return err
 		}
@@ -414,7 +425,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	}
 	selectedRoot, ws, startupIssues, err := attachStartupSelection(ctx, root, flags.CoreHandover != "", entry, selection,
 		func(ctx context.Context, initial coreprotocol.StartupSnapshot) (startuptui.Selection, error) {
-			selected, err := startuptui.Run(ctx, navigation, initial)
+			selected, err := startuptui.Run(ctx, navigation, initial, pageOptions...)
 			if err == nil && selected.Root != "" && selected.Root != initial.Root {
 				resumeID = ""
 			}
@@ -464,13 +475,20 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	})()
 	// Desktop notifications are this shell's effect on this computer's
 	// desktop. The core elects one shell per workspace to show them.
-	notifier := desktopnotify.Start(desktopnotify.Identity{AppID: "Crude", Name: "Crude", IconPNG: assets.IconPNG, Dir: filepath.Join(DataDir(home), "notifications")})
-	defer notifier.Close()
+	// A hosted shell shows them on the browser that views it instead.
+	var notifier viewmodel.DesktopNotifier
+	if flags.webShell != nil {
+		notifier = flags.webShell.notifier
+	} else {
+		desktop := desktopnotify.Start(desktopnotify.Identity{AppID: "Crude", Name: "Crude", IconPNG: assets.IconPNG, Dir: filepath.Join(DataDir(home), "notifications")})
+		defer desktop.Close()
+		notifier = desktop
+	}
 	options := []tui.StartOption{
 		tui.WithWorkspaceEntry(selection.FilePath, selection.FileMissing), tui.WithComposerDrafts(drafts.store, drafts.attachment, ws.DraftWorkspaceID()), tui.WithRemoteManager(manager, backend),
 		tui.WithDesktopNotifications(notifier),
 		// Only a window on the core's computer can reopen its program.
-		tui.WithUpdateRelaunch(flags.SSHHost == ""),
+		tui.WithUpdateRelaunch(flags.SSHHost == "" && flags.webShell == nil),
 		tui.WithDiagnosticsReport(func(ctx context.Context) (string, error) {
 			status := ws.BackendStatus()
 			return WriteDiagnosticsReport(ctx, home, &DiagnosticsShell{Log: lg, Attachment: firstNonEmpty(status.Carrier, "an unknown"), CoreVersion: status.CoreVersion})
@@ -479,8 +497,11 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	if context := prompt.CommandExamples(hostshell.Invocation()); context != "" {
 		options = append(options, tui.WithCommandExampleContext(context))
 	}
+	if flags.webShell != nil {
+		options = append(options, tui.WithTerminal(flags.webShell.terminal))
+	}
 	var restart *coreRestartHost
-	if flags.SSHHost == "" {
+	if flags.SSHHost == "" && flags.webShell == nil {
 		if flags.CoreHandover != "" {
 			restart, err = newCoreRestartHostFromManifest(home, root, profile, ws.ControlIdentity(), ws, flags.CoreHandover)
 		} else {
@@ -542,7 +563,7 @@ func rememberInitialBackend(ctx context.Context, manager *remoteBackendManager, 
 			return c.ID, nil
 		}
 	}
-	return id, manager.store.Save(ctx, remoteconn.Connection{ID: id, Name: flags.SSHHost, Kind: "ssh", Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity, Carrier: "auto"})
+	return id, manager.store.Save(ctx, remoteconn.Connection{ID: id, Name: flags.SSHHost, Kind: "ssh", Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity})
 }
 
 // followDataUpdate shows the core's data update until it finishes. A clean

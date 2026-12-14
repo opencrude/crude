@@ -103,6 +103,31 @@ native terminal acceptance, and the Wasm shell and touch UX.
 This supersedes old carrier choices below. The old measurements are evidence
 for those implementations, not evidence for the replacement.
 
+**Status (2026-12-13).** The paired web link is built and QUIC and raw remote
+TLS/TCP are removed; see [browser shell](../reference/browser-shell.md). It
+differs from the design above in three places:
+
+- Pairing has no invitation code. The QR fragment carries the core's public
+  fingerprint, not a secret. The device and the core run a post-quantum
+  handshake (X25519 + ML-KEM-768, Ed25519 + ML-DSA-65) and both screens show
+  seven emoji from a commitment-bound transcript. The person compares them,
+  and the owner accepts the request on the computer. The pairing window
+  admits one device.
+- The browser keeps no cookie. Its device identity seed stays in IndexedDB,
+  wrapped by a non-extractable key, and every connection is an end-to-end
+  encrypted link inside the WebSocket, so a TLS-terminating proxy sees only
+  ciphertext.
+- The browser does not run the Go TUI as Wasm. The core starts one shell for
+  each paired device (`crude -web-shell`) that uses the same shell port as
+  desktop, and streams its terminal to Ghostty Wasm in the page. A Go Wasm
+  client in the page owns the link, the device identity and the terminal
+  stream. The TUI needs libghostty-vt through cgo, SQLite and native file
+  access, which a browser target cannot provide without a second
+  implementation.
+
+SSH stays a product carrier for now; the cutover that removes it, the saved
+connection migration and the distinct-host exit checks above remain open.
+
 ## Wire fingerprint parity
 
 The required regeneration exposed a cross-platform blocker: the schema hash

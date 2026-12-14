@@ -171,7 +171,9 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 		rightBudget = max(8, innerW/2)
 	}
 	right := s.rightFit.fit(s.projection.Right, rightBudget, rightSeparator)
-	if hasPills(s.projection.Right) && len(right) < len(s.projection.Right) {
+	// A compact action strip already has its own More destination. Keep
+	// the primary action at the edge instead of appending a second More.
+	if hasPills(s.projection.Right) && len(right) < len(s.projection.Right) && !slices.ContainsFunc(right, func(s Segment) bool { return s.Action == "footer-more" }) {
 		more := Segment{Text: "More", FillRole: ui.ColorMuted, Pill: true, Action: "footer-more", Priority: 0}
 		budget := max(0, rightBudget-rendering.VisibleWidth(more.Text)-2)
 		s.ranked = append(s.ranked[:0], s.projection.Right...)

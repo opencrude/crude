@@ -122,7 +122,7 @@ func (m *App) inspectShell() shellInspection {
 	s := shellInspection{Width: m.width, Height: m.height, DockRows: m.terminals.dockHeight, OpenEpoch: m.workspaces.switchGen.Load() + 1}
 	s.CoreRestart = m.coreRestartAvailability()
 	if m.Tree != nil {
-		s.TreeVisible = m.Tree.Visible
+		s.TreeVisible = m.Tree.Visible && (!m.compactShell() || m.sidebarHostVisible())
 		s.TreeWidth = m.Tree.Width
 	}
 	if m.terminals.dock != nil {
@@ -436,6 +436,13 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			return invalid(errors.New("visible is required and tree must exist"))
 		}
 		m.Tree.Visible = *in.Visible
+		if m.compactShell() {
+			if *in.Visible {
+				m.setFocusTree()
+			} else if m.FocusStack.Top() == FocusTree {
+				m.FocusStack.Pop()
+			}
+		}
 	case "tree.set_width":
 		var in struct {
 			Columns int `json:"columns"`
