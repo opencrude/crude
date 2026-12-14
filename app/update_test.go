@@ -1,11 +1,18 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"crude/core/coreprotocol"
+	"crude/internal/buildinfo"
 )
 
 // A window that an update restart reopens keeps its arguments and resumes
@@ -19,6 +26,70 @@ func TestRelaunchArgsResumeTheSession(t *testing.T) {
 	if olderCoreWaitFor("work is running", false) != 0 || olderCoreWaitFor("the core is already closing", false) != olderCoreClosingWait ||
 		olderCoreWaitFor("work is running", true) != olderCoreWait {
 		t.Fatal("wrong wait for an older core")
+	}
+}
+
+// The program that continues a window after an update restart, and a
+// fallback shell, keep the window's profile. SelectHome removed CRUDE_HOME
+// from this process, so the old environment reopened the default profile and
+// attached the window to another core. The reopening markers do not leak.
+func TestShellRelaunchKeepsTheWindowsProfile(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "profile")
+	t.Setenv(buildinfo.HomeEnv, "")
+	if err := os.Unsetenv(buildinfo.HomeEnv); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fallbackShellEnv, "1")
+	t.Setenv(updateRestartEnv, "1")
+	t.Setenv(programEnv, `C:\old\crude.exe`)
+	env := shellEnv(home, updateRestartEnv+"=1")
+	var homes, restarts int
+	for _, value := range env {
+		key, val, _ := strings.Cut(value, "=")
+		switch {
+		case strings.EqualFold(key, buildinfo.HomeEnv):
+			homes++
+			if val != home {
+				t.Errorf("profile = %q, want %q", val, home)
+			}
+		case strings.EqualFold(key, updateRestartEnv):
+			restarts++
+		case strings.EqualFold(key, fallbackShellEnv), strings.EqualFold(key, programEnv):
+			t.Errorf("marker %s leaked into the reopened window", key)
+		}
+	}
+	if homes != 1 || restarts != 1 {
+		t.Fatalf("profile entries = %d, restart markers = %d, want 1 and 1", homes, restarts)
+	}
+}
+
+// A window that an update restart opened meets a core that is closing, so it
+// connects again for up to olderCoreWait. Other windows, a cancelled start,
+// a data update, an access problem and an SSH window keep their own paths.
+func TestRestartOpenedWindowConnectsAgainWhileTheOldCoreCloses(t *testing.T) {
+	restart := CLIFlags{olderCoreRestarting: true}
+	failed := fmt.Errorf("connect to existing core: %w", io.EOF)
+	if !restartedForUpdate(t.Context(), restart, failed) || !restartedForUpdate(t.Context(), restart, &CoreHandoverError{errOwnerReleased}) {
+		t.Fatal("a restart-opened window gave up on a closing core")
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, stop := context.WithTimeout(t.Context(), 0)
+	defer stop()
+	for name, retry := range map[string]bool{
+		"ordinary window":   restartedForUpdate(t.Context(), CLIFlags{}, failed),
+		"ssh window":        restartedForUpdate(t.Context(), CLIFlags{olderCoreRestarting: true, SSHHost: "host"}, failed),
+		"cancelled start":   restartedForUpdate(cancelled, restart, failed),
+		"wait used up":      restartedForUpdate(expired, restart, failed),
+		"access problem":    restartedForUpdate(t.Context(), restart, &os.PathError{Op: "open", Path: "x", Err: os.ErrPermission}),
+		"data update shown": restartedForUpdate(t.Context(), restart, &coreprotocol.Fault{Code: coreprotocol.FaultCoreUpdating}),
+		"damaged owner":     restartedForUpdate(t.Context(), restart, &CoreHandoverError{io.ErrUnexpectedEOF}),
+		"uncertain stop":    restartedForUpdate(t.Context(), restart, &CoreHandoverError{&coreHelperFailure{io.EOF}}),
+		"rejected login":    restartedForUpdate(t.Context(), restart, errors.New("forbidden")),
+	} {
+		if retry {
+			t.Errorf("%s: connected again", name)
+		}
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/projectpath"
 	"crude/core/shellport"
+	"crude/internal/elevation"
 	"crude/tui/cell"
 	"crude/tui/compositor"
 	"crude/tui/filetree"
@@ -270,8 +271,8 @@ func (m *Model) View() tea.View {
 	v.KeyboardEnhancements = ui.KeyboardEnhancements()
 	// The welcome screen is the first frame a new user sees, so the window and
 	// its taskbar icon must already carry the product name.
-	v.WindowTitle = startupTitle
-	v.IconName = startupTitle
+	v.WindowTitle = elevation.Title(startupTitle)
+	v.IconName = v.WindowTitle
 	return v
 }
 

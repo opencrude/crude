@@ -138,10 +138,24 @@ A window that does not close ends the restart attempt with a useful reason.
 Runtime shutdown cancels and joins its restart worker and status publications.
 
 A new executable that encounters an older busy core opens that core's matching
-image, rather than stopping active work or refusing to open. A restart-opened
-window waits for the old core to finish closing. There is no forced fallback
-shutdown or second reader for saved data. See [core restart](core-restart.md)
-for the separate checkpointed agent-driven handover contract.
+image, rather than stopping active work or refusing to open. After a requested
+restart, the reopened window shows a wait message on the terminal, even if the
+launcher redirects stderr to a log. One deadline (`olderCoreWait`, 150 seconds)
+bounds local reconnects, including each dial, handover and owner wait. A data
+update has its own progress view. It is not a connection failure.
+
+The older core can exit between the handshake and its stop helper. If the
+verified helper ran and the endpoint is now absent, startup proceeds to the
+lifetime-lock check. An absent endpoint alone never permits a new core. The
+window can reconnect after a broken handshake or a missing owner record. It
+does not replay an uncertain stop. An explicit refusal, an access problem or a
+cancelled start keeps its own path.
+
+The reopened program and a fallback shell receive the exact profile home
+(`CRUDE_HOME`), because `buildinfo.SelectHome` removed it from the old process.
+There is no forced fallback shutdown or second reader for saved data. See
+[core restart](core-restart.md) for the separate checkpointed agent-driven
+handover contract.
 
 ## Focused acceptance
 

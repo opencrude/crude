@@ -1,14 +1,20 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
+	"crude/core/coreclient"
+	"crude/core/corewire"
 	"crude/internal/buildinfo"
 )
 
@@ -68,6 +74,27 @@ func olderCoreWaitFor(refusal string, restarting bool) time.Duration {
 	return 0
 }
 
+// restartedForUpdate reports that a local window that an update restart
+// opened should connect again after err. The old core is closing at that
+// moment, so a failed connection is expected for a while; the window waits
+// up to olderCoreWait, then reports the error. A cancelled start, a core
+// that is updating saved data and an access problem keep their own paths.
+func restartedForUpdate(ctx context.Context, flags CLIFlags, err error) bool {
+	if !flags.olderCoreRestarting || flags.SSHHost != "" || flags.CoreHandover != "" || ctx.Err() != nil {
+		return false
+	}
+	// Never replay an uncertain stop or an image verification failure. A
+	// missing owner record is expected when the old core just released it.
+	if _, handover := errors.AsType[*CoreHandoverError](err); handover {
+		return errors.Is(err, errOwnerReleased)
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, corewire.ErrClosed) || errors.Is(err, corewire.ErrReset) ||
+		errors.Is(err, coreclient.ErrNoCarrier) || isCoreDraining(err)
+}
+
 // relaunchArgs keeps this shell's arguments and resumes session. Flags go
 // before the first argument that is not a flag, where the flag parser reads.
 func relaunchArgs(args []string, session string, destination CLIFlags) []string {
@@ -103,17 +130,21 @@ func relaunchArgs(args []string, session string, destination CLIFlags) []string 
 	return out
 }
 
-// shellEnv is this process's environment without the markers of how it was
-// opened, plus extra.
-func shellEnv(extra ...string) []string {
-	env := make([]string, 0, len(os.Environ())+len(extra))
+// shellEnv is this process's environment for a program that continues this
+// window: without the markers of how it was opened, with this window's
+// profile home, plus extra. buildinfo.SelectHome removed the profile variable
+// from this process, so without it the program would open the default
+// profile, and attach to another core, instead of this window's.
+func shellEnv(home string, extra ...string) []string {
+	env := make([]string, 0, len(os.Environ())+len(extra)+1)
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
-		if strings.EqualFold(key, fallbackShellEnv) || strings.EqualFold(key, updateRestartEnv) || strings.EqualFold(key, programEnv) {
+		if strings.EqualFold(key, fallbackShellEnv) || strings.EqualFold(key, updateRestartEnv) || strings.EqualFold(key, programEnv) || strings.EqualFold(key, buildinfo.HomeEnv) {
 			continue
 		}
 		env = append(env, value)
 	}
+	env = append(env, buildinfo.HomeEnv+"="+home)
 	return append(env, extra...)
 }
 
@@ -137,11 +168,11 @@ func runForeground(program string, args, env []string) (int, error) {
 
 // reopenUpdated opens the installed program after this window closed for an
 // update restart.
-func reopenUpdated(program, session string, destination CLIFlags) error {
+func reopenUpdated(home, program, session string, destination CLIFlags) error {
 	// Even a fallback shell must pass its current workspace and session. Its
 	// parent only knows the original launch arguments, not later navigation.
-	fmt.Fprintln(os.Stderr, "Crude is restarting to update…")
-	code, err := runForeground(program, relaunchArgs(os.Args[1:], session, destination), shellEnv(updateRestartEnv+"=1"))
+	fmt.Fprintln(shellMessageOutput(), "Crude is restarting to update…")
+	code, err := runForeground(program, relaunchArgs(os.Args[1:], session, destination), shellEnv(home, updateRestartEnv+"=1"))
 	if err != nil {
 		return fmt.Errorf("open the updated Crude %s: %w", program, err)
 	}
@@ -152,9 +183,9 @@ func reopenUpdated(program, session string, destination CLIFlags) error {
 }
 
 // runFallbackShell opens the older core's program in this terminal.
-func runFallbackShell(busy *olderCoreBusy) (int, error) {
-	fmt.Fprintf(os.Stderr, "Crude %s is installed, but the running Crude still has work. "+
+func runFallbackShell(home string, busy *olderCoreBusy) (int, error) {
+	fmt.Fprintf(shellMessageOutput(), "Crude %s is installed, but the running Crude still has work. "+
 		"This window opens the running version. Crude %s starts when that work ends and its windows close.\n",
 		buildinfo.Version, buildinfo.Version)
-	return runForeground(busy.image, os.Args[1:], shellEnv(fallbackShellEnv+"=1"))
+	return runForeground(busy.image, os.Args[1:], shellEnv(home, fallbackShellEnv+"=1"))
 }

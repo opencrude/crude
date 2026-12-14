@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
+	"crude/internal/elevation"
 	"crude/third_party/fastwalk"
 	"crude/tui/cell"
 	"crude/tui/screens/filepicker"
@@ -133,8 +134,8 @@ func TestWelcomeWindowNamesItself(t *testing.T) {
 	m := fixture(t, &fakeStartup{}, true)
 	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 36})
 	view := m.View()
-	if view.WindowTitle != "Crude" {
-		t.Fatalf("window title = %q, want %q", view.WindowTitle, "Crude")
+	if want := elevation.Title("Crude"); view.WindowTitle != want {
+		t.Fatalf("window title = %q, want %q", view.WindowTitle, want)
 	}
 	if view.IconName != view.WindowTitle {
 		t.Fatalf("icon name = %q, want %q", view.IconName, view.WindowTitle)

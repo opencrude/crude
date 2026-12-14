@@ -2,10 +2,16 @@ package corewire
 
 import (
 	"context"
+	"errors"
 	"net"
 	"path/filepath"
 	"sync"
 )
+
+// ErrAdministratorCore reports that this user's core runs with administrator
+// rights and does not accept a process with standard rights. Only Windows
+// reports it: Unix keeps root's and the user's cores apart by owner.
+var ErrAdministratorCore = errors.New("corewire: the running core has administrator rights")
 
 func canonicalDir(dir string) (string, error) {
 	p, err := filepath.Abs(dir)

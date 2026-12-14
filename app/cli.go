@@ -21,6 +21,8 @@ import (
 	"crude/internal/crashlog"
 	"crude/tui/perf"
 	"crude/types/usertext"
+
+	"golang.org/x/term"
 )
 
 // CLIFlags holds parsed command-line flags.
@@ -290,6 +292,15 @@ func reportCLIFailure(stderr io.Writer, action string, err error) {
 	}
 }
 
+// Window launchers can redirect stderr to a log. Keep interactive startup
+// messages on the terminal in that case, never on a protocol pipe.
+func shellMessageOutput() *os.File {
+	if !term.IsTerminal(int(os.Stderr.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
+		return os.Stdout
+	}
+	return os.Stderr
+}
+
 // ResolveResume resolves the --resume flag. Empty means launcher picker.
 func ResolveResume(flags CLIFlags) (string, error) {
 	if flags.Resume == "" {
@@ -445,7 +456,10 @@ func Main() int {
 		if exit, ok := errors.AsType[*relaunchExit](err); ok {
 			return exit.ExitCode()
 		}
-		fmt.Fprintf(os.Stderr, "%v\n", err)
+		if output := shellMessageOutput(); output != os.Stderr {
+			fmt.Fprintln(output, usertext.ReasonOr(err, "Crude could not open this window. Check the log and try again."))
+		}
+		reportCLIFailure(os.Stderr, "Crude could not open this window", err)
 		return 1
 	}
 	return 0

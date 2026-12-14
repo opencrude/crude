@@ -333,13 +333,46 @@ func coreProfileEnv(home, generation string) []string {
 	return append(env, buildinfo.HomeEnv+"="+home, expectedCoreOwnerEnv+"="+generation)
 }
 
+var errOwnerReleased = errors.New("the previous core no longer has an owner record")
+
 func handoverCoreWaiting(ctx context.Context, home string, waiting func()) error {
 	owner, err := readCoreOwner(home)
 	if err != nil {
+		// Without the record this window cannot identify the core. A window
+		// that an update restart opened connects again (restartedForUpdate).
+		if errors.Is(err, os.ErrNotExist) {
+			err = errors.Join(errOwnerReleased, err)
+		}
 		return &CoreHandoverError{err}
 	}
-	return stopOwnedCore(ctx, home, owner, waiting)
+	err = stopOwnedCore(ctx, home, owner, waiting)
+	if err != nil && predecessorGone(ctx, home, err) {
+		return nil
+	}
+	return err
 }
+
+// predecessorGone reports that the verified helper ran but found no core to
+// stop: the older core ended between this window's dial and its helper, as
+// when an update restart stops it. Only a helper that ran and then proven
+// absence count. A refusal means the core is alive, a failed image check is
+// not about the core, and a busy or denied endpoint is not absence.
+func predecessorGone(ctx context.Context, home string, err error) bool {
+	if _, ran := errors.AsType[*coreHelperFailure](err); !ran {
+		return false
+	}
+	if _, refused := errors.AsType[*coreHandoverRefusal](err); refused {
+		return false
+	}
+	return coreAbsent(probeCoreEndpoint(ctx, home))
+}
+
+// coreHelperFailure is a stop helper that ran and failed without a decoded
+// refusal. Its outcome is uncertain unless the endpoint is gone.
+type coreHelperFailure struct{ cause error }
+
+func (e *coreHelperFailure) Error() string { return e.cause.Error() }
+func (e *coreHelperFailure) Unwrap() error { return e.cause }
 
 // Scheduled operations retain a specific predecessor. Its generation and image
 // are rechecked before selecting the helper, so a replacement is never stopped.
@@ -401,6 +434,9 @@ func stopOwnedCore(ctx context.Context, home string, owner coreOwner, waiting fu
 		var exit *exec.ExitError
 		if request.Err() == nil && errors.As(err, &exit) && exit.ExitCode() == coreHandoverRefusedExit {
 			return &CoreHandoverError{&coreHandoverRefusal{cause}}
+		}
+		if request.Err() == nil && exit != nil {
+			return &CoreHandoverError{&coreHelperFailure{cause}}
 		}
 		return &CoreHandoverError{cause}
 	}

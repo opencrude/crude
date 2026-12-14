@@ -7,6 +7,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"crude/internal/elevation"
 )
 
 func receiptFilePermissions(path string, _ os.FileInfo) error {
@@ -17,14 +19,8 @@ func receiptFilePermissions(path string, _ os.FileInfo) error {
 	if sd == nil {
 		return errors.New("receipt files require a private Windows security descriptor")
 	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return err
-	}
-	trusted := func(sid *windows.SID) bool {
-		// SYSTEM and local administrators already have authority over user files.
-		return sid != nil && (windows.EqualSid(sid, user.User.Sid) || sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid))
-	}
+	// SYSTEM and local administrators already have authority over user files.
+	trusted := elevation.TrustedOwner
 	owner, _, err := sd.Owner()
 	if err != nil {
 		return err

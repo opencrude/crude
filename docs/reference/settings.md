@@ -81,6 +81,25 @@ without changing the Git or Problems panels.
 to control extended glyphs in the tree, file tabs, Git and Local History
 reviews, and Problems. Turn it on only if the terminal uses a Nerd Font.
 
+Each shell resolves its local font before it starts the UI (`fileicons.Warm`),
+including shells connected to remote and paired cores. Explicit settings take
+precedence, then `NERD_FONT`, `NERD_ICONS` or `NERDFONT` (`1` or `0`). Color
+depth and the terminal program name do not establish glyph support.
+
+- Windows Terminal: `WT_PROFILE_ID` selects the session's profile. The profile's
+  own face precedes `profiles.defaults`, fragments that update the profile, the
+  defining fragment and finally Cascadia Mono. Both the installed profile and a
+  new fragment without a local override work. Crude checks the primary family
+  against the user and system font registrations, including installer filenames.
+- Linux and macOS: Crude checks the private Ghostty window configuration or a
+  directly configured Ghostty, kitty or Alacritty family. It uses Fontconfig on
+  Linux and looks in user and machine font folders on macOS.
+- The font file must name the selected family and Nerd Fonts version 3, the
+  layout used by Crude's glyphs. `JetBrainsMono NF` is the primary family in
+  the installed profile. `Crude RTL` is a fallback, not an icon font. An
+  unknown terminal, a missing file or an unverified profile uses plain labels.
+  Use the explicit switch for terminals that cannot report their font.
+
 Application commits patch the original config JSON under its existing lock;
 workspace commits patch the sparse overlay in one SQLite transaction. Session
 edits apply to the current explicit session layer under its existing owner lock.

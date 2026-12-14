@@ -49,7 +49,7 @@ Crude puts the whole development loop in one terminal window. You and the AI age
 | Windows x64 (PowerShell 5.1+) | `irm https://opencrude.github.io/windows.ps1 \| iex` |
 | macOS | No release yet. [Build from source](#build-from-source). |
 
-On Windows, use a normal terminal, not **Run as administrator**. If the [release](https://github.com/opencrude/crude/releases/latest) includes `crude-setup.exe`, open it to install without PowerShell. The same release's `crude.exe --install` also works.
+On Windows, a normal terminal and **Run as administrator** both work: Crude starts with your account's standard rights either way. If the [release](https://github.com/opencrude/crude/releases/latest) includes `crude-setup.exe`, open it to install without PowerShell. The same release's `crude.exe --install` also works.
 
 Installer-managed copies update themselves. To update by hand, run the same command again. The [installation guide](https://opencrude.github.io/#install) covers the optional GUI window and manual installation.
 

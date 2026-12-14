@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/buildinfo"
+	"crude/internal/elevation"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/activitylist"
@@ -149,9 +150,9 @@ func (m *App) terminalIdentity() string {
 		product = "Crude dev"
 	}
 	if workspaceName == "" || workspaceName == "." || workspaceName == string(filepath.Separator) {
-		return product
+		return elevation.Title(product)
 	}
-	return workspaceName + " - " + product
+	return elevation.Title(workspaceName + " - " + product)
 }
 
 // contentLayout is the per-frame shell geometry computed by

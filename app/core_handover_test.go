@@ -623,3 +623,43 @@ func TestCoreHandoverRunningHelperTimeoutPreservesDescriptor(t *testing.T) {
 func handoverCore(ctx context.Context, home string) error {
 	return handoverCoreWaiting(ctx, home, nil)
 }
+
+// An update restart stops the older core while the reopened window starts.
+// The window can reach the old core, see another build and run the old
+// image's stop helper after that core already ended. The helper then fails
+// ("core stop unavailable"); the window must continue to a new core instead
+// of reporting that it cannot hand over and leaving a dead screen. A helper
+// that fails while the endpoint still answers stays an error.
+func TestUpdateRestartHandoverAfterTheOlderCoreEnded(t *testing.T) {
+	home := coreTestHome(t)
+	t.Setenv("CRUDE_HOME", home)
+	// The staged owner image is this test binary; run its real --core-stop.
+	t.Setenv("CRUDE_APP_TEST_MAIN", "1")
+	if _, err := installCoreOwner(home); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := handoverCore(ctx, home); err != nil {
+		t.Fatalf("handover after the older core ended: %v", err)
+	}
+
+	listener, err := corewire.ListenLocal(ctx, DataDir(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	err = handoverCore(ctx, home)
+	if _, ok := errors.AsType[*CoreHandoverError](err); !ok {
+		t.Fatalf("a failed stop of a core that still answers was accepted: %v", err)
+	}
+}

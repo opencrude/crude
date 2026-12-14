@@ -28,6 +28,7 @@ require (
 	github.com/restic/chunker v0.5.0
 	github.com/shirou/gopsutil/v4 v4.26.8
 	github.com/stretchr/testify v1.12.1
+	github.com/tailscale/hujson v0.0.0-20250605163823-992244df8c5a
 	github.com/tree-sitter/go-tree-sitter v0.25.0
 	github.com/tree-sitter/tree-sitter-go v0.25.0
 	github.com/tree-sitter/tree-sitter-javascript v0.25.0

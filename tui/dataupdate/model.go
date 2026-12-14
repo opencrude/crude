@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/coreprotocol"
+	"crude/internal/elevation"
 	"crude/tui/cell"
 	"crude/tui/compositor"
 	"crude/tui/rendering"
@@ -172,7 +173,8 @@ func (m *Model) View() tea.View {
 	v.MouseMode = tea.MouseModeCellMotion
 	v.ReportFocus = true
 	v.KeyboardEnhancements = ui.KeyboardEnhancements()
-	v.WindowTitle, v.IconName = "Crude", "Crude"
+	v.WindowTitle = elevation.Title("Crude")
+	v.IconName = v.WindowTitle
 	return v
 }
 

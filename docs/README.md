@@ -82,6 +82,7 @@ documents to read before changing each area.
 - [Async ownership and lifecycle](reference/async-lifecycle.md) — the Update
   goroutine, generation boundaries, shutdown ordering and retained resources.
 - [Release updates](reference/updates.md) — quiet installer-managed updates, source-build isolation, explicit restart and retention.
+- [Administrator and root starts](reference/elevation.md) — one standard-rights core for administrator, root and normal windows; files from either stay the account's.
 - [Process crash reports](reference/crash-reports.md) — synchronous TUI/core
   disaster reports, private paths, framework panics and hard-stop limitations.
 - [Settings layers](reference/settings.md) — the app → workspace → session model,
