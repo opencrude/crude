@@ -55,9 +55,22 @@ The full render takes about three minutes. The last step keeps the film near
 result before replacing `assets/crude-demo.mp4` and `assets/crude-demo.png`
 with the new film and `out/cover.png`.
 
-The README embeds a GitHub media attachment URL on its own line. Upload a new
-attachment when replacing the film; a repository MP4 link or HTML `<video>` does
-not produce GitHub's inline player.
+The README shows a short GIF cut from the film beside four screenshots. Cut the
+GIF from a product scene, not the staged shell intro or the title card: the
+generated logo in the intro carries a red glow, and the title card letters have
+red fringing.
+
+```bash
+ffmpeg -ss 46 -t 8 -i assets/crude-demo.mp4 \
+  -vf "fps=10,scale=760:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
+  -loop 0 assets/crude-demo.gif
+```
+
+Eight seconds at 760 px and 128 colors lands near 2 MB. Stop before the camera
+pushes into the changes panel, which is about 54 seconds into the film. A longer
+cut, a wider frame, dithering or more colors grow the file fast: 14 seconds at
+880 px with dithering was 8 MB. The screenshots beside it are plain PNG captures
+of the window at its own size.
 
 `node player/render.mjs --list` prints the shot list with film times,
 `--stills 12.5,40 --dir out` renders single frames for review and

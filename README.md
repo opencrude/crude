@@ -27,7 +27,17 @@
   <a href="https://opencrude.github.io/">Website</a>
 </p>
 
-https://github.com/user-attachments/assets/2580511a-15e8-4625-96df-bd6d5df7a7e7
+<p align="center">
+  <img src="assets/crude-demo.gif" width="880" alt="Two Crude agents finish a rate limiter, then stage the diff review.">
+</p>
+
+<p align="center">
+  <img src="assets/screenshot-notebook.png" width="49%" alt="A 3D surface plot rendered inside a Jupyter notebook in Crude.">
+  <img src="assets/screenshot-agent-chat.png" width="49%" alt="An agent answering in the Crude chat beside the editor.">
+  <br>
+  <img src="assets/screenshot-model-picker.png" width="49%" alt="Choosing a model for one session in Crude.">
+  <img src="assets/screenshot-settings-accounts.png" width="49%" alt="Adding an Ollama account in Crude settings.">
+</p>
 
 > [!WARNING]
 > **Crude is beta software.** Crude and its agents change files and run commands with your user permissions. Crude is not a security sandbox. Commit your work, keep backups and review what agents do.
