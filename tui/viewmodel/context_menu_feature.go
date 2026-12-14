@@ -109,6 +109,7 @@ func (m *App) openContextSubmenu(parent, rowY int, st *ui.ContextMenuState) {
 	if !st.HasRows() {
 		return
 	}
+	st.Touch = m.touchViewer()
 	frame := ui.BuildContextMenuFrame(m.Theme, st)
 	w, h := ui.ContextMenuPopupWidth(st), ui.ContextMenuPopupHeight(st)
 	if st.Searchable() {

@@ -279,6 +279,7 @@ func appOption(apply func(*viewmodel.App) error) StartOption {
 func WithTerminal(terminal *hostterm.Terminal) StartOption {
 	return func(c *startConfig) error {
 		c.program = append(c.program, terminal.ProgramOptions()...)
+		c.app.ConfigureHostedTerminal(terminal)
 		if terminal.Context != nil {
 			c.stopped = terminal.Context.Done()
 		}

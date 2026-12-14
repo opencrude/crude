@@ -580,6 +580,9 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case "terminal.picker":
 		m.openTerminalPicker()
 		return nil
+	case "phone.send", "phone.stop":
+		target, _ := action.Payload.(string)
+		return m.runCompactAction(action.ID, target)
 	case "input.attachment.open":
 		id, _ := action.Payload.(string)
 		return m.openAttachment(id, false)

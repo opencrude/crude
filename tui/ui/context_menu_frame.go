@@ -74,6 +74,7 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 	list.SetFollowPointer(true)
 	list.SetRowPainter(contextMenuRowPainter(st.columns()))
 	list.pinnedBottomRows = pinned
+	list.SetRowStride(st.rowStride())
 	list.SetItems(items)
 	selectContextMenuCursor(list, st)
 
@@ -302,7 +303,7 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 	if m.filter != nil {
 		filterH := min(r.H, 1)
 		listY = filterH
-		if r.H >= m.list.pinnedBottomRows+4 {
+		if r.H >= m.list.pinnedBottomRows*m.list.stride()+4 {
 			listY++
 		}
 		m.filter.Layout(ctx, Rect{W: r.W, H: filterH})
@@ -310,7 +311,7 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 	listH := max(0, r.H-listY)
 	viewport := m.list.scrollableHeight(listH)
 	gutter := 0
-	if r.W > 1 && viewport > 0 && len(m.list.Items()) > listH {
+	if r.W > 1 && viewport > 0 && len(m.list.Items())*m.list.stride() > listH {
 		gutter = m.scrollbar.Measure(ctx, Constraints{MaxW: r.W - 1, MaxH: viewport}).W
 	}
 	m.list.Layout(ctx, Rect{Y: listY, W: r.W - gutter, H: listH})
@@ -349,11 +350,12 @@ func SearchableContextMenuHeight(cw *ComponentWidget, available int) int {
 	if list == nil || available <= 0 {
 		return 0
 	}
-	fixed := contextMenuHeight(list.pinnedBottomRows, true)
+	stride := list.stride()
+	fixed := contextMenuHeight(list.pinnedBottomRows*stride, true)
 	// At short heights prefer room for the first selectable resource (which
 	// can be below both a section label and the disabled current workspace).
-	budget := fixed + max(3, (available-fixed)/2)
-	return min(min(available, budget), contextMenuHeight(len(list.Items()), true))
+	budget := fixed + max(3*stride, (available-fixed)/2)
+	return min(min(available, budget), contextMenuHeight(len(list.Items())*stride, true))
 }
 
 // RefreshContextMenu publishes changed source rows without

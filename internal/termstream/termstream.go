@@ -49,6 +49,9 @@ const (
 	KindWithdraw Kind = 18
 	// KindClose ends the stream and says why.
 	KindClose Kind = 19
+	// KindKeyboard asks a touch viewer to show (1) or hide (0) its
+	// on-screen keyboard: the focus moved into or out of text.
+	KindKeyboard Kind = 20
 )
 
 // ErrFrame reports a frame that breaks the format.
@@ -188,6 +191,25 @@ const (
 	// EventNotificationsUnavailable reports that the browser cannot show
 	// notifications here, for example on a page that is not secure.
 	EventNotificationsUnavailable = "notifications-unavailable"
+	// EventPointer reports the pointing device the person uses now, in Key:
+	// PointerTouch or PointerMouse. A viewer sends it after each connect and
+	// when the person changes devices.
+	EventPointer = "pointer"
+	// EventGesture reports a swipe the viewer recognized, named in Key.
+	EventGesture = "gesture"
+)
+
+// Pointing devices of EventPointer.
+const (
+	PointerTouch = "touch"
+	PointerMouse = "mouse"
+)
+
+// Gestures of EventGesture. The viewer reports only the direction of a
+// horizontal swipe; the shell decides what it means.
+const (
+	GestureSwipeRight = "swipe-right"
+	GestureSwipeLeft  = "swipe-left"
 )
 
 // Notification is a desktop notification for the viewer to show. A later

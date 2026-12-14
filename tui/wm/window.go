@@ -89,6 +89,27 @@ type FloatingWindow struct {
 	// content chrome (ui.WindowFrame) paints this edge highlighted so the
 	// user can see exactly which border a press will resize.
 	hoverEdge Edge
+
+	// scrim darkens a screen rect behind the window, such as the workspace
+	// behind a navigation drawer; scrimSurf paints it.
+	scrim     scrim
+	scrimSurf *surface.Surface
+}
+
+type scrim struct {
+	x, y, w, h int
+	color      cell.Color
+	alpha      float32
+}
+
+// SetScrim darkens the screen rect (x, y, w, h) behind the window toward
+// color by alpha while the window is open. Alpha 0 removes it.
+func (fw *FloatingWindow) SetScrim(x, y, w, h int, color cell.Color, alpha float32) {
+	next := scrim{x: x, y: y, w: w, h: h, color: color, alpha: alpha}
+	if next != fw.scrim {
+		fw.scrim = next
+		fw.contentDirty = true
+	}
 }
 
 // NewFloatingWindow creates a new floating window with the given dimensions
@@ -301,6 +322,7 @@ func (fw *FloatingWindow) Render(ctx *RenderContext) {
 
 		// Clear previous frame's children to prevent accumulation.
 		fw.surf.RemoveAllChildren()
+		fw.renderScrim()
 
 		rendering.Log("Render fw=%q screenPos=(%d,%d) screenContent: colStart=%d colEnd=%d contentW=%d contentH=%d focused=%v",
 			fw.ID, fw.x, fw.y, fw.x+fw.contentX, fw.x+fw.contentX+fw.contentW-1, fw.contentW, fw.contentH, fw.focused)
@@ -334,6 +356,25 @@ func (fw *FloatingWindow) Render(ctx *RenderContext) {
 
 		fw.contentDirty = false
 	}
+}
+
+// renderScrim adds the scrim below the content, positioned relative to the
+// window so that it stays on its screen rect while the window moves.
+func (fw *FloatingWindow) renderScrim() {
+	s := fw.scrim
+	if s.alpha <= 0 || s.w <= 0 || s.h <= 0 {
+		return
+	}
+	if fw.scrimSurf == nil {
+		fw.scrimSurf = surface.NewSurface(fw.ID+"-scrim", s.w, s.h, cell.BlankCell(s.color))
+	} else {
+		fw.scrimSurf.Resize(s.w, s.h)
+	}
+	fw.scrimSurf.Buffer().Fill(cell.BlankCell(s.color))
+	fw.scrimSurf.SetPosition(s.x-fw.x, s.y-fw.y)
+	fw.scrimSurf.SetAlpha(s.alpha)
+	fw.scrimSurf.SetShade(true)
+	fw.surf.AddChild(fw.scrimSurf)
 }
 
 // Surface returns the window's rendering surface (populated after Render).

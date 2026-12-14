@@ -147,6 +147,7 @@ type Model struct {
 	// surface is the fill role the composer sits on: the shell background
 	// in the chat column and session decks, the popup fill in a dialog.
 	surface               ui.SemanticColor
+	phone                 bool // framed shell draft with an inline trailing action
 	input                 *ui.TextArea
 	history               []prompthistory.Entry
 	histIdx               int
@@ -721,9 +722,35 @@ func (m Model) SlashFiltered() []CmdInfo {
 	return cmds
 }
 
+// SetPhoneComposer reserves room for the outline and inline action before
+// wrapping. A change of device must not touch the draft or its selection.
+func (m *Model) SetPhoneComposer(phone bool) {
+	if m.phone == phone {
+		return
+	}
+	m.phone = phone
+	if phone {
+		m.SetSurfaceBackground(ui.ColorPopupBg)
+	} else {
+		m.SetSurfaceBackground(ui.ColorBg)
+	}
+}
+
+// PhoneActionBounds is the action slot inside a touch draft. Text, chips,
+// and suggestions use the remaining width, even as the draft wraps.
+func (m Model) PhoneActionBounds(width, height int) ui.Rect {
+	if !m.phone || width < 12 {
+		return ui.Rect{}
+	}
+	return ui.Rect{X: width - 8, Y: max(0, height-3), W: 7, H: min(height, 3)}
+}
+
 // ShellHeight returns the draft and visible suggestion height for width.
 func (m Model) ShellHeight(width int) int {
 	h := m.separatorRows()
+	if m.phone {
+		h++
+	}
 	if len(m.activePromptRefs()) > 0 {
 		h++
 	}
@@ -745,6 +772,9 @@ func (m Model) inputGeometry(width int) (pad, areaWidth int) {
 	if m.answer {
 		// The deck's pane already supplies the reading inset.
 		return 0, max(0, width)
+	}
+	if m.phone {
+		return ui.ContentInset(width-m.PhoneActionBounds(width, 1).W, 2)
 	}
 	return ui.ContentInset(width, m.theme.Spacing.PadLR)
 }
@@ -788,6 +818,7 @@ func (m *Model) LayoutShell(width, height int) {
 	m.width = width
 	m.SetWidth(width)
 	pad, innerW := m.inputGeometry(width)
+	height = m.draftHeight(height)
 	y := m.layoutMentions(pad, innerW, height) + m.separatorRows()
 	if len(m.activePromptRefs()) > 0 {
 		y++
@@ -803,6 +834,14 @@ func (m *Model) LayoutShell(width, height int) {
 	}
 }
 
+// Keep the bottom edge only when the text still has at least one row.
+func (m Model) draftHeight(height int) int {
+	if m.phone && height >= 3 && (height >= 4 || len(m.activePromptRefs()) == 0) {
+		return height - 1
+	}
+	return height
+}
+
 // PaintShell paints separator, chips, TextArea, and slash list into buf.
 func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ctx ui.PaintContext) {
 	if buf == nil || width < 1 || height < 1 {
@@ -816,7 +855,11 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	if top > 0 {
 		m.mention.list.Paint(buf, ox, oy, ctx)
 	}
-	if m.separatorRows() > 0 && top < height {
+	if draftH := m.draftHeight(height); draftH < height {
+		_, _, border = m.tokens.InputColors(ui.ResolveControlState(false, ctx.Focused, false, false, ctx.Hovered))
+		ui.PaintOutline(buf, ui.Rect{X: ox, Y: oy + top, W: width, H: height - top}, m.tokens, border, bg)
+		height = draftH
+	} else if m.separatorRows() > 0 && top < height {
 		sep := strings.Repeat("─", max(0, width))
 		buf.WriteString(ox, oy+top, sep, border, bg, 0)
 	}

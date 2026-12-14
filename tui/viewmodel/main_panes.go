@@ -392,6 +392,9 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 	switch {
 	case tab == nil && !m.Win.IsFloating(id) && m.mainAreaEmpty() && m.launcher.screen != nil:
 		pad, inner := ui.ContentInset(body.W, m.Theme.Spacing.PadLR)
+		if m.phoneChrome() {
+			pad, inner = 0, body.W // a phone has no column to spare
+		}
 		if inner >= 20 && body.H >= 3 {
 			g.add(m.launcher.screen, ui.Rect{X: pad, Y: body.Y, W: inner, H: body.H})
 		}
@@ -478,9 +481,14 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	sess, proj := m.sessionProjectionForAgent(id)
 	v.deck.projection = proj
 	model := m.paneComposer(sess)
-	inputH := 0
+	inputH, inputW, inset := 0, body.W, 0
+	phone := m.phoneChrome() && id == m.activeAgentTabID()
 	if (node.State == nil || !node.State.Completed) && model != nil && (sess == nil || p.ownsSessionComposer(g.id, sess)) {
-		inputH = min(model.ShellHeight(body.W), max(0, body.H/3))
+		if phone {
+			inset, inputW = ui.ContentInset(body.W, 1)
+		}
+		model.SetPhoneComposer(phone)
+		inputH = min(model.ShellHeight(inputW), max(0, body.H/3))
 	}
 	deckH := 0
 	// Session decks have one exact owner even when root and child are both
@@ -500,10 +508,18 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	if inputH > 0 {
 		model.SetSpinFrame(m.SpinFrame)
 		v.input.Bind(model)
+		var action, target string
+		if phone && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
+			primary := m.compactPrimary()
+			action, target = primary.Action, primary.TargetID
+		}
+		if v.input.SetPhoneAction(phone, action, target) {
+			m.rootHost.MarkComponentPaint(v.input.ID())
+		}
 		steering, blocking, parked := m.composerRunMode(node)
 		v.input.SetHint(workspace.AgentDisplayLabel(node), steering, blocking || parked && !node.IsOrchestrator())
-		v.input.SetWidth(body.W)
-		r := ui.Rect{Y: body.Y + chatH + deckH, W: body.W, H: inputH}
+		v.input.SetWidth(inputW)
+		r := ui.Rect{X: inset, Y: body.Y + chatH + deckH, W: inputW, H: inputH}
 		g.add(v.input, r)
 		g.input = g.screen(r)
 	}

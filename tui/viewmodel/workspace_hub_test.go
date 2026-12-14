@@ -138,7 +138,9 @@ func TestWorkspaceNoticeSelectionAcrossResize(t *testing.T) {
 	if got := app.ws.Status().UnreadCount(); got != 0 {
 		t.Fatalf("%d notices remain unread", got)
 	}
-	questionDockSend(t, app, tea.WindowSizeMsg{Width: 52, Height: 21})
+	// A phone-width panel spans the screen; 40 columns leave no room for
+	// the separate selection buttons, so they fold into Actions.
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 40, Height: 21})
 	clickPresentedPromptText(t, app, "[ Actions 2 ]")
 	paneChooseMenu(t, app, "Dismiss", true)
 	remaining := app.ws.Status().Notifications(false)

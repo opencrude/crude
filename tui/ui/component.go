@@ -188,6 +188,9 @@ func CompactWidth(width int) bool { return width > 0 && width <= 60 }
 type LayoutContext struct {
 	Theme   *theme.Theme
 	Compact bool // derived from the shell viewport, never a pane or list width
+	// Touch means a finger points (Host.SetCoarsePointer). Keyboard hint
+	// rows take no room then: a finger has no shortcut keys.
+	Touch bool
 }
 
 // PaintContext is passed to Paint.
@@ -281,6 +284,19 @@ type PointerFocusRedirect interface {
 // returned screen-space rectangle to the component's parent.
 type PointerHitBoundsProvider interface {
 	PointerHitBounds(screenBounds Rect) Rect
+}
+
+// TextEntry is a control that takes typed text while it has the focus. A
+// touch viewer shows its on-screen keyboard for it (Host.FocusAcceptsText).
+type TextEntry interface {
+	AcceptsText() bool
+}
+
+// TouchTarget is a control that a touch press may reach from nearby empty
+// space of its container (Host.SetCoarsePointer). A finger covers more than
+// one cell; a press between two pills or just beside a label still counts.
+type TouchTarget interface {
+	TouchTarget() bool
 }
 
 // PointerHitFilter lets a component exclude unpainted points within its bounds.

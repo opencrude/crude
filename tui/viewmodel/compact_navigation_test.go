@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/providersim"
-	"crude/tui/screens/shellfooter"
 	"crude/tui/ui"
 	"crude/workspace"
 )
@@ -34,9 +33,10 @@ func TestPhoneWorkspaceNavigation(t *testing.T) {
 			t.Fatalf("no Menu at %+v", size)
 		}
 		rowJourneyClick(t, app, menu.X+1, menu.Y, tea.MouseLeft)
-		if app.LastContextMenu == nil {
-			t.Fatal("Menu did not open")
+		if !app.drawerOpen() {
+			t.Fatal("Menu did not open the drawer")
 		}
+		settleDrawer(t, app)
 		paint := app.View().RenderContent()
 		for _, label := range []string{"Files", "Agents", "Settings", "Terminal", "Git", "Open tabs"} {
 			if !strings.Contains(paint, label) {
@@ -64,6 +64,11 @@ func TestPhoneWorkspaceNavigation(t *testing.T) {
 }
 
 func TestPhoneComposerUsesDraftReceipt(t *testing.T) {
+	t.Run("mouse", func(t *testing.T) { checkCompactDraft(t, false) })
+	t.Run("touch", func(t *testing.T) { checkCompactDraft(t, true) })
+}
+
+func checkCompactDraft(t *testing.T, touch bool) {
 	server := simulatedChat(t, simulatedAnswer("PHONE REPLY"))
 	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat), func(w *workspace.Workspace) { restrictFixture(t, w) })
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
@@ -71,14 +76,51 @@ func TestPhoneComposerUsesDraftReceipt(t *testing.T) {
 	app := shell.app
 	app.Update(tea.WindowSizeMsg{Width: 44, Height: 28})
 	app.setFocusInput()
+	if touch {
+		hostOnBrowser(t, app)
+		useFinger(t, app, true)
+		y := app.composer.rect.Y
+		paint := shellBufferRow(app, y) + "\n" + shellBufferRow(app, y+1) + "\n" + shellBufferRow(app, y+2)
+		if !strings.Contains(paint, "Message ") || strings.Contains(paint, "Enter to send") || !strings.Contains(paint, "╭") || !strings.Contains(paint, "╯") {
+			t.Fatalf("empty phone composer lacks a field or recipient: %s", paint)
+		}
+		if _, found := app.footerSegmentRect("phone.send"); found {
+			t.Fatal("Send is still in navigation")
+		}
+		app.composer.input.SetInput(strings.Repeat("wide draft ", 20))
+		for _, size := range []struct{ h, dock int }{{20, 2}, {45, 3}} {
+			h := size.h
+			app.Update(tea.WindowSizeMsg{Width: 44, Height: h})
+			app.View()
+			r := app.composer.rect
+			if r.X != 1 || r.W != 42 || r.Y+r.H != h-size.dock || r.H < 3 || app.composer.input.Value() != strings.Repeat("wide draft ", 20) {
+				t.Fatalf("resized draft at %d: %+v", h, r)
+			}
+		}
+	}
 	app.composer.input.SetInput("Old text")
 	old := app.compactPrimary()
 	app.composer.input.SetInput("Phone message")
 	app.View()
-	if old.Action != "phone.send" || app.runCompactAction(shellfooter.ActionMsg{Action: old.Action, TargetID: old.TargetID}) != nil || app.composer.input.Value() != "Phone message" {
+	if old.Action != "phone.send" || app.runCompactAction(old.Action, old.TargetID) != nil || app.composer.input.Value() != "Phone message" {
 		t.Fatal("stale press submitted a new draft")
 	}
 	send, ok := app.footerSegmentRect("phone.send")
+	if touch {
+		draft := app.composer.rect
+		controls := app.composer.screen.Children()
+		if len(controls) != 1 {
+			t.Fatalf("draft actions %d: %s", len(controls), app.View().RenderContent())
+		}
+		send, ok = app.rootHost.ScreenRect(controls[0].ID())
+		if !ok || send.Y != draft.Y || send.H != 3 || send.W < 5 || send.X+send.W >= draft.X+draft.W || !strings.Contains(shellBufferRow(app, send.Y+1), "Send") {
+			t.Fatalf("Send %+v outside draft %+v: %s", send, draft, app.View().RenderContent())
+		}
+		rowJourneyClick(t, app, send.X-1, send.Y+1, tea.MouseLeft)
+		if app.composer.input.Value() != "Phone message" || app.ws.AgentTurnActive(id) {
+			t.Fatal("a tap beside Send submitted the draft")
+		}
+	}
 	if !ok {
 		t.Fatalf("no Send: %s", app.View().RenderContent())
 	}

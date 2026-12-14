@@ -210,6 +210,9 @@ func (b *Button) Handle(ctx EventContext, evt Event) EventResult {
 	return EventResult{}
 }
 
+// TouchTarget lets a nearby touch press reach an enabled button.
+func (b *Button) TouchTarget() bool { return !b.disabled }
+
 func (b *Button) Semantics() Semantics {
 	return Semantics{
 		Role:     RoleButton,

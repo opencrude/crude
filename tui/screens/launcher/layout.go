@@ -31,13 +31,19 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		// collection. Capability state remains available from its normal manager;
 		// hiding the left pane keeps Recent workspaces at a useful full width.
 		content := workspaceContentRect(ui.Rect{W: w, H: h})
+		gap := actionRowGap
+		if ctx.Touch {
+			// A phone spends no cell on spacing: the cards span the screen
+			// and stack edge to edge, so the list gets every row left.
+			content, gap = ui.Rect{W: w, H: h}, 0
+		}
 		s.divider.Layout(ctx, ui.Rect{})
 		s.skills.Layout(ctx, ui.Rect{})
 		s.mcp.Layout(ctx, ui.Rect{})
 		s.newSession.Layout(ctx, ui.Rect{X: content.X, W: content.W, H: min(actionHeight, h)})
-		workspaceY := min(actionHeight+actionRowGap, h)
+		workspaceY := min(actionHeight+gap, h)
 		s.openWorkspace.Layout(ctx, ui.Rect{X: content.X, Y: workspaceY, W: content.W, H: min(actionHeight, max(0, h-workspaceY))})
-		paneY := min(workspaceY+actionHeight+actionRowGap, h)
+		paneY := min(workspaceY+actionHeight+gap, h)
 		s.layoutWorkspacePane(ctx, ui.Rect{X: content.X, Y: paneY, W: content.W, H: max(0, h-paneY)})
 		return
 	}
@@ -70,7 +76,10 @@ func (s *Screen) layoutWorkspacePane(ctx ui.LayoutContext, pane ui.Rect) {
 	bottom := pane.Y + pane.H
 	headerY := pane.Y
 	searchY := headerY + 1
-	if pane.H >= 16 {
+	// A finger has no shortcut keys: a touch screen gives the key hints and
+	// the spacing rows to the list.
+	roomy := pane.H >= 16 && !ctx.Touch
+	if roomy {
 		searchY++
 	}
 	s.header.Layout(ctx, ui.Rect{X: pane.X, Y: headerY, W: pane.W, H: min(1, pane.H)})
@@ -78,17 +87,17 @@ func (s *Screen) layoutWorkspacePane(ctx ui.LayoutContext, pane ui.Rect) {
 	ruleY := searchY + 1
 	s.rule.Layout(ctx, ui.Rect{X: pane.X, Y: ruleY, W: pane.W, H: min(1, max(0, bottom-ruleY))})
 	listY := ruleY + 2
-	if pane.H < 16 {
+	if !roomy {
 		listY = ruleY + 1
 	}
 	listY = min(bottom, listY)
 	available := max(0, bottom-listY)
 	hintsH := 0
 	hintsGap := 0
-	if available > 0 {
+	if available > 0 && !ctx.Touch {
 		hintsH = 1
 	}
-	if available > 1 {
+	if available > 1 && !ctx.Touch {
 		hintsGap = 1
 	}
 	listH := max(0, available-hintsGap-hintsH)

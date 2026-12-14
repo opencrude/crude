@@ -1,5 +1,9 @@
 /* Crude's browser client. Dark, quiet, and out of the terminal's way. */
 
+/* The terminal font: JetBrains Mono with the Nerd Font icons Crude draws. */
+@font-face { font-family: "Crude Mono"; src: url("crude-mono-regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "Crude Mono"; src: url("crude-mono-bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: block; }
+
 :root {
   --bg: #0f141c;
   --panel: #161c27;
@@ -33,6 +37,14 @@ body { position: fixed; inset: 0; overflow: hidden; }
   display: flex;
   flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+/* The cutout and gesture insets stay outside the grid. Carry the bar
+   color through the fractional cell left over at the edges. */
+@media (pointer: coarse) {
+  #app { background: var(--tint, var(--bg)); }
+  .screen { --grid-top: 0px; }
+  .screen .terminal, .screen .images { top: var(--grid-top); }
 }
 
 .screen {
@@ -101,6 +113,30 @@ body { position: fixed; inset: 0; overflow: hidden; }
   #more-keys:not([hidden]) + #notify-button { margin-bottom: 0; font-size: 12px; padding: 0; }
 }
 body.has-card .keys { visibility: hidden; }
+/* Without the on-screen keyboard the key bar gives its row to Crude. */
+@media (pointer: coarse) {
+  body:not(.typing) .keys { display: none; }
+  /* Keep the last row clear of the gesture bar. */
+  body:not(.typing) #app { padding-bottom: env(safe-area-inset-bottom); }
+}
+
+/* A press answers under the finger at once. */
+.ripple {
+  position: absolute;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  background: rgb(247 162 90 / 28%);
+  pointer-events: none;
+  animation: ripple 360ms ease-out forwards;
+}
+@keyframes ripple {
+  from { transform: scale(0.3); opacity: 1; }
+  to { transform: scale(1.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .ripple { animation-duration: 1ms; opacity: 0; } }
 .status { flex: 0 0 auto; padding: 6px 12px; font-size: 13px; text-align: center; background: #3a2a14; color: var(--accent); }
 
 .toast {

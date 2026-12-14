@@ -47,11 +47,16 @@ func TestConnectionHealthLivesOnWordmarkNotTelemetry(t *testing.T) {
 		if rendering.VisibleWidth(line) > width {
 			t.Fatalf("header exceeds %d columns: %q", width, line)
 		}
-		left, _ := ui.ShellContentRail(app.rootHost.Tokens(), app.headerScreen.Bounds().W)
+		// A narrow header puts Menu before the wordmark: find the name.
 		r, _ := app.screenRectOf(app.headerScreen.ID())
-		app.dispatchMouseMotion(tea.MouseMotionMsg{X: r.X + left + 2, Y: r.Y})
+		before, _, _ := strings.Cut(line, "Crude")
+		mark := app.headerScreen.ActionBounds(shellheader.ConnectionAction)
+		if mark.Empty() || r.X+mark.X != rendering.VisibleWidth(before) {
+			t.Fatalf("width %d: the wordmark control %+v is not on the painted name %q", width, mark, line)
+		}
+		app.dispatchMouseMotion(tea.MouseMotionMsg{X: r.X + mark.X + 2, Y: r.Y})
 		if !app.overlayHost.IsOpen(ui.OverlayConnectionHealth) {
-			t.Fatal("hovering the Crude wordmark did not reveal connection details")
+			t.Fatalf("width %d: hovering the Crude wordmark did not reveal connection details", width)
 		}
 	}
 }

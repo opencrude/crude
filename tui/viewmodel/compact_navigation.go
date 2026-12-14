@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/activitybar"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/ui"
 	"crude/workspace/docsave"
@@ -18,67 +19,125 @@ func (m *App) leaveCompactNavigator() {
 	}
 }
 
-// The desktop rail overflow and the compact Menu share one destination list.
-func (m *App) openNavigationMenu() {
-	menu := &ui.ContextMenuState{Title: "Navigation"}
-	var tools []ui.ContextMenuItem
-	for _, view := range activitybar.Views() {
-		label := view.Label()
-		if m.compactShell() && view == activityFiles {
-			label = "Files"
+// navGroup places a destination in the navigation drawer.
+type navGroup uint8
+
+const (
+	navPlaces navGroup = iota // the sidebar tools
+	navWork                   // tabs, terminals, Git and commands
+	navPinned                 // Settings, at the bottom of the drawer
+)
+
+// navDestination is one place or action of the shell navigation. The
+// desktop rail overflow and the phone drawer show the same list.
+type navDestination struct {
+	id, label, icon, badge string
+	group                  navGroup
+	active, danger         bool
+	run                    func() tea.Cmd
+}
+
+// navigationDestinations lists the places and, for a phone, the actions
+// that its narrow screen keeps out of the header and the footer.
+func (m *App) navigationDestinations() []navDestination {
+	nerdFont := panelchrome.NerdFont(m.Theme)
+	icon := func(nerd, plain string) string {
+		if nerdFont {
+			return nerd
 		}
-		tools = append(tools, ui.ContextMenuItem{Label: label, Checked: m.sidebarHostVisible() && m.activity.view == view, Action: func() { m.runDetachedAsyncCmd(m.toggleActivity(view)) }})
+		return plain
 	}
-	menu.Sections = []ui.ContextMenuSection{{Items: tools}}
+	var list []navDestination
+	for _, view := range activitybar.Views() {
+		d := navDestination{id: fmt.Sprintf("view:%d", view), label: view.Label(), icon: view.Icon(nerdFont),
+			active: m.sidebarHostVisible() && m.activity.view == view, run: func() tea.Cmd { return m.toggleActivity(view) }}
+		if view == activityFiles && m.compactShell() {
+			d.label = "Files"
+		}
+		if m.activity.bar != nil {
+			if n := m.activity.bar.BadgeCount(view); n > 0 {
+				d.badge = fmt.Sprint(n)
+			}
+		}
+		if view == activitySettings {
+			d.group = navPinned
+		}
+		list = append(list, d)
+	}
+	if !m.compactShell() {
+		return list
+	}
+	// The narrow header and footer have no room for these.
+	work := func(id, label, nerd, plain string, run func() tea.Cmd) navDestination {
+		return navDestination{id: id, label: label, icon: icon(nerd, plain), group: navWork, run: func() tea.Cmd {
+			m.leaveCompactNavigator()
+			return run()
+		}}
+	}
+	tabs := work("tabs", "Open tabs", "\uf24d", "", func() tea.Cmd { return m.openWorkspaceTabs("") })
+	if n := m.Win.TabCount(); n > 0 {
+		tabs.badge = fmt.Sprint(n)
+	}
+	git := work("git", "Git", "\ue725", "", m.toggleGitPanel)
+	git.active = m.gitPanelOpen()
+	if m.git.panel != nil {
+		if n := len(m.git.panel.Snapshot().Changes); n > 0 {
+			git.badge = fmt.Sprint(n)
+		}
+	}
+	list = append(list, tabs,
+		work("terminal", "Terminal", "\uf120", "", func() tea.Cmd { m.openTerminalPicker(); return nil }),
+		git,
+		work("palette", "Command Palette", "\uf0e7", "", func() tea.Cmd { _, cmd := m.toggleCommandPalette(); return cmd }))
+	if len(m.Win.GroupIDs()) > 1 {
+		list = append(list, work("panes", "Panes", "\uf0db", "", m.openMainPaneMenu))
+	}
+	if target := m.currentStopTarget(m.activeAgentTabID()); target.agent != "" {
+		stop := work("stop", "Stop current run", "\uf04d", "", func() tea.Cmd {
+			if m.currentStopTarget(target.agent) == target {
+				m.requestStopAgent(target.agent)
+			}
+			return nil
+		})
+		stop.danger = true
+		list = append(list, stop)
+	}
+	return list
+}
+
+// openNavigationMenu is Menu: the drawer on a phone, the rail overflow on
+// a desktop.
+func (m *App) openNavigationMenu() {
 	if m.compactShell() {
-		item := func(label string, open func() tea.Cmd) ui.ContextMenuItem {
-			return ui.ContextMenuItem{Label: label, Action: func() { m.leaveCompactNavigator(); m.runDetachedAsyncCmd(open()) }}
-		}
-		items := []ui.ContextMenuItem{
-			item("Open tabs", func() tea.Cmd { return m.openWorkspaceTabs("") }),
-			item("Terminal", func() tea.Cmd { m.openTerminalPicker(); return nil }),
-			item("Git", m.toggleGitPanel),
-			item("Command Palette", func() tea.Cmd { _, cmd := m.toggleCommandPalette(); return cmd }),
-		}
-		if len(m.Win.GroupIDs()) > 1 {
-			items = append(items, item("Panes", m.openMainPaneMenu))
-		}
-		if target := m.currentStopTarget(m.activeAgentTabID()); target.agent != "" {
-			items = append(items, item("Stop current run", func() tea.Cmd {
-				if m.currentStopTarget(target.agent) == target {
-					m.requestStopAgent(target.agent)
-				}
-				return nil
-			}))
-		}
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: items})
-		m.openHeaderPopup(menu)
+		m.openNavigationDrawer()
 		return
 	}
+	var tools []ui.ContextMenuItem
+	for _, d := range m.navigationDestinations() {
+		tools = append(tools, ui.ContextMenuItem{Label: d.label, Checked: d.active, Action: func() { m.runDetachedAsyncCmd(d.run()) }})
+	}
+	menu := &ui.ContextMenuState{Title: "Navigation", Sections: []ui.ContextMenuSection{{Items: tools}}}
 	m.openContextMenuState(tea.Mouse{X: m.frameLeftCol() + m.activityChromeWidth(), Y: m.shellTopRow()}, menu)
 }
 
-// Keep the primary action at the right edge, close to the soft keyboard.
-// More uses the normal footer projection, including panels with urgent notices.
-func (m *App) compactFooter(panels []shellfooter.Segment) []shellfooter.Segment {
+// compactFooter fits navigation and the primary action into a phone's
+// footer. A finger gets a dock: the destinations share the strip evenly, so
+// each press area is wide. A mouse gets compact pills. More uses the normal
+// footer projection, including panels with urgent notices.
+func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfooter.Segment) {
 	pill := func(label, action string) shellfooter.Segment {
 		return shellfooter.Segment{Text: label, Action: action, FillRole: ui.ColorDiffHunk, Pill: true}
 	}
 	// Settings retains its field help and scope. An open dock must keep
 	// its own close/toggle action visible.
 	if m.activeSettingsPage() != nil && !m.sidebarHostVisible() {
-		return panels
+		return nil, panels
 	}
 	for _, panel := range panels {
 		if panel.Active {
-			return panels
+			return nil, panels
 		}
 	}
-	items := make([]shellfooter.Segment, 0, 6)
-	if m.usableWidth() >= 40 {
-		items = append(items, pill("Files", "phone.files"), pill("Agents", "phone.agents"))
-	}
-	items = append(items, pill("Tabs", "phone.tabs"))
 	more := pill("More", "footer-more")
 	more.Priority = -1
 	for _, p := range panels {
@@ -88,20 +147,49 @@ func (m *App) compactFooter(panels []shellfooter.Segment) []shellfooter.Segment 
 			break
 		}
 	}
-	items = append(items, more)
+	if m.touchViewer() {
+		nerdFont := panelchrome.NerdFont(m.Theme)
+		place := func(label, action, icon string, active bool) shellfooter.Segment {
+			s := shellfooter.Segment{Text: label, Action: action, Role: ui.ColorFg, Active: active}
+			if nerdFont {
+				s.Icon = icon
+			}
+			return s
+		}
+		shown := func(view activitybar.View) bool { return m.sidebarHostVisible() && m.activity.view == view }
+		dock = []shellfooter.Segment{
+			place("Files", "phone.files", activityFiles.Icon(true), shown(activityFiles)),
+			place("Agents", "phone.agents", activityAgents.Icon(true), shown(activityAgents)),
+			place("Tabs", "phone.tabs", "\uf24d", false),
+			place("More", "footer-more", "\uf141", false),
+		}
+		dock[3].Attention = more.Attention
+		if path := m.EditorState.ActiveView; path != "" && !m.sidebarHostVisible() && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
+			edit, save := place("Edit", "phone.edit", "\uf040", false), place("Save", "phone.save", "\uf0c7", false)
+			edit.TargetID, save.TargetID = path, path
+			save.Role = ui.ColorAccent
+			dock = append(dock, edit, save)
+		}
+		return dock, nil // Send and Stop belong to the composer, not the dock.
+	}
+	right = make([]shellfooter.Segment, 0, 6)
+	if m.usableWidth() >= 40 {
+		right = append(right, pill("Files", "phone.files"), pill("Agents", "phone.agents"))
+	}
+	right = append(right, pill("Tabs", "phone.tabs"), more)
 	if m.sidebarHostVisible() || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
-		return items
+		return dock, right
 	}
 	if m.EditorState.ActiveView != "" {
 		edit := pill("Edit", "phone.edit")
 		edit.TargetID = m.EditorState.ActiveView
 		edit.Priority = -1
-		items = append(items, edit)
+		right = append(right, edit)
 	}
 	if primary := m.compactPrimary(); primary.Text != "" {
-		items = append(items, primary)
+		right = append(right, primary)
 	}
-	return items
+	return dock, right
 }
 
 func (m *App) compactPrimary() shellfooter.Segment {
@@ -139,21 +227,21 @@ func (m *App) compactPrimary() shellfooter.Segment {
 }
 
 // The posted action must still belong to the same draft, file, or exact run.
-func (m *App) runCompactAction(msg shellfooter.ActionMsg) tea.Cmd {
+func (m *App) runCompactAction(action, target string) tea.Cmd {
 	if !m.compactShell() || m.sidebarHostVisible() || m.focusedPopup() != nil || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
 		return nil
 	}
-	if msg.Action == "phone.edit" {
-		if msg.TargetID == m.EditorState.ActiveView {
+	if action == "phone.edit" {
+		if target == m.EditorState.ActiveView {
 			return m.openEditorActions()
 		}
 		return nil
 	}
 	s := m.compactPrimary()
-	if s.Action != msg.Action || s.TargetID != msg.TargetID {
+	if s.Action != action || s.TargetID != target {
 		return nil
 	}
-	switch msg.Action {
+	switch action {
 	case "phone.save":
 		return m.requestActiveEditorSave(docsave.Manual)
 	case "phone.stop":

@@ -81,7 +81,9 @@ type List struct {
 	context          string
 	sel              *SelectionModel
 	scroll           *ScrollModel
-	pinnedBottomRows int // trailing rows stay visible when the viewport can fit them
+	pinnedBottomRows int // trailing items stay visible when the viewport can fit them
+	// rowStride is the lines each item takes (SetRowStride); 0 means 1.
+	rowStride        int
 	tokens           *TokenSet
 	activate         string // action ID on Enter/click
 	hoverIdx         int
@@ -322,6 +324,22 @@ func (l *List) SetFlushRows(flush bool) {
 	}
 }
 
+// touchRowStride is the lines a list row takes for a finger: about 30 CSS
+// pixels in the browser, twice the mouse row.
+const touchRowStride = 2
+
+// SetRowStride gives each item rows lines. The label paints on the first
+// line and the row's background, selection and press area cover them all,
+// so a finger gets a taller target. Scrolling still moves by items.
+func (l *List) SetRowStride(rows int) {
+	if rows = max(1, rows); rows != l.stride() {
+		l.rowStride, l.measured = rows, false
+	}
+}
+
+// stride is the lines each item takes.
+func (l *List) stride() int { return max(1, l.rowStride) }
+
 // SetRowPainter replaces the default label/detail painter for selectable rows.
 func (l *List) SetRowPainter(fn ListRowPainter) { l.rowPainter = fn }
 
@@ -395,9 +413,10 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 		l.measured, l.widthGeneration = true, generation
 		l.metricVersion = metricVersion
 	}
-	height := min(min(len(l.items), max(0, maxRows)), max(0, cs.MaxH))
+	stride := l.stride()
+	height := min(min(len(l.items), max(0, maxRows))*stride, max(0, cs.MaxH))
 	width := l.contentWidth
-	if len(l.items) > height {
+	if len(l.items)*stride > height {
 		width++
 	}
 	return cs.ClampSize(Size{W: max(32, width), H: height})
@@ -410,15 +429,18 @@ func (l *List) Layout(ctx LayoutContext, r Rect) {
 	if l.pinnedBottomRows > 0 {
 		l.syncScrollGeometry()
 	} else {
-		l.scroll.SetViewport(r.H)
+		l.scroll.SetViewport(r.H / l.stride())
 	}
 }
 
+// scrollableHeight is the lines of height that scroll; pinned items keep
+// the rest.
 func (l *List) scrollableHeight(height int) int {
 	// Keep room for a scrollable resource, not just its section label. In
 	// a very short list the same rows all scroll, so no command is clipped.
-	if l.pinnedBottomRows > 0 && height >= l.pinnedBottomRows+2 {
-		return height - l.pinnedBottomRows
+	stride := l.stride()
+	if l.pinnedBottomRows > 0 && height >= (l.pinnedBottomRows+2)*stride {
+		return height - l.pinnedBottomRows*stride
 	}
 	return height
 }
@@ -426,7 +448,8 @@ func (l *List) scrollableHeight(height int) int {
 func (l *List) syncScrollGeometry() {
 	height := l.Bounds().H
 	viewport := l.scrollableHeight(height)
-	SyncScrollModel(l.scroll, len(l.items)-(height-viewport), viewport, l.scroll.Offset())
+	stride := l.stride()
+	SyncScrollModel(l.scroll, len(l.items)-(height-viewport)/stride, viewport/stride, l.scroll.Offset())
 }
 
 func (l *List) ensureVisible(index int) {
@@ -440,16 +463,29 @@ func (l *List) indexAtRow(row int) int {
 	if row < 0 || row >= l.Bounds().H {
 		return -1
 	}
-	if viewport := l.scroll.Viewport(); row >= viewport {
+	stride := l.stride()
+	if viewport := l.scroll.Viewport() * stride; row >= viewport {
 		if l.pinnedBottomRows == 0 {
 			return -1
 		}
-		return l.scroll.Content() + row - viewport
+		return l.scroll.Content() + (row-viewport)/stride
 	}
-	if index := l.scroll.Offset() + row; index < l.scroll.Content() {
+	if index := l.scroll.Offset() + row/stride; index < l.scroll.Content() {
 		return index
 	}
 	return -1
+}
+
+// continuesRow reports a line below the first line of its item.
+func (l *List) continuesRow(row int) bool {
+	stride := l.stride()
+	if stride == 1 {
+		return false
+	}
+	if viewport := l.scroll.Viewport() * stride; row >= viewport {
+		return (row-viewport)%stride != 0
+	}
+	return row%stride != 0
 }
 
 func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
@@ -469,6 +505,13 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			continue
 		}
 		item := l.items[idx]
+		continued := l.continuesRow(row)
+		if continued && (item.Spacer || item.Separator || item.Header) {
+			if l.tokens != nil {
+				FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(l.rowBg()))
+			}
+			continue
+		}
 		if item.Spacer {
 			if l.tokens != nil {
 				FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(l.rowBg()))
@@ -533,6 +576,9 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		}
 		if !bg.IsDefault() {
 			FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
+		}
+		if continued {
+			continue // the item's other lines carry only its background
 		}
 		width := l.RowContentWidth(r.W)
 		if width != r.W && l.rowID(idx) != "" {

@@ -18,8 +18,9 @@ type SpanStyle struct {
 	Ink, Surface            SemanticColor
 	Fill                    SemanticColor
 	Pill, Active, Attention bool
-	Bold                    bool
+	Bold, Disabled          bool
 	PadLeft                 int
+	IconAbove               string // a centred icon over the label in a tall strip
 	TideWidth               int
 	AccentSuffix            string
 	ActivityText            string // equal-width alternate label on the shared activity clock
@@ -88,6 +89,7 @@ func (s *ActionSpans) Place(ctx LayoutContext, r Rect, text, action, target stri
 		selected.tide = TextTideMotion{}
 	}
 	selected.SetLabel(text)
+	selected.SetDisabled(style.Disabled)
 	selected.SetTokens(s.tokens)
 	selected.Layout(ctx, r)
 	selected.style, selected.used = style, true
@@ -183,7 +185,9 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if style.Bold || style.Active {
 		attr = cell.AttrBold
 	}
-	switch ResolveControlState(false, ctx.Focused, false, false, ctx.Hovered) {
+	switch ResolveControlState(style.Disabled, ctx.Focused, false, false, ctx.Hovered) {
+	case StateDisabled:
+		fg = t.Color(ColorMuted)
 	case StateFocused:
 		bg, attr = t.Color(ColorSelection), attr|cell.AttrUnderline
 		fg = cell.ContrastInk(bg)
@@ -201,6 +205,19 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if style.Pill || ctx.Focused || ctx.Hovered {
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
+	}
+	if icon := style.IconAbove; icon != "" && r.H >= 2 {
+		// The tall dock uses the top of the tap area for its selection mark.
+		if r.H >= 3 && style.Active && r.W >= 3 {
+			buf.WriteString(x+(r.W-3)/2, y, strings.Repeat(t.Glyphs().ProgressBar, 3), fg, bg, 0)
+		}
+		y += r.H - 2
+		if width := rendering.VisibleWidth(icon); width <= r.W {
+			buf.WriteString(x+(r.W-width)/2, y, icon, fg, bg, attr)
+		}
+		y++
+	} else {
+		y += (r.H - 1) / 2
 	}
 	x += min(r.W, style.PadLeft)
 	buf.WriteString(x, y, text, fg, bg, attr)

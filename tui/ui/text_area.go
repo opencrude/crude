@@ -589,14 +589,7 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 		if t.tokens != nil {
 			phFG = t.tokens.Color(ColorMuted)
 		}
-		ph := t.placeholder
-		if rendering.VisibleWidth(ph) > textW {
-			runes := []rune(ph)
-			if len(runes) > textW {
-				runes = runes[:textW]
-			}
-			ph = string(runes)
-		}
+		ph := rendering.TruncateLine(t.placeholder, textW)
 		buf.WriteString(textX, oy, ph, phFG, bg, cell.AttrItalic)
 		if cursorVisible {
 			PaintBlockCursor(buf, textX, oy, cursorFG, bg)

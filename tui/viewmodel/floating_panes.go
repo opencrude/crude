@@ -109,6 +109,14 @@ func (m *App) openTabInWindow(id window.TabID) {
 	if m.Win == nil || m.overlayHost == nil || m.Win.IndexOf(id) < 0 {
 		return
 	}
+	if m.phoneChrome() {
+		// A phone has no room for windows: the tab fills the screen, and
+		// Tabs or the drawer brings back the others.
+		m.Win.SwitchTo(m.Win.IndexOf(id))
+		m.handleTabSwitch()
+		m.forceFrame()
+		return
+	}
 	group := m.Win.DetachTab(id)
 	if group == 0 {
 		return

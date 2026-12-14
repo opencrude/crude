@@ -812,3 +812,29 @@ func TestStartupFolderMenu(t *testing.T) {
 		t.Fatalf("opened %q", inspected)
 	}
 }
+
+// A phone-shaped screen starts the chooser at the top and gives the rest of
+// its height to the previous workspaces, not blank rows above and below.
+func TestPhoneChooserFillsTheHeight(t *testing.T) {
+	var workspaces []projectstore.Info
+	for i := range 30 {
+		workspaces = append(workspaces, projectstore.Info{ProjectName: fmt.Sprintf("Project %02d", i), ProjectDir: fixturePath(fmt.Sprintf("/projects/%02d", i))})
+	}
+	m := NewModel(context.Background(), &fakeStartup{}, coreprotocol.StartupSnapshot{Root: fixturePath("/home/demo"), FolderKind: "home", Workspaces: workspaces})
+	t.Cleanup(m.Close)
+	send(t, m, tea.WindowSizeMsg{Width: 46, Height: 50})
+	text := paintText(m)
+	if first, _, _ := strings.Cut(text, "\n"); !strings.Contains(first, "█") {
+		t.Fatalf("the phone chooser does not start at the top:\n%s", text)
+	}
+	list, _ := m.host.ScreenRect(previousID)
+	quit, _ := m.host.ScreenRect(quitID)
+	if list.H < 30 || quit.Y != 48 {
+		t.Fatalf("the phone list has %d rows and Quit is on row %d:\n%s", list.H, quit.Y, text)
+	}
+	// A desktop keeps the centered welcome.
+	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 50})
+	if list, _ := m.host.ScreenRect(previousID); list.Y < 13 {
+		t.Fatalf("the desktop chooser is not centered: list at row %d", list.Y)
+	}
+}

@@ -36,6 +36,8 @@ type Events interface {
 	Connected()
 	Notify(n termstream.Notification)
 	Withdraw(key string)
+	// Keyboard asks the page to show or hide the on-screen keyboard.
+	Keyboard(show bool)
 }
 
 // maxQueuedInput bounds input that the link has not yet taken. A paste
@@ -169,6 +171,8 @@ func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (terms
 			s.events.Notify(n)
 		case termstream.KindWithdraw:
 			s.events.Withdraw(string(frame.Data))
+		case termstream.KindKeyboard:
+			s.events.Keyboard(len(frame.Data) == 1 && frame.Data[0] == 1)
 		case termstream.KindClose:
 			c, err := termstream.DecodeClose(frame.Data)
 			if err != nil {

@@ -25,6 +25,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/filetree"
+	"crude/tui/hostterm"
 	"crude/tui/perf"
 	"crude/tui/rendering"
 	"crude/tui/screens/boardbrowser"
@@ -42,6 +43,7 @@ import (
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/memorybrowser"
+	"crude/tui/screens/navdrawer"
 	"crude/tui/screens/navigation"
 	"crude/tui/screens/notebookview"
 	"crude/tui/screens/operationissue"
@@ -68,6 +70,16 @@ import (
 )
 
 func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	defer m.syncSoftKeyboard(msg)
+	if frame, ok := msg.(drawerFrameMsg); ok {
+		if frame.screen != m.drawer.screen {
+			return m, nil
+		}
+		m.drawer.framePending = false
+		m.advanceDrawer(time.Now())
+		m.presentImmediateFrame()
+		return m, m.drawer.nextFrame()
+	}
 	var priorInput tea.Cmd
 	switch msg.(type) {
 	case tea.BlurMsg, tea.MouseClickMsg:
@@ -138,7 +150,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousEditor := m.logicalEditorFocus()
 	previousMode := m.editor.settings.AutoSave
 	model, command := m.updateWithPixelMotion(msg)
-	command = tea.Batch(priorInput, command, m.menus.command)
+	command = tea.Batch(priorInput, command, m.menus.command, m.drawer.nextFrame())
 	m.menus.command = nil
 	command = tea.Batch(command, m.readEarlierChatOnScroll(msg))
 	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
@@ -562,6 +574,18 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.syncUpdate()
 	case shellport.PresenceChangedMsg:
 		return m, m.applyDesktopElection(msg)
+	case hostterm.ViewerMsg:
+		m.setTouch(msg.Touch)
+		return m, nil
+	case hostterm.GestureMsg:
+		return m, m.handleGesture(msg.Name)
+	case navdrawer.ActionMsg:
+		return m, m.runDrawerChoice(msg)
+	case navdrawer.CloseMsg:
+		if msg.Target == m.drawer.screen {
+			m.closeNavigationDrawer()
+		}
+		return m, nil
 	case desktopNoticeEventMsg:
 		return m, m.applyDesktopNoticeEvent(msg)
 	case desktopNoticeSettleMsg:
@@ -701,7 +725,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.leaveCompactNavigator()
 			return m, m.openWorkspaceTabs("")
 		case "phone.edit", "phone.save", "phone.send", "phone.stop":
-			return m, m.runCompactAction(msg)
+			return m, m.runCompactAction(msg.Action, msg.TargetID)
 		case settingsFieldHelpAction:
 			if page := m.settingsInputPage(); page != nil && string(page.ID()) == msg.TargetID {
 				m.openSettingsFieldHelp(msg.Detail)

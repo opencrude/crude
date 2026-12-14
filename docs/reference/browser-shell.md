@@ -35,6 +35,14 @@ ciphertext.
 `app/internal/webpage/dist`, which the binary embeds. A binary built without
 that step serves a page that says so, with status 503.
 
+The page draws the terminal with **Crude Mono**
+(`crude-mono-regular.woff2`, `crude-mono-bold.woff2`): JetBrains Mono with
+the Nerd Font icons Crude and its file-type catalogue use, about 150 KB each.
+`crude.js` waits for it before the first frame measures cells, so the hosted
+shell always uses Nerd Font icons (`hostterm.Terminal.NerdFont`). When Crude
+starts to use another icon, run `scripts/webfont.sh` with JetBrainsMono Nerd
+Font 3 Regular and Bold; it fails when an icon is missing from the source.
+
 ## Endpoint
 
 Turn it on in **Settings → Network → Remote access**. The listener is
@@ -180,11 +188,12 @@ Each frame is a kind byte, a uvarint length and at most 32 KiB of payload.
 | Hello 1 | browser → core | stream version, size in cells and device pixels |
 | Input 2 | browser → shell | bytes from the keyboard, mouse, paste and terminal answers |
 | Resize 3 | browser → shell | new size |
-| Event 4 | browser → shell | `activated` (a notification click) and notification permission state |
+| Event 4 | browser → shell | `activated` (a notification click), notification permission state, `pointer` (`touch` or `mouse`, after each connect and on a change) and `gesture` (`swipe-right`, `swipe-left`) |
 | Attach 5 | core → shell | size of the viewer that attached |
 | Output 16 | shell → browser | terminal output |
 | Notify 17, Withdraw 18 | shell → browser | desktop notifications |
 | Close 19 | core → browser | reason and message |
+| Keyboard 20 | shell → browser | 1 shows the on-screen keyboard, 0 hides it: the focus moved into or out of text |
 
 ## Browser bridge
 
@@ -197,8 +206,8 @@ handle.answer(match); handle.close();
 ```
 
 `on(type, data)` gets `pairing`, `paired` (seed, core, device), `connected`,
-`output`, `image`, `place`, `delete`, `clipboard`, `notify`, `withdraw` and
-`closed` (reason, code, message). After `close`, the handle's methods do
+`output`, `image`, `place`, `delete`, `clipboard`, `notify`, `withdraw`,
+`keyboard` (show) and `closed` (reason, code, message). After `close`, the handle's methods do
 nothing.
 
 The client takes out of the output what a canvas terminal cannot do itself:
@@ -213,10 +222,21 @@ The client takes out of the output what a canvas terminal cannot do itself:
 The hosted TUI uses raw output. No PTY driver converts line feeds to CRLF.
 The current grid follows the device from the startup chooser to the workspace.
 The browser sends pixel and cell sizes again when the keyboard or orientation
-changes. It does not have a second layout for the IDE.
+changes. `fitGrid` measures the available space in whole device pixels
+without reserving a desktop scrollbar. The terminal and image canvases
+share an origin. Camera and gesture insets stay outside the grid. A short
+viewport keeps a small gap above the single-line header. It does not have
+another layout for the IDE.
 
-On touch screens, tap to click, hold for a context menu, drag to scroll and
-pinch to change the font size. The keyboard button toggles text entry. **•••**
+On touch screens, tap to click, hold for a context menu, drag up or down to
+scroll and pinch to change the font size. A press shows a ripple under the
+finger at once. A horizontal swipe goes to Crude, which opens or closes its
+navigation drawer. The first tap in a browser tab takes the full screen; if
+the person leaves full screen, the page stays windowed for that visit. Crude
+asks for the on-screen keyboard when the focus moves into text and puts it
+away when the focus leaves text, so a tap in a file or the composer opens the
+keyboard. The key bar shows only while the keyboard is up; otherwise its row
+goes to the terminal. The keyboard button toggles text entry. **•••**
 opens Alt, Home, End, page keys, Paste and the notification permission action.
 The latter never covers a terminal cell. Hardware keys and IME commits go
 through Ghostty. `input.js` maps unconsumed `beforeinput` edits, such as

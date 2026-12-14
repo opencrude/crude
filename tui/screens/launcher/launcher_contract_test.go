@@ -224,3 +224,37 @@ func TestLauncherHostKeyboardContractTable(t *testing.T) {
 		}
 	})
 }
+
+// A finger on a phone gets the cards edge to edge and no spacing rows: the
+// list starts right under them and reaches the bottom. A mouse at the same
+// width keeps the insets, gaps and key hints.
+func TestLauncherPhoneTouchSpendsNoCellOnSpacing(t *testing.T) {
+	for _, touch := range []bool{false, true} {
+		s, h := launcherContractHost(t, 44, 40, manyWorkspaces(30))
+		h.SetCoarsePointer(touch)
+		h.Layout()
+		card, _ := h.ScreenRect(NewSessionID)
+		next, _ := h.ScreenRect(NewWorkspaceID)
+		header, _ := h.ScreenRect(WorkspacesHeaderID)
+		list, _ := h.ScreenRect(WorkspaceListID)
+		hints, _ := h.ScreenRect(HintsID)
+		if !touch {
+			if card.X == 0 || next.Y == card.Y+card.H || hints.Empty() {
+				t.Fatalf("mouse layout lost its spacing: card %+v next %+v hints %+v", card, next, hints)
+			}
+			continue
+		}
+		if card.X != 0 || card.W != 44 || next.X != 0 || next.W != 44 {
+			t.Fatalf("phone cards do not span the screen: %+v %+v", card, next)
+		}
+		if next.Y != card.Y+card.H || header.Y != next.Y+next.H {
+			t.Fatalf("blank rows between the phone cards: %+v %+v header %+v", card, next, header)
+		}
+		if !hints.Empty() || list.Y+list.H != 40 || list.X != 0 {
+			t.Fatalf("phone list does not take the rest of the screen: list %+v hints %+v", list, hints)
+		}
+		if s.list.list.Scroll().Viewport() != list.H {
+			t.Fatalf("list viewport %d, want %d", s.list.list.Scroll().Viewport(), list.H)
+		}
+	}
+}

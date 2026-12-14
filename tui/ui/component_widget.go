@@ -138,6 +138,7 @@ func (c *ComponentWidget) Render(surf *surface.Surface, ctx *wm.RenderContext) {
 	}
 	if ctx != nil {
 		c.host.SetViewportWidth(ctx.ViewportWidth)
+		c.host.SetCoarsePointer(ctx.Touch)
 		c.host.SetImageGraphics(ImageGraphics{Protocol: ctx.ImageProtocol, CellWidth: ctx.ImageCellWidth, CellHeight: ctx.ImageCellHeight})
 		c.host.SetFocusActive(ctx.Focused)
 		if !c.frameKnown || c.lastFrame != ctx.SpinFrame {

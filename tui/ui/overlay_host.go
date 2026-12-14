@@ -91,10 +91,8 @@ func (p OutsidePolicy) toWM() wm.ClickOutsideBehavior {
 	case OutsideCloseAndRoute:
 		return wm.ClickOutsideCloseRoute
 	case OutsideCloseAndConsume:
-		// WM has no CloseAndConsume; emulate as CloseRoute (close +
-		// route); the consume part is handled by the caller
-		// deciding whether to forward the click. We use CloseRoute
-		// as the closest WM primitive.
+		// The WM has no CloseAndConsume. HandleClickOutside closes the
+		// overlay and suppresses the click itself.
 		return wm.ClickOutsideCloseRoute
 	case OutsideKeepAndRoute:
 		return wm.ClickOutsideKeepRoute
@@ -375,8 +373,10 @@ func (h *OverlayHost) All() []*OverlayEntry {
 // Check the window stack from front to back. Once a window owns the hit,
 // a layer behind it cannot dismiss itself or block that click:
 //   - OutsideIgnoreAndConsume: suppress the click (return true).
-//   - OutsideCloseAndRoute / OutsideCloseAndConsume: close the
-//     overlay, do NOT suppress (caller routes the click).
+//   - OutsideCloseAndRoute: close the overlay, do NOT suppress (caller
+//     routes the click).
+//   - OutsideCloseAndConsume: close the overlay and suppress the click, so
+//     a tap that dismisses a drawer does not also press what lies behind.
 //   - OutsideKeepAndRoute: do nothing (click routes through).
 func (h *OverlayHost) HandleClickOutside(x, y int) bool {
 	if h == nil || h.wm == nil {
@@ -400,8 +400,11 @@ func (h *OverlayHost) HandleClickOutside(x, y int) bool {
 		switch e.Policy.Outside {
 		case OutsideIgnoreAndConsume:
 			return true
-		case OutsideCloseAndRoute, OutsideCloseAndConsume:
+		case OutsideCloseAndRoute:
 			h.Close(e.ID)
+		case OutsideCloseAndConsume:
+			h.Close(e.ID)
+			return true
 		case OutsideKeepAndRoute:
 			// do nothing
 		}

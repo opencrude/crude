@@ -50,6 +50,9 @@ type ContextMenuState struct {
 	Sections          []ContextMenuSection
 	Cursor            int // index into FlatItems
 	FlatItems         []flatItem
+	// Touch gives each row two lines for a finger (List.SetRowStride).
+	// The shell sets it when it opens the menu on a touch screen.
+	Touch bool
 }
 
 // MenuGroup puts related secondary actions behind one row. Empty groups may
@@ -270,7 +273,15 @@ func ContextMenuPopupHeight(st *ContextMenuState) int {
 		}
 		h += len(sec.Items)
 	}
-	return contextMenuHeight(h, st.Searchable())
+	return contextMenuHeight(h*st.rowStride(), st.Searchable())
+}
+
+// rowStride is how many lines each menu row takes.
+func (s *ContextMenuState) rowStride() int {
+	if s != nil && s.Touch {
+		return touchRowStride
+	}
+	return 1
 }
 
 // ContextMenuFirstRowY is the window-local row of the first list row. A

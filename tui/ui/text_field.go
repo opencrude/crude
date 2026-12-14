@@ -768,6 +768,9 @@ func (t *TextField) handleKey(ctx EventContext, m tea.KeyPressMsg) EventResult {
 	return EventResult{Handled: true, Invalidate: InvalidatePaint}
 }
 
+// AcceptsText is true while the person can type into the field.
+func (t *TextField) AcceptsText() bool { return !t.readOnly && !t.disabled }
+
 func (t *TextField) Semantics() Semantics {
 	var value string
 	if !t.password {

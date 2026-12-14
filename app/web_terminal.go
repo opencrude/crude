@@ -297,7 +297,7 @@ func (t *webTerminals) relayOutput(shell *hostedShell) {
 			break
 		}
 		switch frame.Kind {
-		case termstream.KindOutput, termstream.KindNotify, termstream.KindWithdraw:
+		case termstream.KindOutput, termstream.KindNotify, termstream.KindWithdraw, termstream.KindKeyboard:
 		case termstream.KindClose:
 			if c, err := termstream.DecodeClose(frame.Data); err == nil {
 				closing = &c

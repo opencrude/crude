@@ -755,3 +755,22 @@ func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 		}
 	}
 }
+
+func TestTouchNavigatorGivesBothLinesToTheSameItem(t *testing.T) {
+	items := gitItems(4)
+	screen, host := newTestScreen(t, items)
+	for _, touch := range []bool{true, false, true} {
+		host.SetCoarsePointer(touch)
+		host.Layout()
+		if screen.divider.Bounds().Empty() != touch {
+			t.Fatalf("touch=%v divider %+v", touch, screen.divider.Bounds())
+		}
+		want := items[1].ID
+		if touch {
+			want = items[0].ID
+		}
+		if item, ok := screen.ItemAtLocalY(listTop + 1); !ok || item.ID != want {
+			t.Fatalf("touch=%v: second line got %q want %q", touch, item.ID, want)
+		}
+	}
+}

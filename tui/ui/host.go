@@ -61,6 +61,9 @@ type Host struct {
 	controls                map[ComponentID]*controlMount
 	controlScratch          map[ComponentID]*controlMount
 	controlEpoch            uint64
+	// coarse is true while the person points with a finger: presses near a
+	// TouchTarget reach it (touchSlop).
+	coarse bool
 	// pointerText enables painted-text drag selection; textDrag is its gesture.
 	pointerText bool
 	textDrag    hostTextDrag
@@ -90,6 +93,78 @@ func NewHost(th *theme.Theme, root Component) *Host {
 
 // Tokens returns the resolved token set.
 func (h *Host) Tokens() *TokenSet { return h.tokens }
+
+// SetCoarsePointer records whether presses come from a finger. Layout
+// follows it: hint rows give their room to content (LayoutContext.Touch).
+func (h *Host) SetCoarsePointer(coarse bool) {
+	if h.coarse != coarse {
+		h.coarse = coarse
+		h.MarkLayout()
+	}
+}
+
+// FocusAcceptsText reports whether the focused control takes typed text.
+func (h *Host) FocusAcceptsText() bool {
+	if h == nil {
+		return false
+	}
+	entry, ok := h.registry[h.focused].(TextEntry)
+	return ok && entry.AcceptsText()
+}
+
+// Touch reach: how far a finger press may miss a control, in cells.
+const (
+	touchReachX = 2
+	touchReachY = 1
+)
+
+// touchSlop sends a finger press that landed in a container's empty space
+// to the nearest enabled control of that container within touch reach.
+// A press on another control, or on a component that is not an ancestor of
+// the control, keeps its exact target: text and editors keep their cells.
+func (h *Host) touchSlop(hit ComponentID, x, y int) ComponentID {
+	if _, text := h.registry[hit].(TextEntry); text {
+		return hit // never turn a caret placement into a press on Send
+	}
+	if target, ok := h.registry[hit].(TouchTarget); ok && target.TouchTarget() {
+		return hit
+	}
+	best, bestDistance := hit, -1
+	var bestRect Rect
+	for id, r := range h.screen {
+		target, ok := h.registry[id].(TouchTarget)
+		if !ok || r.Empty() || !target.TouchTarget() || !h.descendsFrom(id, hit) {
+			continue
+		}
+		dx := max(r.X-x, 0, x-(r.X+r.W-1))
+		dy := max(r.Y-y, 0, y-(r.Y+r.H-1))
+		if dx > touchReachX || dy > touchReachY {
+			continue
+		}
+		// A row away weighs more than a column away: cells are taller than wide.
+		distance := dx*dx + 4*dy*dy
+		if bestDistance < 0 || distance < bestDistance ||
+			distance == bestDistance && (r.Y < bestRect.Y || r.Y == bestRect.Y && r.X < bestRect.X) {
+			best, bestDistance, bestRect = id, distance, r
+		}
+	}
+	return best
+}
+
+// descendsFrom reports whether id is a strict descendant of ancestor.
+func (h *Host) descendsFrom(id, ancestor ComponentID) bool {
+	for id != ancestor {
+		parent, ok := h.parent[id]
+		if !ok || parent == id {
+			return false
+		}
+		id = parent
+		if id == ancestor {
+			return true
+		}
+	}
+	return false
+}
 
 // Theme returns the host's current theme pointer.
 func (h *Host) Theme() *theme.Theme {
@@ -336,7 +411,7 @@ func (h *Host) Layout() {
 	if width <= 0 {
 		width = h.width
 	}
-	lctx := LayoutContext{Theme: h.theme, Compact: CompactWidth(width)}
+	lctx := LayoutContext{Theme: h.theme, Compact: CompactWidth(width), Touch: h.coarse}
 	cs := Tight(h.width, h.height)
 	_ = h.root.Measure(lctx, cs)
 	h.root.Layout(lctx, Rect{X: 0, Y: 0, W: h.width, H: h.height})
@@ -767,6 +842,9 @@ func (h *Host) Handle(msg tea.Msg) EventResult {
 		}
 		h.ResetWheelGesture()
 		hit := h.HitTest(m.X, m.Y)
+		if h.coarse {
+			hit = h.touchSlop(hit, m.X, m.Y)
+		}
 		id := h.resolvePointerTarget(hit)
 		return h.dispatchPointerPress(id, m, !h.inactive && h.focused == id)
 	case tea.MouseReleaseMsg:

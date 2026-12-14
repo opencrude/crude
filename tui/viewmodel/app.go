@@ -124,6 +124,10 @@ type App struct {
 	places placesFeature
 	// settings holds the Settings prompts, save generation and surface commands.
 	settings settingsFeature
+	// viewer holds the device that shows the shell: finger or mouse.
+	viewer viewerFeature
+	// drawer holds the phone navigation drawer and its slide.
+	drawer drawerFeature
 
 	// Single-field features: each owns one state value.
 	connectionHover     *connectionHoverState
@@ -536,6 +540,7 @@ func (m *App) Init() tea.Cmd {
 			return workspace.StatusCenterHydratedMsg{}
 		}
 	}
+	m.syncViewer()
 	m.requestWorkspaceErrandEnsure()
 	m.reportViewMemoryLoadError()
 	m.showEntryFolderNotice()

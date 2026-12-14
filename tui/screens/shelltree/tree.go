@@ -550,10 +550,9 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.compact = ctx.Compact
 	s.SetBounds(r)
-	if r.W > 1 {
-		s.width = r.W - 1
-	} else if r.W > 0 {
-		s.width = r.W
+	s.width = r.W
+	if r.W > 1 && (!ctx.Touch || !ctx.Compact) {
+		s.width-- // shared divider column
 	}
 	if r.H > 0 {
 		s.height = r.H
@@ -622,10 +621,7 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 	if s.tree == nil {
 		return
 	}
-	treePanelW := r.W
-	if r.W > 1 {
-		treePanelW = r.W - 1
-	}
+	treePanelW := s.width
 	treeH := r.H
 	if panelchrome.HeaderRows > 0 && treeH > 0 {
 		if panelchrome.HeaderRows >= treeH {
@@ -657,7 +653,9 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 			H: maxInt(1, r.H-panelchrome.HeaderRows),
 		})
 	}
-	if s.divider != nil && r.W > 0 {
+	if s.divider != nil && s.width == r.W {
+		s.divider.Layout(ui.LayoutContext{}, ui.Rect{})
+	} else if s.divider != nil && r.W > 0 {
 		if s.split != nil && !s.split.Dragging() {
 			s.split.SetFirstSize(s.width)
 		}

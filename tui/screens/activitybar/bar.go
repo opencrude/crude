@@ -251,6 +251,9 @@ func (s *Screen) PanelOpen() bool { return s.panelOpen }
 
 // SetBadge sets the pending-item count shown beside a view's icon. Counts
 // above 99 collapse to "99+" so the rail never widens past two digits.
+// BadgeCount returns the number shown on a destination, 0 for none.
+func (s *Screen) BadgeCount(v View) int { return s.badges[v] }
+
 func (s *Screen) SetBadge(v View, n int) {
 	if s.badges == nil {
 		s.badges = map[View]int{}

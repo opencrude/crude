@@ -138,8 +138,9 @@ func (l *lockedBuffer) String() string {
 
 // probe records what a program on the hosted terminal receives.
 type probe struct {
-	sizes chan tea.WindowSizeMsg
-	keys  chan string
+	sizes  chan tea.WindowSizeMsg
+	keys   chan string
+	viewer chan tea.Msg
 }
 
 func (p probe) Init() tea.Cmd { return nil }
@@ -147,6 +148,8 @@ func (p probe) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		p.sizes <- msg
+	case ViewerMsg, GestureMsg:
+		p.viewer <- msg
 	case tea.KeyPressMsg:
 		p.keys <- msg.String()
 		if msg.String() == "q" {
@@ -179,7 +182,7 @@ func TestProgramOnHostedTerminal(t *testing.T) {
 	ctx := t.Context()
 	terminal := &Terminal{Input: NewInput(), Output: out, Env: []string{"TERM=xterm-ghostty"}, Cols: 40, Rows: 10, Context: ctx}
 	terminal.Redraw() // no program yet: nothing to do
-	p := probe{sizes: make(chan tea.WindowSizeMsg, 8), keys: make(chan string, 8)}
+	p := probe{sizes: make(chan tea.WindowSizeMsg, 8), keys: make(chan string, 8), viewer: make(chan tea.Msg, 8)}
 	program := tea.NewProgram(p, terminal.ProgramOptions()...)
 	done := make(chan error, 1)
 	go func() { _, err := program.Run(); done <- err }()
@@ -214,6 +217,17 @@ func TestProgramOnHostedTerminal(t *testing.T) {
 			break
 		}
 	}
+	// The viewer's device and swipes reach the program in order; an
+	// unchanged device is not reported again.
+	terminal.SetTouch(true)
+	terminal.SetTouch(true)
+	terminal.Gesture("swipe-right")
+	if got := receive(t, p.viewer, "touch report"); got != (ViewerMsg{Touch: true}) {
+		t.Fatalf("first viewer report %#v", got)
+	}
+	if got := receive(t, p.viewer, "swipe"); got != (GestureMsg{Name: "swipe-right"}) {
+		t.Fatalf("second viewer report %#v; want the swipe, not a repeated touch report", got)
+	}
 	// The new viewer gets every terminal mode set again (bracketed paste off
 	// at the release, on at the restore) and the screen drawn again.
 	before := len(out.String())
@@ -240,8 +254,39 @@ func TestProgramOnHostedTerminal(t *testing.T) {
 	if size := receive(t, p.sizes, "workspace size"); size.Width != 60 || size.Height != 20 {
 		t.Errorf("workspace reverted to the original size: %+v", size)
 	}
+	if !terminal.Touch() {
+		t.Error("the next program cannot learn that the viewer uses touch")
+	}
 	next.Quit()
 	if err := receive(t, done, "workspace end"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestShowKeyboardSendsNewestRequest checks that keyboard requests never
+// block the program and that a slow viewer gets the newest one, not a
+// backlog of old ones.
+func TestShowKeyboardSendsNewestRequest(t *testing.T) {
+	sent := make(chan bool, 8)
+	release := make(chan struct{})
+	terminal := &Terminal{Context: t.Context(), Keyboard: func(show bool) {
+		<-release // a slow stream
+		sent <- show
+	}}
+	terminal.ShowKeyboard(true)
+	for range 50 {
+		terminal.ShowKeyboard(false)
+		terminal.ShowKeyboard(true)
+	}
+	terminal.ShowKeyboard(false)
+	close(release)
+	// The first request may already be on its way; the next is the newest.
+	if receive(t, sent, "keyboard request") && receive(t, sent, "newest keyboard request") {
+		t.Fatal("the viewer got an old request: want the keyboard hidden")
+	}
+	terminal.ShowKeyboard(true)
+	if !receive(t, sent, "next keyboard request") {
+		t.Fatal("a backlog of old requests reached the viewer")
+	}
+	(&Terminal{}).ShowKeyboard(true) // a console has no viewer keyboard
 }

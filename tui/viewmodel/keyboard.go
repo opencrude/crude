@@ -752,6 +752,8 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 			return m, m.handleDirtyPromptKey(msg)
 		case string(ui.OverlayOperationIssue), string(stopAgentOverlay):
 			return m, m.forwardEventToWindowContent(fw, msg)
+		case string(navDrawerOverlay):
+			return m, m.forwardEventToWindowContent(fw, msg)
 		case string(ui.OverlayNavigation), string(ui.OverlayInlayHints):
 			// The native body owns Escape's detail Back and list Close ladder.
 			return m, m.forwardEventToWindowContent(fw, msg)

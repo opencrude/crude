@@ -64,6 +64,7 @@ const emptyStateText = "No items"
 type Screen struct {
 	ui.Base
 	filterControl bool
+	phone         bool // full-width touch navigator, without a divider
 	th            *theme.Theme
 	tokens        *ui.TokenSet
 	filter        *activityFilterField
@@ -336,7 +337,7 @@ func (s *Screen) applyFilter() {
 				sec.count++
 			}
 		}
-		applyVisibleItems(sec.list, items)
+		applyVisibleItems(sec.list, items, s.phone)
 	}
 	s.list.settleCursor()
 }
@@ -358,7 +359,7 @@ func matchingRows(source []ui.ListItem, query textsearch.ListQuery) []ui.ListIte
 	return items
 }
 
-func applyVisibleItems(inner *ui.VirtualList, items []ui.ListItem) {
+func applyVisibleItems(inner *ui.VirtualList, items []ui.ListItem, phone bool) {
 	prevID := ""
 	if it, ok := inner.Selected(); ok && !it.Disabled {
 		prevID = it.ID
@@ -368,7 +369,7 @@ func applyVisibleItems(inner *ui.VirtualList, items []ui.ListItem) {
 	selected := -1
 	for i, item := range items {
 		height := 1
-		if item.Subtitle != "" {
+		if item.Subtitle != "" || phone && item.Selectable() {
 			height = 2
 		}
 		rows[i] = ui.VirtItem{ID: item.ID, Label: item.Label, Height: height, Disabled: !item.Selectable(), Command: item.Command, Payload: item}
@@ -500,7 +501,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 // contentWidth is the pane width left of the divider column.
 func (s *Screen) contentWidth(r ui.Rect) int {
-	if r.W > 1 {
+	if r.W > 1 && !s.phone {
 		return r.W - 1
 	}
 	return r.W
@@ -527,6 +528,10 @@ func (s *Screen) listTopRow(r ui.Rect) int {
 // Layout aligns the header and open sections with their shared content edge.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	if phone := ctx.Touch && ctx.Compact && s.ID() == ScreenID; s.phone != phone {
+		s.phone = phone
+		s.applyFilter() // rebuild row heights only on a device transition
+	}
 	contentW := s.contentWidth(r)
 	listY := s.listTopRow(r)
 	listH := max(0, r.H-listY)
@@ -558,7 +563,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			sec.scrollbar.Layout(ctx, ui.Rect{X: contentW - barW, Y: listY + sec.bodyY, W: barW, H: sec.bodyH})
 		}
 	}
-	if s.divider != nil && r.W > 0 {
+	if s.phone && s.divider != nil {
+		s.divider.Layout(ctx, ui.Rect{})
+	} else if s.divider != nil && r.W > 0 {
 		if s.split != nil && !s.split.Dragging() {
 			s.split.SetFirstSize(r.W - 1)
 		}

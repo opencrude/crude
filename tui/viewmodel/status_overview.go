@@ -140,9 +140,10 @@ func (m *App) configureFooterScreen() {
 		return
 	}
 	left, right := m.footerHelpSegments(), m.footerStatusSegments()
+	var dock []shellfooter.Segment
 	if m.compactShell() {
 		left = slices.DeleteFunc(left, func(s shellfooter.Segment) bool { return s.Priority >= 3 && s.Action == "" })
-		right = m.compactFooter(right)
+		dock, right = m.compactFooter(right)
 	}
 	progress := false
 	if label := m.treeDeleteProgress(); label != "" {
@@ -155,7 +156,10 @@ func (m *App) configureFooterScreen() {
 		// footer on inactive dock controls while hiding its cancel instruction.
 		right = nil
 	}
-	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Progress: progress,
+	if progress || m.workspaces.remoteSwitchStatus() != "" {
+		dock = nil // the status needs the strip
+	}
+	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Dock: dock, Progress: progress, Phone: m.phoneChrome(),
 		ReserveGuidance: m.panelShown(termdock.PanelProblems)}) || progress {
 		m.rootHost.MarkComponentPaint(m.footerScreen.ID())
 	}
@@ -563,7 +567,7 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 	}
 	// A completed action takes precedence over instructions for doing it.
 	// This also gives a notice first claim on the narrow left rail.
-	selectionHelp := m.sessions.settings.UI.ContextHelp != "off" && m.hasCopySelection()
+	selectionHelp := m.keyHintsShown() && m.hasCopySelection()
 	if center := m.ws.Status(); center != nil {
 		if notice, ok := center.LatestTransient(time.Now(), 5*time.Second); ok &&
 			(!selectionHelp || !notice.UpdatedAt.Before(m.LastInteractionTime)) {
@@ -591,7 +595,7 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 		return segments
 	}
 	if len(segments) == 0 {
-		if hint := m.settingsFooterHint(); hint.Text != "" && m.sessions.settings.UI.ContextHelp != "off" {
+		if hint := m.settingsFooterHint(); hint.Text != "" && m.keyHintsShown() {
 			// A focused Settings field supplies the one shared hint instead
 			// of the generic shortcut list. Notices still take precedence.
 			return append(segments, hint)
@@ -639,8 +643,14 @@ func (m *App) backgroundAgentCounts() (working, needsAction int) {
 	return working, needsAction
 }
 
+// keyHintsShown reports whether the footer teaches shortcut keys: the
+// person did not turn hints off and points with a mouse, not a finger.
+func (m *App) keyHintsShown() bool {
+	return m.sessions.settings.UI.ContextHelp != "off" && !m.touchViewer()
+}
+
 func (m *App) compactContextHelpSegments() []ui.HintSegment {
-	if m.sessions.settings.UI.ContextHelp == "off" {
+	if !m.keyHintsShown() {
 		return nil
 	}
 	if m.windowManager != nil {

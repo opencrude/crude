@@ -172,6 +172,31 @@ func BlendAlpha(dst *CellBuffer, dstX, dstY int, src *CellBuffer, alpha float32)
 	}
 }
 
+// Shade darkens the destination cells under every opaque source cell toward
+// that cell's background by alpha. Destination glyphs and attributes stay, so
+// the content behind a scrim remains readable.
+func Shade(dst *CellBuffer, dstX, dstY int, src *CellBuffer, alpha float32) {
+	for sy := range src.height {
+		dy := dstY + sy
+		if dy < 0 || dy >= dst.height {
+			continue
+		}
+		for sx := range src.width {
+			dx := dstX + sx
+			if dx < 0 || dx >= dst.width {
+				continue
+			}
+			over := src.cells[sy*src.width+sx]
+			if over.Transparent {
+				continue
+			}
+			c := &dst.cells[dy*dst.width+dx]
+			c.FG = c.FG.Blend(over.BG, alpha)
+			c.BG = c.BG.Blend(over.BG, alpha)
+		}
+	}
+}
+
 // MergeDown merges all cells from src into dst at the given offset.
 // Cells marked as transparent in src are skipped, letting dst show through.
 // Non-transparent cells in src overwrite the corresponding dst cells.

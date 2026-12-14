@@ -1,6 +1,11 @@
 # Phone-size presentation
 
 > Status: IN PROGRESS — compact navigation and browser delivery are implemented.
+> A finger in the browser gets the touch chrome of the
+> [compact shell](../architecture/shell-host.md): adaptive bars, a framed composer, a
+> footer dock, the navigation drawer, touch reach, two-line menu rows,
+> full-screen views instead of windows, no shortcut hints and an on-screen
+> keyboard that follows text focus. The page ships its Nerd Font icons.
 > Complete the journeys below on native terminals, Android and iOS.
 
 ## Goal

@@ -24,18 +24,21 @@ const (
 // TextArea, and slash-command List into a Host surface.
 type Screen struct {
 	ui.Base
-	th     *theme.Theme
-	tokens *ui.TokenSet
-	model  *input.Model
-	width  int
-	height int
-	hint   draftHint
+	th             *theme.Theme
+	tokens         *ui.TokenSet
+	model          *input.Model
+	width          int
+	height         int
+	hint           draftHint
+	actions        ui.ActionSpans
+	action, target string
+	phone          bool
 }
 
 type draftHint struct {
 	name              string
 	steering, blocked bool
-	text              string
+	text, touch       string
 }
 
 // New creates a chat-input shell screen.
@@ -73,10 +76,21 @@ func (s *Screen) SetHint(name string, steering, blocked bool) {
 		default:
 			text = "Write a message to " + name + ". Enter to send."
 		}
-		s.hint = draftHint{name: name, steering: steering, blocked: blocked, text: text}
+		touch := "Message " + name + "…"
+		if steering {
+			touch = "Follow up with " + name + "…"
+		}
+		if blocked {
+			touch = "Draft a message…"
+		}
+		s.hint = draftHint{name: name, steering: steering, blocked: blocked, text: text, touch: touch}
 	}
 	if s.model != nil {
-		s.model.TextEditor().SetUnfocusedPlaceholder(s.hint.text)
+		if s.phone {
+			s.model.SetPlaceholder(s.hint.touch)
+		} else {
+			s.model.TextEditor().SetUnfocusedPlaceholder(s.hint.text)
+		}
 	}
 }
 
@@ -111,7 +125,18 @@ func (s *Screen) ContentHeight(width int) int {
 	return s.model.ShellHeight(width)
 }
 
-func (s *Screen) Children() []ui.Component { return nil }
+// SetPhoneAction binds the action to the same draft or run as the editor.
+func (s *Screen) SetPhoneAction(phone bool, action, target string) bool {
+	changed := s.phone != phone || s.action != action || s.target != target
+	s.phone, s.action, s.target = phone, action, target
+	return changed
+}
+
+// AcceptsText keeps taps inside the draft precise beside its action.
+func (s *Screen) AcceptsText() bool { return s.model != nil }
+
+// Children returns the inline action when it fits beside the draft.
+func (s *Screen) Children() []ui.Component { return s.actions.Children() }
 
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	h := 1
@@ -121,13 +146,26 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: h})
 }
 
-func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
+// Layout places the text and its action in separate hit areas.
+func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.width = r.W
 	s.height = r.H
+	s.actions.Begin(s.ID(), s.tokens)
 	if s.model != nil {
 		s.model.LayoutShell(r.W, r.H)
+		if b := s.model.PhoneActionBounds(r.W, r.H); !b.Empty() {
+			label, id, ink := "Send", s.action, ui.ColorAccent
+			if id == "phone.stop" {
+				label, ink = "Stop", ui.ColorError
+			}
+			if id == "" {
+				id = "phone.send"
+			}
+			s.actions.Place(ctx, b, label, id, s.target, ui.SpanStyle{Surface: ui.ColorPopupBg, Ink: ink, PadLeft: 1, Bold: true, Disabled: s.action == ""})
+		}
 	}
+	s.actions.End()
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
@@ -136,6 +174,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		return
 	}
 	bg := s.tokens.Color(ui.ColorBg)
+	if s.phone {
+		bg = s.tokens.Color(ui.ColorPopupBg)
+	}
 	ui.FillRect(buf, ox, oy, b, cell.BlankCell(bg))
 	s.model.PaintShell(buf, ox+b.X, oy+b.Y, b.W, b.H, ctx)
 	if s.model.Sending() {

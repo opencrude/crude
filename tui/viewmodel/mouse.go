@@ -810,6 +810,7 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 
 	// Position the popup near the cursor without going off-screen.
 	// WindowFrame + ui.List (no PopupChrome).
+	st.Touch = m.touchViewer() // finger-sized rows
 	frame := ui.BuildContextMenuFrame(m.Theme, st)
 	w, h := frame.Measure(60, 40)
 	// Prefer computed chrome sizes from state for tight menus.

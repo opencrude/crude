@@ -29,9 +29,129 @@ type Terminal struct {
 	Cols, Rows int
 	// Context ends when the viewer is gone for good. Programs stop with it.
 	Context context.Context
+	// NerdFont reports that the viewer draws Nerd Font icons.
+	NerdFont bool
+	// Keyboard, when set, asks the viewer to show or hide its on-screen
+	// keyboard. ShowKeyboard calls it off the program's goroutine.
+	Keyboard func(show bool)
 
 	mu      sync.Mutex
 	program *tea.Program // the newest program on this terminal
+	touch   bool
+	viewer  chan tea.Msg // viewer reports, delivered in order
+	// keyboard holds the newest keyboard request not yet sent.
+	keyboard chan bool
+}
+
+// ShowKeyboard asks the viewer to show or hide its on-screen keyboard. It
+// never blocks the caller: only the newest request is sent.
+func (t *Terminal) ShowKeyboard(show bool) {
+	if t.Keyboard == nil {
+		return
+	}
+	t.mu.Lock()
+	if t.keyboard == nil {
+		t.keyboard = make(chan bool, 1)
+		go t.sendKeyboard(t.keyboard)
+	}
+	requests := t.keyboard
+	t.mu.Unlock()
+	for {
+		select {
+		case requests <- show:
+			return
+		default:
+		}
+		select {
+		case <-requests: // replace the older request
+		default:
+		}
+	}
+}
+
+func (t *Terminal) sendKeyboard(requests <-chan bool) {
+	var gone <-chan struct{}
+	if t.Context != nil {
+		gone = t.Context.Done()
+	}
+	for {
+		select {
+		case <-gone:
+			return
+		case show := <-requests:
+			t.Keyboard(show)
+		}
+	}
+}
+
+// ViewerMsg reports how the person views the terminal. The running program
+// receives it when the viewer changes; a new program asks Touch.
+type ViewerMsg struct {
+	// Touch is true while the person uses a touch screen.
+	Touch bool
+}
+
+// GestureMsg is a swipe that the viewer recognized, for example
+// "swipe-right". The program decides what the swipe does.
+type GestureMsg struct{ Name string }
+
+// Touch reports whether the person uses a touch screen now.
+func (t *Terminal) Touch() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.touch
+}
+
+// SetTouch records the viewer's pointing device and tells the running program.
+func (t *Terminal) SetTouch(touch bool) {
+	t.mu.Lock()
+	changed := t.touch != touch
+	t.touch = touch
+	t.mu.Unlock()
+	if changed {
+		t.post(ViewerMsg{Touch: touch})
+	}
+}
+
+// Gesture passes a swipe to the running program.
+func (t *Terminal) Gesture(name string) { t.post(GestureMsg{Name: name}) }
+
+// post hands a viewer report to the newest program, in order, without
+// blocking the stream. A flood of reports drops the newest.
+func (t *Terminal) post(msg tea.Msg) {
+	t.mu.Lock()
+	if t.viewer == nil {
+		t.viewer = make(chan tea.Msg, 16)
+		go t.deliver(t.viewer)
+	}
+	reports := t.viewer
+	t.mu.Unlock()
+	select {
+	case reports <- msg:
+	default:
+	}
+}
+
+// deliver runs until the viewer is gone. A program that already stopped
+// returns from Send at once.
+func (t *Terminal) deliver(reports <-chan tea.Msg) {
+	var gone <-chan struct{}
+	if t.Context != nil {
+		gone = t.Context.Done()
+	}
+	for {
+		select {
+		case <-gone:
+			return
+		case msg := <-reports:
+			t.mu.Lock()
+			p := t.program
+			t.mu.Unlock()
+			if p != nil {
+				p.Send(msg)
+			}
+		}
+	}
 }
 
 // ProgramOptions runs a Bubble Tea program on the terminal. The viewer is a

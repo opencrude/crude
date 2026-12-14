@@ -1363,7 +1363,7 @@ class $ {
   measureFont() {
     const B = document.createElement("canvas").getContext("2d");
     B.font = `${this.fontSize}px ${this.fontFamily}`;
-    const g = B.measureText("M"), E = Math.ceil(g.width), C = g.actualBoundingBoxAscent || this.fontSize * 0.8, I = g.actualBoundingBoxDescent || this.fontSize * 0.2, D = Math.ceil(C + I) + 2, i = Math.ceil(C) + 1;
+    const g = B.measureText("M"), r = window.devicePixelRatio || 1, E = Math.ceil(g.width * r) / r, C = g.actualBoundingBoxAscent || this.fontSize * 0.8, I = g.actualBoundingBoxDescent || this.fontSize * 0.2, D = Math.ceil((Math.ceil(C + I) + 2) * r) / r, i = Math.ceil(C) + 1;
     return { width: E, height: D, baseline: i };
   }
   /**

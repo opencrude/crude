@@ -35,6 +35,7 @@ type Surface struct {
 	children   []*Surface // Ordered by z-order
 	visible    bool
 	alpha      float32   // 0.0 (invisible) to 1.0 (opaque)
+	shade      bool      // darken what lies beneath instead of covering it
 	baseCell   cell.Cell // Default fill cell (background color)
 	dirty      bool      // Whether this surface needs re-rendering
 	dirtyRects []Rect    // Specific regions that changed (empty = whole surface)
@@ -217,6 +218,13 @@ func (s *Surface) SetAlpha(a float32) {
 func (s *Surface) Alpha() float32 {
 	return s.alpha
 }
+
+// SetShade makes the surface a scrim: it darkens the cells beneath it toward
+// its own background by Alpha and keeps their glyphs.
+func (s *Surface) SetShade(on bool) { s.shade = on }
+
+// Shade reports whether the surface darkens instead of covering.
+func (s *Surface) Shade() bool { return s.shade }
 
 // Resize resizes the surface's cell buffer and marks dirty.
 func (s *Surface) Resize(w, h int) {

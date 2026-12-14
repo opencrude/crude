@@ -23,10 +23,8 @@ func (m Model) ReferenceChips(width int) []ReferenceChip {
 	if len(refs) == 0 {
 		return nil
 	}
-	x, end := m.theme.Spacing.PadLR, width-m.theme.Spacing.PadLR
-	if m.answer {
-		x, end = 0, width
-	}
+	x, inner := m.inputGeometry(width)
+	end := x + inner
 	row := m.mentionOffset() + m.separatorRows()
 	start := min(m.attachmentOffset, len(refs)-1)
 	chips := make([]ReferenceChip, 0, min(len(refs), 8))

@@ -367,3 +367,62 @@ func TestFooterRepaintClearsReplacedNavigation(t *testing.T) {
 		t.Fatal("empty projection retained footer ink or actions")
 	}
 }
+
+// Icons and names are parts of one button, including the cells between
+// labels. Short screens and notices must not displace any destination.
+func TestDockSharesTheStripAsWidePressAreas(t *testing.T) {
+	th := theme.DefaultDark()
+	dock := []Segment{
+		{Text: "Files", Icon: "F", Action: "phone.files"},
+		{Text: "Agents", Icon: "A", Action: "phone.agents", Active: true},
+		{Text: "Tabs", Icon: "T", Action: "phone.tabs"},
+		{Text: "More", Icon: "M", Action: "footer-more"},
+		{Text: "Edit", Icon: "E", Action: "phone.edit"},
+		{Text: "Save", Icon: "S", Action: "phone.save"},
+	}
+	for _, size := range []ui.Size{{W: 45, H: 3}, {W: 45, H: 2}, {W: 32, H: 2}, {W: 45, H: 1}} {
+		screen := New(th, ui.DefaultRegistry())
+		screen.SetProjection(Projection{Dock: dock, Phone: true})
+		host := ui.NewHost(th, screen)
+		host.Resize(size.W, size.H)
+		buf := surface.NewCellBuffer(size.W, size.H)
+		host.Paint(buf)
+		x := 0
+		for _, item := range dock {
+			r, ok := screen.SegmentBounds(item.Action)
+			if !ok || r.X != x || r.H != size.H || r.W < size.W/len(dock) || r.W > size.W/len(dock)+1 {
+				t.Fatalf("%+v %s: %+v", size, item.Text, r)
+			}
+			if r.W >= 7 && size.H >= 2 {
+				for y, want := range []string{item.Icon, item.Text} {
+					if got := strings.TrimSpace(rowText(buf, size.H-2+y)[x : x+r.W]); got != want {
+						t.Fatalf("row %d: %q, want %q", y, got, want)
+					}
+				}
+			}
+			for y := range r.H {
+				for _, at := range []int{x, x + r.W - 1} {
+					res := host.Handle(tea.MouseClickMsg{X: at, Y: y, Button: tea.MouseLeft})
+					if res.Cmd == nil || res.Cmd().(ActionMsg).Action != item.Action {
+						t.Fatalf("%d,%d missed %s", at, y, item.Text)
+					}
+				}
+			}
+			x += r.W
+		}
+		if x != size.W {
+			t.Fatalf("dock stops at %d/%d", x, size.W)
+		}
+		screen.SetProjection(Projection{Dock: dock, Phone: true, Left: []Segment{{Text: "Copied", Role: ui.ColorMuted}}})
+		host.MarkLayout()
+		host.Paint(buf)
+		if !strings.Contains(rowText(buf, 0), "Copied") {
+			t.Fatalf("missing notice: %q", rowText(buf, 0))
+		}
+		for _, item := range dock {
+			if r, ok := screen.SegmentBounds(item.Action); !ok || r.Y != min(1, size.H-1) || r.Y+r.H != size.H {
+				t.Fatalf("notice lost %s: %+v", item.Text, r)
+			}
+		}
+	}
+}

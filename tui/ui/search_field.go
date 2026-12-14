@@ -32,6 +32,9 @@ type SearchField struct {
 // (TextEditorProvider).
 func (s *SearchField) TextEditor() TextClipboardTarget { return s.field }
 
+// AcceptsText is true: the person types the query.
+func (s *SearchField) AcceptsText() bool { return true }
+
 // NewSearchField creates a debounced single-line search input.
 func NewSearchField(id ComponentID, tokens *TokenSet) *SearchField {
 	s := &SearchField{

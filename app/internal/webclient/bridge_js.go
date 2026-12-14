@@ -99,6 +99,8 @@ func (p pageEvents) Notify(n termstream.Notification) {
 
 func (p pageEvents) Withdraw(key string) { p.send("withdraw", key) }
 
+func (p pageEvents) Keyboard(show bool) { p.send("keyboard", show) }
+
 func sizeFromJS(o js.Value) termstream.Size {
 	number := func(name string) int {
 		v := o.Get(name)

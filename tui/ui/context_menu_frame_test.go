@@ -409,3 +409,39 @@ func TestSearchableContextMenuKeepsCommandsAtBottom(t *testing.T) {
 		t.Fatalf("short menu lost its final command: %q", plainRow(surf, 5))
 	}
 }
+
+// A menu opened for a finger gives every row two lines: the label on the
+// first, and a press on either line chooses the row. A mouse menu keeps one
+// line per row.
+func TestTouchContextMenuRowsAreTwoLinesTall(t *testing.T) {
+	menu := func(touch bool) *ContextMenuState {
+		return &ContextMenuState{Touch: touch, Sections: []ContextMenuSection{
+			{Items: []ContextMenuItem{{Label: "Problems"}, {Label: "Git"}}},
+			{Items: []ContextMenuItem{{Label: "Workspace"}}},
+		}}
+	}
+	mouseH := ContextMenuPopupHeight(menu(false))
+	st := menu(true)
+	surf, cw := renderContextMenuFrame(t, st)
+	if got := ContextMenuPopupHeight(st); got != (mouseH-2)*2+2 {
+		t.Fatalf("touch menu height %d, mouse %d", got, mouseH)
+	}
+	// Inside the border: Problems, Git, a divider, Workspace, two lines each.
+	for row, label := range map[int]string{1: "Problems", 3: "Git", 7: "Workspace"} {
+		if !rowContains(surf, row, label) || rowContains(surf, row+1, label) {
+			t.Fatalf("row %d does not show %q on its first line only:\n%s\n%s", row, label, plainRow(surf, row), plainRow(surf, row+1))
+		}
+	}
+	for y, want := range map[int]string{2: "Problems", 4: "Git", 8: "Workspace"} {
+		payload, _, ok := ContextMenuRowAt(cw, 2, y)
+		if item, _ := payload.Item(); !ok || item.Label != want {
+			t.Fatalf("a press on line %d chose %+v, want %s", y, payload, want)
+		}
+	}
+	if !SelectContextMenuRowAt(cw, 2, 4) {
+		t.Fatal("the second line of Git is not a row")
+	}
+	if _, row, ok := ContextMenuSelection(cw); !ok || row != 3 {
+		t.Fatalf("the selected row starts on line %d, want 3", row)
+	}
+}

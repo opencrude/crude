@@ -113,7 +113,9 @@ func (c *Compositor) Composite() {
 		}
 		absX, absY := s.AbsolutePosition()
 		buf := s.Buffer()
-		if s.Alpha() < 1.0 {
+		if s.Shade() {
+			surface.Shade(c.back, absX, absY, buf, s.Alpha())
+		} else if s.Alpha() < 1.0 {
 			surface.BlendAlpha(c.back, absX, absY, buf, s.Alpha())
 		} else {
 			surface.Blit(c.back, absX, absY, buf, nil)

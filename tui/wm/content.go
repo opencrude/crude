@@ -25,6 +25,9 @@ type RenderContext struct {
 	// TerminalBlurred means the containing terminal has lost OS focus.
 	TerminalBlurred bool
 
+	// Touch means the person points with a finger (ui.Host.SetCoarsePointer).
+	Touch bool
+
 	// SpinFrame is the current animation frame counter (for spinners, blink).
 	SpinFrame int
 

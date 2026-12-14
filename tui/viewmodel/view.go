@@ -37,6 +37,7 @@ func (m *App) View() tea.View {
 	m.renderCtx.ViewportWidth = m.usableWidth()
 	m.renderCtx.SpinFrame = m.SpinFrame
 	m.renderCtx.TerminalBlurred = m.terminals.blurred
+	m.renderCtx.Touch = m.viewer.touch
 	m.syncRenderFocus()
 	m.configureShell()
 	m.prepareShellSurface()
@@ -223,6 +224,7 @@ func (m *App) configureShell() {
 	m.syncPaneWindowFocus()
 	m.syncEditorTabPresentation()
 	m.syncPaneWindows()
+	m.syncDrawer()
 	lay := m.computeContentLayout()
 	m.panes.layout.configureMessages()
 	frame := m.frameInsets()
@@ -230,10 +232,10 @@ func (m *App) configureShell() {
 	// Persistent top chrome is inset by the shell frame; frame rows/columns
 	// stay background-painted. Bottom rows belong to content now.
 	m.shell.setSlot(shellHeaderSlot, true, ui.Rect{
-		X: frame.Left, Y: frame.Top, W: m.width - frame.Left - frame.Right, H: 2,
+		X: frame.Left, Y: frame.Top, W: m.width - frame.Left - frame.Right, H: m.headerRows(),
 	})
 	m.shell.setSlot(shellFooterSlot, true, ui.Rect{
-		X: frame.Left, Y: m.height - frame.Bottom - 2, W: m.width - frame.Left - frame.Right, H: 2,
+		X: frame.Left, Y: m.height - frame.Bottom - m.footerRows(), W: m.width - frame.Left - frame.Right, H: m.footerRows(),
 	})
 
 	// Activity bar: always-on left rail below the global application header.
@@ -532,8 +534,17 @@ func (m *App) configureHeaderScreen() {
 	nav := m.statusHeaderNavSegments()
 	if m.compactShell() {
 		nav = left[:1]
+		menu := shellheader.Segment{Text: "☰ Menu", Short: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}
+		back := shellheader.Segment{Text: "← Back", Role: ui.ColorFg, Action: "navigation.back"}
+		if m.phoneChrome() {
+			nerd := panelchrome.NerdFont(m.Theme)
+			menuIcon := ui.ActionIcon{Text: "☰", Nerd: "\uf0c9"}.ForFont(nerd)
+			arrow := ui.ActionIcon{Text: "‹", Nerd: "\uf053"}.ForFont(nerd)
+			menu.Text, menu.Short, menu.Tooltip = "  "+menuIcon+"  ", menuIcon, "Menu"
+			back.Text, back.Short, back.Tooltip, back.Role = "  "+arrow+" Back ", "Back", "Back", ui.ColorAccent
+		}
+		left = []shellheader.Segment{menu}
 		if m.sidebarHostVisible() {
-			nav = []shellheader.Segment{{Text: "← Back", Role: ui.ColorFg, Action: "navigation.back"}}
 			right = slices.DeleteFunc(right, func(s shellheader.Segment) bool {
 				return s.Action != errandHeaderAction && s.Action != shellheader.ConnectionSignalAction
 			})
@@ -541,9 +552,15 @@ func (m *App) configureHeaderScreen() {
 			if m.activity.view == activityFiles {
 				name = "Files"
 			}
-			right = append([]shellheader.Segment{{Text: name, Role: ui.ColorFg}}, right...)
+			title := shellheader.Segment{Text: name, Role: ui.ColorFg}
+			if m.phoneChrome() {
+				// Keep Back and the drawer at opposite edges of the page.
+				left[0], nav, right = back, []shellheader.Segment{title}, append(right, menu)
+			} else {
+				nav = []shellheader.Segment{back}
+				right = append([]shellheader.Segment{title}, right...)
+			}
 		}
-		left = []shellheader.Segment{{Text: "☰ Menu", Short: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}}
 	}
 	if m.headerScreen.SetProjection(shellheader.Projection{
 		ModelName: m.sessions.modelName,
@@ -556,6 +573,7 @@ func (m *App) configureHeaderScreen() {
 		RightSegments: right,
 		Connection:    health.brand,
 		Remote:        health.remote,
+		Phone:         m.phoneChrome(),
 	}) || m.headerScreen.NeedsAnimation() {
 		m.rootHost.MarkComponentPaint(m.headerScreen.ID())
 	}

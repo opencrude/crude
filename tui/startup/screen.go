@@ -175,7 +175,13 @@ func (s *screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	margin := min(4, max(0, (r.W-rendering.VisibleWidth(ui.BannerText()[0]))/2))
 	w := min(76, max(0, r.W-2*margin))
 	h := min(24, max(0, r.H-2))
-	s.content = ui.Rect{X: max(0, (r.W-w)/2), Y: max(0, (r.H-h)/2), W: w, H: h}
+	y := max(0, (r.H-h)/2)
+	if ui.CompactWidth(r.W) {
+		// A phone is tall and narrow: start at the top and give the rest of
+		// the height to the workspace list instead of blank rows around it.
+		h, y = r.H, 0
+	}
+	s.content = ui.Rect{X: max(0, (r.W-w)/2), Y: y, W: w, H: h}
 	c := s.content
 	if s.mode == picking {
 		fw, fh := min(112, max(0, r.W-2)), min(34, max(0, r.H-3))

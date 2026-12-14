@@ -322,7 +322,18 @@ func TestBrowserPageScripts(t *testing.T) {
 	}
 
 	keys := `import assert from 'node:assert/strict';
-const {softKey} = await import(process.argv[1]);
+const {fitGrid, softKey} = await import(process.argv[1]);
+// Redmi, 1080px across. Do not lose the last two columns, clip the
+// dock on fullscreen changes or pin the short header to the cutout.
+const cell = {width:24/2.75, height:42/2.75};
+for (const h of [731, 851, 821, 354, 312, 731]) {
+  const grid = fitGrid({width:392.72729, height:h}, cell, 2.75, true);
+  assert.equal(grid.cols, 45);
+  assert.ok(grid.top + grid.rows * cell.height <= h + 0.19);
+  if (h < 400) assert.ok(grid.top >= 9);
+  else assert.equal(grid.rows, Math.floor(h/cell.height));
+}
+assert.deepEqual(fitGrid({width:320,height:144}, {width:8,height:16}, 1, false), {cols:40,rows:9,top:0});
 const edits = [
   {inputType:'insertText', data:'a'}, {inputType:'insertText', data:'s'},
   {inputType:'deleteContentBackward'}, {inputType:'insertText', data:'سلام'},

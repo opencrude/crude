@@ -4,8 +4,8 @@
 // mouse, keyboard helpers, Kitty images, notifications, the clipboard and the
 // pairing screens.
 
-import { softKey } from './input.js';
-import { init, Terminal, FitAddon } from './ghostty-web.js';
+import { fitGrid, softKey } from './input.js';
+import { init, Terminal } from './ghostty-web.js';
 import { pairingFingerprint, socketURL } from './pairing.js';
 
 // Kitty Unicode placeholder cells: U+10EEEE followed by row, column and
@@ -194,6 +194,8 @@ function defaultDeviceName() {
 // ---------------------------------------------------------------------------
 // Terminal: ghostty-web plus the parts it leaves to the page.
 
+const themeColor = document.querySelector('meta[name="theme-color"]');
+
 class TerminalView {
   constructor(host) {
     this.host = host;
@@ -207,7 +209,7 @@ class TerminalView {
     this.fontSize = Number(localStorage.getItem('crude.fontSize')) || (touch.matches ? 14 : 15);
     this.term = new Terminal({
       fontSize: this.fontSize,
-      fontFamily: '"JetBrains Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace',
+      fontFamily: '"Crude Mono", "JetBrains Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace',
       cursorBlink: true,
       scrollback: 5000,
       smoothScrollDuration: 0,
@@ -216,8 +218,6 @@ class TerminalView {
         selectionBackground: '#3a4458', selectionForeground: '#ffffff',
       },
     });
-    this.fit = new FitAddon();
-    this.term.loadAddon(this.fit);
     // Ghostty focuses its editable host on open. Do not summon a keyboard
     // over the first tap on a phone, including after a page reload.
     this.wrapper.inert = true;
@@ -244,7 +244,45 @@ class TerminalView {
     this.installTouch();
     new ResizeObserver(() => this.refit()).observe(this.wrapper);
     window.visualViewport?.addEventListener('resize', () => this.followViewport());
+    this.element.addEventListener('focusin', () => this.followKeyboard());
+    this.element.addEventListener('focusout', () => queueMicrotask(() => this.followKeyboard()));
     this.followViewport();
+  }
+
+  // The strip above the terminal (a camera cutout, the browser's bar) takes
+  // the color of Crude's header row, as a native app's status bar does.
+  // One pixel is read at most four times a second, after new output.
+  scheduleTint() {
+    if (this.tintTimer) return;
+    this.tintTimer = setTimeout(() => {
+      this.tintTimer = 0;
+      const canvas = this.element.querySelector('canvas');
+      if (!canvas || canvas.width < 2 || canvas.height < 2) return;
+      const [r, g, b] = canvas.getContext('2d').getImageData(1, 1, 1, 1).data;
+      const color = `rgb(${r}, ${g}, ${b})`;
+      if (color === this.tint) return;
+      this.tint = color;
+      document.documentElement.style.setProperty('--tint', color);
+      themeColor.content = color;
+    }, 250);
+  }
+
+  // The key bar shows on a touch screen only while the on-screen keyboard
+  // is up: Esc, Tab and arrows help while typing. Otherwise its row goes
+  // to the terminal; Crude's own dock and drawer move around.
+  followKeyboard() {
+    const vv = window.visualViewport;
+    const focused = this.element.contains(document.activeElement);
+    const up = focused && (!vv || vv.height < screen.height * 0.72);
+    document.body.classList.toggle('typing', !touch.matches || up);
+  }
+
+  // Crude asks for the keyboard when the focus moves into text and puts it
+  // away when the focus leaves text.
+  showKeyboard(show) {
+    if (!touch.matches) return;
+    if (show) this.focusKeyboard();
+    else if (this.element.contains(document.activeElement)) document.activeElement.blur();
   }
 
   mode(number) {
@@ -276,8 +314,15 @@ class TerminalView {
   }
 
   refit() {
-    this.fit.fit();
-    this.images.resize();
+    // Our container is independent of the canvas. Fit each resize, including
+    // consecutive fullscreen and cutout updates. Ghostty overlays its scroll
+    // thumb; reserving a desktop scrollbar here would waste two columns.
+    const rect = this.wrapper.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const { cols, rows, top } = fitGrid(rect, this.metrics(), window.devicePixelRatio || 1, touch.matches);
+    this.wrapper.style.setProperty('--grid-top', `${top}px`);
+    if (cols !== this.term.cols || rows !== this.term.rows) this.term.resize(cols, rows);
+    else this.images.resize();
   }
 
   // The on-screen keyboard shrinks the visual viewport; the terminal follows
@@ -287,10 +332,12 @@ class TerminalView {
     const height = vv ? vv.height : window.innerHeight;
     document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
     if (vv) window.scrollTo(0, 0);
+    this.followKeyboard();
   }
 
   write(bytes) {
     this.term.write(bytes);
+    this.scheduleTint();
   }
 
   setFontSize(size) {
@@ -427,8 +474,41 @@ class TerminalView {
     }, capture);
   }
 
+  // A press shows a short ripple under the finger, so even a small target
+  // answers at once.
+  ripple(x, y) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    const rect = this.wrapper.getBoundingClientRect();
+    const dot = document.createElement('span');
+    dot.className = 'ripple';
+    dot.style.left = `${x - rect.left}px`;
+    dot.style.top = `${y - rect.top}px`;
+    dot.addEventListener('animationend', () => dot.remove());
+    dot.addEventListener('animationcancel', () => dot.remove());
+    this.wrapper.append(dot);
+    return dot;
+  }
+
+  // The first tap on a phone browser takes the whole screen: the address
+  // bar and the status bar go, and the terminal gets their rows. Leaving
+  // full screen is kept for the rest of the visit.
+  enterFullScreen() {
+    const page = document.documentElement;
+    if (!touch.matches || document.fullscreenElement || !page.requestFullscreen) return;
+    if (!matchMedia('(display-mode: browser)').matches || sessionStorage.getItem('crude.windowed')) return;
+    page.requestFullscreen({ navigationUI: 'hide' }).then(() => {
+      const left = () => {
+        if (document.fullscreenElement) return;
+        sessionStorage.setItem('crude.windowed', '1');
+        document.removeEventListener('fullscreenchange', left);
+      };
+      document.addEventListener('fullscreenchange', left);
+    }, () => {});
+  }
+
   // Touch: a tap clicks where the shell tracks the mouse and opens the
-  // keyboard where it does not; a drag scrolls; a long press is a right
+  // keyboard where it does not; a vertical drag scrolls; a horizontal swipe
+  // goes to Crude, which opens or closes its drawer; a long press is a right
   // click; two fingers change the text size.
   installTouch() {
     let start = null;
@@ -448,7 +528,7 @@ class TerminalView {
       }
       if (event.touches.length !== 1) return;
       const p = point(event.touches[0]);
-      start = { ...p, lastY: p.y, moved: false, pressed: false, remainder: 0 };
+      start = { ...p, lastX: p.x, lastY: p.y, moved: false, pressed: false, remainder: 0, axis: '', dot: this.ripple(p.x, p.y) };
       pressTimer = setTimeout(() => {
         if (!start || start.moved) return;
         start.pressed = true;
@@ -471,8 +551,17 @@ class TerminalView {
       event.preventDefault();
       const p = point(event.touches[0]);
       if (!start.moved && Math.hypot(p.x - start.x, p.y - start.y) < 10) return;
+      if (!start.moved) {
+        start.axis = Math.abs(p.x - start.x) > Math.abs(p.y - start.y) ? 'x' : 'y';
+        start.dot?.remove();
+      }
       start.moved = true;
       clearTimeout(pressTimer);
+      start.lastX = p.x;
+      if (start.axis === 'x') {
+        start.lastY = p.y;
+        return;
+      }
       const height = this.metrics().height;
       start.remainder += (start.lastY - p.y) / height;
       start.lastY = p.y;
@@ -496,13 +585,21 @@ class TerminalView {
       }
       if (!start) return;
       const tap = !start.moved && !start.pressed;
-      const { x, y } = start;
+      const { x, y, axis, lastX, lastY } = start;
       start = null;
+      if (axis === 'x') {
+        const dx = lastX - x;
+        if (Math.abs(dx) >= 56 && Math.abs(dx) > 1.5 * Math.abs(lastY - y)) {
+          navigator.vibrate?.(6);
+          this.host.viewerEvent('gesture', dx > 0 ? 'swipe-right' : 'swipe-left');
+        }
+      }
       if (!tap) {
         event.preventDefault();
         return;
       }
       event.preventDefault();
+      this.enterFullScreen();
       if (this.tracking) {
         const { col, row } = this.cellAt(x, y);
         this.mouse(0, col, row, false);
@@ -513,6 +610,7 @@ class TerminalView {
     }, options);
     this.wrapper.addEventListener('touchcancel', () => {
       clearTimeout(pressTimer);
+      start?.dot?.remove();
       start = null;
       pinch = null;
     }, options);
@@ -581,11 +679,10 @@ class ImageLayer {
   resize() {
     const canvas = this.view.term.renderer?.getCanvas();
     if (!canvas) return;
-    const ratio = window.devicePixelRatio || 1;
     this.canvas.style.width = canvas.style.width;
     this.canvas.style.height = canvas.style.height;
-    this.canvas.width = Math.round(canvas.clientWidth * ratio);
-    this.canvas.height = Math.round(canvas.clientHeight * ratio);
+    this.canvas.width = canvas.width;
+    this.canvas.height = canvas.height;
     this.painted = true; // a resized canvas is blank; paint again
     this.schedule();
   }
@@ -780,6 +877,19 @@ class App {
     this.installKeys();
     this.installPage();
     notifications.install((key) => this.handle?.event('activated', key));
+    // Crude lays out for the device the person uses now: a finger gets
+    // touch controls, a mouse gets shortcut hints.
+    this.pointer = touch.matches ? 'touch' : 'mouse';
+    window.addEventListener('pointerdown', (event) => {
+      const pointer = event.pointerType === 'mouse' ? 'mouse' : 'touch';
+      if (pointer === this.pointer) return;
+      this.pointer = pointer;
+      this.viewerEvent('pointer', pointer);
+    }, { capture: true, passive: true });
+  }
+
+  viewerEvent(kind, key) {
+    if (this.connected) this.handle?.event(kind, key);
   }
 
   async start() {
@@ -887,6 +997,7 @@ class App {
         this.view.term.reset();
         this.view.refit();
         handle.resize(this.view.size());
+        handle.event('pointer', this.pointer);
         if (notifications.state()) handle.event(notifications.state(), '');
         $('notify-button').hidden = !notifications.supported || Notification.permission !== 'default';
         if (!touch.matches) this.view.focusKeyboard();
@@ -905,6 +1016,9 @@ class App {
         break;
       case 'clipboard':
         copyText(data);
+        break;
+      case 'keyboard':
+        this.view.showKeyboard(data);
         break;
       case 'notify':
         notifications.show(data);
@@ -1052,13 +1166,23 @@ class App {
   }
 }
 
+// loadFont waits for the terminal font, so the first frame measures its
+// cells with it. A font that does not load leaves the system monospace font.
+async function loadFont() {
+  try {
+    await Promise.all(['400', '700'].map((weight) => document.fonts.load(`${weight} 16px "Crude Mono"`)));
+  } catch (error) {
+    console.warn('Crude Mono did not load', error);
+  }
+}
+
 async function main() {
   try {
     if (!window.isSecureContext || !globalThis.crypto?.subtle) {
       fail('Use the HTTPS address of this computer to pair this browser.');
       return;
     }
-    const [client] = await Promise.all([loadClient(), init()]);
+    const [client] = await Promise.all([loadClient(), init(), loadFont()]);
     const app = new App(client);
     await app.start();
   } catch (error) {

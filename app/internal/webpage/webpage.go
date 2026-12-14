@@ -71,6 +71,7 @@ var contentTypes = map[string]string{
 	".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
 	".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm",
 	".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json",
+	".woff2": "font/woff2",
 }
 
 // loadSite collects the page files: static holds the hand-written page and
@@ -129,7 +130,7 @@ func securityHeaders(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; "+
-		"img-src 'self' data: blob:; connect-src "+connect+"; manifest-src 'self'; worker-src 'self'; "+
+		"img-src 'self' data: blob:; font-src 'self'; connect-src "+connect+"; manifest-src 'self'; worker-src 'self'; "+
 		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")

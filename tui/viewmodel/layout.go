@@ -29,7 +29,8 @@ type LayoutInfo struct {
 // preview message already carries the full frame; adding would double every
 // untouched side on each edit.
 func (m *App) frameInsets() theme.Insets {
-	if m == nil || m.Theme == nil {
+	if m == nil || m.Theme == nil || m.phoneChrome() {
+		// A phone has no cell to spare: its margins are automatic and zero.
 		return theme.Insets{}
 	}
 	if m.frameOverlay != nil {
@@ -101,10 +102,34 @@ func (m *App) frameBottomRow() int { return m.frameInsets().Bottom }
 // Legacy value: 0. The viewmodel folds it into the sidebar/content origin.
 func (m *App) frameLeftCol() int { return m.frameInsets().Left }
 
-// shellTopRow is the first row of the sidebar chrome (activity rail and
-// content tree): the global header (content + separator rows) ends just
-// above it. Legacy constant: 3.
-func (m *App) shellTopRow() int { return m.frameTopRow() + 2 }
+// shellTopRow is the first row beneath the global header.
+func (m *App) shellTopRow() int { return m.frameTopRow() + m.headerRows() }
+
+// A tall touch header centres its controls in a three-row tap area. On a
+// short grid the browser supplies the small inset above a single line.
+func (m *App) headerRows() int {
+	if !m.phoneChrome() {
+		return 2
+	}
+	if m.height < 28 {
+		return 1
+	}
+	return 3
+}
+
+// A touch dock stacks icons over labels unless the keyboard leaves too
+// little room. The desktop uses its second row for the progress rule.
+func (m *App) footerRows() int {
+	if m.phoneChrome() {
+		switch {
+		case m.height >= 32:
+			return 3 // about 46 px at the default phone text size
+		case m.height < 18:
+			return 1
+		}
+	}
+	return 2
+}
 
 // chromeTopRow is the anchor shared by the tab bar, chat area, deck, and
 // input stack: shellTopRow plus the two tab-bar rows when visible.
@@ -117,8 +142,8 @@ func (m *App) chromeTopRow() int {
 	return top
 }
 
-// chromeBottomRows includes the footer separator/content rows and frame.
-func (m *App) chromeBottomRows() int { return 2 + m.frameBottomRow() }
+// chromeBottomRows includes the footer rows and the frame.
+func (m *App) chromeBottomRows() int { return m.footerRows() + m.frameBottomRow() }
 
 func (m *App) computeLayout() LayoutInfo {
 	frame := m.frameInsets()

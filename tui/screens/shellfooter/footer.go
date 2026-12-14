@@ -43,6 +43,11 @@ type Segment struct {
 type Projection struct {
 	Left  []Segment
 	Right []Segment
+	// Dock is the touch navigation bar of a phone. Its destinations share the
+	// entire width evenly, each centred in its own press area. A dock
+	// replaces the guidance of Left: a finger has no shortcut keys.
+	Dock  []Segment
+	Phone bool // touch strip, without the desktop divider
 	// ReserveGuidance keeps the right strip from moving when a view's
 	// live status changes length.
 	ReserveGuidance bool
@@ -75,6 +80,8 @@ type Screen struct {
 	rightFit     segmentFit
 	ranked       []Segment
 	progress     *ui.ProgressRule
+	row          int              // the strip's row: 1 under the rule, 0 alone
+	surface      ui.SemanticColor // the strip's background
 }
 
 func New(th *theme.Theme, _ *ui.ActionRegistry) *Screen {
@@ -82,7 +89,7 @@ func New(th *theme.Theme, _ *ui.ActionRegistry) *Screen {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
-	return &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, progress: ui.NewProgressRule("shell/footer/progress", tokens)}
+	return &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, progress: ui.NewProgressRule("shell/footer/progress", tokens), row: 1, surface: ui.ColorBg}
 }
 
 // Children returns the actions fitted into the footer.
@@ -90,7 +97,8 @@ func (s *Screen) Children() []ui.Component { return s.actions.Children() }
 
 func (s *Screen) SetProjection(projection Projection) bool {
 	changed := !slices.Equal(s.projection.Left, projection.Left) || !slices.Equal(s.projection.Right, projection.Right) ||
-		s.projection.ReserveGuidance != projection.ReserveGuidance || s.projection.Progress != projection.Progress
+		!slices.Equal(s.projection.Dock, projection.Dock) ||
+		s.projection.ReserveGuidance != projection.ReserveGuidance || s.projection.Progress != projection.Progress || s.projection.Phone != projection.Phone
 	s.layoutDirty = s.layoutDirty || changed
 	s.projection = projection
 	s.progress.SetActive(projection.Progress)
@@ -112,7 +120,18 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	old := s.Bounds()
 	s.SetBounds(r)
-	s.progress.Layout(ctx, ui.Rect{W: r.W, H: min(1, r.H)})
+	s.row, s.surface = 1, ui.ColorBg
+	if r.H == 1 || s.projection.Phone || len(s.projection.Dock) > 0 {
+		s.row, s.surface = 0, ui.ColorPopupBg
+	}
+	progress := ui.Rect{W: r.W, H: 1}
+	if r.H < 2 || s.row == 0 && !s.projection.Progress {
+		progress = ui.Rect{}
+	}
+	if r.H >= 2 && s.projection.Progress {
+		s.row = 1
+	}
+	s.progress.Layout(ctx, progress)
 	generation := rendering.WidthProfileGeneration()
 	if !s.layoutDirty && old.W == r.W && old.H == r.H && generation == s.widthProfile {
 		return
@@ -120,7 +139,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.layoutDirty, s.widthProfile = false, generation
 	s.actions.Begin(s.ID(), s.tokens)
 	s.guides, s.overflow = s.guides[:0], s.overflow[:0]
-	if !r.Empty() && r.H >= 2 {
+	if !r.Empty() {
 		s.layoutStrip(ctx, r.W)
 	}
 	s.actions.End()
@@ -131,16 +150,22 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	if r.Empty() || buf == nil {
 		return
 	}
-	bg := s.tokens.Color(ui.ColorBg)
+	bg := s.tokens.Color(s.surface)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	s.progress.Paint(buf, ox+r.X, oy+r.Y, ctx)
+	if s.row != 0 {
+		s.progress.Paint(buf, ox+r.X, oy+r.Y, ctx)
+	}
 	for _, guide := range s.guides {
-		buf.WriteString(ox+r.X+guide.x, oy+r.Y+1, guide.text, s.tokens.Color(guide.role), bg, 0)
+		buf.WriteString(ox+r.X+guide.x, oy+r.Y+s.row, guide.text, s.tokens.Color(guide.role), bg, 0)
 	}
 }
 
 func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 	leftRail, rightRail := ui.ShellContentRail(s.tokens, width)
+	if len(s.projection.Dock) > 0 {
+		s.layoutDock(ctx, width)
+		return
+	}
 	innerW := max(0, rightRail-leftRail)
 	// Preserve a bounded guidance/feedback group before fitting navigation.
 	// Panel destinations can overflow into More; a transient completion notice
@@ -211,6 +236,63 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 	s.layoutGroup(ctx, rightX, right, rightSeparator)
 }
 
+// layoutDock uses the full width, including the edges. Give every control
+// the same share. Drop all labels together before they run into each other.
+func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
+	dock := s.projection.Dock
+	h := s.Bounds().H
+	x, y := 0, 0
+	if len(s.projection.Left) > 0 {
+		// A temporary notice takes the first row, not a destination.
+		budget := width - 2
+		if h == 1 {
+			budget -= 3 * len(dock)
+		}
+		if left := s.leftFit.fit(s.projection.Left, budget, " · "); len(left) > 0 {
+			s.layoutGroup(ctx, 1, left, " · ")
+			if h > 1 {
+				y, h = 1, h-1
+			} else {
+				x = width - 3*len(dock)
+			}
+		}
+	}
+	area := width - x
+	labels := true
+	for _, segment := range dock {
+		if rendering.VisibleWidth(segment.Text)+1 > area/len(dock) {
+			labels = false
+			break
+		}
+	}
+	for i, segment := range dock {
+		w := area / len(dock)
+		if i < area%len(dock) {
+			w++
+		}
+		text, icon := segment.Text, segment.Icon
+		if !labels {
+			text, icon = dockIcon(segment), ""
+		}
+		ink := segment.Role
+		if segment.Active || segment.Attention {
+			ink = ui.ColorAccent
+		}
+		style := ui.SpanStyle{Ink: ink, Surface: s.surface, Active: segment.Active, Attention: segment.Attention,
+			IconAbove: icon, PadLeft: max(0, (w-rendering.VisibleWidth(text))/2), Tooltip: segment.Text}
+		s.actions.Place(ctx, ui.Rect{X: x, Y: y, W: w, H: h}, text, segment.Action, segment.TargetID, style)
+		x += w
+	}
+}
+
+// dockIcon is the narrow form of a destination: its icon, or its name.
+func dockIcon(segment Segment) string {
+	if segment.Icon != "" {
+		return segment.Icon
+	}
+	return segment.Text
+}
+
 // paintedGroupWidth measures the columns layoutGroup uses for a group. A pill
 // strip drops its trailing pad on the last pill so the strip's label and its
 // fill both end exactly on the shared rail instead of a column short of it.
@@ -250,9 +332,13 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 		if segment.Action == "" {
 			s.guides = append(s.guides, guideRun{x + pad, label, segment.Role})
 		} else {
-			style := ui.SpanStyle{Ink: segment.Role, Surface: ui.ColorBg, Fill: segment.FillRole,
+			style := ui.SpanStyle{Ink: segment.Role, Surface: s.surface, Fill: segment.FillRole,
 				Pill: segment.Pill, Active: segment.Active, Attention: segment.Attention, PadLeft: pad}
-			s.actions.Place(ctx, ui.Rect{X: x, Y: 1, W: w, H: 1}, label, segment.Action, segment.TargetID, style)
+			h := 1
+			if s.projection.Phone && len(s.projection.Dock) == 0 {
+				h = s.Bounds().H - s.row
+			}
+			s.actions.Place(ctx, ui.Rect{X: x, Y: s.row, W: w, H: h}, label, segment.Action, segment.TargetID, style)
 		}
 		x += w
 	}
@@ -272,8 +358,8 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 }
 
 func (s *Screen) Semantics() ui.Semantics {
-	parts := make([]string, 0, len(s.projection.Left)+len(s.projection.Right))
-	for _, segment := range append(append([]Segment(nil), s.projection.Left...), s.projection.Right...) {
+	parts := make([]string, 0, len(s.projection.Dock)+len(s.projection.Left)+len(s.projection.Right))
+	for _, segment := range append(append(append([]Segment(nil), s.projection.Dock...), s.projection.Left...), s.projection.Right...) {
 		parts = append(parts, segment.Text)
 	}
 	return ui.Semantics{Role: ui.RoleGroup, Label: strings.Join(parts, " ")}

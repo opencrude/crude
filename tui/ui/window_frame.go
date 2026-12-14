@@ -20,6 +20,10 @@ const (
 	FramePopover
 	// FrameWindow: full frame with title/close; content fills body.
 	FrameWindow
+	// FrameSheet is an edge sheet such as the phone navigation drawer. It has
+	// no title row and one border on its open (right) side; content fills
+	// the rest.
+	FrameSheet
 )
 
 // WindowFrame paints a single unified chrome around child content.
@@ -221,6 +225,13 @@ func (f *WindowFrame) Children() []Component {
 
 // Measure: content + chrome (title row + borders + optional pad).
 func (f *WindowFrame) Measure(ctx LayoutContext, cs Constraints) Size {
+	if f.role == FrameSheet {
+		inner := Size{W: max(1, cs.MaxW-1), H: cs.MaxH}
+		if f.content != nil {
+			inner = f.content.Measure(ctx, Constraints{MinW: max(0, cs.MinW-1), MaxW: inner.W, MinH: cs.MinH, MaxH: cs.MaxH})
+		}
+		return cs.ClampSize(Size{W: inner.W + 1, H: inner.H})
+	}
 	// Chrome: top border/title (1) + bottom border (1) + left/right borders (2)
 	// Content pad: 2 left + 2 right for dialog/popover
 	padX, padY := 0, 0
@@ -243,6 +254,15 @@ func (f *WindowFrame) Measure(ctx LayoutContext, cs Constraints) Size {
 // Layout assigns chrome and content rectangles.
 func (f *WindowFrame) Layout(ctx LayoutContext, r Rect) {
 	f.SetBounds(r)
+	if f.role == FrameSheet {
+		f.contentR = Rect{W: max(0, r.W-1), H: r.H}
+		f.closeR = Rect{}
+		f.titleActionRs, f.titleActionR = f.titleActionRs[:0], Rect{}
+		if f.content != nil {
+			f.content.Layout(ctx, f.contentR)
+		}
+		return
+	}
 	padX := 0
 	if f.role == FrameDialog || f.role == FramePopover {
 		padX = 2
@@ -307,6 +327,13 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 		FillRect(buf, 0, 0, Rect{X: ox, Y: oy, W: r.W, H: r.H}, cell.BlankCell(bg))
 	}
 	g := DefaultGlyphsFromTokens(f.tokens)
+	if f.role == FrameSheet {
+		edge := FirstRune(g.BorderV, '│')
+		for y := range r.H {
+			buf.Set(ox+r.W-1, oy+y, cell.NewCell(edge, borderFG, bg, 0))
+		}
+		return
+	}
 	// Corners and edges (rounded)
 	// top-left, top-right, bottom-left, bottom-right
 	hoverFG := borderFG

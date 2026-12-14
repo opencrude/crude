@@ -80,6 +80,22 @@ func TestScreenDividerConsumesBorderVGlyph(t *testing.T) {
 	}
 }
 
+func TestPhoneFileTreeHasNoSplitHandle(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Glyphs.BorderV = "!"
+	screen := shelltree.New(th, filetree.NewFileTreeModel(t.TempDir()))
+	host := ui.NewHost(th, screen)
+	host.Resize(44, 20)
+	buf := surface.NewCellBuffer(44, 20)
+	for _, touch := range []bool{false, true, false} {
+		host.SetCoarsePointer(touch)
+		host.Paint(buf)
+		if (buf.Get(43, 5).Char == '!') == touch {
+			t.Fatalf("touch=%v: wrong edge %q", touch, shelltree.PlainRow(buf, 5, 44))
+		}
+	}
+}
+
 // TestScreenDirIconConsumesTreeGlyphs verifies the file-tree directory icons
 // flow from the theme's TreeCollapsed/TreeExpanded glyph tokens through the
 // IconResolver into the painted rows.

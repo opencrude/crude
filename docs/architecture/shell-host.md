@@ -105,6 +105,45 @@ does not write a desktop sidebar preference. The shared footer fits actions
 for the active surface; Settings hints and active panel controls retain their
 normal layout.
 
+A browser viewer reports its pointing device (`hostterm.ViewerMsg`). With a
+finger, `ui.Host.SetCoarsePointer` lets a press in a container's empty space
+reach the nearest enabled control within two columns or one row
+(`ui.TouchTarget`), and `LayoutContext.Touch` gives keyboard hint rows to
+content. A finger on a phone-width screen (`App.phoneChrome`) also gets:
+
+- no frame margins: the Appearance margins apply to wider screens only;
+  the welcome cards span the screen without spacing rows, and the startup
+  chooser starts at the top and gives the rest of the height to the list;
+- no floating windows: **Open in window** (`openTabInWindow`) shows the tab
+  across the screen instead, so Tabs in the dock opens the workspace
+  overview like a page;
+- menus with two lines for each row (`ContextMenuState.Touch`,
+  `List.SetRowStride`): the label is on the first line and a press on
+  either line chooses the row;
+- a tinted header with full-height actions (`headerRows`). On a navigator,
+  Back moves to the leading edge, the title takes the centre and Menu moves
+  to the other edge. Files and the activity lists have no split handle;
+  selectable activity rows have two lines;
+- a touch dock (`footerRows`): Files, Agents, Tabs and More, plus Edit and
+  Save for a file. The actions divide the whole width into equal targets.
+  On tall screens the three-row hit area holds a selection mark, an icon
+  and a label. A notice takes the first row. A narrow strip uses icons only.
+  Short screens collapse the bars instead of hiding content;
+- a [framed composer](../reference/text-input.md#composer). Send or Stop
+  sits inside the field, not in the navigation strip;
+- the navigation drawer (`drawerFeature`, `screens/navdrawer`): Menu or a
+  swipe to the right slides a sheet in from the left over a scrim that
+  darkens the workspace. It lists `navigationDestinations`, the same list as
+  the desktop rail overflow, with badges and two-line touch rows. A tap on
+  the scrim closes it without pressing what lies behind; Esc and a swipe to
+  the left slide it out. A screen wider than a phone closes it. A moving
+  drawer requests a frame every 16 ms, bound to that sheet. It does not
+  wait for or accelerate the shell's idle maintenance clock;
+- the on-screen keyboard follows text focus: after each message the shell
+  asks the viewer to show the keyboard when the focus is on an editable file,
+  the composer, a terminal or a text field (`ui.TextEntry`), and to hide it
+  otherwise. A tap into text asks again.
+
 Rules:
 
 - `View()` first configures geometry/projections, refreshes Host layout and syncs

@@ -165,7 +165,7 @@ func TestPageSecurityHeaders(t *testing.T) {
 		h := get(s, http.MethodGet, target, nil).Header()
 		csp := h.Get("Content-Security-Policy")
 		for _, want := range []string{
-			"default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "frame-ancestors 'none'",
+			"default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "frame-ancestors 'none'", "font-src 'self'",
 			"connect-src 'self' data: ws://phone.example.ts.net wss://phone.example.ts.net",
 		} {
 			if !strings.Contains(csp, want) {

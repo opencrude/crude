@@ -309,7 +309,10 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 				if v.App.EditorState.Editor == nil || !strings.HasPrefix(v.App.EditorState.Editor.Value(), "FEATURE NEEDLE\n") {
 					return fmt.Errorf("connected editor content is not the tracked file")
 				}
-				// At 60 columns the tree leaves a deliberately clipped editor line.
+				// A phone-width shell shows Files or the editor, never both.
+				if v.App.compactShell() {
+					return featureVisualPaint(v, "tracked.txt")
+				}
 				return featureVisualPaint(v, "tracked.txt", "FEATURE")
 			})
 		} else {

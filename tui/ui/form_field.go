@@ -1209,7 +1209,7 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 	rows := ff.selectPanelHeight()
 	panel := Rect{X: controlX, Y: y + ff.overlayY, W: controlW, H: rows}
 	FillRect(buf, 0, 0, panel, cell.BlankCell(panelBG))
-	ff.paintSelectFrame(buf, panel, borderFG, panelBG)
+	PaintOutline(buf, panel, ff.tokens, borderFG, panelBG)
 	if ff.selectFilter != nil {
 		filterRow := Rect{X: contentX, Y: y + ff.overlayY + selectOverlayChrome, W: contentW, H: 1}
 		FillRect(buf, 0, 0, filterRow, cell.BlankCell(filterBG))
@@ -1231,30 +1231,6 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 	}
 	ff.selectList.Paint(buf, originX+r.X, originY+r.Y, ctx)
 	_ = form
-}
-
-func (ff *FormField) paintSelectFrame(buf *surface.CellBuffer, panel Rect, borderFG, bg cell.Color) {
-	if panel.W < 2 || panel.H < 2 {
-		return
-	}
-	g := DefaultGlyphsFromTokens(ff.tokens)
-	set := func(px, py int, ch rune) {
-		buf.Set(panel.X+px, panel.Y+py, cell.NewCell(ch, borderFG, bg, 0))
-	}
-	set(0, 0, FirstRune(g.CornerTL, '╭'))
-	set(panel.W-1, 0, FirstRune(g.CornerTR, '╮'))
-	set(0, panel.H-1, FirstRune(g.CornerBL, '╰'))
-	set(panel.W-1, panel.H-1, FirstRune(g.CornerBR, '╯'))
-	hBorder := FirstRune(g.BorderH, '─')
-	vBorder := FirstRune(g.BorderV, '│')
-	for col := 1; col < panel.W-1; col++ {
-		set(col, 0, hBorder)
-		set(col, panel.H-1, hBorder)
-	}
-	for row := 1; row < panel.H-1; row++ {
-		set(0, row, vBorder)
-		set(panel.W-1, row, vBorder)
-	}
 }
 
 func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, fg, muted, bg cell.Color) {

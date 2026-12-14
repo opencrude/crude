@@ -60,6 +60,7 @@ type Projection struct {
 	NavSegments []Segment
 	Connection  ConnectionState
 	Remote      bool
+	Phone       bool // large touch actions instead of a separator
 }
 
 type Segment struct {
@@ -139,7 +140,7 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 // SetProjection updates header content for the next paint.
 func (s *Screen) SetProjection(p Projection) bool {
 	old := s.proj
-	changed := old.ModelName != p.ModelName || old.YOLO != p.YOLO || old.StartTime != p.StartTime || old.Usage != p.Usage || old.ViewLabel != p.ViewLabel || old.Width != p.Width || old.Connection != p.Connection || old.Remote != p.Remote ||
+	changed := old.ModelName != p.ModelName || old.YOLO != p.YOLO || old.StartTime != p.StartTime || old.Usage != p.Usage || old.ViewLabel != p.ViewLabel || old.Width != p.Width || old.Connection != p.Connection || old.Remote != p.Remote || old.Phone != p.Phone ||
 		!slices.Equal(old.LeftSegments, p.LeftSegments) || !slices.Equal(old.RightSegments, p.RightSegments) ||
 		!slices.Equal(old.NavSegments, p.NavSegments)
 	s.layoutDirty = s.layoutDirty || changed
@@ -179,7 +180,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.runs = s.runs[:0]
 	left, right := ui.ShellContentRail(s.tokens, s.layoutWidth())
 	if !r.Empty() && (len(s.proj.LeftSegments) > 0 || len(s.proj.RightSegments) > 0) {
-		s.layoutSegments(ctx, left, right-left)
+		if s.proj.Phone {
+			s.layoutPhone(ctx, s.layoutWidth())
+		} else {
+			s.layoutSegments(ctx, left, right-left)
+		}
 	}
 	s.actions.End()
 }
@@ -190,17 +195,29 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		return
 	}
 	width := s.layoutWidth()
-	if s.proj.Remote {
-		buf.FillRect(surface.Rect{X: ox + b.X, Y: oy + b.Y, W: width, H: 1}, cell.Cell{
-			Char: ' ', Width: 1, BG: s.color(ui.ColorRemoteHeaderBg),
-		})
+	// The whole phone header is tappable, including the space above
+	// and below its centred labels. A remote keeps its identity color.
+	row := 0
+	if s.proj.Phone {
+		row = (b.H - 1) / 2
+	}
+	if s.proj.Phone || s.proj.Remote {
+		role := ui.ColorPopupBg
+		if s.proj.Remote {
+			role = ui.ColorRemoteHeaderBg
+		}
+		h := 1
+		if s.proj.Phone {
+			h = b.H
+		}
+		buf.FillRect(surface.Rect{X: ox + b.X, Y: oy + b.Y, W: width, H: h}, cell.BlankCell(s.color(role)))
 	}
 	leftRail, rightRail := ui.ShellContentRail(s.tokens, width)
 	innerW := max(rightRail-leftRail, 1)
 
 	if len(s.proj.LeftSegments) > 0 || len(s.proj.RightSegments) > 0 {
 		for _, run := range s.runs {
-			buf.WriteString(ox+b.X+run.x, oy+b.Y, run.text, run.fg, cell.NoColor, run.attr)
+			buf.WriteString(ox+b.X+run.x, oy+b.Y+row, run.text, run.fg, cell.NoColor, run.attr)
 		}
 	} else {
 		left, right := s.buildRuns(innerW)
@@ -214,7 +231,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	// Separator row
 	border := s.color(ui.ColorBorder)
 	sepY := oy + b.Y + 1
-	if b.H >= 2 {
+	if b.H >= 2 && !s.proj.Phone {
 		buf.WriteString(ox+b.X, sepY, strings.Repeat(string(ui.FirstRune(s.tokens.Glyphs().BorderH, '─')), max(0, b.W)), border, cell.NoColor, 0)
 	}
 }
@@ -256,6 +273,27 @@ func (s *Screen) color(role ui.SemanticColor) cell.Color {
 		return s.tokens.Color(role)
 	}
 	return cell.NoColor
+}
+
+// layoutPhone keeps the leading destination and trailing tools at the
+// edges. A navigator has a centred page title, not a second back button
+// between the menu and the title. Keep all actions in the same Host tree.
+func (s *Screen) layoutPhone(ctx ui.LayoutContext, width int) {
+	left := fitSegments(s.proj.LeftSegments, width, "")
+	s.layoutGroup(ctx, 0, left, "")
+	x := segmentWidth(left, "")
+	title := fitSegments(s.proj.NavSegments, max(0, width-x-2), " ")
+	titleW := segmentWidth(title, " ")
+	right := fitSegments(s.proj.RightSegments, max(0, width-x-titleW-3), "  ")
+	rightX := width - segmentWidth(right, "  ")
+	if len(title) > 0 && title[0].Action == ConnectionAction && rightX > x+titleW+1 {
+		rightX-- // same side inset as the leading menu icon
+	}
+	if len(title) > 0 && title[0].Action == "" {
+		x = max(x, min((width-titleW)/2, rightX-titleW-1))
+	}
+	s.layoutGroup(ctx, x, title, " ")
+	s.layoutGroup(ctx, rightX, right, "  ")
 }
 
 func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
@@ -311,6 +349,10 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 					style.ActivityText = strings.Replace(segment.Text, glyph, segment.Activity, 1)
 				}
 			}
+			h := 1
+			if s.proj.Phone {
+				style.Surface, h = ui.ColorPopupBg, s.Bounds().H
+			}
 			if s.proj.Remote {
 				style.Surface = ui.ColorRemoteHeaderBg
 			}
@@ -325,7 +367,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 					}
 				}
 			}
-			s.actions.Place(ctx, ui.Rect{X: x, W: width, H: 1}, segment.Text, segment.Action, segment.TargetID, style)
+			s.actions.Place(ctx, ui.Rect{X: x, W: width, H: h}, segment.Text, segment.Action, segment.TargetID, style)
 		}
 		x += width
 	}

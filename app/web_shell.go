@@ -68,7 +68,17 @@ func RunWebShell(home, device string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	input := hostterm.NewInput()
-	terminal := &hostterm.Terminal{Input: input, Output: out.OutputWriter(), Env: os.Environ(), Cols: size.Cols, Rows: size.Rows, Context: ctx}
+	// The page draws with the font it ships, which has the Nerd Font icons.
+	terminal := &hostterm.Terminal{Input: input, Output: out.OutputWriter(), Env: os.Environ(), Cols: size.Cols, Rows: size.Rows, Context: ctx, NerdFont: true}
+	// The shell asks for the on-screen keyboard when the focus moves into
+	// text and puts it away when the focus leaves text.
+	terminal.Keyboard = func(show bool) {
+		state := byte(0)
+		if show {
+			state = 1
+		}
+		_ = out.Write(termstream.KindKeyboard, []byte{state})
+	}
 	notifier := newWebNotifier(out)
 	// The pixel size reaches the shell as a terminal would report it, so
 	// images know the cell size from the first frame.
@@ -130,7 +140,14 @@ func pumpWebShellInput(frames *termstream.Reader, terminal *hostterm.Terminal, n
 			if err != nil {
 				return err
 			}
-			notifier.viewerEvent(event)
+			switch event.Kind {
+			case termstream.EventPointer:
+				terminal.SetTouch(event.Key == termstream.PointerTouch)
+			case termstream.EventGesture:
+				terminal.Gesture(event.Key)
+			default:
+				notifier.viewerEvent(event)
+			}
 		default:
 			return fmt.Errorf("web shell: unexpected frame %d", frame.Kind)
 		}
