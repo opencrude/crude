@@ -35,6 +35,15 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return model, tea.Batch(cmd, tab, next)
 }
 
+func (m *App) dispatchHostTabKey(msg tea.KeyPressMsg) tea.Cmd {
+	m.syncRootFocus()
+	if m.windowNavigationKey(msg) {
+		return nil
+	}
+	result := m.mainHost().Handle(msg)
+	return tea.Batch(result.Cmd, m.handleHostAction(result.Action))
+}
+
 func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	// Symbol documentation under the pointer is passive: a key retires it,
@@ -101,6 +110,15 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// key ownership keeps the explicit passthrough exceptions below.
 	if m.actionRegistry != nil {
 		if match := m.actionRegistry.MatchGlobal(msg); match != nil {
+			// The window retains page tabs for their drafts, not as shell navigation
+			// targets. Do not let a global shortcut focus a pane behind the modal.
+			if m.settingsWindowActive() && m.focusedPopup() == nil {
+				switch match.ID {
+				case "file.close", "app.quit", "settings.open":
+				default:
+					return m, m.dispatchHostTabKey(msg)
+				}
+			}
 			// Ctrl+O is also the folder picker's explicit selected-folder
 			// action. A focused modal owns that local contract; treating it as
 			// global "attach file" would replace the picker underneath it.
@@ -241,9 +259,7 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.handleSessionDeckEvent(msg)
 	}
 	if m.hostTabActive() && m.focusTarget() != FocusTree && m.focusTarget() != FocusTabBar && m.focusTarget() != FocusFloatingWindow && !m.termDockOwnsKeys() {
-		m.syncRootFocus()
-		result := m.mainHost().Handle(msg)
-		return m, tea.Batch(result.Cmd, m.handleHostAction(result.Action))
+		return m, m.dispatchHostTabKey(msg)
 	}
 	if m.termDockOwnsKeys() && m.focusedPopup() == nil {
 		return m.dispatchTermDockKey(msg)
@@ -1071,7 +1087,7 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	}
 	if page := m.activeSettingsPage(); page != nil && m.focusTarget() == FocusInput && m.focusedPopup() == nil {
 		m.syncRootFocus()
-		result := m.hostFor(page.ID()).Handle(msg)
+		result := m.mainHost().Handle(msg)
 		if result.Handled {
 			m.markSettingsChanged(page)
 		}

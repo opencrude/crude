@@ -21,13 +21,14 @@ back to its level, one Esc per level. Never put **Back** in the breadcrumb. The
 bottom panel names the page in its content because it has no tab strip. Every
 placement uses the main content background.
 
-With **Open Settings in a window**, the frame title names the active page. A
-**Categories** button opens a searchable menu from the same navigator. Do not
-mount a category tab strip or repeat the compact Categories link in the form.
+With **Open Settings in → Window**, one modal frame names the active page.
+Put search and the category list on the left and the selected form on the right.
+The divider adjusts their widths. Do not show tabs or a category popover. In
+compact windows, **Categories** returns from the form to the same navigator.
 
-- **Scope:** one Application / Workspace switch below Settings search or beside
-  **Categories** in the window. It
-  changes all open pages in place. Accounts always belong to the application.
+- **Scope:** one Application / Workspace switch below search in the shell
+  sidebar, or fixed at the bottom of the window's category list. It changes
+  all open pages in place. Accounts always belong to the application.
   Workspace pages name the workspace. In Application, a pencil or `W`
   marks a page with workspace choices.
 - **Page:** a short description and a quiet reset link. **Restore defaults**

@@ -32,6 +32,9 @@ type Memory struct {
 	SidebarHidden      bool                `json:"sidebar_hidden,omitempty"`
 	Activity           string              `json:"activity,omitempty"`
 	GitBranchFavorites map[string][]string `json:"git_branch_favorites,omitempty"`
+	// BeforeSettings is the displaced tool while the Settings sidebar is open.
+	BeforeSettings       string `json:"before_settings,omitempty"`
+	BeforeSettingsHidden bool   `json:"before_settings_hidden,omitempty"`
 	// Panes is the editor work this client had open in each docked pane,
 	// in visual left-to-right, top-to-bottom order. PaneLayout restores the
 	// split tree that held them.

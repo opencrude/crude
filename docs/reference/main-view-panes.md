@@ -339,10 +339,16 @@ Workspace in the one sidebar switch; every open Settings page follows it,
 except Accounts, which is always application-wide. At phone widths the
 navigator and page alternate in the content column.
 
-**Appearance → Layout → Open Settings in a window** groups the same page
-owners into one floating window. **Categories** switches the visible page and
-the scope switch stays in the window. Restore uses the current preference and
-last page. Turn off the preference to return to tabs on the next open.
+When the last Settings page closes, restore the previous sidebar and its
+visibility unless the user already chose another tool. Client view memory
+keeps the previous destination and visibility alongside the per-tool layout.
+
+**Appearance → Layout → Open Settings in** offers **Tabs** and **Window**.
+The next open uses the selected mode. Window groups the same page owners in
+one modal frame. A searchable category list and its bottom scope switch sit
+beside the selected form. Narrow windows alternate between list and form.
+Closing the frame closes all its pages, asking about unfinished editors one
+at a time. Restore uses the current preference and last page.
 
 In tab mode, use the existing tab actions to move a page into a split or pane window. The
 Settings tab menu also offers **Move to bottom panel**. The bottom panel uses

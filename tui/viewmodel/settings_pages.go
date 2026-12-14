@@ -256,8 +256,8 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 	}
 	m.removeSettingsDeck(body)
 	m.releaseSettingsPage(body)
-	if len(m.settings.pages) == 0 && m.activity.view == activitySettings && m.Tree != nil {
-		m.Tree.Visible = false
+	if len(m.settings.pages) == 0 {
+		m.restoreSettingsSidebar()
 	}
 	m.handleTabSwitch()
 	m.markSettingsChanged(body)
@@ -266,24 +266,32 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 	m.layoutSettingsFocus()
 }
 
+// Only return the borrowed sidebar if the user has not already moved on.
+func (m *App) restoreSettingsSidebar() {
+	if m.activity.view != activitySettings || m.Tree == nil {
+		return
+	}
+	m.Tree.Visible = !m.settings.priorHidden
+	m.setActivity(m.settings.priorView, false)
+	if !m.Tree.Visible && m.FocusStack.Top() == FocusTree {
+		m.FocusStack.Pop()
+	}
+}
+
 // openSettingsRail is the gear and Ctrl+,: the Settings sidebar with its
 // search focused, and the last page (General the first time).
 func (m *App) openSettingsRail() {
-	alreadyOpen := m.settingsWindowActive()
 	if body := m.settings.last; body != nil {
 		m.showSettingsPage(body)
 	} else {
 		m.openSettingsPage(settingsui.PageGeneral, "")
-	}
-	if m.settingsWindowActive() && !alreadyOpen {
-		return
 	}
 	m.focusSettingsNavigation()
 }
 
 func (m *App) focusSettingsNavigation() {
 	if m.settingsWindowActive() {
-		m.openWindowCategories()
+		m.focusWindowNavigation()
 		return
 	}
 	if m.compactSettings() {
@@ -407,6 +415,10 @@ func (m *App) settingsSidebarItems() []ui.ListItem {
 	} else if body := m.activeSettingsDeck(); body != nil {
 		active = body.Model().Page()
 	}
+	return settingsNavigationItems(nav, active)
+}
+
+func settingsNavigationItems(nav *settingsui.Model, active settingsui.Page) []ui.ListItem {
 	items := nav.NavigationItems()
 	for i := range items {
 		items[i].Active = items[i].ID == string(active) && active != ""

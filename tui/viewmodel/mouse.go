@@ -232,8 +232,7 @@ func (m *App) dispatchMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if m.windowManager != nil {
 		if hitWin := m.windowManager.HandleMouse(msg); hitWin != nil {
 			if hitWin.Closable() && hitWin.IsOnCloseButton(mouse.X, mouse.Y) {
-				m.closePopupWindowByID(hitWin.ID)
-				return m, nil
+				return m, m.closePopupWindowByID(hitWin.ID)
 			}
 			if m.windowManager.IsDragging() {
 				return m, tea.Batch(cmds...)

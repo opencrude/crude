@@ -145,6 +145,9 @@ func (m *App) restoreSettingsPlacement(records []viewstate.SettingsPage, groups 
 	if id := selected[m.settings.window.group]; id != 0 {
 		m.Win.SwitchTo(m.Win.IndexOf(id))
 	}
+	if m.isSettingsWindow(m.settings.window.group) {
+		active = m.settings.window.group
+	}
 	m.Win.FocusGroup(active)
 	m.handleTabSwitch()
 }

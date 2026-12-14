@@ -92,6 +92,10 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 	}
 	// Select the view first so setActivity does not capture the previous
 	// view's geometry into the layout just installed.
+	m.settings.priorView, m.settings.priorHidden = activityFiles, false
+	if prior, ok := activitybar.ViewFromID(memory.BeforeSettings); ok && prior != activitySettings && view == activitySettings {
+		m.settings.priorView, m.settings.priorHidden = prior, memory.BeforeSettingsHidden
+	}
 	m.activity.view = view
 	m.setActivity(view, false)
 	if m.savedViews.launchFile != "" {
@@ -106,9 +110,8 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 	}
 	m.restoreSettingsScope(memory.SettingsScope)
 	m.restoreViewPanes(memory)
-	if m.activity.view == activitySettings && m.settings.last == nil {
-		m.activity.view = activityFiles
-		m.setActivity(activityFiles, false)
+	if m.settings.last == nil || m.isSettingsWindow(m.settings.window.group) {
+		m.restoreSettingsSidebar()
 	}
 	m.savedViews.version, m.savedViews.savedVersion = 0, 0
 	m.savedViews.saveQueued, m.savedViews.saving = false, false
@@ -161,6 +164,10 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	layout.PanelHeights, layout.Views = maps.Clone(m.hub.heights), maps.Clone(layout.Views)
 	layout.Rail = slices.Clone(layout.Rail)
 	memory := viewstate.Memory{Version: viewstate.Format, Layout: layout, Activity: m.activity.view.ID()}
+	if m.activity.view == activitySettings {
+		memory.BeforeSettings = m.settings.priorView.ID()
+		memory.BeforeSettingsHidden = m.settings.priorHidden
+	}
 	memory.GitBranchFavorites = m.git.branchFavorites.capture()
 	memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs = m.AgentView.Choices()
 	memory.SelectedAgent = m.AgentView.ActiveID()

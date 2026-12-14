@@ -128,9 +128,9 @@ type sidebarList struct {
 	lastClickAt     time.Time
 }
 
-func newSidebarList(tokens *ui.TokenSet) *sidebarList {
-	l := &sidebarList{Base: ui.NewBase(ListID), tokens: tokens, hoverHeader: -1, foldDepths: make(map[int]bool), retained: map[string]*section{}}
-	first := newSection("", ListID+"/inner", ScrollbarID, tokens, l.paintRow)
+func newSidebarList(root ui.ComponentID, tokens *ui.TokenSet) *sidebarList {
+	l := &sidebarList{Base: ui.NewBase(ui.NewID(root, "list")), tokens: tokens, hoverHeader: -1, foldDepths: make(map[int]bool), retained: map[string]*section{}}
+	first := newSection("", l.ID()+"/inner", ui.NewID(root, "scrollbar"), tokens, l.paintRow)
 	l.inner, l.sections = first.list, []*section{first}
 	return l
 }
@@ -179,7 +179,7 @@ func (l *sidebarList) useSections(specs []Section) (shape, changed bool) {
 			case l.retained[spec.ID] != nil:
 				next[index] = l.retained[spec.ID]
 			default:
-				sec := newSection(spec.ID, ListID+"/"+ui.ComponentID(spec.ID), ScrollbarID+"/"+ui.ComponentID(spec.ID), l.tokens, l.paintRow)
+				sec := newSection(spec.ID, ui.NewID(l.ID(), spec.ID), ui.NewID(l.sections[0].scrollbar.ID(), spec.ID), l.tokens, l.paintRow)
 				l.retained[spec.ID] = sec
 				next[index] = sec
 			}
@@ -872,7 +872,7 @@ func (l *sidebarList) Semantics() ui.Semantics {
 		if sec.open {
 			state = "expanded"
 		}
-		return ui.Semantics{Role: ui.RoleList, Label: string(ListID), Value: sec.title + ", " + state}
+		return ui.Semantics{Role: ui.RoleList, Label: string(l.ID()), Value: sec.title + ", " + state}
 	}
 	return sec.list.Semantics()
 }

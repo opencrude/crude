@@ -116,44 +116,62 @@ func TestWindowedSettingsCategoryNavigation(t *testing.T) {
 		app.openSettingsRail()
 		app.paintShellFrame()
 		group := app.Win.ActiveGroup()
-		if !app.Win.IsFloating(group) || app.sidebarHostVisible() {
+		if !app.isSettingsWindow(group) || app.activity.view == activitySettings {
 			t.Fatalf("%v: Settings did not open in its own window", size)
 		}
 		host := app.mainHost()
-		screen := app.panes.layout.windows[group]
-		x, y := screen.fw.Position()
-		if app.LastContextMenu != nil {
-			app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+		frame := app.panes.layout.windows[group].fw
+		x, y := frame.Position()
+		search, ok := host.ScreenRect(windowSearchID)
+		if !ok || search.Empty() || host.Focused() != windowSearchID || app.LastContextMenu != nil {
+			t.Fatalf("%v: no focused category search in the window: %v %q", size, search, host.Focused())
 		}
-		r, ok := host.ScreenRect("settings-window/categories")
-		if !ok || r.Empty() {
-			t.Fatal("no category picker")
+		scope, ok := host.ScreenRect(ui.NewID(windowScopeID, "workspace"))
+		if !ok || scope.Empty() || scope.Y <= search.Y+5 {
+			t.Fatal("missing scope below categories")
 		}
-		rowJourneyClick(t, app, x+r.X+1, y+r.Y, tea.MouseLeft)
-		if app.LastContextMenu == nil || !app.LastContextMenu.Searchable() {
-			t.Fatal("Categories did not open search")
-		}
-		app.Update(tea.PasteMsg{Content: "Editor"})
-		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-		runAppCommand(t, app, cmd)
-		app.paintShellFrame()
-		page := app.activeSettingsPage()
-		if page == nil || page.Model().Page() != "editor" || app.mainHost() != host || app.Win.ActiveGroup() != group {
-			t.Fatalf("%v: page did not switch in place: %s", size, app.View().RenderContent())
-		}
-		if host.Component(app.panes.layout.groups[group].tabs.ID()) != nil || host.Component(appearance.ID()) != nil || host.Component(page.ID()) != page {
-			t.Fatal("tab strip or inactive form mounted")
-		}
-		if len(app.Win.FloatingGroupIDs()) != 1 {
-			t.Fatal("extra window")
-		}
-		scope, ok := host.ScreenRect(ui.NewID("settings-window/scope", "workspace"))
-		if !ok || scope.Empty() {
-			t.Fatal("missing Workspace choice")
+		if size.W > 60 {
+			form, ok := host.ScreenRect(appearance.ID())
+			if !ok || form.X < search.X+search.W || form.Y != search.Y || scope.Y != form.Y+form.H-1 {
+				t.Fatalf("not a two-pane window: search=%v scope=%v form=%v", search, scope, form)
+			}
+		} else if host.Component(appearance.ID()) != nil {
+			t.Fatal("narrow window squeezed the form beside the navigator")
 		}
 		rowJourneyClick(t, app, x+scope.X+1, y+scope.Y, tea.MouseLeft)
-		if page.Model().Scope() != setting.ScopeWorkspace || appearance.Model().Scope() != setting.ScopeWorkspace {
-			t.Fatal("window scope switch did not change both pages")
+		if appearance.Model().Scope() != setting.ScopeWorkspace {
+			t.Fatal("scope did not update existing page")
+		}
+		if size.W > 60 {
+			col, row := windowTextCell(t, frame, "Editor")
+			rowJourneyClick(t, app, x+col, y+row, tea.MouseLeft)
+		} else {
+			rowJourneyClick(t, app, x+search.X+1, y+search.Y, tea.MouseLeft)
+			app.Update(tea.PasteMsg{Content: "Editor"})
+			rowJourneyKey(t, app, tea.KeyEnter)
+		}
+		app.paintShellFrame()
+		page := app.activeSettingsPage()
+		if page == nil || page.Model().Page() != "editor" || page.Model().Scope() != setting.ScopeWorkspace || app.mainHost() != host || app.Win.ActiveGroup() != group {
+			t.Fatalf("%v: page did not switch in place: focus=%q search=%q", size, host.Focused(), app.settings.window.nav.Query())
+		}
+		if host.Component(app.panes.layout.groups[group].tabs.ID()) != nil || host.Component(appearance.ID()) != nil || host.Component(page.ID()) != page || len(app.Win.FloatingGroupIDs()) != 1 {
+			t.Fatal("tab strip, inactive form or extra window mounted")
+		}
+		if size.W <= 60 {
+			link, ok := host.ScreenRect(ui.NewID(page.ID(), "categories"))
+			if !ok || link.Empty() {
+				t.Fatal("no compact category link")
+			}
+			rowJourneyClick(t, app, x+link.X, y+link.Y, tea.MouseLeft)
+			if host.Focused() != windowSearchID || host.Component(page.ID()) != nil {
+				t.Fatal("compact link did not return to search")
+			}
+			rowJourneyKey(t, app, tea.KeyEsc)
+			rowJourneyKey(t, app, tea.KeyEsc)
+			if host.Component(page.ID()) != page {
+				t.Fatal("Esc did not return to form")
+			}
 		}
 		app.openSettingsPage("appearance", "")
 		if app.activeSettingsPage() != appearance {
@@ -192,5 +210,109 @@ func TestWindowedSettingsRevealsUnfinishedEditorBeforeClose(t *testing.T) {
 	runAppCommand(t, app, app.activateSettingsPrompt(1))
 	if !page.Unfinished() || app.findSettingsPage("editor") == nil {
 		t.Fatal("cancel lost the draft or closed another page")
+	}
+	group := app.Win.ActiveGroup()
+	runAppCommand(t, app, app.closePaneWindowTabs(group))
+	runAppCommand(t, app, app.activateSettingsPrompt(0))
+	if len(app.settings.pages) != 0 || app.Win.IsFloating(group) {
+		t.Fatal("discard left other categories mounted")
+	}
+}
+
+func TestWindowedSettingsMouseClose(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	cfg := app.ws.AppDefaults()
+	cfg.UI.SettingsWindow = new(true)
+	wsOf(app).SetAppDefaults(cfg)
+	app.openSettingsPage("editor", "")
+	app.View()
+	group := app.Win.ActiveGroup()
+	frame := app.panes.layout.windows[group].fw
+	x, y := frame.Position()
+	w, _ := frame.Size()
+	rowJourneyClick(t, app, 1, 1, tea.MouseLeft)
+	if !frame.Modal() || !app.settingsWindowActive() {
+		t.Fatal("outside click moved focus out of Settings")
+	}
+	rowJourneyClick(t, app, x+w-2, y, tea.MouseLeft)
+	if len(app.settings.pages) != 0 || app.Win.IsFloating(group) || app.overlayHost.IsOpen(paneWindowID(group)) {
+		t.Fatal("clicking the title-bar close button left Settings open")
+	}
+}
+
+func TestSettingsTabsReturnToPreviousSidebar(t *testing.T) {
+	for _, visible := range []bool{true, false} {
+		app, _, _ := newSettingsPromptApp(t)
+		closeSettingsForTest(app)
+		app.setActivity(activityAgents, true)
+		app.Tree.Width, app.Tree.Visible = 34, visible
+		app.activity.list.RestoreViewState(activitylist.ViewState{Filter: "test"})
+		app.toggleActivity(activitySettings)
+		app.openSettingsPage("editor", "")
+		for i := range 2 {
+			click := settingsTabCloseClick(t, app)
+			rowJourneyClick(t, app, click.X, click.Y, tea.MouseLeft)
+			if i == 0 && app.activity.view != activitySettings {
+				t.Fatal("left Settings before closing the last page")
+			}
+		}
+		if app.activity.view != activityAgents || app.Tree.Visible != visible || app.Tree.Width != 34 || app.activity.list.Query() != "test" {
+			t.Fatalf("expected Agents (visible=%t) with earlier width and search, got %v visible=%t width=%d query=%q", visible, app.activity.view, app.Tree.Visible, app.Tree.Width, app.activity.list.Query())
+		}
+	}
+}
+
+func TestSettingsTabsReturnAfterRestoreAndRespectLaterNavigation(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	app.setActivity(activityAgents, true)
+	app.openSettingsRail()
+	restored, _, _ := newSettingsPromptApp(t)
+	closeSettingsForTest(restored)
+	restored.installViewMemory(app.captureViewMemory())
+	if restored.activeSettingsPage() == nil {
+		t.Fatal("Settings did not restore")
+	}
+	closeSettingsForTest(restored)
+	if restored.activity.view != activityAgents || !restored.Tree.Visible {
+		t.Fatal("restore lost the prior sidebar")
+	}
+	app.setActivity(activityFiles, true)
+	closeSettingsForTest(app)
+	if app.activity.view != activityFiles || !app.Tree.Visible {
+		t.Fatal("closing a tab replaced a more recent sidebar choice")
+	}
+}
+
+func TestSettingsPlacementToggleAndModalShortcuts(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	wsOf(app).OnAppPreferencesCommit = func(edits []setting.Edit) (setting.App, error) {
+		a := app.ws.AppDefaults()
+		err := setting.ApplyEdits(&a, edits)
+		return a, err
+	}
+	appearance, _ := app.openSettingsPage("appearance", "")
+	app.View()
+	x, y := settingsTextCell(t, app, appearance, "Window")
+	rowJourneyClick(t, app, x+1, y, tea.MouseLeft)
+	app.openSettingsRail()
+	if !app.settingsWindowActive() {
+		t.Fatal("Window segment did not switch placement")
+	}
+	app.View()
+	group := app.Win.ActiveGroup()
+	frame := app.panes.layout.windows[group].fw
+	fx, fy := frame.Position()
+	visible := app.Tree.Visible
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl})
+	runAppCommand(t, app, cmd)
+	if app.Tree.Visible != visible || !app.settingsWindowActive() {
+		t.Fatal("shortcut changed the sidebar behind Settings")
+	}
+	x, y = windowTextCell(t, frame, "Tabs")
+	rowJourneyClick(t, app, fx+x+1, fy+y, tea.MouseLeft)
+	app.openSettingsRail()
+	app.View()
+	if app.Win.IsFloating(group) || app.activeSettingsPage() != appearance || app.activity.view != activitySettings || !app.sidebarHostVisible() {
+		t.Fatal("Tabs segment did not restore the page in the main area")
 	}
 }

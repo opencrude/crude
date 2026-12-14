@@ -68,8 +68,11 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Discard changes", ActionID: ui.ConfirmActionDiscard}, {Label: "Keep editing", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptDiscardSettings:
 		spec.Title, spec.Question = "Close page", "Close this page and lose the open editor?"
+		if tab := m.settingsTabOf(body); tab != nil && m.isSettingsWindow(tab.Group) {
+			spec.Title, spec.Question = "Close Settings", "Discard this editor and close Settings?"
+		}
 		spec.Detail = msg.Label + " Your other settings are already saved."
-		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Close page", ActionID: ui.ConfirmActionDiscard}, {Label: "Keep editing", ActionID: ui.ConfirmActionCancel}}
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: spec.Title, ActionID: ui.ConfirmActionDiscard}, {Label: "Keep editing", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveCapability:
 		spec.Title, spec.Question = "Remove capability", "Remove this registration or selected binding?"
 		spec.Detail = "Authored files, other workspaces and completed effects are not deleted. " + msg.Label
@@ -144,6 +147,14 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 			result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.plan.confirm-reset", Payload: *state.request.PlanReset})
 		}
 	case settingsui.PromptDiscardEditor, settingsui.PromptDiscardSettings:
+		if tab := m.settingsTabOf(body); state.request.Kind == settingsui.PromptDiscardSettings && tab != nil && m.isSettingsWindow(tab.Group) {
+			group := tab.Group
+			m.closeSettingsPage(body.Model())
+			if m.isSettingsWindow(group) && m.settingsTabOf(body) == nil {
+				return m.closeSettingsWindow(group)
+			}
+			return nil
+		}
 		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: state.request.Kind})
 	case settingsui.PromptRemoveCapability:
 		if state.request.CapabilityAction != nil {

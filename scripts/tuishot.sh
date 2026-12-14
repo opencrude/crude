@@ -218,6 +218,10 @@ ghostty)
 GHOSTTY_CONFIG_ARGS=(--config-default-files=false)
 if [ -n "${GHOSTTY_CONFIG:-}" ]; then
   GHOSTTY_CONFIG_ARGS+=(--config-file="$GHOSTTY_CONFIG")
+else
+  # Like Crude Window, deliver shortcuts to Crude. In particular Ctrl+comma
+  # must not launch an external editor for Ghostty's configuration.
+  GHOSTTY_CONFIG_ARGS+=(--keybind=clear)
 fi
 "${GHOSTTY_BIN:-ghostty}" "${GHOSTTY_CONFIG_ARGS[@]}" --gtk-single-instance=false \
   --class=dev.crude.CrudeShot --x11-instance-name=CrudeShot \
@@ -345,7 +349,18 @@ focus_keys() {
   xdotool windowactivate --sync "$WIN_ID"
   [ "$(xdotool getactivewindow)" = "$WIN_ID" ] || { echo 'ERROR: capture window lost keyboard focus' >&2; exit 1; }
 }
-send_key() { focus_keys; xdotool key --clearmodifiers "$1"; }
+send_key() {
+  local chord="$1" symbol="${1##*+}" code
+  # xdotool can synthesize Shift and switch keyboard groups for a symbol
+  # that also has a base key. With US + Persian, Ctrl+comma then becomes
+  # Ctrl+Shift+U (GTK Unicode input). Use the base key for shortcuts only.
+  if [[ "$chord" == *+* && "$symbol" != [0-9]* ]] && command -v xmodmap >/dev/null; then
+    code=$(xmodmap -pke | awk -v sym="$symbol" '$1 == "keycode" && $4 == sym && !code {code=$2} END {print code}') || exit 1
+    if [[ "$code" =~ ^[0-9]+$ ]]; then chord="${chord%+*}+$code"; fi
+  fi
+  focus_keys
+  xdotool key --clearmodifiers "$chord" || exit 1
+}
 await_exit() {
   for _ in $(seq 1 300); do
     grep -q '^CRUDE-EXITED ' "$LOG" && break

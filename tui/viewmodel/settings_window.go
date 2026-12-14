@@ -3,6 +3,7 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/activitylist"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -11,12 +12,22 @@ import (
 // The group retains page identities and pending saves just like the main
 // panes. Only its selected page and these navigation controls are mounted.
 type settingsWindow struct {
-	group      window.GroupID
-	categories *ui.Button
-	scope      *settingsui.ScopeSwitch
+	group  window.GroupID
+	nav    *activitylist.Screen
+	width  int
+	browse bool
+	scope  *settingsui.ScopeSwitch
+	// Rebuild rows only when the category projection or selection changes.
+	source   *settingsui.Model
+	selected settingsui.Page
 }
 
-const actionWindowCategories = "settings-window.categories"
+const (
+	windowNavID    ui.ComponentID = "settings-window"
+	windowSearchID                = windowNavID + "/filter"
+	windowListID                  = windowNavID + "/list"
+	windowScopeID                 = windowNavID + "/scope"
+)
 
 func (m *App) windowedSettings() bool {
 	if m.ws == nil {
@@ -57,16 +68,14 @@ func (m *App) mountSettingsWindowPage(page *settingsui.WorkspaceSettingsSurface)
 }
 
 func (m *App) showSettingsWindow(page *settingsui.WorkspaceSettingsSurface) {
-	if m.activity.view == activitySettings && m.Tree != nil {
-		m.setActivity(activityFiles, false)
-		m.Tree.Visible = false
-	}
+	m.restoreSettingsSidebar()
 	// Consolidate pages already open as tabs when the preference changes.
 	for _, other := range m.settings.pages {
 		if other != page {
 			m.mountSettingsWindowPage(other)
 		}
 	}
+	m.settings.window.browse = false
 	m.mountSettingsWindowPage(page)
 	m.Win.SwitchTo(m.Win.IndexOf(m.settingsTabOf(page).ID))
 	m.unfocus()
@@ -79,28 +88,98 @@ func (m *App) showSettingsWindow(page *settingsui.WorkspaceSettingsSurface) {
 	m.layoutSettingsFocus()
 }
 
-func (m *App) addSettingsWindowControls(g *mainPaneGroup, body ui.Rect) ui.Rect {
+// Keep the same navigator when a narrow window alternates between the
+// categories and the form. The page itself supplies the compact return link.
+func (m *App) addSettingsWindowControls(g *mainPaneGroup, body ui.Rect, selected settingsui.Page) ui.Rect {
 	w := &m.settings.window
-	tokens := m.rootHost.Tokens()
-	if w.categories == nil {
-		w.categories = ui.NewButton("settings-window/categories", "Categories", actionWindowCategories)
-		w.categories.SetVariant(ui.VariantGhost)
-		w.scope = settingsui.NewScopeSwitch("settings-window/scope", tokens)
+	compact := ui.CompactWidth(body.W)
+	if compact && !w.browse {
+		return body
 	}
-	w.categories.SetTokens(tokens)
+	tokens := m.rootHost.Tokens()
+	if w.nav == nil {
+		w.scope = settingsui.NewScopeSwitch(windowScopeID, tokens)
+		w.nav = activitylist.NewNavigator(m.Theme, windowNavID, w.scope)
+		w.nav.SetHeading("Settings")
+		w.nav.SetFilterControl("Search settings", true)
+		w.nav.SetActivateOnClick(true)
+		w.width = 28
+	}
+	w.nav.SetTokens(tokens)
 	w.scope.SetTokens(tokens)
 	w.scope.Sync(m.settingsScope(), m.workspaceSettingsAvailable())
-	width := min(body.W, ui.ButtonWidth("Categories"))
-	scopeX, scopeY := width+1, 0
-	if body.W-scopeX < 13 {
-		scopeX, scopeY = 0, 1
+	source := m.settingsNav()
+	if source != w.source || selected != w.selected {
+		w.nav.SetItems(settingsNavigationItems(source, selected))
+		w.source, w.selected = source, selected
 	}
-	g.add(w.categories, ui.Rect{W: width, H: min(1, body.H)})
-	g.add(w.scope, ui.Rect{X: scopeX, Y: scopeY, W: min(28, max(0, body.W-scopeX)), H: min(1, max(0, body.H-scopeY))})
-	used := min(body.H, scopeY+1)
-	body.Y += used
-	body.H -= used
+	// Leave room for the form even when the divider was dragged on a wider grid.
+	limit := max(18, body.W-41)
+	w.nav.SetSplitMaxFirst(limit)
+	width := min(w.width, limit) + 1
+	if compact {
+		width = body.W
+	}
+	g.add(w.nav, ui.Rect{W: width, H: body.H})
+	body.X += width
+	body.W -= width
 	return body
+}
+
+func (m *App) focusWindowNavigation() {
+	m.settings.window.browse = true
+	m.syncPaneWindows()
+	m.mainHost().Focus(windowSearchID)
+	m.forceFrame()
+}
+
+func (m *App) windowNavigationFocused() bool {
+	if !m.settingsWindowActive() {
+		return false
+	}
+	host := m.mainHost()
+	switch host.Focused() {
+	case windowSearchID, windowListID, windowScopeID:
+		return host.Component(host.Focused()) != nil
+	}
+	return false
+}
+
+func (m *App) windowNavigationKey(msg tea.KeyPressMsg) bool {
+	if !m.windowNavigationFocused() {
+		return false
+	}
+	w := &m.settings.window
+	host := m.mainHost()
+	switch msg.Code {
+	case tea.KeyTab:
+		stops := []ui.ComponentID{windowSearchID, windowListID, windowScopeID}
+		for i, id := range stops {
+			if host.Focused() == id {
+				next := i + 1
+				if msg.Mod.Contains(tea.ModShift) {
+					next = i - 1
+				}
+				if next >= 0 && next < len(stops) {
+					host.Focus(stops[next])
+					return true
+				}
+				break
+			}
+		}
+	case tea.KeyEsc:
+		if w.nav.Query() != "" {
+			w.nav.RestoreViewState(activitylist.ViewState{})
+			host.Focus(windowSearchID)
+			return true
+		}
+	default:
+		return false
+	}
+	w.browse = false
+	m.syncPaneWindows()
+	m.activeSettingsPage().FocusForm()
+	return true
 }
 
 // Never issue simultaneous discard prompts for hidden categories. Bring the
@@ -117,7 +196,7 @@ func (m *App) closeSettingsWindow(group window.GroupID) tea.Cmd {
 			return nil
 		}
 		if page.Unfinished() {
-			m.showSettingsPage(page)
+			m.showSettingsWindow(page)
 			return page.RequestClose().Cmd
 		}
 	}
@@ -126,33 +205,4 @@ func (m *App) closeSettingsWindow(group window.GroupID) tea.Cmd {
 		cmds = append(cmds, m.settings.tabs[tab.ID].RequestClose().Cmd)
 	}
 	return tea.Batch(cmds...)
-}
-
-func (m *App) openWindowCategories() tea.Cmd {
-	w := &m.settings.window
-	if !m.settingsWindowActive() || w.categories == nil {
-		return nil
-	}
-	anchor, ok := m.screenRectOf(w.categories.ID())
-	if !ok {
-		return nil
-	}
-	menu := &ui.ContextMenuState{Title: "Settings", SearchPlaceholder: "Search settings"}
-	group := w.group
-	for _, item := range m.settingsSidebarItems() {
-		if item.Header {
-			menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: item.Label})
-			continue
-		}
-		if !item.Selectable() || len(menu.Sections) == 0 {
-			continue
-		}
-		section := &menu.Sections[len(menu.Sections)-1]
-		section.Items = append(section.Items, ui.ContextMenuItem{ID: item.ID, Label: item.Label, Detail: item.Detail, SearchText: item.SearchText, Checked: item.Active, Action: func() {
-			if m.isSettingsWindow(group) {
-				m.activateSettingsCategory(item)
-			}
-		}})
-	}
-	return m.openMenuFor(anchor, menu)
 }

@@ -239,10 +239,15 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 		// so every element looks as it does in the main area.
 		frame.Frame().SetFill(ui.ColorBg)
 	}
+	policy := ui.DefaultOverlayPolicy()
+	if m.isSettingsWindow(group) {
+		policy.Modal = true
+		policy.Outside = ui.OutsideIgnoreAndConsume
+	}
 	fw := wm.NewFloatingWindow(string(oid), m.paneWindowTitle(group), frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true),
 		wm.WithClosable(true), wm.WithFocusable(true), wm.WithMinSize(min(30, w), min(8, h)),
-		wm.WithViewportFit(true),
+		wm.WithViewportFit(true), wm.WithModal(policy.Modal),
 		wm.WithClickOutside(wm.ClickOutsideKeepRoute))
 	wm.CenterOnScreen(fw, m.width, m.height)
 	if count > 0 {
@@ -254,10 +259,11 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 	pw := &paneWindow{fw: fw, frame: frame, body: body}
 	m.syncPaneWindowActions(group, pw)
 	// Closing the window never closes its tabs: they return to the main area.
-	m.overlayHost.Open(oid, fw, ui.DefaultOverlayPolicy(), func() {
-		if p.windows[group] == pw {
-			delete(p.windows, group)
+	m.overlayHost.Open(oid, fw, policy, func() {
+		if p.windows[group] != pw {
+			return
 		}
+		delete(p.windows, group)
 		if m.Win != nil && m.Win.IsFloating(group) {
 			m.Win.DockGroup(group)
 			m.handleTabSwitch()
@@ -361,6 +367,13 @@ func (m *App) syncPaneWindows() {
 	}
 	for _, group := range floating {
 		pw := p.windows[group]
+		// A detached page can become the Settings dialog or join a mixed
+		// group. Replace the frame's input policy without docking its tabs.
+		if pw != nil && pw.fw.Modal() != m.isSettingsWindow(group) {
+			delete(p.windows, group)
+			m.overlayHost.Close(paneWindowID(group))
+			pw = nil
+		}
 		if pw == nil {
 			pw = m.newPaneWindow(group)
 			p.windows[group] = pw

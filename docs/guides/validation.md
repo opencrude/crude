@@ -1286,7 +1286,9 @@ name an old WezTerm configuration. Use `GHOSTTY_BIN` for the installed
 portable `bin/ghostty` and `GHOSTTY_CONFIG` for the installer-generated profile.
 For constrained captures, remove the profile's `maximize`, `window-width`,
 `window-height`, and `font-size` lines from a temporary copy. The default capture
-loads no user configuration (Konsole and Kwi use their default profile). Crude
+loads no user configuration (Konsole and Kwi use their default profile).
+Without a supplied profile, Ghostty captures clear terminal shortcuts so
+Ctrl+, reaches Crude rather than opening an external editor. Crude
 starts only after the window is placed, and the driver takes pointer cells from
 the grid the terminal reports (`stty size`), not from `COLS`/`ROWS`: Ghostty,
 Konsole and Kwi can open with another grid and print a `note:`. Every
@@ -1449,7 +1451,10 @@ terminal display latency.
 ## Native keyboard layouts
 
 Use `scripts/tuishot.sh` with Ghostty or Kitty and an isolated display. Change
-the real XKB layout and send physical keys. Do not use `xdotool type` to test a
+the real XKB layout and send physical keys. With `xmodmap` installed, `key:`
+chords prefer the base key in the first layout. This prevents a shifted
+symbol in another layout from starting GTK Unicode input instead of opening
+Settings. Numeric keycodes remain explicit. Do not use `xdotool type` to test a
 shortcut: it can install a temporary key mapping. Open two files. With Persian
 or Russian selected, type a letter and check that it remains in that language.
 Use Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Alt+P without switching layouts. With French

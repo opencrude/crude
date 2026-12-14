@@ -374,7 +374,9 @@ func (m *App) syncRootFocus() {
 				id = current
 			}
 		case FocusInput:
-			if m.emptyPaneActive() {
+			if m.windowNavigationFocused() {
+				id = m.mainHost().Focused()
+			} else if m.emptyPaneActive() {
 				id = m.ensureMainPanes().group(m.Win.ActiveGroup()).empty.ID()
 			} else if image := m.activeImageView(); image != nil {
 				id = image.ID()

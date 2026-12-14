@@ -275,7 +275,8 @@ func TestTerminalPickerDoesNotChangeSidebar(t *testing.T) {
 	app.setActivity(activityAgents, true)
 	app.paintShellFrame()
 
-	app.openTerminalPicker()
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl | tea.ModAlt})
+	runAppCommand(t, app, cmd)
 	if app.activity.view != activityAgents || !app.Tree.Visible {
 		t.Fatal("terminal picker replaced the selected sidebar")
 	}

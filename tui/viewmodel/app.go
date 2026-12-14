@@ -786,6 +786,9 @@ func (m *App) handleQuit() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if m.settingsWindowActive() {
+		return m, m.closeSettingsWindow(m.settings.window.group)
+	}
 	if body := m.activeSettingsPage(); body != nil {
 		return m, body.RequestClose().Cmd
 	}

@@ -21,13 +21,15 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 	if action == "shellchat.incognito" {
 		return control.Authority, true, nil
 	}
-	if m.activity.view == activitySettings && owner.host == m.rootHost && localID == activitylist.FilterID {
+	sidebar := m.activity.view == activitySettings && owner.host == m.rootHost
+	window := m.settingsWindowActive() && owner.host == m.paneWindowHost(m.settings.window.group)
+	if sidebar && localID == activitylist.FilterID || window && localID == windowSearchID {
 		switch op.Verb {
 		case "set_value", "replace", "undo", "redo", "select_range", "activate":
 			return control.Write, false, nil
 		}
 	}
-	if m.activity.view == activitySettings && owner.host == m.rootHost && strings.HasPrefix(string(localID), string(settingsScopeSwitchID)+"/") {
+	if sidebar && strings.HasPrefix(string(localID), string(settingsScopeSwitchID)+"/") || window && strings.HasPrefix(string(localID), string(windowScopeID)+"/") {
 		// The scope switch is navigation: it changes which values the pages
 		// show, never a value.
 		return control.Write, false, nil

@@ -74,35 +74,43 @@ type Screen struct {
 	// toolbar is an optional control row a destination places between the
 	// search and the list (the Settings scope switch).
 	toolbar ui.Component
+	footer  ui.Component
 	heading string
 	icon    string
 	badge   string
 }
 
 func New(th *theme.Theme) *Screen {
+	return NewNavigator(th, ScreenID, nil)
+}
+
+// NewNavigator builds an independent sidebar with an optional fixed footer.
+func NewNavigator(th *theme.Theme, id ui.ComponentID, footer ui.Component) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
 	s := &Screen{
-		Base:    ui.NewBase(ScreenID),
+		Base:    ui.NewBase(id),
+		footer:  footer,
 		th:      th,
 		tokens:  tokens,
 		heading: "Agents",
 	}
-	s.filter = &activityFilterField{Base: ui.NewBase(FilterID), owner: s, field: ui.NewFilterField(FilterID, tokens)}
+	filterID := ui.NewID(id, "filter")
+	s.filter = &activityFilterField{Base: ui.NewBase(filterID), owner: s, field: ui.NewFilterField(filterID, tokens)}
 	s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.filter.SetPromptPlacement(ui.PromptEnd)
 	s.filter.SetPlaceholder("Search agents")
 	s.filter.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
 	s.filter.SetPromptColor(tokens.Color(ui.ColorAccent))
 	s.filter.OnChanged(func(string) { s.applyFilter() })
-	s.list = newSidebarList(tokens)
-	s.progress = ui.NewProgressRule(ProgressID, tokens)
+	s.list = newSidebarList(id, tokens)
+	s.progress = ui.NewProgressRule(ui.NewID(id, "progress"), tokens)
 	s.progress.SetSurfaceBackground(ui.ColorBg)
 	s.split = ui.NewSplitModel(ui.Horizontal)
 	s.split.SetMinSizes(12, 0)
-	s.divider = ui.NewSplitDivider(DividerID, s.split)
+	s.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), s.split)
 	s.divider.SetTokens(tokens)
 	return s
 }
@@ -480,6 +488,9 @@ func (s *Screen) Children() []ui.Component {
 	if s.toolbar != nil {
 		out = append(out, s.toolbar)
 	}
+	if s.footer != nil {
+		out = append(out, s.footer)
+	}
 	return out
 }
 
@@ -519,6 +530,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	contentW := s.contentWidth(r)
 	listY := s.listTopRow(r)
 	listH := max(0, r.H-listY)
+	if s.footer != nil {
+		h := min(1, listH)
+		s.footer.Layout(ctx, ui.Rect{X: panelchrome.PadLeft, Y: r.H - h, W: max(0, contentW-panelchrome.PadLeft-1), H: h})
+		listH -= h
+	}
 	s.list.place(listH)
 	listW := s.listWidth(r)
 	if s.filter != nil {

@@ -1410,10 +1410,11 @@ select Application or Workspace scope. Workspace Settings requires an attached
 workspace. Application Settings and setup/repair use the same page before
 attachment. Session Settings stays on its session deck.
 
-**Appearance → Layout → Open Settings in a window** (`ui.settings_window`)
-uses one floating window on the next open. **Categories** searches and switches
-pages without a tab strip. The window includes the Application / Workspace
-switch. A workspace inherits the application preference unless you change it.
+**Appearance → Layout → Open Settings in** (`ui.settings_window`) selects
+**Tabs** (default) or **Window** for the next open. The window shows search
+and categories on the left, Application / Workspace at the bottom left, and
+the selected page on the right. Narrow windows show one side at a time.
+A workspace inherits the application preference unless you change it.
 
 The Errand star shows the lowest remaining percentage across the selected
 OAuth account's reported limits. Open the star to compare accounts in Settings

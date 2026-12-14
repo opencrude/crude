@@ -403,9 +403,9 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		if page := m.settings.tabs[tab.ID]; page != nil {
 			page.SetTokens(m.rootHost.Tokens())
 			windowed := m.isSettingsWindow(id)
-			page.SetWindowNavigation(windowed)
+			page.SetWindowNavigation(windowed && !ui.CompactWidth(body.W))
 			if windowed {
-				body = m.addSettingsWindowControls(g, body)
+				body = m.addSettingsWindowControls(g, body, page.Model().Page())
 			}
 			g.add(page, body)
 		}

@@ -581,8 +581,10 @@ var defaultActions = []*ActionDef{
 		Icon:        ActionIcon{Text: "T", Nerd: "\ueb85"},
 		Description: "select a docked or floating terminal without changing the sidebar",
 		Category:    "View",
-		Bindings:    []KeyBinding{{Key: "ctrl+shift+u"}, {Mod: tea.ModCtrl | tea.ModShift, Code: 'u'}},
-		HintKey:     "Ctrl+Shift+U",
+		// GTK consumes Ctrl+Shift+U for Unicode input before the terminal
+		// sees it. Keep it as an alias on hosts that do deliver it.
+		Bindings: []KeyBinding{{Key: "ctrl+alt+u"}, {Mod: tea.ModCtrl | tea.ModAlt, Code: 'u'}, {Key: "ctrl+shift+u"}, {Mod: tea.ModCtrl | tea.ModShift, Code: 'u'}},
+		HintKey:  "Ctrl+Alt+U",
 	},
 	{
 		ID:          "view.activity.git",
