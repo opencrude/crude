@@ -13,7 +13,20 @@ import (
 // accountField reports whether a settings field names an account by ID.
 func accountField(field reflect.StructField) bool {
 	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-	return field.Type.Kind() == reflect.String && (name == "account_id" || name == "account")
+	return field.Type.Kind() == reflect.String && (name == "account_id" || name == "account" || name == "usage_account")
+}
+
+func TestUsageAccountIsApplicationWideAndWindowModeInherits(t *testing.T) {
+	app := App{UI: UI{UsageAccount: "home", SettingsWindow: new(true)}}
+	overrides := WorkspaceOverrides{UI: []byte(`{"usage_account":"other","settings_window":false}`)}
+	choice := MergeAppWorkspace(app, overrides).UI
+	if choice.UsageAccount != "home" || choice.SettingsWindow == nil || *choice.SettingsWindow {
+		t.Fatal("only the Settings layout can change by workspace")
+	}
+	inherited := MergeAppWorkspace(app, WorkspaceOverrides{}).UI
+	if inherited.SettingsWindow == nil || !*inherited.SettingsWindow || inherited.SettingsWindow == app.UI.SettingsWindow {
+		t.Fatal("workspace did not inherit an independent window preference")
+	}
 }
 
 // fillAccountFields sets every account field reachable from v, creating one

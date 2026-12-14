@@ -17,6 +17,7 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI) *ui.FormMod
 		ui.BoolFieldState("git-status", "Git status", uiSettings.ShowGitStatusOrDefault(), "Mark changed files in the tree."),
 		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnosticsOrDefault(), "Mark files that have language diagnostics."),
 		ui.SeparatorFieldState("workspace-chrome", "Layout"),
+		ui.BoolFieldState("settings-window", "Open Settings in a window", uiSettings.SettingsWindow != nil && *uiSettings.SettingsWindow, "Use one window with a category menu instead of tabs. This applies the next time you open Settings."),
 		ui.SegmentedFieldState("context-help", "Shortcut hints", []ui.FormOption{{ID: "compact", Label: "Compact"}, {ID: "expanded", Label: "Expanded"}, {ID: "off", Label: "Off"}}, defaultString(uiSettings.ContextHelp, "compact"), "Choose how much help the footer shows. In Settings, F1 reads the field description."),
 		ui.NumberFieldState("sidebar-width", "Sidebar width", uiSettings.SidebarWidth, "columns", "Width of the file and workspace navigation sidebar."),
 		ui.SeparatorFieldState("frame", "Window margins"),
@@ -41,14 +42,14 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI) *ui.FormMod
 }
 
 func (m *Model) collectFileTree(cfg *setting.UI) {
-	cfg.ShowHiddenFiles = m.fileTreeChoice("show-hidden", cfg.ShowHiddenFiles, cfg.ShowHiddenFilesOrDefault())
-	cfg.ShowIcons = m.fileTreeChoice("show-icons", cfg.ShowIcons, cfg.ShowIconsOrDefault())
-	cfg.UseNerdFont = m.fileTreeChoice("nerd-font", cfg.UseNerdFont, fileicons.NerdFont(cfg.UseNerdFont))
-	cfg.ShowGitStatus = m.fileTreeChoice("git-status", cfg.ShowGitStatus, cfg.ShowGitStatusOrDefault())
-	cfg.ShowDiagnostics = m.fileTreeChoice("diagnostics", cfg.ShowDiagnostics, cfg.ShowDiagnosticsOrDefault())
+	cfg.ShowHiddenFiles = m.appearanceChoice("show-hidden", cfg.ShowHiddenFiles, cfg.ShowHiddenFilesOrDefault())
+	cfg.ShowIcons = m.appearanceChoice("show-icons", cfg.ShowIcons, cfg.ShowIconsOrDefault())
+	cfg.UseNerdFont = m.appearanceChoice("nerd-font", cfg.UseNerdFont, fileicons.NerdFont(cfg.UseNerdFont))
+	cfg.ShowGitStatus = m.appearanceChoice("git-status", cfg.ShowGitStatus, cfg.ShowGitStatusOrDefault())
+	cfg.ShowDiagnostics = m.appearanceChoice("diagnostics", cfg.ShowDiagnostics, cfg.ShowDiagnosticsOrDefault())
 }
 
-func (m *Model) fileTreeChoice(field string, stored *bool, initial bool) *bool {
+func (m *Model) appearanceChoice(field string, stored *bool, initial bool) *bool {
 	if value := m.value(catAppearance, field) == "on"; value != initial {
 		return &value
 	}

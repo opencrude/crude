@@ -138,7 +138,8 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousEditor := m.logicalEditorFocus()
 	previousMode := m.editor.settings.AutoSave
 	model, command := m.updateWithPixelMotion(msg)
-	command = tea.Batch(priorInput, command)
+	command = tea.Batch(priorInput, command, m.menus.command)
+	m.menus.command = nil
 	command = tea.Batch(command, m.readEarlierChatOnScroll(msg))
 	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
 		command = tea.Batch(command, m.readGitLog(true))
@@ -455,6 +456,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPerfSnapshot(msg)
 		return m, nil
 	case shellport.SettingsChangedMsg:
+		m.syncHeaderUsage()
 		effective := m.ws.LoadAppSettings()
 		m.applyGitRepositoryMappings(effective.Git.Excluded)
 		m.applySettingsPalette(effective)
@@ -1042,7 +1044,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	}
 
 	perf.SentinelTick()
-	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, clockTickCmd(m.nextTickDelay(time.Now())))
+	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, m.headerUsageTick(now), clockTickCmd(m.nextTickDelay(time.Now())))
 }
 
 // wantsFastTick reports whether the 16 ms streaming tick is justified right
@@ -1714,6 +1716,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			if installer, ok := m.ws.(interface{ ApplyOnboarding(setting.App) }); ok {
 				installer.ApplyOnboarding(msg.Settings)
 			}
+			m.resetHeaderUsage()
 			m.refreshAllSessionSettingsProjections()
 			if msg.RefreshError != nil {
 				saved := "Account saved."
@@ -1749,6 +1752,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if body := m.settingsOwner(msg.Target); body != nil && body.Record() == msg.AccountID && (body == m.activeSettingsPage() || m.settingsDeckOwnsFocus(body)) {
 			cmds = append(cmds, m.openWebLink("https://chatgpt.com/settings/usage"))
 		}
+	case headerUsageResult:
+		cmds = append(cmds, m.applyHeaderUsage(msg))
 	case settingsui.PlanUsageRequestMsg:
 		// Prepare captures the account on Update; only the command reads.
 		request, read := msg, m.ws.PreparePlanUsage(msg.AccountID)
@@ -1773,6 +1778,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case settingsui.PlanUsageResultMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.PlanResetResultMsg:
+		m.resetHeaderUsage()
 		// A reset spends an account resource, so its outcome is announced
 		// even when the Settings window that asked for it has closed.
 		if msg.Problem != "" {
@@ -1806,7 +1812,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case settingsui.CategoriesMsg:
 		if body := m.settingsOwner(msg.Target); body != nil && (m.activeSettingsPage() == body || m.settingsDeckOwnsFocus(body)) {
 			m.settings.last = body
-			m.setActivity(activitySettings, true)
+			if !m.settingsWindowActive() {
+				m.setActivity(activitySettings, true)
+			}
 			m.focusSettingsNavigation()
 		}
 	case settingsui.NavigateMsg:
@@ -2280,6 +2288,9 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 		return nil
 	}
 	if tab.Resource.Kind == window.ResourceSettings {
+		if !batch && m.isSettingsWindow(tab.Group) {
+			return m.closeSettingsWindow(tab.Group)
+		}
 		if body := m.settings.tabs[tab.ID]; body != nil {
 			return body.RequestClose().Cmd
 		}

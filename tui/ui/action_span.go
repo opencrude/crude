@@ -14,6 +14,7 @@ import (
 // SpanStyle keeps the required chrome when a control sits in a fitted status
 // strip. Hover and focus still belong to the same mounted native button.
 type SpanStyle struct {
+	Ring                    ProgressRing
 	Ink, Surface            SemanticColor
 	Fill                    SemanticColor
 	Pill, Active, Attention bool
@@ -203,6 +204,9 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	}
 	x += min(r.W, style.PadLeft)
 	buf.WriteString(x, y, text, fg, bg, attr)
+	if style.Ring.Known && r.W >= 3 && strings.HasPrefix(text, " ") && strings.HasSuffix(text, " ") {
+		style.Ring.paint(buf, x, y, r.W, t, bg)
+	}
 	if style.AccentSuffix != "" && !ctx.Focused && !ctx.Hovered {
 		if prefix, ok := strings.CutSuffix(text, style.AccentSuffix); ok {
 			buf.WriteString(x+rendering.VisibleWidth(prefix), y, style.AccentSuffix, t.Color(style.SuffixInk), bg, attr)

@@ -1,5 +1,3 @@
-// Package startup owns the native, detached introduction and project chooser.
-// It does not construct a workspace or own the startup service's connection.
 package startup
 
 import (
@@ -163,6 +161,7 @@ type Model struct {
 	comp          *compositor.Compositor
 	surf          *surface.Surface
 	picker        *filepicker.Screen
+	menu          *folderPopup
 	result        string
 	issues        []statuscenter.OperationIssue
 	browseRoot    string
@@ -263,6 +262,10 @@ func (m *Model) View() tea.View {
 	m.comp.BeginFrame()
 	m.comp.Root().AddChild(m.surf)
 	m.host.Paint(m.surf.Buffer())
+	if menu := m.menu; menu != nil {
+		menu.frame.Render(menu.surface, nil)
+		m.comp.Root().AddChild(menu.surface)
+	}
 	m.comp.Composite()
 	v := tea.NewView(m.comp.Present())
 	v.AltScreen = true
@@ -298,6 +301,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	msg = ui.NormalizeKeyMsg(msg)
+	if m.root.mode == picking {
+		if cmd, ok := m.folderMenuInput(msg); ok {
+			return m, cmd
+		}
+	}
 	switch v := msg.(type) {
 	case tea.BlurMsg:
 		m.host.SetFocusActive(false)
@@ -656,6 +664,7 @@ func (m *Model) openPicker() tea.Cmd {
 	return m.browse(root, 0, false, filepicker.IntentToken{Epoch: m.picker.OpenEpoch(), Sequence: m.picker.IntentSequence()})
 }
 func (m *Model) leavePicker() {
+	m.menu = nil
 	m.stopRequest()
 	m.picker.Close()
 	m.root.mode = selection

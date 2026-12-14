@@ -359,7 +359,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 		field.Description = fmt.Sprintf("%d%% used. %s", window.UsedPercent, field.Value.String())
 	}
 	for index, window := range usage.Windows {
-		used(row(fmt.Sprintf("plan-window-%d", index), planWindowName(window.Minutes)+" limit", planWindowValue(window, now),
+		used(row(fmt.Sprintf("plan-window-%d", index), PlanWindowName(window.Minutes)+" limit", planWindowValue(window, now),
 			"A limit frees itself when its window resets. A usage reset frees it now."), window)
 	}
 	for index, limit := range usage.Limits {
@@ -375,7 +375,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 		for windowIndex, window := range limit.Windows {
 			value := planWindowValue(window, now)
 			if len(limit.Windows) > 1 || window.Minutes > 0 {
-				value = planWindowName(window.Minutes) + ": " + value
+				value = PlanWindowName(window.Minutes) + ": " + value
 			}
 			used(row(fmt.Sprintf("plan-limit-%d-%d", index, windowIndex), limit.Name, value, "A separate limit, for example for one model family."), window)
 		}
@@ -503,8 +503,8 @@ func planName(plan string) string {
 	return string(runes)
 }
 
-// planWindowName names a usage window by its length: "5-hour", "Weekly".
-func planWindowName(minutes int) string {
+// PlanWindowName names a usage window by its length: "5-hour", "Weekly".
+func PlanWindowName(minutes int) string {
 	const day, week = 24 * 60, 7 * 24 * 60
 	switch {
 	case minutes <= 0:

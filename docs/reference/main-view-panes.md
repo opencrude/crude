@@ -333,13 +333,18 @@ are the `notebook.kernel_*` methods of the
 
 ### Settings pages
 
-The Settings gear opens the same sidebar navigation used by other rail
+By default the Settings gear opens the same sidebar navigation used by other rail
 views. Choose a category to open or reveal its own tab. Change Application or
 Workspace in the one sidebar switch; every open Settings page follows it,
 except Accounts, which is always application-wide. At phone widths the
 navigator and page alternate in the content column.
 
-Use the existing tab actions to move a page into a split or pane window. The
+**Appearance → Layout → Open Settings in a window** groups the same page
+owners into one floating window. **Categories** switches the visible page and
+the scope switch stays in the window. Restore uses the current preference and
+last page. Turn off the preference to return to tabs on the next open.
+
+In tab mode, use the existing tab actions to move a page into a split or pane window. The
 Settings tab menu also offers **Move to bottom panel**. The bottom panel uses
 its shared actions to return the page to a tab or window. A move keeps the same
 page and any active write or unfinished item editor. An exact link reveals an

@@ -10,6 +10,7 @@ import (
 // errandFeature is the shell state of the workspace Errand: its header menu and
 // the request that makes sure the Errand agent exists.
 type errandFeature struct {
+	usage           headerUsage
 	prepared        map[string]bool // Errand agents already minimized in this shell
 	menu            *ui.ContextMenuState
 	menuHasEditor   bool

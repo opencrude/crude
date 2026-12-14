@@ -61,6 +61,7 @@ func sameWorkspaceRoot(current, candidate string) bool {
 // domain starts tearing down. The old tree watcher is stopped synchronously,
 // while git and launcher work already in flight becomes stale immediately.
 func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
+	m.resetHeaderUsage()
 	m.closeProjectTools()
 	m.closeEditorGhost()
 	m.clearConnectionHover()
@@ -156,6 +157,7 @@ func (state workspaceSwitchState) restore(m *App) {
 // constructing replacements. Theme, compositor, root Host, action registry,
 // history, and application-global overlays stay alive.
 func (m *App) finishWorkspaceSwitch() {
+	m.settings.window = settingsWindow{}
 	m.settings.pages, m.settings.tabs, m.settings.last, m.settings.saves = nil, nil, nil, nil
 	m.settings.surfaceCommands, m.settings.nav, m.settings.recipients = nil, nil, nil
 	m.settings.scope, m.settings.scopeAfterWrite = setting.ScopeApplication, ""

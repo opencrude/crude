@@ -35,9 +35,15 @@ func (m *App) captureSettingsPlacement() []viewstate.SettingsPage {
 		}
 	}
 	for _, group := range m.Win.FloatingGroupIDs() {
+		placement := "window"
+		// The preference groups these pages on restore. If it is later
+		// disabled, they belong in main tabs, not one window per page.
+		if m.isSettingsWindow(group) {
+			placement = "tab"
+		}
 		for _, tab := range m.Win.GroupTabs(group) {
 			if body := m.settings.tabs[tab.ID]; body != nil {
-				appendPage(body, "window", 0, false)
+				appendPage(body, placement, 0, false)
 			}
 		}
 	}
@@ -85,6 +91,7 @@ func (m *App) restoreSettingsScope(scope string) {
 func (m *App) restoreSettingsPlacement(records []viewstate.SettingsPage, groups []window.GroupID) {
 	active := m.Win.DockedGroup()
 	selected := make(map[window.GroupID]window.TabID)
+	windowed := len(records) > 0 && m.windowedSettings()
 	for _, record := range records {
 		page := settingsui.Page(record.Category)
 		if !page.Valid() || m.findSettingsPage(page) != nil {
@@ -94,8 +101,13 @@ func (m *App) restoreSettingsPlacement(records []viewstate.SettingsPage, groups 
 		if cmd := body.RestoreRecord(record.Record); cmd != nil {
 			m.settings.surfaceCommands = append(m.settings.surfaceCommands, cmd)
 		}
-		switch record.Placement {
-		case "tab":
+		switch {
+		case windowed:
+			m.mountSettingsWindowPage(body)
+			if record.Last {
+				selected[m.settings.window.group] = m.settingsTabOf(body).ID
+			}
+		case record.Placement == "tab":
 			if record.Pane < 0 || record.Pane >= len(groups) {
 				m.releaseSettingsPage(body)
 				continue
@@ -105,10 +117,10 @@ func (m *App) restoreSettingsPlacement(records []viewstate.SettingsPage, groups 
 			if record.Selected {
 				selected[group] = m.Win.ActiveTab().ID
 			}
-		case "window":
+		case record.Placement == "window":
 			m.addSettingsTab(body, active)
 			m.Win.DetachTab(m.Win.ActiveTab().ID)
-		case "deck":
+		case record.Placement == "deck":
 			if m.terminals.dock == nil {
 				m.releaseSettingsPage(body)
 				continue
@@ -129,6 +141,9 @@ func (m *App) restoreSettingsPlacement(records []viewstate.SettingsPage, groups 
 		if id := selected[group]; id != 0 {
 			m.Win.SwitchTo(m.Win.IndexOf(id))
 		}
+	}
+	if id := selected[m.settings.window.group]; id != 0 {
+		m.Win.SwitchTo(m.Win.IndexOf(id))
 	}
 	m.Win.FocusGroup(active)
 	m.handleTabSwitch()

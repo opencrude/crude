@@ -63,6 +63,7 @@ type Projection struct {
 }
 
 type Segment struct {
+	Ring ui.ProgressRing
 	Text string
 	// Short replaces Text when the full text does not fit, so the segment
 	// keeps its place instead of disappearing.
@@ -303,7 +304,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			}
 			s.runs = append(s.runs, positionedRun{x, paintRun{text: segment.Text, fg: s.color(segment.Role), attr: attrs}})
 		} else {
-			style := ui.SpanStyle{Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip}
+			style := ui.SpanStyle{Ring: segment.Ring, Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip}
 			if segment.Activity != "" {
 				glyph := strings.TrimSpace(segment.Text)
 				if rendering.VisibleWidth(glyph) == rendering.VisibleWidth(segment.Activity) {

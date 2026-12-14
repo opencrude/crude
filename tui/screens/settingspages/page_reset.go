@@ -47,7 +47,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		if scope == setting.ScopeApplication {
 			include = append(include, []string{"updates"})
 		}
-		return pageOwnership{include: include, exclude: append([][]string{{"ui", "desktop_notifications"}}, appearanceUIPaths...)}, true
+		return pageOwnership{include: include, exclude: append([][]string{{"ui", "desktop_notifications"}, {"ui", "usage_account"}}, appearanceUIPaths...)}, true
 	case catNotifications:
 		return pageOwnership{include: [][]string{{"ui", "desktop_notifications"}}}, true
 	case catMemory:

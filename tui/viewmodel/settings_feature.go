@@ -23,6 +23,7 @@ type settingsFeature struct {
 	scope setting.Scope
 	// Scope requested from the sidebar while a preference write is running.
 	scopeAfterWrite setting.Scope
+	window          settingsWindow
 	pages           []*settingsui.WorkspaceSettingsSurface
 	tabs            map[window.TabID]*settingsui.WorkspaceSettingsSurface
 	// last is the page the gear and Ctrl+, return to.

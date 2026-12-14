@@ -122,6 +122,10 @@ func (m *App) setActivity(view activitybar.View, showContent bool) {
 }
 
 func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
+	if view == activitySettings && m.windowedSettings() {
+		m.openSettingsRail()
+		return nil
+	}
 	if m.activity.view == view && m.Tree != nil && m.Tree.Visible && m.focusTarget() == FocusTree {
 		m.Tree.Visible = false
 		if m.FocusStack != nil && m.FocusStack.Top() == FocusTree {
@@ -625,6 +629,8 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		if ok {
 			return m.handleSidebarActivate(item)
 		}
+	case actionWindowCategories:
+		return m.openWindowCategories()
 	case settingsui.ActionScope:
 		if scope, ok := action.Payload.(setting.Scope); ok {
 			m.changeSettingsScope(scope, true)

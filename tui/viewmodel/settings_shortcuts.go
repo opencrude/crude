@@ -38,10 +38,11 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 			msg.reset.FinishPageReset(msg.result.Err)
 			m.markSettingsChanged(body)
 		}
-		m.Feedback.NotifyFailure("Could not restore the settings", msg.result.Err)
+		m.Feedback.NotifyFailure("Could not save the settings", msg.result.Err)
 		return
 	}
 	m.ws.ApplyPreferencesSave(msg.result)
+	m.syncHeaderUsage()
 	effective := m.ws.LoadAppSettings()
 	m.applyGitRepositoryMappings(effective.Git.Excluded)
 	m.applyEditorSettings(effective.Editor)

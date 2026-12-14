@@ -318,7 +318,10 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 }
 
 func (m *contextMenuBody) refresh(stable bool) {
-	query := textsearch.CompileListQuery(m.filter.Value())
+	var query textsearch.ListQuery
+	if m.filter != nil {
+		query = textsearch.CompileListQuery(m.filter.Value())
+	}
 	items, pinned := contextMenuListItems(m.state, query)
 	m.list.pinnedBottomRows = pinned
 	previous, _ := m.list.Selected()
@@ -353,13 +356,13 @@ func SearchableContextMenuHeight(cw *ComponentWidget, available int) int {
 	return min(min(available, budget), contextMenuHeight(len(list.Items()), true))
 }
 
-// RefreshSearchableContextMenu publishes changed source rows without
+// RefreshContextMenu publishes changed source rows without
 // replacing the frame, query, or the user's scroll position.
-func RefreshSearchableContextMenu(cw *ComponentWidget) {
+func RefreshContextMenu(cw *ComponentWidget) {
 	if cw == nil || cw.Host() == nil {
 		return
 	}
-	if body, ok := cw.Host().Component("context-menu/body").(*contextMenuBody); ok && body.filter != nil {
+	if body, ok := cw.Host().Component("context-menu/body").(*contextMenuBody); ok {
 		body.refresh(true)
 		body.list.SetRowPainter(contextMenuRowPainter(body.state.columns()))
 		cw.preferW = ContextMenuPopupWidth(body.state)

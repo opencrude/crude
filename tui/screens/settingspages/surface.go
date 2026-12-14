@@ -61,6 +61,7 @@ type WorkspaceSettingsSurface struct {
 	ui.Base
 	workspaceName    string
 	dockHeaderInset  int
+	windowNavigation bool
 	breadcrumb       *ui.Breadcrumbs
 	model            *Model
 	tokens           *ui.TokenSet
@@ -390,6 +391,9 @@ func (s *WorkspaceSettingsSurface) SetFocusHandler(fn func(ui.ComponentID)) { s.
 // SetDockHeaderInset reserves the bottom panel's own actions. Unlike a tab,
 // the panel does not show the page name in a strip.
 func (s *WorkspaceSettingsSurface) SetDockHeaderInset(width int) { s.dockHeaderInset = width }
+
+// SetWindowNavigation suppresses the compact Categories link when the window supplies it.
+func (s *WorkspaceSettingsSurface) SetWindowNavigation(enabled bool) { s.windowNavigation = enabled }
 
 // PreferredFocus returns the first stable control for a newly mounted page.
 func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID { return s.form.ID() }
@@ -964,7 +968,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		right -= 2
 	}
 	parts := s.paneTitleParts()
-	if len(parts) <= 1 && s.phone() && right >= formX+10 {
+	if !s.windowNavigation && len(parts) <= 1 && s.phone() && right >= formX+10 {
 		s.categoriesLink.Layout(ctx, ui.Rect{X: formX, Y: s.descriptionRow(), W: 10, H: 1})
 	}
 	s.groupLink.Layout(ctx, ui.Rect{})

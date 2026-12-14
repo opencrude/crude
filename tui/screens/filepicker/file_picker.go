@@ -563,6 +563,16 @@ func (s *Screen) ToggleHidden() bool {
 	return s.showHidden
 }
 
+func (s *Screen) toggleHiddenAndSearch() ui.EventResult {
+	query := s.filter.field.Value()
+	s.ToggleHidden()
+	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	if query != "" {
+		result.Cmd = s.requestSearch(query)
+	}
+	return result
+}
+
 // BeginPathSearch marks the picker as showing a recursive path result stream.
 // The current browse model remains retained so clearing the query restores its
 // expansion and cursor state.
@@ -1468,12 +1478,7 @@ func (p *pickerFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		case key.Code == tea.KeyEsc:
 			return p.owner.cancel()
 		case key.String() == "ctrl+." && !p.owner.AsyncDirectoryLoading():
-			query := p.field.Value()
-			p.owner.ToggleHidden()
-			if query != "" {
-				return ui.EventResult{Handled: true, Cmd: p.owner.requestSearch(query), Invalidate: ui.InvalidatePaint}
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+			return p.owner.toggleHiddenAndSearch()
 		case key.String() == "ctrl+r" && !p.owner.AsyncDirectoryLoading():
 			return p.owner.navigate(p.owner.current)
 		case key.String() == "ctrl+o" && p.owner.mode == ModeFolder, ui.IsCommitChord(key):
@@ -1509,6 +1514,8 @@ func (p *pickerFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 	}
 	return result
 }
+
+func (p *pickerFilter) TextEditor() ui.TextClipboardTarget { return p.field.TextEditor() }
 
 func (p *pickerFilter) Semantics() ui.Semantics       { return p.field.Semantics() }
 func (p *pickerFilter) SetTokens(tokens *ui.TokenSet) { p.field.SetTokens(tokens) }
@@ -1656,12 +1663,7 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		}
 		if key.String() == "ctrl+." {
-			query := p.owner.filter.field.Value()
-			p.owner.ToggleHidden()
-			if query != "" {
-				return ui.EventResult{Handled: true, Cmd: p.owner.requestSearch(query), Invalidate: ui.InvalidatePaint}
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+			return p.owner.toggleHiddenAndSearch()
 		}
 		if key.String() == "ctrl+r" {
 			return p.owner.navigate(p.owner.current)

@@ -673,32 +673,34 @@ func cloneAccounts(src map[string]provider.Account) map[string]provider.Account 
 	return out
 }
 
+// AccountOrder lists saved connections in the same order as Settings.
+func AccountOrder(accounts map[string]provider.Account) []string {
+	ids := slices.Collect(maps.Keys(accounts))
+	slices.SortFunc(ids, func(a, b string) int {
+		if c := strings.Compare(strings.ToLower(setting.AccountName(accounts, a)), strings.ToLower(setting.AccountName(accounts, b))); c != 0 {
+			return c
+		}
+		if c := strings.Compare(accountConnectionLabel(accounts[a]), accountConnectionLabel(accounts[b])); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
+	})
+	return ids
+}
+
 // accountRows lists the saved accounts by name, each with its connection,
 // the agents that run on it and its credentials. Cells: account, connection,
 // used by, credentials (see settingsAccountTable).
 func (m *Model) accountRows() []ui.TableRow {
 	users := m.accountUsers()
 	query := strings.ToLower(strings.TrimSpace(m.accountQuery))
-	ids := make([]string, 0, len(m.accounts))
-	for id := range m.accounts {
+	ids := AccountOrder(m.accounts)
+	rows := make([]ui.TableRow, 0, len(ids))
+	for _, id := range ids {
 		a := m.accounts[id]
 		if query != "" && !strings.Contains(strings.ToLower(setting.AccountName(m.accounts, id)+" "+accountConnectionLabel(a)+" "+a.Connection.ProviderURL+" "+a.Connection.APIStandard+" "+usedByText(users[id])), query) {
 			continue
 		}
-		ids = append(ids, id)
-	}
-	slices.SortFunc(ids, func(a, b string) int {
-		if c := strings.Compare(strings.ToLower(setting.AccountName(m.accounts, a)), strings.ToLower(setting.AccountName(m.accounts, b))); c != 0 {
-			return c
-		}
-		if c := strings.Compare(accountConnectionLabel(m.accounts[a]), accountConnectionLabel(m.accounts[b])); c != 0 {
-			return c
-		}
-		return strings.Compare(a, b)
-	})
-	rows := make([]ui.TableRow, 0, len(ids))
-	for _, id := range ids {
-		a := m.accounts[id]
 		status := "No credentials"
 		switch {
 		case a.Connection.AuthType == provider.AuthNone:
@@ -2961,6 +2963,7 @@ func (m *Model) collectUI(cfg *setting.UI) {
 	*cfg = m.layerBase.UI
 	cfg.SidebarWidth = parseOpt(m.value(catAppearance, "sidebar-width"), 30)
 	m.collectFileTree(cfg)
+	cfg.SettingsWindow = m.appearanceChoice("settings-window", cfg.SettingsWindow, cfg.SettingsWindow != nil && *cfg.SettingsWindow)
 	cfg.ContextHelp = defaultString(m.value(catAppearance, "context-help"), "compact")
 	cfg.AttachmentOpen = m.value(catUI, "attachment-open")
 	cfg.RightToLeft = explicitChoice(m.value(catAppearance, "right-to-left"), setting.RightToLeftAuto)

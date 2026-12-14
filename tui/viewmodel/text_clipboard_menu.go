@@ -3,6 +3,7 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/filepicker"
 	"crude/tui/screens/shellchat"
 	"crude/tui/ui"
 	"crude/tui/wm"
@@ -107,6 +108,11 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 				// popup-local action handlers are not re-entered from here.
 				m.copyToClipboard(cut)
 				res := hit.owner.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl}))
+				if hit.id == filepicker.FilterID {
+					// The filter replaces the copy command with its search request.
+					m.menus.command = res.Cmd
+					m.markFilePickerDirty()
+				}
 				if res.Action != nil {
 					m.handleHostAction(res.Action)
 				}
@@ -185,6 +191,12 @@ func (m *App) windowPointerMenu(fw *wm.FloatingWindow, msg tea.MouseClickMsg) *u
 		st = m.searchRowMenuAt(fw, mouse)
 	}
 	if host != nil {
+		if fw.ID == string(ui.OverlayFilePicker) && m.FilePicker != nil {
+			st = m.FilePicker.FolderMenu(host, local.X, local.Y, func(cmd tea.Cmd) {
+				m.menus.command = cmd
+				m.markFilePickerDirty()
+			}, m.clipboardCopyCommand)
+		}
 		if st == nil {
 			st = m.settingsMenuAt(host, local.X, local.Y)
 		}

@@ -90,6 +90,9 @@ func (m *App) paneWindowTitle(group window.GroupID) string {
 	if tab == nil {
 		return "Window"
 	}
+	if m.isSettingsWindow(group) {
+		return "Settings · " + tab.Title
+	}
 	title := tab.DisplayTitle
 	if title == "" {
 		title = tab.Title
@@ -225,6 +228,9 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 	count := len(p.windows)
 	w := max(48, min(m.width*70/100, 150))
 	h := max(14, min(m.height*70/100, 48))
+	if m.isSettingsWindow(group) {
+		w, h = max(1, min(m.width-4, 120)), max(1, min(m.height-4, 38))
+	}
 	w, h = min(w, max(24, m.width-4)), min(h, max(10, m.height-4))
 	body := &paneWindowBody{Base: ui.NewBase(ui.NewID(ui.RootID, string(oid)+"-body")), layout: p, group: group}
 	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, string(oid)+"-frame"), ui.FrameWindow, m.paneWindowTitle(group), body, nil, true, w, h)
@@ -267,6 +273,9 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 // main area. A window that holds only a workspace surface docks it to the
 // bottom panel and also offers Move to tab, the dock header's glyph for a main tab.
 func (m *App) paneWindowTitleActions(group window.GroupID) []ui.TitleAction {
+	if m.isSettingsWindow(group) {
+		return nil
+	}
 	newTab := ui.TitleAction{Glyph: "+", Hint: "New tab in this window", ID: paneWindowNewTab}
 	if _, ok := m.windowSurface(group); ok {
 		return []ui.TitleAction{
@@ -323,6 +332,19 @@ func (m *App) syncPaneWindows() {
 		p.windows = make(map[window.GroupID]*paneWindow)
 	}
 	floating := m.Win.FloatingGroupIDs()
+	// A tab moved here from another pane needs the normal tab strip.
+	if group := m.settings.window.group; group != 0 {
+		if !m.Win.IsFloating(group) {
+			m.settings.window = settingsWindow{}
+		} else {
+			for i := range m.Win.TabCount() {
+				if tab, ok := m.Win.TabAt(i); ok && tab.Group == group && tab.Resource.Kind != window.ResourceSettings {
+					m.settings.window = settingsWindow{}
+					break
+				}
+			}
+		}
+	}
 	// With every tab in windows the main area is empty and shows the
 	// launcher, whichever transition emptied it (an eject, a session opened
 	// into a window): surfacing an agent anywhere drops the launcher screen.

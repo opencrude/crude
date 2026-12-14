@@ -189,7 +189,7 @@ func (m *App) refreshWorkspaceSwitcher() bool {
 	st.Build()
 	fw := m.overlayHost.Window(ui.OverlayContextMenu)
 	if frame, ok := fw.Content.(*ui.ComponentWidget); ok {
-		ui.RefreshSearchableContextMenu(frame)
+		ui.RefreshContextMenu(frame)
 	}
 	m.fitWorkspaceSwitcher()
 	return true

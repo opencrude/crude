@@ -162,6 +162,15 @@ func (m *App) showSettingsPage(page *settingsui.WorkspaceSettingsSurface) {
 		}
 	}
 	m.settings.last = page
+	if m.windowedSettings() {
+		m.showSettingsWindow(page)
+		return
+	}
+	if m.settings.window.group != 0 {
+		group := m.settings.window.group
+		m.settings.window = settingsWindow{}
+		m.moveWindowToMainTabs(group)
+	}
 	if m.activity.view != activitySettings || m.Tree == nil || !m.Tree.Visible {
 		m.setActivity(activitySettings, true)
 	}
@@ -238,7 +247,7 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 		return
 	}
 	if m.flushSettingsPage(body) {
-		m.Feedback.NotifyInfo("Wait for the settings to apply, then close the tab.")
+		m.Feedback.NotifyInfo("Wait for the settings to apply, then close the page.")
 		return
 	}
 	if tab := m.settingsTabOf(body); tab != nil {
@@ -260,15 +269,23 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 // openSettingsRail is the gear and Ctrl+,: the Settings sidebar with its
 // search focused, and the last page (General the first time).
 func (m *App) openSettingsRail() {
+	alreadyOpen := m.settingsWindowActive()
 	if body := m.settings.last; body != nil {
 		m.showSettingsPage(body)
 	} else {
 		m.openSettingsPage(settingsui.PageGeneral, "")
 	}
+	if m.settingsWindowActive() && !alreadyOpen {
+		return
+	}
 	m.focusSettingsNavigation()
 }
 
 func (m *App) focusSettingsNavigation() {
+	if m.settingsWindowActive() {
+		m.openWindowCategories()
+		return
+	}
 	if m.compactSettings() {
 		m.setActivity(activitySettings, true)
 	}

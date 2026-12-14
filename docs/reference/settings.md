@@ -1404,11 +1404,22 @@ There is no `app_settings` reader; older rows are dead data.
 
 ## UI
 
-The gear and **Ctrl+,** open Settings with category search in the shell sidebar
+By default the gear and **Ctrl+,** open Settings with category search in the shell sidebar
 and a normal Settings tab in the main area. The palette and `settings.open`
 select Application or Workspace scope. Workspace Settings requires an attached
 workspace. Application Settings and setup/repair use the same page before
 attachment. Session Settings stays on its session deck.
+
+**Appearance → Layout → Open Settings in a window** (`ui.settings_window`)
+uses one floating window on the next open. **Categories** searches and switches
+pages without a tab strip. The window includes the Application / Workspace
+switch. A workspace inherits the application preference unless you change it.
+
+The Errand star shows the lowest remaining percentage across the selected
+OAuth account's reported limits. Open the star to compare accounts in Settings
+order. The application stores **Pin** as `ui.usage_account`. **Unpin** or a
+missing account selects the first OAuth account. Sign-ins without a usage
+endpoint still appear as **Not reported**. No percentage means no ring.
 
 The page holds its scope, inspected record, draft and controls. The sidebar is
 a navigation projection, not another settings model. Settings routes, including
