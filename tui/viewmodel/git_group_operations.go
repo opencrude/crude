@@ -156,7 +156,7 @@ func (m *App) refreshGitSelection(menu *ui.ContextMenuState) {
 	menu.Build()
 	if fw := m.overlayHost.Window(ui.OverlayContextMenu); fw != nil {
 		if frame, ok := fw.Content.(*ui.ComponentWidget); ok {
-			ui.RefreshSearchableContextMenu(frame)
+			ui.RefreshContextMenu(frame)
 		}
 	}
 }

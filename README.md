@@ -27,7 +27,28 @@
   <a href="https://opencrude.github.io/">Website</a>
 </p>
 
-https://github.com/user-attachments/assets/2580511a-15e8-4625-96df-bd6d5df7a7e7
+![A Python cell and its interactive 3D wave plot in Crude’s notebook editor.](assets/screenshot-waves.png)
+
+<details>
+<summary><strong>More screenshots</strong></summary>
+
+**Agent sessions** · Follow an agent’s plan and review its changes.
+
+![An agent reports what changed after completing a five-step plan.](assets/screenshot-agent-plan.png)
+
+**Inline documentation** · Look up a symbol without leaving the editor.
+
+![The HTML editor shows browser support and an MDN link for the meta element.](assets/screenshot-editor-docs.png)
+
+**Split panes** · Keep a notebook open beside your code.
+
+![Go source and a Jupyter notebook in adjacent panes.](assets/screenshot-split-notebook.png)
+
+**Image preview** · Inspect a project image at different zoom levels.
+
+![A PNG open in the preview pane beside a Go file.](assets/screenshot-image-preview.png)
+
+</details>
 
 > [!WARNING]
 > **Crude is beta software.** Crude and its agents change files and run commands with your user permissions. Crude is not a security sandbox. Commit your work, keep backups and review what agents do.
@@ -49,7 +70,7 @@ Crude puts the whole development loop in one terminal window. You and the AI age
 | Windows x64 (PowerShell 5.1+) | `irm https://opencrude.github.io/windows.ps1 \| iex` |
 | macOS | No release yet. [Build from source](#build-from-source). |
 
-On Windows, use a normal terminal, not **Run as administrator**. If the [release](https://github.com/opencrude/crude/releases/latest) includes `crude-setup.exe`, open it to install without PowerShell. The same release's `crude.exe --install` also works.
+On Windows, a normal terminal and **Run as administrator** both work: Crude starts with your account's standard rights either way. If the [release](https://github.com/opencrude/crude/releases/latest) includes `crude-setup.exe`, open it to install without PowerShell. The same release's `crude.exe --install` also works.
 
 Installer-managed copies update themselves. To update by hand, run the same command again. The [installation guide](https://opencrude.github.io/#install) covers the optional GUI window and manual installation.
 
@@ -82,6 +103,7 @@ A remote machine needs the same Crude build, key-based SSH and a verified host k
 |---|---|
 | **Agents** | Parallel agents and subagents, each with an optional isolated Git worktree. Plan mode, goals, session forks and reports with evidence. Risky commands wait for your approval. The **Board** shows what agents send each other. |
 | **Editor** | Completion, hover, rename, code actions, inlay hints, semantic highlighting and project-wide problems from language servers. |
+| **Notebooks and images** | Run Jupyter cells, explore [3D plots inline](assets/screenshot-notebook.png) and preview images beside your code. |
 | **Terminals** | Embedded terminals built on the Ghostty terminal engine. |
 | **Git and history** | Stage or discard files and hunks, and commit. Restore earlier versions of files from Local History. |
 | **Context and memory** | Compaction keeps the whole history. Workspace memory keeps decisions, conventions and lessons, and you can search past sessions. |

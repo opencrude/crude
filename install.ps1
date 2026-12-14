@@ -164,17 +164,6 @@ function Get-CrudeArchitecture {
     return $architecture
 }
 
-function Assert-CrudeUserSession {
-    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    try {
-        $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-        if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-            throw 'Open PowerShell without Run as administrator. Run the install command there. Nothing was installed.'
-        }
-    } finally { $identity.Dispose() }
-}
-
 function Assert-CrudePlatform {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         throw 'Unsupported platform. This installer supports Windows x64 (AMD64) only; use install.sh on Linux.'
@@ -1330,7 +1319,6 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
     # strictest mode also turns a misspelled name into a clear failure.
     Set-StrictMode -Version Latest
     Assert-CrudePlatform
-    Assert-CrudeUserSession
     Confirm-CrudeWarning -Accepted:$Yes
     if ($Repository -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$') { throw 'Repository must be a public GitHub owner/repository name.' }
     if ($Version) { Assert-CrudeVersion $Version }

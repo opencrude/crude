@@ -1,6 +1,7 @@
 package tea
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -71,9 +72,25 @@ func TestTerminalWidthProbePreservesMeasurementsAfterClassFallback(t *testing.T)
 
 func TestTerminalWidthProbeSequenceIsInvisibleAndComplete(t *testing.T) {
 	probe := newTerminalWidthProbe(1, 24, []string{"◆", "◆"})
-	sequence := probe.sequence()
-	if got := strings.Count(sequence, ansi.RequestCursorPositionReport); got != len(probe.clusters) {
-		t.Fatalf("cursor reports = %d, want %d", got, len(probe.clusters))
+	var wire bytes.Buffer
+	r := newCursedRenderer(&wire, []string{"TERM=xterm-ghostty"}, 80, 24)
+	v := NewView("keep the first row" + strings.Repeat("\n", 23) + "footer")
+	v.AltScreen = true
+	r.render(v)
+	if err := r.flush(false); err != nil {
+		t.Fatal(err)
+	}
+	wire.Reset()
+	r.probeWidths(probe.row, probe.sequence())
+	if err := r.flush(false); err != nil {
+		t.Fatal(err)
+	}
+	sequence := wire.String()
+	if strings.Contains(sequence, "keep the first row") || !strings.Contains(sequence, "footer") || strings.Index(sequence, "footer") < strings.Index(sequence, ansi.RestoreCursor) || strings.Index(sequence, "footer") > strings.Index(sequence, ansi.ResetModeSynchronizedOutput) {
+		t.Fatalf("probe did not restore just the footer inside the synchronized update: %q", sequence)
+	}
+	if got := strings.Count(sequence, ansi.RequestCursorPositionReport); got != len(probe.clusters)+1 {
+		t.Fatalf("cursor reports = %d, want one per cluster and a final marker", got)
 	}
 	for _, required := range []string{
 		ansi.SetModeSynchronizedOutput,
@@ -94,5 +111,82 @@ func TestTerminalWidthProbeRejectsUnrelatedCursorReport(t *testing.T) {
 	consumed, complete := probe.accept(CursorPositionMsg{X: 1, Y: 3})
 	if consumed || complete || probe.next != 0 {
 		t.Fatalf("unrelated report consumed=%v complete=%v next=%d", consumed, complete, probe.next)
+	}
+}
+
+func TestTerminalWidthProbeLostRepliesCannotShiftChrome(t *testing.T) {
+	// A gap in the middle, not a truncated tail: the two-cell reply for
+	// an emoji arrives where the one-cell disclosure triangle was expected.
+	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{})
+	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })
+	probe := &terminalWidthProbe{row: 38, clusters: []string{"x", "▾", "✅"}, measurements: make(map[string]int)}
+	for _, width := range []int{1, 2} {
+		probe.accept(CursorPositionMsg{X: width, Y: 37})
+	}
+	p := &Program{widthProbe: probe, renderer: nilRenderer{}}
+	p.handleTerminalWidthProbeMessage(terminalWidthProbeTimeoutMsg{})
+	if got := ansi.GraphemeWidth.StringWidth("● Updated plan <0.1s ▾"); got != 22 {
+		t.Fatalf("short row occupies %d cells, want 22; the old last letter will survive the erase", got)
+	}
+}
+
+func TestTerminalWidthProbeBatches(t *testing.T) {
+	for _, fault := range []string{"none", "loss", "extra", "resize", "timeout"} {
+		t.Run(fault, func(t *testing.T) {
+			defer ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{})
+			var corpus []string
+			for i := range 216 {
+				corpus = append(corpus, string(rune(0x4e00+i)))
+			}
+			p := NewProgram(nil, WithWidthProbe(corpus...))
+			defer p.cancel()
+			defer p.cancelWidthProbe()
+			p.renderer, p.width, p.height = nilRenderer{}, 171, 38
+			p.startTerminalWidthProbe()
+			probe := p.widthProbe
+			var result Msg
+			for batch := 0; p.widthProbe != nil; batch++ {
+				if batch > 10 || len(p.rendererCommands) != 1 {
+					t.Fatalf("batch %d: queued %d", batch, len(p.rendererCommands))
+				}
+				p.flushRendererCommands()
+				count := strings.Count(probe.sequence(), ansi.RequestCursorPositionReport) - 1
+				if count <= 0 || count > 32 {
+					t.Fatalf("unbounded batch: %d", count)
+				}
+				if batch == 1 {
+					p.handleTerminalWidthProbeMessage(terminalWidthProbeTimeoutMsg{generation: probe.generation})
+					if p.widthProbe == nil {
+						t.Fatal("stale timeout retired next batch")
+					}
+					switch fault {
+					case "loss":
+						count--
+					case "extra":
+						count++
+					case "resize":
+						p.handleTerminalWidthProbeMessage(WindowSizeMsg{Width: 80, Height: 24})
+					case "timeout":
+						p.handleTerminalWidthProbeMessage(terminalWidthProbeTimeoutMsg{generation: probe.generation, start: probe.start})
+					}
+				}
+				for i := 0; i < count && p.widthProbe != nil; i++ {
+					if len(p.rendererCommands) != 0 {
+						t.Fatal("sent next batch without marker")
+					}
+					p.handleTerminalWidthProbeMessage(CursorPositionMsg{Y: 37, X: 1})
+				}
+				if p.widthProbe != nil {
+					result, _ = p.handleTerminalWidthProbeMessage(CursorPositionMsg{Y: 37, X: widthProbeFence})
+				}
+			}
+			if fault == "none" {
+				if m, ok := result.(TerminalWidthProfileMsg); !ok || m.Measured != len(probe.clusters) || ansi.GraphemeWidth.StringWidth(corpus[215]) != 1 {
+					t.Fatalf("incomplete calibration: %+v", result)
+				}
+			} else if ansi.GraphemeWidth.StringWidth(corpus[0]) != 2 || len(p.rendererCommands) != 0 {
+				t.Fatal("continued or published an invalid calibration")
+			}
+		})
 	}
 }

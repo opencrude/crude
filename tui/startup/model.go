@@ -1,5 +1,3 @@
-// Package startup owns the native, detached introduction and project chooser.
-// It does not construct a workspace or own the startup service's connection.
 package startup
 
 import (
@@ -20,6 +18,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/projectpath"
 	"crude/core/shellport"
+	"crude/internal/elevation"
 	"crude/tui/cell"
 	"crude/tui/compositor"
 	"crude/tui/filetree"
@@ -85,13 +84,14 @@ type browseResult struct {
 	err    error
 }
 type searchResult struct {
-	target  *filepicker.Screen
-	intent  filepicker.IntentToken
-	gen     uint64
-	query   string
-	matches []filetree.PathMatch
-	notice  string
-	err     error
+	target *filepicker.Screen
+	intent filepicker.IntentToken
+	gen    uint64
+	query  string
+	model  *filetree.Model
+	items  []ui.TreeItem
+	notice string
+	err    error
 }
 type inspectResult struct {
 	gen      uint64
@@ -162,6 +162,7 @@ type Model struct {
 	comp          *compositor.Compositor
 	surf          *surface.Surface
 	picker        *filepicker.Screen
+	menu          *folderPopup
 	result        string
 	issues        []statuscenter.OperationIssue
 	browseRoot    string
@@ -262,6 +263,10 @@ func (m *Model) View() tea.View {
 	m.comp.BeginFrame()
 	m.comp.Root().AddChild(m.surf)
 	m.host.Paint(m.surf.Buffer())
+	if menu := m.menu; menu != nil {
+		menu.frame.Render(menu.surface, nil)
+		m.comp.Root().AddChild(menu.surface)
+	}
 	m.comp.Composite()
 	v := tea.NewView(m.comp.Present())
 	v.AltScreen = true
@@ -270,8 +275,8 @@ func (m *Model) View() tea.View {
 	v.KeyboardEnhancements = ui.KeyboardEnhancements()
 	// The welcome screen is the first frame a new user sees, so the window and
 	// its taskbar icon must already carry the product name.
-	v.WindowTitle = startupTitle
-	v.IconName = startupTitle
+	v.WindowTitle = elevation.Title(startupTitle)
+	v.IconName = v.WindowTitle
 	return v
 }
 
@@ -297,6 +302,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	msg = ui.NormalizeKeyMsg(msg)
+	if m.root.mode == picking {
+		if cmd, ok := m.folderMenuInput(msg); ok {
+			return m, cmd
+		}
+	}
 	switch v := msg.(type) {
 	case tea.BlurMsg:
 		m.host.SetFocusActive(false)
@@ -418,7 +428,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.err != nil {
 			m.picker.SetError(errors.New(usertext.Failure("Could not search the folders", v.err)))
 		} else {
-			m.picker.ApplyPathSearch(v.query, v.matches)
+			m.picker.ApplyPathSearch(v.query, v.model, v.items, false)
 			m.root.pickerNotice = v.notice
 		}
 		m.layout()
@@ -655,6 +665,7 @@ func (m *Model) openPicker() tea.Cmd {
 	return m.browse(root, 0, false, filepicker.IntentToken{Epoch: m.picker.OpenEpoch(), Sequence: m.picker.IntentSequence()})
 }
 func (m *Model) leavePicker() {
+	m.menu = nil
 	m.stopRequest()
 	m.picker.Close()
 	m.root.mode = selection
@@ -709,9 +720,12 @@ func (m *Model) search(v filepicker.SearchMsg) tea.Cmd {
 	ctx, gen := m.request()
 	return m.owner.command(ctx, func(ctx context.Context) tea.Msg {
 		cat, err := m.service.Catalog(ctx, root, hidden)
-		var matches []filetree.PathMatch
+		var model *filetree.Model
+		var items []ui.TreeItem
 		if err == nil {
-			matches = filetree.RankPathEntries(cat.Entries, v.Query)
+			model = filetree.NewPickerSearchModel(root, true, filetree.RankPathEntries(cat.Entries, v.Query))
+			model.SetShowHidden(hidden)
+			items = filetree.TreeItems(model)
 		}
 		notice := ""
 		if cat.Truncated {
@@ -720,7 +734,7 @@ func (m *Model) search(v filepicker.SearchMsg) tea.Cmd {
 		if cat.Errors > 0 {
 			notice = fmt.Sprintf("Search skipped %d unreadable folders. %s", cat.Errors, notice)
 		}
-		return searchResult{target: v.Target, intent: v.Intent(), gen: gen, query: v.Query, matches: matches, notice: notice, err: err}
+		return searchResult{target: v.Target, intent: v.Intent(), gen: gen, query: v.Query, model: model, items: items, notice: notice, err: err}
 	})
 }
 func (m *Model) inspect(path string, target *filepicker.Screen, intent filepicker.IntentToken) tea.Cmd {

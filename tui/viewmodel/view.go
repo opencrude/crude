@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/buildinfo"
+	"crude/internal/elevation"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/activitylist"
@@ -149,9 +150,9 @@ func (m *App) terminalIdentity() string {
 		product = "Crude dev"
 	}
 	if workspaceName == "" || workspaceName == "." || workspaceName == string(filepath.Separator) {
-		return product
+		return elevation.Title(product)
 	}
-	return workspaceName + " - " + product
+	return elevation.Title(workspaceName + " - " + product)
 }
 
 // contentLayout is the per-frame shell geometry computed by
@@ -373,7 +374,9 @@ func (m *App) syncRootFocus() {
 				id = current
 			}
 		case FocusInput:
-			if m.emptyPaneActive() {
+			if m.windowNavigationFocused() {
+				id = m.mainHost().Focused()
+			} else if m.emptyPaneActive() {
 				id = m.ensureMainPanes().group(m.Win.ActiveGroup()).empty.ID()
 			} else if image := m.activeImageView(); image != nil {
 				id = image.ID()

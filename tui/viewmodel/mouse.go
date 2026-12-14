@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/filetree"
+	"crude/tui/screens/launcher"
 	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
 	"crude/tui/wm"
@@ -231,8 +232,7 @@ func (m *App) dispatchMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if m.windowManager != nil {
 		if hitWin := m.windowManager.HandleMouse(msg); hitWin != nil {
 			if hitWin.Closable() && hitWin.IsOnCloseButton(mouse.X, mouse.Y) {
-				m.closePopupWindowByID(hitWin.ID)
-				return m, nil
+				return m, m.closePopupWindowByID(hitWin.ID)
 			}
 			if m.windowManager.IsDragging() {
 				return m, tea.Batch(cmds...)
@@ -632,6 +632,16 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	// If a context menu is already open, close it and return.
 	if m.windowManager != nil {
 		if fw := m.windowManager.Window(string(ui.OverlayContextMenu)); fw != nil {
+			if m.workspaceSwitcherVisible() && fw.ContainsPoint(mouse.X, mouse.Y) {
+				_, _, frame := m.contextMenuLevel(0)
+				x, y := fw.Position()
+				if row, _, ok := ui.ContextMenuRowAt(frame, mouse.X-x, mouse.Y-y); ok && row.SectionIdx == 0 {
+					if item, valid := row.Item(); valid && item.ID != "" {
+						m.closeContextMenu()
+						return m, m.openContextMenuState(mouse, m.workspaceResourceMenu(launcher.WorkspaceEntry{Name: item.Label, Path: item.ID}))
+					}
+				}
+			}
 			m.closeContextMenu()
 			return m, nil
 		}
@@ -676,6 +686,9 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 				return m, nil
 			}
 		}
+	}
+	if m.headerActionRect(errandHeaderAction).Contains(mouse.X, mouse.Y) {
+		return m, m.openErrandMenu()
 	}
 	if st := m.settingsMenuAt(m.rootHost, mouse.X, mouse.Y); st != nil {
 		return m, m.openContextMenuState(mouse, st)

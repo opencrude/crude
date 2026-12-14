@@ -118,10 +118,10 @@ type (
 		err    error
 	}
 	answerMsg struct {
-		id    ui.ComponentID
-		epoch uint64
-		runID string
-		err   error
+		id     ui.ComponentID
+		epoch  uint64
+		prompt *inputPrompt
+		err    error
 	}
 	completeMsg struct {
 		id    ui.ComponentID
@@ -164,6 +164,7 @@ func (s *Screen) detach() {
 	clear(s.early)
 	clear(s.rebuilt)
 	s.input = nil
+	s.field.SetValue("")
 	s.dirty = true
 }
 
@@ -192,6 +193,7 @@ func (s *Screen) discover() {
 func (s *Screen) applyDiscover(msg discoverMsg) {
 	k := s.k
 	k.discovering, k.discovered, k.abs = false, true, msg.abs
+	k.refreshing = false
 	s.specs, s.specsErr = msg.specs, msg.serr
 	s.refreshStatus()
 	if s.chooserOpen {
@@ -510,16 +512,25 @@ func (s *Screen) updateInfo(info kernelruntime.Info) {
 	if info.ID == "" || info.ID != s.kernel.id {
 		return
 	}
+	if info.Generation < s.kernel.generation {
+		return
+	}
 	if info.Generation != s.kernel.generation {
 		s.newGeneration(info.Generation)
 	}
 	changed := s.kernel.state != info.State
-	s.kernel.state = info.State
+	if info.State != "" {
+		s.kernel.state = info.State
+	}
 	if info.DisplayName != "" {
 		s.kernel.displayName = info.DisplayName
 	}
-	s.kernel.spec = info.Spec
-	s.kernel.language = info.Language
+	if info.Spec != "" {
+		s.kernel.spec = info.Spec
+	}
+	if info.Language != "" {
+		s.kernel.language = info.Language
+	}
 	// A prompt ends with its input_reply event or its run; a snapshot only
 	// adds one, since it may be older than the events of its page.
 	if info.Pending != nil {
@@ -549,6 +560,7 @@ func (s *Screen) setPending(p *kernelruntime.InputRequest) {
 	if p == nil || !s.canSendToKernel() {
 		if s.input != nil {
 			s.input = nil
+			s.field.SetValue("")
 			s.dirty = true
 		}
 		return
@@ -560,10 +572,15 @@ func (s *Screen) setPending(p *kernelruntime.InputRequest) {
 	if s.input != nil && s.input.runID == p.RunID {
 		return
 	}
+	s.controlSeq++
 	s.input = &inputPrompt{runID: p.RunID, cellKey: run.cellKey, prompt: p.Prompt, password: p.Password}
 	s.field.SetValue("")
 	s.field.SetPassword(p.Password)
-	s.field.SetPrompt(p.Prompt)
+	s.field.SetPlaceholder("Your answer")
+	if p.Password {
+		s.field.SetPlaceholder("Password")
+	}
+	s.revealInput = true
 	s.dirty = true
 }
 
@@ -574,15 +591,16 @@ func (s *Screen) answerInput(value string) {
 		return
 	}
 	in.sending = true
+	s.dirty = true
 	k, service, kernel, id, post := s.k, s.kernels, s.kernel.id, s.ID(), s.post
 	go func() {
 		err := service.AnswerKernelInput(k.ctx, kernel, in.runID, value)
-		post(answerMsg{id: id, epoch: k.epoch, runID: in.runID, err: err})
+		post(answerMsg{id: id, epoch: k.epoch, prompt: in, err: err})
 	}()
 }
 
 func (s *Screen) applyAnswer(msg answerMsg) {
-	if s.input == nil || s.input.runID != msg.runID {
+	if s.input == nil || s.input != msg.prompt {
 		return
 	}
 	if msg.err != nil {
@@ -590,8 +608,7 @@ func (s *Screen) applyAnswer(msg answerMsg) {
 		s.setFailure("The kernel did not take the input", msg.err)
 		return
 	}
-	s.input = nil
-	s.dirty = true
+	s.setPending(nil)
 }
 
 // control interrupts, restarts or shuts down the kernel on a worker.

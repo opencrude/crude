@@ -22,6 +22,9 @@ func TestViewerButtonsAreBracketedWithTheIconInTheMiddle(t *testing.T) {
 		{false, 40, "[ + ]"},
 		{true, 40, "[ \uf00e  ]"},
 		{true, 15, "[ \uf00e ]"},
+		{false, 12, "[+] "},
+		{true, 9, "[\uf00e]"},
+		{false, 6, "+ "},
 	} {
 		t.Run(fmt.Sprintf("nerd=%t/width=%d", tc.nerd, tc.width), func(t *testing.T) {
 			th := theme.DefaultDark()

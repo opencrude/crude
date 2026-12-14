@@ -1,0 +1,64 @@
+// Package mediapipe runs a bounded, pipe-only FFmpeg decoder on immutable bytes.
+package mediapipe
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Run forces the caller's known demuxer. Arguments must be generated locally,
+// never supplied by a model or a file. No filenames or network protocols.
+func Run(ctx context.Context, probe bool, format string, data []byte, limit int, options ...string) ([]byte, error) {
+	name := "ffmpeg"
+	if probe {
+		name = "ffprobe"
+	}
+	bin, err := exec.LookPath(name)
+	if err != nil || !filepath.IsAbs(bin) {
+		return nil, errors.New("install FFmpeg and ffprobe on the core host")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	args := []string{"-hide_banner", "-loglevel", "error", "-max_alloc", "67108864", "-max_pixels", "33554432", "-threads", "1", "-protocol_whitelist", "cache,pipe", "-read_ahead_limit", "67108864", "-f", format}
+	// Image pipes such as EXR cannot discover EOF by seeking on stdin.
+	if strings.HasSuffix(format, "_pipe") {
+		args = append(args, "-frame_size", strconv.Itoa(len(data)))
+	}
+	args = append(args, "-i", "cache:pipe:0")
+	if !probe {
+		args = append([]string{"-nostdin", "-filter_threads", "1"}, args...)
+	}
+	cmd := exec.CommandContext(ctx, bin, append(args, options...)...)
+	cmd.Dir = os.TempDir()
+	cmd.Env = []string{"SystemRoot=" + os.Getenv("SystemRoot"), "TMP=" + cmd.Dir, "TEMP=" + cmd.Dir, "TMPDIR=" + cmd.Dir}
+	cmd.Stdin = bytes.NewReader(data)
+	out := boundedOutput{remaining: limit}
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil || out.buf.Len() == 0 {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("cannot decode this sample with FFmpeg; check the file and start time")
+	}
+	return out.buf.Bytes(), nil
+}
+
+type boundedOutput struct {
+	buf       bytes.Buffer
+	remaining int
+}
+
+func (b *boundedOutput) Write(p []byte) (int, error) {
+	if len(p) > b.remaining {
+		return 0, errors.New("decoder output limit exceeded")
+	}
+	b.remaining -= len(p)
+	return b.buf.Write(p)
+}

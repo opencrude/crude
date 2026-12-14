@@ -854,21 +854,25 @@ func (t *Tabs) Handle(ctx EventContext, evt Event) EventResult {
 		}
 		return EventResult{Handled: true}
 	case EventMouseClick:
-		if evt.MouseClick.Button != tea.MouseLeft {
+		middle := evt.MouseClick.Button == tea.MouseMiddle
+		if evt.MouseClick.Button != tea.MouseLeft && !middle {
 			return EventResult{}
 		}
 		t.CancelPointerCapture()
 		for index, rect := range t.scrollButtons {
 			if rect.Contains(ctx.LocalX, ctx.LocalY) {
+				if middle {
+					return EventResult{Handled: true}
+				}
 				t.ScrollBy(2*index - 1)
 				return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
 			}
 		}
 		index, closeHit := t.hit(ctx.LocalX)
-		if index < 0 {
+		if index < 0 || middle && (ctx.LocalY != 0 || !t.items[index].Closable) {
 			return EventResult{Handled: true}
 		}
-		if closeHit {
+		if closeHit || middle {
 			return EventResult{Handled: true, Action: &Action{ID: "tabs.close", Payload: t.items[index].ID}, Invalidate: InvalidateLayout | InvalidatePaint}
 		}
 		if t.draggable && ctx.LocalY == 0 {

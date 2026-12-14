@@ -1,48 +1,33 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
-	"unsafe"
-
-	"golang.org/x/sys/windows"
 
 	"crude/agent/hostshell"
 	"crude/app/internal/releaseupdate"
+	"crude/internal/elevation"
 )
 
 // PrepareProcess runs before the console, core, crash reporter or profile opens.
-// A UAC split token can only relaunch this same image as this same, ordinary
-// user. Never borrow another account's desktop token or relax existing ACLs.
+// A process that the user opened as administrator continues in the same console
+// with this account's standard rights, so administrator and normal windows
+// share one standard core, and every file Crude creates belongs to the user.
+// If Windows cannot start the restricted process, Crude continues with the
+// rights it has instead of refusing to start.
 func PrepareProcess(args []string) (int, bool) {
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "-version" || args[0] == "--help" || args[0] == "-h") {
 		return 0, false
 	}
-	token := windows.GetCurrentProcessToken()
-	elevated, err := isElevated(token)
-	if err == nil && elevated {
-		var code int
-		code, err = runUnelevated(token, args)
-		if err == nil {
+	if elevation.Elevated() {
+		if code, err := runWithStandardRights(args); err == nil {
 			return code, true
 		}
-	}
-	if err != nil {
-		const message = "Crude cannot start with standard user permissions. Open a terminal without Run as administrator and try again."
-		fmt.Fprintln(os.Stderr, message)
-		// A console opened by Explorer closes immediately on failure.
-		var mode uint32
-		if len(args) == 0 && windows.GetConsoleMode(windows.Handle(os.Stdin.Fd()), &mode) == nil {
-			text, _ := windows.UTF16PtrFromString(message)
-			title, _ := windows.UTF16PtrFromString("Crude")
-			_, _ = windows.MessageBox(0, text, title, windows.MB_ICONWARNING)
-		}
-		return 1, true
 	}
 	explicit := len(args) > 0 && (args[0] == "--install" || args[0] == "-install")
 	setup := len(args) == 0 && strings.EqualFold(filepath.Base(os.Args[0]), "crude-setup.exe")
@@ -67,45 +52,38 @@ func PrepareProcess(args []string) (int, bool) {
 	return releaseupdate.InstallForUser(quiet, hasBash), true
 }
 
-func isElevated(token windows.Token) (bool, error) {
-	var value, n uint32
-	err := windows.GetTokenInformation(token, windows.TokenElevation, (*byte)(unsafe.Pointer(&value)), 4, &n)
-	if err != nil {
-		return false, err
-	}
-	if n != 4 {
-		return false, errors.New("invalid Windows elevation information")
-	}
-	return value != 0, nil
-}
-
-func runUnelevated(token windows.Token, args []string) (int, error) {
-	linked, err := token.GetLinkedToken()
+// runWithStandardRights runs this command again in the same console with the
+// account's standard rights and returns its exit code. An error means the
+// child never started, so the caller continues with its own rights.
+func runWithStandardRights(args []string) (int, error) {
+	token, err := elevation.StandardToken()
 	if err != nil {
 		return 0, err
 	}
-	defer linked.Close()
-	if elevated, err := isElevated(linked); err != nil || elevated {
-		return 0, errors.New("no standard user token")
-	}
-	owner, err := token.GetTokenUser()
-	if err != nil {
-		return 0, err
-	}
-	user, err := linked.GetTokenUser()
-	if err != nil || !windows.EqualSid(owner.User.Sid, user.User.Sid) {
-		return 0, errors.New("the Windows user changed")
-	}
+	defer func() { _ = token.Close() }()
 	exe, err := os.Executable()
 	if err != nil {
 		return 0, err
 	}
 	cmd := exec.Command(exe, args...)
-	cmd.Env = os.Environ() // Keep an explicit profile and the caller's terminal settings.
+	// With a token and no environment, Windows would give the child the
+	// account's default environment and drop an explicit profile
+	// (CRUDE_HOME) and the caller's terminal settings.
+	cmd.Env = os.Environ()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(linked)}
-	if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
-		return 0, err
+	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token)}
+	// Console control events reach both processes. The child handles its own;
+	// this process only waits for it. A handler, not an ignore flag, because
+	// child processes would inherit an ignored Ctrl+C.
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	defer signal.Stop(interrupts)
+	if err := cmd.Start(); err != nil {
+		return 0, fmt.Errorf("start with standard rights: %w", err)
 	}
-	return cmd.ProcessState.ExitCode(), nil
+	_ = cmd.Wait()
+	if code := cmd.ProcessState.ExitCode(); code >= 0 {
+		return code, nil
+	}
+	return 1, nil
 }

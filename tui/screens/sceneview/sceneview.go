@@ -245,6 +245,13 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // size draws a new frame; a burst of sizes, as in a divider drag, draws
 // motion frames until it settles.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	s.LayoutSlice(ctx, r, 0, r.H)
+}
+
+// LayoutSlice mounts only the visible rows of a figure. Its projection and
+// camera use the full height; scrolling changes neither the request nor the
+// image identity. A negative viewport origin maps local input to scene pixels.
+func (s *Screen) LayoutSlice(ctx ui.LayoutContext, r ui.Rect, first, height int) {
 	r.W, r.H = max(0, r.W), max(0, r.H)
 	if r != s.Bounds() {
 		s.CancelPointerCapture()
@@ -257,11 +264,17 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.statusRoom = first.X - pad - 1
 	}
 	top := 1
-	if s.statusRoom < minStatusRoom && r.H >= 6 {
+	if s.statusRoom < minStatusRoom && height >= 6 {
 		s.statusRow, s.statusRoom = 1, inner
 		top = 2
 	}
-	s.viewport = ui.Rect{Y: min(top, r.H), W: r.W, H: max(0, r.H-top)}
+	s.statusRow -= first
+	if first > 0 {
+		for _, b := range s.buttons {
+			b.Layout(ctx, ui.Rect{})
+		}
+	}
+	s.viewport = ui.Rect{Y: min(top, height) - first, W: r.W, H: max(0, height-top)}
 	if s.key() != s.requested {
 		s.request(s.step())
 	}
@@ -348,7 +361,7 @@ func (s *Screen) shownNative() bool {
 
 // AppendImagePlacements publishes the frame when the terminal draws it.
 func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
-	if s.shownNative() {
+	if s.viewport.Y < s.Bounds().H && s.viewport.Y+s.viewport.H > 0 && s.shownNative() {
 		g := ui.ImageGraphics{Protocol: s.graphics, CellWidth: s.cellWidth, CellHeight: s.cellHeight}
 		out = append(out, g.Placement(s.shown.picture))
 	}
@@ -367,7 +380,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	ox, oy = ox+r.X, oy+r.Y
 	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
 	muted := s.tokens.Color(ui.ColorMuted)
-	if s.statusRoom > 0 && s.scene != nil && s.statusRow < r.H {
+	if s.statusRoom > 0 && s.scene != nil && s.statusRow >= 0 && s.statusRow < r.H {
 		buf.WriteString(ox+pad, oy+s.statusRow, rendering.TruncateVisual(s.status, s.statusRoom, "…"), muted, bg, 0)
 	}
 	v := s.viewport
@@ -382,12 +395,14 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		message = "Drawing the scene"
 	}
 	if message != "" {
-		buf.WriteString(ox+pad, oy+v.Y+v.H/2, rendering.TruncateVisual(message, inner, "…"), muted, bg, 0)
+		if y := v.Y + v.H/2; y >= 0 && y < r.H {
+			buf.WriteString(ox+pad, oy+y, rendering.TruncateVisual(message, inner, "…"), muted, bg, 0)
+		}
 		return
 	}
 	p := s.shown.picture
 	native := s.shownNative()
-	for row := 0; row < min(p.Rows, v.H); row++ {
+	for row := max(0, -v.Y); row < min(p.Rows, v.H, r.H-v.Y); row++ {
 		p.PaintRow(buf, ox+v.X, oy+v.Y+row, row, v.W, native, bg)
 	}
 }
@@ -573,6 +588,9 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 	case "esc":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
 	case "tab", "shift+tab":
+		if s.buttons[0].Bounds().Empty() {
+			return ui.EventResult{}
+		}
 		index := 0
 		if key.Mod.Contains(tea.ModShift) {
 			index = len(s.buttons) - 1

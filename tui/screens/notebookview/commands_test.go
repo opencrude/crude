@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/ui"
 	"crude/workspace/kernelruntime"
 )
@@ -195,5 +197,36 @@ func TestCommandsListOpensAndCloses(t *testing.T) {
 	command(hs, cmdToggleLineNumbers)
 	if hs.s.commandsOpen || !hs.s.lineNumbers {
 		t.Fatal("choosing a command did not run it and close the list")
+	}
+}
+
+func TestNotebookPopupUsesVisibleOwner(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {32, 10}} {
+		hs := newHarness(t, size[0], size[1])
+		hs.open(threeCells())
+		hs.key("p")
+		box := hs.s.popup.Bounds()
+		if box.Empty() || box.X < 0 || box.X+box.W > hs.w || box.Y+box.H > hs.h || !containsRow(hs.paint(), "Notebook commands") {
+			t.Fatalf("menu out of bounds: %+v\n%s", box, joinRows(hs.paint()))
+		}
+		close := hs.s.popup.CloseBounds()
+		hs.host.Handle(tea.MouseClickMsg{X: box.X + close.X + 1, Y: box.Y, Button: tea.MouseLeft})
+		hs.layout()
+		if hs.s.commandsOpen || hs.host.Focused() != hs.s.ID() || hs.s.Mode() != "command" {
+			t.Fatal("close did not return to cells")
+		}
+	}
+}
+
+func TestNotebookPopupAddsMarkdownOnPhone(t *testing.T) {
+	hs := newHarness(t, 32, 12)
+	hs.open(threeCells())
+	hs.key("p", "end", "enter")
+	if hs.s.Mode() != "edit" || hs.host.Focused() != hs.s.Editor().ID() {
+		t.Fatal("Add Markdown did not focus the new cell")
+	}
+	hs.typeText("new note")
+	if got := sources(hs.doc()); len(got) != 4 || got[1] != "markdown:new note" {
+		t.Fatal(got)
 	}
 }

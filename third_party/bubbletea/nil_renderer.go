@@ -23,6 +23,8 @@ func (n nilRenderer) insertAbove(string) error { return nil }
 // resize implements renderer.
 func (n nilRenderer) resize(int, int) {}
 
+func (n nilRenderer) probeWidths(int, string) {}
+
 // setColorProfile implements renderer.
 func (n nilRenderer) setColorProfile(colorprofile.Profile) {}
 

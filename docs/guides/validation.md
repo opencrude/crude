@@ -563,6 +563,13 @@ change.
   watchers exhaust inotify and make unrelated later tests fail with EMFILE;
   never hide that with retries, sleeps or raised OS limits.
 
+`test-ui-state` covers notebook syntax in command and edit modes, nearest-first
+picker results, provider media shapes and a local Responses video round trip.
+Install FFmpeg and ffprobe for real clips and extended raster fixtures.
+It also covers partial native notebook and reader images, clipped
+Plotly input, the prompt below tall output, menu dismissal, Ask Crude, exact
+notebook control targets and two-client document edits with author Undo.
+
 ## Connected notebook kernels
 
 Activate an isolated environment with `jupyter-server` and `ipykernel`. Set
@@ -1281,7 +1288,9 @@ name an old WezTerm configuration. Use `GHOSTTY_BIN` for the installed
 portable `bin/ghostty` and `GHOSTTY_CONFIG` for the installer-generated profile.
 For constrained captures, remove the profile's `maximize`, `window-width`,
 `window-height`, and `font-size` lines from a temporary copy. The default capture
-loads no user configuration (Konsole and Kwi use their default profile). Crude
+loads no user configuration (Konsole and Kwi use their default profile).
+Without a supplied profile, Ghostty captures clear terminal shortcuts so
+Ctrl+, reaches Crude rather than opening an external editor. Crude
 starts only after the window is placed, and the driver takes pointer cells from
 the grid the terminal reports (`stty size`), not from `COLS`/`ROWS`: Ghostty,
 Konsole and Kwi can open with another grid and print a `note:`. Every
@@ -1310,6 +1319,13 @@ and actual application rows before relying on pointer cell coordinates. A final
 `quit:F9` (or the journey's real exit chord) waits for a verified exit code zero
 without taking a post-exit screenshot; `key:F9` still requires the product to
 remain running and therefore deliberately rejects an unexpected exit.
+
+For a video of the interaction, put `video:start` and `video:stop` around
+steps, before quitting. Both drivers create one silent H.264
+`native-window.mp4` per fresh directory, with FFmpeg and libx264. Keep
+it under 120 seconds. On Linux, FFmpeg records only the dedicated X11
+window ID; `video:stop` asks it to finalize the file and waits for exit.
+`python scripts/test_tuishot.py` tests the recorder handoff and cleanup.
 
 Autonomous terminal journeys may finish with `await-exit` instead of an exit
 chord. `record:8` records eight seconds of this exact dedicated window at a 60 Hz
@@ -1437,7 +1453,10 @@ terminal display latency.
 ## Native keyboard layouts
 
 Use `scripts/tuishot.sh` with Ghostty or Kitty and an isolated display. Change
-the real XKB layout and send physical keys. Do not use `xdotool type` to test a
+the real XKB layout and send physical keys. With `xmodmap` installed, `key:`
+chords prefer the base key in the first layout. This prevents a shifted
+symbol in another layout from starting GTK Unicode input instead of opening
+Settings. Numeric keycodes remain explicit. Do not use `xdotool type` to test a
 shortcut: it can install a temporary key mapping. Open two files. With Persian
 or Russian selected, type a letter and check that it remains in that language.
 Use Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Alt+P without switching layouts. With French

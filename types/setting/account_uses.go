@@ -104,6 +104,9 @@ func accountReferences(s *App, id string) []accountReference {
 	add := func(change string, release func()) {
 		refs = append(refs, accountReference{change: change, release: release})
 	}
+	if s.UI.UsageAccount == id {
+		add("The star will show the first OAuth account.", func() { s.UI.UsageAccount = "" })
+	}
 	categories := s.Agents.Categories
 	for _, role := range agentRoleOrder(categories) {
 		if categories[role].AccountID != id {

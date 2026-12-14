@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
+	"crude/internal/elevation"
 	"crude/third_party/fastwalk"
 	"crude/tui/cell"
 	"crude/tui/screens/filepicker"
@@ -133,8 +134,8 @@ func TestWelcomeWindowNamesItself(t *testing.T) {
 	m := fixture(t, &fakeStartup{}, true)
 	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 36})
 	view := m.View()
-	if view.WindowTitle != "Crude" {
-		t.Fatalf("window title = %q, want %q", view.WindowTitle, "Crude")
+	if want := elevation.Title("Crude"); view.WindowTitle != want {
+		t.Fatalf("window title = %q, want %q", view.WindowTitle, want)
 	}
 	if view.IconName != view.WindowTitle {
 		t.Fatalf("icon name = %q, want %q", view.IconName, view.WindowTitle)
@@ -783,5 +784,31 @@ func TestPreviousPathFailureKeepsOtherRowsUsable(t *testing.T) {
 	send(t, m, key(tea.KeyEnter))
 	if m.Result() != fixturePath("/good/project") {
 		t.Fatalf("other previous row no longer usable: %q", m.Result())
+	}
+}
+
+func TestStartupFolderMenu(t *testing.T) {
+	var inspected string
+	m := fixture(t, &fakeStartup{inspect: func(_ context.Context, path string) (coreprotocol.StartupSnapshot, error) {
+		inspected = path
+		return coreprotocol.StartupSnapshot{Root: path}, nil
+	}}, false)
+	click(t, m, openID)
+	m.View()
+	r, _ := m.host.ScreenRect(filepicker.ListID)
+	right := tea.MouseClickMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseRight}
+	send(t, m, right)
+	if m.menu == nil || inspected != "" {
+		t.Fatal("right click did not open folder menu")
+	}
+	m.View()
+	send(t, m, key(tea.KeyEsc))
+	if m.menu != nil || m.root.mode != picking {
+		t.Fatal("Esc dismissed picker")
+	}
+	send(t, m, right)
+	send(t, m, key(tea.KeyEnter))
+	if inspected != filepath.Join(fixturePath("/home/demo"), "project") {
+		t.Fatalf("opened %q", inspected)
 	}
 }

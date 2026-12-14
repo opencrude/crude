@@ -10,6 +10,8 @@ import (
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
+
+	"crude/internal/elevation"
 )
 
 func addressHash(dir string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(dir)))[:24] }
@@ -54,7 +56,14 @@ func ListenLocal(ctx context.Context, dataDir string) (net.Listener, error) {
 		return nil, err
 	}
 	// Protected DACL: deny network logons; only the exact user may connect.
-	l, err := winio.ListenPipe(addr, &winio.PipeConfig{SecurityDescriptor: "D:P(D;;GA;;;NU)(A;;GA;;;" + sid + ")", InputBufferSize: 65536, OutputBufferSize: 65536})
+	security := "D:P(D;;GA;;;NU)(A;;GA;;;" + sid + ")"
+	if elevation.Elevated() {
+		// The DACL alone lets this user's standard processes in, and an
+		// administrator core would then run their requests with administrator
+		// rights. A high integrity label with no write up keeps them out.
+		security += "S:(ML;;NW;;;HI)"
+	}
+	l, err := winio.ListenPipe(addr, &winio.PipeConfig{SecurityDescriptor: security, InputBufferSize: 65536, OutputBufferSize: 65536})
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_PIPE_BUSY) {
 			return nil, ErrOwned
@@ -69,5 +78,11 @@ func DialLocal(ctx context.Context, dataDir string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return winio.DialPipeContext(ctx, addr)
+	conn, err := winio.DialPipeContext(ctx, addr)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) && !elevation.Elevated() {
+		// Only this user can create the endpoint, so a denied standard
+		// process means a core that runs with administrator rights.
+		return nil, fmt.Errorf("%w: %v", ErrAdministratorCore, err)
+	}
+	return conn, err
 }

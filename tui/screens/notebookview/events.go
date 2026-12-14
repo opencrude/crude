@@ -150,8 +150,7 @@ func (s *Screen) applyEvent(ev kernelruntime.Event) {
 		s.setPending(&kernelruntime.InputRequest{RunID: ev.RunID, Prompt: content.Prompt, Password: content.Password})
 	case kernelruntime.MsgInputReply:
 		if s.input != nil && s.input.runID == ev.RunID {
-			s.input = nil
-			s.dirty = true
+			s.setPending(nil)
 		}
 	case kernelruntime.MsgRunState:
 		var content struct {
@@ -196,7 +195,7 @@ func (s *Screen) startRun(run *runRecord, c *nbformat.Cell) {
 func (s *Screen) finishRun(id string, run *runRecord, state string) {
 	delete(s.runs, id)
 	if s.input != nil && s.input.runID == id {
-		s.input = nil
+		s.setPending(nil)
 	}
 	if s.nb != nil && run.writes && run.started && !run.cleared && state != kernelruntime.RunAborted {
 		if c, _ := s.cellByKey(run.cellKey); c != nil {

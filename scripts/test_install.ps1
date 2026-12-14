@@ -186,7 +186,6 @@ function Invoke-InstallFixture($Fixture, [scriptblock] $Action) {
     $env:LOCALAPPDATA = Join-Path $Fixture.Directory 'profile'
     $env:APPDATA = Join-Path $Fixture.Directory 'appdata'
     function Assert-CrudePlatform { }
-    function Assert-CrudeUserSession { }
     function Get-CrudeSetupStatus { return [pscustomobject] @{ WindowsTerminal = $false; FontPresent = $false; FontsKnown = $false } }
     function Invoke-CrudeDownloadAttempt([Uri] $Uri, [string] $Destination, [long] $MaximumBytes, [int] $TimeoutSeconds = 120) {
         $fixtureState.Attempts++
@@ -393,42 +392,17 @@ try {
         Assert-True (-not (Test-Path -LiteralPath (Join-Path (Split-Path $installer -Parent) 'install.bat'))) 'The installer is one script; no batch wrapper is shipped'
     }
 
-    # Hosted Windows runners can be elevated. Exercise the real check first,
-    # then model both token states for the offline user-only fixtures. Only
-    # the OS role query is substituted; the refusal and the download stay real.
+    # Many users open PowerShell with Run as administrator. Both commands
+    # install for the same account there, as in a normal window: Crude itself
+    # starts with the account's standard rights. Hosted Windows runners are
+    # elevated, so the offline fixtures below run that way in CI.
     $siteCommand = Join-Path (Split-Path $PSScriptRoot -Parent) 'site/windows.ps1'
     $latestInstaller = 'https://github.com/opencrude/crude/releases/latest/download/install.ps1'
-    if ($nativeWindows) {
-        $roleQuery = '$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'
-        $elevated = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-        Test-Case 'the installer checks the current Windows token' {
-            . $installer
-            if ($elevated) { Assert-Fails { Assert-CrudeUserSession } 'without Run as administrator' }
-            else { Assert-CrudeUserSession }
-        }
-        Test-Case 'an administrator window stops before download or installation' {
-            $reason = 'without Run as administrator'
-            function Invoke-WebRequest { throw 'Unexpected installer download' }
-            foreach ($source in @($siteCommand, $installer)) {
-                $scriptText = [IO.File]::ReadAllText($source)
-                Assert-True ($scriptText.Contains($roleQuery)) 'The Windows user check is missing'
-                $admin = [scriptblock]::Create($scriptText.Replace($roleQuery, '$true'))
-                if ($source -eq $siteCommand) {
-                    $result = & $admin 6>&1 | Out-String
-                    Assert-True ($result -match $reason -and $LASTEXITCODE -eq 1) 'The site command must refuse elevation'
-                } else {
-                    . $admin
-                    Assert-Fails { Install-Crude -Yes -NoGui -InstallDir (Join-Path $root 'admin') } $reason
-                    Assert-True (-not (Test-Path -LiteralPath (Join-Path $root 'admin'))) 'An elevated run created installer state'
-                }
-            }
-        }
-        if ($elevated) {
-            foreach ($source in @($siteCommand, $installer)) {
-                $fixturePath = Join-Path $root ([IO.Path]::GetFileName($source))
-                [IO.File]::WriteAllText($fixturePath, [IO.File]::ReadAllText($source).Replace($roleQuery, '$false'))
-                if ($source -eq $siteCommand) { $siteCommand = $fixturePath } else { $installer = $fixturePath }
-            }
+    Test-Case 'an administrator window installs like a normal window' {
+        foreach ($source in @($siteCommand, $installer)) {
+            $scriptText = [IO.File]::ReadAllText($source)
+            Assert-True (-not $scriptText.Contains('WindowsBuiltInRole]::Administrator')) "$source must not refuse an administrator window"
+            Assert-True ($scriptText -notmatch 'without Run as administrator') "$source must not tell the user to leave an administrator window"
         }
     }
 

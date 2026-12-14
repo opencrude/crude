@@ -3,6 +3,7 @@
 package fileio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"time"
 	"unsafe"
 
+	"crude/internal/elevation"
 	"crude/internal/retry"
 	"crude/types/usertext"
 
@@ -358,10 +360,93 @@ func sameRenameMetadata(source, target *os.File) error {
 	if err != nil {
 		return err
 	}
-	if srcSecurity == nil || dstSecurity == nil || srcSecurity.String() != dstSecurity.String() {
+	if srcSecurity == nil || dstSecurity == nil || !sameAccess(srcSecurity, dstSecurity) {
 		return errors.New("file access metadata differs")
 	}
 	return nil
+}
+
+// sameAccess reports whether the replacement keeps who can open the file. The
+// staged file takes the target's place with its own security, so every
+// account, group, label and protection flag must match. One difference is
+// allowed: this account and the local Administrators group stand for the same
+// person. A file that Crude or another program created with administrator
+// rights has the group where a standard process puts the account, as owner
+// and in entries inherited from CREATOR OWNER. Without this, a normal window
+// could not save a file that an administrator window created.
+func sameAccess(a, b *windows.SECURITY_DESCRIPTOR) bool {
+	aOwner, _, errA := a.Owner()
+	bOwner, _, errB := b.Owner()
+	if errA != nil || errB != nil || !elevation.SameAccount(aOwner, bOwner) {
+		return false
+	}
+	aGroup, _, errA := a.Group()
+	bGroup, _, errB := b.Group()
+	if errA != nil || errB != nil || (aGroup == nil) != (bGroup == nil) || aGroup != nil && !windows.EqualSid(aGroup, bGroup) {
+		return false
+	}
+	aControl, _, errA := a.Control()
+	bControl, _, errB := b.Control()
+	const protection = windows.SE_DACL_PRESENT | windows.SE_DACL_PROTECTED | windows.SE_SACL_PRESENT | windows.SE_SACL_PROTECTED
+	if errA != nil || errB != nil || aControl&protection != bControl&protection {
+		return false
+	}
+	// The SACL here holds only the label, attribute and scope entries; they
+	// name no account, so they must match exactly.
+	aSACL, errA := presentACL(a.SACL())
+	bSACL, errB := presentACL(b.SACL())
+	if errA != nil || errB != nil || !sameACL(aSACL, bSACL, nil, nil) {
+		return false
+	}
+	aDACL, errA := presentACL(a.DACL())
+	bDACL, errB := presentACL(b.DACL())
+	return errA == nil && errB == nil && sameACL(aDACL, bDACL, aOwner, bOwner)
+}
+
+// presentACL reads an absent list as nil. The control bits compared above
+// already say whether each list is present.
+func presentACL(acl *windows.ACL, _ bool, err error) (*windows.ACL, error) {
+	if errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) {
+		return nil, nil
+	}
+	return acl, err
+}
+
+// sameACL compares entries in order. Only an inherited allow that follows
+// the changed creator can differ. An explicit grant or denial to the group
+// is not a grant or denial to one account.
+func sameACL(a, b *windows.ACL, ownerA, ownerB *windows.SID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.AceCount != b.AceCount {
+		return false
+	}
+	for i := range uint32(a.AceCount) {
+		var aceA, aceB *windows.ACCESS_ALLOWED_ACE
+		if windows.GetAce(a, i, &aceA) != nil || windows.GetAce(b, i, &aceB) != nil {
+			return false
+		}
+		if aceA.Header.AceType != aceB.Header.AceType || aceA.Header.AceFlags != aceB.Header.AceFlags {
+			return false
+		}
+		if ownerA != nil && ownerB != nil && !windows.EqualSid(ownerA, ownerB) &&
+			aceA.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE && aceA.Header.AceFlags&windows.INHERITED_ACE != 0 && aceA.Mask == aceB.Mask {
+			sidA := (*windows.SID)(unsafe.Pointer(&aceA.SidStart))
+			sidB := (*windows.SID)(unsafe.Pointer(&aceB.SidStart))
+			if windows.EqualSid(sidA, ownerA) && windows.EqualSid(sidB, ownerB) {
+				continue
+			}
+		}
+		size := uintptr(aceA.Header.AceSize)
+		if size != uintptr(aceB.Header.AceSize) {
+			return false
+		}
+		if !bytes.Equal(unsafe.Slice((*byte)(unsafe.Pointer(aceA)), size), unsafe.Slice((*byte)(unsafe.Pointer(aceB)), size)) {
+			return false
+		}
+	}
+	return true
 }
 
 func windowsFullPath(path string) (string, error) {

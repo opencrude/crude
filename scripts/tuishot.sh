@@ -11,6 +11,7 @@
 #                            fixture test binary binds its own chord, often F9.
 #   await-exit              wait for an autonomous journey's clean exit (last step)
 #   await:<literal line>    wait for this exact line in CRUDE_CAPTURE_EVIDENCE
+#   video:start ... video:stop  record intervening steps to native-window.mp4
 #   record:<seconds>        lossless native video of this exact window, 1–120 s (FFMPEG_BIN)
 #   type:<literal text>       type:main.go
 #   click:<col>,<row>[,<btn>] cell coords, btn 1=left 2=mid 3=right 4=whlup 5=whldn
@@ -217,6 +218,10 @@ ghostty)
 GHOSTTY_CONFIG_ARGS=(--config-default-files=false)
 if [ -n "${GHOSTTY_CONFIG:-}" ]; then
   GHOSTTY_CONFIG_ARGS+=(--config-file="$GHOSTTY_CONFIG")
+else
+  # Like Crude Window, deliver shortcuts to Crude. In particular Ctrl+comma
+  # must not launch an external editor for Ghostty's configuration.
+  GHOSTTY_CONFIG_ARGS+=(--keybind=clear)
 fi
 "${GHOSTTY_BIN:-ghostty}" "${GHOSTTY_CONFIG_ARGS[@]}" --gtk-single-instance=false \
   --class=dev.crude.CrudeShot --x11-instance-name=CrudeShot \
@@ -344,7 +349,18 @@ focus_keys() {
   xdotool windowactivate --sync "$WIN_ID"
   [ "$(xdotool getactivewindow)" = "$WIN_ID" ] || { echo 'ERROR: capture window lost keyboard focus' >&2; exit 1; }
 }
-send_key() { focus_keys; xdotool key --clearmodifiers "$1"; }
+send_key() {
+  local chord="$1" symbol="${1##*+}" code
+  # xdotool can synthesize Shift and switch keyboard groups for a symbol
+  # that also has a base key. With US + Persian, Ctrl+comma then becomes
+  # Ctrl+Shift+U (GTK Unicode input). Use the base key for shortcuts only.
+  if [[ "$chord" == *+* && "$symbol" != [0-9]* ]] && command -v xmodmap >/dev/null; then
+    code=$(xmodmap -pke | awk -v sym="$symbol" '$1 == "keycode" && $4 == sym && !code {code=$2} END {print code}') || exit 1
+    if [[ "$code" =~ ^[0-9]+$ ]]; then chord="${chord%+*}+$code"; fi
+  fi
+  focus_keys
+  xdotool key --clearmodifiers "$chord" || exit 1
+}
 await_exit() {
   for _ in $(seq 1 300); do
     grep -q '^CRUDE-EXITED ' "$LOG" && break
@@ -379,12 +395,61 @@ await_evidence() {
   exit 1
 }
 
+# Keep the existing lossless record:N for frame analysis. This interactive
+# recording uses the same dedicated XID but produces a portable H.264 file.
+start_video() {
+  local ffmpeg="${FFMPEG_BIN:-ffmpeg}" video="$OUTDIR/native-window.mp4"
+  if [ -n "$VIDEO_PID" ] || [ -e "$video" ]; then
+    echo 'ERROR: refusing to overwrite native video evidence' >&2
+    return 1
+  fi
+  command -v "$ffmpeg" >/dev/null || { echo 'ERROR: video capture needs ffmpeg' >&2; return 1; }
+  mkfifo "$WORK/recorder" || return 1
+  exec {VIDEO_INPUT}<>"$WORK/recorder" || return 1
+  "$ffmpeg" -hide_banner -loglevel error -n -stats_period 0.1 -progress "$WORK/frames" \
+    -f x11grab -draw_mouse 0 -framerate 60 -window_id "$WIN_ID" -i "$DISPLAY" \
+    -t 120 -an -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' -c:v libx264 -preset ultrafast \
+    -crf 15 -threads 2 -pix_fmt yuv420p -fps_mode vfr -movflags +faststart "$video" \
+    <&"$VIDEO_INPUT" >"$OUTDIR/recording.log" 2>&1 &
+  VIDEO_PID=$!
+  for ((attempt=0;attempt<200;attempt++)); do
+    assert_running
+    kill -0 "$VIDEO_PID" 2>/dev/null || break
+    grep -q '^frame=[1-9]' "$WORK/frames" 2>/dev/null && return 0
+    sleep .05
+  done
+  echo 'ERROR: no frame from the dedicated X11 window' >&2
+  tail -10 "$OUTDIR/recording.log" >&2
+  return 1
+}
+
+stop_video() {
+  if [ -z "$VIDEO_PID" ] || ! kill -0 "$VIDEO_PID" 2>/dev/null; then
+    echo 'ERROR: no active video recording' >&2
+    return 1
+  fi
+  echo q >&"$VIDEO_INPUT"
+  exec {VIDEO_INPUT}>&-
+  for ((attempt=0;attempt<200;attempt++)); do
+    kill -0 "$VIDEO_PID" 2>/dev/null || break
+    sleep .05
+  done
+  if kill -0 "$VIDEO_PID" 2>/dev/null; then echo 'ERROR: video finalization timed out' >&2; return 1; fi
+  wait "$VIDEO_PID" || { VIDEO_PID=""; echo 'ERROR: video recording failed' >&2; return 1; }
+  VIDEO_PID=""
+  [ -s "$OUTDIR/native-window.mp4" ] || { echo 'ERROR: empty video recording' >&2; return 1; }
+  echo "saved $OUTDIR/native-window.mp4"
+}
+
 shot boot
 
 for step in "$@"; do
   [ "$step" = await-exit ] || assert_running
   case "$step" in
+    video:start) start_video || exit 1 ;;
+    video:stop) stop_video || exit 1 ;;
     quit:*)
+      [ -z "$VIDEO_PID" ] || { echo 'ERROR: missing video:stop' >&2; exit 1; }
       [ "$step" = "${!#}" ] || { echo 'ERROR: quit must be the final capture step' >&2; exit 1; }
       spec="${step#quit:}"
       send_key "$spec"
@@ -400,6 +465,7 @@ for step in "$@"; do
       sleep "$STEP_WAIT"; shot "await-$(slug "$marker")"
       ;;
     record:*)
+      [ -z "$VIDEO_PID" ] || { echo 'ERROR: video recording already started' >&2; exit 1; }
       duration="${step#record:}"
       # A movie must last until the language servers have recovered from a
       # mass change, which can take a minute; lossless video is about 10 MB
@@ -505,5 +571,6 @@ for step in "$@"; do
   esac
 done
 
+[ -z "$VIDEO_PID" ] || { echo 'ERROR: missing video:stop' >&2; exit 1; }
 echo "== crude stderr tail =="
 tail -30 "$LOG"

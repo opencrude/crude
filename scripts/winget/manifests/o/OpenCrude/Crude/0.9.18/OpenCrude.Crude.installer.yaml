@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: OpenCrude.Crude
-PackageVersion: 0.9.16
+PackageVersion: 0.9.18
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -11,7 +11,7 @@ Commands:
 - crude
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/opencrude/crude/releases/download/v0.9.16/crude_v0.9.16_windows_amd64.zip
-  InstallerSha256: 487365EEB6F2BD16C0DB5890F4AD8968ADA10B92CA2E301C906E0C2EB25BBEC0
+  InstallerUrl: https://github.com/opencrude/crude/releases/download/v0.9.18/crude_v0.9.18_windows_amd64.zip
+  InstallerSha256: 640293675FB7AB39C5409CCF2382B3478F6BC164580092E88A9C49D87456294F
 ManifestType: installer
 ManifestVersion: 1.28.0

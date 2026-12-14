@@ -55,7 +55,7 @@ func TestRankPathEntriesExactNameWithRepeatedLetters(t *testing.T) {
 	}
 }
 
-func TestNewPickerSearchModelMaterializesAncestorsWithoutIO(t *testing.T) {
+func TestWorkspaceSearchModelMaterializesAncestorsWithoutIO(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "src", "nested", "main.go")
 	matches := []PathMatch{{
@@ -64,7 +64,7 @@ func TestNewPickerSearchModelMaterializesAncestorsWithoutIO(t *testing.T) {
 		},
 		NamePositions: []int{0, 1, 2},
 	}}
-	model := NewPickerSearchModel(root, false, matches)
+	model := NewSearchModel(root, ModelOptions{}, matches)
 	nodes := model.VisibleNodes()
 	if len(nodes) != 3 {
 		t.Fatalf("visible nodes=%d, want ancestors plus file", len(nodes))

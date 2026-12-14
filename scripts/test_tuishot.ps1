@@ -44,6 +44,12 @@ try {
     $Log = Join-Path $root "product.log"
     $capture = @{ WindowHandle = [IntPtr]1; LogPath = $Log }
     [IO.File]::WriteAllText($Log, "")
+    Test-CaptureSteps @('video:start','key:Down','video:stop','quit:F9')
+    Test-CaptureSteps @('record:8')
+    Assert-Failure { Test-CaptureSteps @('video:start','quit:F9') } 'missing video:stop'
+    Assert-Failure { Test-CaptureSteps @('video:stop') } 'requires video:start'
+    Assert-Failure { Test-CaptureSteps @('record:121') } 'duration'
+    Assert-Failure { Test-CaptureSteps @('record:8','video:start') } 'one recording'
     Test-CaptureSteps @("key:F3", "await:READY phase=1", "quit:F9")
     Assert-Failure { Test-CaptureSteps @("quit:F9", "key:F4") } "final capture step"
     [IO.File]::WriteAllText($env:CRUDE_CAPTURE_EVIDENCE, "READY phase=1`n")

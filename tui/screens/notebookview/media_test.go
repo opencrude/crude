@@ -29,7 +29,7 @@ func (p *fakePictures) Picture(image rendering.MarkdownImage, _ int) (*ui.Pictur
 	p.mu.Lock()
 	p.seen = append(p.seen, image.Destination)
 	p.mu.Unlock()
-	if !strings.HasPrefix(image.Destination, "data:image/png;base64,") {
+	if _, _, ok := dataImage(image.Destination); !ok {
 		return nil, false
 	}
 	return redPicture(), false
@@ -50,29 +50,33 @@ func redPicture() *ui.Picture {
 }
 
 func TestImageOutputDrawsOnAWorker(t *testing.T) {
-	hs := newHarness(t, 80, 30)
-	pictures := &fakePictures{}
-	hs.s.SetPictures(pictures)
-	png := base64.StdEncoding.EncodeToString([]byte("not really a png"))
-	hs.open(notebook(testCell{typ: "code", source: "plot()", count: 1, outputs: []map[string]any{
-		{"output_type": "display_data", "metadata": map[string]any{},
-			"data": map[string]any{"image/png": png[:8] + "\n" + png[8:], "text/plain": "<Figure size 640x480>"}},
-	}}))
-	if !containsRow(hs.paint(), "Drawing the image…") {
-		t.Fatalf("no placeholder:\n%s", joinRows(hs.paint()))
-	}
-	hs.pump(func() bool { return hs.s.mediaGen > 0 })
-	rows := hs.paint()
-	if containsRow(rows, "Drawing the image…") || containsRow(rows, "Figure size") {
-		t.Fatalf("the picture is not shown:\n%s", joinRows(rows))
-	}
-	if !containsRow(rows, "▀▀▀▀▀▀") {
-		t.Fatalf("the cell preview is not painted:\n%s", joinRows(rows))
-	}
-	pictures.mu.Lock()
-	defer pictures.mu.Unlock()
-	if len(pictures.seen) != 1 || pictures.seen[0] != "data:image/png;base64,"+png {
-		t.Fatalf("pictures asked = %q", pictures.seen)
+	for _, mime := range []string{mimePNG, "image/webp", "image/avif", "image/tiff"} {
+		t.Run(mime, func(t *testing.T) {
+			hs := newHarness(t, 80, 30)
+			pictures := &fakePictures{}
+			hs.s.SetPictures(pictures)
+			png := base64.StdEncoding.EncodeToString([]byte("not really a png"))
+			hs.open(notebook(testCell{typ: "code", source: "plot()", count: 1, outputs: []map[string]any{
+				{"output_type": "display_data", "metadata": map[string]any{},
+					"data": map[string]any{mime: png[:8] + "\n" + png[8:], "text/plain": "<Figure size 640x480>"}},
+			}}))
+			if !containsRow(hs.paint(), "Drawing the image…") {
+				t.Fatalf("no placeholder:\n%s", joinRows(hs.paint()))
+			}
+			hs.pump(func() bool { return hs.s.mediaGen > 0 })
+			rows := hs.paint()
+			if containsRow(rows, "Drawing the image…") || containsRow(rows, "Figure size") {
+				t.Fatalf("the picture is not shown:\n%s", joinRows(rows))
+			}
+			if !containsRow(rows, "▀▀▀▀▀▀") {
+				t.Fatalf("the cell preview is not painted:\n%s", joinRows(rows))
+			}
+			pictures.mu.Lock()
+			defer pictures.mu.Unlock()
+			if len(pictures.seen) != 1 || pictures.seen[0] != "data:"+mime+";base64,"+png {
+				t.Fatalf("pictures asked = %q", pictures.seen)
+			}
+		})
 	}
 }
 
@@ -192,7 +196,7 @@ func (p *kittyPictures) Picture(rendering.MarkdownImage, int) (*ui.Picture, bool
 	return ui.NewPicture(4, 2, img, tea.NewTerminalImage(buf.Bytes(), img)), false
 }
 
-func TestNativePictureIsPlacedOnlyWhenWhollyInView(t *testing.T) {
+func TestNativePictureKeepsVisibleRows(t *testing.T) {
 	hs := newHarness(t, 80, 20)
 	hs.s.SetPictures(&kittyPictures{})
 	if !hs.s.SetImageGraphics(tea.ImageKitty, 10, 20) {
@@ -209,10 +213,52 @@ func TestNativePictureIsPlacedOnlyWhenWhollyInView(t *testing.T) {
 	if got := hs.s.AppendImagePlacements(nil); len(got) != 1 || got[0].Columns != 4 || got[0].Rows != 2 {
 		t.Fatalf("placements = %+v", got)
 	}
-	// Scroll until the picture is cut at the top.
-	hs.host.Handle(tea.MouseWheelMsg{X: 20, Y: 5, Button: tea.MouseWheelDown})
+	first := -1
+	for i, line := range hs.s.visible[0].render.rows {
+		if p, row, _ := line.line.Picture(); p != nil && row == 0 {
+			first = i
+		}
+	}
+	if first < 0 {
+		t.Fatal("missing picture")
+	}
+	hs.s.scrollToOffset(first + 1)
+	hs.layout()
+	if got := hs.host.AppendImagePlacements(nil); len(got) != 1 || got[0].Rows != 2 || containsRow(hs.paint(), "▀▀▀▀") {
+		t.Fatalf("the last visible row lost native detail: %+v", got)
+	}
+	hs.s.scrollToOffset(first + 2)
 	hs.layout()
 	if got := hs.s.AppendImagePlacements(nil); len(got) != 0 {
 		t.Fatalf("a cut picture is placed: %+v", got)
+	}
+}
+
+func TestPlotlyPartialScrollKeepsFrameAndCamera(t *testing.T) {
+	hs := newHarness(t, 60, 16)
+	hs.s.SetImageGraphics(tea.ImageSixel, 8, 16)
+	hs.open(notebook(testCell{typ: "code", source: "show()", outputs: []map[string]any{
+		{"output_type": "display_data", "metadata": map[string]any{}, "data": map[string]any{scene3d.PlotlyMIME: plotlyFigure()}},
+		{"output_type": "stream", "name": "stdout", "text": strings.Repeat("more\n", 30)},
+	}}))
+	hs.pump(func() bool { return len(hs.host.AppendImagePlacements(nil)) == 1 })
+	before := hs.host.AppendImagePlacements(nil)[0]
+	hs.host.Handle(tea.MouseWheelMsg{X: 2, Y: 5, Button: tea.MouseWheelDown})
+	hs.layout()
+	hs.host.Handle(tea.MouseWheelMsg{X: 2, Y: 5, Button: tea.MouseWheelDown})
+	hs.layout()
+	if got := hs.host.AppendImagePlacements(nil); len(got) != 1 || got[0] != before {
+		t.Fatal("scrolling through the figure lost or resized its frame")
+	}
+	hs.key("f")
+	for _, slot := range hs.s.scenes {
+		if !slot.mounted || slot.Bounds().Y != hs.s.body.Y || hs.host.Focused() != slot.ID() {
+			t.Fatal("partly visible scene cannot receive input")
+		}
+		camera := slot.Camera()
+		hs.key("right")
+		if slot.Camera() == camera {
+			t.Fatal("the clipped figure did not turn")
+		}
 	}
 }

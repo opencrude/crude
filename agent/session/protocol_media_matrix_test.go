@@ -26,6 +26,7 @@ func TestE2EProtocolMediaEncodingMatrix(t *testing.T) {
 		{"anthropic image", "anthropic", provider.ContentPart{Type: "image_url", ImageURL: &provider.ImageURL{URL: imageURL}}, "image", "data", ""},
 		{"anthropic PDF", "anthropic", provider.ContentPart{Type: "document", MimeType: "application/pdf", Filename: "report.pdf", Data: mediaPDF.content}, "document", "data", ""},
 		{"responses image", "openai-responses", provider.ContentPart{Type: "image_url", ImageURL: &provider.ImageURL{URL: imageURL}}, "input_image", "image_url", "data:image/png;base64,"},
+		{"responses WAV", "openai-responses", provider.ContentPart{Type: "audio", MimeType: "audio/wav", Filename: "tone.wav", Data: mediaWAV.content}, "input_audio", "audio_url", "data:audio/wav;base64,"},
 		{"responses PDF", "openai-responses", provider.ContentPart{Type: "document", MimeType: "application/pdf", Filename: "report.pdf", Data: mediaPDF.content}, "input_file", "file_data", "data:application/pdf;base64,"},
 	}
 

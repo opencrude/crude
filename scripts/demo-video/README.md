@@ -1,6 +1,6 @@
 # Demo video
 
-These tools make [the README film](../../assets/crude-demo.mp4). It opens on a
+These tools make [the demo film](../../assets/crude-demo.mp4). It opens on a
 staged zsh terminal on Linux (the previous command was `neofetch`), installs
 Crude and starts it. From there the edit replays eight recorded Crude sessions
 cell by cell. They follow one project, `orbit`: account and model setup, two
@@ -54,10 +54,6 @@ The full render takes about three minutes. The last step keeps the film near
 16 MB; the time-lapses change most of the screen on every frame. Review the
 result before replacing `assets/crude-demo.mp4` and `assets/crude-demo.png`
 with the new film and `out/cover.png`.
-
-The README embeds a GitHub media attachment URL on its own line. Upload a new
-attachment when replacing the film; a repository MP4 link or HTML `<video>` does
-not produce GitHub's inline player.
 
 `node player/render.mjs --list` prints the shot list with film times,
 `--stills 12.5,40 --dir out` renders single frames for review and

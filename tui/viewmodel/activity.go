@@ -94,6 +94,10 @@ func (m *App) sidebarWidthLimit() int {
 
 func (m *App) setActivity(view activitybar.View, showContent bool) {
 	if view != m.activity.view {
+		if view == activitySettings {
+			m.settings.priorView = m.activity.view
+			m.settings.priorHidden = m.Tree != nil && !m.Tree.Visible
+		}
 		m.captureToolView()
 	}
 	if m.activity.bar != nil {
@@ -122,6 +126,10 @@ func (m *App) setActivity(view activitybar.View, showContent bool) {
 }
 
 func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
+	if view == activitySettings && m.windowedSettings() {
+		m.openSettingsRail()
+		return nil
+	}
 	if m.activity.view == view && m.Tree != nil && m.Tree.Visible && m.focusTarget() == FocusTree {
 		m.Tree.Visible = false
 		if m.FocusStack != nil && m.FocusStack.Top() == FocusTree {
@@ -378,7 +386,7 @@ func sidebarCountBadge(items []ui.ListItem) string {
 }
 
 func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
-	if m.activity.view == activitySettings {
+	if m.activity.view == activitySettings || m.settingsWindowActive() {
 		return m.activateSettingsCategory(item)
 	}
 	if m.activity.view == activityRemotes {
@@ -683,6 +691,9 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		payload, ok := action.Payload.(ui.SplitResize)
 		if !ok {
 			return nil
+		}
+		if payload.ID == windowNavID+"/divider" && m.settingsWindowActive() {
+			m.settings.window.width = max(18, payload.First)
 		}
 		if payload.ID == activitylist.DividerID || payload.ID == shelltree.DividerID {
 			m.setSidebarWidth(payload.First)

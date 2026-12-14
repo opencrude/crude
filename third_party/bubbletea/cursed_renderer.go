@@ -44,6 +44,8 @@ type cursedRenderer struct {
 	mu                          sync.Mutex
 	viewMu                      sync.Mutex // mailbox exchange only; never grid conversion or comparison
 	pendingSize                 *[2]int
+	probeRow                    int
+	probeSequence               string
 	written                     int // bytes written by the last flush
 	profile                     colorprofile.Profile
 	logger                      uv.Logger
@@ -353,6 +355,12 @@ func (s *cursedRenderer) writeString(str string) (int, error) {
 	return s.scr.WriteString(str) //nolint:wrapcheck
 }
 
+func (s *cursedRenderer) probeWidths(row int, sequence string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.probeRow, s.probeSequence = row, sequence
+}
+
 // flush implements renderer.
 func (s *cursedRenderer) flush(closing bool) error {
 	s.mu.Lock()
@@ -521,6 +529,16 @@ func (s *cursedRenderer) flush(closing bool) error {
 		setProgressBar(s, view.ProgressBar)
 	}
 
+	// A batch writes only to the scratch row. Restore it even for an
+	// unchanged view, without erasing the screen for every round trip.
+	probing := !closing && s.probeSequence != "" && s.height == s.probeRow && s.width > widthProbeFence
+	if probing {
+		_, _ = s.scr.WriteString(s.probeSequence)
+		y := s.probeRow - 1
+		s.scr.InvalidateArea(uv.Rect(0, y, s.width, 1))
+		s.cellbuf.TouchLine(0, y, s.width)
+	}
+	s.probeSequence = ""
 	s.reconcileKittyImages(view.Images, s.kittyInvalid || shouldUpdateAltScreen, oldScreenPrefix > 0)
 	s.sixelInvalid = s.sixelInvalid || shouldUpdateAltScreen
 	tiles := view.sixels
@@ -531,7 +549,7 @@ func (s *cursedRenderer) flush(closing bool) error {
 	}
 	graphics := s.planSixels(tiles)
 	// Text scroll operations cannot preserve Sixel graphics on every terminal.
-	s.scr.SetScrollOptim(runtime.GOOS != "windows" && !graphics)
+	s.scr.SetScrollOptim(runtime.GOOS != "windows" && !graphics && !probing)
 
 	// Render text first. Physical text damage can extend farther than the
 	// changed cells (line erases, cell shifts), but need not touch the whole
@@ -613,7 +631,7 @@ func (s *cursedRenderer) flush(closing bool) error {
 		}
 	}
 
-	if s.syncdUpdates {
+	if s.syncdUpdates || probing {
 		if hasUpdates {
 			// We have synchronized output updates enabled.
 			buf.WriteString(ansi.SetModeSynchronizedOutput)
@@ -631,7 +649,7 @@ func (s *cursedRenderer) flush(closing bool) error {
 		buf.Write(s.buf.Bytes())
 	}
 
-	if s.syncdUpdates {
+	if s.syncdUpdates || probing {
 		if shouldUpdateCursorVis && showCursor {
 			// Do we need to update the cursor visibility to visible? If so, do
 			// it here after writing any updates to the buffer.
@@ -875,7 +893,7 @@ func (s *cursedRenderer) drawFrame(closing bool) (View, bool) {
 		_, _ = s.scr.WriteString(ansi.SetTabEvery8Columns)
 	}
 	sixelReady := s.sixelWork != nil && s.sixelWork.revision.Load() != s.sixelPrepared
-	if !resized && !s.starting && !s.kittyInvalid && !s.sixelInvalid && !sixelReady && !s.bidiPending &&
+	if !resized && !s.starting && !s.kittyInvalid && !s.sixelInvalid && !sixelReady && !s.bidiPending && s.probeSequence == "" &&
 		!closing && viewEquals(s.lastView, &view) && frameArea == s.cellbuf.Bounds() {
 		return view, true
 	}

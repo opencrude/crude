@@ -19,15 +19,16 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
 )
 
 func TestRasterPath(t *testing.T) {
-	for _, path := range []string{"a.png", "a.JPG", "a.Jpeg", "dir/a.GIF", "a.WebP", "a.BmP"} {
+	for _, path := range []string{"a.png", "a.JPG", "a.Jpeg", "dir/a.GIF", "a.WebP", "a.BmP", "a.tiff", "a.AVIF", "a.jxl", "a.HEIC", "a.ico"} {
 		if !RasterPath(path) {
 			t.Errorf("RasterPath(%q) = false", path)
 		}
 	}
-	for _, path := range []string{"", "png", "a.svg", "a.SVG", "a.txt", "a.png.bak", "a.tiff", "dir.png/file"} {
+	for _, path := range []string{"", "png", "a.svg", "a.SVG", "a.txt", "a.png.bak", "dir.png/file"} {
 		if RasterPath(path) {
 			t.Errorf("RasterPath(%q) = true; must remain source or unsupported", path)
 		}
@@ -64,7 +65,8 @@ func encodedFormats(t *testing.T) map[string][]byte {
 				Delay: []int{1, 1},
 			})
 		},
-		"bmp": func(w io.Writer) error { return bmp.Encode(w, testPixels()) },
+		"tiff": func(w io.Writer) error { return tiff.Encode(w, testPixels(), nil) },
+		"bmp":  func(w io.Writer) error { return bmp.Encode(w, testPixels()) },
 	} {
 		var buf bytes.Buffer
 		if err := encode(&buf); err != nil {

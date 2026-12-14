@@ -39,7 +39,7 @@ func TestMediaOverridesWinOverCatalogIncludingExplicitNo(t *testing.T) {
 		}
 		provider.SetModelModalities(model, catalog)
 		policy := &MediaReadPolicy{Model: model, Standard: "openai", Modalities: tc.override}
-		handled, text, attachments := policy.tryMediaAttachment(path, nil)
+		handled, text, attachments := policy.tryMediaAttachment(t.Context(), path, nil, false, 0)
 		if !handled || (len(attachments) > 0) != tc.accepted {
 			t.Fatalf("catalog=%v override=%#v: %q, attachments=%d", tc.catalog, tc.override, text, len(attachments))
 		}

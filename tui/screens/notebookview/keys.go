@@ -133,8 +133,8 @@ func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Notebook", Value: s.status,
 		Description: "Up and Down select a cell. Enter edits it and Esc stops editing. " +
 			ui.FormatShortcut(ui.RunCellChord) + " runs the cell. " +
-			"A and B add a cell above or below. D D deletes the cell and Z puts it back. " +
-			"M, Y and R make a Markdown, code or raw cell. I I interrupts and 0 0 restarts the kernel. " +
+			"A and B add a cell above or below. Press D twice to delete a cell. Press Z to put it back. " +
+			"M, Y and R make a Markdown, code or raw cell. Press I twice to interrupt the kernel. Press 0 twice to restart it. " +
 			"L shows line numbers, Shift+H hides the cell input and P opens the list of commands."}
 }
 
@@ -164,6 +164,11 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	case ui.EventMouseClick:
 		if evt.MouseClick.Button != tea.MouseLeft || !s.body.Contains(ctx.LocalX, ctx.LocalY) {
 			return ui.EventResult{}
+		}
+		if s.chooserOpen || s.commandsOpen {
+			s.closeCommands()
+			s.closeChooser()
+			return focusResult(s.ID())
 		}
 		return s.click(ctx.LocalX, ctx.LocalY)
 	}
@@ -474,6 +479,17 @@ func (s *Screen) askRestart() ui.EventResult {
 // stdin field and the 3D figure's Esc.
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
+	case "window.close":
+		if s.completion != nil {
+			s.closeCompletion()
+			return focusResult(s.editor.ID())
+		}
+		if !s.chooserOpen && !s.commandsOpen {
+			return ui.EventResult{}
+		}
+		s.closeChooser()
+		s.closeCommands()
+		return focusResult(s.ID())
 	case runAction:
 		return s.runSelected(true, false)
 	case runAllAction:
@@ -506,8 +522,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		s.acceptCompletion(item.Label)
 		return focusResult(s.editor.ID())
 	case inputSubmitAction:
-		value, _ := action.Payload.(string)
-		s.answerInput(value)
+		s.answerInput(s.field.Value())
 		return focusResult(s.ID())
 	case sceneview.CloseAction:
 		return focusResult(s.ID())

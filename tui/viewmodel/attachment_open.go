@@ -252,13 +252,14 @@ func (m *App) openAttachmentDocument(state *attachmentOpenState, ref sessiondb.R
 	state.ref = ref
 	path = m.chatFilePath(path)
 	var position *editor.Position
-	if ref.SourceLine > 0 {
+	if ref.SourceLine > 0 && ref.NotebookCell() == "" {
 		position = &editor.Position{Line: ref.SourceLine - 1, Col: max(0, ref.SourceColumn-1)}
 	}
 	if tab := m.attachmentTab(path, state.group); tab != 0 {
 		m.composer.cancelAttachmentOpen()
 		m.panes.fileOpenSeq++
 		m.focusAttachmentTab(tab, position)
+		m.revealCellReference(ref)
 		return nil
 	}
 	cmd := m.openPaneFilesChecked(state.ctx, []string{path}, state.group, true)
@@ -377,4 +378,27 @@ func (m *App) applyAttachmentOpened(msg attachmentOpenedMsg) {
 	} else if msg.copied && msg.err == nil {
 		m.Feedback.NotifyInfo("Opened a copy. The attachment is unchanged.")
 	}
+}
+
+func (m *App) revealCellReference(ref sessiondb.Reference) {
+	key := ref.NotebookCell()
+	if key == "" {
+		return
+	}
+	tab := m.Win.ActiveTab()
+	view := m.ensureMainPanes().view(tab)
+	if view == nil || view.notebook == nil {
+		return
+	}
+	ed := m.editorForTab(tab.ID)
+	if ed == nil {
+		return
+	}
+	m.syncNotebookDocument(view, ed)
+	if !view.notebook.RevealReference(key) {
+		m.Feedback.NotifyInfo("The referenced cell is no longer available.")
+		return
+	}
+	view.notebookSource = false
+	m.markNotebookChanged(view.notebook)
 }

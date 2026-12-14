@@ -288,7 +288,9 @@ reader. Its tool description owns the discoverability contract: line/range and
 hashline reads, Markdown conversion for supported Office/EPUB/notebook formats,
 directory listing, and image/PDF/audio/video attachments. Media admission uses
 the active model's modality selection and the selected protocol's MIME support,
-with size and filesystem safety checks; unsupported media fails explicitly.
+with size and filesystem safety checks. Native Responses video reads retain the call ID, requested interval, ordered frames and audio across tool rounds. Audio and video without native delivery
+can use labeled local samples (see [settings](settings.md)); they are not
+transcripts or full-file evidence. Unsupported media fails explicitly.
 Native image inspection does not require an additional viewer or discovered
 integration. Do not duplicate this contract in a provider-specific behavioral
 prompt or describe every binary document as automatically converted to text.

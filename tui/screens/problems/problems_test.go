@@ -623,3 +623,19 @@ func TestProblemsFilterAndRowsUseFullPanel(t *testing.T) {
 		}
 	}
 }
+
+func TestProblemMetadataLeavesOneCellAtPanelEdge(t *testing.T) {
+	for _, w := range []int{38, 110} {
+		for _, height := range []int{5, 17} {
+			s, host := mount(t, w, height, fixture())
+			rows := paint(host, w, height)
+			edge := s.list.Bounds().W
+			for _, i := range []int{listTop, listTop + 1} {
+				text := []rune(rows[i])
+				if n := len([]rune(strings.TrimRight(string(text[:min(len(text), edge)]), " "))); n != edge-1 || host.HitTest(edge-1, i) != ListID {
+					t.Fatalf("width %d edge %d, row %q ends at %d", w, edge, rows[i], n)
+				}
+			}
+		}
+	}
+}

@@ -281,7 +281,7 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		if surface.IsDefault() {
 			surface = tokens.Color(s.surface)
 		}
-		native := s.pictureNative(picture, globalLine-pictureRow, layout.ContentMax-px)
+		native := s.images.Native(picture)
 		picture.PaintRow(buf, lineX+px, y, pictureRow, layout.ContentMax-px, native, surface)
 	}
 	if pl.HeaderRule {
@@ -311,14 +311,6 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 	}
 }
 
-// pictureNative reports whether the terminal draws a picture whose first row
-// is the global line first: it supports the picture, every row is in view and
-// it fits in room cells. Paint and placements decide it the same way.
-func (s *Screen) pictureNative(picture *ui.Picture, first, room int) bool {
-	top, bottom := s.visibleLines()
-	return picture.Cols <= room && first >= top && first+picture.Rows-1 <= bottom && s.images.Native(picture)
-}
-
 // visibleLines is the first and last global line in view.
 func (s *Screen) visibleLines() (int, int) {
 	scroll := s.list.Scroll()
@@ -327,17 +319,6 @@ func (s *Screen) visibleLines() (int, int) {
 		return 0, content - 1
 	}
 	return scroll.Offset(), scroll.Offset() + view - 1
-}
-
-// contentMax is the width of a row's content, as painting lays it out.
-func (s *Screen) contentMax(globalLine int) int {
-	var paneInfo chatprojection.PaneLineInfo
-	if globalLine >= 0 && globalLine < len(s.paintState.paneLineMap) {
-		paneInfo = s.paintState.paneLineMap[globalLine]
-	}
-	compose := s.paintState.compose
-	compose.InnerW = min(compose.InnerW, max(0, s.width-2*compose.PadLR))
-	return buildComposeCtx(compose).row(paneInfo.PaneID != "").ContentMax
 }
 
 // AppendImagePlacements publishes the pictures in view that the terminal
@@ -352,15 +333,15 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 	for ; index < len(s.rows) && index < len(starts) && starts[index] <= bottom; index++ {
 		lines := s.rows[index].Native
 		first, end := max(0, top-starts[index]), min(len(lines), bottom-starts[index]+1)
+		// A nested pane may itself start partway through a picture. Publish
+		// once for each visible run, not only when source row zero survives.
+		var previous *ui.Picture
 		for local := first; local < end; local++ {
-			global := starts[index] + local
-			picture, row, px := lines[local].Picture()
-			if picture == nil || row != 0 {
-				continue
-			}
-			if s.pictureNative(picture, global, s.contentMax(global)-px) {
+			picture, _, px := lines[local].Picture()
+			if picture != nil && previous != picture && s.images.Native(picture) && px < s.width {
 				out = append(out, s.images.Placement(picture))
 			}
+			previous = picture
 		}
 	}
 	return out

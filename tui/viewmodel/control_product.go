@@ -219,6 +219,8 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 			return fail(control.Stale, err.Error())
 		}
 		return m.awaitShellControl(msg, func() tea.Msg { return productJobStopped{err: run()} }, nil), true
+	case "notebook.list", "notebook.status", "notebook.select", "notebook.run", "notebook.interrupt", "notebook.input":
+		return m.handleNotebookControl(msg)
 	case "editor.actions", "editor.action", "editor.indentation":
 		return m.handleEditorActionControl(msg)
 	case "project.go_to_file":

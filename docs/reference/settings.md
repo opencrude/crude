@@ -81,6 +81,25 @@ without changing the Git or Problems panels.
 to control extended glyphs in the tree, file tabs, Git and Local History
 reviews, and Problems. Turn it on only if the terminal uses a Nerd Font.
 
+Each shell resolves its local font before it starts the UI (`fileicons.Warm`),
+including shells connected to remote and paired cores. Explicit settings take
+precedence, then `NERD_FONT`, `NERD_ICONS` or `NERDFONT` (`1` or `0`). Color
+depth and the terminal program name do not establish glyph support.
+
+- Windows Terminal: `WT_PROFILE_ID` selects the session's profile. The profile's
+  own face precedes `profiles.defaults`, fragments that update the profile, the
+  defining fragment and finally Cascadia Mono. Both the installed profile and a
+  new fragment without a local override work. Crude checks the primary family
+  against the user and system font registrations, including installer filenames.
+- Linux and macOS: Crude checks the private Ghostty window configuration or a
+  directly configured Ghostty, kitty or Alacritty family. It uses Fontconfig on
+  Linux and looks in user and machine font folders on macOS.
+- The font file must name the selected family and Nerd Fonts version 3, the
+  layout used by Crude's glyphs. `JetBrainsMono NF` is the primary family in
+  the installed profile. `Crude RTL` is a fallback, not an icon font. An
+  unknown terminal, a missing file or an unverified profile uses plain labels.
+  Use the explicit switch for terminals that cannot report their font.
+
 Application commits patch the original config JSON under its existing lock;
 workspace commits patch the sparse overlay in one SQLite transaction. Session
 edits apply to the current explicit session layer under its existing owner lock.
@@ -986,10 +1005,25 @@ When a supported binary is read, its bytes are attached to that tool result in
 the same agent turn; success never means "queued for a later prompt." The wire
 encoder maps the neutral attachment to the resolved protocol: OpenAI-compatible
 `image_url`, `file`, `input_audio`, or `video_url`; Responses/Codex
-`input_image` or `input_file`; Anthropic `image` or `document`; Gemini
+`input_image` or `input_file`; Responses `input_audio` with a data URL for
+WAV, MP3, M4A, Ogg and WebM, and `input_video_reference` with client-side
+[`video_read`](https://developers.openai.com/api/docs/guides/tools-video-understanding); Anthropic `image` or `document`; Gemini
 `inlineData` parts (inside `functionResponse.parts` for tool results);
 Gemini Interactions `image`, `audio`, `video` or `document` content; and Ollama
-`images`. Unsupported model, protocol, MIME, symlink, and size combinations fail
+`images`. Responses tool attachments that require user content follow all sibling
+outputs as attributed evidence. Client reads use only bytes in the active
+request, identified by SHA-256, never model-provided paths. Install FFmpeg and
+ffprobe on the core host for metadata, cropped frames and soundtrack intervals.
+Each read is limited to 120 seconds, 120 frames, 24 megapixels and 24 MiB of
+encoded frames. The original video is not uploaded to the Files API.
+For audio and video without a native route, Crude can generate
+an explicitly labeled six-second preview with FFmpeg on the core host.
+Image-capable routes receive a contact sheet or waveform; `read_file` with
+`media_preview: true` also works for text-only routes and reports measurements,
+not speech or a description of a scene. `start_ms` selects the interval.
+The decoder receives bounded input through a pipe, with no network or file
+protocol and no shell command. Raw media from MCP stays native-only.
+Unsupported combinations, symlinks and oversize inputs fail
 before a provider request with an explicit reason. Binary edit/write operations
 remain forbidden regardless of read capability.
 
@@ -1372,11 +1406,23 @@ There is no `app_settings` reader; older rows are dead data.
 
 ## UI
 
-The gear and **Ctrl+,** open Settings with category search in the shell sidebar
+By default the gear and **Ctrl+,** open Settings with category search in the shell sidebar
 and a normal Settings tab in the main area. The palette and `settings.open`
 select Application or Workspace scope. Workspace Settings requires an attached
 workspace. Application Settings and setup/repair use the same page before
 attachment. Session Settings stays on its session deck.
+
+**Appearance → Layout → Open Settings in** (`ui.settings_window`) selects
+**Tabs** (default) or **Window** for the next open. The window shows search
+and categories on the left, Application / Workspace at the bottom left, and
+the selected page on the right. Narrow windows show one side at a time.
+A workspace inherits the application preference unless you change it.
+
+The Errand star shows the lowest remaining percentage across the selected
+OAuth account's reported limits. Open the star to compare accounts in Settings
+order. The application stores **Pin** as `ui.usage_account`. **Unpin** or a
+missing account selects the first OAuth account. Sign-ins without a usage
+endpoint still appear as **Not reported**. No percentage means no ring.
 
 The page holds its scope, inspected record, draft and controls. The sidebar is
 a navigation projection, not another settings model. Settings routes, including

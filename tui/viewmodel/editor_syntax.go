@@ -9,6 +9,13 @@ import (
 type editorSyntaxSurface interface{ SyntaxEditor() *editor.Editor }
 
 func (m *App) visitSyntaxEditors(visit func(*editor.Editor)) {
+	if m.panes.layout != nil {
+		for _, view := range m.panes.layout.views {
+			if view.notebook != nil {
+				view.notebook.VisitEditors(visit)
+			}
+		}
+	}
 	if m.EditorState != nil {
 		for _, view := range m.EditorState.Views {
 			visit(view.Editor)
@@ -81,6 +88,14 @@ func (m *App) applyEditorSyntax(msg editor.SyntaxReadyMsg) {
 }
 
 func (m *App) invalidatePreparedEditor(ed *editor.Editor) {
+	if ed != nil && ed.Inline() && m.panes.layout != nil {
+		for _, view := range m.panes.layout.views {
+			if view.notebook != nil && view.notebook.RefreshEditor(ed) {
+				m.markNotebookChanged(view.notebook)
+				return
+			}
+		}
+	}
 	if m.windowManager == nil {
 		return
 	}

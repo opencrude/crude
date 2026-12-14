@@ -63,3 +63,19 @@ func TestProtocolMediaSupportMatrix(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaSignaturesSurviveRenamedFiles(t *testing.T) {
+	for _, tc := range []struct{ header, want string }{
+		{"\x00\x00\x00\x18ftypM4A ", "audio/mp4"}, {"\x00\x00\x00\x18ftypqt  ", "video/quicktime"},
+		{"fLaC\x00\x00\x00\x22", "audio/flac"}, {"OggS\x00\x02OpusHead", "audio/ogg"}, {"\xff\xf1\x50\x80", "audio/aac"}, {"\xff\xfb\x90\x00", "audio/mpeg"},
+		{"RIFF1234WAVEfmt ", "audio/wav"}, {"RIFF1234AVI ", "video/x-msvideo"},
+	} {
+		path := filepath.Join(t.TempDir(), "recording.bin")
+		if err := os.WriteFile(path, []byte(tc.header), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, mime, ok := MediaModalityFromPath(path); !ok || mime != tc.want {
+			t.Fatalf("got %s, want %s", mime, tc.want)
+		}
+	}
+}

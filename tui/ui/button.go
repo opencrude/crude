@@ -121,8 +121,17 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		attr = cell.AttrBold
 	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
-	text := "[ " + rendering.TruncateVisual(b.label, max(0, r.W-4), "…") + " ]"
-	buf.WriteString(originX+r.X, originY+r.Y, rendering.TruncateVisual(text, r.W, ""), fg, bg, attr)
+	// Keep a usable label even when a split leaves only a few columns.
+	var text string
+	switch {
+	case r.W >= 5:
+		text = "[ " + rendering.TruncateVisual(b.label, r.W-4, "…") + " ]"
+	case r.W >= 3:
+		text = "[" + rendering.TruncateVisual(b.label, r.W-2, "") + "]"
+	default:
+		text = rendering.TruncateVisual(b.label, r.W, "")
+	}
+	buf.WriteString(originX+r.X, originY+r.Y, text, fg, bg, attr)
 }
 
 // RowButton is a button placed inside a virtual row. It uses the same width,

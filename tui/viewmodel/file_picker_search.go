@@ -20,8 +20,7 @@ type pickerPathSearchResultMsg struct {
 	intent     filepickerscreen.IntentToken
 	query      string
 	catalog    pathbrowse.Catalog
-	matches    []filetree.PathMatch
-	openFiles  *filetree.Model
+	model      *filetree.Model
 	items      []ui.TreeItem
 	err        error
 }
@@ -29,12 +28,13 @@ type pickerPathSearchResultMsg struct {
 type pickerSearchProjection struct {
 	root       string
 	openFile   bool
+	folders    bool
 	showHidden bool
 }
 
 func (p pickerSearchProjection) rank(result pickerPathSearchResultMsg) pickerPathSearchResultMsg {
 	entries := result.catalog.Entries
-	if p.openFile && filepath.Clean(result.catalog.Root) != filepath.Clean(p.root) {
+	if filepath.Clean(result.catalog.Root) != filepath.Clean(p.root) {
 		// Project catalogs are cached in project-root coordinates. Match only
 		// descendants and rank them relative to the picker folder.
 		entries = nil
@@ -47,13 +47,9 @@ func (p pickerSearchProjection) rank(result pickerPathSearchResultMsg) pickerPat
 		}
 	}
 	matches := filetree.RankPathEntries(entries, result.query)
-	if p.openFile {
-		result.openFiles = filetree.NewOpenFileSearchModel(p.root, matches)
-		result.openFiles.SetShowHidden(p.showHidden)
-		result.items = filetree.TreeItems(result.openFiles)
-	} else {
-		result.matches = matches
-	}
+	result.model = filetree.NewPickerSearchModel(p.root, p.folders, matches)
+	result.model.SetShowHidden(p.showHidden)
+	result.items = filetree.TreeItems(result.model)
 	return result
 }
 
@@ -74,7 +70,7 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 	root := msg.Target.Current()
 	directoriesOnly := msg.Target.Mode() == filepickerscreen.ModeFolder
 	includeHidden := msg.Target.ShowHidden()
-	projection := pickerSearchProjection{root: root, openFile: msg.Target.Mode() == filepickerscreen.ModeOpenFile, showHidden: includeHidden}
+	projection := pickerSearchProjection{root: root, folders: directoriesOnly, openFile: msg.Target.Mode() == filepickerscreen.ModeOpenFile, showHidden: includeHidden}
 	state.mu.Lock()
 	state.pathSearchQuery[msg.Target] = msg.Query
 	state.pathSearchIntent[msg.Target] = msg.Intent()
@@ -205,18 +201,14 @@ func (m *App) applyPickerPathSearchResult(result pickerPathSearchResultMsg) tea.
 		state.mu.Lock()
 		state.pathSearchRunning[result.target] = true
 		state.mu.Unlock()
-		projection := pickerSearchProjection{root: result.target.Current(),
+		projection := pickerSearchProjection{root: result.target.Current(), folders: result.target.Mode() == filepickerscreen.ModeFolder,
 			openFile: result.target.Mode() == filepickerscreen.ModeOpenFile, showHidden: result.target.ShowHidden()}
 		return rankPickerCatalogCmd(result.target, result.generation, currentQuery, currentIntent, result.catalog, projection)
 	}
 	if result.target != m.FilePicker || !result.target.IsOpen() {
 		return nil
 	}
-	if result.openFiles != nil {
-		result.target.ApplyOpenFileSearch(currentQuery, result.openFiles, result.items, result.catalog.Truncated)
-	} else {
-		result.target.ApplyPathSearch(currentQuery, result.matches)
-	}
+	result.target.ApplyPathSearch(currentQuery, result.model, result.items, result.catalog.Truncated)
 	m.markFilePickerDirty()
 	return nil
 }

@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -577,6 +578,13 @@ func TestModelFileVisualAcceptance(t *testing.T) {
 	}
 	app, ws := newRealShellApp(t)
 	path := writeModelFixture(t, ws.RootPath, "cube.obj", cubeOBJ)
+	if os.Getenv("CRUDE_VISUAL_NOTEBOOK_MEDIA") == "1" {
+		path = filepath.Join(ws.RootPath, "figures.ipynb")
+		body := strings.Replace(plotlyNotebook, `"output_type": "display_data"`, `"output_type": "display_data"}, {"output_type":"display_data","metadata":{},"data":{"image/png":"`+base64.StdEncoding.EncodeToString(richTestPNG(t, 480, 640))+`"}`, 1)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	model := &modelFileVisualModel{App: app, path: path, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -624,7 +632,11 @@ func (m *modelFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := m.App.Update(filetree.FileSelectedMsg{Path: m.path})
 			return m, cmd
 		case tea.KeyF9:
-			if !isModelTab(m.App.Win.ActiveTab()) || m.App.activeSceneView() == nil {
+			if os.Getenv("CRUDE_VISUAL_NOTEBOOK_MEDIA") == "1" {
+				if m.App.activeNotebook() == nil {
+					m.errors = append(m.errors, "notebook is not mounted")
+				}
+			} else if !isModelTab(m.App.Win.ActiveTab()) || m.App.activeSceneView() == nil {
 				m.errors = append(m.errors, "the 3D model view was not mounted")
 			}
 			if m.App.focusedPopup() != nil {

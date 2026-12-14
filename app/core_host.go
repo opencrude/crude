@@ -415,6 +415,9 @@ func connectCoreWaiting(ctx context.Context, home, clientID string, waiting func
 	dialCtx, cancelDial := context.WithTimeout(ctx, 30*time.Second)
 	client, err := dialCore(dialCtx, dataDir, clientID)
 	cancelDial()
+	if errors.Is(err, corewire.ErrAdministratorCore) {
+		client, err = awaitStandardCore(ctx, dataDir, clientID)
+	}
 	if err == nil {
 		// Image identity is not protocol identity: same-cohort clients may use
 		// different native executable images without replacing their owner.
@@ -474,6 +477,44 @@ func connectCoreWaiting(ctx context.Context, home, clientID string, waiting func
 		}
 	}
 }
+
+// awaitStandardCore waits while a core with administrator rights runs. Crude
+// starts with standard rights whenever Windows keeps them, so such a core
+// comes only from a session without them (UAC off, the built-in
+// Administrator, an SSH logon) or from an older version. It
+// refuses standard processes: they could otherwise run commands with its
+// rights. It closes about a minute after its last window when no work runs.
+func awaitStandardCore(ctx context.Context, dataDir, clientID string) (*coreclient.Client, error) {
+	fmt.Fprintln(shellMessageOutput(), "Crude runs with administrator rights in another window or session. Close it to continue here.")
+	wait, cancel := context.WithTimeout(ctx, coreOwnerWait)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		if err := retry.Wait(wait, retry.Exponential(attempt, 250*time.Millisecond, time.Second)); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, &administratorCoreError{}
+		}
+		dialCtx, cancelDial := context.WithTimeout(wait, coreReadyWait)
+		client, err := dialCore(dialCtx, dataDir, clientID)
+		cancelDial()
+		if !errors.Is(err, corewire.ErrAdministratorCore) {
+			return client, err
+		}
+	}
+}
+
+type administratorCoreError struct{}
+
+func (*administratorCoreError) Error() string {
+	return "the running Crude core has administrator rights and did not close"
+}
+
+func (*administratorCoreError) UserText() string {
+	return "Crude still runs with administrator rights in another window or session. Close it, then start Crude again."
+}
+
+func (*administratorCoreError) Unwrap() error { return corewire.ErrAdministratorCore }
 
 func coreOwnerWaitError(home string, err error) error {
 	return fmt.Errorf("the previous core did not finish in time. See %s: %w", CoreLogPath(home), err)

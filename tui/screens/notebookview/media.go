@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"hash/fnv"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -32,8 +33,7 @@ const (
 	mimePlain    = "text/plain"
 )
 
-var mimeOrder = []string{scene3d.PlotlyMIME, mimeWidget, mimePNG, mimeJPEG, mimeGIF, mimeSVG, mimeMarkdown,
-	mimeLaTeX, mimeHTML, mimeJSON, mimePlain}
+var mimeOrder = slices.Concat([]string{scene3d.PlotlyMIME, mimeWidget}, attachmentImages, []string{mimeMarkdown, mimeLaTeX, mimeHTML, mimeJSON, mimePlain})
 
 // Media limits.
 const (
@@ -134,8 +134,8 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 		if !has[mime] {
 			continue
 		}
-		switch mime {
-		case scene3d.PlotlyMIME:
+		switch {
+		case mime == scene3d.PlotlyMIME:
 			raw, ok := o.JSON(mime)
 			if !ok {
 				continue
@@ -154,13 +154,13 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 				rows[i] = paintRow{line: blankLine(), scene: slot, sceneRow: i}
 			}
 			return rows, false
-		case mimeWidget:
+		case mime == mimeWidget:
 			rows := noteRows("Widget output is not supported in the terminal.", width)
 			if text, ok := o.DataText(mimePlain); ok && strings.TrimSpace(text) != "" {
 				rows = append(rows, s.ansiRows(text, width, false)...)
 			}
 			return rows, wait
-		case mimePNG, mimeJPEG, mimeGIF, mimeSVG:
+		case slices.Contains(attachmentImages, mime):
 			data, ok := o.DataText(mime)
 			if !ok || s.pictures == nil {
 				continue
@@ -177,7 +177,7 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 				rows = append(rows, paintRow{line: pl})
 			}
 			return rows, false
-		case mimeMarkdown:
+		case mime == mimeMarkdown:
 			text, ok := o.DataText(mime)
 			if !ok {
 				continue
@@ -185,7 +185,7 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			pics := &notebookPictures{s: s}
 			rows := s.markdownRows(text, width, pics)
 			return rows, pics.pending
-		case mimeLaTeX:
+		case mime == mimeLaTeX:
 			text, ok := o.DataText(mime)
 			if !ok {
 				continue
@@ -202,7 +202,7 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			}
 			rows := noteRows("Crude cannot show this LaTeX output. The terminal shows its source text.", width)
 			return append(rows, s.ansiRows(text, width, false)...), false
-		case mimeHTML:
+		case mime == mimeHTML:
 			text, ok := o.DataText(mime)
 			if !ok {
 				continue
@@ -213,7 +213,7 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 				continue
 			}
 			return rows, pending
-		case mimeJSON:
+		case mime == mimeJSON:
 			raw, ok := o.JSON(mime)
 			if !ok {
 				continue
@@ -224,7 +224,7 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 				b.Write(raw)
 			}
 			return s.ansiRows(b.String(), width, false), wait
-		case mimePlain:
+		case mime == mimePlain:
 			text, _ := o.DataText(mime)
 			return s.ansiRows(text, width, false), wait
 		}

@@ -6,6 +6,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"crude/internal/elevation"
 )
 
 // ValidatePath checks the expected file type and native owner protection.
@@ -21,12 +23,16 @@ func ValidatePath(path string, directory bool) error {
 	if err != nil {
 		return err
 	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return err
-	}
+	return validateDescriptor(path, sd)
+}
+
+// validateDescriptor accepts an item that only this account, SYSTEM and the
+// local Administrators group own or can open. An item that Crude created
+// while the user ran it as administrator has the Administrators group as its
+// owner; it stays this account's private item.
+func validateDescriptor(path string, sd *windows.SECURITY_DESCRIPTOR) error {
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || !windows.EqualSid(owner, user.User.Sid) {
+	if err != nil || !elevation.TrustedOwner(owner) {
 		return &os.PathError{Op: "another Windows account owns this item", Path: path, Err: os.ErrPermission}
 	}
 	dacl, _, err := sd.DACL()
@@ -45,7 +51,8 @@ func ValidatePath(path string, directory bool) error {
 			return errors.New("unsupported core owner access-control entry")
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		if ace.Mask != 0 && !sid.IsWellKnown(windows.WinCreatorOwnerRightsSid) && !windows.EqualSid(sid, user.User.Sid) && !sid.IsWellKnown(windows.WinLocalSystemSid) && !sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
+		// OWNER RIGHTS (S-1-3-4) refers to the owner checked above.
+		if ace.Mask != 0 && !sid.IsWellKnown(windows.WinCreatorOwnerRightsSid) && !elevation.TrustedOwner(sid) {
 			return &os.PathError{Op: "another Windows account has access to this item", Path: path, Err: os.ErrPermission}
 		}
 	}

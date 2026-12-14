@@ -103,6 +103,9 @@ func (m *App) closePopupWindowByID(id string) tea.Cmd {
 // workspace surface hides) and the window disappears with its last tab.
 // ⇲ Dock is the action that returns tabs to the main area.
 func (m *App) closePaneWindowTabs(group window.GroupID) tea.Cmd {
+	if m.isSettingsWindow(group) {
+		return m.closeSettingsWindow(group)
+	}
 	var cmds []tea.Cmd
 	dirty := false
 	for _, tab := range m.Win.GroupTabs(group) {

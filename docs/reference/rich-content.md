@@ -69,7 +69,12 @@ budget, and it shows a trace, not a document.
   editor popovers). Crude never downloads an image to show it; a remote image
   stays a link.
 - **Formats.** `tui/imagepreview` decodes by content, never by name: PNG,
-  JPEG, GIF, WebP, BMP and SVG. `Fit` draws an image into a grid of cells for
+  JPEG, GIF, WebP, BMP, TIFF and SVG. With FFmpeg and ffprobe on the viewing
+  host it also reads AVIF, HEIC/HEIF, JPEG XL, JPEG 2000, ICO, PSD, DDS,
+  OpenEXR, Radiance HDR, QOI, PBM, PGM, PPM, PAM and PFM when the installed
+  build supplies the codec. The reader selects a demuxer by signature and
+  decodes one frame from bounded input. The decoder cannot fetch URLs or open
+  referenced files. `Fit` draws an image into a grid of cells for
   text; `Prepare` keeps one for the zoomable viewer (image files and captured
   image attachments). Both run on workers and bound input bytes, decoded
   pixels and canvas size.
@@ -99,8 +104,9 @@ budget, and it shows a trace, not a document.
   at most 24 rows; a preview at most 32 rows.
 - **Painting.** `ui.Picture` paints each cell as two half colors over the
   surface background, or, when the terminal draws images (Kitty or Sixel)
-  and the whole picture is in view and fits, the placeholders that the
-  terminal replaces with it. Each component that paints placeholders
+  and the picture fits the protocol limits, native placeholders. Scrolling
+  clips the cells, not the source grid. Even a single visible row keeps
+  its original row coordinate. The writer only paints surviving cells. Each component that paints placeholders
   publishes its placements (`ui.ImagePlacer`); the shell collects them from
   its component tree, every window and the session deck with the frame that
   paints them.
@@ -112,7 +118,11 @@ budget, and it shows a trace, not a document.
   terminal draws images, half-block cells otherwise. Each frame carries the
   screen's ID and a generation; the shell drops a frame of a closed tab, of
   another screen or of an older view. Moving Sixel frames larger than
-  640,000 pixels use the cell preview until the input stops. A model with
+  640,000 pixels use the cell preview until the input stops. Smaller Sixel
+  motion frames share one pending request until the writer has had time
+  to prepare the previous raster. A release bypasses this interval.
+  A partly visible notebook figure keeps its camera and full projection;
+  its visible rectangle clips paint and pointer input together. A model with
   normals (glTF) shades each triangle corner with its normal; other models
   shade each triangle flat. A reloaded model replaces the scene in the
   same screen and keeps its camera; the old frame stays until the first

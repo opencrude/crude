@@ -78,3 +78,26 @@ func TestTabBarCloseClickAtProductionGeometry(t *testing.T) {
 		t.Fatalf("after close click tab count=%d want %d", app.Win.TabCount(), before-1)
 	}
 }
+
+func TestMiddleClickClosesOnlyPointedTab(t *testing.T) {
+	app, _ := newRealShellApp(t)
+	app.AddOrchestrator("root")
+	openEditorTabs(t, app, "first.txt", "second.txt")
+	active := app.Win.ActiveTab().ID
+	app.paintShellFrame()
+	tabs := app.panes.tabs.TabsControl()
+	r, ok := app.screenRectOf(tabs.ID())
+	if !ok {
+		t.Fatal("no tab strip")
+	}
+	target, _ := app.Win.TabAt(1)
+	x := r.X + tabs.CloseLocalX(1) - 2
+	if idx, closeHit := app.tabBarHitTest(x); idx != 1 || closeHit {
+		t.Fatal("not a tab label")
+	}
+	_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: r.Y, Button: tea.MouseMiddle})
+	runAppCommand(t, app, cmd)
+	if app.Win.TabByID(target.ID) != nil || app.Win.ActiveTab() == nil || app.Win.ActiveTab().ID != active {
+		t.Fatal("middle click did not close the background tab in place")
+	}
+}

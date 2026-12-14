@@ -13,7 +13,7 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
 
 ## Page anatomy
 
-The Settings gear opens the shared category navigator. Each category has one
+By default the Settings gear opens the shared category navigator. Each category has one
 normal tab, with its own icon when Nerd Font icons are enabled. The tab names
 the page; the page does not repeat the title. A detail starts with a breadcrumb:
 the page, then the item (**Accounts ▸ Personal ▸ Advanced**). Each parent goes
@@ -21,8 +21,14 @@ back to its level, one Esc per level. Never put **Back** in the breadcrumb. The
 bottom panel names the page in its content because it has no tab strip. Every
 placement uses the main content background.
 
-- **Scope:** one Application / Workspace switch below Settings search. It
-  changes all open pages in place. Accounts always belong to the application.
+With **Open Settings in → Window**, one modal frame names the active page.
+Put search and the category list on the left and the selected form on the right.
+The divider adjusts their widths. Do not show tabs or a category popover. In
+compact windows, **Categories** returns from the form to the same navigator.
+
+- **Scope:** one Application / Workspace switch below search in the shell
+  sidebar, or fixed at the bottom of the window's category list. It changes
+  all open pages in place. Accounts always belong to the application.
   Workspace pages name the workspace. In Application, a pencil or `W`
   marks a page with workspace choices.
 - **Page:** a short description and a quiet reset link. **Restore defaults**

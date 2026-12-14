@@ -162,6 +162,15 @@ func (m *App) showSettingsPage(page *settingsui.WorkspaceSettingsSurface) {
 		}
 	}
 	m.settings.last = page
+	if m.windowedSettings() {
+		m.showSettingsWindow(page)
+		return
+	}
+	if m.settings.window.group != 0 {
+		group := m.settings.window.group
+		m.settings.window = settingsWindow{}
+		m.moveWindowToMainTabs(group)
+	}
 	if m.activity.view != activitySettings || m.Tree == nil || !m.Tree.Visible {
 		m.setActivity(activitySettings, true)
 	}
@@ -238,7 +247,7 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 		return
 	}
 	if m.flushSettingsPage(body) {
-		m.Feedback.NotifyInfo("Wait for the settings to apply, then close the tab.")
+		m.Feedback.NotifyInfo("Wait for the settings to apply, then close the page.")
 		return
 	}
 	if tab := m.settingsTabOf(body); tab != nil {
@@ -247,14 +256,26 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 	}
 	m.removeSettingsDeck(body)
 	m.releaseSettingsPage(body)
-	if len(m.settings.pages) == 0 && m.activity.view == activitySettings && m.Tree != nil {
-		m.Tree.Visible = false
+	if len(m.settings.pages) == 0 {
+		m.restoreSettingsSidebar()
 	}
 	m.handleTabSwitch()
 	m.markSettingsChanged(body)
 	// The next editor key can request a caret-anchored popup before View.
 	// Publish the returning pane's geometry when the tab close commits.
 	m.layoutSettingsFocus()
+}
+
+// Only return the borrowed sidebar if the user has not already moved on.
+func (m *App) restoreSettingsSidebar() {
+	if m.activity.view != activitySettings || m.Tree == nil {
+		return
+	}
+	m.Tree.Visible = !m.settings.priorHidden
+	m.setActivity(m.settings.priorView, false)
+	if !m.Tree.Visible && m.FocusStack.Top() == FocusTree {
+		m.FocusStack.Pop()
+	}
 }
 
 // openSettingsRail is the gear and Ctrl+,: the Settings sidebar with its
@@ -269,6 +290,10 @@ func (m *App) openSettingsRail() {
 }
 
 func (m *App) focusSettingsNavigation() {
+	if m.settingsWindowActive() {
+		m.focusWindowNavigation()
+		return
+	}
 	if m.compactSettings() {
 		m.setActivity(activitySettings, true)
 	}
@@ -390,6 +415,10 @@ func (m *App) settingsSidebarItems() []ui.ListItem {
 	} else if body := m.activeSettingsDeck(); body != nil {
 		active = body.Model().Page()
 	}
+	return settingsNavigationItems(nav, active)
+}
+
+func settingsNavigationItems(nav *settingsui.Model, active settingsui.Page) []ui.ListItem {
 	items := nav.NavigationItems()
 	for i := range items {
 		items[i].Active = items[i].ID == string(active) && active != ""

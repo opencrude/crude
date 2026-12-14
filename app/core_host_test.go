@@ -356,10 +356,25 @@ func TestCoreStdioRelaysFramedConnection(t *testing.T) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if result := attach(t, client, root); result.WorkspaceID == "" {
+	remote := attach(t, client, root)
+	if remote.WorkspaceID == "" {
 		t.Fatal("attach through relay returned no workspace")
 	}
+	// The first window was remote. A simultaneous desktop attachment must
+	// share the workspace without giving the relay local administration.
+	local, err := ConnectCore(ctx, home, core.NewClientID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	if got := attach(t, local, root); got.WorkspaceID != remote.WorkspaceID || !local.LocalHost() || client.LocalHost() {
+		t.Fatal("local and remote windows lost workspace or access isolation")
+	}
 	closeRelay()
+	if _, err := CoreStatus(ctx, home); err != nil || local.Err() != nil {
+		t.Fatalf("desktop lost the core when the SSH relay closed: %v, %v", err, local.Err())
+	}
+	_ = local.Close()
 	status, err := CoreStatus(ctx, home)
 	if err != nil || status.Clients != 0 || len(status.Workspaces) != 1 {
 		t.Fatalf("relay shutdown affected retained core or leaked session: %+v %v", status, err)

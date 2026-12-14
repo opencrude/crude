@@ -37,9 +37,8 @@ type ImageGraphics struct {
 	CellWidth, CellHeight int
 }
 
-// Native reports whether the terminal draws p itself. The caller also needs
-// every row of p in view: a picture that is partly scrolled away, or wider
-// than its room, shows its cell preview.
+// Native reports whether the terminal draws p itself. Paint visible cells
+// with their original coordinates; the writer clips the full placement.
 func (g ImageGraphics) Native(p *Picture) bool {
 	if p == nil || !p.Resource.Supports(g.Protocol) || g.CellWidth <= 0 || g.CellHeight <= 0 || p.Cols <= 0 || p.Rows <= 0 {
 		return false

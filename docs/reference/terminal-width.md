@@ -55,19 +55,24 @@ WezTerm, Ghostty, Contour, and foot releases. It is deliberately independent of
 `runtime.GOOS`: a Linux process may be running under WSL/Windows Terminal, SSH,
 tmux, screen, or a nested combination.
 
-About 50ms after initial paint, patched Bubble Tea sends one calibration burst:
+About 50 ms after initial paint, Bubble Tea starts asynchronous calibration.
+It sends at most 32 graphemes at a time. A large burst can lose replies in
+the middle, not only at the end. Cursor reports have no request ID.
 
-1. Begin synchronized output, save the cursor, and enable Unicode Core mode
-   2027 when supported.
-2. At a scratch row, print each unique probe grapheme at column 1 and request a
-   Cursor Position Report (CPR).
-3. Erase the scratch row, restore the cursor, and end synchronized output.
-4. Collect ordered zero-based CPR columns for up to 750ms without delaying
-   keyboard input or initial rendering.
-5. Publish an immutable `ansi.TerminalWidthProfile` and force one full redraw
-   only if a measurement differs from the guess.
+1. Save the cursor and enable Unicode Core mode 2027 when supported.
+2. Print each grapheme at column 1 of the scratch row and request a Cursor
+   Position Report (CPR). End the batch with a CPR at column 18, outside the
+   zero-to-16-cell measurement range. Skip grids too small for the marker or
+   with only one row, where a CPR can also mean modified F3.
+3. Restore the cursor and repaint the scratch row in the same synchronized
+   renderer flush. Do not clear the full screen between batches.
+4. Wait for the marker before sending another batch. Reject the entire sample
+   on a wrong reply count, an invalid measurement, loss of the scratch row or
+   marker column, or a 750 ms batch timeout. Keep the startup guess instead.
+5. Publish one immutable `ansi.TerminalWidthProfile` after all batches pass.
+   Force one full redraw if a measurement differs from the guess.
 
-The burst contains Crude's product chrome plus representative disputed classes:
+The corpus contains Crude's product chrome plus representative disputed classes:
 East Asian ambiguous text, Unicode-version changes such as `☰`, combining
 marks, ZWJ emoji, flags, standalone modifiers, format characters, keycaps,
 text/emoji variation pairs, BMP media/control and geometric symbols, persistent

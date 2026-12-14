@@ -50,6 +50,7 @@ type editorViewState struct {
 }
 
 type Editor struct {
+	inline        bool
 	th            *theme.Theme
 	buf           *PieceTable
 	filePath      string

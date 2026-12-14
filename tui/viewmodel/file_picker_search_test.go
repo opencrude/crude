@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/theme"
@@ -381,5 +382,31 @@ func TestFilePickerConnectedFolderSearchUsesTheBrowsedRoot(t *testing.T) {
 	paths := app.FilePicker.VisiblePaths()
 	if len(paths) != 1 || paths[0] != target {
 		t.Fatalf("folder query searched the attached project instead of the browsed root: %v", paths)
+	}
+}
+
+func TestFolderDepthVisual(t *testing.T) {
+	if os.Getenv("CRUDE_VISUAL_FOLDER_DEPTH") != "1" {
+		t.Skip("dedicated terminal capture")
+	}
+	root := filepath.Join(t.TempDir(), "Home")
+	for _, dir := range []string{"Downloads/Music", "Downloads/Documents", ".abdm/config/download_db/categories", "AppData/Local/DownloadManager", ".rustup/downloads", "Artcraft/downloads"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sh := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), root)
+	app := sh.app
+	app.Theme.Tree.Config.UseNerdFont = new(true)
+	app.rootHost.SetTheme(app.Theme)
+	app.openFolderPicker()
+	remoteJourneyUntil(t, []remoteJourneyShell{sh}, func() bool { return !app.FilePicker.AsyncDirectoryLoading() })
+	program := tea.NewProgram(&quitOnF9{App: app}, tea.WithWidthMethod(ansi.GraphemeWidth))
+	app.SetProgram(program)
+	if _, err := program.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if first := app.FilePicker.VisiblePaths(); len(first) < 4 || first[0] != filepath.Join(root, "Downloads") {
+		t.Fatal("nearest match not first")
 	}
 }

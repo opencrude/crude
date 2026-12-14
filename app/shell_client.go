@@ -29,11 +29,14 @@ import (
 	"crude/internal/clientstate"
 	"crude/internal/metrics"
 	"crude/internal/perfdata"
+	"crude/internal/retry"
 	"crude/tui"
 	"crude/tui/dataupdate"
 	"crude/tui/desktopnotify"
+	"crude/tui/fileicons"
 	startuptui "crude/tui/startup"
 	"crude/tui/viewmodel"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -218,12 +221,18 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 		flags.olderCoreRestarting = true
 		_ = os.Unsetenv(updateRestartEnv)
 	}
+	// The icon font is a fact of this terminal, local even when the core is
+	// remote. Read it before starting the UI, not on the first frame.
+	if flags.olderCoreRestarting && flags.SSHHost == "" {
+		fmt.Fprintln(shellMessageOutput(), "Waiting for the updated Crude to start…")
+	}
+	fileicons.Warm()
 	for attempt := 0; ; attempt++ {
 		var next coreRestartExit
 		err := runConnectedShellAttachment(home, root, resumeID, profile, flags, &next)
 		var busy *olderCoreBusy
 		if errors.As(err, &busy) && attempt < 3 {
-			code, runErr := runFallbackShell(busy)
+			code, runErr := runFallbackShell(home, busy)
 			if runErr != nil {
 				return runErr
 			}
@@ -242,7 +251,7 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 		}
 		if next.updateProgram != "" {
 			flags.Workspace, flags.ClientProfile = next.updateRoot, next.updateProfile
-			return reopenUpdated(next.updateProgram, next.updateSession, flags)
+			return reopenUpdated(home, next.updateProgram, next.updateSession, flags)
 		}
 		if next.host == nil || next.id == "" {
 			return nil
@@ -303,7 +312,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			return connectCoreWaiting(ctx, home, id, func() {
 				if reportCoreWait.Swap(false) {
 					lg.Info("CORE", "waiting_for_previous_owner")
-					fmt.Fprintln(os.Stderr, "Waiting for the previous Crude process to finish.")
+					fmt.Fprintln(shellMessageOutput(), "Waiting for the previous Crude process to finish.")
 				}
 			})
 		}
@@ -311,12 +320,20 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	var navigation *remote.StartupClient
 	updateShown := false
 	var olderSince time.Time
+	connectCtx := ctx
+	if localStartup && flags.olderCoreRestarting {
+		// One deadline covers all dials, handovers, owner waits and retries.
+		// It does not own the connected shell or a separate data update.
+		var cancel context.CancelFunc
+		connectCtx, cancel = context.WithTimeout(ctx, olderCoreWait)
+		defer cancel()
+	}
 	for {
 		opts := remote.Options{Root: root, Logger: lg, Dial: dial, Namespace: namespace, ClientID: shellClientID(drafts.attachment.ClientID, namespace)}
 		if localStartup {
 			// Local connection owns separate dial, owner-release and launch
 			// deadlines. Do not cut the owner wait off at the remote deadline.
-			navigation, err = remote.ConnectStartup(ctx, opts)
+			navigation, err = remote.ConnectStartup(connectCtx, opts)
 			if winaccess.Retry(DataDir(home), err) {
 				continue
 			}
@@ -334,14 +351,26 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			wait := olderCoreWaitFor(refused.Error(), flags.olderCoreRestarting)
 			if time.Since(olderSince) < wait {
 				if time.Since(olderSince) < time.Second {
-					fmt.Fprintln(os.Stderr, "Waiting for the running Crude to close…")
+					fmt.Fprintln(shellMessageOutput(), "Waiting for the running Crude to close…")
 				}
-				time.Sleep(time.Second)
-				continue
+				if retry.Wait(connectCtx, time.Second) == nil {
+					continue
+				}
 			}
 			if owner, ownerErr := readCoreOwner(home); ownerErr == nil && !isFallbackShell() {
 				lg.Info("UPDATE", "fallback_shell", "image", owner.Executable)
 				return &olderCoreBusy{image: owner.Executable, cause: err}
+			}
+			break
+		}
+		if localStartup && err != nil && restartedForUpdate(connectCtx, flags, err) {
+			// The older core is closing while this window opens: a connection
+			// can end mid-handshake, or the core can end before its stop
+			// helper reaches it. Each try waits for the old core's lifetime
+			// lock first, so trying again cannot replace a running core.
+			lg.Info("UPDATE", "restart_connect_retry", "error", err.Error())
+			if retry.Wait(connectCtx, time.Second) == nil {
+				continue
 			}
 			break
 		}
@@ -350,6 +379,8 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		}
 		// The core updates saved data before it serves sessions. Show it,
 		// then connect again.
+		connectCtx = ctx
+		flags.olderCoreRestarting = false
 		carrier := localCarrier(DataDir(home))
 		if flags.SSHHost != "" {
 			carrier = sshclient.Carrier(corewire.SSHOptions{Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity})
@@ -365,6 +396,9 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	}
 	reportCoreWait.Store(false)
 	if err != nil {
+		if errors.Is(connectCtx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("%w See %s: %w", usertext.InputError("Crude did not restart in time. Start Crude again."), CoreLogPath(home), err)
+		}
 		return fmt.Errorf("connect core: %w", err)
 	}
 	defer func() { result = errors.Join(result, navigation.Close()) }()

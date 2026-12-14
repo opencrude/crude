@@ -13,6 +13,8 @@ import (
 	"crude/internal/providersim"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
+	"crude/types/accounting"
+	"crude/workspace"
 )
 
 // A signed-in ChatGPT account shows its plan usage in its editor, and the
@@ -113,5 +115,108 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 	}
 	if got := model.ValueForTest(model.SelectedCategory(), "plan-reset-outcome"); got != "Used. 2 limits are free again." {
 		t.Fatalf("Last reset = %q", got)
+	}
+}
+
+func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
+	owner := &onboardingJourneyOwner{}
+	one := providersim.New(t, providersim.WithPlan(providersim.Plan{Type: "plus", Windows: []providersim.PlanWindow{{UsedPercent: 42, Length: 5 * time.Hour, ResetsIn: time.Hour}, {UsedPercent: 12, Length: 7 * 24 * time.Hour, ResetsIn: 24 * time.Hour}}}))
+	two := providersim.New(t, providersim.WithPlan(providersim.Plan{Type: "plus", Windows: []providersim.PlanWindow{{UsedPercent: 80, Length: 5 * time.Hour, ResetsIn: time.Hour}}}))
+	runtime := remoteJourneyRuntimeConfig(t, one.BaseURL(providersim.Codex), func(cfg *session.Config) {
+		for id, label := range map[string]string{"z": "Home", "a": "Work"} {
+			conn := provider.DefaultTemplates()["chatgpt"]
+			conn.ProviderURL = one.BaseURL(providersim.Codex)
+			if id == "a" {
+				conn.ProviderURL = two.BaseURL(providersim.Codex)
+			}
+			cfg.Accounts[id] = provider.Account{ID: id, ProviderID: "chatgpt", Label: label, Connection: conn, OAuth: &provider.OAuthCredentials{AccessToken: "plan-token", RefreshToken: "refresh", AccountID: "acct_" + id, ExpiresAt: time.Now().Add(time.Hour).Unix()}}
+		}
+	}, func(ws *workspace.Workspace) {
+		owner.settings = ws.AppDefaults()
+		ws.OnAppPreferencesCommit = owner.preferences
+	})
+	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+	app := shell.app
+	app.Update(tea.WindowSizeMsg{Width: 132, Height: 38})
+	app.paintShellFrame()
+	click := func() {
+		r := app.headerActionRect(errandHeaderAction)
+		if r.Empty() {
+			t.Fatal("missing star")
+		}
+		_, cmd := app.Update(tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
+		runAppCommand(t, app, cmd)
+		app.paintShellFrame()
+	}
+	click()
+	menu := app.LastContextMenu
+	if menu == nil || len(menu.Sections) < 2 || menu.Sections[1].SectionLabel != "OAuth usage" {
+		t.Fatal("missing OAuth section")
+	}
+	rows := menu.Sections[1].Items
+	if len(rows) < 2 || !strings.Contains(rows[0].Label, "Home") || !strings.Contains(rows[0].Detail, "58%") || !strings.Contains(rows[0].Detail, "88%") || !strings.Contains(rows[1].Label, "Work") || !strings.Contains(rows[1].Detail, "20%") {
+		t.Fatalf("wrong account order or windows: %+v", rows)
+	}
+	before := paneJourneyText(app, app.headerActionRect(errandHeaderAction))
+	if len([]rune(strings.TrimSpace(before))) < 3 {
+		t.Fatalf("no ring: %q", before)
+	}
+	chooseWork := func() {
+		t.Helper()
+		for range 2 {
+			app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		runAppCommand(t, app, cmd, func(v tea.Msg) {
+			if res, ok := v.(settingsShortcutResultMsg); ok && res.result.Err != nil {
+				t.Fatal(res.result.Err)
+			}
+		})
+		app.paintShellFrame()
+	}
+	chooseWork()
+	if saved, _ := owner.ReadStartupSettings(t.Context()); saved.UI.UsageAccount != "a" || app.ws.AppDefaults().UI.UsageAccount != "a" {
+		t.Fatal("pin not saved")
+	}
+	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 20 {
+		t.Fatalf("expected Work's remaining usage, got %+v", seg)
+	}
+	click()
+	if !app.LastContextMenu.Sections[1].Items[1].Checked {
+		t.Fatal("pin not shown")
+	}
+	chooseWork()
+	if saved, _ := owner.ReadStartupSettings(t.Context()); saved.UI.UsageAccount != "" {
+		t.Fatal("unpin not saved")
+	}
+	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 58 {
+		t.Fatalf("expected the first account again, got %+v", seg)
+	}
+}
+
+func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
+	cfg := app.ws.AppDefaults()
+	cfg.Accounts = map[string]provider.Account{
+		"key": {ID: "key", Label: "API key", APIKey: "test"},
+		"new": {ID: "new", Label: "New provider", OAuth: &provider.OAuthCredentials{}},
+	}
+	cfg.UI.UsageAccount = "missing"
+	wsOf(app).SetAppDefaults(cfg)
+	app.syncHeaderUsage()
+	s := app.usageSection()
+	if len(s.Items) != 1 || !s.Items[0].Checked || s.Items[0].Label != "Pin New provider" || s.Items[0].Detail != "Not reported" {
+		t.Fatalf("unexpected OAuth rows: %+v", s)
+	}
+	old := app.errand.usage.selected
+	cancelled := false
+	old.cancel = func() { cancelled = true }
+	delete(cfg.Accounts, "new")
+	wsOf(app).SetAppDefaults(cfg)
+	app.syncHeaderUsage()
+	app.applyHeaderUsage(headerUsageResult{account: old, usage: accounting.PlanUsage{LimitReached: true}})
+	if seg, _ := app.errandHeaderSegment(); !cancelled || seg.Ring.Known || len(app.usageSection().Items) != 0 || old.remaining != -1 {
+		t.Fatal("removed sign-in still affected the header")
 	}
 }

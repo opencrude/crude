@@ -316,7 +316,8 @@ terminals draw a symbol up to two cells wide when a blank cell follows it
 the Nerd Fonts non-Mono icons are about 1.5 cells wide). The ink then has one
 blank cell on each side. One blank cell separates the buttons. A toolbar that
 is too short drops the gaps first, as `ui.ActionBar` does, then the ink cell,
-before it drops an icon. The default content inset is one cell on each side; the
+then the inner padding. Below three columns the label replaces the brackets.
+The default content inset is one cell on each side; the
 scrollbar and its separator are separate from that inset. Pointer activation returns keyboard focus to the owning pane;
 keyboard traversal can still focus and activate individual actions.
 Dock actions use a tab, an outward arrow, a bottom panel and a down chevron

@@ -884,18 +884,20 @@ type UI struct {
 	// ModelSwitchContext is application-only. An empty value asks first.
 	ModelSwitchContext ModelSwitchMode `json:"model_switch_context,omitempty"`
 	// SkipWorkspaceSwitchConfirmation skips navigation consent only.
-	SkipWorkspaceSwitchConfirmation bool  `json:"skip_workspace_switch_confirmation,omitempty"`
-	SkipLFSTrackConfirmation        bool  `json:"skip_lfs_track_confirmation,omitempty"`
-	SkipAgentStopConfirmation       bool  `json:"skip_agent_stop_confirmation,omitempty"`
-	SidebarWidth                    int   `json:"sidebar_width,omitempty"`
-	ShowHiddenFiles                 *bool `json:"show_hidden_files,omitempty"`
-	ShowIcons                       *bool `json:"show_icons,omitempty"`
-	UseNerdFont                     *bool `json:"use_nerd_font,omitempty"`
-	ShowGitStatus                   *bool `json:"show_git_status,omitempty"`
-	ShowDiagnostics                 *bool `json:"show_diagnostics,omitempty"`
-	CompactMode                     bool  `json:"compact_mode,omitempty"`
-	MessageDelay                    int   `json:"message_delay,omitempty"`
-	AnimationsEnabled               bool  `json:"animations_enabled,omitempty"`
+	SkipWorkspaceSwitchConfirmation bool   `json:"skip_workspace_switch_confirmation,omitempty"`
+	SkipLFSTrackConfirmation        bool   `json:"skip_lfs_track_confirmation,omitempty"`
+	SkipAgentStopConfirmation       bool   `json:"skip_agent_stop_confirmation,omitempty"`
+	SidebarWidth                    int    `json:"sidebar_width,omitempty"`
+	SettingsWindow                  *bool  `json:"settings_window,omitempty"`
+	UsageAccount                    string `json:"usage_account,omitempty"`
+	ShowHiddenFiles                 *bool  `json:"show_hidden_files,omitempty"`
+	ShowIcons                       *bool  `json:"show_icons,omitempty"`
+	UseNerdFont                     *bool  `json:"use_nerd_font,omitempty"`
+	ShowGitStatus                   *bool  `json:"show_git_status,omitempty"`
+	ShowDiagnostics                 *bool  `json:"show_diagnostics,omitempty"`
+	CompactMode                     bool   `json:"compact_mode,omitempty"`
+	MessageDelay                    int    `json:"message_delay,omitempty"`
+	AnimationsEnabled               bool   `json:"animations_enabled,omitempty"`
 	// ContextHelp is compact, expanded, or off. Full Help remains available.
 	ContextHelp string `json:"context_help,omitempty"`
 	// AttachmentOpen selects the destination for opening chat attachments.

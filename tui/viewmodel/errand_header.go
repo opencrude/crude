@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"time"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/shellheader"
@@ -60,6 +62,12 @@ func (m *App) errandHeaderSegment() (shellheader.Segment, bool) {
 	if segment.Activity == "" && m.errand.suggest.request != nil && m.visibleSuggestionEditor() {
 		segment.Activity, segment.Tooltip = glyphs.ErrandWorking, "Errand is making a suggestion."
 	}
+	if a := m.errand.usage.selected; a != nil {
+		segment.Tooltip += "\n" + a.name + ": " + a.detail
+		if a.remaining >= 0 {
+			segment.Ring = ui.ProgressRing{Known: true, Percent: a.remaining}
+		}
+	}
 	return segment, true
 }
 
@@ -72,6 +80,10 @@ func (m *App) openErrandMenu() tea.Cmd {
 	menu := &ui.ContextMenuState{Title: "Errand", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{
 		Label: "Open workspace Errand", Action: func() { m.runDetachedAsyncCmd(m.openWorkspaceErrand()) },
 	}}}}}
+	m.loadHeaderUsage()
+	if len(m.errand.usage.accounts) > 0 {
+		menu.Sections = append(menu.Sections, m.usageSection())
+	}
 	if withEditor {
 		menu.Sections = append(menu.Sections, m.suggestionMenuSections()...)
 	}
@@ -80,6 +92,7 @@ func (m *App) openErrandMenu() tea.Cmd {
 		m.errand.menu = menu
 		m.errand.menuHasEditor = withEditor
 		menu.OnClose = func() { m.errand.menu = nil }
+		open = tea.Batch(open, m.readHeaderUsage(time.Now()))
 	}
 	if withEditor {
 		return tea.Batch(open, m.refreshSuggestionStatus())

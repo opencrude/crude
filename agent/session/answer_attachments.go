@@ -36,6 +36,16 @@ func (s *Session) answerAttachments(ctx context.Context, ids []string, policy *t
 			out = append(out, part)
 			continue
 		}
+		if policy.NeedsPreview(modality, part.MimeType) {
+			summary, images, err := policy.Preview(ctx, part.MimeType, part.Data, 0)
+			if err != nil {
+				out = append(out, unavailableAnswerAttachment(nil, part.Filename, err.Error()))
+				continue
+			}
+			out = append(out, provider.ContentPart{Type: "text", Text: summary})
+			out = append(out, images...)
+			continue
+		}
 		if err := policy.Admits(modality, part.MimeType); err != nil {
 			out = append(out, unavailableAnswerAttachment(nil, part.Filename, err.Error()))
 			continue

@@ -20,17 +20,6 @@
         $global:LASTEXITCODE = 1
         return
     }
-    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
-        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-        try {
-            $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-            if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-                Write-Information 'Open PowerShell without Run as administrator. Run the install command there.' -InformationAction Continue
-                $global:LASTEXITCODE = 1
-                return
-            }
-        } finally { $identity.Dispose() }
-    }
     $url = 'https://github.com/opencrude/crude/releases/latest/download/install.ps1'
     $installer = ''
     $ProgressPreference = 'SilentlyContinue'

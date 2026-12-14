@@ -201,7 +201,7 @@ func ExecuteWithJSONOptions(tool string, params map[string]any, exec fileio.Exec
 		// model's modality policy before generic binary refusal. This is the
 		// only place read_file can turn a binary into a context attachment.
 		if fi, statErr := os.Lstat(path); statErr == nil && fi.Mode().IsRegular() {
-			if handled, mediaResult, attachments := mediaPolicyFor(opts).tryMediaAttachment(path, lg); handled {
+			if handled, mediaResult, attachments := mediaPolicyFor(opts).tryMediaAttachment(ctx, path, lg, BoolArgAny(params, "media_preview", false), IntArgAny(params, "start_ms", 0)); handled {
 				result = ToolResult{Content: mediaResult, Attachments: attachments}
 				lg.Info("TOOL", "result", "tool", tool, "path", path, "media", true, "latency_ms", time.Since(start).Milliseconds())
 				break

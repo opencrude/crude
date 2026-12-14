@@ -55,6 +55,55 @@ class CaptureCommandTests(unittest.TestCase):
                         self.assertIn(f"SHOT FAILED {target}", result.stderr)
                         self.assertNotIn("saved", result.stdout)
 
+    def test_shortcut_uses_base_key_not_shifted_key_in_other_layout(self):
+        driver = DRIVER.read_text()
+        helper = driver[driver.index("send_key() {"):driver.index("await_exit() {")]
+        # US + Persian: xdotool finds comma first on shifted U in group two.
+        script = """
+set -u
+focus_keys() { :; }
+xmodmap() { printf '%s\\n' 'keycode 30 = u U Arabic_ain comma' 'keycode 59 = comma less Arabic_waw less'; }
+xdotool() { echo "$*"; }
+""" + helper + """
+send_key ctrl+comma
+send_key ctrl+alt+u
+send_key ctrl+59
+send_key ctrl+shift+F1
+send_key F9
+"""
+        result = subprocess.run([self.bash, "-c", script], text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), [
+            "key --clearmodifiers " + chord for chord in
+            ("ctrl+59", "ctrl+alt+30", "ctrl+59", "ctrl+shift+F1", "F9")])
+
+    def test_recording_uses_only_the_dedicated_xid(self):
+        driver = DRIVER.read_text()
+        helpers = driver[driver.index("start_video() {"):driver.index("shot boot\n")]
+        with tempfile.TemporaryDirectory(dir=os.environ.get("CRUDE_TEMP_DIR")) as tmp:
+            root = Path(tmp)
+            recorder = root / "fake recorder"
+            recorder.write_bytes(b'''#!/usr/bin/env bash
+printf "%s\\n" "$@" > "$WORK/args"
+echo frame=1 > "$WORK/frames"
+read -r command
+[[ "$command" == q ]] || exit 7
+echo finished > "${!#}"
+''')
+            recorder.chmod(0o700)
+            env = dict(os.environ, WORK=root.as_posix(), OUTDIR=root.as_posix(),
+                       WIN_ID="165", DISPLAY=":77", FFMPEG_BIN=recorder.as_posix())
+            script = "set -u; VIDEO_PID=; assert_running() { :; }\n" + helpers + (
+                "start_video && stop_video || exit 1\n"
+                "if start_video; then exit 2; fi\n")
+            result = subprocess.run([self.bash, "-c", script], env=env, text=True,
+                                    capture_output=True, timeout=20, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            args = (root / "args").read_text().splitlines()
+            self.assertEqual(args[args.index("-window_id") + 1], "165")
+            self.assertEqual(args[args.index("-i") + 1], ":77")
+            self.assertIn("-an", args)
+            self.assertEqual((root / "native-window.mp4").read_text().strip(), "finished")
+
     def test_missing_import_fails_before_starting_a_terminal(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("CRUDE_TEMP_DIR")) as tmp:
             root = Path(tmp).as_posix()

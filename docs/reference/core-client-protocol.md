@@ -1036,7 +1036,13 @@ Securing one of these paths claims both its ownership and a private DACL for the
 current user SID. A token whose default owner is another identity — an elevated
 or SSH logon — creates paths owned by that identity, and leaving the creator's
 owner in place would make the ownership check reject the very files the core
-just published, so no core could start or hand over from that logon.
+just published, so no core could start or hand over from that logon. Checks
+accept the account itself, SYSTEM and the local Administrators group as owner:
+an administrator window that an older version ran left the group as owner of
+the account's own files, and only an administrator can assign it. A core with
+administrator rights labels its pipe High integrity with no write up, so the
+account's standard processes cannot drive it; they get `ErrAdministratorCore`
+and wait for it to close. See [elevation](elevation.md).
 
 Explicit `--core-stop` uses a frozen local lifecycle exchange before Hello, not
 the generated application schema or source cohort. On the first control stream,

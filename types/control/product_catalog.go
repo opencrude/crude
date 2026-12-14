@@ -29,6 +29,22 @@ func ProductCommands() []Descriptor {
 	}
 	add("agent.recover", Execute, "Continue the exact incident/generation using its normal recovery owner; never submits a draft or replays historical effects.", `{"agent_id":{"type":"string"},"incident_id":{"type":"string"},"generation":{"type":"integer","minimum":1}}`, true, true, "agent_id", "incident_id", "generation")
 	add("job.stop", Execute, "Stop only the exact running command identity; give the handle, start time and either the process PID or task_id.", `{"agent_id":{"type":"string"},"handle":{"type":"string"},"task_id":{"type":"string"},"pid":{"type":"integer","minimum":1},"started_at":{"type":"string","format":"date-time"}}`, true, true, "agent_id", "handle", "started_at")
+	add("notebook.list", Read, "List notebook tabs and shared document IDs in the original shell. Use id as target.resource_id for status and actions.", `{}`, false, false)
+	const tab = `"tab_id":{"type":"integer","minimum":1}`
+	const fenced = tab + `,"view_token":{"type":"string"},"document_revision":{"type":"integer","minimum":0}`
+	add("notebook.status", Read, "Read the exact notebook tab, kernel, queue and prompt state. Use its document_revision and view.view_token plus shell.inspect preconditions for each action.", `{`+tab+`}`, false, true, "tab_id")
+	for _, spec := range []struct {
+		id          string
+		effect      Effect
+		description string
+	}{
+		{"notebook.select", Write, "Reveal one cell by key without changing the source or switching tabs."},
+		{"notebook.run", Execute, "Queue exactly one code cell at the inspected document revision on the notebook kernel. Admission is not completion. Check notebook.status, then notebook.inspect and notebook.read for output."},
+	} {
+		add(spec.id, spec.effect, spec.description, `{`+fenced+`,"cell":{"type":"string"}}`, false, true, "tab_id", "document_revision", "view_token", "cell")
+	}
+	add("notebook.interrupt", Execute, "Ask the inspected notebook kernel to interrupt execution. Verify with notebook.status.", `{`+fenced+`}`, false, true, "tab_id", "document_revision", "view_token")
+	add("notebook.input", Execute, "Answer the exact pending non-secret kernel prompt. Never supply passwords or replace a human draft.", `{`+fenced+`,"answer":{"type":"string"}}`, false, true, "tab_id", "document_revision", "view_token", "answer")
 	add("editor.actions", Read, "Inspect native editing and motion actions for the focused document and its exact view token; no document text is exported.", `{}`, false, true)
 	add("editor.action", Write, "Apply one native editor action to the exact inspected view token through its normal transaction and Undo owner. Mutations are admitted private edits, not proof of canonical commit; inspect the document after delivery. Target resource is the document ID.", `{"action_id":{"type":"string"},"view_token":{"type":"string","minLength":64,"maxLength":64}}`, false, true, "action_id", "view_token")
 	add("editor.indentation", Write, "Set sparse indentation choices for the exact editor view. Empty choices restore project inheritance. This changes no source bytes; use native conversion actions to rewrite whitespace.", `{"view_token":{"type":"string","minLength":64,"maxLength":64},"choices":{"type":"object","additionalProperties":false,"properties":{"style":{"type":"string","enum":["","space","tab"]},"size":{"type":"integer","minimum":0,"maximum":32},"tab_width":{"type":"integer","minimum":0,"maximum":32}}}}`, false, true, "view_token", "choices")

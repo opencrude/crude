@@ -35,6 +35,24 @@ advance.
 The capture script deliberately does not edit the terminal profile. It records
 the terminal and font configuration the user actually selected.
 
+## Record interactions
+
+Put `video:start` and `video:stop` around ordinary steps, before `quit:F9`.
+For example, `video:start key:Down key:Down sleep:1 video:stop quit:F9`.
+A single `record:5` records a stationary five-second interval instead. Use
+one recording per fresh output directory and keep it under 120 seconds.
+FFmpeg with libx264 must be on PATH or selected by `FFMPEG_BIN`.
+
+The driver pipes the visible terminal client to `native-window.mp4` without
+microphone or desktop audio. A per-window GDI device context gives black
+frames for GPU-rendered Windows Terminal. The driver checks the foreground
+window, process, bounds and occlusion before and after each pixel copy.
+Moving, resizing or covering the window aborts the recording. Only record
+synthetic fixtures. Check decoded frames and actual timestamps, not the
+requested sampling frequency. For the Problems right edge, use
+`CRUDE_VISUAL_PROBLEMS_EDGE=1` with `TestProblemsEdgeVisual` at 114×32 and
+50×22. Choose restricted mode, then F2. Inspect both file counts and the last digit of each location.
+
 ## Basic capture
 
 From the repository root:
@@ -438,10 +456,20 @@ Esc returns to the connection choices. F5 opens Editor. Ctrl+F opens Find
 without a Back link on desktop; 50×22 retains Find and Back for touch.
 Quit with `quit:F9`. Do not enter real credentials in a capture.
 
+For clipped notebook outputs use `TestModelFileVisualAcceptance` with
+`CRUDE_VISUAL_MODEL_FILE=1`, `CRUDE_VISUAL_NOTEBOOK_MEDIA=1` and both
+native graphics expectations. Press F2 after the trust choice. Scroll from
+**Tetra** into the two-color PNG. Check both edges and use F9 to exit.
+
 Use `CRUDE_VISUAL_NOTEBOOK_PICKER=1` with `TestNotebookPickerVisual` to
 open a disposable notebook at **Choose kernel**. Check **Jupyter server**,
 **Environment folder** and **Set up with Errand** at 135×36 and 50×22.
 Cancel without submitting a credential or setup request. Quit with `quit:F9`.
+Add `CRUDE_VISUAL_NOTEBOOK_SYNTAX=1` for the C++ fixture. Close the picker,
+press Enter, End and Alt+Down. Check the plug, Run all, and the two repeated-key
+tooltips. The line must move with syntax colors intact. For nearest-first
+folders set `CRUDE_VISUAL_FOLDER_DEPTH=1`, run `TestFolderDepthVisual`, type
+`download`, then use `quit:F9`. The root Downloads must be first and selected.
 
 ## Limits
 

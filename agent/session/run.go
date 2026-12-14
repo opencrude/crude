@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -2170,9 +2169,31 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		// has an immutable preimage for repair, Stop and passive resume.
 		result.Enrichment = append(result.Enrichment, message)
 		var connection *provider.Provider
-		for _, part := range message.Content.Parts() {
+		parts := message.Content.Parts()
+		var projected []provider.ContentPart
+		copied := 0
+		for index, part := range parts {
 			modality := mediaPartModality(part)
 			if modality == "" {
+				continue
+			}
+			if connection == nil {
+				connection, err = cfg.providerForCategory(category)
+				if err != nil {
+					return result, err
+				}
+			}
+			// Project only new selections; never resample retained evidence.
+			policy := tools.MediaReadPolicy{Model: category.Model, Standard: connection.ProtocolID(), Modalities: category.ModelModalities}
+			if references == nil && policy.NeedsPreview(modality, part.MimeType) {
+				summary, images, previewErr := policy.Preview(ctx, part.MimeType, part.Data, 0)
+				if previewErr != nil {
+					return result, inputPreparationError{previewErr, "Check FFmpeg or choose a model with native support."}
+				}
+				projected = append(projected, parts[copied:index]...)
+				projected = append(projected, provider.ContentPart{Type: "text", Text: summary})
+				projected = append(projected, images...)
+				copied = index + 1
 				continue
 			}
 			supported, known := provider.ModalityCapability(category.Model, modality)
@@ -2185,18 +2206,16 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 					"Choose a model that supports this attachment in Session Settings.",
 				}
 			}
-			if connection == nil {
-				connection, err = cfg.providerForCategory(category)
-				if err != nil {
-					return result, err
-				}
-			}
 			if !provider.ProtocolSupportsMedia(connection.ProtocolID(), modality, part.MimeType) {
 				return result, inputPreparationError{
 					fmt.Errorf("selected %s attachment (%s) is unsupported by protocol %q", modality, part.MimeType, connection.ProtocolID()),
 					"Choose an account that supports this attachment in Session Settings.",
 				}
 			}
+		}
+		if copied != 0 {
+			message.Content = provider.PartsContent(append(projected, parts[copied:]...))
+			result.Enrichment[len(result.Enrichment)-1] = message
 		}
 	} else if references != nil {
 		return result, fmt.Errorf("input %q has captured references without a selected reference identity", input.InternalID)
@@ -2440,7 +2459,10 @@ referencesLoop:
 					return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected reference %q has empty or oversized media; repair its capture before Continue", id)
 				}
 				if mime == "" {
-					mime = http.DetectContentType(data)
+					mime = provider.MediaMIME(data)
+				}
+				if (modality == provider.ModalityAudio || modality == provider.ModalityVideo) && provider.MediaMIME(data) != mime {
+					return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected %s attachment does not match %q", modality, mime)
 				}
 				part := provider.ContentPart{MimeType: mime, Filename: filepath.Base(ref.FilePath)}
 				switch modality {

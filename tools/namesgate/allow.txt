@@ -3,6 +3,7 @@
 # catalog also knows, for a purpose that is not code intelligence.
 agent/session/investigation_evidence.go	.md	The session exports a verified Markdown evidence record, not a language mapping.
 app/core_restart.go	.json	Crude's own restart record file.
+tui/fileicons/terminal_font_windows.go	.json	Windows Terminal reads only .json files from its profile fragment folders (SettingsLoader::FindFragmentsAndMergeIntoUserSettings).
 app/diagnostics_report.go	.log	Crude's own diagnostic and crash report files, not language detection.
 internal/crashlog/abandoned.go	.log	Crude's own crash report files, not language detection.
 internal/logger/process.go	.log	Crude's own process log retention, not language detection.

@@ -131,6 +131,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows regression preflight failed' }
           go test ./app -count=1 -timeout=90s -run '^Test(ConnectCore|CoreLifetimeLock)'
           if ($LASTEXITCODE -ne 0) { throw 'Windows core startup regression preflight failed' }
+          go test ./internal/elevation ./app/internal/corefiles ./core/corewire ./workspace/fileio ./tui/fileicons ./app -count=1 -timeout=90s -run '^Test(TrustedOwner|StandardToken|LimitedLogon|Elevated|AdministratorCore|ValidateDescriptor|ValidatePathAccepts|SharedReplacementTreatsAccount|CheckedSaveOfFileCreatedWithAdministratorRights|WindowsTerminalFace|WindowsFontRegistration|NerdFontRequires|UpdateRestartHandover|RestartOpenedWindow|ShellRelaunch|CoreStdioRelays)'
+          if ($LASTEXITCODE -ne 0) { throw 'Windows administrator, terminal profile or update restart regression failed' }
       - name: Native build
         shell: pwsh
         run: |

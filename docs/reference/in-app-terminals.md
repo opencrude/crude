@@ -698,7 +698,9 @@ still separate evidence.
 While a docked or floating terminal owns keys, Esc, Ctrl+C, and Ctrl+Q go to
 the PTY. Escape hatches: **Alt+F12** (summon/leave; `Ctrl+\`` and
 `Ctrl+Alt+T` aliases), `Ctrl+Shift+\`` (new),
-and `Ctrl+Alt+P` (command palette).
+`Ctrl+Alt+U` (Select Terminal) and `Ctrl+Alt+P` (command palette).
+GTK uses Ctrl+Shift+U for Unicode input. It remains a picker alias only on
+terminals that pass it through.
 
 ## Opening
 

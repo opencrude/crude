@@ -84,14 +84,16 @@ installer lock, and updates the user PATH. It leaves running copies alone.
 Windows Terminal and Git Bash setup failures do not remove the working IDE.
 The script options below remain available for custom installation directories.
 
-Use a normal terminal. Before opening the profile or starting the core, an
-elevated executable tries to restart under the same account's standard token.
-Without that token it stops with instructions. The PowerShell installers refuse
-an elevated window before downloading or changing files. On denied local access,
-interactive startup and setup offer Windows Properties and a separate Retry.
-Windows handles any consent. Crude never grants another user access or relaxes
-its ownership checks. Neither an administrator prompt nor signing overrides a
-machine policy.
+A normal terminal and **Run as administrator** both work. Before the profile or
+the core opens, an elevated `crude.exe` runs again in the same console with the
+account's standard rights. Crude uses a restricted copy of its own token,
+including for a logon without a linked UAC token. If Windows cannot start the
+restricted process, the window keeps the caller's rights. The
+PowerShell installers install for the same account from an elevated window. On
+denied local access, interactive startup and setup offer Windows Properties and
+a separate Retry. Windows handles any consent. Crude never grants another
+account access. Neither an administrator prompt nor signing overrides a machine
+policy. See [elevation](../reference/elevation.md).
 
 Installer-managed releases also update themselves quietly. Application Settings →
 General → Updates controls automatic installation, Ask first or Off. Source builds never
@@ -352,12 +354,19 @@ publisher's executable. Contributor agreements also do not sign binaries.
 When publisher signing is available, sign the executable **before** packaging
 and computing checksums. Do not claim a signing provider until verified.
 
-The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/505168)
-uses the published 0.9.16 ZIP as a portable package, not the new native setup.
+The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/506115)
+uses the published 0.9.18 ZIP as a portable package, not the native setup.
 WinGet owns the `crude` alias and updates for that package. For a new version,
-update the three manifests under `scripts/winget/manifests/o/OpenCrude/Crude/`
+add the three manifests under `scripts/winget/manifests/o/OpenCrude/Crude/`
 with the published URL and verified SHA-256. Run `winget validate --manifest`
 on that version folder before submitting it for independent review.
+
+An unapproved first submission is retargeted by replacing its version folder
+in one commit. The policy bot closes a pull request that briefly has no file
+changes, so delete the old manifests and add the new ones together. Community
+moderators are volunteers, and the first-package queue can run for weeks: the
+`Validation-Completed` and `Azure-Pipeline-Passed` labels say the submission
+passed its checks, not that a person has read it.
 
 ## Release modes
 

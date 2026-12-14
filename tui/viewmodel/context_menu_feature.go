@@ -17,6 +17,7 @@ const contextMenuMaxDepth = 8
 // a parent never moves or resizes. The active level owns the keyboard and
 // window focus; deeper levels stay above it.
 type contextMenuFeature struct {
+	command   tea.Cmd                // asynchronous effect of the activated item, drained by Update
 	levels    []*ui.ContextMenuState // levels[i] is depth i+1
 	active    int
 	placeRoot func(w, h int) (x, y int)

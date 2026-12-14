@@ -165,6 +165,27 @@ type Receipt struct {
 	Error                 string
 }
 
+// MinimalEdit returns the one edit that turns old into text: the bytes
+// between their common prefix and common suffix. Both ends fall on UTF-8
+// character starts.
+func MinimalEdit(old, text string) Edit {
+	prefix := 0
+	for prefix < len(old) && prefix < len(text) && old[prefix] == text[prefix] {
+		prefix++
+	}
+	for prefix > 0 && prefix < len(old) && !utf8.RuneStart(old[prefix]) {
+		prefix--
+	}
+	suffix := 0
+	for suffix < len(old)-prefix && suffix < len(text)-prefix && old[len(old)-1-suffix] == text[len(text)-1-suffix] {
+		suffix++
+	}
+	for suffix > 0 && !utf8.RuneStart(old[len(old)-suffix]) {
+		suffix--
+	}
+	return Edit{Start: prefix, End: len(old) - suffix, Text: text[prefix : len(text)-suffix]}
+}
+
 // Apply validates a complete command before constructing text or inverse edits.
 func Apply(text []byte, edits []Edit) ([]byte, []Edit, error) {
 	if len(text) > MaxBytes || len(edits) == 0 || len(edits) > MaxEdits {

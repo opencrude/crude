@@ -127,45 +127,59 @@ func (w *frameWorker) take() *frameRequest {
 	return req
 }
 
+// motionInterval gives the Sixel writer time to finish a raster before a
+// new identity cancels its encoder. Cost scales with destination pixels,
+// not the lower-resolution scene. Never delay release or other protocols.
+func (r *frameRequest) motionInterval() time.Duration {
+	if !r.motion || !r.native || r.protocol != tea.ImageSixel || r.motionPixels == 0 {
+		return 0
+	}
+	return max(16*time.Millisecond, time.Duration(r.options.Width*r.options.Height)*110*time.Nanosecond)
+}
+
 func (w *frameWorker) run() {
 	defer close(w.done)
 	timer := time.NewTimer(settleDelay)
 	timer.Stop()
 	defer timer.Stop()
-	var settle *frameRequest
+	var scheduled *frameRequest
+	var last time.Time
 	for {
+		var req *frameRequest
 		select {
 		case <-w.quit:
 			return
 		case <-w.wake:
-			req := w.take()
-			if req == nil {
-				continue
-			}
-			if !w.deliver(*req) {
-				return
-			}
-			settle = nil
-			if req.motion {
-				settle = req
-				timer.Reset(settleDelay)
-			}
+			req = w.take()
 		case <-timer.C:
-			if settle == nil {
-				continue
+			// A release or resize racing the timer takes priority.
+			req = w.take()
+			if req == nil {
+				req = scheduled
 			}
-			w.mu.Lock()
-			newer := w.pending != nil
-			w.mu.Unlock()
-			if newer {
-				continue // the pending request is drawn next and decides
-			}
-			req := *settle
-			settle = nil
+		}
+		if req == nil {
+			continue
+		}
+		if wait := req.motionInterval() - time.Since(last); wait > 0 {
+			scheduled = req
+			timer.Reset(wait)
+			continue
+		}
+		timer.Stop()
+		scheduled = nil
+		if !w.deliver(*req) {
+			return
+		}
+		if req.motionInterval() > 0 {
+			last = time.Now()
+		} else {
+			last = time.Time{}
+		}
+		if req.motion {
 			req.motion = false
-			if !w.deliver(req) {
-				return
-			}
+			scheduled = req
+			timer.Reset(settleDelay)
 		}
 	}
 }

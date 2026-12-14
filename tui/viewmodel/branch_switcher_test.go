@@ -231,6 +231,14 @@ func TestHeaderWorkspacePathClickOpensWorkspaceSwitcher(t *testing.T) {
 	if !got["current"].Disabled || got["other"].Disabled {
 		t.Fatalf("workspace switcher must disable the current root only: %+v", got)
 	}
+	fw := app.overlayHost.Window(ui.OverlayContextMenu)
+	x, y := fw.Position()
+	col, row := windowTextCell(t, fw, "other")
+	app.Update(tea.MouseClickMsg{X: x + col, Y: y + row, Button: tea.MouseRight})
+	if menu := app.LastContextMenu; menu == nil || menu.Title != "other" || app.settings.preferencePrompt != nil {
+		t.Fatal("right-click should show the pointed workspace's actions without opening it")
+	}
+	windowTextCell(t, app.overlayHost.Window(ui.OverlayContextMenu), "Copy path")
 	app.overlayHost.Close(ui.OverlayContextMenu)
 }
 

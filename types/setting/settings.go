@@ -369,6 +369,7 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 		out.Prediction = choice
 	}
 	applySparse(&out.UI, ws.UI)
+	out.UI.UsageAccount = app.UI.UsageAccount
 	out.UI.ModelSwitchContext = app.UI.ModelSwitchContext
 	out.UI.SkipAgentStopConfirmation = app.UI.SkipAgentStopConfirmation
 	out.UI.SessionClear = app.UI.SessionClear
@@ -729,7 +730,7 @@ func cloneAppSettings(s App) App {
 	out := s
 	out.Git.Excluded = maps.Clone(s.Git.Excluded)
 	out.Editor.FileLanguages = maps.Clone(s.Editor.FileLanguages)
-	for _, field := range []**bool{&out.UI.ShowHiddenFiles, &out.UI.ShowIcons, &out.UI.UseNerdFont, &out.UI.ShowGitStatus, &out.UI.ShowDiagnostics} {
+	for _, field := range []**bool{&out.UI.SettingsWindow, &out.UI.ShowHiddenFiles, &out.UI.ShowIcons, &out.UI.UseNerdFont, &out.UI.ShowGitStatus, &out.UI.ShowDiagnostics} {
 		if *field != nil {
 			*field = new(**field)
 		}

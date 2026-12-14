@@ -380,7 +380,7 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 	// the window holds several tabs to choose between.
 	stripVisible := m.tabBarVisible()
 	if m.Win.IsFloating(id) {
-		stripVisible = m.Win.GroupTabCount(id) > 1 && m.Win.Layout() == window.TabHorizontal
+		stripVisible = !m.isSettingsWindow(id) && m.Win.GroupTabCount(id) > 1 && m.Win.Layout() == window.TabHorizontal
 	}
 	if stripVisible {
 		tabH = min(ui.StripHeight, r.H)
@@ -402,6 +402,11 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 	case tab.Resource.Kind == window.ResourceSettings:
 		if page := m.settings.tabs[tab.ID]; page != nil {
 			page.SetTokens(m.rootHost.Tokens())
+			windowed := m.isSettingsWindow(id)
+			page.SetWindowNavigation(windowed && !ui.CompactWidth(body.W))
+			if windowed {
+				body = m.addSettingsWindowControls(g, body, page.Model().Page())
+			}
 			g.add(page, body)
 		}
 	case tab.Resource.Kind == window.ResourcePanel:

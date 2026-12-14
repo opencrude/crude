@@ -88,3 +88,43 @@ func TestPickerCreateResultCannotChangeReopenedPicker(t *testing.T) {
 		t.Fatal("old result changed the reopened picker")
 	}
 }
+
+func TestWorkspacePickerRightClickUsesPointedFolder(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	app.AddOrchestrator("root")
+	root := ws.RootPath
+	p := filepicker.New(app.Theme)
+	app.FilePicker = p
+	second := filepath.Join(root, "beta")
+	p.Open(root, filepicker.ModeFolder, []filepicker.Entry{{Name: "alpha", Path: filepath.Join(root, "alpha"), IsDir: true}, {Name: "beta", Path: second, IsDir: true}})
+	app.setMode(ModeFilePicker)
+	app.paintShellFrame()
+	fw := app.overlayHost.Window(ui.OverlayFilePicker)
+	host := windowContentHost(fw)
+	x, y := fw.Position()
+	click := func(id ui.ComponentID, row int) {
+		t.Helper()
+		r, ok := host.ScreenRect(id)
+		if !ok || r.Empty() {
+			t.Fatalf("no %s", id)
+		}
+		app.Update(tea.MouseClickMsg{X: x + r.X + 2, Y: y + r.Y + row, Button: tea.MouseRight})
+		if app.LastContextMenu == nil {
+			t.Fatalf("no menu for %s", id)
+		}
+	}
+	click(filepicker.FilterID, 0)
+	app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if app.LastContextMenu != nil || !p.IsOpen() {
+		t.Fatal("Esc did not return to picker")
+	}
+	click(filepicker.ListID, 1)
+	if p.FocusedPath() == second || app.settings.preferencePrompt != nil {
+		t.Fatal("context menu activated a folder")
+	}
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if app.settings.preferencePrompt == nil || app.settings.preferencePrompt.root != second {
+		t.Fatal("wrong workspace or missing switch confirmation")
+	}
+}
