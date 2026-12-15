@@ -74,7 +74,7 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 	if strings.Contains(footer, "Enter send") || strings.Contains(footer, "cancel") {
 		t.Fatalf("footer retained obvious composer inventory: %q", footer)
 	}
-	for _, hint := range []string{ui.FormatShortcut(ui.NewlineChord), "Ctrl+O"} {
+	for _, hint := range []string{ui.FormatShortcut(ui.NewlineChord), "Ctrl+P"} {
 		if !strings.Contains(footer, hint) {
 			t.Fatalf("footer missing useful composer hint %q: %q", hint, footer)
 		}

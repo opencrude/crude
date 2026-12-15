@@ -154,8 +154,14 @@ func TestPlanUsageFailedRefreshKeepsLastUsage(t *testing.T) {
 	m.Update(PlanUsageResultMsg{Target: m, AccountID: "cg", Generation: first.Generation, Usage: accounting.PlanUsage{
 		Plan: "plus", ReadAt: time.Now(), Windows: []accounting.PlanWindow{{UsedPercent: 42, Minutes: 300}}}})
 	again := m.readPlanUsage()().(PlanUsageRequestMsg)
-	if got := m.value(catAccounts, fieldPlanSummary); !strings.Contains(got, "reading…") {
-		t.Fatalf("a refresh does not say it reads: %q", got)
+	// A refresh keeps every row and marks each value with the activity dot.
+	for _, id := range []string{fieldPlanSummary, "plan-window-0"} {
+		if field := m.categories[catAccounts].Form.Field(id); field == nil || !field.Loading {
+			t.Fatalf("%s does not show that it reads: %+v", id, field)
+		}
+	}
+	if got := m.value(catAccounts, "plan-window-0"); got != "58% left" {
+		t.Fatalf("a refresh hid the last usage: %q", got)
 	}
 	const problem = "Could not reach the account. Check the network and try again."
 	m.Update(PlanUsageResultMsg{Target: m, AccountID: "cg", Generation: again.Generation, Problem: problem})
@@ -200,6 +206,70 @@ func TestPlanLimitsKeepResetTimesOnPhones(t *testing.T) {
 			if !strings.Contains(flat, strings.ReplaceAll(want, " ", "")) || !strings.Contains(flat, reset.Format("15:04")) {
 				t.Fatalf("%d: incomplete %s:\n%s", width, id, text)
 			}
+		}
+	}
+}
+
+// While the account is read, the rows stay on the page and each value has
+// the shared activity dot in front of it: on the first read and on Refresh.
+func TestPlanUsageReadKeepsEveryRowBehindActivityDots(t *testing.T) {
+	m := planAccountModel(t, map[string]provider.Account{"cg": signedInChatGPT("cg")})
+	th := theme.DefaultDark()
+	s := NewSurface(th, m)
+	host := ui.NewHost(th, s)
+	s.SetFocusHandler(func(id ui.ComponentID) { host.Focus(id) })
+	host.Resize(100, 30)
+	host.Layout()
+	open := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+	request := open.Cmd().(PlanUsageRequestMsg)
+	dot := ui.ActivityDot(0)
+	paint := func() []string {
+		t.Helper()
+		s.SetModel(m)
+		host.MarkLayout()
+		host.Layout()
+		buf := newTestBuffer(100, 30)
+		host.Paint(buf)
+		return strings.Split(bufferPlain(buf), "\n")
+	}
+	row := func(lines []string, label string) string {
+		for _, line := range lines {
+			// Skip the "Plan usage" separator rule.
+			if strings.HasPrefix(strings.TrimSpace(line), label) && !strings.Contains(line, "──") {
+				return line
+			}
+		}
+		return ""
+	}
+	if !s.NeedsAnimation() {
+		t.Fatal("a plan read does not animate its dots")
+	}
+	lines := paint()
+	for _, label := range []string{"Plan", "Usage limits", "Credits", "Usage resets"} {
+		line := row(lines, label)
+		if !strings.Contains(line, dot+" Reading") {
+			t.Fatalf("first read row %q has no dot before its value: %q", label, line)
+		}
+	}
+	if row(lines, "Extra usage") == "" {
+		t.Fatal("the first read hides Extra usage")
+	}
+	m.Update(PlanUsageResultMsg{Target: m, AccountID: request.AccountID, Generation: request.Generation, Usage: accounting.PlanUsage{
+		Plan: "plus", ReadAt: time.Now(), Windows: []accounting.PlanWindow{{UsedPercent: 42, Minutes: 300}},
+		Credits: &accounting.PlanCredits{HasCredits: false}, Resets: accounting.PlanResets{Known: true}}})
+	lines = paint()
+	if line := row(lines, "5-hour limit"); !strings.Contains(line, "58% left") || strings.Contains(line, dot) {
+		t.Fatalf("settled row = %q", line)
+	}
+	if s.NeedsAnimation() {
+		t.Fatal("a settled page keeps animating")
+	}
+	m.readPlanUsage()
+	lines = paint()
+	for label, value := range map[string]string{"5-hour limit": "58% left", "Credits": "None available", "Plan": "Plus"} {
+		line := row(lines, label)
+		if !strings.Contains(line, dot) || !strings.Contains(line, value) || strings.Index(line, dot) > strings.Index(line, value) {
+			t.Fatalf("refresh row %q lost its value or dot: %q", label, line)
 		}
 	}
 }

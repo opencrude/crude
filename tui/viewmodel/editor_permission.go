@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -13,6 +14,12 @@ import (
 )
 
 const savePermissionOverlay ui.OverlayID = "save-permission"
+
+// accessWindow names how long approved access stays on, as a sudo timestamp.
+var accessWindow = fmt.Sprintf("%d minutes", int(docsave.SessionIdle/time.Minute))
+
+// protectedSaveNotice confirms the first save with approved access.
+var protectedSaveNotice = "Saved with administrator access. It stays on in this window until it is not used for " + accessWindow + "."
 
 type savePermissionRetry struct {
 	port                                shellport.ProtectedSaver
@@ -78,8 +85,8 @@ func (m *App) offerSavePermission(msg liveEditorResult, reason string) {
 		return
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title: "Save protected file", Question: "Request administrator access for this save?",
-		Detail:   r.path + "\nOnly this version of the file will be saved.",
+		Title: "Save protected file", Question: "Request administrator access to save protected files?",
+		Detail:   r.path + "\nAccess stays on in this window until it is not used for " + accessWindow + ". Automatic saves and agents cannot use it.",
 		Severity: ui.ConfirmPromptWarning, Width: min(72, max(26, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Request access", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})

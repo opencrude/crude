@@ -400,7 +400,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "Remote access", Group: "Network", Description: "Pair devices and manage remote access.", Form: m.buildRemoteAccessForm(current.Network)},
 		{Name: "Command Safety", Group: "Security", Description: "Choose which commands need approval.", Form: m.buildSafetyForm(current.Safety)},
 		{Name: "Auto Review Policy", Group: "Security", Description: "Set limits for automatic reviews.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
-		{Name: "Appearance", Group: "IDE", Description: "Choose colors, text and layout.", Form: appearanceForm(current.Theme, current.UI)},
+		{Name: "Appearance", Group: "IDE", Description: "Choose colors, text and layout.", Form: appearanceForm(current.Theme, current.UI, m.usageRingField(current.UI))},
 		{Name: "Editor", Group: "IDE", Description: "Set editing and save preferences.", Form: formModel(
 			ui.SeparatorFieldState("editing", "Editing"),
 			tabSizeField(editor.TabSize),
@@ -2973,6 +2973,7 @@ func (m *Model) collectUI(cfg *setting.UI) {
 		cfg.ModelSwitchContext = setting.ModelSwitchMode(explicitChoice(m.value(catUI, fieldModelSwitchContext), string(setting.ModelSwitchAsk)))
 		cfg.SkipLFSTrackConfirmation = m.value(catUI, fieldLFSConfirm) == "off"
 		cfg.SkipAgentStopConfirmation = m.value(catUI, fieldAgentStopConfirm) == "off"
+		cfg.ShowUsageRing = m.appearanceChoice(fieldUsageRing, cfg.ShowUsageRing, cfg.ShowUsageRingOrDefault())
 		cfg.SkipWorkspaceSwitchConfirmation = m.value(catUI, fieldWorkspaceSwitchConfirm) == "off"
 	}
 	m.collectDesktopNotifications(&cfg.DesktopNotifications)

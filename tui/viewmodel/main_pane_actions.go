@@ -136,7 +136,7 @@ func (m *App) emptyPaneMenu() *ui.ContextMenuState {
 		})}
 	}
 	for _, action := range []struct{ label, id string }{
-		{"New session", "pane.new-session"}, {"Open file", "pane.open-file"},
+		{"Open file", "pane.open-file"},
 		{"Split right", "pane.split-right"}, {"Split down", "pane.split-down"},
 	} {
 		menu.Sections[0].Items = append(menu.Sections[0].Items, row(action.label, action.id))
@@ -150,6 +150,7 @@ func (m *App) emptyPaneMenu() *ui.ContextMenuState {
 		layout = append(layout, row("Merge all panes", "pane.merge-all"))
 	}
 	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.MenuGroup("Layout", layout...))
+	menu.Sections = append(menu.Sections, m.paneAgentSection(group))
 	return menu
 }
 

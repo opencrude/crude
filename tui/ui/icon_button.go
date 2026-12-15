@@ -91,6 +91,9 @@ var (
 	ProblemsIcon = ActionIcon{Text: "E", Nerd: "\uf071"}
 	// AddIcon adds a resource to a collection.
 	AddIcon = ActionIcon{Text: "+", Nerd: "\uf067"}
+	// MinimizedIcon marks an agent whose tab is minimized
+	// (nf-fa-window_minimize).
+	MinimizedIcon = ActionIcon{Text: "-", Nerd: "\uf2d1"}
 	// IncognitoIcon identifies a private session (nf-fa-mask).
 	IncognitoIcon = ActionIcon{Text: "Incognito ·", Nerd: "\uef07"}
 	// SuccessIcon marks a completed item in a status column.

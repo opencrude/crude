@@ -99,8 +99,7 @@ func TestProtectedSavePrivatePipe(t *testing.T) {
 		c, err := dialPermission(ctx, l.Addr().String())
 		if err == nil {
 			defer c.Close()
-			result := receiveSave(ctx, c, digest)
-			_, err = c.Write([]byte{result})
+			serveSaves(c, digest)
 		}
 		done <- err
 	}()
@@ -108,12 +107,33 @@ func TestProtectedSavePrivatePipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	result = service.Save(context.WithValue(ctx, permissionKey{}, &permission{conn, digest}), r)
-	if err := <-done; err != nil || !result.Committed || result.Err != nil {
-		t.Fatalf("helper %v, result: %+v", err, result)
+	session := newSession(conn, digest, func() { _ = conn.Close() })
+	defer session.Close()
+	result = service.Save(session.Approved(ctx), r)
+	if !result.Committed || result.Err != nil {
+		t.Fatalf("approved save: %+v", result)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "updated" {
 		t.Fatalf("%q %v", data, err)
+	}
+	// The next manual save of the same window needs no new prompt: the OS
+	// refuses the ordinary write and the running helper serves it.
+	next := r
+	next.Revision, next.ExpectedHash, next.Data = 3, sha256.Sum256([]byte("updated")), []byte("again")
+	if result := service.Save(session.Context(ctx), next); !result.Committed || result.Err != nil {
+		t.Fatalf("later save: %+v", result)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "again" {
+		t.Fatalf("%q %v", data, err)
+	}
+	// Without the session the same refusal asks again.
+	last := next
+	last.Revision, last.ExpectedHash, last.Data = 4, sha256.Sum256([]byte("again")), []byte("last")
+	if _, offered := errors.AsType[*PermissionError](service.Save(ctx, last).Err); !offered {
+		t.Fatal("a save outside the session did not ask for access")
+	}
+	session.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("helper %v", err)
 	}
 }

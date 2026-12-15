@@ -85,32 +85,7 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 }
 
 // launcherNewSession creates a new session from the launcher.
-func (m *App) launcherNewSession() tea.Cmd {
-	if _, connected := m.ws.(shellport.Replica); connected {
-		return m.remoteSessionCommand("")
-	}
-	if m.ws.Logger() != nil {
-		m.ws.Logger().Info("SESSION", "new_session_from_launcher")
-	}
-	result := m.ws.NewAgentSession()
-	if result != nil && result.Error != "" {
-		if result.NeedsAccount {
-			return m.openAISetup()
-		}
-		if result.NeedsModel {
-			return m.openApplicationMainAgent()
-		}
-		m.showOperationFailure("Session could not be created", result.Error)
-		return nil
-	}
-	if result != nil {
-		m.AddOrchestrator(result.OrchID)
-	}
-	if err := m.ws.LastRegistryError(); err != nil && m.Feedback != nil {
-		m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not add it to the session list", usertext.Reason(err)), usertext.Detail(err))
-	}
-	return nil
-}
+func (m *App) launcherNewSession() tea.Cmd { return m.startNewAgent(newAgentRequest{}) }
 
 // launcherOpenFolder switches to a workspace and refreshes the launcher.
 func (m *App) launcherOpenFolder(projectDir string) tea.Cmd {

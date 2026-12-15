@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"crude/workspace/docsave"
 	"crude/workspace/livedoc"
 
 	tea "charm.land/bubbletea/v2"
@@ -120,12 +119,13 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 			// Ctrl+O is also the folder picker's explicit selected-folder
-			// action. A focused modal owns that local contract; treating it as
-			// global "attach file" would replace the picker underneath it.
+			// action. A focused picker owns its keys: treating Ctrl+O as
+			// global Open File, or Ctrl+P as Attach File, would replace the
+			// picker underneath it.
 			if m.windowManager != nil {
 				if fw := m.windowManager.Focused(); fw != nil &&
 					fw.ID == string(ui.OverlayFilePicker) &&
-					match.ID == "file.attach" {
+					(match.ID == "file.attach" || match.ID == "pane.open-file") {
 					match = nil
 				}
 				// The focused find/replace popup owns its filter chords:
@@ -170,7 +170,14 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				case "memory.browse":
 					return m.toggleMemoryBrowser()
 				case "file.attach":
-					m.openFilePicker(m.focusedDraft())
+					target := m.focusedDraft()
+					if target.store() == nil {
+						// Without a draft that can keep files, a picker would
+						// drop the choice silently.
+						m.Feedback.NotifyInfo("Open an agent first. Attach File adds files to its next prompt.")
+						return m, nil
+					}
+					m.openFilePicker(target)
 					return m, nil
 				case "file.close":
 					if page := m.activeSettingsDeck(); page != nil && m.termDockOwnsKeys() {
@@ -542,65 +549,8 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// bindings but retained as a fallback if the registry is absent.
 	if m.actionRegistry != nil {
 		if match := m.actionRegistry.MatchContext("editor", msg); match != nil {
-			m.closeEditorGhost()
-			if _, native := ui.FindEditorAction(match.ID); native {
-				m.closeCompletionPopup()
-				m.closeSignatureHelp()
-				return m, m.EditorState.Editor.HandleEvent(editor.ActionMsg{ID: match.ID})
-			}
-			if m.handleMarkdownCommand(string(match.ID)) {
-				return m, nil
-			}
-			switch match.ID {
-			case "file.save":
-				return m, m.requestActiveEditorSave(docsave.Manual)
-			case "edit.actions":
-				return m, m.openEditorActions()
-			case "edit.undo":
-				m.EditorState.Editor.Undo()
-				return m, nil
-			case "edit.redo":
-				m.EditorState.Editor.Redo()
-				return m, nil
-			case "edit.find":
-				m.openFindReplace(false)
-				return m, nil
-			case "edit.replace":
-				m.openFindReplace(true)
-				return m, nil
-			case "edit.gotoLine":
-				m.openGoToLine()
-				return m, nil
-			case "lsp.definition":
-				return m, m.requestNavigationCmd(insight.LSPNavigationDefinition)
-			case "lsp.typeDefinition":
-				return m, m.requestNavigationCmd(insight.LSPNavigationTypeDefinition)
-			case "lsp.implementation":
-				return m, m.requestNavigationCmd(insight.LSPNavigationImplementation)
-			case "lsp.references":
-				return m, m.requestNavigationCmd(insight.LSPNavigationReferences)
-			case "lsp.signature":
-				return m, m.requestSignatureHelpCmd()
-			case "lsp.codeActions":
-				return m, m.requestCodeActionsCmd()
-			case "ai.ask":
-				return m, tea.Batch(m.askCrude(askAttach, false, "")...)
-			case "ai.suggest":
-				return m, m.requestSuggestionNow()
-			case "edit.format":
-				return m, m.requestActiveEditorFormat()
-			case "edit.formatProject":
-				return m, m.requestProjectFormat()
-			case "lsp.inlayInspect":
-				return m, m.openInlayInspectorCmd()
-			case "plan.addComment":
-				return m, m.editPlanCommentAtCaret()
-			case "plan.nextComment":
-				m.stepPlanComment(true)
-				return m, nil
-			case "plan.previousComment":
-				m.stepPlanComment(false)
-				return m, nil
+			if cmd, ok := m.runEditorContextAction(match.ID); ok {
+				return m, cmd
 			}
 		}
 	}
@@ -776,7 +726,7 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 				m.overlayHost.Close(ui.OverlayCommandPalette)
 				return m, nil
 			}
-			if m.commandPaletteModel != nil {
+			if m.palette.model != nil {
 				// Route text-editing keys to the search field; navigation/enter
 				// to the list. The model handles the filter callback.
 				refresh, cmd := m.handleCommandPaletteInput(msg)

@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"crude/agent/sessiondb"
@@ -730,6 +731,12 @@ func (m *App) fileLocationItems(path string, owner paneMenuOwner, tab window.Tab
 	}
 }
 
+// paneAgentSection starts or restores an agent in the pane that was
+// right-clicked: the tab rail and an empty pane show the same rows.
+func (m *App) paneAgentSection(group window.GroupID) ui.ContextMenuSection {
+	return ui.ContextMenuSection{SectionLabel: "Agents", Items: append(m.newAgentItems(group), m.restoreAgentItem(group))}
+}
+
 // buildTabBarContextMenu creates the menu for right-click on a tab.
 func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if m.Win == nil || m.Win.TabCount() == 0 {
@@ -744,7 +751,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if hitIndex < 0 || hitIndex >= m.Win.TabCount() {
 		return &ui.ContextMenuState{Title: "Pane", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 			open, {Label: "New unnamed file", Detail: m.menuShortcut("file.newBuffer"), Action: rail.action(m, func() { m.runDetachedAsyncCmd(m.createPaneUntitled(group)) })},
-		}}}}
+		}}, m.paneAgentSection(group)}}
 	}
 	tabs := m.Win.Tabs()
 	tab := tabs[hitIndex]
@@ -807,6 +814,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			Items:        items,
 		})
 	}
+	st.Sections = append(st.Sections, m.paneAgentSection(group))
 	if tab.Resource.Kind == window.ResourcePanel {
 		id := tab.Resource.ID
 		if terminal, ok := terminalIDFromPanel(id); ok {
@@ -887,6 +895,14 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		}
 	}
 	st := &ui.ContextMenuState{Title: "Input"}
+	empty := m.composer.input.Value() == ""
+	attachments := m.composerAttachments()
+	clearAttachments := ui.ContextMenuItem{Label: "Clear attachments", Disabled: len(attachments) == 0, Action: func() {
+		m.clearComposerAttachments()
+	}}
+	if len(attachments) > 0 {
+		clearAttachments.Detail = strconv.Itoa(len(attachments))
+	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		SectionLabel: "Clipboard",
 		Items: []ui.ContextMenuItem{
@@ -894,11 +910,11 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			// control's menu. The Ctrl+C/Ctrl+X chords keep their selection
 			// semantics (copy a selection, or clear the draft).
 			// Both keep the draft's attachments for a later paste.
-			{Label: "Copy", Disabled: m.composer.input.Value() == "", Action: func() {
+			{Label: "Copy", Disabled: empty, Action: func() {
 				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
 				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 			}},
-			{Label: "Cut", Disabled: m.composer.input.Value() == "", Action: func() {
+			{Label: "Cut", Disabled: empty, Action: func() {
 				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
 				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 				m.composer.input.ClearDraft()
@@ -906,7 +922,29 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			{Label: "Paste", Detail: "Ctrl+V", Action: func() {
 				m.pasteIntoInput()
 			}},
-			{Label: "Clear input", Action: func() {
+			{Label: "Select all", Disabled: empty, Action: func() {
+				m.composer.input.SetSelection(0, len([]rune(m.composer.input.Value())))
+			}},
+		},
+	}, ui.ContextMenuSection{
+		SectionLabel: "Attachments",
+		Items: []ui.ContextMenuItem{
+			{Label: "Attach file", Detail: m.menuShortcut("file.attach"), Action: func() {
+				m.openFilePicker(draft)
+			}},
+			clearAttachments,
+		},
+	}, ui.ContextMenuSection{
+		SectionLabel: "Prompt",
+		Items: []ui.ContextMenuItem{
+			{Label: "Prompt history", Action: func() {
+				m.runDetachedAsyncCmd(m.openPromptHistory())
+			}},
+			{Label: "Compose prompt", Detail: m.menuShortcut("composer.toggle"), Action: func() {
+				_, cmd := m.toggleComposer()
+				m.runDetachedAsyncCmd(cmd)
+			}},
+			{Label: "Clear input", Disabled: empty && len(attachments) == 0, Action: func() {
 				m.composer.input.ClearDraft()
 			}},
 		},
@@ -915,6 +953,37 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		st.Sections[0].Items = append([]ui.ContextMenuItem{*selection}, st.Sections[0].Items...)
 	}
 	return st
+}
+
+// composerAttachments are the draft's file, image and paste chips. Skill and
+// MCP mentions are part of the prompt text, not attachments.
+func (m *App) composerAttachments() []input.RefRange {
+	var out []input.RefRange
+	store := m.RefStore()
+	for _, rr := range m.composer.input.RefRanges() {
+		if store == nil {
+			out = append(out, rr)
+			continue
+		}
+		if ref, ok := store.Reference(rr.ID); !ok || !ref.Kind.IsCapabilityMention() {
+			out = append(out, rr)
+		}
+	}
+	return out
+}
+
+// clearComposerAttachments removes every attachment chip from the draft.
+// References kept by sent messages stay.
+func (m *App) clearComposerAttachments() {
+	attachments := m.composerAttachments()
+	if len(attachments) == 0 {
+		return
+	}
+	m.composer.replaceRefSpans(attachments, "")
+	m.persistComposerDraftIfChanged()
+	if m.Feedback != nil {
+		m.Feedback.NotifyInfo("Attachments removed")
+	}
 }
 
 // refRangeAtMouse maps a screen-space mouse point into the composer's flat

@@ -429,7 +429,7 @@ func (m *Model) resolvedContextHelp() []ui.HintSegment {
 		case "input.newline":
 			out = append(out, ui.ChordSeg(ui.FormatShortcut(ui.NewlineChord), "new line"))
 		case "file.attach":
-			out = append(out, ui.ChordSeg("Ctrl+O", "attach file"))
+			out = append(out, ui.ChordSeg("Ctrl+P", "attach file"))
 		case "input.cancel":
 			out = append(out, ui.ChordSeg("Esc", "exit"))
 		default:

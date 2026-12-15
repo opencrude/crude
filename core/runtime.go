@@ -148,6 +148,7 @@ type Connection struct {
 	mu                 sync.Mutex
 	attached           map[string]*actor
 	savePermissions    map[string]savePermission
+	elevation          *saveElevation
 	privateEffects     chan coreprotocol.SessionEvent
 	privateMu          sync.Mutex
 	privateBytes       int

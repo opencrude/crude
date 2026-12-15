@@ -1150,10 +1150,11 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 func (s *WorkspaceSettingsSurface) NeedsFrame() bool { return s.NeedsAnimation() }
 
 // NeedsAnimation asks for frame-rate ticks while a store search or the
-// Language Tools read moves its progress rule; the idle cadence would step
-// it at two frames a second.
+// Language Tools read moves its progress rule, or a plan usage read shows
+// its activity dots; the idle cadence would step them at two frames a second.
 func (s *WorkspaceSettingsSurface) NeedsAnimation() bool {
-	return s.model != nil && (s.capabilitiesOpen() && s.capCatalog.searching() || s.lspServersOpen() && s.lsp.loading())
+	return s.model != nil && (s.capabilitiesOpen() && s.capCatalog.searching() || s.lspServersOpen() && s.lsp.loading() ||
+		s.accountsOpen() && s.model.accountEditor != nil && s.model.planUsage.reading)
 }
 
 // formPageOpen reports whether the content pane shows the shared settings

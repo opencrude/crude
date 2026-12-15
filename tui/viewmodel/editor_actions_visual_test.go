@@ -212,15 +212,15 @@ func (m *editorActionsVisualModel) observeEditorActions(phase int) error {
 		lastInput = m.lastInput
 		frame = ansi.Strip(v.View().RenderContent())
 		if phase == 3 {
-			if v.App.commandPaletteModel == nil || !strings.Contains(frame, "Editor actions") || !strings.Contains(frame, "Join lines") {
+			if v.App.palette.model == nil || !strings.Contains(frame, "Editor actions") || !strings.Contains(frame, "Join lines") {
 				return fmt.Errorf("searchable action picker absent: %s", frame)
 			}
-			model := v.App.commandPaletteModel
+			model := v.App.palette.model
 			if model.filterText() != "join lines" || len(model.filtered) != 1 || model.filtered[0].ID != "edit.joinLines" {
 				return fmt.Errorf("native filter %q did not select Join lines; %s", model.filterText(), m.lastInput)
 			}
-		} else if v.App.focusTarget() != FocusEditor || v.App.commandPaletteModel != nil {
-			return fmt.Errorf("editor lost focus: target=%v picker=%t frame=\n%s", v.App.focusTarget(), v.App.commandPaletteModel != nil, frame)
+		} else if v.App.focusTarget() != FocusEditor || v.App.palette.model != nil {
+			return fmt.Errorf("editor lost focus: target=%v picker=%t frame=\n%s", v.App.focusTarget(), v.App.palette.model != nil, frame)
 		}
 		if phase == 6 {
 			if ed.CursorLine() != 3 || ed.CursorCol() != 16 {

@@ -390,7 +390,7 @@ selectors.
   asynchronous result carries its target and draft epoch and is dropped when
   that question is resolved, replaced or the session changes. Write-ins store
   attachments in the **asking** agent's session, which can differ from the
-  active one (a floating Errand request). Attach files (Ctrl+O) from anywhere
+  active one (a floating Errand request). Attach files (Ctrl+P) from anywhere
   in a focused question attaches to the question on screen. A chip of a
   background session's request opens after Inspect agent. Submit sends each
   answer's reference IDs (`question.Result.References` →

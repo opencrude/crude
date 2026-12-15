@@ -7,7 +7,17 @@ import (
 	"crude/types/setting"
 )
 
-func appearanceForm(appearance setting.Theme, uiSettings setting.UI) *ui.FormModel {
+// fieldUsageRing turns the header's plan usage ring on or off.
+const fieldUsageRing = "usage-ring"
+
+// usageRingField is application-only: the ring reads account usage for the
+// whole window, like the pinned account.
+func (m *Model) usageRingField(current setting.UI) *ui.FieldState {
+	return m.applicationToggle(fieldUsageRing, "Usage ring", current.ShowUsageRingOrDefault(),
+		"Show the plan usage that is left as a ring around the Errand star. When off, Crude does not read usage for the header.")
+}
+
+func appearanceForm(appearance setting.Theme, uiSettings setting.UI, usageRing *ui.FieldState) *ui.FormModel {
 	placement := "off"
 	if uiSettings.SettingsWindow != nil && *uiSettings.SettingsWindow {
 		placement = "on"
@@ -24,6 +34,7 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI) *ui.FormMod
 		ui.SegmentedFieldState("settings-window", "Open Settings in", []ui.FormOption{{ID: "off", Label: "Tabs"}, {ID: "on", Label: "Window"}}, placement, "Choose tabs or one window. This applies the next time you open Settings."),
 		ui.SegmentedFieldState("context-help", "Shortcut hints", []ui.FormOption{{ID: "compact", Label: "Compact"}, {ID: "expanded", Label: "Expanded"}, {ID: "off", Label: "Off"}}, defaultString(uiSettings.ContextHelp, "compact"), "Choose how much help the footer shows. In Settings, F1 reads the field description."),
 		ui.NumberFieldState("sidebar-width", "Sidebar width", uiSettings.SidebarWidth, "columns", "Width of the file and workspace navigation sidebar."),
+		usageRing,
 		ui.SeparatorFieldState("frame", "Window margins"),
 		liveFramePadField("frame-top", "Top", "rows", appearance.PadTopOrDefault(), "Blank rows above the header. Changes preview immediately. Phones with touch use no margins."),
 		liveFramePadField("frame-bottom", "Bottom", "rows", appearance.PadBottomOrDefault(), "Blank rows below the status bar. Changes preview immediately. Phones with touch use no margins."),

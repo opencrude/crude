@@ -146,7 +146,7 @@ func TestInputContextMenuOffersWholeDraftCopyCut(t *testing.T) {
 		t.Fatalf("Cut left draft=%q want empty", got)
 	}
 
-	// With an empty draft the whole-text commands disable; Clear stays usable.
+	// With an empty draft the whole-text commands disable.
 	empty := app.buildInputContextMenu(mouse)
 	for _, label := range []string{"Copy", "Cut"} {
 		if item := menuItem(t, empty, label); !item.Disabled {

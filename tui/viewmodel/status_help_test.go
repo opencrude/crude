@@ -77,7 +77,7 @@ func TestComposerHelpMovesToStatusWithoutRenderingInInput(t *testing.T) {
 	app.AddOrchestrator("agent")
 
 	help := app.contextualHelpView()
-	if !strings.Contains(help, "Enter send") || !strings.Contains(help, "Ctrl+O attach file") {
+	if !strings.Contains(help, "Enter send") || !strings.Contains(help, "Ctrl+P attach file") {
 		t.Fatalf("composer guidance should appear in status context: %q", help)
 	}
 	inputLines := app.composer.input.ShellHeight(100)

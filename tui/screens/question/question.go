@@ -773,7 +773,7 @@ func (s *Screen) actionHint() string {
 	case s.reviewing || !ok:
 		return "Tab: actions"
 	case len(item.Options) == 0:
-		return "Enter: next · " + ui.FormatShortcut(ui.NewlineChord) + ": new line · Ctrl+O: attach"
+		return "Enter: next · " + ui.FormatShortcut(ui.NewlineChord) + ": new line · Ctrl+P: attach"
 	case item.Multiple:
 		return "Space: select · Enter: next"
 	}

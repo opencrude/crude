@@ -70,9 +70,22 @@ func (m *App) loadHeaderUsage() {
 	}
 }
 
+// usageRingShown is the Appearance choice. Off stops every header usage
+// read, in the background and when the star menu opens.
+func (m *App) usageRingShown() bool {
+	return m.ws != nil && m.ws.AppDefaults().UI.ShowUsageRingOrDefault()
+}
+
 func (m *App) syncHeaderUsage() {
 	u := &m.errand.usage
 	cfg := m.ws.AppDefaults()
+	if !cfg.UI.ShowUsageRingOrDefault() {
+		// Cancel reads in flight and forget the readings.
+		if u.initialized || len(u.accounts) > 0 {
+			m.resetHeaderUsage()
+		}
+		return
+	}
 	var roster []usageIdentity
 	for _, id := range settingsui.AccountOrder(cfg.Accounts) {
 		if a := cfg.Accounts[id]; a.OAuth != nil {
@@ -128,7 +141,7 @@ func (u *headerUsage) selectAccount(id string) {
 
 func (m *App) headerUsageTick(now time.Time) tea.Cmd {
 	u := &m.errand.usage
-	if now.Before(u.next) || m.ws == nil || m.ws.RootPath() == "" || m.ws.RootPath() == "." || m.workspaces.attachPending {
+	if now.Before(u.next) || !m.usageRingShown() || m.ws == nil || m.ws.RootPath() == "" || m.ws.RootPath() == "." || m.workspaces.attachPending {
 		return nil
 	}
 	m.loadHeaderUsage()
@@ -138,6 +151,9 @@ func (m *App) headerUsageTick(now time.Time) tea.Cmd {
 }
 
 func (m *App) readHeaderUsage(now time.Time) tea.Cmd {
+	if !m.usageRingShown() {
+		return nil
+	}
 	u := &m.errand.usage
 	u.round, u.interactive = now, true
 	return m.continueHeaderUsage()

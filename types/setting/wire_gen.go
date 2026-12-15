@@ -4533,8 +4533,8 @@ func (z *Theme) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *UI) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 21
-	o = append(o, 0xdc, 0x0, 0x15)
+	// array header, size 22
+	o = append(o, 0xdc, 0x0, 0x16)
 	// array header, size 3
 	o = append(o, 0x93)
 	o = msgp.AppendBool(o, z.SessionClear.KeepPrompts)
@@ -4551,6 +4551,11 @@ func (z *UI) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendBool(o, *z.SettingsWindow)
 	}
 	o = msgp.AppendString(o, z.UsageAccount)
+	if z.ShowUsageRing == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBool(o, *z.ShowUsageRing)
+	}
 	if z.ShowHiddenFiles == nil {
 		o = msgp.AppendNil(o)
 	} else {
@@ -4603,8 +4608,8 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 21 {
-		err = msgp.ArrayError{Wanted: 21, Got: zb0001}
+	if zb0001 != 22 {
+		err = msgp.ArrayError{Wanted: 22, Got: zb0001}
 		return
 	}
 	var zb0002 uint32
@@ -4685,6 +4690,22 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	if err != nil {
 		err = msgp.WrapError(err, "UsageAccount")
 		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.ShowUsageRing = nil
+	} else {
+		if z.ShowUsageRing == nil {
+			z.ShowUsageRing = new(bool)
+		}
+		*z.ShowUsageRing, bts, err = msgp.ReadBoolBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "ShowUsageRing")
+			return
+		}
 	}
 	if msgp.IsNil(bts) {
 		bts, err = msgp.ReadNilBytes(bts)
@@ -4819,6 +4840,11 @@ func (z *UI) Msgsize() (s int) {
 		s += msgp.BoolSize
 	}
 	s += msgp.StringPrefixSize + len(z.UsageAccount)
+	if z.ShowUsageRing == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.BoolSize
+	}
 	if z.ShowHiddenFiles == nil {
 		s += msgp.NilSize
 	} else {

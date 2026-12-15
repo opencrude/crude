@@ -68,7 +68,7 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		if msg.String() == "ctrl+o" {
+		if msg.String() == "ctrl+p" {
 			return m, nil, AttachFilesEvent{}
 		}
 
@@ -160,7 +160,7 @@ func (m *Model) HandleAnswerKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.Ev
 		used.Cmd = cmd
 		return used, nil
 	}
-	if key.String() == "ctrl+o" {
+	if key.String() == "ctrl+p" {
 		return used, AttachFilesEvent{}
 	}
 	if ui.IsNewlineChord(key) {

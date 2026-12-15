@@ -173,12 +173,12 @@ func TestFindPopupCtrlVLandsInInitiatingField(t *testing.T) {
 // command of Ctrl+X (cutting the query without copying it).
 func TestCommandPalettePasteAndCut(t *testing.T) {
 	app, cw := openCommandPaletteForInteractionTest(t, nil)
-	all := len(app.commandPaletteModel.filtered)
+	all := len(app.palette.model.filtered)
 	app.Update(tea.PasteMsg{Content: "settings"})
-	if got := app.commandPaletteModel.filterText(); got != "settings" {
+	if got := app.palette.model.filterText(); got != "settings" {
 		t.Fatalf("palette query after paste = %q", got)
 	}
-	if len(app.commandPaletteModel.filtered) >= all {
+	if len(app.palette.model.filtered) >= all {
 		t.Fatal("paste did not filter the palette")
 	}
 
@@ -194,8 +194,8 @@ func TestCommandPalettePasteAndCut(t *testing.T) {
 	if len(copied) != 1 || copied[0] != "settings" {
 		t.Fatalf("cut copied %q, want [settings]", copied)
 	}
-	if got := app.commandPaletteModel.filterText(); got != "" || len(app.commandPaletteModel.filtered) != all {
-		t.Fatalf("cut left query %q with %d rows", got, len(app.commandPaletteModel.filtered))
+	if got := app.palette.model.filterText(); got != "" || len(app.palette.model.filtered) != all {
+		t.Fatalf("cut left query %q with %d rows", got, len(app.palette.model.filtered))
 	}
 }
 

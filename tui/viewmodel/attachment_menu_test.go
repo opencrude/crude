@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"crude/types/conversation"
@@ -162,3 +163,44 @@ func TestSubmitInputCarriesReferenceLabelsIntoLiveConversation(t *testing.T) {
 }
 
 func rectForInputMenu() ui.Rect { return ui.Rect{X: 0, Y: 0, W: 100, H: 4} }
+
+// The chat input's menu also manages the draft's attachments and prompt:
+// Attach file shows its shortcut, Clear attachments counts and removes only
+// the chips, and Select all selects the whole draft.
+func TestInputMenuManagesAttachmentsAndPrompt(t *testing.T) {
+	app, ref := newAttachmentTestApp(t)
+	app.composer.input.SetInput("keep " + ref.DisplayName() + " tail")
+	menu := app.buildInputContextMenu(tea.Mouse{X: -1, Y: -1})
+	var sections []string
+	for _, section := range menu.Sections {
+		sections = append(sections, section.SectionLabel)
+	}
+	if strings.Join(sections, ",") != "Clipboard,Attachments,Prompt" {
+		t.Fatalf("input menu sections = %q", sections)
+	}
+	if attach := menuItem(t, menu, "Attach file"); attach.Detail != ui.FormatShortcut(app.actionRegistry.HintFor("file.attach")) || attach.Detail != "Ctrl+P" {
+		t.Fatalf("Attach file shortcut = %q", attach.Detail)
+	}
+	for _, label := range []string{"Prompt history", "Compose prompt", "Clear input"} {
+		menuItem(t, menu, label)
+	}
+	clear := menuItem(t, menu, "Clear attachments")
+	if clear.Disabled || clear.Detail != "1" {
+		t.Fatalf("Clear attachments = %+v", clear)
+	}
+	activateMenuItem(t, menu, "Select all")
+	if start, end := app.composer.input.InputSelectionRange(); start != 0 || end != len([]rune(app.composer.input.Value())) {
+		t.Fatalf("Select all selected %d..%d", start, end)
+	}
+	app.composer.input.ClearInputSelection()
+	activateMenuItem(t, menu, "Clear attachments")
+	if got := app.composer.input.Value(); got != "keep  tail" || len(app.composer.input.RefRanges()) != 0 {
+		t.Fatalf("draft after Clear attachments = %q, %d chips", got, len(app.composer.input.RefRanges()))
+	}
+	if retained, ok := app.ActiveSession.RefStore.Reference(ref.ID); !ok || !retained.Active() {
+		t.Fatal("clearing the draft deleted a retained reference")
+	}
+	if again := menuItem(t, app.buildInputContextMenu(tea.Mouse{X: -1, Y: -1}), "Clear attachments"); !again.Disabled || again.Detail != "" {
+		t.Fatalf("Clear attachments without chips = %+v", again)
+	}
+}

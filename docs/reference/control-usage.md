@@ -116,6 +116,7 @@ on the first row and look like a second selected row.
 | Git repositories | `gitpanel` uses a native `VirtualList` with a scrollbar. The exact worktree root identifies a row. The displayed repository is independent of browsing focus. The visible list refreshes from the workspace Git catalog without taking focus or selecting a repository. |
 | Message list | ✅ `chatprojection.Renderer` export; `shellchat` paints message-level `ui.VirtualList`; all rows native `PaintLine` (markdown/thinking bridged at render time via `BridgeAnsiLine`); main `ScrollbarControl` |
 | Context menu | `ui.ContextMenuState` in a WindowFrame with the shared List and ScrollbarControl. See [context menu hierarchy](#context-menu-hierarchy). |
+| Read-only value being read again | `FieldState.Loading` on a read-only `FitValue` text row keeps the row and its last value, and puts the shared `ui.ActivityDot` in front of the value. The owner reports `NeedsAnimation` only while it reads. Plan usage on the Accounts page uses it. |
 | Tabs | `ui.Tabs` only for actual content/mode tabs — consumers include `shelltabs` (main tab bar), `ui/panel_deck.go` (session deck), and `termdock` (compact numbered terminal instances). Provider templates use a table and focused editor, not tab pages. Application/Workspace scope is a two-option, background-selected `ui.ToggleButton` switch aligned on the same row as Save/Close; one full-width separator sits directly above that footer row. It is not a tab strip. The workspace panel has no duplicate destination strip; the footer owns dock switching. |
 | File picker entries | Native `ui.Tree` with the shared file-tree row painter and `ScrollbarControl`. Startup and in-project pickers share [folder movement](interaction-matrix.md#shared-folder-picker-movement). |
 | Find in Files results | native `ui.VirtualList` + `ui.ScrollbarControl` |
@@ -142,7 +143,8 @@ on the first row and look like a second selected row.
 
 Section headings and item labels start in the same column. A menu level
 reserves one measured mark column for all rows, including rows without
-a mark. A supplied `ContextMenuItem.Mark` replaces the default check.
+a mark. A supplied `ContextMenuItem.Mark` replaces the default check;
+`MarkTone` colors it for a state, such as a running or finished agent.
 Keep account or resource names in `Label` and right-align values in `Detail`.
 
 Put frequent actions first and keep them direct: Open, clipboard, Rename,
@@ -155,8 +157,8 @@ review after a destructive action. A group is not a confirmation.
 | Surface | Direct actions and groups |
 |---|---|
 | Editor | Clipboard, Find, common edits, Ask Crude, Language, and available frequent code actions are direct. Lines and selection, Document, Find and go to, Compare, Crude, Code, Git, and Plan review collect secondary actions when applicable. |
-| Files and tabs | Open, copy paths, file operations, Close tab, and common placements stay direct. Use Open in for alternate destinations, New beside this file for sibling creation, Layout or Move to pane for extra directions, and Close tabs for extra close scopes. |
-| Composer, attachments, transcript and terminals | Clipboard and primary actions are direct. An attachment has Open plus alternate destinations under Open in. Place terminal contains alternate placements, not a second copy of the current placement. |
+| Files and tabs | Open, copy paths, file operations, Close tab, and common placements stay direct. Use Open in for alternate destinations, New beside this file for sibling creation, Layout or Move to pane for extra directions, and Close tabs for extra close scopes. Every tab, the blank strip and an empty pane end with the same **Agents** section: New agent and New incognito agent are direct; New agent with and Restore agent are searchable lists. |
+| Composer, attachments, transcript and terminals | Clipboard and primary actions are direct. The chat input adds Select all, **Attachments** (Attach file, Clear attachments with the count) and **Prompt** (Prompt history, Compose prompt, Clear input). An attachment has Open plus alternate destinations under Open in. Place terminal contains alternate placements, not a second copy of the current placement. |
 | Git | Repository actions keep common branch, sync, and path actions direct. Groups hold setup, patches, multi-repository operations and other secondary actions. Search matches commands inside those groups. Commit rows keep Open and Copy commit hash direct. |
 | Resource and status panels | Keep short row menus flat, including Problems, Notices, Local History, Board, Memory, Background Jobs and Language Tools. Keep shelf and catalog pickers distinct from action menus; their search filters resources and retains fixed commands. |
 

@@ -28,9 +28,9 @@ func TestExternalFileShortcutOpensAndSavesWithoutChangingWorkspace(t *testing.T)
 		runAppCommand(t, m, cmd)
 		m.View()
 	}
-	key('p', tea.ModCtrl)
+	key('o', tea.ModCtrl)
 	if m.FilePicker == nil || !m.FilePicker.IsOpen() || m.FilePicker.Mode() != filepicker.ModeOpenFile {
-		t.Fatal("Ctrl+P did not open the document picker")
+		t.Fatal("Ctrl+O did not open the document picker")
 	}
 	wait := func(ready func() bool) { remoteJourneyUntil(t, []remoteJourneyShell{shell}, ready) }
 	wait(func() bool { return !m.FilePicker.AsyncDirectoryLoading() })
@@ -57,7 +57,7 @@ func TestExternalFileShortcutOpensAndSavesWithoutChangingWorkspace(t *testing.T)
 	if err := os.WriteFile(other, []byte("# Notes"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	key('p', tea.ModCtrl)
+	key('o', tea.ModCtrl)
 	wait(func() bool { return !m.FilePicker.AsyncDirectoryLoading() })
 	_, cmd = m.Update(tea.PasteMsg{Content: other})
 	runAppCommand(t, m, cmd)

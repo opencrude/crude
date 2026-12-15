@@ -505,7 +505,7 @@ folders set `CRUDE_VISUAL_FOLDER_DEPTH=1`, run `TestFolderDepthVisual`, type
 
 For **Open File**, also set `CRUDE_VISUAL_OPEN_FILES=1`. Select **Open in
 restricted mode** on the test workspace. After the decision settles, press
-Ctrl+P. Compare the picker with the Files tree at 160×40 and 50×22. Check
+Ctrl+O. Compare the picker with the Files tree at 160×40 and 50×22. Check
 the aligned **Places** and **Drives** columns and the filled folder symbols.
 Type `png|svg` and use `quit:F9`. Only `photo.png` and `drawing.svg` should
 remain.

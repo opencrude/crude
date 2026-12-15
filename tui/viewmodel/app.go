@@ -117,6 +117,8 @@ type App struct {
 	// images holds inline image placements and their residency.
 	images imagesFeature
 	menus  contextMenuFeature
+	// palette owns the command palette and its recent commands.
+	palette paletteFeature
 	// control holds the shell's self-control revision and diagnostic reads.
 	control controlFeature
 	// issues holds the open operation issue and the queued ones.
@@ -131,19 +133,18 @@ type App struct {
 	drawer drawerFeature
 
 	// Single-field features: each owns one state value.
-	connectionHover     *connectionHoverState
-	updateUI            updateUIState
-	remotes             *remoteManagerState
-	desktop             desktopNotices
-	webLink             *webLinkPrompt
-	onboarding          onboardingState
-	projectTools        projectToolsState
-	commandPaletteModel *commandPaletteModel
-	commandOutputs      map[string]*commandOutputWindow
-	memoryBrowser       *memorybrowser.Screen
-	boardBrowser        *boardbrowser.Screen
-	perf                perfState
-	coreRestart         *coreRestartController
+	connectionHover *connectionHoverState
+	updateUI        updateUIState
+	remotes         *remoteManagerState
+	desktop         desktopNotices
+	webLink         *webLinkPrompt
+	onboarding      onboardingState
+	projectTools    projectToolsState
+	commandOutputs  map[string]*commandOutputWindow
+	memoryBrowser   *memorybrowser.Screen
+	boardBrowser    *boardbrowser.Screen
+	perf            perfState
+	coreRestart     *coreRestartController
 	// diagnosticsReport saves a diagnostics report; the application installs it.
 	diagnosticsReport func(context.Context) (string, error)
 

@@ -178,7 +178,7 @@ func TestDispatchMouseRelease_CapturedChatOverPopup(t *testing.T) {
 	paletteHost.Layout()
 
 	var paletteActivated string
-	app.commandPaletteModel.callback = func(id string) tea.Cmd {
+	app.palette.model.callback = func(id string) tea.Cmd {
 		paletteActivated = id
 		return nil
 	}

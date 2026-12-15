@@ -224,7 +224,7 @@ func TestConnectedInlayDefaultOffAndTwoShellViewLocalShowHide(t *testing.T) {
 	f := newInlayConnectedFixture(t, false, inlayConnectedAnswer)
 	one := f.shells[0]
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl | tea.ModAlt})
-	for _, row := range one.app.commandPaletteModel.items {
+	for _, row := range one.app.palette.model.items {
 		if strings.HasPrefix(row.ID, "lsp.inlay") {
 			t.Fatalf("the palette offers %q while inlay hints are off", row.ID)
 		}

@@ -74,7 +74,8 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 	th := testTheme()
 	th.Tree.Config.UseNerdFont = new(true)
 	m := newCommandPaletteModel(th, nil, ui.DefaultRegistry())
-	m.showIn(true, nil)
+	// The default context: no editor tab, so no Editor group.
+	m.showIn(true, func(id string) bool { return !slices.Contains(paletteEditorCommands, id) })
 	cw := ui.BuildCommandPaletteFrame(th, ui.CommandPaletteSpec{
 		Items:    m.listItems(),
 		Selected: 0,
@@ -91,7 +92,7 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 		t.Fatal("command palette paint produced no non-empty cells")
 	}
 	painted := bufferPlain(buf)
-	for _, label := range []string{"Command Palette", "search commands", "New Session"} {
+	for _, label := range []string{"Command Palette", "search commands", "New Agent"} {
 		if !strings.Contains(painted, label) {
 			t.Fatalf("missing palette label %q:\n%s", label, painted)
 		}
@@ -401,8 +402,13 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		byID[e.ID] = e
 	}
 	want := []string{
+		"agent.newIncognito",
 		"agent.newSession",
+		"agent.newWith",
+		"agent.restore",
 		"agents.previous",
+		"ai.ask",
+		"ai.suggest",
 		"app.copyLastAssistant",
 		"app.quit",
 		"app.toggleTheme",
@@ -411,6 +417,12 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"capabilities.pick.mcp",
 		"composer.toggle",
 		"diagnostics.report",
+		"edit.actions",
+		"edit.find",
+		"edit.format",
+		"edit.formatProject",
+		"edit.gotoLine",
+		"edit.replace",
 		"editor.privateRecovery",
 		"file.attach",
 		"file.close",
@@ -419,18 +431,24 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"file.new",
 		"file.newBuffer",
 		"file.revealInTree",
+		"file.save",
 		"git.history",
 		"git.lfs.install",
 		"git.lfs.pull",
 		"git.review",
 		"history.open",
 		"history.snapshot",
+		"lsp.codeActions",
+		"lsp.definition",
+		"lsp.implementation",
 		"lsp.inlayHide",
 		"lsp.inlayRefresh",
 		"lsp.inlayShow",
 		"lsp.outline",
 		"lsp.problems",
+		"lsp.references",
 		"lsp.restart",
+		"lsp.typeDefinition",
 		"markdown.preview",
 		"markdown.source",
 		"markdown.split",
@@ -438,8 +456,11 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"notifications.test",
 		"pane.open-file",
 		"performance.open",
+		"plan.addComment",
 		"plan.evidence",
 		"plan.implement",
+		"plan.nextComment",
+		"plan.previousComment",
 		"plan.review",
 		"plan.send",
 		"remote.connect",
@@ -476,7 +497,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		t.Fatalf("global command inventory changed:\n got %q\nwant %q", got, want)
 	}
 	for _, id := range []string{
-		"file.save", "edit.undo", "edit.moveLineUp", "lsp.hover", "tabs.next", "view.focus.sidebar",
+		"edit.undo", "edit.moveLineUp", "lsp.hover", "tabs.next", "view.focus.sidebar",
 		"view.activity.skills", "view.activity.mcp",
 		"pane.split-right", "pane.move-left", "workspace.panel.tab", "help.show", "safety.yolo.toggle", "system.undo",
 	} {
@@ -638,11 +659,11 @@ func TestPaletteHidesCommandsThatCannotAct(t *testing.T) {
 		t.Helper()
 		app.overlayHost.Close(ui.OverlayCommandPalette)
 		app.toggleCommandPalette()
-		if app.commandPaletteModel == nil {
+		if app.palette.model == nil {
 			t.Fatal("the palette did not open")
 		}
 		out := map[string]bool{}
-		for _, e := range app.commandPaletteModel.items {
+		for _, e := range app.palette.model.items {
 			if (e.Icon != "") != app.rootHost.Tokens().NerdFont() {
 				t.Fatalf("%q ignored the font mode", e.ID)
 			}
@@ -652,18 +673,77 @@ func TestPaletteHidesCommandsThatCannotAct(t *testing.T) {
 	}
 	ids := shown()
 	for _, id := range []string{"plan.review", "plan.send", "plan.implement", "plan.evidence", "file.language", "file.encoding",
-		"markdown.preview", "lsp.inlayShow", "lsp.inlayHide", "update.restart"} {
+		"markdown.preview", "lsp.inlayShow", "lsp.inlayHide", "update.restart",
+		// Without a selected agent there is no prompt to attach to or write.
+		"file.attach", "composer.toggle", "app.copyLastAssistant", "capabilities.pick",
+		// Editor commands need an editor in the active tab.
+		"file.save", "edit.find", "edit.gotoLine",
+		// Nothing to restore, and this window does not use a remote core.
+		"agent.restore", "remote.switch"} {
 		if ids[id] {
 			t.Errorf("the palette offers %q, which cannot act here", id)
 		}
 	}
-	for _, id := range []string{"agent.newSession", "file.newBuffer", "search.file.open", "settings.open", "app.quit"} {
+	for _, id := range []string{"agent.newSession", "agent.newWith", "file.newBuffer", "search.file.open", "settings.open", "app.quit", "remote.connect"} {
 		if !ids[id] {
 			t.Errorf("the palette lost %q", id)
 		}
 	}
 	openEditorTabs(t, app, "notes.txt")
-	if ids := shown(); !ids["file.language"] || !ids["file.close"] {
+	ids = shown()
+	if !ids["file.language"] || !ids["file.close"] {
 		t.Fatal("an open file did not bring back its commands")
+	}
+	for _, id := range []string{"file.save", "edit.find", "edit.replace", "edit.gotoLine", "edit.actions"} {
+		if !ids[id] {
+			t.Errorf("the active editor does not offer %q", id)
+		}
+	}
+	// The language server is not connected and this is not a plan document.
+	for _, id := range []string{"lsp.definition", "lsp.references", "plan.addComment"} {
+		if ids[id] {
+			t.Errorf("the palette offers %q, which cannot act here", id)
+		}
+	}
+	items := app.palette.model.listItems()
+	if len(items) < 2 || !items[0].Header || items[0].Label != "Editor" || items[1].ID != "file.save" {
+		t.Fatalf("the active editor's commands do not come first: %+v", items[:min(3, len(items))])
+	}
+}
+
+// Commands run from the palette come first next time, under Recently used,
+// and are not repeated in their own group. A query ranks equal matches by
+// the same recent order.
+func TestPaletteShowsRecentlyUsedCommandsFirst(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
+	app.width, app.height = 120, 40
+	run := func(id string) {
+		t.Helper()
+		app.overlayHost.Close(ui.OverlayCommandPalette)
+		app.toggleCommandPalette()
+		app.palette.model.callback(id)
+	}
+	run("settings.open")
+	run("view.toggle.sidebar")
+	app.overlayHost.Close(ui.OverlayCommandPalette)
+	app.toggleCommandPalette()
+	items := app.palette.model.listItems()
+	if len(items) < 3 || !items[0].Header || items[0].Label != "Recently used" || items[1].ID != "view.toggle.sidebar" || items[2].ID != "settings.open" {
+		t.Fatalf("recent commands = %+v", items[:min(4, len(items))])
+	}
+	seen := map[string]int{}
+	for _, item := range items {
+		if !item.Header && !item.Separator {
+			seen[item.ID]++
+		}
+	}
+	if seen["settings.open"] != 1 {
+		t.Fatalf("a recent command is listed %d times", seen["settings.open"])
+	}
+	app.palette.model.setFilter("settings")
+	app.palette.model.applyFilter()
+	if first := app.palette.model.listItems()[0]; first.ID != "settings.open" {
+		t.Fatalf("the recent exact match is not first: %q", first.ID)
 	}
 }

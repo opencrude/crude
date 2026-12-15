@@ -320,13 +320,17 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 		return nil
 	}
 	fields := []*ui.FieldState{ui.SeparatorFieldState("plan-usage", "Plan usage")}
+	state := m.planUsage
 	row := func(id, label, value, description string) *ui.FieldState {
 		field := ui.TextFieldState(id, label, value, description)
 		field.Type, field.ReadOnly, field.FitValue = ui.FieldTextArea, true, true
+		// Every row stays visible while the account is read again, with
+		// the shared activity dot in front of its value.
+		field.Loading = state.reading && state.accountID == m.accountEditor.draft.ID
 		fields = append(fields, field)
 		return field
 	}
-	state := m.planUsage
+	manage := &ui.FieldState{ID: "plan-manage", Type: ui.FieldNav, Target: actionPlanManage, Label: "Extra usage", Columns: []string{"Manage in ChatGPT"}, Description: "Open ChatGPT to check usage, credits and billing for your plan."}
 	if !m.planUsageReadable() {
 		row(fieldPlanSummary, "Plan", "Save the account to see its plan usage.", "Plan usage is read with the saved sign-in.")
 		return fields
@@ -339,6 +343,13 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	case usage == nil && state.problem != "":
 		row(fieldPlanSummary, "Plan", "Not read", "Refresh usage reads it again.").Errors = []string{state.problem}
 		return fields
+	case usage == nil && state.reading:
+		// The first read shows the rows that every plan reports.
+		row(fieldPlanSummary, "Plan", "Reading plan usage…", "The account reports its usage limits and usage resets.")
+		row("plan-window-0", "Usage limits", "Reading…", "A limit frees itself when its window resets. A usage reset frees it now.")
+		row(fieldPlanCredits, "Credits", "Reading…", "Check extra usage and billing in ChatGPT.")
+		row(fieldPlanResets, "Usage resets", "Reading…", "Each reset restores the limits that it covers. You can use it only once.")
+		return append(fields, manage)
 	case usage == nil:
 		row(fieldPlanSummary, "Plan", "Reading plan usage…", "The account reports its usage limits and usage resets.")
 		return fields
@@ -347,10 +358,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	if usage.LimitReached || usage.AllowedKnown && !usage.Allowed {
 		summary += " · limit reached"
 	}
-	switch {
-	case state.reading:
-		summary += " · reading…"
-	case !usage.ReadAt.IsZero():
+	if !usage.ReadAt.IsZero() {
 		summary += " · read " + accounting.WhenText(usage.ReadAt, now)
 	}
 	plan := row(fieldPlanSummary, "Plan", summary, "Refresh usage reads the plan usage again.")
@@ -435,7 +443,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 			fields = append(fields, choice)
 		}
 	}
-	fields = append(fields, &ui.FieldState{ID: "plan-manage", Type: ui.FieldNav, Target: actionPlanManage, Label: "Extra usage", Columns: []string{"Manage in ChatGPT"}, Description: "Open ChatGPT to check usage, credits and billing for your plan."})
+	fields = append(fields, manage)
 	// The outcome follows the count, so a focused row above it keeps its place.
 	if state.outcome != "" {
 		outcome := row(fieldPlanOutcome, "Last reset", state.outcome, "The result of the last usage reset in this editor.")

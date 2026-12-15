@@ -265,7 +265,7 @@ func (m *indentationVisualModel) observeIndentation(phase int) error {
 				return fmt.Errorf("indent width chooser not usable")
 			}
 		default:
-			if v.App.overlayHost.IsOpen(ui.OverlayContextMenu) || v.App.TextPrompt != nil || v.App.commandPaletteModel != nil || v.App.focusTarget() != FocusEditor || ed.SelectedText() != "word" {
+			if v.App.overlayHost.IsOpen(ui.OverlayContextMenu) || v.App.TextPrompt != nil || v.App.palette.model != nil || v.App.focusTarget() != FocusEditor || ed.SelectedText() != "word" {
 				return fmt.Errorf("policy action lost selected source or editor focus")
 			}
 		}

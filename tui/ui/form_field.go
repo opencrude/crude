@@ -371,6 +371,10 @@ func (ff *FormField) valueRow() int {
 // form it can share the label row instead. Never hide part of a reset time.
 func (ff *FormField) fittedValue(width int) (value, meter Rect) {
 	value = Rect{X: ff.valueX(width) + 1, Y: ff.valueRow(), W: max(1, ff.boxWidth(width)-2)}
+	if ff.loadingMark(width) {
+		value.X += loadingMarkW()
+		value.W -= loadingMarkW()
+	}
 	if ff.meter != nil {
 		meter = Rect{X: value.X, Y: value.Y, W: min(fieldMeterW, value.W), H: 1}
 		switch {
@@ -387,6 +391,17 @@ func (ff *FormField) fittedValue(width int) (value, meter Rect) {
 	value.H = max(1, ff.area.VisualLineCount(value.W))
 	return value, meter
 }
+
+// loadingMark reports a read-only value that its owner is reading again.
+// The shared activity dot sits in front of the value, and the value stays
+// visible until the new one replaces it.
+func (ff *FormField) loadingMark(width int) bool {
+	return ff.field.Loading && ff.field.ReadOnly && ff.field.FitValue && ff.area != nil &&
+		ff.boxWidth(width)-2 > loadingMarkW()+1
+}
+
+// loadingMarkW is the room of the activity dot and its gap.
+func loadingMarkW() int { return rendering.VisibleWidth(ActivityDot(0)) + 1 }
 
 // Keep validation and important guidance readable at the actual value width.
 func (ff *FormField) notes(width int, draw func(int, string, SemanticColor)) int {
@@ -905,6 +920,9 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		}
 		if ff.meter != nil {
 			ff.meter.Paint(buf, x, fieldY, ctx)
+		}
+		if ff.loadingMark(r.W) {
+			buf.WriteString(vx+1, y, ActivityDot(ctx.Frame), ff.tokensColor(ColorAccent, valueFG), box, 0)
 		}
 	case FieldKeyValues:
 		rows = ff.keyValuesHeight()

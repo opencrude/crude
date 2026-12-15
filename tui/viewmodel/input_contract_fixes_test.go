@@ -14,6 +14,7 @@ import (
 	"crude/tui/editor"
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
+	"crude/workspace"
 )
 
 func newInputContractEditorApp(t *testing.T, names ...string) (*App, []string) {
@@ -239,9 +240,17 @@ func TestInputContractsShortcutMetadataAndHelpStayConsistent(t *testing.T) {
 	if cancel := reg.Get("input.cancel"); cancel == nil || cancel.Label != "Cancel" {
 		t.Fatalf("input.cancel metadata=%#v want Label Cancel", cancel)
 	}
-	ctrlO := tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl}
-	if match := reg.MatchGlobal(ctrlO); match == nil || match.ID != "file.attach" {
-		t.Fatalf("Ctrl+O global match=%#v want file.attach", match)
+	for key, want := range map[tea.KeyPressMsg]ui.ActionID{
+		{Code: 'o', Mod: tea.ModCtrl}: "pane.open-file",
+		{Code: 'p', Mod: tea.ModCtrl}: "file.attach",
+	} {
+		if match := reg.MatchGlobal(key); match == nil || match.ID != want {
+			t.Fatalf("%s global match=%#v want %s", key.String(), match, want)
+		}
+	}
+	// The editor keeps Ctrl+Alt+O; Open File must not claim it globally.
+	if match := reg.MatchGlobal(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl | tea.ModAlt}); match != nil && match.ID == "pane.open-file" {
+		t.Fatal("Ctrl+Alt+O opened Open File instead of reaching the editor")
 	}
 	ctrlW := tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl}
 	if match := reg.MatchGlobal(ctrlW); match == nil || match.ID != "file.close" {
@@ -275,14 +284,20 @@ func TestInputContractsShortcutMetadataAndHelpStayConsistent(t *testing.T) {
 	}
 }
 
-func TestInputContractsCtrlOOpensAttachFileGlobally(t *testing.T) {
+func TestInputContractsCtrlPOpensAttachFileGlobally(t *testing.T) {
 	app, _ := newInputContractEditorApp(t, "attach.go")
 	if app.focusTarget() != FocusEditor {
 		t.Fatalf("precondition: focus=%v want editor", app.focusTarget())
 	}
 
-	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	// Without an agent there is no prompt to attach to: say so, open nothing.
+	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
+	if app.FilePicker != nil && app.FilePicker.IsOpen() {
+		t.Fatal("Ctrl+P opened Attach File with no prompt to attach to")
+	}
+	app.ActiveSession = workspace.NewSession("attach-session", t.TempDir(), nil, stubLogger{})
+	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	if app.FilePicker == nil || app.OverlayState.Current() != ModeFilePicker {
-		t.Fatalf("Ctrl+O did not open Attach File: picker=%v mode=%v", app.FilePicker != nil, app.OverlayState.Current())
+		t.Fatalf("Ctrl+P did not open Attach File: picker=%v mode=%v", app.FilePicker != nil, app.OverlayState.Current())
 	}
 }

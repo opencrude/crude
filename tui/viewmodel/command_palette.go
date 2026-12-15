@@ -25,18 +25,32 @@ import (
 	"crude/types/conversation"
 	"crude/types/insight"
 	"crude/types/setting"
+	"crude/workspace"
 )
 
 // paletteCategories orders the palette's groups. Every palette entry belongs
 // to one of them; an action with another category is a registry mistake and
 // is left out rather than shown under an unlabeled group.
-var paletteCategories = []string{"Session", "File", "View", "Git", "App"}
+var paletteCategories = []string{"Editor", "Session", "File", "View", "Git", "App"}
+
+// paletteEditorCommands act on the editor of the active tab. The palette
+// shows them in the Editor group only while that tab is an open editor,
+// like the editor commands of other IDEs.
+var paletteEditorCommands = []string{
+	"file.save", "edit.find", "edit.replace", "edit.gotoLine", "edit.format", "edit.formatProject",
+	"lsp.definition", "lsp.typeDefinition", "lsp.implementation", "lsp.references", "lsp.codeActions",
+	"ai.ask", "ai.suggest", "plan.addComment", "plan.nextComment", "plan.previousComment", "edit.actions",
+}
+
+// paletteRecentCategory heads the commands this window ran last.
+const paletteRecentCategory = "Recently used"
 
 // paletteOrder is the deliberate order within each group: the commands used
 // most come first. Every palette command is listed.
-var paletteOrder = []string{
+var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	// Session
-	"agent.newSession", "composer.toggle", "file.attach", "agents.previous", "app.copyLastAssistant",
+	"agent.newSession", "agent.newIncognito", "agent.newWith", "agent.restore",
+	"composer.toggle", "file.attach", "agents.previous", "app.copyLastAssistant",
 	"memory.browse", "board.browse", "plan.review", "plan.send", "plan.implement", "plan.evidence",
 	"capabilities.pick", "capabilities.pick.mcp",
 	// File
@@ -52,7 +66,7 @@ var paletteOrder = []string{
 	// App
 	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "settings.languageServers", "lsp.restart", "remote.connect", "remote.switch",
 	"remote.health", "update.check", "update.restart", "diagnostics.report", "app.quit",
-}
+)
 
 type cmdEntry struct {
 	ID       string
@@ -65,9 +79,9 @@ type cmdEntry struct {
 }
 
 // paletteEntriesFromRegistry lists the commands that make sense from
-// anywhere, with the live shortcut that also runs them. Surface-bound actions
-// (DisplayOnly hints, Contextual or FocusContext actions) stay with their
-// surface's keys and menus.
+// anywhere, with the live shortcut that also runs them, and the Editor group
+// of the active editor. Other surface-bound actions (DisplayOnly hints,
+// Contextual or FocusContext actions) stay with their surface's keys and menus.
 func paletteEntriesFromRegistry(registry *ui.ActionRegistry) []cmdEntry {
 	order := make(map[string]int, len(paletteCategories))
 	for i, category := range paletteCategories {
@@ -85,17 +99,21 @@ func paletteEntriesFromRegistry(registry *ui.ActionRegistry) []cmdEntry {
 	}
 	var entries []cmdEntry
 	for _, a := range registry.All() {
-		if a.ID == "palette.open" || a.DisplayOnly || a.Contextual || a.FocusContext != "" {
+		category := a.Category
+		switch {
+		case slices.Contains(paletteEditorCommands, string(a.ID)):
+			category = "Editor"
+		case a.ID == "palette.open" || a.DisplayOnly || a.Contextual || a.FocusContext != "":
 			continue
 		}
-		if _, ok := order[a.Category]; !ok {
+		if _, ok := order[category]; !ok {
 			continue
 		}
 		entries = append(entries, cmdEntry{
 			ID:       string(a.ID),
 			Label:    a.Label,
 			Shortcut: ui.FormatShortcut(registry.HintFor(a.ID)),
-			Category: a.Category,
+			Category: category,
 			Icon:     a.Icon.Text,
 			Icons:    a.Icon,
 		})
@@ -137,7 +155,28 @@ func (m *App) paletteCommandAvailable(id string) bool {
 	if m.EditorState != nil && m.EditorState.Editor != nil && m.EditorState.Editor.IsOpen() {
 		ed = m.EditorState.Editor
 	}
+	if slices.Contains(paletteEditorCommands, id) {
+		return m.paletteEditorCommandAvailable(id)
+	}
 	switch id {
+	case "composer.toggle", "file.attach", "capabilities.pick", "capabilities.pick.mcp":
+		// These act on the selected agent's next prompt or session.
+		return m.promptAgentShown()
+	case "agent.newIncognito":
+		_, ok := m.ws.(shellport.IncognitoSessions)
+		return ok
+	case "agent.restore":
+		return m.hasRestorableAgents()
+	case "agents.previous", "search.file.open", "search.project.open", "search.project.replace", "settings.workspace":
+		return m.workspaceFolderOpen()
+	case "file.new":
+		return m.workspaceFolderOpen() && m.Tree != nil && m.Tree.Model != nil
+	case "remote.connect":
+		return !m.connectionHealth().remote
+	case "remote.switch":
+		return m.connectionHealth().remote
+	case "lsp.restart":
+		return m.ws.LSPMgr() != nil
 	case "plan.review":
 		_, ok := m.latestPlanRevision(m.activeRootAgent())
 		return ok
@@ -190,10 +229,8 @@ func (m *App) paletteCommandAvailable(id string) bool {
 		return m.git.panel != nil
 	case "terminal.menu":
 		return m.currentTerminalID() != ""
-	case "capabilities.pick", "capabilities.pick.mcp":
-		return m.ActiveSession != nil
 	case "app.copyLastAssistant":
-		return m.activeMsgList() != nil
+		return m.promptAgentShown() && m.activeMsgList() != nil
 	case "history.open":
 		return m.history.panel != nil
 	case "history.snapshot":
@@ -212,10 +249,84 @@ func (m *App) paletteCommandAvailable(id string) bool {
 	return true
 }
 
+// paletteEditor is the editor of the active tab: Editor commands act on
+// what the user sees, never on an editor behind another tab.
+func (m *App) paletteEditor() *editor.Editor {
+	if m.EditorState == nil || m.EditorState.Editor == nil || !m.EditorState.Editor.IsOpen() || m.Win == nil {
+		return nil
+	}
+	if tab := m.Win.ActiveTab(); tab == nil || tab.ID != m.EditorState.ActiveTab {
+		return nil
+	}
+	return m.EditorState.Editor
+}
+
+// paletteEditorCommandAvailable keeps only the editor commands that can act
+// on the active editor.
+func (m *App) paletteEditorCommandAvailable(id string) bool {
+	ed := m.paletteEditor()
+	if ed == nil {
+		return false
+	}
+	switch id {
+	case "edit.find", "edit.gotoLine", "edit.actions":
+		return true
+	case "edit.formatProject":
+		return !ed.ReadOnly() && m.workspaceFolderOpen()
+	case "lsp.definition", "lsp.typeDefinition", "lsp.implementation", "lsp.references", "lsp.codeActions":
+		service := m.ws.LSPMgr()
+		if ed.FilePath() == "" || service == nil {
+			return false
+		}
+		connected, status, _ := service.Status()
+		return connected && status == editor.LSPConnected
+	case "plan.addComment", "plan.nextComment", "plan.previousComment":
+		_, ok := m.planDocumentOf(ed)
+		return ok
+	}
+	return !ed.ReadOnly()
+}
+
+// promptAgentShown reports a selected agent that is not minimized and whose
+// session is the active one: the agent whose prompt Attach File and Compose
+// Prompt write. The launcher and a window of minimized agents have none.
+func (m *App) promptAgentShown() bool {
+	id := m.AgentView.ActiveID()
+	return id != "" && m.ActiveSession != nil && !m.AgentView.IsHidden(id) && m.ws.SessionForAgent(id) == m.ActiveSession
+}
+
+// workspaceFolderOpen reports a workspace folder: project search, Go to File
+// and workspace settings need one; a single open file is not enough.
+func (m *App) workspaceFolderOpen() bool {
+	root := m.ws.RootPath()
+	return root != "" && root != "." && !m.fileOnly()
+}
+
+// hasRestorableAgents reads only the retained lists; it never reloads them.
+func (m *App) hasRestorableAgents() bool {
+	if manager := m.ws.AgentMgr(); manager != nil {
+		sessions := m.ws.SessionsByAgent()
+		for _, root := range manager.Orchestrators() {
+			if !workspace.SessionIsErrand(sessions[root.ID]) && m.AgentView.IsMinimized(root) {
+				return true
+			}
+		}
+	}
+	open := m.ws.SessionsByID()
+	for _, meta := range m.workspaces.sessions.sessions {
+		if open[meta.ID] == nil && (meta.TurnCount > 0 || meta.MessageCount > 0) {
+			return true
+		}
+	}
+	return false
+}
+
 type commandPaletteModel struct {
-	th                *theme.Theme
-	items             []cmdEntry
-	filtered          []cmdEntry
+	th       *theme.Theme
+	items    []cmdEntry
+	filtered []cmdEntry
+	// recent lists the commands this window ran last, newest first.
+	recent            []string
 	filterEd          *ui.TextEdit // shared rune-safe filter engine
 	idx               int
 	callback          func(cmdID string) tea.Cmd
@@ -270,7 +381,13 @@ func (m *commandPaletteModel) applyFilter() {
 				matches = append(matches, ranked{item, score})
 			}
 		}
-		sort.SliceStable(matches, func(i, j int) bool { return matches[i].score < matches[j].score })
+		// Equal matches put the commands used last first.
+		sort.SliceStable(matches, func(i, j int) bool {
+			if matches[i].score != matches[j].score {
+				return matches[i].score < matches[j].score
+			}
+			return m.recentRank(matches[i].entry.ID) < m.recentRank(matches[j].entry.ID)
+		})
 		m.filtered = m.filtered[:0]
 		for _, match := range matches {
 			m.filtered = append(m.filtered, match.entry)
@@ -344,27 +461,49 @@ func paletteSubsequence(text, query string) bool {
 	return i == len(q)
 }
 
-// listItems groups the empty-query list under category headers; a filtered
-// list is one ranked run with no headers, so the best match is always first.
+// recentRank is the position of a command among the recent ones; others
+// follow them.
+func (m *commandPaletteModel) recentRank(id string) int {
+	if i := slices.Index(m.recent, id); i >= 0 {
+		return i
+	}
+	return len(m.recent)
+}
+
+// listItems groups the empty-query list under category headers, after the
+// commands used last; a filtered list is one ranked run with no headers, so
+// the best match is always first.
 func (m *commandPaletteModel) listItems() []ui.ListItem {
-	items := make([]ui.ListItem, 0, len(m.filtered)+2*len(paletteCategories))
+	items := make([]ui.ListItem, 0, len(m.filtered)+2*len(paletteCategories)+2)
 	grouped := strings.TrimSpace(m.filterText()) == ""
+	row := func(entry cmdEntry) ui.ListItem {
+		return ui.ListItem{ID: entry.ID, Label: entry.Label, Detail: entry.Shortcut, Icon: entry.Icon, Payload: entry}
+	}
+	var recent []string
+	if grouped {
+		for _, id := range m.recent {
+			if i := slices.IndexFunc(m.filtered, func(e cmdEntry) bool { return e.ID == id }); i >= 0 {
+				if len(recent) == 0 {
+					items = append(items, ui.ListItem{Header: true, Label: paletteRecentCategory})
+				}
+				recent = append(recent, id)
+				items = append(items, row(m.filtered[i]))
+			}
+		}
+	}
 	current := ""
 	for _, entry := range m.filtered {
+		if slices.Contains(recent, entry.ID) {
+			continue
+		}
 		if grouped && entry.Category != current {
-			if current != "" {
+			if current != "" || len(recent) > 0 {
 				items = append(items, ui.ListItem{Separator: true, Label: "─"})
 			}
 			items = append(items, ui.ListItem{Header: true, Label: entry.Category})
 			current = entry.Category
 		}
-		items = append(items, ui.ListItem{
-			ID:      entry.ID,
-			Label:   entry.Label,
-			Detail:  entry.Shortcut,
-			Icon:    entry.Icon,
-			Payload: entry,
-		})
+		items = append(items, row(entry))
 	}
 	return items
 }
@@ -377,8 +516,10 @@ func (m *App) toggleCommandPalette() (tea.Model, tea.Cmd) {
 
 	model := newCommandPaletteModel(m.Theme, func(cmdID string) tea.Cmd {
 		m.overlayHost.Close(ui.OverlayCommandPalette)
+		m.palette.remember(cmdID)
 		return m.executePaletteCommand(cmdID)
 	}, m.actionRegistry)
+	model.recent = slices.Clone(m.palette.recent)
 	model.showIn(panelchrome.NerdFont(m.Theme), m.paletteCommandAvailable)
 
 	return m.openCommandPicker(model, "Command Palette")
@@ -416,10 +557,10 @@ func (m *App) openCommandPicker(model *commandPaletteModel, title string) (tea.M
 	)
 	fw.SetPosition((m.width-palW)/2, 2)
 	m.overlayHost.Open(ui.OverlayCommandPalette, fw, ui.DefaultOverlayPolicy(), func() {
-		m.commandPaletteModel = nil
+		m.palette.model = nil
 	})
 
-	m.commandPaletteModel = model
+	m.palette.model = model
 	return m, nil
 }
 
@@ -427,7 +568,7 @@ func (m *App) openCommandPicker(model *commandPaletteModel, title string) (tea.M
 // Filtering updates List items at the mutation site; navigation must not call
 // SetItems here because that resets selection to the first selectable row.
 func (m *App) refreshCommandPaletteFrame() {
-	if m.windowManager == nil || m.commandPaletteModel == nil {
+	if m.windowManager == nil || m.palette.model == nil {
 		return
 	}
 	fw := m.windowManager.Window("command-palette")
@@ -443,7 +584,7 @@ func (m *App) refreshCommandPaletteFrame() {
 // shared overlay text path. Returns whether the frame should be refreshed and
 // any command emitted by an activated palette action or a clipboard chord.
 func (m *App) handleCommandPaletteInput(input tea.Msg) (bool, tea.Cmd) {
-	if m.commandPaletteModel == nil {
+	if m.palette.model == nil {
 		return false, nil
 	}
 	fw := m.windowManager.Window("command-palette")
@@ -500,7 +641,7 @@ func (m *App) handleCommandPaletteInput(input tea.Msg) (bool, tea.Cmd) {
 		if !isEntry {
 			return false, nil
 		}
-		cb := m.commandPaletteModel.callback
+		cb := m.palette.model.callback
 		if cb != nil {
 			return false, cb(entry.ID)
 		}
@@ -514,9 +655,9 @@ func (m *App) handleCommandPaletteInput(input tea.Msg) (bool, tea.Cmd) {
 // (bound to the model's filter TextEdit) and re-filters on change. A Ctrl+V
 // result re-enters here while the same palette is still open.
 func (m *App) commandPaletteText(fw *wm.FloatingWindow, search *ui.TextField, list *ui.List, msg tea.Msg) (bool, tea.Cmd) {
-	model := m.commandPaletteModel
+	model := m.palette.model
 	deliver := func(content string) tea.Cmd {
-		if m.commandPaletteModel != model {
+		if m.palette.model != model {
 			return nil
 		}
 		_, cmd := m.handleCommandPaletteInput(tea.PasteMsg{Content: content})
@@ -532,7 +673,7 @@ func (m *App) commandPaletteText(fw *wm.FloatingWindow, search *ui.TextField, li
 
 // syncPaletteModelFromList updates m.idx from the List selection.
 func (m *App) syncPaletteModelFromList(list *ui.List) {
-	if list == nil || m.commandPaletteModel == nil {
+	if list == nil || m.palette.model == nil {
 		return
 	}
 	item, ok := list.Selected()
@@ -547,7 +688,7 @@ func (m *App) syncPaletteModelFromList(list *ui.List) {
 			continue
 		}
 		if it.ID == item.ID && it.Label == item.Label {
-			m.commandPaletteModel.idx = count
+			m.palette.model.idx = count
 			return
 		}
 		count++
@@ -580,6 +721,14 @@ func (m *App) cycleNextThemePreset() tea.Cmd {
 }
 
 func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
+	if slices.Contains(paletteEditorCommands, cmdID) {
+		// The palette closed over the same editor; it acts like the key.
+		if m.paletteEditor() == nil {
+			return nil
+		}
+		cmd, _ := m.runEditorContextAction(ui.ActionID(cmdID))
+		return cmd
+	}
 	if cmd, handled := m.handleMainPaneCommand(cmdID); handled {
 		return cmd
 	}
@@ -750,6 +899,12 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 
 	case "agent.newSession":
 		return m.launcherNewSession()
+	case "agent.newIncognito":
+		return m.startNewAgent(newAgentRequest{incognito: true})
+	case "agent.newWith":
+		return m.openAgentChoice(m.newAgentWithMenu(0))
+	case "agent.restore":
+		return m.openAgentChoice(m.restoreAgentMenu(0))
 
 	case "search.project.open":
 		m.toggleFindInFiles()

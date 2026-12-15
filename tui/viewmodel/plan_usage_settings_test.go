@@ -266,3 +266,52 @@ func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
 		t.Fatal("removed sign-in still affected the header")
 	}
 }
+
+// With the usage ring off in Appearance, the star has no ring and no OAuth
+// usage section, and neither ticks nor opening the menu read usage.
+func TestUsageRingOffStopsEveryHeaderUsageRead(t *testing.T) {
+	server := providersim.New(t, providersim.WithPlan(providersim.Plan{Type: "plus", Windows: []providersim.PlanWindow{{UsedPercent: 42, Length: 5 * time.Hour, ResetsIn: time.Hour}}}))
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Codex), func(cfg *session.Config) {
+		conn := provider.DefaultTemplates()["chatgpt"]
+		conn.ProviderURL = server.BaseURL(providersim.Codex)
+		cfg.Accounts["z"] = provider.Account{ID: "z", ProviderID: "chatgpt", Label: "Home", Connection: conn, OAuth: &provider.OAuthCredentials{AccessToken: "plan-token", RefreshToken: "refresh", AccountID: "acct_z", ExpiresAt: time.Now().Add(time.Hour).Unix()}}
+	}, func(ws *workspace.Workspace) {
+		settings := ws.AppDefaults()
+		settings.UI.ShowUsageRing = new(false)
+		ws.SetAppDefaults(settings)
+	})
+	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+	app := shell.app
+	app.Update(tea.WindowSizeMsg{Width: 132, Height: 38})
+	app.paintShellFrame()
+	if app.usageRingShown() {
+		t.Fatal("the Appearance choice did not reach the shell")
+	}
+	for range 3 {
+		runAppCommand(t, app, app.headerUsageTick(time.Now().Add(24*time.Hour)))
+	}
+	r := app.headerActionRect(errandHeaderAction)
+	if r.Empty() {
+		t.Fatal("missing star")
+	}
+	_, cmd := app.Update(tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	app.paintShellFrame()
+	if menu := app.LastContextMenu; menu == nil {
+		t.Fatal("the star menu did not open")
+	} else {
+		for _, section := range menu.Sections {
+			if section.SectionLabel == usageSectionLabel {
+				t.Fatal("the star menu shows usage with the ring off")
+			}
+		}
+	}
+	if seg, _ := app.errandHeaderSegment(); seg.Ring.Known || strings.Contains(seg.Tooltip, "Home") {
+		t.Fatalf("the star shows usage with the ring off: %+v", seg)
+	}
+	for _, request := range server.Requests() {
+		if request.Path == "/backend-api/wham/usage" {
+			t.Fatal("the header read usage with the ring off")
+		}
+	}
+}

@@ -289,7 +289,7 @@ func (m *rangeVisualModel) observeRange(phase int) error {
 				return fmt.Errorf("selection %q, want %q; inputs=%v", ed.SelectedText(), selection, m.inputs)
 			}
 		}
-		if v.App.composer.input.Value() != "private format draft" || v.App.focusTarget() != FocusEditor || v.App.commandPaletteModel != nil {
+		if v.App.composer.input.Value() != "private format draft" || v.App.focusTarget() != FocusEditor || v.App.palette.model != nil {
 			return fmt.Errorf("formatting lost focus or draft")
 		}
 		frame = ansi.Strip(v.View().RenderContent())

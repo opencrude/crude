@@ -1447,6 +1447,16 @@ outline pin lets you pin a different account. Without Nerd Font, the
 menu uses **Pin** and **Unpin** instead. Removing a pin or losing that
 account selects the first OAuth account. Sign-ins without a usage
 endpoint still appear as **Not reported**. No percentage means no ring.
+**Appearance → Usage ring** (`ui.show_usage_ring`, application only, on by
+default) turns the ring off. Then the header reads no usage at all: no
+background reads and no reads when the star menu opens, which then has no
+OAuth usage section. The Accounts page still reads usage when you open an
+account.
+
+While the Accounts page reads plan usage, every row stays visible with the
+shared activity dot in front of its value. The first read shows Plan, Usage
+limits, Credits and Usage resets as **Reading…** rows; a refresh keeps the
+last values behind the dots until the new ones arrive.
 
 The page holds its scope, inspected record, draft and controls. The sidebar is
 a navigation projection, not another settings model. Settings routes, including

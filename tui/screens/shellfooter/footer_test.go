@@ -81,7 +81,7 @@ func lastTextColumn(row string) int {
 func TestGuidanceGroupLeadsAndStatusGroupTrails(t *testing.T) {
 	const width = 100
 	projection := Projection{
-		Left:  []Segment{{Text: "Ctrl+O attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}},
+		Left:  []Segment{{Text: "Ctrl+P attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}},
 		Right: []Segment{{Text: "LSP 3", Action: "workspace", Priority: 4}, {Text: "Status", Action: "workspace", Priority: 5}},
 	}
 	_, row := paintFooter(t, projection, width)
@@ -92,7 +92,7 @@ func TestGuidanceGroupLeadsAndStatusGroupTrails(t *testing.T) {
 	if got := lastTextColumn(row); got != right-1 {
 		t.Fatalf("status group ends at column %d, want shared right rail %d: %q", got, right-1, row)
 	}
-	if !strings.HasPrefix(row[left:], "Ctrl+O attach file · Help") {
+	if !strings.HasPrefix(row[left:], "Ctrl+P attach file · Help") {
 		t.Fatalf("left rail does not lead with the guidance group: %q", row)
 	}
 	if !strings.HasSuffix(row, "LSP 3 · Status") {
@@ -157,7 +157,7 @@ func TestStatusGroupIsCappedAtHalfTheRow(t *testing.T) {
 func TestMovedGroupsKeepTheirHitTargets(t *testing.T) {
 	const width = 100
 	projection := Projection{
-		Left:  []Segment{{Text: "Ctrl+O attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}},
+		Left:  []Segment{{Text: "Ctrl+P attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}},
 		Right: []Segment{{Text: "Status", Action: "workspace", Priority: 5}},
 	}
 	_, host, buf := paintFooterBuffer(theme.DefaultDark(), projection, width)
@@ -175,7 +175,7 @@ func TestMovedGroupsKeepTheirHitTargets(t *testing.T) {
 			t.Fatalf("click on %q emitted %#v, want action %q", target.text, res.Cmd(), target.action)
 		}
 	}
-	if res := click(strings.Index(row, "Ctrl+O attach file")); res.Handled || res.Cmd != nil {
+	if res := click(strings.Index(row, "Ctrl+P attach file")); res.Handled || res.Cmd != nil {
 		t.Fatalf("non-actionable hint became clickable: %+v", res)
 	}
 }
@@ -226,7 +226,7 @@ func TestPillNavigationPreservesGuidanceAndFeedback(t *testing.T) {
 		name string
 		left []Segment
 	}{
-		{"guidance", []Segment{{Text: "Alt+Enter new line", Priority: 3}, {Text: "Ctrl+O attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}}},
+		{"guidance", []Segment{{Text: "Alt+Enter new line", Priority: 3}, {Text: "Ctrl+P attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}}},
 		{"feedback", []Segment{{Text: "Samuel sub Rebecca · Researcher completed"}, {Text: "Help", Action: "help", Priority: 1}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -326,7 +326,7 @@ func TestNarrowFooterKeepsTheStartOfLongFeedback(t *testing.T) {
 func BenchmarkFooterOverflowPaint(b *testing.B) {
 	screen := New(theme.DefaultDark(), ui.DefaultRegistry())
 	screen.SetProjection(Projection{
-		Left: []Segment{{Text: "Alt+Enter new line", Priority: 3}, {Text: "Ctrl+O attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}},
+		Left: []Segment{{Text: "Alt+Enter new line", Priority: 3}, {Text: "Ctrl+P attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}},
 		Right: []Segment{
 			{Text: "Problems", Pill: true, Action: "problems", Priority: 1},
 			{Text: "Notices", Pill: true, Action: "notices", Priority: 1},

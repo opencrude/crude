@@ -119,24 +119,37 @@ root-owned core item gets the path and a request to have ownership restored.
 
 ## Protected file saves
 
-Open a readable file with Ctrl+P. For example, enter `/etc/hosts` or
+Open a readable file with Ctrl+O. For example, enter `/etc/hosts` or
 `C:\Windows\System32\drivers\etc\hosts`. The selected core resolves a typed
 path before opening it. The editor and the core keep standard rights.
 
-After a manual write fails for lack of access, **Request access** asks
-the OS to allow that save only. Cancel is the default. Automatic saves,
-agent commands and remote sessions cannot start an administrator prompt.
-This is not permission to read otherwise inaccessible files, clear a
-read-only flag, replace a link or change accounts.
+After a manual write fails for lack of access, **Request access to save
+protected files?** asks once. Cancel is the default. **Request access**
+starts the OS prompt (UAC, polkit with an authentication agent, or macOS
+administrator authorization). Automatic saves, agent commands and remote
+sessions cannot start a prompt or use the access. This is not permission
+to read otherwise inaccessible files, clear a read-only flag, replace a
+link or change accounts.
+
+Approved access works like a sudo timestamp. It belongs to the window
+(core connection) that approved it, and later manual saves in that window
+need no second prompt. It ends after five minutes without a protected save
+(`docsave.SessionIdle`; each save starts the time again), when the window
+detaches, or when the helper stops. Other windows, users and remote
+attachments must ask on their own. The first save after approval says
+that access stays on.
 
 The original refusal belongs to one local connection and workspace for
-five minutes. A retry consumes it and gets a new receipt. The OS starts a
-one-shot helper (UAC, polkit with an authentication agent, or macOS
-administrator authorization). No document or mutation lock is held during
-the prompt. The helper receives only the checked request through a private
-local pipe or socket. The SHA-256 digest binds the path, revision, encoded
-bytes and expected disk state. The original owner checks the result.
-Neither side accepts another save on that connection.
+five minutes. A retry consumes it and gets a new receipt. No document or
+mutation lock is held during the prompt. The helper receives only checked
+requests through a private local pipe or socket that it dialed; the
+listener closes after it connects, so no other process can reach it. The
+SHA-256 digest binds the approved first save: path, revision, encoded bytes
+and expected disk state. A later save in the same window goes to the helper
+only after the OS refuses its ordinary write, and the helper repeats every
+target check for it. The original owner checks each result. A broken pipe
+ends the access; a lost reply requires disk reconciliation, not another
+write.
 
 Existing Windows files use an exclusive, non-truncating handle to keep the
 owner, permissions and named streams. A write failure attempts to restore

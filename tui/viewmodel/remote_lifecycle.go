@@ -26,6 +26,10 @@ type remoteSessionReadyMsg struct {
 	plan *planSettledMsg
 	// ask places the new session beside the code that Ask Crude asked about.
 	ask *askRequest
+	// newAgent carries the role and privacy of an explicit new agent, and
+	// privacyErr a failed Incognito request for it.
+	newAgent   newAgentRequest
+	privacyErr error
 	// errand marks the workspace's Errand. It opens minimized and never takes
 	// the user's selection; work for it waits in App.errandOrders, not initial.
 	errand bool
@@ -76,7 +80,13 @@ func (m *App) openPlanDestination(plan planSettledMsg) tea.Cmd {
 }
 
 func (m *App) remoteSessionCommand(sessionID string) tea.Cmd {
-	if busy, kept := m.sessionLifecycleBusy(func() tea.Cmd { return m.remoteSessionCommand(sessionID) }); busy {
+	return m.remoteLifecycleCommand(sessionID, newAgentRequest{})
+}
+
+// remoteLifecycleCommand opens a saved session, or creates a new one with
+// the requested role and privacy when sessionID is empty.
+func (m *App) remoteLifecycleCommand(sessionID string, request newAgentRequest) tea.Cmd {
+	if busy, kept := m.sessionLifecycleBusy(func() tea.Cmd { return m.remoteLifecycleCommand(sessionID, request) }); busy {
 		if kept {
 			m.sessions.noteSessionRequested()
 		} else {
@@ -91,8 +101,17 @@ func (m *App) remoteSessionCommand(sessionID string) tea.Cmd {
 	m.sessions.lifecyclePending = true
 	return func() tea.Msg {
 		var result *workspace.NewSessionResult
+		var privacyErr error
 		if sessionID == "" {
-			result = owner.NewAgentSession()
+			if request.role != "" {
+				result = owner.NewAgentSessionAs(request.role)
+			} else {
+				result = owner.NewAgentSession()
+			}
+			// Turn Incognito on before the agent reaches any window.
+			if request.incognito && result != nil && result.Error == "" {
+				privacyErr = setNewAgentIncognito(owner, result.SessionID)
+			}
 		} else {
 			id := sessionID
 			if id == "last" || id == "true" {
@@ -107,7 +126,7 @@ func (m *App) remoteSessionCommand(sessionID string) tea.Cmd {
 				result = owner.OpenAgentSession(id)
 			}
 		}
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: result, sessionID: sessionID}
+		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: result, sessionID: sessionID, newAgent: request, privacyErr: privacyErr}
 	}
 }
 
@@ -237,6 +256,9 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		return nil
 	}
 	m.AddOrchestrator(msg.result.OrchID)
+	if msg.newAgent.incognito {
+		m.reportNewIncognito(msg.privacyErr)
+	}
 	if !msg.forked && msg.sessionID != "" && m.ActiveSession != nil && m.ActiveSession.SessionID == msg.sessionID {
 		if err := m.ActiveSessionConnectionIssue(); err != nil {
 			m.showAccountRecovery(msg.sessionID, err.Error())

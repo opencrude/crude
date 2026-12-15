@@ -17,6 +17,14 @@ type savePermission struct {
 	expires                   time.Time
 }
 
+// saveElevation is administrator access that the user approved in one
+// window. Like a sudo timestamp, it serves that window's later manual saves
+// until it is idle for docsave.SessionIdle or the window detaches.
+type saveElevation struct {
+	session *docsave.Session
+	owner   coreprotocol.Owner
+}
+
 func (c *Connection) saveResponse(r coreprotocol.Request, prior string, err error, result coreprotocol.Response) coreprotocol.Response {
 	var denied *docsave.PermissionError
 	if c == nil || prior != "" || r.JSON || !errors.As(err, &denied) {
@@ -43,9 +51,21 @@ func (c *Connection) saveResponse(r coreprotocol.Request, prior string, err erro
 	return rpccall.Fault(r, coreprotocol.FaultSavePermission, "This file needs administrator access.")
 }
 
-func (c *Connection) withSavePermission(r coreprotocol.Request, prior string, run func(context.Context) coreprotocol.Response) func(context.Context) coreprotocol.Response {
+// withSavePermission runs a save. manual marks a user's own save from this
+// window: only such a save can use or request administrator access. A retry
+// with an approved refusal asks the OS once; later manual saves of the same
+// window use that access when the OS refuses their ordinary write.
+func (c *Connection) withSavePermission(r coreprotocol.Request, prior string, manual bool, run func(context.Context) coreprotocol.Response) func(context.Context) coreprotocol.Response {
 	if prior == "" {
-		return run
+		if c == nil || !manual || r.JSON {
+			return run
+		}
+		return func(ctx context.Context) coreprotocol.Response {
+			if session := c.activeElevation(r.Owner); session != nil {
+				ctx = session.Context(ctx)
+			}
+			return run(ctx)
+		}
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		c.mu.Lock()
@@ -58,11 +78,38 @@ func (c *Connection) withSavePermission(r coreprotocol.Request, prior string, ru
 		if !valid {
 			return rpccall.Fault(r, "permission_expired", "Save the file again to request access.")
 		}
-		authorized, closeHelper, err := docsave.Authorize(ctx, p.digest)
+		session, err := docsave.Authorize(ctx, p.digest)
 		if err != nil {
 			return rpccall.Fault(r, "permission_refused", "Crude could not get administrator access. Your changes are still open.")
 		}
-		defer closeHelper()
-		return run(authorized)
+		c.keepElevation(session, r.Owner)
+		return run(session.Approved(ctx))
+	}
+}
+
+// activeElevation is the window's approved access, while its helper runs and
+// the same owner asks from the local host.
+func (c *Connection) activeElevation(owner coreprotocol.Owner) *docsave.Session {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.elevation
+	if e == nil || !c.localHost || e.owner != owner || c.Owner != owner || !e.session.Active() {
+		return nil
+	}
+	return e.session
+}
+
+// keepElevation replaces the window's access. The connection's end closes it,
+// so the elevated helper never outlives the window.
+func (c *Connection) keepElevation(session *docsave.Session, owner coreprotocol.Owner) {
+	c.mu.Lock()
+	previous := c.elevation
+	c.elevation = &saveElevation{session: session, owner: owner}
+	c.mu.Unlock()
+	if previous != nil {
+		previous.session.Close()
+	}
+	if c.ctx != nil {
+		context.AfterFunc(c.ctx, session.Close)
 	}
 }

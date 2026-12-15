@@ -512,7 +512,7 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 			labels = append(labels, item.Label)
 		}
 	}
-	if strings.Join(labels, ",") != "New session,Open file" {
+	if strings.Join(labels, ",") != "New agent,Open file" {
 		t.Fatalf("new-tab menu = %v", labels)
 	}
 	if !app.Win.IsFloating(group) || app.Win.GroupOf(tab) != group {

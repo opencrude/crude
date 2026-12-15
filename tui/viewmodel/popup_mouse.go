@@ -603,7 +603,7 @@ func (m *App) clickCommandPalette(fw *wm.FloatingWindow, localX, localY int, msg
 	if res.Action != nil && res.Action.ID == ui.CPActivate {
 		if entry, ok := res.Action.Payload.(ui.ListItem); ok {
 			if ce, ok := entry.Payload.(cmdEntry); ok {
-				cb := m.commandPaletteModel.callback
+				cb := m.palette.model.callback
 				m.overlayHost.Close(ui.OverlayCommandPalette)
 				if cb != nil {
 					return cb(ce.ID)

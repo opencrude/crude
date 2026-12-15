@@ -221,6 +221,9 @@ func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
 		}
 		if columns.markWidth > 0 && right-left > columns.markWidth {
 			glyph, mark := menuItem.Mark, muted
+			if menuItem.MarkTone != ColorFg && st != StateFocused && st != StateSelected && st != StateDisabled {
+				mark = tokens.Color(menuItem.MarkTone)
+			}
 			if menuItem.Checked {
 				if glyph == "" {
 					glyph = CheckIcon.ForFont(tokens.NerdFont())

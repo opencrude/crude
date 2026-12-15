@@ -15,10 +15,10 @@ func openCommandPaletteForInteractionTest(t *testing.T, callback func(string) te
 	if _, cmd := app.toggleCommandPalette(); cmd != nil {
 		t.Fatal("opening command palette returned an unexpected command")
 	}
-	if app.commandPaletteModel == nil {
+	if app.palette.model == nil {
 		t.Fatal("command palette model was not created")
 	}
-	app.commandPaletteModel.callback = callback
+	app.palette.model.callback = callback
 	fw := app.overlayHost.Window(ui.OverlayCommandPalette)
 	if fw == nil {
 		t.Fatal("command palette window was not opened")

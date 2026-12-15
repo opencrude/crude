@@ -415,8 +415,7 @@ func (m *App) actionShortcut(id ui.ActionID) string {
 // agentViewActions are the Agents view's own commands, at the end of every
 // menu the view opens.
 func (m *App) agentViewActions() ui.ContextMenuSection {
-	return ui.ContextMenuSection{SectionLabel: "Agents", Items: []ui.ContextMenuItem{
-		{Label: "New agent", Action: func() { m.startSourceControlMutation(m.launcherNewSession()) }},
-		{Label: "Show previous agents", Detail: m.actionShortcut(actionShowPreviousAgents), Action: m.showPreviousAgents},
-	}}
+	return ui.ContextMenuSection{SectionLabel: "Agents", Items: append(m.newAgentItems(0),
+		ui.ContextMenuItem{Label: "Show previous agents", Detail: m.actionShortcut(actionShowPreviousAgents), Action: m.showPreviousAgents},
+	)}
 }

@@ -109,7 +109,8 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			}, true
 		}
 		root, path := a.ws.RootPath, filepath.Join(input.Directory, input.Name)
-		return client.withSavePermission(request, input.Permission, func(ctx context.Context) coreprotocol.Response {
+		manual := request.Method == coreprotocol.DocumentSaveUntitled
+		return client.withSavePermission(request, input.Permission, manual, func(ctx context.Context) coreprotocol.Response {
 			notice := a.firstSaves.Track(input.ID, root, path, input.Encoding)
 			value, err := docs.SaveUntitled(ctx, owner, input.ID, input.Revision, path, input.Encoding)
 			if err != nil {
@@ -218,7 +219,8 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			return bad(errors.New("only the user can request access for a manual save"))
 		}
 		store, files := a.ws.LocalHistory, a.ws.FileOps
-		return client.withSavePermission(request, input.Permission, func(ctx context.Context) coreprotocol.Response {
+		manual := request.Method == coreprotocol.DocumentSave && input.Reason == docsave.Manual && input.Encoding == nil
+		return client.withSavePermission(request, input.Permission, manual, func(ctx context.Context) coreprotocol.Response {
 			if request.Method == coreprotocol.DocumentReload {
 				value, err := docs.Reload(ctx, owner, input.ID, request.ID, input.Revision, input.Resolve)
 				return ok(wire(value), err)

@@ -129,11 +129,11 @@ func TestEditorRowsConnectedPrivateFoldsResumePeerEditAndUndo(t *testing.T) {
 		t.Fatal("Word wrap off kept continuation rows")
 	}
 	right.app.openEditorActions()
-	if right.app.commandPaletteModel == nil {
+	if right.app.palette.model == nil {
 		t.Fatal("fold actions picker absent")
 	}
 	found := false
-	for _, item := range right.app.commandPaletteModel.items {
+	for _, item := range right.app.palette.model.items {
 		if item.ID == "view.foldAll" {
 			found = true
 		}

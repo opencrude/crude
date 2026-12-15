@@ -476,7 +476,8 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Move active tab to next/previous pane; Merge all panes | Command palette and tab context menu **Move to pane** or **Layout** |
 | Close tabs in the clicked tab's pane | **Close other tabs** is direct. **Close tabs** contains left, right, and all tabs. |
 | Reorder selected tab inside its group | Palette Move Tab Left/Right in Group |
-| Open File | Ctrl+P, Ctrl+Alt+P → Open File, or the tab strip's context menu |
+| Open File | Ctrl+O, Ctrl+Alt+P → Open File, or the tab strip's context menu |
+| Start or restore an agent in a pane | Right-click a tab, the blank tab strip or an empty pane → **Agents**: **New agent**, **New incognito agent**, **New agent with** (search the roles and profiles that can lead a session; Errand is never started twice) and **Restore agent** (search minimized agents, then earlier agents, each with its state). The agent opens in the clicked pane. Incognito is on before the agent appears. The palette offers the same commands. |
 
 While a session the user asked for is opening (including a request that
 waits for the automatic Errand open), the launcher's New Session action shows

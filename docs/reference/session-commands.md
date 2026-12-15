@@ -13,14 +13,29 @@ draft that starts with a command that takes no arguments runs the command and
 keeps the text after it as the draft; `/plan`, `/goal`, `/loop`, `/skills` and
 `/mcps` read the rest of the line. A draft that is only an unknown `/name` is
 explained and kept for correction, never sent or cleared. The command palette
-(Ctrl+Alt+P) lists only global commands with their live shortcuts; there is no
+(Ctrl+Alt+P) lists global commands with their live shortcuts; there is no
 Help window and no `/model` (model choice lives in `/settings`). The palette adds Nerd Font icons when enabled. Otherwise it shows
-command names without extra icons. Groups keep a deliberate order (`paletteOrder`) with common commands
-first, and search ranks an exact label, then a prefix, then a word. A command
-that cannot act now is not listed: plan commands need a proposed plan, file
-commands an open editor, Markdown views a Markdown file, inlay commands a
-language service, Git commands a repository and **Restart to Update** an
-installed update. Plan mode,
+command names without extra icons. Like the palettes of other IDEs, it follows
+the context. **Recently used** lists the last five commands run from the
+palette in this window, newest first; they are not repeated in their own
+group, and a query ranks equal matches in the same order. The **Editor** group
+(`paletteEditorCommands`: Save, Find, Replace, Go to Line, formatting, Go to
+Definition and the other language commands, Ask Crude, plan comments and
+Editor actions) appears only while the active tab is an open editor, and acts
+on that editor through the same owner as its keys. Groups keep a deliberate
+order (`paletteOrder`) with common commands first, and search ranks an exact
+label, then a prefix, then a word. A command that cannot act now is not
+listed: Attach File, Compose Prompt, Copy Last Reply and the session's skills
+need a selected agent; plan commands a proposed plan; file commands an open
+editor; language commands a connected language server; Markdown views a
+Markdown file; inlay commands a language service; project search, Go to File
+and workspace settings a workspace folder; Git commands a repository;
+**Restore Agent…** a minimized or earlier agent; **New Incognito Agent** a
+connection that supports it; **Connect to Remote** a window on this computer
+and **Switch Backend** a window on a remote core; and **Restart to Update** an
+installed update. **New Agent**, **New Incognito Agent**, **New Agent With…**
+and **Restore Agent…** share their owners with the tab rail's **Agents**
+section. Plan mode,
 goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 `/fork`); Crude adds runtime enforcement and an independent goal verifier.
 There is no `/sessions`: earlier agents are listed under **Previous agents** in

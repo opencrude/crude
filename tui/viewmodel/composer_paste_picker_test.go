@@ -246,7 +246,7 @@ func TestBlockingDeckOwnsEmptyTerminalPaste(t *testing.T) {
 	}
 }
 
-// TestFilePickerKeepsComposerMounted guards the Ctrl+O visibility fix: the
+// TestFilePickerKeepsComposerMounted guards the Attach File visibility fix: the
 // picker is a modal FloatingWindow over the chat, so the composer must stay
 // laid out while it is open (outside clicks are consumed by the overlay
 // policy). Every other overlay mode still owns the whole frame.

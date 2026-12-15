@@ -155,7 +155,9 @@ func (s *Service) Save(ctx context.Context, request Request) Result {
 		result.Unchanged = true
 		return result
 	}
-	if permit, ok := ctx.Value(permissionKey{}).(*permission); ok {
+	// The save the user approved goes straight to the helper.
+	permit, _ := ctx.Value(permissionKey{}).(*permission)
+	if permit != nil && permit.digest != "" {
 		return permit.commit(ctx, request)
 	}
 	write := fileio.WriteAtomicChecked
@@ -186,8 +188,13 @@ func (s *Service) Save(ctx context.Context, request Request) Result {
 			result.DiskHash = sha256.Sum256(request.Data)
 			result.Committed = true
 		} else if request.Reason == Manual && errors.Is(err, os.ErrPermission) {
-			// A refused publication is safe to offer for one explicit retry.
-			// Read failures, conflicts and uncertain commits are not.
+			// Approved access in this window serves the refused save, as a
+			// sudo timestamp does. Without it, a refused publication is safe
+			// to offer for one explicit retry. Read failures, conflicts and
+			// uncertain commits are not.
+			if permit != nil {
+				return permit.commit(ctx, request)
+			}
 			err = &PermissionError{Digest: requestDigest(request), cause: err}
 		}
 		if errors.Is(err, os.ErrExist) {

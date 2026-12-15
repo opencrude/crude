@@ -622,23 +622,29 @@ func (s *Screen) openRoot() {
 }
 
 func (s *Screen) mainAgentOptions() []ui.FormOption {
+	return MainAgentOptions(s.effective.Agents, s.effective.SessionMainAgent)
+}
+
+// MainAgentOptions lists the roles and agent profiles that can lead a
+// session. A disabled choice stays listed only when it is current.
+func MainAgentOptions(agents setting.Agents, current string) []ui.FormOption {
 	options := []ui.FormOption{{ID: "default", Label: "Main Agent"}}
 	for _, role := range agentRoles[1:4] {
-		cfg := s.effective.Agents.Categories[role.Key]
-		if cfg.Enabled == nil || *cfg.Enabled || s.effective.SessionMainAgent == role.Key {
+		cfg := agents.Categories[role.Key]
+		if cfg.Enabled == nil || *cfg.Enabled || current == role.Key {
 			options = append(options, ui.FormOption{ID: role.Key, Label: role.Name, Disabled: cfg.Enabled != nil && !*cfg.Enabled})
 		}
 	}
-	keys := make([]string, 0, len(s.effective.Agents.AgentProfiles))
-	for name := range s.effective.Agents.AgentProfiles {
+	keys := make([]string, 0, len(agents.AgentProfiles))
+	for name := range agents.AgentProfiles {
 		keys = append(keys, name)
 	}
 	slices.Sort(keys)
 	for _, name := range keys {
-		profile := s.effective.Agents.AgentProfiles[name]
-		role := s.effective.Agents.Categories[profile.Category]
+		profile := agents.AgentProfiles[name]
+		role := agents.Categories[profile.Category]
 		enabled := (profile.Enabled == nil || *profile.Enabled) && (role.Enabled == nil || *role.Enabled)
-		if profile.Category != memoryRole && (enabled || s.effective.SessionMainAgent == "profile/"+name) {
+		if profile.Category != memoryRole && (enabled || current == "profile/"+name) {
 			options = append(options, ui.FormOption{ID: "profile/" + name, Label: name, Detail: profile.Description, Disabled: !enabled})
 		}
 	}

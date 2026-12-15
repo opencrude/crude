@@ -2,8 +2,11 @@ package viewmodel
 
 import (
 	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/editor"
 	"crude/tui/ui"
+	"crude/types/insight"
+	"crude/workspace/docsave"
 )
 
 func (m *App) runEditorAction(ed *editor.Editor, token string, id ui.ActionID) tea.Cmd {
@@ -51,4 +54,70 @@ func (m *App) openEditorActions() tea.Cmd {
 	model.applyFilter()
 	_, cmd := m.openCommandPicker(model, "Editor actions")
 	return cmd
+}
+
+// runEditorContextAction runs an editor action of the registry on the active
+// editor. Its key and the command palette share this one owner.
+func (m *App) runEditorContextAction(id ui.ActionID) (tea.Cmd, bool) {
+	m.closeEditorGhost()
+	if _, native := ui.FindEditorAction(id); native {
+		m.closeCompletionPopup()
+		m.closeSignatureHelp()
+		return m.EditorState.Editor.HandleEvent(editor.ActionMsg{ID: id}), true
+	}
+	if m.handleMarkdownCommand(string(id)) {
+		return nil, true
+	}
+	switch id {
+	case "file.save":
+		return m.requestActiveEditorSave(docsave.Manual), true
+	case "edit.actions":
+		return m.openEditorActions(), true
+	case "edit.undo":
+		m.EditorState.Editor.Undo()
+		return nil, true
+	case "edit.redo":
+		m.EditorState.Editor.Redo()
+		return nil, true
+	case "edit.find":
+		m.openFindReplace(false)
+		return nil, true
+	case "edit.replace":
+		m.openFindReplace(true)
+		return nil, true
+	case "edit.gotoLine":
+		m.openGoToLine()
+		return nil, true
+	case "lsp.definition":
+		return m.requestNavigationCmd(insight.LSPNavigationDefinition), true
+	case "lsp.typeDefinition":
+		return m.requestNavigationCmd(insight.LSPNavigationTypeDefinition), true
+	case "lsp.implementation":
+		return m.requestNavigationCmd(insight.LSPNavigationImplementation), true
+	case "lsp.references":
+		return m.requestNavigationCmd(insight.LSPNavigationReferences), true
+	case "lsp.signature":
+		return m.requestSignatureHelpCmd(), true
+	case "lsp.codeActions":
+		return m.requestCodeActionsCmd(), true
+	case "ai.ask":
+		return tea.Batch(m.askCrude(askAttach, false, "")...), true
+	case "ai.suggest":
+		return m.requestSuggestionNow(), true
+	case "edit.format":
+		return m.requestActiveEditorFormat(), true
+	case "edit.formatProject":
+		return m.requestProjectFormat(), true
+	case "lsp.inlayInspect":
+		return m.openInlayInspectorCmd(), true
+	case "plan.addComment":
+		return m.editPlanCommentAtCaret(), true
+	case "plan.nextComment":
+		m.stepPlanComment(true)
+		return nil, true
+	case "plan.previousComment":
+		m.stepPlanComment(false)
+		return nil, true
+	}
+	return nil, false
 }

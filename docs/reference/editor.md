@@ -690,10 +690,11 @@ refresh after success without dropping the query/replacement draft.
 
 ## Dirty state, gutter and save authority
 
-**Open File** (Ctrl+P) opens existing documents outside the workspace as
+**Open File** (Ctrl+O) opens existing documents outside the workspace as
 normal tabs. Ctrl+S uses the same revision and encoding checks as for a
 project file. If the OS refuses a manual write, the local user can
-[request access for that save](elevation.md#protected-file-saves).
+[request access](elevation.md#protected-file-saves); it stays on in that
+window, like a sudo timestamp, until it is not used for five minutes.
 
 - Dirty means byte identity, not revision identity. `Buffer` retains an immutable
   piece-span savepoint; normal edits, undo/redo and save acknowledgements use the

@@ -299,11 +299,14 @@ var defaultActions = []*ActionDef{
 	// ─── Session ─────────────────────────────────────────────────────
 	{
 		ID:          "agent.newSession",
-		Label:       "New Session",
+		Label:       "New Agent",
 		Icon:        ActionIcon{Text: "+", Nerd: "\ueac7"},
-		Description: "start a fresh session",
+		Description: "start a new agent in this window",
 		Category:    "Session",
 	},
+	{ID: "agent.newIncognito", Label: "New Incognito Agent", Icon: ActionIcon{Text: "J", Nerd: "\uef07"}, Description: "start an agent that keeps no memory and no saved prompts", Category: "Session"},
+	{ID: "agent.newWith", Label: "New Agent With…", Icon: ActionIcon{Text: "B", Nerd: "\uf234"}, Description: "choose the agent that leads a new session", Category: "Session"},
+	{ID: "agent.restore", Label: "Restore Agent…", Icon: ActionIcon{Text: "y", Nerd: "\uf1da"}, Description: "open a minimized or earlier agent", Category: "Session"},
 	{
 		ID:          "agents.previous",
 		Label:       "Previous Agents",
@@ -337,8 +340,8 @@ var defaultActions = []*ActionDef{
 		Icon:        ActionIcon{Text: "&", Nerd: "\uf0c6"},
 		Description: "attach a file to the next prompt",
 		Category:    "Session",
-		Bindings:    []KeyBinding{{Key: "ctrl+o"}},
-		HintKey:     "Ctrl+O",
+		Bindings:    []KeyBinding{{Key: "ctrl+p"}},
+		HintKey:     "Ctrl+P",
 	},
 	{ID: "board.browse", Label: "Agent Board", Icon: ActionIcon{Text: "=", Nerd: "\ueb09"}, Description: "read messages between agents without waking them", Category: "Session"},
 	{
@@ -371,6 +374,7 @@ var defaultActions = []*ActionDef{
 	{ID: "file.encoding", Label: "Change Encoding", Icon: ActionIcon{Text: "8", Nerd: "\ueb69"}, Description: "inspect the current encoding or save text with another encoding", Category: "File"},
 	{
 		ID:           "file.save",
+		Icon:         ActionIcon{Text: "4", Nerd: "\uf0c7"},
 		Label:        "Save",
 		Description:  "save current file",
 		Category:     "File",
@@ -446,7 +450,7 @@ var defaultActions = []*ActionDef{
 	{ID: "editor.privateRecovery", Label: "Recover Editor Drafts", Icon: ActionIcon{Text: "u", Nerd: "\ueae2"}, Description: "preview and recover unsaved or discarded editor changes", Category: "File"},
 
 	// ─── Edit ────────────────────────────────────────────────────────
-	{ID: "edit.actions", Label: "Editor actions", Category: "Edit", FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+/"}}, HintKey: "Alt+/"},
+	{ID: "edit.actions", Icon: ActionIcon{Text: ".", Nerd: "\uf0e7"}, Label: "Editor actions", Category: "Edit", FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+/"}}, HintKey: "Alt+/"},
 	{
 		ID:           "edit.undo",
 		Label:        "Undo Typing",
@@ -467,6 +471,7 @@ var defaultActions = []*ActionDef{
 	},
 	{
 		ID:           "edit.find",
+		Icon:         ActionIcon{Text: "f", Nerd: "\uf002"},
 		Label:        "Find",
 		Description:  "search within the current file",
 		Category:     "Edit",
@@ -476,6 +481,7 @@ var defaultActions = []*ActionDef{
 	},
 	{
 		ID:           "edit.replace",
+		Icon:         ActionIcon{Text: "e", Nerd: "\uf0ec"},
 		Label:        "Replace",
 		Description:  "find and replace within the current file",
 		Category:     "Edit",
@@ -485,6 +491,7 @@ var defaultActions = []*ActionDef{
 	},
 	{
 		ID:           "edit.gotoLine",
+		Icon:         ActionIcon{Text: "g", Nerd: "\uf0cb"},
 		Label:        "Go to Line",
 		Description:  "jump to a line in the current file",
 		Category:     "Edit",
@@ -494,6 +501,7 @@ var defaultActions = []*ActionDef{
 	},
 	{
 		ID:           "edit.format",
+		Icon:         ActionIcon{Text: "1", Nerd: "\uf036"},
 		Label:        "Format Document",
 		Description:  "format the current file with its language formatter",
 		Category:     "Edit",
@@ -509,6 +517,7 @@ var defaultActions = []*ActionDef{
 	},
 	{
 		ID:           "edit.formatProject",
+		Icon:         ActionIcon{Text: "2", Nerd: "\uf039"},
 		Label:        "Format Project",
 		Description:  "format saved project files with each language's formatter",
 		Category:     "Edit",
@@ -714,13 +723,13 @@ var defaultActions = []*ActionDef{
 		HintKey:     "Alt+O",
 	},
 	{ID: "lsp.hover", Label: "Symbol Documentation", Description: "show documentation for the symbol at the cursor", Category: "Tools", HintKey: "Alt+K", Contextual: true},
-	{ID: "lsp.definition", Label: "Go to Definition", Description: "go to where the symbol at the cursor is defined",
+	{ID: "lsp.definition", Icon: ActionIcon{Text: "D", Nerd: "\uf124"}, Label: "Go to Definition", Description: "go to where the symbol at the cursor is defined",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+."}}, HintKey: "Alt+."},
-	{ID: "lsp.typeDefinition", Label: "Go to Type Definition", Description: "go to the type of the symbol at the cursor",
+	{ID: "lsp.typeDefinition", Icon: ActionIcon{Text: "Y", Nerd: "\uf02c"}, Label: "Go to Type Definition", Description: "go to the type of the symbol at the cursor",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+t"}}, HintKey: "Alt+T"},
-	{ID: "lsp.implementation", Label: "Go to Implementation", Description: "choose an implementation of the symbol at the cursor",
+	{ID: "lsp.implementation", Icon: ActionIcon{Text: "j", Nerd: "\uf0e8"}, Label: "Go to Implementation", Description: "choose an implementation of the symbol at the cursor",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+m"}}, HintKey: "Alt+M"},
-	{ID: "lsp.references", Label: "Find References", Description: "list every place that uses the symbol at the cursor",
+	{ID: "lsp.references", Icon: ActionIcon{Text: "3", Nerd: "\uf0c1"}, Label: "Find References", Description: "list every place that uses the symbol at the cursor",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+;"}}, HintKey: "Alt+;"},
 	{ID: "lsp.signature", Label: "Parameter Information", Description: "show the parameters of the call at the cursor",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+i"}, {Key: "ctrl+shift+space"}}, HintKey: "Alt+I"},
@@ -728,17 +737,17 @@ var defaultActions = []*ActionDef{
 	{ID: "plan.review", Label: "Review Plan", Icon: ActionIcon{Text: "?", Nerd: "\ueb67"}, Description: "open the session's newest proposed plan to edit it and add comments", Category: "Session"},
 	{ID: "plan.send", Label: "Send Plan Comments", Icon: ActionIcon{Text: "^", Nerd: "\uea6b"}, Description: "send your comments and edits so the agent revises the plan", Category: "Session"},
 	{ID: "plan.implement", Label: "Implement Plan", Icon: ActionIcon{Text: "!", Nerd: "\ueb2c"}, Description: "turn Plan mode off and implement the plan as you see it", Category: "Session"},
-	{ID: "plan.addComment", Label: "Add Comment", Description: "comment on the selected plan text, or edit the comment at the caret",
+	{ID: "plan.addComment", Icon: ActionIcon{Text: "P", Nerd: "\uf27a"}, Label: "Add Comment", Description: "comment on the selected plan text, or edit the comment at the caret",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "ctrl+alt+c"}, {Mod: tea.ModCtrl | tea.ModAlt, Code: 'c'}}, HintKey: "Ctrl+Alt+C"},
-	{ID: "plan.nextComment", Label: "Next Comment", Description: "go to the next comment in the plan",
+	{ID: "plan.nextComment", Icon: ActionIcon{Text: "v", Nerd: "\uf063"}, Label: "Next Comment", Description: "go to the next comment in the plan",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+f9"}}, HintKey: "Alt+F9"},
-	{ID: "plan.previousComment", Label: "Previous Comment", Description: "go to the previous comment in the plan",
+	{ID: "plan.previousComment", Icon: ActionIcon{Text: "X", Nerd: "\uf062"}, Label: "Previous Comment", Description: "go to the previous comment in the plan",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "shift+alt+f9"}, {Key: "alt+shift+f9"}}, HintKey: "Shift+Alt+F9"},
-	{ID: "ai.ask", Label: "Ask Crude", Description: "ask about the code in the chat beside it",
+	{ID: "ai.ask", Icon: ActionIcon{Text: "Q", Nerd: "\uf075"}, Label: "Ask Crude", Description: "ask about the code in the chat beside it",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: AskCrudeKey}}, HintKey: "Ctrl+K"},
-	{ID: "ai.suggest", Label: "Ask Errand for a Suggestion", Description: "suggest the next edit at the caret",
+	{ID: "ai.suggest", Icon: ActionIcon{Text: "V", Nerd: "\uf0d0"}, Label: "Ask Errand for a Suggestion", Description: "suggest the next edit at the caret",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+\\"}}, HintKey: "Alt+\\"},
-	{ID: "lsp.codeActions", Label: "Code Actions", Description: "show fixes and changes for the code at the cursor",
+	{ID: "lsp.codeActions", Icon: ActionIcon{Text: "_", Nerd: "\uf0eb"}, Label: "Code Actions", Description: "show fixes and changes for the code at the cursor",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: CodeActionsChord}}, HintKey: CodeActionsChord},
 	{ID: "settings.languageServers", Label: "Manage Language Servers", Icon: ActionIcon{Text: "A", Nerd: "\uf0ad"}, Description: "start, stop, restart or rank each server in Language Tools", Category: "App"},
 	{ID: "lsp.restart", Label: "Restart Language Servers", Icon: ActionIcon{Text: "r", Nerd: "\uead2"}, Description: "restart every language server in this workspace", Category: "App"},
@@ -1059,8 +1068,11 @@ var defaultActions = []*ActionDef{
 		ID: "pane.open-file", Label: "Open File", Category: "File",
 		Description: "open a file in this pane, inside or outside the workspace",
 		Icon:        ActionIcon{Text: "O", Nerd: "\uf07c"},
-		Bindings:    []KeyBinding{{Key: "ctrl+p"}, {Mod: tea.ModCtrl, Code: 'p'}},
-		HintKey:     "Ctrl+P",
+		// Ctrl+O is the familiar Open File chord. Keep it a plain key
+		// binding: a modifier fallback would also match the editor's
+		// Ctrl+Alt+O.
+		Bindings: []KeyBinding{{Key: "ctrl+o"}},
+		HintKey:  "Ctrl+O",
 	},
 	{ID: "pane.new-session", Label: "New Session in Pane", Category: "Agent", Bindings: []KeyBinding{{Key: "ctrl+alt+n"}}, HintKey: "Ctrl+Alt+N", Contextual: true},
 }

@@ -45,7 +45,7 @@ func TestEditorActionsConnectedKeysPickerMenuControlAndUndo(t *testing.T) {
 			key(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 			sync("one\ntwo")
 			key(tea.KeyPressMsg{Code: '/', Mod: tea.ModAlt})
-			if app.commandPaletteModel == nil {
+			if app.palette.model == nil {
 				t.Fatal("editor actions shortcut unavailable")
 			}
 			if text := frameText(app); !strings.Contains(text, "Editor actions") || !strings.Contains(text, "Duplicate line") {
@@ -54,8 +54,8 @@ func TestEditorActionsConnectedKeysPickerMenuControlAndUndo(t *testing.T) {
 			for _, r := range "join lines" {
 				key(tea.KeyPressMsg{Code: r, Text: string(r)})
 			}
-			if app.commandPaletteModel.filterText() != "join lines" || len(app.commandPaletteModel.filtered) != 1 || app.commandPaletteModel.filtered[0].ID != "edit.joinLines" {
-				t.Fatal("native text did not filter editor actions", app.commandPaletteModel.filterText())
+			if app.palette.model.filterText() != "join lines" || len(app.palette.model.filtered) != 1 || app.palette.model.filtered[0].ID != "edit.joinLines" {
+				t.Fatal("native text did not filter editor actions", app.palette.model.filterText())
 			}
 			key(tea.KeyPressMsg{Code: tea.KeyEnter})
 			sync("one two")
@@ -103,7 +103,7 @@ func TestEditorActionsConnectedKeysPickerMenuControlAndUndo(t *testing.T) {
 				t.Fatal("editor action changed composer or focus")
 			}
 			app.openEditorActions()
-			old := app.commandPaletteModel.callback
+			old := app.palette.model.callback
 			ed.SetCursorPosition(1, 0)
 			runAppCommand(t, app, old("edit.duplicateLine"))
 			sync("one\ntwo")
@@ -112,7 +112,7 @@ func TestEditorActionsConnectedKeysPickerMenuControlAndUndo(t *testing.T) {
 			t.Cleanup(preview.Close)
 			app.EditorState.Editor = preview
 			app.openEditorActions()
-			for _, item := range app.commandPaletteModel.items {
+			for _, item := range app.palette.model.items {
 				a, ok := ui.FindEditorAction(ui.ActionID(item.ID))
 				if !ok || a.MutatesText {
 					t.Fatal("readonly command", item)

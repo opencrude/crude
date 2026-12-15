@@ -24,6 +24,9 @@ type ContextMenuItem struct {
 	// Mark replaces the default check with an action glyph or plain label.
 	// Checked still accents the current choice.
 	Mark string
+	// MarkTone colors an unchecked Mark, for example the state of an agent.
+	// The zero value keeps the muted mark.
+	MarkTone SemanticColor
 	// KeepOpen lets a selection toggle update this menu before a separate confirmation.
 	KeepOpen bool
 	Action   func()

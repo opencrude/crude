@@ -794,6 +794,9 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			m.liveEditorFailure(state, err)
 			return
 		}
+		if msg.protected {
+			m.Feedback.NotifyInfo(protectedSaveNotice)
+		}
 		if msg.kind == "save-untitled" {
 			m.finishUntitledSave(ed)
 			break

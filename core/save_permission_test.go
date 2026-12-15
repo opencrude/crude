@@ -26,7 +26,7 @@ func TestProtectedSaveDoesNotTransferPermission(t *testing.T) {
 	}
 	retry := func(c *Connection, r coreprotocol.Request) string {
 		r.ID = "retry"
-		resp := c.withSavePermission(r, "denied", func(context.Context) coreprotocol.Response {
+		resp := c.withSavePermission(r, "denied", true, func(context.Context) coreprotocol.Response {
 			t.Fatal("unauthorized write")
 			return coreprotocol.Response{}
 		})(t.Context())

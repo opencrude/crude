@@ -16,7 +16,7 @@ import (
 )
 
 // A question answer uses the session composer's engine: a large paste becomes
-// an attachment chip, Ctrl+O attaches a file to the question on screen, each
+// an attachment chip, Ctrl+P attaches a file to the question on screen, each
 // question keeps its own draft, and Submit delivers every attachment's content
 // to the model in the question's tool result.
 func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
@@ -93,15 +93,15 @@ func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 		t.Fatal("the attachment chip did not become the answer")
 	}
 
-	// Question 2: Ctrl+O from the choices attaches to this question's write-in.
+	// Question 2: Ctrl+P from the choices attaches to this question's write-in.
 	deliver(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if screen.Current() != 1 {
 		t.Fatalf("Enter did not go to the next question: %d", screen.Current())
 	}
-	deliver(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	deliver(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	app.paintShellFrame()
 	if app.FilePicker == nil || !app.FilePicker.IsOpen() {
-		t.Fatal("Ctrl+O in a question did not open Attach files")
+		t.Fatal("Ctrl+P in a question did not open Attach files")
 	}
 	runAppCommand(t, app, app.beginDirectoryAsyncLoad(app.FilePicker, app.ws.RootPath()))
 	app.forceFrame()
