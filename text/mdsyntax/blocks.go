@@ -17,13 +17,39 @@ var Extended = Options{Tables: true, TaskLists: true, Strikethrough: true, Autol
 
 // Parse parses src. Spans are byte offsets into src.
 func Parse(src string, options Options) *Node {
-	p := &parser{src: src, options: options, refs: map[string]*Node{}}
+	p := newParser(src, options, nil)
+	p.run(0, nil)
+	p.inlines(p.doc)
+	p.doc.Walk(func(n *Node) bool {
+		n.state = nil
+		n.parsed = true
+		return true
+	})
+	return p.doc
+}
+
+func newParser(src string, options Options, refs Refs) *parser {
+	if refs == nil {
+		refs = Refs{}
+	}
+	p := &parser{src: src, options: options, refs: refs}
 	doc := p.alloc(Node{Kind: Document, Span: Span{0, len(src)}})
 	doc.state = &blockState{open: true}
 	p.doc, p.tip, p.oldtip = doc, doc, doc
 	p.lastMatched = doc
-	for start := 0; start < len(src) || start == 0 && len(src) == 0; {
-		end, next := lineEnd(src, start)
+	return p
+}
+
+// run parses the lines from start. clean, when not nil, is called at the
+// start of each later line where no block is open; it returns true to stop
+// there. run returns the offset where it stopped.
+func (p *parser) run(start int, clean func(int) bool) int {
+	p.doc.Start = start
+	for first := start; start < len(p.src) || start == first && first == len(p.src); {
+		if start != first && p.tip == p.doc && clean != nil && clean(start) {
+			break
+		}
+		end, next := lineEnd(p.src, start)
 		p.incorporate(start, end)
 		if next == start {
 			break
@@ -33,12 +59,7 @@ func Parse(src string, options Options) *Node {
 	for p.tip != nil {
 		p.finalize(p.tip, p.lineNumber)
 	}
-	p.inlines(doc)
-	doc.Walk(func(n *Node) bool {
-		n.state = nil
-		return true
-	})
-	return doc
+	return min(start, len(p.src))
 }
 
 // lineEnd returns the end of the line that starts at start, without its
@@ -74,7 +95,7 @@ type parser struct {
 	nodes   []Node
 	src     string
 	options Options
-	refs    map[string]*Node
+	refs    Refs
 
 	doc, tip, oldtip, lastMatched *Node
 
@@ -587,7 +608,7 @@ var blockStarts = []blockStart{
 }
 
 func startFrontMatter(p *parser, container *Node) int {
-	if !p.options.FrontMatter || p.lineNumber != 1 || container != p.doc || strings.TrimRight(p.line, " \t") != "---" {
+	if !p.options.FrontMatter || p.lineStart != 0 || container != p.doc || strings.TrimRight(p.line, " \t") != "---" {
 		return 0
 	}
 	if !frontMatterCloses(p.src[len(p.line):]) {

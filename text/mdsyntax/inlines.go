@@ -1176,6 +1176,7 @@ func (p *parser) definition(s *subject, pos int) (int, *Node) {
 		stop--
 	}
 	def.Span = s.span(start, stop)
+	def.Literal = key
 	if _, dup := p.refs[key]; !dup {
 		p.refs[key] = def
 	}

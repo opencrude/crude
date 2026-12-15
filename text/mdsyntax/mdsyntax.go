@@ -138,6 +138,8 @@ type Node struct {
 	// Task is 0 for an item that is not a task, 1 for [ ] and 2 for [x].
 	// TaskBox is the box's source, brackets included.
 	Task uint8
+	// parsed marks a block whose inline content has been parsed.
+	parsed bool
 
 	// Level is a heading's level, 1 to 6, and 1 for $math$ or 2 for
 	// $$math$$ written inside a paragraph.
@@ -170,7 +172,8 @@ type Node struct {
 	Lines []Line
 
 	// Literal is decoded text: of Text, CodeSpan, Autolink, RawHTML and
-	// InlineMath, and of a code block's lines joined.
+	// InlineMath, and of a code block's lines joined. A LinkDefinition's
+	// Literal is its normalized label.
 	Literal string
 
 	// Aligns are a table's column alignments.
