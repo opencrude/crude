@@ -89,17 +89,9 @@ func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
 	if len(data) > MaxFitBytes {
 		return Fitted{}, errors.New("the image is larger than 16 MiB")
 	}
-	cellW, cellH := options.CellWidth, options.CellHeight
-	if cellW <= 0 || cellH <= 0 {
-		cellW, cellH = 8, 16
-	}
-	if cellW > 128 || cellH > 128 {
-		return Fitted{}, errors.New("the terminal cells are too large for images")
-	}
-	maxCols := min(options.MaxCols, maxGridCells, maxCanvas/cellW)
-	maxRows := min(options.MaxRows, maxGridCells, maxCanvas/cellH)
-	if maxCols <= 0 || maxRows <= 0 {
-		return Fitted{}, errors.New("there is no room for the image")
+	cellW, cellH, maxCols, maxRows, err := fitRoom(options)
+	if err != nil {
+		return Fitted{}, err
 	}
 	var svg *svgDocument
 	var raster image.Image

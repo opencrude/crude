@@ -10,6 +10,11 @@ crate-type = ["cdylib"]
 
 [dependencies]
 resvg = { version = "=0.51.0", default-features = false, features = ["fontdb", "raster-images"] }
+katex-native = { version = "=0.1.1", default-features = false }
+
+# build.py writes this copy of katex-rs with one fix; see KATEX_RS_FIX there.
+[patch.crates-io]
+katex-rs = { path = "vendor/katex-rs" }
 
 [profile.release]
 opt-level = 3

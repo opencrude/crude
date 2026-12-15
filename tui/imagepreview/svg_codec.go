@@ -149,6 +149,21 @@ func readSVG(ctx context.Context, data []byte, dark bool, ink color.Color, parti
 	if !partial && len(missing) != 0 {
 		return nil, &SVGFeatureError{Missing: missing}
 	}
+	doc, err := newSVGDocument(ctx)
+	if err != nil {
+		return nil, err
+	}
+	doc.missing = missing
+	if err := doc.parse(clean, text); err != nil {
+		doc.close()
+		return nil, err
+	}
+	return doc, nil
+}
+
+// newSVGDocument starts one renderer instance with its own memory and time
+// budget. The caller closes it.
+func newSVGDocument(ctx context.Context) (*svgDocument, error) {
 	if err := WarmSVG(context.Background(), ""); err != nil {
 		return nil, errors.New("cannot start the SVG renderer")
 	}
@@ -164,12 +179,7 @@ func readSVG(ctx context.Context, data []byte, dark bool, ink color.Color, parti
 	// A drawing that exhausts its own budget is a cacheable failure, not a
 	// cancelled request that the picture cache should immediately try again.
 	work, cancel := context.WithTimeoutCause(ctx, 5*time.Second, errors.New("the SVG image took too long to draw"))
-	doc := &svgDocument{ctx: work, cancel: cancel, module: module, missing: missing}
-	if err := doc.parse(clean, text); err != nil {
-		doc.close()
-		return nil, err
-	}
-	return doc, nil
+	return &svgDocument{ctx: work, cancel: cancel, module: module}, nil
 }
 
 // call uses the fixed ABI in tools/svgcodec/src/lib.rs. Never show a guest
@@ -199,21 +209,34 @@ func (d *svgDocument) input(data []byte) error {
 	return nil
 }
 
+// fonts loads the bundled text fonts into the document's font database.
+func (d *svgDocument) fonts(files ...[]byte) error {
+	for _, font := range files {
+		if err := d.input(font); err != nil {
+			return err
+		}
+		if _, err := d.call("font"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (d *svgDocument) parse(data []byte, text bool) error {
 	if text {
-		for _, font := range [][]byte{dejavusans.TTF, dejavusansbold.TTF, dejavusansoblique.TTF,
-			dejavusansboldoblique.TTF, dejavusansmono.TTF, dejavuserif.TTF} {
-			if err := d.input(font); err != nil {
-				return err
-			}
-			if _, err := d.call("font"); err != nil {
-				return err
-			}
+		if err := d.fonts(dejavusans.TTF, dejavusansbold.TTF, dejavusansoblique.TTF,
+			dejavusansboldoblique.TTF, dejavusansmono.TTF, dejavuserif.TTF); err != nil {
+			return err
 		}
 	}
 	if err := d.input(data); err != nil {
 		return err
 	}
+	return d.size()
+}
+
+// size parses the document in the input buffer and keeps its size.
+func (d *svgDocument) size() error {
 	size, err := d.call("parse")
 	if err != nil {
 		return err
