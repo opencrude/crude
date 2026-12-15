@@ -1,11 +1,15 @@
 package coreprotocol
 
-import "time"
+import (
+	"crude/workspace/folderkind"
+	"time"
+)
 
 // Client file method names used by attached shells.
 const (
 	ClientFilesBrowse          = "client_files.browse"
 	ClientFilesBrowseExternal  = "client_files.browse_external"
+	ClientFilesResolve         = "client_files.resolve"
 	ClientFilesCatalogExternal = "client_files.catalog_external"
 	ClientFilesReadExternal    = "client_files.read_external"
 )
@@ -27,5 +31,6 @@ type ClientDirectoryEntry struct {
 // ExternalDirectory describes the selected core's directory and drive roots.
 type ExternalDirectory struct {
 	Entries []ClientDirectoryEntry `json:"entries"`
+	Places  []folderkind.Place     `json:"places,omitempty"`
 	Drives  []string               `json:"drives,omitempty"`
 }

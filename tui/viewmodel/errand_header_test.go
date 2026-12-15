@@ -7,9 +7,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/provider"
+	"crude/tui/rendering"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/tui/wm"
+	"crude/types/accounting"
 	"crude/types/setting"
 )
 
@@ -140,6 +143,72 @@ func assertErrandMenu(t *testing.T, app *App, editorVisible bool) {
 	}
 }
 
+func seedUsageMenu(t *testing.T, app *App, nerd bool) {
+	t.Helper()
+	ws := wsOf(app)
+	settings := app.ws.AppDefaults()
+	settings.UI.UseNerdFont = &nerd
+	settings.UI.UsageAccount = "work"
+	settings.Accounts = map[string]provider.Account{
+		"home": {ID: "home", Label: "Home", OAuth: &provider.OAuthCredentials{}},
+		"work": {ID: "work", Label: "Work", OAuth: &provider.OAuthCredentials{}},
+	}
+	ws.SetAppDefaults(settings)
+	app.ApplyThemePreset("dark")
+	app.syncHeaderUsage()
+	for _, a := range app.errand.usage.accounts {
+		used := 4
+		if a.id == "work" {
+			used = 93
+		}
+		app.showHeaderUsage(a, accounting.PlanUsage{Windows: []accounting.PlanWindow{{Minutes: 7 * 24 * 60, UsedPercent: used}}}, false)
+	}
+}
+
+func TestErrandUsageMenuAlignsPinAndAccountColumns(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
+	wsOf(app).Logger = stubLogger{}
+	app.AddOrchestrator("active-agent")
+	for _, size := range [][2]int{{132, 38}, {50, 22}, {36, 16}} {
+		app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for _, nerd := range []bool{true, false} {
+			seedUsageMenu(t, app, nerd)
+			app.paintShellFrame()
+			assertErrandMenu(t, app, false)
+			menu := app.overlayHost.Window(ui.OverlayContextMenu)
+			text := bufferPlain(menu.Surface().Children()[0].Buffer())
+			column := func(label string) int {
+				t.Helper()
+				for line := range strings.SplitSeq(text, "\n") {
+					if prefix, _, ok := strings.Cut(line, label); ok {
+						return rendering.VisibleWidth(prefix)
+					}
+				}
+				t.Fatalf("missing %q:\n%s", label, text)
+				return -1
+			}
+			left := column("Open workspace Errand")
+			if column("OAuth usage") != left || column("Home") != left || column("Work") != left ||
+				column("96% left")+1 != column("7% left") {
+				t.Fatalf("misaligned usage menu at %v:\n%s", size, text)
+			}
+			if size[0] >= 50 && column("Weekly  96%") != column("Weekly   7%") {
+				t.Fatalf("window names moved with the remaining percentage:\n%s", text)
+			}
+			if nerd {
+				if strings.Contains(text, "Pin ") || strings.Contains(text, "Unpin ") || strings.Contains(text, ui.CheckIcon.Nerd) ||
+					column("\U000f0931") != column("\U000f0403") {
+					t.Fatalf("expected just an outline pin and a filled pin:\n%s", text)
+				}
+			} else if column("Pin") != column("Unpin") {
+				t.Fatalf("misaligned plain pin actions:\n%s", text)
+			}
+			app.closeContextMenu()
+		}
+	}
+}
+
 // TestErrandHeaderNativeCapture expects a real click on the header icon.
 // F9 exits after the capture driver has opened its menu.
 func TestErrandHeaderNativeCapture(t *testing.T) {
@@ -149,10 +218,7 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).RootPath = t.TempDir()
 	wsOf(app).Logger = stubLogger{}
-	settings := app.ws.AppDefaults()
-	settings.UI.UseNerdFont = new(os.Getenv("CRUDE_VISUAL_NERD") == "1")
-	wsOf(app).SetAppDefaults(settings)
-	app.ApplyThemePreset("dark")
+	seedUsageMenu(t, app, os.Getenv("CRUDE_VISUAL_NERD") == "1")
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.AddOrchestrator("capture-agent")

@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"crude/app/internal/desktop"
 	"crude/app/internal/winaccess"
 	"crude/internal/buildinfo"
 )
@@ -48,7 +49,7 @@ func InstallForUser(quiet, hasBash bool) int {
 	home := filepath.Join(local, "Crude")
 	bin := filepath.Join(home, "bin")
 	fmt.Printf("Install Crude %s for this user in %s.\n", buildinfo.Version, bin)
-	fmt.Println("Setup adds Crude to your PATH and Windows Terminal. It downloads missing fonts and Git Bash.")
+	fmt.Println("Setup adds Crude to your PATH, File Explorer and Windows Terminal. It downloads missing fonts and Git Bash.")
 	fmt.Println("Crude changes files and runs commands. Back up important work before you use it.")
 	if !quiet {
 		input := bufio.NewReader(os.Stdin)
@@ -78,6 +79,9 @@ func InstallForUser(quiet, hasBash bool) int {
 	fmt.Println("Installed", filepath.Join(bin, "crude.exe"))
 	ctx, cancel := context.WithTimeout(context.Background(), updateInstallTimeout)
 	defer cancel()
+	if err := desktop.Apply(ctx, filepath.Join(bin, "crude.exe"), desktop.Sync); err != nil {
+		fmt.Fprintln(os.Stderr, "Run crude --desktop install to repair desktop integration:", err)
+	}
 	if err := installWindow(ctx, local, bin, pins); err != nil {
 		fmt.Fprintln(os.Stderr, "Windows Terminal setup:", err)
 	}

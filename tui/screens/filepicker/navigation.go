@@ -1,16 +1,16 @@
 package filepicker
 
 import (
-	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/cell"
 	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
+	"crude/workspace/folderkind"
+	"crude/workspace/pathbrowse"
 )
 
 // locations is a single-choice navigator, not another folder model. The
@@ -24,15 +24,45 @@ type locations struct {
 // SetDrives uses only locations supplied by the browsing host. Start returns
 // to the directory the picker opened on; it need not be the user's home.
 func (s *Screen) SetDrives(roots []string) {
+	s.SetLocations(roots, nil)
+}
+
+// SetLocations installs the browsing host's shortcuts, never the shell's.
+func (s *Screen) SetLocations(roots []string, places []folderkind.Place) {
 	var items []ui.ListItem
-	if s.mode == ModeFolder {
-		root := filepath.VolumeName(s.root) + string(filepath.Separator)
-		if len(roots) == 0 && filepath.IsAbs(s.root) {
+	seen := map[string]bool{}
+	add := func(label, path, glyph string) {
+		if path == "" || seen[path] {
+			return
+		}
+		seen[path] = true
+		items = append(items, ui.ListItem{ID: path, Label: label, Tooltip: path, Payload: glyph})
+	}
+	if s.mode == ModeFolder || len(places) > 0 || len(roots) > 0 {
+		parts, _ := breadcrumbPathParts(s.root)
+		root := parts[0]
+		if len(roots) == 0 && pathbrowse.LiteralPath(s.root) != "" {
 			roots = []string{root}
 		}
 		if s.root != root {
-			items = append(items, ui.ListItem{ID: s.root, Label: "Start", Tooltip: s.root})
+			add("Start", s.root, fileicons.OpenFolder)
 		}
+	}
+	if len(places) > 0 {
+		items = append([]ui.ListItem{{Label: "Places", Header: true}}, items...)
+	}
+	for _, place := range places {
+		add(place.Name, place.Path, fileicons.Directory(place.Name, false))
+	}
+	if len(roots) > 0 && len(items) > 0 {
+		section := "Drives"
+		if roots[0] == "/" {
+			section = "File system"
+		}
+		if len(places) > 0 {
+			items = append(items, ui.ListItem{Spacer: true})
+		}
+		items = append(items, ui.ListItem{Label: section, Header: true})
 	}
 	for _, path := range roots {
 		if path == "" {
@@ -42,9 +72,10 @@ func (s *Screen) SetDrives(roots []string) {
 		if label == "" {
 			label = path
 		}
-		items = append(items, ui.ListItem{ID: path, Label: label, Tooltip: path})
+		add(label, path, "\uf0a0")
 	}
 	s.drives.SetItems(items)
+	s.drives.SetRegularWeight(true)
 	s.drives.refreshIcons()
 	s.drives.current = ""
 	s.drives.syncCurrent(s.current)
@@ -53,12 +84,20 @@ func (s *Screen) SetDrives(roots []string) {
 func (l *locations) refreshIcons() {
 	items := l.Items()
 	nerd := l.owner.tokens.NerdFont()
+	column := 0
 	for i := range items {
-		icon := ui.ActionIcon{Nerd: "\uf0a0"} // nf-fa-hard_drive
-		if items[i].ID == l.owner.root && items[i].Label == "Start" {
-			icon.Nerd = fileicons.OpenFolder
+		if !items[i].Selectable() {
+			continue
 		}
-		items[i].Icon = icon.ForFont(nerd)
+		glyph, _ := items[i].Payload.(string)
+		items[i].Icon = ui.ActionIcon{Nerd: glyph}.ForFont(nerd)
+		column = max(column, rendering.VisibleWidth(items[i].Icon))
+	}
+	for i := range items {
+		if !items[i].Selectable() {
+			continue
+		}
+		items[i].Icon += strings.Repeat(" ", column-rendering.VisibleWidth(items[i].Icon))
 	}
 }
 
@@ -67,11 +106,19 @@ func (l *locations) syncCurrent(path string) {
 		return
 	}
 	l.current = path
+	best, depth := -1, -1
 	for i, item := range l.Items() {
-		if item.ID == path || strings.EqualFold(filepath.VolumeName(path)+string(filepath.Separator), item.ID) {
-			l.SelectIndex(i)
-			return
+		if !item.Selectable() {
+			continue
 		}
+		_, under := pathbrowse.Descendant(item.ID, path)
+		if (item.ID == path || under) && len(item.ID) > depth {
+			best, depth = i, len(item.ID)
+		}
+	}
+	if best >= 0 {
+		l.SelectIndex(best)
+		return
 	}
 	l.Selection().ClearSelection()
 }
@@ -125,14 +172,19 @@ func (s *Screen) layoutLocations(ctx ui.LayoutContext, content ui.Rect, y, heigh
 		s.locationDivider.Layout(ctx, ui.Rect{})
 		return 1
 	}
-	width := min(13, max(7, content.W/6))
+	width := 7
 	bar := 0
 	if s.driveScroll.NeededForViewport(height) {
 		bar = ui.ScrollbarWidth
 	}
-	if s.tokens.NerdFont() {
-		width = max(width, min(10+bar, content.W-5))
+	for _, item := range s.drives.Items() {
+		prefix := 0
+		if item.Icon != "" {
+			prefix = rendering.VisibleWidth(item.Icon) + 1
+		}
+		width = max(width, prefix+rendering.VisibleWidth(item.Label)+2+bar)
 	}
+	width = min(width, max(7, content.W/2-2))
 	s.locationDivider.Layout(ctx, pickerRect(content, width, y, 1, height))
 	s.drives.Layout(ctx, pickerRect(content, 0, y, width-bar, height))
 	s.driveScroll.Layout(ctx, pickerRect(content, width-bar, y, bar, height))
@@ -185,5 +237,5 @@ func (s *Screen) paintFolderDraft(buf *surface.CellBuffer, x, y int) {
 		}
 		buf.WriteString(x+offset-3, y, branch, s.tokens.TreeIndentFg(), bg, 0)
 	}
-	buf.WriteString(x+offset, y, icon, s.tokens.Color(ui.ColorAccent), bg, cell.AttrBold)
+	buf.WriteString(x+offset, y, icon, s.tokens.Color(ui.ColorAccent), bg, 0)
 }

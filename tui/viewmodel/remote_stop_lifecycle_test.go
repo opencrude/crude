@@ -487,7 +487,7 @@ func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
 			}
 			plain := strings.Join(row.Lines, "\n")
 			if len(row.Native) < 3 || !row.Native[1].HeaderRule || !strings.HasPrefix(row.Lines[1], "tester ") ||
-				strings.Contains(plain, "Waiting to send") != message.PendingSteering || !strings.Contains(plain, text) {
+				strings.Contains(plain, text+" · Waiting") != message.PendingSteering || !strings.Contains(plain, text) {
 				t.Fatalf("steering prompt lost its author or acknowledgement: %q", plain)
 			}
 			return row.Native

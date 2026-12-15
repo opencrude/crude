@@ -54,6 +54,39 @@ func TestAttachmentSourceSpansSurviveMarkdownAndWrapping(t *testing.T) {
 	}
 }
 
+func TestWaitingPromptWrapsWithoutMovingAttachmentOrCopySource(t *testing.T) {
+	const label = "[Pasted Text1]"
+	const text = "Check " + label + " then\nverify 界 and سلام"
+	target := attachment.Target{Start: 6, End: 6 + len(label), Label: label, ReferenceID: "ref"}
+	msg := conversation.ChatMessage{InternalID: "queued", Role: conversation.RoleUser, Content: text, Attachments: []attachment.Target{target}, PendingSteering: true}
+	for _, width := range []int{14, 24, 42, 80} {
+		rows := renderUserMessage(msg, renderContext{contentWidth: width}, true)
+		var linked, copied strings.Builder
+		for _, row := range rows.native {
+			if row.VisibleWidth() > width || !strings.HasPrefix(row.PlainText(), "│ ") {
+				t.Fatalf("width %d: %q", width, rows.lines)
+			}
+			for _, span := range row.Spans {
+				if span.Action != nil {
+					if span.Action.Payload.(ChatAttachmentOpenPayload).Target != target {
+						t.Fatalf("wrong attachment: %+v", span.Action)
+					}
+					linked.WriteString(span.Text)
+				}
+				if span.Copy.Valid() {
+					copied.WriteString(span.Copy.Text.Value[span.Copy.Start:span.Copy.End])
+				}
+			}
+		}
+		plain := strings.Join(rows.lines, "\n")
+		words := func(s string) string { return strings.Join(strings.Fields(s), "") }
+		if !strings.HasPrefix(plain, "│ ● Check") || strings.Count(plain, "●") != 1 || !strings.HasSuffix(plain, "· Waiting") ||
+			words(linked.String()) != words(label) || words(copied.String()) != words(text) {
+			t.Fatalf("width %d: %q, linked %q, copied %q", width, plain, linked.String(), copied.String())
+		}
+	}
+}
+
 func TestLiteralAttachmentLabelsHaveNoInlineActions(t *testing.T) {
 	msg := conversation.ChatMessage{Role: conversation.RoleUser, Content: "[Pasted Text1] [Pasted IMG1] literal prose"}
 	for _, row := range renderUserMessage(msg, renderContext{contentWidth: 80}, true).native {

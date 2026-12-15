@@ -24,6 +24,7 @@ func NewViewerButton(id, owner ui.ComponentID, action, name, shortcut, nerd, pla
 		b.tip += " (" + shortcut + ")"
 	}
 	b.SetVariant(ui.VariantGhost)
+	b.SetRegularWeight(true)
 	return b
 }
 

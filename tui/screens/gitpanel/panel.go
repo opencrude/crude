@@ -133,6 +133,7 @@ const (
 
 // Panel is the Git dock destination.
 type Panel struct {
+	historyQuery string
 	ui.Base
 	th               *theme.Theme
 	tokens           *ui.TokenSet
@@ -817,7 +818,13 @@ func (panel *Panel) syncHistory() {
 		}
 		rows = append(rows, ui.ListItem{ID: "empty", Label: label, Disabled: true})
 	}
-	panel.history.SetItemsStable(rows)
+	if query := panel.logSearch.Value(); query != panel.historyQuery {
+		panel.historyQuery = query
+		panel.history.SetItems(rows)
+		panel.history.Scroll().ScrollTo(0)
+	} else {
+		panel.history.SetItemsStable(rows)
+	}
 	selected, ok := panel.SelectedCommit()
 	if !ok || (panel.evidence.Commit.Hash != "" && panel.evidence.Commit.Hash != selected.Hash) {
 		panel.evidence = gitrepo.CommitEvidence{}

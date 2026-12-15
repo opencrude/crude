@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/text/textsearch"
 	"crude/types/attachment"
 	"crude/types/command"
 )
@@ -533,6 +534,7 @@ func (store *Store) Page(ctx context.Context, query PageQuery) (Page, error) {
 	if len(query.Search) > 512 {
 		return Page{}, ErrTooLarge
 	}
+	filter := textsearch.CompileFilter(query.Search)
 	if query.Kind != "" && !validateEventKind(query.Kind) {
 		return Page{}, fmt.Errorf("%w: invalid event kind", ErrInvalid)
 	}
@@ -565,7 +567,7 @@ func (store *Store) Page(ctx context.Context, query PageQuery) (Page, error) {
 			statement += ` AND e.thread_id=?`
 			arguments = append(arguments, thread.ThreadID)
 		}
-		if query.Search != "" {
+		if query.Search != "" && !filter.Regex() {
 			statement += ` AND (instr(lower(e.body),lower(?))>0 OR instr(lower(e.event_json),lower(?))>0)`
 			arguments = append(arguments, query.Search, query.Search)
 		}
@@ -584,18 +586,17 @@ func (store *Store) Page(ctx context.Context, query PageQuery) (Page, error) {
 			statement += ` AND e.kind=?`
 			arguments = append(arguments, query.Kind)
 		}
-		statement += ` ORDER BY e.sequence LIMIT ?`
-		arguments = append(arguments, query.Limit+1)
+		statement += ` ORDER BY e.sequence`
+		if !filter.Regex() {
+			statement += " LIMIT ?"
+			arguments = append(arguments, query.Limit+1)
+		}
 		rows, err := tx.QueryContext(ctx, statement, arguments...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			if len(page.Events) >= query.Limit {
-				page.HasMore = true
-				break
-			}
 			var encoded string
 			if err := rows.Scan(&encoded); err != nil {
 				return err
@@ -603,6 +604,13 @@ func (store *Store) Page(ctx context.Context, query PageQuery) (Page, error) {
 			event, err := decodeEvent(encoded)
 			if err != nil {
 				return err
+			}
+			if filter.Regex() && !filter.Match(event.Body, encoded) {
+				continue
+			}
+			if len(page.Events) >= query.Limit {
+				page.HasMore = true
+				break
 			}
 			previousCursor := page.Cursor
 			page.Events = append(page.Events, event)

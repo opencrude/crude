@@ -2,7 +2,9 @@ package filetree
 
 import (
 	"crude/text/textsearch"
+	"crude/workspace/pathbrowse"
 	"maps"
+	pathpkg "path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -27,12 +29,16 @@ func RankPathEntries(entries []fastwalk.Entry, query string) []PathMatch {
 		return nil
 	}
 	result := make([]PathMatch, 0, len(entries))
+	filter := textsearch.CompileFilter(query)
 	for _, entry := range entries {
-		score, _, ok := fuzzyPathScore(entry.Relative, query)
-		if !ok {
+		_, score, ok := filter.Positions(filepath.ToSlash(entry.Relative))
+		if !ok && !filter.Regex() {
 			continue
 		}
-		nameScore, namePositions, nameOK := fuzzySequenceScore(entry.Name, query)
+		namePositions, nameScore, nameOK := filter.Positions(entry.Name)
+		if !ok && !nameOK {
+			continue
+		}
 		if nameOK {
 			score += nameScore + 1000
 		}
@@ -68,23 +74,23 @@ func NewPickerSearchModel(rootPath string, directoriesOnly bool, matches []PathM
 		if directoriesOnly && !match.Entry.IsDir {
 			continue
 		}
-		path := filepath.Clean(match.Entry.Path)
-		rel, err := filepath.Rel(root.Path, path)
-		if err != nil || rel == "." || !filepath.IsLocal(rel) || m.nodes[path] != nil {
+		path := pathbrowse.HostPath(match.Entry.Path)
+		rel, ok := pathbrowse.Descendant(root.Path, path)
+		if !ok || m.nodes[path] != nil {
 			continue
 		}
 		entry := match.Entry
-		parent := filepath.Dir(rel)
+		parent, leaf := pathpkg.Dir(rel), pathpkg.Base(rel)
 		if parent == "." {
 			parent = ""
 		}
 		node := &TreeNode{
-			Name: filepath.Base(rel), Path: path, Parent: root, Depth: root.Depth + 1,
+			Name: leaf, Path: path, Parent: root, Depth: root.Depth + 1,
 			IsDir: entry.IsDir, IsSymlink: entry.IsSymlink, searchParent: parent,
-			Hidden: strings.HasPrefix(rel, ".") || strings.Contains(rel, string(filepath.Separator)+"."),
+			Hidden: strings.HasPrefix(rel, ".") || strings.Contains(rel, "/"+"."),
 		}
 		m.nodes[path] = node
-		depth := strings.Count(rel, string(filepath.Separator))
+		depth := strings.Count(rel, "/")
 		if depth >= len(levels) {
 			levels = append(levels, make([][]*TreeNode, depth+1-len(levels))...)
 		}
@@ -222,14 +228,4 @@ func (m *Model) RefreshStatusFrom(base *Model) {
 	m.diagnosticResolver = diagnostics
 	m.recomputeAggregateStatuses()
 	m.recomputeAggregateDiagnostics()
-}
-
-func fuzzyPathScore(value, query string) (int, []int, bool) {
-	value = filepath.ToSlash(value)
-	return fuzzySequenceScore(value, query)
-}
-
-func fuzzySequenceScore(value, query string) (int, []int, bool) {
-	positions, score, ok := textsearch.Fuzzy(value, strings.TrimSpace(query), false)
-	return score, positions, ok
 }

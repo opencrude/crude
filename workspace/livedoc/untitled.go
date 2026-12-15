@@ -88,6 +88,9 @@ func (s *Service) SaveUntitled(ctx context.Context, owner document.Owner, id str
 		BufferID: id, Path: path, Data: data, Revision: revision,
 		ExpectedExist: false, Reason: docsave.Manual,
 	})
+	if errors.Is(result.Err, docsave.ErrUncertain) {
+		return cloneDocument(d.snapshot), result.Err
+	}
 	trial := stageDocument(d)
 	trial.diskIntent = nil
 	if result.Committed {

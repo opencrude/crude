@@ -18,7 +18,7 @@ import (
 // label or an action prefix alone. Async reads/mutations still need the shell's
 // final receipt bridge; Write describes local navigation, not completion.
 func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentID, action string, op ui.ControlOperation) (control.Effect, bool, error) {
-	if action == "shellchat.incognito" {
+	if action == "shellchat.incognito" || owner.window != nil && owner.window == m.overlayHost.Window(savePermissionOverlay) {
 		return control.Authority, true, nil
 	}
 	sidebar := m.activity.view == activitySettings && owner.host == m.rootHost

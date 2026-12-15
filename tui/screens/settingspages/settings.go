@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crude/text/textsearch"
 	"encoding/json"
 	"fmt"
 	"image/color"
@@ -693,12 +694,13 @@ func AccountOrder(accounts map[string]provider.Account) []string {
 // used by, credentials (see settingsAccountTable).
 func (m *Model) accountRows() []ui.TableRow {
 	users := m.accountUsers()
-	query := strings.ToLower(strings.TrimSpace(m.accountQuery))
+	query := strings.TrimSpace(m.accountQuery)
+	match := textsearch.CompileFilter(query)
 	ids := AccountOrder(m.accounts)
 	rows := make([]ui.TableRow, 0, len(ids))
 	for _, id := range ids {
 		a := m.accounts[id]
-		if query != "" && !strings.Contains(strings.ToLower(setting.AccountName(m.accounts, id)+" "+accountConnectionLabel(a)+" "+a.Connection.ProviderURL+" "+a.Connection.APIStandard+" "+usedByText(users[id])), query) {
+		if query != "" && !match.MatchRow(setting.AccountName(m.accounts, id), accountConnectionLabel(a), a.Connection.ProviderURL, a.Connection.APIStandard, usedByText(users[id])) {
 			continue
 		}
 		status := "No credentials"

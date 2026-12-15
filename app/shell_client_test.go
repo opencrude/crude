@@ -2,11 +2,38 @@ package app
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"crude/internal/clientstate"
+	"crude/internal/elevation"
+	"crude/tui/imagepreview"
 )
+
+func TestShellSVGCompilerUsesPrivateCache(t *testing.T) {
+	home := t.TempDir()
+	dir := svgCacheDirectory(home)
+	if elevation.Elevated() {
+		if dir != "" {
+			t.Fatal("elevated process used a disk cache")
+		}
+		return
+	}
+	if dir == "" || filepath.Dir(dir) != DataDir(home) {
+		t.Fatalf("missing private cache: %q", dir)
+	}
+	if err := imagepreview.WarmSVG(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if svgCacheDirectory(home) != dir {
+		t.Fatal("the compiler's files failed the next launch's privacy checks")
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "other")); err == nil && svgCacheDirectory(home) != "" {
+		t.Fatal("accepted linked cache content")
+	}
+}
 
 func TestShellClientProfileAuthorityAndReopen(t *testing.T) {
 	home := t.TempDir()
@@ -113,22 +140,64 @@ func TestShellClientProfileInvalidNamesAndTmuxIdentity(t *testing.T) {
 	}
 	t.Setenv("TMUX", "/private/tmux,123,0")
 	t.Setenv("TMUX_PANE", "%1")
-	one, err := defaultClientProfile()
+	one, err := defaultClientProfile(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := defaultClientProfile()
+	again, err := defaultClientProfile(false)
 	if err != nil || again != one {
 		t.Fatalf("terminal identity unstable: %q %q %v", one, again, err)
 	}
 	t.Setenv("TMUX_PANE", "%2")
-	two, err := defaultClientProfile()
+	two, err := defaultClientProfile(false)
 	if err != nil || two == one {
 		t.Fatalf("different panes share profile: %q %q %v", one, two, err)
 	}
 	t.Setenv("TMUX", "/private/other-tmux,123,0")
-	other, err := defaultClientProfile()
+	other, err := defaultClientProfile(false)
 	if err != nil || other == two {
 		t.Fatalf("different tmux servers share profile: %q %q %v", two, other, err)
+	}
+}
+
+func TestDesktopProfilesWithoutTerminalIdentity(t *testing.T) {
+	for _, k := range []string{"TMUX_PANE", "TERM_SESSION_ID", "WT_SESSION", "SSH_TTY", "PATH"} {
+		t.Setenv(k, "")
+	}
+	home, other := t.TempDir(), t.TempDir()
+	path := CLIFlags{Path: "local file"}
+	open := func(home string) *shellDraftProfile {
+		t.Helper()
+		p, err := openInvocationProfile(home, "", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	one := open(home)
+	defer one.Close()
+	two := open(home)
+	first, second := one.attachment.ClientID, two.attachment.ClientID
+	if first == second {
+		t.Fatal("two windows shared a live draft profile")
+	}
+	if got, err := openInvocationProfile(home, first, path); !errors.Is(err, ErrClientProfileBusy) {
+		if got != nil {
+			_ = got.Close()
+		}
+		t.Fatalf("explicit profile was silently replaced: %v", err)
+	}
+	if err := two.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := open(home)
+	defer reopened.Close()
+	if reopened.attachment.ClientID != second || reopened.attachment.Epoch != two.attachment.Epoch+1 {
+		t.Fatal("closed desktop profile was not reused")
+	}
+	independent := open(other)
+	defer independent.Close()
+	if independent.attachment.ClientID != first || independent.attachment.Epoch != 1 {
+		t.Fatal("a different data home inherited this user's profile lock or epoch")
 	}
 }

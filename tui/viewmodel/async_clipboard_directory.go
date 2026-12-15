@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"crude/workspace/folderkind"
+
 	"context"
 	"errors"
 	"net/http"
@@ -103,6 +105,7 @@ type directoryAsyncResultMsg struct {
 	intent     filepickerscreen.IntentToken
 	listing    pathbrowse.DirectoryListing
 	drives     []string
+	places     []folderkind.Place
 	expand     bool
 	err        error
 }
@@ -713,12 +716,14 @@ func (m *App) beginDirectoryAsyncLoadInternal(
 		}
 		type browseResult struct {
 			drives  []string
+			places  []folderkind.Place
 			listing pathbrowse.DirectoryListing
 			err     error
 		}
 		done := make(chan browseResult, 1)
 		go func() {
 			var drives []string
+			var places []folderkind.Place
 			var listing pathbrowse.DirectoryListing
 			var err error
 			if remote {
@@ -733,12 +738,12 @@ func (m *App) beginDirectoryAsyncLoadInternal(
 				}()
 				entries, readErr := files.BrowseExternalDirectory(ctx, path)
 				listing, err = clientDirectoryListing(files.CanonicalClientPath(path), entries.Entries), readErr
-				drives = entries.Drives
+				drives, places = entries.Drives, entries.Places
 			} else {
 				listing, err = browse(path)
-				drives = pathbrowse.Drives()
+				drives, places = pathbrowse.Drives(), folderkind.Places()
 			}
-			done <- browseResult{listing: listing, drives: drives, err: err}
+			done <- browseResult{listing: listing, drives: drives, places: places, err: err}
 		}()
 		timer := time.NewTimer(directoryAsyncTimeout)
 		defer timer.Stop()
@@ -746,7 +751,7 @@ func (m *App) beginDirectoryAsyncLoadInternal(
 		case result := <-done:
 			return directoryAsyncResultMsg{
 				target: target, generation: generation, intent: intent,
-				expand: expand, listing: result.listing, drives: result.drives, err: result.err,
+				expand: expand, listing: result.listing, drives: result.drives, places: result.places, err: result.err,
 			}
 		case <-cancel:
 			return directoryAsyncResultMsg{target: target, generation: generation, intent: intent, expand: expand}
@@ -794,7 +799,7 @@ func (m *App) applyDirectoryAsyncResult(result directoryAsyncResultMsg) {
 		result.listing.Path,
 		pickerEntries(result.listing.Entries),
 	) && !result.expand {
-		result.target.SetDrives(result.drives)
+		result.target.SetLocations(result.drives, result.places)
 	}
 	m.markFilePickerDirty()
 }

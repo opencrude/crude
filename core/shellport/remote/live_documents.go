@@ -69,6 +69,22 @@ func (w *Workspace) SaveUntitledDocument(ctx context.Context, id string, revisio
 	return out, err
 }
 
+// SaveWithPermission uses the original document operation and a fresh receipt.
+func (w *Workspace) SaveWithPermission(ctx context.Context, id string, revision uint64, directory, name string, encoding textencoding.Encoding, refusal, requestID string) (document.Snapshot, error) {
+	var out document.Snapshot
+	if !w.LocalHost() || refusal == "" {
+		return out, document.ErrRequest
+	}
+	method := coreprotocol.DocumentSave
+	var input coreprotocol.Value = &coreprotocol.DocumentRevisionRequest{ID: id, Revision: revision, Reason: docsave.Manual, Permission: refusal}
+	if directory != "" {
+		method = coreprotocol.DocumentSaveUntitled
+		input = &coreprotocol.DocumentSaveUntitledRequest{ID: id, Revision: revision, Directory: directory, Name: name, Encoding: encoding, Permission: refusal}
+	}
+	err := w.documentCall(ctx, requestID, method, input, &out)
+	return out, err
+}
+
 // PrepareUntitledOverwrite requests a review of saving an exact untitled revision over an existing file.
 func (w *Workspace) PrepareUntitledOverwrite(ctx context.Context, id string, revision uint64, directory, name string, encoding textencoding.Encoding) (livedoc.ReviewedEditPreview, error) {
 	var out coreprotocol.ReviewedEditReply

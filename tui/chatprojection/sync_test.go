@@ -98,13 +98,13 @@ func TestRendererSyncMessagesClearsAdmittedSteeringStatus(t *testing.T) {
 	message := conversation.ChatMessage{InternalID: "btw", Role: conversation.RoleUser, Content: "use edit tool", PendingSteering: true}
 	r.SyncMessages([]conversation.ChatMessage{message}, 1, 0)
 	before, _, _ := r.ExportMessageRows(80)
-	if len(before) != 1 || !strings.Contains(strings.Join(before[0].Lines, "\n"), "Waiting to send") {
+	if len(before) != 1 || !strings.Contains(strings.Join(before[0].Lines, "\n"), "use edit tool · Waiting") {
 		t.Fatalf("pending row = %#v", before)
 	}
 	message.PendingSteering = false
 	r.SyncMessages([]conversation.ChatMessage{message}, 2, 0)
 	after, _, _ := r.ExportMessageRows(80)
-	if len(after) != 1 || strings.Contains(strings.Join(after[0].Lines, "\n"), "Waiting to send") {
+	if len(after) != 1 || strings.Contains(strings.Join(after[0].Lines, "\n"), "· Waiting") {
 		t.Fatalf("consumed human steering status remained painted: %#v", after)
 	}
 }
@@ -147,7 +147,7 @@ func TestUserHeaderSurvivesBackgroundOutcomeAndSteeringAdmission(t *testing.T) {
 					}
 					text := strings.Join(row.Lines, "\n")
 					if len(row.Native) < 3 || !row.Native[1].HeaderRule || !strings.HasPrefix(row.Lines[1], "tester ") ||
-						!strings.Contains(text, message.Content) || strings.Contains(text, "Waiting to send") != waiting {
+						!strings.Contains(text, message.Content) || strings.Contains(text, message.Content+" · Waiting") != waiting {
 						t.Fatalf("human prompt lost its own header or acknowledgement: %q", text)
 					}
 					return row.Native

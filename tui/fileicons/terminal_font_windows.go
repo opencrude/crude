@@ -12,19 +12,29 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// terminalNerdFont reads the font of the Windows Terminal profile this shell
+// terminalFonts reads the font of the Windows Terminal profile this shell
 // runs in. Never substitute the desktop's default profile for an unknown one.
-func terminalNerdFont() bool {
+// The first family must be a Nerd Font for icons. Crude's symbols need Crude
+// RTL anywhere in the face list, as in "JetBrainsMono NF, Crude RTL":
+// Windows Terminal draws a glyph that the first face lacks from the others.
+func terminalFonts() fontSupport {
 	if os.Getenv("WT_SESSION") == "" {
-		return false
+		return fontSupport{}
 	}
 	local, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
 	if err != nil {
-		return false
+		return fontSupport{}
 	}
 	machine, _ := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
 	face, ok := windowsTerminalFace(os.Getenv("WT_PROFILE_ID"), terminalSettingsFiles(local), terminalFragmentDirs(local, machine))
-	return ok && installedNerdFont(firstFamily(face), registryFontFiles)
+	if !ok {
+		return fontSupport{}
+	}
+	// Both Windows Terminal and the installed profile default to 12 pt
+	// (16 logical pixels). The graphics grid is virtual even at this size.
+	fonts := installedNerdFont(firstFamily(face), registryFontFiles, 16)
+	fonts.crude = listsFamily(face, crudeFamily) && installedCrudeFont(registryFontFiles)
+	return fonts
 }
 
 // defaultTerminalFace is the face Windows Terminal uses when no layer sets one.
@@ -251,6 +261,9 @@ func fontValueNamesFamily(name, family string) bool {
 		if strings.HasPrefix(strings.ToLower(name), "jetbrainsmononerdfont-") {
 			return true
 		}
+	}
+	if strings.EqualFold(family, crudeFamily) && strings.HasPrefix(strings.ToLower(name), "crudertl-") {
+		return true
 	}
 	for part := range strings.SplitSeq(name, " & ") {
 		part = strings.ToLower(strings.TrimSpace(part))

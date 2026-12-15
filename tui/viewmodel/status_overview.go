@@ -532,9 +532,9 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	var problemIcon, terminalIcon, performanceIcon, gitIcon, workspaceIcon string
 	if nerd {
 		if m.problems.errors+m.problems.warnings+m.problems.info == 0 {
-			problemIcon = "\uea6c"
+			problemIcon = ui.ProblemsIcon.Nerd
 		}
-		terminalIcon, performanceIcon = "\uea85", "\ueb31"
+		terminalIcon, performanceIcon = ui.TerminalIcon.Nerd, ui.PerformanceIcon.Nerd
 		gitIcon, workspaceIcon = gitdiff.BranchIcon(true), activitybar.ViewWorkspaces.Icon(true)
 	}
 	workspaceHue := ui.ColorAccent
@@ -727,6 +727,9 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 			return m.notebookHints(nb)
 		}
 		if m.markdownPreviewOwnsKeys() {
+			if m.activeMarkdown().Viewer() != nil {
+				return append([]ui.HintSegment{ui.ActionSeg("markdown.cycle")}, imageViewerHelpSegments()...)
+			}
 			return []ui.HintSegment{ui.ActionSeg("markdown.cycle"), ui.ActionSeg("edit.find"), ui.ChordSeg("PgUp/PgDn", "scroll"), ui.ActionSeg("tabs.next")}
 		}
 		if m.activeMarkdown() != nil {

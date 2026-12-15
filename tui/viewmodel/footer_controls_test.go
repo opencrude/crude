@@ -66,6 +66,10 @@ func TestFooterDestinationsHaveDistinctIcons(t *testing.T) {
 			if segment.Icon == "" || seen[segment.Icon] {
 				t.Fatalf("nerd=%v: missing or repeated icon for %s: %q", nerd, segment.Action, segment.Icon)
 			}
+			want := map[string]string{"problems": "\uf071", "terminals": "\uf120", "performance": "\uf21e", "workspace": "\uf0b1", "git": "\uf418"}
+			if segment.Icon != want[segment.Action] {
+				t.Fatalf("%s: unexpected icon %q", segment.Action, segment.Icon)
+			}
 			seen[segment.Icon] = true
 		}
 	}

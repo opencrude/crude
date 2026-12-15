@@ -23,9 +23,21 @@ const (
 // needed and its single writer owns publication.
 // Its zero value is not a valid resource.
 type TerminalImage struct {
-	id     uint32
-	png    string
-	pixels image.Image
+	id      uint32
+	preview uint32 // earlier resolution of exactly the same drawing
+	png     string
+	pixels  image.Image
+}
+
+// Refines retains an earlier resolution's identity, not its backing pixels.
+// The writer may hold that drawing until the full raster is ready.
+func (i *TerminalImage) Refines(preview *TerminalImage) *TerminalImage {
+	if i == nil || preview == nil || preview == i {
+		return i
+	}
+	next := *i
+	next.preview = preview.ID()
+	return &next
 }
 
 // NewTerminalImage assigns an immutable image ID and copies any supplied PNG.
@@ -33,6 +45,15 @@ type TerminalImage struct {
 // must be present. Supplied pixels are retained, not copied, and must be immutable.
 func NewTerminalImage(pngData []byte, pixels image.Image) *TerminalImage {
 	if len(pngData) == 0 && pixels == nil || len(pngData) > maxTerminalImageBytes {
+		return nil
+	}
+	return (&TerminalImage{png: string(pngData), pixels: pixels}).NewPlacementResource()
+}
+
+// NewPlacementResource shares immutable bytes but assigns an independent
+// terminal identity so simultaneous views can have different crops and zoom.
+func (i *TerminalImage) NewPlacementResource() *TerminalImage {
+	if i == nil {
 		return nil
 	}
 	var b [4]byte
@@ -43,7 +64,7 @@ func NewTerminalImage(pngData []byte, pixels image.Image) *TerminalImage {
 		}
 		id = binary.BigEndian.Uint32(b[:])
 	}
-	return &TerminalImage{id: id, png: string(pngData), pixels: pixels}
+	return &TerminalImage{id: id, png: i.png, pixels: i.pixels}
 }
 
 // ID returns the immutable terminal image ID, or zero for a nil resource.

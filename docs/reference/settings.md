@@ -99,6 +99,13 @@ depth and the terminal program name do not establish glyph support.
   the installed profile. `Crude RTL` is a fallback, not an icon font. An
   unknown terminal, a missing file or an unverified profile uses plain labels.
   Use the explicit switch for terminals that cannot report their font.
+- The same probe reads whether the terminal draws Crude's own symbols, such
+  as the [Errand usage ring](surface-catalog.md) on terminals without native
+  images. This text fallback needs Crude RTL 5 or
+  later as a fallback: in the Windows Terminal face list, a Ghostty
+  `font-family` on macOS, or the face that Fontconfig selects for the ring on
+  Linux. It has no setting; it is not a preference. `CRUDE_FONT=1` or `0`
+  overrides the probe for a terminal that cannot report its fallbacks.
 
 Application commits patch the original config JSON under its existing lock;
 workspace commits patch the sparse overlay in one SQLite transaction. Session
@@ -699,9 +706,18 @@ model-specific limit. When the account reports them, you can also see credits,
 the monthly spending limit, the amount left and any workspace restriction.
 **Extra usage → Manage in ChatGPT** asks before opening ChatGPT in your browser.
 
-**Refresh usage** reads the saved account again. Save a new sign-in or
-endpoint before you refresh. A failed read keeps the last values and shows
-the problem on the Plan row.
+**Refresh usage** checks the saved account. Save a new sign-in or endpoint
+before you refresh. A failed read keeps the last values and shows the problem
+on the Plan row. A successful read updates the star too.
+
+The core shares readings across shells and workspaces for the same saved
+sign-in. The star checks the selected account every five minutes. It can
+check sooner at a reported reset or expiry. Opening the star checks the
+other accounts too, at most two at a time. The menu reuses readings for
+30 seconds. Settings reuses them for five seconds and is the only view that
+requests reset offers. A known zero count needs no offer request. A reset
+invalidates the reading, and a new sign-in starts with no cached data.
+Painting, animation and theme changes do not check usage.
 
 **Usage resets** shows how many are available. **Reset to use** lists the
 offers by expiry and selects the first one. You can choose another. **Use
@@ -717,7 +733,13 @@ The routes are the Codex client's (openai/codex `backend-client`):
 `GET wham/usage`, `GET wham/rate-limit-reset-credits` and
 `POST wham/rate-limit-reset-credits/consume` beside `/backend-api/codex`
 (`api/codex/...` for a base outside `/backend-api`). They take no inference
-slot and never retry by themselves.
+slot and never retry by themselves. A failed read is shared for at least
+30 seconds. HTTP 429 pauses reads for at least a minute. Server hints use
+the [shared cooldown limit](run-recovery.md#shared-cooldown-contract).
+These are Crude's request limits, not a published OpenAI polling allowance.
+The [Codex client implementation](https://github.com/openai/codex/blob/main/codex-rs/backend-client/src/client/rate_limit_resets.rs)
+is not a public API contract for third-party clients. OpenAI documents a
+[separate flow for open-source clients](https://developers.openai.com/siwc/token-sharing-open-source).
 
 ### Updates
 
@@ -1420,8 +1442,10 @@ A workspace inherits the application preference unless you change it.
 
 The Errand star shows the lowest remaining percentage across the selected
 OAuth account's reported limits. Open the star to compare accounts in Settings
-order. The application stores **Pin** as `ui.usage_account`. **Unpin** or a
-missing account selects the first OAuth account. Sign-ins without a usage
+order. A filled pin marks the saved choice (`ui.usage_account`). An
+outline pin lets you pin a different account. Without Nerd Font, the
+menu uses **Pin** and **Unpin** instead. Removing a pin or losing that
+account selects the first OAuth account. Sign-ins without a usage
 endpoint still appear as **Not reported**. No percentage means no ring.
 
 The page holds its scope, inspected record, draft and controls. The sidebar is

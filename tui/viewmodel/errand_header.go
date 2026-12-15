@@ -65,7 +65,7 @@ func (m *App) errandHeaderSegment() (shellheader.Segment, bool) {
 	if a := m.errand.usage.selected; a != nil {
 		segment.Tooltip += "\n" + a.name + ": " + a.detail
 		if a.remaining >= 0 {
-			segment.Ring = ui.ProgressRing{Known: true, Percent: a.remaining}
+			segment.Ring = ui.ProgressRing{Known: true, Percent: a.remaining, Pictures: &m.images.pictures}
 		}
 	}
 	return segment, true

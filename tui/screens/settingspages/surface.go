@@ -1922,6 +1922,7 @@ func (s *settingsTableFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.Event
 	if s.owner.model.accountQuery != s.field.Value() {
 		s.owner.model.accountQuery = s.field.Value()
 		s.owner.accounts.syncRows()
+		s.owner.accounts.table.ResetResults()
 		s.owner.syncAccountControls()
 		result.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
 	}

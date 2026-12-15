@@ -216,6 +216,9 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		// a finishing turn, or at the active turn's next step.
 		prepared, result := ws.PrepareCompactForAgent(in.AgentID)
 		if prepared.Run == nil {
+			if result.OperationID != "" {
+				a.changed([]string{in.AgentID})
+			}
 			return done(wire(result))
 		}
 		// The boundary row is reduced before the job starts, so every shell

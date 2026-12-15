@@ -23,9 +23,10 @@ import (
 // nodeClient drives the WebAssembly browser client in Node through
 // testdata/webclient_node.mjs.
 type nodeClient struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	events chan nodeEvent
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	events  chan nodeEvent
+	readErr error // published by closing events
 }
 
 type nodeEvent struct {
@@ -52,6 +53,9 @@ func (c *nodeClient) expect(t *testing.T, kind string, output *strings.Builder) 
 		select {
 		case e, ok := <-c.events:
 			if !ok {
+				if c.readErr != nil {
+					t.Fatalf("reading browser client events before %q: %v", kind, c.readErr)
+				}
 				t.Fatalf("the client ended before %q", kind)
 			}
 			if e.Event == kind {
@@ -126,6 +130,7 @@ func startNodeClient(t *testing.T) *nodeClient {
 				c.events <- e
 			}
 		}
+		c.readErr = lines.Err()
 	}()
 	t.Cleanup(func() {
 		_ = stdin.Close()
@@ -322,7 +327,8 @@ func TestBrowserPageScripts(t *testing.T) {
 	}
 
 	keys := `import assert from 'node:assert/strict';
-const {fitGrid, softKey} = await import(process.argv[1]);
+import {pathToFileURL} from 'node:url';
+const {fitGrid, softKey} = await import(pathToFileURL(process.argv[1]));
 // Redmi, 1080px across. Do not lose the last two columns, clip the
 // dock on fullscreen changes or pin the short header to the cutout.
 const cell = {width:24/2.75, height:42/2.75};
@@ -364,7 +370,8 @@ assert.equal(edits.map(softKey).join(''), 'as\x7fسلام\r\x1b[3~\r');`
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := `const m = await import(process.argv[1]);
+	script := `import {pathToFileURL} from 'node:url';
+const m = await import(pathToFileURL(process.argv[1]));
 const c = JSON.parse(process.argv[2]);
 const out = {};
 for (const [k, v] of Object.entries(c)) out[k] = Array.isArray(v) ? m.socketURL(v[0], v[1]) : m.pairingFingerprint(v);

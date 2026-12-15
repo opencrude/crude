@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"crude/agent/memory"
+	"crude/text/textsearch"
 )
 
 const memoryServiceTimeout = 5 * time.Second
@@ -43,23 +44,18 @@ func (w *Workspace) SearchMemoryEpisodes(ctx context.Context, query string, limi
 	if err != nil {
 		return nil, err
 	}
-	query = strings.ToLower(strings.TrimSpace(query))
+	query = strings.TrimSpace(query)
+	match := textsearch.CompileFilter(query)
 	if query == "" {
 		return episodes, nil
 	}
 	filtered := make([]memory.Episode, 0, len(episodes))
 	for _, episode := range episodes {
-		var text strings.Builder
-		text.WriteString(strings.Join([]string{episode.ID, episode.SessionID, episode.Situation, episode.Method, episode.Outcome, episode.Conditions}, " "))
+		fields := []string{episode.ID, episode.SessionID, episode.Situation, episode.Method, episode.Outcome, episode.Conditions}
 		for _, evidence := range episode.Evidence {
-			text.WriteString(" ")
-			text.WriteString(evidence.Summary)
-			text.WriteString(" ")
-			text.WriteString(evidence.MessageID)
-			text.WriteString(" ")
-			text.WriteString(evidence.ToolCallID)
+			fields = append(fields, evidence.Summary, evidence.MessageID, evidence.ToolCallID)
 		}
-		if strings.Contains(strings.ToLower(text.String()), query) {
+		if match.MatchRow(fields...) {
 			filtered = append(filtered, episode)
 		}
 	}

@@ -149,7 +149,7 @@ func prepareSVG(ctx context.Context, data []byte, protocol tea.ImageProtocol) (D
 	if protocol != tea.ImageSixel {
 		protocol = tea.ImageKitty
 	}
-	resource, encoded := terminalResource(canvas, protocol)
+	resource, encoded := TerminalResource(canvas, protocol)
 	decoded.Resource, decoded.Bytes = resource, decoded.Bytes+int64(encoded)
 	return decoded, ctx.Err()
 }

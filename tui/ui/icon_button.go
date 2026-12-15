@@ -83,6 +83,12 @@ func (b *IconButton) Tooltip() (string, Rect, bool) {
 var (
 	// NewFolderIcon identifies folder creation in tree and picker controls.
 	NewFolderIcon = ActionIcon{Text: "+", Nerd: "\ueec7"}
+	// TerminalIcon names the terminal destination in the footer and palette.
+	TerminalIcon = ActionIcon{Text: "$", Nerd: "\uf120"}
+	// PerformanceIcon names the performance dashboard.
+	PerformanceIcon = ActionIcon{Text: "p", Nerd: "\uf21e"}
+	// ProblemsIcon names the panel. Individual diagnostic counts keep their severity icons.
+	ProblemsIcon = ActionIcon{Text: "E", Nerd: "\uf071"}
 	// AddIcon adds a resource to a collection.
 	AddIcon = ActionIcon{Text: "+", Nerd: "\uf067"}
 	// IncognitoIcon identifies a private session (nf-fa-mask).
@@ -91,6 +97,10 @@ var (
 	SuccessIcon = ActionIcon{Text: "+", Nerd: "\ueab2"}
 	// CheckIcon marks a selected or answered item.
 	CheckIcon = ActionIcon{Text: "*", Nerd: "\ueab2"}
+	// PinIcon offers to pin an item (nf-md-pin_outline).
+	PinIcon = ActionIcon{Text: "Pin", Nerd: "\U000f0931"}
+	// PinnedIcon identifies an explicit pin and offers to release it (nf-md-pin).
+	PinnedIcon = ActionIcon{Text: "Unpin", Nerd: "\U000f0403"}
 	// EditIcon identifies changes or an editable revision.
 	EditIcon = ActionIcon{Text: "*", Nerd: "\uea73"}
 	// InfoIcon marks information without a surrounding circle (nf-fa-info).

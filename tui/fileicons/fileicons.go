@@ -22,7 +22,40 @@ func NerdFont(choice *bool) bool {
 	if choice != nil {
 		return *choice
 	}
-	return detected.Load()
+	f := detected.Load()
+	return f != nil && f.nerd
+}
+
+// Crude RTL (assets/fonts, built by scripts/build_rtl_font.py) also carries
+// Crude's own symbols. The Errand usage ring has three cells per state: the
+// glyph of one cell is CrudeRing + (star*3 + cell)*CrudeRingStride + percent,
+// where star 1 is the outline star and cell 0 is left of the star.
+const (
+	CrudeRing       rune = 0x10C000
+	CrudeRingStride      = 128
+	crudeRingLast        = CrudeRing + 5*CrudeRingStride + 100
+	crudeFamily          = "Crude RTL"
+)
+
+// CrudeFont applies an explicit choice or reports whether the terminal draws
+// Crude's own symbols: the probe found Crude RTL with them as a font or
+// fallback of this terminal.
+func CrudeFont(choice *bool) bool {
+	if choice != nil {
+		return *choice
+	}
+	f := detected.Load()
+	return f != nil && f.crude
+}
+
+// SixelCellAspect is the nominal display height/width of a cell when a
+// terminal advertises a virtual Sixel canvas. Zero means no estimate. It is
+// only for pixel artwork, never for character advances or layout.
+func SixelCellAspect() float64 {
+	if f := detected.Load(); f != nil {
+		return f.sixelAspect
+	}
+	return 0
 }
 
 // Base takes the last component of a path from any supported host.
@@ -50,23 +83,50 @@ func (iconFileInfo) ModTime() time.Time { return time.Time{} }
 func (iconFileInfo) IsDir() bool        { return false }
 func (iconFileInfo) Sys() any           { return nil }
 
-var detected atomic.Bool
-var warm = sync.OnceFunc(func() { detected.Store(probeNerdFont()) })
+var detected atomic.Pointer[fontSupport]
+var warm = sync.OnceFunc(func() {
+	fonts := probeFonts()
+	detected.Store(&fonts)
+})
 
 // Warm resolves this terminal's font once, before the shell starts Bubble Tea.
 // Neither the core nor a paint or input callback should read terminal files.
 func Warm() { warm() }
 
-func probeNerdFont() bool {
-	// A terminal name or color depth says nothing about installed glyphs.
-	// Explicit font hints still work in terminals without a readable profile.
-	for _, key := range []string{"NERD_FONT", "NERD_ICONS", "NERDFONT"} {
+// fontSupport is what the terminal's fonts draw: Nerd Font icons, and
+// Crude's own symbols from Crude RTL.
+type fontSupport struct {
+	nerd, crude bool
+	sixelAspect float64
+}
+
+// probeFonts reads the terminal's profile once for both. A terminal name or
+// color depth says nothing about installed glyphs. Explicit font hints still
+// work in terminals without a readable profile.
+func probeFonts() fontSupport {
+	nerd, nerdSet := fontHint("NERD_FONT", "NERD_ICONS", "NERDFONT")
+	crude, crudeSet := fontHint("CRUDE_FONT")
+	var found fontSupport
+	if !nerdSet || !crudeSet {
+		found = terminalFonts()
+	}
+	if nerdSet {
+		found.nerd = nerd
+	}
+	if crudeSet {
+		found.crude = crude
+	}
+	return found
+}
+
+func fontHint(keys ...string) (on, set bool) {
+	for _, key := range keys {
 		switch os.Getenv(key) {
 		case "1":
-			return true
+			return true, true
 		case "0":
-			return false
+			return false, true
 		}
 	}
-	return terminalNerdFont()
+	return false, false
 }

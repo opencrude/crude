@@ -132,10 +132,10 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				// Alt+C toggles case sensitivity in the popup, not the
 				// global composer toggle. Swallowing the chord here would
 				// open the composer and steal focus from the popup, killing
-				// every subsequent key.
+				// every subsequent key. Ctrl+P visits the previous query here.
 				if fw := m.windowManager.Focused(); fw != nil &&
 					(fw.ID == string(ui.OverlayFindReplace) || fw.ID == findInFilesWindowID || fw.ID == replaceInFilesWindowID) &&
-					msg.String() == "alt+c" {
+					(msg.String() == "alt+c" || msg.String() == "ctrl+p") {
 					match = nil
 				}
 			}

@@ -21,7 +21,7 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Reasoning | Markdown | `shellchat.Screen` reasoning pane | Yes | No: images stay links |
 | Tool output in the chat | ANSI text | `shellchat.Screen` | OSC 8 links | No |
 | Markdown file preview | Markdown | `shellchat.Screen` in document mode | Relative to the file | Yes, beside the file too |
-| SVG file preview | SVG | `shellchat.Screen` in document mode | — | The whole drawing |
+| SVG file preview | SVG | `imageviewer.Screen` plus document status rows | — | Zoom and pan the whole drawing |
 | 3D model file (OBJ, STL, PLY, OFF, glTF, GLB) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
 | Parameter information | Signature, then Markdown or plain documentation | `viewmodel.richReader` | Yes | Yes |
@@ -86,10 +86,19 @@ budget, and it shows a trace, not a document.
   unless the drawing sets its own. Scripts do not run. External images and
   HTML in `foreignObject` stay unsupported: inline images stay links and a
   file preview names the omissions. An SVG never opens a file or the network.
-  The codec in `tools/svgcodec` is compiled once on demand. Each image gets a
+  The shell prepares the `tools/svgcodec` renderer on a worker during
+  startup. Only compiled code, never documents, can enter the CLI's
+  private `svg-cache`. An elevated process or an unsafe cache uses memory
+  only. Each image gets a
   separate, cancellable WebAssembly instance with no host imports. Rebuild
   the checked-in module and its notices with `python tools/svgcodec/build.py`
   only when changing the codec. Normal builds do not need Rust.
+  For large uncached files the projector presents a small rendering of
+  the entire drawing while it prepares the detailed version. Both belong
+  to the same request. The Sixel writer keeps that preview visible while
+  preparing its replacement. Different drawings never inherit this hold.
+  Cached pixels can serve several views with independent placement IDs.
+  The file's single action strip owns view modes, zoom and Fit.
 - **Cache.** One `imagepreview.Cache` per workspace keeps at most 64 MiB of
   prepared pictures, prepares at most two at a time, prepares each image once
   for the same source bytes and fit options, and remembers failures. Chat
@@ -110,6 +119,17 @@ budget, and it shows a trace, not a document.
   publishes its placements (`ui.ImagePlacer`); the shell collects them from
   its component tree, every window and the session deck with the frame that
   paints them.
+- **Errand ring.** A picture worker draws the star, track and remaining arc
+  together at the measured size of three cells by one row. Subpixel coverage
+  smooths the edges. Transparent pixels show the actual header background.
+  The cache key includes the protocol, pixel geometry, theme inks, percentage
+  and activity phase. The mounted action publishes the picture it painted.
+  Windows Terminal reports a virtual 10×20 Sixel grid. The same font
+  probe that identifies the active face estimates the display aspect from
+  its nominal 12 pt metrics. Only the pixel drawing uses that estimate.
+  Custom zoom or line spacing can still change its apparent shape.
+  While a new picture is pending or unavailable it paints the current
+  theme's font or Braille ring, never a previous reading or palette.
 - **3D models.** A model file tab and other 3D content use `tui/scene3d`
   to read the file and draw the view, and `tui/screens/sceneview` to show
   it. The pane's own worker draws each frame off Update, at half pixel

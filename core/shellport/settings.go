@@ -52,8 +52,8 @@ type Settings interface {
 	// saved accounts use their durable token manager, including refresh.
 	PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func() ([]setting.ModelEntry, error)
 	// PreparePlanUsage captures a saved subscription account; only the
-	// returned operation reads its plan usage, credits and usage resets.
-	PreparePlanUsage(accountID string) func(context.Context) (accounting.PlanUsage, error)
+	// returned operation reads its usage. Only Settings needs reset offers.
+	PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error)
 	// PreparePlanReset captures one usage-reset redeem. requestID is the
 	// provider's idempotency key: repeating it spends no second reset.
 	PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error)

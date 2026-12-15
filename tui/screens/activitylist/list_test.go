@@ -169,6 +169,24 @@ func TestPerFrameSetItemsPreservesScrollAndSelection(t *testing.T) {
 	}
 }
 
+func TestNewQueryStartsAtFirstResult(t *testing.T) {
+	s, host := newTestScreen(t, gitItems(80))
+	host.Focus(FilterID)
+	host.Handle(tea.PasteMsg{Content: "file"})
+	paintFrame(host, testW, testH)
+	for range 5 {
+		host.Handle(tea.MouseWheelMsg{X: 5, Y: 6, Button: tea.MouseWheelDown})
+	}
+	if s.ViewState().Offset == 0 {
+		t.Fatal("wheel did not scroll the first result set")
+	}
+	host.Handle(tea.KeyPressMsg{Code: '0', Text: "0"})
+	paintFrame(host, testW, testH)
+	if s.Query() != "file0" || s.ViewState().Offset != 0 {
+		t.Fatalf("new query kept the old viewport: %+v", s.ViewState())
+	}
+}
+
 func TestKeyboardNavigationFollowsSelectionPastViewport(t *testing.T) {
 	s, host := newTestScreen(t, gitItems(40))
 	paintFrame(host, testW, testH)

@@ -52,8 +52,8 @@ func (e *relaunchExit) ExitCode() int { return e.code }
 
 // olderCoreBusy is a startup that found an older core that cannot stop now.
 type olderCoreBusy struct {
-	image string
-	cause error
+	image, profile string
+	cause          error
 }
 
 func (e *olderCoreBusy) Error() string { return e.cause.Error() }
@@ -187,5 +187,8 @@ func runFallbackShell(home string, busy *olderCoreBusy) (int, error) {
 	fmt.Fprintf(shellMessageOutput(), "Crude %s is installed, but the running Crude still has work. "+
 		"This window opens the running version. Crude %s starts when that work ends and its windows close.\n",
 		buildinfo.Version, buildinfo.Version)
-	return runForeground(busy.image, os.Args[1:], shellEnv(home, fallbackShellEnv+"=1"))
+	// Older programs may not know how to allocate a second desktop slot.
+	// Pass the exact one we just released, without re-parsing the selection.
+	args := append([]string{"--client-profile", busy.profile}, os.Args[1:]...)
+	return runForeground(busy.image, args, shellEnv(home, fallbackShellEnv+"=1"))
 }

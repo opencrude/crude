@@ -9,6 +9,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/editor"
 	"crude/tui/rendering"
+	"crude/tui/screens/imageviewer"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellchat"
 	"crude/tui/surface"
@@ -75,6 +76,8 @@ type Screen struct {
 	actions   [3]ui.Component
 	divider   *ui.SplitDivider
 	preview   *shellchat.Screen
+	viewer    *imageviewer.Screen
+	combined  []ui.Component
 	source    ui.Component
 	editor    *editor.Editor
 	links     rendering.MarkdownLinks
@@ -87,6 +90,7 @@ type Screen struct {
 	request    Request // the last request; Text is not kept
 	requested  bool
 	requestSeq uint64
+	appliedSeq uint64
 
 	// The positions last synchronized. A side that moved since then leads;
 	// the other side follows it.
@@ -120,6 +124,10 @@ func New(th *theme.Theme, id ui.ComponentID, kind Kind, mode Mode, deliver func(
 	s.divider.SetColorRole(ui.ColorBorder)
 	s.preview = shellchat.NewWithID(th, ui.NewID(id, "preview"))
 	s.preview.SetDocument(true)
+	if kind == SVG {
+		s.viewer = imageviewer.NewWithID(th, ui.NewID(id, "drawing"))
+		s.combined = append(s.actions[:], s.viewer.TakeToolbar()...)
+	}
 	s.SetMode(mode)
 	s.SetTokens(s.tokens)
 	return s
@@ -131,6 +139,9 @@ func (s *Screen) Bind(source ui.Component, ed *editor.Editor, links rendering.Ma
 	if s.editor != ed {
 		s.requested, s.requestSeq, s.doc = false, 0, nil
 		s.preview.SetMessages(nil, shellchat.PaintParams{})
+		if s.viewer != nil {
+			s.viewer.SetImage(nil, nil)
+		}
 		if ed != nil {
 			s.anchor, s.syncedCaret = ed.TopLine(), ed.CursorLine()
 		}
@@ -157,7 +168,7 @@ func (s *Screen) SetMode(mode Mode) {
 	if mode != Preview && mode != Split && mode != Source {
 		mode = Preview
 	}
-	if s.mode != mode && s.doc != nil && s.editor != nil {
+	if s.kind != SVG && s.mode != mode && s.doc != nil && s.editor != nil {
 		switch {
 		case s.mode == Preview:
 			// The preview was the only view: the editor opens where the
@@ -183,9 +194,32 @@ func (s *Screen) SetMode(mode Mode) {
 // Preview returns the rendered document's screen.
 func (s *Screen) Preview() *shellchat.Screen { return s.preview }
 
+// Viewer returns the zoomable drawing when this tab has an SVG preview.
+func (s *Screen) Viewer() *imageviewer.Screen {
+	if s.mode == Source || s.doc == nil || s.doc.Drawing == nil {
+		return nil
+	}
+	return s.viewer
+}
+
+// PreviewFocus is the primary keyboard target of the rendered file.
+func (s *Screen) PreviewFocus() ui.ComponentID {
+	if v := s.Viewer(); v != nil {
+		return v.ID()
+	}
+	return s.preview.ID()
+}
+
+func (s *Screen) toolbar() []ui.Component {
+	if s.viewer != nil && s.mode != Source {
+		return s.combined
+	}
+	return s.actions[:]
+}
+
 // ToolbarOwnsFocus reports whether one of this preview's visible actions has focus.
 func (s *Screen) ToolbarOwnsFocus(id ui.ComponentID) bool {
-	for _, button := range s.actions {
+	for _, button := range s.toolbar() {
 		if button.ID() == id && !button.Bounds().Empty() {
 			return true
 		}
@@ -196,22 +230,23 @@ func (s *Screen) ToolbarOwnsFocus(id ui.ComponentID) bool {
 // NextPreviewFocus moves between the read-only document and its visible actions.
 // The editable source handles Tab as normal text input instead.
 func (s *Screen) NextPreviewFocus(current ui.ComponentID, backward bool) ui.ComponentID {
+	actions := s.toolbar()
 	i, step := -1, 1
 	if backward {
-		i, step = len(s.actions), -1
+		i, step = len(actions), -1
 	}
-	for at, button := range s.actions {
+	for at, button := range actions {
 		if button.ID() == current {
 			i = at
 			break
 		}
 	}
-	for i += step; i >= 0 && i < len(s.actions); i += step {
-		if button := s.actions[i]; !button.Bounds().Empty() {
+	for i += step; i >= 0 && i < len(actions); i += step {
+		if button := actions[i]; !button.Bounds().Empty() {
 			return button.ID()
 		}
 	}
-	return s.preview.ID()
+	return s.PreviewFocus()
 }
 
 // Document returns the rendering on screen, or nil before the first one.
@@ -258,6 +293,9 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 	s.divider.SetTokens(tokens)
 	s.preview.SetTokens(tokens)
+	if s.viewer != nil {
+		s.viewer.SetTokens(tokens)
+	}
 }
 
 // arrange computes the strip, editor, divider and preview areas, local to
@@ -297,7 +335,7 @@ func (s *Screen) Arrange(r ui.Rect) {
 }
 
 func (s *Screen) Children() []ui.Component {
-	children := append([]ui.Component(nil), s.actions[:]...)
+	children := append([]ui.Component(nil), s.toolbar()...)
 	if s.source != nil && !s.parts.source.Empty() {
 		children = append(children, s.source)
 	}
@@ -306,6 +344,9 @@ func (s *Screen) Children() []ui.Component {
 	}
 	if !s.parts.preview.Empty() {
 		children = append(children, s.preview)
+		if v := s.Viewer(); v != nil {
+			children = append(children, v)
+		}
 	}
 	return children
 }
@@ -318,11 +359,24 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.Arrange(r)
 	toolbar := s.parts.strip
 	toolbar.X, toolbar.W = ui.ContentInset(toolbar.W, s.tokens.PadLR())
-	panelchrome.LayoutViewerActions(ctx, toolbar, s.actions[:])
+	panelchrome.LayoutViewerActions(ctx, toolbar, s.toolbar())
 	if s.source != nil {
 		s.source.Layout(ctx, s.parts.source)
 	}
-	s.preview.Layout(ctx, s.parts.preview)
+	status, drawing := s.previewAreas()
+	s.preview.Layout(ctx, status)
+	if s.viewer != nil {
+		s.viewer.Layout(ctx, drawing)
+	}
+}
+
+func (s *Screen) previewAreas() (ui.Rect, ui.Rect) {
+	p := s.parts.preview
+	if s.Viewer() == nil || p.Empty() {
+		return p, ui.Rect{}
+	}
+	rows := min(s.doc.Height, max(0, p.H-1))
+	return ui.Rect{X: p.X, Y: p.Y, W: p.W, H: rows}, ui.Rect{X: p.X, Y: p.Y + rows, W: p.W, H: p.H - rows}
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
@@ -344,7 +398,13 @@ func (s *Screen) Handle(ui.EventContext, ui.Event) ui.EventResult { return ui.Ev
 
 func modeAction(mode Mode) string { return "markdownview.show-" + string(mode) }
 
-func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+// HandleAction routes the shared toolbar to the drawing or the document view.
+func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
+	if v := s.Viewer(); v != nil {
+		if result := v.HandleAction(ctx, action); result.Handled {
+			return result
+		}
+	}
 	for _, entry := range modes {
 		if action.ID != modeAction(entry.mode) {
 			continue
@@ -406,7 +466,8 @@ func (s *Screen) Configure(resizing bool) {
 		return
 	}
 	content := s.doc.Height
-	track := content > p.H
+	status, _ := s.previewAreas()
+	track := content > status.H
 	// Compose removes a visible track itself. Cap the paint width at the
 	// same boundary used for wrapping, even while wider rows are retained
 	// during a resize or background reflow.
@@ -414,13 +475,15 @@ func (s *Screen) Configure(resizing bool) {
 	if track {
 		inner += ui.ScrollbarWidth
 	}
-	s.preview.SyncScrollMetrics(p.H, content)
+	s.preview.SyncScrollMetrics(status.H, content)
 	s.preview.SetMessages(s.doc.Rows, shellchat.PaintParams{
 		SourceID:   s.sourceID,
 		Generation: s.generation,
 		Compose:    shellchat.ComposeParams{InnerW: inner, PadLR: pad, Theme: s.th, MainSBVisible: track},
 	})
-	s.syncScroll()
+	if s.kind != SVG {
+		s.syncScroll()
+	}
 }
 
 // Apply installs only the latest request from this screen. The last accepted
@@ -429,13 +492,30 @@ func (s *Screen) Apply(msg RenderedMsg) bool {
 	if msg.projector != s.projector || msg.seq != s.requestSeq || msg.doc == nil {
 		return false
 	}
+	// A delayed first pass must not replace the final pixels.
+	if msg.doc.Refining && s.doc != nil && s.appliedSeq == msg.seq && !s.doc.Refining {
+		return false
+	}
 	if s.doc != nil && s.mode != Split {
 		s.anchor = s.doc.LineForRow(float64(s.preview.ScrollModel().Offset()))
 	}
 	if s.doc != nil && s.doc.Revision != msg.doc.Revision {
 		s.preview.ClearSelection()
 	}
+	previous := s.doc
 	s.doc = msg.doc
+	if s.viewer != nil {
+		if p := s.doc.Drawing; p != nil {
+			resource := p.Resource
+			if previous != nil && previous.Refining && previous.Drawing != nil && s.appliedSeq == msg.seq {
+				resource = resource.Refines(previous.Drawing.Resource)
+			}
+			s.viewer.SetImageResidency(p.Pixels, resource, "")
+		} else {
+			s.viewer.SetImage(nil, nil)
+		}
+	}
+	s.appliedSeq = msg.seq
 	s.generation++
 	s.follow = true
 	return true

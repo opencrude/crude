@@ -14,6 +14,7 @@ import (
 
 	"crude/agent/hostshell"
 	"crude/agent/prompt"
+	"crude/app/internal/corefiles"
 	"crude/app/internal/sshclient"
 	"crude/app/internal/winaccess"
 
@@ -27,6 +28,7 @@ import (
 	"crude/core/remoteconn"
 	"crude/core/shellport/remote"
 	"crude/internal/clientstate"
+	"crude/internal/elevation"
 	"crude/internal/metrics"
 	"crude/internal/perfdata"
 	"crude/internal/retry"
@@ -34,6 +36,7 @@ import (
 	"crude/tui/dataupdate"
 	"crude/tui/desktopnotify"
 	"crude/tui/fileicons"
+	"crude/tui/imagepreview"
 	startuptui "crude/tui/startup"
 	"crude/tui/viewmodel"
 	"crude/types/usertext"
@@ -122,7 +125,7 @@ func shellClientID(profile, namespace string) string {
 	return fmt.Sprintf("shell-%x", sha256.Sum256([]byte(profile+"\x00"+namespace)))
 }
 
-func defaultClientProfile() (string, error) {
+func defaultClientProfile(localSelection bool) (string, error) {
 	host, err := os.Hostname()
 	if err != nil {
 		return "", err
@@ -146,6 +149,11 @@ func defaultClientProfile() (string, error) {
 			identity = strings.TrimSpace(string(output))
 		}
 	}
+	if identity == "" && localSelection {
+		// Explorer can start the system console without a terminal ID or
+		// a tty program. The profile store is already private to this user.
+		identity = "desktop"
+	}
 	if identity == "" {
 		return "", errors.New("cannot identify a stable terminal profile; specify --client-profile NAME")
 	}
@@ -156,6 +164,25 @@ type shellDraftProfile struct {
 	store      *clientstate.Store
 	attachment clientstate.Attachment
 	lock       *flock.Flock
+}
+
+// A local file or folder launch can share its inherited terminal ID with
+// another window. Claim the first free durable slot with the same OS lock
+// as every other shell. Named profiles and restart destinations are exact.
+func openInvocationProfile(home, profile string, flags CLIFlags) (*shellDraftProfile, error) {
+	if profile != "" {
+		return openShellDraftProfile(home, profile)
+	}
+	localSelection := flags.Path != "" && flags.SSHHost == "" && flags.CoreHandover == "" && flags.WebShell == ""
+	base, err := defaultClientProfile(localSelection)
+	if err != nil {
+		return nil, err
+	}
+	drafts, err := openShellDraftProfile(home, base)
+	for slot := 2; localSelection && errors.Is(err, ErrClientProfileBusy); slot++ {
+		drafts, err = openShellDraftProfile(home, fmt.Sprintf("%s-window-%d", base, slot))
+	}
+	return drafts, err
 }
 
 func openShellDraftProfile(home, profile string) (*shellDraftProfile, error) {
@@ -227,6 +254,15 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 		fmt.Fprintln(shellMessageOutput(), "Waiting for the updated Crude to start…")
 	}
 	fileicons.Warm()
+	// Overlap compilation with core connection and startup, not the user's
+	// first click. This process-wide renderer sees no workspace or document.
+	warmCtx, stopWarm := context.WithCancel(context.Background())
+	warmed := make(chan struct{})
+	go func() {
+		defer close(warmed)
+		_ = imagepreview.WarmSVG(warmCtx, svgCacheDirectory(home))
+	}()
+	defer func() { stopWarm(); <-warmed }()
 	for attempt := 0; ; attempt++ {
 		var next coreRestartExit
 		err := runConnectedShellAttachment(home, root, resumeID, profile, flags, &next)
@@ -262,25 +298,37 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 	}
 }
 
+// The compiled module is executable. Never load a cache on an elevated
+// process or from a shared, linked or foreign-owned profile.
+func svgCacheDirectory(home string) string {
+	dir := filepath.Join(DataDir(home), "svg-cache")
+	if elevation.Elevated() || restartPrivateDirs(home, dir) != nil {
+		return ""
+	}
+	if err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return corefiles.ValidatePath(path, entry.IsDir())
+	}); err != nil {
+		return ""
+	}
+	return dir
+}
+
 func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLIFlags, next *coreRestartExit) (result error) {
 	if err := validateConnectedInvocation(flags); err != nil {
 		return err
 	}
-	if profile == "" {
-		var err error
-		profile, err = defaultClientProfile()
-		if err != nil {
-			return err
-		}
-	}
-	drafts, err := openShellDraftProfile(home, profile)
+	drafts, err := openInvocationProfile(home, profile, flags)
 	for winaccess.Retry(DataDir(home), err) {
-		drafts, err = openShellDraftProfile(home, profile)
+		drafts, err = openInvocationProfile(home, profile, flags)
 	}
 	if err != nil {
 		return fmt.Errorf("open private composer profile: %w", err)
 	}
 	defer func() { result = errors.Join(result, drafts.Close()) }()
+	profile = drafts.attachment.ClientID
 	lg, err := openShellLog(home)
 	for winaccess.Retry(DataDir(home), err) {
 		lg, err = openShellLog(home)
@@ -359,7 +407,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			}
 			if owner, ownerErr := readCoreOwner(home); ownerErr == nil && !isFallbackShell() {
 				lg.Info("UPDATE", "fallback_shell", "image", owner.Executable)
-				return &olderCoreBusy{image: owner.Executable, cause: err}
+				return &olderCoreBusy{image: owner.Executable, profile: profile, cause: err}
 			}
 			break
 		}

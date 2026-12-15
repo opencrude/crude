@@ -15,6 +15,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/app/internal/desktop"
 	"crude/core/coreprotocol"
 	"crude/insight/catalog"
 	"crude/internal/buildinfo"
@@ -78,6 +79,7 @@ type CLIFlags struct {
 
 // ParseFlags parses os.Args flags into CLIFlags.
 func ParseFlags() CLIFlags {
+	desktopFlag := flag.String("desktop", "", "Install or remove file manager actions for this user. Use --desktop install or --desktop remove.")
 	if runtime.GOOS == "windows" {
 		flag.Bool("install", false, "Install this release for the current Windows user. Use --install [--yes] by itself.")
 	}
@@ -115,6 +117,10 @@ func ParseFlags() CLIFlags {
 	diagnosticsReportFlag := flag.Bool("diagnostics-report", false, "Save a diagnostics report for a bug report: logs, crash reports and the running core's state. Print its path and exit")
 	webShellFlag := flag.String("web-shell", "", "Internal: run the shell the core hosts for one paired browser device (the core starts it)")
 	flag.Parse()
+	if *desktopFlag != "" {
+		fmt.Fprintln(os.Stderr, "Use crude --desktop install or crude --desktop remove by itself.")
+		os.Exit(2)
+	}
 	if f := flag.Lookup("install"); f != nil && f.Value.String() == "true" {
 		fmt.Fprintln(os.Stderr, "Use crude.exe --install [--yes] by itself.")
 		os.Exit(2)
@@ -328,6 +334,9 @@ func ResolveResume(flags CLIFlags) (string, error) {
 
 // Main is the app-layer entry point: parse flags, resolve config, run IDE.
 func Main() int {
+	if code, handled := desktopCommand(os.Args[1:]); handled {
+		return code
+	}
 	flags := ParseFlags()
 	if flags.Version {
 		fmt.Println(buildinfo.VersionString())
@@ -452,6 +461,17 @@ func Main() int {
 	if code, handled := handleSessionCommands(os.Stderr, flags, home, projectDir); handled {
 		return code
 	}
+	// Only the installed local shell owns desktop repair. In particular a
+	// staged core or an older fallback shell must never register its image.
+	if flags.WebShell == "" && flags.CoreHandover == "" && !isFallbackShell() {
+		if program, err := os.Executable(); err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if err := desktop.Apply(ctx, program, desktop.Launch); err != nil {
+				fmt.Fprintln(os.Stderr, "Crude could not update desktop integration. Run crude --desktop install to repair it:", err)
+			}
+			cancel()
+		}
+	}
 	resumeID := flags.Resume
 	// Do not load credentials, configure network policy or open session storage
 	// in the shell. All application state is owned by the connected core.
@@ -469,6 +489,38 @@ func Main() int {
 		return 1
 	}
 	return 0
+}
+
+// desktopCommand handles desktop maintenance without opening a core or a
+// project. Treat every argument after --desktop-open as a literal path.
+func desktopCommand(args []string) (int, bool) {
+	if len(args) == 0 || args[0] != "--desktop" && args[0] != "--desktop-open" {
+		return 0, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	program, err := os.Executable()
+	if err == nil {
+		switch {
+		case args[0] == "--desktop-open":
+			err = desktop.Open(ctx, program, args[1:])
+		case len(args) == 2:
+			err = desktop.Apply(ctx, program, desktop.Mode(args[1]))
+		default:
+			fmt.Fprintln(os.Stderr, "Use crude --desktop install or crude --desktop remove.")
+			return 2, true
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Crude:", err)
+		return 1, true
+	}
+	if args[0] == "--desktop" && args[1] == "install" {
+		fmt.Println("Installed Open with Crude and the Crude fonts for this user.")
+	} else if args[0] == "--desktop" && args[1] == "remove" {
+		fmt.Println("Removed the Crude file manager actions.")
+	}
+	return 0, true
 }
 
 func crashReportRole(flags CLIFlags) string {

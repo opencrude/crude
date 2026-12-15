@@ -10,11 +10,12 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Ghostty loads the legacy file before config.ghostty. Repeated families are
+// ghosttyFamilies returns the primary family and then its fallbacks. Ghostty
+// loads the legacy file before config.ghostty. Repeated families are
 // fallbacks, and an empty assignment resets the list. Never treat Crude RTL
 // or an installed but unselected font as the primary face.
-func ghosttyFamily(paths ...string) string {
-	var family string
+func ghosttyFamilies(paths ...string) []string {
+	var families []string
 	for _, path := range paths {
 		for line := range strings.Lines(profileText(path)) {
 			key, value, ok := strings.Cut(line, "=")
@@ -23,16 +24,18 @@ func ghosttyFamily(paths ...string) string {
 			}
 			switch strings.TrimSpace(key) {
 			case "config-file":
-				return "" // the effective profile depends on a separate file
+				return nil // the effective profile depends on a separate file
 			case "font-family":
 				value = strings.Trim(strings.TrimSpace(value), `"`)
-				if value == "" || family == "" {
-					family = value
+				if value == "" {
+					families = nil
+				} else {
+					families = append(families, value)
 				}
 			}
 		}
 	}
-	return family
+	return families
 }
 
 func kittyFamily(path string) string {

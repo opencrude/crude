@@ -306,21 +306,61 @@ func TestSVGFileOpensWithItsDrawing(t *testing.T) {
 	initTestSVGRenderer(t)
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 120, 32)
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
+	app.refreshPaneImageGraphics()
 	md, sink := openMarkdownFile(t, app, ws.RootPath, "logo.svg", svgDiagram)
 	if md.Kind() != markdownview.SVG {
 		t.Fatal("the SVG file did not open its drawing")
 	}
-	pumpMarkdown(t, app, sink, func() bool { return pictureRows(md.Document()) > 0 })
+	pumpMarkdown(t, app, sink, func() bool { return !md.Document().Refining && len(app.View().Images) == 1 })
+	mode, ok := app.screenRectOf(ui.NewID(ui.NewID(md.ID(), "toolbar"), string(markdownview.Preview)))
+	zoom, found := app.screenRectOf(ui.NewID(md.Viewer().ID(), "zoom-in"))
+	if !ok || !found || mode.Empty() || zoom.Empty() || mode.Y != zoom.Y || mode.X+mode.W > zoom.X {
+		t.Fatalf("SVG controls are not on one strip: %v, %v", mode, zoom)
+	}
 	if _, width := ui.ContentInset(md.PreviewRect().W, app.Theme.Spacing.PadLR); md.Document().Width != width {
 		t.Fatalf("the first SVG render used %d of %d columns", md.Document().Width, width)
 	}
 	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "640 × 320 pixels") || strings.Contains(text, "does not show") {
 		t.Fatalf("the preview lost its size or part of the drawing:\n%s", text)
 	}
+	before := app.View().Images[0]
+	gesture := func(msg tea.Msg) tea.ImagePlacement {
+		_, cmd := app.Update(msg)
+		runAppCommand(t, app, cmd)
+		app.presentImmediateFrame()
+		view := app.View()
+		if len(view.Images) != 1 || view.Images[0].Image != before.Image {
+			t.Fatal("lost or re-encoded SVG during navigation")
+		}
+		return view.Images[0]
+	}
+	zoomed := gesture(tea.KeyPressMsg{Code: '+', Text: "+"})
+	if zoomed.Columns <= before.Columns {
+		t.Fatal("SVG did not zoom")
+	}
+	if fit := gesture(tea.KeyPressMsg{Code: '0', Text: "0"}); fit.Columns != before.Columns {
+		t.Fatal("SVG fit did not reset the view")
+	}
+	gesture(tea.MouseClickMsg{X: zoom.X + 1, Y: zoom.Y, Button: tea.MouseLeft})
+	if clicked := gesture(tea.MouseReleaseMsg{X: zoom.X + 1, Y: zoom.Y, Button: tea.MouseLeft}); clicked.Columns <= before.Columns {
+		t.Fatal("shared toolbar did not deliver the zoom action")
+	}
+	gesture(tea.KeyPressMsg{Code: '0', Text: "0"})
+	r := app.mainScreenRect(md.PreviewRect())
+	if zoom := gesture(tea.MouseWheelMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseWheelUp}); zoom.Columns <= before.Columns {
+		t.Fatal("SVG wheel did not zoom")
+	}
+	if app.EditorState.Editor.Value() != svgDiagram || app.EditorState.Editor.Modified() {
+		t.Fatal("navigation changed the SVG source")
+	}
 	if !app.setMarkdownMode(markdownview.Source) {
 		t.Fatal("the SVG tab has no Source view")
 	}
 	app.View()
+	if len(app.View().Images) != 0 {
+		t.Fatal("SVG image remained over the source")
+	}
 	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "<rect") {
 		t.Fatalf("Source does not show the SVG text:\n%s", text)
 	}

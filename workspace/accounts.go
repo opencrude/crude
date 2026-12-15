@@ -144,12 +144,14 @@ func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL,
 // PreparePlanUsage captures the saved account's connection on the owner
 // thread; only the returned operation reads the network. It reports the
 // subscription plan's usage windows, credits and redeemable usage resets.
-func (w *Workspace) PreparePlanUsage(accountID string) func(context.Context) (accounting.PlanUsage, error) {
+func (w *Workspace) PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error) {
 	p, err := w.planConnection(accountID)
 	if err != nil {
 		return func(context.Context) (accounting.PlanUsage, error) { return accounting.PlanUsage{}, err }
 	}
-	return p.PlanUsage
+	return func(ctx context.Context) (accounting.PlanUsage, error) {
+		return p.PlanUsage(ctx, read)
+	}
 }
 
 // PreparePlanReset captures the saved account for one usage-reset redeem.
@@ -173,7 +175,7 @@ func (w *Workspace) planConnection(accountID string) (*provider.Provider, error)
 	if !ok {
 		return nil, provider.PlanUsageError("Save the account before you read its plan usage.")
 	}
-	if !provider.PlanUsageSupported(account.Connection) {
+	if account.OAuth == nil || !provider.PlanUsageSupported(account.Connection) {
 		return nil, provider.PlanUsageError("This account does not report plan usage.")
 	}
 	return cfg.ConnectionProvider(accountID)

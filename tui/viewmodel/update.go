@@ -62,6 +62,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/tui/wm"
+	"crude/types/accounting"
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/statuscenter"
@@ -764,6 +765,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.windowManager != nil {
 			m.windowManager.ConstrainViewport(msg.Width, msg.Height)
 			m.fitWorkspaceSwitcher()
+			m.refreshUsageMenu()
 		}
 		if initialSize && m.ActiveSession != nil {
 			if err := m.ActiveSessionConnectionIssue(); err != nil {
@@ -785,6 +787,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.TerminalWidthProfileMsg:
 		m.applyTerminalWidthProfile(msg)
+		if msg.Changed {
+			m.refreshUsageMenu()
+		}
 	case tea.ModeReportMsg:
 		m.handleHostBidiReport(msg)
 	case tea.TerminalVersionMsg:
@@ -1519,11 +1524,21 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd := m.applyTreePathSearchResult(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case pickerLookupFailure:
+		if msg.intent.ValidFor(m.FilePicker) {
+			m.FilePicker.SetError(errors.New(msg.reason))
+			m.markFilePickerDirty()
+			m.Feedback.NotifyError(msg.reason)
+		}
 	case filepickerscreen.NavigateMsg:
 		if !msg.ValidFor(m.FilePicker) {
 			break
 		}
 		m.invalidatePathSearch(msg.Target)
+		if msg.Resolve {
+			cmds = append(cmds, m.resolvePickerPath(msg))
+			break
+		}
 		if cmd := m.beginDirectoryAsyncLoadFor(msg.Target, msg.Path, msg.Intent()); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
@@ -1575,7 +1590,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 			if paneOwner != nil {
 				if paneOwner.generation == m.workspaces.switchGen.Load() {
-					cmds = append(cmds, m.openPaneFiles(paths, paneOwner.group))
+					cmds = append(cmds, m.openPaneFilesChecked(context.Background(), paths, paneOwner.group, true))
 				}
 				break
 			}
@@ -1788,7 +1803,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyHeaderUsage(msg))
 	case settingsui.PlanUsageRequestMsg:
 		// Prepare captures the account on Update; only the command reads.
-		request, read := msg, m.ws.PreparePlanUsage(msg.AccountID)
+		request, read := msg, m.ws.PreparePlanUsage(msg.AccountID, accounting.PlanDetails)
 		cmds = append(cmds, func() tea.Msg {
 			usage, err := read(context.Background())
 			result := settingsui.PlanUsageResultMsg{Target: request.Target, AccountID: request.AccountID, Generation: request.Generation, Usage: usage}
@@ -1808,6 +1823,15 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			return result
 		})
 	case settingsui.PlanUsageResultMsg:
+		if msg.Problem == "" && m.settingsOwner(msg.Target) != nil && msg.Target.AcceptsPlanUsage(msg) {
+			m.loadHeaderUsage()
+			for _, a := range m.errand.usage.accounts {
+				if a.id == msg.AccountID {
+					m.showHeaderUsage(a, msg.Usage, false)
+					break
+				}
+			}
+		}
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.PlanResetResultMsg:
 		m.resetHeaderUsage()

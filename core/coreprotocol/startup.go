@@ -1,6 +1,8 @@
 package coreprotocol
 
 import (
+	"crude/workspace/folderkind"
+
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace/projectstore"
@@ -48,6 +50,7 @@ type StartupBrowseRequest struct {
 }
 
 type StartupBrowseResult struct {
+	Places     []folderkind.Place     `json:"places,omitempty"`
 	Drives     []string               `json:"drives,omitempty"`
 	Path       string                 `json:"path"`
 	Entries    []ClientDirectoryEntry `json:"entries"`

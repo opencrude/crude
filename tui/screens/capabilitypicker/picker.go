@@ -1,6 +1,7 @@
 package capabilitypicker
 
 import (
+	"crude/text/textsearch"
 	"fmt"
 	"slices"
 	"sort"
@@ -98,7 +99,7 @@ func New(th *theme.Theme, snapshot captypes.Snapshot) *Screen {
 		disabled: map[string]bool{}, pending: map[string]bool{}, expanded: map[string]bool{}, cards: map[string]*card{}}
 	s.filter = ui.NewFilterField("capability-picker/filter", tokens)
 	s.filter.SetSubmitAction("capability-picker.focus-list")
-	s.filter.OnChanged(func(string) { s.generation++; s.rebuild() })
+	s.filter.OnChanged(func(string) { s.generation++; s.model.ScrollTo(0); s.rebuild() })
 	s.model = ui.NewScrollModel()
 	s.scroll = ui.NewScrollbarControl("capability-picker/scroll", s.model, tokens)
 	s.scroll.SetSurfaceBackground(ui.ColorPopupBg)
@@ -153,7 +154,13 @@ func (s *Screen) lowerNoun() string {
 // SetSessionLabel names the owning session in the heading.
 func (s *Screen) SetSessionLabel(label string) { s.label = strings.TrimSpace(label) }
 
-func (s *Screen) SetQuery(query string) { s.filter.SetValue(query); s.generation++; s.rebuild() }
+// SetQuery starts a new search at the top of the results.
+func (s *Screen) SetQuery(query string) {
+	s.filter.SetValue(query)
+	s.generation++
+	s.model.ScrollTo(0)
+	s.rebuild()
+}
 
 func (s *Screen) SetSnapshot(snapshot captypes.Snapshot) {
 	s.snapshot = snapshot
@@ -203,12 +210,13 @@ func (s *Screen) rebuild() {
 			entries[entry.ID] = entry
 		}
 	}
-	query := strings.ToLower(strings.TrimSpace(s.filter.Value()))
+	query := strings.TrimSpace(s.filter.Value())
+	match := textsearch.CompileFilter(query)
 	var items []item
 	add := func(value item, name, source string, summary []string, entry captypes.Entry, details []fact) {
 		value.name = firstNonEmpty(entry.Name, name, value.id)
 		value.description = strings.Join(strings.Fields(entry.Description), " ")
-		if query != "" && !strings.Contains(strings.ToLower(value.name+" "+value.id+" "+value.description+" "+source), query) {
+		if !match.MatchRow(value.name, value.id, value.description, source) {
 			return
 		}
 		switch {

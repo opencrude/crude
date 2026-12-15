@@ -46,7 +46,7 @@ read the core's current status through the existing projection.
 
 **Development builds are separate.** The existing buildinfo development identity
 is authoritative. These builds make no release-service requests and install
-nothing. The connection popover has a quiet **Dev build** label to the left of
+no updates. The connection popover has a quiet **Dev build** label to the left of
 Connections and Close, if it fits. There is no update prompt, action, or shell
 footer badge. Update policy is useful for installed
 releases, not as a request to replace a source checkout. Errand never checks for
@@ -98,6 +98,63 @@ core heap. A failed scheduled check is logged without a popup; an explicit check
 reports its failure. An installed release is verified with its actual --version.
 The running core and windows keep their version until restart. In-flight work
 prevents the core's idle supervisor from exiting during installation.
+
+## Desktop actions and fonts
+
+Select **Open with Crude** on a local file or folder. Files open in the
+editor. Folders open as workspaces. Both follow [the usual startup and
+trust checks](core-client-protocol.md#startup-before-workspace-attachment).
+Each selected item opens in its own window. The desktop action passes
+literal paths after `--`. It does not choose an account, run a file, or
+change the default application for an extension.
+
+The new window connects to this user's **local** core. It does not send
+the selection to an existing SSH or paired connection. Windows on the same
+local project share its live documents, not a composer draft or focus.
+Opening a folder alongside a file opens the project tree in the new window.
+Menu actions and font installation are per OS account.
+
+| Desktop | Where to look |
+|---|---|
+| Windows Explorer | Right-click a file, folder or drive. Right-click a folder background for **Open Crude here**. On Windows 11 use **Show more options** for classic commands. Explorer starts the executable directly in the system's console host. |
+| GNOME Files, Nemo and Caja | **Scripts → Open with Crude** for local selections |
+| KDE Dolphin | **Open with Crude** in the context menu or **Actions** |
+| Xfce Thunar | **Send To → Open with Crude** |
+| PCManFM with file-manager actions | **Open with Crude** |
+| Other Linux desktops | **Open With** for text and common source formats when the file manager supports XDG application entries. Crude does not register as a default folder browser. |
+| macOS, built from source | **Quick Actions** or **Services → Open with Crude** in Finder. Allow the action to open Terminal when macOS asks. If hidden, enable it in the system's Services settings. |
+
+Linux uses the installed Crude window when available. Otherwise it looks
+for the desktop's terminal launcher, then a terminal that accepts an
+argument list. If none is installed, add a terminal or use `install.sh --gui`.
+Menu positions and session caching depend on the desktop. Reopen the file
+manager if it is still showing an old menu.
+
+`app/internal/desktop` handles these files for the local OS account, not
+the connected project. Both installers and the native Windows setup use the
+final program location. Automatic updates use those same installers.
+The first normal shell launch also registers a portable release, including a
+WinGet copy. Later launches repair missing resources and can adopt a newer
+or relocated program. No release-service check, network install, change to
+PATH or modification of the package manager's files is involved. The
+executable carries both Crude RTL faces, their notices and the desktop icon.
+The optional window terminal and Nerd Font remain installer features.
+
+- `crude --desktop install` enables or repairs these actions for this copy.
+  Run it explicitly for a standalone source build. Do not register a
+  temporary `go run` image.
+- `crude --desktop remove` removes the owned file-manager actions. It leaves
+  fonts, the optional GUI, settings and projects in place. Future updates
+  keep this choice until the next explicit install of the actions.
+
+The desktop record is `desktop.json` under `%LOCALAPPDATA%\Crude\desktop`,
+`$XDG_DATA_HOME/crude` (normally `~/.local/share/crude`), or
+`~/Library/Application Support/Crude`. It identifies the program, the
+opt-out and the file hashes. An existing modified launcher is not replaced.
+Windows uses per-user `Software\Classes` entries with an ownership value.
+On Linux, file-manager commands handle folders separately from the MIME
+application entry. Registering `inode/directory` as an editor type
+[can replace the file manager](https://github.com/zed-industries/zed/pull/16940).
 
 ## Files and retention
 

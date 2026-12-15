@@ -160,8 +160,8 @@ func (l *local) PrepareDraftAccountModels(account provider.Account, baseURL, sta
 	return l.ws.PrepareDraftAccountModels(account, baseURL, standardID)
 }
 
-func (l *local) PreparePlanUsage(accountID string) func(context.Context) (accounting.PlanUsage, error) {
-	return l.ws.PreparePlanUsage(accountID)
+func (l *local) PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error) {
+	return l.ws.PreparePlanUsage(accountID, read)
 }
 
 func (l *local) PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error) {

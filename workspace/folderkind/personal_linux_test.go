@@ -39,6 +39,10 @@ XDG_TEMPLATES_DIR="$HOME"
 	for _, name := range []string{"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"} {
 		assertKind(t, mkdir(t, filepath.Join(home, name)), "")
 	}
+	places := Places()
+	if len(places) != 5 || places[0].Path != home || places[1].Name != "Desktop" || places[1].Path != remote || places[3].Path != filepath.Join(home, "Téléchargements") || places[4].Name != "Pictures" {
+		t.Fatalf("shortcuts ignored redirected folders or duplicated Home: %+v", places)
+	}
 	alias := filepath.Join(t.TempDir(), "alias")
 	if err := os.Symlink(remote, alias); err != nil {
 		t.Fatal(err)

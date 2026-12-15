@@ -164,7 +164,7 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		if err != nil {
 			return bad(err)
 		}
-		out := coreprotocol.StartupBrowseResult{Drives: pathbrowse.Drives(), Path: directory.Path, NextOffset: directory.NextOffset, Truncated: directory.Truncated}
+		out := coreprotocol.StartupBrowseResult{Drives: pathbrowse.Drives(), Places: folderkind.Places(), Path: directory.Path, NextOffset: directory.NextOffset, Truncated: directory.Truncated}
 		for _, entry := range directory.Entries {
 			out.Entries = append(out.Entries, coreprotocol.ClientDirectoryEntry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir, IsSymlink: entry.IsSymlink})
 		}

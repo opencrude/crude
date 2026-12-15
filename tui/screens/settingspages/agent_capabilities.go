@@ -1,6 +1,7 @@
 package settingspages
 
 import (
+	"crude/text/textsearch"
 	"maps"
 	"slices"
 	"strings"
@@ -21,13 +22,14 @@ func (c *agentCatalog) capabilityRole() string {
 
 func (c *agentCatalog) syncToolPage() {
 	var fields []*ui.FieldState
-	query := strings.ToLower(c.toolFilter.Value())
+	query := c.toolFilter.Value()
+	match := textsearch.CompileFilter(query)
 	for _, field := range c.draft.Fields() {
 		isTool := strings.HasPrefix(field.ID, "agent-tool") || strings.HasPrefix(field.ID, "agent-skill") || field.ID == "agent-file-ownership"
 		if !isTool {
 			continue
 		}
-		if query != "" && (strings.HasPrefix(field.ID, "agent-tool/") || strings.HasPrefix(field.ID, "agent-skill/")) && !strings.Contains(strings.ToLower(field.ID+" "+field.Label+" "+field.Description), query) {
+		if (strings.HasPrefix(field.ID, "agent-tool/") || strings.HasPrefix(field.ID, "agent-skill/")) && !match.MatchRow(field.ID, field.Label, field.Description) {
 			continue
 		}
 		fields = append(fields, field)

@@ -4,6 +4,7 @@ import (
 	"sort"
 
 	"crude/tui/chatprojection"
+	"crude/tui/ui"
 )
 
 // Block locates one rendered top-level block.
@@ -14,6 +15,9 @@ type Block struct {
 
 // Document is one immutable rendering of a source revision at one width.
 type Document struct {
+	// Drawing holds an SVG's immutable pixels, separate from its status rows.
+	Drawing  *ui.Picture
+	Refining bool // an initial drawing while full resolution is prepared
 	Rows     []chatprojection.MessageRow
 	Blocks   []Block
 	Lines    int // source lines

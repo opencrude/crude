@@ -55,6 +55,7 @@ type liveEditorState struct {
 	resolve         *document.Resolution
 	resolveRevision uint64
 	firstSavePath   string
+	permission      *savePermissionRetry
 }
 
 // Only the exclusive post-program flush can supply this alternative source
@@ -128,19 +129,21 @@ func (r *liveDocumentRefs) releaseCmd(id string) tea.Cmd {
 }
 
 type liveEditorResult struct {
-	owner        shellport.Workspace
-	generation   uint64
-	ed           *editor.Editor
-	state        *liveEditorState
-	kind         string
-	receipt      document.Receipt
-	sync         document.SyncResult
-	snapshot     document.Snapshot
-	undo         *editor.DocumentUndoIntent
-	err          error
-	requestID    string
-	saveRevision uint64
-	reason       docsave.Reason
+	owner         shellport.Workspace
+	generation    uint64
+	ed            *editor.Editor
+	state         *liveEditorState
+	kind          string
+	receipt       document.Receipt
+	sync          document.SyncResult
+	snapshot      document.Snapshot
+	undo          *editor.DocumentUndoIntent
+	err           error
+	requestID     string
+	saveRevision  uint64
+	localRevision uint64
+	protected     bool
+	reason        docsave.Reason
 	// resend re-attaches this exact request by its identity. The core returns
 	// the outcome it recorded, or admits the request once if it never arrived.
 	// It is never sent under a new identity.
@@ -382,9 +385,25 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 			msg.requestID = fmt.Sprintf("save-%x", rand.Uint64())
 			reason := state.reason
 			msg.reason = reason
+			msg.saveRevision, msg.localRevision = ds.Revision, ed.Revision()
 			snapshotCommands, _ := msg.owner.(shellport.LiveDocumentCommands)
 			directory, name, encoding := state.saveDirectory, state.saveName, state.saveEncoding
 			state.saveDirectory, state.saveName = "", ""
+			if retry := state.permission; retry != nil {
+				state.permission = nil
+				if !m.currentSaveRetry(retry) || reason != docsave.Manual {
+					m.rejectStaleSave(retry)
+					continue
+				}
+				msg.protected = true
+				if directory != "" {
+					msg.kind = "save-untitled"
+				}
+				operation = func(ctx context.Context) {
+					msg.snapshot, msg.err = retry.port.SaveWithPermission(ctx, ds.DocumentID, ds.Revision, directory, name, encoding, retry.refusal, msg.requestID)
+				}
+				break
+			}
 			if directory != "" {
 				saver, ok := msg.owner.(shellport.UntitledDocumentSaver)
 				if !ok {
@@ -392,7 +411,6 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 					continue
 				}
 				msg.kind = "save-untitled"
-				msg.saveRevision = ds.Revision
 				operation = func(ctx context.Context) {
 					msg.snapshot, msg.err = saver.SaveUntitledDocument(ctx, ds.DocumentID, ds.Revision, directory, name, encoding, msg.requestID)
 				}
@@ -434,7 +452,11 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 			var once sync.Once
 			state.start = func() tea.Msg {
 				once.Do(func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					limit := 30 * time.Second
+					if msg.protected {
+						limit = 2 * time.Minute
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), limit)
 					defer cancel()
 					operation(ctx)
 					done <- msg
@@ -610,6 +632,10 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			}
 			return
 		}
+		if fault != nil && fault.Code == coreprotocol.FaultSavePermission && msg.reason == docsave.Manual && !msg.protected && (msg.kind == "save" || msg.kind == "save-untitled") {
+			m.offerSavePermission(msg, fault.Message)
+			return
+		}
 		switch msg.kind {
 		case "edit", "undo":
 			if !definitive {
@@ -649,6 +675,9 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			return
 		case "save-untitled":
 			message := "Could not save. Check the folder and file name."
+			if msg.protected && fault != nil {
+				message = fault.Message
+			}
 			if fault != nil && fault.Code == "destination_exists" {
 				if m.prepareUntitledOverwrite(ed, msg.saveRevision) {
 					return

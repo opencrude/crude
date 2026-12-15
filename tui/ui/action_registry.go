@@ -634,7 +634,7 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "terminal.toggle",
 		Label:       "Toggle Terminal",
-		Icon:        ActionIcon{Text: "$", Nerd: "\uea85"},
+		Icon:        TerminalIcon,
 		Description: "focus the last terminal or open a new one",
 		Category:    "View",
 		Bindings: []KeyBinding{
@@ -750,13 +750,13 @@ var defaultActions = []*ActionDef{
 		Category: "View"},
 	{ID: "lsp.inlayRefresh", Label: "Refresh Inlay Hints", Icon: ActionIcon{Text: ",", Nerd: "\ueb37"}, Description: "update the inline hints for the visible lines",
 		Category: "View"},
-	{ID: "lsp.problems", Label: "Problems", Icon: ActionIcon{Text: "E", Nerd: "\uea6c"}, Description: "show errors and warnings in the workspace", Category: "View"},
+	{ID: "lsp.problems", Label: "Problems", Icon: ProblemsIcon, Description: "show errors and warnings in the workspace", Category: "View"},
 
 	// ─── System (sessions, undo, theme, copy) ────────────────────────
 	{
 		ID:          "performance.open",
 		Label:       "Performance",
-		Icon:        ActionIcon{Text: "p", Nerd: "\ueb31"},
+		Icon:        PerformanceIcon,
 		Description: "live UI, core, agent and service performance with a diagnosis",
 		Category:    "View",
 	},
@@ -1055,6 +1055,12 @@ var defaultActions = []*ActionDef{
 	{ID: "pane.close", Label: "Close Empty Pane", Category: "View", Contextual: true},
 	{ID: "pane.grow", Label: "Grow Pane", Category: "View", Bindings: []KeyBinding{{Key: "ctrl+alt+="}}, HintKey: "Ctrl+Alt+=", Contextual: true},
 	{ID: "pane.shrink", Label: "Shrink Pane", Category: "View", Bindings: []KeyBinding{{Key: "ctrl+alt+-"}}, HintKey: "Ctrl+Alt+-", Contextual: true},
-	{ID: "pane.open-file", Label: "Open File in Pane", Category: "File", Contextual: true},
+	{
+		ID: "pane.open-file", Label: "Open File", Category: "File",
+		Description: "open a file in this pane, inside or outside the workspace",
+		Icon:        ActionIcon{Text: "O", Nerd: "\uf07c"},
+		Bindings:    []KeyBinding{{Key: "ctrl+p"}, {Mod: tea.ModCtrl, Code: 'p'}},
+		HintKey:     "Ctrl+P",
+	},
 	{ID: "pane.new-session", Label: "New Session in Pane", Category: "Agent", Bindings: []KeyBinding{{Key: "ctrl+alt+n"}}, HintKey: "Ctrl+Alt+N", Contextual: true},
 }

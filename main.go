@@ -12,9 +12,13 @@ import (
 	"crude/app"
 	"crude/internal/clipboard"
 	"crude/internal/console"
+	"crude/workspace/docsave"
 )
 
 func main() {
+	if code, handled := docsave.RunHelper(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	if code, handled := app.PrepareProcess(os.Args[1:]); handled {
 		os.Exit(code)
 	}

@@ -436,6 +436,10 @@ func (w *sixelWork) known(image uint32) bool {
 	return false
 }
 
+func (w *sixelWork) hasPreview(img *TerminalImage) bool {
+	return w.known(img.ID()) || img.preview != 0 && w.known(img.preview)
+}
+
 // evict drops least recently used rasters over the cache bounds. Rasters
 // painted by the latest prepare call are never evicted.
 func (w *sixelWork) evict(fresh *sixelBase) {
@@ -544,7 +548,7 @@ func (w *sixelWork) ready(tiles []sixelTile, out []sixelPrepared) ([]sixelPrepar
 	if !slices.Equal(w.scratch, w.wanted) {
 		out = slices.Grow(out[:0], len(tiles))[:len(tiles)]
 		for i, tile := range tiles {
-			out[i] = sixelPrepared{known: w.known(tile.placement.Image.ID())}
+			out[i] = sixelPrepared{known: w.hasPreview(tile.placement.Image)}
 		}
 		return out, w.revision.Load()
 	}
@@ -563,7 +567,7 @@ func (w *sixelWork) ready(tiles []sixelTile, out []sixelPrepared) ([]sixelPrepar
 		if prepared.base != nil {
 			prepared.base.used = w.clock
 		} else {
-			prepared.known = w.known(tile.placement.Image.ID())
+			prepared.known = w.hasPreview(tile.placement.Image)
 		}
 		out = append(out, prepared)
 	}

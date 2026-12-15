@@ -49,6 +49,8 @@ type actionSpan struct {
 	pillTokens     *TokenSet
 	pillVersion    uint64
 	pillFG, pillBG cell.Color
+	ringPicture    *Picture
+	ringGraphics   ImageGraphics
 }
 
 // Begin starts a new strip layout while keeping retained control identities.
@@ -168,7 +170,17 @@ func (c *actionSpan) Semantics() Semantics {
 	return sem
 }
 
+// AppendImagePlacements publishes only the picture in the retained cells,
+// never a later cache result or an unpainted phase of the activity clock.
+func (c *actionSpan) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
+	if c.ringPicture != nil {
+		out = append(out, c.ringGraphics.Placement(c.ringPicture))
+	}
+	return out
+}
+
 func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
+	c.ringPicture = nil
 	r := c.Bounds()
 	if r.Empty() {
 		return
@@ -221,8 +233,11 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	}
 	x += min(r.W, style.PadLeft)
 	buf.WriteString(x, y, text, fg, bg, attr)
-	if style.Ring.Known && r.W >= 3 && strings.HasPrefix(text, " ") && strings.HasSuffix(text, " ") {
-		style.Ring.paint(buf, x, y, r.W, t, bg)
+	if style.Ring.Known && strings.HasPrefix(text, " ") && strings.HasSuffix(text, " ") {
+		outline := text == style.ActivityText
+		width := min(r.W-style.PadLeft, rendering.VisibleWidth(text))
+		c.ringGraphics = ctx.Images
+		c.ringPicture = style.Ring.paint(buf, x, y, width, t, fg, bg, attr, outline, ctx)
 	}
 	if style.AccentSuffix != "" && !ctx.Focused && !ctx.Hovered {
 		if prefix, ok := strings.CutSuffix(text, style.AccentSuffix); ok {

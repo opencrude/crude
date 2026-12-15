@@ -254,6 +254,7 @@ func scanGitLog(ctx context.Context, scan *bufio.Scanner, root string, limit, of
 	scan.Buffer(make([]byte, 8192), int(gitComparisonLimit))
 	scan.Split(splitGitLogRecord)
 	page := LogPage{RepositoryRoot: root, NextOffset: offset}
+	filter := textsearch.CompileFilter(search)
 	matcher := textsearch.CompileFuzzy(search, false)
 	var scratch []byte
 	for scan.Scan() {
@@ -275,7 +276,12 @@ func scanGitLog(ctx context.Context, scan *bufio.Scanner, root string, limit, of
 		if cap(text) <= 16<<10 {
 			scratch = text
 		}
-		_, _, match := matcher.Match(string(text))
+		var match bool
+		if filter.Regex() {
+			match = filter.Match(string(fields[4]), string(fields[2]), string(fields[0]), string(fields[5]))
+		} else {
+			_, _, match = matcher.Match(string(text))
+		}
 		if match && len(page.Entries) == limit {
 			page.HasMore = true
 			return page, nil // Revisit this candidate on the next page.

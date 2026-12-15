@@ -20,7 +20,7 @@ var xdgDefaults = []struct{ key, name string }{
 	{"XDG_PUBLICSHARE_DIR", "Public"}, {"XDG_TEMPLATES_DIR", "Templates"},
 }
 
-func personalDirectories(home string) ([]string, error) {
+func personalDirectories(home string) ([]Place, error) {
 	config := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(config) {
 		config = ""
@@ -86,11 +86,11 @@ func personalDirectories(home string) ([]string, error) {
 	return xdgPaths(paths), errors.Join(issues...)
 }
 
-func xdgPaths(paths map[string]string) []string {
-	result := make([]string, 0, len(xdgDefaults))
+func xdgPaths(paths map[string]string) []Place {
+	result := make([]Place, 0, len(xdgDefaults))
 	for _, item := range xdgDefaults {
 		if path := paths[item.key]; path != "" {
-			result = append(result, path)
+			result = append(result, Place{Name: item.name, Path: path})
 		}
 	}
 	return result

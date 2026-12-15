@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"crude/tui/placenav"
@@ -20,6 +21,8 @@ import (
 	"crude/tui/screens/markdownview"
 	"crude/tui/window"
 	"crude/types/insight"
+	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace/document"
 	"crude/workspace/fileio"
 )
@@ -309,7 +312,36 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		}
 	}
 	opened := false
+	var failures, evidence []string
+	failed := func(file paneFilePrepared, err error) {
+		if msg.restoring && msg.entryFile != file.requested {
+			return
+		}
+		path := file.requested
+		if path == "" {
+			path = file.path
+		}
+		reason := usertext.Reason(err)
+		switch {
+		case file.modelFile:
+			reason = modelOpenFailure(err)
+		case reason == "" && file.imageFile:
+			reason = "Crude cannot read this image. Check its format and size."
+		case reason == "":
+			reason = "Crude cannot open this file. Check its format and permissions."
+		}
+		if len(msg.files) == 1 && file.modelFile {
+			m.Feedback.NotifyErrorDetail(reason+" "+filepath.Base(path), err.Error())
+			return
+		}
+		failures = append(failures, path+"\n"+reason)
+		evidence = append(evidence, err.Error())
+	}
 	for _, file := range msg.files {
+		if file.err != nil && (file.imageFile || file.modelFile || file.snapshot != nil) {
+			failed(file, file.err)
+			continue
+		}
 		if file.imageFile {
 			if file.imageTab != 0 {
 				current := m.Win.GroupTabByTitle(msg.group, imageTabTitle(file.path))
@@ -317,14 +349,10 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 					continue
 				}
 			}
-			if file.err != nil {
-				if !msg.restoring || msg.entryFile == file.requested {
-					m.Feedback.NotifyError("Could not open image. Check the file and try again.")
-				}
-				continue
-			}
 			if m.showPaneImage(file.path, msg.group, foreground, file.image) {
 				opened = true
+			} else {
+				failed(file, errors.New("image view unavailable"))
 			}
 			continue
 		}
@@ -335,28 +363,16 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 					continue
 				}
 			}
-			if file.err != nil {
-				if !msg.restoring || msg.entryFile == file.requested {
-					m.Feedback.NotifyErrorDetail(modelOpenFailure(file.err), file.err.Error())
-				}
-				continue
-			}
 			if m.showPaneModel(file.path, msg.group, foreground, file.model, file.modelFiles) {
 				opened = true
+			} else {
+				failed(file, errors.New("model view unavailable"))
 			}
 			continue
 		}
 		if file.snapshot != nil {
-			if file.err != nil {
-				if !msg.restoring || msg.entryFile == file.requested {
-					m.Feedback.NotifyFailure("Could not open the file", file.err)
-				}
-				continue
-			}
 			if err := m.installLiveEditor(*file.snapshot); err != nil {
-				if !msg.restoring || msg.entryFile == file.requested {
-					m.Feedback.NotifyFailure("Could not open the file", err)
-				}
+				failed(file, err)
 				m.editor.commands = append(m.editor.commands, msg.refs.releaseCmd(file.snapshot.ID))
 				continue
 			}
@@ -395,15 +411,14 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			continue
 		}
 		if buf == nil && file.err != nil {
-			if !msg.restoring || msg.entryFile == file.requested {
-				m.Feedback.NotifyFailure("Could not open "+filepath.Base(file.path), file.err)
-			}
+			failed(file, file.err)
 			continue
 		}
 		if buf == nil {
 			buf = m.editor.buffers.InstallPrepared(file.buffer)
 		}
 		if buf == nil {
+			failed(file, errors.New("editor buffer unavailable"))
 			continue
 		}
 		m.installEditorBuffer(buf)
@@ -414,6 +429,13 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			}
 			opened = true
 		}
+	}
+	if len(failures) > 0 {
+		title := "Could not open the file"
+		if len(failures) > 1 {
+			title = "Could not open these files"
+		}
+		m.presentOperationIssueWithEvidence(statuscenter.OperationIssue{Title: title, Summary: strings.Join(failures, "\n\n")}, strings.Join(evidence, "\n"))
 	}
 	if a := msg.attachment; a != nil && msg.attachmentCaption && opened && len(msg.files) == 1 {
 		if doc := m.EditorState.Tabs[msg.files[0].path]; doc != nil {

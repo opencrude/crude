@@ -735,9 +735,16 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if m.Win == nil || m.Win.TabCount() == 0 {
 		return nil
 	}
-	hitIndex := m.paneTabAt(mouse.X, mouse.Y)
-	if hitIndex < 0 || hitIndex >= m.Win.TabCount() {
+	group, hitIndex := m.paneRailAt(mouse.X, mouse.Y)
+	if !m.Win.HasGroup(group) {
 		return nil
+	}
+	rail := m.paneOwner(0, group)
+	open := ui.ContextMenuItem{Label: "Open file", Detail: m.menuShortcut("pane.open-file"), Action: rail.action(m, func() { m.openPaneFilePicker(group) })}
+	if hitIndex < 0 || hitIndex >= m.Win.TabCount() {
+		return &ui.ContextMenuState{Title: "Pane", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
+			open, {Label: "New unnamed file", Detail: m.menuShortcut("file.newBuffer"), Action: rail.action(m, func() { m.runDetachedAsyncCmd(m.createPaneUntitled(group)) })},
+		}}}}
 	}
 	tabs := m.Win.Tabs()
 	tab := tabs[hitIndex]
@@ -756,13 +763,17 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(tab.ID))) }),
 	}))
 
+	open.Action = owner.action(m, func() { m.openPaneFilePicker(group) })
+	if !document {
+		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "File", Items: []ui.ContextMenuItem{open}})
+	}
 	// Get tab-specific info.
 	if document {
 		path := tab.Resource.ID
 		if path == "" {
 			path = m.editorPathFromTabTitle(tab.Title)
 		}
-		items := []ui.ContextMenuItem{{Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }}}
+		items := []ui.ContextMenuItem{open, {Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }}}
 		var ed *editor.Editor
 		if view := m.editorView(tab.ID); view != nil {
 			ed = view.Editor

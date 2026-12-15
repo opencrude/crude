@@ -186,7 +186,8 @@ type AccountModelsResult struct {
 
 // AccountPlanUsageRequest reads a saved subscription account's plan usage.
 type AccountPlanUsageRequest struct {
-	AccountID string `json:"account_id"`
+	AccountID string              `json:"account_id"`
+	Read      accounting.PlanRead `json:"read"`
 }
 
 // AccountPlanUsageResult contains the current usage and limits of a subscription.

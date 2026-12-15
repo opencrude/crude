@@ -79,7 +79,32 @@ func (m *svgMemory) Free() {
 
 // Only code is shared. Each drawing owns its tree, fonts and temporary
 // surfaces, including those created by patterns, filters and nested images.
-var loadSVGEngine = sync.OnceValues(func() (svgEngine, error) {
+var svgCompiler struct {
+	sync.Once
+	engine svgEngine
+	err    error
+}
+
+// WarmSVG prepares the bundled renderer off the UI thread. A cache directory
+// must be private to the shell account: it contains native code, not pictures.
+// Empty means memory only. An unavailable cache cannot disable SVG support.
+func WarmSVG(ctx context.Context, privateDir string) error {
+	svgCompiler.Do(func() {
+		if privateDir != "" {
+			if cache, err := wazero.NewCompilationCacheWithDir(privateDir); err == nil {
+				svgCompiler.engine, svgCompiler.err = compileSVGEngine(ctx, cache)
+				if svgCompiler.err == nil {
+					return
+				}
+				_ = cache.Close(context.Background())
+			}
+		}
+		svgCompiler.engine, svgCompiler.err = compileSVGEngine(ctx, nil)
+	})
+	return svgCompiler.err
+}
+
+func compileSVGEngine(ctx context.Context, cache wazero.CompilationCache) (svgEngine, error) {
 	r, err := gzip.NewReader(bytes.NewReader(svgCodec))
 	if err != nil {
 		return svgEngine{}, err
@@ -89,9 +114,11 @@ var loadSVGEngine = sync.OnceValues(func() (svgEngine, error) {
 	if err != nil {
 		return svgEngine{}, err
 	}
-	ctx := context.Background()
 	const pages = (192 << 20) / (64 << 10) // 64 KiB per WebAssembly page
 	config := wazero.NewRuntimeConfig().WithMemoryLimitPages(pages).WithCloseOnContextDone(true)
+	if cache != nil {
+		config = config.WithCompilationCache(cache)
+	}
 	rt := wazero.NewRuntimeWithConfig(ctx, config)
 	module, err := rt.CompileModule(ctx, code)
 	if err != nil {
@@ -99,7 +126,7 @@ var loadSVGEngine = sync.OnceValues(func() (svgEngine, error) {
 		return svgEngine{}, err
 	}
 	return svgEngine{rt, module}, nil
-})
+}
 
 type svgDocument struct {
 	ctx           context.Context
@@ -122,10 +149,10 @@ func readSVG(ctx context.Context, data []byte, dark bool, ink color.Color, parti
 	if !partial && len(missing) != 0 {
 		return nil, &SVGFeatureError{Missing: missing}
 	}
-	engine, err := loadSVGEngine()
-	if err != nil {
+	if err := WarmSVG(context.Background(), ""); err != nil {
 		return nil, errors.New("cannot start the SVG renderer")
 	}
+	engine := svgCompiler.engine
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

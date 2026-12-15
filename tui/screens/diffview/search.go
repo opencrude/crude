@@ -100,7 +100,7 @@ func (s *SearchProjection) Reset(query string, lines iter.Seq[SearchLine]) {
 			return
 		}
 		defer release()
-		matcher, err := textsearch.Compile(query, textsearch.Options{})
+		matcher, err := textsearch.CompileAutomatic(query)
 		if err != nil {
 			job.err = err
 			return

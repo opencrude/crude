@@ -14,13 +14,17 @@ import (
 // identity words. Long descriptive text can match literal words, but cannot
 // produce fuzzy hits from unrelated words.
 type ListQuery struct {
-	terms [][]rune
-	text  []string
+	filter Filter
+	terms  [][]rune
+	text   []string
 }
 
 // CompileListQuery splits whitespace and punctuation and folds case. Every
 // term must match, in any order, across the supplied fields.
 func CompileListQuery(query string) ListQuery {
+	if f := CompileFilter(strings.TrimSpace(query)); f.Regex() {
+		return ListQuery{filter: f}
+	}
 	words := strings.Fields(listQueryText(query))
 	q := ListQuery{text: words, terms: make([][]rune, len(words))}
 	for i, word := range words {
@@ -30,7 +34,7 @@ func CompileListQuery(query string) ListQuery {
 }
 
 // Empty reports whether a query contains no letters or numbers.
-func (q ListQuery) Empty() bool { return len(q.terms) == 0 }
+func (q ListQuery) Empty() bool { return !q.filter.Regex() && len(q.terms) == 0 }
 
 // Match checks labels, names and paths without requiring their painted widths.
 func (q ListQuery) Match(fields ...string) bool { return q.MatchWithProse("", fields...) }
@@ -38,6 +42,9 @@ func (q ListQuery) Match(fields ...string) bool { return q.MatchWithProse("", fi
 // MatchWithProse also checks a description, without taking near-matches from
 // prose as spelling corrections. The input fields remain unmodified.
 func (q ListQuery) MatchWithProse(prose string, fields ...string) bool {
+	if q.filter.Regex() {
+		return q.filter.Match(fields...) || prose != "" && q.filter.Match(prose)
+	}
 	if q.Empty() {
 		return true
 	}
@@ -61,6 +68,9 @@ func (q ListQuery) MatchWithProse(prose string, fields ...string) bool {
 // contains it, and 4 for subsequence and spelling matches. Sort stably by
 // rank so equal matches keep their order.
 func (q ListQuery) Rank(fields ...string) int {
+	if q.filter.Regex() {
+		return 0
+	}
 	query := strings.Join(q.text, " ")
 	best := 4
 	for _, field := range fields {

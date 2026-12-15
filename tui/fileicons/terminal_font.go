@@ -5,25 +5,64 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
 )
 
 // installedNerdFont reports whether family is an installed Nerd Font with
 // the version 3 glyph layout that Crude's icons use. Version 3 moved the
 // Material Design icons, so an older Nerd Font would show wrong symbols.
-func installedNerdFont(family string, files func(string) []string) bool {
+func installedNerdFont(family string, files func(string) []string, pixels int) fontSupport {
+	var found fontSupport
+	found.nerd = installedFont(family, files, func(face *sfnt.Font) bool {
+		if pixels > 0 {
+			// Windows Terminal reports virtual Sixel pixels. Estimate the
+			// actual line box from the already selected primary face.
+			var buf sfnt.Buffer
+			em := fixed.I(pixels)
+			m, err := face.Metrics(&buf, em, font.HintingNone)
+			index, lookup := face.GlyphIndex(&buf, '0')
+			advance, width := face.GlyphAdvance(&buf, index, em, font.HintingNone)
+			if err == nil && lookup == nil && width == nil && index != 0 && advance.Round() > 0 {
+				found.sixelAspect = float64(m.Height.Round()) / float64(advance.Round())
+			}
+		}
+		version, _ := face.Name(nil, sfnt.NameIDVersion)
+		return nerdFontsVersion(version) == 3
+	})
+	return found
+}
+
+// installedCrudeFont reports whether an installed Crude RTL face carries
+// Crude's own symbols. Faces before revision 5 have only right-to-left text.
+func installedCrudeFont(files func(string) []string) bool {
+	return installedFont(crudeFamily, files, func(font *sfnt.Font) bool {
+		var buf sfnt.Buffer
+		for _, r := range []rune{CrudeRing, crudeRingLast} {
+			if index, err := font.GlyphIndex(&buf, r); err != nil || index == 0 {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// installedFont reports whether a file that files lists for family is that
+// family and carries what has asks for. A file name is never proof.
+func installedFont(family string, files func(string) []string, has func(*sfnt.Font) bool) bool {
 	if strings.TrimSpace(family) == "" {
 		return false
 	}
 	for _, path := range files(family) {
-		if fontFileIsNerdFont(path, family) {
+		if fontFileHas(path, family, has) {
 			return true
 		}
 	}
 	return false
 }
 
-func fontFileIsNerdFont(path, family string) bool {
+func fontFileHas(path, family string, has func(*sfnt.Font) bool) bool {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return false
@@ -47,8 +86,18 @@ func fontFileIsNerdFont(path, family string) bool {
 		if !strings.EqualFold(name, family) && !strings.EqualFold(typographic, family) {
 			continue
 		}
-		version, _ := font.Name(nil, sfnt.NameIDVersion)
-		if nerdFontsVersion(version) == 3 {
+		if has(font) {
+			return true
+		}
+	}
+	return false
+}
+
+// listsFamily reports whether a face list such as "JetBrainsMono NF, Crude
+// RTL" names family, as the primary face or as a fallback.
+func listsFamily(face, family string) bool {
+	for part := range strings.SplitSeq(face, ",") {
+		if strings.EqualFold(strings.Trim(strings.TrimSpace(part), `"'`), family) {
 			return true
 		}
 	}

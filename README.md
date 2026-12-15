@@ -74,6 +74,16 @@ On Windows, a normal terminal and **Run as administrator** both work: Crude star
 
 Installer-managed copies update themselves. To update by hand, run the same command again. The [installation guide](https://opencrude.github.io/#install) covers the optional GUI window and manual installation.
 
+**Open with Crude** opens a file in the editor or a folder as a workspace.
+Right-click a file or folder in Explorer, Finder or a supported Linux file
+manager. On Windows 11, check **Show more options**. On Linux, check
+**Scripts**, **Actions** or **Send To**. See [desktop actions](docs/reference/updates.md#desktop-actions-and-fonts).
+
+Installers set up the actions and bundled fonts. After copying a standalone
+release or updating with a package manager, start Crude once. For a permanent
+source build, run `crude --desktop install` from the copy you intend to keep.
+Use `crude --desktop remove` to turn the actions off, including after updates.
+
 ## Get started
 
 Run `crude` in your project folder. Crude guides you from there:

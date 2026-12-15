@@ -436,6 +436,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"markdown.split",
 		"memory.browse",
 		"notifications.test",
+		"pane.open-file",
 		"performance.open",
 		"plan.evidence",
 		"plan.implement",

@@ -2,17 +2,67 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/tui/filetree"
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/ui"
+	"crude/types/usertext"
 	"crude/workspace/pathbrowse"
 )
+
+type pickerLookupFailure struct {
+	intent filepickerscreen.NavigateMsg
+	reason string
+}
+
+func (m *App) resolvePickerPath(msg filepickerscreen.NavigateMsg) tea.Cmd {
+	owner := m.ws
+	marks := msg.Target.SelectedPaths()
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, directoryAsyncTimeout)
+		defer cancel()
+		var entry coreprotocol.ClientDirectoryEntry
+		var err error
+		if host, ok := owner.(interface {
+			ResolvePickerPath(context.Context, string) (coreprotocol.ClientDirectoryEntry, error)
+		}); ok {
+			entry, err = host.ResolvePickerPath(ctx, msg.Path)
+		} else if _, connected := owner.(shellport.ClientFiles); connected {
+			err = errors.New("host path lookup is unavailable")
+		} else {
+			entry.Path, err = filepath.EvalSymlinks(msg.Path)
+			if err == nil {
+				var info os.FileInfo
+				info, err = os.Stat(entry.Path)
+				entry.IsDir = err == nil && info.IsDir()
+			}
+		}
+		if err != nil {
+			reason := usertext.ReasonOr(err, "Check the path and its permissions.")
+			if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok && fault.Code == "path_unavailable" {
+				reason = fault.Message
+			}
+			return pickerLookupFailure{msg, reason}
+		}
+		if entry.IsDir {
+			msg.Path, msg.Resolve = entry.Path, false
+			return msg
+		}
+		if len(marks) > 0 && !slices.Contains(marks, entry.Path) {
+			marks = append(marks, entry.Path)
+		}
+		return filepickerscreen.SelectMsg{Target: msg.Target, Path: entry.Path, Paths: marks, Epoch: msg.Epoch, Sequence: msg.Sequence}
+	})
+}
 
 type pickerPathSearchResultMsg struct {
 	target     *filepickerscreen.Screen
@@ -27,20 +77,18 @@ type pickerPathSearchResultMsg struct {
 
 type pickerSearchProjection struct {
 	root       string
-	openFile   bool
 	folders    bool
 	showHidden bool
 }
 
 func (p pickerSearchProjection) rank(result pickerPathSearchResultMsg) pickerPathSearchResultMsg {
 	entries := result.catalog.Entries
-	if filepath.Clean(result.catalog.Root) != filepath.Clean(p.root) {
+	if pathbrowse.HostPath(result.catalog.Root) != pathbrowse.HostPath(p.root) {
 		// Project catalogs are cached in project-root coordinates. Match only
 		// descendants and rank them relative to the picker folder.
 		entries = nil
 		for _, entry := range result.catalog.Entries {
-			rel, err := filepath.Rel(p.root, entry.Path)
-			if err == nil && rel != "." && filepath.IsLocal(rel) {
+			if rel, ok := pathbrowse.Descendant(p.root, entry.Path); ok {
 				entry.Relative = rel
 				entries = append(entries, entry)
 			}
@@ -70,7 +118,7 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 	root := msg.Target.Current()
 	directoriesOnly := msg.Target.Mode() == filepickerscreen.ModeFolder
 	includeHidden := msg.Target.ShowHidden()
-	projection := pickerSearchProjection{root: root, folders: directoriesOnly, openFile: msg.Target.Mode() == filepickerscreen.ModeOpenFile, showHidden: includeHidden}
+	projection := pickerSearchProjection{root: root, folders: directoriesOnly, showHidden: includeHidden}
 	state.mu.Lock()
 	state.pathSearchQuery[msg.Target] = msg.Query
 	state.pathSearchIntent[msg.Target] = msg.Intent()
@@ -117,7 +165,7 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 				catalog, err = folders.CatalogFolders(ctx, root, includeHidden)
 			} else if browser, ok := files.(interface {
 				CatalogExternalFiles(context.Context, string, bool) (pathbrowse.Catalog, error)
-			}); ok && projection.openFile && !clientPathWithinRoot(files.CanonicalClientPath(workspaceRoot), files.CanonicalClientPath(root)) {
+			}); ok && !directoriesOnly && !clientPathWithinRoot(files.CanonicalClientPath(workspaceRoot), files.CanonicalClientPath(root)) {
 				catalog, err = browser.CatalogExternalFiles(ctx, root, includeHidden)
 			} else {
 				catalog, err = files.CatalogFiles(ctx, includeHidden)
@@ -202,7 +250,7 @@ func (m *App) applyPickerPathSearchResult(result pickerPathSearchResultMsg) tea.
 		state.pathSearchRunning[result.target] = true
 		state.mu.Unlock()
 		projection := pickerSearchProjection{root: result.target.Current(), folders: result.target.Mode() == filepickerscreen.ModeFolder,
-			openFile: result.target.Mode() == filepickerscreen.ModeOpenFile, showHidden: result.target.ShowHidden()}
+			showHidden: result.target.ShowHidden()}
 		return rankPickerCatalogCmd(result.target, result.generation, currentQuery, currentIntent, result.catalog, projection)
 	}
 	if result.target != m.FilePicker || !result.target.IsOpen() {

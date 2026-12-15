@@ -33,6 +33,7 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 		connection.ProviderURL = server.BaseURL(providersim.Codex)
 		cfg.Accounts["plan"] = provider.Account{ID: "plan", ProviderID: "chatgpt", Label: "Personal", Connection: connection,
 			OAuth: &provider.OAuthCredentials{AccessToken: "plan-token", RefreshToken: "refresh", AccountID: "acct_1", ExpiresAt: time.Now().Add(time.Hour).Unix()}}
+		cfg.AccountManager = provider.NewAccountManager(cfg.Accounts, nil)
 	})
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	app := shell.app
@@ -57,6 +58,9 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 		t.Fatalf("the editor does not say that it reads plan usage: %q", got)
 	}
 	runAppCommand(t, app, open.Cmd)
+	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 58 {
+		t.Fatal("the star did not pick up the account editor's reading")
+	}
 	// The plan rows follow Authentication; the keyboard scrolls the form to
 	// them as a person would.
 	screen := paint()
@@ -106,6 +110,9 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 	if reads != 2 {
 		t.Fatalf("plan usage reads = %d, want a read after the reset", reads)
 	}
+	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 100 {
+		t.Fatal("the star still shows the pre-reset quota")
+	}
 	screen = paint()
 	// The footer announces the result; the editor keeps it as Last reset.
 	for _, want := range []string{"The usage reset is used. 2 limits are free again.", "100% left", "1 available"} {
@@ -115,6 +122,31 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 	}
 	if got := model.ValueForTest(model.SelectedCategory(), "plan-reset-outcome"); got != "Used. 2 limits are free again." {
 		t.Fatalf("Last reset = %q", got)
+	}
+}
+
+func TestHeaderUsageSchedulesReportedResetWithoutAnotherReadLoop(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
+	account := &usageAccount{supported: true}
+	app.errand.usage = headerUsage{accounts: []*usageAccount{account}, selected: account, initialized: true}
+	at := time.Now()
+	reset := at.Add(42 * time.Second)
+	usage := accounting.PlanUsage{ReadAt: at, Monthly: &accounting.PlanSpend{RemainingPercent: -1},
+		Windows: []accounting.PlanWindow{{UsedPercent: 70, ResetsAt: reset}}}
+	app.showHeaderUsage(account, usage, false)
+	if account.remaining != 30 || !app.errand.usage.next.Equal(reset) {
+		t.Fatalf("expected 30%% until %s, got %d%% until %s", reset, account.remaining, app.errand.usage.next)
+	}
+	if app.headerUsageTick(reset.Add(-time.Millisecond)) != nil || app.headerUsageTick(reset) == nil {
+		t.Fatal("the star did not request exactly the due refresh")
+	}
+	account.cancel()
+	usage.ReadAt = reset
+	usage.Windows[0].UsedPercent = 0
+	app.showHeaderUsage(account, usage, false)
+	if account.remaining != 100 || !app.errand.usage.next.After(reset) {
+		t.Fatal("a reset already past in the new reply scheduled an immediate check")
 	}
 }
 
@@ -192,6 +224,20 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 58 {
 		t.Fatalf("expected the first account again, got %+v", seg)
 	}
+	for _, server := range []*providersim.Server{one, two} {
+		var reads int
+		for _, request := range server.Requests() {
+			switch request.Path {
+			case "/backend-api/wham/usage":
+				reads++
+			case "/backend-api/wham/rate-limit-reset-credits":
+				t.Fatal("opening the star fetched reset offers that only Settings shows")
+			}
+		}
+		if reads != 1 {
+			t.Fatalf("opening, pinning and reopening the star made %d usage reads per account, want one", reads)
+		}
+	}
 }
 
 func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
@@ -206,7 +252,7 @@ func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
 	wsOf(app).SetAppDefaults(cfg)
 	app.syncHeaderUsage()
 	s := app.usageSection()
-	if len(s.Items) != 1 || !s.Items[0].Checked || s.Items[0].Label != "Pin New provider" || s.Items[0].Detail != "Not reported" {
+	if len(s.Items) != 1 || !s.Items[0].Checked || s.Items[0].Label != "New provider" || strings.TrimSpace(s.Items[0].Mark) != ui.PinIcon.ForFont(app.rootHost.Tokens().NerdFont()) || s.Items[0].Detail != "Not reported" {
 		t.Fatalf("unexpected OAuth rows: %+v", s)
 	}
 	old := app.errand.usage.selected

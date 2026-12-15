@@ -38,6 +38,7 @@ const (
 const pageBrowseActions = "browse-actions"
 
 type Screen struct {
+	lastQuery string
 	ui.Base
 	th               *theme.Theme
 	tokens           *ui.TokenSet
@@ -315,7 +316,13 @@ func (s *Screen) syncList() {
 			items = append(items, ui.ListItem{ID: record.ID, Label: label, Detail: fmt.Sprintf("%s · r%d · %d evidence · %s", record.Kind, record.Revision, len(record.Evidence), record.Status), Payload: record})
 		}
 	}
-	s.list.list.SetItemsStable(items)
+	if s.lastQuery != s.Query() {
+		s.lastQuery = s.Query()
+		s.list.list.SetItems(items)
+		s.list.list.Scroll().ScrollTo(0)
+	} else {
+		s.list.list.SetItemsStable(items)
+	}
 }
 
 func (s *Screen) syncStatus() {

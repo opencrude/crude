@@ -27,6 +27,7 @@ type headerUsage struct {
 	pinned      string
 	next        time.Time
 	round       time.Time
+	interactive bool
 	initialized bool
 }
 
@@ -35,6 +36,8 @@ type usageAccount struct {
 	supported bool
 	cancel    context.CancelFunc
 	read      time.Time
+	reported  time.Time
+	next      time.Time
 	detail    string
 	remaining int // -1 when the provider did not report a percentage
 }
@@ -118,6 +121,9 @@ func (u *headerUsage) selectAccount(id string) {
 		}
 	}
 	u.next = time.Time{}
+	if u.selected != nil {
+		u.next = u.selected.next
+	}
 }
 
 func (m *App) headerUsageTick(now time.Time) tea.Cmd {
@@ -126,19 +132,20 @@ func (m *App) headerUsageTick(now time.Time) tea.Cmd {
 		return nil
 	}
 	m.loadHeaderUsage()
-	u.next = now.Add(5 * time.Minute)
-	return m.readHeaderUsage(now)
+	u.next = now.Add(accounting.PlanPollInterval)
+	u.round, u.interactive = now, false
+	return m.continueHeaderUsage()
 }
 
 func (m *App) readHeaderUsage(now time.Time) tea.Cmd {
 	u := &m.errand.usage
-	u.round = now
+	u.round, u.interactive = now, true
 	return m.continueHeaderUsage()
 }
 
 func (m *App) continueHeaderUsage() tea.Cmd {
 	u := &m.errand.usage
-	open := m.errand.menu != nil && m.LastContextMenu == m.errand.menu
+	open := u.interactive && m.errand.menu != nil && m.LastContextMenu == m.errand.menu
 	available := 2
 	for _, a := range u.accounts {
 		if a.cancel != nil {
@@ -147,11 +154,16 @@ func (m *App) continueHeaderUsage() tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	start := func(a *usageAccount) {
-		if a == nil || !a.supported || a.cancel != nil || available == 0 || u.round.Sub(a.read) < 30*time.Second {
+		if a == nil || !a.supported || a.cancel != nil || available == 0 ||
+			u.round.Before(a.next) && u.round.Sub(a.read) < accounting.PlanFreshFor {
 			return
 		}
 		available--
-		read := m.ws.PreparePlanUsage(a.id)
+		kind := accounting.PlanBackground
+		if open {
+			kind = accounting.PlanSummary
+		}
+		read := m.ws.PreparePlanUsage(a.id, kind)
 		base, cancel := context.WithCancel(context.Background())
 		a.cancel = cancel
 		cmds = append(cmds, m.clientIOCommand(base, func(ctx context.Context) tea.Msg {
@@ -176,13 +188,37 @@ func (m *App) applyHeaderUsage(msg headerUsageResult) tea.Cmd {
 			continue
 		}
 		a.cancel = nil
-		a.read = time.Now()
-		a.remaining, a.detail = usageSummary(msg.usage, msg.failed)
-		m.refreshUsageMenu()
-		m.forceFrame()
+		m.showHeaderUsage(a, msg.usage, msg.failed)
 		return m.continueHeaderUsage()
 	}
 	return nil
+}
+
+// showHeaderUsage also takes the editor's successful refresh, without
+// sending another request. A cached reply keeps its original read time.
+func (m *App) showHeaderUsage(a *usageAccount, usage accounting.PlanUsage, failed bool) {
+	if !failed && usage.ReadAt.Before(a.reported) {
+		return
+	}
+	a.read = time.Now()
+	a.next = a.read.Add(accounting.PlanPollInterval)
+	if !failed && !usage.ReadAt.IsZero() {
+		a.reported = usage.ReadAt
+		next := usage.ReadAt.Add(accounting.PlanPollInterval)
+		if change := usage.NextChange(); !change.IsZero() && change.Before(next) {
+			next = change
+		}
+		// The core may be on a different clock. Bound the scheduling
+		// interval at both ends, including when a reset is already due.
+		delay := min(accounting.PlanPollInterval, max(accounting.PlanReadFloor, next.Sub(a.read)))
+		a.next = a.read.Add(delay)
+	}
+	if a == m.errand.usage.selected {
+		m.errand.usage.next = a.next
+	}
+	a.remaining, a.detail = usageSummary(usage, failed)
+	m.refreshUsageMenu()
+	m.forceFrame()
 }
 
 func usageSummary(data accounting.PlanUsage, failed bool) (int, string) {
@@ -196,12 +232,13 @@ func usageSummary(data accounting.PlanUsage, failed bool) (int, string) {
 		if left < 0 || n < left {
 			left = n
 		}
-		values = append(values, fmt.Sprintf("%s %d%%", name, n))
+		// Keep the window name and percent sign fixed from 0 to 100.
+		values = append(values, fmt.Sprintf("%s %3d%%", name, n))
 	}
 	for _, w := range data.Windows {
 		add(settingsui.PlanWindowName(w.Minutes), 100-w.UsedPercent)
 	}
-	if data.Monthly != nil {
+	if data.Monthly != nil && data.Monthly.RemainingPercent >= 0 {
 		add("Monthly", data.Monthly.RemainingPercent)
 	}
 	if data.LimitReached || data.SpendReached || data.AllowedKnown && !data.Allowed {
@@ -224,22 +261,27 @@ func usageSummary(data accounting.PlanUsage, failed bool) (int, string) {
 func (m *App) usageSection() ui.ContextMenuSection {
 	u := &m.errand.usage
 	section := ui.ContextMenuSection{SectionLabel: usageSectionLabel}
+	nerd := m.rootHost.Tokens().NerdFont()
+	pin, pinned := ui.PinIcon.ForFont(nerd), ui.PinnedIcon.ForFont(nerd)
+	// Reserve the wider action even before the first account is pinned.
+	markWidth := max(rendering.VisibleWidth(pin), rendering.VisibleWidth(pinned))
+	width, _ := m.contextMenuSize(ui.ContextMenuMaxWidth, m.height)
+	room := width - 11 - markWidth
 	for _, a := range u.accounts {
-		action := "Pin "
+		mark := pin
 		if a.id == u.pinned {
-			action = "Unpin "
+			mark = pinned
 		}
+		mark += strings.Repeat(" ", markWidth-rendering.VisibleWidth(mark))
 		name, detail := a.name, a.detail
 		// Keep the limiting percentage visible beside long account labels.
-		// Reserve room for the frame, check mark and gap between columns.
 		if m.width > 0 {
-			room := m.width - 12 - rendering.VisibleWidth(action)
 			if a.remaining >= 0 && rendering.VisibleWidth(name)+rendering.VisibleWidth(detail) > room {
 				detail = fmt.Sprintf("%d%% left", a.remaining)
 			}
 			name = rendering.TruncateMiddleVisual(name, max(4, room-rendering.VisibleWidth(detail)), "…")
 		}
-		section.Items = append(section.Items, ui.ContextMenuItem{ID: "usage/" + a.id, Label: action + name, Detail: detail, Checked: a == u.selected, Action: func() {
+		section.Items = append(section.Items, ui.ContextMenuItem{ID: "usage/" + a.id, Mark: mark, Label: name, Detail: detail, Checked: a == u.selected, Action: func() {
 			edit := setting.Edit{Path: []string{"ui", "usage_account"}}
 			notice := "The first OAuth account now shows on the star."
 			if a.id != u.pinned {

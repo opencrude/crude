@@ -11,13 +11,13 @@ func TestTerminalProfilesUseOnlyTheSelectedFamily(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ghostty.conf")
 	writeFile(t, path, "font-family = JetBrainsMono NF\nfont-family = Crude RTL\n")
-	if got := ghosttyFamily(path); got != "JetBrainsMono NF" {
-		t.Fatalf("Crude window family = %q", got)
+	if got := ghosttyFamilies(path); len(got) != 2 || got[0] != "JetBrainsMono NF" || got[1] != "Crude RTL" {
+		t.Fatalf("Crude window families = %q", got)
 	}
 	override := filepath.Join(dir, "config.ghostty")
 	writeFile(t, override, "font-family = \nfont-family = \"Monospace\"\n")
-	if got := ghosttyFamily(path, override); got != "Monospace" {
-		t.Fatalf("overridden family = %q", got)
+	if got := ghosttyFamilies(path, override); len(got) != 1 || got[0] != "Monospace" {
+		t.Fatalf("overridden families = %q", got)
 	}
 	kitty := filepath.Join(dir, "kitty.conf")
 	writeFile(t, kitty, "font_family family=\"JetBrainsMono NF\"\nbold_font auto\n")

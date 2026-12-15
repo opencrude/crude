@@ -16,6 +16,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/workspace/fileio"
+	"crude/workspace/pathbrowse"
 )
 
 const (
@@ -661,18 +662,7 @@ func (s *Screen) exactPath() string {
 	if s.mode != ModeFiles {
 		return ""
 	}
-	value := s.Query()
-	if strings.ContainsAny(value, "\r\n\x00") {
-		return ""
-	}
-	if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") {
-		return value
-	}
-	if len(value) >= 3 && value[1] == ':' && (value[2] == '/' || value[2] == '\\') &&
-		('A' <= value[0] && value[0] <= 'Z' || 'a' <= value[0] && value[0] <= 'z') {
-		return value
-	}
-	return ""
+	return pathbrowse.LiteralPath(s.Query())
 }
 
 func (s *Screen) openSelected() tea.Cmd {

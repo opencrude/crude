@@ -290,10 +290,10 @@ func TestSVGTextPathAndThemeStaySeparate(t *testing.T) {
 }
 
 func TestSVGIsolatedRenderAndLimits(t *testing.T) {
-	engine, err := loadSVGEngine()
-	if err != nil {
+	if err := WarmSVG(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
+	engine := svgCompiler.engine
 	if len(engine.code.ImportedFunctions()) != 0 || len(engine.code.ImportedMemories()) != 0 {
 		t.Fatal("SVG renderer has host imports")
 	}

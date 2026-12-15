@@ -86,6 +86,8 @@ func TestWindowsFontRegistrationNames(t *testing.T) {
 		{"JetBrainsMono NF (TrueType)", "jetbrainsmono nf", true},
 		{"JetBrainsMono NFM Regular (TrueType)", "JetBrainsMono NF", false},
 		{"Cambria & Cambria Math (TrueType)", "Cambria Math", true},
+		{"CrudeRTL-Regular (TrueType)", "Crude RTL", true},
+		{"CrudeRTL-Bold (TrueType)", "JetBrainsMono NF", false},
 	} {
 		if got := fontValueNamesFamily(tt.name, tt.family); got != tt.want {
 			t.Errorf("fontValueNamesFamily(%q, %q) = %v", tt.name, tt.family, got)

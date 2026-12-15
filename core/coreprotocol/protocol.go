@@ -86,7 +86,7 @@ func (f *Fault) UserText() string {
 		return "Crude cannot tell if it finished. Check the result before you try again."
 	case FaultFileNotFound:
 		return "Crude cannot find the file."
-	case FaultPlanReviewRefused, FaultLanguageServerControlRefused:
+	case FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile:
 		return f.Message // The owner supplied user text, not a raw cause.
 	case FaultBackupUnavailable:
 		return localhistory.ErrBackupUnavailable.UserText()
@@ -97,6 +97,9 @@ func (f *Fault) UserText() string {
 }
 
 const FaultFileNotFound = "file_not_found"
+
+// FaultOpenFile carries a user-facing reason from the document owner.
+const FaultOpenFile = "open_file_failed"
 
 // FaultPlanReviewRefused carries a user-facing refusal from the plan review owner.
 const FaultPlanReviewRefused = "plan_review_refused"
@@ -124,6 +127,9 @@ func (f *Fault) Is(target error) bool {
 // FaultDocumentConflict reports that a document's file changed on disk while
 // its text was unsaved. The document stays unchanged; a reload resolves it.
 const FaultDocumentConflict = "document_conflict"
+
+// FaultSavePermission reports a refused, uncommitted manual save.
+const FaultSavePermission = "save_permission"
 
 // FaultTerminalControl reports that the caller does not hold a terminal's
 // input control lease, for example because another window holds it.

@@ -29,7 +29,8 @@ Crude.
 
 ## Global
 
-At 60 usable columns or fewer, **☰ Menu** replaces the rail. Files, Agents,
+At 60 usable columns or fewer, **☰** replaces the rail. Its tooltip and
+accessible name are **Menu**. Files, Agents,
 Recent Workspaces, Remotes and Settings take the content width. **Back**
 returns to the current tab. The same menu opens the tab list, Terminal, Git,
 the Command Palette and, for split groups, Panes. **More** opens the normal
@@ -40,6 +41,7 @@ and run. Use **Stop current run** in the menu to keep a draft while stopping.
 | Action | Binding (current) | Notes |
 |--------|-------------------|-------|
 | Command palette | Ctrl+Alt+P | Not Ctrl+P; tmux Shift issue. The single discovery surface for global commands and their shortcuts; there is no Help window. |
+| Open File | Ctrl+P, palette **Open File**, or right-click a tab or blank tab strip | Browse the active file's folder or enter a full path on the connected host. Space, Ctrl+click or **Mark** toggles files across locations. **Open Files** opens the marked set in the requesting pane. A terminal keeps its keys. Ctrl+P in a project search still visits query history. |
 | Find in Files | Ctrl+Alt+F | Not Ctrl+Shift+F under tmux 3.4 |
 | Go to File | Ctrl+Alt+Y | Find project files by name. Matches of the same kind are ordered from shallowest to deepest. Enter a full path to open an existing file on the core host, including outside the project. Not Ctrl+Shift+N (new window in Windows Terminal). |
 | Replace in Files | Ctrl+Alt+H | Sibling of Find in Files; not Ctrl+Shift+H under tmux |
@@ -117,7 +119,7 @@ on return or restart. Header telemetry follows the focused group.
 | Menus (touch) | Tap **More**, hold for a context menu | Every row is two lines tall; a press on either line chooses it. On a phone, a view that opens in a window on a desktop fills the screen instead. |
 | Close agent tab | Tab × / close action | Minimizes, never terminates; explicit Terminate is separate |
 | Close tabs in a pane | Right-click a tab or its agent in the Agents list, then use **Tabs** | Other/left/right/all includes agents and other closable tab types. **File → Close saved files** closes only unchanged named files, images and 3D models. Relative actions use the clicked tab's position. Cancel stops the remaining closes |
-| Markdown or SVG file | File tree, Open File or a file link; icon toolbar, Alt+V or the palette's Markdown commands switch Preview / Side by side / Source | Preview keys scroll the rendered document (arrows, Page Up/Down, Space, Home/End), Ctrl+F finds in it, Ctrl+S saves and edit keys do nothing. Side by side keeps the keys in the editor; the preview follows the pointer and the wheel, and each side follows the other. |
+| Markdown or SVG file | File tree, Open File or a file link; icon toolbar, Alt+V or the palette's Markdown commands switch Preview / Side by side / Source | Markdown preview keys scroll the rendered document. SVG preview uses the image zoom, Fit and pan controls below. Ctrl+S saves the source. Side by side keeps typing in the editor. Wheel and drag over the drawing control only its view. |
 | Image file viewer | File tree or Open File in Pane; wheel or `+`/`-` zoom, `0` fits, arrows / drag pan, Shift+wheel pans sideways, Esc or Ctrl+W closes | Mouse zoom keeps the source point under the pointer where bounds permit. Read-only PNG, JPEG, GIF first frame, WebP and BMP tabs; SVG remains source. Independent pane views use Kitty or Sixel pixels when supported and a cell preview otherwise. Close and reopen to read external file changes. |
 
 | 3D model view | File tree, Go to File or Open File in Pane opens an OBJ, STL, PLY, OFF, glTF or GLB file; see [3D model view](#3d-model-view) | Read-only. Each pane view has its own camera. Kitty or Sixel pixels when supported, a cell preview otherwise. A change to the file in the project folder reloads the model and keeps the camera; see [3D model files](main-view-panes.md#3d-model-files). |
@@ -197,7 +199,7 @@ and immutable snapshot lifetime are documented in Main View Panes.
 | Reveal attachment | Attachment context menu **Open in → Show in file manager** | Windows Explorer selection, macOS Finder reveal, or the containing folder in the Linux file manager. Paths are arguments, never shell commands. |
 | Remove attachment | Separate three-cell `x` target on the chip | Detaches tokens from the draft without deleting references owned by sent messages. Overflow and wheel navigation keep hidden chips reachable. |
 | Session account / model | `/settings` | Account labels only, no template groups. Model discovery uses that account's resolved connection and cannot update another session's deck. |
-| Compact context and queue input | `/compact`, then Enter in the composer | Both connected shells show the exact operation and pending input rows. New prompts queue durably and run in order after compaction/natural completion; only the submitting shell's unchanged draft is consumed. Stop cancels extraction without running the queue; cold resume restores it passively. |
+| Compact context and queue input | `/compact`, then Enter in the composer | Both connected shells show **/compact · Waiting** with a blinking dot during the current step, then the same row shows progress. New prompts during compaction queue durably and run in order after compaction/natural completion; only the submitting shell's unchanged draft is consumed. Stop cancels extraction without running the queue; cold resume restores it passively. |
 | Continue unfinished run | Automatic transport/DNS cooldown; inline **(Retry now)**; retained `/retry`, context **Continue run** | Transient failures continue without human polling. Retry now shortens the exact incident/generation's cooldown; no draft consumption, silent tab switch or historical tool replay. Needs attention is an owned pause, not completion. Passive restart remains explicit. Sending a new message to a parked main agent continues past the failure: the incident settles as **continued with your message** and the message runs as the next turn; no `/retry` is needed. |
 | Recovery disclosure | Compact header/chevron or ordinary chat disclosure shortcut | Expands the actual full reason/remediation; clock updates change only the red square/countdown header. Drag selection/copy takes precedence over disclosure and Retry now. Settled incidents have no retry target. |
 | Network controls | Application Settings > Network (rail's last group); recovery row **Network settings** | Connection / Proxy / Certificates share application authority. Workspace values are read-only. Changes validate off the UI thread and keep the edited values if validation or persistence fails. |
@@ -495,7 +497,7 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Open a previous agent | Double-click or Enter on its row; row menu **Open agent**; palette **Previous Agents** / Ctrl+Alt+S focuses its first row | The agent opens as a tab and moves to Current agents. The row menu also copies the title, agent name or first prompt. A saved subagent row opens its parent conversation, not a new independent session. There is no `/sessions` and no Sessions window; **Workspace → Sessions** groups the same saved sessions by last use and shows their costs. |
 | Fold / unfold an agent's subagents | Click the `▾` / `▸` chevron before the row; `Left` folds and `Right` unfolds the selected row | Only rows that have subagents show a chevron. One click on the chevron folds; it never selects or opens the agent. A folded row shows the number of hidden agents on the row or in its tooltip. A running marker takes priority when any child still works. Only a deliberate minimize action adds the minimized label. Fold choices belong to this shell and survive list rebuilds. Open saved branches stay open during the workspace attachment. Guarded by `tui/screens/activitylist/list_test.go` and `tui/viewmodel/activity_test.go`. |
 | Errand | Row named **Errand** | The workspace's permanent background agent. Its row shows one state: starting, idle, running, needs an answer, needs attention, stopped or finished. Activating the row opens Errand like any agent, as a normal agent tab with the normal composer; the row's context menu also offers **Open in window** and **Minimize agent**, but no Terminate. Before the core has returned Errand, the tab opens when it arrives; a failed start opens Errand's settings. The core creates or resumes the saved session after startup settles. Errand follows the configured manual or Auto Review policy. Only an explicit user choice enables YOLO for the live session. |
-| Errand star | Click or right-click | **OAuth usage** shows the remaining limits of each signed-in account. **Pin** selects the account for the ring. **Unpin** returns to the first account. |
+| Errand star | Click or right-click | **OAuth usage** shows the remaining limits of each signed-in account. Select an outline pin to pin that account to the ring. Select the filled pin to return to the first account. Without Nerd Font the same rows say **Pin** and **Unpin**. |
 | Errand needs the user | Modal agent prompt | After the same shell-wide pause, Errand's questions and confirmations open in the modal even while its own tab is visible. The current tab and draft stay unchanged. |
 
 ## Terminal panel
@@ -559,7 +561,12 @@ matches come first, then deeper paths, with fuzzy relevance within each depth.
 The parent path disambiguates names. The first result is selected. In results,
 click to select a folder, or use Right, Enter or a double click to browse it.
 Clear the query to return to the expandable tree. The table describes browsing.
-The location list shows Start and available drives or the filesystem root. Start returns to the original folder. One click or Enter browses a location. The path above the tree links to its ancestors.
+**Places** shows Start, Home, Desktop, Documents, Downloads and Pictures
+when available on the host. **Drives** or **File system** contains the
+roots. Start returns to the original folder. One
+click or Enter browses a location. The path above the tree links to its
+ancestors. Open, Attach, Save and New workspace share these locations.
+Nerd Font uses a measured icon column and the same filled symbols as Files and Settings. Selection changes the background, not the icon weight.
 
 Detached startup is fully keyboard navigable. Enter/Space activates **Let's go!**.
 On the workspace chooser, Up/Down traverses New workspace, previous-workspace

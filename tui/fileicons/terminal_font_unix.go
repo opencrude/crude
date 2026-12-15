@@ -8,19 +8,23 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-func terminalNerdFont() bool {
+// terminalFonts reads the profile of the terminal this shell runs in, once
+// for Nerd Font icons and Crude's own symbols.
+func terminalFonts() fontSupport {
 	// A shell launched via SSH cannot read the terminal on the other host.
 	// A local shell connected to a remote core still reads its local profile.
 	if os.Getenv("SSH_TTY") != "" || os.Getenv("TMUX") != "" {
-		return false
+		return fontSupport{}
 	}
 	home := os.Getenv("HOME")
 	if !filepath.IsAbs(home) {
-		return false
+		return fontSupport{}
 	}
 	config := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(config) {
@@ -30,13 +34,14 @@ func terminalNerdFont() bool {
 	if !filepath.IsAbs(data) {
 		data = filepath.Join(home, ".local", "share")
 	}
-	var family string
+	var families []string
 	program := strings.ToLower(os.Getenv("TERM_PROGRAM"))
+	ghostty := program == "ghostty" || os.Getenv("CRUDE_LAUNCHER") == "window"
 	switch {
-	case program == "ghostty" || os.Getenv("CRUDE_LAUNCHER") == "window":
+	case ghostty:
 		if os.Getenv("CRUDE_LAUNCHER") == "window" {
 			// crude-window passes --config-default-files=false.
-			family = ghosttyFamily(filepath.Join(data, "crude", "window", "ghostty.conf"))
+			families = ghosttyFamilies(filepath.Join(data, "crude", "window", "ghostty.conf"))
 		} else {
 			dirs := []string{filepath.Join(config, "ghostty")}
 			if runtime.GOOS == "darwin" {
@@ -46,10 +51,10 @@ func terminalNerdFont() bool {
 			for _, dir := range dirs {
 				files = append(files, filepath.Join(dir, "config"), filepath.Join(dir, "config.ghostty"))
 			}
-			family = ghosttyFamily(files...)
+			families = ghosttyFamilies(files...)
 		}
 	case program == "alacritty":
-		family = alacrittyFamily(config, home)
+		families = []string{alacrittyFamily(config, home)}
 	default:
 		switch {
 		case os.Getenv("KITTY_PID") != "":
@@ -57,28 +62,54 @@ func terminalNerdFont() bool {
 			if !filepath.IsAbs(dir) {
 				dir = filepath.Join(config, "kitty")
 			}
-			family = kittyFamily(filepath.Join(dir, "kitty.conf"))
+			families = []string{kittyFamily(filepath.Join(dir, "kitty.conf"))}
 		case os.Getenv("ALACRITTY_LOG") != "" || os.Getenv("TERM") == "alacritty":
-			family = alacrittyFamily(config, home)
+			families = []string{alacrittyFamily(config, home)}
 		}
 	}
-	return installedNerdFont(family, func(family string) []string {
-		if runtime.GOOS == "darwin" {
-			return macFontFiles(home, family)
-		}
-		// Fontconfig can return an unrelated fallback. Check the real family
-		// in the selected file, even when the lookup succeeds.
-		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "/usr/bin/fc-match", "-f", "%{file}", "--", family)
-		if out, err := cmd.Output(); err == nil && filepath.IsAbs(string(out)) {
-			return []string{string(out)}
-		}
-		if family == "JetBrainsMono NF" {
-			return []string{filepath.Join(data, "fonts", "JetBrainsMonoNerdFont", "JetBrainsMonoNerdFont-Regular.ttf")}
-		}
-		return nil
-	})
+	var fonts fontSupport
+	if len(families) > 0 {
+		fonts = installedNerdFont(families[0], func(family string) []string {
+			if runtime.GOOS == "darwin" {
+				return macFontFiles(home, family)
+			}
+			// Fontconfig can return an unrelated fallback. Check the real family
+			// in the selected file, even when the lookup succeeds.
+			if file := fontconfigMatch(family); file != "" {
+				return []string{file}
+			}
+			if family == "JetBrainsMono NF" {
+				return []string{filepath.Join(data, "fonts", "JetBrainsMonoNerdFont", "JetBrainsMonoNerdFont-Regular.ttf")}
+			}
+			return nil
+		}, 0)
+	}
+	// On Linux and BSD a terminal draws a glyph that its font lacks from the
+	// font that Fontconfig selects for it. On macOS only Ghostty, with Crude
+	// RTL among its fallback families, is known to use an installed face.
+	if runtime.GOOS == "darwin" {
+		fonts.crude = ghostty && slices.ContainsFunc(families, func(family string) bool { return strings.EqualFold(family, crudeFamily) }) &&
+			installedCrudeFont(func(family string) []string { return macFontFiles(home, family) })
+	} else {
+		fonts.crude = installedCrudeFont(func(string) []string {
+			if file := fontconfigMatch(":charset=" + strconv.FormatInt(int64(CrudeRing), 16)); file != "" {
+				return []string{file}
+			}
+			return nil
+		})
+	}
+	return fonts
+}
+
+// fontconfigMatch returns the file that Fontconfig selects for pattern.
+func fontconfigMatch(pattern string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/fc-match", "-f", "%{file}", "--", pattern)
+	if out, err := cmd.Output(); err == nil && filepath.IsAbs(string(out)) {
+		return string(out)
+	}
+	return ""
 }
 
 func macFontFiles(home, family string) []string {

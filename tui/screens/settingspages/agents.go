@@ -1,6 +1,7 @@
 package settingspages
 
 import (
+	"crude/text/textsearch"
 	"fmt"
 	"regexp"
 	"strings"
@@ -150,14 +151,15 @@ func (c *agentCatalog) refreshRows() {
 		return
 	}
 	var rows []ui.TableRow
-	query := strings.ToLower(c.filter.Value())
+	query := c.filter.Value()
+	match := textsearch.CompileFilter(query)
 	for _, entry := range c.model.agentEntries() {
 		name := entry.name
 		if entry.role != "" {
 			name += " · " + entry.role
 		}
 		account, model := c.model.accountText(entry.conn), modelText(entry.conn)
-		if query != "" && !strings.Contains(strings.ToLower(name+" "+account+" "+model+" "+entry.description), query) {
+		if !match.MatchRow(name, account, model, entry.description) {
 			continue
 		}
 		nameRole := ui.ColorFg
@@ -986,6 +988,8 @@ func (f *agentCatalogFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventR
 	result := f.FilterField.Handle(ctx, evt)
 	if before != f.Value() {
 		f.owner.refreshRows()
+		f.owner.table.ResetResults()
+		f.owner.rebuildBar()
 		result.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
 	}
 	return result

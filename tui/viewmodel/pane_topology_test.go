@@ -488,7 +488,7 @@ func TestPaneContextTopFloatingHitAuthority(t *testing.T) {
 	app.windowManager.FocusWindow(string(paneWindowID(front)))
 	_ = app.View()
 	x, y := paneTabPoint(t, app, ids[1])
-	if app.paneTabAt(x, y) != app.Win.IndexOf(ids[1]) {
+	if group, index := app.paneRailAt(x, y); group != front || index != app.Win.IndexOf(ids[1]) {
 		t.Fatal("underlying strip won floating hit")
 	}
 	// Resize-edge hover must likewise belong only to the raised window.

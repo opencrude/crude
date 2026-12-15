@@ -9,6 +9,22 @@ import (
 	"crude/tui/ui"
 )
 
+func TestPickerDirectoryIconsKeepFilesGlyphs(t *testing.T) {
+	r := NewIconResolver()
+	r.UseNerdFont = true
+	for _, name := range []string{"docs", ".git", "src", "other"} {
+		if r.ResolveIcon(name, true, false, false).Icon != "\uf07b" || r.ResolveIcon(name, true, false, true).Icon != "\uf07c" {
+			t.Fatalf("Files lost its disclosure icons for %s", name)
+		}
+	}
+	r.SpecialFolders = true
+	for name, want := range map[string]string{"other": "\uf07b", "desktop": "\uf108", "Downloads": "\uf019", "src": "\uf121", ".git": "\uf418"} {
+		if r.ResolveIcon(name, true, false, false).Icon != want {
+			t.Errorf("unexpected icon for %s", name)
+		}
+	}
+}
+
 // Expected glyphs are Nerd Fonts 3 names/codepoints, not values read back from
 // the catalogue under test. These used to be a play arrow, generic file, Julia,
 // EJS, React and a credit card, respectively.

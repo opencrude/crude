@@ -1,6 +1,7 @@
 package memorybrowser
 
 import (
+	"crude/text/textsearch"
 	"fmt"
 	"path"
 	"slices"
@@ -69,10 +70,11 @@ func (s *Screen) ApplyPrompts(msg SearchMsg, entries []prompthistory.Entry, err 
 	s.loading, s.searchError = false, err
 	if err == nil {
 		rows := make([]ui.TableRow, 0, len(entries))
-		query := strings.ToLower(strings.TrimSpace(msg.Query))
+		query := strings.TrimSpace(msg.Query)
+		match := textsearch.CompileFilter(query)
 		for _, entry := range slices.Backward(entries) {
 
-			if query != "" && !strings.Contains(strings.ToLower(entry.Text), query) && !strings.Contains(strings.ToLower(entry.Project), query) {
+			if query != "" && !match.Match(entry.Text, entry.Project) {
 				continue
 			}
 			preview, _, _ := strings.Cut(strings.TrimSpace(entry.Text), "\n")
@@ -83,6 +85,10 @@ func (s *Screen) ApplyPrompts(msg SearchMsg, entries []prompthistory.Entry, err 
 			rows = append(rows, ui.TableRow{ID: entry.ID, Cells: []ui.TableCell{{Text: preview}, {Text: project, Role: ui.ColorMuted}}, Payload: entry})
 		}
 		s.prompts.SetRows(rows)
+		if s.lastQuery != msg.Query {
+			s.prompts.ResetResults()
+			s.lastQuery = msg.Query
+		}
 	}
 	s.syncStatus()
 	s.syncActions()

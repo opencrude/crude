@@ -24,7 +24,7 @@ implementation inventory for the connected (`core/` RPC) adapter and its explici
 | `settings.go` | `Settings` | app/workspace settings, accounts |
 | `files.go` | `Files` | file mutations, project search; carries `Documents()` and `LSPMgr()` accessors |
 | `documents.go` | `DocumentService` | checked snapshot save infrastructure |
-| `live_documents.go`, `live_document_commands.go` | `LiveDocuments`, formatter/receipts/command interfaces | universal connected editor lifecycle, per-open topic, recovery sync, exact-owner commands |
+| `live_documents.go`, `live_document_commands.go` | `LiveDocuments`, `ProtectedSaver`, formatter/receipts/command interfaces | connected editor lifecycle, per-open topic, recovery sync, exact-owner commands and local human permission retries |
 | `insight.go` | `DocumentInsightMsg` | Independent canonical syntax projection, exact-open validity and applied ACK; not a text mutation or semantic guarantee |
 | `lsp.go` | `LSPService` | language-server manager |
 | `reviewed_edit.go` | `ReviewedEdits` | Connected canonical rename preview, opaque approval, pending release and original-result inspection |
@@ -223,6 +223,8 @@ trust or report presence. Neither read changes trust, settings, or the election.
 | `ApplyPreferencesSave` | 1 | mutates | yes (data) | settings.application.save (result applied to replica) |
 | `PrepareAccountModels` | 1 | mutates | no: returns closure | settings.account.models |
 | `PrepareDraftAccountModels` | 1 | mutates | no: returns closure | settings.account.models |
+| `PreparePlanUsage` | 2 | reads | no: returns closure | settings.account.plan_usage (background, menu summary or Settings details; the saved sign-in owns shared reads) |
+| `PreparePlanReset` | 1 | mutates | no: returns closure | settings.account.plan_reset (one confirmed offer and idempotency key) |
 
 ### `CodeTools` and `ProjectTools`
 

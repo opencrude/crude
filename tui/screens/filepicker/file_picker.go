@@ -20,6 +20,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/workspace/pathbrowse"
 )
 
 // ErrFolderCreationUnknown prevents replay of a possibly committed mutation.
@@ -45,7 +46,7 @@ type Mode uint8
 const (
 	ModeFile Mode = iota
 	ModeFolder
-	// ModeOpenFile selects one document directly, without attach selections.
+	// ModeOpenFile opens the selected document or all explicitly marked files.
 	ModeOpenFile
 	// ModeSaveFile chooses a destination folder and a new file name.
 	ModeSaveFile
@@ -69,6 +70,7 @@ type IntentToken struct {
 }
 
 type NavigateMsg struct {
+	Resolve  bool
 	Target   *Screen
 	Path     string
 	Epoch    uint64
@@ -358,9 +360,10 @@ func (s *Screen) Open(root string, mode Mode, entries []Entry) {
 	s.searchQuery = ""
 	s.showHidden = true
 	s.entries = append(s.entries[:0], entries...)
-	if mode == ModeFolder {
+	switch mode {
+	case ModeFolder:
 		s.filter.field.SetPlaceholder("Search folders")
-	} else {
+	default:
 		s.filter.field.SetPlaceholder("Search files and folders")
 	}
 	s.filter.field.SetValue("")
@@ -500,7 +503,7 @@ func (s *Screen) Selected() (Entry, bool) {
 	return Entry{Name: node.Name, Path: node.Path, IsDir: node.IsDir, IsSymlink: node.IsSymlink}, true
 }
 
-// SelectedPaths returns attach selections in deterministic insertion order.
+// SelectedPaths returns marked paths in deterministic order.
 func (s *Screen) SelectedPaths() []string {
 	if s == nil || len(s.selected) == 0 {
 		return nil
@@ -518,7 +521,14 @@ func (s *Screen) SelectedPaths() []string {
 // TogglePath changes one attach selection. Folder-mode rows and unknown paths
 // are intentionally ignored.
 func (s *Screen) TogglePath(path string) bool {
-	if s == nil || s.mode != ModeFile || s.model == nil {
+	if s == nil || s.mode != ModeFile {
+		return false
+	}
+	return s.toggleMark(path)
+}
+
+func (s *Screen) toggleMark(path string) bool {
+	if s.model == nil || s.AsyncDirectoryLoading() || !s.fileResultsCurrent() {
 		return false
 	}
 	node := s.model.NodeByPath(cleanAbs(path))
@@ -830,6 +840,11 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
+	case "filepicker.mark":
+		if entry, ok := s.Selected(); ok && s.mode == ModeOpenFile && s.toggleMark(entry.Path) {
+			s.FocusTree()
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	case "filepicker.place":
 		item, ok := action.Payload.(ui.ListItem)
 		if ok && !s.creating && !s.savePending && slices.ContainsFunc(s.drives.Items(), func(it ui.ListItem) bool { return it.ID == item.ID }) {
@@ -934,6 +949,9 @@ func (s *Screen) rebuildActions() {
 		primary = "Open Workspace"
 	case ModeOpenFile:
 		primary = "Open File"
+		if len(s.selected) > 0 {
+			primary = "Open Files (" + strconv.Itoa(len(s.selected)) + ")"
+		}
 	case ModeSaveFile:
 		primary = "Save"
 	}
@@ -951,13 +969,13 @@ func (s *Screen) rebuildActions() {
 		s.actions.SetEnabled("filepicker.create.cancel", !s.createPending)
 		return
 	}
-	enabled := len(s.SelectedPaths()) > 0
+	enabled := len(s.selected) > 0
 	if s.mode == ModeFolder {
 		enabled = s.folderTargetReady()
 	}
 	if s.mode == ModeOpenFile {
 		entry, ok := s.Selected()
-		enabled = ok && !entry.IsDir
+		enabled = enabled || ok && !entry.IsDir || s.literalPath() != ""
 	}
 	if s.mode == ModeSaveFile {
 		enabled = !s.savePending && !s.saveUnknown
@@ -967,12 +985,19 @@ func (s *Screen) rebuildActions() {
 		buttons := []ui.ActionBarButton{
 			{ID: ui.NewID(ActionsID, "select"), Label: primary, Action: "filepicker.select", Variant: ui.VariantPrimary, Enabled: true},
 		}
+		if s.mode == ModeOpenFile {
+			buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "mark"), Label: "Mark", Action: "filepicker.mark", Variant: ui.VariantSecondary, Enabled: true})
+		}
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "filepicker.cancel", Variant: ui.VariantSecondary, Enabled: true})
 		s.actions.SetButtons(buttons...)
 		s.actions.SetCancelAction("filepicker.cancel")
 		s.actionConfig = config
 	}
 	s.actions.SetEnabled("filepicker.select", s.active && !s.AsyncDirectoryLoading() && enabled)
+	if s.mode == ModeOpenFile {
+		entry, ok := s.Selected()
+		s.actions.SetEnabled("filepicker.mark", ok && !entry.IsDir && s.fileResultsCurrent() && !s.AsyncDirectoryLoading())
+	}
 	s.actions.SetEnabled("filepicker.cancel", !s.savePending)
 }
 
@@ -1028,7 +1053,7 @@ func (s *Screen) statusText() string {
 	if s.mode == ModeFolder {
 		return ""
 	}
-	selected := len(s.SelectedPaths())
+	selected := len(s.selected)
 	if selected > 0 {
 		return plural(count, "item", "items") + " · " + plural(selected, "selected", "selected")
 	}
@@ -1088,6 +1113,7 @@ func (s *Screen) rebuildTree() {
 		s.tree.owner = s
 	}
 	cfg := filetree.PaintConfigFromTheme(s.th)
+	cfg.RegularWeight = true
 	cfg.PlainRoot = s.mode == ModeFolder
 	cfg.ShowGitStatus = false
 	cfg.ShowDiagnostics = false
@@ -1103,6 +1129,7 @@ func (s *Screen) rebuildTree() {
 	if s.th != nil {
 		icons.ApplyTheme(s.th)
 	}
+	icons.SpecialFolders = true
 	s.tree.tree.SetTokens(s.tokens)
 	s.tree.tree.SetSurfaceBackground(ui.ColorPopupBg)
 	painter := filetree.NewTreeRowPainter(s.model, icons, cfg)
@@ -1154,12 +1181,16 @@ func (s *Screen) requestFileActivation(path string) tea.Cmd {
 		if node == nil || node.IsDir {
 			return nil
 		}
+		if len(s.selected) > 0 {
+			return s.confirm().Cmd
+		}
 		return s.selectPath(cleanAbs(path), nil, false).Cmd
 	}
 	if s.mode == ModeSaveFile {
-		s.SetSaveOptions(filepath.Base(path), s.SaveEncoding())
+		parent, name := pathbrowse.SplitHostPath(path)
+		s.SetSaveOptions(name, s.SaveEncoding())
 		s.FocusSaveName()
-		if parent := filepath.Dir(path); parent != s.current {
+		if parent != s.current {
 			return s.navigate(parent).Cmd
 		}
 		return nil
@@ -1186,6 +1217,11 @@ func (s *Screen) requestSearch(query string) tea.Cmd {
 	}
 	if s.mode == ModeOpenFile {
 		s.searchQuery = ""
+		if s.literalPath() != "" {
+			s.errText = "Enter to open the path"
+			s.sync()
+			return nil
+		}
 		if strings.TrimSpace(query) != "" {
 			s.errText = "Searching…"
 			s.sync()
@@ -1196,6 +1232,22 @@ func (s *Screen) requestSearch(query string) tea.Cmd {
 	return func() tea.Msg {
 		return SearchMsg{Target: s, Query: query, Epoch: intent.Epoch, Sequence: intent.Sequence}
 	}
+}
+
+func (s *Screen) literalPath() string {
+	if s.mode != ModeOpenFile {
+		return ""
+	}
+	return pathbrowse.LiteralPath(s.filter.field.Value())
+}
+
+func (s *Screen) resolvePath(path string) ui.EventResult {
+	intent, ok := s.nextIntent()
+	if !ok {
+		return ui.EventResult{Handled: true}
+	}
+	msg := NavigateMsg{Target: s, Resolve: true, Path: path, Epoch: intent.Epoch, Sequence: intent.Sequence}
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
 }
 
 func (s *Screen) navigate(path string) ui.EventResult {
@@ -1329,7 +1381,10 @@ func (s *Screen) confirm() ui.EventResult {
 		}
 		return s.selectPath(s.current, nil, true)
 	}
-	if s.mode == ModeOpenFile {
+	if s.mode == ModeOpenFile && len(s.selected) == 0 {
+		if path := s.literalPath(); path != "" {
+			return s.resolvePath(path)
+		}
 		entry, ok := s.Selected()
 		if !ok || entry.IsDir {
 			return ui.EventResult{Handled: true}
@@ -1412,7 +1467,7 @@ func (s *Screen) navigateParent() ui.EventResult {
 	if s == nil || !s.active || s.AsyncDirectoryLoading() {
 		return ui.EventResult{Handled: true}
 	}
-	parent := filepath.Dir(s.current)
+	parent, _ := pathbrowse.SplitHostPath(s.current)
 	if parent == s.current {
 		return ui.EventResult{Handled: true}
 	}
@@ -1454,6 +1509,13 @@ func (p *pickerFilter) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size 
 
 func (p *pickerFilter) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
+	if p.owner.mode == ModeOpenFile {
+		hint := "Search files and folders or enter a full path"
+		if r.W < rendering.VisibleWidth(hint)+rendering.VisibleWidth(ui.SearchGlyphEnd(p.owner.tokens)) {
+			hint = "Search or enter a full path"
+		}
+		p.field.SetPlaceholder(hint)
+	}
 	p.field.Layout(ctx, ui.Rect{W: r.W, H: r.H})
 }
 
@@ -1521,6 +1583,9 @@ func (p *pickerFilter) Semantics() ui.Semantics       { return p.field.Semantics
 func (p *pickerFilter) SetTokens(tokens *ui.TokenSet) { p.field.SetTokens(tokens) }
 
 func (s *Screen) confirmFiltered() ui.EventResult {
+	if path := s.literalPath(); path != "" && !s.AsyncDirectoryLoading() {
+		return s.resolvePath(path)
+	}
 	if s == nil || s.model == nil || s.AsyncDirectoryLoading() || !s.fileResultsCurrent() {
 		return ui.EventResult{Handled: true}
 	}
@@ -1560,12 +1625,12 @@ func (p *pickerTree) sync() {
 		p.tree.SetPreparedItems(nil)
 		return
 	}
-	if p.owner.rankedResults() && !p.owner.creating && p.owner.mode != ModeFile {
+	if p.owner.mode == ModeOpenFile || p.owner.mode == ModeFile {
+		model.SetSelectionMarks(p.owner.selected)
+	}
+	if p.owner.rankedResults() && !p.owner.creating {
 		p.tree.SetPreparedItems(p.owner.rankedRows)
 	} else {
-		if p.owner.mode == ModeFile {
-			model.SetSelectionMarks(p.owner.selected)
-		}
 		items := filetree.TreeItems(model)
 		if p.owner.creating {
 			insert := 0
@@ -1673,6 +1738,10 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				if p.owner.mode == ModeFolder && node.IsDir {
 					return p.owner.selectPath(node.Path, nil, true)
 				}
+				if p.owner.mode == ModeOpenFile && !node.IsDir {
+					p.owner.toggleMark(node.Path)
+					return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+				}
 				if p.owner.mode == ModeFile && !node.IsDir {
 					return ui.EventResult{Handled: true, Cmd: p.owner.requestFileActivation(node.Path), Invalidate: ui.InvalidatePaint}
 				}
@@ -1704,6 +1773,12 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
 		node := p.nodeAt(ctx.LocalY)
+		if node != nil && !node.IsDir && p.owner.mode == ModeOpenFile && evt.MouseClick.Mod.Contains(tea.ModCtrl) {
+			p.lastClickPath = ""
+			p.owner.model.Select(node.Path)
+			p.owner.toggleMark(node.Path)
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+		}
 		now := time.Now()
 		doubleClick := node != nil && node.Path == p.lastClickPath && now.Sub(p.lastClickAt) <= 500*time.Millisecond
 		if node != nil && (node.IsDir || p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile) {
@@ -1909,23 +1984,19 @@ func (b *pickerBreadcrumb) visibleParts(width int) []breadcrumbPart {
 }
 
 func breadcrumbPathParts(path string) ([]string, []string) {
-	clean := filepath.Clean(path)
-	volume := filepath.VolumeName(clean)
-	rest := strings.TrimPrefix(clean, volume)
-	segments := strings.FieldsFunc(rest, func(r rune) bool { return r == '/' || r == '\\' })
-	rootPath := volume + string(filepath.Separator)
-	rootLabel := rootPath
-	if volume == "" {
-		rootPath = string(filepath.Separator)
-	}
-	paths := []string{rootPath}
-	labels := []string{rootLabel}
-	current := rootPath
-	for _, segment := range segments {
-		current = filepath.Join(current, segment)
+	var paths, labels []string
+	for current := pathbrowse.HostPath(path); ; {
+		parent, name := pathbrowse.SplitHostPath(current)
 		paths = append(paths, current)
-		labels = append(labels, segment)
+		if parent == current {
+			labels = append(labels, current)
+			break
+		}
+		labels = append(labels, name)
+		current = parent
 	}
+	slices.Reverse(paths)
+	slices.Reverse(labels)
 	return paths, labels
 }
 
@@ -1943,11 +2014,8 @@ func toTreeEntries(entries []Entry) []filetree.DirectoryEntry {
 }
 
 func cleanAbs(path string) string {
-	if len(path) >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/') && filepath.VolumeName(path) == "" {
-		return path
-	}
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path)
+	if pathbrowse.LiteralPath(path) != "" {
+		return pathbrowse.HostPath(path)
 	}
 	if path == "" {
 		path = "."

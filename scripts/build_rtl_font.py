@@ -19,6 +19,12 @@ DejaVu Sans Mono grid (0.6 em, like JetBrains Mono). DejaVu keeps the Hebrew
 glyphs, marks, and extended Arabic coverage. Only outlines are imported from
 Vazir Code; no substitution tables or Latin glyphs enter the fallback.
 
+Crude RTL also carries Crude's own symbols in private-use code points: the
+Errand usage ring, a circle around a four-pointed star that shows each whole
+percent. A terminal draws one glyph per cell, so each state is three glyphs
+(left, middle, right) that join at the cell edges. Crude paints them only
+when it knows that the terminal uses this font (tui/fileicons).
+
 Usage:
     uv run scripts/build_rtl_font.py [--source dejavu.zip] [--vazir-source vazir.zip]
 
@@ -29,6 +35,7 @@ Writes the two Crude RTL faces and their upstream licenses to assets/fonts.
 import argparse
 import hashlib
 import io
+import math
 import sys
 import unicodedata
 import urllib.request
@@ -38,10 +45,12 @@ from pathlib import Path
 
 import pathops
 from fontTools import subset
+from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables._c_m_a_p import cmap_format_12
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "fonts"
@@ -54,7 +63,7 @@ VAZIR_DIR = "vazir-code-font-1.1.2/"
 VAZIR_FACE = "dist/Without-Latin/Vazir-Code-Hack-WOL.ttf"
 DESCRIPTION = "Build Crude RTL, the right-to-left fallback font of Crude's terminal window."
 FAMILY = "Crude RTL"
-REVISION = 4.0
+REVISION = 5.01
 VERSION = f"Version {REVISION:.2f}"
 
 # Right-to-left scripts the font carries.
@@ -78,6 +87,28 @@ STYLES = {
     "Regular": ("DejaVuSansMono.ttf", "DejaVuSans.ttf", 400),
     "Bold": ("DejaVuSansMono-Bold.ttf", "DejaVuSans-Bold.ttf", 700),
 }
+
+# The Errand usage ring. Code point = RING_BASE + (star * 3 + cell) * RING_STRIDE
+# + percent: star 0 is solid and 1 is the outline shown while Errand works;
+# cell 0 is left of the star, 1 holds the star, 2 is right of it. Keep this
+# layout identical to tui/ui/progress_ring.go.
+RING_BASE = 0x10C000
+RING_STRIDE = 128
+RING_PERCENTS = range(101)
+# Sizes in em. The terminal cell is 0.6 em wide (JetBrains Mono) and its row
+# spans at least -0.23 to 0.93 em around the baseline, as in Cascadia Mono;
+# the ring stays inside DejaVu's ascent and descent. The track is a hairline
+# and the remaining usage a heavy arc, so one ink color still reads as a meter.
+RING_GRID = 0.6
+RING_CENTER = 0.35
+RING_OUTER = 0.576
+RING_ARC = 0.10
+RING_TRACK = 0.038
+RING_STAR = 0.40
+RING_STAR_OUTLINE = 0.06
+# Strokes continue past the cell edges, because terminals round the cell
+# width to whole pixels.
+RING_OVERLAP = 0.04
 
 
 def within(code, ranges):
@@ -228,6 +259,138 @@ def preserve_components(font, replacements):
     font.setGlyphOrder(order)
 
 
+def ring_arc(cx, cy, radius, end):
+    """A clockwise arc from 12 o'clock to `end` degrees, as cubic curves."""
+    path = pathops.Path()
+
+    def point(degrees):
+        theta = math.radians(degrees)
+        return cx + radius * math.sin(theta), cy + radius * math.cos(theta)
+
+    steps = max(1, math.ceil(end / 30))
+    path.moveTo(*point(0))
+    for i in range(steps):
+        a, b = end * i / steps, end * (i + 1) / steps
+        k = 4 / 3 * math.tan(math.radians(b - a) / 4) * radius
+        (ax, ay), (bx, by) = point(a), point(b)
+        ta, tb = math.radians(a), math.radians(b)
+        path.cubicTo(ax + k * math.cos(ta), ay - k * math.sin(ta),
+                     bx - k * math.cos(tb), by + k * math.sin(tb), bx, by)
+    if end >= 360:
+        path.close()
+    return path
+
+
+def stroked(path, width, cap):
+    result = pathops.Path(path)
+    result.stroke(width, cap, pathops.LineJoin.ROUND_JOIN, 4)
+    result.convertConicsToQuads(0.25)
+    return result
+
+
+def four_pointed_star(cx, cy, radius):
+    """Four broad, curved wings with the same reach along both axes."""
+    path = pathops.Path()
+    path.moveTo(cx, cy + radius)
+    bend = radius * 0.22
+    for (x, y), (u, v) in (((0, 1), (1, 0)), ((1, 0), (0, -1)),
+                           ((0, -1), (-1, 0)), ((-1, 0), (0, 1))):
+        path.quadTo(cx + (x + u) * bend, cy + (y + v) * bend,
+                    cx + u * radius, cy + v * radius)
+    path.close()
+    return path
+
+
+def ring_cell_glyph(em, cell, percent, outline):
+    """One cell of the ring at `percent`, with its part of the star."""
+    grid, overlap = RING_GRID * em, RING_OVERLAP * em
+    cx, cy = (1.5 - cell) * grid, RING_CENTER * em
+    radius = (RING_OUTER - RING_ARC / 2) * em
+    track = ring_arc(cx, cy, radius, 360)
+    shape = stroked(track, RING_TRACK * em, pathops.LineCap.BUTT_CAP)
+    if percent:
+        arc = ring_arc(cx, cy, radius, 360 * percent / 100)
+        cap = pathops.LineCap.BUTT_CAP if percent == 100 else pathops.LineCap.ROUND_CAP
+        shape = pathops.op(shape, stroked(arc, RING_ARC * em, cap), pathops.PathOp.UNION)
+    if outline:
+        width = RING_STAR_OUTLINE * em
+        star = stroked(four_pointed_star(cx, cy, RING_STAR * em - width / 2), width, pathops.LineCap.ROUND_CAP)
+    else:
+        star = four_pointed_star(cx, cy, RING_STAR * em)
+    shape = pathops.op(shape, star, pathops.PathOp.UNION)
+    clip = pathops.Path()
+    clip.moveTo(-overlap, -em)
+    clip.lineTo(grid + overlap, -em)
+    clip.lineTo(grid + overlap, 2 * em)
+    clip.lineTo(-overlap, 2 * em)
+    clip.close()
+    shape = pathops.op(shape, clip, pathops.PathOp.INTERSECTION, clockwise=True)
+    shape.convertConicsToQuads(0.25)
+    pen = TTGlyphPen(None)
+    shape.draw(Cu2QuPen(pen, max_err=1.0))
+    return pen.glyph()
+
+
+def ring_cell_states(em, cell):
+    """Map each percent to the percent whose glyph this cell shares.
+
+    A cell changes only while the end of the arc is inside it. Every percent
+    in a run whose arc ends outside the cell draws the same part of the ring.
+    """
+    grid, overlap = RING_GRID * em, RING_OVERLAP * em
+    left, right = (cell - 1.5) * grid - overlap, (cell - 0.5) * grid + overlap
+    radius = (RING_OUTER - RING_ARC / 2) * em
+    reach = RING_ARC * em / 2 + 8  # the arc's round end, plus a margin
+
+    def inside(percent):
+        x = radius * math.sin(math.radians(360 * percent / 100))
+        return left - reach <= x <= right + reach
+
+    states, run = {}, None
+    for percent in RING_PERCENTS:
+        if inside(percent):
+            states[percent], run = percent, None
+        else:
+            run = percent if run is None else run
+            states[percent] = run
+    return states
+
+
+def add_progress_rings(font, cell):
+    """Add the Errand usage ring glyphs and map them in the Unicode tables."""
+    em = getattr(font["head"], "unitsPerEm")
+    order = list(font.getGlyphOrder())
+    names = {}
+    for star, prefix in ((0, "solid"), (1, "outline")):
+        for position, side in enumerate(("left", "star", "right")):
+            states = ring_cell_states(em, position)
+            for percent in RING_PERCENTS:
+                shared = states[percent]
+                name = f"ring.{prefix}.{side}.{shared:03d}"
+                if name not in font["glyf"].glyphs:
+                    glyph = ring_cell_glyph(em, position, shared, star == 1)
+                    font["glyf"][name] = glyph
+                    glyph.recalcBounds(font["glyf"])
+                    font["hmtx"][name] = (cell, getattr(glyph, "xMin", 0))
+                    order.append(name)
+                names[RING_BASE + (star * 3 + position) * RING_STRIDE + percent] = name
+    font.setGlyphOrder(order)
+    # BMP subtables cannot hold these code points. Windows reads (3, 10).
+    cmap = font["cmap"]
+    if not any(t.platformID == 3 and t.platEncID == 10 for t in cmap.tables):
+        full = next(t for t in cmap.tables if t.format == 12)
+        table = cmap_format_12(12)
+        table.platformID, table.platEncID, table.language = 3, 10, 0
+        table.cmap = dict(full.cmap)
+        cmap.tables.append(table)
+    for table in cmap.tables:
+        if table.format == 12:
+            table.cmap.update(names)
+    os2 = font["OS/2"]
+    setattr(os2, "ulUnicodeRange3", getattr(os2, "ulUnicodeRange3") | 1 << (90 - 64))  # plane 15-16 private use
+    return len(set(names.values()))
+
+
 def build(archive, vazir, style):
     mono_name, sans_name, weight = STYLES[style]
     mono = load(archive, SOURCE_DIR + "ttf/" + mono_name)
@@ -276,6 +439,7 @@ def build(archive, vazir, style):
                             mono["hhea"].ascent, mono["hhea"].descent)
         set_glyph(mono, code, target, glyph, cell)
     mono.setGlyphOrder(order)
+    rings = add_progress_rings(mono, cell)
 
     names = mono["name"]
     for name_id in (16, 17, 21, 22):
@@ -296,7 +460,7 @@ def build(archive, vazir, style):
     setattr(os2, "usWeightClass", weight)
     setattr(mono["post"], "isFixedPitch", 1)
     setattr(getattr(os2, "panose"), "bProportion", 9)  # monospaced
-    return mono, len(forms)
+    return mono, len(forms), rings
 
 
 def main():
@@ -311,12 +475,12 @@ def main():
         vazir = load(vazir_archive, VAZIR_DIR + VAZIR_FACE)
         OUT.mkdir(parents=True, exist_ok=True)
         for style in STYLES:
-            font, fitted = build(archive, vazir, style)
+            font, fitted, rings = build(archive, vazir, style)
             if "GSUB" in font:
                 sys.exit("glyph substitution survived the build")
             path = OUT / f"CrudeRTL-{style}.ttf"
             font.save(path)
-            print(f"{path.relative_to(ROOT)}: {fitted} Arabic and Persian glyphs fitted from Vazir Code")
+            print(f"{path.relative_to(ROOT)}: {fitted} Arabic and Persian glyphs fitted from Vazir Code, {rings} ring glyphs")
         (OUT / "LICENSE-DejaVu").write_bytes(archive.read(SOURCE_DIR + "LICENSE"))
         (OUT / "LICENSE-Vazir-Code").write_bytes(vazir_archive.read(VAZIR_DIR + "LICENSE"))
 

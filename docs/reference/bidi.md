@@ -275,11 +275,23 @@ Urdu, Sindhi and Kirghiz letters) come from the terminal's fallback.
 archives. The upstream licenses are `assets/fonts/LICENSE-DejaVu` and
 `assets/fonts/LICENSE-Vazir-Code`.
 
+Since revision 5, Crude RTL also carries Crude's own symbols at private-use
+code points from U+10C000: the Errand usage ring, a circle around a
+four-pointed star for each whole percent, with a solid star and the outline
+star of the activity clock. Each state is three one-cell glyphs that overlap
+at the cell edges, so the circle stays closed when a terminal rounds its cell
+width. A hairline track and a heavy arc keep the meter readable in one ink.
+`fileicons.CrudeRing` and the build script share the layout. When a native
+[picture](rich-content.md#pictures) is not available, Crude uses these
+glyphs only if the font probe finds this face as a terminal fallback
+([settings](settings.md)); otherwise the header keeps its Braille ring.
+
 | Window | How Crude RTL is used |
 |---|---|
 | Windows (native setup or `install.ps1`) | Copied into `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registered there for the user, with or without the GUI window. An update registers a new file instead of overwriting a face an open terminal is using. The Crude profile always uses `JetBrainsMono NF, Crude RTL` at 12 pt. The first face supplies Latin and icons. Crude RTL supplies missing right-to-left glyphs. |
-| Linux (`install.sh --gui`) | Copied to `~/.local/share/fonts/CrudeRTL`; the private Ghostty profile maps Arabic and Hebrew code points to it before the normal fallback |
-| Another terminal | Install the font from the release's `fonts/` folder and add it as the fallback after your font |
+| Linux (with or without `--gui`) | Copied to `$XDG_DATA_HOME/fonts/CrudeRTL` (normally `~/.local/share/fonts/CrudeRTL`); the private Ghostty profile maps Arabic, Hebrew and the Errand ring to it before the normal fallback |
+| macOS (standalone source build) | `crude --desktop install` installs the faces in `~/Library/Fonts` |
+| Another terminal | Start the installed release or use [desktop repair](updates.md#desktop-actions-and-fonts), then add Crude RTL as the fallback after your font |
 
 Ghostty's Crude profile also disables `rlig`, its required-ligature font feature.
 Without this, Ghostty can combine two already joined presentation forms into a
@@ -376,7 +388,7 @@ go test ./tui/compositor
 go test ./tui/viewmodel -run 'RightToLeft|HostBidi|Konsole'
 cd third_party/bubbletea && go test -run HostBidi .
 uv run scripts/build_rtl_font.py   # rebuilds assets/fonts from the pinned sources
-uv run scripts/test_rtl_font.py    # checks coverage, grid advance, and joins in both weights
+uv run scripts/test_rtl_font.py    # checks coverage, grid advance, joins and ring seams in both weights
 ```
 
 Native acceptance uses `scripts/tuishot.ps1 -WtProfile <profile>` with a

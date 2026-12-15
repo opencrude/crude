@@ -867,7 +867,6 @@ function Get-CrudeWindowPaths {
         FontFaces = 'JetBrainsMonoNerdFont-*.ttf'
         ProfileFace = 'JetBrainsMono NF, Crude RTL'
         ProfileSize = 12
-        RtlFamily = 'Crude RTL'
         Icon = Join-Path $windowHome 'crude.ico'
         Link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Crude.lnk'
     }
@@ -1109,97 +1108,6 @@ function Remove-CrudeWindowLegacy($Paths) {
     }
 }
 
-function Test-CrudeRtlFontPath($Paths, [string] $Stem, [string] $Path) {
-    # Only upgrade registrations belonging to a path Crude has used for this
-    # exact face. A user-selected copy in any other folder stays unchanged.
-    if ($Path -ieq (Join-Path $Paths.Root "rtl-fonts\$Stem.ttf")) { return $true }
-    $parent = [IO.Path]::GetDirectoryName($Path)
-    return ($parent -ieq $Paths.UserFontFolder -and
-        [IO.Path]::GetFileName($Path) -match ('^' + [Regex]::Escape($Stem) + '(-[a-f0-9]{12})?\.ttf$'))
-}
-
-function Install-CrudeRtlFont($Paths, [string] $InstallDir) {
-    # Windows can keep a loaded font file open across an update. Stage new
-    # bytes at a new path, then switch the stable per-face registrations. Old
-    # files stay readable for applications still using them.
-    $source = Join-Path $InstallDir 'fonts'
-    $fonts = $Paths.UserFontFolder
-    $faces = @(foreach ($style in @('Regular', 'Bold')) {
-        $stem = "CrudeRTL-$style"
-        $file = Join-Path $source "$stem.ttf"
-        if ([IO.File]::Exists($file)) {
-            @{ Stem = $stem; Source = $file; Name = "$stem (TrueType)"; Alias = "Crude RTL $style (TrueType)" }
-        }
-    })
-    if (-not $faces.Count) { return $false }
-    $key = $null
-    $changes = [ordered] @{}
-    $applied = New-Object 'System.Collections.Generic.List[string]'
-    try {
-        [void] [IO.Directory]::CreateDirectory($fonts)
-        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($script:CrudeFontKey)
-        if (-not $key) { return $false }
-        foreach ($face in $faces) {
-            $hash = Get-CrudeHash $face.Source
-            $face.Path = Join-Path $fonts "$($face.Stem)-$($hash.Substring(0, 12)).ttf"
-            Assert-CrudeNotReparsePoint $face.Path
-            $previous = $key.GetValue($face.Name)
-            $alias = $key.GetValue($face.Alias)
-            if ($null -ne $previous -and -not (Test-CrudeRtlFontPath $Paths $face.Stem $previous)) { return $false }
-            if ($previous -ine $face.Path) {
-                $changes[$face.Name] = @{ Before = $previous; After = $face.Path }
-            }
-            if ($alias -and (Test-CrudeRtlFontPath $Paths $face.Stem $alias)) {
-                $changes[$face.Alias] = @{ Before = $alias; After = $null }
-            }
-            if (-not [IO.File]::Exists($face.Path)) {
-                $pending = "$($face.Path).$([Guid]::NewGuid().ToString('N')).tmp"
-                try {
-                    [IO.File]::Copy($face.Source, $pending)
-                    if ((Get-CrudeHash $pending) -cne $hash) { return $false }
-                    [IO.File]::Move($pending, $face.Path)
-                } finally { [IO.File]::Delete($pending) }
-            }
-            if ((Get-CrudeHash $face.Path) -cne $hash) { return $false }
-        }
-        foreach ($notice in @('LICENSE-DejaVu', 'LICENSE-Vazir-Code')) {
-            $license = Join-Path $source $notice
-            if ([IO.File]::Exists($license)) {
-                Copy-Item -LiteralPath $license -Destination (Join-Path $fonts "CrudeRTL-$notice.txt") -Force -ErrorAction Stop
-            }
-        }
-        foreach ($name in $changes.Keys) {
-            $change = $changes[$name]
-            if ($key.GetValue($name) -cne $change.Before) { throw 'Font registration changed during install.' }
-            if ($null -eq $change.After) { $key.DeleteValue($name) }
-            else { $key.SetValue($name, $change.After, [Microsoft.Win32.RegistryValueKind]::String) }
-            $applied.Add($name)
-        }
-    } catch {
-        foreach ($name in $applied) {
-            $change = $changes[$name]
-            if ($key.GetValue($name) -cne $change.After) { continue }
-            if ($null -eq $change.Before) { $key.DeleteValue($name, $false) }
-            else { $key.SetValue($name, $change.Before, [Microsoft.Win32.RegistryValueKind]::String) }
-        }
-        return $false
-    } finally { if ($key) { $key.Dispose() } }
-    if (-not $changes.Count -and (Get-CrudeFontFamily @($Paths.RtlFamily)).Name) { return $true }
-    $loaded = 0
-    foreach ($face in $faces) {
-        if (Add-CrudeFontResource $face.Path) { $loaded++ }
-    }
-    # The installed-family list can still contain the pre-install snapshot.
-    # The native result for each verified face is authoritative on this path.
-    if ($loaded -ne $faces.Count) { return $false }
-    $pathsInUse = @($faces | ForEach-Object { $_.Path })
-    foreach ($change in $changes.Values) {
-        if ($change.Before -and $change.Before -notin $pathsInUse) { Remove-CrudeFontResource $change.Before }
-    }
-    Publish-CrudeFontChange
-    return $true
-}
-
 function Write-CrudeWindowProfile($Paths, [string] $InstallDir) {
     # One JSON fragment in the user's Fragments folder: Windows Terminal reads
     # it at start, so the profile appears without editing the user's settings.
@@ -1295,6 +1203,25 @@ function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $
     } catch {
         Write-CrudeStep (Mark 'warn') 'Window' "the window was not installed: $(Get-CrudeReason $_.Exception)"
     }
+}
+
+function Update-CrudeDesktop([string] $InstallDir) {
+    # Only the published executable knows which hooks this release supports.
+    # Do not let a desktop failure roll back a working editor.
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = Get-CrudeNativePath (Join-Path $InstallDir 'crude.exe')
+    $start.Arguments = '--desktop sync'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        if (-not $process.WaitForExit(20000)) {
+            $process.Kill()
+            [void] $process.WaitForExit(5000)
+            throw 'Desktop setup did not finish.'
+        }
+        if ($process.ExitCode -ne 0) { throw 'Desktop setup did not finish.' }
+    } finally { $process.Dispose() }
 }
 
 function Remove-CrudeFinishedWork([string] $Directory) {
@@ -1398,16 +1325,15 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
             Write-Host '              Get Git for Windows from https://git-scm.com/download/win.'
             Write-Host '              Crude uses it the next time it starts.'
         }
-        $windowPaths = Get-CrudeWindowPaths
-        # Set-CrudeFiles moves new and replaced assets out of the unpacked
-        # directory. Read the published copies on first install and on repeat.
-        $rtlFont = Install-CrudeRtlFont $windowPaths $InstallDir
-        if ($rtlFont) {
-            Write-CrudeStep (Mark 'check') 'Font' 'Crude RTL is installed for right-to-left text'
-        } else {
-            Write-CrudeStep (Mark 'warn') 'Font' 'Crude RTL did not load. Right-to-left text may look wrong.'
-        }
         Install-CrudeWindow -InstallDir $InstallDir -Payload $InstallDir -WorkDir $work -Plan $windowPlan
+        # Fonts and file actions belong to the published program, even on
+        # a terminal-only installation. Setup never changes the default app.
+        try {
+            Update-CrudeDesktop $InstallDir
+            Write-CrudeStep (Mark 'check') 'Font' 'Crude RTL is installed for right-to-left text'
+        } catch {
+            Write-CrudeStep (Mark 'warn') 'Desktop' 'Run crude --desktop install to repair file manager actions and fonts.'
+        }
         Write-Host ''
         Write-Host "Crude $($release.Tag) is ready."
         if ($NoPath) {

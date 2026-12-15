@@ -20,7 +20,7 @@ func TestDirectFileProcessOpensEditorWithoutFolderTree(t *testing.T) {
 	profile := coreTestHome(t)
 	root := t.TempDir()
 	path := filepath.Join(root, "opened.txt")
-	sibling := "sidebar-only-marker.txt"
+	sibling := "nearby.txt"
 	const text = "Direct file process sentinel"
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,52 @@ func TestDirectFileProcessOpensEditorWithoutFolderTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shell.CloseAll()
-	info, err := shell.Create(terminalruntime.CreateOptions{Command: os.Args[0], Args: []string{"--client-profile", "direct-file-test", "--", path}, Cols: 160, Rows: 40})
+	// File managers can start several windows with the same inherited
+	// terminal identity. No desktop action supplies --client-profile.
+	t.Setenv("TMUX_PANE", "")
+	t.Setenv("TERM_SESSION_ID", "shared-terminal")
+	view := openDesktopSelection(t, shell, path, text)
+	if !strings.Contains(view, "opened.txt") || strings.Contains(view, sibling) {
+		t.Fatal("file launch did not open the editor alone")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	status, err := CoreStatus(ctx, profile)
+	if err != nil || len(status.Workspaces) != 1 || status.Workspaces[0].Root != root {
+		t.Fatalf("process attached wrong workspace: %+v, %v", status.Workspaces, err)
+	}
+	observer, err := ConnectCore(ctx, profile, "file-observer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = observer.Close() }()
+	var attached coreprotocol.AttachResult
+	// Use a read-only observation of the file actor without promoting it.
+	req := coreprotocol.AttachRequest{Root: root}
+	req.Entry = coreprotocol.EntryIntent{Explicit: true, FileOnly: true}
+	if err := observer.Call(ctx, "", coreprotocol.Attach, &req, &attached); err != nil {
+		t.Fatal(err)
+	}
+	var lsp coreprotocol.LSPSnapshot
+	if err := observer.Call(ctx, attached.WorkspaceID, coreprotocol.LSPSnapshotMethod, &coreprotocol.LSPRequest{}, &lsp); err != nil {
+		t.Fatal(err)
+	}
+	if lsp.Settings.Enabled || len(lsp.Health) != 0 {
+		t.Fatal("direct file requested language servers", lsp.Health)
+	}
+	// Leave the first editor open. A folder opens the tree in its own
+	// window and promotes the existing local actor, not a second core.
+	openDesktopSelection(t, shell, root, sibling)
+	openDesktopSelection(t, shell, path, text)
+	status, err = CoreStatus(t.Context(), profile)
+	if err != nil || len(status.Workspaces) != 1 || status.Workspaces[0].Root != root || status.Clients < 4 {
+		t.Fatalf("desktop launches displaced another window: %+v, %v", status, err)
+	}
+}
+
+func openDesktopSelection(t *testing.T, shell *terminalruntime.Service, path, text string) string {
+	t.Helper()
+	info, err := shell.Create(terminalruntime.CreateOptions{Command: os.Args[0], Args: []string{"--", path}, Cols: 160, Rows: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,41 +119,16 @@ func TestDirectFileProcessOpensEditorWithoutFolderTree(t *testing.T) {
 			}
 			dismissed = true
 		}
-		if strings.Contains(view, text) && strings.Contains(view, "opened.txt") && !strings.Contains(view, "Trust this folder?") {
-			if strings.Contains(view, sibling) {
-				t.Fatal("file launch left the folder tree open")
-			}
-			break
+		if !page.Info.Alive {
+			t.Fatalf("launch %q exited: %s", path, strings.TrimSpace(view))
+		}
+		if strings.Contains(view, text) && !strings.Contains(view, "Trust this folder?") {
+			return view
 		}
 		select {
 		case <-changed:
 		case <-timer.C:
-			t.Fatalf("direct launch did not show file contents: %s", view)
+			t.Fatalf("launch %q did not show %q: %s", path, text, view)
 		}
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	status, err := CoreStatus(ctx, profile)
-	if err != nil || len(status.Workspaces) != 1 || status.Workspaces[0].Root != root {
-		t.Fatalf("process attached wrong workspace: %+v, %v", status.Workspaces, err)
-	}
-	observer, err := ConnectCore(ctx, profile, "file-observer")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = observer.Close() }()
-	var attached coreprotocol.AttachResult
-	// Use a read-only observation of the file actor without promoting it.
-	req := coreprotocol.AttachRequest{Root: root}
-	req.Entry = coreprotocol.EntryIntent{Explicit: true, FileOnly: true}
-	if err := observer.Call(ctx, "", coreprotocol.Attach, &req, &attached); err != nil {
-		t.Fatal(err)
-	}
-	var lsp coreprotocol.LSPSnapshot
-	if err := observer.Call(ctx, attached.WorkspaceID, coreprotocol.LSPSnapshotMethod, &coreprotocol.LSPRequest{}, &lsp); err != nil {
-		t.Fatal(err)
-	}
-	if lsp.Settings.Enabled || len(lsp.Health) != 0 {
-		t.Fatal("direct file requested language servers", lsp.Health)
 	}
 }

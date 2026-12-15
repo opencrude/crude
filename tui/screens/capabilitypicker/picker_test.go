@@ -291,6 +291,10 @@ func TestPickerSearchFiltersAndExplainsEmpty(t *testing.T) {
 	if strings.Contains(paint, "Code review") || !strings.Contains(paint, "Project guide") {
 		t.Fatal("search did not filter", paint)
 	}
+	p.screen.SetQuery(`^code review$`)
+	if paint = p.paint(); !strings.Contains(paint, "Code review") || strings.Contains(paint, "Project guide") {
+		t.Fatal("anchored search must match the name without the description", paint)
+	}
 	p.screen.SetQuery("absent")
 	if paint = p.paint(); !strings.Contains(paint, "No skills match") {
 		t.Fatal("empty search not explained", paint)

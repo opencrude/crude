@@ -92,6 +92,8 @@ type List struct {
 	itemsPublication uint64
 	noTextSelection  bool
 	rowPainter       ListRowPainter
+	regularWeight    bool
+	headerInset      int // context menu section titles use the item label column
 	flatRows         bool
 	flushRows        bool
 	markStyle        RowMarkStyle
@@ -316,6 +318,9 @@ func (l *List) SetMarkStyle(style RowMarkStyle) { l.markStyle = style }
 // SetFlatRows keeps selection ink on the default surface for custom row painters.
 func (l *List) SetFlatRows(flat bool) { l.flatRows = flat }
 
+// SetRegularWeight uses the row background alone to indicate selection.
+func (l *List) SetRegularWeight(regular bool) { l.regularWeight = regular }
+
 // SetFlushRows aligns item labels with the list edge instead of indenting
 // them below a form section title.
 func (l *List) SetFlushRows(flush bool) {
@@ -397,7 +402,9 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 		l.contentWidth = 0
 		for _, item := range l.items {
 			width := rendering.VisibleWidth(item.Label)
-			if !item.Header {
+			if item.Header {
+				width += l.headerInset
+			} else {
 				width += l.itemIndent()
 			}
 			if item.Icon != "" {
@@ -540,12 +547,8 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			if !bg.IsDefault() {
 				FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
 			}
-			label := item.Label
-			runes := []rune(label)
-			if len(runes) > r.W {
-				runes = runes[:r.W]
-			}
-			buf.WriteString(x, y, string(runes), fg, bg, 0)
+			inset := min(l.headerInset, max(0, r.W-1))
+			buf.WriteString(x+inset, y, rendering.TruncateVisual(item.Label, r.W-inset, "…"), fg, bg, 0)
 			continue
 		}
 		st := StateDefault
@@ -598,11 +601,11 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			prefix += item.Icon + " "
 		}
 		attr := cell.Attrs(0)
-		if idx == l.sel.Index() && item.Selectable() {
+		if !l.regularWeight && idx == l.sel.Index() && item.Selectable() {
 			attr = cell.AttrBold
 		}
 		if prefix != "" {
-			buf.WriteString(x, y, prefix, fg, bg, attr)
+			buf.WriteString(x, y, prefix, fg, bg, 0)
 		}
 		prefixW := rendering.VisibleWidth(prefix)
 		if item.Icon == "" && item.FilePath != "" {

@@ -21,6 +21,9 @@ type ContextMenuItem struct {
 	// Checked marks the current choice among alternatives. A level with a
 	// checked row gives every row the same mark column, so labels align.
 	Checked bool
+	// Mark replaces the default check with an action glyph or plain label.
+	// Checked still accents the current choice.
+	Mark string
 	// KeepOpen lets a selection toggle update this menu before a separate confirmation.
 	KeepOpen bool
 	Action   func()
@@ -122,17 +125,6 @@ func (s *ContextMenuState) HasSubmenus() bool {
 // Searchable reports whether this level explicitly offers search.
 func (s *ContextMenuState) Searchable() bool { return s.SearchPlaceholder != "" }
 
-func (s *ContextMenuState) hasChecks() bool {
-	for _, section := range s.Sections {
-		for _, item := range section.Items {
-			if item.Checked {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (s *ContextMenuState) hasSearchableSection() bool {
 	for _, section := range s.Sections {
 		if section.Searchable {
@@ -201,18 +193,29 @@ func (s *ContextMenuState) Prev() {
 // contextMenuColumns are the fixed columns of every row of one level: the
 // choice mark before the label and the submenu chevron after the detail.
 type contextMenuColumns struct {
-	marks, chevrons bool
+	markWidth int
+	chevrons  bool
 }
 
 func (s *ContextMenuState) columns() contextMenuColumns {
-	return contextMenuColumns{marks: s.hasChecks(), chevrons: s.HasSubmenus()}
+	columns := contextMenuColumns{chevrons: s.HasSubmenus()}
+	for _, section := range s.Sections {
+		for _, item := range section.Items {
+			if item.Mark != "" {
+				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(item.Mark)+1)
+			} else if item.Checked {
+				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(CheckIcon.Nerd)+1)
+			}
+		}
+	}
+	return columns
 }
 
-// The choice and submenu columns each hold a glyph and a space.
 const (
 	contextMenuChevron  = "›"
-	contextMenuMarkW    = 2
 	contextMenuChevronW = 2
+	// ContextMenuMaxWidth limits a menu level, including its frame.
+	ContextMenuMaxWidth = 60
 )
 
 // contentWidth returns the exact inner content-area width (the
@@ -238,15 +241,13 @@ func (s *ContextMenuState) contentWidth() (maxLabel, maxDetail, contentW int) {
 	}
 	contentW = 1 + maxLabel + 2 + maxDetail + 1
 	columns := s.columns()
-	if columns.marks {
-		contentW += contextMenuMarkW
-	}
+	contentW += columns.markWidth
 	if columns.chevrons {
 		contentW += contextMenuChevronW
 	}
 	for _, sec := range s.Sections {
 		if sec.SectionLabel != "" {
-			contentW = max(contentW, rendering.VisibleWidth(sec.SectionLabel)+2)
+			contentW = max(contentW, rendering.VisibleWidth(sec.SectionLabel)+2+columns.markWidth)
 		}
 	}
 	return
@@ -255,7 +256,7 @@ func (s *ContextMenuState) contentWidth() (maxLabel, maxDetail, contentW int) {
 // ContextMenuPopupWidth returns the floating window total width.
 func ContextMenuPopupWidth(st *ContextMenuState) int {
 	_, _, cw := st.contentWidth()
-	w := min(max(cw+6, 26), 60)
+	w := min(max(cw+6, 26), ContextMenuMaxWidth)
 	return w
 }
 

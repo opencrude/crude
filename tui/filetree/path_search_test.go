@@ -29,6 +29,17 @@ func TestRankPathEntriesPrefersBasenameAndBoundaries(t *testing.T) {
 	}
 }
 
+func TestRankPathEntriesRegexAndHighlight(t *testing.T) {
+	entries := []fastwalk.Entry{{Relative: "src/猫2.go", Name: "猫2.go"}, {Relative: "src/a2.go", Name: "a2.go"}}
+	m := RankPathEntries(entries, `^猫\d\.go$`)
+	if len(m) != 1 || len(m[0].NamePositions) != 5 || m[0].NamePositions[4] != 4 {
+		t.Fatalf("match and rune offsets: %+v", m)
+	}
+	if got := RankPathEntries(entries, `^src/.*\.go$`); len(got) != 2 {
+		t.Fatalf("relative paths: %v", got)
+	}
+}
+
 func TestAsyncSearchEnterOpensRankedMatchWithoutTreeNavigation(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "workspace", "git_editor.go")

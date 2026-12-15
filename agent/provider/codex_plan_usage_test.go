@@ -143,7 +143,7 @@ func TestChatGPTPlanUsageAndRedeem(t *testing.T) {
 	}))
 	defer server.Close()
 	p := codexPlanProvider(t, server.URL+"/backend-api/codex")
-	usage, err := p.PlanUsage(t.Context())
+	usage, err := p.PlanUsage(t.Context(), accounting.PlanDetails)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,10 +178,10 @@ func TestChatGPTPlanUsageAndRedeem(t *testing.T) {
 
 	signedOut := codexPlanProvider(t, server.URL+"/backend-api/codex")
 	signedOut.SetOAuth(&OAuthCredentials{AccessToken: "stale", AccountID: "acct-1", ExpiresAt: time.Now().Add(time.Hour).Unix()})
-	if _, err := signedOut.PlanUsage(t.Context()); err == nil || !strings.Contains(err.Error(), "Sign in again") {
+	if _, err := signedOut.PlanUsage(t.Context(), accounting.PlanDetails); err == nil || !strings.Contains(err.Error(), "Sign in again") {
 		t.Fatalf("refused sign-in = %v", err)
 	}
-	if _, err := (&Provider{ID: "openai", BaseURL: server.URL, StandardName: "openai-responses"}).PlanUsage(t.Context()); !errors.Is(err, errPlanUnsupported) {
+	if _, err := (&Provider{ID: "openai", BaseURL: server.URL, StandardName: "openai-responses"}).PlanUsage(t.Context(), accounting.PlanDetails); !errors.Is(err, errPlanUnsupported) {
 		t.Fatalf("API account reported plan usage: %v", err)
 	}
 }

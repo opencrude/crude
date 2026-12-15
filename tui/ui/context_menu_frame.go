@@ -72,7 +72,7 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 	list.SetWrap(true)
 	list.SetActivateAction(ContextMenuActivate)
 	list.SetFollowPointer(true)
-	list.SetRowPainter(contextMenuRowPainter(st.columns()))
+	setContextMenuColumns(list, st.columns())
 	list.pinnedBottomRows = pinned
 	list.SetRowStride(st.rowStride())
 	list.SetItems(items)
@@ -189,6 +189,11 @@ func contextMenuRow(id string, item ContextMenuItem, payload ContextMenuPayload)
 	}
 }
 
+func setContextMenuColumns(list *List, columns contextMenuColumns) {
+	list.headerInset = list.itemIndent() + columns.markWidth
+	list.SetRowPainter(contextMenuRowPainter(columns))
+}
+
 // contextMenuRowPainter paints one level's rows on fixed columns: a choice
 // mark, the label (after the submenu path of a search result), badges, the
 // detail and the submenu chevron. Every row of the level reserves the same
@@ -214,15 +219,21 @@ func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
 				buf.WriteString(x+right+1, y, contextMenuChevron, muted, bg, 0)
 			}
 		}
-		if columns.marks && right-left > contextMenuMarkW {
+		if columns.markWidth > 0 && right-left > columns.markWidth {
+			glyph, mark := menuItem.Mark, muted
 			if menuItem.Checked {
-				mark := tokens.Color(ColorAccent)
-				if st == StateFocused {
-					mark = fg // the accent fill would hide an accent mark
+				if glyph == "" {
+					glyph = CheckIcon.ForFont(tokens.NerdFont())
 				}
-				buf.WriteString(x+left, y, CheckIcon.ForFont(tokens.NerdFont()), mark, bg, attr)
+				mark = tokens.Color(ColorAccent)
+				if st == StateFocused || st == StateSelected {
+					mark = fg
+				}
 			}
-			left += contextMenuMarkW
+			if glyph != "" {
+				buf.WriteString(x+left, y, glyph, mark, bg, attr)
+			}
+			left += columns.markWidth
 		}
 		available := right - left
 		if available <= 0 {
@@ -366,7 +377,7 @@ func RefreshContextMenu(cw *ComponentWidget) {
 	}
 	if body, ok := cw.Host().Component("context-menu/body").(*contextMenuBody); ok {
 		body.refresh(true)
-		body.list.SetRowPainter(contextMenuRowPainter(body.state.columns()))
+		setContextMenuColumns(body.list, body.state.columns())
 		cw.preferW = ContextMenuPopupWidth(body.state)
 		cw.Host().MarkLayout()
 		cw.MarkContentDirty()

@@ -178,6 +178,9 @@ func (m *App) configureMarkdown(g *mainPaneGroup, md *markdownview.Screen, ed *e
 		g.editor = g.screen(source)
 	}
 	md.Configure(m.mainViewResizeActive())
+	if viewer := md.Viewer(); viewer != nil {
+		m.configureImageGraphics(viewer)
+	}
 }
 
 // applyMarkdownRendered installs a finished rendering in the tab that asked
@@ -189,6 +192,9 @@ func (m *App) applyMarkdownRendered(msg markdownview.RenderedMsg) {
 	for _, v := range m.panes.layout.views {
 		if v.markdown != nil && v.markdown.Apply(msg) {
 			if m.rootHost != nil {
+				if v.markdown.Kind() == markdownview.SVG {
+					m.rootHost.MarkLayout()
+				}
 				m.rootHost.MarkComponentPaint(v.markdown.ID())
 			}
 			m.forceFrame()
@@ -311,7 +317,7 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 		return m, nil
 	}
 	if !md.ToolbarOwnsFocus(host.Focused()) {
-		host.Focus(preview.ID())
+		host.Focus(md.PreviewFocus())
 	}
 	result := host.Handle(msg)
 	return m, tea.Batch(result.Cmd, m.handleHostAction(result.Action))

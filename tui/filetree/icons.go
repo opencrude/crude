@@ -43,6 +43,10 @@ type IconResolver struct {
 	// When false, the Unicode fallback set is used instead.
 	UseNerdFont bool
 
+	// SpecialFolders identifies familiar locations inside a picker. The Files
+	// sidebar always shows a folder because it uses the icon for disclosure.
+	SpecialFolders bool
+
 	// Glyphs is the expand/collapse glyph table used by the non-NerdFont
 	// directory fallback. Defaults to theme.DefaultGlyphs(); themes may
 	// override via SetGlyphs.
@@ -123,28 +127,18 @@ func (r *IconResolver) ApplyTheme(th *theme.Theme) {
 //	isExpanded: for directories, true if the directory is expanded/open
 func (r *IconResolver) ResolveIcon(name string, isDir, isSymlink, isExpanded bool) IconResult {
 	if isDir {
-		return r.dirIcon(isExpanded)
+		if r.UseNerdFont {
+			if !r.SpecialFolders {
+				name = ""
+			}
+			return IconResult{Icon: fileicons.Directory(name, isExpanded), Color: r.DirColor}
+		}
+		return IconResult{Icon: r.expandedGlyph(isExpanded), Color: r.DirColor}
 	}
 	if isSymlink {
 		return r.symlinkIcon()
 	}
 	return r.fileIcon(name)
-}
-
-// dirIcon returns the icon for a directory entry.
-func (r *IconResolver) dirIcon(expanded bool) IconResult {
-	if r.UseNerdFont {
-		if expanded {
-			// nf-fa-folder_open
-			return IconResult{Icon: fileicons.OpenFolder, Color: r.DirColor}
-		}
-		// nf-fa-folder
-		return IconResult{Icon: fileicons.Folder, Color: r.DirColor}
-	}
-	if expanded {
-		return IconResult{Icon: r.expandedGlyph(true), Color: r.DirColor}
-	}
-	return IconResult{Icon: r.expandedGlyph(false), Color: r.DirColor}
 }
 
 // symlinkIcon returns the icon for a symbolic link.

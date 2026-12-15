@@ -1,6 +1,7 @@
 package gitpanel
 
 import (
+	"crude/text/textsearch"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,7 +11,6 @@ import (
 	"crude/workspace/gitrepo"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charlievieth/strcase"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -262,11 +262,12 @@ func (tab *repositoryTab) label(root string) string {
 // viewport where the reader left it; a new query starts at the first match.
 func (tab *repositoryTab) setItems(stable bool) {
 	query := strings.TrimSpace(tab.filter.Value())
+	match := textsearch.CompileFilter(query)
 	current := tab.owner.snapshot.RepositoryRoot
 	items := make([]ui.ListItem, 0, len(tab.rows))
 	currentIndex := -1
 	for _, row := range tab.rows {
-		if row.Root == "" || !strcase.Contains(row.Path, query) && !strcase.Contains(row.Name, query) && !strcase.Contains(row.Branch, query) {
+		if row.Root == "" || !match.Match(row.Path, row.Name, row.Branch) {
 			continue
 		}
 		if row.Root == current {

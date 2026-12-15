@@ -155,6 +155,9 @@ func (s *Service) Save(ctx context.Context, request Request) Result {
 		result.Unchanged = true
 		return result
 	}
+	if permit, ok := ctx.Value(permissionKey{}).(*permission); ok {
+		return permit.commit(ctx, request)
+	}
 	write := fileio.WriteAtomicChecked
 	if !request.ExpectedExist {
 		write = fileio.WriteAtomicNewChecked
@@ -182,6 +185,10 @@ func (s *Service) Save(ctx context.Context, request Request) Result {
 		if fileio.WriteCommitted(err) {
 			result.DiskHash = sha256.Sum256(request.Data)
 			result.Committed = true
+		} else if request.Reason == Manual && errors.Is(err, os.ErrPermission) {
+			// A refused publication is safe to offer for one explicit retry.
+			// Read failures, conflicts and uncertain commits are not.
+			err = &PermissionError{Digest: requestDigest(request), cause: err}
 		}
 		if errors.Is(err, os.ErrExist) {
 			err = ErrConflict

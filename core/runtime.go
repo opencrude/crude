@@ -147,6 +147,7 @@ type Connection struct {
 	Owner              coreprotocol.Owner
 	mu                 sync.Mutex
 	attached           map[string]*actor
+	savePermissions    map[string]savePermission
 	privateEffects     chan coreprotocol.SessionEvent
 	privateMu          sync.Mutex
 	privateBytes       int
@@ -1623,7 +1624,7 @@ func (a *actor) startJob(command actorCommand) bool {
 	lifecycle := request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
 	input := request.Method == coreprotocol.SubmitInput
 	service, serviceKnown := a.prepareService(request)
-	resource, resourceKnown := a.prepareResource(request)
+	resource, resourceKnown := a.prepareClientResource(request, command.client)
 	if resourceKnown {
 		service, serviceKnown = resource, true
 	}

@@ -1,6 +1,7 @@
 package settingspages
 
 import (
+	"crude/text/textsearch"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -709,10 +710,11 @@ func (catalog *capabilityCatalog) syncDetailRows() {
 			}
 		}
 	}
-	query := strings.ToLower(catalog.filter.Value())
+	query := catalog.filter.Value()
+	match := textsearch.CompileFilter(query)
 	var rows []ui.TableRow
 	add := func(id, name, description, status string, payload any) {
-		if !strings.Contains(strings.ToLower(id+" "+name+" "+description+" "+status), query) {
+		if !match.MatchRow(id, name, description, status) {
 			return
 		}
 		rows = append(rows, ui.TableRow{ID: id, Payload: payload, Cells: []ui.TableCell{{Text: name}, {Text: description, Role: ui.ColorMuted}, {Text: status, Role: ui.ColorMuted}}})

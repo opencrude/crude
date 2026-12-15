@@ -112,7 +112,7 @@ func (m *Model) planUsageShown() bool {
 		return false
 	}
 	connection := m.accountEditor.draft.Connection
-	return connection.AuthType == provider.AuthChatGPT && provider.PlanUsageSupported(connection)
+	return provider.PlanUsageSupported(connection)
 }
 
 // planUsageReadable reports whether the editor shows the saved account's
@@ -156,11 +156,18 @@ func (m *Model) readPlanUsage() tea.Cmd {
 	return func() tea.Msg { return msg }
 }
 
+// AcceptsPlanUsage checks the same saved account and request generation
+// before either the editor or the header uses a reading.
+func (m *Model) AcceptsPlanUsage(msg PlanUsageResultMsg) bool {
+	return msg.Target == m && msg.Generation != 0 && msg.Generation == m.planUsage.readGen &&
+		msg.AccountID == m.planUsage.accountID && m.planUsage.reading
+}
+
 func (m *Model) applyPlanUsage(msg PlanUsageResultMsg) tea.Cmd {
-	state := &m.planUsage
-	if msg.Target != m || msg.Generation == 0 || msg.Generation != state.readGen || msg.AccountID != state.accountID {
+	if !m.AcceptsPlanUsage(msg) {
 		return nil
 	}
+	state := &m.planUsage
 	state.reading = false
 	if msg.Problem != "" {
 		state.problem = msg.Problem

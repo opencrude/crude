@@ -151,13 +151,13 @@ func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
 		return Fitted{}, err
 	}
 	out := Fitted{Cols: cols, Rows: rows, Pixels: canvas, Width: int(math.Round(naturalW)), Height: int(math.Round(naturalH)), Missing: missing}
-	out.Resource, out.encoded = terminalResource(canvas, options.Protocol)
+	out.Resource, out.encoded = TerminalResource(canvas, options.Protocol)
 	return out, nil
 }
 
-// terminalResource prepares pixels for the terminal's image protocol and
-// returns the size of the PNG it keeps.
-func terminalResource(canvas *image.NRGBA, protocol tea.ImageProtocol) (*tea.TerminalImage, int) {
+// TerminalResource prepares immutable pixels for the terminal's image
+// protocol and returns the size of the PNG it keeps. Run it on a worker.
+func TerminalResource(canvas *image.NRGBA, protocol tea.ImageProtocol) (*tea.TerminalImage, int) {
 	switch protocol {
 	case tea.ImageKitty:
 		var encoded bytes.Buffer

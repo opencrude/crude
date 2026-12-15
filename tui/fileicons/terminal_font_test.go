@@ -39,11 +39,14 @@ func TestInstalledNerdFontReadsTheFontFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := func(string) []string { return []string{path} }
-	if installedNerdFont("Go", files) {
+	if installedNerdFont("Go", files, 0).nerd {
 		t.Fatal("Go Regular counted as a Nerd Font")
 	}
-	if installedNerdFont("", files) || installedNerdFont("Go", func(string) []string { return nil }) {
+	if installedNerdFont("", files, 0).nerd || installedNerdFont("Go", func(string) []string { return nil }, 0).nerd {
 		t.Fatal("a missing family counted as a Nerd Font")
+	}
+	if found := installedNerdFont("Go", files, 16); found.nerd || found.sixelAspect <= 1 {
+		t.Fatalf("the selected face's nominal pixel aspect is independent of Nerd Font support: %+v", found)
 	}
 }
 
@@ -53,11 +56,11 @@ func TestTerminalProgramDoesNotProveFontSupport(t *testing.T) {
 	}
 	t.Setenv("TERM_PROGRAM", "tmux")
 	t.Setenv("TERM", "xterm-256color")
-	if probeNerdFont() {
+	if probeFonts().nerd {
 		t.Fatal("color or terminal name enabled icons without a font")
 	}
 	t.Setenv("NERD_FONT", "1")
-	if !probeNerdFont() {
+	if !probeFonts().nerd {
 		t.Fatal("explicit hint was ignored")
 	}
 	for _, choice := range []bool{false, true} {

@@ -14,6 +14,7 @@ import (
 	"crude/workspace/eventbus"
 
 	"crude/tui/agentnav"
+	"crude/tui/imagepreview"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -503,6 +504,13 @@ func (m *App) SetProgram(p *tea.Program) {
 		}
 	}
 	if p != nil {
+		// Embedded shells don't necessarily run the desktop CLI bootstrap.
+		// Join the same process-wide compiler on a worker before the first
+		// document. No file, workspace state or UI result is retained.
+		m.runDetachedAsyncCmd(func() tea.Msg {
+			_ = imagepreview.WarmSVG(context.Background(), "")
+			return nil
+		})
 		if replica, ok := m.ws.(shellport.Replica); ok {
 			replica.StartReplica()
 		}
@@ -624,7 +632,9 @@ func (m *App) openFilePickerWindow() {
 	saveMode := m.FilePicker.Mode() == filepickerscreen.ModeSaveFile
 	w, h := fitFloatingSize(m.width, m.height, 96, 28, 60, 18)
 	title := "Attach Files"
-	if folderMode {
+	if m.FilePicker.Mode() == filepickerscreen.ModeOpenFile {
+		title = "Open File"
+	} else if folderMode {
 		title = "New workspace"
 	} else if saveMode {
 		title = "Save File"

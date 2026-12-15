@@ -1,6 +1,8 @@
 package core
 
 import (
+	"crude/workspace/folderkind"
+
 	"context"
 	"errors"
 	"os"
@@ -8,6 +10,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
+	"crude/types/usertext"
 	"crude/workspace/pathbrowse"
 )
 
@@ -41,6 +44,14 @@ func browseClientDirectory(ctx context.Context, root, path string, external bool
 			return nil, err
 		}
 		info, err := entry.Info()
+		if external && (errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission)) {
+			// A vanished or inaccessible sibling cannot hide the rest of the
+			// folder. Retain the name on denial so opening it can explain why.
+			if errors.Is(err, os.ErrPermission) {
+				out = append(out, coreprotocol.ClientDirectoryEntry{Name: entry.Name(), Path: filepath.Join(path, entry.Name()), IsDir: entry.IsDir(), IsSymlink: entry.Type()&os.ModeSymlink != 0})
+			}
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +74,7 @@ func browseClientDirectory(ctx context.Context, root, path string, external bool
 // never on a project path silently escalating out of the workspace.
 func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
 	switch request.Method {
-	case coreprotocol.ClientFilesBrowse, coreprotocol.ClientFilesBrowseExternal, coreprotocol.ClientFilesCatalogExternal, coreprotocol.ClientFilesReadExternal:
+	case coreprotocol.ClientFilesBrowse, coreprotocol.ClientFilesBrowseExternal, coreprotocol.ClientFilesCatalogExternal, coreprotocol.ClientFilesReadExternal, coreprotocol.ClientFilesResolve:
 	default:
 		return nil, false
 	}
@@ -76,6 +87,22 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 		var value coreprotocol.Value
 		var err error
 		switch request.Method {
+		case coreprotocol.ClientFilesResolve:
+			var in coreprotocol.FilePathRequest
+			if err := rpccall.DecodeRequest(request, &in); err != nil || !filepath.IsAbs(in.Path) {
+				return rpccall.Fault(request, "invalid_request", "Enter the full path on the host.")
+			}
+			// Only an explicitly submitted path follows links. Return the final
+			// name for the normal no-follow file and directory owners.
+			path, err := filepath.EvalSymlinks(in.Path)
+			if err != nil {
+				return rpccall.Fault(request, "path_unavailable", usertext.ReasonOr(err, "Check the path and its permissions."))
+			}
+			info, err := os.Lstat(path)
+			if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
+				return rpccall.Fault(request, "path_unavailable", "Choose a regular file or a folder.")
+			}
+			return rpccall.RespondValue(request, &coreprotocol.ClientDirectoryEntry{Path: path, Name: info.Name(), IsDir: info.IsDir()})
 		case coreprotocol.ClientFilesCatalogExternal:
 			var in coreprotocol.ClientCatalogRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -119,7 +146,7 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 			external := request.Method == coreprotocol.ClientFilesBrowseExternal
 			entries, readErr := browseClientDirectory(ctx, root, in.Path, external)
 			if external {
-				value, err = wired(coreprotocol.ExternalDirectory{Entries: entries, Drives: pathbrowse.Drives()}, readErr)
+				value, err = wired(coreprotocol.ExternalDirectory{Entries: entries, Drives: pathbrowse.Drives(), Places: folderkind.Places()}, readErr)
 			} else {
 				value, err = wiredList[coreprotocol.ClientDirectoryEntries](entries, readErr)
 			}

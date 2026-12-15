@@ -173,6 +173,14 @@ func (t *Table) Selection() *SelectionModel { return t.sel }
 // Scroll returns the shared scroll model.
 func (t *Table) Scroll() *ScrollModel { return t.scroll }
 
+// ResetResults starts a changed query at its first row. Live updates of the
+// same query still use SetRows alone to retain the reader's position.
+func (t *Table) ResetResults() {
+	t.marks.Clear()
+	t.SelectIndex(0)
+	t.scroll.ScrollTo(0)
+}
+
 func (t *Table) Measure(_ LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: cs.MaxW, H: cs.MaxH})
 }

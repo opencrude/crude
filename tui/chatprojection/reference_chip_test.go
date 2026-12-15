@@ -35,14 +35,16 @@ func TestRenderUserMessageInfersLegacyReferenceLabel(t *testing.T) {
 
 func TestRenderPendingSteeringUsesCanonicalActivityDot(t *testing.T) {
 	message := conversation.ChatMessage{Role: conversation.RoleUser, Content: "include tests", PendingSteering: true}
-	for _, spinFrame := range []int{0, 400} {
-		rendered := renderUserMessage(message, renderContext{contentWidth: 80, spinFrame: spinFrame}, true)
-		if len(rendered.native) != 2 {
-			t.Fatalf("pending human steering rows = %+v", rendered.native)
-		}
-		status := rendered.native[1]
-		if !strings.Contains(status.PlainText(), ui.ActivityDot(spinFrame)) || !strings.Contains(status.PlainText(), "Waiting to send") {
-			t.Fatalf("pending human steering status = %q", status.PlainText())
+	for _, spinFrame := range []int{0, ui.ActivityBlinkPhaseMillis} {
+		ctx := renderContext{contentWidth: 80, innerW: 80, spinFrame: spinFrame}
+		for body, rendered := range map[string]messageLines{
+			message.Content: renderUserMessage(message, ctx, true),
+			"/compact":      renderLifecycleMessage(conversation.ChatMessage{Role: conversation.RoleStatus, LifecyclePhase: conversation.CompactionQueued}, ctx),
+		} {
+			want := "│ " + ui.ActivityDot(spinFrame) + " " + body + " · Waiting"
+			if !rendered.frameSensitive || len(rendered.native) != 1 || rendered.native[0].PlainText() != want {
+				t.Fatalf("waiting row = %q, want %q", rendered.lines, want)
+			}
 		}
 	}
 }

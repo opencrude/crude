@@ -1,6 +1,7 @@
 package settingspages
 
 import (
+	"crude/text/textsearch"
 	"reflect"
 	"regexp"
 	"slices"
@@ -80,6 +81,8 @@ func (f *lspCatalogFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRes
 	result := f.FilterField.Handle(ctx, evt)
 	if f.Value() != before {
 		f.owner.refreshRows()
+		f.owner.table.ResetResults()
+		f.owner.rebuildBar()
 		result.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
 	}
 	return result
@@ -261,7 +264,8 @@ func (c *lspCatalog) refreshRows() {
 	if m == nil {
 		return
 	}
-	query := strings.ToLower(strings.TrimSpace(c.filter.Value()))
+	query := strings.TrimSpace(c.filter.Value())
+	match := textsearch.CompileFilter(query)
 	var rows []ui.TableRow
 	c.rows = make(map[string]languageToolRow)
 	for _, tool := range languageToolRows(m.lspServers(), m.codeTools.inventory) {
@@ -274,26 +278,17 @@ func (c *lspCatalog) refreshRows() {
 			continue
 		}
 		languages := tool.languages()
-		var search strings.Builder
-		search.WriteString(tool.name)
-		search.WriteString(" ")
-		search.WriteString(tool.command)
-		search.WriteString(" ")
-		search.WriteString(languages)
-		for _, server := range tool.servers {
-			search.WriteString(" ")
-			search.WriteString(server.id)
-			search.WriteString(" ")
-			search.WriteString(server.name)
-			search.WriteString(" ")
-			search.WriteString(strings.Join(server.def.Exts, " "))
-			search.WriteString(" ")
-			search.WriteString(strings.Join(server.cfg.Extensions, " "))
-			search.WriteString(" ")
-			search.WriteString(strings.Join(server.cfg.Args, " "))
-		}
-		if query != "" && !strings.Contains(strings.ToLower(search.String()), query) {
-			continue
+		if !match.Empty() {
+			fields := []string{tool.name, tool.command, languages}
+			for _, server := range tool.servers {
+				fields = append(fields, server.id, server.name)
+				fields = append(fields, server.def.Exts...)
+				fields = append(fields, server.cfg.Extensions...)
+				fields = append(fields, server.cfg.Args...)
+			}
+			if !match.MatchRow(fields...) {
+				continue
+			}
 		}
 		owner := c.installedBy(tool)
 		if live != "" {

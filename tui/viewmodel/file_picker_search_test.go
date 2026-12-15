@@ -12,6 +12,7 @@ import (
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/workspace"
 )
 
 func TestFilePickerSearchFindsUnloadedDescendant(t *testing.T) {
@@ -390,15 +391,42 @@ func TestFolderDepthVisual(t *testing.T) {
 		t.Skip("dedicated terminal capture")
 	}
 	root := filepath.Join(t.TempDir(), "Home")
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	for _, name := range []string{"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"} {
+		if err := os.Mkdir(filepath.Join(home, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, dir := range []string{"Downloads/Music", "Downloads/Documents", ".abdm/config/download_db/categories", "AppData/Local/DownloadManager", ".rustup/downloads", "Artcraft/downloads"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	sh := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), root)
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1", func(w *workspace.Workspace) {
+		settings := w.AppDefaults()
+		settings.UI.ShowIcons, settings.UI.UseNerdFont = new(true), new(true)
+		w.SetAppDefaults(settings)
+	})
+	sh := newRemoteJourneyShell(t, runtime, root)
 	app := sh.app
-	app.Theme.Tree.Config.UseNerdFont = new(true)
-	app.rootHost.SetTheme(app.Theme)
+	if os.Getenv("CRUDE_VISUAL_OPEN_FILES") == "1" {
+		for _, name := range []string{"notes.md", "drawing.svg", "photo.png", "example.go", "settings.json"} {
+			if err := os.WriteFile(filepath.Join(root, name), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		program := tea.NewProgram(&quitOnF9{App: app}, tea.WithWidthMethod(ansi.GraphemeWidth))
+		app.SetProgram(program)
+		if _, err := program.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if !app.rootHost.Tokens().NerdFont() || !app.FilePicker.IsOpen() || app.FilePicker.Mode() != filepickerscreen.ModeOpenFile || app.FilePicker.VisibleCount() != 2 {
+			t.Fatal("expected Open File with Nerd Font icons and two filtered results")
+		}
+		return
+	}
 	app.openFolderPicker()
 	remoteJourneyUntil(t, []remoteJourneyShell{sh}, func() bool { return !app.FilePicker.AsyncDirectoryLoading() })
 	program := tea.NewProgram(&quitOnF9{App: app}, tea.WithWidthMethod(ansi.GraphemeWidth))

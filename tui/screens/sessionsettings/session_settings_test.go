@@ -390,6 +390,48 @@ func TestModelSelectEmitsFetchAndAppliesAsyncResult(t *testing.T) {
 	}
 }
 
+func TestModelPickerQueryStartsAtFirstResultAndRefreshKeepsPosition(t *testing.T) {
+	settings := setting.Settings{ProviderID: "openrouter", Agents: setting.Agents{Categories: map[string]setting.Category{
+		"default": {Provider: "openrouter", AccountID: "router", Model: "model-z"},
+	}}}
+	s := New(theme.DefaultDark(), settings, settings, nil)
+	s.ConfigureAccounts(map[string]provider.Account{"router": {ID: "router", ProviderID: "openrouter", Connection: provider.DefaultTemplates()["openrouter"]}})
+	s.OpenModelPicker("default")
+	host := ui.NewHost(theme.DefaultDark(), s)
+	host.Resize(64, 13)
+	host.Layout()
+	var models []setting.ModelEntry
+	for c := 'a'; c <= 'z'; c++ {
+		models = append(models, setting.ModelEntry{ID: "model-" + string(c)})
+	}
+	refresh := func() {
+		s.ApplyModelsForAccount("openrouter", "router", s.fetchGeneration[sessionModelKey("openrouter", "router")], models)
+	}
+	key := func(code rune, text string) {
+		s.Handle(ui.EventContext{Focused: true}, ui.NormalizeEvent(tea.KeyPressMsg{Code: code, Text: text}))
+	}
+	refresh()
+	key(tea.KeyEnd, "")
+	if s.modelList.Scroll().Offset() == 0 {
+		t.Fatal("expected to scroll through the model list")
+	}
+	key('m', "m")
+	if item, _ := s.modelList.Selected(); item.ID != "model-a" || s.modelList.Scroll().Offset() != 0 {
+		t.Fatalf("new query retained %q at offset %d", item.ID, s.modelList.Scroll().Offset())
+	}
+	key(tea.KeyEnd, "")
+	key(tea.KeyUp, "")
+	offset := s.modelList.Scroll().Offset()
+	refresh()
+	if item, _ := s.modelList.Selected(); item.ID != "model-y" || s.modelList.Scroll().Offset() != offset {
+		t.Fatalf("refresh changed selection to %q at offset %d", item.ID, s.modelList.Scroll().Offset())
+	}
+	key('o', "o")
+	if item, _ := s.modelList.Selected(); item.ID != "model-a" || s.modelList.Scroll().Offset() != 0 || s.formModel.Field(fieldModel).Value.String() != "model-z" {
+		t.Fatal("editing the query must reset the view without changing the saved model")
+	}
+}
+
 func TestModelPickerEnterCommitsToRolePage(t *testing.T) {
 	settings := setting.Settings{ProviderID: "openrouter", Agents: setting.Agents{Categories: map[string]setting.Category{
 		"default": {Provider: "openrouter", AccountID: "router", Model: "workspace-main"},

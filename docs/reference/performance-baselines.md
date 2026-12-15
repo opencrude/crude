@@ -56,8 +56,28 @@ runs took 370–390 ms and allocated 89.5 MB per drawing, mostly in repeated
 linear memory growth. With cleared scratch reuse the same runs took
 313–372 ms and allocated 2.76–2.77 MB per drawing. The scratch pool is
 reclaimable; neither a pool hit nor a warm compiler is required for correctness.
-The native file capture starts cold. An SVG starts at full content width
-so it need not render twice just to reclaim an unused scrollbar.
+The native file capture starts with a cold process. The renderer starts
+preparing when the shell starts, not when the file is opened.
+
+`TestImageOpenLatency` (`CRUDE_MEASURE_IMAGE_OPEN=1`) opens and closes
+the same 2048×1024 PNG and labeled SVG three times through the tree.
+At 100×30 with 10×21 cells and Sixel, three fresh Windows processes
+originally took 2.09–2.11 s to the first SVG placement, then 660–690 ms
+to reopen it. With `CRUDE_MEASURE_SVG_CACHE` set to a private, disposable
+test directory, setup took 1.82 s on initial compilation and 81–83 ms
+on the following starts. With that work complete, the initial SVG
+placement took 40–43 ms, full resolution 470–487 ms and reopening 5–8 ms.
+`BenchmarkReopenSVG` checks the warm worker path independently of
+the tab lifecycle. These are placement times, not terminal output times.
+
+The Windows Terminal 140×38 video journey in
+[native image acceptance](../guides/windows-visual-capture.md#native-image-acceptance)
+measures the visible transition. In the embedded shell, waiting to compile
+until the first click left 2,133 ms between the tab and the first visible
+drawing, followed by a 50 ms blank during refinement. Starting the compiler
+at program attachment and retaining that exact preview through the Sixel
+handoff gave 150, 83 and 183 ms with no intervening blank. These are
+frame-sampled intervals after the shell appears, not process startup times.
 
 ### Refreshing recent workspaces (2026-12-12)
 

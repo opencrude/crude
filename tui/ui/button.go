@@ -12,16 +12,17 @@ import (
 // Button is a focusable, clickable control that emits an Action on activate.
 type Button struct {
 	Base
-	label       string
-	actionID    string
-	disabled    bool
-	selected    bool
-	tokens      *TokenSet
-	variant     ButtonVariant
-	variantSet  bool
-	surface     cell.Color
-	surfaceSet  bool
-	wheelTarget ComponentID
+	label         string
+	actionID      string
+	disabled      bool
+	selected      bool
+	regularWeight bool
+	tokens        *TokenSet
+	variant       ButtonVariant
+	variantSet    bool
+	surface       cell.Color
+	surfaceSet    bool
+	wheelTarget   ComponentID
 }
 
 // NewButton creates a button.
@@ -32,6 +33,9 @@ func NewButton(id ComponentID, label, actionID string) *Button {
 		actionID: actionID,
 	}
 }
+
+// SetRegularWeight prevents a font change from resizing an icon on focus.
+func (b *Button) SetRegularWeight(regular bool) { b.regularWeight = regular }
 
 // SetTokens wires theme tokens for state colors.
 func (b *Button) SetTokens(ts *TokenSet) { b.tokens = ts }
@@ -130,6 +134,9 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		text = "[" + rendering.TruncateVisual(b.label, r.W-2, "") + "]"
 	default:
 		text = rendering.TruncateVisual(b.label, r.W, "")
+	}
+	if b.regularWeight {
+		attr = 0
 	}
 	buf.WriteString(originX+r.X, originY+r.Y, text, fg, bg, attr)
 }

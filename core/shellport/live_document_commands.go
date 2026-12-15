@@ -17,6 +17,13 @@ type LiveDocumentCommands interface {
 	FormatDocumentRequest(context.Context, string, uint64, string) (document.Snapshot, error)
 }
 
+// ProtectedSaver retries a refused manual save through the host's OS prompt.
+// A nonempty directory denotes a first save, which can never replace a file.
+type ProtectedSaver interface {
+	LocalHostAuthority
+	SaveWithPermission(ctx context.Context, id string, revision uint64, directory, name string, encoding textencoding.Encoding, refusal, requestID string) (document.Snapshot, error)
+}
+
 // DocumentEncodingSaver preserves the same request/receipt contract as Save.
 type DocumentEncodingSaver interface {
 	SaveDocumentEncodingRequest(context.Context, string, uint64, textencoding.Encoding, string) (document.Snapshot, error)

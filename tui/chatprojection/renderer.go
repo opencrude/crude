@@ -880,7 +880,7 @@ func (r *Renderer) SetStreaming(s bool) {
 	}
 	for _, message := range slices.Backward(r.sync.Messages) {
 
-		if message.PendingSteering {
+		if message.WaitingAtTail() {
 			continue
 		}
 		if message.Role == conversation.RoleAssistant {
@@ -1449,7 +1449,7 @@ func (r *Renderer) prepareRender(width int) {
 func (r *Renderer) streamingCursorOwnerID() string {
 	for _, message := range slices.Backward(r.sync.Messages) {
 
-		if message.PendingSteering {
+		if message.WaitingAtTail() {
 			continue
 		}
 		if r.isStreamingCursor(message) {
@@ -1702,7 +1702,11 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderConte
 			if isCollaborationRow(msg) {
 				contentWidth = max(0, innerW-rendering.VisibleWidth(collaborationRail))
 			}
-			md = r.markdownAtWidth(contentWidth)
+			mdWidth := contentWidth
+			if msg.PendingSteering {
+				mdWidth = waitingBodyWidth(contentWidth, r.spinFrame)
+			}
+			md = r.markdownAtWidth(mdWidth)
 		}
 	case conversation.RoleThinking:
 		if r.thinkingBodyOnly && r.thoughtWork == nil && msg.ThinkingDisplay.Kind.HasCompactPreview() {
@@ -1930,7 +1934,7 @@ func (r *Renderer) isLastMessage(msg *conversation.ChatMessage) bool {
 	}
 	for _, candidate := range slices.Backward(r.sync.Messages) {
 
-		if candidate.PendingSteering {
+		if candidate.WaitingAtTail() {
 			continue
 		}
 		return candidate == msg

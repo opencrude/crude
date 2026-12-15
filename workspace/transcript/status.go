@@ -44,6 +44,10 @@ func (c *Conversation) UpdateTurnStatus(status TurnStatus) {
 	status.TotalBytes = max(int64(0), status.TotalBytes)
 	status.UploadedBytes = max(int64(0), min(status.TotalBytes, status.UploadedBytes))
 	message := c.activeTurnStatus(status.OperationID)
+	if status.Phase == conversation.CompactionQueued && (status.OperationID == "" || message != nil) {
+		// A duplicate request reuses the operation, never its initial phase.
+		return
+	}
 	if message == nil {
 		message = &conversation.Message{
 			InternalID:             c.nextMessageID(),
@@ -188,7 +192,7 @@ func (c *Conversation) moveBeforePending(message *conversation.Message) {
 	copy(c.messages[current:], c.messages[current+1:])
 	c.messages = c.messages[:len(c.messages)-1]
 	insertAt := len(c.messages)
-	for insertAt > 0 && c.messages[insertAt-1].PendingSteering {
+	for insertAt > 0 && c.messages[insertAt-1].WaitingAtTail() {
 		insertAt--
 	}
 	c.messages = append(c.messages, nil)

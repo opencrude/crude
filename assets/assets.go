@@ -1,7 +1,7 @@
 // Package assets holds the brand images that the program itself needs.
 package assets
 
-import _ "embed"
+import "embed"
 
 // IconPNG is the 512 by 512 application icon. Desktop notifications show it
 // as the sender's picture.
@@ -14,3 +14,9 @@ var IconPNG []byte
 //
 //go:embed crude-icon.svg
 var IconSVG []byte
+
+// Desktop contains the per-user files needed even by a standalone binary.
+// Never load a font or icon from the folder a file manager asked us to open.
+//
+//go:embed crude-icon.ico fonts/CrudeRTL-*.ttf fonts/LICENSE-DejaVu fonts/LICENSE-Vazir-Code
+var Desktop embed.FS

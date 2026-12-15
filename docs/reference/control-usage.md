@@ -62,6 +62,17 @@ servers** and **Server limit**. At a smaller width they wrap separately.
 
 ## Collections
 
+Changing the search text starts a new result set at its first row. Live
+updates of the same query retain the reader's selection and scroll position.
+Interactive filters without a regex switch use `textsearch.CompileFilter`
+or `CompileListQuery`. A valid expression such as `^report.*\.md$` uses
+case-insensitive Go regex matching. For rows with multiple fields, `MatchRow`
+applies anchors to each name or detail separately and keeps literal phrases
+across columns. Ordinary names such as `report.md`, Windows paths and
+incomplete expressions keep the surface's literal or fuzzy matching.
+Explicit case, word and regex switches remain authoritative for Find and
+Replace. Do not infer a replacement expression.
+
 Use `SetRowActions` on `List` and `Table` for resource collections with
 joined operations. Checkbox, Ctrl+click and Space toggle independent marks.
 Shift extends the range. Ctrl+A selects filtered resources, not subcommands,
@@ -128,6 +139,11 @@ on the first row and look like a second selected row.
 | Memory / Board | retained workspace-panel owners, native knowledge/episodes or threads/participants tabs, search and scrollable copyable evidence detail; tabs/title share their first row with host controls, browse search and local actions share a row, narrow rows expose local actions through a same-row More button and accessible list; no floating memory overlay or session-deck mount |
 
 ### Context menu hierarchy
+
+Section headings and item labels start in the same column. A menu level
+reserves one measured mark column for all rows, including rows without
+a mark. A supplied `ContextMenuItem.Mark` replaces the default check.
+Keep account or resource names in `Label` and right-align values in `Detail`.
 
 Put frequent actions first and keep them direct: Open, clipboard, Rename,
 Delete, Find, and Close. Only group choices with a clear shared purpose.

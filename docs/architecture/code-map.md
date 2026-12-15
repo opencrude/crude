@@ -42,7 +42,7 @@ them, are in [code layout](../reference/code-layout.md).
 | Folder | Members |
 |---|---|
 | `main.go` | The `crude` command (`go run .`). |
-| `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/releaseupdate/`, `app/internal/sshclient/`, `app/internal/webclient/`, `app/internal/webpage/`. |
+| `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/sshclient/`, `app/internal/webclient/`, `app/internal/webpage/`. |
 | `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
 | `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
 | `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `cranemcp/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
@@ -63,6 +63,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `app/internal/configfile/` | Sidecar lock, atomic configuration replacement and joined file-change watch. The app decodes and publishes committed settings. |
 | `app/internal/corefiles/` | Private core image paths, full-digest checks, immutable staging, and owner-file permissions. |
 | `app/internal/dataupdate/` | Runtime-independent traversal and startup migration of saved data. The app supplies the known stores and gates core admission after the update. |
+| `app/internal/desktop/` | Per-user [file-manager actions and bundled font repair](../reference/updates.md#desktop-actions-and-fonts) for installers and standalone launches. |
 | `app/internal/releaseupdate/` | Release check, installer download and dispatch. The app owns restart choices. |
 | `app/internal/sshclient/` | SSH admission and exact-image installation review; app selects the connection. |
 | `app/internal/webclient/` | Go Wasm browser client: binds the browser session to the page ([browser shell](../reference/browser-shell.md)). |
@@ -83,7 +84,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `core/coreclient/` | Client multiplexer and detached read mirrors (`WorkspaceView`). |
 | `core/shellport/` | The `shellport.Workspace` seam the TUI consumes; `core/shellport/remote` is the CLI runtime path. |
 | `tui/desktopnotify/` | Native desktop notifications for one shell process: `backend_windows.go` (WinRT toasts), `backend_linux.go` (freedesktop D-Bus), `backend_darwin.go` (not yet implemented), `backend_other.go`. Delivery only; policy is in `tui/viewmodel/desktop_notices.go` ([desktop notifications](../reference/desktop-notifications.md)). |
-| `assets/` | Brand images; `assets.IconPNG` is the notification icon. `assets/fonts/` holds Crude RTL, the right-to-left fallback font the installers register (built by `scripts/build_rtl_font.py`, [bidi](../reference/bidi.md#fonts)). |
+| `assets/` | Brand images; `assets.IconPNG` is the notification icon. `assets/fonts/` holds Crude RTL, the right-to-left fallback font the installers register, which also draws Crude's own symbols such as the Errand usage ring (built by `scripts/build_rtl_font.py`, [bidi](../reference/bidi.md#fonts)). |
 | `internal/clientstate/` | Client-private composer and unresolved-editor persistence with profile locks and epochs. |
 | `workspace/` | Per-project state machine: sessions, agent inventory, conversation, LSP manager, live documents, file and search policy, and lifecycle coordination for terminals, Git, and Local History. Never imports `tui/`. |
 | `types/setting/` | Application and workspace settings: the stored shape, defaults, sparse edits and validation ([settings](../reference/settings.md)). |

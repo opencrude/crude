@@ -301,6 +301,32 @@ func TestMarkAllThinkingInterruptedRecordsDuration(t *testing.T) {
 	}
 }
 
+func TestQueuedCompactionFollowsLiveOutputAndBecomesOneBoundary(t *testing.T) {
+	c := New()
+	c.EnsureAssistant()
+	c.AppendToken("not ")
+	wait := TurnStatus{Phase: "compaction_queued", OperationID: "compact-a"}
+	c.UpdateTurnStatus(wait)
+	queued := c.Messages()[1]
+	c.UpdateTurnStatus(wait)
+	c.EnsureAssistant()
+	c.AppendToken("finished")
+	c.Finish("not finished", "completed", "")
+	if rows := c.Messages(); len(rows) != 2 || rows[0].Content != "not finished" || rows[1].InternalID != queued.InternalID {
+		t.Fatalf("waiting command fragmented or duplicated the reply: %+v", rows)
+	}
+	if c.PendingSteeringCount() != 0 || c.ConsumePendingSteering(queued.InternalID) {
+		t.Fatal("compaction was treated as model input")
+	}
+	c.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "next"})
+	c.UpdateTurnStatus(TurnStatus{Phase: "compaction_cancelled", OperationID: wait.OperationID})
+	c.UpdateTurnStatus(wait) // a repeated receipt must not reopen the row
+	rows := c.Messages()
+	if len(rows) != 3 || rows[1].InternalID != queued.InternalID || rows[1].LifecyclePhase != "compaction_cancelled" || !rows[2].PendingSteering {
+		t.Fatalf("wrong cancellation or replay: %+v", rows)
+	}
+}
+
 func TestCompactionOperationRowsSurviveTurnCleanupAndRemainIDScoped(t *testing.T) {
 	transcript := New()
 	transcript.UpdateTurnStatus(TurnStatus{

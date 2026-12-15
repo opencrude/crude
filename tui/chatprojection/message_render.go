@@ -163,43 +163,88 @@ func renderUserMessage(msg conversation.ChatMessage, ctx renderContext, suppress
 	rawMessage.Content = ctx.markdownContent(msg)
 	source, markers := attachmentSource(rawMessage)
 	offsets := make(map[rune]attachmentCopyOffset)
-	mapped, isMarkdown := ctx.renderMarkdown(source, msg.InternalID)
-	if isMarkdown {
-		for _, pl := range mapped {
-			if len(markers) == 0 {
-				pl = styleReferenceLabels(pl, referenceLabels)
-			}
-			pl = restoreAttachmentSpans(pl, msg.InternalID, markers, offsets)
-			for _, row := range wrapPaintLine(pl, max(1, ctx.contentWidth)) {
-				ml.lines = append(ml.lines, row.PlainText())
-				ml.native = append(ml.native, row)
-			}
+	width := ctx.contentWidth
+	if msg.PendingSteering {
+		ctx.contentWidth = waitingBodyWidth(width, ctx.spinFrame)
+	}
+	body, isMarkdown := ctx.renderMarkdown(source, msg.InternalID)
+	if !isMarkdown {
+		body = plainSourceLines(source, ctx.contentWidth)
+	}
+	start := len(ml.native)
+	for _, pl := range body {
+		if len(markers) == 0 {
+			pl = styleReferenceLabels(pl, referenceLabels)
 		}
-	} else {
-		wrapped := rendering.WrapText(source, ctx.contentWidth)
-		body := buildPlainBodyLines(wrapped)
-		for _, pl := range body {
-			if len(markers) == 0 {
-				pl = styleReferenceLabels(pl, referenceLabels)
-			}
-			pl = restoreAttachmentSpans(pl, msg.InternalID, markers, offsets)
-			for _, row := range wrapPaintLine(pl, max(1, ctx.contentWidth)) {
-				ml.lines = append(ml.lines, row.PlainText())
-				ml.native = append(ml.native, row)
-			}
-		}
+		pl = restoreAttachmentSpans(pl, msg.InternalID, markers, offsets)
+		ml.native = append(ml.native, wrapPaintLine(pl, max(1, ctx.contentWidth))...)
 	}
 	if msg.PendingSteering {
-		ml.frameSensitive = true
-		line := PaintLine{Spans: []RowSpan{
-			{Text: "│ ", Role: ui.ColorMuted},
-			{Text: ui.ActivityDot(ctx.spinFrame) + " ", Role: ui.ColorAccent},
-			{Text: "Waiting to send", Role: ui.ColorMuted},
-		}}
+		ml.markWaiting(start, width, ctx.spinFrame)
+	}
+	for _, line := range ml.native[start:] {
 		ml.lines = append(ml.lines, line.PlainText())
-		ml.native = append(ml.native, line)
 	}
 	return ml
+}
+
+func waitingBodyWidth(width, frame int) int {
+	gutter := rendering.VisibleWidth("│ " + ui.ActivityDot(frame) + " ")
+	if width <= gutter+1 {
+		return max(1, width)
+	}
+	return width - gutter
+}
+
+// markWaiting decorates the rendered body, never its source or author header.
+// The rail stays outside Markdown, picture, link and attachment coordinates.
+func (ml *messageLines) markWaiting(start, width, frame int) {
+	ml.frameSensitive = true
+	bodyWidth := waitingBodyWidth(width, frame)
+	shift := width - bodyWidth
+	if len(ml.native) == start {
+		ml.native = append(ml.native, PaintLine{})
+	}
+	last := &ml.native[len(ml.native)-1]
+	// Markdown pads paragraphs to the document width. Only layout spaces
+	// are available to the label, never authored text or picture cells.
+	if last.SourceAware && !last.code && last.picture == nil {
+		for len(last.Spans) > 0 {
+			span := last.Spans[len(last.Spans)-1]
+			if span.Copy.Valid() || span.Action != nil || strings.Trim(span.Text, " ") != "" {
+				break
+			}
+			last.Spans = last.Spans[:len(last.Spans)-1]
+		}
+	}
+	const suffix = " · Waiting"
+	if used := last.VisibleWidth(); used+rendering.VisibleWidth(suffix) <= bodyWidth && last.picture == nil {
+		last.Spans = append(slices.Clip(last.Spans), RowSpan{Text: suffix, Role: ui.ColorMuted})
+		if last.prose != nil {
+			last.prose = last.prose.shifted(0)
+			last.setBlockWidth(used)
+		}
+	} else {
+		label := PaintLine{SourceAware: true, Spans: []RowSpan{{Text: strings.TrimSpace(suffix), Role: ui.ColorMuted}}}
+		ml.native = append(ml.native, wrapPaintLine(label, bodyWidth)...)
+	}
+	if shift <= 0 {
+		return
+	}
+	dot := ui.ActivityDot(frame) + " "
+	spaces := strings.Repeat(" ", rendering.VisibleWidth(dot))
+	for i := start; i < len(ml.native); i++ {
+		line := &ml.native[i]
+		line.prose = line.prose.shifted(shift)
+		if line.picture != nil {
+			picture := *line.picture
+			picture.x += shift
+			line.picture = &picture
+		}
+		prefix := []RowSpan{{Text: "│ ", Role: ui.ColorMuted}, {Text: dot, Role: ui.ColorToolTitle}}
+		line.Spans = append(prefix, line.Spans...)
+		dot = spaces
+	}
 }
 
 const collaborationRail = "│ "
@@ -650,7 +695,7 @@ func shortHistoryID(value string) string {
 
 func lifecycleMessageFrameSensitive(msg conversation.ChatMessage) bool {
 	switch msg.LifecyclePhase {
-	case "preparing", "waiting_provider", "cancelling",
+	case "preparing", "waiting_provider", "cancelling", conversation.CompactionQueued,
 		"compaction_preparing", "compaction_extracting", "compaction_retrying", "compaction_committing", "compaction_cancelling":
 		return true
 	default:
@@ -669,6 +714,15 @@ func settledCompaction(msg conversation.ChatMessage) bool {
 // renderCompactionMessage paints the same tool row for live events and restored
 // checkpoints. The recorded trigger changes the label, never the row geometry.
 func renderCompactionMessage(msg conversation.ChatMessage, ctx renderContext) messageLines {
+	if msg.LifecyclePhase == conversation.CompactionQueued {
+		command := PaintLine{Spans: []RowSpan{{Text: "/compact", Role: ui.ColorToolTitle}}}
+		ml := messageLines{native: wrapPaintLine(command, waitingBodyWidth(ctx.innerW, ctx.spinFrame))}
+		ml.markWaiting(0, ctx.innerW, ctx.spinFrame)
+		for _, line := range ml.native {
+			ml.lines = append(ml.lines, line.PlainText())
+		}
+		return ml
+	}
 	title := tools.ToolTitle{Action: "Compacting context"}
 	status, active, detail := conversation.ToolStatusStreaming, true, ""
 	switch msg.LifecyclePhase {

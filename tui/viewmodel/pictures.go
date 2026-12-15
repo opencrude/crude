@@ -5,13 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/core/shellport"
 	"crude/tui/chatprojection"
+	"crude/tui/fileicons"
 	"crude/tui/imagepreview"
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownview"
@@ -37,7 +41,10 @@ const (
 
 // picturesReadyMsg reports pictures that a worker finished preparing for
 // surfaces that render on the UI goroutine.
-type picturesReadyMsg struct{ generation uint64 }
+type picturesReadyMsg struct {
+	generation uint64
+	ring       bool
+}
 
 // pictureState is the shared picture cache and the sources built on it. A
 // new generation (workspace, theme or terminal graphics) gives every surface
@@ -50,6 +57,9 @@ type pictureState struct {
 	drawn      pictureLook
 	chat       *chatPictures
 	previews   map[pictureFolder]*documentPictures
+	ringReady  func()
+	ringSpec   ui.RingImage
+	ringKey    string
 }
 
 // pictureLook is what changes how a picture looks.
@@ -120,6 +130,11 @@ func (m *App) refreshPictures() {
 	p.generation++
 	p.previews = nil
 	generation, bus := p.generation, m.eventBus
+	p.ringReady = func() {
+		if bus != nil {
+			bus.Send(picturesReadyMsg{generation: generation, ring: true})
+		}
+	}
 	p.chat = &chatPictures{cache: p.cache, requests: imagepreview.NewCache(512<<10, func(key string) int64 { return int64(len(key)) }),
 		options: m.pictureOptions(chatPictureRows), files: m.pictureFiles("", false),
 		ready: func() {
@@ -142,6 +157,13 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 	if msg.generation != m.images.pictures.generation {
 		return
 	}
+	if msg.ring {
+		if m.rootHost != nil && m.headerScreen != nil {
+			m.rootHost.MarkComponentPaint(m.headerScreen.ID())
+			m.presentImmediateFrame()
+		}
+		return
+	}
 	changed := m.subPaneProjections != nil && m.subPaneProjections.PicturesReady()
 	if completion := m.lsp.completion; completion != nil && completion.screen != nil && completion.screen.PicturesReady() {
 		m.markCompletionDirty(completion)
@@ -149,6 +171,37 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 	if changed {
 		m.forceFrame()
 	}
+}
+
+// RingPicture uses the same worker budget and cache as document pictures.
+// Only the key is retained here. A late result can request a repaint, but
+// only a match for the current pixels, palette and reading can be painted.
+func (p *pictureState) RingPicture(spec ui.RingImage) *ui.Picture {
+	if p.cache == nil || spec.Graphics.Protocol == tea.ImageNone {
+		return nil
+	}
+	// Windows Terminal reports its virtual 10×20 Sixel grid in both
+	// size replies. Correct the artwork, not the placement or text grid.
+	if g := spec.Graphics; g.Protocol == tea.ImageSixel && g.CellWidth == 10 && g.CellHeight == 20 {
+		spec.DisplayAspect = fileicons.SixelCellAspect()
+	}
+	if p.ringSpec != spec || p.ringKey == "" {
+		p.ringSpec = spec
+		p.ringKey = fmt.Sprintf("ring:%v", spec)
+	}
+	if entry, ok, _ := p.cache.Lookup(p.ringKey); ok {
+		return entry.Picture
+	}
+	p.cache.Start(p.ringKey, func(ctx context.Context) (cachedPicture, error) {
+		canvas, err := spec.Draw(ctx)
+		if err != nil {
+			return cachedPicture{}, err
+		}
+		resource, encoded := imagepreview.TerminalResource(canvas, spec.Graphics.Protocol)
+		drawing := markdownview.Drawing{Picture: ui.NewPicture(3, 1, canvas, resource)}
+		return cachedPicture{Drawing: drawing, bytes: int64(cap(canvas.Pix) + encoded + 3*64)}, nil
+	}, p.ringReady)
+	return nil
 }
 
 // terminalGraphics is how the terminal draws pictures now.
@@ -276,11 +329,14 @@ func fitPicture(ctx context.Context, data []byte, options imagepreview.FitOption
 	return cachedPicture{Drawing: drawing, bytes: fitted.Bytes() + derived}, nil
 }
 
-// loadPicture prepares the rendering keyed on decoded source identity and
-// fit geometry, independent of how each surface obtained those bytes.
-func loadPicture(ctx context.Context, cache *imagepreview.Cache[cachedPicture], data []byte, options imagepreview.FitOptions) (string, cachedPicture, error) {
+// pictureKey binds the source bytes and the complete rendering options.
+func pictureKey(data []byte, options imagepreview.FitOptions) string {
 	sum := sha256.Sum256(data)
-	key := hex.EncodeToString(sum[:]) + "|" + options.Key()
+	return hex.EncodeToString(sum[:]) + "|" + options.Key()
+}
+
+func loadPicture(ctx context.Context, cache *imagepreview.Cache[cachedPicture], data []byte, options imagepreview.FitOptions) (string, cachedPicture, error) {
+	key := pictureKey(data, options)
 	picture, err := cache.Load(ctx, key, func(ctx context.Context) (cachedPicture, error) {
 		return fitPicture(ctx, data, options)
 	})
@@ -326,10 +382,40 @@ func (d *documentPictures) Picture(image rendering.MarkdownImage, maxCols int) (
 // Draw draws a whole SVG document for its file's preview. It draws what it
 // can and names the rest.
 func (d *documentPictures) Draw(source []byte, maxCols, maxRows int) (markdownview.Drawing, error) {
+	_, fitted, err := loadPicture(d.ctx, d.cache, source, d.drawingOptions(maxCols, maxRows))
+	if err != nil {
+		return markdownview.Drawing{}, err
+	}
+	// Each zoomable viewport needs an independent placement ID. The pixels
+	// and Kitty payload can be shared, but never the placement geometry.
+	p := fitted.Picture
+	fitted.Picture = ui.NewPicture(p.Cols, p.Rows, p.Pixels, p.Resource.NewPlacementResource())
+	return fitted.Drawing, nil
+}
+
+func (d *documentPictures) drawingOptions(cols, rows int) imagepreview.FitOptions {
 	options := d.options
-	options.MaxCols, options.MaxRows, options.Fill, options.Partial = maxCols, maxRows, true, true
-	_, fitted, err := loadPicture(d.ctx, d.cache, source, options)
-	return fitted.Drawing, err
+	options.MaxCols, options.MaxRows, options.Fill, options.Partial = 2*cols, 2*rows, true, true
+	return options
+}
+
+// QuickDrawing provides an initial whole-document view during a large
+// rasterization. A warm full-size picture always wins, without a flash.
+func (d *documentPictures) QuickDrawing(source []byte, cols, rows int) (markdownview.Drawing, bool) {
+	options := d.drawingOptions(cols, rows)
+	if _, ok, _ := d.cache.Lookup(pictureKey(source, options)); ok {
+		return markdownview.Drawing{}, false
+	}
+	w, h := options.CellWidth, options.CellHeight
+	if w <= 0 || h <= 0 {
+		w, h = 8, 16
+	}
+	if cols*w <= 384 && rows*h <= 384 {
+		return markdownview.Drawing{}, false
+	}
+	options.MaxCols, options.MaxRows = min(cols, max(1, 320/w)), min(rows, max(1, 320/h))
+	quick, err := fitPicture(d.ctx, source, options)
+	return quick.Drawing, err == nil
 }
 
 // chatPictures prepares pictures for surfaces that render on the UI

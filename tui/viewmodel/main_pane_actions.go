@@ -15,6 +15,7 @@ import (
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/ui"
 	"crude/tui/window"
+	"crude/workspace/pathbrowse"
 )
 
 // paneDrop is a proposed destination in the main area. Its source is either
@@ -199,16 +200,16 @@ func (p *panesFeature) paneAt(x, y int) *mainPaneGroup {
 
 // Context targeting comes from the mounted strip under both coordinates, never
 // the active strip alias (which may belong to another docked or floating pane).
-func (m *App) paneTabAt(x, y int) int {
+func (m *App) paneRailAt(x, y int) (window.GroupID, int) {
 	if m.panes.layout == nil {
-		return -1
+		return 0, -1
 	}
 	ids := m.Win.GroupIDs()
 	if m.windowManager != nil {
 		if fw := m.windowManager.WindowAt(x, y); fw != nil {
 			group, ok := paneGroupFromOverlay(ui.OverlayID(fw.ID))
 			if !ok {
-				return -1
+				return 0, -1
 			}
 			ids = []window.GroupID{group}
 		}
@@ -225,10 +226,11 @@ func (m *App) paneTabAt(x, y int) int {
 		i, _ := g.tabs.HitTest(x - r.X)
 		tabs := m.Win.GroupTabs(id)
 		if i >= 0 && i < len(tabs) {
-			return m.Win.IndexOf(tabs[i].ID)
+			return id, m.Win.IndexOf(tabs[i].ID)
 		}
+		return id, -1
 	}
-	return -1
+	return 0, -1
 }
 
 type paneCloseScope int
@@ -683,15 +685,12 @@ func (m *App) resizeMainGroup(delta int) {
 
 func (m *App) openPaneFilePicker(group window.GroupID) {
 	m.focusMainGroup(group)
-	m.openPicker(m.ws.RootPath(), filepickerscreen.ModeOpenFile)
-	m.panes.filePicker = &paneFilePickerOwner{group: group, generation: m.workspaces.switchGen.Load()}
-	if win := m.overlayHost.Window(ui.OverlayFilePicker); win != nil {
-		win.Title = "Open File in Pane"
-		if frame, ok := win.Content.(*ui.WindowFrameWidget); ok {
-			frame.Frame().SetTitle(win.Title)
-			win.MarkContentDirty()
-		}
+	root := m.ws.RootPath()
+	if tab := m.Win.ActiveTab(); tab != nil && tab.Group == group && tab.Resource.Kind == window.ResourceDocument && pathbrowse.LiteralPath(tab.Resource.ID) != "" {
+		root, _ = pathbrowse.SplitHostPath(tab.Resource.ID)
 	}
+	m.openPicker(root, filepickerscreen.ModeOpenFile)
+	m.panes.filePicker = &paneFilePickerOwner{group: group, generation: m.workspaces.switchGen.Load()}
 }
 
 func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {

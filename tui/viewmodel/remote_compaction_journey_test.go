@@ -24,6 +24,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/core"
 	"crude/internal/providersim"
+	"crude/tui/ui"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
 )
@@ -591,14 +592,47 @@ func runRemoteRequestedCompaction(t *testing.T, betweenSteps bool) {
 	if !strings.Contains(paint, "Compaction will start after the current step.") || strings.Contains(paint, "Stop the active turn") {
 		t.Fatalf("accepted /compact was not shown to the user:\n%s", paint)
 	}
+	// A temporary footer is not the queue. A second shell that attaches
+	// after acceptance must see the same waiting row, not a local echo.
+	peer := newRemoteJourneyShell(t, runtime, root)
+	shells = append(shells, peer)
+	peer.app.Update(tea.WindowSizeMsg{Width: 50, Height: 22})
+	remoteJourneyUntil(t, shells, func() bool {
+		for _, s := range shells {
+			s.app.View()
+			if s.app.AgentView.ActiveID() != id || !paintedCompactionChatContains(s.app, "/compact · Waiting") {
+				return false
+			}
+		}
+		return true
+	})
+	for _, s := range shells {
+		if s.app.ws.AgentMgr().Node(id).State.ActiveCompaction.OperationID != "" {
+			t.Fatal("waiting request displaced the active turn before its step finished")
+		}
+		for _, frame := range []int{0, ui.ActivityBlinkPhaseMillis} {
+			s.app.SpinFrame = frame
+			s.app.paintShellFrame()
+			if !paintedCompactionChatContains(s.app, ui.ActivityDot(frame)+" /compact · Waiting") {
+				t.Fatalf("waiting row did not blink at %d: %s", frame, ansi.Strip(s.app.View().RenderContent()))
+			}
+		}
+	}
 	if extraction.Load() != 0 {
 		t.Fatal("compaction overlapped the model request in flight")
 	}
 	gate.Release()
 	remoteJourneyUntil(t, shells, func() bool {
-		return extraction.Load() == 1 && strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Compacting context (Manual - Errand)")
+		return extraction.Load() == 1 && strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Compacting context (Manual - Errand)") &&
+			peer.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == "compaction_extracting"
 	})
 	requirePaintedCompactionTitle(t, shell.app, "Compacting context (Manual - Errand) ")
+	for _, s := range shells {
+		s.app.View()
+		if paintedCompactionChatContains(s.app, "/compact · Waiting") {
+			t.Fatal("the queued command remained alongside the running operation")
+		}
+	}
 	compactGate.Release()
 	wantPhase, wantTrigger, wantNormal := statuscenter.AgentCompactionResult, "manual", int32(1)
 	if betweenSteps {

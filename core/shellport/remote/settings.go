@@ -378,12 +378,12 @@ func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL,
 
 // PreparePlanUsage returns a function that reads a saved account's plan usage
 // in the core, which holds the account's sign-in.
-func (w *Workspace) PreparePlanUsage(accountID string) func(context.Context) (accounting.PlanUsage, error) {
+func (w *Workspace) PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error) {
 	rpc := w.rpc()
 	return func(ctx context.Context) (accounting.PlanUsage, error) {
 		ctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
 		defer cancel()
-		result, err := rpc.QueryAccountPlanUsage(ctx, coreprotocol.AccountPlanUsageRequest{AccountID: accountID})
+		result, err := rpc.QueryAccountPlanUsage(ctx, coreprotocol.AccountPlanUsageRequest{AccountID: accountID, Read: read})
 		return result.Usage, err
 	}
 }

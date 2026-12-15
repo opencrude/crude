@@ -62,7 +62,7 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.env = dict(os.environ, HOME=str(self.home), SHELL="/bin/bash", TMPDIR=str(self.root),
                         PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
                         FIXTURES=str(self.fixtures), REQUEST_LOG=str(self.log), LATEST="v0.1.0")
-        for name in ("CRUDE_INSTALL_DIR", "ZDOTDIR", "XDG_DATA_HOME"):
+        for name in ("CRUDE_INSTALL_DIR", "ZDOTDIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME"):
             self.env.pop(name, None)
         self.dest = self.home / ".local/bin/crude"
         self.window_root = self.home / ".local/share/crude/window"
@@ -74,7 +74,14 @@ else: sys.stdout.buffer.write(source.read_bytes())
     def archive(self, version="v0.1.0", reported=None, extra=None, icon=False, rtl_font=False):
         name = f"crude_{version}_linux_amd64.tar.gz"
         with tarfile.open(self.fixtures / name, "w:gz") as archive:
-            executable = f"#!/bin/sh\nprintf '%s\\n' 'crude {reported or version} (0123456789abcdef0123456789abcdef01234567; 2026-10-18T00:00:00Z; linux/amd64)'\n"
+            executable = f"""#!/bin/sh
+if [ "$1" = --desktop ]; then
+    if [ "$2" = check-window ]; then exit "${{CHECK_WINDOW_STATUS:-0}}"; fi
+    printf '%s:%s\\n' "$0" "$2" >> "$HOME/desktop-calls"
+    exit 0
+fi
+printf '%s\\n' 'crude {reported or version} (0123456789abcdef0123456789abcdef01234567; 2026-10-18T00:00:00Z; linux/amd64)'
+"""
             members = {"crude": executable, "LICENSE-MIT": "MIT fixture", "LICENSE-APACHE": "Apache fixture",
                        "README.md": "fixture", "licenses/dependency/LICENSE": "dependency fixture"}
             if icon:
@@ -319,7 +326,8 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.installed_window()
         self.run_installer("--gui")
         launcher = self.home / ".local/bin/crude-window"
-        subprocess.check_call([str(launcher), "--ignore-me"], env=self.env)
+        selected = str(self.home / "--a file; $HOME ' سلام.txt")
+        subprocess.check_call([str(launcher), "--", selected], env=self.env)
         # The window's own messages go to Crude's log folder, not to a lost
         # standard error. The terminal gets a private font cache; Crude keeps
         # the user's cache setting.
@@ -327,10 +335,10 @@ else: sys.stdout.buffer.write(source.read_bytes())
         argv = [line for line in log.splitlines() if not line.endswith(" window start")]
         self.assertEqual(argv, ["--config-default-files=false", f"--config-file={self.window_config}",
                                 "--gtk-single-instance=false", f"--class={WINDOW_ID}", "-e",
-                                "env", "-u", "XDG_CACHE_HOME", "CRUDE_LAUNCHER=window", str(self.dest)])
+                                "env", "-u", "XDG_CACHE_HOME", "CRUDE_LAUNCHER=window", str(self.dest), "--", selected])
         config = self.window_config.read_text()
         for required in ("font-family = JetBrainsMono NF", "font-family = Crude RTL",
-                         "U+FE70-U+FEFC=Crude RTL", "font-feature = -rlig",
+                         "U+FE70-U+FEFC=Crude RTL", "U+10C000-U+10C2E4=Crude RTL", "font-feature = -rlig",
                          "window-theme = system", "window-decoration = server", "maximize = true", "keybind = clear",
                          "mouse-shift-capture = always", "gtk-horizontal-tab-scroll = false",
                          "keybind = ctrl+equal=increase_font_size:1",
@@ -340,15 +348,11 @@ else: sys.stdout.buffer.write(source.read_bytes())
                          "keybind = ctrl+shift+minus=decrease_font_size:1"):
             self.assertIn(required, config, f"the window configuration needs '{required}'")
         desktop = self.desktop.read_text()
-        self.assertIn(f'Exec="{launcher}"', desktop)
+        self.assertIn(f'Exec=/bin/bash "{launcher}" %f', desktop)
         self.assertIn(f"StartupWMClass={WINDOW_ID}", desktop)
         self.assertIn(f"Icon={self.home}/.local/share/crude/icons/crude.png", desktop)
         self.assertEqual((self.home / ".local/share/crude/icons/crude.png").read_text(), "png fixture")
-        rtl = self.home / ".local/share/fonts/CrudeRTL"
-        self.assertEqual((rtl / "CrudeRTL-Regular.ttf").read_text(), "rtl font fixture",
-                         "the window installs Crude RTL from the release for right-to-left scripts")
-        self.assertTrue((rtl / "LICENSE-DejaVu").exists(), "Crude RTL keeps its license beside it")
-        self.assertEqual((rtl / "LICENSE-Vazir-Code").read_text(), "Vazir Code license fixture")
+        self.assertEqual((self.home / "desktop-calls").read_text(), f"{self.dest}:sync-window\n")
 
     def test_window_retries_a_stale_font_cache_and_logs_a_failure(self):
         """A stale shared font cache closed the Linux window at once (FontconfigNoMatch).
@@ -487,6 +491,7 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.archive(version="v0.3.0")
         self.env["NETWORK_FAIL"] = "1"
         self.run_installer("--no-gui", "--version", "v0.3.0", "--from", str(self.fixtures))
+        self.assertEqual((self.home / "desktop-calls").read_text(), f"{self.dest}:sync\n")
         self.assertIn("v0.3.0", subprocess.check_output([str(self.dest)], env=self.env, text=True))
         self.assertFalse(self.log.exists() and self.log.read_text().strip(), "no download was attempted")
         missing = self.run_installer("--no-gui", "--version", "v0.4.0", "--from", str(self.fixtures), success=False)
@@ -537,13 +542,25 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.assertTrue((self.home / ".local/bin/crude").exists(), "the program install must stand")
         self.assertTrue((self.home / ".local/bin/crude-window").exists(), "the launcher must stand")
 
+    def test_a_customized_window_launcher_survives_an_update(self):
+        self.archive()
+        self.installed_window()
+        self.run_installer("--gui")
+        launcher = self.dest.with_name("crude-window")
+        launcher.write_text("custom desktop launcher")
+        self.env["CHECK_WINDOW_STATUS"] = "1"
+        result = self.run_installer("--gui")
+        self.assertIn("not up to date", result.stderr)
+        self.assertEqual(launcher.read_text(), "custom desktop launcher")
+        self.assertTrue((self.home / "desktop-calls").read_text().endswith(f"{self.dest}:sync\n"))
+
     def test_a_window_without_an_icon_names_no_missing_file(self):
         self.archive()
         self.installed_window()
         self.run_installer("--gui")
         desktop = self.desktop.read_text()
         self.assertNotIn("Icon=", desktop)
-        self.assertIn('Exec="' + str(self.home / ".local/bin/crude-window") + '"', desktop)
+        self.assertIn('Exec=/bin/bash "' + str(self.home / ".local/bin/crude-window") + '"', desktop)
 
     def test_a_window_download_that_fails_a_checksum_installs_no_window(self):
         self.archive()
@@ -743,6 +760,11 @@ else: sys.stdout.buffer.write(source.read_bytes())
             self.run_installer("--no-path", "--no-gui")
             result = subprocess.check_output([str(self.dest), "--version"], env=self.env, text=True)
             self.assertTrue(result.startswith(f"crude {version} ("), result)
+            data = self.home / ".local/share"
+            for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu", "LICENSE-Vazir-Code"):
+                self.assertEqual((data / "fonts/CrudeRTL" / name).read_bytes(), (ROOT / "assets/fonts" / name).read_bytes())
+            self.assertIn('open-selection" %F', (data / f"applications/{WINDOW_ID}.Open.desktop").read_text())
+            self.assertIn(str(self.dest), (data / "crude/open-selection").read_text())
         self.assertFalse((self.home / ".crude").exists(), "--version must not open a profile or core")
 
 

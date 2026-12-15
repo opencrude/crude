@@ -105,7 +105,18 @@ func NewNavigator(th *theme.Theme, id ui.ComponentID, footer ui.Component) *Scre
 	s.filter.SetPlaceholder("Search agents")
 	s.filter.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
 	s.filter.SetPromptColor(tokens.Color(ui.ColorAccent))
-	s.filter.OnChanged(func(string) { s.applyFilter() })
+	s.filter.OnChanged(func(string) {
+		// Live publications keep their anchor. A different query has no
+		// previous row, offset, hover or double-click target.
+		s.list.cursor, s.list.onHeader = 0, false
+		s.list.lastClickID, s.list.lastClickAt, s.list.hoverID, s.list.hoverHeader = "", time.Time{}, "", -1
+		for _, sec := range s.list.sections {
+			sec.closedInSearch = false
+			sec.list.Selection().ClearSelection()
+			sec.list.Scroll().ScrollTo(0)
+		}
+		s.applyFilter()
+	})
 	s.list = newSidebarList(id, tokens)
 	s.progress = ui.NewProgressRule(ui.NewID(id, "progress"), tokens)
 	s.progress.SetSurfaceBackground(ui.ColorBg)

@@ -419,6 +419,8 @@ func (m *App) applyThemeToOpenOverlays(th *theme.Theme) {
 		applyThemeToFloatingContent(fw, th)
 		fw.MarkContentDirty()
 	}
+	// The open menu may need to exchange pin glyphs and text labels.
+	m.refreshUsageMenu()
 }
 
 func applyThemeToFloatingContent(fw *wm.FloatingWindow, th *theme.Theme) {

@@ -1,6 +1,7 @@
 package settingspages
 
 import (
+	"crude/text/textsearch"
 	"fmt"
 	"slices"
 	"sort"
@@ -40,17 +41,18 @@ func (catalog *capabilityCatalog) filteredStoreEntries(entries []captypes.Entry,
 	if state.entryType != "" && !slicesContain(catalog.storeTypes, state.entryType) {
 		state.entryType = ""
 	}
-	query := strings.ToLower(strings.TrimSpace(state.query))
+	query := strings.TrimSpace(state.query)
+	match := textsearch.CompileFilter(query)
 	filtered := make([]captypes.Entry, 0, len(entries))
 	for _, entry := range entries {
 		// A registry owns relevance for its exact query (including fuzzy matches).
 		// Locally filter installed rows and old results, not the accepted search.
 		remoteMatch := !entry.Installed && catalog.discoveryCurrent(state)
-		if query != "" && !remoteMatch && !strings.Contains(strings.ToLower(strings.Join([]string{
+		if !remoteMatch && !match.MatchRow(
 			entry.Name, entry.ID, entry.Source, entry.Publisher, entry.Description,
 			entry.State, entry.Reason, entry.Transport, entry.PackageType,
 			entry.Repository, entry.Website,
-		}, " ")), query) {
+		) {
 			continue
 		}
 		if state.source != "" && entry.Source != state.source {

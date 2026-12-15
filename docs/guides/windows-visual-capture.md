@@ -409,8 +409,12 @@ placements, exits and writes `PASS image native`
 to `CRUDE_CAPTURE_EVIDENCE` only after the program returns and assertions pass.
 Use `quit:F9`. Fixtures never print test failures into a running TUI.
 
-For an SVG, also set `CRUDE_VISUAL_SVG=1` in the file fixture. After F2,
-wait for the diagram. Check the two-color **Build pipeline** heading, **Test**
+For an SVG, also set `CRUDE_VISUAL_SVG=1` in the file fixture. Record
+the transition with `video:start`, `key:F2`, `sleep:3` and `video:stop`.
+Measure from the first frame with the file
+tab to the first drawing. Check that refinement does not blank it. Check
+that the three view modes, zoom and Fit share one strip. Check the
+two-color **Build pipeline** heading, **Test**
 and **Ship**, the curved arrow, the grid and the shadows at desktop and narrow
 sizes. Close the sidebar for a wider preview on a phone. F9 requires a
 drawing in the SVG tab, not a raster image tab.
@@ -426,6 +430,34 @@ text, fine checker pattern, colour gradient, zoom/pan, window cover/uncover and
 close/reopen. Dithering reduces Sixel's colour bands; its 256-colour palette is
 not full RGB. Pixel and alpha regressions also decode the actual writer output
 through the existing VT/Sixel parsers.
+
+## Errand usage ring acceptance
+
+Build the native viewmodel test binary. Run `TestErrandRingVisualAcceptance`
+with `CRUDE_VISUAL_ERRAND_RING=1`. For native images set
+`CRUDE_VISUAL_EXPECT_GRAPHICS=1`, `CRUDE_VISUAL_EXPECT_SIXEL=1` and
+`CRUDE_FONT=0`. Leave `NERD_FONT` unset. Set `CRUDE_VISUAL_WT_FACE` to
+the capture profile's actual face list. The fixture mirrors that list in
+its disposable home for the font probe. With the default JetBrainsMono NF
+profile, check for a 2.1 display aspect in the evidence, not the virtual
+Sixel aspect of 2. The fixture repeats the product probe through the real
+writer after the test shell's synthetic initial size. F9 checks the three
+painted markers against the native placement. F7 switches dark and light
+themes. Check the ring on both backgrounds.
+
+For the text fallback, unset both graphics expectations and install the
+working tree's Crude RTL first, as setup does: a content-named
+copy in `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and its per-user
+registration. Use a Windows Terminal profile whose face list names
+`Crude RTL`. Set `CRUDE_VISUAL_EXPECT_CRUDE_FONT=1`. Test binaries isolate the user profile
+(`internal/testhome`), so the font probe cannot read the terminal settings
+there; also set `CRUDE_FONT=1` and `NERD_FONT=1`. Check the probe itself
+with a normal build in the same profile. Use `await:ready` and `key:Escape`,
+then F2 to F6 for 72, 100, 15, 0 and 38 percent. Check that each state is
+one closed circle around the star, with no gap at the cell edges, a heavier
+arc for the remaining usage and warning ink at 15 and 0 percent. `quit:F9`
+checks the painted cells and writes `PASS errand ring`. Capture 160×40,
+80×24 and 50×22 in separate windows.
 
 ## Capability mention acceptance
 
@@ -470,6 +502,13 @@ press Enter, End and Alt+Down. Check the plug, Run all, and the two repeated-key
 tooltips. The line must move with syntax colors intact. For nearest-first
 folders set `CRUDE_VISUAL_FOLDER_DEPTH=1`, run `TestFolderDepthVisual`, type
 `download`, then use `quit:F9`. The root Downloads must be first and selected.
+
+For **Open File**, also set `CRUDE_VISUAL_OPEN_FILES=1`. Select **Open in
+restricted mode** on the test workspace. After the decision settles, press
+Ctrl+P. Compare the picker with the Files tree at 160×40 and 50×22. Check
+the aligned **Places** and **Drives** columns and the filled folder symbols.
+Type `png|svg` and use `quit:F9`. Only `photo.png` and `drawing.svg` should
+remain.
 
 ## Limits
 

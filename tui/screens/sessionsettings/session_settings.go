@@ -1,6 +1,7 @@
 package sessionsettings
 
 import (
+	"crude/text/textsearch"
 	"fmt"
 	"maps"
 	"reflect"
@@ -141,7 +142,12 @@ func New(th *theme.Theme, effective, base setting.Settings, overrides map[string
 	s.modelFilter.SetPrompt(ui.SearchGlyphEnd(s.tokens))
 	s.modelFilter.SetPromptPlacement(ui.PromptEnd)
 	s.modelFilter.SetPlaceholder("Filter…")
-	s.modelFilter.OnChanged(func(q string) { s.modelQuery = q; s.syncPickerList() })
+	s.modelFilter.OnChanged(func(q string) {
+		s.modelQuery = q
+		s.modelList.Selection().ClearSelection()
+		s.modelList.Scroll().ScrollTo(0)
+		s.syncPickerList()
+	})
 	s.modelList = ui.NewList(ListID, s.tokens)
 	s.modelList.SetActivateAction("session-settings.model.select")
 	s.modelList.SetActivateOnClick(true)
@@ -904,10 +910,11 @@ func (s *Screen) fetchModelsCmd() tea.Cmd {
 
 func (s *Screen) syncPickerList() {
 	if s.page == agentPage {
-		query := strings.ToLower(strings.TrimSpace(s.modelQuery))
+		query := strings.TrimSpace(s.modelQuery)
+		match := textsearch.CompileFilter(query)
 		var items []ui.ListItem
 		for _, option := range s.mainAgentOptions() {
-			if query != "" && !strings.Contains(strings.ToLower(option.Label+" "+option.Detail), query) {
+			if !match.MatchRow(option.Label, option.Detail) {
 				continue
 			}
 			items = append(items, ui.ListItem{ID: option.ID, Label: option.Label, Detail: option.Detail, Disabled: option.Disabled, Payload: option.ID})
@@ -915,8 +922,7 @@ func (s *Screen) syncPickerList() {
 		if len(items) == 0 {
 			items = []ui.ListItem{{ID: "empty", Label: "No matching agents", Disabled: true}}
 		}
-		s.modelList.SetItems(items)
-		s.selectPickerItem(fieldMainAgent, items)
+		s.setPickerItems(fieldMainAgent, items)
 		return
 	}
 	if s.page == providerPage {
@@ -932,10 +938,11 @@ func (s *Screen) syncModelList() {
 	}
 	providerID := s.currentProviderID()
 	options := ui.ModelOptions(s.models[sessionModelKey(providerID, s.currentAccountID())])
-	query := strings.ToLower(strings.TrimSpace(s.modelQuery))
+	query := strings.TrimSpace(s.modelQuery)
+	match := textsearch.CompileFilter(query)
 	items := make([]ui.ListItem, 0, len(options))
 	for _, option := range options {
-		if query != "" && !strings.Contains(strings.ToLower(option.Label), query) && !strings.Contains(strings.ToLower(option.ID), query) && !strings.Contains(strings.ToLower(option.Detail), query) {
+		if query != "" && !match.Match(option.Label, option.ID, option.Detail) {
 			continue
 		}
 		items = append(items, ui.ListItem{ID: option.ID, Label: option.Label, Detail: option.Detail, Payload: option.ID})
@@ -952,19 +959,19 @@ func (s *Screen) syncModelList() {
 		}
 		items = append(items, ui.ListItem{ID: "empty", Label: label, Disabled: true})
 	}
-	s.modelList.SetItems(items)
-	s.selectPickerItem(fieldModel, items)
+	s.setPickerItems(fieldModel, items)
 }
 
 func (s *Screen) syncProviderList() {
 	if s.modelList == nil {
 		return
 	}
-	query := strings.ToLower(strings.TrimSpace(s.modelQuery))
+	query := strings.TrimSpace(s.modelQuery)
+	match := textsearch.CompileFilter(query)
 	items := []ui.ListItem{}
 	for id := range s.accounts {
 		label := s.accountLabel(id)
-		if query == "" || strings.Contains(strings.ToLower(label), query) {
+		if query == "" || match.Match(label) {
 			items = append(items, ui.ListItem{ID: id, Label: label, Payload: id})
 		}
 	}
@@ -981,11 +988,17 @@ func (s *Screen) syncProviderList() {
 		}
 		items = append(items, ui.ListItem{ID: "empty", Label: label, Disabled: true})
 	}
-	s.modelList.SetItems(items)
-	s.selectPickerItem(fieldProvider, items)
+	s.setPickerItems(fieldProvider, items)
 }
 
-func (s *Screen) selectPickerItem(fieldID string, items []ui.ListItem) {
+func (s *Screen) setPickerItems(fieldID string, items []ui.ListItem) {
+	// Opening the picker shows the saved value. A search starts at the
+	// first match and later catalog updates keep the user's position.
+	if s.modelQuery != "" {
+		s.modelList.SetItemsStable(items)
+		return
+	}
+	s.modelList.SetItems(items)
 	if s.formModel == nil {
 		return
 	}

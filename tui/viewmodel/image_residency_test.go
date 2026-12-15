@@ -178,6 +178,33 @@ func TestImageWorkingSetBatchDefersDormantPixelErrors(t *testing.T) {
 	}
 }
 
+func TestImageReopenChecksContentBeforeReusingPixels(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 100, 30)
+	path := writeImageFixture(t, ws.RootPath, "notes.png")
+	openImageFromTree(t, app, path)
+	view := func() *mainPaneView { return app.panes.layout.views[app.Win.ActiveTab().ID] }
+	pixels := view().imageState.decoded.Pixels
+	if pixels == nil {
+		t.Fatal("missing initial image")
+	}
+	closeTab := func() {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
+		runAppCommand(t, app, cmd)
+	}
+	closeTab()
+	openImageFromTree(t, app, path)
+	if view().imageState.decoded.Pixels != pixels {
+		t.Fatal("opening unchanged bytes decoded the image again")
+	}
+	closeTab()
+	writeSizedImageFixture(t, ws.RootPath, "notes.png", 111, 77)
+	openImageFromTree(t, app, path)
+	if got := view().imageState.decoded.Pixels; got == pixels || got.Bounds().Dx() != 111 {
+		t.Fatal("reopen showed stale pixels")
+	}
+}
+
 func TestImageWorkingSetCloseAndWorkspaceRejectLateResults(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	// This journey switches while an image result is undelivered, not while

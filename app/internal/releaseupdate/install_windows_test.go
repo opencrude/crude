@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"crude/app/internal/desktop"
 	"crude/internal/buildinfo"
 )
 
@@ -198,10 +199,10 @@ func TestUserRegistrationPreservesPathTypeAndOtherFonts(t *testing.T) {
 	if got, kind, err := key.GetStringValue("Path"); err != nil || kind != registry.EXPAND_SZ || got != before+";"+bin {
 		t.Fatalf("PATH = %q,%d,%v", got, kind, err)
 	}
-	if err := registerFace(key, "JetBrainsMonoNerdFont-Regular", "other.ttf", false); err != nil {
+	if err := desktop.RegisterFace(key, "JetBrainsMonoNerdFont-Regular", "other.ttf", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := registerFace(key, "JetBrainsMonoNerdFont-Regular", "new.ttf", false); err == nil {
+	if err := desktop.RegisterFace(key, "JetBrainsMonoNerdFont-Regular", "new.ttf", false); err == nil {
 		t.Fatal("overwrote a user font")
 	}
 	if got, _, _ := key.GetStringValue("JetBrainsMonoNerdFont-Regular (TrueType)"); got != "other.ttf" {
@@ -215,7 +216,7 @@ func TestNativeSetupNeverPublishesUnverifiedFont(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Regular.ttf")
 	work := t.TempDir()
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte("real")))
-	err := installFace(work, path, hash, func(temp string) error { return fetchPinned(t.Context(), server.URL, temp, hash, 1024) })
+	err := desktop.InstallFace(work, path, hash, func(temp string) error { return fetchPinned(t.Context(), server.URL, temp, hash, 1024) })
 	if err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatal(err)
 	}
@@ -233,7 +234,7 @@ func TestFontLoadNameResolvesToVerifiedLongPath(t *testing.T) {
 	if err := os.WriteFile(path, []byte("verified"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	name, err := fontLoadPath(path)
+	name, err := desktop.FontLoadPath(path)
 	if errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) {
 		t.Skip("short file names are unavailable on this volume")
 	}

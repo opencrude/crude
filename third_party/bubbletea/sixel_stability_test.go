@@ -159,6 +159,35 @@ func TestSixelZoomKeepsCurrentPixelsUntilReplacementIsReady(t *testing.T) {
 	}
 }
 
+func TestSixelRefinementKeepsPreviewUntilFullRaster(t *testing.T) {
+	p, source := sixelFixture(t)
+	screen := newSixelScreen(t, 12, 8, p.CellWidth, p.CellHeight)
+	r := newSixelTestRenderer(t, screen, 12, 8)
+	t.Cleanup(func() { screen.check = nil })
+	r.show(t, sixelView(p, source))
+	area := image.Rect(2, 2, 6, 5)
+	screen.check = requireImageArea(t, area, image.Rectangle{})
+	next, nextSource := sixelFixture(t)
+	gate := newArmedSixelPixels(next.Image.pixels)
+	next.Image = next.Image.Refines(p.Image)
+	next.Image.pixels = gate
+	release := sync.OnceFunc(func() { close(gate.release) })
+	defer release()
+	gate.armed.Store(true)
+	sent := len(screen.payloads)
+	r.render(sixelView(next, nextSource))
+	if err := r.flush(false); err != nil {
+		t.Fatal(err)
+	}
+	awaitSixelStage(t, gate.entered)
+	screen.check(screen)
+	release()
+	r.awaitRasters(t)
+	if len(screen.payloads) <= sent {
+		t.Fatal("the full drawing never replaced the preview")
+	}
+}
+
 // Switching a pane to another image never shows the old image inside the
 // new one: its pixels are cleared at once and the new raster appears when it
 // is ready. Switching back to a recent image paints it from the cache in the

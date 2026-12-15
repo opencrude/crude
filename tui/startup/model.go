@@ -404,7 +404,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.picker.CompleteAsyncDirectoryLoadFor(v.intent, v.path, entries)
 		}
 		if !v.expand {
-			m.picker.SetDrives(v.page.Drives)
+			m.picker.SetLocations(v.page.Drives, v.page.Places)
 		}
 		m.retained += len(entries) - previousPageSize
 		m.pagePath = v.path

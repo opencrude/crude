@@ -208,7 +208,6 @@ EOF
     fonts_dir="$user_data/fonts/JetBrainsMonoNerdFont"
     # Crude RTL draws Arabic, Persian and Hebrew in the window's cells. It
     # ships with each release, so every install refreshes it.
-    rtl_fonts_dir="$user_data/fonts/CrudeRTL"
     # A missing font family makes the terminal fall back or, when the system
     # has no font at all, leaves the window empty. The configuration names only
     # the families this install provides.
@@ -312,20 +311,6 @@ EOF
         fi
     }
 
-    install_window_rtl_font() {
-        window_rtl_font=0
-        compgen -G "$stage/fonts/CrudeRTL-*.ttf" >/dev/null || return 0
-        mkdir -p -- "$rtl_fonts_dir"
-        local -a font_files=("$stage"/fonts/CrudeRTL-*.ttf "$stage/fonts/LICENSE-DejaVu")
-        if [[ -f "$stage/fonts/LICENSE-Vazir-Code" ]]; then
-            font_files+=("$stage/fonts/LICENSE-Vazir-Code")
-        fi
-        cp -f -- "${font_files[@]}" "$rtl_fonts_dir"/ 2>/dev/null ||
-            { warn 'Font' 'right-to-left text may look wrong'; return 0; }
-        if command -v fc-cache >/dev/null; then fc-cache --force >/dev/null 2>&1 || true; fi
-        window_rtl_font=1
-    }
-
     # window_fonts_usable asks the window's own terminal, with its own cache,
     # to list fonts. When its font discovery fails, naming a family would close
     # the window at once (FontconfigNoMatch), so the window then uses its
@@ -366,7 +351,8 @@ EOF
             if ((window_rtl_font)); then
                 printf '%s\n' \
                     'font-family = Crude RTL' \
-                    'font-codepoint-map = U+0590-U+06FF,U+0750-U+077F,U+0870-U+08FF,U+FB1D-U+FDFF,U+FE70-U+FEFC=Crude RTL'
+                    'font-codepoint-map = U+0590-U+06FF,U+0750-U+077F,U+0870-U+08FF,U+FB1D-U+FDFF,U+FE70-U+FEFC=Crude RTL' \
+                    'font-codepoint-map = U+10C000-U+10C2E4=Crude RTL'
             fi
             printf '%s\n' \
                 '# Crude sends separate, already joined cells. Do not combine Lam and Alef again.' \
@@ -409,6 +395,10 @@ EOF
                 "$window_prefix/bin/ghostty" "$window_config" "$window_id" "$install_dir/crude" "$window_cache"
             cat <<'LAUNCH'
 umask 077
+# A file manager supplies one literal path. Keep it across the font-cache retry.
+if [[ ${1:-} == -- ]]; then shift; fi
+selection=()
+if (($#)); then selection=(-- "$@"); fi
 # Crude keeps the user's cache folder. Only the window's terminal uses its
 # own cache: its font library differs from the system one, and a cache that
 # the other library wrote can hide every font, so the window would close.
@@ -430,7 +420,7 @@ open_window() {
     [[ ! -f $log ]] || mark=$(wc -c < "$log")
     printf '%s window start\n' "$(date -Iseconds)" >> "$log"
     "$ghostty" --config-default-files=false --config-file="$config" --gtk-single-instance=false \
-        --class="$class" -e "${crude_env[@]}" "$crude" >> "$log" 2>&1
+        --class="$class" -e "${crude_env[@]}" "$crude" "${selection[@]}" >> "$log" 2>&1
 }
 this_run() { tail -c +"$((mark + 1))" -- "$log" 2>/dev/null; }
 open_window
@@ -471,7 +461,7 @@ LAUNCH
         {
             printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Crude' \
                 'Comment=Editor, terminals and AI agents in one window' \
-                "Exec=\"$exec_path\""
+                "Exec=/bin/bash \"$exec_path\" %f"
             if [[ -f "$icon" ]]; then printf 'Icon=%s\n' "${icon//\\/\\\\}"; fi
             printf '%s\n' 'Terminal=false' 'Categories=Development;IDE;' "StartupWMClass=$window_id"
         } > "$desktop_file" || return 1
@@ -525,11 +515,14 @@ LAUNCH
     }
 
     install_window() {
+        # Never replace a customized launcher, or a program with the same
+        # name. The desktop owner checks the hashes from the last install.
+        timeout 20 "$install_dir/crude" --desktop check-window </dev/null || return 1
         mkdir -p -- "$window_root" || return 1
         window_work=$(mktemp -d "$window_root/.install.XXXXXXXX") || return 1
         install_window_terminal || return 1
         install_window_fonts
-        install_window_rtl_font
+        if [[ -f "$stage/fonts/CrudeRTL-Regular.ttf" ]]; then window_rtl_font=1; fi
         write_window_files || return 1
         retire_wezterm || warn 'Window' 'cannot remove the old window files. Run this installer again'
         retire_old_terminals || warn 'Window' 'cannot remove an old window terminal. Run this installer again'
@@ -670,11 +663,14 @@ LAUNCH
     fi
 
     # ---- The window --------------------------------------------------------
+    local desktop_mode=sync
     if [[ "$window_state" == install ]]; then
         # A command inside install_window that fails must not end the install,
         # because the program is already in place.
         if ! install_window; then
             warn 'Window' 'the window is not up to date. Run this installer again'
+        else
+            desktop_mode=sync-window
         fi
     elif [[ -x "$window_launcher" ]]; then
         note 'Window' 'not updated. Run this installer with --gui to update it'
@@ -682,6 +678,12 @@ LAUNCH
         note 'Window' 'not added'
     else
         note 'Window' 'not added. Run this installer with --gui to add it'
+    fi
+
+    # Use only the verified, published executable, never the temporary copy.
+    # This runs for unattended upgrades and terminal-only installs too.
+    if ! timeout 20 "$install_dir/crude" --desktop "$desktop_mode" </dev/null; then
+        warn 'Desktop' 'run crude --desktop install to repair file manager actions and fonts'
     fi
 
     # ---- Summary -----------------------------------------------------------

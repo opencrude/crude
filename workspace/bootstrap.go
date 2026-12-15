@@ -25,6 +25,7 @@ import (
 	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 	"crude/workspace/subpane"
+	"crude/workspace/transcript"
 
 	"crude/agent/collaboration"
 	"crude/agent/provider"
@@ -358,7 +359,16 @@ func (w *Workspace) PrepareCompactForAgent(agentID string) (session.PreparedComp
 		return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: "Child agents compact their context automatically. Run /compact in the main agent tab."}
 	}
 	if sess := w.sessionForAgent(agentID); sess != nil && sess.backend != nil {
-		return sess.backend.PrepareCompaction(agentID)
+		prepared, result := sess.backend.PrepareCompaction(agentID)
+		if prepared.Run == nil && result.OperationID != "" {
+			// A running turn accepted the request. Keep its actual activity
+			// and Stop target until the operation starts at the boundary.
+			node.State.Messages.UpdateTurnStatus(transcript.TurnStatus{
+				Phase: conversation.CompactionQueued, OperationID: result.OperationID,
+			})
+			w.agentRevision++
+		}
+		return prepared, result
 	}
 	return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: unavailable}
 }

@@ -135,6 +135,7 @@ func (s *paneImageStore) close() {
 }
 
 type paneImageViewState struct {
+	file     bool // only file tabs participate in reopen reuse
 	tab      window.TabID
 	snapshot *paneImageSnapshot
 	decoded  imagepreview.Decoded
@@ -151,6 +152,8 @@ type imageResidency struct {
 	visible, next []*mainPaneView
 	warm          list.List // most recently hidden view first
 	warmBytes     int64
+	recent        imagepreview.Decoded // last closed file, charged to the warm budget
+	recentDigest  [sha256.Size]byte
 	openTabs      int
 }
 
@@ -233,6 +236,12 @@ func (m *App) syncImageResidency() tea.Cmd {
 	}
 	for _, v := range r.visible {
 		if v.imageState.decoded.Pixels == nil && !v.imageState.failed {
+			protocol := m.terminals.images.protocol()
+			if v.imageState.file && r.recent.Pixels != nil && v.imageState.snapshot.digest == r.recentDigest && (protocol == tea.ImageNone || r.recent.Resource.Supports(protocol)) {
+				v.imageState.decoded, r.recent = r.recent, imagepreview.Decoded{}
+				m.presentPaneImage(v)
+				continue
+			}
 			return m.loadPaneImage(v)
 		}
 	}
@@ -290,6 +299,9 @@ func (r *imageResidency) cache(v *mainPaneView) {
 	if state.decoded.Bytes > warmPaneImageBytes {
 		state.decoded = imagepreview.Decoded{}
 		return
+	}
+	if r.warmBytes+state.decoded.Bytes+r.recent.Bytes > warmPaneImageBytes {
+		r.recent = imagepreview.Decoded{}
 	}
 	for r.warmBytes+state.decoded.Bytes > warmPaneImageBytes {
 		old := r.warm.Back().Value.(*mainPaneView)
@@ -386,6 +398,9 @@ func (m *App) releaseImageTab(id window.TabID) {
 		m.images.cancelLoad()
 	}
 	r.removeWarm(v)
+	if state.file && state.decoded.Pixels != nil && state.decoded.Bytes+r.warmBytes <= warmPaneImageBytes {
+		r.recentDigest, r.recent = state.snapshot.digest, state.decoded
+	}
 	r.openTabs--
 	v.image.SetImageResidency(nil, nil, "")
 	m.discardPaneImageSnapshot(state.snapshot)
@@ -413,6 +428,7 @@ func (i *imagesFeature) detachResidency() *paneImageStore {
 	}
 	r.warm.Init()
 	r.warmBytes, r.openTabs = 0, 0
+	r.recent = imagepreview.Decoded{}
 	r.visible, r.next = nil, nil
 	store := r.store
 	r.store = nil

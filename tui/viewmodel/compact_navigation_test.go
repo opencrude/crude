@@ -32,6 +32,10 @@ func TestPhoneWorkspaceNavigation(t *testing.T) {
 		if menu.Empty() {
 			t.Fatalf("no Menu at %+v", size)
 		}
+		icon := strings.TrimSpace(paneJourneyText(app, app.headerActionRect("navigation.open")))
+		if icon != "☰" && icon != "\uf0c9" || strings.Contains(shellBufferRow(app, menu.Y), "Menu") {
+			t.Fatalf("expected only the hamburger at %+v, got %q", size, icon)
+		}
 		rowJourneyClick(t, app, menu.X+1, menu.Y, tea.MouseLeft)
 		if !app.drawerOpen() {
 			t.Fatal("Menu did not open the drawer")

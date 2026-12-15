@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"crude/text/textsearch"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -471,7 +472,8 @@ func (st *Store) List(ctx context.Context, q ListQuery) ([]ScoredRecord, error) 
 	}
 
 	text := strings.TrimSpace(q.Text)
-	if text != "" {
+	filter := textsearch.CompileFilter(text)
+	if text != "" && !filter.Regex() {
 		recalled, err := st.Recall(ctx, RecallQuery{
 			Text:            text,
 			Limit:           q.Limit,
@@ -499,8 +501,11 @@ func (st *Store) List(ctx context.Context, q ListQuery) ([]ScoredRecord, error) 
 		query += ` AND kind = ?`
 		args = append(args, q.Kind)
 	}
-	query += ` ORDER BY pinned DESC, updated_at DESC LIMIT ?`
-	args = append(args, q.Limit)
+	query += ` ORDER BY pinned DESC, updated_at DESC`
+	if !filter.Regex() {
+		query += " LIMIT ?"
+		args = append(args, q.Limit)
+	}
 	rows, err := st.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list workspace memories: %w", err)
@@ -512,7 +517,12 @@ func (st *Store) List(ctx context.Context, q ListQuery) ([]ScoredRecord, error) 
 		if err != nil {
 			return nil, fmt.Errorf("scan workspace memory: %w", err)
 		}
-		out = append(out, ScoredRecord{Record: record})
+		if !filter.Regex() || filter.Match(record.Title, record.Content, record.Entities, record.AppliesWhen) {
+			out = append(out, ScoredRecord{Record: record})
+			if len(out) == q.Limit {
+				break
+			}
+		}
 	}
 	return out, rows.Err()
 }

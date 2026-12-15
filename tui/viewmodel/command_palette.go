@@ -10,6 +10,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/text/textsearch"
 	"crude/tui/editor"
 	"crude/tui/screens/connectionpopover"
 	"crude/tui/screens/gitpanel"
@@ -39,7 +40,7 @@ var paletteOrder = []string{
 	"memory.browse", "board.browse", "plan.review", "plan.send", "plan.implement", "plan.evidence",
 	"capabilities.pick", "capabilities.pick.mcp",
 	// File
-	"search.file.open", "search.project.open", "search.project.replace", "lsp.outline", "file.newBuffer",
+	"pane.open-file", "search.file.open", "search.project.open", "search.project.replace", "lsp.outline", "file.newBuffer",
 	"file.new", "file.close", "file.revealInTree", "file.language", "file.encoding", "history.open",
 	"history.snapshot", "editor.privateRecovery",
 	// View
@@ -248,6 +249,7 @@ func newCommandPaletteModel(th *theme.Theme, callback func(cmdID string) tea.Cmd
 // substring, multi-word, group name, then initials or an in-order
 // subsequence of the label.
 func (m *commandPaletteModel) applyFilter() {
+	f := textsearch.CompileFilter(strings.TrimSpace(m.filterText()))
 	query := strings.ToLower(strings.TrimSpace(m.filterText()))
 	if query == "" {
 		m.filtered = append(m.filtered[:0], m.items...)
@@ -258,6 +260,12 @@ func (m *commandPaletteModel) applyFilter() {
 		}
 		var matches []ranked
 		for _, item := range m.items {
+			if f.Regex() {
+				if f.Match(item.Label, item.Category) {
+					matches = append(matches, ranked{item, 0})
+				}
+				continue
+			}
 			if score, ok := paletteMatch(item, query); ok {
 				matches = append(matches, ranked{item, score})
 			}
@@ -268,9 +276,7 @@ func (m *commandPaletteModel) applyFilter() {
 			m.filtered = append(m.filtered, match.entry)
 		}
 	}
-	if m.idx >= len(m.filtered) {
-		m.idx = 0
-	}
+	m.idx = 0
 }
 
 func paletteMatch(item cmdEntry, query string) (int, bool) {

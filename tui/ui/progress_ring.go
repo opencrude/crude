@@ -1,31 +1,84 @@
 package ui
 
 import (
+	"sync"
+
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 )
 
-// ProgressRing draws an eight-step circular meter in a padded icon's two
-// spare cells. Unknown usage leaves the icon and its activity glyph alone.
+// ProgressRing draws a circular meter around a padded icon. Native pictures
+// and Crude RTL show each whole percent; two Braille cells show eight steps
+// on other terminals. Unknown usage leaves the icon and its activity alone.
 type ProgressRing struct {
-	Known   bool
-	Percent int
+	Known    bool
+	Percent  int
+	Pictures RingPictures
 }
 
-func (r ProgressRing) paint(buf *surface.CellBuffer, x, y, width int, t *TokenSet, bg cell.Color) {
+// RingPictures supplies immutable, worker-prepared pictures. A nil result
+// keeps the current theme's text fallback until the picture is ready.
+type RingPictures interface {
+	RingPicture(RingImage) *Picture
+}
+
+// ringGlyphs holds the three cells of every ring state, for the solid star
+// and the outline star of the activity clock.
+var ringGlyphs = sync.OnceValue(func() *[2][101][3]string {
+	var glyphs [2][101][3]string
+	for star := range glyphs {
+		for percent := range glyphs[star] {
+			for position := range 3 {
+				offset := (star*3+position)*fileicons.CrudeRingStride + percent
+				glyphs[star][percent][position] = string(fileicons.CrudeRing + rune(offset))
+			}
+		}
+	}
+	return &glyphs
+})
+
+// paint draws the ring over a label of width cells at (x, y) with the
+// label's colors. outline selects the activity clock's alternate star.
+func (r ProgressRing) paint(buf *surface.CellBuffer, x, y, width int, t *TokenSet, fg, bg cell.Color, attr cell.Attrs, outline bool, ctx PaintContext) *Picture {
+	if width < 3 {
+		return nil
+	}
+	percent := min(100, max(0, r.Percent))
+	low := percent <= 20
+	if low && !ctx.Focused {
+		fg = t.Color(ColorWarning)
+	}
+	if width == 3 {
+		g := ctx.Images
+		if r.Pictures != nil && g.CellWidth > 0 && g.CellHeight > 0 && !fg.IsDefault() {
+			star := fg
+			if !ctx.Focused {
+				star = fg.Blend(t.Color(ColorFg), .35)
+			}
+			p := r.Pictures.RingPicture(RingImage{Graphics: g, Ink: fg, Star: star, Percent: percent, Outline: outline})
+			if g.Native(p) {
+				p.PaintRow(buf, x, y, 0, 3, true, bg)
+				return p
+			}
+		}
+		if t.CrudeFont() && r.paintCircle(buf, x, y, fg, bg, attr, outline) {
+			return nil
+		}
+	}
 	// The two Braille cells trace a circle clockwise, starting at the top
 	// right. Use a muted arc for an empty half, not an absent measurement.
-	steps := (min(100, max(0, r.Percent))*8 + 50) / 100
-	if r.Percent > 0 {
+	steps := (percent*8 + 50) / 100
+	if percent > 0 {
 		steps = max(1, steps)
 	}
-	if r.Percent < 100 {
+	if percent < 100 {
 		steps = min(7, steps)
 	}
 	arc := func(col, n int, dots [4]rune) {
 		ink := ColorAccent2
-		if r.Percent <= 20 {
+		if low {
 			ink = ColorWarning
 		}
 		if n == 0 {
@@ -42,4 +95,26 @@ func (r ProgressRing) paint(buf *surface.CellBuffer, x, y, width int, t *TokenSe
 	}
 	arc(x+width-1, min(4, steps), [4]rune{1, 16, 32, 64})
 	arc(x, max(0, steps-4), [4]rune{128, 4, 2, 8})
+	return nil
+}
+
+// paintCircle replaces the label with the three cells of the font's ring.
+// Ring cells are private-use characters, so they take the ambiguous width
+// that the startup probe measured, like Nerd Font file icons. A terminal that
+// draws that class two cells wide keeps the Braille ring.
+func (r ProgressRing) paintCircle(buf *surface.CellBuffer, x, y int, fg, bg cell.Color, attr cell.Attrs, outline bool) bool {
+	star := 0
+	if outline {
+		star = 1
+	}
+	cells := &ringGlyphs()[star][min(100, max(0, r.Percent))]
+	for _, glyph := range cells {
+		if rendering.VisibleWidth(glyph) != 1 {
+			return false
+		}
+	}
+	for i, glyph := range cells {
+		buf.WriteString(x+i, y, glyph, fg, bg, attr)
+	}
+	return true
 }

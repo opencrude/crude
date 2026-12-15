@@ -364,7 +364,7 @@ func (m *App) syncRootFocus() {
 						id = current
 					}
 				} else if md.PreviewOwnsKeys() || m.transcriptFocus(md.Preview()) && md.Preview().HasActiveSelection() {
-					id = md.Preview().ID()
+					id = md.PreviewFocus()
 				}
 			}
 		case FocusLauncher:
@@ -534,13 +534,13 @@ func (m *App) configureHeaderScreen() {
 	nav := m.statusHeaderNavSegments()
 	if m.compactShell() {
 		nav = left[:1]
-		menu := shellheader.Segment{Text: "☰ Menu", Short: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}
+		nerd := panelchrome.NerdFont(m.Theme)
+		menuIcon := ui.ActionIcon{Text: "☰", Nerd: "\uf0c9"}.ForFont(nerd)
+		menu := shellheader.Segment{Text: " " + menuIcon + " ", Short: menuIcon, Tooltip: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}
 		back := shellheader.Segment{Text: "← Back", Role: ui.ColorFg, Action: "navigation.back"}
 		if m.phoneChrome() {
-			nerd := panelchrome.NerdFont(m.Theme)
-			menuIcon := ui.ActionIcon{Text: "☰", Nerd: "\uf0c9"}.ForFont(nerd)
 			arrow := ui.ActionIcon{Text: "‹", Nerd: "\uf053"}.ForFont(nerd)
-			menu.Text, menu.Short, menu.Tooltip = "  "+menuIcon+"  ", menuIcon, "Menu"
+			menu.Text = "  " + menuIcon + "  "
 			back.Text, back.Short, back.Tooltip, back.Role = "  "+arrow+" Back ", "Back", "Back", ui.ColorAccent
 		}
 		left = []shellheader.Segment{menu}

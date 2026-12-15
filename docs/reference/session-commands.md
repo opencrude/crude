@@ -102,8 +102,10 @@ shows:
   interrupted turn stays available after compaction stops. Queued input stays
   queued.
 - **A turn is running.** The turn accepts the request and the footer says
-  "Compaction will start after the current step." The run compacts before its
-  next model request. The ordinary tool row says **(Manual)**, just as it does
+  "Compaction will start after the current step." All shells show a blinking
+  **/compact · Waiting** row below live output until that operation starts.
+  The row is not a prompt. It becomes the compaction row in place. The run
+  compacts before its next model request. The row says **(Manual)**, just as it does
   for an idle `/compact`. This also works when automatic compaction is off or
   deferred. The turn then continues the same work. A `wait` or `agent_wait` in
   progress ends at once, and a slow command continues as a background handle,

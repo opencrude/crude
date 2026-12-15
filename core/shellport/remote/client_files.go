@@ -15,6 +15,13 @@ import (
 var _ shellport.ClientFiles = (*Workspace)(nil)
 var _ shellport.WorkspaceFolderCreator = (*Workspace)(nil)
 
+// ResolvePickerPath resolves an explicit absolute selection on the core host.
+func (w *Workspace) ResolvePickerPath(ctx context.Context, value string) (coreprotocol.ClientDirectoryEntry, error) {
+	var out coreprotocol.ClientDirectoryEntry
+	err := w.call(ctx, coreprotocol.ClientFilesResolve, coreprotocol.FilePathRequest{Path: value}, &out)
+	return out, err
+}
+
 // CanonicalClientPath is lexical and uses the core root, never local Getwd/Abs.
 // Slash normalization also preserves drive-qualified core paths on Unix clients.
 func (w *Workspace) CanonicalClientPath(value string) string {
@@ -29,8 +36,8 @@ func (w *Workspace) CanonicalClientPath(value string) string {
 	}
 	root = strings.ReplaceAll(root, `\`, "/")
 	value = strings.ReplaceAll(value, `\`, "/")
-	vol := windowsVolume(root)
-	if v := windowsVolume(value); v != "" {
+	vol := pathbrowse.WindowsVolume(root)
+	if v := pathbrowse.WindowsVolume(value); v != "" {
 		vol, value = v, value[len(v):]
 	} else if !path.IsAbs(value) {
 		value = path.Join("/", root[len(vol):], value)
@@ -40,30 +47,6 @@ func (w *Workspace) CanonicalClientPath(value string) string {
 		return vol
 	}
 	return vol + tail
-}
-
-// windowsVolume splits a slash-normalized host path at its drive or share.
-// Keep .. inside that volume, also for extended-length drive and UNC paths.
-func windowsVolume(s string) string {
-	if len(s) >= 3 && s[1:3] == ":/" {
-		return s[:2]
-	}
-	if !strings.HasPrefix(s, "//") {
-		return ""
-	}
-	start := 2
-	if len(s) >= 8 && strings.EqualFold(s[:8], "//?/UNC/") {
-		start = 8
-	}
-	server, rest, ok := strings.Cut(s[start:], "/")
-	if !ok || server == "" {
-		return ""
-	}
-	share, _, _ := strings.Cut(rest, "/")
-	if share == "" {
-		return ""
-	}
-	return s[:start+len(server)+1+len(share)]
 }
 
 // BrowseDirectory lists the folders under a path in the current workspace.

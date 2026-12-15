@@ -779,7 +779,10 @@ sessions start even while the general lane is full. Session lifecycle work
 remains serialized.
 
 Manual compaction has an operation identity independent of the last model-turn
-generation. `agent.cancel` carries that exact operation ID when present, rejecting
+generation. Acceptance by a running turn publishes `compaction_queued` in
+the replicated transcript under that ID, not as human input or active work.
+The start or terminal event updates that same row. `agent.cancel` carries
+the exact active operation ID when present, rejecting
 late Stop requests against replacement work. Compaction jobs observe exact request
 and actor shutdown cancellation. Owner preparation starts only after capacity and
 receipt checks; receipt replay must not reserve another operation. Queued input
@@ -893,10 +896,18 @@ Durable batch intents fence rename, preserve dirty
 unsaved text and protect conflicted deletes. Core owns one project watcher and
 lazy document-directory watching; connected shells do not watch/read project
 source files. File browse/catalog/read and replace-plan RPCs use core paths.
+The core includes personal places from `workspace/folderkind` in startup
+and external directory listings. `client_files.resolve` returns the resolved
+file or folder for an explicitly submitted absolute path. Browsing, search
+and opening use host paths even when the shell uses a different OS.
 Open File searches the folder currently shown in its picker. The project root
 uses the project catalog. An explicitly browsed folder uses the authenticated
 shell's `client_files.catalog_external` path-only read, with the startup
 picker's visited-entry and path-byte bounds.
+For a refused manual write, `save_permission` lets a local human request a
+single [protected save](elevation.md#protected-file-saves). Only the same
+connection may name that prior request in the retry. Semantic controls and
+remote sessions cannot authorize the retry.
 The retained project watcher forwards ordered create, change and delete events
 to language servers on a bounded worker queue independently of shell delivery.
 The retained workspace fences project producers before assembly starts; the
@@ -985,7 +996,11 @@ workspace and session, with attachment epochs, record revision CAS and request
 receipts. It preserves text, reference spans, cursor, selection and scroll; it
 is wired to the product composer at `~/.crude/client-state.db`.
 `--client-profile NAME` selects a durable exclusive namespace; the default uses
-stable terminal/tmux identity, never a PID. An OS profile lock excludes a live
+stable terminal/tmux identity, never a PID. Local file and folder launches
+without an explicit profile use a host-local desktop identity if no terminal
+identity is available. If another window holds the default, the new window
+locks the next free numbered slot. Update and fallback launches keep the
+chosen profile. An OS profile lock excludes a live
 owner before exact epoch-CAS crash-left takeover. Old drafts require backed-up
 manual alignment outside product code, not automatic conversion.
 Prompt history is core-owned (`history.*`); shells install detached lists through

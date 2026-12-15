@@ -1,8 +1,6 @@
 package filepicker
 
 import (
-	"path/filepath"
-
 	"crude/tui/filetree"
 	"crude/tui/ui"
 )
@@ -241,7 +239,7 @@ func cloneSelected(src map[string]bool) map[string]bool {
 	dst := make(map[string]bool, len(src))
 	for path, selected := range src {
 		if selected {
-			dst[filepath.Clean(path)] = true
+			dst[cleanAbs(path)] = true
 		}
 	}
 	return dst

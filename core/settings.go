@@ -372,7 +372,7 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
 			return bad("account_missing", "selected account is unavailable")
 		}
-		operation := a.ws.PreparePlanUsage(in.AccountID)
+		operation := a.ws.PreparePlanUsage(in.AccountID, in.Read)
 		return func(ctx context.Context) coreprotocol.Response {
 			if ctx.Err() != nil {
 				return rpccall.Fault(request, "cancelled", "plan usage read cancelled")

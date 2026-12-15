@@ -12,12 +12,11 @@ import (
 
 	"crude/agent/provider"
 	"crude/internal/providersim"
-	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
 // The capture driver sends /compact and the queued prompt through the composer.
-// F6 releases the provider, F7 shuts down the first shell/core, and F9 verifies
+// F5 finishes the first step, F6 releases extraction, F7 closes the live shell, and F9 verifies
 // the cold-resumed session and exits. Each stage signals its painted evidence.
 func TestCompactionVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_COMPACTION") != "1" {
@@ -27,7 +26,7 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CRUDE_HOME", home)
-	gate := providersim.NewGate()
+	step, gate := providersim.NewGate(), providersim.NewGate()
 	var normal, extraction atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
@@ -35,24 +34,26 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 		if string(request.ToolChoice) == `"none"` {
 			extraction.Add(1)
 			return simulatedAnswer("<<<intent>>>\nKeep the request.\n<<<work>>>\nSource retained.\n<<<state>>>\nCheckpoint ready.\n<<<continuation>>>\nContinue with the next human input.").WithGate(gate)
-		} else if normal.Add(1) > 1 {
-			text = "Queued prompt executed exactly once after compaction."
+		} else if normal.Add(1) == 1 {
+			return simulatedAnswer(text).WithGate(step)
 		}
-		return simulatedAnswer(text)
+		return simulatedAnswer("Queued prompt executed exactly once after compaction.")
 	})
 	endpoint := server.BaseURL(providersim.Chat)
 	runtime := remoteJourneyRuntime(t, endpoint, func(w *workspace.Workspace) { restrictFixture(t, w) })
 	shell := newRemoteJourneyShell(t, runtime, root)
 	t.Cleanup(gate.Release)
+	t.Cleanup(step.Release)
 	id := remoteJourneyCreate(t, shell)
 	shell.app.Tree.Visible = false
 	runAppCommand(t, shell.app, shell.app.submitPreparedInput(id, provider.UserInput{
 		Text:        "Retain the complete source. " + strings.Repeat("accepted source evidence ", 3_000),
 		DisplayText: "Review the saved source evidence without deleting prior work.",
 	}, shell.app.composer.input.DraftRevision()))
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return normal.Load() == 1 && shell.app.ws.AgentTurnActive(id) })
+	shell.app.setFocusInput()
 	evidence := os.Getenv("CRUDE_CAPTURE_EVIDENCE")
-	live := &compactionVisualModel{App: shell.app, id: id, release: gate.Release, evidence: evidence}
+	live := &compactionVisualModel{captureShell: captureShell{shell.app}, id: id, finishStep: step.Release, release: gate.Release, evidence: evidence}
 	runCompactionVisualProgram(t, live)
 	if live.phase != "settled" || normal.Load() != 2 || extraction.Load() != 1 || live.App.composer.input.Value() != "Private draft remains" || live.App.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != "" {
 		t.Fatalf("live journey not settled: phase=%q normal=%d extraction=%d draft=%q", live.phase, normal.Load(), extraction.Load(), live.App.composer.input.Value())
@@ -60,7 +61,7 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 
 	resumed := coldResumeCompactionJourney(t, runtime, []remoteJourneyShell{shell}, root, endpoint)
 	resumed.app.Tree.Visible = false
-	revived := &compactionVisualModel{App: resumed.app, id: resumed.app.AgentView.ActiveID(), revived: true, evidence: evidence}
+	revived := &compactionVisualModel{captureShell: captureShell{resumed.app}, id: resumed.app.AgentView.ActiveID(), revived: true, evidence: evidence}
 	runCompactionVisualProgram(t, revived)
 	revived.App.StopAsyncIO()
 	if err := revived.App.CloseWorkspaceAttachment(); err != nil {
@@ -94,7 +95,7 @@ type compactionVisualModel struct {
 	captureShell
 	id, phase, evidence       string
 	activeTitle, settledTitle string
-	release                   func()
+	finishStep, release       func()
 	revived, sawSize          bool
 	evidenceErr               error
 }
@@ -110,6 +111,11 @@ func (m *compactionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sawSize = true
 	case tea.KeyPressMsg:
 		switch msg.Code {
+		case tea.KeyF5:
+			if m.finishStep != nil {
+				m.finishStep()
+			}
+			return m, nil
 		case tea.KeyF6:
 			if m.release != nil {
 				m.release()
@@ -143,16 +149,20 @@ func (m *compactionVisualModel) observePaint() tea.Cmd {
 	}
 	switch m.phase {
 	case "":
-		if paintedCompactionChatContains(m.App, "Initial work completed.") {
+		if paintedCompactionChatContains(m.App, "Review the saved source") {
 			return m.mark("ready")
 		}
 	case "ready":
+		if paintedCompactionChatContains(m.App, "/compact · Waiting") {
+			return m.mark("waiting")
+		}
+	case "waiting":
 		if active := paintedCompactionTitle(m.App, "Compacting context (Manual - Errand) "); active != "" {
 			m.activeTitle = active
 			return m.mark("active")
 		}
 	case "active":
-		if m.App.ws.AgentMgr().Node(m.id).State.Messages.PendingSteeringCount() == 1 && paintedCompactionChatContains(m.App, "Queue this after compaction") {
+		if m.App.ws.AgentMgr().Node(m.id).State.Messages.PendingSteeringCount() == 1 && paintedCompactionChatContains(m.App, "Queue this after compaction · Waiting") {
 			return m.mark("queued")
 		}
 	case "queued":

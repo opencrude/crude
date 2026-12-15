@@ -341,6 +341,9 @@ func (s *Service) OpenUntitled(owner document.Owner, id string) (document.Snapsh
 	return cloneDocument(d.snapshot), nil
 }
 
+// ErrNotText identifies a file that cannot be edited as Unicode source.
+var ErrNotText = errors.New("the file is binary or uses an unsupported text encoding")
+
 type documentDiskSource struct {
 	Text     []byte
 	Encoding textencoding.Encoding
@@ -357,6 +360,12 @@ func readLiveDocument(path string) (documentDiskSource, error) {
 		return documentDiskSource{}, err
 	}
 	text, encoding, err := textencoding.DecodeText(raw)
+	if err != nil {
+		return documentDiskSource{}, fmt.Errorf("%w: %w", ErrNotText, err)
+	}
+	if bytes.IndexByte(text, 0) >= 0 {
+		return documentDiskSource{}, ErrNotText
+	}
 	if len(text) > document.MaxBytes {
 		err = document.ErrLimit
 	}
@@ -742,6 +751,9 @@ func (s *Service) save(ctx context.Context, owner document.Owner, id string, rev
 		s.lsp.NotifyFileSave(ctx, d.snapshot.Path, string(d.snapshot.Text), reason, true)
 	}
 	r := s.saves.Save(ctx, docsave.Request{BufferID: id, Path: d.snapshot.Path, Data: data, Revision: revision, ExpectedHash: d.snapshot.DiskHash, ExpectedExist: d.snapshot.DiskExists, Reason: reason})
+	if errors.Is(r.Err, docsave.ErrUncertain) {
+		return cloneDocument(d.snapshot), r.Err
+	}
 	trial := stageDocument(d)
 	if r.Committed || r.Unchanged {
 		trial.snapshot.Saved = bytes.Clone(d.snapshot.Text)

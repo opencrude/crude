@@ -133,7 +133,11 @@ func (c *Conversation) TurnIdentity() conversation.TurnIdentity {
 
 // TailThinking reports whether the last row is still receiving reasoning.
 func (c *Conversation) TailThinking() bool {
-	return !c.Empty() && c.messages[len(c.messages)-1].ThinkingActive
+	if c.Empty() {
+		return false
+	}
+	last := c.lastNonPending()
+	return last != nil && last.ThinkingActive
 }
 
 // Message returns a detached copy of one current record.
@@ -193,22 +197,24 @@ func (c *Conversation) Brief() string {
 	return c.brief
 }
 
-// insertMessage keeps unresolved human steering notes at the visual tail. Provider output
-// and lifecycle rows arriving after admission are inserted before those notes;
-// once a note is acknowledged, normal chronological appends resume after it.
+// insertMessage keeps pending input and operations below live output.
+// A waiting operation follows the input queue, so admitting its first
+// prompt cannot strand a waiting status in the middle of a response.
 func (c *Conversation) insertMessage(message *conversation.Message) {
 	c.pendingChange.structural = true
-	if message.PendingSteering {
-		c.messages = append(c.messages, message)
-		return
-	}
 	insertAt := len(c.messages)
-	for insertAt > 0 && c.messages[insertAt-1].PendingSteering {
-		insertAt--
-	}
-	if message.Role != conversation.RoleStatus && insertAt > 0 &&
-		c.messages[insertAt-1].Role == conversation.RoleStatus && c.messages[insertAt-1].LifecycleOperationID == "" {
-		insertAt--
+	if message.PendingSteering {
+		for insertAt > 0 && c.messages[insertAt-1].LifecyclePhase == conversation.CompactionQueued {
+			insertAt--
+		}
+	} else if !message.WaitingAtTail() {
+		for insertAt > 0 && c.messages[insertAt-1].WaitingAtTail() {
+			insertAt--
+		}
+		if message.Role != conversation.RoleStatus && insertAt > 0 &&
+			c.messages[insertAt-1].Role == conversation.RoleStatus && c.messages[insertAt-1].LifecycleOperationID == "" {
+			insertAt--
+		}
 	}
 	c.messages = append(c.messages, nil)
 	copy(c.messages[insertAt+1:], c.messages[insertAt:])
@@ -217,7 +223,7 @@ func (c *Conversation) insertMessage(message *conversation.Message) {
 
 func (c *Conversation) lastNonPending() *conversation.Message {
 	for _, v := range slices.Backward(c.messages) {
-		if !v.PendingSteering {
+		if !v.WaitingAtTail() {
 			return v
 		}
 	}
@@ -239,7 +245,7 @@ func (c *Conversation) AcceptsStreamText(role, text string) bool {
 	}
 	for _, message := range slices.Backward(c.messages) {
 
-		if message.PendingSteering || message.Role == conversation.RoleStatus && message.LifecycleOperationID == "" {
+		if message.WaitingAtTail() || message.Role == conversation.RoleStatus && message.LifecycleOperationID == "" {
 			continue // queued steering and transient turn status are not content
 		}
 		return message.Role == role && (role != conversation.RoleThinking || message.ThinkingActive)
@@ -267,6 +273,9 @@ func (c *Conversation) SetLatestThinkingKind(kind reasoning.Kind) bool {
 	}
 	for _, message := range slices.Backward(c.messages) {
 
+		if message.WaitingAtTail() {
+			continue
+		}
 		if message.TurnGeneration != c.turnIdentity.Generation {
 			break
 		}

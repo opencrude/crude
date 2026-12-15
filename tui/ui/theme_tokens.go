@@ -102,6 +102,7 @@ type TokenSet struct {
 	lastGlyphs    theme.Glyphs
 	lastFontSet   bool
 	lastNerdFont  bool
+	crudeFont     bool
 	showFileIcons bool
 	fileIconInk   cell.Color
 	fileIcons     map[string]string
@@ -125,7 +126,7 @@ func (ts *TokenSet) Rebuild(th *theme.Theme) {
 		ts.lastMetrics = theme.Metrics{}
 		ts.lastSpacing = theme.Spacing{}
 		ts.lastGlyphs = theme.Glyphs{}
-		ts.lastFontSet, ts.lastNerdFont = false, false
+		ts.lastFontSet, ts.lastNerdFont, ts.crudeFont = false, false, false
 		ts.showFileIcons = false
 		ts.MetricVersion++
 		return
@@ -140,6 +141,7 @@ func (ts *TokenSet) Rebuild(th *theme.Theme) {
 		fontSet != ts.lastFontSet || nerdFont != ts.lastNerdFont || showFileIcons != ts.showFileIcons
 	ts.lastMetrics, ts.lastSpacing, ts.lastGlyphs = th.Metrics, th.Spacing, glyphs
 	ts.lastFontSet, ts.lastNerdFont = fontSet, nerdFont
+	ts.crudeFont = fileicons.CrudeFont(th.Tree.Config.UseCrudeFont)
 	ts.showFileIcons = showFileIcons
 	ts.fileIconInk = rendering.ThemeColorToCell(th.Tree.Colors.IconFile)
 	if metricsChanged || ts.MetricVersion == 0 {
@@ -496,3 +498,6 @@ func (ts *TokenSet) TextSelectionColors(fg cell.Color) (cell.Color, cell.Color) 
 
 // NerdFont reports the resolved font mode, independent of file icon visibility.
 func (ts *TokenSet) NerdFont() bool { return ts != nil && ts.lastNerdFont }
+
+// CrudeFont reports whether the terminal draws Crude RTL's own symbols.
+func (ts *TokenSet) CrudeFont() bool { return ts != nil && ts.crudeFont }

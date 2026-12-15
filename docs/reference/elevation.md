@@ -25,6 +25,7 @@ A window cannot use a core to gain rights that it does not have.
 
 ## Windows
 
+Except for the isolated [save helper](#protected-file-saves),
 `app.PrepareProcess` runs first in `main`, before the console, crash report,
 profile or core. When `internal/elevation.Elevated` reports a full token, it
 starts the same command again in the same console with
@@ -67,7 +68,7 @@ an administrator can assign the group as owner, and an administrator already
 controls every file, so no other account gains access. Nothing is rewritten at
 startup; items move to the account as Crude replaces them.
 
-A checked save on Windows always uses the POSIX replacement of
+An ordinary checked save on Windows uses the POSIX replacement of
 `workspace/fileio` because its own guard handle keeps the target open. That
 replacement compares the staged file's security with the target's.
 `elevation.SameAccount` lets the account and the Administrators group stand for
@@ -116,11 +117,44 @@ profile. If the system refuses the change, Crude continues as root; the repair
 runs again on the next start as root. A standard process that meets a
 root-owned core item gets the path and a request to have ownership restored.
 
+## Protected file saves
+
+Open a readable file with Ctrl+P. For example, enter `/etc/hosts` or
+`C:\Windows\System32\drivers\etc\hosts`. The selected core resolves a typed
+path before opening it. The editor and the core keep standard rights.
+
+After a manual write fails for lack of access, **Request access** asks
+the OS to allow that save only. Cancel is the default. Automatic saves,
+agent commands and remote sessions cannot start an administrator prompt.
+This is not permission to read otherwise inaccessible files, clear a
+read-only flag, replace a link or change accounts.
+
+The original refusal belongs to one local connection and workspace for
+five minutes. A retry consumes it and gets a new receipt. The OS starts a
+one-shot helper (UAC, polkit with an authentication agent, or macOS
+administrator authorization). No document or mutation lock is held during
+the prompt. The helper receives only the checked request through a private
+local pipe or socket. The SHA-256 digest binds the path, revision, encoded
+bytes and expected disk state. The original owner checks the result.
+Neither side accepts another save on that connection.
+
+Existing Windows files use an exclusive, non-truncating handle to keep the
+owner, permissions and named streams. A write failure attempts to restore
+and check the preimage on the same handle. This is not power-loss atomic.
+Unix replacement is restricted to regular, single-link root files in
+protected directories with compatible ownership. New destinations use
+the checked create-only publisher. A lost helper reply requires disk
+reconciliation, not another write.
+
 ## Remote and paired windows
 
 Elevation is a property of each local process. An SSH or paired window runs
 its shell on the client; the core host applies these rules to its own core.
 The icon font probe (`tui/fileicons`) also runs in the local shell.
+An authorized remote user can edit files accessible to the host account.
+When the host requires administrator approval, review the shared document
+in the same workspace on that host and save there. The connecting machine
+cannot grant rights on the host.
 
 ## Verification
 

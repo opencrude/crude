@@ -37,6 +37,7 @@ type accountSlot struct {
 	// Serializes refreshes for this account without blocking other accounts.
 	refreshMu sync.Mutex
 	account   Account // guarded by AccountManager.mu
+	plan      planReads
 }
 
 // AccountManager owns the current account set, and coordinates refreshes across
@@ -130,7 +131,7 @@ func (m *AccountManager) replaceLocked(accounts map[string]Account) {
 			old.account = account
 			next[id] = old
 		} else {
-			next[id] = &accountSlot{account: account}
+			next[id] = &accountSlot{account: account, plan: newPlanReads()}
 		}
 	}
 	for id, old := range m.accounts {

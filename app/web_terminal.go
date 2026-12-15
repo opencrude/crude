@@ -532,7 +532,16 @@ func (l *lastLines) read(r io.Reader) {
 			l.mu.Unlock()
 		}
 	}
-	_, _ = io.Copy(io.Discard, r)
+	if scanner.Err() != nil {
+		// A line over the limit stops Scan before EOF. Keep draining the
+		// pipe so the child can exit and Wait can finish.
+		_, _ = io.Copy(io.Discard, r)
+		l.mu.Lock()
+		if l.line == "" {
+			l.line = "Crude could not read the shell error."
+		}
+		l.mu.Unlock()
+	}
 }
 
 func (l *lastLines) last() string {

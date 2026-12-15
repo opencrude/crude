@@ -15,7 +15,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/text/textsearch"
 	"crude/tui/ui"
+	"crude/workspace/pathbrowse"
 )
 
 // ---------------------------------------------------------------------------
@@ -317,7 +319,8 @@ type Model struct {
 	noLocalIO bool
 
 	// nodes provides O(1) lookups from absolute path to TreeNode.
-	nodes map[string]*TreeNode
+	nodes  map[string]*TreeNode
+	marked []*TreeNode
 
 	// selectedPath is the absolute path of the currently selected node.
 	selectedPath string
@@ -436,7 +439,7 @@ func NewFileTreeModel(rootPath string) *Model {
 // before a picker is mounted on the UI thread.
 func NewFileTreeModelWithOptions(rootPath string, options ModelOptions) *Model {
 	// Resolve to an absolute path.
-	absPath := filepath.Clean(rootPath)
+	absPath := pathbrowse.HostPath(rootPath)
 	if !options.NoLocalIO {
 		if resolved, err := filepath.Abs(rootPath); err == nil {
 			absPath = resolved
@@ -499,8 +502,8 @@ func NewFileTreeModelWithOptions(rootPath string, options ModelOptions) *Model {
 // SetDirectoryEntries after workspace-owned asynchronous reads complete.
 func NewPickerFileTreeModel(rootPath string, directoriesOnly bool) *Model {
 	return NewFileTreeModelWithOptions(rootPath, ModelOptions{
-		DirectoriesOnly: directoriesOnly,
-		InitialLoad:     false,
+		DirectoriesOnly: directoriesOnly, NoLocalIO: true,
+		InitialLoad: false,
 	})
 }
 
@@ -656,7 +659,7 @@ func (m *Model) MarkDirectoryLoading(path string) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	node, ok := m.nodes[filepath.Clean(path)]
+	node, ok := m.nodes[pathbrowse.HostPath(path)]
 	if !ok || !node.IsDir {
 		return false
 	}
@@ -677,7 +680,7 @@ func (m *Model) SetDirectoryEntries(path string, entries []DirectoryEntry) bool 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	path = filepath.Clean(path)
+	path = pathbrowse.HostPath(path)
 	node, ok := m.nodes[path]
 	if !ok || !node.IsDir {
 		return false
@@ -693,8 +696,9 @@ func (m *Model) SetDirectoryEntries(path string, entries []DirectoryEntry) bool 
 		if m.directoriesOnly && !entry.IsDir {
 			continue
 		}
-		childPath := filepath.Clean(entry.Path)
-		if childPath == "." || childPath == path || filepath.Dir(childPath) != path || filepath.Base(childPath) != entry.Name {
+		childPath := pathbrowse.HostPath(entry.Path)
+		parent, name := pathbrowse.SplitHostPath(childPath)
+		if childPath == "." || childPath == path || parent != path || name != entry.Name {
 			continue
 		}
 		child := existing[entry.Name]
@@ -745,7 +749,7 @@ func (m *Model) SetDirectoryLoadError(path string) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	node, ok := m.nodes[filepath.Clean(path)]
+	node, ok := m.nodes[pathbrowse.HostPath(path)]
 	if !ok || !node.IsDir {
 		return false
 	}
@@ -762,8 +766,18 @@ func (m *Model) SetSelectionMarks(paths map[string]bool) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for path, node := range m.nodes {
-		node.Selected = paths[filepath.Clean(path)]
+	// Only the marked paths matter. A picker can have hundreds of thousands
+	// of ranked rows; moving the cursor must not walk them all.
+	for _, node := range m.marked {
+		node.Selected = false
+	}
+	clear(m.marked)
+	m.marked = m.marked[:0]
+	for path, marked := range paths {
+		if node := m.nodes[pathbrowse.HostPath(path)]; marked && node != nil {
+			node.Selected = true
+			m.marked = append(m.marked, node)
+		}
 	}
 }
 
@@ -1247,7 +1261,7 @@ func (m *Model) applyFilterState() {
 	m.filterMatchPos = make(map[string][]int)
 	m.filterSubtree = make(map[string]bool)
 	budget := filterLoadBudget
-	m.computeFilterMatches(m.Root, pattern, &budget)
+	m.computeFilterMatches(m.Root, textsearch.CompileFilter(pattern), &budget)
 	m.autoExpandFilterMatches(m.Root)
 }
 
@@ -1255,13 +1269,13 @@ func (m *Model) applyFilterState() {
 // lazily loading unloaded directories while budget lasts. Returns true when
 // the subtree (including node itself) contains a match. The root node never
 // self-matches; matching the workspace name would defeat the filter.
-func (m *Model) computeFilterMatches(node *TreeNode, pattern string, budget *int) bool {
+func (m *Model) computeFilterMatches(node *TreeNode, pattern textsearch.Filter, budget *int) bool {
 	if node == nil || (node.Hidden && !m.showHidden) {
 		return false
 	}
 	any := false
 	if node != m.Root {
-		if pos, ok := FuzzyMatch(node.Name, pattern); ok {
+		if pos, _, ok := pattern.Positions(node.Name); ok {
 			m.filterMatchPos[node.Path] = pos
 			any = true
 		}

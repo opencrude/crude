@@ -444,6 +444,10 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 		t.Skip("requires the repository terminal capture workflow")
 	}
 	app, ws := newRealShellApp(t)
+	if os.Getenv("CRUDE_VISUAL_NERD") == "1" {
+		app.Theme.Tree.Config.UseNerdFont = new(true)
+		app.rootHost.SetTheme(app.Theme)
+	}
 	var path string
 	if os.Getenv("CRUDE_VISUAL_SVG") == "1" {
 		path = filepath.Join(ws.RootPath, "diagram.svg")
@@ -601,7 +605,7 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		case tea.KeyF9:
 			if filepath.Ext(m.path) == ".svg" {
-				if md := m.App.activeMarkdown(); md == nil || md.Kind() != markdownview.SVG || pictureRows(md.Document()) == 0 {
+				if md := m.App.activeMarkdown(); md == nil || md.Kind() != markdownview.SVG || md.Viewer() == nil || md.Viewer().Bounds().Empty() {
 					m.errors = append(m.errors, "the SVG preview has no drawing")
 				}
 			} else if m.reference == nil && (!isImageTab(m.App.Win.ActiveTab()) || m.App.activeImageView() == nil) {

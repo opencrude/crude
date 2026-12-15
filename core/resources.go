@@ -24,6 +24,10 @@ import (
 // prepareResource captures exact workspace-owned service lifetimes. A client
 // never supplies an in-process owner, callback, service handle or database.
 func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
+	return a.prepareClientResource(request, nil)
+}
+
+func (a *actor) prepareClientResource(request coreprotocol.Request, client *Connection) (func(context.Context) coreprotocol.Response, bool) {
 	owner := document.Owner{ClientID: request.Owner.ClientID, Epoch: request.Owner.Epoch}
 	controller := terminalruntime.Controller{ClientID: owner.ClientID, Epoch: owner.Epoch}
 	docs, terminals, manager := a.ws.LiveDocuments, a.ws.Terminals, a.ws.TermMgr
@@ -33,6 +37,9 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 		}, true
 	}
 	ok := func(value coreprotocol.Value, err error) coreprotocol.Response {
+		if errors.Is(err, docsave.ErrUncertain) {
+			return rpccall.Fault(request, "outcome_uncertain", err.Error())
+		}
 		if errors.Is(err, terminalruntime.ErrControl) {
 			return rpccall.Fault(request, coreprotocol.FaultTerminalControl, err.Error())
 		}
@@ -80,6 +87,9 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return bad(err)
 		}
+		if input.Permission != "" && (request.Method != coreprotocol.DocumentSaveUntitled || client == nil || request.JSON) {
+			return bad(errors.New("only the user can request access for a save"))
+		}
 		if err := projectpath.ValidateFileName(input.Name); err != nil {
 			return bad(err)
 		}
@@ -99,7 +109,7 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			}, true
 		}
 		root, path := a.ws.RootPath, filepath.Join(input.Directory, input.Name)
-		return func(ctx context.Context) coreprotocol.Response {
+		return client.withSavePermission(request, input.Permission, func(ctx context.Context) coreprotocol.Response {
 			notice := a.firstSaves.Track(input.ID, root, path, input.Encoding)
 			value, err := docs.SaveUntitled(ctx, owner, input.ID, input.Revision, path, input.Encoding)
 			if err != nil {
@@ -111,8 +121,8 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			if errors.Is(err, docsave.ErrConflict) {
 				return rpccall.Fault(request, "destination_exists", "A file or open document uses this name.")
 			}
-			return ok(wire(value), err)
-		}, true
+			return client.saveResponse(request, input.Permission, err, ok(wire(value), err))
+		}), true
 	case coreprotocol.DocumentOpen:
 		var input coreprotocol.DocumentOpenRequest
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
@@ -120,6 +130,14 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			value, err := docs.OpenPath(owner, input.Path, input.ExistingOnly)
+			switch {
+			case errors.Is(err, livedoc.ErrNotText):
+				return rpccall.Fault(request, coreprotocol.FaultOpenFile, "The file is binary or uses an unsupported text encoding.")
+			case errors.Is(err, document.ErrLimit):
+				return rpccall.Fault(request, coreprotocol.FaultOpenFile, "The file or the number of open documents exceeds the editor limit.")
+			case errors.Is(err, os.ErrPermission):
+				return rpccall.Fault(request, coreprotocol.FaultOpenFile, "The host account cannot read this file. Check its permissions.")
+			}
 			if input.ExistingOnly && errors.Is(err, os.ErrNotExist) {
 				return rpccall.Fault(request, coreprotocol.FaultFileNotFound, "The file no longer exists.")
 			}
@@ -196,8 +214,11 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 		if input.Resolve != nil && request.Method != coreprotocol.DocumentReload {
 			return bad(errors.New("a resolution applies only to a reload"))
 		}
+		if input.Permission != "" && (request.Method != coreprotocol.DocumentSave || input.Reason != docsave.Manual || input.Encoding != nil || client == nil || request.JSON) {
+			return bad(errors.New("only the user can request access for a manual save"))
+		}
 		store, files := a.ws.LocalHistory, a.ws.FileOps
-		return func(ctx context.Context) coreprotocol.Response {
+		return client.withSavePermission(request, input.Permission, func(ctx context.Context) coreprotocol.Response {
 			if request.Method == coreprotocol.DocumentReload {
 				value, err := docs.Reload(ctx, owner, input.ID, request.ID, input.Revision, input.Resolve)
 				return ok(wire(value), err)
@@ -218,7 +239,7 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 					return ok(wire(value), err)
 				}
 				value, err := docs.Save(ctx, owner, input.ID, input.Revision, input.Reason)
-				return ok(wire(value), err)
+				return client.saveResponse(request, input.Permission, err, ok(wire(value), err))
 			}
 			if request.Method == coreprotocol.DocumentUndo {
 				value, err := docs.Undo(owner, input.ID, request.ID, input.Revision)
@@ -226,7 +247,7 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			}
 			value, err := docs.Redo(owner, input.ID, request.ID, input.Revision)
 			return ok(wire(value), err)
-		}, true
+		}), true
 	case coreprotocol.ProjectFormat:
 		var input coreprotocol.ProjectFormatRequest
 		if err := rpccall.DecodeRequest(request, &input); err != nil {

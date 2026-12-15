@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"crude/internal/retry"
 	"crude/types/accounting"
 )
 
@@ -50,8 +52,11 @@ const (
 	errPlanConnection  = PlanUsageError("Could not reach the account. Check the network and try again.")
 )
 
-// PlanUsageSupported reads only the connection's protocol declaration.
+// PlanUsageSupported checks the connection's authentication and protocol.
 func PlanUsageSupported(connection Template) bool {
+	if connection.AuthType != AuthChatGPT {
+		return false
+	}
 	id, _ := canonicalProtocolID(connection.APIStandard)
 	protocol, ok := ProtocolByID(id)
 	if !ok {
@@ -61,32 +66,131 @@ func PlanUsageSupported(connection Template) bool {
 	return ok
 }
 
-// PlanUsage reads the account's plan usage windows, credits and redeemable
-// usage resets. A failed read of the reset list keeps the usage and the
-// reset count the usage reply carries.
-func (p *Provider) PlanUsage(ctx context.Context) (accounting.PlanUsage, error) {
+// planReads belongs to the saved credential slot, not a provider instance,
+// workspace or shell. A reconnect replaces the slot. The gate orders reads
+// and redemptions without holding the manager or OAuth lock over HTTP.
+type planReads struct {
+	gate          chan struct{}
+	usage         accounting.PlanUsage
+	checkedOffers bool
+	problem       error
+	recheck       time.Time
+}
+
+func newPlanReads() planReads {
+	return planReads{gate: make(chan struct{}, 1)}
+}
+
+func (p *Provider) acquirePlan(ctx context.Context) (*planReads, error) {
+	if p == nil || p.authType != AuthChatGPT {
+		return nil, errPlanUnsupported
+	}
+	p.authMu.RLock()
+	binding := p.binding
+	p.authMu.RUnlock()
+	var reads *planReads
+	if binding != nil {
+		reads = &binding.slot.plan
+	} else {
+		// A detached credential has no saved account to share with.
+		local := newPlanReads()
+		reads = &local
+	}
+	select {
+	case reads.gate <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		reads.release()
+		return nil, err
+	}
+	// Recheck the binding after waiting, including on cache hits.
+	if auth := p.OAuth(); auth == nil || auth.AccessToken == "" && auth.RefreshToken == "" {
+		reads.release()
+		return nil, errPlanSignIn
+	}
+	return reads, nil
+}
+
+func (s *planReads) release() { <-s.gate }
+
+// PlanUsage coalesces overlapping reads for one saved sign-in. Only an
+// account editor needs the separate list of redeemable offers.
+func (p *Provider) PlanUsage(ctx context.Context, read accounting.PlanRead) (accounting.PlanUsage, error) {
+	fresh := accounting.PlanFreshFor
+	switch read {
+	case accounting.PlanBackground:
+		fresh = accounting.PlanPollInterval
+	case accounting.PlanDetails:
+		fresh = accounting.PlanReadFloor
+	case accounting.PlanSummary:
+	default:
+		return accounting.PlanUsage{}, errPlanUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, planReadTimeout)
+	defer cancel()
+	s, err := p.acquirePlan(ctx)
+	if err != nil {
+		return accounting.PlanUsage{}, err
+	}
+	defer s.release()
+	now := time.Now()
+	if change := s.usage.NextChange(); !change.IsZero() && !now.Before(change) {
+		fresh = accounting.PlanReadFloor
+	}
+	needUsage := now.Sub(s.usage.ReadAt) >= fresh
+	// A refused offer lookup must not hide a successful usage reading.
+	if !needUsage && (read != accounting.PlanDetails || s.checkedOffers) {
+		return clonePlanUsage(s.usage), nil
+	}
+	if now.Before(s.recheck) {
+		return accounting.PlanUsage{}, s.problem
+	}
 	endpoint, client, err := p.planEndpoint()
 	if err != nil {
 		return accounting.PlanUsage{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, planReadTimeout)
-	defer cancel()
-	body, err := client.planCall(ctx, http.MethodGet, endpoint.PlanUsageURL(client.base, planUsagePath), nil)
-	if err != nil {
-		return accounting.PlanUsage{}, err
-	}
-	usage, err := endpoint.DecodePlanUsage(body, time.Now())
-	if err != nil {
-		return accounting.PlanUsage{}, errPlanRead
-	}
-	if offers, err := client.planCall(ctx, http.MethodGet, endpoint.PlanUsageURL(client.base, planOffersPath), nil); err == nil {
-		if resets, err := endpoint.DecodePlanResetOffers(offers); err == nil {
-			usage.Resets = resets
+	if needUsage {
+		body, err := client.planCall(ctx, http.MethodGet, endpoint.PlanUsageURL(client.base, planUsagePath), nil, s)
+		if err != nil {
+			return accounting.PlanUsage{}, err
 		}
-	} else if ctx.Err() != nil {
-		return accounting.PlanUsage{}, ctx.Err()
+		usage, err := endpoint.DecodePlanUsage(body, time.Now())
+		if err != nil {
+			s.problem, s.recheck = errPlanRead, time.Now().Add(accounting.PlanFreshFor)
+			return accounting.PlanUsage{}, s.problem
+		}
+		s.usage, s.checkedOffers = usage, usage.Resets.Known && usage.Resets.Available == 0
 	}
-	return usage, nil
+	if read == accounting.PlanDetails && !s.checkedOffers {
+		offers, err := client.planCall(ctx, http.MethodGet, endpoint.PlanUsageURL(client.base, planOffersPath), nil, s)
+		if err == nil {
+			if resets, err := endpoint.DecodePlanResetOffers(offers); err == nil {
+				s.usage.Resets = resets
+			}
+		} else if ctx.Err() != nil {
+			return accounting.PlanUsage{}, ctx.Err()
+		}
+		s.checkedOffers = true
+	}
+	return clonePlanUsage(s.usage), nil
+}
+
+func clonePlanUsage(u accounting.PlanUsage) accounting.PlanUsage {
+	u.Windows = slices.Clone(u.Windows)
+	u.Limits = slices.Clone(u.Limits)
+	for i := range u.Limits {
+		u.Limits[i].Windows = slices.Clone(u.Limits[i].Windows)
+	}
+	u.Resets.Offers = slices.Clone(u.Resets.Offers)
+	if u.Monthly != nil {
+		u.Monthly = new(*u.Monthly)
+	}
+	if u.Credits != nil {
+		u.Credits = new(*u.Credits)
+	}
+	return u
 }
 
 // RedeemPlanReset spends one usage reset. requestID makes the request
@@ -106,7 +210,18 @@ func (p *Provider) RedeemPlanReset(ctx context.Context, requestID, offerID strin
 	}
 	ctx, cancel := context.WithTimeout(ctx, planReadTimeout)
 	defer cancel()
-	body, err := client.planCall(ctx, http.MethodPost, endpoint.PlanUsageURL(client.base, planRedeemPath), payload)
+	s, err := p.acquirePlan(ctx)
+	if err != nil {
+		return accounting.PlanResetResult{}, err
+	}
+	defer s.release()
+	if time.Now().Before(s.recheck) {
+		return accounting.PlanResetResult{}, s.problem
+	}
+	// Even an uncertain redeem requires a new read. No older read can race
+	// this invalidation and restore the pre-reset percentage.
+	s.usage, s.checkedOffers = accounting.PlanUsage{}, false
+	body, err := client.planCall(ctx, http.MethodPost, endpoint.PlanUsageURL(client.base, planRedeemPath), payload, s)
 	if err != nil {
 		return accounting.PlanResetResult{}, err
 	}
@@ -138,7 +253,16 @@ func (p *Provider) planEndpoint() (PlanUsageEndpoint, *Client, error) {
 
 // planCall sends one attempt. Plan endpoints are account metadata, not model
 // requests, so they take no inference slot and never retry by themselves.
-func (c *Client) planCall(ctx context.Context, method string, endpoint *url.URL, body []byte) ([]byte, error) {
+func (c *Client) planCall(ctx context.Context, method string, endpoint *url.URL, body []byte, reads *planReads) (data []byte, problem error) {
+	// Never queue automatic retries. Share a failed GET for the minimum
+	// refresh interval, and honor a rate limit across views of this account.
+	var delay time.Duration
+	defer func() {
+		if problem == nil || ctx.Err() != nil || method != http.MethodGet && delay == 0 {
+			return
+		}
+		reads.problem, reads.recheck = problem, time.Now().Add(max(accounting.PlanFreshFor, delay))
+	}()
 	// A missing or refused sign-in is the user's next step, not a network
 	// fault; resolve it before the request so the two stay distinct.
 	if _, err := c.headerSource(ctx); err != nil {
@@ -161,8 +285,10 @@ func (c *Client) planCall(ctx context.Context, method string, endpoint *url.URL,
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, errPlanUnsupported
 	case resp.StatusCode == http.StatusTooManyRequests:
-		return nil, PlanUsageError("The account is busy (HTTP 429). Try again in a moment.")
+		delay = retry.ServerDelay(resp, time.Minute, time.Now())
+		return nil, PlanUsageError("The account is busy (HTTP 429). Try again later.")
 	case resp.StatusCode/100 != 2:
+		delay = retry.ServerDelay(resp, 0, time.Now())
 		return nil, PlanUsageError(fmt.Sprintf("The account could not answer (HTTP %d). Try again later.", resp.StatusCode))
 	}
 	payload, err := readBounded(resp.Body, planBodyLimit)

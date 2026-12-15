@@ -364,7 +364,7 @@ func TestPickerFollowsLiveIconPreferenceWithoutResettingNavigation(t *testing.T)
 				t.Fatalf("New Folder and Cancel edges differ: %v, %v in %v", create, cancel, s.actions.Bounds())
 			}
 			text := pickerBufferText(b)
-			for _, glyph := range []string{"\uf07c", "\uf0a0", "\uf07b", "\ueec7"} {
+			for _, glyph := range []string{"\uf07c", "\uf0a0", "\uf121", "\ueec7"} {
 				if strings.Contains(text, glyph) != enabled {
 					t.Fatalf("font %v glyph %q:\n%s", enabled, glyph, text)
 				}

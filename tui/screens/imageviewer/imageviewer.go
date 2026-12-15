@@ -173,6 +173,14 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 
 func (s *Screen) Children() []ui.Component { return s.children }
 
+// TakeToolbar moves the viewer's buttons to an enclosing document's strip.
+// The parent mounts them and forwards their actions. The canvas uses all rows.
+func (s *Screen) TakeToolbar() []ui.Component {
+	buttons := s.children
+	s.children = nil
+	return buttons
+}
+
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
@@ -183,9 +191,13 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.CancelPointerCapture()
 	}
 	s.SetBounds(r)
-	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
-	panelchrome.LayoutViewerActions(ctx, ui.Rect{X: pad, W: inner, H: r.H}, s.children)
-	s.viewport = ui.Rect{Y: min(1, r.H), W: r.W, H: max(0, r.H-1)}
+	s.viewport = ui.Rect{W: r.W, H: r.H}
+	if len(s.children) > 0 {
+		pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
+		panelchrome.LayoutViewerActions(ctx, ui.Rect{X: pad, W: inner, H: r.H}, s.children)
+		s.viewport.Y = min(1, r.H)
+		s.viewport.H -= s.viewport.Y
+	}
 	s.refresh()
 }
 

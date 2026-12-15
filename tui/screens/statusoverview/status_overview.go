@@ -1,6 +1,7 @@
 package statusoverview
 
 import (
+	"crude/text/textsearch"
 	"strconv"
 	"strings"
 
@@ -397,7 +398,8 @@ func (s *Surface) ListBounds() ui.Rect       { return s.list.Bounds() }
 func (s *Surface) syncItems(stable bool) {
 	s.items = make(map[string]Item)
 	rows := make([]ui.ListItem, 0)
-	query := strings.ToLower(strings.TrimSpace(s.query))
+	query := strings.TrimSpace(s.query)
+	match := textsearch.CompileFilter(query)
 	for _, item := range s.projection.Views[s.activeView] {
 		if item.Header {
 			if query == "" {
@@ -405,7 +407,7 @@ func (s *Surface) syncItems(stable bool) {
 			}
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(searchText(item)), query) {
+		if query != "" && !match.MatchRow(searchFields(item)...) {
 			continue
 		}
 		s.items[item.ID] = item
@@ -422,34 +424,18 @@ func (s *Surface) syncItems(stable bool) {
 	s.rebuildActions()
 }
 
-func searchText(item Item) string {
-	var text strings.Builder
-	text.WriteString(item.Label)
-	text.WriteByte(' ')
-	text.WriteString(item.Summary)
-	text.WriteByte(' ')
-	text.WriteString(item.Subtitle)
-	text.WriteByte(' ')
-	text.WriteString(item.Compact)
-	text.WriteByte(' ')
-	text.WriteString(item.Context)
+func searchFields(item Item) []string {
+	fields := []string{item.Label, item.Summary, item.Subtitle, item.Compact, item.Context}
 	for _, line := range item.Lines {
-		text.WriteByte(' ')
-		text.WriteString(line.Label)
-		text.WriteByte(' ')
-		text.WriteString(line.Value)
+		fields = append(fields, line.Label, line.Value)
 	}
 	for _, section := range item.Usage {
-		text.WriteByte(' ')
-		text.WriteString(section.Label)
+		fields = append(fields, section.Label)
 		for _, line := range section.Lines {
-			text.WriteByte(' ')
-			text.WriteString(line.Label)
-			text.WriteByte(' ')
-			text.WriteString(line.Value)
+			fields = append(fields, line.Label, line.Value)
 		}
 	}
-	return text.String()
+	return fields
 }
 
 func (s *Surface) appendExpandedRows(rows []ui.ListItem, item Item) []ui.ListItem {
@@ -1025,8 +1011,11 @@ func (s *searchControl) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 		s.owner.FocusList()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
-	s.owner.query = s.field.Value()
-	s.owner.syncItems(true)
+	if s.owner.query != s.field.Value() {
+		s.owner.query = s.field.Value()
+		s.owner.syncItems(false)
+		s.owner.list.list.Scroll().ScrollTo(0)
+	}
 	result.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
 	return result
 }

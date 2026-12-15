@@ -2,6 +2,26 @@ package accounting
 
 import "time"
 
+// PlanRead distinguishes automatic checks, opening the usage menu and
+// inspecting an account's reset offers in Settings.
+type PlanRead string
+
+const (
+	// PlanBackground checks the selected account for the header.
+	PlanBackground PlanRead = "background"
+	// PlanSummary refreshes the visible accounts when the menu opens.
+	PlanSummary PlanRead = "summary"
+	// PlanDetails also loads available reset offers for Settings.
+	PlanDetails PlanRead = "details"
+
+	// PlanPollInterval limits background checks across shells.
+	PlanPollInterval = 5 * time.Minute
+	// PlanFreshFor coalesces menu reads of the same account.
+	PlanFreshFor = 30 * time.Second
+	// PlanReadFloor absorbs repeated refresh clicks and simultaneous resets.
+	PlanReadFloor = 5 * time.Second
+)
+
 // PlanUsage is a subscription account's included allowance as the provider
 // reports it: how much of each usage window is used, when each window
 // resets, the account's credits and the usage resets it can redeem. It is a
@@ -25,6 +45,32 @@ type PlanUsage struct {
 	Credits *PlanCredits `json:"credits,omitempty"`
 	Resets  PlanResets   `json:"resets"`
 	ReadAt  time.Time    `json:"read_at"`
+}
+
+// NextChange returns the first reported reset or expiry after this reading.
+// Ignore dates already past in the reply: they must not trigger a read loop.
+func (u PlanUsage) NextChange() time.Time {
+	var next time.Time
+	consider := func(at time.Time) {
+		if at.After(u.ReadAt) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	for _, w := range u.Windows {
+		consider(w.ResetsAt)
+	}
+	for _, limit := range u.Limits {
+		for _, w := range limit.Windows {
+			consider(w.ResetsAt)
+		}
+	}
+	if u.Monthly != nil {
+		consider(u.Monthly.ResetsAt)
+	}
+	for _, offer := range u.Resets.Offers {
+		consider(offer.ExpiresAt)
+	}
+	return next
 }
 
 // PlanSpend is the individual spending limit reported by a workspace.

@@ -145,6 +145,16 @@ func (p *Projector) Close() {
 
 func (p *Projector) run(r Request, seq uint64) {
 	for {
+		if r.Kind == SVG && p.last.Picture == nil && p.deliver != nil && strings.TrimSpace(r.Text) != "" {
+			if fast, ok := r.Pictures.(interface {
+				QuickDrawing([]byte, int, int) (Drawing, bool)
+			}); ok {
+				if quick, ready := fast.QuickDrawing([]byte(r.Text), r.Width, max(1, r.Height-1)); ready && !p.closed.Load() {
+					doc := p.drawingDocument(r, r.Width, quick, nil, true)
+					p.deliver(RenderedMsg{projector: p, seq: seq, doc: doc})
+				}
+			}
+		}
 		doc := p.render(r)
 		p.mu.Lock()
 		closed, next := p.closed.Load(), p.waiting
@@ -243,6 +253,15 @@ func renderBlock(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc render
 // centered, under a line that states its size. While the source has an error
 // the line states it, above the last drawing that worked.
 func (p *Projector) renderDrawing(r Request, width int) *Document {
+	var drawn Drawing
+	var err error
+	if r.Pictures != nil && strings.TrimSpace(r.Text) != "" {
+		drawn, err = r.Pictures.Draw([]byte(r.Text), width, max(1, r.Height-1))
+	}
+	return p.drawingDocument(r, width, drawn, err, false)
+}
+
+func (p *Projector) drawingDocument(r Request, width int, drawn Drawing, err error, refining bool) *Document {
 	var status []chatprojection.PaintLine
 	var picture *ui.Picture
 	if strings.TrimSpace(r.Text) == "" {
@@ -250,7 +269,6 @@ func (p *Projector) renderDrawing(r Request, width int) *Document {
 	} else if r.Pictures == nil {
 		status = statusRows("Drawing the image…", width, ui.ColorMuted)
 	} else {
-		drawn, err := r.Pictures.Draw([]byte(r.Text), width, max(1, r.Height-2))
 		last := p.last
 		switch {
 		case err != nil && last.Picture != nil && last.width == width && last.height == r.Height && last.pictures == r.Pictures:
@@ -265,22 +283,18 @@ func (p *Projector) renderDrawing(r Request, width int) *Document {
 			if len(drawn.Missing) > 0 {
 				status = statusRows(size+". This preview does not show "+strings.Join(drawn.Missing, ", ")+".", width, ui.ColorWarning)
 			} else {
-				status = statusRows(size+", drawn to fit the preview.", width, ui.ColorMuted)
+				status = statusRows(size, width, ui.ColorMuted)
 			}
 		}
 	}
-	lines := append([]chatprojection.PaintLine(nil), status...)
-	if picture != nil {
-		lines = append(lines, chatprojection.MarkdownBlockSeparator(width))
-		lines = append(lines, chatprojection.PictureRows(picture, "", nil, (width-picture.Cols)/2, width)...)
-	}
+	lines := status
 	plain := make([]string, len(lines))
 	for i, line := range lines {
 		plain[i] = line.PlainText()
 	}
 	p.version++
 	return &Document{Rows: []chatprojection.MessageRow{{ID: "drawing", ToggleLine: -1, Version: p.version, Lines: plain, Native: lines}},
-		Blocks: []Block{{Line: 0, Row: 0}}, Lines: strings.Count(r.Text, "\n") + 1, Height: len(lines), Revision: r.Revision, Width: width}
+		Drawing: picture, Refining: refining, Blocks: []Block{{Line: 0, Row: 0}}, Lines: strings.Count(r.Text, "\n") + 1, Height: len(lines), Revision: r.Revision, Width: width}
 }
 
 // statusRows is one line about the drawing, in role.

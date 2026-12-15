@@ -276,6 +276,19 @@ type ChatMessage struct {
 	CursorLine  int
 }
 
+// CompactionQueued marks an accepted /compact that has not taken the context yet.
+const CompactionQueued = "compaction_queued"
+
+// WaitingAtTail keeps live output ahead of pending input and operations.
+func (m *Message) WaitingAtTail() bool {
+	return m.PendingSteering || m.LifecyclePhase == CompactionQueued
+}
+
+// WaitingAtTail keeps the streaming cursor on the same row as the transcript.
+func (m *ChatMessage) WaitingAtTail() bool {
+	return m.PendingSteering || m.LifecyclePhase == CompactionQueued
+}
+
 // IsHumanSteering identifies an authored interruption, even when it carries
 // collaboration provenance for the durable admission.
 func (m *ChatMessage) IsHumanSteering() bool {

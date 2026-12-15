@@ -201,6 +201,18 @@ Crude resolves this copy from its own path, so a user who installs nothing still
 gets a working shell. A Git Bash the user installed later wins, because it is
 found first.
 
+### File-manager actions
+
+The published program carries its [desktop actions and fonts](../reference/updates.md#desktop-actions-and-fonts).
+Setup and script installs repair them after publishing the executable,
+including `--no-gui` and `-NoGui` installs. The Linux installer records
+the exact `crude-window` launcher when it installs the optional window.
+The launcher passes the selection unchanged even on a font-cache retry.
+`--version` and checks of staged executables do not register anything.
+After a manual binary replacement or a package-manager upgrade the next
+interactive release launch performs the same offline repair. This does
+not enroll the copy in the automatic updater.
+
 ### Right-to-left text
 
 Crude RTL draws right-to-left scripts in Crude's own cells
@@ -308,9 +320,10 @@ already installed.
   `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts`. Existing
   unrelated files and registrations stay unchanged.
 - Each release carries Crude RTL in `fonts/`, the right-to-left fallback font
-  ([bidi](../reference/bidi.md#fonts)). The Windows installer registers it in
+  that also draws Crude's own symbols ([bidi](../reference/bidi.md#fonts)). The Windows installer registers it in
   `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. The Linux window installs it into
-  `~/.local/share/fonts/CrudeRTL`. The window names it after JetBrains Mono.
+  `$XDG_DATA_HOME/fonts/CrudeRTL` (normally `~/.local/share/fonts/CrudeRTL`),
+  even on a terminal-only install. The window names it after JetBrains Mono.
 - A window folder that holds a terminal, a configuration or font values the
   installer does not use loses them, together with a menu entry that opens them.
   Nothing outside Crude's own folder is removed.

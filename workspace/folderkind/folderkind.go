@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 )
 
 const (
@@ -52,7 +54,7 @@ func Inspect(path string) (Location, error) {
 		location.Warning = warning.Error()
 	}
 	for _, candidate := range personal {
-		if sameDirectory(info, candidate) {
+		if sameDirectory(info, candidate.Path) {
 			location.Kind = KindPersonal
 			break
 		}
@@ -88,4 +90,52 @@ func sameDirectory(info os.FileInfo, path string) bool {
 	// candidates, never a reason to deny an unrelated project.
 	other, err := os.Stat(path)
 	return err == nil && other.IsDir() && os.SameFile(info, other)
+}
+
+// Place is an optional shortcut reported by the host that owns the files.
+type Place struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// Places returns configured personal folders in display order. Optional
+// directories never get created as a side effect of opening a picker.
+func Places() []Place {
+	home, _ := os.UserHomeDir()
+	dirs, _ := personalDirectories(home)
+	if runtime.GOOS != "windows" {
+		dirs = append([]Place{{Name: "Home", Path: home}}, dirs...)
+	}
+	seen := make(map[string]bool)
+	out := dirs[:0]
+	for _, dir := range dirs {
+		// The trust classifier needs every personal directory. The picker
+		// only needs frequent destinations for project files and assets.
+		switch dir.Name {
+		case "Home", "Desktop", "Documents", "Downloads", "Pictures":
+		default:
+			continue
+		}
+		if !filepath.IsAbs(dir.Path) {
+			continue
+		}
+		path, err := filepath.EvalSymlinks(dir.Path)
+		if err != nil {
+			continue
+		}
+		key := path
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if seen[key] {
+			continue
+		}
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
+			continue
+		}
+		seen[key] = true
+		dir.Path = path
+		out = append(out, dir)
+	}
+	return out
 }

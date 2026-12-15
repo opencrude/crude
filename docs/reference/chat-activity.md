@@ -561,14 +561,20 @@ for the request in flight alternates `Will switch to <model> after this step`
 with the ordinary work in the strip (uploads, waits and problems keep the strip
 to themselves), and the agent details show `Next model`.
 
+Pending human messages, steering and `/compact` share one chat layout:
+the activity dot blinks before the content, then **· Waiting** follows
+the content. Wrapped lines align under the first line. The decoration
+does not enter the prompt or replace an attachment. It clears on admission.
+An accepted `/compact` stays at the chat tail even after the footer clears.
+The existing turn keeps the activity strip, streaming cursor and Stop action.
+The same operation row then shows progress or cancellation, not a second row.
 Manual compaction owns the activity strip while its boundary is current:
 preparing, extraction, retry, and commit show operation progress without
 rotating an unrelated plan. Completion reports "Context compacted · Ready to
 continue"; failure and cancellation retain their own settled label. A completed
 `/compact` adds no separate notice, because the boundary row and the strip
-already show the result. Notices answer only what the transcript does not show
-yet, such as "Compaction will start after the current step." A resumed
-boundary provides the same status until the next turn. The old session
+already show the result. A brief footer explains when a request will start.
+A resumed boundary provides the same status until the next turn. The old session
 transcript stays in the archive; the new checkpoint is the active context.
 At the next human turn, the session supplies the current plan ID, status and
 steps in hidden runtime context so the model can assess whether the plan is

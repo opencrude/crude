@@ -76,7 +76,12 @@ The corpus contains Crude's product chrome plus representative disputed classes:
 East Asian ambiguous text, Unicode-version changes such as `☰`, combining
 marks, ZWJ emoji, flags, standalone modifiers, format characters, keycaps,
 text/emoji variation pairs, BMP media/control and geometric symbols, persistent
-Nerd Font rail glyphs, and complex language graphemes. Unqualified `⏺` is an
+Nerd Font rail glyphs, and complex language graphemes. Other private-use
+glyphs, such as dynamic file icons and the Errand ring cells of Crude RTL, take
+the measured ambiguous width of their class; they are not added to the corpus.
+Without a native picture, the header paints the font ring only while each of
+its three cells measures one column. Otherwise it keeps the Braille ring.
+The native ring uses ordinary picture placeholders. Unqualified `⏺` is an
 important exact probe: some terminal/font grids render it in one cell despite
 Unicode's default two-cell emoji presentation; an unmeasured mismatch leaves a
 one-cell stale tail on every changed editor or chat row containing it.

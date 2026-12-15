@@ -8,6 +8,7 @@
 package problems
 
 import (
+	"crude/text/textsearch"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -168,7 +169,7 @@ type Screen struct {
 	// to one file does not wrap every other file's messages again.
 	wraps         map[string][]string
 	wrapRoom      int
-	query         string
+	query         textsearch.Filter
 	inset         int
 	link, refresh *statusLinkControl
 	focus         func(ui.ComponentID)
@@ -185,8 +186,10 @@ func New(th *theme.Theme) *Screen {
 	s.filter.SetPromptPlacement(ui.PromptEnd)
 	s.filter.SetSubmitAction("")
 	s.filter.OnChanged(func(value string) {
-		s.query = strings.ToLower(strings.TrimSpace(value))
+		s.query = textsearch.CompileFilter(strings.TrimSpace(value))
 		s.rebuild()
+		s.list.cursor, s.list.anchor, s.list.hover = 0, 0, -1
+		s.list.scroll.ScrollTo(0)
 	})
 	s.list = &list{Base: ui.NewBase(ListID), owner: s, scroll: ui.NewScrollModel(), hover: -1}
 	s.scrollbar = ui.NewScrollbarControl(ScrollID, s.list.scroll, ts)
@@ -347,12 +350,11 @@ func (s *Screen) matches(g group, p Problem) bool {
 	return matchesQuery(s.query, g, p)
 }
 
-func matchesQuery(query string, g group, p Problem) bool {
-	if query == "" {
+func matchesQuery(query textsearch.Filter, g group, p Problem) bool {
+	if query.Empty() {
 		return true
 	}
-	text := strings.ToLower(g.name + " " + g.folder + " " + p.Message + " " + p.Source)
-	return strings.Contains(text, query)
+	return query.Match(g.name, g.folder, p.Message, p.Source)
 }
 
 func (s *Screen) rebuild() {
@@ -623,7 +625,7 @@ func (s *Screen) countParts(compact bool) []countPart {
 	if len(parts) == 0 {
 		switch {
 		case outOfDate > 0 || setup > 0 || s.unverified > 0:
-		case s.query != "" && len(s.model.Problems) > 0:
+		case !s.query.Empty() && len(s.model.Problems) > 0:
 			parts = append(parts, countPart{"No problems match the filter.", ui.ColorMuted})
 		case !s.model.Checked:
 			parts = append(parts, countPart{"No results yet.", ui.ColorMuted})

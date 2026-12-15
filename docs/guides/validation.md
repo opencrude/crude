@@ -49,6 +49,9 @@ measure input latency in a private console.
 The connected reply journey checks plain text and progress replies on OpenAI
 Chat and Anthropic Messages. The reply must paint once while the later
 collaboration wait is live, before any follow-up input or provider request.
+The connected `/compact` journey holds a provider step open. It checks the
+waiting row at both blink phases, including in a narrow shell that joins
+after acceptance, then checks the operation and cold reopen.
 The command tool journey verifies ordered stdout and stderr, newest-byte
 reads, cursor paging and refusal of file paths as output handles.
 It checks mounted hover, focus and activation for shell actions, compact panel
@@ -147,7 +150,9 @@ safety deadline; race groups keep
 300 seconds. No failed group is retried and no individual assertion, workload,
 opt-in skip or performance ceiling changes between the two modes.
 
-`make test-ui-state` also checks the SVG pipeline and file tab, Git change
+`make test-ui-state` also checks external file shortcuts, a mixed selection
+with missing and unsupported files, permission retry boundaries, automatic
+regex filters, result scroll reset, SVG zoom and Fit, Git change
 loading and performance inspection paging. Timed SVG tab and hover journeys
 initialize the shared WebAssembly compiler before starting the event pump
 in both modes. Compilation alone can take over 20 seconds under `-race`.
@@ -925,9 +930,11 @@ from a real core handshake through the remote port into the painted reader.
 
 `TestErrandHeaderNativeCapture` (`CRUDE_VISUAL_ERRAND_HEADER=1`) opens the
 workspace menu with a real header click. Use Ghostty with JetBrainsMono Nerd
-Font as the visual reference. Check the full-size four-point star with
-`CRUDE_VISUAL_NERD=1` and `✦` with `0`. In chat it shows only **Open workspace
-Errand**. F2 selects the source pane; the next click must also show the
+Font as the visual reference. With `CRUDE_VISUAL_NERD=1`, check the outline
+and filled pins beside Home and Work, with no check marks or Pin captions.
+With `0`, check **Pin** and **Unpin**. **Open workspace Errand**, **OAuth
+usage** and both names share one column. The percentages end on the same
+column. F2 selects the source pane; the next click must also show the
 suggestion controls. F7 cycles through the four alternate themes without
 changing the current file or menu. Capture at desktop and constrained sizes,
 then exit with F9. `TestErrandHeaderChangesMenuWithVisibleSource` also checks an

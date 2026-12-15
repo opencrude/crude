@@ -14,6 +14,7 @@ import (
 
 // PaintConfig holds tree paint options from the active theme.
 type PaintConfig struct {
+	RegularWeight   bool // the picker distinguishes folders and selection by ink and background
 	PlainRoot       bool // omit the branch to a hidden root in a folder picker
 	IndentWidth     int
 	IndentBaseDepth int // offscreen common ancestry already named by the breadcrumb
@@ -151,11 +152,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 				indicator = string(ui.FirstRune(g.TreeExpanded, '▾'))
 			}
 			if icons != nil && icons.UseNerdFont {
-				if node.IsExpanded {
-					indicator = "\uf07c"
-				} else {
-					indicator = "\uf07b"
-				}
+				indicator = icons.ResolveIcon(node.Name, true, node.IsSymlink, node.IsExpanded).Icon
 			}
 			x = buf.WriteString(x, y, indicator, tokens.TreeDirFg(), bg, 0)
 			buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
@@ -255,6 +252,9 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 				nameFG = fg
 			}
 			nameAttr = cell.AttrBold
+		}
+		if cfg.RegularWeight {
+			nameAttr = 0
 		}
 		var matchPos []int
 		if model != nil {

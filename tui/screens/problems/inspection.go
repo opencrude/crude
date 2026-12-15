@@ -1,6 +1,7 @@
 package problems
 
 import (
+	"crude/text/textsearch"
 	"maps"
 	"slices"
 	"time"
@@ -16,7 +17,7 @@ type Inspection struct {
 	Checked, Incomplete bool
 	Refresh             bool
 	groups              []group
-	query               string
+	query               textsearch.Filter
 	collapsed           map[string]bool
 }
 

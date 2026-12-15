@@ -14,6 +14,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/workspace/folderkind"
 )
 
 func BenchmarkRankedOpenFileInteraction(b *testing.B) {
@@ -111,6 +112,51 @@ func TestOpenFileMouseArmsThenOpensExactFile(t *testing.T) {
 	}), pickerPath("a.txt"))
 }
 
+func TestOpenFileMarksAcrossPlaces(t *testing.T) {
+	s, h := pickerHost(t, ModeOpenFile)
+	other := filepath.Join(t.TempDir(), "incoming")
+	s.SetLocations(nil, []folderkind.Place{{Name: "Downloads", Path: other}})
+	h.MarkLayout()
+	h.Layout()
+	h.Focus(ListID)
+	s.model.Select(pickerPath("a.txt"))
+	h.Handle(tea.KeyPressMsg{Code: ' '})
+	h.Focus(DrivesID)
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	nav := commandMessage[NavigateMsg](t, h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	second := filepath.Join(other, "a.txt")
+	if nav.Path != other || !s.BeginAsyncDirectoryLoadFor(other, nav.Intent()) || !s.CompleteAsyncDirectoryLoadFor(nav.Intent(), other, []Entry{{Name: "a.txt", Path: second}}) {
+		t.Fatalf("cannot navigate: %+v", nav)
+	}
+	h.MarkLayout()
+	h.Layout()
+	h.Focus(ListID)
+	h.Handle(tea.MouseClickMsg{X: s.tree.Bounds().X + 3, Y: s.tree.Bounds().Y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
+	m := commandMessage[SelectMsg](t, h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if len(m.Paths) != 2 || !s.selected[second] || !s.selected[pickerPath("a.txt")] || !m.ValidFor(s) {
+		t.Fatalf("lost marks: %+v", m)
+	}
+}
+
+func TestOpenFileKeepsHostPathSyntax(t *testing.T) {
+	for _, tc := range []struct{ root, parent, path, name string }{
+		{`D:\users\alex`, `D:\users`, `D:\users\alex\report.md`, "report.md"},
+		{`/home/alex`, `/home`, `/home/alex/notes\one.md`, `notes\one.md`},
+	} {
+		s, h := pickerHost(t, ModeOpenFile)
+		s.Open(tc.root, ModeOpenFile, []Entry{{Name: tc.name, Path: tc.path}})
+		h.MarkLayout()
+		h.Layout()
+		h.Focus(ListID)
+		if s.Current() != tc.root || s.FocusedPath() != tc.path {
+			t.Fatalf("host path rewritten: %q, %q", s.Current(), s.FocusedPath())
+		}
+		if nav := commandMessage[NavigateMsg](t, h.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})); nav.Path != tc.parent {
+			t.Fatalf("parent: %q", nav.Path)
+		}
+	}
+}
+
 func TestOpenFileDirectoriesAndEmptyStateCannotConfirm(t *testing.T) {
 	for _, focus := range []ui.ComponentID{FilterID, ListID} {
 		screen, host := pickerHost(t, ModeOpenFile)
@@ -143,7 +189,7 @@ func TestOpenFileDirectoriesAndEmptyStateCannotConfirm(t *testing.T) {
 
 func TestOpenFilePaintAndSemanticsDescribeDocumentIntent(t *testing.T) {
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
-		for _, width := range []int{60, 100} {
+		for _, width := range []int{40, 60, 100} {
 			screen, host := pickerHost(t, ModeOpenFile)
 			host.SetTheme(th)
 			host.Resize(width, 18)
@@ -151,7 +197,11 @@ func TestOpenFilePaintAndSemanticsDescribeDocumentIntent(t *testing.T) {
 			buf := surface.NewCellBuffer(width, 18)
 			host.Paint(buf)
 			text := pickerBufferText(buf)
-			for _, want := range []string{"Search files and folders", "Open File", "Cancel", "a.txt"} {
+			hint := "Search files and folders or enter a full path"
+			if width == 40 {
+				hint = "Search or enter a full path"
+			}
+			for _, want := range []string{hint, "Open File", "Cancel", "a.txt"} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("width=%d missing %q:\n%s", width, want, text)
 				}

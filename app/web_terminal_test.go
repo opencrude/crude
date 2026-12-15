@@ -344,6 +344,21 @@ func TestWebShellEnvironment(t *testing.T) {
 	}
 }
 
+func TestWebShellDrainsOversizedErrors(t *testing.T) {
+	for _, prefix := range []string{"", "opening the shell failed\n"} {
+		var tail lastLines
+		input := strings.NewReader(prefix + strings.Repeat("x", 128<<10) + "\n")
+		tail.read(input)
+		want := strings.TrimSpace(prefix)
+		if want == "" {
+			want = "Crude could not read the shell error."
+		}
+		if input.Len() != 0 || tail.last() != want {
+			t.Fatalf("unread bytes = %d, last line = %q", input.Len(), tail.last())
+		}
+	}
+}
+
 func TestShellFailureMessageIsOneShortLine(t *testing.T) {
 	long := strings.Repeat("é", 400)
 	msg := shellFailureMessage(errors.New(long + "\nsecond line"))

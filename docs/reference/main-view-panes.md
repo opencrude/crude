@@ -122,8 +122,10 @@ copies, including unopened results with no remaining owner.
 
 Pixels and native PNG bytes stay resident for selected docked panes and
 pane windows. Background tabs keep their viewport and snapshot; the shell
-keeps up to 64 MiB of their decoded pixels and native PNG bytes for recent
-visits. This is a byte budget, not a limit on tabs. Hidden screens release
+keeps up to 64 MiB of decoded pixels and native PNG bytes for recent
+visits. Within that budget the last closed file can reuse its pixels only
+after a new read confirms the same content digest and compatible protocol.
+This is a byte budget, not a limit on tabs. Hidden screens release
 terminal placements; the focused visible image takes the next load slot.
 
 The `TestImageWorkingSetManyTabs` workload opens 24 independent 2048×1024 PNG
@@ -474,7 +476,7 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Move active tab to next/previous pane; Merge all panes | Command palette and tab context menu **Move to pane** or **Layout** |
 | Close tabs in the clicked tab's pane | **Close other tabs** is direct. **Close tabs** contains left, right, and all tabs. |
 | Reorder selected tab inside its group | Palette Move Tab Left/Right in Group |
-| Open File in Pane and all pane operations above | Ctrl+Alt+P Command Palette, registry-backed labels |
+| Open File | Ctrl+P, Ctrl+Alt+P → Open File, or the tab strip's context menu |
 
 While a session the user asked for is opening (including a request that
 waits for the automatic Errand open), the launcher's New Session action shows
@@ -978,8 +980,15 @@ Focused regression entry points include `tui/window/groups_test.go`,
 entry points through scope/edge menus, all resource kinds, stale menu/drop
 fences, every edge of root/ancestor/unrelated scopes, dirty-file/agent safety,
 floating overlap, preview geometry and compact restoration.
-The document picker uses its own Open File intent, not the attachment picker
-labels or multi-selection behavior. Its search shows matching paths as rows
+The document picker keeps Open File separate from attaching prompt files.
+It starts beside the selected file or at the workspace root. Enter or a
+double click opens a file. Mark, Space or Ctrl+click toggles a file in a
+selection that survives browsing to another folder. A full path can open
+a file or navigate to a folder. The host resolves the path. The file picker
+never creates a missing file or changes the project. Each selection uses
+the normal tab type, including notebooks, image files and models. Failed
+items do not discard valid tabs. A batch reports failed paths together.
+Its search shows matching paths as rows
 from shallowest to deepest, with parent paths beside nested names and fuzzy
 rank within a depth. Clearing the search restores the normal folder tree.
 Preparation runs off Update; workspace,

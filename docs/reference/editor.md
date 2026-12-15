@@ -366,7 +366,10 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   editor keeps the keys; the preview follows the pointer and the wheel.
 - Relative links and images resolve from the file's folder and open in Crude;
   `#heading` links open the heading's line. Web links ask before they open.
-- SVG Preview fits the drawing to the pane. If drawing fails, the preview
+- SVG Preview starts at Fit. Preview, Side by side, Source, Zoom out,
+  Zoom in and Fit share one strip. The image viewer owns zoom, pan, Fit and
+  terminal image placement in Preview and Side by side. Zoom and pan
+  change neither the source nor the caret. If drawing fails, the preview
   reports the error and keeps the last drawing at the same size, if available.
   See [rich content](./rich-content.md) for image sources and formats.
 - Side by side splits left and right when the pane has 61 columns, otherwise
@@ -686,6 +689,11 @@ refresh after success without dropping the query/replacement draft.
   that way. Horizontal gestures must not change vertical offset.
 
 ## Dirty state, gutter and save authority
+
+**Open File** (Ctrl+P) opens existing documents outside the workspace as
+normal tabs. Ctrl+S uses the same revision and encoding checks as for a
+project file. If the OS refuses a manual write, the local user can
+[request access for that save](elevation.md#protected-file-saves).
 
 - Dirty means byte identity, not revision identity. `Buffer` retains an immutable
   piece-span savepoint; normal edits, undo/redo and save acknowledgements use the

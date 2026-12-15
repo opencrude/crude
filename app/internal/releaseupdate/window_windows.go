@@ -21,7 +21,7 @@ func installWindow(ctx context.Context, local, bin string, pins setupPins) error
 	// A transient font lookup or unavailable download must not change the
 	// profile. The specified order applies as soon as the faces are available.
 	fonts := filepath.Join(local, `Microsoft\Windows\Fonts`)
-	fontErr := installFonts(ctx, bin, fonts, pins)
+	fontErr := installFonts(ctx, fonts, pins)
 	fragment := filepath.Join(local, `Microsoft\Windows Terminal\Fragments\Crude\crude.json`)
 	if err := writeProfile(fragment, bin, pins); err != nil {
 		return errors.Join(fontErr, err)

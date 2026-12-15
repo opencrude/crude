@@ -69,20 +69,22 @@ type DocumentEditRequest struct {
 	Edits     []document.Edit      `json:"edits"`
 }
 type DocumentRevisionRequest struct {
-	ID       string                 `json:"id"`
-	Revision uint64                 `json:"revision"`
-	Reason   docsave.Reason         `json:"reason,omitempty"`
-	Encoding *textencoding.Encoding `json:"encoding,omitempty"`
+	Permission string                 `json:"permission,omitempty"`
+	ID         string                 `json:"id"`
+	Revision   uint64                 `json:"revision"`
+	Reason     docsave.Reason         `json:"reason,omitempty"`
+	Encoding   *textencoding.Encoding `json:"encoding,omitempty"`
 	// Resolve applies only to a reload: it keeps or replaces the text instead
 	// of loading the file text.
 	Resolve *document.Resolution `json:"resolve,omitempty"`
 }
 type DocumentSaveUntitledRequest struct {
-	ID        string                `json:"id"`
-	Directory string                `json:"directory"`
-	Name      string                `json:"name"`
-	Revision  uint64                `json:"revision"`
-	Encoding  textencoding.Encoding `json:"encoding"`
+	Permission string                `json:"permission,omitempty"`
+	ID         string                `json:"id"`
+	Directory  string                `json:"directory"`
+	Name       string                `json:"name"`
+	Revision   uint64                `json:"revision"`
+	Encoding   textencoding.Encoding `json:"encoding"`
 }
 type ProjectFormatRequest struct {
 	RequestID string `json:"request_id,omitempty"`

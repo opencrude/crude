@@ -166,7 +166,7 @@ func (m *App) showPaneImage(path string, group window.GroupID, activate bool, sn
 	screen := imageviewer.NewWithID(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/image-%d", tab.ID)))
 	screen.SetImageResidency(nil, nil, paneImageLoading)
 	m.configureImageGraphics(screen)
-	p.views[tab.ID] = &mainPaneView{image: screen, imageState: paneImageViewState{tab: tab.ID, snapshot: snapshot}}
+	p.views[tab.ID] = &mainPaneView{image: screen, imageState: paneImageViewState{tab: tab.ID, snapshot: snapshot, file: !isAttachmentWindowPath(path)}}
 	m.images.residency.openTabs++
 	if activate {
 		m.unfocus()

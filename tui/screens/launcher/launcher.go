@@ -399,7 +399,11 @@ func (s *Screen) deactivateFilter() {
 	s.rebuildItems()
 	s.syncFocus()
 }
-func (s *Screen) applyFilter() { s.rebuildItems(); s.list.list.Scroll().ScrollTo(0) }
+func (s *Screen) applyFilter() {
+	s.selected = 0
+	s.rebuildItems()
+	s.list.list.Scroll().ScrollTo(0)
+}
 func (s *Screen) activateSelected() tea.Cmd {
 	item := s.SelectedItem()
 	if item == nil || s.filterOn && s.selectedPosition() < 0 {
