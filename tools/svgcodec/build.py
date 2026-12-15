@@ -2,6 +2,7 @@
 
 Requires Python 3.11+ and rustup with Rust 1.97.0 and wasm32-unknown-unknown.
 Run `python tools/svgcodec/build.py` from the repository root.
+tools/mermaidcodec/build.py builds the Mermaid engine with build() here.
 """
 import gzip
 import hashlib
@@ -18,6 +19,8 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 CODEC = ROOT / "tools/svgcodec"
+SVG_HEADER = ("SVG renderer: resvg (https://github.com/linebender/resvg), math layout: katex-native and "
+              "katex-rs (KaTeX ports, fonts under the SIL Open Font License), and dependencies.")
 TARGET = "wasm32-unknown-unknown"
 # Licenses that a crate keeps outside its package root, or leaves out.
 EXTRA_LICENSES = {
@@ -26,12 +29,12 @@ EXTRA_LICENSES = {
 }
 
 
-def notices(packages):
+def notices(packages, root, header):
     """Include the lockfile inventory and licenses, grouping identical texts."""
     inventory = []
     texts = {}
     for package in sorted(packages, key=lambda p: p["id"]):
-        if package["name"] == "svgcodec":
+        if package["name"] == root:
             continue
         name = f'{package["name"]} {package["version"]}'
         license_id = package["license"]
@@ -48,7 +51,7 @@ def notices(packages):
                 continue  # LICENSE-APACHE is already in the distribution.
             texts.setdefault(text, []).append(name)
     return "\n".join([
-        "SVG renderer: resvg (https://github.com/linebender/resvg), math layout: katex-native and katex-rs (KaTeX ports, fonts under the SIL Open Font License), and dependencies.",
+        header,
         "See LICENSE-APACHE for Apache-2.0. Rust standard library: https://www.rust-lang.org/policies/licenses",
         *inventory,
         *(f"\n{', '.join(names)}\n\n{text}" for text, names in texts.items()),
@@ -101,8 +104,9 @@ def vendor_katex_rs():
     (dest / path).write_text(source.replace(old, new), encoding="utf-8")
 
 
-def main():
-    vendor_katex_rs()
+def build(codec, header):
+    """Build tools/<codec> and write its NOTICE and tui/imagepreview/<codec>.wasm.gz."""
+    crate = ROOT / "tools" / codec
     with tempfile.TemporaryDirectory(dir=os.getenv("CRUDE_TEMP_DIR")) as tmp:
         env = dict(os.environ, CARGO_TARGET_DIR=tmp)
         paths = {Path.home(): "/home", ROOT: "/src", Path(tmp): "/build"}
@@ -112,16 +116,21 @@ def main():
         env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([*flags, "-Ctarget-feature=+simd128"])
         cargo = ["cargo", "+1.97"]
         subprocess.run(cargo + ["build", "--release", "--locked", "--target", TARGET],
-                       env=env, cwd=CODEC, check=True)
+                       env=env, cwd=crate, check=True)
         metadata = subprocess.check_output(cargo + ["metadata", "--locked", "--format-version=1",
-                                                  "--filter-platform", TARGET], env=env, cwd=CODEC)
-        licenses = notices(json.loads(metadata)["packages"])
-        data = (Path(tmp) / TARGET / "release/svgcodec.wasm").read_bytes()
-        if os.fsencode(Path.home()) in data:
+                                                  "--filter-platform", TARGET], env=env, cwd=crate)
+        licenses = notices(json.loads(metadata)["packages"], codec, header)
+        data = (Path(tmp) / TARGET / f"release/{codec}.wasm").read_bytes()
+        if os.fsencode(Path.home()) + b"/" in data:
             raise ValueError("The build contains a local path")
-        (CODEC / "NOTICE").write_text(licenses, encoding="utf-8", newline="\n")
-        (ROOT / "tui/imagepreview/svgcodec.wasm.gz").write_bytes(
+        (crate / "NOTICE").write_text(licenses, encoding="utf-8", newline="\n")
+        (ROOT / f"tui/imagepreview/{codec}.wasm.gz").write_bytes(
             gzip.compress(data, compresslevel=9, mtime=0))
+
+
+def main():
+    vendor_katex_rs()
+    build("svgcodec", SVG_HEADER)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,19 @@ const (
 	svgNamespace   = "http://www.w3.org/2000/svg"
 )
 
+// svgLimits bound the XML of an SVG before the engine reads it.
+type svgLimits struct {
+	bytes, elements, depth int
+}
+
+var (
+	// fileSVGLimits apply to SVG images from files and documents.
+	fileSVGLimits = svgLimits{maxSVGBytes, maxSVGElements, maxSVGDepth}
+	// trustedSVGLimits apply to SVG that Crude's own engines write, such as
+	// a Mermaid diagram with outlined labels: larger, but still bounded.
+	trustedSVGLimits = svgLimits{maxMermaidSVG, 400000, maxSVGDepth}
+)
+
 // SVGFeatureError reports an SVG that uses features Crude cannot draw.
 type SVGFeatureError struct {
 	// Missing names the features in the user's words, such as "external images".
@@ -46,9 +59,9 @@ func isSVG(data []byte) bool {
 // checkSVG bounds the XML before the renderer sees it. Keep the original
 // names, namespaces, text and selectors: only change unsupported subtrees,
 // the inherited color and media queries that depend on the terminal theme.
-func checkSVG(ctx context.Context, data []byte, dark bool, ink color.Color) (clean []byte, text bool, missing []string, err error) {
-	if len(data) > maxSVGBytes {
-		return nil, false, nil, errors.New("the SVG image is larger than 4 MiB")
+func checkSVG(ctx context.Context, data []byte, dark bool, ink color.Color, limits svgLimits) (clean []byte, text bool, missing []string, err error) {
+	if len(data) > limits.bytes {
+		return nil, false, nil, fmt.Errorf("the SVG image is larger than %d MiB", limits.bytes>>20)
 	}
 	d := xml.NewDecoder(contextReader{ctx, bytes.NewReader(data)})
 	var out bytes.Buffer
@@ -67,7 +80,7 @@ func checkSVG(ctx context.Context, data []byte, dark bool, ink color.Color) (cle
 		case xml.StartElement:
 			depth++
 			elements++
-			if depth > maxSVGDepth || elements > maxSVGElements {
+			if depth > limits.depth || elements > limits.elements {
 				return nil, false, nil, errors.New("the SVG image is too complex to draw")
 			}
 			if skip != 0 {

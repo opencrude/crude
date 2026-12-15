@@ -77,35 +77,60 @@ func (m *svgMemory) Free() {
 	}
 }
 
-// Only code is shared. Each drawing owns its tree, fonts and temporary
-// surfaces, including those created by patterns, filters and nested images.
-var svgCompiler struct {
-	sync.Once
+// wasmCodec is one bundled WebAssembly module. Only code is shared: each
+// drawing owns its instance, tree, fonts and temporary surfaces, including
+// those created by patterns, filters and nested images.
+type wasmCodec struct {
+	once   sync.Once
+	gz     []byte
 	engine svgEngine
 	err    error
 }
+
+var (
+	svgCompiler = wasmCodec{gz: svgCodec}
+	// codecCacheDir is the private compilation cache that WarmSVG received.
+	// Later engines, such as the Mermaid engine, compile into the same one.
+	codecCacheDir struct {
+		sync.Mutex
+		dir string
+	}
+)
 
 // WarmSVG prepares the bundled renderer off the UI thread. A cache directory
 // must be private to the shell account: it contains native code, not pictures.
 // Empty means memory only. An unavailable cache cannot disable SVG support.
 func WarmSVG(ctx context.Context, privateDir string) error {
-	svgCompiler.Do(func() {
-		if privateDir != "" {
-			if cache, err := wazero.NewCompilationCacheWithDir(privateDir); err == nil {
-				svgCompiler.engine, svgCompiler.err = compileSVGEngine(ctx, cache)
-				if svgCompiler.err == nil {
+	codecCacheDir.Lock()
+	if codecCacheDir.dir == "" {
+		codecCacheDir.dir = privateDir
+	}
+	codecCacheDir.Unlock()
+	return svgCompiler.warm(ctx)
+}
+
+// warm compiles the module once, with the shared cache when there is one.
+func (c *wasmCodec) warm(ctx context.Context) error {
+	c.once.Do(func() {
+		codecCacheDir.Lock()
+		dir := codecCacheDir.dir
+		codecCacheDir.Unlock()
+		if dir != "" {
+			if cache, err := wazero.NewCompilationCacheWithDir(dir); err == nil {
+				c.engine, c.err = compileEngine(ctx, c.gz, cache)
+				if c.err == nil {
 					return
 				}
 				_ = cache.Close(context.Background())
 			}
 		}
-		svgCompiler.engine, svgCompiler.err = compileSVGEngine(ctx, nil)
+		c.engine, c.err = compileEngine(ctx, c.gz, nil)
 	})
-	return svgCompiler.err
+	return c.err
 }
 
-func compileSVGEngine(ctx context.Context, cache wazero.CompilationCache) (svgEngine, error) {
-	r, err := gzip.NewReader(bytes.NewReader(svgCodec))
+func compileEngine(ctx context.Context, gz []byte, cache wazero.CompilationCache) (svgEngine, error) {
+	r, err := gzip.NewReader(bytes.NewReader(gz))
 	if err != nil {
 		return svgEngine{}, err
 	}
@@ -141,8 +166,8 @@ func (d *svgDocument) close() {
 	_ = d.module.Close(context.Background())
 }
 
-func readSVG(ctx context.Context, data []byte, dark bool, ink color.Color, partial bool) (*svgDocument, error) {
-	clean, text, missing, err := checkSVG(ctx, data, dark, ink)
+func readSVG(ctx context.Context, data []byte, dark bool, ink color.Color, partial bool, limits svgLimits) (*svgDocument, error) {
+	clean, text, missing, err := checkSVG(ctx, data, dark, ink, limits)
 	if err != nil {
 		return nil, err
 	}
@@ -164,10 +189,15 @@ func readSVG(ctx context.Context, data []byte, dark bool, ink color.Color, parti
 // newSVGDocument starts one renderer instance with its own memory and time
 // budget. The caller closes it.
 func newSVGDocument(ctx context.Context) (*svgDocument, error) {
-	if err := WarmSVG(context.Background(), ""); err != nil {
+	if err := svgCompiler.warm(context.Background()); err != nil {
 		return nil, errors.New("cannot start the SVG renderer")
 	}
-	engine := svgCompiler.engine
+	return instantiate(ctx, svgCompiler.engine, errors.New("the SVG image took too long to draw"))
+}
+
+// instantiate starts one instance of a compiled engine. timeout is the
+// cause reported when the instance runs past its budget.
+func instantiate(ctx context.Context, engine svgEngine, timeout error) (*svgDocument, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -178,7 +208,7 @@ func newSVGDocument(ctx context.Context) (*svgDocument, error) {
 	}
 	// A drawing that exhausts its own budget is a cacheable failure, not a
 	// cancelled request that the picture cache should immediately try again.
-	work, cancel := context.WithTimeoutCause(ctx, 5*time.Second, errors.New("the SVG image took too long to draw"))
+	work, cancel := context.WithTimeoutCause(ctx, 5*time.Second, timeout)
 	return &svgDocument{ctx: work, cancel: cancel, module: module}, nil
 }
 

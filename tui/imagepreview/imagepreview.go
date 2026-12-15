@@ -125,7 +125,7 @@ func prepareSVG(ctx context.Context, data []byte, protocol tea.ImageProtocol) (D
 	if err := ctx.Err(); err != nil {
 		return Decoded{}, err
 	}
-	doc, err := readSVG(ctx, data, false, nil, false)
+	doc, err := readSVG(ctx, data, false, nil, false, fileSVGLimits)
 	if err != nil {
 		return Decoded{}, err
 	}

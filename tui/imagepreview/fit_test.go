@@ -310,7 +310,7 @@ func TestSVGIsolatedRenderAndLimits(t *testing.T) {
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	doc, err := readSVG(ctx, []byte(baselineIcon), false, nil, false)
+	doc, err := readSVG(ctx, []byte(baselineIcon), false, nil, false, fileSVGLimits)
 	if err != nil {
 		cancel()
 		t.Fatal(err)

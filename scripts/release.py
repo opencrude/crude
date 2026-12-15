@@ -26,6 +26,7 @@ RTL_FONT_FILES = ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf",
                   "LICENSE-DejaVu", "LICENSE-Vazir-Code")
 EMBEDDED_NOTICES = {
     "SVG-CODEC-NOTICES": "tools/svgcodec/NOTICE",
+    "MERMAID-CODEC-NOTICES": "tools/mermaidcodec/NOTICE",
     "SYNTAX-QUERIES-NOTICE": "insight/syntax/queries/NOTICE",
     "CODEX-NOTICE": "agent/codexio/NOTICE",
     "EMMET-LICENSES": "text/emmet/licenses.txt",
