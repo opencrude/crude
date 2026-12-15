@@ -71,8 +71,8 @@ func TestAgentModelFirstFetchPaintsChoicesAndCapabilities(t *testing.T) {
 					t.Errorf("fetched %s capability = %q, want yes", modality, got)
 				}
 			}
-			if !strings.Contains(bufferPlain(buf), "128000") {
-				t.Errorf("fetched context window was not painted:\n%s", bufferPlain(buf))
+			if !strings.Contains(bufferPlain(buf), "Context 128,000") {
+				t.Errorf("fetched context window summary was not painted:\n%s", bufferPlain(buf))
 			}
 		})
 	}

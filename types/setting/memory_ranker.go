@@ -8,8 +8,11 @@ import (
 	"crude/types/usertext"
 )
 
-// MemoryRankerSettings is an optional second model connection, never inherited
-// from the coding agent. It accepts a decision model or an ordinary chat model. Workspace overrides inherit individual leaves as usual.
+// MemoryRanker configures optional action-memory ranking. An empty
+// account and model follow Errand's effective connection; choosing another
+// account requires choosing a model on that account. It accepts a decision
+// model or an ordinary chat model. Workspace overrides inherit individual
+// leaves as usual.
 type MemoryRanker struct {
 	Enabled      string `json:"enabled,omitempty"`
 	AccountID    string `json:"account_id,omitempty"`
@@ -32,6 +35,14 @@ const (
 // ValidModelType reports whether the value is a supported model type.
 func ValidModelType(value string) bool {
 	return value == ModelTypeAutomatic || value == ModelTypeChat || value == ModelTypeDecision
+}
+
+// Resolve fills an empty account and model from Errand's effective connection.
+// A different account keeps its own model requirement so model IDs are never
+// sent to an account that does not offer them.
+func (r MemoryRanker) Resolve(parentAccount, parentModel string) MemoryRanker {
+	r.AccountID, r.Model = InheritAgentModel(r.AccountID, r.Model, parentAccount, parentModel)
+	return r
 }
 
 // WithDefaults returns the ranker with the default cadence and count filled in.

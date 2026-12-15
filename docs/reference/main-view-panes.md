@@ -468,8 +468,8 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Grow / shrink focused group's containing split | Ctrl+Alt+= / Ctrl+Alt+- |
 | New session in focused group | Ctrl+Alt+N; group **+**; Ctrl+T then N or + |
 | New unnamed buffer | Double-click the empty part of the main tab rail |
-| Empty pane New Session / Open File | N / O; Tab or Shift+Tab chooses a button, Enter/Space activates |
-| Close an empty group | **Close Pane** button, Ctrl+W, or palette **Close Empty Pane**; never closes a populated group or workspace home |
+| Empty pane actions | N new agent, O open file, R restore agent, C close pane; Tab/Shift+Tab or arrow keys chooses a row, Enter/Space activates |
+| Close an empty group | **Close pane** action, Ctrl+W, or palette **Close Empty Pane**; never closes a populated group or workspace home |
 | Split an empty pane or move a tab to a new left/right/upper/lower split | Command palette and tab context menu; moving is one preview-validated placement including sole-tab source collapse |
 | Arrange tab beside any exact pane or mixed-axis subtree | Tab context menu **Move beside a pane** / palette **Move Tab Beside a Pane…** → layout scope → Left / Right / Above / Below; leaf scopes also offer **Move into this pane** |
 | Split a containing subtree, initially empty | **Layout → Split containing layout** → this pane / containing layout / entire layout → edge |
@@ -488,9 +488,12 @@ takes more than a second shows one "Starting the session. Please wait." notice.
 This holds however the user reached the launcher: first start, every agent
 hidden, or a restarted shell.
 
-An empty split uses native **New Session**, **Open File** and **Close Pane**
-buttons. The final unsplit, tabless main area shows workspace home without a
-**Close Pane** button. Closing an empty split does not quit Crude.
+An empty split shows **This pane is empty** with four inline rows: **New
+agent**, **Open file**, **Restore agent** and **Close pane**. Each row explains
+its action and shows its key hint; the focused row carries the accent edge, and
+the pane footer points to the right-click split and layout menu. Short panes
+keep only the rows. The final unsplit, tabless main area shows workspace home
+without a Close pane action. Closing an empty split does not quit Crude.
 Editor closes retain the dirty-safe Save/Discard/Cancel path.
 Closing an agent tab minimizes it, not terminates its orchestrator; explicit
 Terminate remains a separate action.
@@ -726,7 +729,9 @@ investigate with Crude first and ask the user once before it changes anything.
   removes the live session. It appears under **Previous agents** in every
   connected shell as soon as the core publishes the change. Open it again to
   read the saved conversation without restarting the stopped turn. Closing
-  a tab still only minimizes it.
+  a tab still only minimizes it. Terminating the only docked agent returns the
+  main area to the workspace launcher, consistent with closing the last tab;
+  terminating the last tab in a window closes that window.
 - Guarded by `tui/viewmodel/agent_minimize_test.go` and
   `tui/viewmodel/remote_terminate_lifecycle_test.go`.
 

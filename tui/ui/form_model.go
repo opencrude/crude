@@ -177,7 +177,10 @@ type FieldState struct {
 	Live   bool
 	Target string // for FieldNav: target page/focus ID
 	Button bool   // for FieldNav: render as an inset boxed button in the control column instead of a full-width drill-in row
-	Rows   int    // for FieldTextArea: visible editor rows; 0 means the default
+	// Expanded marks a FieldNav disclosure row that currently shows its
+	// hidden fields below; its trailing chevron points down while open.
+	Expanded bool
+	Rows     int // for FieldTextArea: visible editor rows; 0 means the default
 	// Style selects the presentation of a FieldCycle: StyleSwitch paints a
 	// binary choice as a "● On"/"○ Off" switch, StyleSegmented paints every
 	// option inline so the whole choice is visible and directly clickable.

@@ -400,7 +400,7 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		}
 	case tab == nil:
 		g.empty.SetTokens(m.rootHost.Tokens())
-		g.empty.compact = p.compact
+		g.empty.SetShortcuts(m.menuShortcut("pane.new-session"), m.menuShortcut("pane.open-file"), m.menuShortcut("file.close"))
 		g.add(g.empty, body)
 	case tab.Resource.Kind == window.ResourceSettings:
 		if page := m.settings.tabs[tab.ID]; page != nil {
@@ -690,44 +690,114 @@ func (*mainPaneGroup) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Tab group"}
 }
 
+type emptyPaneAction struct {
+	action, label, detail, shortcut string
+	key                             string
+}
+
+// emptyMainPane is a pane the user split off but has not given a tab yet.
+// It offers the same starting points as the tab rail's Agents section while
+// keeping the pane readable in narrow and short splits.
 type emptyMainPane struct {
 	ui.Base
-	group     window.GroupID
-	tokens    *ui.TokenSet
-	selection int
-	hover     int
-	compact   bool
-	buttons   [3]*ui.Button
+	group        window.GroupID
+	tokens       *ui.TokenSet
+	selection    int
+	hover        int
+	actions      []emptyPaneAction
+	actionRects  []ui.Rect
+	titleRect    ui.Rect
+	subtitleRect ui.Rect
+	footerRect   ui.Rect
+	actionH      int
+	showSubtitle bool
+	showFooter   bool
 }
 
 func newEmptyMainPane(id ui.ComponentID, group window.GroupID) *emptyMainPane {
-	e := &emptyMainPane{Base: ui.NewBase(id), group: group, hover: -1}
-	e.buttons[0] = ui.NewButton(ui.NewID(id, "session"), "New Session", "pane.new-session")
-	e.buttons[1] = ui.NewButton(ui.NewID(id, "file"), "Open File", "pane.open-file")
-	e.buttons[2] = ui.NewButton(ui.NewID(id, "close"), "Close Pane", "pane.close")
+	e := &emptyMainPane{Base: ui.NewBase(id), group: group, hover: -1, actions: []emptyPaneAction{
+		{action: "pane.new-session", label: "New agent", detail: "Start a conversation with an agent in this pane.", key: "n"},
+		{action: "pane.open-file", label: "Open file", detail: "Open a file from this workspace in this pane.", key: "o"},
+		{action: "pane.restore-agent", label: "Restore agent", detail: "Reopen a minimized or earlier agent here.", key: "r"},
+		{action: "pane.close", label: "Close pane", detail: "Remove this split pane.", key: "c"},
+	}}
+	e.actionRects = make([]ui.Rect, len(e.actions))
 	return e
 }
-func (e *emptyMainPane) SetTokens(t *ui.TokenSet) {
-	e.tokens = t
-	for _, b := range e.buttons {
-		b.SetTokens(t)
-		b.SetVariant(ui.VariantSecondary)
-		b.SetSurfaceBackground(t.Color(ui.ColorBg))
+
+// SetShortcuts publishes the actual key hints for the pane's actions.
+func (e *emptyMainPane) SetShortcuts(newAgent, openFile, closePane string) {
+	if len(e.actions) != 4 {
+		return
 	}
+	e.actions[0].shortcut = newAgent
+	e.actions[1].shortcut = openFile
+	e.actions[2].shortcut = "R"
+	e.actions[3].shortcut = closePane
 }
+
+func (e *emptyMainPane) SetTokens(t *ui.TokenSet) { e.tokens = t }
+
 func (e *emptyMainPane) Measure(_ ui.LayoutContext, c ui.Constraints) ui.Size {
 	return c.ClampSize(ui.Size{W: c.MaxW, H: c.MaxH})
 }
-func (e *emptyMainPane) Layout(ctx ui.LayoutContext, r ui.Rect) {
+
+func (e *emptyMainPane) Layout(_ ui.LayoutContext, r ui.Rect) {
 	e.SetBounds(r)
-	y := 0
-	if r.H > len(e.buttons) {
-		y = 1 + max(0, (r.H-6)/2)
+	for i := range e.actionRects {
+		e.actionRects[i] = ui.Rect{}
 	}
-	for i, b := range e.buttons {
-		b.Layout(ctx, ui.Rect{X: max(0, (r.W-19)/2), Y: y + i, W: min(19, r.W), H: min(1, max(0, r.H-y-i))})
+	e.titleRect, e.subtitleRect, e.footerRect = ui.Rect{}, ui.Rect{}, ui.Rect{}
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	rows := len(e.actions)
+	w := min(max(24, r.W-4), 54)
+	if r.W < 28 {
+		w = max(1, r.W-2)
+	}
+	x := max(0, (r.W-w)/2)
+	e.actionH = 1
+	if r.W >= 34 && r.H >= rows*2+7 {
+		e.actionH = 2
+	}
+	e.showSubtitle = r.H >= 1+1+1+rows*e.actionH && w >= len("Open an agent or a file here.")
+	e.showFooter = r.H >= 1+1+1+rows*e.actionH+2 && w >= len("Right-click for split or layout.")
+	contentH := 1 + rows*e.actionH + 1
+	if e.showSubtitle {
+		contentH++
+	}
+	if e.showFooter {
+		contentH += 2
+	}
+	if contentH > r.H {
+		e.actionH, e.showSubtitle, e.showFooter = 1, false, false
+		contentH = rows + 2
+	}
+	y := max(0, (r.H-contentH)/2)
+	e.titleRect = ui.Rect{X: x, Y: y, W: w, H: 1}
+	y++
+	if e.showSubtitle {
+		e.subtitleRect = ui.Rect{X: x, Y: y, W: w, H: 1}
+		y++
+	}
+	y++ // breathing room between the heading and the actions
+	for i := range e.actions {
+		if y >= r.H {
+			break
+		}
+		h := min(e.actionH, r.H-y)
+		e.actionRects[i] = ui.Rect{X: x, Y: y, W: w, H: h}
+		y += h
+	}
+	if e.showFooter && y < r.H {
+		y++ // quiet gap above the footer hint
+		if y < r.H {
+			e.footerRect = ui.Rect{X: x, Y: y, W: w, H: 1}
+		}
 	}
 }
+
 func (e *emptyMainPane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	r := e.Bounds()
 	if r.Empty() || e.tokens == nil {
@@ -735,31 +805,60 @@ func (e *emptyMainPane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintC
 	}
 	bg := e.tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	title := "Empty pane"
-	if e.compact {
-		title = "Empty pane · compact layout"
+	centered := func(rect ui.Rect, text string, ink cell.Color, attr cell.Attrs) {
+		if rect.Empty() || rect.Y >= r.H || r.W <= 0 {
+			return
+		}
+		text = rendering.TruncateVisual(text, rect.W, "…")
+		x := rect.X + max(0, (rect.W-rendering.VisibleWidth(text))/2)
+		buf.WriteString(ox+r.X+x, oy+r.Y+rect.Y, text, ink, bg, attr)
 	}
-	title = rendering.TruncateVisual(title, r.W, "")
-	y := e.buttons[0].Bounds().Y
-	if y > 0 {
-		buf.WriteString(ox+r.X+max(0, (r.W-rendering.VisibleWidth(title))/2), oy+r.Y+y-1, title, e.tokens.Color(ui.ColorMuted), bg, 0)
+	centered(e.titleRect, "This pane is empty", e.tokens.Color(ui.ColorFg), cell.AttrBold)
+	centered(e.subtitleRect, "Open an agent or a file here.", e.tokens.Color(ui.ColorMuted), 0)
+	edge := string(ui.FirstRune(ui.DefaultGlyphsFromTokens(e.tokens).FocusEdge, '▌'))
+	for i, action := range e.actions {
+		ar := e.actionRects[i]
+		if ar.Empty() || ar.Y >= r.H {
+			continue
+		}
+		selected := ctx.Focused && i == e.selection
+		hovered := ctx.Hovered && i == e.hover && !selected
+		rowBG := bg
+		if selected || hovered {
+			rowBG = e.tokens.Color(ui.ColorPopupSubtleBg)
+			ui.FillRect(buf, ox+r.X, oy+r.Y, ar, cell.BlankCell(rowBG))
+		}
+		labelColor, attr := e.tokens.Color(ui.ColorFg), cell.Attrs(0)
+		if selected {
+			labelColor, attr = e.tokens.Color(ui.ColorAccent), cell.AttrBold
+			if ar.X > 0 {
+				buf.WriteString(ox+r.X+ar.X-1, oy+r.Y+ar.Y, edge, labelColor, bg, 0)
+			}
+		}
+		labelX := ox + r.X + ar.X + 1
+		avail := max(1, ar.W-2)
+		shortcut := action.shortcut
+		shortcutW := rendering.VisibleWidth(shortcut)
+		labelW := avail
+		if shortcutW > 0 && avail > shortcutW+2 {
+			labelW = avail - shortcutW - 1
+		}
+		buf.WriteString(labelX, oy+r.Y+ar.Y, rendering.TruncateVisual(action.label, labelW, "…"), labelColor, rowBG, attr)
+		if shortcutW > 0 && avail > shortcutW+2 {
+			buf.WriteString(ox+r.X+ar.X+ar.W-1-shortcutW, oy+r.Y+ar.Y, shortcut, e.tokens.Color(ui.ColorMuted), rowBG, 0)
+		}
+		if ar.H >= 2 {
+			buf.WriteString(labelX, oy+r.Y+ar.Y+1, rendering.TruncateVisual(action.detail, avail, "…"), e.tokens.Color(ui.ColorMuted), rowBG, 0)
+		}
 	}
-	for i, b := range e.buttons {
-		c := ctx
-		c.Focused = ctx.Focused && i == e.selection
-		c.Hovered = ctx.Hovered && e.hover == i
-		b.Paint(buf, ox+r.X, oy+r.Y, c)
-	}
-	if r.H >= 8 {
-		hint := rendering.TruncateVisual("N session · O file · Tab choose", r.W, "")
-		buf.WriteString(ox+r.X+max(0, (r.W-rendering.VisibleWidth(hint))/2), oy+r.Y+y+len(e.buttons)+1, hint, e.tokens.Color(ui.ColorMuted), bg, 0)
-	}
+	centered(e.footerRect, "Right-click for split or layout.", e.tokens.Color(ui.ColorMuted), 0)
 }
+
 func (e *emptyMainPane) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.Kind == ui.EventMouseMotion {
 		e.hover = -1
-		for i, b := range e.buttons {
-			if b.Bounds().Contains(ctx.LocalX, ctx.LocalY) {
+		for i, ar := range e.actionRects {
+			if !ar.Empty() && ar.Contains(ctx.LocalX, ctx.LocalY) {
 				e.hover = i
 				break
 			}
@@ -767,42 +866,46 @@ func (e *emptyMainPane) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
 	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
-		for i, b := range e.buttons {
-			if b.Bounds().Contains(ctx.LocalX, ctx.LocalY) {
+		for i, ar := range e.actionRects {
+			if !ar.Empty() && ar.Contains(ctx.LocalX, ctx.LocalY) {
 				e.selection = i
-				return e.handleButton(ctx, evt)
+				return e.actionResult(i, true)
 			}
 		}
+		return ui.EventResult{}
 	}
 	if evt.Kind == ui.EventKey {
 		switch evt.Key.String() {
 		case "tab", "down", "right":
-			e.selection = (e.selection + 1) % len(e.buttons)
+			e.selection = (e.selection + 1) % len(e.actions)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		case "shift+tab", "up", "left":
-			e.selection = (e.selection + len(e.buttons) - 1) % len(e.buttons)
+			e.selection = (e.selection + len(e.actions) - 1) % len(e.actions)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-		case "n":
-			e.selection = 0
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "pane.new-session", Payload: e.group}}
-		case "o":
-			e.selection = 1
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "pane.open-file", Payload: e.group}}
 		case "enter", "space":
-		default:
-			return ui.EventResult{}
+			return e.actionResult(e.selection, false)
 		}
-		return e.handleButton(ctx, evt)
+		for i, action := range e.actions {
+			if action.key != "" && evt.Key.String() == action.key {
+				e.selection = i
+				return e.actionResult(i, false)
+			}
+		}
 	}
 	return ui.EventResult{}
 }
-func (e *emptyMainPane) handleButton(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	res := e.buttons[e.selection].Handle(ctx, evt)
-	if res.Action != nil {
-		res.Action.Payload = e.group
+
+func (e *emptyMainPane) actionResult(i int, click bool) ui.EventResult {
+	if i < 0 || i >= len(e.actions) {
+		return ui.EventResult{}
+	}
+	res := ui.EventResult{Handled: true, Action: &ui.Action{ID: e.actions[i].action, Payload: e.group}}
+	if click {
+		res.Invalidate = ui.InvalidateFocus | ui.InvalidatePaint
 	}
 	return res
 }
+
 func (*emptyMainPane) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Empty pane: New Session, Open File, or Close Pane"}
+	return ui.Semantics{Role: ui.RoleGroup, Label: "Empty pane: New agent, Open file, Restore agent, or Close pane"}
 }

@@ -76,11 +76,14 @@ type agentCatalog struct {
 	profile                   setting.AgentProfile
 	roleIndex                 int
 	id, page, confirm, notice string
+	advanced                  map[string]bool
+	advancedRows              map[string]*ui.FieldState
 }
 
 func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
 	t := owner.tokens
-	c := &agentCatalog{Base: ui.NewBase(owner.controlID(agentCatalogID)), owner: owner, model: owner.model, roleIndex: -1, page: "model"}
+	c := &agentCatalog{Base: ui.NewBase(owner.controlID(agentCatalogID)), owner: owner, model: owner.model, roleIndex: -1, page: "model",
+		advanced: make(map[string]bool), advancedRows: make(map[string]*ui.FieldState)}
 	c.filter = &agentCatalogFilter{FilterField: ui.NewFilterField(owner.controlID("settings/agents/search"), t), owner: c}
 	c.filter.SetPlaceholder("Search agents and roles")
 	c.filter.SetPrompt(ui.SearchGlyphEnd(t))
@@ -133,7 +136,9 @@ func (c *agentCatalog) syncModel() {
 			c.capabilitySeen = c.model.capabilityRevision
 		}
 		// Async model results update the draft in place. Refresh retained
-		// controls without rebuilding the page or closing its open dropdown.
+		// controls and disclosure summaries without rebuilding the page or
+		// closing its open dropdown.
+		c.refreshAdvancedSummaries()
 		for _, field := range c.draft.Fields() {
 			if control := c.form.Field(field.ID); control != nil {
 				control.Sync()
@@ -221,6 +226,8 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	c.toolPage = nil
 	c.roleIndex = -1
 	c.id = ""
+	c.advanced = make(map[string]bool)
+	c.advancedRows = make(map[string]*ui.FieldState)
 	c.base = setting.Category{}
 	c.profile = setting.AgentProfile{Category: "crafter"}
 	settings := c.model.AppSettings().Agents
@@ -325,6 +332,7 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	c.model.categories[catAgents].Form = c.draft
 	c.model.draftParent = c.parentKind()
 	c.model.syncAgentConnection(catAgents)
+	c.model.syncRankerForm(c.draft)
 	c.model.syncSuggestionConnection()
 	c.draft.OnChanged(c.fieldChanged)
 	if c.roleIndex != catAutoReviewPolicy {
@@ -368,6 +376,7 @@ func (c *agentCatalog) fieldChanged(id string) {
 	defer func() { c.changing = nested }()
 	if id == fieldRankerAccount {
 		c.draft.SetValue(fieldRankerModel, ui.StringValue(""))
+		c.model.syncRankerForm(c.draft)
 	}
 	if id == "agent-role" {
 		c.model.syncAgentConnection(catAgents)
@@ -399,6 +408,7 @@ func (c *agentCatalog) fieldChanged(id string) {
 		c.draft.Commit()
 		c.model.changed(typedField(c.draft.Field(id)))
 	}
+	c.refreshAdvancedSummaries()
 }
 
 // autoApply reports an editor for an existing agent or role. A new or cloned
@@ -412,7 +422,9 @@ func (c *agentCatalog) refreshToolLimits() {
 	c.refreshCapabilityLimits()
 }
 
-func (c *agentCatalog) setPage(page string) {
+func (c *agentCatalog) setPage(page string) { c.setPageWith(page, "", false) }
+
+func (c *agentCatalog) setPageWith(page, focus string, keepScroll bool) {
 	thirdLabel := "Tool Access"
 	if c.roleIndex == catAutoReviewPolicy {
 		thirdLabel = "Review"
@@ -436,20 +448,37 @@ func (c *agentCatalog) setPage(page string) {
 		return
 	}
 	var fields []*ui.FieldState
-	for _, field := range c.draft.Fields() {
-		isPrompt := field.ID == "agent-instructions" || field.ID == "agent-description"
-		isReview := c.roleIndex == catAutoReviewPolicy && strings.HasPrefix(field.ID, "auto-permission-")
-		isTools := isReview || strings.HasPrefix(field.ID, "agent-tool") || strings.HasPrefix(field.ID, "agent-skill") || strings.HasPrefix(field.ID, "agent-access") || field.ID == "agent-file-ownership"
-		isSuggest := suggestionField(field.ID)
-		if page == "instructions" && isPrompt || page == "tools" && isTools || page == "suggestions" && isSuggest ||
-			page == "model" && !isPrompt && !isTools && !isSuggest {
-			fields = append(fields, field)
+	if page == "model" {
+		fields = c.modelPageFields(false)
+	} else {
+		for _, field := range c.draft.Fields() {
+			isPrompt := field.ID == "agent-instructions" || field.ID == "agent-description"
+			isReview := c.roleIndex == catAutoReviewPolicy && strings.HasPrefix(field.ID, "auto-permission-")
+			isTools := isReview || strings.HasPrefix(field.ID, "agent-tool") || strings.HasPrefix(field.ID, "agent-skill") || strings.HasPrefix(field.ID, "agent-access") || field.ID == "agent-file-ownership"
+			isSuggest := suggestionField(field.ID)
+			if page == "instructions" && isPrompt || page == "tools" && isTools || page == "suggestions" && isSuggest {
+				fields = append(fields, field)
+			}
 		}
+	}
+	offset := 0
+	if keepScroll && c.form.Scroll() != nil {
+		offset = c.form.Scroll().Offset()
 	}
 	form := formModel(fields...)
 	form.OnChanged(c.fieldChanged)
 	c.form.SetForm(form, "", "")
-	c.form.Scroll().ScrollTo(0)
+	if scroll := c.form.Scroll(); scroll != nil {
+		if keepScroll {
+			scroll.ScrollTo(offset)
+			c.form.Layout(ui.LayoutContext{}, c.form.Bounds())
+		} else {
+			scroll.ScrollTo(0)
+		}
+	}
+	if focus != "" {
+		c.form.FocusField(focus)
+	}
 }
 
 func (c *agentCatalog) dirty() bool {
@@ -580,13 +609,17 @@ func (c *agentCatalog) commit(reveal bool) bool {
 	if c.roleIndex >= 0 {
 		if c.roleIndex == catMemory {
 			ranker := c.rankerSettings()
-			if err := ranker.Validate(); err != nil {
+			parent := c.model.memoryRankerParent()
+			if err := ranker.Resolve(parent.account, parent.model).Validate(); err != nil {
 				c.notice = ""
+				resolved := ranker.Resolve(parent.account, parent.model)
 				id := fieldRankerAccount
-				if ranker.AccountID != "" {
+				if resolved.AccountID != "" {
 					id = fieldRankerModel
 				}
-				c.draft.Field(id).Errors = []string{usertext.Reason(err)}
+				if field := c.draft.Field(id); field != nil {
+					field.Errors = []string{usertext.Reason(err)}
+				}
 				c.revealInvalid(reveal, "model", id)
 				return false
 			}
@@ -629,6 +662,9 @@ func (c *agentCatalog) commit(reveal bool) bool {
 func (c *agentCatalog) revealInvalid(reveal bool, page, fieldID string) {
 	if !reveal {
 		return
+	}
+	if page == "model" {
+		c.expandSectionForField(fieldID)
 	}
 	c.setPage(page)
 	c.form.FocusField(fieldID)
@@ -853,6 +889,9 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 	case "agents.tool-search.enter":
 		c.owner.focusID(c.form.ID())
 		c.form.FocusFirst()
+	case actionAgentAdvanced:
+		c.toggleAdvanced(action.Payload)
+		return result
 	case "form.changed":
 		if c.draft != nil {
 			switch action.Payload {
@@ -864,6 +903,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 			case fieldSuggestAccount, fieldRankerAccount:
 				result.Cmd = c.model.syncSecondaryAccount()
 			}
+			c.revealHiddenError()
 		}
 	case "agents.add":
 		result.Cmd = c.begin("", false)

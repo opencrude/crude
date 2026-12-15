@@ -1034,7 +1034,7 @@ func (ff *FormField) paintNavBox(buf *surface.CellBuffer, x, y, w int, focused b
 	if !ff.field.Button && len(ff.field.Columns) == 0 {
 		ink = muted
 	}
-	chevron := string(FirstRune(DefaultGlyphsFromTokens(ff.tokens).TreeCollapsed, '▸'))
+	chevron := ff.navigationGlyph()
 	buf.WriteString(x+1, y, rendering.TruncateVisual(summary, max(1, w-4), "…"), ink, box, 0)
 	arrow := muted
 	if focused {
@@ -1463,7 +1463,7 @@ func (ff *FormField) paintCompactRow(buf *surface.CellBuffer, x, y, width int, c
 	if focused {
 		labelFG = ff.tokensColor(ColorAccent, labelFG)
 	}
-	chevron := string(FirstRune(DefaultGlyphsFromTokens(ff.tokens).TreeCollapsed, '▸'))
+	chevron := ff.navigationGlyph()
 	chevronW := rendering.VisibleWidth(chevron)
 	if ff.field.Type == FieldNav && chevronW > 0 && chevronW <= width {
 		chevronFG := muted
@@ -1833,6 +1833,16 @@ func (ff *FormField) inheritedSuffix() string {
 		return "inherited from " + ff.field.InheritedFrom
 	}
 	return "inherited"
+}
+
+// navigationGlyph is the trailing mark of a FieldNav row: a disclosure
+// chevron points down while its advanced fields are open.
+func (ff *FormField) navigationGlyph() string {
+	g := DefaultGlyphsFromTokens(ff.tokens)
+	if ff.field != nil && ff.field.Expanded {
+		return string(FirstRune(g.TreeExpanded, '▾'))
+	}
+	return string(FirstRune(g.TreeCollapsed, '▸'))
 }
 
 func (ff *FormField) navDetail() string {

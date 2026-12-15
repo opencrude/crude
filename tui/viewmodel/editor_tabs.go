@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -362,11 +361,7 @@ func (m *App) closeEditorTabForce(path string) {
 	// switcher has already advanced ActiveIndex; the next call to
 	// handleTabSwitch() will look up the new active path in the map.
 	m.handleTabSwitch()
-
-	if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" {
-		m.openLauncher()
-		m.LastInteractionTime = time.Now()
-	}
+	m.showLauncherIfEmpty()
 }
 
 // A writer can settle after the user moves the waiting tab or opens another

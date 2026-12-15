@@ -33,11 +33,11 @@ func (m *Model) rankerFields() []*ui.FieldState {
 	k := ui.NumberFieldState("ranker-top_k", "Add up to", r.TopK, "memories", "Add fewer memories when none of the others would help.")
 	k.Validator = numberRange(1, setting.MaxRankedMemories)
 	account := ui.SelectFieldState(fieldRankerAccount, "Ranking account", r.AccountID, m.accountOptions(r.AccountID),
-		"Ranking uses only this account, not the Memory Agent's. It sends task, action and memory excerpts.")
-	account.Placeholder = "Choose an account"
+		"Leave empty to use Errand's account and model. Ranking sends task, action and memory excerpts.")
+	account.Placeholder = "Use Errand"
 	model := ui.ModelFieldState(fieldRankerModel, "Ranking model", r.Model, nil,
-		"A fast decision model or chat model. Choose one from the list or enter its exact ID.")
-	model.Placeholder = "Choose or enter a model ID"
+		"Leave empty to use Errand's model. A fast decision model or chat model works.")
+	model.Placeholder = "Use Errand's model"
 	// Ranking is a separate job: while an agent works, it picks saved
 	// memories for the next step. It never writes memories.
 	return []*ui.FieldState{ui.SeparatorFieldState("ranking", "Memory ranking"),

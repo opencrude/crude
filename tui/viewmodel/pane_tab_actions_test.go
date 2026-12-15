@@ -35,15 +35,15 @@ func TestEmptySplitCloseButton(t *testing.T) {
 			painted := strings.Split(paneJourneyText(app, body), "\n")
 			px, py := -1, -1
 			for row, text := range painted {
-				if col := strings.Index(text, "[ Close Pane ]"); col >= 0 {
-					px, py = body.X+col+2, body.Y+row
+				if col := strings.Index(text, "Close pane"); col >= 0 {
+					px, py = body.X+col+1, body.Y+row
 					break
 				}
 			}
 			if px < 0 {
-				t.Fatalf("empty split did not paint Close Pane:\n%s", strings.Join(painted, "\n"))
+				t.Fatalf("empty split did not paint Close pane:\n%s", strings.Join(painted, "\n"))
 			}
-			for _, action := range []string{"New Session", "Open File"} {
+			for _, action := range []string{"New agent", "Open file", "Restore agent"} {
 				if !strings.Contains(strings.Join(painted, "\n"), action) {
 					t.Fatalf("empty split lost %q", action)
 				}
@@ -66,14 +66,40 @@ func TestEmptySplitCloseButton(t *testing.T) {
 				app.Win.ActiveGroup() != home || !app.launcherHostVisible() {
 				t.Fatal("closing an empty pane did not return to the remaining workspace home")
 			}
-			if strings.Contains(paneJourneyText(app, app.panes.layout.groups[home].body), "[ Close Pane ]") {
-				t.Fatal("unsplit workspace home offers a Close Pane button")
+			if strings.Contains(paneJourneyText(app, app.panes.layout.groups[home].body), "Close pane") {
+				t.Fatal("unsplit workspace home offers a Close pane action")
 			}
 			paneJourneyKey(app, 'w', tea.ModCtrl)
 			if app.Quit || app.Win.ActiveGroup() != home || !app.launcherHostVisible() {
 				t.Fatal("Close on unsplit workspace home quit the app or changed the layout")
 			}
 		})
+	}
+}
+
+func TestEmptyPaneRestoreAgentOpensAgentPicker(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	defer ws.Close()
+	paneJourneySize(app, 120, 40)
+	app.AddOrchestrator("keep")
+	app.AddOrchestrator("hidden")
+	app.minimizeAgent("hidden")
+	paneJourneyKey(app, 'l', tea.ModCtrl|tea.ModAlt)
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	runAppCommand(t, app, cmd)
+	if app.LastContextMenu == nil || app.LastContextMenu.Title != "Restore agent" {
+		t.Fatalf("Restore agent did not open the agent picker: %+v", app.LastContextMenu)
+	}
+	found := false
+	for _, section := range app.LastContextMenu.Sections {
+		for _, item := range section.Items {
+			if item.ID == "agent:hidden" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("Restore agent picker lost the minimized agent: %+v", app.LastContextMenu.Sections)
 	}
 }
 

@@ -887,18 +887,23 @@ stops its automatic jobs and recall without deleting stored memories.
 **Agents › Memory Agent › Model** has two sections. **Learning and tidying**
 is the Memory Agent itself: it writes and tidies memories after turns with the
 account and model above. **Memory ranking** is a separate job: while an agent
-works, it adds the saved memories that help with the next step. It has its own
-**Rank memories** switch, **Ranking account** and **Ranking model**, and never
-uses the Memory Agent's account. Choose a model from that account’s list,
-or enter its exact ID if it is not listed. The model can be a decision model
-or an ordinary chat model; see **Model type** below. Crude does not fall back to
-chat or another account. Use an API key or a local unauthenticated service. Explicit no-storage policies that the decision endpoint
-cannot enforce stop the request. Turning this on permits sending
-short task, action, result and memory excerpts to that account. It is off by
-default. Set **Check every** to one or more completed tool rounds (default 3)
-and **Add up to** to 1–8 memories (default 2). Settings apply to root and child
-runs, independent of delegation. The existing recall switch and turn limits
-still apply. A failed check leaves the agent running and posts a notice.
+works, it adds the saved memories that help with the next step. **Rank
+memories** is visible; its details stay behind a collapsed **Advanced** row that
+names the active choice (for example `Uses Errand · <model>`). Open
+**Advanced** to change **Ranking account**, **Ranking model**, **Model type**,
+**Check every** and **Add up to**. An empty **Ranking account** and
+**Ranking model** use Errand's saved connection and model. Choosing another
+account requires its own model: choose one from that account’s list, or enter
+its exact ID if it is not listed. The model can be a decision model or an
+ordinary chat model; see **Model type** below. Crude does not fall back to chat
+or another account. Use an API key or a local unauthenticated service.
+Explicit no-storage policies that the decision endpoint cannot enforce stop the
+request. Turning this on permits sending short task, action, result and memory
+excerpts to that account. It is off by default. Set **Check every** to one or
+more completed tool rounds (default 3) and **Add up to** to 1–8 memories
+(default 2). Settings apply to root and child runs, independent of delegation.
+The existing recall switch and turn limits still apply. A failed check leaves
+the agent running and posts a notice.
 
 Recall finds memories by meaning-bearing words, not exact spelling: the search
 index stems words ("edits" meets "edit"), and the words of the request come

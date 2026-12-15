@@ -348,6 +348,37 @@ func (m *Model) syncAgentConnection(category int) {
 	}
 }
 
+// errandConnection is Errand's effective connection: its saved account and
+// model, following Main Agent and the ChatGPT background default exactly as
+// the Agents list resolves them.
+func (m *Model) errandConnection() agentConnection {
+	if m.agents == nil {
+		return agentConnection{}
+	}
+	cfg := m.agents.Categories[setting.ErrandRoleID]
+	model, kind := cfg.Model, parentMainErrand
+	if cfg.Inherit == setting.AgentInheritMain {
+		model, kind = "", parentMain
+	}
+	return resolveAgentConnection(cfg.AccountID, model, m.parentFor(kind, ""))
+}
+
+// memoryRankerParent is Errand as memory ranking inherits it. Ranking is a
+// background job: a different account must choose its own model.
+func (m *Model) memoryRankerParent() *agentParent {
+	conn := m.errandConnection()
+	return &agentParent{name: setting.ErrandName, account: conn.account, model: conn.model, sameAccount: true}
+}
+
+// syncRankerForm refreshes the Memory ranking account and model rows against
+// Errand's effective connection and the selected ranking account's catalog.
+func (m *Model) syncRankerForm(form *ui.FormModel) {
+	if form == nil || form.Field(fieldRankerAccount) == nil || form.Field(fieldRankerModel) == nil {
+		return
+	}
+	m.syncConnection(form, fieldRankerAccount, fieldRankerModel, m.memoryRankerParent())
+}
+
 // suggestionParent is Errand as its open editor would run: the Model tab's
 // choices, else Main Agent's. Suggestions use the same account and model.
 func (m *Model) suggestionParent() *agentParent {

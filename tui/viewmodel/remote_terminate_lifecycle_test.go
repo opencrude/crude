@@ -74,6 +74,14 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("Terminate took %v to reach every shell", elapsed)
 	}
+	remoteJourneyUntil(t, shells, func() bool {
+		for _, shell := range shells {
+			if shell.app.launcher.screen == nil || !shell.app.mainAreaEmpty() {
+				return false
+			}
+		}
+		return true
+	})
 	// Late cancellation events from the stopped run must not resurrect the
 	// agent or desynchronize either replica.
 	settle := time.Now().Add(500 * time.Millisecond)

@@ -166,6 +166,28 @@ func (m *App) closeEmptyPane(group window.GroupID) {
 	m.forceFrame()
 }
 
+// openRestoreAgentForGroup opens the shared minimized/previous agent picker
+// for an empty pane, so reopening one puts it in that pane next.
+func (m *App) openRestoreAgentForGroup(group window.GroupID) tea.Cmd {
+	if m.Win == nil || !m.Win.HasGroup(group) {
+		return nil
+	}
+	menu := m.restoreAgentMenu(group)
+	if !menu.HasRows() {
+		if m.Feedback != nil {
+			m.Feedback.NotifyInfo("No agents to restore.")
+		}
+		return nil
+	}
+	x, y := m.width/2, max(0, m.height/3)
+	if p := m.ensureMainPanes(); p != nil {
+		if g := p.groups[group]; g != nil && !g.body.Empty() {
+			x, y = g.body.X+min(8, max(0, g.body.W/2)), g.body.Y+min(2, max(0, g.body.H-1))
+		}
+	}
+	return m.openContextMenuState(tea.Mouse{X: x, Y: y}, menu)
+}
+
 // openMainPaneMenu keeps compacted groups reachable by mouse as well as keys.
 func (m *App) openMainPaneMenu() tea.Cmd {
 	menu := &ui.ContextMenuState{Title: "Panes", Sections: []ui.ContextMenuSection{{}}}
@@ -646,6 +668,8 @@ func (m *App) handleMainPaneCommand(id string) (tea.Cmd, bool) {
 		return m.launcherNewSession(), true
 	case "pane.open-file":
 		m.openPaneFilePicker(m.Win.ActiveGroup())
+	case "pane.restore-agent":
+		m.openRestoreAgentForGroup(m.Win.ActiveGroup())
 	case "pane.grow", "pane.shrink":
 		delta := 3
 		if id == "pane.shrink" {
@@ -704,7 +728,7 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 			m.closeEmptyPane(group)
 		}
 		return nil, true
-	case "tabs.new", "tabs.new-buffer", "pane.new-session", "pane.open-file":
+	case "tabs.new", "tabs.new-buffer", "pane.new-session", "pane.open-file", "pane.restore-agent":
 		group, ok := a.Payload.(window.GroupID)
 		if !ok {
 			group = m.Win.ActiveGroup()
@@ -719,6 +743,9 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 		if a.ID == "pane.open-file" {
 			m.openPaneFilePicker(group)
 			return nil, true
+		}
+		if a.ID == "pane.restore-agent" {
+			return m.openRestoreAgentForGroup(group), true
 		}
 		return m.launcherNewSession(), true
 	case "tabs.activate", "tabs.close", "tabs.enter":

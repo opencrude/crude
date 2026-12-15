@@ -2396,11 +2396,7 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 			m.minimizeAgent(agentID)
 		}
 		m.handleTabSwitch()
-		if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" {
-			m.openLauncher()
-			m.LastInteractionTime = time.Now()
-			return nil
-		}
+		m.showLauncherIfEmpty()
 		return nil
 	}
 
@@ -2429,9 +2425,7 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 
 	m.Win.CloseTab(index)
 	m.handleTabSwitch()
-	if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" {
-		m.openLauncher()
-	}
+	m.showLauncherIfEmpty()
 	return nil
 }
 

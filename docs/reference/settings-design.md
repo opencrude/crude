@@ -141,17 +141,28 @@ through the core instead of re-deriving cards in the catalog-less shell.
 The shared Model dropdown filters the selected account’s catalog. Typing or pasting
 an unlisted ID adds a **Use …** choice, even if the catalog is empty. Enter commits
 the highlighted choice; filtering alone never changes the saved model.
-The model page puts Speed beside Account, Model and Thinking, before the longer
-capability section. Named agents label the inherited Speed Role. **Enabled** is
-the first row of every agent's Model page (Main Agent has none), because it
-decides whether the rest applies. An empty Account or Model always says what it
-uses, in the same words on both rows: `<account name> · <Parent>` and
+The model page puts Speed beside Account, Model and Thinking. Named agents label
+the inherited Speed Role. **Enabled** is the first row of every agent's Model
+page (Main Agent has none), because it decides whether the rest applies. An
+empty Account or Model always says what it uses, in the same words on both
+rows: `<account name> · <Parent>` and
 `<model ID> · <Parent>`, with the same choice first in the list
 (`syncConnection`). Researcher, Crafter and Errand follow Main Agent, named
 agents their role, Memory Agent and Auto Review follow Errand, and Errand's
 suggestions follow its Model tab. With nothing to inherit the rows say
 **Choose an account** and **Choose or enter a model ID**; agent rows never say
 Not set. An account that no longer exists is **Removed account**, never an ID.
+
+**Model capabilities**, **Context management**, **Sampling** and Memory
+ranking's details each start collapsed behind one **Advanced** disclosure row.
+The row carries a live summary of the current values (for example
+`Context 128,000 · Output 8,192 · Images, PDF`,
+`Compact at 80% · Keep older 4,096`, or `Temperature 0.4 · Top P 0.9`), and its
+chevron points down while the section is open. A collapsed row shows any error
+from its hidden fields; a failed edit that lands in a hidden section opens that
+section automatically. Page Find searches inside collapsed sections and opens
+the owning section when jumping to a result. Empty values keep using the model
+card or provider default.
 
 ## Collections (list → detail)
 

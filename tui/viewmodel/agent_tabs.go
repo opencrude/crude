@@ -135,11 +135,20 @@ func (m *App) terminateAgent(agentID string) tea.Cmd {
 	m.cleanupAgent(agentID)
 	m.handleTabSwitch()
 	m.refreshActivityList()
-	if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" {
-		m.openLauncher()
-		m.LastInteractionTime = time.Now()
-	}
+	m.showLauncherIfEmpty()
 	return nil
+}
+
+// showLauncherIfEmpty returns the docked main area to the workspace launcher
+// when no tab remains there. Tabs in windows do not hide it. This reads local
+// tab state, not the connected replica's inventory: the core removes a
+// terminated agent asynchronously after the shell has already closed its tab.
+func (m *App) showLauncherIfEmpty() {
+	if m == nil || m.Win == nil || m.launcher.screen != nil || !m.mainAreaEmpty() {
+		return
+	}
+	m.openLauncher()
+	m.LastInteractionTime = time.Now()
 }
 
 // restoreAgent re-surfaces a minimized agent and focuses its tab.
@@ -186,7 +195,14 @@ func (m *App) cleanupAgent(agentID string) {
 	}
 	m.ws.CloseAgent(agentID)
 	if m.ws.AgentMgr() != nil {
-		m.AgentView.ForgetSubtree(m.ws.AgentMgr().Node(agentID))
+		if _, remote := m.ws.(shellport.Replica); remote {
+			// A connected shell keeps the replica node until the core publishes
+			// its removal. Hide it now so default visibility cannot reopen a tab
+			// or keep mainAreaEmpty looking occupied in the meantime.
+			m.AgentView.SetHidden(agentID, true)
+		} else {
+			m.AgentView.ForgetSubtree(m.ws.AgentMgr().Node(agentID))
+		}
 		m.ws.ForgetAgentInventory(agentID)
 	}
 
@@ -392,6 +408,7 @@ func (m *App) syncAgentWindowTabs() {
 		m.EditorState.TabSnapshotCache = ""
 		m.keepWindowTab(preserveTab)
 		m.handleTabSwitch()
+		m.showLauncherIfEmpty()
 		return
 	}
 

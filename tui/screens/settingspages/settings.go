@@ -2003,6 +2003,9 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 	if m.isAgentCategory(category) && fieldID == fieldModel {
 		m.syncAgentConnection(category)
 	}
+	if category == catAgents && fieldID == fieldRankerAccount {
+		m.syncRankerForm(m.categories[catAgents].Form)
+	}
 	if (m.isAgentCategory(category) || category == catMemory) && fieldID == fieldModel {
 		m.autofillCapabilities(category)
 		return

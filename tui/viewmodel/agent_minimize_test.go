@@ -108,6 +108,9 @@ func TestTerminateAgentCancelsAndRemoves(t *testing.T) {
 	if app.Win.TabCount() != 0 {
 		t.Fatalf("terminate must close the tab, tabs=%d", app.Win.TabCount())
 	}
+	if app.launcher.screen == nil || !app.mainAreaEmpty() {
+		t.Fatal("terminating the only agent did not show the workspace launcher")
+	}
 }
 
 // Minimizing a parent takes its sub-agents with it so a restored

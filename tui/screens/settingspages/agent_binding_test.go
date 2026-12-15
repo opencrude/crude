@@ -115,7 +115,8 @@ func TestAgentEditorsStartWithEnabledAndNameInheritedChoicesTheSameWay(t *testin
 	c.back()
 }
 
-// Memory ranking is a separate job with its own account; the page says so.
+// Memory ranking is a separate job whose details stay behind Advanced and
+// inherit Errand while its own account and model are empty.
 func TestMemoryAgentPageSeparatesRankingFromTheAgent(t *testing.T) {
 	cfg := agentBindingFixture()
 	cfg.Memory.Ranker = setting.MemoryRanker{Enabled: "on", AccountID: "other-account", Model: "example-decider"}
@@ -123,17 +124,54 @@ func TestMemoryAgentPageSeparatesRankingFromTheAgent(t *testing.T) {
 	s := NewSurface(theme.DefaultDark(), m)
 	openAgent(s, "role/memory")
 	var order []string
-	for _, field := range s.agents.draft.Fields() {
-		if s.agents.form.Field(field.ID) != nil {
+	for _, field := range s.agents.form.FieldStates() {
+		if field.Type != ui.FieldSeparator && field.Label != "" {
 			order = append(order, field.Label)
 		}
 	}
-	want := []string{"Enabled", "Learning and tidying", "Account", "Model", "Thinking", "Speed", "Memory ranking", "Rank memories", "Ranking account", "Ranking model"}
-	if len(order) < len(want) || !slices.Equal(order[:len(want)], want) {
-		t.Fatalf("Memory Agent rows = %q", order)
+	want := []string{"Enabled", "Account", "Model", "Thinking", "Speed", "Rank memories", "Advanced", "Advanced", "Advanced", "Advanced"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("Memory Agent mounted rows = %q, want %q", order, want)
 	}
-	if got := s.agents.draft.Field(fieldRankerAccount); got.Value.String() != "other-account" || got.Placeholder != "Choose an account" {
+	if s.agents.form.Field(fieldRankerAccount) != nil || s.agents.form.Field(fieldRankerModel) != nil || s.agents.form.Field(fieldCtxWindow) != nil {
+		t.Fatal("optional section fields are visible before opening Advanced")
+	}
+	c := s.agents
+	openRanking := ui.Action{ID: actionAgentAdvanced, Payload: agentAdvancedPrefix + agentSectionRanking}
+	c.HandleAction(ui.EventContext{}, openRanking)
+	if got := s.agents.draft.Field(fieldRankerAccount); got.Value.String() != "other-account" || got.Placeholder != "Example account · Errand" {
 		t.Fatalf("ranking account = %+v", got)
+	}
+	if got := s.agents.draft.Field(fieldRankerModel); got.Placeholder != "Choose or enter a model ID" {
+		t.Fatalf("ranking on another account offered Errand's model: %q", got.Placeholder)
+	}
+	if summary := c.advancedRows[agentSectionRanking].Columns; len(summary) != 1 || summary[0] != "Other account · example-decider" {
+		t.Fatalf("ranking summary = %q", summary)
+	}
+	c.HandleAction(ui.EventContext{}, openRanking)
+	if s.agents.form.Field(fieldRankerAccount) != nil {
+		t.Fatal("collapsing Advanced left ranking fields visible")
+	}
+	// With no chosen account, ranking names Errand's saved account and model.
+	cfg.Memory.Ranker.AccountID, cfg.Memory.Ranker.Model = "", ""
+	cfg.Agents.Categories[setting.ErrandRoleID] = setting.Category{AccountID: "example-account", Model: "example-errand-model"}
+	cfg.Memory.MemoryCategory = setting.Category{}
+	m = New(theme.DefaultDark(), cfg, nil)
+	s = NewSurface(theme.DefaultDark(), m)
+	openAgent(s, "role/memory")
+	c = s.agents
+	c.HandleAction(ui.EventContext{}, openRanking)
+	if got := c.draft.Field(fieldRankerAccount); got.Placeholder != "Example account · Errand" {
+		t.Fatalf("empty ranking account placeholder = %q", got.Placeholder)
+	}
+	if got := c.draft.Field(fieldRankerModel); got.Placeholder != "example-errand-model · Errand" {
+		t.Fatalf("empty ranking model placeholder = %q", got.Placeholder)
+	}
+	if got := c.draft.Field(fieldRankerModel).Options; len(got) == 0 || got[0].ID != "" || got[0].Detail != "example-errand-model" {
+		t.Fatalf("ranking model picker has no Errand inheritance choice: %+v", got)
+	}
+	if summary := c.advancedRows[agentSectionRanking].Columns; len(summary) != 1 || summary[0] != "Uses Errand · example-errand-model" {
+		t.Fatalf("inherited ranking summary = %q", summary)
 	}
 }
 
@@ -215,6 +253,7 @@ func TestInvalidAgentValueStaysEditable(t *testing.T) {
 	host.Resize(110, 30)
 	host.Layout()
 	host.Focus(s.agents.form.ID())
+	s.agents.HandleAction(ui.EventContext{}, ui.Action{ID: actionAgentAdvanced, Payload: agentAdvancedPrefix + agentSectionCapabilities})
 	s.agents.form.FocusField("model-context-window")
 	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	host.Handle(tea.PasteMsg{Content: "not-a-number"})

@@ -445,8 +445,8 @@ func TestMainPaneEmptyButtonsHaveVisibleInk(t *testing.T) {
 			app.forceFrame()
 			_ = app.View()
 			g := app.panes.layout.groups[app.Win.ActiveGroup()]
-			for _, b := range g.empty.buttons {
-				r := b.Bounds()
+			for i, action := range g.empty.actions {
+				r := g.empty.actionRects[i]
 				found := false
 				for x := g.body.X + r.X; x < g.body.X+r.X+r.W; x++ {
 					c := app.mainSurf.Buffer().Get(x, g.body.Y+r.Y)
@@ -455,7 +455,19 @@ func TestMainPaneEmptyButtonsHaveVisibleInk(t *testing.T) {
 					}
 				}
 				if !found {
-					t.Fatalf("button %s has invisible ink", b.Semantics().Label)
+					t.Fatalf("empty pane action %s has invisible ink", action.label)
+				}
+			}
+			if r := g.empty.actionRects[0]; !r.Empty() {
+				c := app.mainSurf.Buffer().Get(g.body.X+r.X+r.W-1, g.body.Y+r.Y+r.H-1)
+				if c.BG != app.rootHost.Tokens().Color(ui.ColorPopupSubtleBg) {
+					t.Fatalf("focused action background is misaligned: %+v", c)
+				}
+			}
+			if r := g.empty.footerRect; !r.Empty() {
+				c := app.mainSurf.Buffer().Get(g.body.X+r.X, g.body.Y+r.Y)
+				if c.BG != app.rootHost.Tokens().Color(ui.ColorBg) {
+					t.Fatalf("pane footer background is misaligned: %+v", c)
 				}
 			}
 		})

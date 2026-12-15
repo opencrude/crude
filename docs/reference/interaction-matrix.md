@@ -106,7 +106,7 @@ on return or restart. Header telemetry follows the focused group.
 | Previous / next pane | Alt+[ / Alt+] | Visual leaf order; remains available in compact presentation |
 | Grow / shrink pane | Ctrl+Alt+= / Ctrl+Alt+- | Shared split sizing with minimum bounds |
 | New Session in Pane | Group +; Ctrl+Alt+N; Ctrl+T then N/+ | + sits after content-sized tabs, pinned at the trailing edge during overflow |
-| Empty split actions | **New Session** / **Open File** / **Close Pane**; N / O; Ctrl+W closes the empty split | Tab/Shift+Tab chooses and Enter/Space activates; workspace home does not offer Close Pane |
+| Empty split actions | **New agent** / **Open file** / **Restore agent** / **Close pane**; N / O / R / C; Ctrl+W closes the empty split | Tab/Shift+Tab or arrow keys choose and Enter/Space activates; workspace home does not offer Close pane |
 | Reorder tab | Drag tab along its own strip | Other tabs slide aside with a short ease-out; no split preview while the pointer stays on the strip; release moves only the order |
 | Move tab | Drag tab off its strip to a body center or another group's strip | Off its strip the tab becomes the shared drag ghost at the pointer, which states the drop (**Move tab here**, **Split right**, **Drop on a pane**). Existing identity moves; strip drop inserts before hit tab or appends; empty source collapses |
 | Edge split preview | Drag to left/right/top/bottom body edge | The exact resulting area is tinted with ColorHover and outlined in the accent color until release; the ghost names the split. Esc or release outside a valid target cancels; floating windows are not drop targets |

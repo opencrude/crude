@@ -232,6 +232,9 @@ func TestConnectedAgentsInvalidValueRemainsEditable(t *testing.T) {
 	}
 	body := one.app.activeSettingsPage()
 	index := body.Model().SelectedCategory()
+	if r := invoke("settings/agents/form/agent-advanced/capabilities", ui.ControlOperation{Verb: "activate"}); r.State != control.Applied && r.State != control.Admitted {
+		t.Fatalf("opening model capabilities: %+v", r)
+	}
 	if r := invoke("settings/agents/form/model-context-window", ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"not-a-number"`)}); r.State != control.Applied {
 		t.Fatal(r)
 	}

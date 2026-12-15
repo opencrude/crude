@@ -66,11 +66,16 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 		return nil, nil
 	}
 	s.mu.Lock()
+	cfg := s.cfg
 	settings, store, revision := s.memorySettingsLocked(), s.memoryStore, s.settingsRevision
 	s.mu.Unlock()
 	r := settings.Ranker.WithDefaults()
 	if !settings.AutoRecallEnabled() || r.Enabled != "on" {
 		return nil, nil
+	}
+	if cfg != nil {
+		errand := cfg.CategoryConfig(CategoryErrand)
+		r = r.Resolve(errand.AccountID, errand.Model)
 	}
 	if err := r.Validate(); err != nil {
 		return nil, err
@@ -150,8 +155,8 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 	}
 	s.mu.Lock()
 	var conn *provider.Provider
-	if now := s.memorySettingsLocked(); s.settingsRevision == revision && s.cfg != nil && now.AutoRecallEnabled() && now.Ranker == settings.Ranker && s.memoryStore == store {
-		conn, err = s.cfg.providerForCategory(CategoryConfig{AccountID: r.AccountID, Model: r.Model})
+	if now := s.memorySettingsLocked(); s.settingsRevision == revision && cfg != nil && s.cfg == cfg && now.AutoRecallEnabled() && now.Ranker == settings.Ranker && s.memoryStore == store {
+		conn, err = cfg.providerForCategory(CategoryConfig{AccountID: r.AccountID, Model: r.Model})
 	}
 	s.mu.Unlock()
 	if err != nil || conn == nil {

@@ -263,6 +263,53 @@ func TestRankedMemoryAbstentionDisableAndRevisionFence(t *testing.T) {
 	}
 }
 
+// Memory ranking with no account or model follows Errand's effective
+// connection, including its endpoint, credential and model.
+func TestRankerInheritsErrandConnection(t *testing.T) {
+	store := newTestMemoryStore(t)
+	if _, err := store.Remember(t.Context(), memory.Record{Title: "spindle", Content: "Check runout"}); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	var gotModel, gotAuth, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+		var body struct{ Model, Input string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		gotModel = body.Model
+		fmt.Fprint(w, `{"answers":[{"type":"predicate","name":"m0","probability":0.95}]}`)
+	}))
+	defer srv.Close()
+	cfg := modelAttributionConfig(srv.URL, "main-model")
+	profile := cfg.Agents.Profiles[cfg.Agents.ActiveProfile]
+	profile.Categories[CategoryErrand] = CategoryConfig{AccountID: "account", Model: "errand-model"}
+	cfg.Agents.Profiles[cfg.Agents.ActiveProfile] = profile
+	cfg.Memory.Ranker = setting.MemoryRanker{Enabled: "on", ModelType: setting.ModelTypeDecision, EveryActions: 1}
+	s := &Session{cfg: cfg, memoryStore: store}
+	active := []provider.ChatMessage{provider.NewTextMessage("user", "spindle")}
+	batch := []provider.ChatMessage{
+		{Role: "assistant", ToolCalls: []provider.ToolCall{{ID: "1", Function: provider.FunctionCall{Name: "read_file", Arguments: `{"path":"spindle"}`}}}},
+		{Role: "tool", ToolCallID: "1", Content: "spindle"},
+	}
+	admit, err := s.rankActionMemories(t.Context(), "owner", ".", 1, active, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if admit == nil {
+		t.Fatal("expected pending memory")
+	}
+	if block, err := admit(); err != nil || block == "" {
+		t.Fatalf("missing inherited ranking block: %q, %v", block, err)
+	}
+	if calls.Load() != 1 || gotModel != "errand-model" || gotAuth != "Bearer test-key" || !strings.HasSuffix(gotPath, "/v1/decisions") {
+		t.Fatalf("ranking did not use Errand's connection: calls=%d path=%q model=%q auth=%q", calls.Load(), gotPath, gotModel, gotAuth)
+	}
+}
+
 func TestActionRankingUsesParallelOperationsNotWrapper(t *testing.T) {
 	batch := []provider.ChatMessage{{Role: "assistant", ToolCalls: []provider.ToolCall{{ID: "pair", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: `{"tool_uses":[{"recipient_name":"functions.read_file","parameters":{"path":"a.go"}},{"recipient_name":"functions.read_file","parameters":{"path":"b.go"}}]}`}}}}, {Role: "tool", ToolCallID: "pair", DisplayContent: `{"results":[{"recipient_name":"read_file","result":"ok"},{"recipient_name":"read_file","result":"missing fixture","error":true,"outcome":{"state":"error"}}]}`}}
 	state, paths := actionRankingState(nil, batch, ".", humanText)

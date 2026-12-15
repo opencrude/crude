@@ -88,7 +88,7 @@ func terminalFonts() fontSupport {
 	// font that Fontconfig selects for it. On macOS only Ghostty, with Crude
 	// RTL among its fallback families, is known to use an installed face.
 	if runtime.GOOS == "darwin" {
-		fonts.crude = ghostty && slices.ContainsFunc(families, func(family string) bool { return strings.EqualFold(family, crudeFamily) }) &&
+		fonts.crude = ghostty && slices.ContainsFunc(families, func(family string) bool { return listsFamily(family, crudeFamily) }) &&
 			installedCrudeFont(func(family string) []string { return macFontFiles(home, family) })
 	} else {
 		fonts.crude = installedCrudeFont(func(string) []string {
