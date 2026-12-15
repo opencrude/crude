@@ -95,6 +95,10 @@ root before calling the readers.
   not the normal replication loop. Closure/object signatures remain local port
   contracts; only detached typed payloads cross the wire.
 
+`RemoteAccessAdmin.RemoteCertificates` is an explicit host-local inventory read.
+It returns public identity metadata without private keys. The core independently
+refuses this call from browser, web and SSH attachments.
+
 ## Inventory
 
 ### `Runtime`

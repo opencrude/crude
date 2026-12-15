@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,7 +114,7 @@ func remotePairDevice(t *testing.T, h *coreRemote, address, name string) *remote
 	go func() {
 		link, result, err := coreclient.DialLink(ctx, address, remotelink.ClientConfig{
 			Identity: identity, CoreFingerprint: h.access.Fingerprint(), Pair: true, DeviceName: name,
-			Confirm: func(_ context.Context, sas remotelink.SAS) (bool, error) { shown <- sas; return true, nil },
+			Confirm: func(_ context.Context, sas remotelink.Comparison) (bool, error) { shown <- sas.SAS; return true, nil },
 		})
 		if link != nil {
 			_ = link.Close()
@@ -170,13 +171,53 @@ func remoteHostStatus(t *testing.T, client *coreclient.Client) error {
 	return client.Call(ctx, "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &out)
 }
 
+func TestPairingIPPrefersLAN(t *testing.T) {
+	ips := []netip.Addr{
+		netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("fe80::a"),
+		netip.MustParseAddr("0.0.0.0"), netip.MustParseAddr("::"),
+		netip.MustParseAddr("169.254.1.1"), netip.MustParseAddr("ff02::1"),
+		netip.MustParseAddr("fd00::7"), netip.MustParseAddr("203.0.113.1"),
+		netip.MustParseAddr("192.168.1.12"),
+	}
+	if pairingIP(ips[:6], false).IsValid() || pairingIP(ips[:7], true).IsValid() {
+		t.Fatal("unreachable host offered for pairing")
+	}
+	if pairingIP(ips[:7], false) != ips[6] || pairingIP(ips, false) != ips[8] || pairingIP(ips, true) != ips[8] {
+		t.Fatal("LAN address not preferred")
+	}
+}
+
+func TestWildcardPairingLinkUsesAnInterfaceIP(t *testing.T) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var available []net.IP
+	for _, addr := range addrs {
+		if ip, _, err := net.ParseCIDR(addr.String()); err == nil && ip.To4() != nil && ip.IsGlobalUnicast() {
+			available = append(available, ip)
+		}
+	}
+	if len(available) == 0 {
+		t.Skip("no LAN interface")
+	}
+	config := coreprotocol.RemoteAccessConfig{ListenAddress: "0.0.0.0:7340"}
+	link := publicAddress(config, "[::]:7340")
+	for _, ip := range available {
+		if link == "https://"+ip.String()+":7340/" {
+			return
+		}
+	}
+	t.Fatal("wildcard pairing link did not name an IPv4 interface")
+}
+
 func TestCoreRemoteDefaults(t *testing.T) {
 	config, err := remoteListenerConfig(network.Settings{})
 	if err != nil || config.Enabled || config.ListenAddress != "127.0.0.1:7340" || config.GracePeriod != 15*time.Minute {
 		t.Fatalf("default config=%+v err=%v", config, err)
 	}
-	name, err := os.Hostname()
-	if err != nil || name == "" {
+	name := pairingHost(true)
+	if name == "" {
 		name = "0.0.0.0"
 	}
 	for _, c := range []struct {
@@ -186,7 +227,8 @@ func TestCoreRemoteDefaults(t *testing.T) {
 	}{
 		{coreprotocol.RemoteAccessConfig{}, "127.0.0.1:7340", "http://127.0.0.1:7340/"},
 		{coreprotocol.RemoteAccessConfig{CertificateFile: "c", KeyFile: "k"}, "[::1]:7340", "https://[::1]:7340/"},
-		{coreprotocol.RemoteAccessConfig{}, "0.0.0.0:7340", "http://" + net.JoinHostPort(name, "7340") + "/"},
+		{coreprotocol.RemoteAccessConfig{}, "0.0.0.0:7340", "https://" + net.JoinHostPort(name, "7340") + "/"},
+		{coreprotocol.RemoteAccessConfig{}, "192.168.1.8:7340", "https://192.168.1.8:7340/"},
 		{coreprotocol.RemoteAccessConfig{PublicURL: "https://box.example.ts.net/crude/"}, "127.0.0.1:7340", "https://box.example.ts.net/crude/"},
 	} {
 		if got := publicAddress(c.config, c.address); got != c.want {
@@ -283,7 +325,7 @@ func TestCoreRemotePairServeAndDisable(t *testing.T) {
 	}{{false, "unknown_device"}, {true, "pairing_closed"}} {
 		_, _, err := coreclient.DialLink(t.Context(), address, remotelink.ClientConfig{
 			Identity: stranger, CoreFingerprint: h.access.Fingerprint(), Pair: c.pair, DeviceName: "Stranger",
-			Confirm: func(context.Context, remotelink.SAS) (bool, error) { return true, nil },
+			Confirm: func(context.Context, remotelink.Comparison) (bool, error) { return true, nil },
 		})
 		var refused *remotelink.RefusedError
 		if !errors.As(err, &refused) || refused.Code != c.code {

@@ -166,19 +166,22 @@ history; it does not resolve another configuration owner.
 
 **Add account** is a two-step wizard. Step 1 offers **ChatGPT** (browser
 sign-in) and **Custom** (your own server address) before the **Use an API key**
-list (OpenRouter, OpenAI, Anthropic, Google Gemini, DeepSeek, Mistral, Alibaba,
-each with the site that issues its keys). No sign-in action appears in step 1.
+list. The embedded catalog supplies each lab and its key site: OpenRouter,
+OpenAI, Anthropic, Google Gemini, DeepSeek, Mistral, Alibaba, Xiaomi MiMo,
+Z.AI, xAI, MiniMax, Groq and Ollama Cloud. No sign-in action appears in step 1.
+Use standard API keys. For subscription plans with a separate address, use
+**Custom** and the address and API format for that plan.
 Step 2 shows only what that choice needs: Sign in for ChatGPT, the key for a
 lab, or the server address, API format and an optional key for Custom. A lab's
-address stays under **Advanced**; to use another server, add a Custom account.
-**Connection → Check now** lists the models that the draft reaches; a failed
+address stays under **Advanced → Server and authentication**; to use another server, add a Custom account.
+**Check connection** lists the models that the draft reaches; a failed
 check shows the reason and does not block Add. Back and Esc return to step 1
 and keep the draft. Choosing another connection starts a new draft and never
 carries credentials to it.
 
-**Advanced** opens the connection settings, including headers, protocol options,
-timeouts and extra JSON request fields. Back keeps your draft. Set models and
-limits in Agents. When a model reports both a default context window and a
+Open **Advanced** for server settings, authentication headers, API request
+options, extra JSON, timeouts and retries. Folding it keeps your draft.
+Set models and limits in Agents. When a model reports both a default context window and a
 maximum, the picker shows both. A warning about a higher value does not change
 your override. **Clone** copies the selected connection into a fresh ID,
 never copying API-key or OAuth credentials. Account Save writes that identity's
@@ -704,7 +707,7 @@ Enterprise and other Codex plans. Each bar and percentage show how much is
 **left** in that window. Check the reset time beside the 5-hour, weekly or
 model-specific limit. When the account reports them, you can also see credits,
 the monthly spending limit, the amount left and any workspace restriction.
-**Extra usage → Manage in ChatGPT** asks before opening ChatGPT in your browser.
+**Manage in ChatGPT** asks before opening ChatGPT in your browser.
 
 **Refresh usage** checks the saved account. Save a new sign-in or endpoint
 before you refresh. A failed read keeps the last values and shows the problem
@@ -764,6 +767,19 @@ exact-host leaf-certificate exceptions and mTLS identities share one transport.
 Certificate validation and preferences persistence run off the UI thread; failed
 saves retain the exact busy/draft owner.
 
+Remote access shows the switch, **Listen on**, the live address and device
+controls. Choose **This computer only** for loopback or **All interfaces**
+for direct network access. The picker also accepts a custom host and port.
+**Access** shows the address and host identity. **Advanced** holds the
+public address and reconnect time. **Paired devices** supports search,
+details, row menus and confirmed removal. **HTTPS** shows the selected
+source and browses system identities. Review the host names, issuer, dates,
+key and fingerprint before choosing **Use certificate**. **PEM files** uses
+the shared file picker and keeps both paths as a draft until **Use files**.
+**Automatic** clears the override. Direct LAN HTTPS works without a system
+store. Network → Certificates uses the same file picker for custom CA and
+client identity files. Clearing a choice does not delete the file.
+
 Remote access is separate host admission, not outbound HTTP trust. Only an
 immutable authenticated LocalHost attachment may edit the web endpoint opt-in,
 listen address, public URL, certificate files or retained-session grace, open a
@@ -783,7 +799,7 @@ defaults, supported protocols, security boundaries and explicit limitations.
 
 ### Connection Timeouts
 
-Application Settings -> Accounts -> Edit exposes **Connection tuning** directly.
+Application Settings -> Accounts -> Edit -> Advanced includes **Timeouts and retries**.
 There is no template inheritance or Override dialer switch. Unset values use the
 shared transport defaults; explicit values belong only to that account.
 
@@ -884,13 +900,12 @@ user chooses an override. Instructions and availability remain independent in
 Agents, and recall and extraction cadence remain on the Memory page. Disabling Memory Agent
 stops its automatic jobs and recall without deleting stored memories.
 
-**Agents › Memory Agent › Model** has two sections. **Learning and tidying**
+**Agents › Memory Agent › Model** configures two jobs. **Learning and tidying**
 is the Memory Agent itself: it writes and tidies memories after turns with the
 account and model above. **Memory ranking** is a separate job: while an agent
-works, it adds the saved memories that help with the next step. **Rank
-memories** is visible; its details stay behind a collapsed **Advanced** row that
-names the active choice (for example `Uses Errand · <model>`). Open
-**Advanced** to change **Ranking account**, **Ranking model**, **Model type**,
+works, it adds the saved memories that help with the next step. Open
+**Advanced**. Under **Memory ranking**, turn **Rank memories** on or off
+and change **Ranking account**, **Ranking model**, **Model type**,
 **Check every** and **Add up to**. An empty **Ranking account** and
 **Ranking model** use Errand's saved connection and model. Choosing another
 account requires its own model: choose one from that account’s list, or enter
@@ -902,8 +917,10 @@ request. Turning this on permits sending short task, action, result and memory
 excerpts to that account. It is off by default. Set **Check every** to one or
 more completed tool rounds (default 3) and **Add up to** to 1–8 memories
 (default 2). Settings apply to root and child runs, independent of delegation.
-The existing recall switch and turn limits still apply. A failed check leaves
-the agent running and posts a notice.
+The existing recall switch and turn limits still apply. Chat and Automatic
+run in the background. The agent uses a ready result before a later request.
+A failed check leaves the agent running. Crude logs temporary failures and
+warns once after two in a row. A successful check resets the warning.
 
 Recall finds memories by meaning-bearing words, not exact spelling: the search
 index stems words ("edits" meets "edit"), and the words of the request come

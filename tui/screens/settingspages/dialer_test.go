@@ -222,7 +222,7 @@ func TestConnectionTuningSettingsEditors(t *testing.T) {
 
 func TestAccountEditorHasSingleConnectionTuningHeader(t *testing.T) {
 	// The transport rows own their section header (dialerFields); the account
-	// editor must not prepend a second "Connection tuning" separator.
+	// editor must not prepend a second "Timeouts and retries" separator.
 	m := New(theme.DefaultDark(), accountSettingsFixture(), nil)
 	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
@@ -231,12 +231,12 @@ func TestAccountEditorHasSingleConnectionTuningHeader(t *testing.T) {
 	}
 	headers := 0
 	for _, field := range m.categories[catAccounts].Form.Fields() {
-		if field.Type == ui.FieldSeparator && field.Label == "Connection tuning" {
+		if field.Type == ui.FieldSeparator && field.Label == "Timeouts and retries" {
 			headers++
 		}
 	}
 	if headers != 1 {
-		t.Fatalf("account editor renders %d Connection tuning headers, want 1", headers)
+		t.Fatalf("account editor renders %d Timeouts and retries headers, want 1", headers)
 	}
 }
 
@@ -268,7 +268,7 @@ func TestProgressTimeoutControlsPaintAtDesktopAndNarrowSizes(t *testing.T) {
 	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
-	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.advanced"})
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: ui.ActionToggleSection, Payload: "advanced"})
 	host := ui.NewHost(th, s)
 	for _, size := range []ui.Size{{W: 124, H: 28}, {W: 70, H: 18}} {
 		host.Resize(size.W, size.H)

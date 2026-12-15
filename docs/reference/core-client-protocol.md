@@ -1133,7 +1133,9 @@ Web sessions authenticate before admission: the end-to-end link proves the
 device's paired identity and the pinned core identity before the first session
 message, and a device that the core does not know can only pair, never open a
 session. Host-local authenticated settings own the pairing window, decisions,
-device revocation and listener policy. `Welcome.LocalHost` is immutable admission
+device revocation and listener policy. Only this admission can request
+`remote.certificates.read`. It returns public metadata, never a signer or key.
+`Welcome.LocalHost` is immutable admission
 provenance, not inferred from carrier or UI labels; resuming an SSH or web session
 on a local carrier cannot grant host administration. `Hello.SSHRelay` can only
 narrow an already OS-authenticated local admission to SSH authority, and

@@ -10,8 +10,8 @@ Ghostty's terminal core built for the web, with Kitty images, touch, the
 clipboard, notifications and the browser's Back button.
 
 There is no relay, no account and no telemetry. The core serves one local
-HTTP endpoint. You reach it through Tailscale, your own reverse proxy, or a
-certificate that you give to Crude. Every byte of a session is sealed end to
+web endpoint. Use automatic LAN HTTPS, a system certificate, PEM files,
+Tailscale or your own reverse proxy. Every byte of a session is sealed end to
 end between the device and the core, so a proxy that ends TLS sees only
 ciphertext.
 
@@ -46,14 +46,29 @@ Font 3 Regular and Bold; it fails when an icon is missing from the source.
 ## Endpoint
 
 Turn it on in **Settings → Network → Remote access**. The listener is
-`127.0.0.1:7340` by default and serves plain HTTP. Other settings:
+`127.0.0.1:7340` by default and serves plain HTTP. For a trusted LAN, choose
+**Listen on → All interfaces** before turning access on. This exposes the
+listener on every network interface. For a single interface, enter its IP
+and port instead. Turn access off before changing interfaces on the same
+port. **Access** shows the host identity. Open **Advanced** for a proxy
+and reconnect time. **HTTPS** offers system certificates, PEM files and
+Automatic. **Paired devices** lists the devices that can connect.
+
+For direct network access, Automatic creates and renews a self-signed
+certificate for the advertised address. No system utility, administrator
+rights or system trust change is needed. A browser cannot trust a new
+self-signed certificate automatically. Before loading the page, compare
+its certificate SHA-256 with the value on **Access**. If the device cannot
+show or trust the certificate, use a certificate it trusts or an HTTPS proxy.
+Do not bypass a mismatch. A browser must also support WebAssembly and WebCrypto.
+The host identity below is a different value: it authenticates the link.
 
 | Setting | Effect |
 |---|---|
-| Listen address | Host and port of the socket. A wildcard host listens on every interface. |
+| Listen on | Host and port of the socket. A wildcard host listens on every interface. |
 | Public address | The `https://` or `http://` address that devices open, for example the Tailscale name. It pins the `Host` header (a request for another name gets 421), it is the extra WebSocket origin, and its path becomes the prefix that the endpoint strips. |
-| Certificate and key files | Make the listener serve HTTPS itself. A renewed certificate on disk applies to the next connection; a broken renewal keeps the last good one. |
-| Session grace | How long a hosted shell waits for its device to come back (default 900 seconds). |
+| Certificate and key files | Choose both files in the file picker, then choose **Use files**. A renewed certificate on disk applies to the next connection; a broken renewal keeps the last good one. |
+| Reconnect time | How long a hosted shell waits for its device to come back (default 900 seconds). |
 
 Paths below the public address:
 
@@ -97,13 +112,20 @@ Set the public address to `https://example.org/crude`.
 
 ## Pairing
 
-1. On the computer, **Settings → Network → Remote access → Pair a device**
-   opens a pairing window for five minutes. The page shows the core's
-   fingerprint, a pairing link (`<public address>/#pair=<fingerprint>`) and
-   its QR code.
-2. On the device, open the link (or the address) and choose **Pair**. The
-   browser makes a new device identity and runs the handshake in pairing mode.
-3. Both screens show seven emoji with their names. The person compares them.
+1. On the computer, select **Pair a device** at the bottom of **Settings →
+   Network → Remote access → Access**. The pairing page shows the time left
+   in the five-minute window. **Copy link** copies the same address and host
+   pin as the QR code (`<public address>/#pair=<fingerprint>`). The window
+   expires, not the host identity. Back returns to Access. **Resume pairing**
+   does not extend the window. **Stop pairing** closes it immediately.
+   The comparison replaces the code when a device requests access.
+2. On the device, open the link. Before you select **Pair**, the browser
+   shows the grouped host identity from the link and its four emoji on the
+   next line. A plain address has no pin, so the browser waits for the
+   handshake to show the identity. Select **Pair** to start the handshake.
+3. Check the grouped host identity on both screens. Four emoji below it help
+   you recognize the host. They do not authenticate it. Compare all seven
+   emoji in the separate **Pairing code** in order.
    The device answers on its screen; the owner accepts or refuses the named
    request on the computer. Either "no" cancels.
 4. The core saves the device and the page saves its identity. The window
@@ -114,13 +136,13 @@ stops if the core's identity is another one. Without a link, the emoji check
 is what proves that no one is in the middle. Later connections pin the core identity that pairing saved; a changed
 identity stops the page with a warning and never pairs again on its own.
 
-The emoji come from both nonces, both key shares and both identities, fixed
+The seven pairing emoji come from both nonces, both key shares and both identities, fixed
 by a commitment that the device sends before it sees the core's values. An
 attacker in the middle gets one guess in 2^42 for each pairing attempt.
 Refusals are typed: `unknown_device`, `pairing_closed`, `pairing_refused`,
 `version` and `busy`.
 
-**Remote access** lists paired devices. **Revoke** removes a device at once:
+**Remote access → Paired devices** lists paired devices. **Remove** removes a device at once:
 its link closes, its hosted shell stops, and its saved identity no longer
 opens anything (the page offers to pair again).
 
@@ -200,6 +222,7 @@ Each frame is a kind byte, a uvarint length and at most 32 KiB of payload.
 The Go client publishes `globalThis.crudeClient`:
 
 ```
+const identity = crudeClient.hostIdentity(pin); // core and hostEmoji for the link preview
 const handle = crudeClient.connect({ url, pair, core, name, seed, cols, rows, width, height, on });
 handle.input(bytesOrString); handle.resize(size); handle.event(kind, key);
 handle.answer(match); handle.close();
@@ -256,6 +279,7 @@ sessions or pair a device without the owner's approval on the computer.
 
 | Test | Covers |
 |---|---|
+| `make web-client test-browser` (`TestBrowserPairingPage`, with Chrome and the `scripts/demo-video` dependencies installed) | Opens a host-generated link in an isolated headless browser. Checks the grouped identity and matching emoji below it before and after pressing **Pair**. Set `CHROME` if `google-chrome` is not on PATH. |
 | `make test-browser` (`TestBrowserClientEndToEnd`, `TestBrowserPageScripts`) | The client built for the web, in Node with the vendored ghostty-web terminal core, against a real endpoint, and the page's scripts and pairing links: pairing with the emoji, the hosted stream, output and screen contents, Kitty image, clipboard, size and cursor answers, input, resize, notifications, revoke, a revoked seed |
 | `core/remotelink` tests, `FuzzAccept`, `FuzzRecord` | Handshake, refusals, pinning, ratchet, close |
 | `core/remoteaccess` tests, `FuzzCoreRemoteAuthority`, `FuzzCoreRemoteRegistry` | Window, decisions, revocation, registry files |

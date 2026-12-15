@@ -35,6 +35,10 @@ const (
 
 // memoryJobState serializes background memory work for one session.
 type memoryJobState struct {
+	// Protected by Session.mu together with the live settings revision.
+	rankingRevision uint64
+	rankingFailures int
+
 	extracting  atomic.Bool
 	maintaining atomic.Bool
 	wg          sync.WaitGroup

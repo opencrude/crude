@@ -75,10 +75,10 @@ func TestSettingsCloseXFromDeepPages(t *testing.T) {
 				frame.Layout()
 				buf := surface.NewCellBuffer(w, h)
 				frame.Paint(buf)
-				if painted := bufferPlain(buf); page != "preferences" && !strings.Contains(painted, "Back") {
-					t.Fatalf("deep Settings page was not painted:\n%s", painted)
-				}
 				title := body.PaneTitle()
+				if painted := bufferPlain(buf); page != "preferences" && (!strings.Contains(painted, title) || strings.Contains(painted, "[ Back ]")) {
+					t.Fatalf("expected %q without a second Back control:\n%s", title, painted)
+				}
 				_, cmd := app.Update(settingsTabCloseClick(t, app))
 				if cmd == nil {
 					t.Fatalf("× navigated back from %q instead of closing Settings", title)
@@ -199,10 +199,9 @@ func TestSettingsBreadcrumbStillReturnsToParent(t *testing.T) {
 	parent := body
 	body.ShowAccounts()
 	body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
-	col, row := settingsTextCell(t, app, parent, "Back")
-	x, y := 0, 0
-	_, cmd := app.Update(tea.MouseClickMsg{X: x + col, Y: y + row, Button: tea.MouseLeft})
-	if cmd != nil || app.activeSettingsPage() != parent || strings.Contains(body.PaneTitle(), "Edit account") {
+	col, row := settingsTextCell(t, app, parent, "Accounts")
+	_, cmd := app.Update(tea.MouseClickMsg{X: col, Y: row, Button: tea.MouseLeft})
+	if cmd != nil || app.activeSettingsPage() != parent || body.Record() != "" {
 		t.Fatal("breadcrumb closed Settings or failed to return to the Accounts catalog")
 	}
 	settingsTextCell(t, app, parent, "Search accounts")

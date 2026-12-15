@@ -192,7 +192,7 @@ func TestBlankRailAndEmptyPaneShareAgentRows(t *testing.T) {
 	if blank == nil || blank.Title != "Pane" {
 		t.Fatalf("blank rail menu = %+v (tab at %d,%d)", blank, x, y)
 	}
-	for _, menu := range []*ui.ContextMenuState{blank, app.emptyPaneMenu()} {
+	for _, menu := range []*ui.ContextMenuState{blank, app.paneContextMenu(app.Win.ActiveGroup())} {
 		agents, ok := menuSection(menu, "Agents")
 		if !ok || len(agents.Items) != 4 || agents.Items[0].Label != "New agent" || agents.Items[3].Label != "Restore agent" {
 			t.Fatalf("%s menu agents = %+v", menu.Title, agents.Items)

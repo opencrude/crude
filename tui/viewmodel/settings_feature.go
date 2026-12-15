@@ -13,6 +13,7 @@ import (
 // settingsFeature holds the Settings pages, their tabs, the one Settings
 // scope, the sidebar projection and the saves in flight.
 type settingsFeature struct {
+	fileChoice *settingsui.CertificateFileMsg
 	// lspHealth is the language-server snapshot last given to Settings.
 	lspHealth        []statuscenter.LSPServerHealth
 	saveGeneration   uint64

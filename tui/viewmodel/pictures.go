@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -44,6 +45,7 @@ const (
 type picturesReadyMsg struct {
 	generation uint64
 	ring       bool
+	emptyPane  bool
 }
 
 // pictureState is the shared picture cache and the sources built on it. A
@@ -60,6 +62,8 @@ type pictureState struct {
 	ringReady  func()
 	ringSpec   ui.RingImage
 	ringKey    string
+	emptyKey   string
+	emptyReady func()
 }
 
 // pictureLook is what changes how a picture looks.
@@ -130,6 +134,12 @@ func (m *App) refreshPictures() {
 	p.generation++
 	p.previews = nil
 	generation, bus := p.generation, m.eventBus
+	p.emptyKey = ""
+	p.emptyReady = func() {
+		if bus != nil {
+			bus.Send(picturesReadyMsg{generation: generation, emptyPane: true})
+		}
+	}
 	p.ringReady = func() {
 		if bus != nil {
 			bus.Send(picturesReadyMsg{generation: generation, ring: true})
@@ -157,6 +167,15 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 	if msg.generation != m.images.pictures.generation {
 		return
 	}
+	if msg.emptyPane {
+		if layout := m.panes.layout; layout != nil {
+			for _, g := range layout.groups {
+				m.rootHost.MarkComponentPaint(g.empty.ID())
+			}
+			m.presentImmediateFrame()
+		}
+		return
+	}
 	if msg.ring {
 		if m.rootHost != nil && m.headerScreen != nil {
 			m.rootHost.MarkComponentPaint(m.headerScreen.ID())
@@ -171,6 +190,34 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 	if changed {
 		m.forceFrame()
 	}
+}
+
+//go:embed puzzled_agent.svg
+var puzzledAgentSVG []byte
+
+const emptyPictureRows = 4
+
+// The illustration is decoration, never a cell preview. Prepare it only for
+// a visible split with spare room and a confirmed native graphics protocol.
+func (m *App) emptyPanePicture(body ui.Rect) *ui.Picture {
+	p := &m.images.pictures
+	graphics := p.drawn.graphics
+	if p.cache == nil || graphics.Protocol == tea.ImageNone || body.W < 12 || body.H < 2*emptyPictureRows+6 {
+		return nil
+	}
+	if p.emptyKey != "" {
+		if entry, ok, _ := p.cache.Lookup(p.emptyKey); ok {
+			return entry.Picture
+		}
+	}
+	options := m.pictureOptions(emptyPictureRows)
+	options.MaxCols, options.Fill = 12, true
+	options.Ink = m.Theme.Colors.Accent
+	p.emptyKey = "empty-pane:" + options.Key()
+	p.cache.Start(p.emptyKey, func(ctx context.Context) (cachedPicture, error) {
+		return fitPicture(ctx, puzzledAgentSVG, options)
+	}, p.emptyReady)
+	return nil
 }
 
 // RingPicture uses the same worker budget and cache as document pictures.

@@ -31,18 +31,21 @@ type integrationRemoteHost struct {
 	view                                     coreprotocol.RemoteAccessView
 }
 
-const integrationRemoteURL = "http://127.0.0.1:7340/#abcdefghijklmnopqrstuvwxyz234567"
+const integrationRemoteURL = "https://192.168.1.25:7340/#pair=abcdefghijklmnopqrstuvwxyz234567"
 
 func integrationListeningView(devices ...coreprotocol.RemoteDevice) coreprotocol.RemoteAccessView {
 	return coreprotocol.RemoteAccessView{
 		Revision:    1,
-		Config:      coreprotocol.RemoteAccessConfig{Enabled: true, ListenAddress: "127.0.0.1:7340"},
+		Config:      coreprotocol.RemoteAccessConfig{Enabled: true, ListenAddress: "0.0.0.0:7340"},
 		URL:         integrationRemoteURL,
 		Fingerprint: "abcdefghijklmnopqrstuvwxyz234567",
 		Devices:     devices,
 	}
 }
 
+func (h *integrationRemoteHost) RemoteCertificates(context.Context) (coreprotocol.RemoteCertificates, error) {
+	return coreprotocol.RemoteCertificates{Items: []coreprotocol.RemoteCertificate{{ID: strings.Repeat("AB12", 16), Name: "Home server", Names: []string{"192.168.1.25", "home.local"}, Store: "Personal", Issuer: "Home CA", Algorithm: "RSA 2048", ValidFrom: time.Now().AddDate(0, -1, 0), Expires: time.Now().AddDate(1, 0, 0)}, {ID: strings.Repeat("CD34", 16), Name: "Office", Store: "Personal", Names: []string{"office.example"}, Issuer: "Work CA", Algorithm: "ECDSA P-256", Expires: time.Now().AddDate(0, 6, 0)}}}, nil
+}
 func (h *integrationRemoteHost) LocalHost() bool { return h.local }
 func (h *integrationRemoteHost) BackendStatus() shellport.RemoteStatus {
 	return shellport.RemoteStatus{State: "connected", Carrier: "web", RTT: 12 * time.Millisecond}
@@ -233,37 +236,46 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 	}
 	_, cmd := app.Update(struct{}{})
 	runAppCommand(t, app, cmd)
-	if reads, _, _, _, _ := host.counts(); reads != 1 || !strings.Contains(integrationSettingsField(body, index, "remote-access-status").Columns[0], "1 paired") {
+	if reads, _, _, _, _ := host.counts(); reads != 1 || !strings.Contains(integrationSettingsField(body, index, "remote-access-status").Value.String(), "1 paired") {
 		t.Fatal("initial load not forwarded to mounted model")
 	}
-	if field := integrationSettingsField(body, index, "remote-url"); field == nil || field.Columns[0] != integrationRemoteURL {
+	if field := integrationSettingsField(body, index, "remote-url"); field == nil || field.Value.String() != "https://192.168.1.25:7340/" {
 		t.Fatal("pairing address is not shown while listening")
 	}
 
 	integrationRemoteAct(t, app, body, "settings.remote.pair")
-	if _, opens, _, _, _ := host.counts(); opens != 1 || integrationSettingsField(body, index, "settings.remote.stop-pairing") == nil || integrationSettingsField(body, index, "remote-qr") == nil || integrationSettingsField(body, index, "remote-waiting") == nil {
-		t.Fatal("open pairing window not shown with its address code")
+	paint := ansi.Strip(app.View().RenderContent())
+	if _, opens, _, _, _ := host.counts(); opens != 1 || !body.HasParent() || !strings.Contains(paint, "Copy link") || !strings.Contains(paint, "Pairing closes in") || strings.Contains(paint, "Allow remote access") {
+		t.Fatalf("pairing detail did not replace Access:\n%s", paint)
+	}
+	// No input, new host view or pairing-specific timer is needed.
+	deadline := host.snapshot().Pairing.ExpiresAt
+	app.Update(TickMsg(deadline.Add(-73 * time.Second)))
+	if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Pairing closes in 1:13") {
+		t.Fatalf("the idle shell did not repaint the countdown:\n%s", paint)
 	}
 
 	// Two devices ask. The emoji appear for each so the owner can compare.
 	host.ask("r1", "Hallway TV")
 	host.ask("r2", "Phone")
 	integrationRemoteAct(t, app, body, "settings.remote.refresh")
+	app.View()
+	form := app.hostFor(body.ID()).Component(body.ControlID(settingsui.WorkspaceSettingsFormID)).(*ui.Form)
 	for _, id := range []string{"r1", "r2"} {
-		emoji := integrationSettingsField(body, index, "remote-emoji/"+id)
-		if integrationSettingsField(body, index, "remote-request/"+id) == nil || emoji == nil || !strings.Contains(emoji.Columns[0], "🐶") || !strings.Contains(emoji.Description, "anchor") {
+		emoji := form.Field("remote-emoji/" + id)
+		if form.Field("remote-request/"+id) == nil || emoji == nil || !strings.Contains(emoji.FieldState().Value.String(), "🐶") || !strings.Contains(emoji.FieldState().Description, "anchor") {
 			t.Fatalf("pairing request %s not shown with its emoji", id)
 		}
 	}
-	if integrationSettingsField(body, index, "remote-waiting") != nil {
-		t.Fatal("waiting row remains beside requests")
+	if form.Field("remote-pair-link") != nil || strings.Contains(ansi.Strip(app.View().RenderContent()), "Copy link") {
+		t.Fatal("link remains beside requests")
 	}
 	integrationRemoteAct(t, app, body, "settings.remote.refuse/r1")
-	if integrationSettingsField(body, index, "remote-request/r1") != nil || integrationSettingsField(body, index, "remote-request/r2") == nil || integrationSettingsField(body, index, "settings.remote.stop-pairing") == nil {
+	if form.Field("remote-request/r1") != nil || form.Field("remote-request/r2") == nil || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Stop pairing") {
 		t.Fatal("refusing one device changed more than that request")
 	}
 	integrationRemoteAct(t, app, body, "settings.remote.accept/r2")
-	if _, _, _, decisions, _ := host.counts(); decisions != 2 || integrationSettingsField(body, index, "settings.remote.pair") == nil || integrationSettingsField(body, index, "settings.remote.revoke/device-r2") == nil || integrationSettingsField(body, index, "remote-access-status").Columns[0] != "Device paired" {
+	if _, _, _, decisions, _ := host.counts(); decisions != 2 || body.HasParent() || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Pair a device") || integrationSettingsField(body, index, "remote-access-status").Value.String() != "Device paired" {
 		t.Fatal("admitted device did not close the window and join the device list")
 	}
 	// A decision for a request that is no longer on screen does nothing.
@@ -272,7 +284,12 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 		t.Fatal("stale decision reached the core")
 	}
 
-	integrationRemoteAct(t, app, body, "settings.remote.revoke/device-1")
+	body.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: "devices"})
+	app.View()
+	if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Phone") || !strings.Contains(paint, "Laptop") {
+		t.Fatalf("paired devices missing: %s", paint)
+	}
+	integrationRemoteAct(t, app, body, "settings.remote.remove")
 	if _, _, _, _, revokes := host.counts(); app.settings.prompt == nil || revokes != 0 {
 		t.Fatal("revoke bypassed confirmation")
 	}
@@ -281,9 +298,9 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 	if _, _, _, _, revokes := host.counts(); revokes != 0 {
 		t.Fatal("Cancel default revoked device")
 	}
-	integrationRemoteAct(t, app, body, "settings.remote.revoke/device-1")
+	integrationRemoteAct(t, app, body, "settings.remote.remove")
 	runAppCommand(t, app, app.activateSettingsPrompt(0))
-	if _, _, _, _, revokes := host.counts(); revokes != 1 || !integrationSettingsField(body, index, "settings.remote.revoke/device-1").Disabled || integrationSettingsField(body, index, "remote-access-status").Columns[0] != "Device removed" {
+	if _, _, _, _, revokes := host.counts(); revokes != 1 || strings.Contains(ansi.Strip(app.View().RenderContent()), "Laptop") || integrationSettingsField(body, index, "remote-access-status").Value.String() != "Device removed" {
 		t.Fatal("confirmed revoke not forwarded")
 	}
 	// Close fences a result even though it retains the same model pointer.
@@ -304,7 +321,7 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 		t.Fatal("remote attachment gained host authority from local backend label")
 	}
 	runAppCommand(t, app, app.settings.drainSurfaceCommands())
-	if integrationSettingsField(readonly, ri, "settings.remote.pair") == nil || !integrationSettingsField(readonly, ri, "settings.remote.pair").Disabled {
+	if strings.Contains(ansi.Strip(app.View().RenderContent()), "Pair a device") {
 		t.Fatal("a remote attachment can open a pairing window")
 	}
 	app.cancelRemoteSettings()
@@ -340,7 +357,7 @@ func TestRemoteUISettingsSaveAndResetRebindExactReplacement(t *testing.T) {
 			}
 			app.Update(settingsui.RemoteAccessResultMsg{Target: old, Generation: 1, View: coreprotocol.RemoteAccessView{Devices: []coreprotocol.RemoteDevice{{ID: "stale"}}}})
 			app.Update(settingsui.RemoteAccessWatchMsg{Target: old, Generation: 1, View: coreprotocol.RemoteAccessView{Revision: 9, Devices: []coreprotocol.RemoteDevice{{ID: "stale"}}}})
-			if strings.Contains(integrationSettingsField(body, index, "remote-access-status").Columns[0], "1 paired") {
+			if strings.Contains(integrationSettingsField(body, index, "remote-access-status").Value.String(), "1 paired") {
 				t.Fatal("stale old-model result changed replacement")
 			}
 		})
@@ -356,7 +373,7 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 			app.ws = host
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			app.openApplicationSettings()
-			body, index := integrationRemoteSettings(t, app)
+			body, _ := integrationRemoteSettings(t, app)
 			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			paint := ansi.Strip(app.View().RenderContent())
 			if !strings.Contains(paint, "Remote access") || !strings.Contains(paint, "Allow ") || strings.Contains(paint, "[ Save ]") {
@@ -366,23 +383,23 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 			late := result.Cmd().(settingsui.RemoteAccessResultMsg)
 			app.cancelRemoteSettings()
 			app.Update(late)
-			if integrationSettingsField(body, index, "settings.remote.stop-pairing") != nil {
+			if strings.Contains(ansi.Strip(app.View().RenderContent()), "Stop pairing") {
 				t.Fatal("cancelled pairing result changed the form")
 			}
 			closeSettingsForTest(app)
 			app.openApplicationSettings()
-			replacement, replacementIndex := integrationRemoteSettings(t, app)
+			replacement, _ := integrationRemoteSettings(t, app)
 			runAppCommand(t, app, app.settings.drainSurfaceCommands())
-			if integrationSettingsField(replacement, replacementIndex, "settings.remote.stop-pairing") == nil {
+			if !strings.Contains(ansi.Strip(app.View().RenderContent()), "Resume pairing") {
 				t.Fatal("reopened form does not show the window the core holds open")
 			}
 			// A late view for the closed form cannot close the replacement's window.
 			app.Update(settingsui.RemoteAccessWatchMsg{Target: body.Model(), Generation: late.Generation, View: integrationListeningView()})
-			if integrationSettingsField(replacement, replacementIndex, "settings.remote.stop-pairing") == nil {
+			if !strings.Contains(ansi.Strip(app.View().RenderContent()), "Stop pairing") {
 				t.Fatal("stale old-form view hid the replacement's open window")
 			}
 			integrationRemoteAct(t, app, replacement, "settings.remote.stop-pairing")
-			if _, _, closes, _, _ := host.counts(); closes != 1 || integrationSettingsField(replacement, replacementIndex, "settings.remote.pair") == nil {
+			if _, _, closes, _, _ := host.counts(); closes != 1 || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Pair a device") {
 				t.Fatal("Stop pairing did not close the window")
 			}
 		})

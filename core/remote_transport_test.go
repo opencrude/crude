@@ -135,7 +135,7 @@ func (f *remoteJourney) pair(t *testing.T, admin *coreclient.Client, name string
 	go func() {
 		link, result, err := coreclient.DialLink(ctx, f.url, remotelink.ClientConfig{
 			Identity: identity, CoreFingerprint: f.access.Fingerprint(), Pair: true, DeviceName: name,
-			Confirm: func(context.Context, remotelink.SAS) (bool, error) { return true, nil },
+			Confirm: func(context.Context, remotelink.Comparison) (bool, error) { return true, nil },
 		})
 		if link != nil {
 			_ = link.Close()
@@ -242,7 +242,7 @@ func TestRemoteTransportPairResumeRevokeJourney(t *testing.T) {
 		t.Fatal(err)
 	}
 	pairConfig := remotelink.ClientConfig{Identity: stranger, CoreFingerprint: f.access.Fingerprint(), Pair: true, DeviceName: "Stranger",
-		Confirm: func(context.Context, remotelink.SAS) (bool, error) { return true, nil }}
+		Confirm: func(context.Context, remotelink.Comparison) (bool, error) { return true, nil }}
 	if _, _, err := coreclient.DialLink(ctx, f.url, pairConfig); err == nil {
 		t.Fatal("paired with the window closed")
 	} else {
@@ -299,6 +299,7 @@ func TestRemoteTransportPairResumeRevokeJourney(t *testing.T) {
 	owner := client.Owner()
 	for _, operation := range []func() error{
 		func() error { _, e := client.RemoteAccess(ctx); return e },
+		func() error { _, e := client.RemoteCertificates(ctx); return e },
 		func() error { _, e := client.OpenRemotePairing(ctx); return e },
 		func() error { return client.DecideRemotePairing(ctx, "any", true) },
 		func() error { return client.RevokeRemoteDevice(ctx, deviceID) },

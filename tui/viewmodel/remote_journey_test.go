@@ -209,7 +209,7 @@ func remoteJourneyCreate(t *testing.T, shell remoteJourneyShell) string {
 		t.Fatal("command installed inventory outside Update")
 	}
 	shell.app.Update(msg)
-	if !shell.app.agents.pendingOrchestrators[msg.result.OrchID] {
+	if _, ok := shell.app.agents.pendingOrchestrators[msg.result.OrchID]; !ok {
 		t.Fatal("early acknowledgement was not retained")
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.AgentView.ActiveID() == msg.result.OrchID })

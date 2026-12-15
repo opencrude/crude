@@ -161,6 +161,9 @@ func roleModel(agents setting.Agents, id string) string {
 // restoreAgentItem opens minimized and earlier agents. It is disabled, not a
 // dead end, when there is nothing to restore; Detail is for shortcuts only.
 func (m *App) restoreAgentItem(group window.GroupID) ui.ContextMenuItem {
+	if group != 0 && m.Win.HasGroup(group) && m.Win.GroupActiveTab(group) == nil && !m.mainAreaEmpty() {
+		return ui.ContextMenuItem{Label: "Restore agent", Action: m.agentMenuFence(group)(func() { m.openRestoreAgentForGroup(group) })}
+	}
 	menu := m.restoreAgentMenu(group)
 	if !menu.HasRows() {
 		return ui.ContextMenuItem{Label: "Restore agent", Disabled: true}
@@ -168,13 +171,9 @@ func (m *App) restoreAgentItem(group window.GroupID) ui.ContextMenuItem {
 	return ui.ContextMenuItem{Label: "Restore agent", Submenu: menu}
 }
 
-// restoreAgentMenu lists minimized agents, then saved agents newest first,
-// each with its state. One search filters both lists.
-func (m *App) restoreAgentMenu(group window.GroupID) *ui.ContextMenuState {
-	fence := m.agentMenuFence(group)
+func (m *App) minimizedAgentItems() []ui.ListItem {
 	nerd := m.rootHost.Tokens().NerdFont()
-	menu := &ui.ContextMenuState{Title: "Restore agent", SearchPlaceholder: "Find an agent"}
-	var minimized, previous []ui.ContextMenuItem
+	var minimized []ui.ListItem
 	if manager := m.ws.AgentMgr(); manager != nil {
 		sessions := m.ws.SessionsByAgent()
 		for _, root := range manager.Orchestrators() {
@@ -190,11 +189,26 @@ func (m *App) restoreAgentMenu(group window.GroupID) *ui.ContextMenuState {
 			case root.IsCompleted():
 				state, mark, tone = "Finished", ui.SuccessIcon.ForFont(nerd), ui.ColorSuccess
 			}
-			minimized = append(minimized, ui.ContextMenuItem{
-				ID: "agent:" + id, Label: m.agentLabel(root), Detail: state, Mark: mark, MarkTone: tone,
-				SearchText: root.Model, Action: fence(func() { m.restoreAgent(id) }),
+			minimized = append(minimized, ui.ListItem{
+				ID: "agent:" + id, Label: m.agentLabel(root), Detail: state, Icon: mark, IconTone: tone,
+				SearchText: root.Model,
 			})
 		}
+	}
+	return minimized
+}
+
+// restoreAgentMenu lists minimized agents, then saved agents newest first,
+// each with its state. One search filters both lists.
+func (m *App) restoreAgentMenu(group window.GroupID) *ui.ContextMenuState {
+	fence := m.agentMenuFence(group)
+	nerd := m.rootHost.Tokens().NerdFont()
+	menu := &ui.ContextMenuState{Title: "Restore agent", SearchPlaceholder: "Find an agent"}
+	var minimized, previous []ui.ContextMenuItem
+	for _, row := range m.minimizedAgentItems() {
+		id := strings.TrimPrefix(row.ID, "agent:")
+		minimized = append(minimized, ui.ContextMenuItem{ID: row.ID, Label: row.Label, Detail: row.Detail, Mark: row.Icon, MarkTone: row.IconTone,
+			SearchText: row.SearchText, Action: fence(func() { m.restoreAgent(id) })})
 	}
 	m.refreshWorkspaceSessions(false)
 	open := m.ws.SessionsByID()

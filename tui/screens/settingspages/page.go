@@ -157,11 +157,8 @@ func (s *WorkspaceSettingsSurface) Record() string {
 	switch {
 	case s.capabilitiesOpen() && (s.capCatalog.detail || s.capCatalog.edit != ""):
 		return s.capCatalog.id
-	case s.agentsOpen() && s.agents.id != "":
-		if s.agents.roleIndex >= 0 {
-			return "role/" + s.agents.id
-		}
-		return "profile/" + s.agents.id
+	case s.agentsOpen() && s.agents.draft != nil && s.agents.id != "":
+		return s.agents.record
 	case s.accountsOpen() && s.model.accountEditor != nil:
 		return s.model.accountEditor.draft.ID
 	case s.lspServersOpen() && s.lsp.draft != nil:
@@ -170,6 +167,81 @@ func (s *WorkspaceSettingsSurface) Record() string {
 		return s.lsp.detail.id
 	}
 	return ""
+}
+
+// HistoryPlace identifies a revisitable detail without saving draft values.
+func (s *WorkspaceSettingsSurface) HistoryPlace() (record, section string) {
+	if s.accountsOpen() && s.model.accountEditor != nil && s.model.accountEditor.isNew ||
+		s.lspServersOpen() && s.lsp.adding || s.capabilitiesOpen() && !s.capCatalog.detail {
+		return "", ""
+	}
+	if s.agentsOpen() && s.agents.draft != nil && s.agents.id != "" {
+		return s.Record(), s.agents.page
+	}
+	return s.Record(), ""
+}
+
+// HasParent reports a navigable level inside this page, not a prior visit.
+func (s *WorkspaceSettingsSurface) HasParent() bool {
+	return !s.Busy() && (s.LocalBack() || s.Record() != "")
+}
+
+// LocalBack reports transient steps that must unwind before moving in history.
+func (s *WorkspaceSettingsSurface) LocalBack() bool {
+	return s.remoteDetail() || s.finder != nil || s.accountsOpen() && s.model.accountEditor != nil && s.model.accountEditor.isNew ||
+		s.agentsOpen() && s.agents.draft != nil && !s.agents.autoApply() ||
+		s.capabilitiesOpen() && (s.capCatalog.edit != "" || s.capCatalog.choosing != "") ||
+		s.lspServersOpen() && (s.lsp.adding || s.model.codeTools.preview != nil)
+}
+
+// HistoryBack leaves one level, with the same editor protections as navigation.
+func (s *WorkspaceSettingsSurface) HistoryBack() tea.Cmd {
+	if s.finder != nil {
+		s.endFind(false)
+		s.FocusForm()
+		return nil
+	}
+	if s.agentsOpen() && s.agents.draft != nil && s.agents.dirty() {
+		return s.agents.leave().Cmd
+	}
+	if e := s.model.accountEditor; e != nil && s.model.accountEditorDirty() && (!e.isNew || e.clone || e.connecting) {
+		return s.requestPrompt(PromptDiscardEditor, "", "", 0).Cmd
+	}
+	if s.capabilitiesOpen() && s.capCatalog.choosing != "" {
+		return s.capCatalog.back().Cmd
+	}
+	return s.cancelSettings().Cmd
+}
+
+// RestorePlace navigates within a retained page. A different tab can have
+// acquired unfinished work since it was last visited; never replace it.
+func (s *WorkspaceSettingsSurface) RestorePlace(record, section string) tea.Cmd {
+	if s.Busy() || s.LocalBack() {
+		return nil
+	}
+	if s.Record() != record {
+		if s.Unfinished() {
+			return nil
+		}
+		if record == "" {
+			return s.HistoryBack()
+		}
+		if s.agentsOpen() {
+			if id, named := strings.CutPrefix(record, "profile/"); named {
+				if _, exists := s.model.agents.AgentProfiles[id]; !exists {
+					return nil
+				}
+			}
+			return s.ShowAgentPage(record, section)
+		}
+		return s.RestoreRecord(record)
+	}
+	if section != "" && s.agentsOpen() && s.agents.draft != nil && s.agents.page != section {
+		s.agents.setPage(section)
+		s.agents.form.FocusFirst()
+		s.FocusForm()
+	}
+	return nil
 }
 
 func (s *WorkspaceSettingsSurface) focusAfterDetail() { s.FocusStart() }

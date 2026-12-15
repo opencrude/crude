@@ -63,6 +63,6 @@ func TestPaneMenusShowShortcutsNotDescriptions(t *testing.T) {
 			t.Fatalf("two panes do not offer %q: %v", present, split)
 		}
 	}
-	check("empty pane", app.emptyPaneMenu().Sections)
+	check("empty pane", app.paneContextMenu(app.Win.ActiveGroup()).Sections)
 	check("editor", app.buildEditorContextMenu(tea.Mouse{X: 40, Y: 10}).Sections)
 }

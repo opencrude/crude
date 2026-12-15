@@ -25,23 +25,19 @@ func TestMemoryRankingSettingsJourney(t *testing.T) {
 		if c.tabs.ActiveID() != "model" || c.form.Field("ranker-model") != nil {
 			t.Fatal("Memory Agent must open on Model with optional ranking details hidden")
 		}
-		advanced := c.form.Field(agentAdvancedPrefix + agentSectionRanking)
-		if advanced == nil || advanced.FieldState().Type != ui.FieldNav || advanced.FieldState().Expanded {
-			t.Fatal("Memory ranking needs a collapsed Advanced row")
-		}
 		if _, err := c.tabs.HandleControl(ui.EventContext{}, ui.ControlOperation{Verb: "select", ItemID: "ranking"}); err == nil {
 			t.Fatal("Ranking still has a separate tab")
 		}
-		if heading := c.form.Field("ranking"); heading == nil || heading.FieldState().Type != ui.FieldSeparator {
-			t.Fatal("Ranking needs a section heading")
+		if heading := c.form.Field("advanced"); heading == nil || !heading.FieldState().IsSection() || heading.FieldState().Expanded {
+			t.Fatal("Ranking must be under Advanced")
 		}
-		c.form.FocusField("ranker-enabled")
+		c.form.FocusField("advanced")
 		frame := bufferPlain(paintAccountSurface(t, s, width, 32))
-		if !strings.Contains(frame, "Memory ranking") || !strings.Contains(frame, "Rank memories") || !strings.Contains(frame, "Advanced") ||
+		if strings.Contains(frame, "Memory ranking") || strings.Contains(frame, "Rank memories") || !strings.Contains(frame, "Advanced") ||
 			!strings.Contains(frame, "Learning and tidying") || strings.Contains(frame, "Ranking account") {
 			t.Fatalf("collapsed ranking rows at %d: %s", width, frame)
 		}
-		c.HandleAction(ui.EventContext{}, ui.Action{ID: actionAgentAdvanced, Payload: agentAdvancedPrefix + agentSectionRanking})
+		c.form.ToggleSection("advanced")
 		pick := c.form.Field("ranker-model")
 		if pick == nil || pick.FieldState().Type != ui.FieldSelect {
 			t.Fatal("opening Advanced must show the standard decision model picker")
@@ -85,7 +81,7 @@ func TestMemoryRankingSettingsJourney(t *testing.T) {
 		if c.form.Field("ranker-model") != nil {
 			t.Fatal("reopened ranking details were not collapsed")
 		}
-		c.HandleAction(ui.EventContext{}, ui.Action{ID: actionAgentAdvanced, Payload: agentAdvancedPrefix + agentSectionRanking})
+		c.form.ToggleSection("advanced")
 		if c.form.Field("ranker-model") == nil {
 			t.Fatal("reopened ranking outside Model tab")
 		}
@@ -103,7 +99,7 @@ func TestMemoryRankingAccountCatalogAndManualEntry(t *testing.T) {
 	s := NewSurface(theme.DefaultDark(), m)
 	open := openAgent(s, "role/memory")
 	c := s.agents
-	c.HandleAction(ui.EventContext{}, ui.Action{ID: actionAgentAdvanced, Payload: agentAdvancedPrefix + agentSectionRanking})
+	c.form.ToggleSection("advanced")
 	request := accountModelsRequest(t, open, "separate")
 	other := accountModelsRequest(t, open, "role-account")
 	m.Update(ModelsMsg{ProviderID: request.ProviderID, AccountID: request.AccountID, Generation: request.Generation, Models: []setting.ModelEntry{{ID: "quick", Name: "Decision model"}}})

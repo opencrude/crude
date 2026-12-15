@@ -28,7 +28,9 @@ func remotesText(buf *surface.CellBuffer, w, h int) string {
 	var text strings.Builder
 	for y := range h {
 		for x := range w {
-			text.WriteRune(buf.Get(x, y).Char)
+			if ch := buf.Get(x, y).Char; ch != 0 {
+				text.WriteRune(ch)
+			}
 		}
 		text.WriteByte('\n')
 	}
@@ -165,7 +167,7 @@ func TestConnectionEmojiQuestion(t *testing.T) {
 			s.Model.SetValue("url", ui.StringValue("https://laptop.example.ts.net"))
 			s.SetBusy(true)
 			emoji := []string{"🐶", "🌵", "🚲", "🎈", "🍋", "🔑", "🌙"}
-			s.ShowPairing(emoji, []string{"dog", "cactus", "bicycle", "balloon", "lemon", "key", "moon"})
+			s.ShowPairing("abcdefghijklmnopqrstuvwxyz234567", emoji, []string{"dog", "cactus", "bicycle", "balloon", "lemon", "key", "moon"})
 			if !s.Pairing() {
 				t.Fatal("emoji question not on screen")
 			}
@@ -173,8 +175,12 @@ func TestConnectionEmojiQuestion(t *testing.T) {
 			if !strings.Contains(text, "Compare the emoji") || !strings.Contains(text, "They match") || !strings.Contains(text, "Cancel") || strings.Contains(text, "Pair & save") {
 				t.Fatalf("emoji question:\n%s", text)
 			}
-			if size[0] == 86 && !strings.Contains(text, "🐶") {
+			if !strings.Contains(text, "abcd efgh ijkl mnop qrst uvwx yz23 4567") || !strings.Contains(text, "🐴 🚀 🌳 🦋") || !strings.Contains(text, "Pairing code") || !strings.Contains(text, "🐶") || strings.Contains(text, "Web address") {
 				t.Fatalf("emoji missing:\n%s", text)
+			}
+			_, after, _ := strings.Cut(text, "yz23 4567")
+			if first, rest, ok := strings.Cut(after, "\n"); !ok || strings.TrimSpace(first) != "" || !strings.HasPrefix(strings.TrimSpace(rest), "🐴 🚀 🌳 🦋") {
+				t.Fatalf("host emoji must follow the grouped identity:\n%s", text)
 			}
 			for _, f := range s.Model.Fields() {
 				if !f.Disabled {

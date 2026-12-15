@@ -635,6 +635,9 @@ func (m *App) openFilePickerWindow() {
 	title := "Attach Files"
 	if m.FilePicker.Mode() == filepickerscreen.ModeOpenFile {
 		title = "Open File"
+		if pick := m.settings.fileChoice; pick != nil {
+			title = pick.Title
+		}
 	} else if folderMode {
 		title = "New workspace"
 	} else if saveMode {
@@ -679,6 +682,7 @@ func (m *App) openFilePickerWindow() {
 	wm.CenterOnScreen(win, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayFilePicker, win, ui.ModalDialogPolicy(), func() {
 		m.panes.filePicker = nil
+		m.settings.fileChoice = nil
 		if owner := m.editor.untitledSave; owner != nil {
 			m.overlayHost.Close(untitledOverwriteOverlay)
 			if p := owner.review; p != nil {

@@ -272,7 +272,7 @@ func TestInputContractsShortcutMetadataAndHelpStayConsistent(t *testing.T) {
 		t.Fatal("could not resolve tab geometry")
 	}
 	menu := app.buildTabBarContextMenu(tea.Mouse{X: app.tabBarRailCol() + closeLocalX, Y: 3})
-	closeItem, ok := contextMenuItem(menu, "Close tab")
+	closeItem, ok := contextMenuItem(menu, "Close this tab")
 	if !ok {
 		t.Fatal("tab context menu has no Close tab action")
 	}

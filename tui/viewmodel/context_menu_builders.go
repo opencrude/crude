@@ -705,15 +705,22 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 
 // paneTabCloseSection operates on the pane that contains the named tab,
 // whether invoked on the tab strip or on that agent in the Agents list.
-func (m *App) paneTabCloseSection(owner paneMenuOwner, first ...ui.ContextMenuItem) ui.ContextMenuSection {
-	return ui.ContextMenuSection{SectionLabel: "Tabs", Items: append(first,
-		ui.ContextMenuItem{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
+func (m *App) paneTabCloseSection(owner paneMenuOwner) ui.ContextMenuSection {
+	tab := m.Win.TabByID(owner.tab)
+	shortcut := m.menuShortcut("file.close")
+	if tab.Resource.Kind == window.ResourceDocument {
+		shortcut = m.menuShortcut("file.close", "editor.close")
+	}
+	return ui.ContextMenuSection{SectionLabel: "Tabs", Items: []ui.ContextMenuItem{
+		{Label: "Close this tab", Detail: shortcut, Disabled: !tab.Closable,
+			Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(owner.tab))) })},
+		{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
 		ui.MenuGroup("Close tabs",
 			ui.ContextMenuItem{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
 			ui.ContextMenuItem{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
 			ui.ContextMenuItem{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
 		),
-	)}
+	}}
 }
 
 // fileLocationItems copy or reveal the file of a document or image tab.
@@ -737,42 +744,48 @@ func (m *App) paneAgentSection(group window.GroupID) ui.ContextMenuSection {
 	return ui.ContextMenuSection{SectionLabel: "Agents", Items: append(m.newAgentItems(group), m.restoreAgentItem(group))}
 }
 
+func (m *App) paneFileItems(owner paneMenuOwner) []ui.ContextMenuItem {
+	return []ui.ContextMenuItem{
+		{Label: "Open file", Detail: m.menuShortcut("pane.open-file"), Action: owner.action(m, func() { m.openPaneFilePicker(owner.group) })},
+		{Label: "New unnamed file", Detail: m.menuShortcut("file.newBuffer"), Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.createPaneUntitled(owner.group)) })},
+	}
+}
+
+// paneContextMenu targets the clicked group even when a sibling owns focus.
+func (m *App) paneContextMenu(group window.GroupID) *ui.ContextMenuState {
+	owner := m.paneOwner(0, group)
+	menu := &ui.ContextMenuState{Title: "Pane", Sections: []ui.ContextMenuSection{
+		{SectionLabel: "File", Items: m.paneFileItems(owner)}, m.paneAgentSection(group),
+	}}
+	if tab := m.Win.GroupActiveTab(group); tab != nil {
+		owner.tab = tab.ID
+	}
+	menu.Sections = append(menu.Sections, m.panePlacementSections(owner)...)
+	return menu
+}
+
 // buildTabBarContextMenu creates the menu for right-click on a tab.
 func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
-	if m.Win == nil || m.Win.TabCount() == 0 {
+	if m.Win == nil {
 		return nil
 	}
 	group, hitIndex := m.paneRailAt(mouse.X, mouse.Y)
 	if !m.Win.HasGroup(group) {
 		return nil
 	}
-	rail := m.paneOwner(0, group)
-	open := ui.ContextMenuItem{Label: "Open file", Detail: m.menuShortcut("pane.open-file"), Action: rail.action(m, func() { m.openPaneFilePicker(group) })}
 	if hitIndex < 0 || hitIndex >= m.Win.TabCount() {
-		return &ui.ContextMenuState{Title: "Pane", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
-			open, {Label: "New unnamed file", Detail: m.menuShortcut("file.newBuffer"), Action: rail.action(m, func() { m.runDetachedAsyncCmd(m.createPaneUntitled(group)) })},
-		}}, m.paneAgentSection(group)}}
+		return m.paneContextMenu(group)
 	}
 	tabs := m.Win.Tabs()
 	tab := tabs[hitIndex]
 	owner := m.paneOwner(tab.ID, tab.Group)
 
 	st := &ui.ContextMenuState{Title: "Tab"}
-	closeLabel, closeShortcut := "Close tab", m.menuShortcut("file.close")
-	if m.isAgentTabTitle(tab.Title) {
-		closeLabel = "Minimize"
-	} else if tab.Resource.Kind == window.ResourceDocument {
-		closeShortcut = m.menuShortcut("file.close", "editor.close")
-	}
+	st.Sections = append(st.Sections, m.paneTabCloseSection(owner))
+	files := m.paneFileItems(owner)
 	document := (m.isEditorTabTitle(tab.Title) || isViewerTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID)
-	st.Sections = append(st.Sections, m.paneTabCloseSection(owner, ui.ContextMenuItem{
-		Label: closeLabel, Detail: closeShortcut, Disabled: !tab.Closable,
-		Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(tab.ID))) }),
-	}))
-
-	open.Action = owner.action(m, func() { m.openPaneFilePicker(group) })
 	if !document {
-		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "File", Items: []ui.ContextMenuItem{open}})
+		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "File", Items: files})
 	}
 	// Get tab-specific info.
 	if document {
@@ -780,7 +793,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		if path == "" {
 			path = m.editorPathFromTabTitle(tab.Title)
 		}
-		items := []ui.ContextMenuItem{open, {Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }}}
+		items := append(files, ui.ContextMenuItem{Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }})
 		var ed *editor.Editor
 		if view := m.editorView(tab.ID); view != nil {
 			ed = view.Editor

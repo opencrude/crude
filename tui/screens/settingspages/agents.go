@@ -76,14 +76,12 @@ type agentCatalog struct {
 	profile                   setting.AgentProfile
 	roleIndex                 int
 	id, page, confirm, notice string
-	advanced                  map[string]bool
-	advancedRows              map[string]*ui.FieldState
+	record                    string // stable collection key while editing
 }
 
 func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
 	t := owner.tokens
-	c := &agentCatalog{Base: ui.NewBase(owner.controlID(agentCatalogID)), owner: owner, model: owner.model, roleIndex: -1, page: "model",
-		advanced: make(map[string]bool), advancedRows: make(map[string]*ui.FieldState)}
+	c := &agentCatalog{Base: ui.NewBase(owner.controlID(agentCatalogID)), owner: owner, model: owner.model, roleIndex: -1, page: "model"}
 	c.filter = &agentCatalogFilter{FilterField: ui.NewFilterField(owner.controlID("settings/agents/search"), t), owner: c}
 	c.filter.SetPlaceholder("Search agents and roles")
 	c.filter.SetPrompt(ui.SearchGlyphEnd(t))
@@ -135,10 +133,7 @@ func (c *agentCatalog) syncModel() {
 			}
 			c.capabilitySeen = c.model.capabilityRevision
 		}
-		// Async model results update the draft in place. Refresh retained
-		// controls and disclosure summaries without rebuilding the page or
-		// closing its open dropdown.
-		c.refreshAdvancedSummaries()
+		// Refresh model results in place without closing an open picker.
 		for _, field := range c.draft.Fields() {
 			if control := c.form.Field(field.ID); control != nil {
 				control.Sync()
@@ -187,7 +182,8 @@ func (c *agentCatalog) rebuildBar() {
 		buttons = []ui.ActionBarButton{{Label: "Remove agent", Action: "agents.remove-confirm", Variant: ui.VariantDanger, Enabled: true}, {Label: "Keep agent", Action: "agents.stay", Enabled: true}}
 	default:
 		if c.draft != nil && c.autoApply() {
-			buttons = []ui.ActionBarButton{{Label: "Back", Action: "agents.back", Enabled: true}}
+			// Existing agents save in place. Navigation belongs to the header.
+			c.bar.SetBounds(ui.Rect{})
 		} else if c.draft != nil {
 			buttons = []ui.ActionBarButton{{Label: "Add agent", Action: "agents.add.confirm", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Cancel", Action: "agents.back", Enabled: true}}
 		} else {
@@ -225,9 +221,8 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	}
 	c.toolPage = nil
 	c.roleIndex = -1
+	c.record = key
 	c.id = ""
-	c.advanced = make(map[string]bool)
-	c.advancedRows = make(map[string]*ui.FieldState)
 	c.base = setting.Category{}
 	c.profile = setting.AgentProfile{Category: "crafter"}
 	settings := c.model.AppSettings().Agents
@@ -261,6 +256,7 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 		}
 	}
 	if duplicate {
+		c.record = ""
 		c.id = ""
 		c.roleIndex = -1
 		if c.profile.Category == "default" {
@@ -294,8 +290,12 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 			return nil
 		}
 		fields := []*ui.FieldState{name, ui.SelectFieldState("agent-role", "Role", c.profile.Category, []ui.FormOption{{ID: "researcher", Label: "Researcher", Detail: "Read and investigate"}, {ID: "crafter", Label: "Crafter", Detail: "Implement and test"}, {ID: "errand", Label: "Errand", Detail: "Focused mechanical work"}}, "Role rules remain a hard limit on tool access.")}
-		fields = append(fields, c.draft.Fields()...)
-		fields = append(fields, ui.BoolFieldState("agent-inherit-modalities", "Inherit modalities", c.profile.ModelModalities == nil, "Use the role's media capabilities."))
+		for _, field := range c.draft.Fields() {
+			fields = append(fields, field)
+			if field.ID == fieldMaxOutput {
+				fields = append(fields, ui.BoolFieldState("agent-inherit-modalities", "Use role attachments", c.profile.ModelModalities == nil, "Use the file types that the role accepts."))
+			}
+		}
 		ownership := ui.TextAreaFieldState("agent-file-ownership", "File ownership", strings.Join(c.profile.FileOwnership, "\n"), "Exclusive paths, one per line.")
 		ownership.Rows = 3
 		fields = append(fields, ownership)
@@ -408,7 +408,6 @@ func (c *agentCatalog) fieldChanged(id string) {
 		c.draft.Commit()
 		c.model.changed(typedField(c.draft.Field(id)))
 	}
-	c.refreshAdvancedSummaries()
 }
 
 // autoApply reports an editor for an existing agent or role. A new or cloned
@@ -422,9 +421,7 @@ func (c *agentCatalog) refreshToolLimits() {
 	c.refreshCapabilityLimits()
 }
 
-func (c *agentCatalog) setPage(page string) { c.setPageWith(page, "", false) }
-
-func (c *agentCatalog) setPageWith(page, focus string, keepScroll bool) {
+func (c *agentCatalog) setPage(page string) {
 	thirdLabel := "Tool Access"
 	if c.roleIndex == catAutoReviewPolicy {
 		thirdLabel = "Review"
@@ -448,37 +445,27 @@ func (c *agentCatalog) setPageWith(page, focus string, keepScroll bool) {
 		return
 	}
 	var fields []*ui.FieldState
-	if page == "model" {
-		fields = c.modelPageFields(false)
-	} else {
-		for _, field := range c.draft.Fields() {
-			isPrompt := field.ID == "agent-instructions" || field.ID == "agent-description"
-			isReview := c.roleIndex == catAutoReviewPolicy && strings.HasPrefix(field.ID, "auto-permission-")
-			isTools := isReview || strings.HasPrefix(field.ID, "agent-tool") || strings.HasPrefix(field.ID, "agent-skill") || strings.HasPrefix(field.ID, "agent-access") || field.ID == "agent-file-ownership"
-			isSuggest := suggestionField(field.ID)
-			if page == "instructions" && isPrompt || page == "tools" && isTools || page == "suggestions" && isSuggest {
-				fields = append(fields, field)
-			}
+	for _, field := range c.draft.Fields() {
+		id := field.ID
+		owner := "model"
+		switch {
+		case id == "agent-instructions" || id == "agent-description":
+			owner = "instructions"
+		case c.roleIndex == catAutoReviewPolicy && strings.HasPrefix(id, "auto-permission-"),
+			strings.HasPrefix(id, "agent-tool"), strings.HasPrefix(id, "agent-skill"),
+			strings.HasPrefix(id, "agent-access"), id == "agent-file-ownership":
+			owner = "tools"
+		case suggestionField(id):
+			owner = "suggestions"
+		case id == "agent" && c.roleIndex != catMemory:
+			continue // The Model tab already names these fields.
+		}
+		if page == owner {
+			fields = append(fields, field)
 		}
 	}
-	offset := 0
-	if keepScroll && c.form.Scroll() != nil {
-		offset = c.form.Scroll().Offset()
-	}
-	form := formModel(fields...)
-	form.OnChanged(c.fieldChanged)
-	c.form.SetForm(form, "", "")
-	if scroll := c.form.Scroll(); scroll != nil {
-		if keepScroll {
-			scroll.ScrollTo(offset)
-			c.form.Layout(ui.LayoutContext{}, c.form.Bounds())
-		} else {
-			scroll.ScrollTo(0)
-		}
-	}
-	if focus != "" {
-		c.form.FocusField(focus)
-	}
+	c.form.SetForm(c.draft.View(fields...), "", "")
+	c.form.Scroll().ScrollTo(0)
 }
 
 func (c *agentCatalog) dirty() bool {
@@ -520,6 +507,13 @@ func (c *agentCatalog) closeDraft() {
 	c.notice = ""
 	c.model.categories[catAgents].Form = formModel()
 	c.refreshRows()
+	// A history or setup link can open a different agent than the selected row.
+	for i, row := range c.table.Rows() {
+		if row.ID == c.record {
+			c.table.SelectIndex(i)
+			break
+		}
+	}
 	c.owner.focusID(c.table.ID())
 }
 
@@ -662,9 +656,6 @@ func (c *agentCatalog) commit(reveal bool) bool {
 func (c *agentCatalog) revealInvalid(reveal bool, page, fieldID string) {
 	if !reveal {
 		return
-	}
-	if page == "model" {
-		c.expandSectionForField(fieldID)
 	}
 	c.setPage(page)
 	c.form.FocusField(fieldID)
@@ -869,11 +860,19 @@ func (c *agentCatalog) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		return c.back()
 	}
 	if evt.IsKey() && evt.Key.Code == tea.KeyTab {
-		c.owner.focusID(c.bar.ID())
+		c.focusAfterForm()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus}
 	}
 	return ui.EventResult{}
 }
+func (c *agentCatalog) focusAfterForm() {
+	if c.bar.Empty() {
+		c.owner.focusID(c.tabs.ID())
+		return
+	}
+	c.owner.focusID(c.bar.ID())
+}
+
 func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	if c.owner != nil && c.owner.model != nil && c.owner.model.locked() {
 		return ui.EventResult{Handled: true}
@@ -889,9 +888,6 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 	case "agents.tool-search.enter":
 		c.owner.focusID(c.form.ID())
 		c.form.FocusFirst()
-	case actionAgentAdvanced:
-		c.toggleAdvanced(action.Payload)
-		return result
 	case "form.changed":
 		if c.draft != nil {
 			switch action.Payload {
@@ -903,7 +899,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 			case fieldSuggestAccount, fieldRankerAccount:
 				result.Cmd = c.model.syncSecondaryAccount()
 			}
-			c.revealHiddenError()
+			c.form.RevealHiddenError()
 		}
 	case "agents.add":
 		result.Cmd = c.begin("", false)
@@ -976,7 +972,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 			result.Cmd = c.model.OpenSelect(id)
 		}
 	case "form.exit.forward":
-		c.owner.focusID(c.bar.ID())
+		c.focusAfterForm()
 	case "form.exit.backward":
 		c.owner.focusID(c.tabs.ID())
 	case "actionbar.exit.forward", "actionbar.exit.backward":

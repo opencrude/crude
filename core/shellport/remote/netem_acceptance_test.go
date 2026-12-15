@@ -266,7 +266,7 @@ func TestNetemClientRole(t *testing.T) {
 	}
 	link, _, err := coreclient.DialLink(ctx, rv.Address, remotelink.ClientConfig{
 		Identity: identity, CoreFingerprint: rv.Fingerprint, Pair: true, DeviceName: "netem client",
-		Confirm: func(_ context.Context, sas remotelink.SAS) (bool, error) {
+		Confirm: func(_ context.Context, sas remotelink.Comparison) (bool, error) {
 			// The device shows its emoji; the owner compares them on the core.
 			if err := os.WriteFile(filepath.Join(dir, "device-emoji.tmp"), []byte(sas.Symbols()), 0600); err != nil {
 				return false, err

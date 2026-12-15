@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"crude/agent/provider"
+	"crude/core/coreprotocol"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/accounting"
@@ -22,6 +24,9 @@ func settingsJourney(t *testing.T, w, h int) *App {
 	wsOf(app).RootPath = t.TempDir()
 	wsOf(app).Logger = stubLogger{}
 	cfg := app.ws.LoadAppSettings()
+	if os.Getenv("CRUDE_VISUAL_SETTINGS_WINDOW") == "1" {
+		cfg.UI.SettingsWindow = new(true)
+	}
 	cfg.Accounts = map[string]provider.Account{}
 	for id, name := range map[string]string{"chatgpt": "Personal", "anthropic": "Studio", "google": "Research"} {
 		a := provider.Account{ID: id, Label: name, ProviderID: id, Connection: provider.DefaultTemplates()[id]}
@@ -30,7 +35,16 @@ func settingsJourney(t *testing.T, w, h int) *App {
 		}
 		cfg.Accounts[id] = a
 	}
+	if os.Getenv("CRUDE_VISUAL_REMOTE_ACCESS") == "1" {
+		cfg.Network.RemoteAccessEnabled = true
+		cfg.Network.RemoteListenAddress = "0.0.0.0:7340"
+	}
 	wsOf(app).SetAppDefaults(cfg)
+	if os.Getenv("CRUDE_VISUAL_REMOTE_ACCESS") == "1" {
+		view := integrationListeningView(coreprotocol.RemoteDevice{ID: "tablet", Name: "Tablet", CreatedAt: time.Now().AddDate(0, -1, 0), LastSeen: time.Now(), Fingerprint: "gfedcbahijklmnopqrstuvwxyz234567"}, coreprotocol.RemoteDevice{ID: "laptop", Name: "Studio laptop", CreatedAt: time.Now().AddDate(0, -2, 0), LastSeen: time.Now().Add(-3 * time.Hour), Fingerprint: "234567abcdefghijklmnopqrstuvwxyz"})
+		view.CertificateSHA256 = strings.Repeat("12AB", 16)
+		app.ws = &integrationRemoteHost{Workspace: app.ws, local: true, view: view}
+	}
 	app.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	app.openSettingsAt(setting.ScopeApplication, settingsui.PageAccounts, "")
 	app.View()
@@ -98,6 +112,10 @@ func TestSettingsJourneyVisual(t *testing.T) {
 		t.Fatal(err)
 	}
 	model := &settingsJourneyVisual{App: settingsJourney(t, w, h)}
+	if os.Getenv("CRUDE_VISUAL_SETTINGS_TOUCH") == "1" {
+		hostOnBrowser(t, model.App)
+		useFinger(t, model.App, true)
+	}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.App.SetProgram(p)
 	if _, err := p.Run(); err != nil {
@@ -126,6 +144,17 @@ func (v *settingsJourneyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			v.App.openSettingsPage(settingsui.PageLanguageTools, "")
 		case tea.KeyF8:
 			v.App.openSettingsRail()
+		case tea.KeyF1:
+			if host, ok := v.App.ws.(*integrationRemoteHost); ok {
+				if host.snapshot().Pairing.Open {
+					host.ask("request", "Phone")
+					return v, v.App.activeSettingsPage().HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd
+				}
+				v.App.openSettingsPage("remote-access", "")
+				return v, v.App.settings.drainSurfaceCommands()
+			}
+		case tea.KeyF12:
+			v.App.openSettingsPage(settingsui.PageAgents, "role/memory")
 		case tea.KeyF9:
 			return v, tea.Quit
 		case tea.KeyF10:

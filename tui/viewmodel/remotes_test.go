@@ -35,6 +35,7 @@ type fakeRemotePairing struct {
 	canceled int
 }
 
+func (p *fakeRemotePairing) HostFingerprint() string { return p.draft.Pin }
 func (p *fakeRemotePairing) Emoji() []string {
 	return []string{"🐶", "🔑", "🌵", "🎸", "🚲", "🍋", "⚓"}
 }

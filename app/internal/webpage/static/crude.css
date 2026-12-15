@@ -186,6 +186,15 @@ body.has-card .keys { visibility: hidden; }
 .card p { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
 .card code { color: var(--text); font-size: 13px; }
 
+#card-pin { display: inline-block; margin-top: 5px; font-variant-ligatures: none; user-select: all; }
+#card-host-emoji:not(:empty) { display: block; margin-top: 4px; white-space: nowrap; font-size: 19px; }
+#card-pairing-label { margin-bottom: 4px; }
+@media (max-width: 380px), (max-height: 580px) {
+  .card { padding: 18px 14px; }
+  .card .logo { width: 36px; height: 36px; margin-bottom: 8px; }
+  .card p { margin-bottom: 10px; }
+  .card .emoji { font-size: min(6vw, 26px); }
+}
 .emoji {
   display: flex;
   flex-wrap: wrap;

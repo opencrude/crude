@@ -3,14 +3,61 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/internal/providersim"
 )
+
+func TestChatRankingYieldsToServingRequest(t *testing.T) {
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		if req.Model == "rank" {
+			close(started)
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`)
+	}))
+	defer srv.Close()
+	p := FromPreset("openai-chat", "key", srv.URL)
+	p.Model, p.AccountID = "rank", t.Name()
+	if err := RecordRequestLimit("", p, p.Model, LearnedConcurrency, 1, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() {
+		_, err := p.ScoreChatRelevance(ctx, "test", "data", 1)
+		finished <- err
+	}()
+	select {
+	case <-started:
+	case err := <-finished:
+		t.Fatalf("ranking never started: %v", err)
+	}
+	c, err := p.Client(WithMaxAttempts(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := c.Complete(ctx, &ChatRequest{Model: "serving", Messages: []ChatMessage{NewTextMessage("user", "hello")}})
+	if err != nil || len(response.Choices) != 1 || response.Choices[0].Message.ContentString() != "done" {
+		t.Fatalf("serving request blocked: %v", err)
+	}
+	if err := <-finished; !errors.Is(err, context.Canceled) || !SerializesWith(p, p) {
+		t.Fatalf("expected the ranker to yield without changing the learned limit, got %v", err)
+	}
+}
 
 func TestDecisionsRespectAccountRetention(t *testing.T) {
 	p := FromPreset("openai-chat", "fixture", "https://unused.invalid")
@@ -92,6 +139,40 @@ func TestExplicitChatRankerValidatesEveryScore(t *testing.T) {
 				t.Fatal("accepted invalid response")
 			}
 		})
+	}
+}
+
+func TestChatRankingAdaptsToStatedLimitAndKeepsStrictScores(t *testing.T) {
+	var allowances []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Limit int `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		allowances = append(allowances, req.Limit)
+		if req.Limit > 256 {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprintf(w, `{"error":{"message":"max_tokens must be at most 256, got %d","param":"max_tokens"}}`, req.Limit)
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"finish_reason":"end_turn","message":{"role":"assistant","content":"`+"```json"+`\n{\"m0\":0.9,\"m1\":0.2}\n`+"```"+`"}}]}`)
+	}))
+	defer srv.Close()
+	p := FromPreset("openai-chat", "fixture", srv.URL)
+	p.Model = "rank"
+	for range 2 {
+		scores, err := p.ScoreChatRelevance(t.Context(), "test", "data", 2)
+		if err != nil || len(scores) != 2 || scores[0] != .9 || scores[1] != .2 {
+			t.Fatalf("scores %v, error %v, allowances %v", scores, err, allowances)
+		}
+	}
+	if len(allowances) != 3 || allowances[0] <= 384 || allowances[1] != allowances[2] || allowances[1] > 256 {
+		t.Fatal(allowances)
+	}
+	if LearnedRequestLimits("errand", p, p.Model).Output != 0 {
+		t.Fatal("optional ranking changed the serving agent's allowance")
 	}
 }
 

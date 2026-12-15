@@ -115,9 +115,9 @@ func (p *pageLog) Graphics(c GraphicsChange) {
 	p.recorder.Graphics(c)
 	p.mu.Unlock()
 }
-func (p *pageLog) Clipboard(s string)         { p.mu.Lock(); p.recorder.Clipboard(s); p.mu.Unlock() }
-func (p *pageLog) Pairing(sas remotelink.SAS) { p.sas <- sas }
-func (p *pageLog) Connected()                 { p.isOpen <- struct{}{} }
+func (p *pageLog) Clipboard(s string)              { p.mu.Lock(); p.recorder.Clipboard(s); p.mu.Unlock() }
+func (p *pageLog) Pairing(c remotelink.Comparison) { p.sas <- c.SAS }
+func (p *pageLog) Connected()                      { p.isOpen <- struct{}{} }
 func (p *pageLog) Keyboard(show bool) {
 	p.mu.Lock()
 	p.keyboard = append(p.keyboard, show)

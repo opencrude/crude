@@ -919,24 +919,32 @@ records and ordinary transcript rows are unchanged. The session cancels its
 memory work at the boundary and does not backfill Off turns when turned on.
 
 Human recall and each action ranking use the full recall count and estimated
-token budget of their own; a turn has no shared total. Until 2026-11-27 the
-ranker could add only what was left of the turn's total after the human recall,
-so a long turn stopped receiving memories after its first few rounds. At a
+token budget of their own; a turn has no shared total. At a
 configured tool-round boundary, the run uses its own task, tool results and
 paths to find candidates.
 It sends up to eight unseen revisions, with applicable recorded feedback, to
-the explicit ranking account in one bounded request. Each candidate gets an
+the configured ranking account in one bounded generation. Each candidate gets an
 independent score: a yes/no probability from a decision model, or an explicit
 0–1 estimate from a chat model. The shared **Model type** setting (Automatic,
 Chat or Decision; see [settings](settings.md)) selects the request. The model can reject all candidates.
 Only scores above 0.5 qualify. Ties keep the original retrieval order.
 Selected revisions are rechecked against the active store and added via the
-ordinary hidden context checkpoint before the next request. Recall does not
+ordinary hidden context checkpoint at the next available request boundary.
+Recall does not
 create positive feedback. Cancellation, new steering, a changed configuration,
 stale revisions or a failed decision never require retrying the agent action.
-Decision checks have a two-second deadline. Chat allows eight seconds for text
-generation, which also bounds an Automatic model-list lookup (cached per
-account). Neither mode falls back to another model or endpoint.
+Explicit Decision runs inline with a two-second inference deadline. Chat and
+Automatic use one background job per run. It has 20 seconds including model
+discovery and retrieval. A discovered decision model still gets two seconds
+for inference. Busy rounds do not queue more work. Steering and run exit
+cancel and join the job. A discarded selection records no exposure.
+
+Chat reserves up to 1,024 output tokens including reasoning. A stated output
+ceiling on a rejected request permits one smaller request, remembered only
+after a valid response and scoped to ranking on that account, route and model.
+One JSON fence is allowed. Refusals, tool calls, partial replies, extra or
+duplicate keys and nonnumeric or out-of-range scores never select a memory.
+Neither mode falls back to another model or endpoint.
 
 - **Prompt removal** resolves the original project and session. The core
   removes records citing the matching human message or its turn’s tool calls,

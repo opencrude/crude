@@ -542,7 +542,7 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 		p.SetBusy(true)
 		p.SetStatus("Testing connection…")
 		if action == "pair" {
-			p.SetStatus("Asking the host to pair… On the host, Remote access must show Pair a device as open.")
+			p.SetStatus("On the host, choose Remote access → Pair a device.")
 		}
 		m.dirtyRemoteEditor()
 		return true, m.remoteJob(action, id, p, func(ctx context.Context, r *remoteManagerResult) {
@@ -606,7 +606,7 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 					r.editor.SetStatus("Not paired. " + remoteSafeError(r.err))
 				} else {
 					s.pairing, adopted = r.pairing, true
-					r.editor.ShowPairing(r.pairing.Emoji(), r.pairing.EmojiNames())
+					r.editor.ShowPairing(r.pairing.HostFingerprint(), r.pairing.Emoji(), r.pairing.EmojiNames())
 				}
 				m.dirtyRemoteEditor()
 			}

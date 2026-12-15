@@ -21,6 +21,8 @@ type RowMenuMsg struct {
 
 func (s *WorkspaceSettingsSurface) activeTable() *ui.Table {
 	switch {
+	case s.remoteList():
+		return s.remote.table
 	case s.accountsOpen() && s.model.accountEditor == nil:
 		return s.accounts.table
 	case s.agentsOpen() && s.agents.draft == nil && s.agents.confirm == "":
@@ -40,6 +42,9 @@ func (s *WorkspaceSettingsSurface) rowTarget(id string) RowMenuMsg {
 	}
 	if t := s.activeTable(); t != nil {
 		msg.Control = t.ID()
+		if s.remoteList() {
+			msg.View = s.remoteTab()
+		}
 	}
 	if s.capabilitiesOpen() {
 		msg.View = s.capCatalog.viewKey()
@@ -157,6 +162,8 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 			table.Marks().Clear()
 			a := ui.Action{ID: id}
 			switch table {
+			case s.remote.table:
+				return s.remoteCatalogAction(a)
 			case s.accounts.table:
 				s.model.selectAccount(msg.ID)
 				s.syncAccountControls()
@@ -170,6 +177,15 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 	}
 	if len(rows) == 1 {
 		switch table {
+		case s.remote.table:
+			action("Details", "settings.remote.details")
+			if s.remoteTab() == "https" {
+				add("Copy SHA-256", func() ui.EventResult { return ui.EventResult{Cmd: copyText(msg.ID)} })
+			} else {
+				add("Copy identity", func() ui.EventResult {
+					return ui.EventResult{Cmd: copyText(strings.ReplaceAll(rows[0].Cells[3].Text, " ", ""))}
+				})
+			}
 		case s.accounts.table:
 			action("Edit account", "settings.account.edit")
 			action("Clone without credentials", "settings.account.clone")
@@ -224,6 +240,9 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 	}
 	flush()
 	if len(rows) == 1 && marks.Count() == 0 {
+		if table == s.remote.table && s.remoteTab() == "devices" {
+			action("Remove device…", "settings.remote.remove")
+		}
 		if table == s.accounts.table {
 			action("Remove account…", "settings.account.remove")
 		}

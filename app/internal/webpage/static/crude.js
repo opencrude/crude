@@ -118,11 +118,16 @@ async function loadClient() {
 // Panels: the cards for pairing, connection and errors.
 
 const panel = {
-  show({ title, text = '', emoji = null, names = '', field = null, actions = [], tone = '' }) {
+  show({ title, text = '', identity = null, emoji = null, names = '', field = null, actions = [], tone = '' }) {
     const card = $('card');
     card.className = 'card ' + tone;
     $('card-title').textContent = title;
     $('card-text').textContent = text;
+    const pin = identity?.core;
+    $('card-identity').hidden = !pin;
+    $('card-pin').textContent = pin ? pin.match(/.{1,4}/g).join(' ') : '';
+    $('card-host-emoji').textContent = identity?.hostEmoji || '';
+    $('card-pairing-label').hidden = !emoji;
     const emojiRow = $('card-emoji');
     emojiRow.replaceChildren();
     emojiRow.hidden = !emoji;
@@ -906,9 +911,10 @@ class App {
     this.stop();
     panel.show({
       title: 'Pair this browser with Crude',
+      identity: this.client.hostIdentity(this.pairCore),
       text: (reason ? reason + ' ' : '') + (this.pairCore
-        ? 'You opened the pairing link of a computer that runs Crude. After you continue, check that both screens show the same emoji.'
-        : 'On the computer that runs Crude, open Settings, then Remote access, and select Pair a device. Then continue here and check that both screens show the same emoji.'),
+        ? 'Check the host identity before you pair.'
+        : 'On the host, open Remote access and choose Pair a device.'),
       field: { label: 'Name for this device', value: this.device?.name || defaultDeviceName() },
       actions: [{ label: 'Pair', primary: true, run: (name) => this.pair(name || defaultDeviceName()) }],
     });
@@ -917,6 +923,7 @@ class App {
   askRepair() {
     panel.show({
       title: 'Pair with another computer?',
+      identity: this.client.hostIdentity(this.pairCore),
       text: 'This browser is paired with a different computer that runs Crude. Pairing again replaces that pairing.',
       actions: [
         { label: 'Pair again', primary: true, run: () => this.askPair() },
@@ -971,8 +978,9 @@ class App {
     switch (type) {
       case 'pairing':
         panel.show({
-          title: 'Do the emoji match?',
-          text: 'The computer that runs Crude shows emoji too. Compare all seven, in order.',
+          title: 'Do both screens match?',
+          text: 'Check the host identity and match all seven emoji in the pairing code.',
+          identity: data,
           emoji: data.symbols,
           names: data.names.join(', '),
           actions: [

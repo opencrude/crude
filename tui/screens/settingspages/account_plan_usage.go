@@ -322,15 +322,14 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	fields := []*ui.FieldState{ui.SeparatorFieldState("plan-usage", "Plan usage")}
 	state := m.planUsage
 	row := func(id, label, value, description string) *ui.FieldState {
-		field := ui.TextFieldState(id, label, value, description)
-		field.Type, field.ReadOnly, field.FitValue = ui.FieldTextArea, true, true
+		field := ui.ReadOnlyFieldState(id, label, value, description)
 		// Every row stays visible while the account is read again, with
 		// the shared activity dot in front of its value.
 		field.Loading = state.reading && state.accountID == m.accountEditor.draft.ID
 		fields = append(fields, field)
 		return field
 	}
-	manage := &ui.FieldState{ID: "plan-manage", Type: ui.FieldNav, Target: actionPlanManage, Label: "Extra usage", Columns: []string{"Manage in ChatGPT"}, Description: "Open ChatGPT to check usage, credits and billing for your plan."}
+	manage := ui.ActionFieldState("plan-manage", "Manage in ChatGPT", actionPlanManage, "Check usage, credits and billing in ChatGPT.")
 	if !m.planUsageReadable() {
 		row(fieldPlanSummary, "Plan", "Save the account to see its plan usage.", "Plan usage is read with the saved sign-in.")
 		return fields

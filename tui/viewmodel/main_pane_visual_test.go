@@ -16,7 +16,7 @@ import (
 // Run only through scripts/tuishot.sh with this isolated test binary. All
 // pointer/key behavior is production; F7 changes theme and F9 verifies/exits.
 func TestMainPaneVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_MAIN_PANES") != "1" {
+	if mode := os.Getenv("CRUDE_VISUAL_MAIN_PANES"); mode != "1" && mode != "restore" {
 		t.Skip("dedicated sequential terminal capture")
 	}
 	app, ws := newRealShellApp(t)
@@ -39,7 +39,16 @@ func TestMainPaneVisualAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	openEditorTabs(t, app, "main.go", "notes.md")
+	if os.Getenv("CRUDE_VISUAL_MAIN_PANES") == "restore" {
+		app.minimizeAgent("Alpha")
+		for id, title := range map[string]string{"saved-a": "Review changes", "saved-b": "Fix terminal resize"} {
+			seedWorkspaceSession(t, app, id, title)
+			saveAgentHistory(t, app, id, title, "Reviewed the changes", "completed")
+		}
+		app.workspaces.sessions.stale = true
+	} else {
+		openEditorTabs(t, app, "main.go", "notes.md")
+	}
 	model := &mainPaneVisualModel{App: app, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -54,7 +63,12 @@ type mainPaneVisualModel struct {
 	light bool
 }
 
-func (*mainPaneVisualModel) Init() tea.Cmd { return tickCmd() }
+func (m *mainPaneVisualModel) Init() tea.Cmd {
+	if os.Getenv("CRUDE_VISUAL_MAIN_PANES") == "restore" {
+		return tea.Batch(m.App.Init(), m.App.probeTerminalImages())
+	}
+	return tickCmd()
+}
 func (m *mainPaneVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {

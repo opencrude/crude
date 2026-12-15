@@ -98,8 +98,7 @@ func (m *Model) buildNetworkCertificatesForm(settings network.Settings) *ui.Form
 	systemTrust := ui.TextFieldState("network-system-trust", "System trust", "System certificates",
 		"Secure certificate-chain and hostname verification stays enabled by default.")
 	systemTrust.ReadOnly = true
-	caFile := ui.TextFieldState(fieldNetworkCAFile, "Custom CA file", settings.CAFile,
-		"Optional PEM certificate authorities added to system trust. This trusts their issuers normally; it is not a certificate pin or TLS bypass.")
+	caFile := certificateFileField(fieldNetworkCAFile, "Custom CA file", settings.CAFile)
 	trustedHost := ui.TextFieldState(fieldNetworkTrustedCertificateHost, "Exception host", settings.TrustedCertificateHost,
 		"Exact hostname for the leaf certificate exception; no wildcard or other destination is covered.")
 	trustedPin := ui.TextFieldState(fieldNetworkTrustedCertificatePin, "Leaf SHA-256", settings.TrustedCertificateSHA256,
@@ -107,7 +106,7 @@ func (m *Model) buildNetworkCertificatesForm(settings network.Settings) *ui.Form
 	trustedPin.Validator = optionalSHA256Validator
 	clientHost := ui.TextFieldState(fieldNetworkClientCertificateHost, "Client host", settings.ClientCertificateHost,
 		"Exact hostname allowed to receive this mTLS certificate and key. The identity is never offered to another host.")
-	return m.networkForm("certificates",
+	form := m.networkForm("certificates",
 		ui.SeparatorFieldState("network-server-trust", "Server trust"),
 		systemTrust,
 		networkTLSMinimumField(settings.TLSMinimumVersion),
@@ -116,12 +115,11 @@ func (m *Model) buildNetworkCertificatesForm(settings network.Settings) *ui.Form
 		trustedHost,
 		trustedPin,
 		ui.SeparatorFieldState("network-client-identity", "Mutual TLS identity"),
-		ui.TextFieldState(fieldNetworkClientCertificateFile, "Client cert (PEM)", settings.ClientCertificateFile,
-			"Optional PEM client certificate for mutual TLS (mTLS). Save validates files off the UI thread."),
-		ui.TextFieldState(fieldNetworkClientKeyFile, "Client key (PEM)", settings.ClientKeyFile,
-			"PEM private-key path paired with the client certificate. This application-owned credential is never stored in workspace settings."),
+		certificateFileField(fieldNetworkClientCertificateFile, "Client certificate", settings.ClientCertificateFile),
+		certificateFileField(fieldNetworkClientKeyFile, "Client key", settings.ClientKeyFile),
 		clientHost,
 	)
+	return form
 }
 
 func networkTLSMinimumField(current string) *ui.FieldState {
@@ -179,7 +177,7 @@ func (m *Model) networkForm(page string, fields ...*ui.FieldState) *ui.FormModel
 		return formModel(fields...)
 	}
 	for _, field := range fields {
-		if field == nil || field.Type == ui.FieldSeparator || field.Type == ui.FieldSpacer {
+		if field == nil || field.Type == ui.FieldSeparator || field.Type == ui.FieldSpacer || field.IsSection() {
 			continue
 		}
 		field.ReadOnly = true
@@ -201,6 +199,7 @@ func (m *Model) networkSettingsFromForms() network.Settings {
 		RemoteAccessEnabled:        m.value(catNetworkRemoteAccess, fieldRemoteEnabled) == "on",
 		RemoteListenAddress:        strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteListen)),
 		RemotePublicURL:            strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemotePublicURL)),
+		RemoteCertificateID:        m.value(catNetworkRemoteAccess, fieldRemoteCertificateID),
 		RemoteCertificateFile:      strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteCertificate)),
 		RemoteKeyFile:              strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteKey)),
 		SessionGraceSeconds:        networkIntValue(m.value(catNetworkRemoteAccess, fieldRemoteGrace), defaults.SessionGraceSeconds),

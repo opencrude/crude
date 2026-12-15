@@ -118,13 +118,16 @@ func (s *WorkspaceSettingsSurface) ControlMetadata(id ui.ComponentID, action str
 	if s.model == nil {
 		return "", false, fmt.Errorf("settings owner unavailable")
 	}
-	if strings.HasPrefix(action, "settings.remote.") {
+	if strings.HasPrefix(action, "settings.remote.") || strings.HasPrefix(action, "settings.certificate.") {
 		return control.Authority, true, nil
 	}
 	if id == s.agents.filter.ID() || id == s.lsp.filter.ID() {
 		return control.Write, false, nil
 	}
 	if field, path := s.controlField(id); field != nil {
+		if field.IsSection() && action == ui.ActionToggleSection {
+			return control.Write, false, nil
+		}
 		if path == "" {
 			return "", false, fmt.Errorf("settings field has no canonical path")
 		}
@@ -145,7 +148,7 @@ func (s *WorkspaceSettingsSurface) ControlMetadata(id ui.ComponentID, action str
 			return control.Authority, true, nil
 		}
 		return control.Write, false, nil
-	case "settings.find", "settings.find.jump", "settings.find.back", "settings.categories", "settings.lsp.servers", "agents.edit", "agents.advanced", "tabs.activate", "lsp.edit":
+	case "settings.find", "settings.find.jump", "settings.find.back", "settings.categories", "settings.lsp.servers", "agents.edit", "tabs.activate", "lsp.edit":
 		return control.Write, false, nil
 	case "agents.add.confirm", "lsp.add.confirm":
 		return control.Authority, true, nil

@@ -328,7 +328,7 @@ func TestCapabilityNativePagesStayBoundedAtNarrowWidths(t *testing.T) {
 			host.Layout()
 			bounds := catalog.Bounds()
 			// The decision bar lives on the settings footer row.
-			if bar := catalog.bar.Bounds(); bounds.Y+bar.Y != root.Bounds().H-bottomPad-1 || bounds.X+bar.X != root.contentRect.X {
+			if bar := catalog.bar.Bounds(); !bar.Empty() && (bounds.Y+bar.Y != root.Bounds().H-bottomPad-1 || bounds.X+bar.X != root.contentRect.X) {
 				t.Fatalf("%s at %+v: decisions are not on the footer row: %+v", page, size, bar)
 			}
 			for _, child := range catalog.Children() {
@@ -345,7 +345,7 @@ func TestCapabilityNativePagesStayBoundedAtNarrowWidths(t *testing.T) {
 			}
 			buffer := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buffer)
-			if !strings.Contains(bufferPlain(buffer), "Back") {
+			if !strings.Contains(bufferPlain(buffer), "MCP") || strings.Contains(bufferPlain(buffer), "[ Back ]") {
 				t.Fatal("retained MCP frame did not paint")
 			}
 		}

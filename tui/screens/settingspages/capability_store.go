@@ -771,7 +771,7 @@ func (catalog *capabilityCatalog) sourceCoverage(kind string) string {
 
 func (catalog *capabilityCatalog) moveBrowseFocus(backward bool) {
 	if catalog.detail || catalog.edit != "" {
-		catalog.owner.focusID(catalog.bar.ID())
+		catalog.owner.FocusActions()
 		return
 	}
 	if backward {

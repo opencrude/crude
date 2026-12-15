@@ -10,6 +10,7 @@ import (
 // authority. Calls perform I/O and must run off the shell's Update goroutine.
 // The core must independently enforce local-host authority for every operation.
 type RemoteAccessAdmin interface {
+	RemoteCertificates(context.Context) (coreprotocol.RemoteCertificates, error)
 	RemoteAccess(context.Context) (coreprotocol.RemoteAccessView, error)
 	// WatchRemoteAccess returns the view once its revision differs from the
 	// given one. It waits without a time limit until ctx ends.

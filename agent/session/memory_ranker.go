@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -19,12 +20,11 @@ import (
 	"crude/types/setting"
 )
 
-// Ranking is a bounded optional read, on the owning run's goroutine. No worker
-// outlives cancellation, and failed or slow inference cannot stop the agent.
-// A decision model answers in one step; a chat model generates text.
+// Explicit decisions run inline. Chat generation and automatic model discovery
+// overlap the agent's work, so a slow answer need not delay a serving request.
 const (
 	rankingDeadline     = 2 * time.Second
-	chatRankingDeadline = 8 * time.Second
+	chatRankingDeadline = 20 * time.Second
 )
 
 type actionMemoryState struct {
@@ -36,7 +36,7 @@ type actionMemoryState struct {
 func (s *Session) bindMemoryRanker(a *turnloop.Agent, owner string) {
 	var preceding int
 	initialized := false
-	a.RankActionMemories = func(ctx context.Context, round int, active, batch []provider.ChatMessage) (func() (string, error), error) {
+	a.RankActionMemories = func(ctx context.Context, round int, active, batch []provider.ChatMessage) (*turnloop.MemoryRanking, error) {
 		if round == 1 {
 			initialized = false
 		}
@@ -61,7 +61,7 @@ func (s *Session) bindMemoryRanker(a *turnloop.Agent, owner string) {
 	}
 }
 
-func (s *Session) rankActionMemories(parent context.Context, owner, root string, round int, active, batch []provider.ChatMessage) (func() (string, error), error) {
+func (s *Session) rankActionMemories(parent context.Context, owner, root string, round int, active, batch []provider.ChatMessage) (*turnloop.MemoryRanking, error) {
 	if !s.memoryJobs.enabled() {
 		return nil, nil
 	}
@@ -86,14 +86,8 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 	if store == nil {
 		return nil, nil
 	}
-	// Candidate lookup is local; the remote deadline starts at the request.
-	scoped, finish, ok := s.memoryJobs.operation(parent)
-	if !ok {
-		return nil, nil
-	}
-	defer finish()
-	ctx, cancel := context.WithTimeout(scoped, chatRankingDeadline)
-	defer cancel()
+	// Snapshot the task and revision references on the run goroutine. Never
+	// let background work retain a slice of the mutable conversation.
 	state, paths := actionRankingState(active, batch, root, s.typedText)
 	if len(state.Actions) == 0 {
 		return nil, nil
@@ -102,120 +96,158 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 	// needs late must not lose to what earlier rounds of the turn received;
 	// revisions already in context are never sent again.
 	seen := shownMemories(active)
-	budget := settings.RecallBudgetOrDefault(defaultRecallBudgetTokens)
-	limit := min(r.TopK, settings.RecallLimitOrDefault(defaultRecallLimit))
-	records, err := store.Recall(ctx, memory.RecallQuery{Text: strings.Join(state.Actions, " ") + " " + state.Task, ActivePaths: paths, Exclude: seen, Limit: 50})
-	if err != nil {
-		return nil, err
-	}
-	var pool []memory.ScoredRecord
-	var questions []string
-	for _, rec := range records {
-		if memory.EstimateTokens(recallBlock([]memory.ScoredRecord{rec})) > budget {
-			continue
+	return turnloop.StartMemoryRanking(parent, r.ModelType != setting.ModelTypeDecision, func(job context.Context) (func() (string, error), error) {
+		scoped, finish, ok := s.memoryJobs.operation(job)
+		if !ok {
+			return nil, nil
 		}
-		key := fmt.Sprintf("m%d", len(pool))
-		var item strings.Builder
-		item.WriteString(rankExcerpt(rec.Title, 64))
-		item.WriteString(": ")
-		item.WriteString(rankExcerpt(rec.Content, 216))
-		if rec.AppliesWhen != "" {
-			item.WriteString("; when: ")
-			item.WriteString(rankExcerpt(rec.AppliesWhen, 80))
-		}
-		// Evidence-backed feedback about this revision can change the next decision.
-		// Exposure, popularity and a successful turn are deliberately not rewards.
-		feedback, err := store.FeedbackForMemory(ctx, rec.ID, 4)
+		defer finish()
+		ctx, cancel := context.WithTimeout(scoped, chatRankingDeadline)
+		defer cancel()
+		budget := settings.RecallBudgetOrDefault(defaultRecallBudgetTokens)
+		limit := min(r.TopK, settings.RecallLimitOrDefault(defaultRecallLimit))
+		records, err := store.Recall(ctx, memory.RecallQuery{Text: strings.Join(state.Actions, " ") + " " + state.Task, ActivePaths: paths, Exclude: seen, Limit: 50})
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range feedback {
-			if f.Revision == rec.Revision && len(f.Evidence) > 0 {
-				item.WriteString("; prior feedback: ")
-				item.WriteString(f.Kind)
-				item.WriteString(" (")
-				item.WriteString(rankExcerpt(f.Evidence[0].Summary, 72))
-				item.WriteString(")")
+		var pool []memory.ScoredRecord
+		var questions []string
+		for _, rec := range records {
+			if memory.EstimateTokens(recallBlock([]memory.ScoredRecord{rec})) > budget {
+				continue
+			}
+			key := fmt.Sprintf("m%d", len(pool))
+			var item strings.Builder
+			item.WriteString(rankExcerpt(rec.Title, 64))
+			item.WriteString(": ")
+			item.WriteString(rankExcerpt(rec.Content, 216))
+			if rec.AppliesWhen != "" {
+				item.WriteString("; when: ")
+				item.WriteString(rankExcerpt(rec.AppliesWhen, 80))
+			}
+			// Evidence-backed feedback about this revision can change the next decision.
+			// Exposure, popularity and a successful turn are deliberately not rewards.
+			feedback, err := store.FeedbackForMemory(ctx, rec.ID, 4)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range feedback {
+				if f.Revision == rec.Revision && len(f.Evidence) > 0 {
+					item.WriteString("; prior feedback: ")
+					item.WriteString(f.Kind)
+					item.WriteString(" (")
+					item.WriteString(rankExcerpt(f.Evidence[0].Summary, 72))
+					item.WriteString(")")
+					break
+				}
+			}
+			state.Candidates[key] = item.String()
+			pool = append(pool, rec)
+			questions = append(questions, prompt.MemoryRelevanceQuestion(key))
+			if len(pool) == setting.MaxRankedMemories {
 				break
 			}
 		}
-		state.Candidates[key] = item.String()
-		pool = append(pool, rec)
-		questions = append(questions, prompt.MemoryRelevanceQuestion(key))
-		if len(pool) == setting.MaxRankedMemories {
-			break
+		if len(pool) == 0 {
+			return nil, nil
 		}
-	}
-	if len(pool) == 0 {
-		return nil, nil
-	}
-	wire, err := json.Marshal(state)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	var conn *provider.Provider
-	if now := s.memorySettingsLocked(); s.settingsRevision == revision && cfg != nil && s.cfg == cfg && now.AutoRecallEnabled() && now.Ranker == settings.Ranker && s.memoryStore == store {
-		conn, err = cfg.providerForCategory(CategoryConfig{AccountID: r.AccountID, Model: r.Model})
-	}
-	s.mu.Unlock()
-	if err != nil || conn == nil {
-		return nil, err
-	}
-	kind, err := conn.ResolveModelType(ctx, r.ModelType)
-	if err != nil {
-		return nil, err
-	}
-	var scores []float64
-	if kind == setting.ModelTypeDecision {
-		decideCtx, done := context.WithTimeout(ctx, rankingDeadline)
-		scores, err = conn.DecideRelevance(decideCtx, string(wire), questions)
-		done()
-	} else {
-		scores, err = conn.ScoreChatRelevance(ctx, prompt.MemoryChatRankingSystem(), string(wire), len(pool))
-	}
-	if err != nil {
-		return nil, err
-	}
-	for i := range pool {
-		pool[i].Score = scores[i]
-	}
-	sort.SliceStable(pool, func(i, j int) bool { return pool[i].Score > pool[j].Score })
-	var selected []memory.ScoredRecord
-	for _, rec := range pool {
-		if rec.Score <= 0.5 || len(selected) >= limit {
-			break
+		wire, err := json.Marshal(state)
+		if err != nil {
+			return nil, err
 		}
-		next := append(selected, rec)
-		if memory.EstimateTokens(recallBlock(next)) <= budget {
-			selected = next
-		}
-	}
-	// One line per ranking: which knowledge the model saw and chose. Without
-	// it a memory that never reaches the agent cannot be told apart from one
-	// the model judged irrelevant.
-	ranked := make([]string, 0, len(pool))
-	for _, rec := range pool {
-		ranked = append(ranked, fmt.Sprintf("%s=%.2f", rec.ID, rec.Score))
-	}
-	s.logger.Info("MEMORY", "ranked", "agent_id", owner, "round", round, "candidates", strings.Join(ranked, ","), "selected", len(selected))
-	if len(selected) == 0 {
-		return nil, nil
-	}
-	return func() (string, error) {
 		s.mu.Lock()
-		now, liveStore, currentRevision := s.memorySettingsLocked(), s.memoryStore, s.settingsRevision
+		var conn *provider.Provider
+		if now := s.memorySettingsLocked(); s.settingsRevision == revision && cfg != nil && s.cfg == cfg && now.AutoRecallEnabled() && now.Ranker == settings.Ranker && s.memoryStore == store {
+			conn, err = cfg.providerForCategory(CategoryConfig{AccountID: r.AccountID, Model: r.Model})
+		}
 		s.mu.Unlock()
-		if currentRevision != revision || parent.Err() != nil || !now.AutoRecallEnabled() || now.Ranker != settings.Ranker || now.RecallBudgetTokens != settings.RecallBudgetTokens || now.RecallLimit != settings.RecallLimit || liveStore != store {
-			return "", nil
+		if err != nil || conn == nil {
+			return nil, err
 		}
-		ctx, done, ok := s.memoryJobs.operation(parent)
-		if !ok {
-			return "", nil
+		kind, err := conn.ResolveModelType(ctx, r.ModelType)
+		var scores []float64
+		if err == nil && kind == setting.ModelTypeDecision {
+			decideCtx, done := context.WithTimeout(ctx, rankingDeadline)
+			scores, err = conn.DecideRelevance(decideCtx, string(wire), questions)
+			done()
+		} else if err == nil {
+			scores, err = conn.ScoreChatRelevance(ctx, prompt.MemoryChatRankingSystem(), string(wire), len(pool))
 		}
-		defer done()
-		return projectRecall(ctx, store, selected, owner, "ranked")
-	}, nil
+		if scoped.Err() != nil || errors.Is(err, context.Canceled) {
+			return nil, nil
+		}
+		if err != nil {
+			s.logger.Warn("MEMORY", "ranking_failed", "agent_id", owner, "round", round, "error", provider.ErrorSummary(err))
+		}
+		if !s.reportRankingResult(revision, err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		for i := range pool {
+			pool[i].Score = scores[i]
+		}
+		sort.SliceStable(pool, func(i, j int) bool { return pool[i].Score > pool[j].Score })
+		var selected []memory.ScoredRecord
+		for _, rec := range pool {
+			if rec.Score <= 0.5 || len(selected) >= limit {
+				break
+			}
+			next := append(selected, rec)
+			if memory.EstimateTokens(recallBlock(next)) <= budget {
+				selected = next
+			}
+		}
+		// One line per ranking: which knowledge the model saw and chose. Without
+		// it a memory that never reaches the agent cannot be told apart from one
+		// the model judged irrelevant.
+		ranked := make([]string, 0, len(pool))
+		for _, rec := range pool {
+			ranked = append(ranked, fmt.Sprintf("%s=%.2f", rec.ID, rec.Score))
+		}
+		s.logger.Info("MEMORY", "ranked", "agent_id", owner, "round", round, "candidates", strings.Join(ranked, ","), "selected", len(selected))
+		if len(selected) == 0 {
+			return nil, nil
+		}
+		return func() (string, error) {
+			s.mu.Lock()
+			now, liveStore, currentRevision := s.memorySettingsLocked(), s.memoryStore, s.settingsRevision
+			s.mu.Unlock()
+			if currentRevision != revision || parent.Err() != nil || !now.AutoRecallEnabled() || now.Ranker != settings.Ranker || now.RecallBudgetTokens != settings.RecallBudgetTokens || now.RecallLimit != settings.RecallLimit || liveStore != store {
+				return "", nil
+			}
+			ctx, done, ok := s.memoryJobs.operation(parent)
+			if !ok {
+				return "", nil
+			}
+			defer done()
+			return projectRecall(ctx, store, selected, owner, "ranked")
+		}, nil
+	}), nil
+}
+
+// A single timeout or unusable completion is not a broken configuration.
+// Keep the evidence in the log and warn once per sustained outage. A complete
+// score set (including abstention) or a settings change starts a fresh series.
+func (s *Session) reportRankingResult(revision uint64, err error) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if revision != s.settingsRevision {
+		return false
+	}
+	j := &s.memoryJobs
+	if j.rankingRevision != revision || err == nil {
+		j.rankingRevision, j.rankingFailures = revision, 0
+	}
+	if err == nil {
+		return true
+	}
+	j.rankingFailures++
+	if provider.Classify(err) == provider.FailureTransient {
+		return j.rankingFailures == 2
+	}
+	return true
 }
 
 func rankExcerpt(text string, limit int) string {

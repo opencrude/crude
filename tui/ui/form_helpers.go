@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/internal/qrcode"
 	"crude/tui/rendering"
 	"crude/types/conversation"
 	"crude/types/setting"
@@ -33,6 +34,25 @@ func CompactionFieldState(id string, value *int, description string) *FieldState
 		}
 		return nil
 	}
+	return field
+}
+
+// ActionFieldState builds a command, without a second label or value box.
+func ActionFieldState(id, label, action, description string) *FieldState {
+	return &FieldState{ID: id, Label: label, Target: action, Type: FieldAction, Description: description}
+}
+
+// QRFieldState keeps the code on a fixed grid with a four-module quiet zone.
+func QRFieldState(id string, code *qrcode.Code) *FieldState {
+	const border = 4
+	size := code.Size() + 2*border
+	return &FieldState{ID: id, Type: FieldQR, ReadOnly: true, Width: size, Rows: (size + 1) / 2, Columns: strings.Split(code.String(border), "\n")}
+}
+
+// ReadOnlyFieldState presents a selectable value that wraps instead of truncating.
+func ReadOnlyFieldState(id, label, value, description string) *FieldState {
+	field := TextAreaFieldState(id, label, value, description)
+	field.ReadOnly, field.FitValue = true, true
 	return field
 }
 
@@ -194,6 +214,11 @@ func SelectFieldState(id, label, value string, options []FormOption, description
 // SeparatorFieldState builds a labeled section divider row.
 func SeparatorFieldState(id, label string) *FieldState {
 	return &FieldState{ID: id, Label: label, Type: FieldSeparator}
+}
+
+// SectionFieldState starts a collapsed group that can include plain topic separators.
+func SectionFieldState(id, label, description string) *FieldState {
+	return &FieldState{ID: id, Label: label, Description: description, Type: FieldNav, Target: ActionToggleSection}
 }
 
 // SpacerFieldState builds a blank, unfocusable row.

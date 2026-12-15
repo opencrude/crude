@@ -249,6 +249,8 @@ func (a *Agent) Run(
 	var completedRounds int
 	var lastRound []provider.ChatMessage
 	var warnedRanker bool
+	var ranking *MemoryRanking
+	defer func() { ranking.discard() }()
 	var steps []StepRecord
 	var totalPromptTokens, totalCompletionTokens int
 	var lastPromptTokens int
@@ -283,6 +285,8 @@ func (a *Agent) Run(
 
 	var bufferedRuntime []RuntimeMessage
 	admitRuntime := func(runtime RuntimeMessage) error {
+		ranking.discard()
+		ranking = nil
 		staged, prepareErr := runtime.staged(ctx, msgs)
 		prospective := append(append([]provider.ChatMessage(nil), msgs...), staged...)
 		if runtime.Admit != nil {
@@ -401,8 +405,24 @@ steps:
 			a.emitError(emit, err)
 			return returnMessages()
 		}
-		if len(lastRound) > 0 && consumed == 0 && a.RankActionMemories != nil {
-			admit, rankErr := a.RankActionMemories(ctx, completedRounds, msgs[1:], lastRound)
+		// Collect an earlier result before taking the next snapshot, so a
+		// cadence of one still excludes the newly admitted revisions. Never
+		// queue more work while the previous scorer is running.
+		for consumed == 0 && a.RankActionMemories != nil && (ranking != nil || len(lastRound) > 0) {
+			var rankErr error
+			if ranking == nil {
+				ranking, rankErr = a.RankActionMemories(ctx, completedRounds, msgs[1:], lastRound)
+				lastRound = nil
+			}
+			var admit func() (string, error)
+			if ranking != nil {
+				var ready bool
+				admit, rankErr, ready = ranking.Poll()
+				if !ready {
+					break
+				}
+				ranking = nil
+			}
 			if admit != nil && rankErr == nil && ctx.Err() == nil {
 				consumed, err = drainRuntime()
 				if err != nil {
@@ -419,10 +439,10 @@ steps:
 					}
 				}
 			}
-			if rankErr != nil && ctx.Err() == nil && !warnedRanker {
+			if rankErr != nil && ctx.Err() == nil && !errors.Is(rankErr, context.Canceled) && !warnedRanker {
 				warnedRanker = true
 				l.Warn("MEMORY", "action_recall_skipped", "error", rankErr.Error())
-				emit(AgentEvent{Type: "memory_ranking_unavailable", Data: map[string]any{"reason": "Check the account, endpoint and model ID in Memory Agent settings."}})
+				emit(AgentEvent{Type: "memory_ranking_unavailable", Data: map[string]any{"reason": rankingFailureReason(rankErr)}})
 			}
 		}
 		lastRound = nil

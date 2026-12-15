@@ -50,7 +50,7 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
-from fontTools.ttLib.tables._c_m_a_p import cmap_format_12
+from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "fonts"
@@ -379,7 +379,7 @@ def add_progress_rings(font, cell):
     cmap = font["cmap"]
     if not any(t.platformID == 3 and t.platEncID == 10 for t in cmap.tables):
         full = next(t for t in cmap.tables if t.format == 12)
-        table = cmap_format_12(12)
+        table = CmapSubtable.newSubtable(12)
         table.platformID, table.platEncID, table.language = 3, 10, 0
         table.cmap = dict(full.cmap)
         cmap.tables.append(table)

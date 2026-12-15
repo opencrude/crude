@@ -119,6 +119,7 @@ type sidebarList struct {
 	filtering       bool
 	loading         bool
 	activateOnClick bool
+	pickerFocus     bool
 	hoverID         string
 	hoverHeader     int // section whose header the pointer is on, or -1
 	hoverY          int
@@ -352,6 +353,7 @@ func (l *sidebarList) rowAt(localY int) (*section, ui.VirtItem, bool) {
 }
 
 func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	ctx.Focused = ctx.Focused || l.pickerFocus
 	r := l.Bounds()
 	if r.Empty() || buf == nil {
 		return
@@ -404,7 +406,7 @@ func (l *sidebarList) sectionHeader(sec *section) ui.DisclosureRow {
 	if !sec.titled() || sec.headerY < 0 || sec.headerY >= r.H {
 		return ui.DisclosureRow{}
 	}
-	return ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Label: sec.title, Count: sec.count, Expanded: sec.open}
+	return ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Inset: 1, Label: sec.title, Count: sec.count, Expanded: sec.open}
 }
 
 func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.VirtItem, localRow int, cursor ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {

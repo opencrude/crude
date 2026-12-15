@@ -33,6 +33,11 @@ func adminCall[T any](ctx context.Context, w *Workspace, bounded bool, call func
 	return call(client, ctx)
 }
 
+// RemoteCertificates lists host-local HTTPS identities on demand.
+func (w *Workspace) RemoteCertificates(ctx context.Context) (coreprotocol.RemoteCertificates, error) {
+	return adminCall(ctx, w, true, (*coreclient.Client).RemoteCertificates)
+}
+
 // RemoteAccess reads the core's remote access view.
 func (w *Workspace) RemoteAccess(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
 	return adminCall(ctx, w, true, (*coreclient.Client).RemoteAccess)

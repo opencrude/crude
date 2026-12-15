@@ -27,6 +27,12 @@ func run() {
 	})
 	client := js.Global().Get("Object").New()
 	client.Set("connect", connect)
+	client.Set("hostIdentity", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) != 1 || args[0].Type() != js.TypeString {
+			return nil
+		}
+		return hostIdentity(args[0].String())
+	}))
 	client.Set("streamVersion", termstream.Version)
 	js.Global().Set("crudeClient", client)
 	if ready := js.Global().Get("crudeClientReady"); ready.Type() == js.TypeFunction {
@@ -79,12 +85,20 @@ func (p pageEvents) Graphics(c browsersession.GraphicsChange) {
 
 func (p pageEvents) Clipboard(text string) { p.send("clipboard", text) }
 
-func (p pageEvents) Pairing(sas remotelink.SAS) {
+// A link preview and a handshake must show the same symbols for the same pin.
+func hostIdentity(pin string) map[string]any {
+	return map[string]any{"core": pin, "hostEmoji": remotelink.HostEmoji(pin)}
+}
+
+func (p pageEvents) Pairing(c remotelink.Comparison) {
+	sas := c.SAS
 	symbols, names := make([]any, len(sas)), make([]any, len(sas))
 	for i, e := range sas {
 		symbols[i], names[i] = e.Symbol, e.Name
 	}
-	p.send("pairing", map[string]any{"symbols": symbols, "names": names})
+	data := hostIdentity(c.HostFingerprint)
+	data["symbols"], data["names"] = symbols, names
+	p.send("pairing", data)
 }
 
 func (p pageEvents) Paired(seed []byte, core, device string) {

@@ -16,14 +16,20 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
 By default the Settings gear opens the shared category navigator. Each category has one
 normal tab, with its own icon when Nerd Font icons are enabled. The tab names
 the page; the page does not repeat the title. A detail starts with a breadcrumb:
-the page, then the item (**Accounts ▸ Personal ▸ Advanced**). Each parent goes
+the page, then the item (**Accounts ▸ Personal**). Each parent goes
 back to its level, one Esc per level. Never put **Back** in the breadcrumb. The
 bottom panel names the page in its content because it has no tab strip. Every
 placement uses the main content background.
 
 With **Open Settings in → Window**, one modal frame names the active page.
 Put search and the category list on the left and the selected form on the right.
-The divider adjusts their widths. Do not show tabs or a category popover. In
+Align the first content row with search and the last with the scope switch.
+Leave exactly one empty row after a page title or breadcrumb, including
+before in-page tabs. Back goes up one level, never to a sibling or another
+category. Hide it when unavailable. Align the plain Back arrow with the first
+content column. Leave one cell before the breadcrumb. Do not show Forward here. In tab mode,
+use the shell arrows. On a phone, Back leads the header when viewing a detail.
+The divider adjusts their widths. Do not show page tabs or a category popover. In-page tabs still work. In
 compact windows, **Categories** returns from the form to the same navigator.
 
 - **Scope:** one Application / Workspace switch below search in the shell
@@ -31,7 +37,8 @@ compact windows, **Categories** returns from the form to the same navigator.
   all open pages in place. Accounts always belong to the application.
   Workspace pages name the workspace. In Application, a pencil or `W`
   marks a page with workspace choices.
-- **Page:** a short description and a quiet reset link. **Restore defaults**
+- **Page:** keep instructions in the shell hint row, never below a breadcrumb.
+  Field hints have priority over page guidance. Keep live notices, errors and a quiet reset link in the page. **Restore defaults**
   removes the page's application choices. **Use Application settings** removes
   the page's workspace choices. Show the latter only when there is a choice to
   remove. Reset owns only that page's fields. **Find** (Ctrl+F, or Find on page
@@ -48,7 +55,7 @@ compact windows, **Categories** returns from the form to the same navigator.
   Do not reserve a help row on the page. Put validation beside the field and
   keep operation notices on their page.
 - **Actions:** collections and item editors place actions at the bottom left.
-  Keep Back, creation, and choices with independent effects. Close belongs to
+  Keep creation, Cancel and choices with independent effects. Do not repeat Back. Close belongs to
   the shared tab, window, or deck. Do not add a page-wide Save or dirty footer.
 - **Phone widths:** at 60 usable columns or less, show the navigator or the
   selected page in the content column, not both. **Categories** and the gear
@@ -67,10 +74,10 @@ unfinished item editors require a discard decision when closing.
 
 ## Controls
 
-Every control is a box that starts on the form's value column; text inside a box
+Every editable value control is a box that starts on the form's value column; text inside a box
 starts one cell in. Rows are never filled: focus is an accent `▎` edge plus an
 accent bold label, and hover/focus light only the control's own box. Inputs,
-dropdowns, steppers, drill-ins, tables and text areas share one width (capped at
+dropdowns, steppers, tables and text areas share one width (capped at
 60 columns), so their right edges line up; numbers are short boxes that reserve
 space for their complete unit caption before shrinking the input; switches and
 segments are content-sized. Multi-line editors start on their label's row.
@@ -83,7 +90,10 @@ segments are content-sized. Multi-line editors start on their label's row.
 | Number | `NumberFieldState` (unit) or `Numeric` | `[ 300      ]  ms` — short box, muted unit |
 | Text | `TextFieldState` | shared wide box |
 | Name → value list | `KeyValuesFieldState` with `Placeholder` (append row) and two `Columns` (captions) | captions on the table's own fill, `+ Add variable`; the table is one control box (idle, hover and focus fills like every box), the focused row takes the selection fill and the focused cell the accent `▎` edge, never an accent slab |
-| Drill-in | `FieldNav` | a box: `11 of 12 on                 ▸` |
+| Drill-in | `FieldNav` | Plain summary and trailing `▸` only for an available destination. |
+| Command | `ActionFieldState` | A content-sized `RowButton`, e.g. `[ Refuse device ]`. Click the button or use Enter/Space. Right never runs a command. |
+| Fact or link | `ReadOnlyFieldState` | Plain selectable text. Wrap long values without an input fill or arrow. |
+| QR code | `QRFieldState` | Center a fixed grid with a light quiet zone in either theme. Keep the link available if the code cannot fit. |
 
 Rules:
 
@@ -153,16 +163,25 @@ suggestions follow its Model tab. With nothing to inherit the rows say
 **Choose an account** and **Choose or enter a model ID**; agent rows never say
 Not set. An account that no longer exists is **Removed account**, never an ID.
 
-**Model capabilities**, **Context management**, **Sampling** and Memory
-ranking's details each start collapsed behind one **Advanced** disclosure row.
-The row carries a live summary of the current values (for example
-`Context 128,000 · Output 8,192 · Images, PDF`,
-`Compact at 80% · Keep older 4,096`, or `Temperature 0.4 · Top P 0.9`), and its
-chevron points down while the section is open. A collapsed row shows any error
-from its hidden fields; a failed edit that lands in a hidden section opens that
-section automatically. Page Find searches inside collapsed sections and opens
-the owning section when jumping to a result. Empty values keep using the model
-card or provider default.
+## Optional sections
+
+Use one **Advanced** heading per form. Start it folded. Its `ui.SectionFieldState`
+uses the same `DisclosureRow` as the Agents sidebar: leading chevron, bold
+title, rule and field count. Use ink, not background fill, for focus and hover.
+Keep it on one line even when labels stack. Click or tap anywhere on the row,
+press Enter or Space to toggle, or use Right to open and Left to close.
+Align the chevron with the page's left edge. Inside, use plain separators
+for topics. Keep the same value column when the group opens or closes.
+Hidden inputs stay in the
+draft and in Find, but not in focus traversal. Show the first hidden error with
+its field name. Find and validation reveal the setting they focus.
+
+The Model tab keeps the account, model, thinking and speed visible. Group
+**Model limits and attachments**, **Context compaction** and **Response sampling**
+by purpose. Memory Agent also has **Memory ranking**, including its switch.
+Account editors use **Server and authentication**, **API requests** and
+**Timeouts and retries**. Language Tools keeps both JSON fields under
+**Server options (JSON)**. Opening **Advanced** never adds a breadcrumb level.
 
 ## Collections (list → detail)
 
@@ -170,8 +189,21 @@ Accounts, Agents, Language Tools and the Skills/MCP/Sources store share one
 rhythm: header, toolbar row (search first, then filters), the collection, a
 status row, then a left-aligned action row (`[ Add … ]` primary first,
 destructive last). Opening an item replaces only the right pane and adds a
-breadcrumb; Esc, the breadcrumb parent and `[ Back … ]` return with selection,
+breadcrumb; Esc and the breadcrumb parent return with selection,
 query and scroll retained.
+
+Remote access uses **Access**, **Paired devices** and **HTTPS**. The two
+collections use shared search, tables, row menus and detail forms. On narrow
+screens keep names and put additional details below the table. Browsing a
+certificate never applies it. File rows lead to the shared single-file picker.
+
+**Pair a device** sits at the bottom left of Access. Its breadcrumb detail
+replaces the tabs and settings, not the Access draft. Show the remaining time
+and selectable link beside a complete QR code. Stack the code below the facts
+only when it fits. Never scroll through a partial code. Keep **Copy link** and
+**Stop pairing** in the footer. Show the host emoji on the line after the
+grouped identity. A request replaces the link and QR code with the comparison.
+Keep each decision beside the device and its seven-symbol code.
 
 Use the Agents table layout for all collections. Measure the headings and
 values together. Keep adjacent columns two cells apart when space permits.
@@ -189,13 +221,13 @@ Narrow Agents tables keep the name and show the focused account and model
 below the table. Account setup puts ChatGPT and **Custom** above the API-key
 list, so both fit on a phone. Show sign-in only after the user chooses
 ChatGPT. A short breadcrumb keeps the current page and nearest parent first.
-**Advanced** shares the draft. On saved ChatGPT accounts, usage
+Connection sections share the account draft. On saved ChatGPT accounts, usage
 bars show the allowance left. The reset picker precedes confirmation of one
 offer. See [ChatGPT accounts](settings.md#chatgpt-accounts).
 
 Collection pages do not reserve form-help rows: Accounts, Agents, Skills,
 MCP, Language Tools and Sources anchor their last action row immediately
-above the bottom inset. Status stays above the actions, never below
+above the bottom inset (flush with the scope row in a Settings window). Status stays above the actions, never below
 them; wrapping actions on narrow panes does not introduce blank bottom rows.
 
 Valid changes to existing servers apply automatically. Choose **Add server

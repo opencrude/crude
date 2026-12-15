@@ -32,7 +32,9 @@ func (m *App) currentNavLocation() (placenav.Location, bool) {
 		return placenav.Location{}, false
 	}
 	loc := placenav.Location{Tab: tab.ID, Group: tab.Group}
-	if v := m.editorView(tab.ID); v != nil {
+	if page := m.settings.tabs[tab.ID]; page != nil {
+		loc.Record, loc.Section = page.HistoryPlace()
+	} else if v := m.editorView(tab.ID); v != nil {
 		loc.Path = v.Path
 		loc.Caret, loc.ScrollY = v.Editor.Caret()
 	} else if isViewerTab(tab) {
@@ -43,18 +45,32 @@ func (m *App) currentNavLocation() (placenav.Location, bool) {
 
 // syncNavigationHistory observes the focused place after each update.
 func (m *App) syncNavigationHistory() {
+	// A tab switch can run before its saved detail or caret has been
+	// restored. Observing that intermediate view would erase Forward.
+	if m.places.restoring {
+		return
+	}
 	loc, ok := m.currentNavLocation()
 	if !ok {
 		return
 	}
-	m.places.history.Observe(loc)
+	m.navigationHistory().Observe(loc)
+}
+
+// A modal window uses the same navigation rules, but never visits a tab
+// behind it or consumes the shell's Forward path.
+func (m *App) navigationHistory() *placenav.History {
+	if m.settingsWindowActive() {
+		return &m.settings.window.history
+	}
+	return &m.places.history
 }
 
 // noteLeavingPlace runs before every tab switch is applied: the focused file
 // view is the place being left, with its caret as it is now. A switch made
 // outside an update (an open from a menu callback) is then still recorded.
 func (m *App) noteLeavingPlace() {
-	if m.places.restoring || m.EditorState == nil {
+	if m.places.restoring || m.EditorState == nil || m.settingsWindowActive() {
 		return
 	}
 
@@ -71,7 +87,7 @@ func (m *App) noteLeavingPlace() {
 // a short one inside the same file.
 func (m *App) recordNavigationOrigin() {
 	if loc, ok := m.currentNavLocation(); ok {
-		m.places.history.RecordOrigin(loc)
+		m.navigationHistory().RecordOrigin(loc)
 	}
 }
 
@@ -79,15 +95,26 @@ func (m *App) recordNavigationOrigin() {
 // one, so the next jump records it.
 func (m *App) recordNavigationLanding() {
 	if loc, ok := m.currentNavLocation(); ok {
-		m.places.history.Arrive(loc)
+		m.navigationHistory().Arrive(loc)
 	}
 }
 
 func (m *App) canNavigate(back bool) bool {
-	return m.places.history.CanMove(back, m.navLocationReachable)
+	if page := m.activeSettingsPage(); page != nil {
+		if page.Busy() {
+			return false
+		}
+		if back {
+			return page.HasParent()
+		}
+	}
+	return m.navigationHistory().CanMove(back, m.navLocationReachable)
 }
 
 func (m *App) navLocationReachable(loc placenav.Location) bool {
+	if m.settingsWindowActive() {
+		return m.Win.GroupOf(loc.Tab) == m.settings.window.group && m.settings.tabs[loc.Tab] != nil
+	}
 	return m.Win.IndexOf(loc.Tab) >= 0 || loc.Path != ""
 }
 
@@ -96,7 +123,24 @@ func (m *App) navLocationReachable(loc placenav.Location) bool {
 func (m *App) navigateHistory(back bool) tea.Cmd {
 	m.syncNavigationHistory()
 	current, observed := m.currentNavLocation()
-	if loc, ok := m.places.history.Move(back, current, observed, m.navLocationReachable); ok {
+	history := m.navigationHistory()
+	if page := m.activeSettingsPage(); page != nil {
+		if page.Busy() {
+			return nil
+		}
+		if back {
+			if !page.HasParent() {
+				return nil
+			}
+			cmd := page.HistoryBack()
+			if parent, ok := m.currentNavLocation(); ok && current.Record != "" && parent.Record == "" && current.Tab == parent.Tab {
+				history.Ascend(parent)
+			}
+			m.markSettingsChanged(page)
+			return cmd
+		}
+	}
+	if loc, ok := history.Move(back, current, observed, m.navLocationReachable); ok {
 		return m.restoreNavLocation(loc)
 	}
 	return nil
@@ -112,6 +156,15 @@ func (m *App) restoreNavLocation(loc placenav.Location) tea.Cmd {
 			m.handleTabSwitch()
 		}
 		m.focusMainGroup(m.Win.GroupOf(loc.Tab))
+		if page := m.settings.tabs[loc.Tab]; page != nil {
+			m.settings.last = page
+			m.settings.window.browse = false
+			cmd := page.RestorePlace(loc.Record, loc.Section)
+			m.markSettingsChanged(page)
+			m.layoutSettingsFocus()
+			m.recordNavigationLanding()
+			return cmd
+		}
 		if v := m.editorView(loc.Tab); v != nil && loc.Path != "" {
 			v.Editor.RestoreCaret(loc.Caret, loc.ScrollY)
 		}

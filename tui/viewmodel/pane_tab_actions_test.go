@@ -19,6 +19,47 @@ import (
 	"crude/tui/window"
 )
 
+func TestEmptyPaneRailAndBodyShareLayoutCommands(t *testing.T) {
+	for _, rail := range []bool{false, true} {
+		app, ws := newRealShellApp(t)
+		defer ws.Close()
+		paneJourneySize(app, 160, 42)
+		app.AddOrchestrator("keep")
+		tab := app.Win.ActiveTab().ID
+		paneOpenTabMenu(t, app, tab)
+		tabs, ok := menuSection(app.LastContextMenu, "Tabs")
+		if !ok || len(tabs.Items) < 2 || tabs.Items[0].Label != "Close this tab" || tabs.Items[1].Label != "Close other tabs" {
+			t.Fatal("tab close actions are not first")
+		}
+		paneJourneyKey(app, tea.KeyEsc, 0)
+		group := paneJourneyEmptySplit(t, app, ui.Horizontal)
+		g := app.panes.layout.groups[group]
+		r := g.body
+		if rail {
+			r, ok = app.screenRectOf(g.tabs.ID())
+			if !ok || r.Empty() {
+				t.Fatal("empty split lost its tab strip")
+			}
+		}
+		paneJourneyKey(app, '[', tea.ModAlt)
+		app.Update(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseRight})
+		app.View()
+		pane, ok := menuSection(app.LastContextMenu, "Pane")
+		if !ok {
+			t.Fatalf("rail=%v: missing Pane section", rail)
+		}
+		for _, label := range []string{"Split right", "Split down", "Layout", "Close pane"} {
+			if menuRow(t, pane, label).Disabled {
+				t.Fatalf("disabled: %s", label)
+			}
+		}
+		paneChooseMenu(t, app, "Close pane", true)
+		if app.Win.HasGroup(group) || app.Win.IndexOf(tab) < 0 {
+			t.Fatal("Close pane did not close only the clicked pane")
+		}
+	}
+}
+
 func TestEmptySplitCloseButton(t *testing.T) {
 	for _, route := range []string{"mouse", "keyboard", "shortcut"} {
 		t.Run(route, func(t *testing.T) {
@@ -77,30 +118,114 @@ func TestEmptySplitCloseButton(t *testing.T) {
 	}
 }
 
-func TestEmptyPaneRestoreAgentOpensAgentPicker(t *testing.T) {
+func TestEmptyPaneRestoreAgentStaysInPane(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	defer ws.Close()
-	paneJourneySize(app, 120, 40)
+	paneJourneySize(app, 144, 40)
 	app.AddOrchestrator("keep")
 	app.AddOrchestrator("hidden")
+	app.ws.AgentMgr().Node("hidden").Label = "Juniper"
 	app.minimizeAgent("hidden")
 	paneJourneyKey(app, 'l', tea.ModCtrl|tea.ModAlt)
-	_, cmd := app.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	group := app.Win.ActiveGroup()
+	body := app.panes.layout.groups[group].body
+	paneJourneyKey(app, 'r', 0)
+	text := paneJourneyText(app, body)
+	if app.LastContextMenu != nil || strings.Contains(text, "This pane is empty") || !strings.Contains(text, "Minimized agents") || !strings.Contains(text, "Juniper") || !strings.Contains(text, "Search agents") {
+		t.Fatalf("expected the Agents list in place, not a popup:\n%s", text)
+	}
+	if footer := rowText(app, app.height-1); !strings.Contains(footer, "Enter restore") || strings.Contains(footer, "attach file") {
+		t.Fatalf("expected list guidance, got %q", footer)
+	}
+	for _, key := range "none" {
+		paneJourneyKey(app, key, 0)
+	}
+	if text := paneJourneyText(app, body); strings.Contains(text, "Juniper") || !strings.Contains(text, "none") {
+		t.Fatal(text)
+	}
+	paneJourneyKey(app, tea.KeyEsc, 0)
+	paneJourneyRequireText(t, app, group, "Juniper")
+	paneJourneyKey(app, tea.KeyEsc, 0)
+	paneJourneyRequireText(t, app, group, "This pane is empty")
+	r := app.panes.layout.groups[group].empty.actionRects[2]
+	rowJourneyClick(t, app, body.X+r.X+3, body.Y+r.Y, tea.MouseLeft)
+	app.View()
+	paneJourneyRequireText(t, app, group, "Juniper")
+	paneJourneyKey(app, tea.KeyEnter, 0)
+	if tab := app.Win.TabByTitle(app.agentTabTitle("hidden")); tab == nil || app.Win.GroupOf(tab.ID) != group || app.Win.ActiveGroup() != group {
+		t.Fatal("the minimized agent did not open in the receiving pane")
+	}
+}
+
+func TestEmptyPanePreviousAgentsHaveIndependentSearch(t *testing.T) {
+	app := newAgentsViewApp(t, "Fix compiler warnings", "Improve documentation")
+	app.AddOrchestrator("keep")
+	app.setActivity(activityAgents, true)
+	agentsPanel(t, app)
+	paneJourneyKey(app, 'l', tea.ModCtrl|tea.ModAlt)
+	group := app.Win.ActiveGroup()
+	paneJourneyKey(app, 'r', 0)
+	_, cmd := app.Update(tea.PasteMsg{Content: "compiler"})
 	runAppCommand(t, app, cmd)
-	if app.LastContextMenu == nil || app.LastContextMenu.Title != "Restore agent" {
-		t.Fatalf("Restore agent did not open the agent picker: %+v", app.LastContextMenu)
+	app.View()
+	body := app.panes.layout.groups[group].body
+	text := paneJourneyText(app, body)
+	if !strings.Contains(text, "Fix compiler") || strings.Contains(text, "Improve documentation") || app.activity.list.Query() != "" {
+		t.Fatalf("the inline filter did not stay local:\n%s", text)
 	}
-	found := false
-	for _, section := range app.LastContextMenu.Sections {
-		for _, item := range section.Items {
-			if item.ID == "agent:hidden" {
-				found = true
-			}
+	y := panelRow(strings.Split(text, "\n"), "Fix compiler")
+	rowJourneyClick(t, app, body.X+body.W/2, body.Y+y, tea.MouseLeft)
+	app.View()
+	if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-a" || app.Win.ActiveGroup() != group {
+		t.Fatal("click did not resume the saved agent in this pane")
+	}
+}
+
+func TestEmptyPaneRestoreKeepsDestinationDuringResume(t *testing.T) {
+	app := newAgentsViewApp(t, "Review changes")
+	app.AddOrchestrator("keep")
+	agentsPanel(t, app)
+	first := app.Win.ActiveGroup()
+	paneJourneyKey(app, 'l', tea.ModCtrl|tea.ModAlt)
+	group := app.Win.ActiveGroup()
+	paneJourneyKey(app, 'r', 0)
+	paneJourneyRequireText(t, app, group, "Review changes")
+	// Complete the connected lifecycle after the user goes back to work.
+	resume := app.remoteSessionCommand("saved-a")
+	app.focusMainGroup(first)
+	runAppCommand(t, app, resume)
+	app.View()
+	tab := app.Win.GroupActiveTab(group)
+	if tab == nil || !app.isAgentTabTitle(tab.Title) || app.Win.ActiveGroup() != first || app.activeAgentTabID() != "keep" {
+		t.Fatalf("resume lost its destination or stole focus: %v, active %v", tab, app.Win.ActiveGroup())
+	}
+}
+
+func TestEmptyPaneRestoreBackAndSectionClick(t *testing.T) {
+	app := newAgentsViewApp(t, "Review changes")
+	app.AddOrchestrator("keep")
+	agentsPanel(t, app)
+	paneJourneyKey(app, 'l', tea.ModCtrl|tea.ModAlt)
+	group := app.Win.ActiveGroup()
+	g := app.panes.layout.groups[group]
+	paneJourneyKey(app, 'r', 0)
+	click := func(label string) {
+		t.Helper()
+		rows := strings.Split(paneJourneyText(app, g.body), "\n")
+		y := panelRow(rows, label)
+		if y < 0 {
+			t.Fatalf("missing %q: %v", label, rows)
 		}
+		x := len([]rune(strings.SplitN(rows[y], label, 2)[0]))
+		rowJourneyClick(t, app, g.body.X+x, g.body.Y+y, tea.MouseLeft)
+		app.View()
 	}
-	if !found {
-		t.Fatalf("Restore agent picker lost the minimized agent: %+v", app.LastContextMenu.Sections)
+	click("Previous agents")
+	if strings.Contains(paneJourneyText(app, g.body), "Review changes") || panelRow(agentsPanel(t, app), "Review changes") < 0 {
+		t.Fatal("folding the pane must leave the sidebar open")
 	}
+	click("←")
+	paneJourneyRequireText(t, app, group, "This pane is empty")
 }
 
 func TestPaneTabsMenuMixedBatchCancelAndResume(t *testing.T) {

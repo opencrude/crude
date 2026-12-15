@@ -447,6 +447,40 @@ func TestDockedFormUsesShellBackground(t *testing.T) {
 	}
 }
 
+func TestFormCommandIsAButtonNotNavigation(t *testing.T) {
+	for _, width := range []int{32, 90} {
+		tokens := NewTokenSet(theme.DefaultDark())
+		model := NewFormModel()
+		field := ActionFieldState("pair", "Pair a device", "start", "")
+		model.AddField(field)
+		model.AddField(ReadOnlyFieldState("status", "Status", "Ready", ""))
+		form := NewForm("form", model, "", "", tokens)
+		form.Layout(LayoutContext{}, Rect{W: width, H: 8})
+		buf := surface.NewCellBuffer(width, 8)
+		form.Paint(buf, 0, 0, PaintContext{Focused: true})
+		line := formRowText(buf, 0)
+		x := strings.Index(line, "[ Pair a device ]")
+		if x < 0 || strings.Contains(line, "▸") {
+			t.Fatalf("command at width %d: %q", width, line)
+		}
+		for _, point := range []int{x + 2, width - 1} {
+			r := form.Handle(EventContext{LocalX: point}, MouseClickEvent(tea.MouseClickMsg{X: point, Button: tea.MouseLeft}))
+			if (r.Action != nil && r.Action.ID == "start") != (point == x+2) {
+				t.Fatalf("button hit at %d: %+v", point, r.Action)
+			}
+		}
+		for _, key := range []rune{tea.KeyRight, tea.KeyEnter, tea.KeySpace} {
+			r := form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: key}))
+			if (r.Action != nil && r.Action.ID == "start") != (key != tea.KeyRight) {
+				t.Fatalf("unexpected command on key %d", key)
+			}
+		}
+		if len(form.Field("status").ControlActions()) != 0 {
+			t.Fatal("a text value offered an action")
+		}
+	}
+}
+
 func TestFormNavRowPaintsChevronNotPrompt(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	model := NewFormModel()

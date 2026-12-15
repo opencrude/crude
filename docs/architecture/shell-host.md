@@ -120,7 +120,9 @@ content. A finger on a phone-width screen (`App.phoneChrome`) also gets:
 - menus with two lines for each row (`ContextMenuState.Touch`,
   `List.SetRowStride`): the label is on the first line and a press on
   either line chooses the row;
-- a tinted header with full-height actions (`headerRows`). On a navigator,
+- a tinted header with full-height actions (`headerRows`). The leading menu
+  owns the one blank cell before Crude. In the browser font the icon extends
+  into that cell, leaving about half a column of visible space. On a navigator,
   Back moves to the leading edge, the title takes the centre and Menu moves
   to the other edge. Files and the activity lists have no split handle;
   selectable activity rows have two lines;

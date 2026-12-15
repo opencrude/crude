@@ -22,6 +22,8 @@ type remoteSessionReadyMsg struct {
 	result    *workspace.NewSessionResult
 	sessionID string
 	forked    bool
+	// Keep the receiving split through both the receipt and replica delivery.
+	destination paneMenuOwner
 	// plan hands a reviewed revision to this exact new session.
 	plan *planSettledMsg
 	// ask places the new session beside the code that Ask Crude asked about.
@@ -86,7 +88,15 @@ func (m *App) remoteSessionCommand(sessionID string) tea.Cmd {
 // remoteLifecycleCommand opens a saved session, or creates a new one with
 // the requested role and privacy when sessionID is empty.
 func (m *App) remoteLifecycleCommand(sessionID string, request newAgentRequest) tea.Cmd {
-	if busy, kept := m.sessionLifecycleBusy(func() tea.Cmd { return m.remoteLifecycleCommand(sessionID, request) }); busy {
+	var destination paneMenuOwner
+	if sessionID != "" && m.emptyPaneActive() && m.ensureMainPanes().group(m.Win.ActiveGroup()).restore != nil {
+		destination = m.paneOwner(0, m.Win.ActiveGroup())
+	}
+	return m.startRemoteLifecycle(sessionID, request, destination)
+}
+
+func (m *App) startRemoteLifecycle(sessionID string, request newAgentRequest, destination paneMenuOwner) tea.Cmd {
+	if busy, kept := m.sessionLifecycleBusy(func() tea.Cmd { return m.startRemoteLifecycle(sessionID, request, destination) }); busy {
 		if kept {
 			m.sessions.noteSessionRequested()
 		} else {
@@ -126,7 +136,7 @@ func (m *App) remoteLifecycleCommand(sessionID string, request newAgentRequest) 
 				result = owner.OpenAgentSession(id)
 			}
 		}
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: result, sessionID: sessionID, newAgent: request, privacyErr: privacyErr}
+		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: result, sessionID: sessionID, newAgent: request, privacyErr: privacyErr, destination: destination}
 	}
 }
 
@@ -255,7 +265,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		m.presentOperationIssue(issue)
 		return nil
 	}
-	m.AddOrchestrator(msg.result.OrchID)
+	m.receiveOrchestrator(msg.result.OrchID, msg.destination)
 	if msg.newAgent.incognito {
 		m.reportNewIncognito(msg.privacyErr)
 	}

@@ -284,7 +284,8 @@ func buildLSPServerForm(server lspServer) *ui.FormModel {
 	fields = append(fields, rootMarkers,
 		ui.SeparatorFieldState("lsp-environment-section", "Environment"),
 		lspEnvironmentField(cfg.Environment),
-		ui.SeparatorFieldState("lsp-advanced", "Advanced"),
+		advancedSettings("Show server configuration and startup options."),
+		ui.SeparatorFieldState("lsp-json", "Server options (JSON)"),
 	)
 	for _, object := range []struct {
 		id, label, description string

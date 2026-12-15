@@ -121,39 +121,6 @@ func (p *panesFeature) dragActive() bool {
 	return false
 }
 
-func (m *App) emptyPaneMenu() *ui.ContextMenuState {
-	group := m.Win.ActiveGroup()
-	owner := m.paneOwner(0, group)
-	menu := &ui.ContextMenuState{Title: "Pane", Sections: []ui.ContextMenuSection{{}}}
-	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: "New unnamed file", Action: owner.action(m, func() {
-		m.runDetachedAsyncCmd(m.createPaneUntitled(group))
-	})})
-	row := func(label, id string) ui.ContextMenuItem {
-		return ui.ContextMenuItem{Label: label, Detail: m.menuShortcut(ui.ActionID(id)), Action: owner.action(m, func() {
-			m.focusMainGroup(group)
-			cmd, _ := m.handleMainPaneCommand(id)
-			m.runDetachedAsyncCmd(cmd)
-		})}
-	}
-	for _, action := range []struct{ label, id string }{
-		{"Open file", "pane.open-file"},
-		{"Split right", "pane.split-right"}, {"Split down", "pane.split-down"},
-	} {
-		menu.Sections[0].Items = append(menu.Sections[0].Items, row(action.label, action.id))
-	}
-	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{
-		Label: "Close pane", Detail: m.menuShortcut("file.close"),
-		Action: owner.action(m, func() { m.closeEmptyPane(group) }),
-	})
-	layout := []ui.ContextMenuItem{row("Split left", "pane.split-left"), row("Split up", "pane.split-up"), row("Split containing layout", "pane.split-layout")}
-	if len(m.Win.GroupIDs()) > 1 {
-		layout = append(layout, row("Merge all panes", "pane.merge-all"))
-	}
-	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.MenuGroup("Layout", layout...))
-	menu.Sections = append(menu.Sections, m.paneAgentSection(group))
-	return menu
-}
-
 func (m *App) closeEmptyPane(group window.GroupID) {
 	focused := m.Win.ActiveGroup() == group
 	if !m.Win.RemoveEmptyGroup(group) {
@@ -164,28 +131,6 @@ func (m *App) closeEmptyPane(group window.GroupID) {
 		return
 	}
 	m.forceFrame()
-}
-
-// openRestoreAgentForGroup opens the shared minimized/previous agent picker
-// for an empty pane, so reopening one puts it in that pane next.
-func (m *App) openRestoreAgentForGroup(group window.GroupID) tea.Cmd {
-	if m.Win == nil || !m.Win.HasGroup(group) {
-		return nil
-	}
-	menu := m.restoreAgentMenu(group)
-	if !menu.HasRows() {
-		if m.Feedback != nil {
-			m.Feedback.NotifyInfo("No agents to restore.")
-		}
-		return nil
-	}
-	x, y := m.width/2, max(0, m.height/3)
-	if p := m.ensureMainPanes(); p != nil {
-		if g := p.groups[group]; g != nil && !g.body.Empty() {
-			x, y = g.body.X+min(8, max(0, g.body.W/2)), g.body.Y+min(2, max(0, g.body.H-1))
-		}
-	}
-	return m.openContextMenuState(tea.Mouse{X: x, Y: y}, menu)
 }
 
 // openMainPaneMenu keeps compacted groups reachable by mouse as well as keys.
@@ -723,6 +668,11 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 		return nil, false
 	}
 	switch a.ID {
+	case "pane.restore-choice":
+		choice, _ := a.Payload.(paneRestoreChoice)
+		return m.applyPaneRestoreChoice(choice), true
+	case "nav.back", "nav.forward":
+		return m.handleMainPaneCommand(a.ID)
 	case "pane.close":
 		if group, ok := a.Payload.(window.GroupID); ok {
 			m.closeEmptyPane(group)
@@ -745,7 +695,8 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 			return nil, true
 		}
 		if a.ID == "pane.restore-agent" {
-			return m.openRestoreAgentForGroup(group), true
+			m.openRestoreAgentForGroup(group)
+			return nil, true
 		}
 		return m.launcherNewSession(), true
 	case "tabs.activate", "tabs.close", "tabs.enter":
@@ -1111,12 +1062,17 @@ func (m *App) menuShortcut(ids ...ui.ActionID) string {
 // paneMenuSections keeps common placements direct. Less common split and
 // move destinations use groups instead of taking up the tab's first screen.
 func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
+	return m.panePlacementSections(m.paneOwner(tab, m.Win.GroupOf(tab)))
+}
+
+// Both the empty pane and the tab rail use these placement commands. Only
+// actions which move or duplicate a resource require a named tab.
+func (m *App) panePlacementSections(owner paneMenuOwner) []ui.ContextMenuSection {
+	group, tab := owner.group, owner.tab
 	target := m.Win.TabByID(tab)
-	if target == nil {
+	if !owner.valid(m) || target == nil && m.Win.IsFloating(group) {
 		return nil
 	}
-	owner := m.paneOwner(tab, m.Win.GroupOf(tab))
-	group := m.Win.GroupOf(tab)
 	if m.Win.IsFloating(group) {
 		items := []ui.ContextMenuItem{{Label: "Move to main area", Action: owner.action(m, func() {
 			m.moveTabToMainTabs(tab)
@@ -1133,22 +1089,35 @@ func (m *App) paneMenuSections(tab window.TabID) []ui.ContextMenuSection {
 		}
 		return []ui.ContextMenuSection{{SectionLabel: "Window", Items: items}}
 	}
-	run := func(id string) func() {
-		return owner.action(m, func() {
-			m.Win.SwitchTo(m.Win.IndexOf(tab))
-			m.handleTabSwitch()
+	row := func(label, id string) ui.ContextMenuItem {
+		return ui.ContextMenuItem{Label: label, Detail: m.menuShortcut(ui.ActionID(id)), Action: owner.action(m, func() {
+			if target != nil {
+				m.Win.SwitchTo(m.Win.IndexOf(tab))
+				m.handleTabSwitch()
+			} else {
+				if m.Win.GroupActiveTab(group) != nil {
+					return
+				}
+				m.focusMainGroup(group)
+			}
 			cmd, _ := m.handleMainPaneCommand(id)
 			m.runDetachedAsyncCmd(cmd)
-		})
+		})}
 	}
-	row := func(label, id string) ui.ContextMenuItem {
-		return ui.ContextMenuItem{Label: label, Detail: m.menuShortcut(ui.ActionID(id)), Action: run(id)}
-	}
-	file := m.editorView(tab) != nil || isViewerTab(m.Win.TabByID(tab))
+	file := target != nil && (m.editorView(tab) != nil || isViewerTab(target))
 	sides := []struct{ edge, phrase string }{{"right", "to the right"}, {"down", "below"}, {"left", "to the left"}, {"up", "above"}}
 	split := []ui.ContextMenuItem{}
 	for _, side := range sides {
 		split = append(split, row("Split "+side.edge, "pane.split-"+side.edge))
+	}
+	if target == nil {
+		layout := append(split[2:], row("Split containing layout", "pane.split-layout"))
+		if len(m.Win.GroupIDs()) > 1 {
+			layout = append(layout, row("Merge all panes", "pane.merge-all"))
+		}
+		items := []ui.ContextMenuItem{{Label: "Close pane", Detail: m.menuShortcut("file.close"), Disabled: len(m.Win.GroupIDs()) < 2,
+			Action: owner.action(m, func() { m.closeEmptyPane(group) })}, split[0], split[1], ui.MenuGroup("Layout", layout...)}
+		return []ui.ContextMenuSection{{SectionLabel: "Pane", Items: items}}
 	}
 	if file {
 		split = append(split, row("Split right with agent", "pane.split-agent-right"))

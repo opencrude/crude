@@ -40,17 +40,19 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 // but a composer's caret is not a mutation of the neighbouring transcript.
 // These known screen subtrees own their backgrounds; arbitrary focused controls
 // retain the conservative containing-region invalidation contract.
-func (m *App) invalidateClockContent() {
-	if m.settingsAnimating() {
-		for _, body := range m.settings.pages {
-			if !body.NeedsAnimation() {
-				continue
-			}
-			m.rootHost.MarkComponentPaint(body.ID())
-			if tab := m.settingsTabOf(body); tab != nil && m.panes.layout != nil {
-				if window := m.panes.layout.windows[tab.Group]; window != nil {
-					window.fw.MarkContentDirty()
-				}
+func (m *App) invalidateClockContent(now time.Time) {
+	for _, body := range m.settings.pages {
+		if !body.TickPairing(now) && !body.NeedsAnimation() {
+			continue
+		}
+		tab := m.settingsTabOf(body)
+		if tab != nil && m.Win.GroupActiveTab(tab.Group) != tab {
+			continue
+		}
+		m.rootHost.MarkComponentPaint(body.ID())
+		if tab != nil && m.panes.layout != nil {
+			if window := m.panes.layout.windows[tab.Group]; window != nil {
+				window.fw.MarkContentDirty()
 			}
 		}
 	}

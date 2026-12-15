@@ -732,6 +732,9 @@ func (ab *ActionBar) ActionEnabled(action string) bool {
 	return false
 }
 
+// Empty reports whether this bar has no actions to lay out or focus.
+func (ab *ActionBar) Empty() bool { return len(ab.buttons) == 0 }
+
 // ButtonLabels returns the visible button labels in layout order.
 func (ab *ActionBar) ButtonLabels() []string {
 	if ab == nil {

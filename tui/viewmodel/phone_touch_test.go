@@ -98,6 +98,11 @@ func TestPhoneTouchChromeGivesTheScreenToContent(t *testing.T) {
 	if header != (ui.Rect{W: 44, H: 3}) || footer != (ui.Rect{Y: 26, W: 44, H: 2}) {
 		t.Fatalf("phone bars: header %+v, footer %+v", header, footer)
 	}
+	menu := app.headerScreen.ActionBounds("navigation.open")
+	brand := app.headerScreen.ActionBounds(shellheader.ConnectionAction)
+	if row := shellBufferRow(app, 1); !strings.HasPrefix(row, "  \ueb94 Crude") || menu.X != 0 || menu.H != header.H || menu.W != brand.X {
+		t.Fatalf("phone title %q, menu %+v, wordmark %+v", row, menu, brand)
+	}
 	if touch.W != 44 || touch.H != mouse.H+1 {
 		t.Fatalf("phone content %+v did not get the margins and rules of %+v", touch, mouse)
 	}

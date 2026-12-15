@@ -21297,11 +21297,12 @@ func (z *ReleaseCommandsRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *RemoteAccessConfig) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 6
-	o = append(o, 0x96)
+	// array header, size 7
+	o = append(o, 0x97)
 	o = msgp.AppendBool(o, z.Enabled)
 	o = msgp.AppendString(o, z.ListenAddress)
 	o = msgp.AppendString(o, z.PublicURL)
+	o = msgp.AppendString(o, z.CertificateID)
 	o = msgp.AppendString(o, z.CertificateFile)
 	o = msgp.AppendString(o, z.KeyFile)
 	o = msgp.AppendDuration(o, z.GracePeriod)
@@ -21320,8 +21321,8 @@ func (z *RemoteAccessConfig) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 6 {
-		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
+	if zb0001 != 7 {
+		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
 		return
 	}
 	z.Enabled, bts, err = msgp.ReadBoolBytes(bts)
@@ -21337,6 +21338,11 @@ func (z *RemoteAccessConfig) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.PublicURL, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "PublicURL")
+		return
+	}
+	z.CertificateID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "CertificateID")
 		return
 	}
 	z.CertificateFile, bts, err = msgp.ReadStringBytes(bts)
@@ -21360,15 +21366,15 @@ func (z *RemoteAccessConfig) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *RemoteAccessConfig) Msgsize() (s int) {
-	s = 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.ListenAddress) + msgp.StringPrefixSize + len(z.PublicURL) + msgp.StringPrefixSize + len(z.CertificateFile) + msgp.StringPrefixSize + len(z.KeyFile) + msgp.DurationSize
+	s = 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.ListenAddress) + msgp.StringPrefixSize + len(z.PublicURL) + msgp.StringPrefixSize + len(z.CertificateID) + msgp.StringPrefixSize + len(z.CertificateFile) + msgp.StringPrefixSize + len(z.KeyFile) + msgp.DurationSize
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
 func (z *RemoteAccessView) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 8
+	o = append(o, 0x98)
 	o = msgp.AppendUint64(o, z.Revision)
 	o, err = z.Config.MarshalMsg(o)
 	if err != nil {
@@ -21376,6 +21382,7 @@ func (z *RemoteAccessView) MarshalMsg(b []byte) (o []byte, err error) {
 		return
 	}
 	o = msgp.AppendString(o, z.URL)
+	o = msgp.AppendString(o, z.CertificateSHA256)
 	o = msgp.AppendString(o, z.Fingerprint)
 	o, err = z.Pairing.MarshalMsg(o)
 	if err != nil {
@@ -21410,8 +21417,8 @@ func (z *RemoteAccessView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 8 {
+		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
 		return
 	}
 	z.Revision, bts, err = msgp.ReadUint64Bytes(bts)
@@ -21427,6 +21434,11 @@ func (z *RemoteAccessView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.URL, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "URL")
+		return
+	}
+	z.CertificateSHA256, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "CertificateSHA256")
 		return
 	}
 	z.Fingerprint, bts, err = msgp.ReadStringBytes(bts)
@@ -21477,7 +21489,7 @@ func (z *RemoteAccessView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *RemoteAccessView) Msgsize() (s int) {
-	s = 1 + msgp.Uint64Size + z.Config.Msgsize() + msgp.StringPrefixSize + len(z.URL) + msgp.StringPrefixSize + len(z.Fingerprint) + z.Pairing.Msgsize() + msgp.ArrayHeaderSize
+	s = 1 + msgp.Uint64Size + z.Config.Msgsize() + msgp.StringPrefixSize + len(z.URL) + msgp.StringPrefixSize + len(z.CertificateSHA256) + msgp.StringPrefixSize + len(z.Fingerprint) + z.Pairing.Msgsize() + msgp.ArrayHeaderSize
 	for za0001 := range z.Devices {
 		s += z.Devices[za0001].Msgsize()
 	}
@@ -21522,6 +21534,210 @@ func (z *RemoteAccessWatchRequest) UnmarshalMsg(bts []byte) (o []byte, err error
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z RemoteAccessWatchRequest) Msgsize() (s int) {
 	s = 1 + msgp.Uint64Size
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *RemoteCertificate) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 9
+	o = append(o, 0x99)
+	o = msgp.AppendString(o, z.ID)
+	o = msgp.AppendString(o, z.Name)
+	o = msgp.AppendString(o, z.Store)
+	o = msgp.AppendString(o, z.Issuer)
+	if z.Names == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Names)))
+		for za0001 := range z.Names {
+			o = msgp.AppendString(o, z.Names[za0001])
+		}
+	}
+	o = msgp.AppendString(o, z.Algorithm)
+	o = msgp.AppendTime(o, z.ValidFrom)
+	o = msgp.AppendTime(o, z.Expires)
+	o = msgp.AppendString(o, z.Problem)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *RemoteCertificate) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
+		return
+	}
+	z.ID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ID")
+		return
+	}
+	z.Name, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Name")
+		return
+	}
+	z.Store, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Store")
+		return
+	}
+	z.Issuer, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Issuer")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Names = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Names")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Names != nil && cap(z.Names) >= int(zb0002) {
+			z.Names = (z.Names)[:zb0002]
+		} else {
+			z.Names = make([]string, zb0002)
+		}
+		for za0001 := range z.Names {
+			z.Names[za0001], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Names", za0001)
+				return
+			}
+		}
+	}
+	z.Algorithm, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Algorithm")
+		return
+	}
+	z.ValidFrom, bts, err = msgp.ReadTimeBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ValidFrom")
+		return
+	}
+	z.Expires, bts, err = msgp.ReadTimeBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Expires")
+		return
+	}
+	z.Problem, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Problem")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *RemoteCertificate) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Store) + msgp.StringPrefixSize + len(z.Issuer) + msgp.ArrayHeaderSize
+	for za0001 := range z.Names {
+		s += msgp.StringPrefixSize + len(z.Names[za0001])
+	}
+	s += msgp.StringPrefixSize + len(z.Algorithm) + msgp.TimeSize + msgp.TimeSize + msgp.StringPrefixSize + len(z.Problem)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *RemoteCertificates) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 2
+	o = append(o, 0x92)
+	if z.Items == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Items)))
+		for za0001 := range z.Items {
+			o, err = z.Items[za0001].MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "Items", za0001)
+				return
+			}
+		}
+	}
+	o = msgp.AppendString(o, z.Notice)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *RemoteCertificates) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Items = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Items")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Items != nil && cap(z.Items) >= int(zb0002) {
+			z.Items = (z.Items)[:zb0002]
+		} else {
+			z.Items = make([]RemoteCertificate, zb0002)
+		}
+		for za0001 := range z.Items {
+			bts, err = z.Items[za0001].UnmarshalMsg(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Items", za0001)
+				return
+			}
+		}
+	}
+	z.Notice, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Notice")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *RemoteCertificates) Msgsize() (s int) {
+	s = 1 + msgp.ArrayHeaderSize
+	for za0001 := range z.Items {
+		s += z.Items[za0001].Msgsize()
+	}
+	s += msgp.StringPrefixSize + len(z.Notice)
 	return
 }
 

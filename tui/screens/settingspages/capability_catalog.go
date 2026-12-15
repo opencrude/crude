@@ -326,7 +326,7 @@ func (catalog *capabilityCatalog) actions() {
 	var primary, secondary, decision []ui.ActionBarButton
 	if catalog.edit != "" {
 		label := catalog.editLabel()
-		decision = []ui.ActionBarButton{button(label, "save"), button("Back", "back")}
+		decision = []ui.ActionBarButton{button(label, "save"), button("Cancel", "back")}
 		decision[0].Variant = ui.VariantPrimary
 		builtin := catalog.owner.model.capabilities.Connections[catalog.id].IsBuiltin()
 		if catalog.kind == captypes.KindMCP && catalog.edit != "grant" && catalog.edit != "import" && !builtin {
@@ -347,7 +347,7 @@ func (catalog *capabilityCatalog) actions() {
 	} else if catalog.detail {
 		decision, primary, secondary = catalog.detailActions(button)
 	} else if catalog.choosing != "" {
-		primary = []ui.ActionBarButton{button("Back", "close-filter")}
+		primary = []ui.ActionBarButton{button("Close filter", "close-filter")}
 	} else {
 		if catalog.kind == captypes.KindSkill {
 			primary = []ui.ActionBarButton{button("Create skill", "create-skill"), button("Add local", "add-local")}
@@ -402,6 +402,9 @@ func (catalog *capabilityCatalog) actions() {
 	}
 	if catalog.footerDecisions() {
 		catalog.bar.SetButtons(decision...)
+		if len(decision) == 0 {
+			catalog.bar.SetBounds(ui.Rect{})
+		}
 		catalog.bar.SetExitActions("settings.capability.decision-next", "settings.capability.decision-prev")
 	}
 	catalog.layoutActions(append(primary, secondary...))

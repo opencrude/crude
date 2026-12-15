@@ -45,6 +45,7 @@ type DisclosureRow struct {
 	Label    string
 	Expanded bool
 	Count    int
+	Inset    int // horizontal padding inside the full-row hit target
 }
 
 // Paint draws the disclosure inside the same bounds used by the collection
@@ -56,20 +57,22 @@ func (d DisclosureRow) Paint(buf *surface.CellBuffer, ox, oy int, tokens *TokenS
 	x, y := ox+d.X, oy+d.Y
 	fg, bg := tokens.Color(ColorFg), tokens.Color(ColorBg)
 	muted, quiet := tokens.Color(ColorMuted), tokens.Color(ColorBorder)
-	switch state {
-	case StateFocused:
-		fg, bg = tokens.TreeCursorFg(), tokens.TreeCursorBg()
-		muted, quiet = fg, fg
-	case StateHovered:
-		bg = tokens.Color(ColorHover)
+	// Headings are separators, not selected items. Keep the rule and
+	// background stable while the chevron and title show interaction.
+	mark := muted
+	if state == StateFocused || state == StateHovered {
+		mark = tokens.Color(ColorAccent)
+		if state == StateFocused {
+			fg = mark
+		}
 	}
 	FillRect(buf, ox, oy, d.Rect, cell.BlankCell(bg))
-	end := x + d.W - 1
-	cx := x + 1
+	end := x + d.W - d.Inset
+	cx := x + d.Inset
 	if end-cx < DisclosureMarkWidth {
 		return
 	}
-	DisclosureMark{W: DisclosureMarkWidth, H: 1, Expanded: d.Expanded}.Paint(buf, cx, y, tokens, muted, bg, StateDefault)
+	DisclosureMark{W: DisclosureMarkWidth, H: 1, Expanded: d.Expanded}.Paint(buf, cx, y, tokens, mark, bg, StateDefault)
 	cx += DisclosureMarkWidth
 	right := end
 	if d.Count > 0 {

@@ -31,6 +31,8 @@ import (
 //	                          line protocol so hosts need no new codec
 //	FieldNav                  drill-in row: label + trailing ▸; compact docks
 //	                          paint Columns as an aligned table. Never ❯.
+//	FieldAction               a content-sized command button, not navigation
+//	FieldQR                   a fixed-grid, read-only QR code
 //	FieldSeparator            label + "─" rule; not focusable
 //	FieldSpacer               blank row; not focusable
 type FieldType int
@@ -48,6 +50,8 @@ const (
 	FieldSeparator
 	FieldMultiSelect
 	FieldSpacer
+	FieldAction
+	FieldQR
 )
 
 // FieldValue is a typed wrapper for field values.
@@ -174,11 +178,10 @@ type FieldState struct {
 	// Live marks fields whose edits fire the form.changed action on every
 	// value change (not just on commit). Used by numeric fields with a live
 	// visual effect (shell frame paddings) so the preview updates per keystroke.
-	Live   bool
-	Target string // for FieldNav: target page/focus ID
-	Button bool   // for FieldNav: render as an inset boxed button in the control column instead of a full-width drill-in row
-	// Expanded marks a FieldNav disclosure row that currently shows its
-	// hidden fields below; its trailing chevron points down while open.
+	Live    bool
+	Target  string        // destination for FieldNav or command for FieldAction
+	Variant ButtonVariant // FieldAction uses the same variants as ActionBar
+	// Expanded is local to this draft and never changes its saved values.
 	Expanded bool
 	Rows     int // for FieldTextArea: visible editor rows; 0 means the default
 	// Style selects the presentation of a FieldCycle: StyleSwitch paints a
@@ -234,7 +237,34 @@ func (f *FieldState) skipFocus() bool {
 	if f == nil {
 		return true
 	}
-	return f.Disabled || f.Type == FieldSeparator || f.Type == FieldSpacer
+	return f.Disabled || f.Type == FieldQR || f.Type == FieldSeparator || f.Type == FieldSpacer
+}
+
+// IsSection distinguishes a folding heading from a link to another page.
+func (f *FieldState) IsSection() bool {
+	return f.Type == FieldNav && f.Target == ActionToggleSection
+}
+
+// visibleFields projects the full draft without removing hidden values from
+// validation or Find. A heading borrows its children for counts and errors.
+func (m *FormModel) visibleFields(yield func(*FieldState, []*FieldState) bool) {
+	for i := 0; i < len(m.fields); i++ {
+		field := m.fields[i]
+		var children []*FieldState
+		if field.IsSection() {
+			end := i + 1
+			for end < len(m.fields) && !m.fields[end].IsSection() {
+				end++
+			}
+			children = m.fields[i+1 : end]
+			if !field.Expanded {
+				i = end - 1
+			}
+		}
+		if !yield(field, children) {
+			return
+		}
+	}
 }
 
 // tableColumns is the compact dock table: explicit cells plus inheritance.

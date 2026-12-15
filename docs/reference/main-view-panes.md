@@ -349,6 +349,11 @@ keeps the previous destination and visibility alongside the per-tool layout.
 The next open uses the selected mode. Window groups the same page owners in
 one modal frame. A searchable category list and its bottom scope switch sit
 beside the selected form. Narrow windows alternate between list and form.
+Its content starts on the search row and ends on the scope row. A detail
+shows Back, never Forward, in the window header. In tabs and windows, Back
+goes to the parent and stops at the category root. Forward can reopen a
+record with its selected subpage, not draft values or disclosure clicks.
+Window history stays separate from the shell.
 Closing the frame closes all its pages, asking about unfinished editors one
 at a time. Restore uses the current preference and last page.
 
@@ -474,7 +479,7 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Arrange tab beside any exact pane or mixed-axis subtree | Tab context menu **Move beside a pane** / palette **Move Tab Beside a Pane…** → layout scope → Left / Right / Above / Below; leaf scopes also offer **Move into this pane** |
 | Split a containing subtree, initially empty | **Layout → Split containing layout** → this pane / containing layout / entire layout → edge |
 | Move active tab to next/previous pane; Merge all panes | Command palette and tab context menu **Move to pane** or **Layout** |
-| Close tabs in the clicked tab's pane | **Close other tabs** is direct. **Close tabs** contains left, right, and all tabs. |
+| Close tabs in the clicked tab's pane | **Close this tab** precedes **Close other tabs**. **Close tabs** contains left, right, and all tabs. |
 | Reorder selected tab inside its group | Palette Move Tab Left/Right in Group |
 | Open File | Ctrl+O, Ctrl+Alt+P → Open File, or the tab strip's context menu |
 | Start or restore an agent in a pane | Right-click a tab, the blank tab strip or an empty pane → **Agents**: **New agent**, **New incognito agent**, **New agent with** (search the roles and profiles that can lead a session; Errand is never started twice) and **Restore agent** (search minimized agents, then earlier agents, each with its state). The agent opens in the clicked pane. Incognito is on before the agent appears. The palette offers the same commands. |
@@ -492,7 +497,18 @@ An empty split shows **This pane is empty** with four inline rows: **New
 agent**, **Open file**, **Restore agent** and **Close pane**. Each row explains
 its action and shows its key hint; the focused row carries the accent edge, and
 the pane footer points to the right-click split and layout menu. Short panes
-keep only the rows. The final unsplit, tabless main area shows workspace home
+keep only the rows. A small puzzled robot sits above the title only if native
+graphics are available and it fits without moving the actions.
+
+**Restore agent** replaces the empty split's actions with the Agents sidebar
+list, not a floating menu. Search, scrolling, section and saved family folds
+belong to this pane. Click a row or press Enter to restore a minimized agent
+or resume an earlier conversation here. Esc clears the search first. Back or
+Esc with no search returns to the actions. A restore from the pane menu or
+palette uses this same view in an empty split. A populated tab strip keeps its
+submenu so the current document stays in place.
+
+The final unsplit, tabless main area shows workspace home
 without a Close pane action. Closing an empty split does not quit Crude.
 Editor closes retain the dirty-safe Save/Discard/Cancel path.
 Closing an agent tab minimizes it, not terminates its orchestrator; explicit
@@ -506,8 +522,11 @@ panes and pane windows. The WM's top visible focusable
 window is authoritative; neither creation order, a retained group map nor the
 focused-strip alias may select an underlying resource. Files, agents, workspace
 surfaces, Git reviews and local comparisons share pane placement actions. Their
-own **Close tab** / **Minimize** actions retain resource-specific lifecycle
-policy (surface returns to dock; comparison closes only its snapshot).
+shared **Close this tab** action retains resource-specific lifecycle
+policy (an agent minimizes, a surface returns to its dock, a comparison closes only its snapshot).
+The empty strip and body share the File, Agents and Pane sections, including
+Close pane, Split right, Split down and Layout. The focus edge spans the full
+height of the selected action inside its fill.
 
 Menu callbacks retain the clicked tab identity, its original group, Window and
 workspace generation. Reordering tabs or changing focus does not retarget an
@@ -1198,8 +1217,8 @@ workspace database, so its cost grows with the number of saved workspaces.
 ## Navigation history
 
 Go Back / Go Forward follows VS Code's editor navigation stack. A place is a
-tab, and for a file its caret and first visible line. The shell records the
-previous place on every tab change, on every caret jump of 10 or more lines in
+tab with a Settings record and subpage or a file caret and first visible line.
+The shell records the previous place on tab or detail changes, on every caret jump of 10 or more lines in
 one file, and before every code navigation (Go to Definition, references,
 Ctrl+click), coalescing repeated visits to one place. Recording is an O(1)
 comparison after each update; it never reads the document. Back and Forward

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -223,10 +224,10 @@ func (m *remoteBackendManager) Pair(ctx context.Context, draft shellport.RemoteC
 	}
 	pairCtx, cancel := context.WithTimeout(context.Background(), remotePairingTime)
 	p := &remotePairing{manager: m, connection: c, allowFile: draft.AllowFileFallback, identity: identity, cancel: cancel,
-		sas: make(chan remotelink.SAS, 1), answer: make(chan bool, 1), done: make(chan remotePairResult, 1)}
+		sas: make(chan remotelink.Comparison, 1), answer: make(chan bool, 1), done: make(chan remotePairResult, 1)}
 	go func() {
 		link, result, err := m.dialLink(pairCtx, c.URL, remotelink.ClientConfig{Identity: identity, CoreFingerprint: draft.Pin, Pair: true, DeviceName: remoteDeviceName(m.profile),
-			Confirm: func(ctx context.Context, sas remotelink.SAS) (bool, error) {
+			Confirm: func(ctx context.Context, sas remotelink.Comparison) (bool, error) {
 				p.sas <- sas
 				select {
 				case match := <-p.answer:
@@ -244,7 +245,7 @@ func (m *remoteBackendManager) Pair(ctx context.Context, draft shellport.RemoteC
 	}()
 	select {
 	case sas := <-p.sas:
-		p.emoji = sas
+		p.comparison = sas
 		return p, nil
 	case r := <-p.done:
 		cancel()
@@ -265,9 +266,9 @@ type remotePairing struct {
 	connection remoteconn.Connection
 	allowFile  bool
 	identity   *remotelink.Identity
-	emoji      remotelink.SAS
+	comparison remotelink.Comparison
 	cancel     context.CancelFunc
-	sas        chan remotelink.SAS
+	sas        chan remotelink.Comparison
 	answer     chan bool
 	done       chan remotePairResult
 	once       sync.Once
@@ -276,17 +277,19 @@ type remotePairing struct {
 func (p *remotePairing) String() string   { return "[remote pairing redacted]" }
 func (p *remotePairing) GoString() string { return p.String() }
 
+func (p *remotePairing) HostFingerprint() string { return p.comparison.HostFingerprint }
+
 func (p *remotePairing) Emoji() []string {
-	out := make([]string, len(p.emoji))
-	for i, e := range p.emoji {
+	out := make([]string, len(p.comparison.SAS))
+	for i, e := range p.comparison.SAS {
 		out[i] = e.Symbol
 	}
 	return out
 }
 
 func (p *remotePairing) EmojiNames() []string {
-	out := make([]string, len(p.emoji))
-	for i, e := range p.emoji {
+	out := make([]string, len(p.comparison.SAS))
+	for i, e := range p.comparison.SAS {
 		out[i] = e.Name
 	}
 	return out
@@ -340,7 +343,10 @@ func (p *remotePairing) Finish(ctx context.Context, match bool) (shellport.Remot
 // remotePairingError turns a refused or failed pairing into the next step.
 func remotePairingError(err error) error {
 	var refused *remotelink.RefusedError
+	var unverified *tls.CertificateVerificationError
 	switch {
+	case errors.As(err, &unverified):
+		return usertext.InputError("Crude could not verify the certificate. Check the host and paste its full pairing link.")
 	case errors.As(err, &refused) && refused.Code == remotelink.CodePairingClosed:
 		return usertext.InputError("The host is not pairing now. On the host, open Settings, Remote access and choose Pair a device, then try again.")
 	case errors.As(err, &refused) && refused.Code == remotelink.CodePairingRefused:

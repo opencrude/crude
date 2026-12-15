@@ -382,8 +382,7 @@ func (c *lspCatalog) rebuildBar() {
 			}
 			buttons = []ui.ActionBarButton{{Label: label, Action: "lsp.remove", Variant: ui.VariantDanger, Enabled: true}}
 		}
-		c.bar.SetButtons(append(buttons,
-			ui.ActionBarButton{Label: "Back", Action: "lsp.cancel", Enabled: true})...)
+		c.bar.SetButtons(buttons...)
 		return
 	}
 	r := &c.model().codeTools
@@ -402,7 +401,9 @@ func (c *lspCatalog) rebuildBar() {
 				buttons = append(buttons, ui.ActionBarButton{Label: "Remove", Action: "settings.code-tools.remove", Variant: ui.VariantDanger, Enabled: !r.busy})
 			}
 		}
-		buttons = append(buttons, ui.ActionBarButton{Label: "Back", Action: "lsp.tool.back", Enabled: !r.busy})
+		if len(buttons) == 0 {
+			c.bar.SetBounds(ui.Rect{})
+		}
 		c.bar.SetButtons(buttons...)
 		return
 	}
@@ -542,8 +543,12 @@ func (c *lspCatalog) showDetail() {
 			}
 			for _, action := range c.toolActions(*tool) {
 				if action.id != "review" { // The exact managed removal has its own action button.
-					text := mapDefault(map[string]string{"enable": "Turn on", "disable": "Turn off", "remove": "Remove"}[action.id], "Open")
-					fields = append(fields, remoteOperation("lsp.tool."+action.id, action.label, text, "", false))
+					id := "lsp.tool." + action.id
+					button := ui.ActionFieldState(id, action.label, id, "")
+					if action.id == "remove" {
+						button.Variant = ui.VariantDanger
+					}
+					fields = append(fields, button)
 				}
 			}
 		}
@@ -670,6 +675,7 @@ func (c *lspCatalog) applyDraft(typed bool) bool {
 	}
 	c.draft.ValidateAll()
 	if c.draft.AnyErrors() {
+		c.form.RevealHiddenError()
 		c.notice = "Correct the highlighted fields."
 		return false
 	}
@@ -894,7 +900,11 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "form.exit.forward":
-		c.owner.focusID(c.bar.ID())
+		if c.bar.Empty() {
+			c.owner.focusID(c.tabs.ID())
+		} else {
+			c.owner.focusID(c.bar.ID())
+		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "form.exit.backward", "form.cancel":
 		if action.ID == "form.cancel" {
@@ -1085,7 +1095,9 @@ func (c *lspCatalog) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	// Tab leaves the table for the actions; Shift+Tab returns to the scope.
 	// Enter or a click on the already-focused selection opens the tool.
 	if evt.IsKey() && evt.Key.Code == tea.KeyTab {
-		if evt.Key.Mod.Contains(tea.ModShift) && !c.inDetail() {
+		if c.bar.Empty() {
+			c.owner.focusID(c.tabs.ID())
+		} else if evt.Key.Mod.Contains(tea.ModShift) && !c.inDetail() {
 			c.focusScope()
 		} else {
 			c.owner.focusID(c.bar.ID())

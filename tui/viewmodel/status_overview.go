@@ -39,17 +39,24 @@ import (
 // intentionally removed so there is one retained projection and one focus path.
 
 // statusHeaderNavSegments are Go Back / Go Forward, like an IDE title bar.
-// An arrow with no place to go stays readable in muted ink (not the pale
-// border colour), so its place is always visible; clicking it does nothing.
+// Settings exposes only available actions. Other tabs keep their fixed pair.
 func (m *App) statusHeaderNavSegments() []shellheader.Segment {
-	back, forward := ui.ColorMuted, ui.ColorMuted
-	if m.canNavigate(true) {
-		back = ui.ColorFg
+	if m.settingsWindowActive() {
+		return nil // the window owns its Back button
 	}
-	if m.canNavigate(false) {
-		forward = ui.ColorFg
+	settings := m.activeSettingsPage() != nil
+	nav := make([]shellheader.Segment, 0, 2)
+	for _, action := range []shellheader.Segment{{Text: "←", Action: "nav.back"}, {Text: "→", Action: "nav.forward"}} {
+		if m.canNavigate(action.Action == "nav.back") {
+			action.Role = ui.ColorFg
+		} else if settings {
+			continue
+		} else {
+			action.Role = ui.ColorMuted
+		}
+		nav = append(nav, action)
 	}
-	return []shellheader.Segment{{Text: "←", Role: back, Action: "nav.back"}, {Text: "→", Role: forward, Action: "nav.forward"}}
+	return nav
 }
 
 func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
@@ -671,7 +678,7 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	if m.termDockOwnsKeys() && m.terminals.dock.ActivePanel() == termdock.PanelWorkspace {
 		return []ui.HintSegment{ui.ChordSeg("Tab", "next"), ui.ActionSeg("workspace.panel.hide")}
 	}
-	if m.sessions.settings.UI.ContextHelp == "expanded" {
+	if m.sessions.settings.UI.ContextHelp == "expanded" || m.emptyPaneActive() && m.focusTarget() == FocusInput && m.focusedPopup() == nil {
 		_, hints := m.contextualHelpSegments()
 		return hints
 	}

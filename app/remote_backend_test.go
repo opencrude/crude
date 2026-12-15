@@ -108,7 +108,7 @@ func TestRemoteBackendPairsThroughTheEndpoint(t *testing.T) {
 		t.Fatalf("finish: %+v %v", status, err)
 	}
 	request := <-answered
-	if strings.Join(request.Emoji, "") != strings.Join(pairing.Emoji(), "") || len(pairing.EmojiNames()) != len(request.EmojiNames) {
+	if pairing.HostFingerprint() != h.access.Fingerprint() || strings.Join(request.Emoji, "") != strings.Join(pairing.Emoji(), "") || len(pairing.EmojiNames()) != len(request.EmojiNames) {
 		t.Fatalf("host and device emoji differ: %v %v", request.Emoji, pairing.Emoji())
 	}
 	snapshot, err := m.Snapshot(t.Context())

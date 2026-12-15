@@ -222,7 +222,7 @@ ownership. Cross-compilation is not a claim of native-platform acceptance.
   authoritative contracts, coverage and explicit limits.
 - **Account timeouts are one shared transport policy.** Accounts
   expose Request/Connect timeout, initial/minimum/maximum progress timeout, and
-  attempt/backoff budgets directly in Connection tuning. There is no template
+  attempt/backoff budgets in **Advanced → Timeouts and retries**. There is no template
   inheritance or Override dialer switch. Progress defaults
   are 60/45/300 seconds and require minimum <= initial <= maximum. Streaming and
   non-streaming requests honor the overall deadline across retries, even when
@@ -231,6 +231,10 @@ ownership. Cross-compilation is not a claim of native-platform acceptance.
   An explicit provider/account connect setting also owns its TLS handshake
   budget; unset values inherit the separate Network TCP/TLS defaults. Neither
   is a competing response-header timeout.
+- **Chat ranking yields to serving requests.** Only one chat ranking may
+  occupy a connection's request slots. If all slots are busy, a foreground
+  request cancels that ranking and waits for normal release. Cancellation
+  does not change the learned ceiling or trigger a replay.
 - **Progress-stall recovery retires the exact failed connection.** HTTP/2 stream
   cancellation alone can leave a blackholed pooled connection eligible after
   cooldown. Provider watchdogs capture `httptrace.GotConn` and close only that
@@ -259,10 +263,37 @@ certificate/key files, session grace (default 900 seconds), the core fingerprint
 the pairing window with its link and QR code, pending requests with their emoji,
 paired devices and confirmed Revoke. Workspace scope and SSH/web attachments are
 read-only. The page watches the core's remote-access revision; pairing decisions
-and revocation are explicit operations.
+and revocation are explicit operations. The public address takes precedence.
+Otherwise a wildcard listener advertises an IP on a running LAN interface,
+preferably a private IPv4 address. It uses the hostname only when no suitable
+address exists. Set the public address explicitly for a particular network,
+proxy or TLS certificate name. Advertising a link never expands the bind.
 
-The listener is one HTTP endpoint, plain HTTP by default for Tailscale Serve or a
-reverse proxy in front, HTTPS when a certificate is set. It serves the browser
+Automatic keeps plain HTTP for loopback and an explicitly configured reverse
+proxy. A direct network bind uses HTTPS with a self-signed RSA-2048/SHA-256
+server leaf, an address SAN and a TLS 1.2 minimum. Go generates the key and
+certificate without an OS utility or trust-store installation. The core stores
+them together in its private `local-https.json` and renews before expiry or
+when the advertised host changes. A generation failure refuses the preparation;
+it never enables cleartext. The Settings view publishes the browser's SHA-256
+leaf digest alongside the separate link identity. Native clients first use
+system TLS trust. A failed TLS handshake can supply a self-signed leaf only
+when both host signatures bind its key to the independently pinned Crude
+identity. Only this leaf is trusted for the second handshake, with normal
+hostname and validity checks. No global root or exception is added.
+
+**HTTPS** can replace automatic generation with two PEM files or the exact
+SHA-256 of a system identity. A host-local read lists public metadata only.
+`go-certstore` opens the Windows user and machine Personal stores, macOS
+Keychain, or the Linux user NSS database and default p11-kit token when
+available. The core needs normal signing rights. It does not collect PINs,
+export keys, elevate itself or change store permissions. Unlock the store or
+ask the administrator for signing access if necessary. A saved identity is
+resolved again when preparing a listener. An unavailable or incompatible
+choice is not replaced by a same-name certificate. Abort, replacement and
+shutdown release native signers and store handles.
+
+The listener serves the browser
 client, `/link` for native clients and `/terminal` for browser shells; see
 [browser shell](browser-shell.md) for paths, proxy setup, the page and the hosted
 shell. TLS on the way is never what authenticates a device or the core:

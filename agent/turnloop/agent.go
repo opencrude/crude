@@ -193,7 +193,7 @@ type Agent struct {
 	ToolResultAccepted func(string, string, []provider.ChatMessage)
 	// RankActionMemories prepares optional context after a completed tool round.
 	// The session revalidates the selection only if steering did not supersede it.
-	RankActionMemories func(context.Context, int, []provider.ChatMessage, []provider.ChatMessage) (func() (string, error), error)
+	RankActionMemories func(context.Context, int, []provider.ChatMessage, []provider.ChatMessage) (*MemoryRanking, error)
 	logger             *logger.Logger
 	turn               *logger.TurnLogger
 	Emit               func(AgentEvent)

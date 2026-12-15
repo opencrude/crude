@@ -214,15 +214,17 @@ func (f *Form) SetBreadcrumb(parts []string, action string) {
 }
 
 func (f *Form) sameFieldStructure(model *FormModel) bool {
-	if model == nil || len(f.fields) != model.FieldCount() {
+	if model == nil {
 		return false
 	}
-	for index, state := range model.Fields() {
-		if f.fields[index].FieldState().ID != state.ID {
+	index := 0
+	for state, children := range model.visibleFields {
+		if index >= len(f.fields) || f.fields[index].field != state || len(f.fields[index].section) != len(children) {
 			return false
 		}
+		index++
 	}
-	return true
+	return index == len(f.fields)
 }
 
 func (f *Form) SetTokens(tokens *TokenSet) {
@@ -232,7 +234,7 @@ func (f *Form) SetTokens(tokens *TokenSet) {
 	}
 }
 
-// FieldStates returns the mounted page's fields in display order.
+// FieldStates returns the page's full draft in display order, including folded fields.
 func (f *Form) FieldStates() []*FieldState {
 	if f.model == nil {
 		return nil
@@ -301,8 +303,15 @@ func (f *Form) rebuild() {
 		f.focused = -1
 		return
 	}
-	for _, field := range f.model.Fields() {
-		f.fields = append(f.fields, NewBoundFormField(NewID(f.ID(), field.ID), f.model, field, f.tokens))
+	for field, children := range f.model.visibleFields {
+		ff := NewBoundFormField(NewID(f.ID(), field.ID), f.model, field, f.tokens)
+		ff.section = children
+		for _, child := range children {
+			if child.Type != FieldSeparator && child.Type != FieldSpacer {
+				ff.sectionCount++
+			}
+		}
+		f.fields = append(f.fields, ff)
 	}
 	f.focused = -1
 	for index, field := range f.fields {
@@ -397,7 +406,7 @@ func (f *Form) PreferredHeightAtWidth(width, maxHeight int) int {
 	if f.reading != nil {
 		return min(maxHeight, f.headerHeight()+f.reading.area.VisualLineCount(max(1, width)))
 	}
-	return min(maxHeight, f.contentHeightAtWidth(width))
+	return min(maxHeight, f.contentHeightAtWidth(width, maxHeight))
 }
 
 func (f *Form) headerHeight() int {
@@ -411,7 +420,7 @@ func (f *Form) headerHeight() int {
 }
 
 func (f *Form) contentHeight() int {
-	return f.contentHeightAtWidth(f.Bounds().W)
+	return f.contentHeightAtWidth(f.Bounds().W, f.Bounds().H)
 }
 
 func (f *Form) stackFields(width int) bool {
@@ -420,9 +429,9 @@ func (f *Form) stackFields(width int) bool {
 
 func (f *Form) labelWidthAt(width int) int {
 	labelW := 0
-	for _, field := range f.fields {
-		st := field.FieldState()
-		if st.Type == FieldSeparator || st.Type == FieldSpacer {
+	// A disclosure changes which rows are mounted, not the value column.
+	for _, st := range f.FieldStates() {
+		if st.Type == FieldSeparator || st.Type == FieldSpacer || st.Type == FieldAction || st.IsSection() {
 			continue
 		}
 		labelW = max(labelW, rendering.VisibleWidth(st.Label))
@@ -435,18 +444,23 @@ func (f *Form) labelWidthAt(width int) int {
 	return min(labelW, max(8, width/2))
 }
 
-func (f *Form) contentHeightAtWidth(width int) int {
+// A topic immediately below a disclosure already has the normal field gap.
+func (f *Form) extraSeparatorGap(i int) bool {
+	return i > 0 && f.fields[i].field.Type == FieldSeparator && !f.fields[i-1].field.IsSection()
+}
+
+func (f *Form) contentHeightAtWidth(width, viewport int) int {
 	labelW := f.labelWidthAt(width)
 	height := f.headerHeight()
 	for i, field := range f.fields {
-		if i > 0 && field.FieldState().Type == FieldSeparator {
+		if f.extraSeparatorGap(i) {
 			height++
 		}
 		// A preferred-size query must not change the mounted layout.
 		measure := *field
 		measure.labelW = labelW
 		measure.stacked = f.stackFields(width) && field.canStack()
-		height += measure.heightAt(width) + measure.valueRow()
+		height += measure.heightIn(width, viewport) + measure.valueRow()
 		if i < len(f.fields)-1 && f.fieldGap > 0 {
 			height += f.fieldGap
 		}
@@ -484,13 +498,13 @@ func (f *Form) Layout(ctx LayoutContext, r Rect) {
 	colW := f.tableColumnWidths()
 	contentY := y
 	for i, field := range f.fields {
-		if i > 0 && field.FieldState().Type == FieldSeparator {
+		if f.extraSeparatorGap(i) {
 			contentY++
 		}
 		field.SetLabelWidth(labelW)
 		field.SetColumnWidths(colW)
 		field.stacked = f.stackFields(r.W) && field.canStack()
-		h := field.heightAt(r.W) + field.valueRow()
+		h := field.heightIn(r.W, r.H) + field.valueRow()
 		fieldX, fieldW := 0, r.W
 		if field.FieldState().Type == FieldSeparator {
 			fieldX, fieldW = f.ruleSpan(r.W)
@@ -899,10 +913,51 @@ func (f *Form) FocusFirst() {
 	}
 }
 
-// FocusField moves keyboard ownership to a retained field by semantic ID.
+// ActionToggleSection asks the owning page to fold or unfold a form section.
+const ActionToggleSection = "form.toggle-section"
+
+// ToggleSection keeps the heading focused and reveals the first setting even
+// when the heading was on the last line of a short viewport.
+func (f *Form) ToggleSection(id string) {
+	header := f.Field(id)
+	if header == nil || !header.field.IsSection() || header.field.Disabled {
+		return
+	}
+	header.field.Expanded = !header.field.Expanded
+	f.rebuild()
+	f.FocusField(id)
+}
+
+// RevealHiddenError opens the first folded section with an invalid setting.
+func (f *Form) RevealHiddenError() {
+	for _, header := range f.fields {
+		if !header.field.Expanded {
+			for _, child := range header.section {
+				if child.HasErrors() && f.FocusField(child.ID) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// FocusField reveals a folded setting and moves keyboard ownership to it.
 // Composite hosts can focus a target after replacing the form's model without
 // depending on its row index or current scroll position.
 func (f *Form) FocusField(id string) bool {
+findSection:
+	for _, header := range f.fields {
+		if header.field.Expanded || header.field.Disabled {
+			continue
+		}
+		for _, child := range header.section {
+			if child.ID == id && child.CanFocus() {
+				header.field.Expanded = true
+				f.rebuild()
+				break findSection
+			}
+		}
+	}
 	for index, field := range f.fields {
 		if field.FieldState().ID == id && !field.FieldState().skipFocus() {
 			f.focusIndex(index)
@@ -968,6 +1023,14 @@ func (f *Form) revealFocusedBounds() bool {
 	end := start + max(1, field.Bounds().H) - 1
 	off := f.scroll.Offset()
 	vh := f.scroll.Viewport()
+	if field.field.Expanded && len(field.section) > 0 && vh > 0 {
+		first := f.focused + 1
+		for first < f.focused+len(field.section) && !f.fields[first].field.CanFocus() {
+			first++
+		}
+		child := f.fields[first].Bounds()
+		end = min(start+vh-1, child.Y+off+child.H-1)
+	}
 	if start < off {
 		f.scroll.ScrollTo(start)
 	} else if end >= off+vh {

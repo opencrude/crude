@@ -199,8 +199,13 @@ func TestConnectedAgentsAuthorityCannotBeEdited(t *testing.T) {
 			if index < 0 || model.Categories()[index].Form.Field(tc.field) == nil {
 				t.Fatalf("missing authority fixture %s", tc.field)
 			}
-			if tc.field == "agent-tool-mode" {
+			switch tc.field {
+			case "agent-tool-mode":
 				if r := invoke("settings/agents/tabs", ui.ControlOperation{Verb: "activate", ItemID: "tools"}); r.State != control.Applied {
+					t.Fatal(r)
+				}
+			case "multi-agent":
+				if r := invoke("settings/agents/form/advanced", ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
 					t.Fatal(r)
 				}
 			}
@@ -232,8 +237,8 @@ func TestConnectedAgentsInvalidValueRemainsEditable(t *testing.T) {
 	}
 	body := one.app.activeSettingsPage()
 	index := body.Model().SelectedCategory()
-	if r := invoke("settings/agents/form/agent-advanced/capabilities", ui.ControlOperation{Verb: "activate"}); r.State != control.Applied && r.State != control.Admitted {
-		t.Fatalf("opening model capabilities: %+v", r)
+	if r := invoke("settings/agents/form/advanced", ui.ControlOperation{Verb: "activate"}); r.State != control.Applied && r.State != control.Admitted {
+		t.Fatalf("opening Advanced: %+v", r)
 	}
 	if r := invoke("settings/agents/form/model-context-window", ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"not-a-number"`)}); r.State != control.Applied {
 		t.Fatal(r)

@@ -181,8 +181,8 @@ func TestFormPagesKeepFieldHelpOutOfTheBody(t *testing.T) {
 	root.form.FocusField(fieldHistoryExternal)
 	plain := paintSettings(t, root, 140, 40)
 	description := model.categories[catHistory].Form.Field(fieldHistoryExternal).Description
-	if !strings.Contains(plain, model.categories[catHistory].Description) {
-		t.Fatalf("missing shared page header:\n%s", plain)
+	if strings.Contains(plain, model.categories[catHistory].Description) || root.FieldHint(root.reset.ID()) != model.categories[catHistory].Description || root.FieldHint(root.form.ID()) != description {
+		t.Fatalf("page and field guidance must use the footer:\n%s", plain)
 	}
 	if strings.Contains(plain, description) || !root.statusRect.Empty() {
 		t.Fatalf("ordinary form has a separate hint row:\n%s", plain)

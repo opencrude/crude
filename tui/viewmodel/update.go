@@ -977,7 +977,7 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 	case TickMsg:
 		// Focused text controls (including the file-tree filter) own cursor
 		// blink even when their surrounding slot has no clock-driven content.
-		m.invalidateClockContent()
+		m.invalidateClockContent(time.Time(msg))
 		mark(m.shell.header)
 		mark(m.shell.footer)
 		mark(m.shell.activity)
@@ -1578,9 +1578,17 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		m.invalidatePathSearch(msg.Target)
 		m.invalidateDirectoryAsyncLoad(msg.Target)
+		choice := m.settings.fileChoice
 		paneOwner := m.panes.filePicker
 		m.panes.filePicker = nil
 		m.overlayHost.Close(ui.OverlayFilePicker)
+		if choice != nil {
+			if body := m.settingsOwner(choice.Target); body != nil && !msg.Folder && len(msg.Paths) == 0 && msg.Path != "" && body.AcceptsCertificateFile(*choice) {
+				body.ApplyCertificateFile(*choice, msg.Path)
+				m.markSettingsChanged(body)
+			}
+			break
+		}
 		if msg.Folder {
 			cmds = append(cmds, m.launcherOpenFolder(msg.Path))
 		} else {
@@ -1793,6 +1801,15 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.refreshCleanSettings(body)
 		}
 		cmds = append(cmds, m.continueOnboardingAccount(msg))
+	case settingsui.CertificateFileMsg:
+		body := m.settingsOwner(msg.Target)
+		if body != nil && (body == m.activeSettingsPage() || m.settingsDeckOwnsFocus(body)) && body.AcceptsCertificateFile(msg) && !m.FilePicker.IsOpen() {
+			root := m.ws.RootPath()
+			if msg.Path != "" {
+				root, _ = pathbrowse.SplitHostPath(msg.Path)
+			}
+			m.openPickerFor(root, filepickerscreen.ModeOpenFile, &msg)
+		}
 	case settingsui.RemoteAccessResultMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.ManageUsageMsg:
@@ -2552,6 +2569,10 @@ func (m *App) openFilePicker(target composerTarget) {
 }
 
 func (m *App) openPicker(root string, mode filepickerscreen.Mode) {
+	m.openPickerFor(root, mode, nil)
+}
+
+func (m *App) openPickerFor(root string, mode filepickerscreen.Mode, choice *settingsui.CertificateFileMsg) {
 	m.panes.filePicker = nil
 	m.composer.attachTarget = composerTarget{}
 	if m.FilePicker == nil {
@@ -2561,6 +2582,10 @@ func (m *App) openPicker(root string, mode filepickerscreen.Mode) {
 	m.invalidateDirectoryAsyncLoad(m.FilePicker)
 	m.overlayHost.Close(ui.OverlayFilePicker)
 	m.FilePicker.Open(root, mode, nil)
+	m.settings.fileChoice = choice
+	if choice != nil {
+		m.FilePicker.ChooseSingleFile()
+	}
 	cmd := m.beginDirectoryAsyncLoad(m.FilePicker, root)
 	m.setMode(ModeFilePicker)
 	m.runDetachedAsyncCmd(cmd)

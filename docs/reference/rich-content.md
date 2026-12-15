@@ -119,6 +119,10 @@ budget, and it shows a trace, not a document.
   publishes its placements (`ui.ImagePlacer`); the shell collects them from
   its component tree, every window and the session deck with the frame that
   paints them.
+- **Empty split.** The puzzled agent is a bundled SVG in the theme accent.
+  The shared picture worker fits it to at most 12 columns by four rows.
+  Paint only native Kitty or Sixel cells above the heading when they fit.
+  Never reserve space or paint a character preview for this decoration.
 - **Errand ring.** A picture worker draws the star, track and remaining arc
   together at the measured size of three cells by one row. Subpixel coverage
   smooths the edges. Transparent pixels show the actual header background.

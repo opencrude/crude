@@ -191,11 +191,12 @@ func (m CancelMsg) ValidFor(target *Screen) bool {
 
 type Screen struct {
 	ui.Base
-	th      *theme.Theme
-	tokens  *ui.TokenSet
-	mode    Mode
-	root    string
-	current string
+	th         *theme.Theme
+	tokens     *ui.TokenSet
+	singleFile bool
+	mode       Mode
+	root       string
+	current    string
 	// entries is a compatibility snapshot for callers that seed a root listing;
 	// rows are rendered exclusively from model and tree.
 	entries   []Entry
@@ -338,6 +339,7 @@ func (s *Screen) Open(root string, mode Mode, entries []Entry) {
 	s.discardAsyncDirectoryLoad()
 	s.openEpoch++
 	s.mode = mode
+	s.singleFile = false
 	s.actions.SetWrap(true)
 	s.actions.SetAlignEnd(true)
 	s.root = cleanAbs(root)
@@ -528,6 +530,9 @@ func (s *Screen) TogglePath(path string) bool {
 }
 
 func (s *Screen) toggleMark(path string) bool {
+	if s.singleFile {
+		return false
+	}
 	if s.model == nil || s.AsyncDirectoryLoading() || !s.fileResultsCurrent() {
 		return false
 	}
@@ -939,6 +944,16 @@ func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleDialog, Label: "File picker", Value: s.current}
 }
 
+// ChooseSingleFile uses Open File navigation but returns just one path, without marks.
+func (s *Screen) ChooseSingleFile() {
+	if s.mode != ModeOpenFile {
+		return
+	}
+	s.singleFile = true
+	s.ClearSelection()
+	s.sync()
+}
+
 func (s *Screen) rebuildActions() {
 	if s.actions == nil {
 		return
@@ -949,6 +964,9 @@ func (s *Screen) rebuildActions() {
 		primary = "Open Workspace"
 	case ModeOpenFile:
 		primary = "Open File"
+		if s.singleFile {
+			primary = "Choose file"
+		}
 		if len(s.selected) > 0 {
 			primary = "Open Files (" + strconv.Itoa(len(s.selected)) + ")"
 		}
@@ -985,7 +1003,7 @@ func (s *Screen) rebuildActions() {
 		buttons := []ui.ActionBarButton{
 			{ID: ui.NewID(ActionsID, "select"), Label: primary, Action: "filepicker.select", Variant: ui.VariantPrimary, Enabled: true},
 		}
-		if s.mode == ModeOpenFile {
+		if s.mode == ModeOpenFile && !s.singleFile {
 			buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "mark"), Label: "Mark", Action: "filepicker.mark", Variant: ui.VariantSecondary, Enabled: true})
 		}
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "filepicker.cancel", Variant: ui.VariantSecondary, Enabled: true})
@@ -1625,7 +1643,7 @@ func (p *pickerTree) sync() {
 		p.tree.SetPreparedItems(nil)
 		return
 	}
-	if p.owner.mode == ModeOpenFile || p.owner.mode == ModeFile {
+	if !p.owner.singleFile && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeFile) {
 		model.SetSelectionMarks(p.owner.selected)
 	}
 	if p.owner.rankedResults() && !p.owner.creating {

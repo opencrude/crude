@@ -35,6 +35,7 @@ type RemoteConnectionDraft struct {
 // The core's owner compares the same emoji on the host. Finish with match
 // false, or Cancel, ends the pairing on both sides.
 type RemotePairing interface {
+	HostFingerprint() string
 	Emoji() []string
 	EmojiNames() []string
 	// Finish reports the person's answer and, on a match, waits for the

@@ -5,12 +5,13 @@ import "time"
 // Remote access commands. Every command requires an authenticated local host
 // session: a paired device can never list, approve or revoke devices.
 const (
-	RemoteAccessRead    = "remote.access.read"
-	RemoteAccessWatch   = "remote.access.watch"
-	RemotePairingOpen   = "remote.pairing.open"
-	RemotePairingClose  = "remote.pairing.close"
-	RemotePairingDecide = "remote.pairing.decide"
-	RemoteDeviceRevoke  = "remote.device.revoke"
+	RemoteCertificatesRead = "remote.certificates.read"
+	RemoteAccessRead       = "remote.access.read"
+	RemoteAccessWatch      = "remote.access.watch"
+	RemotePairingOpen      = "remote.pairing.open"
+	RemotePairingClose     = "remote.pairing.close"
+	RemotePairingDecide    = "remote.pairing.decide"
+	RemoteDeviceRevoke     = "remote.device.revoke"
 )
 
 // RemoteAccessConfig is an application-only value owned and persisted by the
@@ -20,13 +21,32 @@ type RemoteAccessConfig struct {
 	// ListenAddress is the TCP host:port of the HTTPS service.
 	ListenAddress string `json:"listen_address"`
 	// PublicURL is the address that people open, for example a Tailscale or
-	// reverse-proxy URL. Empty means only loopback hosts are accepted.
+	// reverse-proxy URL. Empty means direct access.
 	PublicURL string `json:"public_url"`
-	// CertificateFile and KeyFile serve TLS directly. Both empty means plain
-	// HTTP for a local reverse proxy or tunnel that terminates TLS.
+	// CertificateID or the certificate and key files override automatic HTTPS on direct LAN binds.
+	CertificateID   string        `json:"certificate_id"`
 	CertificateFile string        `json:"certificate_file"`
 	KeyFile         string        `json:"key_file"`
 	GracePeriod     time.Duration `json:"grace_period"` // zero inherits 15 minutes
+}
+
+// RemoteCertificate is public metadata only. ID is the SHA-256 leaf digest.
+type RemoteCertificate struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Store     string    `json:"store"`
+	Issuer    string    `json:"issuer"`
+	Names     []string  `json:"names"`
+	Algorithm string    `json:"algorithm"`
+	ValidFrom time.Time `json:"valid_from"`
+	Expires   time.Time `json:"expires"`
+	Problem   string    `json:"problem"`
+}
+
+// RemoteCertificates contains the local system identities available for HTTPS.
+type RemoteCertificates struct {
+	Items  []RemoteCertificate `json:"items"`
+	Notice string              `json:"notice"`
 }
 
 // RemoteDevice is one paired device. Fingerprint identifies its public key.
@@ -65,6 +85,8 @@ type RemoteAccessView struct {
 	// URL is the address to open on a device, with the core fingerprint in
 	// its fragment. It is empty while the service is not listening.
 	URL string `json:"url"`
+	// CertificateSHA256 is the browser-verifiable digest of a local self-signed leaf.
+	CertificateSHA256 string `json:"certificate_sha256"`
 	// Fingerprint identifies the core's public link identity.
 	Fingerprint string         `json:"fingerprint"`
 	Pairing     RemotePairing  `json:"pairing"`

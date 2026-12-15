@@ -1,73 +1,154 @@
 package settingspages
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
+	"crude/tui/cell"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/setting"
 )
 
-func TestAgentModelAdvancedSectionsStartCollapsedAndSummarize(t *testing.T) {
-	compaction, retention := 80, 4096
-	temperature, topP := 0.4, 0.9
-	cfg := agentBindingFixture()
-	cfg.Agents.Categories["default"] = setting.Category{
-		AccountID: "example-account", Model: "example-main-model",
-		ModelContextWindow: 128000, ModelMaxOutput: 8192,
-		ModelModalities:          []string{provider.ModalityImage, provider.ModalityPDF},
-		ContextCompactionPercent: &compaction, ContextRetentionTokens: &retention,
-		ModelTemperature: &temperature, ModelTopP: &topP,
+func TestSettingsWindowBackAlignsWithContent(t *testing.T) {
+	for _, detail := range []bool{false, true} {
+		s := NewSurface(theme.DefaultDark(), New(theme.DefaultDark(), agentBindingFixture(), nil))
+		s.SetWindowNavigation(true, true)
+		want := "General"
+		if detail {
+			openAgent(s, "role/memory")
+			want = "← Agents"
+		} else {
+			s.model.SelectPage("general")
+			s.syncModel()
+		}
+		buf := paintAccountSurface(t, s, 110, 30)
+		row := settingsRow(buf, 0, buf.Width())
+		if s.backButton.Bounds().Empty() == detail {
+			t.Fatalf("unexpected Back target for %q: %v", row, s.backButton.Bounds())
+		}
+		if strings.TrimSpace(settingsRow(buf, 1, buf.Width())) != "" || strings.TrimSpace(settingsRow(buf, 2, buf.Width())) == "" {
+			t.Fatalf("expected one empty row below %q:\n%s", row, bufferPlain(buf))
+		}
+		if detail && (strings.Contains(bufferPlain(buf), "Learning and ranking") || !strings.Contains(s.FieldHint(s.agents.tabs.ID()), "Learning and ranking")) {
+			t.Fatal("memory guidance belongs to the shell hint")
+		}
+		if !strings.HasPrefix(row[s.contentRect.X:], want) || strings.Contains(row, "→") || buf.Get(s.contentRect.X, 0).Attr.Has(cell.AttrUnderline) {
+			t.Fatalf("want plain %q at column %d: %q", want, s.contentRect.X, row)
+		}
 	}
-	m := New(theme.DefaultDark(), cfg, nil)
-	s := NewSurface(theme.DefaultDark(), m)
+}
+
+func TestMemoryModelSectionControls(t *testing.T) {
+	for _, width := range []int{110, 38} {
+		th := theme.DefaultDark()
+		s := NewSurface(th, New(th, agentBindingFixture(), nil))
+		h := ui.NewHost(th, s)
+		s.SetFocusHandler(func(id ui.ComponentID) { h.Focus(id) })
+		h.Resize(width, 24)
+		openAgent(s, "role/memory")
+		form := s.agents.form
+		h.Focus(form.ID())
+		paint := func() string {
+			h.MarkLayout()
+			h.Layout()
+			buf := newTestBuffer(width, 24)
+			h.Paint(buf)
+			return bufferPlain(buf)
+		}
+		paint()
+		if !form.FocusField("advanced") {
+			t.Fatalf("Advanced is not interactive:\n%s", paint())
+		}
+		frame := paint()
+		if !strings.Contains(frame, "▸ Advanced ─") || strings.Contains(frame, "Memory ranking") || strings.Contains(frame, "Rank memories") {
+			t.Fatal(frame)
+		}
+		r, ok := h.ScreenRect(form.ID())
+		if !ok {
+			t.Fatal("missing model form")
+		}
+		y := r.Y + form.Field("advanced").Bounds().Y
+		if !strings.HasPrefix(strings.Split(frame, "\n")[y][r.X:], "▸ Advanced") {
+			t.Fatalf("heading is not on the form edge:\n%s", frame)
+		}
+		controlX := func() int {
+			for line := range strings.SplitSeq(frame, "\n") {
+				if strings.Contains(line, "Thinking") {
+					return strings.Index(line, "Default")
+				}
+			}
+			return -1
+		}
+		before := controlX()
+		h.Handle(tea.MouseClickMsg{X: r.X + r.W - 3, Y: y, Button: tea.MouseLeft})
+		frame = paint()
+		if width == 110 && (before < 0 || before != controlX()) {
+			t.Fatalf("expansion moved Thinking from %d to %d:\n%s", before, controlX(), frame)
+		}
+		if !strings.Contains(frame, "▾ Advanced ─") || !strings.Contains(frame, "Rank memories") || form.Field(fieldCtxWindow) == nil {
+			t.Fatal(frame)
+		}
+		for _, id := range []string{"ranking", "capabilities", "context-management", "sampling"} {
+			if f := form.Field(id); f == nil || f.FieldState().Type != ui.FieldSeparator {
+				t.Fatalf("%s must be a plain separator", id)
+			}
+		}
+		if form.Field("ranking").Bounds().Y != form.Field("advanced").Bounds().Y+2 {
+			t.Fatalf("unexpected gap before the first topic:\n%s", frame)
+		}
+		for _, k := range []rune{tea.KeyRight, tea.KeyLeft, tea.KeyLeft, tea.KeySpace, tea.KeyEnter} {
+			h.Handle(tea.KeyPressMsg{Code: k})
+			frame = paint()
+			if (form.Field(fieldRankerAccount) != nil) != (k == tea.KeyRight || k == tea.KeySpace) {
+				t.Fatalf("key %d:\n%s", k, frame)
+			}
+		}
+	}
+}
+
+func TestModelSectionsKeepEditsAndExposeErrors(t *testing.T) {
+	s := NewSurface(theme.DefaultDark(), New(theme.DefaultDark(), agentBindingFixture(), nil))
 	openAgent(s, "role/default")
 	c := s.agents
-	if c.form.Field(fieldCtxWindow) != nil || c.form.Field(fieldContextCompaction) != nil || c.form.Field(fieldTemperature) != nil {
-		t.Fatal("optional sections are visible before opening Advanced")
+	paint := func() string { return bufferPlain(paintAccountSurface(t, s, 100, 45)) }
+	frame := paint()
+	if strings.Count(frame, "▸ Advanced ─") != 1 {
+		t.Fatal(frame)
 	}
-	for section, want := range map[string]string{
-		agentSectionCapabilities: "Context 128,000 · Output 8,192 · Images, PDF",
-		agentSectionContext:      "Compact at 80% · Keep older 4,096",
-		agentSectionSampling:     "Temperature 0.4 · Top P 0.9",
-	} {
-		row := c.form.Field(agentAdvancedPrefix + section)
-		if row == nil || row.FieldState().Type != ui.FieldNav || row.FieldState().Expanded {
-			t.Fatalf("%s Advanced row = %+v", section, row)
-		}
-		if got := row.FieldState().Columns; !slices.Equal(got, []string{want}) {
-			t.Fatalf("%s summary = %q, want %q", section, got, want)
+	for _, title := range []string{"Model limits and attachments", "Context compaction", "Response sampling"} {
+		if strings.Contains(frame, title) {
+			t.Fatal(frame)
 		}
 	}
-	frame := bufferPlain(paintAccountSurface(t, s, 140, 60))
-	if !strings.Contains(frame, "Context 128,000 · Output 8,192 · Images, PDF") || !strings.Contains(frame, "Compact at 80% · Keep older 4,096") ||
-		!strings.Contains(frame, "Temperature 0.4 · Top P 0.9") || strings.Contains(frame, "Context window") {
-		t.Fatalf("collapsed Advanced rows were not painted as summaries:\n%s", frame)
+	if strings.Contains(frame, "Temperature") || strings.Contains(frame, "Context window") || strings.Contains(frame, "Compact at") {
+		t.Fatal(frame)
 	}
-	open := ui.Action{ID: actionAgentAdvanced, Payload: agentAdvancedPrefix + agentSectionCapabilities}
-	c.HandleAction(ui.EventContext{}, open)
-	if !c.advanced[agentSectionCapabilities] || c.form.Field(fieldCtxWindow) == nil || c.form.Field(fieldMaxOutput) == nil {
-		t.Fatal("opening Advanced did not show the capability fields")
-	}
-	if row := c.form.Field(agentAdvancedPrefix + agentSectionCapabilities); row == nil || !row.FieldState().Expanded {
-		t.Fatal("opened Advanced row is not marked expanded")
+	c.form.ToggleSection("advanced")
+	if c.form.Field(fieldCtxWindow) == nil || c.form.Field(fieldTemperature) == nil || c.form.Field(fieldContextCompaction) == nil {
+		t.Fatal(paint())
 	}
 	c.draft.SetValue(fieldCtxWindow, ui.StringValue("256000"))
-	c.draft.SetValue(fieldMaxOutput, ui.StringValue("16384"))
-	if got := c.form.Field(agentAdvancedPrefix + agentSectionCapabilities).FieldState().Columns; !slices.Equal(got, []string{"Context 256,000 · Output 16,384 · Images, PDF"}) {
-		t.Fatalf("live capability summary = %q", got)
+	c.draft.SetValue(fieldTemperature, ui.StringValue("9"))
+	c.form.ToggleSection("advanced")
+	frame = paint()
+	if !strings.Contains(frame, "Temperature: ") || !strings.Contains(frame, "▸ Advanced") || strings.Contains(frame, "256000") {
+		t.Fatal(frame)
 	}
-	c.HandleAction(ui.EventContext{}, open)
-	if c.form.Field(fieldCtxWindow) != nil || c.advanced[agentSectionCapabilities] {
-		t.Fatal("closing Advanced left capability fields visible")
+	c.setPage("instructions")
+	c.setPage("model")
+	if c.form.Field(fieldCtxWindow) != nil || c.form.Field(fieldTemperature) != nil {
+		t.Fatal("switching tabs changed the open sections")
 	}
-	if got := c.form.Field(agentAdvancedPrefix + agentSectionCapabilities).FieldState().Columns; !slices.Equal(got, []string{"Context 256,000 · Output 16,384 · Images, PDF"}) {
-		t.Fatalf("collapsed capability summary = %q", got)
+	c.form.ToggleSection("advanced")
+	if got := c.form.Field(fieldCtxWindow).FieldState().Value.String(); got != "256000" {
+		t.Fatalf("folding lost context window: %q", got)
+	}
+	if got := c.form.Field(fieldTemperature).FieldState().Value.String(); got != "9" {
+		t.Fatalf("folding lost invalid input: %q", got)
 	}
 }
 
@@ -82,7 +163,7 @@ func TestRankingSwitchErrorRevealsHiddenConnection(t *testing.T) {
 	}
 	c.draft.SetValue("ranker-enabled", ui.StringValue("on"))
 	c.HandleAction(ui.EventContext{}, ui.Action{ID: "form.changed", Payload: "ranker-enabled"})
-	if !c.advanced[agentSectionRanking] || c.form.Field(fieldRankerAccount) == nil {
+	if !c.form.Field("advanced").FieldState().Expanded || c.form.Field(fieldRankerAccount) == nil {
 		t.Fatal("failed ranking switch left the missing connection hidden")
 	}
 	if !c.draft.Field(fieldRankerAccount).HasErrors() {
@@ -114,7 +195,7 @@ func TestAgentFindFindsCollapsedAdvancedSetting(t *testing.T) {
 	if !result.Handled || s.finder != nil {
 		t.Fatalf("Find jump did not close Find: %+v", result)
 	}
-	if !c.advanced[agentSectionCapabilities] || c.form.Field(fieldCtxWindow) == nil {
+	if !c.form.Field("advanced").FieldState().Expanded || c.form.Field(fieldCtxWindow) == nil {
 		t.Fatal("Find jump did not open the advanced section that owns the field")
 	}
 	if result.Action == nil || result.Action.ID != "ui.focus" || result.Action.Payload != c.form.ID() {

@@ -299,6 +299,10 @@ func (h *Host) controlNode(id ComponentID, m *controlMount, target control.Targe
 	}
 	r := m.bounds
 	n := control.Node{ID: string(id), ParentID: string(m.parent), Name: s.Label, Role: controlRole(s.Role), Target: target, OpenEpoch: m.epoch, Revision: m.revision, State: control.NodeState{Enabled: !s.Disabled, Visible: !intersectRect(r, Rect{W: h.width, H: h.height}).Empty(), Focused: h.focused == m.owner, Selected: s.Selected}, Bounds: &control.Bounds{X: r.X, Y: r.Y, Width: max(0, r.W), Height: max(0, r.H)}}
+	if f, ok := m.component.(*FormField); ok && f.field.IsSection() {
+		n.Role = controlRole(RoleButton)
+		n.State.Expanded = f.field.Expanded
+	}
 	value := controlValue(m.component)
 	if value != nil {
 		raw, _ := json.Marshal(value)
@@ -527,7 +531,7 @@ func (h *Host) DescribeControl(id ComponentID, op ControlOperation) (control.Des
 		if c.field.skipFocus() || c.field.ReadOnly {
 			return control.Descriptor{}, controlError(control.Unavailable, "field unavailable")
 		}
-		if op.Verb == "activate" && c.field.Type == FieldNav {
+		if op.Verb == "activate" && (c.field.Type == FieldNav || c.field.Type == FieldAction) {
 			action = c.field.Target
 		} else if op.Verb == "activate" {
 			if c.control != nil {

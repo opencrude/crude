@@ -55,6 +55,7 @@ type mainPaneGroup struct {
 	id                        window.GroupID
 	tabs                      *shelltabs.Screen
 	empty                     *emptyMainPane
+	restore                   *paneAgentPicker
 	parts                     []panePart
 	children                  []ui.Component
 	body                      ui.Rect // screen coordinates, shared by drop preview and input policy
@@ -389,7 +390,12 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 	body := ui.Rect{Y: tabH, W: r.W, H: max(0, r.H-tabH)}
 	g.body = g.screen(body)
 	g.view = p.view(tab)
+	if tab != nil || m.mainAreaEmpty() {
+		g.restore = nil
+	}
 	switch {
+	case g.restore != nil:
+		m.configurePaneRestore(g, body)
 	case tab == nil && !m.Win.IsFloating(id) && m.mainAreaEmpty() && m.launcher.screen != nil:
 		pad, inner := ui.ContentInset(body.W, m.Theme.Spacing.PadLR)
 		if m.phoneChrome() {
@@ -400,13 +406,14 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		}
 	case tab == nil:
 		g.empty.SetTokens(m.rootHost.Tokens())
+		g.empty.picture = m.emptyPanePicture(body)
 		g.empty.SetShortcuts(m.menuShortcut("pane.new-session"), m.menuShortcut("pane.open-file"), m.menuShortcut("file.close"))
 		g.add(g.empty, body)
 	case tab.Resource.Kind == window.ResourceSettings:
 		if page := m.settings.tabs[tab.ID]; page != nil {
 			page.SetTokens(m.rootHost.Tokens())
 			windowed := m.isSettingsWindow(id)
-			page.SetWindowNavigation(windowed && !ui.CompactWidth(body.W))
+			page.SetWindowNavigation(windowed, !ui.CompactWidth(body.W))
 			if windowed {
 				body = m.addSettingsWindowControls(g, body, page.Model().Page())
 			}
@@ -681,6 +688,11 @@ func (g *mainPaneGroup) Layout(ctx ui.LayoutContext, r ui.Rect) {
 func (*mainPaneGroup) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}
 func (*mainPaneGroup) Handle(ui.EventContext, ui.Event) ui.EventResult      { return ui.EventResult{} }
 func (g *mainPaneGroup) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResult {
+	if g.restore != nil {
+		if result := g.restore.handleAction(g.id, a); result.Handled {
+			return result
+		}
+	}
 	if a.ID == "tabs.new" || a.ID == "tabs.new-buffer" {
 		a.Payload = g.id
 	}
@@ -700,6 +712,8 @@ type emptyPaneAction struct {
 // keeping the pane readable in narrow and short splits.
 type emptyMainPane struct {
 	ui.Base
+	picture      *ui.Picture
+	placement    tea.ImagePlacement
 	group        window.GroupID
 	tokens       *ui.TokenSet
 	selection    int
@@ -716,9 +730,9 @@ type emptyMainPane struct {
 
 func newEmptyMainPane(id ui.ComponentID, group window.GroupID) *emptyMainPane {
 	e := &emptyMainPane{Base: ui.NewBase(id), group: group, hover: -1, actions: []emptyPaneAction{
-		{action: "pane.new-session", label: "New agent", detail: "Start a conversation with an agent in this pane.", key: "n"},
-		{action: "pane.open-file", label: "Open file", detail: "Open a file from this workspace in this pane.", key: "o"},
-		{action: "pane.restore-agent", label: "Restore agent", detail: "Reopen a minimized or earlier agent here.", key: "r"},
+		{action: "pane.new-session", label: "New agent", detail: "Start a conversation.", key: "n"},
+		{action: "pane.open-file", label: "Open file", detail: "Choose a workspace file.", key: "o"},
+		{action: "pane.restore-agent", label: "Restore agent", detail: "Resume a conversation.", key: "r"},
 		{action: "pane.close", label: "Close pane", detail: "Remove this split pane.", key: "c"},
 	}}
 	e.actionRects = make([]ui.Rect, len(e.actions))
@@ -770,18 +784,18 @@ func (e *emptyMainPane) Layout(_ ui.LayoutContext, r ui.Rect) {
 	if e.showFooter {
 		contentH += 2
 	}
-	if contentH > r.H {
-		e.actionH, e.showSubtitle, e.showFooter = 1, false, false
-		contentH = rows + 2
-	}
 	y := max(0, (r.H-contentH)/2)
-	e.titleRect = ui.Rect{X: x, Y: y, W: w, H: 1}
-	y++
+	if r.H > rows {
+		e.titleRect = ui.Rect{X: x, Y: y, W: w, H: 1}
+		y++
+	}
 	if e.showSubtitle {
 		e.subtitleRect = ui.Rect{X: x, Y: y, W: w, H: 1}
 		y++
 	}
-	y++ // breathing room between the heading and the actions
+	if contentH <= r.H {
+		y++ // breathing room between the heading and the actions
+	}
 	for i := range e.actions {
 		if y >= r.H {
 			break
@@ -798,13 +812,30 @@ func (e *emptyMainPane) Layout(_ ui.LayoutContext, r ui.Rect) {
 	}
 }
 
+func (e *emptyMainPane) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
+	if e.placement.Image != nil {
+		out = append(out, e.placement)
+	}
+	return out
+}
+
 func (e *emptyMainPane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	e.placement = tea.ImagePlacement{}
 	r := e.Bounds()
 	if r.Empty() || e.tokens == nil {
 		return
 	}
 	bg := e.tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
+	// Use only existing headroom. Neither late replies nor a change of
+	// graphics support should move a button under the pointer.
+	if p := e.picture; ctx.Images.Native(p) && p.Cols <= r.W && p.Rows < e.titleRect.Y {
+		x, y := (r.W-p.Cols)/2, e.titleRect.Y-p.Rows-1
+		for row := range p.Rows {
+			p.PaintRow(buf, ox+r.X+x, oy+r.Y+y+row, row, p.Cols, true, bg)
+		}
+		e.placement = ctx.Images.Placement(p)
+	}
 	centered := func(rect ui.Rect, text string, ink cell.Color, attr cell.Attrs) {
 		if rect.Empty() || rect.Y >= r.H || r.W <= 0 {
 			return
@@ -831,8 +862,8 @@ func (e *emptyMainPane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintC
 		labelColor, attr := e.tokens.Color(ui.ColorFg), cell.Attrs(0)
 		if selected {
 			labelColor, attr = e.tokens.Color(ui.ColorAccent), cell.AttrBold
-			if ar.X > 0 {
-				buf.WriteString(ox+r.X+ar.X-1, oy+r.Y+ar.Y, edge, labelColor, bg, 0)
+			for dy := range ar.H {
+				buf.WriteString(ox+r.X+ar.X, oy+r.Y+ar.Y+dy, edge, labelColor, rowBG, 0)
 			}
 		}
 		labelX := ox + r.X + ar.X + 1

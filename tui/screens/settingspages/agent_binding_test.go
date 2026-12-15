@@ -115,7 +115,7 @@ func TestAgentEditorsStartWithEnabledAndNameInheritedChoicesTheSameWay(t *testin
 	c.back()
 }
 
-// Memory ranking is a separate job whose details stay behind Advanced and
+// Memory ranking is a separate job whose details stay inside its section and
 // inherit Errand while its own account and model are empty.
 func TestMemoryAgentPageSeparatesRankingFromTheAgent(t *testing.T) {
 	cfg := agentBindingFixture()
@@ -125,30 +125,29 @@ func TestMemoryAgentPageSeparatesRankingFromTheAgent(t *testing.T) {
 	openAgent(s, "role/memory")
 	var order []string
 	for _, field := range s.agents.form.FieldStates() {
-		if field.Type != ui.FieldSeparator && field.Label != "" {
+		if field.Type != ui.FieldSeparator && field.Label != "" && s.agents.form.Field(field.ID) != nil {
 			order = append(order, field.Label)
 		}
 	}
-	want := []string{"Enabled", "Account", "Model", "Thinking", "Speed", "Rank memories", "Advanced", "Advanced", "Advanced", "Advanced"}
+	want := []string{"Enabled", "Account", "Model", "Thinking", "Speed", "Advanced"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("Memory Agent mounted rows = %q, want %q", order, want)
 	}
 	if s.agents.form.Field(fieldRankerAccount) != nil || s.agents.form.Field(fieldRankerModel) != nil || s.agents.form.Field(fieldCtxWindow) != nil {
-		t.Fatal("optional section fields are visible before opening Advanced")
+		t.Fatal("optional section fields are visible before expansion")
 	}
 	c := s.agents
-	openRanking := ui.Action{ID: actionAgentAdvanced, Payload: agentAdvancedPrefix + agentSectionRanking}
-	c.HandleAction(ui.EventContext{}, openRanking)
+	c.form.ToggleSection("advanced")
 	if got := s.agents.draft.Field(fieldRankerAccount); got.Value.String() != "other-account" || got.Placeholder != "Example account · Errand" {
 		t.Fatalf("ranking account = %+v", got)
 	}
 	if got := s.agents.draft.Field(fieldRankerModel); got.Placeholder != "Choose or enter a model ID" {
 		t.Fatalf("ranking on another account offered Errand's model: %q", got.Placeholder)
 	}
-	if summary := c.advancedRows[agentSectionRanking].Columns; len(summary) != 1 || summary[0] != "Other account · example-decider" {
-		t.Fatalf("ranking summary = %q", summary)
+	if frame := bufferPlain(paintAccountSurface(t, s, 120, 45)); !strings.Contains(frame, "example-decider") {
+		t.Fatal(frame)
 	}
-	c.HandleAction(ui.EventContext{}, openRanking)
+	c.form.ToggleSection("advanced")
 	if s.agents.form.Field(fieldRankerAccount) != nil {
 		t.Fatal("collapsing Advanced left ranking fields visible")
 	}
@@ -157,10 +156,11 @@ func TestMemoryAgentPageSeparatesRankingFromTheAgent(t *testing.T) {
 	cfg.Agents.Categories[setting.ErrandRoleID] = setting.Category{AccountID: "example-account", Model: "example-errand-model"}
 	cfg.Memory.MemoryCategory = setting.Category{}
 	m = New(theme.DefaultDark(), cfg, nil)
+	m.models[accountModelKey("custom", "example-account")] = []setting.ModelEntry{{ID: "example-errand-model"}}
 	s = NewSurface(theme.DefaultDark(), m)
 	openAgent(s, "role/memory")
 	c = s.agents
-	c.HandleAction(ui.EventContext{}, openRanking)
+	c.form.ToggleSection("advanced")
 	if got := c.draft.Field(fieldRankerAccount); got.Placeholder != "Example account · Errand" {
 		t.Fatalf("empty ranking account placeholder = %q", got.Placeholder)
 	}
@@ -170,8 +170,8 @@ func TestMemoryAgentPageSeparatesRankingFromTheAgent(t *testing.T) {
 	if got := c.draft.Field(fieldRankerModel).Options; len(got) == 0 || got[0].ID != "" || got[0].Detail != "example-errand-model" {
 		t.Fatalf("ranking model picker has no Errand inheritance choice: %+v", got)
 	}
-	if summary := c.advancedRows[agentSectionRanking].Columns; len(summary) != 1 || summary[0] != "Uses Errand · example-errand-model" {
-		t.Fatalf("inherited ranking summary = %q", summary)
+	if frame := bufferPlain(paintAccountSurface(t, s, 120, 45)); !strings.Contains(frame, "example-errand-model") {
+		t.Fatal(frame)
 	}
 }
 
@@ -185,6 +185,9 @@ func TestRemovedAccountIsNamedNeverShownByID(t *testing.T) {
 	s := NewSurface(theme.DefaultDark(), m)
 	for _, key := range []string{"role/crafter", "role/memory"} {
 		openAgent(s, key)
+		if key == "role/memory" {
+			s.agents.form.ToggleSection("advanced")
+		}
 		frame := bufferPlain(paintAccountSurface(t, s, 160, 60))
 		if strings.Contains(frame, removedAccountID[:8]) || !strings.Contains(frame, setting.RemovedAccountName) {
 			t.Fatalf("%s shows the removed account by ID:\n%s", key, frame)
@@ -253,7 +256,7 @@ func TestInvalidAgentValueStaysEditable(t *testing.T) {
 	host.Resize(110, 30)
 	host.Layout()
 	host.Focus(s.agents.form.ID())
-	s.agents.HandleAction(ui.EventContext{}, ui.Action{ID: actionAgentAdvanced, Payload: agentAdvancedPrefix + agentSectionCapabilities})
+	s.agents.form.ToggleSection("advanced")
 	s.agents.form.FocusField("model-context-window")
 	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	host.Handle(tea.PasteMsg{Content: "not-a-number"})

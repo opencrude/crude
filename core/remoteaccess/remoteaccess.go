@@ -92,14 +92,16 @@ type request struct {
 // Authority is host-owned admission, not a listener or a config owner. Call
 // its administrative methods only from host-local authenticated commands.
 type Authority struct {
-	mu        sync.Mutex
-	file      *remoteconn.PrivateFile
-	identity  *remotelink.Identity
-	config    coreprotocol.RemoteAccessConfig
-	url       string
-	listenErr string
-	now       func() time.Time
-	audit     func(AuditEvent)
+	stores            systemStores
+	mu                sync.Mutex
+	file              *remoteconn.PrivateFile
+	identity          *remotelink.Identity
+	config            coreprotocol.RemoteAccessConfig
+	url               string
+	certificateSHA256 string
+	listenErr         string
+	now               func() time.Time
+	audit             func(AuditEvent)
 
 	windowEnd time.Time
 	timer     *time.Timer
@@ -132,6 +134,9 @@ func ValidateConfig(c coreprotocol.RemoteAccessConfig) error {
 		if _, err := ParsePublicURL(c.PublicURL); err != nil {
 			return err
 		}
+	}
+	if c.CertificateID != "" && (c.CertificateFile != "" || c.KeyFile != "") {
+		return errors.New("choose files or a system certificate, not both")
 	}
 	if (c.CertificateFile == "") != (c.KeyFile == "") {
 		return errors.New("core: set both the certificate file and the key file, or neither")
@@ -288,9 +293,15 @@ func (s *Authority) Configure(c coreprotocol.RemoteAccessConfig) error {
 // Publish records the live listener: the address that devices open, or the
 // reason that the service does not listen. An empty address withdraws it.
 func (s *Authority) Publish(address string, listenErr error) {
+	s.PublishEndpoint(address, "", listenErr)
+}
+
+// PublishEndpoint updates the live address and its local certificate together.
+func (s *Authority) PublishEndpoint(address, certificateSHA256 string, listenErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.url = address
+	s.certificateSHA256 = certificateSHA256
 	s.listenErr = ""
 	if listenErr != nil {
 		s.listenErr = listenErr.Error()
@@ -375,6 +386,7 @@ func (s *Authority) viewLocked(ctx context.Context) (coreprotocol.RemoteAccessVi
 	v := coreprotocol.RemoteAccessView{Revision: s.revision, Config: s.config, Fingerprint: s.Fingerprint(), ListenError: s.listenErr}
 	if s.url != "" {
 		v.URL = s.url + "#pair=" + v.Fingerprint
+		v.CertificateSHA256 = s.certificateSHA256
 	}
 	if s.windowOpenLocked() {
 		v.Pairing = coreprotocol.RemotePairing{Open: true, ExpiresAt: s.windowEnd}

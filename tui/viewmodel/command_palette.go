@@ -904,6 +904,10 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	case "agent.newWith":
 		return m.openAgentChoice(m.newAgentWithMenu(0))
 	case "agent.restore":
+		if m.emptyPaneActive() {
+			m.openRestoreAgentForGroup(m.Win.ActiveGroup())
+			return nil
+		}
 		return m.openAgentChoice(m.restoreAgentMenu(0))
 
 	case "search.project.open":

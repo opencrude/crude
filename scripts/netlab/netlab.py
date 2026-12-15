@@ -1053,13 +1053,13 @@ def peer_lane(lab, shell, result, submit, stream_event, native):
     shell.wait("settings window", lambda s: "Settings" in s and "Accounts" in s, 15)
     shell.settled_click("settings search", "Search settings")
     shell.type("Remote access")
-    frame, _ = shell.wait("remote administration is read-only", lambda s: "Unavailable: remote access administration" in s, 15)
+    frame, _ = shell.wait("remote administration is read-only", lambda s: "Open Remote access on the host computer." in s, 15)
     setting = re.search(r"Allow remote access\s+‹ (On|Off)\s+›", frame)
     assert setting, "Missing remote access setting"
     shell.settled_click("remote access switch", "Allow remote access")
     shell.keys("Space")
     shell.wait("remote cannot change host listener policy", lambda s: bool(re.search(
-               r"Allow remote access\s+‹ " + setting[1] + r"\s+›", s)) and "Unavailable: remote access administration" in s, 5)
+               r"Allow remote access\s+‹ " + setting[1] + r"\s+›", s)) and "Open Remote access on the host computer." in s, 5)
     shell.keys("Escape")
     stream_event("P2", "finish", 25)
     validate_provider(lab.provider_requests(), {"P2": level.stream})

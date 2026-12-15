@@ -251,8 +251,8 @@ func TestPlanUsageReadKeepsEveryRowBehindActivityDots(t *testing.T) {
 			t.Fatalf("first read row %q has no dot before its value: %q", label, line)
 		}
 	}
-	if row(lines, "Extra usage") == "" {
-		t.Fatal("the first read hides Extra usage")
+	if row(lines, "[ Manage in ChatGPT ]") == "" {
+		t.Fatal("the first read hides Manage in ChatGPT")
 	}
 	m.Update(PlanUsageResultMsg{Target: m, AccountID: request.AccountID, Generation: request.Generation, Usage: accounting.PlanUsage{
 		Plan: "plus", ReadAt: time.Now(), Windows: []accounting.PlanWindow{{UsedPercent: 42, Minutes: 300}},

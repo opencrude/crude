@@ -66,6 +66,7 @@ type concurrencyGate struct {
 	releases       uint64 // a departure during a probe invalidates its overlap evidence
 	changed        chan struct{}
 	notBefore      time.Time
+	optional       *modelSlot
 }
 
 func (s *learnedLimitStore) gate(key learnedLimitKey) *concurrencyGate {
@@ -90,9 +91,10 @@ type modelSlot struct {
 	width    int
 	releases uint64
 	once     sync.Once
+	yield    context.CancelFunc
 }
 
-func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey) (*modelSlot, error) {
+func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey, yield context.CancelFunc) (*modelSlot, error) {
 	g := s.gate(key)
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -114,9 +116,18 @@ func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey) (*
 		if limit > 0 {
 			width = limit
 		}
-		if g.running < width {
+		if g.running < width && (yield == nil || g.optional == nil) {
 			g.running++
-			return &modelSlot{gate: g, key: key, store: s, width: g.running, releases: g.releases}, nil
+			slot := &modelSlot{gate: g, key: key, store: s, width: g.running, releases: g.releases, yield: yield}
+			if yield != nil {
+				g.optional = slot
+			}
+			return slot, nil
+		}
+		// Never bypass the learned ceiling. Reclaim the optional slot by
+		// cancelling its request, then wait for normal HTTP body release.
+		if yield == nil && g.optional != nil {
+			g.optional.yield()
 		}
 		wake := g.changed
 		g.mu.Unlock()
@@ -141,6 +152,9 @@ func (s *modelSlot) release() {
 		g := s.gate
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		if g.optional == s {
+			g.optional = nil
+		}
 		g.running--
 		g.releases++
 		g.wake()
@@ -187,7 +201,7 @@ func (c *Client) modelPost(ctx context.Context, endpoint *url.URL, body []byte) 
 	if c.capacity.kind == "" {
 		return c.do(ctx, http.MethodPost, endpoint, body)
 	}
-	slot, err := activeLearnedLimits().acquire(ctx, c.capacity)
+	slot, err := activeLearnedLimits().acquire(ctx, c.capacity, c.yield)
 	if err != nil {
 		return nil, err
 	}

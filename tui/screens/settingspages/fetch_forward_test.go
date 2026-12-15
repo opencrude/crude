@@ -71,8 +71,13 @@ func TestAgentModelFirstFetchPaintsChoicesAndCapabilities(t *testing.T) {
 					t.Errorf("fetched %s capability = %q, want yes", modality, got)
 				}
 			}
-			if !strings.Contains(bufferPlain(buf), "Context 128,000") {
-				t.Errorf("fetched context window summary was not painted:\n%s", bufferPlain(buf))
+			if strings.Contains(bufferPlain(buf), "128000") || !c.form.FocusField("advanced") {
+				t.Fatal("the model limits must start folded")
+			}
+			host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+			host.Paint(buf)
+			if !strings.Contains(bufferPlain(buf), "128000") || !strings.Contains(bufferPlain(buf), "8192") {
+				t.Errorf("fetched model limits were not painted:\n%s", bufferPlain(buf))
 			}
 		})
 	}

@@ -379,7 +379,11 @@ func (m *App) syncRootFocus() {
 			if m.windowNavigationFocused() {
 				id = m.mainHost().Focused()
 			} else if m.emptyPaneActive() {
-				id = m.ensureMainPanes().group(m.Win.ActiveGroup()).empty.ID()
+				g := m.ensureMainPanes().group(m.Win.ActiveGroup())
+				id = g.empty.ID()
+				if g.restore != nil {
+					id = g.restore.focus(m.mainHost().Focused())
+				}
 			} else if image := m.activeImageView(); image != nil {
 				id = image.ID()
 				if current := m.mainHost().Focused(); strings.HasPrefix(string(current), string(image.ID())+"/") {
@@ -535,7 +539,9 @@ func (m *App) configureHeaderScreen() {
 	if m.compactShell() {
 		nav = left[:1]
 		nerd := panelchrome.NerdFont(m.Theme)
-		menuIcon := ui.ActionIcon{Text: "☰", Nerd: "\uf0c9"}.ForFont(nerd)
+		// The dock's menu glyph extends into the following blank. In Crude
+		// Mono this leaves half a cell of ink-to-ink space before the C.
+		menuIcon := ui.ActionIcon{Text: "☰", Nerd: "\ueb94"}.ForFont(nerd)
 		menu := shellheader.Segment{Text: " " + menuIcon + " ", Short: menuIcon, Tooltip: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}
 		back := shellheader.Segment{Text: "← Back", Role: ui.ColorFg, Action: "navigation.back"}
 		if m.phoneChrome() {
@@ -560,6 +566,12 @@ func (m *App) configureHeaderScreen() {
 				nav = []shellheader.Segment{back}
 				right = append([]shellheader.Segment{title}, right...)
 			}
+		} else if page := m.activeSettingsPage(); page != nil && !m.settingsWindowActive() && page.HasParent() {
+			back.Action = "nav.back"
+			left[0] = back
+			right = append(right, menu)
+		} else if m.phoneChrome() {
+			left[0].Text = "  " + menuIcon + " "
 		}
 	}
 	if m.headerScreen.SetProjection(shellheader.Projection{
@@ -758,7 +770,14 @@ func (m *App) configureLauncherScreen() {
 
 func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	if m.emptyPaneActive() && m.focusTarget() == FocusInput {
-		return "", []ui.HintSegment{ui.TextSeg("N new agent · O open file · R restore · Tab choose · Enter act"), ui.ActionSeg("pane.next"), ui.ActionSeg("file.close")}
+		if picker := m.ensureMainPanes().group(m.Win.ActiveGroup()).restore; picker != nil {
+			escape := "back"
+			if picker.list.Query() != "" {
+				escape = "clear search"
+			}
+			return "", []ui.HintSegment{ui.ChordSeg("↑/↓", "choose"), ui.ChordSeg("Enter", "restore"), ui.ChordSeg("Esc", escape)}
+		}
+		return "", []ui.HintSegment{ui.ChordSeg("N", "new agent"), ui.ChordSeg("O", "open file"), ui.ChordSeg("R", "restore"), ui.ChordSeg("C", "close pane"), ui.ChordSeg("Tab", "choose"), ui.ChordSeg("Enter", "open")}
 	}
 	if m.windowManager != nil {
 		if fw := m.focusedPopup(); fw != nil {

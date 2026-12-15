@@ -42,13 +42,14 @@ const (
 )
 
 type templateSeed struct {
+	KeySite  string   `json:"key_site"`
 	ID       string   `json:"id"`
 	Template Template `json:"template"`
 }
 
-var builtinTemplates, builtinTemplateOrder = loadBuiltinTemplates()
+var builtinTemplates, builtinTemplateOrder, builtinKeySites = loadBuiltinTemplates()
 
-func loadBuiltinTemplates() (map[string]Template, []string) {
+func loadBuiltinTemplates() (map[string]Template, []string, map[string]string) {
 	data, err := templateSeedFS.ReadFile("templates.json")
 	if err != nil {
 		panic(fmt.Errorf("provider: read embedded templates: %w", err))
@@ -59,6 +60,7 @@ func loadBuiltinTemplates() (map[string]Template, []string) {
 	}
 	templates := make(map[string]Template, len(seeds))
 	order := make([]string, 0, len(seeds))
+	sites := make(map[string]string)
 	for _, seed := range seeds {
 		if !validTemplateID(seed.ID) {
 			panic(fmt.Sprintf("provider: invalid embedded template ID %q", seed.ID))
@@ -66,10 +68,14 @@ func loadBuiltinTemplates() (map[string]Template, []string) {
 		if _, exists := templates[seed.ID]; exists {
 			panic(fmt.Sprintf("provider: duplicate embedded template ID %q", seed.ID))
 		}
+		if seed.KeySite != "" {
+			sites[seed.ID] = seed.KeySite
+			seed.Template.HelpText = "API keys: " + seed.KeySite
+		}
 		templates[seed.ID] = CloneTemplate(seed.Template)
 		order = append(order, seed.ID)
 	}
-	return templates, order
+	return templates, order, sites
 }
 
 // DefaultTemplates returns detached copies of the immutable built-in template
@@ -316,6 +322,7 @@ func validTemplateID(id string) bool {
 // Preset remains a presentation adapter for existing callers. Its values are
 // derived exclusively from the embedded editable-template seed.
 type Preset struct {
+	KeySite    string // Credential portal for an API-key wizard choice.
 	ID         string
 	Name       string
 	BaseURL    string
@@ -340,7 +347,7 @@ func LookupPreset(id string) *Preset {
 		return nil
 	}
 	return &Preset{
-		ID: id, Name: template.Name, BaseURL: template.ProviderURL,
+		ID: id, Name: template.Name, BaseURL: template.ProviderURL, KeySite: builtinKeySites[id],
 		HelpText: template.HelpText, StandardID: template.APIStandard,
 		ExtraBody: cloneAnyMap(template.ExtraBody),
 	}

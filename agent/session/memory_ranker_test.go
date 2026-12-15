@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"crude/agent/memory"
 	"crude/agent/provider"
@@ -21,15 +22,47 @@ import (
 // Exercise real session admission, two tool rounds, both account transports,
 // hidden context checkpointing and resume. Neither server can inject prose.
 func TestRankedMemoryReachesNextRequestAndResumes(t *testing.T) {
-	t.Run("ranked", func(t *testing.T) { testRankingJourney(t, false) })
-	t.Run("decision service unavailable", func(t *testing.T) { testRankingJourney(t, true) })
+	t.Run("ranked", func(t *testing.T) { testRankingJourney(t, false, false) })
+	t.Run("decision service unavailable", func(t *testing.T) { testRankingJourney(t, true, false) })
+	t.Run("slow chat runs alongside serving agent", func(t *testing.T) { testRankingJourney(t, false, true) })
 }
 
-func testRankingJourney(t *testing.T, unavailable bool) {
+func testRankingJourney(t *testing.T, unavailable, chatRanker bool) {
 	const keep = "Use the calibrated spindle fixture."
 	const drop = "Use the retired spindle fixture."
 	var chats, ranks atomic.Int32
+	var sess *Session
+	serving := make(chan struct{})
+	scoring := make(chan struct{})
 	decision := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if chatRanker {
+			ranks.Add(1)
+			if req.URL.Path != "/v1/chat/completions" || req.Header.Get("Authorization") != "Bearer rank-only" {
+				t.Error("chat ranker used the wrong route")
+			}
+			var body struct{ Messages []struct{ Content string } }
+			var state actionMemoryState
+			if json.NewDecoder(req.Body).Decode(&body) != nil || len(body.Messages) != 2 || json.Unmarshal([]byte(body.Messages[1].Content), &state) != nil {
+				t.Error("invalid chat ranking request")
+				return
+			}
+			close(scoring)
+			select {
+			case <-serving:
+			case <-time.After(2 * time.Second):
+				t.Error("the serving agent waited for the ranker")
+			}
+			scores := map[string]float64{}
+			for key, text := range state.Candidates {
+				scores[key] = .2
+				if strings.Contains(text, keep) {
+					scores[key] = .99
+				}
+			}
+			raw, _ := json.Marshal(scores)
+			fmt.Fprintf(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":%q}}]}`, raw)
+			return
+		}
 		if req.URL.Path != "/v1/decisions" || req.Header.Get("Authorization") != "Bearer rank-only" {
 			t.Errorf("incorrect decision route or credential")
 		}
@@ -85,13 +118,34 @@ func testRankingJourney(t *testing.T, unavailable bool) {
 			}
 		}
 		want := 0
-		if n >= 3 && !unavailable {
+		last := int32(3)
+		if chatRanker {
+			last++
+			if n == 3 {
+				close(serving)
+				select {
+				case <-scoring:
+				case <-time.After(2 * time.Second):
+					t.Error("chat scoring did not start")
+				}
+				for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+					sess.memoryJobs.mu.Lock()
+					active := sess.memoryJobs.active
+					sess.memoryJobs.mu.Unlock()
+					if active == 0 {
+						break
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
+		}
+		if n >= last && !unavailable {
 			want = 1
 		}
 		if copies != want {
 			t.Errorf("request %d has %d ranked blocks, want %d", n, copies, want)
 		}
-		if n <= 2 {
+		if n < last {
 			target := "ordinary.txt"
 			if n == 2 {
 				target = "spindle.txt"
@@ -108,13 +162,17 @@ func testRankingJourney(t *testing.T, unavailable bool) {
 	acc.Connection.ProviderURL = decision.URL
 	cfg.Accounts[acc.ID] = acc
 	cfg.Memory = setting.Memory{AutoExtract: "off", Consolidation: "off", Ranker: setting.MemoryRanker{Enabled: "on", AccountID: acc.ID, Model: "ranker", ModelType: setting.ModelTypeDecision, EveryActions: 2, TopK: 1}}
+	if chatRanker {
+		cfg.Memory.Ranker.ModelType = setting.ModelTypeAutomatic
+	}
 	home, dir, root := t.TempDir(), t.TempDir(), t.TempDir()
 	for _, name := range []string{"ordinary.txt", "spindle.txt"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte("password=private-pass"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	sess, err := NewWithSessionDir("rank-journey", cfg, home, dir)
+	var err error
+	sess, err = NewWithSessionDir("rank-journey", cfg, home, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +199,11 @@ func testRankingJourney(t *testing.T, unavailable bool) {
 		t.Fatal("input not admitted")
 	}
 	waitTurnDone(t, sender, o.ID)
-	if chats.Load() != 3 || ranks.Load() != 1 {
+	wantChats := int32(3)
+	if chatRanker {
+		wantChats++
+	}
+	if chats.Load() != wantChats || ranks.Load() != 1 {
 		t.Fatalf("wrong request counts: %d chat, %d rank", chats.Load(), ranks.Load())
 	}
 	seen, err := store.ExposuresForMemory(t.Context(), best.ID, 4)
@@ -170,6 +232,29 @@ func testRankingJourney(t *testing.T, unavailable bool) {
 		}
 	}
 	t.Fatal("resume lost ranked context")
+}
+
+func TestRankingWarningTracksFailureStreakAndRecovery(t *testing.T) {
+	s := &Session{}
+	for i, tc := range []struct {
+		err  error
+		show bool
+	}{
+		{context.DeadlineExceeded, false},
+		{provider.ErrRankingReply, true},
+		{provider.ErrRankingReply, false},
+		{nil, true},
+		{provider.ErrRankingReply, false},
+		{context.DeadlineExceeded, true},
+	} {
+		if s.reportRankingResult(0, tc.err) != tc.show {
+			t.Fatalf("unexpected ranking result at %d", i)
+		}
+	}
+	s.settingsRevision++
+	if s.reportRankingResult(0, nil) || s.reportRankingResult(1, context.DeadlineExceeded) {
+		t.Fatal("stale ranking changed a new connection's health")
+	}
 }
 
 func TestRankedMemoryAbstentionDisableAndRevisionFence(t *testing.T) {
@@ -216,9 +301,13 @@ func TestRankedMemoryAbstentionDisableAndRevisionFence(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			admit, err := s.rankActionMemories(ctx, "owner", ".", 1, active, batch)
+			job, err := s.rankActionMemories(ctx, "owner", ".", 1, active, batch)
 			if err != nil {
 				t.Fatal(err)
+			}
+			admit, err, ready := job.Poll()
+			if !ready || err != nil {
+				t.Fatalf("decision not ready: %v", err)
 			}
 			if tc == "abstain" || tc == "budget" || tc == "duplicate" {
 				if admit != nil {
@@ -295,12 +384,13 @@ func TestRankerInheritsErrandConnection(t *testing.T) {
 		{Role: "assistant", ToolCalls: []provider.ToolCall{{ID: "1", Function: provider.FunctionCall{Name: "read_file", Arguments: `{"path":"spindle"}`}}}},
 		{Role: "tool", ToolCallID: "1", Content: "spindle"},
 	}
-	admit, err := s.rankActionMemories(t.Context(), "owner", ".", 1, active, batch)
+	job, err := s.rankActionMemories(t.Context(), "owner", ".", 1, active, batch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if admit == nil {
-		t.Fatal("expected pending memory")
+	admit, err, ready := job.Poll()
+	if !ready || err != nil || admit == nil {
+		t.Fatalf("expected pending memory: %v", err)
 	}
 	if block, err := admit(); err != nil || block == "" {
 		t.Fatalf("missing inherited ranking block: %q, %v", block, err)

@@ -35,7 +35,7 @@ func TestOnboardingAccountOfferIsAnExplicitMainAgentDraft(t *testing.T) {
 	}
 	for _, size := range [][2]int{{124, 28}, {80, 24}} {
 		painted := bufferPlain(paintAccountSurface(t, s, size[0], size[1]))
-		for _, want := range []string{"Main Agent", "New account", "Back"} {
+		for _, want := range []string{"Main Agent", "New account", "Agents"} {
 			if !strings.Contains(painted, want) {
 				t.Fatalf("missing %q at %v:\n%s", want, size, painted)
 			}

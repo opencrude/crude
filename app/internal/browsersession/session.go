@@ -28,7 +28,7 @@ type Config struct {
 type Events interface {
 	display
 	// Pairing shows the emoji. The person answers with Session.Answer.
-	Pairing(sas remotelink.SAS)
+	Pairing(comparison remotelink.Comparison)
 	// Paired reports a new pairing: the identity to keep and the core
 	// to pin from now on.
 	Paired(seed []byte, core, device string)
@@ -208,8 +208,8 @@ func (s *Session) endCause(parent context.Context, readErr, writeErr error) erro
 }
 
 // ask shows the emoji and waits for the person.
-func (s *Session) ask(ctx context.Context, sas remotelink.SAS) (bool, error) {
-	s.events.Pairing(sas)
+func (s *Session) ask(ctx context.Context, comparison remotelink.Comparison) (bool, error) {
+	s.events.Pairing(comparison)
 	select {
 	case ok := <-s.confirm:
 		return ok, nil

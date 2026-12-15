@@ -226,7 +226,36 @@ working server, or when a file does not end with a current result. Missing
 servers are skipped and named. Compare the printed times with the table in
 [freshness](../reference/editor.md#freshness-pacing-and-delivery).
 
+### Remote access and account setup
+
+Run `TestRemotePairingPage`, `TestRemotePairingControlsAndClock`,
+`TestRemoteAccessCatalogKeyboardAndCertificateSelection`,
+`TestRemoteCertificatePickerReturnsToOwner`, `TestRemoteAccessPairingJourney`, `TestRemoteAccessListenChoicesKeepCustomPort`
+and `TestAccountWizardLabConnections`. For a disposable host, compile the
+viewmodel tests and run `TestSettingsJourneyVisual` through `scripts/tuishot.sh`
+with `CRUDE_VISUAL_SETTINGS=1`, `CRUDE_VISUAL_REMOTE_ACCESS=1` and
+`CRUDE_VISUAL_SETTINGS_WINDOW=1`. F1 opens Remote access. Choose **Pair a device**
+in the footer. Check that the countdown advances without input and the QR code
+encodes the complete link, including the host pin. Go back, resume, and check
+that the same deadline applies. The four host emoji follow the grouped identity.
+F1 again supplies a device request. Check the emoji and both decision buttons.
+F2 opens Accounts, F3 starts Add account, and F9 exits. Repeat on a short grid:
+the full pairing link must remain available when the code does not fit.
+On Linux, `TestSystemCertificateNSS` accepts `CRUDE_TEST_NSS_HOME` pointing
+at an isolated home whose `.pki/nssdb` contains one test server identity
+(CN `Test host`, IP SAN `127.0.0.1`, no database password). It signs a real
+TLS handshake. Do not use a personal store for this test.
+
 ### Agents view: current and previous agents
+
+For empty splits, run `TestEmptyPaneRestoreAgentStaysInPane` and
+`TestEmptyPaneIllustrationOnlyUsesNativeGraphics`, then use the compiled
+viewmodel test binary with `CRUDE_VISUAL_MAIN_PANES=restore` and
+`-test.run ^TestMainPaneVisualAcceptance$` through `scripts/tuishot.sh`.
+Split right with Ctrl+Alt+L (down with Ctrl+Alt+D on a narrow grid),
+press R, filter, press Esc twice, then F9 to
+exit. Compare a tall Kitty window with a short, text-only terminal. The
+illustration must not move any row. The filter replaces the pane actions.
 
 `tui/viewmodel/agent_sections_test.go` drives the Agents accordion through the
 real App: sections and rows as painted, the one automatic close of Previous
@@ -731,6 +760,18 @@ account ID and `CRUDE_SETTINGS_MODEL` to its exact model ID. Run
 core uses the selected editor and reviewer settings. Its read-only observer has
 only command discovery and control. The check compares six reported values
 with the original configuration and never prints credentials or model replies.
+
+### Live memory ranking
+
+`TestLiveChatRanking` is opt-in and billable. Set `CRUDE_RANKING_CONFIG` to
+an absolute application configuration path. The enabled ranker must resolve
+to a chat model on an HTTPS API-key account. The test uses the configured
+network policy and sends four synthetic tasks with eight candidates each.
+It reports response times and classifications without using workspace data.
+
+```bash
+go test -count=1 -v -run '^TestLiveChatRanking$' ./agent/session
+```
 
 ### Live Auto Review
 

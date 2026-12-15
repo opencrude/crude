@@ -28,7 +28,7 @@ func remotePreference(path []string) bool {
 		return true
 	}
 	switch strings.ToLower(path[1]) {
-	case "remote_access_enabled", "remote_listen_address", "remote_public_url", "remote_certificate_file", "remote_key_file", "session_grace_seconds":
+	case "remote_access_enabled", "remote_listen_address", "remote_public_url", "remote_certificate_id", "remote_certificate_file", "remote_key_file", "session_grace_seconds":
 		return true
 	}
 	return false
@@ -108,7 +108,7 @@ func ServeLink(ctx context.Context, runtime *Runtime, carrier remotelink.Carrier
 
 func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Request) (coreprotocol.Response, bool) {
 	switch request.Method {
-	case coreprotocol.RemoteAccessRead, coreprotocol.RemoteAccessWatch, coreprotocol.RemotePairingOpen, coreprotocol.RemotePairingClose, coreprotocol.RemotePairingDecide, coreprotocol.RemoteDeviceRevoke:
+	case coreprotocol.RemoteCertificatesRead, coreprotocol.RemoteAccessRead, coreprotocol.RemoteAccessWatch, coreprotocol.RemotePairingOpen, coreprotocol.RemotePairingClose, coreprotocol.RemotePairingDecide, coreprotocol.RemoteDeviceRevoke:
 	default:
 		return coreprotocol.Response{}, false
 	}
@@ -125,6 +125,10 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 	var value coreprotocol.Value
 	var err error
 	switch request.Method {
+	case coreprotocol.RemoteCertificatesRead:
+		var out coreprotocol.RemoteCertificates
+		out, err = service.Certificates(ctx)
+		value = &out
 	case coreprotocol.RemoteAccessRead:
 		var out coreprotocol.RemoteAccessView
 		out, err = service.View(ctx)

@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,6 +11,89 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 )
+
+func TestSettingsBackFollowsParentsNotVisits(t *testing.T) {
+	for _, windowed := range []bool{false, true} {
+		app, _, _ := newSettingsPromptApp(t)
+		size := tea.WindowSizeMsg{Width: 152, Height: 38}
+		app.Update(size)
+		cfg := app.ws.AppDefaults()
+		cfg.UI.SettingsWindow = &windowed
+		wsOf(app).SetAppDefaults(cfg)
+		app.openSettingsPage(settingsui.PageAccounts, "")
+		app.Update(size)
+		if nav := app.statusHeaderNavSegments(); len(nav) != 0 {
+			t.Fatalf("root shows unavailable navigation: %+v", nav)
+		}
+		page, _ := app.openSettingsPage(settingsui.PageAgents, "role/memory")
+		app.Update(size)
+		page.ShowAgent("role/crafter")
+		app.markSettingsChanged(page)
+		app.Update(size)
+		if nav := app.statusHeaderNavSegments(); windowed && len(nav) != 0 || !windowed && (len(nav) != 1 || nav[0].Action != "nav.back") {
+			t.Fatalf("window=%v: incorrect shell navigation: %+v", windowed, nav)
+		}
+		app.Update(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModAlt})
+		if app.activeSettingsPage() != page || page.Record() != "" || app.canNavigate(true) {
+			t.Fatalf("window=%v: Back must stop at Agents, got %q", windowed, app.activeSettingsPage().PaneTitle())
+		}
+		app.Update(tea.MouseClickMsg{Button: tea.MouseBackward})
+		if app.activeSettingsPage() != page || page.Record() != "" {
+			t.Fatalf("window=%v: Back left the category", windowed)
+		}
+	}
+}
+
+func TestSettingsHistoryRevisitsDetails(t *testing.T) {
+	for _, windowed := range []bool{false, true} {
+		app, _, _ := newSettingsPromptApp(t)
+		app.Update(tea.WindowSizeMsg{Width: 152, Height: 38})
+		cfg := app.ws.AppDefaults()
+		cfg.UI.SettingsWindow = &windowed
+		wsOf(app).SetAppDefaults(cfg)
+		page, _ := app.openSettingsPage(settingsui.PageAgents, "")
+		app.Update(tea.WindowSizeMsg{Width: 152, Height: 38})
+		app.View()
+		page.ShowAgent("role/memory")
+		app.markSettingsChanged(page)
+		app.Update(tea.WindowSizeMsg{Width: 152, Height: 38})
+		if text := app.View().RenderContent(); strings.Contains(text, "[ Back ]") {
+			t.Fatal("duplicate Back in the footer")
+		}
+		group := app.Win.ActiveGroup()
+		if windowed {
+			host := app.mainHost()
+			back, ok := host.ScreenRect(ui.NewID(page.ID(), "back"))
+			search, _ := host.ScreenRect(windowSearchID)
+			if !ok || back.Empty() || back.Y != search.Y {
+				t.Fatalf("misaligned window header: %v search %v", back, search)
+			}
+			x, y := app.panes.layout.windows[group].fw.Position()
+			rowJourneyClick(t, app, x+back.X+1, y+back.Y, tea.MouseLeft)
+		} else {
+			app.Update(tea.MouseClickMsg{Button: tea.MouseBackward})
+		}
+		if app.activeSettingsPage() != page || page.Record() != "" {
+			t.Fatalf("window=%v: Back skipped the list: %q", windowed, page.Record())
+		}
+		if !app.canNavigate(false) {
+			t.Fatalf("window=%v: missing forward path: %+v", windowed, app.navigationHistory())
+		}
+		app.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModAlt})
+		if page.Record() != "role/memory" || app.Win.ActiveGroup() != group {
+			t.Fatalf("window=%v: Forward lost the detail: %q, registry=%v history=%+v", windowed, page.Record(), app.actionRegistry != nil, app.navigationHistory())
+		}
+		app.Update(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModAlt})
+		if page.Record() != "" {
+			t.Fatal("Alt+Left did not leave the detail")
+		}
+		page.ShowAgent("role/crafter")
+		app.Update(tea.MouseClickMsg{Button: tea.MouseForward})
+		if page.Record() != "role/crafter" || app.canNavigate(false) {
+			t.Fatal("a new visit did not clear the forward path")
+		}
+	}
+}
 
 func TestSettingsSidebarScopeSwitchKeepsEachPageInItsTab(t *testing.T) {
 	for _, size := range []ui.Size{{W: 160, H: 40}, {W: 80, H: 24}, {W: 56, H: 24}} {

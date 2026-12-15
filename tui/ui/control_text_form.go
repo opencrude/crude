@@ -159,7 +159,7 @@ func (ff *FormField) ControlActions() []control.Descriptor {
 	switch f.Type {
 	case FieldText, FieldPassword, FieldTextArea:
 		return textControlActions(true, f.SubmitAction)
-	case FieldNav:
+	case FieldNav, FieldAction:
 		return controlActions(true, f.Target)
 	case FieldSelect, FieldMultiSelect:
 		return controlActions(true, "form.select.open", "form.changed", "select", "set_value", "dismiss")
@@ -190,7 +190,7 @@ func (ff *FormField) HandleControl(ctx EventContext, op ControlOperation) (Event
 		if err == nil {
 			ff.setValue(StringValue(ff.area.Value()))
 		}
-	case FieldNav:
+	case FieldNav, FieldAction:
 		if op.Verb != "activate" {
 			return unsupportedControl()
 		}

@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"crude/app/internal/webpage"
 	"crude/core/coreprotocol"
+	"crude/core/remoteconn"
 	"crude/core/remotelink"
 	"crude/internal/termstream"
 )
@@ -171,9 +173,15 @@ func TestBrowserClientEndToEnd(t *testing.T) {
 	client.send(t, map[string]any{"op": "connect", "options": options})
 
 	// The person compares the emoji on the phone with those in Crude.
-	var shown struct{ Symbols, Names []string }
-	if err := json.Unmarshal(client.expect(t, "pairing", nil), &shown); err != nil || len(shown.Symbols) != 7 {
+	var shown struct {
+		Symbols, Names  []string
+		Core, HostEmoji string
+	}
+	if err := json.Unmarshal(client.expect(t, "pairing", nil), &shown); err != nil || len(shown.Symbols) != 7 || shown.Core != h.access.Fingerprint() {
 		t.Fatalf("pairing event %+v: %v", shown, err)
+	}
+	if shown.HostEmoji == "" || shown.HostEmoji != remotelink.HostEmoji(h.access.Fingerprint()) {
+		t.Fatalf("browser host symbols do not match Settings: %q", shown.HostEmoji)
 	}
 	var request coreprotocol.RemotePairingRequest
 	for revision := uint64(0); request.ID == ""; {
@@ -296,6 +304,70 @@ func TestBrowserClientEndToEnd(t *testing.T) {
 	client.send(t, map[string]any{"op": "connect", "options": options})
 	if err := json.Unmarshal(client.expect(t, "closed", nil), &closed); err != nil || closed.Reason != "refused" || closed.Code != "unknown_device" {
 		t.Fatalf("revoked seed: %+v: %v", closed, err)
+	}
+}
+
+// TestBrowserPairingPage compares the link preview and the handshake in
+// a fresh browser profile. Neither step grants access to the browser.
+func TestBrowserPairingPage(t *testing.T) {
+	if os.Getenv("CRUDE_BROWSER_E2E") != "1" || !webpage.Complete() {
+		t.Skip("run make web-client test-browser to check the embedded page")
+	}
+	// Reuse the repository's pinned browser driver when installed.
+	driver := filepath.Join("..", "scripts", "demo-video")
+	if _, err := os.Stat(filepath.Join(driver, "node_modules", "puppeteer-core")); os.IsNotExist(err) {
+		t.Skip("the pairing page test needs the scripts/demo-video dependencies")
+	}
+	chrome := os.Getenv("CHROME")
+	if chrome == "" {
+		var err error
+		chrome, err = exec.LookPath("google-chrome")
+		if err != nil {
+			t.Skip("set CHROME to the Chrome executable to check the pairing page")
+		}
+	}
+	h, _ := remoteHostFixture(t, remoteHostSettings(t, true))
+	if _, err := h.access.OpenPairing(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	view, err := h.access.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const script = `import assert from 'node:assert/strict';
+import puppeteer from 'puppeteer-core';
+const [executablePath, userDataDir, url, pin, emoji] = process.argv.slice(1);
+const browser = await puppeteer.launch({executablePath, userDataDir, headless: true, pipe: true});
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  await page.setViewport({width: 390, height: 844, isMobile: true, hasTouch: true});
+  await page.goto(url);
+  const checkHost = async () => {
+    const shown = await page.evaluate(() => {
+      const pin = document.getElementById('card-pin');
+      const emoji = document.getElementById('card-host-emoji');
+      return [pin.innerText, emoji.innerText, emoji.offsetHeight > 0 &&
+        emoji.getBoundingClientRect().top >= pin.getBoundingClientRect().bottom];
+    });
+    assert.deepEqual(shown, [pin, emoji, true]);
+  };
+  await page.waitForSelector('#card-field', {visible: true});
+  await checkHost();
+  assert.equal(await page.$eval('#card-emoji', row => row.hidden), true);
+  await page.click('#card-actions .primary');
+  await page.waitForSelector('#card-emoji span:nth-child(7)', {visible: true});
+  await checkHost();
+} finally {
+  await browser.close();
+}`
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "--input-type=module", "-e", script, chrome, t.TempDir(), view.URL,
+		remoteconn.DisplayFingerprint(view.Fingerprint), remotelink.HostEmoji(view.Fingerprint))
+	cmd.Dir = driver
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("browser pairing page: %v\n%s", err, out)
 	}
 }
 

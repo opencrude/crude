@@ -17,7 +17,7 @@ type agentsFeature struct {
 	sectionSpecs         [2]activitylist.Section
 	folded               map[string]bool // explicit fold decisions; absent follows descendant activity
 	foldRevision         uint64
-	pendingOrchestrators map[string]bool
+	pendingOrchestrators map[string]paneMenuOwner
 	previousRows         previousAgentRows
 	stopping             map[*decision.Screen]stopPrompt
 }

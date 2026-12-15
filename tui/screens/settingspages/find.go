@@ -13,16 +13,19 @@ type CategoriesMsg struct{ Target *Model }
 // pageFinder borrows the page body. It does not replace the retained editors,
 // change a value, or index user input. Even a secret field is found by label.
 type pageFinder struct {
-	query   *ui.FilterField
-	list    *ui.List
-	scroll  *ui.ScrollbarControl
-	form    *ui.Form
-	back    *headerLink
-	visible func() []*ui.FieldState
+	query  *ui.FilterField
+	list   *ui.List
+	scroll *ui.ScrollbarControl
+	form   *ui.Form
+	back   *headerLink
 }
 
 func (s *WorkspaceSettingsSurface) activeForm() *ui.Form {
 	switch {
+	case s.pairingPage():
+		// Pairing has no settings to search. Its link and codes use the
+		// normal text selection and clipboard controls directly.
+		return nil
 	case s.formPageOpen():
 		return s.form
 	case s.agentsOpen() && s.agents.draft != nil:
@@ -41,11 +44,6 @@ func (s *WorkspaceSettingsSurface) beginFind() ui.EventResult {
 		return ui.EventResult{Handled: true}
 	}
 	f := &pageFinder{form: form, back: newHeaderLink(ui.NewID(s.ID(), "find-back"), "Back", "settings.find.back"), query: ui.NewFilterField(ui.NewID(s.ID(), "find-query"), s.tokens), list: ui.NewList(ui.NewID(s.ID(), "find-results"), s.tokens)}
-	if s.agentsOpen() && s.agents.draft != nil && s.agents.page == "model" {
-		// Find searches collapsed Advanced sections too; jumping opens the
-		// section that owns the chosen setting.
-		f.visible = func() []*ui.FieldState { return s.agents.modelPageFields(true) }
-	}
 	f.query.SetPlaceholder("Find a setting")
 	f.query.SetPrompt(ui.SearchGlyphEnd(s.tokens))
 	f.query.SetPromptPlacement(ui.PromptEnd)
@@ -66,18 +64,12 @@ func (f *pageFinder) search(query string) {
 	words := strings.Fields(strings.ToLower(query))
 	items := make([]ui.ListItem, 0)
 	section, shown := "", ""
-	states := f.form.FieldStates()
-	if f.visible != nil {
-		states = f.visible()
-	}
-	for _, field := range states {
-		if field.Type == ui.FieldSeparator {
+	for _, field := range f.form.FieldStates() {
+		if field.Type == ui.FieldSeparator || field.IsSection() {
 			section = field.Label
 			continue
 		}
-		if !field.CanFocus() || field.Label == "" || field.Target == actionAgentAdvanced {
-			// Disclosure rows are section structure, not settings: searching
-			// for a field inside their description must reach that field.
+		if !field.CanFocus() || field.Label == "" {
 			continue
 		}
 		haystack := strings.ToLower(section + " " + field.Label + " " + field.Description)
@@ -145,9 +137,6 @@ func (s *WorkspaceSettingsSurface) endFind(jump bool) ui.EventResult {
 		if !ok || !item.Selectable() || f.form != s.activeForm() {
 			f.search(f.query.Value())
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-		}
-		if f.form.Field(item.ID) == nil && s.agentsOpen() && s.agents.draft != nil && s.agents.page == "model" && s.agents.expandSectionForField(item.ID) {
-			s.agents.setPageWith("model", "", true)
 		}
 		if !f.form.FocusField(item.ID) {
 			f.search(f.query.Value())

@@ -22,6 +22,7 @@ import (
 // remoteAdminStub is the host's remote access service. Each call records
 // itself; WatchRemoteAccess returns the next view sent on changes.
 type remoteAdminStub struct {
+	certs                coreprotocol.RemoteCertificates
 	mu                   sync.Mutex
 	view                 coreprotocol.RemoteAccessView
 	err                  error
@@ -31,6 +32,9 @@ type remoteAdminStub struct {
 	changes              chan coreprotocol.RemoteAccessView
 }
 
+func (a *remoteAdminStub) RemoteCertificates(context.Context) (coreprotocol.RemoteCertificates, error) {
+	return a.certs, a.err
+}
 func (a *remoteAdminStub) RemoteAccess(context.Context) (coreprotocol.RemoteAccessView, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -190,6 +194,31 @@ func TestRemoteAccessSettingsSparseRoundTripAndOtherPages(t *testing.T) {
 	}
 }
 
+func TestRemoteAccessListenChoicesKeepCustomPort(t *testing.T) {
+	m, s, _ := remoteSettingsFixture(t)
+	remoteSettingsPlain(t, s, ui.Size{W: 110, H: 30})
+	if !s.form.FocusField(fieldRemoteListen) {
+		t.Fatal("listen address is unreachable")
+	}
+	key := func(code rune) {
+		s.form.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: code}))
+	}
+	key(tea.KeyEnter)
+	for _, ch := range "192.168.1.25:8443" {
+		s.form.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: ch, Text: string(ch)}))
+	}
+	key(tea.KeyEnter)
+	if address := m.AppSettings().Network.RemoteListenAddress; address != "192.168.1.25:8443" {
+		t.Fatalf("custom address = %q", address)
+	}
+	key(tea.KeyEnter)
+	key(tea.KeyUp) // All interfaces is immediately above the custom address.
+	key(tea.KeyEnter)
+	if address := m.AppSettings().Network.RemoteListenAddress; address != "0.0.0.0:8443" {
+		t.Fatalf("network choice = %q", address)
+	}
+}
+
 func TestRemoteAccessWorkspaceAndRemoteHostReadOnly(t *testing.T) {
 	app := setting.App{Network: network.DefaultSettings()}
 	app.Network.RemoteAccessEnabled = true
@@ -224,18 +253,141 @@ func TestRemoteAccessWorkspaceAndRemoteHostReadOnly(t *testing.T) {
 	}
 }
 
+func TestRemotePairingPage(t *testing.T) {
+	m, s, admin := remoteSettingsFixture(t)
+	s.SetWindowNavigation(true, true)
+	admin.view.CertificateSHA256 = strings.Repeat("AB12", 16)
+	remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
+	const w, h = 88, 32
+	root := paintAccountSurface(t, s, w, h)
+	if row := bufferRow(root, "Pair a device"); row != h-1 {
+		t.Fatalf("Pair a device at row %d instead of the footer:\n%s", row, bufferPlain(root))
+	}
+	if row := bufferRow(root, "abcd efgh"); row < 0 || bufferRow(root, "🐴") != row+1 {
+		t.Fatalf("host emoji must follow the fingerprint:\n%s", bufferPlain(root))
+	}
+	remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"}).Cmd)
+	scan := paintAccountSurface(t, s, w, h)
+	text := bufferPlain(scan)
+	if !s.HasParent() || s.backButton.Bounds().Empty() || bufferRow(scan, "Remote access") != 0 || bufferRow(scan, "Pair a device") != 0 ||
+		strings.TrimSpace(settingsRow(scan, 1, w)) != "" || bufferRow(scan, "Pairing closes in") != 2 {
+		t.Fatalf("missing pairing breadcrumb, Back, gap or timer:\n%s", text)
+	}
+	for _, unwanted := range []string{"Paired devices", "Allow remote access", "Advanced", "Status", "Pairing until"} {
+		if strings.Contains(text, unwanted) {
+			t.Fatalf("pairing detail contains %q:\n%s", unwanted, text)
+		}
+	}
+	if bufferRow(scan, "Copy link") != h-1 || bufferRow(scan, "Stop pairing") != h-1 || bufferRow(scan, "Certificate SHA-256") < 0 || !strings.Contains(text, strings.Repeat("█", 45)) {
+		t.Fatalf("expected complete scan, verification and footer:\n%s", text)
+	}
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.breadcrumb.back", Payload: 0})
+	root = paintAccountSurface(t, s, w, h)
+	if s.HasParent() || bufferRow(root, "Resume pairing") != h-1 || strings.Contains(bufferPlain(root), "██") || admin.closes != 0 {
+		t.Fatalf("breadcrumb did not return to Access:\n%s", bufferPlain(root))
+	}
+	if result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"}); result.Cmd != nil || admin.opens != 1 || !s.HasParent() {
+		t.Fatal("resuming pairing restarted the clock or did not reopen the page")
+	}
+	s.HistoryBack()
+	if s.HasParent() || !m.remoteAccess.view.Pairing.Open {
+		t.Fatal("Back must only leave the detail")
+	}
+}
+
+func TestRemotePairingControlsAndClock(t *testing.T) {
+	m, s, admin := remoteSettingsFixture(t)
+	s.SetWindowNavigation(true, false)
+	h := ui.NewHost(theme.DefaultDark(), s)
+	s.SetFocusHandler(func(id ui.ComponentID) { h.Focus(id) })
+	var copied string
+	h.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	h.Resize(40, 18)
+	h.Layout()
+	h.Focus(s.form.ID())
+	s.form.FocusLast()
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	if h.Focused() != s.remote.actions.ID() {
+		t.Fatal("cannot reach Pair a device from the last setting")
+	}
+	open := h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	remoteSettingsRun(t, m, s, open.Cmd)
+	h.MarkLayout()
+	h.Layout()
+	if !s.HasParent() || !s.remote.tabs.Bounds().Empty() || !s.findLink.Bounds().Empty() {
+		t.Fatal("the pairing detail kept the settings toolbar")
+	}
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if copied != admin.view.URL || admin.closes != 0 {
+		t.Fatalf("Enter should copy the complete link, not stop pairing: %q", copied)
+	}
+	qr := s.remote.pairing.qr
+	end := admin.view.Pairing.ExpiresAt
+	for _, step := range []struct {
+		left time.Duration
+		want string
+	}{
+		{time.Minute + time.Millisecond, "1:01"},
+		{time.Minute, "1:00"},
+		{time.Millisecond, "0:01"},
+		{0, "Pairing expired"},
+	} {
+		now := end.Add(-step.left)
+		if !s.TickPairing(now) || s.TickPairing(now) || qr != s.remote.pairing.qr {
+			t.Fatal("the clock must change only the displayed second")
+		}
+		buf := paintAccountSurface(t, s, 40, 18)
+		if bufferRow(buf, step.want) != 2 || bufferRow(buf, "Stop pairing") != 17 || bufferRow(buf, "██") != -1 {
+			t.Fatalf("bad short-screen countdown at %s:\n%s", step.want, bufferPlain(buf))
+		}
+	}
+	closed := admin.view
+	closed.Revision++
+	closed.Pairing = coreprotocol.RemotePairing{}
+	m.Update(RemoteAccessWatchMsg{Target: m, Generation: m.remoteAccess.generation, View: closed})
+	s.SetModel(m)
+	if s.HasParent() || s.remote.pairing.qr != nil || s.form.Field("remote-pair-link") != nil || !s.remote.actions.ActionEnabled("settings.remote.pair") {
+		t.Fatal("the host closed pairing but the detail did not return to Access")
+	}
+}
+
+func TestRemotePairingBackDuringOpen(t *testing.T) {
+	m, s, admin := remoteSettingsFixture(t)
+	s.form.ToggleSection("advanced")
+	m.SetValueForTest(catNetworkRemoteAccess, fieldRemoteGrace, "1800")
+	open := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"})
+	s.HistoryBack()
+	remoteSettingsRun(t, m, s, open.Cmd)
+	if s.HasParent() || !s.remote.actions.ActionEnabled("settings.remote.stop-pairing") || s.form.Field(fieldRemoteGrace) == nil || m.AppSettings().Network.SessionGraceSeconds != 1800 {
+		t.Fatal("the late result reopened the detail or lost the Access draft")
+	}
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"})
+	remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.stop-pairing"}).Cmd)
+	if s.HasParent() || admin.opens != 1 || admin.closes != 1 || s.form.Field(fieldRemoteGrace) == nil {
+		t.Fatal("Stop pairing did not close the original window and restore Access")
+	}
+}
+
 // TestRemoteAccessPairingJourney follows the owner's side of one pairing: open
 // the window, see the device's request arrive by the long poll, compare the
 // emoji and accept.
 func TestRemoteAccessPairingJourney(t *testing.T) {
 	m, s, a := remoteSettingsFixture(t)
 	plain := remoteSettingsPlain(t, s, ui.Size{W: 124, H: 40})
-	for _, want := range []string{"Listening · 1 paired devices", "abcd efgh ijkl", "laptop.example.ts.net", "Pair a device"} {
+	for _, want := range []string{"1 paired device", "Paired devices", "HTTPS", "Host identity", "abcd efgh ijkl mnop qrst uvwx yz23 4567", "🐴 🚀 🌳 🦋", "laptop.example.ts.net", "[ Pair a device ]", "Advanced"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}
 	}
-	if effect, human, _ := s.ControlMetadata(ui.NewID(s.form.ID(), "settings.remote.pair"), "settings.remote.pair"); effect != control.Authority || !human {
+	for _, hidden := range []string{"Certificate file", "Reconnect time", "Remove Laptop", "Public address", "#pair="} {
+		if strings.Contains(plain, hidden) {
+			t.Fatalf("unexpected %q on initial screen: %s", hidden, plain)
+		}
+	}
+	if s.form.Field(fieldRemoteStatus).FieldState().Type != ui.FieldTextArea || s.form.Field("settings.remote.pair") != nil || !s.remote.actions.ActionEnabled("settings.remote.pair") {
+		t.Fatal("pairing must be a footer action, not an inline setting")
+	}
+	if effect, human, _ := s.ControlMetadata(s.remote.actions.ID(), "settings.remote.pair"); effect != control.Authority || !human {
 		t.Fatal("pairing is not a human decision")
 	}
 	watch := remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
@@ -252,13 +404,18 @@ func TestRemoteAccessPairingJourney(t *testing.T) {
 	if a.opens != 1 || !m.remoteAccess.view.Pairing.Open {
 		t.Fatal("window not open")
 	}
-	if m.fieldAt(catNetworkRemoteAccess, "remote-qr") == nil || m.fieldAt(catNetworkRemoteAccess, "remote-waiting") == nil {
-		t.Fatal("open window lacks the QR code and the waiting line")
-	}
-	if !m.fieldAt(catNetworkRemoteAccess, "remote-qr").ReadOnly {
-		t.Fatal("QR code is editable")
+	if qr := s.remote.pairing.qr; qr == nil || !qr.FieldState().ReadOnly {
+		t.Fatal("missing read-only QR code")
 	}
 
+	plain = remoteSettingsPlain(t, s, ui.Size{W: 124, H: 48})
+	if !strings.Contains(plain, "[ Stop pairing ]") || !strings.Contains(plain, "████████") || !strings.Contains(plain, a.view.URL) || !strings.Contains(s.pageHint(), "Scan") {
+		t.Fatalf("missing scan or link: %s", plain)
+	}
+	plain = remoteSettingsPlain(t, s, ui.Size{W: 42, H: 19})
+	if strings.Contains(plain, "██") || !strings.Contains(plain, "Stop pairing") || !strings.Contains(strings.ReplaceAll(plain, " ", ""), a.view.URL) || strings.Contains(s.pageHint(), "Scan") {
+		t.Fatalf("broken scan or missing stop: %s", plain)
+	}
 	// The device asks; the long poll delivers its request without a refresh.
 	next := a.view
 	next.Revision++
@@ -269,12 +426,19 @@ func TestRemoteAccessPairingJourney(t *testing.T) {
 	if a.reads != reads || watch == nil {
 		t.Fatal("the long poll read again or stopped")
 	}
-	if m.fieldAt(catNetworkRemoteAccess, remoteAcceptPrefix+"req-1") == nil || m.fieldAt(catNetworkRemoteAccess, "remote-waiting") != nil {
+	if s.form.Field(remoteAcceptPrefix+"req-1") == nil || s.form.Field("remote-pair-link") != nil || s.remote.actions.ActionEnabled("settings.remote.copy-link") {
 		t.Fatal("request did not appear")
 	}
-	plain = remoteSettingsPlain(t, s, ui.Size{W: 124, H: 90})
-	if !strings.Contains(plain, "Phone") || !strings.Contains(plain, "🐶") || !strings.Contains(plain, "They match") || !strings.Contains(plain, "They don't match") {
-		t.Fatalf("request not shown:\n%s", plain)
+	for _, size := range []ui.Size{{W: 124, H: 40}, {W: 36, H: 16}} {
+		plain = remoteSettingsPlain(t, s, size)
+		if strings.Contains(plain, "████") {
+			t.Fatalf("QR still visible during comparison at %+v", size)
+		}
+		for _, want := range []string{"Phone", "Host identity", "🐴 🚀 🌳 🦋", "Pairing code", "🐶 🌵 🚲 🎈 🍋 🔑 🌙", "[ Accept if all 7 match ]", "[ Refuse device ]"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("missing %q at %+v:\n%s", want, size, plain)
+			}
+		}
 	}
 	if cmd := s.HandleAction(ui.EventContext{}, ui.Action{ID: remoteAcceptPrefix + "unknown"}).Cmd; cmd != nil {
 		t.Fatal("accepted a request that is not on screen")
@@ -287,7 +451,7 @@ func TestRemoteAccessPairingJourney(t *testing.T) {
 	if accept, ok := a.decided["req-1"]; !ok || !accept {
 		t.Fatalf("decision %v", a.decided)
 	}
-	if !strings.Contains(strings.Join(m.fieldAt(catNetworkRemoteAccess, fieldRemoteStatus).Columns, " "), "Device paired") {
+	if !strings.Contains(m.value(catNetworkRemoteAccess, fieldRemoteStatus), "Device paired") {
 		t.Fatal("no confirmation")
 	}
 
@@ -296,7 +460,7 @@ func TestRemoteAccessPairingJourney(t *testing.T) {
 	remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
 	result = s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.stop-pairing"})
 	remoteSettingsRun(t, m, s, result.Cmd)
-	if a.closes != 1 || m.remoteAccess.view.Pairing.Open || m.fieldAt(catNetworkRemoteAccess, "remote-qr") != nil {
+	if a.closes != 1 || m.remoteAccess.view.Pairing.Open || s.HasParent() || s.remote.pairing.qr != nil {
 		t.Fatal("stop pairing left the window open")
 	}
 }
@@ -306,6 +470,10 @@ func TestRemoteAccessRefuseAndStaleWatch(t *testing.T) {
 	a.view.Pairing = coreprotocol.RemotePairing{Open: true, ExpiresAt: time.Now().Add(time.Minute), Requests: []coreprotocol.RemotePairingRequest{{ID: "req-2", Name: "Stranger", Emoji: []string{"🐶"}}}}
 	a.view.Revision = 5
 	watch := remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
+	if !s.remote.actions.ActionEnabled("settings.remote.pair") || s.HasParent() {
+		t.Fatal("opening Settings should offer to review the existing request")
+	}
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.pair"})
 	result := s.HandleAction(ui.EventContext{}, ui.Action{ID: remoteRefusePrefix + "req-2"})
 	remoteSettingsRun(t, m, s, result.Cmd)
 	if accept, ok := a.decided["req-2"]; !ok || accept {
@@ -317,7 +485,7 @@ func TestRemoteAccessRefuseAndStaleWatch(t *testing.T) {
 	stale.Pairing.Requests = []coreprotocol.RemotePairingRequest{{ID: "req-2", Name: "Stranger"}}
 	m.Update(RemoteAccessWatchMsg{Target: m, Generation: m.remoteAccess.generation, View: stale})
 	s.SetModel(m)
-	if m.fieldAt(catNetworkRemoteAccess, remoteAcceptPrefix+"req-2") != nil {
+	if s.form.Field(remoteAcceptPrefix+"req-2") != nil {
 		t.Fatal("a stale view brought back a decided request")
 	}
 	if watch == nil {
@@ -326,7 +494,7 @@ func TestRemoteAccessRefuseAndStaleWatch(t *testing.T) {
 	// A watch that ends with an error asks for a refresh.
 	m.Update(RemoteAccessWatchMsg{Target: m, Generation: m.remoteAccess.generation, Err: errors.New("core restarted")})
 	s.SetModel(m)
-	if m.remoteAccess.loaded || !strings.Contains(strings.Join(m.fieldAt(catNetworkRemoteAccess, fieldRemoteStatus).Columns, " "), "Select Refresh") {
+	if m.remoteAccess.loaded || !strings.Contains(m.value(catNetworkRemoteAccess, fieldRemoteStatus), "Select Refresh") {
 		t.Fatal("ended watch did not ask for a refresh")
 	}
 }
@@ -358,7 +526,7 @@ func TestRemoteAccessDeviceRemovalRequiresConfirmationAndIsAsync(t *testing.T) {
 		t.Fatal("removal did I/O on Update")
 	}
 	remoteSettingsRun(t, m, s, result.Cmd)
-	if a.revoked != "device-1" || s.PromptRelevant(prompt) || !m.fieldAt(catNetworkRemoteAccess, remoteRevokePrefix+"device-1").Disabled {
+	if a.revoked != "device-1" || s.PromptRelevant(prompt) || m.fieldAt(catNetworkRemoteAccess, remoteRevokePrefix+"device-1") != nil {
 		t.Fatal("confirmed removal did not settle device")
 	}
 }
@@ -389,7 +557,7 @@ func TestRemoteAccessClosedFormNeverStartsQueuedAdministration(t *testing.T) {
 
 func TestRemoteAccessStatesAndErrors(t *testing.T) {
 	m, s, a := remoteSettingsFixture(t)
-	for _, size := range []ui.Size{{W: 124, H: 30}, {W: 70, H: 18}} {
+	for _, size := range []ui.Size{{W: 124, H: 30}, {W: 70, H: 18}, {W: 36, H: 16}} {
 		plain := remoteSettingsPlain(t, s, size)
 		if !strings.Contains(plain, "Allow remote acce") || strings.Contains(plain, "[ Save ]") {
 			t.Fatalf("unexpected Remote access content at %+v:\n%s", size, plain)
@@ -400,19 +568,19 @@ func TestRemoteAccessStatesAndErrors(t *testing.T) {
 		status string
 		pair   bool
 	}{
-		{func(v *coreprotocol.RemoteAccessView) { v.Config.Enabled = false; v.URL = "" }, "Off · turn on Allow remote access", false},
+		{func(v *coreprotocol.RemoteAccessView) { v.Config.Enabled = false; v.URL = "" }, "Turn on remote access", false},
 		{func(v *coreprotocol.RemoteAccessView) { v.URL = ""; v.ListenError = "address already in use" }, "Not listening · address already in use", false},
-		{func(v *coreprotocol.RemoteAccessView) { v.URL = "" }, "Starting the listener", false},
-		{func(v *coreprotocol.RemoteAccessView) { v.Devices = nil }, "Listening · 0 paired devices", true},
+		{func(v *coreprotocol.RemoteAccessView) { v.URL = "" }, "Starting…", false},
+		{func(v *coreprotocol.RemoteAccessView) { v.Devices = nil }, "Ready to pair", true},
 	} {
 		a.view = remoteSettingsView()
 		tc.change(&a.view)
 		remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
-		status := strings.Join(m.fieldAt(catNetworkRemoteAccess, fieldRemoteStatus).Columns, " ")
+		status := m.value(catNetworkRemoteAccess, fieldRemoteStatus)
 		if !strings.Contains(status, tc.status) {
 			t.Errorf("status %q, want %q", status, tc.status)
 		}
-		if pair := !m.fieldAt(catNetworkRemoteAccess, "settings.remote.pair").Disabled; pair != tc.pair {
+		if pair := s.remote.actions.ActionEnabled("settings.remote.pair"); pair != tc.pair {
 			t.Errorf("%q: pair available=%v", tc.status, pair)
 		}
 		if (m.fieldAt(catNetworkRemoteAccess, "remote-url") != nil) != tc.pair {
@@ -421,9 +589,9 @@ func TestRemoteAccessStatesAndErrors(t *testing.T) {
 	}
 	a.err = &coreprotocol.Fault{Code: "forbidden", Message: "this operation requires an authenticated local host session"}
 	remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
-	status := strings.Join(m.fieldAt(catNetworkRemoteAccess, fieldRemoteStatus).Columns, " ")
+	status := m.value(catNetworkRemoteAccess, fieldRemoteStatus)
 	if m.remoteAccess.busy || !strings.Contains(status, "Open Remote access on the host computer") ||
-		strings.Contains(status, "forbidden") || !m.fieldAt(catNetworkRemoteAccess, "settings.remote.pair").Disabled {
+		strings.Contains(status, "forbidden") || s.remote.actions.ActionEnabled("settings.remote.pair") || !s.remote.actions.ActionEnabled("settings.remote.refresh") {
 		t.Fatalf("failed refresh did not explain the restriction: %q", status)
 	}
 }
@@ -457,15 +625,17 @@ func TestRemoteAccessValidationFocusAndStaleRemovalPrompt(t *testing.T) {
 	if cmd := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.confirm-revoke", Payload: prompt.ID}).Cmd; cmd != nil {
 		t.Fatal("stale confirmation removed the new record")
 	}
-	for _, size := range []ui.Size{{W: 124, H: 30}, {W: 70, H: 18}} {
+	s.switchRemoteTab("devices", true)
+	for _, size := range []ui.Size{{W: 124, H: 30}, {W: 70, H: 18}, {W: 36, H: 16}} {
 		host := ui.NewHost(theme.DefaultDark(), s)
 		host.Resize(size.W, size.H)
 		host.Layout()
-		if !s.form.FocusField(remoteRevokePrefix + "device-1") {
+		host.Focus(s.remote.table.ID())
+		if res := host.Handle(tea.KeyPressMsg{Code: tea.KeyF10, Mod: tea.ModShift}); res.Cmd == nil || res.Cmd().(RowMenuMsg).ID != "device-1" {
 			t.Fatal("device action is not keyboard reachable")
 		}
 		plain := remoteSettingsPlain(t, s, size)
-		if !strings.Contains(plain, "Remove Laptop (new)") || !strings.Contains(plain, "Last seen") {
+		if !strings.Contains(plain, "Laptop (new)") || !strings.Contains(plain, "Last seen") {
 			t.Fatalf("device identity/last-seen not rendered at %+v:\n%s", size, plain)
 		}
 	}
@@ -488,7 +658,7 @@ func TestRemoteAccessBusyFormDoesNotPollInALoop(t *testing.T) {
 		t.Fatalf("next poll waits after revision %d, want 10", got)
 	}
 	remoteSettingsRun(t, m, s, result.Cmd)
-	if a.opens != 1 || m.fieldAt(catNetworkRemoteAccess, remoteAcceptPrefix+"req-9") == nil {
+	if a.opens != 1 || s.form.Field(remoteAcceptPrefix+"req-9") == nil {
 		t.Fatal("the newer view from the poll was lost")
 	}
 }

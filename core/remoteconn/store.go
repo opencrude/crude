@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"crude/core/remotelink"
 	"crude/internal/buildinfo"
 	"crude/types/usertext"
 	"crude/workspace/fileio"
@@ -130,6 +131,26 @@ func cleanText(s string, max int, required bool) bool {
 		return false
 	}
 	return !strings.ContainsFunc(s, unicode.IsControl)
+}
+
+// DisplayFingerprint groups an identity in fours for comparison on both screens.
+func DisplayFingerprint(value string) string {
+	var groups []string
+	for len(value) > 4 {
+		groups = append(groups, value[:4])
+		value = value[4:]
+	}
+	return strings.Join(append(groups, value), " ")
+}
+
+// DisplayHostIdentity puts the recognition aid below the complete host pin.
+// Certificate digests and device keys use DisplayFingerprint alone.
+func DisplayHostIdentity(pin string) string {
+	identity := DisplayFingerprint(pin)
+	if symbols := remotelink.HostEmoji(pin); symbols != "" {
+		identity += "\n" + symbols
+	}
+	return identity
 }
 
 // ValidFingerprint accepts a core link fingerprint: 32 lowercase base32

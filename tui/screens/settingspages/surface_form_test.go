@@ -22,7 +22,7 @@ func TestSettingsScrollbarReachesBottomAcrossResize(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewSurface(th, model)
-	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.advanced"})
+	s.form.ToggleSection("advanced")
 	host := ui.NewHost(th, s)
 	paint := func() string {
 		host.Layout()
@@ -46,7 +46,7 @@ func TestSettingsScrollbarReachesBottomAcrossResize(t *testing.T) {
 			if s.form.Scroll().Offset() != s.form.Scroll().MaxOffset() {
 				t.Fatalf("drag clamped before bottom: %d/%d", s.form.Scroll().Offset(), s.form.Scroll().MaxOffset())
 			}
-			if !strings.Contains(immediate, "Extra JSON") {
+			if !strings.Contains(immediate, "Max backoff") {
 				t.Fatalf("final field not painted:\n%s", immediate)
 			}
 			host.MarkLayout()
@@ -197,6 +197,15 @@ func TestSettingsCategories_AllFormsPopulateFields(t *testing.T) {
 			t.Fatalf("category %q model has zero fields — fixture broken", category.Name)
 		}
 		for _, field := range wantFields {
+			if i == catNetworkRemoteAccess && (field.ID == fieldRemoteCertificateID || field.ID == fieldRemoteCertificate || field.ID == fieldRemoteKey) {
+				if surface.form.Field(field.ID) != nil {
+					t.Fatal("certificate controls belong on HTTPS")
+				}
+				continue
+			}
+			if field.IsSection() && !field.Expanded {
+				surface.form.ToggleSection(field.ID)
+			}
 			ff := surface.form.Field(field.ID)
 			if ff == nil {
 				t.Fatalf("category %q: form missing field %q after SelectCategory", category.Name, field.ID)

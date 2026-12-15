@@ -720,7 +720,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	region := m.classifyShellRegion(mouse.X, mouse.Y, false)
 	var st *ui.ContextMenuState
 	if g := m.panes.paneAt(mouse.X, mouse.Y); g != nil && m.Win.GroupActiveTab(g.id) == nil && !m.launcherHostVisible() {
-		return m, m.openContextMenuState(mouse, m.emptyPaneMenu())
+		return m, m.openContextMenuState(mouse, m.paneContextMenu(g.id))
 	}
 	switch region {
 	case regionTermDock:

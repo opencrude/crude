@@ -15,6 +15,8 @@ const limit = 64
 type Location struct {
 	Tab     window.TabID
 	Group   window.GroupID
+	Record  string // an item inside a collection tab, never draft values
+	Section string // the item's selected subpage
 	Path    string
 	Caret   editor.SourcePosition
 	ScrollY int
@@ -36,7 +38,7 @@ func (h *History) Observe(loc Location) {
 	}
 	cur := h.current
 	switch {
-	case cur.Tab == loc.Tab || cur.Tab == 0 && cur.Path != "" && cur.Path == loc.Path:
+	case cur.Tab == loc.Tab && cur.Record == loc.Record && cur.Section == loc.Section || cur.Tab == 0 && cur.Path != "" && cur.Path == loc.Path:
 		if loc.Path != "" && lineDistance(loc.Caret.Line, cur.Caret.Line) >= jumpLines {
 			h.push(cur)
 		}
@@ -60,6 +62,17 @@ func (h *History) RecordOrigin(loc Location) { h.push(loc); h.Arrive(loc) }
 // Arrive updates the current place without changing either navigation stack.
 func (h *History) Arrive(loc Location) { h.current, h.observed = loc, true }
 
+// Ascend records a return to the parent of the current record. Forward can
+// reopen that record, but sibling visits are not intermediate parents.
+func (h *History) Ascend(parent Location) {
+	for len(h.back) > 0 && h.back[len(h.back)-1].Tab == parent.Tab {
+		h.back[len(h.back)-1] = Location{}
+		h.back = h.back[:len(h.back)-1]
+	}
+	h.forward = appendBounded(h.forward, h.current)
+	h.Arrive(parent)
+}
+
 func (h *History) push(loc Location) {
 	n := len(h.back)
 	if n > 0 && same(h.back[n-1], loc) {
@@ -80,7 +93,7 @@ func appendBounded(stack []Location, loc Location) []Location {
 }
 
 func same(l, o Location) bool {
-	return l.Tab == o.Tab && l.Path == o.Path && lineDistance(l.Caret.Line, o.Caret.Line) < jumpLines
+	return l.Tab == o.Tab && l.Record == o.Record && l.Section == o.Section && l.Path == o.Path && lineDistance(l.Caret.Line, o.Caret.Line) < jumpLines
 }
 
 func lineDistance(a, b int) int {

@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -31,11 +32,12 @@ import (
 // clients and the terminal stream of browser shells. It never persists
 // application settings. Its admission owner is installed before local serving.
 //
-// The endpoint is plain HTTP on loopback by default. The user puts it behind
-// Tailscale or their own TLS proxy, or gives a certificate. Every byte of a
+// Direct network listeners use automatic HTTPS. Loopback and configured
+// reverse proxies can use HTTP behind their own TLS endpoint. Every byte of a
 // session is sealed end to end by the device link either way.
 type coreRemote struct {
 	mu        sync.Mutex
+	dir       string
 	runtime   *core.Runtime
 	access    *remoteaccess.Authority
 	logger    workspace.Logger
@@ -67,7 +69,10 @@ type webEndpoint struct {
 // webPolicy is what a request is checked against. A change of certificate
 // or public address applies to the next connection without a new socket.
 type webPolicy struct {
+	release     func()
 	certificate *certificateSource // nil serves plain HTTP
+	address     string             // advertised URL resolved once during preparation
+	digest      string             // browser fingerprint of the automatic certificate
 	hosts       map[string]bool    // allowed Host names; nil allows every name
 	origins     []string           // extra WebSocket origins (the public host)
 	prefix      string             // public path prefix a proxy may keep
@@ -93,7 +98,7 @@ func remoteListenerConfig(settings network.Settings) (coreprotocol.RemoteAccessC
 	}
 	config := coreprotocol.RemoteAccessConfig{
 		Enabled: settings.RemoteAccessEnabled, ListenAddress: settings.RemoteListenAddress,
-		PublicURL: settings.RemotePublicURL, CertificateFile: settings.RemoteCertificateFile, KeyFile: settings.RemoteKeyFile,
+		PublicURL: settings.RemotePublicURL, CertificateID: settings.RemoteCertificateID, CertificateFile: settings.RemoteCertificateFile, KeyFile: settings.RemoteKeyFile,
 		GracePeriod: time.Duration(settings.SessionGraceSeconds) * time.Second,
 	}
 	return config, remoteaccess.ValidateConfig(config)
@@ -111,7 +116,7 @@ func newCoreRemote(ctx context.Context, runtime *core.Runtime, dir string, setti
 		return nil, err
 	}
 	owned, cancel := context.WithCancel(ctx)
-	h := &coreRemote{runtime: runtime, access: access, logger: logger, ctx: owned, cancel: cancel, done: make(chan struct{})}
+	h := &coreRemote{dir: dir, runtime: runtime, access: access, logger: logger, ctx: owned, cancel: cancel, done: make(chan struct{})}
 	h.terminals = newWebTerminals(owned, access, logger)
 	// Parent cancellation closes prepared sockets as well as committed listeners.
 	h.mu.Lock()
@@ -174,7 +179,20 @@ func (h *coreRemote) Prepare(settings network.Settings) (*remoteListenerChange, 
 			}
 		}
 	}
+	if err == nil {
+		c.policy.address = publicAddress(config, c.endpoint.address)
+		if config.CertificateID != "" {
+			var cert *tls.Certificate
+			cert, c.policy.release, err = h.access.SystemCertificate(h.ctx, config.CertificateID, c.policy.address)
+			if err == nil {
+				c.policy.certificate = &certificateSource{cert: cert}
+			}
+		} else if config.PublicURL == "" && c.policy.certificate == nil && strings.HasPrefix(c.policy.address, "https://") {
+			err = h.prepareLocalHTTPS(c.policy)
+		}
+	}
 	if err != nil {
+		c.closePreparedLocked()
 		err = fmt.Errorf("prepare the remote access address %s: %w", config.ListenAddress, err)
 		h.recordErrorLocked(err)
 		return nil, err
@@ -184,6 +202,9 @@ func (h *coreRemote) Prepare(settings network.Settings) (*remoteListenerChange, 
 }
 
 func (c *remoteListenerChange) closePreparedLocked() {
+	if c.policy != nil && c.policy.release != nil {
+		c.policy.release()
+	}
 	if c.newEndpoint {
 		_ = c.endpoint.listener.Close()
 	}
@@ -228,8 +249,8 @@ func (c *remoteListenerChange) Commit() error {
 	}
 	old := h.web
 	h.web = c.endpoint
-	if c.policy != nil {
-		h.policy.Store(c.policy)
+	if previous := h.policy.Swap(c.policy); previous != nil && previous.release != nil {
+		previous.release()
 	}
 	if old != nil && old != c.endpoint {
 		old.retired = true
@@ -251,7 +272,7 @@ func (c *remoteListenerChange) Commit() error {
 		return nil // the serve loop already published its failure
 	}
 	h.err = nil
-	h.access.Publish(publicAddress(c.config, c.endpoint.address), nil)
+	h.access.PublishEndpoint(c.policy.address, c.policy.digest, nil)
 	return nil
 }
 
@@ -281,23 +302,77 @@ func newWebPolicy(config coreprotocol.RemoteAccessConfig) (*webPolicy, error) {
 	return policy, nil
 }
 
-// publicAddress is the address a device opens. A configured public URL wins:
-// it names the proxy. Otherwise the socket's own address, with this
-// computer's name in place of a wildcard host.
+// A wildcard socket is not a usable link. Prefer an address on a running
+// LAN interface, without resolving names or contacting an external service.
+func pairingIP(addresses []netip.Addr, ipv4Only bool) netip.Addr {
+	var best netip.Addr
+	rank := -1
+	for _, addr := range addresses {
+		ip := addr.Unmap()
+		if !ip.IsGlobalUnicast() || ipv4Only && !ip.Is4() {
+			continue
+		}
+		score := 0
+		if ip.IsPrivate() {
+			score += 2
+		}
+		if ip.Is4() {
+			score++
+		}
+		if score > rank {
+			best, rank = ip, score
+		}
+	}
+	return best
+}
+
+func pairingHost(ipv4Only bool) string {
+	var lan, other []netip.Addr
+	interfaces, _ := net.Interfaces()
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, addr := range addrs {
+			prefix, err := netip.ParsePrefix(addr.String())
+			if err != nil {
+				continue
+			}
+			if iface.Flags&net.FlagRunning != 0 && iface.Flags&net.FlagPointToPoint == 0 {
+				lan = append(lan, prefix.Addr())
+			} else {
+				other = append(other, prefix.Addr())
+			}
+		}
+	}
+	for _, candidates := range [][]netip.Addr{lan, other} {
+		if ip := pairingIP(candidates, ipv4Only); ip.IsValid() {
+			return ip.String()
+		}
+	}
+	name, _ := os.Hostname()
+	return name
+}
+
+// publicAddress respects a configured proxy URL and explicit binds. A TCP
+// wildcard may appear as [::] even when the requested address was 0.0.0.0.
 func publicAddress(config coreprotocol.RemoteAccessConfig, address string) string {
 	if config.PublicURL != "" {
 		return strings.TrimSuffix(config.PublicURL, "/") + "/"
 	}
 	scheme := "http"
-	if config.CertificateFile != "" {
+	bind, _, _ := net.SplitHostPort(address)
+	if config.CertificateFile != "" || config.CertificateID != "" || !net.ParseIP(bind).IsLoopback() && !strings.EqualFold(bind, "localhost") {
 		scheme = "https"
 	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return scheme + "://" + address + "/"
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
-		if name, err := os.Hostname(); err == nil && name != "" {
+	if ip := net.ParseIP(host); host == "" || ip.IsUnspecified() {
+		requested, _, _ := net.SplitHostPort(config.ListenAddress)
+		if name := pairingHost(ip.To4() != nil || requested == "0.0.0.0"); name != "" {
 			host = name
 		}
 	}
@@ -336,6 +411,13 @@ func (h *coreRemote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	policy := h.policy.Load()
 	if policy == nil {
 		http.Error(w, "remote access is off", http.StatusServiceUnavailable)
+		return
+	}
+	// A keep-alive connection may predate the switch to HTTPS on this port.
+	// Enforce the committed policy before serving the page or upgrading a link.
+	if policy.certificate != nil && r.TLS == nil {
+		w.Header().Set("Connection", "close")
+		http.Error(w, "This address now requires HTTPS. Open the new link in Remote access.", http.StatusBadRequest)
 		return
 	}
 	if policy.hosts != nil {
@@ -460,6 +542,9 @@ func (h *coreRemote) Close() error {
 	}
 	h.closed = true
 	h.cancel()
+	if previous := h.policy.Swap(nil); previous != nil && previous.release != nil {
+		previous.release()
+	}
 	if h.stop != nil {
 		h.stop()
 	}
@@ -511,6 +596,7 @@ type certificateSource struct {
 	cert              *tls.Certificate
 	stamp             string
 	checked           time.Time
+	renew             func() (*tls.Certificate, error)
 }
 
 const certificateRecheck = time.Minute
@@ -519,6 +605,9 @@ func loadCertificate(certFile, keyFile string) (*certificateSource, error) {
 	s := &certificateSource{certFile: certFile, keyFile: keyFile}
 	cert, stamp, err := s.read()
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return nil, errors.New("cannot read the certificate or key. Ask for read access or choose another certificate")
+		}
 		return nil, fmt.Errorf("load the remote access certificate: %w", err)
 	}
 	s.cert, s.stamp, s.checked = cert, stamp, time.Now()
@@ -544,6 +633,9 @@ func (s *certificateSource) fileStamp() (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if !info.Mode().IsRegular() {
+			return "", errors.New("choose a regular certificate and key file")
+		}
 		fmt.Fprintf(&stamp, "%d:%d;", info.Size(), info.ModTime().UnixNano())
 	}
 	return stamp.String(), nil
@@ -554,10 +646,18 @@ func (s *certificateSource) fileStamp() (string, error) {
 func (s *certificateSource) current() *tls.Certificate {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if time.Since(s.checked) < certificateRecheck {
+	if (s.renew == nil && s.certFile == "") || time.Since(s.checked) < certificateRecheck {
 		return s.cert
 	}
 	s.checked = time.Now()
+	if s.renew != nil {
+		if time.Until(s.cert.Leaf.NotAfter) < localRenewBefore {
+			if cert, err := s.renew(); err == nil {
+				s.cert = cert
+			}
+		}
+		return s.cert
+	}
 	if stamp, err := s.fileStamp(); err == nil && stamp != s.stamp {
 		if cert, stamp, err := s.read(); err == nil {
 			s.cert, s.stamp = cert, stamp
@@ -571,7 +671,11 @@ func (s *certificateSource) config() *tls.Config {
 		MinVersion: tls.VersionTLS12,
 		NextProtos: []string{"http/1.1"},
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return s.current(), nil
+			cert := s.current()
+			if s.certFile == "" && time.Now().After(cert.Leaf.NotAfter) {
+				return nil, errors.New("the local certificate expired. Turn remote access off and on to renew it")
+			}
+			return cert, nil
 		},
 	}
 }

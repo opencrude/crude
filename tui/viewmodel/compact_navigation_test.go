@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/providersim"
+	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
 	"crude/workspace"
 )
@@ -33,8 +34,11 @@ func TestPhoneWorkspaceNavigation(t *testing.T) {
 			t.Fatalf("no Menu at %+v", size)
 		}
 		icon := strings.TrimSpace(paneJourneyText(app, app.headerActionRect("navigation.open")))
-		if icon != "☰" && icon != "\uf0c9" || strings.Contains(shellBufferRow(app, menu.Y), "Menu") {
+		if icon != "☰" && icon != "\ueb94" || strings.Contains(shellBufferRow(app, menu.Y), "Menu") {
 			t.Fatalf("expected only the hamburger at %+v, got %q", size, icon)
+		}
+		if brand := app.headerScreen.ActionBounds(shellheader.ConnectionAction); brand.X != menu.X+menu.W || !strings.Contains(shellBufferRow(app, menu.Y), icon+" Crude") {
+			t.Fatalf("menu and wordmark need one shared gap: %+v %+v %q", menu, brand, shellBufferRow(app, menu.Y))
 		}
 		rowJourneyClick(t, app, menu.X+1, menu.Y, tea.MouseLeft)
 		if !app.drawerOpen() {

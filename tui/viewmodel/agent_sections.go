@@ -108,22 +108,26 @@ func (m *App) agentSections() []activitylist.Section {
 
 // toggleAgentSection applies a header click or key on one section.
 func (m *App) toggleAgentSection(id string) {
-	state := m.syncAgentSections()
+	m.syncAgentSections().toggleSection(id)
+	m.refreshActivityList()
+}
+
+func (state *agentSectionState) toggleSection(id string) {
 	switch id {
 	case agentSectionCurrent:
 		state.current = !state.current
 	case agentSectionPrevious:
 		state.previous = !state.previous
-	default:
-		return
 	}
-	m.refreshActivityList()
 }
 
 // toggleSavedFamily keeps the default folded state without altering live
 // agents' fold choices. Search reveals branches without changing either.
 func (m *App) toggleSavedFamily(id string) {
-	state := m.syncAgentSections()
+	m.syncAgentSections().toggleFamily(id)
+}
+
+func (state *agentSectionState) toggleFamily(id string) {
 	if state.expandedFamilies == nil {
 		state.expandedFamilies = make(map[string]bool)
 	}
@@ -158,32 +162,37 @@ func (m *App) showPreviousAgents() {
 // agent that never received a prompt has nothing to reopen and is left out.
 func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 	rows := &m.agents.previousRows
-	nerd := m.rootHost.Tokens().NerdFont()
 	if !m.sidebarContentVisible() {
 		return rows.items, previousAgentsEmpty
 	}
+	return m.savedAgentRows(rows, &m.agents.accordion, m.activity.searchingAgents())
+}
+
+// savedAgentRows shares the registry and row projection, not the browsing
+// cursor, filter or family folds, between the sidebar and each pane.
+func (m *App) savedAgentRows(rows *previousAgentRows, state *agentSectionState, searching bool) ([]ui.ListItem, string) {
+	nerd := m.rootHost.Tokens().NerdFont()
 	m.refreshWorkspaceSessions(false)
 	cache := &m.workspaces.sessions
 	if cache.err != nil {
 		return nil, "Could not load previous agents. Reopen the workspace to retry."
 	}
 	now := time.Now()
-	searching := m.activity.searchingAgents()
 	open := m.ws.SessionsByID()
 	signature := uint64(len(open))
 	for id := range open {
 		signature += maphash.String(openSessionSeed, id)
 	}
-	if rows.items != nil && rows.registry == cache.revision && rows.open == signature && rows.folds == m.agents.accordion.treeRevision && rows.searching == searching && rows.nerd == nerd && rows.minute == now.Unix()/60 {
+	if rows.items != nil && rows.registry == cache.revision && rows.open == signature && rows.folds == state.treeRevision && rows.searching == searching && rows.nerd == nerd && rows.minute == now.Unix()/60 {
 		return rows.items, previousAgentsEmpty
 	}
 	items := make([]ui.ListItem, 0, len(cache.sessions))
 	for _, meta := range cache.sessions {
 		if open[meta.ID] == nil && (meta.TurnCount > 0 || meta.MessageCount > 0 || strings.TrimSpace(meta.FirstPrompt.String) != "") {
-			items = m.agents.appendPreviousFamily(items, meta, now, searching, nerd)
+			items = state.appendPreviousFamily(items, meta, now, searching, nerd)
 		}
 	}
-	*rows = previousAgentRows{registry: cache.revision, open: signature, folds: m.agents.accordion.treeRevision, searching: searching, nerd: nerd, minute: now.Unix() / 60, items: items}
+	*rows = previousAgentRows{registry: cache.revision, open: signature, folds: state.treeRevision, searching: searching, nerd: nerd, minute: now.Unix() / 60, items: items}
 	return items, previousAgentsEmpty
 }
 
@@ -250,10 +259,10 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time, nerd bool) ui.
 
 // appendPreviousFamily projects only the saved registry. Opening a root moves
 // its family to the live inventory; merely browsing does not hydrate any logs.
-func (a *agentsFeature) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMeta, now time.Time, searching, nerd bool) []ui.ListItem {
+func (state *agentSectionState) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMeta, now time.Time, searching, nerd bool) []ui.ListItem {
 	root := previousAgentItem(meta, now, nerd)
 	root.Foldable = len(meta.HistoryChildren) > 0 && !searching
-	root.Folded = root.Foldable && !a.accordion.expandedFamilies[root.ID]
+	root.Folded = root.Foldable && !state.expandedFamilies[root.ID]
 	if count := len(meta.HistoryChildren); count > 0 {
 		root.Trailing = ui.RowBadges{fmt.Sprintf("+%d", count)}
 	}
@@ -272,7 +281,7 @@ func (a *agentsFeature) appendPreviousFamily(items []ui.ListItem, meta sessiondb
 			item := previousChildItem(meta.ID, child, now, nerd)
 			item.Depth, item.TreeLast = depth, i == len(children)-1
 			item.Foldable = len(byParent[child.ID]) > 0 && !searching
-			item.Folded = item.Foldable && !a.accordion.expandedFamilies[item.ID]
+			item.Folded = item.Foldable && !state.expandedFamilies[item.ID]
 			items = append(items, item)
 			if !item.Folded {
 				appendBranch(child.ID, depth+1)

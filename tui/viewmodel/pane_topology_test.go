@@ -230,11 +230,7 @@ func TestPaneContextResourceJourney(t *testing.T) {
 				paneJourneyRequireText(t, app, root.Second.Group, "PANE_TARGET_TRANSCRIPT")
 			}
 			paneOpenTabMenu(t, app, tab)
-			closeLabel := "Close tab"
-			if kind == window.ResourceAgent {
-				closeLabel = "Minimize"
-			}
-			paneChooseMenu(t, app, closeLabel, false)
+			paneChooseMenu(t, app, "Close this tab", false)
 			if app.Win.IndexOf(tab) >= 0 {
 				t.Fatal("resource close/minimize did not remove exact tab")
 			}
@@ -499,7 +495,7 @@ func TestPaneContextTopFloatingHitAuthority(t *testing.T) {
 	}
 	_, _ = app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
 	_ = app.View()
-	paneChooseMenu(t, app, "Close tab", false)
+	paneChooseMenu(t, app, "Close this tab", false)
 	if app.Win.IndexOf(ids[1]) >= 0 || app.Win.IndexOf(ids[3]) < 0 || app.Win.IndexOf(ids[0]) < 0 {
 		t.Fatal("context close targeted underlying floating/docked tab")
 	}
@@ -736,7 +732,7 @@ func TestPaneAgentMinimizeLeavesDirtyFileAndTranscript(t *testing.T) {
 	paneJourneyKey(app, 'x', 0)
 	bytes := ed.Value()
 	paneOpenTabMenu(t, app, agent)
-	paneChooseMenu(t, app, "Minimize", true)
+	paneChooseMenu(t, app, "Close this tab", true)
 	if app.EditorState.Tabs[paths[0]].Editor != ed || ed.Value() != bytes || !ed.Modified() || app.editor.dirtyPromptPath != "" || ws.AgentMgr.Node("pane-target-agent") == nil {
 		t.Fatal("agent minimize consumed dirty file or terminated agent")
 	}

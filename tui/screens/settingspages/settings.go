@@ -257,9 +257,8 @@ type Model struct {
 }
 
 type accountEdit struct {
-	basic           *ui.FormModel
-	advanced, clone bool
-	disconnect      bool
+	clone      bool
+	disconnect bool
 	// connecting is the first wizard step of a new account: the user picks
 	// how to connect before seeing any field.
 	connecting       bool
@@ -397,7 +396,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "Connection", Group: "Network", Description: "Set time limits for network requests.", Form: m.buildNetworkConnectionForm(current.Network)},
 		{Name: "Proxy", Group: "Network", Description: "Choose how Crude reaches the network.", Form: m.buildNetworkProxyForm(current.Network)},
 		{Name: "Certificates", Group: "Network", Description: "Choose which certificates to trust.", Form: m.buildNetworkCertificatesForm(current.Network)},
-		{Name: "Remote access", Group: "Network", Description: "Pair devices and manage remote access.", Form: m.buildRemoteAccessForm(current.Network)},
+		{Name: "Remote access", Group: "Network", Description: "Connect a device.", Form: m.buildRemoteAccessForm(current.Network)},
 		{Name: "Command Safety", Group: "Security", Description: "Choose which commands need approval.", Form: m.buildSafetyForm(current.Safety)},
 		{Name: "Auto Review Policy", Group: "Security", Description: "Set limits for automatic reviews.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
 		{Name: "Appearance", Group: "IDE", Description: "Choose colors, text and layout.", Form: appearanceForm(current.Theme, current.UI, m.usageRingField(current.UI))},
@@ -1186,7 +1185,7 @@ func dialerFields(dialer *provider.DialSettings) []*ui.FieldState {
 	}
 	startup.Validator, floor.Validator, ceiling.Validator = validateProgress, validateProgress, validateProgress
 	return []*ui.FieldState{
-		ui.SeparatorFieldState("dialer", "Connection tuning"),
+		ui.SeparatorFieldState("dialer", "Timeouts and retries"),
 		dialSecondsField(fieldDialTimeout, "Request timeout", d.RequestTimeoutSeconds, 0, dialTimeoutLadder,
 			"Overall request limit. Unlimited still enforces progress timeouts."),
 		dialConnectField(d.ConnectTimeoutSeconds),
@@ -1368,12 +1367,23 @@ func (m *Model) chatgptAuthFields(account provider.Account) []*ui.FieldState {
 }
 
 func (m *Model) rebuildAccountsForm() {
-	if m.accountEditor != nil {
-		m.accountEditor.basic = nil
-	}
 	form := m.buildAccountsForm()
+	// Changing the API format or refreshing plan usage rebuilds the fields,
+	// not the user's place in the same editor.
+	if previous := m.categories[catAccounts].Form; previous != nil && m.accountEditor != nil {
+		for _, field := range form.Fields() {
+			if old := previous.Field(field.ID); field.IsSection() && old != nil {
+				field.Expanded = old.Expanded
+			}
+		}
+	}
 	m.categories[catAccounts].Form = form
 	m.bindForm(catAccounts)
+}
+
+// All optional topics in a Settings form share one disclosure.
+func advancedSettings(help string) *ui.FieldState {
+	return ui.SectionFieldState("advanced", "Advanced", help)
 }
 
 // buildAgentForm builds an agent's behavior form. When isMain is true it also
@@ -1389,14 +1399,15 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 		thinkingSegments(cfg.ThinkingEffort),
 		m.serviceTierSegments(cfg.AccountID, cfg.Model, cfg.ServiceTier),
 	}
+	fields = append(fields, advancedSettings("Show optional model settings."))
 	fields = append(fields, modelSection...)
 	fields = append(fields, m.capabilityFields(cfg)...)
 	compactionField := ui.CompactionFieldState(fieldContextCompaction, cfg.ContextCompactionPercent,
 		compactAtDescription(m.compactionHint(cfg.AccountID, cfg.Model)))
 	retentionField := optionalNumberField(fieldContextRetention, "Keep older input", cfg.ContextRetentionTokens, "tokens",
-		"Blank is Auto: older requests kept up to the checkpoint's size.",
+		"Leave empty to keep as much earlier input as the summary contains.",
 		setting.MinContextRetentionTokens, setting.MaxContextRetentionTokens)
-	fields = append(fields, ui.SeparatorFieldState("context-management", "Context management"),
+	fields = append(fields, ui.SeparatorFieldState("context-management", "Context compaction"),
 		compactionField,
 		retentionField,
 	)
@@ -1462,7 +1473,7 @@ const contextHelp = "Clear the field to use the model setting. The value is in t
 // the model registry reports at use time, so they never freeze stale numbers.
 func (m *Model) capabilityFields(cfg setting.Category) []*ui.FieldState {
 	fields := []*ui.FieldState{
-		ui.SeparatorFieldState("capabilities", "Model capabilities"),
+		ui.SeparatorFieldState("capabilities", "Model limits and attachments"),
 		numericField(fieldCtxWindow, "Context window", cfg.ModelContextWindow, contextHelp),
 		numericField(fieldMaxOutput, "Max output", cfg.ModelMaxOutput,
 			"Output tokens per response. Leave blank to use what the model reports."),
@@ -1496,16 +1507,16 @@ func (m *Model) samplingFields(cfg setting.Category) []*ui.FieldState {
 		topP = strconv.FormatFloat(*cfg.ModelTopP, 'f', -1, 64)
 	}
 	temperatureField := ui.TextFieldState(fieldTemperature, "Temperature", temperature,
-		"0-2. Blank is the provider default. Anthropic ignores it.")
+		"Use 0 to 2. Higher values add variety. Anthropic ignores this setting.")
 	temperatureField.Validator = floatRangeValidator(0, 2)
 	topPField := ui.TextFieldState(fieldTopP, "Top P", topP,
-		"0-1. Blank is the provider default. Anthropic ignores it.")
+		"Use 0 to 1. Lower values limit word choices. Anthropic ignores this setting.")
 	topPField.Validator = floatRangeValidator(0, 1)
 	for _, field := range []*ui.FieldState{temperatureField, topPField} {
 		field.Numeric, field.Placeholder = true, "default"
 	}
 	return []*ui.FieldState{
-		ui.SeparatorFieldState("sampling", "Sampling"),
+		ui.SeparatorFieldState("sampling", "Response sampling"),
 		temperatureField,
 		topPField,
 	}
@@ -1936,6 +1947,11 @@ func (m *Model) isAgentCategory(index int) bool {
 }
 
 func (m *Model) handleFieldChanged(category int, fieldID string) {
+	if category == catNetworkRemoteAccess && fieldID == fieldRemoteListen {
+		field := m.fieldAt(category, fieldID)
+		field.Options = remoteListenOptions(field.Value.String())
+		return
+	}
 	if category == catLSP && fieldID == fieldAnalysisTrust {
 		m.syncAnalysisChoice()
 		return

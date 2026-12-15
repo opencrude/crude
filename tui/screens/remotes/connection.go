@@ -102,7 +102,7 @@ func (s *ConnectionEditor) fields() *ui.FormModel {
 	add("name", "Name", "Choose a name for this connection on this client.", ui.FieldText)
 	model.AddField(ui.SegmentedFieldState("kind", "Connection type", []ui.FormOption{{ID: remoteconn.KindSSH, Label: "SSH"}, {ID: remoteconn.KindWeb, Label: "Web"}}, s.values["kind"], "SSH uses your system SSH configuration; Web connects to the host's HTTPS address with an end-to-end encrypted link."))
 	if s.values["kind"] == remoteconn.KindWeb {
-		url := add("url", "Web address", "Paste the address from the host's Remote access settings. Its #pair part pins the host's identity.", ui.FieldText)
+		url := add("url", "Web address", "Paste the full pairing link from Remote access on the host.", ui.FieldText)
 		url.Placeholder = "https://laptop.example.ts.net"
 		model.AddField(&ui.FieldState{ID: "security", Label: "Device identity", Type: ui.FieldSeparator})
 		model.AddField(ui.BoolFieldState("fallback", "Identity file", s.fallback, "Allow a private 0600 file for this device's identity only if the system keychain is unavailable."))
@@ -266,9 +266,9 @@ func (s *ConnectionEditor) Draft() (shellport.RemoteConnectionDraft, error) {
 }
 
 // ShowPairing asks the person to compare the emoji with the host's screen.
-func (s *ConnectionEditor) ShowPairing(emoji, names []string) {
+func (s *ConnectionEditor) ShowPairing(fingerprint string, emoji, names []string) {
 	s.pairing = emoji
-	s.SetStatus("Check that the host shows these emoji in this order:\n" + strings.Join(emoji, "  ") + "\n" + strings.Join(names, " · "))
+	s.SetStatus("Host identity\n" + remoteconn.DisplayHostIdentity(fingerprint) + "\n\nPairing code\n" + strings.Join(emoji, "  ") + "\n" + strings.Join(names, " · "))
 	s.SetBusy(false)
 }
 
@@ -283,7 +283,7 @@ func (s *ConnectionEditor) Pairing() bool { return s.pairing != nil }
 
 func (s *ConnectionEditor) Children() []ui.Component {
 	children := []ui.Component{s.status, s.Actions}
-	if !s.remove {
+	if !s.remove && !s.Pairing() {
 		children = append(children, s.Form)
 		if s.scrollbar.Needed() {
 			children = append(children, s.scrollbar)
@@ -299,6 +299,9 @@ func (s *ConnectionEditor) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// Footer decisions survive short grids. The shared settings rhythm is a
 	// three-row header, scrollable body, field-help row, then rule + decisions.
 	footerH := min(2, max(0, r.H))
+	if s.Pairing() {
+		footerH = min(max(0, r.H-4), s.Actions.PreferredHeightAtWidth(r.W))
+	}
 	bodyEnd := max(0, r.H-footerH)
 	headerH := min(3, bodyEnd)
 	s.headerRect = ui.Rect{W: r.W, H: headerH}
@@ -308,7 +311,7 @@ func (s *ConnectionEditor) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		statusH = min(3, max(0, bodyEnd-headerH-helpH-1))
 	}
 	formH := max(0, bodyEnd-headerH-helpH-statusH)
-	if s.remove {
+	if s.remove || s.Pairing() {
 		helpH = 0
 		statusH = max(0, bodyEnd-headerH)
 		formH = 0
@@ -332,7 +335,7 @@ func (s *ConnectionEditor) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Paint
 	x, y := ox+r.X, oy+r.Y
 	title, subtitle := "Connection details", "Save tests this exact connection before storing it on this client."
 	if s.pairing != nil {
-		title, subtitle = "Compare the emoji", "Accept only if the host shows the same emoji. A different set means someone may be in between."
+		title, subtitle = "Compare the emoji", "Check all seven emoji in the pairing code."
 	}
 	if s.open {
 		title, subtitle = "Workspace destination", "Open a workspace on the selected computer."
@@ -377,7 +380,7 @@ func (s *ConnectionEditor) HandleAction(_ ui.EventContext, a ui.Action) ui.Event
 		s.Actions.FocusLast()
 		return focus(ActionsID)
 	case "actionbar.exit.forward", "actionbar.exit.backward":
-		if s.remove {
+		if s.remove || s.Pairing() {
 			return focus(ActionsID)
 		}
 		s.Form.FocusFirst()

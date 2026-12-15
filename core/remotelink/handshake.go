@@ -181,6 +181,13 @@ func parseRefusal(b []byte) error {
 	return &RefusedError{Code: code, Message: message}
 }
 
+// Comparison is the host authenticated by this handshake and its fresh emoji.
+// Never use a typed address or an unverified QR value as the displayed identity.
+type Comparison struct {
+	SAS
+	HostFingerprint string
+}
+
 // ClientConfig describes one device connection.
 type ClientConfig struct {
 	Identity *Identity
@@ -193,7 +200,7 @@ type ClientConfig struct {
 	// to the person and returns whether they match the core's screen.
 	Pair       bool
 	DeviceName string
-	Confirm    func(context.Context, SAS) (bool, error)
+	Confirm    func(context.Context, Comparison) (bool, error)
 }
 
 // ClientResult describes the core that a link reached.
@@ -310,7 +317,7 @@ func Connect(ctx context.Context, carrier Carrier, config ClientConfig) (link *L
 		return link, result, nil
 	}
 	sas := deriveSAS(sasInput(hello, coreMsg, payloadBytes))
-	if err := confirmPairing(ctx, link, config.Confirm, sas, result.DeviceID); err != nil {
+	if err := confirmPairing(ctx, link, config.Confirm, Comparison{SAS: sas, HostFingerprint: coreIdentity.Fingerprint()}, result.DeviceID); err != nil {
 		_ = carrier.Close()
 		return nil, ClientResult{}, err
 	}
@@ -320,7 +327,7 @@ func Connect(ctx context.Context, carrier Carrier, config ClientConfig) (link *L
 
 // confirmPairing asks the person while it listens to the core, so an owner's
 // refusal ends the question on the device at once.
-func confirmPairing(ctx context.Context, link *Link, confirm func(context.Context, SAS) (bool, error), sas SAS, deviceID string) error {
+func confirmPairing(ctx context.Context, link *Link, confirm func(context.Context, Comparison) (bool, error), comparison Comparison, deviceID string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type record struct {
@@ -339,7 +346,7 @@ func confirmPairing(ctx context.Context, link *Link, confirm func(context.Contex
 	}
 	answers := make(chan answer, 1)
 	go func() {
-		ok, err := confirm(ctx, sas)
+		ok, err := confirm(ctx, comparison)
 		answers <- answer{ok, err}
 	}()
 	var result record

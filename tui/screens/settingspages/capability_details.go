@@ -432,14 +432,13 @@ func (catalog *capabilityCatalog) entityBytes() []byte {
 }
 
 // detailActions splits a detail page's buttons into its footer decision
-// (the install/review step, then Back, always last) and the page's own
+// (the install or review step) and the page's own
 // operations, which stay above the footer.
 func (catalog *capabilityCatalog) detailActions(button func(string, string) ui.ActionBarButton) (decision, primary, secondary []ui.ActionBarButton) {
-	back := button("Back", "back")
 	decide := func(label, operation string) []ui.ActionBarButton {
 		main := button(label, operation)
 		main.Variant = ui.VariantPrimary
-		return []ui.ActionBarButton{main, back}
+		return []ui.ActionBarButton{main}
 	}
 	if catalog.detailPage == "acquisition" && catalog.acquisition != nil {
 		label := "Install reviewed"
@@ -448,7 +447,6 @@ func (catalog *capabilityCatalog) detailActions(button func(string, string) ui.A
 		}
 		return decide(label, "confirm-acquisition"), nil, nil
 	}
-	decision = []ui.ActionBarButton{back}
 	entry := catalog.entry()
 	if !entry.Installed && entry.State == "unsupported" {
 		return decision, nil, nil

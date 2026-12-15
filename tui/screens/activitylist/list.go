@@ -25,6 +25,8 @@ const (
 	ProgressID  ui.ComponentID = "activitylist/progress"
 
 	ActionActivate = "sidebar.activate"
+	// ActionBack leaves an in-place picker without changing its destination.
+	ActionBack = "sidebar.back"
 	// ActionRowMenu opens the resource menu for the addressed sidebar item.
 	ActionRowMenu = "sidebar.row-menu"
 	// ActionToggleFold carries the foldable ListItem whose subtree the user
@@ -68,6 +70,7 @@ type Screen struct {
 	th            *theme.Theme
 	tokens        *ui.TokenSet
 	filter        *activityFilterField
+	back          *ui.IconButton
 	list          *sidebarList
 	split         *ui.SplitModel
 	divider       *ui.SplitDivider
@@ -83,6 +86,22 @@ type Screen struct {
 
 func New(th *theme.Theme) *Screen {
 	return NewNavigator(th, ScreenID, nil)
+}
+
+// NewPicker mounts the navigator inside a pane. The pane owns its edges;
+// a leading Back button replaces the sidebar icon.
+func NewPicker(th *theme.Theme, id ui.ComponentID) *Screen {
+	s := NewNavigator(th, id, nil)
+	s.divider = nil
+	s.back = ui.NewIconButton(ui.NewID(id, "back"), "←", "Back", ActionBack, s.tokens)
+	s.back.SetInline(true)
+	s.SetActivateOnClick(true)
+	return s
+}
+
+// SetPickerFocus keeps the keyboard choice visible while typing a query.
+func (s *Screen) SetPickerFocus(focused bool) {
+	s.list.pickerFocus = focused && s.back != nil
 }
 
 // NewNavigator builds an independent sidebar with an optional fixed footer.
@@ -454,6 +473,9 @@ func (s *Screen) SplitFirst() int {
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
+	if s.back != nil {
+		s.back.SetTokens(tokens)
+	}
 	if s.filter != nil {
 		s.filter.SetTokens(tokens)
 		s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
@@ -482,6 +504,9 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 
 func (s *Screen) Children() []ui.Component {
 	out := make([]ui.Component, 0, 6)
+	if s.back != nil {
+		out = append(out, s.back)
+	}
 	if s.filter != nil {
 		out = append(out, s.filter)
 	}
@@ -512,7 +537,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 // contentWidth is the pane width left of the divider column.
 func (s *Screen) contentWidth(r ui.Rect) int {
-	if r.W > 1 && !s.phone {
+	if r.W > 1 && !s.phone && s.divider != nil {
 		return r.W - 1
 	}
 	return r.W
@@ -530,6 +555,10 @@ func (s *Screen) listWidth(r ui.Rect) int {
 
 func (s *Screen) listTopRow(r ui.Rect) int {
 	top := listTop
+	if s.back != nil && r.H < top+2*len(s.list.sections) {
+		// Prefer a visible choice under each heading to the header rule.
+		top = panelchrome.HeaderRows
+	}
 	if s.toolbar != nil {
 		top += toolbarRows
 	}
@@ -539,7 +568,7 @@ func (s *Screen) listTopRow(r ui.Rect) int {
 // Layout aligns the header and open sections with their shared content edge.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	if phone := ctx.Touch && ctx.Compact && s.ID() == ScreenID; s.phone != phone {
+	if phone := ctx.Touch && ctx.Compact && (s.ID() == ScreenID || s.back != nil); s.phone != phone {
 		s.phone = phone
 		s.applyFilter() // rebuild row heights only on a device transition
 	}
@@ -554,9 +583,15 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.list.place(listH)
 	listW := s.listWidth(r)
 	if s.filter != nil {
-		s.filter.Layout(ctx, s.headerTitle().FieldRect(listW))
+		field := s.headerTitle().FieldRect(listW)
+		if s.back != nil {
+			w := s.back.Measure(ctx, ui.Loose(field.W, field.H)).W
+			s.back.Layout(ctx, ui.Rect{X: field.X, W: w, H: field.H})
+			field.X, field.W = field.X+w, field.W-w
+		}
+		s.filter.Layout(ctx, field)
 	}
-	s.progress.Layout(ctx, ui.Rect{Y: panelchrome.HeaderRows, W: listW, H: min(1, max(0, r.H-panelchrome.HeaderRows))})
+	s.progress.Layout(ctx, ui.Rect{Y: panelchrome.HeaderRows, W: listW, H: min(1, max(0, listY-panelchrome.HeaderRows))})
 	if s.toolbar != nil {
 		width := max(0, listW-panelchrome.PadLeft)
 		s.toolbar.Layout(ctx, ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))})
@@ -653,6 +688,9 @@ func (s *Screen) SelectedItem() (ui.ListItem, bool) {
 // Handle catches pointer events that miss every child. Wheel anywhere in the
 // pane scrolls the list; scrollbar hit slop and capture stay Host-owned.
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if s.back != nil && evt.IsKey() && evt.Key.Code == tea.KeyEsc && evt.Key.Mod == 0 {
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionBack}}
+	}
 	r := s.Bounds()
 	listY := s.listTopRow(r)
 	switch evt.Kind {

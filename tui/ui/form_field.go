@@ -16,13 +16,15 @@ import (
 // one source of truth.
 type FormField struct {
 	Base
-	model   *FormModel
-	field   *FieldState
-	tokens  *TokenSet
-	control *TextField
-	area    *TextArea
-	grid    *KeyValueGrid
-	labelW  int
+	model        *FormModel
+	field        *FieldState
+	section      []*FieldState
+	sectionCount int
+	tokens       *TokenSet
+	control      *TextField
+	area         *TextArea
+	grid         *KeyValueGrid
+	labelW       int
 
 	selectOpen      bool
 	selectList      *List
@@ -113,7 +115,7 @@ func NewBoundFormField(id ComponentID, model *FormModel, f *FieldState, tokens *
 		ff.selectFilter.SetPrompt(SearchGlyphEnd(tokens))
 		ff.selectFilter.SetPromptPlacement(PromptEnd)
 		if f.AllowCustomValue {
-			ff.selectFilter.SetPlaceholder("Filter or enter an ID…")
+			ff.selectFilter.SetPlaceholder(mapNonEmpty(f.Placeholder, "Filter or enter a value…"))
 		} else {
 			ff.selectFilter.SetPlaceholder("Filter…")
 		}
@@ -353,11 +355,11 @@ func (ff *FormField) CancelPointerCapture() {
 }
 
 func (ff *FormField) Measure(_ LayoutContext, cs Constraints) Size {
-	return cs.ClampSize(Size{W: cs.MaxW, H: ff.heightAt(cs.MaxW) + ff.valueRow()})
+	return cs.ClampSize(Size{W: cs.MaxW, H: ff.heightIn(cs.MaxW, cs.MaxH) + ff.valueRow()})
 }
 
 func (ff *FormField) canStack() bool {
-	return !ff.fitReader && ff.field.Label != "" && ff.field.Type != FieldSeparator && ff.field.Type != FieldSpacer
+	return !ff.fitReader && ff.field.Label != "" && ff.field.Type != FieldSeparator && ff.field.Type != FieldSpacer && ff.field.Type != FieldAction && !ff.field.IsSection()
 }
 
 func (ff *FormField) valueRow() int {
@@ -430,7 +432,16 @@ func (ff *FormField) notes(width int, draw func(int, string, SemanticColor)) int
 			}
 		}
 	}
-	if ff.field.Type == FieldNav {
+	if ff.field.IsSection() {
+		if !ff.field.Expanded {
+			for _, child := range ff.section {
+				if !child.Disabled && child.HasErrors() {
+					emit(child.Label+": "+child.Errors[0], ColorError)
+					break
+				}
+			}
+		}
+	} else if ff.field.Type == FieldNav {
 		emit(ff.navDetail(), ColorMuted)
 	} else if !ff.hideDescription || ff.field.DescriptionImportant {
 		emit(ff.field.Description, ColorMuted)
@@ -441,7 +452,23 @@ func (ff *FormField) notes(width int, draw func(int, string, SemanticColor)) int
 	return n
 }
 
+func (ff *FormField) heightIn(width, viewport int) int {
+	if ff.field.Type == FieldQR {
+		if width < ff.field.Width || viewport < ff.field.Rows {
+			return 1
+		}
+		return ff.field.Rows
+	}
+	return ff.heightAt(width)
+}
+
 func (ff *FormField) heightAt(width int) int {
+	if ff.field.Type == FieldAction {
+		return 1 + ff.notes(width-ff.labelIndent(), nil)
+	}
+	if ff.field.IsSection() {
+		return 1 + ff.notes(width-DisclosureMarkWidth, nil)
+	}
 	if ff.field.Type == FieldSeparator || ff.field.Type == FieldSpacer {
 		return 1
 	}
@@ -735,7 +762,49 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 		}
 		return
 	}
+	if ff.field.Type == FieldQR {
+		// Never wrap a code or reverse its contrast with a light theme.
+		if r.W < ff.field.Width || r.H < ff.field.Rows {
+			buf.WriteString(x, y, rendering.TruncateVisual("Enlarge the window to scan.", r.W, "…"), mutedFG, bg, 0)
+			return
+		}
+		light, dark := valueFG, bg
+		if cell.RelativeLuminance(light) < cell.RelativeLuminance(dark) {
+			light, dark = dark, light
+		}
+		for i, line := range ff.field.Columns {
+			buf.WriteString(x+(r.W-ff.field.Width)/2, y+i, line, light, dark, 0)
+		}
+		return
+	}
+	if ff.field.Type == FieldAction {
+		button := ff.rowButton(r.W)
+		button.Paint(buf, x, y, ff.tokens, bg, ResolveControlState(button.Disabled, focusedRow, false, false, hoveredRow))
+		ff.notes(r.W-button.X, func(i int, text string, role SemanticColor) {
+			if i+1 < r.H && r.W > button.X {
+				buf.WriteString(x+button.X, y+i+1, text, ff.tokensColor(role, mutedFG), bg, 0)
+			}
+		})
+		return
+	}
 	if ff.field.Type == FieldSpacer {
+		return
+	}
+	if ff.field.IsSection() {
+		state := StateDefault
+		if focusedRow {
+			state = StateFocused
+		} else if hoveredRow {
+			state = StateHovered
+		}
+		row := DisclosureRow{W: r.W, H: 1, Label: ff.field.Label, Expanded: ff.field.Expanded, Count: ff.sectionCount}
+		row.Paint(buf, x, y, ff.tokens, state)
+		const inset = DisclosureMarkWidth
+		ff.notes(r.W-inset, func(i int, text string, role SemanticColor) {
+			if i+1 < r.H && r.W > inset {
+				buf.WriteString(x+inset, y+i+1, text, ff.tokensColor(role, errorFG), bg, 0)
+			}
+		})
 		return
 	}
 	if ff.field.Type == FieldSeparator {
@@ -945,7 +1014,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		arrow := ff.arrowInk(focused, hovered, valueFG, accent, muted)
 		ff.paintArrowBox(buf, vx, y, boxW, text, arrow, arrow, valueFG, box)
 	case FieldNav:
-		ff.paintNavBox(buf, vx, y, boxW, focused, valueFG, muted, accent, box)
+		ff.paintNavigation(buf, vx, y, boxW, focused || hovered, muted, accent, bg)
 	}
 
 	contentX, contentW := vx+1, max(1, r.W-ff.valueX(r.W)-1)
@@ -1016,32 +1085,27 @@ func mapNonEmpty(value, fallback string) string {
 	return value
 }
 
-// paintNavBox renders a drill-in row as a button box: its summary (or, for
-// Button navs, its own label) and a trailing ▸, so it reads as clickable.
-func (ff *FormField) paintNavBox(buf *surface.CellBuffer, x, y, w int, focused bool, fg, muted, accent, box cell.Color) {
-	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(box))
+func (ff *FormField) rowButton(width int) RowButton {
+	x := ff.labelIndent()
+	return RowButton{X: x, W: min(ButtonWidth(ff.field.Label), max(0, width-x)), H: 1,
+		Label: ff.field.Label, Action: ff.field.Target, Variant: ff.field.Variant, Disabled: ff.field.Disabled || ff.field.ReadOnly}
+}
+
+// Only a destination gets a chevron. Its summary is text, not an input.
+func (ff *FormField) paintNavigation(buf *surface.CellBuffer, x, y, w int, active bool, muted, accent, bg cell.Color) {
 	summary := strings.TrimSpace(ff.field.Value.String())
 	if len(ff.field.Columns) > 0 {
 		summary = strings.Join(ff.field.Columns, "  ")
 	}
-	if ff.field.Button || summary == "" {
-		summary = mapNonEmpty(summary, "Open")
-		if ff.field.Button {
-			summary = ff.field.Label
-		}
-	}
-	ink := fg
-	if !ff.field.Button && len(ff.field.Columns) == 0 {
-		ink = muted
-	}
-	chevron := ff.navigationGlyph()
-	buf.WriteString(x+1, y, rendering.TruncateVisual(summary, max(1, w-4), "…"), ink, box, 0)
 	arrow := muted
-	if focused {
+	if active {
 		arrow = accent
 	}
-	if w >= 3 {
-		buf.WriteString(x+w-2, y, chevron, arrow, box, 0)
+	if w > 4 {
+		buf.WriteString(x+1, y, rendering.TruncateVisual(summary, w-4, "…"), muted, bg, 0)
+	}
+	if w >= 3 && !ff.field.ReadOnly && !ff.field.Disabled {
+		buf.WriteString(x+w-2, y, ff.navigationGlyph(), arrow, bg, 0)
 	}
 }
 
@@ -1434,7 +1498,18 @@ func (ff *FormField) Handle(ctx EventContext, evt Event) EventResult {
 		return ff.handleCycle(ctx, evt)
 	case FieldToggle, FieldCheckbox:
 		return ff.handleToggle(evt)
+	case FieldAction:
+		if evt.IsKey() && (evt.Key.Code == tea.KeyEnter || evt.Key.Code == tea.KeySpace) ||
+			evt.Kind == EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && ff.rowButton(ff.Bounds().W).ActionAt(ctx.LocalX, ctx.LocalY) != "" {
+			return EventResult{Handled: true, Action: &Action{ID: ff.field.Target, Payload: ff.field.ID}, Invalidate: InvalidateFocus | InvalidatePaint}
+		}
 	case FieldNav:
+		if ff.field.IsSection() && evt.IsKey() && (evt.Key.Code == tea.KeyLeft || evt.Key.Code == tea.KeyRight) {
+			if ff.field.Expanded == (evt.Key.Code == tea.KeyRight) {
+				return EventResult{Handled: true}
+			}
+			return EventResult{Handled: true, Action: &Action{ID: ff.field.Target, Payload: ff.field.ID}}
+		}
 		if evt.IsKey() && (evt.Key.Code == tea.KeyEnter || evt.Key.Code == tea.KeySpace || evt.Key.Code == tea.KeyRight) {
 			return EventResult{Handled: true, Action: &Action{ID: ff.field.Target, Payload: ff.field.ID}}
 		}
@@ -1465,7 +1540,7 @@ func (ff *FormField) paintCompactRow(buf *surface.CellBuffer, x, y, width int, c
 	}
 	chevron := ff.navigationGlyph()
 	chevronW := rendering.VisibleWidth(chevron)
-	if ff.field.Type == FieldNav && chevronW > 0 && chevronW <= width {
+	if ff.field.Type == FieldNav && !ff.field.ReadOnly && !ff.field.Disabled && chevronW > 0 && chevronW <= width {
 		chevronFG := muted
 		if focused {
 			chevronFG = labelFG
@@ -1835,13 +1910,9 @@ func (ff *FormField) inheritedSuffix() string {
 	return "inherited"
 }
 
-// navigationGlyph is the trailing mark of a FieldNav row: a disclosure
-// chevron points down while its advanced fields are open.
+// navigationGlyph is the trailing mark of a link to another page.
 func (ff *FormField) navigationGlyph() string {
 	g := DefaultGlyphsFromTokens(ff.tokens)
-	if ff.field != nil && ff.field.Expanded {
-		return string(FirstRune(g.TreeExpanded, '▾'))
-	}
 	return string(FirstRune(g.TreeCollapsed, '▸'))
 }
 

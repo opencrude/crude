@@ -61,6 +61,25 @@ var emojiTable = [64]Emoji{
 	{"🎧", "Headphones"}, {"🏠", "House"}, {"🍀", "Clover"}, {"🐝", "Bee"},
 }
 
+// HostEmoji is a visual aid for recognizing a host, not a pairing proof.
+// Keep it stable across sessions. Only the full pin or the fresh seven-symbol
+// comparison authenticates the host.
+func HostEmoji(fingerprint string) string {
+	if len(fingerprint) != 32 {
+		return ""
+	}
+	pin := strings.ToLower(fingerprint)
+	if _, err := fingerprintEncoding.DecodeString(pin); err != nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("crude host identity v1\x00" + pin))
+	var symbols [4]string
+	for i := range symbols {
+		symbols[i] = emojiTable[sum[i]&63].Symbol
+	}
+	return strings.Join(symbols[:], " ")
+}
+
 // deriveSAS turns the committed handshake values into emoji. Its input must
 // hold only values that each side fixed before it saw the other side's
 // secret contribution; see handshake.go.

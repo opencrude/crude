@@ -459,6 +459,12 @@ func TestMainPaneEmptyButtonsHaveVisibleInk(t *testing.T) {
 				}
 			}
 			if r := g.empty.actionRects[0]; !r.Empty() {
+				for dy := range r.H {
+					edge := app.mainSurf.Buffer().Get(g.body.X+r.X, g.body.Y+r.Y+dy)
+					if edge.Char != ui.FirstRune(app.rootHost.Tokens().Glyphs().FocusEdge, '▌') || edge.BG != app.rootHost.Tokens().Color(ui.ColorPopupSubtleBg) {
+						t.Fatalf("focus stripe detached on line %d: %+v", dy, edge)
+					}
+				}
 				c := app.mainSurf.Buffer().Get(g.body.X+r.X+r.W-1, g.body.Y+r.Y+r.H-1)
 				if c.BG != app.rootHost.Tokens().Color(ui.ColorPopupSubtleBg) {
 					t.Fatalf("focused action background is misaligned: %+v", c)

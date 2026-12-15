@@ -1,9 +1,9 @@
 [
   {
     "id": "openrouter",
+    "key_site": "openrouter.ai/keys",
     "template": {
       "name": "OpenRouter",
-      "help_text": "API keys: openrouter.ai/keys",
       "provider_url": "https://openrouter.ai/api/v1",
       "api_standard": "openai",
       "auth_type": "protocol",
@@ -14,9 +14,9 @@
   },
   {
     "id": "openai",
+    "key_site": "platform.openai.com/api-keys",
     "template": {
       "name": "OpenAI",
-      "help_text": "API keys: platform.openai.com/api-keys",
       "provider_url": "https://api.openai.com/v1",
       "api_standard": "openai-responses",
       "auth_type": "protocol"
@@ -34,9 +34,9 @@
   },
   {
     "id": "anthropic",
+    "key_site": "console.anthropic.com",
     "template": {
       "name": "Anthropic",
-      "help_text": "API keys: console.anthropic.com",
       "provider_url": "https://api.anthropic.com/v1",
       "api_standard": "anthropic",
       "auth_type": "protocol"
@@ -44,9 +44,9 @@
   },
   {
     "id": "google",
+    "key_site": "aistudio.google.com/apikey",
     "template": {
       "name": "Google Gemini",
-      "help_text": "API keys: aistudio.google.com/apikey",
       "provider_url": "https://generativelanguage.googleapis.com/v1beta",
       "api_standard": "gemini",
       "auth_type": "protocol"
@@ -54,9 +54,9 @@
   },
   {
     "id": "deepseek",
+    "key_site": "platform.deepseek.com/api_keys",
     "template": {
       "name": "DeepSeek",
-      "help_text": "API keys: platform.deepseek.com/api_keys",
       "provider_url": "https://api.deepseek.com/v1",
       "api_standard": "openai",
       "auth_type": "protocol"
@@ -64,9 +64,9 @@
   },
   {
     "id": "mistral",
+    "key_site": "console.mistral.ai/api-keys",
     "template": {
       "name": "Mistral",
-      "help_text": "API keys: console.mistral.ai/api-keys",
       "provider_url": "https://api.mistral.ai/v1",
       "api_standard": "openai",
       "auth_type": "protocol"
@@ -84,19 +84,69 @@
   },
   {
     "id": "alibaba",
+    "key_site": "dashscope.console.aliyun.com/apiKey",
     "template": {
       "name": "Alibaba",
-      "help_text": "API keys: dashscope.console.aliyun.com/apiKey",
       "provider_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
       "api_standard": "openai",
       "auth_type": "protocol"
     }
   },
   {
+    "id": "xiaomi",
+    "key_site": "mimo.mi.com/platform/console/api-keys",
+    "template": {
+      "name": "Xiaomi MiMo",
+      "provider_url": "https://api.xiaomimimo.com/v1",
+      "api_standard": "openai",
+      "auth_type": "protocol"
+    }
+  },
+  {
+    "id": "zai",
+    "key_site": "z.ai/manage-apikey/apikey-list",
+    "template": {
+      "name": "Z.AI",
+      "provider_url": "https://api.z.ai/api/paas/v4",
+      "api_standard": "openai",
+      "auth_type": "protocol"
+    }
+  },
+  {
+    "id": "xai",
+    "key_site": "console.x.ai/team/default/api-keys",
+    "template": {
+      "name": "xAI",
+      "provider_url": "https://api.x.ai/v1",
+      "api_standard": "openai-responses",
+      "auth_type": "protocol"
+    }
+  },
+  {
+    "id": "minimax",
+    "key_site": "platform.minimax.io/user-center/basic-information/interface-key",
+    "template": {
+      "name": "MiniMax",
+      "provider_url": "https://api.minimax.io/v1",
+      "api_standard": "openai",
+      "auth_type": "protocol"
+    }
+  },
+  {
+    "id": "groq",
+    "key_site": "console.groq.com/keys",
+    "template": {
+      "name": "Groq",
+      "provider_url": "https://api.groq.com/openai/v1",
+      "api_standard": "openai",
+      "auth_type": "protocol"
+    }
+  },
+  {
     "id": "ollama-cloud",
+    "key_site": "ollama.com/settings/keys",
     "template": {
       "name": "Ollama Cloud",
-      "help_text": "Hosted Ollama models. API keys: ollama.com/settings/keys",
       "provider_url": "https://ollama.com/api",
       "api_standard": "ollama",
       "auth_type": "protocol"

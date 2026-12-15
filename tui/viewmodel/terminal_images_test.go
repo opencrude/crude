@@ -16,7 +16,76 @@ import (
 	"crude/agent/sessiondb"
 	"crude/types/attachment"
 	"crude/types/conversation"
+	"crude/workspace/eventbus"
 )
+
+func TestEmptyPaneIllustrationOnlyUsesNativeGraphics(t *testing.T) {
+	app, _ := newRealShellApp(t)
+	sink := make(markdownSink, 64)
+	app.eventBus = eventbus.New()
+	app.eventBus.SetSink(sink)
+	app.resetPictures()
+	paneJourneySize(app, 140, 40)
+	app.AddOrchestrator("keep")
+	paneJourneyKey(app, 'l', tea.ModCtrl|tea.ModAlt)
+	g := app.panes.layout.groups[app.Win.ActiveGroup()]
+	baseline := strings.Split(paneJourneyText(app, g.body), "\n")
+	checkRows := func(text string) {
+		t.Helper()
+		rows := strings.Split(text, "\n")
+		for _, label := range []string{"This pane is empty", "New agent", "Open file", "Restore agent", "Close pane"} {
+			if y := panelRow(rows, label); y < 0 || y != panelRow(baseline, label) {
+				t.Fatalf("illustration moved or hid %q:\n%s", label, text)
+			}
+		}
+	}
+	noImage := func() {
+		t.Helper()
+		view := app.View()
+		if len(view.Images) != 0 || strings.ContainsAny(paneJourneyText(app, g.body), "▀"+string(kitty.Placeholder)) {
+			t.Fatal("unexpected picture or cell fallback")
+		}
+	}
+	noImage()
+	app.probeTerminalImages()
+	id := app.terminals.images.probeID
+	app.Update(uv.PrimaryDeviceAttributesEvent{62, 4})
+	noImage()
+	app.Update(uv.CellSizeEvent{Width: 9, Height: 20})
+	await := func(protocol tea.ImageProtocol) *tea.TerminalImage {
+		t.Helper()
+		pumpMarkdown(t, app, sink, func() bool {
+			images := app.View().Images
+			return len(images) == 1 && images[0].Protocol == protocol
+		})
+		p := app.View().Images[0]
+		text := paneJourneyText(app, g.body)
+		checkRows(text)
+		if p.Rows > 4 || p.Columns > 12 || !p.Image.Supports(protocol) || !strings.ContainsRune(text, kitty.Placeholder) ||
+			strings.ContainsRune(text, '▀') {
+			t.Fatalf("illustration missing or moved the actions: %+v\n%s", p, text)
+		}
+		return p.Image
+	}
+	dark := await(tea.ImageSixel)
+	app.ApplyThemePreset("light")
+	if await(tea.ImageSixel) == dark {
+		t.Fatal("the illustration did not follow the theme")
+	}
+	app.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
+	await(tea.ImageKitty)
+	paneJourneyKey(app, 'r', 0)
+	noImage()
+	paneJourneyKey(app, tea.KeyEsc, 0)
+	await(tea.ImageKitty)
+	paneJourneySize(app, 100, 19)
+	noImage()
+	paneJourneySize(app, 140, 40)
+	await(tea.ImageKitty)
+	app.probeTerminalImages()
+	noImage()
+	checkRows(paneJourneyText(app, g.body))
+}
 
 func TestTerminalImageAttachmentWindowSurvivesSwitchButPendingOpenDoesNot(t *testing.T) {
 	for _, loading := range []bool{false, true} {

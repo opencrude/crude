@@ -129,7 +129,7 @@ func toolFiles(t insight.CodeTool) string {
 func buildCodeToolRemovalForm(preview *insight.CodeToolRemovalPreview) *ui.FormModel {
 	var fields []*ui.FieldState
 	if preview != nil {
-		fields = append(fields, remoteInfo("code-tools-delete-size", "Will remove", fmt.Sprintf("%s (%d bytes)", codeToolSize(preview.Bytes), preview.Bytes), "Only these managed tool folders and their contents will be removed."))
+		fields = append(fields, ui.ReadOnlyFieldState("code-tools-delete-size", "Will remove", fmt.Sprintf("%s (%d bytes)", codeToolSize(preview.Bytes), preview.Bytes), "Only these managed tool folders and their contents will be removed."))
 		for i, tool := range preview.Tools {
 			fields = append(fields, codeToolText(fmt.Sprintf("code-tools-delete-%d", i), tool.Package+" "+tool.Version, toolDescription(tool)+"\n\nFiles to remove\n"+toolFiles(tool)))
 		}

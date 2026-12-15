@@ -486,6 +486,11 @@ For the Add account wizard, set `CRUDE_VISUAL_SETTINGS=1` and run
 Down, Enter selects Custom. Check the address example and optional key.
 Esc returns to the connection choices. F5 opens Editor. Ctrl+F opens Find
 without a Back link on desktop; 50×22 retains Find and Back for touch.
+Set `CRUDE_VISUAL_SETTINGS_WINDOW=1` to exercise the modal instead of tabs.
+F12 opens Memory Agent. Check for one plain Back arrow beside the breadcrumb
+in the window. Open **Advanced**. Check the ranking switch and model pickers,
+then scroll through the other topics without opening another heading.
+Use `CRUDE_VISUAL_SETTINGS_TOUCH=1` on a narrow grid to check the phone header.
 Quit with `quit:F9`. Do not enter real credentials in a capture.
 
 For clipped notebook outputs use `TestModelFileVisualAcceptance` with

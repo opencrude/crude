@@ -413,6 +413,8 @@ var wireTypes = []any{
 	new(p5.RemoteAccessConfig),
 	new(p5.RemoteAccessView),
 	new(p5.RemoteAccessWatchRequest),
+	new(p5.RemoteCertificate),
+	new(p5.RemoteCertificates),
 	new(p5.RemoteDevice),
 	new(p5.RemotePairing),
 	new(p5.RemotePairingDecision),

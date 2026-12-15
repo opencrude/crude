@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="116" height="84" viewBox="0 0 116 84">
+  <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <!-- A tilted head, one raised brow and an antenna. -->
+    <g transform="rotate(-9 51 49)">
+      <rect x="21" y="28" width="60" height="44" rx="14" fill="currentColor" fill-opacity=".09"/>
+      <path d="M21 43h-3q-5 0-5 5v5q0 5 5 5h3M50 28V18"/>
+      <circle cx="50" cy="14" r="4"/>
+      <path d="M32 41l9-3M47 61l7 1" stroke-width="3"/>
+      <path d="M37 48v3M62 45v5" stroke-width="7"/>
+    </g>
+    <!-- Bent elbow, a little three-fingered claw and scratch marks. -->
+    <path d="M71 72q13 13 28-4t-4-31M80 24l6-3q5-2 8 3l5 8-11 8-5-7-6 2M91 31l-4-5M71 16l-4-7M78 14l1-8"/>
+    <path d="M7 16c-1-10 15-12 15-3 0 7-9 5-7 12"/>
+    <circle cx="17" cy="32" r="2.5" stroke="none" fill="currentColor"/>
+  </g>
+</svg>

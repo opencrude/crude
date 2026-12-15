@@ -3,6 +3,7 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/placenav"
 	"crude/tui/screens/activitylist"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
@@ -12,11 +13,12 @@ import (
 // The group retains page identities and pending saves just like the main
 // panes. Only its selected page and these navigation controls are mounted.
 type settingsWindow struct {
-	group  window.GroupID
-	nav    *activitylist.Screen
-	width  int
-	browse bool
-	scope  *settingsui.ScopeSwitch
+	history placenav.History
+	group   window.GroupID
+	nav     *activitylist.Screen
+	width   int
+	browse  bool
+	scope   *settingsui.ScopeSwitch
 	// Rebuild rows only when the category projection or selection changes.
 	source   *settingsui.Model
 	selected settingsui.Page

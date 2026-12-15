@@ -48,17 +48,16 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 			// never replace the launcher or the user's selected tab.
 			activate = false
 		}
-		if m.agents.pendingOrchestrators[id] {
-			activate = true
-			delete(m.agents.pendingOrchestrators, id)
+		if destination, pending := m.agents.pendingOrchestrators[id]; pending {
+			m.receiveOrchestrator(id, destination)
+		} else {
+			m.addOrchestrator(id, activate)
 		}
-		m.addOrchestrator(id, activate)
 		commands = append(commands, m.takePendingFirstInput(id))
 	}
-	for id := range m.agents.pendingOrchestrators {
+	for id, destination := range m.agents.pendingOrchestrators {
 		if m.ws.AgentMgr().Node(id) != nil {
-			delete(m.agents.pendingOrchestrators, id)
-			m.addOrchestrator(id, true)
+			m.receiveOrchestrator(id, destination)
 			commands = append(commands, m.takePendingFirstInput(id))
 		}
 	}

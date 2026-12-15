@@ -148,7 +148,7 @@ func TestKeyboardTabCloseReleasesStripFocus(t *testing.T) {
 }
 
 func TestTabContextCloseReleasesStripFocus(t *testing.T) {
-	for _, action := range []string{"Close tab", "Close other tabs", "Close tabs to the right", "Minimize", "Terminate agent"} {
+	for _, action := range []string{"Close this tab", "Close other tabs", "Close tabs to the right", "Close agent tab", "Terminate agent"} {
 		t.Run(action, func(t *testing.T) {
 			app, ws := newRealShellApp(t)
 			defer ws.Close()
@@ -158,7 +158,10 @@ func TestTabContextCloseReleasesStripFocus(t *testing.T) {
 			if action == "Close tabs to the right" {
 				target = app.editorTabTitle(paths[0])
 			}
-			if action == "Minimize" || action == "Terminate agent" {
+			if action == "Close agent tab" || action == "Terminate agent" {
+				if action == "Close agent tab" {
+					action = "Close this tab"
+				}
 				target = app.agentTabTitle("alpha")
 			}
 			app.setFocusTabBar()

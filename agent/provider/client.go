@@ -46,6 +46,7 @@ import (
 type Client struct {
 	tierScope string
 	capacity  learnedLimitKey
+	yield     context.CancelFunc // optional scorer only; serving requests never yield
 	proto     Protocol
 	base      *url.URL
 	hc        *http.Client

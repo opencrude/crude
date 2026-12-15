@@ -18,12 +18,32 @@ import (
 )
 
 func (m *App) AddOrchestrator(orchID string) {
+	m.receiveOrchestrator(orchID, paneMenuOwner{})
+}
+
+func (m *App) receiveOrchestrator(orchID string, destination paneMenuOwner) {
 	if _, remote := m.ws.(shellport.Replica); remote && m.ws.AgentMgr().Node(orchID) == nil {
 		if m.agents.pendingOrchestrators == nil {
-			m.agents.pendingOrchestrators = make(map[string]bool)
+			m.agents.pendingOrchestrators = make(map[string]paneMenuOwner)
 		}
-		m.agents.pendingOrchestrators[orchID] = true
+		m.agents.pendingOrchestrators[orchID] = destination
 		return
+	}
+	delete(m.agents.pendingOrchestrators, orchID)
+	if destination.win != nil {
+		if !destination.valid(m) {
+			m.addOrchestrator(orchID, false)
+			return
+		}
+		active := m.Win.ActiveGroup()
+		// Inventory may have reached the shell before the receipt.
+		if tab := m.Win.TabByTitle(m.agentTabTitle(orchID)); tab != nil && tab.Group != destination.group {
+			m.Win.MoveTabToGroup(tab.ID, destination.group, 0)
+		}
+		m.Win.FocusGroup(destination.group)
+		if active != destination.group {
+			defer m.focusMainGroup(active)
+		}
 	}
 	m.addOrchestrator(orchID, true)
 }

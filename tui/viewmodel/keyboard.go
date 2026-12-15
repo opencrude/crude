@@ -113,7 +113,7 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			// targets. Do not let a global shortcut focus a pane behind the modal.
 			if m.settingsWindowActive() && m.focusedPopup() == nil {
 				switch match.ID {
-				case "file.close", "app.quit", "settings.open":
+				case "file.close", "app.quit", "settings.open", "nav.back", "nav.forward":
 				default:
 					return m, m.dispatchHostTabKey(msg)
 				}
@@ -273,7 +273,11 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.emptyPaneActive() && m.focusTarget() == FocusInput {
 		m.syncRootFocus()
-		res := m.rootHost.Handle(msg)
+		host := m.mainHost()
+		if picker := m.ensureMainPanes().group(m.Win.ActiveGroup()).restore; picker != nil && picker.routeKey(host, msg) {
+			return m, nil
+		}
+		res := host.Handle(msg)
 		return m, tea.Batch(res.Cmd, m.handleHostAction(res.Action))
 	}
 
@@ -1035,6 +1039,15 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.termDockOwnsKeys() && m.focusedPopup() == nil {
 		return m.dispatchTermDockPaste(msg)
+	}
+	if m.emptyPaneActive() && m.focusTarget() == FocusInput && m.focusedPopup() == nil {
+		if picker := m.ensureMainPanes().group(m.Win.ActiveGroup()).restore; picker != nil {
+			host := m.mainHost()
+			host.Focus(picker.filterID())
+			res := host.Handle(msg)
+			return m, tea.Batch(res.Cmd, m.handleHostAction(res.Action))
+		}
+		return m, nil
 	}
 	if page := m.activeSettingsPage(); page != nil && m.focusTarget() == FocusInput && m.focusedPopup() == nil {
 		m.syncRootFocus()

@@ -38,6 +38,7 @@ type Settings struct {
 	RemoteAccessEnabled   bool   `json:"remote_access_enabled,omitempty"`
 	RemoteListenAddress   string `json:"remote_listen_address,omitempty"`
 	RemotePublicURL       string `json:"remote_public_url,omitempty"`
+	RemoteCertificateID   string `json:"remote_certificate_id,omitempty"`
 	RemoteCertificateFile string `json:"remote_certificate_file,omitempty"`
 	RemoteKeyFile         string `json:"remote_key_file,omitempty"`
 	SessionGraceSeconds   int    `json:"session_grace_seconds,omitempty"`
@@ -175,6 +176,11 @@ func (s Settings) Validate() error {
 		u, err := url.Parse(s.RemotePublicURL)
 		if err != nil || len(s.RemotePublicURL) > maxProxyURLBytes || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 			return errors.New("remote_public_url must be an http or https URL without credentials, query or fragment")
+		}
+	}
+	if id := s.RemoteCertificateID; id != "" {
+		if b, err := hex.DecodeString(id); err != nil || len(b) != 32 || s.RemoteCertificateFile != "" || s.RemoteKeyFile != "" {
+			return errors.New("choose one system certificate or a certificate and key file")
 		}
 	}
 	if (s.RemoteCertificateFile == "") != (s.RemoteKeyFile == "") {

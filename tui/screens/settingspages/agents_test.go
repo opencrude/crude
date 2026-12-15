@@ -281,6 +281,7 @@ func TestBuiltinInstructionsEditThroughHostAndScrollbarMatchesPopup(t *testing.T
 		host.Layout()
 		c := s.agents
 		c.begin("role/"+role.key, false)
+		c.form.ToggleSection("advanced")
 		host.MarkLayout()
 		buf := surface.NewCellBuffer(130, 32)
 		host.Paint(buf)
@@ -306,16 +307,13 @@ func TestBuiltinInstructionsEditThroughHostAndScrollbarMatchesPopup(t *testing.T
 		host.Handle(tea.PasteMsg{Content: "Edited built-in instructions\nSecond line"})
 		host.Paint(buf)
 		plain := bufferPlain(buf)
-		if !strings.Contains(plain, "Edited built-in instructions") || !strings.Contains(plain, "Purpose") || !strings.Contains(plain, "Back") || strings.Contains(plain, "Save") {
-			t.Fatalf("%s instructions or their Back action were not painted, or Save remains", role.key)
+		if !strings.Contains(plain, "Edited built-in instructions") || !strings.Contains(plain, "Purpose") || strings.Contains(plain, "[ Back ]") || strings.Contains(plain, "Save") {
+			t.Fatalf("%s: expected instructions without duplicate navigation:\n%s", role.key, plain)
 		}
-		// An existing agent applies each edit at once; Back sits at the
-		// bottom left, like collection actions.
-		bar, ok := host.ScreenRect(c.bar.ID())
-		if !ok || bar.Y != s.Bounds().H-bottomPad-1 || bar.X != s.contentRect.X {
-			t.Fatalf("agent Back is not at the bottom left of the page: %+v", bar)
+		if !c.bar.Bounds().Empty() || c.form.Bounds().Y+c.form.Bounds().H+c.Bounds().Y != s.Bounds().H-bottomPad {
+			t.Fatal("an unused footer still occupies the editor")
 		}
-		host.Handle(tea.MouseClickMsg{X: bar.X + 2, Y: bar.Y, Button: tea.MouseLeft})
+		host.Handle(tea.MouseClickMsg{X: s.contentRect.X + 1, Y: s.topPad(), Button: tea.MouseLeft})
 		if c.draft != nil {
 			t.Fatal("Back did not return to the agent list")
 		}
@@ -387,7 +385,7 @@ func TestSettingsBreadcrumbNamesItemAndGoesBack(t *testing.T) {
 			}
 		}
 	}
-	// Advanced is a third level: its first parent leaves the editor at once.
+	// Folding options does not add another breadcrumb level.
 	m := New(theme.DefaultDark(), accountSettingsFixture(), nil)
 	s := NewSurface(theme.DefaultDark(), m)
 	host := ui.NewHost(theme.DefaultDark(), s)
@@ -396,16 +394,16 @@ func TestSettingsBreadcrumbNamesItemAndGoesBack(t *testing.T) {
 	m.SelectCategory(catAccounts)
 	m.selectAccount("work")
 	s.openAccountEditor(false, "")
-	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.advanced"})
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: ui.ActionToggleSection, Payload: "advanced"})
 	host.MarkLayout()
 	host.Layout()
 	buf := newTestBuffer(100, 32)
 	host.Paint(buf)
-	if title := strings.Split(bufferPlain(buf), "\n")[s.topPad()]; !strings.Contains(title, "Accounts"+sep+"Work"+sep+"Advanced") {
-		t.Fatalf("advanced breadcrumb %q", strings.TrimSpace(title))
+	if title := strings.Split(bufferPlain(buf), "\n")[s.topPad()]; !strings.Contains(title, "Accounts"+sep+"Work") || strings.Contains(title, "Advanced") || s.form.Field(accountFieldAuthType) == nil {
+		t.Fatalf("account breadcrumb %q", strings.TrimSpace(title))
 	}
 	host.Handle(tea.MouseClickMsg{X: s.contentRect.X + 1, Y: s.topPad(), Button: tea.MouseLeft})
 	if m.accountEditor != nil {
-		t.Fatal("the Accounts crumb did not leave Advanced and the editor")
+		t.Fatal("the Accounts crumb did not leave the editor")
 	}
 }

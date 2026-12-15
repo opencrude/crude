@@ -13,6 +13,7 @@ type IconButton struct {
 	glyph, name string
 	tokens      *TokenSet
 	tabAction   bool
+	inline      bool
 }
 
 func NewIconButton(id ComponentID, glyph, name, action string, tokens *TokenSet) *IconButton {
@@ -28,6 +29,10 @@ func NewTabButton(id ComponentID, name, action string, tokens *TokenSet) *IconBu
 	return b
 }
 
+// SetInline aligns the glyph with the content edge and includes only the
+// trailing gap in its hit target. The adjacent title starts at the next cell.
+func (b *IconButton) SetInline(inline bool) { b.inline = inline }
+
 // SetGlyph updates the visible mark without replacing the button or its accessible name.
 func (b *IconButton) SetGlyph(glyph string) { b.glyph = glyph }
 
@@ -38,7 +43,9 @@ func (b *IconButton) SetTokens(tokens *TokenSet) {
 
 func (b *IconButton) Measure(_ LayoutContext, cs Constraints) Size {
 	width := rendering.VisibleWidth(b.glyph) + 2
-	if b.tabAction {
+	if b.inline {
+		width--
+	} else if b.tabAction {
 		width = 5
 	}
 	return cs.ClampSize(Size{W: width, H: 1})
@@ -50,7 +57,9 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		return
 	}
 	fg, bg, attr := b.tokens.Color(ColorMuted), b.tokens.Color(ColorBg), cell.Attrs(0)
-	if b.tabAction {
+	if b.inline {
+		fg = b.tokens.Color(ColorAccent)
+	} else if b.tabAction {
 		fg, attr = b.tokens.Color(ColorAccent), cell.AttrBold
 	}
 	switch ResolveControlState(b.disabled, ctx.Focused, b.selected, false, ctx.Hovered) {
@@ -58,6 +67,9 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		fg = b.tokens.Color(ColorMuted)
 	case StateFocused:
 		attr = cell.AttrUnderline
+		if b.inline {
+			attr = cell.AttrBold
+		}
 		fallthrough
 	case StateSelected:
 		bg = b.tokens.Color(ColorAccent)
@@ -71,7 +83,11 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	width := rendering.VisibleWidth(b.glyph)
 	if r.W >= width {
-		buf.WriteString(ox+r.X+(r.W-width)/2, oy+r.Y, b.glyph, fg, bg, attr)
+		inset := (r.W - width) / 2
+		if b.inline {
+			inset = 0
+		}
+		buf.WriteString(ox+r.X+inset, oy+r.Y, b.glyph, fg, bg, attr)
 	}
 }
 

@@ -298,9 +298,13 @@ func (s *Screen) layoutPhone(ctx ui.LayoutContext, width int) {
 
 func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 	nav := s.proj.NavSegments
-	navW := 0
+	navW, gap := 0, 2
 	if len(s.proj.LeftSegments) > 0 && len(nav) > 0 {
-		navW = 2 + segmentWidth(nav, " ")
+		// The compact menu already owns the gap before the wordmark.
+		if strings.HasSuffix(s.proj.LeftSegments[0].Text, " ") {
+			gap = 0
+		}
+		navW = gap + segmentWidth(nav, " ")
 	}
 	leftBudget := min(innerW, max(10, innerW/3)+navW)
 	left := fitSegments(s.proj.LeftSegments, leftBudget-navW, "  ")
@@ -314,10 +318,10 @@ func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 	if navW > 0 {
 		// Wordmark, then the arrows, then the rest of the identity.
 		s.layoutGroup(ctx, x, left[:1], "  ")
-		localX := segmentWidth(left[:1], "  ") + 2
+		localX := segmentWidth(left[:1], "  ") + gap
 		s.layoutGroup(ctx, x+localX, nav, " ")
 		if len(left) > 1 {
-			localX += navW - 2 + 2
+			localX += navW - gap + 2
 			s.layoutGroup(ctx, x+localX, left[1:], "  ")
 		}
 	} else {

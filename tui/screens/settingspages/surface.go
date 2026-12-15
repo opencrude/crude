@@ -35,6 +35,7 @@ const (
 	WorkspaceSettingsAccountMoreID   ui.ComponentID = "workspace-settings/account-more-actions"
 	WorkspaceSettingsAccountFilterID ui.ComponentID = "workspace-settings/account-filter"
 	workspaceSettingsInset                          = 2
+	settingsStackBelow                              = 44
 )
 
 // pageSurface is the fill of every Settings page and its controls: the shell's
@@ -55,6 +56,7 @@ func onPage(controls ...surfaceControl) {
 // WorkspaceSettingsSurface is one Settings page: a header, the page's form or
 // collection, and the focused field's help. Values save automatically.
 type WorkspaceSettingsSurface struct {
+	remote                   remoteCatalog
 	finder                   *pageFinder
 	findLink, categoriesLink *headerLink
 	groupLink, clearLink     *headerLink
@@ -62,6 +64,8 @@ type WorkspaceSettingsSurface struct {
 	workspaceName    string
 	dockHeaderInset  int
 	windowNavigation bool
+	windowed         bool
+	backButton       *ui.IconButton
 	breadcrumb       *ui.Breadcrumbs
 	model            *Model
 	tokens           *ui.TokenSet
@@ -97,7 +101,7 @@ func newSettingsForm(id ui.ComponentID, tokens *ui.TokenSet) *ui.Form {
 	form := ui.NewForm(id, nil, "", "", tokens)
 	form.SetFieldGap(1)
 	form.SetChordAction("ctrl+f", "settings.find")
-	form.SetStackBelow(44)
+	form.SetStackBelow(settingsStackBelow)
 	form.SetHideDescriptions(true)
 	form.SetArrowExitsForm(true)
 	form.SetSurfaceBackground(pageSurface)
@@ -148,11 +152,14 @@ func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSett
 	}
 	tokens := ui.NewTokenSet(th)
 	s := &WorkspaceSettingsSurface{Base: ui.NewBase(id), model: model, tokens: tokens}
+	s.initRemoteCatalog()
 	s.breadcrumb = ui.NewBreadcrumbs(ui.NewID(s.ID(), "breadcrumb"))
 	s.groupLink = newHeaderLink(ui.NewID(id, "group"), "Actions", "settings.group")
 	s.clearLink = newHeaderLink(ui.NewID(id, "clear-group"), "Clear", "settings.clear-group")
 	s.groupLink.SetTokens(tokens)
 	s.clearLink.SetTokens(tokens)
+	s.backButton = ui.NewIconButton(ui.NewID(id, "back"), "←", "Back", "nav.back", tokens)
+	s.backButton.SetInline(true)
 	s.findLink = newHeaderLink(ui.NewID(id, "find"), "Find", "settings.find")
 	s.categoriesLink = newHeaderLink(ui.NewID(id, "categories"), "Categories", "settings.categories")
 	s.findLink.SetTokens(tokens)
@@ -190,7 +197,7 @@ func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSett
 	s.accountMoreBar.SetExitActions("accounts.more.forward", "accounts.more.backward")
 	s.accountEditorBar = ui.NewActionBar(s.controlID(WorkspaceSettingsEditorBarID), tokens,
 		ui.ActionBarButton{Label: "Add account", Action: "settings.account.commit", Variant: ui.VariantPrimary, Enabled: true},
-		ui.ActionBarButton{Label: "Back", Action: "settings.account.cancel-edit", Enabled: true})
+		ui.ActionBarButton{Label: "Cancel", Action: "settings.account.cancel-edit", Enabled: true})
 	s.accountEditorBar.SetAlignEnd(false)
 	s.accountEditorBar.SetWrap(true)
 	s.accountEditorBar.SetExitActions("account.editor.forward", "account.editor.backward")
@@ -261,7 +268,7 @@ func (s *WorkspaceSettingsSurface) capabilitiesOpen() bool {
 // pages on their root view only (an open editor shows its own decisions). A
 // workspace page offers it only when the workspace changes something here.
 func (s *WorkspaceSettingsSurface) showReset() bool {
-	if s.model == nil || !s.model.CanResetPage() || s.editorOpen() {
+	if s.model == nil || !s.model.CanResetPage() || s.editorOpen() || s.pairingPage() {
 		return false
 	}
 	return s.model.Scope() != setting.ScopeWorkspace || s.model.workspaceOverridesPage(s.model.selected)
@@ -284,14 +291,14 @@ func (s *WorkspaceSettingsSurface) syncAccountControls() {
 		if s.model.accountEditor.isNew {
 			label = "Add account"
 		}
-		// The choice step has nothing to add yet: it offers only Back.
-		back := ui.ActionBarButton{Label: "Back", Action: "settings.account.cancel-edit", Enabled: true}
+		// Cancel leaves the editor. The breadcrumb and history go up one step.
+		cancel := ui.ActionBarButton{Label: "Cancel", Action: "settings.account.cancel-edit", Enabled: true}
 		if s.model.accountEditor.connecting {
 			if labels := s.accountEditorBar.ButtonLabels(); len(labels) != 1 {
-				s.accountEditorBar.SetButtons(back)
+				s.accountEditorBar.SetButtons(cancel)
 			}
 		} else if labels := s.accountEditorBar.ButtonLabels(); len(labels) != 2 {
-			s.accountEditorBar.SetButtons(ui.ActionBarButton{Label: label, Action: "settings.account.commit", Variant: ui.VariantPrimary, Enabled: true}, back)
+			s.accountEditorBar.SetButtons(ui.ActionBarButton{Label: label, Action: "settings.account.commit", Variant: ui.VariantPrimary, Enabled: true}, cancel)
 		}
 		s.accountEditorBar.SetLabel("settings.account.commit", label)
 		a := s.model.accountEditor.draft
@@ -312,7 +319,13 @@ func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 	// The form keeps its Host identity even while a table owns the content
 	// area. This lets a category switch focus its first input before the next
 	// frame's layout, without painting or hit-testing an empty form over rows.
-	children := []ui.Component{s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb, s.categoriesLink, s.findLink, s.groupLink, s.clearLink}
+	children := []ui.Component{s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb, s.backButton, s.categoriesLink, s.findLink, s.groupLink, s.clearLink}
+	if s.remoteAdmin() {
+		children = append(children, s.remote.tabs, s.remote.search, s.remote.table, s.remote.actions, s.remote.scroll)
+		if qr := s.remote.pairing.qr; s.pairingPage() && qr != nil {
+			children = append(children, qr)
+		}
+	}
 	if s.showReset() {
 		children = append(children, s.reset)
 	}
@@ -338,6 +351,14 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 		return
 	}
 	s.tokens = tokens
+	s.remote.tabs.SetTokens(tokens)
+	s.remote.table.SetTokens(tokens)
+	s.remote.search.SetTokens(tokens)
+	s.remote.actions.SetTokens(tokens)
+	s.remote.scroll.SetTokens(tokens)
+	if qr := s.remote.pairing.qr; qr != nil {
+		qr.SetTokens(tokens)
+	}
 	if s.agents != nil {
 		s.agents.SetTokens(tokens)
 	}
@@ -348,6 +369,7 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 		s.lsp.SetTokens(tokens)
 	}
 	if s.reset != nil {
+		s.backButton.SetTokens(tokens)
 		s.findLink.SetTokens(tokens)
 		s.categoriesLink.SetTokens(tokens)
 		s.groupLink.SetTokens(tokens)
@@ -392,8 +414,11 @@ func (s *WorkspaceSettingsSurface) SetFocusHandler(fn func(ui.ComponentID)) { s.
 // the panel does not show the page name in a strip.
 func (s *WorkspaceSettingsSurface) SetDockHeaderInset(width int) { s.dockHeaderInset = width }
 
-// SetWindowNavigation suppresses the compact Categories link when the window supplies it.
-func (s *WorkspaceSettingsSurface) SetWindowNavigation(enabled bool) { s.windowNavigation = enabled }
+// SetWindowNavigation places Back inside the modal, where the
+// shell header is not reachable. The narrow navigator replaces the form.
+func (s *WorkspaceSettingsSurface) SetWindowNavigation(windowed, wide bool) {
+	s.windowed, s.windowNavigation = windowed, windowed && wide
+}
 
 // PreferredFocus returns the first stable control for a newly mounted page.
 func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID { return s.form.ID() }
@@ -403,6 +428,15 @@ func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID { return s.fo
 
 // FocusStart focuses the first stop of the page.
 func (s *WorkspaceSettingsSurface) FocusStart() {
+	if s.pairingPage() {
+		s.form.FocusFirst()
+		s.FocusForm()
+		return
+	}
+	if s.remoteAdmin() {
+		s.focusID(s.remote.tabs.ID())
+		return
+	}
 	if s.showReset() {
 		s.focusID(s.reset.ID())
 		return
@@ -425,6 +459,10 @@ func (s *WorkspaceSettingsSurface) focusBeforeContent() {
 }
 
 func (s *WorkspaceSettingsSurface) FocusForm() {
+	if s.finder == nil && s.remoteList() {
+		s.focusID(s.remote.search.ID())
+		return
+	}
 	if s.finder != nil {
 		s.focusID(s.finder.query.ID())
 		return
@@ -545,6 +583,12 @@ func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 		s.finder = nil
 		s.CancelSignIn()
 		s.model.cancelCodeTools()
+		s.remote.detail = ""
+		s.remote.pairing = pairingLayout{}
+		s.remote.files = nil
+		s.remote.setTab("access", s.phone())
+		s.remote.table.SetRows(nil)
+		s.remote.search.SetValue("")
 		s.accounts.table.Marks().Clear()
 		s.lsp.table.Marks().Clear()
 		s.agents.table.Marks().Clear()
@@ -598,6 +642,17 @@ func (s *WorkspaceSettingsSurface) paneTitleParts() []string {
 	if s.model == nil {
 		return nil
 	}
+	if s.remoteDetail() {
+		label := "Certificate"
+		if s.pairingPage() {
+			label = "Pair a device"
+		} else if s.remote.files != nil {
+			label = "PEM files"
+		} else if s.remoteTab() == "devices" {
+			label = "Device"
+		}
+		return []string{s.pageName(), label}
+	}
 	if s.capabilitiesOpen() {
 		parts := []string{s.capCatalog.title()}
 		if s.capCatalog.id != "" && (s.capCatalog.detail || s.capCatalog.edit != "") {
@@ -649,9 +704,6 @@ func (s *WorkspaceSettingsSurface) paneTitleParts() []string {
 		case edit.isNew && !edit.clone && !edit.connecting:
 			parts = append(parts, accountChoiceName(edit.seedID))
 		}
-		if edit.advanced {
-			parts = append(parts, "Advanced")
-		}
 		return parts
 	}
 	if s.accountsOpen() {
@@ -671,18 +723,23 @@ func (s *WorkspaceSettingsSurface) pageName() string {
 	return s.model.categories[s.model.selected].Name
 }
 
-// pageSubtitle is the one-line purpose beneath the title. Editors describe
-// the thing being edited; list and preference pages describe the page.
-func (s *WorkspaceSettingsSurface) pageSubtitle() string {
+// pageHint supplies the shared footer when there is no more specific field help.
+func (s *WorkspaceSettingsSurface) pageHint() string {
 	if s.model == nil {
 		return ""
 	}
 	switch {
+	case s.pairingPage():
+		if len(s.model.remoteAccess.view.Pairing.Requests) > 0 {
+			return "Check the host identity and all seven emoji in order."
+		}
+		if qr := s.remote.pairing.qr; qr != nil && !qr.Bounds().Empty() {
+			return "Scan the code or open the link, then choose Pair."
+		}
+		return "Open the link on your device. Choose Pair."
 	case s.accountsOpen() && s.model.accountEditor != nil:
 		edit := s.model.accountEditor
 		switch {
-		case edit.advanced:
-			return "Change how Crude connects to the server."
 		case edit.connecting:
 			return "Step 1 of 2. Choose how to connect."
 		case edit.isNew && !edit.clone && edit.draft.Connection.AuthType == provider.AuthChatGPT:
@@ -698,6 +755,9 @@ func (s *WorkspaceSettingsSurface) pageSubtitle() string {
 		}
 		return "Check the address before you change the key."
 	case s.agentsOpen() && s.agents.draft != nil:
+		if s.agents.roleIndex == catMemory && s.agents.page == "model" {
+			return "Learning and ranking can use different models."
+		}
 		return "Model, instructions and tool access for this agent."
 	case s.lspServersOpen() && s.lsp.draft != nil:
 		return "Command, files and environment for this server."
@@ -807,7 +867,22 @@ func (s *WorkspaceSettingsSurface) refreshForm() {
 		if s.accountsOpen() {
 			form = s.model.accountView()
 		}
+		request := false
+		switch s.model.selected {
+		case catNetworkRemoteAccess:
+			form = s.remoteContent(form)
+			if s.pairingPage() && len(form.Fields()) > 0 {
+				first := form.Fields()[0].ID
+				request = strings.HasPrefix(first, "remote-request/") && s.form.Field(first) == nil
+			}
+		case catNetworkCertificates:
+			form = s.certificatePage(form)
+		}
 		s.form.SetForm(form, "", "")
+		if request {
+			// Start at the device, never on a decision after a live update.
+			s.form.FocusFirst()
+		}
 	}
 	if s.accountsOpen() {
 		s.accounts.syncRows()
@@ -837,9 +912,31 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	formX, formW := workspaceSettingsInset, max(1, r.W-workspaceSettingsInset*2)
 	topPad := s.topPad()
-	bottom := max(0, r.H-bottomPad)
-	bodyY := s.descriptionRow() + 2
-	// Editors and Remote access reserve room for operation notices. Ordinary
+	bottom := r.H
+	if !s.windowed {
+		bottom = max(0, bottom-bottomPad)
+	}
+	contentY := s.bodyStart()
+	bodyY := contentY
+	stackBelow, gap := settingsStackBelow, 1
+	if s.pairingPage() {
+		s.remote.tabs.Layout(ctx, ui.Rect{})
+		stackBelow = formW + 1
+	} else if s.remoteAdmin() {
+		s.remote.setTab(s.remoteTab(), s.phone())
+		s.remote.tabs.Layout(ctx, ui.Rect{X: formX, Y: bodyY, W: formW, H: ui.StripHeight})
+		bodyY += ui.StripHeight
+		if r.H >= 22 {
+			bodyY++
+		}
+	}
+	if s.remoteAdmin() && r.H < 20 {
+		gap = 0
+	}
+	s.form.SetStackBelow(stackBelow)
+	s.form.SetFillWidth(s.pairingPage())
+	s.form.SetFieldGap(gap)
+	// Editors reserve room for operation notices. Ordinary
 	// forms use that space for content; field hints belong to the shell.
 	bodyBottom := bottom
 	barH := 1
@@ -852,9 +949,9 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if hasActions {
 		bodyBottom = barY
 	}
-	if (hasActions && (r.H > 20 || s.footer().notice != "")) || s.model.selected == catNetworkRemoteAccess {
+	if s.footer().notice != "" {
 		s.statusRect = ui.Rect{X: formX, Y: max(bodyY, bodyBottom-1), W: formW, H: 1}
-		bodyBottom -= 2
+		bodyBottom--
 	}
 	bodyBottom = max(bodyY+1, bodyBottom)
 	formH := max(1, bodyBottom-bodyY)
@@ -864,6 +961,17 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		return
 	}
 	formRect := ui.Rect{X: formX, Y: bodyY, W: formW, H: formH}
+	if s.remoteList() {
+		s.layoutRemoteList(ctx, formRect)
+	} else if s.remoteAdmin() {
+		s.remote.table.Layout(ctx, ui.Rect{})
+		s.remote.search.Layout(ctx, ui.Rect{})
+		s.remote.actions.Layout(ctx, ui.Rect{})
+		s.remote.scroll.Layout(ctx, ui.Rect{})
+		if s.pairingPage() {
+			formRect = s.layoutPairing(ctx, formRect, barY)
+		}
+	}
 	if s.accountsOpen() {
 		if s.model.accountEditor != nil {
 			if s.authBarShown() {
@@ -929,7 +1037,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 		footer.bar.Layout(ctx, ui.Rect{X: formX - footer.origin.X, Y: barY - footer.origin.Y, W: w, H: barH})
 	}
-	if s.agentsOpen() || s.capabilitiesOpen() || s.lspServersOpen() || s.accountsOpen() && s.model.accountEditor == nil {
+	if s.remoteList() || s.agentsOpen() || s.capabilitiesOpen() || s.lspServersOpen() || s.accountsOpen() && s.model.accountEditor == nil {
 		s.form.Layout(ctx, ui.Rect{})
 		s.formScroll.Layout(ctx, ui.Rect{})
 	} else if s.form.PreferredHeightAtWidth(formRect.W, formRect.H+1) > formRect.H {
@@ -981,26 +1089,35 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			label = fmt.Sprintf("%d selected", n)
 		}
 		s.groupLink.SetLabel(label)
-		s.groupLink.Layout(ctx, ui.Rect{X: formX, Y: s.descriptionRow(), W: min(rendering.VisibleWidth(label), max(1, formW-7)), H: 1})
-		s.clearLink.Layout(ctx, ui.Rect{X: formX + max(0, formW-5), Y: s.descriptionRow(), W: min(5, formW), H: 1})
+		row := min(s.descriptionRow(), contentY-1)
+		s.groupLink.Layout(ctx, ui.Rect{X: formX, Y: row, W: min(rendering.VisibleWidth(label), max(1, formW-7)), H: 1})
+		s.clearLink.Layout(ctx, ui.Rect{X: formX + max(0, formW-5), Y: row, W: min(5, formW), H: 1})
 	}
 	parents := 0
 	switch {
+	case !s.groupLink.Bounds().Empty() && s.dockHeaderInset == 0:
+		parts = nil
 	case len(parts) > 1:
-		if !s.model.locked() {
+		if !s.Busy() {
 			parents = len(parts) - 1
 		}
-	case s.dockHeaderInset > 0:
+	case s.dockHeaderInset > 0 || s.windowNavigation:
 		parts = []string{s.pageName()}
 	default:
 		parts = nil
 	}
-	titleW := formW
-	if s.compactAccountHeader() {
-		titleW = max(1, titleW-6)
+	s.backButton.Layout(ctx, ui.Rect{})
+	titleX, titleW := formX, formW
+	if s.windowed && formW >= 20 && s.selectionCount() == 0 && s.HasParent() {
+		w := s.backButton.Measure(ctx, ui.Loose(formW, 1)).W
+		s.backButton.Layout(ctx, ui.Rect{X: formX, Y: topPad, W: w, H: 1})
+		titleX, titleW = formX+w, formW-w
+	}
+	if s.descriptionRow() == topPad {
+		titleW = max(1, right-titleX)
 	}
 	if label := s.scopeLabel(); label != "" {
-		titleW -= min(rendering.VisibleWidth(label)+2, formW/2)
+		titleW -= min(rendering.VisibleWidth(label)+2, titleW/2)
 	}
 	// Keep the current page and its nearest parent readable. Empty ancestors
 	// occupy no cells but preserve the exact destination of each tap.
@@ -1021,7 +1138,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.breadcrumb.SetAppearance(s.tokens, pageSurface, ui.ColorAccent, true)
 	title := ui.Rect{}
 	if len(parts) > 0 {
-		title = ui.Rect{X: formX, Y: topPad, W: titleW, H: min(1, max(0, r.H-topPad))}
+		title = ui.Rect{X: titleX, Y: topPad, W: titleW, H: min(1, max(0, r.H-topPad))}
 	}
 	s.breadcrumb.Layout(ctx, title)
 }
@@ -1033,6 +1150,16 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 		return footer
 	}
 	switch {
+	case s.remoteTab() == "access":
+		footer.bar = s.remote.actions
+		state := &s.model.remoteAccess
+		if s.pairingPage() {
+			footer.notice = state.notice
+		} else if state.listening() && state.view.Pairing.Open {
+			footer.notice, footer.ink = s.pairingTime(), ui.ColorMuted
+		}
+	case s.remoteDetail():
+		footer.bar = s.remote.actions
 	case s.agentsOpen() && s.agents.draft != nil:
 		footer.bar, footer.origin, footer.notice = s.agents.bar, s.agents.Bounds(), s.agents.notice
 	case s.lspServersOpen() && (s.lsp.draft != nil || s.lsp.detail != nil || s.model.codeTools.preview != nil):
@@ -1052,13 +1179,10 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 		case s.model.accountBusy:
 			footer.notice, footer.ink = "Saving account…", ui.ColorMuted
 		}
-	case s.formPageOpen():
-		if s.model.selected == catNetworkRemoteAccess {
-			footer.notice, footer.ink = s.model.remoteAccess.notice, ui.ColorMuted
-			if strings.Contains(footer.notice, "unavailable:") || strings.Contains(footer.notice, "failed:") {
-				footer.ink = ui.ColorError
-			}
-		}
+
+	}
+	if footer.bar != nil && footer.bar.Empty() {
+		footer.bar = nil
 	}
 	return footer
 }
@@ -1099,7 +1223,7 @@ func (s *WorkspaceSettingsSurface) layoutCatalogActions(ctx ui.LayoutContext, x,
 }
 
 func (s *WorkspaceSettingsSurface) topPad() int {
-	if s.Bounds().H <= 20 && s.dockHeaderInset == 0 {
+	if s.windowed || s.Bounds().H <= 20 && s.dockHeaderInset == 0 {
 		return 0
 	}
 	pad := 1
@@ -1124,10 +1248,15 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 		return
 	}
 	s.paintPageHeader(buf, ox, oy, bg)
+	if s.remoteList() {
+		s.paintRemoteList(buf, ox, oy)
+	} else if s.pairingPage() {
+		s.paintPairing(buf, ox, oy, bg)
+	}
 	muted := s.tokens.Color(ui.ColorMuted)
 	if s.accountsOpen() {
 		contentX, contentW := s.contentRect.X, s.contentRect.W
-		bodyY := s.descriptionRow() + 2
+		bodyY := s.bodyStart()
 		if s.model.accountEditor == nil && len(s.model.accounts) == 0 {
 			s.paintEmptyState(buf, ox+contentX, oy+bodyY+3, contentW, "No accounts yet", "Choose Add account to sign in or use an API key.", bg)
 		} else if s.model.accountEditor == nil && len(s.model.accountRows()) == 0 {
@@ -1160,62 +1289,66 @@ func (s *WorkspaceSettingsSurface) NeedsAnimation() bool {
 // formPageOpen reports whether the content pane shows the shared settings
 // form: an ordinary preference page or the account editor.
 func (s *WorkspaceSettingsSurface) formPageOpen() bool {
-	if s.model == nil || s.agentsOpen() || s.capabilitiesOpen() || s.lspServersOpen() {
+	if s.model == nil || s.remoteList() || s.agentsOpen() || s.capabilitiesOpen() || s.lspServersOpen() {
 		return false
 	}
 	return !s.accountsOpen() || s.model.accountEditor != nil
-}
-
-func (s *WorkspaceSettingsSurface) compactAccountHeader() bool {
-	return s.accountsOpen() && s.model.accountEditor != nil && s.phone() && s.dockHeaderInset == 0
 }
 
 // phone reports the phone layout: 60 usable columns or less. Touch needs
 // visible links there for what a keyboard does with Ctrl+F and Esc.
 func (s *WorkspaceSettingsSurface) phone() bool { return s.Bounds().W <= 60 }
 
-// descriptionRow follows the context row when one is needed. A root
-// Application tab needs only its description; the tab itself is the title.
+// The dock owns the right edge of its title. Other placements put the
+// page actions on the same row as the breadcrumb, never in the gap.
 func (s *WorkspaceSettingsSurface) descriptionRow() int {
-	row := s.topPad()
-	if s.compactAccountHeader() {
-		return row
+	if s.dockHeaderInset > 0 {
+		return s.topPad() + 2
 	}
-	if s.dockHeaderInset > 0 || s.scopeLabel() != "" || len(s.paneTitleParts()) > 1 {
-		row++
+	return s.topPad()
+}
+
+// A title, breadcrumb or compact navigator is followed by one empty row.
+// A plain tab already has a title outside the page. A selection toolbar
+// replaces its padding without moving the collection under the pointer.
+func (s *WorkspaceSettingsSurface) bodyStart() int {
+	y := s.topPad() + 2
+	if s.dockHeaderInset > 0 {
+		if s.showReset() || s.phone() || s.selectionCount() > 0 {
+			y++
+		}
+	} else if !s.windowed && !s.phone() && !s.showReset() && len(s.paneTitleParts()) <= 1 && s.scopeLabel() == "" {
+		y = max(1, s.topPad())
 	}
-	return row
+	if line, _ := s.headerLine(); line != "" && s.selectionCount() == 0 {
+		y++
+	}
+	return y
 }
 
 // paintPageHeader draws only context the tab does not already provide.
 func (s *WorkspaceSettingsSurface) paintPageHeader(buf *surface.CellBuffer, ox, oy int, bg cell.Color) {
 	x, w, y := ox+s.contentRect.X, s.contentRect.W, oy+s.topPad()
-	if w <= 0 {
+	if w <= 0 || !s.groupLink.Bounds().Empty() {
 		return
 	}
 	if label := s.scopeLabel(); label != "" {
-		used := s.breadcrumb.TextWidth()
-		if used > 0 {
-			used += 2
+		used := s.backButton.Bounds().W
+		if title := s.breadcrumb.TextWidth(); title > 0 {
+			used += title + 2
+		} else if nav := s.categoriesLink.Bounds(); !nav.Empty() && nav.Y == s.topPad() {
+			used += nav.W + 2
 		}
-		buf.WriteString(x+used, y, rendering.TruncateVisual(label, max(0, w-used), "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
+		end := w
+		for _, link := range []*headerLink{s.reset, s.findLink} {
+			if r := link.Bounds(); !r.Empty() && r.Y == s.topPad() {
+				end = min(end, r.X-s.contentRect.X-2)
+			}
+		}
+		buf.WriteString(x+used, y, rendering.TruncateVisual(label, max(0, end-used), "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
-	if !s.groupLink.Bounds().Empty() || s.compactAccountHeader() {
-		return
-	}
-	line, ink := s.headerLine()
-	if reset := s.reset.Bounds(); !reset.Empty() {
-		w = max(0, reset.X-s.contentRect.X-2)
-	}
-	if find := s.findLink.Bounds(); !find.Empty() {
-		w = max(0, find.X-s.contentRect.X-2)
-	}
-	if nav := s.categoriesLink.Bounds(); !nav.Empty() {
-		x += nav.W + 2
-		w = max(0, w-nav.W-2)
-	}
-	if line != "" && (rendering.VisibleWidth(line) <= w || ink != ui.ColorMuted || s.model.SaveProgress() != "") {
-		buf.WriteString(x, oy+s.descriptionRow(), rendering.TruncateVisual(line, w, "…"), s.tokens.Color(ink), bg, 0)
+	if line, ink := s.headerLine(); line != "" {
+		buf.WriteString(x, oy+s.bodyStart()-1, rendering.TruncateVisual(line, w, "…"), s.tokens.Color(ink), bg, 0)
 	}
 }
 
@@ -1228,9 +1361,7 @@ func (s *WorkspaceSettingsSurface) scopeLabel() string {
 	return "Workspace: " + s.workspaceName
 }
 
-// headerLine is the line under the title: a value that blocks the automatic
-// save or a failed save first, then what a running save waits for, then the
-// page's purpose.
+// headerLine keeps validation, operation state and workspace provenance on the page.
 func (s *WorkspaceSettingsSurface) headerLine() (string, ui.SemanticColor) {
 	switch {
 	case s.model.saveFailed != "":
@@ -1243,7 +1374,11 @@ func (s *WorkspaceSettingsSurface) headerLine() (string, ui.SemanticColor) {
 	case s.model.Scope() == setting.ScopeApplication && s.model.workspaceOverridesPage(s.model.selected) && !s.editorOpen():
 		return railWorkspaceMarker.Prefix(s.tokens.NerdFont(), "This workspace changes some of these values."), ui.ColorMuted
 	}
-	return s.pageSubtitle(), ui.ColorMuted
+	// Keep changing state in the page, not instructions next to the breadcrumb.
+	if s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.project.Checked() && s.lsp.draft == nil && (s.model.codeTools.inventory.Project.Limited || s.model.codeTools.inventory.Project.State != insight.AssemblyReady)) || s.capabilitiesOpen() && s.capCatalog.detail && s.capCatalog.edit == "" {
+		return s.pageHint(), ui.ColorMuted
+	}
+	return "", ui.ColorMuted
 }
 
 // paintEmptyState draws the shared empty-collection message: a bold line and
@@ -1260,7 +1395,7 @@ func (s *WorkspaceSettingsSurface) paintEmptyState(buf *surface.CellBuffer, x, y
 
 // FieldHint is the current form's help for the shared shell footer. Invalid
 // fields already show their errors next to the value; do not add a competing
-// hint. Collection controls and read-only readers have no field hints.
+// hint. Page guidance is the fallback for collections and navigation.
 func (s *WorkspaceSettingsSurface) FieldHint(focused ui.ComponentID) string {
 	if f := s.finder; f != nil {
 		if item, ok := f.list.Selected(); ok {
@@ -1269,12 +1404,24 @@ func (s *WorkspaceSettingsSurface) FieldHint(focused ui.ComponentID) string {
 		return ""
 	}
 	form := s.activeForm()
+	if s.remoteAdmin() && s.model.saveFailed != "" {
+		return s.model.saveFailed
+	}
+	if s.remoteList() {
+		if s.remoteTab() == "https" {
+			return "Open a certificate to check its identity and use it."
+		}
+		return "Enter shows details. Shift+F10 opens actions."
+	}
 	if form == nil || form.ID() != focused {
-		return ""
+		return s.pageHint()
 	}
 	field := form.HelpField()
-	if field == nil || field.HasErrors() || field.DescriptionImportant {
+	if field != nil && field.HasErrors() {
 		return ""
+	}
+	if field == nil || field.DescriptionImportant || field.Description == "" {
+		return s.pageHint()
 	}
 	return field.Description
 }
@@ -1322,18 +1469,66 @@ func (s *WorkspaceSettingsSurface) Handle(ctx ui.EventContext, evt ui.Event) ui.
 		}
 		return ui.EventResult{}
 	}
+	if s.remoteList() {
+		switch evt.Key.Code {
+		case tea.KeyTab:
+			if evt.Key.Mod.Contains(tea.ModShift) {
+				s.focusID(s.remote.search.ID())
+			} else {
+				s.focusID(s.remote.actions.ID())
+			}
+			return remoteChanged(nil)
+		case tea.KeyDelete:
+			return s.remoteCatalogAction(ui.Action{ID: "settings.remote.remove"})
+		case tea.KeyF5:
+			return s.remoteCatalogAction(ui.Action{ID: "settings.remote.reload"})
+		}
+	}
 	if evt.Key.Code == tea.KeyEsc {
 		return s.cancelSettings()
 	}
 	return ui.EventResult{}
 }
 
-func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+// HandleAction routes actions from the mounted controls to their Settings page.
+func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
 	if s.model != nil && s.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
 	if strings.HasPrefix(string(action.ID), "settings.capability.") {
 		return s.capCatalog.HandleAction(ui.EventContext{}, action)
+	}
+	if action.ID == "settings.certificate.clear-ca" || action.ID == "settings.certificate.clear-client" {
+		return s.clearCertificateFiles(action.ID == "settings.certificate.clear-client")
+	}
+	if field, ok := strings.CutPrefix(string(action.ID), pickCertificatePrefix); ok {
+		return s.certificateFileChoice(field)
+	}
+	if s.remoteAdmin() {
+		switch action.ID {
+		case "settings.remote.copy-link":
+			r := &s.model.remoteAccess
+			if s.pairingPage() && r.listening() && r.view.Pairing.Open && len(r.view.Pairing.Requests) == 0 && !r.busy && s.remote.pairing.seconds > 0 {
+				return ui.EventResult{Handled: true, Cmd: ctx.CopyText(r.view.URL)}
+			}
+			return ui.EventResult{Handled: true}
+		case "tabs.activate":
+			if s.pairingPage() {
+				return ui.EventResult{Handled: true}
+			}
+			id, _ := action.Payload.(string)
+			return s.switchRemoteTab(id, s.remote.tabs.ActivatedByPointer())
+		case "tabs.enter":
+			s.FocusForm()
+			return remoteChanged(nil)
+		case "form.exit.backward", "form.exit.forward":
+			if s.pairingPage() || s.footer().bar != nil && action.ID == "form.exit.forward" {
+				s.FocusActions()
+			} else {
+				s.focusID(s.remote.tabs.ID())
+			}
+			return remoteChanged(nil)
+		}
 	}
 	if strings.HasPrefix(string(action.ID), "settings.remote.") {
 		return s.handleRemoteAccessAction(action)
@@ -1342,6 +1537,13 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		return s.handleCodeToolsAction(action)
 	}
 	switch action.ID {
+	case ui.ActionToggleSection:
+		if form := s.activeForm(); form != nil {
+			id, _ := action.Payload.(string)
+			form.ToggleSection(id)
+			s.focusID(form.ID())
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	case "settings.group":
 		if first := s.firstMarked(); first != "" {
 			return s.requestRowMenu(first)
@@ -1397,14 +1599,6 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 		}
 		return ui.EventResult{Handled: true, Invalidate: invalidate}
-	case "settings.account.advanced":
-		if s.accountsOpen() && s.model.accountEditor != nil && !s.model.accountBusy {
-			s.model.accountEditor.advanced = true
-			s.refreshForm()
-			s.form.FocusField(accountFieldAuthType)
-			s.FocusForm()
-		}
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	case "settings.account.connect":
 		id, _ := action.Payload.(string)
 		if s.accountsOpen() && s.model.chooseAccountConnection(strings.TrimPrefix(id, accountConnectPrefix)) {
@@ -1424,7 +1618,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 	case "settings.account.edit":
 		return s.openAccountEditor(false, "")
 	case "settings.account.cancel-edit":
-		return s.cancelAccountEdit()
+		return s.backTo(0)
 	case "settings.account.commit":
 		if s.model.accountBusy || s.model.authWaitingID != "" || s.model.accountEditor != nil && s.model.accountEditor.connecting {
 			return ui.EventResult{Handled: true}
@@ -1435,10 +1629,6 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 			if edit := s.model.accountEditor; edit != nil {
 				for _, field := range s.model.categories[catAccounts].Form.Fields() {
 					if field.HasErrors() {
-						if s.form.Field(field.ID) == nil {
-							edit.advanced = true
-							s.refreshForm()
-						}
 						s.form.FocusField(field.ID)
 						s.FocusForm()
 						break
@@ -1796,17 +1986,8 @@ func (s *WorkspaceSettingsSurface) closeDraftsRelevant(msg PromptMsg) bool {
 		reflect.DeepEqual(formDraftBytes(s.model.capabilityDraft), msg.capabilityDraft)
 }
 
-// cancelAccountEdit is the account editor's Back and Esc. It leaves
-// Advanced, then the second wizard step, then discards the editor's changes
-// and returns to the account list.
+// cancelAccountEdit returns to the connection choice or the account list.
 func (s *WorkspaceSettingsSurface) cancelAccountEdit() ui.EventResult {
-	if e := s.model.accountEditor; e != nil && e.advanced {
-		e.advanced = false
-		s.refreshForm()
-		s.form.FocusField("account-options")
-		s.FocusForm()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}
-	}
 	if s.model.accountBusy {
 		return ui.EventResult{Handled: true}
 	}
@@ -1852,6 +2033,9 @@ func (s *WorkspaceSettingsSurface) backTo(index int) ui.EventResult {
 func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
 	if s.finder != nil {
 		return s.endFind(false)
+	}
+	if s.remoteDetail() {
+		return s.remoteCatalogAction(ui.Action{ID: "settings.remote.back"})
 	}
 	if s.capabilitiesOpen() && (s.capCatalog.detail || s.capCatalog.edit != "") {
 		return s.capCatalog.back()

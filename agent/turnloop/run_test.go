@@ -817,6 +817,55 @@ func TestRunContainsToolPanicAndContinuesTheLoop(t *testing.T) {
 	}
 }
 
+func TestRunNeverWaitsForChatRankingAndJoinsOnSteeringOrExit(t *testing.T) {
+	for _, steer := range []bool{false, true} {
+		server := providersim.New(t)
+		input := make(chan RuntimeMessage, 1)
+		var requests atomic.Int32
+		server.Respond(func(req providersim.Request) providersim.Turn {
+			n := requests.Add(1)
+			if strings.Contains(conversationText(req.Conversation), "obsolete ranking") {
+				t.Error("discarded selection reached the provider")
+			}
+			if n <= 2 {
+				return providersim.CallTools(providersim.ToolCall{ID: fmt.Sprintf("call%d", n), Name: "read_file", Arguments: `{"path":"file"}`})
+			}
+			if steer && n == 3 {
+				input <- RuntimeMessage{Message: provider.NewTextMessage("user", "new task")}
+			}
+			return providersim.Text("finished")
+		})
+		p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
+		a := newTestAgent(t, p, "test-model")
+		a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+			return tools.ToolResult{Content: "contents"}, nil
+		}
+		var started, joined, admitted atomic.Int32
+		a.RankActionMemories = func(ctx context.Context, _ int, _, _ []provider.ChatMessage) (*MemoryRanking, error) {
+			started.Add(1)
+			return StartMemoryRanking(ctx, true, func(job context.Context) (func() (string, error), error) {
+				<-job.Done()
+				joined.Add(1)
+				return func() (string, error) {
+					admitted.Add(1)
+					return "obsolete ranking", nil
+				}, nil
+			}), nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		a.Run(ctx, []provider.ChatMessage{provider.NewTextMessage("user", "start")}, "system", nil, nil, "session", input)
+		err := ctx.Err()
+		cancel()
+		want := int32(3)
+		if steer {
+			want++
+		}
+		if err != nil || requests.Load() != want || started.Load() != 1 || joined.Load() != 1 || admitted.Load() != 0 {
+			t.Fatalf("steer=%v err=%v requests=%d started=%d joined=%d admitted=%d", steer, err, requests.Load(), started.Load(), joined.Load(), admitted.Load())
+		}
+	}
+}
+
 func TestRunAppendsToolRoundWithoutSyntheticRuntimeMessages(t *testing.T) {
 	server := providersim.New(t)
 	server.Script(providersim.CallTools(providersim.ToolCall{ID: "call_1", Name: "read_file", Arguments: `{"path":"main.go"}`}), providersim.Text("finished"))
