@@ -170,6 +170,22 @@ func TestContextMenuSearchRunsARowInAClosedSubmenu(t *testing.T) {
 	}
 }
 
+func TestContextMenuClickClearRestoresMenuSize(t *testing.T) {
+	app, ran, _, _ := openCascade(t, 10, 5)
+	_, fw, cw := app.contextMenuLevel(0)
+	_, full := fw.Size()
+	menuKey(app, 'z')
+	w, filtered := fw.Size()
+	cw.Host().Resize(w, filtered)
+	cw.Host().Layout()
+	field, _ := cw.Host().ScreenRect(ui.ContextMenuFilterID)
+	x, y := fw.Position()
+	app.dispatchMouseClick(tea.MouseClickMsg{X: x + field.X + field.W - 2, Y: y + field.Y, Button: tea.MouseLeft})
+	if _, got := fw.Size(); got != full || filtered >= full || ui.ContextMenuQuery(cw) != "" || *ran != "" || !levelWindowOpen(app, 0) {
+		t.Fatalf("menu heights %d → %d → %d, query=%q action=%q", full, filtered, got, ui.ContextMenuQuery(cw), *ran)
+	}
+}
+
 // Esc first clears the search; only then does it close the menu.
 func TestContextMenuEscClearsSearchFirst(t *testing.T) {
 	app, _, _, _ := openCascade(t, 10, 5)

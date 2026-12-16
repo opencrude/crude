@@ -479,6 +479,30 @@ func TestNativeFolderTreeActivationAndPathFieldMouse(t *testing.T) {
 	}
 }
 
+func TestSearchResultsKeyboardRoundTrip(t *testing.T) {
+	m := fixture(t, &fakeStartup{catalog: func(_ context.Context, root string, _ bool) (pathbrowse.Catalog, error) {
+		return pathbrowse.Catalog{Root: root, Entries: []fastwalk.Entry{
+			{Name: "yekaan", Path: filepath.Join(root, "Desktop", "yekaan"), Relative: "Desktop/yekaan", IsDir: true},
+			{Name: "yekaan", Path: filepath.Join(root, "Documents", "nested", "yekaan"), Relative: "Documents/nested/yekaan", IsDir: true},
+		}}, nil
+	}}, false)
+	send(t, m, key(tea.KeyEnter))
+	send(t, m, tea.KeyPressMsg{Code: 'y', Text: "yekaan"})
+	send(t, m, key(tea.KeyTab))
+	if m.host.Focused() != filepicker.ListID || m.picker.FocusedPath() != filepath.Join(m.picker.Current(), "Desktop", "yekaan") {
+		t.Fatalf("Tab did not enter the first match: %s %s", m.host.Focused(), m.picker.FocusedPath())
+	}
+	send(t, m, key(tea.KeyUp))
+	if m.host.Focused() != filepicker.FilterID || !strings.Contains(paintText(m), "yekaan") {
+		t.Fatal("Up did not restore the query")
+	}
+	send(t, m, key(tea.KeyDown))
+	send(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.host.Focused() != filepicker.FilterID {
+		t.Fatal("Shift+Tab did not return to the search field")
+	}
+}
+
 func TestSearchFailureAndSupersededBrowse(t *testing.T) {
 	f := &fakeStartup{catalog: func(context.Context, string, bool) (pathbrowse.Catalog, error) {
 		return pathbrowse.Catalog{}, errors.New("catalog unavailable")

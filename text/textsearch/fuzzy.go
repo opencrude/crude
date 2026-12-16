@@ -57,8 +57,8 @@ func CompileFuzzy(query string, caseSensitive bool) *FuzzyMatcher {
 // rule: whitespace separates terms, and every term must match. Each term must
 // match inside one whitespace-delimited token of value, so a phrase never
 // assembles a hit from letters scattered across unrelated prose words. Exact
-// substrings always qualify; scattered suggestions must earn at least fzf's
-// neutral ungapped score (16 per rune), so gap penalties can reject weak hits.
+// substrings always qualify. Scattered suggestions must start at a word
+// boundary and earn at least fzf's neutral ungapped score (16 per rune).
 // The score is the sum of the term scores. Positions are sorted, distinct source
 // rune indices, never layout columns or replacement spans.
 func Fuzzy(value, query string, caseSensitive bool) (positions []int, score int, ok bool) {
@@ -167,15 +167,55 @@ func fuzzyToken(value string, pattern []rune, caseSensitive bool, scratch *fuzzy
 	}
 	positions = append([]int(nil), (*indices)...)
 	sort.Ints(positions)
-	contiguous := true
-	for i := 1; i < len(positions); i++ {
-		if positions[i] != positions[i-1]+1 {
-			contiguous = false
-			break
+	if positions[len(positions)-1]-positions[0]+1 != len(pattern) {
+		// fzf can score a scattered alignment above a literal infix.
+		// Keep the literal evidence, including its actual highlight range.
+		exact, _ := algo.ExactMatchNaive(caseSensitive, false, true, &input, pattern, false, scratch.slab)
+		if exact.Start >= 0 {
+			for i := range positions {
+				positions[i] = exact.Start + i
+			}
+			return positions, exact.Score, true
+		}
+		if result.Score < 16*len(pattern) || !usefulAbbreviation(&input, positions) {
+			return nil, 0, false
 		}
 	}
-	if !contiguous && result.Score < 16*len(pattern) {
-		return nil, 0, false
-	}
 	return positions, result.Score, true
+}
+
+// usefulAbbreviation distinguishes word initials and compact omissions from
+// accidental matches across unrelated parts of a long identifier.
+func usefulAbbreviation(input *util.Chars, positions []int) bool {
+	wordStart := func(i int) bool {
+		if i == 0 {
+			return true
+		}
+		prev, curr := input.Get(i-1), input.Get(i)
+		return !unicode.IsLetter(prev) && !unicode.IsDigit(prev) ||
+			unicode.IsLower(prev) && unicode.IsUpper(curr)
+	}
+	if !wordStart(positions[0]) {
+		return false
+	}
+	// Short mnemonics (mn → main) and dense spellings may skip letters.
+	skipped := positions[len(positions)-1] - positions[0] + 1 - len(positions)
+	if len(positions) <= 3 || skipped <= len(positions)/2 {
+		return true
+	}
+	// Longer jumps must pick up a new word at its beginning, not in
+	// the middle. Within a word, allow contractions such as ws in wsreg.
+	anotherWord := false
+	for i := 1; i < len(positions); i++ {
+		if wordStart(positions[i]) {
+			anotherWord = true
+			continue
+		}
+		for j := positions[i-1] + 1; j < positions[i]; j++ {
+			if wordStart(j) {
+				return false
+			}
+		}
+	}
+	return anotherWord
 }

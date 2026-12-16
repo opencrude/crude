@@ -272,9 +272,13 @@ func (tab *repositoryTab) setItems(stable bool) {
 		items = append(items, ui.ListItem{ID: row.Root, Label: row.name(), Detail: repositoryLabel(row.Branch), Payload: row})
 	}
 	if query != "" {
+		penalty := func(i int) int {
+			row := items[i].Payload.(RepositoryRow)
+			return match.CasePenalty(row.Path, row.Name, row.Branch)
+		}
 		textsearch.SortTree(items, func(i int) int {
 			return textsearch.FolderDepth(items[i].Payload.(RepositoryRow).Path)
-		}, nil)
+		}, func(i, j int) bool { return penalty(i) < penalty(j) })
 	}
 	tab.shown = len(items)
 	if len(items) == 0 {

@@ -49,7 +49,7 @@ func (s *Screen) FolderMenu(host *ui.Host, x, y int, dispatch func(tea.Cmd), cop
 		if path == s.current {
 			s.ClearSelection()
 		} else {
-			s.model.Select(path)
+			s.model.SetCursorIndex(s.model.ScrollOffset() + row)
 		}
 		if s.FocusedPath() != path {
 			return ui.EventResult{}

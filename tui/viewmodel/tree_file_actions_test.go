@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/shelltree"
+	"crude/tui/ui"
 	"crude/types/setting"
 )
 
@@ -160,10 +161,11 @@ func TestTreeSearchShallowFirstFromFilterToEditor(t *testing.T) {
 				_ = app.View()
 			}
 			_, near := editorTreePoint(t, app, "notes.txt")
+			_, parent := editorTreePoint(t, app, "manual")
 			_, deep := editorTreePoint(t, app, "guide.txt")
 			tree, _ := app.rootHost.ScreenRect(shelltree.TreeID)
-			if near != tree.Y || deep <= near {
-				t.Fatalf("tree starts at %d, notes.txt at %d, manual/guide.txt at %d", tree.Y, near, deep)
+			if near != tree.Y || parent <= near || deep != parent+1 {
+				t.Fatalf("tree starts at %d, notes.txt at %d, manual at %d, guide.txt at %d", tree.Y, near, parent, deep)
 			}
 			_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			runAppCommand(t, app, cmd)
@@ -171,6 +173,47 @@ func TestTreeSearchShallowFirstFromFilterToEditor(t *testing.T) {
 				t.Fatal("Enter did not open the first painted match")
 			}
 		})
+	}
+}
+
+func TestTreeSearchKeyboardRoundTrip(t *testing.T) {
+	app, root := treeActionsApp(t)
+	app.setFocusTree()
+	key := func(k tea.KeyPressMsg) {
+		t.Helper()
+		_, cmd := app.Update(k)
+		runAppCommand(t, app, cmd)
+		_ = app.View()
+	}
+	key(tea.KeyPressMsg{Code: tea.KeyTab})
+	if app.rootHost.Focused() != shelltree.FilterID {
+		t.Fatal("Tab from the unfiltered tree did not reach search")
+	}
+	for _, ch := range "txt" {
+		key(tea.KeyPressMsg{Code: ch, Text: string(ch)})
+	}
+	for _, step := range []struct {
+		code rune
+		want ui.ComponentID
+	}{
+		{tea.KeyDown, shelltree.TreeID},
+		{tea.KeyDown, shelltree.TreeID},
+		{tea.KeyTab, shelltree.FilterID},
+		{tea.KeyTab, shelltree.TreeID},
+		{tea.KeyUp, shelltree.FilterID},
+	} {
+		key(tea.KeyPressMsg{Code: step.code})
+		if got := app.rootHost.Focused(); got != step.want {
+			t.Fatalf("key %d: focus=%q, want %q", step.code, got, step.want)
+		}
+	}
+	key(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if app.rootHost.Focused() != shelltree.TreeID {
+		t.Fatal("Shift+Tab did not return to results")
+	}
+	key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if app.EditorState.Tabs[filepath.Join(root, "notes.txt")] == nil {
+		t.Fatal("returning to results did not open the first match")
 	}
 }
 
@@ -259,7 +302,7 @@ func TestTreeContextActionsFollowTheClickedFile(t *testing.T) {
 				if app.Tree.Model.NodeByPath(filepath.Join(root, filepath.FromSlash(relative))) != nil {
 					t.Fatal("search fixture already has the file in the main tree")
 				}
-				cmd := app.beginTreePathSearch(name)
+				cmd := app.beginTreePathSearch("txt")
 				if cmd == nil {
 					t.Fatal("path search did not start")
 				}
@@ -292,6 +335,13 @@ func TestTreeContextActionsFollowTheClickedFile(t *testing.T) {
 				}
 			}
 			saved := func(msg tea.Msg) bool { _, ok := msg.(fileLanguageSavedMsg); return ok }
+			if pointer {
+				rightClick("manual")
+				menuItem(t, app.LastContextMenu, "New file")
+				paneChooseMenu(t, app, "Collapse folder", true)
+				rightClick("manual")
+				paneChooseMenu(t, app, "Expand folder", true)
+			}
 			rightClick(name)
 			paneRequireMenuBounds(t, app)
 			paneChooseMenu(t, app, "Language", pointer)

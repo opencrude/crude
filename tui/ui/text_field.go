@@ -22,6 +22,7 @@ type TextField struct {
 	promptFG    cell.Color
 	promptFGSet bool
 	promptAtEnd bool
+	search      bool
 	readOnly    bool
 	disabled    bool
 	password    bool
@@ -64,6 +65,16 @@ func NewTextField(id ComponentID, tokens *TokenSet) *TextField {
 		submitID: "input.submit",
 		tokens:   tokens,
 	}
+}
+
+// Search controls and bound popup queries use the same prompt and hit area.
+// Ordinary text fields, including replacement text, have no clear action.
+func newSearchInput(id ComponentID, tokens *TokenSet) *TextField {
+	t := NewTextField(id, tokens)
+	t.search = true
+	t.promptAtEnd = true
+	t.prompt = SearchGlyphEnd(tokens)
+	return t
 }
 
 // SetTokens updates the theme token set.
@@ -229,12 +240,33 @@ func (t *TextField) Layout(_ LayoutContext, r Rect) {
 	}
 }
 
+func (t *TextField) canClearQuery() bool {
+	return t.search && !t.readOnly && !t.disabled && t.edit.Len() != 0
+}
+
+func (t *TextField) visiblePrompt() string {
+	if !t.canClearQuery() {
+		return t.prompt
+	}
+	if t.promptAtEnd {
+		return " × "
+	}
+	return "× "
+}
+
 func (t *TextField) promptWidth() int {
-	w := rendering.VisibleWidth(t.prompt)
+	w := rendering.VisibleWidth(t.visiblePrompt())
 	if w >= t.Bounds().W {
 		return 0 // Keep space for the value and caret before showing a prompt.
 	}
 	return w
+}
+
+func (t *TextField) promptX(width int) int {
+	if t.promptAtEnd {
+		return t.Bounds().W - width
+	}
+	return 0
 }
 
 func (t *TextField) contentX() int {
@@ -324,11 +356,7 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 		} else if t.tokens != nil {
 			pf = t.tokens.Color(ColorAccent)
 		}
-		px := x
-		if t.promptAtEnd {
-			px = x + r.W - promptW
-		}
-		buf.WriteString(px, y, t.prompt, pf, bg, 0)
+		buf.WriteString(x+t.promptX(promptW), y, t.visiblePrompt(), pf, bg, 0)
 	}
 
 	cw := t.contentWidth()
@@ -487,6 +515,15 @@ func (t *TextField) Handle(ctx EventContext, evt Event) EventResult {
 	case EventMouseClick:
 		if evt.MouseClick.Button != tea.MouseLeft {
 			return EventResult{}
+		}
+		if t.canClearQuery() {
+			width := t.promptWidth()
+			x := t.promptX(width)
+			if ctx.LocalX >= x && ctx.LocalX < x+width && ctx.LocalY == 0 {
+				t.lastClickTime = time.Time{}
+				t.ClearWithHistory()
+				return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
+			}
 		}
 		lx := ctx.LocalX - t.contentX()
 		if t.promptAtEnd && t.promptWidth() > 0 && ctx.LocalX >= t.Bounds().W-t.promptWidth() {

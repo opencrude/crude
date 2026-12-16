@@ -494,6 +494,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The shared action bar owns its individual buttons and Tab/Shift+Tab
 		// between them. Do not steal those keys at the page boundary.
 		if v.Code == tea.KeyTab && !m.picker.CreatingFolder() && (m.root.mode != picking || m.host.Focused() != filepicker.ActionsID) {
+			if m.root.mode == picking && m.picker.SearchTab(m.host.Focused(), v.Mod.Contains(tea.ModShift)) {
+				return m, nil
+			}
 			m.cycleFocus(v.Mod.Contains(tea.ModShift))
 			return m, nil
 		}
@@ -506,8 +509,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyTab && m.root.mode == picking && !m.picker.CreatingFolder() && previousFocus == filepicker.ActionsID && m.host.Focused() != previousFocus {
 		// The picker has finished traversing its own action buttons. Rejoin
 		// this page's cycle so path controls and the issue reader stay reachable.
-		m.host.Focus(previousFocus)
-		m.cycleFocus(key.Mod.Contains(tea.ModShift))
+		if m.host.Focused() != filepicker.NewFolderID {
+			m.host.Focus(previousFocus)
+			m.cycleFocus(key.Mod.Contains(tea.ModShift))
+		}
 	}
 	if r.Action != nil {
 		switch r.Action.ID {
@@ -723,7 +728,7 @@ func (m *Model) search(v filepicker.SearchMsg) tea.Cmd {
 		var model *filetree.Model
 		var items []ui.TreeItem
 		if err == nil {
-			model = filetree.NewPickerSearchModel(root, true, filetree.RankPathEntries(cat.Entries, v.Query))
+			model = filetree.NewSearchModel(root, filetree.ModelOptions{DirectoriesOnly: true}, filetree.RankPathEntries(cat.Entries, v.Query))
 			model.SetShowHidden(hidden)
 			items = filetree.TreeItems(model)
 		}

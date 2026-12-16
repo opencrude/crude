@@ -15,7 +15,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/text/textsearch"
 	"crude/tui/ui"
 	"crude/workspace/pathbrowse"
 )
@@ -51,9 +50,10 @@ type DiagCounts struct {
 type TreeNode struct {
 	// Name is the display name (filename without path).
 	Name string
-	// searchParent provides location context for a flat search result.
-	searchParent string
-	searchRank   int // catalog order, or negative match score for an in-memory filter
+	// A repeated search branch has its own guides but the same path state.
+	source      *TreeNode
+	contextOnly bool
+	searchLeaf  bool
 
 	// Path is the absolute file system path.
 	Path string
@@ -302,9 +302,19 @@ func (node *TreeNode) HasChildren() bool {
 	return len(node.Children) > 0
 }
 
+// CanDisclose reports whether this occurrence can show children. A matching
+// folder may have children only under a later occurrence in the search.
+func (node *TreeNode) CanDisclose() bool { return node.IsDir && !node.searchLeaf }
+
 // ---------------------------------------------------------------------------
 // FileTreeModel
 // ---------------------------------------------------------------------------
+
+type browseCursor struct {
+	path    string
+	offset  int
+	cleared bool
+}
 
 // Model is the core data model for the file tree.
 //
@@ -339,7 +349,7 @@ type Model struct {
 	// it directly to the loop variable.
 	Hover ui.Hover
 
-	// visibleNodes is in browsing order, or in search rank order during a query.
+	// visibleNodes is a flattened, depth-first list of currently visible nodes.
 	visibleNodes []*TreeNode
 	// maxVisibleDepth is derived with visibleNodes; row painters use it to
 	// keep one consistent guide width for the whole tree at each viewport width.
@@ -352,9 +362,9 @@ type Model struct {
 	// active fuzzy filter. Rebuilt by applyFilterState on every SetFilter.
 	filterMatchPos map[string][]int
 
-	// filterSubtree maps node path → true when the node or any descendant
-	// matches the active filter. Drives visibility and auto-expansion.
-	filterSubtree map[string]bool
+	// filterChildren keeps search order separate from the loaded browsing tree.
+	filterChildren map[*TreeNode][]*TreeNode
+	filterAnchor   *browseCursor
 
 	// filterAutoExpanded records directories the filter expanded so
 	// clearing the filter restores their collapsed state.
@@ -1039,6 +1049,9 @@ func (m *Model) SelectedNode() *TreeNode {
 	if m.selectedPath == "" {
 		return nil
 	}
+	if i := m.cursorIndex; i >= 0 && i < len(m.visibleNodes) && m.visibleNodes[i].Path == m.selectedPath {
+		return m.visibleNodes[i]
+	}
 	return m.nodes[m.selectedPath]
 }
 
@@ -1058,9 +1071,14 @@ func (m *Model) ClearSelection() {
 
 // rebuildVisibleNodes rebuilds the flattened visible-nodes list.
 //
-// Browsing walks expanded directories depth-first. A search projects only
-// matching nodes and orders them independently of the traversal.
+// It walks the tree depth-first, descending only into expanded directories.
+// Filtered nodes are excluded unless they have children that match the
+// filter. Hidden nodes are excluded when showHidden is false.
 func (m *Model) rebuildVisibleNodes() {
+	var occurrence *TreeNode
+	if i := m.cursorIndex; m.filterChildren != nil && i >= 0 && i < len(m.visibleNodes) {
+		occurrence = m.visibleNodes[i]
+	}
 	m.visibleNodes = m.visibleNodes[:0] // reuse backing array
 	m.maxVisibleDepth = 0
 	if m.Root != nil {
@@ -1069,19 +1087,19 @@ func (m *Model) rebuildVisibleNodes() {
 		m.Root.IsExpanded = true
 	}
 
-	m.walkVisible(m.Root, m.filterPattern() != "")
-	if m.filterMatchPos != nil {
-		textsearch.SortTree(m.visibleNodes, func(i int) int { return m.visibleNodes[i].Depth }, func(i, j int) bool {
-			return m.visibleNodes[i].searchRank < m.visibleNodes[j].searchRank
-		})
-		for i, node := range m.visibleNodes {
-			node.hasVisibleSiblingAfter = i+1 < len(m.visibleNodes)
-		}
-		m.maxVisibleDepth = 0
-	}
+	m.walkVisible(m.Root)
 
 	m.recomputeAggregateStatuses()
 	m.recomputeAggregateDiagnostics()
+	if occurrence != nil && occurrence.source != nil {
+		for i, row := range m.visibleNodes {
+			if row == occurrence {
+				m.setCursorIndexLocked(i)
+				m.clampViewportLocked()
+				return
+			}
+		}
+	}
 	m.reconcileSelectionLocked()
 }
 
@@ -1212,25 +1230,28 @@ func (m *Model) clampScrollRangeLocked(vh int) {
 }
 
 // walkVisible appends projected rows depth-first, omitting the workspace root.
-// During in-memory search, skip branches known not to contain a match.
 // Its return value lets each parent link only the siblings that are shown.
-func (m *Model) walkVisible(node *TreeNode, filter bool) bool {
+func (m *Model) walkVisible(node *TreeNode) bool {
 	if node == nil || (node.Hidden && !m.showHidden) {
 		return false
 	}
-	if filter && !m.filterSubtree[node.Path] {
-		return false
+	if node.source != nil {
+		node.IsExpanded = node.source.IsExpanded
 	}
+	node.searchLeaf = node.IsDir && m.filterChildren != nil && len(m.filterChildren[node]) == 0
 	node.hasVisibleSiblingAfter = false
-	_, hit := m.filterMatchPos[node.Path]
-	if node != m.Root && (m.filterMatchPos == nil || hit) {
+	if node != m.Root {
 		m.visibleNodes = append(m.visibleNodes, node)
 		m.maxVisibleDepth = max(m.maxVisibleDepth, node.Depth)
 	}
 	if node.IsDir && node.IsExpanded {
 		var previous *TreeNode
-		for _, child := range node.Children {
-			if !m.walkVisible(child, filter) {
+		children := node.Children
+		if m.filterChildren != nil {
+			children = m.filterChildren[node]
+		}
+		for _, child := range children {
+			if !m.walkVisible(child) {
 				continue
 			}
 			if previous != nil {
@@ -1247,86 +1268,20 @@ func (m *Model) walkVisible(node *TreeNode, filter bool) bool {
 // keystrokes progressively deepen coverage without unbounded scans.
 const filterLoadBudget = 512
 
-// applyFilterState recomputes fuzzy-match memo maps for the current pattern
-// and auto-expands every directory whose subtree contains a match, recording
-// previously-collapsed ones so an empty pattern restores them.
+// applyFilterState reveals only the paths to ranked matches. Recompute the
+// temporary expansion for each query without changing the saved folder order.
 // Must be called with m.mu held.
 func (m *Model) applyFilterState() {
-	pattern := m.filterPattern()
-	for path := range m.filterMatchPos {
+	for _, path := range m.filterAutoExpanded {
 		if node := m.nodes[path]; node != nil {
-			node.searchParent, node.searchRank = "", 0
+			node.IsExpanded = false
 		}
 	}
-	if pattern == "" {
-		for _, path := range m.filterAutoExpanded {
-			if n, ok := m.nodes[path]; ok && n.IsDir && n != m.Root {
-				n.IsExpanded = false
-			}
-		}
-		m.filterAutoExpanded = nil
-		m.filterMatchPos = nil
-		m.filterSubtree = nil
-		return
-	}
-	m.filterMatchPos = make(map[string][]int)
-	m.filterSubtree = make(map[string]bool)
-	budget := filterLoadBudget
-	m.computeFilterMatches(m.Root, textsearch.CompileFilter(pattern), &budget)
-	m.autoExpandFilterMatches(m.Root)
-}
-
-// computeFilterMatches fills filterMatchPos/filterSubtree for node's subtree,
-// lazily loading unloaded directories while budget lasts. Returns true when
-// the subtree (including node itself) contains a match. The root node never
-// self-matches; matching the workspace name would defeat the filter.
-func (m *Model) computeFilterMatches(node *TreeNode, pattern textsearch.Filter, budget *int) bool {
-	if node == nil || (node.Hidden && !m.showHidden) {
-		return false
-	}
-	any := false
-	if node != m.Root {
-		if pos, score, ok := pattern.Positions(node.Name); ok {
-			node.searchRank = -score
-			if node.Parent != m.Root {
-				node.searchParent, _ = pathbrowse.Descendant(m.rootPath, node.Parent.Path)
-			}
-			m.filterMatchPos[node.Path] = pos
-			any = true
-		}
-	}
-	if node.IsDir {
-		if node.Children == nil && m.directoryLoader == nil && *budget > 0 {
-			*budget--
-			_ = m.loadDirectory(node)
-		}
-		for _, child := range node.Children {
-			if m.computeFilterMatches(child, pattern, budget) {
-				any = true
-			}
-		}
-	}
-	if any {
-		m.filterSubtree[node.Path] = true
-	}
-	return any
-}
-
-// autoExpandFilterMatches expands every directory whose subtree matched so
-// filtered rows are reachable, recording directories that were collapsed.
-func (m *Model) autoExpandFilterMatches(node *TreeNode) {
-	if node == nil || !node.IsDir || (node.Hidden && !m.showHidden) {
-		return
-	}
-	if !m.filterSubtree[node.Path] {
-		return
-	}
-	if !node.IsExpanded {
-		node.IsExpanded = true
-		m.filterAutoExpanded = append(m.filterAutoExpanded, node.Path)
-	}
-	for _, child := range node.Children {
-		m.autoExpandFilterMatches(child)
+	m.filterAutoExpanded = nil
+	m.filterMatchPos = nil
+	m.filterChildren = nil
+	if pattern := strings.TrimSpace(m.filterPattern()); pattern != "" {
+		m.filterLoadedTree(pattern)
 	}
 }
 
@@ -1344,8 +1299,8 @@ func (m *Model) filterPattern() string {
 // SetFilter sets a case-insensitive fuzzy filter pattern and rebuilds the
 // visible nodes list.
 //
-// During a query only matches are rows. Their real parents remain in the
-// model, and clearing the query restores browsing and prior disclosure.
+// Only matches and their ancestors are shown. Clearing the query restores
+// folders expanded solely to reveal a match.
 func (m *Model) SetFilter(pattern string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1353,13 +1308,67 @@ func (m *Model) SetFilter(pattern string) {
 	if m.filterEd == nil {
 		m.filterEd = ui.NewTextEdit()
 	}
+	// Local matches replace the cursor before a recursive search arrives.
+	// Clearing either projection must return to the original browse target,
+	// including an explicitly unselected folder root.
+	if strings.TrimSpace(pattern) == "" {
+		if anchor := m.filterAnchor; anchor != nil {
+			m.selectedPath, m.scrollOffset, m.selectionCleared = anchor.path, anchor.offset, anchor.cleared
+			m.filterAnchor = nil
+		}
+	} else if m.filterAnchor == nil {
+		m.filterAnchor = &browseCursor{m.selectedPath, m.scrollOffset, m.selectionCleared}
+	}
 	m.filterEd.SetValue(pattern)
 	m.applyFilterState()
 	m.rebuildVisibleNodes()
 
-	if m.filterPattern() != "" && len(m.visibleNodes) > 0 {
-		m.setCursorIndexLocked(0)
+	if m.filterPattern() != "" {
+		m.selectFirstMatch()
 	}
+}
+
+// AtSearchStart reports whether Up can return to the search field. Left
+// still reaches a parent above the first hit, including the first tree row.
+func (m *Model) AtSearchStart() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cursorIndex == 0 || m.cursorIndex == m.firstMatchIndexLocked()
+}
+
+func (m *Model) firstMatchIndexLocked() int {
+	if len(m.filterMatchPos) == 0 {
+		return -1
+	}
+	for i, node := range m.visibleNodes {
+		// Path-only matches can have no highlights in the basename.
+		if _, ok := m.filterMatchPos[node.Path]; ok && !node.contextOnly {
+			return i
+		}
+	}
+	return -1
+}
+
+// SelectFirstMatch starts keyboard navigation at the same hit as a new query.
+func (m *Model) SelectFirstMatch() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.selectFirstMatch()
+}
+
+func (m *Model) selectFirstMatch() {
+	if i := m.firstMatchIndexLocked(); i >= 0 {
+		m.scrollOffset = 0
+		m.setCursorIndexLocked(i)
+		m.clampViewportLocked()
+	}
+}
+
+// MatchCount counts matching paths, not context rows or repeated parents.
+func (m *Model) MatchCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.filterMatchPos)
 }
 
 // FilterMatchPositions returns the rune positions in the node name matched by
@@ -1645,7 +1654,7 @@ func (m *Model) VisibleNodeCount() int {
 func (m *Model) ViewportAncestor(rows int) (*TreeNode, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if m.filterMatchPos != nil || m.scrollOffset <= 0 || m.scrollOffset >= len(m.visibleNodes) || rows <= 0 {
+	if m.scrollOffset <= 0 || m.scrollOffset >= len(m.visibleNodes) || rows <= 0 {
 		return nil, false
 	}
 	firstParent := m.visibleNodes[m.scrollOffset].Parent

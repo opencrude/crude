@@ -196,6 +196,34 @@ func TestGoToFileRanksNearbyMatchesBeforeDeeperPaths(t *testing.T) {
 	}
 }
 
+func TestProjectSearchRequiresEvidenceInTheFileName(t *testing.T) {
+	files := []ProjectFile{
+		{Rel: "agent/capability/access.go", Text: []byte("unrelated")},
+		{Rel: "agent/codexio/casegen_test.go", Text: []byte("unrelated")},
+		{Rel: "agent/协作/agents.go", Text: []byte("unrelated")},
+		{Rel: "agent/other.go", Text: []byte("agent")},
+	}
+	for _, opts := range []ProjectSearchOptions{{NamesOnly: true}, {NamesOnly: true, WholeWord: true}, {NamesOnly: true, Regex: true}, {}} {
+		hits, err := SearchProjectFiles(t.Context(), files, "agent", opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !opts.NamesOnly {
+			if len(hits) == 0 || !ReplaceableMatch(hits[0]) || hits[0].RelativePath != "agent/other.go" || hits[0].NameMatched {
+				t.Fatalf("content hit must survive without a filename hit: %+v", hits)
+			}
+			hits = hits[1:]
+		}
+		if opts.WholeWord {
+			if len(hits) != 0 {
+				t.Errorf("whole word matched only the parent: %+v", hits)
+			}
+		} else if len(hits) != 1 || hits[0].RelativePath != files[2].Rel || !slices.Equal(hits[0].PathMatches, []int{9, 10, 11, 12, 13}) {
+			t.Errorf("options %+v: want only agents.go with path-relative rune offsets, got %+v", opts, hits)
+		}
+	}
+}
+
 func TestProjectSearchShallowFirstBeforeResultLimit(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "a"), 0755); err != nil {

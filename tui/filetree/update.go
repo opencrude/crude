@@ -352,33 +352,12 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 		return nil
 	}
 
-	m.mu.RLock()
-	so := m.scrollOffset
-	m.mu.RUnlock()
-
-	node := m.VisibleNodeAt(msg.Y + so)
-	if node == nil {
+	index := msg.Y + m.ScrollOffset()
+	if m.VisibleNodeAt(index) == nil {
 		return nil
 	}
-
-	// Select the node at the clicked position.
-	m.Select(node.Path)
-
-	// If clicking on a directory, toggle its expanded state.
-	if node.IsDir {
-		return m.ToggleExpand(node.Path)
-	}
-	if m.onFileSelected != nil {
-		return m.onFileSelected(node.Path)
-	}
-
-	// File clicked: emit FileSelectedMsg so the parent opens it.
-	return func() tea.Msg {
-		return FileSelectedMsg{
-			Path: node.Path,
-			Node: node,
-		}
-	}
+	m.SetCursorIndex(index)
+	return m.ToggleExpandOrSelect()
 }
 
 // The wheel browses the viewport, not the selection. The cursor may be
@@ -473,6 +452,9 @@ func (m *Model) ToggleExpandOrSelect() tea.Cmd {
 	}
 
 	if node.IsDir {
+		if !node.CanDisclose() {
+			return nil
+		}
 		return m.ToggleExpand(node.Path)
 	}
 	if m.onFileSelected != nil {
@@ -500,16 +482,22 @@ func (m *Model) CollapseOrParent() tea.Cmd {
 		return nil
 	}
 
-	if node.IsDir && node.IsExpanded {
+	if node.CanDisclose() && node.IsExpanded {
 		m.Collapse(node.Path)
 		return nil
 	}
 
 	// Move to parent directory.
-	for parent := node.Parent; parent != nil && parent != m.Root; parent = parent.Parent {
-		if m.SelectVisible(parent.Path) {
-			break
+	if node.Parent != nil && node.Parent != m.Root {
+		m.mu.Lock()
+		for i := m.cursorIndex - 1; i >= 0; i-- {
+			if m.visibleNodes[i] == node.Parent {
+				m.setCursorIndexLocked(i)
+				m.clampViewportLocked()
+				break
+			}
 		}
+		m.mu.Unlock()
 	}
 	return nil
 }
@@ -524,7 +512,7 @@ func (m *Model) expandOrMoveIn() tea.Cmd {
 		return nil
 	}
 
-	if !node.IsDir {
+	if !node.CanDisclose() {
 		return nil
 	}
 
@@ -532,17 +520,10 @@ func (m *Model) expandOrMoveIn() tea.Cmd {
 		return m.Expand(node.Path)
 	}
 
-	// Already expanded: move the cursor to the first visible child.
-	// Find the first child in visible nodes.
-	nodes := m.VisibleNodes()
-	cursorIdx := m.CursorIndex()
-	for i := cursorIdx + 1; i < len(nodes); i++ {
-		for p := nodes[i].Parent; p != nil && p.Depth >= node.Depth; p = p.Parent {
-			if p == node {
-				m.Select(nodes[i].Path)
-				return nil
-			}
-		}
+	// Visible children immediately follow their parent. Never jump into a
+	// later branch when this folder has no matching children.
+	if child := m.VisibleNodeAt(m.CursorIndex() + 1); child != nil && child.Parent == node {
+		m.MoveDown()
 	}
 
 	return nil

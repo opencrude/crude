@@ -373,12 +373,12 @@ func (m *commandPaletteModel) applyFilter() {
 		for _, item := range m.items {
 			if f.Regex() {
 				if f.Match(item.Label, item.Category) {
-					matches = append(matches, ranked{item, 0})
+					matches = append(matches, ranked{item, f.CasePenalty(item.Label, item.Category)})
 				}
 				continue
 			}
 			if score, ok := paletteMatch(item, query); ok {
-				matches = append(matches, ranked{item, score})
+				matches = append(matches, ranked{item, score*2 + f.CasePenalty(item.Label, item.Category)})
 			}
 		}
 		// Equal matches put the commands used last first.

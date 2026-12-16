@@ -39,6 +39,18 @@ func TestCommandPaletteFilterReducesItems(t *testing.T) {
 	}
 }
 
+func TestCommandPalettePrefersTypedCase(t *testing.T) {
+	m := newCommandPaletteModel(testTheme(), nil, ui.DefaultRegistry())
+	m.items = []cmdEntry{{Label: "AGENT"}, {Label: "Agent"}, {Label: "agent"}}
+	for query, want := range map[string]string{"agent": "agent", "Agent": "Agent", "^Ag.nt$": "Agent"} {
+		m.setFilter(query)
+		m.applyFilter()
+		if len(m.filtered) != 3 || m.filtered[0].Label != want {
+			t.Fatalf("query %q: got %v", query, m.filtered)
+		}
+	}
+}
+
 func TestCommandPaletteFuzzyMatch(t *testing.T) {
 	reg := ui.DefaultRegistry()
 	m := newCommandPaletteModel(testTheme(), nil, reg)

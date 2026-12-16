@@ -13,6 +13,11 @@ func TestFuzzyRequiresCompleteQueryAndUsefulEvidence(t *testing.T) {
 	}{
 		{"main.go", "mg", true}, {"HandleWorkspaceEvent", "hwe", true},
 		{"workspace_registry.md", "wsreg", true}, {"tui/editor/render.go", "ter", true},
+		{"file_picker.go", "flpkr", true}, {"reconnect", "reconnct", true},
+		{"agents.go", "agent", true}, {"subagent.go", "agent", true},
+		{"casegen_test.go", "agent", false}, {"usage_integrity_test.go", "agent", false},
+		{"pipeline_agreement_test.go", "agent", false}, {"control_argument_lines_test.go", "agent", false},
+		{"active_thinking_benchmark_test.go", "agent", false}, {"accounts_regression_test.go", "agent", false},
 		{"Über.txt", "üb", true}, {"界文件.go", "界文", true},
 		{"main.go", "mystery", false}, {"one n", "needle", false},
 		{"nobody is ever expected to deliver a lovely example", "needle", false},

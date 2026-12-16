@@ -3,6 +3,8 @@ package filepicker
 import (
 	"errors"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -160,6 +162,23 @@ func TestFolderPickerConfirmationUsesVisibleSelectionAcrossFocus(t *testing.T) {
 	}
 }
 
+func TestFolderPickerClickClearRestoresBrowseImmediately(t *testing.T) {
+	screen, host := pickerHost(t, ModeFolder)
+	host.Resize(32, 9)
+	host.Layout()
+	search := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 's', Text: "s"}))
+	screen.BeginPathSearch(search.Query)
+	applyFolderMatches(screen, search.Query, []filetree.PathMatch{{Entry: fastwalk.Entry{Name: "src", Path: pickerPath("src"), IsDir: true}}})
+	host.Focus(ListID)
+	host.Layout()
+	r, _ := host.ScreenRect(FilterID)
+	clear := commandMessage[SearchMsg](t, host.Handle(tea.MouseClickMsg{X: r.X + r.W - 2, Y: r.Y, Button: tea.MouseLeft}))
+	if clear.Query != "" || search.ValidFor(screen) || !clear.ValidFor(screen) || host.Focused() != FilterID ||
+		screen.searchActive || screen.model != screen.browseModel || screen.FocusedPath() != screen.Current() {
+		t.Fatalf("clear: focus=%q searching=%v path=%q", host.Focused(), screen.searchActive, screen.FocusedPath())
+	}
+}
+
 func TestFolderPickerEscapeLadderAndQueuedSearchClear(t *testing.T) {
 	screen, host := pickerHost(t, ModeFolder)
 	search := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 's', Text: "s"}))
@@ -309,6 +328,9 @@ func TestFolderPickerNewMovementInvalidatesQueuedNavigationAndExpansion(t *testi
 
 func TestFolderPickerEscapeLadderFromActions(t *testing.T) {
 	screen, host := pickerHost(t, ModeFolder)
+	host.Focus(ListID)
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	host.Focus(FilterID)
 	host.Handle(tea.KeyPressMsg{Code: 's', Text: "s"})
 	host.Focus(ActionsID)
 	clear := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc}))
@@ -347,13 +369,13 @@ func TestFolderPickerNearMatchIsFirstVisibleAndActionable(t *testing.T) {
 	screen, host := pickerHost(t, ModeFolder)
 	query := commandMessage[SearchMsg](t, host.Handle(tea.KeyPressMsg{Code: 'd', Text: "download"}))
 	screen.BeginPathSearch(query.Query)
-	var matches []filetree.PathMatch
+	var entries []fastwalk.Entry
 	for _, path := range []string{".abdm/config/download_db", "AppData/Local/DownloadManager", ".rustup/downloads", "Downloads"} {
-		matches = append(matches, filetree.PathMatch{Entry: fastwalk.Entry{Path: pickerPath(path), IsDir: true}})
+		entries = append(entries, fastwalk.Entry{Path: pickerPath(path), Relative: path, Name: filepath.Base(path), IsDir: true})
 	}
-	applyFolderMatches(screen, query.Query, matches)
+	applyFolderMatches(screen, query.Query, filetree.RankPathEntries(entries, query.Query))
 	paths := screen.VisiblePaths()
-	if len(paths) != 4 || paths[0] != pickerPath("Downloads") || paths[1] != pickerPath(".rustup/downloads") {
+	if len(paths) != 9 || paths[0] != pickerPath("Downloads") || paths[1] != pickerPath(".rustup") || paths[2] != pickerPath(".rustup/downloads") {
 		t.Fatalf("unexpected result rows: %v", paths)
 	}
 	if screen.FocusedPath() != paths[0] {
@@ -365,8 +387,68 @@ func TestFolderPickerNearMatchIsFirstVisibleAndActionable(t *testing.T) {
 	}
 }
 
+func TestPickerSearchKeepsRankedBranchesAndKeyboardFocus(t *testing.T) {
+	for _, mode := range []Mode{ModeFolder, ModeOpenFile, ModeFile, ModeSaveFile} {
+		s, h := pickerHost(t, mode)
+		h.Focus(FilterID)
+		query := commandMessage[SearchMsg](t, h.Handle(tea.KeyPressMsg{Code: 'y', Text: "yekaan"}))
+		s.BeginPathSearch(query.Query)
+		var entries []fastwalk.Entry
+		for _, rel := range []string{"Desktop/yekaan/yekaan-ocr-training", "Documents/Obsidian Vault/yekaan", "Desktop/yekaan", "Desktop/yekaan/unrelated"} {
+			entries = append(entries, fastwalk.Entry{Path: pickerPath(rel), Relative: rel, Name: filepath.Base(rel), IsDir: true})
+		}
+		model := filetree.NewSearchModel(s.Current(), filetree.ModelOptions{DirectoriesOnly: mode == ModeFolder}, filetree.RankPathEntries(entries, query.Query))
+		s.ApplyPathSearch(query.Query, model, filetree.TreeItems(model), false)
+		h.MarkLayout()
+		want := []string{"Desktop", "Desktop/yekaan", "Documents", "Documents/Obsidian Vault", "Documents/Obsidian Vault/yekaan", "Desktop", "Desktop/yekaan", "Desktop/yekaan/yekaan-ocr-training"}
+		for i := range want {
+			want[i] = pickerPath(want[i])
+		}
+		if !slices.Equal(s.VisiblePaths(), want) || s.FocusedPath() != want[1] || model.MatchCount() != 3 {
+			t.Errorf("mode %v: wrong branches or first hit: %v, selected %s", mode, s.VisiblePaths(), s.FocusedPath())
+			continue
+		}
+		buf := surface.NewCellBuffer(80, 24)
+		h.Paint(buf)
+		if text := pickerBufferText(buf); !strings.Contains(text, "└") || strings.Contains(text, "Documents/Obsidian Vault") {
+			t.Errorf("mode %v: missing tree guides or flat suffix:\n%s", mode, text)
+		}
+		r, _ := h.ScreenRect(ListID)
+		h.Handle(tea.MouseClickMsg{X: r.X + 4, Y: r.Y + 1, Button: tea.MouseLeft})
+		if !slices.Equal(s.VisiblePaths(), want) || s.FocusedPath() != want[1] {
+			t.Fatalf("mode %v: selecting the first hit collapsed a later branch: %v", mode, s.VisiblePaths())
+		}
+		h.Focus(FilterID)
+		for _, step := range []struct {
+			key tea.KeyPressMsg
+			id  ui.ComponentID
+			row int
+		}{
+			{tea.KeyPressMsg{Code: tea.KeyDown}, ListID, 1},
+			{tea.KeyPressMsg{Code: tea.KeyUp}, FilterID, 1},
+			{tea.KeyPressMsg{Code: tea.KeyTab}, ListID, 1},
+			{tea.KeyPressMsg{Code: tea.KeyEnd}, ListID, 7},
+			{tea.KeyPressMsg{Code: tea.KeyLeft}, ListID, 6},
+			{tea.KeyPressMsg{Code: tea.KeyLeft}, ListID, 6},
+			{tea.KeyPressMsg{Code: tea.KeyRight}, ListID, 6},
+			{tea.KeyPressMsg{Code: tea.KeyRight}, ListID, 7},
+			{tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, FilterID, 7},
+			{tea.KeyPressMsg{Code: tea.KeyDown}, ListID, 1},
+		} {
+			r := h.Handle(step.key)
+			h.Paint(buf)
+			if r.Cmd != nil || h.Focused() != step.id || model.CursorIndex() != step.row || s.FocusedPath() != want[step.row] || s.filter.field.Value() != query.Query {
+				t.Fatalf("mode %v, %s: focus=%q row=%d path=%s", mode, step.key.String(), h.Focused(), model.CursorIndex(), s.FocusedPath())
+			}
+			if len(s.tree.tree.Items()) != s.VisibleCount() {
+				t.Fatalf("mode %v: stale rows after %s", mode, step.key.String())
+			}
+		}
+	}
+}
+
 func applyFolderMatches(screen *Screen, query string, matches []filetree.PathMatch) {
-	model := filetree.NewPickerSearchModel(screen.Current(), true, matches)
+	model := filetree.NewSearchModel(screen.Current(), filetree.ModelOptions{DirectoriesOnly: true}, matches)
 	model.SetShowHidden(screen.ShowHidden())
 	screen.ApplyPathSearch(query, model, filetree.TreeItems(model), false)
 }

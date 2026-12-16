@@ -115,6 +115,7 @@ func (sec *section) lastSelectable() int {
 // headers and rows, so keyboard focus never has to leave this component.
 type sidebarList struct {
 	ui.Base
+	filterID        ui.ComponentID
 	tokens          *ui.TokenSet
 	inner           *ui.VirtualList // first scrollable body, excluding leading commands
 	sections        []*section
@@ -136,6 +137,7 @@ type sidebarList struct {
 
 func newSidebarList(root ui.ComponentID, tokens *ui.TokenSet) *sidebarList {
 	l := &sidebarList{Base: ui.NewBase(ui.NewID(root, "list")), tokens: tokens, hoverHeader: -1, foldDepths: make(map[int]bool), retained: map[string]*section{}}
+	l.filterID = ui.NewID(root, "filter")
 	first := newSection("", l.ID()+"/inner", ui.NewID(root, "scrollbar"), tokens, l.paintRow)
 	l.inner, l.sections = first.list, []*section{first}
 	return l
@@ -680,6 +682,15 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		return sidebarAction(res)
 	case ui.EventKey:
+		if l.filtering {
+			if evt.Key.Code == tea.KeyTab && (evt.Key.Mod == 0 || evt.Key.Mod == tea.ModShift) {
+				return focusSearchTarget(l.filterID)
+			}
+			if evt.Key.Code == tea.KeyUp && evt.Key.Mod == 0 && l.cursor == l.firstResultSection() &&
+				!l.onHeader && l.active().list.SelectedIndex() == l.active().firstSelectable() {
+				return focusSearchTarget(l.filterID)
+			}
+		}
 		if res, handled := l.handleAccordionKey(evt); handled {
 			return res
 		}
@@ -762,6 +773,19 @@ func (l *sidebarList) wheelSection(localY int) *section {
 		}
 	}
 	return nil
+}
+
+func focusSearchTarget(id ui.ComponentID) ui.EventResult {
+	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: id}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+}
+
+func (l *sidebarList) firstResultSection() int {
+	for i, sec := range l.sections {
+		if l.isOpen(sec) && sec.firstSelectable() >= 0 {
+			return i
+		}
+	}
+	return -1
 }
 
 // handleAccordionKey moves the cursor across headers and section bounds.

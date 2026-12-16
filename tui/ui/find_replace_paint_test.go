@@ -57,7 +57,7 @@ func TestFindReplaceFramePaintsValueViaNativeTextField(t *testing.T) {
 
 // TestFindReplaceFramePaintsVSCodeLayout pins the chrome-clean composition:
 // no in-field "Find: "/"Replace: " labels, no chevron affordances, no hint
-// row, no bordered filter row; the find value leads its line ("needle ⌕
+// row, no bordered filter row; the find value leads its line ("needle ×
 // Aa ab .*": input first, glyph + pills at the trailing edge), the replace
 // input is full width, and replace mode gives the counter its own row above
 // the action bar.
@@ -83,7 +83,7 @@ func TestFindReplaceFramePaintsVSCodeLayout(t *testing.T) {
 			t.Fatalf("VSCode layout must not paint %q:\n%s", banned, got)
 		}
 	}
-	for _, want := range []string{"trimmed", "re", "Aa", "ab", ".*", "2 of 7", "[ Replace ]", "[ Replace All ]", "[ ↑ ]", "[ ↓ ]", "/", "->"} {
+	for _, want := range []string{"trimmed", "re", "Aa", "ab", ".*", "2 of 7", "[ Replace ]", "[ Replace All ]", "[ ↑ ]", "[ ↓ ]", "×", "->"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("VSCode layout missing %q:\n%s", want, got)
 		}

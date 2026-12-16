@@ -149,15 +149,7 @@ func TestTreeGuidesFollowVisibleSiblings(t *testing.T) {
 	check("hidden file excluded", 2, '└', ' ')
 	model.SetShowHidden(true)
 	model.SetFilter("draft")
-	items := TreeItems(model)
-	if len(items) != 1 || items[0].Label != "draft.txt" {
-		t.Fatalf("want only the match, got %v", items)
-	}
-	buf := surface.NewCellBuffer(36, 1)
-	painter(buf, 0, 0, 0, 36, items[0], ui.TreeRowState{}, tokens)
-	if buf.Get(0, 0).Char != '└' || !strings.Contains(rowOf(buf, 0), "library") {
-		t.Fatalf("search result needs a final guide and parent caption: %s", rowOf(buf, 0))
-	}
+	check("filter excludes next file", 2, '└', ' ')
 	model.SetFilter("")
 	check("filter cleared", 3, '├', '│')
 }

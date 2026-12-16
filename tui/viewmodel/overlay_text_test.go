@@ -95,6 +95,29 @@ func TestFindPopupDragSelectionKeepsAndCopies(t *testing.T) {
 	}
 }
 
+func TestSearchClearRefreshesBoundOverlays(t *testing.T) {
+	app := openFindForOverlayTextTest(t, "alpha alpha")
+	app.Update(tea.PasteMsg{Content: "alpha"})
+	field := findFieldScreenRect(t, app)
+	app.dispatchMouseClick(tea.MouseClickMsg{X: field.X + field.W - 2, Y: field.Y, Button: tea.MouseLeft})
+	if fr := app.find.replace; fr == nil || fr.Query() != "" || fr.MatchCount != 0 {
+		t.Fatal("clearing Find left matches or closed the popup")
+	}
+	app, cw := openCommandPaletteForInteractionTest(t, nil)
+	all := len(app.palette.model.filtered)
+	app.Update(tea.PasteMsg{Content: "settings"})
+	fw := app.windowManager.Window(string(ui.OverlayCommandPalette))
+	w, h := fw.Size()
+	cw.Host().Resize(w, h)
+	cw.Host().Layout()
+	field, _ = cw.Host().ScreenRect(ui.CPSearchField)
+	x, y := fw.Position()
+	app.dispatchMouseClick(tea.MouseClickMsg{X: x + field.X + field.W - 2, Y: y + field.Y, Button: tea.MouseLeft})
+	if model := app.palette.model; model == nil || model.filterText() != "" || len(model.filtered) != all {
+		t.Fatal("clearing the palette did not restore commands")
+	}
+}
+
 // Previous-match and replace-all chords were unreachable: the plain-Enter case
 // swallowed every Enter variant, and Shift+F3 fell through to text editing.
 func TestFindPopupPreviousAndReplaceAllChords(t *testing.T) {

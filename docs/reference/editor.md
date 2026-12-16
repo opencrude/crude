@@ -645,7 +645,10 @@ Project discovery additionally uses fzf V2 (bounded V1 path for large inputs)
 with fzf's extended-search term rule: whitespace separates terms, every term
 must match, and each term must match inside one whitespace-delimited token. A
 phrase therefore never assembles a hit from letters scattered across prose.
-Weak scattered matches inside a token are rejected by the score. Search orders
+Literal substrings qualify directly. A scattered abbreviation must start at
+a word boundary, pass the score threshold and show a compact spelling or
+word initials. Filename suggestions use the same name and path matcher as
+Files. An ancestor alone cannot qualify a file. Search orders
 file groups by [depth](interaction-matrix.md#tree-search-order). Within a depth
 and inside each file, exact hits rank before discovery suggestions. Reserve
 result capacity for exact source spans before admitting suggestions. Visit

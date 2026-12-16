@@ -297,11 +297,17 @@ func (s *Screen) RemoveWorkspace(id string) {
 func (s *Screen) rebuildItems() {
 	query := textsearch.CompileListQuery(s.Query())
 	s.filtered = nil
+	var otherCase []int
 	for i, w := range s.workspaces {
 		if query.Match(w.Name, w.Path, w.DisplayPath) {
-			s.filtered = append(s.filtered, i)
+			if query.CasePenalty(w.Name, w.Path, w.DisplayPath) == 0 {
+				s.filtered = append(s.filtered, i)
+			} else {
+				otherCase = append(otherCase, i)
+			}
 		}
 	}
+	s.filtered = append(s.filtered, otherCase...)
 	s.selected = max(0, min(s.selected, s.TotalItems()-1))
 	if s.filterOn && s.selectedPosition() < 0 && len(s.filtered) > 0 {
 		s.selected = s.filtered[0] + 2

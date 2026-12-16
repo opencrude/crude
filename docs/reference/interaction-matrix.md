@@ -217,7 +217,7 @@ and immutable snapshot lifetime are documented in Main View Panes.
 | Pair a device | Remote access → Access → **Pair a device** | The bottom action opens the pairing detail. Copy the link or scan the code. Back, the parent breadcrumb and Esc return to Access without extending or stopping pairing. Return with **Resume pairing** or **Review request**. **Stop pairing** closes the window from either page. |
 | Move Settings | Tab placement menu or drag; bottom-panel placement buttons | The same Settings page, draft, filter and pending save move together. |
 | Close Settings | Tab ×, pane window ×, bottom-panel Close or Ctrl+W | Close the page, or all pages in the dedicated Settings window. The last page returns the sidebar to the previous tool and visibility. Only unfinished item editors ask for a discard decision. Back and Esc navigate within a detail. |
-| File-tree search and deep folders | Type while the tree is focused, or click its search field | Both paths edit the same retained filter and request the async path projection. Backspace on the final letter clears it; late results cannot restore the query. Search shows only matching rows, with their parent paths. In normal browsing every folder remains a row. Shared offscreen ancestry is compacted into a clickable breadcrumb; when visible rows reach another root branch, the normal top-row breadcrumb stays while absolute guides return. Narrow breadcrumbs keep the nearest folders visible. |
+| File-tree search and deep folders | Type while the tree is focused, or click its search field | Both paths edit the same retained filter and request the async path projection. Backspace on the final letter clears it; late results cannot restore the query. Search keeps matches under their real, expandable parent rows. A matching folder does not include unrelated children. Shared offscreen ancestry is compacted into a clickable breadcrumb; when visible rows reach another root branch, the normal top-row breadcrumb stays while absolute guides return. Narrow breadcrumbs keep the nearest folders visible. |
 | Workspace panel | Footer **Workspace**; the header's tab count or telemetry | Tabs strip: Notices, Overview, Tabs, Sessions, Board, Memory, Local History, Storage. Workspace shows the unread notice count. The footer toggles the panel where it is placed and opens it on Notices; the header opens it on Tabs with the pointed-to agent selected and open, in a window when it is not on screen. Opening a row's details (that reveal, a click, Enter or Right) scrolls them into view at the next layout, when the list height is known: the last detail first, then the row itself, so the row stays on screen when its details are taller than the list. Tab walks the strip, the page's controls in reading order, also when the panel is a main tab or a window. Each page keeps its own search, selection and scroll, also while its data refreshes. |
 | Workspace row selection | Notices, Tabs, Sessions, Board, Memory and Local History | Space, Ctrl+click or **Select** starts a group. Click a checkbox to include or exclude a row. Shift extends the selection. Ctrl+A selects all results. Use the actions beside the filter or open **Actions** on a narrow panel. Esc, **Clear** or **Deselect all** removes the checks, not the resources. |
 | Tabs and Sessions pages | Workspace panel | Open agents, files and terminals, and previous sessions by day. Collapsed resources occupy one row; click or Enter toggles details while browsing. Right expands and Left collapses. Saved sessions show their cost and expose an explicit Resume action inside their details. |
@@ -370,6 +370,7 @@ Right-click the Files header or empty space for panel actions such as
 | Action | Binding | Notes |
 |--------|---------|-------|
 | Search files | click persistent search, `/`, or any printable char | Hint is `Search in <workspace>`; trailing badge shows aggregated git + diagnostics like the Agents count; fuzzy subsequence; ancestors auto-expand; Esc clears; mouse focus and type-to-filter share one field |
+| Move between search and files | Tab or Shift+Tab | From search, Up, Down or Tab focuses the first match, not its parent. In the tree, arrows navigate the visible rows. Up on the first match or Tab from any row returns to the query at the same caret position. Enter opens the selected file or toggles the folder. |
 | Refresh tree | Ctrl+R | Relocated from `r` (typing now filters) |
 | Toggle hidden files | Ctrl+. | Dotfiles are visible by default in the workspace tree and file/folder pickers. The workspace tree's General setting can choose a different default. The picker toggle is local to its open view. An active tree search is rerun with the selected visibility. |
 | Reveal an open file in the tree | File tab context menu **Reveal in tree**; palette **Reveal in Tree** | Opens the file explorer, clears its search, loads and expands the file's ancestors, and selects and scrolls to the file. The tab menu targets the clicked file without activating its tab. If the path contains a hidden entry, hidden files are shown. A newer tree action or workspace change cancels a pending reveal. Missing and outside-workspace files report a failure. |
@@ -496,7 +497,7 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | New Agent | `+ New Agent` command row | The command sits below the search rule, above both groups. It still works with both groups closed. Click once or press Enter. Starts a session from the sidebar (also palette `agent.newSession` / launcher New Session via `launcherNewSession`). **Must add a window tab and make it the active/painted view immediately**, even when editor tabs are already open — closing those editors must never be required to see the new agent. Background `syncAgentWindowTabs` (tick) still creates missing agent tabs but must not steal the editor; only explicit user actions call `activateAgentWindowTab`. Guarded by `tui/viewmodel/agent_new_session_focus_test.go`. |
 | Current and previous agents | **Current agents** and **Previous agents** accordion sections | VS Code-style: each header shows a chevron, the title and its count; click, Enter or Space toggles it, Right opens and Left closes it. Up/Down walk headers and rows across both sections; Home/End go to the first and last. Open sections share the height, each with its own scroll and scrollbar; a closed section's header stays at the bottom. Current agents lists this run's agents. Previous agents lists this workspace's saved agents that are not open, most recently used first: one line with the agent name, saved title, outcome mark and time since last use. Saved families start folded. A `+N` badge counts their subagents; the chevron reveals the tree. Hover for the full title, summary, model, dates and first-prompt preview. Current agents stays collapsed while there are no open user agents. New Agent and workspace Errand do not count. Previous agents starts open. The first user run opens Current agents and closes Previous agents once. The shell then keeps the user's choices. An empty Current agents header never reserves a blank row or changes that choice. Guarded by `tui/screens/activitylist/sections_test.go` and `tui/viewmodel/agent_sections_test.go`. |
 | Terminate an agent | Tab or Agents row menu **Terminate agent** | Stops the run and closes its live views. A main agent with saved work moves to **Previous agents**. Reopening restores the saved conversation without restarting the stopped turn. Closing a tab only minimizes it. |
-| Search agents | Agents search field | One search filters both sections and shows matches in a closed section too. Names and titles accept fuzzy matches and common typos. Summary and model text can match literal words. A child match shows its parent chain below the name. Shallower hits come first in each section. Clearing the search restores the user's sections and folds. |
+| Search agents | Agents search field | One search filters both sections and shows matches in a closed section too. Names and titles accept fuzzy matches and common typos. Summary and model text can match literal words. Shallower hits come first in each section. Child hits stay under their parents. Context rows are not extra results. Up, Down or Tab enters the first hit. Tab or Up on that hit returns to search. Clearing the search restores the user's sections and folds. |
 | Open a previous agent | Double-click or Enter on its row; row menu **Open agent**; palette **Previous Agents** / Ctrl+Alt+S focuses its first row | The agent opens as a tab and moves to Current agents. The row menu also copies the title, agent name or first prompt. A saved subagent row opens its parent conversation, not a new independent session. There is no `/sessions` and no Sessions window; **Workspace → Sessions** groups the same saved sessions by last use and shows their costs. |
 | Fold / unfold an agent's subagents | Click the `▾` / `▸` chevron before the row; `Left` folds and `Right` unfolds the selected row | Only rows that have subagents show a chevron. One click on the chevron folds; it never selects or opens the agent. A folded row shows the number of hidden agents on the row or in its tooltip. A running marker takes priority when any child still works. Only a deliberate minimize action adds the minimized label. Fold choices belong to this shell and survive list rebuilds. Open saved branches stay open during the workspace attachment. Guarded by `tui/screens/activitylist/list_test.go` and `tui/viewmodel/activity_test.go`. |
 | Errand | Row named **Errand** | The workspace's permanent background agent. Its row shows one state: starting, idle, running, needs an answer, needs attention, stopped or finished. Activating the row opens Errand like any agent, as a normal agent tab with the normal composer; the row's context menu also offers **Open in window** and **Minimize agent**, but no Terminate. Before the core has returned Errand, the tab opens when it arrives; a failed start opens Errand's settings. The core creates or resumes the saved session after startup settles. Errand follows the configured manual or Auto Review policy. Only an explicit user choice enables YOLO for the live session. |
@@ -550,7 +551,7 @@ tab attention until the panel is activated or closed.
 |---------|---------|------|----------|------|-------|
 | Command palette | yes | yes | no | clamp | activate |
 | File picker | yes | yes | yes | clamp | open |
-| Find in Files | yes | yes | yes | clamp | open; Cc/.* sit on the right of the query; Cc click toggles case, .* click or Ctrl+R toggles regex |
+| Find in Files | yes | yes | yes | clamp | open; Up or Down from the query focuses the first hit. Up on that hit returns to search. Aa toggles case, ab toggles whole words, .* or Ctrl+R toggles regex. |
 | Replace in Files | yes | yes | yes | clamp | same search surface; Replace/All on the right of the replace row; the commit chord replaces all |
 | File tree | yes | custom | no | clamp | expand/open |
 | Context menu | yes | yes | yes in the list | wrap | Run the selected action or open its submenu (also Right). With the search empty, Left or Esc returns to the parent. |
@@ -559,11 +560,12 @@ tab attention until the panel is activated or closed.
 ### Shared folder-picker movement
 
 Startup and in-project workspace selection use the same native picker and movement owner.
-Recursive picker searches show matches, not extra ancestor rows. The closest
-matches come first, then deeper paths, with fuzzy relevance within each depth.
-The parent path disambiguates names. The first result is selected. In results,
-click to select a folder, or use Right, Enter or a double click to browse it.
-Clear the query to return to the expandable tree. The table describes browsing.
+Files and recursive pickers show the same [ranked tree](#tree-search-order).
+Up, Down or Tab from a nonempty search focuses the first hit, not its parent.
+Up on that hit or Shift+Tab in the tree returns to the query. In folder
+searches the next Tab after results reaches **New Folder**. Left and Right
+edit the query in the field and navigate branches in the tree. Enter or
+a double click browses a folder. Clear the query to restore browsing.
 **Places** shows Start, Home, Desktop, Documents, Downloads and Pictures
 when available on the host. **Drives** or **File system** contains the
 roots. Start returns to the original folder. One
@@ -575,7 +577,7 @@ Detached startup is fully keyboard navigable. Enter/Space activates **Let's go!*
 On the workspace chooser, Up/Down traverses New workspace, previous-workspace
 rows, and Quit; Home/End and PageUp/PageDown remain list-owned. Tab/Shift+Tab
 visits controls in either direction, skipping the empty list and disabled
-**More folders**. Inside the picker, Tab visits locations, search, **New Folder**, the tree,
+**More folders**. When browsing, Tab visits locations, search, **New Folder**, the tree,
 **Open Workspace**, and **Cancel**. The footer owns the last two buttons. Ctrl+L focuses the path,
 Ctrl+O confirms the folder, and Esc follows the ordinary picker back ladder.
 An issue reader retains its own arrow scrolling and is reachable by Tab.
@@ -729,14 +731,22 @@ commands settle by receipt first, never replay. A file that changed on disk uses
 Every hierarchical search uses `textsearch.SortTree`. Count levels from the
 searched root, not from a drive or the root of a cached catalog. Sort by
 increasing depth before exact name, fuzzy score, or alphabetical order. Keep
-stable ties. A new query starts on the first hit. Paint, arrows, Enter and
-pointer targets use that same order. Keep parent context on nested matches;
-ancestors that did not match must not take the cursor. Clearing the query
-restores normal browsing order and disclosure.
+stable ties. A new query starts on the first hit, not a parent shown for
+context. In Files, path pickers and agent trees, insert the ancestor chain
+before each ranked hit. Share the prefix with the preceding hit. Repeat a
+parent only when a later branch needs it, without counting or highlighting
+the parent as a second hit. Paint, arrows, Enter and right-click use the
+same visible occurrences. Clearing the query restores browsing and folds.
+
+Files, file and folder pickers, and project filename discovery share
+`textsearch.PathQuery`. A plain search such as `agent` matches the entry's
+own name. A folder name alone does not match every path below it. Use a
+separator for a relative path, or include folder and name terms together.
 
 This applies to Files, recursive pickers, Go to File, Find/Replace in Files,
 filtered Git repositories and Problems file groups, and trees within each
-sidebar section. A flat list of recent workspaces has no shared search root.
+sidebar section. In searchable menus, nearer commands precede deeper submenu
+commands. A flat list of recent workspaces has no shared search root.
 Searching within a document still follows source order.
 
 ## File tree filter and guide geometry

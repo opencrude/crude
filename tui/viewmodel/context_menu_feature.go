@@ -378,9 +378,16 @@ func (m *App) clickContextMenu(depth, localX, localY int) tea.Cmd {
 		return nil
 	}
 	m.focusContextMenuLevel(depth)
+	before := ui.ContextMenuQuery(cw)
 	res := cw.Host().Handle(tea.MouseClickMsg{X: localX, Y: localY, Button: tea.MouseLeft})
 	if res.Invalidate != 0 {
 		fw.MarkContentDirty()
+	}
+	if before != ui.ContextMenuQuery(cw) {
+		ui.SyncContextMenuCursor(cw, st)
+		m.closeContextMenuLevels(depth + 1)
+		m.fitContextMenuResults(depth)
+		return res.Cmd
 	}
 	if res.Action == nil && ui.SelectContextMenuRowAt(cw, localX, localY) {
 		// The frame padding beside a row belongs to the row.

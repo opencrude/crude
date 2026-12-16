@@ -54,6 +54,22 @@ func TestLauncherSharedEdgesMatchPaintedColumns(t *testing.T) {
 	}
 }
 
+func TestRecentSearchPrefersTypedCaseAndClears(t *testing.T) {
+	entries := manyWorkspaces(2)
+	entries[0].ProjectDir, entries[1].ProjectDir = "/work/Agent", "/work/agent"
+	s, h, _ := testScreen(t, 80, 20, entries)
+	h.Focus(SearchID)
+	h.Handle(tea.PasteMsg{Content: "agent"})
+	if len(s.filtered) != 2 || s.filtered[0] != 1 || s.selectedPosition() != 0 {
+		t.Fatalf("search order %v, selected %d", s.filtered, s.selectedPosition())
+	}
+	r, _ := h.ScreenRect(SearchID)
+	h.Handle(tea.MouseClickMsg{X: r.X + r.W - 2, Y: r.Y, Button: tea.MouseLeft})
+	if s.Query() != "" || len(s.filtered) != 2 || s.filtered[0] != 0 || h.Focused() != SearchID {
+		t.Fatalf("clear: %q, order %v, focus %s", s.Query(), s.filtered, h.Focused())
+	}
+}
+
 func TestRecentSearchHasDedicatedRowAtEveryWidth(t *testing.T) {
 	for _, width := range []int{80, 120, 160, 220} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

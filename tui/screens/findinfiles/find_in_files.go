@@ -913,6 +913,16 @@ func (q *findQuery) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintConte
 }
 func (q *findQuery) Semantics() ui.Semantics       { return q.field.Semantics() }
 func (q *findQuery) SetTokens(tokens *ui.TokenSet) { q.field.SetTokens(tokens) }
+
+func (s *Screen) focusFirstResult() ui.EventResult {
+	if len(s.rows) > 0 {
+		s.selectRow(s.firstMatchRow())
+		s.list.list.EnsureSelectedVisible()
+		s.focusID(ListID)
+	}
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+}
+
 func (q *findQuery) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if q.owner == nil {
 		return q.field.Handle(ctx, evt)
@@ -935,6 +945,8 @@ func (q *findQuery) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return q.owner.historyStep(1)
 		case key.Code == tea.KeyDown && key.Mod == 0 && browsing:
 			return q.owner.historyStep(-1)
+		case (key.Code == tea.KeyDown || key.Code == tea.KeyUp) && key.Mod == 0:
+			return q.owner.focusFirstResult()
 		}
 		switch key.Code {
 		case tea.KeyEsc:
@@ -959,10 +971,9 @@ func (q *findQuery) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 			}
 			if len(q.owner.results) > 0 {
-				q.owner.focusID(ListID)
-			} else {
-				q.owner.focusID(ActionsID)
+				return q.owner.focusFirstResult()
 			}
+			q.owner.focusID(ActionsID)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		}
 	}
@@ -1095,6 +1106,10 @@ func (l *findList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			}
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd:
+			if key.Code == tea.KeyUp && key.Mod == 0 && (l.owner.selRow == 0 || l.owner.selRow == l.owner.firstMatchRow()) {
+				l.owner.FocusQuery()
+				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+			}
 			old := l.list.SelectedIndex()
 			result := l.list.Handle(ctx, evt)
 			if l.list.SelectedIndex() != old {

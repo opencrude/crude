@@ -1,6 +1,7 @@
 package activitylist
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -177,6 +178,14 @@ func (f *activityFilterField) Handle(ctx ui.EventContext, evt ui.Event) ui.Event
 		return f.owner.Handle(ctx, evt)
 	}
 	if evt.IsKey() && f.owner != nil && f.owner.list != nil {
+		list := f.owner.list
+		if list.filtering && evt.Key.Mod == 0 && (evt.Key.Code == tea.KeyUp || evt.Key.Code == tea.KeyDown || evt.Key.Code == tea.KeyTab) {
+			if first := list.firstResultSection(); first >= 0 {
+				list.enter(first, false)
+				return focusSearchTarget(list.ID())
+			}
+			return ui.EventResult{Handled: true}
+		}
 		switch evt.Key.Code {
 		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd, tea.KeyEnter:
 			return f.owner.list.Handle(ctx, evt)
@@ -362,7 +371,7 @@ func (s *Screen) applyFilter() {
 			if item.Foldable {
 				s.list.foldDepths[item.Depth] = true
 			}
-			if item.Selectable() && !item.Command && (!sec.countRoots || item.Depth == 0) {
+			if item.Selectable() && !item.Command && (!sec.countRoots || item.Depth == 0 || s.list.filtering) {
 				sec.count++
 			}
 		}
@@ -371,29 +380,45 @@ func (s *Screen) applyFilter() {
 	s.list.settleCursor()
 }
 
-// matchingRows presents hits, not unrelated branches. Keep ancestry on the
-// hit itself: tree connectors would point at the wrong parent after ranking.
+// Adjacent ranked hits share their parent rows. Returning to a branch shows
+// its context again, without duplicating a selectable resource or its count.
 func matchingRows(source []ui.ListItem, query textsearch.ListQuery) []ui.ListItem {
-	items := make([]ui.ListItem, 0, len(source))
-	var parents []string
-	nested := false
-	for _, item := range source {
-		parents = parents[:min(max(0, item.Depth), len(parents))]
+	type hit struct {
+		branch  []int
+		penalty int
+	}
+	var hits []hit
+	var branch []int
+	for i, item := range source {
+		branch = append(branch[:min(max(0, item.Depth), len(branch))], i)
 		if item.Selectable() && matches(item, query) {
-			if len(parents) > 0 {
-				nested = true
-				item.Subtitle = strings.Join(parents, " › ")
+			penalty := query.CasePenalty(item.Label, item.LabelSuffix, item.Subtitle, item.SearchText, item.Detail)
+			hits = append(hits, hit{slices.Clone(branch), penalty})
+		}
+	}
+	textsearch.SortTree(hits, func(i int) int { return len(hits[i].branch) }, func(i, j int) bool {
+		return hits[i].penalty < hits[j].penalty
+	})
+	items := make([]ui.ListItem, 0, len(hits))
+	var previous, rows []int
+	for _, hit := range hits {
+		for depth, index := range hit.branch {
+			if depth < len(previous) && previous[depth] == index {
+				continue
 			}
-			item.Foldable = false
+			if depth < len(rows) {
+				items[rows[depth]].TreeLast = false
+				rows, previous = rows[:depth], previous[:depth]
+			}
+			item := source[index]
+			if depth+1 < len(hit.branch) {
+				item = ui.ListItem{Label: item.Label, Icon: item.Icon, Disabled: true}
+			}
+			item.Depth, item.TreeLast, item.Foldable = depth, true, false
+			rows = append(rows, len(items))
 			items = append(items, item)
 		}
-		parents = append(parents, item.Label)
-	}
-	if nested {
-		textsearch.SortTree(items, func(i int) int { return items[i].Depth }, nil)
-		for i := range items {
-			items[i].Depth = 0
-		}
+		previous = hit.branch
 	}
 	return items
 }

@@ -26,11 +26,11 @@ func paintHost(t *testing.T, host *ui.Host, w, h int) *surface.CellBuffer {
 func TestAsyncSearchFilterArrowKeysNavigateProjection(t *testing.T) {
 	model, paths := treeFixture(t)
 	screen := New(theme.DefaultDark(), model)
+	screen.SetPathSearchHandler(func(string) tea.Cmd { return nil })
 	matches := []filetree.PathMatch{
 		{Entry: fastwalk.Entry{Path: paths.main, Relative: filepath.ToSlash("main.go"), Name: "main.go"}},
 		{Entry: fastwalk.Entry{Path: paths.util, Relative: filepath.ToSlash("pkg/util.go"), Name: "util.go"}},
 	}
-	screen.filter.field.SetValue("go")
 	if !screen.ApplyPathSearch("go", matches) || screen.searchModel == nil {
 		t.Fatal("async search projection was not installed")
 	}
@@ -39,16 +39,153 @@ func TestAsyncSearchFilterArrowKeysNavigateProjection(t *testing.T) {
 	host.Layout()
 	host.Focus(FilterID)
 	buf := paintHost(t, host, 40, 10)
-	if findRowContaining(t, buf, "main.go") != 1 || findRowContaining(t, buf, "util.go") != 2 || !strings.Contains(PlainRow(buf, 2, 40), "pkg") {
-		t.Fatal("first rows must be ordered hits with parent context")
+	if findRowContaining(t, buf, "main.go") != 1 || findRowContaining(t, buf, "pkg") != 2 || findRowContaining(t, buf, "util.go") != 3 ||
+		strings.Index(PlainRow(buf, 3, 40), "└") <= strings.Index(PlainRow(buf, 2, 40), "└") {
+		t.Fatalf("expected a shallow hit, then an expanded folder and its indented child:\n%s\n%s\n%s",
+			PlainRow(buf, 1, 40), PlainRow(buf, 2, 40), PlainRow(buf, 3, 40))
 	}
 	for _, step := range []struct {
-		key  rune
-		path string
-	}{{tea.KeyDown, paths.util}, {tea.KeyUp, paths.main}} {
+		key   rune
+		focus ui.ComponentID
+		path  string
+	}{
+		{tea.KeyDown, TreeID, paths.main},
+		{tea.KeyDown, TreeID, paths.pkg},
+		{tea.KeyDown, TreeID, paths.util},
+		{tea.KeyUp, TreeID, paths.pkg},
+		{tea.KeyUp, TreeID, paths.main},
+		{tea.KeyUp, FilterID, paths.main},
+		{tea.KeyUp, TreeID, paths.main},
+	} {
 		result := host.Handle(tea.KeyPressMsg{Code: step.key})
-		if !result.Handled || screen.searchModel.SelectedNode().Path != step.path {
-			t.Fatalf("arrow navigation did not select %s: %#v", step.path, result)
+		buf = paintHost(t, host, 40, 10)
+		if got := screen.searchModel.SelectedNode().Path; !result.Handled || got != step.path || host.Focused() != step.focus {
+			t.Fatalf("key %d: focus=%q selection=%q, want %q on %q", step.key, host.Focused(), got, step.focus, step.path)
+		}
+		y := findRowContaining(t, buf, filepath.Base(step.path))
+		if selected := buf.Get(4, y).BG.Equal(screen.tokens.TreeCursorBg()); selected != (step.focus == TreeID) {
+			t.Fatalf("cursor on %s painted=%v, focus=%q", step.path, selected, step.focus)
+		}
+	}
+}
+
+func TestSearchKeysCannotActivatePreviousQuery(t *testing.T) {
+	model, paths := treeFixture(t)
+	host := setupTreeHost(t, model)
+	screen := host.Root().(*Screen)
+	screen.SetPathSearchHandler(func(query string) tea.Cmd {
+		screen.BeginPathSearch(query)
+		return nil
+	})
+	host.Focus(FilterID)
+	pressKey(host, tea.KeyPressMsg{Code: 'i', Text: "i"})
+	screen.ApplyPathSearch("i", []filetree.PathMatch{{Entry: fastwalk.Entry{Path: paths.main}}, {Entry: fastwalk.Entry{Path: paths.util}}})
+	host.MarkLayout()
+	pressKey(host, tea.KeyPressMsg{Code: 'l', Text: "l"})
+	pressKey(host, tea.KeyPressMsg{Code: tea.KeyDown})
+	if res := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); res.Cmd != nil {
+		t.Fatal("Enter while searching opened a result from the previous query")
+	}
+	screen.ApplyPathSearch("il", []filetree.PathMatch{{Entry: fastwalk.Entry{Path: paths.util}}})
+	host.MarkLayout()
+	paintHost(t, host, 40, 10)
+	if host.Focused() != TreeID || screen.searchModel.SelectedNode().Path != paths.util {
+		t.Fatal("Down while searching should land on the first new result")
+	}
+	pressKey(host, tea.KeyPressMsg{Code: tea.KeyTab})
+	pressKey(host, tea.KeyPressMsg{Code: 'z', Text: "z"})
+	pressKey(host, tea.KeyPressMsg{Code: tea.KeyDown})
+	screen.ApplyPathSearch("ilz", nil)
+	host.MarkLayout()
+	pressKey(host, tea.KeyPressMsg{Code: tea.KeyUp})
+	if host.Focused() != FilterID || screen.filter.field.Value() != "ilz" {
+		t.Fatal("could not return to search after an empty response")
+	}
+}
+
+func TestSearchKeyboardRoundTripPreservesCaretAndFirstNestedHit(t *testing.T) {
+	model, paths := treeFixture(t)
+	host := setupTreeHost(t, model)
+	screen := host.Root().(*Screen)
+	host.Resize(24, 5)
+	for _, ch := range "util" {
+		pressKey(host, tea.KeyPressMsg{Code: ch, Text: string(ch)})
+	}
+	pressKey(host, tea.KeyPressMsg{Code: tea.KeyLeft})
+	for _, step := range []struct {
+		key   tea.KeyPressMsg
+		focus ui.ComponentID
+		path  string
+	}{
+		{tea.KeyPressMsg{Code: tea.KeyTab}, TreeID, paths.util},
+		{tea.KeyPressMsg{Code: tea.KeyLeft}, TreeID, paths.pkg},
+		{tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, FilterID, paths.pkg},
+		{tea.KeyPressMsg{Code: tea.KeyDown}, TreeID, paths.util},
+		{tea.KeyPressMsg{Code: tea.KeyUp}, FilterID, paths.util},
+		{tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, TreeID, paths.util},
+		{tea.KeyPressMsg{Code: tea.KeyTab}, FilterID, paths.util},
+	} {
+		pressKey(host, step.key)
+		paintHost(t, host, 24, 5)
+		if host.Focused() != step.focus || model.SelectedNode().Path != step.path {
+			t.Fatalf("%s: focus=%q selection=%q, want %q on %q", step.key.String(), host.Focused(), model.SelectedNode().Path, step.focus, step.path)
+		}
+		if screen.filter.field.Value() != "util" || screen.filter.field.Edit().Cursor() != 3 {
+			t.Fatalf("%s changed the query or moved the caret", step.key.String())
+		}
+	}
+	pressKey(host, tea.KeyPressMsg{Code: 'x', Text: "x"})
+	pressKey(host, tea.KeyPressMsg{Code: tea.KeyDown})
+	if host.Focused() != FilterID || model.Filter() != "utixl" || model.VisibleNodeCount() != 0 {
+		t.Fatal("an empty result set should leave the edited query ready for correction")
+	}
+}
+
+func TestSearchArrowsKeepDeepHitsVisibleWithStickyPath(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		model, paths := treeFixture(t)
+		host := setupTreeHost(t, model)
+		screen := host.Root().(*Screen)
+		host.Resize(24, 5)
+		host.Layout()
+		host.Focus(FilterID)
+		screen.BeginPathSearch("hit")
+		if pending {
+			pressKey(host, tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		var matches []filetree.PathMatch
+		for _, name := range []string{"hit1", "hit2", "hit3"} {
+			path := filepath.Join(paths.root, "a", "b", "c", "d", "e", name)
+			matches = append(matches, filetree.PathMatch{Entry: fastwalk.Entry{Path: path, Name: name}})
+		}
+		screen.ApplyPathSearch("hit", matches)
+		host.MarkLayout()
+		if !pending {
+			pressKey(host, tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		for _, step := range []struct {
+			code rune
+			name string
+		}{
+			{0, "hit1"}, {tea.KeyDown, "hit2"}, {tea.KeyUp, "hit1"}, {tea.KeyHome, "a"},
+			{tea.KeyDown, "b"}, {tea.KeyDown, "c"}, {tea.KeyDown, "d"}, {tea.KeyDown, "e"},
+			{tea.KeyDown, "hit1"}, {tea.KeyHome, "a"},
+			{tea.KeyRight, "b"}, {tea.KeyRight, "c"}, {tea.KeyRight, "d"}, {tea.KeyRight, "e"},
+			{tea.KeyRight, "hit1"}, {tea.KeyLeft, "e"},
+		} {
+			if step.code != 0 {
+				pressKey(host, tea.KeyPressMsg{Code: step.code})
+			}
+			buf := paintHost(t, host, 24, 5)
+			visible := false
+			for y := 1; y < buf.Height(); y++ {
+				if node := screen.NodeAtLocalY(y); node != nil && node.Name == step.name && buf.Get(4, y).BG.Equal(screen.tokens.TreeCursorBg()) {
+					visible = true
+				}
+			}
+			if !visible {
+				t.Fatalf("pending=%v: %s has no visible cursor; offset=%d", pending, step.name, screen.searchModel.ScrollOffset())
+			}
 		}
 	}
 }
@@ -80,8 +217,7 @@ func TestTypeToFilterOpensFilterRowAtHostLevel(t *testing.T) {
 	}
 
 	buf := paintHost(t, host, 40, 10)
-	searchGlyph := ui.SearchGlyphEnd(ui.NewTokenSet(theme.DefaultDark()))
-	if searchRow := PlainRow(buf, 0, 40); !strings.Contains(searchRow, "u") || !strings.Contains(searchRow, searchGlyph) {
+	if searchRow := PlainRow(buf, 0, 40); !strings.Contains(searchRow, "u") || !strings.Contains(searchRow, "×") {
 		t.Fatalf("header search should paint prompt and pattern, got %q", searchRow)
 	}
 	findRowContaining(t, buf, "util.go")
@@ -129,6 +265,12 @@ func TestClickPersistentSearchOwnsTyping(t *testing.T) {
 	pressKey(host, tea.KeyPressMsg{Code: 'u', Text: "u"})
 	if model.Filter() != "u" || !model.FilterActive() {
 		t.Fatalf("filter=%q active=%v", model.Filter(), model.FilterActive())
+	}
+	r, _ := host.ScreenRect(FilterID)
+	host.Focus(TreeID)
+	host.Handle(tea.MouseClickMsg{X: r.X + r.W - 2, Y: r.Y, Button: tea.MouseLeft})
+	if model.Filter() != "" || host.Focused() != FilterID {
+		t.Fatalf("click clear: query=%q focus=%s", model.Filter(), host.Focused())
 	}
 }
 

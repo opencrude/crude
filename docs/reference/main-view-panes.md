@@ -1015,9 +1015,9 @@ a file or navigate to a folder. The host resolves the path. The file picker
 never creates a missing file or changes the project. Each selection uses
 the normal tab type, including notebooks, image files and models. Failed
 items do not discard valid tabs. A batch reports failed paths together.
-Its search shows matching paths as rows
-from shallowest to deepest, with parent paths beside nested names and fuzzy
-rank within a depth. Clearing the search restores the normal folder tree.
+Its search uses the same [ranked tree](interaction-matrix.md#tree-search-order)
+as Files and New Workspace. It shows each match once, under its folders,
+from shallowest to deepest. Clearing the search restores the browsing cursor.
 Preparation runs off Update; workspace,
 group, manager and request identities fence installation. A newer live buffer
 wins over prepared disk bytes. See the recorded measurements in

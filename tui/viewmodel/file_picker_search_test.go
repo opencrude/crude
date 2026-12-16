@@ -84,8 +84,8 @@ func TestOpenFileSearchNavigatesMatchesFromNearestToDeepest(t *testing.T) {
 
 	query := host.Handle(tea.KeyPressMsg{Code: 'D', Text: "Down"}).Cmd().(filepickerscreen.SearchMsg)
 	app.applyPickerPathSearchResult(app.beginPickerPathSearch(query)().(pickerPathSearchResultMsg))
-	if got, want := app.FilePicker.VisiblePaths(), []string{shallow, middle, deep}; !slices.Equal(got, want) {
-		t.Fatalf("Open File result order: got %d rows, starts with %q; want %v", len(got), got[:min(3, len(got))], want[:2])
+	if got := app.FilePicker.VisiblePaths(); len(got) != 104 || got[0] != shallow || got[1] != filepath.Dir(middle) || got[2] != middle || got[103] != deep {
+		t.Fatalf("expected shallow hits before each deeper branch: %d rows, starts with %q", len(got), got[:min(3, len(got))])
 	}
 	open := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if open.Cmd == nil {
@@ -93,6 +93,14 @@ func TestOpenFileSearchNavigatesMatchesFromNearestToDeepest(t *testing.T) {
 	}
 	if msg, ok := open.Cmd().(filepickerscreen.SelectMsg); !ok || msg.Path != shallow || msg.Folder {
 		t.Fatalf("Enter opened %#v, want the root-level file", msg)
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	if host.Focused() != filepickerscreen.ListID || app.FilePicker.FocusedPath() != shallow {
+		t.Fatal("Down skipped the first result")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	if app.FilePicker.FocusedPath() != filepath.Dir(middle) {
+		t.Fatal("missing parent context")
 	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	if entry, ok := app.FilePicker.Selected(); !ok || entry.Path != middle {

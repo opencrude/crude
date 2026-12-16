@@ -3,7 +3,6 @@ package textsearch
 import (
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/charlievieth/strcase"
 )
@@ -11,8 +10,9 @@ import (
 // Filter is for interactive searches without an explicit regex switch.
 // Callers with a switch, particularly replacements, always use Compile.
 type Filter struct {
-	text string
-	re   *regexp.Regexp
+	text      string
+	re        *regexp.Regexp
+	exactCase *regexp.Regexp
 }
 
 // CompileFilter recognizes deliberate RE2 syntax, but not a lone dot, a
@@ -26,6 +26,9 @@ func CompileFilter(text string) Filter {
 	}
 	if strings.ContainsAny(text, `^$|[(*+?{`) || strings.Contains(text, `\.`) || strings.HasPrefix(text, `\`) || strings.Contains(text, `\b`) || strings.Contains(text, `\d`) || strings.Contains(text, `\s`) || strings.Contains(text, `\w`) {
 		f.re, _ = regexp.Compile("(?im)" + text)
+		if f.re != nil {
+			f.exactCase, _ = regexp.Compile("(?m)" + text)
+		}
 	}
 	return f
 }
@@ -35,6 +38,29 @@ func (f Filter) Empty() bool { return f.text == "" }
 
 // Regex reports whether the query overrides the surface's default matcher.
 func (f Filter) Regex() bool { return f.re != nil }
+
+// CasePenalty breaks ties between otherwise equal matches. It never decides
+// eligibility. An explicit inline regex flag still controls its own scope.
+func (f Filter) CasePenalty(fields ...string) int {
+	if f.Regex() {
+		for _, field := range fields {
+			if f.exactCase != nil && f.exactCase.MatchString(field) {
+				return 0
+			}
+		}
+		return 1
+	}
+terms:
+	for term := range strings.FieldsSeq(f.text) {
+		for _, field := range fields {
+			if strings.Contains(field, term) {
+				continue terms
+			}
+		}
+		return 1
+	}
+	return 0
+}
 
 // Match checks the original fields independently, without synthetic separators.
 func (f Filter) Match(fields ...string) bool {
@@ -60,24 +86,6 @@ func (f Filter) MatchRow(fields ...string) bool {
 		return f.Match(fields...)
 	}
 	return f.Empty() || f.Match(strings.Join(fields, " "))
-}
-
-// Positions returns rune offsets for the first regex match, or the usual
-// fuzzy highlight when a path or tree query has no pattern.
-func (f Filter) Positions(value string) ([]int, int, bool) {
-	if f.re == nil {
-		return Fuzzy(value, f.text, false)
-	}
-	match := f.re.FindStringIndex(value)
-	if match == nil {
-		return nil, 0, false
-	}
-	start := utf8.RuneCountInString(value[:match[0]])
-	pos := make([]int, utf8.RuneCountInString(value[match[0]:match[1]]))
-	for i := range pos {
-		pos[i] = start + i
-	}
-	return pos, len(pos) - start, true
 }
 
 // CompileAutomatic keeps the exact byte ranges needed by comparison readers.

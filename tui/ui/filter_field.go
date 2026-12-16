@@ -27,7 +27,7 @@ type FilterField struct {
 func NewFilterField(id ComponentID, tokens *TokenSet) *FilterField {
 	f := &FilterField{
 		Base:  NewBase(id),
-		field: NewTextField(id, tokens),
+		field: newSearchInput(id, tokens),
 	}
 	f.field.SetBackgroundColor(FilterSurface(tokens))
 	return f

@@ -1,14 +1,15 @@
 package filetree
 
 import (
-	"crude/text/textsearch"
-	"crude/workspace/pathbrowse"
 	"maps"
 	pathpkg "path"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
+	"crude/text/textsearch"
 	"crude/third_party/fastwalk"
+	"crude/workspace/pathbrowse"
 )
 
 // PathMatch is a ranked path result. NamePositions are rune offsets in Entry.Name
@@ -27,29 +28,37 @@ func RankPathEntries(entries []fastwalk.Entry, query string) []PathMatch {
 	if query == "" {
 		return nil
 	}
-	result := make([]PathMatch, 0, len(entries))
-	filter := textsearch.CompileFilter(query)
+	var result []PathMatch
+	filter := textsearch.CompilePathFilter(query)
 	for _, entry := range entries {
-		relative := entry.Relative
 		if !strings.HasPrefix(entry.Path, "/") {
-			relative = strings.ReplaceAll(relative, `\`, "/")
+			entry.Relative = strings.ReplaceAll(entry.Relative, `\`, "/")
 		}
-		entry.Depth = textsearch.PathDepth(relative) + 1
-		_, score, ok := filter.Positions(relative)
-		if !ok && !filter.Regex() {
-			continue
-		}
-		namePositions, nameScore, nameOK := filter.Positions(entry.Name)
-		if !ok && !nameOK {
-			continue
-		}
-		if nameOK {
-			score += nameScore + 1000
-		}
-		result = append(result, PathMatch{
-			Entry: entry, Score: score, NamePositions: namePositions,
-		})
+		result = appendPathMatch(result, filter, entry)
 	}
+	sortPathMatches(result)
+	return result
+}
+
+func appendPathMatch(result []PathMatch, query textsearch.PathQuery, entry fastwalk.Entry) []PathMatch {
+	positions, score, ok := query.MatchPath(entry.Relative)
+	if !ok {
+		return result
+	}
+	// The tree paints only the name. Keep the matcher's original alignment
+	// instead of running a second query that can highlight a different span.
+	start := utf8.RuneCountInString(entry.Relative[:strings.LastIndexByte(entry.Relative, '/')+1])
+	name := positions[:0]
+	for _, pos := range positions {
+		if pos >= start {
+			name = append(name, pos-start)
+		}
+	}
+	entry.Depth = textsearch.PathDepth(entry.Relative) + 1
+	return append(result, PathMatch{Entry: entry, Score: score, NamePositions: name})
+}
+
+func sortPathMatches(result []PathMatch) {
 	textsearch.SortTree(result, func(i int) int { return result[i].Entry.Depth }, func(i, j int) bool {
 		if result[i].Score != result[j].Score {
 			return result[i].Score > result[j].Score
@@ -59,51 +68,92 @@ func RankPathEntries(entries []fastwalk.Entry, query string) []PathMatch {
 		}
 		return result[i].Entry.Path < result[j].Entry.Path
 	})
-	return result
 }
 
-// NewPickerSearchModel presents matching paths from shallowest to deepest,
-// keeping fuzzy rank within each depth. Actual results, not their ancestors,
-// are rows, so both painting and keyboard navigation follow that order.
-func NewPickerSearchModel(rootPath string, directoriesOnly bool, matches []PathMatch) *Model {
-	m := NewFileTreeModelWithOptions(rootPath, ModelOptions{NoLocalIO: true, DirectoriesOnly: directoriesOnly})
-	root := m.Root
-	if root == nil {
-		return m
+// filterLoadedTree is the bounded, in-memory counterpart of catalog search.
+// Both feed the same matcher and insert paths in the same ranked order.
+func (m *Model) filterLoadedTree(pattern string) {
+	query := textsearch.CompilePathFilter(pattern)
+	budget := filterLoadBudget
+	var hits []PathMatch
+	var visit func(*TreeNode, string)
+	visit = func(node *TreeNode, relative string) {
+		if node == nil || node.Hidden && !m.showHidden {
+			return
+		}
+		if node != m.Root {
+			hits = appendPathMatch(hits, query, fastwalk.Entry{Path: node.Path, Relative: relative, Name: node.Name})
+		}
+		if !node.IsDir {
+			return
+		}
+		if node.Children == nil && !m.noLocalIO && m.directoryLoader == nil && budget > 0 {
+			budget--
+			_ = m.loadDirectory(node)
+		}
+		if relative != "" {
+			relative += "/"
+		}
+		for _, child := range node.Children {
+			visit(child, relative+child.Name)
+		}
 	}
-	root.Loading = false
-	m.filterMatchPos = make(map[string][]int)
-	root.Children = make([]*TreeNode, 0, len(matches))
-	for _, match := range matches {
-		if directoriesOnly && !match.Entry.IsDir {
+	visit(m.Root, "")
+	sortPathMatches(hits)
+	m.projectMatches(hits)
+}
+
+// projectMatches builds a tree in hit order, not a depth-first traversal of
+// the entire catalog. Adjacent paths share their prefix. A later return to
+// a branch repeats only its context, never the hit or the path's state.
+func (m *Model) projectMatches(hits []PathMatch) {
+	m.filterChildren = make(map[*TreeNode][]*TreeNode)
+	m.filterMatchPos = make(map[string][]int, len(hits))
+	for _, hit := range hits {
+		node := m.nodes[hit.Entry.Path]
+		if node == nil {
+			node = m.nodes[pathbrowse.HostPath(hit.Entry.Path)]
+		}
+		if node == nil || node == m.Root || m.directoriesOnly && !node.IsDir {
 			continue
 		}
-		path := pathbrowse.HostPath(match.Entry.Path)
-		rel, ok := pathbrowse.Descendant(root.Path, path)
-		if !ok || m.nodes[path] != nil {
+		if _, exists := m.filterMatchPos[node.Path]; exists {
 			continue
 		}
-		entry := match.Entry
-		parent, leaf := pathpkg.Dir(rel), pathpkg.Base(rel)
-		if parent == "." {
-			parent = ""
-		}
-		node := &TreeNode{
-			Name: leaf, Path: path, Parent: root, Depth: textsearch.PathDepth(rel),
-			IsDir: entry.IsDir, IsSymlink: entry.IsSymlink, searchParent: parent,
-			Hidden: strings.HasPrefix(rel, ".") || strings.Contains(rel, "/"+"."),
-		}
-		m.nodes[path] = node
-		root.Children = append(root.Children, node)
-		m.filterMatchPos[path] = append([]int(nil), match.NamePositions...)
+		m.appendBranch(node)
+		m.filterMatchPos[node.Path] = hit.NamePositions
 	}
-	m.rebuildVisibleNodes()
-	return m
+}
+
+func (m *Model) appendBranch(node *TreeNode) *TreeNode {
+	if node == m.Root {
+		return node
+	}
+	parent := m.appendBranch(node.Parent)
+	siblings := m.filterChildren[parent]
+	if n := len(siblings); n > 0 && siblings[n-1].Path == node.Path {
+		return siblings[n-1]
+	}
+	if !node.Parent.IsExpanded {
+		node.Parent.IsExpanded = true
+		m.filterAutoExpanded = append(m.filterAutoExpanded, node.Parent.Path)
+	}
+	row := node
+	_, earlierHit := m.filterMatchPos[node.Path]
+	if parent != node.Parent || earlierHit || len(m.filterChildren[node]) != 0 {
+		// Only the occurrence's parent and guides are distinct. Its path
+		// still owns disclosure, marks, Git status and diagnostics.
+		copy := *node
+		copy.Parent, copy.source, copy.contextOnly = parent, node, earlierHit
+		row = &copy
+	}
+	m.filterChildren[parent] = append(siblings, row)
+	return row
 }
 
 // NewSearchModel builds a no-I/O tree projection from ranked path matches.
 // Callers may enable the normal tree services when the projection belongs to a
-// persistent workspace tree. Pickers use NewPickerSearchModel instead.
+// persistent workspace tree. Pickers use the same projection without services.
 func NewSearchModel(rootPath string, options ModelOptions, matches []PathMatch) *Model {
 	options.InitialLoad = false
 	options.NoLocalIO = true
@@ -114,27 +164,21 @@ func NewSearchModel(rootPath string, options ModelOptions, matches []PathMatch) 
 	}
 	root.Loading = false
 	root.IsExpanded = true
-	m.filterEd.SetValue("")
-	m.filterMatchPos = make(map[string][]int)
-	m.nodes = map[string]*TreeNode{root.Path: root}
-
-	for i, match := range matches {
+	for _, match := range matches {
+		if options.DirectoriesOnly && !match.Entry.IsDir {
+			continue
+		}
 		path := pathbrowse.HostPath(match.Entry.Path)
 		rel, ok := pathbrowse.Descendant(root.Path, path)
 		if !ok {
 			continue
 		}
-		// Retain real parents for disclosure and aggregate status, but only
-		// actual matches participate in the ordered search viewport.
 		node := m.searchNode(path, rel)
 		node.IsDir, node.IsSymlink = match.Entry.IsDir, match.Entry.IsSymlink
-		node.searchRank = i
-		if parent := pathpkg.Dir(rel); parent != "." {
-			node.searchParent = parent
-		}
-		m.filterMatchPos[path] = append([]int(nil), match.NamePositions...)
 	}
+	m.projectMatches(matches)
 	m.rebuildVisibleNodes()
+	m.selectFirstMatch()
 	return m
 }
 
@@ -148,7 +192,7 @@ func (m *Model) searchNode(path, rel string) *TreeNode {
 		dir, _ := pathbrowse.SplitHostPath(path)
 		parent = m.searchNode(dir, prefix)
 	}
-	parent.IsDir, parent.IsExpanded = true, true
+	parent.IsDir = true
 	name := pathpkg.Base(rel)
 	node := &TreeNode{Name: name, Path: path, Parent: parent, Depth: parent.Depth + 1, Hidden: strings.HasPrefix(name, ".")}
 	parent.Children = append(parent.Children, node)
@@ -163,7 +207,10 @@ func NewSearchModelFromBase(base *Model, matches []PathMatch) *Model {
 		return NewSearchModel(".", ModelOptions{}, matches)
 	}
 	m := NewSearchModel(base.RootPath(), ModelOptions{}, matches)
-	m.SetShowHidden(base.ShowHidden())
+	if !base.ShowHidden() {
+		m.SetShowHidden(false)
+		m.selectFirstMatch()
+	}
 	for path, node := range m.nodes {
 		source := base.NodeByPath(path)
 		if source != nil {

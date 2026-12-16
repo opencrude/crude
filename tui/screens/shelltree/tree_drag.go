@@ -149,13 +149,13 @@ func (v *fileTreeView) handlePointer(ctx ui.EventContext, evt ui.Event, localY i
 			s.press = nil
 			return ui.EventResult{}, false
 		}
-		_, path, isDir := v.rowNode(localY)
+		index, path, isDir := v.rowNode(localY)
 		if path == "" {
 			s.press = nil
 			return ui.EventResult{}, false
 		}
 		s.press = &treePress{path: path, isDir: isDir, screenX: ctx.ScreenX, screenY: ctx.ScreenY, localX: ctx.LocalX, localY: localY}
-		model.Select(path)
+		model.SetCursorIndex(index)
 		s.syncFromModel()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}, true
 	case ui.EventMouseMotion:

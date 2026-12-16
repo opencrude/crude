@@ -70,6 +70,9 @@ case-insensitive Go regex matching. For rows with multiple fields, `MatchRow`
 applies anchors to each name or detail separately and keeps literal phrases
 across columns. Ordinary names such as `report.md`, Windows paths and
 incomplete expressions keep the surface's literal or fuzzy matching.
+Ranked searches without **Aa** prefer the typed case among equal matches.
+`agent` favors `agent` and `Agent` favors `Agent`. Both remain eligible.
+Use `CasePenalty` after depth and match quality, before a stable tie-break.
 Explicit case, word and regex switches remain authoritative for Find and
 Replace. Do not infer a replacement expression.
 

@@ -95,7 +95,7 @@ func (p pickerSearchProjection) rank(result pickerPathSearchResultMsg) pickerPat
 		}
 	}
 	matches := filetree.RankPathEntries(entries, result.query)
-	result.model = filetree.NewPickerSearchModel(p.root, p.folders, matches)
+	result.model = filetree.NewSearchModel(p.root, filetree.ModelOptions{DirectoriesOnly: p.folders}, matches)
 	result.model.SetShowHidden(p.showHidden)
 	result.items = filetree.TreeItems(result.model)
 	return result

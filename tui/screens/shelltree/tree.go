@@ -32,7 +32,7 @@ type Screen struct {
 	model             *filetree.Model
 	searchModel       *filetree.Model
 	searchActive      bool
-	searchQuery       string
+	resultQuery       string
 	pathSearchHandler func(string) tea.Cmd
 	icons             *filetree.IconResolver
 	cfg               filetree.PaintConfig
@@ -41,6 +41,7 @@ type Screen struct {
 	visible           bool
 	breadcrumb        string
 	viewportContext   filetree.TreeViewportContext
+	revealCursor      bool // next layout, after accounting for the sticky path
 
 	press   *treePress
 	marks   ui.RowMarks
@@ -82,6 +83,27 @@ func (s *Screen) displayModel() *filetree.Model {
 	return s.model
 }
 
+// Keep the last paint while a search runs, but don't send keys to stale rows.
+func (s *Screen) awaitingResults() bool {
+	return s.searchActive && (s.searchModel == nil || s.resultQuery != s.filter.field.Value())
+}
+
+func focusControl(id ui.ComponentID) ui.EventResult {
+	return ui.EventResult{
+		Handled:    true,
+		Action:     &ui.Action{ID: "ui.focus", Payload: id},
+		Invalidate: ui.InvalidateFocus | ui.InvalidatePaint,
+	}
+}
+
+func searchTab(key tea.KeyPressMsg) bool {
+	return key.Code == tea.KeyTab && key.Mod&^tea.ModShift == 0
+}
+
+func typeToFilter(key tea.KeyPressMsg) bool {
+	return key.Text != "" && key.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModSuper) == 0
+}
+
 func (v *fileTreeView) Children() []ui.Component {
 	if v.breadcrumb.Bounds().Empty() {
 		return nil
@@ -118,6 +140,9 @@ func (v *fileTreeView) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCo
 			v.tree.SyncHover(model.Hover.Index)
 		}
 	}
+	if v.owner.awaitingResults() {
+		ctx.Focused = false
+	}
 	v.tree.Paint(buf, ox, oy, ctx)
 	v.paintFilterEmptyState(buf, ox, oy)
 	v.paintDrag(buf, ox, oy)
@@ -149,9 +174,10 @@ func (v *fileTreeView) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 	}
 	path := v.owner.viewportContext.BreadcrumbPath(index)
 	if model := v.owner.displayModel(); path != "" && model != nil {
-		for i, node := range model.VisibleNodes() {
-			if node.Path == path {
-				model.Select(path)
+		// The nearest preceding occurrence owns the visible branch.
+		for i := model.ScrollOffset() - 1; i >= 0; i-- {
+			if node := model.VisibleNodeAt(i); node != nil && node.Path == path {
+				model.SetCursorIndex(i)
 				model.SetScrollOffset(i)
 				v.owner.clearHover()
 				v.owner.syncFromModel()
@@ -195,6 +221,28 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		}
 		localY--
 	}
+	if evt.IsKey() {
+		key := evt.Key
+		if searchTab(key) {
+			return focusControl(FilterID)
+		}
+		if key.Code == '.' && key.Mod.Contains(tea.ModCtrl) {
+			cmd := v.owner.SetShowHidden(!v.owner.model.ShowHidden())
+			return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+		}
+		if v.owner.searchActive || model.FilterActive() {
+			empty := v.owner.awaitingResults() || model.VisibleNodeCount() == 0
+			if key.Code == tea.KeyUp && key.Mod == 0 && (empty || model.AtSearchStart()) {
+				return focusControl(FilterID)
+			}
+			if empty && key.Code != tea.KeyEsc {
+				if typeToFilter(key) || key.Code == tea.KeyBackspace {
+					return v.owner.filter.editFromTree(evt)
+				}
+				return ui.EventResult{Handled: true}
+			}
+		}
+	}
 	if !model.FilterActive() || evt.IsMouse() {
 		if res, ok := v.owner.rowGroup(model).Handle(ctx, evt); ok {
 			v.owner.syncFromModel()
@@ -217,25 +265,11 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 				return ui.EventResult{Handled: true, Action: &ui.Action{ID: id, Payload: path}}
 			}
 		}
-		if evt.Key.Code == '.' && evt.Key.Mod.Contains(tea.ModCtrl) {
-			cmd := v.owner.SetShowHidden(!v.owner.model.ShowHidden())
-			return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+		if evt.Key.Code == tea.KeyEsc && (v.owner.searchActive || model.FilterActive()) {
+			return v.owner.filter.Handle(ui.EventContext{Focused: true}, evt)
 		}
-		if v.owner.filter != nil &&
-			(evt.Key.Code == tea.KeyEsc && model.FilterActive() ||
-				evt.Key.Text != "" && !evt.Key.Mod.Contains(tea.ModCtrl) &&
-					!evt.Key.Mod.Contains(tea.ModAlt) && !evt.Key.Mod.Contains(tea.ModSuper)) {
-			_ = model.EnterFilterMode()
-			if evt.Key.Code == tea.KeyEsc {
-				return v.owner.filter.Handle(ui.EventContext{Focused: true}, evt)
-			}
-			res := ui.EventResult{Handled: true}
-			if evt.Key.String() != "/" {
-				res = v.owner.filter.Handle(ui.EventContext{Focused: true}, evt)
-			}
-			res.Action = &ui.Action{ID: "ui.focus", Payload: FilterID}
-			res.Invalidate |= ui.InvalidateFocus | ui.InvalidateLayout | ui.InvalidatePaint
-			return res
+		if typeToFilter(evt.Key) {
+			return v.owner.filter.editFromTree(evt)
 		}
 		filterWas := model.FilterActive()
 		before := model.CursorIndex()
@@ -248,6 +282,7 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		v.owner.syncFromModel()
 		inv := ui.InvalidatePaint
 		if model.ScrollOffset() != offset {
+			v.owner.revealCursor = true
 			inv |= ui.InvalidateLayout
 		}
 		var action *ui.Action
@@ -314,16 +349,14 @@ func New(th *theme.Theme, model *filetree.Model) *Screen {
 		if s.model == nil {
 			return
 		}
-		if s.pathSearchHandler != nil {
-			s.searchActive = strings.TrimSpace(value) != ""
-			s.searchQuery = value
-			s.syncFromModel()
-			return
-		}
 		if !s.model.FilterActive() {
 			_ = s.model.EnterFilterMode()
 		}
+		if s.pathSearchHandler != nil {
+			return
+		}
 		s.model.SetFilter(value)
+		s.revealCursor = value != ""
 		s.syncFromModel()
 	})
 	s.split = ui.NewSplitModel(ui.Horizontal)
@@ -356,9 +389,18 @@ func (s *Screen) SetShowHidden(show bool) tea.Cmd {
 	}
 	s.syncFromModel()
 	if s.searchActive && s.pathSearchHandler != nil {
-		return s.pathSearchHandler(s.searchQuery)
+		return s.pathSearchHandler(s.filter.field.Value())
 	}
 	return nil
+}
+
+// Programmatic searches set the same editor as typing. Replacing an unchanged
+// value would discard the caret, selection and undo history.
+func (s *Screen) setPathQuery(query string) {
+	s.searchActive = strings.TrimSpace(query) != ""
+	if s.filter != nil && s.filter.field.Value() != query {
+		s.filter.field.SetValue(query)
+	}
 }
 
 // BeginPathSearch marks the sidebar as presenting the asynchronous path
@@ -367,8 +409,7 @@ func (s *Screen) BeginPathSearch(query string) bool {
 	if s == nil || s.model == nil {
 		return false
 	}
-	s.searchActive = strings.TrimSpace(query) != ""
-	s.searchQuery = query
+	s.setPathQuery(query)
 	s.syncFromModel()
 	return true
 }
@@ -379,8 +420,8 @@ func (s *Screen) ApplyPathSearch(query string, matches []filetree.PathMatch) boo
 	if s == nil || s.model == nil || strings.TrimSpace(query) == "" {
 		return false
 	}
-	s.searchActive = true
-	s.searchQuery = query
+	s.setPathQuery(query)
+	s.resultQuery = query
 	s.searchModel = filetree.NewSearchModelFromBase(s.model, matches)
 	s.rebuildTree()
 	s.syncFromModel()
@@ -392,12 +433,9 @@ func (s *Screen) ClearPathSearch() {
 	if s == nil {
 		return
 	}
-	s.searchActive = false
-	s.searchQuery = ""
+	s.setPathQuery("")
+	s.resultQuery = ""
 	s.searchModel = nil
-	if s.filter != nil && s.filter.field != nil {
-		s.filter.field.SetValue("")
-	}
 	if s.model != nil {
 		s.model.ClearFilter()
 	}
@@ -434,6 +472,7 @@ func (s *Screen) rowPainter() ui.TreeRowPainter {
 }
 
 func (s *Screen) rebuildTree() {
+	s.revealCursor = s.searchModel != nil
 	tree := ui.NewTree(TreeID+"/list", s.tokens)
 	tree.SetRowPainter(s.rowPainter())
 	s.tree = newFileTreeView(s, tree)
@@ -453,8 +492,8 @@ func (s *Screen) SetModel(model *filetree.Model) {
 	s.marks.Clear()
 	s.model = model
 	s.searchModel = nil
-	s.searchActive = false
-	s.searchQuery = ""
+	s.setPathQuery("")
+	s.resultQuery = ""
 	s.applyConfig()
 	s.rebuildTree()
 	s.syncSearchPlaceholder()
@@ -578,6 +617,15 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 // first would discard the last offset whenever a path takes the top row.
 func (s *Screen) layoutViewport(model *filetree.Model, rows int) filetree.TreeViewportContext {
 	count, offset := model.VisibleNodeCount(), model.ScrollOffset()
+	// A new projection has not seen the panel height yet. Navigation used
+	// the previous height, which can include a row now needed for the path.
+	// Resolve that request once, not when a wheel or thumb moves the view.
+	reveal := s.revealCursor
+	s.revealCursor = false
+	if reveal && model.VisibleHeight() == 0 {
+		offset = max(0, model.CursorIndex()-rows+1)
+	}
+	sticky := false
 	if rows > 1 && count > rows && offset > 0 {
 		// If a drag or End reached the bottom before the path appeared,
 		// keep the last file visible when the path takes its row.
@@ -587,14 +635,19 @@ func (s *Screen) layoutViewport(model *filetree.Model, rows int) filetree.TreeVi
 		first := model.VisibleNodeAt(min(offset, count-rows+1))
 		if first != nil && first.Parent != nil && first.Parent != model.Root {
 			rows--
-			model.Update(filetree.TreeHeightMsg{Height: rows})
-			if offset != model.ScrollOffset() {
-				model.SetScrollOffset(offset)
-			}
-			return filetree.ViewportContext(model, rows, panelchrome.BodyWidth(s.width, true), s.icons)
+			sticky = true
 		}
 	}
+	if reveal {
+		offset = max(offset, model.CursorIndex()-rows+1)
+	}
 	model.Update(filetree.TreeHeightMsg{Height: rows})
+	if offset != model.ScrollOffset() {
+		model.SetScrollOffset(offset)
+	}
+	if sticky {
+		return filetree.ViewportContext(model, rows, panelchrome.BodyWidth(s.width, true), s.icons)
+	}
 	return filetree.TreeViewportContext{}
 }
 
@@ -681,11 +734,8 @@ func (s *Screen) syncFromModel() {
 	// Hover lives on the filetree model; ui.Tree.Handle never sees mouse
 	// (fileTreeView routes to the model). Sync paint hover from the model.
 	s.tree.tree.SyncHover(model.Hover.Index)
-	if s.filter != nil {
+	if s.filter != nil && s.pathSearchHandler == nil && !s.searchActive {
 		filter := model.Filter()
-		if s.pathSearchHandler != nil {
-			filter = s.searchQuery
-		}
 		if s.filter.field.Value() != filter {
 			s.filter.field.SetValue(filter)
 		}
@@ -801,11 +851,7 @@ func (s *Screen) headerTitle() panelchrome.Title {
 				title.BadgeParts = append(title.BadgeParts, panelchrome.BadgePart{Text: m.Text, FG: m.FG})
 			}
 		}
-		filter := s.model.Filter()
-		if s.searchActive {
-			filter = s.searchQuery
-		}
-		if filter != "" {
+		if s.searchActive || s.model.Filter() != "" {
 			title.BadgeParts = append(title.BadgeParts, panelchrome.BadgePart{
 				Text: strconv.Itoa(len(s.displayModel().VisibleNodes())),
 			})
@@ -872,13 +918,24 @@ func (f *treeFilterField) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.Pain
 	f.field.Paint(buf, ox+f.Bounds().X, oy+f.Bounds().Y, ctx)
 }
 
+func (f *treeFilterField) editFromTree(evt ui.Event) ui.EventResult {
+	_ = f.owner.model.EnterFilterMode()
+	res := focusControl(FilterID)
+	if evt.Key.String() != "/" {
+		edit := f.Handle(ui.EventContext{Focused: true}, evt)
+		res.Cmd = edit.Cmd
+		res.Invalidate |= edit.Invalidate
+	}
+	return res
+}
+
 func (f *treeFilterField) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if f.owner == nil || f.owner.displayModel() == nil {
 		return ui.EventResult{}
 	}
 	model := f.owner.displayModel()
 	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
-		_ = model.EnterFilterMode()
+		_ = f.owner.model.EnterFilterMode()
 		ctx.Focused = true
 		before := f.field.Value()
 		res := f.field.Handle(ctx, evt)
@@ -888,8 +945,28 @@ func (f *treeFilterField) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 		return res
 	}
 	if evt.IsKey() {
+		key := evt.Key
+		if searchTab(key) || key.Mod == 0 && (key.Code == tea.KeyDown || key.Code == tea.KeyUp) {
+			res := focusControl(TreeID)
+			if f.owner.awaitingResults() {
+				// The incoming projection already selects the first hit.
+				return res
+			}
+			if model.VisibleNodeCount() == 0 {
+				return ui.EventResult{Handled: true}
+			}
+			if f.field.Value() != "" {
+				model.SelectFirstMatch()
+				f.owner.revealCursor = true
+				res.Invalidate |= ui.InvalidateLayout
+			}
+			return res
+		}
 		switch evt.Key.Code {
 		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd, tea.KeyEnter:
+			if f.owner.awaitingResults() || model.VisibleNodeCount() == 0 {
+				return ui.EventResult{Handled: true}
+			}
 			cmd := model.Update(filetree.TreeKeyPressMsg{Key: evt.Key})
 			f.owner.syncFromModel()
 			return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidatePaint}
@@ -908,11 +985,7 @@ func (f *treeFilterField) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 			}
 			model.ClearFilter()
 			f.owner.syncFromModel()
-			return ui.EventResult{
-				Handled:    true,
-				Action:     &ui.Action{ID: "ui.focus", Payload: TreeID},
-				Invalidate: ui.InvalidateFocus | ui.InvalidatePaint,
-			}
+			return focusControl(TreeID)
 		case 'r', '.':
 			if evt.Key.Mod.Contains(tea.ModCtrl) {
 				if evt.Key.Code == '.' {

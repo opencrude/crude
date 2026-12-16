@@ -4,10 +4,12 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/screens/shelltree"
 )
 
-// TestTreeFilterTypingContractViewmodel verifies viewmodel routes filter keys
-// through sidebarHost exactly once per keystroke; model owns edit state.
+// TestTreeFilterTypingContractViewmodel verifies each key reaches the
+// focused control once, including the handoff between search and results.
 func TestTreeFilterTypingContractViewmodel(t *testing.T) {
 	app, model, _ := setupTreeRoutingApp(t)
 	app.FocusStack.Clear()
@@ -36,34 +38,13 @@ func TestTreeFilterTypingContractViewmodel(t *testing.T) {
 		}
 	}
 
-	// Filtering moves the cursor to the first match. The workspace root is
-	// not a painted row, so a tight filter may leave a single match; keys
-	// must still route to the model without moving off the list.
-	before := model.CursorIndex()
-	switch {
-	case len(model.VisibleNodes()) < 2:
-		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyDown})
-		if model.CursorIndex() != before {
-			t.Fatalf("Down on a single match cursor=%d want %d", model.CursorIndex(), before)
-		}
-	case before > 0:
-		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyUp})
-		if model.CursorIndex() != before-1 {
-			t.Fatalf("Up while filtering cursor=%d want %d", model.CursorIndex(), before-1)
-		}
-		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyDown})
-		if model.CursorIndex() != before {
-			t.Fatalf("Down while filtering cursor=%d want %d", model.CursorIndex(), before)
-		}
-	default:
-		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyDown})
-		if model.CursorIndex() != 1 {
-			t.Fatalf("Down while filtering cursor=%d want 1", model.CursorIndex())
-		}
-		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyUp})
-		if model.CursorIndex() != 0 {
-			t.Fatalf("Up while filtering cursor=%d want 0", model.CursorIndex())
-		}
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyDown})
+	if app.rootHost.Focused() != shelltree.TreeID || model.SelectedNode().Name != "main.go" {
+		t.Fatal("Down did not focus the first match")
+	}
+	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyUp})
+	if app.rootHost.Focused() != shelltree.FilterID || model.Filter() != "ma" {
+		t.Fatal("Up did not return to the search field with its query")
 	}
 
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})

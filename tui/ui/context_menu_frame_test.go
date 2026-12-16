@@ -361,6 +361,19 @@ func TestPlainContextMenuShowsScrollbarOnlyOnOverflow(t *testing.T) {
 	}
 }
 
+func TestSearchableContextMenuRanksDepthBeforeCase(t *testing.T) {
+	sub := &ContextMenuState{Sections: []ContextMenuSection{{Items: []ContextMenuItem{{Label: "agent"}}}}}
+	menu := &ContextMenuState{SearchPlaceholder: "Search", Sections: []ContextMenuSection{{Items: []ContextMenuItem{
+		{Label: "More", Submenu: sub}, {Label: "Agent menu"}, {Label: "agent tools"},
+	}}}}
+	_, cw := renderContextMenuFrame(t, menu)
+	cw.Host().Deliver(ContextMenuFilterID, tea.PasteMsg{Content: "agent"})
+	items := ContextMenuList(cw).Items()
+	if len(items) != 3 || items[0].Label != "agent tools" || items[1].Label != "Agent menu" || items[2].Label != "agent" {
+		t.Fatalf("menu should prefer the typed case at this level before the nested exact hit: %v", items)
+	}
+}
+
 func TestSearchableContextMenuKeepsCommandsAtBottom(t *testing.T) {
 	recent := ContextMenuSection{SectionLabel: "Recent", Searchable: true}
 	for i := 1; i <= 30; i++ {

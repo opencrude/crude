@@ -204,6 +204,42 @@ func TestTextField_PromptEndPaintsGlyphAfterValue(t *testing.T) {
 	}
 }
 
+func TestSearchClearPromptPaintClickAndUndo(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		ts := NewTokenSet(th)
+		f := NewFilterField("query", ts)
+		f.SetPrompt(SearchGlyphEnd(ts))
+		f.SetPromptPlacement(PromptEnd)
+		host := NewHost(th, f)
+		host.Resize(18, 1)
+		host.Layout()
+		host.Focus(f.ID())
+		var changes []string
+		f.OnChanged(func(v string) { changes = append(changes, v) })
+		host.Handle(tea.PasteMsg{Content: "long search pattern"})
+		buf := surface.NewCellBuffer(18, 1)
+		host.Paint(buf)
+		if got := buf.Get(16, 0).Char; got != '×' {
+			t.Fatalf("Nerd Font %v: missing clear control in %q", nerd, rowText(buf, 0))
+		}
+		host.Handle(tea.MouseClickMsg{X: 16, Button: tea.MouseRight})
+		if f.Value() == "" {
+			t.Fatal("right click cleared the query")
+		}
+		host.Handle(tea.MouseClickMsg{X: 16, Button: tea.MouseLeft})
+		host.Paint(buf)
+		if f.Value() != "" || len(changes) != 2 || changes[1] != "" || buf.Get(16, 0).Char == '×' || host.Focused() != f.ID() {
+			t.Fatalf("clear did not notify once and restore the empty field: %q, %q", changes, rowText(buf, 0))
+		}
+		host.Handle(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
+		if f.Value() != "long search pattern" || len(changes) != 3 {
+			t.Fatal("clear must be a single undoable edit")
+		}
+	}
+}
+
 func TestNarrowSearchFieldKeepsValueAndAdjacentBadge(t *testing.T) {
 	th := theme.DefaultDark()
 	th.Tree.Config.UseNerdFont = new(true)

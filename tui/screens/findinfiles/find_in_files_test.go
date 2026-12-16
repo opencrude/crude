@@ -212,6 +212,31 @@ func TestFindInFilesFilterPaintsQueryAndStatusAcrossThemes(t *testing.T) {
 	}
 }
 
+func TestFindInFilesClickClearCancelsPendingQuery(t *testing.T) {
+	s, h := searchHost(t)
+	s.SetSearchDebounce(0)
+	before := s.Options()
+	pending := h.Handle(tea.PasteMsg{Content: "agent"}).Cmd().(ui.SearchDebouncedMsg)
+	gen := s.Generation()
+	r, _ := h.ScreenRect(QueryID)
+	buf := surface.NewCellBuffer(80, 24)
+	h.Paint(buf)
+	if buf.Get(r.X, r.Y).Char != '×' {
+		t.Fatal("search prompt did not change to clear")
+	}
+	res := h.Handle(tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
+	if s.Query() != "" || h.Focused() != QueryID || res.Cmd == nil || s.Options() != before || s.HandleSearchDebounced(pending) != nil {
+		t.Fatal("clear must cancel the search without changing options or closing Find")
+	}
+	if cancel, ok := res.Cmd().(SearchCancelMsg); !ok || cancel.Screen != s {
+		t.Fatal("clear did not cancel the search on its owner")
+	}
+	s.ApplySearchResults(gen, []fileio.ProjectSearchMatch{{Path: "/agent.go"}}, nil, 0)
+	if len(s.Results()) != 0 {
+		t.Fatal("a late result returned after clearing")
+	}
+}
+
 func TestFindInFilesTypingSchedulesDebouncedSearch(t *testing.T) {
 	screen, host := searchHost(t)
 	screen.SetQuery("alpha")
@@ -245,6 +270,17 @@ func TestFindInFilesNavigationClampsAndOpens(t *testing.T) {
 	if screen.Selected() != 0 || screen.SelectedRow() != 1 || screen.SelectedRowIsHeader() {
 		t.Fatalf("initial selection=%d row=%d header=%v", screen.Selected(), screen.SelectedRow(), screen.SelectedRowIsHeader())
 	}
+	for _, code := range []rune{tea.KeyDown, tea.KeyUp, tea.KeyTab} {
+		host.Handle(tea.KeyPressMsg{Code: code})
+		if host.Focused() != ListID || screen.SelectedRow() != 1 {
+			t.Fatalf("search handoff: focus=%s row=%d", host.Focused(), screen.SelectedRow())
+		}
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyUp})
+		if host.Focused() != QueryID || screen.Query() != "x" {
+			t.Fatalf("Up from first match: focus=%s query=%s", host.Focused(), screen.Query())
+		}
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	if screen.Selected() != 1 || !screen.SelectedRowIsHeader() {
 		t.Fatalf("down onto b.go header: selection=%d header=%v", screen.Selected(), screen.SelectedRowIsHeader())
@@ -309,15 +345,19 @@ func TestFindInFilesFirstQueryNavigationSynchronizesPreviewAndOpen(t *testing.T)
 		{Path: "/root/b.go", RelativePath: "b.go", Line: 2, LineText: "beta", NameOnly: true},
 	}, nil, time.Millisecond)
 
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	if screen.Selected() != 0 || screen.SelectedRowIsHeader() {
+		t.Fatalf("first Down skipped a.go: result=%d row=%d", screen.Selected(), screen.SelectedRow())
+	}
 	// Rows: a.go header, a.go match, b.go header, b.go match. Stepping onto
 	// b.go's header already selects (and previews) its first match.
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	if screen.Selected() != 1 || !screen.SelectedRowIsHeader() {
-		t.Fatalf("first down selected=%d header=%v, want result 1 on header", screen.Selected(), screen.SelectedRowIsHeader())
+		t.Fatalf("down selected=%d header=%v, want result 1 on header", screen.Selected(), screen.SelectedRowIsHeader())
 	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	if screen.Selected() != 1 || screen.SelectedRowIsHeader() {
-		t.Fatalf("second down selected=%d header=%v, want match row", screen.Selected(), screen.SelectedRowIsHeader())
+		t.Fatalf("down selected=%d header=%v, want match row", screen.Selected(), screen.SelectedRowIsHeader())
 	}
 
 	result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})

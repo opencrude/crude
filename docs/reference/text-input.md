@@ -19,6 +19,10 @@ shared control, never to one popup.
   uses the same reversible contract and notifies its collection on clear,
   undo and redo. Submission and replacement content still reset history.
   Switching draft owners keeps each owner's retained history separate.
+- A nonempty search shows **×** in place of its search icon. Click or tap
+  it to clear the query and cancel its results without leaving the field
+  or dismissing the surface. The shared field measures the same prompt
+  for painting, editing and hit testing. Replacement text is not a query.
 - Overlays whose text outlives their rebuilt frames (editor find/replace, the
   command palette filter, tree create/rename prompts) bind the frame's field to
   their retained `TextEdit` with `TextField.BindEdit`; keys and bracketed pastes

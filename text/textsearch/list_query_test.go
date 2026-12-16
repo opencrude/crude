@@ -25,6 +25,33 @@ func TestAutomaticRegexPreservesLiteralAndExplicitSearch(t *testing.T) {
 	}
 }
 
+func TestAutomaticCasePreference(t *testing.T) {
+	for _, tc := range []struct{ query, first, second string }{
+		{"agent", "agent", "Agent"}, {"Agent", "Agent", "agent"},
+		{"Äpfel", "Äpfel", "äpfel"}, {`^ag.nt$`, "agent", "Agent"},
+	} {
+		list := CompileListQuery(tc.query)
+		if !list.Match(tc.first) || !list.Match(tc.second) || list.Rank(tc.first) >= list.Rank(tc.second) {
+			t.Errorf("list %q must prefer %q without excluding %q", tc.query, tc.first, tc.second)
+		}
+		for _, explicit := range []bool{false, true} {
+			path := CompilePathFilter(tc.query)
+			if explicit {
+				m, err := Compile(tc.query, Options{Regex: list.filter.Regex()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				path = NewPathQuery(tc.query, m)
+			}
+			_, a, okA := path.MatchPath(tc.first)
+			_, b, okB := path.MatchPath(tc.second)
+			if !okA || !okB || explicit && a != b || !explicit && a <= b {
+				t.Errorf("path %q explicit=%v: %q=%d/%v, %q=%d/%v", tc.query, explicit, tc.first, a, okA, tc.second, b, okB)
+			}
+		}
+	}
+}
+
 // A spelling-tolerant query still lists the exact name first: "python" also
 // matches "Cython", but Python must lead the language list.
 func TestListQueryRankPutsTheExactNameFirst(t *testing.T) {
@@ -34,10 +61,12 @@ func TestListQueryRankPutsTheExactNameFirst(t *testing.T) {
 			t.Fatalf("%q does not match", name)
 		}
 	}
-	if q.Rank("Python") != 0 || q.Rank("Python 2") != 1 || q.Rank("IPython") != 3 || q.Rank("Cython") != 4 {
-		t.Fatalf("ranks: %d %d %d %d", q.Rank("Python"), q.Rank("Python 2"), q.Rank("IPython"), q.Rank("Cython"))
+	for _, pair := range [][2]string{{"Python", "python 2"}, {"Python 2", "IPython"}, {"IPython", "Cython"}} {
+		if q.Rank(pair[0]) >= q.Rank(pair[1]) {
+			t.Fatalf("%q should come before %q", pair[0], pair[1])
+		}
 	}
-	if CompileListQuery("view").Rank("Markdown Preview", "") != 3 || CompileListQuery("pre").Rank("Markdown Preview") != 2 {
+	if CompileListQuery("view").Rank("Markdown Preview", "") <= CompileListQuery("pre").Rank("Markdown Preview") {
 		t.Fatal("word prefix and substring ranks")
 	}
 }

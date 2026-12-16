@@ -213,7 +213,11 @@ func (m *App) clickFindReplace(localX, localY int, msg tea.Msg) tea.Cmd {
 		} else {
 			fr.FocusedField = 1
 		}
+		before := fr.Query()
 		overlayFieldPointer(fw, localX, localY, msg)
+		if fr.Query() != before && fr.OnChange != nil {
+			fr.OnChange()
+		}
 	}
 	return nil
 }
@@ -598,7 +602,16 @@ func (m *App) clickCommandPalette(fw *wm.FloatingWindow, localX, localY int, msg
 	if original, ok := msg.(tea.MouseClickMsg); ok {
 		click.Button, click.Mod = original.Button, original.Mod
 	}
+	model := m.palette.model
+	if model == nil {
+		return nil
+	}
+	before := model.filterText()
 	res := host.Handle(click)
+	if model.filterText() != before {
+		model.applyFilter()
+		ui.CommandPaletteList(cw).SetItems(model.listItems())
+	}
 	// Check if the click activated a list item.
 	if res.Action != nil && res.Action.ID == ui.CPActivate {
 		if entry, ok := res.Action.Payload.(ui.ListItem); ok {

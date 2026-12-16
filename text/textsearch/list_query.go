@@ -22,11 +22,12 @@ type ListQuery struct {
 // CompileListQuery splits whitespace and punctuation and folds case. Every
 // term must match, in any order, across the supplied fields.
 func CompileListQuery(query string) ListQuery {
-	if f := CompileFilter(strings.TrimSpace(query)); f.Regex() {
+	f := CompileFilter(strings.TrimSpace(query))
+	if f.Regex() {
 		return ListQuery{filter: f}
 	}
 	words := strings.Fields(listQueryText(query))
-	q := ListQuery{text: words, terms: make([][]rune, len(words))}
+	q := ListQuery{filter: f, text: words, terms: make([][]rune, len(words))}
 	for i, word := range words {
 		q.terms[i] = []rune(word)
 	}
@@ -63,28 +64,31 @@ func (q ListQuery) MatchWithProse(prose string, fields ...string) bool {
 	return true
 }
 
-// Rank orders rows that Match: 0 when a field is the query, 1 when a field
-// starts with it, 2 when a word of a field starts with it, 3 when a field
-// contains it, and 4 for subsequence and spelling matches. Sort stably by
-// rank so equal matches keep their order.
+// CasePenalty breaks ties in lists with their own ordering, such as recents.
+func (q ListQuery) CasePenalty(fields ...string) int { return q.filter.CasePenalty(fields...) }
+
+// Rank orders matches by exact name, prefix, word prefix, substring, then
+// subsequence or spelling. Prefer the typed case within each class.
 func (q ListQuery) Rank(fields ...string) int {
 	if q.filter.Regex() {
-		return 0
+		return q.CasePenalty(fields...)
 	}
 	query := strings.Join(q.text, " ")
-	best := 4
+	best := 9
 	for _, field := range fields {
 		text := strings.Join(strings.Fields(listQueryText(field)), " ")
+		class := 4
 		switch {
 		case text == query:
-			return 0
+			class = 0
 		case strings.HasPrefix(text, query):
-			best = min(best, 1)
+			class = 1
 		case strings.Contains(" "+text, " "+query):
-			best = min(best, 2)
+			class = 2
 		case strings.Contains(text, query):
-			best = min(best, 3)
+			class = 3
 		}
+		best = min(best, class*2+q.CasePenalty(field))
 	}
 	return best
 }

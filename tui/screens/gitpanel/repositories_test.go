@@ -183,6 +183,7 @@ func TestRepositoryFilterShallowFirst(t *testing.T) {
 	panel := New(nil)
 	panel.SetRepositories([]RepositoryRow{
 		{Root: "/ws/a/sub/site", Path: "a/sub/site", Name: "site"},
+		{Root: "/ws/Site", Path: "Site", Name: "Site"},
 		{Root: "/ws/site", Path: "site", Name: "site"},
 	}, "")
 	panel.SetMode(ModeRepositories)

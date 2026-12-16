@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"slices"
 	"strconv"
 
 	"crude/text/textsearch"
@@ -100,7 +99,7 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 // resource sections lists matching rows of the level and of every submenu.
 func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (items []ListItem, pinned int) {
 	if !query.Empty() && !st.hasSearchableSection() {
-		items = contextMenuResults(nil, st, "", query)
+		items = contextMenuResults(nil, st, "", 0, query)
 		rankContextMenuRows(items, query)
 		if len(items) == 0 {
 			items = append(items, ListItem{Label: "No matches", Disabled: true})
@@ -148,7 +147,7 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 
 // contextMenuResults walks a level and its submenus in display order. The
 // row ID includes the path, so equal labels in two submenus stay distinct.
-func contextMenuResults(items []ListItem, st *ContextMenuState, path string, query textsearch.ListQuery) []ListItem {
+func contextMenuResults(items []ListItem, st *ContextMenuState, path string, depth int, query textsearch.ListQuery) []ListItem {
 	st.prepare()
 	flatIdx := 0
 	for si, sec := range st.Sections {
@@ -160,14 +159,16 @@ func contextMenuResults(items []ListItem, st *ContextMenuState, path string, que
 			}
 			if query.Match(item.Label, item.SearchText) {
 				id := path + "/" + strconv.Itoa(si) + "." + strconv.Itoa(ii)
-				items = append(items, contextMenuRow(id, item, ContextMenuPayload{Menu: st, SectionIdx: si, ItemIdx: ii, FlatIdx: index, Path: path}))
+				row := contextMenuRow(id, item, ContextMenuPayload{Menu: st, SectionIdx: si, ItemIdx: ii, FlatIdx: index, Path: path})
+				row.Depth = depth
+				items = append(items, row)
 			}
 			if item.Submenu != nil {
 				next := item.Label
 				if path != "" {
 					next = path + contextMenuPathSeparator + item.Label
 				}
-				items = contextMenuResults(items, item.Submenu, next, query)
+				items = contextMenuResults(items, item.Submenu, next, depth+1, query)
 			}
 		}
 	}
@@ -177,8 +178,9 @@ func contextMenuResults(items []ListItem, st *ContextMenuState, path string, que
 // rankContextMenuRows puts the best matches first and keeps the menu order
 // among equal matches.
 func rankContextMenuRows(rows []ListItem, query textsearch.ListQuery) {
-	slices.SortStableFunc(rows, func(a, b ListItem) int {
-		return query.Rank(a.Label, a.SearchText) - query.Rank(b.Label, b.SearchText)
+	textsearch.SortTree(rows, func(i int) int { return rows[i].Depth }, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		return query.Rank(a.Label, a.SearchText) < query.Rank(b.Label, b.SearchText)
 	})
 }
 

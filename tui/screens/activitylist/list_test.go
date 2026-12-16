@@ -68,10 +68,19 @@ func TestFocusedFilterArrowKeysNavigateFilteredRows(t *testing.T) {
 	for _, key := range []rune{'f', 'i', 'l', 'e'} {
 		host.Handle(tea.KeyPressMsg{Code: key, Text: string(key)})
 	}
-	before := s.list.inner.SelectedIndex()
-	result := host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
-	if !result.Handled || s.list.inner.SelectedIndex() != before+1 {
-		t.Fatalf("Down in filter did not navigate results: before=%d after=%d result=%#v", before, s.list.inner.SelectedIndex(), result)
+	for _, step := range []struct {
+		key   rune
+		focus ui.ComponentID
+		row   int
+	}{
+		{tea.KeyDown, ListID, 0}, {tea.KeyDown, ListID, 1},
+		{tea.KeyTab, FilterID, 1}, {tea.KeyTab, ListID, 0},
+		{tea.KeyUp, FilterID, 0}, {tea.KeyUp, ListID, 0},
+	} {
+		result := host.Handle(tea.KeyPressMsg{Code: step.key})
+		if !result.Handled || host.Focused() != step.focus || s.list.inner.SelectedIndex() != step.row || s.Query() != "file" {
+			t.Fatalf("after %v: focus=%s row=%d query=%q", step.key, host.Focused(), s.list.inner.SelectedIndex(), s.Query())
+		}
 	}
 }
 
@@ -183,6 +192,11 @@ func TestTreeSearchShallowFirstWithParentContext(t *testing.T) {
 	if item, _ := s.SelectedItem(); item.ID != "two" {
 		t.Fatalf("first selection = %s, want matching root", item.ID)
 	}
+	items := s.list.inner.Items()
+	if len(items) != 8 || !items[1].Disabled || !items[3].Disabled || !items[5].Disabled || !items[6].Disabled ||
+		items[2].ID != "child" || items[4].ID != "other" || items[7].ID != "deep" || items[7].Payload.(ui.ListItem).Depth != 2 {
+		t.Fatalf("expected ranked hits with only their intervening parent rows, got %d rows", len(items))
+	}
 	var rows string
 	for y := listTop; y < testH; y++ {
 		rows += rowText(buf, y) + "\n"
@@ -193,6 +207,17 @@ func TestTreeSearchShallowFirstWithParentContext(t *testing.T) {
 			t.Fatalf("missing or out of order: %s in %q", name, rows)
 		}
 		rows = rows[i+len(name):]
+	}
+}
+
+func TestTreeSearchPrefersTypedCaseWithinDepth(t *testing.T) {
+	s, host := newTestScreen(t, []ui.ListItem{
+		{ID: "one", Label: "Agent"}, {ID: "nested", Label: "agent", Depth: 1}, {ID: "two", Label: "agent"},
+	})
+	host.Focus(FilterID)
+	host.Handle(tea.PasteMsg{Content: "agent"})
+	if item, _ := s.SelectedItem(); item.ID != "two" {
+		t.Fatalf("first selection = %s, want exact case at the root", item.ID)
 	}
 }
 

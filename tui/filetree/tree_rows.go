@@ -60,19 +60,11 @@ func TreeItems(model *Model) []ui.TreeItem {
 		items = append(items, ui.TreeItem{
 			ID:      node.Path,
 			Label:   node.Name,
-			Depth:   node.rowDepth(),
+			Depth:   node.Depth,
 			Payload: node,
 		})
 	}
 	return items
-}
-
-// A parent caption replaces tree guides when ranked siblings are not contiguous.
-func (node *TreeNode) rowDepth() int {
-	if node.searchParent != "" {
-		return 0
-	}
-	return node.Depth
 }
 
 // NewTreeRowPainter returns a native cell-buffer row painter for file-tree rows.
@@ -118,7 +110,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		if cfg.PlainRoot {
 			base = max(1, base)
 		}
-		for d := base; d < node.rowDepth(); d++ {
+		for d := base; d < node.Depth; d++ {
 			colW := 1 + indentWidth
 			if remainingHOff >= colW {
 				remainingHOff -= colW
@@ -138,7 +130,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		// Depth 0 is a child of the hidden workspace root. Those rows still
 		// get the first branch rail (├/└) so top-level folders look like
 		// they did under the old root row.
-		if node.rowDepth() >= 0 && (!cfg.PlainRoot || node.rowDepth() > 0) && remainingHOff < 4 {
+		if node.Depth >= 0 && (!cfg.PlainRoot || node.Depth > 0) && remainingHOff < 4 {
 			if node.hasVisibleSiblingAfter {
 				buf.Set(x, y, cell.NewCell('├', indentFG, bg, 0))
 			} else {
@@ -153,14 +145,15 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			x++
 		}
 
+		expanded := node.CanDisclose() && node.IsExpanded
 		if node.IsDir && (!cfg.ShowIcons || icons == nil) {
 			g := tokens.Glyphs()
 			indicator := string(ui.FirstRune(g.TreeCollapsed, '▸'))
-			if node.IsExpanded {
+			if expanded {
 				indicator = string(ui.FirstRune(g.TreeExpanded, '▾'))
 			}
 			if icons != nil && icons.UseNerdFont {
-				indicator = icons.ResolveIcon(node.Name, true, node.IsSymlink, node.IsExpanded).Icon
+				indicator = icons.ResolveIcon(node.Name, true, node.IsSymlink, expanded).Icon
 			}
 			x = buf.WriteString(x, y, indicator, tokens.TreeDirFg(), bg, 0)
 			buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
@@ -168,7 +161,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		}
 
 		if cfg.ShowIcons && icons != nil {
-			iconRes := icons.ResolveIcon(node.Name, node.IsDir, node.IsSymlink, node.IsExpanded)
+			iconRes := icons.ResolveIcon(node.Name, node.IsDir, node.IsSymlink, expanded)
 			if iconRes.Icon != "" {
 				iconFG := tokens.TreeFileFg()
 				if iconRes.Color != nil {
@@ -183,6 +176,10 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			}
 		}
 
+		contextOnly := node.contextOnly
+		if node.source != nil {
+			node = node.source
+		}
 		displayGit := node.GitStatus
 		if node.IsDir && displayGit == GitNone && node.AggregateStatus != GitNone {
 			displayGit = node.AggregateStatus
@@ -236,11 +233,6 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		if nameMax < 1 {
 			nameMax = 1
 		}
-		if node.searchParent != "" && nameMax >= 12 {
-			// Leave room for location even for identical long names on a
-			// narrow picker; unused name cells are still given to the path.
-			nameMax -= min(nameMax/3, rendering.VisibleWidth(node.searchParent)+2)
-		}
 		nameText := node.Name
 		truncated := false
 		if rendering.VisibleWidth(node.Name) > nameMax {
@@ -265,17 +257,13 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			nameAttr = 0
 		}
 		var matchPos []int
-		if model != nil {
+		if model != nil && !contextOnly {
 			matchPos = model.FilterMatchPositions(node.Path)
 		}
 		if len(matchPos) == 0 {
 			x = buf.WriteString(x, y, nameText, nameFG, bg, nameAttr)
 		} else {
 			x = writeNameHighlighted(buf, x, y, nameText, truncated, matchPos, nameFG, tokens.Color(ui.ColorAccent), bg, nameAttr)
-		}
-		if node.searchParent != "" && indicatorX-x > 2 {
-			location := rendering.TruncateMiddleVisual(node.searchParent, indicatorX-x-2, "…")
-			x = buf.WriteString(x+2, y, location, tokens.Color(ui.ColorMuted), bg, 0)
 		}
 
 		for fx := x; fx < indicatorX; fx++ {

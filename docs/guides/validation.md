@@ -25,8 +25,14 @@ checker on pushes and pull requests. It also runs
 lint. It runs the file-tree, UI and compositor packages, including all 32 Files-row marker
 combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
 Tree searches must put shallow hits first in the model and on screen, even
-when a deeper match scores better. Check arrows, activation, refresh, parent
-context, and **New Agent** above both collapsed sections.
+when a deeper match scores better. Check arrows, activation, refresh, and
+right-click on both folders and files. Searching for `agent` must show
+`agents.go` under its ancestors, not `casegen_test.go` or every file in
+`agent/`. Check ranked branches in Files and the startup and attached
+pickers: only ancestor context may repeat. Verify entry to the first hit,
+return to the query, right-click and **×** while a search is pending.
+Test both cases with and without **Aa**. Check **New Agent** above both
+collapsed sections.
 It also replays the shell's frame-state seeds against a full reference paint.
 It runs `go test -mod=readonly ./...` inside `third_party/glamour`. The root
 build alone cannot detect a stale module file there. Renderer tests use the

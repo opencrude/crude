@@ -254,7 +254,7 @@ type pickerTree struct {
 	ui.Base
 	owner         *Screen
 	tree          *ui.Tree
-	lastClickPath string
+	lastClickNode *filetree.TreeNode
 	lastClickAt   time.Time
 }
 
@@ -611,7 +611,10 @@ func (s *Screen) ApplyPathSearch(query string, model *filetree.Model, items []ui
 		return false
 	}
 	s.searchActive, s.searchQuery, s.errText = true, query, ""
+	s.tree.lastClickNode = nil
 	s.model = model
+	model.Update(filetree.TreeHeightMsg{Height: s.tree.Bounds().H})
+	model.SelectFirstMatch()
 	s.rankedRows, s.searchLimited = items, limited
 	s.configureModel()
 	s.rebuildTree()
@@ -627,6 +630,7 @@ func (s *Screen) ClearPathSearch() bool {
 	}
 	s.searchActive = false
 	s.searchQuery = ""
+	s.tree.lastClickNode = nil
 	s.rankedRows, s.searchLimited = nil, false
 	s.errText = ""
 	if s.browseModel != nil {
@@ -634,7 +638,7 @@ func (s *Screen) ClearPathSearch() bool {
 		s.model = s.browseModel
 		s.configureModel()
 	}
-	if s.filter != nil && s.filter.field != nil {
+	if s.filter != nil && s.filter.field != nil && s.filter.field.Value() != "" {
 		s.filter.field.SetValue("")
 	}
 	s.rebuildTree()
@@ -646,6 +650,51 @@ func (s *Screen) ClearPathSearch() bool {
 func (s *Screen) SetFocusHandler(fn func(ui.ComponentID)) { s.focus = fn }
 func (s *Screen) FocusFilter()                            { s.focusID(FilterID) }
 func (s *Screen) FocusTree()                              { s.focusID(ListID) }
+
+// SearchTab keeps the same search round trip in the startup and window hosts.
+// The remaining stops still lead to New Folder, the footer and other controls.
+func (s *Screen) SearchTab(from ui.ComponentID, back bool) bool {
+	if s.creating || s.savePending || s.filter.field.Edit().Len() == 0 || s.literalPath() != "" {
+		return false
+	}
+	switch {
+	case from == FilterID && !back:
+		if !s.fileResultsCurrent() || s.VisibleCount() > 0 {
+			s.focusFirstResult()
+		} else if s.mode == ModeFolder {
+			s.focusID(NewFolderID)
+		} else {
+			return false
+		}
+	case from == ListID && back:
+		s.FocusFilter()
+	case s.mode == ModeFolder && from == ListID:
+		s.focusID(NewFolderID)
+	case s.mode == ModeFolder && from == NewFolderID:
+		if !back {
+			s.actions.FocusFirst()
+			s.focusID(ActionsID)
+		} else if s.VisibleCount() > 0 {
+			s.FocusTree()
+		} else {
+			s.FocusFilter()
+		}
+	case s.mode == ModeFolder && from == ActionsID && back:
+		s.focusID(NewFolderID)
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *Screen) focusFirstResult() {
+	if s.model != nil && s.fileResultsCurrent() {
+		s.model.SelectFirstMatch()
+		s.sync()
+	}
+	s.FocusTree()
+}
+
 func (s *Screen) FocusSaveName() {
 	s.saveForm.FocusFirst()
 	s.focusID(SaveFormID)
@@ -825,6 +874,9 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		switch {
 		case evt.Key.Code == tea.KeyTab && s.mode == ModeFolder:
+			if s.SearchTab(NewFolderID, evt.Key.Mod.Contains(tea.ModShift)) {
+				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+			}
 			// New Folder is the only toolbar button; lists and fields own their Tab.
 			if evt.Key.Mod.Contains(tea.ModShift) {
 				s.FocusFilter()
@@ -904,6 +956,9 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	case "filepicker.cancel":
 		return s.cancel()
 	case "actionbar.exit.backward":
+		if s.SearchTab(ActionsID, true) {
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
 		if s.mode == ModeSaveFile {
 			s.saveForm.FocusLast()
 			s.focusID(SaveFormID)
@@ -1067,9 +1122,12 @@ func (s *Screen) statusText() string {
 	if s.searchLimited {
 		return "Search limit reached. Open a closer folder."
 	}
-	count := s.VisibleCount()
 	if s.mode == ModeFolder {
 		return ""
+	}
+	count := s.VisibleCount()
+	if s.rankedResults() && s.fileResultsCurrent() {
+		count = s.model.MatchCount()
 	}
 	selected := len(s.selected)
 	if selected > 0 {
@@ -1084,7 +1142,7 @@ func (s *Screen) installModel(model *filetree.Model) {
 	s.browseModel = model
 	s.rankedRows, s.searchLimited = nil, false
 	if s.tree != nil {
-		s.tree.lastClickPath = ""
+		s.tree.lastClickNode = nil
 		s.tree.lastClickAt = time.Time{}
 	}
 	if model == nil {
@@ -1158,7 +1216,7 @@ func (s *Screen) rebuildTree() {
 		}
 		// A picker selection remains the confirmation target even when actions
 		// own keyboard focus. Reuse the existing row treatment, not new chrome.
-		if entry, ok := s.Selected(); ok && item.ID == entry.Path {
+		if item.Payload == s.model.SelectedNode() {
 			st.Cursor = true
 		}
 		painter(buf, ox, oy, rowY, width, item, st, tokens)
@@ -1232,8 +1290,8 @@ func (s *Screen) requestSearch(query string) tea.Cmd {
 	}
 	if query == "" {
 		s.searchClearSeq = intent.Sequence
-	}
-	if s.mode == ModeOpenFile {
+		s.ClearPathSearch()
+	} else if s.mode == ModeOpenFile {
 		s.searchQuery = ""
 		if s.literalPath() != "" {
 			s.errText = "Enter to open the path"
@@ -1441,8 +1499,6 @@ func (s *Screen) cancel() ui.EventResult {
 	// A failed/canceled root read restores the previous actionable projection.
 	s.CancelAsyncDirectoryLoad()
 	if s.filter != nil && s.filter.field != nil && s.filter.field.Value() != "" {
-		s.ClearPathSearch()
-		s.sync()
 		return ui.EventResult{Handled: true, Cmd: s.requestSearch(""), Invalidate: ui.InvalidatePaint}
 	}
 	if _, ok := s.Selected(); ok {
@@ -1475,7 +1531,7 @@ func (s *Screen) ClearSelection() {
 		s.browseModel.ClearSelection()
 	}
 	if s.tree != nil {
-		s.tree.lastClickPath = ""
+		s.tree.lastClickNode = nil
 		s.tree.lastClickAt = time.Time{}
 	}
 	s.sync()
@@ -1569,6 +1625,15 @@ func (p *pickerFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 			return p.owner.confirmFiltered()
 		case key.Code == tea.KeyBackspace && p.field.Edit().Len() == 0:
 			return ui.EventResult{Handled: true}
+		case key.Code == tea.KeyTab && p.owner.SearchTab(FilterID, key.Mod.Contains(tea.ModShift)):
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		case p.field.Edit().Len() > 0 && key.Mod == 0 && (key.Code == tea.KeyDown || key.Code == tea.KeyUp):
+			if !p.owner.fileResultsCurrent() || p.owner.VisibleCount() > 0 {
+				p.owner.focusFirstResult()
+			}
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		case p.field.Edit().Len() > 0 && (key.Code == tea.KeyRight || key.Code == tea.KeyLeft || key.Code == tea.KeyHome || key.Code == tea.KeyEnd):
+			return p.field.Handle(ctx, evt)
 		case key.Code == tea.KeyUp || key.Code == tea.KeyDown || key.Code == tea.KeyPgUp || key.Code == tea.KeyPgDown || key.Code == tea.KeyHome || key.Code == tea.KeyEnd || key.Code == tea.KeyRight || key.Code == tea.KeyLeft:
 			p.owner.FocusTree()
 			return p.owner.tree.Handle(ui.EventContext{Focused: true}, evt)
@@ -1647,6 +1712,11 @@ func (p *pickerTree) sync() {
 		model.SetSelectionMarks(p.owner.selected)
 	}
 	if p.owner.rankedResults() && !p.owner.creating {
+		// Workers prepare the initial rows. Only a disclosure change replaces
+		// them; cursor, hover and paint must not export a large tree again.
+		if len(p.owner.rankedRows) != model.VisibleNodeCount() {
+			p.owner.rankedRows = filetree.TreeItems(model)
+		}
 		p.tree.SetPreparedItems(p.owner.rankedRows)
 	} else {
 		items := filetree.TreeItems(model)
@@ -1706,6 +1776,16 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if p.owner.AsyncDirectoryLoading() && (!evt.IsKey() || evt.Key.Code != tea.KeyEsc) {
 		return ui.EventResult{Handled: true}
 	}
+	if evt.IsKey() && p.owner.filter.field.Edit().Len() > 0 {
+		key := evt.Key
+		if key.Code == tea.KeyTab && p.owner.SearchTab(ListID, key.Mod.Contains(tea.ModShift)) {
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
+		if key.Code == tea.KeyUp && key.Mod == 0 && (!p.owner.fileResultsCurrent() || p.owner.model.AtSearchStart()) {
+			p.owner.FocusFilter()
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
+	}
 	if !p.owner.fileResultsCurrent() {
 		if evt.IsKey() && evt.Key.Code == tea.KeyEsc {
 			return p.owner.cancel()
@@ -1724,7 +1804,7 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		if key.String() == "ctrl+o" && p.owner.mode == ModeFolder {
 			return p.owner.ConfirmSelection()
 		}
-		if key.Code == tea.KeyEnter && !ui.IsCommitChord(key) || p.owner.rankedResults() && key.Code == tea.KeyRight {
+		if key.Code == tea.KeyEnter && !ui.IsCommitChord(key) {
 			if entry, ok := p.owner.Selected(); ok && entry.IsDir {
 				return p.owner.navigate(entry.Path)
 			} else if !ok && p.owner.rankedResults() {
@@ -1792,31 +1872,31 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
 		node := p.nodeAt(ctx.LocalY)
 		if node != nil && !node.IsDir && p.owner.mode == ModeOpenFile && evt.MouseClick.Mod.Contains(tea.ModCtrl) {
-			p.lastClickPath = ""
-			p.owner.model.Select(node.Path)
+			p.lastClickNode = nil
+			p.owner.model.SetCursorIndex(p.owner.model.ScrollOffset() + ctx.LocalY)
 			p.owner.toggleMark(node.Path)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 		}
 		now := time.Now()
-		doubleClick := node != nil && node.Path == p.lastClickPath && now.Sub(p.lastClickAt) <= 500*time.Millisecond
+		doubleClick := node != nil && node == p.lastClickNode && now.Sub(p.lastClickAt) <= 500*time.Millisecond
 		if node != nil && (node.IsDir || p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile) {
-			p.lastClickPath = node.Path
+			p.lastClickNode = node
 			p.lastClickAt = now
 		} else {
-			p.lastClickPath = ""
+			p.lastClickNode = nil
 			p.lastClickAt = time.Time{}
 		}
 		if doubleClick {
-			p.lastClickPath = ""
+			p.lastClickNode = nil
 			p.lastClickAt = time.Time{}
 			if node.IsDir {
 				return p.owner.navigate(node.Path)
 			}
 			return ui.EventResult{Handled: true, Cmd: p.owner.requestFileActivation(node.Path), Invalidate: ui.InvalidatePaint}
 		}
-		if node != nil && (p.owner.rankedResults() && node.IsDir || !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile)) {
+		if node != nil && !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile) {
 			p.owner.nextIntent()
-			p.owner.model.Select(node.Path)
+			p.owner.model.SetCursorIndex(p.owner.model.ScrollOffset() + ctx.LocalY)
 			p.owner.sync()
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}

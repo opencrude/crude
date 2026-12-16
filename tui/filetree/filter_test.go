@@ -92,8 +92,10 @@ func TestSetFilterFindsMatchesInUnloadedDirsAndAutoExpands(t *testing.T) {
 	m.SetFilter("target")
 
 	vis := visiblePaths(m)
-	if len(vis) != 1 || !vis[paths["target"]] || m.SelectedNode().searchParent != "deep/nested" {
-		t.Fatalf("expected the hit with its ancestor path, got %v", vis)
+	for _, key := range []string{"deep", "nested", "target"} {
+		if !vis[paths[key]] {
+			t.Fatalf("%s should be visible under filter; visible=%v", key, vis)
+		}
 	}
 	if vis[paths["alpha"]] || vis[paths["readme"]] {
 		t.Fatal("non-matching files must be hidden while filtering")

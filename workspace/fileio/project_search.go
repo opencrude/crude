@@ -8,10 +8,8 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
-	"unicode/utf8"
 )
 
 const (
@@ -209,7 +207,7 @@ func readProjectFile(path string) (text []byte, binary, unreadable bool) {
 type projectSearch struct {
 	query       string
 	opts        ProjectSearchOptions
-	re          *regexp.Regexp
+	paths       textsearch.PathQuery
 	fuzzy       *textsearch.FuzzyMatcher
 	matcher     *textsearch.Matcher
 	results     []ProjectSearchMatch
@@ -217,22 +215,16 @@ type projectSearch struct {
 }
 
 func newProjectSearch(query string, opts ProjectSearchOptions) (*projectSearch, error) {
-	s := &projectSearch{query: query, opts: opts, fuzzy: textsearch.CompileFuzzy(query, opts.CaseSensitive),
+	s := &projectSearch{query: query, opts: opts,
 		results: make([]ProjectSearchMatch, 0, 128), suggestions: make([]ProjectSearchMatch, 0, 64)}
 	var err error
 	s.matcher, err = textsearch.Compile(query, textsearch.Options{CaseSensitive: opts.CaseSensitive, WholeWord: opts.WholeWord, Regex: opts.Regex})
 	if err != nil {
 		return nil, fmt.Errorf("invalid query: %w", err)
 	}
-	if opts.Regex {
-		pattern := query
-		if !opts.CaseSensitive {
-			pattern = "(?i)" + pattern
-		}
-		s.re, err = regexp.Compile(pattern)
-		if err != nil {
-			return nil, fmt.Errorf("invalid regex: %w", err)
-		}
+	s.paths = textsearch.NewPathQuery(query, s.matcher)
+	if !opts.NamesOnly && !opts.Regex && !opts.WholeWord && !strings.ContainsAny(query, "\r\n\t") {
+		s.fuzzy = textsearch.CompileFuzzy(query, opts.CaseSensitive)
 	}
 	return s, nil
 }
@@ -240,20 +232,8 @@ func newProjectSearch(query string, opts ProjectSearchOptions) (*projectSearch, 
 // file matches one file. It returns fs.SkipAll once results are full.
 func (s *projectSearch) file(ctx context.Context, file ProjectFile) error {
 	path, rel := file.Path, file.Rel
-	pathPositions, pathScore, nameMatched := projectSearchMatch(rel, s.fuzzy, s.re)
+	pathPositions, pathScore, nameMatched := s.paths.MatchPath(rel)
 	if s.opts.NamesOnly {
-		if s.opts.WholeWord {
-			hits := s.matcher.FindAll(rel, 1)
-			nameMatched = len(hits) > 0
-			if nameMatched {
-				pathScore = 9000
-				pathPositions = nil
-				start := utf8.RuneCountInString(rel[:hits[0].Start])
-				for n := range utf8.RuneCountInString(rel[hits[0].Start:hits[0].End]) {
-					pathPositions = append(pathPositions, start+n)
-				}
-			}
-		}
 		if nameMatched {
 			s.suggestions = append(s.suggestions, filenameProjectSearchMatch(path, rel, pathPositions, pathScore))
 			if len(s.suggestions) >= 2*maxProjectSearchResults {
@@ -270,7 +250,7 @@ func (s *projectSearch) file(ctx context.Context, file ProjectFile) error {
 	}
 	text := string(file.Text)
 	hits := s.matcher.FindAll(text, maxProjectSearchResults-len(s.results))
-	fuzzyContent := !s.opts.Regex && !s.opts.WholeWord && !strings.ContainsAny(s.query, "\r\n\t") && len(s.suggestions) < maxProjectSearchResults
+	fuzzyContent := s.fuzzy != nil && len(s.suggestions) < maxProjectSearchResults
 	// Most files have no exact hit. Once discovery capacity is full, do
 	// not split or index their lines just to throw that work away.
 	if len(hits) == 0 && !fuzzyContent {
@@ -451,23 +431,6 @@ func boolScore(v bool, score int) int {
 		return score
 	}
 	return 0
-}
-
-func projectSearchMatch(text string, fuzzy *textsearch.FuzzyMatcher, re *regexp.Regexp) ([]int, int, bool) {
-	if re != nil {
-		loc := re.FindStringIndex(text)
-		if loc == nil {
-			return nil, 0, false
-		}
-		start := len([]rune(text[:loc[0]]))
-		end := start + len([]rune(text[loc[0]:loc[1]]))
-		positions := make([]int, 0, max(1, end-start))
-		for i := start; i < end; i++ {
-			positions = append(positions, i)
-		}
-		return positions, 9000 - start, true
-	}
-	return fuzzy.Match(text)
 }
 
 // SourceColumns locates a result in the current line. A changed buffer may
