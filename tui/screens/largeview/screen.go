@@ -254,7 +254,8 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // Layout gives the view all rows but the status row.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	s.live.Layout(ctx, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: max(0, r.H-1)})
+	// A child rect is relative to this screen.
+	s.live.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-1)})
 }
 
 // Paint draws the status row; the view paints itself.

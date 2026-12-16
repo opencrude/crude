@@ -55,8 +55,12 @@ func TestLargeMarkdownFileOpensEditsAndSaves(t *testing.T) {
 		large = app.activeLargeView()
 		return large != nil && strings.Contains(largeText(app, large), "Chapter 0")
 	})
-	if text := largeText(app, large); strings.Contains(text, "**bold**") {
+	text := largeText(app, large)
+	if strings.Contains(text, "**bold**") {
 		t.Fatalf("the large tab does not render the Markdown:\n%s", text)
+	}
+	if lines := strings.Split(strings.TrimRight(text, "\n"), "\n"); !strings.Contains(lines[len(lines)-1], "huge.md · 17 MB") {
+		t.Fatalf("the last row of the tab must be its status row:\n%s", text)
 	}
 	for _, r := range "Intro " {
 		largeKey(t, app, tea.KeyPressMsg{Code: r, Text: string(r)})
