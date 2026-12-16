@@ -911,7 +911,7 @@ version it read and lists pieces in order: a range of the old file to keep, or
 new bytes (at most 48 MiB of new bytes and 65,536 pieces in one call). The core
 writes the result to a temporary file and replaces the old file in one step;
 a version that no longer matches gives `FaultFileChanged` and changes nothing.
-See [large Markdown files](editor.md#large-markdown-files).
+See [large files](editor.md#large-files).
 For a refused manual write, `save_permission` lets a local human request a
 single [protected save](elevation.md#protected-file-saves). Only the same
 connection may name that prior request in the retry. Semantic controls and

@@ -5,11 +5,14 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v2/lexers"
 
 	"crude/text/mdsyntax"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
+	"crude/tui/textsource"
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
@@ -26,8 +29,13 @@ type View struct {
 	palKey paletteKey
 	links  rendering.MarkdownLinks
 
-	ed   Text
+	ed   textsource.Text
 	tree *mdsyntax.Tree
+	// syntax is how the text parses; lexer colors source code.
+	syntax Syntax
+	lexer  chroma.Lexer
+	// lines numbers the lines of source code.
+	lines lineIndex
 	// winStart is where a window's part started when the tree was built,
 	// and topAbs is the document offset of the top row, or -1.
 	winStart, topAbs int64
@@ -94,6 +102,9 @@ type layoutKey struct {
 	revealLo, revealHi int
 	caretLo, caretHi   int
 	graphics           bool
+	// line is the number of the block's first line, and gutter the width
+	// of the line numbers, in source code.
+	line, gutter int
 }
 
 // New returns a view. deliver receives finished pictures from worker
@@ -130,6 +141,45 @@ func (v *View) SetPictures(p Pictures) {
 	if v.pics.setSource(p) {
 		v.dropLayouts()
 	}
+}
+
+// Syntax is how the view reads its text.
+type Syntax uint8
+
+const (
+	// Markdown shows the text as Markdown.
+	Markdown Syntax = iota
+	// Typst shows the text as Typst markup.
+	Typst
+	// Source shows the text as source code, with line numbers.
+	Source
+)
+
+// SetSyntax sets how the view reads its text. lexer names the chroma lexer
+// that colors source code; an empty or unknown name shows plain text.
+func (v *View) SetSyntax(syntax Syntax, lexer string) {
+	var lx chroma.Lexer
+	if syntax == Source && lexer != "" {
+		lx = lexers.Get(lexer)
+		if lx != nil && lx.Config().Name == "fallback" {
+			lx = nil
+		}
+	}
+	if v.syntax != syntax || v.lexer != lx {
+		v.syntax, v.lexer = syntax, lx
+		v.tree = nil
+	}
+}
+
+// options are the syntax the view parses.
+func (v *View) options() mdsyntax.Options {
+	switch v.syntax {
+	case Typst:
+		return mdsyntax.TypstMarkup
+	case Source:
+		return mdsyntax.SourceCode
+	}
+	return mdsyntax.Extended
 }
 
 // SetLinks sets how the document's relative links resolve.
@@ -191,7 +241,8 @@ func (v *View) sync() {
 	}
 	if v.tree == nil {
 		v.src = string(next)
-		v.tree = mdsyntax.NewTree(v.src, mdsyntax.Extended)
+		v.lines.built = false
+		v.tree = mdsyntax.NewTree(v.src, v.options())
 		v.layouts = make([]*blockLayout, v.tree.Len()+1)
 		v.cached = 0
 		v.rev, v.srcBytes = rev, next
@@ -206,6 +257,7 @@ func (v *View) sync() {
 		return
 	}
 	v.src = string(next)
+	v.lines.built = false
 	oldLen := v.tree.Len()
 	first, end := v.tree.Edit(v.src, start, oldEnd, newEnd)
 	newLen := v.tree.Len()
@@ -293,6 +345,9 @@ func (v *View) selection() (lo, hi, caret int) {
 func (v *View) keyFor(i, base, end, lo, hi int) layoutKey {
 	k := layoutKey{width: v.width, height: v.height, pal: v.palKey, revealLo: -1, revealHi: -1, caretLo: -1, caretHi: -1,
 		graphics: v.pics.graphics()}
+	if v.syntax == Source {
+		k.line, k.gutter = v.lineNumber(base)
+	}
 	rlo, rhi := lineStart(v.src, lo), lineEnd(v.src, hi)
 	if rlo <= end && base <= rhi {
 		k.revealLo, k.revealHi = max(rlo, base-1)-base, min(rhi, end+1)-base
@@ -328,7 +383,11 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 		node = v.tree.Block(i)
 	}
 	c := layoutCtx{src: v.src, base: base, width: v.width, height: v.height, pal: pal,
-		revealLo: lineStart(v.src, lo), revealHi: lineEnd(v.src, hi), caretLo: lo, caretHi: hi, pics: v.pics.lookup}
+		revealLo: lineStart(v.src, lo), revealHi: lineEnd(v.src, hi), caretLo: lo, caretHi: hi, pics: v.pics.lookup, typst: v.syntax == Typst,
+		source: v.syntax == Source, lexer: v.lexer, line: key.line, gutter: key.gutter}
+	if c.typst && node != nil {
+		c.preamble = v.tree.Preamble(i)
+	}
 	if key.revealLo < 0 {
 		c.revealLo, c.revealHi = -2, -2
 	}

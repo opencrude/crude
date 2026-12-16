@@ -36,6 +36,12 @@ type Fragment struct {
 // only the blocks on screen pay for their inlines.
 func ParseBlocks(src string, start int, options Options, stop func(offset int) bool) *Fragment {
 	start = min(max(0, start), len(src))
+	switch {
+	case options.Source:
+		return parseSourceBlocks(src, start, stop)
+	case options.Typst:
+		return parseTypstBlocks(src, start, stop)
+	}
 	p := newParser(src, options, nil)
 	f := &Fragment{Start: start, Clean: []int{start}, Refs: p.refs}
 	f.End = p.run(start, func(offset int) bool {
@@ -75,6 +81,10 @@ func Inlines(src string, n *Node, options Options, refs Refs) {
 		n.parsed = true
 		switch n.Kind {
 		case Paragraph, Heading, TableCell:
+			if options.Typst {
+				p.typstInlines(n)
+				return false
+			}
 			p.parseInlines(n)
 			return false
 		}

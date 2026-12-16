@@ -1,7 +1,7 @@
 // Package largetext holds a text file of any size for editing. Only the
 // parts of the file in use are in memory: the file is read in pages, and
 // edits are kept as a list of pieces of the file and of new text. The
-// document shows one part of the text at a time as a markdownlive.Window.
+// document shows one part of the text at a time as a textsource.Window.
 package largetext
 
 import (
@@ -88,17 +88,22 @@ type Doc struct {
 	jumpAnchor    int64
 	anchor, caret int64
 
+	syntax Syntax
 	index  []Checkpoint
-	find   *findState
-	saving bool
-	err    error
-	notify func()
+	// startLine is the line where the part starts, when lineKnown.
+	startLine int64
+	lineKnown bool
+	find      *findState
+	saving    bool
+	err       error
+	notify    func()
 }
 
-// Open returns a document for a file from its first page.
-func Open(first coreprotocol.FileRange, external bool) *Doc {
-	d := &Doc{path: first.Path, external: external, version: first.Version, size: first.Total,
-		pages: map[int64]*page{}, wanted: map[int64]bool{}, inflight: map[int64]bool{}, want: -1, jump: -1}
+// Open returns a document for a file from its first page. syntax is how
+// the file's blocks start, which decides where a part can start.
+func Open(first coreprotocol.FileRange, external bool, syntax Syntax) *Doc {
+	d := &Doc{path: first.Path, external: external, version: first.Version, size: first.Total, syntax: syntax,
+		pages: map[int64]*page{}, wanted: map[int64]bool{}, inflight: map[int64]bool{}, want: -1, jump: -1, lineKnown: true}
 	if first.Total > 0 {
 		d.pieces = []piece{{off: 0, n: first.Total}}
 	}
@@ -138,7 +143,7 @@ func (d *Doc) Saving() bool { return d.saving }
 // Loading reports whether the document waits for pages.
 func (d *Doc) Loading() bool { return d.stale || d.want >= 0 || d.jump >= 0 }
 
-// --- markdownlive.Window ---
+// --- textsource.Window ---
 
 // IsOpen reports true: a document is open from the start.
 func (d *Doc) IsOpen() bool { return true }
@@ -160,6 +165,12 @@ func (d *Doc) CaretOffsets() (anchor, caret int) { return d.local(d.anchor), d.l
 
 // Caret is the selection in the whole text.
 func (d *Doc) Caret() (anchor, caret int64) { return d.anchor, d.caret }
+
+// StartLine is the line where the part on show starts, when it is known.
+func (d *Doc) StartLine() (int64, bool) { return d.startLine, d.lineKnown }
+
+// Syntax is how the file's blocks start.
+func (d *Doc) Syntax() Syntax { return d.syntax }
 
 func (d *Doc) local(off int64) int {
 	return int(max(0, min(off-d.start, int64(len(d.text)))))
@@ -294,6 +305,9 @@ func (d *Doc) step(from, to *[]state) bool {
 	s := (*from)[len(*from)-1]
 	*from = (*from)[:len(*from)-1]
 	*to = append(*to, d.snapshot())
+	if firstDiff(d.pieces, s.pieces) < d.start {
+		d.lineKnown = false
+	}
 	d.pieces, d.length = s.pieces, s.length
 	d.edits++
 	d.joinable = false
@@ -305,6 +319,10 @@ func (d *Doc) step(from, to *[]state) bool {
 
 // replace changes the text from s to e into text.
 func (d *Doc) replace(s, e int64, text string) {
+	if s < d.start {
+		// The lines before the part changed.
+		d.lineKnown = false
+	}
 	var out []piece
 	pos := int64(0)
 	inserted := false
@@ -354,4 +372,19 @@ func mergePieces(in []piece) []piece {
 		out = append(out, p)
 	}
 	return out
+}
+
+// firstDiff is the first text offset where two piece lists differ.
+func firstDiff(a, b []piece) int64 {
+	pos := int64(0)
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			if a[i].add == b[i].add && a[i].off == b[i].off {
+				return pos + min(a[i].n, b[i].n)
+			}
+			return pos
+		}
+		pos += a[i].n
+	}
+	return pos
 }

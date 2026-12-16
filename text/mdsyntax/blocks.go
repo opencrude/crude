@@ -10,13 +10,35 @@ import (
 // CommonMark; Extended turns every extension on.
 type Options struct {
 	Tables, TaskLists, Strikethrough, Autolinks, Math, FrontMatter bool
+	// Typst parses Typst markup, not Markdown. The other options do not
+	// apply to it.
+	Typst bool
+	// Source reads the text as source code, not markup: every line is a
+	// line of a code block, in blocks of up to sourceLines lines that end
+	// after a blank line. The other options do not apply to it.
+	Source bool
 }
+
+// TypstMarkup parses Typst markup.
+var TypstMarkup = Options{Typst: true}
+
+// SourceCode reads the text as source code.
+var SourceCode = Options{Source: true}
 
 // Extended has every extension on.
 var Extended = Options{Tables: true, TaskLists: true, Strikethrough: true, Autolinks: true, Math: true, FrontMatter: true}
 
 // Parse parses src. Spans are byte offsets into src.
 func Parse(src string, options Options) *Node {
+	if options.Typst || options.Source {
+		f := ParseBlocks(src, 0, options, nil)
+		doc := &Node{Kind: Document, Span: Span{0, len(src)}}
+		for _, b := range f.Blocks {
+			doc.append(b)
+		}
+		Inlines(src, doc, options, nil)
+		return doc
+	}
 	p := newParser(src, options, nil)
 	p.run(0, nil)
 	p.inlines(p.doc)

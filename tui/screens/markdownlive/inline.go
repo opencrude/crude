@@ -224,7 +224,18 @@ func (in *inliner) node(n *mdsyntax.Node, st style) {
 			in.markup(n.Closer.Start, n.Closer.End)
 			return
 		}
+		if in.c.typst {
+			in.typst(n, st)
+			return
+		}
 		in.math(n, st)
+	case mdsyntax.Embed:
+		if shown {
+			in.markup(n.Marker.Start, n.Marker.End)
+			in.source(n.Content.Start, n.Content.End, style{fg: pal.accent, bg: st.bg})
+			return
+		}
+		in.typst(n, st)
 	default:
 		in.source(n.Start, n.End, st)
 	}
@@ -262,6 +273,26 @@ func (in *inliner) inlineImage(n *mdsyntax.Node, st style) {
 	}
 	if pal.glyphs.image == "" {
 		in.add(decor(nil, "]", style{fg: pal.muted, bg: st.bg}))
+	}
+}
+
+// typst shows an inline part of a Typst document, an equation or code, as a
+// picture, or as its source while the picture is being drawn or where the
+// terminal draws no pictures.
+func (in *inliner) typst(n *mdsyntax.Node, st style) {
+	c, pal := in.c, in.c.pal
+	got := c.picture(pictureRequest{kind: kindTypst, source: c.src[n.Start:n.End], preamble: c.preamble, maxCols: c.width})
+	switch {
+	case got.picture != nil:
+		p := got.picture
+		in.items = append(in.items, item{c: vcell{width: uint8(min(p.Cols, 255)), pic: p, src: int32(c.rel(n.Start)), end: int32(c.rel(n.End))},
+			rows: p.Rows, base: got.baseline})
+	case got.err != "":
+		in.source(n.Start, n.End, style{fg: pal.danger, bg: st.bg, attr: cell.AttrUndercurl})
+	case got.pending:
+		in.source(n.Content.Start, n.Content.End, style{fg: pal.muted, bg: st.bg, attr: cell.AttrItalic})
+	default:
+		in.source(n.Content.Start, n.Content.End, style{fg: pal.accent, bg: st.bg})
 	}
 }
 

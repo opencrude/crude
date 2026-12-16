@@ -84,7 +84,7 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 			add([]row{r})
 		}
 	}
-	colors := highlight(pal, lang, c.src, n.Lines)
+	colors := highlight(pal, lexerFor(lang), c.src, n.Lines)
 	for i, ln := range n.Lines {
 		in := inliner{c: c}
 		in.add(pad(nil, ln.Pad, pal.codeBg))
@@ -146,6 +146,17 @@ func (c *layoutCtx) mathBlock(n *mdsyntax.Node, first, cont []vcell, out *[]row)
 	}
 }
 
+// codeExpr lays out a Typst code block. A rule, such as #set or #let, has
+// no picture of its own and shows as quiet source; other code shows what it
+// draws, or its source and its drawing while the caret is inside.
+func (c *layoutCtx) codeExpr(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
+	if mdsyntax.IsRule(c.src, n) {
+		c.rawSpan(n.Start, n.End, first, cont, style{fg: c.pal.muted}, false, out)
+		return
+	}
+	c.mathBlock(n, first, cont, out)
+}
+
 // codeText joins a block's lines.
 func codeText(src string, lines []mdsyntax.Line) string {
 	var b strings.Builder
@@ -166,9 +177,15 @@ func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, 
 	if strings.TrimSpace(text) == "" {
 		return false
 	}
-	req := pictureRequest{kind: kindMermaid, source: text, maxCols: max(8, c.width-cellsWidth(cont)), maxRows: max(6, c.height*3/4)}
-	if isMath(lang) {
-		req = pictureRequest{kind: kindMath, source: text, display: true, maxCols: max(8, c.width-cellsWidth(cont)), maxRows: max(3, c.height/2)}
+	room := max(8, c.width-cellsWidth(cont))
+	req := pictureRequest{kind: kindMermaid, source: text, maxCols: room, maxRows: max(6, c.height*3/4)}
+	switch {
+	case c.typst && (n.Kind == mdsyntax.MathBlock || n.Kind == mdsyntax.CodeExpr):
+		// A Typst block draws from its whole source, dollar signs and
+		// hash included.
+		req = pictureRequest{kind: kindTypst, source: c.src[n.Start:n.End], preamble: c.preamble, display: true, maxCols: room, maxRows: max(3, c.height*3/4)}
+	case isMath(lang):
+		req = pictureRequest{kind: kindMath, source: text, display: true, maxCols: room, maxRows: max(3, c.height/2)}
 	}
 	got := c.picture(req)
 	switch {
@@ -196,8 +213,11 @@ func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, 
 		return false
 	case got.pending:
 		what := "Drawing the diagram…"
-		if req.kind == kindMath {
+		switch {
+		case req.kind == kindMath || n.Kind == mdsyntax.MathBlock:
 			what = "Drawing the formula…"
+		case req.kind == kindTypst:
+			what = "Drawing…"
 		}
 		if pal.glyphs.diagram != "" && req.kind == kindMermaid {
 			what = pal.glyphs.diagram + "  " + what
@@ -214,10 +234,9 @@ type colorRun struct {
 	fg         cell.Color
 }
 
-// highlight colors each line of a code block, or returns nil for a block
-// without a known language.
-func highlight(pal *palette, lang, src string, lines []mdsyntax.Line) [][]colorRun {
-	if lang == "" || len(lines) == 0 || lines[len(lines)-1].End-lines[0].Start > maxHighlight {
+// lexerFor returns the lexer of a fence's language, or nil.
+func lexerFor(lang string) chroma.Lexer {
+	if lang == "" {
 		return nil
 	}
 	lexer := lexers.Get(lang)
@@ -225,6 +244,15 @@ func highlight(pal *palette, lang, src string, lines []mdsyntax.Line) [][]colorR
 		lexer = rendering.MatchLexer("file." + lang)
 	}
 	if lexer == nil || lexer.Config().Name == "fallback" {
+		return nil
+	}
+	return lexer
+}
+
+// highlight colors each line of a code block, or returns nil without a
+// lexer.
+func highlight(pal *palette, lexer chroma.Lexer, src string, lines []mdsyntax.Line) [][]colorRun {
+	if lexer == nil || len(lines) == 0 || lines[len(lines)-1].End-lines[0].Start > maxHighlight {
 		return nil
 	}
 	text := codeText(src, lines)

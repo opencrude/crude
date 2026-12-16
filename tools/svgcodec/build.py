@@ -26,6 +26,7 @@ TARGET = "wasm32-unknown-unknown"
 EXTRA_LICENSES = {
     "katex-rs": [CODEC / "licenses/katex-rs.txt"],
     "katex-native": ["fonts/OFL.txt"],
+    "roman-numerals-rs": [ROOT / "tools/typstcodec/licenses/roman-numerals-rs.txt"],
 }
 
 
@@ -41,7 +42,7 @@ def notices(packages, root, header):
         inventory.append(f"{name}: {license_id}")
         directory = Path(package["manifest_path"]).parent
         files = [p for p in directory.iterdir() if p.is_file()
-                 and p.name.upper().startswith(("LICENSE", "NOTICE", "COPYING"))]
+                 and p.name.upper().startswith(("LICENSE", "LICENCE", "NOTICE", "COPYING"))]
         files += [directory / extra for extra in EXTRA_LICENSES.get(package["name"], [])]
         if "Apache-2.0" not in license_id and not files:
             raise ValueError(f"Missing license for {name}")

@@ -153,6 +153,22 @@ func TestLiveArrowsSkipHiddenMarkup(t *testing.T) {
 	}
 }
 
+func TestLiveTypstListEdits(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"+ one\n+ two\n", "+ one\n+ \n+ two\n"},
+		{"1. one\n2. two\n+ three\n", "1. one\n2. \n3. two\n+ three\n"},
+		{"/ Term: one\n", "/ Term: one\n/ \n"},
+	} {
+		v, ed := testView(t, tc.src, 40, 10)
+		v.SetSyntax(Typst, "")
+		ed.PlaceCaret(strings.IndexByte(tc.src, '\n'), false)
+		v.HandleKey(key("enter"))
+		if got := string(ed.SourceBytes()); got != tc.want {
+			t.Errorf("enter in %q: %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}
+
 func TestLiveListEdits(t *testing.T) {
 	src := "- one\n- two\n"
 	v, ed := testView(t, src, 40, 10)
@@ -299,5 +315,38 @@ func TestLiveRightToLeftTable(t *testing.T) {
 	v.HandleKey(key("tab"))
 	if _, c := ed.CaretOffsets(); c < strings.Index(src, "ه") {
 		t.Fatalf("tab must go to the next cell: %d", c)
+	}
+}
+
+func TestLiveSourceShowsLinesWithNumbers(t *testing.T) {
+	src := "package main\n\nfunc main() {\n\tprintln(\"*not bold* # no heading\")\n}\n"
+	v, ed := testView(t, src, 60, 12)
+	v.SetSyntax(Source, "Go")
+	rows := screen(v)
+	want := []string{"1 package main", "2", "3 func main() {", "4", "5 }", "6"}
+	if len(rows) < len(want) {
+		t.Fatalf("rows %q", rows)
+	}
+	for i, w := range want {
+		got := strings.TrimSpace(rows[i])
+		if i == 3 {
+			if !strings.HasPrefix(got, "4") || !strings.Contains(got, `println("*not bold* # no heading")`) {
+				t.Fatalf("row 4 %q shows markup as Markdown", got)
+			}
+			continue
+		}
+		if got != w {
+			t.Fatalf("row %d %q, want %q (rows %q)", i, got, w, rows)
+		}
+	}
+	// Enter inside code keeps the line's indent.
+	ed.PlaceCaret(strings.Index(src, "println"), false)
+	ed.PlaceCaret(strings.Index(src, ")\n}")+1, false)
+	v.HandleKey(key("enter"))
+	if got := string(ed.SourceBytes()); !strings.Contains(got, "\")\n\t\n}") {
+		t.Fatalf("enter gave %q", got)
+	}
+	if rows := screen(v); !strings.HasPrefix(strings.TrimSpace(rows[6]), "7") {
+		t.Fatalf("rows after enter %q", rows)
 	}
 }

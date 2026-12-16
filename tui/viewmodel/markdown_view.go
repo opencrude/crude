@@ -19,11 +19,11 @@ import (
 	"crude/tui/window"
 )
 
-// A Markdown or SVG file opens in an ordinary editor tab with viewer
+// A Markdown, Typst or SVG file opens in an ordinary editor tab with viewer
 // controls: Preview, Side by side or Source. The editor owns the text, save,
-// undo and language features. A Markdown file's preview is the live view
-// (markdownlive): the rendered document, edited in place, with the caret and
-// the text shared with the editor. An SVG's preview is drawn off the UI
+// undo and language features. A Markdown or Typst file's preview is the live
+// view (markdownlive): the rendered document, edited in place, with the caret
+// and the text shared with the editor. An SVG's preview is drawn off the UI
 // goroutine by the image pipeline that draws every picture. The mode is per
 // tab; new tabs take the Editor › Markdown and SVG files setting.
 
@@ -34,6 +34,8 @@ func previewKind(format catalog.Preview) (markdownview.Kind, bool) {
 		return markdownview.SVG, true
 	case catalog.PreviewMarkdown:
 		return markdownview.Markdown, true
+	case catalog.PreviewTypst:
+		return markdownview.Typst, true
 	default:
 		return 0, false
 	}

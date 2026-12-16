@@ -36,7 +36,7 @@ type MathOptions struct {
 	Display bool
 }
 
-// FittedMath is a formula drawn for terminal cells.
+// FittedMath is a formula or a Typst part drawn for terminal cells.
 type FittedMath struct {
 	Fitted
 	// Baseline is the row that holds the formula's baseline, from the top.
@@ -74,8 +74,14 @@ func FitMath(ctx context.Context, tex string, formula MathOptions, options FitOp
 		return FittedMath{}, err
 	}
 	defer doc.close()
+	return drawFormula(ctx, doc, em, height/(height+depth), options, cellW, cellH, maxCols, maxRows)
+}
+
+// drawFormula draws a laid-out formula or Typst part at scale pixels per
+// unit of its SVG, shrunk to fit the room, or grown to fill it with
+// options.Fill. ascent is the part of its height above the baseline, 0 to 1.
+func drawFormula(ctx context.Context, doc *svgDocument, scale, ascent float64, options FitOptions, cellW, cellH, maxCols, maxRows int) (FittedMath, error) {
 	roomW, roomH := float64(maxCols*cellW), float64(maxRows*cellH)
-	scale := em
 	if fit := math.Min(roomW/doc.width, roomH/doc.height); fit < scale || options.Fill {
 		scale = fit
 	}
@@ -89,15 +95,15 @@ func FitMath(ctx context.Context, tex string, formula MathOptions, options FitOp
 	if err := ctx.Err(); err != nil {
 		return FittedMath{}, err
 	}
-	// draw centers the formula vertically, so the baseline is its height
+	// draw centers the drawing vertically, so the baseline is its ascent
 	// below the top of the drawing.
 	top := (float64(rows*cellH) - targetH) / 2
 	baseline := 0
-	if height+depth > 0 {
-		baseline = min(rows-1, max(0, int((top+targetH*height/(height+depth))/float64(cellH)-1e-6)))
+	if ascent > 0 && !math.IsNaN(ascent) {
+		baseline = min(rows-1, max(0, int((top+targetH*min(ascent, 1))/float64(cellH)-1e-6)))
 	}
 	out := FittedMath{Baseline: baseline, Cols: cols, Rows: rows, Pixels: canvas,
-		Width: int(math.Round(targetW)), Height: int(math.Round(targetH))}
+		Width: int(math.Round(targetW)), Height: int(math.Round(targetH)), Missing: doc.missing}
 	out.Resource, out.encoded = TerminalResource(canvas, options.Protocol)
 	return out, nil
 }

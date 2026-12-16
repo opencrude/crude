@@ -2,42 +2,8 @@ package markdownlive
 
 import (
 	"crude/tui/editor"
-	"crude/workspace/document"
+	"crude/tui/textsource"
 )
-
-// Text is the text that the view shows and edits. An editor is a Text. All
-// offsets are bytes from the start of SourceBytes.
-type Text interface {
-	IsOpen() bool
-	ReadOnly() bool
-	// Revision changes each time SourceBytes changes. SourceBytes returns
-	// a new slice for each revision and never changes an old one.
-	Revision() uint64
-	SourceBytes() []byte
-	CaretOffsets() (anchor, caret int)
-	PlaceCaret(offset int, extend bool)
-	SelectOffsets(anchor, caret int)
-	ReplaceSources(edits []document.Edit, caret int) error
-}
-
-// Window is a Text that holds one part of a longer document: the bytes
-// from Span's start. The view asks for the part it needs next, and the
-// window moves when that part is ready. Offsets of the Text methods are
-// relative to the start of the part.
-type Window interface {
-	Text
-	// Span is where the part starts in the document and the length of
-	// the document.
-	Span() (start, total int64)
-	// Reach asks for a part that holds offset, far enough from the
-	// part's edges for the view to scroll on. The part may move later.
-	Reach(offset int64)
-	// Jump puts the caret at offset in the document. The caret moves when
-	// the part that holds offset is ready.
-	Jump(offset int64)
-	// Caret is the caret in document offsets.
-	Caret() (anchor, caret int64)
-}
 
 // windowMargin is how near the edge of a window the view comes before it
 // asks for the next part.
@@ -53,7 +19,7 @@ func (v *View) Bind(ed *editor.Editor) {
 }
 
 // BindText shows t. A different text starts over.
-func (v *View) BindText(t Text) {
+func (v *View) BindText(t textsource.Text) {
 	if v.ed == t {
 		return
 	}
@@ -71,8 +37,8 @@ func (v *View) Editor() *editor.Editor {
 }
 
 // window is the bound text as a window, when it is one.
-func (v *View) window() (Window, bool) {
-	w, ok := v.ed.(Window)
+func (v *View) window() (textsource.Window, bool) {
+	w, ok := v.ed.(textsource.Window)
 	return w, ok
 }
 
@@ -88,7 +54,7 @@ func (v *View) docLen() int64 {
 // rebased places a window again after it moved. The row that was at the
 // top stays at the top, and a caret that the window left behind moves to
 // that row.
-func (v *View) rebased(w Window) {
+func (v *View) rebased(w textsource.Window) {
 	start, _ := w.Span()
 	v.winStart, v.wantTop = start, false
 	if v.topAbs < 0 {

@@ -321,10 +321,11 @@ selection, history, the savepoint or dirty state.
 **Indent with** and **Indent size** supply inherited policy. Detect and zero
 select source detection; project/file choices still take priority.
 
-### Markdown and SVG files
+### Markdown, Typst and SVG files
 
-A Markdown file (marked `markdown_preview` in the language catalog, such as
-`.md` or `.markdown`) or an `.svg` file opens in an ordinary editor tab with the same compact icon toolbar as image files: **Preview**,
+A Markdown file (marked `"preview": "markdown"` in the language catalog, such
+as `.md` or `.markdown`), a Typst file (`"preview": "typst"`: `.typ`) or an
+`.svg` file opens in an ordinary editor tab with the same compact icon toolbar as image files: **Preview**,
 **Side by side** and **Source**. The active mode stays highlighted when the pointer
 leaves. Hover over an icon for its name. The
 **Markdown and SVG files** setting (`editor.markdown_view`) chooses how a tab opens;
@@ -391,8 +392,19 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   finds in the document and Ctrl+S saves. Go to Line and a heading link move
   the caret and reveal its line. A switch to Source opens the editor at the
   caret.
-- A Markdown file larger than the editor limit opens in a
-  [large file tab](#large-markdown-files).
+- A Typst file shows in the same live view, read as Typst markup:
+  headings (`=`), lists (`-`, `+` and `N.`), term lists (`/ Term:`), emphasis,
+  raw text, links, labels, references and comments show as they will look and
+  edit in place. Equations (`$x$` inline, `$ x $` on their own lines) and code
+  (`#figure(...)`, `#table(...)`, `#box[...]` and other expressions) draw
+  with the Typst compiler, after the document's own `#set`, `#show` and
+  `#let` rules. The compiler is a bundled WebAssembly module with its fonts
+  built in, in the same sandbox as KaTeX and Mermaid. An `#import` or a file
+  that the code reads is not loaded. Enter continues a Typst list, and `\`
+  at the end of a line breaks it. A part that fails to draw shows its source
+  and the error.
+- A text file larger than the editor limit opens in a
+  [large file tab](#large-files).
 - Relative links and images resolve from the file's folder and open in Crude;
   `#heading` links open the heading's line. Web links ask before they open.
 - SVG Preview starts at Fit. Preview, Side by side, Source, Zoom out,
@@ -407,27 +419,38 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
 - The live view shows one row for each blank source line, so the caret can
   reach every line. A scrolling view keeps one column for its scrollbar.
 
-### Large Markdown files
+### Large files
 
-The editor holds a document of at most 16 MiB (`document.MaxBytes`). A
-Markdown file that is larger opens in a large tab instead
-(`tui/screens/largeview`, `tui/largetext`, `tui/viewmodel/large_files.go`). It
-shows the same live view, and it opens, scrolls, jumps and saves a file of
-several gigabytes without reading all of it.
+The editor holds a document of at most 16 MiB (`document.MaxBytes`). A text
+file that is larger opens in a large tab instead (`tui/screens/largeview`,
+`tui/largetext`, `tui/viewmodel/large_files.go`). A Markdown or Typst file
+shows the same live view as its Preview. Any other text file shows as source
+code: line numbers, the language's colors and no rendering. The tab opens,
+scrolls, jumps and saves a file of several gigabytes without reading all of
+it. A file with a NUL byte in its first MiB is binary and does not open.
+
+The editor and the large tab are one text source to the live view
+(`tui/textsource`): `textsource.Text` is the editor's whole document and
+`textsource.Window` one part of a large file. The live view, its caret and
+its edits work the same on both.
 
 - **Memory.** The tab keeps a 2 MiB part of the file on show and reads the
   rest from the core in 1 MiB pages (`client_files.read_range`), at most 48 pages at a
   time. When the view comes within 256 KiB of the part's edge, the part moves.
-  A worker scans the file for places where a Markdown block can start outside
-  code and math, so a part never starts inside a fence once the scan has
-  passed it.
+  A worker scans the file for places where a block can start: after a blank
+  line outside Markdown fences and math, outside Typst raw text, comments and
+  brackets, and at any line start in source code. A part never starts inside
+  a fence once the scan has passed it. The scan also counts lines, so line
+  numbers stay right after a jump; a jump past the scan shows no numbers
+  until the scan reaches it.
 - **Moving.** The wheel, the arrows, Page Up, Page Down, Ctrl+Home, Ctrl+End
   and a click or drag on the scrollbar move through the whole file. The
   scrollbar and the percent in the status row show the place in the whole
   file.
 - **Editing.** Typing, Enter, Tab, Backspace, Delete, paste, Ctrl+X, Ctrl+C,
   Ctrl+A, Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) work as in a Markdown Preview,
-  and so do the structural keys. An edit waits while pages load or a save
+  and so do the structural keys. In source code, Enter keeps the line's
+  indent. An edit waits while pages load or a save
   runs. Copy and cut take at most 64 MiB.
 - **Find.** Ctrl+F shows a find row. Enter or F3 finds the next match and
   Shift+Enter the one before; Esc closes the row. A query in lower case

@@ -199,9 +199,15 @@ func (v *View) listEnter(path []*mdsyntax.Node, item *mdsyntax.Node, caret int) 
 	outer := v.linePrefix(path, ml, item.Marker.Start)
 	marker := v.src[item.Marker.Start:item.Marker.End]
 	var edits []document.Edit
-	if list.Ordered {
+	delimiter := string(list.Delimiter)
+	if list.Delimiter == '+' {
+		// A Typst numbered list: "+" items count themselves, and an
+		// item with its own number ends with a dot.
+		delimiter = "."
+	}
+	if list.Ordered && marker != "+" {
 		num := item.Number + 1
-		marker = strconv.Itoa(num) + string(list.Delimiter)
+		marker = strconv.Itoa(num) + delimiter
 		// Number the items after it again.
 		after := false
 		for _, sib := range list.Children {
@@ -211,7 +217,10 @@ func (v *View) listEnter(path []*mdsyntax.Node, item *mdsyntax.Node, caret int) 
 			}
 			if after {
 				num++
-				edits = append(edits, document.Edit{Start: sib.Marker.Start, End: sib.Marker.End, Text: strconv.Itoa(num) + string(list.Delimiter)})
+				if v.src[sib.Marker.Start:sib.Marker.End] == "+" {
+					continue
+				}
+				edits = append(edits, document.Edit{Start: sib.Marker.Start, End: sib.Marker.End, Text: strconv.Itoa(num) + delimiter})
 			}
 		}
 	}

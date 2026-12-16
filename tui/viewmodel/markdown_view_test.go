@@ -134,6 +134,34 @@ func TestMarkdownFileOpensLiveAndEditable(t *testing.T) {
 	}
 }
 
+// A Typst file opens in the same live view: its markup hides away from the
+// caret, its rules stay as quiet source and typing edits the file.
+func TestTypstFileOpensLiveAndEditable(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 120, 32)
+	src := "#set text(size: 10pt)\n\n= Results\n\nThe *main* point.\n\n- first\n- second\n"
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "paper.typ", src)
+	ed := app.EditorState.Editor
+	if md.Kind() != markdownview.Typst || md.Mode() != markdownview.Preview || md.Live() == nil {
+		t.Fatalf("a Typst file opened as %v in %q, want the live preview", md.Kind(), md.Mode())
+	}
+	if got := md.Semantics().Label; got != "Typst Live preview" {
+		t.Fatalf("label %q", got)
+	}
+	paneJourneyKey(app, tea.KeyEnd, tea.ModCtrl)
+	text := liveText(app, md)
+	if !strings.Contains(text, "#set text(size: 10pt)") || !strings.Contains(text, "Results") || strings.Contains(text, "= Results") ||
+		strings.Contains(text, "*main*") {
+		t.Fatalf("the live view does not render Typst markup:\n%s", text)
+	}
+	for _, r := range "third" {
+		paneJourneyKey(app, r, 0)
+	}
+	if !strings.HasSuffix(ed.Value(), "third") {
+		t.Fatalf("typing did not edit the file: %q", ed.Value())
+	}
+}
+
 // Alt+V moves through the three views. Side by side shows the source and
 // the live view; they share the caret, edits show on both sides at once, and
 // a scroll on either side scrolls the other.

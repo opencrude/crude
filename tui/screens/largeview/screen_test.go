@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
+	"crude/tui/largetext"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -62,13 +63,18 @@ type harness struct {
 
 func newHarness(t *testing.T, data []byte) *harness {
 	t.Helper()
+	return newHarnessFor(t, data, "/w/big.md", largetext.Markdown, "")
+}
+
+func newHarnessFor(t *testing.T, data []byte, path string, syntax largetext.Syntax, lexer string) *harness {
+	t.Helper()
 	files := &fakeFiles{data: data}
-	first, err := files.ReadFileRange(context.Background(), coreprotocol.FileRangeRequest{Path: "/w/big.md", Limit: 1 << 20})
+	first, err := files.ReadFileRange(context.Background(), coreprotocol.FileRangeRequest{Path: path, Limit: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := &harness{t: t, msgs: make(chan tea.Msg, 4096), files: files}
-	h.s = New(theme.DefaultDark(), "large", files, first, false, func(m tea.Msg) { h.msgs <- m })
+	h.s = New(theme.DefaultDark(), "large", files, first, false, syntax, lexer, func(m tea.Msg) { h.msgs <- m })
 	t.Cleanup(h.s.Close)
 	h.s.Layout(ui.LayoutContext{}, ui.Rect{W: 70, H: 30})
 	return h
@@ -185,5 +191,24 @@ func TestLargeScreenScrollbarJumpsAndWheelScrolls(t *testing.T) {
 	h.frame()
 	if after := h.s.Live().TopOffset(); after >= before {
 		t.Fatalf("the wheel did not scroll up: %d to %d", before, after)
+	}
+}
+
+func TestLargeScreenShowsSourceWithLineNumbers(t *testing.T) {
+	var b strings.Builder
+	for i := range 300000 {
+		fmt.Fprintf(&b, "# not a heading %06d *not bold*\n", i+1)
+	}
+	h := newHarnessFor(t, []byte(b.String()), "/w/big.log", largetext.Plain, "")
+	text := h.frame()
+	if !strings.Contains(text, "1 # not a heading 000001 *not bold*") {
+		t.Fatalf("the first screen does not show numbered source:\n%s", text)
+	}
+	h.key(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	h.typeText("heading 250000")
+	h.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	text = h.frame()
+	if !strings.Contains(text, "250000 # not a heading 250000 *not bold*") {
+		t.Fatalf("the line number after a jump is wrong:\n%s", text)
 	}
 }

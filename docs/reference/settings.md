@@ -1380,7 +1380,7 @@ Save actions write only that workspace override.
 `source`) chooses how a Markdown or SVG file opens; absent means Preview. Each tab can switch
 with its viewer toolbar or Alt+V. A file you are still writing (it does not
 exist yet, or Save or a rename just made it Markdown or SVG) opens Side by side
-instead of Preview, so typing reaches the text. See [Markdown and SVG files](editor.md#markdown-and-svg-files).
+instead of Preview, so typing reaches the text. See [Markdown, Typst and SVG files](editor.md#markdown-typst-and-svg-files).
 
 **File languages** (`editor.file_languages`) is an application map from a file
 key (an absolute path; Windows drive and UNC paths lowercased, forward

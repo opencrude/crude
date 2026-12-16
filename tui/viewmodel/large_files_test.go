@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +12,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/tui/filetree"
+	"crude/tui/largetext"
 	"crude/tui/screens/largeview"
 	"crude/workspace/document"
 )
@@ -84,5 +87,65 @@ func TestLargeMarkdownFileOpensEditsAndSaves(t *testing.T) {
 	runAppCommand(t, app, app.closeMainTab(app.Win.ActiveIndex(), false))
 	if !app.overlayHost.IsOpen(largeCloseOverlay) || app.panes.largeView(tab) == nil {
 		t.Fatal("closing a large tab with unsaved changes did not ask first")
+	}
+}
+
+func TestLargeSourceFileOpensAsNumberedCode(t *testing.T) {
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	root := t.TempDir()
+	var b bytes.Buffer
+	for i := 0; b.Len() <= document.MaxBytes; i++ {
+		fmt.Fprintf(&b, "func f%d() { return \"# not a heading\" }\n", i)
+	}
+	path := filepath.Join(root, "huge.go")
+	if err := os.WriteFile(path, b.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if syntax, lexer := largeSyntax(path); syntax != largetext.Plain || lexer != "Go" {
+		t.Fatalf("a Go file reads as %v with the lexer %q", syntax, lexer)
+	}
+	shell := newRemoteJourneyShell(t, runtime, root)
+	shells := []remoteJourneyShell{shell}
+	app := shell.app
+	largeKey(t, app, filetree.FileSelectedMsg{Path: path})
+	runAppCommand(t, app, app.drainLiveEditorCommands())
+	var large *largeview.Screen
+	remoteJourneyUntilWithin(t, shells, 30*time.Second, func() bool {
+		large = app.activeLargeView()
+		return large != nil && strings.Contains(largeText(app, large), "func f0()")
+	})
+	if text := largeText(app, large); !strings.Contains(text, "1 func f0() { return \"# not a heading\" }") {
+		t.Fatalf("the large tab does not show numbered source:\n%s", text)
+	}
+}
+
+// rangeFiles serves one file's bytes in parts.
+type rangeFiles struct{ data []byte }
+
+func (f rangeFiles) ReadFileRange(_ context.Context, in coreprotocol.FileRangeRequest) (coreprotocol.FileRange, error) {
+	end := min(len(f.data), int(in.Offset)+in.Limit)
+	return coreprotocol.FileRange{Path: in.Path, Offset: in.Offset, Data: f.data[in.Offset:end], Total: int64(len(f.data)), Version: "1"}, nil
+}
+
+func (rangeFiles) SpliceFile(context.Context, coreprotocol.FileSpliceRequest) (coreprotocol.FileSpliceResult, error) {
+	return coreprotocol.FileSpliceResult{}, nil
+}
+
+func TestOnlyLargeTextFilesOpenInLargeTabs(t *testing.T) {
+	text := bytes.Repeat([]byte("a line of text\n"), document.MaxBytes/15+10)
+	refused := &coreprotocol.Fault{Code: coreprotocol.FaultOpenFile, Message: "too large"}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want bool
+	}{
+		{"text", text, true},
+		{"binary", append([]byte{0x7f, 'E', 'L', 'F', 0}, text...), false},
+		{"small", text[:100], false},
+	} {
+		_, _, ok := prepareLargeFile(context.Background(), rangeFiles{tc.data}, "/w", "/w/file.dat", refused)
+		if ok != tc.want {
+			t.Errorf("%s: opens in a large tab %v, want %v", tc.name, ok, tc.want)
+		}
 	}
 }

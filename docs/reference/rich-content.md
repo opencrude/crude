@@ -20,7 +20,7 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Chat messages (assistant, user, agent messages, assignments) | Markdown | `shellchat.Screen` | Markdown links and file references | Yes, prepared on workers |
 | Reasoning | Markdown | `shellchat.Screen` reasoning pane | Yes | No: images stay links |
 | Tool output in the chat | ANSI text | `shellchat.Screen` | OSC 8 links | No |
-| Markdown file Preview and large Markdown files | Markdown, edited in place | `markdownlive.View` | Relative to the file; Ctrl+click opens | Yes, beside the file too; math and Mermaid too |
+| Markdown and Typst file Preview and large files | Markdown or Typst, edited in place; source code with line numbers in large files | `markdownlive.View` | Relative to the file; Ctrl+click opens | Yes, beside the file too; math, Mermaid and Typst too |
 | SVG file preview | SVG | `imageviewer.Screen` plus document status rows | — | Zoom and pan the whole drawing |
 | 3D model file (OBJ, STL, PLY, OFF, glTF, GLB) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
@@ -173,6 +173,12 @@ budget, and it shows a trace, not a document.
   the same cache and draw through Kitty, Sixel or half-block cells. Without
   native pictures, math shows as Unicode text (`tui/mathtext`). A formula or
   diagram that fails to draw shows its source and the error.
+- **Typst.** A Typst file's equations and code draw with the Typst compiler
+  (`tools/typstcodec`, `tui/imagepreview/typst.go`), a bundled WebAssembly
+  module in the same sandbox, with its fonts built in. Each part compiles
+  after the document's `#set`, `#show` and `#let` rules, in the theme's text
+  color, and an inline part sits on the text baseline. It shares the cache,
+  the fitting and the drawing with KaTeX.
 - **Chat.** A message that names images renders block by block. While a
   picture is prepared the message keeps the link; when it is ready only the
   messages that waited render again. Live and hydrated messages render the
@@ -184,7 +190,7 @@ Documents are read in one reader: `shellchat.Screen` in document mode. The
 chat, the SVG preview, editor popovers and completion documentation all use
 it, so they select, copy and scroll the same way. A Markdown file is not only
 read: its Preview is the live editor (`markdownlive.View`, see
-[editor](editor.md#markdown-and-svg-files)), which has a caret and typing.
+[editor](editor.md#markdown-typst-and-svg-files)), which has a caret and typing.
 
 - Drag or Shift+arrow selects text. Ctrl+A selects the whole document.
   Ctrl+C copies the selection, and Esc clears it before closing a reader.
@@ -213,8 +219,10 @@ read: its Preview is the live editor (`markdownlive.View`, see
 | Completion documentation | `tui/screens/completion/documentation.go` |
 | Markdown and SVG previews | `tui/screens/markdownview/` |
 | Live Markdown view | `tui/screens/markdownlive/` |
-| Markdown parser and incremental tree | `text/mdsyntax/` |
-| Large Markdown files | `tui/largetext/`, `tui/screens/largeview/`, `tui/viewmodel/large_files.go` |
+| Markdown, Typst and source-code parser and incremental tree | `text/mdsyntax/` |
+| Large files | `tui/largetext/`, `tui/screens/largeview/`, `tui/viewmodel/large_files.go` |
+| Text source shared by the editor and large files | `tui/textsource/` |
+| Typst compiler | `tools/typstcodec/`, `tui/imagepreview/typst.go` |
 | TeX math as Unicode text | `tui/mathtext/` |
 | 3D scene files, camera and renderer | `tui/scene3d/` |
 | 3D scene pane and frame worker | `tui/screens/sceneview/` |

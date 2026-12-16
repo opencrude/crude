@@ -19,23 +19,31 @@ const (
 	kindImage pictureKind = iota
 	kindMath
 	kindMermaid
+	kindTypst
 )
 
 // pictureRequest asks for one picture, fitted to at most maxCols × maxRows
-// cells. source is an image's destination, TeX or Mermaid source.
+// cells. source is an image's destination, TeX, Mermaid or Typst source,
+// and preamble the Typst rules that come before a Typst part.
 type pictureRequest struct {
 	kind             pictureKind
 	source           string
+	preamble         string
 	display          bool
 	maxCols, maxRows int
 }
 
 func (r pictureRequest) key() string {
 	var b strings.Builder
-	b.Grow(len(r.source) + 24)
+	b.Grow(len(r.preamble) + len(r.source) + 32)
 	b.WriteByte(byte('0' + r.kind))
 	if r.display {
 		b.WriteByte('d')
+	}
+	if r.preamble != "" {
+		b.WriteString(strconv.Itoa(len(r.preamble)))
+		b.WriteByte(':')
+		b.WriteString(r.preamble)
 	}
 	b.WriteString(strconv.Itoa(r.maxCols))
 	b.WriteByte('x')
@@ -74,6 +82,9 @@ type Pictures interface {
 	Math(ctx context.Context, tex string, display bool, maxCols, maxRows int) (*ui.Picture, int, error)
 	// Mermaid draws a Mermaid diagram.
 	Mermaid(ctx context.Context, source string, maxCols, maxRows int) (*ui.Picture, error)
+	// Typst draws a part of a Typst document, after the rules in preamble,
+	// and returns the row of an inline part's baseline.
+	Typst(ctx context.Context, source, preamble string, display bool, maxCols, maxRows int) (*ui.Picture, int, error)
 }
 
 // PictureMsg delivers a finished picture to the view that asked for it.
@@ -279,6 +290,10 @@ func draw(ctx context.Context, source Pictures, r pictureRequest) (res pictureRe
 		res.baseline = base
 	case kindMermaid:
 		pic, err = source.Mermaid(ctx, r.source, r.maxCols, r.maxRows)
+	case kindTypst:
+		var base int
+		pic, base, err = source.Typst(ctx, r.source, r.preamble, r.display, r.maxCols, r.maxRows)
+		res.baseline = base
 	}
 	switch {
 	case err != nil:

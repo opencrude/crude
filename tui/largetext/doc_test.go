@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	"crude/core/coreprotocol"
-	"crude/tui/screens/markdownlive"
+	"crude/tui/textsource"
 	"crude/workspace/document"
 )
 
-var _ markdownlive.Window = (*Doc)(nil)
+var _ textsource.Window = (*Doc)(nil)
 
 // disk is a file in memory with a version that changes on each save.
 type disk struct {
@@ -74,7 +74,7 @@ func openDisk(t testing.TB, f *disk) *Doc {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Open(first, false)
+	d := Open(first, false, Markdown)
 	settle(t, d, f)
 	return d
 }
@@ -101,7 +101,7 @@ func TestLargeDocShowsPartsAndMoves(t *testing.T) {
 	if !bytes.Equal(d.SourceBytes(), f.data[:len(d.SourceBytes())]) {
 		t.Fatal("the first part does not match the file")
 	}
-	s := *NewScanner()
+	s := *NewScanner(Markdown)
 	d.AddCheckpoints(d.Version(), s.Feed(f.data, nil))
 	mid := total / 2
 	rev := d.Revision()
@@ -222,7 +222,7 @@ func TestScannerSkipsCode(t *testing.T) {
 	}
 	b.WriteString("```\n\n$$\n\nx\n\n$$\n\nText after.\n")
 	data := []byte(b.String())
-	s := NewScanner()
+	s := NewScanner(Markdown)
 	var points []Checkpoint
 	for i := 0; i < len(data); i += 1000 {
 		points = s.Feed(data[i:min(len(data), i+1000)], points)
@@ -240,7 +240,7 @@ func TestIndexReportsProgress(t *testing.T) {
 	f := &disk{data: sample(50000)}
 	var got []Checkpoint
 	done := false
-	Index(context.Background(), f, "big.md", false, f.ver(), func(p Progress) {
+	Index(context.Background(), f, "big.md", false, f.ver(), Markdown, func(p Progress) {
 		got = append(got, p.Points...)
 		done = done || p.Done
 	})
@@ -269,4 +269,65 @@ func TestFindFoldKeepsOffsets(t *testing.T) {
 			t.Fatalf("%q: the match is %q", q, f.data[a:c])
 		}
 	}
+}
+
+func TestScannerFollowsTypstAndPlainText(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("#figure(\n")
+	for range 20000 {
+		b.WriteString("\n  [cell],\n")
+	}
+	b.WriteString(")\n\n/*\n\nnote\n\n*/\n\n```\n\nraw\n\n```\n\nText after.\n")
+	data := []byte(b.String())
+	scan := func(syntax Syntax) []Checkpoint {
+		s := NewScanner(syntax)
+		var points []Checkpoint
+		for i := 0; i < len(data); i += 1000 {
+			points = s.Feed(data[i:min(len(data), i+1000)], points)
+		}
+		return points
+	}
+	after := int64(bytes.Index(data, []byte("/*")))
+	if points := scan(Typst); len(points) != 2 || points[0].Offset != 0 || points[1].Offset != after {
+		t.Fatalf("Typst checkpoints %v, want 0 and %d", points, after)
+	}
+	points := scan(Plain)
+	if len(points) < len(data)/checkpointGap-1 {
+		t.Fatalf("plain text has %d checkpoints in %d bytes", len(points), len(data))
+	}
+	for _, c := range points {
+		if c.Offset > 0 && data[c.Offset-1] != '\n' || int64(bytes.Count(data[:c.Offset], newline)) != c.Line {
+			t.Fatalf("checkpoint %+v is not a line start with its number", c)
+		}
+	}
+}
+
+// The part knows the line it starts on while it moves and after edits in
+// it, and after an edit before it until the part moves back to the start.
+func TestLargeDocKnowsTheStartLine(t *testing.T) {
+	f := &disk{data: sample(120000)}
+	d := openDisk(t, f)
+	s := NewScanner(Markdown)
+	d.AddCheckpoints(d.Version(), s.Feed(f.data, nil))
+	check := func(what string) {
+		t.Helper()
+		start, _ := d.Span()
+		line, ok := d.StartLine()
+		if want := int64(bytes.Count(f.data[:start], newline)); !ok || line != want {
+			t.Fatalf("%s: start line %d %v, want %d", what, line, ok, want)
+		}
+	}
+	check("at the start")
+	for _, at := range []int64{int64(len(f.data)) / 3, int64(len(f.data))/3 + partSize/2, int64(len(f.data)) / 5, int64(len(f.data)) - 10} {
+		d.Reach(at)
+		settle(t, d, f)
+		check(fmt.Sprintf("near %d", at))
+	}
+	d.Jump(int64(len(f.data)) / 2)
+	settle(t, d, f)
+	check("after a jump")
+	if err := d.ReplaceSources([]document.Edit{{Start: 10, End: 10, Text: "\n\n"}}, 12); err != nil {
+		t.Fatal(err)
+	}
+	check("after an edit in the part")
 }

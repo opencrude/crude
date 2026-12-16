@@ -43,6 +43,20 @@ func (fakePictures) Mermaid(_ context.Context, _ string, maxCols, _ int) (*ui.Pi
 	return ui.NewPicture(min(12, maxCols), 5, nil, nil), nil
 }
 
+// Typst fails on #bad, and on a part that uses x without the rule that
+// defines it.
+func (fakePictures) Typst(_ context.Context, source, preamble string, display bool, maxCols, _ int) (*ui.Picture, int, error) {
+	switch {
+	case strings.Contains(source, "#bad"):
+		return nil, 0, errors.New("unknown variable: bad")
+	case strings.Contains(source, "x") && !strings.Contains(preamble, "#let x"):
+		return nil, 0, errors.New("unknown variable: x")
+	case display:
+		return ui.NewPicture(min(10, maxCols), 4, nil, nil), 0, nil
+	}
+	return ui.NewPicture(4, 1, nil, nil), 0, nil
+}
+
 // settle applies pictures as workers finish them.
 func settle(t *testing.T, v *View, msgs chan tea.Msg) {
 	t.Helper()
@@ -113,5 +127,41 @@ func TestLiveMathTextWithoutGraphics(t *testing.T) {
 	ed.PlaceCaret(len(src), false)
 	if text := strings.Join(screen(v), "\n"); !strings.Contains(text, "Area πr² here.") {
 		t.Fatalf("math as text where the terminal has no pictures:\n%s", text)
+	}
+}
+
+func TestLiveTypst(t *testing.T) {
+	src := "#let x = 2\n\n= Title\n\nSum $x + 1$ and #box[x] here.\n\n$ x^2 $\n\n#figure(rect[x])\n\n#bad\n\nend\n"
+	v, ed := testView(t, src, 40, 40)
+	v.SetSyntax(Typst, "")
+	msgs := make(chan tea.Msg, 64)
+	v.pics.deliver = func(m tea.Msg) { msgs <- m }
+	v.SetPictures(fakePictures{graphics: true})
+	ed.PlaceCaret(len(src), false)
+	settle(t, v, msgs)
+	pics := 0
+	for i := range v.blocks() {
+		for _, r := range v.rows(i) {
+			for _, c := range r.cells {
+				if c.pic != nil && c.picRow == 0 {
+					pics++
+				}
+			}
+		}
+	}
+	if pics != 4 {
+		t.Fatalf("the inline equation, the box, the block equation and the figure are pictures: %d", pics)
+	}
+	text := strings.Join(screen(v), "\n")
+	for _, want := range []string{"#let x = 2", "Title", "Unknown variable: bad", "end"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Unknown variable: x") {
+		t.Errorf("every part draws after the let rule:\n%s", text)
+	}
+	if strings.Contains(text, "= Title") {
+		t.Errorf("the heading markup hides away from the caret:\n%s", text)
 	}
 }

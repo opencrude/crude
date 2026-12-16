@@ -117,6 +117,9 @@ func (d *Doc) refresh() {
 		}
 	}
 	moved := start != d.start || d.stale || !bytes.Equal(text, d.text)
+	if start != d.start {
+		d.startLine, d.lineKnown = d.lineAt(start, text)
+	}
 	d.start, d.text, d.stale, d.want = start, text, false, -1
 	if d.jump >= 0 {
 		d.anchor, d.caret, d.jump = d.jumpAnchor, d.jump, -1
@@ -127,6 +130,43 @@ func (d *Doc) refresh() {
 		d.rev++
 	}
 }
+
+// lineAt finds the line of a new part start, whose text is text: from the
+// old part when the two overlap, or from a checkpoint before any edit.
+func (d *Doc) lineAt(start int64, text []byte) (int64, bool) {
+	if start == 0 {
+		return 0, true
+	}
+	if d.lineKnown && !d.stale {
+		switch old := d.start; {
+		case start > old && start <= old+int64(len(d.text)):
+			return d.startLine + int64(bytes.Count(d.text[:start-old], newline)), true
+		case start < old && old <= start+int64(len(text)):
+			return d.startLine - int64(bytes.Count(text[:old-start], newline)), true
+		}
+	}
+	// A checkpoint counts lines of the file: it holds when the text up to
+	// it is the file's own. The lines from the last checkpoint before the
+	// start are counted when that text is in memory.
+	if len(d.pieces) == 0 || d.pieces[0].add || d.pieces[0].off != 0 || d.pieces[0].n < start {
+		return 0, false
+	}
+	i, found := slices.BinarySearchFunc(d.index, start, func(c Checkpoint, t int64) int { return cmp64(c.Offset, t) })
+	if found {
+		return d.index[i].Line, true
+	}
+	if i == 0 || start-d.index[i-1].Offset > PageSize {
+		return 0, false
+	}
+	cp := d.index[i-1]
+	between, ok := d.Read(cp.Offset, start)
+	if !ok {
+		return 0, false
+	}
+	return cp.Line + int64(bytes.Count(between, newline)), true
+}
+
+var newline = []byte{'\n'}
 
 // safeStart finds where a part that starts near off begins: at the start
 // of a block outside code and math, when the index knows one, or else at

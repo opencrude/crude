@@ -90,8 +90,8 @@ func (e *Editor) DocumentPreview() catalog.Preview {
 	if format := syntaxChoices().byID[choice].preview; format != "" {
 		return format
 	}
-	if language, ok := e.catalogLanguage(); ok && language.MarkdownPreview {
-		return catalog.PreviewMarkdown
+	if language, ok := e.catalogLanguage(); ok {
+		return language.Preview
 	}
 	return ""
 }

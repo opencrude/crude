@@ -14,11 +14,11 @@ import (
 	"crude/tui/ui"
 )
 
-// livePictures draws the images, formulas and diagrams of a live Markdown
-// view. It runs on the view's workers and shares the picture cache with
-// every other surface. One value serves one folder and one look: a new
-// theme or new terminal graphics makes a new value, so the view draws its
-// pictures again.
+// livePictures draws the images, formulas, diagrams and Typst parts of a
+// live Markdown or Typst view. It runs on the view's workers and shares the
+// picture cache with every other surface. One value serves one folder and
+// one look: a new theme or new terminal graphics makes a new value, so the
+// view draws its pictures again.
 type livePictures struct {
 	ctx      context.Context
 	cache    *imagepreview.Cache[cachedPicture]
@@ -102,6 +102,25 @@ func (l *livePictures) Math(ctx context.Context, tex string, display bool, maxCo
 	}
 	cached, err := l.cache.Load(ctx, sourceKey("math:"+kind, tex, options), func(ctx context.Context) (cachedPicture, error) {
 		fitted, err := imagepreview.FitMath(ctx, tex, imagepreview.MathOptions{Display: display}, options)
+		if err != nil {
+			return cachedPicture{}, err
+		}
+		picture := fittedPicture(fitted.Fitted)
+		picture.baseline = fitted.Baseline
+		return picture, nil
+	})
+	return cached.Picture, cached.baseline, err
+}
+
+func (l *livePictures) Typst(ctx context.Context, source, preamble string, display bool, maxCols, maxRows int) (*ui.Picture, int, error) {
+	options := l.fit(maxCols, maxRows)
+	kind := "typst:inline"
+	if display {
+		kind = "typst:display"
+	}
+	// The preamble changes how the part looks, so it is part of the key.
+	cached, err := l.cache.Load(ctx, sourceKey(kind, preamble+"\x00"+source, options), func(ctx context.Context) (cachedPicture, error) {
+		fitted, err := imagepreview.FitTypst(ctx, source, imagepreview.TypstOptions{Display: display, Preamble: preamble}, options)
 		if err != nil {
 			return cachedPicture{}, err
 		}

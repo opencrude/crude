@@ -1,7 +1,10 @@
 package markdownlive
 
 import (
+	"strconv"
 	"strings"
+
+	"github.com/alecthomas/chroma/v2"
 
 	"crude/text/mdsyntax"
 	"crude/tui/bidi"
@@ -26,6 +29,16 @@ type layoutCtx struct {
 	// pics finds a picture. pending is set when one is still being drawn.
 	pics    func(pictureRequest) pictureResult
 	pending bool
+	// typst marks a Typst document, whose equations and code draw with
+	// the Typst compiler after the rules in preamble.
+	typst    bool
+	preamble string
+	// source marks source code, colored by lexer. line is the number of
+	// the block's first line and gutter the width of the line numbers, or
+	// 0 for none.
+	source       bool
+	lexer        chroma.Lexer
+	line, gutter int
 }
 
 func (c *layoutCtx) rel(abs int) int { return abs - c.base }
@@ -57,9 +70,15 @@ func (c *layoutCtx) block(n *mdsyntax.Node, first, cont []vcell, st style, out *
 	case mdsyntax.ThematicBreak:
 		c.rule(n, first, out)
 	case mdsyntax.CodeBlock:
+		if c.source {
+			c.sourceLines(n, out)
+			return
+		}
 		c.code(n, first, cont, out)
 	case mdsyntax.MathBlock:
 		c.mathBlock(n, first, cont, out)
+	case mdsyntax.CodeExpr:
+		c.codeExpr(n, first, cont, out)
 	case mdsyntax.HTMLBlock:
 		c.rawLines(n.Lines, n.End, first, cont, style{fg: c.pal.muted}, false, out)
 	case mdsyntax.FrontMatter:
@@ -399,7 +418,16 @@ func (c *layoutCtx) list(n *mdsyntax.Node, first, cont []vcell, st style, out *[
 			first = cont
 		}
 		var mark []vcell
+		hang := 0
 		switch {
+		case n.Delimiter == '/':
+			// A Typst term list has no bullet: the term leads and the
+			// description hangs under it.
+			hang = 2
+		case n.Delimiter == '+':
+			// A Typst numbered list counts its items, whatever their
+			// markers.
+			mark = decor(nil, strconv.Itoa(item.Number)+". ", style{fg: pal.muted, attr: cell.AttrBold})
 		case item.Task != 0:
 			glyph, color := pal.glyphs.taskOpen, pal.muted
 			if item.Task == 2 {
@@ -416,7 +444,7 @@ func (c *layoutCtx) list(n *mdsyntax.Node, first, cont []vcell, st style, out *[
 			mark = decor(nil, pal.glyphs.bullets[depth%3]+" ", style{fg: pal.accent})
 		}
 		f := append(append([]vcell(nil), first...), mark...)
-		k := pad(append([]vcell(nil), cont...), cellsWidth(mark), cell.NoColor)
+		k := pad(append([]vcell(nil), cont...), cellsWidth(mark)+hang, cell.NoColor)
 		inner := st
 		if item.Task == 2 {
 			inner.fg, inner.attr = pal.muted, inner.attr|cell.AttrStrikethrough

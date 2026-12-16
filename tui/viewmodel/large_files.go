@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"crude/core/shellport"
 	"crude/insight/catalog"
 	"crude/tui/largetext"
+	"crude/tui/rendering"
 	"crude/tui/screens/largeview"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/ui"
@@ -20,9 +22,10 @@ import (
 	"crude/workspace/document"
 )
 
-// A Markdown file larger than the editor's document limit opens in a
-// "large:" tab: the live Markdown view over a document that reads the file
-// a part at a time and saves it as a list of pieces (largetext). The tab
+// A text file larger than the editor's document limit opens in a "large:"
+// tab: the live view over a document that reads the file a part at a time
+// and saves it as a list of pieces (largetext). Markdown and Typst show
+// rendered; other text shows as numbered source code. The tab
 // edits, undoes, finds and saves like an editor tab, on a file of any
 // size. One tab shows a file: opening it again selects that tab.
 
@@ -35,18 +38,28 @@ func isLargeTab(tab *window.Tab) bool {
 		strings.HasPrefix(tab.Title, largeTabPrefix)
 }
 
-// largeFileCandidate reports a file that opens in a large tab when it is
-// too large for the editor.
-func largeFileCandidate(path string) bool {
-	return catalog.Current().PreviewForPath(path) == catalog.PreviewMarkdown
+// largeSyntax is how a large file reads, and the name of the lexer that
+// colors it when it is source code.
+func largeSyntax(path string) (largetext.Syntax, string) {
+	switch catalog.Current().PreviewForPath(path) {
+	case catalog.PreviewMarkdown:
+		return largetext.Markdown, ""
+	case catalog.PreviewTypst:
+		return largetext.Typst, ""
+	}
+	if lexer := rendering.MatchLexer(path); lexer != nil {
+		return largetext.Plain, lexer.Config().Name
+	}
+	return largetext.Plain, ""
 }
 
-// prepareLargeFile reads the first page of a Markdown file that the editor
-// refused. It returns the page when the file is too large for the editor
-// and the core can read it in parts.
+// prepareLargeFile reads the first page of a file that the editor refused.
+// It returns the page when the file is text, too large for the editor, and
+// the core can read it in parts. A NUL byte in the first page marks a
+// binary file, which keeps the editor's error.
 func prepareLargeFile(ctx context.Context, ws any, root, path string, openErr error) (*coreprotocol.FileRange, bool, bool) {
 	fault, ok := errors.AsType[*coreprotocol.Fault](openErr)
-	if !ok || fault.Code != coreprotocol.FaultOpenFile || !largeFileCandidate(path) {
+	if !ok || fault.Code != coreprotocol.FaultOpenFile {
 		return nil, false, false
 	}
 	files, ok := ws.(shellport.LargeFiles)
@@ -59,7 +72,7 @@ func prepareLargeFile(ctx context.Context, ws any, root, path string, openErr er
 		path = cf.CanonicalClientPath(path)
 	}
 	first, err := files.ReadFileRange(ctx, coreprotocol.FileRangeRequest{Path: path, External: external, Limit: largetext.PageSize})
-	if err != nil || first.Total <= document.MaxBytes {
+	if err != nil || first.Total <= document.MaxBytes || bytes.IndexByte(first.Data, 0) >= 0 {
 		return nil, false, false
 	}
 	return &first, external, true
@@ -108,9 +121,10 @@ func (m *App) showPaneLarge(path string, group window.GroupID, activate bool, fi
 		return false
 	}
 	tab.DisplayTitle = filepath.Base(path)
+	syntax, lexer := largeSyntax(path)
 	p := m.ensureMainPanes()
 	bus := m.eventBus
-	screen := largeview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/large-%d", tab.ID)), files, *first, external, func(msg tea.Msg) {
+	screen := largeview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/large-%d", tab.ID)), files, *first, external, syntax, lexer, func(msg tea.Msg) {
 		if bus != nil {
 			bus.Send(msg)
 		}

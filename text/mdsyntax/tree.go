@@ -3,6 +3,7 @@ package mdsyntax
 import (
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Tree is a document that parses again only the blocks an edit touched.
@@ -18,6 +19,9 @@ type Tree struct {
 	// clean are the clean line starts, in order; the first is 0.
 	clean []int
 	refs  Refs
+	// rules are the indexes of the Typst blocks that set up the blocks
+	// after them: set, show and let rules, in order.
+	rules []int
 }
 
 type treeBlock struct {
@@ -40,8 +44,12 @@ func (t *Tree) Reset(src string) {
 	t.src = src
 	f := ParseBlocks(src, 0, t.options, nil)
 	t.blocks = t.blocks[:0]
-	for _, b := range f.Blocks {
+	t.rules = t.rules[:0]
+	for i, b := range f.Blocks {
 		t.blocks = append(t.blocks, treeBlock{node: b, defines: defines(b)})
+		if IsRule(src, b) {
+			t.rules = append(t.rules, i)
+		}
 	}
 	t.clean = f.Clean
 	t.refs = f.Refs
@@ -126,11 +134,22 @@ func (t *Tree) Edit(src string, start, oldEnd, newEnd int) (first, end int) {
 		refsChanged = refsChanged || b.defines
 	}
 	fresh := make([]treeBlock, len(f.Blocks))
+	var freshRules []int
 	for i, b := range f.Blocks {
 		fresh[i] = treeBlock{node: b, defines: defines(b)}
+		if IsRule(src, b) {
+			freshRules = append(freshRules, first+i)
+		}
 	}
 	t.blocks = slices.Replace(t.blocks, first, last, fresh...)
 	end = first + len(fresh)
+	// A changed rule changes how every later block draws.
+	ruleFrom, ruleTo := sort.SearchInts(t.rules, first), sort.SearchInts(t.rules, last)
+	rulesChanged := ruleFrom < ruleTo || len(freshRules) > 0
+	t.rules = slices.Replace(t.rules, ruleFrom, ruleTo, freshRules...)
+	for i := ruleFrom + len(freshRules); i < len(t.rules); i++ {
+		t.rules[i] += end - last
+	}
 	for i := end; i < len(t.blocks); i++ {
 		t.blocks[i].delta += delta
 	}
@@ -167,7 +186,38 @@ func (t *Tree) Edit(src string, start, oldEnd, newEnd int) (first, end int) {
 		}
 		first, end = 0, len(t.blocks)
 	}
+	if rulesChanged {
+		end = len(t.blocks)
+	}
 	return first, end
+}
+
+// Preamble is the text of the Typst rules before block i, one per line,
+// which set up how block i draws.
+func (t *Tree) Preamble(i int) string {
+	n := sort.SearchInts(t.rules, i)
+	if n == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range t.rules[:n] {
+		b.WriteString(t.src[t.Start(r):t.End(r)])
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// IsRule reports whether n is a Typst set, show or let rule, which sets
+// up the markup after it.
+func IsRule(src string, n *Node) bool {
+	if n.Kind != CodeExpr {
+		return false
+	}
+	switch src[n.Info.Start:n.Info.End] {
+	case "set", "show", "let":
+		return true
+	}
+	return false
 }
 
 func defines(n *Node) bool {

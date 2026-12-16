@@ -14,6 +14,9 @@ type Preview string
 const (
 	// PreviewMarkdown renders a document's Markdown blocks.
 	PreviewMarkdown Preview = "markdown"
+	// PreviewTypst renders a Typst document's markup and draws its
+	// equations and code with the embedded Typst engine.
+	PreviewTypst Preview = "typst"
 	// PreviewSVG draws a vector image without executing it.
 	PreviewSVG Preview = "svg"
 	// PreviewModel3D opens a 3D model in a read-only view that the user can
@@ -43,8 +46,8 @@ func (c *Catalog) PreviewForPath(path string) Preview {
 	if preview := previewsByExtension[strings.ToLower(filepath.Ext(path))]; preview != "" {
 		return preview
 	}
-	if id, ok := c.languageIDForPath(path, nil); ok && c.languages[id].MarkdownPreview {
-		return PreviewMarkdown
+	if id, ok := c.languageIDForPath(path, nil); ok {
+		return c.languages[id].Preview
 	}
 	return ""
 }

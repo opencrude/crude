@@ -44,10 +44,10 @@ var modes = []struct {
 	{Source, "Source", "\uf121", "S"},
 }
 
-// modeLabel names a mode for a document kind: a Markdown preview is edited
-// in place, so it is the live preview.
+// modeLabel names a mode for a document kind: a Markdown or Typst preview
+// is edited in place, so it is the live preview.
 func modeLabel(mode Mode, label string, kind Kind) string {
-	if mode == Preview && kind == Markdown {
+	if mode == Preview && kind != SVG {
 		return "Live preview"
 	}
 	return label
@@ -144,6 +144,7 @@ func New(th *theme.Theme, id ui.ComponentID, kind Kind, mode Mode, deliver func(
 		s.combined = append(s.actions[:], s.viewer.TakeToolbar()...)
 	} else {
 		s.live = markdownlive.New(th, ui.NewID(id, "live"), deliver)
+		s.live.SetSyntax(liveSyntax(kind), "")
 	}
 	s.SetMode(mode)
 	s.SetTokens(s.tokens)
@@ -514,8 +515,11 @@ func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventRes
 
 func (s *Screen) Semantics() ui.Semantics {
 	label := "Markdown"
-	if s.kind == SVG {
+	switch s.kind {
+	case SVG:
 		label = "SVG"
+	case Typst:
+		label = "Typst"
 	}
 	for _, entry := range modes {
 		if entry.mode == s.mode {
@@ -661,4 +665,12 @@ func (s *Screen) syncLive() {
 	}
 	s.follow = false
 	s.syncedLiveTop, s.syncedLive = s.editor.TopLine(), s.live.TopOffset()
+}
+
+// liveSyntax is how the live view reads a document of kind.
+func liveSyntax(kind Kind) markdownlive.Syntax {
+	if kind == Typst {
+		return markdownlive.Typst
+	}
+	return markdownlive.Markdown
 }

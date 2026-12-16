@@ -76,7 +76,17 @@ const (
 	// RawHTML is an inline HTML tag, comment or declaration.
 	RawHTML
 	// InlineMath is TeX between single dollar signs. Literal is the TeX.
+	// In Typst it is an equation; Level 2 marks a block equation, written
+	// with spaces inside its dollar signs.
 	InlineMath
+
+	// CodeExpr is a Typst code line or block that starts with #, such as
+	// #set text(size: 12pt) or #figure(...). Info is its first word, the
+	// keyword or function name; Lines are its lines; Literal its source.
+	CodeExpr
+	// Embed is Typst code inside a line of text, such as #box[...]. Marker
+	// is its #; Content the expression; Literal its source.
+	Embed
 )
 
 // String names the kind, as in test output.
@@ -84,7 +94,7 @@ func (k Kind) String() string {
 	names := [...]string{"document", "paragraph", "heading", "thematic_break", "code_block", "html_block",
 		"math_block", "front_matter", "block_quote", "list", "item", "table", "table_row", "table_cell",
 		"link_definition", "text", "softbreak", "linebreak", "code", "emph", "strong", "strikethrough",
-		"link", "image", "autolink", "html_inline", "math_inline"}
+		"link", "image", "autolink", "html_inline", "math_inline", "code_expr", "embed"}
 	if int(k) < len(names) {
 		return names[k]
 	}
@@ -92,7 +102,7 @@ func (k Kind) String() string {
 }
 
 // IsBlock reports a block-level kind.
-func (k Kind) IsBlock() bool { return k <= LinkDefinition }
+func (k Kind) IsBlock() bool { return k <= LinkDefinition || k == CodeExpr }
 
 // Span is a byte range [Start, End) in the source.
 type Span struct {

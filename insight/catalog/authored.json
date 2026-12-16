@@ -1160,7 +1160,7 @@
     },
     "markdown": {
       "note": "Blocks end by dedent: VS Code's built-in language configuration sets folding.offSide (microsoft/vscode extensions/markdown-basics/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd, MIT). Indent guides use it for blank lines before a dedent. Region markers: VS Code's built-in language configuration folding.markers (microsoft/vscode extensions/markdown-basics/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd, MIT). Folding uses them for regions that ignore indentation.",
-      "markdown_preview": true,
+      "preview": "markdown",
       "off_side": true,
       "folding_markers": {
         "start": "^\\s*<!--\\s*#?region\\b\\s*(?<label>.*?)\\s*-->",
@@ -1169,11 +1169,15 @@
     },
     "quarto": {
       "note": "Offer the Markdown preview for document text. Do not run its executable blocks.",
-      "markdown_preview": true
+      "preview": "markdown"
     },
     "rmarkdown": {
       "note": "Offer the Markdown preview for document text. Do not run its executable blocks.",
-      "markdown_preview": true
+      "preview": "markdown"
+    },
+    "typst": {
+      "note": "Offer the live Typst document view. Its parts compile in the embedded Typst engine, which reads no files.",
+      "preview": "typst"
     },
     "pug": {
       "note": "Blocks end by dedent: VS Code's built-in language configuration sets folding.offSide (microsoft/vscode extensions/pug/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd, MIT). Indent guides use it for blank lines before a dedent.",

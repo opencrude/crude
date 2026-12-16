@@ -1,6 +1,7 @@
-// Package largeview shows and edits a Markdown file that is too large for
-// the editor: the live Markdown view over a document that reads the file
-// a part at a time (see largetext). Reads, the index and saves run on
+// Package largeview shows and edits a text file that is too large for the
+// editor: the live view over a document that reads the file a part at a
+// time (see largetext). Markdown and Typst show rendered and edit in
+// place; other text shows as source code with line numbers. Reads, the index and saves run on
 // worker goroutines and come back as messages that the owner passes to
 // Apply on the UI goroutine.
 package largeview
@@ -80,15 +81,17 @@ type Screen struct {
 	findNote string
 }
 
-// New returns the screen of a file from its first page.
-func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.FileRange, external bool, deliver func(tea.Msg)) *Screen {
+// New returns the screen of a file from its first page. syntax is how the
+// file reads; lexer names the chroma lexer that colors source code.
+func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.FileRange, external bool, syntax largetext.Syntax, lexer string, deliver func(tea.Msg)) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Screen{Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), files: files, deliver: deliver, ctx: ctx, cancel: cancel}
 	s.live = markdownlive.New(th, id+"/live", deliver)
-	s.doc = largetext.Open(first, external)
+	s.live.SetSyntax(liveSyntax(syntax), lexer)
+	s.doc = largetext.Open(first, external, syntax)
 	s.doc.SetNotify(func() {
 		// Pages wanted during a paint are read after it.
 		if !s.pumpQueued {
@@ -106,7 +109,7 @@ func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.Fil
 // Doc is the document.
 func (s *Screen) Doc() *largetext.Doc { return s.doc }
 
-// Live is the Markdown view.
+// Live is the live view.
 func (s *Screen) Live() *markdownlive.View { return s.live }
 
 // Dirty reports unsaved changes.
@@ -148,7 +151,7 @@ func (s *Screen) startIndex() {
 	s.scanned, s.indexDone = 0, false
 	path, external, version := d.Path(), d.External(), d.Version()
 	ctx := s.ctx
-	go largetext.Index(ctx, s.files, path, external, version, func(p largetext.Progress) {
+	go largetext.Index(ctx, s.files, path, external, version, d.Syntax(), func(p largetext.Progress) {
 		p.Points = append([]largetext.Checkpoint(nil), p.Points...)
 		s.send(Msg{ID: id, gen: gen, version: version, progress: &p})
 	})
@@ -243,7 +246,7 @@ func (s *Screen) Save() bool {
 
 func (s *Screen) setNotice(text string, isErr bool) { s.notice, s.noticeErr = text, isErr }
 
-// Children is the Markdown view.
+// Children is the live view.
 func (s *Screen) Children() []ui.Component { return []ui.Component{s.live} }
 
 // Measure takes all the room it is given.
@@ -327,7 +330,7 @@ func (s *Screen) statusText() (string, string) {
 
 // Semantics names the view for assistive tools.
 func (s *Screen) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Large Markdown file " + filepath.Base(s.doc.Path())}
+	return ui.Semantics{Role: ui.RoleGroup, Label: syntaxLabel(s.doc.Syntax()) + filepath.Base(s.doc.Path())}
 }
 
 // Handle takes keys and pastes; the view takes the pointer.
@@ -483,4 +486,26 @@ func (s *Screen) findStatus(st largetext.FindStatus) {
 func HelpSegments() []ui.HintSegment {
 	return []ui.HintSegment{ui.ChordSeg("Ctrl+S", "save"), ui.ChordSeg("Ctrl+F", "find"), ui.ChordSeg("Ctrl+Z", "undo"),
 		ui.ChordSeg("Ctrl+Home/End", "start/end")}
+}
+
+// liveSyntax is how the live view shows a file of syntax.
+func liveSyntax(syntax largetext.Syntax) markdownlive.Syntax {
+	switch syntax {
+	case largetext.Markdown:
+		return markdownlive.Markdown
+	case largetext.Typst:
+		return markdownlive.Typst
+	}
+	return markdownlive.Source
+}
+
+// syntaxLabel starts the screen's name for assistive technology.
+func syntaxLabel(syntax largetext.Syntax) string {
+	switch syntax {
+	case largetext.Markdown:
+		return "Large Markdown file "
+	case largetext.Typst:
+		return "Large Typst file "
+	}
+	return "Large file "
 }

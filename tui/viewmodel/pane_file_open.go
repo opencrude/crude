@@ -49,7 +49,7 @@ type paneFilePrepared struct {
 	recovery    clientstate.EditorRecoveryRecord
 	recoveryErr error
 	snapshot    *document.Snapshot
-	// large is the first page of a Markdown file too large for the
+	// large is the first page of a text file too large for the
 	// editor; it opens in a large tab.
 	large         *coreprotocol.FileRange
 	largeExternal bool

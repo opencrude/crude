@@ -29,6 +29,9 @@ const (
 	Markdown Kind = iota
 	// SVG draws the whole document as one picture.
 	SVG
+	// Typst renders a Typst document's markup, like Markdown, and draws its
+	// equations and code with the Typst engine.
+	Typst
 )
 
 // Pictures draws the images of a rendered document. It runs on the
