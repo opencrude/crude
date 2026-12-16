@@ -92,7 +92,7 @@ var grammars = map[syntaxdata.LanguageID]grammarSpec{
 	"r":          {module: "github.com/r-lib/tree-sitter-r", version: "v1.3.0", language: tsr.Language, queries: []string{"r"}},
 	"ruby":       {module: "github.com/tree-sitter/tree-sitter-ruby", version: "v0.23.1", language: tsruby.Language, queries: []string{"ruby"}},
 	"rust":       {module: "github.com/tree-sitter/tree-sitter-rust", version: "v0.24.2", language: tsrust.Language, queries: []string{"rust"}},
-	"sql":        {module: "github.com/DerekStride/tree-sitter-sql", version: "v0.0.0-20261110201637-2d088525f3f9", language: tssql.Language, queries: []string{"sql"}, track: "gh-pages"},
+	"sql":        {module: "github.com/DerekStride/tree-sitter-sql", version: "v0.0.0-20261216044459-df94628d6880", language: tssql.Language, queries: []string{"sql"}, track: "gh-pages"},
 	"swift":      {module: "github.com/alex-pinkus/tree-sitter-swift", version: "v0.0.0-20261004031734-82bb3a533e08", language: tsswift.Language, queries: []string{"swift"}, track: "with-generated-files"},
 	"toml":       {module: "github.com/tree-sitter-grammars/tree-sitter-toml", version: "v0.7.0", language: tstoml.Language, queries: []string{"toml"}},
 	"xml":        {module: "github.com/tree-sitter-grammars/tree-sitter-xml", version: "v0.7.0", language: tsxml.LanguageXML, queries: []string{"xml"}},
