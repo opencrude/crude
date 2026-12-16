@@ -105,6 +105,8 @@ Custom server, tool, model and suggestion labels and raw event details stay
 in memory.
 A UI stall record can carry the stalled UI goroutine's frames: Crude function
 names with a source file base name and line, never directories or arguments.
+When the watchdog cannot supply a stack, `stack_note` explains the gap.
+Previously saved events without a reason cannot be reconstructed.
 
 **Save report** in the Performance panel and `crude --performance-report`
 write one Markdown file to `reports/` in the Crude profile. It lists the build

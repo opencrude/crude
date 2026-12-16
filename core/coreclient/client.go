@@ -1105,7 +1105,7 @@ var (
 		Help: "Round trip from the shell to the core and back, per method. Compare with the core's own time to separate transport from work.",
 		Warn: 100_000, Crit: 1_000_000})
 	clientRemoteRequests = metrics.NewTable(metrics.Meta{Name: "link.requests.remote", SaveLabels: true, Group: metrics.GroupRPC, Title: "Model and remote requests",
-		Help: "Round trips of requests that wait for a model or a remote server: compaction, commit messages and Git transfers. They are slow by nature."})
+		Help: "Round trips that include a wait for a model, a remote server or a change to remote access."})
 	linkResumes = metrics.NewCounter(metrics.Meta{Name: "link.resume", Group: metrics.GroupRPC, Title: "Session resumes",
 		Help: "Carrier losses survived by resuming the session over a new carrier."})
 )

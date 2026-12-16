@@ -98,6 +98,26 @@ func TestChatFileLinksOpenFromPaintedTextAndPreserveDraft(t *testing.T) {
 	}
 }
 
+func TestWorkspaceLinkOpensFromShortenedText(t *testing.T) {
+	app, file := fileLinkApp(t, 52, 18)
+	app.subPaneProjections.SetProjectRoot(app.ws.RootPath())
+	target := file + ":2:4"
+	app.appendActiveMessage(conversation.ChatMessage{InternalID: "absolute", Role: conversation.RoleAssistant,
+		Content: "Open `" + target + "`."})
+	x, y, ok := findPaintedLink(app, target)
+	if !ok {
+		t.Fatal("the shortened label lost its original destination")
+	}
+	line := rowText(app, y)
+	if !strings.Contains(line, filepath.Join("src", "main.go")+":2:4") || strings.Contains(line, filepath.Base(app.ws.RootPath())) {
+		t.Fatalf("unexpected painted label: %q", line)
+	}
+	rowJourneyClick(t, app, x, y, tea.MouseLeft)
+	if err := verifyFileLinkLanding(app, file); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestChatFileOpenKeepsTheCanonicalUnsavedDocumentAndFencesLateResults(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
 	root := t.TempDir()

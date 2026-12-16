@@ -157,6 +157,11 @@ func (s *Screen) SetPrivacy(available, enabled, busy bool) {
 	s.privacy.SetDisabled(!available || busy)
 }
 
+// SetProjectPaths binds the activity preview to its chat's workspace.
+func (s *Screen) SetProjectPaths(paths *rendering.ProjectPaths) {
+	s.activityStrip.SetProjectPaths(paths)
+}
+
 // SetActivity stores the activity view that the chat screen shows.
 func (s *Screen) SetActivity(activity statuscenter.AgentActivityView, frame int) {
 	s.activity = activity

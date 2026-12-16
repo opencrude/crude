@@ -8,7 +8,53 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/conversation"
 )
+
+func TestFileIconWrapsWithPath(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.ShowIcons, th.Tree.Config.UseNerdFont = true, new(true)
+	labels := ui.FileLabels{Paths: rendering.NewProjectPaths("/repo"), Tokens: ui.NewTokenSet(th)}
+	const path = "/repo/src/long_filename.go"
+	const source = "Read this " + path
+	glyph, _ := labels.Tokens.FileIcon(path)
+	if glyph == "" {
+		t.Fatal("expected a file icon")
+	}
+	check := func(kind string, width int, rows []PaintLine, linked bool) {
+		t.Helper()
+		for _, row := range rows {
+			_, after, ok := strings.Cut(row.PlainText(), glyph)
+			if !ok {
+				continue
+			}
+			if !strings.HasPrefix(strings.TrimSpace(after), "s") {
+				t.Fatalf("%s width %d stranded the file icon: %q", kind, width, rowsText(rows))
+			}
+			if linked {
+				for _, span := range row.Spans {
+					if span.Link.Target() == path && strings.Contains(span.Text, "s") {
+						return
+					}
+				}
+				t.Fatalf("%s lost target on wrapped row: %q", kind, row.PlainText())
+			}
+			return
+		}
+		t.Fatalf("%s lost the file icon: %q", kind, rowsText(rows))
+	}
+	var cache markdownReflowCache
+	msg := conversation.ChatMessage{ToolName: "read_file", ToolArgs: path, ToolStatus: conversation.ToolStatusSuccess}
+	for width := 11; width <= 30; width++ {
+		md := rendering.MakeProjectMarkdown(width, th, labels.LinkLabel)
+		check("Markdown", width, MarkdownRows(md, labels.Tokens, source, rendering.MarkdownLinks{}, nil, width), true)
+		rows, _ := cache.render(source, "source", md, width, labels.Tokens)
+		check("reflow", width, rows, true)
+		check("reader", width, ProjectTextRows(source, width, nil, labels), true)
+		check("tool", width, buildProjectToolTitleLines(msg, "", 0, width, DisclosureExpanded, labels), false)
+		check("diff", width, diffFileHeadings(path, width, labels), true)
+	}
+}
 
 // fixedPictures prepares a picture for the destinations it knows.
 type fixedPictures map[string]*ui.Picture
@@ -127,6 +173,43 @@ func TestPictureLinksFollowTheDocument(t *testing.T) {
 	if !strings.Contains(text, "wide") || strings.Contains(text, "QkFER0U") || strings.Contains(text, "ci.example.test/run") {
 		t.Fatalf("the text kept a lifted image or its empty link, or lost the wide image:\n%s", text)
 	}
+}
+
+func TestWorkspaceImageCaptionBeforeAndAfterLoading(t *testing.T) {
+	th := theme.DefaultDark()
+	labels := ui.FileLabels{Paths: rendering.NewProjectPaths("/project"), Tokens: ui.NewTokenSet(th)}
+	md := rendering.MakeProjectMarkdown(80, th, labels.LinkLabel)
+	const path = "/project/maps/plan.png"
+	const source = "![" + path + "](" + path + ")"
+	for _, pictures := range []PictureSource{nil, fixedPictures{path: testPicture(5, 2)}} {
+		rows := MarkdownRows(md, labels.Tokens, source, rendering.MarkdownLinks{}, pictures, 80)
+		text := rowsText(rows)
+		span, found := spanWith(rows, "maps/plan.png")
+		if !found || span.Link.Target() != path || strings.Contains(text, "/project/") || strings.Count(text, "maps/plan.png") != 1 {
+			t.Errorf("loaded=%v: %q, link %q", pictures != nil, text, span.Link.Target())
+		}
+	}
+}
+
+func TestTableFileLinksKeepDestinationsWithoutEmbeddedPayloads(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	labels := ui.FileLabels{Paths: rendering.NewProjectPaths("/project"), Tokens: ui.NewTokenSet(th)}
+	md := rendering.MakeProjectMarkdown(80, th, labels.LinkLabel)
+	const source = "| Image | File |\n| --- | --- |\n| ![icon](data:image/png;base64,QUJD) | [/project/a.go](/project/a.go) |\n| ![/project/map.png](/project/map.png) | Map |"
+	rows := MarkdownRows(md, labels.Tokens, source, rendering.MarkdownLinks{}, nil, 80)
+	text := rowsText(rows)
+	if strings.Contains(text, "/project/") || strings.Contains(text, "QUJD") || !strings.Contains(text, "a.go") || !strings.Contains(text, "map.png") {
+		t.Fatal(text)
+	}
+	for _, row := range rows {
+		for _, span := range row.Spans {
+			if span.Link.Target() == "/project/a.go" && strings.Contains(span.Text, "a.go") {
+				return
+			}
+		}
+	}
+	t.Fatal("table file link lacks its original destination")
 }
 
 // Plain text links the same way in every reader: links look like links and

@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 )
@@ -96,6 +97,51 @@ func TestReadOnlyProseLinksLookAndOpenLikeEveryOtherSurface(t *testing.T) {
 	}
 	if c := buf.Get(0, 0); c.Link != nil {
 		t.Fatal("prose before a link is linked")
+	}
+}
+
+func TestProjectReaderKeepsFullTargetsAcrossShortenedLabels(t *testing.T) {
+	const target = `C:\Work\src\file.go:4:2`
+	const other = `C:\Work-old\file.go`
+	area, _, host, _ := linkTextHost("", true)
+	area.SetLinkedValue("See "+target+" and https://example.test/guide\n"+other, rendering.NewProjectPaths(`c:\work`))
+	if strings.Contains(area.Value(), target) || !strings.Contains(area.Value(), `src\file.go:4:2`) || !strings.Contains(area.Value(), other) {
+		t.Fatal(area.Value())
+	}
+	area.SetCursorFlat(0)
+	host.MarkLayout()
+	for _, want := range []string{target, "https://example.test/guide", other} {
+		buf := surface.NewCellBuffer(60, 6)
+		host.Paint(buf)
+		x, y, _, ok := paintedLink(buf, want)
+		if !ok {
+			t.Fatalf("missing target %q", want)
+		}
+		if result := clickAt(host, x+1, y); result.Action == nil || result.Action.Payload != want {
+			t.Fatalf("wrong target for %s: %+v", want, result.Action)
+		}
+	}
+}
+
+func TestProjectReaderWrapsIconWithClickablePath(t *testing.T) {
+	const target = "/repo/src/long_filename.go"
+	area, _, host, _ := linkTextHost("", true)
+	th := theme.DefaultDark()
+	th.Tree.Config.ShowIcons, th.Tree.Config.UseNerdFont = true, new(true)
+	host.SetTheme(th)
+	area.SetTokens(NewTokenSet(th))
+	area.SetLinkedValue("Read this "+target, rendering.NewProjectPaths("/repo"))
+	area.SetCursorFlat(0)
+	host.Resize(12, 6)
+	host.MarkLayout()
+	buf := surface.NewCellBuffer(12, 6)
+	host.Paint(buf)
+	x, y, c, ok := paintedLink(buf, target)
+	if !ok || y == 0 || c.Char != 's' || x < 2 || buf.Get(x-2, y).Char != '\ue627' {
+		t.Fatalf("expected the icon and path together on a wrapped row, got %q at %d,%d", c.Char, x, y)
+	}
+	if result := clickAt(host, x, y); result.Action == nil || result.Action.Payload != target {
+		t.Fatalf("wrapped path opened %+v", result.Action)
 	}
 }
 

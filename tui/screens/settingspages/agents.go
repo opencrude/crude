@@ -2,7 +2,6 @@ package settingspages
 
 import (
 	"crude/text/textsearch"
-	"fmt"
 	"regexp"
 	"strings"
 
@@ -57,26 +56,26 @@ var agentRoles = []struct {
 
 type agentCatalog struct {
 	ui.Base
-	owner                     *WorkspaceSettingsSurface
-	model                     *Model
-	filter                    *agentCatalogFilter
-	toolFilter                *ui.FilterField
-	capabilitySeen            uint64
-	table                     *ui.Table
-	tabs                      *ui.Tabs
-	form                      *ui.Form
-	bar                       *ui.ActionBar
-	more                      *ui.ActionBar
-	stackActions              bool
-	listScroll, formScroll    *ui.ScrollbarControl
-	draft                     *ui.FormModel
-	seeding, changing         bool
-	toolPage                  *ui.FormModel
-	base                      setting.Category
-	profile                   setting.AgentProfile
-	roleIndex                 int
-	id, page, confirm, notice string
-	record                    string // stable collection key while editing
+	owner                  *WorkspaceSettingsSurface
+	model                  *Model
+	filter                 *agentCatalogFilter
+	toolFilter             *ui.FilterField
+	capabilitySeen         uint64
+	table                  *ui.Table
+	tabs                   *ui.Tabs
+	form                   *ui.Form
+	bar                    *ui.ActionBar
+	more                   *ui.ActionBar
+	stackActions           bool
+	listScroll, formScroll *ui.ScrollbarControl
+	draft                  *ui.FormModel
+	seeding, changing      bool
+	toolPage               *ui.FormModel
+	base                   setting.Category
+	profile                setting.AgentProfile
+	roleIndex              int
+	id, page, notice       string
+	record                 string // stable collection key while editing
 }
 
 func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
@@ -121,7 +120,6 @@ func (c *agentCatalog) syncModel() {
 		c.model = c.owner.model
 		c.draft = nil
 		c.toolPage = nil
-		c.confirm = ""
 		c.refreshRows()
 	}
 	if c.draft != nil {
@@ -175,24 +173,17 @@ func (c *agentCatalog) refreshRows() {
 
 func (c *agentCatalog) rebuildBar() {
 	var buttons []ui.ActionBarButton
-	switch c.confirm {
-	case "discard":
-		buttons = []ui.ActionBarButton{{Label: "Discard edits", Action: "agents.discard", Variant: ui.VariantDanger, Enabled: true}, {Label: "Keep editing", Action: "agents.stay", Enabled: true}}
-	case "remove":
-		buttons = []ui.ActionBarButton{{Label: "Remove agent", Action: "agents.remove-confirm", Variant: ui.VariantDanger, Enabled: true}, {Label: "Keep agent", Action: "agents.stay", Enabled: true}}
-	default:
-		if c.draft != nil && c.autoApply() {
-			// Existing agents save in place. Navigation belongs to the header.
-			c.bar.SetBounds(ui.Rect{})
-		} else if c.draft != nil {
-			buttons = []ui.ActionBarButton{{Label: "Add agent", Action: "agents.add.confirm", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Cancel", Action: "agents.back", Enabled: true}}
-		} else {
-			row, ok := c.table.Selected()
-			ok = ok && c.table.Marks().Count() == 0
-			buttons = []ui.ActionBarButton{{Label: "Add", Action: "agents.add", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Edit", Action: "agents.edit", Enabled: ok}, {Label: "Clone", Action: "agents.duplicate", Enabled: ok}, {Label: "Remove", Action: "agents.remove", Variant: ui.VariantDanger, Enabled: ok && strings.HasPrefix(row.ID, "profile/")}}
-		}
+	if c.draft != nil && c.autoApply() {
+		// Existing agents save in place. Navigation belongs to the header.
+		c.bar.SetBounds(ui.Rect{})
+	} else if c.draft != nil {
+		buttons = []ui.ActionBarButton{{Label: "Add agent", Action: "agents.add.confirm", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Cancel", Action: "agents.back", Enabled: true}}
+	} else {
+		row, ok := c.table.Selected()
+		ok = ok && c.table.Marks().Count() == 0
+		buttons = []ui.ActionBarButton{{Label: "Add", Action: "agents.add", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Edit", Action: "agents.edit", Enabled: ok}, {Label: "Clone", Action: "agents.duplicate", Enabled: ok}, {Label: "Remove", Action: "agents.remove", Variant: ui.VariantDanger, Enabled: ok && strings.HasPrefix(row.ID, "profile/")}}
 	}
-	c.stackActions = c.draft == nil && c.confirm == "" && c.Bounds().W > 0 && c.barWidth(buttons) > c.Bounds().W
+	c.stackActions = c.draft == nil && c.Bounds().W > 0 && c.barWidth(buttons) > c.Bounds().W
 	if c.stackActions {
 		c.bar.SetButtons(buttons[:3]...)
 		c.more.SetButtons(buttons[3:]...)
@@ -338,7 +329,6 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	if c.roleIndex != catAutoReviewPolicy {
 		c.model.autofillCapabilities(catAgents)
 	}
-	c.confirm = ""
 	c.notice = ""
 	c.toolFilter.SetValue("")
 	c.refreshToolLimits()
@@ -487,23 +477,9 @@ func (c *agentCatalog) back() ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 }
 
-// leave runs when navigation (not Back) would close the editor: changed
-// edits are confirmed first, then the navigation resumes.
-func (c *agentCatalog) leave() ui.EventResult {
-	if !c.dirty() {
-		return c.back()
-	}
-	c.confirm = "discard"
-	c.notice = "Discard this agent's unsaved edits?"
-	c.rebuildBar()
-	c.owner.focusID(c.bar.ID())
-	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-}
-
 func (c *agentCatalog) closeDraft() {
 	c.draft = nil
 	c.toolPage = nil
-	c.confirm = ""
 	c.notice = ""
 	c.model.categories[catAgents].Form = formModel()
 	c.refreshRows()
@@ -915,42 +891,14 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		return c.back()
 	case "form.cancel":
 		return c.back()
-	case "agents.discard":
-		c.closeDraft()
-		if next := c.owner.capCatalog.nextOpen; next != nil {
-			c.owner.capCatalog.nextOpen = nil
-			return c.owner.openCapabilityNavigation(*next)
-		}
-	case "agents.stay":
-		c.confirm = ""
-		c.notice = ""
-		c.owner.capCatalog.nextOpen = nil
-		c.rebuildBar()
-		if c.draft != nil {
-			c.owner.focusID(c.form.ID())
-		} else {
-			c.owner.focusID(c.table.ID())
-		}
 	case "agents.add.confirm":
 		// Add agent applies the new agent; the page saves it at once.
 		if c.draft != nil && !c.autoApply() {
 			c.apply()
 		}
 	case "agents.remove":
-		if after, ok := strings.CutPrefix(row.ID, "profile/"); ok {
-			c.id = after
-			c.confirm = "remove"
-			c.notice = fmt.Sprintf("Remove %s? Running agents are not stopped.", c.id)
-			c.rebuildBar()
-			c.owner.focusID(c.bar.ID())
-		}
-	case "agents.remove-confirm":
-		if c.confirm == "remove" {
-			delete(c.model.agents.AgentProfiles, c.id)
-			c.confirm = ""
-			c.notice = "Agent removed."
-			c.refreshRows()
-			c.model.changed(false)
+		if id, ok := strings.CutPrefix(row.ID, "profile/"); ok && c.draft == nil && c.table.Marks().Count() == 0 {
+			return c.owner.requestPrompt(PromptMsg{Kind: PromptRemoveAgent, ID: id})
 		}
 	case "tabs.activate", "tabs.enter":
 		if c.draft != nil {

@@ -52,12 +52,14 @@ const (
 	MarkBoardRead           = "board.mark_read"
 )
 
-// RemoteBound reports a request whose duration a model or a remote server
-// sets, not local work: compaction, a commit message written by a model and
-// Git transfers. Its time is recorded apart from local request latency, where
-// a normal 40-second compaction read as a stalled core.
+// RemoteBound reports requests timed separately from local work because
+// they wait for a model, a remote server or a remote access change.
 func RemoteBound(method string) bool {
 	switch method {
+	case RemoteAccessWatch:
+		// The watch waits for a new revision or cancellation. Reads and
+		// pairing actions are immediate requests and keep their thresholds.
+		return true
 	case AgentCompact, GitCommitMessage, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed:
 		return true
 	}

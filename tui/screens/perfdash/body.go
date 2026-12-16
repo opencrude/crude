@@ -164,7 +164,18 @@ func (b *body) rebuild() {
 			push(block{kind: blockText, h: 1, text: "No stalls, failures or blocking calls in this window."})
 			break
 		}
-		push(block{kind: blockEvents, h: len(events), events: events})
+		for i, event := range events {
+			push(block{kind: blockEvents, h: 1, events: events[i : i+1]})
+			detail := event.StackNote
+			if len(event.Stack) > 0 {
+				detail = "Sample: " + event.Stack[0]
+			}
+			if detail != "" {
+				for _, line := range rendering.WordWrap(detail, width) {
+					push(block{kind: blockText, h: 1, text: line})
+				}
+			}
+		}
 	default:
 		refs := sectionRefs(d, s.section)
 		if len(refs) == 0 {

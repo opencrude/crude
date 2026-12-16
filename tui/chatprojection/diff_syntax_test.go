@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"crude/types/conversation"
 )
 
@@ -48,7 +49,7 @@ func syntaxColored(rows []PaintLine) bool {
 // background lexer finishes.
 func TestLargeDiffLexesOffTheCallerAndKeepsGeometry(t *testing.T) {
 	raw := strings.TrimSuffix(strings.TrimPrefix(largeGoPatch(t.Name()[4:24], 160), "```diff\n"), "```\n")
-	first, pending := buildBandedDiffRows(raw, 100, 104, true)
+	first, pending := buildBandedDiffRows(raw, 100, 104, true, ui.FileLabels{})
 	if !pending {
 		t.Fatal("a large expanded diff was lexed on the calling goroutine")
 	}
@@ -56,7 +57,7 @@ func TestLargeDiffLexesOffTheCallerAndKeepsGeometry(t *testing.T) {
 		t.Fatal("pending rows painted syntax colors they could not have")
 	}
 	awaitDiffSyntax(t)
-	second, pending := buildBandedDiffRows(raw, 100, 104, true)
+	second, pending := buildBandedDiffRows(raw, 100, 104, true, ui.FileLabels{})
 	if pending || !syntaxColored(second) {
 		t.Fatalf("finished lexing did not color the diff (pending=%v)", pending)
 	}
@@ -73,7 +74,7 @@ func TestLargeDiffLexesOffTheCallerAndKeepsGeometry(t *testing.T) {
 // A small edit and a collapsed preview stay synchronous, so they never flash.
 func TestSmallDiffStaysSynchronous(t *testing.T) {
 	raw := "--- a/small.go\n+++ b/small.go\n@@ -1 +1 @@\n-func old() {}\n+func smallHelper() {}\n"
-	rows, pending := buildBandedDiffRows(raw, 100, 104, true)
+	rows, pending := buildBandedDiffRows(raw, 100, 104, true, ui.FileLabels{})
 	if pending || !syntaxColored(rows) {
 		t.Fatalf("small diff was not colored synchronously (pending=%v)", pending)
 	}

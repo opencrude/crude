@@ -197,7 +197,7 @@ func TestDiskComparisonClosesWhenTheConflictIsSettledElsewhere(t *testing.T) {
 			t.Fatalf("the comparison repeats %q:\n%s", unwanted, paint)
 		}
 	}
-	if tip := app.tabTooltip(view.tab); !strings.Contains(tip, path) || !strings.Contains(tip, "Left: On disk. Right: Your text.") {
+	if tip := app.tabTooltip(view.tab); strings.Contains(tip, root) || !strings.Contains(tip, "notes.txt") || !strings.Contains(tip, "Left: On disk. Right: Your text.") {
 		t.Fatalf("the comparison tab tooltip must name the file and versions: %q", tip)
 	}
 

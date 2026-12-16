@@ -42,6 +42,9 @@ type SourceTrace interface {
 
 // Options is used to configure an ANSIRenderer.
 type Options struct {
+	// LinkLabel can shorten a visible path without changing its destination.
+	// The prefix is decoration and is not included in copied text.
+	LinkLabel        func(string) (prefix, label string)
 	Source           SourceTrace
 	BaseURL          string
 	WordWrap         int
@@ -53,6 +56,15 @@ type Options struct {
 
 	// BalanceTableColumns reserves space for long prose even in sparse columns.
 	BalanceTableColumns bool
+}
+
+// Caption projects a caption only when it repeats the entire destination.
+// A custom description belongs to the author, not the path formatter.
+func (o *Options) Caption(text, href string) (prefix, label string) {
+	if o.LinkLabel != nil && text == href && href != "" {
+		return o.LinkLabel(href)
+	}
+	return "", text
 }
 
 // ANSIRenderer renders markdown content as ANSI escaped sequences.

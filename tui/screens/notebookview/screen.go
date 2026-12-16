@@ -134,6 +134,7 @@ type Screen struct {
 	themeGen              uint64
 	picGen                uint64
 	md                    *rendering.MarkdownRenderer
+	projectPaths          *rendering.ProjectPaths
 	mdWidth               int
 	pictures              markdownview.Pictures
 	picCache              map[pictureKey]*pictureState
@@ -272,6 +273,15 @@ func (s *Screen) SetChangeHandler(fn func(text string)) { s.onChange = fn }
 
 // SetAskHandler connects the Commands menu to the shell Ask Crude action.
 func (s *Screen) SetAskHandler(fn func()) { s.ask = fn }
+
+// SetProjectPaths binds visible Markdown file labels to the workspace.
+func (s *Screen) SetProjectPaths(paths *rendering.ProjectPaths) {
+	if s.projectPaths != paths {
+		s.projectPaths = paths
+		s.md = nil
+		s.invalidateRenders()
+	}
+}
 
 // SetPictures sets how image outputs are drawn. The owner replaces it when
 // the terminal graphics or the theme change; a new value draws the pictures

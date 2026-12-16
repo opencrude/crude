@@ -103,7 +103,7 @@ func (m *App) showNextOperationIssue() {
 	case statuscenter.RepairConfigFile:
 		label = "Edit config file"
 	}
-	screen := operationissue.New(m.Theme, issue, label)
+	screen := operationissue.New(m.Theme, issue, label, m.fileLabels().Paths)
 	owner := &operationIssueOwner{screen: screen, generation: m.workspaces.switchGen.Load(), action: prompt.action}
 	m.issues.owner = owner
 	w := min(78, max(1, m.width-4))

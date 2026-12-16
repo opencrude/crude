@@ -506,8 +506,10 @@ func (m *Model) CollapseOrParent() tea.Cmd {
 	}
 
 	// Move to parent directory.
-	if node.Parent != nil {
-		m.Select(node.Parent.Path)
+	for parent := node.Parent; parent != nil && parent != m.Root; parent = parent.Parent {
+		if m.SelectVisible(parent.Path) {
+			break
+		}
 	}
 	return nil
 }
@@ -535,9 +537,11 @@ func (m *Model) expandOrMoveIn() tea.Cmd {
 	nodes := m.VisibleNodes()
 	cursorIdx := m.CursorIndex()
 	for i := cursorIdx + 1; i < len(nodes); i++ {
-		if nodes[i].Depth > node.Depth {
-			m.Select(nodes[i].Path)
-			return nil
+		for p := nodes[i].Parent; p != nil && p.Depth >= node.Depth; p = p.Parent {
+			if p == node {
+				m.Select(nodes[i].Path)
+				return nil
+			}
 		}
 	}
 

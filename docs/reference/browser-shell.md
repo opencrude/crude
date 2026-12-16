@@ -121,8 +121,11 @@ Set the public address to `https://example.org/crude`.
    The comparison replaces the code when a device requests access.
 2. On the device, open the link. Before you select **Pair**, the browser
    shows the grouped host identity from the link and its four emoji on the
-   next line. A plain address has no pin, so the browser waits for the
-   handshake to show the identity. Select **Pair** to start the handshake.
+   next line. Select **Pair** to start the handshake. A paired browser can
+   reconnect at the plain address. An unpaired browser at that address
+   explains where to get the QR code and link. Open the full link in the
+   same tab, or select **Pair manually** to see the identity during the
+   handshake. A damaged link never starts an unpinned pairing.
 3. Check the grouped host identity on both screens. Four emoji below it help
    you recognize the host. They do not authenticate it. Compare all seven
    emoji in the separate **Pairing code** in order.

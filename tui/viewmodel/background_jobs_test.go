@@ -18,6 +18,7 @@ import (
 	"crude/tui/screens/backgroundjobs"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/statuscenter"
 	"crude/workspace"
 	"crude/workspace/agentstate"
 	"crude/workspace/commandrun"
@@ -80,8 +81,19 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 		t.Fatal("turn not admitted")
 	}
 	commands := make(map[string]commandrun.Info)
+	turnEnded := false
 	consume := func(event AgentEventMsg) {
+		if event.Type == workspace.NoticeAsyncCommandStatus {
+			wsOf(app).ApplyAgentNotice(workspace.AgentNotice{AgentID: event.AgentID, Type: event.Type, Commands: event.Data.([]commandrun.Info)})
+		}
 		app.handleAgentEvent(event)
+		if event.Type == "done" {
+			turnEnded = true
+			status, _ := app.ws.Status().Agent(orchestrator.ID)
+			if status.Phase != statuscenter.AgentBackground || app.ws.AgentActivity(orchestrator.ID).Active {
+				t.Fatalf("finished check while commands can wake the agent: %+v", status)
+			}
+		}
 		if event.Type == "error" {
 			t.Fatalf("backend error: %v", event.Data)
 		}
@@ -92,7 +104,7 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 		}
 	}
 	deadline := time.After(10 * time.Second)
-	for len(commands) != 2 {
+	for len(commands) != 2 || !turnEnded {
 		select {
 		case event := <-sender.events:
 			consume(event)
@@ -105,6 +117,12 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 	app.Tree.Visible = false
 	projection := app.activeSessionProjection()
 	app.View()
+	if tab := app.tabStatus(*app.Win.ActiveTab()); tab.NerdIcon != ui.TerminalIcon.Nerd || tab.Pulse || app.agentStatus(orchestrator.ID) != "2 background commands running" {
+		t.Fatalf("tab does not distinguish background commands from an active or finished turn: %+v", tab)
+	}
+	if rows := app.agentSidebarItems(); len(rows) < 2 || rows[1].Detail != "background" {
+		t.Fatalf("Agents list lost the running commands: %+v", rows)
+	}
 	var button ui.Component
 	for _, child := range projection.backgroundJobs.Children() {
 		if strings.Contains(child.Semantics().Label, "selected-job") {
@@ -140,6 +158,9 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 	}
 	if commands["neighbor-job"].Status != commandrun.AsyncRunning || app.ws.AgentMgr().Node(orchestrator.ID) == nil {
 		t.Fatal("termination killed another command or its session")
+	}
+	if app.agentStatus(orchestrator.ID) != "Background command running" {
+		t.Fatal("stopping one command hid its neighbor")
 	}
 	app.forceFrame()
 	view := app.View()

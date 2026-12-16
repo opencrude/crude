@@ -12,6 +12,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/chatprojection"
 	"crude/tui/editor"
+	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/insight"
@@ -41,6 +42,7 @@ type signatureHelpState struct {
 	// the pictures of the documentation.
 	width    int
 	theme    *theme.Theme
+	paths    *rendering.ProjectPaths
 	pictures *documentPictures
 }
 
@@ -96,7 +98,7 @@ func (m *App) requestSignatureHelp(automatic bool, trigger insight.LSPSignatureC
 	line, col := ed.LSPCursorPosition()
 	state := &signatureHelpState{editor: ed, path: ed.FilePath(), revision: ed.Revision(), generation: generation, source: source,
 		line: line, col: col, deadline: time.Now().Add(5 * time.Second), cancel: cancel, automatic: automatic, trigger: trigger,
-		width: m.readerWidth(), theme: m.Theme, pictures: m.readerPictures(ctx)}
+		width: m.readerWidth(), theme: m.Theme, paths: m.fileLabels().Paths, pictures: m.readerPictures(ctx)}
 	m.lsp.signature = state
 	state.status = m.ws.Status()
 	if state.status != nil && !automatic {
@@ -109,7 +111,7 @@ func (m *App) requestSignatureHelp(automatic bool, trigger insight.LSPSignatureC
 	return func() tea.Msg {
 		defer cancel()
 		help, err := service.RequestSignatureHelp(ctx, state.path, line, col, trigger)
-		return signatureHelpResultMsg{owner: state, help: help, rows: signatureHelpRows(help, !state.automatic, state.width, state.theme, state.pictures), err: err}
+		return signatureHelpResultMsg{owner: state, help: help, rows: signatureHelpRows(help, !state.automatic, state.width, state.theme, state.pictures, state.paths), err: err}
 	}
 }
 
@@ -117,7 +119,7 @@ func (m *App) requestSignatureHelp(automatic bool, trigger insight.LSPSignatureC
 // active parameter with its documentation and, when full, the signature's
 // documentation and the other signatures. Documentation renders as Markdown
 // when the server sent Markdown. Run it off the UI goroutine.
-func signatureHelpRows(help insight.LSPSignatureHelp, full bool, width int, th *theme.Theme, pictures chatprojection.PictureSource) []chatprojection.PaintLine {
+func signatureHelpRows(help insight.LSPSignatureHelp, full bool, width int, th *theme.Theme, pictures chatprojection.PictureSource, paths *rendering.ProjectPaths) []chatprojection.PaintLine {
 	if len(help.Signatures) == 0 || help.ActiveSignature < 0 || help.ActiveSignature >= len(help.Signatures) {
 		return nil
 	}
@@ -136,14 +138,14 @@ func signatureHelpRows(help insight.LSPSignatureHelp, full bool, width int, th *
 	if active.ActiveParameter >= 0 && active.ActiveParameter < len(active.Parameters) {
 		p := active.Parameters[active.ActiveParameter]
 		part := chatprojection.TextRows(literalControls(fmt.Sprintf("Active parameter %d of %d: %s", active.ActiveParameter+1, len(active.Parameters), p.Label)), width, nil)
-		section(append(part, documentationRows(p.Documentation, p.DocumentationMarkdown, width, th, pictures)...))
+		section(append(part, documentationRows(p.Documentation, p.DocumentationMarkdown, width, th, pictures, paths)...))
 	} else if full {
 		section(chatprojection.TextRows("No parameters declared by this signature.", width, nil))
 	}
 	if !full {
 		return rows
 	}
-	section(documentationRows(active.Documentation, active.DocumentationMarkdown, width, th, pictures))
+	section(documentationRows(active.Documentation, active.DocumentationMarkdown, width, th, pictures, paths))
 	if len(help.Signatures) > 1 {
 		var other strings.Builder
 		other.WriteString("Other signatures:")

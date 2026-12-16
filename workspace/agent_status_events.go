@@ -326,7 +326,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 			snapshot.Phase, snapshot.Detail = statuscenter.AgentCancelled, "Cancelled"
 			center.FinishOperations(evt.AgentID, statuscenter.OperationCancelled, "")
 		default:
-			snapshot.Phase, snapshot.Detail = statuscenter.AgentCompleted, "Completed"
+			snapshot.Phase, snapshot.Detail = w.finishedTurnStatus(snapshot.Ref)
 			center.FinishOperations(evt.AgentID, statuscenter.OperationSucceeded, "")
 		}
 	case "error":
@@ -344,6 +344,19 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 		})
 	}
 	center.SetAgent(snapshot)
+}
+
+// A successful turn releases the composer even when a command can wake the
+// agent. Only the last command's settlement restores the completion mark.
+func (w *Workspace) finishedTurnStatus(owner statuscenter.ResourceRef) (statuscenter.AgentPhase, string) {
+	switch n := w.Status.RunningCommands(owner); n {
+	case 0:
+		return statuscenter.AgentCompleted, "Completed"
+	case 1:
+		return statuscenter.AgentBackground, "Background command running"
+	default:
+		return statuscenter.AgentBackground, fmt.Sprintf("%d background commands running", n)
+	}
 }
 
 func agentTerminalPhase(status string) (statuscenter.AgentPhase, string) {

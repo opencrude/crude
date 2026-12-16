@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 )
@@ -57,5 +58,26 @@ func TestFileIconLookupDoesNotAllocateAfterWarmup(t *testing.T) {
 	}
 	if allocs := testing.AllocsPerRun(100, func() { tokens.FileIcon(file) }); allocs != 0 {
 		t.Fatalf("warm file icon lookup allocated %f times", allocs)
+	}
+}
+
+func TestFileLinkLabelsRespectHostPathsAndEscapedReferences(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	labels := FileLabels{Paths: rendering.NewProjectPaths("/repo one"), Tokens: NewTokenSet(th)}
+	for _, tc := range []struct{ target, want string }{
+		{"/repo%20one/src/main.go#L8C2", "src/main.go#L8C2"},
+		{"/repo one/src/main.go:8:2", "src/main.go:8:2"},
+		{"/repo one/%2e%2e/main.go", "/repo one/%2e%2e/main.go"},
+		{"/repo one-extra/main.go", "/repo one-extra/main.go"},
+	} {
+		prefix, label := labels.LinkLabel(tc.target)
+		if label != tc.want || prefix != "\ue627\u00a0" {
+			t.Fatalf("%q displayed %q %q", tc.target, prefix, label)
+		}
+	}
+	const site = "https://example.test/repo/main.go"
+	if prefix, label := labels.LinkLabel(site); prefix != "" || label != site {
+		t.Fatal(prefix, label)
 	}
 }

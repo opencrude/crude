@@ -91,6 +91,7 @@ type Projector struct {
 	// Owned by the single running render.
 	cache         map[string]renderedBlock
 	cacheWidth    int
+	cachePaths    *rendering.ProjectPaths
 	cacheTheme    *theme.Theme
 	cachePictures Pictures
 	version       uint64
@@ -185,7 +186,8 @@ func (p *Projector) render(r Request) *Document {
 	if r.Kind == SVG {
 		return p.renderDrawing(r, width)
 	}
-	if p.cache == nil || width != p.cacheWidth || r.Theme != p.cacheTheme || r.Pictures != p.cachePictures {
+	if p.cache == nil || p.cachePaths != r.Links.Project || width != p.cacheWidth || r.Theme != p.cacheTheme || r.Pictures != p.cachePictures {
+		p.cachePaths = r.Links.Project
 		p.cache, p.cacheWidth, p.cacheTheme, p.cachePictures = make(map[string]renderedBlock), width, r.Theme, r.Pictures
 	}
 	parsed := rendering.MakeMdRenderer(width, r.Theme).ParseBlocks(r.Text, r.Links)
@@ -206,8 +208,9 @@ func (p *Projector) render(r Request) *Document {
 			wg.Go(func() {
 				// Each worker owns its renderer and tokens; neither is
 				// shared between goroutines.
-				md := rendering.MakeMdRenderer(width, r.Theme)
 				tokens := ui.NewTokenSet(r.Theme)
+				labels := ui.FileLabels{Paths: r.Links.Project, Tokens: tokens}
+				md := rendering.MakeProjectMarkdown(width, r.Theme, labels.LinkLabel)
 				for !p.closed.Load() {
 					k := int(next.Add(1)) - 1
 					if k >= len(missing) {

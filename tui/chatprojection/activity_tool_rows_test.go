@@ -195,9 +195,13 @@ func BenchmarkDenseActivityPresentedFrame(b *testing.B) {
 func BenchmarkDenseProjectPathsPresentedFrame(b *testing.B) {
 	for _, tc := range []struct {
 		name, root string
-	}{{"absolute", ""}, {"relative", "/home/example/large-project"}} {
+		icons      bool
+	}{{"absolute", "", false}, {"relative", "/home/example/large-project", false}, {"relative-icons", "/home/example/large-project", true}} {
 		b.Run(tc.name, func(b *testing.B) {
 			r := newActivityRenderer()
+			th := theme.DefaultDark()
+			th.Tree.Config.UseNerdFont = &tc.icons
+			r.SetTheme(th)
 			r.SetProjectRoot(tc.root)
 			messages := make([]conversation.ChatMessage, 4001)
 			for i := range 4000 {

@@ -37,6 +37,34 @@ type Element struct {
 	Finisher ElementFinisher
 }
 
+// nodeContent reads inline leaves in source order. The table index and its
+// cells must agree even when a caption has formatting or line breaks.
+func nodeContent(node ast.Node, source []byte) string {
+	var text strings.Builder
+	var visit func(ast.Node)
+	visit = func(parent ast.Node) {
+		for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
+			switch n := child.(type) {
+			case *ast.Text:
+				text.Write(n.Value(source))
+				if n.SoftLineBreak() {
+					text.WriteByte('\n')
+				}
+			case *ast.String:
+				text.Write(n.Value)
+			case *ast.AutoLink:
+				text.Write(n.Label(source))
+			case *ast.RawHTML:
+				text.Write(n.Segments.Value(source))
+			default:
+				visit(n)
+			}
+		}
+	}
+	visit(node)
+	return text.String()
+}
+
 // NewElement returns the appropriate render Element for a given node.
 func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 	ctx := tr.context
@@ -195,7 +223,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 
 	case astext.KindStrikethrough:
 		n := node.(*astext.Strikethrough)
-		s := string(n.Text(source)) //nolint: staticcheck
+		s := nodeContent(n, source)
 		style := ctx.options.Styles.Strikethrough
 
 		return Element{
@@ -227,17 +255,21 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		isFooterLinks := !ctx.options.InlineTableLinks && isInsideTable(node)
 
 		var children []ElementRenderer
-		content, err := nodeContent(node, source)
-
-		if isFooterLinks && err == nil {
-			text := string(content)
+		text := nodeContent(n, source)
+		if !isFooterLinks {
+			href := string(n.Destination)
+			if prefix, label := ctx.options.Caption(text, href); prefix != "" || label != text {
+				return Element{Renderer: &LinkElement{URL: href, SkipText: true, LiteralURL: true}}
+			}
+		}
+		if isFooterLinks {
 			tl := tableLink{
 				content:  text,
 				href:     string(n.Destination),
 				title:    string(n.Title),
 				linkType: linkTypeRegular,
 			}
-			text = linkWithSuffix(tl, ctx.table.tableLinks)
+			text = ctx.options.linkWithSuffix(tl, ctx.table.tableLinks)
 			children = []ElementRenderer{&BaseElement{Token: text}}
 		} else {
 			nn := n.FirstChild()
@@ -289,7 +321,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			if shortned, ok := autolink.Detect(u); ok {
 				tl.content = shortned
 			}
-			text := linkWithSuffix(tl, ctx.table.tableLinks)
+			text := ctx.options.linkWithSuffix(tl, ctx.table.tableLinks)
 
 			renderer = &LinkElement{
 				Children: []ElementRenderer{&BaseElement{Token: text}},
@@ -310,8 +342,8 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 	// Images
 	case ast.KindImage:
 		n := node.(*ast.Image)
-		text := string(n.Text(source)) //nolint: staticcheck
-		isFooterLinks := !ctx.options.InlineTableLinks && isInsideTable(node)
+		text := nodeContent(n, source)
+		isFooterLinks := !ctx.options.InlineTableLinks && isInsideTable(node) && !embeddedImage(string(n.Destination))
 
 		if isFooterLinks {
 			if text == "" {
@@ -323,7 +355,10 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 				href:     string(n.Destination),
 				linkType: linkTypeImage,
 			}
-			text = linkWithSuffix(tl, ctx.table.tableImages)
+			text = ctx.options.linkWithSuffix(tl, ctx.table.tableImages)
+		} else if prefix, label := ctx.options.Caption(text, string(n.Destination)); prefix != "" || label != text {
+			// Render just the address, with its normal decoration and link.
+			text = ""
 		}
 
 		return Element{
@@ -342,7 +377,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 
 	case ast.KindCodeSpan:
 		n := node.(*ast.CodeSpan)
-		s := strings.ReplaceAll(string(n.Text(source)), "\n", " ") //nolint: staticcheck
+		s := strings.ReplaceAll(nodeContent(n, source), "\n", " ")
 		return Element{
 			Renderer: &CodeSpanElement{
 				Text:  s,
@@ -393,9 +428,13 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 	// HTML Elements
 	case ast.KindHTMLBlock:
 		n := node.(*ast.HTMLBlock)
+		value := n.Lines().Value(source)
+		if n.HasClosure() {
+			value = append(value, n.ClosureLine.Value(source)...)
+		}
 		return Element{
 			Renderer: &BaseElement{
-				Token: ctx.SanitizeHTML(string(n.Text(source)), true), //nolint: staticcheck
+				Token: ctx.SanitizeHTML(string(value), true),
 				Style: ctx.options.Styles.HTMLBlock.StylePrimitive,
 			},
 		}
@@ -403,7 +442,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		n := node.(*ast.RawHTML)
 		return Element{
 			Renderer: &BaseElement{
-				Token: ctx.SanitizeHTML(string(n.Text(source)), true), //nolint: staticcheck
+				Token: ctx.SanitizeHTML(string(n.Segments.Value(source)), true),
 				Style: ctx.options.Styles.HTMLSpan.StylePrimitive,
 			},
 		}

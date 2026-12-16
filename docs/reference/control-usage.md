@@ -213,7 +213,9 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
   a two-cell glyph fills the same slot. Without Nerd Fonts, only the name
   changes color. The theme's primary accent blends toward the foreground
   and back every 2.8 seconds on the shared clock. Waiting for input, failure,
-  completion and stop stay steady. Neither the name nor the close button
+  completion and stop stay steady. A steady terminal icon and accent color
+  replace the check while background commands outlive the turn.
+  Neither the name nor the close button
   moves when the phase changes. The selection rule is independent.
   Incognito uses the same mask on the Agents list, tab and chat activity
   switch. The switch is reversible in the creating window until first input.
@@ -611,7 +613,10 @@ rows always fire on a single click — a
 button that needs a double click reads as broken.
 Command rows retain `ColorSubPaneBg` when focus or hover leaves; focus/hover
 feedback never provides their only visible background. This is control chrome,
-not the current-resource selection fill.
+not the current-resource selection fill. **New Agent**, **New workspace** and
+**Add connection** are ordinary command rows directly below the search rule.
+Keep **New Agent** above both agent headers so that closing either group
+never hides the command.
 
 The same `ui.ProgressRule` used by the launcher and settings sits directly under
 sidebar search. Its row stays reserved so catalog refresh never moves the item

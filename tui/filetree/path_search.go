@@ -6,7 +6,6 @@ import (
 	"maps"
 	pathpkg "path"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"crude/third_party/fastwalk"
@@ -31,7 +30,12 @@ func RankPathEntries(entries []fastwalk.Entry, query string) []PathMatch {
 	result := make([]PathMatch, 0, len(entries))
 	filter := textsearch.CompileFilter(query)
 	for _, entry := range entries {
-		_, score, ok := filter.Positions(filepath.ToSlash(entry.Relative))
+		relative := entry.Relative
+		if !strings.HasPrefix(entry.Path, "/") {
+			relative = strings.ReplaceAll(relative, `\`, "/")
+		}
+		entry.Depth = textsearch.PathDepth(relative) + 1
+		_, score, ok := filter.Positions(relative)
 		if !ok && !filter.Regex() {
 			continue
 		}
@@ -46,7 +50,7 @@ func RankPathEntries(entries []fastwalk.Entry, query string) []PathMatch {
 			Entry: entry, Score: score, NamePositions: namePositions,
 		})
 	}
-	sort.SliceStable(result, func(i, j int) bool {
+	textsearch.SortTree(result, func(i int) int { return result[i].Entry.Depth }, func(i, j int) bool {
 		if result[i].Score != result[j].Score {
 			return result[i].Score > result[j].Score
 		}
@@ -69,7 +73,7 @@ func NewPickerSearchModel(rootPath string, directoriesOnly bool, matches []PathM
 	}
 	root.Loading = false
 	m.filterMatchPos = make(map[string][]int)
-	var levels [][]*TreeNode
+	root.Children = make([]*TreeNode, 0, len(matches))
 	for _, match := range matches {
 		if directoriesOnly && !match.Entry.IsDir {
 			continue
@@ -85,21 +89,13 @@ func NewPickerSearchModel(rootPath string, directoriesOnly bool, matches []PathM
 			parent = ""
 		}
 		node := &TreeNode{
-			Name: leaf, Path: path, Parent: root, Depth: root.Depth + 1,
+			Name: leaf, Path: path, Parent: root, Depth: textsearch.PathDepth(rel),
 			IsDir: entry.IsDir, IsSymlink: entry.IsSymlink, searchParent: parent,
 			Hidden: strings.HasPrefix(rel, ".") || strings.Contains(rel, "/"+"."),
 		}
 		m.nodes[path] = node
-		depth := strings.Count(rel, "/")
-		if depth >= len(levels) {
-			levels = append(levels, make([][]*TreeNode, depth+1-len(levels))...)
-		}
-		levels[depth] = append(levels[depth], node)
+		root.Children = append(root.Children, node)
 		m.filterMatchPos[path] = append([]int(nil), match.NamePositions...)
-	}
-	root.Children = make([]*TreeNode, 0, len(m.nodes)-1)
-	for _, level := range levels {
-		root.Children = append(root.Children, level...)
 	}
 	m.rebuildVisibleNodes()
 	return m
@@ -122,66 +118,42 @@ func NewSearchModel(rootPath string, options ModelOptions, matches []PathMatch) 
 	m.filterMatchPos = make(map[string][]int)
 	m.nodes = map[string]*TreeNode{root.Path: root}
 
-	for _, match := range matches {
-		path := filepath.Clean(match.Entry.Path)
-		rel, err := filepath.Rel(root.Path, path)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	for i, match := range matches {
+		path := pathbrowse.HostPath(match.Entry.Path)
+		rel, ok := pathbrowse.Descendant(root.Path, path)
+		if !ok {
 			continue
 		}
-		parent := root
-		parts := strings.Split(rel, string(filepath.Separator))
-		for i, part := range parts {
-			if part == "" || part == "." {
-				continue
-			}
-			childPath := filepath.Join(parent.Path, part)
-			child := m.nodes[childPath]
-			if child == nil {
-				child = &TreeNode{
-					Name: part, Path: childPath, IsDir: i < len(parts)-1,
-					Depth: parent.Depth + 1, Parent: parent,
-					Hidden: strings.HasPrefix(part, "."),
-				}
-				parent.Children = append(parent.Children, child)
-				m.nodes[childPath] = child
-			}
-			if i < len(parts)-1 {
-				child.IsDir = true
-				child.IsExpanded = true
-			}
-			if i == len(parts)-1 {
-				child.IsDir = match.Entry.IsDir
-				child.IsSymlink = match.Entry.IsSymlink
-				if !child.IsDir {
-					child.Children = nil
-				}
-				m.filterMatchPos[child.Path] = append([]int(nil), match.NamePositions...)
-			}
-			parent = child
+		// Retain real parents for disclosure and aggregate status, but only
+		// actual matches participate in the ordered search viewport.
+		node := m.searchNode(path, rel)
+		node.IsDir, node.IsSymlink = match.Entry.IsDir, match.Entry.IsSymlink
+		node.searchRank = i
+		if parent := pathpkg.Dir(rel); parent != "." {
+			node.searchParent = parent
 		}
+		m.filterMatchPos[path] = append([]int(nil), match.NamePositions...)
 	}
-
-	var sortTree func(*TreeNode)
-	sortTree = func(node *TreeNode) {
-		if node == nil {
-			return
-		}
-		m.sortChildren(node.Children)
-		for _, child := range node.Children {
-			sortTree(child)
-		}
-	}
-	sortTree(root)
 	m.rebuildVisibleNodes()
-	// Construction must establish an actionable ranked selection. The default
-	// root cursor makes Enter merely collapse the result tree after filtering.
-	for _, match := range matches {
-		if index := m.visibleIndexLocked(filepath.Clean(match.Entry.Path)); index >= 0 {
-			m.setCursorIndexLocked(index)
-			break
-		}
-	}
 	return m
+}
+
+// searchNode builds only the missing suffix of a validated descendant path.
+func (m *Model) searchNode(path, rel string) *TreeNode {
+	if node := m.nodes[path]; node != nil {
+		return node
+	}
+	parent := m.Root
+	if prefix, _, ok := strings.CutLast(rel, "/"); ok {
+		dir, _ := pathbrowse.SplitHostPath(path)
+		parent = m.searchNode(dir, prefix)
+	}
+	parent.IsDir, parent.IsExpanded = true, true
+	name := pathpkg.Base(rel)
+	node := &TreeNode{Name: name, Path: path, Parent: parent, Depth: parent.Depth + 1, Hidden: strings.HasPrefix(name, ".")}
+	parent.Children = append(parent.Children, node)
+	m.nodes[path] = node
+	return node
 }
 
 // NewSearchModelFromBase preserves complete Git and diagnostic metadata, even
@@ -191,7 +163,7 @@ func NewSearchModelFromBase(base *Model, matches []PathMatch) *Model {
 		return NewSearchModel(".", ModelOptions{}, matches)
 	}
 	m := NewSearchModel(base.RootPath(), ModelOptions{}, matches)
-	m.showHidden = base.ShowHidden()
+	m.SetShowHidden(base.ShowHidden())
 	for path, node := range m.nodes {
 		source := base.NodeByPath(path)
 		if source != nil {
@@ -199,7 +171,6 @@ func NewSearchModelFromBase(base *Model, matches []PathMatch) *Model {
 		}
 	}
 	m.RefreshStatusFrom(base)
-	m.rebuildVisibleNodes()
 	return m
 }
 

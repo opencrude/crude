@@ -148,6 +148,7 @@ func (m *App) startNavigation(kind string, direct bool) tea.Cmd {
 	if m.FocusStack != nil {
 		s.focus = m.FocusStack.Top()
 	}
+	s.screen.SetProjectPaths(m.fileLabels().Paths)
 	s.screen.SetLoading(kind)
 	m.lsp.navigation = s
 	if !direct {

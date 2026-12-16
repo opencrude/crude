@@ -20,6 +20,7 @@ import (
 // last open body takes the rest, so a collapsed section below it keeps its
 // header at the bottom of the panel.
 //
+// An untitled first section holds commands above the collapsible sections.
 // The owner keeps each section's expanded state. A header click or key
 // reports ActionToggleSection; the owner publishes the new state with
 // SetSections.
@@ -29,7 +30,8 @@ type Section struct {
 	Items      []ui.ListItem
 	Expanded   bool
 	CountRoots bool // keep the header count stable as children appear
-	// Empty is the body text while the section has no rows.
+	// Empty is the body text while the section has no rows. Without it,
+	// an empty titled section stays collapsed until it has rows.
 	Empty string
 }
 
@@ -64,6 +66,9 @@ func newSection(id string, listID, scrollbarID ui.ComponentID, tokens *ui.TokenS
 }
 
 func (sec *section) titled() bool { return sec.title != "" }
+
+// Use the original rows: filtering a populated section can still show "No matches".
+func (sec *section) hasBody() bool { return len(sec.source) != 0 || sec.empty != "" }
 
 // setSource retains a snapshot of the unfiltered rows and reports whether
 // they changed. Publishing the same slice again, or rows with the same visible
@@ -111,7 +116,7 @@ func (sec *section) lastSelectable() int {
 type sidebarList struct {
 	ui.Base
 	tokens          *ui.TokenSet
-	inner           *ui.VirtualList // rows of the first section
+	inner           *ui.VirtualList // first scrollable body, excluding leading commands
 	sections        []*section
 	retained        map[string]*section // accordion sections after the first, by ID
 	cursor          int                 // section that holds the keyboard cursor
@@ -136,7 +141,17 @@ func newSidebarList(root ui.ComponentID, tokens *ui.TokenSet) *sidebarList {
 	return l
 }
 
-func (l *sidebarList) accordion() bool { return l.sections[0].titled() }
+func (l *sidebarList) accordion() bool { return len(l.sections) > 1 || l.sections[0].titled() }
+
+func (l *sidebarList) hasCommands() bool { return len(l.sections) > 1 && !l.sections[0].titled() }
+
+// firstVisible skips an untitled command block when the search hides its rows.
+func (l *sidebarList) firstVisible() int {
+	if l.hasCommands() && len(l.sections[0].list.Items()) == 0 {
+		return 1
+	}
+	return 0
+}
 
 func (l *sidebarList) active() *section {
 	if l.cursor < 0 || l.cursor >= len(l.sections) {
@@ -152,6 +167,7 @@ func (l *sidebarList) usePlain() bool {
 		return false
 	}
 	l.sections = []*section{first}
+	l.inner = first.list
 	first.id, first.title, first.empty, first.expanded, first.closedInSearch = "", "", "", true, false
 	first.countRoots = false
 	first.headerY = -1
@@ -197,15 +213,21 @@ func (l *sidebarList) useSections(specs []Section) (shape, changed bool) {
 		sec.id, sec.title, sec.empty, sec.expanded = spec.ID, spec.Title, spec.Empty, spec.Expanded
 		sec.countRoots = spec.CountRoots
 	}
+	l.inner = l.sections[0].list
+	if l.hasCommands() {
+		l.inner = l.sections[1].list
+	}
 	return !same, changed
 }
 
 // isOpen is the one rule for showing a body: plain sections are always open;
-// a search shows every section the user did not collapse during it.
+// a search reveals available bodies unless the user closed them during it.
 func (l *sidebarList) isOpen(sec *section) bool {
 	switch {
 	case !sec.titled():
 		return true
+	case !sec.hasBody():
+		return false
 	case l.filtering:
 		return !sec.closedInSearch
 	}
@@ -228,7 +250,7 @@ func (l *sidebarList) settleCursor() {
 			return
 		}
 	}
-	l.onHeader = true
+	l.cursor, l.onHeader = l.firstVisible(), true
 }
 
 func (l *sidebarList) SetTokens(tokens *ui.TokenSet) {
@@ -265,8 +287,17 @@ func (l *sidebarList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 // open body takes the slack. Otherwise bodies smaller than an equal share
 // keep their size and the others share what is left.
 func (l *sidebarList) place(height int) {
+	bodies := l.sections
+	if l.hasCommands() {
+		// Reserve only the command rows, never a header or an empty state.
+		commands := bodies[0]
+		commands.bodyH = min(height, commands.list.Scroll().Content())
+		commands.open = commands.bodyH > 0
+		height -= commands.bodyH
+		bodies = bodies[1:]
+	}
 	avail, open, total := height, 0, 0
-	for _, sec := range l.sections {
+	for _, sec := range bodies {
 		if sec.titled() {
 			avail--
 		}
@@ -282,21 +313,21 @@ func (l *sidebarList) place(height int) {
 	case open == 0:
 	case total <= avail:
 		last := -1
-		for index, sec := range l.sections {
+		for index, sec := range bodies {
 			if sec.open {
 				sec.bodyH, last = sec.want, index
 			}
 		}
-		l.sections[last].bodyH += avail - total
+		bodies[last].bodyH += avail - total
 	default:
-		for _, sec := range l.sections {
+		for _, sec := range bodies {
 			if sec.open {
 				sec.bodyH = -1
 			}
 		}
 		for left, remaining := open, avail; left > 0; {
 			share, settled := remaining/left, false
-			for _, sec := range l.sections {
+			for _, sec := range bodies {
 				if sec.open && sec.bodyH < 0 && sec.want <= share {
 					sec.bodyH, remaining, left, settled = sec.want, remaining-sec.want, left-1, true
 				}
@@ -305,7 +336,7 @@ func (l *sidebarList) place(height int) {
 				continue
 			}
 			extra := remaining - share*left
-			for _, v := range slices.Backward(l.sections) {
+			for _, v := range slices.Backward(bodies) {
 				if sec := v; sec.open && sec.bodyH < 0 {
 					sec.bodyH, extra = share+extra, 0
 				}
@@ -711,17 +742,22 @@ func (l *sidebarList) foldItemAt(sec *section, x, y int) (ui.ListItem, bool) {
 // pointer, or the cursor's section for the panel chrome above the list.
 func (l *sidebarList) wheelSection(localY int) *section {
 	index, _ := l.hitAt(localY)
+	// The command strip does not scroll. Wheel input over it or the
+	// search field belongs to an open resource list.
+	if l.hasCommands() && index == 0 {
+		index = -1
+	}
 	if index >= 0 {
 		if sec := l.sections[index]; sec.open {
 			return sec
 		}
 		return nil
 	}
-	if sec := l.active(); sec.open {
+	if sec := l.active(); sec.open && sec.titled() {
 		return sec
 	}
 	for _, sec := range l.sections {
-		if sec.open {
+		if sec.open && (!l.hasCommands() || sec.titled()) {
 			return sec
 		}
 	}
@@ -739,7 +775,7 @@ func (l *sidebarList) handleAccordionKey(evt ui.Event) (ui.EventResult, bool) {
 	rows := sec.open && sec.firstSelectable() >= 0
 	switch evt.Key.Code {
 	case tea.KeyHome:
-		l.enter(0, false)
+		l.enter(l.firstVisible(), false)
 		return moved, true
 	case tea.KeyEnd:
 		l.enter(len(l.sections)-1, true)
@@ -759,11 +795,11 @@ func (l *sidebarList) handleAccordionKey(evt ui.Event) (ui.EventResult, bool) {
 	case tea.KeyUp:
 		switch {
 		case l.onHeader:
-			if l.cursor > 0 {
+			if l.cursor > l.firstVisible() {
 				l.enter(l.cursor-1, true)
 			}
 		case sec.list.SelectedIndex() <= sec.firstSelectable():
-			l.onHeader = true
+			l.onHeader = sec.titled()
 		default:
 			return ui.EventResult{}, false
 		}
@@ -811,6 +847,9 @@ func (l *sidebarList) enter(index int, last bool) {
 // choice itself; otherwise the owner decides and publishes it.
 func (l *sidebarList) toggle(index int) ui.EventResult {
 	sec := l.sections[index]
+	if !sec.hasBody() {
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	}
 	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	if l.filtering {
 		sec.closedInSearch = !sec.closedInSearch

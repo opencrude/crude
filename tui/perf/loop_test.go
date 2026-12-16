@@ -79,6 +79,34 @@ func TestFirstLoopBindsBeforeWork(t *testing.T) {
 	}
 }
 
+func TestStallStackDoesNotMoveToAnotherPhaseOrIteration(t *testing.T) {
+	metrics.ResetForTest()
+	metrics.ResetUIGoroutineForTest()
+	t.Cleanup(metrics.ResetUIGoroutineForTest)
+	o := NewLoopObserver()
+	start := time.Now()
+	o.BeginLoop()
+	o.SetLoopPhase(tea.LoopView)
+	holdTheUIThread()
+	o.EndLoop()
+	o.ObserveLoop(tea.LoopSample{Msg: stallMsg{}, Update: 55 * time.Millisecond, View: 150 * time.Millisecond})
+	o.BeginLoop()
+	holdTheUIThread()
+	o.EndLoop()
+	o.ObserveLoop(tea.LoopSample{Msg: stallMsg{}, Update: 60 * time.Millisecond})
+	var events []metrics.Event
+	for _, event := range metrics.EventsSince(start) {
+		if event.Series == "ui.update" || event.Series == "ui.view" {
+			events = append(events, event)
+		}
+	}
+	if len(events) != 3 || len(events[0].Stack) != 0 || !strings.Contains(events[0].StackNote, "another phase") ||
+		events[1].Series != "ui.view" || !strings.Contains(strings.Join(events[1].Stack, " "), "holdTheUIThread") ||
+		len(events[2].Stack) != 0 || !strings.Contains(events[2].StackNote, "one per second") {
+		t.Fatalf("wrong phase or missing explanation: %+v", events)
+	}
+}
+
 // A real program loop that stalls in Update records a stall event that names
 // the stalling function, so the Performance panel and the saved history show
 // the code, not only the message type.

@@ -84,6 +84,12 @@ func newMarkdownRenderer(options ansi.Options) *MarkdownRenderer {
 // MakeMdRenderer lays out Markdown in a content box of exactly width columns.
 // Its caller owns the viewport, margins, and any reserved transcript chrome.
 func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
+	return MakeProjectMarkdown(width, th, nil)
+}
+
+// MakeProjectMarkdown projects file link labels before wrapping. The label
+// provider belongs to this renderer; it never changes the source or target.
+func MakeProjectMarkdown(width int, th *theme.Theme, label func(string) (string, string)) *MarkdownRenderer {
 	style := styles.DarkStyleConfig
 	c := th.Colors
 	r, g, b, _ := c.Bg.RGBA()
@@ -143,7 +149,7 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 	style.List.Margin = new(uint(0))
 	style.Table.Margin = new(uint(0))
 
-	return newMarkdownRenderer(ansi.Options{WordWrap: max(1, width), Styles: style, BalanceTableColumns: true})
+	return newMarkdownRenderer(ansi.Options{LinkLabel: label, WordWrap: max(1, width), Styles: style, BalanceTableColumns: true})
 }
 
 // MarkdownImage is an image that a Markdown document names. Link is the
@@ -151,6 +157,12 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 // a page; it is empty for an image outside a link.
 type MarkdownImage struct {
 	Alt, Destination, Link string
+}
+
+// ImageCaption formats a loaded image like its file link before loading.
+func (r *MarkdownRenderer) ImageCaption(image MarkdownImage) string {
+	prefix, text := r.options.Caption(image.Alt, image.Destination)
+	return prefix + text
 }
 
 // RemoveImages removes the images that drop selects, so the document renders

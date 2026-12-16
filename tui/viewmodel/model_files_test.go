@@ -173,7 +173,7 @@ func TestModelFileTreeJourneyOpensInteractiveSceneTab(t *testing.T) {
 	if scene.Scene() == nil || scene.Scene().TriangleCount() != 12 {
 		t.Fatalf("scene was not parsed: %+v", scene.Scene())
 	}
-	if got := app.tabTooltip(tab.ID); got != path {
+	if got := app.tabTooltip(tab.ID); strings.Contains(got, ws.RootPath) || !strings.HasSuffix(got, "cube.obj") {
 		t.Fatalf("tooltip = %q", got)
 	}
 	hints := app.compactContextHelpSegments()

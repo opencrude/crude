@@ -66,8 +66,9 @@ func NoticeFromEvent(evt agentstate.Event) (AgentNotice, bool) {
 
 // ApplyAgentNotice records resource facts once at the serialized workspace
 // ingress. Shells only project the notice; neither attachment nor repaint owns
-// command operations or failure notifications.
-func (w *Workspace) ApplyAgentNotice(notice AgentNotice) {
+// command operations or failure notifications. It reports whether the
+// agent's activity also changed and needs to reach attached shells.
+func (w *Workspace) ApplyAgentNotice(notice AgentNotice) (activityChanged bool) {
 	if w == nil || w.Status == nil {
 		return
 	}
@@ -95,10 +96,22 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) {
 	n := statuscenter.NotificationRecord{Owner: owner}
 	switch notice.Type {
 	case NoticeAsyncCommandStatus:
-		if node != nil {
-			w.Status.ObserveCommands(owner, notice.Commands)
+		if node == nil {
+			return false
 		}
-		return
+		w.Status.ObserveCommands(owner, notice.Commands)
+		status, ok := w.Status.Agent(node.ID)
+		if !ok || status.Ref.SessionID != owner.SessionID ||
+			(status.Phase != statuscenter.AgentCompleted && status.Phase != statuscenter.AgentBackground) {
+			return false
+		}
+		phase, detail := w.finishedTurnStatus(owner)
+		if phase == status.Phase && detail == status.Detail {
+			return false
+		}
+		status.Phase, status.Detail = phase, detail
+		w.Status.SetAgent(status)
+		return true
 	case NoticeCompactionRoute:
 		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityInfo, "compaction", "Compaction method changed", notice.Reason
 	case NoticeMemoryRankingUnavailable:
@@ -136,4 +149,5 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) {
 	} else {
 		w.Status.Notify(n)
 	}
+	return false
 }

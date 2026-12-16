@@ -74,10 +74,10 @@ func (o *LoopObserver) ObserveLoop(sample tea.LoopSample) {
 	evidence := o.stalled
 	o.stalled = metrics.UIStallEvidence{}
 	evidenceFor := func(phase tea.LoopPhase) metrics.UIStallEvidence {
-		if uint32(phase) == o.stallPhase {
+		if !evidence.WatchdogSampled || uint32(phase) == o.stallPhase {
 			return evidence
 		}
-		return metrics.UIStallEvidence{}
+		return metrics.UIStallEvidence{StackNote: "The watchdog sampled another phase of this frame."}
 	}
 	uiUpdate.ObserveUIStall(sample.Update, name, evidenceFor(tea.LoopUpdate))
 	uiMessages.Observe(name, sample.Update)

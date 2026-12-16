@@ -161,7 +161,7 @@ func readerFrameWidth(title string, rows []chatprojection.PaintLine) int {
 
 // diagnosticRows lays out problems for a reader: each problem's severity label
 // in its color, its message with the links it names, and its source.
-func diagnosticRows(diags []insight.LSPDiagnostic, width int, nerd bool) ([]chatprojection.PaintLine, int) {
-	text, severity, colors := diagnosticReaderText(diags, nerd)
-	return chatprojection.TextRows(text, width, colors), severity
+func diagnosticRows(diags []insight.LSPDiagnostic, width int, labels ui.FileLabels) ([]chatprojection.PaintLine, int) {
+	text, severity, colors := diagnosticReaderText(diags, labels.Tokens.NerdFont())
+	return chatprojection.ProjectTextRows(text, width, colors, labels), severity
 }

@@ -350,8 +350,8 @@ func (z *DiskUsage) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Event) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 13
-	o = append(o, 0x9d)
+	// array header, size 14
+	o = append(o, 0x9e)
 	o = msgp.AppendTime(o, z.At)
 	o = msgp.AppendString(o, z.Group)
 	o = msgp.AppendString(o, z.Series)
@@ -368,6 +368,7 @@ func (z *Event) MarshalMsg(b []byte) (o []byte, err error) {
 			o = msgp.AppendString(o, z.Stack[za0001])
 		}
 	}
+	o = msgp.AppendString(o, z.StackNote)
 	o = msgp.AppendString(o, z.BuildID)
 	if z.Context == nil {
 		o = msgp.AppendNil(o)
@@ -395,8 +396,8 @@ func (z *Event) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 13 {
-		err = msgp.ArrayError{Wanted: 13, Got: zb0001}
+	if zb0001 != 14 {
+		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
 		return
 	}
 	z.At, bts, err = msgp.ReadTimeBytes(bts)
@@ -466,6 +467,11 @@ func (z *Event) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			}
 		}
 	}
+	z.StackNote, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "StackNote")
+		return
+	}
 	z.BuildID, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "BuildID")
@@ -507,7 +513,7 @@ func (z *Event) Msgsize() (s int) {
 	for za0001 := range z.Stack {
 		s += msgp.StringPrefixSize + len(z.Stack[za0001])
 	}
-	s += msgp.StringPrefixSize + len(z.BuildID)
+	s += msgp.StringPrefixSize + len(z.StackNote) + msgp.StringPrefixSize + len(z.BuildID)
 	if z.Context == nil {
 		s += msgp.NilSize
 	} else {

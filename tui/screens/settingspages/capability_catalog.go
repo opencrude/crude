@@ -67,7 +67,6 @@ type capabilityCatalog struct {
 	resultSeen               uint64
 	model                    *Model
 	draftOriginal            captypes.Action
-	nextOpen                 *capabilityNavigation
 	acquisition              *captypes.AcquisitionPreview
 	acquisitionReturnToStore bool
 	storeSources             []string
@@ -702,7 +701,7 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 		return catalog.back()
 	case "add-route", "edit-route":
 		if catalog.dirty() {
-			return catalog.owner.requestPrompt(PromptDiscardEditor, "", "", 0)
+			return catalog.owner.requestPrompt(PromptMsg{Kind: PromptDiscardEditor})
 		}
 		if operation == "add-route" {
 			return catalog.openWebRouteEditor(captypes.WebSearchRoute{ID: newWebSearchRouteID()})
@@ -775,7 +774,7 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 			return catalog.changed()
 		}
 		if catalog.dirty() {
-			return catalog.owner.requestPrompt(PromptDiscardEditor, "", "", 0)
+			return catalog.owner.requestPrompt(PromptMsg{Kind: PromptDiscardEditor})
 		}
 		if operation == "review-grant" {
 			return catalog.beginGrant()
@@ -892,7 +891,7 @@ func (catalog *capabilityCatalog) back() ui.EventResult {
 		return catalog.owner.cancelSettings()
 	}
 	if catalog.dirty() {
-		return catalog.owner.requestPrompt(PromptDiscardEditor, "", "", 0)
+		return catalog.owner.requestPrompt(PromptMsg{Kind: PromptDiscardEditor})
 	}
 	if catalog.edit != "" && catalog.detail {
 		if catalog.edit == webRouteEditor {
@@ -1242,13 +1241,8 @@ func (s *WorkspaceSettingsSurface) OpenCapabilities(kind captypes.Kind, query, i
 
 func (s *WorkspaceSettingsSurface) openCapabilityNavigation(next capabilityNavigation) ui.EventResult {
 	kind, query, id := next.kind, next.query, next.id
-	if s.model.accountEditorDirty() || s.capCatalog.dirty() {
-		s.capCatalog.nextOpen = &next
-		return s.requestPrompt(PromptDiscardEditor, "", "", 0)
-	}
-	if s.agents.draft != nil && s.agents.dirty() {
-		s.capCatalog.nextOpen = &next
-		return s.agents.leave()
+	if s.model.accountEditorDirty() || s.capCatalog.dirty() || s.agents.dirty() {
+		return s.requestPrompt(PromptMsg{Kind: PromptDiscardEditor, nextOpen: &next})
 	}
 	if s.agents.draft != nil {
 		s.agents.closeDraft()

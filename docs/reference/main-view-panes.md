@@ -58,7 +58,7 @@ titles add the shortest directory suffix that distinguishes them, in one
 form: `settings.txt (client/shared/)` (`ui.FileContextTitle`); never a `·`
 separator. Linked
 views of one file do not create a name conflict. The tab strip keeps room for
-directory context as it gets narrower; the tooltip shows the full path.
+directory context as it gets narrower; the tooltip shows the workspace-relative path or the absolute path for an external file.
 
 Closing a view of a file that another tab still shows closes only that view,
 without a prompt: the text, unsaved changes and history stay. Closing the
@@ -161,7 +161,7 @@ file-tab and pane routes (tree, Go to File, Find in Files, links, Open to
 the side, Open in window, drag to a pane), but never creates a text document
 or sends the file to a language server. The catalog's `model3d` file preview
 selects these extensions; the tab title is `model:` and the file path, and
-the tab shows the file's icon and name. The tooltip shows the whole path. A
+the tab shows the file's icon and name. The tooltip follows the same path rule as text tabs. A
 `.gltf` file keeps the JSON language for diffs and search, but it opens in
 the model view.
 
@@ -694,7 +694,9 @@ ownership are all retained. A stray click must never destroy work in flight.
   and chat timeline.
 - Main, split and floating agent tabs use the same phase indicator. A
   single-tab window shows it in the title instead. The shell projects it
-  from the status snapshot, not an icon saved at tab creation. See
+  from the status snapshot, not an icon saved at tab creation. A steady
+  terminal icon means the turn ended with commands still running. The Agents
+  panel and Restore agent show **Background** for that state. See
   [shared tab controls](control-usage.md).
 - Restoring: the Agents panel marks tabs the user minimized. A running marker
   takes priority over that label; hover shows the tab state. Activating a row

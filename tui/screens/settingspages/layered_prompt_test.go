@@ -202,8 +202,8 @@ func TestLayeredDiscardPromptRejectsChangedDraft(t *testing.T) {
 	if s.PromptRelevant(prompt) {
 		t.Fatal("prompt could discard a newer account draft")
 	}
-	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.stay"})
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: prompt})
 	if m.accountEditor == nil {
-		t.Fatal("staying in editor discarded the newer draft")
+		t.Fatal("stale confirmation discarded the newer draft")
 	}
 }

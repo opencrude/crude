@@ -64,6 +64,7 @@ type ArchiveStall struct {
 	// type, request method, actor step or key chord (Meta.SaveLabels).
 	Label               string        `json:"label,omitempty"`
 	Stack               []string      `json:"stack,omitempty"` // code locations only
+	StackNote           string        `json:"stack_note,omitempty"`
 	Context             *StallContext `json:"stall_context,omitempty"`
 	WatchdogSampled     bool          `json:"watchdog_sampled,omitempty"`
 	WatchdogDelayMicros int64         `json:"watchdog_delay_us,omitempty"`
@@ -163,7 +164,7 @@ func CaptureArchiveWindow(from, until int64) ArchiveWindow {
 	for i := range events.n {
 		event := events.ring[(events.next-events.n+i+maxEvents)%maxEvents]
 		if sec := event.At.Unix(); sec >= from && sec < until && event.Series != "" {
-			stall := ArchiveStall{At: event.At, Series: event.Series, Micros: event.Micros, Severity: event.Severity, Stack: event.Stack,
+			stall := ArchiveStall{At: event.At, Series: event.Series, Micros: event.Micros, Severity: event.Severity, Stack: event.Stack, StackNote: event.StackNote,
 				Context: event.Context, WatchdogSampled: event.WatchdogSampled, WatchdogDelayMicros: event.WatchdogDelayMicros}
 			if labeled[event.Series] {
 				stall.Label = event.Label

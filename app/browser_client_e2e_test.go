@@ -337,11 +337,33 @@ func TestBrowserPairingPage(t *testing.T) {
 	const script = `import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 const [executablePath, userDataDir, url, pin, emoji] = process.argv.slice(1);
+// Chrome on Windows cannot start with the synthetic USERPROFILE from
+// testhome. Keep its browser data isolated in the explicit test profile.
+if (process.platform === 'win32') delete process.env.USERPROFILE;
 const browser = await puppeteer.launch({executablePath, userDataDir, headless: true, pipe: true});
 try {
   const page = await browser.newPage();
+  page.on('pageerror', error => console.error(error));
+  page.on('requestfailed', request => console.error(request.url(), request.failure()));
   page.setDefaultTimeout(10000);
   await page.setViewport({width: 390, height: 844, isMobile: true, hasTouch: true});
+  const bare = url.split('#')[0];
+  const sockets = [];
+  const session = await page.createCDPSession();
+  await session.send('Network.enable');
+  session.on('Network.webSocketCreated', ({url}) => sockets.push(url));
+  await page.goto(bare, {waitUntil: 'domcontentloaded'});
+  await page.waitForSelector('#card-actions button', {visible: true});
+  const text = () => page.$eval('#card-text', row => row.innerText);
+  assert.match(await text(), /Settings.*Remote access.*Pair a device/);
+  assert.match(await text(), /QR code.*link/);
+  assert.equal(await page.$eval('#card-identity', row => row.hidden), true);
+  assert.equal(await page.$eval('#card-actions button', button => button.innerText), 'Pair manually');
+  assert.equal(sockets.length, 0);
+  // Opening the full link in this tab changes only its fragment.
+  await page.goto(bare + '#pair=truncated');
+  await page.waitForFunction(() => document.getElementById('card-title').innerText.includes('incomplete'));
+  assert.equal(await page.$eval('#card-field-label', row => row.hidden), true);
   await page.goto(url);
   const checkHost = async () => {
     const shown = await page.evaluate(() => {
@@ -353,11 +375,23 @@ try {
     assert.deepEqual(shown, [pin, emoji, true]);
   };
   await page.waitForSelector('#card-field', {visible: true});
+  await page.waitForSelector('#card-pin', {visible: true});
+  assert.equal(sockets.length, 0);
   await checkHost();
   assert.equal(await page.$eval('#card-emoji', row => row.hidden), true);
   await page.click('#card-actions .primary');
   await page.waitForSelector('#card-emoji span:nth-child(7)', {visible: true});
   await checkHost();
+  // A plain address still supports an explicit, two-screen comparison.
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.waitForSelector('#card-field', {visible: true});
+  assert.equal(await page.$eval('#card-identity', row => row.hidden), true);
+  await page.click('#card-actions .primary');
+  await page.waitForSelector('#card-emoji span:nth-child(7)', {visible: true});
+  await checkHost();
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
 } finally {
   await browser.close();
 }`

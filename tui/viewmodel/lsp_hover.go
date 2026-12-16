@@ -47,6 +47,7 @@ type symbolHoverRequest struct {
 	line, col  int
 	width      int
 	theme      *theme.Theme
+	paths      *rendering.ProjectPaths
 	// pictures prepares the documentation's images on the request's worker.
 	pictures *documentPictures
 	ctx      context.Context
@@ -244,7 +245,7 @@ func (m *App) newSymbolHoverRequest(ed *editor.Editor, service shellport.LSPServ
 	line, col := ed.LSPPosition(target.Pos)
 	return &symbolHoverRequest{editor: ed, service: service, generation: generation, revision: ed.Revision(),
 		path: ed.FilePath(), target: target, pointer: pointer, line: line, col: col,
-		width: m.readerWidth(), theme: m.Theme, pictures: m.readerPictures(ctx), ctx: ctx, cancel: cancel}
+		width: m.readerWidth(), theme: m.Theme, paths: m.fileLabels().Paths, pictures: m.readerPictures(ctx), ctx: ctx, cancel: cancel}
 }
 
 // requestLSPHoverCmd is Alt+K: the focused reader at the caret.
@@ -287,7 +288,7 @@ func (m *App) startSymbolHover(msg symbolHoverDueMsg) tea.Cmd {
 		hover, err := r.service.RequestHover(ctx, r.path, r.line, r.col)
 		out := lspHoverResultMsg{owner: r, hover: hover, err: err}
 		if err == nil {
-			out.rows = documentationRows(hover.Text, hover.Markdown, r.width, r.theme, r.pictures)
+			out.rows = documentationRows(hover.Text, hover.Markdown, r.width, r.theme, r.pictures, r.paths)
 		}
 		return out
 	})
@@ -297,18 +298,19 @@ func (m *App) startSymbolHover(msg symbolHoverDueMsg) tea.Cmd {
 // wide: Markdown through the chat's Markdown renderer, with its links and its
 // pictures; plain text with the links it names. Control characters show as
 // escapes, never reaching the terminal. Run it off the UI goroutine.
-func documentationRows(text string, markdown bool, width int, th *theme.Theme, pictures chatprojection.PictureSource) []chatprojection.PaintLine {
+func documentationRows(text string, markdown bool, width int, th *theme.Theme, pictures chatprojection.PictureSource, paths *rendering.ProjectPaths) []chatprojection.PaintLine {
 	text = literalControls(text)
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	if !markdown {
-		return chatprojection.TextRows(strings.Trim(text, "\r\n"), width, nil)
-	}
 	if th == nil {
 		th = theme.DefaultDark()
 	}
-	return chatprojection.MarkdownRows(rendering.MakeMdRenderer(width, th), ui.NewTokenSet(th), text, rendering.MarkdownLinks{}, pictures, width)
+	labels := ui.FileLabels{Paths: paths, Tokens: ui.NewTokenSet(th)}
+	if !markdown {
+		return chatprojection.ProjectTextRows(strings.Trim(text, "\r\n"), width, nil, labels)
+	}
+	return chatprojection.MarkdownRows(rendering.MakeProjectMarkdown(width, th, labels.LinkLabel), labels.Tokens, text, rendering.MarkdownLinks{}, pictures, width)
 }
 
 func literalControls(s string) string {
@@ -360,7 +362,7 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs []chatprojection.P
 	title, accent, factID := "Symbol documentation", ui.ColorBorder, ""
 	if len(diags) > 0 {
 		slices.SortStableFunc(diags, func(a, b insight.LSPDiagnostic) int { return cmp.Compare(a.Severity, b.Severity) })
-		problems, severity := diagnosticRows(diags, r.width, m.rootHost.Tokens().NerdFont())
+		problems, severity := diagnosticRows(diags, r.width, m.fileLabels())
 		rows = problems
 		if len(docs) > 0 {
 			rows = append(append(append([]chatprojection.PaintLine(nil), problems...), chatprojection.MarkdownBlockSeparator(r.width)), docs...)

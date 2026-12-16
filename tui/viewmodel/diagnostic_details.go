@@ -84,7 +84,7 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 	// DiagnosticsAt returns a detached projection; order overlapping messages by
 	// severity without changing the provider's retained result.
 	slices.SortStableFunc(diags, func(a, b insight.LSPDiagnostic) int { return cmp.Compare(a.Severity, b.Severity) })
-	rows, severity := diagnosticRows(diags, m.readerWidth(), m.rootHost.Tokens().NerdFont())
+	rows, severity := diagnosticRows(diags, m.readerWidth(), m.fileLabels())
 	reader := m.newRichReader(ui.ComponentID(string(id)+"/reader"), rows)
 	label, accent := diagnosticSeverityLabel(severity), ui.DiagnosticColor(severity)
 	if len(diags) > 1 {

@@ -192,6 +192,12 @@ destructive last). Opening an item replaces only the right pane and adds a
 breadcrumb; Esc and the breadcrumb parent return with selection,
 query and scroll retained.
 
+Keep the collection actions in place during confirmation. Use the shared
+Settings dialog above the page, never a question or replacement buttons in
+the footer. Removing a named agent defaults to **Keep agent**. When navigation
+would discard an unfinished draft, default to **Keep editing**. Only a
+confirmed discard continues to the requested destination.
+
 Remote access uses **Access**, **Paired devices** and **HTTPS**. The two
 collections use shared search, tables, row menus and detail forms. On narrow
 screens keep names and put additional details below the table. Browsing a

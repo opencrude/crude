@@ -38,7 +38,9 @@ const (
 const pageBrowseActions = "browse-actions"
 
 type Screen struct {
-	lastQuery string
+	lastQuery    string
+	paths        *rendering.ProjectPaths
+	readerSource string
 	ui.Base
 	th               *theme.Theme
 	tokens           *ui.TokenSet
@@ -1238,13 +1240,17 @@ func (s *Screen) freezeCorrection(frozen bool) {
 	}
 }
 
+// SetProjectPaths binds read-only links without rewriting a memory or prompt.
+func (s *Screen) SetProjectPaths(paths *rendering.ProjectPaths) { s.paths = paths }
+
 func (s *Screen) setReader(text string) {
-	s.reader.area.SetValue(text)
+	s.readerSource = text
+	s.reader.area.SetLinkedValue(text, s.paths)
 	s.reader.area.SetCursorFlat(0)
 }
 
 func (s *Screen) copyDetail() ui.EventResult {
-	text := s.reader.area.Value()
+	text := s.readerSource
 	if draft, ok := s.Draft(); ok && (s.page == pageEdit || s.page == pageMenu) {
 		payload, err := json.MarshalIndent(draft, "", "  ")
 		if err == nil {

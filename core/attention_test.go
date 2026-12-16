@@ -53,7 +53,7 @@ func TestAttentionRaisesEachCauseOnceAfterItSettles(t *testing.T) {
 // while it waits for an answer, and not after the user stopped it.
 func TestAttentionWaitsForAnIdleErrand(t *testing.T) {
 	for phase, want := range map[statuscenter.AgentPhase]bool{
-		statuscenter.AgentIdle: true, statuscenter.AgentCompleted: true,
+		statuscenter.AgentIdle: true, statuscenter.AgentCompleted: true, statuscenter.AgentBackground: true,
 		statuscenter.AgentThinking: false, statuscenter.AgentCancelled: false, statuscenter.AgentFailed: false,
 	} {
 		if got := errandReady(statuscenter.AgentStatusSnapshot{Phase: phase}); got != want {

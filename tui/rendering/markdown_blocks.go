@@ -42,6 +42,8 @@ type MarkdownBlocks struct {
 // heading link (#install) becomes a link to its heading's line.
 type MarkdownLinks struct {
 	Base, Self string
+	// Project formats labels only. Base and Self still determine the destination.
+	Project *ProjectPaths
 }
 
 var (

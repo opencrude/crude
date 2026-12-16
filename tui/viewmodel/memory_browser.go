@@ -98,6 +98,7 @@ func (m *App) toggleMemoryBrowser() (tea.Model, tea.Cmd) {
 
 func (m *App) newMemoryPage() *memorybrowser.Screen {
 	m.memoryBrowser = memorybrowser.New(m.Theme)
+	m.memoryBrowser.SetProjectPaths(m.fileLabels().Paths)
 	m.memoryBrowser.SetFocusHandler(func(id ui.ComponentID) {
 		if host := m.hostOf(id); host != nil {
 			host.Focus(id)

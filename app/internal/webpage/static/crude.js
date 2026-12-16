@@ -872,8 +872,7 @@ class App {
     this.view = new TerminalView(this);
     this.handle = null;
     this.device = null;
-    this.pairCore = pairingFingerprint(location.hash);
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    this.pairCore = this.readPairingLink();
     this.retry = 0;
     this.retryTimer = 0;
     this.connected = false;
@@ -899,7 +898,39 @@ class App {
 
   async start() {
     this.device = await store.load();
+    // Pasting the full pairing link over a bare address in the same tab
+    // changes only the fragment. The browser does not reload the page.
+    window.addEventListener('hashchange', () => {
+      if (!location.hash) return;
+      const pin = this.readPairingLink();
+      if (this.handle) return;
+      this.pairCore = pin;
+      this.openAddress();
+    });
+    if (location.hash) this.pairCore = this.readPairingLink();
+    this.openAddress();
+  }
+
+  // Strip the identity before adding the browser Back entry. A broken
+  // pairing link is not a request for manual pairing at a plain address.
+  readPairingLink() {
+    const hash = location.hash;
+    if (!hash) return '';
+    history.replaceState(history.state, '', location.pathname + location.search);
+    return pairingFingerprint(hash) || null;
+  }
+
+  openAddress() {
+    if (this.pairCore === null) {
+      this.stop();
+      panel.show({
+        title: 'The pairing link is incomplete',
+        text: 'On the computer, open Settings → Remote access → Pair a device. Scan the QR code or copy the full link again.',
+      });
+      return;
+    }
     if (this.device && this.pairCore && this.pairCore !== this.device.core) {
+      this.stop();
       this.askRepair();
       return;
     }
@@ -909,14 +940,15 @@ class App {
 
   askPair(reason = '') {
     this.stop();
+    const pinned = !!this.pairCore;
     panel.show({
-      title: 'Pair this browser with Crude',
-      identity: this.client.hostIdentity(this.pairCore),
-      text: (reason ? reason + ' ' : '') + (this.pairCore
+      title: pinned ? 'Pair this browser with Crude' : 'This browser is not paired',
+      identity: pinned ? this.client.hostIdentity(this.pairCore) : null,
+      text: (reason ? reason + ' ' : '') + (pinned
         ? 'Check the host identity before you pair.'
-        : 'On the host, open Remote access and choose Pair a device.'),
-      field: { label: 'Name for this device', value: this.device?.name || defaultDeviceName() },
-      actions: [{ label: 'Pair', primary: true, run: (name) => this.pair(name || defaultDeviceName()) }],
+        : 'On the computer, open Settings → Remote access → Pair a device. Scan the QR code or open the full link here. To pair manually, compare the code on both screens.'),
+      field: { label: 'Name for this device', value: this.pendingName || this.device?.name || defaultDeviceName() },
+      actions: [{ label: pinned ? 'Pair' : 'Pair manually', primary: true, run: (name) => this.pair(name || defaultDeviceName()) }],
     });
   }
 
@@ -1068,9 +1100,13 @@ class App {
         } else if (end.code === 'version') {
           panel.show({ title: 'Crude was updated', text: 'Reload the page to get the new version.', actions: [{ label: 'Reload', primary: true, run: () => location.reload() }] });
         } else if (end.code === 'pairing_closed') {
-          this.askPair('Pairing is not open on the computer.');
+          this.askPair(this.pairCore
+            ? 'On the computer, open Settings → Remote access → Pair a device. Then try again.'
+            : 'Pairing is closed.');
         } else if (end.code === 'pairing_refused') {
           this.askPair('The computer did not approve this browser.');
+        } else if (this.pairing) {
+          this.askPair('The computer cannot accept this request now. Wait a minute and try again.');
         } else {
           this.scheduleRetry(end.message);
         }
@@ -1187,7 +1223,7 @@ async function loadFont() {
 async function main() {
   try {
     if (!window.isSecureContext || !globalThis.crypto?.subtle) {
-      fail('Use the HTTPS address of this computer to pair this browser.');
+      fail('This browser needs HTTPS. On the computer, open Settings → Remote access → HTTPS. Then open the new pairing link.');
       return;
     }
     const [client] = await Promise.all([loadClient(), init(), loadFont()]);

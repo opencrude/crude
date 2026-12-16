@@ -3,6 +3,8 @@ package tools
 import (
 	"testing"
 
+	"crude/tui/rendering"
+	"crude/tui/ui"
 	"crude/types/conversation"
 )
 
@@ -34,7 +36,7 @@ func TestProjectPathsRelativeAcrossPlatforms(t *testing.T) {
 		{"root parent traversal", "/home/me/../project", "/home/me/../project/file", "/home/me/../project/file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := NewProjectPaths(tc.root).Relative(tc.path); got != tc.want {
+			if got := rendering.NewProjectPaths(tc.root).Relative(tc.path); got != tc.want {
 				t.Fatalf("root %q path %q: got %q, want %q", tc.root, tc.path, got, tc.want)
 			}
 		})
@@ -42,7 +44,7 @@ func TestProjectPathsRelativeAcrossPlatforms(t *testing.T) {
 }
 
 func TestProjectPathsOnlyFormatsPathOperands(t *testing.T) {
-	p := NewProjectPaths("/home/me/project")
+	p := rendering.NewProjectPaths("/home/me/project")
 	for _, tc := range []struct{ name, input, scope, operand, want string }{
 		{"read_file", "", "", "/home/me/project/src/a.go line 2-5", "src/a.go line 2-5"},
 		{"write_file", "", "", "/home/me/project/src/a.go", "src/a.go"},
@@ -61,22 +63,22 @@ func TestProjectPathsOnlyFormatsPathOperands(t *testing.T) {
 	} {
 		t.Run(tc.name+"/"+tc.operand, func(t *testing.T) {
 			msg := conversation.ChatMessage{ToolName: tc.name, ToolInput: tc.input, ToolScope: tc.scope}
-			if got := p.ToolOperand(&msg, tc.operand); got != tc.want {
+			if got := ToolOperand(ui.FileLabels{Paths: p}, &msg, tc.operand); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
 	}
 	streaming := conversation.ChatMessage{ToolName: "lsp", ToolProgressLabel: "/home/me/project/src/a.go"}
-	if got := p.ToolOperand(&streaming, streaming.ToolProgressLabel); got != "src/a.go" {
+	if got := ToolOperand(ui.FileLabels{Paths: p}, &streaming, streaming.ToolProgressLabel); got != "src/a.go" {
 		t.Fatalf("streaming LSP path = %q", got)
 	}
 }
 
 func TestProjectPathSimpleOperandDoesNotAllocate(t *testing.T) {
-	p := NewProjectPaths("/home/me/project")
+	p := rendering.NewProjectPaths("/home/me/project")
 	msg := conversation.ChatMessage{ToolName: "read_file"}
 	if allocs := testing.AllocsPerRun(100, func() {
-		if got := p.ToolOperand(&msg, "/home/me/project/src/main.go"); got != "src/main.go" {
+		if got := ToolOperand(ui.FileLabels{Paths: p}, &msg, "/home/me/project/src/main.go"); got != "src/main.go" {
 			t.Fatal(got)
 		}
 	}); allocs != 0 {
@@ -85,10 +87,10 @@ func TestProjectPathSimpleOperandDoesNotAllocate(t *testing.T) {
 }
 
 func BenchmarkProjectPathSimpleOperand(b *testing.B) {
-	p := NewProjectPaths("/home/me/project")
+	p := rendering.NewProjectPaths("/home/me/project")
 	msg := conversation.ChatMessage{ToolName: "read_file"}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = p.ToolOperand(&msg, "/home/me/project/src/main.go")
+		_ = ToolOperand(ui.FileLabels{Paths: p}, &msg, "/home/me/project/src/main.go")
 	}
 }

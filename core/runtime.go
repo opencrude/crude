@@ -1230,14 +1230,17 @@ func (a *actor) reduced(reduction workspace.AgentReduction) {
 }
 
 func (a *actor) notice(notice workspace.AgentNotice) {
-	a.ws.ApplyAgentNotice(notice)
+	change := coreprotocol.Change{Notices: []workspace.AgentNotice{notice}}
+	if a.ws.ApplyAgentNotice(notice) {
+		change.Agents = []string{notice.AgentID}
+	}
 	if notice.Type == workspace.NoticeMemorySaved && notice.SummaryChanged {
 		a.queueState(coreprotocol.TopicRegistry)
 	}
 	if notice.Type == workspace.NoticeAsyncCommandStatus && len(notice.Commands) > 0 && !slices.ContainsFunc(notice.Commands, func(info commandrun.Info) bool { return info.Status == commandrun.AsyncRunning }) {
 		a.enqueuePlanInvestigationCleanup(notice.AgentID)
 	}
-	a.broadcast(coreprotocol.Change{Notices: []workspace.AgentNotice{notice}})
+	a.broadcast(change)
 }
 
 func (a *actor) broadcast(change coreprotocol.Change) {

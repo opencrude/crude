@@ -27,6 +27,7 @@ type boardResultMsg struct {
 func (m *App) ensureBoardBrowser() *boardbrowser.Screen {
 	if m.boardBrowser == nil {
 		m.boardBrowser = boardbrowser.New(m.Theme)
+		m.boardBrowser.SetProjectPaths(m.fileLabels().Paths)
 	}
 	return m.boardBrowser
 }

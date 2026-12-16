@@ -53,7 +53,7 @@ func attentionKey(issue statuscenter.IssueSnapshot) string {
 // runs, has no turn and waits for no answer. A turn that the user cancelled or
 // that failed waits for the user, not for Crude.
 func errandReady(status statuscenter.AgentStatusSnapshot) bool {
-	return !status.NeedsAction && (status.Phase == statuscenter.AgentIdle || status.Phase == statuscenter.AgentCompleted)
+	return !status.NeedsAction && (status.Phase == statuscenter.AgentIdle || status.Phase == statuscenter.AgentCompleted || status.Phase == statuscenter.AgentBackground)
 }
 
 // evaluateAttention runs on the actor after a status, language-server or

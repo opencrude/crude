@@ -5,12 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
 	"crude/workspace/docsave"
 	"crude/workspace/langserver"
 
+	"crude/types/usertext"
 	"crude/workspace/document"
 )
 
@@ -347,6 +349,19 @@ func TestDocumentServiceSyncEveryGroupedRevisionAndCloseViews(t *testing.T) {
 	}
 	if _, err = s.Open(a, snap.Path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDocumentCapacityReportsCountNotFileSize(t *testing.T) {
+	s, _, owner, _ := documentFixture(t, "existing")
+	for i := 1; i < documentCountLimit; i++ {
+		if _, err := s.CreateUntitled(owner, "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.Open(owner, "tiny.txt")
+	if !errors.Is(err, document.ErrLimit) || !strings.Contains(usertext.Reason(err), "128 documents") {
+		t.Fatalf("document capacity: %v", err)
 	}
 }
 

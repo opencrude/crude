@@ -140,6 +140,21 @@ func desktopRevealLabel() string {
 	}
 }
 
+// failedFileAction reveals the original on this computer. Do not fetch a
+// potentially oversized remote file just to show a temporary copy.
+func (m *App) failedFileAction(path string) operationIssueAction {
+	if files, ok := m.ws.(shellport.ClientFiles); ok {
+		path = files.CanonicalClientPath(path)
+	}
+	host, ok := m.ws.(shellport.LocalHostAuthority)
+	if !ok || !host.LocalHost() {
+		return operationIssueAction{label: "Copy path", run: func() tea.Cmd { return m.clipboardCopyCommand(path) }}
+	}
+	return operationIssueAction{label: desktopRevealLabel(), run: func() tea.Cmd {
+		return m.revealTreePath(filepath.Clean(path), false)
+	}}
+}
+
 // revealTreePath enters the existing desktop owner off Update. It is workspace-
 // scoped, not agent-scoped: Explorer works with no open agent session.
 func (m *App) revealTreePath(path string, directory bool) tea.Cmd {

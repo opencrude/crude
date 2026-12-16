@@ -15,6 +15,20 @@ func backgroundCommandID(owner statuscenter.ResourceRef, command commandrun.Info
 	return fmt.Sprintf("command:%x", sha256.Sum256([]byte(key)))
 }
 
+// RunningCommands counts live jobs in the owner's latest observation, not
+// the operation history, which can retain jobs after a session is replaced.
+func (c *Center) RunningCommands(owner statuscenter.ResourceRef) int {
+	c.commandMu.Lock()
+	defer c.commandMu.Unlock()
+	count := 0
+	for _, op := range c.backgroundCommands[owner.ID] {
+		if op.Owner.SessionID == owner.SessionID && op.State == statuscenter.OperationRunning {
+			count++
+		}
+	}
+	return count
+}
+
 // ObserveCommands replaces the retained job observation for one exact resource owner.
 func (c *Center) ObserveCommands(owner statuscenter.ResourceRef, commands []commandrun.Info) {
 	c.commandMu.Lock()

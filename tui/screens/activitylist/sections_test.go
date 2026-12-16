@@ -37,7 +37,8 @@ func previousRows(n int) []ui.ListItem {
 
 func agentSections(current, previous []ui.ListItem, currentOpen, previousOpen bool) []Section {
 	return []Section{
-		{ID: "current", Title: "Current agents", Items: current, Expanded: currentOpen},
+		{ID: "commands", Items: current[:1]},
+		{ID: "current", Title: "Current agents", Items: current[1:], Expanded: currentOpen},
 		{ID: "previous", Title: "Previous agents", Items: previous, Expanded: previousOpen, Empty: "No previous agents"},
 	}
 }
@@ -72,10 +73,68 @@ func findRow(t *testing.T, rows []string, text string) int {
 	return -1
 }
 
+func TestEmptyCurrentAgentsCannotReserveRowsOrHideTheFirstAgent(t *testing.T) {
+	s, host := newAccordion(t, agentSections(currentRows(0), previousRows(5), true, true))
+	host.Resize(30, 9)
+	checkClosed := func() int {
+		t.Helper()
+		rows := paintedRows(paintFrame(host, 30, 9))
+		y := findRow(t, rows, "Current agents")
+		if !strings.Contains(rows[y], "▸") || findRow(t, rows, "Previous agents") != y+1 || findRow(t, rows, "Old00") != y+2 {
+			t.Fatalf("empty section took space from saved agents:\n%s", strings.Join(rows, "\n"))
+		}
+		return y
+	}
+	y := checkClosed()
+	result := host.Handle(tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 5, Y: y, Button: tea.MouseLeft})
+	if result.Action != nil {
+		t.Fatalf("empty header changed the user's disclosure choice: %+v", result.Action)
+	}
+	host.Focus(FilterID)
+	host.Handle(tea.KeyPressMsg{Code: 'o', Text: "o"})
+	checkClosed()
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	s.SetSections(agentSections(currentRows(1), previousRows(5), true, true))
+	rows := paintedRows(paintFrame(host, 30, 9))
+	if findRow(t, rows, "Agent0") != findRow(t, rows, "Current agents")+1 {
+		t.Fatalf("first agent hidden:\n%s", strings.Join(rows, "\n"))
+	}
+	s.SetSections(agentSections(currentRows(0), previousRows(5), true, true))
+	checkClosed()
+}
+
+func TestNewAgentAboveCollapsedSections(t *testing.T) {
+	for _, touch := range []bool{false, true} {
+		s, host := newAccordion(t, agentSections(currentRows(2), previousRows(5), false, false))
+		host.SetViewportWidth(accordionW)
+		host.SetCoarsePointer(touch)
+		host.Focus(FilterID)
+		buf := paintFrame(host, accordionW, accordionH)
+		rows := paintedRows(buf)
+		commandHeight := 1
+		if touch {
+			commandHeight = 2
+		}
+		if strings.TrimSpace(strings.TrimSuffix(rows[listTop], "│")) != "+ New Agent" ||
+			findRow(t, rows, "Current agents") != listTop+commandHeight ||
+			findRow(t, rows, "Previous agents") != listTop+commandHeight+1 {
+			t.Fatalf("touch=%v: command and headers:\n%s", touch, strings.Join(rows, "\n"))
+		}
+		if buf.Get(3, listTop).FG != s.tokens.Color(ui.ColorFg) || buf.Get(3, listTop).BG != s.tokens.Color(ui.ColorSubPaneBg) {
+			t.Fatal("New Agent must use ordinary sidebar command colors")
+		}
+		res := host.Handle(tea.MouseClickMsg{X: 4, Y: listTop + commandHeight - 1, Button: tea.MouseLeft})
+		if res.Action == nil || res.Action.ID != ActionActivate || res.Action.Payload.(ui.ListItem).ID != "agent.new" {
+			t.Fatalf("click while collapsed: %+v", res.Action)
+		}
+	}
+}
+
 func TestCollapsedSectionHeaderSitsAtThePanelBottom(t *testing.T) {
 	_, host := newAccordion(t, agentSections(currentRows(2), previousRows(30), true, false))
 	rows := paintedRows(paintFrame(host, accordionW, accordionH))
-	if y := findRow(t, rows, "Current agents"); y != listTop || !strings.Contains(rows[y], "▾") || !strings.Contains(rows[y], "─ 2") {
+	if y := findRow(t, rows, "Current agents"); y != listTop+1 || !strings.Contains(rows[y], "▾") || !strings.Contains(rows[y], "─ 2") {
 		t.Fatalf("current header row %d = %q, want an open header with the agent count at the top", y, rows[y])
 	}
 	if y := findRow(t, rows, "Previous agents"); y != accordionH-1 || !strings.Contains(rows[y], "▸") || !strings.Contains(rows[y], "─ 30") {
@@ -108,7 +167,7 @@ func TestOpenSectionsShareTheHeightAndScrollAlone(t *testing.T) {
 	}
 	wheelY := first + 2
 	host.Handle(tea.MouseWheelMsg{X: 4, Y: wheelY, Button: tea.MouseWheelDown})
-	if s.list.sections[1].list.Scroll().Offset() == 0 || s.list.inner.Scroll().Offset() != 0 {
+	if s.list.sections[2].list.Scroll().Offset() == 0 || s.list.sections[1].list.Scroll().Offset() != 0 {
 		t.Fatal("the wheel over previous agents must scroll only that section")
 	}
 	rows = paintedRows(paintFrame(host, accordionW, accordionH))
@@ -144,14 +203,16 @@ func TestKeyboardWalksHeadersAndRowsAcrossSections(t *testing.T) {
 		key  rune
 		want string
 	}{
+		{tea.KeyDown, "header:current"},
 		{tea.KeyDown, "agent:a0"},
 		{tea.KeyDown, "header:previous"},
 		{tea.KeyDown, "session:s00"},
 		{tea.KeyEnd, "session:s02"},
 		{tea.KeyHome, "agent.new"},
-		{tea.KeyUp, "header:current"},
-		{tea.KeyUp, "header:current"},
-		{tea.KeyDown, "agent.new"},
+		{tea.KeyUp, "agent.new"},
+		{tea.KeyDown, "header:current"},
+		{tea.KeyUp, "agent.new"},
+		{tea.KeyDown, "header:current"},
 	}
 	for index, step := range steps {
 		key(step.key)
@@ -220,7 +281,7 @@ func TestSearchFindsAgentsInCollapsedSections(t *testing.T) {
 		t.Fatalf("search must open previous agents with its match count: %q", rows[header])
 	}
 	findRow(t, rows, "Old07")
-	if y := findRow(t, rows, "Current agents"); !strings.Contains(rows[y+1], "No matches") {
+	if y := findRow(t, rows, "Current agents"); y != listTop || !strings.Contains(rows[y+1], "No matches") {
 		t.Fatalf("a section without matches must say so: %q", rows[y+1])
 	}
 	if item, ok := s.SelectedItem(); !ok || item.ID != "session:s07" {

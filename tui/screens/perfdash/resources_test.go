@@ -77,6 +77,27 @@ func TestLowDiskIsAFinding(t *testing.T) {
 	}
 }
 
+func TestEventsExplainStackCoverage(t *testing.T) {
+	d := resourceData()
+	d.Shell.Events = []metrics.Event{
+		{At: d.Fetched, Title: "Update", Stack: []string{"work (view.go:42)"}},
+		{At: d.Fetched, Title: "Frame paint", StackNote: "The UI phase changed during stack capture."},
+	}
+	for _, width := range []int{44, 140} {
+		screen := New(theme.DefaultDark())
+		screen.SetData(d)
+		screen.SetSection(SectionEvents)
+		host := ui.NewHost(theme.DefaultDark(), screen)
+		host.Resize(width, 18)
+		buf := surface.NewCellBuffer(width, 18)
+		host.Paint(buf)
+		text := strings.Join(strings.Fields(paintedText(buf)), " ")
+		if !strings.Contains(text, "Sample: work (view.go:42)") || !strings.Contains(text, d.Shell.Events[1].StackNote) {
+			t.Fatalf("width %d: %s", width, text)
+		}
+	}
+}
+
 func TestDashboardUsesTheTabEdges(t *testing.T) {
 	for _, width := range []int{44, 140} {
 		s := New(theme.DefaultDark())

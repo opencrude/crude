@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,10 +53,25 @@ func tabLabelPoint(t *testing.T, app *App, label string) (int, int) {
 	return len([]rune(row[:index])) + 1, rect.Y
 }
 
-// Hovering a file tab shows its absolute path after the hover delay, in the
+func TestFileTabTooltipShowsWorkspacePath(t *testing.T) {
+	app := newFullTestApp(t)
+	root := t.TempDir()
+	wsOf(app).RootPath = root
+	if err := os.Mkdir(filepath.Join(root, "src"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "src", "local.go")
+	newSaveTestEditorAt(t, app, path, "base")
+	app.Win.OpenTab(app.editorTabTitle(path), "", true)
+	if text := app.tabTooltip(app.Win.ActiveTab().ID); strings.Contains(text, root) || !strings.Contains(text, filepath.Join("src", "local.go")) {
+		t.Fatal(text)
+	}
+}
+
+// Hovering an external file tab shows its absolute path after the hover delay, in the
 // shared popover frame. Input closes it, and it stays closed until the pointer
 // leaves the tab.
-func TestFileTabTooltipShowsAbsolutePath(t *testing.T) {
+func TestExternalFileTabTooltipShowsAbsolutePath(t *testing.T) {
 	for _, size := range [][2]int{{140, 36}, {60, 20}} {
 		app := newFullTestApp(t)
 		app.width, app.height = size[0], size[1]

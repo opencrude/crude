@@ -60,11 +60,19 @@ func TreeItems(model *Model) []ui.TreeItem {
 		items = append(items, ui.TreeItem{
 			ID:      node.Path,
 			Label:   node.Name,
-			Depth:   node.Depth,
+			Depth:   node.rowDepth(),
 			Payload: node,
 		})
 	}
 	return items
+}
+
+// A parent caption replaces tree guides when ranked siblings are not contiguous.
+func (node *TreeNode) rowDepth() int {
+	if node.searchParent != "" {
+		return 0
+	}
+	return node.Depth
 }
 
 // NewTreeRowPainter returns a native cell-buffer row painter for file-tree rows.
@@ -110,7 +118,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		if cfg.PlainRoot {
 			base = max(1, base)
 		}
-		for d := base; d < node.Depth; d++ {
+		for d := base; d < node.rowDepth(); d++ {
 			colW := 1 + indentWidth
 			if remainingHOff >= colW {
 				remainingHOff -= colW
@@ -130,7 +138,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		// Depth 0 is a child of the hidden workspace root. Those rows still
 		// get the first branch rail (├/└) so top-level folders look like
 		// they did under the old root row.
-		if node.Depth >= 0 && (!cfg.PlainRoot || node.Depth > 0) && remainingHOff < 4 {
+		if node.rowDepth() >= 0 && (!cfg.PlainRoot || node.rowDepth() > 0) && remainingHOff < 4 {
 			if node.hasVisibleSiblingAfter {
 				buf.Set(x, y, cell.NewCell('├', indentFG, bg, 0))
 			} else {

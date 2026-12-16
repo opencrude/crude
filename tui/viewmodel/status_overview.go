@@ -945,7 +945,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		}
 		items = append(items, statusoverview.Item{
 			ID: "editor:" + path, Label: filepath.Base(path), Summary: summary, FilePath: ed.FilePath(),
-			Subtitle:      path,
+			Subtitle:      m.fileLabels().Paths.Relative(path),
 			Compact:       fmt.Sprintf("%d:%d · %d lines", ed.CursorLine()+1, ed.CursorCol()+1, ed.LineCount()),
 			Active:        path == m.EditorState.ActiveView,
 			Owner:         statuscenter.ResourceRef{Kind: statuscenter.ResourceEditor, ID: path},

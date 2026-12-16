@@ -80,7 +80,7 @@ func MarkdownBlockContent(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, d
 			if picture == nil || picture.Cols > width {
 				return false
 			}
-			lifted = append(lifted, PictureRows(picture, image.Alt, pictureLink(image), 0, width)...)
+			lifted = append(lifted, PictureRows(picture, md.ImageCaption(image), pictureLink(image), 0, width)...)
 			return true
 		})
 	}
@@ -123,6 +123,12 @@ func pictureLink(image rendering.MarkdownImage) *cell.Link {
 // reader opens the same links as a document. roles gives single runes a
 // color, by rune offset. Tabs show as four spaces.
 func TextRows(text string, width int, roles map[int]ui.SemanticColor) []PaintLine {
+	return ProjectTextRows(text, width, roles, ui.FileLabels{})
+}
+
+// ProjectTextRows keeps original destinations while wrapping the displayed
+// file names. Role offsets belong to source text, before icons and shortening.
+func ProjectTextRows(text string, width int, roles map[int]ui.SemanticColor, labels ui.FileLabels) []PaintLine {
 	var colors []textRowColor
 	if len(roles) > 0 {
 		index, tabs := 0, 0
@@ -137,7 +143,20 @@ func TextRows(text string, width int, roles map[int]ui.SemanticColor) []PaintLin
 		}
 	}
 	text = strings.ReplaceAll(text, "\t", "    ")
-	links := rendering.TextLinks(text)
+	text, links := labels.TextLinks(text)
+	if len(colors) > 0 && labels.Paths != nil {
+		index, shift := 0, 0
+		for _, link := range links {
+			for index < len(colors) && colors[index].at < link.OriginalEnd {
+				colors[index].at += shift
+				index++
+			}
+			shift = link.End - link.OriginalEnd
+		}
+		for ; index < len(colors); index++ {
+			colors[index].at += shift
+		}
+	}
 	// Reuse the action for every wrapped fragment of a link.
 	actions := make([]*ui.Action, len(links))
 	for i, l := range links {

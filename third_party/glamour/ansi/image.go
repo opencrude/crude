@@ -14,15 +14,21 @@ type ImageElement struct {
 	TextOnly bool
 }
 
+func embeddedImage(target string) bool {
+	return len(target) >= 5 && strings.EqualFold(target[:5], "data:")
+}
+
 // Render renders an ImageElement.
 func (e *ImageElement) Render(w io.Writer, ctx RenderContext) error {
 	// An image embedded in the document (a data: URI) has no address to
 	// show or follow: its payload is not text for a reader.
-	textOnly := e.TextOnly || len(e.URL) > 5 && strings.EqualFold(e.URL[:5], "data:")
+	embedded := embeddedImage(e.URL)
+	textOnly := e.TextOnly || embedded
 
 	// Make OSC 8 hyperlink token.
 	hyperlink, resetHyperlink := "", ""
-	if !textOnly {
+	// A table footer moves the printed address, not the caption's link.
+	if !embedded {
 		hyperlink, resetHyperlink, _ = makeHyperlink(e.URL)
 	}
 
@@ -48,10 +54,15 @@ func (e *ImageElement) Render(w io.Writer, ctx RenderContext) error {
 	}
 
 	if len(e.URL) > 0 {
-		token := hyperlink + resolveRelativeURL(e.BaseURL, e.URL) + resetHyperlink
+		href, prefix := resolveRelativeURL(e.BaseURL, e.URL), " "
+		if label := ctx.options.LinkLabel; label != nil {
+			decoration, text := label(href)
+			prefix, href = prefix+decoration, text
+		}
+		token := hyperlink + href + resetHyperlink
 		el := &BaseElement{
 			Token:  token,
-			Prefix: " ",
+			Prefix: prefix,
 			Style:  ctx.options.Styles.Image,
 		}
 		err := el.Render(w, ctx)

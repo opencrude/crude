@@ -25,7 +25,7 @@ func (s *WorkspaceSettingsSurface) activeTable() *ui.Table {
 		return s.remote.table
 	case s.accountsOpen() && s.model.accountEditor == nil:
 		return s.accounts.table
-	case s.agentsOpen() && s.agents.draft == nil && s.agents.confirm == "":
+	case s.agentsOpen() && s.agents.draft == nil:
 		return s.agents.table
 	case s.lspServersOpen() && !s.lsp.inDetail():
 		return s.lsp.table

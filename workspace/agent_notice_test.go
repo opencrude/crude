@@ -268,6 +268,11 @@ func TestAgentCommandNoticeLifetimeOutlivesAgentTurn(t *testing.T) {
 			center.SetOperation(statuscenter.OperationSnapshot{ID: "request", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "agent"},
 				Kind: "agent-request", State: statuscenter.OperationRunning})
 			ws.ApplyAgentStatusEvent(agentstate.Event{Type: event, AgentID: "agent", Data: map[string]any{"reason": "completed"}})
+			ws.SyncAgentStatusInventory()
+			got, _ := center.Agent("agent")
+			if event == "done" && got.Detail != "Background command running" || event == "error" && got.Phase != statuscenter.AgentFailed {
+				t.Fatalf("wrong status while a command is running: %+v", got)
+			}
 			requestState := statuscenter.OperationSucceeded
 			if event == "error" {
 				requestState = statuscenter.OperationFailed
@@ -286,6 +291,9 @@ func TestAgentCommandNoticeLifetimeOutlivesAgentTurn(t *testing.T) {
 			}
 			notice.Commands[0].Status, notice.Commands[0].EndedAt, notice.Commands[0].Error = commandrun.AsyncFailed, time.Now(), "exit status 1"
 			ws.ApplyAgentNotice(notice)
+			if got, _ := center.Agent("agent"); event == "done" && got.Phase != statuscenter.AgentCompleted || event == "error" && got.Phase != statuscenter.AgentFailed {
+				t.Fatalf("command settlement lost the turn result: %+v", got)
+			}
 			version := center.Version()
 			for range 200 {
 				ws.ApplyAgentNotice(notice)

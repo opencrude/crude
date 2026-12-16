@@ -196,7 +196,7 @@ func (m *App) dismissTooltip() {
 	m.hideTooltip()
 }
 
-// tabTooltip is the hover text of a main tab: the absolute path of a file and
+// tabTooltip is the hover text of a main tab: the workspace path of a file and
 // the identity and state of an agent.
 func (m *App) tabTooltip(id window.TabID) string {
 	if m.Win == nil {
@@ -210,7 +210,7 @@ func (m *App) tabTooltip(id window.TabID) string {
 	// and the state its marker only hints at.
 	switch {
 	case isViewerTab(&tab):
-		return tab.Resource.ID
+		return m.fileLabels().File(tab.Resource.ID)
 	case m.isEditorTabTitle(tab.Title):
 		return m.editorTabTooltip(id, tab)
 	case m.isAgentTabTitle(tab.Title):
@@ -218,7 +218,7 @@ func (m *App) tabTooltip(id window.TabID) string {
 	case tab.Resource.Kind == window.ResourceLocalDiff:
 		return m.localDiffTooltip(m.comparison.localDiffs[id])
 	case tab.Resource.Kind == window.ResourceGitReview:
-		return m.git.reviewTooltip(tab)
+		return m.git.reviewTooltip(tab, m.fileLabels())
 	case tab.Resource.Kind == window.ResourceSettings:
 		return m.settingsTabTooltip(m.settings.tabs[id])
 	case tab.Resource.Kind == window.ResourcePanel:
@@ -237,8 +237,8 @@ func (m *App) editorTabTooltip(id window.TabID, tab window.Tab) string {
 	path := m.editorPathFromTabTitle(tab.Title)
 	if ed != nil && ed.FilePath() == "" {
 		path = ed.BaseTitle()
-	} else if !filepath.IsAbs(path) && m.ws != nil && m.ws.RootPath() != "" {
-		path = filepath.Join(m.ws.RootPath(), path)
+	} else {
+		path = m.fileLabels().File(path)
 	}
 	lines := []string{path}
 	if ed == nil {
@@ -267,7 +267,7 @@ func (m *App) localDiffTooltip(view *localDiffView) string {
 	if path == "" && view.source != nil {
 		path = view.source.FilePath()
 	}
-	lines := []string{path}
+	lines := []string{m.fileLabels().File(path)}
 	if comparison.BeforeLabel != "" && comparison.AfterLabel != "" {
 		lines = append(lines, "Left: "+comparison.BeforeLabel+". Right: "+comparison.AfterLabel+".")
 	}
@@ -279,7 +279,7 @@ func (m *App) localDiffTooltip(view *localDiffView) string {
 	return strings.Join(lines, "\n")
 }
 
-func (g *gitFeature) reviewTooltip(tab window.Tab) string {
+func (g *gitFeature) reviewTooltip(tab window.Tab, labels ui.FileLabels) string {
 	view := g.reviews[tab.ID]
 	if view == nil {
 		return ""
@@ -289,19 +289,19 @@ func (g *gitFeature) reviewTooltip(tab window.Tab) string {
 		root = g.panel.Snapshot().RepositoryRoot
 	}
 	if f := view.revisions; f != nil {
-		return gitRefStashSubject(f.Change.Path) + "\n" + view.root + "\n" + f.Base + " → " + f.Target + "\nRead-only"
+		return labels.File(gitRefStashSubject(f.Change.Path)) + "\n" + labels.Paths.Relative(view.root) + "\n" + f.Base + " → " + f.Target + "\nRead-only"
 	}
 	if view.commit != "" {
 		return "Commit " + view.commit + "\nRead-only"
 	}
 	scope := strings.TrimPrefix(tab.Resource.ID, "changes:")
 	if scope == "" {
-		return "Uncommitted changes in " + root
+		return "Uncommitted changes in " + labels.Paths.Relative(root)
 	}
 	if root != "" {
 		scope = filepath.Join(root, filepath.FromSlash(scope))
 	}
-	return "Uncommitted changes in " + scope
+	return "Uncommitted changes in " + labels.Paths.Relative(scope)
 }
 
 // terminalTooltip names a terminal, its folder and its state.

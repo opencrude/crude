@@ -46,7 +46,7 @@ type Renderer struct {
 	activeTyping bool
 	phase        string
 	projectRoot  string
-	projectPaths *tools.ProjectPaths
+	projectPaths *rendering.ProjectPaths
 	// pictures prepares the images that messages name. pictureMessages are
 	// the messages that named images, mapped to whether one was still being
 	// prepared; only they render again when pictures change.
@@ -328,14 +328,16 @@ func (r *Renderer) SetUsername(name string) {
 	}
 }
 
-// SetProjectRoot binds display-only tool paths to this workspace. A root
+// SetProjectRoot binds display-only paths and links to this workspace. A root
 // change invalidates retained rows; clock ticks and ordinary renders do not.
 func (r *Renderer) SetProjectRoot(root string) {
 	if r.projectRoot == root {
 		return
 	}
 	r.projectRoot = root
-	r.projectPaths = tools.NewProjectPaths(root)
+	r.projectPaths = rendering.NewProjectPaths(root)
+	r.mdRenderers = nil
+	r.markdownReflow = markdownReflowCache{}
 	if len(r.sync.Messages) > 0 {
 		r.InvalidateAllMessages()
 		r.bumpVersion()
@@ -1867,7 +1869,7 @@ func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string,
 	if asyncThought {
 		ml, thoughtPending = r.thoughtWork.rows(thoughtRequest{
 			id: msg.InternalID, source: msg.Content, generation: r.SourceGeneration(), width: ctx.contentWidth,
-			theme: r.theme, active: msg.ThinkingActive, interrupted: msg.ThinkingInterrupted, view: ctx.thoughtView,
+			theme: r.theme, paths: r.projectPaths, active: msg.ThinkingActive, interrupted: msg.ThinkingInterrupted, view: ctx.thoughtView,
 		}, r.frameBudget())
 	} else {
 		ml = renderMessageContent(*msg, ctx, suppressHeader)
@@ -2017,7 +2019,7 @@ func (r *Renderer) markdownAtWidth(width int) *rendering.MarkdownRenderer {
 	if r.mdRenderers == nil {
 		r.mdRenderers = make(map[int]*rendering.MarkdownRenderer)
 	}
-	md := rendering.MakeMdRenderer(width, r.theme)
+	md := rendering.MakeProjectMarkdown(width, r.theme, ui.FileLabels{Paths: r.projectPaths, Tokens: r.Tokens()}.LinkLabel)
 	r.mdRenderers[width] = md
 	return md
 }

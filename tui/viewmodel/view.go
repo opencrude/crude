@@ -650,6 +650,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	if row := activeML.MessageByID(activity.ThinkingID); row != nil {
 		activity.ThinkingExpanded = row.SubPaneID != ""
 	}
+	screen.SetProjectPaths(m.fileLabels().Paths)
 	screen.SetActivity(activity, m.SpinFrame)
 	owner := m.ws.SessionForAgent(agentID)
 	available := owner != nil && owner.AgentID == agentID && owner.CanIncognito && !activity.Active && activity.Status.TurnGeneration == 0

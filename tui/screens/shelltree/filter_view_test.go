@@ -38,10 +38,18 @@ func TestAsyncSearchFilterArrowKeysNavigateProjection(t *testing.T) {
 	host.Resize(40, 10)
 	host.Layout()
 	host.Focus(FilterID)
-	before := screen.searchModel.CursorIndex()
-	result := host.Handle(tea.KeyPressMsg{Code: tea.KeyUp})
-	if !result.Handled || screen.searchModel.CursorIndex() != before-1 {
-		t.Fatalf("Up in async search did not navigate: before=%d after=%d result=%#v", before, screen.searchModel.CursorIndex(), result)
+	buf := paintHost(t, host, 40, 10)
+	if findRowContaining(t, buf, "main.go") != 1 || findRowContaining(t, buf, "util.go") != 2 || !strings.Contains(PlainRow(buf, 2, 40), "pkg") {
+		t.Fatal("first rows must be ordered hits with parent context")
+	}
+	for _, step := range []struct {
+		key  rune
+		path string
+	}{{tea.KeyDown, paths.util}, {tea.KeyUp, paths.main}} {
+		result := host.Handle(tea.KeyPressMsg{Code: step.key})
+		if !result.Handled || screen.searchModel.SelectedNode().Path != step.path {
+			t.Fatalf("arrow navigation did not select %s: %#v", step.path, result)
+		}
 	}
 }
 

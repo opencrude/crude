@@ -201,11 +201,11 @@ func (s *WorkspaceSettingsSurface) HistoryBack() tea.Cmd {
 		s.FocusForm()
 		return nil
 	}
-	if s.agentsOpen() && s.agents.draft != nil && s.agents.dirty() {
-		return s.agents.leave().Cmd
+	if s.agentsOpen() && s.agents.dirty() {
+		return s.requestPrompt(PromptMsg{Kind: PromptDiscardEditor}).Cmd
 	}
 	if e := s.model.accountEditor; e != nil && s.model.accountEditorDirty() && (!e.isNew || e.clone || e.connecting) {
-		return s.requestPrompt(PromptDiscardEditor, "", "", 0).Cmd
+		return s.requestPrompt(PromptMsg{Kind: PromptDiscardEditor}).Cmd
 	}
 	if s.capabilitiesOpen() && s.capCatalog.choosing != "" {
 		return s.capCatalog.back().Cmd

@@ -220,6 +220,27 @@ func (p *desktopFilesPort) ReadExternalClientFile(ctx context.Context, path stri
 	return p.read(ctx, path)
 }
 
+func TestFailedRemoteFileOffersPathNotDesktopLaunch(t *testing.T) {
+	app := newFullTestApp(t)
+	calls := recordDesktopLauncher(t, app)
+	app.ws = &desktopFilesPort{Workspace: app.ws}
+	var copied string
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{writeText: func(text string) error {
+		copied = text
+		return nil
+	}}))
+	const path = "/project/build/release.apk"
+	action := app.failedFileAction(path)
+	if action.label != "Copy path" {
+		t.Fatal(action.label)
+	}
+	runAppCommand(t, app, action.run())
+	if copied != path {
+		t.Fatalf("copied %q instead of the remote path", copied)
+	}
+	requireNoDesktopLaunch(t, calls)
+}
+
 func TestConnectedRevealNeverPassesForeignPathToDesktop(t *testing.T) {
 	for _, source := range []string{"/foreign/project/foreign-only.txt", `C:\foreign\project\foreign-only.txt`} {
 		app := newFullTestApp(t)

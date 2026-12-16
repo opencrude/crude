@@ -1,6 +1,6 @@
 // Package problems is the Problems pane: every problem a language server or
-// project check reported, grouped by file and ordered so the worst comes
-// first, with one short language status and its next step.
+// project check reported, grouped by file. Search ranks shallow files first;
+// outside search the worst problem comes first.
 //
 // The screen owns presentation, selection and copy only. The owner supplies a
 // Model and handles OpenMsg and ActionMsg; nothing here reads files or talks
@@ -11,6 +11,7 @@ import (
 	"crude/text/textsearch"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -186,7 +187,18 @@ func New(th *theme.Theme) *Screen {
 	s.filter.SetPromptPlacement(ui.PromptEnd)
 	s.filter.SetSubmitAction("")
 	s.filter.OnChanged(func(value string) {
+		// Old rows index the old groups. A new search neither restores that
+		// cursor nor completes a pointer gesture against a reordered file.
+		s.rows = s.rows[:0]
+		s.list.CancelPointerCapture()
+		s.list.lastClickKey, s.list.lastClickAt = "", time.Time{}
+		wasEmpty := s.query.Empty()
 		s.query = textsearch.CompileFilter(strings.TrimSpace(value))
+		if wasEmpty != s.query.Empty() {
+			// Inspections keep their exact display order off the UI thread.
+			s.groups = slices.Clone(s.groups)
+			s.orderGroups()
+		}
 		s.rebuild()
 		s.list.cursor, s.list.anchor, s.list.hover = 0, 0, -1
 		s.list.scroll.ScrollTo(0)
@@ -254,6 +266,7 @@ func (s *Screen) SetModel(model Model) {
 	s.model = model
 	s.modelAt = time.Now()
 	s.groups = buildGroups(model.Problems)
+	s.orderGroups()
 	if len(s.expanded) > 0 {
 		retained := make(map[string]bool)
 		for _, p := range model.Problems {
@@ -298,8 +311,7 @@ func (s *Screen) SetCheckStatus(status Status, checked, incomplete, refresh bool
 	s.modelAt = time.Now()
 }
 
-// buildGroups orders files by their worst problem, then path; problems in a
-// file by severity, then line and column.
+// buildGroups orders problems within each file by severity, line and column.
 func buildGroups(problems []Problem) []group {
 	byPath := map[string]int{}
 	var groups []group
@@ -334,7 +346,12 @@ func buildGroups(problems []Problem) []group {
 			return x.Col < y.Col
 		})
 	}
-	sort.SliceStable(groups, func(a, b int) bool {
+	return groups
+}
+
+func (s *Screen) orderGroups() {
+	groups := s.groups
+	less := func(a, b int) bool {
 		if groups[a].setup != groups[b].setup {
 			return !groups[a].setup
 		}
@@ -342,8 +359,12 @@ func buildGroups(problems []Problem) []group {
 			return groups[a].worst < groups[b].worst
 		}
 		return groups[a].path < groups[b].path
-	})
-	return groups
+	}
+	if s.query.Empty() {
+		sort.SliceStable(groups, less)
+		return
+	}
+	textsearch.SortTree(groups, func(i int) int { return textsearch.FolderDepth(groups[i].folder) }, less)
 }
 
 func (s *Screen) matches(g group, p Problem) bool {

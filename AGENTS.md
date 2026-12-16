@@ -246,6 +246,10 @@ an `allow.txt` exception without a reason a reviewer can check.
   handles; only run-level faults stop a run, and stopped work stays recoverable.
 - **Model instruction text lives only in `agent/prompt/`.** Tool schemas and results
   live with their tools; provider differences live in the narrowest adapter.
+- **Tree search:** use `textsearch.SortTree` for every hierarchical search.
+  Rank shallower hits before deeper ones, even stronger matches. Measure depth
+  from the searched root. Paint, navigation and initial selection must agree.
+  See [tree search](docs/reference/interaction-matrix.md#tree-search-order).
 - **Width:** `VisibleWidth` (shared grapheme profile) is the only layout width
   API; never use `uniseg`/`runewidth` directly or add platform corrections.
 - **Theme:** hard-coded hex only in `tui/theme/`; raw ANSI SGR only in

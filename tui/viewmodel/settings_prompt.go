@@ -48,6 +48,11 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		FocusedIndex: 1,
 	}
 	switch msg.Kind {
+	case settingsui.PromptRemoveAgent:
+		spec.Title, spec.Question = "Remove agent", "Remove this agent?"
+		spec.Detail = fmt.Sprintf("Crude will remove %q from Settings. Running agents will continue.", msg.ID)
+		spec.Severity = ui.ConfirmPromptDanger
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove agent", ActionID: ui.ConfirmActionYes}, {Label: "Keep agent", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveAccount:
 		spec.Title, spec.Question = "Remove account", "Remove this account?"
 		spec.Detail = removeAccountDetail(msg.Label, msg.AccountUses)
@@ -62,8 +67,8 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		spec.Detail = planResetDetail(msg.Label, *msg.PlanReset, time.Now())
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Use usage reset", ActionID: ui.ConfirmActionYes}, {Label: "Keep it", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptDiscardEditor:
-		spec.Title, spec.Question = "Discard changes", "Discard unsaved account changes?"
-		spec.Detail = "The current editor draft will be lost. Saved settings are unchanged."
+		spec.Title, spec.Question = "Discard changes", "Discard unsaved changes?"
+		spec.Detail = strings.TrimSpace(msg.Label + " Saved settings will not change.")
 		spec.Severity = ui.ConfirmPromptDanger
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Discard changes", ActionID: ui.ConfirmActionDiscard}, {Label: "Keep editing", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptDiscardSettings:
@@ -125,13 +130,7 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 	}
 	body := m.settingsPromptOwner(state)
 	m.overlayHost.Close(ui.OverlaySettingsPrompt)
-	if body == nil {
-		return nil
-	}
-	if choice != 0 {
-		if state.request.Kind == settingsui.PromptDiscardEditor || state.request.Kind == settingsui.PromptDiscardSettings {
-			body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.stay"})
-		}
+	if body == nil || choice != 0 {
 		return nil
 	}
 	if !body.PromptRelevant(state.request) {
@@ -140,6 +139,8 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 	}
 	var result ui.EventResult
 	switch state.request.Kind {
+	case settingsui.PromptRemoveAgent:
+		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.agent.confirm-remove", Payload: state.request})
 	case settingsui.PromptRemoveAccount:
 		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.confirm-remove", Payload: state.request.ID})
 	case settingsui.PromptPlanReset:
@@ -155,7 +156,7 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 			}
 			return nil
 		}
-		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: state.request.Kind})
+		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: state.request})
 	case settingsui.PromptRemoveCapability:
 		if state.request.CapabilityAction != nil {
 			result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability.confirm-remove", Payload: *state.request.CapabilityAction})

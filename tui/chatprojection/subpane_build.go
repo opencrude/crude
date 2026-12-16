@@ -395,7 +395,7 @@ func (c *CompactToolRows) AppendVisible(dst []SubPaneLine, start, height, frame 
 }
 
 func (r *Renderer) appendSubPaneToolLines(lines []SubPaneLine, msg *conversation.ChatMessage, width, frame int, disclosure DisclosureState) ([]SubPaneLine, bool) {
-	body := renderProjectToolMessageLines(*msg, nil, width-toolBodyGutterWidth, width, frame, 12, msg.ToolPreviewPhase, disclosure, r.projectPaths)
+	body := renderProjectToolMessageLines(*msg, width-toolBodyGutterWidth, width, frame, 12, msg.ToolPreviewPhase, disclosure, ui.FileLabels{Paths: r.projectPaths, Tokens: r.Tokens()})
 	for _, line := range body.native {
 		row := NativeLine(padPaintLine(line, width))
 		row.FrameSensitive = body.syntaxPending

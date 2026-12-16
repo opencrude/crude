@@ -86,7 +86,7 @@ func (f *Fault) UserText() string {
 		return "Crude cannot tell if it finished. Check the result before you try again."
 	case FaultFileNotFound:
 		return "Crude cannot find the file."
-	case FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile:
+	case FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile, FaultFileNotEditable:
 		return f.Message // The owner supplied user text, not a raw cause.
 	case FaultBackupUnavailable:
 		return localhistory.ErrBackupUnavailable.UserText()
@@ -100,6 +100,9 @@ const FaultFileNotFound = "file_not_found"
 
 // FaultOpenFile carries a user-facing reason from the document owner.
 const FaultOpenFile = "open_file_failed"
+
+// FaultFileNotEditable identifies an existing file that the text editor cannot load.
+const FaultFileNotEditable = "file_not_editable"
 
 // FaultPlanReviewRefused carries a user-facing refusal from the plan review owner.
 const FaultPlanReviewRefused = "plan_review_refused"

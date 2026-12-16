@@ -549,7 +549,7 @@ func (m *App) tabStatus(tab window.Tab) ui.TabStatus {
 	if node != nil && node.State != nil {
 		if node.State.Cancelling {
 			status.Phase = statuscenter.AgentCancelling
-		} else if node.IsActive() && (status.Phase == "" || status.Phase == statuscenter.AgentIdle) {
+		} else if node.IsActive() && (status.Phase == "" || status.Phase == statuscenter.AgentIdle || status.Phase == statuscenter.AgentBackground) {
 			status.Phase = statuscenter.AgentPreparing
 		}
 	}
@@ -566,6 +566,8 @@ func agentTabStatus(phase statuscenter.AgentPhase) ui.TabStatus {
 		return ui.TabStatus{NerdIcon: ui.WarningIcon.Nerd, Color: ui.ColorWarning}
 	case statuscenter.AgentFailed:
 		return ui.TabStatus{NerdIcon: ui.ErrorIcon.Nerd, Color: ui.ColorError}
+	case statuscenter.AgentBackground:
+		return ui.TabStatus{NerdIcon: ui.TerminalIcon.Nerd, Color: ui.ColorAccent}
 	case statuscenter.AgentCompleted:
 		return ui.TabStatus{NerdIcon: ui.SuccessIcon.Nerd, Color: ui.ColorSuccess}
 	case statuscenter.AgentCancelled, statuscenter.AgentCancelling:

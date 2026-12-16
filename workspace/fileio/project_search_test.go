@@ -179,7 +179,7 @@ func TestGoToFileRanksNearbyMatchesBeforeDeeperPaths(t *testing.T) {
 	files := []ProjectFile{
 		{Rel: strings.Repeat("a/", 100) + "Down.md"},
 		{Rel: "z/Down.md"},
-		{Rel: "down.md"},
+		{Rel: "mydown.md"},
 	}
 	for _, query := range []string{"Down", "Down.md"} {
 		matches, err := SearchProjectFiles(t.Context(), files, query, ProjectSearchOptions{NamesOnly: true})
@@ -192,6 +192,58 @@ func TestGoToFileRanksNearbyMatchesBeforeDeeperPaths(t *testing.T) {
 		}
 		if !slices.Equal(paths, []string{files[2].Rel, files[1].Rel, files[0].Rel}) {
 			t.Fatalf("Go to File query %q returned %v, want the nearest matches first", query, paths)
+		}
+	}
+}
+
+func TestProjectSearchShallowFirstBeforeResultLimit(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "a"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	files := []ProjectFile{
+		{Rel: "a/deep.txt", Text: []byte(strings.Repeat("needle\n", maxProjectSearchResults))},
+		{Rel: "z.txt", Text: []byte("needle")},
+	}
+	for i := range files {
+		files[i].Path = filepath.Join(root, files[i].Rel)
+		if err := os.WriteFile(files[i].Path, files[i].Text, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, catalog := range []bool{false, true} {
+		var hits []ProjectSearchMatch
+		var err error
+		if catalog {
+			hits, err = SearchProjectFiles(t.Context(), files, "needle", ProjectSearchOptions{})
+		} else {
+			hits, err = SearchProject(t.Context(), root, "needle", ProjectSearchOptions{})
+		}
+		if err != nil || len(hits) != maxProjectSearchResults || hits[0].RelativePath != "z.txt" {
+			t.Errorf("catalog=%t: deep matches crowded the root file out of %d results: %v", catalog, len(hits), err)
+		}
+	}
+}
+
+func TestProjectSearchShallowFirstKeepsReplacementSpans(t *testing.T) {
+	files := []ProjectFile{
+		{Rel: "a/b/needle.txt", Text: []byte("needle")},
+		{Rel: "z.txt", Text: []byte("needle")},
+	}
+	hits, err := SearchProjectFiles(t.Context(), files, "needle", ProjectSearchOptions{})
+	if err != nil || len(hits) != 2 || hits[0].RelativePath != "z.txt" {
+		t.Fatalf("content order: %v, %v", hits, err)
+	}
+	files[0].Text = []byte(strings.Repeat("needle\n", maxProjectSearchResults))
+	files[1] = ProjectFile{Rel: "needle.txt", Text: []byte("unrelated")}
+	slices.Reverse(files)
+	hits, err = SearchProjectFiles(t.Context(), files, "needle", ProjectSearchOptions{})
+	if err != nil || len(hits) != maxProjectSearchResults {
+		t.Fatalf("full discovery: %d, %v", len(hits), err)
+	}
+	for _, hit := range hits {
+		if !ReplaceableMatch(hit) || hit.RelativePath != "a/b/needle.txt" {
+			t.Fatalf("a suggestion displaced an exact span: %+v", hit)
 		}
 	}
 }

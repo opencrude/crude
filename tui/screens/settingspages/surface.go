@@ -812,9 +812,8 @@ func (s *WorkspaceSettingsSurface) RequestClose() ui.EventResult {
 	if s.model == nil || s.model.accountBusy || s.model.locked() {
 		return ui.EventResult{Handled: true}
 	}
-	s.capCatalog.nextOpen = nil
 	if s.unfinishedEditor() != "" {
-		return s.requestPrompt(PromptDiscardSettings, "", "", 0)
+		return s.requestPrompt(PromptMsg{Kind: PromptDiscardSettings})
 	}
 	s.CancelRemoteAccess()
 	s.CancelCodeTools()
@@ -1646,7 +1645,18 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		if !ok {
 			return ui.EventResult{Handled: true}
 		}
-		return s.requestPrompt(PromptRemoveAccount, account.ID, setting.AccountName(s.model.accounts, account.ID), 0)
+		return s.requestPrompt(PromptMsg{Kind: PromptRemoveAccount, ID: account.ID, Label: setting.AccountName(s.model.accounts, account.ID)})
+	case "settings.agent.confirm-remove":
+		msg, ok := action.Payload.(PromptMsg)
+		if !ok || msg.Kind != PromptRemoveAgent || !s.PromptRelevant(msg) {
+			return ui.EventResult{Handled: true}
+		}
+		delete(s.model.agents.AgentProfiles, msg.ID)
+		s.agents.notice = "Agent removed."
+		s.agents.refreshRows()
+		s.focusID(s.agents.table.ID())
+		s.model.changed(false)
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	case "settings.account.confirm-remove":
 		id, _ := action.Payload.(string)
 		if s.model.accountBusy || id == "" || id != s.model.accountID {
@@ -1790,32 +1800,35 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
 	case "settings.cancel":
 		return s.cancelSettings()
-	case "settings.discard.stay":
-		s.capCatalog.nextOpen = nil
-		return ui.EventResult{Handled: true}
 	case "settings.discard.confirm":
-		kind, _ := action.Payload.(PromptKind)
-		if kind == PromptDiscardSettings {
+		msg, ok := action.Payload.(PromptMsg)
+		if !ok || !s.PromptRelevant(msg) {
+			return ui.EventResult{Handled: true}
+		}
+		if msg.Kind == PromptDiscardSettings {
 			s.CancelRemoteAccess()
 			s.CancelCodeTools()
 			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{Target: s.model} }}
 		}
-		if kind != PromptDiscardEditor {
+		if msg.Kind != PromptDiscardEditor {
 			return ui.EventResult{Handled: true}
 		}
-		if s.model.capabilityDraft != nil {
+		if msg.agentEditor != nil {
+			s.agents.closeDraft()
+		} else if s.model.capabilityDraft != nil {
 			s.capCatalog.closeEditor()
 			s.capCatalog.detail = false
 			s.capCatalog.syncRows()
 		} else {
 			s.model.cancelAccountEdit()
 		}
-		if next := s.capCatalog.nextOpen; next != nil {
-			s.capCatalog.nextOpen = nil
+		if next := msg.nextOpen; next != nil {
 			return s.openCapabilityNavigation(*next)
 		}
 		s.refreshForm()
-		if s.accountsOpen() {
+		if s.agentsOpen() {
+			s.focusID(s.agents.table.ID())
+		} else if s.accountsOpen() {
 			s.FocusAccountList()
 		} else {
 			s.form.FocusFirst()
@@ -1890,23 +1903,30 @@ func (s *WorkspaceSettingsSurface) submitAccountChange(change setting.AccountCha
 	}}
 }
 
-func (s *WorkspaceSettingsSurface) requestPrompt(kind PromptKind, id, label string, count int) ui.EventResult {
+func (s *WorkspaceSettingsSurface) requestPrompt(msg PromptMsg) ui.EventResult {
 	owner := s.model
-	msg := PromptMsg{Target: owner, Kind: kind, ID: id, Label: label, RelatedCount: count}
-	switch kind {
+	msg.Target, msg.scope = owner, owner.Scope()
+	switch msg.Kind {
+	case PromptRemoveAgent:
+		msg.beforeAgent = owner.agentProfileBytes(msg.ID)
+		if msg.beforeAgent == nil {
+			return ui.EventResult{Handled: true}
+		}
 	case PromptRemoveAccount:
-		before := provider.CloneAccount(owner.accounts[id])
+		before := provider.CloneAccount(owner.accounts[msg.ID])
 		msg.beforeAccount = &before
-		msg.AccountUses = setting.AccountUses(s.accountRemovalSettings(), id)
+		msg.AccountUses = setting.AccountUses(s.accountRemovalSettings(), msg.ID)
 	case PromptDiscardEditor, PromptDiscardSettings:
-		if kind == PromptDiscardSettings {
-			msg.Label = s.unfinishedEditor()
+		msg.Label = s.unfinishedEditor()
+		if msg.Kind == PromptDiscardSettings || s.agentsOpen() && s.agents.dirty() {
 			msg.agentEditor = s.agents.draft
 			msg.agentDraft = formDraftBytes(s.agents.draft)
-			msg.serverEditor, msg.serverDraft = s.lsp.draft, formDraftBytes(s.lsp.draft)
-			msg.capabilityForm = owner.capabilityDraft
 		}
-		if owner.capabilityDraft != nil || kind == PromptDiscardSettings {
+		if msg.Kind == PromptDiscardSettings {
+			msg.serverEditor, msg.serverDraft = s.lsp.draft, formDraftBytes(s.lsp.draft)
+		}
+		if owner.capabilityDraft != nil || msg.Kind == PromptDiscardSettings {
+			msg.capabilityForm = owner.capabilityDraft
 			msg.capabilityEditor = s.capCatalog
 			msg.capabilityDraft = formDraftBytes(owner.capabilityDraft)
 		}
@@ -1944,12 +1964,23 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 	case PromptPlanReset:
 		current, ok := s.model.planResetPrompt()
 		return ok && s.accountsOpen() && msg.PlanReset != nil && current == *msg.PlanReset
+	case PromptRemoveAgent:
+		row, selected := s.agents.table.Selected()
+		return s.agentsOpen() && s.model.Scope() == msg.scope && s.agents.draft == nil && s.agents.table.Marks().Count() == 0 &&
+			selected && row.ID == "profile/"+msg.ID && msg.beforeAgent != nil && slices.Equal(s.model.agentProfileBytes(msg.ID), msg.beforeAgent)
 	case PromptRemoveAccount:
 		current, ok := s.model.accounts[msg.ID]
 		return ok && s.accountsOpen() && s.model.accountID == msg.ID && msg.beforeAccount != nil && reflect.DeepEqual(current, *msg.beforeAccount) &&
 			slices.Equal(msg.AccountUses, setting.AccountUses(s.accountRemovalSettings(), msg.ID))
 	case PromptDiscardEditor:
-		if s.model.capabilityDraft != nil && msg.capabilityEditor == s.capCatalog {
+		if msg.scope != s.model.Scope() {
+			return false
+		}
+		if msg.agentEditor != nil {
+			return s.agentsOpen() && s.agents.draft == msg.agentEditor && s.agents.dirty() &&
+				reflect.DeepEqual(formDraftBytes(s.agents.draft), msg.agentDraft)
+		}
+		if s.model.capabilityDraft != nil && msg.capabilityForm == s.model.capabilityDraft && msg.capabilityEditor == s.capCatalog {
 			return reflect.DeepEqual(formDraftBytes(s.model.capabilityDraft), msg.capabilityDraft)
 		}
 		if s.accountsOpen() && s.model.accountEditor != nil && s.model.accountEditor == msg.accountEditor && msg.accountDraft != nil {

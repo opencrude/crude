@@ -44,10 +44,14 @@ func (e *TableElement) printTableLinks(ctx RenderContext) {
 		token := strings.Repeat(" ", padding)
 		style := ctx.options.Styles.LinkText
 
-		switch link.linkType {
-		case linkTypeAuto, linkTypeRegular:
+		prefix, caption := ctx.options.Caption(link.content, link.href)
+		switch {
+		case prefix != "" || caption != link.content:
+			// The address follows the marker. Do not print the same path twice.
+			token += fmt.Sprintf("[%d]:", position)
+		case link.linkType == linkTypeAuto || link.linkType == linkTypeRegular:
 			token += fmt.Sprintf("[%d]: %s", position, link.content)
-		case linkTypeImage:
+		case link.linkType == linkTypeImage:
 			token += link.content
 			style = ctx.options.Styles.ImageText
 			style.Prefix = fmt.Sprintf("[%d]: %s", position, style.Prefix)
@@ -68,7 +72,12 @@ func (e *TableElement) printTableLinks(ctx RenderContext) {
 		}
 
 		linkMaxWidth := max(termWidth-xansi.StringWidth(linkText)-1, 0)
-		token := hyperlink + xansi.Truncate(link.href, linkMaxWidth, "…") + resetHyperlink
+		href := link.href
+		if label := ctx.options.LinkLabel; label != nil {
+			prefix, text := label(href)
+			href = prefix + text
+		}
+		token := hyperlink + xansi.Truncate(href, linkMaxWidth, "…") + resetHyperlink
 
 		el := &BaseElement{Token: token, Style: style}
 		_ = el.Render(w, ctx)
@@ -143,14 +152,13 @@ func (e *TableElement) collectLinksAndImages(ctx RenderContext) error {
 			}
 			links = append(links, autoLink)
 		case *ast.Image:
-			content, err := nodeContent(node, e.source)
-			if err != nil {
-				return ast.WalkStop, err
+			if embeddedImage(string(n.Destination)) {
+				return ast.WalkSkipChildren, nil
 			}
 			image := tableLink{
 				href:     string(n.Destination),
 				title:    string(n.Title),
-				content:  string(content),
+				content:  nodeContent(node, e.source),
 				linkType: linkTypeImage,
 			}
 			if image.content == "" {
@@ -158,14 +166,10 @@ func (e *TableElement) collectLinksAndImages(ctx RenderContext) error {
 			}
 			images = append(images, image)
 		case *ast.Link:
-			content, err := nodeContent(node, e.source)
-			if err != nil {
-				return ast.WalkStop, err
-			}
 			link := tableLink{
 				href:     string(n.Destination),
 				title:    string(n.Title),
-				content:  string(content),
+				content:  nodeContent(node, e.source),
 				linkType: linkTypeRegular,
 			}
 			links = append(links, link)
@@ -195,32 +199,6 @@ func isInsideTable(node ast.Node) bool {
 	return false
 }
 
-func nodeContent(node ast.Node, source []byte) ([]byte, error) {
-	var builder bytes.Buffer
-
-	var traverse func(node ast.Node) error
-	traverse = func(node ast.Node) error {
-		for n := node.FirstChild(); n != nil; n = n.NextSibling() {
-			switch nn := n.(type) {
-			case *ast.Text:
-				if _, err := builder.Write(nn.Segment.Value(source)); err != nil {
-					return fmt.Errorf("glamour: error writing text node: %w", err)
-				}
-			default:
-				if err := traverse(nn); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-	if err := traverse(node); err != nil {
-		return nil, err
-	}
-
-	return builder.Bytes(), nil
-}
-
 func linkDomain(href string) string {
 	if uri, err := url.Parse(href); err == nil {
 		return uri.Hostname()
@@ -228,10 +206,11 @@ func linkDomain(href string) string {
 	return "link"
 }
 
-func linkWithSuffix(tl tableLink, list []tableLink) string {
+func (o *Options) linkWithSuffix(tl tableLink, list []tableLink) string {
 	index := slices.Index(list, tl)
+	_, caption := o.Caption(tl.content, tl.href)
 	if index == -1 {
-		return tl.content
+		return caption
 	}
-	return fmt.Sprintf("%s[%d]", tl.content, index+1)
+	return fmt.Sprintf("%s[%d]", caption, index+1)
 }

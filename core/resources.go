@@ -71,6 +71,9 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 		encoding := a.ws.EffectiveAppSettings().Editor.NewFileEncoding
 		return func(context.Context) coreprotocol.Response {
 			value, err := docs.CreateUntitled(owner, encoding, input.Name, input.Text)
+			if errors.Is(err, document.ErrLimit) && usertext.Reason(err) != "" {
+				return rpccall.Fault(request, coreprotocol.FaultOpenFile, usertext.Reason(err))
+			}
 			return ok(wire(value), err)
 		}, true
 	case coreprotocol.DocumentOpenUntitled:
@@ -132,10 +135,10 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 		return func(ctx context.Context) coreprotocol.Response {
 			value, err := docs.OpenPath(owner, input.Path, input.ExistingOnly)
 			switch {
-			case errors.Is(err, livedoc.ErrNotText):
-				return rpccall.Fault(request, coreprotocol.FaultOpenFile, "The file is binary or uses an unsupported text encoding.")
+			case errors.Is(err, livedoc.ErrNotText), errors.Is(err, livedoc.ErrFileTooLarge):
+				return rpccall.Fault(request, coreprotocol.FaultFileNotEditable, usertext.Reason(err))
 			case errors.Is(err, document.ErrLimit):
-				return rpccall.Fault(request, coreprotocol.FaultOpenFile, "The file or the number of open documents exceeds the editor limit.")
+				return rpccall.Fault(request, coreprotocol.FaultOpenFile, usertext.ReasonOr(err, "The workspace has reached its document storage limit."))
 			case errors.Is(err, os.ErrPermission):
 				return rpccall.Fault(request, coreprotocol.FaultOpenFile, "The host account cannot read this file. Check its permissions.")
 			}

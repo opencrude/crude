@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
@@ -28,13 +29,14 @@ type Screen struct {
 	reader      *ui.TextReader
 	actions     *ui.ActionBar
 	repairLabel string
+	paths       *rendering.ProjectPaths
 	showDetails bool
 }
 
 // New builds the screen for one operation issue with its repair label.
-func New(th *theme.Theme, issue statuscenter.OperationIssue, repairLabel string) *Screen {
+func New(th *theme.Theme, issue statuscenter.OperationIssue, repairLabel string, paths *rendering.ProjectPaths) *Screen {
 	tokens := ui.NewTokenSet(th)
-	s := &Screen{Base: ui.NewBase(ScreenID), issue: issue, repairLabel: repairLabel}
+	s := &Screen{Base: ui.NewBase(ScreenID), issue: issue, repairLabel: repairLabel, paths: paths}
 	s.reader = ui.NewTextReader("operation-issue/detail", tokens)
 	s.actions = ui.NewActionBar(ActionsID, tokens)
 	s.actions.SetCancelAction("close")
@@ -59,7 +61,7 @@ func (s *Screen) updateReader() {
 	if s.showDetails {
 		parts = append(parts, issue.Detail)
 	}
-	s.reader.TextArea().SetValue(strings.Join(parts, "\n\n"))
+	s.reader.TextArea().SetLinkedValue(strings.Join(parts, "\n\n"), s.paths)
 	s.reader.TextArea().SetCursorFlat(0)
 }
 

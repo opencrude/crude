@@ -35,6 +35,16 @@ budget, and it shows a trace, not a document.
 
 ## Links
 
+- **Display only.** `rendering.ProjectPaths` compares host paths lexically.
+  Project files use the path from the workspace root. Outside files keep
+  their absolute paths. Renderers format file names before wrapping and use
+  `ui.FileLabels` for the optional file icon. Wrap the icon with the start
+  of the displayed path. If a link or image caption
+  repeats the destination, format that caption too, including in tables
+  and after the picture loads. Keep custom descriptions. Navigation keeps
+  the original target, line, column and producing checkout. Never rewrite a command,
+  terminal output, source code, permission target or stored document.
+
 - **One finder.** `rendering.TextLinks` finds the links of plain text: web
   addresses (`rendering.WebLinks`, which the editor also uses) and file
   references as rendered Markdown finds them in prose. A reference may carry

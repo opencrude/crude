@@ -44,7 +44,9 @@ upstream output.
 
 Inferred file-reference AutoLink nodes carry the private
 `crude-source-reference` attribute. They use the normal link painter with their
-literal source spelling, including inside tables, without a duplicate footer.
+literal destination, including inside tables, without a duplicate footer.
+The optional LinkLabel hook supplies a display-only prefix and label before
+layout. The hyperlink keeps its original target.
 Authored web links and their table footers keep the upstream behavior.
 
 Code blocks call chroma's `quick.Highlight` steps directly, with the lexer
@@ -65,12 +67,11 @@ The unmapped `block_quote` fixture previously padded an 80-cell box to 81.
 Its baseline now omits only that trailing blank; both source lines, ink and
 quote marker remain unchanged.
 
-Run the fork's ANSI tests with the root module's dependency graph. Running
-`go test ./...` inside this directory selects the older upstream graph, which
-is not the graph used to calibrate those outputs. An isolated copy of the root
-`go.mod`/`go.sum`, supplied through `go test -mod=mod -modfile=...`, lets the tests
-load their golden helper without changing product dependencies or fixtures.
-Native Windows validation uses this product graph; no goldens are regenerated.
+Run `go test -mod=readonly ./...` here, as `make test-ui-state` does. Go
+tools load this directory as its own module. Keep its rendering dependencies
+in sync with Crude, including the local Lip Gloss, Ultraviolet and x/ansi
+replacements. The root build does not use this module's replacements or
+run its tests. Keep golden-test dependencies here, not in the root module.
 
 An image embedded as a `data:` URI renders as its description only, without
 the payload or a hyperlink to it. Crude shows such images natively where the

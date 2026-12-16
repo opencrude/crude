@@ -14,7 +14,9 @@ import (
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/chatprojection"
+	"crude/tui/fileicons"
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/workspace"
 )
@@ -314,5 +316,85 @@ func TestProjectPathRootChangeRefreshesMainAndCompactRows(t *testing.T) {
 	rows, _, _ := other.ExportMessageRows(100)
 	if len(rows) != 1 || !strings.Contains(strings.Join(rows[0].Lines, "\n"), "Read src/b.go") {
 		t.Fatalf("second workspace root missing: %+v", rows)
+	}
+}
+
+func TestProjectDiffHeadingsInLiveHydratedAndCompactRows(t *testing.T) {
+	const root = `C:\Users\Lenovo\Desktop\crude`
+	const local = root + `\tui\perf\loop_test.go`
+	const external = root + `-next\tools\other.go`
+	const relative = `tui\perf\loop_test.go`
+	const raw = "*** Begin Patch\n*** Update File: " + local + "\n@@\n-old\n+new\n*** Update File: " + external + "\n@@\n-old\n+new\n*** End Patch\n"
+	const content = "```diff\n--- a/" + local + "\n+++ b/" + local + "\n@@ -1 +1 @@\n-old\n+new\n--- a/" + external + "\n+++ b/" + external + "\n@@ -1 +1 @@\n-old\n+new\n```"
+	fixture := projectionCase{tool: "apply_patch", rawArgs: raw, content: content}
+	for _, messages := range [][]conversation.ChatMessage{liveToolMessages(t, "patch", fixture), ChatMessagesFromViews(hydratedViews(t, "patch", fixture))} {
+		r := newParityRenderer()
+		r.SetProjectRoot(root)
+		r.SyncMessages(messages, 1, 0)
+		for _, nerd := range []bool{false, true, false} {
+			th := theme.DefaultDark()
+			th.Tree.Config.UseNerdFont, th.Tree.Config.ShowIcons = &nerd, true
+			r.SetTheme(th)
+			row := exportRows(t, r, false)[0]
+			var headings []string
+			for _, line := range row.Native {
+				for _, span := range line.Spans {
+					if span.Role == ui.ColorDiffFile {
+						if span.Action == nil || span.Action.ID != ui.FileLinkActionID || (strings.Contains(span.Text, relative) && span.Link.Target() != local) {
+							t.Fatalf("diff heading lost its exact file: %+v", span)
+						}
+						headings = append(headings, line.PlainText())
+					}
+				}
+			}
+			if len(headings) != 2 || !strings.Contains(headings[0], relative) || strings.Contains(headings[0], root) || !strings.Contains(headings[1], external) {
+				t.Fatalf("wrong diff headings: %q, rows %q", headings, row.Lines)
+			}
+			icon := fileicons.Glyph("loop_test.go")
+			if strings.Contains(headings[0], icon+" "+relative) != nerd {
+				t.Fatalf("nerd=%v: %q", nerd, headings)
+			}
+			compact := r.CompactRows(200).AppendVisible(nil, 0, 40, 0)
+			if !subPanePlainContains(compact, strings.TrimSpace(headings[0])) || subPanePlainContains(compact, local) {
+				t.Fatalf("compact path not projected: %+v", compact)
+			}
+		}
+		if messages[0].Content != content {
+			t.Fatal("edited stored diff")
+		}
+	}
+}
+
+func TestWorkspaceMarkdownLinkLabelsKeepExactTargets(t *testing.T) {
+	const target = `/work/project/src/main.go:12:3`
+	const other = `/work/project-old/src/main.go`
+	for _, source := range []string{
+		"See " + target + " and " + other,
+		"See `" + target + "` and `" + other + "`",
+		"[example](" + target + ") and " + other,
+		"[" + target + "](" + target + ") and " + other,
+	} {
+		r := newParityRenderer()
+		r.SetProjectRoot("/work/project")
+		r.SyncMessages([]conversation.ChatMessage{{InternalID: "file", Role: conversation.RoleAssistant, Content: source}}, 1, 0)
+		for _, root := range []string{"/work/project", "/elsewhere"} {
+			r.SetProjectRoot(root)
+			row := exportRows(t, r, false)[0]
+			text := strings.Join(row.Lines, "\n")
+			if strings.Contains(text, target) != (root == "/elsewhere") || !strings.Contains(text, "src/main.go:12:3") || !strings.Contains(text, other) {
+				t.Fatalf("root=%q: %q", root, text)
+			}
+			found := false
+			for _, line := range row.Native {
+				for _, span := range line.Spans {
+					if span.Link.Target() == target && span.Action != nil && span.Action.ID == ui.FileLinkActionID {
+						found = true
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("lost absolute link in %q", text)
+			}
+		}
 	}
 }

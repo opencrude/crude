@@ -645,8 +645,12 @@ Project discovery additionally uses fzf V2 (bounded V1 path for large inputs)
 with fzf's extended-search term rule: whitespace separates terms, every term
 must match, and each term must match inside one whitespace-delimited token. A
 phrase therefore never assembles a hit from letters scattered across prose.
-Weak scattered matches inside a token are rejected by the score. Exact hits
-rank before discovery suggestions, across files and inside each file group.
+Weak scattered matches inside a token are rejected by the score. Search orders
+file groups by [depth](interaction-matrix.md#tree-search-order). Within a depth
+and inside each file, exact hits rank before discovery suggestions. Reserve
+result capacity for exact source spans before admitting suggestions. Visit
+shallow files before deeper ones so an early subtree cannot exhaust the
+1,000-result limit before a nearer file is checked.
 Filename-only and fuzzy-only results are not replacement spans; regex/whole-word
 modes do not introduce fuzzy content hits. The editor Find path never uses fzf.
 
@@ -695,6 +699,12 @@ normal tabs. Ctrl+S uses the same revision and encoding checks as for a
 project file. If the OS refuses a manual write, the local user can
 [request access](elevation.md#protected-file-saves); it stays on in that
 window, like a sudo timestamp, until it is not used for five minutes.
+
+File-open errors distinguish the 16 MiB text limit from the workspace limit
+of 128 documents. For one file that is too large or not editable as text,
+the dialog offers **Reveal in Explorer**, **Reveal in Finder**, or **Show in
+file manager**. This selects the file or opens its folder, never the file
+itself. For a different host, **Copy path** avoids downloading the file.
 
 - Dirty means byte identity, not revision identity. `Buffer` retains an immutable
   piece-span savepoint; normal edits, undo/redo and save acknowledgements use the
@@ -2019,6 +2029,10 @@ They do not appear in Problems, project counts, or automatic setup reports.
 This keeps browsing a dependency separate from checking the project. Errors
 in workspace files still count, including errors about how they use a dependency.
 An explicit agent request for a file's diagnostics can still inspect that file.
+
+A nonempty Problems filter shows shallower file groups first, with the usual
+severity order within a depth. Clearing the filter restores severity order.
+Each inspection retains the panel order at capture, even across filter changes.
 
 The Problems button counts the same project findings as the list and the tree.
 The Problems footer and Language Tools count the same connected server

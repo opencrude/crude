@@ -304,7 +304,7 @@ func TestCapabilityDirtyScopeAndDeepLinkRetainDraftUntilDiscard(t *testing.T) {
 	if !root.PromptRelevant(prompt) || model.SelectedCategory() != catSkills || model.capabilityDraft == nil {
 		t.Fatal("deep link silently discarded a skill draft")
 	}
-	result = root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: PromptDiscardEditor})
+	result = root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: prompt})
 	if model.SelectedCategory() != catMCP || catalog.id != "docs" || model.capabilityDraft != nil {
 		t.Fatal("confirmed deep link did not navigate")
 	}
@@ -733,11 +733,16 @@ func TestWebSearchMethodsDeepLinkRetainsDirtyAgentEditor(t *testing.T) {
 		t.Fatal("agent editor did not open")
 	}
 	draft.SetValue(fieldModel, ui.StringValue("unsaved-agent-model"))
-	root.OpenWebSearchMethods()
-	if root.agents.draft != draft || !root.agents.dirty() || root.agents.confirm != "discard" || model.SelectedCategory() != catAgents {
+	msg := settingsPrompt(t, root.OpenWebSearchMethods())
+	if root.agents.draft != draft || !root.agents.dirty() || !root.PromptRelevant(msg) || model.SelectedCategory() != catAgents {
 		t.Fatal("deep link discarded or replaced an unsaved agent draft")
 	}
-	root.agents.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.discard"})
+	draft.SetValue(fieldModel, ui.StringValue("newer-agent-model"))
+	if root.PromptRelevant(msg) {
+		t.Fatal("a stale decision could discard newer edits")
+	}
+	msg = settingsPrompt(t, root.OpenWebSearchMethods())
+	root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: msg})
 	if root.agents.draft != nil || root.capCatalog.detailPage != webSearchPage ||
 		root.capCatalog.id != captypes.WebConnectionID || model.SelectedCategory() != catMCP {
 		t.Fatalf("discard did not resume Search methods: draft=%t page=%q id=%q category=%d",

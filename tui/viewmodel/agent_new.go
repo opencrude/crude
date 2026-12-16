@@ -13,6 +13,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/setting"
+	"crude/types/statuscenter"
 	"crude/types/usertext"
 	"crude/workspace"
 )
@@ -183,9 +184,12 @@ func (m *App) minimizedAgentItems() []ui.ListItem {
 			id := root.ID
 			// The section says Minimized; the row says what the agent does.
 			state, mark, tone := "Idle", ui.MinimizedIcon.ForFont(nerd), ui.ColorMuted
+			status, _ := m.ws.Status().Agent(id)
 			switch {
 			case root.IsActive():
 				state, mark, tone = "Running", "●", ui.ColorSuccess
+			case status.Phase == statuscenter.AgentBackground:
+				state, mark, tone = "Background", ui.TerminalIcon.ForFont(nerd), ui.ColorAccent
 			case root.IsCompleted():
 				state, mark, tone = "Finished", ui.SuccessIcon.ForFont(nerd), ui.ColorSuccess
 			}

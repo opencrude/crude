@@ -24,7 +24,14 @@ checker on pushes and pull requests. It also runs
 `make test-ui-state` in the same job as the design audit, layout and
 lint. It runs the file-tree, UI and compositor packages, including all 32 Files-row marker
 combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
+Tree searches must put shallow hits first in the model and on screen, even
+when a deeper match scores better. Check arrows, activation, refresh, parent
+context, and **New Agent** above both collapsed sections.
 It also replays the shell's frame-state seeds against a full reference paint.
+It runs `go test -mod=readonly ./...` inside `third_party/glamour`. The root
+build alone cannot detect a stale module file there. Renderer tests use the
+checked-in fixtures. Shell tests click a shortened file link and verify the
+original file and cursor position.
 It drags pane dividers through the shell in Settings, agent questions, Restore
 Preview, Git conflict resolution and split Git diffs. The design audit rejects
 new pane rules painted outside the shared control.
@@ -950,7 +957,7 @@ threshold, and F9 exits.
 connected shell with a fixture provider. Precompile the viewmodel test binary
 and run it through `scripts/tuishot.sh` with `CRUDE_BIN`/`CRUDE_ARGS`, at
 160x40 and 80x24, one capture at a time. Rest the pointer on the file tab and
-press F4 (the painted tooltip shows the absolute path). F3 releases Errand's
+press F4 (the tooltip shows `settings.yaml` without the workspace root). F3 releases Errand's
 question; F4 checks that it is a modal over the unchanged tab and draft.
 Click the modal's **Cancel**, then F4 checks that it closed. F5 shows the
 Workspace panel; choose **Open workspace Errand** from the top-right icon; F4 checks its normal

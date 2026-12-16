@@ -88,8 +88,8 @@ func TestAgentsViewShowsCurrentAndPreviousAgents(t *testing.T) {
 	if current < 0 || previous <= current {
 		t.Fatalf("missing accordion headers:\n%s", strings.Join(rows, "\n"))
 	}
-	if y := panelRow(rows, "New Agent"); y <= current || y >= previous {
-		t.Fatalf("New Agent is not in Current agents:\n%s", strings.Join(rows, "\n"))
+	if y := panelRow(rows, "New Agent"); y != 2 || y+1 != current || strings.Count(strings.Join(rows, "\n"), "New Agent") != 1 {
+		t.Fatalf("New Agent must appear once between search and Current agents:\n%s", strings.Join(rows, "\n"))
 	}
 	titled, unnamed := panelRow(rows, "Fix compiler"), panelRow(rows, "Improve docum")
 	if titled <= previous || unnamed <= previous || titled-unnamed != 1 && unnamed-titled != 1 || panelRow(rows, "Original request") >= 0 {
@@ -105,6 +105,14 @@ func TestAgentsViewShowsCurrentAndPreviousAgents(t *testing.T) {
 	app.presentAgentNotice(m)
 	if rows = agentsPanel(t, app); panelRow(rows, "Ship the rel") <= previous {
 		t.Fatalf("a new saved agent did not appear:\n%s", strings.Join(rows, "\n"))
+	}
+	// The fixture starts with one idle agent. Removing it must leave only
+	// the two headers between New Agent and the saved rows.
+	app.RemoveOrchestrator("agent-1")
+	rows = agentsPanel(t, app)
+	if panelRow(rows, "New Agent") != 2 || panelRow(rows, "▸ Current agents") != 3 ||
+		panelRow(rows, "▾ Previous agents") != 4 || strings.TrimSpace(rows[5]) == "" {
+		t.Fatalf("empty Current agents must collapse above open Previous agents:\n%s", strings.Join(rows, "\n"))
 	}
 }
 

@@ -93,6 +93,7 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) tea.Cmd {
 		return nil
 	}
 	m.ws.ApplyPreferencesSave(message.result)
+	m.syncHeaderUsage()
 	// Connected saves await the applied settings topic. Read that authority,
 	// not the unsequenced receipt, which may precede a newer peer publication.
 	effective := m.ws.LoadAppSettings()

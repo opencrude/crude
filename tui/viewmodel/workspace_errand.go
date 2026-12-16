@@ -69,6 +69,8 @@ func (m *App) agentStatus(id string) string {
 		return "needs attention"
 	case statuscenter.AgentCancelled:
 		return "stopped"
+	case statuscenter.AgentBackground:
+		return activity.Status.Detail
 	case statuscenter.AgentCompleted:
 		return "finished"
 	case statuscenter.AgentCancelling:

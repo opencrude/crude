@@ -169,6 +169,33 @@ func TestPerFrameSetItemsPreservesScrollAndSelection(t *testing.T) {
 	}
 }
 
+func TestTreeSearchShallowFirstWithParentContext(t *testing.T) {
+	s, host := newTestScreen(t, []ui.ListItem{
+		{ID: "one", Label: "Parent"},
+		{ID: "child", Label: "Found child", Depth: 1},
+		{ID: "deep", Label: "Found deep", Depth: 2},
+		{ID: "two", Label: "Found root"},
+		{ID: "other", Label: "Found other", Depth: 1},
+	})
+	host.Focus(FilterID)
+	host.Handle(tea.PasteMsg{Content: "Found"})
+	buf := paintFrame(host, testW, testH)
+	if item, _ := s.SelectedItem(); item.ID != "two" {
+		t.Fatalf("first selection = %s, want matching root", item.ID)
+	}
+	var rows string
+	for y := listTop; y < testH; y++ {
+		rows += rowText(buf, y) + "\n"
+	}
+	for _, name := range []string{"Found root", "Found child", "Found other", "Found deep"} {
+		i := strings.Index(rows, name)
+		if i < 0 {
+			t.Fatalf("missing or out of order: %s in %q", name, rows)
+		}
+		rows = rows[i+len(name):]
+	}
+}
+
 func TestNewQueryStartsAtFirstResult(t *testing.T) {
 	s, host := newTestScreen(t, gitItems(80))
 	host.Focus(FilterID)

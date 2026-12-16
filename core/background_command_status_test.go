@@ -9,10 +9,39 @@ import (
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
 	"crude/types/setting"
+	"crude/types/statuscenter"
 	"crude/workspace"
 	"crude/workspace/agentstate"
 	"crude/workspace/commandrun"
 )
+
+func TestBackgroundCommandChangesReachChatWithoutAnotherTurn(t *testing.T) {
+	f := newWorkspacePipelineFixture(t)
+	p := f.open(t, 0)
+	p.ack(t, f.reset(t, p))
+	command := commandrun.Info{Handle: "build", PID: 123, StartedAt: time.Now(), Status: commandrun.AsyncRunning}
+	for _, want := range []statuscenter.AgentPhase{statuscenter.AgentBackground, statuscenter.AgentCompleted} {
+		if err := f.a.inspect(t.Context(), func() {
+			ws := f.a.ws
+			if want == statuscenter.AgentBackground {
+				ws.SessionsByAgent["agent"] = &workspace.Session{SessionID: "session", AgentID: "agent"}
+				ws.RegisterAgentRoot("agent")
+				ws.ApplyAgentStatusEvent(agentstate.Event{Type: "done", AgentID: "agent"})
+			} else {
+				command.Status, command.EndedAt = commandrun.AsyncCompleted, time.Now()
+			}
+			f.a.notice(workspace.AgentNotice{Type: workspace.NoticeAsyncCommandStatus, AgentID: "agent", Commands: []commandrun.Info{command}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		frame := p.next(t)
+		agents := frame.update.Changes.Agents
+		if frame.err != nil || len(agents) != 1 || agents[0].State.Activity.Status.Phase != want || agents[0].State.Activity.Active {
+			t.Fatalf("want inactive turn with phase %s, got %+v: %v", want, agents, frame.err)
+		}
+		p.ack(t, frame.header.Seq)
+	}
+}
 
 func TestBackgroundCommandStatusCanonicalAcrossShellsAndReconnect(t *testing.T) {
 	setCoreTestHome(t, t.TempDir())

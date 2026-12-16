@@ -32,6 +32,7 @@ type Request struct {
 type Screen struct {
 	ui.Base
 	tokens          *ui.TokenSet
+	paths           *rendering.ProjectPaths
 	tabs            *ui.Tabs
 	filter          *ui.FilterField
 	table           *ui.Table
@@ -59,6 +60,9 @@ type Screen struct {
 
 // SetDockHeaderInset sets the width that the dock header takes from the screen header.
 func (s *Screen) SetDockHeaderInset(width int) { s.dockHeaderInset = max(0, width) }
+
+// SetProjectPaths binds links in thread messages to their workspace.
+func (s *Screen) SetProjectPaths(paths *rendering.ProjectPaths) { s.paths = paths }
 
 func New(th *theme.Theme) *Screen {
 	tokens := ui.NewTokenSet(th)
@@ -245,7 +249,7 @@ func (s *Screen) updateRows() {
 			}
 			detail.WriteByte('\n')
 		}
-		s.detail.SetValue(strings.TrimSpace(detail.String()))
+		s.detail.SetLinkedValue(strings.TrimSpace(detail.String()), s.paths)
 	}
 	buttons := []ui.ActionBarButton{
 		{Label: "Refresh", Action: "board.refresh", Enabled: true},

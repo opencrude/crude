@@ -3,12 +3,46 @@ package filetree
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/third_party/fastwalk"
 )
+
+func TestTreeSearchShallowFirstAcrossBranches(t *testing.T) {
+	root := t.TempDir()
+	var entries []fastwalk.Entry
+	for _, rel := range []string{"a/main.go", "a/sub/main.go", "b/main.go", "zmain.go"} {
+		entries = append(entries, fastwalk.Entry{Path: filepath.Join(root, rel), Relative: rel, Name: filepath.Base(rel)})
+	}
+	for _, query := range []string{"main", `main\.go$`} {
+		matches := RankPathEntries(entries, query)
+		if len(matches) != 4 || matches[0].Entry.Relative != "zmain.go" {
+			t.Errorf("%s ranked %v", query, matches)
+		}
+		for _, model := range []*Model{NewSearchModelFromBase(NewRemoteModel(root, nil), matches), NewPickerSearchModel(root, false, matches)} {
+			var got []string
+			for _, n := range model.VisibleNodes() {
+				got = append(got, n.Path)
+			}
+			want := []string{entries[3].Path, entries[0].Path, entries[2].Path, entries[1].Path}
+			if !slices.Equal(got, want) || model.SelectedNode().Path != want[0] {
+				t.Errorf("%s rows %v, want %v with first selected", query, got, want)
+			}
+		}
+	}
+}
+
+func TestTreeSearchNewQueryMovesToShallowestLoadedMatch(t *testing.T) {
+	m, paths := filterFixture(t)
+	m.SetFilter("target")
+	m.SetFilter(`\.go$`)
+	if got := m.VisibleNodes(); len(got) != 2 || got[0].Path != paths["alpha"] || got[1].Path != paths["target"] || m.CursorIndex() != 0 {
+		t.Fatalf("new query: rows=%v cursor=%d", got, m.CursorIndex())
+	}
+}
 
 func TestRankPathEntriesPrefersBasenameAndBoundaries(t *testing.T) {
 	root := t.TempDir()
@@ -77,8 +111,8 @@ func TestWorkspaceSearchModelMaterializesAncestorsWithoutIO(t *testing.T) {
 	}}
 	model := NewSearchModel(root, ModelOptions{}, matches)
 	nodes := model.VisibleNodes()
-	if len(nodes) != 3 {
-		t.Fatalf("visible nodes=%d, want ancestors plus file", len(nodes))
+	if len(nodes) != 1 || nodes[0].Path != file || nodes[0].searchParent != "src/nested" {
+		t.Fatalf("want file with inline parent path, got %v", nodes)
 	}
 	for _, path := range []string{
 		filepath.Join(root, "src"),

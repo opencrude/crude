@@ -152,8 +152,8 @@ func TestEditorReadersLinkServerText(t *testing.T) {
 	help := insight.LSPSignatureHelp{Signatures: []insight.LSPSignature{{Label: "func Answer(n int) int",
 		Documentation: "See [the spec](https://example.test/spec).", DocumentationMarkdown: true,
 		Parameters: []insight.LSPSignatureParameter{{Label: "n int", Documentation: "Defined in tui/ui/link.go:12."}}, ActiveParameter: 0}}}
-	rows := signatureHelpRows(help, true, 60, th, nil)
-	problems, _ := diagnosticRows([]insight.LSPDiagnostic{{Severity: 1, Message: "undefined: Answer; see https://example.test/errors"}}, 60, false)
+	rows := signatureHelpRows(help, true, 60, th, nil, nil)
+	problems, _ := diagnosticRows([]insight.LSPDiagnostic{{Severity: 1, Message: "undefined: Answer; see https://example.test/errors"}}, 60, ui.FileLabels{})
 	for _, want := range []struct {
 		rows   []chatprojection.PaintLine
 		where  string

@@ -21,10 +21,10 @@ func (m *App) openSettingsFieldHelp(text string) {
 	id := ui.OverlaySettingsFieldHelp
 	tokens := m.rootHost.Tokens()
 	reader := ui.NewTextReader(ui.NewID(ui.ComponentID(id), "reader"), tokens)
-	reader.TextArea().SetValue(text)
+	reader.TextArea().SetLinkedValue(text, m.fileLabels().Paths)
 	reader.TextArea().SetCursorFlat(0)
 	left, right := ui.ShellContentRail(tokens, footer.W)
-	w := min(72, ui.TooltipFrameWidth(text, right-left))
+	w := min(72, ui.TooltipFrameWidth(reader.TextArea().Value(), right-left))
 	h := min(footer.Y, reader.TextArea().VisualLineCount(max(1, w-ui.TooltipChrome))+2)
 	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.ComponentID(id), "frame"),
 		ui.FramePopover, "Field help", reader, nil, false, w, h)

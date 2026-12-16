@@ -446,6 +446,7 @@ type reportStall struct {
 	build                  string
 	micros                 int64
 	stack                  []string
+	stackNote              string
 	context                *metrics.StallContext
 	watchdogSampled        bool
 	watchdogDelay          int64
@@ -458,7 +459,7 @@ func writeStalls(b *reportWriter, r Report) []reportStall {
 	if r.Live != nil {
 		for _, e := range r.Live.Events() {
 			s := reportStall{at: e.At, process: e.Process.Label(), title: e.Title, series: e.Series,
-				group: e.Group, severity: e.Severity, label: e.Label, micros: e.Micros, stack: e.Stack,
+				group: e.Group, severity: e.Severity, label: e.Label, micros: e.Micros, stack: e.Stack, stackNote: e.StackNote,
 				build: e.BuildID, context: e.Context, watchdogSampled: e.WatchdogSampled, watchdogDelay: e.WatchdogDelayMicros}
 			if s.build == "" && e.Process == ProcessShell {
 				s.build = r.Host.Build
@@ -476,7 +477,7 @@ func writeStalls(b *reportWriter, r Report) []reportStall {
 				meta = metrics.Meta{Title: saved.Series}
 			}
 			s := reportStall{at: saved.At, process: historyRole(h.Role), title: meta.Title, series: saved.Series,
-				group: meta.Group, severity: saved.Severity, build: saved.Build, label: saved.Label, micros: saved.Micros, stack: saved.Stack,
+				group: meta.Group, severity: saved.Severity, build: saved.Build, label: saved.Label, micros: saved.Micros, stack: saved.Stack, stackNote: saved.StackNote,
 				context: saved.Context, watchdogSampled: saved.WatchdogSampled, watchdogDelay: saved.WatchdogDelayMicros}
 			if index, exists := seen[key(s)]; exists {
 				// Live and saved views can overlap. The archive already knows its
@@ -536,7 +537,7 @@ func writeStallEvidence(b *reportWriter, stalls []reportStall) {
 			if shown == 10 {
 				return
 			}
-			if (len(s.stack) > 0) != traced || (!traced && s.context == nil && !s.watchdogSampled) {
+			if (len(s.stack) > 0) != traced || (!traced && s.context == nil && !s.watchdogSampled && s.stackNote == "") {
 				continue
 			}
 			if shown == 0 {
@@ -552,6 +553,9 @@ func writeStallEvidence(b *reportWriter, stalls []reportStall) {
 			b.line("- Build: %s", cell(shortID(s.build)))
 			if s.watchdogSampled {
 				b.line("- Watchdog wake-up delay: %s", FormatMicros(s.watchdogDelay))
+			}
+			if !traced && s.stackNote != "" {
+				b.line("- No stack: %s", cell(s.stackNote))
 			}
 			if c := s.context; c != nil {
 				b.line("- Nearby sample: %s–%s UTC", c.From.UTC().Format(stallClock), c.Until.UTC().Format(stallClock))

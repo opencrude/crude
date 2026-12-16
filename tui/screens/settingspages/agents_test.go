@@ -79,6 +79,11 @@ func TestAgentCatalogCreatesStructuredProfilesWithoutMutatingDefaults(t *testing
 	if _, ok := defaults.Agents.AgentProfiles["review-specialist"]; ok {
 		t.Fatal("editing preferences mutated the saved defaults")
 	}
+	c.table.SelectIndex(len(c.table.Rows()) - 1)
+	remove := settingsPrompt(t, c.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.remove"}))
+	if remove.ID != "review-specialist" || !s.PromptRelevant(remove) {
+		t.Fatal("a newly created agent could not be removed")
+	}
 	c.begin("role/default", false)
 	c.draft.SetValue("agent-instructions", ui.StringValue("Updated system prompt"))
 	c.draft.SetValue(fieldMultiAgent, ui.StringValue("on"))
@@ -91,6 +96,49 @@ func TestAgentCatalogCreatesStructuredProfilesWithoutMutatingDefaults(t *testing
 	}
 	if m.AppSettings().Agents.Categories["default"].Instructions != "Updated system prompt" {
 		t.Fatal("built-in role prompt edit was lost")
+	}
+}
+
+func TestAgentRemovalKeepsCatalogAndChecksTarget(t *testing.T) {
+	cfg := accountSettingsFixture()
+	cfg.Agents.AgentProfiles = map[string]setting.AgentProfile{
+		"review": {Category: "crafter", AllowedTools: []string{"read_file"}},
+	}
+	m := newTestModel(t, cfg)
+	m.SelectPage(PageAgents)
+	s := NewSurface(theme.DefaultDark(), m)
+	c := s.agents
+	c.table.SelectIndex(len(c.table.Rows()) - 1)
+	paint := func() string { return bufferPlain(paintAccountSurface(t, s, 40, 18)) }
+	before := paint()
+	result := c.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.remove"})
+	if after := paint(); before != after || strings.Contains(after, "Keep agent") {
+		t.Fatalf("Remove replaced the catalog actions:\n%s", after)
+	}
+	msg := settingsPrompt(t, result)
+	if msg.ID != "review" || !s.PromptRelevant(msg) || len(m.agents.AgentProfiles) != 1 {
+		t.Fatal("removal did not request a decision for review")
+	}
+	c.table.SelectIndex(0)
+	if s.PromptRelevant(msg) || c.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.remove"}).Cmd != nil {
+		t.Fatal("the removal followed the selection to a built-in role")
+	}
+	menu := s.RowMenu(s.rowTarget("profile/review"), func(r ui.EventResult) { result = r }, nil)
+	result = ui.EventResult{}
+	for _, section := range menu.Sections {
+		for _, item := range section.Items {
+			if item.Label == "Remove agent…" {
+				item.Action()
+			}
+		}
+	}
+	msg = settingsPrompt(t, result)
+	if msg.ID != "review" || !s.PromptRelevant(msg) {
+		t.Fatal("row menu did not target the clicked profile")
+	}
+	m.agents.AgentProfiles["review"].AllowedTools[0] = "list_directory"
+	if s.PromptRelevant(msg) {
+		t.Fatal("a stale prompt could remove a changed profile")
 	}
 }
 

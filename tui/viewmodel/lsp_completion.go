@@ -429,6 +429,7 @@ func (m *App) syncCompletion() tea.Cmd {
 		return nil
 	}
 	s.screen = completion.New(m.Theme, set.ID, entries, caption)
+	s.screen.SetProjectPaths(m.fileLabels().Paths)
 	s.screen.SetPictures(m.images.pictures.chat)
 	s.screen.SetClipboardCopy(m.clipboardCopyCommand)
 	s.screen.SetAcceptance(m.ws.LSPMgr().Settings().CompletionAcceptance())

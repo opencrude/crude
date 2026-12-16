@@ -1,7 +1,6 @@
 package activitylist
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -255,7 +254,7 @@ type ViewState struct {
 }
 
 // ViewState returns the filter, selection and scroll offset of the view. The
-// offset is the first section's; the selection is the keyboard cursor's row.
+// offset is the first scrollable body's; the selection is the keyboard cursor's row.
 func (s *Screen) ViewState() ViewState {
 	state := ViewState{Filter: s.filter.Value(), Offset: s.list.inner.Scroll().Offset()}
 	if selected, ok := s.list.active().list.Selected(); ok && !s.list.onHeader {
@@ -372,20 +371,30 @@ func (s *Screen) applyFilter() {
 	s.list.settleCursor()
 }
 
-// matchingRows keeps ancestors of matching tree rows so the search result
-// still identifies their parents. Reverse traversal sees descendants first.
+// matchingRows presents hits, not unrelated branches. Keep ancestry on the
+// hit itself: tree connectors would point at the wrong parent after ranking.
 func matchingRows(source []ui.ListItem, query textsearch.ListQuery) []ui.ListItem {
 	items := make([]ui.ListItem, 0, len(source))
-	needDepth := -1
-	for _, item := range slices.Backward(source) {
-
-		needed := needDepth >= 0 && item.Depth < needDepth
-		if item.Selectable() && (needed || matches(item, query)) {
+	var parents []string
+	nested := false
+	for _, item := range source {
+		parents = parents[:min(max(0, item.Depth), len(parents))]
+		if item.Selectable() && matches(item, query) {
+			if len(parents) > 0 {
+				nested = true
+				item.Subtitle = strings.Join(parents, " › ")
+			}
+			item.Foldable = false
 			items = append(items, item)
-			needDepth = item.Depth
+		}
+		parents = append(parents, item.Label)
+	}
+	if nested {
+		textsearch.SortTree(items, func(i int) int { return items[i].Depth }, nil)
+		for i := range items {
+			items[i].Depth = 0
 		}
 	}
-	slices.Reverse(items)
 	return items
 }
 

@@ -147,6 +147,33 @@ func TestTreeDragCancelAndInvalidDropsChangeNothing(t *testing.T) {
 	requireFile(t, filepath.Join(root, "src", "main.go"), "package main\n")
 }
 
+func TestTreeSearchShallowFirstFromFilterToEditor(t *testing.T) {
+	for _, width := range []int{80, 160} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			app, root := treeActionsApp(t)
+			app.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+			app.setFocusTree()
+			app.rootHost.Focus(shelltree.FilterID)
+			for _, ch := range "txt" {
+				_, cmd := app.Update(tea.KeyPressMsg{Code: ch, Text: string(ch)})
+				runAppCommand(t, app, cmd)
+				_ = app.View()
+			}
+			_, near := editorTreePoint(t, app, "notes.txt")
+			_, deep := editorTreePoint(t, app, "guide.txt")
+			tree, _ := app.rootHost.ScreenRect(shelltree.TreeID)
+			if near != tree.Y || deep <= near {
+				t.Fatalf("tree starts at %d, notes.txt at %d, manual/guide.txt at %d", tree.Y, near, deep)
+			}
+			_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			runAppCommand(t, app, cmd)
+			if app.EditorState.Tabs[filepath.Join(root, "notes.txt")] == nil {
+				t.Fatal("Enter did not open the first painted match")
+			}
+		})
+	}
+}
+
 // A short click still opens the file; only movement starts a drag.
 func TestTreeClickStillOpensFile(t *testing.T) {
 	app, root := treeActionsApp(t)

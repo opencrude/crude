@@ -92,6 +92,10 @@ func (e *LinkElement) renderHrefPart(w io.Writer, ctx RenderContext) error {
 		if !e.LiteralURL {
 			href = resolveRelativeURL(e.BaseURL, href)
 		}
+		if label := ctx.options.LinkLabel; label != nil {
+			decoration, text := label(href)
+			prefix, href = prefix+decoration, text
+		}
 		token := e.hyperlink + href + e.resetHyperlink
 		el := &BaseElement{
 			Token:  token,

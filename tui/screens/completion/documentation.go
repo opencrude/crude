@@ -25,6 +25,7 @@ type documentation struct {
 	screen   *Screen
 	th       *theme.Theme
 	pictures chatprojection.PictureSource
+	paths    *rendering.ProjectPaths
 	// rows are laid out for one entry at one width, when layout asks.
 	valid      bool
 	width      int
@@ -36,6 +37,15 @@ type documentation struct {
 }
 
 var documentationSources atomic.Uint64
+
+// SetProjectPaths binds documentation links without changing the completion text.
+func (s *Screen) SetProjectPaths(paths *rendering.ProjectPaths) {
+	if s.text.paths != paths {
+		s.text.paths = paths
+		s.text.invalidate()
+		s.contentRev++
+	}
+}
 
 func newDocumentation(th *theme.Theme, screen *Screen) *documentation {
 	reader := shellchat.NewWithID(th, TextID)
@@ -74,7 +84,7 @@ func (d *documentation) rowsFor(width int) []chatprojection.PaintLine {
 		source = watch
 	}
 	e, selected := d.screen.Entry(d.screen.SelectedID())
-	d.rows = entryRows(e, selected, width, d.th, source)
+	d.rows = entryRows(e, selected, width, d.th, source, d.paths)
 	d.plain = make([]string, len(d.rows))
 	for i, row := range d.rows {
 		d.plain[i] = row.PlainText()
@@ -87,7 +97,7 @@ func (d *documentation) rowsFor(width int) []chatprojection.PaintLine {
 // entryRows lays out one entry: its label, detail and state, then its
 // documentation. Markdown documentation renders as Markdown; plain
 // documentation keeps its text and gets the links it names.
-func entryRows(e Entry, selected bool, width int, th *theme.Theme, pictures chatprojection.PictureSource) []chatprojection.PaintLine {
+func entryRows(e Entry, selected bool, width int, th *theme.Theme, pictures chatprojection.PictureSource, paths *rendering.ProjectPaths) []chatprojection.PaintLine {
 	if !selected {
 		return chatprojection.TextRows("No completion selected.", width, nil)
 	}
@@ -101,6 +111,7 @@ func entryRows(e Entry, selected bool, width int, th *theme.Theme, pictures chat
 	rows := chatprojection.TextRows(strings.Join(head, "\n"), width, nil)
 	rows = append(rows, chatprojection.MarkdownBlockSeparator(width))
 	doc := literal(e.Documentation)
+	labels := ui.FileLabels{Paths: paths, Tokens: ui.NewTokenSet(th)}
 	switch {
 	case strings.TrimSpace(doc) == "":
 		return append(rows, chatprojection.TextRows("No documentation available.", width, nil)...)
@@ -108,9 +119,9 @@ func entryRows(e Entry, selected bool, width int, th *theme.Theme, pictures chat
 		if th == nil {
 			th = theme.DefaultDark()
 		}
-		return append(rows, chatprojection.MarkdownRows(rendering.MakeMdRenderer(width, th), ui.NewTokenSet(th), doc, rendering.MarkdownLinks{}, pictures, width)...)
+		return append(rows, chatprojection.MarkdownRows(rendering.MakeProjectMarkdown(width, th, labels.LinkLabel), labels.Tokens, doc, rendering.MarkdownLinks{}, pictures, width)...)
 	default:
-		return append(rows, chatprojection.TextRows(strings.Trim(doc, "\r\n"), width, nil)...)
+		return append(rows, chatprojection.ProjectTextRows(strings.Trim(doc, "\r\n"), width, nil, labels)...)
 	}
 }
 

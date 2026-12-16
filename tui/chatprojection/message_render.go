@@ -78,7 +78,7 @@ type renderContext struct {
 	isLastMsg     bool
 	phase         string
 	mdRenderer    *rendering.MarkdownRenderer
-	projectPaths  *tools.ProjectPaths
+	projectPaths  *rendering.ProjectPaths
 	// pictures prepares the images that a message names; notePictures
 	// records the message, so it renders again when its pictures change.
 	pictures     PictureSource
@@ -312,7 +312,7 @@ func (ml *messageLines) appendCollaborationBody(source, id string, ctx renderCon
 // rail. Expansion adds the delivery details, without the message again.
 func renderSentMessage(msg conversation.ChatMessage, body string, ctx renderContext) messageLines {
 	var ml messageLines
-	for _, line := range buildProjectToolTitleLines(msg, conversation.ToolPreviewDone, ctx.spinFrame, ctx.innerW, ctx.disclosure, ctx.projectPaths) {
+	for _, line := range buildProjectToolTitleLines(msg, conversation.ToolPreviewDone, ctx.spinFrame, ctx.innerW, ctx.disclosure, ui.FileLabels{Paths: ctx.projectPaths, Tokens: ctx.tokens}) {
 		ml.lines = append(ml.lines, line.PlainText())
 		ml.native = append(ml.native, line)
 	}
@@ -445,7 +445,7 @@ func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext) mess
 		if msg.ThinkingDisplay.Kind.HasCompactPreview() && !plainMarkdown(ctx.markdownContent(msg)) {
 			md = ctx.mdRenderer
 			if md == nil {
-				md = rendering.MakeMdRenderer(max(20, ctx.contentWidth), ctx.th)
+				md = rendering.MakeProjectMarkdown(max(20, ctx.contentWidth), ctx.th, ui.FileLabels{Paths: ctx.projectPaths, Tokens: ctx.tokens}.LinkLabel)
 			}
 		}
 		body := ctx.thoughtRows(msg, md)
@@ -912,7 +912,7 @@ func renderMessageContent(msg conversation.ChatMessage, ctx renderContext, suppr
 				break
 			}
 		}
-		ml = renderProjectToolMessageLines(msg, ctx.th, ctx.contentWidth, ctx.innerW, ctx.spinFrame, ctx.chatHeight, ctx.phase, ctx.disclosure, ctx.projectPaths)
+		ml = renderProjectToolMessageLines(msg, ctx.contentWidth, ctx.innerW, ctx.spinFrame, ctx.chatHeight, ctx.phase, ctx.disclosure, ui.FileLabels{Paths: ctx.projectPaths, Tokens: ctx.tokens})
 	case conversation.RoleError:
 		ml = renderErrorMessage(msg, ctx)
 	case conversation.RoleStatus:

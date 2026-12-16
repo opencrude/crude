@@ -12,8 +12,9 @@ import (
 // TextLink is a link that plain text names: the byte range [Start, End) of
 // the text and its destination.
 type TextLink struct {
-	Start, End int
-	Link       *cell.Link
+	Start, End  int
+	OriginalEnd int // before an optional file-label projection
+	Link        *cell.Link
 }
 
 // WebLinks returns the web addresses in text, in order. It finds addresses

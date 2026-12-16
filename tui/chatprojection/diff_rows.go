@@ -97,13 +97,13 @@ func BuildDiffRows(raw string, maxLines, maxWidth int) []PaintLine {
 // When expanded is false the preview is budgeted and a "+N more changes"
 // footer reports the hidden remainder.
 func BuildBandedDiffRows(raw string, textWidth, totalWidth int, expanded bool) []PaintLine {
-	rows, _ := buildBandedDiffRows(raw, textWidth, totalWidth, expanded)
+	rows, _ := buildBandedDiffRows(raw, textWidth, totalWidth, expanded, ui.FileLabels{})
 	return rows
 }
 
 // buildBandedDiffRows also reports whether syntax colors are still being
 // prepared off the UI goroutine; such rows paint uncolored until then.
-func buildBandedDiffRows(raw string, textWidth, totalWidth int, expanded bool) ([]PaintLine, bool) {
+func buildBandedDiffRows(raw string, textWidth, totalWidth int, expanded bool, labels ui.FileLabels) ([]PaintLine, bool) {
 	files := tools.ParseUnifiedDiffStruct(raw)
 	if len(files) == 0 {
 		return nil, false
@@ -141,8 +141,13 @@ func buildBandedDiffRows(raw string, textWidth, totalWidth int, expanded bool) (
 			owner = append(owner, -1)
 		}
 		if len(files) > 1 && file.Path != "" && !full() {
-			all = append(all, buildDiffFileTransitionRow(file.Path))
-			owner = append(owner, -1)
+			for _, heading := range diffFileHeadings(file.Path, totalWidth, labels) {
+				if full() {
+					break
+				}
+				all = append(all, heading)
+				owner = append(owner, -1)
+			}
 		}
 		rows = normalizeDiffPresentationRows(rows)
 		maxNumWidth := 1
@@ -504,11 +509,41 @@ func buildDiffGutterBlank() PaintLine {
 	return PaintLine{Spans: []RowSpan{{Text: "│ ", Role: ui.ColorMuted}}}
 }
 
-func buildDiffFileTransitionRow(path string) PaintLine {
-	return PaintLine{Spans: []RowSpan{
-		{Text: "│   ", Role: ui.ColorMuted},
-		{Text: path, Role: ui.ColorDiffFile, Attr: cell.AttrBold},
-	}}
+// diffFileHeadings changes only the label. The lexer and the link retain
+// the original filename, including when a long path wraps across rows.
+func diffFileHeadings(path string, width int, labels ui.FileLabels) []PaintLine {
+	// Diff names are literal, not URL-encoded Markdown destinations.
+	target := strings.ReplaceAll(strings.ReplaceAll(path, "%", "%25"), "#", "%23")
+	link := cell.NewLink(target, "")
+	if !link.File() || path == "/dev/null" {
+		link = nil
+	}
+	action := ui.LinkAction(link)
+	prefix := "│   "
+	if width <= toolBodyGutterWidth {
+		prefix = ""
+	}
+	room := max(1, width-rendering.VisibleWidth(prefix))
+	glyph, ink := labels.Tokens.FileIcon(path)
+	gap := rendering.VisibleWidth(glyph) + 1
+	if glyph == "" || gap >= room {
+		gap = 0
+	}
+	name := rendering.SanitizeForTerminal(labels.Paths.Relative(path))
+	var rows []PaintLine
+	for _, part := range rendering.WordWrapRanges(name, room-gap) {
+		spans := []RowSpan{{Text: prefix, Role: ui.ColorMuted}}
+		if gap > 0 {
+			if len(rows) == 0 {
+				spans = append(spans, RowSpan{Text: glyph + " ", FGSet: true, FGColor: ink, Link: link, Action: action})
+			} else {
+				spans[0].Text += strings.Repeat(" ", gap)
+			}
+		}
+		spans = append(spans, RowSpan{Text: name[part.Start:part.End], Role: ui.ColorDiffFile, Attr: cell.AttrBold, Link: link, Action: action})
+		rows = append(rows, PaintLine{Spans: spans})
+	}
+	return rows
 }
 
 // buildDiffEllipsisRow returns an untinted "···" elision row.

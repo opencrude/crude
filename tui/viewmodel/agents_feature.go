@@ -14,7 +14,7 @@ type agentsFeature struct {
 	// The Agents view's open sections for this attachment, its section specs
 	// published every frame, and the cached Previous agents rows.
 	accordion            agentSectionState
-	sectionSpecs         [2]activitylist.Section
+	sectionSpecs         [3]activitylist.Section
 	folded               map[string]bool // explicit fold decisions; absent follows descendant activity
 	foldRevision         uint64
 	pendingOrchestrators map[string]paneMenuOwner

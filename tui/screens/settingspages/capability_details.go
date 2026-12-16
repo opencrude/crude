@@ -71,7 +71,7 @@ func (catalog *capabilityCatalog) syncModel() {
 	catalog.preview = make(map[string]CapabilityResultMsg)
 	catalog.files = make(map[string][]string)
 	catalog.resultSeen, catalog.seen = 0, 0
-	catalog.message, catalog.nextOpen = "", nil
+	catalog.message = ""
 	catalog.acquisition = nil
 	catalog.setTabs()
 	catalog.restoreFilter()

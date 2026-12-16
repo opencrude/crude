@@ -10,10 +10,12 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/core/shellport"
 	"crude/internal/providersim"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/accounting"
+	"crude/types/setting"
 	"crude/workspace"
 )
 
@@ -122,6 +124,44 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 	}
 	if got := model.ValueForTest(model.SelectedCategory(), "plan-reset-outcome"); got != "Used. 2 limits are free again." {
 		t.Fatalf("Last reset = %q", got)
+	}
+}
+
+type usageSettingsCounter struct {
+	shellport.Workspace
+	reads int
+}
+
+func (c *usageSettingsCounter) AppDefaults() setting.App {
+	c.reads++
+	return c.Workspace.AppDefaults()
+}
+
+func TestUsageRingTicksReuseSettings(t *testing.T) {
+	app := newFullTestApp(t)
+	ws := wsOf(app)
+	ws.RootPath = t.TempDir()
+	port := &usageSettingsCounter{Workspace: app.ws}
+	app.ws = port
+	for _, show := range []bool{true, false} {
+		cfg := ws.AppDefaults()
+		cfg.UI.ShowUsageRing = &show
+		cfg.Accounts = map[string]provider.Account{
+			"test": {ID: "test", OAuth: &provider.OAuthCredentials{}, Connection: provider.DefaultTemplates()["chatgpt"]},
+		}
+		ws.SetAppDefaults(cfg)
+		app.syncHeaderUsage()
+		reads := port.reads
+		start := time.Now()
+		for i := range 120 {
+			cmd := app.headerUsageTick(start.Add(time.Duration(i) * time.Second))
+			if (cmd != nil) != (show && i == 0) {
+				t.Fatalf("show=%v tick=%d: unexpected request", show, i)
+			}
+		}
+		if port.reads != reads {
+			t.Fatalf("show=%v: ticks copied settings %d times", show, port.reads-reads)
+		}
 	}
 }
 
@@ -265,6 +305,15 @@ func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
 	if seg, _ := app.errandHeaderSegment(); !cancelled || seg.Ring.Known || len(app.usageSection().Items) != 0 || old.remaining != -1 {
 		t.Fatal("removed sign-in still affected the header")
 	}
+	cfg.Accounts["new"] = provider.Account{ID: "new", Label: "New provider", OAuth: &provider.OAuthCredentials{}}
+	for _, show := range []bool{false, true, false} {
+		cfg.UI.ShowUsageRing = &show
+		wsOf(app).SetAppDefaults(cfg)
+		app.syncHeaderUsage()
+		if selected := app.errand.usage.selected; (selected != nil) != show || selected == old {
+			t.Fatalf("usage roster did not follow Appearance: show=%t", show)
+		}
+	}
 }
 
 // With the usage ring off in Appearance, the star has no ring and no OAuth
@@ -284,11 +333,14 @@ func TestUsageRingOffStopsEveryHeaderUsageRead(t *testing.T) {
 	app := shell.app
 	app.Update(tea.WindowSizeMsg{Width: 132, Height: 38})
 	app.paintShellFrame()
-	if app.usageRingShown() {
+	if app.ws.AppDefaults().UI.ShowUsageRingOrDefault() {
 		t.Fatal("the Appearance choice did not reach the shell")
 	}
 	for range 3 {
 		runAppCommand(t, app, app.headerUsageTick(time.Now().Add(24*time.Hour)))
+	}
+	if !app.errand.usage.initialized || len(app.errand.usage.accounts) != 0 {
+		t.Fatal("disabled usage was not retained as an empty roster")
 	}
 	r := app.headerActionRect(errandHeaderAction)
 	if r.Empty() {

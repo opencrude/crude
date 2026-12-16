@@ -46,6 +46,7 @@ func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
 			{statuscenter.AgentChildren, head, true}, {statuscenter.AgentRetrying, head, true},
 			{statuscenter.AgentRecovering, head, true}, {statuscenter.AgentQuestion, "\uf128", false},
 			{statuscenter.AgentApproval, "\uea6c", false}, {statuscenter.AgentFailed, "\uf00d", false},
+			{statuscenter.AgentBackground, ui.TerminalIcon.Nerd, false},
 			{statuscenter.AgentCompleted, "\ueab2", false}, {statuscenter.AgentCancelled, "\uf04d", false},
 		} {
 			wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "alpha"}, Phase: tc.phase})

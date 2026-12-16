@@ -179,9 +179,11 @@ const (
 	AgentNeedsAttention   AgentPhase = "needs_attention"
 	AgentInterrupted      AgentPhase = "interrupted"
 	AgentCancelling       AgentPhase = "cancelling"
-	AgentCompleted        AgentPhase = "completed"
-	AgentCancelled        AgentPhase = "cancelled"
-	AgentFailed           AgentPhase = "failed"
+	// AgentBackground has finished its turn but still owns running commands.
+	AgentBackground AgentPhase = "background"
+	AgentCompleted  AgentPhase = "completed"
+	AgentCancelled  AgentPhase = "cancelled"
+	AgentFailed     AgentPhase = "failed"
 )
 
 type AgentStatusSnapshot struct {

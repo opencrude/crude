@@ -182,9 +182,12 @@ func TestBlocksStartOnTheirSourceLines(t *testing.T) {
 // the heading's line.
 func TestDocumentLinksResolveFromTheFile(t *testing.T) {
 	doc := NewProjector(nil).render(Request{Text: fixture, Width: 100, Theme: theme.DefaultDark(),
-		Links: rendering.MarkdownLinks{Base: "C:/work/notes", Self: "C:/work/notes/README.md"}})
+		Links: rendering.MarkdownLinks{Base: "C:/work/notes", Self: "C:/work/notes/README.md", Project: rendering.NewProjectPaths(`C:\work`)}})
 	targets := map[string]bool{}
 	for _, row := range documentRows(doc) {
+		if strings.Contains(row.PlainText(), "C:/work/") {
+			t.Fatalf("absolute preview label: %s", row.PlainText())
+		}
 		for _, span := range row.Spans {
 			if span.Link != nil {
 				targets[span.Link.Target()] = true

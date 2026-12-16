@@ -5,13 +5,15 @@ package navigation
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/fileicons"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -44,6 +46,7 @@ type CloseMsg struct{ Target *Screen }
 type Screen struct {
 	ui.Base
 	tokens    *ui.TokenSet
+	paths     *rendering.ProjectPaths
 	list      *ui.List
 	scrollbar *ui.ScrollbarControl
 	text      *reader
@@ -114,6 +117,9 @@ func (s *Screen) SetError(message string) {
 	s.setText(message)
 }
 
+// SetProjectPaths uses the attached workspace, not a nested server root.
+func (s *Screen) SetProjectPaths(paths *rendering.ProjectPaths) { s.paths = paths }
+
 // SetResult shows the targets of a result, or an error when the result is invalid.
 func (s *Screen) SetResult(result insight.LSPNavigation) {
 	if !validResult(result) {
@@ -133,11 +139,15 @@ func (s *Screen) SetResult(result insight.LSPNavigation) {
 	}
 	s.hasResult = true
 	if len(result.Targets) > 0 {
+		paths := s.paths
+		if paths == nil {
+			paths = rendering.NewProjectPaths(result.Boundary.Context.Root)
+		}
 		items := make([]ui.ListItem, 0, len(result.Targets))
 		for index, target := range result.Targets {
 			items = append(items, ui.ListItem{
 				ID: fmt.Sprint(index), Payload: index,
-				Label: rowLabel(target), Detail: rowDetail(result.Boundary.Context.Root, target),
+				Label: rowLabel(target), FilePath: target.Path, Detail: rowDetail(paths, target),
 				Disabled: !canOpen(target),
 			})
 		}
@@ -154,22 +164,17 @@ func rowLabel(target insight.LSPNavigationTarget) string {
 	if name == "" {
 		return target.URI + ":" + place
 	}
-	return filepath.Base(name) + ":" + place
+	return fileicons.Base(name) + ":" + place
 }
 
-func rowDetail(root string, target insight.LSPNavigationTarget) string {
-	dir := filepath.Dir(target.Path)
-	if root != "" {
-		if rel, err := filepath.Rel(root, dir); err == nil && !strings.HasPrefix(rel, "..") {
-			dir = rel
-		}
-	}
+func rowDetail(paths *rendering.ProjectPaths, target insight.LSPNavigationTarget) string {
+	dir := path.Dir(strings.ReplaceAll(paths.Relative(target.Path), `\`, "/"))
 	detail := rowNote(target)
 	if target.Path != "" && dir != "." && dir != "" {
 		if detail != "" {
 			detail += " · "
 		}
-		detail += filepath.ToSlash(dir)
+		detail += dir
 	}
 	return detail
 }
@@ -220,7 +225,7 @@ func (s *Screen) DefaultFocus() ui.ComponentID {
 
 func (s *Screen) setText(value string) {
 	s.text.CancelPointerCapture()
-	s.text.SetValue(value)
+	s.text.SetLinkedValue(value, s.paths)
 	s.text.SetCursorFlat(0)
 	s.text.SetScrollOffset(0)
 }

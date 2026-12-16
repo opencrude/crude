@@ -79,7 +79,7 @@ shell can take over.
 | Needs your answer | `NeedsAction` in a question | Every agent, children too |
 | Needs your approval | `NeedsAction` in an approval | Every agent, children too |
 | Stopped | `needs_attention`, `interrupted`, `failed` | Agents the user started (no parent), not the workspace Errand |
-| Finished | `completed` | Agents the user started, not the workspace Errand |
+| Finished | `completed` | Agents the user started, not the workspace Errand. A turn with commands still running is not finished news. |
 
 Each kind has its own switch in Settings; a switched-off kind is never news.
 

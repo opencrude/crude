@@ -468,7 +468,7 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool, key re
 // markdown returns the Markdown renderer for width.
 func (s *Screen) markdown(width int) *rendering.MarkdownRenderer {
 	if s.md == nil || s.mdWidth != width {
-		s.md, s.mdWidth = rendering.MakeMdRenderer(width, s.th), width
+		s.md, s.mdWidth = rendering.MakeProjectMarkdown(width, s.th, ui.FileLabels{Paths: s.projectPaths, Tokens: s.tokens}.LinkLabel), width
 	}
 	return s.md
 }

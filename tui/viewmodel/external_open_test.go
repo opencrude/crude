@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/filepicker"
+	"crude/workspace/document"
 )
 
 func TestExternalFileShortcutOpensAndSavesWithoutChangingWorkspace(t *testing.T) {
@@ -68,6 +69,38 @@ func TestExternalFileShortcutOpensAndSavesWithoutChangingWorkspace(t *testing.T)
 	}
 }
 
+func TestLargeFileOffersRevealWithoutLaunchingFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "app release.apk")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, document.MaxBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	m := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://unused.invalid"), root).app
+	calls := recordDesktopLauncher(t, m)
+	for _, width := range []int{120, 50} {
+		paneJourneySize(m, width, 22)
+		runAppCommand(t, m, m.openPaneFilesChecked(t.Context(), []string{filepath.Base(path)}, m.Win.ActiveGroup(), true))
+		paint := paintedOperationIssue(t, m)
+		if !strings.Contains(paint, "16 MiB") || strings.Contains(paint, "number of") || !strings.Contains(paint, treeRevealLabel()) {
+			t.Fatalf("wrong size explanation or missing reveal:\n%s", paint)
+		}
+		requireNoDesktopLaunch(t, calls)
+		if width == 120 {
+			rowJourneyKey(t, m, tea.KeyEnter)
+			requireNoDesktopLaunch(t, calls)
+			continue
+		}
+		rowJourneyKey(t, m, tea.KeyLeft)
+		rowJourneyKey(t, m, tea.KeyEnter)
+		if got := requireDesktopLaunch(t, calls, true); filepath.Clean(got) != path {
+			t.Fatalf("revealed %q instead of %q", got, path)
+		}
+	}
+}
+
 func TestExternalMixedSelectionReportsEachFailure(t *testing.T) {
 	dir := t.TempDir()
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://unused.invalid"), t.TempDir())
@@ -103,6 +136,9 @@ func TestExternalMixedSelectionReportsEachFailure(t *testing.T) {
 		t.Fatal("the failed items were not shown together")
 	}
 	summary := m.issues.owner.screen.Issue().Summary
+	if m.issues.owner.action.run != nil {
+		t.Fatal("a batch failure chose a file to reveal without a selection")
+	}
 	for _, part := range []string{"bad.bin", "binary", "gone.txt", "cannot find", "broken.png", "image"} {
 		if !strings.Contains(summary, part) {
 			t.Fatalf("missing %q in %s", part, summary)

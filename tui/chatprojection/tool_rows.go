@@ -6,9 +6,7 @@ import (
 
 	toolargs "crude/agent/tools"
 	"crude/tui/cell"
-	"crude/tui/fileicons"
 	"crude/tui/rendering"
-	"crude/tui/theme"
 	"crude/tui/tools"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
@@ -19,9 +17,9 @@ func toolRowFrameSensitive(msg conversation.ChatMessage) bool {
 	return (msg.ToolStatus == "streaming" || msg.ToolStatus == "calling") && msg.ToolPreviewPhase != conversation.ToolPreviewDone && msg.ToolPreviewPhase != conversation.ToolPreviewError
 }
 
-func buildProjectToolTitleLine(msg conversation.ChatMessage, titlePhase string, spinFrame int, paths *tools.ProjectPaths) PaintLine {
+func buildProjectToolTitleLine(msg conversation.ChatMessage, titlePhase string, spinFrame int, labels ui.FileLabels) PaintLine {
 	title := tools.BuildToolTitle(msg, titlePhase)
-	title.Operand = paths.ToolOperand(&msg, title.Operand)
+	title.Operand = tools.ToolOperand(labels, &msg, title.Operand)
 	isActive := toolRowFrameSensitive(msg)
 	settled := msg.ToolPreviewPhase == conversation.ToolPreviewDone || msg.ToolPreviewPhase == conversation.ToolPreviewError
 	return paintToolTitle(title, msg.ToolStatus, isActive, settled, spinFrame, tools.PermTagSuffix(msg.PermTag))
@@ -69,13 +67,13 @@ func paintToolTitle(title tools.ToolTitle, status string, active, settled bool, 
 	return PaintLine{Spans: spans}
 }
 
-func buildProjectToolTitleLines(msg conversation.ChatMessage, phase string, frame, width int, disclosure DisclosureState, paths *tools.ProjectPaths) []PaintLine {
+func buildProjectToolTitleLines(msg conversation.ChatMessage, phase string, frame, width int, disclosure DisclosureState, labels ui.FileLabels) []PaintLine {
 	titleMessage := msg
 	if disclosure == DisclosureExpanded && proseFailure(msg) {
 		titleMessage.Content = ""
 		titleMessage.ToolOutcome.Summary = ""
 	}
-	header := buildProjectToolTitleLine(titleMessage, phase, frame, paths)
+	header := buildProjectToolTitleLine(titleMessage, phase, frame, labels)
 	var suffix []RowSpan
 	// An answered question shows its answers either way: it offers to open
 	// only when its preview leaves out text.
@@ -227,7 +225,7 @@ func isToolRichBody(msg conversation.ChatMessage, resultContent string) bool {
 	return tools.IsPatchCardTool(msg.ToolName) && tools.IsDiffContent(resultContent)
 }
 
-func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme, contentWidth, innerW, spinFrame, height int, phase string, disclosure DisclosureState, paths *tools.ProjectPaths) messageLines {
+func renderProjectToolMessageLines(msg conversation.ChatMessage, contentWidth, innerW, spinFrame, height int, phase string, disclosure DisclosureState, labels ui.FileLabels) messageLines {
 	commandResult, commandOK := toolargs.ParseCommandResult(msg.ToolName, msg.Content)
 	if commandOK {
 		if commandResult.Cancelled {
@@ -254,7 +252,7 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme
 	var out messageLines
 	out.frameSensitive = toolRowFrameSensitive(msg)
 	expanded := disclosure == DisclosureExpanded
-	for _, line := range buildProjectToolTitleLines(msg, titlePhase, spinFrame, innerW, disclosure, paths) {
+	for _, line := range buildProjectToolTitleLines(msg, titlePhase, spinFrame, innerW, disclosure, labels) {
 		out.lines = append(out.lines, line.PlainText())
 		out.native = append(out.native, line)
 	}
@@ -303,7 +301,7 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme
 			case tools.IsPlanTool(msg.ToolName) && msg.ToolOutcome.Code == "no_active_plan":
 				// The owner supplied an empty, successful lookup, not a plan card.
 			case isToolRichBody(msg, resultContent):
-				out.appendRichToolBody(msg, resultContent, th, contentWidth, innerW, expanded)
+				out.appendRichToolBody(msg, resultContent, labels, contentWidth, innerW, expanded)
 			case tools.IsSummaryOnlyTool(msg.ToolName) && !expanded:
 				// title only
 			case isCompactEvidenceTool(msg.ToolName) && !expanded:
@@ -324,7 +322,7 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme
 			prose := msg
 			prose.Content = prefix
 			out.appendPlainToolBody(msg.ToolName, prose.Content, innerW, height, false, true)
-			out.appendRichToolBody(msg, msg.Content, th, contentWidth, innerW, true)
+			out.appendRichToolBody(msg, msg.Content, labels, contentWidth, innerW, true)
 		} else if msg.Content != "" {
 			if tools.IsPlanTool(msg.ToolName) && strings.HasPrefix(strings.TrimSpace(msg.Content), "{") {
 				out.appendStructuredToolBody(tools.BuildReadableResult(msg.Content), "", innerW, height, true)
@@ -552,11 +550,11 @@ func buildPlainToolResultLine(text string) PaintLine {
 	}}
 }
 
-func (ml *messageLines) appendRichToolBody(msg conversation.ChatMessage, resultContent string, th *theme.Theme, contentWidth, innerW int, expanded bool) {
+func (ml *messageLines) appendRichToolBody(msg conversation.ChatMessage, resultContent string, labels ui.FileLabels, contentWidth, innerW int, expanded bool) {
 	if tools.IsPlanTool(msg.ToolName) {
 		// Collapsed renders the windowed card around the live step; expanding
 		// is what reveals the full list, so the old first-N cut is gone.
-		nerd := th != nil && fileicons.NerdFont(th.Tree.Config.UseNerdFont)
+		nerd := labels.Tokens.NerdFont()
 		build := BuildPlanViewRows
 		if !expanded {
 			build = BuildPlanViewRowsCollapsed
@@ -574,7 +572,7 @@ func (ml *messageLines) appendRichToolBody(msg conversation.ChatMessage, resultC
 		}
 		return
 	}
-	diffRows, syntaxPending := buildBandedDiffRows(resultContent, contentWidth, innerW, expanded)
+	diffRows, syntaxPending := buildBandedDiffRows(resultContent, contentWidth, innerW, expanded, labels)
 	// Rows whose colors are still being lexed repaint on the next activity
 	// phase, like an animating row, and stop once the colors arrive.
 	ml.frameSensitive = ml.frameSensitive || syntaxPending

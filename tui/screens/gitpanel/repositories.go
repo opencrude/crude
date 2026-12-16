@@ -265,21 +265,23 @@ func (tab *repositoryTab) setItems(stable bool) {
 	match := textsearch.CompileFilter(query)
 	current := tab.owner.snapshot.RepositoryRoot
 	items := make([]ui.ListItem, 0, len(tab.rows))
-	currentIndex := -1
 	for _, row := range tab.rows {
 		if row.Root == "" || !match.Match(row.Path, row.Name, row.Branch) {
 			continue
 		}
-		if row.Root == current {
-			currentIndex = len(items)
-		}
 		items = append(items, ui.ListItem{ID: row.Root, Label: row.name(), Detail: repositoryLabel(row.Branch), Payload: row})
+	}
+	if query != "" {
+		textsearch.SortTree(items, func(i int) int {
+			return textsearch.FolderDepth(items[i].Payload.(RepositoryRow).Path)
+		}, nil)
 	}
 	tab.shown = len(items)
 	if len(items) == 0 {
 		items = append(items, ui.ListItem{ID: "", Label: tab.emptyText(query), Disabled: true})
 	}
 	if stable {
+		currentIndex := slices.IndexFunc(items, func(item ui.ListItem) bool { return current != "" && item.ID == current })
 		previous, had := tab.list.Selected()
 		tab.list.SetItemsStable(items)
 		switch {

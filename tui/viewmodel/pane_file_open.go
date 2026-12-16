@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/internal/clientstate"
 	"crude/text/indentation"
@@ -21,7 +22,6 @@ import (
 	"crude/tui/screens/markdownview"
 	"crude/tui/window"
 	"crude/types/insight"
-	"crude/types/statuscenter"
 	"crude/types/usertext"
 	"crude/workspace/document"
 	"crude/workspace/fileio"
@@ -313,6 +313,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 	}
 	opened := false
 	var failures, evidence []string
+	var revealPath string
 	failed := func(file paneFilePrepared, err error) {
 		if msg.restoring && msg.entryFile != file.requested {
 			return
@@ -333,6 +334,10 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if len(msg.files) == 1 && file.modelFile {
 			m.Feedback.NotifyErrorDetail(reason+" "+filepath.Base(path), err.Error())
 			return
+		}
+		var fault *coreprotocol.Fault
+		if errors.As(err, &fault) && fault.Code == coreprotocol.FaultFileNotEditable {
+			revealPath = path
 		}
 		failures = append(failures, path+"\n"+reason)
 		evidence = append(evidence, err.Error())
@@ -435,7 +440,11 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if len(failures) > 1 {
 			title = "Could not open these files"
 		}
-		m.presentOperationIssueWithEvidence(statuscenter.OperationIssue{Title: title, Summary: strings.Join(failures, "\n\n")}, strings.Join(evidence, "\n"))
+		prompt := operationIssuePrompt{Title: title, Summary: strings.Join(failures, "\n\n")}
+		if len(failures) == 1 && revealPath != "" && msg.attachmentCopy == "" {
+			prompt.action = m.failedFileAction(revealPath)
+		}
+		m.presentOperationIssuePrompt(prompt, strings.Join(evidence, "\n"))
 	}
 	if a := msg.attachment; a != nil && msg.attachmentCaption && opened && len(msg.files) == 1 {
 		if doc := m.EditorState.Tabs[msg.files[0].path]; doc != nil {

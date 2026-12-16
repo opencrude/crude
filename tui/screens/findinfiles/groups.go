@@ -38,8 +38,8 @@ type resultGroup struct {
 }
 
 // buildGroups groups results by file. Group order follows the first
-// occurrence in the score-sorted result list, so files with exact matches come
-// first. Within a group, exact matches come before fuzzy suggestions; each kind
+// occurrence in the depth-ranked result list. At each depth, files with exact
+// matches come first. Within a group, exact matches come before fuzzy suggestions; each kind
 // is ordered by line and column (filename-only rows first, since their line is
 // zero).
 func buildGroups(results []fileio.ProjectSearchMatch) []resultGroup {

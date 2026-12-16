@@ -49,6 +49,77 @@ func requestSettingsPrompt(t *testing.T, app *App, body *settingsui.WorkspaceSet
 	return msg
 }
 
+func TestSettingsAgentRemovalPrompt(t *testing.T) {
+	for _, size := range []ui.Size{{W: 152, H: 38}, {W: 50, H: 22}} {
+		app, _, _ := newSettingsPromptApp(t)
+		cfg := app.ws.AppDefaults()
+		cfg.UI.SettingsWindow = new(true)
+		cfg.Agents.AgentProfiles = map[string]setting.AgentProfile{"review": {Category: "crafter"}}
+		wsOf(app).SetAppDefaults(cfg)
+		app.Update(tea.WindowSizeMsg{Width: size.W, Height: size.H})
+		page, _ := app.openSettingsPage(settingsui.PageAgents, "")
+		app.View()
+		click := func(text string) {
+			t.Helper()
+			x, y := settingsTextCell(t, app, page, text)
+			ox, oy := app.panes.layout.windows[app.Win.ActiveGroup()].fw.Position()
+			rowJourneyClick(t, app, ox+x, oy+y, tea.MouseLeft)
+		}
+		click("review ·")
+		for _, key := range []rune{tea.KeyEnter, tea.KeyEsc, tea.KeyLeft} {
+			click("Remove")
+			if !app.settingsPromptOnTop() || app.settings.prompt.request.ID != "review" {
+				t.Fatalf("%v: Remove did not open a dialog over Settings", size)
+			}
+			frame := app.overlayHost.Window(ui.OverlaySettingsPrompt)
+			host := frame.Content.(*ui.ComponentWidget).Host()
+			if host.Focused() != ui.ConfirmButtonID(1) {
+				t.Fatal("Keep agent is not the default")
+			}
+			w, h := frame.Size()
+			buf := surface.NewCellBuffer(w, h)
+			host.Paint(buf)
+			if text := bufferPlain(buf); !strings.Contains(text, `"review"`) || !strings.Contains(text, "Keep agent") {
+				t.Fatalf("%v: missing agent or safe choice:\n%s", size, text)
+			}
+			rowJourneyKey(t, app, key)
+			if key == tea.KeyLeft {
+				rowJourneyKey(t, app, tea.KeyEnter)
+			}
+			_, kept := page.Model().AppSettings().Agents.AgentProfiles["review"]
+			if kept != (key != tea.KeyLeft) || app.settingsPromptOnTop() || app.activeSettingsPage() != page {
+				t.Fatalf("%v: wrong removal result for key %d, kept=%v", size, key, kept)
+			}
+		}
+	}
+}
+
+func TestSettingsAgentDiscardPrompt(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	page, _ := app.openSettingsPage(settingsui.PageAgents, "")
+	app.View()
+	x, y := settingsTextCell(t, app, page, "[ Add ]")
+	rowJourneyClick(t, app, x+2, y, tea.MouseLeft)
+	page.Model().SetValueForTest(page.Model().SelectedCategory(), "agent-name", "unsaved")
+	for _, keep := range []bool{true, false} {
+		runAppCommand(t, app, page.HistoryBack())
+		app.View()
+		if !app.settingsPromptOnTop() || !page.Unfinished() {
+			t.Fatal("leaving the agent form did not ask before discarding the draft")
+		}
+		if !keep {
+			rowJourneyKey(t, app, tea.KeyLeft)
+		}
+		rowJourneyKey(t, app, tea.KeyEnter)
+		if page.Unfinished() != keep || app.settingsPromptOnTop() || app.activeSettingsPage() != page {
+			t.Fatalf("wrong editor after discard prompt, keep=%t", keep)
+		}
+	}
+	if _, saved := page.Model().AppSettings().Agents.AgentProfiles["unsaved"]; saved {
+		t.Fatal("discard added the agent")
+	}
+}
+
 func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 	app, parent, body := newSettingsPromptApp(t)
 	selectSettingsCategory(t, body, "Accounts")

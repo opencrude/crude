@@ -96,11 +96,13 @@ func (m *App) userAgentWorking() bool {
 
 // agentSections is the Agents view's projection. It runs every frame; the
 // section specs live in the App so the publication does not allocate them.
-func (m *App) agentSections() []activitylist.Section {
+func (m *App) agentSections(items []ui.ListItem) []activitylist.Section {
 	state := m.syncAgentSections()
 	previous, empty := m.previousAgentItems()
-	m.agents.sectionSpecs = [2]activitylist.Section{
-		{ID: agentSectionCurrent, Title: "Current agents", Items: m.agentSidebarItems(), Expanded: state.current},
+	// The leading New Agent command belongs to the panel, not the live tree.
+	m.agents.sectionSpecs = [3]activitylist.Section{
+		{ID: sidebarItemNewAgent, Items: items[:1]},
+		{ID: agentSectionCurrent, Title: "Current agents", Items: items[1:], Expanded: state.current},
 		{ID: agentSectionPrevious, Title: "Previous agents", Items: previous, Expanded: state.previous, CountRoots: true, Empty: empty},
 	}
 	return m.agents.sectionSpecs[:]

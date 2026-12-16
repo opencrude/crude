@@ -118,7 +118,7 @@ func (m *errandVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			switch m.phase {
 			case 0:
 				// The painted tooltip, not only its state, must show the path.
-				ok = m.App.overlayHost.IsOpen(ui.OverlayTooltip) && strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(tooltipText(m.App), "│", "")), ""), m.file)
+				ok = m.App.overlayHost.IsOpen(ui.OverlayTooltip) && strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(tooltipText(m.App), "│", "")), ""), filepath.Base(m.file))
 			case 1:
 				ok = m.App.overlayHost.IsOpen(ui.OverlayAgentPrompt) && len(m.App.agents.prompts) == 1 && !m.App.agents.prompts[0].inline &&
 					kept && draft

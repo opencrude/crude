@@ -233,8 +233,9 @@ func (l *Latency) ObserveUIStall(d time.Duration, label string, capture UIStallE
 	l.total++
 	l.mu.Unlock()
 	if stall := l.meta.stallMicros(); stall > 0 && micros >= stall {
-		recordEvent(Event{At: at, Group: l.meta.Group, Series: l.meta.Name, Title: l.meta.Title, Label: label, Micros: micros,
-			Stack: capture.Stack, WatchdogSampled: capture.WatchdogSampled, WatchdogDelayMicros: capture.WatchdogDelayMicros})
+		recordSample(Event{At: at, Group: l.meta.Group, Series: l.meta.Name, Title: l.meta.Title, Label: label, Micros: micros,
+			Stack: capture.Stack, StackNote: capture.StackNote, WatchdogSampled: capture.WatchdogSampled,
+			WatchdogDelayMicros: capture.WatchdogDelayMicros}, capture.pending)
 	}
 }
 
@@ -450,6 +451,7 @@ type Event struct {
 	// Stack is the stalled goroutine's frames, innermost first, when they
 	// were captured during the stall. Frames name code, never user data.
 	Stack               []string      `json:"stack,omitempty"`
+	StackNote           string        `json:"stack_note,omitempty"`
 	BuildID             string        `json:"build_id,omitempty"`
 	Context             *StallContext `json:"stall_context,omitempty"`
 	WatchdogSampled     bool          `json:"watchdog_sampled,omitempty"`
@@ -461,6 +463,7 @@ const maxEvents = 256
 var events struct {
 	mu      sync.Mutex
 	ring    [maxEvents]Event
+	pending [maxEvents]*stackSample
 	next    int
 	n       int
 	seq     uint64
@@ -468,6 +471,10 @@ var events struct {
 }
 
 func recordEvent(event Event) {
+	recordSample(event, nil)
+}
+
+func recordSample(event Event, sample *stackSample) {
 	if event.Series != "" {
 		event.attachStallContext()
 	}
@@ -486,6 +493,11 @@ func recordEvent(event Event) {
 	events.mu.Lock()
 	if events.n == maxEvents {
 		events.dropped++
+	}
+	events.pending[events.next] = sample
+	if sample != nil {
+		sample.slot = events.next
+		event.Stack, event.StackNote = sample.stack, sample.note
 	}
 	events.ring[events.next] = event
 	events.next = (events.next + 1) % maxEvents
@@ -553,6 +565,7 @@ func ResetForTest() {
 	}
 	events.mu.Lock()
 	events.ring, events.next, events.n, events.dropped = [maxEvents]Event{}, 0, 0, 0
+	clear(events.pending[:])
 	events.mu.Unlock()
 }
 

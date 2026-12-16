@@ -166,6 +166,7 @@ func (m *App) configureMarkdown(g *mainPaneGroup, md *markdownview.Screen, ed *e
 	var links rendering.MarkdownLinks
 	if ed != nil {
 		links = markdownLinks(ed.FilePath())
+		links.Project = m.fileLabels().Paths
 	}
 	md.Bind(g.view.editor, ed, links)
 	if ed != nil {

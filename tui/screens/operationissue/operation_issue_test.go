@@ -33,7 +33,7 @@ func TestRecoveryScreenPaintInteractionAndCompleteEvidence(t *testing.T) {
 	for _, width := range []int{28, 72} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			issue := statuscenter.OperationIssue{Title: "Session unavailable", Summary: "Crude remains usable while this session needs repair.", Detail: strings.Repeat("Exact diagnostic line.\n", 24) + "Final retained evidence.", Guidance: "Choose a valid account, then retry explicitly.", Target: statuscenter.RepairAccounts}
-			s := New(theme.DefaultDark(), issue, "Review accounts")
+			s := New(theme.DefaultDark(), issue, "Review accounts", nil)
 			host := ui.NewHost(theme.DefaultDark(), s)
 			host.Resize(width, 10)
 			host.Layout()

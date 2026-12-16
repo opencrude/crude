@@ -1478,6 +1478,11 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	releasePlanTurn()
 	o.endTurn(turnGeneration)
 	if terminalDone != nil {
+		// A fast turn can finish before the first periodic jobs update.
+		// Publish its live commands before the shell sees the terminal event.
+		if s.asyncMgr.Running() {
+			sender.SendAgentEventWithID("async_command_status", s.asyncMgr.List(), o.ID)
+		}
 		sendRuntimeEvent(sender, *terminalDone)
 	}
 	// Its boundary follows the turn's terminal event, so the shells settle the

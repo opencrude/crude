@@ -175,7 +175,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 				kind = "Discarded changes"
 			}
 			label := path.Base(strings.ReplaceAll(r.Key.Path, "\\", "/"))
-			detail := r.Key.Path
+			detail := m.fileLabels().Paths.Relative(r.Key.Path)
 			source, _, _ := strings.Cut(r.Key.Path, "#discard-backup-")
 			if document.IsUntitledID(source) {
 				// An untitled-origin identity remains stable after first save.
@@ -247,7 +247,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 			}
 			text = text[:end] + "\n[Preview shortened. Copy keeps the whole text.]"
 		}
-		location := p.draft.Path
+		location := m.fileLabels().File(p.draft.Path)
 		if location == "" {
 			location = p.draft.Canonical.Name + " (not saved to a file)"
 		}

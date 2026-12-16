@@ -55,7 +55,7 @@ func (w *Workspace) SyncAgentStatusInventory() {
 		case state.Completed:
 			status.Phase, status.Detail = agentTerminalPhase(state.Status)
 			status.NeedsAction = false
-		case !state.IsActive() && status.Phase != statuscenter.AgentCompleted && status.Phase != statuscenter.AgentCancelled && status.Phase != statuscenter.AgentFailed && status.Phase != statuscenter.AgentCompactionResult:
+		case !state.IsActive() && status.Phase != statuscenter.AgentCompleted && status.Phase != statuscenter.AgentBackground && status.Phase != statuscenter.AgentCancelled && status.Phase != statuscenter.AgentFailed && status.Phase != statuscenter.AgentCompactionResult:
 			status.Phase, status.Detail = statuscenter.AgentIdle, "Idle"
 		case state.IsActive() && (status.Phase == statuscenter.AgentApproval || status.Phase == statuscenter.AgentQuestion):
 			status.Phase, status.Detail = statuscenter.AgentThinking, "Working"

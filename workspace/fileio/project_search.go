@@ -83,45 +83,57 @@ func SearchProject(ctx context.Context, root, query string, opts ProjectSearchOp
 	if err != nil {
 		return nil, err
 	}
-	err = filepath.WalkDir(absRoot, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
+	// Visit one level at a time. Sorting after a depth-first walk is too
+	// late if an early subtree filled the content result limit.
+	pending := []string{absRoot}
+	for len(pending) != 0 && len(search.results) < maxProjectSearchResults {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		if entry.IsDir() {
-			if path != absRoot && shouldSkipDir(entry.Name(), opts.IncludeHidden) {
+		dir := pending[0]
+		pending[0] = ""
+		pending = pending[1:]
+		err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return nil
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				if path == dir {
+					return nil
+				}
+				if !shouldSkipDir(entry.Name(), opts.IncludeHidden) {
+					pending = append(pending, path)
+				}
 				return fs.SkipDir
 			}
-			return nil
-		}
-		if !entry.Type().IsRegular() {
-			return nil
-		}
-		if !opts.IncludeHidden && strings.HasPrefix(entry.Name(), ".") {
-			return nil
-		}
-		rel, relErr := filepath.Rel(absRoot, path)
-		if relErr != nil {
-			return nil
-		}
-		file := ProjectFile{Path: path, Rel: filepath.ToSlash(rel)}
-		if opts.NamesOnly {
+			if !entry.Type().IsRegular() {
+				return nil
+			}
+			if !opts.IncludeHidden && strings.HasPrefix(entry.Name(), ".") {
+				return nil
+			}
+			rel, relErr := filepath.Rel(absRoot, path)
+			if relErr != nil {
+				return nil
+			}
+			file := ProjectFile{Path: path, Rel: filepath.ToSlash(rel)}
+			if opts.NamesOnly {
+				return search.file(ctx, file)
+			}
+			info, statErr := entry.Info()
+			if statErr != nil || info.Size() > maxProjectSearchFileSize {
+				file.Large = true
+			} else {
+				file.Text, file.Binary, file.Unreadable = readProjectFile(path)
+			}
 			return search.file(ctx, file)
+		})
+		if err != nil {
+			return nil, err
 		}
-		info, statErr := entry.Info()
-		if statErr != nil || info.Size() > maxProjectSearchFileSize {
-			file.Large = true
-		} else {
-			file.Text, file.Binary, file.Unreadable = readProjectFile(path)
-		}
-		return search.file(ctx, file)
-	})
-	if err != nil && err != fs.SkipAll {
-		return nil, err
 	}
 	return search.finish(), nil
 }
@@ -137,9 +149,25 @@ func SearchProjectFiles(ctx context.Context, files []ProjectFile, query string, 
 	if err != nil {
 		return nil, err
 	}
+	// Keep the caller's catalog immutable. Name-only discovery already ranks
+	// all candidates before cutting the list, so it needs no traversal index.
+	var order []int
+	if !opts.NamesOnly {
+		order = make([]int, len(files))
+		for i := range files {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			order[i] = i
+		}
+		textsearch.SortTree(order, func(i int) int { return textsearch.PathDepth(files[order[i]].Rel) }, nil)
+	}
 	for i := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if order != nil {
+			i = order[i]
 		}
 		file := files[i]
 		if file.Text == nil && !file.Large && !file.Binary && !file.Unreadable && !opts.NamesOnly {
@@ -361,20 +389,26 @@ func fileDiscoveryMatchClass(rel, query string, matchCase bool) int {
 }
 
 func (s *projectSearch) finish() []ProjectSearchMatch {
+	// Reserve space for every exact replacement span before ordering the
+	// visible files. A shallow suggestion must never evict a real occurrence.
+	if !s.opts.NamesOnly && len(s.results)+len(s.suggestions) > maxProjectSearchResults {
+		s.sortMatches(s.suggestions)
+		s.suggestions = s.suggestions[:maxProjectSearchResults-len(s.results)]
+	}
 	results := append(s.results, s.suggestions...)
-	sort.SliceStable(results, func(i, j int) bool {
+	s.sortMatches(results)
+	return results[:min(maxProjectSearchResults, len(results))]
+}
+
+func (s *projectSearch) sortMatches(results []ProjectSearchMatch) {
+	textsearch.SortTree(results, func(i int) int {
+		return textsearch.PathDepth(results[i].RelativePath)
+	}, func(i, j int) bool {
 		if s.opts.NamesOnly {
 			a, b := fileDiscoveryMatchClass(results[i].RelativePath, s.query, s.opts.CaseSensitive),
 				fileDiscoveryMatchClass(results[j].RelativePath, s.query, s.opts.CaseSensitive)
 			if a != b {
 				return a < b
-			}
-			// A deeper path's fuzzy score or alphabetical prefix must not
-			// move it above a nearby match of the same kind.
-			depthI := strings.Count(results[i].RelativePath, "/")
-			depthJ := strings.Count(results[j].RelativePath, "/")
-			if depthI != depthJ {
-				return depthI < depthJ
 			}
 		}
 		iExact, jExact := !results[i].NameOnly && !results[i].FuzzyOnly, !results[j].NameOnly && !results[j].FuzzyOnly
@@ -392,7 +426,6 @@ func (s *projectSearch) finish() []ProjectSearchMatch {
 		}
 		return results[i].Column < results[j].Column
 	})
-	return results[:min(maxProjectSearchResults, len(results))]
 }
 
 func filenameProjectSearchMatch(path, rel string, positions []int, score int) ProjectSearchMatch {

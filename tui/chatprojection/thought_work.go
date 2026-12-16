@@ -43,12 +43,13 @@ type thoughtRequest struct {
 	generation          uint64
 	width               int
 	theme               *theme.Theme
+	paths               *rendering.ProjectPaths
 	active, interrupted bool
 	view                thoughtView
 }
 
 func (r thoughtRequest) sameSource(other thoughtRequest) bool {
-	return r.id == other.id && r.generation == other.generation && r.active == other.active && r.interrupted == other.interrupted
+	return r.id == other.id && r.generation == other.generation && r.paths == other.paths && r.active == other.active && r.interrupted == other.interrupted
 }
 
 func (r thoughtRequest) sameGeometry(other thoughtRequest) bool {
@@ -101,7 +102,7 @@ func (w *thoughtWork) rows(req thoughtRequest, budget time.Duration) (messageLin
 }
 
 func (w *thoughtWork) render(req thoughtRequest, budget time.Duration) {
-	if w.geometry.id != req.id || w.geometry.generation != req.generation {
+	if w.geometry.id != req.id || w.geometry.generation != req.generation || w.geometry.paths != req.paths {
 		w.body = thoughtBody{}
 	}
 	if !w.prepared.valid || w.prepared.raw != req.source {
@@ -119,7 +120,7 @@ func (w *thoughtWork) render(req thoughtRequest, budget time.Duration) {
 	} else {
 		md := w.body.md
 		if md == nil || w.geometry.theme != req.theme || w.geometry.width != req.width {
-			md = rendering.MakeMdRenderer(max(20, req.width), req.theme)
+			md = rendering.MakeProjectMarkdown(max(20, req.width), req.theme, ui.FileLabels{Paths: req.paths, Tokens: ui.NewTokenSet(req.theme)}.LinkLabel)
 		}
 		text, tokens := w.prepared.text, ui.NewTokenSet(req.theme)
 		render := func() messageLines {

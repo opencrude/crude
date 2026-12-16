@@ -21,6 +21,7 @@ const ActivityPageDuration = 6000 // milliseconds on the shared presentation clo
 // presentation cadence only: no domain mutation, protocol parsing, timers or I/O.
 type ActivityStrip struct {
 	source                   statuscenter.AgentActivityView
+	paths                    *rendering.ProjectPaths
 	width                    int
 	theme                    *theme.Theme
 	tokens                   *ui.TokenSet
@@ -49,6 +50,13 @@ func sameActivitySource(a, b statuscenter.AgentActivityView) bool {
 	}
 	b.Plan = a.Plan
 	return a == b
+}
+
+// SetProjectPaths keeps the reasoning preview in sync with the full transcript.
+func (s *ActivityStrip) SetProjectPaths(paths *rendering.ProjectPaths) {
+	if s.paths != paths {
+		s.paths, s.md, s.ready = paths, nil, false
+	}
 }
 
 // Update rebuilds the strip when the activity, the width or the theme changed.
@@ -206,7 +214,7 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		line := PaintLine{Spans: []RowSpan{{Text: label + " ▾", Role: ui.ColorActivityText}}}
 		if !source.ThinkingExpanded {
 			if s.md == nil {
-				s.md = rendering.MakeMdRenderer(max(20, width), th)
+				s.md = rendering.MakeProjectMarkdown(max(20, width), th, ui.FileLabels{Paths: s.paths, Tokens: tokens}.LinkLabel)
 			}
 			line.Spans[0].Text = label + " ▸ · "
 			preview := ThinkingPreviewLine(source.Thinking, source.ThinkingDisplay, s.md, tokens)

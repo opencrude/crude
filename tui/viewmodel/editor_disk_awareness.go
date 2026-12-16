@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
+	"crude/tui/rendering"
 	"crude/types/statuscenter"
 )
 
@@ -230,11 +230,9 @@ func (m *App) notifyDisk(kind diskNoticeKind, eds []*editor.Editor) {
 
 func relativePaths(root string, paths []string) []string {
 	out := make([]string, len(paths))
+	labels := rendering.NewProjectPaths(root)
 	for i, path := range paths {
-		out[i] = path
-		if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
-			out[i] = rel
-		}
+		out[i] = labels.Relative(path)
 	}
 	return out
 }

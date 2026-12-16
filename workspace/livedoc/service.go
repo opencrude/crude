@@ -20,6 +20,7 @@ import (
 
 	"crude/text/textencoding"
 	"crude/types/insight"
+	"crude/types/usertext"
 	"crude/workspace/docsave"
 	"crude/workspace/eventbus"
 	"crude/workspace/langserver"
@@ -31,6 +32,9 @@ import (
 const documentHistoryLimit = 1024
 const documentHistoryBytes = 32 << 20
 const documentCountLimit = 128
+
+var errDocumentCapacity = fmt.Errorf("%w: %w", document.ErrLimit, usertext.InputError(
+	fmt.Sprintf("This workspace has reached its limit of %d documents.", documentCountLimit)))
 
 type documentOperation struct {
 	revision       uint64
@@ -151,8 +155,11 @@ func (s *Service) OpenPath(owner document.Owner, path string, existingOnly bool)
 	if !s.admitOwner(owner) {
 		return document.Snapshot{}, document.ErrOwner
 	}
-	if path == "" || len(path) > 4096 {
-		return document.Snapshot{}, document.ErrLimit
+	if path == "" {
+		return document.Snapshot{}, fmt.Errorf("%w: %w", document.ErrLimit, usertext.InputError("Choose a file."))
+	}
+	if len(path) > 4096 {
+		return document.Snapshot{}, fmt.Errorf("%w: %w", document.ErrLimit, usertext.InputError("The file path is too long. Choose a shorter path."))
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(s.root, path)
@@ -178,7 +185,7 @@ func (s *Service) OpenPath(owner document.Owner, path string, existingOnly bool)
 			return document.Snapshot{}, errors.New("document identity is retained at another path")
 		}
 		if len(s.docs) >= documentCountLimit {
-			return document.Snapshot{}, document.ErrLimit
+			return document.Snapshot{}, errDocumentCapacity
 		}
 		disk, err := readLiveDocument(path)
 		if err != nil {
@@ -259,7 +266,7 @@ func (s *Service) CreateUntitled(owner document.Owner, encoding textencoding.Enc
 		return document.Snapshot{}, document.ErrOwner
 	}
 	if len(s.docs) >= documentCountLimit {
-		return document.Snapshot{}, document.ErrLimit
+		return document.Snapshot{}, errDocumentCapacity
 	}
 	names := make(map[string]bool)
 	for _, existing := range s.docs {
@@ -342,7 +349,11 @@ func (s *Service) OpenUntitled(owner document.Owner, id string) (document.Snapsh
 }
 
 // ErrNotText identifies a file that cannot be edited as Unicode source.
-var ErrNotText = errors.New("the file is binary or uses an unsupported text encoding")
+var ErrNotText = errors.New("not editable text")
+
+// ErrFileTooLarge distinguishes one document's byte limit from workspace capacity.
+var ErrFileTooLarge = fmt.Errorf("%w: %w", document.ErrLimit, usertext.InputError(
+	fmt.Sprintf("This file exceeds the editor limit of %d MiB.", document.MaxBytes>>20)))
 
 type documentDiskSource struct {
 	Text     []byte
@@ -356,18 +367,21 @@ func readLiveDocument(path string) (documentDiskSource, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return documentDiskSource{Hash: sha256.Sum256(nil)}, nil
 	}
+	if errors.Is(err, document.ErrLimit) {
+		return documentDiskSource{}, ErrFileTooLarge
+	}
 	if err != nil {
 		return documentDiskSource{}, err
 	}
 	text, encoding, err := textencoding.DecodeText(raw)
 	if err != nil {
-		return documentDiskSource{}, fmt.Errorf("%w: %w", ErrNotText, err)
+		return documentDiskSource{}, fmt.Errorf("%w: %w: %w", ErrNotText, err, usertext.InputError("Crude cannot decode this file as text."))
 	}
 	if bytes.IndexByte(text, 0) >= 0 {
-		return documentDiskSource{}, ErrNotText
+		return documentDiskSource{}, fmt.Errorf("%w: %w", ErrNotText, usertext.InputError("Crude cannot edit this binary file."))
 	}
 	if len(text) > document.MaxBytes {
-		err = document.ErrLimit
+		err = ErrFileTooLarge
 	}
 	return documentDiskSource{Text: text, Encoding: encoding, Hash: sha256.Sum256(raw), Exists: info != nil}, err
 }

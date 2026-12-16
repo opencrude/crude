@@ -26,6 +26,21 @@ agent phases in a 512-agent snapshot. Linear scans took 71–75 µs per strip.
 Indexing the snapshot once at installation took 0.67–0.75 µs per strip,
 with zero allocations on the read path. These are lookup times, not frame times.
 
+## Header usage on idle ticks
+
+The usage ring used to read all application settings on every due tick,
+even with the ring off. Connected shell stall samples showed the capability
+settings copy in that read. The local benchmark profile showed the language
+catalog copy. The header now retains an initialized empty roster while off.
+Settings changes refresh the roster. Account and workspace changes invalidate
+it. No tick rate or refresh interval changed.
+
+Three one-second runs on Windows amd64, i7-9850H, `GOMAXPROCS=2`, 200 messages:
+`BenchmarkIdlePresentedFrame` went from 255,038–255,055 B and 2,177 allocations
+to 5,950–5,953 B and 121 allocations. `BenchmarkIdleTick_200Msgs` went from
+253,849–253,857 B and 2,131 allocations to 4,768 B and 75 allocations.
+These are local shell measurements, not a bound on live stalls under load.
+
 ## Smoothness targets and acceptance
 
 Use a ThinkPad T470-class dual-core/four-thread mobile CPU, 8 GiB RAM, an SSD
@@ -488,6 +503,10 @@ under the 1 ms threshold; percentiles now cross a threshold only above it.
 Compaction, model-written commit messages and Git transfers wait for a model or
 a remote server, and a 30–110 s compaction read as "Slow core work"; they are
 timed in `core.requests.remote` and `link.requests.remote` without thresholds.
+The same tables record `remote.access.watch`: it waits for a change or
+cancellation. A 5.7 s watch produced a false slow-request alert. A local
+pairing test reproduced this on both sides of the link. Remote access reads,
+pairing actions and revocation still use the local latency thresholds.
 `storage.session` now saves its operation labels, so archived stalls name the
 write. Still open: a single offscreen assistant message whose Markdown takes
 50–340 ms to render is materialized on the UI goroutine during `View`, inside
@@ -1580,6 +1599,13 @@ need their own acceptance evidence. See [native syntax](native-syntax.md).
 
 ## Tool-title project paths (2026-10-28)
 
+On Windows amd64 (i7-9850H, `GOMAXPROCS=2`, three 350 ms samples),
+`BenchmarkDenseProjectPathsPresentedFrame` with 4,001 tool calls measured
+54–71 µs and 15,558 B per warmed export for relative paths without icons.
+With file icons it measured 49–60 µs and 15,694 B. The ranges overlap;
+the icons add 136 B per export, not per retained row. Simple path shortening
+and a warm file-icon lookup each allocate nothing.
+
 The renderer prepares one lexical project-root matcher per renderer; it does no
 filesystem I/O or path derivation during paint. On Linux amd64, i7-10750H, three
 `BenchmarkProjectPathSimpleOperand` runs measured 24.16–25.32 ns/op and zero
@@ -1849,17 +1875,25 @@ A stall event names the message type; it now also names the code. Bubble Tea's
 optional `LoopWatcher` binds before the first Update and marks Update, command
 handoff, View and frame handoff of each loop
 iteration (`metrics.BeginUIWork`/`EndUIWork`: one reused timer, reset and
-stopped; no allocation). When an iteration is still running after 50 ms, the
-timer goroutine takes one goroutine profile (`pprof` debug=1, the concurrent
-collector with two brief stop-the-world pauses; not `runtime.Stack` with all
-goroutines, which stops the world for the whole dump), finds the UI goroutine by
-the loop frames it had when it was bound, and keeps at most 32 of its frames.
+stopped; no allocation). At 25 ms the watchdog samples raw PCs with
+`runtime.GoroutineProfile`, before the 33 ms paint and 50 ms update limits.
+It checks the iteration and phase before resolving code locations. Resolution
+can finish later, but can update only that exact event, never a reused slot.
+If the runtime's 32-PC limit hides the loop frames, the same watchdog can
+request an extended concurrent profile (`pprof` debug=1) while the phase
+is still current. Neither collector uses an all-goroutine `runtime.Stack`
+dump. Keep at most 32 frames. Never guess between tied matches.
 Only the phase sampled during the stall carries the frames in `stack`;
 combined input latency and RPC round trips do not borrow a UI stack.
-`performance.shell` events and the archived stall evidence return the frames.
+**Events** shows the sampled location or why a stack is missing.
+`performance.shell`, archived evidence and reports include the frames
+or the `stack_note` explanation. With 200 waiting goroutines, three 250 ms
+runs of `BenchmarkUIStallCapture` on Windows amd64 (`GOMAXPROCS=2`) went
+from 291–292 µs and 2,455–2,475 allocations to 202–230 µs and 413 allocations
+per watchdog sample. This is not work on every frame.
 Captures are limited to one per second; the archive prioritizes traced stalls
 when a window has more stall events than it can keep. A stall retains the
-producer build, the watchdog delay beyond its 50 ms threshold (when sampled),
+producer build, the watchdog delay beyond its capture threshold (when sampled),
 and the latest nearby one-hertz CPU/Go runtime interval if available. CPU is
 measured separately for the process and its host. Go's process-wide scheduler
 latency and GC pause are maximum bucket bounds; GC assist CPU is a sum, not

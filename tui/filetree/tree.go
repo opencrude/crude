@@ -53,6 +53,7 @@ type TreeNode struct {
 	Name string
 	// searchParent provides location context for a flat search result.
 	searchParent string
+	searchRank   int // catalog order, or negative match score for an in-memory filter
 
 	// Path is the absolute file system path.
 	Path string
@@ -292,13 +293,13 @@ func (m *Model) containsPath(path string) bool {
 }
 
 // IsLeaf returns true if this node is a file (not a directory).
-func (n *TreeNode) IsLeaf() bool {
-	return !n.IsDir
+func (node *TreeNode) IsLeaf() bool {
+	return !node.IsDir
 }
 
 // HasChildren returns true if this node has loaded children.
-func (n *TreeNode) HasChildren() bool {
-	return len(n.Children) > 0
+func (node *TreeNode) HasChildren() bool {
+	return len(node.Children) > 0
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +339,7 @@ type Model struct {
 	// it directly to the loop variable.
 	Hover ui.Hover
 
-	// visibleNodes is a flattened, depth-first list of currently visible nodes.
+	// visibleNodes is in browsing order, or in search rank order during a query.
 	visibleNodes []*TreeNode
 	// maxVisibleDepth is derived with visibleNodes; row painters use it to
 	// keep one consistent guide width for the whole tree at each viewport width.
@@ -1057,9 +1058,8 @@ func (m *Model) ClearSelection() {
 
 // rebuildVisibleNodes rebuilds the flattened visible-nodes list.
 //
-// It walks the tree depth-first, descending only into expanded directories.
-// Filtered nodes are excluded unless they have children that match the
-// filter. Hidden nodes are excluded when showHidden is false.
+// Browsing walks expanded directories depth-first. A search projects only
+// matching nodes and orders them independently of the traversal.
 func (m *Model) rebuildVisibleNodes() {
 	m.visibleNodes = m.visibleNodes[:0] // reuse backing array
 	m.maxVisibleDepth = 0
@@ -1070,6 +1070,15 @@ func (m *Model) rebuildVisibleNodes() {
 	}
 
 	m.walkVisible(m.Root, m.filterPattern() != "")
+	if m.filterMatchPos != nil {
+		textsearch.SortTree(m.visibleNodes, func(i int) int { return m.visibleNodes[i].Depth }, func(i, j int) bool {
+			return m.visibleNodes[i].searchRank < m.visibleNodes[j].searchRank
+		})
+		for i, node := range m.visibleNodes {
+			node.hasVisibleSiblingAfter = i+1 < len(m.visibleNodes)
+		}
+		m.maxVisibleDepth = 0
+	}
 
 	m.recomputeAggregateStatuses()
 	m.recomputeAggregateDiagnostics()
@@ -1203,21 +1212,18 @@ func (m *Model) clampScrollRangeLocked(vh int) {
 }
 
 // walkVisible appends projected rows depth-first, omitting the workspace root.
-// The filter applies until a node matches, then its open subtree is visible.
+// During in-memory search, skip branches known not to contain a match.
 // Its return value lets each parent link only the siblings that are shown.
 func (m *Model) walkVisible(node *TreeNode, filter bool) bool {
 	if node == nil || (node.Hidden && !m.showHidden) {
 		return false
 	}
-	if filter {
-		if _, matched := m.filterMatchPos[node.Path]; matched {
-			filter = false
-		} else if !m.filterSubtree[node.Path] {
-			return false
-		}
+	if filter && !m.filterSubtree[node.Path] {
+		return false
 	}
 	node.hasVisibleSiblingAfter = false
-	if node != m.Root {
+	_, hit := m.filterMatchPos[node.Path]
+	if node != m.Root && (m.filterMatchPos == nil || hit) {
 		m.visibleNodes = append(m.visibleNodes, node)
 		m.maxVisibleDepth = max(m.maxVisibleDepth, node.Depth)
 	}
@@ -1247,6 +1253,11 @@ const filterLoadBudget = 512
 // Must be called with m.mu held.
 func (m *Model) applyFilterState() {
 	pattern := m.filterPattern()
+	for path := range m.filterMatchPos {
+		if node := m.nodes[path]; node != nil {
+			node.searchParent, node.searchRank = "", 0
+		}
+	}
 	if pattern == "" {
 		for _, path := range m.filterAutoExpanded {
 			if n, ok := m.nodes[path]; ok && n.IsDir && n != m.Root {
@@ -1275,7 +1286,11 @@ func (m *Model) computeFilterMatches(node *TreeNode, pattern textsearch.Filter, 
 	}
 	any := false
 	if node != m.Root {
-		if pos, _, ok := pattern.Positions(node.Name); ok {
+		if pos, score, ok := pattern.Positions(node.Name); ok {
+			node.searchRank = -score
+			if node.Parent != m.Root {
+				node.searchParent, _ = pathbrowse.Descendant(m.rootPath, node.Parent.Path)
+			}
 			m.filterMatchPos[node.Path] = pos
 			any = true
 		}
@@ -1329,10 +1344,8 @@ func (m *Model) filterPattern() string {
 // SetFilter sets a case-insensitive fuzzy filter pattern and rebuilds the
 // visible nodes list.
 //
-// A node is shown if the pattern is a subsequence of its name, if an ancestor
-// matched, or if any descendant matches. Ancestor directories of matches are
-// auto-expanded (and restored when the filter clears). When the filter is
-// empty, all (non-hidden, visible) nodes are shown.
+// During a query only matches are rows. Their real parents remain in the
+// model, and clearing the query restores browsing and prior disclosure.
 func (m *Model) SetFilter(pattern string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1344,25 +1357,8 @@ func (m *Model) SetFilter(pattern string) {
 	m.applyFilterState()
 	m.rebuildVisibleNodes()
 
-	// While a pattern is active, selection follows the matches (VS Code
-	// behavior): keep the current node only if it matched itself; otherwise
-	// jump to the first matching row so Enter opens it immediately instead
-	// of toggling whatever directory happened to be selected.
-	if m.filterPattern() != "" {
-		if m.filterMatchPos[m.selectedPath] != nil {
-			for i, node := range m.visibleNodes {
-				if node.Path == m.selectedPath {
-					m.setCursorIndexLocked(i)
-					return
-				}
-			}
-		}
-		for i, node := range m.visibleNodes {
-			if m.filterMatchPos[node.Path] != nil {
-				m.setCursorIndexLocked(i)
-				return
-			}
-		}
+	if m.filterPattern() != "" && len(m.visibleNodes) > 0 {
+		m.setCursorIndexLocked(0)
 	}
 }
 
@@ -1649,7 +1645,7 @@ func (m *Model) VisibleNodeCount() int {
 func (m *Model) ViewportAncestor(rows int) (*TreeNode, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if m.scrollOffset <= 0 || m.scrollOffset >= len(m.visibleNodes) || rows <= 0 {
+	if m.filterMatchPos != nil || m.scrollOffset <= 0 || m.scrollOffset >= len(m.visibleNodes) || rows <= 0 {
 		return nil, false
 	}
 	firstParent := m.visibleNodes[m.scrollOffset].Parent

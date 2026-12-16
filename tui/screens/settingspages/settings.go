@@ -51,6 +51,8 @@ type PromptKind uint8
 
 const (
 	PromptRemoveAccount PromptKind = iota + 1
+	// PromptRemoveAgent removes one named profile, not a running agent.
+	PromptRemoveAgent
 	PromptDiscardEditor
 	PromptDiscardSettings
 	PromptRemoveCapability
@@ -73,6 +75,9 @@ type PromptMsg struct {
 	// PlanReset is the usage reset a PromptPlanReset spends.
 	PlanReset          *PlanResetPrompt
 	beforeAccount      *provider.Account
+	beforeAgent        []byte
+	scope              setting.Scope
+	nextOpen           *capabilityNavigation
 	accountEditor      *accountEdit
 	accountDraft       *provider.Account
 	agentEditor        *ui.FormModel
@@ -87,6 +92,17 @@ type PromptMsg struct {
 	remoteGeneration   uint64
 	CodeToolPreview    *insight.CodeToolRemovalPreview
 	codeToolGeneration uint64
+}
+
+// Compare the saved form of one profile. A newly added profile can have
+// empty tool lists that become nil when the settings layer clones it.
+func (m *Model) agentProfileBytes(id string) []byte {
+	profile, ok := m.agents.AgentProfiles[id]
+	if !ok {
+		return nil
+	}
+	data, _ := json.Marshal(profile)
+	return data
 }
 
 type AccountChangeMsg struct {

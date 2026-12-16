@@ -365,6 +365,38 @@ func TestHoverFollowsPointer(t *testing.T) {
 	}
 }
 
+func TestProblemsSearchShallowFirstKeepsInspectionOrder(t *testing.T) {
+	s, host := mount(t, 80, 14, fixture())
+	before := s.Inspect()
+	// A later problem in the old first file has no corresponding index in
+	// the new first file. Never carry row offsets across the reorder.
+	for range 3 {
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	host.Focus(FilterID)
+	host.Handle(tea.PasteMsg{Content: ".go"})
+	filtered := s.Inspect()
+	for range 2 {
+		if got := paint(host, 80, 14)[listTop]; !strings.Contains(got, "z.go") {
+			t.Fatalf("first filtered file: %q, want root file", got)
+		}
+		s.SetModel(fixture())
+	}
+	for range ".go" {
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	if got := paint(host, 80, 14)[listTop]; !strings.Contains(got, "main.go") {
+		t.Fatalf("unfiltered order was not restored: %q", got)
+	}
+	for i, snapshot := range []Inspection{before, filtered, s.Inspect()} {
+		var first string
+		snapshot.Rows(func(p Problem, _ bool) bool { first = p.Path; return false })
+		if want := []string{"/w/a/main.go", "/w/z.go", "/w/a/main.go"}[i]; first != want {
+			t.Fatalf("inspection %d starts at %q, want %q", i, first, want)
+		}
+	}
+}
+
 // Typing in the filter narrows the list; Tab moves between filter and list.
 func TestFilterNarrowsAndTabMovesFocus(t *testing.T) {
 	_, host := mount(t, 140, 14, fixture())

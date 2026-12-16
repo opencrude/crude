@@ -179,6 +179,19 @@ func TestRepositoriesTabRefreshKeepsCursorAndWheelScroll(t *testing.T) {
 	checkAction(t, host.Handle(key(tea.KeyEnter, "")), ActionSelectRepository, "/ws/sites/site-0001")
 }
 
+func TestRepositoryFilterShallowFirst(t *testing.T) {
+	panel := New(nil)
+	panel.SetRepositories([]RepositoryRow{
+		{Root: "/ws/a/sub/site", Path: "a/sub/site", Name: "site"},
+		{Root: "/ws/site", Path: "site", Name: "site"},
+	}, "")
+	panel.SetMode(ModeRepositories)
+	host, _ := mount(t, panel, 80, 14)
+	host.Focus(RepositoryFilterID)
+	host.Handle(tea.PasteMsg{Content: "site"})
+	checkAction(t, host.Handle(key(tea.KeyEnter, "")), ActionSelectRepository, "/ws/site")
+}
+
 func TestRepositoryFilterFindsOneAmongTwoThousand(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(gitrepo.Snapshot{})

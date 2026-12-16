@@ -80,6 +80,7 @@ func writeNotebookText(ed *editor.Editor, text string) {
 // editor text is copied only when its revision changed, so a large notebook
 // costs nothing on an ordinary layout.
 func (m *App) configureNotebook(g *mainPaneGroup, nb *notebookview.Screen, ed *editor.Editor, body ui.Rect) {
+	nb.SetProjectPaths(m.fileLabels().Paths)
 	nb.SetEditorSettings(m.editor.settings)
 	m.syncNotebookDocument(g.view, ed)
 	if ed != nil {

@@ -12,6 +12,11 @@ files and does not launch agent commands.
   native Output and Stop buttons. Output remains available on retained
   finished rows. Explicit button interaction retains keyboard focus;
   Esc returns it to the composer. Finished rows have no termination target.
+- A successful turn with live commands shows **Background** instead of a
+  completion check. The terminal icon is steady: the agent can accept input
+  and a command result can wake it. The last job restores the check only if
+  no newer turn, stop or error has taken precedence. The shared status and
+  chat activity update together, including on shells that reconnect.
 - Termination captures the exact owning backend and the observed
   `commandrun.Ref` (handle, PID, start time), never the active session or a
   process-name search. Replaced, missing and settled references fail closed.

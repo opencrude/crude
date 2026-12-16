@@ -24,6 +24,7 @@ import (
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/setting"
+	"crude/types/statuscenter"
 	"crude/workspace"
 	"crude/workspace/agentstate"
 )
@@ -218,8 +219,9 @@ func (m *App) refreshActivityList() {
 		m.activity.list.SetItems(items)
 	case activityAgents:
 		m.activity.list.SetHeading("Agents")
-		sections := m.agentSections()
-		m.activity.list.SetBadge(sidebarCountBadge(sections[0].Items))
+		items := m.agentSidebarItems()
+		m.activity.list.SetBadge(sidebarCountBadge(items))
+		sections := m.agentSections(items)
 		// The projection owns its damage, as the header does: a row, count or
 		// section that changes repaints the panel in the same frame.
 		if m.activity.list.SetSections(sections) && m.rootHost != nil {
@@ -268,9 +270,12 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 			icon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}.ForFont(nerd)
 		}
 		minimized := m.AgentView.IsMinimized(n)
+		status, _ := m.ws.Status().Agent(n.ID)
 		switch {
 		case n.IsActive():
 			detail, icon, tone = "running", "●", ui.ColorSuccess
+		case status.Phase == statuscenter.AgentBackground:
+			detail, icon, tone = "background", ui.TerminalIcon.ForFont(nerd), ui.ColorAccent
 		case n.IsCompleted():
 			icon = ui.SuccessIcon.ForFont(nerd)
 		case minimized:
@@ -289,7 +294,7 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 		tooltip := label
 		if nerd && m.incognitoAgent(n.ID) {
 			tooltip += "\nIncognito"
-			if !n.IsActive() && !n.IsCompleted() && !minimized && (!folded || !working) {
+			if detail == "" && !n.IsCompleted() && (!folded || !working) {
 				icon, label = ui.IncognitoIcon.Nerd, workspace.AgentDisplayLabel(n)
 			}
 		}
@@ -306,6 +311,8 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 		}
 		if detail == "running" {
 			tooltip += "\nRunning"
+		} else if status.Phase == statuscenter.AgentBackground {
+			tooltip += "\n" + status.Detail
 		}
 		if minimized {
 			tooltip += "\nTab minimized"
