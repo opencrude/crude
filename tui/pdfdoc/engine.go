@@ -12,7 +12,6 @@ package pdfdoc
 
 import (
 	"context"
-	"errors"
 	"io"
 	"runtime"
 	"sync"
@@ -39,10 +38,10 @@ const (
 )
 
 // ErrClosed is returned by calls on a closed document.
-var ErrClosed = errors.New("the document is closed")
+var ErrClosed error = &textError{"the document is closed", "The document is closed."}
 
 // ErrEngine is returned when PDFium cannot start.
-var ErrEngine = errors.New("cannot start the PDF engine")
+var ErrEngine error = &textError{"cannot start the PDF engine", "Crude cannot start its PDF reader."}
 
 // engine owns the compiled PDFium module and its instances.
 type engine struct {

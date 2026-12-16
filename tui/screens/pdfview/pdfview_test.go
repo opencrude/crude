@@ -1,0 +1,594 @@
+package pdfview
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/pdfdoc"
+	"crude/tui/pdfdoc/pdftest"
+	"crude/tui/surface"
+	"crude/tui/ui"
+)
+
+// inbox collects what the workers post.
+type inbox chan tea.Msg
+
+func (in inbox) post(msg tea.Msg) { in <- msg }
+
+func bytesOpener(data []byte) Opener {
+	return func(context.Context) (pdfdoc.Source, func(), error) {
+		return bytes.NewReader(data), nil, nil
+	}
+}
+
+type harness struct {
+	t    *testing.T
+	s    *Screen
+	host *ui.Host
+	in   inbox
+	w, h int
+}
+
+func mount(t *testing.T, data []byte, w, h int) *harness {
+	t.Helper()
+	in := make(inbox, 4096)
+	s := New(nil, "pane/pdf", "book.pdf", bytesOpener(data), in.post)
+	t.Cleanup(s.Close)
+	host := ui.NewHost(nil, s)
+	host.Resize(w, h)
+	host.Layout()
+	host.Focus(s.ID())
+	return &harness{t: t, s: s, host: host, in: in, w: w, h: h}
+}
+
+// run applies a command's message when it is one of ours, and keeps going
+// until the animation it starts ends.
+func (h *harness) run(cmd tea.Cmd) {
+	for cmd != nil {
+		msg := cmd()
+		m, ok := msg.(Msg)
+		if !ok {
+			if batch, isBatch := msg.(tea.BatchMsg); isBatch {
+				for _, c := range batch {
+					h.run(c)
+				}
+			}
+			return
+		}
+		_, cmd = h.s.Apply(m)
+	}
+}
+
+// until applies worker results until done reports true.
+func (h *harness) until(what string, done func() bool) {
+	h.t.Helper()
+	deadline := time.After(20 * time.Second)
+	for !done() {
+		select {
+		case msg := <-h.in:
+			if m, ok := msg.(Msg); ok {
+				_, cmd := h.s.Apply(m)
+				h.run(cmd)
+			}
+		case <-deadline:
+			h.t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// drain applies every result that arrives within a short quiet time.
+func (h *harness) drain() {
+	for {
+		select {
+		case msg := <-h.in:
+			if m, ok := msg.(Msg); ok {
+				_, cmd := h.s.Apply(m)
+				h.run(cmd)
+			}
+		case <-time.After(300 * time.Millisecond):
+			return
+		}
+	}
+}
+
+func (h *harness) send(msg tea.Msg) ui.EventResult {
+	res := h.host.Handle(msg)
+	h.run(res.Cmd)
+	return res
+}
+
+func (h *harness) key(k string) ui.EventResult {
+	var msg tea.KeyPressMsg
+	switch k {
+	case "enter":
+		msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "esc":
+		msg = tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "pgdown":
+		msg = tea.KeyPressMsg{Code: tea.KeyPgDown}
+	case "end":
+		msg = tea.KeyPressMsg{Code: tea.KeyEnd}
+	case "backspace":
+		msg = tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "ctrl+f":
+		msg = tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl}
+	case "ctrl+c":
+		msg = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+	default:
+		r := []rune(k)
+		msg = tea.KeyPressMsg{Code: r[0], Text: k}
+	}
+	return h.send(msg)
+}
+
+func (h *harness) typeText(text string) {
+	for _, r := range text {
+		h.key(string(r))
+	}
+}
+
+func (h *harness) paint() *surface.CellBuffer {
+	buf := surface.NewCellBuffer(h.w, h.h)
+	h.host.Paint(buf)
+	return buf
+}
+
+func screenText(buf *surface.CellBuffer) string {
+	var out strings.Builder
+	for y := 0; y < buf.Height(); y++ {
+		for x := 0; x < buf.Width(); x++ {
+			c := buf.Get(x, y)
+			if c.Content != "" {
+				out.WriteString(c.Content)
+			} else if c.Char != 0 {
+				out.WriteRune(c.Char)
+			}
+		}
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
+func (h *harness) opened() {
+	h.t.Helper()
+	h.until("the document to open", func() bool { return h.s.doc != nil || h.s.openErr != nil || h.s.askPassword })
+}
+
+// visibleTilesDrawn reports whether every tile the view shows is drawn.
+func (h *harness) visibleTilesDrawn() bool {
+	rows, cols := h.s.visibleSpans()
+	if len(rows) == 0 {
+		return false
+	}
+	for _, r := range rows {
+		for _, c := range cols {
+			if h.s.shownTile(r.tile, c.tile) == nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func TestOpensAndShowsPagesAndStatus(t *testing.T) {
+	h := mount(t, pdftest.Book(30).Bytes(), 80, 30)
+	if got := screenText(h.paint()); !strings.Contains(got, "Opening book.pdf") {
+		t.Fatalf("opening pane:\n%s", got)
+	}
+	h.opened()
+	if h.s.openErr != nil {
+		t.Fatal(h.s.openErr)
+	}
+	if got := h.s.Status(); !strings.HasPrefix(got, "Test book · Page 1 of 30 · ") {
+		t.Fatalf("status %q", got)
+	}
+	h.until("tiles", h.visibleTilesDrawn)
+	got := screenText(h.paint())
+	if !strings.ContainsRune(got, '▀') || !strings.Contains(got, "Page 1 of 30") {
+		t.Fatalf("drawn pane:\n%s", got)
+	}
+}
+
+func TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll(t *testing.T) {
+	h := mount(t, pdftest.Book(12).Bytes(), 100, 40)
+	h.s.SetImageGraphics(tea.ImageKitty, 8, 16)
+	h.opened()
+	for _, y := range []float64{0, 1, 7, 333, 1601.5, 5000} {
+		h.s.scrollTo(0, y, false)
+		h.s.request()
+		h.until("tiles", h.visibleTilesDrawn)
+		placements := h.s.AppendImagePlacements(nil)
+		rows, cols := h.s.visibleSpans()
+		if len(placements) < len(rows)*len(cols) {
+			t.Fatalf("y=%v %d placements for %d tiles", y, len(placements), len(rows)*len(cols))
+		}
+		area := 0
+		for _, p := range placements[:len(rows)*len(cols)] {
+			if p.SourceWidth != p.Columns*8 || p.SourceHeight != p.Rows*16 {
+				t.Fatalf("placement source %+v", p)
+			}
+			area += p.Columns * p.Rows
+		}
+		if area != h.s.viewport.W*h.s.viewport.H {
+			t.Fatalf("y=%v placements cover %d cells of %d", y, area, h.s.viewport.W*h.s.viewport.H)
+		}
+		// The pixel offset of the first row moves with the scroll.
+		_, sy := h.s.view()
+		if rows[0].offset != sy-rows[0].tile*h.s.grid.h {
+			t.Fatalf("y=%v first row offset %d, tile %d, grid %d", y, rows[0].offset, rows[0].tile, h.s.grid.h)
+		}
+		// Every view cell holds a placeholder.
+		buf := h.paint()
+		for row := h.s.viewport.Y; row < h.s.viewport.Y+h.s.viewport.H; row++ {
+			for col := 0; col < h.s.viewport.W; col++ {
+				if c := buf.Get(col, row); c.Content == "" || c.Content == " " {
+					t.Fatalf("y=%v cell %d,%d has no placeholder", y, col, row)
+				}
+			}
+		}
+	}
+}
+
+func TestKeysScrollSmoothlyAndPagesChange(t *testing.T) {
+	h := mount(t, pdftest.Book(20).Bytes(), 80, 30)
+	h.opened()
+	h.key("pgdown")
+	if h.s.scrollY <= 0 || h.s.animating {
+		t.Fatalf("page down did not settle: y=%v animating=%v", h.s.scrollY, h.s.animating)
+	}
+	h.key("end")
+	_, my := h.s.layout.maxScroll()
+	if h.s.scrollY != my || !strings.Contains(h.s.Status(), "Page 20 of 20") {
+		t.Fatalf("end: y=%v of %v, status %q", h.s.scrollY, my, h.s.Status())
+	}
+	h.key("g")
+	if h.s.scrollY != 0 {
+		t.Fatalf("home: y=%v", h.s.scrollY)
+	}
+	h.typeText("12")
+	h.key("enter")
+	if !strings.Contains(h.s.Status(), "Page 12 of 20") {
+		t.Fatalf("go to page: %q", h.s.Status())
+	}
+	h.key("]")
+	if !strings.Contains(h.s.Status(), "Page 13 of 20") {
+		t.Fatalf("next page: %q", h.s.Status())
+	}
+}
+
+func TestAnimationEasesToTarget(t *testing.T) {
+	h := mount(t, pdftest.Book(5).Bytes(), 80, 30)
+	h.s.SetImageGraphics(tea.ImageKitty, 8, 16)
+	h.opened()
+	res := h.host.Handle(tea.MouseWheelMsg{X: 10, Y: 10, Button: tea.MouseWheelDown})
+	if res.Cmd == nil || !h.s.animating {
+		t.Fatal("wheel did not start an animation")
+	}
+	target := h.s.targetY
+	steps := 0
+	cmd := res.Cmd
+	last := h.s.scrollY
+	for cmd != nil {
+		m := cmd().(Msg)
+		_, cmd = h.s.Apply(m)
+		if h.s.scrollY < last {
+			t.Fatal("animation went back")
+		}
+		last = h.s.scrollY
+		steps++
+	}
+	if h.s.scrollY != target || steps < 3 || steps > 40 {
+		t.Fatalf("y=%v target=%v after %d steps", h.s.scrollY, target, steps)
+	}
+	// Sixel jumps: every step would send the pictures again.
+	h.s.SetImageGraphics(tea.ImageSixel, 8, 16)
+	res = h.host.Handle(tea.MouseWheelMsg{X: 10, Y: 10, Button: tea.MouseWheelDown})
+	if h.s.animating || res.Cmd != nil {
+		t.Fatal("sixel animated")
+	}
+}
+
+func TestFindHighlightsEveryMatchAndSteps(t *testing.T) {
+	book := pdftest.Book(40)
+	h := mount(t, book.Bytes(), 90, 30)
+	h.opened()
+	h.key("ctrl+f")
+	if !h.s.finding || !h.s.AcceptsText() {
+		t.Fatal("find row did not open")
+	}
+	h.typeText("Chapter 3")
+	h.until("search", func() bool { return h.s.searchDone })
+	// Chapter 3, 30 to 39.
+	if len(h.s.matches) != 11 {
+		t.Fatalf("%d matches", len(h.s.matches))
+	}
+	h.until("current match shown", func() bool { return h.s.pendingShow < 0 })
+	page := h.s.layout.currentPage(h.s.scrollY + float64(h.s.viewport.H*h.s.layout.cellH)/3)
+	if page != h.s.matches[h.s.current].page {
+		t.Fatalf("view at page %d, match on %d", page, h.s.matches[h.s.current].page)
+	}
+	if got := screenText(h.paint()); !strings.Contains(got, "1 of 11") {
+		t.Fatalf("find row:\n%s", got)
+	}
+	h.key("enter")
+	if h.s.current != 1 {
+		t.Fatalf("current %d", h.s.current)
+	}
+	h.until("text of the match page", func() bool { return h.s.texts[h.s.matches[1].page] != nil })
+	marks := h.s.pageMarks[h.s.matches[1].page]
+	current := 0
+	for _, m := range marks {
+		if m.kind == markCurrent {
+			current++
+		}
+	}
+	if current != 1 {
+		t.Fatalf("%d current marks on page: %+v", current, marks)
+	}
+	// Options: whole word drops "Chapter 30".."39".
+	h.send(tea.KeyPressMsg{Code: 'w', Mod: tea.ModAlt})
+	h.until("search", func() bool { return h.s.searchDone })
+	if len(h.s.matches) != 1 {
+		t.Fatalf("whole word: %d matches", len(h.s.matches))
+	}
+	h.key("esc")
+	if h.s.finding || len(h.s.matches) != 0 {
+		t.Fatal("esc did not clear find")
+	}
+}
+
+func TestHighlightChangesTheTilePicture(t *testing.T) {
+	h := mount(t, pdftest.Book(3).Bytes(), 80, 30)
+	h.s.SetImageGraphics(tea.ImageKitty, 8, 16)
+	h.opened()
+	h.until("tiles", h.visibleTilesDrawn)
+	before := h.s.shownTile(0, 0)
+	h.key("ctrl+f")
+	h.typeText("Line 2 of page 1")
+	h.until("search", func() bool { return h.s.searchDone && len(h.s.matches) == 1 })
+	h.until("text", func() bool { return h.s.texts[0] != nil })
+	h.s.request()
+	h.until("highlighted tile", func() bool {
+		return h.s.shownTile(0, 0) != before && h.s.shownTile(0, 0).key.marks != 0
+	})
+}
+
+func TestSelectCopyAndWordClick(t *testing.T) {
+	h := mount(t, pdftest.Book(2).Bytes(), 120, 60)
+	h.opened()
+	h.until("text", func() bool { return h.s.texts[0] != nil })
+	pt := h.s.texts[0].text
+	// The cell over the middle of "quick" on the first body line.
+	start := strings.Index(string(pt.Text), "quick")
+	i := len([]rune(string(pt.Text)[:start])) + 2
+	b := pt.Boxes[i]
+	x, y := h.s.layout.toDoc(0, (b.X0+b.X1)/2, (b.Y0+b.Y1)/2)
+	sx, sy := h.s.view()
+	col := int((x-float64(sx))/float64(h.s.layout.cellW)) + h.s.viewport.X
+	row := int((y-float64(sy))/float64(h.s.layout.cellH)) + h.s.viewport.Y
+	click := tea.MouseClickMsg{X: col, Y: row, Button: tea.MouseLeft}
+	h.send(click)
+	h.send(tea.MouseReleaseMsg{X: col, Y: row, Button: tea.MouseLeft})
+	h.send(click)
+	h.send(tea.MouseReleaseMsg{X: col, Y: row, Button: tea.MouseLeft})
+	if got := h.s.selectedText(); got != "quick" {
+		t.Fatalf("double click selected %q", got)
+	}
+	res := h.key("ctrl+c")
+	if res.Cmd == nil || h.s.notice != "Copied" {
+		t.Fatalf("copy: %+v notice %q", res, h.s.notice)
+	}
+	h.key("esc")
+	if h.s.hasSel {
+		t.Fatal("esc kept the selection")
+	}
+}
+
+func TestLinksGoToTheirPlaceOrAskTheShell(t *testing.T) {
+	doc := pdftest.Book(6)
+	doc.Pages[0].Links = []pdftest.Link{
+		{X0: 40, Y0: 700, X1: 300, Y1: 760, Page: 4, Y: 400},
+		{X0: 40, Y0: 600, X1: 300, Y1: 650, URL: "https://example.com/manual"},
+	}
+	h := mount(t, doc.Bytes(), 120, 60)
+	h.opened()
+	h.until("text", func() bool { return h.s.texts[0] != nil })
+	at := func(px, py float64) (int, int) {
+		x, y := h.s.layout.toDoc(0, px, 792-py)
+		sx, sy := h.s.view()
+		return int((x-float64(sx))/float64(h.s.layout.cellW)) + h.s.viewport.X,
+			int((y-float64(sy))/float64(h.s.layout.cellH)) + h.s.viewport.Y
+	}
+	x, y := at(200, 625)
+	res := h.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	if res.Action == nil || res.Action.ID != ui.WebLinkActionID || res.Action.Payload != "https://example.com/manual" {
+		t.Fatalf("web link: %+v", res.Action)
+	}
+	h.send(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	x, y = at(200, 730)
+	h.s.lastClick = time.Time{}
+	h.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	if !strings.Contains(h.s.Status(), "Page 5 of 6") {
+		t.Fatalf("internal link: %q", h.s.Status())
+	}
+}
+
+func TestOutlineOpensAndJumps(t *testing.T) {
+	h := mount(t, pdftest.Book(50).Bytes(), 100, 30)
+	h.opened()
+	h.key("o")
+	if !h.s.outlineOpen {
+		t.Fatal("outline did not open")
+	}
+	got := screenText(h.paint())
+	if !strings.Contains(got, "Contents") || !strings.Contains(got, "Chapter 21") {
+		t.Fatalf("outline:\n%s", got)
+	}
+	h.key("j")
+	h.key("j")
+	h.key("enter")
+	if h.s.outlineOpen || !strings.Contains(h.s.Status(), "Page 21 of 50") {
+		t.Fatalf("outline jump: open=%v %q", h.s.outlineOpen, h.s.Status())
+	}
+}
+
+func TestPageLabelsAndZoom(t *testing.T) {
+	doc := pdftest.Book(10)
+	doc.Labels = 3
+	h := mount(t, doc.Bytes(), 80, 30)
+	h.opened()
+	h.typeText(":ii")
+	h.key("enter")
+	if got := h.s.Status(); !strings.Contains(got, "Page ii (2 of 10)") {
+		t.Fatalf("label jump: %q", got)
+	}
+	fit := h.s.scale
+	h.key("+")
+	if h.s.scale <= fit || h.s.mode != fitNone {
+		t.Fatalf("zoom in: %v -> %v", fit, h.s.scale)
+	}
+	if !strings.Contains(h.s.Status(), "Page ii (2 of 10)") {
+		t.Fatalf("zoom moved the page: %q", h.s.Status())
+	}
+	h.key("0")
+	if h.s.scale != actualSize {
+		t.Fatalf("actual size %v", h.s.scale)
+	}
+	h.key("w")
+	if h.s.scale != fit {
+		t.Fatalf("fit width %v, want %v", h.s.scale, fit)
+	}
+}
+
+func TestPasswordProtectedFile(t *testing.T) {
+	data, err := os.ReadFile("../../pdfdoc/testdata/locked.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := mount(t, data, 80, 20)
+	h.opened()
+	if !h.s.askPassword {
+		t.Fatalf("no password row; err=%v", h.s.openErr)
+	}
+	h.typeText("wrong")
+	h.key("enter")
+	h.until("second try", func() bool { return !h.s.opening })
+	if !h.s.passwordErr || h.s.doc != nil {
+		t.Fatal("wrong password accepted")
+	}
+	if got := screenText(h.paint()); !strings.Contains(got, "not right") || strings.Contains(got, "wrong") {
+		t.Fatalf("password pane:\n%s", got)
+	}
+	h.typeText("crude")
+	h.key("enter")
+	h.until("open", func() bool { return h.s.doc != nil })
+}
+
+func TestReloadKeepsThePlace(t *testing.T) {
+	h := mount(t, pdftest.Book(20).Bytes(), 80, 30)
+	h.opened()
+	h.typeText("15")
+	h.key("enter")
+	h.s.Reload(bytesOpener(pdftest.Book(25).Bytes()))
+	h.until("reload", func() bool { return len(h.s.info.Pages) == 25 })
+	if got := h.s.Status(); !strings.Contains(got, "Page 15 of 25") {
+		t.Fatalf("after reload %q", got)
+	}
+}
+
+func TestDamagedFileSaysSo(t *testing.T) {
+	h := mount(t, []byte("%PDF-1.7 broken"), 80, 20)
+	h.opened()
+	if h.s.openErr == nil {
+		t.Fatal("damaged file opened")
+	}
+	if got := screenText(h.paint()); !strings.Contains(got, "damaged") {
+		t.Fatalf("damaged pane:\n%s", got)
+	}
+}
+
+func TestPhoneSizedPaneKeepsStatusAndButtons(t *testing.T) {
+	h := mount(t, pdftest.Book(3).Bytes(), 36, 40)
+	h.opened()
+	got := screenText(h.paint())
+	if !strings.Contains(got, "Page 1 of 3") {
+		t.Fatalf("narrow pane:\n%s", got)
+	}
+	// Touch drag in the browser client arrives as wheel steps.
+	before := h.s.scrollY
+	h.send(tea.MouseWheelMsg{X: 5, Y: 10, Button: tea.MouseWheelDown})
+	if h.s.scrollY <= before {
+		t.Fatal("wheel did not scroll")
+	}
+}
+
+func TestCloseIgnoresLateResults(t *testing.T) {
+	h := mount(t, pdftest.Book(3).Bytes(), 80, 20)
+	h.s.Close()
+	h.drain()
+	if h.s.doc != nil {
+		t.Fatal("closed pane kept a document")
+	}
+}
+
+func BenchmarkScrollFrame(b *testing.B) {
+	in := make(inbox, 4096)
+	s := New(nil, "pane/pdf", "book.pdf", bytesOpener(pdftest.Book(200).Bytes()), in.post)
+	defer s.Close()
+	host := ui.NewHost(nil, s)
+	host.Resize(160, 50)
+	host.Layout()
+	s.SetImageGraphics(tea.ImageKitty, 8, 16)
+	h := &harness{t: &testing.T{}, s: s, host: host, in: in, w: 160, h: 50}
+	deadline := time.Now().Add(20 * time.Second)
+	for s.doc == nil && time.Now().Before(deadline) {
+		if m, ok := (<-in).(Msg); ok {
+			s.Apply(m)
+		}
+	}
+	for !h.visibleTilesDrawn() && time.Now().Before(deadline) {
+		if m, ok := (<-in).(Msg); ok {
+			s.Apply(m)
+		}
+	}
+	buf := surface.NewCellBuffer(160, 50)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		// Move within the drawn tiles, as one animation step does.
+		s.scrollY = float64(i % 64)
+		host.Paint(buf)
+		_ = s.AppendImagePlacements(nil)
+	}
+}
+
+func BenchmarkDrawTile(b *testing.B) {
+	in := make(inbox, 4096)
+	s := New(nil, "pane/pdf", "book.pdf", bytesOpener(pdftest.Book(5).Bytes()), in.post)
+	defer s.Close()
+	host := ui.NewHost(nil, s)
+	host.Resize(160, 50)
+	host.Layout()
+	s.SetImageGraphics(tea.ImageKitty, 8, 16)
+	for s.doc == nil {
+		if m, ok := (<-in).(Msg); ok {
+			s.Apply(m)
+		}
+	}
+	j := s.tileJob(0, 0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		s.renderer.clean = newPixelCache(cleanBudget)
+		if t := s.renderer.drawTile(j); t == nil {
+			b.Fatal(fmt.Errorf("no tile"))
+		}
+	}
+}

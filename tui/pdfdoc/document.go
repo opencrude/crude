@@ -30,10 +30,10 @@ const (
 
 // ErrPassword reports that the document needs a password, or that the one
 // given is wrong.
-var ErrPassword = errors.New("the PDF needs a password")
+var ErrPassword error = &textError{"the PDF needs a password", "This PDF needs a password."}
 
 // ErrDamaged reports a file that PDFium cannot read as a PDF.
-var ErrDamaged = errors.New("the file is not a PDF or it is damaged")
+var ErrDamaged error = &textError{"the file is not a PDF or it is damaged", "This file is not a PDF, or it is damaged."}
 
 // Page is one page's size in points (1/72 inch), as it shows: a page that
 // the file turns by 90 degrees has its width and height swapped. Label is

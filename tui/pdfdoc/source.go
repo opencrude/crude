@@ -19,7 +19,7 @@ type Source interface {
 
 // ErrChanged reports that the file changed after the document opened. Open
 // it again to show the new version.
-var ErrChanged = errors.New("the file changed on disk")
+var ErrChanged error = &textError{"the file changed on disk", "The file changed on disk while it was being read."}
 
 // sourceError lets a source say why its last read failed, so a call reports
 // a changed file instead of a damaged one.
@@ -192,3 +192,11 @@ func (s *RangeSource) storeLocked(index int64, data []byte) {
 		delete(s.blocks, last.Value.(*block).index)
 	}
 }
+
+// textError is an error with the words Crude shows for it.
+type textError struct{ err, text string }
+
+func (e *textError) Error() string { return e.err }
+
+// UserText says what went wrong in plain words.
+func (e *textError) UserText() string { return e.text }
