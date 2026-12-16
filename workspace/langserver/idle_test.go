@@ -87,6 +87,7 @@ func TestLSPUnsupportedDocumentExplainsNoMatchingServer(t *testing.T) {
 
 func assertLSPBroadcast(t *testing.T, m *Manager, mutate func()) {
 	t.Helper()
+	awaitLSPQuiet(t, m)
 	version, wake := m.Changed()
 	_, second := m.Changed()
 	if wake == nil || second != wake {
@@ -102,6 +103,23 @@ func assertLSPBroadcast(t *testing.T, m *Manager, mutate func()) {
 	if next <= version || nextWake == wake {
 		t.Fatal("LSP mutation did not advance fenced version")
 	}
+}
+
+// awaitLSPQuiet waits until the manager stops changing. A server start
+// keeps publishing health and capabilities for a moment after the fixture
+// sees its first message; a check of one change must not catch those.
+func awaitLSPQuiet(t *testing.T, m *Manager) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		_, wake := m.Changed()
+		select {
+		case <-wake:
+		case <-time.After(100 * time.Millisecond):
+			return
+		}
+	}
+	t.Fatal("LSP owner never became quiet")
 }
 
 func TestLSPChangedDiagnosticsClearAndStop(t *testing.T) {
