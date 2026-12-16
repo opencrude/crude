@@ -74,7 +74,8 @@ func browseClientDirectory(ctx context.Context, root, path string, external bool
 // never on a project path silently escalating out of the workspace.
 func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
 	switch request.Method {
-	case coreprotocol.ClientFilesBrowse, coreprotocol.ClientFilesBrowseExternal, coreprotocol.ClientFilesCatalogExternal, coreprotocol.ClientFilesReadExternal, coreprotocol.ClientFilesResolve:
+	case coreprotocol.ClientFilesBrowse, coreprotocol.ClientFilesBrowseExternal, coreprotocol.ClientFilesCatalogExternal, coreprotocol.ClientFilesReadExternal, coreprotocol.ClientFilesResolve,
+		coreprotocol.ClientFilesReadRange, coreprotocol.ClientFilesSplice:
 	default:
 		return nil, false
 	}
@@ -120,6 +121,18 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 				return rpccall.Fault(request, "files_failed", err.Error())
 			}
 			value, err = wired(catalog, nil)
+		case coreprotocol.ClientFilesReadRange:
+			var in coreprotocol.FileRangeRequest
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
+				return rpccall.Fault(request, "invalid_request", err.Error())
+			}
+			value, err = wired(readFileRange(ctx, root, in))
+		case coreprotocol.ClientFilesSplice:
+			var in coreprotocol.FileSpliceRequest
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
+				return rpccall.Fault(request, "invalid_request", err.Error())
+			}
+			value, err = wired(spliceFile(ctx, root, in))
 		case coreprotocol.ClientFilesReadExternal:
 			var in coreprotocol.FileReadRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -152,6 +165,9 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 			}
 		}
 		if err != nil {
+			if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
+				return rpccall.Fault(request, fault.Code, fault.Message)
+			}
 			return rpccall.Fault(request, "files_failed", err.Error())
 		}
 		return rpccall.RespondValue(request, value)
