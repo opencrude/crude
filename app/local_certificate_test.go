@@ -24,8 +24,10 @@ func TestCoreRemoteHTTPSRejectsOldHTTPConnection(t *testing.T) {
 	h, _ := remoteHostFixture(t, s)
 	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
 	defer client.CloseIdleConnections()
+	// Ask for a file that every build embeds. The page itself answers 503
+	// in a build without the browser client bundle.
 	page := func() int {
-		resp, err := client.Get("http://" + s.RemoteListenAddress + "/")
+		resp, err := client.Get("http://" + s.RemoteListenAddress + "/crude.css")
 		if err != nil {
 			t.Fatal(err)
 		}
