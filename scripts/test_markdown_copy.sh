@@ -75,9 +75,9 @@ capture_copy() {
   # The fixture overflows at both widths. These are zero-based painted cells,
   # not Markdown columns; drag backwards through the second block.
   COLS="$cols" ROWS="$rows" FONT_SIZE="$font" "$repo/scripts/tuishot.sh" "$dest" \
-    key:Return "drag:10,9,19,$shell_last" shot:release await:release \
-    key:ctrl+c shot:command await:command "drag:25,$code_last,10,$code_first" \
-    "click:11,$code_first,3" shot:copy_menu await:copy_menu key:Return shot:code await:code \
+    key:Return "drag:15,8,24,$shell_last" shot:release await:release \
+    key:ctrl+c shot:command await:command "drag:30,$code_last,15,$code_first" \
+    "click:16,$code_first,3" shot:copy_menu await:copy_menu key:Return shot:code await:code \
     key:ctrl+q quit:ctrl+q
   wait "$watcher"
   watcher=
@@ -91,5 +91,5 @@ capture_copy() {
   echo "PASS ${cols}x$rows: release and menu opening left the clipboard alone; both copy actions produced runnable source."
 }
 
-capture_copy 160 40 10 12 16 19
+capture_copy 160 40 10 11 15 18
 capture_copy 80 24 12 14 18 21

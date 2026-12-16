@@ -85,6 +85,7 @@ func (m *App) configureNotebook(g *mainPaneGroup, nb *notebookview.Screen, ed *e
 	m.syncNotebookDocument(g.view, ed)
 	if ed != nil {
 		nb.SetPictures(m.previewPictures(ed.FilePath()))
+		nb.SetMarkdownPictures(m.livePictures(ed.FilePath()), m.editor.settings.MarkdownHeadingsOrDefault(), m.terminals.textSizing)
 	}
 	nb.SetTokens(m.rootHost.Tokens())
 	g.add(nb, body)

@@ -275,7 +275,15 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 	// columns; arranging right-to-left text moves them with their characters
 	// and puts a right-to-left paragraph's padding on the left.
 	buf.ApplyLine(lineX, y, chatprojection.ArrangedLine(pl, layout.ContentMax))
-	if picture, pictureRow, px := pl.Picture(); picture != nil {
+	if media := pl.Media(); media != nil {
+		s.loading = s.loading || media.Loading()
+		s.images = ctx.Images
+		surface := bg
+		if surface.IsDefault() {
+			surface = tokens.Color(s.surface)
+		}
+		media.Paint(buf, lineX, y, layout.ContentMax, ctx, tokens, surface)
+	} else if picture, pictureRow, px := pl.Picture(); picture != nil {
 		s.images = ctx.Images
 		surface := bg
 		if surface.IsDefault() {
@@ -337,6 +345,15 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 		// once for each visible run, not only when source row zero survives.
 		var previous *ui.Picture
 		for local := first; local < end; local++ {
+			if media := lines[local].Media(); media != nil {
+				media.Pictures(func(p *ui.Picture) {
+					if p != previous && s.images.Native(p) {
+						out = append(out, s.images.Placement(p))
+					}
+					previous = p
+				})
+				continue
+			}
 			picture, _, px := lines[local].Picture()
 			if picture != nil && previous != picture && s.images.Native(picture) && px < s.width {
 				out = append(out, s.images.Placement(picture))
@@ -412,3 +429,6 @@ func (s *Screen) logicalColumn(globalLine, col, anchor int) int {
 	}
 	return col
 }
+
+// NeedsFrame reports a pending picture in the visible transcript.
+func (s *Screen) NeedsFrame() bool { return s.loading && !s.Bounds().Empty() }

@@ -1050,6 +1050,18 @@ explicit `Present`/`GenerateANSI` path remains for diagnostics/string consumers.
 See [the shell host](shell-host.md#retained-component-generation-paint) for source
 invalidation, conservative fallbacks and the full `Host.Paint` oracle.
 
+### Sized terminal text
+
+After [width calibration](../reference/terminal-width.md), a shell can
+publish two-row headings. A primary cell carries its normal grapheme and
+`TextSize`, a fraction of two rows in fifteenths. Reserved cells cover
+the rest of its double-width footprint. The direct adapter preserves the
+metadata, but UV strips it from the SGR pen. The terminal writer retires
+changed footprints before the cell diff, then emits OSC 66 only for complete
+visible glyphs. An overlay or clip leaves the ordinary text underneath.
+Document text never supplies escape sequences. Scroll optimization stays
+off while scaled glyphs are visible.
+
 ### Terminal image resources
 
 Attachment and file-pane images use one shared image-cell pipeline, with Kitty
@@ -1085,11 +1097,15 @@ raster.
 Every APC uses tmux passthrough when applicable. Failed writes retain exact
 possibly transmitted IDs; close, screen changes, clear/reset and suspend/resume
 delete or recreate only owned IDs, never terminal-wide image deletion. The
-capability probe itself is an invisible one-pixel virtual placement with a
-random reply identity, bounded timeout and exact-ID cleanup.
+capability probe sends a Kitty feature query (`e=T,U=1`) and a transparent
+one-pixel virtual placement with separate reply IDs, a bounded timeout and
+exact-ID cleanup.
 
 Sixel support is DA1 feature 4, with a separate bounded probe lifetime; a rejected
-or timed-out Kitty query does not disable Sixel. Confirmed Kitty remains preferred.
+or timed-out Kitty query does not disable Sixel. When both protocols answer,
+prefer Kitty only with explicit Unicode placeholder support. An upload can
+succeed on a terminal that ignores `U=1`. Without Sixel, older Kitty terminals
+can still use the placement acknowledgement.
 No terminal-name or environment-variable guess enables graphics. Measured cell
 geometry is required for both protocols, including Windows Terminal 1.22+.
 
@@ -1170,13 +1186,18 @@ terminal lifetime starts. Cursor save/restore brackets graphics, and the unused
 final graphics newline is omitted to avoid bottom-edge scrolling. Visible Sixel
 rasters are capped at 2,097,152 pixels to bound preparation and output; larger
 previews retain the cell fallback. The 297-cell marker range limits a Sixel
-window, not the zoom.
+window, not the zoom. Some Sixel terminals erase one column past a raster.
+After a write, restore the adjacent composed text grapheme, not the line or
+another image.
 
 Kitty does not need paint holding. Its placeholder cells are ordinary text that
 the terminal composes with the uploaded image itself. A geometry change replaces
 the stable `p=1` placement in the same synchronized frame as the cell text, and
-the PNG is uploaded once per resource, so hover, overlays and zoom never present
-an image-less frame.
+the PNG is uploaded once per resource. After the first placement the writer
+requests one more paced flush. If no other output follows, that flush sends
+an empty synchronized update. A pair appended to the upload itself can be
+coalesced by Kitty, leaving an idle diagram invisible until the next input.
+No new model event, image upload or periodic repaint is required.
 
 ## 10. Key Design Decisions
 

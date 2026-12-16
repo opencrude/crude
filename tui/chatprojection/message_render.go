@@ -391,13 +391,13 @@ func renderAssistantMessage(msg conversation.ChatMessage, ctx renderContext, sup
 		if cache == nil {
 			cache = &streamBodyCache{}
 		}
-		head, tail := cache.project(ctx.markdownContent(msg), msg.InternalID, ctx.mdRenderer, ctx.tokens, ctx.contentWidth)
+		head, tail := cache.project(ctx.markdownContent(msg), msg.InternalID, ctx)
 		bodyLines = append(bodyLines, head.lines...)
 		bodyLines = append(bodyLines, tail.lines...)
 		bodyNative = append(bodyNative, head.native...)
 		bodyNative = append(bodyNative, tail.native...)
 	} else {
-		bodyNative, isMarkdown = ctx.renderMarkdown(ctx.markdownContent(msg), msg.InternalID)
+		bodyNative, isMarkdown = ctx.replyRows(ctx.markdownContent(msg), msg.InternalID)
 		if !isMarkdown {
 			bodyNative = plainSourceLines(presentPlan(msg.Content, false), ctx.contentWidth)
 		}

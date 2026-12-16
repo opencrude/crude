@@ -792,7 +792,7 @@ func (s *Session) ModelIdentity() conversation.TurnIdentity {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	main := s.cfg.ActiveDefaultCategory()
-	return conversation.TurnIdentity{ModelID: main.Model, AccountID: main.AccountID, ProviderID: s.cfg.Accounts[main.AccountID].ProviderID}
+	return conversation.TurnIdentity{ModelID: main.Model, AccountID: main.AccountID, ProviderID: s.cfg.Accounts[main.AccountID].ProviderID, ThinkingEffort: main.ThinkingEffort}
 }
 
 func (s *Session) SessionID() string {

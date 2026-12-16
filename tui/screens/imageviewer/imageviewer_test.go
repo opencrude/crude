@@ -16,7 +16,6 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/compositor"
-	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -72,18 +71,18 @@ func key(host *ui.Host, code rune) ui.EventResult {
 }
 
 func TestGraphicsFitZoomCropAndResetThroughHost(t *testing.T) {
-	s, host := mount(40, 21) // image viewport is 40 × 20
+	s, host := mount(45, 20) // image viewport is 40 × 20
 	img := image.NewNRGBA(image.Rect(0, 0, 320, 160))
 	res := resource(t, img)
 	s.SetImage(img, res)
 	if !s.SetImageGraphics(tea.ImageKitty, 8, 16) || s.SetImageGraphics(tea.ImageKitty, 8, 16) {
 		t.Fatal("capability change result is not stable")
 	}
-	buf := paint(host, 40, 21)
+	buf := paint(host, 45, 20)
 	if p := s.ImagePlacement(); p.Image != res || p.Columns != 40 || p.Rows != 10 {
 		t.Fatalf("2:1 source must fit into 40 × 10 measured cells: %+v", p)
 	}
-	if buf.Get(0, 6).Char != kitty.Placeholder || buf.Get(0, 5).Char == kitty.Placeholder {
+	if buf.Get(5, 5).Char != kitty.Placeholder || buf.Get(5, 4).Char == kitty.Placeholder {
 		t.Fatal("initial image is not vertically centered in the body")
 	}
 	if s.Status() != "320 × 160 · 100% · Fit" || strings.Contains(text(buf), "320 × 160") {
@@ -94,27 +93,27 @@ func TestGraphicsFitZoomCropAndResetThroughHost(t *testing.T) {
 			t.Fatal("zoom shortcut not handled")
 		}
 	}
-	buf = paint(host, 40, 21)
+	buf = paint(host, 45, 20)
 	if p := s.ImagePlacement(); p.Image != res || p.Columns != 80 || p.Rows != 20 {
 		t.Fatalf("zoom must retain one full-sized placement, not a crop upload: %+v", p)
 	}
 	// At 2× fit, columns 20 through 59 are visible. Explicit coordinates
 	// survive horizontal clipping; inferred neighboring coordinates do not.
 	want := string([]rune{kitty.Placeholder, kitty.Diacritic(0), kitty.Diacritic(20), kitty.Diacritic(int(res.ID() >> 24))})
-	if got := buf.Get(0, 1); got.Content != want || got.Width != 1 || got.FG != renderingIdentity(res.ID()) {
+	if got := buf.Get(5, 0); got.Content != want || got.Width != 1 || got.FG != renderingIdentity(res.ID()) {
 		t.Fatalf("first clipped placeholder=%+v, want content %q", got, want)
 	}
 	key(host, tea.KeyRight)
-	buf = paint(host, 40, 21)
+	buf = paint(host, 45, 20)
 	want = string([]rune{kitty.Placeholder, kitty.Diacritic(0), kitty.Diacritic(23), kitty.Diacritic(int(res.ID() >> 24))})
-	if buf.Get(0, 1).Content != want {
+	if buf.Get(5, 0).Content != want {
 		t.Fatal("right arrow did not reveal pixels to the right")
 	}
 	for range 50 {
 		key(host, tea.KeyRight)
 	}
-	buf = paint(host, 40, 21)
-	if got := []rune(buf.Get(39, 1).Content); len(got) != 4 || got[2] != kitty.Diacritic(79) {
+	buf = paint(host, 45, 20)
+	if got := []rune(buf.Get(44, 0).Content); len(got) != 4 || got[2] != kitty.Diacritic(79) {
 		t.Fatal("pan did not clamp at final image column")
 	}
 	key(host, '0')
@@ -145,31 +144,11 @@ func TestIconToolbarAlignmentSemanticsAndTooltips(t *testing.T) {
 				}
 				wantLabels := []string{"Zoom out", "Zoom in", "Fit image"}
 				wantTips := []string{"Zoom out (-)", "Zoom in (+)", "Fit image (0)"}
-				right := width
-				if width >= 3 {
-					right-- // Default content inset leaves one cell at either edge.
-				}
-				// "[ icon ]": a Nerd Font icon keeps one blank cell after it
-				// for the ink terminals draw wider than one cell.
-				full := 5
-				if nerd {
-					full = 6
-				}
-				// One blank cell separates the buttons; a short row drops the
-				// gaps before it shrinks a button.
-				inner := right - (width - right)
-				gap := 1
-				if inner < 3*full+2*gap {
-					gap = 0
-				}
-				toolbar := 3*full + 2*gap
-				start := max(width-right, right-toolbar)
 				for i, button := range s.buttons {
 					bounds := button.Bounds()
-					if bounds.X != start || bounds.Y != 0 || bounds.X+bounds.W > width {
-						t.Fatalf("control %d not packed at right edge: %+v, start=%d", i, bounds, start)
+					if bounds.X != 0 || bounds.X+bounds.W > width || !bounds.Empty() && bounds.Y != 2*i {
+						t.Fatalf("invalid left strip button: %+v", bounds)
 					}
-					start += bounds.W + gap
 					// At Fit a large image cannot zoom out; an empty viewport cannot zoom.
 					wantDisabled := i == 0 || i == 1 && s.viewport.Empty()
 					if sem := button.Semantics(); sem.Role != ui.RoleButton || sem.Label != wantLabels[i] || sem.Disabled != wantDisabled || sem.Description != wantTips[i] {
@@ -192,28 +171,11 @@ func TestIconToolbarAlignmentSemanticsAndTooltips(t *testing.T) {
 					if _, ok := host.Component(button.ID()).(ui.TooltipSource); !ok {
 						t.Fatal("mounted pointer target does not expose the shared tooltip interface")
 					}
-					host.Handle(tea.MouseMotionMsg{X: bounds.X, Y: 0})
+					host.Handle(tea.MouseMotionMsg{X: bounds.X, Y: bounds.Y})
 					if host.Hovered() != button.ID() {
 						t.Fatal("tooltip control is not the actual pointer target")
 					}
-					if bounds.W >= rendering.VisibleWidth(wantIcons[i])+4 {
-						assertBracketedIcon(t, buf, bounds, wantIcons[i], nerd && bounds.W == full)
-					}
-					if inner >= 3*full && bounds.W != full {
-						t.Fatalf("control %d is not the full bracketed button: %+v", i, bounds)
-					}
-				}
-				if start-gap != right {
-					t.Fatalf("toolbar end=%d, want right rail %d", start-gap, right)
-				}
-				row, _, _ := strings.Cut(text(buf), "\n")
-				if strings.Contains(row, "Zoom") || strings.Contains(row, "Fit") {
-					t.Fatalf("text labels remain in icon-only toolbar: %q", row)
-				}
-				for x := 0; x < max(0, right-toolbar); x++ {
-					if host.HitTest(x, 0) != s.ID() || buf.Get(x, 0).Char != ' ' {
-						t.Fatal("old left-side controls retained paint or hit targets")
-					}
+					assertStripIcon(t, buf, bounds, wantIcons[i])
 				}
 				s.SetImage(nil, nil)
 				for _, button := range s.buttons {
@@ -226,33 +188,13 @@ func TestIconToolbarAlignmentSemanticsAndTooltips(t *testing.T) {
 	}
 }
 
-// assertBracketedIcon checks "[ icon ]" with the icon's ink in the middle:
-// the same number of blank cells between each bracket and the ink. inkCell
-// is the blank cell a Nerd Font icon's wide ink covers.
-func assertBracketedIcon(t *testing.T, buf *surface.CellBuffer, bounds ui.Rect, icon string, inkCell bool) {
+func assertStripIcon(t *testing.T, buf *surface.CellBuffer, bounds ui.Rect, icon string) {
 	t.Helper()
-	ink := rendering.VisibleWidth(icon)
-	if inkCell {
-		ink++
-	}
-	left, right := bounds.X, bounds.X+bounds.W-1
-	if buf.Get(left, 0).Char != '[' || buf.Get(right, 0).Char != ']' {
-		t.Fatalf("button %+v is not bracketed: %q", bounds, cellText(buf, bounds))
-	}
-	at := left + 2
-	if got := buf.Get(at, 0); got.Content != icon && string(got.Char) != icon {
-		t.Fatalf("button %+v painted %q, want icon %q after one blank cell", bounds, cellText(buf, bounds), icon)
-	}
-	for x := left + 1; x < right; x++ {
-		if (x < at || x >= at+ink) && buf.Get(x, 0).Char != ' ' {
-			t.Fatalf("button %+v has ink outside the icon: %q", bounds, cellText(buf, bounds))
-		}
-	}
-	if before, after := at-left-1, right-(at+ink); before != after {
-		t.Fatalf("icon is not in the middle of %q: %d blank cells before it, %d after", cellText(buf, bounds), before, after)
+	bounds.Y += (bounds.H - 1) / 2
+	if got := strings.TrimSpace(cellText(buf, bounds)); got != icon {
+		t.Fatalf("strip icon %q, want %q", got, icon)
 	}
 }
-
 func cellText(buf *surface.CellBuffer, r ui.Rect) string {
 	var b strings.Builder
 	for x := r.X; x < r.X+r.W; x++ {
@@ -285,7 +227,7 @@ func TestToolbarFontPreferenceChangesWithoutChangingImageGeometry(t *testing.T) 
 		if panelchrome.NerdFont(th) {
 			icon = "\uf010"
 		}
-		if !strings.Contains(strings.Split(text(buf), "\n")[0], icon) {
+		if !strings.Contains(text(buf), icon) {
 			t.Fatalf("toolbar ignored font preference/detection: %q", text(buf))
 		}
 		if s.viewport != beforeViewport || s.virtual != beforeVirtual || s.visible != beforeVisible {
@@ -300,18 +242,18 @@ func TestCompactNerdToolbarSurvivesColorThemeChange(t *testing.T) {
 	dark.Tree.Config.UseNerdFont, light.Tree.Config.UseNerdFont = &nerd, &nerd
 	s := NewWithID(dark, "pane/image")
 	host := ui.NewHost(dark, s)
-	host.Resize(17, 8) // The bracket and icon fit; the extra ink cell does not.
+	host.Resize(17, 8)
 	host.Layout()
-	assertBracketedIcon(t, paint(host, 17, 8), s.buttons[0].Bounds(), "\uf010", false)
+	assertStripIcon(t, paint(host, 17, 8), s.buttons[0].Bounds(), "\uf010")
 	before := host.Tokens().MetricVersion
 	host.SetTheme(light)
-	assertBracketedIcon(t, paint(host, 17, 8), s.buttons[0].Bounds(), "\uf010", false)
+	assertStripIcon(t, paint(host, 17, 8), s.buttons[0].Bounds(), "\uf010")
 	if host.Tokens().MetricsChangedSince(before) {
 		t.Fatal("a color-only change must not rebuild toolbar geometry")
 	}
 }
 
-func TestRightAlignedIconToolbarActionsThroughHost(t *testing.T) {
+func TestLeftStripIconToolbarActionsThroughHost(t *testing.T) {
 	for _, nerd := range []bool{false, true} {
 		for _, width := range []int{80, 24, 17} {
 			t.Run(fmt.Sprintf("nerd=%t/width=%d", nerd, width), func(t *testing.T) {
@@ -323,7 +265,7 @@ func TestRightAlignedIconToolbarActionsThroughHost(t *testing.T) {
 				host.Layout()
 				host.Focus(s.ID())
 				s.SetImage(image.NewNRGBA(image.Rect(0, 0, 20, 20)), nil)
-				// Old left-side toolbar space must not zoom or start a pan.
+				// The disabled zoom-out action must not zoom or start a pan.
 				host.Handle(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
 				host.Handle(tea.MouseReleaseMsg{X: 0, Y: 0, Button: tea.MouseLeft})
 				if s.zoom != 1 || s.dragging {
@@ -336,18 +278,18 @@ func TestRightAlignedIconToolbarActionsThroughHost(t *testing.T) {
 					bounds := s.buttons[i].Bounds()
 					x := bounds.X + bounds.W/2
 					before := s.zoom
-					host.Handle(tea.MouseClickMsg{X: x, Y: 0, Button: tea.MouseRight})
+					host.Handle(tea.MouseClickMsg{X: x, Y: bounds.Y, Button: tea.MouseRight})
 					if s.zoom != before {
 						t.Fatal("non-left pointer button activated image control")
 					}
-					host.Handle(tea.MouseClickMsg{X: x, Y: 0, Button: tea.MouseLeft})
-					host.Handle(tea.MouseReleaseMsg{X: x, Y: 0, Button: tea.MouseLeft})
+					host.Handle(tea.MouseClickMsg{X: x, Y: bounds.Y, Button: tea.MouseLeft})
+					host.Handle(tea.MouseReleaseMsg{X: x, Y: bounds.Y, Button: tea.MouseLeft})
 					if math.Abs(s.zoom-wantZoom) > 1e-8 || host.Focused() != s.ID() {
-						t.Fatalf("right-aligned control %d failed actual click/focus: zoom=%g (before=%g), focus=%s",
+						t.Fatalf("strip control %d failed actual click/focus: zoom=%g (before=%g), focus=%s",
 							i, s.zoom, before, host.Focused())
 					}
-					host.Handle(tea.MouseMotionMsg{X: 0, Y: 0})
-					if b := paint(host, width, 8); b.Get(x, 0).BG != s.tokens.Color(ui.ColorBg) || s.buttons[i].Semantics().Selected {
+					host.Handle(tea.MouseMotionMsg{X: width - 1, Y: 0})
+					if b := paint(host, width, 8); b.Get(x, bounds.Y).BG != s.tokens.Color(ui.ColorBg) || s.buttons[i].Semantics().Selected {
 						t.Fatalf("momentary action %d retained a highlight after click", i)
 					}
 				}
@@ -394,8 +336,8 @@ func TestNativeButtonsKeyboardAndReadOnlyBehavior(t *testing.T) {
 		t.Fatal("image still paints a hint or reserves a footer row")
 	}
 	in := s.buttons[1].Bounds()
-	host.Handle(tea.MouseClickMsg{X: in.X + 2, Y: 0, Button: tea.MouseLeft})
-	host.Handle(tea.MouseReleaseMsg{X: in.X + 2, Y: 0, Button: tea.MouseLeft})
+	host.Handle(tea.MouseClickMsg{X: in.X + 2, Y: in.Y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: in.X + 2, Y: in.Y, Button: tea.MouseLeft})
 	if math.Abs(s.zoom-math.Sqrt2) > 1e-8 {
 		t.Fatal("native zoom button action did not bubble to image owner")
 	}
@@ -516,7 +458,7 @@ func TestImageResidencyRestoresTheCurrentViewport(t *testing.T) {
 
 func TestWheelZoomAnchorsPointerAndIgnoresChrome(t *testing.T) {
 	for _, graphics := range []bool{false, true} {
-		s, host := mount(80, 41)
+		s, host := mount(85, 40)
 		img := image.NewNRGBA(image.Rect(0, 0, 640, 640))
 		res := resource(t, img)
 		s.SetImage(img, res)
@@ -538,7 +480,7 @@ func TestWheelZoomAnchorsPointerAndIgnoresChrome(t *testing.T) {
 			math.Abs(float64(y-s.virtual.Y)+.5-sourceY*float64(s.virtual.H)) > 1 {
 			t.Fatal("zoom moved the source point away from the pointer")
 		}
-		buf := paint(host, 80, 41)
+		buf := paint(host, 85, 40)
 		if graphics && (s.ImagePlacement().Image != res || !strings.ContainsRune(text(buf), kitty.Placeholder)) {
 			t.Fatal("mouse zoom lost the native image")
 		}
@@ -560,7 +502,7 @@ func TestWheelZoomAnchorsPointerAndIgnoresChrome(t *testing.T) {
 }
 
 func TestFallbackSamplesSourceAlphaNonzeroBoundsAndPan(t *testing.T) {
-	s, host := mount(8, 5)
+	s, host := mount(13, 4)
 	img := image.NewNRGBA(image.Rect(3, 5, 11, 13))
 	red, blue := color.NRGBA{R: 255, A: 255}, color.NRGBA{B: 255, A: 255}
 	for y := 5; y < 13; y++ {
@@ -573,14 +515,14 @@ func TestFallbackSamplesSourceAlphaNonzeroBoundsAndPan(t *testing.T) {
 	}
 	img.SetNRGBA(3, 5, color.NRGBA{})
 	s.SetImage(img, nil)
-	buf := paint(host, 8, 5)
+	buf := paint(host, 13, 4)
 	if s.ImagePlacement().Image != nil || strings.ContainsRune(text(buf), kitty.Placeholder) {
 		t.Fatal("unsupported terminal received graphics")
 	}
-	if got := buf.Get(0, 1); got.Char != '▀' || got.FG != s.tokens.Color(ui.ColorBg) || got.BG.R != 255 {
+	if got := buf.Get(5, 0); got.Char != '▀' || got.FG != s.tokens.Color(ui.ColorBg) || got.BG.R != 255 {
 		t.Fatalf("alpha/nonzero source origin lost: %+v", got)
 	}
-	if got := buf.Get(7, 1); got.FG.B != 255 {
+	if got := buf.Get(12, 0); got.FG.B != 255 {
 		t.Fatalf("fallback did not show actual right-hand pixels: %+v", got)
 	}
 	for range 4 {
@@ -589,10 +531,10 @@ func TestFallbackSamplesSourceAlphaNonzeroBoundsAndPan(t *testing.T) {
 	for range 20 {
 		key(host, tea.KeyRight)
 	}
-	buf = paint(host, 8, 5)
-	for y := 1; y < 5; y++ {
+	buf = paint(host, 13, 4)
+	for y := range 4 {
 		for x := range 8 {
-			if got := buf.Get(x, y); got.Char != '▀' || got.FG.B != 255 || got.BG.B != 255 {
+			if got := buf.Get(x+5, y); got.Char != '▀' || got.FG.B != 255 || got.BG.B != 255 {
 				t.Fatalf("fallback crop did not reveal the blue image edge at %d,%d: %+v", x, y, got)
 			}
 		}
@@ -600,7 +542,7 @@ func TestFallbackSamplesSourceAlphaNonzeroBoundsAndPan(t *testing.T) {
 }
 
 func TestGraphicsCoordinateLimitUnknownMetricsAndReplacement(t *testing.T) {
-	s, host := mount(297, 3)
+	s, host := mount(302, 2)
 	img := image.NewNRGBA(image.Rect(0, 0, 297, 4))
 	first := resource(t, img)
 	s.SetImage(img, first)
@@ -608,55 +550,55 @@ func TestGraphicsCoordinateLimitUnknownMetricsAndReplacement(t *testing.T) {
 	if p := s.ImagePlacement(); p.Columns != 297 || p.Rows != 2 {
 		t.Fatalf("coordinate limit should include 297 cells: %+v", p)
 	}
-	buf := paint(host, 297, 3)
-	last := []rune(buf.Get(296, 1).Content)
+	buf := paint(host, 302, 2)
+	last := []rune(buf.Get(301, 0).Content)
 	if len(last) != 4 || last[2] != kitty.Diacritic(296) {
 		t.Fatal("final valid coordinate was not encoded")
 	}
 	key(host, '+')
-	buf = paint(host, 297, 3)
+	buf = paint(host, 302, 2)
 	if s.ImagePlacement().Image != nil || strings.ContainsRune(text(buf), kitty.Placeholder) || !strings.ContainsRune(text(buf), '▀') {
 		t.Fatal("unrepresentable crop emitted invalid graphics instead of fallback")
 	}
 	key(host, '0')
 	second := resource(t, img)
 	s.SetImage(img, second)
-	buf = paint(host, 297, 3)
-	if s.ImagePlacement().Image != second || buf.Get(0, 1).FG != renderingIdentity(second.ID()) {
+	buf = paint(host, 302, 2)
+	if s.ImagePlacement().Image != second || buf.Get(5, 0).FG != renderingIdentity(second.ID()) {
 		t.Fatal("same-sized replacement retained stale terminal identity")
 	}
 	s.SetImageGraphics(tea.ImageKitty, 0, 0)
-	buf = paint(host, 297, 3)
+	buf = paint(host, 302, 2)
 	if s.ImagePlacement().Image != nil || strings.ContainsRune(text(buf), kitty.Placeholder) {
 		t.Fatal("unknown cell metrics did not fall back safely")
 	}
 	s.SetImage(nil, nil)
-	buf = paint(host, 297, 3)
+	buf = paint(host, 302, 2)
 	if s.resource != nil || s.placeholders != nil || strings.ContainsRune(text(buf), '▀') || !strings.Contains(text(buf), "No image") {
 		t.Fatal("cleared pane retained image state")
 	}
 }
 
 func TestGraphicsRowLimitAndResize(t *testing.T) {
-	s, host := mount(4, 298)
+	s, host := mount(9, 297)
 	img := image.NewNRGBA(image.Rect(0, 0, 4, 594))
 	s.SetImage(img, resource(t, img))
 	s.SetImageGraphics(tea.ImageKitty, 1, 2)
 	if p := s.ImagePlacement(); p.Rows != 297 || p.Columns != 4 {
 		t.Fatalf("last valid row geometry: %+v", p)
 	}
-	buf := paint(host, 4, 298)
-	last := []rune(buf.Get(0, 297).Content)
+	buf := paint(host, 9, 297)
+	last := []rune(buf.Get(5, 296).Content)
 	if len(last) != 4 || last[1] != kitty.Diacritic(296) {
 		t.Fatal("final valid row was not encoded")
 	}
 	key(host, '+')
-	buf = paint(host, 4, 298)
+	buf = paint(host, 9, 297)
 	if s.ImagePlacement().Image != nil || strings.ContainsRune(text(buf), kitty.Placeholder) {
 		t.Fatal("unrepresentable row crop did not use safe fallback")
 	}
 	key(host, '0')
-	host.Resize(2, 99)
+	host.Resize(7, 98)
 	host.Layout()
 	if p := s.ImagePlacement(); p.Rows != 98 || p.Columns != 2 {
 		t.Fatalf("fit did not recompute after resize: %+v", p)
@@ -705,15 +647,15 @@ func TestTinyAndParentLocalBounds(t *testing.T) {
 }
 
 func TestGraphicsSurvivesCompositorClippingAndOcclusion(t *testing.T) {
-	s, host := mount(40, 21)
+	s, host := mount(45, 20)
 	img := image.NewNRGBA(image.Rect(0, 0, 320, 160))
 	s.SetImage(img, resource(t, img))
 	s.SetImageGraphics(tea.ImageKitty, 8, 16)
 	key(host, '+')
 	key(host, '+')
-	base := surface.NewSurface("image", 40, 22, cell.TransparentBlank())
+	base := surface.NewSurface("image", 45, 20, cell.TransparentBlank())
 	host.Paint(base.Buffer())
-	base.SetPosition(-2, 1)
+	base.SetPosition(-7, 2)
 	c := compositor.NewCompositor(40, 24)
 	cover := surface.NewSurface("cover", 8, 4, cell.NewCell('X', cell.NoColor, cell.NoColor, 0))
 	cover.SetPosition(8, 6)
@@ -734,7 +676,7 @@ func TestGraphicsSurvivesCompositorClippingAndOcclusion(t *testing.T) {
 }
 
 func TestHighZoomKeepsOriginalSourceAndCellStepPan(t *testing.T) {
-	s, host := mount(40, 21)
+	s, host := mount(45, 20)
 	// Nonzero Go bounds must not leak into PNG-relative source coordinates.
 	img := image.NewNRGBA(image.Rect(3, 5, 323, 165))
 	for y := 5; y < 165; y++ {
@@ -757,7 +699,7 @@ func TestHighZoomKeepsOriginalSourceAndCellStepPan(t *testing.T) {
 	}
 	check := func(wantX, wantY float64) {
 		t.Helper()
-		buf := paint(host, 40, 21)
+		buf := paint(host, 45, 20)
 		p := s.ImagePlacement()
 		if p.Image != res || s.img != img || p.Columns > 297 || p.Rows > 297 ||
 			p.SourceWidth <= 0 || p.SourceHeight <= 0 || p.SourceX < 0 || p.SourceY < 0 ||
@@ -769,8 +711,8 @@ func TestHighZoomKeepsOriginalSourceAndCellStepPan(t *testing.T) {
 		}
 		for y := range 20 {
 			for x := range 40 {
-				c := buf.Get(x, 1+y)
-				row, col := 1+y-s.placementGrid.Y, x-s.placementGrid.X
+				c := buf.Get(x+5, y)
+				row, col := y-s.placementGrid.Y, x+5-s.placementGrid.X
 				want := string([]rune{kitty.Placeholder, kitty.Diacritic(row), kitty.Diacritic(col), kitty.Diacritic(int(res.ID() >> 24))})
 				if row < 0 || row >= p.Rows || col < 0 || col >= p.Columns || c.Content != want || c.FG != renderingIdentity(res.ID()) {
 					t.Fatalf("invalid crop-relative placeholder %d,%d: %+v (placement %+v)", x, y, c, p)
@@ -816,7 +758,7 @@ func TestHighZoomKeepsOriginalSourceAndCellStepPan(t *testing.T) {
 }
 
 func TestHighZoomResizeAndExactCropLimits(t *testing.T) {
-	s, host := mount(40, 21)
+	s, host := mount(45, 20)
 	img := image.NewNRGBA(image.Rect(0, 0, 320, 160))
 	res := resource(t, img)
 	s.SetImage(img, res)
@@ -828,20 +770,20 @@ func TestHighZoomResizeAndExactCropLimits(t *testing.T) {
 		p.SourceX != 140 || p.SourceY != 60 || p.SourceWidth != 40 || p.SourceHeight != 40 {
 		t.Fatalf("initial 8× crop=%+v", p)
 	}
-	host.Resize(80, 41)
+	host.Resize(85, 40)
 	host.Layout()
 	if p := s.ImagePlacement(); p.Image != res || p.Columns != 80 || p.Rows != 40 ||
 		p.SourceX != 140 || p.SourceY != 60 || p.SourceWidth != 40 || p.SourceHeight != 40 {
 		t.Fatalf("resize changed source center instead of fit-relative scale: %+v", p)
 	}
-	paint(host, 80, 41)
-	host.Resize(298, 41)
+	paint(host, 85, 40)
+	host.Resize(303, 40)
 	host.Layout()
-	buf := paint(host, 298, 41)
+	buf := paint(host, 303, 40)
 	if s.ImagePlacement().Image != nil || strings.ContainsRune(text(buf), kitty.Placeholder) || !strings.ContainsRune(text(buf), '▀') {
 		t.Fatal("viewport beyond diacritic range did not fall back")
 	}
-	host.Resize(80, 41)
+	host.Resize(85, 40)
 	host.Layout()
 	if s.ImagePlacement().Image != res {
 		t.Fatal("resize into representable bounds did not restore original resource")
@@ -851,7 +793,7 @@ func TestHighZoomResizeAndExactCropLimits(t *testing.T) {
 	// hit exact source pixel boundaries, despite a small visible viewport.
 	odd := image.NewNRGBA(image.Rect(0, 0, 317, 317))
 	s.SetImage(odd, resource(t, odd))
-	host.Resize(40, 21)
+	host.Resize(45, 20)
 	host.Layout()
 	for range 6 {
 		key(host, '+')
@@ -870,7 +812,7 @@ func TestHighZoomResizeAndExactCropLimits(t *testing.T) {
 }
 
 func TestHighZoomCropSurvivesCompositorOcclusion(t *testing.T) {
-	s, host := mount(40, 21)
+	s, host := mount(45, 20)
 	img := image.NewNRGBA(image.Rect(0, 0, 320, 160))
 	res := resource(t, img)
 	s.SetImage(img, res)
@@ -878,9 +820,9 @@ func TestHighZoomCropSurvivesCompositorOcclusion(t *testing.T) {
 	for range 12 {
 		key(host, '+')
 	}
-	base := surface.NewSurface("image", 40, 22, cell.TransparentBlank())
+	base := surface.NewSurface("image", 45, 20, cell.TransparentBlank())
 	host.Paint(base.Buffer())
-	base.SetPosition(-2, 1)
+	base.SetPosition(-7, 2)
 	cover := surface.NewSurface("cover", 8, 4, cell.NewCell('X', cell.NoColor, cell.NoColor, 0))
 	cover.SetPosition(8, 6)
 	cover.SetZOrder(1)

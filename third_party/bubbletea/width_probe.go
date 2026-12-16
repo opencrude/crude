@@ -23,6 +23,8 @@ type TerminalWidthProfileMsg struct {
 	AmbiguousWidth         int
 	LegacyGraphemeClusters bool
 	Changed                bool
+	// TextSizing confirms both explicit cell widths and two-row OSC 66 text.
+	TextSizing bool
 }
 
 type startTerminalWidthProbeMsg struct{}
@@ -33,13 +35,15 @@ type terminalWidthProbeTimeoutMsg struct {
 }
 
 type terminalWidthProbe struct {
-	generation   uint64
-	row          int
-	clusters     []string
-	measurements map[string]int
-	next         int
-	start        int
-	timer        *time.Timer
+	generation    uint64
+	row           int
+	clusters      []string
+	measurements  map[string]int
+	next          int
+	start         int
+	timer         *time.Timer
+	sizingReplies int
+	sizing        [3]int
 }
 
 func (p *Program) handleTerminalWidthProbeMessage(msg Msg) (Msg, bool) {
@@ -49,6 +53,15 @@ func (p *Program) handleTerminalWidthProbeMessage(msg Msg) (Msg, bool) {
 		return nil, true
 	case CursorPositionMsg:
 		probe := p.widthProbe
+		// The separate row keeps these three CPRs out of the grapheme
+		// corpus. Missing, extra or width-only replies never enable scaling.
+		if probe != nil && probe.hasSizingProbe() && typed.Y == probe.row-2 {
+			if probe.sizingReplies < len(probe.sizing) {
+				probe.sizing[probe.sizingReplies] = typed.X
+			}
+			probe.sizingReplies++
+			return nil, true
+		}
 		if probe == nil || typed.Y != probe.row-1 {
 			return msg, false
 		}
@@ -82,7 +95,15 @@ func (p *Program) handleTerminalWidthProbeMessage(msg Msg) (Msg, bool) {
 	}
 }
 
-func (p *terminalWidthProbe) end() int { return min(p.start+widthProbeBatch, len(p.clusters)) }
+func (p *terminalWidthProbe) hasSizingProbe() bool { return p.row >= 3 && p.start == 0 }
+
+func (p *terminalWidthProbe) end() int {
+	n := widthProbeBatch
+	if p.hasSizingProbe() {
+		n -= len(p.sizing)
+	}
+	return min(p.start+n, len(p.clusters))
+}
 
 func newTerminalWidthProbe(generation uint64, row int, additional []string) *terminalWidthProbe {
 	corpus := append([]string{}, defaultTerminalWidthProbeCorpus...)
@@ -115,6 +136,16 @@ func (p *terminalWidthProbe) sequence() string {
 	// The renderer brackets the probe AND the restored row in one frame.
 	sequence.WriteString(ansi.SaveCursor)
 	sequence.WriteString(ansi.SetModeUnicodeCore)
+	if p.hasSizingProbe() {
+		sequence.WriteString(ansi.CursorPosition(1, p.row-1))
+		sequence.WriteString(ansi.EraseEntireLine)
+		sequence.WriteString(ansi.RequestCursorPositionReport)
+		sequence.WriteString("\x1b]66;w=2; \a")
+		sequence.WriteString(ansi.RequestCursorPositionReport)
+		sequence.WriteString("\x1b]66;s=2; \a")
+		sequence.WriteString(ansi.RequestCursorPositionReport)
+		sequence.WriteString(ansi.EraseEntireLine)
+	}
 	for _, cluster := range p.clusters[p.start:p.end()] {
 		sequence.WriteString(ansi.CursorPosition(1, p.row))
 		sequence.WriteString(ansi.EraseEntireLine)
@@ -240,5 +271,6 @@ func (p *Program) finishTerminalWidthProbe() TerminalWidthProfileMsg {
 		AmbiguousWidth:         profile.AmbiguousWidth,
 		LegacyGraphemeClusters: profile.LegacyGraphemeClusters,
 		Changed:                changed,
+		TextSizing:             probe.sizingReplies == 3 && probe.sizing == [3]int{0, 2, 4} && probe.measurements["x"] == 1,
 	}
 }

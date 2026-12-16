@@ -231,6 +231,23 @@ workload. These are projection timings, not terminal frame timings.
 
 ## Large Markdown files (2026-12-16)
 
+`BenchmarkLiveLongListMotion` alternates Left and Right at child 1,100
+of a 1,200-item list and paints a 52×14 view. Building a list of every
+stop on each move accounted for 122 MB in a 100-step allocation profile.
+Reusing independent layouts and looking up the nearby rows took 26–28 µs
+and 333–358 B per movement and paint in two 60,000-step Linux runs with
+two Go processors. The fixed sample amortizes background syntax work.
+`BenchmarkLiveLongListVertical` moves between two styled items. Rewrapping
+all 1,200 siblings took 3.19 ms and 2.94 MB per move. Retaining paragraph
+inputs and rewrapping just the old and new items took 21–32 µs, about
+4.3 KB and 16 allocations per move and paint at 60,000 steps.
+
+`BenchmarkReplyDocumentLayout` lays out and arranges four copies of the
+mixed Markdown sample through the reply path at 80 columns. Sharing a
+parser arena and resolving prose only once reduced allocations from 1.75 MB
+to 850 KB (2,760 allocations). Two Linux runs took 0.89–0.95 ms per full
+projection. Retained rows and cursor-only updates are separate workloads.
+
 A text file above 16 MiB uses 1 MiB reads, independent of the 128 KiB
 working window. Moving that window parses only the new part. A search yields
 between 256 KiB chunks, including when all the pages are cached.

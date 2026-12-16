@@ -91,6 +91,9 @@ type Style struct {
 	UnderlineColor Color
 	Underline      Underline
 	Attrs          uint8
+	// TextSize is producer metadata for the terminal's OSC 66 pass. It is
+	// not SGR. Ordinary output still paints the underlying text cells.
+	TextSize uint8
 }
 
 // Equal returns true if the style is equal to the other style.
@@ -342,6 +345,9 @@ func (s *Style) IsZero() bool {
 
 // ConvertStyle converts a style to respect the given color profile.
 func ConvertStyle(s Style, p colorprofile.Profile) Style {
+	// A size-only transition has no SGR equivalent. Keep it out of the
+	// pen diff, where an empty transition would reset the background.
+	s.TextSize = 0
 	switch p {
 	case colorprofile.TrueColor:
 		return s

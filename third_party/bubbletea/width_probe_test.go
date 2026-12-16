@@ -89,8 +89,8 @@ func TestTerminalWidthProbeSequenceIsInvisibleAndComplete(t *testing.T) {
 	if strings.Contains(sequence, "keep the first row") || !strings.Contains(sequence, "footer") || strings.Index(sequence, "footer") < strings.Index(sequence, ansi.RestoreCursor) || strings.Index(sequence, "footer") > strings.Index(sequence, ansi.ResetModeSynchronizedOutput) {
 		t.Fatalf("probe did not restore just the footer inside the synchronized update: %q", sequence)
 	}
-	if got := strings.Count(sequence, ansi.RequestCursorPositionReport); got != len(probe.clusters)+1 {
-		t.Fatalf("cursor reports = %d, want one per cluster and a final marker", got)
+	if got := strings.Count(sequence, ansi.RequestCursorPositionReport); got != len(probe.clusters)+4 {
+		t.Fatalf("cursor reports = %d, want sizing, one per cluster and a final marker", got)
 	}
 	for _, required := range []string{
 		ansi.SetModeSynchronizedOutput,
@@ -151,6 +151,12 @@ func TestTerminalWidthProbeBatches(t *testing.T) {
 				}
 				p.flushRendererCommands()
 				count := strings.Count(probe.sequence(), ansi.RequestCursorPositionReport) - 1
+				if probe.hasSizingProbe() {
+					for _, x := range []int{0, 2, 4} {
+						p.handleTerminalWidthProbeMessage(CursorPositionMsg{Y: 36, X: x})
+					}
+					count -= 3
+				}
 				if count <= 0 || count > 32 {
 					t.Fatalf("unbounded batch: %d", count)
 				}
@@ -181,7 +187,7 @@ func TestTerminalWidthProbeBatches(t *testing.T) {
 				}
 			}
 			if fault == "none" {
-				if m, ok := result.(TerminalWidthProfileMsg); !ok || m.Measured != len(probe.clusters) || ansi.GraphemeWidth.StringWidth(corpus[215]) != 1 {
+				if m, ok := result.(TerminalWidthProfileMsg); !ok || !m.TextSizing || m.Measured != len(probe.clusters) || ansi.GraphemeWidth.StringWidth(corpus[215]) != 1 {
 					t.Fatalf("incomplete calibration: %+v", result)
 				}
 			} else if ansi.GraphemeWidth.StringWidth(corpus[0]) != 2 || len(p.rendererCommands) != 0 {

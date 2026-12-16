@@ -21,6 +21,7 @@ type SplitDivider struct {
 	surfaceRole  SemanticColor
 	surfaceSet   bool
 	fixed        bool
+	firstOnly    bool
 	currentFirst int // first-pane size from layout or the latest active drag
 	mainTotal    int // positive when placed by LayoutSplit
 	visibleAt    func(offset int) bool
@@ -42,6 +43,14 @@ func NewSplitDivider(id ComponentID, model *SplitModel) *SplitDivider {
 
 // SetTokens updates theme tokens.
 func (d *SplitDivider) SetTokens(ts *TokenSet) { d.tokens = ts }
+
+// SetFirstOnly gives a fixed tool strip one disclosure control. The content
+// side is never hidden or resized by this divider.
+func (d *SplitDivider) SetFirstOnly() {
+	d.firstOnly = true
+	d.model.SetCollapsible(true)
+	d.SetResizable(false)
+}
 
 // SetResizable controls whether the divider takes input and exposes resize
 // actions. A fixed divider paints the same themed rule without taking focus.
@@ -114,7 +123,7 @@ func (d *SplitDivider) SetVisibleAt(visible func(offset int) bool) { d.visibleAt
 
 // PointerHitAt restricts input to the painted parts of a resizable divider.
 func (d *SplitDivider) PointerHitAt(x, y int) bool {
-	return !d.fixed && (d.visibleAt == nil || d.visibleAt(d.crossAxis(x, y)))
+	return (!d.fixed || d.firstOnly && d.crossAxis(x, y) == 0) && (d.visibleAt == nil || d.visibleAt(d.crossAxis(x, y)))
 }
 
 // SetWheelTarget passes wheel gestures over the divider to a scrolling ancestor.
@@ -213,6 +222,9 @@ func (d *SplitDivider) collapseControls() []struct {
 	case SplitSecond:
 		return []control{{SplitSecond, pick('◂', '▴'), 0}}
 	}
+	if d.firstOnly {
+		return []control{{SplitFirst, pick('◂', '▴'), 0}}
+	}
 	return []control{{SplitFirst, pick('◂', '▴'), 0}, {SplitSecond, pick('▸', '▾'), 1}}
 }
 
@@ -290,6 +302,13 @@ func (d *SplitDivider) CancelPointerCapture() {
 // Handle starts, updates, and ends a resize drag. Keyboard arrows nudge the
 // first pane when the divider is focused.
 func (d *SplitDivider) Handle(ctx EventContext, evt Event) EventResult {
+	if d.firstOnly {
+		if evt.Kind == EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && d.collapseAt(ctx.LocalX, ctx.LocalY) == SplitFirst || evt.Kind == EventKey && (evt.Key.Code == tea.KeyEnter || evt.Key.Code == tea.KeySpace) {
+			d.model.ToggleCollapsed(SplitFirst)
+			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint | InvalidateFocus}
+		}
+		return EventResult{}
+	}
 	if !d.resizable() {
 		return EventResult{}
 	}
@@ -376,6 +395,13 @@ func (d *SplitDivider) resizeResult(first int) EventResult {
 
 // Semantics reports a separator role for an interactive divider only.
 func (d *SplitDivider) Semantics() Semantics {
+	if d.firstOnly {
+		label := "Hide tools"
+		if d.model.Collapsed() == SplitFirst {
+			label = "Show tools"
+		}
+		return Semantics{Role: RoleButton, Label: label}
+	}
 	if d.fixed {
 		return Semantics{}
 	}

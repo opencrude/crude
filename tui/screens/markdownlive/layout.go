@@ -15,10 +15,17 @@ import (
 // layoutCtx lays out one top-level block. Offsets in the rows it makes are
 // relative to base, so a block that moves keeps its layout.
 type layoutCtx struct {
-	scratch []item
-	src     string
-	base    int
-	width   int
+	grid       bool // stable, styled cells have no literal delimiters
+	leaves     []readLeaf
+	enclosing  bidi.Direction
+	reader     *ui.FileLabels // read-only messages, with automatic file references
+	scratch    []item
+	paragraphs []listParagraph
+	graphics   bool
+	headings   string
+	src        string
+	base       int
+	width      int
 	// height is the view's height; it bounds the size of pictures.
 	height int
 	pal    *palette
@@ -27,6 +34,10 @@ type layoutCtx struct {
 	revealLo, revealHi int
 	// caretLo and caretHi are the selection, or the caret twice.
 	caretLo, caretHi int
+	// Tracks whether this layout actually consulted the caret. For ordinary
+	// text and lists the caret and selection change paint only.
+	caretDependent bool
+	exactCaret     bool // some objects depend on the precise offset, not just its line
 	// pics finds a picture. pending is set when one is still being drawn.
 	pics    func(pictureRequest) pictureResult
 	pending bool
@@ -45,10 +56,23 @@ type layoutCtx struct {
 func (c *layoutCtx) rel(abs int) int { return abs - c.base }
 
 // revealed reports whether source [a, b] touches a line the caret is on.
-func (c *layoutCtx) revealed(a, b int) bool { return a <= c.revealHi && c.revealLo <= b }
+func (c *layoutCtx) revealed(a, b int) bool {
+	if c.grid {
+		return false
+	}
+	c.caretDependent = true
+	return a <= c.revealHi && c.revealLo <= b
+}
 
 // active reports whether the caret or the selection is inside [a, b].
-func (c *layoutCtx) active(a, b int) bool { return c.caretLo <= b && a <= c.caretHi }
+func (c *layoutCtx) active(a, b int) bool {
+	if c.grid {
+		return false
+	}
+	c.exactCaret = true
+	c.caretDependent = true
+	return c.caretLo <= b && a <= c.caretHi
+}
 
 func (c *layoutCtx) picture(r pictureRequest) pictureResult {
 	if c.pics == nil {
@@ -63,8 +87,28 @@ func (c *layoutCtx) picture(r pictureRequest) pictureResult {
 
 // block lays out one block with the container prefixes first and cont.
 func (c *layoutCtx) block(n *mdsyntax.Node, first, cont []vcell, st style, out *[]row) {
+	// Keep the innermost markers and room for the text. Repeated quote
+	// bars must never push a nested block outside a narrow pane.
+	if c.reader != nil {
+		switch n.Kind {
+		case mdsyntax.BlockQuote, mdsyntax.List:
+			old := c.enclosing
+			c.enclosing = containerDirection(n, old)
+			defer func() { c.enclosing = old }()
+		default:
+			start := len(*out)
+			defer func() { c.leaves = append(c.leaves, readLeaf{n, start, len(*out)}) }()
+		}
+	}
+	first, cont = c.fitPrefix(first), c.fitPrefix(cont)
+	if n.Kind != mdsyntax.List && n.Kind != mdsyntax.Paragraph {
+		c.paragraphs = nil
+	}
 	switch n.Kind {
 	case mdsyntax.Paragraph:
+		if c.paragraphs != nil {
+			c.paragraphs = append(c.paragraphs, listParagraph{n, first, cont, st})
+		}
 		c.paragraph(n, first, cont, st, out)
 	case mdsyntax.Heading:
 		c.heading(n, first, cont, out)
@@ -95,6 +139,24 @@ func (c *layoutCtx) block(n *mdsyntax.Node, first, cont []vcell, st style, out *
 	default:
 		c.rawSpan(n.Start, n.End, first, cont, style{fg: c.pal.muted}, false, out)
 	}
+}
+
+func (c *layoutCtx) fitPrefix(prefix []vcell) []vcell {
+	limit := min(c.width/3, 24)
+	if cellsWidth(prefix) <= limit {
+		return prefix
+	}
+	if limit < 2 {
+		return nil
+	}
+	out := decor(nil, "… ", style{fg: c.pal.muted})
+	left := limit - cellsWidth(out)
+	start := len(prefix)
+	for start > 0 && int(prefix[start-1].width) <= left {
+		start--
+		left -= int(prefix[start].width)
+	}
+	return append(out, prefix[start:]...)
 }
 
 // blocks lays out sibling blocks, with a row for each blank source line
@@ -137,6 +199,8 @@ func (c *layoutCtx) gaps(start, to int, cont []vcell, out *[]row) {
 // emptyRow adds a row that shows only a prefix and has its caret stop at
 // end.
 func (c *layoutCtx) emptyRow(prefix []vcell, end int, out *[]row) {
+	// Match the prefix of the paragraph the first keystroke will create.
+	prefix = c.fitPrefix(prefix)
 	r := row{cells: append([]vcell(nil), prefix...), lineEnd: true, end: int32(c.rel(end))}
 	finishRow(&r)
 	*out = append(*out, r)
@@ -167,19 +231,34 @@ func (c *layoutCtx) direction(lines []mdsyntax.Line, start, end int) bidi.Direct
 
 // paragraph lays out wrapped text.
 func (c *layoutCtx) paragraph(n *mdsyntax.Node, first, cont []vcell, st style, out *[]row) {
-	active := c.active(n.Start, n.End)
+	if !c.typst && len(n.Children) == 1 {
+		if ch := n.Children[0]; ch.Kind == mdsyntax.InlineMath && ch.Level == 2 {
+			c.mathBlock(ch, first, cont, out)
+			return
+		}
+	}
 	pics := c.paragraphPictures(n, min(255, c.width-cellsWidth(cont)))
+	active := (pics != nil || c.typst) && c.active(n.Start, n.End)
 	if pics != nil && !active {
 		c.pictureLine(pics, first, cont, out)
+		if c.reader != nil {
+			for _, ch := range n.Children {
+				if ch.Kind == mdsyntax.Image && ch.Link != nil && ch.Content.End > ch.Content.Start {
+					in := c.inline(ch.Lines, false)
+					in.text(ch.Content.Start, ch.Content.End, style{fg: c.pal.muted, link: ch.Link.Destination})
+					*out = append(*out, in.wrap(wrapSpec{width: c.width, first: cont, cont: cont})...)
+				}
+			}
+		}
 		return
 	}
-	in := c.inline(n.Lines, active)
+	in := c.inline(n.Lines, active || !c.typst)
 	start := n.Start
 	if len(n.Lines) > 0 {
 		start = n.Lines[0].Start
 	}
 	in.nodes(n.Children, st, start)
-	if c.revealed(lastEnd(n), n.End) && len(n.Children) > 0 {
+	if len(n.Children) > 0 && lastEnd(n) < n.End && c.revealed(lastEnd(n), n.End) {
 		in.source(n.Children[len(n.Children)-1].End, n.End, style{fg: c.pal.muted})
 	}
 	*out = append(*out, in.wrap(wrapSpec{width: c.width, first: first, cont: cont, end: int32(c.rel(n.End)), dir: c.direction(n.Lines, n.Start, n.End)})...)
@@ -228,7 +307,9 @@ func (c *layoutCtx) heading(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 			end = n.End
 		}
 	}
-	*out = append(*out, in.wrap(wrapSpec{width: c.width, first: first, cont: cont, end: int32(c.rel(end)), dir: c.direction(n.Lines, n.Start, n.End)})...)
+	spec := wrapSpec{width: c.width, first: first, cont: cont, end: int32(c.rel(end)), dir: c.direction(n.Lines, n.Start, n.End)}
+	*out = append(*out, c.headingRows(in.items, spec, n.Level, st.fg)...)
+	in.release()
 	if n.Level <= 2 && (!n.Setext || !shown) {
 		glyph, color := pal.glyphs.h1, pal.accent
 		if n.Level == 2 {
@@ -310,6 +391,9 @@ func (c *layoutCtx) quote(n *mdsyntax.Node, first, cont []vcell, st style, out *
 		barColor = alerts[kind].color(pal)
 	}
 	bar := decor(nil, pal.glyphs.quote+" ", style{fg: barColor})
+	if c.reader != nil {
+		c.markPrefix(bar)
+	}
 	f := append(append([]vcell(nil), first...), bar...)
 	k := append(append([]vcell(nil), cont...), bar...)
 	if len(n.Children) == 0 {
@@ -446,6 +530,10 @@ func (c *layoutCtx) list(n *mdsyntax.Node, first, cont []vcell, st style, out *[
 		}
 		f := append(append([]vcell(nil), first...), mark...)
 		k := pad(append([]vcell(nil), cont...), cellsWidth(mark)+hang, cell.NoColor)
+		if c.reader != nil {
+			c.markPrefix(f[len(first):])
+			c.markPrefix(k[len(cont):])
+		}
 		inner := st
 		if item.Task == 2 {
 			inner.fg, inner.attr = pal.muted, inner.attr|cell.AttrStrikethrough
@@ -454,18 +542,22 @@ func (c *layoutCtx) list(n *mdsyntax.Node, first, cont []vcell, st style, out *[
 			c.emptyRow(f, item.End, out)
 			continue
 		}
+		// Inserting an empty item before a sublist can make that list its
+		// first child. The parent still has a separate line and caret stop.
+		if end := lineEnd(c.src, item.Marker.Start); item.Children[0].Start > end {
+			c.emptyRow(f, end, out)
+			c.gaps(end+1, item.Children[0].Start, k, out)
+			f = k
+		}
 		c.blocks(item.Children, f, k, inner, out)
 	}
 }
 
-// pictureRows lays out a picture as rows, centered when center is set. stop
+// pictureRows lays out a picture or its centered placeholder. stop
 // is the caret stop of its first row, or -1.
-func (c *layoutCtx) pictureRows(p *ui.Picture, first, cont []vcell, center bool, stop int, out *[]row) {
+func (c *layoutCtx) pictureRows(p *ui.Picture, first, cont []vcell, loading bool, stop int, out *[]row) {
 	room := c.width - cellsWidth(cont)
-	left := 0
-	if center {
-		left = max(0, (room-p.Cols)/2)
-	}
+	left := max(0, (room-p.Cols)/2)
 	for k := range p.Rows {
 		prefix := cont
 		if k == 0 {
@@ -473,11 +565,14 @@ func (c *layoutCtx) pictureRows(p *ui.Picture, first, cont []vcell, center bool,
 		}
 		r := row{cells: append([]vcell(nil), prefix...), end: -1}
 		r.cells = pad(r.cells, left+cellsWidth(cont)-cellsWidth(prefix), cell.NoColor)
-		pc := vcell{width: uint8(min(p.Cols, 255)), pic: p, picRow: int16(k), src: -1, end: -1}
+		pc := vcell{width: uint8(min(p.Cols, 255)), pic: p, picRow: int16(k), loading: loading, src: -1, end: -1}
 		if k == 0 && stop >= 0 {
 			pc.src, pc.end = int32(c.rel(stop)), int32(c.rel(stop))
 		}
 		r.cells = append(r.cells, pc)
+		if stop >= 0 {
+			r.hit = int32(c.rel(stop)) + 1
+		}
 		finishRow(&r)
 		*out = append(*out, r)
 	}
@@ -491,6 +586,9 @@ func (c *layoutCtx) noteRow(text string, first, cont []vcell, st style, stop int
 	rows := in.wrap(wrapSpec{width: c.width, first: first, cont: cont, end: -1})
 	for i := range rows {
 		rows[i].lineEnd, rows[i].end = false, -1
+		if stop >= 0 {
+			rows[i].hit = int32(c.rel(stop)) + 1
+		}
 		finishRow(&rows[i])
 		rows[i].stops = false
 	}

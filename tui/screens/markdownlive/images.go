@@ -13,8 +13,9 @@ const maxImageRows = 32
 
 // placedPicture is a picture with the source offset of its image.
 type placedPicture struct {
-	pic   *ui.Picture
-	start int
+	pic     *ui.Picture
+	start   int
+	loading bool
 }
 
 // paragraphPictures returns the pictures of a paragraph that holds only
@@ -44,10 +45,13 @@ func (c *layoutCtx) paragraphPictures(n *mdsyntax.Node, room int) []placedPictur
 			return nil
 		}
 		got := c.picture(pictureRequest{kind: kindImage, source: img.Link.Destination, maxCols: max(4, room), maxRows: rows})
+		if got.pending {
+			got.picture = waitingPicture(kindImage, img.Link.Destination, room, rows)
+		}
 		if got.picture == nil {
 			return nil
 		}
-		out = append(out, placedPicture{pic: got.picture, start: img.Start})
+		out = append(out, placedPicture{pic: got.picture, start: img.Start, loading: got.pending})
 	}
 	return out
 }
@@ -92,7 +96,7 @@ func (c *layoutCtx) pictureLine(pics []placedPicture, first, cont []vcell, out *
 					r.cells = pad(r.cells, p.pic.Cols, cell.NoColor)
 					continue
 				}
-				pc := vcell{width: uint8(min(p.pic.Cols, 255)), pic: p.pic, picRow: int16(k), src: -1, end: -1}
+				pc := vcell{width: uint8(min(p.pic.Cols, 255)), pic: p.pic, picRow: int16(k), loading: p.loading, src: -1, end: -1}
 				if k == 0 && p.start >= 0 {
 					pc.src, pc.end = int32(c.rel(p.start)), int32(c.rel(p.start))
 				}

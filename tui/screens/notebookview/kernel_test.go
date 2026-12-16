@@ -16,7 +16,7 @@ import (
 // notebook is listed when running is true.
 func withKernels(t *testing.T, running bool) (*harness, *fakeKernels) {
 	t.Helper()
-	hs := newHarness(t, 80, 30)
+	hs := newHarness(t, 85, 30)
 	fake := newFakeKernels()
 	if running {
 		fake.kernels = append(fake.kernels,

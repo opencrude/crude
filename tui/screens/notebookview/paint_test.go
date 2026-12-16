@@ -31,28 +31,28 @@ func TestPaintSnapshotWide(t *testing.T) {
 	hs := newHarness(t, 64, 22)
 	hs.open(sampleNotebook())
 	want := []string{
-		" \uf10c No kernel service  [ \uf04b  ] [ \ueb9e  ] [ \uf04d  ] [ \U000f0709  ] [ \uf141  ] [ \uf1e6  ]",
-		" ▌           Title",
-		" ▌",
-		" ▌          Some text here.",
-		"",
-		"    In [4]:  import math",
-		"             for i in range(3):",
-		"                 print(i, math.pi)",
-		"            0 3.14",
-		"            1 3.14",
-		"   Out [4]: 42",
-		"            ValueError: bad value",
-		"            Traceback (most recent call last)",
-		"            line 1",
-		"",
-		"             raw text",
-		"",
-		"    In [ ]:",
-		"",
-		"",
-		"",
-		"",
+		"    ◂  No kernel service",
+		"   │ ▌          Title",
+		"    │ ▌          ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+		"    │ ▌",
+		"   │ ▌          Some text here.",
+		"    │",
+		"    │    In [4]:  import math",
+		"   │             for i in range(3):",
+		"    │                 print(i, math.pi)",
+		"    │            0 3.14",
+		" 󰜉  │            1 3.14",
+		"    │   Out [4]: 42",
+		"    │            ValueError: bad value",
+		"   │            Traceback (most recent call last)",
+		"    │            line 1",
+		"    │",
+		"   │             raw text",
+		"    │",
+		"    │    In [ ]:",
+		"   │",
+		"    │",
+		"    │",
 	}
 	checkSnapshot(t, hs.paint(), want)
 }
@@ -62,22 +62,22 @@ func TestPaintSnapshotNarrow(t *testing.T) {
 	hs.open(sampleNotebook())
 	hs.key("j")
 	want := []string{
-		" \uf10c No kernel service  [ \uf04b  ] [ \uf141  ]",
-		"        Title                      ┃",
-		"                                   ┃",
-		"       Some text here.             ┃",
-		"                                   ┃",
-		" ▌ [4]  import math                ┃",
-		" ▌      for i in range(3):         ┃",
-		" ▌          print(i, math.pi)      ┃",
-		" ▌     0 3.14                      ┃",
-		" ▌     1 3.14                      ┃",
-		" ▌ [4] 42                          ┃",
-		" ▌     ValueError: bad value       ┃",
-		" ▌     Traceback (most recent      ┃",
-		" ▌     call last)                  │",
-		" ▌     line 1                      │",
-		"                                   │",
+		"   ◂  No kernel service",
+		"    │       ━━━━━━━━━━━━━━━━━━━━━━ ┃",
+		"   │                              ┃",
+		"    │       Some text here.        ┃",
+		"   │                              ┃",
+		"    │ ▌ [4]  import math           ┃",
+		" 󰜉  │ ▌      for i in range(3):    ┃",
+		"    │ ▌          print(i,      ↩   ┃",
+		"   │ ▌      math.pi)              ┃",
+		"    │ ▌     0 3.14                 ┃",
+		"   │ ▌     1 3.14                 ┃",
+		"    │ ▌ [4] 42                     ┃",
+		"   │ ▌     ValueError: bad value  │",
+		"    │ ▌     Traceback (most        │",
+		"    │ ▌     recent call last)      │",
+		"    │ ▌     line 1                 │",
 	}
 	checkSnapshot(t, hs.paint(), want)
 }
@@ -168,20 +168,16 @@ func TestNotebookToolbarUsesFontPreference(t *testing.T) {
 		th.Tree.Config.UseNerdFont = &nerd
 		hs.host.SetTheme(th)
 		hs.layout()
-		row := hs.paint()[0]
-		want := []string{"Run", "Run all", "Stop", "Restart", "Clear", "...", "Kernel"}
+		rows := hs.paint()
+		want := []string{"Run", "All", "Stop", "Rst", "Clr", "...", "K"}
 		if nerd {
-			want = []string{"\uf04b ", "\ueb9e ", "\uf04d ", "\U000f0709 ", "\uf12d ", "\uf141 ", "\uf1e6 "}
-		} else {
-			for _, r := range row {
-				if r > 127 {
-					t.Fatalf("non-ASCII fallback in %q", row)
-				}
-			}
+			want = []string{"\uf04b", "\ueb9e", "\uf04d", "\U000f0709", "\uf12d", "\uf141", "\uf1e6"}
 		}
-		for _, label := range want {
-			if !strings.Contains(row, "[ "+label+" ]") {
-				t.Fatalf("missing %q in %q", label, row)
+		for i, label := range want {
+			row := rows[i*3+1]
+			icon := strings.TrimSpace(string([]rune(row)[:4]))
+			if icon != label {
+				t.Fatalf("got %q, want %q", icon, label)
 			}
 		}
 	}

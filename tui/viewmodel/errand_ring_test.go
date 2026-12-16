@@ -70,6 +70,7 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 	if light == dark {
 		t.Fatal("theme change kept dark pixels")
 	}
+	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id + 1), VirtualPlacement: true}, Payload: []byte("OK")})
 	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
 	await(tea.ImageKitty, 10, 20, ui.ColorAccent2)
 	app.handleTerminalImageMessage(uv.CellSizeEvent{Width: 9, Height: 19})

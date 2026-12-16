@@ -117,7 +117,7 @@ func TestEmptyAndLoadingStatesAndStatusLine(t *testing.T) {
 }
 
 func TestDragOrbitsAndRequestsMotionThenFullDetail(t *testing.T) {
-	s, host, f := mount(t, 40, 21)
+	s, host, f := mount(t, 45, 21)
 	s.SetScene(cube())
 	settle(t, s, f)
 	before, gen := s.Camera(), s.generation
@@ -161,7 +161,7 @@ func TestDragOrbitsAndRequestsMotionThenFullDetail(t *testing.T) {
 }
 
 func TestWheelZoomsAtThePointer(t *testing.T) {
-	s, host, _ := mount(t, 40, 21)
+	s, host, _ := mount(t, 45, 21)
 	s.SetScene(cube())
 	d := s.Camera().Distance
 	host.Handle(tea.MouseWheelMsg{X: 30, Y: 5, Button: tea.MouseWheelUp})
@@ -178,7 +178,7 @@ func TestWheelZoomsAtThePointer(t *testing.T) {
 }
 
 func TestApplyRejectsStaleFramesAndFramesOfOtherScreens(t *testing.T) {
-	s, host, f := mount(t, 40, 21)
+	s, host, f := mount(t, 45, 21)
 	s.SetScene(cube())
 	settle(t, s, f)
 	shown := s.installed
@@ -219,7 +219,7 @@ func key(host *ui.Host, code rune) ui.EventResult {
 }
 
 func TestKeyboardBindings(t *testing.T) {
-	s, host, _ := mount(t, 40, 21)
+	s, host, _ := mount(t, 45, 21)
 	s.SetScene(cube())
 	home := s.Camera()
 	steps := []struct {
@@ -276,8 +276,8 @@ func TestToolbarButtonsAndFocus(t *testing.T) {
 	paint(host, 60, 12)
 	press := func(i int) {
 		b := s.buttons[i].Bounds()
-		host.Handle(tea.MouseClickMsg{X: b.X + 1, Y: 0, Button: tea.MouseLeft})
-		host.Handle(tea.MouseReleaseMsg{X: b.X + 1, Y: 0, Button: tea.MouseLeft})
+		host.Handle(tea.MouseClickMsg{X: b.X + 1, Y: b.Y, Button: tea.MouseLeft})
+		host.Handle(tea.MouseReleaseMsg{X: b.X + 1, Y: b.Y, Button: tea.MouseLeft})
 	}
 	d := s.Camera().Distance
 	press(2)
@@ -316,7 +316,7 @@ func TestToolbarButtonsAndFocus(t *testing.T) {
 }
 
 func TestNativeKittyPaintsPlaceholdersAndPreviewOtherwise(t *testing.T) {
-	s, host, f := mount(t, 40, 21)
+	s, host, f := mount(t, 45, 21)
 	s.SetScene(cube())
 	settle(t, s, f)
 	if len(s.AppendImagePlacements(nil)) != 0 {
@@ -329,7 +329,7 @@ func TestNativeKittyPaintsPlaceholdersAndPreviewOtherwise(t *testing.T) {
 		t.Fatal("graphics change result is not stable")
 	}
 	// Until the native frame arrives, the old preview frame keeps painting.
-	if got := text(paint(host, 40, 21)); strings.ContainsRune(got, kitty.Placeholder) {
+	if got := text(paint(host, 45, 21)); strings.ContainsRune(got, kitty.Placeholder) {
 		t.Fatal("a preview frame painted placeholders")
 	}
 	settle(t, s, f)
@@ -341,8 +341,8 @@ func TestNativeKittyPaintsPlaceholdersAndPreviewOtherwise(t *testing.T) {
 	if len(placements) != 1 || placements[0].Image != p.Resource || placements[0].Columns != 40 || placements[0].Rows != 20 {
 		t.Fatalf("placements %+v", placements)
 	}
-	buf := paint(host, 40, 21)
-	if buf.Get(0, 1).Char != kitty.Placeholder || buf.Get(39, 20).Char != kitty.Placeholder {
+	buf := paint(host, 45, 21)
+	if buf.Get(5, 1).Char != kitty.Placeholder || buf.Get(44, 20).Char != kitty.Placeholder {
 		t.Fatal("native frame did not paint placeholders over the whole view")
 	}
 	// A motion frame is drawn at half the pixel density on each axis.
@@ -362,7 +362,7 @@ func TestNativeKittyPaintsPlaceholdersAndPreviewOtherwise(t *testing.T) {
 		t.Fatal("a frame of the old size painted placeholders")
 	}
 	settle(t, s, f)
-	if got := s.AppendImagePlacements(nil); len(got) != 1 || got[0].Columns != 30 || got[0].Rows != 8 {
+	if got := s.AppendImagePlacements(nil); len(got) != 1 || got[0].Columns != 25 || got[0].Rows != 9 {
 		t.Fatalf("narrow placement %+v", got)
 	}
 	if !strings.Contains(text(paint(host, 30, 10)), "Cube") {
@@ -371,7 +371,7 @@ func TestNativeKittyPaintsPlaceholdersAndPreviewOtherwise(t *testing.T) {
 }
 
 func TestSixelMotionStaysWithinTheMovingImageBudget(t *testing.T) {
-	s, host, f := mount(t, 40, 21)
+	s, host, f := mount(t, 45, 21)
 	s.SetScene(cube())
 	s.SetImageGraphics(tea.ImageSixel, 8, 16) // 320 × 320 pixels: native while moving
 	settle(t, s, f)
@@ -391,7 +391,7 @@ func TestSixelMotionStaysWithinTheMovingImageBudget(t *testing.T) {
 
 	// 120 × 40 cells of 10 × 20 pixels are 960,000 pixels: over the budget,
 	// so motion frames are cell previews and the settled frame is native.
-	s2, host2, f2 := mount(t, 120, 41)
+	s2, host2, f2 := mount(t, 125, 41)
 	s2.SetScene(cube())
 	s2.SetImageGraphics(tea.ImageSixel, 10, 20)
 	settle(t, s2, f2)
@@ -405,7 +405,7 @@ func TestSixelMotionStaysWithinTheMovingImageBudget(t *testing.T) {
 		t.Fatalf("Sixel motion preview %v", b)
 	}
 	s2.Apply(m)
-	if strings.ContainsRune(text(paint(host2, 120, 41)), kitty.Placeholder) {
+	if strings.ContainsRune(text(paint(host2, 125, 41)), kitty.Placeholder) {
 		t.Fatal("the motion preview painted placeholders")
 	}
 	if m = f2.next(t); !m.frame.detail || m.frame.picture.Resource == nil {
@@ -418,7 +418,7 @@ func TestDesktopSizeFrameMatchesThePaneInPixels(t *testing.T) {
 	s.SetScene(cube())
 	s.SetImageGraphics(tea.ImageKitty, 9, 18)
 	settle(t, s, f)
-	if b := s.shown.picture.Pixels.Bounds(); b.Dx() != 160*9 || b.Dy() != 47*18 {
+	if b := s.shown.picture.Pixels.Bounds(); b.Dx() != 155*9 || b.Dy() != 47*18 {
 		t.Fatalf("desktop frame %v", b)
 	}
 	buf := paint(host, 160, 48)
@@ -465,7 +465,7 @@ func TestCloseStopsTheWorker(t *testing.T) {
 }
 
 func TestBurstsOfStepsDrawMotionFrames(t *testing.T) {
-	s, host, f := mount(t, 40, 21)
+	s, host, f := mount(t, 45, 21)
 	now := time.Unix(100, 0)
 	s.now = func() time.Time { return now }
 	s.SetScene(cube())
@@ -487,7 +487,7 @@ func TestBurstsOfStepsDrawMotionFrames(t *testing.T) {
 // A right or middle drag that ends outside the pane must end: the host keeps
 // the pointer for the scene until the release.
 func TestEveryDragButtonCapturesThePointer(t *testing.T) {
-	s, host, f := mount(t, 40, 21)
+	s, host, f := mount(t, 45, 21)
 	s.SetScene(cube())
 	settle(t, s, f)
 	for _, button := range []tea.MouseButton{tea.MouseLeft, tea.MouseRight, tea.MouseMiddle} {
@@ -509,7 +509,7 @@ func TestEveryDragButtonCapturesThePointer(t *testing.T) {
 
 // A shell sets the same tokens on every layout. That must not draw a frame.
 func TestSameTokensDrawNoFrame(t *testing.T) {
-	s, _, f := mount(t, 40, 21)
+	s, _, f := mount(t, 45, 21)
 	s.SetScene(cube())
 	settle(t, s, f)
 	gen := s.generation
@@ -525,7 +525,7 @@ func TestSameTokensDrawNoFrame(t *testing.T) {
 // one arrives, drops frames of the old scene and resets to the new scene's
 // first view.
 func TestReplaceSceneKeepsTheViewAndThePictureUntilTheNewFrame(t *testing.T) {
-	s, host, f := mount(t, 40, 21)
+	s, host, f := mount(t, 45, 21)
 	s.SetScene(cube())
 	settle(t, s, f)
 	key(host, 'l')

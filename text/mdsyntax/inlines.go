@@ -200,6 +200,7 @@ type inliner struct {
 	noTicks map[int]bool
 	// noDollars marks $ and $$ that have no closer after this point.
 	noDollars [3]bool
+	noTeX     [3]bool // no later closing \) or \] in this subject
 }
 
 func (p *parser) inlines(doc *Node) {
@@ -259,6 +260,9 @@ func (in *inliner) step() {
 	case '\n':
 		in.newline()
 	case '\\':
+		if in.p.options.Math && in.texDelimited() {
+			return
+		}
 		in.backslash()
 	case '`':
 		in.backticks()
@@ -846,6 +850,38 @@ func unescape(s string) string {
 	return b.String()
 }
 
+// texDelimited recognizes MathJax delimiters before Markdown consumes the
+// backslash as punctuation. Leave an unmatched opener to the usual parser.
+func (in *inliner) texDelimited() bool {
+	start := in.pos
+	level, closer := 1, byte(')')
+	switch peek(in.text, start+1) {
+	case '[':
+		level, closer = 2, ']'
+	case '(':
+	default:
+		return false
+	}
+	if in.noTeX[level] {
+		return false
+	}
+	for j := start + 2; j+1 < len(in.text); j++ {
+		if in.text[j] != '\\' {
+			continue
+		}
+		if in.text[j+1] == closer {
+			if j == start+2 {
+				return false
+			}
+			in.mathNode(start, start+2, j, level)
+			return true
+		}
+		j++
+	}
+	in.noTeX[level] = true
+	return false
+}
+
 // math parses $tex$ or $$tex$$ and reports whether it did.
 func (in *inliner) math() bool {
 	t, start := in.text, in.pos
@@ -871,6 +907,11 @@ func (in *inliner) math() bool {
 				in.mathNode(start, open, j, 1)
 				return true
 			}
+			if run == 1 {
+				// Do not consume the next opener while looking for a
+				// matching price sign in "$5 or $10 for $x$".
+				return false
+			}
 			j += r - 1
 		}
 	}
@@ -880,10 +921,11 @@ func (in *inliner) math() bool {
 	return false
 }
 
-func (in *inliner) mathNode(start, open, close, run int) {
-	in.add(in.p.alloc(Node{Kind: InlineMath, Level: run, Span: in.s.span(start, close+run), Marker: in.s.span(start, open),
-		Closer: in.s.span(close, close+run), Content: in.s.span(open, close), Literal: in.text[open:close]}))
-	in.pos = close + run
+func (in *inliner) mathNode(start, open, close, level int) {
+	end := close + (open - start)
+	in.add(in.p.alloc(Node{Kind: InlineMath, Level: level, Span: in.s.span(start, end), Marker: in.s.span(start, open),
+		Closer: in.s.span(close, end), Content: in.s.span(open, close), Literal: in.text[open:close]}))
+	in.pos = end
 }
 
 func isAlnum(c byte) bool {
@@ -1023,7 +1065,13 @@ scan:
 // linkPath extends a bare link from n over its path and trims trailing
 // punctuation that is not part of it.
 func linkPath(s string, n int) int {
+	var balance [3]int
 	for n < len(s) && s[n] != '<' && !isSpaceRune(rune(s[n])) {
+		if i := strings.IndexByte("([{", s[n]); i >= 0 {
+			balance[i]++
+		} else if i := strings.IndexByte(")]}", s[n]); i >= 0 {
+			balance[i]--
+		}
 		n++
 	}
 	for n > 0 {
@@ -1032,8 +1080,10 @@ func linkPath(s string, n int) int {
 		case strings.IndexByte("?!.,:*_~'\"", c) >= 0:
 			n--
 			continue
-		case c == ')':
-			if strings.Count(s[:n], ")") > strings.Count(s[:n], "(") {
+		case c == ')' || c == ']' || c == '}':
+			i := strings.IndexByte(")]}", c)
+			if balance[i] < 0 {
+				balance[i]++
 				n--
 				continue
 			}

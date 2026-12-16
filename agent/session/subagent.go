@@ -1385,10 +1385,11 @@ func (r *SubAgentRunner) runSubAgentLoop(
 			"parent_tool_id": handle.Spec.ParentToolCallID,
 		}, string(handle.Spec.ID))
 		r.sender.SendAgentEventWithID("turn_started", conversation.TurnIdentity{ExecutionID: handle.Spec.ExecutionID,
-			Generation: 1,
-			ProviderID: handle.Spec.Provider,
-			AccountID:  handle.Spec.AccountID,
-			ModelID:    handle.Spec.Model,
+			Generation:     1,
+			ProviderID:     handle.Spec.Provider,
+			AccountID:      handle.Spec.AccountID,
+			ModelID:        handle.Spec.Model,
+			ThinkingEffort: handle.Spec.ThinkingEffort,
 		}, string(handle.Spec.ID))
 	}
 
@@ -2077,6 +2078,7 @@ func childTerminalPublication(
 		turnIdentity.ProviderID = handle.Spec.Provider
 		turnIdentity.AccountID = handle.Spec.AccountID
 		turnIdentity.ModelID = handle.Spec.Model
+		turnIdentity.ThinkingEffort = handle.Spec.ThinkingEffort
 		turnIdentity.ExecutionID = handle.Spec.ExecutionID
 	}
 	assignmentSeen := len(existing) > 0

@@ -82,13 +82,7 @@ func (e *Editor) ReplaceSources(edits []document.Edit, caret int) error {
 	if e.buf == nil {
 		return document.ErrRevision
 	}
-	if err := e.ApplySourceEdits(e.Revision(), edits); err != nil {
-		return err
-	}
-	if caret >= 0 {
-		e.PlaceCaret(caret, false)
-	}
-	return nil
+	return e.applySourceEdits(e.Revision(), edits, caret)
 }
 
 // LineOffset returns the byte offset where a zero-based line starts. A line

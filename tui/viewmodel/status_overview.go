@@ -265,7 +265,7 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 			if name := m.ws.AccountName(identity.AccountID); name != "" {
 				segments = append(segments, shellheader.Segment{Text: name, Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 4})
 			}
-			if model := firstNonempty(identity.ModelID, m.sessions.modelName); model != "" {
+			if model := firstNonempty(modelWithEffort(identity), m.sessions.modelName); model != "" {
 				if speed := m.speedForAgent(node.ID); speed.Tier != "" && speed.State == setting.SpeedSupported {
 					model += " " + speed.Tier
 				}
@@ -298,6 +298,14 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 		}
 	}
 	return segments
+}
+
+// Keep the level out of model IDs used for billing and route comparisons.
+func modelWithEffort(identity conversation.TurnIdentity) string {
+	if identity.ModelID != "" && identity.ThinkingEffort != "" && conversation.ValidThinkingLevel(identity.ThinkingEffort) {
+		return identity.ModelID + " " + identity.ThinkingEffort
+	}
+	return identity.ModelID
 }
 
 // The main agent owns the configured next-request tier. A child has its own
@@ -826,7 +834,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		}
 		agentUsage, hasUsage := m.ws.UsageSummary(node.ID, statuscenter.UsageThisAgent)
 		identity := m.ws.AgentModelIdentity(node.ID)
-		model := firstNonempty(identity.ModelID, "Model unavailable")
+		model := firstNonempty(modelWithEffort(identity), "Model unavailable")
 		subtitle := model
 		provider := identity.ProviderID
 		if provider != "" {

@@ -16,6 +16,7 @@ import (
 // dock, input leases, pending reads and window placements.
 type terminalsFeature struct {
 	images     terminalImageState
+	textSizing bool
 	blurred    bool
 	dockRect   ui.Rect
 	screens    map[string]*shellterm.Screen

@@ -19,14 +19,15 @@ type streamBodyCache struct {
 	head, tail          messageLines
 }
 
-func (c *streamBodyCache) project(source, id string, md *rendering.MarkdownRenderer, tokens *ui.TokenSet, width int) (messageLines, messageLines) {
+func (c *streamBodyCache) project(source, id string, ctx renderContext) (messageLines, messageLines) {
+	md, width := ctx.mdRenderer, ctx.contentWidth
 	if c.md != md || c.id != id || c.width != width {
 		*c = streamBodyCache{md: md, id: id, width: width}
 	}
 	end := strings.LastIndexByte(source, '\n') + 1
 	prefix, pending := source[:end], source[end:]
 	if prefix != c.prefix {
-		rows, ok := renderMarkdownRows(prefix, md, tokens)
+		rows, ok := ctx.replyRows(prefix, id)
 		if !ok && prefix != "" {
 			rows = plainSourceLines(presentPlan(rendering.SanitizeForTerminal(prefix), false), width)
 		}

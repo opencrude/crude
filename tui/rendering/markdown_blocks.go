@@ -3,11 +3,12 @@ package rendering
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"net/url"
 	"path"
 	"sort"
 	"strconv"
 	"strings"
+
+	"crude/internal/filelink"
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -252,10 +253,11 @@ func resolveDocumentLink(destination []byte, links MarkdownLinks, headings map[s
 		}
 		return []byte(links.Self + "#L" + strconv.Itoa(line))
 	}
-	// A drive letter parses as a one-letter URL scheme; it is an absolute path.
+	// Use the opener's grammar. A URL parser mistakes main.go:12 for
+	// a scheme and would send the user to the workspace root instead.
 	drive := len(value) > 2 && value[1] == ':' && (value[2] == '/' || value[2] == '\\')
-	if parsed, err := url.Parse(value); err == nil && parsed.Scheme != "" && !drive {
-		return destination // a web or mail destination
+	if _, ok := filelink.Parse(value); !ok {
+		return destination
 	}
 	if links.Base == "" || drive || strings.HasPrefix(value, "/") {
 		return destination

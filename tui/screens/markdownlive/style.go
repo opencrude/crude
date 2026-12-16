@@ -19,12 +19,9 @@ type palette struct {
 	code                           *chroma.Style
 	ink                            map[chroma.TokenType]cell.Color
 	nerd                           bool
+	tokens                         *ui.TokenSet
 	glyphs                         glyphs
-	// version changes with every palette, so cached layouts know it.
-	version uint64
 }
-
-var paletteVersion uint64
 
 func newPalette(th *theme.Theme, tokens *ui.TokenSet) *palette {
 	if th == nil {
@@ -33,7 +30,6 @@ func newPalette(th *theme.Theme, tokens *ui.TokenSet) *palette {
 	if tokens == nil {
 		tokens = ui.NewTokenSet(th)
 	}
-	paletteVersion++
 	p := &palette{
 		fg: tokens.Color(ui.ColorFg), bg: tokens.Color(ui.ColorBg), muted: tokens.Color(ui.ColorMuted),
 		accent: tokens.Color(ui.ColorAccent), accent2: tokens.Color(ui.ColorAccent2),
@@ -44,7 +40,7 @@ func newPalette(th *theme.Theme, tokens *ui.TokenSet) *palette {
 		code:       rendering.SourceStyle(th),
 		ink:        make(map[chroma.TokenType]cell.Color),
 		nerd:       tokens.NerdFont(),
-		version:    paletteVersion,
+		tokens:     tokens,
 	}
 	p.selFg, p.selBg = tokens.TextSelectionColors(p.fg)
 	if p.codeBg.IsDefault() {
@@ -80,9 +76,11 @@ func (p *palette) headingColor(level int) cell.Color {
 	case 2:
 		return p.accent2
 	case 3:
-		return p.fg
+		return p.accent
+	case 4:
+		return p.accent2
 	default:
-		return p.muted
+		return p.fg
 	}
 }
 
@@ -108,8 +106,6 @@ type glyphs struct {
 	bullets            [3]string
 	taskOpen, taskDone string
 	image              string
-	code               string
-	diagram            string
 	quote              string
 	rule               string
 	h1, h2             string
@@ -123,14 +119,14 @@ func newGlyphs(nerd bool) glyphs {
 	g := glyphs{
 		bullets:  [3]string{"•", "◦", "‣"},
 		taskOpen: "[ ]", taskDone: "[x]",
-		image: "", code: "", diagram: "",
+
 		quote: "▎", rule: "─", h1: "━", h2: "─",
 		tableH: "─", tableV: "│",
 		corners: [9]string{"┌", "┬", "┐", "├", "┼", "┤", "└", "┴", "┘"},
 	}
 	if nerd {
 		g.taskOpen, g.taskDone = "", ""
-		g.image, g.code, g.diagram = "", "", ""
+		g.image = ""
 		g.alertIcons = true
 		g.link = ""
 	}

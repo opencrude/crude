@@ -16,7 +16,7 @@ import (
 )
 
 // testView opens text in an editor and shows it in a view w × h.
-func testView(t *testing.T, text string, w, h int) (*View, *editor.Editor) {
+func testView(t testing.TB, text string, w, h int) (*View, *editor.Editor) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "doc.md")
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
@@ -101,7 +101,7 @@ func TestLiveShowsRenderedBlocks(t *testing.T) {
 	got := screen(v)
 	t.Logf("\n%s", strings.Join(got, "\n"))
 	want := []string{"Title", "━━━━", "Some bold and it text.", "• one", "[ ] task", "[x] done", "▎ quoted",
-		"func main() {}", "┌───┬────┐", "│ a │ bb │", "│ 1 │  2 │", "└───┴────┘", "────────", "end"}
+		" go ─", "func main() {}", "┌───┬────┐", "│ a │ bb │", "│ 1 │  2 │", "└───┴────┘", "────────", "end"}
 	text := strings.Join(got, "\n")
 	for _, w := range want {
 		if !strings.Contains(text, w) {
@@ -131,22 +131,22 @@ func TestLiveLongParagraphReleasesScratch(t *testing.T) {
 	}
 }
 
-func TestLiveRevealsTheCaretLine(t *testing.T) {
+func TestLiveEditingShowsOnlyCurrentLineMarkers(t *testing.T) {
 	src := "Some **bold** text\nand *more* here.\n\n# Head\n"
 	v, ed := testView(t, src, 40, 10)
 	ed.PlaceCaret(2, false)
 	got := screen(v)
 	if got[0] != " Some **bold** text" || got[1] != " and more here." {
-		t.Fatalf("caret line must show its source, others not:\n%q", got)
+		t.Fatalf("editing should reveal delimiters on just this line:\n%q", got)
 	}
 	ed.PlaceCaret(strings.Index(src, "Head"), false)
 	got = screen(v)
 	if !strings.Contains(strings.Join(got, "\n"), "# Head") || strings.Contains(strings.Join(got, "\n"), "**") {
-		t.Fatalf("reveal must follow the caret:\n%q", got)
+		t.Fatalf("the heading must stay rendered:\n%q", got)
 	}
 }
 
-func TestLiveArrowsSkipHiddenMarkup(t *testing.T) {
+func TestLiveArrowsReachEditableMarkup(t *testing.T) {
 	src := "ab\n\n**cd** e\n"
 	v, ed := testView(t, src, 40, 10)
 	ed.PlaceCaret(2, false) // end of "ab"
@@ -155,8 +155,7 @@ func TestLiveArrowsSkipHiddenMarkup(t *testing.T) {
 		t.Fatalf("right to the blank line: %d", c)
 	}
 	v.HandleKey(key("right"))
-	// The next line shows its source once the caret is on it, so the caret
-	// stops before the markup.
+	// Move to the first visible marker.
 	if _, c := ed.CaretOffsets(); c != 4 {
 		t.Fatalf("right onto the line with markup: %d", c)
 	}
@@ -317,11 +316,11 @@ func TestLiveRightToLeft(t *testing.T) {
 	if _, c := ed.CaretOffsets(); c != 0 {
 		t.Fatalf("right moves back to the first letter: %d", c)
 	}
-	// At the left edge, Left goes on to the next line.
+	// The physical left edge of the first row has no preceding row.
 	ed.PlaceCaret(len("مرحبا بالعالم"), false)
 	v.HandleKey(key("left"))
-	if _, c := ed.CaretOffsets(); c <= len("مرحبا بالعالم") {
-		t.Fatalf("left at the end of the line must go on: %d", c)
+	if _, c := ed.CaretOffsets(); c != len("مرحبا بالعالم") {
+		t.Fatalf("left must stop at the physical edge: %d", c)
 	}
 	// Follow text order: Right is always forward.
 	bidi.SetVisualCaret(false)

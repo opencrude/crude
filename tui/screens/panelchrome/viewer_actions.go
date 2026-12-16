@@ -5,9 +5,7 @@ import (
 	"crude/tui/ui"
 )
 
-// ViewerButton is an icon action of the image and Markdown toolbars. It is
-// the shared bracketed Button, "[ icon ]", with the icon in the middle, so it
-// keeps Button's mouse, focus, selection and state paint.
+// ViewerButton is an icon action in a file viewer's vertical strip.
 type ViewerButton struct {
 	*ui.Button
 	name, tip, nerd, plain string
@@ -24,6 +22,7 @@ func NewViewerButton(id, owner ui.ComponentID, action, name, shortcut, nerd, pla
 		b.tip += " (" + shortcut + ")"
 	}
 	b.SetVariant(ui.VariantGhost)
+	b.SetStripIcon(true)
 	b.SetRegularWeight(true)
 	return b
 }
@@ -46,35 +45,19 @@ func (b *ViewerButton) SetTokens(tokens *ui.TokenSet) {
 	b.SetLabel(b.labelFor(b.Bounds().W))
 }
 
-// fullWidth is "[ icon ]" with room for the icon's ink. A Nerd Font icon
-// keeps one blank cell after it: terminals draw these icons wider than one
-// cell when a blank cell follows (Kitty and Ghostty use that cell, and the
-// Nerd Fonts non-Mono icons are about 1.5 cells wide). The ink then has one
-// blank cell on each side, "[ icon  ]", and is in the middle between the
-// brackets. A plain icon is one cell wide: "[ + ]".
-func (b *ViewerButton) fullWidth() int {
-	w := rendering.VisibleWidth(b.glyph) + 4
-	if b.inkCell {
-		w++
-	}
-	return w
-}
-
-// labelFor keeps the ink cell only when the button has room for it, so a
-// short toolbar loses blank space before it loses the icon.
 func (b *ViewerButton) labelFor(width int) string {
-	if b.inkCell && width >= b.fullWidth() {
+	if b.inkCell && width >= rendering.VisibleWidth(b.glyph)+1 {
 		return b.glyph + " "
 	}
 	return b.glyph
 }
 
-// Measure asks for the full bracketed width.
+// Measure asks for the width of one activity icon.
 func (b *ViewerButton) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: b.fullWidth(), H: 1})
+	return cs.ClampSize(ui.Size{W: stripWidth, H: 1})
 }
 
-// Layout fits the label to the width the toolbar gives the button.
+// Layout fits the label to the width of the strip.
 func (b *ViewerButton) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	b.SetLabel(b.labelFor(r.W))
 	b.Button.Layout(ctx, r)
@@ -91,39 +74,4 @@ func (b *ViewerButton) Semantics() ui.Semantics {
 func (b *ViewerButton) Tooltip() (string, ui.Rect, bool) {
 	r := b.Bounds()
 	return b.tip, ui.Rect{W: r.W, H: r.H}, !r.Empty()
-}
-
-// viewerActionGap separates the bracketed buttons, "[ - ] [ + ]". Like
-// ui.ActionBar, a short row drops the gaps before it shrinks a button.
-const viewerActionGap = 1
-
-// LayoutViewerActions packs the buttons at their measured width against the
-// right of the content rail. When they do not fit, the gaps go first; then
-// the buttons share the available space without overlapping.
-func LayoutViewerActions(ctx ui.LayoutContext, row ui.Rect, buttons []ui.Component) {
-	if len(buttons) == 0 {
-		return
-	}
-	widths := 0
-	for _, b := range buttons {
-		widths += b.Measure(ctx, ui.Loose(row.W, 1)).W
-	}
-	gap := viewerActionGap
-	if widths+gap*(len(buttons)-1) > row.W {
-		gap = 0
-	}
-	shared := widths > row.W
-	total := min(row.W, widths+gap*(len(buttons)-1))
-	x := row.X + row.W - total
-	for i, b := range buttons {
-		w := b.Measure(ctx, ui.Loose(row.W, 1)).W
-		if shared {
-			w = total / len(buttons)
-			if i >= len(buttons)-total%len(buttons) {
-				w++
-			}
-		}
-		b.Layout(ctx, ui.Rect{X: x, Y: row.Y, W: w, H: min(1, row.H)})
-		x += w + gap
-	}
 }

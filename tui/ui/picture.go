@@ -75,6 +75,17 @@ func (p *Picture) PaintRow(buf *surface.CellBuffer, x, y, row, cols int, native 
 	}
 }
 
+// PaintCell overlays one native picture cell without replacing its link or
+// selection background. The original image coordinates survive clipping.
+func (p *Picture) PaintCell(buf *surface.CellBuffer, x, y, col, row int, bg cell.Color, link *cell.Link) {
+	if col < 0 || row < 0 || col >= p.Cols || row >= p.Rows {
+		return
+	}
+	g := cell.NewClusterCell(p.placeholders()[row*p.Cols+col], 1, rendering.ImagePlaceholderColor(p.Resource.ID()), bg, 0)
+	g.Link = link
+	buf.Set(x, y, g)
+}
+
 func (p *Picture) placeholders() []string {
 	if p.markers == nil {
 		p.markers = make([]string, p.Cols*p.Rows)

@@ -24,6 +24,7 @@ func (v *View) BindText(t textsource.Text) {
 		return
 	}
 	v.ed = t
+	v.editing = false
 	v.tree, v.src, v.srcBytes, v.layouts, v.cached = nil, "", nil, nil, 0
 	v.top, v.caret, v.goal = viewPos{}, -1, -1
 	v.winStart, v.topAbs, v.wantTop = 0, -1, false
@@ -81,6 +82,11 @@ func (v *View) rebased(w textsource.Window) {
 	}
 	top := int(max(0, min(v.topAbs-start, int64(len(v.src)))))
 	v.top, _ = v.caretPos(top)
+	if start+int64(len(v.src)) == v.docLen() {
+		// A deferred scrollbar jump can land on the empty line at EOF.
+		// Fill the viewport just as for a jump within the loaded window.
+		v.clampBottom()
+	}
 	// v.caret holds the caret in document offsets, so a caret that did
 	// not move stays out of the way, and one that jumped is shown.
 	_, caret := w.Caret()

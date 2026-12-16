@@ -242,6 +242,7 @@ func (r *SubAgentRunner) requestBoundary(handle *turnloop.SubAgentHandle, state 
 		if r.sender != nil {
 			r.sender.SendAgentEventWithID("connection_changed", conversation.TurnIdentity{ExecutionID: spec.ExecutionID,
 				Generation: live.TurnGeneration, ProviderID: p.ID, AccountID: spec.AccountID, ModelID: p.Model,
+				ThinkingEffort: p.ThinkingEffort(),
 			}, string(spec.ID))
 		}
 		r.session.logger.Info("SUBAGENT", "connection_changed", "agent_id", spec.ID, "account", spec.AccountID, "model", p.Model, "effort", spec.ThinkingEffort)

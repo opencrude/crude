@@ -25,17 +25,16 @@ func (c *layoutCtx) table(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	pal := c.pal
 	cols := len(n.Aligns)
 	room := c.width - cellsWidth(cont) - (cols + 1) - 2*cols
-	if cols == 0 || len(n.Children) == 0 || room < 2*cols || c.revealed(n.Marker.Start, n.Marker.End) {
-		// A table too wide for even a narrow grid shows its source, and so
-		// does one whose alignment row the caret is on.
+	if cols == 0 || len(n.Children) == 0 || room < 2*cols {
+		// A table too wide for even a narrow grid shows its source.
 		c.tableSource(n, first, cont, out)
 		return
 	}
-	// Inside the grid only the cell with the caret shows its markup, so
-	// the columns of other rows stay put.
-	lo, hi := c.revealLo, c.revealHi
-	c.revealLo, c.revealHi = c.caretLo, c.caretHi
-	defer func() { c.revealLo, c.revealHi = lo, hi }()
+	// A grid is a stable surface. Revealing the markers of one cell can
+	// change every column's wrap and send the next arrow back to the row
+	// we just left. Edit the styled cell here, literal delimiters in Source.
+	c.grid = true
+	defer func() { c.grid = false }()
 	grid := make([][]tableCell, len(n.Children))
 	nat := make([]int, cols)
 	word := make([]int, cols)
@@ -49,9 +48,6 @@ func (c *layoutCtx) table(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 			tc := tr.Children[j]
 			in := inliner{c: c, lines: tc.Lines}
 			in.nodes(tc.Children, st, tc.Content.Start)
-			if c.revealed(tc.Start, tc.End) && len(tc.Children) > 0 {
-				in.source(tc.Children[len(tc.Children)-1].End, tc.Content.End, style{fg: pal.muted})
-			}
 			g := tableCell{node: tc, items: in.items, dir: c.direction(tc.Lines, tc.Start, tc.End)}
 			run := 0
 			for _, it := range in.items {
@@ -115,12 +111,12 @@ func (c *layoutCtx) table(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 func (c *layoutCtx) tableDirection(n *mdsyntax.Node) bidi.Direction {
 	if len(n.Children) > 0 {
 		for _, tc := range n.Children[0].Children {
-			if dir, words := bidi.ProseDirection(c.src[tc.Content.Start:tc.Content.End], bidi.Auto); words > 0 {
+			if dir, words := bidi.ProseDirection(proseWords(tc), bidi.Auto); words > 0 {
 				return dir
 			}
 		}
 	}
-	return c.direction(n.Lines, n.Start, n.End)
+	return c.enclosing
 }
 
 // tableSource shows a table's source lines, the alignment row included.

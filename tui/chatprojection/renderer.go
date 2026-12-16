@@ -373,6 +373,9 @@ func (r *Renderer) invalidatePictureMessages(pendingOnly bool) bool {
 			delete(r.pictureMessages, id)
 		} else if pending || !pendingOnly {
 			delete(r.pictureMessages, id)
+			if r.streamCache.id == id {
+				r.streamCache = streamBodyCache{}
+			}
 			r.invalidatePaneRow(msg)
 			changed = true
 		}

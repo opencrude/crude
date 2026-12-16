@@ -4,7 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/agent/session"
+	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/workspace"
 )
 
@@ -71,4 +75,48 @@ func TestConnectedHeaderNamesTheSessionAccount(t *testing.T) {
 		return shell.app.AgentView.ActiveID() == id && strings.Contains(rowText(shell.app, 0), "Team proxy")
 	})
 	headerAccountBeforeModel(t, rowText(shell.app, 0), "Team proxy")
+}
+
+func TestConnectedHeaderAndTabsShowReasoningLevel(t *testing.T) {
+	runtime := remoteJourneyRuntimeConfig(t, "http://127.0.0.1:1", func(cfg *session.Config) {
+		profile := cfg.Agents.Profiles[cfg.Agents.ActiveProfile]
+		role := profile.Categories[session.CategoryDefault]
+		role.ThinkingEffort = "xhigh"
+		profile.Categories[session.CategoryDefault] = role
+	})
+	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+	id := remoteJourneyCreate(t, shell)
+	app := shell.app
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		return app.AgentView.ActiveID() == id && app.ws.SessionForAgent(id).Settings.Effective.ThinkingEffort == "xhigh"
+	})
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 42})
+	app.paintShellFrame()
+	const label = "test-model xhigh"
+	if got := rowText(app, app.frameTopRow()); !strings.Contains(got, label) {
+		t.Errorf("header = %q, want %q", got, label)
+	}
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
+	app.setTermDockHeight(28)
+	x, y, ok := findOnScreen(t, app, label)
+	if !ok || y != app.frameTopRow() {
+		t.Fatal("model is not on the active header")
+	}
+	_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	if app.hub.screen.Active() != workspacehub.TabTabs || !app.hub.tabs.IsExpanded("agent:"+id) {
+		t.Fatal("model click did not reveal the owning agent in Tabs")
+	}
+	app.paintShellFrame()
+	matches := 0
+	for y := app.terminals.dockRect.Y; y < app.height; y++ {
+		if strings.Contains(rowText(app, y), label) {
+			matches++
+		}
+	}
+	if matches != 2 {
+		t.Fatalf("expected %q in the Tabs row and expanded subtitle, found %d", label, matches)
+	}
 }

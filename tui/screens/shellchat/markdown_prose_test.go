@@ -63,7 +63,7 @@ func TestMarkdownListWrapsPunctuationWithoutLosingJoinedLetters(t *testing.T) {
 	}
 }
 
-func TestMarkdownProseKeepsHeadingBadgeAndIsolatesListMarker(t *testing.T) {
+func TestMarkdownProseUsesDocumentHeadingAndIsolatesListMarker(t *testing.T) {
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
 		const body = "## שלום Header\n\n12. שלום List\n\n> שלום Quote\n>\n> ```go\n> x := \"שלום\"\n> ```\n\n# שלום Badge"
 		r := chatprojection.NewRenderer(th)
@@ -71,11 +71,11 @@ func TestMarkdownProseKeepsHeadingBadgeAndIsolatesListMarker(t *testing.T) {
 		s := New(th)
 		buffer := paintMarkdownHost(r, s, ui.NewHost(th, s), th, 66)
 		for _, tt := range []struct{ word, want string }{
-			{"Header", "Header םולש ##"},
+			{"Header", "Header םולש"},
 			// A decimal marker at the RTL inline-start has its own RTL
 			// isolate: the digits stay 12 and the neutral suffix is left.
 			{"List", "List םולש .12"},
-			{"Quote", "Quote םולש │"},
+			{"Quote", "Quote םולש ▎"},
 		} {
 			_, got := findMarkdownHostLine(t, buffer, tt.word)
 			if got = strings.TrimSpace(got); got != tt.want {
@@ -84,10 +84,8 @@ func TestMarkdownProseKeepsHeadingBadgeAndIsolatesListMarker(t *testing.T) {
 		}
 		y, badge := findMarkdownHostLine(t, buffer, "Badge")
 		first := rendering.VisibleWidth(badge[:strings.Index(badge, "Badge")])
-		last := first + rendering.VisibleWidth("Badge םולש") - 1
-		ink := buffer.Get(first, y).BG
-		if ink.IsDefault() || !buffer.Get(first-1, y).BG.Equal(ink) || !buffer.Get(last+1, y).BG.Equal(ink) {
-			t.Errorf("heading badge lost decorated margins: %q", badge)
+		if !buffer.Get(first, y).Attr.Has(cell.AttrBold) || strings.Contains(badge, "#") || buffer.Get(first, y+1).Char != '━' {
+			t.Errorf("missing rendered document heading: %q", badge)
 		}
 	}
 }
@@ -102,26 +100,26 @@ func TestMarkdownQuoteKeepsOneRailAcrossMixedContentAndResize(t *testing.T) {
 		for _, width := range []int{32, 60, 32} {
 			buffer := paintMarkdownHost(r, s, host, th, width)
 			y, first := findMarkdownHostLine(t, buffer, "Rail")
-			right := markdownColumn(t, first, "│", true)
+			right := markdownColumn(t, first, "▎", true)
 			englishY, english := findMarkdownHostLine(t, buffer, "English (text)!")
-			if right <= markdownColumn(t, first, "Rail", false) || markdownColumn(t, english, "│", true) != right {
+			if right <= markdownColumn(t, first, "Rail", false) || markdownColumn(t, english, "▎", true) != right {
 				t.Errorf("width %d: RTL rail must stay right across directions: %q / %q", width, first, english)
 			}
-			if y+1 >= englishY || buffer.Get(right, y+1).Char != '│' {
+			if y+1 >= englishY || buffer.Get(right, y+1).Char != '▎' {
 				t.Errorf("width %d: quote-only blank row lost its rail", width)
 			}
 			_, inner := findMarkdownHostLine(t, buffer, "Inner left.")
-			left := markdownColumn(t, inner, "│", false)
-			if left >= markdownColumn(t, inner, "Inner", false) || markdownColumn(t, inner, "│", true) != right {
+			left := markdownColumn(t, inner, "▎", false)
+			if left >= markdownColumn(t, inner, "Inner", false) || markdownColumn(t, inner, "▎", true) != right {
 				t.Errorf("width %d: nested LTR quote did not keep both reading edges: %q", width, inner)
 			}
 			_, nested := findMarkdownHostLine(t, buffer, "Nested")
-			if markdownColumn(t, nested, "│", false) != right-2 || markdownColumn(t, nested, "│", true) != right {
+			if markdownColumn(t, nested, "▎", false) != right-2 || markdownColumn(t, nested, "▎", true) != right {
 				t.Errorf("width %d: nested RTL quote did not keep its inset: %q", width, nested)
 			}
 			_, code := findMarkdownHostLine(t, buffer, `x := "םולש"`)
 			if markdownColumn(t, code, "x :=", false) != markdownColumn(t, english, "English", false) ||
-				markdownColumn(t, code, "│", true) != right {
+				markdownColumn(t, code, "▎", true) != right {
 				t.Errorf("width %d: fenced code lost its LTR grid or the enclosing RTL rail: %q", width, code)
 			}
 		}
@@ -159,7 +157,7 @@ func TestMarkdownListsKeepMarkerSideAndHangingIndentAfterResize(t *testing.T) {
 				t.Errorf("width %d: LTR item and loose continuation differ: %q / %q", width, english, loose)
 			}
 			_, nested := findMarkdownHostLine(t, buffer, "Nested")
-			if bullet := markdownColumn(t, nested, "•", false); bullet != xMarker-4 {
+			if bullet := markdownColumn(t, nested, "◦", false); bullet != xMarker-2 {
 				t.Errorf("width %d: nested marker lost the parent gutter and nested indent: %q", width, nested)
 			}
 			if end := x + len("English (item)!"); end < xMarker {
@@ -238,7 +236,7 @@ func TestMarkdownLTRListDoesNotFlipForRTLItem(t *testing.T) {
 	buffer := paintMarkdownHost(r, s, ui.NewHost(th, s), th, 66)
 	_, first := findMarkdownHostLine(t, buffer, "First")
 	_, last := findMarkdownHostLine(t, buffer, "Last םולש")
-	if markdownColumn(t, first, "[✓]", false) != markdownColumn(t, last, "[ ]", false) {
+	if markdownColumn(t, first, "[x]", false) != markdownColumn(t, last, "[ ]", false) {
 		t.Errorf("markers must stay on the LTR list edge: %q / %q", first, last)
 	}
 }
@@ -282,11 +280,11 @@ func TestMarkdownNeutralTableHeaderUsesEnclosingDirection(t *testing.T) {
 		}
 	}
 	_, prose := findMarkdownHostLine(t, buffer, "enclosing direction")
-	right := markdownColumn(t, prose, "│", true)
+	right := markdownColumn(t, prose, "▎", true)
 	y, head := findMarkdownHostLine(t, buffer, "987")
 	_, child := findMarkdownHostLine(t, buffer, "Second")
-	if markdownColumn(t, head, "│", true) != right || markdownColumn(t, child, "│", true) != right ||
-		buffer.Get(right, y+1).Char != '│' {
+	if markdownColumn(t, head, "▎", true) != right || markdownColumn(t, child, "▎", true) != right ||
+		buffer.Get(right, y+1).Char != '▎' {
 		t.Errorf("the quote's rail must stay at the same column across table header, rule, and body: %q / %q", head, child)
 	}
 	start := markdownColumn(t, head, "456", false)

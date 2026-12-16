@@ -17,6 +17,7 @@ type Button struct {
 	disabled      bool
 	selected      bool
 	regularWeight bool
+	stripIcon     bool
 	tokens        *TokenSet
 	variant       ButtonVariant
 	variantSet    bool
@@ -62,6 +63,9 @@ func (b *Button) SetSurfaceBackground(c cell.Color) {
 	b.surface = c
 	b.surfaceSet = true
 }
+
+// SetStripIcon centers a bare icon in a vertical activity strip.
+func (b *Button) SetStripIcon(v bool) { b.stripIcon = v }
 
 // SetLabel updates the visible label.
 func (b *Button) SetLabel(s string) { b.label = s }
@@ -125,6 +129,17 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		attr = cell.AttrBold
 	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
+	if b.stripIcon {
+		text := rendering.TruncateVisual(b.label, r.W, "")
+		x := originX + r.X + (r.W-rendering.VisibleWidth(text))/2
+		buf.WriteString(x, originY+r.Y+(r.H-1)/2, text, fg, bg, attr)
+		if b.selected && r.W >= 4 {
+			for y := range r.H {
+				buf.Set(originX+r.X, originY+r.Y+y, cell.NewCell('▎', tokens.Color(ColorAccent), bg, 0))
+			}
+		}
+		return
+	}
 	// Keep a usable label even when a split leaves only a few columns.
 	var text string
 	switch {

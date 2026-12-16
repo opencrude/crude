@@ -44,6 +44,12 @@ character (Ghostty), and one that shapes the cell drew the letter twice.
 Emoji ZWJ sequences and Indic conjuncts keep their joiners; a cell of only
 controls becomes a space, so widths never change.
 
+Scaled Markdown headings use `AnalyzePixels` for the same ordering, joining
+and column map even on hosts that arrange ordinary text themselves. A bitmap
+or a set of independently positioned OSC 66 glyphs is not a paragraph the
+terminal can reorder. Only the display positions scale; edits and copy use
+the original source.
+
 ## Paragraphs and directions
 
 | Surface | Paragraph | Direction |
@@ -81,7 +87,7 @@ color only, not the lexical boundaries used for direction:
   similar formats) stays in the line's paragraph (UTS #55 section 4.1.4).
 
 Chat applies the same rule to Markdown: the renderer records each inline
-code span (`SourceTrace.MarkCode`, `CopyText.InlineCode`), and
+code span (`CopyText.MarkInlineCode` or `SourceTrace.MarkCode`, then `CopyText.InlineCode`), and
 `chatprojection.ArrangedLine` isolates it left to right, so `./run.sh --all`
 keeps its `./` inside a Persian or Hebrew sentence.
 
@@ -118,8 +124,8 @@ Fenced code retains its left-aligned grid *inside* the remaining box.
 This is a Markdown layout policy, not a change to editor alignment or a second
 implementation of the [Unicode Bidirectional Algorithm](https://www.unicode.org/reports/tr9/).
 
-In rendered chat Markdown, Goldmark provides table cells and thematic breaks.
-Glamour gives the columns to Lip Gloss in reading order: the first source
+In agent replies, `mdsyntax` provides table cells and thematic breaks. Other
+chat surfaces use Goldmark. Both layouts keep the columns in reading order: the first source
 column of an RTL table is on the right. The first header cell with directional
 prose in source order decides the table direction. A neutral header uses the
 closest enclosing Markdown container with a strong prose direction. It falls back to
@@ -130,13 +136,13 @@ Markdown column alignment still applies. Wrapped columns share available text
 width up to their natural size. A sparse column does not collapse to the width
 of its typical empty or short cell.
 
-Lip Gloss marks the sized cell boxes and the content inside them, including
+Each layout marks the cell boxes and the content inside them, including
 empty or wrapped boxes. Crude arranges only the content. Table rules,
 dividers, margins and padding stay outside those paragraphs. A thematic
 break spans its Markdown block and has no copyable text.
 
 Paint, Find, selection, and links use the same column map. Source offsets
-stay in Goldmark order, so a drag across visually reversed columns copies
+stay in source order, so a drag across visually reversed columns copies
 the logical table cells with tabs between cells and newlines between rows.
 The renderer discards the private layout records before painting. This
 layout applies to rendered chat only; it does not change the editor,

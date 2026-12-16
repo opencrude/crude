@@ -121,6 +121,8 @@ type View struct {
 	// NewViewFromSurface for its ownership and handoff lifetime contract.
 	Surface      uv.Surface
 	surfaceFrame uint64 // renderer-owned snapshot generation
+	// TextSizing enables OSC 66 for marked cells on a measured terminal.
+	TextSizing bool
 
 	// Images is the complete desired set of terminal image resources and virtual
 	// placements for this frame. The renderer snapshots the descriptors before
@@ -1577,9 +1579,9 @@ func (p *Program) startRenderer() {
 
 	// Start the renderer.
 	if r, ok := p.renderer.(*cursedRenderer); ok {
-		// Sixel preparation cannot write to the terminal. Wake the existing
-		// paced single writer when a crop is ready.
-		r.sixelWake = p.wakeRenderer
+		// Wake the paced single writer for a prepared Sixel crop or the
+		// follow-up pass after the first Kitty placement.
+		r.graphicsWake = p.wakeRenderer
 	}
 	p.renderer.start()
 	p.wakeRenderer() // initial render or restored terminal modes

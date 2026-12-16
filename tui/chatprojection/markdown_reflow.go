@@ -21,6 +21,7 @@ type markdownReflowCache struct {
 }
 
 type preparedMarkdown struct {
+	reply      map[int]*rendering.CopyText
 	source     string
 	parsed     rendering.MarkdownDocument
 	paragraphs []preparedParagraph
@@ -41,7 +42,7 @@ func (c *markdownReflowCache) render(source, id string, md *rendering.MarkdownRe
 		return nil, false
 	}
 	entry, ok := c.entries[id]
-	if !ok || entry.source != source {
+	if !ok || entry.source != source || entry.reply != nil {
 		entry = preparedMarkdown{source: source, parsed: md.Parse(presentPlan(source, true))}
 		captured, err := md.CaptureParagraphs(entry.parsed)
 		if err != nil {

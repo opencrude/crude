@@ -331,15 +331,14 @@ Without Nerd Fonts, append `A` (agents), `T` (terminals) or `U` (unsaved).
 Filter placeholders stand alone; a bare query can use `/` and replacement `->`.
 Trailing search and replace icons reserve one blank cell inside the field for
 Nerd Font ink. A prompt yields to the value if both cannot fit.
-Viewer toolbars (notebook, image, 3D model and Markdown files) use `panelchrome.ViewerButton`, the
-shared bracketed `ui.Button` with an icon label: `[ + ]`, with the icon in the
-middle. A Nerd Font icon keeps one blank cell after it, `[ icon  ]`, because
-terminals draw a symbol up to two cells wide when a blank cell follows it
-(Ghostty `constraintWidth` in `src/renderer/cell.zig`; Kitty `narrow_symbols`;
-the Nerd Fonts non-Mono icons are about 1.5 cells wide). The ink then has one
-blank cell on each side. One blank cell separates the buttons. A toolbar that
-is too short drops the gaps first, as `ui.ActionBar` does, then the ink cell,
-then the inner padding. Below three columns the label replaces the brackets.
+File viewers use `panelchrome.ViewerStrip` beside the content under the tab.
+It owns the shared `ui.SplitDivider` with one disclosure triangle at the
+start. The fixed four-column strip never collapses the document side. Image,
+3D, notebook, live Markdown, Typst and SVG viewers mount their own actions
+in the same strip in docked and floating panes. The active mode has an accent
+on its left. `panelchrome.ViewerButton` uses `ui.Button` with an unbracketed,
+centered icon and room for Nerd Font ink. Short panes page whole buttons
+through **More tools**. The host mounts only the current page and the handle.
 The default content inset is one cell on each side; the
 scrollbar and its separator are separate from that inset. Pointer activation returns keyboard focus to the owning pane;
 keyboard traversal can still focus and activate individual actions.

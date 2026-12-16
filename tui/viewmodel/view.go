@@ -99,6 +99,7 @@ func (m *App) View() tea.View {
 func (m *App) newSurfaceTerminalView() tea.View {
 	v := m.newTerminalView("")
 	v.Surface = m.compositor.CurrentSurface()
+	v.TextSizing = m.terminals.textSizing
 	v.Images = m.images.placements
 	return v
 }

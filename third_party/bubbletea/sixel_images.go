@@ -715,6 +715,21 @@ func (s *cursedRenderer) paintSixels(tiles []sixelTile) {
 		s.sixelAttempt = append(s.sixelAttempt, dirty)
 		for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
 			copy(s.sixelNext[y*width+dirty.Min.X:y*width+dirty.Max.X], s.sixelDesired[y*width+dirty.Min.X:y*width+dirty.Max.X])
+			// Some terminals erase through the inclusive right edge of a
+			// raster. Restore just that adjacent text cell, including wide
+			// glyphs, without touching another raster or a held preview.
+			x := dirty.Max.X
+			if x < width && s.sixelDesired[y*width+x].base == 0 {
+				if s.cellbuf.Lines[y][x].Style.TextSize == 0 {
+					s.scr.RepaintCell(s.cellbuf.RenderBuffer, x, y)
+				} else {
+					for i := max(0, y-1); i <= y && i < len(s.textRows); i++ {
+						if s.textRows[i].end > x {
+							s.textRows[i].redraw = true
+						}
+					}
+				}
+			}
 		}
 	}
 }

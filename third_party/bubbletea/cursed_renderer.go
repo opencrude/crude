@@ -46,6 +46,7 @@ type cursedRenderer struct {
 	pendingSize                 *[2]int
 	probeRow                    int
 	probeSequence               string
+	textRows                    []scaledRow
 	written                     int // bytes written by the last flush
 	profile                     colorprofile.Profile
 	logger                      uv.Logger
@@ -79,7 +80,7 @@ type cursedRenderer struct {
 	sixelInvalid                        bool
 	sixelWork                           *sixelWork
 	sixelPrepared                       uint64
-	sixelWake                           func()
+	graphicsWake                        func()
 }
 
 // rendererFrame is exclusively owned by the producer, the mailbox, or the
@@ -334,6 +335,7 @@ func (s *cursedRenderer) close() (err error) {
 	}
 
 	s.commitKittyImages(nil)
+	s.kittyReveal = false
 	s.forgetSixels()
 	x, y := s.scr.Position()
 
@@ -369,9 +371,14 @@ func (s *cursedRenderer) flush(closing bool) error {
 	s.written = 0
 	s.snapshotHold, s.outputWrite = 0, 0
 	view, unchanged := s.drawFrame(closing)
-	if unchanged {
+	if unchanged && !s.kittyReveal {
 		return nil
 	}
+	// Kitty may compose the frame that introduces graphics before its layers
+	// are visible. A reveal in the same write can be coalesced with that frame.
+	// Consume the request only on a subsequent pass of the paced writer.
+	reveal := s.kittyReveal && !closing
+	s.kittyReveal = false
 
 	// Alt screen mode.
 	shouldUpdateAltScreen := (s.lastView == nil && view.AltScreen) || (s.lastView != nil && s.lastView.AltScreen != view.AltScreen)
@@ -529,12 +536,16 @@ func (s *cursedRenderer) flush(closing bool) error {
 		setProgressBar(s, view.ProgressBar)
 	}
 
-	// A batch writes only to the scratch row. Restore it even for an
+	// Restore both scratch rows for a sizing probe, even for an
 	// unchanged view, without erasing the screen for every round trip.
 	probing := !closing && s.probeSequence != "" && s.height == s.probeRow && s.width > widthProbeFence
 	if probing {
 		_, _ = s.scr.WriteString(s.probeSequence)
 		y := s.probeRow - 1
+		if strings.Contains(s.probeSequence, "\x1b]66;") {
+			s.scr.InvalidateArea(uv.Rect(0, y-1, s.width, 1))
+			s.cellbuf.TouchLine(0, y-1, s.width)
+		}
 		s.scr.InvalidateArea(uv.Rect(0, y, s.width, 1))
 		s.cellbuf.TouchLine(0, y, s.width)
 	}
@@ -548,16 +559,22 @@ func (s *cursedRenderer) flush(closing bool) error {
 		tiles = nil
 	}
 	graphics := s.planSixels(tiles)
+	scaled := s.prepareScaledText(view.TextSizing && view.AltScreen && !closing, shouldUpdateAltScreen)
 	// Text scroll operations cannot preserve Sixel graphics on every terminal.
-	s.scr.SetScrollOptim(runtime.GOOS != "windows" && !graphics && !probing)
+	s.scr.SetScrollOptim(runtime.GOOS != "windows" && !graphics && !probing && !scaled)
 
 	// Render text first. Physical text damage can extend farther than the
 	// changed cells (line erases, cell shifts), but need not touch the whole
 	// row. Cursor moves never rewrite cells while graphics may be visible.
-	if graphics {
+	if graphics || scaled {
 		s.sixelTextDamage = slices.Grow(s.sixelTextDamage[:0], s.cellbuf.Height())[:s.cellbuf.Height()]
 		s.scr.RenderWithDamage(s.cellbuf.RenderBuffer, s.sixelTextDamage)
-		s.paintSixels(tiles)
+		if graphics {
+			s.paintSixels(tiles)
+		}
+		if scaled {
+			s.paintScaledText()
+		}
 	} else {
 		s.scr.Render(s.cellbuf.RenderBuffer)
 	}
@@ -659,10 +676,7 @@ func (s *cursedRenderer) flush(closing bool) error {
 			// Close synchronized output mode.
 			buf.WriteString(ansi.ResetModeSynchronizedOutput)
 		}
-		if s.kittyReveal {
-			// Kitty can compose the frame that introduces the first image before
-			// its graphics layers are visible. An empty synchronized pair makes
-			// it prepare the unchanged screen again, now with the image layers.
+		if reveal && !hasUpdates {
 			buf.WriteString(ansi.SetModeSynchronizedOutput)
 			buf.WriteString(ansi.ResetModeSynchronizedOutput)
 		}
@@ -683,6 +697,11 @@ func (s *cursedRenderer) flush(closing bool) error {
 		_, err := io.Copy(s.w, buf)
 		s.outputWrite = time.Since(writeStart)
 		if err != nil {
+			if scaled {
+				s.scr.Erase()
+				s.textRows = nil
+				s.lastView = nil
+			}
 			s.failKittyImages(view.Images)
 			s.failSixels()
 			return fmt.Errorf("bubbletea: error flushing update to the writer: %w", err)
@@ -691,7 +710,10 @@ func (s *cursedRenderer) flush(closing bool) error {
 
 	s.commitKittyImages(view.Images)
 	s.commitSixels(graphics)
-	s.kittyReveal = false
+	s.kittyReveal = s.kittyReveal && s.syncdUpdates && !closing
+	if s.kittyReveal && s.graphicsWake != nil {
+		s.graphicsWake()
+	}
 	if s.lastView == nil {
 		s.lastView = new(View)
 	}
@@ -952,7 +974,7 @@ func (s *cursedRenderer) drawFrame(closing bool) (View, bool) {
 	s.viewMu.Lock()
 	held := time.Now()
 	if s.sixelWork == nil && len(tiles) > 0 {
-		s.sixelWork = newSixelWork(s.sixelWake, s.kittyTmux)
+		s.sixelWork = newSixelWork(s.graphicsWake, s.kittyTmux)
 	}
 	if w := s.sixelWork; w != nil {
 		if frame.sequence == s.published {
@@ -1028,6 +1050,7 @@ func (s *cursedRenderer) resize(w, h int) {
 // content is never trusted.
 func (s *cursedRenderer) applyResize(w, h int) {
 	s.scr.Erase()
+	s.textRows = nil
 	s.sixelInvalid = true
 	s.width, s.height = w, h
 	s.scr.Resize(s.width, s.height)
@@ -1040,6 +1063,7 @@ func (s *cursedRenderer) clearScreen() {
 	// screen redraw.
 	s.scr.MoveTo(0, 0)
 	s.scr.Erase()
+	s.textRows = nil
 	s.kittyInvalid = len(s.kittyImages) > 0 || len(s.kittyUncertain) > 0
 	s.sixelInvalid = s.sixelAny || len(s.sixelUncertain) > 0
 	s.mu.Unlock()
@@ -1208,6 +1232,7 @@ func viewEquals(a, b *View) bool {
 	}
 
 	if a.Content != b.Content ||
+		a.TextSizing != b.TextSizing ||
 		(a.Surface == nil) != (b.Surface == nil) ||
 		a.surfaceFrame != b.surfaceFrame ||
 		a.AltScreen != b.AltScreen ||

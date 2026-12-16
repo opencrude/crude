@@ -534,6 +534,7 @@ func (m *App) handleAutosaveDue(msg docsave.Due) tea.Cmd {
 func (m *App) applyEditorSettings(settings setting.Editor) {
 	settings = setting.NormalizeEditor(settings)
 	m.editor.settings = settings
+	m.refreshPictures()
 	if m.EditorState == nil {
 		return
 	}

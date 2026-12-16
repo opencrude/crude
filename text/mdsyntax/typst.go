@@ -347,7 +347,7 @@ func (t *typstParser) item(at, le, col int, kind typstBlock, number *int) (*Node
 		child, pos = t.block(tx, lle, col+1)
 		item.append(child)
 	}
-	end := markEnd
+	end := le
 	if len(item.Children) > 0 {
 		end = item.Children[len(item.Children)-1].End
 	}

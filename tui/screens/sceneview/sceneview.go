@@ -49,9 +49,6 @@ const (
 	zoomStep = 1.2
 	// keyTurn is the angle of one arrow key press, in radians.
 	keyTurn = math.Pi / 12
-	// minStatusRoom is the narrowest status beside the toolbar. A narrower
-	// pane shows the status on its own row.
-	minStatusRoom = 8
 )
 
 type dragMode uint8
@@ -97,6 +94,7 @@ type Screen struct {
 	statusRow, statusRoom int
 	buttons               [4]*sceneButton
 	children              []ui.Component
+	strip                 panelchrome.ViewerStrip
 }
 
 // requestKey is the state other than the camera that a frame depends on.
@@ -234,7 +232,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 }
 
 // Children returns the toolbar buttons.
-func (s *Screen) Children() []ui.Component { return s.children }
+func (s *Screen) Children() []ui.Component { return s.strip.Children() }
 
 // Measure fills the space it is given.
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -257,24 +255,10 @@ func (s *Screen) LayoutSlice(ctx ui.LayoutContext, r ui.Rect, first, height int)
 		s.CancelPointerCapture()
 	}
 	s.SetBounds(r)
-	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
-	panelchrome.LayoutViewerActions(ctx, ui.Rect{X: pad, W: inner, H: r.H}, s.children)
-	s.statusRow, s.statusRoom = 0, inner
-	if first := s.buttons[0].Bounds(); !first.Empty() {
-		s.statusRoom = first.X - pad - 1
-	}
-	top := 1
-	if s.statusRoom < minStatusRoom && height >= 6 {
-		s.statusRow, s.statusRoom = 1, inner
-		top = 2
-	}
-	s.statusRow -= first
-	if first > 0 {
-		for _, b := range s.buttons {
-			b.Layout(ctx, ui.Rect{})
-		}
-	}
-	s.viewport = ui.Rect{Y: min(top, height) - first, W: r.W, H: max(0, height-top)}
+	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: r.H}, s.children)
+	_, inner := ui.ContentInset(body.W, s.tokens.PadLR())
+	s.statusRow, s.statusRoom = -first, inner
+	s.viewport = ui.Rect{X: body.X, Y: min(1, height) - first, W: body.W, H: max(0, height-1)}
 	if s.key() != s.requested {
 		s.request(s.step())
 	}
@@ -378,7 +362,8 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	bg := s.background()
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	ox, oy = ox+r.X, oy+r.Y
-	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
+	pad, inner := ui.ContentInset(s.viewport.W, s.tokens.PadLR())
+	pad += s.viewport.X
 	muted := s.tokens.Color(ui.ColorMuted)
 	if s.statusRoom > 0 && s.scene != nil && s.statusRow >= 0 && s.statusRow < r.H {
 		buf.WriteString(ox+pad, oy+s.statusRow, rendering.TruncateVisual(s.status, s.statusRoom, "…"), muted, bg, 0)

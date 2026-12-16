@@ -84,6 +84,8 @@ func TestKittyRendererRevealsFirstImageOnce(t *testing.T) {
 	i := NewTerminalImage([]byte("PNG bytes"), nil)
 	var output bytes.Buffer
 	r := newCursedRenderer(&output, nil, 40, 10)
+	wakes := 0
+	r.graphicsWake = func() { wakes++ }
 	r.syncdUpdates = true
 	pair := ansi.SetModeSynchronizedOutput + ansi.ResetModeSynchronizedOutput
 	// Enter the alternate screen first, as Crude does before any file opens.
@@ -92,17 +94,23 @@ func TestKittyRendererRevealsFirstImageOnce(t *testing.T) {
 	kittyFlush(t, r, empty)
 	output.Reset()
 	kittyFlush(t, r, kittyTestView(i))
-	if strings.Count(output.String(), pair) != 1 {
-		t.Fatalf("first image did not request exactly one extra pass: %q", output.String())
-	}
-	if strings.Index(output.String(), "a=p,U=1") > strings.Index(output.String(), pair) {
-		t.Fatal("extra pass preceded the placement")
+	if wakes != 1 || !strings.Contains(output.String(), "a=p,U=1") || strings.Contains(output.String(), pair) {
+		t.Fatal("the reveal must not be coalesced with the initial upload")
 	}
 	output.Reset()
+	// No new View, mouse input or changed text: the writer must expose the
+	// first image on its next pass without retransmitting it.
+	if err := r.flush(false); err != nil || output.String() != pair {
+		t.Fatalf("idle reveal: %q, %v", output.String(), err)
+	}
+	output.Reset()
+	if err := r.flush(false); err != nil || output.Len() != 0 {
+		t.Fatal("idle reveal repeated")
+	}
 	v := kittyTestView(i)
 	v.Images[0].Columns = 12
 	kittyFlush(t, r, v)
-	if strings.Contains(output.String(), pair) {
+	if wakes != 1 || strings.Contains(output.String(), pair) {
 		t.Fatal("placement update requested another reveal")
 	}
 }

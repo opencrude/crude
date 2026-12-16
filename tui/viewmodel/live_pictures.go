@@ -131,6 +131,13 @@ func (l *livePictures) Typst(ctx context.Context, source, preamble string, displ
 
 func (l *livePictures) Mermaid(ctx context.Context, source string, maxCols, maxRows int) (*ui.Picture, error) {
 	options := l.fit(maxCols, maxRows)
+	// Rasterize the vector paths at the display resolution. The diagram's
+	// CSS pixels are not terminal pixels, especially on high-DPI displays.
+	if l.graphics.CellWidth > 0 && l.graphics.CellHeight > 0 {
+		options.Fill = true
+		options.MaxCols = min(options.MaxCols, 120)
+		options.MaxRows = min(options.MaxRows, 24)
+	}
 	cached, err := l.cache.Load(ctx, sourceKey("mermaid"+l.look, source, options), func(ctx context.Context) (cachedPicture, error) {
 		fitted, err := imagepreview.FitMermaid(ctx, source, l.mermaid, options)
 		if err != nil {

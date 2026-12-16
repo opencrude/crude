@@ -71,7 +71,7 @@ const (
 
 var screenSources atomic.Uint64
 
-// Screen is one Markdown, Typst or SVG tab: viewer actions over the editor, its
+// Screen is one Markdown, Typst or SVG tab: viewer actions beside the editor, its
 // rendered preview, or both with a divider between them. The editor stays the
 // only owner of the text; the preview renders the editor's buffer, unsaved
 // edits included, and the two keep the same part of the file in view.
@@ -88,6 +88,7 @@ type Screen struct {
 	live      *markdownlive.View // a Markdown document, rendered and editable
 	viewer    *imageviewer.Screen
 	combined  []ui.Component
+	strip     panelchrome.ViewerStrip
 	source    ui.Component
 	editor    *editor.Editor
 	links     rendering.MarkdownLinks
@@ -111,7 +112,7 @@ type Screen struct {
 }
 
 type parts struct {
-	strip, source, divider, preview ui.Rect
+	source, divider, preview ui.Rect
 }
 
 // New returns the screen of a Markdown, Typst or SVG tab. deliver receives finished
@@ -257,7 +258,7 @@ func (s *Screen) PreviewFocus() ui.ComponentID {
 }
 
 func (s *Screen) toolbar() []ui.Component {
-	if s.viewer != nil && s.mode != Source {
+	if len(s.combined) != 0 && s.mode != Source {
 		return s.combined
 	}
 	return s.actions[:]
@@ -366,9 +367,11 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 // the screen.
 func (s *Screen) arrange(w, h int) parts {
 	var p parts
-	stripH := min(1, h)
-	p.strip = ui.Rect{W: w, H: stripH}
-	body := ui.Rect{Y: stripH, W: w, H: max(0, h-stripH)}
+	if s.kind == Markdown && s.mode != Source {
+		s.combined = append(s.combined[:0], s.actions[:]...)
+		s.combined = append(s.combined, s.live.FormatButtons()...)
+	}
+	body := s.strip.Layout(ui.LayoutContext{}, s.ID(), s.tokens, ui.Rect{W: w, H: h}, s.toolbar())
 	switch s.mode {
 	case Source:
 		p.source = body
@@ -399,7 +402,7 @@ func (s *Screen) Arrange(r ui.Rect) {
 }
 
 func (s *Screen) Children() []ui.Component {
-	children := append([]ui.Component(nil), s.toolbar()...)
+	children := append([]ui.Component(nil), s.strip.Children()...)
 	if s.source != nil && !s.parts.source.Empty() {
 		children = append(children, s.source)
 	}
@@ -423,9 +426,6 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.Arrange(r)
-	toolbar := s.parts.strip
-	toolbar.X, toolbar.W = ui.ContentInset(toolbar.W, s.tokens.PadLR())
-	panelchrome.LayoutViewerActions(ctx, toolbar, s.toolbar())
 	if s.source != nil {
 		s.source.Layout(ctx, s.parts.source)
 	}
@@ -467,6 +467,11 @@ func modeAction(mode Mode) string { return "markdownview.show-" + string(mode) }
 
 // HandleAction routes the shared toolbar to the drawing or the document view.
 func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
+	if s.kind == Markdown && s.mode != Source {
+		if result := s.live.FormatAction(action); result.Handled {
+			return result
+		}
+	}
 	if v := s.Viewer(); v != nil {
 		if result := v.HandleAction(ctx, action); result.Handled {
 			return result

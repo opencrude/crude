@@ -32,6 +32,7 @@ type chatLayout struct {
 // ui.VirtualList RowPainter. ScrollModel, main scrollbar drag, and mouse
 // text selection live here; chatprojection.Renderer exports message rows.
 type Screen struct {
+	loading       bool
 	clipboardCopy func(string) tea.Cmd
 	ui.Base
 	th                *theme.Theme
@@ -486,6 +487,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 
 // Paint draws passive activity text. Mounted controls paint their own rows.
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
+	s.loading = false
 	if !s.activitySet || ActivityRows(s.height) == 0 || !s.reasoning.Bounds().Empty() {
 		return
 	}

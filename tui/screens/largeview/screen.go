@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"crude/tui/largetext"
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownlive"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -62,6 +64,7 @@ type Screen struct {
 	th      *theme.Theme
 	tokens  *ui.TokenSet
 	live    *markdownlive.View
+	strip   panelchrome.ViewerStrip
 	doc     *largetext.Doc
 	files   Files
 	deliver func(tea.Msg)
@@ -260,8 +263,19 @@ func (s *Screen) Save() bool {
 
 func (s *Screen) setNotice(text string, isErr bool) { s.notice, s.noticeErr = text, isErr }
 
-// Children is the live view.
-func (s *Screen) Children() []ui.Component { return []ui.Component{s.live} }
+// Children returns the format controls and the editable document.
+func (s *Screen) Children() []ui.Component {
+	return append(slices.Clip(s.strip.Children()), s.live)
+}
+
+// HandleAction applies a Markdown edit to the current document window.
+func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	result := s.live.FormatAction(action)
+	if result.Handled {
+		s.pump()
+	}
+	return result
+}
 
 // Measure takes all the room it is given.
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -272,7 +286,8 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	// A child rect is relative to this screen.
-	s.live.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-1)})
+	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: max(0, r.H-1)}, s.live.FormatButtons())
+	s.live.Layout(ctx, body)
 }
 
 // Paint draws the status row; the view paints itself.
@@ -389,6 +404,8 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return paint
 		}
 	default:
+		ctx.LocalX -= s.live.Bounds().X
+		ctx.LocalY -= s.live.Bounds().Y
 		res := s.live.Handle(ctx, evt)
 		s.pump()
 		return res
@@ -451,20 +468,24 @@ func (s *Screen) key(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 		}
 		paint.Cmd = ctx.CopyText(text)
 		return paint
-	case "backspace":
+	case "backspace", "delete":
 		if handled, cmd := s.live.HandleKey(k); handled {
 			paint.Cmd = cmd
 			return paint
 		}
-		s.edit(d.DeleteBack())
-		return paint
-	case "delete":
-		s.edit(d.DeleteForward())
+		if k.Code == tea.KeyDelete {
+			s.edit(d.DeleteForward())
+		} else {
+			s.edit(d.DeleteBack())
+		}
 		return paint
 	case "esc":
 		if d.HasSelection() {
 			_, c := d.Caret()
 			d.JumpSelect(c, c)
+			return paint
+		}
+		if s.live.EndEdit() {
 			return paint
 		}
 		return ui.EventResult{}

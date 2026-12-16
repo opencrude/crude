@@ -52,6 +52,22 @@ func TestCandidatesDoNotLinkCommandsVersionsOrGlobs(t *testing.T) {
 	}
 }
 
+func TestSlashProseNeedsFileEvidence(t *testing.T) {
+	for _, s := range []string{"RTL/LTR", "Kitty/Sixel", "Linux/Windows/macOS", "Yes/No", "CI/CD", "HTTP/2", "a/B", "12/31/2026", "1/2.5", "Ctrl+C/Ctrl+V", "example.com/src/main.go", "--config=docs/a.go", `\alpha`, "foo=bar.go", "go test ./foo.go"} {
+		if Candidate(s) {
+			t.Errorf("inferred a file from %q", s)
+		}
+	}
+	for _, s := range []string{"src/Makefile", "src/Dockerfile", "./Build", "../bin/run", "tools/run:5", "/etc/hosts", `C:\work\LICENSE`, "app/(auth)/page.tsx", ".github/workflows/test.yml", "src/README.md", "docs/v1.0/example.xyz"} {
+		if !Candidate(s) {
+			t.Errorf("lost %q", s)
+		}
+	}
+	if _, ok := Parse("Kitty/Sixel"); !ok {
+		t.Fatal("an explicitly authored link is not a guess")
+	}
+}
+
 func BenchmarkParseSourceReference(b *testing.B) {
 	for b.Loop() {
 		Parse("tui/rendering/markdown.go:120:4")

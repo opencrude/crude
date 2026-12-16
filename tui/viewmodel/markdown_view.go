@@ -182,6 +182,8 @@ func (m *App) configureMarkdown(g *mainPaneGroup, md *markdownview.Screen, ed *e
 	md.Bind(g.view.editor, ed, links)
 	if ed != nil {
 		if md.Live() != nil {
+			md.Live().FollowSource(md.Mode() == markdownview.Split && m.mainHost().Focused() != md.Live().ID())
+			md.Live().SetHeadings(m.editor.settings.MarkdownHeadingsOrDefault(), m.terminals.textSizing)
 			md.SetLivePictures(m.livePictures(ed.FilePath()))
 		} else {
 			md.SetPictures(m.previewPictures(ed.FilePath()))

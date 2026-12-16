@@ -380,7 +380,8 @@ func (v *WorkspaceView) AgentActivity(id string) statuscenter.AgentActivityView 
 	return result
 }
 
-// AgentModelIdentity returns the model, provider and account that the agent turn used.
+// AgentModelIdentity returns the root's selected configuration or a
+// child's own producing connection, including its reasoning level.
 func (v *WorkspaceView) AgentModelIdentity(id string) conversation.TurnIdentity {
 	a, ok := v.agents[id]
 	if !ok {
@@ -390,6 +391,7 @@ func (v *WorkspaceView) AgentModelIdentity(id string) conversation.TurnIdentity 
 	if a.ParentID == "" {
 		if s := v.SessionForAgent(id); s != nil {
 			identity.ModelID, identity.ProviderID, identity.AccountID = s.Settings.Effective.Model, s.Settings.Effective.ProviderID, s.Settings.Effective.AccountID
+			identity.ThinkingEffort = s.Settings.Effective.ThinkingEffort
 		}
 	}
 	return identity

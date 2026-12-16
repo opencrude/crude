@@ -142,6 +142,7 @@ func (m *App) showPaneLarge(path string, group window.GroupID, activate bool, fi
 // configureLarge sets up a large tab's screen for this frame.
 func (m *App) configureLarge(g *mainPaneGroup, screen *largeview.Screen, path string, body ui.Rect) {
 	screen.SetTokens(m.rootHost.Tokens())
+	screen.Live().SetHeadings(m.editor.settings.MarkdownHeadingsOrDefault(), m.terminals.textSizing)
 	screen.Live().SetPictures(m.livePictures(path))
 	g.add(screen, body)
 }

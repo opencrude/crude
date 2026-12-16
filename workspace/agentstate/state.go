@@ -586,6 +586,7 @@ func ParseTurnIdentity(data any) (conversation.TurnIdentity, bool) {
 	identity.AccountID, _ = values["account_id"].(string)
 	identity.ProviderID, _ = values["provider_id"].(string)
 	identity.ModelID, _ = values["model_id"].(string)
+	identity.ThinkingEffort, _ = values["thinking_effort"].(string)
 	identity.Generation = uint64(phaseInt64(values["generation"]))
 	return identity, identity.Generation > 0 && identity.ModelID != ""
 }
