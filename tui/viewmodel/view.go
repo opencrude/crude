@@ -359,11 +359,16 @@ func (m *App) syncRootFocus() {
 				}
 			}
 			if md := m.activeMarkdown(); md != nil && !md.PreviewRect().Empty() {
-				if current := m.mainHost().Focused(); md.ToolbarOwnsFocus(current) {
+				current := m.mainHost().Focused()
+				if live, ok := md.LiveFocus(current); ok {
+					// The live view is the text: the toolbar keeps no focus
+					// that typing would lose.
+					id = live
+				} else if md.ToolbarOwnsFocus(current) {
 					if md.PreviewOwnsKeys() {
 						id = current
 					}
-				} else if md.PreviewOwnsKeys() || m.transcriptFocus(md.Preview()) && md.Preview().HasActiveSelection() {
+				} else if md.PreviewOwnsKeys() || md.Preview() != nil && m.transcriptFocus(md.Preview()) && md.Preview().HasActiveSelection() {
 					id = md.PreviewFocus()
 				}
 			}
@@ -389,6 +394,8 @@ func (m *App) syncRootFocus() {
 				if current := m.mainHost().Focused(); strings.HasPrefix(string(current), string(image.ID())+"/") {
 					id = current
 				}
+			} else if large := m.activeLargeView(); large != nil {
+				id = large.FocusID()
 			} else if scene := m.activeSceneView(); scene != nil {
 				// Keys turn the view; a focused toolbar button keeps focus.
 				id = scene.ID()
@@ -839,6 +846,9 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	}
 	if m.activeSceneView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", modelViewerHelpSegments()
+	}
+	if m.activeLargeView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
+		return "", largeHelpSegments()
 	}
 	switch m.focusTarget() {
 	case FocusTree:

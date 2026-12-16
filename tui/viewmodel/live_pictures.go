@@ -1,0 +1,149 @@
+package viewmodel
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"image/color"
+	"path"
+	"strings"
+
+	"crude/tui/imagepreview"
+	"crude/tui/screens/markdownlive"
+	"crude/tui/ui"
+)
+
+// livePictures draws the images, formulas, diagrams and Typst parts of a
+// live Markdown or Typst view. It runs on the view's workers and shares the
+// picture cache with every other surface. One value serves one folder and
+// one look: a new theme or new terminal graphics makes a new value, so the
+// view draws its pictures again.
+type livePictures struct {
+	cache    *imagepreview.Cache[cachedPicture]
+	options  imagepreview.FitOptions
+	files    pictureFiles
+	graphics ui.ImageGraphics
+	mermaid  imagepreview.MermaidTheme
+	look     string // the diagram colors, in cache keys
+}
+
+var _ markdownlive.Pictures = (*livePictures)(nil)
+
+// livePictures returns the picture source of a live Markdown view of file.
+// It returns the same value until pictures change.
+func (m *App) livePictures(file string) markdownlive.Pictures {
+	p := &m.images.pictures
+	if p.cache == nil || m.ws == nil {
+		return nil
+	}
+	self := strings.ReplaceAll(file, `\`, "/")
+	folder := pictureFolder{base: path.Dir(self), external: !clientPathWithinRoot(m.ws.RootPath(), self)}
+	if source := p.live[folder]; source != nil {
+		return source
+	}
+	if p.live == nil {
+		p.live = make(map[pictureFolder]*livePictures)
+	}
+	options := m.pictureOptions(previewPictureRows)
+	source := &livePictures{cache: p.cache, options: options, files: m.pictureFiles(folder.base, folder.external),
+		graphics: m.terminalGraphics(), mermaid: m.mermaidTheme(options.Dark)}
+	source.look = source.mermaid.Key()
+	p.live[folder] = source
+	return source
+}
+
+// mermaidTheme colors diagrams with the theme: nodes on quiet surfaces,
+// labels in the text color and series in the accents.
+func (m *App) mermaidTheme(dark bool) imagepreview.MermaidTheme {
+	th := m.Theme
+	if th == nil {
+		return imagepreview.MermaidTheme{Dark: dark}
+	}
+	c := th.Colors
+	accents := []color.Color{c.Accent, c.Accent2, c.Success, c.Warning, c.Error, c.Code.Keyword, c.Code.String, c.Code.Function, c.Code.Type}
+	return imagepreview.MermaidTheme{Dark: dark, Text: c.Fg, Line: c.Muted, Primary: c.PopupSubtleBg, Secondary: c.SubPaneBg,
+		Tertiary: c.Selection, Background: c.Code.Bg, Accents: slicesNonNil(accents)}
+}
+
+func slicesNonNil(colors []color.Color) []color.Color {
+	out := colors[:0]
+	for _, c := range colors {
+		if c != nil {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (l *livePictures) Graphics() ui.ImageGraphics { return l.graphics }
+
+func (l *livePictures) fit(maxCols, maxRows int) imagepreview.FitOptions {
+	options := l.options
+	options.MaxCols, options.MaxRows = max(1, maxCols), max(1, maxRows)
+	return options
+}
+
+func (l *livePictures) Image(ctx context.Context, destination string, maxCols, maxRows int) (*ui.Picture, error) {
+	data, err := l.files.imageData(ctx, destination)
+	if err != nil {
+		return nil, err
+	}
+	_, cached, err := loadPicture(ctx, l.cache, data, l.fit(maxCols, maxRows))
+	return cached.Picture, err
+}
+
+func (l *livePictures) Math(ctx context.Context, tex string, display bool, maxCols, maxRows int) (*ui.Picture, int, error) {
+	options := l.fit(maxCols, maxRows)
+	kind := "inline"
+	if display {
+		kind = "display"
+	}
+	cached, err := l.cache.Load(ctx, sourceKey("math:"+kind, tex, options), func(ctx context.Context) (cachedPicture, error) {
+		fitted, err := imagepreview.FitMath(ctx, tex, imagepreview.MathOptions{Display: display}, options)
+		if err != nil {
+			return cachedPicture{}, err
+		}
+		picture := fittedPicture(fitted.Fitted)
+		picture.baseline = fitted.Baseline
+		return picture, nil
+	})
+	return cached.Picture, cached.baseline, err
+}
+
+func (l *livePictures) Typst(ctx context.Context, source, preamble string, display bool, maxCols, maxRows int) (*ui.Picture, int, error) {
+	options := l.fit(maxCols, maxRows)
+	kind := "typst:inline"
+	if display {
+		kind = "typst:display"
+	}
+	// The preamble changes how the part looks, so it is part of the key.
+	cached, err := l.cache.Load(ctx, sourceKey(kind, preamble+"\x00"+source, options), func(ctx context.Context) (cachedPicture, error) {
+		fitted, err := imagepreview.FitTypst(ctx, source, imagepreview.TypstOptions{Display: display, Preamble: preamble}, options)
+		if err != nil {
+			return cachedPicture{}, err
+		}
+		picture := fittedPicture(fitted.Fitted)
+		picture.baseline = fitted.Baseline
+		return picture, nil
+	})
+	return cached.Picture, cached.baseline, err
+}
+
+func (l *livePictures) Mermaid(ctx context.Context, source string, maxCols, maxRows int) (*ui.Picture, error) {
+	options := l.fit(maxCols, maxRows)
+	cached, err := l.cache.Load(ctx, sourceKey("mermaid"+l.look, source, options), func(ctx context.Context) (cachedPicture, error) {
+		fitted, err := imagepreview.FitMermaid(ctx, source, l.mermaid, options)
+		if err != nil {
+			return cachedPicture{}, err
+		}
+		return fittedPicture(fitted), nil
+	})
+	return cached.Picture, err
+}
+
+// sourceKey keys a picture drawn from text: its kind, which for a diagram
+// names its colors, the text and the rendering options.
+func sourceKey(kind, source string, options imagepreview.FitOptions) string {
+	sum := sha256.Sum256([]byte(source))
+	return kind + ":" + hex.EncodeToString(sum[:]) + "|" + options.Key()
+}

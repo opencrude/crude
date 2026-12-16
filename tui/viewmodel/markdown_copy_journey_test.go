@@ -65,37 +65,42 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 	}
 }
 
+// A drag over a code block in the live view selects the same source text,
+// in the live preview and side by side. The copy is the source, not the
+// painted cells.
 func TestMarkdownFileSelectionCopiesFromPreviewAndSplit(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 160, 40)
-	md, sink := openMarkdownFile(t, app, ws.RootPath, "copy.md", markdownCopyText())
+	_, sink := openMarkdownFile(t, app, ws.RootPath, "copy.md", markdownCopyText())
+	ed := app.EditorState.Editor
 	next := recordingClipboard(t, app)
 	for _, mode := range []markdownview.Mode{markdownview.Preview, markdownview.Split} {
-		if md.Mode() != mode {
-			modesWidth := md.Document().Width
-			app.setMarkdownMode(mode)
-			app.paintShellFrame()
-			pumpMarkdown(t, app, sink, func() bool { return md.Document().Width != modesWidth })
-		}
+		app.setMarkdownMode(mode)
+		app.paintShellFrame()
 		point := dragRenderedCode(t, app)
-		if got := md.Preview().SelectedText(); got != copyCode {
+		if got := ed.SelectedText(); got != copyCode {
 			t.Fatalf("%s selection=%q want %q", mode, got, copyCode)
 		}
 		if footer := rowText(app, app.height-1); !strings.Contains(footer, "Ctrl+C copy") {
-			t.Fatalf("%s fresh selection did not restore the copy hint: %q", mode, footer)
+			t.Fatalf("%s selection did not restore the copy hint: %q", mode, footer)
 		}
-		_, cmd := app.Update(point)
+		_, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 		runAppCommand(t, app, cmd)
-		if app.LastContextMenu == nil || !md.Preview().HasActiveSelection() {
-			t.Fatalf("%s right-click consumed the range or failed to open the menu", mode)
+		if got := next(); got != copyCode || ed.SelectedText() != copyCode {
+			t.Fatalf("%s Ctrl+C copied %q or lost the selection", mode, got)
+		}
+		_, cmd = app.Update(point)
+		runAppCommand(t, app, cmd)
+		if app.LastContextMenu == nil {
+			t.Fatalf("%s right-click did not open the menu", mode)
 		}
 		_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, app, cmd)
-		if got := next(); got != copyCode || app.EditorState.Editor.Modified() {
-			t.Fatalf("%s copied %q or edited the source", mode, got)
+		if ed.HasSelection() || app.LastContextMenu != nil {
+			t.Fatalf("%s menu copy did not clear the selection and menu", mode)
 		}
-		if md.Preview().HasActiveSelection() || app.LastContextMenu != nil || app.activeMarkdown() != md {
-			t.Fatalf("%s menu copy did not clear just the selection and menu", mode)
+		if got := next(); got != copyCode || ed.Modified() {
+			t.Fatalf("%s menu copied %q or edited the source", mode, got)
 		}
 		pumpMarkdown(t, app, sink, func() bool {
 			return strings.Contains(rowText(app, app.height-1), "Copied to clipboard")

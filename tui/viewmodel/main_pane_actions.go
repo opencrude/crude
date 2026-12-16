@@ -214,9 +214,10 @@ const (
 // A batch owns one pane and a snapshot of the affected tabs in visual order.
 // The anchor can itself close; the group's identity remains the fence.
 type paneTabClose struct {
-	owner   paneMenuOwner
-	next    []window.TabID
-	waiting *EditorView
+	owner        paneMenuOwner
+	next         []window.TabID
+	waiting      *EditorView
+	waitingLarge window.TabID
 }
 
 func (m *App) closePaneTabs(owner paneMenuOwner, scope paneCloseScope) {
@@ -243,7 +244,8 @@ func (m *App) closePaneTabs(owner paneMenuOwner, scope paneCloseScope) {
 			include = !before && !clicked
 		case paneCloseSaved:
 			ed := m.editorForTab(tab.ID)
-			include = isViewerTab(&tab) || ed != nil && ed.FilePath() != "" && !ed.Modified()
+			large := m.panes.largeView(tab.ID)
+			include = isViewerTab(&tab) || large != nil && !large.Dirty() || ed != nil && ed.FilePath() != "" && !ed.Modified()
 		case paneCloseAll:
 			include = true
 		}
@@ -266,7 +268,7 @@ func (m *App) continuePendingTabClose() {
 	if batch == nil {
 		return
 	}
-	if batch.waiting != nil && batch.waiting.Editor.IsOpen() {
+	if batch.waitingLarge != 0 || batch.waiting != nil && batch.waiting.Editor.IsOpen() {
 		return
 	}
 	batch.waiting = nil
@@ -283,6 +285,10 @@ func (m *App) continuePendingTabClose() {
 			continue
 		}
 		m.runDetachedAsyncCmd(m.closeMainTab(index, true))
+		if m.panes.largeView(id) != nil {
+			batch.waitingLarge = id
+			return
+		}
 		if view := m.editorView(id); view != nil && m.Win.TabByID(id) != nil {
 			// A file can be awaiting a dirty decision or its writer.
 			batch.waiting = view

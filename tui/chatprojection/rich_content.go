@@ -12,7 +12,7 @@ import (
 )
 
 // Rich content is one contract for every surface that shows documents: the
-// chat, the Markdown and SVG previews and the editor's documentation readers
+// chat, the SVG status and the editor's documentation readers
 // project their content into PaintLine rows. A row keeps its links (with the
 // action a click runs, ui.LinkAction), its copy source and its pictures; no
 // surface flattens rows into styled text. See docs/reference/rich-content.md.
@@ -87,8 +87,8 @@ func MarkdownBlockContent(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, d
 	return append(lifted, MarkdownBlockRows(md, tokens, doc)...)
 }
 
-// MarkdownRows renders a Markdown document block by block, as the Markdown
-// preview does, for a reader that is width cells wide. links resolve the
+// MarkdownRows renders a Markdown document block by block for a
+// read-only surface that is width cells wide. links resolve the
 // document's relative destinations.
 func MarkdownRows(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, source string, links rendering.MarkdownLinks, pictures PictureSource, width int) []PaintLine {
 	var rows []PaintLine

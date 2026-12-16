@@ -32,7 +32,14 @@ The font is renamed as the licenses require.
 Crude Mono (app/internal/webpage/static/crude-mono-*.woff2), the browser
 client's terminal font, is a subset of JetBrainsMono Nerd Font 3 built by
 scripts/webfont.sh (SIL OFL 1.1, assets/fonts/LICENSE-JetBrains-Mono).
-SVG rendering uses resvg 0.51.0 compiled for WebAssembly. Source, pinned
-versions and notices: tools/svgcodec/ (licenses/SVG-CODEC-NOTICES in releases).
+SVG rendering uses resvg 0.51.0 compiled for WebAssembly, with TeX formulas
+laid out by katex-native 0.1.1 and katex-rs 0.3.0 and drawn with the KaTeX
+fonts (SIL OFL 1.1). Source, pinned versions and notices: tools/svgcodec/
+(licenses/SVG-CODEC-NOTICES in releases). Mermaid diagrams are drawn by merman
+0.12.4 compiled for WebAssembly. Source, pinned versions and notices:
+tools/mermaidcodec/ (licenses/MERMAID-CODEC-NOTICES in releases).
+Typst 0.15.1 and its bundled fonts render Typst expressions in WebAssembly.
+Source, pinned versions and notices: tools/typstcodec/
+(licenses/TYPST-CODEC-NOTICES in releases).
 DejaVu fonts supplied by github.com/go-fonts/dejavu retain the notices in
 assets/fonts/LICENSE-DejaVu.

@@ -68,6 +68,9 @@ __pycache__/
 /third_party/libghostty-vt/*/
 /third_party/libghostty-vt/.crude-*
 
+# Local Cargo and rust-analyzer output for embedded renderers.
+/tools/*codec/target/
+
 # Agent-tool local state
 .commandcode/
 .claude/

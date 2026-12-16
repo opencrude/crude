@@ -161,6 +161,11 @@ func (m *App) inspectTabs(s *shellInspection, offset int) {
 			t.Revision = ed.Revision()
 		} else if isViewerTab(&tab) {
 			t.Path = tab.Resource.ID
+		} else if isLargeTab(&tab) {
+			t.Path = tab.Resource.ID
+			if large := m.panes.largeView(tab.ID); large != nil {
+				t.Dirty = large.Dirty()
+			}
 		}
 		if m.isAgentTabTitle(tab.Title) {
 			t.Viewer = "agent"

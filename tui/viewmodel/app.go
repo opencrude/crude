@@ -390,6 +390,9 @@ func (m *App) SwitchProject(projectDir string) error {
 	if sameWorkspaceRoot(m.ws.RootPath(), projectDir) {
 		return nil
 	}
+	if name := m.largeFilePending(); name != "" {
+		return fmt.Errorf("save or close %s before switching workspaces", name)
+	}
 	if reason := m.settingsLeaveReason(); reason != "" {
 		return errors.New(reason)
 	}

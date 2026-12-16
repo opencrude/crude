@@ -2,9 +2,6 @@ package markdownview
 
 import (
 	"fmt"
-	"hash/fnv"
-	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,7 +13,6 @@ import (
 
 	"crude/internal/metrics"
 	"crude/tui/chatprojection"
-	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
@@ -29,6 +25,9 @@ const (
 	Markdown Kind = iota
 	// SVG draws the whole document as one picture.
 	SVG
+	// Typst renders a Typst document's markup, like Markdown, and draws its
+	// equations and code with the Typst engine.
+	Typst
 )
 
 // Pictures draws the images of a rendered document. It runs on the
@@ -49,22 +48,18 @@ type Drawing struct {
 	Missing []string
 }
 
-// Request is one source revision to render at one size. Height matters only
-// to an SVG drawing, which fits the preview.
+// Request is one SVG source revision to draw at one size.
 type Request struct {
 	Text     string
 	Revision uint64
 	Width    int
 	Height   int
 	Theme    *theme.Theme
-	Links    rendering.MarkdownLinks
-	Kind     Kind
 	Pictures Pictures
 }
 
 func (r Request) same(o Request) bool {
-	return r.Revision == o.Revision && r.Width == o.Width && r.Theme == o.Theme && r.Links == o.Links &&
-		r.Kind == o.Kind && r.Pictures == o.Pictures && (r.Kind != SVG || r.Height == o.Height)
+	return r.Revision == o.Revision && r.Width == o.Width && r.Height == o.Height && r.Theme == o.Theme && r.Pictures == o.Pictures
 }
 
 // RenderedMsg delivers a finished Document to the Screen that requested it.
@@ -74,11 +69,8 @@ type RenderedMsg struct {
 	doc       *Document
 }
 
-// Projector renders Markdown documents off the UI goroutine. Rendering is
-// block-wise: an edit renders only the blocks whose source changed, and the
-// blocks that do need rendering render in parallel on all but one processor,
-// which stays with the UI. At most one rendering runs; while it runs, only
-// the newest request waits, so typing never queues stale work.
+// Projector draws the SVG preview on a worker. Only the newest request
+// waits behind the one in progress.
 type Projector struct {
 	deliver func(tea.Msg)
 
@@ -88,13 +80,8 @@ type Projector struct {
 	waiting *Request
 	closed  atomic.Bool
 
-	// Owned by the single running render.
-	cache         map[string]renderedBlock
-	cacheWidth    int
-	cachePaths    *rendering.ProjectPaths
-	cacheTheme    *theme.Theme
-	cachePictures Pictures
-	version       uint64
+	// Only the running worker writes the drawing and row version.
+	version uint64
 	// last is the last SVG drawing without an error, kept while the source
 	// has one.
 	last lastDrawing
@@ -104,12 +91,6 @@ type lastDrawing struct {
 	Drawing
 	width, height int
 	pictures      Pictures
-}
-
-type renderedBlock struct {
-	lines   []chatprojection.PaintLine
-	plain   []string
-	version uint64
 }
 
 // NewProjector returns a projector that hands finished documents to deliver,
@@ -146,7 +127,7 @@ func (p *Projector) Close() {
 
 func (p *Projector) run(r Request, seq uint64) {
 	for {
-		if r.Kind == SVG && p.last.Picture == nil && p.deliver != nil && strings.TrimSpace(r.Text) != "" {
+		if p.last.Picture == nil && p.deliver != nil && strings.TrimSpace(r.Text) != "" {
 			if fast, ok := r.Pictures.(interface {
 				QuickDrawing([]byte, int, int) (Drawing, bool)
 			}); ok {
@@ -156,7 +137,9 @@ func (p *Projector) run(r Request, seq uint64) {
 				}
 			}
 		}
-		doc := p.render(r)
+		start := time.Now()
+		doc := p.renderDrawing(r, max(1, r.Width))
+		drawingTime.Since(start)
 		p.mu.Lock()
 		closed, next := p.closed.Load(), p.waiting
 		p.waiting = nil
@@ -175,82 +158,8 @@ func (p *Projector) run(r Request, seq uint64) {
 	}
 }
 
-var markdownPreviewTime = metrics.NewLatency(metrics.Meta{Name: "render.markdown.preview", Group: metrics.GroupRender,
-	Title: "Markdown preview", Help: "Time to build the rendered document on a background worker.", Warn: 150_000, Crit: 750_000})
-
-// render builds one immutable document on a worker.
-func (p *Projector) render(r Request) *Document {
-	start := time.Now()
-	defer markdownPreviewTime.Since(start)
-	width := max(1, r.Width)
-	if r.Kind == SVG {
-		return p.renderDrawing(r, width)
-	}
-	if p.cache == nil || p.cachePaths != r.Links.Project || width != p.cacheWidth || r.Theme != p.cacheTheme || r.Pictures != p.cachePictures {
-		p.cachePaths = r.Links.Project
-		p.cache, p.cacheWidth, p.cacheTheme, p.cachePictures = make(map[string]renderedBlock), width, r.Theme, r.Pictures
-	}
-	parsed := rendering.MakeMdRenderer(width, r.Theme).ParseBlocks(r.Text, r.Links)
-	blocks := make([]renderedBlock, len(parsed.Blocks))
-	var missing []int
-	for i, block := range parsed.Blocks {
-		if cached, ok := p.cache[block.Key]; ok {
-			blocks[i] = cached
-		} else {
-			missing = append(missing, i)
-		}
-	}
-	if len(missing) > 0 {
-		var next atomic.Int64
-		var wg sync.WaitGroup
-		workers := min(len(missing), max(1, runtime.GOMAXPROCS(0)-1))
-		for range workers {
-			wg.Go(func() {
-				// Each worker owns its renderer and tokens; neither is
-				// shared between goroutines.
-				tokens := ui.NewTokenSet(r.Theme)
-				labels := ui.FileLabels{Paths: r.Links.Project, Tokens: tokens}
-				md := rendering.MakeProjectMarkdown(width, r.Theme, labels.LinkLabel)
-				for !p.closed.Load() {
-					k := int(next.Add(1)) - 1
-					if k >= len(missing) {
-						return
-					}
-					i := missing[k]
-					blocks[i] = renderBlock(md, tokens, parsed.Blocks[i].Document, r.Pictures, width)
-				}
-			})
-		}
-		wg.Wait()
-		if p.closed.Load() {
-			return nil
-		}
-		for _, i := range missing {
-			p.version++
-			blocks[i].version = p.version
-		}
-	}
-	// Keep only the blocks of this revision; an edit retires the old ones.
-	cache := make(map[string]renderedBlock, len(parsed.Blocks))
-	for i, block := range parsed.Blocks {
-		cache[block.Key] = blocks[i]
-	}
-	p.cache = cache
-	return assemble(parsed, blocks, r.Revision, width)
-}
-
-func renderBlock(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc rendering.MarkdownDocument, pictures Pictures, width int) renderedBlock {
-	var source chatprojection.PictureSource
-	if pictures != nil {
-		source = pictures
-	}
-	lines := chatprojection.MarkdownBlockContent(md, tokens, doc, source, width)
-	plain := make([]string, len(lines))
-	for i, line := range lines {
-		plain[i] = line.PlainText()
-	}
-	return renderedBlock{lines: lines, plain: plain}
-}
+var drawingTime = metrics.NewLatency(metrics.Meta{Name: "render.svg.preview", Group: metrics.GroupRender,
+	Title: "SVG preview", Help: "Time to draw an SVG preview on a worker.", Warn: 150_000, Crit: 750_000})
 
 // renderDrawing draws an SVG document as one picture that fits the preview,
 // centered, under a line that states its size. While the source has an error
@@ -297,7 +206,7 @@ func (p *Projector) drawingDocument(r Request, width int, drawn Drawing, err err
 	}
 	p.version++
 	return &Document{Rows: []chatprojection.MessageRow{{ID: "drawing", ToggleLine: -1, Version: p.version, Lines: plain, Native: lines}},
-		Drawing: picture, Refining: refining, Blocks: []Block{{Line: 0, Row: 0}}, Lines: strings.Count(r.Text, "\n") + 1, Height: len(lines), Revision: r.Revision, Width: width}
+		Drawing: picture, Refining: refining, Height: len(lines), Revision: r.Revision, Width: width}
 }
 
 // statusRows is one line about the drawing, in role.
@@ -323,41 +232,4 @@ func sentence(text string) string {
 		text += "."
 	}
 	return text
-}
-
-func assemble(parsed rendering.MarkdownBlocks, blocks []renderedBlock, revision uint64, width int) *Document {
-	doc := &Document{Rows: make([]chatprojection.MessageRow, 0, len(blocks)), Blocks: make([]Block, 0, len(blocks)),
-		Lines: parsed.Lines, Revision: revision, Width: width}
-	seen := make(map[uint64]int, len(blocks))
-	separator := chatprojection.MarkdownBlockSeparator(width)
-	for i, block := range blocks {
-		if len(block.lines) == 0 {
-			continue
-		}
-		row := chatprojection.MessageRow{ToggleLine: -1, Version: block.version}
-		h := fnv.New64a()
-		h.Write([]byte(parsed.Blocks[i].Key))
-		sum := h.Sum64()
-		// Equal blocks keep their identity across renderings, so the list
-		// keeps their measurements and a selection inside them.
-		row.ID = strconv.FormatUint(sum, 36) + "." + strconv.Itoa(seen[sum])
-		seen[sum]++
-		separated := len(doc.Rows) > 0
-		if separated {
-			row.Lines = make([]string, 0, len(block.plain)+1)
-			row.Native = make([]chatprojection.PaintLine, 0, len(block.lines)+1)
-			row.Lines = append(append(row.Lines, ""), block.plain...)
-			row.Native = append(append(row.Native, separator), block.lines...)
-		} else {
-			row.Lines, row.Native = block.plain, block.lines
-		}
-		start := doc.Height
-		if separated {
-			start++
-		}
-		doc.Blocks = append(doc.Blocks, Block{Line: parsed.Blocks[i].Line, Row: start})
-		doc.Rows = append(doc.Rows, row)
-		doc.Height += len(row.Lines)
-	}
-	return doc
 }

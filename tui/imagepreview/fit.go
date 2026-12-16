@@ -83,29 +83,26 @@ func (f Fitted) Bytes() int64 {
 // Fit decodes an image by its content and
 // fits it to the options. Run it on a worker, never on Update.
 func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
+	return fitSVG(ctx, data, options, fileSVGLimits)
+}
+
+// fitSVG is Fit with the limits for an SVG image.
+func fitSVG(ctx context.Context, data []byte, options FitOptions, limits svgLimits) (Fitted, error) {
 	if err := ctx.Err(); err != nil {
 		return Fitted{}, err
 	}
 	if len(data) > MaxFitBytes {
 		return Fitted{}, errors.New("the image is larger than 16 MiB")
 	}
-	cellW, cellH := options.CellWidth, options.CellHeight
-	if cellW <= 0 || cellH <= 0 {
-		cellW, cellH = 8, 16
-	}
-	if cellW > 128 || cellH > 128 {
-		return Fitted{}, errors.New("the terminal cells are too large for images")
-	}
-	maxCols := min(options.MaxCols, maxGridCells, maxCanvas/cellW)
-	maxRows := min(options.MaxRows, maxGridCells, maxCanvas/cellH)
-	if maxCols <= 0 || maxRows <= 0 {
-		return Fitted{}, errors.New("there is no room for the image")
+	cellW, cellH, maxCols, maxRows, err := fitRoom(options)
+	if err != nil {
+		return Fitted{}, err
 	}
 	var svg *svgDocument
 	var raster image.Image
 	var naturalW, naturalH float64
 	if isSVG(data) {
-		doc, err := readSVG(ctx, data, options.Dark, options.Ink, options.Partial)
+		doc, err := readSVG(ctx, data, options.Dark, options.Ink, options.Partial, limits)
 		if err != nil {
 			return Fitted{}, err
 		}

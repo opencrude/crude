@@ -594,7 +594,6 @@ type certificateSource struct {
 	certFile, keyFile string
 	mu                sync.Mutex
 	cert              *tls.Certificate
-	stamp             string
 	checked           time.Time
 	renew             func() (*tls.Certificate, error)
 }
@@ -603,42 +602,34 @@ const certificateRecheck = time.Minute
 
 func loadCertificate(certFile, keyFile string) (*certificateSource, error) {
 	s := &certificateSource{certFile: certFile, keyFile: keyFile}
-	cert, stamp, err := s.read()
+	cert, err := s.read()
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			return nil, errors.New("cannot read the certificate or key. Ask for read access or choose another certificate")
 		}
 		return nil, fmt.Errorf("load the remote access certificate: %w", err)
 	}
-	s.cert, s.stamp, s.checked = cert, stamp, time.Now()
+	s.cert, s.checked = cert, time.Now()
 	return s, nil
 }
 
-func (s *certificateSource) read() (*tls.Certificate, string, error) {
-	stamp, err := s.fileStamp()
-	if err != nil {
-		return nil, "", err
-	}
-	cert, err := tls.LoadX509KeyPair(s.certFile, s.keyFile)
-	if err != nil {
-		return nil, "", err
-	}
-	return &cert, stamp, nil
-}
-
-func (s *certificateSource) fileStamp() (string, error) {
-	var stamp strings.Builder
+// Read the pair once per recheck. Size and mtime can both stay the same
+// during renewal. Validate the same bytes we will serve, not a second read.
+func (s *certificateSource) read() (*tls.Certificate, error) {
 	for _, path := range []string{s.certFile, s.keyFile} {
 		info, err := os.Stat(path)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if !info.Mode().IsRegular() {
-			return "", errors.New("choose a regular certificate and key file")
+			return nil, errors.New("choose a regular certificate and key file")
 		}
-		fmt.Fprintf(&stamp, "%d:%d;", info.Size(), info.ModTime().UnixNano())
 	}
-	return stamp.String(), nil
+	cert, err := tls.LoadX509KeyPair(s.certFile, s.keyFile)
+	if err != nil {
+		return nil, err
+	}
+	return &cert, nil
 }
 
 // current returns the newest valid certificate. A broken renewal keeps the
@@ -658,10 +649,8 @@ func (s *certificateSource) current() *tls.Certificate {
 		}
 		return s.cert
 	}
-	if stamp, err := s.fileStamp(); err == nil && stamp != s.stamp {
-		if cert, stamp, err := s.read(); err == nil {
-			s.cert, s.stamp = cert, stamp
-		}
+	if cert, err := s.read(); err == nil {
+		s.cert = cert
 	}
 	return s.cert
 }

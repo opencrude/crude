@@ -45,7 +45,7 @@ require (
 )
 
 require (
-	github.com/DerekStride/tree-sitter-sql v0.0.0-20261110201637-2d088525f3f9
+	github.com/DerekStride/tree-sitter-sql v0.0.0-20261216044459-df94628d6880
 	github.com/alex-pinkus/tree-sitter-swift v0.0.0-20261004031734-82bb3a533e08
 	github.com/debkanchan/tree-sitter-dockerfile v0.2.2
 	github.com/nielsenko/tree-sitter-dart v0.3.0

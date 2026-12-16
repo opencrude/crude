@@ -11,11 +11,20 @@ import (
 
 // prepareInvocation is called on the actor before dispatching the lifecycle
 // worker. Receipts retain only a payload digest, never the write-only selection.
-func (a *actor) prepareInvocation(request coreprotocol.Request) (*workspace.InvocationLifecycleOperation, error) {
+// It also reports whether a new session starts Incognito.
+func (a *actor) prepareInvocation(request coreprotocol.Request) (*workspace.InvocationLifecycleOperation, bool, error) {
 	var input coreprotocol.InvocationSessionRequest
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
-		return nil, errors.New("invalid invocation request")
+		return nil, false, errors.New("invalid invocation request")
 	}
+	if input.Incognito && request.Method != coreprotocol.NewSession {
+		return nil, false, errors.New("only a new session can start Incognito")
+	}
+	op, err := a.prepareInvocationInput(request, input)
+	return op, input.Incognito, err
+}
+
+func (a *actor) prepareInvocationInput(request coreprotocol.Request, input coreprotocol.InvocationSessionRequest) (*workspace.InvocationLifecycleOperation, error) {
 	if request.Method == coreprotocol.EnsureSession {
 		if input.SessionID != "" || !input.Selection.SelectsOnlyMainAgent(session.CategoryErrand) {
 			return nil, errors.New("the workspace agent request names only the Errand role")

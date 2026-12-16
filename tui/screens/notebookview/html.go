@@ -9,6 +9,7 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
+	"crude/tui/mathtext"
 	"crude/tui/rendering"
 )
 
@@ -454,14 +455,14 @@ func (b *htmlBuilder) element(n *html.Node, st htmlStyle, depth int) {
 		}
 	case atom.Sup, atom.Sub:
 		text := collapseSpace(textOf(n))
-		table, mark := superscripts, "^"
+		script, mark := mathtext.Superscript, "^"
 		if n.DataAtom == atom.Sub {
-			table, mark = subscripts, "_"
+			script, mark = mathtext.Subscript, "_"
 		}
-		if s, ok := toScript(strings.TrimSpace(text), table); ok {
+		if s, ok := script(strings.TrimSpace(text)); ok {
 			b.addText(s, st)
 		} else {
-			b.addText(mark+scriptOperand(strings.TrimSpace(text)), st)
+			b.addText(mark+mathtext.ScriptOperand(strings.TrimSpace(text)), st)
 		}
 		return
 	}

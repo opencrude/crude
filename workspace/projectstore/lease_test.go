@@ -152,7 +152,7 @@ func TestWorkspaceStorageFullAndLightMetadataReadsRespectMoveLease(t *testing.T)
 	readers := []struct {
 		name string
 		read func(context.Context, string) *Info
-	}{{"full", readWorkspaceMeta}, {"light", readWorkspaceMetaLight}}
+	}{{"full", readWorkspaceMeta}, {"retry", func(ctx context.Context, path string) *Info { return ReadInfo(ctx, path, time.Minute) }}}
 	for _, reader := range readers {
 		t.Run(reader.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
@@ -244,11 +244,11 @@ func savedWorkspaceFixture(t *testing.T) (string, string) {
 	return project, saved
 }
 
-func TestLightMetadataRetainsRecencyWithoutOpeningWritableDatabase(t *testing.T) {
+func TestMetadataRetainsRecencyWithoutOpeningWritableDatabase(t *testing.T) {
 	project, saved := savedWorkspaceFixture(t)
 	path := filepath.Join(saved, "workspace.db")
-	info := readWorkspaceMetaLight(t.Context(), path)
+	info := readWorkspaceMeta(t.Context(), path)
 	if info == nil || info.ProjectDir != project || info.LastAccessed != 200 {
-		t.Fatalf("light metadata lost identity or recency: %+v", info)
+		t.Fatalf("metadata lost identity or recency: %+v", info)
 	}
 }

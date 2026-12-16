@@ -18,6 +18,7 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/agent/memory"
+	"crude/agent/session"
 	"crude/agent/sessiondb"
 	"crude/agent/worktree"
 	"crude/internal/fileuri"
@@ -38,38 +39,70 @@ func (w *Workspace) PrepareIncognito(id string, enabled bool) (func(context.Cont
 		return nil, errors.New("start a new empty session to use Incognito")
 	}
 	backend, db := owner.backend, w.WorkspaceDB.DB
-	return func(ctx context.Context) error {
-		// New roots can still be registering when the user clicks the switch.
-		// Retry only a transient reservation, never an occupied conversation.
-		deadline, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		release, err := backend.BeginIncognito(deadline)
-		for attempt := 1; errors.Is(err, conversation.ErrIdleSettling); attempt++ {
-			if retry.Wait(deadline, retry.Exponential(attempt, 5*time.Millisecond, 100*time.Millisecond)) != nil {
-				return errors.New("the session is still starting. Try Incognito again")
-			}
-			release, err = backend.BeginIncognito(deadline)
+	return func(ctx context.Context) error { return setIncognito(ctx, db, backend, id, enabled) }, nil
+}
+
+// PrepareNewIncognito turns Incognito on for the root that a new-session
+// lifecycle has just created, before the workspace installs it. So no shell
+// ever sees the new agent as saved. ApplyIncognito publishes it after install.
+func (w *Workspace) PrepareNewIncognito() (func(context.Context, SessionLifecycleResult) error, error) {
+	if w.WorkspaceDB == nil || w.WorkspaceDir == "" {
+		return nil, errors.New("this workspace cannot start an Incognito agent")
+	}
+	db := w.WorkspaceDB
+	return func(ctx context.Context, result SessionLifecycleResult) error {
+		owner := result.owner
+		if result.Err != nil || owner == nil || !result.cold || !owner.CanIncognito || owner.backend == nil || SessionIsErrand(owner) || !validClearID(owner.SessionID) {
+			return errors.New("start a new empty session to use Incognito")
 		}
+		if err := setIncognito(ctx, db.DB, owner.backend, owner.SessionID, true); err != nil {
+			// This cold root has never been published. Close it on the worker
+			// and prune its registration rather than downgrade its privacy.
+			owner.backend.Close()
+			if owner.backend.Pruned() {
+				err = errors.Join(err, db.ForgetSession(owner.SessionID))
+			}
+			return fmt.Errorf("could not start an Incognito agent: %w", err)
+		}
+		owner.Incognito = true
+		owner.installSettings(owner.backend.SettingsSnapshots())
+		return nil
+	}, nil
+}
+
+// setIncognito records or removes the crash-safe marker, then switches the
+// backend. The conversation must still be empty.
+func setIncognito(ctx context.Context, db *sql.DB, backend *session.Session, id string, enabled bool) error {
+	// New roots can still be registering when the user clicks the switch.
+	// Retry only a transient reservation, never an occupied conversation.
+	deadline, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	release, err := backend.BeginIncognito(deadline)
+	for attempt := 1; errors.Is(err, conversation.ErrIdleSettling); attempt++ {
+		if retry.Wait(deadline, retry.Exponential(attempt, 5*time.Millisecond, 100*time.Millisecond)) != nil {
+			return errors.New("the session is still starting. Try Incognito again")
+		}
+		release, err = backend.BeginIncognito(deadline)
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	if enabled {
+		if _, err = db.ExecContext(ctx, `INSERT INTO workspace_metadata(key,value) VALUES(?,?)`, incognitoPrefix+id, id); err != nil {
+			return err
+		}
+	} else {
+		result, err := db.ExecContext(ctx, `DELETE FROM workspace_metadata WHERE key=? AND value=?`, incognitoPrefix+id, id)
 		if err != nil {
 			return err
 		}
-		defer release()
-		if enabled {
-			if _, err = db.ExecContext(ctx, `INSERT INTO workspace_metadata(key,value) VALUES(?,?)`, incognitoPrefix+id, id); err != nil {
-				return err
-			}
-		} else {
-			result, err := db.ExecContext(ctx, `DELETE FROM workspace_metadata WHERE key=? AND value=?`, incognitoPrefix+id, id)
-			if err != nil {
-				return err
-			}
-			if n, err := result.RowsAffected(); err != nil || n != 1 {
-				return errors.New("the Incognito session marker changed")
-			}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return errors.New("the Incognito session marker changed")
 		}
-		backend.SetIncognito(enabled)
-		return nil
-	}, nil
+	}
+	backend.SetIncognito(enabled)
+	return nil
 }
 
 // ApplyIncognito publishes privacy only after the backend has accepted it.

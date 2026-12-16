@@ -198,7 +198,9 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/hostterm/` | Terminal for a TUI that a hosted browser shell runs: size, pictures, clipboard and notifications go over `internal/termstream` to the paired page. |
 | `tui/tools/` | Tool-result presentation helpers. |
 | `tui/screens/perfdash/` | Performance presentation: sections (including Resources), charts, owner tables and Save report, consuming canonical `internal/perfdata/` findings and its Markdown report writer. |
-| `tui/screens/markdownview/` | Markdown and SVG file tabs: Preview / Side by side / Source, worker rendering, Markdown source-line scroll sync. |
+| `tui/screens/markdownview/` | Markdown, Typst and SVG tabs: view switcher, split scrolling and SVG worker. |
+| `text/mdsyntax/`, `tui/screens/markdownlive/`, `tui/textsource/` | Incremental syntax, live layout and edits against the editor or a paged window. |
+| `tui/largetext/`, `tui/screens/largeview/`, `tui/viewmodel/large_files.go` | Paged text, search, undo and streaming save through the core. |
 | `tui/imagepreview/`, `tui/viewmodel/pictures.go` | Bounded image preparation, source policy and lifecycle for [rich content](../reference/rich-content.md). |
 | `tui/scene3d/` | 3D scenes (meshes, line sets, point sets), bounded OBJ, STL, PLY, OFF, glTF 2.0 (JSON and GLB, with buffer files read through a caller's `ReadResource` that never leaves the model's folder) and Plotly loaders, the orbit camera and the software renderer that draws a frame as pixels or cells. No UI state. |
 | `tui/screens/notebookview/`, `tui/viewmodel/notebook_view.go` | The notebook cell view of an `.ipynb` editor tab: command and edit modes, cell operations, kernel attach and event polling on workers, outputs with pictures and embedded 3D figures. Cell changes are written back to the editor as minimal edits ([notebook files](../reference/main-view-panes.md#notebook-files)). |

@@ -1,0 +1,21 @@
+[package]
+name = "mermaidcodec"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+merman = { version = "=0.12.4", default-features = false, features = ["all-diagrams", "svg", "layout-dagre", "layout-cytoscape", "outlined-svg", "native-fonts"] }
+
+# Size-optimized builds of merman draw diagrams without their labels; keep
+# the full optimizer.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

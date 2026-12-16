@@ -75,8 +75,9 @@ type LanguageRecord struct {
 	// token (VS Code language configuration folding.offSide). Indent guides
 	// then give a blank line before a dedent the depth of the line below.
 	OffSide bool `json:"off_side,omitempty"`
-	// MarkdownPreview offers the Markdown document view, independent of syntax.
-	MarkdownPreview bool `json:"markdown_preview,omitempty"`
+	// Preview is the document view the language offers, independent of
+	// syntax: PreviewMarkdown or PreviewTypst.
+	Preview Preview `json:"preview,omitempty"`
 	// FoldingMarkers start and end a region that folds whatever its
 	// indentation (VS Code language configuration folding.markers). Both are
 	// RE2 patterns matched against one line without its terminator.
@@ -293,6 +294,11 @@ func validateLanguage(language LanguageRecord) error {
 	}
 	if len(language.Extensions) == 0 && len(language.Filenames) == 0 && len(language.Interpreters) == 0 {
 		return fmt.Errorf("%w: language %s needs extensions, filenames or interpreters", errInvalidInput, language.ID)
+	}
+	switch language.Preview {
+	case "", PreviewMarkdown, PreviewTypst:
+	default:
+		return fmt.Errorf("%w: language %s preview %q", errInvalidInput, language.ID, language.Preview)
 	}
 	if pattern := language.MatchSource; pattern != "" {
 		if _, err := regexp.Compile(pattern); len(pattern) > 256 || err != nil {

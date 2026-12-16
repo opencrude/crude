@@ -27,7 +27,7 @@ github.com/wharflab/tree-sitter-powershell v0.38.1, Copyright (c) 2023 Airbus CE
 github.com/r-lib/tree-sitter-r v1.3.0, Copyright (c) 2025 tree-sitter-r authors
 github.com/tree-sitter/tree-sitter-ruby v0.23.1, Copyright (c) 2016 Rob Rix
 github.com/tree-sitter/tree-sitter-rust v0.24.2, Copyright (c) 2017 Maxim Sokolov
-github.com/DerekStride/tree-sitter-sql v0.0.0-20261110201637-2d088525f3f9, Copyright (c) 2021 Derek Stride
+github.com/DerekStride/tree-sitter-sql v0.0.0-20261216044459-df94628d6880, Copyright (c) 2021 Derek Stride
 github.com/alex-pinkus/tree-sitter-swift v0.0.0-20261004031734-82bb3a533e08, Copyright (c) 2021 alex-pinkus
 github.com/tree-sitter-grammars/tree-sitter-toml v0.7.0, Copyright (c) Ika <ikatyang@gmail.com> (https://github.com/ikatyang)
 github.com/tree-sitter-grammars/tree-sitter-xml v0.7.0, Copyright (c) 2023 ObserverOfTime

@@ -32,7 +32,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		// hidden JSON source.
 		return nil
 	}
-	if md := m.activeMarkdown(); md != nil {
+	if md := m.activeMarkdown(); md != nil && md.Preview() != nil {
 		preview := md.Preview()
 		if rect, ok := m.screenRectOf(preview.ID()); ok && rect.Contains(mouse.X, mouse.Y) {
 			if item := m.transcriptSelectionItem(preview); !item.Disabled {

@@ -3,6 +3,7 @@ package notebookview
 import (
 	"strings"
 
+	"crude/tui/mathtext"
 	"crude/tui/rendering"
 )
 
@@ -224,7 +225,7 @@ func convertMarkdownMath(src string, width int) []mathPart {
 			continue
 		}
 		if seg.display && seg.block {
-			if rows, ok := texToUnicode(seg.text, true); ok && widest(rows) <= width {
+			if rows, ok := mathtext.ToUnicode(seg.text, true); ok && widest(rows) <= width {
 				if md.Len() > 0 {
 					parts = append(parts, mathPart{markdown: md.String()})
 					md.Reset()
@@ -233,7 +234,7 @@ func convertMarkdownMath(src string, width int) []mathPart {
 				continue
 			}
 		}
-		if rows, ok := texToUnicode(seg.text, false); ok {
+		if rows, ok := mathtext.ToUnicode(seg.text, false); ok {
 			md.WriteString(escapeMarkdown(rows[0]))
 			continue
 		}
@@ -285,10 +286,10 @@ func latexOutput(src string, width int) ([]string, bool) {
 		return nil, false
 	}
 	if len(segs) == 1 && segs[0].math {
-		if rows, ok := texToUnicode(segs[0].text, true); ok && widest(rows) <= width {
+		if rows, ok := mathtext.ToUnicode(segs[0].text, true); ok && widest(rows) <= width {
 			return rows, true
 		}
-		if rows, ok := texToUnicode(segs[0].text, false); ok {
+		if rows, ok := mathtext.ToUnicode(segs[0].text, false); ok {
 			return rows, true
 		}
 		return nil, false
@@ -309,7 +310,7 @@ func latexOutput(src string, width int) ([]string, bool) {
 		}
 		hasMath = true
 		if seg.display {
-			if math, ok := texToUnicode(seg.text, true); ok && widest(math) <= width {
+			if math, ok := mathtext.ToUnicode(seg.text, true); ok && widest(math) <= width {
 				if line.Len() > 0 {
 					rows = append(rows, line.String())
 					line.Reset()
@@ -318,7 +319,7 @@ func latexOutput(src string, width int) ([]string, bool) {
 				continue
 			}
 		}
-		math, ok := texToUnicode(seg.text, false)
+		math, ok := mathtext.ToUnicode(seg.text, false)
 		if !ok {
 			return nil, false
 		}

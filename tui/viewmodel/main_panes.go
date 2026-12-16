@@ -9,6 +9,7 @@ import (
 	"crude/tui/input"
 	"crude/tui/rendering"
 	"crude/tui/screens/imageviewer"
+	"crude/tui/screens/largeview"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/notebookview"
 	"crude/tui/screens/sceneview"
@@ -77,6 +78,7 @@ type mainPaneView struct {
 	notebookSource               bool                 // the notebook tab shows its JSON text
 	notebookRevision             uint64               // the editor revision the notebook shows
 	scene                        *sceneview.Screen    // a 3D model tab
+	large                        *largeview.Screen    // a text file too large for the editor
 	modelResources               []string             // the files that a model tab's model refers to
 	modelReload                  uint64               // the newest reload request of a model tab
 	deck                         *deckMount
@@ -428,6 +430,10 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 			g.view.image.SetTokens(m.rootHost.Tokens())
 			g.add(g.view.image, body)
 		}
+	case isLargeTab(tab):
+		if g.view != nil && g.view.large != nil {
+			m.configureLarge(g, g.view.large, tab.Resource.ID, body)
+		}
 	case isModelTab(tab):
 		if g.view != nil && g.view.scene != nil {
 			g.view.scene.SetTokens(m.rootHost.Tokens())
@@ -631,6 +637,10 @@ func (p *mainPaneLayout) SetTokens(t *ui.TokenSet) {
 		if v.notebook != nil {
 			v.notebook.SetTheme(p.app.Theme)
 			v.notebook.SetTokens(t)
+		}
+		if v.large != nil {
+			v.large.SetTheme(p.app.Theme)
+			v.large.SetTokens(t)
 		}
 	}
 	for _, v := range p.agentViews {

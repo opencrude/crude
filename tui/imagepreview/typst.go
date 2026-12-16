@@ -1,0 +1,184 @@
+package imagepreview
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"image/color"
+	"strings"
+	"unicode/utf8"
+)
+
+// Built from tools/typstcodec with no host imports, like the SVG engine. The
+// Typst compiler and its default fonts are inside; a part reads no files.
+//
+//go:embed typstcodec.wasm.gz
+var typstCodec []byte
+
+var typstCompiler = wasmCodec{gz: typstCodec}
+
+// MaxTypstBytes is the longest Typst part, preamble included, that is drawn.
+const MaxTypstBytes = 256 << 10
+
+// maxTypstSVG bounds the SVG that the engine returns.
+const maxTypstSVG = 16 << 20
+
+// typstSVGLimits apply to the SVG that the Typst engine writes: its glyphs
+// are outlines, so a page of text has many elements.
+var typstSVGLimits = svgLimits{maxTypstSVG, 400000, maxSVGDepth}
+
+// typstPoints is the text size of a drawn part. One em is mathEm cell
+// heights, the same as a TeX formula, so Typst and TeX math match.
+const typstPoints = 11
+
+// TypstError reports a Typst part that does not compile. Message is the
+// compiler's own text, such as "unknown variable: foo".
+type TypstError struct {
+	Message string
+}
+
+func (e *TypstError) Error() string {
+	return "cannot draw the Typst part: " + e.Message
+}
+
+// TypstOptions describe one part of a Typst document.
+type TypstOptions struct {
+	// Display lays out a block as wide as the room. Otherwise the part is
+	// inline in a line of text, as wide as its content.
+	Display bool
+	// Preamble holds the document's own rules that come before the part,
+	// such as #set, #show and #let lines, so the part looks as it does in
+	// the whole document. When the part does not compile with them, it is
+	// drawn without them, so one broken rule does not hide every part.
+	Preamble string
+}
+
+// WarmTypst compiles the Typst engine off the UI thread. Call it when a
+// document first shows a Typst part.
+func WarmTypst(ctx context.Context) error {
+	return typstCompiler.warm(ctx)
+}
+
+// FitTypst compiles a part of a Typst document, such as an equation or a
+// #figure, and draws it at the text size that the cells imply, like FitMath.
+// The part is Typst markup, so an equation keeps its dollar signs.
+// options.Ink colors its text. Run it on a worker, never on Update.
+func FitTypst(ctx context.Context, source string, part TypstOptions, options FitOptions) (FittedMath, error) {
+	if err := ctx.Err(); err != nil {
+		return FittedMath{}, err
+	}
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return FittedMath{}, &TypstError{Message: "the part is empty"}
+	}
+	if len(source)+len(part.Preamble) > MaxTypstBytes || !utf8.ValidString(source) || !utf8.ValidString(part.Preamble) {
+		return FittedMath{}, &TypstError{Message: "the part is too long or is not text"}
+	}
+	cellW, cellH, maxCols, maxRows, err := fitRoom(options)
+	if err != nil {
+		return FittedMath{}, err
+	}
+	em := mathEm * float64(cellH)
+	perPoint := em / typstPoints
+	width := float64(maxCols*cellW) / perPoint
+	svg, ascent, err := typstSVG(ctx, typstDocument(source, part, options.Ink, width))
+	if _, broken := err.(*TypstError); broken && part.Preamble != "" {
+		part.Preamble = ""
+		svg, ascent, err = typstSVG(ctx, typstDocument(source, part, options.Ink, width))
+	}
+	if err != nil {
+		return FittedMath{}, err
+	}
+	doc, err := readSVG(ctx, svg, options.Dark, options.Ink, true, typstSVGLimits)
+	if err != nil {
+		return FittedMath{}, err
+	}
+	defer doc.close()
+	// The SVG gives its size in points, which the SVG engine reads as
+	// 96 pixels per inch.
+	perUnit := perPoint * 72 / 96
+	if !part.Display {
+		// An inline part sits on the text's baseline; a block has none.
+		return drawFormula(ctx, doc, perUnit, ascent, options, cellW, cellH, maxCols, maxRows)
+	}
+	return drawFormula(ctx, doc, perUnit, 0, options, cellW, cellH, maxCols, maxRows)
+}
+
+// typstDocument wraps a part in a page that fits it. The page rules come
+// after the preamble, so a document's own page size or text size cannot
+// make the picture a full page. An inline part starts with a transparent,
+// zero-width marker, whose baseline is the line's.
+func typstDocument(source string, part TypstOptions, ink color.Color, widthPoints float64) string {
+	if ink == nil {
+		ink = color.White
+	}
+	c := color.NRGBAModel.Convert(ink).(color.NRGBA)
+	var b strings.Builder
+	if part.Preamble != "" {
+		b.WriteString(part.Preamble)
+		b.WriteString("\n")
+	}
+	width := "auto"
+	if part.Display {
+		width = fmt.Sprintf("%.2fpt", widthPoints)
+	}
+	fmt.Fprintf(&b, "#set page(width: %s, height: auto, margin: 0pt, fill: none, header: none, footer: none, numbering: none, background: none, foreground: none)\n", width)
+	// The page holds the glyphs' own bounds, so descenders and tall
+	// fractions are not cut at the cap height and the baseline.
+	fmt.Fprintf(&b, "#set text(fill: rgb(%d, %d, %d, %d), size: %dpt, top-edge: \"bounds\", bottom-edge: \"bounds\")\n", c.R, c.G, c.B, c.A, typstPoints)
+	if !part.Display {
+		b.WriteString("#box(width: 0pt, text(fill: rgb(0, 0, 0, 0))[x])")
+	}
+	b.WriteString(source)
+	b.WriteString("\n")
+	return b.String()
+}
+
+// typstSVG compiles a whole Typst document and returns its pages as an SVG
+// document whose text is outlined, and the part of the first page's height
+// above its first baseline.
+func typstSVG(ctx context.Context, document string) ([]byte, float64, error) {
+	if err := typstCompiler.warm(context.Background()); err != nil {
+		return nil, 0, errors.New("cannot start the Typst renderer")
+	}
+	doc, err := instantiate(ctx, typstCompiler.engine, errors.New("the Typst part took too long to draw"))
+	if err != nil {
+		return nil, 0, err
+	}
+	defer doc.close()
+	if err := doc.input([]byte(document)); err != nil {
+		return nil, 0, err
+	}
+	n, err := doc.call("render")
+	if err != nil {
+		return nil, 0, err
+	}
+	if n == 0 {
+		return nil, 0, &TypstError{Message: doc.message()}
+	}
+	if n > maxTypstSVG {
+		return nil, 0, errors.New("the Typst part is too large to draw")
+	}
+	baseline, err := doc.call("baseline")
+	if err != nil {
+		return nil, 0, err
+	}
+	height, err := doc.call("height")
+	if err != nil {
+		return nil, 0, err
+	}
+	ptr, err := doc.call("input_ptr")
+	if err != nil {
+		return nil, 0, err
+	}
+	data, ok := doc.module.Memory().Read(uint32(ptr), uint32(n))
+	if !ok {
+		return nil, 0, errors.New("cannot read the drawn Typst part")
+	}
+	ascent := 0.0
+	if height > 0 {
+		ascent = float64(baseline) / float64(height)
+	}
+	return append([]byte(nil), data...), ascent, nil
+}

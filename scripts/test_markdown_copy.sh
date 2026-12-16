@@ -21,7 +21,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-export CRUDE_CWD="$work" CRUDE_ARGS=guide.md TERMINAL=alacritty KEEP_OPEN=0
+export CRUDE_ARGS=guide.md TERMINAL=alacritty KEEP_OPEN=0
 mkdir "$CRUDE_HOME/.crude"
 printf '%s\n' '{"onboarding":{"introduction_completed":true,"ai_setup_reminder_hidden":true}}' > "$CRUDE_HOME/.crude/config.json"
 python3 - "$work" <<'PY'
@@ -32,7 +32,7 @@ work = Path(sys.argv[1])
 long_arg = 'before-' + 'abcdef0123456789' * 15 + '-after'
 command = f"printf '%s\\n' \\\n    '{long_arg}' \\\n    'DONE'"
 code = "if True:\n\tvalue = '界é👩‍💻'\n\tassert value.endswith('👩‍💻')  \n\tprint(value)"
-(work / 'guide.md').write_text('# Copy check\n\nSelect this command.\n\n```bash\n' + command
+(work / 'guide.md').write_text('# Copy check\n\n```bash\n' + command
                              + '\n```\n\n```python\n' + code + '\n```\n\nText after the blocks.\n', encoding='utf-8')
 (work / 'command.want').write_text(command, encoding='utf-8')
 (work / 'code.want').write_text(code, encoding='utf-8')
@@ -56,7 +56,11 @@ capture_copy() {
   local cols=$1 rows=$2 font=$3 shell_last=$4 code_first=$5 code_last=$6
   local dest="$output/${cols}x$rows"
   local phase
-  mkdir "$dest"
+  # A separate workspace for each size shows the trust question exactly
+  # once. Return must never insert a newline into the editable preview.
+  export CRUDE_CWD="$work/${cols}x$rows"
+  mkdir "$dest" "$CRUDE_CWD"
+  cp "$work/guide.md" "$CRUDE_CWD/guide.md"
   export CRUDE_CAPTURE_EVIDENCE="$dest/ready"
   printf sentinel | xclip -selection clipboard -i >/dev/null 2>&1
   (
@@ -71,8 +75,8 @@ capture_copy() {
   # The fixture overflows at both widths. These are zero-based painted cells,
   # not Markdown columns; drag backwards through the second block.
   COLS="$cols" ROWS="$rows" FONT_SIZE="$font" "$repo/scripts/tuishot.sh" "$dest" \
-    key:Return "drag:9,9,19,$shell_last" shot:release await:release \
-    key:ctrl+c shot:command await:command "drag:28,$code_last,9,$code_first" \
+    key:Return "drag:10,9,19,$shell_last" shot:release await:release \
+    key:ctrl+c shot:command await:command "drag:25,$code_last,10,$code_first" \
     "click:11,$code_first,3" shot:copy_menu await:copy_menu key:Return shot:code await:code \
     key:ctrl+q quit:ctrl+q
   wait "$watcher"
@@ -87,5 +91,5 @@ capture_copy() {
   echo "PASS ${cols}x$rows: release and menu opening left the clipboard alone; both copy actions produced runnable source."
 }
 
-capture_copy 160 40 10 12 14 17
-capture_copy 80 24 12 14 16 19
+capture_copy 160 40 10 12 16 19
+capture_copy 80 24 12 14 18 21

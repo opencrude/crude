@@ -1,7 +1,6 @@
 package markdownview
 
 import (
-	"math"
 	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,6 +9,7 @@ import (
 	"crude/tui/editor"
 	"crude/tui/rendering"
 	"crude/tui/screens/imageviewer"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellchat"
 	"crude/tui/surface"
@@ -43,6 +43,15 @@ var modes = []struct {
 	{Source, "Source", "\uf121", "S"},
 }
 
+// modeLabel names a mode for a document kind: a Markdown or Typst preview
+// is edited in place, so it is the live preview.
+func modeLabel(mode Mode, label string, kind Kind) string {
+	if mode == Preview && kind != SVG {
+		return "Live preview"
+	}
+	return label
+}
+
 // Next returns the mode after m in toolbar order, wrapping around.
 func (m Mode) Next() Mode {
 	for i, entry := range modes {
@@ -62,7 +71,7 @@ const (
 
 var screenSources atomic.Uint64
 
-// Screen is one Markdown or SVG tab: viewer actions over the editor, its
+// Screen is one Markdown, Typst or SVG tab: viewer actions over the editor, its
 // rendered preview, or both with a divider between them. The editor stays the
 // only owner of the text; the preview renders the editor's buffer, unsaved
 // edits included, and the two keep the same part of the file in view.
@@ -76,6 +85,7 @@ type Screen struct {
 	actions   [3]ui.Component
 	divider   *ui.SplitDivider
 	preview   *shellchat.Screen
+	live      *markdownlive.View // a Markdown document, rendered and editable
 	viewer    *imageviewer.Screen
 	combined  []ui.Component
 	source    ui.Component
@@ -92,41 +102,42 @@ type Screen struct {
 	requestSeq uint64
 	appliedSeq uint64
 
-	// The positions last synchronized. A side that moved since then leads;
-	// the other side follows it.
-	syncedEditor  float64
-	syncedPreview int
-	syncedCaret   int
-	// anchor is the source line at the preview's top. A new rendering puts
-	// the same line back at the top, so editing or resizing never jumps.
-	anchor float64
 	// follow positions the follower from the leader at the next sync.
 	follow bool
+	// The live view's top offset and the editor's top line when they were
+	// last synchronized in Split.
+	syncedLive    int
+	syncedLiveTop float64
 }
 
 type parts struct {
 	strip, source, divider, preview ui.Rect
 }
 
-// New returns the screen of a Markdown or SVG tab. deliver receives finished
+// New returns the screen of a Markdown, Typst or SVG tab. deliver receives finished
 // renderings, from a worker goroutine; the owner passes them back with Apply.
 func New(th *theme.Theme, id ui.ComponentID, kind Kind, mode Mode, deliver func(tea.Msg)) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
 	s := &Screen{Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), kind: kind, mode: mode,
-		projector: NewProjector(deliver), sourceID: 1<<62 + screenSources.Add(1), follow: true}
+		follow: true}
 	for i, entry := range modes {
 		s.actions[i] = panelchrome.NewViewerButton(ui.NewID(ui.NewID(id, "toolbar"), string(entry.mode)), id, modeAction(entry.mode),
-			entry.label, "", entry.nerd, entry.fallback)
+			modeLabel(entry.mode, entry.label, kind), "", entry.nerd, entry.fallback)
 	}
 	s.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), ui.NewSplitModel(ui.Horizontal))
 	s.divider.SetColorRole(ui.ColorBorder)
-	s.preview = shellchat.NewWithID(th, ui.NewID(id, "preview"))
-	s.preview.SetDocument(true)
 	if kind == SVG {
+		s.projector = NewProjector(deliver)
+		s.sourceID = 1<<62 + screenSources.Add(1)
+		s.preview = shellchat.NewWithID(th, ui.NewID(id, "preview"))
+		s.preview.SetDocument(true)
 		s.viewer = imageviewer.NewWithID(th, ui.NewID(id, "drawing"))
 		s.combined = append(s.actions[:], s.viewer.TakeToolbar()...)
+	} else {
+		s.live = markdownlive.New(th, ui.NewID(id, "live"), deliver)
+		s.live.SetSyntax(liveSyntax(kind), "")
 	}
 	s.SetMode(mode)
 	s.SetTokens(s.tokens)
@@ -136,20 +147,19 @@ func New(th *theme.Theme, id ui.ComponentID, kind Kind, mode Mode, deliver func(
 // Bind shows ed through its editor screen. links resolve the document's
 // relative links.
 func (s *Screen) Bind(source ui.Component, ed *editor.Editor, links rendering.MarkdownLinks) {
-	if s.editor != ed {
+	if s.editor != ed && s.viewer != nil {
 		s.requested, s.requestSeq, s.doc = false, 0, nil
 		s.preview.SetMessages(nil, shellchat.PaintParams{})
-		if s.viewer != nil {
-			s.viewer.SetImage(nil, nil)
-		}
-		if ed != nil {
-			s.anchor, s.syncedCaret = ed.TopLine(), ed.CursorLine()
-		}
+		s.viewer.SetImage(nil, nil)
 	}
 	if s.editor != ed || s.links != links {
 		s.follow = true
 	}
 	s.source, s.editor, s.links = source, ed, links
+	if s.live != nil {
+		s.live.Bind(ed)
+		s.live.SetLinks(links)
+	}
 }
 
 // Kind is the language of the tab's document.
@@ -160,6 +170,48 @@ func (s *Screen) Kind() Kind { return s.kind }
 // theme change.
 func (s *Screen) SetPictures(pictures Pictures) { s.pictures = pictures }
 
+// SetLivePictures sets what draws a Markdown document's images, math and
+// diagrams. A new value draws them again.
+func (s *Screen) SetLivePictures(pictures markdownlive.Pictures) {
+	if s.live != nil {
+		s.live.SetPictures(pictures)
+	}
+}
+
+// RevealCaret scrolls the live view to the caret at its next layout.
+func (s *Screen) RevealCaret() {
+	if s.live != nil {
+		s.live.RevealCaret()
+	}
+}
+
+// Live returns the rendered, editable view of a Markdown document, or nil
+// for an SVG.
+func (s *Screen) Live() *markdownlive.View { return s.live }
+
+// ApplyPicture installs a picture that the live view asked for.
+func (s *Screen) ApplyPicture(msg markdownlive.PictureMsg) bool {
+	return s.live != nil && s.live.Apply(msg)
+}
+
+// LiveFocus returns the live view's ID when it should have the keyboard:
+// it is the only view, or it is on screen and current is already it.
+func (s *Screen) LiveFocus(current ui.ComponentID) (ui.ComponentID, bool) {
+	if s.live == nil || s.parts.preview.Empty() {
+		return "", false
+	}
+	if s.mode == Preview || current == s.live.ID() {
+		return s.live.ID(), true
+	}
+	return "", false
+}
+
+// LiveOwnsKeys reports whether keys go to the live view.
+func (s *Screen) LiveOwnsKeys(current ui.ComponentID) bool {
+	_, ok := s.LiveFocus(current)
+	return ok
+}
+
 // Mode returns the mode the tab shows.
 func (s *Screen) Mode() Mode { return s.mode }
 
@@ -168,21 +220,12 @@ func (s *Screen) SetMode(mode Mode) {
 	if mode != Preview && mode != Split && mode != Source {
 		mode = Preview
 	}
-	if s.kind != SVG && s.mode != mode && s.doc != nil && s.editor != nil {
-		switch {
-		case s.mode == Preview:
-			// The preview was the only view: the editor opens where the
-			// reader was, with the caret there too when it was out of view,
-			// so the next key acts on the text on screen.
-			top, rows := int(math.Ceil(s.anchor)), max(1, s.preview.ScrollModel().Viewport())
-			if line := s.editor.CursorLine(); line < top || line >= top+rows {
-				s.editor.SetCursorPosition(top, 0)
-			}
-			s.editor.ScrollToLine(s.anchor)
-			s.syncedEditor, s.syncedCaret = s.editor.TopLine(), s.editor.CursorLine()
-		case mode == Preview:
-			s.anchor = s.editor.TopLine()
+	if s.live != nil && s.mode != mode && s.editor != nil {
+		if s.mode == Preview {
+			// The caret is shared: the editor opens on the caret's line.
+			s.editor.ScrollToCursor()
 		}
+		s.syncedLive, s.syncedLiveTop = -1, -1
 	}
 	s.mode = mode
 	s.follow = true
@@ -191,7 +234,7 @@ func (s *Screen) SetMode(mode Mode) {
 	}
 }
 
-// Preview returns the rendered document's screen.
+// Preview returns the SVG status reader, or nil for an editable preview.
 func (s *Screen) Preview() *shellchat.Screen { return s.preview }
 
 // Viewer returns the zoomable drawing when this tab has an SVG preview.
@@ -206,6 +249,9 @@ func (s *Screen) Viewer() *imageviewer.Screen {
 func (s *Screen) PreviewFocus() ui.ComponentID {
 	if v := s.Viewer(); v != nil {
 		return v.ID()
+	}
+	if s.live != nil {
+		return s.live.ID()
 	}
 	return s.preview.ID()
 }
@@ -252,9 +298,10 @@ func (s *Screen) NextPreviewFocus(current ui.ComponentID, backward bool) ui.Comp
 // Document returns the rendering on screen, or nil before the first one.
 func (s *Screen) Document() *Document { return s.doc }
 
-// PreviewOwnsKeys reports whether keys go to the rendered document: only the
-// preview is on screen.
-func (s *Screen) PreviewOwnsKeys() bool { return s.mode == Preview }
+// PreviewOwnsKeys reports whether keys go to a read-only rendered document:
+// only the preview is on screen. A Markdown document's live view is
+// editable, so its keys go to the editor first (LiveOwnsKeys).
+func (s *Screen) PreviewOwnsKeys() bool { return s.mode == Preview && s.live == nil }
 
 // SourceRect is the editor's area in parent coordinates, or empty when the
 // editor is not on screen.
@@ -272,14 +319,26 @@ func (s *Screen) offset(r ui.Rect) ui.Rect {
 }
 
 // Close stops rendering for a closed tab.
-func (s *Screen) Close() { s.projector.Close() }
+func (s *Screen) Close() {
+	if s.projector != nil {
+		s.projector.Close()
+	}
+	if s.live != nil {
+		s.live.Close()
+	}
+}
 
 func (s *Screen) SetTheme(th *theme.Theme) {
 	if th == nil {
 		return
 	}
 	s.th = th
-	s.preview.SetTheme(th)
+	if s.preview != nil {
+		s.preview.SetTheme(th)
+	}
+	if s.live != nil {
+		s.live.SetTheme(th)
+	}
 	s.SetTokens(ui.NewTokenSet(th))
 }
 
@@ -292,7 +351,12 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		b.(*panelchrome.ViewerButton).SetTokens(tokens)
 	}
 	s.divider.SetTokens(tokens)
-	s.preview.SetTokens(tokens)
+	if s.preview != nil {
+		s.preview.SetTokens(tokens)
+	}
+	if s.live != nil {
+		s.live.SetTokens(tokens)
+	}
 	if s.viewer != nil {
 		s.viewer.SetTokens(tokens)
 	}
@@ -342,7 +406,9 @@ func (s *Screen) Children() []ui.Component {
 	if !s.parts.divider.Empty() {
 		children = append(children, s.divider)
 	}
-	if !s.parts.preview.Empty() {
+	if !s.parts.preview.Empty() && s.live != nil {
+		children = append(children, s.live)
+	} else if !s.parts.preview.Empty() {
 		children = append(children, s.preview)
 		if v := s.Viewer(); v != nil {
 			children = append(children, v)
@@ -362,6 +428,10 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	panelchrome.LayoutViewerActions(ctx, toolbar, s.toolbar())
 	if s.source != nil {
 		s.source.Layout(ctx, s.parts.source)
+	}
+	if s.live != nil {
+		s.live.Layout(ctx, s.parts.preview)
+		return
 	}
 	status, drawing := s.previewAreas()
 	s.preview.Layout(ctx, status)
@@ -383,12 +453,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := s.Bounds()
 	bg := s.tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	if p := s.parts.preview; s.doc == nil && !p.Empty() {
+	if p := s.parts.preview; s.doc == nil && s.live == nil && !p.Empty() {
 		pad, _ := ui.ContentInset(p.W, s.tokens.PadLR())
-		waiting := "Rendering the document…"
-		if s.kind == SVG {
-			waiting = "Drawing the image…"
-		}
+		waiting := "Drawing the image…"
 		buf.WriteString(ox+r.X+p.X+pad, oy+r.Y+p.Y, rendering.TruncateVisual(waiting, max(0, p.W-2*pad), "…"),
 			s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
@@ -423,12 +490,15 @@ func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventRes
 
 func (s *Screen) Semantics() ui.Semantics {
 	label := "Markdown"
-	if s.kind == SVG {
+	switch s.kind {
+	case SVG:
 		label = "SVG"
+	case Typst:
+		label = "Typst"
 	}
 	for _, entry := range modes {
 		if entry.mode == s.mode {
-			label += " " + entry.label
+			label += " " + modeLabel(entry.mode, entry.label, s.kind)
 		}
 	}
 	return ui.Semantics{Role: ui.RoleGroup, Label: label}
@@ -443,15 +513,18 @@ func (s *Screen) Configure(resizing bool) {
 	if s.editor == nil || p.Empty() {
 		return
 	}
+	if s.live != nil {
+		s.syncLive()
+		return
+	}
 	pad, innerW := ui.ContentInset(p.W, s.tokens.PadLR())
 	wrap := innerW
-	// Reserve the track on the first Markdown layout. An SVG already fits
-	// its viewport: starting narrower would rasterize it twice on open.
-	if s.doc == nil && s.kind != SVG || s.doc != nil && s.doc.Height > p.H {
+	// An SVG already fits its viewport. Only its status rows can scroll.
+	if s.doc != nil && s.doc.Height > p.H {
 		wrap -= ui.ScrollbarFootprint(ui.ScrollbarWidth)
 	}
 	wrap = max(1, wrap)
-	request := Request{Revision: s.editor.Revision(), Width: wrap, Height: p.H, Theme: s.th, Links: s.links, Kind: s.kind, Pictures: s.pictures}
+	request := Request{Revision: s.editor.Revision(), Width: wrap, Height: p.H, Theme: s.th, Pictures: s.pictures}
 	// A divider or window drag keeps the width it started with, as the chat
 	// does: the document rewraps once, when the drag ends.
 	if (resizing || s.divider.Model().Dragging()) && s.doc != nil && s.requested && s.request.Revision == request.Revision && s.request.Theme == request.Theme {
@@ -481,23 +554,17 @@ func (s *Screen) Configure(resizing bool) {
 		Generation: s.generation,
 		Compose:    shellchat.ComposeParams{InnerW: inner, PadLR: pad, Theme: s.th, MainSBVisible: track},
 	})
-	if s.kind != SVG {
-		s.syncScroll()
-	}
 }
 
 // Apply installs only the latest request from this screen. The last accepted
 // document stays visible until a newer one is ready.
 func (s *Screen) Apply(msg RenderedMsg) bool {
-	if msg.projector != s.projector || msg.seq != s.requestSeq || msg.doc == nil {
+	if s.projector == nil || msg.projector != s.projector || msg.seq != s.requestSeq || msg.doc == nil {
 		return false
 	}
 	// A delayed first pass must not replace the final pixels.
 	if msg.doc.Refining && s.doc != nil && s.appliedSeq == msg.seq && !s.doc.Refining {
 		return false
-	}
-	if s.doc != nil && s.mode != Split {
-		s.anchor = s.doc.LineForRow(float64(s.preview.ScrollModel().Offset()))
 	}
 	if s.doc != nil && s.doc.Revision != msg.doc.Revision {
 		s.preview.ClearSelection()
@@ -521,31 +588,28 @@ func (s *Screen) Apply(msg RenderedMsg) bool {
 	return true
 }
 
-// syncScroll keeps both sides on the same part of the file. In Split the
-// side that moved since the last sync leads; with only the preview on screen
-// it keeps its source line, and an editor caret jump (Go to Line, a heading
-// link) reveals the caret's line.
-func (s *Screen) syncScroll() {
-	scroll := s.preview.ScrollModel()
-	top, caret := s.editor.TopLine(), s.editor.CursorLine()
-	switch s.mode {
-	case Split:
-		switch {
-		case s.follow || top != s.syncedEditor:
-			scroll.ScrollTo(int(math.Round(s.doc.RowForLine(top))))
-		case scroll.Offset() != s.syncedPreview:
-			s.editor.ScrollToLine(s.doc.LineForRow(float64(scroll.Offset())))
-			top = s.editor.TopLine()
-		}
-	case Preview:
-		switch {
-		case caret != s.syncedCaret && !s.follow:
-			scroll.ScrollTo(max(0, int(math.Round(s.doc.RowForLine(float64(caret))))))
-		case s.follow:
-			scroll.ScrollTo(int(math.Round(s.doc.RowForLine(s.anchor))))
-		}
-		s.anchor = s.doc.LineForRow(float64(scroll.Offset()))
+// syncLive keeps the editor and the live view on the same part of the file
+// in Split. They share the caret, so a caret move shows in both; a scroll
+// on one side scrolls the other.
+func (s *Screen) syncLive() {
+	if s.mode != Split {
+		return
+	}
+	top, offset := s.editor.TopLine(), s.live.TopOffset()
+	switch {
+	case s.follow || top != s.syncedLiveTop && s.syncedLiveTop >= 0 || s.syncedLive < 0:
+		s.live.ScrollToOffset(s.editor.LineOffset(int(top)))
+	case offset != s.syncedLive:
+		s.editor.ScrollToLine(float64(s.editor.OffsetLine(offset)))
 	}
 	s.follow = false
-	s.syncedEditor, s.syncedPreview, s.syncedCaret = top, scroll.Offset(), caret
+	s.syncedLiveTop, s.syncedLive = s.editor.TopLine(), s.live.TopOffset()
+}
+
+// liveSyntax is how the live view reads a document of kind.
+func liveSyntax(kind Kind) markdownlive.Syntax {
+	if kind == Typst {
+		return markdownlive.Typst
+	}
+	return markdownlive.Markdown
 }

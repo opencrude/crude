@@ -1,8 +1,6 @@
 package viewmodel
 
 import (
-	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -37,12 +35,7 @@ func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
 	if m.ws.Logger() != nil {
 		m.ws.Logger().Info("SESSION", "new_session_from_launcher")
 	}
-	var result *workspace.NewSessionResult
-	if r.role != "" {
-		result = m.ws.NewAgentSessionAs(r.role)
-	} else {
-		result = m.ws.NewAgentSession()
-	}
+	result := newAgentSession(m.ws, r)
 	if result != nil && result.Error != "" {
 		if result.NeedsAccount {
 			return m.openAISetup()
@@ -53,43 +46,37 @@ func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
 		m.showOperationFailure("Session could not be created", result.Error)
 		return nil
 	}
-	var privacyErr error
-	if result != nil && r.incognito {
-		privacyErr = setNewAgentIncognito(m.ws, result.SessionID)
-	}
 	if result != nil {
 		m.AddOrchestrator(result.OrchID)
 	}
 	if err := m.ws.LastRegistryError(); err != nil && m.Feedback != nil {
 		m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not add it to the session list", usertext.Reason(err)), usertext.Detail(err))
 	}
-	if r.incognito {
-		m.reportNewIncognito(privacyErr)
+	if r.incognito && result != nil {
+		m.reportNewIncognito()
 	}
 	return nil
 }
 
-// setNewAgentIncognito runs before the new agent is shown. The core accepts
-// it only while the session is still empty.
-func setNewAgentIncognito(owner shellport.Workspace, sessionID string) error {
-	service, ok := owner.(shellport.IncognitoSessions)
-	if !ok || sessionID == "" {
-		return errors.New("this connection cannot start an Incognito agent")
+// newAgentSession never substitutes a saved agent for an Incognito request.
+func newAgentSession(owner shellport.Workspace, r newAgentRequest) *workspace.NewSessionResult {
+	if r.incognito {
+		service, ok := owner.(shellport.IncognitoSessions)
+		if !ok {
+			return &workspace.NewSessionResult{Error: "This connection cannot start an Incognito agent."}
+		}
+		return service.NewIncognitoSession(r.role)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return service.SetIncognito(ctx, sessionID, true)
+	if r.role != "" {
+		return owner.NewAgentSessionAs(r.role)
+	}
+	return owner.NewAgentSession()
 }
 
-func (m *App) reportNewIncognito(err error) {
-	if m.Feedback == nil {
-		return
+func (m *App) reportNewIncognito() {
+	if m.Feedback != nil {
+		m.Feedback.NotifyInfo("Incognito: chat clears on disconnect.")
 	}
-	if err != nil {
-		m.showOperationError("Could not turn on Incognito. This agent saves its chat", err)
-		return
-	}
-	m.Feedback.NotifyInfo("Incognito: chat clears on disconnect.")
 }
 
 // agentMenuFence keeps a menu action to the workspace that built the menu.

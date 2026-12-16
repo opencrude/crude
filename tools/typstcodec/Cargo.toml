@@ -1,0 +1,22 @@
+[package]
+name = "typstcodec"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+typst = "=0.15.1"
+typst-svg = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-assets = "=0.15.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

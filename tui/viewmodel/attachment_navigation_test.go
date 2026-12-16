@@ -198,7 +198,10 @@ func TestAttachmentNavigationAcrossPaneLayouts(t *testing.T) {
 				t.Fatal("a floating window kept focus over the docked editor")
 			}
 			line, column := app.EditorState.Editor.LSPCursorPosition()
-			if line != 70 || column != 2 || app.EditorState.Editor.ScrollY() == 0 || app.focusTarget() != FocusEditor {
+			// The live Markdown view shows the caret; the hidden source editor
+			// does not scroll.
+			live := tc.markdown == markdownview.Preview
+			if line != 70 || column != 2 || (!live && app.EditorState.Editor.ScrollY() == 0) || app.focusTarget() != FocusEditor {
 				t.Fatalf("wrong editor landing: %d:%d scroll %d focus %v", line, column, app.EditorState.Editor.ScrollY(), app.focusTarget())
 			}
 			if !strings.Contains(painted, "exact target") {
@@ -209,9 +212,6 @@ func TestAttachmentNavigationAcrossPaneLayouts(t *testing.T) {
 			}
 			if md := app.activeMarkdown(); tc.markdown != "" {
 				wantMode := tc.markdown
-				if wantMode == markdownview.Preview {
-					wantMode = markdownview.Source
-				}
 				if md == nil || md.Mode() != wantMode {
 					t.Fatalf("source caret not exposed in Markdown mode %v", wantMode)
 				}

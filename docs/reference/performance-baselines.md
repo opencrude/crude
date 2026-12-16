@@ -229,6 +229,31 @@ frames render through the last row. In three native Windows measurements
 5.0–5.6 MB. Full rendering took about 1.8 s with either window in this
 workload. These are projection timings, not terminal frame timings.
 
+## Large Markdown files (2026-12-16)
+
+A text file above 16 MiB uses 1 MiB reads, independent of the 128 KiB
+working window. Moving that window parses only the new part. A search yields
+between 256 KiB chunks, including when all the pages are cached.
+
+`tui/largetext` benchmarks use a 62,066,670-byte in-memory Markdown file and
+a 60×40 view. Two five-iteration Linux runs on an i7-10750H measured typing
+plus paint at 0.22–0.41 ms (368 KB allocated, down from 4.33 MB) and a jump
+plus two paints at 4.6–4.7 ms (4.60 MB, down from 23.27 MB). Page Down took
+0.58–0.63 ms. A full unsuccessful search took 162–217 ms in total, not in
+one update. These numbers include test page copies, not RPC or terminal latency.
+
+`BenchmarkLargeTyping` extends one word. The gate uses 4,096 consecutive
+edits, so a faster CPU does not silently increase the paragraph length. In
+two alternating runs with two Go processors, reusing cleared inline storage
+and emitting graphemes directly cut allocations from 1.83 MB to 571 KB per
+edit and paint. The means fell from 0.94–1.14 ms to 0.71–0.75 ms.
+
+`BenchmarkLargeSaveApply` isolates the UI commit after 500 scattered edits.
+Rebuilding history there used to take 750–756 ms and allocate 105 MB.
+The save worker now indexes the saved ranges and prepares both history
+stacks. Applying its result took under 3 µs and allocated 24 bytes. This
+excludes worker time, file I/O, indexing and the next paint.
+
 ## Git Changes with hundreds of files (2026-12-13)
 
 On the Crude checkout with 217 changed files, opening Changes compared every
@@ -1773,25 +1798,11 @@ regression requires the removal to reach the sink while the gate is still
 closed and rejects stale Sixel output. Resize and stop/restart tests also fence
 pending work. Existing bench-gate ceilings are unchanged.
 
-## Markdown file preview (2026-11-23)
+## Read-only Markdown readers
 
-The chat's whole-message Markdown path (`RenderMapped` + `BridgeSourceRows`) is
-superlinear on long documents. On this host (i7-9850H, Windows, Go 1.27.4) at
-100 columns it took 38 ms for `AGENTS.md` (20 KB), 153–166 ms for
-`docs/reference/editor.md` (149 KB) and 650–910 ms for
-`docs/plans/autonomous-code-intelligence.md` (157 KB). Rendering the same
-documents block by block through the same renderer costs 212 ms single-threaded
-for the 157 KB plan, whose largest block, a table, takes 20 ms.
-
-`BenchmarkLargeDocument` (`tui/screens/markdownview`) renders that plan on the
-projector's worker: cold 70 ms/op (110 MB, 535k allocations; parallel blocks on
-all but one processor), and an edit that changes one block 11.9 ms/op (4.9 MB,
-40k allocations), most of it the whole-document parse that resolves link
-definitions. None of it runs on the UI goroutine; Configure compares the editor
-revision, width and theme, and copies the text only when one changed.
-`TestBlockRenderingEqualsWholeDocument` keeps block rendering equal to whole
-rendering in text, styles, links, copy sources and actions over the fixture and
-the three documents above at 36 and 100 columns.
+`TestBlockRenderingEqualsWholeDocument` in `tui/chatprojection` checks block
+rendering against whole rendering for text, styles, links, copy sources and
+actions at 36 and 100 columns. Editable files use the live view instead.
 
 ## Performance reports (2026-11-23)
 

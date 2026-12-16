@@ -7,7 +7,9 @@ The per-user core owns runtime workspaces/sessions, configuration/accounts,
 catalogs and prompt history; independently rendered shells detach without stopping
 peer execution. The explicit exception is [Incognito](session-commands.md#incognito-incognito):
 `session.incognito` checks the creating client and epoch, reserves the empty
-root and registers cleanup before publishing the flag. Only the loss of the
+root and registers cleanup before publishing the flag. **New incognito agent**
+sends `session.new` with `incognito`: the core turns Incognito on in the same
+open, before it publishes the new root, so no shell sees it as saved. If the cleanup marker cannot be written, the open fails instead of starting a saved chat. Only the loss of the
 current carrier ends these sessions immediately, not a delayed close of a
 superseded carrier. The reconnect grace still protects ordinary sessions.
 
@@ -904,6 +906,14 @@ Open File searches the folder currently shown in its picker. The project root
 uses the project catalog. An explicitly browsed folder uses the authenticated
 shell's `client_files.catalog_external` path-only read, with the startup
 picker's visited-entry and path-byte bounds.
+Only `FaultFileTooLarge` offers a paged open. A text file larger than the editor's document limit is read through
+`client_files.read_range` (at most 1 MiB at a byte offset, with the file's
+size and version) and saved through `client_files.splice`. A splice names the
+version it read and lists pieces in order: a non-overlapping, forward range of the old file to keep, or
+new bytes (at most 48 MiB of new bytes and 65,536 pieces in one call). The core
+writes the result to a temporary file and replaces the old file in one step;
+a version that no longer matches gives `FaultFileChanged` and changes nothing.
+See [large files](editor.md#large-files).
 For a refused manual write, `save_permission` lets a local human request a
 single [protected save](elevation.md#protected-file-saves). Only the same
 connection may name that prior request in the retry. Semantic controls and

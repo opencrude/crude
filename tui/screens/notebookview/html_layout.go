@@ -6,6 +6,7 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
+	"crude/tui/mathtext"
 	"crude/tui/rendering"
 	"crude/tui/ui"
 )
@@ -342,7 +343,7 @@ func tableRows(t *htmlTable, width, indent int) []paintRow {
 			case right[c]:
 				how = 'r'
 			}
-			sp := chatprojection.RowSpan{Text: alignText(text, w, how), Role: ui.ColorFg}
+			sp := chatprojection.RowSpan{Text: mathtext.AlignText(text, w, how), Role: ui.ColorFg}
 			if cl.header || r < t.head {
 				sp.Attr = cell.AttrBold
 			}

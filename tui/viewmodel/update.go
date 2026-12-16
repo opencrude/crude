@@ -39,8 +39,10 @@ import (
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/findinfiles"
 	"crude/tui/screens/inlay"
+	"crude/tui/screens/largeview"
 	"crude/tui/screens/launcher"
 	historyscreen "crude/tui/screens/localhistory"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/navdrawer"
@@ -545,6 +547,12 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPaneImageLoaded(msg)
 	case markdownview.RenderedMsg:
 		m.applyMarkdownRendered(msg)
+	case markdownlive.PictureMsg:
+		if !m.applyLargePicture(msg) {
+			m.applyLivePicture(msg)
+		}
+	case largeview.Msg:
+		return m, m.applyLargeMsg(msg)
 	case sceneview.FrameMsg:
 		if !m.applyNotebookFrame(msg) {
 			m.applySceneFrame(msg)
@@ -2399,6 +2407,9 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 	if isModelTab(&tab) {
 		m.closeModelTab(tab.ID)
 		return nil
+	}
+	if isLargeTab(&tab) {
+		return m.requestCloseLargeTab(tab.ID)
 	}
 
 	if m.isAgentTabTitle(tab.Title) {

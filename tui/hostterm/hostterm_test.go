@@ -268,20 +268,30 @@ func TestProgramOnHostedTerminal(t *testing.T) {
 // backlog of old ones.
 func TestShowKeyboardSendsNewestRequest(t *testing.T) {
 	sent := make(chan bool, 8)
+	picked := make(chan struct{}, 1)
 	release := make(chan struct{})
 	terminal := &Terminal{Context: t.Context(), Keyboard: func(show bool) {
+		select {
+		case picked <- struct{}{}:
+		default:
+		}
 		<-release // a slow stream
 		sent <- show
 	}}
 	terminal.ShowKeyboard(true)
+	// Wait until the first request is on its way. Otherwise the sender can
+	// take any request of the burst, and the test cannot know which.
+	receive(t, picked, "first keyboard request on its way")
 	for range 50 {
 		terminal.ShowKeyboard(false)
 		terminal.ShowKeyboard(true)
 	}
 	terminal.ShowKeyboard(false)
 	close(release)
-	// The first request may already be on its way; the next is the newest.
-	if receive(t, sent, "keyboard request") && receive(t, sent, "newest keyboard request") {
+	if !receive(t, sent, "keyboard request") {
+		t.Fatal("the request on its way changed")
+	}
+	if receive(t, sent, "newest keyboard request") {
 		t.Fatal("the viewer got an old request: want the keyboard hidden")
 	}
 	terminal.ShowKeyboard(true)

@@ -140,9 +140,9 @@ type authoredLanguage struct {
 	Servers          *[]string `json:"servers"`
 	ServersPrepend   []string  `json:"servers_prepend"`
 	// Formatter replaces the upstream formatter; an empty command removes it.
-	Formatter       *catalog.FormatterRecord `json:"formatter"`
-	OffSide         *bool                    `json:"off_side"`
-	MarkdownPreview bool                     `json:"markdown_preview"`
+	Formatter *catalog.FormatterRecord `json:"formatter"`
+	OffSide   *bool                    `json:"off_side"`
+	Preview   catalog.Preview          `json:"preview"`
 	// FoldingMarkers replaces the region markers; it has no upstream source.
 	FoldingMarkers *catalog.FoldingMarkers  `json:"folding_markers"`
 	Editing        *catalog.LanguageEditing `json:"editing"`
@@ -322,7 +322,7 @@ func Import(pins Pins, helixTOML, masonJSON, authoredJSON []byte) (catalog.Docum
 				record.Formatter = &catalog.FormatterRecord{Command: patch.Formatter.Command, Args: slices.Clone(patch.Formatter.Args)}
 			}
 		}
-		record.MarkdownPreview = patch.MarkdownPreview
+		record.Preview = patch.Preview
 		if patch.OffSide != nil {
 			record.OffSide = *patch.OffSide
 		}

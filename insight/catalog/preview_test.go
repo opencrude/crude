@@ -24,6 +24,8 @@ func TestPreviewForPathSelectsFormatWithoutChangingLanguage(t *testing.T) {
 		"models/scene.fbx":      "",
 		"notes/analysis.ipynb":  PreviewNotebook,
 		"notes/analysis.IPYNB":  PreviewNotebook,
+		"papers/thesis.typ":     PreviewTypst,
+		"papers/thesis.typst":   PreviewTypst,
 	} {
 		if got := c.PreviewForPath(name); got != want {
 			t.Errorf("PreviewForPath(%q) = %q, want %q", name, got, want)

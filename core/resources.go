@@ -135,7 +135,9 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 		return func(ctx context.Context) coreprotocol.Response {
 			value, err := docs.OpenPath(owner, input.Path, input.ExistingOnly)
 			switch {
-			case errors.Is(err, livedoc.ErrNotText), errors.Is(err, livedoc.ErrFileTooLarge):
+			case errors.Is(err, livedoc.ErrFileTooLarge):
+				return rpccall.Fault(request, coreprotocol.FaultFileTooLarge, usertext.Reason(err))
+			case errors.Is(err, livedoc.ErrNotText):
 				return rpccall.Fault(request, coreprotocol.FaultFileNotEditable, usertext.Reason(err))
 			case errors.Is(err, document.ErrLimit):
 				return rpccall.Fault(request, coreprotocol.FaultOpenFile, usertext.ReasonOr(err, "The workspace has reached its document storage limit."))

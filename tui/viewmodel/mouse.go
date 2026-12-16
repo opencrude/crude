@@ -717,6 +717,11 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	if st := m.panelRowMenuAt(mouse); st != nil {
 		return m, m.openContextMenuState(mouse, m.withReaderSelection(st, m.rootHost, mouse.X, mouse.Y))
 	}
+	if large := m.activeLargeView(); large != nil {
+		if r, ok := m.rootHost.ScreenRect(large.Live().ID()); ok && r.Contains(mouse.X, mouse.Y) {
+			return m, m.openContextMenuState(mouse, m.withReaderSelection(nil, m.rootHost, mouse.X, mouse.Y))
+		}
+	}
 	region := m.classifyShellRegion(mouse.X, mouse.Y, false)
 	var st *ui.ContextMenuState
 	if g := m.panes.paneAt(mouse.X, mouse.Y); g != nil && m.Win.GroupActiveTab(g.id) == nil && !m.launcherHostVisible() {

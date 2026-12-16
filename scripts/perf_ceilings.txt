@@ -86,6 +86,18 @@ BenchmarkChatStreamPaint_120x40 20000 400
 BenchmarkMixedMarkdownLayout/Reflow 1250000 8500
 BenchmarkMixedMarkdownLayout/Retained 0 0
 BenchmarkMixedMarkdownStreamingBlink 12800 34
+# Markdown editing: one typed character in a 2 MiB Markdown text and the
+# incremental tree update (measured 4,263,196 B / 32).
+BenchmarkTreeTyping 6400000 48
+# Large Markdown (62 MB, 60x40). Linux, five iterations: a far jump and
+# two paints 4.60 MB / 15,281 allocations. A 4,096-key run used 571 KB / 290
+# per edit. Committing prepared history after 500 edits used 24 B / 1.
+# Full-file search includes cold page copies on its first iteration.
+BenchmarkLargeJump 8000000 25000
+BenchmarkLargePageDown 1030000 2520
+BenchmarkLargeTyping 700000 500
+BenchmarkLargeSaveApply 32 1
+BenchmarkLargeFind 96000000 280
 # Chat find over 20 000 messages: counting reads text into reused buffers (the
 # allocations are the benchmark query and rows, not the scan); a streaming frame
 # recounts one row.

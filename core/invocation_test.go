@@ -92,6 +92,29 @@ func TestInvocationTypedCoreJourney(t *testing.T) {
 	}
 }
 
+func TestNewIncognitoRefusesSavedFallback(t *testing.T) {
+	r := newInvocationRuntime(t)
+	t.Cleanup(func() { _ = r.Close() })
+	client := deliveryClient(t, r, func(coreprotocol.Open, bool) bool { return false })
+	var attached coreprotocol.AttachResult
+	if err := client.Call(t.Context(), "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: t.TempDir()}, &attached); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	ws := r.workspaces[attached.WorkspaceID].ws
+	r.mu.Unlock()
+	_, err := ws.WorkspaceDB.DB.Exec(`CREATE TRIGGER refuse_marker BEFORE INSERT ON workspace_metadata
+		WHEN NEW.key LIKE 'incognito:%' BEGIN SELECT RAISE(FAIL, 'refused marker'); END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result workspace.NewSessionResult
+	err = client.Call(t.Context(), attached.WorkspaceID, coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Incognito: true}, &result)
+	if err == nil || result.SessionID != "" || len(ws.SessionsByID) != 0 {
+		t.Fatalf("failed privacy request installed a saved agent: %+v, %v", result, err)
+	}
+}
+
 func TestIncognitoCarrierLossSkipsReconnectGrace(t *testing.T) {
 	r := newInvocationRuntime(t)
 	t.Cleanup(func() { _ = r.Close() })

@@ -5196,7 +5196,7 @@
       },
       "grammar": "markdown",
       "off_side": true,
-      "markdown_preview": true,
+      "preview": "markdown",
       "folding_markers": {
         "start": "^\\s*<!--\\s*#?region\\b\\s*(?<label>.*?)\\s*-->",
         "end": "^\\s*<!--\\s*#?endregion\\b.*-->"
@@ -6752,7 +6752,7 @@
         "end": "-->"
       },
       "grammar": "markdown",
-      "markdown_preview": true,
+      "preview": "markdown",
       "sources": [
         "crude-authored",
         "helix",
@@ -6966,7 +6966,7 @@
         "end": "-->"
       },
       "grammar": "markdown",
-      "markdown_preview": true,
+      "preview": "markdown",
       "sources": [
         "crude-authored",
         "helix",
@@ -8926,7 +8926,9 @@
         "end": "*/"
       },
       "grammar": "typst",
+      "preview": "typst",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]

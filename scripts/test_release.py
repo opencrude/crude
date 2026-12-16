@@ -47,6 +47,13 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 release.validate_version(version)
 
+    def test_embedded_renderer_notices(self):
+        for module in (release.ROOT / "tui/imagepreview").glob("*codec.wasm.gz"):
+            codec = module.name.removesuffix("codec.wasm.gz")
+            source = release.ROOT / "tools" / (codec + "codec") / "NOTICE"
+            packaged = self.stage / "licenses" / (codec.upper() + "-CODEC-NOTICES")
+            self.assertEqual(source.read_bytes(), packaged.read_bytes())
+
     def test_exact_archive_contract(self):
         linux = release.package(self.stage, self.output, "v0.1.0", "linux")
         windows = release.package(self.stage, self.output, "v0.1.0", "windows")

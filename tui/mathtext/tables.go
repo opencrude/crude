@@ -1,4 +1,4 @@
-package notebookview
+package mathtext
 
 // The symbol tables of the LaTeX converter.
 

@@ -28,10 +28,8 @@ type remoteSessionReadyMsg struct {
 	plan *planSettledMsg
 	// ask places the new session beside the code that Ask Crude asked about.
 	ask *askRequest
-	// newAgent carries the role and privacy of an explicit new agent, and
-	// privacyErr a failed Incognito request for it.
-	newAgent   newAgentRequest
-	privacyErr error
+	// newAgent carries the role and privacy of an explicit new agent.
+	newAgent newAgentRequest
 	// errand marks the workspace's Errand. It opens minimized and never takes
 	// the user's selection; work for it waits in App.errandOrders, not initial.
 	errand bool
@@ -111,17 +109,8 @@ func (m *App) startRemoteLifecycle(sessionID string, request newAgentRequest, de
 	m.sessions.lifecyclePending = true
 	return func() tea.Msg {
 		var result *workspace.NewSessionResult
-		var privacyErr error
 		if sessionID == "" {
-			if request.role != "" {
-				result = owner.NewAgentSessionAs(request.role)
-			} else {
-				result = owner.NewAgentSession()
-			}
-			// Turn Incognito on before the agent reaches any window.
-			if request.incognito && result != nil && result.Error == "" {
-				privacyErr = setNewAgentIncognito(owner, result.SessionID)
-			}
+			result = newAgentSession(owner, request)
 		} else {
 			id := sessionID
 			if id == "last" || id == "true" {
@@ -136,7 +125,7 @@ func (m *App) startRemoteLifecycle(sessionID string, request newAgentRequest, de
 				result = owner.OpenAgentSession(id)
 			}
 		}
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: result, sessionID: sessionID, newAgent: request, privacyErr: privacyErr, destination: destination}
+		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: result, sessionID: sessionID, newAgent: request, destination: destination}
 	}
 }
 
@@ -267,7 +256,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 	}
 	m.receiveOrchestrator(msg.result.OrchID, msg.destination)
 	if msg.newAgent.incognito {
-		m.reportNewIncognito(msg.privacyErr)
+		m.reportNewIncognito()
 	}
 	if !msg.forked && msg.sessionID != "" && m.ActiveSession != nil && m.ActiveSession.SessionID == msg.sessionID {
 		if err := m.ActiveSessionConnectionIssue(); err != nil {

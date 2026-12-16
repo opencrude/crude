@@ -38,6 +38,18 @@ func Run(ctx context.Context, probe bool, format string, data []byte, limit int,
 	cmd := exec.CommandContext(ctx, bin, append(args, options...)...)
 	cmd.Dir = os.TempDir()
 	cmd.Env = []string{"SystemRoot=" + os.Getenv("SystemRoot"), "TMP=" + cmd.Dir, "TEMP=" + cmd.Dir, "TMPDIR=" + cmd.Dir}
+	// An optional FFmpeg installation may ship its own shared libraries.
+	// Keep only absolute search directories: an empty or relative element
+	// would let files in the temporary directory affect the decoder.
+	var dirs []string
+	for _, dir := range filepath.SplitList(os.Getenv("LD_LIBRARY_PATH")) {
+		if filepath.IsAbs(dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	if len(dirs) != 0 {
+		cmd.Env = append(cmd.Env, "LD_LIBRARY_PATH="+strings.Join(dirs, string(os.PathListSeparator)))
+	}
 	cmd.Stdin = bytes.NewReader(data)
 	out := boundedOutput{remaining: limit}
 	cmd.Stdout = &out

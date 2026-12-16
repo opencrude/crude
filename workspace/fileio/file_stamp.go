@@ -15,6 +15,20 @@ func SameFileStamp(a, b os.FileInfo) bool {
 		a.Mode() == b.Mode() && a.ModTime().Equal(b.ModTime())
 }
 
+// FileChangeVersion returns a metadata token for a paged reader. Include
+// the filesystem change clock, which a rewrite can leave out of the mtime.
+// Never hash a multi-gigabyte file on every page request.
+func FileChangeVersion(path string, expected os.FileInfo) (string, error) {
+	info, changed, err := statFileChangeTime(path)
+	if err != nil {
+		return "", err
+	}
+	if !SameFileStamp(expected, info) {
+		return "", fmt.Errorf("file changed while reading %s", path)
+	}
+	return fmt.Sprintf("%x.%x.%x.%x", info.Size(), info.ModTime().UnixNano(), uint32(info.Mode()), changed), nil
+}
+
 // FileStamp is a file observation for recovering lost watch events. A fresh
 // timestamp can still collide with another write in the same filesystem tick.
 type FileStamp struct {

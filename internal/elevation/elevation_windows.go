@@ -185,11 +185,45 @@ func limitedLogonToken(self windows.Token) (windows.Token, error) {
 		owner := user.User.Sid
 		err = windows.SetTokenInformation(restricted, windows.TokenOwner, (*byte)(unsafe.Pointer(&owner)), uint32(unsafe.Sizeof(owner)))
 	}
+	if err == nil {
+		err = setAccountDefaultDACL(restricted, user.User.Sid)
+	}
 	if err != nil {
 		restricted.Close()
 		return 0, err
 	}
 	return checkedStandardToken(restricted)
+}
+
+// setAccountDefaultDACL gives the token the default DACL of a standard
+// account token: full access for the account and for SYSTEM. The default DACL
+// of an administrator logon grants the Administrators group, which the
+// restricted token holds only as deny-only. Without this change the process
+// could not open the objects that it creates, such as the second end of an
+// anonymous pipe.
+func setAccountDefaultDACL(token windows.Token, account *windows.SID) error {
+	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		return err
+	}
+	grant := func(sid *windows.SID) windows.EXPLICIT_ACCESS {
+		return windows.EXPLICIT_ACCESS{
+			AccessPermissions: windows.GENERIC_ALL,
+			AccessMode:        windows.GRANT_ACCESS,
+			Inheritance:       windows.NO_INHERITANCE,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_USER,
+				TrusteeValue: windows.TrusteeValueFromSID(sid),
+			},
+		}
+	}
+	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{grant(account), grant(system)}, nil)
+	if err != nil {
+		return err
+	}
+	info := struct{ DefaultDacl *windows.ACL }{acl}
+	return windows.SetTokenInformation(token, windows.TokenDefaultDacl, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 }
 
 func checkedStandardToken(restricted windows.Token) (windows.Token, error) {

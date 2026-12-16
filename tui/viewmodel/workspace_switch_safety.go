@@ -298,6 +298,10 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 		m.cancelRemoteWorkspaceSwitch(false)
 		return nil
 	}
+	if name := m.largeFilePending(); name != "" {
+		m.failRemoteWorkspaceSwitch("Save or close " + name + " before switching workspaces.")
+		return nil
+	}
 	paths := make([]string, 0, len(m.EditorState.Tabs))
 	for path := range m.EditorState.Tabs {
 		paths = append(paths, path)
@@ -404,7 +408,7 @@ func (m *App) workspaceSwitchPrompt() (*remoteWorkspaceSwitchIntent, *editor.Edi
 }
 
 func (m *App) remoteWorkspaceSwitchStillSafe(intent *remoteWorkspaceSwitchIntent) bool {
-	if m.settingsLeaveReason() != "" {
+	if m.largeFilePending() != "" || m.settingsLeaveReason() != "" {
 		return false
 	}
 	if m.history.operation != nil || m.history.safetyOperation != nil {

@@ -110,7 +110,7 @@ func (m *App) isComparisonActive() bool {
 // and chat visibility follow the host, not the composer or editor.
 func (m *App) hostTabActive() bool {
 	return m.isComparisonActive() || m.activePanelTabContent() != nil || m.activeImageView() != nil ||
-		m.activeSceneView() != nil
+		m.activeSceneView() != nil || m.activeLargeView() != nil
 }
 
 func (m *App) compareEditorWithDisk(ed *editor.Editor) tea.Cmd {

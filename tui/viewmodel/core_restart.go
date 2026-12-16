@@ -118,6 +118,9 @@ func (m *App) coreRestartBlocked() string {
 			return "a draft is still loading"
 		}
 	}
+	if m.largeFilePending() != "" {
+		return "a file has changes that are not saved"
+	}
 	for _, tab := range m.EditorState.Tabs {
 		if tab == nil || tab.Editor == nil || !tab.Editor.IsOpen() {
 			continue

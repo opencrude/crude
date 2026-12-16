@@ -321,49 +321,90 @@ selection, history, the savepoint or dirty state.
 **Indent with** and **Indent size** supply inherited policy. Detect and zero
 select source detection; project/file choices still take priority.
 
-### Markdown and SVG files
+### Markdown, Typst and SVG files
 
-A Markdown file (marked `markdown_preview` in the language catalog, such as
-`.md` or `.markdown`) or an `.svg` file opens in an ordinary editor tab with the same compact icon toolbar as image files: **Preview**,
+A Markdown file (marked `"preview": "markdown"` in the language catalog, such
+as `.md` or `.markdown`), a Typst file (`"preview": "typst"`: `.typ`) or an
+`.svg` file opens in an ordinary editor tab with the same compact icon toolbar as image files: **Preview**,
 **Side by side** and **Source**. The active mode stays highlighted when the pointer
 leaves. Hover over an icon for its name. The
-**Markdown and SVG files** setting (`editor.markdown_view`) chooses how a tab opens;
+**Markdown, Typst and SVG files** setting (`editor.markdown_view`) chooses how a tab opens;
 Preview is the default. The toolbar, Alt+V (next view) and the palette's Markdown
 Preview, Markdown Side by Side and Markdown Source commands change one tab.
 
-- Text that is still being written stays on screen. A previewable file that does
-  not exist yet (`crude new.md`) and a tab that just gained a preview (its first
-  Save, or a rename from another type) open Side by side when the setting is
-  Preview, because the preview alone ignores typing. A rename within the same
-  format keeps the view. A rename to another format rebuilds the preview or
+- Text that is still being written stays on screen. An SVG file that does not
+  exist yet (`crude new.svg`) and an SVG tab that just gained a preview (its
+  first Save, or a rename from another type) open Side by side when the setting
+  is Preview, because the SVG preview alone ignores typing. A Markdown Preview
+  takes typing itself. A rename within the same format keeps the view. A rename to another format rebuilds the preview or
   lets the editor take the whole tab.
 
 - The editor stays the only owner of the text, save, undo, recovery and
-  language features. The preview renders the editor's buffer, unsaved edits
-  included, with the chat's Markdown renderer (`tui/rendering`, Glamour over
-  Goldmark) and paints it with the chat's row screen (`shellchat.Screen` in
-  document mode). A file and an assistant reply therefore show headings,
-  lists, tables, code, links, copy, selection and Ctrl+F find the same way.
-- Rendering never runs on the UI goroutine. `markdownview.Projector` parses the
-  whole document once, so link definitions resolve, then renders each
-  top-level block on its own and caches it by its source text and the
-  link destinations resolved into that block. An edit renders only the changed block; blocks
-  that need rendering render in parallel on all but one processor. One
-  rendering runs at a time and only the newest request waits, so typing never
-  queues stale work. The preview keeps showing the previous rendering until
-  the next arrives; it never goes blank.
-- Every block keeps the source line where it starts, recorded when the
-  parser opens it (or, for a table or setext heading made from a paragraph,
-  from its first text). Side by side follows the VS Code preview's source-line
-  mapping: positions inside a block move in proportion to its lines. The side
-  that scrolled leads and the other follows. A new rendering, a resize or a
-  mode change keeps the same source line at the top.
-- Only the rendered document is on screen in Preview, so keys scroll it (Up,
-  Down, Page Up, Page Down, Space, Home, End), Ctrl+F finds in it, Esc clears a
-  selection and Ctrl+S saves. Keys that would edit the hidden source do nothing.
-  Go to Line and a heading link move the caret and reveal its line. Leaving
-  Preview opens the source at the line that was on screen. In Side by side the
-  editor keeps the keys; the preview follows the pointer and the wheel.
+  language features. A Markdown Preview is the live view
+  (`tui/screens/markdownlive`): the rendered document that you edit in place.
+  It shares the caret, the selection and the undo history with the source
+  editor, so a switch to Source or Side by side keeps the caret where it was.
+- The live view shows headings, lists, task lists, quotes, GitHub alerts,
+  tables, code, rules, links, images, math and Mermaid diagrams as they will
+  look. The line under the caret shows its markup as written, so you can reach
+  and change every character. In a table, only the cell under the caret shows
+  its markup, and the table keeps its column widths while you type. A code
+  block keeps its height when the caret enters it.
+- Typing and the editing keys work as in the editor: arrows, Home, End,
+  Ctrl+Home, Ctrl+End, Page Up, Page Down, Shift to select, Ctrl+A, Ctrl+C,
+  Ctrl+X, Ctrl+V, Ctrl+Z and Ctrl+Y. The caret moves by graphemes and by the
+  rows on the screen, also through wrapped lines and table cells. Structural
+  keys:
+  - **Enter** continues a list, a task list or a quote. On an empty item it
+    ends the list.
+  - **Backspace** at the start of an item removes its marker first.
+  - **Tab** and **Shift+Tab** indent and outdent a list item. In a table they
+    go to the next and previous cell, and Tab in the last cell adds a row.
+  - **Ctrl+Enter** checks or clears a task. A click on the task box does the
+    same.
+  - **|** in a table cell types `\|`, so the cell keeps its text.
+- A click places the caret. A double click selects a word and a triple click a
+  line; a drag across table cells selects whole cells. Ctrl+click opens a link.
+- Pictures draw through Kitty or Sixel when the terminal shows them, and as
+  half-block cells otherwise. Images come from the shared
+  [picture pipeline](./rich-content.md#pictures). TeX math (`$x$` inline,
+  `$$` blocks and `math` code blocks) draws with KaTeX, aligned on the text
+  baseline. Without native pictures, math shows as Unicode text. Mermaid code
+  blocks draw with the Mermaid engine in all diagram types. The diagram takes
+  the theme's colors unless it picks its own theme. A diagram or formula that
+  fails to draw shows its source and the error.
+- With **Nerd Font icons** on, task boxes, alerts, code blocks, images and
+  diagrams use Nerd Font icons. Without them, the view uses plain characters
+  that every font has.
+- Right-to-left text uses the shared [bidi](./bidi.md) layout. Each paragraph,
+  list item and table cell takes its own direction, and right-to-left text
+  aligns right. A table whose first directional header cell is right-to-left
+  puts its first column on the right. With **Arrow keys: Move on screen** (the
+  default), Left and Right move to the cell on that side, also across the
+  columns of a right-to-left table, and at the edge of a row the caret goes on
+  in the row's reading direction. With **Follow text order**, Left is always
+  backward. Tab still goes to the next cell in reading order.
+- The view parses again only the blocks that an edit touched
+  (`mdsyntax.Tree`) and paints only the rows on the screen. A table or a long
+  document stays fast to edit on a phone-sized pane.
+- Side by side shows the source editor and the live view, scrolled together.
+  The editor takes the keys until you click the live view. In Preview, Ctrl+F
+  finds in the document and Ctrl+S saves. Go to Line and a heading link move
+  the caret and reveal its line. A switch to Source opens the editor at the
+  caret.
+- A Typst file shows in the same live view, read as Typst markup:
+  headings (`=`), lists (`-`, `+` and `N.`), term lists (`/ Term:`), emphasis,
+  raw text, links, labels, references and comments show as they will look and
+  edit in place. Equations (`$x$` inline, `$ x $` on their own lines) and code
+  (`#figure(...)`, `#table(...)`, `#box[...]` and other expressions) draw
+  with the Typst compiler, after the document's own `#set`, `#show` and
+  `#let` rules. The compiler is a bundled WebAssembly module with its fonts
+  built in, in the same sandbox as KaTeX and Mermaid. An `#import` or a file
+  that the code reads is not loaded. Enter continues a Typst list, and `\`
+  at the end of a line breaks it. A part that fails to draw shows its source
+  and the error.
+- A text file larger than the editor limit opens in a
+  [large file tab](#large-files).
 - Relative links and images resolve from the file's folder and open in Crude;
   `#heading` links open the heading's line. Web links ask before they open.
 - SVG Preview starts at Fit. Preview, Side by side, Source, Zoom out,
@@ -375,8 +416,60 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
 - Side by side splits left and right when the pane has 61 columns, otherwise
   top and bottom; the divider drags. A divider or window drag keeps the
   rendered width until it ends, then the document rewraps once.
-- Exactly one blank row separates top-level blocks. Short documents use the full content width. A scrolling preview reserves
-  the chat scrollbar footprint, including one blank column before its track.
+- The live view shows one row for each blank source line, so the caret can
+  reach every line. A scrolling view keeps one column for its scrollbar.
+
+### Large files
+
+The editor holds a document of at most 16 MiB (`document.MaxBytes`). A text
+file that is larger opens in a large tab instead (`tui/screens/largeview`,
+`tui/largetext`, `tui/viewmodel/large_files.go`). A Markdown or Typst file
+shows the same live view as its Preview. Any other text file shows as source
+code with line numbers and syntax colors. The tab can open and navigate a
+multi-gigabyte file without waiting for the full scan. Saving streams the
+result to a new file, so it needs disk space for that file, not RAM for it. A file with a NUL byte in its first MiB is binary and does not open.
+
+The editor and the large tab are one text source to the live view
+(`tui/textsource`): `textsource.Text` is the editor's whole document and
+`textsource.Window` one part of a large file. The live view, its caret and
+its edits work the same on both.
+
+- **Memory.** The tab keeps a 128 KiB working window and reads the
+  rest from the core in 1 MiB pages (`client_files.read_range`), at most 65 pages at a
+  time. When the view comes within 16 KiB of the part's edge, the part moves.
+  A worker scans the file for places where a block can start: after a blank
+  line outside Markdown fences and math, outside Typst raw text, comments and
+  brackets, and at any line start in source code. When no nearby checkpoint exists, the window uses a local line or character boundary. A block longer than the window can lose its surrounding markup. The scan also counts lines, so line
+  numbers stay right after a jump; a jump past the scan shows no numbers
+  until the scan reaches it.
+- **Moving.** The wheel, the arrows, Page Up, Page Down, Ctrl+Home, Ctrl+End
+  and a click or drag on the scrollbar move through the whole file. The
+  scrollbar and the percent in the status row show the place in the whole
+  file.
+- **Editing.** Typing, Enter, Tab, Backspace, Delete, paste, Ctrl+X, Ctrl+C,
+  Ctrl+A, Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) work as in a Markdown Preview,
+  and so do the structural keys. In source code, Enter keeps the line's
+  indent. Wait for a jump or save to finish before editing. Copy and cut take at most 64 MiB.
+- **Find.** Ctrl+F shows a find row. Enter or F3 finds the next match and
+  Shift+Enter the one before; Esc closes the row. A query in lower case
+  ignores case. Find reads the file page by page and wraps at its end.
+- **Save.** Ctrl+S sends only the edits: the core copies the unchanged parts
+  of the file and writes the new file in place of the old one in one step
+  (`client_files.splice`). The core checks the file size, mode, modification time and
+  filesystem change time. If the version changes, it stops the save. This
+  check does not hash the entire file. Save accepts at most 48 MiB of new
+  text and 65,536 pieces. The save worker remaps undo and redo to the new
+  file and retains overlapping deleted ranges once. A successful save can
+  keep an undo step only if its deleted bytes were still in memory. A failed
+  save keeps the original history.
+- **Status row.** The last row shows the file name, its size and the place on
+  screen, `Reading…` while pages load and `Indexing N%` while the scan runs.
+  On the right it shows `● Unsaved`, `Saving…`, `Saved` or an error.
+- **Close.** A tab with unsaved changes asks **Save**, **Discard** or
+  **Cancel**. Save closes the tab after a successful write. Save or close dirty large files before switching workspaces or restarting.
+- **Limits.** One tab shows a large file. The tab has no Source or Side by side
+  view and no Go to Line. Language features, recovery and Local History do not
+  apply to it.
 
 ### Wrapped and folded rows
 
@@ -704,7 +797,7 @@ project file. If the OS refuses a manual write, the local user can
 window, like a sudo timestamp, until it is not used for five minutes.
 
 File-open errors distinguish the 16 MiB text limit from the workspace limit
-of 128 documents. For one file that is too large or not editable as text,
+of 128 documents. Large text opens in a [paged tab](#large-files). For a file that cannot be edited as text,
 the dialog offers **Reveal in Explorer**, **Reveal in Finder**, or **Show in
 file manager**. This selects the file or opens its folder, never the file
 itself. For a different host, **Copy path** avoids downloading the file.
@@ -772,8 +865,7 @@ first save creates. If the highlighter is not available, the file name
 decides again. The choice selects highlighting and the associated
 [catalog](code-intelligence-catalog.md) editing facts, when available.
 The same choice changes the viewer immediately in all linked tabs, including
-unnamed buffers. Markdown and SVG keep the source editable beside the preview
-unless Source was requested. A blank notebook accepts a first cell without
+unnamed buffers. Markdown and Typst allow edits in Preview. SVG keeps the source visible when the new view would otherwise hide it. A blank notebook accepts a first cell without
 changing the draft on selection. Automatic returns to the name-based viewer.
 Language servers still follow the file name.
 

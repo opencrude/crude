@@ -1,0 +1,6 @@
+commonmark_spec.json holds the examples of the CommonMark Spec, version
+0.31.2, by John MacFarlane (https://spec.commonmark.org/). The specification
+is licensed under the Creative Commons Attribution-ShareAlike 4.0
+International License (https://creativecommons.org/licenses/by-sa/4.0/).
+The file comes unchanged from the goldmark project, which keeps the examples
+as JSON.
