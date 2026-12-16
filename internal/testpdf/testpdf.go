@@ -1,6 +1,6 @@
-// Package pdftest writes small PDF files for tests and benchmarks: pages of
+// Package testpdf writes small PDF files for tests and benchmarks: pages of
 // text in a standard font, links, an outline and page labels.
-package pdftest
+package testpdf
 
 import (
 	"bytes"

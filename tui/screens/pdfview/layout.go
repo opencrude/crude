@@ -189,8 +189,8 @@ type span struct {
 // spans splits n cells of size cell, starting at document pixel at, into
 // runs that each fall in one tile of size tile. Cells past limit are left
 // out.
-func spans(at, cell, n, tile, limit int) []span {
-	var out []span
+func spans(out []span, at, cell, n, tile, limit int) []span {
+	out = out[:0]
 	for i := 0; i < n; i++ {
 		px := at + i*cell
 		if px >= limit {

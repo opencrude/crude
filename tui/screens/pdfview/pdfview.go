@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"image"
+	"image/color"
 	"math"
 	"strconv"
 	"strings"
@@ -95,8 +96,11 @@ type Screen struct {
 	scale    float64
 	layout   docLayout
 	grid     tileGrid
-	layoutID uint64
-	inputs   layoutInputs
+	// rowSpans and colSpans are the visible tiles, kept for spanKey.
+	spanKey            spanKey
+	rowSpans, colSpans []span
+	layoutID           uint64
+	inputs             layoutInputs
 
 	scrollX, scrollY float64 // shown position, document pixels
 	targetX, targetY float64 // where an animation goes
@@ -147,13 +151,16 @@ type Screen struct {
 	outlineSel  int
 	outlineTop  int
 	outlineRect ui.Rect
+	outlineEdge *ui.SplitDivider // drags the panel's width
+	layoutCtx   ui.LayoutContext
 
 	notice    string
 	status    string
 	statusRow int
 	statusW   int
 	buttons   []*viewerButton
-	children  []ui.Component
+	children  []ui.Component // the toolbar buttons
+	mounted   []ui.Component // the buttons and the panel's edge
 }
 
 // textPos is a place in a page's text.
@@ -203,6 +210,8 @@ func New(th *theme.Theme, id ui.ComponentID, name string, open Opener, post func
 		s.buttons = append(s.buttons, b)
 		s.children = append(s.children, b)
 	}
+	s.outlineEdge = newOutlineEdge(s, ui.NewID(id, "contents-edge"))
+	s.mounted = append(append([]ui.Component(nil), s.children...), s.outlineEdge)
 	s.SetTokens(s.tokens)
 	s.startOpen()
 	return s
@@ -210,6 +219,12 @@ func New(th *theme.Theme, id ui.ComponentID, name string, open Opener, post func
 
 // Name is the file's name as the pane shows it.
 func (s *Screen) Name() string { return s.name }
+
+// Rename shows the file under a new name, as after it moved.
+func (s *Screen) Rename(name string) {
+	s.name = name
+	s.refreshStatus()
+}
 
 // Info describes the open document; it is empty until the file opens.
 func (s *Screen) Info() pdfdoc.Info { return s.info }
@@ -409,19 +424,20 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	for _, b := range s.buttons {
 		b.SetTokens(tokens)
 	}
+	s.outlineEdge.SetTokens(tokens)
 	if s.currentInputs() != s.inputs {
 		s.relayout()
 		s.request()
 	}
 }
 
-// Children returns the toolbar buttons. A row being typed in takes their
-// place.
+// Children returns the toolbar buttons and the contents panel's edge. A
+// row being typed in takes the buttons' place.
 func (s *Screen) Children() []ui.Component {
 	if s.entryRow() {
-		return nil
+		return s.mounted[len(s.mounted)-1:]
 	}
-	return s.children
+	return s.mounted
 }
 
 // Measure fills the space it is given.
@@ -436,6 +452,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.CancelPointerCapture()
 	}
 	s.SetBounds(r)
+	s.layoutCtx = ctx
 	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
 	buttons := s.children
 	if s.entryRow() {
@@ -569,9 +586,23 @@ func (s *Screen) visibleSpans() (rows, cols []span) {
 	}
 	x, y := s.view()
 	l := s.layout
-	rows = spans(y, l.cellH, s.viewport.H, s.grid.h, l.height)
-	cols = spans(x, l.cellW, s.viewport.W, s.grid.w, l.width)
-	return rows, cols
+	key := spanKey{x, y, s.viewport.W, s.viewport.H, s.grid, l.cellW, l.cellH, l.width, l.height}
+	if key != s.spanKey || s.rowSpans == nil {
+		// A frame asks three times; the answer changes only with the view.
+		s.spanKey = key
+		s.rowSpans = spans(s.rowSpans, y, l.cellH, s.viewport.H, s.grid.h, l.height)
+		s.colSpans = spans(s.colSpans, x, l.cellW, s.viewport.W, s.grid.w, l.width)
+	}
+	return s.rowSpans, s.colSpans
+}
+
+// spanKey is what the visible spans depend on.
+type spanKey struct {
+	x, y, w, h   int
+	grid         tileGrid
+	cellW, cellH int
+	width        int
+	height       int
 }
 
 // request asks the workers for the tiles and page text that the view and
@@ -604,7 +635,8 @@ func (s *Screen) request() {
 	add(visible)
 	first, last := l.visiblePages(float64(y), float64(y+vh))
 	for p := first; p <= last && p < len(l.pages); p++ {
-		if s.texts[p] == nil && (s.query.Text != "" || s.hasSel || s.selecting || true) {
+		// Find, selection, links and the pointer all use a visible page's text.
+		if s.texts[p] == nil {
 			jobs = append(jobs, job{text: &textJob{page: p}})
 			s.wantText[p] = true
 		}
@@ -814,7 +846,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 func (s *Screen) paintPages(buf *surface.CellBuffer, x0, y0 int) {
 	rows, cols := s.visibleSpans()
 	bg := s.tokens.Color(ui.ColorBg)
-	paper := cell.NewTrueColor(255, 255, 255)
+	paper := rendering.ImagePixelToCell(color.White, bg)
 	native := s.native()
 	l := s.layout
 	sx, sy := s.view()
@@ -848,26 +880,23 @@ func (s *Screen) paintPages(buf *surface.CellBuffer, x0, y0 int) {
 			}
 		}
 	}
-	_ = bg
 }
 
 // paintPreview paints a tile as half-block cells: each cell shows the
 // colors of its top and bottom pixel rows.
 func (s *Screen) paintPreview(buf *surface.CellBuffer, x0, y0 int, r, c span, t *tile) {
 	cw, ch := s.layout.cellW, s.layout.cellH
-	px := t.pixels
-	at := func(x, y int) cell.Color {
-		if !(image.Point{x, y}.In(px.Rect)) {
-			return s.tokens.Color(ui.ColorBg)
-		}
-		o := px.PixOffset(x, y)
-		return cell.NewTrueColor(px.Pix[o], px.Pix[o+1], px.Pix[o+2])
-	}
+	half := max(1, ch/2)
+	px, bg := t.pixels, s.tokens.Color(ui.ColorBg)
 	for i := range r.count {
 		ty := r.offset + i*ch
 		for j := range c.count {
+			// Each half shows the average of its pixels, so text drawn at a
+			// cell size larger than the preview's stays readable as gray.
 			tx := c.offset + j*cw
-			buf.Set(x0+c.first+j, y0+r.first+i, cell.NewCell('▀', at(tx, ty), at(tx, ty+ch/2), 0))
+			top := rendering.AverageRGBACell(px, image.Rect(tx, ty, tx+cw, ty+half), bg)
+			bottom := rendering.AverageRGBACell(px, image.Rect(tx, ty+half, tx+cw, ty+ch), bg)
+			buf.Set(x0+c.first+j, y0+r.first+i, cell.NewCell('▀', top, bottom, 0))
 		}
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"crude/tui/pdfdoc/pdftest"
+	"crude/internal/testpdf"
 )
 
 type memSource struct{ *bytes.Reader }
@@ -20,7 +20,7 @@ func (m memSource) Size() int64 { return m.Reader.Size() }
 
 func source(b []byte) Source { return memSource{bytes.NewReader(b)} }
 
-func open(t testing.TB, d pdftest.Document) *Document {
+func open(t testing.TB, d testpdf.Document) *Document {
 	t.Helper()
 	doc, err := Open(context.Background(), source(d.Bytes()), "")
 	if err != nil {
@@ -30,19 +30,19 @@ func open(t testing.TB, d pdftest.Document) *Document {
 	return doc
 }
 
-func sample() pdftest.Document {
-	d := pdftest.Document{Title: "Sample (one)", Labels: 2}
-	first := pdftest.Lines(612, 792, "Hello PDF world", "second line here")
-	first.Links = []pdftest.Link{
+func sample() testpdf.Document {
+	d := testpdf.Document{Title: "Sample (one)", Labels: 2}
+	first := testpdf.Lines(612, 792, "Hello PDF world", "second line here")
+	first.Links = []testpdf.Link{
 		{X0: 40, Y0: 700, X1: 200, Y1: 760, Page: 2, Y: 500},
 		{X0: 300, Y0: 100, X1: 500, Y1: 140, URL: "https://example.com/doc"},
 	}
 	first.Fill = &[7]float64{0, 0, 100, 100, 1, 0, 0}
-	wide := pdftest.Lines(842, 595, "Landscape page")
-	rotated := pdftest.Lines(612, 792, "Rotated page")
+	wide := testpdf.Lines(842, 595, "Landscape page")
+	rotated := testpdf.Lines(612, 792, "Rotated page")
 	rotated.Rotate = 90
-	d.Pages = []pdftest.Page{first, wide, rotated}
-	d.Outline = []pdftest.Entry{{Title: "Start", Page: 0}, {Title: "Turned", Page: 2}}
+	d.Pages = []testpdf.Page{first, wide, rotated}
+	d.Outline = []testpdf.Entry{{Title: "Start", Page: 0}, {Title: "Turned", Page: 2}}
 	return d
 }
 
@@ -145,7 +145,7 @@ func TestRotatedPageTextBoxes(t *testing.T) {
 }
 
 func TestPlainIsCached(t *testing.T) {
-	doc := open(t, pdftest.Book(3))
+	doc := open(t, testpdf.Book(3))
 	a, err := doc.Plain(context.Background(), 1)
 	if err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestClosedDocument(t *testing.T) {
 func TestConcurrentUse(t *testing.T) {
 	var docs []*Document
 	for range 8 {
-		docs = append(docs, open(t, pdftest.Book(4)))
+		docs = append(docs, open(t, testpdf.Book(4)))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -247,7 +247,7 @@ func TestCancelledContext(t *testing.T) {
 }
 
 func BenchmarkRenderTile(b *testing.B) {
-	doc := open(b, pdftest.Book(50))
+	doc := open(b, testpdf.Book(50))
 	dst := image.NewRGBA(image.Rect(0, 0, 1200, 400))
 	ctx := context.Background()
 	b.ResetTimer()
@@ -259,7 +259,7 @@ func BenchmarkRenderTile(b *testing.B) {
 }
 
 func BenchmarkOpenLargeDocument(b *testing.B) {
-	data := pdftest.Book(2000).Bytes()
+	data := testpdf.Book(2000).Bytes()
 	ctx := context.Background()
 	b.ResetTimer()
 	for range b.N {
@@ -272,7 +272,7 @@ func BenchmarkOpenLargeDocument(b *testing.B) {
 }
 
 func BenchmarkPageText(b *testing.B) {
-	doc := open(b, pdftest.Book(50))
+	doc := open(b, testpdf.Book(50))
 	ctx := context.Background()
 	b.ResetTimer()
 	for i := range b.N {

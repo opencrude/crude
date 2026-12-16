@@ -11,8 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/testpdf"
 	"crude/tui/pdfdoc"
-	"crude/tui/pdfdoc/pdftest"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
@@ -178,7 +178,7 @@ func (h *harness) visibleTilesDrawn() bool {
 }
 
 func TestOpensAndShowsPagesAndStatus(t *testing.T) {
-	h := mount(t, pdftest.Book(30).Bytes(), 80, 30)
+	h := mount(t, testpdf.Book(30).Bytes(), 80, 30)
 	if got := screenText(h.paint()); !strings.Contains(got, "Opening book.pdf") {
 		t.Fatalf("opening pane:\n%s", got)
 	}
@@ -197,7 +197,7 @@ func TestOpensAndShowsPagesAndStatus(t *testing.T) {
 }
 
 func TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll(t *testing.T) {
-	h := mount(t, pdftest.Book(12).Bytes(), 100, 40)
+	h := mount(t, testpdf.Book(12).Bytes(), 100, 40)
 	h.s.SetImageGraphics(tea.ImageKitty, 8, 16)
 	h.opened()
 	for _, y := range []float64{0, 1, 7, 333, 1601.5, 5000} {
@@ -237,7 +237,7 @@ func TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll(t *testing.T) {
 }
 
 func TestKeysScrollSmoothlyAndPagesChange(t *testing.T) {
-	h := mount(t, pdftest.Book(20).Bytes(), 80, 30)
+	h := mount(t, testpdf.Book(20).Bytes(), 80, 30)
 	h.opened()
 	h.key("pgdown")
 	if h.s.scrollY <= 0 || h.s.animating {
@@ -264,7 +264,7 @@ func TestKeysScrollSmoothlyAndPagesChange(t *testing.T) {
 }
 
 func TestAnimationEasesToTarget(t *testing.T) {
-	h := mount(t, pdftest.Book(5).Bytes(), 80, 30)
+	h := mount(t, testpdf.Book(5).Bytes(), 80, 30)
 	h.s.SetImageGraphics(tea.ImageKitty, 8, 16)
 	h.opened()
 	res := h.host.Handle(tea.MouseWheelMsg{X: 10, Y: 10, Button: tea.MouseWheelDown})
@@ -296,7 +296,7 @@ func TestAnimationEasesToTarget(t *testing.T) {
 }
 
 func TestFindHighlightsEveryMatchAndSteps(t *testing.T) {
-	book := pdftest.Book(40)
+	book := testpdf.Book(40)
 	h := mount(t, book.Bytes(), 90, 30)
 	h.opened()
 	h.key("ctrl+f")
@@ -345,7 +345,7 @@ func TestFindHighlightsEveryMatchAndSteps(t *testing.T) {
 }
 
 func TestHighlightChangesTheTilePicture(t *testing.T) {
-	h := mount(t, pdftest.Book(3).Bytes(), 80, 30)
+	h := mount(t, testpdf.Book(3).Bytes(), 80, 30)
 	h.s.SetImageGraphics(tea.ImageKitty, 8, 16)
 	h.opened()
 	h.until("tiles", h.visibleTilesDrawn)
@@ -361,7 +361,7 @@ func TestHighlightChangesTheTilePicture(t *testing.T) {
 }
 
 func TestSelectCopyAndWordClick(t *testing.T) {
-	h := mount(t, pdftest.Book(2).Bytes(), 120, 60)
+	h := mount(t, testpdf.Book(2).Bytes(), 120, 60)
 	h.opened()
 	h.until("text", func() bool { return h.s.texts[0] != nil })
 	pt := h.s.texts[0].text
@@ -392,8 +392,8 @@ func TestSelectCopyAndWordClick(t *testing.T) {
 }
 
 func TestLinksGoToTheirPlaceOrAskTheShell(t *testing.T) {
-	doc := pdftest.Book(6)
-	doc.Pages[0].Links = []pdftest.Link{
+	doc := testpdf.Book(6)
+	doc.Pages[0].Links = []testpdf.Link{
 		{X0: 40, Y0: 700, X1: 300, Y1: 760, Page: 4, Y: 400},
 		{X0: 40, Y0: 600, X1: 300, Y1: 650, URL: "https://example.com/manual"},
 	}
@@ -421,7 +421,7 @@ func TestLinksGoToTheirPlaceOrAskTheShell(t *testing.T) {
 }
 
 func TestOutlineOpensAndJumps(t *testing.T) {
-	h := mount(t, pdftest.Book(50).Bytes(), 100, 30)
+	h := mount(t, testpdf.Book(50).Bytes(), 100, 30)
 	h.opened()
 	h.key("o")
 	if !h.s.outlineOpen {
@@ -440,7 +440,7 @@ func TestOutlineOpensAndJumps(t *testing.T) {
 }
 
 func TestPageLabelsAndZoom(t *testing.T) {
-	doc := pdftest.Book(10)
+	doc := testpdf.Book(10)
 	doc.Labels = 3
 	h := mount(t, doc.Bytes(), 80, 30)
 	h.opened()
@@ -492,11 +492,11 @@ func TestPasswordProtectedFile(t *testing.T) {
 }
 
 func TestReloadKeepsThePlace(t *testing.T) {
-	h := mount(t, pdftest.Book(20).Bytes(), 80, 30)
+	h := mount(t, testpdf.Book(20).Bytes(), 80, 30)
 	h.opened()
 	h.typeText("15")
 	h.key("enter")
-	h.s.Reload(bytesOpener(pdftest.Book(25).Bytes()))
+	h.s.Reload(bytesOpener(testpdf.Book(25).Bytes()))
 	h.until("reload", func() bool { return len(h.s.info.Pages) == 25 })
 	if got := h.s.Status(); !strings.Contains(got, "Page 15 of 25") {
 		t.Fatalf("after reload %q", got)
@@ -515,7 +515,7 @@ func TestDamagedFileSaysSo(t *testing.T) {
 }
 
 func TestPhoneSizedPaneKeepsStatusAndButtons(t *testing.T) {
-	h := mount(t, pdftest.Book(3).Bytes(), 36, 40)
+	h := mount(t, testpdf.Book(3).Bytes(), 36, 40)
 	h.opened()
 	got := screenText(h.paint())
 	if !strings.Contains(got, "Page 1 of 3") {
@@ -530,7 +530,7 @@ func TestPhoneSizedPaneKeepsStatusAndButtons(t *testing.T) {
 }
 
 func TestCloseIgnoresLateResults(t *testing.T) {
-	h := mount(t, pdftest.Book(3).Bytes(), 80, 20)
+	h := mount(t, testpdf.Book(3).Bytes(), 80, 20)
 	h.s.Close()
 	h.drain()
 	if h.s.doc != nil {
@@ -540,7 +540,7 @@ func TestCloseIgnoresLateResults(t *testing.T) {
 
 func BenchmarkScrollFrame(b *testing.B) {
 	in := make(inbox, 4096)
-	s := New(nil, "pane/pdf", "book.pdf", bytesOpener(pdftest.Book(200).Bytes()), in.post)
+	s := New(nil, "pane/pdf", "book.pdf", bytesOpener(testpdf.Book(200).Bytes()), in.post)
 	defer s.Close()
 	host := ui.NewHost(nil, s)
 	host.Resize(160, 50)
@@ -558,20 +558,35 @@ func BenchmarkScrollFrame(b *testing.B) {
 			s.Apply(m)
 		}
 	}
+	// Let the workers finish the tiles ahead and behind, so only the frame
+	// is measured.
+	for quiet := time.NewTimer(time.Second); ; {
+		select {
+		case msg := <-in:
+			if m, ok := msg.(Msg); ok {
+				s.Apply(m)
+			}
+			quiet.Reset(time.Second)
+			continue
+		case <-quiet.C:
+		}
+		break
+	}
 	buf := surface.NewCellBuffer(160, 50)
+	placements := make([]tea.ImagePlacement, 0, 256)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
 		// Move within the drawn tiles, as one animation step does.
 		s.scrollY = float64(i % 64)
 		host.Paint(buf)
-		_ = s.AppendImagePlacements(nil)
+		placements = s.AppendImagePlacements(placements[:0])
 	}
 }
 
 func BenchmarkDrawTile(b *testing.B) {
 	in := make(inbox, 4096)
-	s := New(nil, "pane/pdf", "book.pdf", bytesOpener(pdftest.Book(5).Bytes()), in.post)
+	s := New(nil, "pane/pdf", "book.pdf", bytesOpener(testpdf.Book(5).Bytes()), in.post)
 	defer s.Close()
 	host := ui.NewHost(nil, s)
 	host.Resize(160, 50)
@@ -590,5 +605,34 @@ func BenchmarkDrawTile(b *testing.B) {
 		if t := s.renderer.drawTile(j); t == nil {
 			b.Fatal(fmt.Errorf("no tile"))
 		}
+	}
+}
+
+func TestOutlineEdgeDragsThePanelWidth(t *testing.T) {
+	h := mount(t, testpdf.Book(50).Bytes(), 100, 30)
+	h.opened()
+	h.key("o")
+	before := h.s.outlineRect
+	edge := h.s.outlineEdge.Bounds()
+	if edge.Empty() || edge.X != before.X+before.W {
+		t.Fatalf("edge %v beside panel %v", edge, before)
+	}
+	if got := h.paint().Get(edge.X, edge.Y+2); got.Char == ' ' || got.Char == 0 {
+		t.Fatalf("edge not drawn: %q", got.Char)
+	}
+	y := edge.Y + 3
+	h.send(tea.MouseClickMsg{X: edge.X, Y: y, Button: tea.MouseLeft})
+	h.send(tea.MouseMotionMsg{X: edge.X + 8, Y: y, Button: tea.MouseLeft})
+	h.send(tea.MouseReleaseMsg{X: edge.X + 8, Y: y, Button: tea.MouseLeft})
+	h.host.Layout()
+	if !h.s.outlineOpen || h.s.outlineRect.W != before.W+8 {
+		t.Fatalf("drag: open=%v width %d, want %d", h.s.outlineOpen, h.s.outlineRect.W, before.W+8)
+	}
+	h.key("esc")
+	if h.s.outlineOpen {
+		t.Fatal("Esc left the panel open")
+	}
+	if got := h.paint().Get(edge.X+8, edge.Y+2); got.Char == '│' {
+		t.Fatal("edge stays after the panel closes")
 	}
 }

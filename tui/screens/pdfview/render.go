@@ -220,7 +220,7 @@ func (r *renderer) drawTile(j *tileJob) *tile {
 			// The page's edge: one pixel of the border color around it.
 			edge := part.box.Inset(-1).Intersect(j.rect)
 			fill(clean, edge.Sub(j.rect.Min), j.colors.edge)
-			fill(clean, box.Sub(j.rect.Min), color.RGBA{255, 255, 255, 255})
+			fill(clean, box.Sub(j.rect.Min), paper)
 			clip := box.Sub(part.box.Min)
 			if err := r.doc.Render(r.ctx, part.page, j.scale, clip, clean, box.Min.Sub(j.rect.Min)); err != nil {
 				if r.ctx.Err() != nil {
@@ -276,6 +276,9 @@ func (b *bufferPool) Get() *png.EncoderBuffer {
 func (b *bufferPool) Put(v *png.EncoderBuffer) { b.p.Put(v) }
 
 var pngBuffers = &bufferPool{}
+
+// paper is the color of a page before PDFium draws it.
+var paper = color.RGBAModel.Convert(color.White).(color.RGBA)
 
 func fill(img *image.RGBA, r image.Rectangle, c color.RGBA) {
 	r = r.Intersect(img.Rect)
@@ -352,5 +355,20 @@ func (c *pixelCache) put(k cleanKey, img *image.RGBA) {
 		e := last.Value.(*pixelEntry)
 		delete(c.items, e.key)
 		c.size -= len(e.img.Pix)
+	}
+}
+
+// For reports whether the message is for s.
+func (m Msg) For(s *Screen) bool { return m.owner == s }
+
+// Discard closes what a message holds when no screen takes it: a document
+// that finished opening after its pane closed.
+func (m Msg) Discard() {
+	if o := m.opened; o != nil && o.doc != nil {
+		o.doc.Close()
+		if o.release != nil {
+			o.release()
+		}
+		o.doc = nil
 	}
 }

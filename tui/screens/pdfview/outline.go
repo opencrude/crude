@@ -37,13 +37,34 @@ func (s *Screen) toggleOutline() {
 	}
 }
 
+// newOutlineEdge makes the line between the panel and the pages. Dragging
+// it sets the panel's width; it shows only while the panel is open beside
+// the pages.
+func newOutlineEdge(s *Screen, id ui.ComponentID) *ui.SplitDivider {
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetDefaultSize(func(total int) int { return max(32, total*2/5) })
+	split.SetMinSizes(20, 20)
+	split.SetDividerSize(1)
+	edge := ui.NewSplitDivider(id, split)
+	edge.SetSurfaceBackground(ui.ColorPopupBg)
+	edge.SetVisibleAt(func(int) bool { return s.outlineOpen && s.outlineBeside() })
+	return edge
+}
+
+// outlineBeside reports whether the panel opens beside the pages rather
+// than over all of them.
+func (s *Screen) outlineBeside() bool {
+	return s.graphics != tea.ImageSixel && s.viewport.W >= 60
+}
+
 func (s *Screen) layoutOutline() {
 	v := s.viewport
-	w := v.W
-	if s.graphics != tea.ImageSixel && v.W >= 60 {
-		w = max(32, v.W*2/5)
+	if !s.outlineBeside() {
+		s.outlineEdge.Layout(s.layoutCtx, ui.Rect{})
+		s.outlineRect = v
+		return
 	}
-	s.outlineRect = ui.Rect{X: v.X, Y: v.Y, W: w, H: v.H}
+	s.outlineRect, _ = s.outlineEdge.LayoutSplit(s.layoutCtx, v)
 }
 
 // outlineCovers reports whether the panel hides the pages entirely.
@@ -136,16 +157,8 @@ func (s *Screen) paintOutline(buf *surface.CellBuffer, ox, oy int) {
 	bg := s.tokens.Color(ui.ColorPopupBg)
 	fg, muted := s.tokens.Color(ui.ColorFg), s.tokens.Color(ui.ColorMuted)
 	selBg, accent := s.tokens.Color(ui.ColorSelection), s.tokens.Color(ui.ColorAccent)
-	border := s.tokens.Color(ui.ColorBorder)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	inner := r.W - 2
-	if r.W < s.viewport.W {
-		// A line between the panel and the pages.
-		for row := range r.H {
-			buf.Set(ox+r.X+r.W-1, oy+r.Y+row, cell.NewCell('│', border, bg, 0))
-		}
-		inner--
-	}
 	if inner <= 0 {
 		return
 	}

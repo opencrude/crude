@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"crude/tui/pdfdoc/pdftest"
+	"crude/internal/testpdf"
 )
 
 type fakeFile struct {
@@ -78,7 +78,7 @@ func TestRangeSourceNoticesChange(t *testing.T) {
 }
 
 func TestOpenOverRangeSourceAndFile(t *testing.T) {
-	data := pdftest.Book(200).Bytes()
+	data := testpdf.Book(200).Bytes()
 	file := &fakeFile{data: data, version: "v1"}
 	src, err := NewRangeSource(context.Background(), file.read)
 	if err != nil {
