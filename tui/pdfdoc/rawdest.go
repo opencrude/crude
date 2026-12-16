@@ -47,11 +47,11 @@ func rawOf(inst *instance) (r *raw, ok bool) {
 		return nil, false
 	}
 	v = v.Elem()
-	module, ok := v.FieldByName("Module").Interface().(api.Module)
+	module, ok := reflect.TypeAssert[api.Module](v.FieldByName("Module"))
 	if !ok || module == nil {
 		return nil, false
 	}
-	ctx, ok := v.FieldByName("Context").Interface().(context.Context)
+	ctx, ok := reflect.TypeAssert[context.Context](v.FieldByName("Context"))
 	if !ok || ctx == nil {
 		return nil, false
 	}

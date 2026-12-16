@@ -42,7 +42,7 @@ func TestFindNormalizesPDFText(t *testing.T) {
 		{"case sensitive", Query{Text: "Hello", CaseSensitive: true}, "Hello HELLO hello", []string{"Hello"}},
 		{"line break", Query{Text: "brown fox"}, "the brown\r\nfox jumps", []string{"brown\r\nfox"}},
 		{"hyphenated", Query{Text: "information"}, "infor-\r\nmation age", []string{"infor-\r\nmation"}},
-		{"soft hyphen", Query{Text: "together"}, "toge­ther", []string{"toge­ther"}},
+		{"soft hyphen", Query{Text: "sunlight"}, "sun\u00adlight", []string{"sun\u00adlight"}},
 		{"ligature", Query{Text: "office"}, "the oﬃce", []string{"oﬃce"}},
 		{"ligature in query", Query{Text: "oﬃce"}, "the office", []string{"office"}},
 		{"quotes", Query{Text: "it's"}, "it’s here", []string{"it’s"}},

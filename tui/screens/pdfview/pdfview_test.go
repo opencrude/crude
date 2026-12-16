@@ -69,7 +69,7 @@ func (h *harness) run(cmd tea.Cmd) {
 // until applies worker results until done reports true.
 func (h *harness) until(what string, done func() bool) {
 	h.t.Helper()
-	deadline := time.After(20 * time.Second)
+	deadline := time.After(time.Minute) // the first open compiles the engine
 	for !done() {
 		select {
 		case msg := <-h.in:

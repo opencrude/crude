@@ -215,9 +215,7 @@ func TestConcurrentUse(t *testing.T) {
 	errs := make(chan error, 64)
 	for i, doc := range docs {
 		for page := range 4 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				dst := image.NewRGBA(image.Rect(0, 0, 100, 100))
 				if err := doc.Render(ctx, page, 0.5, dst.Bounds(), dst, image.Point{}); err != nil {
 					errs <- err
@@ -226,7 +224,7 @@ func TestConcurrentUse(t *testing.T) {
 					errs <- err
 				}
 				_ = i
-			}()
+			})
 		}
 	}
 	wg.Wait()

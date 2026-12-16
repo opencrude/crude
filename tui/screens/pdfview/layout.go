@@ -191,7 +191,7 @@ type span struct {
 // out.
 func spans(out []span, at, cell, n, tile, limit int) []span {
 	out = out[:0]
-	for i := 0; i < n; i++ {
+	for i := range n {
 		px := at + i*cell
 		if px >= limit {
 			break
