@@ -39,7 +39,9 @@ func openPDFFromTree(t *testing.T, app *App, path string) sceneSink {
 // pumpPDF delivers the view's results through Update until done holds.
 func pumpPDF(t *testing.T, app *App, sink sceneSink, done func() bool) {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	// The first open compiles the engine, which is slow under -race on a
+	// shared runner.
+	deadline := time.After(time.Minute)
 	for !done() {
 		select {
 		case msg := <-sink:
