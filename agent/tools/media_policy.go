@@ -149,6 +149,12 @@ func (p *MediaReadPolicy) tryMediaAttachment(ctx context.Context, path string, l
 				return true, fmt.Sprintf("Error: reading %s: %v", path, err), nil
 			}
 			summary, parts, err := p.Preview(ctx, mime, data, start)
+			if err != nil && !supported {
+				// The model cannot take the file itself either: refuse it
+				// and say why no preview was made.
+				return true, p.mediaRefusal(path, modality, mime, int64(len(data))) +
+					fmt.Sprintf(" No preview could be made: %v.", err), nil
+			}
 			if err != nil {
 				return true, fmt.Sprintf("Error: previewing %s: %v", path, err), nil
 			}
