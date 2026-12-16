@@ -19,6 +19,21 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## PDF view (2026-12-16)
+
+`BenchmarkScrollFrame` in `tui/screens/pdfview` paints one scroll step of a
+200-page document at 160 × 50 cells over tiles that are already drawn and
+collects the Kitty placements into a reused slice. It waits for the tile
+workers to finish first, so only the frame is measured. On Linux amd64 with
+four processors it takes 160 µs, 570–620 B and 6 allocations; the gate
+allows 800 B and 8 allocations. The visible tile spans are kept until the
+view moves, because a frame asks for them three times.
+
+`BenchmarkDrawTile` draws one tile of 160 × 50 cells at 8 × 16 pixels with
+PDFium in WebAssembly: about 6 ms and 1.5 MB, on a worker, never on Update.
+Opening a 2,000-page document takes about 47 ms, and drawing a page tile
+4 ms, in `tui/pdfdoc`. These times are recorded, not gated.
+
 ## Agent tab status
 
 `BenchmarkAgentTabStatus` in `core/shellport/remote` reads the last 32

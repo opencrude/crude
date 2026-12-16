@@ -263,7 +263,7 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
   stable when a terminal moves or another one closes. Cramped
   strips use `T 1`, `T 2`, … before shared overflow scrolling. The picker keeps
   the same numbers and names Docked/Tab/Floating placement instead of raw enum values.
-- **File tabs show their file icon.** A tab for a text, image or 3D model file paints the
+- **File tabs show their file icon.** A tab for a text, image, 3D model or PDF file paints the
   file-type icon the file tree and Find in Files show, in its file ink, before
   the label (`ui.TabItem.Icon`, resolved once by the App for every pane and
   window strip). Other tabs, and terminals without Nerd Font icons, keep the
@@ -331,7 +331,7 @@ Without Nerd Fonts, append `A` (agents), `T` (terminals) or `U` (unsaved).
 Filter placeholders stand alone; a bare query can use `/` and replacement `->`.
 Trailing search and replace icons reserve one blank cell inside the field for
 Nerd Font ink. A prompt yields to the value if both cannot fit.
-Viewer toolbars (notebook, image, 3D model and Markdown files) use `panelchrome.ViewerButton`, the
+Viewer toolbars (notebook, image, 3D model, PDF and Markdown files) use `panelchrome.ViewerButton`, the
 shared bracketed `ui.Button` with an icon label: `[ + ]`, with the icon in the
 middle. A Nerd Font icon keeps one blank cell after it, `[ icon  ]`, because
 terminals draw a symbol up to two cells wide when a blank cell follows it

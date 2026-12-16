@@ -109,6 +109,17 @@ budget, and it shows a trace, not a document.
   preparing its replacement. Different drawings never inherit this hold.
   Cached pixels can serve several views with independent placement IDs.
   The file's single action strip owns view modes, zoom and Fit.
+- **PDF.** A `.pdf` file opens in its own read-only tab
+  ([PDF files](main-view-panes.md#pdf-files)). `tui/pdfdoc` runs PDFium,
+  compiled to WebAssembly, in wazero with no folder mounts: PDFium reads the
+  document only through a `pdfdoc.Source`, and its output is pixels and text
+  that Crude checks. A page draws as tiles of whole cells; a tile with find
+  matches or a selection is drawn again with the highlights multiplied into
+  its pixels, so the text stays readable, while the clean tile stays shown.
+  Drawn tiles up to 96 MiB of pixels are kept, and a view places at most 96.
+  Kitty placements carry source offsets, so a tile cut by the pane edge needs
+  no new image. Only compiled code, never documents, enters the private
+  `pdf-cache`.
 - **Cache.** One `imagepreview.Cache` per workspace keeps at most 64 MiB of
   prepared pictures, prepares at most two at a time, prepares each image once
   for the same source bytes and fit options, and remembers failures. Chat
@@ -238,6 +249,9 @@ read: its Preview is the live editor (`markdownlive.View`, see
 | 3D scene pane and frame worker | `tui/screens/sceneview/` |
 | 3D model file tabs | `tui/viewmodel/model_files.go` |
 | 3D model reload after file changes | `tui/viewmodel/model_reload.go` |
+| PDF engine (PDFium in WebAssembly) | `tui/pdfdoc/` |
+| PDF page view and tile workers | `tui/screens/pdfview/` |
+| PDF file tabs and reload | `tui/viewmodel/pdf_files.go` |
 
 ## Tests
 
@@ -251,6 +265,11 @@ read: its Preview is the live editor (`markdownlive.View`, see
   `TestPictureLinksFollowTheDocument`,
   `TestTextRowsLinkPlainTextAndCopyItExactly` (`tui/chatprojection`).
 - Pipeline and cache tests in `tui/imagepreview`.
+- `TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll`,
+  `TestFindHighlightsEveryMatchAndSteps`, `TestSelectCopyAndWordClick`
+  (`tui/screens/pdfview`), `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,
+  `TestPDFFileGraphicsFollowTheTerminal` (`tui/viewmodel`) and the engine,
+  range source and fuzz tests in `tui/pdfdoc`.
 - `TestNotebookTreeJourneyEditsCellsThroughTheEditor`,
   `TestNotebookRunsACellOnTheCoreKernel` (`tui/viewmodel`),
   `TestEventsBecomeOutputs` (`tui/screens/notebookview`).

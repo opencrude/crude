@@ -151,6 +151,7 @@ run_bench '^BenchmarkChatFind' ./tui/screens/shellchat
 run_bench '^BenchmarkDenseFileLinkHit$' ./tui/screens/shellchat
 run_bench '^BenchmarkParseSourceReference$' ./internal/filelink
 run_bench '^BenchmarkFooterOverflowPaint$' ./tui/screens/shellfooter
+run_bench '^BenchmarkScrollFrame$' ./tui/screens/pdfview
 run_bench '^BenchmarkSearchProjectDense$' ./workspace/fileio
 run_bench '^BenchmarkProjectSearchSelection$' ./tui/screens/findinfiles
 run_bench '^BenchmarkRankedOpenFileInteraction$' ./tui/screens/filepicker

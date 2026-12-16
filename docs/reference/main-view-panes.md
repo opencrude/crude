@@ -18,6 +18,7 @@ the saved client view is separate from session persistence. Ordinary floating wi
 | `tui/viewmodel/editor_views.go`, `tui/editor/linked_view.go` | File views: one document per path, any number of tabs showing it, linked editors that share one buffer |
 | `tui/viewmodel/image_files.go`, `tui/viewmodel/image_residency.go`, `tui/screens/imageviewer/` | Read-only raster tabs, snapshot lifetimes, independent viewports and terminal placements |
 | `tui/viewmodel/model_files.go`, `tui/screens/sceneview/`, `tui/scene3d/` | Read-only 3D model tabs, their scenes, frame workers and terminal placements |
+| `tui/viewmodel/pdf_files.go`, `tui/screens/pdfview/`, `tui/pdfdoc/` | Read-only PDF tabs, the page view, its tile workers and the PDF engine |
 | `tui/screens/markdownview/`, `tui/viewmodel/markdown_view.go` | Live Markdown and Typst views and SVG previews in ordinary file tabs. The editor owns source and save; [rich content](./rich-content.md) owns rendering and links. |
 | `tui/screens/largeview/`, `tui/viewmodel/large_files.go` | Large file tabs: a text file over the editor limit, shown and edited in the live view from pages the core reads. See [large files](./editor.md#large-files). |
 | `tui/placenav/`, `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places; App restores them in the appropriate pane |
@@ -216,6 +217,70 @@ pixels with measured cell geometry, or the half-block cell preview without
 confirmed support. The pane follows the terminal's graphics as image tabs
 do. Closing the tab, the workspace or the shell stops the worker, and later
 frames are dropped. See [rich content](rich-content.md#pictures).
+
+### PDF files
+
+Opening a `.pdf` file uses the same file-tab and pane routes as a 3D model
+(tree, Go to File, Find in Files, links, Open to the side, Open in window,
+drag to a pane). It never creates a text document or sends the file to a
+language server. The catalog's `pdf` file preview selects the extension; the
+tab title is `pdf:` and the file path, and the tab shows the file's icon and
+name.
+
+The view (`tui/screens/pdfview`) stacks the pages from top to bottom and
+fits them to the pane's width. Pixels come from PDFium, compiled to
+WebAssembly and run in wazero (`tui/pdfdoc`), so Crude ships no native PDF
+library and a document never reaches the shell's own memory or files. The
+view draws the document as tiles of the pane's cell size on workers, never on
+Update: one Kitty or Sixel placement for each visible tile, cut to the pixel,
+so the view scrolls by pixels, not by cells. A key or wheel scroll eases to
+its target at 60 frames a second on Kitty; Sixel, which repaints the whole
+picture, jumps. Without confirmed graphics the view paints a half-block
+preview of the same tiles. Tiles that the pane will reach next (one screen
+ahead and behind) are drawn while it is idle. A zoom keeps the point under
+the pointer, or the centre for a key, in place.
+
+The status row shows the title, the page (with the document's own page label
+when it has one, such as `Page iv (4 of 120)`), the zoom and the find result.
+The toolbar has Find, Contents, Zoom out, Zoom in and Fit width. The shell
+header shows the same status, and the footer the hints. The keys are in the
+[interaction matrix](interaction-matrix.md#pdf-view).
+
+Find (Ctrl+F or `/`) searches every page's text on a worker as the user types,
+with the Match case, Whole word and Regular expression options (Alt+C, Alt+W,
+Alt+R). Every match on a visible page is highlighted, the current one in the
+accent color; Enter and Shift+Enter, or N and Shift+N, step through them and
+scroll the match into view. A search stops at 100,000 matches. A drag selects
+text in reading order across pages; a double click selects a word and a
+triple click a line. Ctrl+C copies the selection. A link in the document
+goes to its page and place; a web link opens through the shell's link
+policy. Contents (O) lists the document's outline beside the pages, or over
+them in a narrow pane, and marks the entry being read. Drag the panel's edge
+to change its width. Go to page (`:`,
+Ctrl+G, or a digit) takes a page number or a page label.
+
+A password-protected PDF asks for its password in the status row; the
+password stays in the view's memory only. A file that is not a PDF, or is
+damaged, says so in the tab. A document is limited to 200,000 pages.
+
+The view reads the file through a `pdfdoc.Source`, only the parts that
+PDFium asks for. A local file is read in place. A project that the core
+serves is read in 1 MiB ranges through the core's large-file reads, with the
+file's version, so a file that changes during a read stops with a notice
+instead of mixing two versions. A core without range reads sends the whole
+file, up to 64 MiB. A watched change to the file reopens it in the same view,
+which keeps its page fraction and zoom, as a model tab does; an explicit
+file-tree rename retargets the tab and the view; deleting the file through
+the tree closes it. Each pane view has its own place and zoom. Closing the
+tab, the workspace or the shell stops its workers and closes the file, and
+later results are dropped. A right press on the pages opens no context menu:
+a right or middle drag, or Shift+Alt+drag, pans.
+
+PDFium runs in up to three instances, one fewer than the processors, each
+limited to 1 GiB. An instance keeps six documents open and gives its memory
+back two minutes after the last one closes. wazero's compiled code is kept in
+the private `pdf-cache` folder in Crude's data folder, with the same rules as
+`svg-cache`, so later runs open the first PDF at once.
 
 ### Notebook files
 
@@ -549,7 +614,7 @@ List's scrolling, keeping the final scope reachable in large layouts.
 The **Tabs** section is shared by all tab types and the Agents list for an
 agent with an open tab. Actions use that tab's position and close only
 matching tabs in that pane. **File → Close saved files** closes unchanged files
-and read-only images and 3D models, not unnamed files, agents, comparisons or panels. Each
+and read-only images, 3D models and PDFs, not unnamed files, agents, comparisons or panels. Each
 close uses the tab's normal resource policy: agents minimize, workspace
 surfaces return to the dock, and comparisons release their snapshots. A dirty
 file's last view asks **Save**, **Discard** or **Cancel** before any later tab

@@ -241,3 +241,5 @@ BenchmarkSemanticEditingDense/semantictrue/stable_paint 246000 314
 # One 64-file batch arriving for 20,000 listed Git changes: apply and panel
 # publication touch the batch, never the whole list (measured 37,660 B / 67).
 BenchmarkGitChangesPublish20000 46000 82
+# One PDF scroll frame at 160x50 cells over drawn tiles: paint and placements.
+BenchmarkScrollFrame 800 8

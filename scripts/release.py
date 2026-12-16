@@ -28,6 +28,7 @@ EMBEDDED_NOTICES = {
     "SVG-CODEC-NOTICES": "tools/svgcodec/NOTICE",
     "MERMAID-CODEC-NOTICES": "tools/mermaidcodec/NOTICE",
     "TYPST-CODEC-NOTICES": "tools/typstcodec/NOTICE",
+    "PDF-ENGINE-NOTICES": "tui/pdfdoc/NOTICE",
     "SYNTAX-QUERIES-NOTICE": "insight/syntax/queries/NOTICE",
     "CODEX-NOTICE": "agent/codexio/NOTICE",
     "EMMET-LICENSES": "text/emmet/licenses.txt",

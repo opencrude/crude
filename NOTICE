@@ -41,5 +41,8 @@ tools/mermaidcodec/ (licenses/MERMAID-CODEC-NOTICES in releases).
 Typst 0.15.1 and its bundled fonts render Typst expressions in WebAssembly.
 Source, pinned versions and notices: tools/typstcodec/
 (licenses/TYPST-CODEC-NOTICES in releases).
+PDF files are read by PDFium compiled to WebAssembly, embedded by
+github.com/klippa-app/go-pdfium. PDFium and its third-party libraries keep
+their licenses: tui/pdfdoc/NOTICE (licenses/PDF-ENGINE-NOTICES in releases).
 DejaVu fonts supplied by github.com/go-fonts/dejavu retain the notices in
 assets/fonts/LICENSE-DejaVu.
