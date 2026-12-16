@@ -149,19 +149,22 @@ func TestCLIProtocolJourney(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real CLI subprocess acceptance")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
-	defer cancel()
 	binary := os.Getenv("CRUDE_MCP_ACCEPTANCE_BINARY")
 	if binary == "" {
 		binary = filepath.Join(t.TempDir(), "crude")
 		if runtime.GOOS == "windows" {
 			binary += ".exe"
 		}
-		build := exec.CommandContext(ctx, "go", "build", "-o", binary, "../..")
+		// The build is setup, not the journey: with a cold build cache it
+		// can take longer than the journey's limit. The test binary's own
+		// timeout bounds it.
+		build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../..")
 		if output, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build CLI: %v\n%s", err, output)
 		}
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
 	home, root := t.TempDir(), t.TempDir()
 	// Explicitly remove inherited live-profile and profiling controls.
 	env := []string{}
