@@ -22,6 +22,12 @@ func TestLargeFileRangeAndSplice(t *testing.T) {
 	if err := os.WriteFile(path, []byte(text), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	// Windows has no Unix permission bits, so compare with what the
+	// system reports for the file before the save.
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	got, err := readFileRange(t.Context(), root, coreprotocol.FileRangeRequest{Path: path, Offset: 9995, Limit: 100})
 	if err != nil || string(got.Data) != "56789" || got.Total != 10000 || got.Version == "" {
 		t.Fatalf("range=%q total=%d version=%q err=%v", got.Data, got.Total, got.Version, err)
@@ -43,7 +49,7 @@ func TestLargeFileRangeAndSplice(t *testing.T) {
 	if !bytes.Equal(data, []byte(want)) || out.Total != int64(len(want)) || out.Version == got.Version {
 		t.Fatalf("spliced file is wrong: %d bytes, version %q", len(data), out.Version)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o640 {
+	if info, _ := os.Stat(path); info.Mode().Perm() != before.Mode().Perm() {
 		t.Fatalf("the save changed the file's permissions to %v", info.Mode().Perm())
 	}
 	if entries, _ := os.ReadDir(root); len(entries) != 1 {
