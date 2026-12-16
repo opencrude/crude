@@ -1157,6 +1157,11 @@ func (p *parser) tableRows(t *Node) {
 				raw := text[s.Start:s.End]
 				lead := len(raw) - len(strings.TrimLeft(raw, " \t"))
 				trimmed := strings.TrimSpace(raw)
+				if trimmed == "" {
+					// An empty cell's content is after its first space,
+					// where text typed into it belongs.
+					lead = min(1, len(raw))
+				}
 				cell.Span = Span{line.Start + s.Start, line.Start + s.End}
 				cell.Content = Span{line.Start + s.Start + lead, line.Start + s.Start + lead + len(trimmed)}
 			} else {

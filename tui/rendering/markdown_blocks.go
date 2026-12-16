@@ -228,6 +228,16 @@ func (documentLinks) Transform(doc *ast.Document, _ text.Reader, pc parser.Conte
 	})
 }
 
+// ResolveMarkdownLink resolves a link destination of a document: a relative
+// file path starts at links.Base. A fragment and a web address stay as they
+// are.
+func ResolveMarkdownLink(destination string, links MarkdownLinks) string {
+	if strings.HasPrefix(destination, "#") {
+		return destination
+	}
+	return string(resolveDocumentLink([]byte(destination), links, nil))
+}
+
 func resolveDocumentLink(destination []byte, links MarkdownLinks, headings map[string]int) []byte {
 	value := string(destination)
 	if value == "" || strings.HasPrefix(value, "//") || strings.HasPrefix(value, `\\`) {

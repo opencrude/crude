@@ -1,0 +1,473 @@
+package markdownlive
+
+import (
+	"strings"
+
+	"crude/text/mdsyntax"
+	"crude/tui/bidi"
+	"crude/tui/cell"
+	"crude/tui/ui"
+)
+
+// layoutCtx lays out one top-level block. Offsets in the rows it makes are
+// relative to base, so a block that moves keeps its layout.
+type layoutCtx struct {
+	src   string
+	base  int
+	width int
+	// height is the view's height; it bounds the size of pictures.
+	height int
+	pal    *palette
+	// revealLo and revealHi bound the source lines that the caret and the
+	// selection touch: their markup shows as source.
+	revealLo, revealHi int
+	// caretLo and caretHi are the selection, or the caret twice.
+	caretLo, caretHi int
+	// pics finds a picture. pending is set when one is still being drawn.
+	pics    func(pictureRequest) pictureResult
+	pending bool
+}
+
+func (c *layoutCtx) rel(abs int) int { return abs - c.base }
+
+// revealed reports whether source [a, b] touches a line the caret is on.
+func (c *layoutCtx) revealed(a, b int) bool { return a <= c.revealHi && c.revealLo <= b }
+
+// active reports whether the caret or the selection is inside [a, b].
+func (c *layoutCtx) active(a, b int) bool { return c.caretLo <= b && a <= c.caretHi }
+
+func (c *layoutCtx) picture(r pictureRequest) pictureResult {
+	if c.pics == nil {
+		return pictureResult{}
+	}
+	got := c.pics(r)
+	if got.pending {
+		c.pending = true
+	}
+	return got
+}
+
+// block lays out one block with the container prefixes first and cont.
+func (c *layoutCtx) block(n *mdsyntax.Node, first, cont []vcell, st style, out *[]row) {
+	switch n.Kind {
+	case mdsyntax.Paragraph:
+		c.paragraph(n, first, cont, st, out)
+	case mdsyntax.Heading:
+		c.heading(n, first, cont, out)
+	case mdsyntax.ThematicBreak:
+		c.rule(n, first, out)
+	case mdsyntax.CodeBlock:
+		c.code(n, first, cont, out)
+	case mdsyntax.MathBlock:
+		c.mathBlock(n, first, cont, out)
+	case mdsyntax.HTMLBlock:
+		c.rawLines(n.Lines, n.End, first, cont, style{fg: c.pal.muted}, false, out)
+	case mdsyntax.FrontMatter:
+		c.rawSpan(n.Start, n.End, first, cont, style{fg: c.pal.muted, bg: c.pal.codeBg}, true, out)
+	case mdsyntax.LinkDefinition:
+		c.rawSpan(n.Start, n.End, first, cont, style{fg: c.pal.muted}, false, out)
+	case mdsyntax.BlockQuote:
+		c.quote(n, first, cont, st, out)
+	case mdsyntax.List:
+		c.list(n, first, cont, st, out)
+	case mdsyntax.Table:
+		c.table(n, first, cont, out)
+	default:
+		c.rawSpan(n.Start, n.End, first, cont, style{fg: c.pal.muted}, false, out)
+	}
+}
+
+// blocks lays out sibling blocks, with a row for each blank source line
+// between them.
+func (c *layoutCtx) blocks(list []*mdsyntax.Node, first, cont []vcell, st style, out *[]row) {
+	for i, n := range list {
+		if i > 0 {
+			c.gaps(lineAfter(c.src, list[i-1].End), n.Start, cont, out)
+			first = cont
+		}
+		c.block(n, first, cont, st, out)
+	}
+}
+
+// lineAfter returns the start of the line after the one that holds offset.
+func lineAfter(src string, offset int) int {
+	if i := strings.IndexByte(src[min(offset, len(src)):], '\n'); i >= 0 {
+		return offset + i + 1
+	}
+	return len(src) + 1
+}
+
+// gaps adds a row for each source line from the line at start that ends
+// before to. Such a row's caret stop is at its line's end, after any
+// container markup.
+func (c *layoutCtx) gaps(start, to int, cont []vcell, out *[]row) {
+	for ls := start; ls <= len(c.src) && ls < to; {
+		le := len(c.src)
+		if i := strings.IndexByte(c.src[ls:], '\n'); i >= 0 {
+			le = ls + i
+		}
+		if le >= to {
+			return
+		}
+		c.emptyRow(cont, le, out)
+		ls = le + 1
+	}
+}
+
+// emptyRow adds a row that shows only a prefix and has its caret stop at
+// end.
+func (c *layoutCtx) emptyRow(prefix []vcell, end int, out *[]row) {
+	r := row{cells: append([]vcell(nil), prefix...), lineEnd: true, end: int32(c.rel(end))}
+	finishRow(&r)
+	*out = append(*out, r)
+}
+
+// direction is a block's paragraph direction.
+func (c *layoutCtx) direction(lines []mdsyntax.Line, start, end int) bidi.Direction {
+	text := ""
+	if len(lines) > 0 {
+		var b strings.Builder
+		for _, ln := range lines {
+			b.WriteString(c.src[ln.Start:ln.End])
+			b.WriteByte(' ')
+		}
+		text = b.String()
+	} else {
+		text = c.src[start:end]
+	}
+	if !bidi.NeedsLayout(text) {
+		return bidi.LeftToRight
+	}
+	dir, _ := bidi.ProseDirection(text, bidi.Auto)
+	if dir == bidi.RightToLeft {
+		return dir
+	}
+	return bidi.LeftToRight
+}
+
+// paragraph lays out wrapped text.
+func (c *layoutCtx) paragraph(n *mdsyntax.Node, first, cont []vcell, st style, out *[]row) {
+	active := c.active(n.Start, n.End)
+	pics := c.paragraphPictures(n, min(255, c.width-cellsWidth(cont)))
+	if pics != nil && !active {
+		c.pictureLine(pics, first, cont, out)
+		return
+	}
+	in := inliner{c: c, lines: n.Lines, active: active}
+	start := n.Start
+	if len(n.Lines) > 0 {
+		start = n.Lines[0].Start
+	}
+	in.nodes(n.Children, st, start)
+	if c.revealed(lastEnd(n), n.End) && len(n.Children) > 0 {
+		in.source(n.Children[len(n.Children)-1].End, n.End, style{fg: c.pal.muted})
+	}
+	*out = append(*out, wrap(in.items, wrapSpec{width: c.width, first: first, cont: cont, end: int32(c.rel(n.End)), dir: c.direction(n.Lines, n.Start, n.End)})...)
+	if pics != nil {
+		// While the caret is in the paragraph its source shows above the
+		// images.
+		for i := range pics {
+			pics[i].start = -1
+		}
+		c.pictureLine(pics, cont, cont, out)
+	}
+}
+
+// heading lays out a heading in its level's color, with a line under the
+// two biggest levels.
+func (c *layoutCtx) heading(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
+	pal := c.pal
+	st := style{fg: pal.headingColor(n.Level), attr: cell.AttrBold}
+	shown := c.revealed(n.Start, n.End)
+	in := inliner{c: c, lines: n.Lines, active: shown}
+	end := n.Content.End
+	if !n.Setext && shown {
+		// The # markers are outside the heading's line spans.
+		in.text(n.Start, n.Content.Start, style{fg: pal.muted})
+	}
+	contentStart := n.Content.Start
+	if len(n.Lines) > 0 {
+		contentStart = n.Lines[0].Start
+	}
+	in.nodes(n.Children, st, contentStart)
+	if shown {
+		if n.Setext {
+			// The underline is its own source line.
+			in.brk(lineEnd(c.src, n.Content.End))
+			ls := lineAfter(c.src, n.Content.End)
+			in.lines = append(in.lines, mdsyntax.Line{Start: ls, End: n.End})
+			in.markup(ls, n.End)
+		} else if n.Content.End < n.End {
+			in.text(max(lastEnd(n), n.Content.End), n.End, style{fg: pal.muted})
+		}
+		end = n.End
+	}
+	if len(n.Children) == 0 && !shown {
+		end = n.Content.Start
+		if end < n.Start || end > n.End {
+			end = n.End
+		}
+	}
+	*out = append(*out, wrap(in.items, wrapSpec{width: c.width, first: first, cont: cont, end: int32(c.rel(end)), dir: c.direction(n.Lines, n.Start, n.End)})...)
+	if n.Level <= 2 && (!n.Setext || !shown) {
+		glyph, color := pal.glyphs.h1, pal.accent
+		if n.Level == 2 {
+			glyph, color = pal.glyphs.h2, pal.border
+		}
+		r := row{cells: append([]vcell(nil), cont...), end: -1}
+		r.cells = decor(r.cells, strings.Repeat(glyph, max(1, c.width-cellsWidth(cont))), style{fg: color})
+		finishRow(&r)
+		r.stops = false
+		*out = append(*out, r)
+	}
+}
+
+// lineEnd returns the end of the line that holds offset.
+func lineEnd(src string, offset int) int {
+	if i := strings.IndexByte(src[min(offset, len(src)):], '\n'); i >= 0 {
+		return offset + i
+	}
+	return len(src)
+}
+
+// rule lays out a thematic break as a line across the view.
+func (c *layoutCtx) rule(n *mdsyntax.Node, first []vcell, out *[]row) {
+	r := row{cells: append([]vcell(nil), first...), lineEnd: true, end: int32(c.rel(n.End))}
+	if c.revealed(n.Start, n.End) {
+		r.cells = textCells(r.cells, c.src[n.Start:n.End], c.rel(n.Start), style{fg: c.pal.muted}, 0)
+	} else {
+		rule := decor(nil, strings.Repeat(c.pal.glyphs.rule, max(1, c.width-cellsWidth(first))), style{fg: c.pal.border})
+		rule[0].src, rule[0].end = int32(c.rel(n.Start)), int32(c.rel(n.End))
+		r.cells = append(r.cells, rule...)
+	}
+	finishRow(&r)
+	*out = append(*out, r)
+}
+
+// rawLines lays out source lines as they are, in one style.
+func (c *layoutCtx) rawLines(lines []mdsyntax.Line, end int, first, cont []vcell, st style, fill bool, out *[]row) {
+	if len(lines) == 0 {
+		c.emptyRow(first, end, out)
+		return
+	}
+	in := inliner{c: c}
+	for i, ln := range lines {
+		if i > 0 {
+			in.brk(lines[i-1].End)
+		}
+		in.text(ln.Start, ln.End, st)
+	}
+	rows := wrap(in.items, wrapSpec{width: c.width, first: first, cont: cont, end: int32(c.rel(lines[len(lines)-1].End))})
+	if fill {
+		for i := range rows {
+			rows[i].fill, rows[i].filled = st.bg, true
+		}
+	}
+	*out = append(*out, rows...)
+}
+
+// rawSpan lays out the source lines of [start, end) as they are.
+func (c *layoutCtx) rawSpan(start, end int, first, cont []vcell, st style, fill bool, out *[]row) {
+	var lines []mdsyntax.Line
+	for ls := start; ls <= end; {
+		le := lineEnd(c.src, ls)
+		lines = append(lines, mdsyntax.Line{Start: ls, End: min(le, end)})
+		if le >= end {
+			break
+		}
+		ls = le + 1
+	}
+	c.rawLines(lines, end, first, cont, st, fill, out)
+}
+
+// quote lays out a block quote with a bar before each row. A GitHub alert
+// gets its icon, its name and its color.
+func (c *layoutCtx) quote(n *mdsyntax.Node, first, cont []vcell, st style, out *[]row) {
+	pal := c.pal
+	barColor := pal.border
+	kind, ok := alertOf(n)
+	if ok {
+		barColor = alerts[kind].color(pal)
+	}
+	bar := decor(nil, pal.glyphs.quote+" ", style{fg: barColor})
+	f := append(append([]vcell(nil), first...), bar...)
+	k := append(append([]vcell(nil), cont...), bar...)
+	if len(n.Children) == 0 {
+		c.emptyRow(f, n.End, out)
+		return
+	}
+	inner := st
+	if !ok {
+		inner.attr |= cell.AttrItalic
+	}
+	if ok && !c.revealed(n.Children[0].Start, alertEnd(n)) {
+		a := alerts[kind]
+		title := row{cells: append([]vcell(nil), f...), end: -1}
+		label := a.label
+		if pal.glyphs.alertIcons {
+			label = a.icon + "  " + label
+		}
+		title.cells = decor(title.cells, label, style{fg: barColor, attr: cell.AttrBold})
+		// The alert's marker is the title row's stop, so the caret can
+		// reach it and show it.
+		title.cells[len(f)].src, title.cells[len(f)].end = int32(c.rel(n.Children[0].Start)), int32(c.rel(alertEnd(n)))
+		title.lineEnd, title.end = true, int32(c.rel(alertEnd(n)))
+		finishRow(&title)
+		*out = append(*out, title)
+		p := n.Children[0]
+		rest := alertRest(p)
+		if len(rest) > 0 {
+			in := inliner{c: c, lines: p.Lines, active: c.active(p.Start, p.End)}
+			in.nodes(rest, inner, rest[0].Start)
+			*out = append(*out, wrap(in.items, wrapSpec{width: c.width, first: k, cont: k, end: int32(c.rel(p.End)), dir: c.direction(p.Lines, p.Start, p.End)})...)
+		}
+		if len(n.Children) > 1 {
+			c.gaps(lineAfter(c.src, p.End), n.Children[1].Start, k, out)
+			c.blocks(n.Children[1:], k, k, inner, out)
+		}
+		return
+	}
+	c.blocks(n.Children, f, k, inner, out)
+}
+
+// alertOf returns the kind of a GitHub alert: a quote whose first line is
+// [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION].
+func alertOf(n *mdsyntax.Node) (string, bool) {
+	if len(n.Children) == 0 || n.Children[0].Kind != mdsyntax.Paragraph {
+		return "", false
+	}
+	p := n.Children[0]
+	if len(p.Children) == 0 {
+		return "", false
+	}
+	text := ""
+	for _, ch := range p.Children {
+		if ch.Kind == mdsyntax.SoftBreak || ch.Kind == mdsyntax.HardBreak {
+			break
+		}
+		if ch.Kind != mdsyntax.Text {
+			return "", false
+		}
+		text += ch.Literal
+	}
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "[!") || !strings.HasSuffix(text, "]") {
+		return "", false
+	}
+	kind := strings.ToUpper(text[2 : len(text)-1])
+	_, ok := alerts[kind]
+	return kind, ok
+}
+
+// alertEnd is where an alert's first line, its marker, ends.
+func alertEnd(n *mdsyntax.Node) int {
+	p := n.Children[0]
+	if len(p.Lines) > 0 {
+		return p.Lines[0].End
+	}
+	return p.End
+}
+
+// alertRest returns the inline nodes after an alert's marker line.
+func alertRest(p *mdsyntax.Node) []*mdsyntax.Node {
+	for i, ch := range p.Children {
+		if ch.Kind == mdsyntax.SoftBreak || ch.Kind == mdsyntax.HardBreak {
+			return p.Children[i+1:]
+		}
+	}
+	return nil
+}
+
+// listDepth counts the lists around a list.
+func listDepth(n *mdsyntax.Node) int {
+	d := 0
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Kind == mdsyntax.List {
+			d++
+		}
+	}
+	return d
+}
+
+// list lays out list items with their bullets, numbers or task boxes.
+func (c *layoutCtx) list(n *mdsyntax.Node, first, cont []vcell, st style, out *[]row) {
+	pal := c.pal
+	depth := listDepth(n)
+	for i, item := range n.Children {
+		if i > 0 {
+			c.gaps(lineAfter(c.src, n.Children[i-1].End), item.Start, cont, out)
+			first = cont
+		}
+		var mark []vcell
+		switch {
+		case item.Task != 0:
+			glyph, color := pal.glyphs.taskOpen, pal.muted
+			if item.Task == 2 {
+				glyph, color = pal.glyphs.taskDone, pal.success
+			}
+			mark = decor(nil, glyph, style{fg: color})
+			for j := range mark {
+				mark[j].task, mark[j].end = true, int32(c.rel(item.TaskBox.Start))
+			}
+			mark = decor(mark, " ", style{})
+		case n.Ordered:
+			mark = decor(nil, c.src[item.Marker.Start:item.Marker.End]+" ", style{fg: pal.muted, attr: cell.AttrBold})
+		default:
+			mark = decor(nil, pal.glyphs.bullets[depth%3]+" ", style{fg: pal.accent})
+		}
+		f := append(append([]vcell(nil), first...), mark...)
+		k := pad(append([]vcell(nil), cont...), cellsWidth(mark), cell.NoColor)
+		inner := st
+		if item.Task == 2 {
+			inner.fg, inner.attr = pal.muted, inner.attr|cell.AttrStrikethrough
+		}
+		if len(item.Children) == 0 {
+			c.emptyRow(f, item.End, out)
+			continue
+		}
+		c.blocks(item.Children, f, k, inner, out)
+	}
+}
+
+// pictureRows lays out a picture as rows, centered when center is set. stop
+// is the caret stop of its first row, or -1.
+func (c *layoutCtx) pictureRows(p *ui.Picture, first, cont []vcell, center bool, stop int, out *[]row) {
+	room := c.width - cellsWidth(cont)
+	left := 0
+	if center {
+		left = max(0, (room-p.Cols)/2)
+	}
+	for k := range p.Rows {
+		prefix := cont
+		if k == 0 {
+			prefix = first
+		}
+		r := row{cells: append([]vcell(nil), prefix...), end: -1}
+		r.cells = pad(r.cells, left+cellsWidth(cont)-cellsWidth(prefix), cell.NoColor)
+		pc := vcell{width: uint8(min(p.Cols, 255)), pic: p, picRow: int16(k), src: -1, end: -1}
+		if k == 0 && stop >= 0 {
+			pc.src, pc.end = int32(c.rel(stop)), int32(c.rel(stop))
+		}
+		r.cells = append(r.cells, pc)
+		finishRow(&r)
+		*out = append(*out, r)
+	}
+}
+
+// noteRow lays out a line of text that is not in the source, such as an
+// error message.
+func (c *layoutCtx) noteRow(text string, first, cont []vcell, st style, stop int, out *[]row) {
+	in := inliner{c: c}
+	in.add(decor(nil, text, st))
+	rows := wrap(in.items, wrapSpec{width: c.width, first: first, cont: cont, end: -1})
+	for i := range rows {
+		rows[i].lineEnd, rows[i].end = false, -1
+		finishRow(&rows[i])
+		rows[i].stops = false
+	}
+	if stop >= 0 && len(rows) > 0 && len(rows[0].cells) > len(first) {
+		rows[0].cells[len(first)].src, rows[0].cells[len(first)].end = int32(c.rel(stop)), int32(c.rel(stop))
+		finishRow(&rows[0])
+	}
+	*out = append(*out, rows...)
+}

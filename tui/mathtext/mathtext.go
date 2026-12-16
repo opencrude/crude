@@ -1,4 +1,11 @@
-package notebookview
+// Package mathtext writes LaTeX math as Unicode text. The converter reads
+// the math subset that notebooks and Markdown use (Greek letters,
+// operators, scripts, fractions, roots, big operators with limits, fonts,
+// delimiters and matrix environments) and writes it as Unicode text. Inline
+// math is one row. Display math may stack fractions, limits and matrices on
+// several rows. Math that the converter cannot read keeps its source text:
+// the caller shows the source instead.
+package mathtext
 
 import (
 	"errors"
@@ -8,13 +15,6 @@ import (
 
 	"crude/tui/rendering"
 )
-
-// LaTeX math as text. The converter reads the math subset that notebooks
-// use (Greek letters, operators, scripts, fractions, roots, big operators
-// with limits, fonts, delimiters and matrix environments) and writes it as
-// Unicode text. Inline math is one row. Display math may stack fractions,
-// limits and matrices on several rows. Math that the converter cannot read
-// keeps its source text: the caller shows the source instead.
 
 // Math limits.
 const (
@@ -87,10 +87,10 @@ type texParser struct {
 	depth int
 }
 
-// texToUnicode converts LaTeX math to rows of text. Inline math gives one
+// ToUnicode converts LaTeX math to rows of text. Inline math gives one
 // row. ok is false when the source uses something the converter cannot
 // read.
-func texToUnicode(src string, display bool) (rows []string, ok bool) {
+func ToUnicode(src string, display bool) (rows []string, ok bool) {
 	if len(src) > maxMathBytes || strings.TrimSpace(src) == "" {
 		return nil, false
 	}
@@ -904,8 +904,8 @@ func pad(text string, w int) string {
 	return text
 }
 
-// align places text in w cells: 'l', 'c' or 'r'.
-func alignText(text string, w int, how byte) string {
+// AlignText places text in w cells: 'l', 'c' or 'r'.
+func AlignText(text string, w int, how byte) string {
 	n := w - rendering.VisibleWidth(text)
 	if n <= 0 {
 		return text
@@ -961,7 +961,7 @@ func vstack(boxes []mathBox, base int) mathBox {
 			out.base = len(out.rows) + b.base
 		}
 		for _, row := range b.rows {
-			out.rows = append(out.rows, alignText(pad(row, b.w), w, 'c'))
+			out.rows = append(out.rows, AlignText(pad(row, b.w), w, 'c'))
 		}
 	}
 	return out
@@ -1325,7 +1325,7 @@ func layoutScripts(n *texNode, ctx layoutCtx) (mathBox, error) {
 		if subOK {
 			text += subText
 		} else {
-			text += "_" + scriptOperand(t)
+			text += "_" + ScriptOperand(t)
 		}
 	}
 	if sup != nil {
@@ -1336,15 +1336,15 @@ func layoutScripts(n *texNode, ctx layoutCtx) (mathBox, error) {
 		if supOK {
 			text += supText
 		} else {
-			text += "^" + scriptOperand(t)
+			text += "^" + ScriptOperand(t)
 		}
 	}
 	return textBox(text), nil
 }
 
-// scriptOperand is a script written after ^ or _: one character alone,
+// ScriptOperand is a script written after ^ or _: one character alone,
 // otherwise in parentheses.
-func scriptOperand(text string) string {
+func ScriptOperand(text string) string {
 	if utf8.RuneCountInString(text) == 1 {
 		return text
 	}
@@ -1512,7 +1512,7 @@ func layoutGrid(n *texNode, ctx layoutCtx) (mathBox, error) {
 			}
 			how := align[j%len(align)]
 			for k := range b.rows {
-				b.rows[k] = alignText(pad(b.rows[k], b.w), widths[j], how)
+				b.rows[k] = AlignText(pad(b.rows[k], b.w), widths[j], how)
 			}
 			b.w = widths[j]
 			if j > 0 && n.gap > 0 {
@@ -1599,5 +1599,13 @@ func layoutOverset(n *texNode, ctx layoutCtx) (mathBox, error) {
 	if s, ok := toScript(mt, table); ok {
 		return textBox(bt + s), nil
 	}
-	return textBox(bt + sign + scriptOperand(mt)), nil
+	return textBox(bt + sign + ScriptOperand(mt)), nil
 }
+
+// Superscript writes text in Unicode superscript characters, or reports
+// false when one of them has none.
+func Superscript(text string) (string, bool) { return toScript(text, superscripts) }
+
+// Subscript writes text in Unicode subscript characters, or reports false
+// when one of them has none.
+func Subscript(text string) (string, bool) { return toScript(text, subscripts) }

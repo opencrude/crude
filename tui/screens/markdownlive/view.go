@@ -1,0 +1,705 @@
+package markdownlive
+
+import (
+	"bytes"
+	"slices"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/text/mdsyntax"
+	"crude/tui/cell"
+	"crude/tui/editor"
+	"crude/tui/rendering"
+	"crude/tui/surface"
+	"crude/tui/theme"
+	"crude/tui/ui"
+)
+
+// View shows the text of an editor as rendered Markdown that the user edits
+// in place. The editor owns the text, the caret, the selection, undo and
+// saving; the view lays the text out, moves the caret through what it
+// shows and makes the edits that Markdown structure needs.
+type View struct {
+	ui.Base
+	th     *theme.Theme
+	tokens *ui.TokenSet
+	pal    *palette
+	palKey paletteKey
+	links  rendering.MarkdownLinks
+
+	ed   *editor.Editor
+	tree *mdsyntax.Tree
+	// src and srcBytes are the text the tree describes; srcBytes is the
+	// editor's buffer of that revision, which the editor never changes.
+	src      string
+	srcBytes []byte
+	rev      uint64
+	// layouts holds the laid-out rows of each top-level block, and of the
+	// lines after the last block at index tree.Len(). nil entries are laid
+	// out when needed.
+	layouts []*blockLayout
+	cached  int
+
+	pics *pictureCache
+
+	// The content area: width columns from x, height rows. pad is the
+	// blank margin on each side.
+	width, height, pad int
+
+	top viewPos
+	// caret is the caret offset of the last frame; a change scrolls the
+	// caret into view.
+	caret int
+	// goal is the column that vertical motion keeps, or -1.
+	goal int
+
+	blink     ui.CursorBlinkState
+	pointer   pointerState
+	placed    []*ui.Picture
+	cellLinks map[string]*cell.Link
+	graphics  ui.ImageGraphics
+}
+
+// viewPos is a row of a block.
+type viewPos struct{ block, row int }
+
+type paletteKey struct {
+	tokens  *ui.TokenSet
+	version uint64
+	nerd    bool
+}
+
+// blockLayout is the rows of one block and what they depend on.
+type blockLayout struct {
+	node *mdsyntax.Node
+	// gap is where the block starts after its base, and end where it ends.
+	gap, end int
+	key      layoutKey
+	rows     []row
+	// pending is set when a picture was still being drawn.
+	pending    bool
+	picVersion uint64
+}
+
+// layoutKey is everything besides the source that a layout depends on.
+// The caret fields are relative to the block's base, or -1 when the caret
+// is elsewhere.
+type layoutKey struct {
+	width, height      int
+	pal                paletteKey
+	revealLo, revealHi int
+	caretLo, caretHi   int
+	graphics           bool
+}
+
+// New returns a view. deliver receives finished pictures from worker
+// goroutines; the owner passes them back with Apply.
+func New(th *theme.Theme, id ui.ComponentID, deliver func(tea.Msg)) *View {
+	if th == nil {
+		th = theme.DefaultDark()
+	}
+	v := &View{Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), goal: -1, caret: -1, pics: newPictureCache(deliver)}
+	return v
+}
+
+// SetTheme replaces the theme.
+func (v *View) SetTheme(th *theme.Theme) {
+	if th == nil || th == v.th {
+		return
+	}
+	v.th = th
+	v.SetTokens(ui.NewTokenSet(th))
+}
+
+// SetTokens replaces the theme tokens.
+func (v *View) SetTokens(tokens *ui.TokenSet) {
+	if tokens == nil {
+		return
+	}
+	v.tokens = tokens
+	v.pal = nil
+}
+
+// SetPictures sets what draws the document's pictures. A new value draws
+// every picture again.
+func (v *View) SetPictures(p Pictures) {
+	if v.pics.setSource(p) {
+		v.dropLayouts()
+	}
+}
+
+// SetLinks sets how the document's relative links resolve.
+func (v *View) SetLinks(links rendering.MarkdownLinks) {
+	if v.links != links {
+		v.links = links
+		clear(v.cellLinks)
+	}
+}
+
+// Bind shows ed. A different editor starts over.
+func (v *View) Bind(ed *editor.Editor) {
+	if v.ed == ed {
+		return
+	}
+	v.ed = ed
+	v.tree, v.src, v.srcBytes, v.layouts, v.cached = nil, "", nil, nil, 0
+	v.top, v.caret, v.goal = viewPos{}, -1, -1
+	v.pointer = pointerState{}
+}
+
+// Editor is the bound editor.
+func (v *View) Editor() *editor.Editor { return v.ed }
+
+// Apply takes a finished picture. It reports whether the view should
+// paint again.
+func (v *View) Apply(msg PictureMsg) bool {
+	return v.pics.apply(msg)
+}
+
+// Close stops picture work.
+func (v *View) Close() { v.pics.close() }
+
+func (v *View) palette() *palette {
+	key := paletteKey{tokens: v.tokens, version: v.tokens.ColorVersion, nerd: v.tokens.NerdFont()}
+	if v.pal == nil || key != v.palKey {
+		v.pal = newPalette(v.th, v.tokens)
+		if key != v.palKey {
+			v.dropLayouts()
+		}
+		v.palKey = key
+	}
+	return v.pal
+}
+
+func (v *View) dropLayouts() {
+	clear(v.layouts)
+	v.cached = 0
+}
+
+// ready reports whether the view has a document to show.
+func (v *View) ready() bool { return v.ed != nil && v.ed.IsOpen() }
+
+// sync brings the tree up to the editor's text. Only the blocks an edit
+// touched parse and lay out again.
+func (v *View) sync() {
+	if !v.ready() {
+		return
+	}
+	rev := v.ed.Revision()
+	if v.tree != nil && rev == v.rev {
+		return
+	}
+	next := v.ed.SourceBytes()
+	if v.tree == nil {
+		v.src = string(next)
+		v.tree = mdsyntax.NewTree(v.src, mdsyntax.Extended)
+		v.layouts = make([]*blockLayout, v.tree.Len()+1)
+		v.cached = 0
+		v.rev, v.srcBytes = rev, next
+		return
+	}
+	start, oldEnd, newEnd := diffBytes(v.srcBytes, next)
+	v.rev, v.srcBytes = rev, next
+	if start == oldEnd && start == newEnd {
+		return
+	}
+	v.src = string(next)
+	oldLen := v.tree.Len()
+	first, end := v.tree.Edit(v.src, start, oldEnd, newEnd)
+	newLen := v.tree.Len()
+	if first == 0 && end == newLen {
+		v.layouts = make([]*blockLayout, newLen+1)
+		v.cached = 0
+	} else {
+		oldLast := end + oldLen - newLen
+		for _, l := range v.layouts[first:oldLast] {
+			if l != nil {
+				v.cached--
+			}
+		}
+		v.layouts = slices.Replace(v.layouts, first, oldLast, make([]*blockLayout, end-first)...)
+		// The block after the edit may own gap lines that changed, and the
+		// trailing lines always follow the last block.
+		v.forget(end)
+		v.forget(newLen)
+	}
+	v.top.block = min(v.top.block, newLen)
+}
+
+func (v *View) forget(i int) {
+	if i >= 0 && i < len(v.layouts) && v.layouts[i] != nil {
+		v.layouts[i] = nil
+		v.cached--
+	}
+}
+
+// diffBytes finds the one changed range between two texts: old bytes
+// [start, oldEnd) became new bytes [start, newEnd).
+func diffBytes(old, cur []byte) (start, oldEnd, newEnd int) {
+	n := min(len(old), len(cur))
+	const chunk = 4096
+	for start+chunk <= n && bytes.Equal(old[start:start+chunk], cur[start:start+chunk]) {
+		start += chunk
+	}
+	for start < n && old[start] == cur[start] {
+		start++
+	}
+	oldEnd, newEnd = len(old), len(cur)
+	for oldEnd-chunk >= start && newEnd-chunk >= start && bytes.Equal(old[oldEnd-chunk:oldEnd], cur[newEnd-chunk:newEnd]) {
+		oldEnd -= chunk
+		newEnd -= chunk
+	}
+	for oldEnd > start && newEnd > start && old[oldEnd-1] == cur[newEnd-1] {
+		oldEnd--
+		newEnd--
+	}
+	return start, oldEnd, newEnd
+}
+
+// blocks is the number of layout blocks: the top-level blocks and the
+// lines after them.
+func (v *View) blocks() int { return v.tree.Len() + 1 }
+
+// base is where block i's rows start: the line after the block before it.
+func (v *View) base(i int) int {
+	if i == 0 {
+		return 0
+	}
+	return lineAfter(v.src, v.tree.End(i-1))
+}
+
+// blockEnd is where block i ends.
+func (v *View) blockEnd(i int) int {
+	if i >= v.tree.Len() {
+		return len(v.src)
+	}
+	return v.tree.End(i)
+}
+
+// blockOf returns the block that shows offset.
+func (v *View) blockOf(offset int) int {
+	return v.tree.Find(offset)
+}
+
+// selection returns the editor's selection, or the caret twice.
+func (v *View) selection() (lo, hi, caret int) {
+	anchor, caret := v.ed.CaretOffsets()
+	return min(anchor, caret), max(anchor, caret), caret
+}
+
+// keyFor is the layout key of block i with the selection lo..hi.
+func (v *View) keyFor(i, base, end, lo, hi int) layoutKey {
+	k := layoutKey{width: v.width, height: v.height, pal: v.palKey, revealLo: -1, revealHi: -1, caretLo: -1, caretHi: -1,
+		graphics: v.pics.graphics()}
+	rlo, rhi := lineStart(v.src, lo), lineEnd(v.src, hi)
+	if rlo <= end && base <= rhi {
+		k.revealLo, k.revealHi = max(rlo, base-1)-base, min(rhi, end+1)-base
+	}
+	if lo <= end && base <= hi {
+		k.caretLo, k.caretHi = max(lo, base-1)-base, min(hi, end+1)-base
+	}
+	return k
+}
+
+// layout returns the rows of block i with the editor's selection.
+func (v *View) layout(i int) *blockLayout {
+	lo, hi, _ := v.selection()
+	return v.layoutWith(i, lo, hi)
+}
+
+// layoutWith returns the rows of block i as they look with the selection
+// lo..hi. The result is cached when it is how the block looks now.
+func (v *View) layoutWith(i, lo, hi int) *blockLayout {
+	pal := v.palette()
+	base, end := v.base(i), v.blockEnd(i)
+	var node *mdsyntax.Node
+	gap := len(v.src) + 1 - base
+	if i < v.tree.Len() {
+		gap = v.tree.Start(i) - base
+	}
+	key := v.keyFor(i, base, end, lo, hi)
+	if l := v.layouts[i]; l != nil && l.key == key && l.gap == gap && l.end == end-base &&
+		(!l.pending || l.picVersion == v.pics.version) {
+		return l
+	}
+	if i < v.tree.Len() {
+		node = v.tree.Block(i)
+	}
+	c := layoutCtx{src: v.src, base: base, width: v.width, height: v.height, pal: pal,
+		revealLo: lineStart(v.src, lo), revealHi: lineEnd(v.src, hi), caretLo: lo, caretHi: hi, pics: v.pics.lookup}
+	if key.revealLo < 0 {
+		c.revealLo, c.revealHi = -2, -2
+	}
+	if key.caretLo < 0 {
+		c.caretLo, c.caretHi = -2, -2
+	}
+	var rows []row
+	if node == nil {
+		c.gaps(base, len(v.src)+1, nil, &rows)
+	} else {
+		c.gaps(base, node.Start, nil, &rows)
+		c.block(node, nil, nil, style{fg: pal.fg}, &rows)
+	}
+	l := &blockLayout{node: node, gap: gap, end: end - base, key: key, rows: rows, pending: c.pending, picVersion: v.pics.version}
+	lo0, hi0, _ := v.selection()
+	if lo == lo0 && hi == hi0 {
+		if v.layouts[i] == nil {
+			v.cached++
+		}
+		v.layouts[i] = l
+		v.trimCache()
+	}
+	return l
+}
+
+// maxCachedLayouts bounds the blocks that keep their rows.
+const maxCachedLayouts = 4096
+
+// trimCache drops the rows of blocks far from the screen.
+func (v *View) trimCache() {
+	if v.cached <= maxCachedLayouts {
+		return
+	}
+	keep := maxCachedLayouts / 4
+	for i := range v.layouts {
+		if v.layouts[i] != nil && (i < v.top.block-keep || i > v.top.block+keep) {
+			v.layouts[i] = nil
+			v.cached--
+		}
+	}
+}
+
+// rows returns block i's rows.
+func (v *View) rows(i int) []row { return v.layout(i).rows }
+
+// next moves p one row down; it reports false at the end.
+func (v *View) next(p viewPos) (viewPos, bool) {
+	p.row++
+	for p.row >= len(v.rows(p.block)) {
+		if p.block+1 >= v.blocks() {
+			return p, false
+		}
+		p = viewPos{block: p.block + 1}
+	}
+	return p, true
+}
+
+// prev moves p one row up; it reports false at the start.
+func (v *View) prev(p viewPos) (viewPos, bool) {
+	p.row--
+	for p.row < 0 {
+		if p.block == 0 {
+			return viewPos{}, false
+		}
+		p.block--
+		p.row = len(v.rows(p.block)) - 1
+	}
+	return p, true
+}
+
+// normalize puts p on a row that exists.
+func (v *View) normalize(p viewPos) viewPos {
+	p.block = max(0, min(p.block, v.blocks()-1))
+	if p.row >= 0 && p.row < len(v.rows(p.block)) {
+		return p
+	}
+	if q, ok := v.next(viewPos{block: p.block, row: -1}); ok {
+		return q
+	}
+	if q, ok := v.prev(viewPos{block: p.block, row: len(v.rows(p.block))}); ok {
+		return q
+	}
+	return viewPos{}
+}
+
+func (p viewPos) before(q viewPos) bool {
+	return p.block < q.block || p.block == q.block && p.row < q.row
+}
+
+// scroll moves the top of the view n rows, down when n > 0.
+func (v *View) scroll(n int) {
+	p := v.normalize(v.top)
+	for ; n > 0; n-- {
+		q, ok := v.next(p)
+		if !ok {
+			break
+		}
+		p = q
+	}
+	for ; n < 0; n++ {
+		q, ok := v.prev(p)
+		if !ok {
+			break
+		}
+		p = q
+	}
+	v.top = p
+	v.clampBottom()
+}
+
+// clampBottom keeps the view from scrolling past the end: the last row
+// stays at the bottom when there is more text above.
+func (v *View) clampBottom() {
+	p := v.top
+	for range v.height - 1 {
+		q, ok := v.next(p)
+		if !ok {
+			// Fewer than height rows below the top: pull the top up.
+			for range v.height - 1 - v.distance(v.top, p) {
+				q, ok := v.prev(v.top)
+				if !ok {
+					break
+				}
+				v.top = q
+			}
+			return
+		}
+		p = q
+	}
+}
+
+// distance counts the rows from p down to q, at most the view height.
+func (v *View) distance(p, q viewPos) int {
+	n := 0
+	for p.before(q) && n <= v.height {
+		next, ok := v.next(p)
+		if !ok {
+			break
+		}
+		p = next
+		n++
+	}
+	return n
+}
+
+// caretPos finds the row and column of offset.
+func (v *View) caretPos(offset int) (viewPos, int) {
+	i := v.blockOf(offset)
+	rows := v.rows(i)
+	ri, col := caretIn(rows, int32(offset-v.base(i)))
+	return viewPos{block: i, row: ri}, col
+}
+
+// reveal scrolls so the caret is in view.
+func (v *View) reveal() {
+	_, _, caret := v.selection()
+	p, _ := v.caretPos(caret)
+	if p.before(v.top) {
+		v.top = p
+		return
+	}
+	if v.distance(v.top, p) < v.height {
+		return
+	}
+	top := p
+	for range v.height - 1 {
+		q, ok := v.prev(top)
+		if !ok {
+			break
+		}
+		top = q
+	}
+	v.top = top
+}
+
+// prepare brings the view up to date before it paints or handles input.
+func (v *View) prepare() {
+	if !v.ready() {
+		return
+	}
+	v.palette()
+	v.sync()
+	v.top = v.normalize(v.top)
+	_, _, caret := v.selection()
+	if caret != v.caret {
+		v.caret = caret
+		v.reveal()
+	}
+}
+
+func (v *View) Children() []ui.Component { return nil }
+
+func (v *View) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
+	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
+}
+
+func (v *View) Layout(_ ui.LayoutContext, r ui.Rect) {
+	v.SetBounds(r)
+	pad, inner := ui.ContentInset(r.W-ui.ScrollbarWidth, v.tokens.PadLR())
+	if inner < 24 {
+		pad = 0
+	}
+	w := max(1, r.W-2*pad-ui.ScrollbarWidth)
+	if w != v.width || r.H != v.height {
+		v.width, v.height = w, max(1, r.H)
+		v.dropLayouts()
+	}
+	v.pad = pad
+	v.prepare()
+}
+
+func (v *View) Semantics() ui.Semantics {
+	return ui.Semantics{Role: ui.RoleTextInput, Label: "Markdown document"}
+}
+
+// Paint draws the visible rows, the selection, the caret and the
+// scrollbar.
+func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	b := v.Bounds()
+	if b.Empty() || buf == nil {
+		return
+	}
+	pal := v.palette()
+	ui.FillRect(buf, ox, oy, b, cell.BlankCell(pal.bg))
+	if !v.ready() {
+		return
+	}
+	v.prepare()
+	v.graphics = ctx.Images
+	v.placed = v.placed[:0]
+	lo, hi, caret := v.selection()
+	x0, y0 := ox+b.X+v.pad, oy+b.Y
+	p := v.top
+	caretX, caretY := -1, -1
+	cp, ccol := v.caretPos(caret)
+	for y := 0; y < v.height; y++ {
+		rows := v.rows(p.block)
+		if p.row >= len(rows) {
+			break
+		}
+		r := &rows[p.row]
+		base := int32(v.base(p.block))
+		v.paintRow(buf, x0, y0+y, r, base, int32(lo), int32(hi))
+		if p == cp {
+			caretX, caretY = x0+r.visualCol(ccol), y0+y
+		}
+		q, ok := v.next(p)
+		if !ok {
+			break
+		}
+		p = q
+	}
+	if ctx.Focused && lo == hi && caretY >= 0 && caretX < x0+v.width && v.blink.Visible(ctx.Frame) {
+		ui.PaintBlockCursor(buf, caretX, caretY, pal.cursor, pal.bg)
+	}
+	v.paintScrollbar(buf, ox+b.X+b.W-1, y0)
+}
+
+// paintRow paints one row at x, y.
+func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi int32) {
+	pal := v.pal
+	if r.filled {
+		ui.FillRect(buf, 0, 0, ui.Rect{X: x + r.leading(), Y: y, W: v.width - r.leading(), H: 1}, cell.BlankCell(r.fill))
+	}
+	col := 0
+	for i := range r.cells {
+		c := &r.cells[i]
+		w := int(c.width)
+		if col+w > v.width {
+			break
+		}
+		bg := c.bg
+		if bg.IsDefault() && r.filled && col >= r.leading() {
+			bg = r.fill
+		}
+		if bg.IsDefault() {
+			bg = pal.bg
+		}
+		if c.pic != nil {
+			native := v.graphics.Native(c.pic)
+			c.pic.PaintRow(buf, x+col, y, int(c.picRow), w, native, bg)
+			if native && c.picRow == 0 {
+				v.placed = append(v.placed, c.pic)
+			}
+			col += w
+			continue
+		}
+		fg := c.fg
+		if fg.IsDefault() {
+			fg = pal.fg
+		}
+		if c.src >= 0 && c.end > c.src && base+c.src < hi && base+c.end > lo {
+			fg, bg = pal.selFg, pal.selBg
+		}
+		out := cell.NewClusterCell(c.text, w, fg, bg, c.attr)
+		if c.link != "" {
+			out.Link = v.cellLink(c.link)
+		}
+		buf.Set(x+col, y, out)
+		col += w
+	}
+	for _, s := range r.segs {
+		buf.ApplyLine(x+s.col, y, s.line)
+	}
+}
+
+// leading is the width of the row's prefix before a fill starts.
+func (r *row) leading() int {
+	w := 0
+	for i := range r.cells {
+		if r.cells[i].bg != cell.NoColor && !r.cells[i].bg.IsDefault() {
+			return w
+		}
+		w += int(r.cells[i].width)
+	}
+	return 0
+}
+
+// cellLink resolves a link destination for painting.
+func (v *View) cellLink(dest string) *cell.Link {
+	if l, ok := v.cellLinks[dest]; ok {
+		return l
+	}
+	if v.cellLinks == nil || len(v.cellLinks) > 1024 {
+		v.cellLinks = map[string]*cell.Link{}
+	}
+	l := cell.NewLink(rendering.ResolveMarkdownLink(dest, v.links), "")
+	v.cellLinks[dest] = l
+	return l
+}
+
+// paintScrollbar draws where the view is in the text, by byte offset.
+func (v *View) paintScrollbar(buf *surface.CellBuffer, x, y int) {
+	pal := v.pal
+	total := len(v.src)
+	if total == 0 || v.height < 2 {
+		return
+	}
+	first := v.base(v.top.block)
+	last := first
+	p := v.top
+	for range v.height - 1 {
+		q, ok := v.next(p)
+		if !ok {
+			last = len(v.src)
+			break
+		}
+		p = q
+	}
+	if last == first {
+		last = v.blockEnd(p.block)
+	}
+	if first == 0 && last >= total {
+		return
+	}
+	thumbTop := first * v.height / total
+	thumb := max(1, (last-first)*v.height/total)
+	thumbTop = min(thumbTop, v.height-thumb)
+	for row := range v.height {
+		glyph, ink := '│', pal.border
+		if row >= thumbTop && row < thumbTop+thumb {
+			glyph, ink = '┃', pal.muted
+			if v.pointer.scrollbar {
+				glyph, ink = '█', pal.fg
+			}
+		}
+		buf.Set(x, y+row, cell.NewCell(glyph, ink, pal.bg, 0))
+	}
+}
+
+// AppendImagePlacements appends the native pictures painted last.
+func (v *View) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
+	return placements(out, v.graphics, v.placed)
+}
+
+var _ ui.ImagePlacer = (*View)(nil)

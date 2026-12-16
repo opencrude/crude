@@ -1,0 +1,263 @@
+package markdownlive
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/editor"
+	"crude/tui/surface"
+	"crude/tui/theme"
+	"crude/tui/ui"
+)
+
+// testView opens text in an editor and shows it in a view w × h.
+func testView(t *testing.T, text string, w, h int) (*View, *editor.Editor) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "doc.md")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	th := theme.DefaultDark()
+	ed := editor.New(th)
+	if err := ed.Open(path); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ed.Close() })
+	v := New(th, "live", nil)
+	v.Bind(ed)
+	v.Layout(ui.LayoutContext{}, ui.Rect{W: w, H: h})
+	return v, ed
+}
+
+// screen paints the view and returns its rows as text, without the
+// scrollbar and trailing spaces.
+func screen(v *View) []string {
+	b := v.Bounds()
+	buf := surface.NewCellBuffer(b.W, b.H)
+	v.Paint(buf, 0, 0, ui.PaintContext{})
+	var out []string
+	for y := range b.H {
+		var s strings.Builder
+		for x := 0; x < b.W-ui.ScrollbarWidth; x++ {
+			c := buf.Get(x, y)
+			switch {
+			case c.Width == 0:
+			case c.Content != "":
+				s.WriteString(c.Content)
+			case c.Char != 0:
+				s.WriteRune(c.Char)
+			default:
+				s.WriteByte(' ')
+			}
+		}
+		out = append(out, strings.TrimRight(s.String(), " "))
+	}
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+func key(s string) tea.KeyPressMsg {
+	switch s {
+	case "enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "shift+tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	case "backspace":
+		return tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "left":
+		return tea.KeyPressMsg{Code: tea.KeyLeft}
+	case "right":
+		return tea.KeyPressMsg{Code: tea.KeyRight}
+	case "up":
+		return tea.KeyPressMsg{Code: tea.KeyUp}
+	case "down":
+		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "home":
+		return tea.KeyPressMsg{Code: tea.KeyHome}
+	case "end":
+		return tea.KeyPressMsg{Code: tea.KeyEnd}
+	case "ctrl+enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl}
+	case "shift+right":
+		return tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift}
+	}
+	r := []rune(s)
+	return tea.KeyPressMsg{Code: r[0], Text: s}
+}
+
+func TestLiveShowsRenderedBlocks(t *testing.T) {
+	src := "# Title\n\nSome **bold** and *it* text.\n\n- one\n- [ ] task\n- [x] done\n\n> quoted\n\n```go\nfunc main() {}\n```\n\n| a | bb |\n|---|---:|\n| 1 | 2 |\n\n---\n\nend\n"
+	v, ed := testView(t, src, 40, 40)
+	ed.PlaceCaret(len(src), false)
+	got := screen(v)
+	t.Logf("\n%s", strings.Join(got, "\n"))
+	want := []string{"Title", "━━━━", "Some bold and it text.", "• one", "[ ] task", "[x] done", "▎ quoted",
+		"func main() {}", "┌───┬────┐", "│ a │ bb │", "│ 1 │  2 │", "└───┴────┘", "────────", "end"}
+	text := strings.Join(got, "\n")
+	for _, w := range want {
+		if !strings.Contains(text, w) {
+			t.Errorf("missing %q", w)
+		}
+	}
+	if strings.Contains(text, "**") || strings.Contains(text, "```") || strings.Contains(text, "# Title") {
+		t.Errorf("markup away from the caret must hide:\n%s", text)
+	}
+}
+
+func TestLiveRevealsTheCaretLine(t *testing.T) {
+	src := "Some **bold** text\nand *more* here.\n\n# Head\n"
+	v, ed := testView(t, src, 40, 10)
+	ed.PlaceCaret(2, false)
+	got := screen(v)
+	if got[0] != " Some **bold** text" || got[1] != " and more here." {
+		t.Fatalf("caret line must show its source, others not:\n%q", got)
+	}
+	ed.PlaceCaret(strings.Index(src, "Head"), false)
+	got = screen(v)
+	if !strings.Contains(strings.Join(got, "\n"), "# Head") || strings.Contains(strings.Join(got, "\n"), "**") {
+		t.Fatalf("reveal must follow the caret:\n%q", got)
+	}
+}
+
+func TestLiveArrowsSkipHiddenMarkup(t *testing.T) {
+	src := "ab\n\n**cd** e\n"
+	v, ed := testView(t, src, 40, 10)
+	ed.PlaceCaret(2, false) // end of "ab"
+	v.HandleKey(key("right"))
+	if _, c := ed.CaretOffsets(); c != 3 {
+		t.Fatalf("right to the blank line: %d", c)
+	}
+	v.HandleKey(key("right"))
+	// The next line shows its source once the caret is on it, so the caret
+	// stops before the markup.
+	if _, c := ed.CaretOffsets(); c != 4 {
+		t.Fatalf("right onto the line with markup: %d", c)
+	}
+	v.HandleKey(key("down"))
+	_, c := ed.CaretOffsets()
+	if c != len(src) {
+		t.Fatalf("down past the last line goes to the end: %d", c)
+	}
+	v.HandleKey(key("up"))
+	if _, c := ed.CaretOffsets(); c < 4 || c > 12 {
+		t.Fatalf("up returns to the text line: %d", c)
+	}
+}
+
+func TestLiveListEdits(t *testing.T) {
+	src := "- one\n- two\n"
+	v, ed := testView(t, src, 40, 10)
+	ed.PlaceCaret(5, false)
+	v.HandleKey(key("enter"))
+	if got := string(ed.SourceBytes()); got != "- one\n- \n- two\n" {
+		t.Fatalf("enter continues the list: %q", got)
+	}
+	v.HandleKey(key("enter"))
+	if got := string(ed.SourceBytes()); got != "- one\n\n- two\n" {
+		t.Fatalf("enter on an empty item leaves the list: %q", got)
+	}
+	src = "1. a\n2. b\n3. c\n"
+	v, ed = testView(t, src, 40, 10)
+	ed.PlaceCaret(4, false)
+	v.HandleKey(key("enter"))
+	if got := string(ed.SourceBytes()); got != "1. a\n2. \n3. b\n4. c\n" {
+		t.Fatalf("ordered items number again: %q", got)
+	}
+	v.HandleKey(key("backspace"))
+	if got := string(ed.SourceBytes()); got != "1. a\n\n3. b\n4. c\n" {
+		t.Fatalf("backspace removes the marker: %q", got)
+	}
+	src = "- [ ] task\n"
+	v, ed = testView(t, src, 40, 10)
+	ed.PlaceCaret(8, false)
+	v.HandleKey(key("ctrl+enter"))
+	if got := string(ed.SourceBytes()); got != "- [x] task\n" {
+		t.Fatalf("ctrl+enter checks the task: %q", got)
+	}
+	ed.PlaceCaret(len(src)-1, false)
+	v.HandleKey(key("enter"))
+	if got := string(ed.SourceBytes()); !strings.HasPrefix(got, "- [x] task\n- [ ] ") {
+		t.Fatalf("a new task item is open: %q", got)
+	}
+	ed.Undo()
+	if got := string(ed.SourceBytes()); got != "- [x] task\n" {
+		t.Fatalf("one undo step per edit: %q", got)
+	}
+}
+
+func TestLiveQuoteEdits(t *testing.T) {
+	src := "> a\n"
+	v, ed := testView(t, src, 40, 10)
+	ed.PlaceCaret(3, false)
+	v.HandleKey(key("enter"))
+	if got := string(ed.SourceBytes()); got != "> a\n> \n" {
+		t.Fatalf("enter continues the quote: %q", got)
+	}
+	v.HandleKey(key("enter"))
+	if got := string(ed.SourceBytes()); got != "> a\n\n" {
+		t.Fatalf("enter on an empty quote line leaves it: %q", got)
+	}
+}
+
+func TestLiveTableEdits(t *testing.T) {
+	src := "| a | b |\n|---|---|\n| 1 | 2 |\n"
+	v, ed := testView(t, src, 40, 10)
+	ed.PlaceCaret(3, false) // in "a"
+	v.HandleKey(key("tab"))
+	if _, c := ed.CaretOffsets(); c != 7 {
+		t.Fatalf("tab goes to the end of the next cell: %d", c)
+	}
+	v.HandleKey(key("enter"))
+	if _, c := ed.CaretOffsets(); c != strings.Index(src, "2")+1 {
+		t.Fatalf("enter goes down one row: %d", c)
+	}
+	v.HandleKey(key("enter"))
+	if got := string(ed.SourceBytes()); got != src[:len(src)-1]+"\n|   |   |\n" {
+		t.Fatalf("enter in the last row adds a row: %q", got)
+	}
+	v.HandleKey(key("|"))
+	if got := string(ed.SourceBytes()); !strings.Contains(got, `| \|  |`) {
+		t.Fatalf("a bar in a cell is escaped: %q", got)
+	}
+	got := screen(v)
+	if !strings.Contains(strings.Join(got, "\n"), "│ 1 │ 2 │") {
+		t.Fatalf("grid:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestLiveTypingUpdatesTheView(t *testing.T) {
+	src := "# A\n\npara\n"
+	v, ed := testView(t, src, 40, 10)
+	ed.PlaceCaret(len(src)-1, false)
+	if err := ed.ReplaceSource(len(src)-1, len(src)-1, " **x**", len(src)+5); err != nil {
+		t.Fatal(err)
+	}
+	ed.PlaceCaret(0, false)
+	got := screen(v)
+	if !strings.Contains(strings.Join(got, "\n"), "para x") {
+		t.Fatalf("edit must show:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestLiveRightToLeft(t *testing.T) {
+	src := "مرحبا بالعالم\n\nhello\n"
+	v, ed := testView(t, src, 30, 10)
+	ed.PlaceCaret(len(src), false)
+	got := screen(v)
+	if !strings.HasPrefix(got[0], "      ") || strings.TrimSpace(got[0]) == "" {
+		t.Fatalf("a right-to-left paragraph aligns right:\n%q", got)
+	}
+	ed.PlaceCaret(0, false)
+	v.HandleKey(key("right"))
+	if _, c := ed.CaretOffsets(); c != len("م") {
+		t.Fatalf("right moves one letter in logical order: %d", c)
+	}
+}
