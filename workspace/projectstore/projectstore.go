@@ -364,45 +364,13 @@ func ReadInfo(parent context.Context, dbPath string, limit time.Duration) *Info 
 	if info != nil || !timedOut || parent.Err() != nil {
 		return info
 	}
-	// Preserve the existing best-effort metadata-only retry, but only after the
-	// first reader has closed all of its resources and released its lease.
-	lightCtx, stop := context.WithTimeout(parent, limit)
+	// Retry once, only after the first reader has closed all of its
+	// resources and released its lease. The retry reads the same row: the
+	// session count costs almost nothing next to opening the database, and a
+	// retry without it showed known projects with no sessions under load.
+	retryCtx, stop := context.WithTimeout(parent, limit)
 	defer stop()
-	return readWorkspaceMetaLight(lightCtx, dbPath)
-}
-
-// readWorkspaceMetaLight reads only workspace_metadata.project_dir so the
-// launcher can still show a path-derived name when the full meta read stalls.
-func readWorkspaceMetaLight(ctx context.Context, dbPath string) *Info {
-	unlock, err := lockWorkspaceStorage(ctx, false)
-	if err != nil {
-		return nil
-	}
-	defer unlock()
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil
-	}
-	dsn := fileuri.SQLiteDSN(dbPath, "mode=ro&_pragma=busy_timeout(1)")
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil
-	}
-	db.SetMaxOpenConns(1)
-	defer func() { _ = db.Close() }()
-
-	var dir, accessed string
-	if err := workspaceMetaRow(ctx, db, `SELECT
-		COALESCE(MAX(CASE WHEN key = 'project_dir' THEN value END), ''),
-		COALESCE(MAX(CASE WHEN key = 'last_accessed_at' THEN value END), '')
-		FROM workspace_metadata WHERE key IN ('project_dir', 'last_accessed_at')`, &dir, &accessed); err != nil || dir == "" {
-		return nil
-	}
-	info := &Info{
-		ProjectDir:  dir,
-		ProjectName: filepath.Base(dir),
-	}
-	info.LastAccessed, _ = strconv.ParseInt(accessed, 10, 64)
-	return info
+	return readWorkspaceMeta(retryCtx, dbPath)
 }
 
 // readWorkspaceMeta opens a workspace.db read-only and extracts project info.
