@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -636,7 +637,13 @@ func (s *certificateSource) fileStamp() (string, error) {
 		if !info.Mode().IsRegular() {
 			return "", errors.New("choose a regular certificate and key file")
 		}
-		fmt.Fprintf(&stamp, "%d:%d;", info.Size(), info.ModTime().UnixNano())
+		// Size and time alone miss a renewal of the same size written in
+		// the same clock tick, as on Windows. The files are small.
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&stamp, "%x;", sha256.Sum256(data))
 	}
 	return stamp.String(), nil
 }

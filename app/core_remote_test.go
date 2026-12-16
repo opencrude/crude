@@ -601,7 +601,21 @@ func TestCoreRemoteCertificate(t *testing.T) {
 
 	// A renewed certificate is served without a restart; a broken renewal
 	// keeps the last good certificate.
+	// Keep the old file times: Windows can give a quick rewrite the same time.
+	times := map[string]time.Time{}
+	for _, path := range []string{certFile, keyFile} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		times[path] = info.ModTime()
+	}
 	_, _, renewed := remoteWriteCertificate(t, dir, "second")
+	for path, at := range times {
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
 	source := h.policy.Load().certificate
 	source.mu.Lock()
 	source.checked = time.Time{}
